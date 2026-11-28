@@ -46,7 +46,7 @@ import { restartAgentTool } from "./mcp/tools/restart-agent.ts";
 import { scheduleTools } from "./mcp/tools/schedule-tools.ts";
 import { sendCommandTool } from "./mcp/tools/send-command.ts";
 import { sendMessageTool } from "./mcp/tools/send-message.ts";
-import { type SpawnPort, spawnAgentTool } from "./mcp/tools/spawn-agent.ts";
+import { type SpawnableTemplate, type SpawnPort, spawnAgentTool } from "./mcp/tools/spawn-agent.ts";
 import { taskTools } from "./mcp/tools/task-tools.ts";
 import { type TerminatePort, terminateAgentTool } from "./mcp/tools/terminate-agent.ts";
 import { LoopGuard } from "./messaging/loop-guard.ts";
@@ -645,6 +645,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
       resolver,
       spawner,
       terminator,
+      templates,
       tasks,
       schedules,
       org: {
@@ -721,6 +722,7 @@ async function listenForAgents(
     resolver: ConfigResolver;
     spawner: SpawnPort;
     terminator: TerminatePort;
+    templates: Pick<TemplateIndex, "spawnable">;
     tasks: TaskService;
     schedules: ScheduleService;
     /** The services the org tools call; the caller's own row is `store.agentById`. */
@@ -742,9 +744,12 @@ async function listenForAgents(
     version: FACTORY_VERSION,
     onerror: (err) => d.log.error({ err }, "factory MCP request failed"),
     loadCaller: (id) => d.store.agentById(id),
-    tools: (caller) => {
+    tools: async (caller) => {
       // I2 §6.2: the spawn tools describe the running process, so they follow the config it started with.
       const started = d.runtimes.startedOf(caller.id)?.config;
+      const spawns = !!started && maySpawn(caller, started);
+      // The enum is what the process started with; the descriptions and skills are the templates' current ones.
+      const spawnable = spawns ? await d.templates.spawnable(started.canSpawn) : [];
       return [
         sendMessageTool(d.router),
         sendCommandTool({
@@ -790,11 +795,11 @@ async function listenForAgents(
               facing: (want) => d.store.facing(want),
             })
           : []),
-        ...(started && maySpawn(caller, started)
+        ...(spawns
           ? [
               spawnAgentTool({
                 spawn: d.spawner,
-                templates: started.canSpawn as [string, ...string[]],
+                templates: spawnable as [SpawnableTemplate, ...SpawnableTemplate[]],
               }),
               terminateAgentTool({ terminate: d.terminator }),
             ]

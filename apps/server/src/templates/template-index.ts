@@ -34,7 +34,7 @@ import {
   touchesLocalRuntime,
   yamlPart,
 } from "@open-factory/shared";
-import { and, asc, count, eq, isNotNull, isNull, notInArray, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNotNull, isNull, notInArray, sql } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import { stringify } from "yaml";
 import { OrgRefusedError } from "../agents/errors.ts";
@@ -212,6 +212,24 @@ export class TemplateIndex {
       .from(schema.templates)
       .where(eq(schema.templates.name, name));
     return row?.doc ?? null;
+  }
+
+  /**
+   * What `spawn_agent` tells a spawner about each template it may spawn, in `names` order: a DB read of the indexed
+   * config only. A template that is missing or doesn't parse has no description and no skills.
+   */
+  async spawnable(
+    names: string[],
+  ): Promise<{ name: string; description: string; skills: string[] }[]> {
+    const rows = await this.db
+      .select({ name: schema.templates.name, config: schema.templates.config })
+      .from(schema.templates)
+      .where(inArray(schema.templates.name, names));
+    const configs = new Map(rows.map((r) => [r.name, r.config]));
+    return names.map((name) => {
+      const c = configs.get(name);
+      return { name, description: c?.description ?? "", skills: c?.skills ?? [] };
+    });
   }
 
   /** The real folder names under a valid template's `skills/` (empty for an invalid or unknown template). */

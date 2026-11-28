@@ -41,7 +41,7 @@ export function createFactoryMcp(d: {
   version: string;
   onerror(err: Error): void;
   loadCaller(agentId: string): Promise<AgentRecord | undefined>;
-  tools(caller: AgentRecord): ToolRegistration[];
+  tools(caller: AgentRecord): ToolRegistration[] | Promise<ToolRegistration[]>;
 }) {
   // The server is built per request, so each caller gets its own tool list (spec §7.1; verified live in Task 1).
   const handler = createMcpHandler(
@@ -50,7 +50,7 @@ export function createFactoryMcp(d: {
       const caller = id ? await d.loadCaller(id) : undefined;
       if (!caller) throw new Error("factory MCP request without a known caller"); // the listener's token hook ran first
       const server = new McpServer({ name: "factory", version: d.version });
-      for (const t of d.tools(caller)) t.register(server);
+      for (const t of await d.tools(caller)) t.register(server);
       return server;
     },
     {

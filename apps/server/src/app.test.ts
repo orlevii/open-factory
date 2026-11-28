@@ -163,6 +163,55 @@ test("tools per caller: spawner sees two more with the enum, others the messagin
   }
 });
 
+test("a spawner's spawn_agent description lists exactly its allowed templates, and one missing or unreadable shows (no description)", async () => {
+  const driver = new FakeDriver();
+  const t = await makeTestApp({ harnessDriver: driver });
+  try {
+    const template = (name: string, yaml: string) => {
+      const dir = path.join(t.factoryHome, "templates", name);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(path.join(dir, "template.yaml"), yaml);
+      writeFileSync(path.join(dir, "AGENTS.md"), `# ${name}\n`);
+    };
+    template(
+      "designer",
+      "name: designer\ndisplay_name: Designer\nruntime: local\ndescription: Designs UI flows and reviews visual changes.\nskills:\n  - frontend-design\n  - impeccable\n",
+    );
+    template(
+      "reviewer",
+      "name: reviewer\ndisplay_name: Reviewer\nruntime: local\ndescription: Reviews PRs.\n",
+    );
+    template("broken", "name: broken\ndisplay_name: [unclosed\n");
+    // Not in anyone's allowlist: it must not appear.
+    template("other", "name: other\ndisplay_name: Other\nruntime: local\ndescription: Secret.\n");
+    await t.app.templates.scan();
+    await t.seedAgent({
+      handle: "lead",
+      config: { template: { can_spawn: ["reviewer", "designer", "broken", "ghost"] } },
+    });
+    const { token } = await startIdle(t, driver, "lead");
+    const r = await mcpCall(
+      `http://127.0.0.1:${t.app.agentListener.port}`,
+      token,
+      "tools/list",
+      {},
+    );
+    const spawn = (r.json.result.tools as { name: string; description: string }[]).find(
+      (x) => x.name === "spawn_agent",
+    );
+    expect(spawn?.description.split("\n\nYour templates:\n")[1]).toBe(
+      [
+        "- reviewer: Reviews PRs.",
+        "- designer: Designs UI flows and reviews visual changes. Skills: frontend-design, impeccable",
+        "- broken: (no description)",
+        "- ghost: (no description)",
+      ].join("\n"),
+    );
+  } finally {
+    await t.close();
+  }
+});
+
 test("an agent token never reaches the logs, on the agent listener or the REST API", async () => {
   const lines: string[] = [];
   const driver = new FakeDriver();

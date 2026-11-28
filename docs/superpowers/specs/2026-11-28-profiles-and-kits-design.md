@@ -4,7 +4,7 @@ Task: T-4. Replace templates and the I2 per-agent overlay with **agent profiles*
 
 Product source: `docs/product/initiatives/profiles-and-kits.md` and the concepts `agent-profile`, `kit`, `agent-config` and `secret`. Decisions: ADR 0032 (profiles are copies), 0033 (kits are config, not teams), 0034 (two chains), 0035 (secrets as `ENV: key`), 0036 (spawning off by default), 0037 (spawn permission grants kit secrets), 0039 (kits are harness-neutral). It changes ADRs 0006, 0010, 0017, 0023 and 0024, and keeps 0025 (manage_org) and 0028 (no compatibility).
 
-The design was settled with Or in the scoping session (2026-11-27, Q8–Q21). The gaps were settled with Or's owner-proxy on 2026-11-28 (decision log: §19). **Break track**: no backward compatibility and no migration (ADR 0028). Schema changes ship as the generated migration only. Each PR states its reset step, and Or re-sets the factory up by hand after deploying.
+The design was settled with Or in the scoping session (2026-11-27, Q8–Q21). The gaps were settled with Or's owner-proxy on 2026-11-28 (decision log: §19). Or then reviewed the spec and made the final calls in §18a, which override any proxy answer they touch. **Break track**: no backward compatibility and no migration (ADR 0028). Schema changes ship as the generated migration only. Each PR states its reset step, and Or re-sets the factory up by hand after deploying.
 
 ## 1. Goal
 
@@ -19,7 +19,7 @@ The design was settled with Or in the scoping session (2026-11-27, Q8–Q21). Th
 
 1. `FACTORY_HOME` holds `profiles/<name>/`, `kits/<name>/` and `agents/<ref>/{config,workspace}/`. There is no `templates/` folder, no `agents.config` overlay column, no `agents.template` column and no `agent_project_grants` table.
 2. A human creates a persistent agent from just a handle and a manager. It starts, using the factory defaults, and answers a message.
-3. Two GitHub tokens are held as two secrets and assigned to one agent as `GH_TOKEN` and `GH_TOKEN_PERSONAL`. Renaming a secret's key changes no env var and restarts nobody. A reserved env name is refused as a target.
+3. Two GitHub tokens are held as two secrets and assigned to one agent as `GH_TOKEN` and `GH_TOKEN_PERSONAL`. A secret's key, a kit's name and a profile's name are permanent; their display names can change, which changes no env var and restarts nobody. A reserved env name is refused as a target.
 4. Adding a secret to a kit reaches every live agent carrying the kit: they restart when idle, and the new env var is present.
 5. Configure shows each effective value with its source and marks every collision, e.g. `GH_TOKEN ← kit "acme" (overrides kit "github")`.
 6. A Docker agent can't see its `config/` folder. This is checked from inside a real container.
@@ -85,6 +85,7 @@ ${FACTORY_HOME}/
 ### 5.2 `profile.yaml`
 
 ```yaml
+display_name: Designer                              # optional, 1–80; editable; defaults to the folder name
 description: Reviews UI and UX against DESIGN.md.   # required: one line, 1–200 chars after trim
 model: claude-opus-5-5          # optional run settings (§7.1)
 effort: high
@@ -98,11 +99,12 @@ env: { LOG_LEVEL: debug }       # literal values
 secrets: { FIGMA_TOKEN: figma-bot-token }   # ENV_NAME: secret key
 ```
 
-A profile never holds a credential, projects, `may_spawn` or manage_org. Those keys are "Unknown field." errors, which states ADR 0025's "manage_org can't be minted by hiring" and ADR 0036's "spawning is a deliberate grant" in the schema. `display_name`, `name` and `local_skills` are gone: the folder is the name, an agent's display name defaults to its handle, and bundled `skills/` are always on.
+A profile never holds a credential, projects, `may_spawn` or manage_org. Those keys are "Unknown field." errors, which states ADR 0025's "manage_org can't be minted by hiring" and ADR 0036's "spawning is a deliberate grant" in the schema. `name` and `local_skills` are gone: the folder is the name, and bundled `skills/` are always on. **The folder name (slug) is permanent; `display_name` is the editable label** the UI shows (Or, §18a). An agent created from a profile gets its handle as its display name unless one is given.
 
 ### 5.3 `kit.yaml`
 
 ```yaml
+display_name: GitHub (acme)                        # optional, 1–80; editable; defaults to the folder name
 description: GitHub access for the acme repos      # optional, one line, ≤200
 skills: [gh]
 env: { GH_HOST: github.com }
@@ -127,7 +129,7 @@ A spawned agent's `agent.yaml` is written at spawn (§9) and is never edited (sp
 
 ### 5.5 Database
 
-- `secrets`: `id`, `key` (unique, `nameSchema`: lowercase slug), `display_name` (1–80), `value_enc`, timestamps. The AAD stays `secrets:<id>`, so a key rename doesn't re-encrypt anything. `name` is dropped.
+- `secrets`: `id`, `key` (unique, `nameSchema`: lowercase slug), `display_name` (1–80), `value_enc`, timestamps. The AAD stays `secrets:<id>`. **The key is permanent** (Or, §18a); only `display_name` and the value change. `name` is dropped.
 - `agents`: drop `template`, `config` and `runtime` (runtime moves to `agent.yaml`, and the list views read it through the config read model below). `credential_id` is renamed `started_credential_id`: **run state, not config**. It's the credential the current or last process started on, written at each start. It keeps what reads it today working (the rate-limit pause checks in `EventStore.owedAgents`/`ttlCandidates`, the supervisor's `credentialOf`, the live-credential CHECK). What an agent *should* use is `agent.yaml` or the factory default. Keep identity and org: `id`, `display_name`, `description`, `kind`, `reports_to`, `manage_org`, `color`, status columns, journal.
 - **`manage_org` stays in the DB and is never a config key.** manage_org agents write other agents' config files, so a flag in `agent.yaml` could be minted by any of them (ADR 0025). A code comment on the column says so.
 - `templates` table → `profiles` (`name`, `config`, `issues`, `content_hash`, `valid`, `scanned_at`; `last_valid` is dropped, since nothing diffs against a previous template any more). A new `kits` table has the same shape. Both are indexes of the folders, rescanned the way templates are today. **The files are the truth.**
@@ -142,7 +144,7 @@ Reset step for the PR that lands this: drop the database and delete `FACTORY_HOM
 - **Shape.** A secret has a display name ("Personal GitHub token"), a key (`personal-github-token`) and a write-only value. The Secrets page lists display name, key, updated and used by (kits, profiles and agents, by name).
 - **Assignment.** Kits, profiles and agents assign secrets as `secrets: { ENV_NAME: key }`. The env name is always explicit and never derived from the key.
 - **Validation at every write** (UI, REST, org tools): each env name passes the env-name rules (§7.4), and each key must name an existing secret ("No secret with key x.").
-- **Rename key.** Under the config write lock, every reference in `kits/*/kit.yaml`, `profiles/*/profile.yaml` and every non-terminated agent's `config/agent.yaml` (archived included) is rewritten in one operation, and then the row is updated. Env names don't change, so nothing restarts. If any file can't be rewritten (a hand-edited, unparseable file), the rename is refused and names the file, and nothing is written. *Fallback, if this proves heavy in the plan: immutable keys with editable display names (accepted by the proxy at certainty 3).* The same **reference rewrite** (one lock, every file kind, refuse-whole-on-failure, no restart) renames kits (`kits:` entries) and profiles (`may_spawn` entries), §14. It's built once, in PR 2, and reused.
+- **Keys are permanent** (Or, §18a). The display name is freely editable and changes nothing an agent sees. A typo in a key is fixed by creating a new secret, reassigning it where it's used, and deleting the old one. There's no reference-rewrite mechanism anywhere in this initiative.
 - **Rotate** (new value): restart every live agent whose effective env includes the key, as today.
 - **Delete**: allowed even while in use (revoking a leaked value must be possible). The confirm lists the users, they restart, and their next start fails closed with "Secret x isn't set. Add it in Settings → Secrets." until it's fixed. References in files stay, and Configure marks them missing.
 - **Missing key at start** fails the start, as today. A value is never logged and never returned by any API or tool.
@@ -220,7 +222,8 @@ One module owns the env-name rules, with two tiers:
 
 - **UI/REST**: `PUT /api/agents/:ref/config/:file { content, baseHash }` per file, plus a structured form (§13.3) that writes the same files.
 - **Concurrency**: every write carries the hash it read. A stale hash is rejected with "This configuration changed since you opened it. Reload to see the change." Nothing is merged.
-- **Restarts — one rule**: any change to a live agent's effective config (its own files, a kit it carries, the `default` kit, a secret it uses rotated or deleted, a factory default it inherits) requests a restart when idle, with the passive change notice listing what changed (today's `describeChanges` lines, rebuilt on effective-config snapshots). A secret key rename changes nothing effective and restarts nobody.
+- **Restarts — one rule**: any change to a live agent's effective config (its own files, a kit it carries, the `default` kit, a secret it uses rotated or deleted, a factory default it inherits) requests a restart when idle, with the passive change notice listing what changed (today's `describeChanges` lines, rebuilt on effective-config snapshots). A display-name change changes nothing effective and restarts nobody.
+- **A config-change restart never interrupts work** (Or, §18a). The restart is requested and waits until the agent is idle: not mid-turn, and not while it has background work running (background shell tasks, subagents, a pending scheduled wake it's handling). A busy agent restarts when it next goes idle, and it's never killed to apply config. The restart keeps the session: the agent comes back on `--resume` of the same session, with the change notice delivered as its next input. If anything does force a restart mid-turn (crash recovery, an OOM restart, a human's "Restart now"), the agent likewise resumes its session rather than starting fresh. This is today's `requestRestart({ changes, wake })` contract. The builder must confirm that "idle" covers background work, and close the gap if it doesn't.
 
 ### 8.4 Persona and notes
 
@@ -262,7 +265,7 @@ Unchanged in behaviour. `config/` and `workspace/` stay with an archived agent, 
 |---|---|---|---|
 | Create, edit or delete profiles and kits; edit `default` | ✓ | ✓ | ✗ |
 | Assign kits, set `may_spawn`, write any agent's config | ✓ | ✓ (its own too) | ✗ (not even its own) |
-| Create, rotate, rename or delete secrets; read values | ✓ (values write-only) | ✗ | ✗ |
+| Create secrets, edit display names, replace values or delete; read values | ✓ (values write-only) | ✗ | ✗ |
 | Assign existing secret keys in kits, profiles and agents | ✓ | ✓ | ✗ |
 | Set or clear `manage_org` | ✓ | ✗ | ✗ |
 | Remove deny, ask, soft_deny or hard_deny entries | ✓ | ✗ | ✗ |
@@ -296,7 +299,7 @@ A Docker agent gets `workspace/` (rw), its granted projects (rw), the Library sk
 
 ### 10.3a Kits and the local runtime
 
-A kit's `mcp.json` server or bundled skill is an unsandboxed host command on a local-runtime agent. So I7 rule 7 extends to kits: an agent actor can't write a kit carried by any local-runtime agent (non-terminated, archived included) or local profile. The refusal reads "Kit x is carried by local-runtime agent @y; only a human can change it." It lives in the same `touchesLocalRuntime` predicate every write service calls. Accepted consequence: in a factory with a local agent, `default` is human-only. Env tier 1 always includes the names the factory injects (credential, config dir, `OPEN_FACTORY_*`), so no kit can replace an agent's credential.
+A kit's `mcp.json` server or bundled skill is an unsandboxed host command on a local-runtime agent. So I7 rule 7 extends to kits: an agent actor can't write a kit carried by any local-runtime agent (non-terminated, archived included) or local profile. The refusal reads "Kit x is carried by local-runtime agent @y; only a human can change it." It lives in the same `touchesLocalRuntime` predicate every write service calls. Accepted consequence, confirmed by Or (§18a): in a factory with a local agent, `default` is human-only. **For now**: a narrower rule (e.g. allowing agent writes to the parts that can't run code) is a possible later relaxation (§20). Env tier 1 always includes the names the factory injects (credential, config dir, `OPEN_FACTORY_*`), so no kit can replace an agent's credential.
 
 ### 10.4 Why manage_org can't be minted
 
@@ -309,8 +312,8 @@ It's not a key in any file (§5.5), so no config write can grant it, and only a 
 | `list_templates`, `get_template` | `list_profiles` (name, description, kits, valid), `get_profile` (files with hashes, issues, effective capabilities with sources) |
 | `create_template { name, display_name, description, from? }` | `create_profile { name, description, from?: profile name \| from_agent?: agent }` (from an agent is Save as profile) |
 | `write_template_file` | `write_profile_file { name, file, content, base_hash }` |
-| — | `delete_profile` (refused while any `may_spawn` names it), `rename_profile { name, new_name }` |
-| — | `list_kits`, `get_kit`, `create_kit { name, description, from? }`, `write_kit_file`, `delete_kit` (refused while carried; never `default`), `rename_kit { name, new_name }` (never `default`; refused for agent actors when a local agent carries it) |
+| — | `delete_profile` (refused while any `may_spawn` names it). No rename: the name is permanent, and `display_name` is edited in `profile.yaml` |
+| — | `list_kits`, `get_kit`, `create_kit { name, description, from? }`, `write_kit_file`, `delete_kit` (refused while carried; never `default`). No rename (`display_name` in `kit.yaml`) |
 | `create_agent { template, …, config }` | `create_agent { handle, reports_to, profile?, display_name?, description?, credential?, kits?, may_spawn?, projects? }` |
 | `get_agent` (overlay + hash + effective) | `get_agent`: identity, config files with hashes, effective config with a source per value and the collisions (secret keys, never values) |
 | `update_agent { …, credential, projects, config, base_hash }` | `update_agent { target, display_name?, description?, reports_to? }`: identity only |
@@ -321,7 +324,7 @@ It's not a key in any file (§5.5), so no config write can grant it, and only a 
 
 ## 12. REST API
 
-The resource shape mirrors the tools: `/api/profiles[/:name[/files/:file]]`, `/api/kits[/:name[/files/:file]]`, `/api/agents/:ref/config[/:file]` (GET returns files + hashes + the effective view with sources), `/api/secrets` (keyed by `key`; `PATCH` for display name and key rename; `PUT …/value` to rotate) and `/api/settings/factory` (+ defaults). `/api/templates/*` and the overlay routes are deleted.
+The resource shape mirrors the tools: `/api/profiles[/:name[/files/:file]]`, `/api/kits[/:name[/files/:file]]`, `/api/agents/:ref/config[/:file]` (GET returns files + hashes + the effective view with sources), `/api/secrets` (keyed by `key`; `PATCH` for the display name only; `PUT …/value` to rotate) and `/api/settings/factory` (+ defaults). `/api/templates/*` and the overlay routes are deleted.
 
 ## 13. UI
 
@@ -440,7 +443,7 @@ Restarts @dev when idle.                      Discard   Save changes
 
 A ghost "Save as profile" in the Configure header opens a right sheet:
 
-- Name: typed as a display-style name, with the derived folder name shown beneath as a mono line with Change. Renaming later rewrites every reference (§14).
+- Name: typed as a display name, with the derived folder name shown beneath as a mono line with Change and the help "Can't be changed later."
 - Description: prefilled from the agent, one line, required.
 - A "What's saved" note: "Saved: persona, settings, MCP, skills, env, secrets, kits. Not saved: credential, projects, spawning, notes." Then a **consent line** listing the secret env names the profile will carry ("Carries secrets: FIGMA_TOKEN, GH_TOKEN"), never values, because spawning the profile grants them.
 
@@ -449,13 +452,13 @@ On success a toast offers "View profile".
 ### 13.5 Profiles (top-level nav)
 
 - **List** columns:
-  - name;
+  - display name, with the permanent name in mono beneath;
   - description, clamped to two lines (wraps at 200% text);
   - kits;
   - issues ("2 issues" in text, never colour alone; a missing description is an issue);
   - "may spawn it", as a count ("3 agents") that opens a peek.
   Below md each row stacks. The empty state is "No profiles yet." plus New profile.
-- **New profile** is a normal sheet (no longer stacked, because a profile isn't a prerequisite for an agent): name with the slug line, required description, and Copy from (a profile or nothing).
+- **New profile** is a normal sheet (no longer stacked, because a profile isn't a prerequisite for an agent): a display name with the derived folder-name line (Change; "Can't be changed later."), required description, and Copy from (a profile or nothing).
 - **The editor** is a page, with the same form as Configure in **profile mode**:
   - The **description** comes first: a single-line input, 1–200 characters, validated on blur ("Add a one-line description." / "Keep it under 200 characters." / "One line only.", the last for a pasted line break). A counter shows from 160 characters.
   - Run settings show "Factory default" for unset keys. There's no credential, projects or spawning.
@@ -465,45 +468,46 @@ On success a toast offers "View profile".
 ### 13.6 Kits (top-level nav)
 
 - **List** columns:
-  - name;
+  - display name, with the permanent name in mono beneath;
   - description;
   - carried by ("4 agents · 2 profiles");
   - issues.
   `default` is pinned first with "Always included" and no Delete. Below md each row stacks. The empty state is the `default` row plus "No other kits yet." and New kit.
-- **New kit**: a sheet with a name, its slug line and an optional description.
-- **Rename** (kits and profiles, from the editor header's ⋯): a small Dialog with the new name and "Updates N agents and profiles. Nothing restarts." `default` has no Rename.
+- **New kit**: a sheet with a display name, the derived folder-name line (Change; "Can't be changed later.") and an optional description.
+- The editor shows the display name as an editable field, and the folder name as a permanent mono line ("Can't be changed later."). There's no Rename. A typo is fixed with create new → reassign → delete.
 - **The editor** is a page with the capability sections only (no source lines) and the `kit.yaml`/`mcp.json` raw tabs. The footer outcome line gives the blast radius (§13.0). Arrival via `?env=NAME` (or `?mcp=`, `?skill=`) tints the row.
 - **Delete**: a refusal Dialog listing the carriers (agents and profiles, archived marked). Otherwise a destructive confirm.
 
 ### 13.7 Secrets (Settings → Secrets)
 
 - **Columns**: display name, key (mono, wraps anywhere), updated, used by. Used by is a count ("3 kits · 2 profiles · 9 agents") that opens a peek with the full list. There's a Search field, as on Skills. Below md each row stacks. The empty state is "No secrets yet." plus Add secret.
-- **Add / Edit**: type the display name, and the key shows beneath as a mono line "Key personal-github-token · Change". Key errors: "Key already in use." / "Use lowercase letters, digits, -.". The value is a masked field with the reveal eye and is write-only: in Edit it's never prefilled, and "Replace value" is its own action. Rename help, with the live N: "Updates N kits, profiles and agents. No env var changes.". A rename that can't rewrite a file shows an inline outcome line naming the file, not a toast.
+- **Add / Edit**: type the display name, and the key shows beneath as a mono line "Key personal-github-token · Change". Key errors: "Key already in use." / "Use lowercase letters, digits, -.". The value is a masked field with the reveal eye and is write-only: in Edit it's never prefilled, and "Replace value" is its own action. In Edit, the key is a permanent mono line ("Can't be changed later."), and only the display name is editable.
 - **Delete** (allowed in use): a Dialog that names the consequence, "Delete Personal GitHub token? 3 agents restart and fail to start until it's reassigned.", with the users listed (capped at 8, archived marked) and the button "Delete secret".
 
 ### 13.8 Your account
 
 The "Edit profile" sheet in the sidebar user menu is renamed **"Your account"** (menu item, sheet title, aria label, help copy, tests), with the same fields. The rename toast "@dev is now @builder" stays. "Profile" now means agent profiles only.
 
-## 14. Deleting and renaming
+## 14. Deleting and naming
 
 | Thing | Delete | Rename |
 |---|---|---|
-| Secret | allowed in use (fail-closed starts, §6) | key: rewrite references (§6); display name: free |
-| Kit | refused while carried by any agent or profile; `default` never | allowed: rewrites `kits:` in every profile and agent; no restart; `default` never |
-| Profile | refused while named in any `may_spawn`; otherwise always (agents are copies) | allowed: rewrites every `may_spawn` entry; no restart |
+| Secret | allowed in use (fail-closed starts, §6) | key: never; display name: free |
+| Kit | refused while carried by any agent or profile; `default` never | name: never; display name: free |
+| Profile | refused while named in any `may_spawn`; otherwise always (agents are copies) | name: never; display name: free |
 | Default credential | refused while relied on | n/a |
 | Project | refused while named in any `agent.yaml` or `kit.yaml` (today: while granted) | as today |
 
-"Any agent" in these refusals, in used-by lists and in the key rename means every non-terminated agent, **archived included** and marked as archived, so unarchiving never meets a dangling reference. Restarts and fail-closed starts concern only live (non-archived) agents.
+"Any agent" in these refusals and in used-by lists means every non-terminated agent, **archived included** and marked as archived, so unarchiving never meets a dangling reference. Restarts and fail-closed starts concern only live (non-archived) agents.
 
 ## 15. Testing
 
-- **Unit**: `resolveCapabilities` (last wins per key, in-layer duplicates, cross-source overrides, source and collision lists, `default` first), the run-settings chain (live defaults, runtime fixed), `validateConfigWrite` (each refusal, deny-diff for agent actors, frozen fields, env tiers), secret key rename rewriting every file kind, `inheritFrom` (profile secrets granted, projects from spawner, stricter mode, deny union), `spawnProfilesBlock` (sorted, one line, skills incl. bundled, kits, no default kit).
-- **DB tests**: secret delete/rename/rotate restart sets, the default credential in use, kit and profile delete refusals, the org tool shapes, no tool result containing a secret or credential value (I7's scan, kept).
+- **Unit**: `resolveCapabilities` (last wins per key, in-layer duplicates, cross-source overrides, source and collision lists, `default` first), the run-settings chain (live defaults, runtime fixed), `validateConfigWrite` (each refusal, deny-diff for agent actors, frozen fields, env tiers), a secret key, kit name or profile name being refused as an edit, `inheritFrom` (profile secrets granted, projects from spawner, stricter mode, deny union), `spawnProfilesBlock` (sorted, one line, skills incl. bundled, kits, no default kit).
+- **DB tests**: secret delete/rotate restart sets, display-name edits restarting nobody, the default credential in use, kit and profile delete refusals, the org tool shapes, no tool result containing a secret or credential value (I7's scan, kept).
 - **Assembled system** (V4): one test per done-when in §17, through REST/MCP and a real start: two GitHub tokens as two env vars; a kit secret added → carrier restarts and has it; the CTO-without-`FIGMA_TOKEN` spawns a designer that has it; a new agent has no `spawn_agent`; editing a profile leaves agents unchanged; fast create → start → answer; save as profile → recreate.
 - **Docker** (`start.docker.test.ts`): from inside a real container, `ls agents/<ref>/config` fails and the persona file isn't readable. The test doesn't just assert on the mount list.
 - **Web**: Configure renders sources and collision markers from a fixture, Create submits with handle + manager only, Kits/Profiles delete refusals render the carriers, Your account rename.
+- **Restart safety** (assembled system, PR 1): change a factory default while an agent is mid-turn, and assert the turn completes uninterrupted, the restart happens only after idle, and the next turn runs on the same session id with its earlier context. Repeat with a background task running at turn end: no restart until it completes. Force a restart mid-turn and assert the session resumes.
 - **Manual acceptance** before the last PR is called done: the slice 3 scenario (the CTO spawns a designer whose design kit holds `FIGMA_TOKEN`) on a fresh factory.
 
 ## 16. Docs and ADR updates
@@ -532,21 +536,34 @@ Each PR branches off the previous one (the first off `main`), leaves the factory
 
 | PR | Scope | Done when |
 |---|---|---|
-| **1. Agent config on disk** | `agents/<ref>/{config,workspace}`; `agent.yaml`; the overlay, `mergeConfig`, the template change flow and Reset persona deleted; a template is **copied** into `config/` at create and spawn; persona in `config/AGENTS.md`, notes in `workspace/AGENTS.md`; factory defaults (model, effort, runtime, image, credential) and the live run-settings chain, runtime fixed; `credential`/`projects` into `agent.yaml` (`agent_project_grants` dropped; `credential_id` becomes run-state `started_credential_id`); `may_spawn` on the agent (off by default, replaces `can_spawn`); `validateConfigWrite` + `write_agent_file`; `update_agent` identity only; Configure rewritten for run settings + the agent's own config (no kits yet); mounts exclude `config/`; one restart rule | A Docker agent can't see its `config/` (real container); editing a template changes no existing agent; an agent with no `credential` follows a changed default after its idle restart; a new agent has no `spawn_agent` until `may_spawn` is set; a manage_org agent can't remove a deny rule through `write_agent_file`. Reset: drop DB, delete `agents/` |
-| **2. Profiles** | `templates/` → `profiles/`, `template.yaml` → `profile.yaml` (required one-line description; no `display_name`, `name`, `local_skills`, `can_spawn`, credential or projects); Profiles page; profile org tools (`list/get/create/write/delete_profile`); `create_profile from_agent` (server side of Save as profile); `spawn_agent` takes `profile`; delete refused while in a `may_spawn`; the reference-rewrite mechanism and profile rename | A profile without a description is refused; renaming a profile rewrites every `may_spawn` entry and restarts nobody; editing a profile changes no agent created from it; `spawn_agent` lists descriptions and skills (bundled included). Reset: delete `templates/` |
-| **3. Secrets** | `secrets.key` + `display_name`; `secrets: { ENV: key }` in `agent.yaml` and `profile.yaml`; the env-name module (two tiers); key rename (reusing PR 2's reference rewrite); Secrets page; spawned agents get the **profile's own** secrets without the spawner holding them (intersection removed) | Two GitHub tokens are assigned to one agent as `GH_TOKEN` and `GH_TOKEN_PERSONAL`; reserved env names are refused; renaming a key changes no env var and restarts nobody. Reset: drop DB |
-| **4. Kits** | `kits/` + `kits` index; `default` kit created at boot; `kits:` on agents and profiles; `resolveCapabilities` with sources; Configure sources, collisions and the Kits section; Kits page; kit org tools and kit rename; spawn grants kit secrets; kit projects not passed to spawned agents; `spawn_agent` lines gain kit names and kit skills; kit edits restart carriers | Adding a secret to a kit reaches every carrying agent on its next (idle) start; Configure shows each value's source and marks a collision; the CTO spawns a designer whose design kit holds `FIGMA_TOKEN` without the CTO holding it (manual acceptance too). Reset: none beyond creating kits |
+| **1. Agent config on disk** | `agents/<ref>/{config,workspace}`; `agent.yaml`; the overlay, `mergeConfig`, the template change flow and Reset persona deleted; a template is **copied** into `config/` at create and spawn; persona in `config/AGENTS.md`, notes in `workspace/AGENTS.md`; factory defaults (model, effort, runtime, image, credential) and the live run-settings chain, runtime fixed; `credential`/`projects` into `agent.yaml` (`agent_project_grants` dropped; `credential_id` becomes run-state `started_credential_id`); `may_spawn` on the agent (off by default, replaces `can_spawn`); `validateConfigWrite` + `write_agent_file`; `update_agent` identity only; Configure rewritten for run settings + the agent's own config (no kits yet); mounts exclude `config/`; one restart rule | A Docker agent can't see its `config/` (real container); editing a template changes no existing agent; an agent with no `credential` follows a changed default after its idle restart; a new agent has no `spawn_agent` until `may_spawn` is set; a manage_org agent can't remove a deny rule through `write_agent_file`; **a config change while the agent is mid-turn, or idle-in-turn with background work running, doesn't interrupt it: the agent finishes, restarts when idle, and resumes the same session (same session id, earlier context intact), and a forced mid-turn restart also resumes the session** (assembled-system test, §15). Reset: drop DB, delete `agents/` |
+| **2. Profiles** | `templates/` → `profiles/`, `template.yaml` → `profile.yaml` (required one-line description; editable `display_name`; no `name`, `local_skills`, `can_spawn`, credential or projects); Profiles page; profile org tools (`list/get/create/write/delete_profile`); `create_profile from_agent` (server side of Save as profile); `spawn_agent` takes `profile`; delete refused while in a `may_spawn`; permanent folder name + editable `display_name` | A profile without a description is refused; a profile's display name can be edited and its name can't; editing a profile changes no agent created from it; `spawn_agent` lists descriptions and skills (bundled included). Reset: delete `templates/` |
+| **3. Secrets** | `secrets.key` + `display_name`; `secrets: { ENV: key }` in `agent.yaml` and `profile.yaml`; the env-name module (two tiers); permanent key + editable display name; Secrets page; spawned agents get the **profile's own** secrets without the spawner holding them (intersection removed) | Two GitHub tokens are assigned to one agent as `GH_TOKEN` and `GH_TOKEN_PERSONAL`; reserved env names are refused; editing a secret's display name changes no env var and restarts nobody; its key can't be edited. Reset: drop DB |
+| **4. Kits** | `kits/` + `kits` index; `default` kit created at boot; `kits:` on agents and profiles; `resolveCapabilities` with sources; Configure sources, collisions and the Kits section; Kits page; kit org tools; permanent kit name + editable `display_name`; spawn grants kit secrets; kit projects not passed to spawned agents; `spawn_agent` lines gain kit names and kit skills; kit edits restart carriers | Adding a secret to a kit reaches every carrying agent on its next (idle) start; Configure shows each value's source and marks a collision; the CTO spawns a designer whose design kit holds `FIGMA_TOKEN` without the CTO holding it (manual acceptance too). Reset: none beyond creating kits |
 | **5. Fast create, Save as profile, Your account** | Create sheet (handle + manager, From profile, More); Save as profile dialog on the agent menu; "Edit profile" → "Your account"; concept docs and ADR notes flip to shipped | A new agent is created from just a handle and a manager and answers a message; an agent is saved as a profile and re-created from it; the sidebar sheet reads "Your account" |
 
 ## 18. Decisions that amend written ADRs (for one-pass confirmation)
 
-1. **A profile's own secrets are granted on spawn**, not only its kits'. This widens ADR 0037's wording (proxy certainty 3).
+1. **A profile's own secrets are granted on spawn**, not only its kits'. This widens ADR 0037's wording. **Approved by Or**: "if the lead has permission to spawn this profile, it's legit. It's about separation of concerns, maybe the lead doesn't need this secret to operate."
 2. **Kit projects are not passed to spawned agents**: only secrets cross the spawn boundary. This clarifies ADR 0037's "kits in full" (4).
 3. **Runtime is fixed at creation**, the one non-live run setting. It refines ADR 0034's live chain (4).
 4. **Deny-rule removal is refused for non-human actors at the shared validator**, by diff. This keeps ADR 0025 now that `settings.json` is written whole (5).
 5. **`manage_org` stays in the DB**, never in a config file (ADR 0025) (4).
 6. **The default credential counts as "in use"** for deletion. This extends ADR 0010 (4).
-7. **Factory default changes restart inheriting agents when idle**, the same rule as kit edits (3).
+7. **Factory default changes restart inheriting agents when idle**, the same rule as kit edits. **Approved by Or, on the condition** that the restart never interrupts a turn or background work, and that the agent resumes its session (§8.3, PR 1 done-when).
+
+### 18a. Or's decisions (2026-11-28 review of #222)
+
+These are final and override the proxy's answers where they differ.
+
+1. **Q12 approved**: spawn grants the profile's own secrets (rationale above).
+2. **Q16 approved with a condition**: a config-change restart waits for idle, never interrupts a turn or background work, and resumes the session. A forced mid-turn restart resumes too. There's a done-when for it.
+3. **Q21: humans only** edit kits carried by local-runtime agents, `default` included, for now. A possible later relaxation.
+4. **Q8 and D2 reversed: no renaming.** A kit's name, a profile's name and a secret's key are permanent. Display names are editable for all three. A typo is fixed with create new → reassign → delete, and there's no reference-rewrite mechanism.
+5. **The delete asymmetry stays**: a secret in use can be deleted, and a kit or profile in use can't.
+6. **The PR order is approved**: config → profiles → secrets → kits → fast create.
+
+The low-stakes items (Q2, Q6, Q7, Q9, Q14, Q17) stand as written.
 
 ## 19. Decision log
 
@@ -561,22 +578,22 @@ Every gap question put to the owner-proxy (2026-11-28), its alternatives, the an
 | 5 | Env vs secrets | One env-name namespace; in-layer duplicate an error; one owner for reserved names | Separate namespaces; secrets beat env | 4 |
 | 6 | Persona vs notes | Persona in `config/AGENTS.md`, rendered at each start; `workspace/AGENTS.md` is notes | Seed persona once into the workspace | 5 (notes mechanism 3) |
 | 7 | Factory defaults | Model, effort, runtime, image, credential; live; single-credential fallback | No runtime default | 4 (fallback 3) |
-| 8 | Renaming a secret key | Allowed; rewrites references, no restart | Immutable keys (the fallback) | 3 |
-| 9 | Deleting in use | Secret allowed; kit and profile refused with carriers; no kit/profile rename | Auto-removing `may_spawn` entries | 3–4 |
+| 8 | Renaming a secret key | **Or: keys are permanent**, display name editable (the proxy had said rename with rewrite) | Rename with reference rewrite | Or |
+| 9 | Deleting in use | Secret allowed; kit and profile refused with carriers (**Or: the asymmetry stays**); no rename | Auto-removing `may_spawn` entries | 3–4 |
 | 10 | `may_spawn` on profiles | Never; agent only; manage_org may set its own | Copied from the profile | 4 |
 | 11 | `spawn_agent` listing | Description, effective skills (bundled incl., `default` excl.), kit names; sorted | Listing env/secret names | 4 |
-| 12 | Profile's own secrets | Allowed, and granted on spawn | Kits only | 3 |
+| 12 | Profile's own secrets | Allowed, and granted on spawn. **Or: approved** | Kits only | Or |
 | 13 | Config storage | Files in `config/`; identity/org in DB; runtime fixed | Live runtime | 4 |
 | 14 | Org tools | Per-kind tools, one validator, file writes only | Dedicated kit/may_spawn fields (3); one generic write tool (2, tech-lead call) | 3–5 |
 | 15 | Configure | Effective lists with sources; "Off" for spawning; no IDs | — | 4 |
-| 16 | Restarts | One rule, factory defaults included | Defaults on next start only | 3 |
+| 16 | Restarts | One rule, factory defaults included. **Or: approved, if it never interrupts a turn or background work and resumes the session** | Defaults on next start only | Or |
 | 17 | Profile description | Required, one line, ≤200 | — | 5 (200 is 3) |
 | 18 | Create sheet | Handle + manager; From profile; collapsed More | — | 4 |
 | 19 | PR order | Config on disk → profiles → secrets → kits → create | Product slice order (throwaway work) | 4 |
 | 20 | Shipping content | Empty `default` kit, no starter profiles | — | 4 |
-| 21 | Kits carried by local-runtime agents | Rule 7 extended: agent actors can't write them; `default` human-only once a local agent exists | Per-section carve-out; no restriction | 4 |
+| 21 | Kits carried by local-runtime agents | Rule 7 extended: agent actors can't write them; `default` human-only once a local agent exists. **Or: confirmed, for now** | Per-section carve-out (possible later); no restriction | Or |
 | 22 | Configure list shape (designer) | One effective list per section, grouped "This agent" then "From kits" (layer order, collapsed past 8); collisions as muted information | Flat list (buries the add row) | 4 |
-| 23 | Renaming kits and profiles (designer; reverses Q9) | Allowed; references (`kits:`, `may_spawn`) rewritten under the secret-rename lock; no restart; never `default` | Permanent names (typo dead end); a "replace everywhere" action | 3 |
+| 23 | Renaming kits and profiles (designer) | **Or: names are permanent; editable display names; fix a typo by create → reassign → delete** (the proxy had said rename with rewrite) | Rename with reference rewrite; "replace everywhere" | Or |
 
 Tech-lead calls (not put to the proxy, or told to it as FYI without a veto):
 - the harness state dir stays in `workspace/` and is regenerated each start;
@@ -586,8 +603,7 @@ Tech-lead calls (not put to the proxy, or told to it as FYI without a veto):
 - I7's rule-1 allow-list is kept for agent actors;
 - `agents.credential_id` becomes run-state `started_credential_id`;
 - create takes `runtime`, which is fixed afterwards;
-- archived agents count for key rename, delete refusals and used-by;
-- the profile `display_name` is dropped;
+- archived agents count for delete refusals and used-by;
 - `avatar.svg` is copied to the agent at create;
 - spawned agents follow the spawner's projects and credential live;
 - profiles get their own PR rather than folding into PR 1;
@@ -597,5 +613,6 @@ Tech-lead calls (not put to the proxy, or told to it as FYI without a veto):
 
 - **Spawners exploring profiles on the file system** (Or, 2026-11-28): a read-only `profiles/` view for spawners, so they can read the full persona and skills before choosing. Weigh a Docker mount or read path, prompt-cache stability and the extra calls.
 - Agents writing bundled skill folders through org tools.
+- Relaxing the human-only rule for kits carried by local-runtime agents (Or, §18a item 3).
 - A safe self-edit subset for agents (ADR 0025, still deferred).
 - Starter profiles (ideas/2026-11-23-starter-profiles).

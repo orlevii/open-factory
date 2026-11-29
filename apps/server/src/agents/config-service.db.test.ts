@@ -29,7 +29,7 @@ let agentId: string;
 const human: Actor = { kind: "human", ref: "k7x2m9qd", handle: "or" };
 
 /** A loaded runtime the test controls: whether a process runs, a pending restart, what it started with. */
-type FakeRt = { proc: boolean; pending: boolean; started?: Effective };
+type FakeRt = { proc: boolean; pending: boolean; started?: Effective; changes?: string[] };
 const loaded = new Map<string, FakeRt>();
 const requestRestart = vi.fn(async () => {});
 
@@ -89,7 +89,7 @@ beforeAll(async () => {
       if (!rt) return undefined;
       return {
         hasProcess: () => rt.proc,
-        live: () => ({ restartPending: rt.pending }),
+        live: () => ({ restartPending: rt.pending, restartChanges: rt.changes ?? [] }),
         appendConfigChanged: async (by: string, changes: string[]) => {
           await eventStore.append(id, null, { type: "config_changed", by, changes });
         },
@@ -259,6 +259,27 @@ test("status: next_start after a direct file write while running; restarting whi
   expect((await cfg.getConfig(ref)).status).toBe("restarting");
   loaded.set(agentId, { proc: false, pending: false, started });
   expect((await cfg.getConfig(ref)).status).toBeNull();
+});
+
+test("changes: the lines behind What changed, secret-safe, only while a status shows", async () => {
+  const started = await resolver.effective(await rowOf());
+  loaded.set(agentId, { proc: true, pending: false, started });
+  expect((await cfg.getConfig(ref)).changes).toEqual([]);
+  writeFileSync(
+    configFile("agent.yaml"),
+    `${YAML}model: haiku\nenv:\n  API_URL: https://hunter2.example\n`,
+  );
+  const next = await cfg.getConfig(ref);
+  expect(next.status).toBe("next_start");
+  expect(next.changes).toEqual(["env API_URL added", "model: default → haiku"]);
+  expect(JSON.stringify(next.changes)).not.toContain("hunter2");
+  // A pending restart shows the lines the restart applies, as the runtime holds them.
+  loaded.set(agentId, { proc: true, pending: true, started, changes: ["model: default → haiku"] });
+  const restarting = await cfg.getConfig(ref);
+  expect(restarting.status).toBe("restarting");
+  expect(restarting.changes).toEqual(["model: default → haiku"]);
+  loaded.set(agentId, { proc: false, pending: false, started });
+  expect((await cfg.getConfig(ref)).changes).toEqual([]);
 });
 
 test("an unknown ref is a 404", async () => {

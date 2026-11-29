@@ -3,6 +3,7 @@ import {
   type Actor,
   type AgentConfigFile,
   type AgentConfigResponse,
+  describeChanges,
   type TemplateIssue,
   touchesLocalRuntime,
 } from "@open-factory/shared";
@@ -26,11 +27,15 @@ export type ConfigChangesInput = Partial<
   Record<AgentConfigFile, { content: string; baseHash: string | null }>
 >;
 
-/** What the service reads of a loaded runtime: whether a process runs and whether a restart is pending. */
+/** What the service reads of a loaded runtime: whether a process runs, and a pending restart with what it applies. */
 export interface ConfigRuntimes {
-  get(
-    agentId: string,
-  ): Promise<{ hasProcess(): boolean; live(): { restartPending: boolean } } | undefined>;
+  get(agentId: string): Promise<
+    | {
+        hasProcess(): boolean;
+        live(): { restartPending: boolean; restartChanges: string[] };
+      }
+    | undefined
+  >;
   startedOf(agentId: string): Effective | undefined;
 }
 
@@ -104,7 +109,10 @@ export class ConfigService {
     return configRefs(this.d.db);
   }
 
-  /** `GET /api/agents/:ref/config`: the files, their issues, the resolved run settings and the restart status. */
+  /**
+   * `GET /api/agents/:ref/config`: the files, their issues, the resolved run settings, the restart status and the
+   * change lines behind it (secret-safe `describeChanges` lines).
+   */
   async getConfig(ref: string): Promise<AgentConfigResponse> {
     const row = await this.rowByRef(ref);
     const files = await this.d.store.read(ref);
@@ -114,7 +122,7 @@ export class ConfigService {
         files,
         issues: parsed.issues,
         effective: null,
-        status: await this.status(row, null),
+        ...(await this.status(row, null)),
       };
     // Hand edits aren't validated at write: they show here as issues (spec §10.2).
     const issues = validateConfigWrite({
@@ -142,25 +150,29 @@ export class ConfigService {
             sources: current.sources,
           }
         : null,
-      status: await this.status(row, current),
+      ...(await this.status(row, current)),
     };
   }
 
   /**
-   * "restarting": a restart is pending (a factory write asked for it). "next_start": a process runs on an effective
-   * config that differs from the current one (a hand edit on the host, which never requests a restart).
+   * "restarting": a restart is pending (a factory write asked for it); its changes are the lines the restart applies,
+   * as the runtime holds them. "next_start": a process runs on an effective config that differs from the current one
+   * (a hand edit on the host, which never requests a restart); its changes are `describeChanges(started, current)`.
+   * No status, no changes.
    */
   private async status(
     row: AgentRecord,
     current: Effective | null,
-  ): Promise<AgentConfigResponse["status"]> {
+  ): Promise<Pick<AgentConfigResponse, "status" | "changes">> {
+    const none = { status: null, changes: [] };
     const rt = await this.d.runtimes.get(row.id);
-    if (!rt) return null;
-    if (rt.live().restartPending) return "restarting";
+    if (!rt) return none;
+    const live = rt.live();
+    if (live.restartPending) return { status: "restarting", changes: live.restartChanges };
     const started = this.d.runtimes.startedOf(row.id);
     if (rt.hasProcess() && started && current && effectiveHash(current) !== effectiveHash(started))
-      return "next_start";
-    return null;
+      return { status: "next_start", changes: describeChanges(started, current) };
+    return none;
   }
 
   /**

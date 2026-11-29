@@ -335,6 +335,8 @@ export const agentConfigResponseSchema = z.object({
     })
     .nullable(),
   status: z.enum(["restarting", "next_start"]).nullable(),
+  /** The secret-safe change lines behind the status ("What changed"); empty when there is no status. */
+  changes: z.array(z.string()),
 });
 export type AgentConfigResponse = z.infer<typeof agentConfigResponseSchema>;
 

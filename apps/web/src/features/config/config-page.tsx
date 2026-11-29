@@ -246,12 +246,12 @@ function AgentConfigEditor({ agent }: { agent: AgentSummary }) {
     try {
       const r = await actions.save();
       // Null: refused (the issues land on their fields and tabs) or stale (the stale line shows, from `meta`). A
-      // partial save (the files saved, the identity didn't) says so; only the identity stays dirty.
+      // partial save (the files saved, the identity didn't) says so in the spec's words; only the identity stays dirty.
       setOutcome(
         !r
           ? { kind: "error", text: CONFIG_PAGE_MSG.hasErrors }
           : r.failed
-            ? { kind: "error", text: r.message ?? IDENTITY_NOT_SAVED }
+            ? { kind: "error", text: IDENTITY_NOT_SAVED }
             : { kind: "saved", text: CONFIG_PAGE_MSG.saved },
       );
     } catch {

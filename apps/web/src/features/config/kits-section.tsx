@@ -140,7 +140,12 @@ export function KitsSection() {
   }, [items, kits]);
   const shown = withRest(note, rest);
 
-  if (!kits) return <WrongType field="kits" label={KITS_COPY.title} />;
+  if (!kits)
+    return (
+      <Section id="kits" title={KITS_COPY.title}>
+        <WrongType field="kits" label={KITS_COPY.title} />
+      </Section>
+    );
 
   const movable = kits.length;
   const describedBy = noteDescribedBy(FIELD_ID, shown);

@@ -228,13 +228,13 @@ One module owns the env-name rules, with two tiers:
 
 ### 8.3 Edit
 
-- **UI/REST**: one atomic `PUT /api/agents/:ref/config` with the changed files (see below), which both the structured form (§13.3) and the raw tabs save through.
+- **UI/REST**: one atomic `PUT /api/agents/:ref/configure` with the changed files and identity (see below and §13.3a), which both the structured form (§13.3) and the raw tabs save through.
 - **Concurrency**: every write carries the hash it read. A stale hash is rejected with "This configuration changed since you opened it. Reload to see the change." Nothing is merged.
 - **Restarts — one rule**: any change to a live agent's effective config (its own files, a kit it carries, the `default` kit, a secret it uses rotated or deleted, a factory default it inherits) requests a restart when idle, with the passive change notice listing what changed (today's `describeChanges` lines, rebuilt on effective-config snapshots). A display-name change changes nothing effective and restarts nobody.
 - **A config-change restart never interrupts work** (Or, §18a). The restart is requested and waits until the agent is idle: not mid-turn, and not while it has background work running (background shell tasks, subagents, a pending scheduled wake it's handling). A busy agent restarts when it next goes idle, and it's never killed to apply config. The restart keeps the session: the agent comes back on `--resume` of the same session, with the change notice delivered as its next input. If anything does force a restart mid-turn (crash recovery, an OOM restart, a human's "Restart now"), the agent likewise resumes its session rather than starting fresh. This is today's `requestRestart({ changes, wake })` contract. The builder must confirm that "idle" covers background work, and close the gap if it doesn't.
 - **A cut-off turn is always resumed** (CTO spike, `docs/superpowers/reports/2026-11-29-claude-code-mid-turn-durability.md`). Resuming a session keeps its context, but Claude Code doesn't continue a cut-off turn by itself. So every stop path (a human's Restart now, crash, OOM, shutdown) records whether a turn was open. When one was, the next start wakes the agent with one fixed notice: "You were restarted mid-turn; your last turn was cut off. Before repeating any action, check whether it already took effect, then continue." Stops send SIGTERM first and still reap descendants, because a SIGKILLed tool child can survive and finish on its own.
 - "Idle" means no open turn, nothing in flight, no non-ambient background task and no owed notification. Ambient tasks (monitors) don't block a restart, as today.
-- **REST** saves a page-form draft as one atomic `PUT /api/agents/:ref/config { files: { name: { content, baseHash } } }`. Every file is checked and written, or none are. The org tool still writes one file at a time.
+- **REST** saves a page-form draft as one atomic `PUT /api/agents/:ref/configure { identity?: { …, version }, files?: { name: { content, baseHash } } }` (§13.3a). Every file is checked and written, or none are. There is no `PUT /api/agents/:ref/config`. The org tool still writes one file at a time.
 
 ### 8.4 Persona and notes
 
@@ -335,7 +335,7 @@ It's not a key in any file (§5.5), so no config write can grant it, and only a 
 
 ## 12. REST API
 
-The resource shape mirrors the tools: `/api/profiles[/:name[/files/:file]]`, `/api/kits[/:name]` with `PUT /api/kits/:name/files { files: { [file]: { content, baseHash } } }` (one request writes every changed kit file, all or none), `/api/agents/:ref/config` (GET returns files + hashes + the effective view with sources), `/api/secrets` (keyed by `key`; `PATCH` for the display name only; `PUT …/value` to rotate) and `/api/settings/factory` (+ defaults). `/api/templates/*` and the overlay routes are deleted.
+The resource shape mirrors the tools: `/api/profiles[/:name[/files/:file]]`, `/api/kits[/:name]` with `PUT /api/kits/:name/files { files: { [file]: { content, baseHash } } }` (one request writes every changed kit file, all or none), `/api/agents/:ref/config` (GET only: files + hashes + the effective view with sources + the identity and its version) with `PUT /api/agents/:ref/configure` (Configure's one save, §13.3a; it returns the saved identity's new values and version), `/api/secrets` (keyed by `key`; `PATCH` for the display name only; `PUT …/value` to rotate) and `/api/settings/factory` (+ defaults). `/api/templates/*` and the overlay routes are deleted.
 
 ## 13. UI
 
@@ -477,7 +477,7 @@ Or approved this on 2026-11-29: **one page configures an agent, and the Edit age
   3. Write the identity row.
   Step 1 runs under the config lock and covers every failure that can be designed for: schemas, file base hashes, the identity version, and **the handle being free**. After it, only a genuine DB error can cause a partial save. When that happens:
   - The saved part becomes the page's clean baseline, and only the failed part stays dirty.
-  - The outcome line reads "Configuration saved; identity not saved. Try again." The reverse can't occur with files-then-identity ordering.
+  - The outcome line reads "Configuration saved; identity not saved. Try again." (always this copy; the cause is logged on the server, never shown). The reverse can't occur with files-then-identity ordering.
   - The change event, the notice and the restart request reflect only what actually saved.
   - The `update_agent` org tool writes identity through this same path (one validator, one restart set).
   A handle conflict at save sets the Handle field error ("Handle taken.") and moves focus there, rather than only the outcome line.

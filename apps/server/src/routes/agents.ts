@@ -21,8 +21,6 @@ import {
   MAX_BODY_BYTES,
   MAX_FOCUS_CHARS,
   patchAgentBodySchema,
-  putAgentConfigBodySchema,
-  putAgentConfigResponseSchema,
   queueItemResponseSchema,
   restartAgentBodySchema,
   restartAgentResponseSchema,
@@ -196,19 +194,6 @@ export const agentsRoutes: FastifyPluginAsyncZod = async (app) => {
     "/api/agents/:ref/config",
     { schema: { params: refParams, response: { 200: agentConfigResponseSchema } } },
     async (req) => app.configs.getConfig(req.params.ref),
-  );
-
-  app.put(
-    "/api/agents/:ref/config",
-    {
-      schema: {
-        params: refParams,
-        body: putAgentConfigBodySchema,
-        response: { 200: putAgentConfigResponseSchema },
-      },
-    },
-    // One PUT for several files, so a form save touching agent.yaml and settings.json is all or none.
-    async (req) => app.configs.save(req.params.ref, req.body.changes, human(req)),
   );
 
   // Spec §13.3a: Configure's one save, identity and files, checked together and written files first.

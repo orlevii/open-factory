@@ -71,11 +71,11 @@ test("a saved config writes the files into the cached GET and marks it for a ref
   };
   cacheConfigured(qc, refFor("ana"), r);
   expect(qc.getQueryData(key)).toEqual({ ...was, files: r.files });
-  // effective, status and the identity version come only from the GET: the cached one is stale until it refetches.
+  // effective and status come only from the GET: the cached one is stale until it refetches.
   expect(qc.getQueryState(key)?.isInvalidated).toBe(true);
 });
 
-test("a saved identity: the cached GET takes the saved agent's values (the version waits for the refetch), the detail the agent", () => {
+test("a saved identity: the cached GET takes the server's values and new version at once, the detail the agent", () => {
   const qc = new QueryClient();
   const key = agentConfigQueryOptions(refFor("ana")).queryKey;
   const detailKey = agentDetailQueryOptions(refFor("ana")).queryKey;
@@ -87,13 +87,8 @@ test("a saved identity: the cached GET takes the saved agent's values (the versi
     color: 4,
     manageOrg: true,
   });
-  cacheConfigured(qc, refFor("ana"), {
-    agent,
-    saved: { identity: true, files: false },
-    restart: { self: true, reports: 0 },
-  });
-  expect(qc.getQueryData<AgentConfigResponse>(key)?.identity).toEqual({
-    version: "v1",
+  const identity: AgentConfigResponse["identity"] = {
+    version: "v2",
     values: {
       displayName: "Ana B",
       handle: "builder",
@@ -102,6 +97,13 @@ test("a saved identity: the cached GET takes the saved agent's values (the versi
       color: 4,
       manageOrg: true,
     },
+  };
+  cacheConfigured(qc, refFor("ana"), {
+    agent,
+    identity,
+    saved: { identity: true, files: false },
+    restart: { self: true, reports: 0 },
   });
+  expect(qc.getQueryData<AgentConfigResponse>(key)?.identity).toEqual(identity);
   expect(qc.getQueryData<AgentDetail>(detailKey)?.agent).toEqual(agent);
 });

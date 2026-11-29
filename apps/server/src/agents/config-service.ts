@@ -119,7 +119,7 @@ export async function configRefs(
   };
 }
 
-/** An agent's configuration files: read (`GET …/config`) and saved (`PUT …/config`, the org tool), spec §8.3. */
+/** An agent's configuration: read (`GET …/config`) and saved (`PUT …/configure`, the org tools), spec §8.3. */
 export class ConfigService {
   constructor(
     private readonly d: {
@@ -292,8 +292,7 @@ export class ConfigService {
   }
 
   /**
-   * `PUT /api/agents/:ref/config` and the org tool's file write: under the agent's lock, `checkFiles` then
-   * `writeFiles`, all or none.
+   * The org tool's file write: under the agent's lock, `checkFiles` then `writeFiles`, all or none.
    */
   async save(ref: string, changes: ConfigChangesInput, actor: Actor): Promise<FilesSaved> {
     const row = await this.rowByRef(ref);
@@ -369,9 +368,16 @@ export class ConfigService {
           { err, agent: row.handle },
           "configure: identity not saved after the files",
         );
-        return { saved, identitySaved: false, plan, row, error: err };
+        return { saved, identitySaved: false, plan, row };
       }
-      return { saved, identitySaved: true, plan, row };
+      // Read back under the lock: the version a following configure sends, with no refetch between.
+      return {
+        saved,
+        identitySaved: true,
+        plan,
+        row,
+        identity: await this.identityOf(await this.rowByRef(ref)),
+      };
     });
     // After the lock: the refresh, peer events and restart requests go through the runtimes.
     const after = done.identitySaved && done.plan ? await done.plan.after() : undefined;
@@ -382,12 +388,11 @@ export class ConfigService {
     return {
       agent: after?.agent ?? (await this.d.agents.summary(ref)),
       ...(done.saved ? { files: done.saved.files } : {}),
+      ...(done.identity ? { identity: done.identity } : {}),
       saved: { identity: done.identitySaved, files: done.saved !== undefined },
+      // Always the spec copy: the cause is logged above, never sent.
       ...(identity && !done.identitySaved
-        ? {
-            failed: "identity" as const,
-            message: done.error instanceof ApiError ? done.error.message : IDENTITY_NOT_SAVED,
-          }
+        ? { failed: "identity" as const, message: IDENTITY_NOT_SAVED }
         : {}),
       restart: {
         self: Boolean(after?.restart.self) || filesRestart,

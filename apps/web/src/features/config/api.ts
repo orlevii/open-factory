@@ -53,34 +53,16 @@ export const configureAgentMutation = (ref: string) =>
   });
 
 /**
- * After a save: what saved replaces the cached GET at once (the files as written; the identity from the saved agent,
- * keeping the version until the refetch brings the new one); `issues`, `effective`, `status` and the version come only
- * from the GET, so the query is invalidated and refetches them. The agent's detail takes the saved agent, and the lists
- * that show its name and colour refetch.
+ * After a save: what saved replaces the cached GET at once (the files as written; the identity and its new version as
+ * the server read them back), so an edit right after a save is sent at the new version without waiting for a refetch.
+ * `issues`, `effective` and `status` come only from the GET, so the query is invalidated and refetches them. The
+ * agent's detail takes the saved agent, and the lists that show its name and colour refetch.
  */
 export function cacheConfigured(qc: QueryClient, ref: string, r: ConfigureAgentResponse) {
   const { queryKey } = agentConfigQueryOptions(ref);
   const a = r.agent;
   qc.setQueryData<AgentConfigResponse>(queryKey, (prev) =>
-    prev
-      ? {
-          ...prev,
-          files: r.files ?? prev.files,
-          identity: r.saved.identity
-            ? {
-                version: prev.identity.version,
-                values: {
-                  displayName: a.displayName,
-                  handle: a.handle,
-                  description: a.description,
-                  reportsTo: a.reportsTo,
-                  color: a.color,
-                  manageOrg: a.manageOrg,
-                },
-              }
-            : prev.identity,
-        }
-      : prev,
+    prev ? { ...prev, files: r.files ?? prev.files, identity: r.identity ?? prev.identity } : prev,
   );
   void qc.invalidateQueries({ queryKey, exact: true });
   qc.setQueryData<AgentDetail>(agentDetailQueryOptions(ref).queryKey, (d) =>

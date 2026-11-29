@@ -148,6 +148,21 @@ function Section({
 const rows = () => within(screen.getByRole("list", { name: "Kits" })).getAllByRole("listitem");
 
 describe("KitsSection", () => {
+  test("kits of the wrong type still render the #kits section, with the edit-in-file note", () => {
+    mockApi({});
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(kitsQueryOptions.queryKey, { kits: [kit("default")] });
+    render(
+      <ScopeHarness client={client} yaml={{ kits: "github" }}>
+        <KitsSection />
+      </ScopeHarness>,
+    );
+    const section = document.getElementById("kits");
+    expect(section?.tagName).toBe("SECTION");
+    expect(within(section as HTMLElement).getByRole("heading", { name: "Kits" })).toBeVisible();
+    expect(within(section as HTMLElement).getByText("Edit this in its file tab.")).toBeVisible();
+  });
+
   test("the help line, then default first with a lock and Always first, and no move or Remove", () => {
     mockApi({});
     render(<Section kits={["github", "acme"]} list={["default", "github", "acme"]} />);

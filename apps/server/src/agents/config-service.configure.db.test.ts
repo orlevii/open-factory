@@ -248,6 +248,7 @@ test("an identity write that fails after the files are written: files saved, ide
   expect(r.saved).toEqual({ files: true, identity: false });
   expect(r.failed).toBe("identity");
   expect(r.message).toBe("Configuration saved; identity not saved. Try again.");
+  expect(r.identity).toBeUndefined();
   expect(await yamlOf("boss")).toContain("effort: high");
   expect((await rowOf("boss")).displayName).toBe("boss");
   // The file change's own restart check only: no identity restart, no report restarts.
@@ -285,12 +286,14 @@ test("a files+colour save still restarts the agent once, through the file's chec
   const before = await yamlOf("dev");
   await configure("dev", {
     identity: { color: 5, version: await versionOf("dev") },
-    files: { "agent.yaml": { content: `${before}effort: high\n`, baseHash: await yamlHash("dev") } },
+    files: {
+      "agent.yaml": { content: `${before}effort: high\n`, baseHash: await yamlHash("dev") },
+    },
   });
   expect(restartedIds()).toEqual([(await rowOf("dev")).id]);
 });
 
-test("an identity write that fails with a field error keeps its message", async () => {
+test("an identity write that fails with a field error still says the spec copy", async () => {
   vi.spyOn(h.svc, "writePlan").mockRejectedValueOnce(
     new ApiError(409, "handle_taken", "That handle is taken."),
   );
@@ -300,5 +303,31 @@ test("an identity write that fails with a field error keeps its message", async 
     files: { "agent.yaml": { content: `${before}model: opus\n`, baseHash: await yamlHash("rep") } },
   });
   expect(r.failed).toBe("identity");
-  expect(r.message).toBe("That handle is taken.");
+  expect(r.message).toBe("Configuration saved; identity not saved. Try again.");
+  expect(r.identity).toBeUndefined();
+});
+
+test("a saved identity comes back with its new values and version, and a second configure at that version succeeds", async () => {
+  const r = await configure("dev", {
+    identity: { description: "First.", version: await versionOf("dev") },
+  });
+  expect(r.saved.identity).toBe(true);
+  expect(r.identity?.values.description).toBe("First.");
+  expect(r.identity?.version).toBe(await versionOf("dev"));
+  const again = await configure("dev", {
+    identity: { description: "Second.", version: r.identity?.version ?? "" },
+  });
+  expect(again.saved.identity).toBe(true);
+  expect(again.identity?.values.description).toBe("Second.");
+});
+
+test("a files-only configure carries no identity", async () => {
+  const before = await yamlOf("taken");
+  const r = await configure("taken", {
+    files: {
+      "agent.yaml": { content: `${before}model: opus\n`, baseHash: await yamlHash("taken") },
+    },
+  });
+  expect(r.saved).toEqual({ identity: false, files: true });
+  expect(r.identity).toBeUndefined();
 });

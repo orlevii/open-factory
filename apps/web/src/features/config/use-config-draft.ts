@@ -32,10 +32,10 @@ type FileEdit = { content: string; base: FileState };
 type FileEdits = Partial<Record<AgentConfigFile, FileEdit>>;
 /**
  * The edited identity, and what it is compared against and saved at: the identity and version as read when the edit
- * started (like a file's base hash, a refetch while editing never moves them). `version` null: the edit outlived a save
- * of the identity, so it is saved at the version read now.
+ * started (like a file's base hash, a refetch while editing never moves them). An edit that outlives a save of the
+ * identity is rebased onto what the server read back after it.
  */
-type IdentityEdit = { values: IdentityValues; base: IdentityValues; version: string | null };
+type IdentityEdit = { values: IdentityValues; base: IdentityValues; version: string };
 type Refused = IdentityDraft["refused"];
 
 const NO_EDITS: FileEdits = {};
@@ -187,9 +187,7 @@ export function useAgentConfigDraft(ref: string): AgentConfigDraft {
       }
     }
     const body: ConfigureAgentBody = {
-      ...(sent
-        ? { identity: identityBody(sent.values, idChanged, sent.version ?? loadedVersion) }
-        : {}),
+      ...(sent ? { identity: identityBody(sent.values, idChanged, sent.version) } : {}),
       ...(sendFiles ? { files: changes } : {}),
     };
     try {
@@ -219,11 +217,15 @@ export function useAgentConfigDraft(ref: string): AgentConfigDraft {
         });
       // A partial save (`failed: "identity"`) keeps the identity edit as it was: the files are the new baseline and
       // only the identity stays dirty, to try again.
+      const savedIdentity = r.identity;
       if (sent && r.saved.identity)
         setIdEdit((prev) => {
           if (!prev || changedKeys(prev.values, sent.values).length === 0) return null;
-          // Edited while saving: the edit stays, now against what saved, at the version the refetch brings.
-          return { values: prev.values, base: sent.values, version: null };
+          // Edited while saving: the edit stays, now against the server's values at their new version.
+          if (!savedIdentity) return prev;
+          const base = identityValues(savedIdentity.values);
+          if (changedKeys(prev.values, base).length === 0) return null;
+          return { values: prev.values, base, version: savedIdentity.version };
         });
       setIdRefused(null);
       setStale(false);
@@ -247,7 +249,7 @@ export function useAgentConfigDraft(ref: string): AgentConfigDraft {
       }
       throw e;
     }
-  }, [edits, idEdit, idChanged, loadedVersion, mutateAsync, qc, ref]);
+  }, [edits, idEdit, idChanged, mutateAsync, qc, ref]);
 
   const reload = useCallback(async () => {
     // A failed fetch keeps the edits: dropping them against stale files would lose them for nothing.

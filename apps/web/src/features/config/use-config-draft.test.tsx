@@ -67,6 +67,15 @@ const configured = (
   ...over,
 });
 
+/** The identity a save read back: the loaded values with `over`, at `version`. */
+const savedIdentity = (
+  over: Partial<AgentConfigResponse["identity"]["values"]>,
+  version: string,
+): AgentConfigResponse["identity"] => ({
+  values: { ...loaded().identity.values, ...over },
+  version,
+});
+
 function setupAgent(data = loaded()) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   // The page renders the draft once the GET is in the cache (the route loader puts it there).
@@ -435,6 +444,7 @@ test("save: one request with identity.version and only the changed fields and fi
           { ...loaded().files, "AGENTS.md": { content: "# Role 2\n", hash: "a2" } },
           {
             agent: agentSummary({ handle: "ana", displayName: "Ana B" }),
+            identity: savedIdentity({ displayName: "Ana B" }, "v2"),
             saved: { identity: true, files: true },
             restart: { self: true, reports: 0 },
           },
@@ -463,7 +473,13 @@ test("save: one request with identity.version and only the changed fields and fi
 
 test("save: an identity-only change sends no files", async () => {
   const api = mockApi({
-    [`PUT ${CONF}`]: () => json(configured(undefined, { saved: { identity: true, files: false } })),
+    [`PUT ${CONF}`]: () =>
+      json(
+        configured(undefined, {
+          identity: savedIdentity({ color: 5 }, "v2"),
+          saved: { identity: true, files: false },
+        }),
+      ),
     [`GET ${URL}`]: () => new Promise(() => {}),
   });
   const { result } = setupAgent();
@@ -478,7 +494,13 @@ test("save: an identity-only change sends no files", async () => {
 
 test("save: identity never sends manage_org unless it changed", async () => {
   const api = mockApi({
-    [`PUT ${CONF}`]: () => json(configured(undefined, { saved: { identity: true, files: false } })),
+    [`PUT ${CONF}`]: () =>
+      json(
+        configured(undefined, {
+          identity: savedIdentity({ manageOrg: true }, "v2"),
+          saved: { identity: true, files: false },
+        }),
+      ),
     [`GET ${URL}`]: () => new Promise(() => {}),
   });
   const { result } = setupAgent();
@@ -488,6 +510,91 @@ test("save: identity never sends manage_org unless it changed", async () => {
   });
   expect(api.calls.find((c) => c.method === "PUT")?.body).toEqual({
     identity: { version: "v1", manageOrg: true },
+  });
+});
+
+/** A configure endpoint that, like the server, refuses an identity at any version but the current one. */
+function identityServer() {
+  let current = loaded().identity;
+  let n = 1;
+  return mockApi({
+    [`PUT ${CONF}`]: (body) => {
+      const { version, ...fields } = (body as { identity: Record<string, unknown> }).identity;
+      if (version !== current.version)
+        return json({ error: { code: "config_stale", message: "stale" } }, 409);
+      n += 1;
+      current = { values: { ...current.values, ...fields }, version: `v${n}` };
+      return json(
+        configured(undefined, { identity: current, saved: { identity: true, files: false } }),
+      );
+    },
+    // The refetch never lands: what follows the save runs on the response alone.
+    [`GET ${URL}`]: () => new Promise(() => {}),
+  });
+}
+
+test("an identity edit right after a save, before any refetch, is sent at the new version and isn't stale", async () => {
+  const api = identityServer();
+  const { result } = setupAgent();
+  act(() => result.current.identity.set("displayName", "Ana B"));
+  await act(async () => {
+    await result.current.actions.save();
+  });
+  expect(result.current.identity.values.displayName).toBe("Ana B");
+  act(() => result.current.identity.set("description", "Reviews code."));
+  let r: unknown;
+  await act(async () => {
+    r = await result.current.actions.save();
+  });
+  expect(api.calls.filter((c) => c.method === "PUT").map((c) => c.body)).toEqual([
+    { identity: { version: "v1", displayName: "Ana B" } },
+    { identity: { version: "v2", description: "Reviews code." } },
+  ]);
+  expect(r).toMatchObject({ saved: { identity: true } });
+  expect(result.current.meta.stale).toBe(false);
+  expect(result.current.identity.changed).toEqual([]);
+});
+
+test("an identity edit made while a save is in flight stays, against the server's values at the new version", async () => {
+  let release!: () => void;
+  const api = mockApi({
+    [`PUT ${CONF}`]: () =>
+      new Promise((res) => {
+        release = () =>
+          res(
+            json(
+              configured(undefined, {
+                // The server's values, not what was sent: the save is the base of the edit that follows.
+                identity: savedIdentity({ displayName: "Ana Server" }, "v2"),
+                saved: { identity: true, files: false },
+              }),
+            ),
+          );
+      }),
+    [`GET ${URL}`]: () => new Promise(() => {}),
+  });
+  const { result } = setupAgent();
+  act(() => result.current.identity.set("displayName", "Ana B"));
+  let first!: Promise<unknown>;
+  act(() => {
+    first = result.current.actions.save();
+  });
+  await waitFor(() => expect(result.current.meta.saving).toBe(true));
+  act(() => result.current.identity.set("description", "Reviews code."));
+  await act(async () => {
+    release();
+    await first;
+  });
+  expect(result.current.identity.saved.displayName).toBe("Ana Server");
+  expect(result.current.identity.changed).toEqual(["displayName", "description"]);
+  api.on(`PUT ${CONF}`, () =>
+    json(configured(undefined, { saved: { identity: true, files: false } })),
+  );
+  await act(async () => {
+    await result.current.actions.save();
+  });
+  expect(api.calls.filter((c) => c.method === "PUT")[1]?.body).toEqual({
+    identity: { version: "v2", displayName: "Ana B", description: "Reviews code." },
   });
 });
 

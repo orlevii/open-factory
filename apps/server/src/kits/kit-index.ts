@@ -495,7 +495,7 @@ export class KitIndex {
   }
 
   /**
-   * `PUT /api/kits/:name/files`: several files at once, all or none, like an agent's config PUT. Every base hash is
+   * `PUT /api/kits/:name/files`: several files at once, all or none, like an agent's configure. Every base hash is
    * checked first (any miss is the stale copy, 409 `config_stale`, and nothing is written), then the kit as it would be
    * is validated as a whole (`writeFile`'s rule), and only then are the files written.
    */

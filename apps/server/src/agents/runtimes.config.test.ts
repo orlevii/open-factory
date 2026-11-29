@@ -30,6 +30,8 @@ afterEach(async () => {
 let n = 0;
 /** The agents whose agent.yaml names `runtime: docker` (the runtime of record); every other is local. */
 const dockerIds = new Set<string>();
+/** The agents whose runtime of record is `unknown` at load (agent.yaml broken then). */
+const unknownIds = new Set<string>();
 const runtimeOfId = (id: string) => (dockerIds.has(id) ? "docker" : "local");
 async function agent(o: { docker?: boolean } = {}) {
   n += 1;
@@ -85,6 +87,7 @@ function world(
     forward: noForward,
     configs: {
       runtimeOf: async (ref) => {
+        for (const id of unknownIds) if (testRef(id) === ref) return "unknown";
         for (const id of dockerIds) if (testRef(id) === ref) return "docker";
         return "local";
       },
@@ -257,4 +260,17 @@ test("refOf reads nextImage: set at load, refreshed by setNextImage, undefined f
   await w.send(broken, "hi").catch(() => {});
   await rtBroken?.settled();
   expect(w.pulled).toEqual([`img:${good}`]);
+});
+
+test("refOf follows a runtime that was unknown at load once a Docker config sets nextImage", async () => {
+  const w = world();
+  const id = await agent({ docker: true });
+  unknownIds.add(id);
+  const rt = await w.runtimes.load(id);
+  expect(rt?.runtime).toBe("unknown");
+  expect(rt?.nextImage).toBeUndefined();
+  w.runtimes.setNextImage(id, "img:fixed");
+  // The Supervisor's check-and-pull must see it, or ensureContainer fails with ImageMissingError on every wake.
+  await w.send(id, "hi");
+  await vi.waitFor(() => expect(w.pulled).toEqual(["img:fixed"]));
 });

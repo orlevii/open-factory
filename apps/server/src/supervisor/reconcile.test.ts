@@ -306,8 +306,9 @@ test("dangling turns closed with factory_restarted; reconciled + background_work
       state: "pending",
     },
   ]);
-  // The previous run's journal was cleared (the woken process may have recorded its own runtime by now).
-  expect((await row(id)).runtimeJournal?.tasks ?? []).toEqual([]);
+  // The previous run's journal was cleared; the woken process records its own runtime.
+  await boot.settleAll([id]);
+  expect((await row(id)).runtimeJournal).toEqual(woken);
   expect(await events(untouched)).toEqual([]);
   expect(boot.forwarded).toEqual([
     {

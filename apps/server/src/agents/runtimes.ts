@@ -175,7 +175,7 @@ export class AgentRuntimes {
     return {
       refOf: (id: string) => {
         const rt = this.loaded.get(id);
-        return rt?.runtime === "docker" ? rt.nextImage : undefined;
+        return rt && rt.runtime !== "local" ? rt.nextImage : undefined;
       },
       ensure: async (ref: string, signal: AbortSignal) => {
         try {

@@ -4,6 +4,7 @@
  */
 export const MSG = {
   startLetter: "Start with a letter.",
+  secretKeySyntax: "Use lowercase letters, digits, -.",
   nameLength: "Use 2 to 40 characters.",
   nameChars: "Use only a–z, 0–9 and hyphens.",
   noTrailingHyphen: "Don't end with a hyphen.",

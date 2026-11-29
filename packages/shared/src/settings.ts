@@ -40,7 +40,7 @@ const secretValueSchema = z
 
 export const secretSummarySchema = z.object({
   key: secretKeySchema,
-  displayName: z.string(),
+  displayName: secretDisplayNameSchema,
   updatedAt: z.string(),
   usedBy: z.object({
     profiles: z.array(z.string()),

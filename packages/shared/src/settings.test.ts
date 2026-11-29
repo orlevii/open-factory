@@ -102,7 +102,13 @@ test("a secret patch takes only a display name; a key in the body is an unknown 
 test("a secret is created with a lowercase slug key, a display name and a value", () => {
   const ok = { key: "gh-token", displayName: "GitHub token", value: "v" };
   expect(createSecretBodySchema.safeParse(ok).success).toBe(true);
-  expect(createSecretBodySchema.safeParse({ ...ok, key: "GH_TOKEN" }).success).toBe(false);
+  for (const key of ["GH_TOKEN", "x", "a-", "a".repeat(41)]) {
+    const r = createSecretBodySchema.safeParse({ ...ok, key });
+    expect(r.error?.issues.map((i) => i.message)).toEqual(["Use lowercase letters, digits, -."]);
+  }
+  expect(
+    createSecretBodySchema.safeParse({ ...ok, value: "a".repeat(64 * 1024) }).success,
+  ).toBe(true);
   expect(createSecretBodySchema.safeParse({ ...ok, value: "" }).error?.issues[0]?.message).toBe(
     "Enter a value.",
   );

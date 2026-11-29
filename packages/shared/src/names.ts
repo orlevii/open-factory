@@ -14,8 +14,8 @@ const charRules = (schema: z.ZodString, pattern: RegExp) =>
     .regex(pattern, MSG.nameChars);
 
 export const nameSchema = charRules(lengthRules(2, 40, MSG.nameLength), NAME_PATTERN);
-/** A secret's permanent key: the same lowercase slug as any name. */
-export const secretKeySchema = nameSchema;
+/** A secret's permanent key: the same rule as any name, but one constant message for every failure. */
+export const secretKeySchema = z.string().regex(NAME_PATTERN, MSG.secretKeySyntax);
 export const hostSkillSchema = z
   .string()
   .regex(HOST_SKILL_PATTERN, "Not a valid skill folder name.");

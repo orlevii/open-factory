@@ -1,7 +1,8 @@
 import type { ConfigDoc } from "./config.ts";
 import { CONFIG_MSG } from "./config-base.ts";
 import { canonicalJson } from "./config-merge.ts";
-import { isRefusedEnv } from "./env-names.ts";
+import { isRefusedEnv, isReservedEnvName } from "./env-names.ts";
+import { MSG } from "./messages.ts";
 import type { ProfileFile, ProfileIssue } from "./profiles.ts";
 
 /**
@@ -229,11 +230,13 @@ export function agentPolicyIssues(i: AgentPolicyInput): ProfileIssue[] {
   // Rule 4: env names an agent adds or changes, and references to them.
   const refuseName = (part: keyof typeof FILES, path: string[], name: string) =>
     add(part, path, `${name} can only be set by a human.`);
+  // `secrets:` (ENV: key): an agent may not add or re-point a tier-2 name. The message is a constant (spec §6), and
+  // tier 1 is the one validator's (`validateConfigWrite`), for every actor, so it isn't doubled here.
   const secretsOf = (y: Rec) => (isRec(y.secrets) ? y.secrets : {});
   const priorSecrets = secretsOf(before.yaml);
-  for (const name of Object.keys(secretsOf(after.yaml)))
-    if (!Object.hasOwn(priorSecrets, name) && isRefusedEnv(name))
-      refuseName("yaml", ["yaml", "secrets", name], name);
+  for (const [name, key] of Object.entries(secretsOf(after.yaml)))
+    if (!same(own(priorSecrets, name), key) && isRefusedEnv(name) && !isReservedEnvName(name))
+      add("yaml", ["yaml", "secrets", name], MSG.envHumanOnly);
   const envOf = (y: Rec) => (isRec(y.env) ? y.env : {});
   const priorYamlEnv = envOf(before.yaml);
   for (const [name, v] of Object.entries(envOf(after.yaml))) {

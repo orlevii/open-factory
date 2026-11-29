@@ -40,9 +40,14 @@ export const strict = <T extends z.ZodRawShape>(shape: T) =>
     })
     .pipe(z.object(shape));
 
-/** A schema issue's message as shown: `path: message`, except an unknown field, whose key stays out of the message. */
+/**
+ * A schema issue's message as shown: `path: message`, except an unknown field, whose key stays out of the message,
+ * and a `secrets:` entry, whose path is an env name a pasted token could stand in for (spec §6: constants only).
+ */
 export const schemaIssueMessage = (path: string, message: string): string =>
-  message === CONFIG_MSG.unknownField || !path ? message : `${path}: ${message}`;
+  message === CONFIG_MSG.unknownField || !path || path.startsWith("secrets.")
+    ? message
+    : `${path}: ${message}`;
 
 const byteLength = (s: string): number => new TextEncoder().encode(s).length;
 

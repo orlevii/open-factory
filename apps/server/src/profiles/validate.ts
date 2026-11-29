@@ -5,6 +5,8 @@ import {
   type ConfigDoc,
   ENV_NAME,
   isFactoryEnvName,
+  isReservedEnvName,
+  MSG,
   type ProfileConfig,
   type ProfileFile,
   type ProfileIssue,
@@ -26,9 +28,17 @@ export interface ValidationContext {
   localRuntimeAllowed: boolean;
 }
 
+/**
+ * How a missing secret key is judged: refused at a write (every write path), a warning at the index scan, so a profile
+ * stays valid and spawnable when a secret it uses is deleted, and nothing needs a rescan when one is re-created. A
+ * spawned child's start fails closed on it like any agent's.
+ */
+export type SecretCheck = "write" | "scan";
+
 export interface EffectiveContext extends ValidationContext {
   /** The profile folder, for the `skills/` link checks and the bundled skill names. */
   profileDir?: string;
+  mode: SecretCheck;
 }
 
 const RESERVED_FILES = [
@@ -137,10 +147,13 @@ export async function validateEffective(
     if (config.permissionMode === "bypass" && config.runtime === "local")
       t("error", ["permission_mode"], "permission_mode: bypass needs runtime: docker.");
 
-    // Factory-owned secret names never get here: secretNameSchema rejects them at the parse above.
-    for (const [i, s] of config.secrets.entries())
-      if (!ctx.secrets.has(s))
-        t("warning", ["secrets", i], `Secret ${s} isn't set. Add it in Settings \u2192 Secrets.`);
+    // `secrets:` (ENV: key, spec §6): env tier 1 for everyone (tier 2 is the agent policy's), then the key must name a
+    // secret. Constant messages only: a pasted token could stand in for the name or the key.
+    for (const [name, key] of Object.entries(config.secrets)) {
+      if (isReservedEnvName(name)) t("error", ["secrets", name], MSG.reservedEnv);
+      else if (!ctx.secrets.has(key))
+        t(ctx.mode === "write" ? "error" : "warning", ["secrets", name], MSG.noSuchSecret);
+    }
   }
 
   const s = (message: string, at: (string | number)[], severity: ProfileIssue["severity"]) =>
@@ -162,7 +175,7 @@ export async function validateEffective(
   if (Object.hasOwn(servers, "factory"))
     add("error", "mcp", ["mcpServers", "factory"], 'The MCP server name "factory" is reserved.');
   const known = new Set<string>([
-    ...(Array.isArray(doc.yaml.secrets) ? (doc.yaml.secrets as string[]) : []),
+    ...Object.keys(isObj(doc.yaml.secrets) ? doc.yaml.secrets : {}),
     ...Object.keys(env),
   ]);
   for (const [name, server] of Object.entries(servers)) {
@@ -189,7 +202,7 @@ export async function validateEffective(
 export async function validateProfile(
   dir: string,
   folderName: string,
-  ctx: EffectiveContext,
+  ctx: ValidationContext & { mode: SecretCheck },
   overrides?: Overrides,
 ): Promise<{
   config?: ProfileConfig;

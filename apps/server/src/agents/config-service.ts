@@ -58,13 +58,13 @@ export async function configRefs(db: Db): Promise<ConfigWrite["refs"]> {
       .select({ name: schema.profiles.name })
       .from(schema.profiles)
       .where(eq(schema.profiles.valid, true)),
-    db.select({ name: schema.secrets.name }).from(schema.secrets),
+    db.select({ key: schema.secrets.key }).from(schema.secrets),
   ]);
   return {
     projects: names(projects),
     credentials: names(credentials),
     profiles: names(profiles),
-    secrets: names(secrets),
+    secrets: new Set(secrets.map((s) => s.key)),
   };
 }
 

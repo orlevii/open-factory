@@ -202,9 +202,9 @@ export class ProfileIndex {
   }
 
   async context(): Promise<ValidationContext> {
-    const secrets = await this.db.select({ name: schema.secrets.name }).from(schema.secrets);
+    const secrets = await this.db.select({ key: schema.secrets.key }).from(schema.secrets);
     return {
-      secrets: new Set(secrets.map((s) => s.name)),
+      secrets: new Set(secrets.map((s) => s.key)),
       library: this.library,
       localRuntimeAllowed: this.serverConfig.allowLocalRuntime,
     };
@@ -297,7 +297,8 @@ export class ProfileIndex {
     ctx: ValidationContext,
   ): Promise<{ row: ProfileRow; doc: ConfigDoc }> {
     const dir = path.join(this.dir, name);
-    const v = await validateProfile(dir, name, ctx);
+    // The index is a scan: a missing secret key warns, so the profile stays valid and spawnable (spec §6).
+    const v = await validateProfile(dir, name, { ...ctx, mode: "scan" });
     const valid = !!v.config && !v.issues.some((i) => i.severity === "error");
     const values = {
       name,
@@ -508,8 +509,8 @@ export class ProfileIndex {
     const yamlText = await readOrNull(path.join(dir, "profile.yaml"));
     if (!yamlText || parseYaml(yamlText.toString("utf8")).error)
       throw new OrgRefusedError("profile.yaml has errors; ask a human to fix it.");
-    const was = await validateProfile(dir, name, ctx);
-    const now = await validateProfile(dir, name, ctx, { [file]: content });
+    const was = await validateProfile(dir, name, { ...ctx, mode: "write" });
+    const now = await validateProfile(dir, name, { ...ctx, mode: "write" }, { [file]: content });
     const had = new Set(
       [...was.issues, ...(await this.agentRules(docOf(was), docOf(was), ctx, actor))].map(issueKey),
     );
@@ -663,7 +664,12 @@ export class ProfileIndex {
       json("settings.json", doc.settings, {});
       json("mcp.json", doc.mcp, { mcpServers: {} });
 
-      const v = await validateProfile(dir, name, await this.context(), next);
+      const v = await validateProfile(
+        dir,
+        name,
+        { ...(await this.context()), mode: "write" },
+        next,
+      );
       if (v.issues.some((i) => i.severity === "error")) throw invalidConfig(v.issues);
 
       // All temps first, then the renames in sequence: a failed write leaves the profile as it was.
@@ -703,7 +709,14 @@ export class ProfileIndex {
   async validate(name: string, file: ProfileFile, content: string): Promise<ProfileIssue[]> {
     const dir = this.folder(name);
     if (!(await isDir(dir))) throw notFound(name);
-    return (await validateProfile(dir, name, await this.context(), { [file]: content })).issues;
+    return (
+      await validateProfile(
+        dir,
+        name,
+        { ...(await this.context()), mode: "write" },
+        { [file]: content },
+      )
+    ).issues;
   }
 
   /**
@@ -836,7 +849,7 @@ export class ProfileIndex {
     actor: Extract<Actor, { kind: "agent" }>,
   ) {
     const ctx = await this.context();
-    const v = await validateProfile(dir, name, ctx);
+    const v = await validateProfile(dir, name, { ...ctx, mode: "write" });
     const issues = dedupe([
       ...v.issues.filter((i) => i.severity === "error"),
       ...(await this.agentRules(before, docOf(v), ctx, actor)),
@@ -953,7 +966,7 @@ export class ProfileIndex {
         }
         await writeFile(path.join(staging, "profile.yaml"), profileYaml);
         const ctx = await this.context();
-        const v = await validateProfile(staging, b.name, ctx);
+        const v = await validateProfile(staging, b.name, { ...ctx, mode: "write" });
         const issues = dedupe([
           ...v.issues.filter((i) => i.severity === "error"),
           ...(actor.kind === "agent" ? await this.agentRules(docOf(v), docOf(v), ctx, actor) : []),

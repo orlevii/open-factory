@@ -85,27 +85,3 @@ export function isRefusedEnv(name: string): boolean {
     AGENT_REFUSED_ENV.suffixes.some((s) => n.endsWith(s))
   );
 }
-
-const RESERVED_SECRET_EXACT = new Set([
-  "PATH",
-  "HOME",
-  "USER",
-  "SHELL",
-  "LANG",
-  "TERM",
-  "TMPDIR",
-  "NODE_OPTIONS",
-]);
-const RESERVED_SECRET_PREFIXES = [
-  "LC_",
-  "LD_",
-  "DYLD_",
-  "CLAUDE_",
-  "ANTHROPIC_",
-  "GIT_AUTHOR_",
-  "GIT_COMMITTER_",
-  "OPEN_FACTORY_",
-];
-/** A secret's name is the env var it sets (until PR 3), so these names can't be secrets. */
-export const isReservedSecretName = (n: string) =>
-  RESERVED_SECRET_EXACT.has(n) || RESERVED_SECRET_PREFIXES.some((p) => n.startsWith(p));

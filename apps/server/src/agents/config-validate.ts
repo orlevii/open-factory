@@ -8,6 +8,7 @@ import {
   isFactoryEnvName,
   isReservedEnvName,
   LOCAL_RUNTIME_REFUSAL,
+  MSG,
   type ProfileIssue,
   profileYamlSchema,
   runtimeChangeIssue,
@@ -30,7 +31,7 @@ export type ConfigWrite = {
   /** The AGENTS.md being written, when it is. */
   afterPersona?: string;
   actor: Actor;
-  /** What the references must name: registered projects, credentials, valid profiles and secrets. */
+  /** What the references must name: registered projects, credentials, valid profiles and secret keys. */
   refs: {
     projects: Set<string>;
     credentials: Set<string>;
@@ -111,7 +112,10 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
   };
   for (const name of Object.keys(isRec(yaml.env) ? yaml.env : {}))
     tier1(yamlFile, name, `env.${name}`);
-  for (const [n, name] of strs(yaml.secrets).entries()) tier1(yamlFile, name, `secrets.${n}`);
+  // `secrets:` (ENV: key, spec §6): constant messages only, since a pasted token could stand in for the name or the key.
+  const secrets = isRec(yaml.secrets) ? Object.entries(yaml.secrets) : [];
+  for (const [name] of secrets)
+    if (isReservedEnvName(name)) issue(yamlFile, MSG.reservedEnv, `secrets.${name}`);
   for (const [server, entry] of Object.entries(i.after.mcp.mcpServers))
     if (isRec(entry) && isRec(entry.env))
       for (const name of Object.keys(entry.env))
@@ -125,9 +129,9 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
   for (const [n, t] of strs(yaml.may_spawn).entries())
     if (!i.refs.profiles.has(t))
       issue(yamlFile, `Profile ${t} is missing or has errors.`, `may_spawn.${n}`);
-  for (const [n, s] of strs(yaml.secrets).entries())
-    if (!i.refs.secrets.has(s))
-      issue(yamlFile, `Secret ${s} isn't set. Add it in Settings → Secrets.`, `secrets.${n}`);
+  for (const [name, key] of secrets)
+    if (!isReservedEnvName(name) && (typeof key !== "string" || !i.refs.secrets.has(key)))
+      issue(yamlFile, MSG.noSuchSecret, `secrets.${name}`);
 
   if (i.afterPersona !== undefined && Buffer.byteLength(i.afterPersona) > CONFIG_LIMITS.bytes)
     issue("AGENTS.md", "AGENTS.md is over 256 KB.");

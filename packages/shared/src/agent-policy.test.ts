@@ -6,7 +6,7 @@ import {
   touchesLocalRuntime,
 } from "./agent-policy.ts";
 import type { ConfigDoc } from "./config.ts";
-import { isRefusedEnv } from "./env-names.ts";
+import { isRefusedEnv, isReservedEnvName } from "./env-names.ts";
 import { RESERVED_SETTINGS_KEYS } from "./settings-keys.ts";
 
 const base: ConfigDoc = {
@@ -207,7 +207,10 @@ describe("rule 4: env names and references", () => {
   ])("%s is refused in yaml env, yaml secrets and an MCP server's env", (name) => {
     const want = [`${name} can only be set by a human.`];
     expect(messages(edited((d) => (d.yaml.env = { [name]: "x" })))).toEqual(want);
-    expect(messages(edited((d) => (d.yaml.secrets = { [name]: "k" })))).toEqual(want);
+    // secrets: a constant; a tier-1 name is the one validator's (validateConfigWrite), not doubled here.
+    expect(messages(edited((d) => (d.yaml.secrets = { [name]: "k" })))).toEqual(
+      isReservedEnvName(name) ? [] : ["Only a human can set this."],
+    );
     expect(
       messages(edited((d) => (d.mcp.mcpServers.gh = { command: "x", env: { [name]: "x" } }))),
     ).toEqual(want);
@@ -243,13 +246,19 @@ describe("rule 4: env names and references", () => {
       messages(
         {
           settings: {},
-          yaml: { env: { NODE_OPTIONS: "x" }, secrets: { PATH: "k" } },
+          yaml: { env: { NODE_OPTIONS: "x" }, secrets: { HTTPS_PROXY: "k" } },
           mcp: { mcpServers: {} },
         },
         { target: "agent", frozen: undefined },
         { yaml: {}, settings: {}, mcp: { mcpServers: {} } },
       ),
-    ).toEqual(["PATH can only be set by a human.", "NODE_OPTIONS can only be set by a human."]));
+    ).toEqual(["Only a human can set this.", "NODE_OPTIONS can only be set by a human."]));
+
+  test("a refused secret name an agent re-points is refused; one a human set and left stays", () => {
+    const set = (key: string) => edited((d) => (d.yaml.secrets = { HTTPS_PROXY: key }));
+    expect(messages(set("a"), {}, set("a"))).toEqual([]);
+    expect(messages(set("b"), {}, set("a"))).toEqual(["Only a human can set this."]);
+  });
 
   test.each([
     [

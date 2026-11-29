@@ -5,7 +5,7 @@ import path from "node:path";
 import { schema } from "@open-factory/db";
 import { type Actor, LOCAL_RUNTIME_REFUSAL } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { ApiError } from "../errors.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
 import { createTestDb } from "../test/helpers.ts";
@@ -175,6 +175,69 @@ const agentActor: Actor = { kind: "agent", id: "hr-id", ref: "h7r7h7r7", handle:
 const saveYaml = async (content: string, actor: Actor) =>
   cfg.save(ref, { "agent.yaml": { content, baseHash: await hashOf("agent.yaml") } }, actor);
 const LOCAL_YAML = "runtime: local\ncredential: work\n";
+
+describe("secrets: ENV: key assignments through the one validator", () => {
+  beforeAll(async () => {
+    await t.db.insert(schema.secrets).values({
+      id: randomUUID(),
+      key: "github-token",
+      displayName: "GitHub",
+      valueEnc: Buffer.from("x"),
+    });
+  });
+  const allEvents = () =>
+    t.sql<{ payload: unknown }[]>`select payload from session_events where agent_id = ${agentId}`;
+
+  test("a human assigning an existing key is saved", async () => {
+    await saveYaml(`${YAML}secrets:\n  GH_TOKEN: github-token\n`, human);
+    expect(readFileSync(configFile("agent.yaml"), "utf8")).toContain("GH_TOKEN: github-token");
+  });
+
+  test("a human mapping PATH is refused with Reserved by the factory., nothing written", async () => {
+    const err = await refusal(saveYaml(`${YAML}secrets:\n  PATH: github-token\n`, human));
+    expect(err).toMatchObject({ status: 400, code: "config_invalid" });
+    expect(err.extra).toMatchObject({
+      issues: [{ path: "secrets.PATH", message: "Reserved by the factory." }],
+    });
+    expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
+  });
+
+  test("HTTPS_PROXY: a human may, an agent may not (a constant message)", async () => {
+    const err = await refusal(
+      saveYaml(`${YAML}secrets:\n  HTTPS_PROXY: github-token\n`, agentActor),
+    );
+    expect(JSON.stringify(err.extra)).toContain("Only a human can set this.");
+    expect(JSON.stringify(err.extra)).not.toContain("HTTPS_PROXY can only");
+    expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
+    await saveYaml(`${YAML}secrets:\n  HTTPS_PROXY: github-token\n`, human);
+    expect(readFileSync(configFile("agent.yaml"), "utf8")).toContain("HTTPS_PROXY: github-token");
+  });
+
+  // Review Focus 2: a value pasted where a key goes reaches no message, no 400 body and no stored event.
+  test.each(["ghpabc123", "ghp_abc123"])(
+    "a pasted token %s as a key: refused, and the token is nowhere",
+    async (token) => {
+      const before = await allEvents();
+      for (const actor of [human, agentActor]) {
+        const err = await refusal(saveYaml(`${YAML}secrets:\n  GH_TOKEN: ${token}\n`, actor));
+        expect(err).toMatchObject({ status: 400, code: "config_invalid" });
+        const body = JSON.stringify({ code: err.code, message: err.message, ...err.extra });
+        expect(body).not.toContain(token);
+        expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
+      }
+      const after = await allEvents();
+      expect(after.length).toBe(before.length);
+      expect(JSON.stringify(after)).not.toContain(token);
+    },
+  );
+
+  test("a syntactically valid pasted token is No such secret.", async () => {
+    const err = await refusal(saveYaml(`${YAML}secrets:\n  GH_TOKEN: ghpabc123\n`, human));
+    expect(err.extra).toMatchObject({
+      issues: [{ path: "secrets.GH_TOKEN", message: "No such secret." }],
+    });
+  });
+});
 
 test("a human changing the runtime (docker → local) writes it, records the change line and requests a restart when a process runs (Task 27)", async () => {
   loaded.set(agentId, { proc: true, pending: false });
@@ -438,7 +501,7 @@ test("an agent may not add a local profile to may_spawn; one already there doesn
       ...(runtime ? { runtime } : {}),
       permissionMode: "auto" as const,
       skills: [],
-      secrets: [],
+      secrets: {},
       env: {},
       bundledSkills: [],
     },
@@ -472,7 +535,7 @@ test("a profile naming no runtime resolves to the factory default: local refuses
       description: "d",
       permissionMode: "auto",
       skills: [],
-      secrets: [],
+      secrets: {},
       env: {},
       bundledSkills: [],
     },

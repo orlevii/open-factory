@@ -25,6 +25,7 @@ function factory(allowLocalRuntime: boolean) {
         allowLocalRuntime,
         defaultImage: DEFAULT_IMAGE,
         updatedAt: null,
+        inheritors: { model: [], effort: [], image: [], credential: [] },
         updatedBy: null,
       }),
   });

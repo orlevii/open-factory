@@ -25,6 +25,7 @@ beforeEach(() => {
     allowLocalRuntime: true,
     defaultImage: "ghcr.io/acme/base:latest",
     updatedAt: null,
+    inheritors: { model: [], effort: [], image: [], credential: [] },
     updatedBy: null,
   };
   mockApi({

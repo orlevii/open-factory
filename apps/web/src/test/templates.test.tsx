@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { clearDraft } from "@/features/sheets/drafts";
 import { closeSheet, getSheetState } from "@/features/sheets/sheet-store";
 import { CodeTextarea } from "@/features/templates/code-textarea";
+import { factorySettings } from "@/test/agent-screens-fixtures";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { json, mockApi } from "@/test/mock-api";
 import { alice, renderApp } from "@/test/render-app";
@@ -509,16 +510,7 @@ test("editor: the warm_window_minutes hint shows the live factory default", asyn
   mockApi({
     "GET /api/templates/lead": () => json(detail()),
     "GET /api/settings/factory": () =>
-      json({
-        warmWindowMinutes: 45,
-        memberUpdateDebounceSeconds: 60,
-        loopGuardMessages: 10,
-        loopGuardWindowMinutes: 10,
-        allowLocalRuntime: false,
-        defaultImage: "ghcr.io/x/base:latest",
-        updatedAt: null,
-        updatedBy: null,
-      }),
+      json(factorySettings({ warmWindowMinutes: 45, memberUpdateDebounceSeconds: 60 })),
   });
   await openTemplate();
   const hint = await screen.findByText("Omit to use the factory default (45 min).");

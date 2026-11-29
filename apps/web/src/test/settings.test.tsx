@@ -9,6 +9,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { TOASTER_LABEL } from "@/components/ui/toaster";
 import { getSheetState, resetSheets } from "@/features/sheets/sheet-store";
+import { factorySettings } from "@/test/agent-screens-fixtures";
 import { principal } from "@/test/chat-fixtures";
 import { endAnimation } from "@/test/end-animation";
 import { fakeMatchMedia } from "@/test/fake-match-media";
@@ -1032,23 +1033,13 @@ test.each([
   ["/settings/secrets", ["GET /api/secrets"]],
   ["/settings/projects", ["GET /api/projects"]],
   ["/settings/users", ["GET /api/users", "GET /api/invites"]],
-  ["/settings/factory", ["GET /api/settings/factory"]],
+  ["/settings/factory", ["GET /api/settings/factory", "GET /api/credentials"]], // the default-credential field lists credentials
 ])("%s loads only its own queries", async (path, expected) => {
   const { api } = world({
     extra: {
       "GET /api/users": () => json({ users: [] }),
       "GET /api/invites": () => json({ invites: [] }),
-      "GET /api/settings/factory": () =>
-        json({
-          warmWindowMinutes: 70,
-          memberUpdateDebounceSeconds: 30,
-          loopGuardMessages: 10,
-          loopGuardWindowMinutes: 10,
-          allowLocalRuntime: false,
-          defaultImage: "ghcr.io/x/base:latest",
-          updatedAt: null,
-          updatedBy: null,
-        }),
+      "GET /api/settings/factory": () => json(factorySettings({ warmWindowMinutes: 70 })),
     },
   });
   renderApp(path, alice);

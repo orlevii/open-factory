@@ -406,7 +406,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "get_agent",
-      "Read an agent: its identity and manager, its four config files (agent.yaml, settings.json, mcp.json, AGENTS.md) each with its hash (pass it back as base_hash to write_agent_file), its effective run settings with where each comes from (agent or factory), where each effective capability comes from (sources: the kits in order, then each env name, secret, MCP server, skill and project with its layer, kit:<name> or agent) and its collisions (a capability an earlier layer also set, with the layers it overrides; names only), its secrets (each env name with its secret key and that secret's display name, null when no such secret exists yet), and the issues in its files. References, never secret or credential values.",
+      "Read an agent: its identity and manager, its four config files (agent.yaml, settings.json, mcp.json, AGENTS.md) each with its hash (pass it back as base_hash to write_agent_file), its effective run settings with where each comes from (agent or factory), where each effective capability comes from (sources: the kits in order, then each env name, secret, MCP server, skill and project with its layer, kit:<name> or agent) and its collisions (a capability an earlier layer also set, with the layers it overrides; names only), its own secrets (the `secrets:` of its own agent.yaml: each env name with its secret key and that secret's display name, null when no such secret exists yet; a kit's secrets are under effective.sources.secrets), and the issues in its files. References, never secret or credential values.",
       getAgentToolSchema,
       async ({ target }) => {
         const { ref, mention, warning } = await d.agents.agentOf(target);
@@ -415,6 +415,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
           d.config.getConfigAndSecrets(ref),
           d.secrets.list(),
         ]);
+        // The agent's own agent.yaml `secrets:` only; the effective ones, kits' included, are `effective.sources.secrets`.
         // A key with no row (not created yet) has a null display name: the key is never echoed as a label.
         const labels = new Map(known.map((s) => [s.key, s.displayName]));
         const secrets = Object.entries(secretMap)

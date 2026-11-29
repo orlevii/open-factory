@@ -121,7 +121,9 @@ test("the config-writing tools say secrets is an ENV: key map that grants the va
     expect(of(n), n).toContain(
       "`secrets` is an `ENV: key` map (e.g. `secrets: { GH_TOKEN: acme-bot-token }`), and assigning a secret grants its value to that agent.",
     );
-  expect(of("get_agent")).toContain("its secrets");
+  expect(of("get_agent")).toContain(
+    "its own secrets (the `secrets:` of its own agent.yaml: each env name with its secret key and that secret's display name, null when no such secret exists yet; a kit's secrets are under effective.sources.secrets)",
+  );
 });
 
 test("a flag turned off after tools/list makes the call an unknown-tool error", async () => {
@@ -543,7 +545,7 @@ test("list_org_resources has names only, marks the default credential, and no ho
   expect(r.text).not.toContain(SECRET);
 });
 
-test("get_agent shows effective secrets as env, key and display name, never a value", async () => {
+test("get_agent shows its own agent.yaml secrets as env, key and display name, never a value", async () => {
   const r = await call("hr-bot", "get_agent", { target: "dev-1" });
   expect(r.json.secrets).toEqual([{ env: "GH_TOKEN", key: "gh-key", display_name: "GitHub bot" }]);
   expect(r.text).not.toContain(SECRET);

@@ -635,8 +635,12 @@ export class AgentService {
     const runtime = b.runtime ?? templateRuntime;
     // Re-check under the lock against the template as just parsed: last_valid may have moved since the pre-check.
     if (actor.kind === "agent") await this.assertCreateNotLocal(b, actor, runtime);
-    if (b.runtime === "local") {
-      if (!this.d.localRuntimeAllowed()) throw new FieldError("runtime", FIELD_MSG.localDisabled);
+    // Judged on the runtime written, however it resolved. A template that itself names local is exempt from the gate
+    // (it warns instead) unless the body picked local; bypass needs Docker always.
+    if (runtime === "local") {
+      const templateNamedLocal = named === "local" && b.runtime === undefined;
+      if (!templateNamedLocal && !this.d.localRuntimeAllowed())
+        throw new FieldError("runtime", FIELD_MSG.localDisabled);
       if (tpl.config.permissionMode === "bypass")
         throw new FieldError("runtime", FIELD_MSG.bypassNeedsDocker);
     }
@@ -679,11 +683,12 @@ export class AgentService {
     });
     if (actor.kind === "agent") {
       // The agent is judged on what it changed from the template's copy (the human-written baseline): its own
-      // projects, credential and may_spawn are on its allowlist; a runtime other than the template's is not.
+      // projects, credential and may_spawn are on its allowlist. The runtime is its pick at creation (spec §10.1;
+      // local was already refused by assertCreateNotLocal), so the baseline carries the resolved runtime.
       const baseline = configs.parse(
         contents({
           ...files,
-          "agent.yaml": this.agentYamlText(templateYaml, { runtime: templateRuntime }),
+          "agent.yaml": this.agentYamlText(templateYaml, { runtime }),
         }),
       );
       if ("issues" in baseline) throw configInvalid(baseline.issues);
@@ -694,7 +699,7 @@ export class AgentService {
           before: baseline.doc,
           after: parsed.doc,
           frozen: {
-            runtime: templateRuntime,
+            runtime,
             image: typeof was.image === "string" ? was.image : null,
             permission_mode: typeof was.permission_mode === "string" ? was.permission_mode : "auto",
           },

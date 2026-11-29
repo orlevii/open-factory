@@ -179,6 +179,27 @@ test("picking runtime local needs the factory's gate, and Docker for a bypass te
   expect(await agentRows("gate-1")).toEqual([]);
 });
 
+test("a runtime that resolves to local through the factory default meets the gate and the bypass rule", async () => {
+  h.writeTemplate("bypass", "name: bypass\ndisplay_name: bypass\npermission_mode: bypass\n");
+  h.writeTemplate("plain", "name: plain\ndisplay_name: plain\n");
+  await h.templates.scan();
+  h.defaults.runtime = "local";
+  try {
+    await expect(h.svc.create(body("byp-2", { template: "bypass" }), human)).rejects.toMatchObject({
+      extra: { fields: { runtime: FIELD_MSG.bypassNeedsDocker } },
+    });
+    h.defaults.allowLocal = false;
+    await expect(h.svc.create(body("gate-2", { template: "plain" }), human)).rejects.toMatchObject({
+      extra: { fields: { runtime: FIELD_MSG.localDisabled } },
+    });
+  } finally {
+    h.defaults.runtime = "docker";
+    h.defaults.allowLocal = true;
+  }
+  expect(await agentRows("byp-2")).toEqual([]);
+  expect(await agentRows("gate-2")).toEqual([]);
+});
+
 test("a create that fails after config/ was written removes the agent's folder", async () => {
   vi.spyOn(h.workspace, "materialize").mockRejectedValueOnce(new Error("disk full"));
   const before = readdirSync(path.join(h.home, "agents")).sort();

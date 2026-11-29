@@ -136,7 +136,7 @@ test("an agent can't create a local agent: from a local template, or by picking 
   expect(agentFolders()).toEqual(before);
 });
 
-test("an agent can't create a docker agent from a template with no runtime when the factory default is local", async () => {
+test("an agent can't create from a template with no runtime when the factory default is local (it resolves local)", async () => {
   h.writeTemplate("bare", "name: bare\ndisplay_name: bare\n");
   await h.templates.scan();
   h.defaults.runtime = "local";
@@ -148,6 +148,22 @@ test("an agent can't create a docker agent from a template with no runtime when 
     h.defaults.runtime = "docker";
   }
   expect(await rowOf("bare-1")).toBeUndefined();
+});
+
+test("an agent may pick runtime docker at creation over a local template or a local factory default", async () => {
+  h.writeTemplate("bare", "name: bare\ndisplay_name: bare\n");
+  await h.templates.scan();
+  expect(
+    await h.svc.create({ ...body("dock-1", "localtpl"), runtime: "docker" }, hr),
+  ).toMatchObject({ runtime: "docker" });
+  h.defaults.runtime = "local";
+  try {
+    expect(await h.svc.create({ ...body("dock-2", "bare"), runtime: "docker" }, hr)).toMatchObject({
+      runtime: "docker",
+    });
+  } finally {
+    h.defaults.runtime = "docker";
+  }
 });
 
 test("an agent can't create with a may_spawn that names a local template", async () => {

@@ -178,7 +178,7 @@ export class AgentConfigStore {
    * nothing else is left in it.
    */
   async discard(ref: string): Promise<void> {
-    await new SafeFs(this.root(ref)).removeAll();
+    await (await this.safe(ref)).removeAll();
     await rmdir(agentDir(this.d.factoryHome, ref)).catch(() => {});
   }
 

@@ -123,6 +123,20 @@ test("create refuses a linked config/ or agent folder and writes nothing through
   }
 });
 
+test("discard refuses a linked agent folder and removes nothing outside agents/", async () => {
+  const outside = mkdtempSync(path.join(tmpdir(), "out-"));
+  try {
+    mkdirSync(path.join(outside, "config"), { recursive: true });
+    writeFileSync(path.join(outside, "config", "agent.yaml"), "runtime: local\n");
+    mkdirSync(path.join(home, "agents"), { recursive: true });
+    symlinkSync(outside, path.join(home, "agents", "b"));
+    await expect(store.discard("b")).rejects.toBeInstanceOf(WorkspaceError);
+    expect(existsSync(path.join(outside, "config", "agent.yaml"))).toBe(true);
+  } finally {
+    rmSync(outside, { recursive: true, force: true });
+  }
+});
+
 test("parsed returns issues for broken yaml, never throws", async () => {
   await store.create("a", { "agent.yaml": "runtime: [x" });
   const r = await store.parsed("a");

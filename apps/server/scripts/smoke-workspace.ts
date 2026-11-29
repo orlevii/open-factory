@@ -23,7 +23,7 @@ import { buildApp } from "../src/app.ts";
 import { loadConfig } from "../src/config.ts";
 import { ApiError } from "../src/errors.ts";
 import { principalSql, testRef } from "../src/test/principals.ts";
-import { agentWorkdir, claudeConfigDir } from "../src/workspace/paths.ts";
+import { agentConfigDir, agentWorkdir, claudeConfigDir } from "../src/workspace/paths.ts";
 import { byHandle } from "./by-handle.ts";
 
 const token = process.env.CLAUDE_CODE_OAUTH_TOKEN;
@@ -298,9 +298,8 @@ try {
     });
     writeTemplate("beta", {
       "template.yaml":
-        "name: beta\ndisplay_name: Beta\ndescription: Smoke template beta\nruntime: local\nmodel: haiku\n",
+        'name: beta\ndisplay_name: Beta\ndescription: Smoke template beta\nruntime: local\nmodel: haiku\nenv:\n  BETA_MARK: "1"\n',
       "AGENTS.md": "# Beta\n\nYou are a smoke-test agent.\n",
-      "settings.json": JSON.stringify({ env: { BETA_MARK: "1" } }, null, 2),
     });
     const rows = await app.templates.scan();
     for (const n of ["alpha", "beta"]) {
@@ -324,7 +323,7 @@ try {
       { kind: "human", ref: testRef("smoke"), handle: "smoke" },
     ),
   );
-  await step("4. agent smoke-beta created from beta with smoke-b", () =>
+  const beta = await step("4. agent smoke-beta created from beta with smoke-b", () =>
     app.agents.create(
       {
         template: "beta",
@@ -337,6 +336,9 @@ try {
       { kind: "human", ref: testRef("smoke"), handle: "smoke" },
     ),
   );
+  // Folders under agents/ are named by the agent's ref, not its handle.
+  const refs: Record<string, string> = { "smoke-alpha": alpha.ref, "smoke-beta": beta.ref };
+  const refFor = (handle: string) => refs[handle] ?? handle;
   check(
     "4. smoke-alpha holds the template default grant smoke-repo",
     alpha.projects.join(",") === "smoke-repo",
@@ -381,7 +383,11 @@ try {
       ? [String((e.input as { file_path?: unknown })?.file_path ?? "")]
       : [],
   );
-  const viaLink = path.join(agentWorkdir(factoryHome, "smoke-alpha"), "projects", "smoke-repo");
+  const viaLink = path.join(
+    agentWorkdir(factoryHome, refFor("smoke-alpha")),
+    "projects",
+    "smoke-repo",
+  );
   check(
     "5. the Edit went through the ./projects/smoke-repo link",
     edits.some((f) => f.startsWith(`${viaLink}/`) || f.startsWith("./projects/smoke-repo/")),
@@ -455,7 +461,7 @@ try {
 
   // 7. Config dirs.
   const dirs = ["smoke-alpha", "smoke-beta"].map((s) =>
-    claudeConfigDir(agentWorkdir(factoryHome, s)),
+    claudeConfigDir(agentWorkdir(factoryHome, refFor(s))),
   );
   const [aDir = "", bDir = ""] = dirs;
   console.log(`  CLAUDE_CONFIG_DIR smoke-alpha: ${aDir}`);
@@ -464,20 +470,26 @@ try {
   const bSettings = JSON.parse(readFileSync(path.join(bDir, "settings.json"), "utf8"));
   const aDeny: string[] = aSettings.permissions?.deny ?? [];
   const bDeny: string[] = bSettings.permissions?.deny ?? [];
+  // Env lives in agent.yaml (copied from the template) and reaches the process only, never settings.json (spec §7.5).
+  const [aYaml = "", bYaml = ""] = ["smoke-alpha", "smoke-beta"].map((s) =>
+    readFileSync(path.join(agentConfigDir(factoryHome, refFor(s)), "agent.yaml"), "utf8"),
+  );
   check(
-    "7. separate config dirs with their own settings (alpha deny rules, beta BETA_MARK)",
+    "7. separate config dirs with their own settings (alpha deny rules, beta BETA_MARK in its own agent.yaml)",
     aDir !== bDir &&
       aDeny.includes("Bash(curl:*)") &&
       aDeny.includes("Read(./secret.txt)") &&
-      !aSettings.env?.BETA_MARK &&
-      bSettings.env?.BETA_MARK === "1" &&
+      !aYaml.includes("BETA_MARK") &&
+      bYaml.includes("BETA_MARK") &&
+      aSettings.env === undefined &&
+      bSettings.env === undefined &&
       !bDeny.includes("Bash(curl:*)"),
-    `alpha deny: ${aDeny.join(", ")}; beta env: ${JSON.stringify(bSettings.env ?? {})}`,
+    `alpha deny: ${aDeny.join(", ")}; beta settings env: ${JSON.stringify(bSettings.env ?? null)}`,
   );
   check(
     "7. each session ran in its own working directory",
-    inits.get("smoke-alpha")?.cwd === agentWorkdir(factoryHome, "smoke-alpha") &&
-      inits.get("smoke-beta")?.cwd === agentWorkdir(factoryHome, "smoke-beta"),
+    inits.get("smoke-alpha")?.cwd === agentWorkdir(factoryHome, refFor("smoke-alpha")) &&
+      inits.get("smoke-beta")?.cwd === agentWorkdir(factoryHome, refFor("smoke-beta")),
     `cwds: ${inits.get("smoke-alpha")?.cwd}, ${inits.get("smoke-beta")?.cwd}`,
   );
 } catch (err) {

@@ -498,7 +498,6 @@ try {
           `runtime: ${LOCAL ? "local" : "docker"}`,
           "model: haiku",
           "warm_window_minutes: 1",
-          "can_spawn: [kid]",
           "",
         ].join("\n"),
         "AGENTS.md": [
@@ -538,6 +537,7 @@ try {
           description: `Smoke scheduling agent ${handle}`,
           reportsTo: "or",
           credential: "smoke",
+          ...(handle === "ceo" ? { maySpawn: ["kid"] } : {}),
         },
         { kind: "human", ref: orRef, handle: "or" },
       ),

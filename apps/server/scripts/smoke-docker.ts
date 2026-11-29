@@ -31,7 +31,7 @@ import { loadConfig } from "../src/config.ts";
 import { dockerodeClient } from "../src/runtime/docker/client.ts";
 import { containerName, LABEL_AGENT_ID } from "../src/runtime/docker/containers.ts";
 import { principalSql, testRef } from "../src/test/principals.ts";
-import { agentWorkdir } from "../src/workspace/paths.ts";
+import { agentConfigDir, agentWorkdir } from "../src/workspace/paths.ts";
 import { byHandle } from "./by-handle.ts";
 
 const IMAGE = "open-factory-base:dev";
@@ -432,6 +432,51 @@ try {
     "1. the word was not written anywhere (no tool call carries it)",
     t1Writes.length === 0,
     `tools: ${toolTrace(t1.events) || "none"}`,
+  );
+
+  // 1b. Spec §10.3: the agent's config/ is never mounted. Run while the container is still warm from turn 1.
+  // The in-container `test ! -e` proves something only because the workspace is mounted at its host path, so that is
+  // asserted first. This agent has no bundled skills, so no mount source may be at or under config/ at all.
+  // To see this step fail (once, by hand): in src/workspace/mounts.ts add
+  // `{ source: path.join(path.dirname(i.workdir), "config"), target: path.join(path.dirname(i.workdir), "config"),
+  // readOnly: true }` to `buildMounts` and make `checkMounts` return `mounts` as its first line; run, then revert.
+  const configDir = agentConfigDir(config.factoryHome, refOf(agentId));
+  const STEP_1B = "1b. config/ is not visible in the container";
+  must(
+    `${STEP_1B}: config/AGENTS.md exists on the host`,
+    existsSync(path.join(configDir, "AGENTS.md")),
+    configDir,
+  );
+  const wsDir = await exec(["test", "-d", workdir]);
+  must(
+    `${STEP_1B}: the workspace is mounted at its host path`,
+    wsDir.code === 0,
+    `test -d ${workdir} → exit ${wsDir.code}`,
+  );
+  const noConfig = await exec([
+    "sh",
+    "-c",
+    `test ! -e '${configDir}' && test ! -e '${configDir}/AGENTS.md'`,
+  ]);
+  check(
+    `${STEP_1B}: neither config/ nor config/AGENTS.md exists inside`,
+    noConfig.code === 0,
+    `test ! -e ${configDir} → exit ${noConfig.code}`,
+  );
+  const lsWs = await exec(["ls", workdir]);
+  check(
+    `${STEP_1B}: ls of the workspace succeeds`,
+    lsWs.code === 0,
+    `ls ${workdir} → exit ${lsWs.code}: ${brief(lsWs.stdout)}`,
+  );
+  const sources = ((await inspect()).Mounts ?? []).map((m) => m.Source ?? "");
+  const configMounts = sources.filter(
+    (s) => s === configDir || s.startsWith(`${configDir}${path.sep}`),
+  );
+  check(
+    `${STEP_1B}: docker inspect shows no mount source at or under config/`,
+    sources.length > 0 && configMounts.length === 0,
+    `mount sources: ${sources.join(", ")}`,
   );
 
   // 2. Hibernate after the 1-minute warm window; the container is stopped (kept).

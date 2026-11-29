@@ -6,7 +6,7 @@
 // credential and is never printed: everything this script prints goes through `redact`.
 // Uses a throwaway database and a temp FACTORY_HOME; the human server and the agent listener listen on loopback.
 // Model: haiku. A member update debounce of 10 s (factory settings) so the spawner hears from its child quickly.
-// Org: `lead` (top, can_spawn: [helper, tech-lead, proxy-reviewer, developer], granted the temp
+// Org: `lead` (top, may_spawn: [helper, tech-lead, proxy-reviewer, developer], granted the temp
 // git repo `app`).
 // Part 1 (Task 10): one spawn (`helper-one`), the brief, the child's text as a member_update, one terminate.
 // Part 2 (Task 21): spec §17.3 with real models. The lead spawns `proxy-reviewer-r1` and `tech-lead-t1` (each brief
@@ -484,7 +484,6 @@ try {
         `runtime: ${runtime}`,
         "model: haiku",
         "projects: [app]",
-        "can_spawn: [helper, tech-lead, proxy-reviewer, developer]",
         "",
       ].join("\n"),
       "AGENTS.md": [
@@ -554,6 +553,7 @@ try {
         description: "Smoke spawning lead",
         reportsTo: "or",
         credential: "smoke",
+        maySpawn: ["helper", "tech-lead", "proxy-reviewer", "developer"],
       },
     });
     if (res.statusCode !== 201) throw new Error(`${res.statusCode}: ${brief(res.body)}`);

@@ -169,7 +169,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "write_profile_file",
-      "Replace one of a profile's four files (profile.yaml, settings.json, mcp.json, AGENTS.md) with the whole new content. base_hash is the hash get_profile gave you for it; null only for a file that doesn't exist yet. A write that causes an error is refused whole, and runtime, image and permission mode are for humans. Editing a profile changes no agent created from it. Returns the new hash and the profile's issues.",
+      "Replace one of a profile's four files (profile.yaml, settings.json, mcp.json, AGENTS.md) with the whole new content. base_hash is the hash get_profile gave you for it; null only for a file that doesn't exist yet. A write that causes an error is refused whole, and runtime, image and permission mode are for humans. Editing a profile changes no agent created from it. In profile.yaml, `secrets` is an `ENV: key` map (e.g. `secrets: { GH_TOKEN: acme-bot-token }`), and assigning a secret grants its value to that agent. Returns the new hash and the profile's issues.",
       writeProfileFileToolSchema,
       async (a, actor) => {
         try {
@@ -195,7 +195,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "get_agent",
-      "Read an agent: its identity and manager, its four config files (agent.yaml, settings.json, mcp.json, AGENTS.md) each with its hash (pass it back as base_hash to write_agent_file), its effective run settings with where each comes from (agent or factory), and the issues in its files. References, never secret or credential values.",
+      "Read an agent: its identity and manager, its four config files (agent.yaml, settings.json, mcp.json, AGENTS.md) each with its hash (pass it back as base_hash to write_agent_file), its effective run settings with where each comes from (agent or factory), its secrets (each env name with its secret key and that secret's display name, null when no such secret exists yet), and the issues in its files. References, never secret or credential values.",
       getAgentToolSchema,
       async ({ target }) => {
         const { ref, mention, warning } = await d.agents.agentOf(target);
@@ -293,7 +293,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "write_agent_file",
-      "Replace one of an agent's config files (agent.yaml, settings.json, mcp.json, AGENTS.md) with the whole new content: the only way to change its configuration, may_spawn included. base_hash is the hash get_agent gave you for that file; null only for a file that doesn't exist yet. The file is validated first and a write with an error is refused whole; you can add deny and ask rules but not remove them, and the runtime is fixed. Returns the new hash, the change lines and whether a restart (when idle) was requested.",
+      "Replace one of an agent's config files (agent.yaml, settings.json, mcp.json, AGENTS.md) with the whole new content: the only way to change its configuration, may_spawn included. base_hash is the hash get_agent gave you for that file; null only for a file that doesn't exist yet. The file is validated first and a write with an error is refused whole; you can add deny and ask rules but not remove them, and the runtime is fixed. In agent.yaml, `secrets` is an `ENV: key` map (e.g. `secrets: { GH_TOKEN: acme-bot-token }`), and assigning a secret grants its value to that agent. Returns the new hash, the change lines and whether a restart (when idle) was requested.",
       writeAgentFileToolSchema,
       async (a, actor) => {
         const { ref, warning } = await d.agents.agentOf(a.target);

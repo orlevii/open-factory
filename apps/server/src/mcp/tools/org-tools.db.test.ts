@@ -108,6 +108,17 @@ test("only a manage_org caller lists the org tools", async () => {
   for (const n of ORG_TOOLS) expect(hr).toContain(n);
 });
 
+test("the config-writing tools say secrets is an ENV: key map that grants the value; get_agent names it", async () => {
+  const tools = (await mcpCall(url, tok["hr-bot"] as string, "tools/list", {})).json.result
+    .tools as { name: string; description: string }[];
+  const of = (n: string) => tools.find((x) => x.name === n)?.description ?? "";
+  for (const n of ["write_agent_file", "write_profile_file"])
+    expect(of(n), n).toContain(
+      "`secrets` is an `ENV: key` map (e.g. `secrets: { GH_TOKEN: acme-bot-token }`), and assigning a secret grants its value to that agent.",
+    );
+  expect(of("get_agent")).toContain("its secrets");
+});
+
 test("a flag turned off after tools/list makes the call an unknown-tool error", async () => {
   await t.app.agents.create(body("temp"), human);
   await t.app.agents.update(await t.refOf("temp"), { manageOrg: true }, human);

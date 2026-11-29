@@ -94,3 +94,11 @@ test("on a read-only page Can manage the org is its value as text, with no switc
   expect(term.nextElementSibling).toHaveTextContent("Off");
   expect(screen.queryByText(/Gives @ana the org tools/)).toBeNull();
 });
+
+test("on a read-only page Permission mode is its value as text, with no radios", () => {
+  show({ yaml: { runtime: "docker", permission_mode: "bypass" }, readOnly: true });
+  expect(screen.queryAllByRole("radio")).toEqual([]);
+  expect(
+    screen.getByText("Permission mode", { selector: "dt" }).nextElementSibling,
+  ).toHaveTextContent("Bypass");
+});

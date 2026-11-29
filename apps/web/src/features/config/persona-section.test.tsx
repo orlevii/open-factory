@@ -30,7 +30,9 @@ test("an empty persona is an empty editor; the workspace notes are never shown",
   expect(screen.queryByText(/notes/i)).toBeNull();
 });
 
-test("read-only: the editor can't be changed", () => {
-  show({ files: { "AGENTS.md": "x" }, readOnly: true });
-  expect(screen.getByRole("textbox", { name: "Persona" })).toHaveAttribute("readonly");
+test("read-only: the persona is text, its lines kept, with no textarea", () => {
+  show({ files: { "AGENTS.md": "# Role\nYou review." }, readOnly: true });
+  expect(screen.queryByRole("textbox")).toBeNull();
+  const value = screen.getByText("Persona", { selector: "dt" }).nextElementSibling;
+  expect(value?.textContent).toBe("# Role\nYou review.");
 });

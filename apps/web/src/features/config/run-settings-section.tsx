@@ -14,6 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { StaticValue } from "@/features/agents/identity";
 import { credentialsQueryOptions, factorySettingsQueryOptions } from "@/features/settings/api";
 import { EffortField } from "./effort-field";
 import { type ConfigField, FIELD_PATHS } from "./fields";
@@ -287,6 +288,7 @@ function SetRow({
           field="warmWindow"
           label={LABEL.warmWindowMinutes}
           help={RUN_SETTINGS_COPY.minutes}
+          unit={RUN_SETTINGS_COPY.minutes}
           fallback={typeof fallback === "number" ? fallback : undefined}
           action={action}
           onClear={onClear}
@@ -303,6 +305,19 @@ function CredentialField({ action }: { action: ReactNode }) {
   const r = readString(own);
   if (!r.ok) return <WrongType field="credential" label={LABEL.credential} />;
   const value = r.value ?? "";
+  if (scope.meta.asText)
+    return (
+      <StaticValue
+        label={LABEL.credential}
+        name="credential"
+        mono={value !== ""}
+        muted={value === ""}
+        error={note.error}
+        warning={note.warning}
+      >
+        {value || RUN_SETTINGS_COPY.none}
+      </StaticValue>
+    );
   const options = value && !names.includes(value) ? [value, ...names] : names;
   return (
     <FieldShell
@@ -342,6 +357,19 @@ function ImageField({ action, onClear }: { action: ReactNode; onClear: () => voi
   const r = readString(own);
   if (!r.ok) return <WrongType field="image" label={LABEL.image} />;
   const { fieldErrors, readOnly } = scope.meta;
+  if (scope.meta.asText)
+    return (
+      <StaticValue
+        label={LABEL.image}
+        name="image"
+        mono={r.value !== undefined}
+        muted={r.value === undefined}
+        error={note.error}
+        warning={note.warning}
+      >
+        {r.value ?? RUN_SETTINGS_COPY.none}
+      </StaticValue>
+    );
   return (
     <FieldShell
       name="image"

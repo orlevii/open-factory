@@ -30,6 +30,8 @@ export const CONFIG_COPY = {
   modelIds: "Model ids",
   custom: "Custom…",
   thisAgent: "This agent",
+  /** An empty value on a read-only page. */
+  none: "None",
   thisKit: "This kit",
   showInRaw: "Show in file",
   issuesHeading: "Issues the form can't show",

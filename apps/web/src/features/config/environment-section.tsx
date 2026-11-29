@@ -456,7 +456,14 @@ const EnvRow = memo(function EnvRow({
       note={note ? <ItemNote id={noteId} note={note} /> : null}
     >
       <EnvName>{name}</EnvName>
-      {typeof value === "string" ? (
+      {typeof value === "string" && readOnly ? (
+        <span
+          className="min-w-0 py-1.5 font-mono text-[0.8125rem] [overflow-wrap:anywhere]"
+          aria-describedby={note ? noteId : undefined}
+        >
+          {value}
+        </span>
+      ) : typeof value === "string" ? (
         <Input
           value={value}
           readOnly={readOnly}

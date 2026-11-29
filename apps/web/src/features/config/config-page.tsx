@@ -84,8 +84,12 @@ export function AgentConfigPage({
   section?: SectionId | undefined;
 }) {
   const detail = useQuery(agentDetailQueryOptions(agentRef));
-  const config = useQuery(agentConfigQueryOptions(agentRef));
   const agent = detail.data?.agent;
+  // A terminated agent's configuration is gone: its read would only 404.
+  const config = useQuery({
+    ...agentConfigQueryOptions(agentRef),
+    enabled: agent?.status !== "terminated",
+  });
   let body: ReactNode;
   // Its configuration went with it: the config read isn't waited for (it fails), and nothing is shown to edit.
   if (agent?.status === "terminated")
@@ -170,7 +174,8 @@ function AgentConfigEditor({
   const [rename, setRename] = useState<RenameStatus | null>(null);
   const { state, meta } = draft;
   // Read-only (spec §13.3a): a spawned agent's settings are fixed, an archived one is unarchived to change it. The
-  // server refuses either's writes; here the values are text and there's no footer.
+  // server refuses either's writes (409 `ephemeral_agent`, `agent_archived`); here every value is text (DA7) and
+  // there's no footer.
   const spawned = agent.kind === "ephemeral";
   const archived = Boolean(agent.archivedAt);
   const readOnly = spawned || archived;

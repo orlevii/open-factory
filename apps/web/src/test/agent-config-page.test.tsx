@@ -354,7 +354,24 @@ test("a hand-edited agent.yaml that is invalid: the page loads, its tab marked, 
 const staticValue = (label: string) =>
   screen.getByText(label, { selector: "dt" }).nextElementSibling as HTMLElement;
 
-/** The page's read-only form: every identity value as text, no inputs, no footer, raw tabs read-only. */
+/** Every Configure field set, so a read-only page shows each section's value. */
+const FULL_YAML = [
+  "runtime: docker",
+  "model: sonnet",
+  "effort: high",
+  "credential: work",
+  "image: ghcr.io/acme/own:1",
+  "warm_window_minutes: 30",
+  "permission_mode: auto",
+  "env: { LOG: debug }",
+  "secrets: { GH_TOKEN: gh-token }",
+  "skills: [review]",
+  "projects: [app]",
+  "may_spawn: [dev]",
+  "",
+].join("\n");
+
+/** The page's read-only form: every value as text, no controls, no footer, raw tabs read-only. */
 async function expectReadOnly() {
   await screen.findByRole("heading", { level: 2, name: "Run settings" });
   expect(staticValue("Display name")).toHaveTextContent("Ana");
@@ -366,6 +383,28 @@ async function expectReadOnly() {
   expect(screen.queryByRole("switch", { name: "Can manage the org" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
   expect(footer()).toBeNull();
+  // DA7, across every section: each value is text. No input, select, switch or radio, enabled or disabled; the only
+  // buttons are Unarchive (in the status line) and navigation (the section nav, the file tabs, Show in file).
+  const form = screen.getByRole("tabpanel");
+  const fields = screen.getByRole("heading", { level: 2, name: "Run settings" }).closest("section")
+    ?.parentElement as HTMLElement;
+  await waitFor(() => expect(staticValue("Credential")).toHaveTextContent("work"));
+  expect(staticValue("Model")).toHaveTextContent("sonnet");
+  expect(staticValue("Effort")).toHaveTextContent("high");
+  expect(staticValue("Image")).toHaveTextContent("ghcr.io/acme/own:1");
+  expect(staticValue("Warm window")).toHaveTextContent("30 minutes");
+  expect(staticValue("Permission mode")).toHaveTextContent("Auto");
+  expect(staticValue("Persona")).toHaveTextContent("You review.");
+  expect(within(form).getByText("debug")).toBeInTheDocument();
+  expect(within(form).getByText("gh-token")).toBeInTheDocument();
+  for (const role of ["textbox", "combobox", "switch", "radio", "checkbox", "spinbutton"] as const)
+    expect(within(fields).queryAllByRole(role), role).toEqual([]);
+  // Permissions' "Show in file" opens settings.json's tab: navigation.
+  expect(
+    within(fields)
+      .queryAllByRole("button")
+      .map((b) => b.textContent),
+  ).toEqual(["Show in file"]);
   await userEvent.click(tab("AGENTS.md"));
   expect(await fileText("AGENTS.md")).toHaveAttribute("readonly");
 }
@@ -383,6 +422,7 @@ test("spawned: the line names its spawner and profile; the page is read-only wit
   };
   config = cfg({
     spawnedFrom: "designer",
+    files: { ...cfg().files, "agent.yaml": file(FULL_YAML, "h-yaml") },
     identity: {
       ...cfg().identity,
       values: {
@@ -424,6 +464,7 @@ test("spawned whose spawner was terminated: it still renders, naming the spawner
 test("archived: Unarchive to change it in the status line, read-only with no footer; Unarchive makes it editable", async () => {
   agent = { ...agent, archivedAt: "2026-11-28T10:00:00.000Z" };
   config = cfg({
+    files: { ...cfg().files, "agent.yaml": file(FULL_YAML, "h-yaml") },
     identity: {
       ...cfg().identity,
       values: {

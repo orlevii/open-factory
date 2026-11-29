@@ -19,6 +19,7 @@ import { readYamlRecord } from "./yaml-record";
 export type RawTarget = { file?: ProfileIssue["file"]; path?: string; line?: number };
 
 export type ConfigFormProps = ConfigDraft & {
+  /** A read-only page (a spawned or archived agent): every field shows its value as text (DA7), with no input. */
   readOnly?: boolean;
   /** Why the fields cannot be used yet: they are read-only and their help says so. */
   disabledReason?: string;
@@ -53,6 +54,8 @@ export type ConfigScope = {
   };
   meta: ConfigDraft["meta"] & {
     readOnly: boolean;
+    /** The page is read-only (not just a disabled reason): fields render `StaticValue`, never a disabled control. */
+    asText: boolean;
     disabledReason?: string | undefined;
     fieldErrors: FieldErrors<ConfigField>;
     onShowRaw?: ((at: RawTarget) => void) | undefined;
@@ -231,6 +234,7 @@ export function ConfigFormScope({
     meta: {
       ...meta,
       readOnly: readOnly || disabledReason !== undefined,
+      asText: readOnly,
       disabledReason,
       fieldErrors,
       onShowRaw,

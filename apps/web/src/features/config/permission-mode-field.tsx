@@ -1,11 +1,14 @@
 import { useId } from "react";
 import { FieldShell } from "@/components/field-shell";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { StaticValue } from "@/features/agents/identity";
 import { FIELD_PATHS } from "./fields";
 import { RUNTIME_COPY } from "./messages";
 import { useConfigScope, useFieldNote } from "./scope";
 import { WrongType } from "./section";
 import { readAt, readString } from "./tolerant";
+
+const MODE_LABEL: Record<string, string> = { auto: "Auto", bypass: "Bypass" };
 
 /**
  * agent.yaml's `permission_mode` (Auto or Bypass). Bypass needs Docker, so on a local runtime it is `aria-disabled`
@@ -30,6 +33,17 @@ export function PermissionModeField({
   const local = runtimeRead.ok && runtimeRead.value === "local";
   const mode = (modeRead.ok && modeRead.value) || "auto";
   if (!modeRead.ok) return <WrongType field="permissionMode" label="Permission mode" />;
+  if (s.meta.asText)
+    return (
+      <StaticValue
+        label="Permission mode"
+        name="permissionMode"
+        error={note.error}
+        warning={note.warning}
+      >
+        {MODE_LABEL[mode] ?? mode}
+      </StaticValue>
+    );
   return (
     <FieldShell
       name="permissionMode"

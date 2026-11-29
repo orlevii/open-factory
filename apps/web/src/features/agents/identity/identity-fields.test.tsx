@@ -11,6 +11,7 @@ import {
   HandleField,
   ManageOrgField,
   ManagerField,
+  StaticValue,
   useCanManage,
 } from "@/features/agents/identity";
 import { agentSummary, mockWorld } from "@/test/agent-screens-fixtures";
@@ -176,4 +177,17 @@ test("read-only parts show their values as text, never disabled inputs (DA7)", a
   expect(screen.queryByRole("combobox")).toBeNull();
   expect(screen.queryByRole("switch")).toBeNull();
   expect(screen.queryByText("How others see it. Its instructions are in Persona.")).toBeNull();
+});
+
+test("StaticValue: the label as a term, the value as text, and a field's issue still shown under it", () => {
+  render(
+    <StaticValue label="Model" name="model" mono error="Not a model.">
+      bad
+    </StaticValue>,
+  );
+  const value = screen.getByText("Model", { selector: "dt" }).nextElementSibling;
+  expect(value).toHaveTextContent("bad");
+  expect(value).toHaveClass("font-mono");
+  expect(screen.getByText("Not a model.")).toBeInTheDocument();
+  expect(screen.queryByRole("textbox")).toBeNull();
 });

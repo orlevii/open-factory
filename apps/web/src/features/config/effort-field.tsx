@@ -8,6 +8,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { StaticValue } from "@/features/agents/identity";
+import { RUN_SETTINGS_COPY } from "./messages";
 import { useFieldNote } from "./scope";
 import { WrongType } from "./section";
 import { readString } from "./tolerant";
@@ -24,6 +26,18 @@ export function EffortField({ unsetLabel, action }: { unsetLabel?: string; actio
   if (!r.ok || (r.value !== undefined && !KNOWN.has(r.value)))
     return <WrongType field="effort" label="Effort" />;
   const { readOnly, disabledReason: help } = scope.meta;
+  if (scope.meta.asText)
+    return (
+      <StaticValue
+        label="Effort"
+        name="effort"
+        muted={r.value === undefined}
+        error={note.error}
+        warning={note.warning}
+      >
+        {r.value ?? unsetLabel ?? RUN_SETTINGS_COPY.none}
+      </StaticValue>
+    );
 
   return (
     <FieldShell

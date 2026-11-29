@@ -178,3 +178,25 @@ test("typing a listed value in Custom keeps Custom open", async () => {
   expect(screen.getByRole("textbox", { name: "Custom model" })).toHaveValue("opus");
   expect(trigger()).toHaveTextContent("Custom…");
 });
+
+/** A read-only value: its label (a term) and the text beside it. */
+const staticValue = (label: string) =>
+  screen.getByText(label, { selector: "dt" }).nextElementSibling as HTMLElement;
+
+test("read-only page: the model is text, with no select and no custom input", () => {
+  const { unmount } = render(
+    <ScopeHarness yaml={{ model: "my-model" }} readOnly>
+      <ModelField />
+    </ScopeHarness>,
+  );
+  expect(staticValue("Model")).toHaveTextContent("my-model");
+  expect(screen.queryByRole("combobox")).toBeNull();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  unmount();
+  render(
+    <ScopeHarness readOnly>
+      <ModelField unsetLabel="Claude Code default" />
+    </ScopeHarness>,
+  );
+  expect(staticValue("Model")).toHaveTextContent("Claude Code default");
+});

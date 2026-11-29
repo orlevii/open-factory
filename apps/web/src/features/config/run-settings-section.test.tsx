@@ -217,3 +217,28 @@ test("an unparseable agent.yaml (a hand edit) shows the defaults with no actions
   expect(await within(row("Model")).findByText("opus")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Override model" })).toBeNull();
 });
+
+test("read-only page: set rows are text (credential, image, warm window), with no input or select", async () => {
+  show({
+    yaml: {
+      runtime: "docker",
+      model: "sonnet",
+      effort: "low",
+      credential: "work",
+      image: "ghcr.io/acme/own:1",
+      warm_window_minutes: 30,
+    },
+    readOnly: true,
+  });
+  await screen.findByRole("heading", { level: 2, name: "Run settings" });
+  const value = (label: string) =>
+    within(row(label)).getByText(label, { selector: "dt" }).nextElementSibling;
+  expect(value("Model")).toHaveTextContent("sonnet");
+  expect(value("Effort")).toHaveTextContent("low");
+  expect(value("Credential")).toHaveTextContent("work");
+  expect(value("Image")).toHaveTextContent("ghcr.io/acme/own:1");
+  expect(value("Warm window")).toHaveTextContent("30 minutes");
+  expect(screen.queryAllByRole("combobox")).toEqual([]);
+  expect(screen.queryAllByRole("textbox")).toEqual([]);
+  expect(screen.queryAllByRole("button")).toEqual([]);
+});

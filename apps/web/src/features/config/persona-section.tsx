@@ -1,5 +1,6 @@
 import { FieldShell } from "@/components/field-shell";
 import { Textarea } from "@/components/ui/textarea";
+import { StaticValue } from "@/features/agents/identity";
 import { CONFIG_COPY } from "./messages";
 import { useConfigScope } from "./scope";
 import { Section } from "./section";
@@ -12,7 +13,15 @@ export function PersonaSection() {
   const s = useConfigScope();
   const text = s.state.files["AGENTS.md"];
   const { setFile } = s.actions;
-  const { readOnly } = s.meta;
+  const { readOnly, asText } = s.meta;
+  if (asText)
+    return (
+      <Section id="persona" title="Persona">
+        <StaticValue label="Persona" name="persona" mono pre={Boolean(text)} muted={!text}>
+          {text || CONFIG_COPY.none}
+        </StaticValue>
+      </Section>
+    );
   return (
     <Section id="persona" title="Persona">
       <FieldShell name="persona" label="Persona" hideLabel help={CONFIG_COPY.personaHelp}>

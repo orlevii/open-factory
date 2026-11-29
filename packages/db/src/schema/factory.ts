@@ -1,8 +1,4 @@
-import type {
-  FactorySettingsValues,
-  ProfileIndexed,
-  ProfileIssue,
-} from "@open-factory/shared";
+import type { FactorySettingsValues, ProfileIndexed, ProfileIssue } from "@open-factory/shared";
 import { sql } from "drizzle-orm";
 import {
   boolean,

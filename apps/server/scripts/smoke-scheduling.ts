@@ -11,7 +11,7 @@
 // (FACTORY_ALLOW_LOCAL_RUNTIME=true for this run only). The token is read from that file at run time into a factory
 // credential and is never printed: everything this script prints goes through `redact`.
 // It drives only real REST routes (signed in as @or) and the real MCP endpoint (through the agents): no service calls,
-// no test hooks, no bypass of limits. A throwaway database and a temp FACTORY_HOME; the template sets
+// no test hooks, no bypass of limits. A throwaway database and a temp FACTORY_HOME; the profile sets
 // `warm_window_minutes: 1` (normal configuration). Model: haiku. Org: `ceo` (can spawn) and `dev` (both top level).
 import { randomBytes } from "node:crypto";
 import {
@@ -332,8 +332,8 @@ async function quiet(handles: Handle[]) {
   );
 }
 
-function writeTemplate(name: string, files: Record<string, string>) {
-  const dir = path.join(factoryHome, "templates", name);
+function writeProfile(name: string, files: Record<string, string>) {
+  const dir = path.join(factoryHome, "profiles", name);
   for (const [rel, content] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
     writeFileSync(path.join(dir, rel), content);
@@ -488,13 +488,12 @@ try {
     app.credentials.create({ name: "smoke", kind: "oauth_token", value: token, expiresAt: null }),
   );
   await step(
-    `1. templates sched and kid (${LOCAL ? "local" : "docker"}, haiku, warm window 1 min) are valid`,
+    `1. profiles sched and kid (${LOCAL ? "local" : "docker"}, haiku, warm window 1 min) are valid`,
     async () => {
-      writeTemplate("sched", {
-        "template.yaml": [
-          "name: sched",
+      writeProfile("sched", {
+        "profile.yaml": [
           "display_name: Sched",
-          "description: Smoke scheduling template",
+          "description: Smoke scheduling profile",
           `runtime: ${LOCAL ? "local" : "docker"}`,
           "model: haiku",
           "warm_window_minutes: 1",
@@ -508,9 +507,8 @@ try {
           "",
         ].join("\n"),
       });
-      writeTemplate("kid", {
-        "template.yaml": [
-          "name: kid",
+      writeProfile("kid", {
+        "profile.yaml": [
           "display_name: Kid",
           "description: Smoke scheduling child",
           `runtime: ${LOCAL ? "local" : "docker"}`,
@@ -519,7 +517,7 @@ try {
         ].join("\n"),
         "AGENTS.md": "# Kid\n\nYou are a smoke-test agent. Follow your first message literally.\n",
       });
-      const found = await app.templates.scan();
+      const found = await app.profiles.scan();
       for (const n of ["sched", "kid"]) {
         const r = found.find((x) => x.name === n);
         const errs = r?.issues.filter((i) => i.severity === "error") ?? [];
@@ -531,7 +529,7 @@ try {
     await step(`1. agent ${handle} created (top level)`, () =>
       app.agents.create(
         {
-          template: "sched",
+          profile: "sched",
           handle,
           displayName: handle[0]?.toUpperCase() + handle.slice(1),
           description: `Smoke scheduling agent ${handle}`,
@@ -651,7 +649,7 @@ try {
 
     // 5 (early). ceo spawns a kid; the kid lists none of the three tools.
     const ceoFrom2 = await lastSeq("ceo");
-    const spawnArgs = `{"template": "kid", "suffix": "one", "description": "says hello", "prompt": "Reply with the word pineapple and nothing else."}`;
+    const spawnArgs = `{"profile": "kid", "suffix": "one", "description": "says hello", "prompt": "Reply with the word pineapple and nothing else."}`;
     const ask = await step("2. @or asks ceo to spawn a kid (POST /api/messages)", async () => {
       const r = await api("POST", "/api/messages", {
         to: ["ceo"],

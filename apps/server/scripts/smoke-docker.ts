@@ -288,8 +288,8 @@ async function procs() {
     });
 }
 
-function writeTemplate(name: string, files: Record<string, string>) {
-  const dir = path.join(factoryHome, "templates", name);
+function writeProfile(name: string, files: Record<string, string>) {
+  const dir = path.join(factoryHome, "profiles", name);
   for (const [rel, content] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
     writeFileSync(path.join(dir, rel), content);
@@ -324,7 +324,7 @@ try {
     git("init", "-q", "-b", "main");
     git("add", ".");
     git("-c", "user.name=smoke", "-c", "user.email=smoke@example.invalid", "commit", "-qm", "init");
-    // A host skill the template lists.
+    // A host skill the profile lists.
     mkdirSync(path.join(hostSkillsDir, "heron-fact"), { recursive: true });
     writeFileSync(
       path.join(hostSkillsDir, "heron-fact", "SKILL.md"),
@@ -350,23 +350,21 @@ try {
   await step("0. temp git repo registered as project smoke-repo", () =>
     app.projects.create({ name: "smoke-repo", hostPath: repoDir }),
   );
-  await step("0. docker template (haiku, warm window 1 min, one skill) is valid", async () => {
-    writeTemplate("dock", {
-      "template.yaml": [
-        "name: dock",
+  await step("0. docker profile (haiku, warm window 1 min, one skill) is valid", async () => {
+    writeProfile("dock", {
+      "profile.yaml": [
         "display_name: Dock",
-        "description: Smoke Docker template",
+        "description: Smoke Docker profile",
         "runtime: docker",
         "model: haiku",
         "warm_window_minutes: 1",
-        "projects: [smoke-repo]",
         "skills: [heron-fact]",
         "",
       ].join("\n"),
       "AGENTS.md":
         "# Dock\n\nYou are a smoke-test agent. Follow instructions literally and keep replies short.\n",
     });
-    const rows = await app.templates.scan();
+    const rows = await app.profiles.scan();
     const r = rows.find((x) => x.name === "dock");
     const errs = r?.issues.filter((i) => i.severity === "error") ?? [];
     if (!r || errs.length) throw new Error(JSON.stringify(errs));
@@ -374,11 +372,12 @@ try {
   await step("0. agent smoke-dock created", () =>
     app.agents.create(
       {
-        template: "dock",
+        profile: "dock",
         handle: HANDLE,
         displayName: "Smoke Dock",
         description: "Smoke Docker agent",
         reportsTo: "smoke",
+        projects: ["smoke-repo"],
         credential: "smoke",
       },
       { kind: "human", ref: testRef("smoke"), handle: "smoke" },

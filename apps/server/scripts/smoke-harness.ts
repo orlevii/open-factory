@@ -52,13 +52,14 @@ const library = new LibraryIndex({
   readModel: new ConfigReadModel({ db, configs }),
   hostClaudeDir: config.hostClaudeDir,
   factoryHome: config.factoryHome,
-  templates: () => templates,
+  profiles: () => profiles,
 });
-const templates: ProfileIndex = new ProfileIndex({
+const profiles: ProfileIndex = new ProfileIndex({
   db,
   config,
   library,
   policy: new PolicyInputs({ db, defaultRuntime: () => "docker" }),
+  configs,
 });
 const workspace = new Workspace({
   factoryHome: config.factoryHome,

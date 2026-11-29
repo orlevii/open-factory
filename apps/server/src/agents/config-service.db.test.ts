@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@open-factory/db";
-import type { Actor } from "@open-factory/shared";
+import { type Actor, LOCAL_RUNTIME_REFUSAL } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { ApiError } from "../errors.ts";
@@ -247,4 +247,107 @@ test("status: next_start after a direct file write while running; restarting whi
 
 test("an unknown ref is a 404", async () => {
   expect(await refusal(cfg.getConfig("zzzzzzzz"))).toMatchObject({ status: 404 });
+});
+
+test("getConfig on files with parse issues still reports a pending restart", async () => {
+  writeFileSync(configFile("agent.yaml"), "runtime: [docker\n");
+  loaded.set(agentId, { proc: true, pending: true });
+  const c = await cfg.getConfig(ref);
+  expect(c.effective).toBeNull();
+  expect(c.status).toBe("restarting");
+});
+
+const agentActor: Actor = { kind: "agent", id: "hr-id", ref: "h7r7h7r7", handle: "hr" };
+const mcpHash = async () => (await store.read(ref))["mcp.json"].hash;
+const saveYaml = async (content: string, actor: Actor) =>
+  cfg.save(ref, { "agent.yaml": { content, baseHash: await hashOf("agent.yaml") } }, actor);
+
+test("the runtime lock holds when another file doesn't parse: fixing mcp.json and the runtime together is refused", async () => {
+  writeFileSync(configFile("mcp.json"), "{ broken");
+  try {
+    const err = await refusal(
+      cfg.save(
+        ref,
+        {
+          "mcp.json": { content: '{ "mcpServers": {} }\n', baseHash: await mcpHash() },
+          "agent.yaml": {
+            content: "runtime: local\ncredential: work\n",
+            baseHash: await hashOf("agent.yaml"),
+          },
+        },
+        human,
+      ),
+    );
+    expect(err).toMatchObject({ status: 400, code: "config_invalid" });
+    expect(JSON.stringify(err.extra)).toContain("Runtime is fixed at creation.");
+    expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
+  } finally {
+    rmSync(configFile("mcp.json"), { force: true });
+  }
+});
+
+test("the runtime lock holds over a stray key in agent.yaml", async () => {
+  writeFileSync(configFile("agent.yaml"), `${YAML}stray: 1\n`);
+  const err = await refusal(saveYaml("runtime: local\ncredential: work\n", human));
+  expect(JSON.stringify(err.extra)).toContain("Runtime is fixed at creation.");
+});
+
+test("agent.yaml syntactically broken: a human save that sets the runtime is allowed", async () => {
+  writeFileSync(configFile("agent.yaml"), "runtime: [docker\n");
+  await saveYaml("runtime: local\ncredential: work\n", human);
+  expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe("runtime: local\ncredential: work\n");
+});
+
+test("agent.yaml syntactically broken: an agent setting the runtime to local is refused", async () => {
+  writeFileSync(configFile("agent.yaml"), "runtime: [docker\n");
+  const err = await refusal(saveYaml("runtime: local\ncredential: work\n", agentActor));
+  expect(err).toMatchObject({ status: 400, code: "config_invalid" });
+  expect(JSON.stringify(err.extra)).toContain(LOCAL_RUNTIME_REFUSAL);
+  expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe("runtime: [docker\n");
+});
+
+test("an agent's save is held to the policy: a frozen field is refused", async () => {
+  const err = await refusal(saveYaml(`${YAML}permission_mode: bypass\n`, agentActor));
+  expect(JSON.stringify(err.extra)).toContain("permission_mode can only be changed by a human.");
+  expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
+});
+
+test("an agent may not add a local template to may_spawn; one already there doesn't count", async () => {
+  const tpl = (name: string, runtime: string) => ({
+    name,
+    path: `/t/${name}`,
+    contentHash: "h",
+    valid: true,
+    lastValid: { yaml: { runtime }, settings: {}, mcp: { mcpServers: {} } },
+    scannedAt: new Date(),
+  });
+  await t.db.insert(schema.templates).values([tpl("loctpl", "local"), tpl("dock", "docker")]);
+  try {
+    const err = await refusal(saveYaml(`${YAML}may_spawn: [loctpl]\n`, agentActor));
+    expect(JSON.stringify(err.extra)).toContain(LOCAL_RUNTIME_REFUSAL);
+    // Already in may_spawn (a human put it there): an agent adding a docker template is fine.
+    writeFileSync(configFile("agent.yaml"), `${YAML}may_spawn: [loctpl]\n`);
+    await saveYaml(`${YAML}may_spawn: [loctpl, dock]\n`, agentActor);
+    expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(
+      `${YAML}may_spawn: [loctpl, dock]\n`,
+    );
+  } finally {
+    await t.db.delete(schema.templates);
+  }
+});
+
+test("a spawned agent's config can't be saved: 409", async () => {
+  await t.db.update(schema.agents).set({ kind: "ephemeral" }).where(eq(schema.agents.id, agentId));
+  try {
+    expect(await refusal(saveYaml(`${YAML}model: opus\n`, human))).toMatchObject({
+      status: 409,
+      code: "ephemeral_agent",
+      message: "Spawned agents can't be edited; terminate it instead.",
+    });
+  } finally {
+    await t.db
+      .update(schema.agents)
+      .set({ kind: "persistent" })
+      .where(eq(schema.agents.id, agentId));
+  }
 });

@@ -15,7 +15,7 @@ import { ApiError, FieldError } from "../errors.ts";
 import { KeyedMutex } from "../workspace/lock.ts";
 import { agentConfigDir } from "../workspace/paths.ts";
 import { WorkspaceError } from "../workspace/safe-fs.ts";
-import { AgentConfigStore } from "./config-store.ts";
+import { AgentConfigStore, storedRuntime } from "./config-store.ts";
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 let home: string;
@@ -83,6 +83,16 @@ test("parsed returns issues for broken yaml, never throws", async () => {
   expect(await store.parsed("c")).toMatchObject({ issues: [{ file: "agent.yaml" }] });
   await store.create("d", { "agent.yaml": "runtime: docker\n", "settings.json": '{"env":{}}' });
   expect(await store.parsed("d")).toMatchObject({ issues: [{ file: "settings.json" }] });
+});
+
+test("storedRuntime reads agent.yaml alone, leniently: absent is docker; unreadable is null", () => {
+  expect(storedRuntime("runtime: local\nbogus: 1\nmodel: 7\n")).toBe("local");
+  expect(storedRuntime("credential: work\n")).toBe("docker");
+  expect(storedRuntime("")).toBe("docker");
+  expect(storedRuntime("runtime: [docker\n")).toBeNull();
+  expect(storedRuntime("runtime: podman\n")).toBeNull();
+  expect(storedRuntime("- a\n")).toBeNull();
+  expect(storedRuntime(null)).toBeNull();
 });
 
 test("parsed returns yaml, doc and persona for a valid config", async () => {

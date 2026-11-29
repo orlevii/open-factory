@@ -17,8 +17,13 @@ import {
 
 export type ConfigWrite = {
   target: "agent" | "template";
-  /** What is there now; null for a create. */
+  /** What is there now; null for a create, or when the current files don't parse. */
   before: ConfigDoc | null;
+  /**
+   * Agent target: the runtime agent.yaml names now, read from agent.yaml alone so the lock holds when another file
+   * doesn't parse (`storedRuntime`); null when agent.yaml itself can't be read. Omitted: the runtime `before` names.
+   */
+  beforeRuntime?: "docker" | "local" | null;
   after: ConfigDoc;
   /** The AGENTS.md being written, when it is. */
   afterPersona?: string;
@@ -114,11 +119,16 @@ export function validateConfigWrite(i: ConfigWrite): TemplateIssue[] {
   if (i.afterPersona !== undefined && Buffer.byteLength(i.afterPersona) > CONFIG_LIMITS.bytes)
     issue("AGENTS.md", "AGENTS.md is over 256 KB.");
 
-  // 5. The runtime is fixed at creation, for every actor. Compared as parsed: a hand-broken `before` with no runtime
-  // has nothing to compare.
-  const beforeRuntime = runtimeOf(i.before);
+  // 5. The runtime is fixed at creation, for every actor. Unknown (no before, or agent.yaml itself unreadable): a
+  // human's save sets it, since the owner hand-broke the file and the original can't be known (controller ruling); an
+  // agent's save is judged as a create below (docker only, a local runtime refused), so it stays fail-closed.
+  const beforeRuntime =
+    i.target === "agent" && i.beforeRuntime !== undefined
+      ? (i.beforeRuntime ?? undefined)
+      : runtimeOf(i.before);
   const afterRuntime = runtimeOf(i.after);
-  if (i.target === "agent" && beforeRuntime) {
+  const runtimeKnown = i.target === "agent" && beforeRuntime !== undefined;
+  if (runtimeKnown) {
     const r = runtimeChangeIssue(
       { ...emptyDoc(), yaml: { runtime: beforeRuntime } },
       { ...emptyDoc(), yaml: { runtime: afterRuntime } },
@@ -135,11 +145,8 @@ export function validateConfigWrite(i: ConfigWrite): TemplateIssue[] {
         before: i.before ?? emptyDoc(),
         after: i.after,
         frozen: {
-          // The runtime's own rule is step 5 (an agent's create may only pick docker, below).
-          runtime:
-            i.target === "agent" && i.before
-              ? (afterRuntime ?? "docker")
-              : (beforeRuntime ?? "docker"),
+          // A known agent runtime's rule is step 5 (not doubled here); unknown, an agent may only pick docker.
+          runtime: runtimeKnown ? (afterRuntime ?? "docker") : (beforeRuntime ?? "docker"),
           image: typeof was.image === "string" ? was.image : null,
           permission_mode: typeof was.permission_mode === "string" ? was.permission_mode : "auto",
         },

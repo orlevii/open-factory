@@ -19,13 +19,20 @@ const refs = () => ({
 });
 const check = (
   after: ConfigDoc,
-  o: { actor?: Actor; before?: ConfigDoc | null; local?: boolean; persona?: string } = {},
+  o: {
+    actor?: Actor;
+    before?: ConfigDoc | null;
+    beforeRuntime?: "docker" | "local" | null;
+    local?: boolean;
+    persona?: string;
+  } = {},
 ) =>
   validateConfigWrite({
     target: "agent",
     before: o.before === undefined ? doc({}) : o.before,
     after,
     ...(o.persona !== undefined ? { afterPersona: o.persona } : {}),
+    ...(o.beforeRuntime !== undefined ? { beforeRuntime: o.beforeRuntime } : {}),
     actor: o.actor ?? human,
     refs: refs(),
     local: o.local ?? false,
@@ -113,6 +120,26 @@ describe("validateConfigWrite", () => {
 
   test("no before (a create) has no runtime change", () => {
     expect(check(doc({ runtime: "local" }), { before: null })).toEqual([]);
+  });
+
+  test("the runtime lock reads beforeRuntime when the other files don't parse (before null), for every actor", () => {
+    const after = doc({ runtime: "local" });
+    expect(messages(after, { before: null, beforeRuntime: "docker" })).toEqual([
+      "Runtime is fixed at creation.",
+    ]);
+    expect(messages(after, { actor: agent, before: null, beforeRuntime: "docker" })).toEqual([
+      "Runtime is fixed at creation.",
+      "Local-runtime agents and templates can only be changed by a human.",
+    ]);
+  });
+
+  test("agent.yaml unreadable (beforeRuntime null): a human may set the runtime, an agent is judged as a create", () => {
+    const after = doc({ runtime: "local" });
+    expect(check(after, { before: null, beforeRuntime: null })).toEqual([]);
+    expect(messages(after, { actor: agent, before: null, beforeRuntime: null })).toEqual([
+      "runtime can only be changed by a human.",
+      "Local-runtime agents and templates can only be changed by a human.",
+    ]);
   });
 
   test("an agent removing a deny rule is refused", () => {

@@ -12,7 +12,12 @@ import { type AgentRecord, agentRecords, agentRowByRef } from "../principals/pri
 import type { KeyedMutex } from "../workspace/lock.ts";
 import type { ConfigChanges } from "./config-changes.ts";
 import { type ConfigResolver, type Effective, effectiveHash } from "./config-resolver.ts";
-import { type AgentConfigFiles, type AgentConfigStore, CONFIG_STALE } from "./config-store.ts";
+import {
+  type AgentConfigFiles,
+  type AgentConfigStore,
+  CONFIG_STALE,
+  storedRuntime,
+} from "./config-store.ts";
 import { validateConfigWrite } from "./config-validate.ts";
 import { AgentStartError } from "./errors.ts";
 import type { PolicyInputs } from "./policy-inputs.ts";
@@ -28,6 +33,12 @@ export interface ConfigRuntimes {
   ): Promise<{ hasProcess(): boolean; live(): { restartPending: boolean } } | undefined>;
   startedOf(agentId: string): Effective | undefined;
 }
+
+/**
+ * Who `getConfig` validates the files on disk as: a human (no agent policy), so the issues shown are the file's own,
+ * not refusals of an edit nobody is making.
+ */
+const VIEWER: Actor = { kind: "human", ref: "", handle: "" };
 
 const strs = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
@@ -94,13 +105,19 @@ export class ConfigService {
     const row = await this.rowByRef(ref);
     const files = await this.d.store.read(ref);
     const parsed = this.d.store.parse(files);
-    if ("issues" in parsed) return { files, issues: parsed.issues, effective: null, status: null };
+    if ("issues" in parsed)
+      return {
+        files,
+        issues: parsed.issues,
+        effective: null,
+        status: await this.status(row, null),
+      };
     // Hand edits aren't validated at write: they show here as issues (spec §10.2).
     const issues = validateConfigWrite({
       target: "agent",
       before: parsed.doc,
       after: parsed.doc,
-      actor: { kind: "human", ref: "", handle: "" },
+      actor: VIEWER,
       refs: await this.refs(),
       local: false,
     });
@@ -184,6 +201,8 @@ export class ConfigService {
       const issues = validateConfigWrite({
         target: "agent",
         before: beforeDoc,
+        // From agent.yaml alone: the runtime stays fixed while another file (or a stray key) doesn't parse.
+        beforeRuntime: storedRuntime(current["agent.yaml"].content),
         after: after.doc,
         ...(persona !== undefined ? { afterPersona: persona } : {}),
         actor,

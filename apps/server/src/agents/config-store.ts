@@ -33,6 +33,21 @@ const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
+/**
+ * The runtime agent.yaml names, read from agent.yaml alone and leniently (a stray key or a bad field elsewhere doesn't
+ * matter), so the fixed-runtime rule holds while other files don't parse. Absent is docker, as at creation. Null when
+ * the original can't be known: agent.yaml missing, not YAML, not a mapping, or a runtime that isn't one.
+ */
+export function storedRuntime(yamlText: string | null): "docker" | "local" | null {
+  if (yamlText === null) return null;
+  const y = parseYaml(yamlText);
+  if (y.error) return null;
+  const value = y.value ?? {};
+  if (!isObj(value)) return null;
+  const r = value.runtime ?? "docker";
+  return r === "docker" || r === "local" ? r : null;
+}
+
 /** `agents/<ref>/config/`: the agent's configuration as files (spec §5). Every access goes through `SafeFs`. */
 export class AgentConfigStore {
   constructor(private readonly d: { factoryHome: string; lock: KeyedMutex }) {}

@@ -18,8 +18,7 @@ export type SheetSpec =
 export type ChildSpec =
   | { kind: "add-credential" }
   /** `name` is the display name the form opens with (the key follows it); the result it returns is the key. */
-  | { kind: "add-secret"; name: string }
-  | { kind: "new-profile"; then: "return" };
+  | { kind: "add-secret"; name: string };
 
 /** A parent layer: a top-level sheet, or a setup sheet a page opened for a result (`openSheetForResult`). */
 export type OpenParent = (SheetSpec | ChildSpec) & { id: number; at: string; instant: boolean };

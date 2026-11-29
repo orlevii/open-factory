@@ -49,7 +49,7 @@ const created = (name: string) => () =>
     201,
   );
 
-function mount(then: "open-editor" | "return" = "open-editor", extra = {}) {
+function mount(extra = {}) {
   const onDone = vi.fn();
   const onCancel = vi.fn();
   const client = createQueryClient();
@@ -60,13 +60,7 @@ function mount(then: "open-editor" | "return" = "open-editor", extra = {}) {
           <SheetHeader>
             <SheetTitle>New profile</SheetTitle>
           </SheetHeader>
-          <NewProfileForm
-            frame="sheet"
-            then={then}
-            onDone={onDone}
-            onCancel={onCancel}
-            {...extra}
-          />
+          <NewProfileForm frame="sheet" onDone={onDone} onCancel={onCancel} {...extra} />
         </SheetContent>
       </Sheet>
     </QueryClientProvider>,
@@ -105,7 +99,7 @@ test("the created profile joins the list as a summary row, with no agent count",
       .getQueryData(profilesQueryOptions.queryKey)
       ?.profiles.find((t) => t.name === "priya-nair");
   });
-  const { client } = mount("open-editor", { onDone });
+  const { client } = mount({ onDone });
   const d = await dialog();
   await userEvent.type(within(d).getByLabelText("Description"), "Designs things.");
   await userEvent.type(within(d).getByLabelText("Display name"), "Priya Nair{Enter}");
@@ -311,7 +305,7 @@ test("a late failure goes to onLateError instead of the form", async () => {
     "POST /api/profiles": () => json({ error: { code: "boom", message: "Disk full." } }, 500),
   });
   const onLateError = vi.fn();
-  mount("open-editor", { stillOpen: () => false, onLateError });
+  mount({ stillOpen: () => false, onLateError });
   const d = await dialog();
   await userEvent.type(within(d).getByLabelText("Display name"), "Lead");
   await userEvent.type(within(d).getByLabelText("Description"), "Leads.");
@@ -321,11 +315,11 @@ test("a late failure goes to onLateError instead of the form", async () => {
 
 test("a draft is kept for the editor sheet and announced with Discard, never for the stacked one", async () => {
   mockApi({ "GET /api/profiles": list() });
-  const first = mount("open-editor");
+  const first = mount();
   let d = await dialog();
   await userEvent.type(within(d).getByLabelText("Display name"), "Draft me");
   first.unmount();
-  const second = mount("open-editor");
+  const second = mount();
   d = await dialog();
   expect(within(d).getByLabelText("Display name")).toHaveValue("Draft me");
   expect(within(d).getByText(/Draft restored/)).toBeInTheDocument();
@@ -333,10 +327,6 @@ test("a draft is kept for the editor sheet and announced with Discard, never for
   expect(within(d).getByLabelText("Display name")).toHaveValue("");
   await userEvent.type(within(d).getByLabelText("Display name"), "Again");
   second.unmount();
-  mount("return");
-  d = await dialog();
-  expect(within(d).getByLabelText("Display name")).toHaveValue("");
-  expect(within(d).queryByText(/Draft restored/)).toBeNull();
 });
 
 test("a display name with no usable letters opens Name with the length rule", async () => {
@@ -505,7 +495,7 @@ test("a profile created leaves the setup answer stale: a mounted reader refetche
           <SheetHeader>
             <SheetTitle>New profile</SheetTitle>
           </SheetHeader>
-          <NewProfileForm frame="sheet" then="return" onDone={onDone} onCancel={vi.fn()} />
+          <NewProfileForm frame="sheet" onDone={onDone} onCancel={vi.fn()} />
         </SheetContent>
       </Sheet>
     </QueryClientProvider>,

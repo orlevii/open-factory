@@ -3,12 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { notify } from "@/components/ui/toaster";
 import { clearDraft, hasDraft, resetDrafts } from "@/features/sheets/drafts";
-import {
-  closeSheet,
-  getSheetState,
-  openChildSheet,
-  openSheet,
-} from "@/features/sheets/sheet-store";
+import { closeSheet, openSheet } from "@/features/sheets/sheet-store";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { json, mockApi } from "@/test/mock-api";
 import { alice, renderApp } from "@/test/render-app";
@@ -24,8 +19,6 @@ vi.mock("@/components/ui/toaster", async (orig) => ({
 
 // biome-ignore lint/suspicious/noThenProperty: SheetSpec's field, not a thenable
 const EDITOR = { kind: "new-profile", then: "open-editor" } as const;
-// biome-ignore lint/suspicious/noThenProperty: ChildSpec's field, not a thenable
-const STACKED = { kind: "new-profile", then: "return" } as const;
 
 beforeEach(() => {
   fakeMatchMedia.install(false);
@@ -66,22 +59,6 @@ async function fill(text: string) {
   await userEvent.type(within(d).getByLabelText("Description"), "Leads.");
   await userEvent.click(within(d).getByRole("button", { name: "Create profile" }));
 }
-
-test("stacked: success hands the name to the parent and closes only the child", async () => {
-  const { release } = base();
-  renderApp("/tasks", alice);
-  await screen.findByRole("heading", { level: 1, name: "Tasks", hidden: true });
-  const onDone = vi.fn();
-  act(() => openSheet({ kind: "new-task" }));
-  await screen.findByRole("dialog", { name: "New task" });
-  act(() => openChildSheet(STACKED, onDone));
-  await fill("Lead");
-  release(json(detail("lead"), 201));
-  await waitFor(() => expect(onDone).toHaveBeenCalledWith("lead"));
-  expect(getSheetState().child).toBeUndefined();
-  expect(getSheetState().parent?.kind).toBe("new-task");
-  expect(hasDraft("new-profile")).toBe(false);
-});
 
 test("a late success toasts Open, does not navigate, and clears the draft when nothing reopened", async () => {
   const { release } = base();

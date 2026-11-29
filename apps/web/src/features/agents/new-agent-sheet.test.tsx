@@ -99,6 +99,12 @@ const createdRoutes = (h = "dev") => ({
 
 // --- Empty ---
 
+test("the sheet offers no New profile action", async () => {
+  const { dialog } = await open();
+  expect(within(dialog).queryByRole("button", { name: /new profile/i })).toBeNull();
+  expect(within(dialog).queryByText(/new profile/i)).toBeNull();
+});
+
 test("empty: Handle is focused, Create agent names no handle yet, Manager is you", async () => {
   await open();
   expect(handle()).toHaveFocus();

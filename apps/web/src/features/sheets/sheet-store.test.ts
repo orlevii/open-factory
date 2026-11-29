@@ -24,6 +24,12 @@ test("openSheet records the pathname it belongs to", () => {
   expect(getSheetState().parent).toMatchObject({ kind: "new-agent", at: "/agents", instant: true });
 });
 
+test("New profile is never a child sheet", () => {
+  openSheet({ kind: "new-agent" });
+  // @ts-expect-error new-profile is a top-level sheet only
+  openChildSheet({ kind: "new-profile" }, () => {});
+});
+
 test("opening while open swaps in place and keeps one parent; each open gets a fresh id", () => {
   openSheet({ kind: "new-task" });
   const a = getSheetState().parent?.id;

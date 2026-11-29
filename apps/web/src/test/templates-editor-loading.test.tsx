@@ -14,7 +14,7 @@ const gate = vi.hoisted(() => {
   });
   return { loaded, open: () => open() };
 });
-vi.mock("@/features/templates/code-editor", async (importOriginal) => {
+vi.mock("@/components/code-editor/code-editor", async (importOriginal) => {
   await gate.loaded;
   return importOriginal();
 });

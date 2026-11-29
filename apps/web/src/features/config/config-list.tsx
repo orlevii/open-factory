@@ -14,7 +14,7 @@ import { flushSync } from "react-dom";
 import { FieldShell } from "@/components/field-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { IssueIcon } from "@/features/templates/issue-list";
+import { IssueIcon } from "@/components/code-editor/issue-list";
 import { cn } from "@/lib/utils";
 import { CONFIG_FIELD_MSG } from "./messages";
 

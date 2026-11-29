@@ -4,7 +4,7 @@ import { memo, type ReactNode, useId, useMemo } from "react";
 import { CodeText } from "@/components/code-text";
 import { Button } from "@/components/ui/button";
 import { factorySettingsQueryOptions } from "@/features/settings/api";
-import { IssueIcon, sortIssues } from "@/features/templates/issue-list";
+import { IssueIcon, sortIssues } from "@/components/code-editor/issue-list";
 import { EffortField } from "./effort-field";
 import { EnvironmentSection } from "./environment-section";
 import { McpSection } from "./mcp-section";

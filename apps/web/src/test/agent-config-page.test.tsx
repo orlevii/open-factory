@@ -10,7 +10,7 @@ import { alice, renderApp } from "@/test/render-app";
 import { detail } from "@/test/session-fixtures";
 
 // The editor's chunk fails, so a raw tab is the textarea the page falls back to: same handle, plain to type into.
-vi.mock("@/features/templates/code-editor", () =>
+vi.mock("@/components/code-editor/code-editor", () =>
   Promise.reject(new Error("Failed to fetch dynamically imported module")),
 );
 vi.mock("@/lib/auth-client", () => ({ authClient: { getSession: vi.fn() } }));

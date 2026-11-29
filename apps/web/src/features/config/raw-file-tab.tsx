@@ -1,10 +1,10 @@
 import type { EditorState } from "@codemirror/state";
 import type { AgentConfigFile, TemplateIssue } from "@open-factory/shared";
 import { type Ref, useMemo } from "react";
-import type { CodeEditorHandle } from "@/features/templates/code-editor";
-import type { Diag, Lang } from "@/features/templates/code-editor-setup";
-import { CodeSurface } from "@/features/templates/code-surface";
-import { IssueList } from "@/features/templates/issue-list";
+import type { CodeEditorHandle } from "@/components/code-editor/code-editor";
+import type { Diag, Lang } from "@/components/code-editor/code-editor-setup";
+import { CodeSurface } from "@/components/code-editor/code-surface";
+import { IssueList } from "@/components/code-editor/issue-list";
 import { jsonPathToLine } from "./json-path-line";
 
 const LANGUAGE: Record<AgentConfigFile, Lang> = {

@@ -48,15 +48,15 @@ import {
   templateQueryOptions,
   validateTemplateFile,
 } from "./api";
-import type { CodeEditorHandle } from "./code-editor";
-import type { Diag, Lang } from "./code-editor-setup";
+import type { CodeEditorHandle } from "@/components/code-editor/code-editor";
+import type { Diag, Lang } from "@/components/code-editor/code-editor-setup";
 import {
   CodeSurface,
   type CodeSurfaceProps,
   focusTextareaLine,
   isEditorSettled,
-} from "./code-surface";
-import { IssueIcon, IssueList, sortIssues } from "./issue-list";
+} from "@/components/code-editor/code-surface";
+import { IssueIcon, IssueList, sortIssues } from "@/components/code-editor/issue-list";
 import { TemplateConfigTab } from "./template-config-tab";
 import { useTemplateConfigDraft } from "./use-template-config-draft";
 

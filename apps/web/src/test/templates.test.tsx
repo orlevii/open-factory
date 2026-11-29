@@ -6,7 +6,7 @@ import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { clearDraft } from "@/features/sheets/drafts";
 import { closeSheet, getSheetState } from "@/features/sheets/sheet-store";
-import { CodeTextarea } from "@/features/templates/code-textarea";
+import { CodeTextarea } from "@/components/code-editor/code-textarea";
 import { factorySettings } from "@/test/agent-screens-fixtures";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { json, mockApi } from "@/test/mock-api";

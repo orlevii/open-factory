@@ -13,7 +13,7 @@ import {
 import { flushSync } from "react-dom";
 import { FieldNote, noteDescribedBy } from "@/components/field-note";
 import { Button } from "@/components/ui/button";
-import { IssueIcon } from "@/features/templates/issue-list";
+import { IssueIcon } from "@/components/code-editor/issue-list";
 import { arrive, useArrivalTint } from "@/lib/use-arrival";
 import { cn } from "@/lib/utils";
 import type { RowNote } from "./config-list";

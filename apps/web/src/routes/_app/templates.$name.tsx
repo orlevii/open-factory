@@ -13,7 +13,7 @@ export const Route = createFileRoute("/_app/templates/$name")({
     const opts = templateQueryOptions(params.name);
     // The editor chunk starts loading with the data on a real visit; a hover elsewhere doesn't fetch it.
     // A failed load is the editor's to handle (it falls back to the textarea), not an unhandled rejection.
-    if (!preload) import("@/features/templates/code-editor").catch(() => {});
+    if (!preload) import("@/components/code-editor/code-editor").catch(() => {});
     // The skills picker's list: started now, never waited on, so the picker doesn't fetch on mount (R-B1).
     void context.queryClient.prefetchQuery(libraryQueryOptions);
     try {

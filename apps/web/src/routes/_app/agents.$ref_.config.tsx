@@ -21,7 +21,7 @@ export const Route = createFileRoute("/_app/agents/$ref_/config")({
     const qc = context.queryClient;
     // The file tabs' editor chunk loads with the data on a real visit; a hover elsewhere doesn't fetch it. A failed
     // load is the editor's to handle (it falls back to the textarea).
-    if (!preload) import("@/features/templates/code-editor").catch(() => {});
+    if (!preload) import("@/components/code-editor/code-editor").catch(() => {});
     try {
       // In parallel: the config and the factory defaults its Run settings rows inherit (a prefetch never throws, so
       // the defaults failing to load never stops the page; the rows fall back to the config's `effective`).

@@ -9,7 +9,7 @@ import { Combobox, type ComboOption } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { secretsQueryOptions } from "@/features/settings/api";
 import { openSheetForResult, returnFocusAfterChild } from "@/features/sheets/sheet-store";
-import { IssueIcon } from "@/features/templates/issue-list";
+import { IssueIcon } from "@/components/code-editor/issue-list";
 import { cn } from "@/lib/utils";
 import type { RowNote } from "./config-list";
 import { FIELD_PATHS } from "./fields";

@@ -9,12 +9,17 @@ export function ManageOrgField({
   readOnly,
   handle,
 }: Pick<FieldProps<boolean>, "value" | "onChange" | "readOnly"> & { handle: string }) {
-  const who = handle ? `@${handle}` : "it";
   return (
     <FieldShell
       name="manageOrg"
       label="Can manage the org"
-      help={`Gives ${who} the org tools: create and configure agents, kits and profiles.`}
+      help={`Gives @${handle} the org tools: create and configure agents, kits and profiles.`}
+      describedBy="field-manageOrg-caution"
+      below={
+        <p id="field-manageOrg-caution" className="-mt-0.5 text-muted-foreground">
+          Grant it like admin access, and keep sensitive values in secrets.
+        </p>
+      }
     >
       {(a) => (
         <Switch

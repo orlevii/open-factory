@@ -1061,7 +1061,7 @@ test("Can manage the org: a switch, off, described by the org-tools help", async
   const sw = within(dialog).getByRole("switch", { name: "Can manage the org" });
   expect(sw).not.toBeChecked();
   expect(sw).toHaveAccessibleDescription(
-    "Gives @team-lead the org tools: create and configure agents, kits and profiles.",
+    "Gives @team-lead the org tools: create and configure agents, kits and profiles. Grant it like admin access, and keep sensitive values in secrets.",
   );
 });
 

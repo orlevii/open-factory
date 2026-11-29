@@ -1,6 +1,8 @@
 import { FormField } from "@/components/form-field";
 import type { FieldProps } from "./types";
 
+const DESCRIPTION_HELP = "How others see it. Its instructions are in Persona.";
+
 /** A single line; Enter submits the form. */
 export function DescriptionField({
   value,
@@ -8,7 +10,7 @@ export function DescriptionField({
   onBlur,
   error,
   readOnly,
-  help,
+  help = DESCRIPTION_HELP,
 }: FieldProps<string> & { help?: string }) {
   return (
     <FormField

@@ -2,11 +2,19 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, renderHook, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactNode, useState } from "react";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { ColourField, HandleField, ManageOrgField, useCanManage } from "@/features/agents/identity";
-import { agentSummary } from "@/test/agent-screens-fixtures";
+import {
+  ColourField,
+  DescriptionField,
+  HandleField,
+  ManageOrgField,
+  ManagerField,
+  useCanManage,
+} from "@/features/agents/identity";
+import { agentSummary, mockWorld } from "@/test/agent-screens-fixtures";
 import { refFor } from "@/test/refs";
+import { comboOptionNames } from "@/test/select-helpers";
 
 const line = () =>
   screen
@@ -67,7 +75,7 @@ test("ColourField for a spawned agent is Auto and read-only", () => {
 test("ManageOrgField shows the help line with the handle", () => {
   render(<ManageOrgField handle="dev" value={false} onChange={() => {}} />);
   expect(screen.getByRole("switch")).toHaveAccessibleDescription(
-    "Gives @dev the org tools: create and configure agents, kits and profiles.",
+    /^Gives @dev the org tools: create and configure agents, kits and profiles\./,
   );
 });
 
@@ -92,4 +100,53 @@ test("useCanManage excludes the agent and its descendants", () => {
   expect(result.current(dev.ref)).toBe(false);
   expect(result.current(cto.ref)).toBe(true);
   expect(result.current(other.ref)).toBe(true);
+});
+
+test("ManageOrgField keeps the spec line and adds the caution line", () => {
+  render(<ManageOrgField handle="dev" value={false} onChange={() => {}} />);
+  expect(
+    screen.getByText("Gives @dev the org tools: create and configure agents, kits and profiles."),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText("Grant it like admin access, and keep sensitive values in secrets."),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("switch")).toHaveAccessibleDescription(
+    /Grant it like admin access, and keep sensitive values in secrets\./,
+  );
+});
+
+test("DescriptionField defaults its help and lets a prop override it", () => {
+  const { rerender } = render(<DescriptionField value="" onChange={() => {}} />);
+  expect(
+    screen.getByText("How others see it. Its instructions are in Persona."),
+  ).toBeInTheDocument();
+  rerender(<DescriptionField value="" onChange={() => {}} help="Custom." />);
+  expect(screen.getByText("Custom.")).toBeInTheDocument();
+});
+
+test("ManagerField with an agentRef doesn't offer the agent or its descendants", async () => {
+  const cto = agentSummary({ handle: "cto", displayName: "CTO" });
+  const lead = agentSummary({
+    handle: "lead",
+    displayName: "Lead",
+    reportsTo: { kind: "agent", ref: cto.ref, handle: "cto" },
+  });
+  const dev = agentSummary({
+    handle: "dev",
+    displayName: "Dev",
+    reportsTo: { kind: "agent", ref: lead.ref, handle: "lead" },
+  });
+  mockWorld({ agents: [cto, lead, dev], users: [] });
+  const client = new QueryClient();
+  render(
+    <QueryClientProvider client={client}>
+      <ManagerField agentRef={lead.ref} value={null} onChange={() => {}} />
+    </QueryClientProvider>,
+  );
+  const combo = await screen.findByRole("combobox", { name: "Manager" });
+  await vi.waitFor(() => expect(combo).toBeEnabled());
+  const names = await comboOptionNames(combo);
+  expect(names.some((n) => n.includes("CTO"))).toBe(true);
+  expect(names.some((n) => n.includes("Lead"))).toBe(false);
+  expect(names.some((n) => n.includes("Dev"))).toBe(false);
 });

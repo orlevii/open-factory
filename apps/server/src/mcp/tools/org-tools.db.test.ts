@@ -338,7 +338,7 @@ test("write_agent_file on itself: a manage_org agent can't set manage_org in age
     content: `${yaml.content}manage_org: true\n`,
     base_hash: yaml.hash,
   });
-  expect(escalate).toMatchObject({ err: true, text: expect.stringContaining("Unknown field.") });
+  expect(escalate).toMatchObject({ err: true, text: "manage_org: Unknown field." });
   const drop = await call("hr-bot", "write_agent_file", {
     target: "hr-bot",
     file: "settings.json",

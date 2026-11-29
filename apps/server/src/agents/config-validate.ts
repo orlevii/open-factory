@@ -9,6 +9,7 @@ import {
   isReservedEnvName,
   LOCAL_RUNTIME_REFUSAL,
   runtimeChangeIssue,
+  schemaIssueMessage,
   settingsEnvRefused,
   type TemplateIssue,
   templateYamlSchema,
@@ -71,7 +72,7 @@ export function validateConfigWrite(i: ConfigWrite): TemplateIssue[] {
   if (!parsed.success) {
     for (const z of parsed.error.issues) {
       const path = z.path.map(String).join(".");
-      issue(yamlFile, path ? `${path}: ${z.message}` : z.message, path || undefined);
+      issue(yamlFile, schemaIssueMessage(path, z.message), path || undefined);
     }
     return out;
   }

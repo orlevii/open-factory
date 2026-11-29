@@ -27,17 +27,24 @@ export const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
 /**
- * A strict object whose unknown-key issue is a custom issue with a constant message. Zod's own
- * `unrecognized_keys` issue carries the raw keys, and a key can be a pasted secret.
+ * A strict object: each unknown key is a custom issue with a constant message and the key as its path, so an editor
+ * can point at it. Zod's own `unrecognized_keys` issue puts the raw keys in its message, and a key can be a pasted
+ * secret. Own keys only: `constructor` or `toString` is unknown too.
  */
 export const strict = <T extends z.ZodRawShape>(shape: T) =>
   z
     .unknown()
     .superRefine((v, ctx) => {
-      if (isRecord(v) && Object.keys(v).some((k) => !(k in shape)))
-        ctx.addIssue({ code: "custom", message: CONFIG_MSG.unknownField });
+      if (!isRecord(v)) return;
+      for (const k of Object.keys(v))
+        if (!Object.hasOwn(shape, k))
+          ctx.addIssue({ code: "custom", path: [k], message: CONFIG_MSG.unknownField });
     })
     .pipe(z.object(shape));
+
+/** A schema issue's message as shown: `path: message`, except an unknown field, whose key stays out of the message. */
+export const schemaIssueMessage = (path: string, message: string): string =>
+  message === CONFIG_MSG.unknownField || !path ? message : `${path}: ${message}`;
 
 const byteLength = (s: string): number => new TextEncoder().encode(s).length;
 

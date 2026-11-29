@@ -85,6 +85,13 @@ test("parsed returns issues for broken yaml, never throws", async () => {
   expect(await store.parsed("d")).toMatchObject({ issues: [{ file: "settings.json" }] });
 });
 
+test("an unknown key in agent.yaml: a constant message, its path and line point at the key", async () => {
+  await store.create("u", { "agent.yaml": "runtime: docker\nmanage_org: true\n" });
+  expect(await store.parsed("u")).toMatchObject({
+    issues: [{ file: "agent.yaml", message: "Unknown field.", path: "manage_org", line: 2 }],
+  });
+});
+
 test("storedRuntime reads agent.yaml alone, leniently: absent is docker; unreadable is null", () => {
   expect(storedRuntime("runtime: local\nbogus: 1\nmodel: 7\n")).toBe("local");
   expect(storedRuntime("credential: work\n")).toBe("docker");

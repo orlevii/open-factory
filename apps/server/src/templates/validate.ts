@@ -5,6 +5,7 @@ import {
   type ConfigDoc,
   ENV_NAME,
   isFactoryEnvName,
+  schemaIssueMessage,
   settingsEnvRefused,
   type TemplateConfig,
   type TemplateFile,
@@ -238,21 +239,11 @@ export async function validateTemplate(
       const parsed = templateYamlSchema.safeParse(y.value ?? {});
       if (!parsed.success) {
         for (const issue of parsed.error.issues) {
-          if (issue.code === "unrecognized_keys") {
-            for (const key of issue.keys) {
-              const p = [...issue.path, key].map((s) => (typeof s === "symbol" ? String(s) : s));
-              err("template.yaml", `Unknown field ${key}.`, {
-                line: lineOf(p),
-                path: ["template", ...p].join("."),
-              });
-            }
-          } else {
-            const p = issue.path.map((s) => (typeof s === "symbol" ? String(s) : s));
-            err("template.yaml", `${p.join(".")}: ${issue.message}`, {
-              line: lineOf(p),
-              path: ["template", ...p].join("."),
-            });
-          }
+          const p = issue.path.map((s) => (typeof s === "symbol" ? String(s) : s));
+          err("template.yaml", schemaIssueMessage(p.join("."), issue.message), {
+            line: lineOf(p),
+            path: ["template", ...p].join("."),
+          });
         }
       } else config = parsed.data;
       if (isObj(y.value)) tplYaml = y.value;

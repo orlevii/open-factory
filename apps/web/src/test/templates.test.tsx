@@ -76,7 +76,8 @@ const detail = (issues: unknown[] = []) => ({
 const yamlError = {
   severity: "error",
   file: "template.yaml",
-  message: "Unknown field modle.",
+  message: "Unknown field.",
+  path: "template.modle",
   line: 3,
   column: 1,
 };
@@ -174,7 +175,7 @@ test("editor: blur validates and replaces both issue lists; save with errors all
   expect(api.calls.some((c) => c.url.endsWith("/validate"))).toBe(false); // never while typing
   // Tab inserts spaces inside the editor; Escape then Tab is the keyboard way out (blur).
   leaveEditor();
-  expect(await screen.findAllByText("Unknown field modle.")).toHaveLength(2); // panel + under the editor
+  expect(await screen.findAllByText("Unknown field.")).toHaveLength(2); // panel + under the editor
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
   expect(
     await screen.findByText("This file changed on disk since you opened it."),

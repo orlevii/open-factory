@@ -43,11 +43,11 @@ test("a clean template", async () => {
 test.each([
   ["missing AGENTS.md", { "AGENTS.md": null }, /AGENTS\.md is missing/],
   ["yaml syntax", { "template.yaml": "name: [" }, /YAML/],
-  // An unknown key is never echoed (it could be a pasted value).
+  // An unknown key is never echoed in the message (it could be a pasted value); its path carries it.
   [
     "schema",
     { "template.yaml": "name: tech-lead\ndisplay_name: X\nmodle: opus\n" },
-    /Unknown field\./,
+    /^Unknown field\.$/,
   ],
   [
     "model that looks like a flag",
@@ -144,6 +144,23 @@ test("schema issue carries the yaml line; json issue carries line and column", a
     ctx,
   );
   expect(j.issues[0]).toMatchObject({ file: "settings.json", line: 3 });
+});
+
+test("an unknown key: the message stays constant, the path and line carry the key", async () => {
+  const r = await validateTemplate(
+    tpl({ ...base, "template.yaml": "name: tech-lead\ndisplay_name: X\nmodle: opus\n" }),
+    "tech-lead",
+    ctx,
+  );
+  expect(r.issues).toEqual([
+    {
+      severity: "error",
+      file: "template.yaml",
+      message: "Unknown field.",
+      path: "template.modle",
+      line: 3,
+    },
+  ]);
 });
 
 test("override substitutes unsaved content for one file", async () => {
@@ -375,5 +392,5 @@ test("schema and name issues are rooted like the semantic ones", async () => {
     "tech-lead",
     ctx,
   );
-  expect(z.issues[0]?.path).toBe("template");
+  expect(z.issues[0]?.path).toBe("template.modle");
 });

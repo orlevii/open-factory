@@ -7,6 +7,7 @@ import {
   type AgentYaml,
   agentYamlSchema,
   type ConfigDoc,
+  schemaIssueMessage,
   settingsEnvRefused,
   type TemplateIssue,
 } from "@open-factory/shared";
@@ -216,22 +217,11 @@ export class AgentConfigStore {
           if (isObj(y.value)) yamlDoc = y.value;
         } else {
           for (const issue of r.error.issues) {
-            const sym = (s: PropertyKey) => (typeof s === "symbol" ? String(s) : s);
-            if (issue.code === "unrecognized_keys") {
-              for (const key of issue.keys) {
-                const p = [...issue.path.map(sym), key];
-                err("agent.yaml", `Unknown field ${key}.`, {
-                  line: y.lineOf(p),
-                  path: p.join("."),
-                });
-              }
-            } else {
-              const p = issue.path.map(sym);
-              err("agent.yaml", `${p.join(".")}: ${issue.message}`, {
-                line: y.lineOf(p),
-                path: p.join("."),
-              });
-            }
+            const p = issue.path.map((s) => (typeof s === "symbol" ? String(s) : s));
+            err("agent.yaml", schemaIssueMessage(p.join("."), issue.message), {
+              line: y.lineOf(p),
+              path: p.join("."),
+            });
           }
         }
       }

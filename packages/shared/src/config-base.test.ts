@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { CONFIG_LIMITS, CONFIG_MSG, envMapSchema } from "./config-base.ts";
+import { z } from "zod";
+import { CONFIG_LIMITS, CONFIG_MSG, envMapSchema, strict } from "./config-base.ts";
 import { isFactoryEnvName } from "./env-names.ts";
 import { MODEL_MSG } from "./models.ts";
 
@@ -13,6 +14,22 @@ describe("config-base", () => {
     expect(isFactoryEnvName("OPEN_FACTORY_URL")).toBe(true);
     expect(isFactoryEnvName("GH_TOKEN")).toBe(false);
     expect(isFactoryEnvName("GIT_COMMITTER_EMAIL")).toBe(true);
+  });
+  describe("strict", () => {
+    const s = strict({ a: z.string().optional() });
+    it("refuses each unknown key with the constant message, the key in the path only", () => {
+      const r = s.safeParse({ a: "x", modle: "opus", "sk-secret": 1 });
+      expect(r.error?.issues.map((i) => [i.path, i.message])).toEqual([
+        [["modle"], CONFIG_MSG.unknownField],
+        [["sk-secret"], CONFIG_MSG.unknownField],
+      ]);
+    });
+    it("refuses inherited names such as constructor and toString", () => {
+      for (const k of ["constructor", "toString", "__proto__"]) {
+        const r = s.safeParse(JSON.parse(`{"${k}": 1}`));
+        expect(r.error?.issues.map((i) => i.path)).toEqual([[k]]);
+      }
+    });
   });
   describe("envMapSchema", () => {
     it("accepts valid names and refuses bad ones with a constant message", () => {

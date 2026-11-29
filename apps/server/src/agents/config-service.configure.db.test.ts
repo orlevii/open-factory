@@ -262,3 +262,43 @@ test("an identity write that fails after the files are written: files saved, ide
   expect(added).toHaveLength(1);
   expect(added[0]?.payload.changes.join("\n")).toMatch(/effort/i);
 });
+
+let rowIdOf: Record<string, string> = {};
+test("a files+identity save asks the agent for exactly one restart, and each live report once", async () => {
+  running = true;
+  rowIdOf = { boss: (await rowOf("boss")).id, rep: (await rowOf("rep")).id };
+  const before = await yamlOf("boss");
+  const r = await configure("boss", {
+    identity: { displayName: "Chief2", version: await versionOf("boss") },
+    files: {
+      "agent.yaml": { content: `${before}model: opus\n`, baseHash: await yamlHash("boss") },
+    },
+  });
+  expect(r.saved).toEqual({ identity: true, files: true });
+  const ids = restartedIds();
+  expect(ids.filter((id) => id === rowIdOf.boss)).toHaveLength(1);
+  expect(ids.filter((id) => id === rowIdOf.rep)).toHaveLength(1);
+});
+
+test("a files+colour save still restarts the agent once, through the file's check", async () => {
+  running = true;
+  const before = await yamlOf("dev");
+  await configure("dev", {
+    identity: { color: 5, version: await versionOf("dev") },
+    files: { "agent.yaml": { content: `${before}effort: high\n`, baseHash: await yamlHash("dev") } },
+  });
+  expect(restartedIds()).toEqual([(await rowOf("dev")).id]);
+});
+
+test("an identity write that fails with a field error keeps its message", async () => {
+  vi.spyOn(h.svc, "writePlan").mockRejectedValueOnce(
+    new ApiError(409, "handle_taken", "That handle is taken."),
+  );
+  const before = await yamlOf("rep");
+  const r = await configure("rep", {
+    identity: { displayName: "Zed", version: await versionOf("rep") },
+    files: { "agent.yaml": { content: `${before}model: opus\n`, baseHash: await yamlHash("rep") } },
+  });
+  expect(r.failed).toBe("identity");
+  expect(r.message).toBe("That handle is taken.");
+});

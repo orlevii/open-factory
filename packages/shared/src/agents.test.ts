@@ -1,7 +1,8 @@
-import { expect, test } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import {
   agentListQuerySchema,
   agentSummarySchema,
+  configureAgentBodySchema,
   createAgentBodySchema,
   patchAgentBodySchema,
   queueItemSchema,
@@ -122,4 +123,17 @@ test.each([null, "", "  "])("a create body without a manager (%j) is refused", (
     credential: "default",
   };
   expect(createAgentBodySchema.safeParse(body).success).toBe(false);
+});
+
+describe("configureAgentBodySchema", () => {
+  it("needs at least one non-empty part", () => {
+    expect(configureAgentBodySchema.safeParse({}).success).toBe(false);
+    expect(configureAgentBodySchema.safeParse({ files: {} }).success).toBe(false);
+    expect(configureAgentBodySchema.safeParse({ identity: { version: "v" } }).success).toBe(true);
+    expect(
+      configureAgentBodySchema.safeParse({
+        files: { "agent.yaml": { content: "a", baseHash: null } },
+      }).success,
+    ).toBe(true);
+  });
 });

@@ -401,7 +401,7 @@ export const configureAgentBodySchema = z
       .optional(),
     files: putAgentConfigBodySchema.shape.changes.optional(),
   })
-  .refine((b) => b.identity !== undefined || b.files !== undefined, {
+  .refine((b) => b.identity !== undefined || (b.files && Object.keys(b.files).length > 0), {
     message: "Change the identity or a file.",
   });
 export type ConfigureAgentBody = z.infer<typeof configureAgentBodySchema>;

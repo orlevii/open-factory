@@ -133,7 +133,7 @@ export class ConfigService {
       /** The factory's local-runtime gate, read live: a human may not switch an agent to local while it is off. */
       localRuntimeAllowed: () => boolean;
       runtimes: ConfigRuntimes;
-      configChanges: Pick<ConfigChanges, "configSaved">;
+      configChanges: Pick<ConfigChanges, "configSaved" | "checkRestart">;
       /** The identity half of a configure: its checks and restart set are `AgentService.planUpdate`'s. */
       agents: Pick<AgentService, "planUpdate" | "writePlan" | "summary">;
       log: Pick<RuntimeLog, "error">;
@@ -357,8 +357,9 @@ export class ConfigService {
       const filePlan =
         files && Object.keys(files).length ? await this.checkFiles(row, files, actor) : undefined;
 
-      const saved = filePlan ? await this.writeFiles(filePlan, actor) : undefined;
-      if (!plan) return { saved, identitySaved: false };
+      // With an identity write the agent's restart is requested once below, after it: the file's own check is deferred.
+      const saved = filePlan ? await this.writeFiles(filePlan, actor, Boolean(plan)) : undefined;
+      if (!plan) return { saved, identitySaved: false, row };
       try {
         await this.d.agents.writePlan(plan);
       } catch (err) {
@@ -368,19 +369,25 @@ export class ConfigService {
           { err, agent: row.handle },
           "configure: identity not saved after the files",
         );
-        return { saved, identitySaved: false, plan };
+        return { saved, identitySaved: false, plan, row, error: err };
       }
-      return { saved, identitySaved: true, plan };
+      return { saved, identitySaved: true, plan, row };
     });
     // After the lock: the refresh, peer events and restart requests go through the runtimes.
     const after = done.identitySaved && done.plan ? await done.plan.after() : undefined;
+    // The deferred file check runs unless the identity write already asked this agent for a restart.
+    if (identity && done.saved?.restartChecked && !after?.restart.self)
+      await this.d.configChanges.checkRestart(done.row, actor);
     const filesRestart = Boolean(done.saved?.changes.length || done.saved?.restartChecked);
     return {
       agent: after?.agent ?? (await this.d.agents.summary(ref)),
       ...(done.saved ? { files: done.saved.files } : {}),
       saved: { identity: done.identitySaved, files: done.saved !== undefined },
       ...(identity && !done.identitySaved
-        ? { failed: "identity" as const, message: IDENTITY_NOT_SAVED }
+        ? {
+            failed: "identity" as const,
+            message: done.error instanceof ApiError ? done.error.message : IDENTITY_NOT_SAVED,
+          }
         : {}),
       restart: {
         self: Boolean(after?.restart.self) || filesRestart,
@@ -455,13 +462,17 @@ export class ConfigService {
    * Writes checked files (the caller holds the lock), all or none. A change to the effective config then goes through
    * `ConfigChanges.configSaved` (event, notice, restart when idle).
    */
-  private async writeFiles({ row, changes }: FilePlan, actor: Actor): Promise<FilesSaved> {
+  private async writeFiles(
+    { row, changes }: FilePlan,
+    actor: Actor,
+    deferRestart = false,
+  ): Promise<FilesSaved> {
     const was = await this.effectiveOrNull(row);
     const files = await this.d.store.write(row.ref, changes);
     const now = await this.effectiveOrNull(row);
     // A config that doesn't resolve (no credential anywhere) has nothing to restart into: the next start fails closed.
     const applied = now
-      ? await this.d.configChanges.configSaved(row, actor, was, now)
+      ? await this.d.configChanges.configSaved(row, actor, was, now, { deferRestart })
       : { changes: [], restartChecked: false };
     return { files, ...applied };
   }

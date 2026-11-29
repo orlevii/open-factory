@@ -8,7 +8,6 @@ import { mentions, pgCode } from "../db-errors.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
 import { resolveHostFolder } from "../host-path.ts";
-import type { ProfileIndex } from "../profiles/profile-index.ts";
 
 type ProjectRow = typeof schema.projects.$inferSelect;
 interface Grants {
@@ -24,7 +23,6 @@ export class ProjectService {
     private readonly d: {
       db: Db;
       runtimes: AgentRuntimes;
-      templates: Pick<ProfileIndex, "scan">;
       readModel: Pick<ConfigReadModel, "agentsUsing">;
       log?: { warn: (obj: object, msg: string) => void };
     },
@@ -42,28 +40,13 @@ export class ProjectService {
     };
   }
 
-  private async templatesListing(): Promise<{ name: string; projects: string[] }[]> {
-    return (await this.d.templates.scan()).map((r) => ({
-      name: r.name,
-      projects: r.config?.projects ?? [],
-    }));
-  }
-
-  private async summarize(
-    row: ProjectRow,
-    tpls?: { name: string; projects: string[] }[],
-  ): Promise<ProjectSummary> {
+  private async summarize(row: ProjectRow): Promise<ProjectSummary> {
     const g = await this.grants(row.name);
-    const all = tpls ?? (await this.templatesListing());
     return {
       name: row.name,
       hostPath: row.hostPath,
       grantedTo: direct(g.active),
       archivedGrantedTo: direct(g.archived),
-      templates: all
-        .filter((t) => t.projects.includes(row.name))
-        .map((t) => t.name)
-        .sort(),
     };
   }
 
@@ -86,9 +69,8 @@ export class ProjectService {
 
   async list(): Promise<ProjectSummary[]> {
     const rows = await this.d.db.select().from(schema.projects);
-    const tpls = await this.templatesListing();
     return Promise.all(
-      rows.sort((a, b) => a.name.localeCompare(b.name)).map((r) => this.summarize(r, tpls)),
+      rows.sort((a, b) => a.name.localeCompare(b.name)).map((r) => this.summarize(r)),
     );
   }
 
@@ -154,10 +136,6 @@ export class ProjectService {
   private async inUse(name: string) {
     const g = await this.grants(name);
     if (!g.active.length && !g.archived.length) return undefined;
-    const templates = (await this.templatesListing())
-      .filter((t) => t.projects.includes(name))
-      .map((t) => t.name)
-      .sort();
     const grantedTo = direct(g.active);
     const archivedGrantedTo = direct(g.archived);
     const message = [
@@ -171,7 +149,6 @@ export class ProjectService {
     return new ApiError(409, "project_in_use", message, {
       grantedTo,
       archivedGrantedTo,
-      templates,
     });
   }
 

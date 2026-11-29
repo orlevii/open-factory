@@ -119,7 +119,7 @@ function world(
     log: silentLog,
     resolver: { libraryOf: async (d) => libraryOf(d) },
     runDefaults: () => ({ image: "img:1", warmWindowMinutes: 70 }),
-    templates: { scan: async () => [] },
+    profiles: { scan: async () => [] },
   });
   /** Starts the agent and leaves a turn open, so a requested restart stays pending. */
   const runBusy = async (agentId: string) => {
@@ -340,14 +340,14 @@ test("a profile whose skill became missing shows the issue after libraryChanged,
     FACTORY_HOME: home,
   });
   const library = hostOnlyLibrary(path.join(home, "claude"), home, [folderSource(src, ["tdd"])]);
-  const templates = new ProfileIndex({
+  const profiles = new ProfileIndex({
     db: h.t.db,
     config: cfg,
     library,
     policy: new PolicyInputs({ db: h.t.db, defaultRuntime: () => "docker" }),
     configs: new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() }),
   });
-  await templates.scan();
+  await profiles.scan();
   const problem = "Skill tdd is missing from its folder.";
   const messages = async () =>
     (
@@ -367,7 +367,7 @@ test("a profile whose skill became missing shows the issue after libraryChanged,
     log: silentLog,
     resolver: { libraryOf: async () => NO_LIBRARY },
     runDefaults: () => ({ image: "img:1", warmWindowMinutes: 70 }),
-    templates,
+    profiles,
   });
   await changes.libraryChanged({ skills: ["tdd"], by: "orlevi" });
   expect(await messages()).toContain(problem);

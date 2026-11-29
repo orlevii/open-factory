@@ -112,7 +112,7 @@ beforeAll(async () => {
     bus: { publishAll: () => {} },
     log: { error: () => {} },
     resolver,
-    templates: { scan: async () => {} },
+    profiles: { scan: async () => {} },
     runDefaults: () => ({ image: "img:1", warmWindowMinutes: 70 }),
   });
   cfg = new ConfigService({

@@ -2,9 +2,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { SkillSourceRow } from "@open-factory/db";
-import type { ConfigDoc } from "@open-factory/shared";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { LibraryIndex, type LibraryStore, type TemplatesPort } from "./library-index.ts";
+import { LibraryIndex, type LibraryStore, type ProfilesPort } from "./library-index.ts";
 
 let tmp: string;
 let claude: string;
@@ -52,30 +51,23 @@ const source = (o: Partial<SkillSourceRow>): SkillSourceRow => ({
   ...o,
 });
 
-interface TemplateFixture {
+interface ProfileFixture {
   skills?: string[];
-  local?: string[];
+  bundled?: string[];
 }
 function make(
   o: {
     sources?: SkillSourceRow[];
-    templates?: Record<string, TemplateFixture>;
+    profiles?: Record<string, ProfileFixture>;
     agents?: { handle: string; skills: string[] }[];
     checkingSince?: (id: string) => string | undefined;
   } = {},
 ) {
-  const templates = o.templates ?? {};
-  const port: TemplatesPort = {
-    names: async () => Object.keys(templates).sort(),
-    localSkillsOf: async (n) => templates[n]?.local ?? [],
-    lastValid: async (n) =>
-      templates[n]
-        ? ({
-            yaml: { skills: templates[n].skills ?? [] },
-            settings: {},
-            mcp: { mcpServers: {} },
-          } as ConfigDoc)
-        : null,
+  const profiles = o.profiles ?? {};
+  const port: ProfilesPort = {
+    names: async () => Object.keys(profiles).sort(),
+    bundledSkillsOf: async (n) => profiles[n]?.bundled ?? [],
+    config: async (n) => (profiles[n] ? { skills: profiles[n].skills ?? [] } : null),
   };
   const store: LibraryStore = {
     sources: async () => o.sources ?? [],
@@ -87,7 +79,7 @@ function make(
     store,
     hostClaudeDir: claude,
     factoryHome: home,
-    templates: () => port,
+    profiles: () => port,
     checkingSince: o.checkingSince,
   });
 }
@@ -221,18 +213,18 @@ test("a GitHub skill whose cache holds no code is flagged fetchAgain on its row 
 });
 
 test("a missing host skill is not flagged fetchAgain", async () => {
-  const idx = make({ templates: { dev: { skills: ["ghost"] } } });
+  const idx = make({ profiles: { dev: { skills: ["ghost"] } } });
   const d = await idx.detail("unknown", "ghost");
   expect(d.state).toBe("missing");
   expect(d.fetchAgain).toBeUndefined();
 });
 
-test("template-local skills form a group per template and never resolve", async () => {
-  md(path.join(home, "templates", "dev", "skills", "mine"), "name: mine\ndescription: local one");
-  const idx = make({ templates: { dev: { local: ["mine"] }, ops: {} } });
+test("bundled skills form a group per profile and never resolve", async () => {
+  md(path.join(home, "profiles", "dev", "skills", "mine"), "name: mine\ndescription: local one");
+  const idx = make({ profiles: { dev: { bundled: ["mine"] }, ops: {} } });
   const groups = await idx.skills();
-  expect(groups.map((g) => g.group)).toEqual(["host", "template:dev"]);
-  expect(groups[1]).toMatchObject({ kind: "template", template: "dev" });
+  expect(groups.map((g) => g.group)).toEqual(["host", "profile:dev"]);
+  expect(groups[1]).toMatchObject({ kind: "profile", profile: "dev" });
   expect(groups[1]?.skills[0]).toMatchObject({
     name: "mine",
     description: "local one",
@@ -241,29 +233,29 @@ test("template-local skills form a group per template and never resolve", async 
   expect(await idx.resolveSkill("mine")).toEqual({ ok: false, reason: "not_added" });
 });
 
-test("a template-local skill has no users of its own and does not take a same-named entry's", async () => {
+test("a bundled skill has no users of its own and does not take a same-named entry's", async () => {
   host("shared");
-  md(path.join(home, "templates", "dev", "skills", "shared"), "name: shared");
+  md(path.join(home, "profiles", "dev", "skills", "shared"), "name: shared");
   const idx = make({
-    templates: { dev: { local: ["shared"] }, ops: { skills: ["shared"] } },
+    profiles: { dev: { bundled: ["shared"] }, ops: { skills: ["shared"] } },
     agents: [{ handle: "ann", skills: ["shared"] }],
   });
   const groups = await idx.skills();
-  expect(groups.map((g) => g.group)).toEqual(["host", "template:dev"]);
+  expect(groups.map((g) => g.group)).toEqual(["host", "profile:dev"]);
   expect(groups[0]?.skills[0]).toMatchObject({
     name: "shared",
-    usedBy: { templates: 1, agents: 1 },
+    usedBy: { profiles: 1, agents: 1 },
   });
   expect(groups[1]?.skills[0]).toMatchObject({
     name: "shared",
-    usedBy: { templates: 0, agents: 0 },
+    usedBy: { profiles: 0, agents: 0 },
   });
 });
 
-test("a name a template lists that resolves nowhere is in the unknown group with its users", async () => {
+test("a name a profile lists that resolves nowhere is in the unknown group with its users", async () => {
   host("here");
   const idx = make({
-    templates: { dev: { skills: ["here", "gone"] }, ops: { skills: ["gone"] } },
+    profiles: { dev: { skills: ["here", "gone"] }, ops: { skills: ["gone"] } },
     agents: [
       { handle: "ann", skills: ["here", "gone"] },
       { handle: "bob", skills: ["other"] },
@@ -274,24 +266,24 @@ test("a name a template lists that resolves nowhere is in the unknown group with
   expect(groups.map((g) => g.group)).toEqual(["host", "unknown"]);
   const unknown = groups[1];
   expect(unknown?.skills).toEqual([
-    { name: "gone", description: "", state: "missing", usedBy: { templates: 2, agents: 2 } },
-    { name: "other", description: "", state: "missing", usedBy: { templates: 0, agents: 1 } },
+    { name: "gone", description: "", state: "missing", usedBy: { profiles: 2, agents: 2 } },
+    { name: "other", description: "", state: "missing", usedBy: { profiles: 0, agents: 1 } },
   ]);
-  expect(groups[0]?.skills[0]).toMatchObject({ name: "here", usedBy: { templates: 1, agents: 1 } });
+  expect(groups[0]?.skills[0]).toMatchObject({ name: "here", usedBy: { profiles: 1, agents: 1 } });
 });
 
-test("usedBy lists the templates that list a name and the agents whose agent.yaml lists it", async () => {
+test("usedBy lists the profiles that list a name and the agents whose agent.yaml lists it", async () => {
   const idx = make({
-    templates: { dev: { skills: ["x"] }, ops: { skills: ["y"] } },
+    profiles: { dev: { skills: ["x"] }, ops: { skills: ["y"] } },
     agents: [
       { handle: "ann", skills: ["x"] },
       { handle: "bob", skills: ["x", "y"] },
-      // An agent's file is its whole skill list: no template adds to it (spec §6.1).
+      // An agent's file is its whole skill list: no profile adds to it (spec §6.1).
       { handle: "cy", skills: [] },
     ],
   });
-  expect(await idx.usedBy("x")).toEqual({ templates: ["dev"], agents: ["ann", "bob"] });
-  expect(await idx.usedBy("y")).toEqual({ templates: ["ops"], agents: ["bob"] });
+  expect(await idx.usedBy("x")).toEqual({ profiles: ["dev"], agents: ["ann", "bob"] });
+  expect(await idx.usedBy("y")).toEqual({ profiles: ["ops"], agents: ["bob"] });
 });
 
 test("a host skill is Hidden only by a ready source, the same rule the resolver uses", async () => {
@@ -315,13 +307,13 @@ test("a host skill's detail has its row, files and SKILL.md; a link to it is fol
   expect(await idx.fileText("host", "tdd", "notes.txt")).toBe("n");
 });
 
-test("a skill's detail carries its frontmatter hooks and the templates that list it (agents no longer belong to one)", async () => {
+test("a skill's detail carries its frontmatter hooks and the profiles that list it (agents no longer belong to one)", async () => {
   host(
     "x",
     "name: x\ndescription: d\nhooks:\n  PreToolUse:\n    - matcher: Bash\n      hooks:\n        - type: command\n          command: ./guard.sh",
   );
   const idx = make({
-    templates: { dev: { skills: ["x"] }, ops: { skills: [] } },
+    profiles: { dev: { skills: ["x"] }, ops: { skills: [] } },
     agents: [
       { handle: "ann", skills: ["x"] },
       { handle: "cy", skills: ["x"] },
@@ -329,24 +321,24 @@ test("a skill's detail carries its frontmatter hooks and the templates that list
   });
   expect(await idx.detail("host", "x")).toMatchObject({
     hooks: [{ event: "PreToolUse", matcher: "Bash", command: "./guard.sh" }],
-    usedByTemplates: [{ name: "dev" }],
+    usedByProfiles: [{ name: "dev" }],
   });
 });
 
-test("a source skill and a template-local skill resolve in their own groups", async () => {
+test("a source skill and a bundled skill resolve in their own groups", async () => {
   const s = source({});
   md(githubDir(s.id, "tdd"), "name: tdd");
-  const local = md(path.join(home, "templates", "dev", "skills", "mine"), "name: mine");
+  const local = md(path.join(home, "profiles", "dev", "skills", "mine"), "name: mine");
   writeFileSync(path.join(local, "a.txt"), "local");
-  const idx = make({ sources: [s], templates: { dev: { local: ["mine"] } } });
+  const idx = make({ sources: [s], profiles: { dev: { bundled: ["mine"] } } });
   expect((await idx.detail(`source:${s.id}`, "tdd")).files.map((f) => f.path)).toEqual([
     "SKILL.md",
   ]);
-  expect(await idx.fileText("template:dev", "mine", "a.txt")).toBe("local");
+  expect(await idx.fileText("profile:dev", "mine", "a.txt")).toBe("local");
 });
 
 test("a skill with no usable folder has no files, and a name the group lacks is a 404", async () => {
-  const idx = make({ templates: { dev: { skills: ["ghost"] } } });
+  const idx = make({ profiles: { dev: { skills: ["ghost"] } } });
   expect(await idx.detail("unknown", "ghost")).toMatchObject({
     state: "missing",
     files: [],

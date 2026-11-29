@@ -249,7 +249,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     readModel,
     hostClaudeDir: config.hostClaudeDir,
     factoryHome: config.factoryHome,
-    templates: () => profiles,
+    profiles: () => profiles,
     checkingSince: (id) => skillSources.checkingSince(id),
   });
   const workspace = new Workspace({
@@ -356,7 +356,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     bus,
     log: app.log,
     resolver,
-    templates: profiles,
+    profiles,
     runDefaults: (s) => runDefaultsOf(s, config.defaultImage),
   });
   // S9: schedules (a `next_run_at` column and one in-process timer), started after boot reconciliation, stopped first.
@@ -483,10 +483,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     "secrets",
     new SecretService({ db: deps.db, vault, readModel, runtimes, log: app.log }),
   );
-  app.decorate(
-    "projects",
-    new ProjectService({ db: deps.db, runtimes, templates: profiles, readModel, log: app.log }),
-  );
+  app.decorate("projects", new ProjectService({ db: deps.db, runtimes, readModel, log: app.log }));
   app.decorate("vault", vault);
   app.decorate("profiles", profiles);
   app.decorate("resolver", resolver);

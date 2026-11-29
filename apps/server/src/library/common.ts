@@ -28,8 +28,8 @@ export const isRecord = (v: unknown): v is Record<string, unknown> =>
 export const sha256 = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
 
 /** The users line of a refusal: at most three named, then "and N more". */
-export function usersLine(templates: string[], agents: string[]): string {
-  const all = [...templates.map((t) => `template ${t}`), ...agents.map((a) => `@${a}`)];
+export function usersLine(profiles: string[], agents: string[]): string {
+  const all = [...profiles.map((p) => `profile ${p}`), ...agents.map((a) => `@${a}`)];
   const named = all.slice(0, 3);
   return all.length > 3 ? `${named.join(", ")} and ${all.length - 3} more` : named.join(", ");
 }

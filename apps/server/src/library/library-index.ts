@@ -1,12 +1,11 @@
 /**
  * The Library's skills, discovered live on every call (spec §5.2, §5.3): host, registered sources,
- * template-local folders, and names that resolve nowhere. No cache, no watcher.
+ * profiles' bundled skill folders, and names that resolve nowhere. No cache, no watcher.
  */
 import { lstat, readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { type Db, type SkillSourceRow, schema } from "@open-factory/db";
 import {
-  type ConfigDoc,
   HOST_SKILL_PATTERN,
   type skillDetailSchema,
   type skillGroupSchema,
@@ -36,16 +35,19 @@ export function skillProblem(name: string, fail: Extract<Resolved, { ok: false }
 }
 
 /**
- * What the Library reads from the template side. `TemplateIndex` validates through the Library, so this
+ * What the Library reads from the profile side. `ProfileIndex` validates through the Library, so this
  * is a lazy port wired in app.ts once both exist.
  */
-export interface TemplatesPort {
-  /** Every template's name. */
+export interface ProfilesPort {
+  /** Every profile's name. */
   names(): Promise<string[]>;
-  /** The real folder names under a valid template's `skills/` (empty for an invalid template). */
-  localSkillsOf(name: string): Promise<string[]>;
-  /** The last parse without errors, from the database. */
-  lastValid(name: string): Promise<ConfigDoc | null>;
+  /** The real folder names under a valid profile's `skills/` (empty for an invalid profile). */
+  bundledSkillsOf(name: string): Promise<string[]>;
+  /**
+   * The profile's indexed config, valid or not (null when profile.yaml doesn't parse): a profile listing a skill that
+   * went missing still lists it.
+   */
+  config(name: string): Promise<{ skills: string[] } | null>;
 }
 
 /** An agent and the skills its agent.yaml lists: its whole skill list (spec §6.1). */
@@ -106,7 +108,7 @@ export class LibraryIndex {
   private readonly store: LibraryStore;
   private readonly hostSkillsDir: string;
   private readonly factoryHome: string;
-  private readonly templates: () => TemplatesPort;
+  private readonly profiles: () => ProfilesPort;
   private readonly checkingSince: (id: string) => string | undefined;
 
   constructor(d: {
@@ -117,15 +119,20 @@ export class LibraryIndex {
     store?: LibraryStore;
     hostClaudeDir: string;
     factoryHome: string;
-    templates: () => TemplatesPort;
+    profiles: () => ProfilesPort;
     /** When a check was queued for a source, while one is queued or running (the sources service's). */
     checkingSince?: (id: string) => string | undefined;
   }) {
     this.store = d.store ?? dbStore(d.db, d.readModel);
     this.hostSkillsDir = hostSkillsDirOf(d);
     this.factoryHome = d.factoryHome;
-    this.templates = d.templates;
+    this.profiles = d.profiles;
     this.checkingSince = d.checkingSince ?? (() => undefined);
+  }
+
+  /** Where profile `profile` bundles skill `name`. */
+  private bundledDir(profile: string, name: string): string {
+    return path.join(this.factoryHome, "profiles", profile, "skills", name);
   }
 
   /** The host skills: directories (links followed) with a SKILL.md and a valid name, sorted. */
@@ -215,58 +222,56 @@ export class LibraryIndex {
     return [...out];
   }
 
-  /** Who lists each name: template names, and agent handles by their agent.yaml's skills. */
-  private async usage(): Promise<Map<string, { templates: Set<string>; agents: Set<string> }>> {
-    const port = this.templates();
-    const out = new Map<string, { templates: Set<string>; agents: Set<string> }>();
+  /** Who lists each name: profile names by their profile.yaml's skills, and agent handles by their agent.yaml's. */
+  private async usage(): Promise<Map<string, { profiles: Set<string>; agents: Set<string> }>> {
+    const port = this.profiles();
+    const out = new Map<string, { profiles: Set<string>; agents: Set<string> }>();
     const of = (n: string) => {
       const have = out.get(n);
       if (have) return have;
-      const fresh = { templates: new Set<string>(), agents: new Set<string>() };
+      const fresh = { profiles: new Set<string>(), agents: new Set<string>() };
       out.set(n, fresh);
       return fresh;
     };
-    for (const t of await port.names()) {
-      const skills = (await port.lastValid(t))?.yaml.skills;
-      if (!Array.isArray(skills)) continue;
-      for (const n of skills) if (typeof n === "string") of(n).templates.add(t);
+    for (const p of await port.names()) {
+      for (const n of (await port.config(p))?.skills ?? []) of(n).profiles.add(p);
     }
     for (const a of await this.store.agents()) for (const n of a.skills) of(n).agents.add(a.handle);
     return out;
   }
 
-  async usedBy(name: string): Promise<{ templates: string[]; agents: string[] }> {
+  async usedBy(name: string): Promise<{ profiles: string[]; agents: string[] }> {
     const u = (await this.usage()).get(name);
-    return { templates: [...(u?.templates ?? [])].sort(), agents: [...(u?.agents ?? [])].sort() };
+    return { profiles: [...(u?.profiles ?? [])].sort(), agents: [...(u?.agents ?? [])].sort() };
   }
 
-  /** Who lists any of `names` (one usage pass): sorted template names and agent handles, each once. */
-  async usedByAny(names: string[]): Promise<{ templates: string[]; agents: string[] }> {
+  /** Who lists any of `names` (one usage pass): sorted profile names and agent handles, each once. */
+  async usedByAny(names: string[]): Promise<{ profiles: string[]; agents: string[] }> {
     const usage = await this.usage();
-    const templates = new Set<string>();
+    const profiles = new Set<string>();
     const agents = new Set<string>();
     for (const n of names) {
-      for (const t of usage.get(n)?.templates ?? []) templates.add(t);
+      for (const p of usage.get(n)?.profiles ?? []) profiles.add(p);
       for (const a of usage.get(n)?.agents ?? []) agents.add(a);
     }
-    return { templates: [...templates].sort(), agents: [...agents].sort() };
+    return { profiles: [...profiles].sort(), agents: [...agents].sort() };
   }
 
   async skills(): Promise<SkillGroup[]> {
     const usage = await this.usage();
     const usedBy = (n: string) => ({
-      templates: usage.get(n)?.templates.size ?? 0,
+      profiles: usage.get(n)?.profiles.size ?? 0,
       agents: usage.get(n)?.agents.size ?? 0,
     });
-    const none = { templates: 0, agents: 0 };
-    const row = (name: string, f: Found, hidden?: string, local = false): SkillRow => ({
+    const none = { profiles: 0, agents: 0 };
+    const row = (name: string, f: Found, hidden?: string, bundled = false): SkillRow => ({
       name,
       description: f.description,
       state: hidden ? "hidden" : f.state,
       ...(hidden ? { stateDetail: hidden } : f.detail ? { stateDetail: f.detail } : {}),
       ...(!hidden && f.fetchAgain ? { fetchAgain: true } : {}),
-      // A template-local skill is not in the Library namespace, so a same-named entry's users aren't its users.
-      usedBy: local ? none : usedBy(name),
+      // A bundled skill is not in the Library namespace, so a same-named entry's users aren't its users.
+      usedBy: bundled ? none : usedBy(name),
     });
 
     const sources = await this.store.sources();
@@ -315,21 +320,14 @@ export class LibraryIndex {
       });
     }
 
-    const port = this.templates();
-    for (const t of await port.names()) {
+    const port = this.profiles();
+    for (const p of await port.names()) {
       const rows: SkillRow[] = [];
-      for (const n of (await port.localSkillsOf(t)).sort()) {
-        rows.push(
-          row(
-            n,
-            await inspect(n, path.join(this.factoryHome, "templates", t, "skills", n)),
-            undefined,
-            true,
-          ),
-        );
+      for (const n of [...(await port.bundledSkillsOf(p))].sort()) {
+        rows.push(row(n, await inspect(n, this.bundledDir(p, n)), undefined, true));
       }
       if (rows.length > 0) {
-        groups.push({ group: `template:${t}`, kind: "template", template: t, skills: rows });
+        groups.push({ group: `profile:${p}`, kind: "profile", profile: p, skills: rows });
       }
     }
 
@@ -342,7 +340,7 @@ export class LibraryIndex {
   }
 
   /**
-   * The real folder of skill `name` in `group` (`host`, `source:<id>`, `template:<name>`), only when it is
+   * The real folder of skill `name` in `group` (`host`, `source:<id>`, `profile:<name>`), only when it is
    * usable: a missing, unusable or linked skill has none, so its files are never read.
    */
   private async dirOf(group: string, name: string): Promise<string | undefined> {
@@ -352,11 +350,10 @@ export class LibraryIndex {
     } else if (group.startsWith("source:")) {
       const s = (await this.store.sources()).find((x) => `source:${x.id}` === group);
       if (s?.state === "ready" && s.skills.includes(name)) f = await this.registered(s, name);
-    } else if (group.startsWith("template:")) {
-      const t = group.slice("template:".length);
-      const port = this.templates();
-      if ((await port.localSkillsOf(t)).includes(name)) {
-        f = await inspect(name, path.join(this.factoryHome, "templates", t, "skills", name));
+    } else if (group.startsWith("profile:")) {
+      const p = group.slice("profile:".length);
+      if ((await this.profiles().bundledSkillsOf(p)).includes(name)) {
+        f = await inspect(name, this.bundledDir(p, name));
       }
     }
     if (f?.state !== "ok") return undefined;
@@ -370,14 +367,14 @@ export class LibraryIndex {
       ?.skills.find((r) => r.name === name);
     if (!row) throw new ApiError(404, "not_found", "Not found");
     const dir = await this.dirOf(group, name);
-    // A template-local skill is outside the Library namespace: nobody "uses" it by name.
-    const use = group.startsWith("template:") ? undefined : (await this.usage()).get(name);
+    // A bundled skill is outside the Library namespace: nobody "uses" it by name.
+    const use = group.startsWith("profile:") ? undefined : (await this.usage()).get(name);
     const md = dir ? await readSkillMdText(dir) : { text: "", cut: false };
     return {
       ...row,
       group,
       hooks: dir ? ((await readSkillMd(dir))?.hooks ?? []) : [],
-      usedByTemplates: [...(use?.templates ?? [])].sort().map((t) => ({ name: t })),
+      usedByProfiles: [...(use?.profiles ?? [])].sort().map((p) => ({ name: p })),
       files: dir ? await listSkillFiles(dir) : [],
       skillMd: md.text,
       skillMdCut: md.cut,

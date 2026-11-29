@@ -66,7 +66,8 @@ test("projects: create 201, list, patch, conflicts, delete 204 or 409", async ()
   const dirB = mkdtempSync(path.join(tmpdir(), "of-rp-b-"));
   const created = await call("POST", "/api/projects", { name: "app", hostPath: dirA });
   expect(created.statusCode).toBe(201);
-  expect(created.json().project).toMatchObject({ name: "app", grantedTo: [], templates: [] });
+  expect(created.json().project).toMatchObject({ name: "app", grantedTo: [] });
+  expect(created.json().project).not.toHaveProperty("templates");
   expect((await call("GET", "/api/projects")).json().projects).toHaveLength(1);
 
   const dup = await call("POST", "/api/projects", { name: "app", hostPath: dirB });

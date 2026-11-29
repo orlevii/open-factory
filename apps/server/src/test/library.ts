@@ -48,10 +48,10 @@ export function hostOnlyLibrary(
     },
     hostClaudeDir,
     factoryHome,
-    templates: () => ({
+    profiles: () => ({
       names: async () => [],
-      localSkillsOf: async () => [],
-      lastValid: async () => null,
+      bundledSkillsOf: async () => [],
+      config: async () => null,
     }),
   });
 }

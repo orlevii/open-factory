@@ -9,11 +9,11 @@ export const setupRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { db }
   app.addHook("onRequest", requireUser);
 
   app.get("/api/setup", { schema: { response: { 200: setupStatusSchema } } }, async () => {
-    const [r] = await db.execute<{ c: boolean; t: boolean; a: boolean }>(sql`
+    const [r] = await db.execute<{ c: boolean; p: boolean; a: boolean }>(sql`
       select exists(select 1 from credentials) as c,
-             exists(select 1 from templates)   as t,
+             exists(select 1 from profiles)    as p,
              exists(select 1 from agents)      as a`);
     if (!r) throw new Error("setup query returned no row");
-    return { hasCredential: r.c, hasTemplate: r.t, hasAgent: r.a };
+    return { hasCredential: r.c, hasProfile: r.p, hasAgent: r.a };
   });
 };

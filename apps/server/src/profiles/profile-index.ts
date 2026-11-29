@@ -143,7 +143,7 @@ async function contentHash(dir: string) {
 export class ProfileIndex {
   readonly dir: string;
   private readonly db: Db;
-  private readonly config: Config;
+  private readonly serverConfig: Config;
   private readonly library: Pick<LibraryIndex, "resolveSkill">;
   private readonly policy: Pick<PolicyInputs, "runtimeOf">;
   private readonly configs: Pick<AgentConfigStore, "all" | "read">;
@@ -171,7 +171,7 @@ export class ProfileIndex {
     this.configs = d.configs;
     this.policy = d.policy;
     this.library = d.library;
-    this.config = d.config;
+    this.serverConfig = d.config;
     this.log = d.log;
     this.dir = path.join(d.config.factoryHome, "profiles");
   }
@@ -206,7 +206,7 @@ export class ProfileIndex {
     return {
       secrets: new Set(secrets.map((s) => s.name)),
       library: this.library,
-      localRuntimeAllowed: this.config.allowLocalRuntime,
+      localRuntimeAllowed: this.serverConfig.allowLocalRuntime,
     };
   }
 
@@ -250,6 +250,18 @@ export class ProfileIndex {
       .from(schema.profiles)
       .where(eq(schema.profiles.name, name));
     return row?.valid && row.config ? row.config.bundledSkills : [];
+  }
+
+  /**
+   * The profile's indexed config, valid or not: null when it isn't indexed or its profile.yaml doesn't parse. The
+   * Library counts the skills it lists even while one of them is missing.
+   */
+  async config(name: string): Promise<ProfileIndexed | null> {
+    const [row] = await this.db
+      .select({ config: schema.profiles.config })
+      .from(schema.profiles)
+      .where(eq(schema.profiles.name, name));
+    return row?.config ?? null;
   }
 
   private index(name: string, ctx: ValidationContext) {
@@ -515,6 +527,7 @@ export class ProfileIndex {
         secrets: ctx.secrets,
       },
       local: false,
+      localRuntimeAllowed: ctx.localRuntimeAllowed,
     });
   }
 
@@ -899,7 +912,7 @@ export class ProfileIndex {
       b.displayName ?? agentRow.displayName,
       description,
     );
-    const srcDir = agentConfigDir(this.config.factoryHome, b.agentRef);
+    const srcDir = agentConfigDir(this.serverConfig.factoryHome, b.agentRef);
     const files = (await this.planCopy(srcDir)).filter((f) => f !== "profile.yaml");
     const avatar = await lstat(path.join(srcDir, "avatar.svg")).catch(() => null);
     if (avatar && !avatar.isFile())

@@ -33,7 +33,6 @@ function Handle({ p, ended }: { p: PrincipalItem; ended: boolean }) {
           ) : (
             <AgentAvatar
               agentRef={p.ref}
-              template={p.avatar?.template}
               avatarVersion={p.avatar?.avatarVersion}
               color={p.avatar?.color ?? null}
               size={16}

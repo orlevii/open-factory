@@ -10,32 +10,18 @@ test("draws the generated face, aria-hidden", () => {
   expect(container.querySelector("svg")).not.toBeNull();
 });
 
-test("template override lies over the face and hides on error; a new version retries", () => {
+test("the agent's own avatar.svg lies over the face and hides on error; a new version retries", () => {
   const { container, rerender } = render(
-    <AgentAvatar
-      color={null}
-      agentRef={refFor("a")}
-      template="dev"
-      avatarVersion="1-6"
-      size={20}
-    />,
+    <AgentAvatar color={null} agentRef={refFor("a")} avatarVersion="1-6" size={20} />,
   );
   const img = container.querySelector("img");
   if (!img) throw new Error("no override img");
-  expect(img.getAttribute("src")).toBe("/api/templates/dev/avatar.svg?v=1-6");
+  expect(img.getAttribute("src")).toBe(`/api/agents/${refFor("a")}/avatar.svg?v=1-6`);
   expect(img).toHaveAttribute("decoding", "async");
   fireEvent.error(img);
   expect(container.querySelector("img")).toBeNull();
   expect(container.querySelector("svg")).not.toBeNull();
-  rerender(
-    <AgentAvatar
-      color={null}
-      agentRef={refFor("a")}
-      template="dev"
-      avatarVersion="2-6"
-      size={20}
-    />,
-  );
+  rerender(<AgentAvatar color={null} agentRef={refFor("a")} avatarVersion="2-6" size={20} />);
   expect(container.querySelector("img")).not.toBeNull();
 });
 
@@ -116,8 +102,8 @@ test("no face's parts share a React key (eyes, mouth and accessory are siblings)
   const error = vi.spyOn(console, "error").mockImplementation(() => {});
   try {
     for (let i = 0; i < 200; i++)
-      render(<AgentAvatar color={null} agentRef={`agent-${i}`} template="t" size={16} />);
-    render(<AgentAvatar color={null} agentRef={refFor("dev-old")} template="t" size={16} />);
+      render(<AgentAvatar color={null} agentRef={`agent-${i}`} size={16} />);
+    render(<AgentAvatar color={null} agentRef={refFor("dev-old")} size={16} />);
     expect(error.mock.calls.filter((c) => String(c[0]).includes("same key"))).toEqual([]);
   } finally {
     error.mockRestore();
@@ -135,9 +121,9 @@ test("an explicit colour fills the face over the handle's seed; Auto keeps the s
   expect(fillOf(other.container)).toBe("var(--avatar-1)");
 });
 
-test("a template avatar.svg still lies over the colour", () => {
+test("its avatar.svg still lies over the colour", () => {
   const { container } = render(
-    <AgentAvatar color={5} agentRef={refFor("a")} template="dev" avatarVersion="1-6" size={20} />,
+    <AgentAvatar color={5} agentRef={refFor("a")} avatarVersion="1-6" size={20} />,
   );
   expect(container.querySelector("img")).not.toBeNull();
 });

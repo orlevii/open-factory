@@ -51,7 +51,6 @@ function useSelectedChat(agentRef: string | undefined): ChatRow | undefined {
         ref: agent.ref,
         handle: agent.handle,
         displayName: agent.displayName,
-        template: agent.template,
         avatarVersion: agent.avatarVersion,
         color: agent.color,
         kind: agent.kind,

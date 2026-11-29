@@ -7,18 +7,12 @@ import { MANAGE_ORG_HELP } from "@/features/agents/manage-org-help";
 import { hasDraft, resetDrafts } from "@/features/sheets/drafts";
 import { closeSheet, getSheetState, openSheet } from "@/features/sheets/sheet-store";
 import { FORM_MSG } from "@/lib/form-messages.ts";
-import {
-  agentSummary,
-  credential,
-  mockWorld,
-  project,
-  type World,
-} from "@/test/agent-screens-fixtures";
+import { agentSummary, mockWorld, type World } from "@/test/agent-screens-fixtures";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { json } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
 import { alice, renderApp } from "@/test/render-app";
-import { comboOptionNames, pickOption } from "@/test/select-helpers";
+import { comboOptionNames } from "@/test/select-helpers";
 
 vi.mock("@/lib/auth-client", () => ({ authClient: { getSession: vi.fn() } }));
 vi.mock("@/lib/ws", () => ({
@@ -54,7 +48,6 @@ const lead = (over: Partial<AgentSummary> = {}) =>
     handle: "lead",
     displayName: "Lead",
     description: "Leads",
-    template: "lead",
     status: "hibernated",
     projects: ["app"],
     ...over,
@@ -101,28 +94,35 @@ async function rename(to: string) {
 
 // --- The body ---
 
-test("header Edit agent, an @handle · Template description, every field and no template input", async () => {
+test("header Edit agent, an @handle description, identity fields only", async () => {
   const { dialog } = await open(
-    {
-      agents: [lead({ handle: "a-very-long-agent-handle-that-wraps", template: "lead" })],
-    },
+    { agents: [lead({ handle: "a-very-long-agent-handle-that-wraps" })] },
     { handle: "a-very-long-agent-handle-that-wraps" },
   );
   expect(
     within(dialog).getByText(
       (_c, el) =>
         el?.getAttribute("data-slot") === "sheet-description" &&
-        el.textContent === "@a-very-long-agent-handle-that-wraps · Template lead",
+        el.textContent === "@a-very-long-agent-handle-that-wraps",
     ),
   ).toBeInTheDocument();
   expect(field("Display name")).toHaveValue("Lead");
   expect(field("Manager")).toBeInTheDocument();
   expect(field("Description")).toHaveValue("Leads");
-  expect(field("Credential")).toHaveTextContent("work");
-  expect(within(dialog).getByRole("group", { name: /Projects/ })).toBeInTheDocument();
-  expect(within(dialog).queryByLabelText("Template")).not.toBeInTheDocument();
-  expect(within(dialog).queryByRole("button", { name: "More options" })).not.toBeInTheDocument();
+  expect(screen.getByRole("switch", { name: "Can manage the org" })).toBeInTheDocument();
   expect(footerClose(dialog)).toBeInTheDocument();
+});
+
+test("the Edit agent sheet has no Credential, Projects or Runtime fields (they live in Configure)", async () => {
+  const { dialog } = await open();
+  expect(within(dialog).queryByLabelText("Credential")).toBeNull();
+  expect(within(dialog).queryByRole("button", { name: "Add credential" })).toBeNull();
+  expect(within(dialog).queryByRole("group", { name: /Projects/ })).toBeNull();
+  expect(within(dialog).queryByRole("group", { name: "Runtime" })).toBeNull();
+  expect(within(dialog).queryByLabelText("Model")).toBeNull();
+  expect(within(dialog).queryByLabelText("Effort")).toBeNull();
+  expect(within(dialog).queryByLabelText("Template")).toBeNull();
+  expect(within(dialog).queryByRole("button", { name: "More options" })).toBeNull();
 });
 
 test("the manager picker leaves out the agent and its descendants", async () => {
@@ -155,6 +155,9 @@ test("the manager picker leaves out the agent and its descendants", async () => 
 });
 
 const SELF = FORM_MSG.restartsSelf;
+/** An identity field of the agent's own (its reports don't restart for it). */
+const toggleManage = () =>
+  userEvent.click(screen.getByRole("switch", { name: "Can manage the org" }));
 const RUNNING_HELP =
   "A running agent restarts when idle to apply a change. Crons it set in this session stop.";
 
@@ -168,12 +171,11 @@ test("every restart notice fits the outcome line: at most 40 characters, no user
 test("the restart notice shows on a running agent's change, and goes when it's undone", async () => {
   await open({
     agents: [lead({ status: "idle" })],
-    credentials: [credential("work"), credential("prod")],
   });
   expect(screen.queryByText(/^Saving restarts/)).not.toBeInTheDocument();
-  await pickOption(field("Credential"), /^prod/);
+  await toggleManage();
   expect(await screen.findByText(SELF)).toBeInTheDocument();
-  await pickOption(field("Credential"), /^work/);
+  await toggleManage();
   expect(screen.queryByText(/^Saving restarts/)).not.toBeInTheDocument();
 });
 
@@ -200,12 +202,11 @@ test("the restart help is there before any edit and unchanged by one, so nothing
         depth: 1,
       }),
     ],
-    credentials: [credential("work"), credential("prod")],
   });
   const help = `${RUNNING_HELP} Its direct reports @dev-1 and @dev-2 restart too when a name or description changes.`;
   const before = await within(dialog).findByText(help);
   expect(before.closest("[data-slot=sheet-footer]")).toBeNull();
-  await pickOption(field("Credential"), /^prod/);
+  await toggleManage();
   await rename("Boss");
   expect(await screen.findByText(FORM_MSG.restartsBoth)).toBeInTheDocument();
   expect(within(dialog).getByText(help)).toBe(before);
@@ -214,23 +215,21 @@ test("the restart help is there before any edit and unchanged by one, so nothing
 test("Save is described by the restart notice, so it is heard", async () => {
   await open({
     agents: [lead({ status: "idle" })],
-    credentials: [credential("work"), credential("prod")],
   });
   expect(saveButton()).not.toHaveAccessibleDescription();
-  await pickOption(field("Credential"), /^prod/);
+  await toggleManage();
   await vi.waitFor(() => expect(saveButton()).toHaveAccessibleDescription(SELF));
 });
 
 test("the restart notice is the footer's notice; a save failure replaces it until the next edit", async () => {
   await open({
     agents: [lead({ status: "idle" })],
-    credentials: [credential("work"), credential("prod")],
     extra: {
       [`PATCH /api/agents/${refFor("lead")}`]: () =>
         Promise.reject(new TypeError("Failed to fetch")),
     },
   });
-  await pickOption(field("Credential"), /^prod/);
+  await toggleManage();
   const notice = await screen.findByText(SELF);
   expect(notice.closest("[data-slot=sheet-footer]")).not.toBeNull();
   expect(notice).toHaveAttribute("data-shown");
@@ -261,15 +260,14 @@ test("a text change restarts the running direct reports too", async () => {
         depth: 1,
       }),
     ],
-    credentials: [credential("work"), credential("prod")],
   });
   expect(
     await screen.findByText(
       `${RUNNING_HELP} Its direct report @dev-1 restarts too when a name or description changes.`,
     ),
   ).toBeInTheDocument();
-  await pickOption(field("Credential"), /^prod/);
-  // A credential is the agent's own: its reports don't restart.
+  await toggleManage();
+  // Manage-org is the agent's own: its reports don't restart.
   expect(await screen.findByText(SELF)).toBeInTheDocument();
   await rename("Boss");
   expect(await screen.findByText(FORM_MSG.restartsBoth)).toBeInTheDocument();
@@ -304,16 +302,10 @@ test("a stopped agent's text change still restarts its running reports", async (
   expect(await screen.findByText(FORM_MSG.restartsReports)).toBeInTheDocument();
 });
 
-test("the credential select is disabled while the list loads", async () => {
-  await open({ extra: { "GET /api/credentials": () => new Promise<Response>(() => {}) } });
-  expect(field("Credential")).toBeDisabled();
-  expect(field("Credential")).toHaveTextContent("work");
-});
-
 test("no restart notice or help for an agent that isn't running", async () => {
-  await open({ credentials: [credential("work"), credential("prod")] });
-  await pickOption(field("Credential"), /^prod/);
-  await vi.waitFor(() => expect(field("Credential")).toHaveTextContent("prod"));
+  await open();
+  await userEvent.clear(field("Description"));
+  await userEvent.type(field("Description"), "New");
   expect(screen.queryByText(/^Saving restarts/)).not.toBeInTheDocument();
   expect(screen.queryByText(/restarts? (too )?when/)).not.toBeInTheDocument();
 });
@@ -446,134 +438,6 @@ test("renaming a running agent doesn't show the restart note", async () => {
   expect(screen.queryByText(/^Saving restarts/)).not.toBeInTheDocument();
 });
 
-// --- Model and effort ---
-
-const agentConfig = (overlay: Record<string, unknown> = {}, version = "v1") => ({
-  overlay,
-  version,
-  template: {
-    name: "lead",
-    doc: { template: { effort: "high" }, settings: {}, mcp: { mcpServers: {} } },
-    valid: true,
-  },
-  merged: { template: { effort: "high" }, settings: {}, mcp: { mcpServers: {} } },
-  issues: [],
-});
-const savedConfig = (overlay: Record<string, unknown>) => ({
-  ...agentConfig(overlay, "v2"),
-  changes: ["model: sonnet → opus"],
-  restartChecked: true,
-  checked: "full" as const,
-});
-const templateConfig = {
-  doc: { template: { effort: "high" }, settings: {}, mcp: { mcpServers: {} } },
-  hashes: { "template.yaml": "h", "settings.json": null, "mcp.json": null },
-  issues: [],
-  localSkills: [],
-  agents: { live: 1, archived: 0, cantStart: 0 },
-};
-const configRoutes = (overlay: Record<string, unknown> = {}) => ({
-  "GET /api/templates/lead/config": () => json(templateConfig),
-  [`GET /api/agents/${refFor("lead")}/config`]: () => json(agentConfig(overlay)),
-});
-const puts = (api: { calls: { method: string; url: string; body: unknown }[] }) =>
-  api.calls.filter((c) => c.method === "PUT" && c.url === `/api/agents/${refFor("lead")}/config`);
-
-test("Model and Effort show what the agent overrides, each inherit option naming the template's value", async () => {
-  await open({
-    agents: [
-      lead({
-        model: { value: "opus", source: "agent" },
-        effort: { value: "high", source: "template" },
-      }),
-    ],
-    extra: configRoutes({ template: { model: "opus" } }),
-  });
-  expect(field("Model")).toHaveTextContent("opus");
-  await vi.waitFor(() => expect(field("Effort")).toHaveTextContent("Template's (high)"));
-  await userEvent.click(field("Model"));
-  expect(
-    await screen.findByRole("option", { name: "Template's (Claude Code default)" }),
-  ).toBeVisible();
-});
-
-test("a model change alone is saved through the agent's config, keeping its other overlay keys, with no PATCH", async () => {
-  const overlay = { settings: { env: { A: "1" } } };
-  const { api } = await open({
-    extra: {
-      ...configRoutes(overlay),
-      [`PUT /api/agents/${refFor("lead")}/config`]: () =>
-        json(savedConfig({ ...overlay, template: { model: "opus" } })),
-    },
-  });
-  await pickOption(field("Model"), "opus");
-  await userEvent.click(saveButton());
-  await waitFor(() => expect(getSheetState().parent).toBeUndefined());
-  expect(puts(api).map((c) => c.body)).toEqual([
-    { overlay: { settings: { env: { A: "1" } }, template: { model: "opus" } }, baseVersion: "v1" },
-  ]);
-  expect(patches(api)).toEqual([]);
-});
-
-test("a running agent's model change says it restarts when idle", async () => {
-  await open({
-    agents: [lead({ status: "idle" })],
-    extra: configRoutes(),
-  });
-  await pickOption(field("Model"), "opus");
-  expect(await screen.findByText(SELF)).toBeInTheDocument();
-});
-
-test("when the config write fails after the agent saved, the outcome says which part was saved and a retry sends only the config", async () => {
-  let reject = true;
-  const { api } = await open({
-    extra: {
-      ...configRoutes(),
-      [`PATCH /api/agents/${refFor("lead")}`]: saved(lead({ displayName: "Boss" })),
-      [`PUT /api/agents/${refFor("lead")}/config`]: () =>
-        reject
-          ? json(
-              { error: { code: "invalid_config", message: "The configuration has errors." } },
-              400,
-            )
-          : json(savedConfig({ template: { model: "opus" } })),
-    },
-  });
-  await rename("Boss");
-  await pickOption(field("Model"), "opus");
-  await userEvent.click(saveButton());
-  expect(
-    await screen.findByText(
-      "Saved your changes, but not Model and Effort: The configuration has errors.",
-    ),
-  ).toBeInTheDocument();
-  // The sheet stays, with the model still chosen.
-  expect(getSheetState().parent).toBeDefined();
-  expect(field("Model")).toHaveTextContent("opus");
-  expect(patches(api)).toEqual([{ displayName: "Boss" }]);
-  reject = false;
-  await userEvent.click(saveButton());
-  await waitFor(() => expect(getSheetState().parent).toBeUndefined());
-  expect(patches(api)).toHaveLength(1);
-  expect(puts(api)).toHaveLength(2);
-});
-
-test("a config write that fails with nothing else saved says Model and Effort weren't saved", async () => {
-  await open({
-    extra: {
-      ...configRoutes(),
-      [`PUT /api/agents/${refFor("lead")}/config`]: () =>
-        json({ error: { code: "invalid_config", message: "The configuration has errors." } }, 400),
-    },
-  });
-  await pickOption(field("Model"), "opus");
-  await userEvent.click(saveButton());
-  expect(
-    await screen.findByText("Model and Effort weren't saved: The configuration has errors."),
-  ).toBeInTheDocument();
-  expect(getSheetState().parent).toBeDefined();
-});
-
 test("on its own session, a display-name-only save toasts nothing", async () => {
   await open(
     {
@@ -653,47 +517,6 @@ test("Enter twice while saving sends one PATCH", async () => {
   await act(async () => patch.answer(json({ agent: lead({ displayName: "Boss" }) })));
   await waitFor(() => expect(getSheetState().parent).toBeUndefined());
   expect(patches(api)).toHaveLength(1);
-});
-
-test("a server projects error shows under Projects", async () => {
-  const { dialog } = await open({
-    extra: {
-      [`PATCH /api/agents/${refFor("lead")}`]: () =>
-        json(
-          {
-            error: {
-              code: "validation_error",
-              message: "Invalid body",
-              fields: { projects: "Project docs isn't registered." },
-            },
-          },
-          400,
-        ),
-    },
-  });
-  const group = within(dialog).getByRole("group", { name: /Projects/ });
-  await userEvent.click(within(group).getByRole("checkbox", { name: /docs/ }));
-  await userEvent.click(saveButton());
-  const msg = await within(group).findByText("Project docs isn't registered.");
-  expect(msg.closest(".field-note")).not.toBeNull();
-  expect(group).toHaveAttribute("aria-invalid", "true");
-  await vi.waitFor(() =>
-    expect(within(group).getByRole("checkbox", { name: /app/ })).toHaveFocus(),
-  );
-  expect(getSheetState().parent?.kind).toBe("edit-agent");
-});
-
-test("a toggle sends the project array", async () => {
-  const agent = lead({ projects: ["app", "docs"] });
-  const { api } = await open({
-    agents: [agent],
-    extra: { [`PATCH /api/agents/${refFor("lead")}`]: saved(lead()) },
-  });
-  const group = screen.getByRole("group", { name: /Projects/ });
-  await userEvent.click(within(group).getByRole("checkbox", { name: /docs/ }));
-  await userEvent.click(saveButton());
-  await waitFor(() => expect(getSheetState().parent).toBeUndefined());
-  expect(patches(api)).toEqual([{ projects: ["app"] }]);
 });
 
 // --- Dismissed while saving (break-ui M2) ---
@@ -980,93 +803,6 @@ test("focus on open goes to Display name", async () => {
   await waitFor(() => expect(field("Display name")).toHaveFocus());
 });
 
-test("Add credential expands inline under Credential and nothing stacks", async () => {
-  const { dialog } = await open();
-  const add = within(dialog).getByRole("button", { name: "Add credential" });
-  expect(add).toHaveAttribute("aria-expanded", "false");
-  await userEvent.click(add);
-  const g = await screen.findByRole("group", { name: "Add credential" });
-  expect(add).toHaveAttribute("aria-expanded", "true");
-  expect(g.tagName).not.toBe("FORM");
-  expect(getSheetState().child).toBeUndefined();
-});
-
-test("leaving an unchosen Credential for its own Add credential button doesn't flag it", async () => {
-  const { dialog } = await open({
-    agents: [lead({ credential: null })],
-    credentials: [credential("work"), credential("prod")],
-  });
-  const trigger = field("Credential");
-  expect(trigger).toHaveTextContent("Choose a credential");
-  act(() => trigger.focus());
-  await userEvent.click(within(dialog).getByRole("button", { name: "Add credential" }));
-  await screen.findByRole("group", { name: "Add credential" });
-  expect(trigger).not.toHaveAttribute("aria-invalid");
-});
-
-test("a pasted token added inline is selected, focused and noted, and Save sends it", async () => {
-  const credentials = [credential("work")];
-  const { dialog, api } = await open({
-    credentials,
-    extra: {
-      "POST /api/credentials": (body: unknown) => {
-        const c = credential((body as { name: string }).name);
-        credentials.push(c);
-        return json({ credential: c }, 201);
-      },
-      [`PATCH /api/agents/${refFor("lead")}`]: () => json({ agent: lead({ credential: "prod" }) }),
-    },
-  });
-  await userEvent.click(within(dialog).getByRole("button", { name: "Add credential" }));
-  const g = await screen.findByRole("group", { name: "Add credential" });
-  await userEvent.click(within(g).getByRole("radio", { name: "Paste a token" }));
-  await userEvent.type(within(g).getByLabelText("Name"), "prod");
-  await userEvent.type(within(g).getByLabelText("Token"), "sk-ant-oat-1");
-  await userEvent.click(within(g).getByRole("button", { name: "Verify and add" }));
-  await waitFor(() => expect(screen.queryByRole("group", { name: "Add credential" })).toBeNull());
-  expect(field("Credential")).toHaveTextContent("prod");
-  await waitFor(() => expect(field("Credential")).toHaveFocus());
-  expect(within(dialog).getByText("Added prod.")).toBeInTheDocument();
-  await userEvent.click(saveButton());
-  await waitFor(() => expect(patches(api)).toHaveLength(1));
-  expect(patches(api)[0]).toMatchObject({ credential: "prod" });
-});
-
-test("Save while Add credential is open and dirty focuses it instead of saving", async () => {
-  const { dialog, api } = await open();
-  await userEvent.click(within(dialog).getByRole("button", { name: "Add credential" }));
-  const g = await screen.findByRole("group", { name: "Add credential" });
-  await userEvent.type(within(g).getByLabelText("Name"), "prod");
-  await rename("Boss");
-  await userEvent.click(saveButton());
-  expect(patches(api)).toHaveLength(0);
-  expect(await within(g).findByText("Add the credential or cancel it first.")).toBeInTheDocument();
-  expect(g).toHaveFocus();
-});
-
-test("Add project expands inline and the new project joins the grants", async () => {
-  const projects = [project("app")];
-  const { dialog } = await open({
-    projects,
-    extra: {
-      "POST /api/projects": () => {
-        projects.push(project("web"));
-        return json({ project: project("web") }, 201);
-      },
-    },
-  });
-  const group = within(dialog).getByRole("group", { name: /Projects/ });
-  const add = within(group).getByRole("button", { name: "Add project" });
-  await userEvent.click(add);
-  const g = await screen.findByRole("group", { name: "Add project" });
-  await userEvent.type(within(g).getByLabelText("Name"), "web");
-  await userEvent.type(within(g).getByLabelText("Path"), "/src/web");
-  await userEvent.click(within(g).getByRole("button", { name: "Add project" }));
-  const web = await within(group).findByRole("checkbox", { name: /web/ });
-  expect(web).toBeChecked();
-  await waitFor(() => expect(web).toHaveFocus());
-});
-
 // --- Entry points ---
 
 // --- Colour (I2 §12.6) ---
@@ -1125,9 +861,9 @@ test("arrow keys move and select, Home and End jump, roving tabindex follows", a
   expect(radio("Auto")).toHaveFocus();
 });
 
-test("an agent whose template has an avatar.svg gets the line, not the group", async () => {
+test("an agent with its own avatar.svg gets the line, not the group", async () => {
   await open({ agents: [lead({ avatarVersion: "v1" })] });
-  expect(screen.getByText("This template's avatar.svg sets the avatar.")).toBeInTheDocument();
+  expect(screen.getByText("Its avatar.svg sets the avatar.")).toBeInTheDocument();
   expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
 });
 

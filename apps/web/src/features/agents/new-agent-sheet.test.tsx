@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { notify } from "@/components/ui/toaster";
 import { MANAGE_ORG_HELP } from "@/features/agents/manage-org-help";
-import { credentialsQueryOptions } from "@/features/settings/api";
+import { credentialsQueryOptions, factorySettingsQueryOptions } from "@/features/settings/api";
 import { clearDraft, clearInlineDrafts, hasDraft, resetDrafts } from "@/features/sheets/drafts";
 import { closeSheet, getSheetState, openSheet, resetSheets } from "@/features/sheets/sheet-store";
 import { templateQueryOptions, templatesQueryOptions } from "@/features/templates/api";
@@ -52,6 +52,7 @@ const warm = (qc: QueryClient, template?: string) =>
   Promise.all([
     qc.prefetchQuery(credentialsQueryOptions),
     qc.prefetchQuery(templatesQueryOptions),
+    qc.prefetchQuery(factorySettingsQueryOptions),
     // As the template's own "New agent" button does on intent.
     template ? qc.prefetchQuery(templateQueryOptions(template)) : undefined,
   ]);
@@ -60,6 +61,11 @@ const field = (name: string) => screen.getByLabelText(name) as HTMLInputElement;
 const sheet = () => screen.findByRole("dialog", { name: "New agent" });
 const createButton = () => screen.getByRole("button", { name: /^(Create agent|Creating…)$/ });
 const more = () => screen.getByRole("button", { name: "More options" });
+/** Opens More options unless it opened itself (it does when no credential is picked for the user). */
+const openMore = async () => {
+  const b = await screen.findByRole("button", { name: "More options" });
+  if (b.getAttribute("aria-expanded") !== "true") await userEvent.click(b);
+};
 /** Renders /agents and opens New agent over it, once its body has rendered. */
 async function open(world: World = {}, spec: { template?: string } = {}) {
   const api = mockWorld(world);
@@ -124,20 +130,20 @@ test("one credential is preselected and More options stays closed", async () => 
   expect(field("Credential")).toHaveTextContent("work");
 });
 
-test("several credentials and the restored draft's one is gone: Choose a credential.", async () => {
+test("several credentials, no default, and the restored draft's one is gone: Pick a credential.", async () => {
   mockWorld({ credentials: [credential("work"), credential("prod")] });
   const first = renderApp("/agents", alice);
   await screen.findByRole("heading", { level: 1, name: "Agents" });
   await warm(first.queryClient);
   act(() => openSheet({ kind: "new-agent" }));
   await sheet();
-  await userEvent.click(await screen.findByRole("button", { name: "More options" }));
+  await openMore();
   await pickOption(field("Credential"), /^prod/);
   act(() => closeSheet());
   first.unmount();
   const { dialog } = await open({ credentials: [credential("work"), credential("other")] });
   expect(more()).toHaveAttribute("aria-expanded", "true");
-  expect(within(dialog).getByText("Choose a credential.")).toBeInTheDocument();
+  expect(within(dialog).getByText("Pick a credential.")).toBeInTheDocument();
   expect(within(dialog).getByText("That credential was deleted.")).toBeInTheDocument();
 });
 
@@ -148,7 +154,7 @@ test("leaving an unchosen Credential for its own Add credential button doesn't f
   await warm(first.queryClient);
   act(() => openSheet({ kind: "new-agent" }));
   await sheet();
-  await userEvent.click(await screen.findByRole("button", { name: "More options" }));
+  await openMore();
   await pickOption(field("Credential"), /^prod/);
   act(() => closeSheet());
   first.unmount();
@@ -298,98 +304,79 @@ test("a server fields.handle error opens the address input with the error", asyn
   expect(field("Handle").value).toBe("team-lead");
 });
 
-const templateConfigRoute = () =>
-  json({
-    doc: { template: { model: "sonnet" }, settings: {}, mcp: { mcpServers: {} } },
-    hashes: { "template.yaml": "h", "settings.json": null, "mcp.json": null },
-    issues: [],
-    localSkills: [],
-    agents: { live: 0, archived: 0, cantStart: 0 },
-  });
-const newAgentConfig = (overlay: Record<string, unknown> = {}) => ({
-  overlay,
-  version: "v1",
-  template: { name: "lead", doc: null, valid: true },
-  merged: null,
-  issues: [],
-});
-const configPuts = (api: { calls: { method: string; url: string; body: unknown }[] }) =>
-  api.calls.filter(
-    (c) => c.method === "PUT" && c.url === `/api/agents/${refFor("team-lead")}/config`,
-  );
+// --- Credential and runtime (spec §13.1) ---
 
-test("Model and Effort sit under More options, off with 'Choose a template first' until a template is picked", async () => {
-  const { dialog } = await open();
-  await userEvent.click(more());
-  expect(field("Model")).toBeDisabled();
-  expect(field("Effort")).toBeDisabled();
-  expect(field("Model")).toHaveAccessibleDescription("Choose a template first");
-  expect(within(dialog).getAllByText("Choose a template first")).toHaveLength(2);
-});
-
-test("with a template, each inherit option names the template's value", async () => {
-  await openLead({ extra: { "GET /api/templates/lead/config": templateConfigRoute } });
-  await userEvent.click(more());
-  await vi.waitFor(() => expect(field("Model")).toHaveTextContent("Template's (sonnet)"));
-  expect(field("Model")).toBeEnabled();
-  expect(field("Effort")).toHaveTextContent("Template's (Claude Code default)");
-});
-
-test("a chosen model is written to the new agent's config after it is created", async () => {
+test("a factory default credential: Credential reads Factory default (x) and create submits without one", async () => {
   const { api } = await openLead({
-    extra: {
-      ...created(),
-      "GET /api/templates/lead/config": templateConfigRoute,
-      [`GET /api/agents/${refFor("team-lead")}/config`]: () => json(newAgentConfig()),
-      [`PUT /api/agents/${refFor("team-lead")}/config`]: () =>
-        json({
-          ...newAgentConfig({ template: { model: "opus" } }),
-          changes: [],
-          restartChecked: false,
-          checked: "full",
-        }),
-    },
+    credentials: [credential("work"), credential("team-max")],
+    factory: { defaultCredential: "team-max" },
+    extra: created(),
   });
+  // Nothing needs attention: More stays folded.
+  expect(more()).toHaveAttribute("aria-expanded", "false");
   await userEvent.click(more());
-  await pickOption(field("Model"), "opus");
+  expect(field("Credential")).toHaveTextContent("Factory default (team-max)");
   await userEvent.click(createButton());
-  await vi.waitFor(() => expect(configPuts(api)).toHaveLength(1));
-  expect(configPuts(api)[0]?.body).toEqual({
-    overlay: { template: { model: "opus" } },
-    baseVersion: "v1",
-  });
-  expect(posts(api)).toHaveLength(1);
+  await vi.waitFor(() => expect(posts(api)).toHaveLength(1));
+  expect(posts(api)[0]?.body).not.toHaveProperty("credential");
 });
 
-test("an agent created with no model chosen makes no config write", async () => {
-  const { api, router } = await openLead({ extra: created() });
-  await userEvent.click(createButton());
-  await vi.waitFor(() =>
-    expect(router.state.location.pathname).toBe(`/agents/${refFor("team-lead")}/chat`),
-  );
-  expect(api.calls.some((c) => c.method === "PUT")).toBe(false);
-});
-
-test("if the config write fails, the agent still exists and a toast says Model and effort weren't set", async () => {
-  const { api, router } = await openLead({
-    extra: {
-      ...created(),
-      "GET /api/templates/lead/config": templateConfigRoute,
-      [`GET /api/agents/${refFor("team-lead")}/config`]: () => json(newAgentConfig()),
-      [`PUT /api/agents/${refFor("team-lead")}/config`]: () =>
-        json({ error: { code: "invalid_config", message: "The configuration has errors." } }, 400),
-    },
+test("a factory default credential: picking another one sends it", async () => {
+  const { api } = await openLead({
+    credentials: [credential("work"), credential("team-max")],
+    factory: { defaultCredential: "team-max" },
+    extra: created(),
   });
   await userEvent.click(more());
-  await pickOption(field("Effort"), "high");
+  await pickOption(field("Credential"), /^work/);
   await userEvent.click(createButton());
-  await vi.waitFor(() =>
-    expect(router.state.location.pathname).toBe(`/agents/${refFor("team-lead")}/chat`),
-  );
-  expect(posts(api)).toHaveLength(1);
-  expect(vi.mocked(notify).mock.calls.map((c) => c[0].text)).toEqual([
-    "Created @team-lead. Model and effort weren't set: The configuration has errors.",
-  ]);
+  await vi.waitFor(() => expect(posts(api)).toHaveLength(1));
+  expect(posts(api)[0]?.body).toMatchObject({ credential: "work" });
+});
+
+test("no default and several credentials: More opens and Create refuses on Credential with the spec's copy", async () => {
+  const { api, dialog } = await openLead({
+    credentials: [credential("work"), credential("prod")],
+    extra: created(),
+  });
+  expect(more()).toHaveAttribute("aria-expanded", "true");
+  expect(field("Credential")).toHaveTextContent("Choose a credential");
+  await userEvent.click(createButton());
+  await vi.waitFor(() => expect(field("Credential")).toHaveFocus());
+  expect(field("Credential")).toHaveAttribute("aria-invalid", "true");
+  expect(
+    within(dialog).getByText("Set a default credential in Settings → Factory, or pick one."),
+  ).toBeInTheDocument();
+  expect(posts(api)).toHaveLength(0);
+});
+
+test("Runtime is offered only when the factory allows local; the pick is sent, the default isn't", async () => {
+  const refused = await openLead({ extra: created() });
+  await userEvent.click(more());
+  expect(within(refused.dialog).queryByRole("group", { name: "Runtime" })).toBeNull();
+  act(() => closeSheet());
+  refused.unmount();
+  clearDraft("new-agent");
+
+  const { api, dialog } = await openLead({
+    factory: { allowLocalRuntime: true },
+    extra: created(),
+  });
+  await userEvent.click(more());
+  const runtime = within(dialog).getByRole("group", { name: "Runtime" });
+  // The template's runtime (lead is local) is the starting value.
+  expect(within(runtime).getByRole("radio", { name: "Local" })).toBeChecked();
+  await userEvent.click(within(runtime).getByRole("radio", { name: "Docker" }));
+  await userEvent.click(createButton());
+  await vi.waitFor(() => expect(posts(api)).toHaveLength(1));
+  expect(posts(api)[0]?.body).toMatchObject({ runtime: "docker" });
+});
+
+test("Model and Effort aren't on the sheet: they are set in Configure", async () => {
+  const { dialog } = await openLead();
+  await userEvent.click(more());
+  expect(within(dialog).queryByLabelText("Model")).toBeNull();
+  expect(within(dialog).queryByLabelText("Effort")).toBeNull();
 });
 
 test("success closes the sheet, clears the draft and navigates to the session", async () => {
@@ -522,7 +509,7 @@ test("a failing submit with no credential chosen opens More options every time, 
   act(() => openSheet({ kind: "new-agent", template: "lead" }));
   await sheet();
   await vi.waitFor(() => expect(field("Display name").value).toBe("Team Lead"));
-  await userEvent.click(more());
+  await openMore();
   await pickOption(field("Credential"), /^prod/);
   act(() => closeSheet());
   first.unmount();
@@ -610,7 +597,7 @@ test("leaving a changed Template that now fails for More options doesn't flag it
 test("leaving a changed Credential that is now gone for Add credential doesn't flag it", async () => {
   const credentials = [credential("work"), credential("prod"), credential("other")];
   const { dialog, queryClient } = await open({ credentials });
-  await userEvent.click(more());
+  await openMore();
   await pickOption(field("Credential"), /^prod/);
   // Deleted elsewhere: the chosen credential is gone and two are left, so the field's check fails.
   credentials.splice(1, 1);
@@ -694,10 +681,14 @@ test("an unknown ?template= counts as unchosen", async () => {
   expect(posts(api)).toHaveLength(0);
 });
 
-test("the credential select lists names with their kind", async () => {
-  await openLead({ credentials: [credential("work"), credential("personal", "api_key")] });
+test("the credential select lists the factory default, then names with their kind", async () => {
+  await openLead({
+    credentials: [credential("work"), credential("personal", "api_key")],
+    factory: { defaultCredential: "work" },
+  });
   await userEvent.click(more());
   expect(await optionNames(field("Credential"))).toEqual([
+    "Factory default (work)",
     "work: OAuth token",
     "personal: API key",
   ]);

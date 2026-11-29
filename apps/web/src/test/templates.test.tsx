@@ -29,16 +29,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const summary = (
-  p: Partial<{ name: string; errors: number; warnings: number; agentCount: number }>,
-) => ({
+const summary = (p: Partial<{ name: string; errors: number; warnings: number }>) => ({
   name: "lead",
   displayName: "Lead",
   description: "Leads",
   runtime: "local",
   errors: 0,
   warnings: 0,
-  agentCount: 0,
   ...p,
 });
 const file = (
@@ -55,7 +52,6 @@ const detail = (issues: unknown[] = []) => ({
     name: "lead",
     path: "/h/of/templates/lead",
     issues,
-    agents: [],
     avatar: { version: null, tooLarge: false },
     config: {
       name: "lead",
@@ -67,7 +63,7 @@ const detail = (issues: unknown[] = []) => ({
       skills: [],
       localSkills: true,
       secrets: [],
-      canSpawn: [],
+      env: {},
     },
     files: [
       file("template.yaml", "name: lead\ndisplay_name: Lead\n"),
@@ -135,22 +131,18 @@ test("list: empty state names the folder", async () => {
   expect(screen.getByText("/h/of/templates/")).toBeInTheDocument();
 });
 
-test("rows: validation state in words and agent counts", async () => {
+test("rows: validation state in words, and no agent counts (an agent no longer follows its template)", async () => {
   mockApi({
     "GET /api/templates": () =>
       json({
         dir: "/d",
-        templates: [
-          summary({ name: "lead", errors: 2 }),
-          summary({ name: "dev", warnings: 1, agentCount: 2 }),
-        ],
+        templates: [summary({ name: "lead", errors: 2 }), summary({ name: "dev", warnings: 1 })],
       }),
   });
   renderApp("/templates", alice);
   expect(await screen.findByText("2 errors")).toBeInTheDocument();
   expect(screen.getByText("1 warning")).toBeInTheDocument();
-  expect(screen.getByText("No agents")).toBeInTheDocument();
-  expect(screen.getByText("2 agents")).toBeInTheDocument();
+  expect(screen.queryByText(/agents?$/)).toBeNull();
   expect(screen.getByRole("link", { name: /lead/ })).toHaveAttribute("href", "/templates/lead");
 });
 

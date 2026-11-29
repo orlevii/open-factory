@@ -98,7 +98,6 @@ export type CompletionItem = {
   /** An agent row's face (16px). */
   avatar?: {
     agentRef: string;
-    template?: string;
     avatarVersion?: string | null;
     color?: number | null;
   };

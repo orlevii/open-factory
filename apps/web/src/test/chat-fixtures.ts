@@ -20,7 +20,7 @@ export const principal = (
   handle,
   name: handle,
   state: "live",
-  avatar: kind === "agent" ? { template: "dev", avatarVersion: null, color: null } : null,
+  avatar: kind === "agent" ? { avatarVersion: null, color: null } : null,
 });
 
 /** An agent's reply to alice (the signed-in test user) by default. */

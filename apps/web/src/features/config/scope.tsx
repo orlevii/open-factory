@@ -6,13 +6,13 @@ import type { RowNote } from "./config-list";
 import { CONFIG_FIELDS, type ConfigField, FIELD_PATHS, fieldForPath } from "./fields";
 import { CONFIG_FIELD_MSG } from "./messages";
 import { isRec, readAt, readNumber, readString, setAt } from "./tolerant";
-import type { AgentConfigDraft } from "./use-config-draft";
+import type { ConfigDraft } from "./use-config-draft";
 import { readYamlRecord } from "./yaml-record";
 
 /** Where "Show in Raw" goes: a file, and a path or line in it. */
 export type RawTarget = { file?: TemplateIssue["file"]; path?: string; line?: number };
 
-export type ConfigFormProps = AgentConfigDraft & {
+export type ConfigFormProps = ConfigDraft & {
   readOnly?: boolean;
   /** Why the fields cannot be used yet: they are read-only and their help says so. */
   disabledReason?: string;
@@ -32,16 +32,16 @@ export type ConfigDocView = { yaml: unknown; settings: unknown; mcp: unknown };
 type DocPart = keyof ConfigDocView;
 
 export type ConfigScope = {
-  state: AgentConfigDraft["state"] & {
+  state: ConfigDraft["state"] & {
     doc: ConfigDocView;
     /** Issues grouped by the field their file and path belong to. */
     byField: ReadonlyMap<ConfigField, FieldIssues>;
   };
-  actions: AgentConfigDraft["actions"] & {
+  actions: ConfigDraft["actions"] & {
     /** Sets the value at a doc path (`yaml.model`, `settings.permissions.allow`, `mcp.mcpServers.gh`) in its file. */
     update: (path: readonly string[], next: (prev: unknown) => unknown) => void;
   };
-  meta: AgentConfigDraft["meta"] & {
+  meta: ConfigDraft["meta"] & {
     readOnly: boolean;
     disabledReason?: string | undefined;
     fieldErrors: FieldErrors<ConfigField>;

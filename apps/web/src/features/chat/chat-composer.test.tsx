@@ -39,8 +39,8 @@ const mentioned = (who: string) => {
   return `<@${refFor(handle)}|${handle}>`;
 };
 const queued = (to: string) => ({ to: mentioned(to), status: "queued", id: `row-${to}` });
-const OPS = agentSummary({ handle: "ops", displayName: "Ops agent", template: "ops" });
-const QA = agentSummary({ handle: "qa", displayName: "QA agent", template: "qa" });
+const OPS = agentSummary({ handle: "ops", displayName: "Ops agent" });
+const QA = agentSummary({ handle: "qa", displayName: "QA agent" });
 
 beforeEach(() => {
   localStorage.clear();
@@ -149,7 +149,7 @@ test("Add recipient adds an agent and announces it", async () => {
 });
 
 test("Add recipient offers only live agents", async () => {
-  extraAgents = [agentSummary({ handle: "gone", displayName: "Gone", template: "ops" })];
+  extraAgents = [agentSummary({ handle: "gone", displayName: "Gone" })];
   const gone = principal(refFor("gone"), "gone");
   const base = fetch as unknown as (u: string, i?: RequestInit) => Promise<Response>;
   vi.stubGlobal("fetch", async (u: string, i?: RequestInit) => {
@@ -510,7 +510,7 @@ test("the touch hint points at Stop only where Stop shows", async () => {
 
 test("Add recipient is aria-disabled with its reason at 10 recipients; a message still goes to all ten", async () => {
   extraAgents = Array.from({ length: 7 }, (_, i) =>
-    agentSummary({ handle: `a${i}`, displayName: `Agent ${i}`, template: "ops" }),
+    agentSummary({ handle: `a${i}`, displayName: `Agent ${i}` }),
   );
   renderApp(`/agents/${refFor("dev")}/chat`, alice);
   await addRecipient("ops");

@@ -30,6 +30,7 @@ const settings = (o: Partial<FactorySettingsDto> = {}): FactorySettingsDto => ({
   memberUpdateDebounceSeconds: 30,
   loopGuardMessages: 10,
   loopGuardWindowMinutes: 10,
+  defaultRuntime: "docker",
   allowLocalRuntime: false,
   defaultImage: "ghcr.io/x/base:latest",
   updatedAt: null,

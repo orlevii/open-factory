@@ -471,8 +471,8 @@ function Usage({ agent }: { agent: AgentSummary }) {
 }
 
 /**
- * A resolved model or effort, as stored (an alias or an id): "opus (agent)" when this agent overrides it, the
- * template's value bare, "Claude Code default" when nothing sets it. "· after this turn" while a restart that applies
+ * A resolved model or effort, as stored (an alias or an id): "opus (agent)" when this agent sets it, the factory
+ * default's value bare, "Claude Code default" when nothing sets it. "· after this turn" while a restart that applies
  * it is pending: the running process still has the old one.
  */
 function ConfigValue({ resolved, pending }: { resolved: AgentSummary["model"]; pending: boolean }) {
@@ -524,16 +524,6 @@ function Runtime({ agent }: { agent: AgentSummary }) {
   return (
     <Section title="Runtime">
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-        <dt className="text-muted-foreground">Template</dt>
-        <dd className="min-w-0 truncate">
-          <Link
-            to="/templates/$name"
-            params={{ name: agent.template }}
-            className={`font-mono ${LINK_CLASS}`}
-          >
-            {agent.template}
-          </Link>
-        </dd>
         {/* A terminated agent has nothing to configure (AgentMenu hides Configure for it too). */}
         {agent.status !== "terminated" && !agent.terminatedAt && (
           <>

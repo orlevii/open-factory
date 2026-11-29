@@ -1,13 +1,16 @@
 import type { TemplateIssue } from "@open-factory/shared";
+import { useQuery } from "@tanstack/react-query";
 import { memo, type ReactNode, useId, useMemo } from "react";
 import { CodeText } from "@/components/code-text";
 import { Button } from "@/components/ui/button";
+import { factorySettingsQueryOptions } from "@/features/settings/api";
 import { IssueIcon, sortIssues } from "@/features/templates/issue-list";
 import { EffortField } from "./effort-field";
 import { EnvironmentSection } from "./environment-section";
 import { McpSection } from "./mcp-section";
 import { CONFIG_COPY } from "./messages";
 import { ModelField } from "./model-field";
+import { NumberField } from "./number-field";
 import { PermissionsSection } from "./permissions-section";
 import { PersonaSection } from "./persona-section";
 import { ProjectsSection } from "./projects-section";
@@ -60,7 +63,8 @@ export function AgentConfigForm(props: ConfigFormProps) {
 
 /**
  * A template's Configuration form (spec §12.2): where its agents run and their model (nothing is inherited, so unset
- * reads "Claude Code default"), then the same sections as an agent's.
+ * reads "Claude Code default"), then the same sections as an agent's (env lives in template.yaml), and the warm
+ * window. The template's own `skills/` folders are its bundled skills (`state.bundledSkills`).
  */
 export function TemplateConfigForm(props: ConfigFormProps) {
   return (
@@ -73,7 +77,23 @@ export function TemplateConfigForm(props: ConfigFormProps) {
       <SkillsSection />
       <McpSection />
       <EnvironmentSection />
+      <BehaviorSection />
     </FormShell>
+  );
+}
+
+/** The warm window: empty uses the factory default, which the placeholder shows. */
+function BehaviorSection() {
+  const fallback = useQuery(factorySettingsQueryOptions).data?.warmWindowMinutes;
+  return (
+    <Section title="Behavior">
+      <NumberField
+        field="warmWindow"
+        label="Warm window"
+        help={CONFIG_COPY.warmWindowHelp}
+        fallback={fallback}
+      />
+    </Section>
   );
 }
 

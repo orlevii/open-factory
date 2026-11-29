@@ -5,68 +5,31 @@ import {
   type PatchAgentBody,
 } from "@open-factory/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  type FormEvent,
-  type ReactNode,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { MentionTextarea } from "@/components/composer/mention-field";
 import { ErrorLine } from "@/components/error-line";
 import { FieldShell } from "@/components/field-shell";
 import { FormField } from "@/components/form-field";
 import { InlineOutcome } from "@/components/inline-outcome";
 import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { SheetBody, SheetClose, SheetDescription, SheetFooter } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import { notify } from "@/components/ui/toaster";
 import { AddressLine } from "@/features/agents/address-line";
-import { PartialSaveError, useAgentFormState } from "@/features/agents/agent-form-state";
-import {
-  agentsListQueryOptions,
-  type ModelEffort,
-  saveModelEffort,
-  updateAgent,
-} from "@/features/agents/api";
+import { useAgentFormState } from "@/features/agents/agent-form-state";
+import { agentsListQueryOptions, updateAgent } from "@/features/agents/api";
 import { ColourField } from "@/features/agents/colour-field";
 import { restoreAgent } from "@/features/agents/lifecycle";
 import { MANAGE_ORG_HELP } from "@/features/agents/manage-org-help";
 import { ManagerCombobox } from "@/features/agents/manager-combobox";
-import { ModelEffortFields } from "@/features/agents/model-effort-fields";
-import { ProjectGrantPicker } from "@/features/agents/project-grant-picker";
 import { NO_AGENT_LINE } from "@/features/config/messages";
 import { inboxQueryKey } from "@/features/inbox/api";
 import { FIELD_MENTION_NOTE, useMentionSource } from "@/features/mentions/mention-source";
 import { undoRename } from "@/features/profile/api";
 import { agentDetailQueryOptions } from "@/features/session/api";
-import { credentialsQueryOptions, projectsQueryOptions } from "@/features/settings/api";
-import { AddCredentialForm } from "@/features/settings/forms/add-credential-form";
-import { AddProjectForm } from "@/features/settings/forms/add-project-form";
 import { BodySkeleton } from "@/features/sheets/body-skeleton";
-import {
-  clearDraft,
-  clearDraftIf,
-  clearInlineDrafts,
-  draftGeneration,
-  inlineKey,
-  peekDraft,
-} from "@/features/sheets/drafts";
+import { clearDraft, clearDraftIf, draftGeneration, peekDraft } from "@/features/sheets/drafts";
 import { SheetFormFooter } from "@/features/sheets/form-footer";
-import {
-  InlineAddTrigger,
-  useInlineAdd,
-  usePrerequisiteGuards,
-} from "@/features/sheets/inline-add";
 import type { BodyProps } from "@/features/sheets/sheet-bodies";
 import { closeSheet, getSheetState, openSheet } from "@/features/sheets/sheet-store";
 import { isMobileNow } from "@/hooks/use-mobile";
@@ -74,7 +37,6 @@ import { FORM_MSG } from "@/lib/form-messages.ts";
 
 type Spec = { kind: "edit-agent"; agentRef: string; at?: string };
 
-const KIND_LABEL = { oauth_token: "OAuth token", api_key: "API key" } as const;
 const andList = (items: string[]) =>
   items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 /** A process is running, so a save that changes anything restarts it when idle (the server restarts on every field). */
@@ -86,12 +48,11 @@ const AGENT_PAGES = (agentRef: string) => [
 ];
 const SHEET_CONTENT = "[data-slot=sheet-content], [data-slot=drawer-content]";
 
-/** "@handle · Template name", wrapping, never truncated. */
+/** "@handle", wrapping, never truncated. */
 function Description({ agent }: { agent: AgentSummary }) {
   return (
     <SheetDescription className="px-4 pt-3 [overflow-wrap:anywhere]">
-      <span className="font-mono text-foreground">@{agent.handle}</span> · Template{" "}
-      <span className="font-mono text-foreground">{agent.template}</span>
+      <span className="font-mono text-foreground">@{agent.handle}</span>
     </SheetDescription>
   );
 }
@@ -149,7 +110,8 @@ function Archived({ agent }: { agent: AgentSummary }) {
 }
 
 /**
- * The Edit agent sheet body (§6.4). It follows the agent live: archived, terminated or deleted elsewhere while open,
+ * The Edit agent sheet body (§6.4): identity only. Credential, projects and the rest of the configuration are edited
+ * in Configure, and the runtime is fixed at creation. It follows the agent live: archived, terminated or deleted elsewhere while open,
  * it flips to that state, and the draft (written on every change) is kept for when the form comes back.
  */
 export default function EditAgentSheet(props: BodyProps<Spec>) {
@@ -183,13 +145,8 @@ function EditAgentForm({ spec, sheetId, agent }: BodyProps<Spec> & { agent: Agen
   const s = useAgentFormState({ mode: "edit", agent, draftKey, form });
   const at = useMentionSource({ note: FIELD_MENTION_NOTE });
   const { shown, errors, set, blur, claim, pending, changes } = s;
-  const { noCredentials, credentials, staleNotes } = s;
+  const { staleNotes } = s;
   const activeAgents = useQuery(agentsListQueryOptions("exclude"));
-  const projects = useQuery(projectsQueryOptions);
-  const latestShown = useRef(shown);
-  useLayoutEffect(() => {
-    latestShown.current = shown;
-  });
 
   // Focus on open (and when Restore turns the sheet into the form): phones the drawer content, desktop Display name.
   // Not when focus is already somewhere in the sheet (the form came back while the user was on Close). Once, on mount.
@@ -202,59 +159,6 @@ function EditAgentForm({ spec, sheetId, agent }: BodyProps<Spec> & { agent: Agen
     if (isMobileNow()) content?.focus({ preventScroll: true });
     else el.querySelector<HTMLElement>("#field-displayName")?.focus({ preventScroll: true });
   }, []);
-
-  const guards = usePrerequisiteGuards();
-  const credentialAdd = useInlineAdd({
-    draftKey: inlineKey(draftKey, "credential"),
-    guards,
-    noun: "credential",
-  });
-  const projectAdd = useInlineAdd({
-    draftKey: inlineKey(draftKey, "project"),
-    guards,
-    noun: "project",
-  });
-  // "Added <name>." under Credential, until the pick changes.
-  const [credentialNote, setCredentialNote] = useState<string>();
-  const addCredential = <InlineAddTrigger add={credentialAdd}>Add credential</InlineAddTrigger>;
-  const credentialForm = credentialAdd.open && (
-    <AddCredentialForm
-      key={credentialAdd.round}
-      frame="embedded"
-      embed={credentialAdd.embed}
-      existing={(credentials ?? []).map((c) => c.name)}
-      onCancel={credentialAdd.cancel}
-      onDone={(c) =>
-        void credentialAdd.finish(
-          credentialsQueryOptions.queryKey,
-          c,
-          () => {
-            set("credential", c.name);
-            setCredentialNote(`Added ${c.name}.`);
-          },
-          () => form.current?.querySelector<HTMLElement>("#field-credential"),
-        )
-      }
-    />
-  );
-  const projectForm = projectAdd.open && (
-    <AddProjectForm
-      key={projectAdd.round}
-      frame="embedded"
-      embed={projectAdd.embed}
-      existing={(projects.data ?? []).map((p) => p.name)}
-      onCancel={projectAdd.cancel}
-      onDone={(p) =>
-        void projectAdd.finish(
-          projectsQueryOptions.queryKey,
-          p,
-          () =>
-            s.setProjects([...latestShown.current.projects.filter((x) => x !== p.name), p.name]),
-          () => form.current?.querySelector<HTMLElement>(`[data-project="${CSS.escape(p.name)}"]`),
-        )
-      }
-    />
-  );
 
   // Who can manage: persistent agents other than this one and everything under it (picking one would make a cycle).
   // The excluded refs, joined: a status frame rebuilds the list but not this key, so `canManage` keeps its identity.
@@ -286,7 +190,7 @@ function EditAgentForm({ spec, sheetId, agent }: BodyProps<Spec> & { agent: Agen
     .map((a) => `@${a.handle}`);
   // A colour change is identity only: it never restarts the agent (spec §11).
   const restartFields = changes.filter((f) => f !== "color");
-  const selfRestarts = running && (restartFields.length > 0 || s.modelEffortChanged);
+  const selfRestarts = running && restartFields.length > 0;
   const reportsRestart =
     runningReports.length > 0 && changes.some((f) => f === "displayName" || f === "description");
   // One short line on the reserved outcome line (§8); the detail is the static help below, which no edit changes.
@@ -309,21 +213,17 @@ function EditAgentForm({ spec, sheetId, agent }: BodyProps<Spec> & { agent: Agen
     };
   }, []);
   const stillOpen = () => mounted.current && getSheetState().parent?.id === sheetId;
-  async function save(
-    body: CreateAgentBody | PatchAgentBody,
-    modelEffort?: ModelEffort,
-  ): Promise<AgentSummary | undefined> {
+  async function save(body: CreateAgentBody | PatchAgentBody): Promise<AgentSummary | undefined> {
     // A patch never names a template; a create body always does.
     if ("template" in body) return undefined;
     // A late result is judged against what was submitted (the draft now) and the session it was sent in.
     const snapshot = peekDraft(draftKey);
     const generation = draftGeneration();
-    const restartsNow = running && (restartFields.length > 0 || modelEffort !== undefined);
-    const nameOnly = onlyDisplayName(body) && modelEffort === undefined;
-    const patched = Object.keys(body).length > 0;
-    let saved: AgentSummary = agent;
+    const restartsNow = running && restartFields.length > 0;
+    const nameOnly = onlyDisplayName(body);
+    let saved: AgentSummary;
     try {
-      if (patched) saved = await updateAgent(agentRef, body);
+      saved = await updateAgent(agentRef, body);
     } catch (err) {
       // Dismissed (or the form replaced by another state) while saving: the error has no form to land in. The draft
       // is kept for "Open form".
@@ -336,40 +236,20 @@ function EditAgentForm({ spec, sheetId, agent }: BodyProps<Spec> & { agent: Agen
     }
     // Nothing is written back after a sign-out: the result belongs to the old session.
     if (draftGeneration() !== generation) return undefined;
-    if (patched) {
-      // The response is the saved agent: show it now; the lists and the detail's queue catch up in the background.
-      qc.setQueryData(agentDetailQueryOptions(agentRef).queryKey, (d) =>
-        d ? { ...d, agent: saved } : d,
-      );
-      void qc.invalidateQueries({ queryKey: ["agents"] });
-      void qc.invalidateQueries({ queryKey: ["agent", agentRef] });
-      // The Inbox chat rows carry the agent's colour.
-      void qc.invalidateQueries({ queryKey: inboxQueryKey });
-    }
-    // The second write. When it fails the first has landed, and the outcome says which part is saved.
-    if (modelEffort) {
-      try {
-        await saveModelEffort(qc, agentRef, modelEffort);
-      } catch (err) {
-        const why = err instanceof ApiError ? err.message : FORM_MSG.unreachable;
-        const message = patched
-          ? `Saved your changes, but not Model and Effort: ${why}`
-          : `Model and Effort weren't saved: ${why}`;
-        if (!stillOpen() && draftGeneration() === generation)
-          notify({
-            text: `@${agent.handle}: ${message}`,
-            action: { label: "Open form", run: () => openSheet({ kind: "edit-agent", agentRef }) },
-          });
-        throw new PartialSaveError(patched ? saved : undefined, message);
-      }
-    }
+    // The response is the saved agent: show it now; the lists and the detail's queue catch up in the background.
+    qc.setQueryData(agentDetailQueryOptions(agentRef).queryKey, (d) =>
+      d ? { ...d, agent: saved } : d,
+    );
+    void qc.invalidateQueries({ queryKey: ["agents"] });
+    void qc.invalidateQueries({ queryKey: ["agent", agentRef] });
+    // The Inbox chat rows carry the agent's colour.
+    void qc.invalidateQueries({ queryKey: inboxQueryKey });
     const late = !stillOpen();
     // Late: dismissed, or the sheet now shows another state the user is reading; it stays. A late success clears the
     // draft only if it still holds what was sent; this agent's Edit reopened on those untouched values closes. Edits
     // made since are kept.
     if (!late) {
       clearDraft(draftKey);
-      clearInlineDrafts(draftKey);
       closeSheet();
     } else if (clearDraftIf(draftKey, snapshot)) {
       const parent = getSheetState().parent;
@@ -394,8 +274,6 @@ function EditAgentForm({ spec, sheetId, agent }: BodyProps<Spec> & { agent: Agen
   function onSubmit(e: FormEvent) {
     e.preventDefault();
     if (pending) return;
-    // An open inline form with input in it takes focus first: nothing is saved behind it.
-    if (guards.block()) return;
     void s.submit(save);
   }
 
@@ -420,11 +298,7 @@ function EditAgentForm({ spec, sheetId, agent }: BodyProps<Spec> & { agent: Agen
             handle={shown.handle}
             handleTouched
             agentRef={agentRef}
-            avatar={{
-              template: agent.template,
-              avatarVersion: agent.avatarVersion,
-              color: shown.color,
-            }}
+            avatar={{ avatarVersion: agent.avatarVersion, color: shown.color }}
             onHandle={(v) => set("handle", v)}
             onBlur={(e) => blur("handle", e)}
             error={errors.handle}
@@ -471,67 +345,6 @@ function EditAgentForm({ spec, sheetId, agent }: BodyProps<Spec> & { agent: Agen
               />
             )}
           </FieldShell>
-          {noCredentials ? (
-            <div>
-              <div className="flex min-h-7 items-center justify-between gap-2">
-                <p className="text-[0.8125rem] font-medium">Credential</p>
-                {addCredential}
-              </div>
-              {credentialForm}
-            </div>
-          ) : (
-            <FieldShell
-              name="credential"
-              label="Credential"
-              error={errors.credential}
-              help={staleNotes.credential ?? credentialNote}
-              action={addCredential}
-              below={credentialForm}
-            >
-              {(a) => (
-                <Select
-                  disabled={!credentials}
-                  value={shown.credential}
-                  onValueChange={(v) => {
-                    set("credential", v);
-                    setCredentialNote(undefined);
-                  }}
-                >
-                  <SelectTrigger
-                    id={a.id}
-                    aria-invalid={a.invalid || undefined}
-                    aria-describedby={a.describedBy}
-                    onBlur={(e) => blur("credential", e)}
-                  >
-                    <SelectValue placeholder="Choose a credential">
-                      {credentials ? undefined : shown.credential || "Loading…"}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {credentials?.map((c) => (
-                      <SelectItem key={c.name} value={c.name}>
-                        {`${c.name}: ${KIND_LABEL[c.kind]}`}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-            </FieldShell>
-          )}
-          <ProjectGrantPicker
-            projects={projects.data}
-            value={shown.projects}
-            error={errors.projects}
-            onChange={s.setProjects}
-            add={
-              <div className="grid gap-0">
-                <div className="flex flex-wrap gap-2">
-                  <InlineAddTrigger add={projectAdd}>Add project</InlineAddTrigger>
-                </div>
-                {projectForm}
-              </div>
-            }
-          />
           <FieldShell name="manageOrg" label="Can manage the org" help={MANAGE_ORG_HELP}>
             {(a) => (
               <Switch
@@ -543,7 +356,6 @@ function EditAgentForm({ spec, sheetId, agent }: BodyProps<Spec> & { agent: Agen
               />
             )}
           </FieldShell>
-          <ModelEffortFields {...s.modelEffort} />
         </fieldset>
         {restartHelp && (
           <p className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground">{restartHelp}</p>
@@ -554,10 +366,7 @@ function EditAgentForm({ spec, sheetId, agent }: BodyProps<Spec> & { agent: Agen
         pendingLabel="Saving…"
         pending={pending}
         restored={s.restored}
-        onDiscard={() => {
-          s.discard();
-          clearInlineDrafts(draftKey);
-        }}
+        onDiscard={s.discard}
         submitClassName="min-w-32"
         outcome={{ ...s.outcome, notice: restartNotice }}
       />
@@ -592,7 +401,6 @@ function onlyDisplayName(body: PatchAgentBody) {
     body.displayName !== undefined &&
     body.description === undefined &&
     body.reportsTo === undefined &&
-    body.credential === undefined &&
-    body.projects === undefined
+    body.manageOrg === undefined
   );
 }

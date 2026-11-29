@@ -26,6 +26,7 @@ export const CONFIG_FIELD_MSG = {
 /** Labels and lines the spec fixes verbatim. Not field messages, so not bound by the 40-character rule. */
 export const CONFIG_COPY = {
   inheritTemplate: "Claude Code default",
+  warmWindowHelp: "Minutes an idle agent stays running. Empty uses the factory default.",
   aliases: "Aliases",
   modelIds: "Model ids",
   custom: "Custom…",
@@ -72,7 +73,6 @@ export const secretAddedNote = (name: string) => `Adds ${name} to this agent's s
 export const CONFIG_PAGE_MSG = {
   discarded: "Discarded.",
   saved: "Saved.",
-  changedSince: "Changed since you opened it.",
   hasErrors: "Fix the errors to save.",
   couldntSave: "Couldn't save. Try again.",
   couldntReload: "Couldn't reload. Try again.",
@@ -100,7 +100,6 @@ export const CONFIG_PAGE_COPY = {
   save: "Save changes",
   saving: "Saving…",
   discard: "Discard",
-  undo: "Undo",
   reload: "Reload",
   openConfiguration: "Open configuration",
   leaveConfirm: "You have unsaved changes. Leave this page and discard them?",
@@ -129,16 +128,6 @@ export const TEMPLATE_TAB_COPY = {
   hasErrors: "has errors",
 } as const;
 
-/** "1 agent", "3 agents", "No agents": the template editor's plurals. */
-export const agentsPhrase = (n: number) =>
-  n === 0 ? "No agents" : n === 1 ? "1 agent" : `${n} agents`;
-/** The tab's header line, from the template config GET's counts. */
-export const templateUsageLine = (live: number, cantStart: number, valid: boolean) => {
-  if (!valid)
-    return cantStart > 0 ? `${agentsPhrase(cantStart)} can't start until this is fixed.` : "";
-  if (live === 0) return "No agents use this template.";
-  return `Used by ${agentsPhrase(live)}. Saving restarts the ones whose configuration changes, when idle.`;
-};
 /** The jump from the locked form to the file tab holding the edits. */
 export const openFileLabel = (file: string) => `Open ${file}`;
 /** On the form while a config file tab has unsaved edits (R2). */

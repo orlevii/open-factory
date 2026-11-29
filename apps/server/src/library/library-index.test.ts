@@ -329,7 +329,7 @@ test("a skill's detail carries its frontmatter hooks and the templates that list
   });
   expect(await idx.detail("host", "x")).toMatchObject({
     hooks: [{ event: "PreToolUse", matcher: "Bash", command: "./guard.sh" }],
-    usedByTemplates: [{ name: "dev", agents: 0 }],
+    usedByTemplates: [{ name: "dev" }],
   });
 });
 

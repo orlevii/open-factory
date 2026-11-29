@@ -8,138 +8,9 @@ import { afterEach, expect, test, vi } from "vitest";
 import { json, mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
 import { agentConfigQueryOptions } from "./api";
-import { useAgentConfigDraft, useConfigDraft } from "./use-config-draft";
+import { useAgentConfigDraft } from "./use-config-draft";
 
-type V = Record<string, unknown>;
-const v1 = { value: { template: { model: "opus" } } as V, version: "v1" };
-
-function setup(initial = v1) {
-  return renderHook(({ loaded }) => useConfigDraft<V>(loaded), {
-    initialProps: { loaded: initial },
-  });
-}
-
-test("clean: the draft is the loaded value, not dirty, no drift", () => {
-  const { result } = setup();
-  expect(result.current.draft).toBe(v1.value);
-  expect(result.current.dirty).toBe(false);
-  expect(result.current.drift).toBe(false);
-  expect(result.current.conflicts).toEqual([]);
-});
-
-test("the first edit snapshots the base; a refetch then shows drift, and the draft is kept", () => {
-  const { result, rerender } = setup();
-  act(() => result.current.setDraft((d) => ({ ...d, settings: { theme: "dark" } })));
-  expect(result.current.dirty).toBe(true);
-  expect(result.current.draft).toEqual({
-    template: { model: "opus" },
-    settings: { theme: "dark" },
-  });
-  rerender({ loaded: { value: { template: { model: "sonnet" } }, version: "v2" } });
-  expect(result.current.drift).toBe(true);
-  expect(result.current.draft).toEqual({
-    template: { model: "opus" },
-    settings: { theme: "dark" },
-  });
-});
-
-test("a refetch while clean follows the loaded value", () => {
-  const { result, rerender } = setup();
-  const v2 = { value: { template: { model: "sonnet" } }, version: "v2" };
-  rerender({ loaded: v2 });
-  expect(result.current.draft).toBe(v2.value);
-  expect(result.current.drift).toBe(false);
-});
-
-test("rebase re-applies my edits over the loaded value, reports conflicts, and stays unsaved", () => {
-  const { result, rerender } = setup();
-  act(() => result.current.setDraft(() => ({ template: { model: "haiku" }, settings: { a: 1 } })));
-  rerender({
-    loaded: { value: { template: { model: "sonnet" }, mcp: { mcpServers: {} } }, version: "v2" },
-  });
-  act(() => result.current.rebase());
-  expect(result.current.draft).toEqual({
-    template: { model: "haiku" },
-    mcp: { mcpServers: {} },
-    settings: { a: 1 },
-  });
-  expect(result.current.conflicts).toEqual(["template.model"]);
-  expect(result.current.drift).toBe(false);
-  expect(result.current.dirty).toBe(true);
-});
-
-test("rebase onto a version fetched in the same handler, before it renders, lands without drift", () => {
-  const { result, rerender } = setup();
-  act(() => result.current.setDraft((d) => ({ ...d, settings: { a: 1 } })));
-  expect(result.current.baseVersion).toBe("v1");
-  const v2 = { value: { template: { model: "sonnet" } } as V, version: "v2" };
-  act(() => result.current.rebase(v2));
-  rerender({ loaded: v2 });
-  expect(result.current.drift).toBe(false);
-  expect(result.current.baseVersion).toBe("v2");
-  expect(result.current.draft).toEqual({ template: { model: "sonnet" }, settings: { a: 1 } });
-  expect(result.current.conflicts).toEqual([]);
-});
-
-test("baseVersion is what the edits started from, or the loaded version while clean", () => {
-  const { result, rerender } = setup();
-  act(() => result.current.setDraft(() => ({})));
-  rerender({ loaded: { value: {}, version: "v2" } });
-  expect(result.current.baseVersion).toBe("v1");
-  act(() => result.current.discard());
-  expect(result.current.baseVersion).toBe("v2");
-});
-
-test("discard goes back to the loaded value; undo restores the edits until the next edit", () => {
-  const { result } = setup();
-  act(() => result.current.setDraft(() => ({ template: { model: "haiku" } })));
-  act(() => result.current.discard());
-  expect(result.current.dirty).toBe(false);
-  expect(result.current.draft).toBe(v1.value);
-  act(() => result.current.undoDiscard());
-  expect(result.current.draft).toEqual({ template: { model: "haiku" } });
-  act(() => result.current.discard());
-  act(() => result.current.setDraft(() => ({ template: { model: "x" } })));
-  act(() => result.current.undoDiscard());
-  expect(result.current.draft).toEqual({ template: { model: "x" } });
-});
-
-test("a second discard while clean keeps Undo", () => {
-  const { result } = setup();
-  act(() => result.current.setDraft(() => ({ template: { model: "haiku" } })));
-  act(() => result.current.discard());
-  act(() => result.current.discard());
-  act(() => result.current.undoDiscard());
-  expect(result.current.draft).toEqual({ template: { model: "haiku" } });
-});
-
-test("touch (an edit that didn't reach the draft) ends Undo", () => {
-  const { result } = setup();
-  act(() => result.current.setDraft(() => ({ template: { model: "haiku" } })));
-  act(() => result.current.discard());
-  act(() => result.current.touch());
-  act(() => result.current.undoDiscard());
-  expect(result.current.dirty).toBe(false);
-});
-
-test("reset (after a save) clears the edits without offering undo", () => {
-  const { result } = setup();
-  act(() => result.current.setDraft(() => ({})));
-  act(() => result.current.reset());
-  expect(result.current.dirty).toBe(false);
-  act(() => result.current.undoDiscard());
-  expect(result.current.dirty).toBe(false);
-});
-
-test("setDraft is stable while the loaded value is", () => {
-  const { result, rerender } = setup();
-  const first = result.current.setDraft;
-  act(() => result.current.setDraft((d) => ({ ...d, x: 1 })));
-  rerender({ loaded: v1 });
-  expect(result.current.setDraft).toBe(first);
-});
-
-test("the hooks hold no effect", () => {
+test("the hook holds no effect", () => {
   const src = readFileSync(path.join(import.meta.dirname, "use-config-draft.ts"), "utf8");
   expect(src).not.toMatch(/use(Layout)?Effect/);
 });
@@ -370,4 +241,83 @@ test("saving reports while the PUT is in flight; a save with nothing dirty sends
     await done;
   });
   expect(result.current.meta.saving).toBe(false);
+});
+
+test("a second save after a first success sends the new content with the hash the first save returned", async () => {
+  const api = mockApi({
+    [`PUT ${URL}`]: (body) => {
+      const c = (body as { changes: Record<string, { content: string }> }).changes;
+      const n = api.calls.filter((x) => x.method === "PUT").length;
+      const files = {
+        ...loaded().files,
+        "AGENTS.md": { content: c["AGENTS.md"]?.content ?? null, hash: `a${n + 1}` },
+      };
+      return json({ files, changes: [], restartChecked: false });
+    },
+    [`GET ${URL}`]: () => new Promise(() => {}),
+  });
+  const { result } = setupAgent();
+  act(() => result.current.actions.setFile("AGENTS.md", () => "one\n"));
+  await act(async () => {
+    await result.current.actions.save();
+  });
+  act(() => result.current.actions.setFile("AGENTS.md", () => "two\n"));
+  await act(async () => {
+    await result.current.actions.save();
+  });
+  const puts = api.calls.filter((c) => c.method === "PUT").map((c) => c.body);
+  expect(puts).toEqual([
+    { changes: { "AGENTS.md": { content: "one\n", baseHash: "a1" } } },
+    { changes: { "AGENTS.md": { content: "two\n", baseHash: "a2" } } },
+  ]);
+});
+
+test("an edit made while a save is in flight is kept, rebased onto the saved file, so the next save isn't stale", async () => {
+  let release!: () => void;
+  const api = mockApi({
+    [`PUT ${URL}`]: () =>
+      new Promise((res) => {
+        const files = { ...loaded().files, "AGENTS.md": { content: "one\n", hash: "a2" } };
+        release = () => res(json({ files, changes: [], restartChecked: false }));
+      }),
+    [`GET ${URL}`]: () => new Promise(() => {}),
+  });
+  const { result } = setupAgent();
+  act(() => result.current.actions.setFile("AGENTS.md", () => "one\n"));
+  let first!: Promise<unknown>;
+  act(() => {
+    first = result.current.actions.save();
+  });
+  await waitFor(() => expect(result.current.meta.saving).toBe(true));
+  act(() => result.current.actions.setFile("AGENTS.md", () => "one and more\n"));
+  await act(async () => {
+    release();
+    await first;
+  });
+  expect(result.current.state.files["AGENTS.md"]).toBe("one and more\n");
+  expect([...result.current.state.dirty]).toEqual(["AGENTS.md"]);
+  api.on(`PUT ${URL}`, () => json({ files: loaded().files, changes: [], restartChecked: false }));
+  await act(async () => {
+    await result.current.actions.save();
+  });
+  expect(api.calls.filter((c) => c.method === "PUT")[1]?.body).toEqual({
+    changes: { "AGENTS.md": { content: "one and more\n", baseHash: "a2" } },
+  });
+});
+
+test("a reload whose refetch fails rejects and keeps the edits and the stale line", async () => {
+  mockApi({
+    [`PUT ${URL}`]: () => json({ error: { code: "config_stale", message: "stale" } }, 409),
+    [`GET ${URL}`]: () => json({ error: { code: "boom", message: "Boom" } }, 500),
+  });
+  const { result } = setupAgent();
+  act(() => result.current.actions.setFile("AGENTS.md", () => "mine\n"));
+  await act(async () => {
+    await result.current.actions.save();
+  });
+  await act(async () => {
+    await expect(result.current.actions.reload()).rejects.toBeDefined();
+  });
+  expect(result.current.state.files["AGENTS.md"]).toBe("mine\n");
+  expect(result.current.meta.stale).toBe(true);
 });

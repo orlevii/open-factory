@@ -174,8 +174,8 @@ export const skillDetailSchema = skillRowSchema.extend({
   files: z.array(skillFileEntrySchema).max(2000),
   /** The command hooks its frontmatter declares (spec R12). */
   hooks: z.array(hookDeclSchema),
-  /** Who uses it, by template: the template, and how many of its agents list the skill ("dev · 190 agents"). */
-  usedByTemplates: z.array(z.object({ name: z.string(), agents: z.number().int().nonnegative() })),
+  /** The templates that list it (an agent no longer follows a template, so none counts agents). */
+  usedByTemplates: z.array(z.object({ name: z.string() })),
   skillMd: z
     .string()
     .refine((s) => new TextEncoder().encode(s).length <= SKILL_MD_BYTES, MSG.skillMdSize),

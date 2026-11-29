@@ -9,102 +9,10 @@ import {
   templateIssueSchema,
 } from "@open-factory/shared";
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { z } from "zod";
 import { agentConfigQueryOptions, cacheSavedAgentConfig, saveAgentConfigMutation } from "./api";
-import { rebase } from "./rebase";
 import { writeYamlRecord } from "./yaml-record";
-
-export type Loaded<T> = { value: T; version: string };
-/** `null` means "no edits". `base` is what the edits started from; `conflicts` come from the last rebase. */
-type Edits<T> = { edits: T; base: Loaded<T>; conflicts: readonly string[] };
-
-const NONE: readonly string[] = [];
-
-/**
- * The template editor's draft of a template's configuration (spec §12.4), shared by the form and Raw JSON. Everything the page reads is
- * derived in render from one state and the loaded value: there is no initialize step and no effect.
- */
-export function useConfigDraft<T>(loaded: Loaded<T>) {
-  const [s, setS] = useState<Edits<T> | null>(null);
-  // Discarded edits, for Undo, until the next edit. A ref: nothing renders from it.
-  const discarded = useRef<Edits<T> | null>(null);
-  const { value, version } = loaded;
-
-  // Stable while the loaded value is: the form's rows hand it down.
-  const setDraft = useCallback(
-    (update: (prev: T) => T) => {
-      discarded.current = null;
-      setS((prev) => {
-        // The first edit snapshots the base it started from, inside the updater.
-        const base = prev?.base ?? { value, version };
-        return {
-          edits: update(prev?.edits ?? base.value),
-          base,
-          conflicts: prev?.conflicts ?? NONE,
-        };
-      });
-    },
-    [value, version],
-  );
-
-  const discard = useCallback(() => {
-    // A second Discard while clean keeps the first one's Undo.
-    if (s) discarded.current = s;
-    setS(null);
-  }, [s]);
-
-  const undoDiscard = useCallback(() => {
-    const d = discarded.current;
-    discarded.current = null;
-    if (d) setS(d);
-  }, []);
-
-  /** An edit that didn't reach the draft (Raw JSON that doesn't parse) still ends Undo, as every edit does. */
-  const touch = useCallback(() => {
-    discarded.current = null;
-  }, []);
-
-  /** After a save: the edits are now the loaded value, and there is nothing to undo. */
-  const reset = useCallback(() => {
-    discarded.current = null;
-    setS(null);
-  }, []);
-
-  /**
-   * After a 409 or a refetch with drift: re-apply my edits (base → draft) over the loaded value, or over `onto` when the
-   * caller has just fetched it and it hasn't rendered yet (Reload). Still unsaved.
-   */
-  const rebaseDraft = useCallback(
-    (onto: Loaded<T> = { value, version }) => {
-      if (!s || s.base.version === onto.version) return;
-      const r = rebase(s.base.value, s.edits, onto.value);
-      setS({
-        edits: r.value,
-        base: onto,
-        conflicts: [...new Set([...s.conflicts, ...r.conflicts])],
-      });
-    },
-    [s, value, version],
-  );
-
-  return {
-    draft: s ? s.edits : value,
-    setDraft,
-    dirty: s !== null,
-    drift: s !== null && s.base.version !== version,
-    /** The version a save sends as `baseVersion`: what the edits started from, else the loaded one. */
-    baseVersion: s ? s.base.version : version,
-    /** The value the edits started from (the loaded one while clean): what "my changes" are measured against. */
-    baseValue: s ? s.base.value : value,
-    conflicts: s ? s.conflicts : NONE,
-    discard,
-    undoDiscard,
-    touch,
-    reset,
-    rebase: rebaseDraft,
-  };
-}
 
 type Rec = Record<string, unknown>;
 type FileState = { content: string; hash: string | null };
@@ -119,7 +27,11 @@ const read = (files: AgentConfigResponse["files"], f: AgentConfigFile): FileStat
   hash: files[f].hash,
 });
 
-export type AgentConfigDraft = {
+/**
+ * A config draft as the form reads it (spec §13.3): the files as edited, what the page shows beside them, the edits,
+ * and the save. `R` is what a save resolves to: the agent's PUT response, or a template's.
+ */
+export type ConfigDraft<R = unknown> = {
   state: {
     /** Every file's text as edited: the loaded text where unedited, "" for an absent file. */
     files: Record<AgentConfigFile, string>;
@@ -143,12 +55,16 @@ export type AgentConfigDraft = {
      * sent, the files changed since they were read (`meta.stale`) or the server refused them (`state.issues`).
      * Throws any other error.
      */
-    save: () => Promise<PutAgentConfigResponse | null>;
-    /** After a stale save: fetches the files as they are now and drops the edits (nothing is merged, spec §8.3). */
+    save: () => Promise<R | null>;
+    /**
+     * After a stale save: fetches the files as they are now and drops the edits (nothing is merged, spec §8.3). A
+     * failed fetch rejects and keeps the edits.
+     */
     reload: () => Promise<void>;
   };
   meta: { saving: boolean; stale: boolean };
 };
+export type AgentConfigDraft = ConfigDraft<PutAgentConfigResponse>;
 
 /**
  * The Configure page's draft of an agent's config files (spec §8.3, §13.3), shared by the form and the raw tabs. Each
@@ -208,13 +124,16 @@ export function useAgentConfigDraft(ref: string): AgentConfigDraft {
     if (Object.keys(changes).length === 0) return null;
     try {
       const r = await mutateAsync({ changes });
-      // Same tick: the saved files land in the cache as the edits that were sent leave the draft.
+      // Same tick: the saved files land in the cache as the edits that were sent leave the draft. An edit made while
+      // the save was in flight stays, now based on the file as saved (its new hash), so the next save isn't stale.
       cacheSavedAgentConfig(qc, ref, r);
       setEdits((prev) => {
         const out: FileEdits = {};
         for (const f of AGENT_CONFIG_FILES) {
           const e = prev[f];
-          if (e && e.content !== changes[f]?.content) out[f] = e;
+          if (!e || e.content === changes[f]?.content) continue;
+          const base = read(r.files, f);
+          if (e.content !== base.content) out[f] = { content: e.content, base };
         }
         return out;
       });
@@ -237,7 +156,8 @@ export function useAgentConfigDraft(ref: string): AgentConfigDraft {
   }, [edits, mutateAsync, qc, ref]);
 
   const reload = useCallback(async () => {
-    await refetch();
+    // A failed fetch keeps the edits: dropping them against stale files would lose them for nothing.
+    await refetch({ throwOnError: true });
     settle();
   }, [refetch, settle]);
 

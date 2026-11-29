@@ -2,7 +2,7 @@ import type { ConfigDoc, TemplateConfigResponse } from "@open-factory/shared";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { CONFIG_PAGE_MSG } from "@/features/config/messages";
+import { CONFIG_PAGE_COPY, CONFIG_PAGE_MSG, TEMPLATE_TAB_COPY } from "@/features/config/messages";
 import { type Handler, json, type MockApi, mockApi } from "@/test/mock-api";
 import { alice, renderApp } from "@/test/render-app";
 
@@ -23,7 +23,6 @@ const detail = (issues: unknown[] = [], settings = SETTINGS, hash = "h-s1") => (
     name: "dev",
     path: "/h/of/templates/dev",
     issues,
-    agents: ["ana", "bo", "cy"],
     avatar: { version: null, tooLarge: false },
     files: [
       { file: "template.yaml", content: "name: dev\n", hash: "h-y1" },
@@ -34,8 +33,9 @@ const detail = (issues: unknown[] = [], settings = SETTINGS, hash = "h-s1") => (
   },
 });
 // `futureKey`: a settings.json key the form doesn't know, which a form save must keep (AC 12).
+// Env lives in template.yaml (spec §7.3): the form's Environment section reads it from the yaml part.
 const DOC: ConfigDoc = {
-  template: { can_spawn: ["reviewer"] },
+  yaml: { env: { LOG_LEVEL: "debug" } },
   settings: { futureKey: { x: [1, 2] } },
   mcp: { mcpServers: {} },
 };
@@ -44,7 +44,6 @@ const tcfg = (over: Partial<TemplateConfigResponse> = {}): TemplateConfigRespons
   hashes: { "template.yaml": "h-y1", "settings.json": "h-s1", "mcp.json": null },
   issues: [],
   localSkills: [],
-  agents: { live: 3, archived: 0, cantStart: 0 },
   ...over,
 });
 
@@ -105,21 +104,26 @@ test("a valid template opens on Configuration, first, set apart from the file ta
   expect(tabs[0]).toHaveAccessibleName("Configuration");
   expect(tabs[0]).toHaveAttribute("aria-selected", "true");
   expect(tabs[0]?.nextElementSibling).toHaveAttribute("aria-hidden", "true");
-  expect(
-    screen.getByText(
-      "Used by 3 agents. Saving restarts the ones whose configuration changes, when idle.",
-    ),
-  ).toBeInTheDocument();
-  expect(screen.getByText("reviewer")).toBeInTheDocument();
+  // Env from template.yaml, and no spawnable templates (can_spawn is gone).
+  expect(screen.getByText("LOG_LEVEL")).toBeInTheDocument();
+  expect(screen.queryByText(/Spawnable templates/)).toBeNull();
+});
+
+test("the template's own skills/ folders are bundled skill rows", async () => {
+  config = tcfg({ localSkills: ["review"] });
+  await open();
+  const skills = screen.getByRole("heading", { level: 2, name: /^Skills/ }).closest("section");
+  expect(within(skills as HTMLElement).getByText("review")).toBeInTheDocument();
+  expect(within(skills as HTMLElement).getByText("bundled")).toBeInTheDocument();
 });
 
 test("a broken template opens on template.yaml, and its Configuration form is read-only", async () => {
   tpl = detail([yamlError]);
-  config = tcfg({ doc: null, agents: { live: 3, archived: 0, cantStart: 3 } });
+  config = tcfg({ doc: null });
   renderApp("/templates/dev", alice);
   await waitFor(() => expect(tab(/template\.yaml/)).toHaveAttribute("aria-selected", "true"));
   await userEvent.click(tab(/^Configuration/));
-  expect(await screen.findByText("3 agents can't start until this is fixed.")).toBeInTheDocument();
+  expect(await screen.findByText(TEMPLATE_TAB_COPY.broken)).toBeInTheDocument();
   expect(warmWindow()).toHaveAttribute("readonly");
   expect(screen.getByRole("button", { name: "Save changes" })).toHaveAttribute(
     "aria-disabled",
@@ -165,13 +169,11 @@ test("after a file-tab save with the form clean, the form reloads silently", asy
   await open();
   const before = calls("GET", "/api/templates/dev/config").length;
   const settings = await toFile("settings.json");
-  const next = '{\n  "futureKey": { "x": [1, 2] },\n  "env": { "FROM_FILE": "1" }\n}\n';
+  const next = '{\n  "futureKey": { "x": [1, 2, 3] }\n}\n';
   fireEvent.change(settings, { target: { value: next } });
+  // What the form then reads (a stand-in for any change the files make to it).
   config = tcfg({
-    doc: {
-      ...DOC,
-      settings: { futureKey: { x: [1, 2] }, env: { FROM_FILE: "1" } },
-    },
+    doc: { ...DOC, yaml: { env: { FROM_FILE: "1" } }, settings: { futureKey: { x: [1, 2, 3] } } },
     hashes: { "template.yaml": "h-y1", "settings.json": "h-s2", "mcp.json": null },
   });
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
@@ -198,7 +200,7 @@ test("a Configuration save sends the doc with the base hashes, then the file tab
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
   expect(await within(footer()).findByText(CONFIG_PAGE_MSG.saved)).toBeInTheDocument();
   expect(calls("PUT", "/api/templates/dev/config")[0]?.body).toEqual({
-    doc: { ...DOC, template: { can_spawn: ["reviewer"], warm_window_minutes: 30 } },
+    doc: { ...DOC, yaml: { env: { LOG_LEVEL: "debug" }, warm_window_minutes: 30 } },
     baseHashes: { "template.yaml": "h-y1", "settings.json": "h-s1", "mcp.json": null },
   });
   const yaml = await toFile("template.yaml");
@@ -206,30 +208,49 @@ test("a Configuration save sends the doc with the base hashes, then the file tab
   expect(yaml).not.toHaveAttribute("readonly");
 });
 
-test("changed on disk: the conflict line with Reload, which rebases onto the files as they are", async () => {
+test("a second Configuration save sends the hashes the first one returned", async () => {
+  await open();
+  await setWarmWindow("30");
+  // The server as the first save leaves it (the refetch after it reads this).
+  config = tcfg({
+    doc: { ...DOC, yaml: { ...DOC.yaml, warm_window_minutes: 30 } },
+    hashes: { "template.yaml": "h-y1", "settings.json": "h-s2", "mcp.json": null },
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  expect(await within(footer()).findByText(CONFIG_PAGE_MSG.saved)).toBeInTheDocument();
+  await setWarmWindow("45");
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() => expect(calls("PUT", "/api/templates/dev/config")).toHaveLength(2));
+  expect(calls("PUT", "/api/templates/dev/config")[1]?.body).toMatchObject({
+    doc: { yaml: { warm_window_minutes: 45 } },
+    baseHashes: { "template.yaml": "h-y1", "settings.json": "h-s2", "mcp.json": null },
+  });
+});
+
+test("changed on disk: the stale line with Reload, which drops the edits and shows the files as they are", async () => {
   await open();
   await setWarmWindow("30");
   putConfig = () => json({ error: { code: "changed_on_disk", message: "Changed on disk." } }, 409);
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
-  expect(await within(footer()).findByText(CONFIG_PAGE_MSG.changedSince)).toBeInTheDocument();
+  expect(await within(footer()).findByText(CONFIG_PAGE_COPY.stale)).toBeInTheDocument();
   config = tcfg({
-    doc: { ...DOC, template: { model: "opus" } },
+    doc: { ...DOC, yaml: { model: "opus", warm_window_minutes: 45 } },
     hashes: { "template.yaml": "h-y2", "settings.json": "h-s1", "mcp.json": null },
   });
   putConfig = () =>
     json({
-      hashes: { "template.yaml": "h-y2", "settings.json": "h-s2", "mcp.json": null },
+      hashes: { "template.yaml": "h-y3", "settings.json": "h-s1", "mcp.json": null },
       issues: [],
     });
   await userEvent.click(within(footer()).getByRole("button", { name: "Reload" }));
-  await waitFor(() =>
-    expect(within(footer()).queryByText(CONFIG_PAGE_MSG.changedSince)).toBeNull(),
-  );
+  await waitFor(() => expect(within(footer()).queryByText(CONFIG_PAGE_COPY.stale)).toBeNull());
+  expect(warmWindow()).toHaveValue("45");
+  await setWarmWindow("50");
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() => expect(calls("PUT", "/api/templates/dev/config")).toHaveLength(2));
   expect(calls("PUT", "/api/templates/dev/config")[1]?.body).toEqual({
     doc: {
-      template: { model: "opus", warm_window_minutes: 30 },
+      yaml: { model: "opus", warm_window_minutes: 50 },
       settings: { futureKey: { x: [1, 2] } },
       mcp: { mcpServers: {} },
     },
@@ -237,13 +258,12 @@ test("changed on disk: the conflict line with Reload, which rebases onto the fil
   });
 });
 
-test("Discard with Undo", async () => {
+test("Discard drops the edits", async () => {
   await open();
   await setWarmWindow("30");
   await userEvent.click(screen.getByRole("button", { name: "Discard" }));
   expect(warmWindow()).toHaveValue("");
-  await userEvent.click(within(footer()).getByRole("button", { name: "Undo" }));
-  expect(warmWindow()).toHaveValue("30");
+  expect(within(footer()).getByText(CONFIG_PAGE_MSG.discarded)).toBeInTheDocument();
 });
 
 test("Discard drops a dismissed MCP server draft, and a draft survives a visit to mcp.json", async () => {

@@ -26,14 +26,12 @@ const tree = [
   agentSummary({
     handle: "lead",
     displayName: "Team Lead",
-    template: "tech-lead",
     status: "working",
     turnOpen: true,
   }),
   agentSummary({
     handle: "dev-1",
     displayName: "Developer",
-    template: "developer",
     reportsTo: { kind: "agent", ref: refFor("lead"), handle: "lead" },
     depth: 1,
     restartPending: true,
@@ -42,7 +40,6 @@ const tree = [
   agentSummary({
     handle: "reviewer",
     displayName: "Reviewer",
-    template: "proxy-reviewer",
     runtime: "docker",
     status: "hibernated",
   }),
@@ -65,7 +62,6 @@ test("rows keep server order and indent the name cell by depth", async () => {
   const nameCell = (l: HTMLElement) => l.querySelector<HTMLElement>("[data-depth]");
   expect(nameCell(links[0] as HTMLElement)?.style.paddingLeft).toBe("0px");
   expect(nameCell(links[1] as HTMLElement)?.style.paddingLeft).toBe("20px");
-  expect(within(links[1] as HTMLElement).getByText("developer")).toBeInTheDocument();
   expect(within(links[1] as HTMLElement).getAllByText("@dev-1").length).toBeGreaterThan(0);
 });
 
@@ -160,7 +156,6 @@ describe("the Ended view (S7 UI design §3)", () => {
       status: "terminated",
       reportsTo: { kind: "agent", ref: refFor("lead"), handle: "lead" },
       depth: 1,
-      template: "tech-lead",
       terminatedAt: at(19),
       terminatedBy: { ref: "aaaaaaaa", handle: "lead" },
       workspacePinned: false,
@@ -373,16 +368,6 @@ describe("Agents page identity and tree lines (U2 §7)", () => {
   const A = (handle: string, over: Parameters<typeof agentSummary>[0] = {}) =>
     agentSummary({ handle: handle, displayName: handle, ...over });
   const lines = (l: HTMLElement) => l.querySelectorAll("[data-tree-line]").length;
-
-  test("template shown only when it differs from the handle stem", async () => {
-    mockWorld({
-      agents: [A("dev-abcd", { template: "dev" }), A("lead", { template: "ceo" })],
-    });
-    renderApp("/agents", alice);
-    const [a, b] = (await rows()) as [HTMLElement, HTMLElement];
-    expect(within(a).queryByText("dev")).not.toBeInTheDocument();
-    expect(within(b).getByText("ceo")).toBeInTheDocument();
-  });
 
   test("'Unsandboxed' only for local runtime; Docker never shown", async () => {
     mockWorld({ agents: [A("a", { runtime: "local" }), A("b", { runtime: "docker" })] });

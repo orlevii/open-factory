@@ -43,7 +43,6 @@ const AGENTS = [
   agentSummary({
     handle: "lead",
     displayName: "Lead",
-    template: "lead",
     status: "hibernated",
     reportsTo: { kind: "agent", ref: refFor("cto"), handle: "cto" },
     depth: 1,
@@ -132,7 +131,6 @@ test("Edit leaves the agent and its descendants out, and shows the saved human m
       agentSummary({
         handle: "lead",
         displayName: "Lead",
-        template: "lead",
         status: "hibernated",
         reportsTo: { kind: "human", ref: refFor("bob"), handle: "bob" },
       }),
@@ -159,7 +157,6 @@ test("a saved human manager shows as a plain handle, not archived, while the use
       agentSummary({
         handle: "lead",
         displayName: "Lead",
-        template: "lead",
         status: "hibernated",
         reportsTo: { kind: "human", ref: refFor("bob"), handle: "bob" },
       }),
@@ -178,7 +175,6 @@ test("a saved manager who has since been disabled stays shown, named as disabled
       agentSummary({
         handle: "lead",
         displayName: "Lead",
-        template: "lead",
         status: "hibernated",
         reportsTo: { kind: "human", ref: refFor("zed"), handle: "zed" },
       }),

@@ -17,7 +17,7 @@ const person = (
   handle,
   name,
   state: "live",
-  avatar: { template: "t", avatarVersion: null, color: null },
+  avatar: { avatarVersion: null, color: null },
   ...over,
 });
 const human = (handle: string, name: string, over: Partial<PrincipalItem> = {}) =>

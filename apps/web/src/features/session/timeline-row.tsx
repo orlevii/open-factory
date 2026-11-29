@@ -1,5 +1,4 @@
 import type { AnyEvent, SubagentProgress } from "@open-factory/shared";
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { CircleAlert, CircleX, GitFork, ShieldAlert, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
@@ -9,7 +8,6 @@ import { openSheet } from "@/features/sheets/sheet-store";
 import { TaskBadge } from "@/features/tasks/task-badge";
 import { LocalRuntimeWhy } from "./agent-details";
 import { AgentText } from "./agent-text";
-import { agentDetailQueryOptions } from "./api";
 import { CommandBlock, CommandOutput } from "./command-rows";
 import { CompactionMarker } from "./compaction-marker";
 import { ConfigChangedLine } from "./config-changed-line";
@@ -225,33 +223,6 @@ function quietIcon(e: AnyEvent): ReactNode {
 const FIX_LINK =
   "text-[0.8125rem] leading-[1.125rem] text-foreground underline underline-offset-4 decoration-muted-foreground hover:decoration-ring";
 
-/**
- * The agent's template page. The name comes from the session's own cached agent (no extra request once it is
- * loaded); before that, or if it can't be read, the Templates list.
- */
-function TemplateLink({
-  agentRef,
-  label,
-}: {
-  agentRef: string;
-  label: (template: string) => string;
-}) {
-  const { data: template } = useQuery({
-    ...agentDetailQueryOptions(agentRef),
-    staleTime: Number.POSITIVE_INFINITY,
-    select: (d) => d.agent.template,
-  });
-  return template ? (
-    <Link to="/templates/$name" params={{ name: template }} className={FIX_LINK}>
-      {label(template)}
-    </Link>
-  ) : (
-    <Link to="/templates" className={FIX_LINK}>
-      Open Templates
-    </Link>
-  );
-}
-
 /** Where an error's `fix` points (spec §15, UI design §4.4). */
 function FixLink({
   fix,
@@ -288,9 +259,13 @@ function FixLink({
         {CONFIG_PAGE_COPY.openConfiguration}
       </Link>
     );
-  // A template with errors, or a deleted one, is fixed on its page.
+  // Templates are a creation source only (an agent no longer follows one): their list is where they are fixed.
   if (fix === "template")
-    return <TemplateLink agentRef={agentRef} label={(t) => `Open template ${t}`} />;
+    return (
+      <Link to="/templates" className={cls}>
+        Open Templates
+      </Link>
+    );
   const target = {
     credentials: { to: "/settings/credentials", label: "Credentials" },
     secrets: { to: "/settings/secrets", label: "Secrets" },

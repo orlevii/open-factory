@@ -377,8 +377,7 @@ export class LibraryIndex {
       ...row,
       group,
       hooks: dir ? ((await readSkillMd(dir))?.hooks ?? []) : [],
-      // An agent no longer belongs to a template, so no template counts agents.
-      usedByTemplates: [...(use?.templates ?? [])].sort().map((t) => ({ name: t, agents: 0 })),
+      usedByTemplates: [...(use?.templates ?? [])].sort().map((t) => ({ name: t })),
       files: dir ? await listSkillFiles(dir) : [],
       skillMd: md.text,
       skillMdCut: md.cut,

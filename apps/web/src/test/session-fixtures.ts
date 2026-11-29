@@ -26,7 +26,7 @@ export const resetSeq = () => {
   seq = 0;
 };
 
-/** A complete AgentSummary: a root, local, active agent from the `dev` template. */
+/** A complete AgentSummary: a root, local, active agent. */
 export const agentSummary = (over: Partial<AgentSummary> = {}): AgentSummary => ({
   ref: refFor(over.handle ?? "dev"),
   handle: "dev",
@@ -37,7 +37,6 @@ export const agentSummary = (over: Partial<AgentSummary> = {}): AgentSummary => 
   runtime: "local",
   kind: "persistent",
   manageOrg: false,
-  template: "dev",
   reportsTo: { kind: "human", ref: refFor("or"), handle: "or" },
   reports: 0,
   openTasks: 0,

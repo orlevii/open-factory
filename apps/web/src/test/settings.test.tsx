@@ -436,6 +436,20 @@ test("Delete… on a secret confirms with the agents that lose it", async () => 
   );
 });
 
+test("Delete… on a secret also names the archived agents that carry it, marked archived", async () => {
+  world({
+    secrets: [secret({ name: "GH_TOKEN", usedBy: ["lead"], archivedUsedBy: ["old", "older"] })],
+  });
+  renderApp("/settings/secrets", alice);
+  const region = await section("Secrets");
+  await waitFor(() => expect(row(region, "GH_TOKEN")).toBeDefined());
+  await userEvent.click(within(row(region, "GH_TOKEN")).getByRole("button", { name: "Delete…" }));
+  const dialog = screen.getByRole("alertdialog", { name: "Delete secret GH_TOKEN?" });
+  expect(dialog).toHaveTextContent(
+    "Its value is erased. @lead restarts when idle without it and won't start until you add it again. Also used by @old (archived) and @older (archived).",
+  );
+});
+
 test("?addSecret=GH_TOKEN opens the add form with the name filled and the value focused", async () => {
   world();
   renderApp("/settings/secrets?addSecret=GH_TOKEN", alice);

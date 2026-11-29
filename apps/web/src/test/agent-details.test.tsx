@@ -413,17 +413,16 @@ test("Usage: still links while loading or with no turns, and shows no estimate",
   );
 });
 
-test("Runtime: template, credential and projects; Unsandboxed only for a local agent", async () => {
+test("Runtime: credential and projects, no template; Unsandboxed only for a local agent", async () => {
   const first = setup({
     agent: agentSummary({
       runtime: "local",
-      template: "dev",
       credential: "work",
       projects: ["web"],
     }),
   });
   const rt = within(await section("Runtime"));
-  expect(rt.getByRole("link", { name: "dev" })).toHaveAttribute("href", "/templates/dev");
+  expect(rt.queryByText("Template", { selector: "dt" })).toBeNull();
   expect(rt.getByText("work")).toBeInTheDocument();
   expect(rt.getByText("web")).toBeInTheDocument();
   expect(rt.getByText("Unsandboxed")).toBeInTheDocument();
@@ -471,7 +470,7 @@ const rowValue = (rt: HTMLElement, label: string) =>
 
 test.each([
   [{ value: "opus", source: "agent" as const }, "opus (agent)"],
-  [{ value: "sonnet", source: "template" as const }, "sonnet"],
+  [{ value: "sonnet", source: "factory" as const }, "sonnet"],
   [{ value: null, source: null }, "Claude Code default"],
 ])("Runtime: the Model row shows %j as %s", async (model, text) => {
   setup({ agent: agentSummary({ model }) });
@@ -482,7 +481,7 @@ test("Runtime: the Effort row shows its own value and source, apart from the mod
   setup({
     agent: agentSummary({
       model: { value: "opus", source: "agent" },
-      effort: { value: "high", source: "template" },
+      effort: { value: "high", source: "factory" },
     }),
   });
   const rt = await section("Runtime");
@@ -494,7 +493,7 @@ test("Runtime: a pending restart marks only the row it changes with 'after this 
   setup({
     agent: agentSummary({
       model: { value: "opus", source: "agent" },
-      effort: { value: "high", source: "template" },
+      effort: { value: "high", source: "factory" },
       restartPending: true,
       restartChanges: ["model: sonnet → opus"],
     }),

@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 
 export type AgentChipAgent = Pick<
   AgentSummary,
-  "ref" | "handle" | "displayName" | "template" | "status" | "kind" | "avatarVersion" | "color"
+  "ref" | "handle" | "displayName" | "status" | "kind" | "avatarVersion" | "color"
 >;
 
 type Size = 16 | 20 | 24;
@@ -77,7 +77,6 @@ export type ChipAgent = {
   handle: string;
   displayName: string;
   kind?: AgentSummary["kind"];
-  template?: string;
   avatarVersion?: string | null;
   color?: number | null;
   status?: AgentSummary["status"];
@@ -130,7 +129,6 @@ function ChipView({
       <span className="flex min-w-0 max-w-full items-center gap-1.5">
         <AgentAvatar
           agentRef={a.ref}
-          template={a.template}
           avatarVersion={a.avatarVersion}
           color={a.color ?? null}
           size={size}

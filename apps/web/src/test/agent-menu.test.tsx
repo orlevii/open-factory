@@ -118,7 +118,6 @@ test.each([
       "Compact…",
       "Restart now",
       "—",
-      "Reset persona…",
       "Archive…",
     ],
   ],
@@ -135,7 +134,6 @@ test.each([
       "Open tasks",
       "Restart now",
       "—",
-      "Reset persona…",
       "Archive…",
     ],
   ],
@@ -151,7 +149,6 @@ test.each([
       "Open tasks",
       "Restart now",
       "—",
-      "Reset persona…",
       "Archive…",
     ],
   ],
@@ -320,7 +317,7 @@ test.each([
   [
     "an archived persistent agent",
     archived(),
-    ["Configure", "Usage", "Open tasks", "—", "Reset persona…", "Restore"],
+    ["Configure", "Usage", "Open tasks", "—", "Restore"],
   ],
   [
     "a terminated persistent agent",
@@ -464,77 +461,12 @@ test("Restore in an archived agent's menu toasts Restored @handle.", async () =>
   expect(api.calls.some((c) => c.url === `/api/agents/${refFor("dev")}/unarchive`)).toBe(true);
 });
 
-test("Reset persona… is offered for live and archived agents, never for a spawned or terminated one", async () => {
+test("the menu has no Reset persona, for a live or an archived agent", async () => {
   setup({ agent: archived(), context: "list" });
-  expect(itemNames(await openMenu(userEvent.setup()))).toContain("Reset persona…");
-  cleanup();
-  setup({ agent: agentSummary({ kind: "ephemeral" }), context: "session" });
   expect(itemNames(await openMenu(userEvent.setup()))).not.toContain("Reset persona…");
   cleanup();
-  setup({ agent: agentSummary({ status: "terminated" }), context: "session" });
+  setup({ agent: agentSummary(), context: "session" });
   expect(itemNames(await openMenu(userEvent.setup()))).not.toContain("Reset persona…");
-});
-
-test("Reset persona… confirms with the spec copy, cancel sends nothing", async () => {
-  const api = mockApi({});
-  setup({ agent: agentSummary(), context: "session" });
-  const u = userEvent.setup();
-  await openMenu(u);
-  await u.click(screen.getByRole("menuitem", { name: "Reset persona…" }));
-  const dialog = await screen.findByRole("alertdialog", { name: "Reset persona?" });
-  expect(dialog).toHaveTextContent(
-    `Replace @dev's AGENTS.md with the template's. The current file is saved in state/agents/${refFor("dev")}/persona/.`,
-  );
-  expect(within(dialog).getByRole("button", { name: "Reset persona" })).toBeInTheDocument();
-  await u.click(within(dialog).getByRole("button", { name: "Cancel" }));
-  await vi.waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-  expect(api.calls).toEqual([]);
-  expect(notify).not.toHaveBeenCalled();
-});
-
-test.each([
-  [
-    { applied: "now", backupDir: "state/agents/dev/persona/x" },
-    "Persona reset. Previous file saved.",
-  ],
-  [{ applied: "now" }, "Persona reset."],
-  [{ applied: "on_restart" }, "Persona resets when @dev restarts."],
-])("confirming Reset persona posts once and toasts %o", async (r, text) => {
-  const api = mockApi({ [`POST /api/agents/${refFor("dev")}/reset-persona`]: () => json(r) });
-  setup({ agent: agentSummary(), context: "session" });
-  const u = userEvent.setup();
-  await openMenu(u);
-  await u.click(screen.getByRole("menuitem", { name: "Reset persona…" }));
-  const dialog = await screen.findByRole("alertdialog", { name: "Reset persona?" });
-  await u.click(within(dialog).getByRole("button", { name: "Reset persona" }));
-  await vi.waitFor(() => expect(notify).toHaveBeenCalledWith({ text }));
-  expect(
-    api.calls.filter((c) => c.url === `/api/agents/${refFor("dev")}/reset-persona`),
-  ).toHaveLength(1);
-  await vi.waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-});
-
-test.each([
-  ["template_invalid", "Template developer has errors."],
-  ["template_missing", "Template developer no longer exists."],
-  ["workdir_unusable", "/x/AGENTS.md isn't a file; move it away."],
-  ["agent_not_found", "No agent named dev"],
-])("a reset refused with %s toasts the server's own reason", async (code, message) => {
-  mockApi({
-    [`POST /api/agents/${refFor("dev")}/reset-persona`]: () =>
-      json({ error: { code, message } }, 409),
-  });
-  setup({ agent: agentSummary({ template: "developer" }), context: "session" });
-  const u = userEvent.setup();
-  await openMenu(u);
-  await u.click(screen.getByRole("menuitem", { name: "Reset persona…" }));
-  const dialog = await screen.findByRole("alertdialog", { name: "Reset persona?" });
-  await u.click(within(dialog).getByRole("button", { name: "Reset persona" }));
-  await vi.waitFor(() =>
-    expect(notify).toHaveBeenCalledWith({
-      text: `Couldn't reset the persona of @dev: ${message}`,
-    }),
-  );
 });
 
 test("a restore made while another is in flight reports that restore's outcome, not a success", async () => {

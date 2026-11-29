@@ -12,7 +12,7 @@ import {
   skillFileQueryOptions,
   skillQueryOptions,
 } from "@/lib/library";
-import { count, pinLabel, sourceLabel } from "../format";
+import { pinLabel, sourceLabel } from "../format";
 import { LINK } from "../helpers";
 import { RowState } from "../row-state";
 import { sourceKey } from "../use-peek";
@@ -43,15 +43,13 @@ function RunsCode({ hooks }: { hooks: Hook[] }) {
   );
 }
 
-type UsedBy = { name: string; agents: number }[];
+type UsedBy = { name: string }[];
 
 const renderUser = (u: UsedBy[number]) => (
   <li key={u.name} className="text-[0.8125rem]">
     <Link to="/templates/$name" params={{ name: u.name }} className={LINK}>
       {u.name}
     </Link>
-    {" · "}
-    <span className="text-muted-foreground">{count(u.agents, "agent")}</span>
   </li>
 );
 

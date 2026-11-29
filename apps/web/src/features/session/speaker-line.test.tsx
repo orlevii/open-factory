@@ -20,7 +20,6 @@ const dev = {
   ref: refFor("dev"),
   handle: "dev",
   displayName: "Developer",
-  template: "dev",
   kind: "persistent" as const,
 };
 const index = buildSpeakerIndex({
@@ -31,7 +30,6 @@ const index = buildSpeakerIndex({
       ref: refFor("b"),
       handle: "b",
       displayName: "Builder",
-      template: "dev",
       kind: "persistent",
       avatarVersion: null,
     },
@@ -212,7 +210,6 @@ test("the provider's index survives a status frame; a name change builds a new o
       <SpeakerProvider
         agentRef={refFor("dev")}
         displayName="Dev agent"
-        template="dev"
         kind="persistent"
         avatarVersion={null}
       >

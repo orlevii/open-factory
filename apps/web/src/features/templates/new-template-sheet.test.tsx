@@ -43,7 +43,6 @@ const detail = (name: string) => ({
     path: `/d/${name}`,
     files: [],
     issues: [],
-    agents: [],
     avatar: { version: null, tooLarge: false },
   },
 });

@@ -1,6 +1,5 @@
 import { expect, test } from "vitest";
 import {
-  agentsPhrase,
   archivedLine,
   CONFIG_FIELD_MSG,
   CONFIG_PAGE_COPY,
@@ -8,7 +7,6 @@ import {
   fileHasEdits,
   restartsWhenIdle,
   TEMPLATE_TAB_COPY,
-  templateUsageLine,
 } from "./messages";
 
 test.each([
@@ -29,19 +27,7 @@ test("the Configure page's lines (spec §13.0, §13.3)", () => {
   expect(archivedLine("ana")).toBe("@ana is archived. Changes apply when it's restored.");
 });
 
-test("the template tab's copy and plurals (spec §12.5)", () => {
-  expect(agentsPhrase(0)).toBe("No agents");
-  expect(agentsPhrase(1)).toBe("1 agent");
-  expect(agentsPhrase(3)).toBe("3 agents");
-  expect(templateUsageLine(3, 0, true)).toBe(
-    "Used by 3 agents. Saving restarts the ones whose configuration changes, when idle.",
-  );
-  expect(templateUsageLine(1, 0, true)).toBe(
-    "Used by 1 agent. Saving restarts the ones whose configuration changes, when idle.",
-  );
-  expect(templateUsageLine(0, 0, true)).toBe("No agents use this template.");
-  expect(templateUsageLine(3, 3, false)).toBe("3 agents can't start until this is fixed.");
-  expect(templateUsageLine(1, 1, false)).toBe("1 agent can't start until this is fixed.");
+test("the template tab's copy (spec §12.5)", () => {
   expect(fileHasEdits("settings.json")).toBe(
     "settings.json has unsaved edits. Save or discard them first.",
   );

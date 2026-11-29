@@ -77,6 +77,7 @@ test("the template's form keeps Runtime and Model, whose unset item is Claude Co
     "Skills",
     "MCP servers",
     "Environment and secrets",
+    "Behavior",
   ]);
   expect(screen.getByRole("combobox", { name: "Model" })).toHaveTextContent("Claude Code default");
   expect(screen.queryByText("Run settings")).toBeNull();

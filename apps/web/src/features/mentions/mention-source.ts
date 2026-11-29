@@ -54,7 +54,6 @@ const toItem = (p: PrincipalItem): CompletionItem => ({
     ? {
         avatar: {
           agentRef: p.ref,
-          template: p.avatar.template,
           avatarVersion: p.avatar.avatarVersion,
           color: p.avatar.color,
         },

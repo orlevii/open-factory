@@ -505,7 +505,6 @@ function ChatStrip({ agentRef }: { agentRef: string }) {
         <>
           <AgentAvatar
             agentRef={agent.ref}
-            template={agent.template}
             avatarVersion={agent.avatarVersion}
             color={agent.color}
             size={20}

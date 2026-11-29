@@ -27,10 +27,11 @@ export const FORM_MSG = {
   enterMessage: "Enter a message.",
   enterDisplayName: "Enter a display name.",
   chooseTemplate: "Choose a template.",
-  chooseTemplateFirst: "Choose a template first",
   enterHandle: "Enter a handle.",
   handleTaken: "Another agent or person has this handle",
-  chooseCredential: "Choose a credential.",
+  pickCredential: "Pick a credential.",
+  /** Spec §13.1: no factory default and several credentials, none picked. */
+  noCredential: "Set a default credential in Settings → Factory, or pick one.",
   chooseManager: "Choose a manager.",
   taskKeys: "Use task keys, like T-41.",
   dependsSelf: "A task can't depend on itself.",

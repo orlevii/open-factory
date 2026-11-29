@@ -9,7 +9,7 @@ import {
   toolUseIdOf,
 } from "../server.ts";
 
-export type SpawnArgs = { template: string; suffix?: string; description: string; prompt: string };
+export type SpawnArgs = { profile: string; suffix?: string; description: string; prompt: string };
 export type SpawnResult =
   | {
       ok: true;
@@ -22,21 +22,27 @@ export type SpawnResult =
       warnings?: string[];
     }
   | { ok: false; message: string };
-/** What a spawner is told about one template it may spawn. */
-export type SpawnableTemplate = { name: string; description: string; skills: string[] };
+/**
+ * What a spawner is told about one profile it may spawn. `skills` is already the union of the Library skills it lists
+ * and the ones bundled in its `skills/` folder (`ProfileIndex.spawnable`).
+ */
+export type SpawnableProfile = { name: string; description: string; skills: string[] };
 
 /**
- * The "Your templates:" block of `spawn_agent`'s description: one line per allowed template. A description's whitespace
- * collapses to single spaces, so it can't break out of its line or pose as another entry.
+ * The "Your profiles:" block of `spawn_agent`'s description (spec §9): one line per allowed profile, sorted by name,
+ * `- <name>: <description>.[ Skills: a, b]` with the skills sorted. A description's whitespace collapses to single
+ * spaces, so a hand-edited one can't break out of its line or pose as another entry.
  */
-export function spawnTemplatesBlock(templates: SpawnableTemplate[]): string {
-  const lines = templates.map((t) => {
-    const description = t.description.replace(/\s+/g, " ").trim() || "(no description)";
-    if (!t.skills.length) return `- ${t.name}: ${description}`;
-    const end = /[.!?]$/.test(description) ? "" : ".";
-    return `- ${t.name}: ${description}${end} Skills: ${t.skills.join(", ")}`;
-  });
-  return ["Your templates:", ...lines].join("\n");
+export function spawnProfilesBlock(profiles: SpawnableProfile[]): string {
+  const lines = [...profiles]
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+    .map((p) => {
+      const description = p.description.replace(/\s+/g, " ").trim();
+      const end = /[.!?]$/.test(description) ? "" : ".";
+      const skills = p.skills.length ? ` Skills: ${[...p.skills].sort().join(", ")}` : "";
+      return `- ${p.name}: ${description}${end}${skills}`;
+    });
+  return ["Your profiles:", ...lines].join("\n");
 }
 
 export interface SpawnPort {
@@ -44,22 +50,22 @@ export interface SpawnPort {
 }
 
 /**
- * `spawn_agent` (spec §7.1). Registered only for a caller that `maySpawn`; the template enum is its allowlist, and the
- * description lists each allowed template's description and skills.
+ * `spawn_agent` (spec §7.1, §9). Registered only for a caller that `maySpawn`; the profile enum is its allowlist (its
+ * `may_spawn` ∩ the valid profiles), and the description lists each allowed profile's description and skills.
  */
 export function spawnAgentTool(d: {
   spawn: SpawnPort;
-  templates: [SpawnableTemplate, ...SpawnableTemplate[]];
+  profiles: [SpawnableProfile, ...SpawnableProfile[]];
 }): ToolRegistration {
-  const names = d.templates.map((t) => t.name) as [string, ...string[]];
+  const names = d.profiles.map((p) => p.name) as [string, ...string[]];
   return {
     register(server: McpServer) {
       server.registerTool(
         "spawn_agent",
         {
           description:
-            "Spawn a fresh agent from one of your templates for one phase of work. Returns at once: the agent reports to you, its text reaches you as updates, and you can message it. Its first message is your prompt, so make the brief complete and name, by mention, the collaborators it will work with.\n\n" +
-            spawnTemplatesBlock(d.templates),
+            "Spawn a fresh agent from one of your profiles for one phase of work. Returns at once: the agent reports to you, its text reaches you as updates, and you can message it. Its first message is your prompt, so make the brief complete and name, by mention, the collaborators it will work with.\n\n" +
+            spawnProfilesBlock(d.profiles),
           inputSchema: spawnAgentToolSchema(names),
         },
         async (args: SpawnArgs, tctx: ToolContext) => {

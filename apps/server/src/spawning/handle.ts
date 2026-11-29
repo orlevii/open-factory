@@ -5,22 +5,23 @@ const MAX = 40;
 export const randomSuffix = () =>
   Array.from({ length: 4 }, () => String.fromCharCode(97 + randomInt(26))).join("");
 
+/** A spawned agent's handle, `<profile>-<suffix>`: the suffix given, else 4 random letters. */
 export function spawnHandle(
-  template: string,
+  profile: string,
   suffix: string | undefined,
   random: () => string = randomSuffix,
 ): { ok: true; handle: string; explicit: boolean } | { ok: false; message: string } {
   if (suffix?.endsWith("-")) return { ok: false, message: "A suffix can't end with a hyphen." };
   if (suffix === undefined) {
-    if (template.length + 2 > MAX)
-      return { ok: false, message: `Template ${template}'s name is too long to spawn from.` };
-    if (template.length + 5 > MAX)
+    if (profile.length + 2 > MAX)
+      return { ok: false, message: `Profile ${profile}'s name is too long to spawn from.` };
+    if (profile.length + 5 > MAX)
       return {
         ok: false,
-        message: `Template ${template}'s name is too long for a 4-character suffix; pass a shorter suffix.`,
+        message: `Profile ${profile}'s name is too long for a 4-character suffix; pass a shorter suffix.`,
       };
   }
-  const handle = `${template}-${suffix ?? random()}`;
+  const handle = `${profile}-${suffix ?? random()}`;
   if (handle.length > MAX)
     return {
       ok: false,

@@ -36,10 +36,10 @@ beforeEach(() => {
   now = Date.now();
 });
 
-const writeTemplate = (home: string, name: string, y: string) => {
-  const d = path.join(home, "templates", name);
+const writeProfile = (home: string, name: string, y: string) => {
+  const d = path.join(home, "profiles", name);
   mkdirSync(d, { recursive: true });
-  writeFileSync(path.join(d, "template.yaml"), y);
+  writeFileSync(path.join(d, "profile.yaml"), y);
   writeFileSync(path.join(d, "AGENTS.md"), `# ${name}\n`);
 };
 
@@ -56,7 +56,7 @@ async function setup() {
   const driver = new FakeDriver();
   t = await makeTestApp({ harnessDriver: driver });
   const app = t;
-  writeTemplate(app.factoryHome, "dev", "name: dev\ndisplay_name: Dev\nruntime: local\n");
+  writeProfile(app.factoryHome, "dev", "display_name: Dev\ndescription: Builds.\nruntime: local\n");
   const lead = await app.seedAgent({ handle: "lead", yaml: { may_spawn: ["dev"] } });
   // I2 §6.2: spawning follows the spawner's running process.
   await asRunning(app.app, lead);
@@ -80,7 +80,7 @@ async function setup() {
   async function spawnIdle(suffix: string): Promise<Child> {
     const r = await app.app.spawner.spawn(
       lead.id,
-      { template: "dev", description: "Does the work", prompt: "Do it", suffix },
+      { profile: "dev", description: "Does the work", prompt: "Do it", suffix },
       null,
     );
     if (!r.ok) throw new Error(r.message);

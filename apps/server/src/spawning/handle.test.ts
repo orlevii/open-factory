@@ -3,7 +3,7 @@ import { spawnHandle } from "./handle.ts";
 
 const r = () => "abcd";
 test.each([
-  ["tech-lead", undefined, { ok: true, handle: "tech-lead-abcd", explicit: false }],
+  ["designer", undefined, { ok: true, handle: "designer-abcd", explicit: false }],
   ["tech-lead", "issue17", { ok: true, handle: "tech-lead-issue17", explicit: true }],
   ["tech-lead", "x-", { ok: false, message: "A suffix can't end with a hyphen." }],
   [
@@ -19,14 +19,14 @@ test.each([
     undefined,
     {
       ok: false,
-      message: `Template ${"t".repeat(36)}'s name is too long for a 4-character suffix; pass a shorter suffix.`,
+      message: `Profile ${"t".repeat(36)}'s name is too long for a 4-character suffix; pass a shorter suffix.`,
     },
   ],
   [
     "t".repeat(39),
     undefined,
-    { ok: false, message: `Template ${"t".repeat(39)}'s name is too long to spawn from.` },
+    { ok: false, message: `Profile ${"t".repeat(39)}'s name is too long to spawn from.` },
   ],
-])("%s + %s", (template, suffix, want) => {
-  expect(spawnHandle(template, suffix, r)).toEqual(want);
+])("%s + %s", (profile, suffix, want) => {
+  expect(spawnHandle(profile, suffix, r)).toEqual(want);
 });

@@ -45,17 +45,17 @@ import {
 } from "./inherit.ts";
 import { maySpawn } from "./may-spawn.ts";
 
-type Template = Awaited<ReturnType<ProfileIndex["loadValid"]>>;
+type Profile = Awaited<ReturnType<ProfileIndex["loadValid"]>>;
 /**
- * What a spawn copies (spec §8.1): the template's files, with agent.yaml lacking `projects` and `credential` (both
+ * What a spawn copies (spec §8.1): the profile's files, with agent.yaml lacking `projects` and `credential` (both
  * follow the spawner live, spec §9), and the child as the inheritance rule judges it.
  */
 type Copy = {
-  template: string;
-  tpl: Template;
+  profileName: string;
+  profile: Profile;
   copy: ProfileCopy;
   files: Partial<Record<AgentConfigFile, string>>;
-  /** The copy's agent.yaml, with the template's projects: a dropped note names the ones the spawner lacks. */
+  /** The copy's agent.yaml as parsed (a profile lists no projects). */
   child: ChildConfig;
   childDeny: DenyRules;
 };
@@ -64,6 +64,9 @@ type Refused = { ok: false; message: string };
 
 const SHUTTING_DOWN = "The factory is shutting down; spawn again after it restarts.";
 const CANT_SPAWN = "You can't spawn agents.";
+const cantSpawn = (profile: string) => `You can't spawn profile ${profile}.`;
+const missingOrInvalid = (profile: string) =>
+  `Profile ${profile} is missing or invalid; ask your manager to fix it.`;
 const fail = (message: string): Refused => ({ ok: false, message });
 const taken = (handle: string) => fail(`@${handle} is taken; pick another suffix or leave it out.`);
 /** I2 §6.2: spawning follows the running process's config; a tool call always has one, so this is a guard. */
@@ -72,7 +75,7 @@ const notRunning = (handle: string) => fail(`@${handle} isn't running.`);
 /**
  * `spawn_agent` (S7 §5.2): pre-checks without a lock, materialize outside any lock, then one locked transaction that
  * re-checks everything and writes the child, its brief, its `spawned` event and the peer rows. The child's `config/` is a
- * template copy without `projects` or `credential`, which it takes from its spawner at each start. A spawned agent
+ * profile copy without `projects` or `credential`, which it takes from its spawner at each start. A spawned agent
  * never holds anything its spawner lacks (§6, `inheritFrom`).
  */
 export class SpawnService {
@@ -82,10 +85,10 @@ export class SpawnService {
     private readonly d: {
       db: Db;
       store: EventStore;
-      templates: ProfileIndex;
+      profiles: ProfileIndex;
       workspace: Workspace;
       configs: Pick<AgentConfigStore, "create" | "discard" | "parse">;
-      /** The factory default runtime: a template that names none runs on it (spec §7.1). */
+      /** The factory default runtime: a profile that names none runs on it (spec §7.1). */
       defaultRuntime: () => "docker" | "local";
       router: Pick<Router, "persistPeerEvents" | "handOffRows" | "handOffBrief">;
       runtimes: Pick<AgentRuntimes, "startedOf">;
@@ -112,8 +115,7 @@ export class SpawnService {
     const started = this.d.runtimes.startedOf(caller.id);
     if (!started) return notRunning(caller.handle);
     if (!maySpawn(caller, started.config)) return fail(CANT_SPAWN);
-    if (!started.config.maySpawn.includes(args.template))
-      return fail(`You can't spawn template ${args.template}.`);
+    if (!started.config.maySpawn.includes(args.profile)) return fail(cantSpawn(args.profile));
     let current: Effective;
     try {
       current = await this.d.resolver.effective(caller);
@@ -141,14 +143,13 @@ export class SpawnService {
       if (e instanceof UnknownMentionsError) return fail(e.message);
       throw e;
     }
-    const copy = await this.copyOf(args.template);
-    if (!copy)
-      return fail(`Template ${args.template} is missing or invalid; ask your manager to fix it.`);
+    const copy = await this.copyOf(args.profile);
+    if (!copy) return fail(missingOrInvalid(args.profile));
     // Pre-checks without a lock (spec §5.2 step 2): nothing is materialized for a refused spawn.
     const pre = await this.check(started, current, copy, this.d.db);
     if (!pre.ok) return pre;
     for (let attempt = 0; attempt < (args.suffix !== undefined ? 1 : 5); attempt++) {
-      const named = spawnHandle(args.template, args.suffix, this.d.random);
+      const named = spawnHandle(args.profile, args.suffix, this.d.random);
       if (!named.ok) return fail(named.message);
       if ((await principalsByHandles(this.d.db, [named.handle])).size) {
         if (named.explicit) return taken(named.handle);
@@ -176,19 +177,19 @@ export class SpawnService {
       }
       return done.ok && warnings.length ? { ...done, warnings } : done;
     }
-    return fail(`Couldn't find a free name for ${args.template}-xxxx; pass a suffix.`);
+    return fail(`Couldn't find a free name for ${args.profile}-xxxx; pass a suffix.`);
   }
 
   /**
-   * The copy a spawn of `template` writes, or null when the template is missing, invalid or can't be copied. The
-   * child's runtime is the template's, else the factory default (spec §7.1), fixed from here on.
+   * The copy a spawn of `name` writes, or null when the profile is missing, invalid or can't be copied. The child's
+   * runtime is the profile's, else the factory default (spec §7.1), fixed from here on.
    */
-  private async copyOf(template: string): Promise<Copy | null> {
+  private async copyOf(name: string): Promise<Copy | null> {
     try {
-      const tpl = await this.d.templates.loadValid(template);
-      const runtime = resolveProfileRuntime(tpl.tplYaml.runtime, this.d.defaultRuntime());
+      const profile = await this.d.profiles.loadValid(name);
+      const runtime = resolveProfileRuntime(profile.doc.yaml.runtime, this.d.defaultRuntime());
       if (!runtime) return null;
-      const copy = await readProfileCopy(tpl, template, this.d.templates.dir);
+      const copy = await readProfileCopy(profile, name, this.d.profiles.dir);
       const files = copyFiles(
         copy,
         agentYamlText(copy.profileYaml, { runtime }, ["projects", "credential"]),
@@ -201,15 +202,15 @@ export class SpawnService {
       );
       if ("issues" in parsed) return null;
       return {
-        template,
-        tpl,
+        profileName: name,
+        profile,
         copy,
         files: Object.fromEntries(Object.entries(files).filter(([, c]) => c !== null)),
-        child: { ...parsed.yaml, projects: tpl.config.projects },
+        child: parsed.yaml,
         childDeny: readDenyRules(parsed.doc.settings),
       };
     } catch (err) {
-      this.d.log.warn({ err, template }, "reading a template for a spawn failed");
+      this.d.log.warn({ err, profile: name }, "reading a profile for a spawn failed");
       return null;
     }
   }
@@ -234,7 +235,7 @@ export class SpawnService {
       copy.child,
       copy.childDeny,
       { localRuntimeAllowed: this.d.config.allowLocalRuntime },
-      `Template ${copy.template}`,
+      `Profile ${copy.profileName}`,
     );
     if (!inherited.ok) return fail(inherited.refusal);
     return { ok: true, inherited };
@@ -260,11 +261,12 @@ export class SpawnService {
       await workspace.lock.run(ref, async () => {
         await configs.create(ref, copy.files, copy.copy.skillsFrom, copy.copy.avatar);
         made.config = true;
-        await workspace.seedWorkspace(ref, copy.tpl, {
+        await workspace.seedWorkspace(ref, copy.profile, {
           handle,
-          displayName: displayName(copy, handle),
+          // Spec §5.2: a profile's display name labels the profile, not each agent made from it.
+          displayName: handle,
           description,
-          config: copy.tpl.config,
+          config: copy.profile.config,
           manager: {
             kind: "agent",
             ref: spawner.ref,
@@ -325,8 +327,8 @@ export class SpawnService {
         const started = this.d.runtimes.startedOf(spawner.id);
         if (!started) return notRunning(caller.handle);
         if (!maySpawn(spawner, started.config)) return fail(CANT_SPAWN);
-        if (!started.config.maySpawn.includes(copy.template))
-          return fail(`You can't spawn template ${copy.template}.`);
+        if (!started.config.maySpawn.includes(copy.profileName))
+          return fail(cantSpawn(copy.profileName));
         // `current` was resolved before materialize (a disk read, kept out of this transaction). A config save in
         // between can make the dropped note look one edit old, but that is never unsafe: nothing about the spawner is
         // stored, and the child's own start re-derives everything from its spawner (`deriveInheritance`, the stricter
@@ -344,7 +346,7 @@ export class SpawnService {
           .insert(schema.agents)
           .values({
             id,
-            displayName: displayName(copy, handle),
+            displayName: handle,
             description,
             kind: "ephemeral",
             reportsTo: spawner.id,
@@ -371,7 +373,7 @@ export class SpawnService {
           {
             type: "spawned",
             by: await mentionOfPrincipal(tx, spawner.id),
-            template: copy.template,
+            template: copy.profileName,
           },
           tx,
         );
@@ -428,6 +430,3 @@ export class SpawnService {
     }
   }
 }
-
-const displayName = (copy: Copy, handle: string) =>
-  `${copy.tpl.config.displayName} · ${handle.slice(copy.template.length + 1)}`;

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@open-factory/db";
@@ -25,10 +25,10 @@ afterEach(async () => {
   t = undefined;
 });
 
-const writeTemplate = (home: string, name: string, y: string) => {
-  const d = path.join(home, "templates", name);
+const writeProfile = (home: string, name: string, y: string) => {
+  const d = path.join(home, "profiles", name);
   mkdirSync(d, { recursive: true });
-  writeFileSync(path.join(d, "template.yaml"), y);
+  writeFileSync(path.join(d, "profile.yaml"), y);
   writeFileSync(path.join(d, "AGENTS.md"), `# ${name}\n`);
 };
 
@@ -61,12 +61,12 @@ async function setup() {
       .insert(schema.secrets)
       .values({ id, name, valueEnc: app.app.vault.seal("v", `secrets:${id}`) });
   }
-  writeTemplate(
+  writeProfile(
     app.factoryHome,
     "tech-lead",
-    "name: tech-lead\ndisplay_name: Tech Lead\nruntime: local\nprojects:\n  - app\n  - docs\nsecrets:\n  - GH_TOKEN\n  - NPM_TOKEN\n",
+    "display_name: Tech Lead\ndescription: Plans.\nruntime: local\nsecrets:\n  - GH_TOKEN\n  - NPM_TOKEN\n",
   );
-  writeTemplate(app.factoryHome, "dev", "name: dev\ndisplay_name: Dev\nruntime: local\n");
+  writeProfile(app.factoryHome, "dev", "display_name: Dev\ndescription: Builds.\nruntime: local\n");
   const lead = await app.seedAgent({ handle: "lead", yaml: LEAD });
   // I2 §6.2: spawning follows what the spawner's running process started with.
   await asRunning(app.app, lead);
@@ -88,8 +88,8 @@ function writeLead(app: T, lead: AgentRecord, yaml: Record<string, unknown>) {
 const childYaml = (app: T, ref: string) =>
   parse(readFileSync(path.join(agentConfigDir(app.factoryHome, ref), "agent.yaml"), "utf8"));
 
-const args = (o: Partial<{ template: string; suffix: string }> = {}) => ({
-  template: "tech-lead",
+const args = (o: Partial<{ profile: string; suffix: string }> = {}) => ({
+  profile: "tech-lead",
   description: "Plans the work",
   prompt: "Write a plan",
   ...o,
@@ -142,23 +142,24 @@ test("spawn: child row, a config copy without projects or credential, brief, spa
     ok: true,
     handle: "tech-lead-x1",
     status: "hibernated",
-    note: "Not passed on, because you don't hold them: secrets NPM_TOKEN; projects docs.",
+    note: "Not passed on, because you don't hold them: secrets NPM_TOKEN.",
   });
   const child = await agentRowOf(t.app, "tech-lead-x1");
   expect(r.ok && r.agentId).toBe(child?.id);
   expect(child).toMatchObject({
     kind: "ephemeral",
     reportsTo: lead.id,
-    displayName: "Tech Lead · x1",
+    // Spec §5.2: a profile's display name labels the profile; a spawned agent's is its handle.
+    displayName: "tech-lead-x1",
     description: "Plans the work",
   });
   if (!child) throw new Error("no child");
-  // The template copied, identity keys out; projects and credential follow the spawner live (spec §9).
+  // The profile copied, display_name and description out; projects and credential follow the spawner live (spec §9).
   expect(childYaml(t, child.ref)).toEqual({ runtime: "local", secrets: ["GH_TOKEN", "NPM_TOKEN"] });
   expect(
     readFileSync(path.join(agentConfigDir(t.factoryHome, child.ref), "AGENTS.md"), "utf8"),
   ).toBe("# tech-lead\n");
-  // Every project the spawner holds, including web, which the child's template doesn't list; its credential.
+  // Every project the spawner holds (a profile lists none); its credential.
   const leadNow = await t.app.resolver.effective(lead);
   expect((await t.app.resolver.effective(child, lead)).config).toMatchObject({
     projects: ["app", "web"],
@@ -182,12 +183,12 @@ test("spawn: child row, a config copy without projects or credential, brief, spa
   expect(await peerRowsTo(t, lead.id)).toEqual([]);
 });
 
-test("a template that names no runtime gives the child the factory default runtime, fixed in its copy", async () => {
+test("a profile that names no runtime gives the child the factory default runtime, fixed in its copy", async () => {
   const { t, lead } = await setup();
-  writeTemplate(t.factoryHome, "plain", "name: plain\ndisplay_name: Plain\n");
+  writeProfile(t.factoryHome, "plain", "description: Plain.\n");
   writeLead(t, lead, { ...LEAD, may_spawn: ["plain"] });
   await asRunning(t.app, lead);
-  const r = await t.app.spawner.spawn(lead.id, args({ template: "plain", suffix: "p" }), null);
+  const r = await t.app.spawner.spawn(lead.id, args({ profile: "plain", suffix: "p" }), null);
   if (!r.ok) throw new Error(r.message);
   const child = await agentRowOf(t.app, r.handle);
   expect(childYaml(t, child?.ref ?? "")).toEqual({
@@ -199,7 +200,7 @@ test("a successful spawn publishes principal_updated for the new agent, a refuse
   const { t, lead } = await setup();
   const seen: ServerMessage[] = [];
   t.app.bus.subscribeAll((m) => seen.push(m));
-  await t.app.spawner.spawn(lead.id, args({ template: "ghost", suffix: "no" }), null);
+  await t.app.spawner.spawn(lead.id, args({ profile: "ghost", suffix: "no" }), null);
   expect(seen.filter((m) => m.type === "principal_updated")).toEqual([]);
   await t.app.spawner.spawn(lead.id, args({ suffix: "p1" }), null);
   expect(seen.filter((m) => m.type === "principal_updated")).toEqual([
@@ -210,19 +211,26 @@ test("a successful spawn publishes principal_updated for the new agent, a refuse
   ]);
 });
 
-test("a random suffix is 4 letters and the display name carries it", async () => {
+test("a random suffix is 4 letters: the child's handle is <profile>-xxxx, and its display name is the handle", async () => {
   const { t, lead } = await setup();
-  const r = await t.app.spawner.spawn(lead.id, args({ template: "dev" }), null);
+  writeProfile(
+    t.factoryHome,
+    "designer",
+    "display_name: Designer\ndescription: Designs.\nruntime: local\n",
+  );
+  writeLead(t, lead, { ...LEAD, may_spawn: ["designer"] });
+  await asRunning(t.app, lead);
+  const r = await t.app.spawner.spawn(lead.id, args({ profile: "designer" }), null);
   if (!r.ok) throw new Error(r.message);
-  expect(r.handle).toMatch(/^dev-[a-z]{4}$/);
+  expect(r.handle).toMatch(/^designer-[a-z]{4}$/);
   expect(r.note).toBeUndefined();
   const child = await agentRowOf(t.app, r.handle);
-  expect(child?.displayName).toBe(`Dev · ${r.handle.slice(4)}`);
+  expect(child?.displayName).toBe(r.handle);
 });
 
-test("refusals spend nothing: template not allowed, taken explicit suffix, inheritance, shutdown", async () => {
+test("refusals spend nothing: profile not allowed, taken explicit suffix, inheritance, shutdown", async () => {
   const { t, lead } = await setup();
-  writeTemplate(t.factoryHome, "other", "name: other\ndisplay_name: Other\nruntime: local\n");
+  writeProfile(t.factoryHome, "other", "description: Other.\nruntime: local\n");
   await t.seedAgent({ handle: "tech-lead-taken" });
   const solo = await t.seedAgent({ handle: "solo" });
   const before = { folders: folders(t), agents: await agentCount(t) };
@@ -233,9 +241,9 @@ test("refusals spend nothing: template not allowed, taken explicit suffix, inher
   const spawn = (a: Parameters<typeof args>[0], id = lead.id) =>
     t.app.spawner.spawn(id, args(a), null);
 
-  expect(await spawn({ template: "other" })).toEqual({
+  expect(await spawn({ profile: "other" })).toEqual({
     ok: false,
-    message: "You can't spawn template other.",
+    message: "You can't spawn profile other.",
   });
   await unchanged();
   expect(await spawn({ suffix: "taken" })).toEqual({
@@ -267,7 +275,7 @@ test("refusals spend nothing: template not allowed, taken explicit suffix, inher
   expect(await spawn({})).toEqual({
     ok: false,
     message:
-      "Template tech-lead runs locally, outside the sandbox you run in, so you can't spawn it.",
+      "Profile tech-lead runs locally, outside the sandbox you run in, so you can't spawn it.",
   });
   writeLead(t, lead, LEAD);
   await unchanged();
@@ -304,14 +312,14 @@ test("a spawner is never refused for how many it spawned in an hour: a twenty-se
 
 test("an ephemeral caller can't spawn, whatever its agent.yaml says", async () => {
   const { t, lead } = await setup();
-  const r = await t.app.spawner.spawn(lead.id, args({ template: "dev", suffix: "s" }), null);
+  const r = await t.app.spawner.spawn(lead.id, args({ profile: "dev", suffix: "s" }), null);
   if (!r.ok) throw new Error(r.message);
   const child = await t.app.store.agentById(r.agentId);
   if (!child) throw new Error("no child");
   // Even running, with may_spawn hand-written into its copy.
   writeYaml(t, child, "runtime: local\nmay_spawn: [dev]\n");
   await asRunning(t.app, child);
-  expect(await t.app.spawner.spawn(r.agentId, args({ template: "dev" }), null)).toEqual({
+  expect(await t.app.spawner.spawn(r.agentId, args({ profile: "dev" }), null)).toEqual({
     ok: false,
     message: "You can't spawn agents.",
   });
@@ -366,7 +374,7 @@ test("a spawn racing an archive of its spawner: the archive refuses or the spawn
   vi.restoreAllMocks();
   const lead2 = await t.seedAgent({ handle: "lead2", yaml: { may_spawn: ["dev"] } });
   await asRunning(t.app, lead2);
-  const r = await t.app.spawner.spawn(lead2.id, args({ template: "dev", suffix: "k" }), null);
+  const r = await t.app.spawner.spawn(lead2.id, args({ profile: "dev", suffix: "k" }), null);
   expect(r.ok).toBe(true);
   await expect(
     t.app.agents.archive(await t.refOf("lead2"), { kind: "human", ref: "k7x2m9qd", handle: "or" }),
@@ -473,13 +481,19 @@ test("a refusal under the lock leaves no principal behind", async () => {
   expect((await principalsByHandles(t.db, ["tech-lead-orph"])).size).toBe(0);
 });
 
-test("a template that is missing or invalid on disk is refused before anything is made", async () => {
+test("Review Focus 4: a profile that turned invalid or went missing after the spawner started is refused before anything is made", async () => {
   const { t, lead } = await setup();
-  writeTemplate(t.factoryHome, "dev", "name: dev\nruntime: nonsense\n");
   const before = folders(t);
-  expect(await t.app.spawner.spawn(lead.id, args({ template: "dev" }), null)).toEqual({
+  // A leftover template key makes the profile invalid (Review Focus 1).
+  writeProfile(t.factoryHome, "dev", "name: dev\ndescription: Builds.\nruntime: local\n");
+  expect(await t.app.spawner.spawn(lead.id, args({ profile: "dev" }), null)).toEqual({
     ok: false,
-    message: "Template dev is missing or invalid; ask your manager to fix it.",
+    message: "Profile dev is missing or invalid; ask your manager to fix it.",
+  });
+  rmSync(path.join(t.factoryHome, "profiles", "tech-lead"), { recursive: true });
+  expect(await t.app.spawner.spawn(lead.id, args({ suffix: "gone" }), null)).toEqual({
+    ok: false,
+    message: "Profile tech-lead is missing or invalid; ask your manager to fix it.",
   });
   expect(folders(t)).toEqual(before);
 });
@@ -502,14 +516,12 @@ test("I2 §6.2: the allowlist is started's; secrets are the stricter of started 
   const r = await t.app.spawner.spawn(lead.id, args({ suffix: "s1" }), null);
   if (!r.ok) throw new Error(r.message);
   // tech-lead lists GH_TOKEN and NPM_TOKEN; the spawner now holds neither (current ∩ started).
-  expect(r.note).toBe(
-    "Not passed on, because you don't hold them: secrets GH_TOKEN, NPM_TOKEN; projects docs.",
-  );
+  expect(r.note).toBe("Not passed on, because you don't hold them: secrets GH_TOKEN, NPM_TOKEN.");
   // Once the process restarts on the new config, tech-lead is no longer allowed.
   await asRunning(t.app, lead);
   expect(await t.app.spawner.spawn(lead.id, args({ suffix: "s2" }), null)).toEqual({
     ok: false,
-    message: "You can't spawn template tech-lead.",
+    message: "You can't spawn profile tech-lead.",
   });
 });
 
@@ -517,10 +529,10 @@ test("a caller with a manager is told to ask its manager", async () => {
   const { t, lead } = await setup();
   const boss = await t.seedAgent({ handle: "boss" });
   await t.sql`update agents set reports_to = ${boss.id} where id = ${lead.id}`;
-  writeTemplate(t.factoryHome, "dev", "name: dev\nruntime: nonsense\n");
-  expect(await t.app.spawner.spawn(lead.id, args({ template: "dev" }), null)).toEqual({
+  writeProfile(t.factoryHome, "dev", "description: Builds.\nruntime: nonsense\n");
+  expect(await t.app.spawner.spawn(lead.id, args({ profile: "dev" }), null)).toEqual({
     ok: false,
-    message: "Template dev is missing or invalid; ask your manager to fix it.",
+    message: "Profile dev is missing or invalid; ask your manager to fix it.",
   });
   writeYaml(t, lead, "runtime: [local\n");
   expect(await t.app.spawner.spawn(lead.id, args(), null)).toEqual({
@@ -533,7 +545,7 @@ function serviceDeps(app: T): ConstructorParameters<typeof SpawnService>[0] {
   return {
     db: app.db,
     store: app.app.store,
-    templates: app.app.templates,
+    profiles: app.app.profiles,
     workspace: app.app.workspace,
     configs: new AgentConfigStore({ factoryHome: app.factoryHome, lock: app.app.workspaceLock }),
     defaultRuntime: () => app.app.factorySettings.get().defaultRuntime,

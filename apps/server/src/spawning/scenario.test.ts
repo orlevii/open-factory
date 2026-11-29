@@ -27,13 +27,10 @@ afterEach(async () => {
 
 /** An envelope sender is a mention; the scenario reads its handle. */
 const handleOf = (from: string) => from.replace(/^<@[0-9a-z]{8}\|(.+)>$/, "@$1");
-const writeTemplate = (home: string, name: string, extra = "") => {
-  const d = path.join(home, "templates", name);
+const writeProfile = (home: string, name: string) => {
+  const d = path.join(home, "profiles", name);
   mkdirSync(d, { recursive: true });
-  writeFileSync(
-    path.join(d, "template.yaml"),
-    `name: ${name}\ndisplay_name: ${name}\nruntime: local\nprojects:\n  - app\n${extra}`,
-  );
+  writeFileSync(path.join(d, "profile.yaml"), `description: The ${name}.\nruntime: local\n`);
   writeFileSync(path.join(d, "AGENTS.md"), `# ${name}\n`);
 };
 const git = (cwd: string, ...args: string[]) =>
@@ -63,8 +60,8 @@ test("S7 scenario: a lead spawns a pair, they collaborate, it terminates them an
   await h.app.projects.create({ name: "app", hostPath: repo });
 
   for (const n of ["lead", "tech-lead", "proxy-reviewer", "developer"])
-    writeTemplate(h.factoryHome, n);
-  await h.app.templates.scan();
+    writeProfile(h.factoryHome, n);
+  await h.app.profiles.scan();
   const credentialId = randomUUID();
   await h.db.insert(schema.credentials).values({
     id: credentialId,
@@ -74,12 +71,13 @@ test("S7 scenario: a lead spawns a pair, they collaborate, it terminates them an
   });
   await h.app.agents.create(
     {
-      template: "lead",
+      profile: "lead",
       handle: "lead",
       displayName: "Lead",
       description: "",
       reportsTo: "or",
       credential: "scn-cred",
+      projects: ["app"],
       maySpawn: ["tech-lead", "proxy-reviewer", "developer"],
     },
     { kind: "human", ref: "k7x2m9qd", handle: "or" },
@@ -138,13 +136,13 @@ test("S7 scenario: a lead spawns a pair, they collaborate, it terminates them an
   open(leadProc, "sess-lead");
 
   const tl = await call("lead", "spawn_agent", {
-    template: "tech-lead",
+    profile: "tech-lead",
     suffix: "t1",
     description: "Plans the work",
     prompt: "Plan the change and agree it with @proxy-reviewer-r1.",
   });
   const rv = await call("lead", "spawn_agent", {
-    template: "proxy-reviewer",
+    profile: "proxy-reviewer",
     suffix: "r1",
     description: "Reviews the plan",
     prompt: "Review @tech-lead-t1's plan.",
@@ -224,7 +222,7 @@ test("S7 scenario: a lead spawns a pair, they collaborate, it terminates them an
     expect(procOf(handle).stopped).toBe(true);
   }
   const dev = await call("lead", "spawn_agent", {
-    template: "developer",
+    profile: "developer",
     suffix: "d1",
     description: "Implements the plan",
     prompt: "Implement plan.md",

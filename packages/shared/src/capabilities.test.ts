@@ -1,5 +1,11 @@
-import { describe, expect, it } from "vitest";
-import { capabilityChanges, type Layer, resolveCapabilities } from "./capabilities.ts";
+import { describe, expect, it, test } from "vitest";
+import {
+  capabilityChanges,
+  capabilityView,
+  capabilityViewSchema,
+  type Layer,
+  resolveCapabilities,
+} from "./capabilities.ts";
 
 const layer = (source: Layer["source"], p: Partial<Layer> = {}): Layer => ({
   source,
@@ -143,4 +149,59 @@ describe("capabilityChanges", () => {
     const b = kit("b", { projects: ["p"] });
     expect(capabilityChanges(resolveCapabilities([a]), resolveCapabilities([a, b]))).toEqual([]);
   });
+});
+
+test("capabilityView: secrets by key and display name (missing marked), MCP summarised with env names only, no skill dirs", () => {
+  const caps = resolveCapabilities([
+    {
+      source: { kind: "kit", name: "github" },
+      env: {},
+      secrets: { GH_TOKEN: "personal-token" },
+      mcpServers: { gh: { command: "gh-mcp", args: ["serve"], env: { TOKEN: "LITERAL-VALUE" } } },
+      skills: [{ name: "rel", kind: "bundled", dir: "/host/kits/github/skills/rel" }],
+      projects: ["app"],
+    },
+    {
+      source: { kind: "own" },
+      env: { GH_TOKEN: "plain" },
+      secrets: { NOPE: "no-such-key" },
+      mcpServers: {},
+      skills: [],
+      projects: [],
+    },
+  ]);
+  const v = capabilityView(
+    caps,
+    [{ name: "github", source: { kind: "kit", name: "github" } }],
+    new Map([["personal-token", "Personal"]]),
+  );
+  expect(v.env).toEqual([
+    {
+      key: "GH_TOKEN",
+      value: { kind: "literal", value: "plain" },
+      source: { kind: "own" },
+      overridden: [
+        {
+          source: { kind: "kit", name: "github" },
+          value: { kind: "secret", key: "personal-token", displayName: "Personal" },
+        },
+      ],
+    },
+    {
+      key: "NOPE",
+      value: { kind: "secret", key: "no-such-key", displayName: null },
+      source: { kind: "own" },
+      overridden: [],
+      missing: "secret",
+    },
+  ]);
+  expect(v.mcpServers[0]?.value).toEqual({
+    command: "gh-mcp",
+    args: ["serve"],
+    envNames: ["TOKEN"],
+  });
+  expect(v.skills[0]?.value).toEqual({ kind: "bundled" });
+  expect(JSON.stringify(v)).not.toContain("LITERAL-VALUE");
+  expect(JSON.stringify(v)).not.toContain("/host/");
+  expect(capabilityViewSchema.parse(v)).toEqual(v);
 });

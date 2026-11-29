@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { canonicalJson } from "./config-merge.ts";
 
 export type LayerSource = { kind: "default" } | { kind: "kit"; name: string } | { kind: "own" };
@@ -111,4 +112,112 @@ export function capabilityChanges(before: Capabilities, after: Capabilities): st
     ...changed(before.projects, after.projects, canonicalJson),
   ]);
   return [...names].sort();
+}
+
+// ---------- The effective view (spec §7.2, §13.3): what Configure and the profile page render ----------
+
+const layerSourceSchema = z.union([
+  z.object({ kind: z.literal("default") }),
+  z.object({ kind: z.literal("kit"), name: z.string() }),
+  z.object({ kind: z.literal("own") }),
+]);
+
+/**
+ * An env entry's value as shown: a literal as the config view shows it, or a secret by key and display name (null when
+ * the vault has no such key), NEVER its value.
+ */
+export const envViewValueSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("literal"), value: z.string() }),
+  z.object({ kind: z.literal("secret"), key: z.string(), displayName: z.string().nullable() }),
+]);
+export type EnvViewValue = z.infer<typeof envViewValueSchema>;
+
+/** An MCP server entry summarised: what it runs (`command` and `args`) or where it connects (`url`); no env values. */
+export const mcpViewValueSchema = z.object({
+  type: z.string().optional(),
+  command: z.string().optional(),
+  args: z.array(z.string()).optional(),
+  url: z.string().optional(),
+  /** The env NAMES the entry sets, sorted. */
+  envNames: z.array(z.string()),
+});
+export type McpViewValue = z.infer<typeof mcpViewValueSchema>;
+
+const viewEntrySchema = <V extends z.ZodType>(value: V) =>
+  z.object({
+    key: z.string(),
+    value,
+    source: layerSourceSchema,
+    /** Earlier layers' values for the same key, oldest first. */
+    overridden: z.array(z.object({ source: layerSourceSchema, value })),
+    /** A secret key the vault doesn't hold (env only): the start fails closed on it. */
+    missing: z.literal("secret").optional(),
+  });
+
+/**
+ * The effective capabilities with where each came from: the kits in layer order (`default` first; one that is missing
+ * or invalid is marked and contributes nothing), then per key the winner, its source and what it overrides.
+ */
+export const capabilityViewSchema = z.object({
+  kits: z.array(
+    z.object({
+      name: z.string(),
+      source: layerSourceSchema,
+      missing: z.literal("kit").optional(),
+    }),
+  ),
+  env: z.array(viewEntrySchema(envViewValueSchema)),
+  mcpServers: z.array(viewEntrySchema(mcpViewValueSchema)),
+  skills: z.array(viewEntrySchema(z.object({ kind: z.enum(["library", "bundled"]) }))),
+  projects: z.array(viewEntrySchema(z.literal(true))),
+});
+export type CapabilityView = z.infer<typeof capabilityViewSchema>;
+export type CapabilityViewKit = CapabilityView["kits"][number];
+
+const str = (v: unknown): v is string => typeof v === "string";
+
+/** An MCP entry as `mcpViewValueSchema` shows it. */
+export function mcpViewValue(entry: unknown): McpViewValue {
+  const e = (typeof entry === "object" && entry !== null ? entry : {}) as Record<string, unknown>;
+  const env = typeof e.env === "object" && e.env !== null ? Object.keys(e.env).sort() : [];
+  return {
+    ...(str(e.type) ? { type: e.type } : {}),
+    ...(str(e.command) ? { command: e.command } : {}),
+    ...(Array.isArray(e.args) ? { args: e.args.filter(str) } : {}),
+    ...(str(e.url) ? { url: e.url } : {}),
+    envNames: env,
+  };
+}
+
+/**
+ * The view of resolved capabilities. `secrets` is the vault's key -> display name; a secret key it lacks is shown with
+ * a null display name and `missing: "secret"`. Skill dirs (host paths) are left out.
+ */
+export function capabilityView(
+  caps: Capabilities,
+  kits: CapabilityViewKit[],
+  secrets: ReadonlyMap<string, string>,
+): CapabilityView {
+  const env = (v: EnvValue): EnvViewValue =>
+    v.kind === "literal"
+      ? { kind: "literal", value: v.value }
+      : { kind: "secret", key: v.key, displayName: secrets.get(v.key) ?? null };
+  const map = <V, W>(entries: Entry<V>[], f: (v: V) => W) =>
+    entries.map((e) => ({
+      key: e.key,
+      value: f(e.value),
+      source: e.source,
+      overridden: e.overridden.map((o) => ({ source: o.source, value: f(o.value) })),
+    }));
+  return {
+    kits,
+    env: map(caps.env, env).map((e) =>
+      e.value.kind === "secret" && e.value.displayName === null
+        ? { ...e, missing: "secret" as const }
+        : e,
+    ),
+    mcpServers: map(caps.mcpServers, mcpViewValue),
+    skills: map(caps.skills, (v) => ({ kind: v.kind })),
+    projects: map(caps.projects, () => true as const),
+  };
 }

@@ -67,6 +67,7 @@ import { claudeSignInRoutes } from "./routes/claude-sign-in.ts";
 import { credentialsRoutes } from "./routes/credentials.ts";
 import { hostRoutes } from "./routes/host.ts";
 import { inboxRoutes } from "./routes/inbox.ts";
+import { kitsRoutes } from "./routes/kits.ts";
 import { libraryRoutes } from "./routes/library.ts";
 import { loopHoldsRoutes } from "./routes/loop-holds.ts";
 import { meRoutes } from "./routes/me.ts";
@@ -676,6 +677,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   await app.register(secretsRoutes);
   await app.register(projectsRoutes);
   await app.register(profilesRoutes);
+  await app.register(kitsRoutes);
   await app.register(inboxRoutes);
   await app.register(setupRoutes, { db: deps.db });
   await app.register(loopHoldsRoutes, {

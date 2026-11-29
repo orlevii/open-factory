@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   type AgentYaml,
   type Capabilities,
+  type CapabilityViewKit,
   type ConfigDoc,
   canonicalJson,
   isReservedEnvName,
@@ -18,6 +19,31 @@ import type { AgentRecord } from "../principals/principal-store.ts";
 import type { AgentConfigStore } from "./config-store.ts";
 import { AgentStartError } from "./errors.ts";
 import type { RunDefaults } from "./run-settings.ts";
+
+/**
+ * The kit layers for a view (Configure, a profile's page): `names` in order, a missing or invalid kit marked
+ * `missing: "kit"` and skipped instead of thrown (Review Focus 3: Configure never crashes on one).
+ */
+export async function viewKitLayers(
+  kits: Pick<KitIndex, "layerOf">,
+  names: string[],
+): Promise<{ layers: Layer[]; kits: CapabilityViewKit[] }> {
+  const layers: Layer[] = [];
+  const out: CapabilityViewKit[] = [];
+  for (const name of names) {
+    const source =
+      name === "default" ? { kind: "default" as const } : { kind: "kit" as const, name };
+    try {
+      layers.push(await kits.layerOf(name));
+      out.push({ name, source });
+    } catch (err) {
+      if (!(err instanceof ApiError && (err.code === "kit_missing" || err.code === "kit_invalid")))
+        throw err;
+      out.push({ name, source, missing: "kit" });
+    }
+  }
+  return { layers, kits: out };
+}
 
 /** The agent's yaml with every run setting resolved (spec §7.1). */
 export type AgentRunConfig = AgentYaml & {
@@ -245,6 +271,33 @@ export class ConfigResolver {
       capabilities: resolveCapabilities(layers),
       droppedProjects,
     };
+  }
+
+  /**
+   * The capabilities Configure shows: the same layers as `effective` (a spawned agent's projects are its spawner's),
+   * but a missing or invalid kit is marked and skipped, and a spawner or credential that doesn't resolve doesn't fail
+   * it. Null only while the agent's files don't parse.
+   */
+  async viewOf(
+    agent: AgentRecord,
+    spawner?: AgentRecord,
+  ): Promise<{ kits: CapabilityViewKit[]; capabilities: Capabilities } | null> {
+    const parsed = await this.d.configs.parsed(agent.ref);
+    if ("issues" in parsed) return null;
+    let projects = parsed.yaml.projects;
+    const spawned = agent.kind === "ephemeral";
+    if (spawned) {
+      try {
+        projects = spawner ? effectiveProjects(await this.effective(spawner)) : [];
+      } catch (err) {
+        if (!(err instanceof AgentStartError)) throw err;
+        projects = [];
+      }
+    }
+    const { layers, kits } = await viewKitLayers(this.d.kits, ["default", ...parsed.yaml.kits]);
+    const own = await this.ownLayer(agent.ref, parsed.yaml, parsed.doc, projects);
+    const all = spawned ? [...layers.map((l) => ({ ...l, projects: [] })), own] : [...layers, own];
+    return { kits, capabilities: resolveCapabilities(all) };
   }
 
   /**

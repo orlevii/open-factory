@@ -3,6 +3,8 @@ import {
   type Actor,
   type AgentConfigFile,
   type AgentConfigResponse,
+  type CapabilityView,
+  capabilityView,
   describeChanges,
   type ProfileIssue,
   touchesLocalRuntime,
@@ -49,6 +51,14 @@ const VIEWER: Actor = { kind: "human", ref: "", handle: "" };
 const strs = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 
+/** The vault's secret keys with their display names (never values): what the effective view names secrets by. */
+export async function secretDisplayNames(db: Db): Promise<Map<string, string>> {
+  const rows = await db
+    .select({ key: schema.secrets.key, displayName: schema.secrets.displayName })
+    .from(schema.secrets);
+  return new Map(rows.map((r) => [r.key, r.displayName]));
+}
+
 /** What references in a config must name (spec §10.2 step 3): read fresh for every check, the kits rescanned. */
 export async function configRefs(
   db: Db,
@@ -80,7 +90,7 @@ export class ConfigService {
     private readonly d: {
       db: Db;
       store: Pick<AgentConfigStore, "read" | "write" | "parse" | "bundledSkills">;
-      resolver: Pick<ConfigResolver, "effective">;
+      resolver: Pick<ConfigResolver, "effective" | "viewOf">;
       lock: KeyedMutex;
       policy: Pick<PolicyInputs, "profileRuntimes">;
       /** Valid kits (references) and the local-runtime rule for an agent adding a kit (Or §18a item 3). */
@@ -143,6 +153,7 @@ export class ConfigService {
           effective: null,
           ...(await this.status(row, null)),
           bundledSkills,
+          capabilities: null,
         },
         secrets: {},
       };
@@ -176,8 +187,18 @@ export class ConfigService {
         : null,
       ...(await this.status(row, current)),
       bundledSkills,
+      capabilities: await this.view(row),
     };
     return { config, secrets: current?.config.secrets ?? {} };
+  }
+
+  /**
+   * The effective view with sources (spec §7.2, §13.3). Built apart from `effective`, so a missing or invalid kit is
+   * marked rather than failing it (Review Focus 3). Secrets by key and display name, never values.
+   */
+  private async view(row: AgentRecord): Promise<CapabilityView | null> {
+    const v = await this.d.resolver.viewOf(row, await this.spawnerOf(row));
+    return v ? capabilityView(v.capabilities, v.kits, await secretDisplayNames(this.d.db)) : null;
   }
 
   /**

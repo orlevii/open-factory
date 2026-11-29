@@ -25,6 +25,7 @@ import type { FastifyBaseLogger } from "fastify";
 import { stringify } from "yaml";
 import type { ConfigChanges } from "../agents/config-changes.ts";
 import type { ConfigReadModel } from "../agents/config-read-model.ts";
+import { CONFIG_STALE } from "../agents/config-store.ts";
 import { OrgRefusedError } from "../agents/errors.ts";
 import type { PolicyInputs } from "../agents/policy-inputs.ts";
 import { ApiError, FieldError } from "../errors.ts";
@@ -461,47 +462,98 @@ export class KitIndex {
     baseHash: string | null,
     actor: Actor,
   ): Promise<{ hash: string; issues: ProfileIssue[] }> {
-    const dir = this.folder(name);
     if (!(KIT_FILES as readonly string[]).includes(file)) throw notFound(name);
-    const write = () => this.writeFileLocked(name, dir, file, content, baseHash, actor);
-    const changes = this.changes?.();
-    return changes ? changes.kitSaved(name, actor, write) : this.locks.run(name, write);
+    const { hashes, issues } = await this.write(
+      name,
+      { [file]: { content, baseHash } },
+      actor,
+      (currentHash) =>
+        new ApiError(
+          409,
+          "changed_on_disk",
+          "Changed on disk since you opened it. Reload to see the changes.",
+          { currentHash },
+        ),
+    );
+    return { hash: hashes[file] as string, issues };
   }
 
-  /** `writeFile`'s body; the caller holds the kit's lock. */
-  private async writeFileLocked(
+  /**
+   * `PUT /api/kits/:name/files`: several files at once, all or none, like an agent's config PUT. Every base hash is
+   * checked first (any miss is the stale copy, 409 `config_stale`, and nothing is written), then the kit as it would be
+   * is validated as a whole (`writeFile`'s rule), and only then are the files written.
+   */
+  async writeFiles(
+    name: string,
+    files: Partial<Record<KitFile, { content: string; baseHash: string | null }>>,
+    actor: Actor,
+  ): Promise<{ issues: ProfileIssue[] }> {
+    const { issues } = await this.write(
+      name,
+      files,
+      actor,
+      () => new ApiError(409, "config_stale", CONFIG_STALE),
+    );
+    return { issues };
+  }
+
+  private async write(
+    name: string,
+    files: Partial<Record<KitFile, { content: string; baseHash: string | null }>>,
+    actor: Actor,
+    stale: (currentHash: string | null) => ApiError,
+  ): Promise<{ hashes: Partial<Record<KitFile, string>>; issues: ProfileIssue[] }> {
+    const dir = this.folder(name);
+    const entries = (
+      Object.entries(files) as [KitFile, { content: string; baseHash: string | null }][]
+    ).filter(([f]) => (KIT_FILES as readonly string[]).includes(f));
+    const run = () => this.writeLocked(name, dir, entries, actor, stale);
+    const changes = this.changes?.();
+    return changes ? changes.kitSaved(name, actor, run) : this.locks.run(name, run);
+  }
+
+  /** `write`'s body; the caller holds the kit's lock. */
+  private async writeLocked(
     name: string,
     dir: string,
-    file: KitFile,
-    content: string,
-    baseHash: string | null,
+    entries: [KitFile, { content: string; baseHash: string | null }][],
     actor: Actor,
-  ): Promise<{ hash: string; issues: ProfileIssue[] }> {
+    stale: (currentHash: string | null) => ApiError,
+  ): Promise<{ hashes: Partial<Record<KitFile, string>>; issues: ProfileIssue[] }> {
     const own = await lstat(dir).catch(() => undefined);
     if (!own) throw notFound(name);
-    const target = path.join(dir, file);
-    if (actor.kind === "agent") {
-      if (own.isSymbolicLink()) throw new OrgRefusedError(`${name} is a link; ask a human.`);
-      const st = await lstat(target).catch(() => undefined);
-      if (st && !st.isFile()) throw new OrgRefusedError(`${file} is a link; ask a human.`);
+    if (actor.kind === "agent" && own.isSymbolicLink())
+      throw new OrgRefusedError(`${name} is a link; ask a human.`);
+    for (const [file, { baseHash }] of entries) {
+      const target = path.join(dir, file);
+      const cur = await lstat(target).catch(() => undefined);
+      if (actor.kind === "agent" && cur && !cur.isFile())
+        throw new OrgRefusedError(`${file} is a link; ask a human.`);
+      const current = cur?.isFile() ? await readNoFollow(target) : null;
+      const currentHash = current ? fileHash(current) : null;
+      if (currentHash !== baseHash) throw stale(currentHash);
     }
-    const cur = await lstat(target).catch(() => undefined);
-    const current = cur?.isFile() ? await readNoFollow(target) : null;
-    const currentHash = current ? fileHash(current) : null;
-    if (currentHash !== baseHash)
-      throw new ApiError(
-        409,
-        "changed_on_disk",
-        "Changed on disk since you opened it. Reload to see the changes.",
-        { currentHash },
-      );
     await this.refuseLocal(name, actor);
-    await this.refuseCaused(dir, name, actor, { [file]: content });
-    const tmp = `${target}.${randomBytes(4).toString("hex")}.tmp`;
-    await writeFile(tmp, content);
-    await rename(tmp, target);
+    const overrides: KitOverrides = Object.fromEntries(entries.map(([f, c]) => [f, c.content]));
+    await this.refuseCaused(dir, name, actor, overrides);
+    // Every temp file first, then the renames: a failed temp write leaves the kit as it was.
+    const temps: [string, string][] = [];
+    try {
+      for (const [file, { content }] of entries) {
+        const target = path.join(dir, file);
+        const tmp = `${target}.${randomBytes(4).toString("hex")}.tmp`;
+        await writeFile(tmp, content);
+        temps.push([tmp, target]);
+      }
+    } catch (e) {
+      await Promise.all(temps.map(([tmp]) => rm(tmp, { force: true })));
+      throw e;
+    }
+    for (const [tmp, target] of temps) await rename(tmp, target);
     const full = await this.indexLocked(name, await this.refs());
-    return { hash: fileHash(Buffer.from(content)), issues: full.row.issues };
+    const hashes: Partial<Record<KitFile, string>> = {};
+    for (const [file, { content }] of entries) hashes[file] = fileHash(Buffer.from(content));
+    return { hashes, issues: full.row.issues };
   }
 
   /** Throws the errors a change causes: the kit validated now and with `overrides`, both in write mode. Reads only. */

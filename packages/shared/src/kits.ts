@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   addInLayerEnvIssues,
   CONFIG_LIMITS,
+  CONFIG_MSG,
   envMapSchema,
   secretsMapSchema,
   strict,
@@ -72,23 +73,79 @@ export type KitYaml = z.output<typeof kitYamlSchema>;
 export const RESERVED_KIT_NAMES: readonly string[] = ["new", "default"];
 export const isReservedKitName = (name: string) => RESERVED_KIT_NAMES.includes(name);
 
-export type KitSummary = {
-  name: string;
-  displayName: string;
-  description: string;
-  valid: boolean;
-  issues: number;
-  carriedBy: { agents: number; profiles: number };
-};
+/** A kit as `GET /api/kits` lists it; `issues` counts its errors and warnings. */
+export const kitSummarySchema = z.object({
+  name: z.string(),
+  displayName: z.string(),
+  description: z.string(),
+  valid: z.boolean(),
+  issues: z.number().int(),
+  carriedBy: z.object({ agents: z.number().int(), profiles: z.number().int() }),
+});
+export type KitSummary = z.infer<typeof kitSummarySchema>;
+
+const kitIssueSchema = z.object({
+  severity: z.enum(["error", "warning"]),
+  file: z.string(),
+  message: z.string(),
+  path: z.string().optional(),
+});
+
 /** A kit's folder as the API shows it: summary, files and issues, the parsed kit.yaml, bundled skills and carriers. */
-export type KitDetail = Omit<KitSummary, "issues"> & {
-  path: string;
-  files: { file: KitFile; content: string | null; hash: string | null }[];
-  issues: { severity: "error" | "warning"; file: string; message: string; path?: string }[];
+export const kitDetailSchema = kitSummarySchema.omit({ issues: true }).extend({
+  path: z.string(),
+  files: z.array(
+    z.object({
+      file: z.enum(KIT_FILES),
+      content: z.string().nullable(),
+      hash: z.string().nullable(),
+    }),
+  ),
+  issues: z.array(kitIssueSchema),
   /** The parsed kit.yaml; null when it doesn't parse or fails the schema. */
-  config: KitYaml | null;
+  config: z.custom<KitYaml>().nullable(),
   /** The real folders under `skills/`, sorted. */
-  bundledSkills: string[];
+  bundledSkills: z.array(z.string()),
   /** Every non-terminated agent (archived marked) and profile that carries it (every one, for `default`). */
-  carriers: { agents: { handle: string; archived: boolean }[]; profiles: string[] };
-};
+  carriers: z.object({
+    agents: z.array(z.object({ handle: z.string(), archived: z.boolean() })),
+    profiles: z.array(z.string()),
+  }),
+});
+export type KitDetail = z.infer<typeof kitDetailSchema>;
+
+export const kitsListResponseSchema = z.object({ kits: z.array(kitSummarySchema) });
+export const kitDetailResponseSchema = z.object({ kit: kitDetailSchema });
+
+/** `POST /api/kits`: the only body with a `name` (kit names are permanent: there is no rename). */
+export const createKitBodySchema = strict({
+  name: nameSchema,
+  displayName: z.string().trim().min(1).max(80).optional(),
+  description: z.string().max(400).optional(),
+  from: nameSchema.optional(),
+});
+export type CreateKitBody = z.infer<typeof createKitBodySchema>;
+
+/**
+ * `PUT /api/kits/:name/files`: the changed files, each with the hash it was read at (null: it was absent). All are
+ * validated together and written all or none, like an agent's config PUT.
+ */
+export const putKitFilesBodySchema = strict({
+  files: z
+    .unknown()
+    .superRefine((v, ctx) => {
+      if (typeof v !== "object" || v === null || Array.isArray(v)) return;
+      for (const k of Object.keys(v))
+        if (!(KIT_FILES as readonly string[]).includes(k))
+          ctx.addIssue({ code: "custom", path: [k], message: CONFIG_MSG.unknownField });
+    })
+    .pipe(
+      z
+        .partialRecord(
+          z.enum(KIT_FILES),
+          strict({ content: z.string().max(CONFIG_LIMITS.bytes), baseHash: z.string().nullable() }),
+        )
+        .refine((f) => Object.keys(f).length > 0, "Change at least one file."),
+    ),
+});
+export type PutKitFilesBody = z.infer<typeof putKitFilesBodySchema>;

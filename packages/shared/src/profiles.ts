@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { capabilityViewSchema } from "./capabilities.ts";
 import { addInLayerEnvIssues, envMapSchema, secretsMapSchema, strict } from "./config-base.ts";
 import { kitsListSchema } from "./kits.ts";
 import { MSG } from "./messages.ts";
@@ -152,6 +153,11 @@ export const profileDetailSchema = z.object({
   spawnableBy: z.array(z.object({ ref: z.string(), handle: z.string(), archived: z.boolean() })),
   /** The folder's `avatar.svg` version (null when absent or rejected) and whether it is over 256 KB. */
   avatar: z.object({ version: z.string().nullable(), tooLarge: z.boolean() }),
+  /**
+   * What a child spawned from it carries (spec §7.2): `default`, its kits in order, its own. Kit projects are left
+   * out (a child's projects are its spawner's). Absent while profile.yaml doesn't parse.
+   */
+  capabilities: capabilityViewSchema.optional(),
 });
 export type ProfileDetail = z.infer<typeof profileDetailSchema>;
 export const profileDetailResponseSchema = z.object({ profile: profileDetailSchema });

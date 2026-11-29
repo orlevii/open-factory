@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AGENT_CONFIG_FILES } from "./agent-config.ts";
 import { avatarColorSchema } from "./avatar.ts";
+import { capabilityViewSchema } from "./capabilities.ts";
 import { CONFIG_LIMITS } from "./config-base.ts";
 import { sessionEventSchema } from "./events.ts";
 import { handleSchema } from "./handle.ts";
@@ -344,6 +345,12 @@ export const agentConfigResponseSchema = z.object({
   changes: z.array(z.string()),
   /** The agent's bundled skills: the folder names under `config/skills/`, sorted (shown read-only in Configure). */
   bundledSkills: z.array(z.string()),
+  /**
+   * The effective capabilities with sources (spec §7.2): `default`, the carried kits in order, the agent's own. Shown
+   * even when `effective` is null for a missing or invalid kit (marked `missing: "kit"`), so Configure can fix it; null
+   * only while the files don't parse.
+   */
+  capabilities: capabilityViewSchema.nullable(),
 });
 export type AgentConfigResponse = z.infer<typeof agentConfigResponseSchema>;
 

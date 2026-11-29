@@ -19,6 +19,7 @@ import { z } from "zod";
 import { requireUser } from "../auth/require-user.ts";
 import { ApiError } from "../errors.ts";
 import { readAvatar } from "../profiles/avatar.ts";
+import { profileView } from "../profiles/profile-view.ts";
 
 const params = z.object({ name: nameSchema });
 const fileParams = z.object({ name: nameSchema, file: profileFileSchema });
@@ -29,6 +30,13 @@ export const profilesRoutes: FastifyPluginAsyncZod = async (app) => {
   const humanOf = (req: FastifyRequest): Extract<Actor, { kind: "human" }> => {
     if (!req.user) throw new Error("requireUser did not set request.user");
     return { kind: "human", ref: req.user.ref, handle: req.user.handle };
+  };
+
+  /** The detail with its effective view (`default`, its kits, its own). */
+  const detailOf = async (name: string) => {
+    const profile = await app.profiles.detail(name);
+    const capabilities = await profileView(app.db, app.kits, profile);
+    return capabilities ? { ...profile, capabilities } : profile;
   };
 
   app.get("/api/profiles", { schema: { response: { 200: profilesListSchema } } }, async (_req) => {
@@ -53,7 +61,7 @@ export const profilesRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     "/api/profiles/:name",
     { schema: { params, response: { 200: profileDetailResponseSchema } } },
-    async (req) => ({ profile: await app.profiles.detail(req.params.name) }),
+    async (req) => ({ profile: await detailOf(req.params.name) }),
   );
 
   /**
@@ -85,7 +93,7 @@ export const profilesRoutes: FastifyPluginAsyncZod = async (app) => {
       else if (fromAgent !== undefined)
         await app.profiles.fromAgent({ ...b, agentRef: fromAgent }, actor);
       else await app.profiles.create(b, actor);
-      return reply.code(201).send({ profile: await app.profiles.detail(b.name) });
+      return reply.code(201).send({ profile: await detailOf(b.name) });
     },
   );
 

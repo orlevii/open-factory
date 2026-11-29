@@ -75,19 +75,24 @@ function isPaletteKey(e: KeyboardEvent) {
 const NOTHING = () => {};
 const SEARCH_DEBOUNCE_MS = 150;
 const MIN_SEARCH = 2;
-const AGENT_PAGE = /^\/agents\/(?!new\/)([^/]+)\/(chat|session)\/?$/;
+const AGENT_PAGE = /^\/agents\/(?!new\/)([^/]+)\/(chat|session|config)\/?$/;
+type PageView = "chat" | "session" | "config";
 
-/** The agent and the view of an agent page's path (the Chat or the Session), else undefined. */
-export function agentPageOf(
-  pathname: string,
-): { agentRef: string; view: "chat" | "session" } | undefined {
+/** The agent and the view of an agent page's path (the Chat, the Session or the Configure page), else undefined. */
+export function agentPageOf(pathname: string): { agentRef: string; view: PageView } | undefined {
   const m = AGENT_PAGE.exec(pathname);
-  return m ? { agentRef: safeDecode(m[1] as string), view: m[2] as "chat" | "session" } : undefined;
+  return m ? { agentRef: safeDecode(m[1] as string), view: m[2] as PageView } : undefined;
 }
 
-/** An action with no `on` is offered everywhere; `agent` on either view; `chat` or `session` on that one. */
-const offeredOn = (a: ActionItem, view: "chat" | "session" | undefined) =>
-  a.on === undefined || (a.on === "agent" ? view !== undefined : a.on === view);
+/** An action with no `on` is offered everywhere; `agent` on the Chat or the Session; `chat` or `session` on that one;
+ *  `agent-page` on those two and the Configure page. */
+const offeredOn = (a: ActionItem, view: PageView | undefined) =>
+  a.on === undefined ||
+  (a.on === "agent-page"
+    ? view !== undefined
+    : a.on === "agent"
+      ? view === "chat" || view === "session"
+      : a.on === view);
 
 const isLive = (a: AgentSummary) => !a.archivedAt && !a.terminatedAt;
 
@@ -202,7 +207,11 @@ function PaletteBody({ afterClose }: { afterClose: RefObject<(() => void) | null
     : undefined;
   const configurable = pageAgent !== undefined && !isTerminated(pageAgent);
   const labelOf = (a: ActionItem) =>
-    a.kind === "configure" && pageAgent ? `Configure @${pageAgent.handle}` : a.label;
+    pageAgent && a.kind === "configure"
+      ? `Configure @${pageAgent.handle}`
+      : pageAgent && a.kind === "save-as-profile"
+        ? `Save @${pageAgent.handle} as profile`
+        : a.label;
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
   // localStorage is parsed once per opening, not on each keystroke.
@@ -264,7 +273,9 @@ function PaletteBody({ afterClose }: { afterClose: RefObject<(() => void) | null
   const goTo = GO_TO.filter((g) => matches(g.label, lower));
   const actions = ACTIONS.filter(
     (a) =>
-      offeredOn(a, view) && (a.kind !== "configure" || configurable) && matches(labelOf(a), lower),
+      offeredOn(a, view) &&
+      ((a.kind !== "configure" && a.kind !== "save-as-profile") || configurable) &&
+      matches(labelOf(a), lower),
   );
 
   /** Closes the palette, then runs `go`. `after` runs once the dialog has let go of focus (in its
@@ -305,6 +316,10 @@ function PaletteBody({ afterClose }: { afterClose: RefObject<(() => void) | null
       case "configure":
         if (!pageRef) return;
         return leave(() => void navigate({ to: "/agents/$ref/config", params: { ref: pageRef } }));
+      case "save-as-profile":
+        if (!pageRef) return;
+        // Opened after the close hand-off, like the other sheets: the palette dialog traps focus until then.
+        return commit(NOTHING, () => openSheet({ kind: "save-as-profile", agentRef: pageRef }));
       case "switch-view": {
         const page = agentPageOf(router.state.location.pathname);
         if (!page) return;

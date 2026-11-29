@@ -30,6 +30,16 @@ test("New profile is never a child sheet", () => {
   openChildSheet({ kind: "new-profile" }, () => {});
 });
 
+test("Save as profile is a top-level sheet that names its agent, never a child", () => {
+  setPathnameSource(() => "/agents/x/config");
+  openSheet({ kind: "save-as-profile", agentRef: "x" });
+  expect(getSheetState().parent).toMatchObject({ kind: "save-as-profile", agentRef: "x" });
+  // @ts-expect-error save-as-profile is a top-level sheet only
+  openChildSheet({ kind: "save-as-profile", agentRef: "x" }, () => {});
+  // @ts-expect-error it needs the agent it saves
+  openSheet({ kind: "save-as-profile" });
+});
+
 test("opening while open swaps in place and keeps one parent; each open gets a fresh id", () => {
   openSheet({ kind: "new-task" });
   const a = getSheetState().parent?.id;

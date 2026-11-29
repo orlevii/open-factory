@@ -42,6 +42,7 @@ import { agentDetailQueryOptions } from "@/features/session/api";
 import { agentConfigQueryOptions, cacheConfigured, configureAgent } from "./api";
 import { AgentConfigForm } from "./config-form";
 import { ConfigStatusLine, type RenameStatus, SpawnedNote, TerminatedNote } from "./config-states";
+import { setConfigDirty } from "./dirty-store";
 import type { IdentityDraft } from "./identity";
 import { CONFIG_PAGE_COPY, CONFIG_PAGE_MSG, IDENTITY_COPY } from "./messages";
 import { outcomeLine } from "./outcome";
@@ -55,6 +56,7 @@ import {
   useReorderLine,
 } from "./page-outcome";
 import { issueLine, RawFileTab } from "./raw-file-tab";
+import { SaveAsProfileButton, SaveAsProfileMenu } from "./save-as-profile-actions";
 import type { RawTarget } from "./scope";
 import { SectionArrivalContext } from "./section";
 import { SectionNav, useSectionJump } from "./section-nav";
@@ -128,7 +130,7 @@ export function AgentConfigPage({
 
 /**
  * The page's header: the agent's avatar, "Configuration", the agent's name and "@ana", and the way back (DA6): ghost
- * links to its Chat and its Session.
+ * links to its Chat and its Session, and Save as profile (an outline button; a ⋯ item below a 40rem header).
  */
 const ConfigHeader = memo(function ConfigHeader({
   agentRef,
@@ -165,6 +167,12 @@ const ConfigHeader = memo(function ConfigHeader({
       }
       actions={
         <>
+          {agent && !isTerminated(agent) ? (
+            <>
+              <SaveAsProfileButton agentRef={agentRef} />
+              <SaveAsProfileMenu agentRef={agentRef} name={agent.displayName} />
+            </>
+          ) : null}
           <Button asChild variant="ghost" size="default">
             <Link to="/agents/$ref/chat" params={{ ref: agentRef }}>
               <MessageSquare aria-hidden="true" />
@@ -239,6 +247,11 @@ function AgentConfigEditor({
   // One draft: the files and the identity (spec §13.3a).
   const dirty = state.dirty.size > 0 || draft.identity.changed.length > 0;
   const running = isRunning(agent);
+  // Save as profile (a sheet over this page) says so when the page holds more than the saved files.
+  useEffect(() => {
+    setConfigDirty(agentRef, dirty);
+    return () => setConfigDirty(agentRef, false);
+  }, [agentRef, dirty]);
   // The saved files the marks compare against: what the config query holds.
   const saved = useQuery(agentConfigQueryOptions(agentRef)).data;
   const savedFiles = saved?.files;

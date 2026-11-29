@@ -2,6 +2,7 @@ import { type TaskSummary, taskListQuerySchema } from "@open-factory/shared";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { closeSheet, getSheetState } from "@/features/sheets/sheet-store";
 import { useShortcut } from "@/lib/shortcuts";
 import type { WsOptions } from "@/lib/ws";
 import { fakeMatchMedia } from "@/test/fake-match-media";
@@ -245,6 +246,27 @@ test.each(["chat", "session"] as const)(
     expect(screen.queryByRole("dialog")).toBeNull();
   },
 );
+
+test.each(["chat", "session"] as const)(
+  "on the %s the palette offers 'Save @dev as profile', which opens the Save as profile sheet for that agent",
+  async (view) => {
+    const { actions } = await openOn(`/agents/${refFor("dev")}/${view}`, "Message to Dev agent");
+    await userEvent.click(within(actions).getByRole("option", { name: "Save @dev as profile" }));
+    await waitFor(() =>
+      expect(getSheetState().parent).toMatchObject({
+        kind: "save-as-profile",
+        agentRef: refFor("dev"),
+      }),
+    );
+    act(() => closeSheet());
+  },
+);
+
+test("off an agent page the palette has no Save as profile action", async () => {
+  const { dialog } = await openFromInput();
+  const actions = within(dialog).getByRole("group", { name: "Actions" });
+  expect(within(actions).queryByRole("option", { name: /Save .* as profile/ })).toBeNull();
+});
 
 test("off an agent page the palette has no Configure action", async () => {
   const { dialog } = await openFromInput();

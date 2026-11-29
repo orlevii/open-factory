@@ -43,8 +43,10 @@ export const noKitSaves: Pick<KitIndex, "withLock" | "peekLayer"> = {
 /** A stand-in for what a write validation reads of the kits: the valid ones and those a local-runtime agent carries. */
 export function fakeKitRefs(
   o: { valid?: string[]; local?: string[] } = {},
-): Pick<KitIndex, "validNames" | "locallyCarried"> {
+): Pick<KitIndex, "validNames" | "locallyCarried" | "layerOf"> {
   return {
+    // Every valid name is an empty kit; any other is missing (the profile index lists a missing kit's skills as none).
+    layerOf: fakeKits(Object.fromEntries((o.valid ?? []).map((k) => [k, {}]))).layerOf,
     validNames: async () => new Set(o.valid ?? []),
     locallyCarried: async (names) => new Set(names.filter((n) => (o.local ?? []).includes(n))),
   };

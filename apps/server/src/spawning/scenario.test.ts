@@ -14,7 +14,7 @@ import { schema } from "@open-factory/db";
 import { eq } from "drizzle-orm";
 import { afterEach, expect, test } from "vitest";
 import { ev, FakeDriver, type FakeProcess } from "../agents/testing/fake-driver.ts";
-import { callTool } from "../mcp/testing/mcp-client.ts";
+import { callTool, mcpCall } from "../mcp/testing/mcp-client.ts";
 import { agentRefOf, agentRowOf, makeTestApp, runtimeOf } from "../test/helpers.ts";
 import { seedTestUser } from "../test/principals.ts";
 import { agentConfigDir } from "../workspace/paths.ts";
@@ -284,7 +284,7 @@ test("S7 scenario: a lead spawns a pair, they collaborate, it terminates them an
   ).toEqual([["@lead", "manager"]]);
 });
 
-test("spawn grants the profile's own secret: the child has FIGMA_TOKEN, the spawner none", async () => {
+test("spawn grants kit and default secrets and lists the profile's kits: the child has them, the spawner none", async () => {
   const driver = new FakeDriver();
   t = await makeTestApp({ harnessDriver: driver });
   const h = t;
@@ -299,7 +299,29 @@ test("spawn grants the profile's own secret: the child has FIGMA_TOKEN, the spaw
     valueEnc: h.app.vault.seal(FIGMA, `secrets:${secretId}`),
   });
   writeProfile(h.factoryHome, "cto");
-  writeProfile(h.factoryHome, "designer", "secrets:\n  FIGMA_TOKEN: figma-bot-token\n");
+  const other = randomUUID();
+  await h.db.insert(schema.secrets).values({
+    id: other,
+    key: "kit-key",
+    displayName: "Kit key",
+    valueEnc: h.app.vault.seal("kit-value", `secrets:${other}`),
+  });
+  const kitDir = path.join(h.factoryHome, "kits", "design");
+  mkdirSync(kitDir, { recursive: true });
+  writeFileSync(
+    path.join(kitDir, "kit.yaml"),
+    "description: Design.\nsecrets:\n  KIT_TOKEN: kit-key\n",
+  );
+  mkdirSync(path.join(kitDir, "skills", "figma"), { recursive: true });
+  writeFileSync(
+    path.join(kitDir, "skills", "figma", "SKILL.md"),
+    "---\nname: figma\ndescription: Figma.\n---\n",
+  );
+  writeProfile(
+    h.factoryHome,
+    "designer",
+    "kits: [design]\nsecrets:\n  FIGMA_TOKEN: figma-bot-token\n",
+  );
   await h.app.profiles.scan();
   const credentialId = randomUUID();
   await h.db.insert(schema.credentials).values({
@@ -330,6 +352,17 @@ test("spawn grants the profile's own secret: the child has FIGMA_TOKEN, the spaw
   });
   const ctoProc = driver.startsOf("cto").at(-1);
   if (!ctoProc) throw new Error("cto not started");
+  const listed = await mcpCall(
+    url,
+    ctoProc.spec.env.OPEN_FACTORY_AGENT_TOKEN as string,
+    "tools/list",
+    {},
+  );
+  const spawnTool = (listed.json.result.tools as { name: string; description: string }[]).find(
+    (x) => x.name === "spawn_agent",
+  );
+  expect(spawnTool?.description).toContain("- designer: The designer. Skills: figma. Kits: design");
+  expect(spawnTool?.description).not.toContain("KIT_TOKEN");
   const r = await callTool(
     url,
     ctoProc.spec.env.OPEN_FACTORY_AGENT_TOKEN as string,
@@ -347,5 +380,7 @@ test("spawn grants the profile's own secret: the child has FIGMA_TOKEN, the spaw
   const child = driver.startsOf(out.handle).at(-1);
   if (!child) throw new Error("child not started");
   expect(child.spec.env.FIGMA_TOKEN).toBe(FIGMA);
+  expect(child.spec.env.KIT_TOKEN).toBe("kit-value");
   expect(ctoProc.spec.env.FIGMA_TOKEN).toBeUndefined();
+  expect(ctoProc.spec.env.KIT_TOKEN).toBeUndefined();
 });

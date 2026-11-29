@@ -157,7 +157,7 @@ test("spawnable lists valid profiles in the given order, with description and sk
   h.write("sp-b", { "profile.yaml": "display_name: no description\n" });
   await idx.scan();
   expect(await idx.spawnable(["sp-b", "ghost", "sp-a"])).toEqual([
-    { name: "sp-a", description: "Reviews UI.", skills: ["frontend-design", "tdd"] },
+    { name: "sp-a", description: "Reviews UI.", skills: ["frontend-design", "tdd"], kits: [] },
   ]);
 });
 
@@ -339,4 +339,18 @@ test("loadValid: a missing profile is profile_missing; a valid one gives its par
   expect(v.config.effort).toBe("high");
   expect(v.config.bundledSkills).toEqual([]);
   expect(v.doc.yaml).toEqual({ description: "LV.", effort: "high" });
+});
+
+test("spawnable: a kit's skills join the profile's; the default kit's skill isn't listed; a missing kit adds none", async () => {
+  const kit = (name: string, yaml: string) => {
+    mkdirSync(path.join(home, "kits", name), { recursive: true });
+    writeFileSync(path.join(home, "kits", name, "kit.yaml"), yaml);
+  };
+  kit("default", "description: Default.\nskills: [release]\n");
+  kit("design", "description: Design.\nskills: [tdd]\n");
+  h.write("sp-kit", { "profile.yaml": "description: Kitted.\nkits: [design, ghost-kit]\n" });
+  await idx.scan();
+  expect(await idx.spawnable(["sp-kit"])).toEqual([
+    { name: "sp-kit", description: "Kitted.", skills: ["tdd"], kits: ["design", "ghost-kit"] },
+  ]);
 });

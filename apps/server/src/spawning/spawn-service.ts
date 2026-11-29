@@ -20,7 +20,8 @@ import {
 import type { AgentRuntimes } from "../agents/runtimes.ts";
 import { projectsNamed } from "../agents/start.ts";
 import type { Config } from "../config.ts";
-import { FieldError } from "../errors.ts";
+import { ApiError, FieldError } from "../errors.ts";
+import type { KitIndex } from "../kits/kit-index.ts";
 import type { SpawnArgs, SpawnResult } from "../mcp/tools/spawn-agent.ts";
 import type { Router } from "../messaging/router.ts";
 import type { PublishPrincipal } from "../principals/principal-events.ts";
@@ -61,6 +62,8 @@ type Copy = {
   files: Partial<Record<AgentConfigFile, string>>;
   /** The copy's agent.yaml as parsed (a profile lists no projects). */
   child: ChildConfig;
+  /** The projects the child's kits list: a spawned agent's are its spawner's, so these only show in the note. */
+  kitProjects: string[];
   childDeny: DenyRules;
 };
 type Granted = Extract<Inherited, { ok: true }>;
@@ -89,6 +92,8 @@ export class SpawnService {
       db: Db;
       store: EventStore;
       profiles: ProfileIndex;
+      /** The profile's kits, read for the projects they list (the child doesn't get them). */
+      kits: Pick<KitIndex, "layerOf">;
       workspace: Workspace;
       configs: Pick<AgentConfigStore, "create" | "discard" | "parse">;
       /** The factory default runtime: a profile that names none runs on it (spec §7.1). */
@@ -204,6 +209,7 @@ export class SpawnService {
         copy,
         files: Object.fromEntries(Object.entries(files).filter(([, c]) => c !== null)),
         child: parsed.yaml,
+        kitProjects: await this.kitProjects(parsed.yaml.kits),
         childDeny: readDenyRules(parsed.doc.settings),
       };
     } catch (err) {
@@ -229,13 +235,29 @@ export class SpawnService {
         grants: await projectsNamed(db, effectiveProjects(current)),
         ...spawnerHolds(current, started),
       },
-      copy.child,
+      { ...copy.child, projects: [...copy.child.projects, ...copy.kitProjects] },
       copy.childDeny,
       { localRuntimeAllowed: this.d.config.allowLocalRuntime },
       `Profile ${copy.profileName}`,
     );
     if (!inherited.ok) return fail(inherited.refusal);
     return { ok: true, inherited };
+  }
+
+  /**
+   * The projects `default` and the listed kits name. A kit that is missing or invalid adds none: the spawn still
+   * works, and the child's own start refuses it there.
+   */
+  private async kitProjects(kits: string[]): Promise<string[]> {
+    const out: string[] = [];
+    for (const k of ["default", ...kits]) {
+      try {
+        out.push(...(await this.d.kits.layerOf(k)).projects);
+      } catch (err) {
+        if (!(err instanceof ApiError)) throw err;
+      }
+    }
+    return out;
   }
 
   /**

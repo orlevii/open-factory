@@ -22,6 +22,7 @@ import {
   type ConfigHashes,
   canonicalJson,
   isReservedProfileName,
+  type Layer,
   LOCAL_RUNTIME_REFUSAL,
   MSG,
   NAME_PATTERN,
@@ -33,6 +34,7 @@ import {
   type ProfileIssue,
   profileDescriptionSchema,
   profileYamlShape,
+  resolveCapabilities,
   touchesLocalRuntime,
 } from "@open-factory/shared";
 import { and, eq, inArray, isNull, notInArray } from "drizzle-orm";
@@ -151,7 +153,7 @@ export class ProfileIndex {
   private readonly library: Pick<LibraryIndex, "resolveSkill">;
   private readonly policy: Pick<PolicyInputs, "runtimeOf">;
   private readonly configs: Pick<AgentConfigStore, "maySpawns" | "read">;
-  private readonly kits: Pick<KitIndex, "validNames" | "locallyCarried">;
+  private readonly kits: Pick<KitIndex, "validNames" | "locallyCarried" | "layerOf">;
   private readonly log: Pick<FastifyBaseLogger, "error"> | undefined;
   /**
    * One parse-upsert (and one row delete) at a time per profile, so the row always matches the last parse. Every
@@ -171,7 +173,7 @@ export class ProfileIndex {
     /** The agents' config files: who may spawn a profile (delete, `spawnableBy`) and Save as profile's source. */
     configs: Pick<AgentConfigStore, "maySpawns" | "read">;
     /** The kits a `kits:` entry may name, and the local-runtime rule for an agent adding one (Or §18a item 3). */
-    kits: Pick<KitIndex, "validNames" | "locallyCarried">;
+    kits: Pick<KitIndex, "validNames" | "locallyCarried" | "layerOf">;
     log?: Pick<FastifyBaseLogger, "error">;
   }) {
     this.db = d.db;
@@ -227,7 +229,7 @@ export class ProfileIndex {
    */
   async spawnable(
     maySpawn: string[],
-  ): Promise<{ name: string; description: string; skills: string[] }[]> {
+  ): Promise<{ name: string; description: string; skills: string[]; kits: string[] }[]> {
     const names = [...new Set(maySpawn)];
     if (!names.length) return [];
     const rows = await this.db
@@ -240,18 +242,41 @@ export class ProfileIndex {
       .where(inArray(schema.profiles.name, names));
     const configs = new Map<string, ProfileIndexed>();
     for (const r of rows) if (r.valid && r.config) configs.set(r.name, r.config);
-    return names.flatMap((name) => {
+    const out: { name: string; description: string; skills: string[]; kits: string[] }[] = [];
+    for (const name of names) {
       const c = configs.get(name);
-      return c
-        ? [
-            {
-              name,
-              description: c.description,
-              skills: [...new Set([...c.skills, ...c.bundledSkills])].sort(),
-            },
-          ]
-        : [];
-    });
+      if (!c) continue;
+      // Kits in order, then the profile's own layer; `default` is left out (every agent has it). A kit that is
+      // missing or invalid since the scan adds no skills: the profile stays listed (spec §6).
+      const layers: Layer[] = [];
+      for (const k of c.kits) {
+        try {
+          layers.push(await this.kits.layerOf(k));
+        } catch (err) {
+          if (!(err instanceof ApiError)) throw err;
+        }
+      }
+      layers.push({
+        source: { kind: "own" },
+        env: {},
+        secrets: {},
+        mcpServers: {},
+        skills: [
+          ...c.bundledSkills.map((s) => ({ name: s, kind: "bundled" as const })),
+          ...c.skills.map((s) => ({ name: s, kind: "library" as const })),
+        ],
+        projects: [],
+      });
+      out.push({
+        name,
+        description: c.description,
+        skills: resolveCapabilities(layers)
+          .skills.map((e) => e.key)
+          .sort(),
+        kits: [...c.kits],
+      });
+    }
+    return out;
   }
 
   /** The real folder names under a valid profile's `skills/` (empty for an invalid or unknown profile). */

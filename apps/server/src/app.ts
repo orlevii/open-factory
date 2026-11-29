@@ -522,6 +522,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     db: deps.db,
     store,
     profiles,
+    kits,
     workspace,
     configs: configStore,
     defaultRuntime: () => settings.get().defaultRuntime,

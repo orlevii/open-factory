@@ -78,7 +78,7 @@ export function inheritFrom(
       hardDeny: union(childDeny.hardDeny, spawner.deny.hardDeny),
     },
     dropped: {
-      projects: child.projects.filter((n) => !held.has(n)),
+      projects: [...new Set(child.projects.filter((n) => !held.has(n)))].sort(),
     },
   };
 }

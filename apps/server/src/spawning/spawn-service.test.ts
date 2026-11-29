@@ -580,6 +580,7 @@ function serviceDeps(app: T): ConstructorParameters<typeof SpawnService>[0] {
     db: app.db,
     store: app.app.store,
     profiles: app.app.profiles,
+    kits: app.app.kits,
     workspace: app.app.workspace,
     configs: new AgentConfigStore({ factoryHome: app.factoryHome, lock: app.app.workspaceLock }),
     defaultRuntime: () => app.app.factorySettings.get().defaultRuntime,
@@ -592,3 +593,40 @@ function serviceDeps(app: T): ConstructorParameters<typeof SpawnService>[0] {
     publishPrincipal: app.app.publishPrincipal,
   };
 }
+
+test("a profile's kit lists projects the spawner doesn't hold: the note names them, sorted, and the child's grants are the spawner's", async () => {
+  const { t, lead } = await setup();
+  // A kit may list only projects that exist; the spawner holds app and web alone.
+  for (const name of ["acme-web", "acme-api"])
+    await t.db.insert(schema.projects).values({
+      id: randomUUID(),
+      name,
+      hostPath: mkdtempSync(path.join(tmpdir(), `of-${name}-`)),
+    });
+  const kit = path.join(t.factoryHome, "kits", "design");
+  mkdirSync(kit, { recursive: true });
+  writeFileSync(
+    path.join(kit, "kit.yaml"),
+    "description: Design.\nprojects: [web, acme-web, acme-api]\nsecrets:\n  FIGMA_TOKEN: npm\n",
+  );
+  writeProfile(
+    t.factoryHome,
+    "designer",
+    "description: Designs.\nruntime: local\nkits: [design]\n",
+  );
+  writeLead(t, lead, { ...LEAD, may_spawn: ["designer"] });
+  await asRunning(t.app, lead);
+  const r = await fixed(t).spawn(lead.id, args({ profile: "designer", suffix: "k1" }), null);
+  if (!r.ok) throw new Error(r.message);
+  expect(r.note).toBe("Not passed on, because you don't hold them: projects acme-api, acme-web.");
+  const child = await agentRowOf(t.app, r.handle);
+  if (!child) throw new Error("no child");
+  // The copy keeps the profile's kits, and none of the kit's projects.
+  expect(childYaml(t, child.ref).kits).toEqual(["design"]);
+  const effective = await t.app.resolver.effective(
+    (await t.app.store.agentById(child.id)) as AgentRecord,
+    lead,
+  );
+  expect(effective.config.projects).toEqual(["app", "web"]);
+  expect(effective.droppedProjects).toEqual(["acme-api", "acme-web"]);
+});

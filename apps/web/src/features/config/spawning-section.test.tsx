@@ -1,3 +1,4 @@
+import { QueryClient } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -79,4 +80,13 @@ test("a missing or invalid template stays as a red row and is never removed by i
 test("read-only: no picker and no remove", () => {
   show({ yaml: { runtime: "docker", may_spawn: ["dev"] }, readOnly: true });
   expect(within(section()).queryByRole("button")).toBeNull();
+});
+
+test("a failed background refetch keeps the red missing rows", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  show({ yaml: { runtime: "docker", may_spawn: ["gone"] }, client });
+  expect(await within(section()).findByText("Template gone is missing")).toBeInTheDocument();
+  mockApi({ "GET /api/templates": () => json({ error: { code: "x", message: "x" } }, 500) });
+  await client.refetchQueries({ queryKey: ["templates"] });
+  expect(within(section()).getByText("Template gone is missing")).toBeInTheDocument();
 });

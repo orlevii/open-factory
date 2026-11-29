@@ -46,8 +46,8 @@ export function SpawningSection() {
   const q = useQuery(templatesQueryOptions);
   const templates = q.data?.templates ?? NO_TEMPLATES;
   const valid = useMemo(() => validOf(templates), [templates]);
-  // Only once the list is in: a row isn't missing while it loads.
-  const loaded = q.isSuccess;
+  // Only once a list is in (a failed refetch keeps the last one): a row isn't missing while it loads.
+  const loaded = q.data !== undefined;
   const rowCheck = useCallback(
     (name: string) => (loaded && !valid.has(name) ? templateMissing(name) : undefined),
     [loaded, valid],

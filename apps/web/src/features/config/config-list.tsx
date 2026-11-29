@@ -203,9 +203,10 @@ export function ConfigList({
       // After the commit, the next row sits at the removed row's index. Looked up by position, not key: a repeated
       // value's counted key (`o:a#2`) shifts when an earlier copy goes.
       const btn = ownListEl.current?.children[index]?.querySelector("button");
-      (btn ?? input.current)?.focus();
+      // No rows left: the add input, else (a picker instead of one) the label action's trigger, `field-<name>`.
+      (btn ?? input.current ?? document.getElementById(`field-${name}`))?.focus();
     },
-    [onRemove],
+    [onRemove, name],
   );
 
   const reveal = (value: string) =>

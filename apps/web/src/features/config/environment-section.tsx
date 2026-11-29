@@ -114,13 +114,15 @@ function EnvField() {
     [update, focusAfterRemove],
   );
   const removeSecret = useCallback(
-    (n: string, index: number) => {
+    (_n: string, index: number) => {
+      // By position: a hand-edited repeated name keeps its other row.
+      const at = index - envEntries.length;
       flushSync(() =>
-        update(SECRETS, (prev) => (Array.isArray(prev) ? prev.filter((x) => x !== n) : prev)),
+        update(SECRETS, (prev) => (Array.isArray(prev) ? prev.filter((_, i) => i !== at) : prev)),
       );
       focusAfterRemove(index);
     },
-    [update, focusAfterRemove],
+    [update, focusAfterRemove, envEntries.length],
   );
   const addSecret = useCallback(
     (n: string) => {

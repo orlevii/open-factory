@@ -6,6 +6,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { factorySettingsQueryOptions } from "@/features/settings/api";
 import { FIELD_PATHS } from "./fields";
 import { imageNote, RUNTIME_COPY } from "./messages";
+import { PermissionModeField } from "./permission-mode-field";
 import { useConfigScope, useFieldNote } from "./scope";
 import { Section, WrongType } from "./section";
 import { readAt, readString } from "./tolerant";
@@ -25,8 +26,7 @@ export function RuntimeSection() {
   const factory = useQuery(factorySettingsQueryOptions).data;
   const runtime = useFieldNote("runtime");
   const image = useFieldNote("image");
-  const mode = useFieldNote("permissionMode");
-  const ids = { runtime: useId(), image: useId(), permission: useId() };
+  const ids = { runtime: useId(), image: useId() };
   // The note that Bypass was switched to Auto belongs to the Local pick that caused it.
   const [switched, setSwitched] = useState(false);
 
@@ -60,11 +60,6 @@ export function RuntimeSection() {
     runtime.error && local && localRefused
       ? `${runtime.error} ${RUNTIME_COPY.localDisabled}`
       : (runtime.error ?? (local && localRefused ? RUNTIME_COPY.localDisabled : undefined));
-  const permissionHelp = local
-    ? switched
-      ? RUNTIME_COPY.switchedToAuto
-      : RUNTIME_COPY.bypassNeedsDocker
-    : RUNTIME_COPY.permissionNote;
 
   return (
     <Section title="Runtime">
@@ -130,39 +125,10 @@ export function RuntimeSection() {
       ) : (
         <WrongType field="image" label="Image" />
       )}
-      {modeRead.ok ? (
-        <FieldShell
-          name="permissionMode"
-          label="Permission mode"
-          plainLabel
-          help={permissionHelp}
-          error={mode.error}
-          warning={mode.warning}
-        >
-          {({ describedBy }) => (
-            <SegmentedControl
-              legend="Permission mode"
-              name={ids.permission}
-              value={modeValue}
-              describedBy={describedBy}
-              options={[
-                { value: "auto", label: "Auto" },
-                {
-                  value: "bypass",
-                  label: "Bypass",
-                  ...(local ? { unavailable: true, describedBy } : {}),
-                },
-              ]}
-              onChange={(v) => {
-                if (readOnly) return;
-                update(FIELD_PATHS.permissionMode, () => v);
-              }}
-            />
-          )}
-        </FieldShell>
-      ) : (
-        <WrongType field="permissionMode" label="Permission mode" />
-      )}
+      <PermissionModeField
+        help={RUNTIME_COPY.permissionNote}
+        localHelp={switched ? RUNTIME_COPY.switchedToAuto : RUNTIME_COPY.bypassNeedsDocker}
+      />
     </Section>
   );
 }

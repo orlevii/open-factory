@@ -77,3 +77,9 @@ test("an issue on a project lands under its row", () => {
   const row = screen.getByText("gone").closest("li") as HTMLElement;
   expect(within(row).getByText("No project gone.")).toBeInTheDocument();
 });
+
+test("removing the last project moves focus to Add project", async () => {
+  show({ yaml: { runtime: "docker", projects: ["acme-api"] } });
+  await userEvent.click(screen.getByRole("button", { name: "Remove project 1" }));
+  expect(screen.getByRole("button", { name: "Add project" })).toHaveFocus();
+});

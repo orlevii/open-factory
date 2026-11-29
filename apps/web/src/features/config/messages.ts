@@ -59,7 +59,7 @@ export const CONFIG_COPY = {
   permissionsTitle: "Permissions and harness settings",
   settingsFileNote:
     "Permission rules, hooks and other Claude Code settings are edited in settings.json.",
-  personaHelp: "The agent's role, rendered at each start. The agent can't change it.",
+  personaHelp: "The agent's role, rendered at each start.",
 } as const;
 
 /** A spawnable template that no longer exists or has errors (spec §13.3): a red row, never removed by itself. */

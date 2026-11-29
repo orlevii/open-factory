@@ -1,12 +1,9 @@
 import { useId } from "react";
-import { FieldShell } from "@/components/field-shell";
 import { Button } from "@/components/ui/button";
-import { SegmentedControl } from "@/components/ui/segmented-control";
-import { FIELD_PATHS } from "./fields";
-import { CONFIG_COPY, RUNTIME_COPY } from "./messages";
-import { useConfigScope, useFieldNote } from "./scope";
-import { Section, WrongType } from "./section";
-import { readAt, readString } from "./tolerant";
+import { CONFIG_COPY } from "./messages";
+import { PermissionModeField } from "./permission-mode-field";
+import { useConfigScope } from "./scope";
+import { Section } from "./section";
 
 /**
  * Spec §7.3, §13.3 "Permissions and harness settings": the agent's own, never inherited. The permission mode lives in
@@ -15,52 +12,12 @@ import { readAt, readString } from "./tolerant";
  */
 export function PermissionsSection() {
   const s = useConfigScope();
-  const note = useFieldNote("permissionMode");
-  const name = useId();
   const noteId = useId();
-  const { doc } = s.state;
-  const { readOnly, onShowRaw } = s.meta;
-  const { update } = s.actions;
-  const modeRead = readString(readAt(doc, FIELD_PATHS.permissionMode));
-  const runtimeRead = readString(readAt(doc, FIELD_PATHS.runtime));
-  const local = runtimeRead.ok && runtimeRead.value === "local";
-  const mode = (modeRead.ok && modeRead.value) || "auto";
+  const { onShowRaw } = s.meta;
 
   return (
     <Section title={CONFIG_COPY.permissionsTitle}>
-      {modeRead.ok ? (
-        <FieldShell
-          name="permissionMode"
-          label="Permission mode"
-          plainLabel
-          help={local ? RUNTIME_COPY.bypassNeedsDocker : undefined}
-          error={note.error}
-          warning={note.warning}
-        >
-          {({ describedBy }) => (
-            <SegmentedControl
-              legend="Permission mode"
-              name={name}
-              value={mode}
-              describedBy={describedBy}
-              options={[
-                { value: "auto", label: "Auto" },
-                {
-                  value: "bypass",
-                  label: "Bypass",
-                  ...(local ? { unavailable: true, describedBy } : {}),
-                },
-              ]}
-              onChange={(v) => {
-                if (readOnly) return;
-                update(FIELD_PATHS.permissionMode, () => v);
-              }}
-            />
-          )}
-        </FieldShell>
-      ) : (
-        <WrongType field="permissionMode" label="Permission mode" />
-      )}
+      <PermissionModeField />
       <div className="grid gap-1">
         <p id={noteId} className="text-[0.8125rem] text-muted-foreground">
           {CONFIG_COPY.settingsFileNote}

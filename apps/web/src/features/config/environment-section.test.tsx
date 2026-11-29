@@ -139,3 +139,14 @@ test("a value is shown only inside its own input; read-only shows no add row and
   expect(screen.queryByRole("button", { name: /^Remove/ })).toBeNull();
   expect(screen.getByRole("textbox", { name: "Value of LOG" })).toHaveAttribute("readonly");
 });
+
+test("removing one of a repeated secret name (Raw JSON made it) keeps the other row", async () => {
+  const onYaml = vi.fn();
+  show({ yaml: { runtime: "docker", secrets: ["GH_TOKEN", "NPM_TOKEN", "GH_TOKEN"] }, onYaml });
+  const rows = await screen.findAllByRole("button", { name: /^Remove secret/ });
+  await userEvent.click(rows[2] as HTMLElement);
+  expect(onYaml).toHaveBeenLastCalledWith({
+    runtime: "docker",
+    secrets: ["GH_TOKEN", "NPM_TOKEN"],
+  });
+});

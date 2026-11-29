@@ -86,9 +86,10 @@ test("an inherited model shows the factory default's value, 'Factory default' li
   await screen.findByRole("heading", { level: 2, name: "Run settings" });
   const model = row("Model");
   expect(within(model).getByText("opus")).toBeInTheDocument();
-  expect(
-    within(model).getByRole("link", { name: RUN_SETTINGS_COPY.factoryDefault }),
-  ).toHaveAttribute("href", "/settings/factory?default=model");
+  expect(within(model).getByRole("link", { name: "Factory default for model" })).toHaveAttribute(
+    "href",
+    "/settings/factory?default=model",
+  );
   expect(within(model).getByRole("button", { name: "Override model" })).toBeInTheDocument();
   expect(within(model).queryByText(RUN_SETTINGS_COPY.setHere)).toBeNull();
 });

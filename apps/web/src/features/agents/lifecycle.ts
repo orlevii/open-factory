@@ -10,6 +10,7 @@ import { z } from "zod";
 import { notify } from "@/components/ui/toaster";
 import * as api from "@/features/agents/api";
 import { restartOutcomeText, showRestartConfirm } from "@/features/agents/restart-confirm";
+import { agentConfigQueryOptions } from "@/features/config/api";
 import { agentDetailQueryOptions, postRestart } from "@/features/session/api";
 
 /**
@@ -41,10 +42,12 @@ function once<T>(key: string, run: () => Promise<T>): Promise<T> {
 /** What the lifecycle actions need of an agent: its ref keys requests and caches, its handle names it in toasts. */
 export type AgentKey = Pick<AgentSummary, "ref" | "handle">;
 
+/** The lists, the agent, and an open Configuration page's status line (its "Changes apply at next start"). */
 const refresh = (qc: QueryClient, ref: string) =>
   Promise.all([
     qc.invalidateQueries({ queryKey: ["agents"] }),
     qc.invalidateQueries({ queryKey: ["agent", ref] }),
+    qc.invalidateQueries({ queryKey: agentConfigQueryOptions(ref).queryKey, exact: true }),
   ]);
 
 /** " Pending messages are sent with the next message." when the restored agent has some queued. */

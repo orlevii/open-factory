@@ -159,6 +159,7 @@ const loaded = (over: Partial<AgentConfigResponse> = {}): AgentConfigResponse =>
   issues: [],
   effective: null,
   status: null,
+  changes: [],
   ...over,
 });
 

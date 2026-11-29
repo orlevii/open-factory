@@ -63,7 +63,7 @@ function useLocalDraft({
     (Object.keys(files) as AgentConfigFile[]).filter((f) => files[f] !== initial[f]),
   );
   return {
-    state: { files, dirty, issues, effective, status },
+    state: { files, dirty, issues, effective, status, changes: [] },
     actions: {
       setFile,
       setYaml: (u) => setFile("agent.yaml", (t) => writeYamlRecord(t, u)),

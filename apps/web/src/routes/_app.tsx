@@ -1,4 +1,4 @@
-import type { AgentConfigResponse, AgentDetail, ServerMessage } from "@open-factory/shared";
+import type { AgentDetail, ServerMessage } from "@open-factory/shared";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Outlet, redirect, useNavigate } from "@tanstack/react-router";
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
@@ -152,13 +152,9 @@ function AppLayout() {
               queryKey: templateConfigQueryOptions(template).queryKey,
               exact: true,
             });
-            // An open agent page on this template: it may have just turned broken (or fixed), which no per-agent
-            // frame reports. Only mounted queries refetch.
-            void qc.invalidateQueries({
-              queryKey: ["agent-config"],
-              predicate: (q) =>
-                (q.state.data as AgentConfigResponse | undefined)?.template.name === template,
-            });
+            // An agent's may_spawn names templates, and its issues say which are valid: an open agent page refetches
+            // (no agent config names its template any more). Only mounted queries refetch.
+            void qc.invalidateQueries({ queryKey: ["agent-config"] });
           }
         }
         // I7: an agent changed the org: one merged toast per actor window; the lists it touched refetch.

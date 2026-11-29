@@ -1,7 +1,8 @@
 import type { AgentConfigResponse, AgentSummary } from "@open-factory/shared";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { resetRestartLatch } from "@/features/agents/lifecycle";
 import { CONFIG_PAGE_COPY, CONFIG_PAGE_MSG } from "@/features/config/messages";
 import { type Handler, json, type MockApi, mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
@@ -13,8 +14,12 @@ vi.mock("@/features/templates/code-editor", () =>
   Promise.reject(new Error("Failed to fetch dynamically imported module")),
 );
 vi.mock("@/lib/auth-client", () => ({ authClient: { getSession: vi.fn() } }));
+const ws = vi.hoisted(() => ({ onMessage: undefined as ((m: unknown) => void) | undefined }));
 vi.mock("@/lib/ws", () => ({
-  connectWs: () => ({ close() {}, status: () => "open", send: () => true }),
+  connectWs: (opts: { onMessage?: (m: unknown) => void }) => {
+    ws.onMessage = opts.onMessage;
+    return { close() {}, status: () => "open", send: () => true };
+  },
 }));
 // The capability sections are Task 20's (their own tests); the page's shell is what this file covers.
 vi.mock("@/features/config/environment-section", () => ({
@@ -25,7 +30,11 @@ vi.mock("@/features/config/skills-section", () => ({ SkillsSection: () => <h2>Sk
 vi.mock("@/features/config/behavior-section", () => ({
   BehaviorSection: () => <h2>Behavior</h2>,
 }));
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  // A Restart whose status frame never came keeps its latch (the button reads "Restarting…"): not into the next test.
+  resetRestartLatch();
+});
 
 const YAML = "runtime: docker\nmodel: sonnet\n";
 const file = (content: string | null, hash: string | null) => ({ content, hash });
@@ -54,6 +63,7 @@ const cfg = (over: Partial<AgentConfigResponse> = {}): AgentConfigResponse => ({
     },
   },
   status: null,
+  changes: [],
   ...over,
 });
 
@@ -172,6 +182,80 @@ test('status "next_start": the line under the header, announced politely, with R
   await waitFor(() =>
     expect(api.calls.some((c) => c.method === "POST" && c.url.endsWith("/restart"))).toBe(true),
   );
+});
+
+const statusLine = () => document.querySelector("[data-slot=config-status]") as HTMLElement;
+const statusFrame = (restartPending: boolean) => ({
+  type: "agent_status",
+  agent: refFor("ana"),
+  status: "idle",
+  turnOpen: false,
+  restartPending,
+  restartWaitingOn: 0,
+  restartChanges: [],
+});
+
+test("Restart: the line follows the restart: Restarting when idle. while it waits, then gone once it happened", async () => {
+  agent = { ...agent, status: "working" };
+  config = cfg({ status: "next_start", changes: ["model: sonnet → haiku"] });
+  // The agent is busy: the restart waits for idle, which is what GET /config now says.
+  api.on(`POST /api/agents/${refFor("ana")}/restart`, () => {
+    config = cfg({ status: "restarting", changes: ["model: sonnet → haiku"] });
+    return json({ status: "restarting" });
+  });
+  await open();
+  await userEvent.click(screen.getByRole("button", { name: CONFIG_PAGE_COPY.restart }));
+  await waitFor(() => expect(statusLine()).toHaveTextContent(CONFIG_PAGE_MSG.restartingWhenIdle));
+  expect(screen.queryByRole("button", { name: CONFIG_PAGE_COPY.restart })).toBeNull();
+  // The agent went idle and restarted: its status frame (no restart pending) refetches the line, which clears.
+  config = cfg();
+  act(() => ws.onMessage?.(statusFrame(false)));
+  await waitFor(() => expect(statusLine()).toBeEmptyDOMElement());
+  expect(screen.queryByRole("button", { name: CONFIG_PAGE_COPY.whatChanged })).toBeNull();
+});
+
+test("a restart requested elsewhere: a frame with a restart pending brings in Restarting when idle.", async () => {
+  agent = { ...agent, status: "working" };
+  await open();
+  expect(statusLine()).toBeEmptyDOMElement();
+  config = cfg({ status: "restarting", changes: ["model: sonnet → haiku"] });
+  act(() => ws.onMessage?.(statusFrame(true)));
+  await waitFor(() => expect(statusLine()).toHaveTextContent(CONFIG_PAGE_MSG.restartingWhenIdle));
+});
+
+test("What changed: a closed disclosure beside the status line, listing the change lines", async () => {
+  config = cfg({ status: "next_start", changes: ["env API_URL added", "model: sonnet → haiku"] });
+  await open();
+  const toggle = screen.getByRole("button", { name: CONFIG_PAGE_COPY.whatChanged });
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByText("env API_URL added")).not.toBeVisible();
+  // Outside the announced line: opening it announces nothing.
+  expect(statusLine()).not.toContainElement(toggle);
+  await userEvent.click(toggle);
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
+  const list = document.getElementById(toggle.getAttribute("aria-controls") ?? "") as HTMLElement;
+  expect(
+    within(list)
+      .getAllByRole("listitem")
+      .map((li) => li.textContent),
+  ).toEqual(["env API_URL added", "model: sonnet → haiku"]);
+});
+
+test("no status, no What changed", async () => {
+  await open();
+  expect(screen.queryByRole("button", { name: CONFIG_PAGE_COPY.whatChanged })).toBeNull();
+});
+
+test("a template's config_changed frame refetches the open page and doesn't break it", async () => {
+  await open();
+  const gets = () =>
+    api.calls.filter((c) => c.method === "GET" && c.url.endsWith("/config")).length;
+  const before = gets();
+  config = cfg({ status: "next_start" });
+  act(() => ws.onMessage?.({ type: "config_changed", template: "designer" }));
+  await waitFor(() => expect(gets()).toBeGreaterThan(before));
+  expect(await screen.findByRole("button", { name: CONFIG_PAGE_COPY.restart })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { level: 2, name: "Run settings" })).toBeInTheDocument();
 });
 
 test('status "restarting": "Restarting when idle." with no action', async () => {

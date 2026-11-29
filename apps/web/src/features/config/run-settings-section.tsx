@@ -198,6 +198,8 @@ function InheritedRow({
           <Link
             to="/settings/factory"
             search={{ default: setting }}
+            // Every row's link reads "Factory default": the name says which, as the Override names do.
+            aria-label={`${RUN_SETTINGS_COPY.factoryDefault} for ${label.toLowerCase()}`}
             className="text-[0.8125rem] text-muted-foreground underline-offset-4 hover:underline"
           >
             {RUN_SETTINGS_COPY.factoryDefault}

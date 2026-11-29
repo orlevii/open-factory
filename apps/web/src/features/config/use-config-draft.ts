@@ -128,6 +128,8 @@ export type AgentConfigDraft = {
     issues: readonly TemplateIssue[];
     effective: AgentConfigResponse["effective"];
     status: AgentConfigResponse["status"];
+    /** The change lines behind the status ("What changed"); empty without one. */
+    changes: AgentConfigResponse["changes"];
   };
   actions: {
     setFile: (file: AgentConfigFile, next: (prev: string) => string) => void;
@@ -249,6 +251,7 @@ export function useAgentConfigDraft(ref: string): AgentConfigDraft {
       issues: refused ?? data.issues,
       effective: data.effective,
       status: data.status,
+      changes: data.changes,
     },
     actions,
     meta: { saving: isPending, stale },

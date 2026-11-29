@@ -83,7 +83,7 @@ test("the template's form keeps Runtime and Model, whose unset item is Claude Co
   expect(screen.queryByText("Run settings")).toBeNull();
 });
 
-test("issues no field owns are listed at the top with 'Show in Raw JSON' to their file and line; owned ones land on their field", async () => {
+test("issues no field owns are listed at the top with 'Show in file' to their file and line; owned ones land on their field", async () => {
   const onShowRaw = vi.fn();
   showAgent({
     yaml: { runtime: "docker", model: "sonnet" },

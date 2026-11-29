@@ -1,5 +1,6 @@
 import type { AgentDetail, AgentSummary, ServerMessage } from "@open-factory/shared";
 import type { QueryClient } from "@tanstack/react-query";
+import { agentConfigQueryOptions } from "@/features/config/api";
 import { runningQueryKey } from "@/features/session/api";
 
 /** A hidden tab pauses requestAnimationFrame, so frames flush on a timer there. */
@@ -137,4 +138,17 @@ export function applyStatusFrames(qc: QueryClient, frames: ServerMessage[]): voi
     }
   }
   if (invalidateLists) void qc.invalidateQueries({ queryKey: ["agents"] });
+  for (const [ref, p] of patches) refreshConfigStatus(qc, ref, p);
+}
+
+/**
+ * An open Configuration page's status line (spec §13.3) follows the agent's restarts: a restart requested, applied or
+ * dropped. While the line shows, every frame for the agent refetches it (a restart's exit and relaunch end
+ * "Changes apply at next start" too); while it doesn't, only a newly pending restart does. Only a mounted page fetches.
+ */
+function refreshConfigStatus(qc: QueryClient, ref: string, p: Patch): void {
+  const { queryKey } = agentConfigQueryOptions(ref);
+  const config = qc.getQueryData(queryKey);
+  if (!config || (config.status === null && !p.restartPending)) return;
+  void qc.invalidateQueries({ queryKey, exact: true });
 }

@@ -1,5 +1,10 @@
 import type { EditorState } from "@codemirror/state";
-import { AGENT_CONFIG_FILES, type AgentConfigFile, type AgentSummary } from "@open-factory/shared";
+import {
+  AGENT_CONFIG_FILES,
+  type AgentConfigFile,
+  type AgentSummary,
+  type TemplateIssue,
+} from "@open-factory/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBlocker } from "@tanstack/react-router";
 import { memo, type ReactNode, useCallback, useId, useMemo, useRef, useState } from "react";
@@ -154,6 +159,12 @@ function AgentConfigEditor({ agent }: { agent: AgentSummary }) {
     () => new Set(state.issues.filter((i) => i.severity === "error").map((i) => i.file)),
     [state.issues],
   );
+  // Per file and stable across keystrokes, so a raw tab's diagnostics memo holds while another file is typed in.
+  const fileIssues = useMemo(() => {
+    const by = Object.fromEntries(AGENT_CONFIG_FILES.map((f) => [f, [] as TemplateIssue[]]));
+    for (const i of state.issues) by[i.file]?.push(i);
+    return by as Record<AgentConfigFile, TemplateIssue[]>;
+  }, [state.issues]);
 
   useBlocker({
     shouldBlockFn: () => dirty && !window.confirm(CONFIG_PAGE_COPY.leaveConfirm),
@@ -200,14 +211,14 @@ function AgentConfigEditor({ agent }: { agent: AgentSummary }) {
   }, []);
 
   const { files } = state;
-  const onShowRaw = useCallback(
-    (at: RawTarget) => {
-      const t = rawTarget(at, files);
-      pendingLine.current = t.line;
-      setTab(t.file);
-    },
-    [files],
-  );
+  // Read at click time, so onShowRaw (and the hidden form it feeds) stays the same across keystrokes.
+  const filesRef = useRef(files);
+  filesRef.current = files;
+  const onShowRaw = useCallback((at: RawTarget) => {
+    const t = rawTarget(at, filesRef.current);
+    pendingLine.current = t.line;
+    setTab(t.file);
+  }, []);
 
   async function onSave() {
     if (readOnly || meta.saving || !dirty) return;
@@ -264,7 +275,7 @@ function AgentConfigEditor({ agent }: { agent: AgentSummary }) {
 
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6">
-      <ConfigStatusLine agent={agent} status={state.status} />
+      <ConfigStatusLine agent={agent} status={state.status} changes={state.changes} />
       {readOnly ? <SpawnedNote agent={agent} /> : null}
       {agent.archivedAt ? <ArchivedBlock handle={agent.handle} /> : null}
       <Tabs
@@ -319,7 +330,7 @@ function AgentConfigEditor({ agent }: { agent: AgentSummary }) {
               labelledBy={labelId(f)}
               text={files[f]}
               onTextChange={(text) => formActions.setFile(f, () => text)}
-              issues={state.issues.filter((i) => i.file === f)}
+              issues={fileIssues[f]}
               onJump={focusLine}
               states={states}
               editorRef={attachEditor}

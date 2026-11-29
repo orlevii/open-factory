@@ -1,10 +1,11 @@
 import type { AgentConfigResponse, AgentSummary } from "@open-factory/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Archive } from "lucide-react";
-import type { ReactNode } from "react";
+import { Archive, ChevronRight } from "lucide-react";
+import { type ReactNode, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { restartAgentNow, useRestartPending } from "@/features/agents/lifecycle";
+import { instantOnKeyboard } from "@/features/session/quiet-line";
 import { archivedLine, CONFIG_PAGE_COPY, CONFIG_PAGE_MSG } from "./messages";
 
 const LINK =
@@ -35,16 +36,20 @@ export function ArchivedBlock({ handle }: { handle: string }) {
  * The status line under the header (spec §13.3), in the note-slot style: "Restarting when idle." after a factory write
  * (passive), "Changes apply at next start" with Restart after a hand edit on the host. The line is always mounted and
  * changes only with the status, so a polite region announces each status once; Restart is its sibling, never inside.
+ * Either status carries its change lines behind "What changed", also outside the announced line.
  */
 export function ConfigStatusLine({
   agent,
   status,
+  changes,
 }: {
   agent: Pick<AgentSummary, "ref" | "handle">;
   status: AgentConfigResponse["status"];
+  changes: readonly string[];
 }) {
   return (
-    <div className="flex min-h-7 flex-wrap items-center gap-x-2 empty:hidden">
+    // The announced line is always a child, so `empty:` never matches: it hides while that line is empty.
+    <div className="flex min-h-7 flex-wrap items-center gap-x-2 has-[[data-slot=config-status]:empty]:hidden">
       <p
         role="status"
         data-slot="config-status"
@@ -57,7 +62,45 @@ export function ConfigStatusLine({
             : null}
       </p>
       {status === "next_start" ? <RestartButton agent={agent} /> : null}
+      {status && changes.length > 0 ? <WhatChanged changes={changes} /> : null}
     </div>
+  );
+}
+
+/** "▸ What changed": a disclosure whose list takes the row below the status line. Closed by default. */
+function WhatChanged({ changes }: { changes: readonly string[] }) {
+  const [open, setOpen] = useState(false);
+  const listId = useId();
+  return (
+    <>
+      <Button
+        type="button"
+        variant="ghost"
+        size="xs"
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={(e) => {
+          instantOnKeyboard(e);
+          setOpen((o) => !o);
+        }}
+      >
+        <ChevronRight
+          aria-hidden="true"
+          data-open={open || undefined}
+          className="size-3.5 text-muted-foreground transition-transform duration-150 ease-(--ease-out) data-open:rotate-90 motion-reduce:transition-none"
+        />
+        {CONFIG_PAGE_COPY.whatChanged}
+      </Button>
+      <ul
+        id={listId}
+        hidden={!open}
+        className="basis-full border-l border-border pl-3 text-[0.8125rem] leading-[1.125rem] text-muted-foreground [overflow-wrap:anywhere]"
+      >
+        {changes.map((c) => (
+          <li key={c}>{c}</li>
+        ))}
+      </ul>
+    </>
   );
 }
 

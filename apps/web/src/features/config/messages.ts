@@ -81,6 +81,8 @@ export const CONFIG_PAGE_COPY = {
   nextStart: "Changes apply at next start",
   restart: "Restart",
   restarting: "Restarting…",
+  /** The disclosure beside the status line: the change lines it is about (spec §13.3). */
+  whatChanged: "What changed",
   save: "Save changes",
   saving: "Saving…",
   discard: "Discard",

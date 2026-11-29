@@ -83,7 +83,7 @@ const at = (d: ConfigDoc | undefined) => ({ current: async () => (d ? snap(d) : 
 function world(
   startedDoc: ConfigDoc,
   startedLibrary: Effective["library"] = NO_LIBRARY,
-  libraryOf: (d: ConfigDoc) => Effective["library"] = () => NO_LIBRARY,
+  libraryOf: (names: string[]) => Effective["library"] = () => NO_LIBRARY,
 ) {
   const driver = new FakeDriver();
   const prepareStart: PrepareStart = async (a) => {
@@ -121,7 +121,7 @@ function world(
     runtimes,
     bus,
     log: silentLog,
-    resolver: { libraryOf: async (d) => libraryOf(d) },
+    resolver: { libraryOf: async (names) => libraryOf(names) },
     kits: noKitSaves,
     runDefaults: () => ({ image: "img:1", warmWindowMinutes: 70 }),
     profiles: { scan: async () => [] },

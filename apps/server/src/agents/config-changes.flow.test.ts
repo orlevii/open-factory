@@ -96,13 +96,12 @@ type Rt = {
   stuck?: boolean;
 };
 
-/** What the Library resolves a doc to in these tests: `refs[name]`, "host" for a name it doesn't list. */
+/** What the Library resolves skill names to in these tests: `refs[name]`, "host" for a name it doesn't list. */
 const resolvedTo =
   (refs: Record<string, string>) =>
-  async (d: ConfigDoc): Promise<ConfigSnapshot["library"]> => {
-    const listed = Array.isArray(d.yaml.skills) ? (d.yaml.skills as string[]) : [];
-    return { skills: Object.fromEntries(listed.map((n) => [n, refs[n] ?? "host"])) };
-  };
+  async (names: string[]): Promise<ConfigSnapshot["library"]> => ({
+    skills: Object.fromEntries(names.map((n) => [n, refs[n] ?? "host"])),
+  });
 
 function world(
   o: {
@@ -161,7 +160,7 @@ function world(
       },
       peekLayer,
     },
-    resolver: { libraryOf: (d: ConfigDoc) => resolvedTo(refs)(d) },
+    resolver: { libraryOf: (names: string[]) => resolvedTo(refs)(names) },
     runDefaults: (v: FactorySettingsValues) => ({
       ...(v.defaultModel ? { model: v.defaultModel } : {}),
       ...(v.defaultEffort ? { effort: v.defaultEffort } : {}),

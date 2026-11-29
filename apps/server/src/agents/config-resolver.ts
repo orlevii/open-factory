@@ -5,6 +5,7 @@ import {
   type CapabilityViewKit,
   type ConfigDoc,
   canonicalJson,
+  type Entry,
   isReservedEnvName,
   type Layer,
   type Library,
@@ -69,7 +70,10 @@ export type Effective = {
   config: AgentRunConfig;
   sources: Record<RunSettingKey, "agent" | "factory">;
   persona: string | null;
-  /** What the Library resolved the config's skills to (spec §8.1); kept as `started`. */
+  /**
+   * What the Library resolved the effective Library skills to (spec §8.1): the `capabilities.skills` winners of kind
+   * "library", the kits' included. Kept as `started`.
+   */
   library: Library;
   capabilities: Capabilities;
   /**
@@ -78,6 +82,10 @@ export type Effective = {
    */
   droppedProjects: string[];
 };
+
+/** The names of the effective skills the Library provides (the winners of kind "library"). */
+export const libraryWinners = (caps: Pick<Capabilities, "skills">): string[] =>
+  caps.skills.filter((e) => e.value.kind === "library").map((e) => e.key);
 
 /** The projects a start grants: the effective capabilities' (a spawned agent's are its spawner's, spec §9). */
 export const effectiveProjects = (e: Pick<Effective, "capabilities">): string[] =>
@@ -115,16 +123,27 @@ const kitInvalid = () => new AgentStartError(KIT_INVALID_START);
  * What `effectiveHash` hashes. The typed config, not the yaml as written, so writing out a default
  * (`permission_mode: auto`) changes nothing.
  */
-export const effectiveHashInput = (e: Effective): string =>
-  canonicalJson({
-    config: e.config,
+export const effectiveHashInput = (e: Effective): string => {
+  const { kits: _kits, ...config } = e.config;
+  // Each winner's key and value, sorted by key: a kit list, a source or an overridden value that changes no winner
+  // changes nothing a process sees. A secret's value is its key, never the vault's value.
+  const winners = <V>(list: Entry<V>[]) =>
+    list.map((x) => ({ key: x.key, value: x.value })).sort((x, y) => (x.key < y.key ? -1 : 1));
+  const c = e.capabilities;
+  return canonicalJson({
+    config,
     settings: e.doc.settings,
     mcp: e.doc.mcp,
     persona: e.persona,
     library: e.library,
-    // Keys, sources and values as references: a secret is its key, never its value.
-    capabilities: e.capabilities,
+    capabilities: {
+      env: winners(c.env),
+      mcpServers: winners(c.mcpServers),
+      skills: winners(c.skills),
+      projects: winners(c.projects),
+    },
   });
+};
 
 /** Hash of what a start would run with: "Changes apply at next start" compares these. */
 export const effectiveHash = (e: Effective): string =>
@@ -143,14 +162,12 @@ export class ConfigResolver {
   ) {}
 
   /**
-   * What the Library resolves a doc to (spec §8.1). Skills: the ref of each one that resolves, "missing" for one that
-   * doesn't (the start fails on it; a comparison ignores it).
+   * What the Library resolves these skill names to (spec §8.1): the ref of each one that resolves, "missing" for one
+   * that doesn't (the start fails on it; a comparison ignores it).
    */
-  async libraryOf(doc: ConfigDoc): Promise<Library> {
-    const listed = doc.yaml.skills;
+  async libraryOf(names: string[]): Promise<Library> {
     const skills: Record<string, string> = {};
-    for (const name of Array.isArray(listed) ? listed : []) {
-      if (typeof name !== "string") continue;
+    for (const name of names) {
       const r = await this.d.library.resolveSkill(name);
       skills[name] = r.ok ? r.ref : "missing";
     }
@@ -262,13 +279,15 @@ export class ConfigResolver {
         projects,
       },
     };
+    const capabilities = resolveCapabilities(layers);
     return {
       doc,
       config: yaml as AgentRunConfig,
       sources,
       persona: parsed.persona,
-      library: await this.libraryOf(doc),
-      capabilities: resolveCapabilities(layers),
+      // The effective Library winners (default kit, kits, own), so a kit's skill is compared and its cache held.
+      library: await this.libraryOf(libraryWinners(capabilities)),
+      capabilities,
       droppedProjects,
     };
   }

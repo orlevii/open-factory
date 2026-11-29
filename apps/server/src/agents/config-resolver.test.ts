@@ -1,9 +1,10 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { capabilityChanges } from "@open-factory/shared";
+import { capabilityChanges, describeChanges } from "@open-factory/shared";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { fakeKits } from "../kits/testing/fake-kits.ts";
+import { skillDirsInUse } from "../library/library-sweep.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
 import { KeyedMutex } from "../workspace/lock.ts";
 import { ConfigResolver, effectiveHash } from "./config-resolver.ts";
@@ -158,7 +159,7 @@ describe("ConfigResolver.effective", () => {
     });
   });
 
-  test("library and skillsOf read doc.yaml.skills; effectiveHash changes with persona", async () => {
+  test("library resolves the own skills, skillsOf reads doc.yaml.skills; effectiveHash changes with persona", async () => {
     await store.create("ana", {
       "agent.yaml": "runtime: docker\nskills: [tdd, nope]\n",
       "AGENTS.md": "a",
@@ -325,5 +326,99 @@ describe("ConfigResolver.effective: capabilities (default kit, kits in order, ow
       rec("ana"),
     );
     expect(effectiveHash(three)).not.toBe(effectiveHash(four));
+  });
+});
+
+describe("ConfigResolver.effective: the Library over the effective winners", () => {
+  test("a Library skill listed only by a kit is in Effective.library", async () => {
+    await store.create("ana", { "agent.yaml": "runtime: docker\nkits: [tools]\nskills: [nope]\n" });
+    const kits = fakeKits({ tools: { skills: [{ name: "tdd", kind: "library" }] } });
+    const e = await resolver(kits).effective(rec("ana"));
+    expect(e.library.skills).toEqual({ tdd: "github:abc", nope: "missing" });
+  });
+
+  test("a default-kit Library skill is in Effective.library; one a bundled own skill overrides is not", async () => {
+    await store.create("ana", { "agent.yaml": "runtime: docker\n" });
+    const skillDir = path.join(home, "agents", "ana", "config", "skills", "tdd");
+    mkdirSync(skillDir, { recursive: true });
+    writeFileSync(path.join(skillDir, "SKILL.md"), "x");
+    await store.create("bo", { "agent.yaml": "runtime: docker\n" });
+    const kits = fakeKits({ default: { skills: [{ name: "tdd", kind: "library" }] } });
+    expect((await resolver(kits).effective(rec("bo"))).library.skills).toEqual({
+      tdd: "github:abc",
+    });
+    expect((await resolver(kits).effective(rec("ana"))).library.skills).toEqual({});
+  });
+
+  test("a Library update to a kit-only skill is a change line, and its cache dir stays in use", async () => {
+    await store.create("ana", { "agent.yaml": "runtime: docker\nkits: [tools]\n" });
+    const kits = fakeKits({ tools: { skills: [{ name: "tdd", kind: "library" }] } });
+    const at = (sha: string) =>
+      new ConfigResolver({
+        configs: store,
+        library: {
+          resolveSkill: async (name) => ({
+            ok: true as const,
+            name,
+            dir: "/x",
+            ref: `github:${sha}`,
+          }),
+        },
+        kits,
+        runDefaults: () => defaults,
+      });
+    const before = await at("aaaaaaa1").effective(rec("ana"));
+    const after = await at("bbbbbbb2").effective(rec("ana"));
+    expect(describeChanges(before, after)).toEqual(["skill tdd updated aaaaaaa → bbbbbbb"]);
+    const root = path.join(home, "gh");
+    mkdirSync(path.join(root, "src1"), { recursive: true });
+    expect(await skillDirsInUse(root, [before])).toEqual([path.join(root, "src1", "aaaaaaa1")]);
+  });
+
+  test("a kit adding a Library skill gives one added line, not two", async () => {
+    await store.create("ana", { "agent.yaml": "runtime: docker\nkits: [tools]\n" });
+    const before = await resolver(fakeKits({ tools: {} })).effective(rec("ana"));
+    const after = await resolver(
+      fakeKits({ tools: { skills: [{ name: "tdd", kind: "library" }] } }),
+    ).effective(rec("ana"));
+    expect(describeChanges(before, after)).toEqual(["added skill tdd"]);
+    expect(describeChanges(after, before)).toEqual(["removed skill tdd"]);
+  });
+});
+
+describe("effectiveHash hashes effective values only", () => {
+  test("reordering kits with the same winners, an empty kit, or an overridden kit edit leave it unchanged", async () => {
+    const kits = fakeKits({
+      alpha: { env: { A: "a" }, skills: [{ name: "tdd", kind: "library" }] },
+      beta: { env: { B: "b" }, projects: ["p"] },
+      blank: {},
+      over: { env: { OWN: "kit-1" } },
+      overtwo: { env: { OWN: "kit-2" } },
+    });
+    await store.create("ab", { "agent.yaml": "runtime: docker\nkits: [alpha, beta]\n" });
+    await store.create("ba", { "agent.yaml": "runtime: docker\nkits: [beta, alpha]\n" });
+    await store.create("abe", { "agent.yaml": "runtime: docker\nkits: [alpha, beta, blank]\n" });
+    await store.create("o1", { "agent.yaml": "runtime: docker\nkits: [over]\nenv:\n  OWN: own\n" });
+    await store.create("o2", {
+      "agent.yaml": "runtime: docker\nkits: [overtwo]\nenv:\n  OWN: own\n",
+    });
+    const r = resolver(kits);
+    const ab = effectiveHash(await r.effective(rec("ab")));
+    expect(effectiveHash(await r.effective(rec("ba")))).toBe(ab);
+    expect(effectiveHash(await r.effective(rec("abe")))).toBe(ab);
+    expect(effectiveHash(await r.effective(rec("o2")))).toBe(
+      effectiveHash(await r.effective(rec("o1"))),
+    );
+  });
+
+  test("a real winner change flips it", async () => {
+    await store.create("ana", { "agent.yaml": "runtime: docker\nkits: [alpha, beta]\n" });
+    const one = await resolver(
+      fakeKits({ alpha: { env: { X: "a" } }, beta: { env: { X: "b" } } }),
+    ).effective(rec("ana"));
+    const two = await resolver(
+      fakeKits({ alpha: { env: { X: "b" } }, beta: { env: { X: "a" } } }),
+    ).effective(rec("ana"));
+    expect(effectiveHash(one)).not.toBe(effectiveHash(two));
   });
 });

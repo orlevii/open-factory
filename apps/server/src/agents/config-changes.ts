@@ -209,11 +209,7 @@ export class ConfigChanges {
    * the Library and passes it back as `before`, so an agent with no running process can still say what changed.
    */
   async captureLibrary(skills: string[]): Promise<Library> {
-    return this.d.resolver.libraryOf({
-      yaml: { skills },
-      settings: {},
-      mcp: { mcpServers: {} },
-    });
+    return this.d.resolver.libraryOf(skills);
   }
 
   /**

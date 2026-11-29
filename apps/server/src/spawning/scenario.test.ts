@@ -27,10 +27,13 @@ afterEach(async () => {
 
 /** An envelope sender is a mention; the scenario reads its handle. */
 const handleOf = (from: string) => from.replace(/^<@[0-9a-z]{8}\|(.+)>$/, "@$1");
-const writeProfile = (home: string, name: string) => {
+const writeProfile = (home: string, name: string, extraYaml = "") => {
   const d = path.join(home, "profiles", name);
   mkdirSync(d, { recursive: true });
-  writeFileSync(path.join(d, "profile.yaml"), `description: The ${name}.\nruntime: local\n`);
+  writeFileSync(
+    path.join(d, "profile.yaml"),
+    `description: The ${name}.\nruntime: local\n${extraYaml}`,
+  );
   writeFileSync(path.join(d, "AGENTS.md"), `# ${name}\n`);
 };
 const git = (cwd: string, ...args: string[]) =>
@@ -279,4 +282,70 @@ test("S7 scenario: a lead spawns a pair, they collaborate, it terminates them an
       .filter((p: { kind: string }) => p.kind === "agent")
       .map((p: { handle: string; relation: string }) => [p.handle, p.relation]),
   ).toEqual([["@lead", "manager"]]);
+});
+
+test("spawn grants the profile's own secret: the child has FIGMA_TOKEN, the spawner none", async () => {
+  const driver = new FakeDriver();
+  t = await makeTestApp({ harnessDriver: driver });
+  const h = t;
+  await seedTestUser(h.db, "or");
+  const url = `http://127.0.0.1:${h.app.agentListener.port}`;
+  const FIGMA = "fake-figma-bot-value";
+  const secretId = randomUUID();
+  await h.db.insert(schema.secrets).values({
+    id: secretId,
+    key: "figma-bot-token",
+    displayName: "Figma bot",
+    valueEnc: h.app.vault.seal(FIGMA, `secrets:${secretId}`),
+  });
+  writeProfile(h.factoryHome, "cto");
+  writeProfile(h.factoryHome, "designer", "secrets:\n  FIGMA_TOKEN: figma-bot-token\n");
+  await h.app.profiles.scan();
+  const credentialId = randomUUID();
+  await h.db.insert(schema.credentials).values({
+    id: credentialId,
+    name: "fig-cred",
+    kind: "oauth_token",
+    valueEnc: h.app.vault.seal("test-token", `credentials:${credentialId}`),
+  });
+  await h.app.agents.create(
+    {
+      profile: "cto",
+      handle: "cto",
+      displayName: "CTO",
+      description: "",
+      reportsTo: "or",
+      credential: "fig-cred",
+      projects: [],
+      maySpawn: ["designer"],
+    },
+    { kind: "human", ref: "k7x2m9qd", handle: "or" },
+  );
+  const { cookie } = await h.signUpUser();
+  await h.app.inject({
+    method: "POST",
+    url: "/api/messages",
+    headers: { cookie },
+    payload: { to: [await agentRefOf(h.app, "cto")], body: "start" },
+  });
+  const ctoProc = driver.startsOf("cto").at(-1);
+  if (!ctoProc) throw new Error("cto not started");
+  const r = await callTool(
+    url,
+    ctoProc.spec.env.OPEN_FACTORY_AGENT_TOKEN as string,
+    "spawn_agent",
+    {
+      profile: "designer",
+      suffix: "d1",
+      description: "Designs",
+      prompt: "Design it",
+    },
+  );
+  const out = JSON.parse(r.content[0]?.text ?? "null");
+  expect(r.isError ?? false).toBe(false);
+  await (await runtimeOf(h.app, out.handle))?.settled();
+  const child = driver.startsOf(out.handle).at(-1);
+  if (!child) throw new Error("child not started");
+  expect(child.spec.env.FIGMA_TOKEN).toBe(FIGMA);
+  expect(ctoProc.spec.env.FIGMA_TOKEN).toBeUndefined();
 });

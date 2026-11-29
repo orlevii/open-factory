@@ -15,6 +15,7 @@ export const CONFIG_FIELDS = [
   "env",
   "envSecrets",
   "maySpawn",
+  "projects",
   "mcp",
 ] as const;
 export type ConfigField = (typeof CONFIG_FIELDS)[number];
@@ -31,6 +32,7 @@ export const FIELD_PATHS: Readonly<Record<ConfigField, readonly string[]>> = {
   env: ["yaml", "env"],
   envSecrets: ["yaml", "secrets"],
   maySpawn: ["yaml", "may_spawn"],
+  projects: ["yaml", "projects"],
   mcp: ["mcp", "mcpServers"],
 };
 

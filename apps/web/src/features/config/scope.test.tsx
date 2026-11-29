@@ -20,7 +20,15 @@ function useLocalDraft(issues: TemplateIssue[]): AgentConfigDraft {
   const setFile: AgentConfigDraft["actions"]["setFile"] = (f, next) =>
     setFiles((p) => ({ ...p, [f]: next(p[f]) }));
   return {
-    state: { files, dirty: new Set(), issues, effective: null, status: null, changes: [] },
+    state: {
+      files,
+      dirty: new Set(),
+      issues,
+      effective: null,
+      status: null,
+      changes: [],
+      bundledSkills: [],
+    },
     actions: {
       setFile,
       setYaml: (u) => setFile("agent.yaml", (t) => writeYamlRecord(t, u)),

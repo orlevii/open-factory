@@ -160,6 +160,7 @@ const loaded = (over: Partial<AgentConfigResponse> = {}): AgentConfigResponse =>
   effective: null,
   status: null,
   changes: [],
+  bundledSkills: [],
   ...over,
 });
 

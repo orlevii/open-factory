@@ -14,6 +14,7 @@ import { ApiError, FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
 import { avatarStat, readAvatar } from "../templates/avatar.ts";
 import { parseJson, parseYaml } from "../templates/parse.ts";
+import { resolveBundledSkills } from "../workspace/links.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
 import { agentConfigDir, agentDir } from "../workspace/paths.ts";
 import { SafeFs, UnsafePathError, WorkspaceError } from "../workspace/safe-fs.ts";
@@ -94,6 +95,18 @@ export class AgentConfigStore {
       return runtimeKey(await readOne(new SafeFs(this.root(ref)), "agent.yaml")) ?? "unknown";
     } catch {
       return "unknown";
+    }
+  }
+
+  /**
+   * The bundled skills' names (`config/skills/<name>/`, spec §10.3), for Configure's read-only rows. A layout the start
+   * would refuse (a link, a file) lists none here: the start's own error names it.
+   */
+  async bundledSkills(ref: string): Promise<string[]> {
+    try {
+      return (await resolveBundledSkills(this.root(ref))).map((s) => s.name);
+    } catch {
+      return [];
     }
   }
 

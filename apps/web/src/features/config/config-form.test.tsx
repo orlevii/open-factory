@@ -9,15 +9,6 @@ import { renderInRouter } from "@/test/render-in-router";
 import { AgentConfigForm, TemplateConfigForm } from "./config-form";
 import type { RawTarget } from "./scope";
 
-// The capability sections are Task 20's (their own tests); here they stand in by their headings, so this file covers
-// the form's composition: which sections, in which order, and the issues no field owns.
-vi.mock("./environment-section", () => ({
-  EnvironmentSection: () => <h2>Environment</h2>,
-}));
-vi.mock("./mcp-section", () => ({ McpSection: () => <h2>MCP servers</h2> }));
-vi.mock("./skills-section", () => ({ SkillsSection: () => <h2>Skills</h2> }));
-vi.mock("./behavior-section", () => ({ BehaviorSection: () => <h2>Behavior</h2> }));
-
 let off = () => {};
 beforeEach(() => {
   off = installInputModality();
@@ -61,7 +52,16 @@ const headings = () => screen.getAllByRole("heading", { level: 2 }).map((h) => h
 test("the agent's form: Run settings first, then its sections; no Runtime or Model section of its own", async () => {
   showAgent();
   await screen.findByRole("heading", { level: 2, name: "Run settings" });
-  expect(headings()).toEqual(["Run settings", "Environment", "MCP servers", "Skills", "Behavior"]);
+  expect(headings()).toEqual([
+    "Run settings",
+    "Environment and secrets",
+    "MCP servers",
+    "Skills",
+    "Projects",
+    "Permissions and harness settings",
+    "Persona",
+    "Spawning",
+  ]);
 });
 
 test("the template's form keeps Runtime and Model, whose unset item is Claude Code default", async () => {
@@ -76,8 +76,7 @@ test("the template's form keeps Runtime and Model, whose unset item is Claude Co
     "Model",
     "Skills",
     "MCP servers",
-    "Environment",
-    "Behavior",
+    "Environment and secrets",
   ]);
   expect(screen.getByRole("combobox", { name: "Model" })).toHaveTextContent("Claude Code default");
   expect(screen.queryByText("Run settings")).toBeNull();
@@ -121,6 +120,9 @@ test("a hand-edited agent.yaml that doesn't parse: the form renders, its issue l
   });
   expect(await screen.findByText("agent.yaml isn't valid YAML.")).toBeInTheDocument();
   expect(screen.getByRole("heading", { level: 2, name: "Run settings" })).toBeInTheDocument();
+  // The issues block and every section render over the unparsed file (its lists read empty); none throws.
+  expect(headings()).toHaveLength(9);
+  expect(screen.getByText("Off")).toBeInTheDocument();
 });
 
 test("read-only: a set row's editor is disabled and no row offers an action", async () => {

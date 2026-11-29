@@ -130,6 +130,8 @@ export type AgentConfigDraft = {
     status: AgentConfigResponse["status"];
     /** The change lines behind the status ("What changed"); empty without one. */
     changes: AgentConfigResponse["changes"];
+    /** The bundled skills' names (`config/skills/`): read-only rows, edited on the host, never here. */
+    bundledSkills: AgentConfigResponse["bundledSkills"];
   };
   actions: {
     setFile: (file: AgentConfigFile, next: (prev: string) => string) => void;
@@ -252,6 +254,7 @@ export function useAgentConfigDraft(ref: string): AgentConfigDraft {
       effective: data.effective,
       status: data.status,
       changes: data.changes,
+      bundledSkills: data.bundledSkills,
     },
     actions,
     meta: { saving: isPending, stale },

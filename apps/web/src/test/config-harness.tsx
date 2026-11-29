@@ -10,9 +10,15 @@ type Files = Record<AgentConfigFile, string>;
 type Rec = Record<string, unknown>;
 
 /** Test-only: a fresh query client per render (the pickers read host skills, secrets and templates through it). */
-export function QueryWrap({ children }: { children: ReactNode }) {
+export function QueryWrap({
+  client: given,
+  children,
+}: {
+  client?: QueryClient;
+  children: ReactNode;
+}) {
   const [client] = useState(
-    () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+    () => given ?? new QueryClient({ defaultOptions: { queries: { retry: false } } }),
   );
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
@@ -28,6 +34,10 @@ export type HarnessProps = {
   effective?: AgentConfigResponse["effective"];
   status?: AgentConfigResponse["status"];
   stale?: boolean;
+  /** The bundled skills' names (`config/skills/`). */
+  bundledSkills?: string[];
+  /** The query client (a test that seeds the cache); a fresh one otherwise. */
+  client?: QueryClient;
   /** Hears agent.yaml as a record after every change (null while it doesn't parse as a mapping). */
   onYaml?: (v: Rec | null) => void;
   onFiles?: (files: Files) => void;
@@ -41,6 +51,7 @@ function useLocalDraft({
   effective = null,
   status = null,
   stale = false,
+  bundledSkills = [],
   onYaml,
   onFiles,
 }: HarnessProps): AgentConfigDraft {
@@ -63,7 +74,7 @@ function useLocalDraft({
     (Object.keys(files) as AgentConfigFile[]).filter((f) => files[f] !== initial[f]),
   );
   return {
-    state: { files, dirty, issues, effective, status, changes: [] },
+    state: { files, dirty, issues, effective, status, changes: [], bundledSkills },
     actions: {
       setFile,
       setYaml: (u) => setFile("agent.yaml", (t) => writeYamlRecord(t, u)),
@@ -78,10 +89,11 @@ function useLocalDraft({
 /** Test-only: a local draft handed to `children` (a form variant takes it whole). */
 export function DraftHarness({
   children,
+  client,
   ...props
 }: HarnessProps & { children: (d: AgentConfigDraft) => ReactNode }) {
   const d = useLocalDraft(props);
-  return <QueryWrap>{children(d)}</QueryWrap>;
+  return <QueryWrap client={client}>{children(d)}</QueryWrap>;
 }
 
 /** Test-only: the form's provider over a local draft, for a field or a section on its own. */

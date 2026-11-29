@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@open-factory/db";
@@ -232,6 +232,20 @@ test("getConfig on a hand-edited yaml env with a factory-owned name shows the is
       message: "OPEN_FACTORY_URL is set by the factory.",
     }),
   );
+});
+
+test("getConfig lists the bundled skills (config/skills folders), sorted; hidden entries and none read as []", async () => {
+  expect((await cfg.getConfig(ref)).bundledSkills).toEqual([]);
+  const skills = path.join(agentConfigDir(home, ref), "skills");
+  for (const n of ["review", "figma", ".git"]) mkdirSync(path.join(skills, n), { recursive: true });
+  try {
+    expect((await cfg.getConfig(ref)).bundledSkills).toEqual(["figma", "review"]);
+    // Shown with a broken agent.yaml too: the rows don't depend on it.
+    writeFileSync(configFile("agent.yaml"), "runtime: [docker\n");
+    expect((await cfg.getConfig(ref)).bundledSkills).toEqual(["figma", "review"]);
+  } finally {
+    rmSync(skills, { recursive: true, force: true });
+  }
 });
 
 test("getConfig resolves the run settings with their sources", async () => {

@@ -30,7 +30,6 @@ import {
   type ServerKind,
 } from "./mcp-entry";
 import { CONFIG_COPY, CONFIG_FIELD_MSG, secretAddedNote } from "./messages";
-import type { ConfigMode } from "./scope";
 
 const EDITOR_FIELDS: readonly EditorField[] = ["mcp-name", "mcp-command", "mcp-url"];
 const KIND_FIELDS: Readonly<Record<ServerKind, readonly EditorField[]>> = {
@@ -55,7 +54,6 @@ export function McpDialog({
   original,
   taken,
   knownSecrets,
-  mode,
   onAddSecret,
   onApply,
   onDismiss,
@@ -67,9 +65,8 @@ export function McpDialog({
   original: string | null;
   /** The other servers' names in this group, for the duplicate check. */
   taken: ReadonlySet<string>;
-  /** Secrets already listed (this agent's and the template's): picking one of those adds nothing. */
+  /** Secrets already listed: picking one of those adds nothing. */
   knownSecrets: ReadonlySet<string>;
-  mode: ConfigMode;
   onAddSecret: (name: string) => void;
   onApply: (draft: ServerDraft, original: string | null) => void;
   /** Closed without applying: the caller keeps the draft for this server. */
@@ -253,7 +250,6 @@ export function McpDialog({
           pairs={d[list]}
           errors={errors}
           touched={touched}
-          mode={mode}
           onPatch={patchPair}
           onRemove={removePair}
           onTouch={touch}
@@ -279,7 +275,6 @@ function Pairs({
   pairs,
   errors,
   touched,
-  mode,
   onPatch,
   onRemove,
   onTouch,
@@ -292,7 +287,6 @@ function Pairs({
   guards: PrerequisiteGuards;
   errors: ReadonlyMap<number, string>;
   touched: ReadonlySet<number> | "all";
-  mode: ConfigMode;
   onPatch: (which: PairList, id: number, patch: Partial<Pair>) => void;
   onRemove: (which: PairList, id: number) => void;
   onTouch: (id: number) => void;
@@ -324,7 +318,6 @@ function Pairs({
             pair={p}
             index={i}
             error={touched === "all" || touched.has(p.id) ? errors.get(p.id) : undefined}
-            mode={mode}
             onPatch={onPatch}
             onRemove={remove}
             onTouch={onTouch}
@@ -355,7 +348,6 @@ const PairRow = memo(function PairRow({
   pair,
   index,
   error,
-  mode,
   onPatch,
   onRemove,
   onTouch,
@@ -366,7 +358,6 @@ const PairRow = memo(function PairRow({
   pair: Pair;
   index: number;
   error?: string;
-  mode: ConfigMode;
   onPatch: (which: PairList, id: number, patch: Partial<Pair>) => void;
   onRemove: (id: number, index: number) => void;
   onTouch: (id: number) => void;
@@ -385,7 +376,7 @@ const PairRow = memo(function PairRow({
     const r = insertReference(pair.value, name, caret.current);
     onPatch(which, pair.id, { value: r.value });
     caret.current = { start: r.at, end: r.at };
-    if (onSecret(name)) setNote(secretAddedNote(name, mode));
+    if (onSecret(name)) setNote(secretAddedNote(name));
   };
   const secretAdd = useInlineAdd({ guards, noun: "secret" });
   const onPick = (name: string) => {

@@ -337,6 +337,8 @@ export const agentConfigResponseSchema = z.object({
   status: z.enum(["restarting", "next_start"]).nullable(),
   /** The secret-safe change lines behind the status ("What changed"); empty when there is no status. */
   changes: z.array(z.string()),
+  /** The agent's bundled skills: the folder names under `config/skills/`, sorted (shown read-only in Configure). */
+  bundledSkills: z.array(z.string()),
 });
 export type AgentConfigResponse = z.infer<typeof agentConfigResponseSchema>;
 

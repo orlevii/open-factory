@@ -1,4 +1,4 @@
-import { OVERLAY_LIMITS } from "@open-factory/shared";
+import { CONFIG_LIMITS } from "@open-factory/shared";
 import { Plus, X } from "lucide-react";
 import {
   memo,
@@ -59,7 +59,7 @@ type Editing = { name: string | null; seq: number; open: boolean; initial: Serve
 /** Where focus goes when the dialog has closed: the row (tinted when a change was applied), else the Add button. */
 type Landing = { name: string | null; tint: boolean };
 
-/** Spec §12.2 section 3. */
+/** Spec §13.3: this agent's own servers (mcp.json), as one group. */
 export function McpSection() {
   return <McpField />;
 }
@@ -67,7 +67,8 @@ export function McpSection() {
 function McpField() {
   const s = useConfigScope();
   const note = useFieldNote("mcp");
-  const { update, mode, readOnly } = s;
+  const { update } = s.actions;
+  const { readOnly } = s.meta;
   const [editing, setEditing] = useState<Editing>(null);
   // A dismissed dialog keeps its draft, per server (a new one under ""), for as long as the form lives.
   const drafts = useRef(new Map<string, ServerDraft>());
@@ -80,49 +81,32 @@ function McpField() {
   const { arrival, start, onArrivedEnd } = useArrivalTint();
   const [arrivedName, setArrivedName] = useState<string>();
 
-  const own = readAt(s.value, PATH);
+  const own = readAt(s.state.doc, PATH);
   const ownRec = own.ok && (own.value === undefined || isRec(own.value)) ? own.value : null;
-  // Null without a base (template mode, or a broken template): no "From template" group.
-  const baseRead = s.base ? readAt(s.base, PATH) : null;
-  const tplRaw = baseRead ? (baseRead.ok ? baseRead.value : undefined) : null;
-  const inheritedEntries = useMemo(() => (tplRaw === null ? null : servers(tplRaw)), [tplRaw]);
   const ownEntries = useMemo(() => servers(ownRec), [ownRec]);
   const ownViews = useMemo(() => ownEntries.map(([n, e]) => view(n, e)), [ownEntries]);
-  const tplViews = useMemo(
-    () => inheritedEntries?.map(([n, e]) => view(n, e)) ?? null,
-    [inheritedEntries],
-  );
   const ownNames = useMemo(() => new Set(ownEntries.map(([n]) => n)), [ownEntries]);
 
   // Secrets already listed, so an Insert secret of one of them adds nothing.
-  const ownSecrets = readList(readAt(s.value, FIELD_PATHS.envSecrets));
-  const tplSecrets = s.base ? readList(readAt(s.base, FIELD_PATHS.envSecrets)) : null;
+  const ownSecrets = readList(readAt(s.state.doc, FIELD_PATHS.envSecrets));
   const ownSecretItems = ownSecrets.ok ? ownSecrets.items : NONE;
-  const tplSecretItems = tplSecrets?.ok ? tplSecrets.items : NONE;
-  const knownSecrets = useMemo(
-    () => new Set([...ownSecretItems, ...tplSecretItems]),
-    [ownSecretItems, tplSecretItems],
-  );
+  const knownSecrets = useMemo(() => new Set(ownSecretItems), [ownSecretItems]);
 
-  const items = s.byField.get("mcp")?.items;
+  const items = s.state.byField.get("mcp")?.items;
   // Issue paths run below the server name (`gh.env.T`), and a name may hold dots (`ctx.io`): each goes to the longest
-  // server name it starts with, in either group. One with no row goes to the field's note (review I1).
+  // server name it starts with. One with no row goes to the field's note (review I1).
   const { rows: rowNotes, rest } = useMemo(() => {
-    const names = [...ownNames, ...(inheritedEntries ?? []).map(([n]) => n)].sort(
-      (a, b) => b.length - a.length,
-    );
+    const names = [...ownNames].sort((a, b) => b.length - a.length);
     return placeNotes(items, (k) => entryFor(k, names));
-  }, [items, ownNames, inheritedEntries]);
+  }, [items, ownNames]);
   const shown = withRest(note, rest);
 
   const ownEntriesRef = useRef(ownEntries);
   useLayoutEffect(() => {
     ownEntriesRef.current = ownEntries;
   });
-  // `entry`: the server's stored value, when the draft holding it hasn't committed yet (an override).
-  const open = useCallback((name: string | null, entry?: unknown) => {
-    const stored = name === null ? undefined : ownEntriesRef.current.find(([n]) => n === name)?.[1];
-    const source = entry ?? stored;
+  const open = useCallback((name: string | null) => {
+    const source = name === null ? undefined : ownEntriesRef.current.find(([n]) => n === name)?.[1];
     seq.current += 1;
     setEditing({
       name,
@@ -149,18 +133,6 @@ function McpField() {
       (row?.querySelector<HTMLElement>("button[data-remove]") ?? addEl.current)?.focus();
     },
     [update],
-  );
-
-  // Override: the template's entry, copied whole into this agent's servers, then edited there.
-  const override = useCallback(
-    (name: string) => {
-      const entry = inheritedEntries?.find(([n]) => n === name)?.[1];
-      if (entry === undefined) return;
-      update([...PATH, name], () => structuredClone(entry));
-      // An entry the form can't edit is copied as it is; its row then reads "Edit this in Raw JSON." (review M2).
-      if (isFormShaped(entry)) open(name, entry);
-    },
-    [inheritedEntries, update, open],
   );
 
   const addSecret = useCallback(
@@ -214,7 +186,7 @@ function McpField() {
 
   if (ownRec === null) return <WrongType field="mcp" label="MCP servers" />;
 
-  const atLimit = ownEntries.length >= OVERLAY_LIMITS.mcpServers;
+  const atLimit = ownEntries.length >= CONFIG_LIMITS.mcpServers;
   // At the limit Add stays focusable and says why, beside it.
   const addServer = readOnly ? null : (
     <span className="flex items-center gap-2">
@@ -243,11 +215,7 @@ function McpField() {
   if (editing?.name != null) taken.delete(editing.name);
 
   const ownList = (
-    <ul
-      ref={ownListEl}
-      aria-labelledby={tplViews ? `${groupId}-own` : undefined}
-      className="grid gap-1"
-    >
+    <ul ref={ownListEl} aria-labelledby={`${groupId}-own`} className="grid gap-1">
       {ownViews.map((v, i) => (
         <li
           key={v.name}
@@ -278,7 +246,7 @@ function McpField() {
   );
 
   return (
-    <Section title="MCP servers" action={tplViews ? undefined : addServer}>
+    <Section title="MCP servers">
       <fieldset
         data-field=""
         className="grid min-w-0 gap-1.5"
@@ -289,39 +257,14 @@ function McpField() {
         aria-invalid={shown.error ? true : undefined}
       >
         <legend className="sr-only">MCP servers</legend>
-        <div className="grid gap-2">
-          {tplViews ? (
-            <div className="grid gap-1">
-              <p id={`${groupId}-tpl`} className="text-[0.8125rem] text-muted-foreground">
-                {s.inheritedLabel} · {tplViews.length}
-              </p>
-              <ul aria-labelledby={`${groupId}-tpl`} className="grid gap-1">
-                {tplViews.map((v) => (
-                  <li key={v.name}>
-                    <ServerRow
-                      view={v}
-                      overridden={ownNames.has(v.name)}
-                      note={ownNames.has(v.name) ? undefined : rowNotes.get(v.name)}
-                      onOverride={readOnly ? undefined : override}
-                    />
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-          {tplViews ? (
-            <div className="grid gap-1">
-              <div className="flex min-h-7 items-center justify-between gap-2">
-                <p id={`${groupId}-own`} className="text-[0.8125rem] text-muted-foreground">
-                  {CONFIG_COPY.thisAgent} · {ownViews.length}
-                </p>
-                {addServer}
-              </div>
-              {ownList}
-            </div>
-          ) : (
-            ownList
-          )}
+        <div className="grid gap-1">
+          <div className="flex min-h-7 items-center justify-between gap-2">
+            <p id={`${groupId}-own`} className="text-[0.8125rem] text-muted-foreground">
+              {CONFIG_COPY.thisAgent} · {ownViews.length}
+            </p>
+            {addServer}
+          </div>
+          {ownList}
         </div>
         <FieldNote id="field-mcp" error={shown.error} warning={shown.warning} />
       </fieldset>
@@ -333,7 +276,6 @@ function McpField() {
           original={editing.name}
           taken={taken}
           knownSecrets={knownSecrets}
-          mode={mode}
           onAddSecret={addSecret}
           onApply={apply}
           onDismiss={dismiss}
@@ -352,19 +294,14 @@ const ServerRow = memo(function ServerRow({
   view: v,
   index = 0,
   note,
-  overridden,
   onEdit,
   onRemove,
-  onOverride,
 }: {
   view: RowView;
   index?: number;
   note?: RowNote;
-  /** A template server this agent replaces. */
-  overridden?: boolean;
   onEdit?: (name: string) => void;
   onRemove?: (name: string, index: number) => void;
-  onOverride?: (name: string) => void;
 }) {
   const noteId = useId();
   return (
@@ -409,22 +346,6 @@ const ServerRow = memo(function ServerRow({
           </p>
         ) : null}
       </div>
-      {overridden ? (
-        <span className="shrink-0 py-1.5 text-[0.8125rem] text-muted-foreground">
-          {CONFIG_COPY.overridden}
-        </span>
-      ) : onOverride ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="shrink-0"
-          aria-label={`${CONFIG_COPY.override} ${v.name}`}
-          onClick={() => onOverride(v.name)}
-        >
-          {CONFIG_COPY.override}
-        </Button>
-      ) : null}
       {onRemove ? (
         <Button
           type="button"

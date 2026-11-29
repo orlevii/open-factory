@@ -73,7 +73,7 @@ export class ConfigService {
   constructor(
     private readonly d: {
       db: Db;
-      store: Pick<AgentConfigStore, "read" | "write" | "parse">;
+      store: Pick<AgentConfigStore, "read" | "write" | "parse" | "bundledSkills">;
       resolver: Pick<ConfigResolver, "effective">;
       lock: KeyedMutex;
       policy: Pick<PolicyInputs, "templateRuntimes">;
@@ -116,6 +116,7 @@ export class ConfigService {
   async getConfig(ref: string): Promise<AgentConfigResponse> {
     const row = await this.rowByRef(ref);
     const files = await this.d.store.read(ref);
+    const bundledSkills = await this.d.store.bundledSkills(ref);
     const parsed = this.d.store.parse(files);
     if ("issues" in parsed)
       return {
@@ -123,6 +124,7 @@ export class ConfigService {
         issues: parsed.issues,
         effective: null,
         ...(await this.status(row, null)),
+        bundledSkills,
       };
     // Hand edits aren't validated at write: they show here as issues (spec §10.2).
     const issues = validateConfigWrite({
@@ -151,6 +153,7 @@ export class ConfigService {
           }
         : null,
       ...(await this.status(row, current)),
+      bundledSkills,
     };
   }
 

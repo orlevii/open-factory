@@ -10,7 +10,10 @@ export const CONFIG_FIELD_MSG = {
   enterModel: "Enter a model.",
   warmWindowRange: "Use 1 to 1,440 minutes.",
   envName: CONFIG_MSG.envName,
-  factoryEnv: CONFIG_MSG.factoryEnv,
+  /** The env-name row's errors (spec §13.0): tier 1, the syntax, and a name this agent already sets. */
+  reservedEnv: "Reserved by the factory.",
+  envSyntax: "Use A–Z, 0–9 and _.",
+  alreadySetHere: "Already set here: pick one.",
   factoryServer: CONFIG_MSG.factoryServer,
   tooManyServers: CONFIG_MSG.tooManyServers,
   enterName: "Enter a name.",
@@ -28,9 +31,10 @@ export const CONFIG_COPY = {
   custom: "Custom…",
   thisAgent: "This agent",
   showInRaw: "Show in file",
-  showFewer: "Show fewer",
   issuesHeading: "Issues the form can't show",
-  templateSkill: "Template skill",
+  /** Skill sources (spec §13.0): a text badge on each row. */
+  library: "Library",
+  bundled: "bundled",
   allSkillsAdded: "Every skill is already added.",
   noSkills: "No skills in Skills yet.",
   insertSecret: "Insert secret",
@@ -38,21 +42,31 @@ export const CONFIG_COPY = {
   secretsLoadError: "Couldn't load secrets.",
   noSecrets: "No secrets yet.",
   addSecret: "Add secret",
+  newSecret: "New secret",
+  secret: "Secret",
   addServer: "Add server",
+  addProject: "Add project",
   applyChanges: "Apply changes",
-  override: "Override",
-  overridden: "Replaced by this agent",
   kindCommand: "Command",
   kindUrl: "URL",
   urlUnreadable: "URL not shown",
   argsHelp: "One per line.",
-  envHelp: "Saved as text in settings.json. Not for secrets.",
   cancel: "Cancel",
+  /** Spawning (spec §13.3), with "templates" until profiles land (PR 2). */
+  spawningOff: "Off",
+  allowTemplates: "Allow templates…",
+  addTemplate: "Add template",
+  permissionsTitle: "Permissions and harness settings",
+  settingsFileNote:
+    "Permission rules, hooks and other Claude Code settings are edited in settings.json.",
+  personaHelp: "The agent's role, rendered at each start. The agent can't change it.",
 } as const;
 
+/** A spawnable template that no longer exists or has errors (spec §13.3): a red row, never removed by itself. */
+export const templateMissing = (name: string) => `Template ${name} is missing`;
+
 /** "Adds GH_TOKEN to this agent's secrets." (spec §12.2), shown under the value an Insert secret filled. */
-export const secretAddedNote = (name: string, mode: "agent" | "template") =>
-  `Adds ${name} to this ${mode}'s secrets.`;
+export const secretAddedNote = (name: string) => `Adds ${name} to this agent's secrets.`;
 
 /** The Configuration page's own lines (spec §12.4; I4 rules: at most 40 characters, no interpolated value). */
 export const CONFIG_PAGE_MSG = {

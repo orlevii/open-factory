@@ -16,10 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { IssueIcon } from "@/features/templates/issue-list";
 import { cn } from "@/lib/utils";
-import { CONFIG_COPY, CONFIG_FIELD_MSG } from "./messages";
-
-/** Only the template group collapses, and only past this many rows (spec §12.2). */
-export const COLLAPSE_AT = 8;
+import { CONFIG_FIELD_MSG } from "./messages";
 
 type Props = {
   /** The field id: the add input is `field-<name>`. */
@@ -27,12 +24,13 @@ type Props = {
   label: string;
   /** "allow rule": the remove label reads "Remove allow rule 3". */
   noun: string;
-  /** The editable rows: this agent's (agent mode) or the template's (template mode). */
+  /** The editable rows. */
   own: readonly string[];
-  /** Agent mode: the template's rows, read-only, in their own group. Absent in template mode. */
-  inherited?: readonly string[];
-  /** "From template dev". */
-  inheritedLabel?: string;
+  /**
+   * The rows' group label ("This agent"): the rows sit under "This agent · n", with `labelAction` on that line (spec
+   * §13.3, a capability section's own group). Without one the rows sit under the legend, `labelAction` beside it.
+   */
+  group?: string;
   /** Rules, names and commands are mono; prose is Geist. */
   mono?: boolean;
   readOnly?: boolean;
@@ -52,13 +50,16 @@ type Props = {
   /** A picker in place of the add input (skills, secrets, templates): it calls `add` with the picked value. */
   renderAdd?: (a: AddSlot) => ReactNode;
   /**
-   * A ghost action in the label row instead of the add input (agent mode: the "This agent" row; template mode: the
-   * list's own label row, beside the legend): rows append below it, so it never moves. Takes the slot because the picker needs the field's wiring.
+   * A ghost action instead of the add input: on the group's line, or beside the legend without a group. Rows append
+   * below it, so it never moves. Takes the slot because the picker needs the field's wiring.
    */
   labelAction?: (a: AddSlot) => ReactNode;
-  /** Read-only rows above the groups (a template's own skills). */
+  /** Read-only rows of the same group, above the editable ones (an agent's bundled skills), and how many they are. */
   lead?: ReactNode;
-  /** A row's text from its value ("Available as $GH_TOKEN"). A stable function: rows are memoised. */
+  leadCount?: number;
+  /** In place of the rows while there are none (Spawning's "Off"). */
+  empty?: ReactNode;
+  /** A row's text from its value. A stable function: rows are memoised. */
   format?: (value: string) => ReactNode;
 };
 
@@ -111,7 +112,7 @@ const Row = memo(function Row({
   note?: RowNote;
   format?: (value: string) => ReactNode;
   register: (key: string, el: HTMLLIElement | null) => void;
-  /** Absent on read-only rows (the template group, a read-only form): no remove button. */
+  /** Absent on read-only rows (a read-only form): no remove button. */
   onRemove?: (index: number) => void;
 }) {
   const noteId = useId();
@@ -121,8 +122,6 @@ const Row = memo(function Row({
         register(rowKey, el);
         return () => register(rowKey, null);
       }}
-      // Template rows take programmatic focus after "Show all"; they are not tab stops.
-      tabIndex={onRemove ? undefined : -1}
       className={ROW}
     >
       <div className="min-w-0 flex-1">
@@ -157,14 +156,13 @@ const Row = memo(function Row({
   );
 });
 
-/** Every list on the Configuration form (spec §12.2): rules, notes, skills, secrets, spawnable templates. */
+/** Every list on the Configuration form (spec §13.3): skills, projects, spawnable templates. */
 export function ConfigList({
   name,
   label,
   noun,
   own,
-  inherited,
-  inheritedLabel = "From template",
+  group,
   mono,
   readOnly,
   error,
@@ -179,10 +177,11 @@ export function ConfigList({
   renderAdd,
   labelAction,
   lead,
+  leadCount = 0,
+  empty,
   format,
 }: Props) {
   const [text, setText] = useState("");
-  const [expanded, setExpanded] = useState(false);
   const rows = useRef(new Map<string, HTMLLIElement>());
   const input = useRef<HTMLInputElement>(null);
   const ownListEl = useRef<HTMLUListElement>(null);
@@ -194,18 +193,8 @@ export function ConfigList({
   }, []);
 
   const ownKeys = useMemo(() => keysFor("o:", own), [own]);
-  const tplKeys = useMemo(() => keysFor("t:", inherited ?? []), [inherited]);
-  // Value → index, for duplicate checks in O(1) (L2).
+  // For duplicate checks in O(1) (L2).
   const ownSet = useMemo(() => new Set(own), [own]);
-  const tplIndex = useMemo(
-    () => new Map((inherited ?? []).map((v, i) => [v, i] as const)),
-    [inherited],
-  );
-
-  const tplCount = inherited?.length ?? 0;
-  const collapsible = tplCount > COLLAPSE_AT;
-  const shownTpl =
-    collapsible && !expanded ? (inherited ?? []).slice(0, COLLAPSE_AT) : (inherited ?? []);
 
   // Stable while `onRemove` is, so the memoised rows skip a render when the list changes around them.
   const remove = useCallback(
@@ -225,12 +214,9 @@ export function ConfigList({
   const commit = (raw: string, { scroll = true }: { scroll?: boolean } = {}): boolean => {
     const v = raw.trim();
     if (!v) return false;
-    const at = tplIndex.get(v);
-    if (ownSet.has(v) || at !== undefined) {
+    if (ownSet.has(v)) {
       onReject(CONFIG_FIELD_MSG.duplicate);
-      if (at !== undefined && at >= COLLAPSE_AT && !expanded) flushSync(() => setExpanded(true));
-      const key = at !== undefined ? `t:${v}` : `o:${v}`;
-      rows.current.get(key)?.scrollIntoView({ block: "nearest" });
+      reveal(v);
       return false;
     }
     const bad = check?.(v);
@@ -254,34 +240,27 @@ export function ConfigList({
     if (at >= 0) flushSync(() => onRemove(at));
   };
 
-  const toggle = () => {
-    if (expanded) {
-      setExpanded(false);
-      return;
-    }
-    flushSync(() => setExpanded(true));
-    const first = tplKeys[COLLAPSE_AT];
-    if (first) rows.current.get(first)?.focus();
-  };
-
-  const ownList = (
-    <ul ref={ownListEl} aria-labelledby={inherited ? `${groupId}-own` : undefined} className="grid">
-      {own.map((v, i) => (
-        <Row
-          key={ownKeys[i]}
-          rowKey={ownKeys[i] as string}
-          value={v}
-          index={i}
-          noun={noun}
-          mono={mono}
-          note={rowNotes?.get(i)}
-          format={format}
-          register={register}
-          onRemove={readOnly ? undefined : remove}
-        />
-      ))}
-    </ul>
-  );
+  const ownList =
+    own.length === 0 && leadCount === 0 && empty ? (
+      empty
+    ) : (
+      <ul ref={ownListEl} aria-labelledby={group ? `${groupId}-own` : undefined} className="grid">
+        {own.map((v, i) => (
+          <Row
+            key={ownKeys[i]}
+            rowKey={ownKeys[i] as string}
+            value={v}
+            index={i}
+            noun={noun}
+            mono={mono}
+            note={rowNotes?.get(i)}
+            format={format}
+            register={register}
+            onRemove={readOnly ? undefined : remove}
+          />
+        ))}
+      </ul>
+    );
 
   return (
     <FieldShell
@@ -291,7 +270,7 @@ export function ConfigList({
       error={error}
       warning={warning}
       legendAction={
-        !readOnly && labelAction && !inherited
+        !readOnly && labelAction && !group
           ? (a) => labelAction({ ...a, add: commit, reveal, remove: removeValue })
           : undefined
       }
@@ -305,55 +284,25 @@ export function ConfigList({
           reveal,
           remove: removeValue,
         };
-        const action = readOnly || !inherited ? null : labelAction?.(slot);
+        const action = readOnly || !group ? null : labelAction?.(slot);
         return (
           <div className="grid gap-2">
-            {lead}
-            {inherited ? (
-              <div className="grid gap-1">
-                <p id={`${groupId}-tpl`} className="text-[0.8125rem] text-muted-foreground">
-                  {inheritedLabel} · {tplCount}
-                </p>
-                <ul aria-labelledby={`${groupId}-tpl`} className="grid">
-                  {shownTpl.map((v, i) => (
-                    <Row
-                      key={tplKeys[i]}
-                      rowKey={tplKeys[i] as string}
-                      value={v}
-                      index={i}
-                      noun={noun}
-                      mono={mono}
-                      format={format}
-                      register={register}
-                    />
-                  ))}
-                </ul>
-                {collapsible ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="justify-self-start"
-                    aria-expanded={expanded}
-                    onClick={toggle}
-                  >
-                    {expanded ? CONFIG_COPY.showFewer : `Show all ${tplCount}`}
-                  </Button>
-                ) : null}
-              </div>
-            ) : null}
-            {inherited ? (
+            {group ? (
               <div className="grid gap-1">
                 <div className="flex min-h-7 items-center justify-between gap-2">
                   <p id={`${groupId}-own`} className="text-[0.8125rem] text-muted-foreground">
-                    {CONFIG_COPY.thisAgent} · {own.length}
+                    {group} · {own.length + leadCount}
                   </p>
                   {action}
                 </div>
+                {lead}
                 {ownList}
               </div>
             ) : (
-              ownList
+              <>
+                {lead}
+                {ownList}
+              </>
             )}
             {readOnly || labelAction ? null : renderAdd ? (
               renderAdd(slot)

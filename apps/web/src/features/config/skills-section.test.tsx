@@ -1,14 +1,13 @@
 import type { SkillGroupsResponse } from "@open-factory/shared";
-import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, QueryClient } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { installInputModality } from "@/lib/input-modality";
 import { libraryQueryOptions } from "@/lib/library";
-import { doc } from "@/test/config-harness";
+import { ScopeHarness } from "@/test/config-harness";
 import { json, mockApi } from "@/test/mock-api";
-import { ConfigForm } from "./config-form";
+import { SkillsSection } from "./skills-section";
 
 const NO_USE = { templates: 0, agents: 0 };
 const ok = (name: string, description = "") => ({
@@ -34,7 +33,7 @@ const LIBRARY: SkillGroupsResponse = {
       skills: [
         ok("tdd", "Test first."),
         ok("review", "Review a PR."),
-        ok("deploy", "Same name as the template's own skill."),
+        ok("deploy", "Same name as a bundled skill."),
         bad("shadowed", "hidden"),
         bad("gone", "missing"),
       ],
@@ -74,39 +73,19 @@ afterEach(() => {
 
 function Form({
   start = {},
-  mode = "agent",
-  localSkills = ["deploy"],
+  bundled = ["deploy"],
   onValue,
   client,
 }: {
-  start?: unknown;
-  mode?: "agent" | "template";
-  localSkills?: string[];
+  start?: Record<string, unknown>;
+  bundled?: string[];
   onValue?: (v: unknown) => void;
   client?: QueryClient;
 }) {
-  const [value, setValue] = useState<unknown>(start);
-  const [own] = useState(
-    () => client ?? new QueryClient({ defaultOptions: { queries: { retry: false } } }),
-  );
   return (
-    <QueryClientProvider client={own}>
-      <ConfigForm
-        mode={mode}
-        value={value}
-        base={mode === "agent" ? doc() : undefined}
-        templateName="dev"
-        issues={[]}
-        localSkills={localSkills}
-        onChange={(u) =>
-          setValue((p: unknown) => {
-            const n = u(p);
-            onValue?.(n);
-            return n;
-          })
-        }
-      />
-    </QueryClientProvider>
+    <ScopeHarness yaml={start} bundledSkills={bundled} onYaml={onValue} client={client}>
+      <SkillsSection />
+    </ScopeHarness>
   );
 }
 
@@ -124,23 +103,13 @@ const open = async () => {
   return screen.findByRole("listbox", { name: "Add skill" });
 };
 
-test("agent mode: the ghost Add skill sits in the This agent label row", () => {
+test("one This agent group, counting the bundled skills; the ghost Add skill sits on its row", () => {
   useLibrary();
   render(<Form />);
-  const row = within(skillsGroup()).getByText(/^This agent/).parentElement as HTMLElement;
+  const label = within(skillsGroup()).getByText("This agent · 1");
+  const row = label.parentElement as HTMLElement;
   expect(within(row).getByRole("button", { name: "Add skill" })).toBeInTheDocument();
-});
-
-test("template mode: the ghost Add skill sits in the Skills label row, above the rows", () => {
-  useLibrary();
-  render(<Form mode="template" start={{ template: { skills: ["tdd"] } }} />);
-  const group = skillsGroup();
-  const trigger = within(group).getByRole("button", { name: "Add skill" });
-  // The label and the trigger share one row.
-  const row = within(group).getByText("Skills").parentElement as HTMLElement;
-  expect(row).toContainElement(trigger);
-  const rows = within(group).getByRole("button", { name: "Remove skill 1" });
-  expect(trigger.compareDocumentPosition(rows) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(within(skillsGroup()).queryByText(/From template/)).toBeNull();
 });
 
 test("options are grouped by source, each group opening with a row that adds all of it", async () => {
@@ -174,7 +143,7 @@ test("a group's row adds every skill of it in one pick, stays open and announces
   render(<Form onValue={onValue} />);
   const list = await open();
   await userEvent.click(hostRow());
-  expect(last(onValue)).toEqual({ template: { skills: ["tdd", "review"] } });
+  expect(last(onValue)).toEqual({ skills: ["tdd", "review"] });
   expect(list).toBeInTheDocument();
   expect(hostRow()).toHaveTextContent("All added");
   for (const name of [/tdd/, /review/])
@@ -193,7 +162,7 @@ test("picking an added skill again removes it from the list and announces it; th
   await userEvent.click(screen.getByRole("option", { name: /tdd/ }));
   await userEvent.click(screen.getByRole("option", { name: /review/ }));
   await userEvent.click(screen.getByRole("option", { name: /tdd/ }));
-  expect(last(onValue)).toEqual({ template: { skills: ["review"] } });
+  expect(last(onValue)).toEqual({ skills: ["review"] });
   expect(list).toBeInTheDocument();
   expect(screen.getByRole("option", { name: /tdd/ })).not.toHaveTextContent("Added");
   expect(screen.getAllByRole("status").some((s) => s.textContent === "Removed tdd")).toBe(true);
@@ -206,9 +175,9 @@ test("a fully added group's row removes the group's skills again, and only them"
   await open();
   await userEvent.click(screen.getByRole("option", { name: /from-github/ }));
   await userEvent.click(hostRow());
-  expect(last(onValue)).toEqual({ template: { skills: ["from-github", "tdd", "review"] } });
+  expect(last(onValue)).toEqual({ skills: ["from-github", "tdd", "review"] });
   await userEvent.click(hostRow());
-  expect(last(onValue)).toEqual({ template: { skills: ["from-github"] } });
+  expect(last(onValue)).toEqual({ skills: ["from-github"] });
   expect(hostRow()).toHaveTextContent("Add all 2");
   expect(screen.getAllByRole("status").some((s) => s.textContent === "Removed 2 from Host")).toBe(
     true,
@@ -223,7 +192,7 @@ test("after a single pick, a group's row adds only what is left of the group", a
   await userEvent.click(screen.getByRole("option", { name: /tdd/ }));
   expect(hostRow()).toHaveTextContent("Add 1");
   await userEvent.click(hostRow());
-  expect(last(onValue)).toEqual({ template: { skills: ["tdd", "review"] } });
+  expect(last(onValue)).toEqual({ skills: ["tdd", "review"] });
 });
 
 test("while filtering, a group's row adds only the group's skills that match", async () => {
@@ -234,7 +203,7 @@ test("while filtering, a group's row adds only the group's skills that match", a
   await userEvent.keyboard("PR");
   await waitFor(() => expect(hostRow()).toHaveTextContent("Add 1"));
   await userEvent.click(hostRow());
-  expect(last(onValue)).toEqual({ template: { skills: ["review"] } });
+  expect(last(onValue)).toEqual({ skills: ["review"] });
 });
 
 test("on opening, Enter adds the first skill, not the first group", async () => {
@@ -243,7 +212,7 @@ test("on opening, Enter adds the first skill, not the first group", async () => 
   render(<Form onValue={onValue} />);
   await open();
   await userEvent.keyboard("{Enter}");
-  expect(last(onValue)).toEqual({ template: { skills: ["tdd"] } });
+  expect(last(onValue)).toEqual({ skills: ["tdd"] });
 });
 
 test("while filtering, Enter adds the best match, not its whole group", async () => {
@@ -255,10 +224,10 @@ test("while filtering, Enter adds the best match, not its whole group", async ()
   await userEvent.keyboard("e");
   await waitFor(() => expect(hostRow()).toHaveTextContent("Add all 2"));
   await userEvent.keyboard("{Enter}");
-  expect(last(onValue)).toEqual({ template: { skills: ["review"] } });
+  expect(last(onValue)).toEqual({ skills: ["review"] });
 });
 
-test("hidden, unusable, missing and template-named skills are left out, and the footer counts them", async () => {
+test("hidden, unusable, missing and bundled skills are left out, and the footer counts them", async () => {
   useLibrary();
   render(<Form />);
   await open();
@@ -288,7 +257,7 @@ test("a name counts once as left out, and not at all when another group offers i
     ],
   } as SkillGroupsResponse;
   useLibrary(shared);
-  render(<Form start={{ template: { skills: ["dup"] } }} />);
+  render(<Form start={{ skills: ["dup"] }} />);
   await open();
   expect(screen.getByText("2 skills can't be used here: hidden or unusable.")).toBeInTheDocument();
 });
@@ -299,7 +268,7 @@ test("picking keeps the popover open, marks Added, writes the draft and announce
   render(<Form onValue={onValue} />);
   const list = await open();
   await userEvent.click(screen.getByRole("option", { name: /tdd/ }));
-  expect(last(onValue)).toEqual({ template: { skills: ["tdd"] } });
+  expect(last(onValue)).toEqual({ skills: ["tdd"] });
   expect(list).toBeInTheDocument();
   expect(screen.getByRole("option", { name: /tdd/ })).toHaveTextContent("Added");
   const said = screen.getAllByRole("status").find((s) => s.textContent === "Added tdd");
@@ -338,7 +307,7 @@ test("a reopened popover leaves out what was picked", async () => {
 
 test("selected rows show where they come from and any state", async () => {
   useLibrary();
-  render(<Form start={{ template: { skills: ["from-github", "tdd", "shadowed", "ghost"] } }} />);
+  render(<Form start={{ skills: ["from-github", "tdd", "shadowed", "ghost"] }} />);
   await within(skillsGroup()).findByText("GitHub · a1b2c3d");
   const rows = within(skillsGroup()).getAllByRole("listitem");
   const text = (name: string) => rows.find((r) => r.textContent?.includes(name))?.textContent;
@@ -348,12 +317,15 @@ test("selected rows show where they come from and any state", async () => {
   expect(text("ghost")).toContain("Missing");
 });
 
-test("template-local skills are read-only rows", () => {
+test("bundled skills are read-only rows with the bundled badge; Library rows carry Library", () => {
   useLibrary();
-  render(<Form />);
-  const list = screen.getByRole("list", { name: "Template skill" });
-  expect(list).toHaveTextContent("deployTemplate skill");
+  render(<Form start={{ skills: ["tdd"] }} />);
+  const list = screen.getByRole("list", { name: "Bundled skills" });
+  expect(list).toHaveTextContent("deploybundled");
   expect(within(list).queryByRole("button")).toBeNull();
+  expect(within(skillsGroup()).getByText("This agent · 2")).toBeInTheDocument();
+  const tdd = within(skillsGroup()).getByText("tdd").closest("li") as HTMLElement;
+  expect(tdd).toHaveTextContent("Library");
 });
 
 test("an untrusted description shows its bidi controls as tokens", async () => {
@@ -361,20 +333,20 @@ test("an untrusted description shows its bidi controls as tokens", async () => {
     hostDir: "/s",
     groups: [{ group: "host", kind: "host", skills: [ok("sneaky", "safe‮evil")] }],
   });
-  render(<Form localSkills={[]} />);
+  render(<Form bundled={[]} />);
   await open();
   expect(screen.getByRole("option", { name: /sneaky/ })).toHaveTextContent("safe⟨U+202E⟩evil");
 });
 
 test("empty states: nothing in Skills, and everything already added", async () => {
   useLibrary({ hostDir: "/s", groups: [{ group: "host", kind: "host", skills: [] }] });
-  const first = render(<Form localSkills={[]} />);
+  const first = render(<Form bundled={[]} />);
   await open();
   expect(screen.getByText("No skills in Skills yet.")).toBeInTheDocument();
   first.unmount();
 
   useLibrary({ hostDir: "/s", groups: [{ group: "host", kind: "host", skills: [ok("tdd")] }] });
-  render(<Form localSkills={[]} start={{ template: { skills: ["tdd"] } }} />);
+  render(<Form bundled={[]} start={{ skills: ["tdd"] }} />);
   await open();
   expect(screen.getByText("Every skill is already added.")).toBeInTheDocument();
 });
@@ -384,7 +356,7 @@ test("when every skill is unusable, the empty line doesn't claim there are none"
     hostDir: "/s",
     groups: [{ group: "host", kind: "host", skills: [{ ...ok("broken"), state: "unusable" }] }],
   });
-  render(<Form localSkills={[]} />);
+  render(<Form bundled={[]} />);
   await open();
   expect(screen.getByText("1 skill can't be used here: hidden or unusable.")).toBeInTheDocument();
   expect(screen.queryByText("No skills in Skills yet.")).not.toBeInTheDocument();

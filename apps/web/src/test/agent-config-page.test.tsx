@@ -21,15 +21,6 @@ vi.mock("@/lib/ws", () => ({
     return { close() {}, status: () => "open", send: () => true };
   },
 }));
-// The capability sections are Task 20's (their own tests); the page's shell is what this file covers.
-vi.mock("@/features/config/environment-section", () => ({
-  EnvironmentSection: () => <h2>Environment</h2>,
-}));
-vi.mock("@/features/config/mcp-section", () => ({ McpSection: () => <h2>MCP servers</h2> }));
-vi.mock("@/features/config/skills-section", () => ({ SkillsSection: () => <h2>Skills</h2> }));
-vi.mock("@/features/config/behavior-section", () => ({
-  BehaviorSection: () => <h2>Behavior</h2>,
-}));
 afterEach(() => {
   vi.unstubAllGlobals();
   // A Restart whose status frame never came keeps its latch (the button reads "Restarting…"): not into the next test.
@@ -64,6 +55,7 @@ const cfg = (over: Partial<AgentConfigResponse> = {}): AgentConfigResponse => ({
   },
   status: null,
   changes: [],
+  bundledSkills: [],
   ...over,
 });
 
@@ -304,7 +296,13 @@ test("a hand-edited agent.yaml that is invalid: the page loads, its tab marked, 
   });
   await open();
   expect(tab("agent.yaml")).toHaveTextContent("(has errors)");
-  await userEvent.click(screen.getByRole("button", { name: "Show in file" }));
+  // The real sections render over the unparsed file: nothing throws.
+  expect(screen.getByRole("heading", { level: 2, name: "Spawning" })).toBeInTheDocument();
+  expect(
+    screen.getByRole("heading", { level: 2, name: "Environment and secrets" }),
+  ).toBeInTheDocument();
+  const block = screen.getByText("Issues the form can't show").closest("section") as HTMLElement;
+  await userEvent.click(within(block).getByRole("button", { name: "Show in file" }));
   expect(tab("agent.yaml")).toHaveAttribute("aria-selected", "true");
   const text = await fileText("agent.yaml");
   expect(text).toHaveValue("runtime: docker\nmodel: [\n");

@@ -3,17 +3,20 @@ import { memo, type ReactNode, useId, useMemo } from "react";
 import { CodeText } from "@/components/code-text";
 import { Button } from "@/components/ui/button";
 import { IssueIcon, sortIssues } from "@/features/templates/issue-list";
-import { BehaviorSection } from "./behavior-section";
 import { EffortField } from "./effort-field";
 import { EnvironmentSection } from "./environment-section";
 import { McpSection } from "./mcp-section";
 import { CONFIG_COPY } from "./messages";
 import { ModelField } from "./model-field";
+import { PermissionsSection } from "./permissions-section";
+import { PersonaSection } from "./persona-section";
+import { ProjectsSection } from "./projects-section";
 import { RunSettingsSection } from "./run-settings-section";
 import { RuntimeSection } from "./runtime-section";
 import { type ConfigFormProps, ConfigFormScope, issueOwner, type RawTarget } from "./scope";
 import { Section } from "./section";
 import { SkillsSection } from "./skills-section";
+import { SpawningSection } from "./spawning-section";
 
 export type { ConfigFormProps, RawTarget } from "./scope";
 
@@ -36,8 +39,9 @@ function FormShell({ children, ...props }: ConfigFormProps & { children: ReactNo
 }
 
 /**
- * An agent's Configuration form (spec §13.3): Run settings, then its capability sections, over the draft of its
- * config files (`useAgentConfigDraft`), shared with the raw tabs. Every edit is a draft change.
+ * An agent's Configuration form (spec §13.3): Run settings, its capability sections (each "This agent" only in PR 1),
+ * then permissions, persona and spawning, over the draft of its config files (`useAgentConfigDraft`), shared with the
+ * raw tabs. Every edit is a draft change.
  */
 export function AgentConfigForm(props: ConfigFormProps) {
   return (
@@ -46,7 +50,10 @@ export function AgentConfigForm(props: ConfigFormProps) {
       <EnvironmentSection />
       <McpSection />
       <SkillsSection />
-      <BehaviorSection />
+      <ProjectsSection />
+      <PermissionsSection />
+      <PersonaSection />
+      <SpawningSection />
     </FormShell>
   );
 }
@@ -66,7 +73,6 @@ export function TemplateConfigForm(props: ConfigFormProps) {
       <SkillsSection />
       <McpSection />
       <EnvironmentSection />
-      <BehaviorSection />
     </FormShell>
   );
 }

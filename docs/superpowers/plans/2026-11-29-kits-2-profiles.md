@@ -37,7 +37,7 @@
   | `skills`, `env`, `secrets` | as PR 1's agent yaml |
   | anything else | `name`, `local_skills`, `can_spawn`, `credential`, `projects`, `may_spawn`, `manage_org`, `kits` → "Unknown field." |
 - **Exact copy:**
-  - Description errors (≤40 chars): `Add a one-line description.` / `Keep it under 200 characters.` / `One line only.`
+  - Description errors (≤40 chars): `Add a one-line description.` / `200 characters at most.` / `One line only.`
   - Folder name help: `Can't be changed later.`
   - Delete refusal: `Can't delete <name>: <@a>, <@b> may spawn it. Remove it from their Spawning first.` (the web lists agents with `(archived)` marks; the API returns them in `details.agents`)
   - Spawn refusals:
@@ -81,7 +81,7 @@
 - Consumes: from PR 1 Task 1, `templateYamlSchema` (with `env`, no `can_spawn`) and `AgentYaml`'s field schemas. From PR 1 Task 3, `AGENT_EDITABLE.templateYaml`.
 - Produces:
   - `PROFILE_FILES = ["profile.yaml", "AGENTS.md", "settings.json", "mcp.json"] as const`; `type ProfileFile`; `profileFileSchema`.
-  - `profileDescriptionSchema`: trim, then the three copy rules (empty → `Add a one-line description.`, >200 → `Keep it under 200 characters.`, `/[\r\n]/` → `One line only.`).
+  - `profileDescriptionSchema`: trim, then the three copy rules (empty → `Add a one-line description.`, >200 → `200 characters at most.`, `/[\r\n]/` → `One line only.`).
   - `profileYamlSchema` (per Global Constraints) → `ProfileConfig = { displayName: string /* folder name when absent */; description: string; runtime?: …; model?; effort?; image?; warmWindowMinutes?; permissionMode; skills: string[]; env: Record<string,string>; secrets: string[] }`. The folder name is passed in: `parseProfileYaml(name: string, y: unknown)`.
   - `ProfileIssue` (= today's `TemplateIssue`, `file` enum: `PROFILE_FILES`, `"skills"`, `"files"`, plus `"agent.yaml"` from PR 1).
   - `profileSummarySchema = { name, displayName, description, runtime?, errors, warnings, spawnableBy: number }`; `profileDetailSchema = { name, path, config?, files, issues, spawnableBy: { ref, handle, archived }[], avatar }`.
@@ -96,7 +96,7 @@
 
 - [ ] **Step 1: Failing tests (`profiles.test.ts`):**
   - `parseProfileYaml("designer", { description: "Reviews UI." })` → `displayName: "designer"`, `permissionMode: "auto"`, `skills: []`.
-  - `{ description: "" }` → `Add a one-line description.`; `"a\nb"` → `One line only.`; 201 chars → `Keep it under 200 characters.`
+  - `{ description: "" }` → `Add a one-line description.`; `"a\nb"` → `One line only.`; 201 chars → `200 characters at most.`
   - Each of `name`, `local_skills`, `can_spawn`, `credential`, `projects`, `may_spawn`, `manage_org`, `kits` → `"Unknown field."`, with no key in the message.
   - `createProfileBodySchema` refuses `name: "new"` and both `from` and `fromAgent`.
   - `spawnAgentToolSchema(["designer"])` accepts `{ profile: "designer", … }` and refuses `template`.

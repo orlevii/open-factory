@@ -44,6 +44,7 @@ import { OrgRefusedError } from "../agents/errors.ts";
 import type { PolicyInputs } from "../agents/policy-inputs.ts";
 import type { Config } from "../config.ts";
 import { ApiError, FieldError } from "../errors.ts";
+import { FIELD_MSG } from "../field-messages.ts";
 import type { LibraryIndex } from "../library/library-index.ts";
 import { NO_AGENT_AT_REF } from "../routes/ref-params.ts";
 import { agentConfigDir } from "../workspace/paths.ts";
@@ -90,8 +91,7 @@ function checkNew(b: { name: string; description: string }) {
   return d.data;
 }
 
-const exists = (name: string) =>
-  new FieldError("name", `A profile named ${name} already exists.`, "folder_exists");
+const exists = () => new FieldError("name", FIELD_MSG.profileExists, "folder_exists");
 
 async function isDir(p: string) {
   try {
@@ -705,7 +705,7 @@ export class ProfileIndex {
     )
       throw new OrgRefusedError(LOCAL_RUNTIME_REFUSAL);
     return this.locks.run(b.name, async () => {
-      await this.mkdirNew(dir, b.name);
+      await this.mkdirNew(dir);
       try {
         const displayName = b.displayName;
         const yaml = stringify(
@@ -723,13 +723,13 @@ export class ProfileIndex {
     });
   }
 
-  /** The new profile's folder: EEXIST is the 409 on `name`. */
-  private async mkdirNew(dir: string, name: string) {
+  /** The new profile's folder: EEXIST is the 409 on the name field. */
+  private async mkdirNew(dir: string) {
     await mkdir(this.dir, { recursive: true });
     try {
       await mkdir(dir);
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "EEXIST") throw exists(name);
+      if ((e as NodeJS.ErrnoException).code === "EEXIST") throw exists();
       throw e;
     }
   }
@@ -749,7 +749,7 @@ export class ProfileIndex {
     const description = checkNew(b);
     const srcDir = this.folder(b.from);
     const dir = this.folder(b.name);
-    if (b.from === b.name) throw exists(b.name);
+    if (b.from === b.name) throw exists();
     const src = await this.scanOneFull(b.from);
     if (!src) throw notFound(b.from);
     // Links first: a linked `skills/` is also a profile error, and the refusal should say which link it is.
@@ -763,7 +763,7 @@ export class ProfileIndex {
       if (issues.length) throw invalidConfig(issues);
     }
     return this.locks.run(b.name, async () => {
-      await this.mkdirNew(dir, b.name);
+      await this.mkdirNew(dir);
       try {
         await this.copyFiles(srcDir, dir, files, { displayName: b.displayName, description });
         if (actor.kind === "agent") await this.refuseCopied(src.doc, dir, b.name, actor);
@@ -923,7 +923,7 @@ export class ProfileIndex {
     if (avatar) files.push("avatar.svg");
 
     return this.locks.run(b.name, async () => {
-      if (await lstat(dir).catch(() => null)) throw exists(b.name);
+      if (await lstat(dir).catch(() => null)) throw exists();
       await mkdir(this.dir, { recursive: true });
       const staging = path.join(this.dir, `.${b.name}.${randomBytes(4).toString("hex")}.new`);
       await mkdir(staging);
@@ -945,7 +945,7 @@ export class ProfileIndex {
           await rename(staging, dir);
         } catch (e) {
           const code = (e as NodeJS.ErrnoException).code;
-          if (code === "EEXIST" || code === "ENOTEMPTY") throw exists(b.name);
+          if (code === "EEXIST" || code === "ENOTEMPTY") throw exists();
           throw e;
         }
       } catch (e) {

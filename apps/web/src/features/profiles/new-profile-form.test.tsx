@@ -253,8 +253,8 @@ test("server folder_exists opens the folder name with the error", async () => {
         {
           error: {
             code: "folder_exists",
-            message: "A profile named lead already exists.",
-            fields: { name: "A profile named lead already exists." },
+            message: "A profile with this name exists.",
+            fields: { name: "A profile with this name exists." },
           },
         },
         409,

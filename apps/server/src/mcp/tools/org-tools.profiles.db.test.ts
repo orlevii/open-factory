@@ -255,12 +255,12 @@ test("create_profile from_agent takes a handle and refuses someone who isn't an 
 
 test("create_profile refuses an existing name, a missing source, a reserved name and both sources, and writes nothing", async () => {
   expect((await call("hr-bot", "create_profile", { name: "dev", description: "Again" })).text).toBe(
-    "name: A profile named dev already exists.",
+    "name: A profile with this name exists.",
   );
   expect(
     (await call("hr-bot", "create_profile", { name: "dev", description: "Self", from: "dev" }))
       .text,
-  ).toBe("name: A profile named dev already exists.");
+  ).toBe("name: A profile with this name exists.");
   expect(
     (await call("hr-bot", "create_profile", { name: "gone", description: "G", from: "nope" })).text,
   ).toBe("Profile nope not found.");

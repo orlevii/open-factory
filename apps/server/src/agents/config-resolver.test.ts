@@ -135,4 +135,16 @@ describe("ConfigResolver.effective", () => {
     expect(effectiveHash(e)).toBe(effectiveHash(await r.effective(rec("ana"))));
     expect(effectiveHash({ ...e, persona: "b" })).not.toBe(effectiveHash(e));
   });
+
+  test("effectiveHash ignores a default written out; a real change still moves it", async () => {
+    await store.create("ana", { "agent.yaml": "runtime: docker\n" });
+    await store.create("bo", {
+      "agent.yaml": "runtime: docker\npermission_mode: auto\nprojects: []\nmodel: opus\n",
+    });
+    await store.create("cy", { "agent.yaml": "runtime: docker\npermission_mode: bypass\n" });
+    const r = resolver();
+    const ana = effectiveHash(await r.effective(rec("ana")));
+    expect(effectiveHash(await r.effective(rec("bo")))).toBe(ana);
+    expect(effectiveHash(await r.effective(rec("cy")))).not.toBe(ana);
+  });
 });

@@ -56,10 +56,21 @@ export const spawnerUnreadable = (spawner: AgentRecord, agent: AgentRecord) =>
 const noCredential = () =>
   new AgentStartError("No credential: set a default credential in Settings → Factory.", "config");
 
-/** Hash of what a start would run with: "Changes apply at next start" compares these. */
+/**
+ * Hash of what a start would run with: "Changes apply at next start" compares these. The typed config, not the yaml as
+ * written, so writing out a default (`permission_mode: auto`) changes nothing.
+ */
 export const effectiveHash = (e: Effective): string =>
   createHash("sha256")
-    .update(canonicalJson({ doc: e.doc, persona: e.persona, library: e.library }))
+    .update(
+      canonicalJson({
+        config: e.config,
+        settings: e.doc.settings,
+        mcp: e.doc.mcp,
+        persona: e.persona,
+        library: e.library,
+      }),
+    )
     .digest("hex");
 
 /** Computes an agent's effective config at a start: its files over the factory defaults (spec §6.1, §7.1). */

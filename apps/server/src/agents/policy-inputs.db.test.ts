@@ -7,6 +7,7 @@ import { PolicyInputs } from "./policy-inputs.ts";
 
 let t: Awaited<ReturnType<typeof makeTestApp>>;
 let policy: PolicyInputs;
+let factoryDefault: "docker" | "local" = "docker";
 
 const writeTemplate = (name: string, yaml: string) => {
   const d = path.join(t.factoryHome, "templates", name);
@@ -18,7 +19,7 @@ const writeTemplate = (name: string, yaml: string) => {
 beforeAll(async () => {
   t = await makeTestApp();
   await seedTestUser(t.db, "or");
-  policy = new PolicyInputs({ db: t.db });
+  policy = new PolicyInputs({ db: t.db, defaultRuntime: () => factoryDefault });
   writeTemplate("dockertpl", "name: dockertpl\ndisplay_name: D\nruntime: docker\n");
   writeTemplate("defaulted", "name: defaulted\ndisplay_name: D\n");
   writeTemplate("localtpl", "name: localtpl\ndisplay_name: L\nruntime: local\n");
@@ -26,11 +27,13 @@ beforeAll(async () => {
 });
 afterAll(() => t.close());
 
-test("templateRuntimes: each name's runtime, docker by default, local for a name with no valid parse", async () => {
-  expect(await policy.templateRuntimes(["dockertpl", "defaulted", "localtpl", "missing"])).toEqual([
-    "docker",
-    "docker",
-    "local",
-    "local",
-  ]);
+test("templateRuntimes: each name's runtime, the factory default when it names none, local for no valid parse", async () => {
+  const names = ["dockertpl", "defaulted", "localtpl", "missing"];
+  expect(await policy.templateRuntimes(names)).toEqual(["docker", "docker", "local", "local"]);
+  factoryDefault = "local";
+  try {
+    expect(await policy.templateRuntimes(names)).toEqual(["docker", "local", "local", "local"]);
+  } finally {
+    factoryDefault = "docker";
+  }
 });

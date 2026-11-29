@@ -1359,7 +1359,7 @@ export class AgentRuntime {
    * latest committed config, never against a doc a caller computed from rows read earlier: a request issued from stale
    * reads can't cancel a restart a newer change needs. The restart happens only when `describeChanges(started,
    * current)` is non-empty, and those lines are what it applies: a start already on the latest config restarts nothing,
-   * and two edits that cancel out restart nothing. An unreadable config (a broken template or overlay) leaves what is
+   * and two edits that cancel out restart nothing. An unreadable config (a broken agent.yaml or another config file) leaves what is
    * pending as it is: the next start fails closed anyway.
    * The config lines are kept apart from other causes and replaced on every `current` request. When they become empty
    * and no other cause is pending, the pending restart is dropped.

@@ -88,12 +88,12 @@ const LOCAL_RUNTIME = "local";
 export function touchesLocalRuntime(i: {
   templateRuntime?: string;
   agentRuntime?: string;
-  canSpawnRuntimes?: string[];
+  maySpawnRuntimes?: string[];
 }): boolean {
   return (
     i.templateRuntime === LOCAL_RUNTIME ||
     i.agentRuntime === LOCAL_RUNTIME ||
-    (i.canSpawnRuntimes?.includes(LOCAL_RUNTIME) ?? false)
+    (i.maySpawnRuntimes?.includes(LOCAL_RUNTIME) ?? false)
   );
 }
 

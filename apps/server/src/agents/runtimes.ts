@@ -274,7 +274,7 @@ export class AgentRuntimes {
 
   /**
    * I2 §6.2: the image the effective config resolves to when the runtime loads. Undefined when it can't be read (a
-   * missing or invalid template, an invalid overlay): the start then fails closed with the resolver's own error.
+   * missing or invalid config file): the start then fails closed with the resolver's own error.
    */
   private async imageAtLoad(
     row: AgentRecord,

@@ -3,6 +3,8 @@ import { type Db, schema, type UploadRow } from "@open-factory/db";
 import type { MessageAttachment } from "@open-factory/shared";
 import { and, count, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import type { RuntimeLog } from "../agents/agent-runtime.ts";
+import type { ConfigResolver } from "../agents/config-resolver.ts";
+import { projectsNamed } from "../agents/start.ts";
 import { type AgentRecord, agentRecords, principalById } from "../principals/principal-store.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
 import { agentWorkdir } from "../workspace/paths.ts";
@@ -11,7 +13,7 @@ import { storedUploadName } from "./names.ts";
 import { type Refusal, type Sniffed, sniffType } from "./sniff.ts";
 import { type StoreHooks, UploadStore } from "./store.ts";
 
-const { uploads, agentProjectGrants, projects } = schema;
+const { uploads } = schema;
 
 /** U3 §13.5 (Q42): an upload never attached to a sent message is deleted after this long. */
 export const UNSENT_TTL_MS = 24 * 3_600_000;
@@ -66,6 +68,8 @@ export interface UploadServiceDeps {
   /** The workspace lock: a terminated agent's workspace is deleted under it. */
   lock: KeyedMutex;
   log: RuntimeLog;
+  /** The agent's effective config: its projects bound where its git dir may live. */
+  resolver: Pick<ConfigResolver, "effective">;
   now?: () => Date;
 }
 
@@ -187,13 +191,18 @@ export class UploadService {
     return uploadInfo(row);
   }
 
-  /** `workdir` is the store's real path (review I3), so it compares with the realpath'd roots. */
+  /**
+   * `workdir` is the store's real path (review I3), so it compares with the realpath'd roots. A config that can't be
+   * resolved throws: the caller logs it and writes no exclude.
+   */
   private async exclude(agent: AgentRecord, workdir: string) {
-    const grants = await this.d.db
-      .select({ hostPath: projects.hostPath })
-      .from(agentProjectGrants)
-      .innerJoin(projects, eq(projects.id, agentProjectGrants.projectId))
-      .where(eq(agentProjectGrants.agentId, agent.id));
+    // The projects in its agent.yaml (a spawned agent's are its spawner's, spec §9), as a start reads them.
+    const [spawner] =
+      agent.kind === "ephemeral" && agent.reportsTo
+        ? await agentRecords(this.d.db).where(eq(schema.agents.id, agent.reportsTo))
+        : [];
+    const { config } = await this.d.resolver.effective(agent, spawner);
+    const grants = await projectsNamed(this.d.db, config.projects);
     const outcome = await excludeFactoryDir(workdir, [workdir, ...grants.map((g) => g.hostPath)]);
     if (outcome === "refused")
       this.d.log.warn(

@@ -38,6 +38,8 @@ const library = {
 };
 
 const YAML = "runtime: docker\ncredential: work\n";
+/** The factory default runtime the policy resolves a runtime-less template to. */
+let factoryDefault: "docker" | "local" = "docker";
 const configFile = (f: string) => path.join(agentConfigDir(home, ref), f);
 const events = () =>
   t.sql<{ payload: { by: string; changes: string[] } }[]>`
@@ -115,7 +117,7 @@ beforeAll(async () => {
     store,
     resolver,
     lock,
-    policy: new PolicyInputs({ db: t.db }),
+    policy: new PolicyInputs({ db: t.db, defaultRuntime: () => factoryDefault }),
     // biome-ignore lint/suspicious/noExplicitAny: the same fake
     runtimes: runtimes as any,
     configChanges,
@@ -345,6 +347,29 @@ test("an agent may not add a local template to may_spawn; one already there does
       `${YAML}may_spawn: [loctpl, dock]\n`,
     );
   } finally {
+    await t.db.delete(schema.templates);
+  }
+});
+
+test("a template naming no runtime resolves to the factory default: local refuses an agent adding it", async () => {
+  await t.db.insert(schema.templates).values({
+    name: "plain",
+    path: "/t/plain",
+    contentHash: "h",
+    valid: true,
+    lastValid: { yaml: {}, settings: {}, mcp: { mcpServers: {} } },
+    scannedAt: new Date(),
+  });
+  try {
+    factoryDefault = "local";
+    const err = await refusal(saveYaml(`${YAML}may_spawn: [plain]\n`, agentActor));
+    expect(JSON.stringify(err.extra)).toContain(LOCAL_RUNTIME_REFUSAL);
+    expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
+    factoryDefault = "docker";
+    await saveYaml(`${YAML}may_spawn: [plain]\n`, agentActor);
+    expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(`${YAML}may_spawn: [plain]\n`);
+  } finally {
+    factoryDefault = "docker";
     await t.db.delete(schema.templates);
   }
 });

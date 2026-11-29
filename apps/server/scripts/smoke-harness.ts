@@ -10,7 +10,9 @@ import { createTestDatabase } from "@open-factory/db/testing";
 import { createClaudeDriver, localTransport } from "@open-factory/harness";
 import type { AnyEvent } from "@open-factory/shared";
 import { AgentRuntime } from "../src/agents/agent-runtime.ts";
+import { ConfigReadModel } from "../src/agents/config-read-model.ts";
 import { ConfigResolver } from "../src/agents/config-resolver.ts";
+import { AgentConfigStore } from "../src/agents/config-store.ts";
 import { EventBus } from "../src/agents/event-bus.ts";
 import { EventStore } from "../src/agents/event-store.ts";
 import { PolicyInputs } from "../src/agents/policy-inputs.ts";
@@ -44,8 +46,10 @@ await sql.unsafe(principalSql("smoke", "human", "smoke"));
 await sql`insert into users (id, name, email) values ('smoke', 'Smoke', 'smoke@example.invalid')`;
 const vault = new Vault(config.secretKey);
 const lock = new KeyedMutex();
+const configs = new AgentConfigStore({ factoryHome: config.factoryHome, lock });
 const library = new LibraryIndex({
   db,
+  readModel: new ConfigReadModel({ db, configs }),
   hostClaudeDir: config.hostClaudeDir,
   factoryHome: config.factoryHome,
   templates: () => templates,
@@ -54,7 +58,7 @@ const templates: TemplateIndex = new TemplateIndex({
   db,
   config,
   library,
-  policy: new PolicyInputs({ db }),
+  policy: new PolicyInputs({ db, defaultRuntime: () => "docker" }),
 });
 const workspace = new Workspace({
   factoryHome: config.factoryHome,
@@ -63,9 +67,9 @@ const workspace = new Workspace({
   lock,
 });
 const agent = await seedTestAgent(
-  { db, config, vault, workspace },
+  { db, config, vault, lock },
   {
-    config: { template: { model: "haiku" } },
+    yaml: { model: "haiku" },
     ...(process.env.CLAUDE_CODE_OAUTH_TOKEN
       ? { credentialValue: process.env.CLAUDE_CODE_OAUTH_TOKEN }
       : {}),
@@ -76,7 +80,11 @@ const prepareStart = createPrepareStart({
   config,
   vault,
   workspace,
-  resolver: new ConfigResolver({ templates, library }),
+  resolver: new ConfigResolver({
+    configs,
+    library,
+    runDefaults: () => ({ image: config.defaultImage, warmWindowMinutes: 70 }),
+  }),
   lock,
   neighborhood: new Neighborhood(db),
   memberUpdateDebounceMs: () => 30_000,

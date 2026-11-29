@@ -20,6 +20,7 @@ import Docker from "dockerode";
 import { eq, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { EventStore } from "../../agents/event-store.ts";
 import { makeTestApp, runtimeOf } from "../../test/helpers.ts";
 import { asRunning } from "../../test/running.ts";
@@ -244,7 +245,7 @@ async function setupSpawned(scenario: string | FakeScenario, suffix = "a1") {
   const fake = installFakeClaude({ workdir: repo, scenario });
   expect(fake.bin).toBe(env.FACTORY_DOCKER_CLAUDE_BIN);
   const secrets = "secrets:\n  - FAKE_CLAUDE_SCENARIO\n  - FAKE_CLAUDE_DIR\n";
-  writeTemplate(home, "lead", `runtime: docker\ncan_spawn:\n  - kid\n${secrets}`);
+  writeTemplate(home, "lead", `runtime: docker\n${secrets}`);
   writeTemplate(home, "kid", `runtime: docker\nprojects:\n  - app\n${secrets}`);
   const credId = crypto.randomUUID();
   await t.db.insert(schema.credentials).values({
@@ -265,6 +266,7 @@ async function setupSpawned(scenario: string | FakeScenario, suffix = "a1") {
       reportsTo: "or",
       credential: "work",
       projects: ["app"],
+      maySpawn: ["kid"],
     },
     { kind: "human", ref: "k7x2m9qd", handle: "or" },
   );
@@ -535,9 +537,16 @@ docker("Docker runtime (open-factory-base:dev, fake claude)", { timeout: 120_000
     // A new grant changes the mounts, so the spec hash: the next start re-creates the container.
     const repo = gitRepo();
     await w.app.projects.create({ name: "app", hostPath: repo });
-    await w.app.agents.update(
+    const { files } = await w.app.configs.getConfig(w.ref);
+    const yaml = parseYaml(files["agent.yaml"].content ?? "") as Record<string, unknown>;
+    await w.app.configs.save(
       w.ref,
-      { projects: ["app"] },
+      {
+        "agent.yaml": {
+          content: stringifyYaml({ ...yaml, projects: ["app"] }),
+          baseHash: files["agent.yaml"].hash,
+        },
+      },
       { kind: "human", ref: "k7x2m9qd", handle: "or" },
     );
     await idle(w, "with a project");

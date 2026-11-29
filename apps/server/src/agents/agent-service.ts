@@ -49,7 +49,7 @@ import { validateConfigWrite } from "./config-validate.ts";
 import { OrgRefusedError } from "./errors.ts";
 import type { EventBus } from "./event-bus.ts";
 import type { Exec, Tx } from "./event-store.ts";
-import type { PolicyInputs } from "./policy-inputs.ts";
+import { type PolicyInputs, resolveTemplateRuntime } from "./policy-inputs.ts";
 import type { RunDefaults } from "./run-settings.ts";
 import type { AgentRuntimes } from "./runtimes.ts";
 import { agentYamlText, copyFiles, readTemplateCopy } from "./template-copy.ts";
@@ -570,7 +570,7 @@ export class AgentService {
   private async assertCreateNotLocal(b: CreateAgentBody, actor: Actor, runtime?: string) {
     this.assertNotLocal(actor, {
       agentRuntime: runtime ?? b.runtime,
-      canSpawnRuntimes: await this.d.policy.templateRuntimes(unique(b.maySpawn ?? [])),
+      maySpawnRuntimes: await this.d.policy.templateRuntimes(unique(b.maySpawn ?? [])),
     });
   }
 
@@ -601,8 +601,9 @@ export class AgentService {
     const tpl = await this.d.templates.loadValid(b.template);
     // Spec §7.1: the body's, else the template's, else the factory default; fixed from here on.
     const named = tpl.tplYaml.runtime;
-    const templateRuntime =
-      named === "docker" || named === "local" ? named : this.d.defaultRuntime();
+    // The rule the policy reads too. A valid template names docker, local or nothing, so this resolves.
+    const templateRuntime = resolveTemplateRuntime(named, this.d.defaultRuntime());
+    if (!templateRuntime) throw new Error(`template ${b.template} names an unknown runtime`);
     const runtime = b.runtime ?? templateRuntime;
     // Re-check under the lock against the template as just parsed: last_valid may have moved since the pre-check.
     if (actor.kind === "agent") await this.assertCreateNotLocal(b, actor, runtime);

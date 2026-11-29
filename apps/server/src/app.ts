@@ -124,12 +124,14 @@ declare module "fastify" {
     /** Named workspaceLock because `lock` is a Fastify (websocket plugin) route method. */
     workspaceLock: KeyedMutex;
     templates: TemplateIndex;
-    /** I2 §6.1: an agent's effective config (the current template plus its overlay). */
+    /** An agent's effective config: its config files plus the factory defaults (spec §6.1). */
     resolver: ConfigResolver;
-    /** I2 §7.2: the one change path for template changes and overlay saves. */
+    /** The one change path for agent config changes: notice, image refresh, restart when idle. */
     configChanges: ConfigChanges;
     agents: AgentService;
     configs: ConfigService;
+    /** The agents' config folders on disk (`agents/<ref>/config/`). */
+    configStore: AgentConfigStore;
     credentials: CredentialService;
     /** I3 §5.4: the in-memory "Sign in with Claude" attempts, one per user. */
     signIn: SignInAttempts;
@@ -266,7 +268,10 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   const journal = new ProcessJournal();
   const tokens = new AgentTokens();
   const neighborhood = new Neighborhood(deps.db);
-  const policy = new PolicyInputs({ db: deps.db });
+  const policy = new PolicyInputs({
+    db: deps.db,
+    defaultRuntime: () => settings.get().defaultRuntime,
+  });
   const templates: TemplateIndex = new TemplateIndex({
     db: deps.db,
     config,
@@ -383,7 +388,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   app.decorate("scheduler", scheduler);
   const publishPrincipalFrame: PublishPrincipal = async (id) => {
     try {
-      await publishPrincipal({ bus, db: deps.db, templatesDir: templates.dir }, id);
+      await publishPrincipal({ bus, db: deps.db, configs: configStore }, id);
     } catch (err) {
       app.log.warn({ err, principal: id }, "publishing a principal update failed");
     }
@@ -416,6 +421,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     configChanges,
   });
   app.decorate("configs", configs);
+  app.decorate("configStore", configStore);
   // The verifier's driver has no logger: process output can echo the credential under test.
   const verifier = new CredentialVerifier({
     driver: deps.harnessDriver ?? createClaudeDriver({ transports: { local: localTransport } }),
@@ -547,6 +553,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     factoryHome: config.factoryHome,
     lock,
     log: app.log,
+    resolver,
     now: clock,
   });
   app.decorate("uploads", uploads);

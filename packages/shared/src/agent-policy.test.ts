@@ -427,7 +427,7 @@ describe("rule 7: no local runtime", () => {
   test.each([
     { templateRuntime: "local" as const },
     { agentRuntime: "local" as const },
-    { canSpawnRuntimes: ["docker", "local"] },
+    { maySpawnRuntimes: ["docker", "local"] },
   ])("%j touches the local runtime", (input) => expect(touchesLocalRuntime(input)).toBe(true));
 
   test("an all-docker input does not", () =>
@@ -435,7 +435,7 @@ describe("rule 7: no local runtime", () => {
       touchesLocalRuntime({
         templateRuntime: "docker",
         agentRuntime: "docker",
-        canSpawnRuntimes: ["docker"],
+        maySpawnRuntimes: ["docker"],
       }),
     ).toBe(false));
 

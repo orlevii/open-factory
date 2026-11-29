@@ -1,9 +1,8 @@
-import path from "node:path";
 import { type Db, schema } from "@open-factory/db";
-import { nameSchema, type PrincipalItem } from "@open-factory/shared";
+import type { PrincipalItem } from "@open-factory/shared";
 import { eq, type SQL } from "drizzle-orm";
+import type { AgentConfigStore } from "../agents/config-store.ts";
 import type { EventBus } from "../agents/event-bus.ts";
-import { avatarStat } from "../templates/avatar.ts";
 
 /**
  * The principals matching `where` (all of them without one) as the API shows them. `GET /api/principals` and
@@ -11,7 +10,7 @@ import { avatarStat } from "../templates/avatar.ts";
  */
 export async function loadPrincipalItems(
   db: Db,
-  templatesDir: string,
+  configs: Pick<AgentConfigStore, "avatarVersion">,
   where?: SQL,
 ): Promise<PrincipalItem[]> {
   const rows = await db
@@ -23,7 +22,6 @@ export async function loadPrincipalItems(
       userName: schema.users.name,
       disabledAt: schema.users.disabledAt,
       displayName: schema.agents.displayName,
-      template: schema.agents.template,
       color: schema.agents.color,
       archivedAt: schema.agents.archivedAt,
       terminatedAt: schema.agents.terminatedAt,
@@ -33,18 +31,12 @@ export async function loadPrincipalItems(
     .leftJoin(schema.agents, eq(schema.agents.id, schema.principals.id))
     .where(where);
 
-  // One avatar check per distinct template, live from disk like the agent summaries.
+  // Each agent's own config/avatar.svg, live from disk like the agent summaries.
   const avatarOf = new Map(
     await Promise.all(
-      [...new Set(rows.flatMap((r) => (r.template ? [r.template] : [])))].map(
-        async (t) =>
-          [
-            t,
-            nameSchema.safeParse(t).success
-              ? (await avatarStat(path.join(templatesDir, t), templatesDir)).version
-              : null,
-          ] as const,
-      ),
+      rows
+        .filter((r) => r.kind === "agent")
+        .map(async (r) => [r.id, await configs.avatarVersion(r.ref)] as const),
     ),
   );
 
@@ -61,9 +53,7 @@ export async function loadPrincipalItems(
       ...base,
       name: r.displayName ?? r.handle,
       state: r.terminatedAt ? "terminated" : r.archivedAt ? "archived" : "live",
-      avatar: r.template
-        ? { template: r.template, avatarVersion: avatarOf.get(r.template) ?? null, color: r.color }
-        : null,
+      avatar: { avatarVersion: avatarOf.get(r.id) ?? null, color: r.color },
     };
   });
 }
@@ -71,7 +61,7 @@ export async function loadPrincipalItems(
 export type PrincipalPublisherDeps = {
   bus: Pick<EventBus, "publishAll">;
   db: Db;
-  templatesDir: string;
+  configs: Pick<AgentConfigStore, "avatarVersion">;
 };
 
 /**
@@ -79,7 +69,7 @@ export type PrincipalPublisherDeps = {
  * Call it after the change has committed, never inside a transaction, so a rollback never leaks a frame.
  */
 export async function publishPrincipal(d: PrincipalPublisherDeps, id: string): Promise<void> {
-  const [principal] = await loadPrincipalItems(d.db, d.templatesDir, eq(schema.principals.id, id));
+  const [principal] = await loadPrincipalItems(d.db, d.configs, eq(schema.principals.id, id));
   if (principal) d.bus.publishAll({ type: "principal_updated", principal });
 }
 

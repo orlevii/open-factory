@@ -35,7 +35,7 @@ export async function makeAgentServiceHarness() {
   });
   const library = hostOnlyLibrary(hostClaude, home);
   const lock = new KeyedMutex();
-  const policy = new PolicyInputs({ db: t.db });
+  const policy = new PolicyInputs({ db: t.db, defaultRuntime: () => defaults.runtime });
   const templates = new TemplateIndex({ db: t.db, config, library, policy });
   const workspace = new Workspace({ factoryHome: home, library, cliBundle: home, lock });
   const configs = new AgentConfigStore({ factoryHome: home, lock });

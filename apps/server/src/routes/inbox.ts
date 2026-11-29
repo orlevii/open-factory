@@ -59,7 +59,6 @@ export const inboxRoutes: FastifyPluginAsyncZod = async (app) => {
                 ref: a.ref,
                 handle: a.handle,
                 displayName: a.displayName,
-                template: a.template,
                 avatarVersion: a.avatarVersion,
                 color: a.color,
                 kind: a.kind,

@@ -254,7 +254,6 @@ test("refOf reads nextImage: set at load, refreshed by setNextImage, undefined f
   w.runtimes.setNextImage(good, "img:next");
   expect(rtGood?.nextImage).toBe("img:next");
   expect(w.runtimes.imageRef({ runtime: "docker", image: "img:x" })).toBe("img:x");
-  expect(w.runtimes.imageRef({ runtime: "docker" })).toBe("img:default");
   expect(w.runtimes.imageRef({ runtime: "local", image: "img:x" })).toBeUndefined();
   // Invalid at load: no image to check, so nothing is pulled and the start itself fails closed.
   await w.send(broken, "hi").catch(() => {});

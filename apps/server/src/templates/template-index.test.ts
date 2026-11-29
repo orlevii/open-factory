@@ -47,7 +47,7 @@ beforeAll(async () => {
     db: t.db,
     config: cfg,
     library,
-    policy: new PolicyInputs({ db: t.db }),
+    policy: new PolicyInputs({ db: t.db, defaultRuntime: () => "docker" }),
   });
 });
 afterAll(() => t.close());

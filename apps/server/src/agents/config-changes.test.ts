@@ -341,7 +341,7 @@ test("a template whose skill became missing shows the issue after libraryChanged
     db: h.t.db,
     config: cfg,
     library,
-    policy: new PolicyInputs({ db: h.t.db }),
+    policy: new PolicyInputs({ db: h.t.db, defaultRuntime: () => "docker" }),
   });
   await templates.scan();
   const problem = "Skill tdd is missing from its folder.";

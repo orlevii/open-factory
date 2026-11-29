@@ -50,21 +50,20 @@ export function inheritFrom(
   env: { localRuntimeAllowed: boolean },
   name: string,
 ): Inherited {
-  const t = name;
   if (child.runtime === "local" && spawner.runtime === "docker")
     return {
       ok: false,
-      refusal: `${t} runs locally, outside the sandbox you run in, so you can't spawn it.`,
+      refusal: `${name} runs locally, outside the sandbox you run in, so you can't spawn it.`,
     };
   if (child.runtime === "local" && !env.localRuntimeAllowed)
     return {
       ok: false,
-      refusal: `${t} needs the local runtime, which this factory doesn't allow.`,
+      refusal: `${name} needs the local runtime, which this factory doesn't allow.`,
     };
   if (child.permissionMode === "bypass" && spawner.permissionMode === "auto")
     return {
       ok: false,
-      refusal: `${t} runs without permission checks, which you don't have, so you can't spawn it.`,
+      refusal: `${name} runs without permission checks, which you don't have, so you can't spawn it.`,
     };
   // A child works on its spawner's projects: it gets all of them, whatever its own config lists.
   const held = new Set(spawner.grants.map((g) => g.name));

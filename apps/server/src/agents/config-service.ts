@@ -200,7 +200,7 @@ export class ConfigService {
       const added = strs(after.doc.yaml.may_spawn).filter((n) => !had.has(n));
       const local =
         actor.kind === "agent" &&
-        touchesLocalRuntime({ canSpawnRuntimes: await this.d.policy.templateRuntimes(added) });
+        touchesLocalRuntime({ maySpawnRuntimes: await this.d.policy.templateRuntimes(added) });
       const persona = changes["AGENTS.md"]?.content;
       const issues = validateConfigWrite({
         target: "agent",

@@ -6,6 +6,7 @@ import type { RuntimeLog } from "../agents/agent-runtime.ts";
 import type { ConfigResolver, Effective } from "../agents/config-resolver.ts";
 import type { AgentConfigStore } from "../agents/config-store.ts";
 import type { EventStore, Exec, PendingRow } from "../agents/event-store.ts";
+import { resolveTemplateRuntime } from "../agents/policy-inputs.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
 import { projectsNamed } from "../agents/start.ts";
 import {
@@ -185,8 +186,8 @@ export class SpawnService {
   private async copyOf(template: string): Promise<Copy | null> {
     try {
       const tpl = await this.d.templates.loadValid(template);
-      const named = tpl.tplYaml.runtime;
-      const runtime = named === "docker" || named === "local" ? named : this.d.defaultRuntime();
+      const runtime = resolveTemplateRuntime(tpl.tplYaml.runtime, this.d.defaultRuntime());
+      if (!runtime) return null;
       const copy = await readTemplateCopy(tpl, template, this.d.templates.dir);
       const files = copyFiles(
         copy,

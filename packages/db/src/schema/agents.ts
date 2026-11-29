@@ -55,7 +55,7 @@ export const agents = pgTable(
     startedCredentialId: text("started_credential_id").references(() => credentials.id, {
       onDelete: "set null",
     }),
-    /** I2 §11: identity colour 1..12 (`AVATAR_HUES`), null = Auto (seeded from the ref). Identity, not overlay. */
+    /** I2 §11: identity colour 1..12 (`AVATAR_HUES`), null = Auto (seeded from the ref). Identity, not configuration. */
     color: smallint("color"),
     lastError: text("last_error"),
     errorKind: text("error_kind"),

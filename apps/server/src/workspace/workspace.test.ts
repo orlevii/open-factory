@@ -92,7 +92,6 @@ function setup(fakeEnv: Record<string, string> = {}) {
         { name: "grilling", kind: "library" },
       ],
     }),
-    droppedProjects: [],
   };
   const seed = {
     handle: "lead",

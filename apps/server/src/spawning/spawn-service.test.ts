@@ -628,5 +628,4 @@ test("a profile's kit lists projects the spawner doesn't hold: the note names th
     lead,
   );
   expect(effective.config.projects).toEqual(["app", "web"]);
-  expect(effective.droppedProjects).toEqual(["acme-api", "acme-web"]);
 });

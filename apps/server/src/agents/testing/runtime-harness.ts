@@ -86,7 +86,6 @@ export const testEffective = (config: Partial<AgentRunConfig> = {}): Effective =
   persona: null,
   library: { skills: {} },
   capabilities: ownCapabilities(),
-  droppedProjects: [],
 });
 
 /**

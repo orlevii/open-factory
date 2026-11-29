@@ -76,11 +76,6 @@ export type Effective = {
    */
   library: Library;
   capabilities: Capabilities;
-  /**
-   * A spawned agent's projects its own config and its kits name that its spawner doesn't hold (spec §9): never applied,
-   * named in the spawn note. Sorted; empty for a persistent agent.
-   */
-  droppedProjects: string[];
 };
 
 /** The names of the effective skills the Library provides (the winners of kind "library"). */
@@ -235,7 +230,7 @@ export class ConfigResolver {
     const { values, sources } = resolveRunSettings(yaml, this.d.runDefaults());
     let credential = values.credential;
     let projects = yaml.projects;
-    let held: Set<string> | null = null;
+    let spawned = false;
     if (agent.kind === "ephemeral") {
       if (!spawner) throw noSpawner(agent.handle);
       let s: Effective;
@@ -247,23 +242,18 @@ export class ConfigResolver {
       }
       credential = s.config.credential;
       projects = effectiveProjects(s);
-      held = new Set(projects);
+      spawned = true;
       sources.credential = s.sources.credential;
     }
     if (!credential) throw noCredential();
     // Spec §7.2: `default`, the kits as listed, the agent's own; the last layer to define a key wins. A spawned agent's
-    // projects are exactly its spawner's: its kits' and its own config's are dropped (and listed).
+    // projects are exactly its spawner's: its kits' and its own config's are dropped (the spawn note names them).
     const kitLayers: Layer[] = [];
     for (const k of ["default", ...yaml.kits]) kitLayers.push(await this.kitLayer(k, kits));
     const own = await this.ownLayer(agent.ref, yaml, parsed.doc, projects);
-    const layers = held
+    const layers = spawned
       ? [...kitLayers.map((l) => ({ ...l, projects: [] })), own]
       : [...kitLayers, own];
-    const droppedProjects = held
-      ? [...new Set([...yaml.projects, ...kitLayers.flatMap((l) => l.projects)])]
-          .filter((p) => !held?.has(p))
-          .sort()
-      : [];
     const { runtime: _runtime, ...filled } = values;
     const { projects: _own, ...rest } = yaml;
     yaml = { ...rest, ...filled, credential, projects };
@@ -288,7 +278,6 @@ export class ConfigResolver {
       // The effective Library winners (default kit, kits, own), so a kit's skill is compared and its cache held.
       library: await this.libraryOf(libraryWinners(capabilities)),
       capabilities,
-      droppedProjects,
     };
   }
 

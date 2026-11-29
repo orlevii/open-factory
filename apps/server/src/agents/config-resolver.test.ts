@@ -215,7 +215,6 @@ describe("ConfigResolver.effective: capabilities (default kit, kits in order, ow
       { kind: "default" },
       { kind: "kit", name: "alpha" },
     ]);
-    expect(e.droppedProjects).toEqual([]);
   });
 
   test("Review Focus 1 through the resolver: the later kit wins, and a reorder flips it", async () => {
@@ -272,7 +271,7 @@ describe("ConfigResolver.effective: capabilities (default kit, kits in order, ow
     expect(e.capabilities.projects.map((x) => x.key)).toEqual(["shared", "app"]);
   });
 
-  test("a spawned agent's projects are its spawner's, even when its kit lists acme-web; dropped ones are listed", async () => {
+  test("a spawned agent's projects are its spawner's, even when its kit lists acme-web", async () => {
     const kits = fakeKits({
       web: { projects: ["acme-web", "app"] },
       boss: { projects: ["infra"] },
@@ -284,7 +283,6 @@ describe("ConfigResolver.effective: capabilities (default kit, kits in order, ow
     const e = await resolver(kits).effective(rec("kid", { kind: "ephemeral" }), rec("boss"));
     expect(e.capabilities.projects.map((p) => p.key).sort()).toEqual(["app", "infra"]);
     expect(e.config.projects.sort()).toEqual(["app", "infra"]);
-    expect(e.droppedProjects).toEqual(["acme-web", "zeta"]);
   });
 
   test("Review Focus 3: a missing kit fails with the constant copy, which names no kit", async () => {

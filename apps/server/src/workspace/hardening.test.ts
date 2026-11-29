@@ -104,7 +104,6 @@ beforeEach(async () => {
           { name: "grilling", kind: "library" },
         ],
       }),
-      droppedProjects: [],
     },
     manager: { kind: "human" as const, ref: "k7x2m9qd", handle: "or", name: "Or" },
     grants: [{ name: "app", hostPath: repo }],

@@ -519,11 +519,10 @@ test("a spawned agent works on its spawner's projects, never its kit's", async (
   });
   writeKit("web", "projects: [acme-web]\n");
   const child = await seedChild("runtime: local\nkits: [web]\n");
-  const spec = await prepareStart(child, { agentToken: "tok" });
+  await prepareStart(child, { agentToken: "tok" });
   const workdir = workspace.workdir(testRef(child.id));
   expect(readlinkOrNull(path.join(workdir, "projects/app"))).not.toBeNull();
   expect(readlinkOrNull(path.join(workdir, "projects/acme-web"))).toBeNull();
-  expect(spec.effective.droppedProjects).toEqual(["acme-web"]);
 });
 
 // ---------- CLAUDE.md ----------

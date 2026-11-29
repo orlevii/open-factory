@@ -68,7 +68,7 @@ const EFFECTIVE: NonNullable<AgentConfigResponse["effective"]> = {
   },
 };
 
-function show(props: HarnessProps = {}) {
+function show(props: HarnessProps & { readOnly?: boolean } = {}) {
   return renderInRouter(
     <ScopeHarness yaml={{ runtime: "docker", effort: "low" }} effective={EFFECTIVE} {...props}>
       <RunSettingsSection />

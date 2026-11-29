@@ -168,7 +168,6 @@ function SaveAsProfileForm({
 
   // Focus on open: phones the drawer content (the keyboard doesn't rise mid-slide), desktop Display name. Not when focus
   // is already somewhere in the sheet. Once, on mount.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the body mounts
   useEffect(() => {
     const el = form.current;
     const content = el?.closest<HTMLElement>(SHEET_CONTENT);

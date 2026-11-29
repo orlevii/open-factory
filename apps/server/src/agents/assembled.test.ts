@@ -607,7 +607,11 @@ test("fast create answers: a handle and a manager make an agent that starts with
         ).json().agent.status === "idle",
     );
     const events = (
-      await w.app.inject({ method: "GET", url: `/api/agents/${ref}/events`, headers: { cookie: c } })
+      await w.app.inject({
+        method: "GET",
+        url: `/api/agents/${ref}/events`,
+        headers: { cookie: c },
+      })
     ).json().events as { event: { type: string } }[];
     expect(events.map((e) => e.event.type)).toContain("assistant_text");
   } finally {

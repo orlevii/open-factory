@@ -296,6 +296,20 @@ describe("bundled skills", () => {
     ).rejects.toThrow(`Mount ${alias} isn't allowed: it is this agent's configuration.`);
   });
 
+  test("a mount that contains config/ (linked to a folder in a project) is refused", async () => {
+    const project = tmp("proj-");
+    mkdirSync(path.join(project, "cfg"));
+    rmSync(configDir, { recursive: true });
+    symlinkSync(path.join(project, "cfg"), configDir);
+    await expect(
+      checkMounts([mountOf(project, false)], {
+        ...bctx,
+        bundledSkillPaths: [],
+        grantedPaths: [project],
+      }),
+    ).rejects.toThrow(`Mount ${project} isn't allowed: it contains this agent's configuration.`);
+  });
+
   test("another agent's bundled skill is refused", async () => {
     const other = path.join(bctx.factoryHome, "agents/other/config/skills/x");
     mkdirSync(other, { recursive: true });

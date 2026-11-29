@@ -123,8 +123,8 @@ async function isGithubSkill(factoryHome: string, real: string): Promise<boolean
  * Spec §11.4 and §10.3 (defence in depth): `realpath`s each source and refuses `/`, the host home,
  * FACTORY_HOME, FACTORY_HOME/state, a Docker socket, or an ancestor of any of them; anything under
  * FACTORY_HOME/state (except a GitHub skill checkout, read-only, at exactly
- * `<FH>/state/library/github/<id>/<sha>[/<name>]`) or FACTORY_HOME/templates; this agent's `config/`
- * and anything in it except (read-only) a real bundled skill folder at exactly `<config>/skills/<name>`;
+ * `<FH>/state/library/github/<id>/<sha>[/<name>]`) or FACTORY_HOME/templates; this agent's `config/`,
+ * anything that contains it, and anything in it except (read-only) a real bundled skill folder at exactly `<config>/skills/<name>`;
  * anything else under FACTORY_HOME except this agent's workdir; and anything that isn't exactly one
  * of the allowed kinds with the expected read-only flag and target.
  *
@@ -188,6 +188,8 @@ export async function checkMounts(mounts: Mount[], ctx: MountCheckContext): Prom
       throw refuse("it is inside FACTORY_HOME/templates");
     const bundled = m.readOnly && bundledSkills.includes(real);
     if (configRoots.includes(real)) throw refuse("it is this agent's configuration");
+    if (configRoots.some((r) => isUnder(r, real)))
+      throw refuse("it contains this agent's configuration");
     if (!bundled && configRoots.some((r) => isUnder(real, r)))
       throw refuse("it is inside this agent's configuration");
     if (!bundled && isUnder(real, factoryHome) && real !== workdir && !isGithub)

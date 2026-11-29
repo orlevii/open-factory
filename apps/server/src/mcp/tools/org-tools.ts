@@ -9,6 +9,7 @@ import {
   listLibraryToolSchema,
   type PatchAgentBody,
   updateAgentToolSchema,
+  writeAgentFileToolSchema,
   writeTemplateFileToolSchema,
 } from "@open-factory/shared";
 import { agentMentionOf } from "@open-factory/shared/mentions";
@@ -49,6 +50,8 @@ export type OrgToolDeps = {
   projects: ProjectService;
   /** Template creation publishes its `org_action` toast here, after the commit (spec §8.3). */
   bus: Pick<EventBus, "publishAll">;
+  /** The factory default credential's name, read at each call: `list_org_resources` marks it. */
+  defaultCredential: () => string | undefined;
 };
 
 type AgentActor = Extract<Actor, { kind: "agent" }>;
@@ -116,22 +119,19 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
   return [
     tool(
       "list_templates",
-      "List the agent templates: name, display name, description, whether it is valid and how many agents use it.",
+      "List the agent templates: name, display name, description and whether it is valid.",
       noArgs,
-      async () => {
-        const [rows, counts] = await Promise.all([d.templates.scan(), d.templates.agentCounts()]);
-        return rows.map((r) => ({
+      async () =>
+        (await d.templates.scan()).map((r) => ({
           name: r.name,
           display_name: r.config?.displayName ?? r.name,
           description: r.config?.description ?? "",
           valid: !r.issues.some((i) => i.severity === "error"),
-          agents: counts.get(r.name) ?? 0,
-        }));
-      },
+        })),
     ),
     tool(
       "get_template",
-      "Read a template's four files (template.yaml, settings.json, mcp.json, AGENTS.md) with their hashes, its issues and the agents that use it.",
+      "Read a template's four files (template.yaml, settings.json, mcp.json, AGENTS.md) with their hashes and its issues.",
       getTemplateToolSchema,
       async ({ name }) => {
         const v = await d.templates.orgView(name.trim());
@@ -151,7 +151,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
         const { issues } =
           a.from !== undefined
             ? await d.templates.copyFrom(a.from, b, actor)
-            : await d.templates.create(b, actor);
+            : await d.templates.create(b);
         d.bus.publishAll({
           type: "org_action",
           action: "template_created",
@@ -180,7 +180,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "get_agent",
-      "Read an agent: its identity, manager, credential and projects by name, its overlay with overlay_hash (pass it back as base_hash to change config), its effective configuration (references, never values) and issues.",
+      "Read an agent: its identity and manager, its four config files (agent.yaml, settings.json, mcp.json, AGENTS.md) each with its hash (pass it back as base_hash to write_agent_file), its effective run settings with where each comes from (agent or factory), and the issues in its files. References, never secret or credential values.",
       getAgentToolSchema,
       async ({ target }) => {
         const { ref, mention, warning } = await d.agents.agentOf(target);
@@ -192,16 +192,12 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
           display_name: a.displayName,
           description: facing.render(a.description),
           kind: a.kind,
-          template: a.template,
           reports_to: agentMentionOf(a.reportsTo),
-          credential: a.credential,
-          projects: a.projects,
           manage_org: a.manageOrg,
           status: a.status,
           archived: a.archivedAt !== null,
-          overlay: cfg.overlay,
-          overlay_hash: cfg.version,
-          effective: cfg.merged,
+          files: cfg.files,
+          effective: cfg.effective,
           issues: cfg.issues,
           ...warned(warning),
         };
@@ -209,7 +205,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "create_agent",
-      "Create a persistent agent from a template, the way a human does in New agent. reports_to is required: an agent or a person, as <@ref|handle>. It never gets manage_org.",
+      "Create a persistent agent from a template, the way a human does in New agent: the template's files are copied into the agent, so later template edits don't reach it. reports_to is required: an agent or a person, as <@ref|handle>. Without credential it follows the factory default; without may_spawn it can't spawn. It never gets manage_org.",
       createAgentToolSchema,
       async (a, actor) => {
         const handle = a.handle.trim().replace(/^@/, "");
@@ -222,9 +218,9 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
             displayName: a.display_name,
             description: a.description,
             reportsTo: manager.handle,
-            credential: a.credential.trim(),
+            ...(a.credential !== undefined ? { credential: a.credential.trim() } : {}),
             ...(a.projects ? { projects: a.projects } : {}),
-            ...(a.config ? { config: a.config } : {}),
+            ...(a.may_spawn ? { maySpawn: a.may_spawn } : {}),
           },
           actor,
           mentionWarnings,
@@ -241,7 +237,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "update_agent",
-      "Change an agent. A field you leave out is unchanged. config replaces the agent's whole overlay, so start from the one get_agent returned and pass its overlay_hash as base_hash. Everything is validated first and written together, or nothing is. The result's restart is a hint that a restart was requested, not a guarantee (an errored or hibernated agent does not restart).",
+      "Change an agent's display name, description or manager. A field you leave out is unchanged. Its configuration is changed with write_agent_file. The result's restart is a hint that a restart was requested, not a guarantee (an errored or hibernated agent does not restart).",
       updateAgentToolSchema,
       async (a, actor) => {
         const { ref, handle, mention, warning } = await d.agents.agentOf(a.target);
@@ -251,40 +247,41 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
         const patch: PatchAgentBody = {
           ...(a.display_name !== undefined ? { displayName: a.display_name } : {}),
           ...(a.description !== undefined ? { description: a.description } : {}),
-          ...(a.reports_to !== undefined ? { reportsTo: manager?.handle as string } : {}),
-          ...(a.credential !== undefined ? { credential: a.credential.trim() } : {}),
-          ...(a.projects !== undefined ? { projects: a.projects } : {}),
+          ...(manager ? { reportsTo: manager.handle } : {}),
         };
-        const plan =
-          a.config !== undefined && a.base_hash !== undefined
-            ? await d.config.planOverlay(ref, a.config, a.base_hash, actor)
-            : undefined;
         const mentionWarnings: string[] = [];
-        const r = await d.agents.updateWithOverlay(ref, patch, plan, actor, mentionWarnings);
-        const same = (x: string[], y: string[]) =>
-          [...x].sort().join("\0") === [...y].sort().join("\0");
-        const fields: string[] = [
-          ...(r.agent.displayName !== before.displayName ? ["display_name"] : []),
-          ...(r.agent.description !== before.description ? ["description"] : []),
-          ...(r.agent.reportsTo.handle !== before.reportsTo.handle ? ["reports_to"] : []),
-          ...(r.agent.credential !== before.credential ? ["credential"] : []),
-          ...(same(r.agent.projects, before.projects) ? [] : ["projects"]),
+        const after = await d.agents.update(ref, patch, actor, mentionWarnings);
+        const changed: string[] = [
+          ...(after.displayName !== before.displayName ? ["display_name"] : []),
+          ...(after.description !== before.description ? ["description"] : []),
+          ...(after.reportsTo.handle !== before.reportsTo.handle ? ["reports_to"] : []),
         ];
-        const lines = r.config?.changes ?? [];
-        const identity = fields.length > 0;
-        const changed = lines.length ? [...fields, "config", ...lines] : fields;
-        const restart =
-          (r.config?.restartChecked ?? false) ||
-          (identity && !before.archivedAt && before.status !== "hibernated");
+        const restart = changed.length > 0 && !before.archivedAt && before.status !== "hibernated";
         return {
           handle,
           mention,
           changed,
           restart,
-          ...(r.config?.checked === "schema"
-            ? { note: `Checked fully once ${before.template} is fixed.` }
-            : {}),
           ...warned(warning, manager?.warning, ...mentionWarnings),
+        };
+      },
+    ),
+    tool(
+      "write_agent_file",
+      "Replace one of an agent's config files (agent.yaml, settings.json, mcp.json, AGENTS.md) with the whole new content: the only way to change its configuration, may_spawn included. base_hash is the hash get_agent gave you for that file; null only for a file that doesn't exist yet. The file is validated first and a write with an error is refused whole; you can add deny and ask rules but not remove them, and the runtime is fixed. Returns the new hash, the change lines and whether a restart (when idle) was requested.",
+      writeAgentFileToolSchema,
+      async (a, actor) => {
+        const { ref, warning } = await d.agents.agentOf(a.target);
+        const r = await d.config.save(
+          ref,
+          { [a.file]: { content: a.content, baseHash: a.base_hash } },
+          actor,
+        );
+        return {
+          hash: r.files[a.file].hash,
+          changes: r.changes,
+          restart: r.restartChecked,
+          ...warned(warning),
         };
       },
     ),
@@ -358,7 +355,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "list_org_resources",
-      "List the credentials (name and kind), secrets (name and how many use it) and projects you can give an agent, by name. Never values or paths.",
+      "List the credentials (name, kind, and default: true on the factory default), secrets (name and how many use it) and projects you can give an agent, by name. Never values or paths.",
       noArgs,
       async () => {
         const [credentials, secrets, projects] = await Promise.all([
@@ -366,8 +363,13 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
           d.secrets.list(),
           d.projects.list(),
         ]);
+        const byDefault = d.defaultCredential();
         return {
-          credentials: credentials.map((c) => ({ name: c.name, kind: c.kind })),
+          credentials: credentials.map((c) => ({
+            name: c.name,
+            kind: c.kind,
+            ...(c.name === byDefault ? { default: true } : {}),
+          })),
           secrets: secrets.map((s) => ({ name: s.name, used_by: s.usedBy.length })),
           projects: projects.map((p) => ({ name: p.name })),
         };

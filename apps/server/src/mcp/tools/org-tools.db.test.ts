@@ -4,23 +4,25 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@open-factory/db";
 import { createFakeClaude } from "@open-factory/harness/testing";
-import { type Actor, overlayVersion } from "@open-factory/shared";
+import type { Actor } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { CONFIG_STALE } from "../../agents/config-store.ts";
 import { insertAgent } from "../../agents/testing/rows.ts";
 import { agentRecords } from "../../principals/principal-store.ts";
 import { makeTestApp } from "../../test/helpers.ts";
-import { seedTestUser, testRef } from "../../test/principals.ts";
+import { seedTestUser } from "../../test/principals.ts";
 import { callTool, mcpCall } from "../testing/mcp-client.ts";
 
 // A secret reference as a config holds it, never expanded.
 const REF = "$" + "{S}";
 const SECRET = "sekrit-123";
 const TOKEN = "sk-ant-oat01-xyz";
-const NINE = [
+const ORG_TOOLS = [
   "get_agent",
   "create_agent",
   "update_agent",
+  "write_agent_file",
   "archive_agent",
   "unarchive_agent",
   "list_templates",
@@ -67,14 +69,10 @@ const names = async (who: string) =>
       name: string;
     }[]
   ).map((x) => x.name);
-const configEvents = async (handle: string) =>
-  (
-    await t.sql`select 1 from session_events where agent_id = ${(await row(handle)).id} and type = 'config_changed'`
-  ).length;
-
 beforeAll(async () => {
   t = await makeTestApp({
     env: { FACTORY_CLAUDE_BIN: createFakeClaude({ scenario: "reply" }).bin },
+    factorySettings: { defaultCredential: "work" },
   });
   url = `http://127.0.0.1:${t.app.agentListener.port}`;
   await seedTestUser(t.db, "or");
@@ -99,11 +97,11 @@ beforeAll(async () => {
 });
 afterAll(() => t.close());
 
-test("only a manage_org caller lists the nine org tools", async () => {
+test("only a manage_org caller lists the org tools", async () => {
   const plain = await names("plain");
-  for (const n of NINE) expect(plain).not.toContain(n);
+  for (const n of ORG_TOOLS) expect(plain).not.toContain(n);
   const hr = await names("hr-bot");
-  for (const n of NINE) expect(hr).toContain(n);
+  for (const n of ORG_TOOLS) expect(hr).toContain(n);
 });
 
 test("a flag turned off after tools/list makes the call an unknown-tool error", async () => {
@@ -135,6 +133,7 @@ test("a handler reached with a revoked caller row refuses with the sentence", as
     secrets: t.app.secrets,
     projects: t.app.projects,
     bus: t.app.bus,
+    defaultCredential: () => undefined,
   });
   let handler:
     | ((a: object, c: object) => Promise<{ isError?: boolean; content: { text: string }[] }>)
@@ -256,106 +255,117 @@ test("create_agent with a taken name returns the human sentence on the handle fi
   expect(r).toMatchObject({ err: true, text: "handle: Another agent or person has this handle" });
 });
 
-test("update_agent: config without base_hash is a schema error", async () => {
-  const r = await call("hr-bot", "update_agent", { target: "dev-1", config: {} });
-  expect(r.err).toBe(true);
-  expect(r.text).toContain("base_hash");
+const filesOf = async (handle: string) => t.app.configs.getConfig(await t.refOf(handle));
+const DENY = JSON.stringify({ permissions: { deny: ["Bash(rm:*)"] } });
+
+test("write_agent_file writes one file through the config save and returns its hash, changes and restart", async () => {
+  const g = await call("hr-bot", "get_agent", { target: "dev-1" });
+  const yaml = g.json.files["agent.yaml"];
+  expect(yaml.content).toContain("runtime: docker");
+  const r = await call("hr-bot", "write_agent_file", {
+    target: "dev-1",
+    file: "agent.yaml",
+    content: `${yaml.content}model: opus\n`,
+    base_hash: yaml.hash,
+  });
+  expect(r.err, r.text).toBe(false);
+  expect(
+    Object.keys(r.json)
+      .filter((k) => k !== "warnings")
+      .sort(),
+  ).toEqual(["changes", "hash", "restart"]);
+  expect(r.json.changes.length).toBeGreaterThan(0);
+  expect(typeof r.json.restart).toBe("boolean");
+  const after = await filesOf("dev-1");
+  expect(after.files["agent.yaml"].content).toContain("model: opus");
+  expect(r.json.hash).toBe(after.files["agent.yaml"].hash);
+  expect((await call("hr-bot", "get_agent", { target: "dev-1" })).json.effective).toMatchObject({
+    values: { model: "opus" },
+    sources: { model: "agent" },
+  });
 });
 
-test("update_agent: a stale hash gives the Q14 sentence", async () => {
-  const r = await call("hr-bot", "update_agent", {
+test("write_agent_file with a stale base_hash returns the stale sentence and writes nothing", async () => {
+  const before = await filesOf("dev-1");
+  const r = await call("hr-bot", "write_agent_file", {
     target: "dev-1",
-    config: {},
+    file: "settings.json",
+    content: DENY,
     base_hash: "stale",
   });
-  expect(r).toMatchObject({
-    err: true,
-    text: "@dev-1's configuration changed since you read it; call get_agent again.",
-  });
+  expect(r).toMatchObject({ err: true, text: CONFIG_STALE });
+  expect((await filesOf("dev-1")).files).toEqual(before.files);
 });
 
-test("update_agent: identity with an invalid config writes nothing", async () => {
-  const before = await row("dev-1");
-  const hash = overlayVersion(before.config as never);
-  const r = await call("hr-bot", "update_agent", {
+test("a manage_org agent's write_agent_file can't remove a deny rule, and nothing is written (done-when 5)", async () => {
+  const ref = await t.refOf("dev-1");
+  const cur = await t.app.configs.getConfig(ref);
+  await t.app.configs.save(
+    ref,
+    { "settings.json": { content: DENY, baseHash: cur.files["settings.json"].hash } },
+    human,
+  );
+  const g = await call("hr-bot", "get_agent", { target: "dev-1" });
+  const settings = g.json.files["settings.json"];
+  expect(settings.content).toBe(DENY);
+  const r = await call("hr-bot", "write_agent_file", {
     target: "dev-1",
-    display_name: "Renamed",
-    config: { settings: { hooks: { PreToolUse: [] } } },
-    base_hash: hash,
+    file: "settings.json",
+    content: JSON.stringify({ permissions: { deny: [] } }),
+    base_hash: settings.hash,
   });
   expect(r.err).toBe(true);
-  expect(r.text).toMatch(/hooks/);
-  const after = await row("dev-1");
-  expect(after.displayName).toBe(before.displayName);
-  expect(after.config).toEqual(before.config);
+  expect(r.text).toContain("Deny rules can only be removed by a human.");
+  expect((await filesOf("dev-1")).files["settings.json"]).toEqual(settings);
 });
 
-test("update_agent: a valid identity patch with a stale base_hash writes nothing and emits nothing", async () => {
-  const before = await row("dev-1");
-  const events = await configEvents("dev-1");
-  const spy = vi.spyOn(t.app.bus, "publishAll");
-  try {
-    const r = await call("hr-bot", "update_agent", {
-      target: "dev-1",
-      display_name: "Nope",
-      config: { template: { model: "opus" } },
-      base_hash: "stale",
-    });
-    expect(r.err).toBe(true);
-    const after = await row("dev-1");
-    expect(after.displayName).toBe(before.displayName);
-    expect(after.config).toEqual(before.config);
-    expect(await configEvents("dev-1")).toBe(events);
-    expect(
-      spy.mock.calls.filter(([m]) => m.type === "org_action" || m.type === "config_changed"),
-    ).toEqual([]);
-  } finally {
-    spy.mockRestore();
-  }
+test("update_agent with credential is a schema error and changes nothing", async () => {
+  const before = await filesOf("dev-1");
+  const r = await call("hr-bot", "update_agent", { target: "dev-1", credential: "work" });
+  expect(r.err).toBe(true);
+  expect(r.text).toContain("credential");
+  expect((await filesOf("dev-1")).files).toEqual(before.files);
 });
 
-test("update_agent: identity and config together write both and list the changes", async () => {
-  const hash = overlayVersion((await row("dev-1")).config as never);
+test("update_agent changes identity only and lists what changed", async () => {
   const r = await call("hr-bot", "update_agent", {
     target: "dev-1",
     display_name: "Developer One",
-    config: { template: { model: "opus" } },
-    base_hash: hash,
   });
-  expect(r.err).toBe(false);
-  expect(r.json.handle).toBe("dev-1");
-  expect(r.json.changed.slice(0, 2)).toEqual(["display_name", "config"]);
-  expect(r.json.changed.length).toBeGreaterThan(2);
-  expect(r.json.restart).toBe(false);
-  const after = await row("dev-1");
-  expect(after.displayName).toBe("Developer One");
-  expect(after.config).toEqual({ template: { model: "opus" } });
-  expect(await configEvents("dev-1")).toBeGreaterThan(0);
+  expect(r.json).toMatchObject({ handle: "dev-1", changed: ["display_name"] });
+  expect((await row("dev-1")).displayName).toBe("Developer One");
 });
 
-test("get_agent: overlay_hash is the overlay version, references stay literal, credential and projects are names", async () => {
-  await t.app.agents.update(await t.refOf("dev-1"), { projects: ["site"] }, human);
-  await t.app.configs.saveOverlay(
-    await t.refOf("dev-1"),
-    {
-      template: { model: "opus" },
-      settings: {
-        env: { GH: REF },
-      },
-    },
-    overlayVersion((await row("dev-1")).config as never),
-    human,
-  );
+test("get_agent: identity, the files with hashes, the effective values with sources, and issues", async () => {
   const r = await call("hr-bot", "get_agent", { target: "@dev-1" });
-  const stored = (await row("dev-1")).config;
-  expect(r.json.overlay_hash).toBe(overlayVersion(stored as never));
-  expect(JSON.stringify(r.json.effective)).toContain(REF);
-  expect(r.json.effective.template).not.toHaveProperty("local_skill_names");
+  const cfg = await filesOf("dev-1");
   expect(r.json).toMatchObject({
-    credential: "work",
-    projects: ["site"],
-    manage_org: false,
+    handle: "dev-1",
+    display_name: "Developer One",
     kind: "persistent",
+    manage_org: false,
+    archived: false,
+    files: cfg.files,
+    issues: cfg.issues,
+    effective: { values: { credential: "work" }, sources: { credential: "agent" } },
+  });
+  for (const gone of ["overlay", "overlay_hash", "template"])
+    expect(r.json).not.toHaveProperty(gone);
+});
+
+test("create_agent without a credential follows the factory default and takes may_spawn", async () => {
+  const { credential: _, ...args } = createArgs("no-cred", {
+    reports_to: "@or",
+    may_spawn: ["lead"],
+  });
+  const r = await call("hr-bot", "create_agent", args);
+  expect(r.err, r.text).toBe(false);
+  const cfg = await filesOf("no-cred");
+  expect(cfg.files["agent.yaml"].content).toContain("lead");
+  expect(cfg.files["agent.yaml"].content).not.toContain("credential:");
+  expect(cfg.effective).toMatchObject({
+    values: { credential: "work" },
+    sources: { credential: "factory" },
   });
 });
 
@@ -389,19 +399,12 @@ test("get_template returns files with hashes, and a linked file as an error", as
     hash: expect.any(String),
   });
   expect(r.json.files["mcp.json"]).toBeNull();
-  expect(r.json.agents).toEqual({ live: [], archived: [] });
   expect(r.text).not.toContain(t.factoryHome);
 });
 
-test("list_templates lists name, display name, validity and agent count", async () => {
+test("list_templates lists name, display name, description and validity", async () => {
   const r = await call("hr-bot", "list_templates", {});
-  expect(r.json).toContainEqual({
-    name: "dev",
-    display_name: "dev",
-    description: "",
-    valid: true,
-    agents: expect.any(Number),
-  });
+  expect(r.json).toContainEqual({ name: "dev", display_name: "dev", description: "", valid: true });
 });
 
 test("archive_agent and unarchive_agent follow the human rules; self-archive is refused", async () => {
@@ -436,10 +439,10 @@ test("list_library: sources are kinds, host paths are not, 201 skills set more",
   expect(many.text).not.toContain(t.hostSkillsDir);
 });
 
-test("list_org_resources has names only and no host paths", async () => {
+test("list_org_resources has names only, marks the default credential, and no host paths", async () => {
   const r = await call("hr-bot", "list_org_resources", {});
   expect(r.json).toEqual({
-    credentials: [{ name: "work", kind: "oauth_token" }],
+    credentials: [{ name: "work", kind: "oauth_token", default: true }],
     secrets: [{ name: "S", used_by: expect.any(Number) }],
     projects: [{ name: "site" }],
   });
@@ -448,7 +451,7 @@ test("list_org_resources has names only and no host paths", async () => {
 });
 
 test("no tool result holds a secret value, a credential token or a host path (AC 6)", async () => {
-  // [tool, args, expectError]: only the last two calls are meant to fail; every other call must succeed.
+  // [tool, args, expectError]: only the calls marked true are meant to fail; every other call must succeed.
   const calls: [string, object, boolean][] = [
     ["list_templates", {}, false],
     ["get_template", { name: "dev" }, false],
@@ -468,11 +471,18 @@ test("no tool result holds a secret value, a credential token or a host path (AC
       false,
     ],
     ["update_agent", { target: "scan-1", description: "changed" }, false],
+    ["get_agent", { target: "scan-1" }, false],
     ["archive_agent", { target: "scan-1" }, false],
     ["unarchive_agent", { target: "scan-1" }, false],
     ["list_library", {}, false],
     ["list_org_resources", {}, false],
     ["get_agent", { target: "nobody" }, true],
+    ["update_agent", { target: "scan-1", credential: "work" }, true],
+    [
+      "write_agent_file",
+      { target: "scan-1", file: "settings.json", content: "{}", base_hash: "stale" },
+      true,
+    ],
     [
       "create_agent",
       {
@@ -495,6 +505,21 @@ test("no tool result holds a secret value, a credential token or a host path (AC
     for (const bad of [SECRET, TOKEN, t.factoryHome, t.config.hostClaudeDir, homedir(), repo])
       expect(r.text, `${name} leaked ${bad}`).not.toContain(bad);
   }
+  // A successful file write, and the read after it, with a secret reference in the file.
+  const before = await call("hr-bot", "get_agent", { target: "scan-1" });
+  const written = await call("hr-bot", "write_agent_file", {
+    target: "scan-1",
+    file: "mcp.json",
+    content: JSON.stringify({ mcpServers: { gh: { command: "gh", env: { T: REF } } } }),
+    base_hash: before.json.files["mcp.json"].hash,
+  });
+  const after = await call("hr-bot", "get_agent", { target: "scan-1" });
+  for (const r of [written, after]) {
+    expect(r.err, r.text).toBe(false);
+    for (const bad of [SECRET, TOKEN, t.factoryHome, t.config.hostClaudeDir, homedir(), repo])
+      expect(r.text, `leaked ${bad}`).not.toContain(bad);
+  }
+  expect(after.text).toContain(REF);
   // A project whose folder is gone: the materialize failure names no host path to the agent.
   rmSync(repo, { recursive: true, force: true });
   const gone = await call("hr-bot", "create_agent", {
@@ -509,52 +534,6 @@ test("no tool result holds a secret value, a credential token or a host path (AC
   expect(gone.err).toBe(true);
   for (const bad of [t.factoryHome, homedir(), repo, tmpdir()])
     expect(gone.text, `missing folder leaked ${bad}`).not.toContain(bad);
-});
-
-test("updateWithOverlay: an overlay changed after validation rolls the identity patch back and emits nothing", async () => {
-  const hr: Actor = {
-    kind: "agent",
-    id: (await row("hr-bot")).id,
-    ref: testRef((await row("hr-bot")).id),
-    handle: "hr-bot",
-  };
-  const before = await row("dev-1");
-  const plan = await t.app.configs.planOverlay(
-    await t.refOf("dev-1"),
-    { template: { model: "haiku" } },
-    overlayVersion(before.config as never),
-    hr,
-  );
-  const eventsBeforeSave = await configEvents("dev-1");
-  // A human saves in the window between validation and the transaction.
-  await t.app.configs.saveOverlay(
-    await t.refOf("dev-1"),
-    { template: { model: "sonnet" } },
-    overlayVersion(before.config as never),
-    human,
-  );
-  // The save's own `config_changed` line is appended through the agent's runtime after the call returns:
-  // wait for it, so only the rolled-back patch is measured below.
-  await vi.waitFor(async () => expect(await configEvents("dev-1")).toBe(eventsBeforeSave + 1));
-  const events = eventsBeforeSave + 1;
-  const spy = vi.spyOn(t.app.bus, "publishAll");
-  try {
-    await expect(
-      t.app.agents.updateWithOverlay(
-        await t.refOf("dev-1"),
-        { displayName: "Half written" },
-        plan,
-        hr,
-      ),
-    ).rejects.toThrow("@dev-1's configuration changed since you read it; call get_agent again.");
-    const after = await row("dev-1");
-    expect(after.displayName).toBe(before.displayName);
-    expect(after.config).toEqual({ template: { model: "sonnet" } });
-    expect(await configEvents("dev-1")).toBe(events);
-    expect(spy.mock.calls.filter(([m]) => m.type === "org_action")).toEqual([]);
-  } finally {
-    spy.mockRestore();
-  }
 });
 
 test("create_agent refuses an unknown ref as the manager with the fix-it sentence and creates nothing", async () => {

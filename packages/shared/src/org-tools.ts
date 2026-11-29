@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { AGENT_CONFIG_FILES } from "./agent-config.ts";
 import { MAX_BODY_BYTES } from "./agents.ts";
+import { CONFIG_LIMITS } from "./config-base.ts";
 import { createTemplateBodySchema, templateFileSchema } from "./templates.ts";
 
 /**
@@ -18,7 +20,8 @@ export const getTemplateToolSchema = z.object({ name: ref.describe("The template
 
 export const getAgentToolSchema = z.object({ target: principalRef });
 
-export const createAgentToolSchema = z.object({
+/** Create copies the template into the new agent's config files (spec §8.1); config is changed with write_agent_file. */
+export const createAgentToolSchema = z.strictObject({
   template: ref.describe("The template's name"),
   handle: ref.describe("The new agent's handle"),
   display_name: z.string().trim().min(1).max(80),
@@ -26,39 +29,48 @@ export const createAgentToolSchema = z.object({
   reports_to: ref.describe(
     "Who it reports to: an agent or a person, as their mention <@ref|handle>, ref, or @handle",
   ),
-  credential: ref.describe("A credential's name"),
-  projects: z.array(ref).optional().describe("Project names (default: the template's)"),
-  config: z
-    .record(z.string(), z.unknown())
+  credential: ref
     .optional()
-    .describe("The agent's overlay on its template"),
+    .describe("A credential's name (default: none set, so it follows the factory default)"),
+  projects: z.array(ref).optional().describe("Project names (default: the template's)"),
+  may_spawn: z
+    .array(ref)
+    .optional()
+    .describe("Template names it may spawn (default: none, so it gets no spawn tools)"),
 });
 
-export const updateAgentToolSchema = z
-  .object({
+/** Identity only: configuration is the agent's files, changed with write_agent_file (spec §11). */
+export const updateAgentToolSchema = z.strictObject({
+  target: principalRef,
+  display_name: z.string().trim().min(1).max(80).optional(),
+  description: z.string().trim().max(500).optional(),
+  reports_to: ref
+    .optional()
+    .describe(
+      "Who it reports to now: an agent or a person, as their mention <@ref|handle>, ref, or @handle",
+    ),
+});
+
+/** `AGENTS.md` through a tool is at most this many bytes, so the JSON-escaped call fits the MCP body limit. */
+export const AGENTS_MD_MAX_BYTES = 256 * 1024;
+
+const agentsMdFits = (v: { file: string; content: string }, ctx: z.RefinementCtx) => {
+  if (v.file === "AGENTS.md" && new TextEncoder().encode(v.content).length > AGENTS_MD_MAX_BYTES)
+    ctx.addIssue({ code: "custom", path: ["content"], message: "AGENTS.md is at most 256 KiB." });
+};
+
+/** One of an agent's config files, replaced whole (spec §11): the only way to change an agent's configuration. */
+export const writeAgentFileToolSchema = z
+  .strictObject({
     target: principalRef,
-    display_name: z.string().trim().min(1).max(80).optional(),
-    description: z.string().trim().max(500).optional(),
-    reports_to: ref
-      .optional()
-      .describe(
-        "Who it reports to now: an agent or a person, as their mention <@ref|handle>, ref, or @handle",
-      ),
-    credential: ref.optional(),
-    projects: z.array(ref).optional().describe("The full new list (replaces the old one)"),
-    config: z
-      .record(z.string(), z.unknown())
-      .optional()
-      .describe("The whole new overlay (replaces the old one); needs base_hash"),
+    file: z.enum(AGENT_CONFIG_FILES).describe("Which of the four config files"),
+    content: z.string().max(CONFIG_LIMITS.bytes).describe("The whole new content of the file"),
     base_hash: z
       .string()
-      .optional()
-      .describe("The overlay_hash get_agent gave you; required with config"),
+      .nullable()
+      .describe("The file's hash get_agent gave you; null only for a file that doesn't exist yet"),
   })
-  .refine((v) => v.config === undefined || v.base_hash !== undefined, {
-    message: "base_hash is required with config; read it from get_agent.",
-    path: ["base_hash"],
-  });
+  .superRefine(agentsMdFits);
 
 /** I7 §9.1: `restart_agent`; the note is an ordinary message, at most the message body limit. */
 export const restartAgentToolSchema = z.object({
@@ -91,7 +103,7 @@ export const listLibraryToolSchema = z.object({
 /** Every list in `list_library` is cut here, with `more: true` and a note to narrow `query`. */
 export const LIBRARY_LIST_MAX = 200;
 
-export const createTemplateToolSchema = z.object({
+export const createTemplateToolSchema = z.strictObject({
   name: createTemplateBodySchema.shape.name.describe("The new template's name"),
   display_name: z.string().trim().min(1).max(80).describe("The template's display name"),
   description: z.string().trim().max(500).optional(),
@@ -100,11 +112,8 @@ export const createTemplateToolSchema = z.object({
     .describe("A template to copy its files and skills from (default: a new scaffold)"),
 });
 
-/** `AGENTS.md` through the tool is at most this many bytes, so the JSON-escaped call fits the MCP body limit. */
-export const AGENTS_MD_MAX_BYTES = 256 * 1024;
-
 export const writeTemplateFileToolSchema = z
-  .object({
+  .strictObject({
     name: ref.describe("The template's name"),
     file: templateFileSchema.describe("Which of the four files"),
     content: z
@@ -116,11 +125,4 @@ export const writeTemplateFileToolSchema = z
       .nullable()
       .describe("The hash get_template gave you; null only for a file that doesn't exist yet"),
   })
-  .superRefine((v, ctx) => {
-    if (v.file === "AGENTS.md" && new TextEncoder().encode(v.content).length > AGENTS_MD_MAX_BYTES)
-      ctx.addIssue({
-        code: "custom",
-        path: ["content"],
-        message: "AGENTS.md is at most 256 KiB.",
-      });
-  });
+  .superRefine(agentsMdFits);

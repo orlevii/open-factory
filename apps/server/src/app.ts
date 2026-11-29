@@ -687,6 +687,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
         secrets: app.secrets,
         projects: app.projects,
         bus,
+        defaultCredential: () => settings.get().defaultCredential,
       },
       log: app.log,
     });

@@ -33,7 +33,7 @@ export interface SlotPort {
   isPulling(agentId: string): boolean;
   /** A `rejected` rate limit on the credential (spec §7.2): pause it until `until`; a later window extends, never shortens. */
   pause(credentialId: string, until: Date, exact: boolean): void;
-  /** The pause on the agent's credential right now, if any. */
+  /** The pause on the credential the agent last started on (`started_credential_id`) right now, if any; none if it never started. */
   pauseOf(agentId: string): CredentialPause | undefined;
 }
 

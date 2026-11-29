@@ -1,18 +1,14 @@
 import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createDb, type Db, schema } from "@open-factory/db";
 import { createMigratedTestDatabase } from "@open-factory/db/testing";
 import type { HarnessDriver } from "@open-factory/harness";
 import { createFakeClaude } from "@open-factory/harness/testing";
-import {
-  type AgentOverlay,
-  agentOverlaySchema,
-  type Me,
-  type SignUpInput,
-} from "@open-factory/shared";
+import type { Me, SignUpInput } from "@open-factory/shared";
 import type { FastifyInstance } from "fastify";
+import { AgentConfigStore } from "../agents/config-store.ts";
 import { type AppDeps, buildApp, loggerOptions } from "../app.ts";
 import type { PasswordHasher } from "../auth/options.ts";
 import { type Config, hostSkillsDirOf, loadConfig } from "../config.ts";
@@ -20,8 +16,8 @@ import type { Vault } from "../crypto/vault.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
 import type { FactorySettingsValues } from "../settings/factory-settings.ts";
 import { hashToken } from "../users/invites.ts";
+import type { KeyedMutex } from "../workspace/lock.ts";
 import { agentWorkdir, claudeConfigDir } from "../workspace/paths.ts";
-import type { Workspace } from "../workspace/workspace.ts";
 import { refOfHandle, seedTestPrincipal, testManagerUserId, testRef } from "./principals.ts";
 
 export const TEST_ORIGIN = "http://localhost:3000";
@@ -134,7 +130,7 @@ export async function makeTestApp(opts: TestAppOptions = {}) {
           db: first.db,
           config: first.config,
           vault: first.app.vault,
-          workspace: first.app.workspace,
+          lock: first.app.workspaceLock,
         },
         o,
       );
@@ -177,35 +173,36 @@ export async function makeTestApp(opts: TestAppOptions = {}) {
 
 export interface SeedAgentOptions {
   handle?: string;
-  /** The agent's overlay (`agents.config`, I2 §5.1); `{}` runs exactly the `test` template. */
-  config?: AgentOverlay;
+  /**
+   * More agent.yaml keys (snake_case, as written), over `runtime: local` and its own credential; e.g.
+   * `{ secrets: ["GH_TOKEN"] }`.
+   */
+  yaml?: Record<string, unknown>;
   credentialValue?: string;
   /** The principal id it reports to; defaults to the oldest user (`testManagerUserId`). */
   reportsTo?: string;
 }
 
-/** The `test` template every seeded agent is created from: local, nothing listed (I2: config comes from it live). */
+/** The `test` template (local, nothing listed). */
 export const TEST_TEMPLATE_YAML = "name: test\ndisplay_name: Test agent\nruntime: local\n";
 
-/** A persistent agent with a credential and a minimal workdir, as if created from the `test` template. */
+/**
+ * A persistent agent that never started (no `started_credential_id`), with its own credential named in its agent.yaml
+ * (`config/`), a minimal `AGENTS.md` persona and an empty workdir.
+ */
 export async function seedTestAgent(
-  app: { db: Db; config: Config; vault: Vault; workspace: Workspace },
+  app: { db: Db; config: Config; vault: Vault; lock: KeyedMutex },
   opts: SeedAgentOptions = {},
 ): Promise<AgentRecord> {
   const handle = opts.handle ?? "dev";
   const credentialId = randomUUID();
+  const credentialName = `test-cred-${credentialId.slice(0, 8)}`;
   await app.db.insert(schema.credentials).values({
     id: credentialId,
-    name: `test-cred-${credentialId.slice(0, 8)}`,
+    name: credentialName,
     kind: "oauth_token",
     valueEnc: app.vault.seal(opts.credentialValue ?? "test-token", `credentials:${credentialId}`),
   });
-  const tplDir = path.join(app.config.factoryHome, "templates", "test");
-  if (!existsSync(path.join(tplDir, "template.yaml"))) {
-    mkdirSync(tplDir, { recursive: true });
-    writeFileSync(path.join(tplDir, "template.yaml"), TEST_TEMPLATE_YAML);
-    writeFileSync(path.join(tplDir, "AGENTS.md"), "# Test agent\n");
-  }
   const principal = await seedTestPrincipal(app.db, "agent", handle);
   const [row] = await app.db
     .insert(schema.agents)
@@ -213,17 +210,17 @@ export async function seedTestAgent(
       id: principal.id,
       displayName: "Test agent",
       description: "",
-      template: "test",
-      config: agentOverlaySchema.parse(opts.config ?? {}),
-      runtime: "local",
-      credentialId,
       reportsTo: opts.reportsTo ?? (await testManagerUserId(app.db)),
     })
     .returning();
   if (!row) throw new Error("seed failed");
-  const workdir = agentWorkdir(app.config.factoryHome, principal.ref);
-  mkdirSync(claudeConfigDir(workdir), { recursive: true });
-  writeFileSync(path.join(workdir, "AGENTS.md"), "# Test agent\n");
+  // JSON is valid YAML.
+  const yaml = JSON.stringify({ runtime: "local", credential: credentialName, ...opts.yaml });
+  const configs = new AgentConfigStore({ factoryHome: app.config.factoryHome, lock: app.lock });
+  await configs.create(principal.ref, { "agent.yaml": yaml, "AGENTS.md": "# Test agent\n" });
+  mkdirSync(claudeConfigDir(agentWorkdir(app.config.factoryHome, principal.ref)), {
+    recursive: true,
+  });
   return { ...row, handle, ref: principal.ref };
 }
 

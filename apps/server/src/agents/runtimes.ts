@@ -147,9 +147,10 @@ export class AgentRuntimes {
       runtimes: { get: (id) => this.loaded.get(id), all: () => this.loaded.values() },
       bus: d.bus,
       log: d.log,
-      // "" names no credential: an unloaded runtime, or a terminated one whose credential was deleted (the only rows
-      // with a null credential_id), is never paused by, nor counted under, any real credential's rate limit.
-      credentialOf: (id) => this.loaded.get(id)?.agent.credentialId ?? "",
+      // The credential its current or last process started on (run state). "" names none: an unloaded runtime, one that
+      // never started, or a terminated one whose credential was deleted is never paused by, nor counted under, any
+      // real credential's rate limit.
+      credentialOf: (id) => this.loaded.get(id)?.agent.startedCredentialId ?? "",
       rateLimits: d.store,
       load: (id) => this.load(id),
       ...(d.docker ? { images: this.images(d.docker) } : {}),

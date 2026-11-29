@@ -167,3 +167,37 @@ test("owed agents: per credential, flag set and cleared", async () => {
   await store.setNoticeOwed("a1", false);
   expect(await store.owedAgents("cred-a1")).toEqual([]);
 });
+
+test("owed agents are found by the credential they last started on", async () => {
+  await insertAgent(t.sql, { id: "a3", handle: "moved", startedCredentialId: "cred-a2" });
+  await store.setNoticeOwed("a3", true);
+  expect(await store.owedAgents("cred-a2")).toEqual([{ id: "a3", handle: "moved" }]);
+  expect(await store.owedAgents("cred-a3")).toEqual([]);
+  await store.setNoticeOwed("a3", false);
+});
+
+test("TTL candidates: a spawned agent on a paused started credential waits; one that never started is idle", async () => {
+  const old = new Date("2026-01-01T00:00:00Z");
+  for (const [id, started] of [
+    ["e-paused", "cred-a1"],
+    ["e-never", null],
+  ] as const) {
+    await insertAgent(t.sql, {
+      id,
+      handle: id,
+      kind: "ephemeral",
+      reportsTo: "a1",
+      startedCredentialId: started,
+    });
+    await t.sql`update agents set last_activity_at = ${old.toISOString()} where id = ${id}`;
+  }
+  const now = new Date();
+  await t.sql`update credentials set rate_limited_until = ${new Date(now.getTime() + 3_600_000).toISOString()}
+              where id = 'cred-a1'`;
+  const ids = (await store.ttlCandidates(new Date(old.getTime() + 1000), now)).map((a) => a.id);
+  expect(ids).toEqual(["e-never"]);
+  await t.sql`update credentials set rate_limited_until = null where id = 'cred-a1'`;
+  expect((await store.ttlCandidates(new Date(old.getTime() + 1000), now)).map((a) => a.id)).toEqual(
+    ["e-never", "e-paused"],
+  );
+});

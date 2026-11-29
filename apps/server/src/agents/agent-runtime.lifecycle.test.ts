@@ -192,8 +192,8 @@ test.each([
       seed: async (id) => {
         await t.sql`insert into credentials (id, name, kind, value_enc) values (${`cred-lead-${id}`}, ${`lead-${id}`}, 'oauth_token', ${Buffer.from("x")})`;
         await t.sql.unsafe(principalSql(`lead-${id}`, "agent", `lead-${id}`));
-        await t.sql`insert into agents (id, display_name, template, config, runtime, credential_id, reports_to)
-                  select ${`lead-${id}`}, 'Lead', template, config, runtime, ${`cred-lead-${id}`}, reports_to from agents where id = ${id}`;
+        await t.sql`insert into agents (id, display_name, started_credential_id, reports_to)
+                  select ${`lead-${id}`}, 'Lead', ${`cred-lead-${id}`}, reports_to from agents where id = ${id}`;
         await t.sql`update agents set kind = 'ephemeral', reports_to = ${`lead-${id}`} where id = ${id}`;
       },
     });
@@ -220,8 +220,8 @@ test("a spawned agent keeps other fixes (secrets) unchanged", async () => {
     seed: async (id) => {
       await t.sql`insert into credentials (id, name, kind, value_enc) values (${`cred-lead-${id}`}, ${`lead-${id}`}, 'oauth_token', ${Buffer.from("x")})`;
       await t.sql.unsafe(principalSql(`lead-${id}`, "agent", `lead-${id}`));
-      await t.sql`insert into agents (id, display_name, template, config, runtime, credential_id, reports_to)
-                  select ${`lead-${id}`}, 'Lead', template, config, runtime, ${`cred-lead-${id}`}, reports_to from agents where id = ${id}`;
+      await t.sql`insert into agents (id, display_name, started_credential_id, reports_to)
+                  select ${`lead-${id}`}, 'Lead', ${`cred-lead-${id}`}, reports_to from agents where id = ${id}`;
       await t.sql`update agents set kind = 'ephemeral', reports_to = ${`lead-${id}`} where id = ${id}`;
     },
   });

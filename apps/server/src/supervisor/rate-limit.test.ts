@@ -51,7 +51,7 @@ class World {
       runtimes: { get: (id) => this.loaded.get(id), all: () => this.loaded.values() },
       bus: this.bus,
       log,
-      credentialOf: (id) => this.loaded.get(id)?.agent.credentialId ?? "",
+      credentialOf: (id) => this.loaded.get(id)?.agent.startedCredentialId ?? "",
       rateLimits: store,
       load: async (handle) => [...this.loaded.values()].find((rt) => rt.agent.handle === handle),
     });
@@ -74,7 +74,7 @@ class World {
     n += 1;
     const id = `rl${n}`;
     await insertAgent(t.sql, { id, handle: `rl${n}` });
-    await t.sql`update agents set credential_id = ${credId} where id = ${id}`;
+    await t.sql`update agents set started_credential_id = ${credId} where id = ${id}`;
     const agent = await store.agentById(id);
     if (!agent) throw new Error("no agent");
     const rt = new AgentRuntime({
@@ -88,7 +88,8 @@ class World {
         const gate = this.prepareGate;
         this.prepareGate = undefined;
         if (gate) await gate;
-        return okSpec(a);
+        // The fake resolves the credential the row last started on (the test moves it by writing the row).
+        return { ...okSpec(a), credentialId: liveCredentialId(a) };
       },
       log: this.log,
       slots: this.sup,
@@ -441,7 +442,7 @@ test("moving an agent off a paused credential re-pumps its entry, flushes held i
   expect(status(c)).toBe("rate_limited");
   const personal = await w.credential("personal");
   for (const rt of [a, c]) {
-    await t.sql`update agents set credential_id = ${personal} where id = ${rt.agent.id}`;
+    await t.sql`update agents set started_credential_id = ${personal} where id = ${rt.agent.id}`;
     await rt.reload(); // what AgentRuntimes.refresh does, then it re-pumps the queue
     w.sup.recheckQueue();
   }

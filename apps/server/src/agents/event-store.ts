@@ -66,7 +66,6 @@ export function isCursorInstant(at: string): boolean {
 
 const {
   agents,
-  agentProjectGrants,
   credentials,
   sessionEvents,
   turns,
@@ -309,7 +308,7 @@ export class EventStore {
   }
   /**
    * S7 §8 step 2, inside the termination's transaction (the agent rows are locked first): terminated, `attempting`
-   * cleared, its grants deleted (projects keep their RESTRICT FKs), and every pending row addressed to it rejected.
+   * cleared, and every pending row addressed to it rejected.
    */
   async terminateRows(tx: Tx, agentId: string, by: string | null) {
     const now = this.clock();
@@ -317,7 +316,6 @@ export class EventStore {
       .update(agents)
       .set({ terminatedAt: now, terminatedBy: by, attempting: false, updatedAt: now })
       .where(eq(agents.id, agentId));
-    await tx.delete(agentProjectGrants).where(eq(agentProjectGrants.agentId, agentId));
     const rejected = await this.rejectPending(agentId, tx);
     // S9 §10.1: a terminated target's schedules are soft-deleted in the same transaction, after the agent locks
     // (agents before schedules). Soft: delivered `scheduled` rows keep their schedule, and Restore refuses.
@@ -379,14 +377,15 @@ export class EventStore {
   }
   /**
    * S7 §10.3 step 1: live spawned agents idle since before `cutoff`, except those owed a continue notice and those
-   * whose credential is paused at `now` (a rate-limit pause is waiting, not idleness). The runtime re-checks each.
+   * whose started credential is paused at `now` (a rate-limit pause is waiting, not idleness; one that never started has
+   * none, so is never paused). The runtime re-checks each.
    */
   async ttlCandidates(cutoff: Date, now: Date): Promise<AgentRecord[]> {
     const rows = await this.db
       .select({ agent: agentRecordColumns })
       .from(agents)
       .innerJoin(principals, eq(principals.id, agents.id))
-      .leftJoin(credentials, eq(credentials.id, agents.credentialId))
+      .leftJoin(credentials, eq(credentials.id, agents.startedCredentialId))
       .where(
         and(
           eq(agents.kind, "ephemeral"),
@@ -606,7 +605,10 @@ export class EventStore {
   async setNoticeOwed(agentId: string, owed: boolean) {
     await this.db.update(agents).set({ rateLimitNoticeOwed: owed }).where(eq(agents.id, agentId));
   }
-  /** The live (not archived, not terminated) agents on the credential that are owed a continue notice. */
+  /**
+   * The live (not archived, not terminated) agents whose last process started on the credential (`started_credential_id`)
+   * and that are owed a continue notice.
+   */
   async owedAgents(credentialId: string): Promise<{ id: string; handle: string }[]> {
     return this.db
       .select({ id: agents.id, handle: principals.handle })
@@ -614,7 +616,7 @@ export class EventStore {
       .innerJoin(principals, eq(principals.id, agents.id))
       .where(
         and(
-          eq(agents.credentialId, credentialId),
+          eq(agents.startedCredentialId, credentialId),
           eq(agents.rateLimitNoticeOwed, true),
           isNull(agents.archivedAt),
           isNull(agents.terminatedAt),

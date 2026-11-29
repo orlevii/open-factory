@@ -993,7 +993,7 @@ describe("U3 §13.3: stored commands and GET /api/agents/:ref/commands", () => {
     const skill = path.join(s.hostSkillsDir, "research");
     mkdirSync(skill, { recursive: true });
     writeFileSync(path.join(skill, "SKILL.md"), "---\nname: research\ndescription: x\n---\n");
-    await s.seedAgent({ config: { template: { skills: ["research"] } } });
+    await s.seedAgent({ yaml: { skills: ["research"] } });
     cookie = (await s.signUpUser({ handle: "or13" })).cookie;
   });
   afterAll(() => s.close());

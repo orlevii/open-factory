@@ -47,7 +47,7 @@ class World {
       bus: this.bus,
       log: silentLog,
       credentialOf: (id) =>
-        this.credentials.get(id) ?? this.loaded.get(id)?.agent.credentialId ?? "",
+        this.credentials.get(id) ?? this.loaded.get(id)?.agent.startedCredentialId ?? "",
       rateLimits: store,
       load: async (handle) => [...this.loaded.values()].find((rt) => rt.agent.handle === handle),
     });

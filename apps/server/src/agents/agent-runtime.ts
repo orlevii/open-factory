@@ -1236,7 +1236,7 @@ export class AgentRuntime {
     await this.run(async () => {
       const r = await this.d.store.agentById(this.agent.id);
       if (r) {
-        const moved = r.credentialId !== this.agent.credentialId;
+        const moved = r.startedCredentialId !== this.agent.startedCredentialId;
         this.agent = r;
         this.archived = Boolean(r.archivedAt);
         // Never a plain assignment (S7 §8 step 1): a provisional latch must survive a refresh during the termination.
@@ -2782,6 +2782,9 @@ export class AgentRuntime {
     }
     // `effective` holds env values: it is kept out of the spec the driver sees, and kept as `started` at the launch.
     const { launch: dockerLaunch, credentialId, effective, ...prepSpec } = prepared;
+    // prepareStart recorded the credential it resolved as the row's run state; the pause checks below and the
+    // Supervisor's `credentialOf` read this copy.
+    this.agent = { ...this.agent, startedCredentialId: credentialId };
     // I2 §6.2: the Supervisor checked (and pulled) `nextImage` before the grant. A start that resolved another image (a
     // disk edit no scan has seen yet) updates it and goes back through the pull, as an image found missing does.
     if (dockerLaunch && dockerLaunch.image !== this.nextImage) {

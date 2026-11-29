@@ -1,10 +1,10 @@
-import type { ServerMessage, TemplateConfig } from "@open-factory/shared";
+import type { ServerMessage } from "@open-factory/shared";
 import type { Forward } from "../../messaging/forwarder.ts";
 import type { SlotPort } from "../../supervisor/slots.ts";
 import { createTestDb } from "../../test/helpers.ts";
 import { principalSql } from "../../test/principals.ts";
 import { AgentRuntime, type RuntimeDeps } from "../agent-runtime.ts";
-import type { Effective } from "../config-resolver.ts";
+import type { AgentRunConfig, Effective } from "../config-resolver.ts";
 import { EventBus } from "../event-bus.ts";
 import { EventStore, type PendingRow } from "../event-store.ts";
 import type { PreparedSpec } from "../start.ts";
@@ -56,39 +56,43 @@ export const noopTokens = {
   revoke: () => {},
 };
 
-/** An effective config for a fake start (I2 §6.2): a local agent with nothing in it; `config` overrides fields. */
-export const testEffective = (config: Partial<TemplateConfig> = {}): Effective => ({
-  doc: { template: {}, settings: {}, mcp: { mcpServers: {} } },
+/**
+ * An effective config for a fake start (I2 §6.2): a local agent with nothing in it; `config` overrides fields. The run
+ * settings a real resolve always fills (image, warm window, credential) are left out unless given, so a runtime reads
+ * its factory defaults live.
+ */
+export const testEffective = (config: Partial<AgentRunConfig> = {}): Effective => ({
+  doc: { yaml: {}, settings: {}, mcp: { mcpServers: {} } },
   config: {
-    name: "test",
-    displayName: "Test agent",
-    description: "",
     runtime: "local",
     permissionMode: "auto",
     projects: [],
+    maySpawn: [],
     skills: [],
-    localSkills: true,
+    env: {},
     secrets: [],
-    canSpawn: [],
     ...config,
+  } as AgentRunConfig,
+  sources: {
+    model: "factory",
+    effort: "factory",
+    image: "factory",
+    warmWindowMinutes: "factory",
+    credential: "factory",
   },
-  templateSkills: [],
+  persona: null,
   library: { skills: {} },
 });
 
 /**
- * A local spec on the agent's own credential (`cred-<id>`, as `insertAgent` names it, when the row has none);
+ * A local spec on the credential `cred-<id>` (the one `insertAgent` creates) the fake resolves for every start;
  * `config` goes into the effective config it started with (`started`).
  */
 export const okSpec = (
-  a: {
-    id: string;
-    handle: string;
-    credentialId?: string | null;
-  },
-  config: Partial<TemplateConfig> = {},
+  a: { id: string; handle: string },
+  config: Partial<AgentRunConfig> = {},
 ): PreparedSpec => ({
-  credentialId: a.credentialId ?? `cred-${a.id}`,
+  credentialId: `cred-${a.id}`,
   agentId: a.id,
   ref: a.id,
   cwd: "/w",
@@ -194,9 +198,6 @@ export class RuntimeHarness {
       ...(opts.errorKind ? { errorKind: opts.errorKind } : {}),
       ...(opts.sessionId ? { sessionId: opts.sessionId } : {}),
       ...(opts.status ? { status: opts.status } : {}),
-      ...(opts.warmWindowMinutes !== undefined
-        ? { warmWindowMinutes: opts.warmWindowMinutes }
-        : {}),
     });
     this.driver = new FakeDriver();
     this.bus = new EventBus();

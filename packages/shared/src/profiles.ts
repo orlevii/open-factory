@@ -54,6 +54,8 @@ export const profileConfigSchema = z.object({
   warmWindowMinutes: z.number().int().min(1).max(1440).optional(),
 });
 export type ProfileConfig = z.infer<typeof profileConfigSchema>;
+/** What the `profiles` index stores: the config plus the real folder names under `skills/`. */
+export type ProfileIndexed = ProfileConfig & { bundledSkills: string[] };
 
 /** The field schemas of profile.yaml, with no defaults and no transform. agent.yaml (agent-config.ts) picks from this shape. */
 export const profileYamlShape = {

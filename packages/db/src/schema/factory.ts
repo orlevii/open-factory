@@ -1,8 +1,7 @@
 import type {
-  ConfigDoc,
   FactorySettingsValues,
-  TemplateConfig,
-  TemplateIssue,
+  ProfileIndexed,
+  ProfileIssue,
 } from "@open-factory/shared";
 import { sql } from "drizzle-orm";
 import {
@@ -21,18 +20,13 @@ import { users } from "./auth.ts";
 const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
 const ts = (n: string) => timestamp(n, { withTimezone: true });
 
-export const templates = pgTable("templates", {
+export const profiles = pgTable("profiles", {
   name: text("name").primaryKey(),
   path: text("path").notNull(),
-  config: jsonb("config").$type<TemplateConfig>(),
-  issues: jsonb("issues").$type<TemplateIssue[]>().notNull().default([]),
+  /** The parsed profile.yaml plus `bundledSkills`: the real folder names under `skills/`. Null when it did not parse. */
+  config: jsonb("config").$type<ProfileIndexed>(),
+  issues: jsonb("issues").$type<ProfileIssue[]>().notNull().default([]),
   contentHash: text("content_hash").notNull(),
-  /**
-   * The last parse that had no errors (I2 §7.1). Never run on: a start merges against the template read from disk. It is
-   * the "before" of the next change's diff, and what `usedBy` and a spawned child's grants read without touching disk.
-   */
-  lastValid: jsonb("last_valid").$type<ConfigDoc>(),
-  lastValidHash: text("last_valid_hash"),
   valid: boolean("valid").notNull().default(false),
   scannedAt: ts("scanned_at").notNull(),
 });
@@ -91,7 +85,7 @@ export const secrets = pgTable("secrets", {
     .$onUpdate(() => new Date()),
 });
 
-export type TemplateRow = typeof templates.$inferSelect;
+export type ProfileRow = typeof profiles.$inferSelect;
 export type ProjectRow = typeof projects.$inferSelect;
 export type CredentialRow = typeof credentials.$inferSelect;
 export type SecretRow = typeof secrets.$inferSelect;

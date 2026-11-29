@@ -173,7 +173,7 @@ describe("validateConfigWrite", () => {
     const after = doc({ runtime: "local" });
     expect(messages(after, { actor: agent })).toEqual([
       "Only a human can change the runtime.",
-      "Local-runtime agents and templates can only be changed by a human.",
+      "Local-runtime agents and profiles can only be changed by a human.",
     ]);
   });
 

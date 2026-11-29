@@ -1,8 +1,8 @@
-import { TEMPLATE_FILES, type TemplateIssue } from "@open-factory/shared";
+import { AGENT_CONFIG_FILES, TEMPLATE_FILES, type TemplateIssue } from "@open-factory/shared";
 import { CircleAlert, TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-const EDITABLE = new Set<string>(TEMPLATE_FILES);
+const EDITABLE = new Set<string>([...TEMPLATE_FILES, ...AGENT_CONFIG_FILES]);
 
 /** Errors first, then warnings, each group in the order the server returned them. */
 export const sortIssues = (issues: TemplateIssue[]) => [

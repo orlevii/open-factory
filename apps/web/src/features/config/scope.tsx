@@ -66,6 +66,12 @@ const PART_OF: Partial<Record<TemplateIssue["file"], DocPart>> = {
   "mcp.json": "mcp",
 };
 
+/** The field an issue lands on (by its file and path) and the item under it; null when no field owns it. */
+export function issueOwner(i: TemplateIssue): ReturnType<typeof fieldForPath> {
+  const part = PART_OF[i.file];
+  return part && i.path ? fieldForPath(`${part}.${i.path}`) : null;
+}
+
 /** A JSON file's value, `{}` for an empty file, undefined when it doesn't parse. */
 function readJson(text: string): unknown {
   if (text.trim() === "") return {};
@@ -178,8 +184,7 @@ export function ConfigFormScope({
   const byField = useMemo(() => {
     const m = new Map<ConfigField, FieldIssues>();
     for (const i of issues) {
-      const part = PART_OF[i.file];
-      const hit = part && i.path ? fieldForPath(`${part}.${i.path}`) : null;
+      const hit = issueOwner(i);
       if (!hit) continue;
       const e = m.get(hit.field) ?? { items: new Map<string, RowNote>() };
       if (hit.item !== undefined) {

@@ -26,6 +26,7 @@ export function renderInRouter(ui: ReactNode) {
       stub("/agents/$ref"),
       stub("/agents"),
       stub("/agents/new"),
+      stub("/settings/factory"),
     ]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });

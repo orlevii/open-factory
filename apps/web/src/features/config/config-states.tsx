@@ -1,10 +1,11 @@
-import type { EditorState } from "@codemirror/state";
-import { type AgentSummary, summarizeChanges } from "@open-factory/shared";
+import type { AgentConfigResponse, AgentSummary } from "@open-factory/shared";
+import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Archive, RotateCw, TriangleAlert } from "lucide-react";
-import { type ReactNode, useId, useMemo, useState } from "react";
-import { CodeSurface } from "@/features/templates/code-surface";
-import { archivedLine, brokenTemplateLine, CONFIG_PAGE_COPY, restartPendingLine } from "./messages";
+import { Archive } from "lucide-react";
+import type { ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { restartAgentNow, useRestartPending } from "@/features/agents/lifecycle";
+import { archivedLine, CONFIG_PAGE_COPY, CONFIG_PAGE_MSG } from "./messages";
 
 const LINK =
   "text-foreground underline underline-offset-4 decoration-muted-foreground hover:decoration-ring";
@@ -30,84 +31,70 @@ export function ArchivedBlock({ handle }: { handle: string }) {
   );
 }
 
-/** R5: the template is broken or missing. The form is read-only with no inherited base; Raw stays editable. */
-export function BrokenTemplateBlock({ handle, template }: { handle: string; template: string }) {
-  return (
-    <Block icon={<TriangleAlert aria-hidden="true" className="text-destructive" />}>
-      <p>{brokenTemplateLine(template, handle)}</p>
-      <Link to="/templates/$name" params={{ name: template }} className={LINK}>
-        {CONFIG_PAGE_COPY.openTemplate}
-      </Link>
-    </Block>
-  );
-}
-
-/** The restart-pending top line: "Restarts when idle to apply: model, 1 skill." */
-export function RestartPendingLine({ changes }: { changes: readonly string[] }) {
-  const summary = useMemo(() => summarizeChanges([...changes]), [changes]);
-  return (
-    <p className="flex items-start gap-1.5 text-[0.8125rem] leading-[1.125rem] text-muted-foreground">
-      <RotateCw aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-      {restartPendingLine(summary)}
-    </p>
-  );
-}
-
-const ignore = () => {};
-
 /**
- * A spawned agent has no configuration of its own (spec §12.4): its template's, plus its spawner's deny rules and
- * secret limits. Below the line, the combined view, read-only. The API serves the current resolve, so it is labelled
- * "Next start".
+ * The status line under the header (spec §13.3), in the note-slot style: "Restarting when idle." after a factory write
+ * (passive), "Changes apply at next start" with Restart after a hand edit on the host. The line is always mounted and
+ * changes only with the status, so a polite region announces each status once; Restart is its sibling, never inside.
  */
-export function SpawnedConfig({ agent, merged }: { agent: AgentSummary; merged: unknown }) {
-  const labelId = useId();
-  const states = useState(() => new Map<string, EditorState>())[0];
-  const text = useMemo(
-    () => (merged === null ? null : `${JSON.stringify(merged, null, 2)}\n`),
-    [merged],
-  );
-  const spawner = agent.reportsTo.kind === "agent" ? agent.reportsTo : null;
+export function ConfigStatusLine({
+  agent,
+  status,
+}: {
+  agent: Pick<AgentSummary, "ref" | "handle">;
+  status: AgentConfigResponse["status"];
+}) {
   return (
-    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
-      <p className="text-sm leading-5">
-        {CONFIG_PAGE_COPY.spawnedLead}
-        {spawner ? (
-          <>
-            {CONFIG_PAGE_COPY.spawnedPlus}{" "}
-            <Link to="/agents/$ref/chat" params={{ ref: spawner.ref }} className={LINK}>
-              @{spawner.handle}
-            </Link>
-            {CONFIG_PAGE_COPY.spawnedLimits}
-          </>
-        ) : (
-          "."
-        )}{" "}
-        <Link to="/templates/$name" params={{ name: agent.template }} className={LINK}>
-          {CONFIG_PAGE_COPY.openTemplate} {agent.template}
-        </Link>
+    <div className="flex min-h-7 flex-wrap items-center gap-x-2 empty:hidden">
+      <p
+        role="status"
+        data-slot="config-status"
+        className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground"
+      >
+        {status === "restarting"
+          ? CONFIG_PAGE_MSG.restartingWhenIdle
+          : status === "next_start"
+            ? CONFIG_PAGE_COPY.nextStart
+            : null}
       </p>
-      <h2 id={labelId} className="text-sm font-semibold">
-        {CONFIG_PAGE_COPY.nextStart}
-      </h2>
-      {text === null ? (
-        <p className="text-sm text-muted-foreground">{CONFIG_PAGE_COPY.noCombined}</p>
-      ) : (
-        <CodeSurface
-          id="spawned-config"
-          label={CONFIG_PAGE_COPY.nextStart}
-          labelledBy={labelId}
-          language="json"
-          value={text}
-          onChange={ignore}
-          fileKey={`agent:${agent.ref}:combined`}
-          states={states}
-          diagnostics={NO_DIAGS}
-          readOnly
-        />
-      )}
+      {status === "next_start" ? <RestartButton agent={agent} /> : null}
     </div>
   );
 }
 
-const NO_DIAGS: never[] = [];
+/** The status line's Restart: the agent's Restart now (its latch, lost-work confirm and toast). */
+function RestartButton({ agent }: { agent: Pick<AgentSummary, "ref" | "handle"> }) {
+  const qc = useQueryClient();
+  const pending = useRestartPending(agent.ref);
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="xs"
+      aria-disabled={pending || undefined}
+      onClick={() => {
+        if (!pending) void restartAgentNow(agent, qc);
+      }}
+    >
+      {pending ? CONFIG_PAGE_COPY.restarting : CONFIG_PAGE_COPY.restart}
+    </Button>
+  );
+}
+
+/** A spawned agent's configuration is read-only (spec §13.3): its spawner's limits apply on top. */
+export function SpawnedNote({ agent }: { agent: AgentSummary }) {
+  const spawner = agent.reportsTo.kind === "agent" ? agent.reportsTo : null;
+  return (
+    <p className="text-sm leading-5">
+      {CONFIG_PAGE_COPY.spawnedLead}
+      {spawner ? (
+        <>
+          {" "}
+          <Link to="/agents/$ref/chat" params={{ ref: spawner.ref }} className={LINK}>
+            @{spawner.handle}
+          </Link>
+          {CONFIG_PAGE_COPY.spawnedLimits}
+        </>
+      ) : null}
+    </p>
+  );
+}

@@ -34,35 +34,39 @@ export function usePageOutcome() {
 }
 
 /**
- * The FormOutcome for a page outcome: "Discarded." carries Undo inside its success line, a conflict reads "Changed since
- * you opened it." with Reload, and `drift` (a refetch moved the loaded value under the edits) shows that conflict
- * line before any Save does.
+ * The FormOutcome for a page outcome: "Discarded." carries Undo inside its success line when the page can undo, and a
+ * conflict reads with Reload. `stale` (a save refused because the files changed since they were read, spec §8.3) shows
+ * the stale-write copy over anything else; `drift` (a refetch moved the loaded value under the edits) shows "Changed
+ * since you opened it." before any Save does.
  */
 export function toFormOutcome(
   o: PageOutcome,
   outcomeKey: number,
   {
-    drift,
+    drift = false,
+    stale = false,
     notice,
     onUndo,
     onReload,
-  }: { drift: boolean; notice?: string; onUndo(): void; onReload(): void },
+  }: { drift?: boolean; stale?: boolean; notice?: string; onUndo?(): void; onReload(): void },
 ): { outcome: Outcome; shown: boolean } {
-  const shownKind = drift && o.kind !== "error" ? "conflict" : o.kind;
+  const shownKind = stale ? "stale" : drift && o.kind !== "error" ? "conflict" : o.kind;
   const outcome: Outcome = { outcomeKey, notice };
   if (o.kind === "saved" && shownKind === "saved") outcome.success = o.text;
   if (o.kind === "discarded" && shownKind === "discarded")
-    outcome.success = (
+    outcome.success = onUndo ? (
       <span className="inline-flex flex-wrap items-center gap-x-1.5">
         {o.text}
         <Button type="button" variant="ghost" size="xs" onClick={onUndo}>
           {CONFIG_PAGE_COPY.undo}
         </Button>
       </span>
+    ) : (
+      o.text
     );
-  if (o.kind === "error") outcome.error = o.text;
-  if (shownKind === "conflict") {
-    outcome.error = CONFIG_PAGE_MSG.changedSince;
+  if (o.kind === "error" && shownKind === "error") outcome.error = o.text;
+  if (shownKind === "conflict" || shownKind === "stale") {
+    outcome.error = shownKind === "stale" ? CONFIG_PAGE_COPY.stale : CONFIG_PAGE_MSG.changedSince;
     outcome.action = (
       <Button type="button" variant="ghost" size="xs" onClick={onReload}>
         {CONFIG_PAGE_COPY.reload}

@@ -2,14 +2,11 @@ import { expect, test } from "vitest";
 import {
   agentsPhrase,
   archivedLine,
-  brokenTemplateLine,
   CONFIG_FIELD_MSG,
+  CONFIG_PAGE_COPY,
   CONFIG_PAGE_MSG,
   fileHasEdits,
-  restartNotice,
-  restartPendingLine,
-  savedRestarts,
-  savedSchemaOnly,
+  restartsWhenIdle,
   TEMPLATE_TAB_COPY,
   templateUsageLine,
 } from "./messages";
@@ -21,16 +18,15 @@ test.each([
   for (const [k, m] of Object.entries(msgs)) expect(m.length, k).toBeLessThanOrEqual(40);
 });
 
-test("the page's interpolated lines (spec §12.4)", () => {
-  expect(savedRestarts("ana")).toBe("Saved. Restarts @ana when idle.");
-  expect(savedSchemaOnly("dev")).toBe("Saved. Checked fully once dev is fixed.");
-  expect(restartNotice("ana", "model, 1 skill")).toBe(
-    "Saving restarts @ana when idle to apply: model, 1 skill.",
+test("the Configure page's lines (spec §13.0, §13.3)", () => {
+  expect(restartsWhenIdle("ana")).toBe("Restarts @ana when idle.");
+  expect(CONFIG_PAGE_MSG.appliesAtNextStart).toBe("Applies at next start.");
+  expect(CONFIG_PAGE_MSG.restartingWhenIdle).toBe("Restarting when idle.");
+  expect(CONFIG_PAGE_COPY.nextStart).toBe("Changes apply at next start");
+  expect(CONFIG_PAGE_COPY.stale).toBe(
+    "This configuration changed since you opened it. Reload to see the change.",
   );
-  expect(restartPendingLine("")).toBe("Restarts when idle to apply changes.");
-  expect(restartPendingLine("model")).toBe("Restarts when idle to apply: model.");
   expect(archivedLine("ana")).toBe("@ana is archived. Changes apply when it's restored.");
-  expect(brokenTemplateLine("dev", "ana")).toBe("Template dev has errors. @ana can't start.");
 });
 
 test("the template tab's copy and plurals (spec §12.5)", () => {

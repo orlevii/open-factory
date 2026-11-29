@@ -16,7 +16,7 @@ const RUNTIMES = [
 ] as const;
 
 /**
- * Spec §2.3, template mode only: where agents run, which image, and how Claude Code asks for permission. Local is
+ * Spec §2.3, a template's only (an agent's runtime is fixed at creation): where agents run, which image, and how Claude Code asks for permission. Local is
  * `aria-disabled` (focusable, described) when the factory refuses it; Bypass needs Docker. A stored value that has
  * become invalid stays selected with its error, never silently flipped.
  */
@@ -30,16 +30,18 @@ export function RuntimeSection() {
   // The note that Bypass was switched to Auto belongs to the Local pick that caused it.
   const [switched, setSwitched] = useState(false);
 
-  const runtimeRead = readString(readAt(s.value, FIELD_PATHS.runtime));
-  const modeRead = readString(readAt(s.value, FIELD_PATHS.permissionMode));
-  const imageRead = readString(readAt(s.value, FIELD_PATHS.image));
+  const { doc } = s.state;
+  const runtimeRead = readString(readAt(doc, FIELD_PATHS.runtime));
+  const modeRead = readString(readAt(doc, FIELD_PATHS.permissionMode));
+  const imageRead = readString(readAt(doc, FIELD_PATHS.image));
   // A value of the wrong type (Raw JSON made it) shows "Edit this in Raw JSON." on its own field only.
   const runtimeValue = (runtimeRead.ok && runtimeRead.value) || "docker";
   const modeValue = (modeRead.ok && modeRead.value) || "auto";
   const imageValue = (imageRead.ok && imageRead.value) || "";
   const local = runtimeValue === "local";
   const localRefused = factory?.allowLocalRuntime === false;
-  const { fieldErrors, readOnly, update } = s;
+  const { fieldErrors, readOnly } = s.meta;
+  const { update } = s.actions;
 
   const chooseRuntime = (v: "docker" | "local") => {
     if (readOnly) return;

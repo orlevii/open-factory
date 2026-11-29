@@ -2,11 +2,15 @@ import { ApiError } from "@open-factory/shared";
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { ResourceNotFound } from "@/components/route-states";
 import { agentRefParams } from "@/features/agents/ref-params";
-import { agentConfigQueryOptions, templateConfigQueryOptions } from "@/features/config/api";
+import { agentConfigQueryOptions } from "@/features/config/api";
 import { AgentConfigPage } from "@/features/config/config-page";
 import { NO_AGENT_LINE } from "@/features/config/messages";
 import { agentDetailQueryOptions } from "@/features/session/api";
-import { secretsQueryOptions } from "@/features/settings/api";
+import {
+  credentialsQueryOptions,
+  factorySettingsQueryOptions,
+  secretsQueryOptions,
+} from "@/features/settings/api";
 import { templatesQueryOptions } from "@/features/templates/api";
 import { libraryQueryOptions } from "@/lib/library";
 
@@ -15,16 +19,17 @@ export const Route = createFileRoute("/_app/agents/$ref_/config")({
   params: agentRefParams,
   loader: async ({ context, params, preload }) => {
     const qc = context.queryClient;
-    // The Raw JSON editor's chunk loads with the data on a real visit; a hover elsewhere doesn't fetch it. A failed
+    // The file tabs' editor chunk loads with the data on a real visit; a hover elsewhere doesn't fetch it. A failed
     // load is the editor's to handle (it falls back to the textarea).
     if (!preload) import("@/features/templates/code-editor").catch(() => {});
     try {
-      const [detail] = await Promise.all([
+      // In parallel: the config and the factory defaults its Run settings rows inherit (a prefetch never throws, so
+      // the defaults failing to load never stops the page; the rows fall back to the config's `effective`).
+      await Promise.all([
         qc.ensureQueryData(agentDetailQueryOptions(params.ref)),
         qc.ensureQueryData(agentConfigQueryOptions(params.ref)),
+        qc.prefetchQuery(factorySettingsQueryOptions),
       ]);
-      // The read-only "Template skill" rows: started with the lists below, not first on mount.
-      void qc.prefetchQuery(templateConfigQueryOptions(detail.agent.template));
     } catch (e) {
       if (e instanceof ApiError && e.code === "agent_not_found") throw notFound();
       // Anything else: the page shows the error line.
@@ -32,6 +37,7 @@ export const Route = createFileRoute("/_app/agents/$ref_/config")({
     // The pickers' lists: started now, never waited on.
     void qc.prefetchQuery(libraryQueryOptions);
     void qc.prefetchQuery(secretsQueryOptions);
+    void qc.prefetchQuery(credentialsQueryOptions);
     void qc.prefetchQuery(templatesQueryOptions);
   },
   notFoundComponent: NotFound,

@@ -1,0 +1,346 @@
+import type { FactorySettingsDto, RunSettingKey } from "@open-factory/shared";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { type ReactNode, useState } from "react";
+import { flushSync } from "react-dom";
+import { FieldShell } from "@/components/field-shell";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { credentialsQueryOptions, factorySettingsQueryOptions } from "@/features/settings/api";
+import { EffortField } from "./effort-field";
+import { type ConfigField, FIELD_PATHS } from "./fields";
+import { RUN_SETTINGS_COPY } from "./messages";
+import { ModelField } from "./model-field";
+import { NumberField } from "./number-field";
+import { useConfigScope, useFieldNote } from "./scope";
+import { Section, WrongType } from "./section";
+import { isRec, readString } from "./tolerant";
+import { useScalar } from "./use-scalar";
+
+/** The rows in the spec's order (§13.3); Runtime follows them, fixed. */
+const SETTINGS = ["model", "effort", "credential", "image", "warmWindowMinutes"] as const;
+type Setting = (typeof SETTINGS)[number] & RunSettingKey;
+
+const FIELD: Record<Setting, ConfigField> = {
+  model: "model",
+  effort: "effort",
+  credential: "credential",
+  image: "image",
+  warmWindowMinutes: "warmWindow",
+};
+const LABEL: Record<Setting, string> = {
+  model: "Model",
+  effort: "Effort",
+  credential: "Credential",
+  image: "Image",
+  warmWindowMinutes: "Warm window",
+};
+/** The factory setting each row inherits (Settings → Factory, spec §13.2). */
+const DEFAULT_OF = {
+  model: "defaultModel",
+  effort: "defaultEffort",
+  credential: "defaultCredential",
+  image: "defaultImage",
+  warmWindowMinutes: "warmWindowMinutes",
+} as const satisfies Record<Setting, keyof FactorySettingsDto>;
+const RUNTIME_LABEL: Record<string, string> = { docker: "Docker", local: "Local" };
+const NONE: ReadonlySet<Setting> = new Set();
+
+const overrideId = (k: Setting) => `run-setting-override-${k}`;
+const yamlKey = (k: Setting) => FIELD_PATHS[FIELD[k]][1] as string;
+
+/**
+ * Run settings (spec §13.3): each row either inherits the factory default (its value, "Factory default" linked to
+ * Settings, and a ghost Override) or is set in agent.yaml ("Set here" with its editor, and "Use default", which removes
+ * the key). Runtime is fixed at creation. Inherited values come from the factory settings, so they follow the draft
+ * (a "Use default" shows the default at once); `effective` stands in while those haven't loaded.
+ */
+export function RunSettingsSection() {
+  const s = useConfigScope();
+  const factory = useQuery(factorySettingsQueryOptions).data;
+  // Override of a setting the factory doesn't set: the editor shows with nothing written until a pick.
+  const [opened, setOpened] = useState<ReadonlySet<Setting>>(NONE);
+  const { yaml } = s.state.doc;
+  const { effective } = s.state;
+  const { update } = s.actions;
+  const { readOnly, fieldErrors } = s.meta;
+  // agent.yaml that doesn't parse (a hand edit): nothing to write into, so the rows show what applies, no actions.
+  const readable = isRec(yaml);
+
+  const inherited = (k: Setting): string | number | undefined =>
+    factory
+      ? factory[DEFAULT_OF[k]]
+      : effective?.sources[k] === "factory"
+        ? effective.values[k]
+        : undefined;
+  const isSet = (k: Setting) => readable && (yaml[yamlKey(k)] !== undefined || opened.has(k));
+
+  function override(k: Setting) {
+    const v = inherited(k);
+    flushSync(() => {
+      if (v !== undefined) update(FIELD_PATHS[FIELD[k]], () => v);
+      else setOpened((prev) => new Set(prev).add(k));
+    });
+    document.getElementById(`field-${FIELD[k]}`)?.focus();
+  }
+
+  /** An editor emptied (the key removed) keeps its row open while it is retyped. */
+  const keepOpen = (k: Setting) => setOpened((prev) => new Set(prev).add(k));
+
+  function inheritDefault(k: Setting) {
+    fieldErrors.change(FIELD[k]);
+    flushSync(() => {
+      update(FIELD_PATHS[FIELD[k]], () => undefined);
+      setOpened((prev) => {
+        const next = new Set(prev);
+        next.delete(k);
+        return next;
+      });
+    });
+    document.getElementById(overrideId(k))?.focus();
+  }
+
+  const runtimeValue =
+    (readable && typeof yaml.runtime === "string" ? yaml.runtime : undefined) ??
+    effective?.values.runtime ??
+    "docker";
+
+  return (
+    <Section title={RUN_SETTINGS_COPY.title}>
+      {SETTINGS.map((k) => (
+        <div key={k} data-run-setting={k}>
+          {isSet(k) ? (
+            <SetRow
+              setting={k}
+              fallback={inherited(k)}
+              onClear={keepOpen}
+              action={readOnly ? undefined : <SetHere setting={k} onUseDefault={inheritDefault} />}
+            />
+          ) : (
+            <InheritedRow
+              setting={k}
+              value={inherited(k)}
+              onOverride={readable && !readOnly ? override : undefined}
+            />
+          )}
+        </div>
+      ))}
+      <div data-run-setting="runtime">
+        <FieldShell name="runtime" label="Runtime" plainLabel>
+          {() => (
+            <p className="flex flex-wrap items-baseline gap-x-3 text-sm leading-5">
+              <span>{RUNTIME_LABEL[runtimeValue] ?? runtimeValue}</span>
+              <span className="text-[0.8125rem] text-muted-foreground">
+                {RUN_SETTINGS_COPY.fixedAtCreation}
+              </span>
+            </p>
+          )}
+        </FieldShell>
+      </div>
+      {readable ? null : (
+        <p className="text-[0.8125rem] text-muted-foreground">{RUN_SETTINGS_COPY.fixYaml}</p>
+      )}
+    </Section>
+  );
+}
+
+/** What an inherited row reads: the default's value, or what applies when the factory sets none. */
+function inheritedText(k: Setting, v: string | number | undefined): string {
+  if (k === "warmWindowMinutes") return v === undefined ? "" : `${v} ${RUN_SETTINGS_COPY.minutes}`;
+  if (v !== undefined && v !== "") return String(v);
+  return k === "model" || k === "effort" ? RUN_SETTINGS_COPY.claudeDefault : RUN_SETTINGS_COPY.none;
+}
+
+function InheritedRow({
+  setting,
+  value,
+  onOverride,
+}: {
+  setting: Setting;
+  value: string | number | undefined;
+  onOverride?: (k: Setting) => void;
+}) {
+  const label = LABEL[setting];
+  return (
+    <FieldShell
+      name={`run-${setting}`}
+      label={label}
+      plainLabel
+      action={
+        onOverride ? (
+          <Button
+            id={overrideId(setting)}
+            type="button"
+            variant="ghost"
+            size="xs"
+            aria-label={`${RUN_SETTINGS_COPY.override} ${label.toLowerCase()}`}
+            onClick={() => onOverride(setting)}
+          >
+            {RUN_SETTINGS_COPY.override}
+          </Button>
+        ) : undefined
+      }
+    >
+      {() => (
+        <p className="flex flex-wrap items-baseline gap-x-3 text-sm leading-5 [overflow-wrap:anywhere]">
+          <span
+            className={value === undefined || setting === "warmWindowMinutes" ? "" : "font-mono"}
+          >
+            {inheritedText(setting, value)}
+          </span>
+          <Link
+            to="/settings/factory"
+            search={{ default: setting }}
+            className="text-[0.8125rem] text-muted-foreground underline-offset-4 hover:underline"
+          >
+            {RUN_SETTINGS_COPY.factoryDefault}
+          </Link>
+        </p>
+      )}
+    </FieldShell>
+  );
+}
+
+/** A set row's label-row action: "Set here" and a ghost "Use default". */
+function SetHere({
+  setting,
+  onUseDefault,
+}: {
+  setting: Setting;
+  onUseDefault: (k: Setting) => void;
+}) {
+  return (
+    <span className="flex items-center gap-2">
+      <span className="text-[0.8125rem] text-muted-foreground">{RUN_SETTINGS_COPY.setHere}</span>
+      <Button
+        type="button"
+        variant="ghost"
+        size="xs"
+        aria-label={`${RUN_SETTINGS_COPY.useDefault} ${LABEL[setting].toLowerCase()}`}
+        onClick={() => onUseDefault(setting)}
+      >
+        {RUN_SETTINGS_COPY.useDefault}
+      </Button>
+    </span>
+  );
+}
+
+/** A set row: the setting's own editor, with "Set here" on its label row. */
+function SetRow({
+  setting,
+  fallback,
+  action,
+  onClear: clear,
+}: {
+  setting: Setting;
+  fallback: string | number | undefined;
+  action: ReactNode;
+  onClear: (k: Setting) => void;
+}) {
+  const onClear = () => clear(setting);
+  switch (setting) {
+    case "model":
+      return <ModelField action={action} onClear={onClear} />;
+    case "effort":
+      return <EffortField action={action} />;
+    case "credential":
+      return <CredentialField action={action} />;
+    case "image":
+      return <ImageField action={action} onClear={onClear} />;
+    case "warmWindowMinutes":
+      return (
+        <NumberField
+          field="warmWindow"
+          label={LABEL.warmWindowMinutes}
+          help={RUN_SETTINGS_COPY.minutes}
+          fallback={typeof fallback === "number" ? fallback : undefined}
+          action={action}
+          onClear={onClear}
+        />
+      );
+  }
+}
+
+/** The agent's own credential: one of the factory's credentials (a name it holds that no longer exists stays shown). */
+function CredentialField({ action }: { action: ReactNode }) {
+  const { scope, own, set } = useScalar("credential");
+  const note = useFieldNote("credential");
+  const names = useQuery(credentialsQueryOptions).data?.map((c) => c.name) ?? [];
+  const r = readString(own);
+  if (!r.ok) return <WrongType field="credential" label={LABEL.credential} />;
+  const value = r.value ?? "";
+  const options = value && !names.includes(value) ? [value, ...names] : names;
+  return (
+    <FieldShell
+      name="credential"
+      label={LABEL.credential}
+      error={note.error}
+      warning={note.warning}
+      action={action}
+    >
+      {({ id, describedBy, invalid }) => (
+        <Select value={value} onValueChange={(v) => set(v)} disabled={scope.meta.readOnly}>
+          <SelectTrigger
+            id={id}
+            aria-describedby={describedBy}
+            aria-invalid={invalid || undefined}
+            className="font-mono"
+          >
+            <SelectValue placeholder={RUN_SETTINGS_COPY.credentialPlaceholder} />
+          </SelectTrigger>
+          <SelectContent>
+            {options.map((n) => (
+              <SelectItem key={n} value={n} className="font-mono">
+                {n}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
+    </FieldShell>
+  );
+}
+
+/** The agent's own image: a Docker reference, checked when the field is left. Empty removes the key. */
+function ImageField({ action, onClear }: { action: ReactNode; onClear: () => void }) {
+  const { scope, own, set } = useScalar("image");
+  const note = useFieldNote("image");
+  const r = readString(own);
+  if (!r.ok) return <WrongType field="image" label={LABEL.image} />;
+  const { fieldErrors, readOnly } = scope.meta;
+  return (
+    <FieldShell
+      name="image"
+      label={LABEL.image}
+      error={note.error}
+      warning={note.warning}
+      action={action}
+    >
+      {({ id, describedBy, invalid }) => (
+        <Input
+          id={id}
+          value={r.value ?? ""}
+          readOnly={readOnly}
+          autoComplete="off"
+          spellCheck={false}
+          className="font-mono"
+          aria-describedby={describedBy}
+          aria-invalid={invalid || undefined}
+          onChange={(e) => {
+            fieldErrors.change("image");
+            if (e.target.value === "") onClear();
+            set(e.target.value === "" ? undefined : e.target.value);
+          }}
+          onBlur={(e) => fieldErrors.blur("image", e)}
+        />
+      )}
+    </FieldShell>
+  );
+}

@@ -3,7 +3,7 @@ import { CONFIG_MSG, MODEL_MSG } from "@open-factory/shared";
 /** Field notes of the Configuration form (I4 rules: at most 40 characters, no interpolated value). */
 export const CONFIG_FIELD_MSG = {
   duplicate: "Already in the list.",
-  editInRaw: "Edit this in Raw JSON.",
+  editInRaw: "Edit this in its file tab.",
   alsoChanged: "Also changed elsewhere.",
   modelChars: MODEL_MSG.chars,
   modelDash: MODEL_MSG.dash,
@@ -22,15 +22,12 @@ export const CONFIG_FIELD_MSG = {
 
 /** Labels and lines the spec fixes verbatim. Not field messages, so not bound by the 40-character rule. */
 export const CONFIG_COPY = {
-  /** An agent inherit option when no template doc is known; with one it names the value: Template's (opus). */
-  inheritAgent: "Template's",
   inheritTemplate: "Claude Code default",
   aliases: "Aliases",
   modelIds: "Model ids",
   custom: "Custom…",
   thisAgent: "This agent",
-  useTemplates: "Use template's",
-  showInRaw: "Show in Raw JSON",
+  showInRaw: "Show in file",
   showFewer: "Show fewer",
   issuesHeading: "Issues the form can't show",
   templateSkill: "Template skill",
@@ -59,11 +56,6 @@ export const secretAddedNote = (name: string, mode: "agent" | "template") =>
 
 /** The Configuration page's own lines (spec §12.4; I4 rules: at most 40 characters, no interpolated value). */
 export const CONFIG_PAGE_MSG = {
-  fixJsonToSwitch: "Fix the JSON to switch tabs.",
-  fixJsonToSave: "Fix the JSON to save.",
-  /** The parse error's marker. Constant: the parser's own message may quote the text, which may hold a secret. */
-  invalidJson: "This isn't valid JSON.",
-  notObject: "Use a JSON object.",
   discarded: "Discarded.",
   saved: "Saved.",
   changedSince: "Changed since you opened it.",
@@ -71,48 +63,41 @@ export const CONFIG_PAGE_MSG = {
   couldntSave: "Couldn't save. Try again.",
   couldntReload: "Couldn't reload. Try again.",
   couldntLoad: "Couldn't load the configuration.",
+  appliesAtNextStart: "Applies at next start.",
+  restartingWhenIdle: "Restarting when idle.",
 } as const;
 
 /** Fixed labels of the Configuration page. */
 export const CONFIG_PAGE_COPY = {
   title: "Configuration",
   tabForm: "Configuration",
-  tabRaw: "Raw JSON",
-  viewAgent: "This agent",
-  viewCombined: "Combined",
-  viewLegend: "Raw JSON view",
-  revertRaw: "Revert raw edits",
+  /** The tab picker below 40rem. */
+  tabPicker: "File",
+  unsaved: "unsaved",
+  hasErrors: "has errors",
+  /** The stale-write line (spec §8.3), with Reload. */
+  stale: "This configuration changed since you opened it. Reload to see the change.",
+  /** The status line after a hand edit on the host (spec §13.3), with Restart. */
+  nextStart: "Changes apply at next start",
+  restart: "Restart",
+  restarting: "Restarting…",
   save: "Save changes",
   saving: "Saving…",
   discard: "Discard",
   undo: "Undo",
   reload: "Reload",
-  openTemplate: "Open template",
   openConfiguration: "Open configuration",
-  nextStart: "Next start",
-  noCombined: "No combined view while the template has errors.",
   leaveConfirm: "You have unsaved changes. Leave this page and discard them?",
-  /** The spawned view's sentence, around the spawner's link: "…configuration, plus @lead's deny rules…". */
-  spawnedLead: "Spawned agents use their template's configuration",
-  spawnedPlus: ", plus",
-  spawnedLimits: "'s deny rules and secret limits.",
+  /** The spawned view's sentence, around the spawner's link: "…can't be edited. @lead's deny rules…". */
+  spawnedLead: "A spawned agent's configuration can't be edited.",
+  spawnedLimits: "'s deny rules and secret limits apply too.",
 } as const;
 
-/** "Saved. Restarts @ana when idle.": only when the restart notice would have shown (running, with changes). */
-export const savedRestarts = (handle: string) => `Saved. Restarts @${handle} when idle.`;
-/** A save checked against the overlay schema only, because the template is broken (R5). */
-export const savedSchemaOnly = (template: string) =>
-  `Saved. Checked fully once ${template} is fixed.`;
-/** The restart notice above the footer, while the agent is running (client-side `summarizeChanges`). */
-export const restartNotice = (handle: string, summary: string) =>
-  `Saving restarts @${handle} when idle to apply: ${summary}.`;
-/** The restart-pending top line. */
-export const restartPendingLine = (summary: string) =>
-  summary ? `Restarts when idle to apply: ${summary}.` : "Restarts when idle to apply changes.";
+/** "@ana is archived. Changes apply when it's restored." */
 export const archivedLine = (handle: string) =>
   `@${handle} is archived. Changes apply when it's restored.`;
-export const brokenTemplateLine = (template: string, handle: string) =>
-  `Template ${template} has errors. @${handle} can't start.`;
+/** The Configure footer's outcome line, before Save (spec §13.0): what saving will do. */
+export const restartsWhenIdle = (handle: string) => `Restarts @${handle} when idle.`;
 /** An agent route whose ref names no agent. */
 export const NO_AGENT_LINE = "No agent at this link.";
 
@@ -155,17 +140,21 @@ export const RUNTIME_COPY = {
   switchedToAuto: "Set to Auto: Bypass needs Docker",
 } as const;
 
-/** The agent Configure page's Runtime switch: the agent's own runtime, changed only here, with a restart. */
-export const AGENT_RUNTIME_COPY = {
-  note: "Switching restarts the agent once its current turn ends",
-  templateDiffers: (runtime: string) => `Its template says ${runtime}, which applies to new agents`,
-  bypassTemplate:
-    "Local isn't available: the template's permission mode is Bypass, which needs Docker",
-  toLocalTitle: (handle: string) => `Run @${handle} outside the sandbox?`,
-  toLocalBody:
-    "It restarts on this machine with your user's access: every file, repo and key you can reach, not only its workdir and projects.",
-  toLocalAction: (handle: string) => `Run @${handle} locally`,
-  failed: "Couldn't switch the runtime. Try again.",
+/** The Run settings section (spec §13.3): each row inherits the factory default or is set here. */
+export const RUN_SETTINGS_COPY = {
+  title: "Run settings",
+  factoryDefault: "Factory default",
+  override: "Override",
+  setHere: "Set here",
+  useDefault: "Use default",
+  fixedAtCreation: "Fixed at creation",
+  /** An inherited model or effort the factory doesn't set: Claude Code picks. */
+  claudeDefault: "Claude Code default",
+  none: "None",
+  minutes: "minutes",
+  credentialPlaceholder: "Pick a credential",
+  /** agent.yaml doesn't parse (a hand edit): the rows show what applies, and the file tab is where it gets fixed. */
+  fixYaml: "Fix agent.yaml to change these.",
 } as const;
 
 /** Empty uses the factory's default image: named once it is known, never as a placeholder. */

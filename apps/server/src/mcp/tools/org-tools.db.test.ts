@@ -328,6 +328,26 @@ test("write_agent_file writes one file through the config save and returns its h
   });
 });
 
+test("update_agent and write_agent_file refuse an archived agent and write nothing", async () => {
+  await t.app.agents.create(body("old-dev"), human);
+  const yaml = (await filesOf("old-dev")).files["agent.yaml"];
+  await t.app.agents.archive(await t.refOf("old-dev"), human);
+  const refusal = { err: true, text: "Unarchive @old-dev to change it." };
+  expect(
+    await call("hr-bot", "update_agent", { target: "old-dev", display_name: "X" }),
+  ).toMatchObject(refusal);
+  expect(
+    await call("hr-bot", "write_agent_file", {
+      target: "old-dev",
+      file: "agent.yaml",
+      content: `${yaml.content}model: opus\n`,
+      base_hash: yaml.hash,
+    }),
+  ).toMatchObject(refusal);
+  expect((await row("old-dev")).displayName).toBe("old-dev");
+  expect((await filesOf("old-dev")).files["agent.yaml"].content).toBe(yaml.content);
+});
+
 test("write_agent_file with a stale base_hash returns the stale sentence and writes nothing", async () => {
   const before = await filesOf("dev-1");
   const r = await call("hr-bot", "write_agent_file", {

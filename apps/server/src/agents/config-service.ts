@@ -15,7 +15,7 @@ import {
   type ProfileIssue,
   touchesLocalRuntime,
 } from "@open-factory/shared";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { ApiError } from "../errors.ts";
 import type { KitIndex } from "../kits/kit-index.ts";
 import {
@@ -245,6 +245,7 @@ export class ConfigService {
       .where(
         and(eq(schema.sessionEvents.agentId, row.id), eq(schema.sessionEvents.type, "spawned")),
       )
+      .orderBy(asc(schema.sessionEvents.seq))
       .limit(1);
     const profile = (e?.payload as { profile?: unknown } | undefined)?.profile;
     return typeof profile === "string" ? profile : null;
@@ -298,7 +299,10 @@ export class ConfigService {
     return none;
   }
 
-  /** A spawned agent's settings are fixed (spec §9): it is terminated, never configured. */
+  /**
+   * A spawned agent's settings are fixed (spec §9): it is terminated, never configured. An archived agent is unarchived
+   * first: every write path (Configure, `update_agent`, `write_agent_file`) passes here.
+   */
   private assertConfigurable(row: AgentRecord) {
     if (row.kind === "ephemeral")
       throw new ApiError(
@@ -306,6 +310,8 @@ export class ConfigService {
         "ephemeral_agent",
         "Spawned agents can't be edited; terminate it instead.",
       );
+    if (row.archivedAt)
+      throw new ApiError(409, "agent_archived", `Unarchive @${row.handle} to change it.`);
   }
 
   /**

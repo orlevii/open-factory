@@ -199,6 +199,21 @@ describe("PUT configure, files", () => {
     expect(r.statusCode).toBe(409);
     expect(r.json().error.code).toBe("ephemeral_agent");
   });
+
+  test("an archived agent can't be configured: 409 agent_archived", async () => {
+    await t.seedAgent({ handle: "gone" });
+    const body = await edit("AGENTS.md", "# gone\n", "gone");
+    await t.db
+      .update(schema.agents)
+      .set({ archivedAt: new Date() })
+      .where(eq(schema.agents.id, sql`(select id from principals where handle = ${"gone"})`));
+    const r = await put(body, "gone");
+    expect(r.statusCode).toBe(409);
+    expect(r.json().error).toMatchObject({
+      code: "agent_archived",
+      message: "Unarchive @gone to change it.",
+    });
+  });
 });
 
 test("a PATCH of the agent with runtime, credential or projects is 400: those are config files", async () => {

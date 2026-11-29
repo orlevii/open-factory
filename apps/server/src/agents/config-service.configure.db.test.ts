@@ -234,6 +234,24 @@ test("a spawned agent can't be configured", async () => {
   expect(err).toMatchObject({ status: 409, code: "ephemeral_agent" });
 });
 
+test("an archived agent can't be configured: 409 agent_archived, nothing written", async () => {
+  await insertAgent(h.sql, {
+    id: "old-id",
+    handle: "old-one",
+    archived: true,
+    reportsTo: (await rowOf("taken")).id,
+  });
+  const err = await refusal(
+    configure("old-one", { identity: { displayName: "x", version: "any" } }),
+  );
+  expect(err).toMatchObject({
+    status: 409,
+    code: "agent_archived",
+    message: "Unarchive @old-one to change it.",
+  });
+  expect((await rowOf("old-one")).displayName).not.toBe("x");
+});
+
 test("an identity write that fails after the files are written: files saved, identity not, and the restart and event cover the files", async () => {
   running = true;
   vi.spyOn(h.svc, "writePlan").mockRejectedValueOnce(new Error("db down"));

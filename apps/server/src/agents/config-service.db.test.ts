@@ -619,6 +619,23 @@ test("a spawned agent's config can't be saved: 409", async () => {
   }
 });
 
+test("an archived agent's config can't be saved: 409 agent_archived", async () => {
+  await t.db
+    .update(schema.agents)
+    .set({ archivedAt: new Date() })
+    .where(eq(schema.agents.id, agentId));
+  try {
+    expect(await refusal(saveYaml(`${YAML}model: opus\n`, human))).toMatchObject({
+      status: 409,
+      code: "agent_archived",
+      message: expect.stringMatching(/^Unarchive @\S+ to change it\.$/),
+    });
+    expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
+  } finally {
+    await t.db.update(schema.agents).set({ archivedAt: null }).where(eq(schema.agents.id, agentId));
+  }
+});
+
 describe("kits: through the one validator", () => {
   const kit = (name: string) => {
     mkdirSync(path.join(home, "kits", name), { recursive: true });

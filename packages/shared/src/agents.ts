@@ -6,9 +6,9 @@ import { sessionEventSchema } from "./events.ts";
 import { handleSchema } from "./handle.ts";
 import { MSG } from "./messages.ts";
 import { nameSchema } from "./names.ts";
+import { EFFORTS, profileIssueSchema } from "./profiles.ts";
 import { normaliseRef } from "./ref.ts";
 import { liveCronSchema } from "./schedules.ts";
-import { EFFORTS, templateIssueSchema } from "./templates.ts";
 
 export const MAX_BODY_BYTES = 64 * 1024;
 export const MAX_FOCUS_CHARS = 2000;
@@ -258,21 +258,21 @@ export const agentListQuerySchema = z.strictObject({
   ended: z.enum(["exclude", "only"]).default("exclude"),
 });
 export const SPAWN_SUFFIX_PATTERN = /^[a-z0-9-]+$/;
-export const spawnAgentToolSchema = (templates: [string, ...string[]]) =>
+export const spawnAgentToolSchema = (profiles: [string, ...string[]]) =>
   z.strictObject({
-    template: z.enum(templates),
+    profile: z.enum(profiles),
     suffix: z.string().regex(SPAWN_SUFFIX_PATTERN).optional(),
     description: z.string().describe("What this agent is for (one or two sentences)"),
     prompt: z.string().describe("The brief; it becomes the agent's first message"),
   });
 export const terminateAgentToolSchema = z.strictObject({ target: z.string().min(1).max(80) });
 /**
- * Create copies the template into the agent's `config/` (spec §8.1). Template stays required until fast create (PR 5).
- * `credential` unset: the factory default, else the only credential. `runtime` unset: the template's, else the factory
+ * Create copies the profile into the agent's `config/` (spec §8.1). Profile stays required until fast create (PR 5).
+ * `credential` unset: the factory default, else the only credential. `runtime` unset: the profile's, else the factory
  * default; fixed from then on.
  */
 export const createAgentBodySchema = z.object({
-  template: nameSchema,
+  profile: nameSchema,
   handle: handleSchema,
   displayName: z.string().trim().min(1, "Enter a display name.").max(80),
   description: z.string().trim().max(500),
@@ -317,7 +317,7 @@ export const agentConfigFilesSchema = z.object({
  */
 export const agentConfigResponseSchema = z.object({
   files: agentConfigFilesSchema,
-  issues: z.array(templateIssueSchema),
+  issues: z.array(profileIssueSchema),
   effective: z
     .object({
       values: z.object({

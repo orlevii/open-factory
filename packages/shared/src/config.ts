@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { templateIssueSchema } from "./templates.ts";
+import { profileIssueSchema } from "./profiles.ts";
 
 export const configDocSchema = z.object({
   yaml: z.record(z.string(), z.unknown()),
@@ -31,7 +31,7 @@ export type ConfigHashes = z.infer<typeof configHashesSchema>;
 export const templateConfigResponseSchema = z.object({
   doc: configDocSchema.nullable(),
   hashes: configHashesSchema,
-  issues: z.array(templateIssueSchema),
+  issues: z.array(profileIssueSchema),
   localSkills: z.array(z.string()),
 });
 export type TemplateConfigResponse = z.infer<typeof templateConfigResponseSchema>;
@@ -45,5 +45,5 @@ export type PutTemplateConfigBody = z.infer<typeof putTemplateConfigBodySchema>;
 /** The hashes after the save, and the issues of the template as written (warnings only: an error is a 400). */
 export const putTemplateConfigResponseSchema = z.object({
   hashes: configHashesSchema,
-  issues: z.array(templateIssueSchema),
+  issues: z.array(profileIssueSchema),
 });

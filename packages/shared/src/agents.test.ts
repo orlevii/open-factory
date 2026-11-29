@@ -18,16 +18,16 @@ test("PATCH body is strict: an unknown field is rejected, not dropped", () => {
   expect(patchAgentBodySchema.safeParse({ handle: "Boss" }).success).toBe(false);
 });
 
-test("spawn tool schema: enum from the caller's templates, suffix pattern, required fields", () => {
+test("spawn tool schema: enum from the caller's profiles, suffix pattern, required fields", () => {
   const s = spawnAgentToolSchema(["tech-lead", "developer"]);
-  expect(s.safeParse({ template: "developer", description: "d", prompt: "p" }).success).toBe(true);
-  expect(s.safeParse({ template: "ghost", description: "d", prompt: "p" }).success).toBe(false);
+  expect(s.safeParse({ profile: "developer", description: "d", prompt: "p" }).success).toBe(true);
+  expect(s.safeParse({ profile: "ghost", description: "d", prompt: "p" }).success).toBe(false);
   expect(
-    s.safeParse({ template: "developer", suffix: "Bad", description: "d", prompt: "p" }).success,
+    s.safeParse({ profile: "developer", suffix: "Bad", description: "d", prompt: "p" }).success,
   ).toBe(false);
-  expect(s.safeParse({ template: "developer", description: "d" }).success).toBe(false);
+  expect(s.safeParse({ profile: "developer", description: "d" }).success).toBe(false);
   expect(
-    s.safeParse({ template: "developer", description: "d", prompt: "p", extra: 1 }).success,
+    s.safeParse({ profile: "developer", description: "d", prompt: "p", extra: 1 }).success,
   ).toBe(false);
 });
 test("terminate tool schema", () => {
@@ -86,7 +86,7 @@ test("PATCH manageOrg must be a boolean", () => {
 
 test("create body accepts manageOrg as a boolean", () => {
   const valid = {
-    template: "lead",
+    profile: "lead",
     handle: "boss",
     displayName: "Boss",
     description: "",
@@ -114,7 +114,7 @@ test.each(["or", "@or", "k7x2m9q", "k7x2m9qdd"])(
 
 test.each([null, "", "  "])("a create body without a manager (%j) is refused", (reportsTo) => {
   const body = {
-    template: "lead",
+    profile: "lead",
     handle: "boss",
     displayName: "Boss",
     description: "",

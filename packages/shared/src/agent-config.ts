@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { CONFIG_LIMITS, envMapSchema, isRecord, strict } from "./config-base.ts";
 import { hostSkillSchema, nameSchema, secretNameSchema } from "./names.ts";
-import { templateYamlShape } from "./templates.ts";
+import { profileYamlShape } from "./profiles.ts";
 
 /** The files an agent's configuration lives in, under `FACTORY_HOME/agents/<ref>/` (spec §5). */
 export const AGENT_CONFIG_FILES = ["agent.yaml", "AGENTS.md", "settings.json", "mcp.json"] as const;
@@ -15,10 +15,10 @@ const list = <T extends z.ZodType>(item: T) => z.array(item).max(CONFIG_LIMITS.l
  */
 export const agentYamlSchema = strict({
   runtime: z.enum(["docker", "local"]),
-  model: templateYamlShape.model,
-  effort: templateYamlShape.effort,
-  image: templateYamlShape.image,
-  warm_window_minutes: templateYamlShape.warm_window_minutes,
+  model: profileYamlShape.model,
+  effort: profileYamlShape.effort,
+  image: profileYamlShape.image,
+  warm_window_minutes: profileYamlShape.warm_window_minutes,
   permission_mode: z.enum(["auto", "bypass"]).default("auto"),
   credential: nameSchema.optional(),
   projects: list(nameSchema).default([]),
@@ -43,7 +43,7 @@ export const agentYamlSchema = strict({
 }));
 export type AgentYaml = z.output<typeof agentYamlSchema>;
 
-/** `settings.json` may not hold `env`: environment lives in agent.yaml / template.yaml `env:` (spec §7.3). */
+/** `settings.json` may not hold `env`: environment lives in agent.yaml / profile.yaml `env:` (spec §7.3). */
 export const settingsEnvRefused = (settings: unknown): boolean =>
   isRecord(settings) && Object.hasOwn(settings, "env");
 

@@ -1,0 +1,173 @@
+import { z } from "zod";
+import { envMapSchema, strict } from "./config-base.ts";
+import { MSG } from "./messages.ts";
+import { modelSchema } from "./models.ts";
+import { hostSkillSchema, nameSchema, secretNameSchema } from "./names.ts";
+import { REF_PATTERN } from "./ref.ts";
+
+export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+export const PROFILE_FILES = ["profile.yaml", "AGENTS.md", "settings.json", "mcp.json"] as const;
+export type ProfileFile = (typeof PROFILE_FILES)[number];
+export const profileFileSchema = z.enum(PROFILE_FILES);
+
+// The Docker image reference grammar (distribution/reference): `[registry[:port]/]path[:tag][@algo:hex]`.
+const domainPart = "(?:[a-zA-Z0-9]|[a-zA-Z0-9][a-zA-Z0-9-]*[a-zA-Z0-9])";
+const pathPart = "[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*";
+const IMAGE_REF = new RegExp(
+  `^(?:${domainPart}(?:\\.${domainPart})*(?::[0-9]+)?/)?${pathPart}(?:/${pathPart})*` +
+    "(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?" +
+    // Only the digest Docker accepts: a malformed one is a validation error, not a Docker 400.
+    "(?:@sha256:[0-9a-f]{64})?$",
+);
+/** An image reference only (no `..`, whitespace, `?` or `#`): it reaches Docker API paths that aren't encoded. */
+export const imageRefSchema = z
+  .string()
+  .max(255)
+  .regex(IMAGE_REF, "Use a Docker image reference, like ghcr.io/org/image:tag.");
+
+export const PROFILE_DESCRIPTION_MSG = {
+  empty: "Add a one-line description.",
+  tooLong: "200 characters at most.",
+  oneLine: "One line only.",
+} as const;
+/** A profile's one-line description: trimmed, 1 to 200 characters, no line break. */
+export const profileDescriptionSchema = z
+  .string()
+  .trim()
+  .min(1, PROFILE_DESCRIPTION_MSG.empty)
+  .max(200, PROFILE_DESCRIPTION_MSG.tooLong)
+  .refine((s) => !/[\r\n]/.test(s), PROFILE_DESCRIPTION_MSG.oneLine);
+
+const displayNameSchema = z.string().trim().min(1).max(80);
+
+export const profileConfigSchema = z.object({
+  displayName: displayNameSchema,
+  description: profileDescriptionSchema,
+  runtime: z.enum(["docker", "local"]).optional(),
+  image: imageRefSchema.optional(),
+  permissionMode: z.enum(["auto", "bypass"]),
+  model: modelSchema.optional(),
+  effort: z.enum(EFFORTS).optional(),
+  skills: z.array(hostSkillSchema),
+  secrets: z.array(secretNameSchema),
+  env: z.record(z.string(), z.string()),
+  warmWindowMinutes: z.number().int().min(1).max(1440).optional(),
+});
+export type ProfileConfig = z.infer<typeof profileConfigSchema>;
+
+/** The field schemas of profile.yaml, with no defaults and no transform. agent.yaml (agent-config.ts) picks from this shape. */
+export const profileYamlShape = {
+  display_name: displayNameSchema,
+  description: profileDescriptionSchema,
+  runtime: z.enum(["docker", "local"]).optional(),
+  image: imageRefSchema.optional(),
+  permission_mode: z.enum(["auto", "bypass"]).optional(),
+  model: modelSchema.optional(),
+  effort: z.enum(EFFORTS).optional(),
+  skills: z.array(hostSkillSchema).max(200).optional(),
+  secrets: z.array(secretNameSchema).max(200).optional(),
+  env: envMapSchema.optional(),
+  warm_window_minutes: z.number().int().min(1).max(1440).optional(),
+};
+
+/**
+ * profile.yaml as written (snake_case, strict), transformed into ProfileConfig. The folder name is permanent and not
+ * a key: it is the default display name.
+ */
+export const profileYamlSchema = (name: string) =>
+  strict({
+    ...profileYamlShape,
+    display_name: profileYamlShape.display_name.optional(),
+    permission_mode: profileYamlShape.permission_mode.default("auto"),
+    skills: profileYamlShape.skills.default([]),
+    secrets: profileYamlShape.secrets.default([]),
+    env: envMapSchema.default({}),
+  }).transform(
+    (y): ProfileConfig => ({
+      displayName: y.display_name ?? name,
+      description: y.description,
+      ...(y.runtime ? { runtime: y.runtime } : {}),
+      ...(y.image ? { image: y.image } : {}),
+      permissionMode: y.permission_mode,
+      ...(y.model ? { model: y.model } : {}),
+      ...(y.effort ? { effort: y.effort } : {}),
+      skills: y.skills,
+      secrets: y.secrets,
+      env: y.env,
+      ...(y.warm_window_minutes !== undefined ? { warmWindowMinutes: y.warm_window_minutes } : {}),
+    }),
+  );
+export const parseProfileYaml = (name: string, y: unknown) => profileYamlSchema(name).safeParse(y);
+
+export const profileIssueSchema = z.object({
+  severity: z.enum(["error", "warning"]),
+  file: z.enum([...PROFILE_FILES, "agent.yaml", "skills", "files"]),
+  message: z.string(),
+  line: z.number().int().positive().optional(),
+  column: z.number().int().positive().optional(),
+  path: z.string().optional(),
+});
+export type ProfileIssue = z.infer<typeof profileIssueSchema>;
+
+export const profileSummarySchema = z.object({
+  name: z.string(),
+  displayName: z.string(),
+  description: z.string(),
+  runtime: z.enum(["docker", "local"]).optional(),
+  errors: z.number().int(),
+  warnings: z.number().int(),
+  /** How many agents list it in `may_spawn`. */
+  spawnableBy: z.number().int().nonnegative(),
+});
+export const profilesListSchema = z.object({
+  dir: z.string(),
+  profiles: z.array(profileSummarySchema),
+});
+export const profileFileStateSchema = z.object({
+  file: profileFileSchema,
+  content: z.string().nullable(),
+  hash: z.string().nullable(),
+});
+export const profileDetailSchema = z.object({
+  name: z.string(),
+  path: z.string(),
+  config: profileConfigSchema.optional(),
+  files: z.array(profileFileStateSchema),
+  issues: z.array(profileIssueSchema),
+  /** The agents whose `may_spawn` lists it (archived ones too). */
+  spawnableBy: z.array(z.object({ ref: z.string(), handle: z.string(), archived: z.boolean() })),
+  /** The folder's `avatar.svg` version (null when absent or rejected) and whether it is over 256 KB. */
+  avatar: z.object({ version: z.string().nullable(), tooLarge: z.boolean() }),
+});
+export type ProfileDetail = z.infer<typeof profileDetailSchema>;
+export const profileDetailResponseSchema = z.object({ profile: profileDetailSchema });
+/** The web's static route beside `/profiles/$name` (`/profiles/new`). A profile with this name would be
+ *  unreachable by URL, so creation refuses it. */
+export const RESERVED_PROFILE_NAMES: readonly string[] = ["new"];
+export const isReservedProfileName = (name: string) => RESERVED_PROFILE_NAMES.includes(name);
+/** Create copies `from` (a profile) or `fromAgent` (an agent's config), never both. */
+export const createProfileBodySchema = z
+  .object({
+    name: nameSchema.refine((n) => !isReservedProfileName(n), MSG.nameReserved),
+    displayName: z.string().trim().min(1).max(80).optional(),
+    description: profileDescriptionSchema,
+    from: nameSchema.optional(),
+    fromAgent: z.string().regex(REF_PATTERN).optional(),
+  })
+  .refine((b) => b.from === undefined || b.fromAgent === undefined, {
+    message: "Pick a profile or an agent to copy, not both.",
+    path: ["fromAgent"],
+  });
+export const putProfileFileBodySchema = z.object({
+  content: z.string().max(512 * 1024),
+  baseHash: z.string().nullable(),
+});
+export const putProfileFileResponseSchema = z.object({
+  hash: z.string(),
+  issues: z.array(profileIssueSchema),
+});
+export const validateProfileBodySchema = z.object({
+  file: profileFileSchema,
+  content: z.string().max(512 * 1024),
+});
+export const issuesResponseSchema = z.object({ issues: z.array(profileIssueSchema) });

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { AGENT_CONFIG_FILES } from "./agent-config.ts";
 import { MAX_BODY_BYTES } from "./agents.ts";
 import { CONFIG_LIMITS } from "./config-base.ts";
-import { createTemplateBodySchema, templateFileSchema } from "./templates.ts";
+import { createProfileBodySchema, profileFileSchema } from "./profiles.ts";
 
 /**
  * MCP inputs of the org tools (I7 spec §7.1; snake_case like the task tools). Names stay loose strings: the services
@@ -16,13 +16,13 @@ const principalRef = z
   .max(80)
   .describe("An agent or person: their mention <@ref|handle>, ref, or @handle");
 
-export const getTemplateToolSchema = z.object({ name: ref.describe("The template's name") });
+export const getProfileToolSchema = z.object({ name: ref.describe("The profile's name") });
 
 export const getAgentToolSchema = z.object({ target: principalRef });
 
-/** Create copies the template into the new agent's config files (spec §8.1); config is changed with write_agent_file. */
+/** Create copies the profile into the new agent's config files (spec §8.1); config is changed with write_agent_file. */
 export const createAgentToolSchema = z.strictObject({
-  template: ref.describe("The template's name"),
+  profile: ref.describe("The profile's name"),
   handle: ref.describe("The new agent's handle"),
   display_name: z.string().trim().min(1).max(80),
   description: z.string().trim().max(500),
@@ -32,11 +32,11 @@ export const createAgentToolSchema = z.strictObject({
   credential: ref
     .optional()
     .describe("A credential's name (default: none set, so it follows the factory default)"),
-  projects: z.array(ref).optional().describe("Project names (default: the template's)"),
+  projects: z.array(ref).optional().describe("Project names (default: the profile's)"),
   may_spawn: z
     .array(ref)
     .optional()
-    .describe("Template names it may spawn (default: none, so it gets no spawn tools)"),
+    .describe("Profile names it may spawn (default: none, so it gets no spawn tools)"),
 });
 
 /** Identity only: configuration is the agent's files, changed with write_agent_file (spec §11). */
@@ -103,19 +103,32 @@ export const listLibraryToolSchema = z.object({
 /** Every list in `list_library` is cut here, with `more: true` and a note to narrow `query`. */
 export const LIBRARY_LIST_MAX = 200;
 
-export const createTemplateToolSchema = z.strictObject({
-  name: createTemplateBodySchema.shape.name.describe("The new template's name"),
-  display_name: z.string().trim().min(1).max(80).describe("The template's display name"),
-  description: z.string().trim().max(500).optional(),
+export const createProfileToolSchema = z.strictObject({
+  name: createProfileBodySchema.shape.name.describe(
+    "The new profile's name; it can't be changed later",
+  ),
+  display_name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(80)
+    .optional()
+    .describe("The profile's display name (default: its name)"),
+  description: createProfileBodySchema.shape.description.describe(
+    "One line on what the profile is for",
+  ),
   from: ref
     .optional()
-    .describe("A template to copy its files and skills from (default: a new scaffold)"),
+    .describe("A profile to copy its files and skills from (default: a new scaffold)"),
+  from_agent: ref
+    .optional()
+    .describe("An agent to copy its config from, as its ref (not with from)"),
 });
 
-export const writeTemplateFileToolSchema = z
+export const writeProfileFileToolSchema = z
   .strictObject({
-    name: ref.describe("The template's name"),
-    file: templateFileSchema.describe("Which of the four files"),
+    name: ref.describe("The profile's name"),
+    file: profileFileSchema.describe("Which of the four files"),
     content: z
       .string()
       .max(512 * 1024)
@@ -123,6 +136,6 @@ export const writeTemplateFileToolSchema = z
     base_hash: z
       .string()
       .nullable()
-      .describe("The hash get_template gave you; null only for a file that doesn't exist yet"),
+      .describe("The hash get_profile gave you; null only for a file that doesn't exist yet"),
   })
   .superRefine(agentsMdFits);

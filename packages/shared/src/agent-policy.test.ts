@@ -26,7 +26,7 @@ type Over = Partial<AgentPolicyInput>;
 
 const issues = (after: ConfigDoc, over: Over = {}, before: ConfigDoc = base) =>
   agentPolicyIssues({
-    target: "template",
+    target: "profile",
     before,
     after,
     frozen,
@@ -195,7 +195,7 @@ describe("rule 3: frozen boundary fields", () => {
         edited((d) => (d.yaml.runtime = "local")),
         { frozen: undefined },
       ),
-    ).toEqual(["template.runtime can only be changed by a human."]));
+    ).toEqual(["profile.runtime can only be changed by a human."]));
 });
 
 describe("rule 4: env names and references", () => {
@@ -373,9 +373,9 @@ describe("agent target (agent.yaml)", () => {
       }),
     ).toEqual([]));
 
-  test("may_spawn is not editable on a template", () =>
+  test("may_spawn is not editable on a profile", () =>
     expect(messages(edited((d) => (d.yaml.may_spawn = ["b"])))).toEqual([
-      "template.may_spawn can only be changed by a human.",
+      "profile.may_spawn can only be changed by a human.",
     ]));
 
   test("runtimeChangeIssue is the agent actor's refusal of any change of runtime (Task 27)", () => {
@@ -425,7 +425,7 @@ describe("rule 6: reserved settings keys", () => {
 
 describe("rule 7: no local runtime", () => {
   test.each([
-    { templateRuntime: "local" as const },
+    { profileRuntime: "local" as const },
     { agentRuntime: "local" as const },
     { maySpawnRuntimes: ["docker", "local"] },
   ])("%j touches the local runtime", (input) => expect(touchesLocalRuntime(input)).toBe(true));
@@ -433,7 +433,7 @@ describe("rule 7: no local runtime", () => {
   test("an all-docker input does not", () =>
     expect(
       touchesLocalRuntime({
-        templateRuntime: "docker",
+        profileRuntime: "docker",
         agentRuntime: "docker",
         maySpawnRuntimes: ["docker"],
       }),

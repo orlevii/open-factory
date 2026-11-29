@@ -100,7 +100,7 @@ export const skillSourceAddBodySchema = z.discriminatedUnion("kind", [
 export const skillStateSchema = z.enum(["ok", "missing", "hidden", "unusable"]);
 
 export const usedBySchema = z.object({
-  templates: z.number().int().nonnegative(),
+  profiles: z.number().int().nonnegative(),
   agents: z.number().int().nonnegative(),
 });
 
@@ -135,7 +135,7 @@ export const sourceSummarySchema = z.object({
   checkFailed: z.boolean(),
 });
 
-/** One group of `GET /api/library/skills`. `group` is the URL form: `host`, `source:<id>`, `template:<name>`, `unknown`. */
+/** One group of `GET /api/library/skills`. `group` is the URL form: `host`, `source:<id>`, `profile:<name>`, `unknown`. */
 export const skillGroupSchema = z.discriminatedUnion("kind", [
   z.object({ group: z.string(), kind: z.literal("host"), skills: z.array(skillRowSchema) }),
   z.object({
@@ -146,8 +146,8 @@ export const skillGroupSchema = z.discriminatedUnion("kind", [
   }),
   z.object({
     group: z.string(),
-    kind: z.literal("template"),
-    template: z.string(),
+    kind: z.literal("profile"),
+    profile: z.string(),
     skills: z.array(skillRowSchema),
   }),
   z.object({ group: z.string(), kind: z.literal("unknown"), skills: z.array(skillRowSchema) }),
@@ -174,8 +174,8 @@ export const skillDetailSchema = skillRowSchema.extend({
   files: z.array(skillFileEntrySchema).max(2000),
   /** The command hooks its frontmatter declares (spec R12). */
   hooks: z.array(hookDeclSchema),
-  /** The templates that list it (an agent no longer follows a template, so none counts agents). */
-  usedByTemplates: z.array(z.object({ name: z.string() })),
+  /** The profiles that list it. */
+  usedByProfiles: z.array(z.object({ name: z.string() })),
   skillMd: z
     .string()
     .refine((s) => new TextEncoder().encode(s).length <= SKILL_MD_BYTES, MSG.skillMdSize),
@@ -189,7 +189,7 @@ export const skillFileQuerySchema = z.object({ path: z.string().min(1) });
 /** One text file of a skill. */
 export const skillFileTextSchema = z.object({ path: z.string(), text: z.string() });
 
-/** A source, its picked skills, update info, check error and users (a count each of templates and agents). */
+/** A source, its picked skills, update info, check error and users (a count each of profiles and agents). */
 export const sourceDetailSchema = z.object({
   id: z.string(),
   kind: z.enum(["folder", "github"]),

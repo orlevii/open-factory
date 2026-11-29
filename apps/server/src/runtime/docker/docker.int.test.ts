@@ -198,8 +198,16 @@ async function setup(o: {
   if (o.grant) await t.app.projects.create({ name: "app", hostPath: gitRepo() });
   // Creating checks that every secret the profile lists is set; the real values name the workdir, known only once the
   // agent exists, so placeholders hold the names until then.
-  await t.app.secrets.create({ key: "fake-claude-scenario", displayName: "FAKE_CLAUDE_SCENARIO", value: "placeholder" });
-  await t.app.secrets.create({ key: "fake-claude-dir", displayName: "FAKE_CLAUDE_DIR", value: "placeholder" });
+  await t.app.secrets.create({
+    key: "fake-claude-scenario",
+    displayName: "FAKE_CLAUDE_SCENARIO",
+    value: "placeholder",
+  });
+  await t.app.secrets.create({
+    key: "fake-claude-dir",
+    displayName: "FAKE_CLAUDE_DIR",
+    value: "placeholder",
+  });
   await t.app.agents.create(
     {
       profile: "dock",
@@ -251,7 +259,8 @@ async function setupSpawned(scenario: string | FakeScenario, suffix = "a1") {
   const cookie = (await t.signUpUser({ handle: "or" })).cookie;
   const fake = installFakeClaude({ workdir: repo, scenario });
   expect(fake.bin).toBe(env.FACTORY_DOCKER_CLAUDE_BIN);
-  const secrets = "secrets:\n  FAKE_CLAUDE_SCENARIO: fake-claude-scenario\n  FAKE_CLAUDE_DIR: fake-claude-dir\n";
+  const secrets =
+    "secrets:\n  FAKE_CLAUDE_SCENARIO: fake-claude-scenario\n  FAKE_CLAUDE_DIR: fake-claude-dir\n";
   writeProfile(home, "lead", `runtime: docker\n${secrets}`);
   // The kid lists no projects: a spawned agent takes its spawner's.
   writeProfile(home, "kid", `runtime: docker\n${secrets}`);
@@ -262,8 +271,16 @@ async function setupSpawned(scenario: string | FakeScenario, suffix = "a1") {
     kind: "oauth_token",
     valueEnc: t.app.vault.seal("tok-docker", `credentials:${credId}`),
   });
-  await t.app.secrets.create({ key: "fake-claude-scenario", displayName: "FAKE_CLAUDE_SCENARIO", value: fake.secrets.FAKE_CLAUDE_SCENARIO });
-  await t.app.secrets.create({ key: "fake-claude-dir", displayName: "FAKE_CLAUDE_DIR", value: fake.secrets.FAKE_CLAUDE_DIR });
+  await t.app.secrets.create({
+    key: "fake-claude-scenario",
+    displayName: "FAKE_CLAUDE_SCENARIO",
+    value: fake.secrets.FAKE_CLAUDE_SCENARIO,
+  });
+  await t.app.secrets.create({
+    key: "fake-claude-dir",
+    displayName: "FAKE_CLAUDE_DIR",
+    value: fake.secrets.FAKE_CLAUDE_DIR,
+  });
   await t.app.projects.create({ name: "app", hostPath: repo });
   await t.app.agents.create(
     {

@@ -35,12 +35,36 @@ test("every route requires a signed-in user (401 before validation)", async () =
 });
 
 test("the route table has exactly the five secrets routes; the old PUT by name is 404", async () => {
-  const routes = t.app
-    .printRoutes({ commonPrefix: false })
-    .split("\n")
-    .filter((l) => l.includes("/api/secrets"));
-  const flat = routes.join("\n");
-  expect(flat).not.toMatch(/PUT.*\/api\/secrets\/:name\b/);
+  // printRoutes draws a tree: the /api/secrets node and the indented nodes under it, as "METHOD path" pairs.
+  const lines = t.app.printRoutes({ commonPrefix: false }).split("\n");
+  const start = lines.findIndex((l) => l.includes("/api/secrets"));
+  expect(start).toBeGreaterThanOrEqual(0);
+  const subtree = [lines[start] as string];
+  for (const l of lines.slice(start + 1)) {
+    if (!l.startsWith("│ ")) break;
+    subtree.push(l);
+  }
+  const pairs: string[] = [];
+  const stack: string[] = [];
+  for (const l of subtree) {
+    const m = l.match(/^((?:│ {3}| {4})*)[├└]── (\S+) \(([^)]*)\)/);
+    if (!m) throw new Error(`unparsed route line: ${l}`);
+    const depth = (m[1] as string).length / 4;
+    stack.length = depth;
+    stack[depth] = (m[2] as string).replace(/^\/api\/secrets/, "/api/secrets");
+    const full = stack.join("").replace(/\/\//g, "/");
+    for (const method of (m[3] as string).split(", "))
+      if (method !== "HEAD") pairs.push(`${method} ${full}`);
+  }
+  expect(pairs.sort()).toEqual(
+    [
+      "GET /api/secrets",
+      "POST /api/secrets",
+      "PATCH /api/secrets/:key",
+      "PUT /api/secrets/:key/value",
+      "DELETE /api/secrets/:key",
+    ].sort(),
+  );
   const old = await call("PUT", "/api/secrets/GH_TOKEN", { value: VALUE });
   expect(old.statusCode).toBe(404);
   const wrong = await call("PUT", "/api/secrets/gh-token", { value: VALUE });
@@ -79,8 +103,12 @@ test("secrets: create, list, rename, replace value, delete; the value never come
   const put = await call("PUT", "/api/secrets/gh-token/value", { value: `${VALUE}-2` });
   bodies.push(put.body);
   expect(put.statusCode).toBe(200);
-  expect((await call("PUT", "/api/secrets/nope-key/value", { value: "v" })).statusCode).toBe(404);
-  expect((await call("PUT", "/api/secrets/gh-token/value", { value: "" })).statusCode).toBe(400);
+  const putMissing = await call("PUT", "/api/secrets/nope-key/value", { value: "v" });
+  bodies.push(putMissing.body);
+  expect(putMissing.statusCode).toBe(404);
+  const putEmpty = await call("PUT", "/api/secrets/gh-token/value", { value: "" });
+  bodies.push(putEmpty.body);
+  expect(putEmpty.statusCode).toBe(400);
   expect((await call("DELETE", "/api/secrets/gh-token")).statusCode).toBe(204);
   expect((await call("DELETE", "/api/secrets/gh-token")).statusCode).toBe(404);
   for (const b of bodies) expect(b).not.toContain("ROUTE-SECRET-VALUE");

@@ -199,10 +199,9 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
       getAgentToolSchema,
       async ({ target }) => {
         const { ref, mention, warning } = await d.agents.agentOf(target);
-        const [a, cfg, secretMap, known] = await Promise.all([
+        const [a, { config: cfg, secrets: secretMap }, known] = await Promise.all([
           d.agents.summary(ref),
-          d.config.getConfig(ref),
-          d.config.effectiveSecrets(ref),
+          d.config.getConfigAndSecrets(ref),
           d.secrets.list(),
         ]);
         // A key with no row (not created yet) shows its key as the display name: the label is never blank.

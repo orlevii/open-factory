@@ -240,6 +240,11 @@ test("picking a profile adds its kits to the summary and fills the description, 
   await userEvent.type(handle(), "dev");
   await openMore();
   expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue("Leads the team");
+  // A single-line input may cut a long description off: its title carries all of it (D6).
+  expect(screen.getByRole("textbox", { name: "Description" })).toHaveAttribute(
+    "title",
+    "Leads the team",
+  );
   await userEvent.click(create());
   await waitFor(() => expect(posts(api)).toHaveLength(1));
   // The fixture profile names local, which this factory disallows: the summary says Docker, so the body does too.

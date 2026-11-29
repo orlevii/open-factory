@@ -443,6 +443,7 @@ function More() {
         onChange={s.set.description}
         onBlur={() => s.blur("description")}
         error={s.errors.description}
+        title={s.d.description || undefined}
       />
       {s.allowLocal ? (
         // Humans only (the web is a human's): an agent can't create a local agent. Fixed from then on.

@@ -13,7 +13,12 @@ export function DescriptionField({
   readOnly,
   busy,
   help = DESCRIPTION_HELP,
-}: FieldProps<string> & { help?: string }) {
+  title,
+}: FieldProps<string> & {
+  help?: string;
+  /** The whole text on hover, where a long one may be cut off by the single-line input. */
+  title?: string;
+}) {
   if (readOnly)
     return (
       <StaticValue label="Description" muted={!value}>
@@ -31,6 +36,7 @@ export function DescriptionField({
       onBlur={onBlur}
       readOnly={busy}
       autoComplete="off"
+      title={title}
     />
   );
 }

@@ -40,9 +40,14 @@
 4. **A symlink planted at `agents/<ref>/config` or inside it** (local agent, or a pre-existing link). Expected: the store refuses to read or write through it (`SafeFs`), and the Docker mount check refuses any mount under `config/`. Test in Task 5 and Task 11.
 5. **Two tabs saving the same agent.** Expected: the second save gets 409 with the stale-write copy, and nothing is merged. Test in Task 7 (service) and Task 19 (web shows the reload line).
 
-## Open item
+## Restart durability (CTO spike, 2026-11-29)
 
-The CTO is running a spike on whether Claude Code resumes mid-turn after a stop. Task 15 is built to the spec as written (§8.3: wait for idle, never interrupt, resume the session). If the spike changes the design, the tech-lead amends Task 15 before it runs.
+The spike report is `docs/superpowers/reports/2026-11-29-claude-code-mid-turn-durability.md`. Its findings:
+- Resuming the same session keeps the context, and finished tool calls aren't re-run.
+- A resumed session does **not** continue a cut-off turn without new input.
+- Crash and shutdown already queue a nudge (`crash`, `factory_restarted`). The `apply_changes` path ("Restart now") records only `config_continue`/`restart_crons`, never "a turn was cut off". A mid-turn Restart now can therefore leave the agent idle with its work silently dropped.
+
+Task 15b fixes that gap. Task 15 stays as written (§8.3).
 
 ## File map
 
@@ -324,7 +329,25 @@ The CTO is running a spike on whether Claude Code resumes mid-turn after a stop.
 - [ ] **Step 2:** Run. Expected: PASS on today's runtime for all four (the behaviour exists). Any FAIL is a real gap: fix it in `agent-runtime.ts` with the smallest change and re-run.
 - [ ] **Step 3:** Commit `test(server): config-change restarts never interrupt work and resume the session`.
 
-> Open item: adjust this task if the CTO's mid-turn-resume spike changes §8.3.
+### Task 15b: A cut-off turn is always resumed with a nudge
+
+**Files:**
+- Modify: `apps/server/src/agents/agent-runtime.ts` (`recordLostWork`, the stop paths: `apply_changes`/Restart now, crash, OOM, shutdown; the stop signal), `apps/server/src/agents/notices.ts` (a new `turn_cut_off` notice kind and its fixed text)
+- Test: `apps/server/src/agents/agent-runtime.restart-safety.test.ts` (extend), `notices.test.ts`
+
+**Interfaces:**
+- Every stop path records `turnWasOpen` (from `live.turnOpen` / `openTurnId`) in the runtime journal *before* the stop. After the next start, any stop that cut a turn short queues one `turn_cut_off` notice and wakes the agent with it. This covers `apply_changes` with or without `wake`, crash, OOM, shutdown and a human "Restart now".
+- The fixed text (a constant, never interpolated with tool output): `You were restarted mid-turn; your last turn was cut off. Before repeating any action, check whether it already took effect, then continue.`
+- It replaces the cut-off part of `factory_restarted`/`crash` (one notice, not two). `config_continue` and `restart_crons` still follow when they apply.
+- Stops send **SIGTERM first**, then SIGKILL after the existing grace period, and descendants are still reaped from the journal (local) and by container stop (docker). A SIGKILLed tool child can otherwise survive and finish (spike case B).
+
+- [ ] **Step 1: Failing tests:**
+  - `restart now mid-turn nudges`: a turn is open, a human Restart now → stop with `apply_changes` → the next start resumes the same session and its first input is the `turn_cut_off` text. No idle with a dropped turn.
+  - `idle-gated config restart doesn't nudge`: the restart happens at idle → no `turn_cut_off`, only `config_continue` when it applies.
+  - `crash mid-turn nudges once`: exactly one `turn_cut_off`, with no duplicate crash wording.
+  - `stop uses SIGTERM first`: the fake process records SIGTERM before any SIGKILL.
+- [ ] **Step 2–4:** FAIL → implement → PASS.
+- [ ] **Step 5:** Commit `fix(server): resume a cut-off turn with a nudge on every stop path`, with the spike report in the same commit.
 
 ## Phase G — REST and org tools
 

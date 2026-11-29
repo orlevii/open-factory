@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { schema } from "@open-factory/db";
 import { LOCAL_RUNTIME_REFUSAL } from "@open-factory/shared";
@@ -406,6 +406,10 @@ test("kits: a missing kit refuses an agent's write; adding a kit a local-runtime
     mkdirSync(path.join(h.home, "kits", name), { recursive: true });
     writeFileSync(path.join(h.home, "kits", name, "kit.yaml"), `description: The ${name} kit.\n`);
   };
+  // An earlier test's profile whose yaml doesn't parse would count as a local carrier of every kit (the rule fails
+  // closed, kit-index.write.db.test.ts): remove those so this test sees only its own carriers.
+  for (const r of await h.db.select().from(schema.profiles))
+    if (!r.config) rmSync(h.dirOf(r.name), { recursive: true, force: true });
   h.write("kitted", { "profile.yaml": yamlOf("kitted", "runtime: docker\n") });
   await idx.scan();
   const write = (extra: string) =>

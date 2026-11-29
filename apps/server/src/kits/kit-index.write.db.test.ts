@@ -1,4 +1,5 @@
-import { writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { OrgRefusedError } from "../agents/errors.ts";
 import { agent, human, type KitHarness, makeKitHarness } from "./testing/kit-harness.ts";
@@ -111,6 +112,20 @@ test("a profile whose config doesn't parse counts as a local carrier of every ki
     ),
   ).rejects.toMatchObject({ status: 403, message: LOCAL("github") });
   expect((await h.idx.carriedBy("github")).profiles).toEqual([]);
+});
+
+test("a rename that fails leaves no temp file behind", async () => {
+  h.write("tmpkit");
+  await h.idx.scan();
+  // mcp.json is a non-empty directory: the temp file is written, its rename onto the directory fails.
+  mkdirSync(path.join(h.fileOf("tmpkit", "mcp.json"), "inner"), { recursive: true });
+  const err = await h.idx
+    .writeFiles("tmpkit", { "mcp.json": { content: '{"mcpServers":{}}\n', baseHash: null } }, human)
+    .catch((e) => e);
+  expect(err).toBeInstanceOf(Error);
+  expect(
+    readdirSync(path.dirname(h.fileOf("tmpkit", "mcp.json"))).filter((f) => f.endsWith(".tmp")),
+  ).toEqual([]);
 });
 
 test("a stale baseHash is a 409 and the file is untouched", async () => {

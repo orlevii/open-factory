@@ -552,20 +552,20 @@ export class KitIndex {
     await this.refuseLocal(name, actor);
     const overrides: KitOverrides = Object.fromEntries(entries.map(([f, c]) => [f, c.content]));
     await this.refuseCaused(dir, actor, overrides);
-    // Every temp file first, then the renames: a failed temp write leaves the kit as it was.
+    // Every temp file first, then the renames: a failed temp write leaves the kit as it was. Whatever fails, no temp
+    // file is left behind (one already renamed is gone, so removing it is a no-op).
     const temps: [string, string][] = [];
     try {
       for (const [file, { content }] of entries) {
         const target = path.join(dir, file);
         const tmp = `${target}.${randomBytes(4).toString("hex")}.tmp`;
-        await writeFile(tmp, content);
         temps.push([tmp, target]);
+        await writeFile(tmp, content);
       }
-    } catch (e) {
+      for (const [tmp, target] of temps) await rename(tmp, target);
+    } finally {
       await Promise.all(temps.map(([tmp]) => rm(tmp, { force: true })));
-      throw e;
     }
-    for (const [tmp, target] of temps) await rename(tmp, target);
     const full = await this.indexLocked(name, await this.refs());
     const hashes: Partial<Record<KitFile, string>> = {};
     for (const [file, { content }] of entries) hashes[file] = fileHash(Buffer.from(content));

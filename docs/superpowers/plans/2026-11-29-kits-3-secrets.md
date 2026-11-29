@@ -28,7 +28,11 @@
   - `Already set here: pick one.` (the same env name under `env:` and `secrets:` of one file)
   - `No such secret.` (a map value naming no existing key)
   - `Key already in use.` / `Use lowercase letters, digits, -.` (create; key = `nameSchema`)
-  - Start, unchanged in form: `Secret <key> isn't set. Add it in Settings → Secrets.` and `Can't decrypt secret <key>. Was FACTORY_SECRET_KEY changed?` **Accepted, documented limit:** these name the key from the file. A validated write never stores a token as a key, but a hand edit could put a short lowercase token that fits `nameSchema` into the key's place, and it would reach events. Low risk, so it's accepted, and the PR body notes it.
+  - Start (CTO, closes the leak): messages name the **env var**, never the key.
+    - `Secret for <ENV> isn't set. Add it in Settings → Secrets.`
+    - `Can't decrypt the secret for <ENV>. Was FACTORY_SECRET_KEY changed?`
+    - `<ENV>` is echoed only if it passes the PR 1 env-name module's strict display check: `^[A-Z_][A-Z0-9_]{0,63}$`, uppercase only, so mixed- or lowercase tokens like `ghp_…` fail it. Otherwise the message is the constant `A secret entry in this agent's config is invalid.`
+    - The key is never interpolated into any message, event, notice or log.
   - Consent note: `Spawned agents get <profile>'s secrets: <ENV, ENV>.` (env names only; omitted when the profile has none)
   - Add-secret help: `Can't be changed later.` under the derived key line.
   - Delete dialog: `Delete <display name>? <N> agents restart and fail to start until it's reassigned.`
@@ -147,7 +151,7 @@
   - An agent actor mapping `HTTPS_PROXY` → the tier 2 copy, while a human mapping it → valid.
   - Review Focus 2: `{ GH_TOKEN: "ghp_abc123" }` → `No such secret.`, and the serialised issues, the 400 body and the stored event contain no `ghp_abc123`.
   - The same checks on `profile.yaml` **writes** through `validateProfile`.
-  - **Scan is different from write (proxy review):** a missing key is refused at write. At **scan** (the profile index rescan) it's a **warning**, not an error. The profile stays valid and spawnable, Configure and the Profiles page mark the key missing, and a spawned child's start fails closed with the standard `Secret <key> isn't set…`, the same path as any agent. So profile validity never depends on the secrets table, and nothing needs a rescan when a secret changes. Pass `mode: "write" | "scan"` into the secret-reference check. Test: delete a secret a profile uses → the profile is still in `spawn_agent`'s enum, the spawned child's start fails with the copy; re-create the secret → the next spawn works with no rescan.
+  - **Scan is different from write (proxy review):** a missing key is refused at write. At **scan** (the profile index rescan) it's a **warning**, not an error. The profile stays valid and spawnable, Configure and the Profiles page mark the key missing, and a spawned child's start fails closed with the standard `Secret for <ENV> isn't set…`, the same path as any agent. So profile validity never depends on the secrets table, and nothing needs a rescan when a secret changes. Pass `mode: "write" | "scan"` into the secret-reference check. Test: delete a secret a profile uses → the profile is still in `spawn_agent`'s enum, the spawned child's start fails with the copy; re-create the secret → the next spawn works with no rescan.
 - [ ] **Step 2–4:** FAIL → implement → PASS.
 - [ ] **Step 5: Commit** `feat(server): validate ENV: key assignments with the env-name rules`.
 
@@ -160,7 +164,8 @@
 **Interfaces:**
 - Consumes: `Effective.config.secrets: Record<env, key>` from the resolver (from PR 1 Task 6), and the child's copied `config/agent.yaml` (from PR 2 Task 5/6).
 - Produces:
-  - `start`: for each `[env, key]`, look up `secrets.key = key`. A missing row gives `Secret <key> isn't set. Add it in Settings → Secrets.` (fail closed). Then `secretsEnv[env] = vault.open(…)`, passed to `buildAgentEnv` as today. A spawned agent uses its **own** map, so the spawner's secrets aren't read.
+  - `start`: for each `[env, key]`, look up `secrets.key = key`. A missing row gives `Secret for <ENV> isn't set. Add it in Settings → Secrets.` (fail closed), or the constant `A secret entry in this agent's config is invalid.` when `<ENV>` fails the strict display check. The key is never in the message.
+  - Test (`start.test.ts` + an assembled check): hand-write `agent.yaml` with `secrets: { GH_TOKEN: ghp_tok3nlike0value }` (no such key) → the start message is `Secret for GH_TOKEN isn't set…`, and `ghp_tok3nlike0value` appears in no error, `lastError`, event, notice or log line. Hand-write `secrets: { ghp_Tok3nLike: some-key }` → the message is the constant, and `ghp_Tok3nLike` appears nowhere. Same for the decrypt failure. Then `secretsEnv[env] = vault.open(…)`, passed to `buildAgentEnv` as today. A spawned agent uses its **own** map, so the spawner's secrets aren't read.
   - `SpawnerState` loses `secrets`. `Inherited` loses `secrets`. `dropped` is `{ projects }`. `droppedNote` names projects only.
 - [ ] **Step 1: Failing tests:**
   - `inheritFrom` returns no `secrets` field.
@@ -237,7 +242,7 @@ Composition: no boolean-mode props. The secret row and the env row are separate 
 - **Add secret row**: Env name (mono; typed, never silently derived; an uppercased key may be prefilled as editable text), then Secret (a Combobox with the display name first and the key in mono as the second line), then the note slot.
 - **Errors in the note slot**: the Global Constraints copy, mapped from the server issues by `path`.
 - **Inline "New secret" disclosure** under the Secret field: humans only. It creates through `useCreateSecret`, then selects the new secret.
-- **Secret rows**: line 1 is the `ENV` name (mono), then the display name, then the key (mono, muted). A row whose key doesn't exist is crimson: `Secret <key> isn't set · Add it`.
+- **Secret rows**: line 1 is the `ENV` name (mono), then the display name, then the key (mono, muted). A row whose key doesn't exist is crimson: `Secret for <ENV> isn't set · Add it` (the same echo rule).
 - **`insert-secret.tsx`** (`${NAME}` references in MCP env/headers) now offers the agent's or profile's **env names** that are secret-backed, not secret keys.
 - [ ] **Step 1: Failing tests:**
   - Picking secret "Acme bot token" with env `GH_TOKEN` adds `secrets.GH_TOKEN = "acme-bot-token"` to the draft.
@@ -297,7 +302,7 @@ Composition: no boolean-mode props. The secret row and the env row are separate 
   - **Reset step:** drop the database and re-enter secrets, and rewrite `secrets:` lists in hand-kept `agent.yaml`/`profile.yaml` as `ENV: key` maps.
   - Breaking changes: `PUT /api/secrets/:name`, secret names as env vars, and the spawn secret intersection are gone.
   - Not in this PR: kit secrets (PR 4).
-  - Known limit: start-failure messages name the secret key from the file, so a hand-edited token in a key's place could reach events. Validated writes refuse it.
+  - Start-failure messages name the env var, never the key, and fall back to a constant when the env name isn't strictly well-formed, so no hand-edited token reaches events or the Inbox. A test proves it.
   - A missing secret marks a profile with a warning, not as invalid, so the profile stays spawnable and the child fails closed at start.
   - Verification totals.
   - Ends with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.

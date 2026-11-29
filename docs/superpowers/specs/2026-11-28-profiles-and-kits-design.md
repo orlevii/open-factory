@@ -146,8 +146,8 @@ Reset step for the PR that lands this: drop the database and delete `FACTORY_HOM
 - **Validation at every write** (UI, REST, org tools): each env name passes the env-name rules (§7.4), and each key must name an existing secret ("No such secret.", shown at the entry's path). Validation messages are constants and never echo a key or an env name, because a pasted token could stand in either place (I2 §7.2 rule).
 - **Keys are permanent** (Or, §18a). The display name is freely editable and changes nothing an agent sees. A typo in a key is fixed by creating a new secret, reassigning it where it's used, and deleting the old one. There's no reference-rewrite mechanism anywhere in this initiative.
 - **Rotate** (new value): restart every live agent whose effective env includes the key, as today.
-- **Delete**: allowed even while in use (revoking a leaked value must be possible). The confirm lists the users, they restart, and their next start fails closed with "Secret x isn't set. Add it in Settings → Secrets." until it's fixed. References in files stay, and Configure marks them missing.
-- **Missing key at start** fails the start, as today. A value is never logged and never returned by any API or tool.
+- **Delete**: allowed even while in use (revoking a leaked value must be possible). The confirm lists the users, they restart, and their next start fails closed with "Secret for GH_TOKEN isn't set. Add it in Settings → Secrets." until it's fixed. Start messages name the **env var**, never the key, and only when it matches the strict form `^[A-Z_][A-Z0-9_]{0,63}$`; otherwise they use the constant "A secret entry in this agent's config is invalid." So no hand-edited token reaches events or the Inbox (CTO). References in files stay, and Configure marks them missing.
+- **Missing key at start** fails the start, as today, with the message rule above. A value is never logged and never returned by any API or tool.
 
 ## 7. Effective config: two chains, plus harness settings
 
@@ -354,7 +354,7 @@ Reviewed by the designer against DESIGN.md (2026-11-28), and folded in here. The
   - Line 2, muted 13px: the **source**, e.g. "kit acme", with the kit name in mono and linked to the kit. At ≥md, line 2 moves to a right-hand column. Below md and at 200% text it stays under the value.
   - Plain text, no chips. Kit sections never show a source line, because every row is "this kit".
 - **Collisions are information, not warnings.** The winner's line 2 reads "kit acme · overrides kit github ▸", or "overrides 2 kits ▸". The disclosure (one chevron, rotating only on its own click, content not animated) lists each overridden layer and its value on one line each ("kit github · secret personal-token"), showing literals and secret keys, never values. When a literal overrides a secret, the line says "was a secret". Colour: none (no ochre, no crimson). Accessible name: "GH_TOKEN, from kit acme, overrides kit github". The spec prose calls this the value's **source**, a different word from DESIGN's "provenance", which means fetched from outside.
-- **Missing references** are the only crimson rows: alert icon plus words, e.g. "Secret x isn't set · Add it" (≤40 characters; the long form goes on line 2). The fix link opens Settings → Secrets, or the inline create for a human.
+- **Missing references** are the only crimson rows: alert icon plus words, e.g. "Secret for GH_TOKEN isn't set · Add it" (≤40 characters; the long form goes on line 2). The fix link opens Settings → Secrets, or the inline create for a human.
 - **MCP server rows** are third-party code (DESIGN "Untrusted text"). They carry a "Runs code" label, then the command in full: mono, pre-wrap, bidi-isolated, never truncated. Editing a server stays the existing Dialog.
 - **Skills** carry a "Library" or "bundled" text badge.
 - **The `ENV: key` row** (Add secret in Configure, profile and kit):

@@ -334,10 +334,10 @@ export function NewProfileForm({
   );
 }
 
-type Spec = { kind: "new-profile"; then: "open-editor" };
+type Spec = { kind: "new-profile" };
 
 /** The New profile sheet body (§7.4). Dismissed before the result: a toast, never a navigation (D19). */
-export default function NewProfileSheet({ spec, sheetId, close }: BodyProps<Spec>) {
+export default function NewProfileSheet({ sheetId, close }: BodyProps<Spec>) {
   const router = useRouter();
   const stillOpen = () => getSheetState().parent?.id === sheetId;
   return (
@@ -350,8 +350,7 @@ export default function NewProfileSheet({ spec, sheetId, close }: BodyProps<Spec
           text,
           action: {
             label: "Open form",
-            // biome-ignore lint/suspicious/noThenProperty: SheetSpec's field, not a thenable
-            run: () => openSheet({ kind: "new-profile", then: "open-editor" }),
+            run: () => openSheet({ kind: "new-profile" }),
           },
         })
       }

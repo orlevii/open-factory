@@ -85,6 +85,7 @@ test("a name-only save sends only the name and toasts no rename", async () => {
   await waitFor(() => expect(getSheetState().parent).toBeUndefined());
   expect(patchesMe(api)).toEqual([{ name: "Alice L" }]);
   expect(vi.mocked(notify).mock.calls.at(-1)?.[0].undo).toBeUndefined();
+  expect(vi.mocked(notify).mock.calls.at(-1)?.[0].text).toBe("Saved your account.");
 });
 
 test("a taken handle shows 'Handle taken.' on blur, and sends nothing", async () => {

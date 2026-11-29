@@ -8,7 +8,7 @@ export type SheetSpec =
   | { kind: "edit-schedule"; key: string }
   | { kind: "edit-secret"; key: string }
   | { kind: "replace-secret"; key: string }
-  | { kind: "new-profile"; then: "open-editor" }
+  | { kind: "new-profile" }
   | { kind: "new-kit" }
   | { kind: "save-as-profile"; agentRef: string }
   | { kind: "sign-in-again"; name: string }

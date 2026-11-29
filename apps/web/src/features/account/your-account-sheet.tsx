@@ -6,13 +6,13 @@ import { useOutcome } from "@/components/forms/form-outcome";
 import { useFieldErrors } from "@/components/forms/use-field-errors";
 import { SheetBody } from "@/components/ui/sheet";
 import { notify } from "@/components/ui/toaster";
+import { applyMe, patchMe, undoRename } from "@/features/account/api";
 import { useHandleTaken } from "@/features/principals/use-handle-taken";
 import { useFocusOnOpen } from "@/features/sheets/focus-on-open";
 import { SheetFormFooter } from "@/features/sheets/form-footer";
 import type { BodyProps } from "@/features/sheets/sheet-bodies";
 import { FORM_MSG } from "@/lib/form-messages.ts";
 import { sessionQueryOptions } from "@/lib/session";
-import { applyMe, patchMe, undoRename } from "@/features/profile/api";
 
 const FIELDS = ["name", "handle"] as const;
 type Field = (typeof FIELDS)[number];
@@ -22,10 +22,10 @@ export default function YourAccountSheet({ close }: BodyProps<{ kind: "your-acco
   const qc = useQueryClient();
   const me = useQuery(sessionQueryOptions).data?.user;
   if (!me) return null;
-  return <ProfileForm key={me.ref} close={close} me={me} qc={qc} />;
+  return <AccountForm key={me.ref} close={close} me={me} qc={qc} />;
 }
 
-function ProfileForm({
+function AccountForm({
   me,
   close,
   qc,
@@ -88,7 +88,7 @@ function ProfileForm({
           undo: () =>
             undoRename(me.handle, async (handle) => applyMe(qc, await patchMe({ handle }))),
         });
-      else notify({ text: "Saved your profile." });
+      else notify({ text: "Saved your account." });
     } catch (err) {
       if (!(err instanceof ApiError)) o.fail(FORM_MSG.unreachable);
       else if (!f.server(err.body.fields as Record<string, string> | undefined))

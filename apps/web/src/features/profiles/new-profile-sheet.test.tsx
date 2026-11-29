@@ -17,8 +17,7 @@ vi.mock("@/components/ui/toaster", async (orig) => ({
   notify: vi.fn(),
 }));
 
-// biome-ignore lint/suspicious/noThenProperty: SheetSpec's field, not a thenable
-const EDITOR = { kind: "new-profile", then: "open-editor" } as const;
+const EDITOR = { kind: "new-profile" } as const;
 
 beforeEach(() => {
   fakeMatchMedia.install(false);

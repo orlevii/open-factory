@@ -11,8 +11,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-// biome-ignore lint/suspicious/noThenProperty: SheetSpec's field, not a thenable
-const NEW_PROFILE = { kind: "new-profile", then: "open-editor" };
+const NEW_PROFILE = { kind: "new-profile" };
 const status = { hasCredential: false, hasProfile: false, hasAgent: false };
 function show(s = status) {
   mockApi({ "GET /api/credentials": () => json({ credentials: [] }) });

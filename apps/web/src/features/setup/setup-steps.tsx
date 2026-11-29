@@ -6,8 +6,7 @@ import { openSheet, openSheetForResult } from "@/features/sheets/sheet-store";
 import { useSetup } from "./api";
 
 const noop = () => {};
-// biome-ignore lint/suspicious/noThenProperty: SheetSpec's field, not a thenable
-const NEW_PROFILE = { kind: "new-profile", then: "open-editor" } as const;
+const NEW_PROFILE = { kind: "new-profile" } as const;
 const STEPS = [
   {
     title: "Sign in to Claude",

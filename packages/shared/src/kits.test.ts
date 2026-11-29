@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { agentYamlSchema } from "./agent-config.ts";
-import { AGENT_EDITABLE } from "./agent-policy.ts";
+import { AGENT_EDITABLE, agentPolicyIssues } from "./agent-policy.ts";
 import { isReservedKitName, KIT_FILES, KIT_MSG, kitsListSchema, kitYamlSchema } from "./kits.ts";
 import { parseProfileYaml } from "./profiles.ts";
 
@@ -79,6 +79,48 @@ test("agent.yaml and profile.yaml take kits, with the same messages at kits.<i>"
 test("an agent may edit its kits", () => {
   expect(AGENT_EDITABLE.agentYaml).toContain("kits");
   expect(AGENT_EDITABLE.profileYaml).toContain("kits");
+});
+
+test("an agent may edit every kit.yaml key; the policy judges kit.yaml and mcp.json as a kit", () => {
+  expect(AGENT_EDITABLE.kitYaml).toEqual([
+    "display_name",
+    "description",
+    "skills",
+    "env",
+    "secrets",
+    "projects",
+  ]);
+  const doc = (yaml: Record<string, unknown>, other: number) => ({
+    yaml,
+    settings: {},
+    mcp: { mcpServers: {}, other },
+  });
+  expect(
+    agentPolicyIssues({
+      target: "kit",
+      before: doc({ description: "a" }, 1),
+      after: doc({ description: "b", model: "x", env: { HTTPS_PROXY: "p" } }, 2),
+    }),
+  ).toEqual([
+    {
+      severity: "error",
+      file: "kit.yaml",
+      message: "kit.model can only be changed by a human.",
+      path: "kit.model",
+    },
+    {
+      severity: "error",
+      file: "mcp.json",
+      message: "mcp.other can only be changed by a human.",
+      path: "mcp.other",
+    },
+    {
+      severity: "error",
+      file: "kit.yaml",
+      message: "HTTPS_PROXY can only be set by a human.",
+      path: "kit.env.HTTPS_PROXY",
+    },
+  ]);
 });
 
 test("reserved kit names", () => {

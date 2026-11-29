@@ -36,6 +36,7 @@ import { runSetupToken } from "./credentials/sign-in/setup-token.ts";
 import { CredentialVerifier } from "./credentials/verify.ts";
 import { Vault } from "./crypto/vault.ts";
 import { registerErrorHandlers } from "./errors.ts";
+import { KitIndex } from "./kits/kit-index.ts";
 import { LibraryIndex } from "./library/library-index.ts";
 import { LibrarySweep, skillDirsInUse } from "./library/library-sweep.ts";
 import { dbSourcesStore, SourcesService } from "./library/sources-service.ts";
@@ -124,6 +125,8 @@ declare module "fastify" {
     /** Named workspaceLock because `lock` is a Fastify (websocket plugin) route method. */
     workspaceLock: KeyedMutex;
     profiles: ProfileIndex;
+    /** The `kits/<name>/` folders and their index; `default` is ensured at boot and on every scan. */
+    kits: KitIndex;
     /** An agent's effective config: its config files plus the factory defaults (spec §6.1). */
     resolver: ConfigResolver;
     /** The one change path for agent config changes: notice, image refresh, restart when idle. */
@@ -280,6 +283,16 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     configs: configStore,
     log: app.log,
   });
+  // Spec §5.1: `kits/default/` exists from the first boot; a missing one is re-created, an invalid one left as is.
+  const kits = new KitIndex({
+    db: deps.db,
+    factoryHome: config.factoryHome,
+    library,
+    readModel,
+    policy,
+    log: app.log,
+  });
+  await kits.ensureDefault();
   const resolver = new ConfigResolver({
     configs: configStore,
     library,
@@ -486,6 +499,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   app.decorate("projects", new ProjectService({ db: deps.db, runtimes, readModel, log: app.log }));
   app.decorate("vault", vault);
   app.decorate("profiles", profiles);
+  app.decorate("kits", kits);
   app.decorate("resolver", resolver);
   app.decorate("configChanges", configChanges);
   app.decorate("agents", agents);

@@ -109,7 +109,6 @@ test.each([
   ["projects", "projects: [acme]\n"],
   ["may_spawn", "may_spawn: [dev]\n"],
   ["credential", "credential: work\n"],
-  ["kits", "kits: [github]\n"],
 ])("Review Focus 1: a leftover %s: key is an Unknown field issue", async (key, extra) => {
   const name = `left-${key.replace("_", "-")}`;
   h.write(name, { "profile.yaml": `description: D.\n${extra}` });

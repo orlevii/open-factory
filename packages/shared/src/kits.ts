@@ -18,7 +18,19 @@ export const KIT_MSG = {
   alreadyListed: "Already listed.",
   oneLine: "One line only.",
   tooLong: "Keep it under 200 characters.",
+  kitExists: "A kit with this name exists.",
+  defaultUndeletable: "The default kit can't be deleted.",
 } as const;
+
+/** The default kit's kit.yaml, written at boot and on every scan while `kits/default/` is missing (spec §5.1). */
+export const DEFAULT_KIT_DESCRIPTION = "Every agent carries this kit first.";
+
+/**
+ * Or §18a item 3: an agent actor can't change a kit carried by a local-runtime agent or profile. `name` is a kit name
+ * (`nameSchema`), never a value from a file.
+ */
+export const kitLocalRefusal = (name: string) =>
+  `Kit ${name} is carried by a local-runtime agent; only a human can change it.`;
 
 /** The default kit is always included, so `default` is never listed; and a kit is listed once. */
 export const kitsListSchema = z
@@ -67,9 +79,15 @@ export type KitSummary = {
   issues: number;
   carriedBy: { agents: number; profiles: number };
 };
-/** A kit's folder as the API shows it: summary, files and issues. */
-export type KitDetail = KitSummary & {
+/** A kit's folder as the API shows it: summary, files and issues, the parsed kit.yaml, bundled skills and carriers. */
+export type KitDetail = Omit<KitSummary, "issues"> & {
   path: string;
   files: { file: KitFile; content: string | null; hash: string | null }[];
   issues: { severity: "error" | "warning"; file: string; message: string; path?: string }[];
+  /** The parsed kit.yaml; null when it doesn't parse or fails the schema. */
+  config: KitYaml | null;
+  /** The real folders under `skills/`, sorted. */
+  bundledSkills: string[];
+  /** Every non-terminated agent (archived marked) and profile that carries it (every one, for `default`). */
+  carriers: { agents: { handle: string; archived: boolean }[]; profiles: string[] };
 };

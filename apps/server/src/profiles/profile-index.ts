@@ -102,7 +102,7 @@ async function isDir(p: string) {
 }
 
 /** Reads a file through a handle opened with `O_NOFOLLOW`: a link swapped in after the check fails (ELOOP). */
-async function readNoFollow(p: string): Promise<Buffer> {
+export async function readNoFollow(p: string): Promise<Buffer> {
   const h = await open(p, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
     return await h.readFile();
@@ -130,7 +130,7 @@ async function listFiles(dir: string, rel = ""): Promise<string[]> {
   return out.sort();
 }
 
-async function contentHash(dir: string) {
+export async function contentHash(dir: string) {
   const h = createHash("sha256");
   for (const rel of await listFiles(dir)) {
     h.update(rel);

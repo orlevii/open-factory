@@ -14,3 +14,8 @@ export const claudeConfigDir = (workdir: string) => path.join(workdir, ".claude-
 /** Factory-owned per-agent state. Outside the workdir: the agent can't write it, and it is never mounted whole. */
 export const agentStateDir = (factoryHome: string, ref: string) =>
   path.join(factoryHome, "state", "agents", ref);
+
+/** `<home>/kits`: every kit's folder (spec §5.1). Never mounted. */
+export const kitsDir = (factoryHome: string) => path.join(factoryHome, "kits");
+/** `<home>/kits/<name>`: one kit (kit.yaml, mcp.json, skills/). */
+export const kitDir = (factoryHome: string, name: string) => path.join(kitsDir(factoryHome), name);

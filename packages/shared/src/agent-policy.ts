@@ -35,6 +35,8 @@ export const AGENT_EDITABLE = {
     "projects",
     "may_spawn",
   ],
+  /** `kit.yaml`: every key a kit holds (a kit has no frozen fields and no settings.json). */
+  kitYaml: ["display_name", "description", "skills", "env", "secrets", "projects"],
   /** Judged against `frozen` (rule 3), not byte-equality. */
   frozen: ["runtime", "image", "permission_mode"],
   settings: [
@@ -104,7 +106,7 @@ export type AgentPolicyInput = {
   before: ConfigDoc;
   after: ConfigDoc;
   frozen?: { runtime: string; image: string | null; permission_mode: string };
-  target: "profile" | "agent";
+  target: "profile" | "agent" | "kit";
 };
 
 type Parts = { yaml: Rec; settings: Rec; servers: Rec; mcp: Rec };
@@ -119,7 +121,7 @@ const partsOf = (x: ConfigDoc): Parts => {
   };
 };
 
-const FILES: Record<"yaml" | "settings" | "mcp", ProfileFile | "agent.yaml"> = {
+const FILES: Record<"yaml" | "settings" | "mcp", ProfileFile | "agent.yaml" | "kit.yaml"> = {
   yaml: "profile.yaml",
   settings: "settings.json",
   mcp: "mcp.json",
@@ -157,9 +159,8 @@ const at = (root: unknown, path: readonly string[]): unknown => path.reduce<unkn
  */
 export function agentPolicyIssues(i: AgentPolicyInput): ProfileIssue[] {
   const out: ProfileIssue[] = [];
-  const files = { ...FILES, yaml: i.target === "agent" ? "agent.yaml" : "profile.yaml" } as const;
-  const label = (part: keyof typeof FILES) =>
-    part === "yaml" ? (i.target === "agent" ? "agent" : "profile") : part;
+  const files = { ...FILES, yaml: `${i.target}.yaml` } as const;
+  const label = (part: keyof typeof FILES) => (part === "yaml" ? i.target : part);
   const add = (part: keyof typeof FILES, path: string[], message: string) =>
     out.push({
       severity: "error",
@@ -171,8 +172,7 @@ export function agentPolicyIssues(i: AgentPolicyInput): ProfileIssue[] {
   const after = partsOf(i.after);
 
   // Rule 1 (and 3's byte-equality fallback): off the allowlist, the value is unchanged.
-  const yamlPatterns: readonly string[] =
-    i.target === "agent" ? AGENT_EDITABLE.agentYaml : AGENT_EDITABLE.profileYaml;
+  const yamlPatterns: readonly string[] = AGENT_EDITABLE[`${i.target}Yaml`];
   const settingsPatterns: readonly string[] = AGENT_EDITABLE.settings;
   const withoutFrozen = (t: Rec): Rec => {
     if (!i.frozen) return t;

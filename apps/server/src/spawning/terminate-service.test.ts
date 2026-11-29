@@ -353,13 +353,15 @@ test("a termination during app.close(): no factory-restarted notice for it, and 
   const terminating = t.app.terminator.terminate(child.id, await seedTestUser(t.db, "or"));
   await hold.entered;
   // Shutdown inside the provisional window: its hibernate("shutdown") wins the stop, and the exit takes the terminate
-  // path (the latch, not the recorded intent, chooses it). The exit's writes to the child's row wait for the commit.
+  // path (the latch, not the recorded intent, chooses it). Task 15b: the stop cuts the open turn, so it first journals
+  // `turnWasOpen` on the child's row, and that write waits for the termination's commit; the process stops after it.
   const closing = t.app.close();
-  await lockWaiter(t, "update");
-  expect(child.proc.stopped).toBe(true);
+  await lockWaiter(t, "runtime_journal");
+  expect(child.proc.stopped).toBe(false);
   hold.release();
   await terminating;
   await closing;
+  expect(child.proc.stopped).toBe(true);
   await child.rt.settled();
   const notices = () =>
     t.db

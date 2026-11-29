@@ -37,7 +37,6 @@ test("list rescans; summaries carry counts and optional fields for unparseable t
   expect(r.json().templates.find((t: { name: string }) => t.name === "broken")).toMatchObject({
     errors: 2,
     warnings: 0,
-    agentCount: 0,
   });
 });
 
@@ -155,17 +154,12 @@ test("avatar route: headers, 404 when absent, 400 invalid name, 404 unknown", as
   expect((await post("/api/templates", { name: "test", displayName: "Test" })).statusCode).toBe(
     201,
   );
-  await h.seedAgent({ handle: "pic" });
   const tplDir = path.join(h.factoryHome, "templates/test");
-  const avatarOf = async () =>
-    (await get("/api/agents")).json().agents.find((a: { handle: string }) => a.handle === "pic")
-      .avatarVersion;
   expect((await get("/api/templates/test/avatar.svg")).statusCode).toBe(404);
   expect((await get("/api/templates/test")).json().template.avatar).toEqual({
     version: null,
     tooLarge: false,
   });
-  expect(await avatarOf()).toBeNull();
 
   writeFileSync(path.join(tplDir, "avatar.svg"), "<svg xmlns='http://www.w3.org/2000/svg'/>");
   const r = await get("/api/templates/test/avatar.svg");
@@ -180,7 +174,6 @@ test("avatar route: headers, 404 when absent, 400 invalid name, 404 unknown", as
   expect(version).toMatch(/^\d+-\d+$/);
   expect(r.headers.etag).toBe(`"${version}"`);
   expect(r.body).toBe("<svg xmlns='http://www.w3.org/2000/svg'/>");
-  expect(await avatarOf()).toBe(version);
 
   expect((await get("/api/templates/nope/avatar.svg")).statusCode).toBe(404);
   for (const url of [
@@ -194,7 +187,7 @@ test("avatar route: headers, 404 when absent, 400 invalid name, 404 unknown", as
     (await h.app.inject({ method: "GET", url: "/api/templates/test/avatar.svg" })).statusCode,
   ).toBe(401);
 
-  // A symlink, inside or outside the folder, is absent: 404, and the agent list reports null.
+  // A symlink, inside or outside the folder, is absent: 404, and the detail's version is null.
   const outside = mkdtempSync(path.join(tmpdir(), "out-"));
   writeFileSync(path.join(outside, "secret.svg"), "<svg>secret</svg>");
   for (const target of [path.join(outside, "secret.svg"), path.join(tplDir, "template.yaml")]) {
@@ -203,7 +196,6 @@ test("avatar route: headers, 404 when absent, 400 invalid name, 404 unknown", as
     const s = await get("/api/templates/test/avatar.svg");
     expect(s.statusCode).toBe(404);
     expect(s.body).not.toContain("secret");
-    expect(await avatarOf()).toBeNull();
     expect((await get("/api/templates/test")).json().template.avatar.version).toBeNull();
   }
 
@@ -215,5 +207,4 @@ test("avatar route: headers, 404 when absent, 400 invalid name, 404 unknown", as
     version: null,
     tooLarge: true,
   });
-  expect(await avatarOf()).toBeNull();
 });

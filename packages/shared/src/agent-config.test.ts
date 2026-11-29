@@ -44,8 +44,11 @@ describe("agentYamlSchema", () => {
   });
   it.each(["can_spawn", "manage_org", "description"])("refuses %s as an unknown field", (k) => {
     const r = agentYamlSchema.safeParse({ runtime: "docker", [k]: k === "manage_org" ? true : [] });
-    expect(r.error?.issues.map((i) => i.message)).toEqual([CONFIG_MSG.unknownField]);
-    expect(JSON.stringify(r.error?.issues)).not.toContain(k);
+    // One issue per unknown key: the key is its path, never part of the message (a key can be a pasted secret).
+    expect(r.error?.issues.map((i) => [i.path, i.message])).toEqual([
+      [[k], CONFIG_MSG.unknownField],
+    ]);
+    expect(r.error?.issues.map((i) => i.message).join(" ")).not.toContain(k);
   });
   it("refuses a bad env name", () => {
     const r = agentYamlSchema.safeParse({ runtime: "docker", env: { "1BAD": "x" } });

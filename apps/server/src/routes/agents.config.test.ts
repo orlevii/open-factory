@@ -41,6 +41,7 @@ const yamlOf = async (more: Record<string, unknown> = {}) => {
 };
 
 const SECRET = "sk-ant-SECRET0123456789";
+const KEY = "sk-ant-PASTEDKEY0123456789";
 
 describe("GET", () => {
   test("the files with their hashes, no issues, and the resolved run settings with their sources", async () => {
@@ -132,13 +133,17 @@ describe("PUT", () => {
   test("an invalid config is 400 config_invalid with issues, echoes no value, and writes nothing (all or none)", async () => {
     const before = await files();
     const r = await put({
-      ...(await edit("agent.yaml", await yamlOf({ [SECRET]: 1, model: `${SECRET}!` }))),
+      ...(await edit("agent.yaml", await yamlOf({ [KEY]: 1, model: `${SECRET}!` }))),
       ...(await edit("AGENTS.md", "# never written\n")),
     });
     expect(r.statusCode).toBe(400);
     expect(r.json().error.code).toBe("config_invalid");
-    expect(r.json().error.issues.length).toBeGreaterThan(0);
+    const issues: { message: string; path?: string }[] = r.json().error.issues;
+    expect(issues.length).toBeGreaterThan(0);
+    // No value is echoed anywhere; an unknown key is only the issue's path, never its message.
     expect(r.body).not.toContain(SECRET);
+    expect(issues.find((i) => i.path === KEY)).toMatchObject({ message: "Unknown field." });
+    expect(issues.map((i) => i.message).join(" ")).not.toContain(KEY);
     expect(await files()).toEqual(before);
   });
 

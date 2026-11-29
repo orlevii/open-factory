@@ -105,6 +105,31 @@ test("Runtime offers Local when allowed, and saving sends it", async () => {
   expect(patches(api)[0]).toEqual({ defaultRuntime: "local" });
 });
 
+test("Local refused by the server (the runtime was turned off meanwhile) shows on the Runtime row", async () => {
+  mockApi({
+    "PATCH /api/settings/factory": () =>
+      json(
+        {
+          error: {
+            code: "invalid_settings",
+            message: "Local is off on this factory.",
+            fields: { defaultRuntime: "Local is off on this factory." },
+          },
+        },
+        400,
+      ),
+  });
+  renderSection(settings({ allowLocalRuntime: true }));
+  await userEvent.click(screen.getByRole("radio", { name: "Local" }));
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(screen.getByRole("group", { name: "Runtime" })).toHaveAccessibleDescription(
+      /Local is off on this factory\./,
+    ),
+  );
+  expect(screen.queryByText("Couldn't save. Try again.")).toBeNull();
+});
+
 test("the credential picker offers the credentials by name and None", async () => {
   mockApi({});
   renderSection(settings({ defaultCredential: "team-max" }));

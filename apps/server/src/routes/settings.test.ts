@@ -241,6 +241,20 @@ test("the runtime default can't be cleared, and a bad default is 400 with its fi
   expect(h.app.factorySettings.get().updatedAt).toBeNull();
 });
 
+test("defaultRuntime local while the local runtime is off is 400 on its field, and writes nothing", async () => {
+  (h.app.config as { allowLocalRuntime: boolean }).allowLocalRuntime = false;
+  const r = await call("PATCH", { defaultRuntime: "local" });
+  expect(r.statusCode).toBe(400);
+  expect(r.json().error).toMatchObject({
+    code: "invalid_settings",
+    fields: { defaultRuntime: "Local is off on this factory." },
+  });
+  expect(h.app.factorySettings.get().defaultRuntime).toBe("docker");
+  expect(h.app.factorySettings.get().updatedAt).toBeNull();
+  // Docker stays settable.
+  expect((await call("PATCH", { defaultRuntime: "docker" })).statusCode).toBe(200);
+});
+
 test("clearing the default credential while an agent follows it is 409 credential_in_use, listing it", async () => {
   await credential("work");
   await call("PATCH", { defaultCredential: "work" });

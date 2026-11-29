@@ -66,6 +66,11 @@ export const settingsRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { d
           });
         }
       }
+      // No new agent defaults to a runtime this factory can't start.
+      if (patch.defaultRuntime === "local" && !app.config.allowLocalRuntime)
+        throw new ApiError(400, "invalid_settings", FIELD_MSG.localDisabled, {
+          fields: { defaultRuntime: FIELD_MSG.localDisabled },
+        });
       if (!req.user) throw new Error("requireUser did not set request.user");
       await applyFactorySettings(app, patch, req.user);
       return dto(app, db);

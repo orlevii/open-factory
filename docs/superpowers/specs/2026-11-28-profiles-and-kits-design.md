@@ -512,7 +512,7 @@ Or approved this on 2026-11-29: **one page configures an agent, and the Edit age
 
 ### 13.4 Save as profile
 
-An outline "Save as profile" in the Configure header (in the header's ⋯ below md) opens a right sheet:
+An outline "Save as profile" in the Configure header (below a 40rem header it moves, with the Chat and Session links, into one ⋯, the row's last item: Chat, Session, Save as profile) opens a right sheet:
 
 - Name: typed as a display name, with the derived folder name shown beneath as a mono line with Change and the help "Can't be changed later."
 - Description: prefilled from the agent, one line, required.

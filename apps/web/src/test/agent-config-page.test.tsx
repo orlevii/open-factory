@@ -1,10 +1,11 @@
 import type { AgentConfigResponse, AgentSummary } from "@open-factory/shared";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { resetRestartLatch } from "@/features/agents/lifecycle";
 import { CONFIG_PAGE_COPY, CONFIG_PAGE_MSG } from "@/features/config/messages";
 import { principal } from "@/test/chat-fixtures";
+import { fakeMatchMedia } from "@/test/fake-match-media";
 import { type Handler, json, type MockApi, mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
 import { alice, renderApp } from "@/test/render-app";
@@ -615,4 +616,56 @@ test("an unknown ref: No agent at this link.", async () => {
   );
   renderApp(`/agents/${refFor("ana")}/config`, alice);
   expect(await screen.findByText("No agent at this link.")).toBeInTheDocument();
+});
+
+// --- The header below 40rem (D1) ---
+
+const headerMenu = () => screen.getByRole("button", { name: "More actions for Ana" });
+
+test("below a 40rem header Chat, Session and Save as profile give way to the ⋯, the row's last item", async () => {
+  await open();
+  const header = screen.getByRole("banner");
+  for (const name of ["Chat", "Session"])
+    expect(within(header).getByRole("link", { name })).toHaveClass("@max-[40rem]:hidden");
+  expect(within(header).getByRole("button", { name: "Save as profile" })).toHaveClass(
+    "@max-[40rem]:hidden",
+  );
+  expect(headerMenu()).toHaveClass("@min-[40rem]:hidden");
+  // Last in the row, so it is never pushed off the edge by the items before it.
+  const row = headerMenu().closest("header") as HTMLElement;
+  const controls = row.querySelectorAll("a, button");
+  expect(controls[controls.length - 1]).toBe(headerMenu());
+});
+
+test("the header's ⋯ offers Chat, Session and Save as profile, in that order; Chat and Session go there", async () => {
+  const { router } = await open();
+  await userEvent.click(headerMenu());
+  const menu = await screen.findByRole("menu");
+  expect(
+    within(menu)
+      .getAllByRole("menuitem")
+      .map((i) => i.textContent),
+  ).toEqual(["Chat", "Session", "Save as profile"]);
+  await userEvent.click(within(menu).getByRole("menuitem", { name: "Session" }));
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/agents/${refFor("ana")}/session`),
+  );
+});
+
+test("phone: the header's ⋯ is a bottom drawer titled with the agent, its items 44px", async () => {
+  fakeMatchMedia.install(true, { coarse: true });
+  try {
+    await open();
+    fireEvent.pointerDown(headerMenu(), { button: 0, pointerType: "touch" });
+    fireEvent.click(headerMenu());
+    const drawer = await screen.findByRole("dialog", { name: "Ana" });
+    const items = [
+      within(drawer).getByRole("link", { name: "Chat" }),
+      within(drawer).getByRole("link", { name: "Session" }),
+      within(drawer).getByRole("button", { name: "Save as profile" }),
+    ];
+    for (const item of items) expect(item.className).toMatch(/min-h-11|h-11/);
+  } finally {
+    fakeMatchMedia.install(false);
+  }
 });

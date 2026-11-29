@@ -443,7 +443,14 @@ test("a terminated agent's page has no Save as profile", async () => {
   renderApp(`/agents/${refFor("ana")}/config`, alice);
   await screen.findByText("@ana was terminated. Its configuration is gone.");
   expect(screen.queryByRole("button", { name: "Save as profile" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "More actions for Ana" })).toBeNull();
+  // The header's ⋯ still carries the way back (Chat, Session), and nothing to save.
+  await userEvent.click(screen.getByRole("button", { name: "More actions for Ana" }));
+  const menu = await screen.findByRole("menu");
+  expect(
+    within(menu)
+      .getAllByRole("menuitem")
+      .map((i) => i.textContent),
+  ).toEqual(["Chat", "Session"]);
 });
 
 test("on the Configure page the palette offers 'Save @ana as profile' and opens the sheet", async () => {

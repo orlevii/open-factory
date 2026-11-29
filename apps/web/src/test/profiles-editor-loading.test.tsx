@@ -29,14 +29,14 @@ Range.prototype.getBoundingClientRect ??= () => new DOMRect();
 
 const yaml = "name: lead\ndisplay_name: Lead\n";
 const detail = (issues: unknown[] = []) => ({
-  template: {
+  profile: {
     name: "lead",
-    path: "/h/of/templates/lead",
+    path: "/h/of/profiles/lead",
     issues,
     agents: [],
     avatar: { version: null, tooLarge: false },
     files: [
-      { file: "template.yaml", content: yaml, hash: "h1" },
+      { file: "profile.yaml", content: yaml, hash: "h1" },
       { file: "AGENTS.md", content: "# Lead\n", hash: "h2" },
       { file: "settings.json", content: '{\n  "a": 1\n}\n', hash: "h3" },
       { file: "mcp.json", content: null, hash: null },
@@ -49,23 +49,23 @@ const textarea = (name: string) => {
   return el as HTMLTextAreaElement;
 };
 
-/** A valid template opens on Configuration (I2 §12.5): these tests are about the file tabs, so open template.yaml. */
-async function openTemplate(path = "/templates/lead") {
+/** A valid profile opens on Configuration (I2 §12.5): these tests are about the file tabs, so open profile.yaml. */
+async function openProfile(path = "/profiles/lead") {
   const utils = renderApp(path, alice);
-  await userEvent.click(await screen.findByRole("tab", { name: /template\.yaml/ }));
+  await userEvent.click(await screen.findByRole("tab", { name: /profile\.yaml/ }));
   return utils;
 }
 
 test("while the editor's chunk loads, the textarea fallback serves an issue's jump", async () => {
   mockApi({
-    "GET /api/templates/lead": () =>
+    "GET /api/profiles/lead": () =>
       json(
         detail([
           { severity: "error", file: "settings.json", message: "JSON: bad", line: 2, column: 3 },
         ]),
       ),
   });
-  await openTemplate();
+  await openProfile();
   await userEvent.click(
     await screen.findByRole("button", { name: /settings\.json.*2:3.*JSON: bad/ }),
   );
@@ -76,11 +76,11 @@ test("while the editor's chunk loads, the textarea fallback serves an issue's ju
 
 test("on the swap the selection and focus carry over; an earlier tab's textarea leaves nothing behind", async () => {
   mockApi({
-    "GET /api/templates/lead": () => json(detail()),
-    "POST /api/templates/lead/validate": () => json({ issues: [] }),
+    "GET /api/profiles/lead": () => json(detail()),
+    "POST /api/profiles/lead/validate": () => json({ issues: [] }),
   });
-  await openTemplate();
-  await screen.findByRole("textbox", { name: "template.yaml" });
+  await openProfile();
+  await screen.findByRole("textbox", { name: "profile.yaml" });
   // A selection in settings.json, then away from it before the chunk arrives: not a swap.
   await userEvent.click(screen.getByRole("tab", { name: /settings\.json/ }));
   const settings = textarea("settings.json");
@@ -88,9 +88,9 @@ test("on the swap the selection and focus carry over; an earlier tab's textarea 
     settings.focus();
     settings.setSelectionRange(3, 5);
   });
-  await userEvent.click(screen.getByRole("tab", { name: /template\.yaml/ }));
+  await userEvent.click(screen.getByRole("tab", { name: /profile\.yaml/ }));
 
-  const el = textarea("template.yaml");
+  const el = textarea("profile.yaml");
   act(() => {
     el.focus();
     el.setSelectionRange(2, 6, "backward");
@@ -98,7 +98,7 @@ test("on the swap the selection and focus carry over; an earlier tab's textarea 
   await act(async () => gate.open());
 
   const editor = await waitFor(() => {
-    const e = screen.getByRole("textbox", { name: "template.yaml" });
+    const e = screen.getByRole("textbox", { name: "profile.yaml" });
     expect(EditorView.findFromDOM(e)).not.toBeNull();
     return e;
   });

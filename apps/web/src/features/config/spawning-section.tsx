@@ -5,7 +5,7 @@ import type { z } from "zod";
 import { Button } from "@/components/ui/button";
 import type { ComboOption } from "@/components/ui/combobox";
 import { UntrustedProse } from "@/components/untrusted-text";
-import { templatesQueryOptions } from "@/features/templates/api";
+import { profilesQueryOptions } from "@/features/profiles/api";
 import type { AddSlot } from "./config-list";
 import { FIELD_PATHS } from "./fields";
 import { ListField } from "./list-field";
@@ -43,7 +43,7 @@ const validOf = (templates: readonly TemplateSummary[]) =>
  * longer names a valid template is a red row, never removed by itself.
  */
 export function SpawningSection() {
-  const q = useQuery(templatesQueryOptions);
+  const q = useQuery(profilesQueryOptions);
   const templates = q.data?.templates ?? NO_TEMPLATES;
   const valid = useMemo(() => validOf(templates), [templates]);
   // Only once a list is in (a failed refetch keeps the last one): a row isn't missing while it loads.

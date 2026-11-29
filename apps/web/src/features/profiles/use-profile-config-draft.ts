@@ -4,42 +4,42 @@ import {
   type ConfigDoc,
   type ConfigHashes,
   emptyDoc,
-  type PutTemplateConfigBody,
-  type TemplateConfigResponse,
-  type TemplateIssue,
-  templateIssueSchema,
+  type PutProfileConfigBody,
+  type ProfileConfigResponse,
+  type ProfileIssue,
+  profileIssueSchema,
 } from "@open-factory/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import { stringify } from "yaml";
 import { z } from "zod";
-import { putTemplateConfig, templateConfigQueryOptions } from "@/features/config/api";
+import { putProfileConfig, profileConfigQueryOptions } from "@/features/config/api";
 import { isRec } from "@/features/config/tolerant";
 import type { ConfigDraft } from "@/features/config/use-config-draft";
 import { readYamlRecord, writeYamlRecord } from "@/features/config/yaml-record";
 
 type Rec = Record<string, unknown>;
-type PutTemplateConfigResponse = Awaited<ReturnType<typeof putTemplateConfig>>;
+type PutProfileConfigResponse = Awaited<ReturnType<typeof putProfileConfig>>;
 type Files = Record<AgentConfigFile, string>;
 /** One edited file: its text, and the text it was loaded as when the edit started (an edit back to it is dropped). */
 type FileEdit = { content: string; base: string };
 type Edits = Partial<Record<AgentConfigFile, FileEdit>>;
-/** The edits and the template's file hashes when the first of them started: what a save is checked against. */
+/** The edits and the profile's file hashes when the first of them started: what a save is checked against. */
 type Draft = { edits: Edits; baseHashes: ConfigHashes };
 
-export type TemplateConfigDraft = ConfigDraft<PutTemplateConfigResponse>;
+export type ProfileConfigDraft = ConfigDraft<PutProfileConfigResponse>;
 
 const FILES: readonly AgentConfigFile[] = ["agent.yaml", "AGENTS.md", "settings.json", "mcp.json"];
-const NO_HASHES: ConfigHashes = { "template.yaml": null, "settings.json": null, "mcp.json": null };
-const NO_ISSUES: readonly TemplateIssue[] = [];
+const NO_HASHES: ConfigHashes = { "profile.yaml": null, "settings.json": null, "mcp.json": null };
+const NO_ISSUES: readonly ProfileIssue[] = [];
 const NO_NAMES: readonly string[] = [];
-const issuesBody = z.object({ issues: z.array(templateIssueSchema) });
+const issuesBody = z.object({ issues: z.array(profileIssueSchema) });
 
 const jsonText = (v: unknown) => `${JSON.stringify(v, null, 2)}\n`;
 
 /**
- * A template's config doc as the form's files. The form's yaml part is `agent.yaml`; for a template it holds
- * template.yaml's mapping (env, skills, model and the rest live there; spec §7.3). There is no persona here.
+ * A profile's config doc as the form's files. The form's yaml part is `agent.yaml`; for a profile it holds
+ * profile.yaml's mapping (env, skills, model and the rest live there; spec §7.3). There is no persona here.
  */
 export function docFiles(doc: ConfigDoc): Files {
   return {
@@ -70,24 +70,24 @@ function filesDoc(files: Files): ConfigDoc | null {
 }
 
 /**
- * The template editor's draft of the Configuration tab (spec §12.5), shaped as the agent's (`ConfigDraft`) so the
- * template form uses the same sections: the template's config doc is read into the form's files, edits are kept per
+ * The profile editor's draft of the Configuration tab (spec §12.5), shaped as the agent's (`ConfigDraft`) so the
+ * profile form uses the same sections: the profile's config doc is read into the form's files, edits are kept per
  * file, and a save sends the doc back with the hashes the edits started from. A 409 is `meta.stale`; Reload drops the
  * edits (nothing is merged, as on Configure). The editor owns it (one draft per file across the tabs), so `data` may
- * still be loading; `bundledSkills` are the template's own `skills/` folders.
+ * still be loading; `bundledSkills` are the profile's own `skills/` folders.
  */
-export function useTemplateConfigDraft(
+export function useProfileConfigDraft(
   name: string,
-  data: TemplateConfigResponse | undefined,
-): TemplateConfigDraft {
+  data: ProfileConfigResponse | undefined,
+): ProfileConfigDraft {
   const qc = useQueryClient();
   const { mutateAsync, isPending } = useMutation({
-    mutationKey: ["template-config", name, "save"],
-    mutationFn: (body: PutTemplateConfigBody) => putTemplateConfig(name, body),
+    mutationKey: ["profile-config", name, "save"],
+    mutationFn: (body: PutProfileConfigBody) => putProfileConfig(name, body),
   });
   const [draft, setDraft] = useState<Draft | null>(null);
   const [stale, setStale] = useState(false);
-  const [refused, setRefused] = useState<readonly TemplateIssue[] | null>(null);
+  const [refused, setRefused] = useState<readonly ProfileIssue[] | null>(null);
   const doc = data?.doc;
   const hashes = data?.hashes ?? NO_HASHES;
   const loaded = useMemo(() => docFiles(doc ?? emptyDoc()), [doc]);
@@ -127,7 +127,7 @@ export function useTemplateConfigDraft(
     if (!draft) return null;
     const sent = filesDoc(files);
     if (!sent) return null;
-    let r: PutTemplateConfigResponse;
+    let r: PutProfileConfigResponse;
     try {
       r = await mutateAsync({ doc: sent, baseHashes: draft.baseHashes });
     } catch (e) {
@@ -144,7 +144,7 @@ export function useTemplateConfigDraft(
     }
     // Same tick: the saved doc lands in the cache as the edits that were sent leave the draft. An edit made while
     // the save was in flight stays, based on the saved files and their new hashes.
-    const { queryKey } = templateConfigQueryOptions(name);
+    const { queryKey } = profileConfigQueryOptions(name);
     qc.setQueryData(queryKey, (old) =>
       old ? { ...old, doc: sent, hashes: r.hashes, issues: r.issues } : old,
     );
@@ -163,13 +163,13 @@ export function useTemplateConfigDraft(
     setRefused(null);
     // What the server wrote (only the keys the form owns), and the list's summary of it.
     void qc.invalidateQueries({ queryKey, exact: true });
-    void qc.invalidateQueries({ queryKey: ["templates"], exact: true });
+    void qc.invalidateQueries({ queryKey: ["profiles"], exact: true });
     return r;
   }, [draft, files, mutateAsync, name, qc]);
 
   const reload = useCallback(async () => {
     // Throws when the files can't be read now: the edits stay.
-    await qc.fetchQuery({ ...templateConfigQueryOptions(name), staleTime: 0 });
+    await qc.fetchQuery({ ...profileConfigQueryOptions(name), staleTime: 0 });
     settle();
   }, [qc, name, settle]);
 
@@ -178,7 +178,7 @@ export function useTemplateConfigDraft(
     [setFile, setYaml, settle, save, reload],
   );
   const issues = refused ?? data?.issues ?? NO_ISSUES;
-  const bundledSkills = data?.localSkills ?? NO_NAMES;
+  const bundledSkills = data?.bundledSkills ?? NO_NAMES;
   const state = useMemo(
     () => ({
       files,

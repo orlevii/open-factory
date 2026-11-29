@@ -1,4 +1,4 @@
-import type { TemplateIssue } from "@open-factory/shared";
+import type { ProfileIssue } from "@open-factory/shared";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -6,7 +6,7 @@ import { installInputModality } from "@/lib/input-modality";
 import { DraftHarness, type HarnessProps } from "@/test/config-harness";
 import { json, mockApi } from "@/test/mock-api";
 import { renderInRouter } from "@/test/render-in-router";
-import { AgentConfigForm, TemplateConfigForm } from "./config-form";
+import { AgentConfigForm, ProfileConfigForm } from "./config-form";
 import type { RawTarget } from "./scope";
 
 let off = () => {};
@@ -31,7 +31,7 @@ beforeEach(() => {
 });
 afterEach(() => off());
 
-const issue = (over: Partial<TemplateIssue> & Pick<TemplateIssue, "message">): TemplateIssue => ({
+const issue = (over: Partial<ProfileIssue> & Pick<ProfileIssue, "message">): ProfileIssue => ({
   severity: "error",
   file: "agent.yaml",
   ...over,
@@ -68,7 +68,7 @@ test("the agent's form: Run settings first, then its sections; no Runtime or Mod
 test("the template's form keeps Runtime and Model, whose unset item is Claude Code default", async () => {
   renderInRouter(
     <DraftHarness yaml={{ runtime: "docker" }}>
-      {(d) => <TemplateConfigForm {...d} />}
+      {(d) => <ProfileConfigForm {...d} />}
     </DraftHarness>,
   );
   await screen.findByRole("heading", { level: 2, name: "Runtime" });

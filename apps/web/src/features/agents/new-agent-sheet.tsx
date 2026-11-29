@@ -83,7 +83,7 @@ import {
   openSheet,
   returnFocusAfterChild,
 } from "@/features/sheets/sheet-store";
-import { templateQueryOptions, templatesQueryOptions } from "@/features/templates/api";
+import { profileQueryOptions, profilesQueryOptions } from "@/features/profiles/api";
 import { isMobileNow } from "@/hooks/use-mobile";
 import { FORM_MSG, NO_CREDENTIAL_HELP } from "@/lib/form-messages.ts";
 
@@ -115,7 +115,7 @@ const TAKEN_LISTS = [
  */
 export default function NewAgentSheet(props: BodyProps<Spec>) {
   useSuspenseQueries({
-    queries: [credentialsQueryOptions, templatesQueryOptions, factorySettingsQueryOptions],
+    queries: [credentialsQueryOptions, profilesQueryOptions, factorySettingsQueryOptions],
   });
   return <NewAgentForm key={props.sheetId} {...props} />;
 }
@@ -123,7 +123,7 @@ export default function NewAgentSheet(props: BodyProps<Spec>) {
 function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
   // Read here, not passed down: a stacked New template writes the list and sets Template in one flushSync that
   // re-renders only this form, so the Select must see the new item in that same commit (§7).
-  const templates: TemplateOption[] = useSuspenseQuery(templatesQueryOptions).data.templates;
+  const templates: TemplateOption[] = useSuspenseQuery(profilesQueryOptions).data.templates;
   const qc = useQueryClient();
   const router = useRouter();
   const at = useMentionSource({ note: FIELD_MENTION_NOTE });
@@ -145,7 +145,7 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
   const { values, shown, errors, set, blur, claim, pending, config } = s;
   const { missingSecrets, noCredentials, credentials, staleNotes, factoryCredential } = s;
   const detail = useQuery({
-    ...templateQueryOptions(values.template),
+    ...profileQueryOptions(values.template),
     enabled: values.template !== "",
     retry: false,
   });

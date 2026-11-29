@@ -1,5 +1,5 @@
 import type { EditorState } from "@codemirror/state";
-import type { AgentConfigFile, TemplateIssue } from "@open-factory/shared";
+import type { AgentConfigFile, ProfileIssue } from "@open-factory/shared";
 import { type Ref, useMemo } from "react";
 import type { CodeEditorHandle } from "@/components/code-editor/code-editor";
 import type { Diag, Lang } from "@/components/code-editor/code-editor-setup";
@@ -19,7 +19,7 @@ const NO_DIAGS: Diag[] = [];
 export function issueLine(
   file: AgentConfigFile,
   text: string,
-  i: Pick<TemplateIssue, "line" | "path">,
+  i: Pick<ProfileIssue, "line" | "path">,
 ) {
   return (
     i.line ?? (LANGUAGE[file] === "json" && i.path ? jsonPathToLine(text, i.path) : undefined) ?? 1
@@ -38,7 +38,7 @@ export function RawFileTab(p: {
   text: string;
   onTextChange(v: string): void;
   /** This file's issues. */
-  issues: readonly TemplateIssue[];
+  issues: readonly ProfileIssue[];
   onJump(line: number): void;
   states: Map<string, EditorState>;
   editorRef: Ref<CodeEditorHandle>;

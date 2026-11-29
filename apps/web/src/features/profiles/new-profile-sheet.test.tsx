@@ -38,7 +38,7 @@ afterEach(() => {
 });
 
 const detail = (name: string) => ({
-  template: {
+  profile: {
     name,
     path: `/d/${name}`,
     files: [],
@@ -49,10 +49,10 @@ const detail = (name: string) => ({
 function base() {
   let release: (r: Response) => void = () => {};
   const api = mockApi({
-    "GET /api/templates": () => json({ dir: "/d", templates: [] }),
+    "GET /api/profiles": () => json({ dir: "/d", profiles: [] }),
     "GET /api/tasks?": () => json({ tasks: [], nextCursor: null }),
     "GET /api/agents?": () => json({ agents: [], more: false, running: { count: 0 } }),
-    "POST /api/templates": () =>
+    "POST /api/profiles": () =>
       new Promise<Response>((r) => {
         release = r;
       }),
@@ -60,9 +60,9 @@ function base() {
   return { api, release: (r: Response) => release(r) };
 }
 async function fill(text: string) {
-  const d = await screen.findByRole("dialog", { name: "New template" });
+  const d = await screen.findByRole("dialog", { name: "New profile" });
   await userEvent.type(await within(d).findByLabelText("Display name"), text);
-  await userEvent.click(within(d).getByRole("button", { name: "Create template" }));
+  await userEvent.click(within(d).getByRole("button", { name: "Create profile" }));
 }
 
 test("stacked: success hands the name to the parent and closes only the child", async () => {
@@ -83,8 +83,8 @@ test("stacked: success hands the name to the parent and closes only the child", 
 
 test("a late success toasts Open, does not navigate, and clears the draft when nothing reopened", async () => {
   const { release } = base();
-  const { router } = renderApp("/templates", alice);
-  await screen.findByRole("heading", { level: 1, name: "Templates" });
+  const { router } = renderApp("/profiles", alice);
+  await screen.findByRole("heading", { level: 1, name: "Profiles" });
   act(() => openSheet(EDITOR));
   await fill("Lead");
   act(() => closeSheet());
@@ -92,21 +92,21 @@ test("a late success toasts Open, does not navigate, and clears the draft when n
   await waitFor(() => expect(notify).toHaveBeenCalled());
   const toast = vi.mocked(notify).mock.calls[0]?.[0];
   expect(toast?.text).toBe("Created lead.");
-  expect(router.state.location.pathname).toBe("/templates");
+  expect(router.state.location.pathname).toBe("/profiles");
   expect(hasDraft("new-template")).toBe(false);
   await act(async () => toast?.action?.run());
-  await waitFor(() => expect(router.state.location.pathname).toBe("/templates/lead"));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/profiles/lead"));
 });
 
-test("a late success over a New template reopened on the sent values clears the draft and closes it", async () => {
+test("a late success over a New profile reopened on the sent values clears the draft and closes it", async () => {
   const { api, release } = base();
-  renderApp("/templates", alice);
-  await screen.findByRole("heading", { level: 1, name: "Templates" });
+  renderApp("/profiles", alice);
+  await screen.findByRole("heading", { level: 1, name: "Profiles" });
   act(() => openSheet(EDITOR));
   await fill("Lead");
   act(() => closeSheet());
   act(() => openSheet(EDITOR));
-  const d = await screen.findByRole("dialog", { name: "New template" });
+  const d = await screen.findByRole("dialog", { name: "New profile" });
   expect(await within(d).findByLabelText("Display name")).toHaveValue("Lead");
   release(json(detail("lead"), 201));
   await waitFor(() =>
@@ -117,38 +117,38 @@ test("a late success over a New template reopened on the sent values clears the 
   );
   expect(hasDraft("new-template")).toBe(false);
   // The form holding the created values closes instead of inviting a second Create (as lead-2).
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: "New template" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "New profile" })).toBeNull());
   expect(api.calls.filter((c) => c.method === "POST")).toHaveLength(1);
 });
 
-test("a late success keeps edits made in a reopened New template", async () => {
+test("a late success keeps edits made in a reopened New profile", async () => {
   const { release } = base();
-  renderApp("/templates", alice);
-  await screen.findByRole("heading", { level: 1, name: "Templates" });
+  renderApp("/profiles", alice);
+  await screen.findByRole("heading", { level: 1, name: "Profiles" });
   act(() => openSheet(EDITOR));
   await fill("Lead");
   act(() => closeSheet());
   act(() => openSheet(EDITOR));
-  const d = await screen.findByRole("dialog", { name: "New template" });
+  const d = await screen.findByRole("dialog", { name: "New profile" });
   await userEvent.type(await within(d).findByLabelText("Display name"), "er");
   release(json(detail("lead"), 201));
   await waitFor(() => expect(notify).toHaveBeenCalled());
   expect(hasDraft("new-template")).toBe(true);
   expect(within(d).getByLabelText("Display name")).toHaveValue("Leader");
-  expect(screen.getByRole("dialog", { name: "New template" })).toBeInTheDocument();
+  expect(screen.getByRole("dialog", { name: "New profile" })).toBeInTheDocument();
 });
 
 test("a result landing after a sign-out neither toasts nor touches the next user's draft", async () => {
   const { release } = base();
-  renderApp("/templates", alice);
-  await screen.findByRole("heading", { level: 1, name: "Templates" });
+  renderApp("/profiles", alice);
+  await screen.findByRole("heading", { level: 1, name: "Profiles" });
   act(() => openSheet(EDITOR));
   await fill("Lead");
   act(() => closeSheet());
   act(() => resetDrafts());
   // The next user types the same values: the late success must not take them for the sent draft.
   act(() => openSheet(EDITOR));
-  const d = await screen.findByRole("dialog", { name: "New template" });
+  const d = await screen.findByRole("dialog", { name: "New profile" });
   await userEvent.type(await within(d).findByLabelText("Display name"), "Lead");
   release(json(detail("lead"), 201));
   await act(async () => {
@@ -156,13 +156,13 @@ test("a result landing after a sign-out neither toasts nor touches the next user
   });
   expect(notify).not.toHaveBeenCalled();
   expect(hasDraft("new-template")).toBe(true);
-  expect(screen.getByRole("dialog", { name: "New template" })).toBeInTheDocument();
+  expect(screen.getByRole("dialog", { name: "New profile" })).toBeInTheDocument();
 });
 
 test("a failure landing after a sign-out doesn't toast", async () => {
   const { release } = base();
-  renderApp("/templates", alice);
-  await screen.findByRole("heading", { level: 1, name: "Templates" });
+  renderApp("/profiles", alice);
+  await screen.findByRole("heading", { level: 1, name: "Profiles" });
   act(() => openSheet(EDITOR));
   await fill("Lead");
   act(() => closeSheet());

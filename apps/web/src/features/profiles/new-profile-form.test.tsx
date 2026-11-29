@@ -10,8 +10,8 @@ import { createQueryClient } from "@/lib/query-client";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { json, mockApi } from "@/test/mock-api";
 import { SetupProbe } from "@/test/setup-probe";
-import { templatesQueryOptions } from "./api";
-import { NewTemplateForm } from "./new-template-form";
+import { profilesQueryOptions } from "./api";
+import { NewProfileForm } from "./new-profile-form";
 
 beforeEach(() => {
   fakeMatchMedia.install(false);
@@ -24,7 +24,7 @@ const list =
   () =>
     json({
       dir: "/d",
-      templates: names.map((name) => ({
+      profiles: names.map((name) => ({
         name,
         errors: 0,
         warnings: 0,
@@ -33,7 +33,7 @@ const list =
 const created = (name: string) => () =>
   json(
     {
-      template: {
+      profile: {
         name,
         path: `/d/${name}`,
         files: [],
@@ -53,9 +53,9 @@ function mount(then: "open-editor" | "return" = "open-editor", extra = {}) {
       <Sheet open onOpenChange={() => {}}>
         <SheetContent>
           <SheetHeader>
-            <SheetTitle>New template</SheetTitle>
+            <SheetTitle>New profile</SheetTitle>
           </SheetHeader>
-          <NewTemplateForm
+          <NewProfileForm
             frame="sheet"
             then={then}
             onDone={onDone}
@@ -68,34 +68,34 @@ function mount(then: "open-editor" | "return" = "open-editor", extra = {}) {
   );
   return { onDone, onCancel, client, unmount: view.unmount };
 }
-const dialog = () => screen.findByRole("dialog", { name: "New template" });
+const dialog = () => screen.findByRole("dialog", { name: "New profile" });
 
 test("fields: Display name, the folder line, Description; the name follows the display name", async () => {
-  mockApi({ "GET /api/templates": list() });
+  mockApi({ "GET /api/profiles": list() });
   mount();
   const d = await dialog();
   const labels = within(d)
     .getAllByRole("textbox")
     .map((e) => e.getAttribute("id"));
   // Prefixed: stacked over New agent, that form's Display name and Description are on the page too.
-  expect(labels).toEqual(["field-template-displayName", "field-template-description"]);
+  expect(labels).toEqual(["field-profile-displayName", "field-profile-description"]);
   expect(within(d).queryByLabelText("Name")).toBeNull();
   await userEvent.type(within(d).getByLabelText("Display name"), "Priya Nair");
-  expect(within(d).getByText("templates/priya-nair")).toBeInTheDocument();
+  expect(within(d).getByText("profiles/priya-nair")).toBeInTheDocument();
   expect(within(d).getByRole("button", { name: "Change" })).toBeInTheDocument();
 });
 
-test("the created template joins the list as a summary row, with no agent count", async () => {
+test("the created profile joins the list as a summary row, with no agent count", async () => {
   mockApi({
-    "GET /api/templates": list("dev"),
-    "POST /api/templates": created("priya-nair"),
+    "GET /api/profiles": list("dev"),
+    "POST /api/profiles": created("priya-nair"),
   });
   // Read when the form reports the name: the list then refetches from the server.
   let row: unknown;
   const onDone = vi.fn(() => {
     row = client
-      .getQueryData(templatesQueryOptions.queryKey)
-      ?.templates.find((t) => t.name === "priya-nair");
+      .getQueryData(profilesQueryOptions.queryKey)
+      ?.profiles.find((t) => t.name === "priya-nair");
   });
   const { client } = mount("open-editor", { onDone });
   const d = await dialog();
@@ -112,15 +112,15 @@ test("the created template joins the list as a summary row, with no agent count"
 });
 
 test("a taken folder gets -2", async () => {
-  mockApi({ "GET /api/templates": list("priya-nair") });
+  mockApi({ "GET /api/profiles": list("priya-nair") });
   mount();
   const d = await dialog();
   await userEvent.type(within(d).getByLabelText("Display name"), "Priya Nair");
-  await waitFor(() => expect(within(d).getByText("templates/priya-nair-2")).toBeInTheDocument());
+  await waitFor(() => expect(within(d).getByText("profiles/priya-nair-2")).toBeInTheDocument());
 });
 
 test("Change reveals Name with its help, holding the derived folder name", async () => {
-  mockApi({ "GET /api/templates": list() });
+  mockApi({ "GET /api/profiles": list() });
   mount();
   const d = await dialog();
   await userEvent.type(within(d).getByLabelText("Display name"), "Priya Nair");
@@ -135,8 +135,8 @@ test("Change reveals Name with its help, holding the derived folder name", async
 test("submit sends the derived name once and reports it", async () => {
   let posts = 0;
   const api = mockApi({
-    "GET /api/templates": list(),
-    "POST /api/templates": () => {
+    "GET /api/profiles": list(),
+    "POST /api/profiles": () => {
       posts++;
       return created("priya-nair")();
     },
@@ -156,29 +156,29 @@ test("submit sends the derived name once and reports it", async () => {
 });
 
 test("a missing display name is an error on submit and sends nothing, Name stays folded", async () => {
-  const api = mockApi({ "GET /api/templates": list() });
+  const api = mockApi({ "GET /api/profiles": list() });
   mount();
   const d = await dialog();
-  await userEvent.click(within(d).getByRole("button", { name: "Create template" }));
+  await userEvent.click(within(d).getByRole("button", { name: "Create profile" }));
   expect(await within(d).findByText("Enter a display name.")).toBeInTheDocument();
   expect(within(d).queryByLabelText("Name")).toBeNull();
   expect(within(d).getByLabelText("Display name")).toHaveFocus();
   expect(api.calls.some((c) => c.method === "POST")).toBe(false);
 });
 
-test("server template_exists opens Name with the error", async () => {
+test("server profile_exists opens Name with the error", async () => {
   mockApi({
-    "GET /api/templates": list(),
-    "POST /api/templates": () =>
+    "GET /api/profiles": list(),
+    "POST /api/profiles": () =>
       json(
-        { error: { code: "template_exists", message: "A template named lead already exists." } },
+        { error: { code: "profile_exists", message: "A profile named lead already exists." } },
         409,
       ),
   });
   const { onDone } = mount();
   const d = await dialog();
   await userEvent.type(within(d).getByLabelText("Display name"), "Lead");
-  await userEvent.click(within(d).getByRole("button", { name: "Create template" }));
+  await userEvent.click(within(d).getByRole("button", { name: "Create profile" }));
   const name = await within(d).findByLabelText("Name");
   // The server's message names the value; the note uses the short constant (spec §8).
   expect(name).toHaveAccessibleDescription(FORM_MSG.nameTaken);
@@ -187,11 +187,11 @@ test("server template_exists opens Name with the error", async () => {
 });
 
 test("a hand-typed reserved name is refused with the reserved message, nothing sent", async () => {
-  const api = mockApi({ "GET /api/templates": list() });
+  const api = mockApi({ "GET /api/profiles": list() });
   mount();
   const d = await dialog();
   await userEvent.type(within(d).getByLabelText("Display name"), "New");
-  expect(within(d).getByText("templates/new-2")).toBeInTheDocument();
+  expect(within(d).getByText("profiles/new-2")).toBeInTheDocument();
   await userEvent.click(within(d).getByRole("button", { name: "Change" }));
   const name = within(d).getByLabelText("Name");
   await userEvent.clear(name);
@@ -199,12 +199,12 @@ test("a hand-typed reserved name is refused with the reserved message, nothing s
   await userEvent.tab();
   // On blur, before any submit.
   expect(await within(d).findByText("That name is reserved.")).toBeInTheDocument();
-  await userEvent.click(within(d).getByRole("button", { name: "Create template" }));
+  await userEvent.click(within(d).getByRole("button", { name: "Create profile" }));
   expect(api.calls.some((c) => c.method === "POST")).toBe(false);
 });
 
 test("blur validates a typed name, not while typing", async () => {
-  mockApi({ "GET /api/templates": list() });
+  mockApi({ "GET /api/profiles": list() });
   mount();
   const d = await dialog();
   await userEvent.click(within(d).getByRole("button", { name: "Change" }));
@@ -217,19 +217,19 @@ test("blur validates a typed name, not while typing", async () => {
 
 test("a late failure goes to onLateError instead of the form", async () => {
   mockApi({
-    "GET /api/templates": list(),
-    "POST /api/templates": () => json({ error: { code: "boom", message: "Disk full." } }, 500),
+    "GET /api/profiles": list(),
+    "POST /api/profiles": () => json({ error: { code: "boom", message: "Disk full." } }, 500),
   });
   const onLateError = vi.fn();
   mount("open-editor", { stillOpen: () => false, onLateError });
   const d = await dialog();
   await userEvent.type(within(d).getByLabelText("Display name"), "Lead");
-  await userEvent.click(within(d).getByRole("button", { name: "Create template" }));
+  await userEvent.click(within(d).getByRole("button", { name: "Create profile" }));
   await waitFor(() => expect(onLateError).toHaveBeenCalledWith("Disk full."));
 });
 
 test("a draft is kept for the editor sheet and announced with Discard, never for the stacked one", async () => {
-  mockApi({ "GET /api/templates": list() });
+  mockApi({ "GET /api/profiles": list() });
   const first = mount("open-editor");
   let d = await dialog();
   await userEvent.type(within(d).getByLabelText("Display name"), "Draft me");
@@ -249,11 +249,11 @@ test("a draft is kept for the editor sheet and announced with Discard, never for
 });
 
 test("a display name with no usable letters opens Name with the length rule", async () => {
-  mockApi({ "GET /api/templates": list() });
+  mockApi({ "GET /api/profiles": list() });
   mount();
   const d = await dialog();
   await userEvent.type(within(d).getByLabelText("Display name"), "!!!");
-  await userEvent.click(within(d).getByRole("button", { name: "Create template" }));
+  await userEvent.click(within(d).getByRole("button", { name: "Create profile" }));
   const name = await within(d).findByLabelText("Name");
   expect(name).toHaveAccessibleDescription(MSG.nameLength);
   expect(name).toHaveFocus();
@@ -261,14 +261,14 @@ test("a display name with no usable letters opens Name with the length rule", as
 
 test("an error that reveals Name keeps the revealed name in the draft", async () => {
   mockApi({
-    "GET /api/templates": list(),
-    "POST /api/templates": () =>
-      json({ error: { code: "template_exists", message: "Taken." } }, 409),
+    "GET /api/profiles": list(),
+    "POST /api/profiles": () =>
+      json({ error: { code: "profile_exists", message: "Taken." } }, 409),
   });
   const first = mount();
   let d = await dialog();
   await userEvent.type(within(d).getByLabelText("Display name"), "Lead");
-  await userEvent.click(within(d).getByRole("button", { name: "Create template" }));
+  await userEvent.click(within(d).getByRole("button", { name: "Create profile" }));
   await within(d).findByLabelText("Name");
   first.unmount();
   mount();
@@ -277,7 +277,7 @@ test("an error that reveals Name keeps the revealed name in the draft", async ()
 });
 
 test("a blur on untouched fields stays clean", async () => {
-  mockApi({ "GET /api/templates": list() });
+  mockApi({ "GET /api/profiles": list() });
   mount();
   const d = await dialog();
   const display = within(d).getByLabelText("Display name");
@@ -290,7 +290,7 @@ test("a blur on untouched fields stays clean", async () => {
 });
 
 test("a changed display name that is emptied shows its error on blur", async () => {
-  mockApi({ "GET /api/templates": list() });
+  mockApi({ "GET /api/profiles": list() });
   mount();
   const d = await dialog();
   const display = within(d).getByLabelText("Display name");
@@ -302,22 +302,22 @@ test("a changed display name that is emptied shows its error on blur", async () 
 
 test("a server failure shows in the footer alert", async () => {
   mockApi({
-    "GET /api/templates": list(),
-    "POST /api/templates": () => json({ error: { code: "boom", message: "Disk full." } }, 500),
+    "GET /api/profiles": list(),
+    "POST /api/profiles": () => json({ error: { code: "boom", message: "Disk full." } }, 500),
   });
   mount();
   const d = await dialog();
   await userEvent.type(within(d).getByLabelText("Display name"), "Lead");
-  await userEvent.click(within(d).getByRole("button", { name: "Create template" }));
+  await userEvent.click(within(d).getByRole("button", { name: "Create profile" }));
   const alert = (await within(d).findByText("Disk full.")).closest("[role=alert]");
   expect(alert).not.toBeNull();
-  expect(within(d).getByRole("button", { name: "Create template" })).toBeEnabled();
+  expect(within(d).getByRole("button", { name: "Create profile" })).toBeEnabled();
 });
 
 test("a name error from the server reveals Name once, with the value kept", async () => {
   mockApi({
-    "GET /api/templates": list(),
-    "POST /api/templates": () =>
+    "GET /api/profiles": list(),
+    "POST /api/profiles": () =>
       json(
         {
           error: {
@@ -332,7 +332,7 @@ test("a name error from the server reveals Name once, with the value kept", asyn
   mount();
   const d = await dialog();
   await userEvent.type(within(d).getByLabelText("Display name"), "Lead");
-  await userEvent.click(within(d).getByRole("button", { name: "Create template" }));
+  await userEvent.click(within(d).getByRole("button", { name: "Create profile" }));
   const name = await within(d).findByLabelText("Name");
   expect(name).toHaveValue("lead");
   expect(name).toHaveAccessibleDescription("That name is taken.");
@@ -345,7 +345,7 @@ test.each([
   ["ab_c", MSG.nameChars],
   ["abc-", MSG.noTrailingHyphen],
 ])("a typed name %s shows one rule: %s", async (typed, message) => {
-  mockApi({ "GET /api/templates": list() });
+  mockApi({ "GET /api/profiles": list() });
   mount();
   const d = await dialog();
   await userEvent.click(within(d).getByRole("button", { name: "Change" }));
@@ -357,8 +357,8 @@ test.each([
 
 test("Discard clears a failure line along with the draft", async () => {
   mockApi({
-    "GET /api/templates": list(),
-    "POST /api/templates": () => json({ error: { code: "boom", message: "Disk full." } }, 500),
+    "GET /api/profiles": list(),
+    "POST /api/profiles": () => json({ error: { code: "boom", message: "Disk full." } }, 500),
   });
   const first = mount();
   let d = await dialog();
@@ -366,7 +366,7 @@ test("Discard clears a failure line along with the draft", async () => {
   first.unmount();
   mount();
   d = await dialog();
-  await userEvent.click(within(d).getByRole("button", { name: "Create template" }));
+  await userEvent.click(within(d).getByRole("button", { name: "Create profile" }));
   expect(await within(d).findByText("Disk full.")).toBeInTheDocument();
   await userEvent.click(within(d).getByRole("button", { name: "Discard" }));
   expect(within(d).queryByText("Disk full.")).toBeNull();
@@ -375,7 +375,7 @@ test("Discard clears a failure line along with the draft", async () => {
 test.each(["Discard", "Change"])(
   "pressing %s doesn't count as leaving a changed, emptied Display name",
   async (button) => {
-    mockApi({ "GET /api/templates": list() });
+    mockApi({ "GET /api/profiles": list() });
     const first = mount();
     let d = await dialog();
     await userEvent.type(within(d).getByLabelText("Display name"), "x");
@@ -391,11 +391,11 @@ test.each(["Discard", "Change"])(
   },
 );
 
-test("a template created leaves the setup answer stale: a mounted reader refetches it", async () => {
-  let setupAnswer = { hasCredential: true, hasTemplate: false, hasAgent: false };
+test("a profile created leaves the setup answer stale: a mounted reader refetches it", async () => {
+  let setupAnswer = { hasCredential: true, hasProfile: false, hasAgent: false };
   mockApi({
-    "GET /api/templates": list(),
-    "POST /api/templates": created("priya-nair"),
+    "GET /api/profiles": list(),
+    "POST /api/profiles": created("priya-nair"),
     "GET /api/setup": () => json(setupAnswer),
   });
   const onDone = vi.fn();
@@ -405,18 +405,18 @@ test("a template created leaves the setup answer stale: a mounted reader refetch
       <Sheet open onOpenChange={() => {}}>
         <SheetContent>
           <SheetHeader>
-            <SheetTitle>New template</SheetTitle>
+            <SheetTitle>New profile</SheetTitle>
           </SheetHeader>
-          <NewTemplateForm frame="sheet" then="return" onDone={onDone} onCancel={vi.fn()} />
+          <NewProfileForm frame="sheet" then="return" onDone={onDone} onCancel={vi.fn()} />
         </SheetContent>
       </Sheet>
     </QueryClientProvider>,
   );
   const setup = await screen.findByLabelText("Setup");
-  await waitFor(() => expect(setup).toHaveTextContent('"hasTemplate":false'));
-  setupAnswer = { ...setupAnswer, hasTemplate: true };
+  await waitFor(() => expect(setup).toHaveTextContent('"hasProfile":false'));
+  setupAnswer = { ...setupAnswer, hasProfile: true };
   const d = await dialog();
   await userEvent.type(within(d).getByLabelText("Display name"), "Priya Nair{Enter}");
   await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
-  await waitFor(() => expect(setup).toHaveTextContent('"hasTemplate":true'));
+  await waitFor(() => expect(setup).toHaveTextContent('"hasProfile":true'));
 });

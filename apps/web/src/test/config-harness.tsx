@@ -1,4 +1,4 @@
-import type { AgentConfigFile, AgentConfigResponse, TemplateIssue } from "@open-factory/shared";
+import type { AgentConfigFile, AgentConfigResponse, ProfileIssue } from "@open-factory/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { stringify } from "yaml";
@@ -30,7 +30,7 @@ export type HarnessProps = {
   /** agent.yaml as a record (the common case), or `files` for any file's text. */
   yaml?: Rec;
   files?: Partial<Files>;
-  issues?: TemplateIssue[];
+  issues?: ProfileIssue[];
   effective?: AgentConfigResponse["effective"];
   status?: AgentConfigResponse["status"];
   stale?: boolean;

@@ -192,19 +192,19 @@ test("config_changed invalidates the agent's and the template's configuration, a
   qc.setQueryData(["agent-config", refFor("ana")], agentCfg("dev"));
   qc.setQueryData(["agent-config", refFor("bo")], agentCfg("ops"));
   qc.setQueryData(["agent-config", refFor("cy")], agentCfg("dev"));
-  qc.setQueryData(["template-config", "dev"], {});
-  qc.setQueryData(["template-config", "ops"], {});
+  qc.setQueryData(["profile-config", "dev"], {});
+  qc.setQueryData(["profile-config", "ops"], {});
   const stale = (key: string[]) => qc.getQueryState(key)?.isInvalidated;
   act(() => h.opts?.onMessage?.({ type: "config_changed", agent: refFor("bo") }));
   expect(stale(["agent-config", refFor("bo")])).toBe(true);
   expect(stale(["agent-config", refFor("ana")])).toBe(false);
-  expect(stale(["template-config", "ops"])).toBe(false);
+  expect(stale(["profile-config", "ops"])).toBe(false);
   act(() => h.opts?.onMessage?.({ type: "config_changed", template: "dev" }));
-  expect(stale(["template-config", "dev"])).toBe(true);
+  expect(stale(["profile-config", "dev"])).toBe(true);
   // The agents on template dev (a template turning broken sends no per-agent frame); not ops's.
   expect(stale(["agent-config", refFor("ana")])).toBe(true);
   expect(stale(["agent-config", refFor("cy")])).toBe(true);
-  expect(stale(["template-config", "ops"])).toBe(false);
+  expect(stale(["profile-config", "ops"])).toBe(false);
 });
 
 test("a config_changed frame alone refreshes the Skills lists once, 250 ms after the first", async () => {

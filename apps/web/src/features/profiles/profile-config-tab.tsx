@@ -1,14 +1,14 @@
-import type { TemplateConfigResponse, TemplateFile, TemplateIssue } from "@open-factory/shared";
+import type { ProfileConfigResponse, ProfileFile, ProfileIssue } from "@open-factory/shared";
 import { memo, useCallback, useId, useMemo, useState } from "react";
 import { ErrorLine } from "@/components/error-line";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { type RawTarget, TemplateConfigForm } from "@/features/config/config-form";
+import { type RawTarget, ProfileConfigForm } from "@/features/config/config-form";
 import {
   CONFIG_PAGE_MSG,
   fileHasEdits,
   openFileLabel,
-  TEMPLATE_TAB_COPY,
+  PROFILE_TAB_COPY,
 } from "@/features/config/messages";
 import { PageFooter } from "@/features/config/page-footer";
 import {
@@ -17,21 +17,21 @@ import {
   toFormOutcome,
   usePageOutcome,
 } from "@/features/config/page-outcome";
-import type { TemplateConfigDraft } from "./use-template-config-draft";
+import type { ProfileConfigDraft } from "./use-profile-config-draft";
 
 /** Where "Show in file" goes for a doc path with no file of its own: the part's file. */
-const FILE_OF_PART: Record<string, TemplateFile> = {
-  yaml: "template.yaml",
+const FILE_OF_PART: Record<string, ProfileFile> = {
+  yaml: "profile.yaml",
   settings: "settings.json",
   mcp: "mcp.json",
 };
 
 /**
- * The template editor's Configuration tab (spec §12.5): `TemplateConfigForm` over the editor-owned draft
- * (`useTemplateConfigDraft`), the locks of R2 (one draft per file), and the page footer. Memoized: a keystroke in a
+ * The profile editor's Configuration tab (spec §12.5): `ProfileConfigForm` over the editor-owned draft
+ * (`useProfileConfigDraft`), the locks of R2 (one draft per file), and the page footer. Memoized: a keystroke in a
  * file tab doesn't re-render it (the draft keeps its identity while nothing it holds changes).
  */
-export const TemplateConfigTab = memo(function TemplateConfigTab({
+export const ProfileConfigTab = memo(function ProfileConfigTab({
   data,
   loadError,
   onRetry,
@@ -40,13 +40,13 @@ export const TemplateConfigTab = memo(function TemplateConfigTab({
   onJump,
   onFilesChanged,
 }: {
-  data: TemplateConfigResponse | undefined;
+  data: ProfileConfigResponse | undefined;
   loadError: boolean;
   onRetry(): void;
-  draft: TemplateConfigDraft;
+  draft: ProfileConfigDraft;
   /** The config file whose tab holds unsaved edits: the form is read-only until it is saved or discarded. */
-  lockedBy: TemplateFile | undefined;
-  onJump(file: TemplateIssue["file"], line: number): void;
+  lockedBy: ProfileFile | undefined;
+  onJump(file: ProfileIssue["file"], line: number): void;
   /** The files on disk changed under the file tabs (a save or a reload here): they read them again. */
   onFilesChanged(): Promise<void>;
 }) {
@@ -59,7 +59,7 @@ export const TemplateConfigTab = memo(function TemplateConfigTab({
 
   // Every edit ends a "Saved." or "Discarded.".
   const formActions = useMemo(
-    (): TemplateConfigDraft["actions"] => ({
+    (): ProfileConfigDraft["actions"] => ({
       ...actions,
       setFile: (f, next) => {
         setOutcome(clearTransient);
@@ -141,7 +141,7 @@ export const TemplateConfigTab = memo(function TemplateConfigTab({
     <div className="grid max-w-[44rem] min-w-0 grid-cols-[minmax(0,1fr)] gap-8">
       {lockedBy || !valid ? (
         <div className="grid gap-3 text-sm leading-5">
-          {!valid ? <p>{TEMPLATE_TAB_COPY.broken}</p> : null}
+          {!valid ? <p>{PROFILE_TAB_COPY.broken}</p> : null}
           {/* The sentence is the footer's notice (it describes the held Save); here, only the way to the file. */}
           {lockedBy ? (
             <div>
@@ -152,7 +152,7 @@ export const TemplateConfigTab = memo(function TemplateConfigTab({
           ) : null}
         </div>
       ) : null}
-      <TemplateConfigForm
+      <ProfileConfigForm
         key={formEpoch}
         state={state}
         actions={formActions}

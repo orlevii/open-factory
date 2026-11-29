@@ -6,7 +6,7 @@ import {
   CONFIG_PAGE_MSG,
   fileHasEdits,
   restartsWhenIdle,
-  TEMPLATE_TAB_COPY,
+  PROFILE_TAB_COPY,
 } from "./messages";
 
 test.each([
@@ -31,5 +31,5 @@ test("the template tab's copy (spec §12.5)", () => {
   expect(fileHasEdits("settings.json")).toBe(
     "settings.json has unsaved edits. Save or discard them first.",
   );
-  expect(TEMPLATE_TAB_COPY.formHasEdits).toBe("Unsaved changes in Configuration.");
+  expect(PROFILE_TAB_COPY.formHasEdits).toBe("Unsaved changes in Configuration.");
 });

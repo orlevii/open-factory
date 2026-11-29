@@ -24,7 +24,7 @@ import {
 } from "@/features/settings/api";
 import { type DraftKey, useSheetDraft } from "@/features/sheets/drafts";
 import { mergeServer } from "@/features/sheets/merge-server";
-import { templateQueryOptions, templatesQueryOptions } from "@/features/templates/api";
+import { profileQueryOptions, profilesQueryOptions } from "@/features/profiles/api";
 import { FORM_MSG } from "@/lib/form-messages.ts";
 import { sessionQueryOptions } from "@/lib/session";
 
@@ -188,9 +188,9 @@ export function useAgentFormState({
     };
   }, []);
 
-  const templates = useQuery({ ...templatesQueryOptions, enabled: create });
+  const templates = useQuery({ ...profilesQueryOptions, enabled: create });
   const detail = useQuery({
-    ...templateQueryOptions(values.template),
+    ...profileQueryOptions(values.template),
     enabled: values.template !== "",
     retry: false,
   });

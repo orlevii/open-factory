@@ -1,4 +1,4 @@
-import type { TemplateIssue } from "@open-factory/shared";
+import type { ProfileIssue } from "@open-factory/shared";
 import { canonicalJson, imageRefSchema, modelSchema } from "@open-factory/shared";
 import { createContext, type ReactNode, use, useCallback, useMemo, useRef } from "react";
 import { type FieldErrors, useFieldErrors } from "@/components/forms/use-field-errors";
@@ -10,7 +10,7 @@ import type { ConfigDraft } from "./use-config-draft";
 import { readYamlRecord } from "./yaml-record";
 
 /** Where "Show in Raw" goes: a file, and a path or line in it. */
-export type RawTarget = { file?: TemplateIssue["file"]; path?: string; line?: number };
+export type RawTarget = { file?: ProfileIssue["file"]; path?: string; line?: number };
 
 export type ConfigFormProps = ConfigDraft & {
   readOnly?: boolean;
@@ -59,15 +59,15 @@ export function useConfigScope(): ConfigScope {
 
 const JSON_FILE = { settings: "settings.json", mcp: "mcp.json" } as const;
 /** The doc part an issue's file is read into. */
-const PART_OF: Partial<Record<TemplateIssue["file"], DocPart>> = {
+const PART_OF: Partial<Record<ProfileIssue["file"], DocPart>> = {
   "agent.yaml": "yaml",
-  "template.yaml": "yaml",
+  "profile.yaml": "yaml",
   "settings.json": "settings",
   "mcp.json": "mcp",
 };
 
 /** The field an issue lands on (by its file and path) and the item under it; null when no field owns it. */
-export function issueOwner(i: TemplateIssue): ReturnType<typeof fieldForPath> {
+export function issueOwner(i: ProfileIssue): ReturnType<typeof fieldForPath> {
   const part = PART_OF[i.file];
   return part && i.path ? fieldForPath(`${part}.${i.path}`) : null;
 }

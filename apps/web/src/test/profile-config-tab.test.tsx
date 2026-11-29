@@ -1,8 +1,8 @@
-import type { ConfigDoc, TemplateConfigResponse } from "@open-factory/shared";
+import type { ConfigDoc, ProfileConfigResponse } from "@open-factory/shared";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { CONFIG_PAGE_COPY, CONFIG_PAGE_MSG, TEMPLATE_TAB_COPY } from "@/features/config/messages";
+import { CONFIG_PAGE_COPY, CONFIG_PAGE_MSG, PROFILE_TAB_COPY } from "@/features/config/messages";
 import { type Handler, json, type MockApi, mockApi } from "@/test/mock-api";
 import { alice, renderApp } from "@/test/render-app";
 
@@ -16,16 +16,16 @@ vi.mock("@/lib/ws", () => ({
 }));
 afterEach(() => vi.unstubAllGlobals());
 
-const yamlError = { severity: "error", file: "template.yaml", message: "YAML: bad", line: 1 };
+const yamlError = { severity: "error", file: "profile.yaml", message: "YAML: bad", line: 1 };
 const SETTINGS = '{\n  "futureKey": { "x": [1, 2] }\n}\n';
 const detail = (issues: unknown[] = [], settings = SETTINGS, hash = "h-s1") => ({
-  template: {
+  profile: {
     name: "dev",
-    path: "/h/of/templates/dev",
+    path: "/h/of/profiles/dev",
     issues,
     avatar: { version: null, tooLarge: false },
     files: [
-      { file: "template.yaml", content: "name: dev\n", hash: "h-y1" },
+      { file: "profile.yaml", content: "name: dev\n", hash: "h-y1" },
       { file: "AGENTS.md", content: "# Dev\n", hash: "h-a1" },
       { file: "settings.json", content: settings, hash },
       { file: "mcp.json", content: null, hash: null },
@@ -33,22 +33,22 @@ const detail = (issues: unknown[] = [], settings = SETTINGS, hash = "h-s1") => (
   },
 });
 // `futureKey`: a settings.json key the form doesn't know, which a form save must keep (AC 12).
-// Env lives in template.yaml (spec §7.3): the form's Environment section reads it from the yaml part.
+// Env lives in profile.yaml (spec §7.3): the form's Environment section reads it from the yaml part.
 const DOC: ConfigDoc = {
   yaml: { env: { LOG_LEVEL: "debug" } },
   settings: { futureKey: { x: [1, 2] } },
   mcp: { mcpServers: {} },
 };
-const tcfg = (over: Partial<TemplateConfigResponse> = {}): TemplateConfigResponse => ({
+const tcfg = (over: Partial<ProfileConfigResponse> = {}): ProfileConfigResponse => ({
   doc: DOC,
-  hashes: { "template.yaml": "h-y1", "settings.json": "h-s1", "mcp.json": null },
+  hashes: { "profile.yaml": "h-y1", "settings.json": "h-s1", "mcp.json": null },
   issues: [],
-  localSkills: [],
+  bundledSkills: [],
   ...over,
 });
 
 let tpl: ReturnType<typeof detail>;
-let config: TemplateConfigResponse;
+let config: ProfileConfigResponse;
 let putConfig: Handler;
 let api: MockApi;
 
@@ -57,18 +57,18 @@ beforeEach(() => {
   config = tcfg();
   putConfig = () =>
     json({
-      hashes: { "template.yaml": "h-y1", "settings.json": "h-s2", "mcp.json": null },
+      hashes: { "profile.yaml": "h-y1", "settings.json": "h-s2", "mcp.json": null },
       issues: [],
     });
   api = mockApi({
-    "GET /api/templates/dev": () => json(tpl),
-    "GET /api/templates/dev/config": () => json(config),
-    "PUT /api/templates/dev/config": (b, u) => putConfig(b, u),
-    "PUT /api/templates/dev/files/settings.json": () => json({ hash: "h-s2", issues: [] }),
-    "POST /api/templates/dev/validate": () => json({ issues: [] }),
+    "GET /api/profiles/dev": () => json(tpl),
+    "GET /api/profiles/dev/config": () => json(config),
+    "PUT /api/profiles/dev/config": (b, u) => putConfig(b, u),
+    "PUT /api/profiles/dev/files/settings.json": () => json({ hash: "h-s2", issues: [] }),
+    "POST /api/profiles/dev/validate": () => json({ issues: [] }),
     "GET /api/library/skills": () => json({ hostDir: "/s", groups: [] }),
     "GET /api/secrets": () => json({ secrets: [] }),
-    "GET /api/templates": () => json({ dir: "/t", templates: [] }),
+    "GET /api/profiles": () => json({ dir: "/t", profiles: [] }),
   });
 });
 
@@ -80,7 +80,7 @@ const footer = () =>
   document.querySelector("[role=tabpanel]:not([hidden]) [data-slot=page-footer]") as HTMLElement;
 
 async function open() {
-  const r = renderApp("/templates/dev", alice);
+  const r = renderApp("/profiles/dev", alice);
   await screen.findByRole("heading", { level: 2, name: "Model" });
   return r;
 }
@@ -98,32 +98,32 @@ const setWarmWindow = async (minutes: string) => {
   await userEvent.type(warmWindow(), minutes);
 };
 
-test("a valid template opens on Configuration, first, set apart from the file tabs", async () => {
+test("a valid profile opens on Configuration, first, set apart from the file tabs", async () => {
   await open();
   const tabs = screen.getAllByRole("tab");
   expect(tabs[0]).toHaveAccessibleName("Configuration");
   expect(tabs[0]).toHaveAttribute("aria-selected", "true");
   expect(tabs[0]?.nextElementSibling).toHaveAttribute("aria-hidden", "true");
-  // Env from template.yaml, and no spawnable templates (can_spawn is gone).
+  // Env from profile.yaml, and no spawnable profiles (can_spawn is gone).
   expect(screen.getByText("LOG_LEVEL")).toBeInTheDocument();
-  expect(screen.queryByText(/Spawnable templates/)).toBeNull();
+  expect(screen.queryByText(/Spawnable profiles/)).toBeNull();
 });
 
-test("the template's own skills/ folders are bundled skill rows", async () => {
-  config = tcfg({ localSkills: ["review"] });
+test("the profile's own skills/ folders are bundled skill rows", async () => {
+  config = tcfg({ bundledSkills: ["review"] });
   await open();
   const skills = screen.getByRole("heading", { level: 2, name: /^Skills/ }).closest("section");
   expect(within(skills as HTMLElement).getByText("review")).toBeInTheDocument();
   expect(within(skills as HTMLElement).getByText("bundled")).toBeInTheDocument();
 });
 
-test("a broken template opens on template.yaml, and its Configuration form is read-only", async () => {
+test("a broken profile opens on profile.yaml, and its Configuration form is read-only", async () => {
   tpl = detail([yamlError]);
   config = tcfg({ doc: null });
-  renderApp("/templates/dev", alice);
-  await waitFor(() => expect(tab(/template\.yaml/)).toHaveAttribute("aria-selected", "true"));
+  renderApp("/profiles/dev", alice);
+  await waitFor(() => expect(tab(/profile\.yaml/)).toHaveAttribute("aria-selected", "true"));
   await userEvent.click(tab(/^Configuration/));
-  expect(await screen.findByText(TEMPLATE_TAB_COPY.broken)).toBeInTheDocument();
+  expect(await screen.findByText(PROFILE_TAB_COPY.broken)).toBeInTheDocument();
   expect(warmWindow()).toHaveAttribute("readonly");
   expect(screen.getByRole("button", { name: "Save changes" })).toHaveAttribute(
     "aria-disabled",
@@ -167,18 +167,18 @@ test("a dirty config file makes the form read-only, with a jump to it", async ()
 
 test("after a file-tab save with the form clean, the form reloads silently", async () => {
   await open();
-  const before = calls("GET", "/api/templates/dev/config").length;
+  const before = calls("GET", "/api/profiles/dev/config").length;
   const settings = await toFile("settings.json");
   const next = '{\n  "futureKey": { "x": [1, 2, 3] }\n}\n';
   fireEvent.change(settings, { target: { value: next } });
   // What the form then reads (a stand-in for any change the files make to it).
   config = tcfg({
     doc: { ...DOC, yaml: { env: { FROM_FILE: "1" } }, settings: { futureKey: { x: [1, 2, 3] } } },
-    hashes: { "template.yaml": "h-y1", "settings.json": "h-s2", "mcp.json": null },
+    hashes: { "profile.yaml": "h-y1", "settings.json": "h-s2", "mcp.json": null },
   });
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() =>
-    expect(calls("GET", "/api/templates/dev/config").length).toBeGreaterThan(before),
+    expect(calls("GET", "/api/profiles/dev/config").length).toBeGreaterThan(before),
   );
   await userEvent.click(tab(/^Configuration/));
   expect(await screen.findByText("FROM_FILE")).toBeInTheDocument();
@@ -192,18 +192,18 @@ test("a Configuration save sends the doc with the base hashes, then the file tab
   await open();
   await setWarmWindow("30");
   tpl = detail([], SETTINGS, "h-s2");
-  tpl.template.files[0] = {
-    file: "template.yaml",
+  tpl.profile.files[0] = {
+    file: "profile.yaml",
     content: "name: dev\nwarm_window_minutes: 30\n",
     hash: "h-y2",
   };
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
   expect(await within(footer()).findByText(CONFIG_PAGE_MSG.saved)).toBeInTheDocument();
-  expect(calls("PUT", "/api/templates/dev/config")[0]?.body).toEqual({
+  expect(calls("PUT", "/api/profiles/dev/config")[0]?.body).toEqual({
     doc: { ...DOC, yaml: { env: { LOG_LEVEL: "debug" }, warm_window_minutes: 30 } },
-    baseHashes: { "template.yaml": "h-y1", "settings.json": "h-s1", "mcp.json": null },
+    baseHashes: { "profile.yaml": "h-y1", "settings.json": "h-s1", "mcp.json": null },
   });
-  const yaml = await toFile("template.yaml");
+  const yaml = await toFile("profile.yaml");
   expect(yaml.value).toContain("warm_window_minutes: 30");
   expect(yaml).not.toHaveAttribute("readonly");
 });
@@ -214,16 +214,16 @@ test("a second Configuration save sends the hashes the first one returned", asyn
   // The server as the first save leaves it (the refetch after it reads this).
   config = tcfg({
     doc: { ...DOC, yaml: { ...DOC.yaml, warm_window_minutes: 30 } },
-    hashes: { "template.yaml": "h-y1", "settings.json": "h-s2", "mcp.json": null },
+    hashes: { "profile.yaml": "h-y1", "settings.json": "h-s2", "mcp.json": null },
   });
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
   expect(await within(footer()).findByText(CONFIG_PAGE_MSG.saved)).toBeInTheDocument();
   await setWarmWindow("45");
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
-  await waitFor(() => expect(calls("PUT", "/api/templates/dev/config")).toHaveLength(2));
-  expect(calls("PUT", "/api/templates/dev/config")[1]?.body).toMatchObject({
+  await waitFor(() => expect(calls("PUT", "/api/profiles/dev/config")).toHaveLength(2));
+  expect(calls("PUT", "/api/profiles/dev/config")[1]?.body).toMatchObject({
     doc: { yaml: { warm_window_minutes: 45 } },
-    baseHashes: { "template.yaml": "h-y1", "settings.json": "h-s2", "mcp.json": null },
+    baseHashes: { "profile.yaml": "h-y1", "settings.json": "h-s2", "mcp.json": null },
   });
 });
 
@@ -235,11 +235,11 @@ test("changed on disk: the stale line with Reload, which drops the edits and sho
   expect(await within(footer()).findByText(CONFIG_PAGE_COPY.stale)).toBeInTheDocument();
   config = tcfg({
     doc: { ...DOC, yaml: { model: "opus", warm_window_minutes: 45 } },
-    hashes: { "template.yaml": "h-y2", "settings.json": "h-s1", "mcp.json": null },
+    hashes: { "profile.yaml": "h-y2", "settings.json": "h-s1", "mcp.json": null },
   });
   putConfig = () =>
     json({
-      hashes: { "template.yaml": "h-y3", "settings.json": "h-s1", "mcp.json": null },
+      hashes: { "profile.yaml": "h-y3", "settings.json": "h-s1", "mcp.json": null },
       issues: [],
     });
   await userEvent.click(within(footer()).getByRole("button", { name: "Reload" }));
@@ -247,14 +247,14 @@ test("changed on disk: the stale line with Reload, which drops the edits and sho
   expect(warmWindow()).toHaveValue("45");
   await setWarmWindow("50");
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
-  await waitFor(() => expect(calls("PUT", "/api/templates/dev/config")).toHaveLength(2));
-  expect(calls("PUT", "/api/templates/dev/config")[1]?.body).toEqual({
+  await waitFor(() => expect(calls("PUT", "/api/profiles/dev/config")).toHaveLength(2));
+  expect(calls("PUT", "/api/profiles/dev/config")[1]?.body).toEqual({
     doc: {
       yaml: { model: "opus", warm_window_minutes: 50 },
       settings: { futureKey: { x: [1, 2] } },
       mcp: { mcpServers: {} },
     },
-    baseHashes: { "template.yaml": "h-y2", "settings.json": "h-s1", "mcp.json": null },
+    baseHashes: { "profile.yaml": "h-y2", "settings.json": "h-s1", "mcp.json": null },
   });
 });
 
@@ -284,8 +284,8 @@ test("Discard drops a dismissed MCP server draft, and a draft survives a visit t
 
 test("the File select lists every tab with its marks, and choosing one selects that tab", async () => {
   tpl = detail([{ severity: "error", file: "settings.json", message: "JSON: bad", line: 1 }]);
-  renderApp("/templates/dev", alice);
-  // An error in settings.json opens template.yaml; the form (its doc mocked valid) is a click away.
+  renderApp("/profiles/dev", alice);
+  // An error in settings.json opens profile.yaml; the form (its doc mocked valid) is a click away.
   await userEvent.click(await screen.findByRole("tab", { name: /^Configuration/ }));
   await screen.findByRole("heading", { level: 2, name: "Model" });
   await setWarmWindow("30");
@@ -294,7 +294,7 @@ test("the File select lists every tab with its marks, and choosing one selects t
   const names = screen.getAllByRole("option").map((o) => o.textContent);
   expect(names).toEqual([
     "Configuration (unsaved)",
-    "template.yaml",
+    "profile.yaml",
     "AGENTS.md",
     "settings.json (has errors)",
     "mcp.json",

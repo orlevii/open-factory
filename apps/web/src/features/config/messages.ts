@@ -119,7 +119,7 @@ export const restartsWhenIdle = (handle: string) => `Restarts @${handle} when id
 export const NO_AGENT_LINE = "No agent at this link.";
 
 /** The template editor's Configuration tab (spec §12.5). */
-export const TEMPLATE_TAB_COPY = {
+export const PROFILE_TAB_COPY = {
   tab: "Configuration",
   /** On a config file tab while the form holds a draft of it (R2: one draft per file). */
   formHasEdits: "Unsaved changes in Configuration.",

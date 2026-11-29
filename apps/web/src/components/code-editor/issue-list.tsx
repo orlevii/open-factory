@@ -1,16 +1,16 @@
-import { AGENT_CONFIG_FILES, TEMPLATE_FILES, type TemplateIssue } from "@open-factory/shared";
+import { AGENT_CONFIG_FILES, PROFILE_FILES, type ProfileIssue } from "@open-factory/shared";
 import { CircleAlert, TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-const EDITABLE = new Set<string>([...TEMPLATE_FILES, ...AGENT_CONFIG_FILES]);
+const EDITABLE = new Set<string>([...PROFILE_FILES, ...AGENT_CONFIG_FILES]);
 
 /** Errors first, then warnings, each group in the order the server returned them. */
-export const sortIssues = (issues: TemplateIssue[]) => [
+export const sortIssues = (issues: ProfileIssue[]) => [
   ...issues.filter((i) => i.severity === "error"),
   ...issues.filter((i) => i.severity === "warning"),
 ];
 
-export function IssueIcon({ severity }: { severity: TemplateIssue["severity"] }) {
+export function IssueIcon({ severity }: { severity: ProfileIssue["severity"] }) {
   return severity === "error" ? (
     <CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-destructive" />
   ) : (
@@ -26,8 +26,8 @@ export function IssueList({
   onJump,
   showFile = true,
 }: {
-  issues: TemplateIssue[];
-  onJump?(file: TemplateIssue["file"], line: number): void;
+  issues: ProfileIssue[];
+  onJump?(file: ProfileIssue["file"], line: number): void;
   showFile?: boolean;
 }) {
   if (issues.length === 0) return null;

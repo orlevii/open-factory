@@ -1,4 +1,4 @@
-import type { TemplateIssue } from "@open-factory/shared";
+import type { ProfileIssue } from "@open-factory/shared";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -31,13 +31,13 @@ function factory(allowLocalRuntime: boolean) {
   });
 }
 
-/** A template's Runtime section over a local draft: its template.yaml is the record the scope reads. */
+/** A template's Runtime section over a local draft: its profile.yaml is the record the scope reads. */
 function Form({
   template,
   onValue,
   issues = [],
 }: {
-  issues?: TemplateIssue[];
+  issues?: ProfileIssue[];
   template: Record<string, unknown>;
   onValue?: (v: unknown) => void;
 }) {
@@ -83,7 +83,7 @@ test("when another runtime error replaces the help while Local is refused, the r
   render(
     <Form
       template={{ runtime: "local" }}
-      issues={[{ severity: "error", file: "template.yaml", path: "runtime", message: "Bad." }]}
+      issues={[{ severity: "error", file: "profile.yaml", path: "runtime", message: "Bad." }]}
     />,
   );
   await waitFor(() => expect(local()).toHaveAttribute("aria-disabled", "true"));

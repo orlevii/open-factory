@@ -7,7 +7,7 @@ import {
   projectsQueryOptions,
   secretsQueryOptions,
 } from "@/features/settings/api";
-import { templatesQueryOptions } from "@/features/templates/api";
+import { profilesQueryOptions } from "@/features/profiles/api";
 import { createQueryClient, shouldRetry } from "./query-client";
 
 const zodError = (() => {
@@ -53,7 +53,7 @@ test.each([
   ["credentials", credentialsQueryOptions, { credentials: [] }],
   ["secrets", secretsQueryOptions, { secrets: [] }],
   ["projects", projectsQueryOptions, { projects: [] }],
-  ["templates", templatesQueryOptions, { templates: [] }],
+  ["templates", profilesQueryOptions, { templates: [] }],
 ])(
   "%s refetch on window focus even inside the 30 s default (no WebSocket event covers them)",
   async (_n, options, body) => {

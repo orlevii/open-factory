@@ -1,4 +1,4 @@
-import type { TemplateIssue } from "@open-factory/shared";
+import type { ProfileIssue } from "@open-factory/shared";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -118,7 +118,7 @@ test("a reserved name made in the file shows the error on its row, literal and s
 });
 
 test("server issues land under their rows: env by name, secrets by index", () => {
-  const issue = (path: string, message: string): TemplateIssue => ({
+  const issue = (path: string, message: string): ProfileIssue => ({
     severity: "error",
     file: "agent.yaml",
     path,

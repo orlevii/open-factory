@@ -11,7 +11,7 @@ import {
   factorySettingsQueryOptions,
   secretsQueryOptions,
 } from "@/features/settings/api";
-import { templatesQueryOptions } from "@/features/templates/api";
+import { profilesQueryOptions } from "@/features/profiles/api";
 import { libraryQueryOptions } from "@/lib/library";
 
 // `$ref_` keeps this page out of the session view's layout: it's a sibling of Usage, not a child.
@@ -38,7 +38,7 @@ export const Route = createFileRoute("/_app/agents/$ref_/config")({
     void qc.prefetchQuery(libraryQueryOptions);
     void qc.prefetchQuery(secretsQueryOptions);
     void qc.prefetchQuery(credentialsQueryOptions);
-    void qc.prefetchQuery(templatesQueryOptions);
+    void qc.prefetchQuery(profilesQueryOptions);
   },
   notFoundComponent: NotFound,
   component: ConfigRoute,

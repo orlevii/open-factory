@@ -10,7 +10,7 @@ import { onRestartFrame, resetRestartLatch } from "@/features/agents/lifecycle";
 import { RestartConfirmHost } from "@/features/agents/restart-confirm";
 import { enqueueStatusFrame, installStatusFrameFlush } from "@/features/agents/status-frames";
 import { onChatChanged } from "@/features/chat/use-chat";
-import { agentConfigQueryOptions, templateConfigQueryOptions } from "@/features/config/api";
+import { agentConfigQueryOptions, profileConfigQueryOptions } from "@/features/config/api";
 import { useInboxNotifier } from "@/features/inbox/notifications";
 import { createOrgToasts } from "@/features/org/org-toasts";
 import { CommandPalette } from "@/features/palette/command-palette";
@@ -149,7 +149,7 @@ function AppLayout() {
           if (m.template) {
             const template = m.template;
             void qc.invalidateQueries({
-              queryKey: templateConfigQueryOptions(template).queryKey,
+              queryKey: profileConfigQueryOptions(template).queryKey,
               exact: true,
             });
             // An agent's may_spawn names templates, and its issues say which are valid: an open agent page refetches

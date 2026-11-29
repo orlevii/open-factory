@@ -7,7 +7,7 @@ import { MANAGE_ORG_HELP } from "@/features/agents/manage-org-help";
 import { credentialsQueryOptions, factorySettingsQueryOptions } from "@/features/settings/api";
 import { clearDraft, clearInlineDrafts, hasDraft, resetDrafts } from "@/features/sheets/drafts";
 import { closeSheet, getSheetState, openSheet, resetSheets } from "@/features/sheets/sheet-store";
-import { templateQueryOptions, templatesQueryOptions } from "@/features/templates/api";
+import { profileQueryOptions, profilesQueryOptions } from "@/features/profiles/api";
 import {
   agentSummary,
   credential,
@@ -51,10 +51,10 @@ afterEach(() => {
 const warm = (qc: QueryClient, template?: string) =>
   Promise.all([
     qc.prefetchQuery(credentialsQueryOptions),
-    qc.prefetchQuery(templatesQueryOptions),
+    qc.prefetchQuery(profilesQueryOptions),
     qc.prefetchQuery(factorySettingsQueryOptions),
     // As the template's own "New agent" button does on intent.
-    template ? qc.prefetchQuery(templateQueryOptions(template)) : undefined,
+    template ? qc.prefetchQuery(profileQueryOptions(template)) : undefined,
   ]);
 
 const field = (name: string) => screen.getByLabelText(name) as HTMLInputElement;

@@ -1,4 +1,4 @@
-import type { TemplateIssue } from "@open-factory/shared";
+import type { ProfileIssue } from "@open-factory/shared";
 import { useQuery } from "@tanstack/react-query";
 import { memo, type ReactNode, useId, useMemo } from "react";
 import { CodeText } from "@/components/code-text";
@@ -63,10 +63,10 @@ export function AgentConfigForm(props: ConfigFormProps) {
 
 /**
  * A template's Configuration form (spec §12.2): where its agents run and their model (nothing is inherited, so unset
- * reads "Claude Code default"), then the same sections as an agent's (env lives in template.yaml), and the warm
+ * reads "Claude Code default"), then the same sections as an agent's (env lives in profile.yaml), and the warm
  * window. The template's own `skills/` folders are its bundled skills (`state.bundledSkills`).
  */
-export function TemplateConfigForm(props: ConfigFormProps) {
+export function ProfileConfigForm(props: ConfigFormProps) {
   return (
     <FormShell {...props}>
       <RuntimeSection />
@@ -101,7 +101,7 @@ const IssuesBlock = memo(function IssuesBlock({
   issues,
   onShowRaw,
 }: {
-  issues: readonly TemplateIssue[];
+  issues: readonly ProfileIssue[];
   onShowRaw?: (at: RawTarget) => void;
 }) {
   const id = useId();

@@ -3,17 +3,17 @@ import { createFileRoute, useLocation, useNavigate } from "@tanstack/react-route
 import { useEffect, useState } from "react";
 import { InlineOutcome } from "@/components/inline-outcome";
 import { PageBody } from "@/components/page-header";
-import { clearedState, deletedTemplateFrom, templatesQueryOptions } from "@/features/templates/api";
-import { TemplateList } from "@/features/templates/template-list";
-import { TemplatesHeader } from "@/features/templates/templates-header";
+import { clearedState, deletedProfileFrom, profilesQueryOptions } from "@/features/profiles/api";
+import { ProfileList } from "@/features/profiles/profile-list";
+import { ProfilesHeader } from "@/features/profiles/profiles-header";
 
-export const Route = createFileRoute("/_app/templates/")({
-  component: TemplatesPage,
+export const Route = createFileRoute("/_app/profiles/")({
+  component: ProfilesPage,
 });
 
-function TemplatesPage() {
-  const { data, isError } = useQuery(templatesQueryOptions);
-  const fromState = useLocation({ select: (l) => deletedTemplateFrom(l.state) });
+function ProfilesPage() {
+  const { data, isError } = useQuery(profilesQueryOptions);
+  const fromState = useLocation({ select: (l) => deletedProfileFrom(l.state) });
   const navigate = useNavigate();
   // Read the one-shot notice, then clear it from the history entry so a reload or Back doesn't
   // repeat it. It is set from an effect so the always-mounted live region announces it.
@@ -22,11 +22,11 @@ function TemplatesPage() {
   useEffect(() => {
     if (!fromState) return;
     setDeleted(fromState);
-    void navigate({ to: "/templates", replace: true, state: clearedState() });
+    void navigate({ to: "/profiles", replace: true, state: clearedState() });
   }, [fromState]);
   return (
     <>
-      <TemplatesHeader />
+      <ProfilesHeader />
       <PageBody>
         <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
           <div role="status" aria-live="polite" className="empty:hidden">
@@ -34,10 +34,10 @@ function TemplatesPage() {
           </div>
           {isError && !data && (
             <p role="alert" className="text-sm text-muted-foreground">
-              Couldn't load templates.
+              Couldn't load profiles.
             </p>
           )}
-          {data && <TemplateList dir={data.dir} templates={data.templates} />}
+          {data && <ProfileList dir={data.dir} profiles={data.profiles} />}
         </div>
       </PageBody>
     </>

@@ -10,7 +10,7 @@ import {
   usersQueryOptions,
 } from "@/features/settings/api";
 import { signInQueryOptions } from "@/features/settings/sign-in/api";
-import { templateQueryOptions, templatesQueryOptions } from "@/features/templates/api";
+import { profileQueryOptions, profilesQueryOptions } from "@/features/profiles/api";
 import { hostQueryOptions } from "@/lib/host";
 import type { ChildSpec, SheetSpec } from "./sheet-store";
 
@@ -49,7 +49,7 @@ export const sheetBodies: { [K in SheetKind]?: Entry } = {
     load: () => import("@/features/agents/new-agent-sheet"),
     // Every list the body reads, together: it suspends on credentials and templates only, the rest fill in.
     prefetch(qc, spec: { template?: string }) {
-      warm(qc, templatesQueryOptions);
+      warm(qc, profilesQueryOptions);
       warm(qc, credentialsQueryOptions);
       warm(qc, projectsQueryOptions);
       warm(qc, secretsQueryOptions);
@@ -58,7 +58,7 @@ export const sheetBodies: { [K in SheetKind]?: Entry } = {
       warm(qc, usersQueryOptions);
       // The inline Add project reads host info: constant, so direct (`warm` would cap its staleTime at 10s).
       void qc.prefetchQuery(hostQueryOptions);
-      if (spec.template) warm(qc, { ...templateQueryOptions(spec.template), retry: false });
+      if (spec.template) warm(qc, { ...profileQueryOptions(spec.template), retry: false });
     },
     title: "New agent",
   },
@@ -89,9 +89,9 @@ export const sheetBodies: { [K in SheetKind]?: Entry } = {
   },
   // Both the top-level sheet and the one stacked over New agent (same kind, told apart by `then`).
   "new-template": {
-    load: () => import("@/features/templates/new-template-form"),
+    load: () => import("@/features/profiles/new-profile-form"),
     prefetch(qc) {
-      warm(qc, templatesQueryOptions);
+      warm(qc, profilesQueryOptions);
     },
     title: "New template",
   },

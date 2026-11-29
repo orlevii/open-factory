@@ -13,29 +13,29 @@ vi.mock("@/lib/ws", () => ({
   connectWs: () => ({ close() {}, status: () => "open", send: () => true }),
 }));
 
-/** A valid template opens on Configuration (I2 §12.5): these tests are about the file tabs, so open template.yaml. */
-async function openTemplate(path = "/templates/lead") {
+/** A valid profile opens on Configuration (I2 §12.5): these tests are about the file tabs, so open profile.yaml. */
+async function openProfile(path = "/profiles/lead") {
   const utils = renderApp(path, alice);
-  await userEvent.click(await screen.findByRole("tab", { name: /template\.yaml/ }));
+  await userEvent.click(await screen.findByRole("tab", { name: /profile\.yaml/ }));
   return utils;
 }
 
 test("a failed editor chunk leaves the files editable as text, jumps included", async () => {
   mockApi({
-    "POST /api/templates/lead/validate": () =>
+    "POST /api/profiles/lead/validate": () =>
       json({
         issues: [{ severity: "error", file: "settings.json", message: "JSON: bad", line: 2 }],
       }),
-    "GET /api/templates/lead": () =>
+    "GET /api/profiles/lead": () =>
       json({
-        template: {
+        profile: {
           name: "lead",
-          path: "/h/of/templates/lead",
+          path: "/h/of/profiles/lead",
           issues: [{ severity: "error", file: "settings.json", message: "JSON: bad", line: 2 }],
           agents: [],
           avatar: { version: null, tooLarge: false },
           files: [
-            { file: "template.yaml", content: "name: lead\n", hash: "h1" },
+            { file: "profile.yaml", content: "name: lead\n", hash: "h1" },
             { file: "AGENTS.md", content: "# Lead\n", hash: "h2" },
             { file: "settings.json", content: '{\n  "a": 1\n}\n', hash: "h3" },
             { file: "mcp.json", content: null, hash: null },
@@ -43,16 +43,16 @@ test("a failed editor chunk leaves the files editable as text, jumps included", 
         },
       }),
   });
-  await openTemplate();
+  await openProfile();
   // The stand-in is named by the tab's label, as the editor would be.
   const el = await waitFor(() => {
-    const t = screen.getByRole("textbox", { name: "template.yaml" });
-    expect(t).toHaveAttribute("aria-labelledby", "tab-label-template.yaml");
+    const t = screen.getByRole("textbox", { name: "profile.yaml" });
+    expect(t).toHaveAttribute("aria-labelledby", "tab-label-profile.yaml");
     return t as HTMLTextAreaElement;
   });
   await userEvent.type(el, "x");
   expect(el).toHaveValue("name: lead\nx");
-  expect(screen.getByRole("tab", { name: /template\.yaml.*\(unsaved\)/ })).toBeInTheDocument();
+  expect(screen.getByRole("tab", { name: /profile\.yaml.*\(unsaved\)/ })).toBeInTheDocument();
 
   await userEvent.click(screen.getByRole("button", { name: /settings\.json.*JSON: bad/ }));
   const settings = await waitFor(() => {

@@ -19,7 +19,7 @@ function setup(over: Partial<Props> = {}) {
     labelledBy: "tab-yaml",
     describedBy: "desc-yaml",
     language: "yaml",
-    fileKey: "t1/template.yaml",
+    fileKey: "t1/profile.yaml",
     states,
     diagnostics: [],
     ...over,

@@ -3,7 +3,7 @@ import {
   AGENT_CONFIG_FILES,
   type AgentConfigFile,
   type AgentSummary,
-  type TemplateIssue,
+  type ProfileIssue,
 } from "@open-factory/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBlocker } from "@tanstack/react-router";
@@ -161,9 +161,9 @@ function AgentConfigEditor({ agent }: { agent: AgentSummary }) {
   );
   // Per file and stable across keystrokes, so a raw tab's diagnostics memo holds while another file is typed in.
   const fileIssues = useMemo(() => {
-    const by = Object.fromEntries(AGENT_CONFIG_FILES.map((f) => [f, [] as TemplateIssue[]]));
+    const by = Object.fromEntries(AGENT_CONFIG_FILES.map((f) => [f, [] as ProfileIssue[]]));
     for (const i of state.issues) by[i.file]?.push(i);
-    return by as Record<AgentConfigFile, TemplateIssue[]>;
+    return by as Record<AgentConfigFile, ProfileIssue[]>;
   }, [state.issues]);
 
   useBlocker({

@@ -2,10 +2,10 @@ import type { EditorState } from "@codemirror/state";
 import {
   ApiError,
   CONFIG_FILES,
-  TEMPLATE_FILES,
-  type TemplateDetail,
-  type TemplateFile,
-  type TemplateIssue,
+  PROFILE_FILES,
+  type ProfileDetail,
+  type ProfileFile,
+  type ProfileIssue,
 } from "@open-factory/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useBlocker, useNavigate } from "@tanstack/react-router";
@@ -35,18 +35,18 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { templateConfigQueryOptions } from "@/features/config/api";
-import { CONFIG_PAGE_COPY, TEMPLATE_TAB_COPY } from "@/features/config/messages";
+import { profileConfigQueryOptions } from "@/features/config/api";
+import { CONFIG_PAGE_COPY, PROFILE_TAB_COPY } from "@/features/config/messages";
 import { PageFooter } from "@/features/config/page-footer";
 import { factorySettingsQueryOptions } from "@/features/settings/api";
 import { sheetIntent } from "@/features/sheets/sheet-bodies";
 import { openSheet } from "@/features/sheets/sheet-store";
 import {
   deletedState,
-  deleteTemplate,
-  saveTemplateFile,
-  templateQueryOptions,
-  validateTemplateFile,
+  deleteProfile,
+  writeProfileFile,
+  profileQueryOptions,
+  validateProfileFile,
 } from "./api";
 import type { CodeEditorHandle } from "@/components/code-editor/code-editor";
 import type { Diag, Lang } from "@/components/code-editor/code-editor-setup";
@@ -57,12 +57,12 @@ import {
   isEditorSettled,
 } from "@/components/code-editor/code-surface";
 import { IssueIcon, IssueList, sortIssues } from "@/components/code-editor/issue-list";
-import { TemplateConfigTab } from "./template-config-tab";
-import { useTemplateConfigDraft } from "./use-template-config-draft";
+import { ProfileConfigTab } from "./profile-config-tab";
+import { useProfileConfigDraft } from "./use-profile-config-draft";
 
 /** The Configuration tab, then one tab per file. */
-type Tab = "config" | TemplateFile;
-const isConfigFile = (f: TemplateFile) => (CONFIG_FILES as readonly string[]).includes(f);
+type Tab = "config" | ProfileFile;
+const isConfigFile = (f: ProfileFile) => (CONFIG_FILES as readonly string[]).includes(f);
 
 type FileState = {
   content: string;
@@ -77,15 +77,15 @@ type Outcome =
   | { tone: "success" | "error"; text: string }
   | { tone: "pending"; text: string; kind: "checking" | "saving" | "reloading" };
 
-const OPTIONAL_SEED: Partial<Record<TemplateFile, string>> = {
+const OPTIONAL_SEED: Partial<Record<ProfileFile, string>> = {
   "settings.json": "{}\n",
   "mcp.json": '{\n  "mcpServers": {}\n}\n',
 };
-const isOptional = (f: TemplateFile) => f in OPTIONAL_SEED;
+const isOptional = (f: ProfileFile) => f in OPTIONAL_SEED;
 
-const initial = (t: TemplateDetail): Record<TemplateFile, FileState> =>
+const initial = (t: ProfileDetail): Record<ProfileFile, FileState> =>
   Object.fromEntries(
-    TEMPLATE_FILES.map((f) => {
+    PROFILE_FILES.map((f) => {
       const s = t.files.find((x) => x.file === f);
       const content = s?.content ?? "";
       return [
@@ -98,17 +98,17 @@ const initial = (t: TemplateDetail): Record<TemplateFile, FileState> =>
         },
       ];
     }),
-  ) as Record<TemplateFile, FileState>;
+  ) as Record<ProfileFile, FileState>;
 
 const isDirty = (s: FileState) => s.started && (s.content !== s.saved || s.baseHash === null);
 
 /** A save or reload in flight blocks another; a blur validate never does (Save supersedes it). */
 const isBusy = (o?: Outcome) => o?.tone === "pending" && o.kind !== "checking";
 
-const goneMessage = "This template no longer exists on disk.";
+const goneMessage = "This profile no longer exists on disk.";
 
-const LANGUAGE: Record<TemplateFile, Lang> = {
-  "template.yaml": "yaml",
+const LANGUAGE: Record<ProfileFile, Lang> = {
+  "profile.yaml": "yaml",
   "AGENTS.md": "markdown",
   "settings.json": "json",
   "mcp.json": "json",
@@ -118,38 +118,38 @@ const LANGUAGE: Record<TemplateFile, Lang> = {
 type Carry = { anchor: number; head: number; scrollTop: number; focus: boolean };
 
 /** The tab's file name alone (without "(unsaved)"): the editor's accessible name. */
-const labelId = (f: TemplateFile) => `tab-label-${f}`;
-const focusEditor = (f: TemplateFile) => document.getElementById(`editor-${f}`)?.focus();
+const labelId = (f: ProfileFile) => `tab-label-${f}`;
+const focusEditor = (f: ProfileFile) => document.getElementById(`editor-${f}`)?.focus();
 
-export function TemplateEditor({ template }: { template: TemplateDetail }) {
-  const name = template.name;
+export function ProfileEditor({ profile }: { profile: ProfileDetail }) {
+  const name = profile.name;
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const [files, setFiles] = useState(() => initial(template));
-  const [issues, setIssues] = useState<TemplateIssue[]>(template.issues);
-  // Configuration first when the template is valid; a broken one opens on template.yaml, the way to fix it.
+  const [files, setFiles] = useState(() => initial(profile));
+  const [issues, setIssues] = useState<ProfileIssue[]>(profile.issues);
+  // Configuration first when the profile is valid; a broken one opens on profile.yaml, the way to fix it.
   const [tab, setTab] = useState<Tab>(() =>
-    template.issues.some((i) => i.severity === "error") ? "template.yaml" : "config",
+    profile.issues.some((i) => i.severity === "error") ? "profile.yaml" : "config",
   );
   // The Configuration tab's data and draft live here (H4), so the locks below are derived in render.
-  const configQ = useQuery(templateConfigQueryOptions(name));
+  const configQ = useQuery(profileConfigQueryOptions(name));
   const cfg = configQ.data;
-  const d = useTemplateConfigDraft(name, cfg);
+  const d = useProfileConfigDraft(name, cfg);
   const [mdView, setMdView] = useState<"write" | "preview">("write");
-  const [outcomes, setOutcomes] = useState<Partial<Record<TemplateFile, Outcome>>>({});
+  const [outcomes, setOutcomes] = useState<Partial<Record<ProfileFile, Outcome>>>({});
   const [gone, setGone] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [jumpN, setJumpN] = useState(0);
   // The live factory default, for the warm_window_minutes hint (Settings → Factory changes it).
   const warmDefault = useQuery(factorySettingsQueryOptions).data?.warmWindowMinutes;
-  const refs = useRef<Partial<Record<TemplateFile, HTMLTextAreaElement | null>>>({});
-  const editors = useRef<Partial<Record<TemplateFile, CodeEditorHandle | null>>>({});
+  const refs = useRef<Partial<Record<ProfileFile, HTMLTextAreaElement | null>>>({});
+  const editors = useRef<Partial<Record<ProfileFile, CodeEditorHandle | null>>>({});
   // Each file's EditorState (doc, selection, undo history), so a remounted tab gets it back.
   // Keyed `${name}:${file}`; dropped with this component.
   const states = useState(() => new Map<string, EditorState>())[0];
-  const carried = useRef<Partial<Record<TemplateFile, Carry>>>({});
+  const carried = useRef<Partial<Record<ProfileFile, Carry>>>({});
   // The last content each file was validated or saved as, so blur only asks when it changed.
-  const checked = useRef<Partial<Record<TemplateFile, string>>>({});
+  const checked = useRef<Partial<Record<ProfileFile, string>>>({});
   // Responses replace the whole issue list; only the newest request may do so.
   const seq = useRef(0);
   const leaving = useRef(false);
@@ -160,7 +160,7 @@ export function TemplateEditor({ template }: { template: TemplateDetail }) {
   // R2, one draft per file: a dirty config file locks the form, and a dirty form locks the config files.
   const lockedBy = CONFIG_FILES.find((f) => isDirty(files[f]));
   const formDirty = d.state.dirty.size > 0;
-  const dirty = TEMPLATE_FILES.some((f) => isDirty(files[f])) || formDirty;
+  const dirty = PROFILE_FILES.some((f) => isDirty(files[f])) || formDirty;
   useBlocker({
     shouldBlockFn: () => {
       if (leaving.current || !dirty) return false;
@@ -169,13 +169,13 @@ export function TemplateEditor({ template }: { template: TemplateDetail }) {
     enableBeforeUnload: () => dirty && !leaving.current,
   });
 
-  const edit = (f: TemplateFile, content: string) => {
+  const edit = (f: ProfileFile, content: string) => {
     patch(f, { content });
     setOutcomes((all) => (all[f]?.tone === "success" ? { ...all, [f]: undefined } : all));
   };
-  const patch = (f: TemplateFile, p: Partial<FileState>) =>
+  const patch = (f: ProfileFile, p: Partial<FileState>) =>
     setFiles((s) => ({ ...s, [f]: { ...s[f], ...p } }));
-  const setOutcome = (f: TemplateFile, o?: Outcome) => setOutcomes((s) => ({ ...s, [f]: o }));
+  const setOutcome = (f: ProfileFile, o?: Outcome) => setOutcomes((s) => ({ ...s, [f]: o }));
   // Each outcome's key for the footer's line, so the same text set again is announced again.
   const outcomeKeys = useRef(new WeakMap<Outcome, number>());
   const outcomeSeq = useRef(0);
@@ -197,7 +197,7 @@ export function TemplateEditor({ template }: { template: TemplateDetail }) {
   // A jump to another tab can only land once that tab's editor (or its textarea fallback) has
   // mounted, which is after this component's own commit. So the request waits in a ref and is
   // served as soon as either is attached (or immediately, if it already is).
-  const wanted = useRef<{ file: TemplateFile; line: number }>(undefined);
+  const wanted = useRef<{ file: ProfileFile; line: number }>(undefined);
   function serveJump() {
     const j = wanted.current;
     if (!j) return;
@@ -216,9 +216,9 @@ export function TemplateEditor({ template }: { template: TemplateDetail }) {
   // detach and re-attach the textarea (and serve the jump) on every keystroke. serveJump reads
   // only refs, so the first render's copy stays correct.
   const attachers = useState(
-    () => new Map<TemplateFile, (el: HTMLTextAreaElement | null) => void>(),
+    () => new Map<ProfileFile, (el: HTMLTextAreaElement | null) => void>(),
   )[0];
-  const attach = (f: TemplateFile) => {
+  const attach = (f: ProfileFile) => {
     let cb = attachers.get(f);
     if (!cb) {
       cb = (el) => {
@@ -243,9 +243,9 @@ export function TemplateEditor({ template }: { template: TemplateDetail }) {
   };
   // The same for the editor: it serves a waiting jump, else takes over from the fallback.
   const editorAttachers = useState(
-    () => new Map<TemplateFile, (h: CodeEditorHandle | null) => void>(),
+    () => new Map<ProfileFile, (h: CodeEditorHandle | null) => void>(),
   )[0];
-  const attachEditor = (f: TemplateFile) => {
+  const attachEditor = (f: ProfileFile) => {
     let cb = editorAttachers.get(f);
     if (!cb) {
       cb = (h) => {
@@ -267,9 +267,9 @@ export function TemplateEditor({ template }: { template: TemplateDetail }) {
 
   // Stable (setters and a ref only), so the memoized issues block skips keystroke renders.
   const refetchConfig = useCallback(() => void configQ.refetch(), [configQ.refetch]);
-  const jumpTo = useCallback((file: TemplateIssue["file"], line: number) => {
-    if (!(TEMPLATE_FILES as readonly string[]).includes(file)) return;
-    const f = file as TemplateFile;
+  const jumpTo = useCallback((file: ProfileIssue["file"], line: number) => {
+    if (!(PROFILE_FILES as readonly string[]).includes(file)) return;
+    const f = file as ProfileFile;
     setTab(f);
     if (f === "AGENTS.md") setMdView("write");
     wanted.current = { file: f, line };
@@ -279,7 +279,7 @@ export function TemplateEditor({ template }: { template: TemplateDetail }) {
   // A Configuration save or reload rewrote the config files: their (clean) tabs read them again, history and all.
   // Only files whose hash moved are replaced; an unchanged one keeps its text, undo history and outcome.
   const onFilesChanged = useCallback(async () => {
-    const fresh = await qc.fetchQuery({ ...templateQueryOptions(name), staleTime: 0 });
+    const fresh = await qc.fetchQuery({ ...profileQueryOptions(name), staleTime: 0 });
     const next = initial(fresh);
     const now = latestFiles.current;
     const moved = CONFIG_FILES.filter(
@@ -305,28 +305,28 @@ export function TemplateEditor({ template }: { template: TemplateDetail }) {
     setIssues(fresh.issues);
   }, [qc, name, states]);
 
-  function failed(f: TemplateFile, e: unknown, fallback: string) {
+  function failed(f: ProfileFile, e: unknown, fallback: string) {
     if (e instanceof ApiError && e.status === 404) return setGone(true);
     setOutcome(f, { tone: "error", text: e instanceof ApiError ? e.message : fallback });
   }
 
   /** A superseded validate must not leave its "Checking…" line behind (a save or reload may
    *  have replaced it with its own outcome, which stays). */
-  function clearChecking(f: TemplateFile) {
+  function clearChecking(f: ProfileFile) {
     setOutcomes((all) => {
       const o = all[f];
       return o?.tone === "pending" && o.kind === "checking" ? { ...all, [f]: undefined } : all;
     });
   }
 
-  async function validate(f: TemplateFile) {
+  async function validate(f: ProfileFile) {
     const s = files[f];
     if (!s.started || checked.current[f] === s.content) return;
     checked.current[f] = s.content;
     const mine = ++seq.current;
     setOutcome(f, { tone: "pending", text: "Checking…", kind: "checking" });
     try {
-      const next = await validateTemplateFile(name, f, s.content);
+      const next = await validateProfileFile(name, f, s.content);
       if (mine !== seq.current) return clearChecking(f);
       setIssues(next);
       setOutcome(f, undefined);
@@ -340,7 +340,7 @@ export function TemplateEditor({ template }: { template: TemplateDetail }) {
     }
   }
 
-  function discard(f: TemplateFile) {
+  function discard(f: ProfileFile) {
     const s = files[f];
     if (!isDirty(s)) return;
     setOutcome(f, undefined);
@@ -354,14 +354,14 @@ export function TemplateEditor({ template }: { template: TemplateDetail }) {
     focusEditor(f);
   }
 
-  async function save(f: TemplateFile, baseHash = files[f].baseHash) {
+  async function save(f: ProfileFile, baseHash = files[f].baseHash) {
     const s = files[f];
     if (!isDirty(s) || isBusy(outcomes[f])) return;
     const mine = ++seq.current;
     patch(f, { conflict: undefined });
     setOutcome(f, { tone: "pending", text: "Saving…", kind: "saving" });
     try {
-      const r = await saveTemplateFile(name, f, s.content, baseHash);
+      const r = await writeProfileFile(name, f, s.content, baseHash);
       checked.current[f] = s.content;
       // The content may have been edited while the request was in flight.
       setFiles((all) => ({ ...all, [f]: { ...all[f], saved: s.content, baseHash: r.hash } }));
@@ -369,18 +369,18 @@ export function TemplateEditor({ template }: { template: TemplateDetail }) {
       setOutcome(f, {
         tone: "success",
         text: r.issues.some((i) => i.severity === "error")
-          ? "Saved. Fix the errors before creating agents from this template."
+          ? "Saved. Fix the errors before creating agents from this profile."
           : "Saved.",
       });
       // Overwrite removes the conflict block that held focus.
       if (baseHash !== s.baseHash) focusEditor(f);
       // The header (display name, runtime, description) and the list read the saved config;
       // the editor itself was seeded once and keeps its own state.
-      void qc.invalidateQueries({ queryKey: ["templates"] });
+      void qc.invalidateQueries({ queryKey: ["profiles"] });
       // The form reads these files: it reloads silently (it is clean, since this tab was editable).
       if (isConfigFile(f))
         void qc.invalidateQueries({
-          queryKey: templateConfigQueryOptions(name).queryKey,
+          queryKey: profileConfigQueryOptions(name).queryKey,
           exact: true,
         });
     } catch (e) {
@@ -392,10 +392,10 @@ export function TemplateEditor({ template }: { template: TemplateDetail }) {
     }
   }
 
-  async function reload(f: TemplateFile) {
+  async function reload(f: ProfileFile) {
     setOutcome(f, { tone: "pending", text: "Reloading…", kind: "reloading" });
     try {
-      const fresh = await qc.fetchQuery({ ...templateQueryOptions(name), staleTime: 0 });
+      const fresh = await qc.fetchQuery({ ...profileQueryOptions(name), staleTime: 0 });
       const s = initial(fresh)[f];
       // The disk's version starts the file over: no undo back into the discarded edits.
       states.delete(`${name}:${f}`);
@@ -415,14 +415,14 @@ export function TemplateEditor({ template }: { template: TemplateDetail }) {
   const { errorCount, filesWithErrors, issuesByFile, diagsByFile } = useMemo(() => {
     const errors = issues.filter((i) => i.severity === "error");
     const issuesByFile = new Map(
-      TEMPLATE_FILES.map((f) => [f, sortIssues(issues.filter((i) => i.file === f))]),
+      PROFILE_FILES.map((f) => [f, sortIssues(issues.filter((i) => i.file === f))]),
     );
     return {
       errorCount: errors.length,
       filesWithErrors: new Set(errors.map((i) => i.file)),
       issuesByFile,
       diagsByFile: new Map(
-        TEMPLATE_FILES.map((f): [TemplateFile, Diag[]] => [
+        PROFILE_FILES.map((f): [ProfileFile, Diag[]] => [
           f,
           (issuesByFile.get(f) ?? []).flatMap((i) =>
             i.line === undefined
@@ -438,7 +438,7 @@ export function TemplateEditor({ template }: { template: TemplateDetail }) {
     return (
       <>
         <PageHeader
-          title={template.config?.displayName ?? name}
+          title={profile.config?.displayName ?? name}
           titleFromData
           meta={<HeaderName value={name} />}
         />
@@ -449,7 +449,7 @@ export function TemplateEditor({ template }: { template: TemplateDetail }) {
             </p>
             <div>
               <Button asChild>
-                <Link to="/templates">Back to templates</Link>
+                <Link to="/profiles">Back to profiles</Link>
               </Button>
             </div>
           </div>
@@ -460,8 +460,8 @@ export function TemplateEditor({ template }: { template: TemplateDetail }) {
 
   return (
     <>
-      <TemplateHeader
-        template={template}
+      <ProfileHeader
+        profile={profile}
         errorCount={errorCount}
         headingId={headingId}
         onDelete={setConfirmOpen}
@@ -495,7 +495,7 @@ export function TemplateEditor({ template }: { template: TemplateDetail }) {
                 value="config"
                 className="h-full flex-none rounded-none px-2 text-[0.8125rem] font-normal text-muted-foreground data-[state=active]:text-foreground group-data-horizontal/tabs:after:bottom-0"
               >
-                {TEMPLATE_TAB_COPY.tab}
+                {PROFILE_TAB_COPY.tab}
                 {formDirty && (
                   <>
                     <span aria-hidden="true" className="size-1.5 rounded-full bg-foreground" />
@@ -505,7 +505,7 @@ export function TemplateEditor({ template }: { template: TemplateDetail }) {
               </TabsTrigger>
               {/* The form's label is Geist; the file tabs are filenames, mono. A 1px rule sets them apart. */}
               <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 self-center bg-border" />
-              {TEMPLATE_FILES.map((f) => (
+              {PROFILE_FILES.map((f) => (
                 <TabsTrigger
                   key={f}
                   value={f}
@@ -530,7 +530,7 @@ export function TemplateEditor({ template }: { template: TemplateDetail }) {
             {/* Always mounted, hidden while a file tab shows (as on the agent page): an open MCP editor, a 400's issues
                 and the outcome line survive a visit to mcp.json. */}
             <TabsContent value="config" forceMount hidden={tab !== "config"} className="min-w-0">
-              <TemplateConfigTab
+              <ProfileConfigTab
                 data={cfg}
                 loadError={configQ.isError}
                 onRetry={refetchConfig}
@@ -540,14 +540,14 @@ export function TemplateEditor({ template }: { template: TemplateDetail }) {
                 onFilesChanged={onFilesChanged}
               />
             </TabsContent>
-            {TEMPLATE_FILES.map((f) => {
+            {PROFILE_FILES.map((f) => {
               const s = files[f];
               const mine = issuesByFile.get(f) ?? [];
               const outcome = outcomes[f];
               const busy = isBusy(outcome);
               const canSave = isDirty(s) && !busy;
               const save$ = () => void save(f);
-              const warmHint = f === "template.yaml" && s.started && warmDefault !== undefined;
+              const warmHint = f === "profile.yaml" && s.started && warmDefault !== undefined;
               // The form holds a draft of this file: read-only until it is saved or discarded (R2).
               const locked = formDirty && isConfigFile(f);
               const surface = {
@@ -570,7 +570,7 @@ export function TemplateEditor({ template }: { template: TemplateDetail }) {
                 >
                   {locked && (
                     <p className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground">
-                      {TEMPLATE_TAB_COPY.formHasEdits}
+                      {PROFILE_TAB_COPY.formHasEdits}
                     </p>
                   )}
                   {!s.started ? (
@@ -673,24 +673,24 @@ export function TemplateEditor({ template }: { template: TemplateDetail }) {
       <ConfirmDialog
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
-        title={`Delete template ${name}?`}
+        title={`Delete profile ${name}?`}
         body={
           <>
-            This deletes the folder <span className="font-mono">{template.path}</span>.
+            This deletes the folder <span className="font-mono">{profile.path}</span>.
           </>
         }
         confirmLabel={`Delete ${name}`}
         pendingLabel="Deleting…"
         onConfirm={async () => {
           try {
-            await deleteTemplate(name);
+            await deleteProfile(name);
           } catch (e) {
             // Already gone: the goal is met.
             if (!(e instanceof ApiError && e.status === 404)) throw e;
           }
           leaving.current = true;
-          qc.removeQueries({ queryKey: ["templates", name] });
-          await navigate({ to: "/templates", state: deletedState(name) });
+          qc.removeQueries({ queryKey: ["profiles", name] });
+          await navigate({ to: "/profiles", state: deletedState(name) });
         }}
       />
     </>
@@ -716,28 +716,28 @@ function keepInPlace(el: HTMLElement | null, by: number) {
   window.scrollBy(0, by);
 }
 
-type SurfaceProps = Omit<CodeSurfaceProps, "id" | "label" | "language"> & { file: TemplateFile };
+type SurfaceProps = Omit<CodeSurfaceProps, "id" | "label" | "language"> & { file: ProfileFile };
 
-/** One template file in the shared code surface, named and typed by its file. */
+/** One profile file in the shared code surface, named and typed by its file. */
 function FileSurface({ file, ...p }: SurfaceProps) {
   return <CodeSurface {...p} id={`editor-${file}`} label={file} language={LANGUAGE[file]} />;
 }
 
 /** The page header and the config line under it. Memoized: neither reads the files being edited,
  *  so typing doesn't re-render them. */
-const TemplateHeader = memo(function TemplateHeader({
-  template,
+const ProfileHeader = memo(function ProfileHeader({
+  profile,
   errorCount,
   headingId,
   onDelete,
 }: {
-  template: TemplateDetail;
+  profile: ProfileDetail;
   errorCount: number;
   headingId: string;
   onDelete: (open: boolean) => void;
 }) {
-  const name = template.name;
-  // Preloads New agent (chunk and data, the template detail included) on intent.
+  const name = profile.name;
+  // Preloads New agent (chunk and data, the profile detail included) on intent.
   const createIntent = useMemo(
     () => sheetIntent("new-agent", { kind: "new-agent", template: name }),
     [name],
@@ -745,7 +745,7 @@ const TemplateHeader = memo(function TemplateHeader({
   return (
     <>
       <PageHeader
-        title={template.config?.displayName ?? name}
+        title={profile.config?.displayName ?? name}
         titleFromData
         meta={<HeaderName value={name} />}
         actions={
@@ -791,20 +791,20 @@ const TemplateHeader = memo(function TemplateHeader({
                   <span className="max-md:sr-only">Delete…</span>
                 </Button>
               </TooltipTrigger>
-              <TooltipContent>Delete template</TooltipContent>
+              <TooltipContent>Delete profile</TooltipContent>
             </Tooltip>
           </>
         }
       />
       <div className="flex min-h-8 flex-wrap items-center gap-x-2 border-b px-4 py-1 text-[0.8125rem] text-muted-foreground md:px-6">
-        {template.config && (
-          <span>{template.config.runtime === "docker" ? "Docker" : "Local"}</span>
+        {profile.config && (
+          <span>{profile.config.runtime === "docker" ? "Docker" : "Local"}</span>
         )}
-        {template.config && <span aria-hidden="true">·</span>}
+        {profile.config && <span aria-hidden="true">·</span>}
         <span className="flex min-w-0 max-w-full font-mono">
-          <MiddleTruncate text={template.path} />
+          <MiddleTruncate text={profile.path} />
         </span>
-        {template.avatar.tooLarge && (
+        {profile.avatar.tooLarge && (
           <>
             <span aria-hidden="true">·</span>
             <span className="flex items-center gap-1.5">
@@ -818,17 +818,17 @@ const TemplateHeader = memo(function TemplateHeader({
   );
 });
 
-/** The template-wide issue list. Memoized like the header: it changes on a validate or save. */
+/** The profile-wide issue list. Memoized like the header: it changes on a validate or save. */
 const IssuesBlock = memo(function IssuesBlock({
   issues,
   errorCount,
   headingId,
   onJump,
 }: {
-  issues: TemplateIssue[];
+  issues: ProfileIssue[];
   errorCount: number;
   headingId: string;
-  onJump: (file: TemplateIssue["file"], line: number) => void;
+  onJump: (file: ProfileIssue["file"], line: number) => void;
 }) {
   return (
     <section
@@ -836,7 +836,7 @@ const IssuesBlock = memo(function IssuesBlock({
       className="grid gap-2 rounded-lg border border-border bg-card p-3"
     >
       <h2 id={headingId} className="text-[0.8125rem] font-medium">
-        {errorCount > 0 ? "This template can't be used until the errors are fixed." : "Warnings"}
+        {errorCount > 0 ? "This profile can't be used until the errors are fixed." : "Warnings"}
       </h2>
       <IssueList issues={issues} onJump={onJump} />
     </section>
@@ -863,25 +863,25 @@ function TabSelect({
   tab: Tab;
   onTab(t: Tab): void;
   formDirty: boolean;
-  isDirty(f: TemplateFile): boolean;
-  hasErrors(f: TemplateFile): boolean;
+  isDirty(f: ProfileFile): boolean;
+  hasErrors(f: ProfileFile): boolean;
 }) {
   const marks = (dirty: boolean, errors: boolean) =>
-    [errors && TEMPLATE_TAB_COPY.hasErrors, dirty && TEMPLATE_TAB_COPY.unsaved]
+    [errors && PROFILE_TAB_COPY.hasErrors, dirty && PROFILE_TAB_COPY.unsaved]
       .filter(Boolean)
       .join(", ");
   const label = (name: string, m: string) => (m ? `${name} (${m})` : name);
   return (
     <div className="@min-[40rem]:hidden">
       <Select value={tab} onValueChange={(v) => onTab(v as Tab)}>
-        <SelectTrigger aria-label={TEMPLATE_TAB_COPY.tabPicker} className="w-full">
+        <SelectTrigger aria-label={PROFILE_TAB_COPY.tabPicker} className="w-full">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="config">
-            {label(TEMPLATE_TAB_COPY.tab, marks(formDirty, false))}
+            {label(PROFILE_TAB_COPY.tab, marks(formDirty, false))}
           </SelectItem>
-          {TEMPLATE_FILES.map((f) => (
+          {PROFILE_FILES.map((f) => (
             <SelectItem key={f} value={f} className="font-mono">
               {label(f, marks(isDirty(f), hasErrors(f)))}
             </SelectItem>

@@ -1,4 +1,4 @@
-import type { TemplateConfig, TemplateIssue } from "@open-factory/shared";
+import type { TemplateConfig, ProfileIssue } from "@open-factory/shared";
 import { Link } from "@tanstack/react-router";
 import { Plus, TriangleAlert } from "lucide-react";
 import { type FocusEvent, type ReactNode, useEffect, useRef, useState } from "react";
@@ -166,7 +166,7 @@ export function TemplateSummary({
   secretForm,
 }: {
   config: TemplateConfig;
-  issues: TemplateIssue[];
+  issues: ProfileIssue[];
   missingSecrets: string[];
   /** The inline Add secret: each missing secret opens it with its name; `secretForm` is the open form. */
   addSecret?: InlineAdd;

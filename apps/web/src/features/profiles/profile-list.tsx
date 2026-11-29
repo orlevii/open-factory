@@ -1,9 +1,9 @@
-import { isReservedTemplateName, type templateSummarySchema } from "@open-factory/shared";
+import { isReservedProfileName, type profileSummarySchema } from "@open-factory/shared";
 import { Link } from "@tanstack/react-router";
 import { CircleAlert, TriangleAlert } from "lucide-react";
 import type { z } from "zod";
 
-type Summary = z.infer<typeof templateSummarySchema>;
+type Summary = z.infer<typeof profileSummarySchema>;
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -28,7 +28,7 @@ function ValidationState({ errors, warnings }: { errors: number; warnings: numbe
   );
 }
 
-/** A folder made on disk with a name the web's static routes take (`new`): `/templates/<name>` opens
+/** A folder made on disk with a name the web's static routes take (`new`): `/profiles/<name>` opens
  *  that page instead, so the row isn't a link and says what to do. */
 function ReservedRow({ name }: { name: string }) {
   return (
@@ -42,24 +42,24 @@ function ReservedRow({ name }: { name: string }) {
   );
 }
 
-export function TemplateList({ dir, templates }: { dir: string; templates: Summary[] }) {
-  if (templates.length === 0) {
+export function ProfileList({ dir, profiles }: { dir: string; profiles: Summary[] }) {
+  if (profiles.length === 0) {
     return (
       <p className="text-sm text-muted-foreground">
-        No templates yet. Create one, or add a folder under{" "}
+        No profiles yet. Create one, or add a folder under{" "}
         <code className="font-mono text-[0.8125rem]">{dir.endsWith("/") ? dir : `${dir}/`}</code>.
       </p>
     );
   }
   return (
     <ul className="@container divide-y divide-border border-y border-border">
-      {templates.map((t) => (
+      {profiles.map((t) => (
         <li key={t.name}>
-          {isReservedTemplateName(t.name) ? (
+          {isReservedProfileName(t.name) ? (
             <ReservedRow name={t.name} />
           ) : (
             <Link
-              to="/templates/$name"
+              to="/profiles/$name"
               params={{ name: t.name }}
               className="of-row flex min-h-11 flex-wrap items-center gap-x-4 gap-y-0.5 px-2 py-2 text-sm @min-[60rem]:flex-nowrap @min-[60rem]:py-0"
             >

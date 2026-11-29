@@ -64,8 +64,11 @@ test("mid-turn crash: errored + attempting (queued), one notice-led attempt, suc
   expect(h.rt.live().status).toBe("idle");
   expect(h.rt.live().errorKind).toBeUndefined();
   expect(p.sent[0]?.[0]).toMatchObject({ kind: "system" });
-  // Task 15b: the cut turn's one nudge replaces the crash notice (nothing else was lost).
-  expect(p.sent[0]?.map((m) => m.body)).toEqual([TURN_CUT_OFF]);
+  // Task 15b: the cut turn's one nudge leads; the crash notice follows with only the exit cause.
+  expect(p.sent[0]?.map((m) => m.body)).toEqual([
+    TURN_CUT_OFF,
+    "Your previous process stopped unexpectedly (exit code 137).",
+  ]);
   expect(await row()).toEqual({
     status: "hibernated",
     last_error: null,
@@ -340,7 +343,7 @@ test("a signal exit: lastError and the notice both name the signal", async () =>
   await h.makeRuntime();
   await idle();
   const p = h.driver.last;
-  // A live task keeps the crash notice (mid-turn with nothing lost, turn_cut_off alone is sent).
+  // An idle crash with a live task: the crash notice names the signal and the task.
   p.emit(ev.background([{ taskId: "t1", description: "pnpm test" }]), {
     type: "exited",
     code: null,
@@ -352,6 +355,26 @@ test("a signal exit: lastError and the notice both name the signal", async () =>
   await h.rt.settled();
   expect(h.rt.live().lastError).toBe("Exited unexpectedly (SIGKILL)");
   expect(h.driver.last.sent[0]?.[0]?.body).toContain("(signal SIGKILL).");
+});
+
+test("a crash mid-turn with lost tasks: turn_cut_off, then the crash notice naming the signal and the task, no repeat of the nudge", async () => {
+  await h.makeRuntime();
+  await idle();
+  const p = h.driver.last;
+  p.emit(ev.background([{ taskId: "t1", description: "pnpm test" }]), ev.turn(), {
+    type: "exited",
+    code: null,
+    signal: "SIGKILL",
+    stderrTail: "",
+    expected: false,
+  });
+  p.events.end();
+  await h.rt.settled();
+  expect(h.driver.starts).toHaveLength(2);
+  expect(h.driver.last.sent[0]?.map((m) => m.body)).toEqual([
+    TURN_CUT_OFF,
+    "Your previous process stopped unexpectedly (signal SIGKILL). These background tasks were stopped: `pnpm test`.",
+  ]);
 });
 
 test("stop_failed names the pid and a later stop escalates again", async () => {

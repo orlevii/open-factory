@@ -407,6 +407,32 @@ test("Task 15b: a journaled cut turn (its row already closed by the interrupt) g
   ]);
 });
 
+test("Task 15b: an attempt cut short mid-turn ends errored with exactly one pending turn_cut_off, not woken", async () => {
+  const id = await agent();
+  await t.sql`update agents set attempting = true where id = ${id}`;
+  await openTurn(id);
+  boot = new Boot();
+  await boot.run();
+  await boot.settleAll([id]);
+  expect(await row(id)).toMatchObject({ status: "errored", attempting: false });
+  expect(await notices(id)).toEqual([
+    { notice: "turn_cut_off", body: TURN_CUT_OFF, state: "pending" },
+  ]);
+  expect(boot.starts(id)).toHaveLength(0);
+});
+
+test("Task 15b: an errored agent whose cut turn was only journaled keeps the nudge for the human's Restart", async () => {
+  const id = await agent({ status: "errored" });
+  await setJournal(id, { tasks: [], crons: [], turnWasOpen: true });
+  boot = new Boot();
+  await boot.run();
+  await boot.settleAll([id]);
+  expect(await notices(id)).toEqual([
+    { notice: "turn_cut_off", body: TURN_CUT_OFF, state: "pending" },
+  ]);
+  expect(boot.starts(id)).toHaveLength(0);
+});
+
 test("a boot_resume still queued at shutdown never started: the next boot wakes it, not errors it", async () => {
   const first = await agent();
   const second = await agent();

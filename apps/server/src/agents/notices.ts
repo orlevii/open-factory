@@ -74,7 +74,7 @@ const hhmm = (d: Date) =>
 export const notices = {
   /**
    * `cutOff`: a turn was cut short, so `turn_cut_off` carries the nudge (and the monitors line); this notice then only
-   * names what was stopped. `monitors`: a monitor (ambient task) was live.
+   * says the exit cause and names what was stopped. `monitors`: a monitor (ambient task) was live.
    */
   crash(i: {
     exit: { code: number | null; signal: string | null };

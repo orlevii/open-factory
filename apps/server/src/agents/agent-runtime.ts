@@ -1532,7 +1532,7 @@ export class AgentRuntime {
     } catch (err) {
       // Never leave the write hold set: nothing would release it.
       this.clearRestartNow();
-      this.turnCut = false; // no restart cuts the turn (the exit of a process going away records its own)
+      await this.clearTurnCut(); // no restart cuts the turn (the exit of a process going away records its own)
       if (this.attempting && this.attemptReason === "restart" && !this.stopping) {
         this.attempting = false; // `markAttempting` ran but no stop began, so no exit will clear it
         this.attemptReason = undefined;
@@ -1611,7 +1611,10 @@ export class AgentRuntime {
       // Known gap (PR 3 review, minor 3): when only a provisional `terminated` latch is the reason and the
       // termination then fails (`unmarkTerminated`), the restart the caller was told about is dropped. Rare
       // (spawned agents, failed TTL or terminate), so accepted.
-      if (!this.stopping) this.clearRestartNow();
+      if (!this.stopping) {
+        this.clearRestartNow();
+        await this.clearTurnCut(); // no restart: a later exit or boot must not nudge for it
+      }
       return;
     }
     if (this.restartNowFallback) clearTimeout(this.restartNowFallback);
@@ -1655,6 +1658,11 @@ export class AgentRuntime {
     this.refuseWhileStopping();
     const lost = this.proc ? this.lostSnapshot() : { tasks: [], crons: [] };
     const cut = Boolean(this.proc && this.openTurnId);
+    if (cut) {
+      await this.markTurnCut();
+      // Task 15b: the nudge leads the restart notice; the exit refreshes this row, never adds a second.
+      await this.addNotice("turn_cut_off", notices.turnCutOff({ monitors: this.monitorsLive() }));
+    }
     await this.addNotice(
       "restart",
       notices.restart({
@@ -1664,7 +1672,6 @@ export class AgentRuntime {
         monitors: !cut && Boolean(this.proc) && this.monitorsLive(), // else turn_cut_off says it
       }),
     );
-    if (cut) await this.markTurnCut();
     await this.append(null, { type: "control", cmd: "restart", by });
     if (this.stopFailed()) await this.retryStopFailed(by);
     else if (this.proc) {
@@ -3626,7 +3633,10 @@ export class AgentRuntime {
         await this.recordCrash(e, policy, live, keepSlot, monitors);
       // A crash keeps the journal's tasks and crons (the lost work is reported from them); a reap drops its pids.
       if (!crash) await this.writeJournal();
-      else await this.persistJournal();
+      else {
+        this.journalMonitors = false; // the monitors died with the process; its notices said so
+        await this.persistJournal();
+      }
     } finally {
       this.closing = undefined;
       this.publishQueue();
@@ -3877,8 +3887,8 @@ export class AgentRuntime {
       await this.forwardErrored();
       return; // only a human acts next
     }
-    // Task 15b: a cut turn's nudge is `turn_cut_off` (queued by the exit); this notice is then only for what stopped.
-    if (live.turnOpen && !tasks.length && !crons.length) return;
+    // Task 15b: a cut turn's nudge is `turn_cut_off` (queued by the exit, so it leads); this notice then only says the
+    // exit cause and what stopped.
     await this.addNotice(
       "crash",
       notices.crash({
@@ -4209,6 +4219,15 @@ export class AgentRuntime {
     this.turnCut = true;
     await this.persistJournal().catch((err: unknown) =>
       this.d.log.error({ err, agent: this.agent.handle }, "journaling the cut turn failed"),
+    );
+  }
+
+  /** Task 15b: a recorded cut that no stop followed; the flag and the journal's `turnWasOpen` go, a failure logged. */
+  private async clearTurnCut() {
+    if (!this.turnCut) return;
+    this.turnCut = false;
+    await this.persistJournal().catch((err: unknown) =>
+      this.d.log.error({ err, agent: this.agent.handle }, "clearing the cut turn failed"),
     );
   }
 

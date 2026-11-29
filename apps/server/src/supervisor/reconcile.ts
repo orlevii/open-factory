@@ -138,8 +138,10 @@ export async function reconcile(d: ReconcileDeps): Promise<void> {
   // 5. Interrupted work (R2): the factory-restarted notice, so the wake below resumes it (its single attempt). Task
   // 15b: a cut-off turn (a dangling turn row, or a journaled stop that cut one) gets the one `turn_cut_off` nudge
   // instead of the notice's cut-off part; one pending row per kind, so an exit that queued it already isn't doubled.
+  // The nudge is queued for an errored or cut-short agent too: it isn't woken here, so the row waits for the human's
+  // Restart and leads it (an attempt cut short mid-turn, or an errored exit whose own record failed).
   for (const a of rows) {
-    if (a.archivedAt || a.terminatedAt || a.status === "errored" || cutShort.has(a.id)) continue;
+    if (a.archivedAt || a.terminatedAt) continue;
     const j = a.runtimeJournal;
     const tasks = j?.tasks ?? [];
     const cut = dangling.has(a.id) || Boolean(j?.turnWasOpen);
@@ -150,6 +152,7 @@ export async function reconcile(d: ReconcileDeps): Promise<void> {
         notice: "turn_cut_off",
         body: notices.turnCutOff({ monitors }),
       });
+    if (a.status === "errored" || cutShort.has(a.id)) continue;
     if (cut ? !tasks.length : !tasks.length && !monitors) continue;
     await d.store.createNotice({
       toAgentId: a.id,

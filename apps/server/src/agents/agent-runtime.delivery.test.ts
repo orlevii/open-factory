@@ -376,8 +376,9 @@ test("after an unexpected exit the dead process is never flushed; only the recov
   await rt.settled();
   expect(driver.starts).toHaveLength(2);
   expect(driver.starts[0]?.sent.flat().map((m) => m.body)).not.toContain("STOP");
-  expect(driver.last.sent[0]?.map((m) => m.kind)).toEqual(["system", "message"]);
-  expect(driver.last.sent[0]?.[1]?.body).toBe("STOP");
+  // Task 15b: turn_cut_off, then the crash notice's exit cause, then the held message.
+  expect(driver.last.sent[0]?.map((m) => m.kind)).toEqual(["system", "system", "message"]);
+  expect(driver.last.sent[0]?.[2]?.body).toBe("STOP");
 });
 
 test("a rejected interrupt write (process going away) is not an internal error: urgent stays queued, Interrupt is 409", async () => {

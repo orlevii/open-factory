@@ -168,16 +168,18 @@ test("idle-gated config restart doesn't nudge: only config_continue", async () =
   expect(batches(h.driver.last)[0]).toEqual([notices.configContinue({ crons: [] })]);
 });
 
-test("crash mid-turn nudges once, with no duplicate crash wording", async () => {
+test("crash mid-turn nudges once, with no duplicate crash wording; the exit cause still follows", async () => {
   await midTurn();
   h.driver.last.exit(137);
   await h.rt.settled();
   expect(h.driver.starts).toHaveLength(2);
   expect(h.driver.last.opts.resumeSessionId).toBe("sess-1");
   const first = batches(h.driver.last)[0] ?? [];
-  expect(first[0]).toBe(TURN_CUT_OFF);
-  expect(count(first, TURN_CUT_OFF)).toBe(1);
-  expect(first.join("\n")).not.toMatch(/stopped unexpectedly|continue where you left off/i);
+  expect(first).toEqual([
+    TURN_CUT_OFF,
+    "Your previous process stopped unexpectedly (exit code 137).",
+  ]);
+  expect(first.join("\n")).not.toMatch(/continue where you left off/i);
 });
 
 test("stop uses SIGTERM first: the fake process records SIGTERM before any SIGKILL", async () => {
@@ -205,4 +207,58 @@ test("a shutdown mid-turn with a live monitor: one turn_cut_off carrying the mon
   await h.rt.settled();
   await h.rt.stop();
   expect(h.rt.queueItems().map((i) => i.body)).toEqual([`${TURN_CUT_OFF} ${TASKS_STOPPED}`]);
+});
+
+test("a cut restart whose interrupt fails leaves no turnWasOpen: a later idle shutdown doesn't nudge", async () => {
+  await midTurn();
+  h.driver.last.failWrites = true; // the interrupt can't be written
+  await expect(restartNow()).rejects.toMatchObject({ code: "stopping" });
+  expect((await journal())?.turnWasOpen).toBeUndefined();
+  h.driver.last.failWrites = false;
+  h.driver.last.emit(ev.usage(), ev.end());
+  await h.rt.settled();
+  await h.rt.stop();
+  expect(h.rt.queueItems().map((i) => i.body)).not.toContain(TURN_CUT_OFF);
+});
+
+test("a cut restart dropped at its stop (a provisional termination latch) clears turnWasOpen: no false nudge later", async () => {
+  await midTurn();
+  await restartNow();
+  expect(await journal()).toMatchObject({ turnWasOpen: true });
+  h.rt.markTerminated({ committed: false });
+  h.driver.last.emit(ev.usage(), ev.end({ terminalReason: "aborted_streaming" }));
+  await h.rt.settled();
+  expect(h.driver.starts[0]?.stopped).toBe(false); // the restart was dropped
+  expect((await journal())?.turnWasOpen).toBeUndefined();
+  h.rt.unmarkTerminated(); // the termination failed
+  await h.rt.stop();
+  expect(h.rt.queueItems().map((i) => i.body)).not.toContain(TURN_CUT_OFF);
+});
+
+test("Restart of an errored agent that crashed mid-turn: turn_cut_off leads the first batch, once", async () => {
+  await midTurn();
+  h.driver.last.exit(137); // the automatic attempt starts
+  await h.rt.settled();
+  h.driver.last.emit(ev.session(), ev.turn());
+  h.driver.last.exit(1); // and crashes mid-turn: errored
+  await h.rt.settled();
+  expect(h.rt.live().status).toBe("errored");
+  await restartNow([]);
+  await h.rt.settled();
+  expect(h.driver.starts).toHaveLength(3);
+  const first = batches(h.driver.last)[0] ?? [];
+  expect(first[0]).toBe(TURN_CUT_OFF);
+  expect(count(first, TURN_CUT_OFF)).toBe(1);
+  expect(first).toContain("Restarted by <@u1> after an error.");
+});
+
+test("Restart of an errored agent with a process mid-turn: turn_cut_off leads the restart notice, once", async () => {
+  await midTurn();
+  // An errored agent whose process still runs a turn (no public path sets it without a stop; set directly).
+  (h.rt as unknown as { errored: boolean }).errored = true;
+  await restartNow([]);
+  await h.rt.settled();
+  expect(h.driver.starts[0]?.stopped).toBe(true);
+  expect(h.driver.starts).toHaveLength(2);
+  expect(batches(h.driver.last)[0]).toEqual([TURN_CUT_OFF, "Restarted by <@u1> after an error."]);
 });

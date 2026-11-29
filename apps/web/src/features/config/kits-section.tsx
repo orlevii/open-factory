@@ -146,6 +146,7 @@ export function KitsSection() {
   const describedBy = noteDescribedBy(FIELD_ID, shown);
   return (
     <Section
+      id="kits"
       title={KITS_COPY.title}
       action={
         readOnly ? null : (

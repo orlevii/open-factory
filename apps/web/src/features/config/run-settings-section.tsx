@@ -144,7 +144,7 @@ function RunSettings({
   }
 
   return (
-    <Section title={RUN_SETTINGS_COPY.title}>
+    <Section id="run-settings" title={RUN_SETTINGS_COPY.title}>
       {settings.map((k) => (
         <div key={k} data-run-setting={k}>
           {isSet(k) ? (

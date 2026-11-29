@@ -4,6 +4,7 @@ import { IssueIcon, sortIssues } from "@/components/code-editor/issue-list";
 import { CodeText } from "@/components/code-text";
 import { Button } from "@/components/ui/button";
 import { EnvironmentSection } from "./environment-section";
+import { IdentitySection } from "./identity-section";
 import { KitsSection } from "./kits-section";
 import { McpSection } from "./mcp-section";
 import { CONFIG_COPY } from "./messages";
@@ -37,13 +38,17 @@ export function ConfigFormShell({ children, ...props }: ConfigFormProps & { chil
 }
 
 /**
- * An agent's Configuration form (spec §13.3): Run settings, Kits, its capability sections (each "This agent" only in PR 1),
- * then permissions, persona and spawning, over the draft of its config files (`useAgentConfigDraft`), shared with the
- * raw tabs. Every edit is a draft change.
+ * An agent's Configuration form (spec §13.3, §13.3a): Identity, Run settings, Kits, its capability sections, then
+ * permissions, persona and spawning, over the one draft of its identity and config files (`useAgentConfigDraft`), shared
+ * with the raw tabs. Every edit is a draft change. `avatarVersion`: the agent's own avatar.svg, which takes the colour's place.
  */
-export function AgentConfigForm(props: ConfigFormProps) {
+export function AgentConfigForm({
+  avatarVersion = null,
+  ...props
+}: ConfigFormProps & { avatarVersion?: string | null }) {
   return (
     <ConfigFormShell {...props}>
+      <IdentitySection avatarVersion={avatarVersion} />
       <RunSettingsSection />
       <KitsSection />
       <EnvironmentSection />

@@ -126,6 +126,7 @@ export function SkillsSection() {
   );
   return (
     <Section
+      id="skills"
       title="Skills"
       totals={<SectionTotals own={ownItems.length + bundled.length} group={group} />}
     >

@@ -317,9 +317,9 @@ test("Review Focus 1: moving acme above github says Reordering changes 1 value: 
   const user = userEvent.setup();
   renderApp(`/agents/${refFor("ana")}/config`, alice);
   await screen.findByRole("heading", { level: 2, name: "Kits" });
-  // Kits come right after Run settings.
+  // Kits come right after Identity and Run settings.
   const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-  expect(headings.slice(0, 2)).toEqual(["Run settings", "Kits"]);
+  expect(headings.slice(0, 3)).toEqual(["Identity", "Run settings", "Kits"]);
   const footer = () => document.querySelector("[data-slot=page-footer]") as HTMLElement;
   expect(footer()).not.toHaveTextContent("Reordering");
   await user.click(screen.getByRole("button", { name: "Move acme up" }));

@@ -80,17 +80,22 @@ beforeEach(() => {
   agent = { handle: "ana", displayName: "Ana", status: "hibernated" };
   config = cfg();
   put = (body) => {
-    const changes = (body as { changes: Record<string, { content: string }> }).changes;
+    const changes = (body as { files: Record<string, { content: string }> }).files;
     const files = { ...config.files };
     for (const [f, c] of Object.entries(changes))
       files[f as keyof typeof files] = file(c.content, `h-${f}-2`);
     config = { ...config, files };
-    return json({ files, changes: ["model"], restartChecked: false });
+    return json({
+      agent: detail(agent).agent,
+      files,
+      saved: { identity: false, files: true },
+      restart: { self: false, reports: 0 },
+    });
   };
   api = mockApi({
     [`GET /api/agents/${refFor("ana")}`]: () => json(detail(agent)),
     [`GET /api/agents/${refFor("ana")}/config`]: () => json(config),
-    [`PUT /api/agents/${refFor("ana")}/config`]: (b, u) => put(b, u),
+    [`PUT /api/agents/${refFor("ana")}/configure`]: (b, u) => put(b, u),
     [`POST /api/agents/${refFor("ana")}/restart`]: () => json({ status: "restarting" }),
     "GET /api/settings/factory": () =>
       json({
@@ -161,7 +166,7 @@ test("Use default removes model from agent.yaml; the outcome says it applies at 
   await userEvent.click(save());
   await waitFor(() => expect(puts()).toHaveLength(1));
   expect(puts()[0]?.body).toEqual({
-    changes: { "agent.yaml": { content: "runtime: docker\n", baseHash: "h-yaml" } },
+    files: { "agent.yaml": { content: "runtime: docker\n", baseHash: "h-yaml" } },
   });
   expect(await within(footer()).findByText(CONFIG_PAGE_MSG.saved)).toBeInTheDocument();
 });
@@ -188,7 +193,7 @@ test("a human changes the runtime (Task 27): the footer says it restarts when id
   await userEvent.click(save());
   await waitFor(() => expect(puts()).toHaveLength(1));
   expect(puts()[0]?.body).toEqual({
-    changes: { "agent.yaml": { content: "runtime: local\nmodel: sonnet\n", baseHash: "h-yaml" } },
+    files: { "agent.yaml": { content: "runtime: local\nmodel: sonnet\n", baseHash: "h-yaml" } },
   });
 });
 
@@ -316,7 +321,7 @@ test("a raw tab edits its file: AGENTS.md typed, marked unsaved, and saved alone
   await userEvent.click(save());
   await waitFor(() => expect(puts()).toHaveLength(1));
   expect(puts()[0]?.body).toEqual({
-    changes: { "AGENTS.md": { content: "You review.\nBe brief.", baseHash: "h-md" } },
+    files: { "AGENTS.md": { content: "You review.\nBe brief.", baseHash: "h-md" } },
   });
 });
 

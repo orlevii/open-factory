@@ -206,13 +206,13 @@ function EnvField() {
   const totals = <SectionTotals own={envEntries.length + secretEntries.length} group={group} />;
   if (envRec === null)
     return (
-      <Section title="Environment and secrets">
+      <Section id="env" title="Environment and secrets">
         <WrongType field="env" label="Env" />
       </Section>
     );
   if (secretsMap === null)
     return (
-      <Section title="Environment and secrets">
+      <Section id="env" title="Environment and secrets">
         <WrongType field="envSecrets" label="Secrets" />
       </Section>
     );
@@ -240,7 +240,7 @@ function EnvField() {
 
   const nameNote = upstreamNote(name.trim());
   return (
-    <Section title="Environment and secrets" totals={totals}>
+    <Section id="env" title="Environment and secrets" totals={totals}>
       <FieldShell
         name="env"
         label="Env and secrets"

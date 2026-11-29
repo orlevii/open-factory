@@ -61,7 +61,11 @@ export function ProjectsSection() {
     );
   };
   return (
-    <Section title="Projects" totals={<SectionTotals own={ownItems.length} group={kits} />}>
+    <Section
+      id="projects"
+      title="Projects"
+      totals={<SectionTotals own={ownItems.length} group={kits} />}
+    >
       <ListField
         field="projects"
         label="Projects"

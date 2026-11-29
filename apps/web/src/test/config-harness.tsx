@@ -2,8 +2,9 @@ import type { AgentConfigFile, AgentConfigResponse, ProfileIssue } from "@open-f
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { stringify } from "yaml";
+import type { IdentityDraft } from "@/features/config/identity";
 import { ConfigFormScope, type RawTarget } from "@/features/config/scope";
-import type { AgentConfigDraft } from "@/features/config/use-config-draft";
+import type { ConfigDraft } from "@/features/config/use-config-draft";
 import { readYamlRecord, writeYamlRecord } from "@/features/config/yaml-record";
 
 type Files = Record<AgentConfigFile, string>;
@@ -45,7 +46,7 @@ export type HarnessProps = {
   onFiles?: (files: Files) => void;
 };
 
-/** A draft over local state, shaped as `useAgentConfigDraft` returns it. */
+/** A draft over local state, shaped as a config draft (the files; no identity). */
 function useLocalDraft({
   yaml = {},
   files: start,
@@ -57,7 +58,7 @@ function useLocalDraft({
   capabilities = null,
   onYaml,
   onFiles,
-}: HarnessProps): AgentConfigDraft {
+}: HarnessProps): ConfigDraft {
   const [initial] = useState<Files>(() => ({
     "agent.yaml": yamlText(yaml),
     "AGENTS.md": "",
@@ -66,7 +67,7 @@ function useLocalDraft({
     ...start,
   }));
   const [files, setFiles] = useState(initial);
-  const setFile: AgentConfigDraft["actions"]["setFile"] = (f, next) =>
+  const setFile: ConfigDraft["actions"]["setFile"] = (f, next) =>
     setFiles((p) => {
       const out = { ...p, [f]: next(p[f]) };
       onFiles?.(out);
@@ -94,7 +95,7 @@ export function DraftHarness({
   children,
   client,
   ...props
-}: HarnessProps & { children: (d: AgentConfigDraft) => ReactNode }) {
+}: HarnessProps & { children: (d: ConfigDraft) => ReactNode }) {
   const d = useLocalDraft(props);
   return <QueryWrap client={client}>{children(d)}</QueryWrap>;
 }
@@ -104,12 +105,15 @@ export function ScopeHarness({
   readOnly,
   disabledReason,
   onShowRaw,
+  identity,
   children,
   ...props
 }: HarnessProps & {
   readOnly?: boolean;
   disabledReason?: string;
   onShowRaw?: (at: RawTarget) => void;
+  /** The agent's identity slice (an agent's form); absent in a profile's or a kit's. */
+  identity?: IdentityDraft;
   children: ReactNode;
 }) {
   return (
@@ -120,6 +124,7 @@ export function ScopeHarness({
           readOnly={readOnly}
           disabledReason={disabledReason}
           onShowRaw={onShowRaw}
+          identity={identity}
         >
           {children}
         </ConfigFormScope>

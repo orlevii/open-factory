@@ -14,7 +14,7 @@ export function PersonaSection() {
   const { setFile } = s.actions;
   const { readOnly } = s.meta;
   return (
-    <Section title="Persona">
+    <Section id="persona" title="Persona">
       <FieldShell name="persona" label="Persona" hideLabel help={CONFIG_COPY.personaHelp}>
         {({ id, describedBy }) => (
           <Textarea

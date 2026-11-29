@@ -3,7 +3,7 @@ import { act, renderHook } from "@testing-library/react";
 import { type ReactNode, useState } from "react";
 import { expect, test } from "vitest";
 import { ConfigFormScope, useConfigScope, useFieldNote } from "./scope";
-import type { AgentConfigDraft } from "./use-config-draft";
+import type { ConfigDraft } from "./use-config-draft";
 import { writeYamlRecord } from "./yaml-record";
 
 type Files = Record<AgentConfigFile, string>;
@@ -14,10 +14,10 @@ const FILES: Files = {
   "mcp.json": '{\n  "mcpServers": {}\n}\n',
 };
 
-/** A draft over local state, shaped as `useAgentConfigDraft` returns it. */
-function useLocalDraft(issues: ProfileIssue[]): AgentConfigDraft {
+/** A draft over local state, shaped as a config draft (the files; no identity). */
+function useLocalDraft(issues: ProfileIssue[]): ConfigDraft {
   const [files, setFiles] = useState(FILES);
-  const setFile: AgentConfigDraft["actions"]["setFile"] = (f, next) =>
+  const setFile: ConfigDraft["actions"]["setFile"] = (f, next) =>
     setFiles((p) => ({ ...p, [f]: next(p[f]) }));
   return {
     state: {

@@ -3,9 +3,10 @@ import {
   AGENT_CONFIG_FILES,
   type AgentConfigFile,
   type AgentSummary,
+  IDENTITY_NOT_SAVED,
   type ProfileIssue,
 } from "@open-factory/shared";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useBlocker } from "@tanstack/react-router";
 import { memo, type ReactNode, useCallback, useId, useMemo, useRef, useState } from "react";
 import { AgentAvatar } from "@/components/agent-avatar";
@@ -29,7 +30,8 @@ import { agentDetailQueryOptions } from "@/features/session/api";
 import { agentConfigQueryOptions } from "./api";
 import { AgentConfigForm } from "./config-form";
 import { ArchivedBlock, ConfigStatusLine, SpawnedNote } from "./config-states";
-import { CONFIG_PAGE_COPY, CONFIG_PAGE_MSG, restartsWhenIdle } from "./messages";
+import type { IdentityDraft } from "./identity";
+import { CONFIG_PAGE_COPY, CONFIG_PAGE_MSG, IDENTITY_COPY, restartsWhenIdle } from "./messages";
 import { PageFooter } from "./page-footer";
 import {
   clearTransient,
@@ -140,7 +142,6 @@ const ConfigHeader = memo(function ConfigHeader({
 
 function AgentConfigEditor({ agent }: { agent: AgentSummary }) {
   const agentRef = agent.ref;
-  const qc = useQueryClient();
   const draft = useAgentConfigDraft(agentRef);
   const { state, meta } = draft;
   const readOnly = agent.kind === "ephemeral";
@@ -160,7 +161,8 @@ function AgentConfigEditor({ agent }: { agent: AgentSummary }) {
   const saveId = useId();
   const labelId = (f: AgentConfigFile) => `${tabsId}-${f}`;
 
-  const dirty = state.dirty.size > 0;
+  // One draft: the files and the identity (spec §13.3a).
+  const dirty = state.dirty.size > 0 || draft.identity.changed.length > 0;
   const running = isRunning(agent);
   const errorFiles = useMemo(
     () => new Set(state.issues.filter((i) => i.severity === "error").map((i) => i.file)),
@@ -178,8 +180,19 @@ function AgentConfigEditor({ agent }: { agent: AgentSummary }) {
     enableBeforeUnload: () => dirty,
   });
 
-  // Every edit (a field, a raw tab) ends a "Saved." or "Discarded.".
+  // Every edit (a field, a raw tab, an identity field) ends a "Saved." or "Discarded.".
   const { actions } = draft;
+  const draftIdentity = draft.identity;
+  const identity = useMemo(
+    (): IdentityDraft => ({
+      ...draftIdentity,
+      set: (k, v) => {
+        setOutcome(clearTransient);
+        draftIdentity.set(k, v);
+      },
+    }),
+    [draftIdentity, setOutcome],
+  );
   const formActions = useMemo(
     (): AgentConfigDraft["actions"] => ({
       ...actions,
@@ -232,18 +245,15 @@ function AgentConfigEditor({ agent }: { agent: AgentSummary }) {
     setOutcome(NO_PAGE_OUTCOME);
     try {
       const r = await actions.save();
-      // Null: refused (the issues land on their fields and tabs) or stale (the stale line shows, from `meta`).
+      // Null: refused (the issues land on their fields and tabs) or stale (the stale line shows, from `meta`). A
+      // partial save (the files saved, the identity didn't) says so; only the identity stays dirty.
       setOutcome(
-        r
-          ? { kind: "saved", text: CONFIG_PAGE_MSG.saved }
-          : { kind: "error", text: CONFIG_PAGE_MSG.hasErrors },
+        !r
+          ? { kind: "error", text: CONFIG_PAGE_MSG.hasErrors }
+          : r.failed
+            ? { kind: "error", text: r.message ?? IDENTITY_NOT_SAVED }
+            : { kind: "saved", text: CONFIG_PAGE_MSG.saved },
       );
-      // Edit agent's model summary reads the agent's detail.
-      if (r)
-        void qc.invalidateQueries({
-          queryKey: agentDetailQueryOptions(agentRef).queryKey,
-          exact: true,
-        });
     } catch {
       setOutcome({ kind: "error", text: CONFIG_PAGE_MSG.couldntSave });
     }
@@ -326,6 +336,8 @@ function AgentConfigEditor({ agent }: { agent: AgentSummary }) {
             key={formEpoch}
             state={state}
             actions={formActions}
+            identity={identity}
+            avatarVersion={agent.avatarVersion}
             meta={meta}
             readOnly={readOnly}
             onShowRaw={onShowRaw}
@@ -336,6 +348,7 @@ function AgentConfigEditor({ agent }: { agent: AgentSummary }) {
             <RawFileTab
               agentRef={agentRef}
               file={f}
+              note={f === "agent.yaml" ? IDENTITY_COPY.rawNote : undefined}
               labelledBy={labelId(f)}
               text={files[f]}
               onTextChange={(text) => formActions.setFile(f, () => text)}

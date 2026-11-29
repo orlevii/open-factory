@@ -92,6 +92,13 @@ export const CONFIG_PAGE_MSG = {
   restartingWhenIdle: "Restarting when idle.",
 } as const;
 
+/** The Identity section (spec §13.3a). */
+export const IDENTITY_COPY = {
+  title: "Identity",
+  /** The raw agent.yaml tab's muted line: identity has no file. */
+  rawNote: "Identity is edited on the Configuration tab.",
+} as const;
+
 /** Fixed labels of the Configuration page. */
 export const CONFIG_PAGE_COPY = {
   title: "Configuration",

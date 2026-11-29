@@ -1,12 +1,17 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import type { AgentConfigResponse } from "@open-factory/shared";
+import {
+  type AgentConfigResponse,
+  type ConfigureAgentResponse,
+  IDENTITY_NOT_SAVED,
+} from "@open-factory/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { json, mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
+import { agentSummary } from "@/test/session-fixtures";
 import { agentConfigQueryOptions } from "./api";
 import { useAgentConfigDraft } from "./use-config-draft";
 
@@ -19,6 +24,7 @@ test("the hook holds no effect", () => {
 
 const ANA = refFor("ana");
 const URL = `/api/agents/${ANA}/config`;
+const CONF = `/api/agents/${ANA}/configure`;
 const YAML = "# picked by Or\nruntime: docker\nmodel: opus # keep\n";
 const loaded = (over: Partial<AgentConfigResponse> = {}): AgentConfigResponse => ({
   files: {
@@ -48,6 +54,18 @@ const loaded = (over: Partial<AgentConfigResponse> = {}): AgentConfigResponse =>
 });
 
 afterEach(() => vi.unstubAllGlobals());
+
+/** A configure response: what saved, the agent as it is now, and the restart asked for. */
+const configured = (
+  files?: AgentConfigResponse["files"],
+  over: Partial<ConfigureAgentResponse> = {},
+): ConfigureAgentResponse => ({
+  agent: agentSummary({ handle: "ana", displayName: "Ana" }),
+  ...(files ? { files } : {}),
+  saved: { identity: false, files: files !== undefined },
+  restart: { self: false, reports: 0 },
+  ...over,
+});
 
 function setupAgent(data = loaded()) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -105,8 +123,8 @@ test("setYaml edits agent.yaml as a record, keeping comments and the keys it did
 test("save sends only the dirty files, each with the hash it was loaded at", async () => {
   let server = loaded();
   const api = mockApi({
-    [`PUT ${URL}`]: (body) => {
-      const c = (body as { changes: Record<string, { content: string }> }).changes;
+    [`PUT ${CONF}`]: (body) => {
+      const c = (body as { files: Record<string, { content: string }> }).files;
       server = {
         ...server,
         files: {
@@ -115,7 +133,7 @@ test("save sends only the dirty files, each with the hash it was loaded at", asy
           "settings.json": { content: c["settings.json"]?.content ?? null, hash: "s2" },
         },
       };
-      return json({ files: server.files, changes: ["persona"], restartChecked: true });
+      return json(configured(server.files));
     },
     [`GET ${URL}`]: () => json(server),
   });
@@ -129,19 +147,19 @@ test("save sends only the dirty files, each with the hash it was loaded at", asy
     r = await result.current.actions.save();
   });
   expect(api.calls.find((c) => c.method === "PUT")?.body).toEqual({
-    changes: {
+    files: {
       "AGENTS.md": { content: "# Role 2\n", baseHash: "a1" },
       "settings.json": { content: '{ "a": 1 }\n', baseHash: null },
     },
   });
-  expect(r).toMatchObject({ changes: ["persona"], restartChecked: true });
+  expect(r).toMatchObject({ saved: { files: true, identity: false } });
   expect([...result.current.state.dirty]).toEqual([]);
   expect(result.current.state.files["AGENTS.md"]).toBe("# Role 2\n");
 });
 
 test("a refetch while editing keeps the hash the edit started from, so the save is checked against it", async () => {
   const api = mockApi({
-    [`PUT ${URL}`]: () => json({ error: { code: "config_stale", message: "stale" } }, 409),
+    [`PUT ${CONF}`]: () => json({ error: { code: "config_stale", message: "stale" } }, 409),
   });
   const { result, qc } = setupAgent();
   act(() => result.current.actions.setFile("AGENTS.md", () => "mine\n"));
@@ -155,7 +173,7 @@ test("a refetch while editing keeps the hash the edit started from, so the save 
     await result.current.actions.save();
   });
   expect(api.calls.find((c) => c.method === "PUT")?.body).toEqual({
-    changes: { "AGENTS.md": { content: "mine\n", baseHash: "a1" } },
+    files: { "AGENTS.md": { content: "mine\n", baseHash: "a1" } },
   });
 });
 
@@ -163,7 +181,7 @@ test("a 409 sets stale and keeps the draft; reload drops the edits and shows the
   const now = loaded();
   now.files["AGENTS.md"] = { content: "theirs\n", hash: "a9" };
   mockApi({
-    [`PUT ${URL}`]: () => json({ error: { code: "config_stale", message: "stale" } }, 409),
+    [`PUT ${CONF}`]: () => json({ error: { code: "config_stale", message: "stale" } }, 409),
     [`GET ${URL}`]: () => json(now),
   });
   const { result } = setupAgent();
@@ -184,7 +202,7 @@ test("a 409 sets stale and keeps the draft; reload drops the edits and shows the
 test("a 400 puts the save's issues in state, for the fields; the next save that passes clears them", async () => {
   const issue = { severity: "error", file: "agent.yaml", path: "model", message: "Unknown model." };
   const api = mockApi({
-    [`PUT ${URL}`]: () =>
+    [`PUT ${CONF}`]: () =>
       json({ error: { code: "config_invalid", message: "bad", issues: [issue] } }, 400),
     [`GET ${URL}`]: () => json(loaded()),
   });
@@ -196,7 +214,7 @@ test("a 400 puts the save's issues in state, for the fields; the next save that 
   expect(result.current.state.issues).toEqual([issue]);
   expect(result.current.meta.stale).toBe(false);
   expect([...result.current.state.dirty]).toEqual(["agent.yaml"]);
-  api.on(`PUT ${URL}`, () => json({ files: loaded().files, changes: [], restartChecked: false }));
+  api.on(`PUT ${CONF}`, () => json(configured(loaded().files)));
   await act(async () => {
     await result.current.actions.save();
   });
@@ -204,7 +222,7 @@ test("a 400 puts the save's issues in state, for the fields; the next save that 
 });
 
 test("any other save error is thrown to the page", async () => {
-  mockApi({ [`PUT ${URL}`]: () => json({ error: { code: "boom", message: "Boom" } }, 500) });
+  mockApi({ [`PUT ${CONF}`]: () => json({ error: { code: "boom", message: "Boom" } }, 500) });
   const { result } = setupAgent();
   act(() => result.current.actions.setFile("AGENTS.md", () => "x\n"));
   await act(async () => {
@@ -215,7 +233,7 @@ test("any other save error is thrown to the page", async () => {
 
 test("discard restores the loaded files and clears stale", async () => {
   mockApi({
-    [`PUT ${URL}`]: () => json({ error: { code: "config_stale", message: "stale" } }, 409),
+    [`PUT ${CONF}`]: () => json({ error: { code: "config_stale", message: "stale" } }, 409),
   });
   const { result } = setupAgent();
   act(() => result.current.actions.setYaml((y) => ({ ...y, model: "haiku" })));
@@ -231,9 +249,9 @@ test("discard restores the loaded files and clears stale", async () => {
 test("saving reports while the PUT is in flight; a save with nothing dirty sends nothing", async () => {
   let release!: () => void;
   const api = mockApi({
-    [`PUT ${URL}`]: () =>
+    [`PUT ${CONF}`]: () =>
       new Promise((res) => {
-        release = () => res(json({ files: loaded().files, changes: [], restartChecked: false }));
+        release = () => res(json(configured(loaded().files)));
       }),
     [`GET ${URL}`]: () => json(loaded()),
   });
@@ -257,14 +275,14 @@ test("saving reports while the PUT is in flight; a save with nothing dirty sends
 
 test("a second save after a first success sends the new content with the hash the first save returned", async () => {
   const api = mockApi({
-    [`PUT ${URL}`]: (body) => {
-      const c = (body as { changes: Record<string, { content: string }> }).changes;
+    [`PUT ${CONF}`]: (body) => {
+      const c = (body as { files: Record<string, { content: string }> }).files;
       const n = api.calls.filter((x) => x.method === "PUT").length;
       const files = {
         ...loaded().files,
         "AGENTS.md": { content: c["AGENTS.md"]?.content ?? null, hash: `a${n + 1}` },
       };
-      return json({ files, changes: [], restartChecked: false });
+      return json(configured(files));
     },
     [`GET ${URL}`]: () => new Promise(() => {}),
   });
@@ -279,18 +297,18 @@ test("a second save after a first success sends the new content with the hash th
   });
   const puts = api.calls.filter((c) => c.method === "PUT").map((c) => c.body);
   expect(puts).toEqual([
-    { changes: { "AGENTS.md": { content: "one\n", baseHash: "a1" } } },
-    { changes: { "AGENTS.md": { content: "two\n", baseHash: "a2" } } },
+    { files: { "AGENTS.md": { content: "one\n", baseHash: "a1" } } },
+    { files: { "AGENTS.md": { content: "two\n", baseHash: "a2" } } },
   ]);
 });
 
 test("an edit made while a save is in flight is kept, rebased onto the saved file, so the next save isn't stale", async () => {
   let release!: () => void;
   const api = mockApi({
-    [`PUT ${URL}`]: () =>
+    [`PUT ${CONF}`]: () =>
       new Promise((res) => {
         const files = { ...loaded().files, "AGENTS.md": { content: "one\n", hash: "a2" } };
-        release = () => res(json({ files, changes: [], restartChecked: false }));
+        release = () => res(json(configured(files)));
       }),
     [`GET ${URL}`]: () => new Promise(() => {}),
   });
@@ -308,19 +326,19 @@ test("an edit made while a save is in flight is kept, rebased onto the saved fil
   });
   expect(result.current.state.files["AGENTS.md"]).toBe("one and more\n");
   expect([...result.current.state.dirty]).toEqual(["AGENTS.md"]);
-  api.on(`PUT ${URL}`, () => json({ files: loaded().files, changes: [], restartChecked: false }));
+  api.on(`PUT ${CONF}`, () => json(configured(loaded().files)));
   await act(async () => {
     await result.current.actions.save();
   });
   expect(api.calls.filter((c) => c.method === "PUT")[1]?.body).toEqual({
-    changes: { "AGENTS.md": { content: "one and more\n", baseHash: "a2" } },
+    files: { "AGENTS.md": { content: "one and more\n", baseHash: "a2" } },
   });
 });
 
 test("a file edited only while a save is in flight keeps its old base, so a host change to it meanwhile still 409s", async () => {
   let release!: () => void;
   const api = mockApi({
-    [`PUT ${URL}`]: () =>
+    [`PUT ${CONF}`]: () =>
       new Promise((res) => {
         // agent.yaml changed on the host meanwhile (a hand-edit for the next start): the save returns its new hash.
         const files = {
@@ -328,7 +346,7 @@ test("a file edited only while a save is in flight keeps its old base, so a host
           "AGENTS.md": { content: "one\n", hash: "a2" },
           "agent.yaml": { content: "runtime: local\n", hash: "y9" },
         };
-        release = () => res(json({ files, changes: [], restartChecked: false }));
+        release = () => res(json(configured(files)));
       }),
     [`GET ${URL}`]: () => new Promise(() => {}),
   });
@@ -346,19 +364,19 @@ test("a file edited only while a save is in flight keeps its old base, so a host
   });
   expect([...result.current.state.dirty]).toEqual(["agent.yaml"]);
   expect(result.current.state.files["agent.yaml"]).toBe("runtime: docker\nmodel: sonnet\n");
-  api.on(`PUT ${URL}`, () => json({ error: { code: "config_stale", message: "stale" } }, 409));
+  api.on(`PUT ${CONF}`, () => json({ error: { code: "config_stale", message: "stale" } }, 409));
   await act(async () => {
     expect(await result.current.actions.save()).toBeNull();
   });
   expect(api.calls.filter((c) => c.method === "PUT")[1]?.body).toEqual({
-    changes: { "agent.yaml": { content: "runtime: docker\nmodel: sonnet\n", baseHash: "y1" } },
+    files: { "agent.yaml": { content: "runtime: docker\nmodel: sonnet\n", baseHash: "y1" } },
   });
   expect(result.current.meta.stale).toBe(true);
 });
 
 test("a reload whose refetch fails rejects and keeps the edits and the stale line", async () => {
   mockApi({
-    [`PUT ${URL}`]: () => json({ error: { code: "config_stale", message: "stale" } }, 409),
+    [`PUT ${CONF}`]: () => json({ error: { code: "config_stale", message: "stale" } }, 409),
     [`GET ${URL}`]: () => json({ error: { code: "boom", message: "Boom" } }, 500),
   });
   const { result } = setupAgent();
@@ -371,4 +389,183 @@ test("a reload whose refetch fails rejects and keeps the edits and the stale lin
   });
   expect(result.current.state.files["AGENTS.md"]).toBe("mine\n");
   expect(result.current.meta.stale).toBe(true);
+});
+
+// --- The identity slice (spec §13.3a): one draft and one save with the files ---
+
+const OR = "k7x2m9qd";
+
+test("identity: the loaded values, the manager as its ref; a change is listed, and putting it back is clean", () => {
+  mockApi({});
+  const { result } = setupAgent();
+  expect(result.current.identity.values).toEqual({
+    displayName: "Ana",
+    handle: "ana",
+    description: "",
+    reportsTo: OR,
+    color: null,
+    manageOrg: false,
+  });
+  expect(result.current.identity.changed).toEqual([]);
+  act(() => result.current.identity.set("displayName", "Ana B"));
+  expect(result.current.identity.values.displayName).toBe("Ana B");
+  expect(result.current.identity.changed).toEqual(["displayName"]);
+  act(() => result.current.identity.set("displayName", "Ana"));
+  expect(result.current.identity.changed).toEqual([]);
+});
+
+test("identity: discard restores the loaded values", () => {
+  mockApi({});
+  const { result } = setupAgent();
+  act(() => {
+    result.current.identity.set("handle", "builder");
+    result.current.identity.set("color", 3);
+  });
+  expect(result.current.identity.changed).toEqual(["handle", "color"]);
+  act(() => result.current.actions.discard());
+  expect(result.current.identity.values.handle).toBe("ana");
+  expect(result.current.identity.changed).toEqual([]);
+});
+
+test("save: one request with identity.version and only the changed fields and files", async () => {
+  const api = mockApi({
+    [`PUT ${CONF}`]: () =>
+      json(
+        configured(
+          { ...loaded().files, "AGENTS.md": { content: "# Role 2\n", hash: "a2" } },
+          {
+            agent: agentSummary({ handle: "ana", displayName: "Ana B" }),
+            saved: { identity: true, files: true },
+            restart: { self: true, reports: 0 },
+          },
+        ),
+      ),
+    [`GET ${URL}`]: () => new Promise(() => {}),
+  });
+  const { result } = setupAgent();
+  act(() => {
+    result.current.identity.set("displayName", "Ana B");
+    result.current.actions.setFile("AGENTS.md", () => "# Role 2\n");
+  });
+  await act(async () => {
+    await result.current.actions.save();
+  });
+  const puts = api.calls.filter((c) => c.method === "PUT");
+  expect(puts).toHaveLength(1);
+  expect(puts[0]?.body).toEqual({
+    identity: { version: "v1", displayName: "Ana B" },
+    files: { "AGENTS.md": { content: "# Role 2\n", baseHash: "a1" } },
+  });
+  expect(result.current.identity.changed).toEqual([]);
+  expect(result.current.identity.values.displayName).toBe("Ana B");
+  expect([...result.current.state.dirty]).toEqual([]);
+});
+
+test("save: an identity-only change sends no files", async () => {
+  const api = mockApi({
+    [`PUT ${CONF}`]: () => json(configured(undefined, { saved: { identity: true, files: false } })),
+    [`GET ${URL}`]: () => new Promise(() => {}),
+  });
+  const { result } = setupAgent();
+  act(() => result.current.identity.set("color", 5));
+  await act(async () => {
+    await result.current.actions.save();
+  });
+  expect(api.calls.find((c) => c.method === "PUT")?.body).toEqual({
+    identity: { version: "v1", color: 5 },
+  });
+});
+
+test("save: identity never sends manage_org unless it changed", async () => {
+  const api = mockApi({
+    [`PUT ${CONF}`]: () => json(configured(undefined, { saved: { identity: true, files: false } })),
+    [`GET ${URL}`]: () => new Promise(() => {}),
+  });
+  const { result } = setupAgent();
+  act(() => result.current.identity.set("manageOrg", true));
+  await act(async () => {
+    await result.current.actions.save();
+  });
+  expect(api.calls.find((c) => c.method === "PUT")?.body).toEqual({
+    identity: { version: "v1", manageOrg: true },
+  });
+});
+
+test("a partial save (files saved, identity failed): the files are the new baseline, only identity stays dirty", async () => {
+  const api = mockApi({
+    [`PUT ${CONF}`]: () =>
+      json(
+        configured(
+          { ...loaded().files, "AGENTS.md": { content: "# Role 2\n", hash: "a2" } },
+          { failed: "identity", message: IDENTITY_NOT_SAVED },
+        ),
+      ),
+    [`GET ${URL}`]: () => new Promise(() => {}),
+  });
+  const { result } = setupAgent();
+  act(() => {
+    result.current.identity.set("description", "Reviews code.");
+    result.current.actions.setFile("AGENTS.md", () => "# Role 2\n");
+  });
+  let r: unknown;
+  await act(async () => {
+    r = await result.current.actions.save();
+  });
+  expect(r).toMatchObject({ failed: "identity", message: IDENTITY_NOT_SAVED });
+  expect([...result.current.state.dirty]).toEqual([]);
+  expect(result.current.identity.changed).toEqual(["description"]);
+  // Try again: identity alone, at the version it was read at.
+  await act(async () => {
+    await result.current.actions.save();
+  });
+  expect(api.calls.filter((c) => c.method === "PUT")[1]?.body).toEqual({
+    identity: { version: "v1", description: "Reviews code." },
+  });
+});
+
+test("a taken handle: save returns null and the handle carries the server's message; nothing is dropped", async () => {
+  mockApi({
+    [`PUT ${CONF}`]: () =>
+      json(
+        {
+          error: {
+            code: "handle_taken",
+            message: "Handle taken.",
+            fields: { handle: "Handle taken." },
+          },
+        },
+        409,
+      ),
+  });
+  const { result } = setupAgent();
+  act(() => result.current.identity.set("handle", "bob"));
+  await act(async () => {
+    expect(await result.current.actions.save()).toBeNull();
+  });
+  expect(result.current.identity.refused?.fields).toEqual({ handle: "Handle taken." });
+  expect(result.current.identity.changed).toEqual(["handle"]);
+  expect(result.current.meta.stale).toBe(false);
+});
+
+test("a stale identity version: the same stale state as files", async () => {
+  mockApi({
+    [`PUT ${CONF}`]: () => json({ error: { code: "config_stale", message: "stale" } }, 409),
+  });
+  const { result } = setupAgent();
+  act(() => result.current.identity.set("displayName", "Ana B"));
+  await act(async () => {
+    expect(await result.current.actions.save()).toBeNull();
+  });
+  expect(result.current.meta.stale).toBe(true);
+});
+
+test("an invalid handle is refused before sending, on the handle", async () => {
+  const api = mockApi({});
+  const { result } = setupAgent();
+  act(() => result.current.identity.set("handle", "Bad_Handle"));
+  await act(async () => {
+    expect(await result.current.actions.save()).toBeNull();
+  });
+  expect(api.calls).toEqual([]);
+  expect(result.current.identity.refused?.fields).toEqual({ handle: "Use a–z, 0–9 and -." });
 });

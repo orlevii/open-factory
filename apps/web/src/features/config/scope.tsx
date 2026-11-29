@@ -9,6 +9,7 @@ import { createContext, type ReactNode, use, useCallback, useMemo, useRef } from
 import { type FieldErrors, useFieldErrors } from "@/components/forms/use-field-errors";
 import type { RowNote } from "./config-list";
 import { CONFIG_FIELDS, type ConfigField, FIELD_PATHS, fieldForPath } from "./fields";
+import type { IdentityDraft } from "./identity";
 import { CONFIG_COPY, CONFIG_FIELD_MSG } from "./messages";
 import { isRec, readAt, readNumber, readString, setAt } from "./tolerant";
 import type { ConfigDraft } from "./use-config-draft";
@@ -26,6 +27,8 @@ export type ConfigFormProps = ConfigDraft & {
   onShowRaw?: (at: RawTarget) => void;
   /** The label of the form's own group in every capability list: "This agent", or "This kit" in a kit's form. */
   ownGroup?: string;
+  /** An agent's identity, edited beside its files under the same draft (spec §13.3a); absent in a profile or kit form. */
+  identity?: IdentityDraft | undefined;
 };
 
 /** A field's own issue, and the notes on its items (the path under the field: a list index, or an entry name and below), with their severity. */
@@ -55,6 +58,8 @@ export type ConfigScope = {
     onShowRaw?: ((at: RawTarget) => void) | undefined;
     ownGroup: string;
   };
+  /** The agent's identity slice; undefined in a profile's or a kit's form. */
+  identity: IdentityDraft | undefined;
 };
 
 const Scope = createContext<ConfigScope | null>(null);
@@ -158,6 +163,7 @@ export function ConfigFormScope({
   className = "grid min-w-0 gap-8",
   onShowRaw,
   ownGroup = CONFIG_COPY.thisAgent,
+  identity,
   children,
 }: ConfigFormProps & { children: ReactNode }) {
   const root = useRef<HTMLDivElement>(null);
@@ -230,6 +236,7 @@ export function ConfigFormScope({
       onShowRaw,
       ownGroup,
     },
+    identity,
   };
   return (
     <Scope value={scope}>

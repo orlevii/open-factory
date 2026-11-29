@@ -1,4 +1,4 @@
-import { type ReactNode, useId } from "react";
+import { type ReactNode, type Ref, useId } from "react";
 import { FieldShell } from "@/components/field-shell";
 import { Button } from "@/components/ui/button";
 import type { ConfigField } from "./fields";
@@ -11,11 +11,16 @@ import { useConfigScope } from "./scope";
  * line (a capability section's "· 6 · 1 overridden"); `action` sits at the end of it.
  */
 export function Section({
+  id: sectionId,
+  ref,
   title,
   totals,
   action,
   children,
 }: {
+  /** The section's stable id: the in-page jump's target (`identity`, `run-settings`, …). */
+  id?: string;
+  ref?: Ref<HTMLElement>;
   title: string;
   totals?: ReactNode;
   action?: ReactNode;
@@ -23,7 +28,7 @@ export function Section({
 }) {
   const id = useId();
   return (
-    <section aria-labelledby={id} className="grid gap-3">
+    <section id={sectionId} ref={ref} aria-labelledby={id} className="grid gap-3">
       <div className="flex min-h-7 items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-1">
           <h2 id={id} className="text-[0.9375rem] font-medium">

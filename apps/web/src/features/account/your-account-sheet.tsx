@@ -12,13 +12,13 @@ import { SheetFormFooter } from "@/features/sheets/form-footer";
 import type { BodyProps } from "@/features/sheets/sheet-bodies";
 import { FORM_MSG } from "@/lib/form-messages.ts";
 import { sessionQueryOptions } from "@/lib/session";
-import { applyMe, patchMe, undoRename } from "./api";
+import { applyMe, patchMe, undoRename } from "@/features/profile/api";
 
 const FIELDS = ["name", "handle"] as const;
 type Field = (typeof FIELDS)[number];
 
-/** The Edit profile sheet body (§4.5): the signed-in person's Name and Handle. */
-export default function EditProfileSheet({ close }: BodyProps<{ kind: "edit-profile" }>) {
+/** The Your account sheet body (§4.5): the signed-in person's Name and Handle. */
+export default function YourAccountSheet({ close }: BodyProps<{ kind: "your-account" }>) {
   const qc = useQueryClient();
   const me = useQuery(sessionQueryOptions).data?.user;
   if (!me) return null;
@@ -102,7 +102,7 @@ function ProfileForm({
   return (
     <form
       ref={form}
-      aria-label="Edit profile"
+      aria-label="Your account"
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
@@ -112,7 +112,7 @@ function ProfileForm({
     >
       <SheetBody className="field-stack content-start">
         <fieldset disabled={pending} className="field-stack">
-          <legend className="sr-only">Edit profile</legend>
+          <legend className="sr-only">Your account</legend>
           <FormField
             name="name"
             label="Name"

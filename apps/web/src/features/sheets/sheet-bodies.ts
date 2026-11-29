@@ -150,12 +150,12 @@ export const sheetBodies: { [K in SheetKind]?: Entry } = {
     description: (spec: { name: string }) => spec.name,
     descriptionClass: "font-mono",
   },
-  "edit-profile": {
-    load: () => import("@/features/profile/edit-profile-sheet"),
+  "your-account": {
+    load: () => import("@/features/account/your-account-sheet"),
     prefetch(qc) {
       void qc.prefetchQuery(principalsQueryOptions);
     },
-    title: "Edit profile",
+    title: "Your account",
   },
   "add-skills": {
     load: () => import("@/features/skills/add-skills-sheet"),

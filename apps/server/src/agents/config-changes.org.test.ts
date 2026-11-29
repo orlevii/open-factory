@@ -49,6 +49,7 @@ function world() {
       currentEffective: async () => undefined,
     },
     resolver: { libraryOf: async () => ({ skills: {} }) },
+    runDefaults: () => ({ image: "img:1", warmWindowMinutes: 70 }),
     templates: { scan: async () => {} },
     store: {
       append: async (_id: string, _turn: string | null, event: AnyEvent) => {

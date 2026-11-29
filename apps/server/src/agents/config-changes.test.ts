@@ -116,6 +116,7 @@ function world(
     bus,
     log: silentLog,
     resolver: { libraryOf: async (d) => libraryOf(d) },
+    runDefaults: () => ({ image: "img:1", warmWindowMinutes: 70 }),
     templates: { scan: async () => [] },
   });
   /** Starts the agent and leaves a turn open, so a requested restart stays pending. */
@@ -362,6 +363,7 @@ test("a template whose skill became missing shows the issue after libraryChanged
     bus: new EventBus(),
     log: silentLog,
     resolver: { libraryOf: async () => NO_LIBRARY },
+    runDefaults: () => ({ image: "img:1", warmWindowMinutes: 70 }),
     templates,
   });
   await changes.libraryChanged({ skills: ["tdd"], by: "orlevi" });

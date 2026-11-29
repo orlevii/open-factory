@@ -1,6 +1,8 @@
 import { type Db, schema } from "@open-factory/db";
 import {
+  type Actor,
   type FactorySettingsDto,
+  type FactorySettingsValues,
   factorySettingsSchema,
   patchFactorySettingsSchema,
 } from "@open-factory/shared";
@@ -50,12 +52,27 @@ export const settingsRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { d
       // An empty patch changes nothing: no write, no editor stamp, no frame.
       if (Object.keys(patch).length === 0) return dto(app, db);
       if (!req.user) throw new Error("requireUser did not set request.user");
-      await app.factorySettings.update(patch, req.user.id);
-      app.bus.publishAll({ type: "settings_changed" });
+      await applyFactorySettings(app, patch, req.user);
       return dto(app, db);
     },
   );
 };
+
+/**
+ * Saves a settings patch by a human, publishes `settings_changed`, then restarts the agents that inherit a changed
+ * factory default when idle (spec §8.3). Returns the keys whose value changed.
+ */
+export async function applyFactorySettings(
+  app: FastifyInstance,
+  patch: Partial<FactorySettingsValues>,
+  user: { id: string; ref: string; handle: string },
+): Promise<(keyof FactorySettingsValues)[]> {
+  const { changed, before, after } = await app.factorySettings.update(patch, user.id);
+  app.bus.publishAll({ type: "settings_changed" });
+  const by: Actor = { kind: "human", ref: user.ref, handle: user.handle };
+  if (changed.length) await app.configChanges.defaultsChanged(before, after, by);
+  return changed;
+}
 
 async function dto(app: FastifyInstance, db: Db): Promise<FactorySettingsDto> {
   const s = app.factorySettings.get();

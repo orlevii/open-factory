@@ -127,7 +127,7 @@ export interface RuntimeDeps {
    */
   memberUpdateDebounceMs?: () => number;
   /**
-   * S10 §8.2: the factory default warm window in minutes, read live, for a started config that omits `warmWindowMinutes`
+   * S10 §8.2: the factory default warm window in minutes, read live, for a started config that inherits `warmWindowMinutes`
    * (70 when absent); `settingsChanged()` re-arms an armed warm timer on a change.
    */
   defaultWarmWindowMinutes?: () => number;
@@ -4026,13 +4026,18 @@ export class AgentRuntime {
     this.updateCronExpiry();
   }
 
-  /** The running process's warm window (I2 §6.2), else the factory default read live (S10 §8.2, Q8). */
+  /** The running process's own warm window (I2 §6.2); an inherited one, or none, reads the factory default live (S10 §8.2, Q8). */
   private warmWindowMs(): number {
     const minutes =
-      this.started?.config.warmWindowMinutes ??
+      (this.ownWarmWindow() ? this.started?.config.warmWindowMinutes : undefined) ??
       this.d.defaultWarmWindowMinutes?.() ??
       DEFAULT_WARM_WINDOW_MINUTES;
     return minutes * 60_000;
+  }
+
+  /** The started config sets its own warm window (the resolver fills an inherited one in, marked `factory`). */
+  private ownWarmWindow(): boolean {
+    return this.started?.sources.warmWindowMinutes === "agent";
   }
 
   /** Arms the warm timer to fire in `delayMs` (at once when ≤ 0). */
@@ -4051,13 +4056,13 @@ export class AgentRuntime {
   }
 
   /**
-   * S10 §8.2: the default warm window or the member-update debounce changed. A started config that omits the window
+   * S10 §8.2: the default warm window or the member-update debounce changed. A started config that inherits the window
    * re-arms its armed warm timer from when it was armed (firing at once when that is past); one that holds a window
    * keeps it. The member-update timer re-arms from the recomputed due time at the end of the job.
    */
   async settingsChanged(): Promise<void> {
     await this.run(async () => {
-      if (this.started?.config.warmWindowMinutes === undefined && this.warmTimer) {
+      if (!this.ownWarmWindow() && this.warmTimer) {
         clearTimeout(this.warmTimer);
         this.warmTimer = undefined;
         const armedAt = this.warmArmedAt ?? Date.now();

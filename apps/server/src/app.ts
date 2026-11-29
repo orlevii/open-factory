@@ -22,7 +22,7 @@ import { AgentConfigStore } from "./agents/config-store.ts";
 import { EventBus } from "./agents/event-bus.ts";
 import { EventStore } from "./agents/event-store.ts";
 import { PolicyInputs } from "./agents/policy-inputs.ts";
-import { runDefaultsFrom } from "./agents/run-settings.ts";
+import { runDefaultsFrom, runDefaultsOf } from "./agents/run-settings.ts";
 import { AgentRuntimes } from "./agents/runtimes.ts";
 import { createPrepareStart } from "./agents/start.ts";
 import { type Auth, createAuth } from "./auth/auth.ts";
@@ -356,6 +356,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     log: app.log,
     resolver,
     templates,
+    runDefaults: (s) => runDefaultsOf(s, config.defaultImage),
   });
   // S9: schedules (a `next_run_at` column and one in-process timer), started after boot reconciliation, stopped first.
   const clock = deps.clock ?? (() => new Date());

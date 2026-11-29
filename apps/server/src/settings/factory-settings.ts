@@ -84,9 +84,17 @@ export class FactorySettings {
   /**
    * Merges the patch into the stored object (one statement, so concurrent patches of different keys both land); a key
    * given as `undefined` is removed. Then swaps the copy (from what the row now holds), then calls the listeners. A
-   * listener that throws is logged and never fails the update: the row and the copy have already changed.
+   * listener that throws is logged and never fails the update: the row and the copy have already changed. Returns the
+   * keys whose value changed, with the values before and after this statement.
    */
-  async update(patch: Partial<FactorySettingsValues>, userId: string): Promise<void> {
+  async update(
+    patch: Partial<FactorySettingsValues>,
+    userId: string,
+  ): Promise<{
+    changed: (keyof FactorySettingsValues)[];
+    before: FactorySettingsValues;
+    after: FactorySettingsValues;
+  }> {
     await this.assertClearable(patch);
     const cleared = Object.keys(patch).filter(
       (k) => patch[k as keyof FactorySettingsValues] === undefined,
@@ -117,6 +125,10 @@ export class FactorySettings {
         this.log.error({ err }, "a factory settings listener failed");
       }
     }
+    const keys = new Set([...Object.keys(prev), ...Object.keys(next)]) as Set<
+      keyof FactorySettingsValues
+    >;
+    return { changed: [...keys].filter((k) => prev[k] !== next[k]), before: prev, after: next };
   }
 
   onChange(fn: Listener): void {

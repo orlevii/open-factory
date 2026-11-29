@@ -111,6 +111,7 @@ beforeAll(async () => {
     log: { error: () => {} },
     resolver,
     templates: { scan: async () => {} },
+    runDefaults: () => ({ image: "img:1", warmWindowMinutes: 70 }),
   });
   cfg = new ConfigService({
     db: t.db,

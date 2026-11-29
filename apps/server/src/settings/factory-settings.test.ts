@@ -108,3 +108,18 @@ test("clearing the default credential nobody inherits removes the key", async ()
     "defaultCredential",
   );
 });
+
+test("update returns the keys whose value changed, with the values before and after", async () => {
+  const s = await FactorySettings.load(db.db, readModel);
+  expect(await s.update({ defaultCredential: "house", warmWindowMinutes: 70 }, userId)).toEqual({
+    changed: ["defaultCredential"],
+    before: BASE,
+    after: { ...BASE, defaultCredential: "house" },
+  });
+  expect(
+    await s.update({ defaultModel: "opus", defaultCredential: "house" }, userId),
+  ).toMatchObject({ changed: ["defaultModel"] });
+  const cleared = await s.update({ defaultModel: undefined }, userId);
+  expect(cleared.changed).toEqual(["defaultModel"]);
+  expect(cleared.after).not.toHaveProperty("defaultModel");
+});

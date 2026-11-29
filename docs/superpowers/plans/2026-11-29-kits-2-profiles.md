@@ -183,7 +183,7 @@
 **Interfaces:**
 - Consumes: from PR 1 Task 9, create's copy of a template into `config/`.
 - Produces:
-  - Create copies `profiles/<p>/`. `profile.yaml` → `agent.yaml` drops `display_name` and `description`. The profile's `description` becomes the agent's description unless the body gives one, and its `display_name` becomes the agent's display name unless given.
+  - Create copies `profiles/<p>/`. `profile.yaml` → `agent.yaml` drops `display_name` and `description`. The profile's `description` becomes the agent's description unless the body gives one, and the agent's display name is its **handle** unless the body gives one (spec §5.2: a profile's display name labels the profile, not each agent made from it). The same holds for spawned agents (`displayName(tpl, handle, template)` in `spawn-service.ts` becomes the handle).
   - Avatars: an agent's avatar is `config/avatar.svg` (the `avatarStat` root is the agent's config dir). If PR 1 still reads the template's, switch it here. Spec A6.
 
 - [ ] **Step 1: Failing tests:**

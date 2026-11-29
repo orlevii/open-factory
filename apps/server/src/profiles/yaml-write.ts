@@ -113,3 +113,24 @@ export function copyIdentityToYaml(
   }
   return String(doc);
 }
+
+/** The agent.yaml keys Save as profile leaves behind: who the agent is wired to, not what it is (spec §8.2). */
+export const AGENT_ONLY_KEYS = ["credential", "projects", "may_spawn"] as const;
+
+/**
+ * An agent's `agent.yaml` text (a mapping that parses) as a new profile.yaml: `credential`, `projects` and `may_spawn`
+ * removed, `display_name` and `description` set first, through the YAML Document so comments and every other key
+ * (`runtime` included) survive.
+ */
+export function agentYamlToProfile(text: string, displayName: string, description: string): string {
+  const doc = parseDocument(text) as unknown as Document;
+  if (doc.contents === null) doc.contents = doc.createNode({});
+  if (!isMap(doc.contents)) throw new Error("agent.yaml is not a mapping");
+  const map = doc.contents;
+  for (const key of [...AGENT_ONLY_KEYS, "display_name", "description"]) map.delete(key);
+  map.items.unshift(
+    doc.createPair("display_name", displayName),
+    doc.createPair("description", description),
+  );
+  return doc.toString({ lineWidth: 0 });
+}

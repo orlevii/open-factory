@@ -395,7 +395,7 @@ test("create and remove hold the lock and both return; a readConfig started duri
   const read = idx.readConfig("fresh").catch((e) => e);
   await created;
   expect(await read).toMatchObject({ doc: expect.anything() });
-  await idx.remove("fresh");
+  await idx.remove("fresh", human);
   const [row] = await h.db.select().from(schema.profiles).where(eq(schema.profiles.name, "fresh"));
   expect(row).toBeUndefined();
 });

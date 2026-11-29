@@ -35,20 +35,23 @@ import {
   profileYamlShape,
   touchesLocalRuntime,
 } from "@open-factory/shared";
-import { eq, inArray, notInArray } from "drizzle-orm";
+import { and, eq, inArray, isNull, notInArray } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import { stringify } from "yaml";
+import type { AgentConfigStore } from "../agents/config-store.ts";
 import { validateConfigWrite } from "../agents/config-validate.ts";
 import { OrgRefusedError } from "../agents/errors.ts";
 import type { PolicyInputs } from "../agents/policy-inputs.ts";
 import type { Config } from "../config.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import type { LibraryIndex } from "../library/library-index.ts";
+import { NO_AGENT_AT_REF } from "../routes/ref-params.ts";
+import { agentConfigDir } from "../workspace/paths.ts";
 import { avatarStat } from "./avatar.ts";
 import { KeyLock } from "./key-lock.ts";
 import { parseJson, parseYaml } from "./parse.ts";
 import { type ValidationContext, validateProfile } from "./validate.ts";
-import { applyConfigToYaml, copyIdentityToYaml } from "./yaml-write.ts";
+import { agentYamlToProfile, applyConfigToYaml, copyIdentityToYaml } from "./yaml-write.ts";
 
 export type ProfileRow = typeof schema.profiles.$inferSelect;
 
@@ -143,12 +146,13 @@ export class ProfileIndex {
   private readonly config: Config;
   private readonly library: Pick<LibraryIndex, "resolveSkill">;
   private readonly policy: Pick<PolicyInputs, "runtimeOf">;
+  private readonly configs: Pick<AgentConfigStore, "all" | "read">;
   private readonly log: Pick<FastifyBaseLogger, "error"> | undefined;
   /**
    * One parse-upsert (and one row delete) at a time per profile, so the row always matches the last parse. Every
-   * profile write (`writeFile`, `writeConfig`, `create`, `copyFrom`, `remove`) holds it too. NOT re-entrant: inside it
-   * call `indexLocked` and delete the row with the db, never `scanOne`, `index` or `scan`, and never take a second
-   * profile's lock.
+   * profile write (`writeFile`, `writeConfig`, `create`, `copyFrom`, `fromAgent`, `remove`) holds it too. NOT
+   * re-entrant: inside it call `indexLocked` and delete the row with the db, never `scanOne`, `index` or `scan`, and
+   * never take a second profile's lock.
    */
   private readonly locks = new KeyLock();
 
@@ -159,9 +163,12 @@ export class ProfileIndex {
     library: Pick<LibraryIndex, "resolveSkill">;
     /** What the agent policy reads (spec §7.3a): a profile's runtime, resolved as a spawn would. */
     policy: Pick<PolicyInputs, "runtimeOf">;
+    /** The agents' config files: who may spawn a profile (delete, `spawnableBy`) and Save as profile's source. */
+    configs: Pick<AgentConfigStore, "all" | "read">;
     log?: Pick<FastifyBaseLogger, "error">;
   }) {
     this.db = d.db;
+    this.configs = d.configs;
     this.policy = d.policy;
     this.library = d.library;
     this.config = d.config;
@@ -312,9 +319,48 @@ export class ProfileIndex {
   }
 
   /**
-   * The editor's view. `spawnableBy` (the agents whose `may_spawn` names it) is filled in by the caller that reads the
-   * agents' config (the profile delete check, Task 4).
+   * Every non-terminated agent (archived included and marked) with the profiles its agent.yaml's `may_spawn` names,
+   * sorted by handle. Read from the config files (spec §14); an agent whose agent.yaml doesn't parse names none.
    */
+  private async spawners(): Promise<
+    { ref: string; handle: string; archived: boolean; maySpawn: string[] }[]
+  > {
+    const rows = await this.db
+      .select({
+        ref: schema.principals.ref,
+        handle: schema.principals.handle,
+        archivedAt: schema.agents.archivedAt,
+      })
+      .from(schema.agents)
+      .innerJoin(schema.principals, eq(schema.principals.id, schema.agents.id))
+      .where(isNull(schema.agents.terminatedAt));
+    const yamls = new Map((await this.configs.all()).map((c) => [c.ref, c.yaml]));
+    return rows
+      .map((r) => ({
+        ref: r.ref,
+        handle: r.handle,
+        archived: r.archivedAt !== null,
+        maySpawn: yamls.get(r.ref)?.maySpawn ?? [],
+      }))
+      .sort((a, b) => a.handle.localeCompare(b.handle));
+  }
+
+  /** The agents whose `may_spawn` names `name` (archived ones too), sorted by handle. */
+  async spawnableBy(name: string): Promise<{ ref: string; handle: string; archived: boolean }[]> {
+    return (await this.spawners())
+      .filter((a) => a.maySpawn.includes(name))
+      .map(({ ref, handle, archived }) => ({ ref, handle, archived }));
+  }
+
+  /** For the list: how many agents (archived included) name each profile in `may_spawn`; one none name is absent. */
+  async spawnableByCounts(): Promise<Map<string, number>> {
+    const counts = new Map<string, number>();
+    for (const a of await this.spawners())
+      for (const n of new Set(a.maySpawn)) counts.set(n, (counts.get(n) ?? 0) + 1);
+    return counts;
+  }
+
+  /** The editor's view, with the agents whose `may_spawn` names it. */
   async detail(name: string): Promise<ProfileDetail> {
     const row = await this.scanOne(name);
     if (!row) throw notFound(name);
@@ -334,7 +380,7 @@ export class ProfileIndex {
       ...(row.config ? { config: configOnly(row.config) } : {}),
       files,
       issues: row.issues,
-      spawnableBy: [],
+      spawnableBy: await this.spawnableBy(name),
       avatar: await avatarStat(row.path, this.dir),
     };
   }
@@ -782,9 +828,22 @@ export class ProfileIndex {
     }
   }
 
-  async remove(name: string): Promise<void> {
+  /**
+   * Under the profile's lock: a profile that any non-terminated agent (archived included) names in `may_spawn` is a 409
+   * `profile_in_use` listing them, and nothing is deleted (spec §14). Otherwise the folder (a link is unlinked, never
+   * followed) and the row go. The same for humans and agents.
+   */
+  async remove(name: string, _actor: Actor): Promise<void> {
     const dir = this.folder(name);
     return this.locks.run(name, async () => {
+      const agents = await this.spawnableBy(name);
+      if (agents.length)
+        throw new ApiError(
+          409,
+          "profile_in_use",
+          `Can't delete ${name}: ${agents.map((a) => `<@${a.ref}|${a.handle}>`).join(", ")} may spawn it. Remove it from their Spawning first.`,
+          { agents },
+        );
       let st: Awaited<ReturnType<typeof lstat>>;
       try {
         st = await lstat(dir);
@@ -795,6 +854,90 @@ export class ProfileIndex {
       if (st.isSymbolicLink()) await unlink(dir);
       else await rm(dir, { recursive: true });
       await this.deleteRowLocked(name);
+    });
+  }
+
+  /**
+   * Save as profile (spec §8.2): a new profile from a non-terminated agent's `config/`. profile.yaml is its agent.yaml
+   * without `credential`, `projects` and `may_spawn` (`runtime` kept), with the description and `display_name` (given,
+   * else the agent's display name). `AGENTS.md`, `settings.json`, `mcp.json`, `avatar.svg` and `skills/` are copied,
+   * every entry `lstat`ed (a link refuses the whole save); the agent's `workspace/` is never read. The profile is built
+   * in a hidden staging folder and validated there before it is renamed into place: an error is a 400 with the issues
+   * and nothing is written. An agent actor can't save a local-runtime agent (rule 7) and is judged by the agent rules
+   * over the result.
+   */
+  async fromAgent(
+    b: { name: string; displayName?: string; description: string; agentRef: string },
+    actor: Actor,
+  ): Promise<{ issues: ProfileIssue[] }> {
+    const description = checkNew(b);
+    const dir = this.folder(b.name);
+    const [agentRow] = await this.db
+      .select({ displayName: schema.agents.displayName })
+      .from(schema.agents)
+      .innerJoin(schema.principals, eq(schema.principals.id, schema.agents.id))
+      .where(and(eq(schema.principals.ref, b.agentRef), isNull(schema.agents.terminatedAt)));
+    if (!agentRow) throw new ApiError(404, "agent_not_found", NO_AGENT_AT_REF);
+    // A link at the agent's own folder or at one of the four files fails here (SafeFs).
+    const agentFiles = await this.configs.read(b.agentRef);
+    const yamlText = agentFiles["agent.yaml"].content;
+    const parsed = yamlText === null ? null : parseYaml(yamlText);
+    const value = parsed && !parsed.error ? (parsed.value ?? {}) : null;
+    if (yamlText === null || !isRecord(value))
+      throw new ApiError(
+        409,
+        "agent_config_invalid",
+        "This agent's agent.yaml has errors; fix it first.",
+      );
+    if (
+      actor.kind === "agent" &&
+      touchesLocalRuntime({ profileRuntime: this.policy.runtimeOf(value.runtime) })
+    )
+      throw new OrgRefusedError(LOCAL_RUNTIME_REFUSAL);
+    const profileYaml = agentYamlToProfile(
+      yamlText,
+      b.displayName ?? agentRow.displayName,
+      description,
+    );
+    const srcDir = agentConfigDir(this.config.factoryHome, b.agentRef);
+    const files = (await this.planCopy(srcDir)).filter((f) => f !== "profile.yaml");
+    const avatar = await lstat(path.join(srcDir, "avatar.svg")).catch(() => null);
+    if (avatar && !avatar.isFile())
+      throw new ApiError(400, "invalid_profile", "avatar.svg must be a file, not a link.");
+    if (avatar) files.push("avatar.svg");
+
+    return this.locks.run(b.name, async () => {
+      if (await lstat(dir).catch(() => null)) throw exists(b.name);
+      await mkdir(this.dir, { recursive: true });
+      const staging = path.join(this.dir, `.${b.name}.${randomBytes(4).toString("hex")}.new`);
+      await mkdir(staging);
+      try {
+        for (const rel of files) {
+          const bytes = await readNoFollow(path.join(srcDir, rel));
+          await mkdir(path.dirname(path.join(staging, rel)), { recursive: true });
+          await writeFile(path.join(staging, rel), bytes);
+        }
+        await writeFile(path.join(staging, "profile.yaml"), profileYaml);
+        const ctx = await this.context();
+        const v = await validateProfile(staging, b.name, ctx);
+        const issues = dedupe([
+          ...v.issues.filter((i) => i.severity === "error"),
+          ...(actor.kind === "agent" ? await this.agentRules(docOf(v), docOf(v), ctx, actor) : []),
+        ]);
+        if (issues.length) throw invalidConfig(issues);
+        try {
+          await rename(staging, dir);
+        } catch (e) {
+          const code = (e as NodeJS.ErrnoException).code;
+          if (code === "EEXIST" || code === "ENOTEMPTY") throw exists(b.name);
+          throw e;
+        }
+      } catch (e) {
+        await rm(staging, { recursive: true, force: true });
+        throw e;
+      }
+      const full = await this.indexLocked(b.name, await this.context());
+      return { issues: full.row.issues };
     });
   }
 

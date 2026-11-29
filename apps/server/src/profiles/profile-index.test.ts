@@ -207,14 +207,14 @@ test("detail returns the four files; orgView reports a link instead of following
 
 test("remove deletes a folder, and only the link for a symlinked folder; 404 for gone profiles", async () => {
   await idx.create({ name: "r1", description: "R." }, human);
-  await idx.remove("r1");
+  await idx.remove("r1", human);
   expect(existsSync(h.dirOf("r1"))).toBe(false);
   const outside = mkdtempSync(path.join(tmpdir(), "ext-"));
   writeFileSync(path.join(outside, "profile.yaml"), "description: Linked.\n");
   writeFileSync(path.join(outside, "AGENTS.md"), "# L\n");
   symlinkSync(outside, h.dirOf("linked"));
   expect((await idx.scan()).map((r) => r.name)).toContain("linked");
-  await idx.remove("linked");
+  await idx.remove("linked", human);
   expect(existsSync(outside)).toBe(true);
   await expect(idx.detail("linked")).rejects.toMatchObject({ code: "profile_not_found" });
 });
@@ -265,7 +265,7 @@ test("names that fail the pattern are 404 everywhere", async () => {
       status: 404,
     });
     await expect(idx.validate(n, "AGENTS.md", "x")).rejects.toMatchObject({ status: 404 });
-    await expect(idx.remove(n)).rejects.toMatchObject({ status: 404 });
+    await expect(idx.remove(n, human)).rejects.toMatchObject({ status: 404 });
   }
 });
 
@@ -277,7 +277,7 @@ test("scan prunes a row whose folder vanished; remove of a gone folder drops the
   expect(await hasRow("gone1")).toBe(false);
   await rm(h.dirOf("gone2"), { recursive: true });
   expect(await hasRow("gone2")).toBe(true);
-  await expect(idx.remove("gone2")).rejects.toMatchObject({ status: 404 });
+  await expect(idx.remove("gone2", human)).rejects.toMatchObject({ status: 404 });
   expect(await hasRow("gone2")).toBe(false);
 });
 

@@ -12,6 +12,9 @@ import { LOCAL_RUNTIME_REFUSAL } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { OrgRefusedError } from "../agents/errors.ts";
+import { seedConfigAgent } from "../agents/testing/config-agents.ts";
+import { seedTestUser } from "../test/principals.ts";
+import { agentConfigDir, agentWorkdir } from "../workspace/paths.ts";
 import type { ProfileIndex } from "./profile-index.ts";
 import {
   agent,
@@ -56,6 +59,7 @@ beforeAll(async () => {
   h = await makeProfileHarness();
   idx = h.idx;
   home = h.home;
+  await seedTestUser(h.db, "or");
 });
 afterAll(() => h.close());
 
@@ -217,4 +221,110 @@ test("Review Focus 1: a source without a description is refused", async () => {
     code: "profile_invalid",
   });
   expect(existsSync(dirOf("from-nodesc"))).toBe(false);
+});
+
+const AGENT_YAML = `# the agent's own note
+runtime: docker
+model: opus
+credential: team
+projects: [factory]
+may_spawn: [designer]
+skills: [tdd]
+`;
+
+/** An agent with a full config/ (yaml, persona, settings, mcp, avatar, a bundled skill) and a workspace file. */
+async function sourceAgent(handle: string, yaml = AGENT_YAML) {
+  const a = await seedConfigAgent(h.db, home, { handle, yaml });
+  const cfg = agentConfigDir(home, a.ref);
+  const put = (rel: string, c: string) => {
+    mkdirSync(path.dirname(path.join(cfg, rel)), { recursive: true });
+    writeFileSync(path.join(cfg, rel), c);
+  };
+  put("AGENTS.md", "# agent persona\n");
+  put("settings.json", '{ "hooks": {} }\n');
+  put("mcp.json", '{"mcpServers":{}}');
+  put("avatar.svg", "<svg xmlns='http://www.w3.org/2000/svg'/>");
+  put("skills/mine/SKILL.md", "---\nname: mine\ndescription: d\n---\nbody\n");
+  const ws = agentWorkdir(home, a.ref);
+  mkdirSync(ws, { recursive: true });
+  writeFileSync(path.join(ws, "notes.txt"), "private");
+  return { ...a, cfg };
+}
+
+test("fromAgent drops credential, projects and may_spawn, keeps runtime, sets the description, and never copies workspace/", async () => {
+  const a = await sourceAgent("saver");
+  const { issues } = await idx.fromAgent(
+    { name: "saved", description: "Saved from an agent.", agentRef: a.ref },
+    human,
+  );
+  expect(issues.filter((i) => i.severity === "error")).toEqual([]);
+  const text = read("saved", "profile.yaml").toString("utf8");
+  expect(text).not.toMatch(/^(credential|projects|may_spawn):/m);
+  expect(text).toMatch(/^runtime: docker$/m);
+  expect(text).toMatch(/^model: opus$/m);
+  expect(text).toMatch(/^description: Saved from an agent\.$/m);
+  // No display name given: the agent's display name (its handle in the fixture).
+  expect(text).toMatch(/^display_name: saver$/m);
+  expect(text).toContain("# the agent's own note");
+  for (const f of ["AGENTS.md", "settings.json", "mcp.json", "avatar.svg", "skills/mine/SKILL.md"])
+    expect(read("saved", f).equals(readFileSync(path.join(a.cfg, f)))).toBe(true);
+  expect(existsSync(fileOf("saved", "agent.yaml"))).toBe(false);
+  expect(existsSync(fileOf("saved", "workspace"))).toBe(false);
+  expect(existsSync(fileOf("saved", "notes.txt"))).toBe(false);
+  const row = await idx.scanOne("saved");
+  expect(row?.valid).toBe(true);
+  expect(row?.config?.bundledSkills).toEqual(["mine"]);
+});
+
+test("fromAgent takes a given display name", async () => {
+  const a = await sourceAgent("named");
+  await idx.fromAgent(
+    { name: "saved-named", displayName: "Nice", description: "D.", agentRef: a.ref },
+    human,
+  );
+  expect(read("saved-named", "profile.yaml").toString("utf8")).toMatch(/^display_name: Nice$/m);
+});
+
+test("fromAgent with a multi-line description is a 400 One line only., and nothing is written", async () => {
+  const a = await sourceAgent("multi");
+  await expect(
+    idx.fromAgent({ name: "saved-multi", description: "one\ntwo", agentRef: a.ref }, human),
+  ).rejects.toMatchObject({ status: 400, extra: { fields: { description: "One line only." } } });
+  expect(existsSync(dirOf("saved-multi"))).toBe(false);
+});
+
+test("fromAgent onto an existing profile is a 409 on name", async () => {
+  const a = await sourceAgent("onto");
+  source("taken-fa", { "AGENTS.md": "mine\n" });
+  await expect(
+    idx.fromAgent({ name: "taken-fa", description: "D.", agentRef: a.ref }, human),
+  ).rejects.toMatchObject({ status: 409, extra: { fields: { name: expect.any(String) } } });
+  expect(read("taken-fa", "AGENTS.md").toString()).toBe("mine\n");
+});
+
+test("fromAgent from an unknown agent is a 404", async () => {
+  await expect(
+    idx.fromAgent({ name: "saved-ghost", description: "D.", agentRef: "zzzzzzzz" }, human),
+  ).rejects.toMatchObject({ status: 404 });
+  expect(existsSync(dirOf("saved-ghost"))).toBe(false);
+});
+
+test("rule 7: a manage_org agent can't save a local-runtime agent as a profile; a human can", async () => {
+  const a = await sourceAgent("localy", "runtime: local\n");
+  await expect(
+    idx.fromAgent({ name: "saved-local-a", description: "D.", agentRef: a.ref }, hr),
+  ).rejects.toThrow(new OrgRefusedError(LOCAL_RUNTIME_REFUSAL));
+  expect(existsSync(dirOf("saved-local-a"))).toBe(false);
+  await idx.fromAgent({ name: "saved-local-h", description: "D.", agentRef: a.ref }, human);
+  expect(read("saved-local-h", "profile.yaml").toString("utf8")).toMatch(/^runtime: local$/m);
+});
+
+test("a manage_org agent saves a docker agent as a profile", async () => {
+  const a = await sourceAgent("dockery");
+  const { issues } = await idx.fromAgent(
+    { name: "saved-by-agent", description: "D.", agentRef: a.ref },
+    hr,
+  );
+  expect(issues.filter((i) => i.severity === "error")).toEqual([]);
+  expect(existsSync(fileOf("saved-by-agent", "profile.yaml"))).toBe(true);
 });

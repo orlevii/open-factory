@@ -2,10 +2,12 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Actor } from "@open-factory/shared";
+import { AgentConfigStore } from "../../agents/config-store.ts";
 import { PolicyInputs } from "../../agents/policy-inputs.ts";
 import { loadConfig } from "../../config.ts";
 import { createTestDb } from "../../test/helpers.ts";
 import { hostOnlyLibrary, writeHostSkill } from "../../test/library.ts";
+import { KeyedMutex } from "../../workspace/lock.ts";
 import { fileHash, ProfileIndex } from "../profile-index.ts";
 
 export const human: Actor = { kind: "human", ref: "k7x2m9qd", handle: "or" };
@@ -29,11 +31,13 @@ export async function makeProfileHarness() {
   });
   const defaults: { runtime: "docker" | "local" } = { runtime: "docker" };
   const policy = new PolicyInputs({ db: t.db, defaultRuntime: () => defaults.runtime });
+  const configs = new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() });
   const idx = new ProfileIndex({
     db: t.db,
     config,
     library: hostOnlyLibrary(hostClaude, home),
     policy,
+    configs,
   });
   const dirOf = (n: string) => path.join(home, "profiles", n);
   const fileOf = (n: string, f: string) => path.join(dirOf(n), f);
@@ -42,6 +46,7 @@ export async function makeProfileHarness() {
     db: t.db,
     home,
     idx,
+    configs,
     defaults,
     dirOf,
     fileOf,

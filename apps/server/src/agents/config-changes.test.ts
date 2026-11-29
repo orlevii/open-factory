@@ -6,8 +6,10 @@ import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { loadConfig } from "../config.ts";
 import { ProfileIndex } from "../profiles/profile-index.ts";
 import { folderSource, hostOnlyLibrary } from "../test/library.ts";
+import { KeyedMutex } from "../workspace/lock.ts";
 import { ConfigChanges, dbConfigChangeAgents } from "./config-changes.ts";
 import type { ConfigResolver, Effective } from "./config-resolver.ts";
+import { AgentConfigStore } from "./config-store.ts";
 import { AgentStartError } from "./errors.ts";
 import { EventBus } from "./event-bus.ts";
 import { parseConfigNotice } from "./notices.ts";
@@ -343,6 +345,7 @@ test("a template whose skill became missing shows the issue after libraryChanged
     config: cfg,
     library,
     policy: new PolicyInputs({ db: h.t.db, defaultRuntime: () => "docker" }),
+    configs: new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() }),
   });
   await templates.scan();
   const problem = "Skill tdd is missing from its folder.";

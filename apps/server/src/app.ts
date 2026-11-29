@@ -277,6 +277,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     config,
     library,
     policy,
+    configs: configStore,
     log: app.log,
   });
   const resolver = new ConfigResolver({

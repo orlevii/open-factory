@@ -378,12 +378,12 @@ describe("agent target (agent.yaml)", () => {
       "template.may_spawn can only be changed by a human.",
     ]));
 
-  test("runtimeChangeIssue fires for any change of runtime", () => {
+  test("runtimeChangeIssue is the agent actor's refusal of any change of runtime (Task 27)", () => {
     const after = { ...agentBase, yaml: { ...agentBase.yaml, runtime: "local" } };
     expect(runtimeChangeIssue(agentBase, after)).toEqual({
       severity: "error",
       file: "agent.yaml",
-      message: "Runtime is fixed at creation.",
+      message: "Only a human can change the runtime.",
     });
     expect(runtimeChangeIssue(agentBase, structuredClone(agentBase))).toBeUndefined();
   });

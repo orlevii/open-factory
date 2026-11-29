@@ -17,6 +17,12 @@ const diff = (a: Parameters<typeof doc>[0], b: Parameters<typeof doc>[0]) =>
   describeDocChanges(doc(a), doc(b));
 
 describe("describeDocChanges", () => {
+  it("shows a runtime change (a human's switch, spec §7.1a)", () => {
+    expect(diff({ template: { runtime: "docker" } }, { template: { runtime: "local" } })).toEqual([
+      "runtime: docker → local",
+    ]);
+  });
+
   it("shows model and effort values", () => {
     expect(diff({ template: { model: "sonnet" } }, { template: { model: "opus" } })).toEqual([
       "model: sonnet → opus",
@@ -195,7 +201,6 @@ describe("describeDocChanges", () => {
             name: "a",
             display_name: "A",
             description: "d",
-            runtime: "docker",
           },
         },
         {
@@ -203,7 +208,6 @@ describe("describeDocChanges", () => {
             name: "b",
             display_name: "B",
             description: "e",
-            runtime: "local",
           },
         },
       ),

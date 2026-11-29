@@ -4,9 +4,11 @@
 // a turn short is followed by one fixed `turn_cut_off` nudge; a restart never leaves the agent believing a watch runs.
 import { type ConfigSnapshot, describeChanges } from "@open-factory/shared";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
+import type { MountCheckContext } from "../workspace/mounts.ts";
+import type { DockerDeps } from "./agent-runtime.ts";
 import { notices, TASKS_STOPPED, TURN_CUT_OFF } from "./notices.ts";
 import { ev, type FakeProcess } from "./testing/fake-driver.ts";
-import { RuntimeHarness } from "./testing/runtime-harness.ts";
+import { okSpec, RuntimeHarness, testEffective } from "./testing/runtime-harness.ts";
 
 const h = new RuntimeHarness();
 beforeAll(() => h.setup());
@@ -101,6 +103,83 @@ test("an ambient task (a monitor) doesn't block the restart", async () => {
     notices.configChanged(changes),
     notices.restartCrons({ crons: [], monitors: true }),
   ]);
+});
+
+// Task 27 (spec §7.1a): a human's runtime change is a change to effective config like any other.
+test("a runtime change (local → docker) waits for idle; the old process is cleaned up as local; the next start is Docker on the same session", async () => {
+  let runtime: "local" | "docker" = "local";
+  const ops: string[] = [];
+  const cleaned: string[] = [];
+  const containers: DockerDeps["containers"] = {
+    ensure: async () => {
+      ops.push("ensure");
+      return { containerId: "c1", action: "created" as const, imageId: "sha256:img" };
+    },
+    stopIfRunning: async () => true,
+    forceRemove: async () => true,
+    remove: async () => true,
+  };
+  await h.makeRuntime({
+    nextImage: "img:1", // what the Supervisor has checked for the Docker start
+    docker: { containers, claudeBin: "/usr/local/bin/claude" },
+    cleanup: async (target) => {
+      cleaned.push(target.runtime);
+      return { kind: "reaped", pids: [] } as never;
+    },
+    spec: (a) =>
+      runtime === "docker"
+        ? {
+            ...okSpec(a),
+            runtime: "docker",
+            effective: testEffective({ runtime: "docker", image: "img:1" }),
+            launch: { image: "img:1", mountCheck: {} as MountCheckContext },
+          }
+        : {
+            ...okSpec(a),
+            // As a real resolve: the doc carries the file's runtime key.
+            effective: {
+              ...testEffective({ runtime: "local" }),
+              doc: { yaml: { runtime: "local" }, settings: {}, mcp: { mcpServers: {} } },
+            },
+          },
+  });
+  await idle();
+  expect(h.rt.started?.config.runtime).toBe("local");
+  await h.send("work");
+  h.driver.last.emit(ev.turn()); // the turn holds
+  await h.rt.settled();
+
+  // The human saves runtime: docker. The file now says docker; the process still runs as local.
+  runtime = "docker";
+  const toDocker: ConfigSnapshot = {
+    doc: { yaml: { runtime: "docker" }, settings: {}, mcp: { mcpServers: {} } },
+    library: { skills: {} },
+    persona: null,
+  };
+  const started = h.rt.started;
+  if (!started) throw new Error("not started");
+  const changes = describeChanges(started, toDocker);
+  expect(changes).toContain("runtime: local → docker");
+  await h.rt.recordConfigNotice(changes);
+  await h.rt.requestRestart({ current: async () => toDocker });
+  await h.rt.settled();
+  expect(h.driver.last.stopped).toBe(false);
+  expect(h.rt.live().restartPending).toBe(true);
+  expect(ops).toEqual([]);
+
+  h.driver.last.emit(ev.usage(), ev.end());
+  await h.rt.settled();
+  expect(h.driver.starts[0]?.stopped).toBe(true);
+  expect((await events()).at(-1)).toMatchObject({ type: "hibernated", reason: "apply_changes" });
+  // The old process is cleaned up as what it started as, never as the file's new value.
+  expect(cleaned).not.toContain("docker");
+
+  await h.send("next");
+  expect(h.driver.starts).toHaveLength(2);
+  expect(h.driver.last.opts.resumeSessionId).toBe("sess-1");
+  expect(batches(h.driver.last)[0]).toEqual([notices.configChanged(changes), "next"]);
+  expect(ops).toEqual(["ensure"]); // the new process is a Docker one
+  expect(h.rt.started?.config.runtime).toBe("docker");
 });
 
 test("a forced restart mid-turn (a crash) recovers on the same session", async () => {

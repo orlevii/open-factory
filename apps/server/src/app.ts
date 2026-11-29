@@ -417,6 +417,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     resolver,
     lock,
     policy,
+    localRuntimeAllowed: () => config.allowLocalRuntime,
     runtimes,
     configChanges,
   });

@@ -77,6 +77,8 @@ export class ConfigService {
       resolver: Pick<ConfigResolver, "effective">;
       lock: KeyedMutex;
       policy: Pick<PolicyInputs, "templateRuntimes">;
+      /** The factory's local-runtime gate, read live: a human may not switch an agent to local while it is off. */
+      localRuntimeAllowed: () => boolean;
       runtimes: ConfigRuntimes;
       configChanges: Pick<ConfigChanges, "configSaved">;
     },
@@ -134,6 +136,7 @@ export class ConfigService {
       actor: VIEWER,
       refs: await this.refs(),
       local: false,
+      localRuntimeAllowed: this.d.localRuntimeAllowed(),
     });
     const current = await this.effectiveOrNull(row);
     return {
@@ -235,6 +238,7 @@ export class ConfigService {
         actor,
         refs: await this.refs(),
         local,
+        localRuntimeAllowed: this.d.localRuntimeAllowed(),
       });
       if (issues.length) throw invalid(issues);
 

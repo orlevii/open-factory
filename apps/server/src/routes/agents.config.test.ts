@@ -153,13 +153,13 @@ describe("PUT", () => {
     expect(r.json().error.code).toBe("config_invalid");
   });
 
-  test("the runtime is fixed at creation", async () => {
+  test("a human can change the runtime, and the change line says so (Task 27)", async () => {
     const r = await put(await edit("agent.yaml", await yamlOf({ runtime: "docker" })));
-    expect(r.statusCode).toBe(400);
-    expect(r.json().error).toMatchObject({
-      code: "config_invalid",
-      issues: [expect.objectContaining({ message: "Runtime is fixed at creation." })],
-    });
+    expect(r.statusCode).toBe(200);
+    expect(r.json().changes).toContain("runtime: local → docker");
+    // Put it back: the other tests share this agent.
+    const back = await put(await edit("agent.yaml", await yamlOf({ runtime: "local" })));
+    expect(back.statusCode).toBe(200);
   });
 
   test("the old overlay body and an unknown file are 400", async () => {

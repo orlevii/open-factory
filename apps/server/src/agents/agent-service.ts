@@ -647,6 +647,7 @@ export class AgentService {
       actor: TEMPLATE_AUTHOR,
       refs: await configRefs(db),
       local: false,
+      localRuntimeAllowed: this.d.localRuntimeAllowed(),
     });
     if (actor.kind === "agent") {
       // The agent is judged on what it changed from the template's copy (the human-written baseline): its own

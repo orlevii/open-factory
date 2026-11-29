@@ -40,6 +40,8 @@ const library = {
 const YAML = "runtime: docker\ncredential: work\n";
 /** The factory default runtime the policy resolves a runtime-less template to. */
 let factoryDefault: "docker" | "local" = "docker";
+/** The factory's local-runtime gate (`FACTORY_ALLOW_LOCAL_RUNTIME`). */
+let localAllowed = true;
 const configFile = (f: string) => path.join(agentConfigDir(home, ref), f);
 const events = () =>
   t.sql<{ payload: { by: string; changes: string[] } }[]>`
@@ -119,6 +121,7 @@ beforeAll(async () => {
     resolver,
     lock,
     policy: new PolicyInputs({ db: t.db, defaultRuntime: () => factoryDefault }),
+    localRuntimeAllowed: () => localAllowed,
     // biome-ignore lint/suspicious/noExplicitAny: the same fake
     runtimes: runtimes as any,
     configChanges,
@@ -132,6 +135,7 @@ afterAll(async () => {
 beforeEach(async () => {
   loaded.clear();
   requestRestart.mockClear();
+  localAllowed = true;
   writeFileSync(configFile("agent.yaml"), YAML);
 });
 
@@ -167,20 +171,44 @@ test("an invalid save is a 400 config_invalid with issues, and nothing is writte
   expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
 });
 
-test("a human changing the runtime is refused: Runtime is fixed at creation.", async () => {
-  const err = await refusal(
-    cfg.save(
-      ref,
-      {
-        "agent.yaml": {
-          content: "runtime: local\ncredential: work\n",
-          baseHash: await hashOf("agent.yaml"),
-        },
-      },
-      human,
-    ),
-  );
-  expect(JSON.stringify(err.extra)).toContain("Runtime is fixed at creation.");
+const agentActor: Actor = { kind: "agent", id: "hr-id", ref: "h7r7h7r7", handle: "hr" };
+const saveYaml = async (content: string, actor: Actor) =>
+  cfg.save(ref, { "agent.yaml": { content, baseHash: await hashOf("agent.yaml") } }, actor);
+const LOCAL_YAML = "runtime: local\ncredential: work\n";
+
+test("a human changing the runtime (docker → local) writes it, records the change line and requests a restart when a process runs (Task 27)", async () => {
+  loaded.set(agentId, { proc: true, pending: false });
+  const before = (await events()).length;
+  const r = await saveYaml(LOCAL_YAML, human);
+  expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(LOCAL_YAML);
+  expect(r).toMatchObject({ changes: ["runtime: docker → local"], restartChecked: true });
+  expect((await events()).at(-1)?.payload).toEqual({
+    by: "<@k7x2m9qd>",
+    changes: ["runtime: docker → local"],
+  });
+  expect((await events()).length).toBe(before + 1);
+  expect(requestRestart).toHaveBeenCalledTimes(1);
+  // And back to docker.
+  await saveYaml(YAML, human);
+  expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
+});
+
+test("a human switching to local while the factory doesn't allow it is refused, nothing written", async () => {
+  localAllowed = false;
+  const err = await refusal(saveYaml(LOCAL_YAML, human));
+  expect(err).toMatchObject({ status: 400, code: "config_invalid" });
+  expect(JSON.stringify(err.extra)).toContain("Local is off on this factory.");
+  expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
+  expect(requestRestart).not.toHaveBeenCalled();
+});
+
+test("an agent actor (manage_org) changing the runtime is refused: Only a human can change the runtime.", async () => {
+  for (const content of [LOCAL_YAML, "runtime: docker\ncredential: work\nmodel: opus\n"]) {
+    const err = await refusal(saveYaml(content.replace("docker", "local"), agentActor));
+    expect(err).toMatchObject({ status: 400, code: "config_invalid" });
+    expect(JSON.stringify(err.extra)).toContain("Only a human can change the runtime.");
+    expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
+  }
 });
 
 test("a valid human save writes the file and appends a config_changed event; no process, no restart", async () => {
@@ -308,39 +336,31 @@ test("getConfig on files with parse issues still reports a pending restart", asy
   expect(c.status).toBe("restarting");
 });
 
-const agentActor: Actor = { kind: "agent", id: "hr-id", ref: "h7r7h7r7", handle: "hr" };
 const mcpHash = async () => (await store.read(ref))["mcp.json"].hash;
-const saveYaml = async (content: string, actor: Actor) =>
-  cfg.save(ref, { "agent.yaml": { content, baseHash: await hashOf("agent.yaml") } }, actor);
 
-test("the runtime lock holds when another file doesn't parse: fixing mcp.json and the runtime together is refused", async () => {
+test("a human may change the runtime while repairing another file that doesn't parse (mcp.json)", async () => {
   writeFileSync(configFile("mcp.json"), "{ broken");
   try {
-    const err = await refusal(
-      cfg.save(
-        ref,
-        {
-          "mcp.json": { content: '{ "mcpServers": {} }\n', baseHash: await mcpHash() },
-          "agent.yaml": {
-            content: "runtime: local\ncredential: work\n",
-            baseHash: await hashOf("agent.yaml"),
-          },
-        },
-        human,
-      ),
+    await cfg.save(
+      ref,
+      {
+        "mcp.json": { content: '{ "mcpServers": {} }\n', baseHash: await mcpHash() },
+        "agent.yaml": { content: LOCAL_YAML, baseHash: await hashOf("agent.yaml") },
+      },
+      human,
     );
-    expect(err).toMatchObject({ status: 400, code: "config_invalid" });
-    expect(JSON.stringify(err.extra)).toContain("Runtime is fixed at creation.");
-    expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
+    expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(LOCAL_YAML);
   } finally {
     rmSync(configFile("mcp.json"), { force: true });
   }
 });
 
-test("the runtime lock holds over a stray key in agent.yaml", async () => {
+test("a human may change the runtime over a stray key in agent.yaml; an agent can't even save there", async () => {
   writeFileSync(configFile("agent.yaml"), `${YAML}stray: 1\n`);
-  const err = await refusal(saveYaml("runtime: local\ncredential: work\n", human));
-  expect(JSON.stringify(err.extra)).toContain("Runtime is fixed at creation.");
+  const err = await refusal(saveYaml("runtime: local\ncredential: work\n", agentActor));
+  expect(err).toMatchObject({ status: 409, code: "config_needs_human" });
+  await saveYaml("runtime: local\ncredential: work\n", human);
+  expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(LOCAL_YAML);
 });
 
 test("agent.yaml syntactically broken: a human save that sets the runtime is allowed", async () => {

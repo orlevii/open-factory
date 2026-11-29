@@ -15,6 +15,7 @@ import {
   templateYamlSchema,
   touchesLocalRuntime,
 } from "@open-factory/shared";
+import { FIELD_MSG } from "../field-messages.ts";
 
 export type ConfigWrite = {
   target: "agent" | "template";
@@ -41,6 +42,8 @@ export type ConfigWrite = {
    * `may_spawn` template that runs locally. The caller computes it from the database.
    */
   local: boolean;
+  /** The factory's local-runtime gate (`config.allowLocalRuntime`), read live: a human may not switch an agent to local while it is off. */
+  localRuntimeAllowed: boolean;
 };
 
 type Rec = Record<string, unknown>;
@@ -57,7 +60,7 @@ const runtimeOf = (d: ConfigDoc | null): string | undefined => {
 /**
  * The one validator of a config write (spec §10.2), for every actor and every path (web form, raw editor, REST, org
  * tool, create). In order: the schema, `settings.json` without `env`, env tier 1 (§7.4), references, the fixed runtime
- * (agent target, every actor), then for an agent actor the I7 policy and the local-runtime rule. Any issue refuses
+ * (an agent actor can't change it; a human can, to local only while the factory allows it), then for an agent actor the I7 policy and the local-runtime rule. Any issue refuses
  * the whole write. Pure; messages carry names, never values.
  */
 export function validateConfigWrite(i: ConfigWrite): TemplateIssue[] {
@@ -128,23 +131,34 @@ export function validateConfigWrite(i: ConfigWrite): TemplateIssue[] {
   if (i.afterPersona !== undefined && Buffer.byteLength(i.afterPersona) > CONFIG_LIMITS.bytes)
     issue("AGENTS.md", "AGENTS.md is over 256 KB.");
 
-  // 5. The runtime is fixed at creation, for every actor. Unknown (no before, or agent.yaml itself unreadable): a
-  // human's save sets it, since the owner hand-broke the file and the original can't be known (controller ruling). An
-  // agent never saves over files that don't parse (ConfigService refuses it); its create is judged below (docker only,
-  // a local runtime refused), so it stays fail-closed.
+  // 5. The runtime (spec §7.1a): fixed at creation for agent actors, a human may change it afterwards. Unknown (no
+  // before, or agent.yaml itself unreadable): a human's save sets it, since the owner hand-broke the file and the
+  // original can't be known (controller ruling). An agent never saves over files that don't parse (ConfigService
+  // refuses it); its create is judged below (docker only, a local runtime refused), so it stays fail-closed.
   const beforeRuntime =
     i.target === "agent" && i.beforeRuntime !== undefined
       ? (i.beforeRuntime ?? undefined)
       : runtimeOf(i.before);
   const afterRuntime = runtimeOf(i.after);
   const runtimeKnown = i.target === "agent" && beforeRuntime !== undefined;
-  if (runtimeKnown) {
+  if (runtimeKnown && i.actor.kind === "agent") {
     const r = runtimeChangeIssue(
       { ...emptyDoc(), yaml: { runtime: beforeRuntime } },
       { ...emptyDoc(), yaml: { runtime: afterRuntime } },
     );
     if (r) out.push(r);
   }
+  // A human switching an existing agent to local: only while the factory allows local (a create is judged by its own
+  // path, which exempts a template that itself names local).
+  const existing = i.target === "agent" && (i.beforeRuntime !== undefined || i.before !== null);
+  if (
+    i.actor.kind === "human" &&
+    existing &&
+    afterRuntime === "local" &&
+    beforeRuntime !== "local" &&
+    !i.localRuntimeAllowed
+  )
+    issue(yamlFile, FIELD_MSG.localDisabled, "runtime");
 
   // 6. An agent actor: the I7 policy over before and after, kept whole, and the local-runtime rule.
   if (i.actor.kind === "agent") {

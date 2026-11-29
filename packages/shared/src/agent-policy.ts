@@ -273,9 +273,12 @@ export function agentPolicyIssues(i: AgentPolicyInput): TemplateIssue[] {
   return out;
 }
 
-/** The runtime is fixed at creation for every actor on an agent target (spec §6.2). */
+/**
+ * An agent actor may never change an agent's runtime (spec §7.1a): it is I7's frozen field, so there is no docker →
+ * local escape. A human may (the caller applies this to agent actors only).
+ */
 export function runtimeChangeIssue(before: ConfigDoc, after: ConfigDoc): TemplateIssue | undefined {
   return same(before.yaml.runtime, after.yaml.runtime)
     ? undefined
-    : { severity: "error", file: "agent.yaml", message: "Runtime is fixed at creation." };
+    : { severity: "error", file: "agent.yaml", message: "Only a human can change the runtime." };
 }

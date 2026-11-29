@@ -24,6 +24,7 @@ const check = (
     before?: ConfigDoc | null;
     beforeRuntime?: "docker" | "local" | null;
     local?: boolean;
+    localRuntimeAllowed?: boolean;
     persona?: string;
   } = {},
 ) =>
@@ -36,6 +37,7 @@ const check = (
     actor: o.actor ?? human,
     refs: refs(),
     local: o.local ?? false,
+    localRuntimeAllowed: o.localRuntimeAllowed ?? true,
   });
 const messages = (...a: Parameters<typeof check>) => check(...a).map((i) => i.message);
 
@@ -125,21 +127,52 @@ describe("validateConfigWrite", () => {
     ]);
   });
 
-  test("a human changing runtime gets: Runtime is fixed at creation.", () => {
-    expect(messages(doc({ runtime: "local" }))).toEqual(["Runtime is fixed at creation."]);
+  test("a human may change the runtime (Task 27), to docker or to local while the factory allows it", () => {
+    expect(messages(doc({ runtime: "local" }))).toEqual([]);
+    expect(messages(doc({ runtime: "docker" }), { before: doc({ runtime: "local" }) })).toEqual([]);
   });
 
-  test("no before (a create) has no runtime change", () => {
-    expect(check(doc({ runtime: "local" }), { before: null })).toEqual([]);
-  });
-
-  test("the runtime lock reads beforeRuntime when the other files don't parse (before null), for every actor", () => {
-    const after = doc({ runtime: "local" });
-    expect(messages(after, { before: null, beforeRuntime: "docker" })).toEqual([
-      "Runtime is fixed at creation.",
+  test("a human switching to local while the factory doesn't allow it is refused; docker and an unchanged local are fine", () => {
+    expect(messages(doc({ runtime: "local" }), { localRuntimeAllowed: false })).toEqual([
+      "Local is off on this factory.",
     ]);
+    expect(
+      messages(doc({ runtime: "docker" }), {
+        before: doc({ runtime: "local" }),
+        localRuntimeAllowed: false,
+      }),
+    ).toEqual([]);
+    expect(
+      messages(doc({ runtime: "local", model: "opus" }), {
+        before: doc({ runtime: "local" }),
+        localRuntimeAllowed: false,
+      }),
+    ).toEqual([]);
+  });
+
+  test("an agent actor changing the runtime gets: Only a human can change the runtime.", () => {
+    expect(
+      messages(doc({ runtime: "docker" }), { actor: agent, before: doc({ runtime: "docker" }) }),
+    ).toEqual([]);
+    const after = doc({ runtime: "local" });
+    expect(messages(after, { actor: agent })).toEqual([
+      "Only a human can change the runtime.",
+      "Local-runtime agents and templates can only be changed by a human.",
+    ]);
+  });
+
+  test("no before (a create) has no runtime change, and the human gate belongs to the create path", () => {
+    expect(check(doc({ runtime: "local" }), { before: null })).toEqual([]);
+    expect(check(doc({ runtime: "local" }), { before: null, localRuntimeAllowed: false })).toEqual(
+      [],
+    );
+  });
+
+  test("the runtime rule reads beforeRuntime when the other files don't parse (before null): agents are refused, a human may change it", () => {
+    const after = doc({ runtime: "local" });
+    expect(messages(after, { before: null, beforeRuntime: "docker" })).toEqual([]);
     expect(messages(after, { actor: agent, before: null, beforeRuntime: "docker" })).toEqual([
-      "Runtime is fixed at creation.",
+      "Only a human can change the runtime.",
       "Local-runtime agents and templates can only be changed by a human.",
     ]);
   });

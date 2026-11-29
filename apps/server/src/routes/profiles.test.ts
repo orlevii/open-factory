@@ -52,7 +52,10 @@ test("summaries carry secretEnvNames: the sorted env names of the profile's own 
     name: string;
     secretEnvNames: string[];
   }[];
-  expect(rows.find((p) => p.name === "designer")?.secretEnvNames).toEqual(["ABC_KEY", "FIGMA_TOKEN"]);
+  expect(rows.find((p) => p.name === "designer")?.secretEnvNames).toEqual([
+    "ABC_KEY",
+    "FIGMA_TOKEN",
+  ]);
   expect(rows.find((p) => p.name === "broken")?.secretEnvNames).toEqual([]);
 });
 

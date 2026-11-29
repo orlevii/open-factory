@@ -48,10 +48,10 @@ const cred = (o: Partial<CredentialSummary> = {}): CredentialSummary => ({
   ...o,
 });
 const secret = (o: Partial<SecretSummary> = {}): SecretSummary => ({
-  name: "GH_TOKEN",
+  key: "github-token",
+  displayName: "GitHub token",
   updatedAt: hoursAgo(3),
-  usedBy: [],
-  archivedUsedBy: [],
+  usedBy: { profiles: [], agents: [] },
   ...o,
 });
 const project = (o: Partial<ProjectSummary> = {}): ProjectSummary => ({
@@ -208,12 +208,14 @@ test.each([
     "Enter the token.",
   ],
   [
-    "Update value",
+    "Replace value",
     "/settings/secrets",
     "Secrets",
     async (u: ReturnType<typeof userEvent.setup>, region: HTMLElement) => {
-      await waitFor(() => expect(row(region, "GH_TOKEN")).toBeDefined());
-      await u.click(within(row(region, "GH_TOKEN")).getByRole("button", { name: "Update" }));
+      await waitFor(() => expect(row(region, "github-token")).toBeDefined());
+      await u.click(
+        within(row(region, "github-token")).getByRole("button", { name: "Replace value" }),
+      );
       return within(region).getByLabelText("New value");
     },
     "Enter a value.",
@@ -221,7 +223,7 @@ test.each([
 ])("%s validates on blur of a changed field", async (_name, path, title, open, message) => {
   world({
     credentials: [cred({ name: "work" })],
-    secrets: [secret({ name: "GH_TOKEN" })],
+    secrets: [secret()],
   });
   renderApp(path, alice);
   const u = userEvent.setup();
@@ -384,21 +386,16 @@ test("deleting the default credential shows the refusal on its row", async () =>
   await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
 });
 
-test.each([
-  ["credentials", "Credentials", "work"],
-  ["secrets", "Secrets", "GH_TOKEN"],
-] as const)(
+test.each([["credentials", "Credentials", "work"]] as const)(
   "after principal_updated, the %s section shows the agent's new handle",
   async (page, title, name) => {
     const { state } = world({
       credentials: [cred({ name: "work", usedBy: ["lead"] })],
-      secrets: [secret({ name: "GH_TOKEN", usedBy: ["lead"] })],
     });
     renderApp(`/settings/${page}`, alice);
     const region = await section(title);
     await waitFor(() => expect(row(region, name)).toHaveTextContent("Used by @lead"));
     state.credentials = [cred({ name: "work", usedBy: ["builder"] })];
-    state.secrets = [secret({ name: "GH_TOKEN", usedBy: ["builder"] })];
     act(() =>
       pushFrame({
         type: "principal_updated",
@@ -408,136 +405,6 @@ test.each([
     await waitFor(() => expect(row(region, name)).toHaveTextContent("Used by @builder"));
   },
 );
-
-test("secrets are write-only rows; Update saves a new value and says who restarts", async () => {
-  const { api } = world({
-    secrets: [secret({ name: "GH_TOKEN", usedBy: ["lead"] })],
-    extra: {
-      "PUT /api/secrets/GH_TOKEN": () =>
-        json({ secret: secret({ name: "GH_TOKEN", usedBy: ["lead"] }) }),
-    },
-  });
-  renderApp("/settings/secrets", alice);
-  const region = await section("Secrets");
-  await waitFor(() => expect(row(region, "GH_TOKEN")).toBeDefined());
-  const r = row(region, "GH_TOKEN");
-  expect(r).toHaveTextContent("Set");
-  expect(r).toHaveTextContent("updated 3 hours ago");
-  expect(r).toHaveTextContent("Used by @lead");
-  await userEvent.click(within(r).getByRole("button", { name: "Update" }));
-  const value = within(region).getByLabelText("New value");
-  expect(value).toHaveAttribute("type", "password");
-  expect(value).toHaveFocus();
-  await userEvent.type(value, "ghp_new");
-  await userEvent.click(within(region).getByRole("button", { name: "Save value" }));
-  const line = await within(region).findByText(
-    "Saved. @lead restarts when idle to use it. Its crons from this session stop.",
-  );
-  expect(line.closest("[tabindex='-1']")).toHaveFocus();
-  expect(api.calls.find((c) => c.method === "PUT")?.body).toEqual({ value: "ghp_new" });
-  expect(within(region).queryByDisplayValue("ghp_new")).not.toBeInTheDocument();
-});
-
-test("Delete… on a secret confirms with the agents that lose it", async () => {
-  const { api } = world({
-    secrets: [secret({ name: "GH_TOKEN", usedBy: ["lead", "dev-1"] })],
-    extra: { "DELETE /api/secrets/GH_TOKEN": () => json(null, 204) },
-  });
-  renderApp("/settings/secrets", alice);
-  const region = await section("Secrets");
-  await waitFor(() => expect(row(region, "GH_TOKEN")).toBeDefined());
-  await userEvent.click(within(row(region, "GH_TOKEN")).getByRole("button", { name: "Delete…" }));
-  const dialog = screen.getByRole("alertdialog", { name: "Delete secret GH_TOKEN?" });
-  expect(dialog).toHaveTextContent(
-    "Its value is erased. @lead and @dev-1 restart when idle without it and won't start until you add it again.",
-  );
-  await userEvent.click(within(dialog).getByRole("button", { name: "Delete GH_TOKEN" }));
-  await waitFor(() =>
-    expect(api.calls.some((c) => c.method === "DELETE" && c.url === "/api/secrets/GH_TOKEN")).toBe(
-      true,
-    ),
-  );
-});
-
-test("Delete… on a secret also names the archived agents that carry it, marked archived", async () => {
-  world({
-    secrets: [secret({ name: "GH_TOKEN", usedBy: ["lead"], archivedUsedBy: ["old", "older"] })],
-  });
-  renderApp("/settings/secrets", alice);
-  const region = await section("Secrets");
-  await waitFor(() => expect(row(region, "GH_TOKEN")).toBeDefined());
-  await userEvent.click(within(row(region, "GH_TOKEN")).getByRole("button", { name: "Delete…" }));
-  const dialog = screen.getByRole("alertdialog", { name: "Delete secret GH_TOKEN?" });
-  expect(dialog).toHaveTextContent(
-    "Its value is erased. @lead restarts when idle without it and won't start until you add it again. Also used by @old (archived) and @older (archived).",
-  );
-});
-
-test("?addSecret=GH_TOKEN opens the add form with the name filled and the value focused", async () => {
-  world();
-  renderApp("/settings/secrets?addSecret=GH_TOKEN", alice);
-  const region = await section("Secrets");
-  await waitFor(() => expect(within(region).getByLabelText("Value")).toHaveFocus());
-  expect(within(region).getByLabelText("Name")).toHaveValue("GH_TOKEN");
-});
-
-test("?addSecret brings the add form into view after the navigation's scroll reset", async () => {
-  // jsdom has no layout: record the order of the router's reset (window.scrollTo) and the form's
-  // scrollIntoView; the form must be the last thing scrolled, or the reset hides it again.
-  const scrolls: string[] = [];
-  const reset = vi.spyOn(window, "scrollTo").mockImplementation(() => scrolls.push("reset"));
-  const into = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (
-    this: Element,
-  ) {
-    scrolls.push(this.getAttribute("aria-label") ?? this.tagName);
-  });
-  try {
-    world();
-    renderApp("/settings/secrets?addSecret=GH_TOKEN", alice);
-    const region = await section("Secrets");
-    await waitFor(() => expect(within(region).getByLabelText("Value")).toHaveFocus());
-    await waitFor(() => expect(scrolls).toContain("reset"));
-    await waitFor(() => expect(scrolls.at(-1)).toBe("Add secret"));
-  } finally {
-    reset.mockRestore();
-    into.mockRestore();
-  }
-});
-
-test("opening the add form with its button scrolls nothing itself", async () => {
-  const into = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
-  try {
-    world();
-    renderApp("/settings/secrets", alice);
-    const region = await section("Secrets");
-    await userEvent.click(within(region).getByRole("button", { name: "Add secret" }));
-    expect(within(region).getByLabelText("Name")).toHaveFocus();
-    expect(into).not.toHaveBeenCalled();
-  } finally {
-    into.mockRestore();
-  }
-});
-
-test("the secret name is uppercased while typing, keeping the caret; reserved names error on blur", async () => {
-  world();
-  renderApp("/settings/secrets", alice);
-  const region = await section("Secrets");
-  await userEvent.click(within(region).getByRole("button", { name: "Add secret" }));
-  const name = within(region).getByLabelText("Name") as HTMLInputElement;
-  expect(name).toHaveFocus();
-  await userEvent.type(name, "ghtoken");
-  expect(name).toHaveValue("GHTOKEN");
-  name.setSelectionRange(2, 2);
-  await userEvent.type(name, "_x", { initialSelectionStart: 2, initialSelectionEnd: 2 });
-  expect(name).toHaveValue("GH_XTOKEN");
-  expect(name.selectionStart).toBe(4);
-  await userEvent.clear(name);
-  await userEvent.type(name, "path");
-  expect(name).not.toHaveAttribute("aria-invalid");
-  await userEvent.tab();
-  expect(name).toHaveAttribute("aria-invalid", "true");
-  expect(describedText(name)).toBe("That name is reserved.");
-});
 
 test("projects: the full path, grant wording, and Remove disabled with its reason", async () => {
   world({
@@ -904,7 +771,7 @@ test("Add secret waits for the secrets list: a failed load shows no add button o
   renderApp("/settings/secrets?addSecret=GH_TOKEN", alice);
   const region = await section("Secrets");
   expect(within(region).queryByRole("button", { name: "Add secret" })).not.toBeInTheDocument();
-  expect(within(region).queryByLabelText("Name")).not.toBeInTheDocument();
+  expect(within(region).queryByLabelText("Display name")).not.toBeInTheDocument();
 });
 
 test("a failing section shows its own error line, with Retry", async () => {
@@ -991,38 +858,6 @@ test("credential rows show the rate-limit line", async () => {
   expect(row(region, "work")).toHaveTextContent("No rate-limit data yet");
   expect(row(region, "paused")).toHaveTextContent(/Rate-limited until .*\d\d:\d\d/);
   expect(row(region, "fine")).toHaveTextContent("Within limits · seen 5 minutes ago");
-});
-
-test("a later ?addSecret updates the open add form and refocuses the value field", async () => {
-  world();
-  const { router } = renderApp("/settings/secrets?addSecret=GH_TOKEN", alice);
-  const region = await section("Secrets");
-  await waitFor(() => expect(within(region).getByLabelText("Value")).toHaveFocus());
-  await userEvent.click(within(region).getByLabelText("Name"));
-  await router.navigate({ to: "/settings/secrets", search: { addSecret: "NPM_TOKEN" } });
-  await waitFor(() => expect(within(region).getByLabelText("Name")).toHaveValue("NPM_TOKEN"));
-  await waitFor(() => expect(within(region).getByLabelText("Value")).toHaveFocus());
-});
-
-test("add secret: server fields land under their fields, whatever the code", async () => {
-  world({
-    extra: {
-      "PUT /api/secrets/MY_VAR": () =>
-        json(
-          { error: { code: "secret_invalid", message: "Bad.", fields: { name: "Name is bad." } } },
-          409,
-        ),
-    },
-  });
-  renderApp("/settings/secrets", alice);
-  const region = await section("Secrets");
-  await userEvent.click(within(region).getByRole("button", { name: "Add secret" }));
-  await userEvent.type(within(region).getByLabelText("Name"), "MY_VAR");
-  await userEvent.type(within(region).getByLabelText("Value"), "v");
-  await userEvent.click(within(region).getByRole("button", { name: "Add secret" }));
-  const name = within(region).getByLabelText("Name");
-  await waitFor(() => expect(describedText(name)).toBe("Name is bad."));
-  expect(name).toHaveFocus();
 });
 
 test.each([

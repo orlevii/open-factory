@@ -84,12 +84,12 @@ test("credential: validates, submits once on Enter, maps a rejection under the t
   expect(onCancel).toHaveBeenCalledTimes(1);
 });
 
-test("secret: uppercases, validates, submits once on Enter, maps a reserved name under Name", async () => {
-  let puts = 0;
+test("secret: derives the key, validates, submits once on Enter, maps a server key conflict onto the key line", async () => {
+  let posts = 0;
   let release: (r: Response) => void = () => {};
   const api = mockApi({
-    "PUT /api/secrets/MY_VAR": () => {
-      puts++;
+    "POST /api/secrets": () => {
+      posts++;
       return new Promise<Response>((r) => {
         release = r;
       });
@@ -106,26 +106,34 @@ test("secret: uppercases, validates, submits once on Enter, maps a reserved name
     />,
   );
   const dialog = screen.getByRole("dialog", { name: "Add secret" });
-  await userEvent.type(within(dialog).getByLabelText("Name"), "my_var{Enter}");
-  expect(within(dialog).getByLabelText("Name")).toHaveValue("MY_VAR");
+  await userEvent.type(within(dialog).getByLabelText("Display name"), "My Var{Enter}");
+  expect(dialog).toHaveTextContent("Key my-var");
   expect(describedText(within(dialog).getByLabelText("Value"))).toBe("Enter a value.");
   expect(api.calls).toHaveLength(0);
   await userEvent.type(within(dialog).getByLabelText("Value"), "v{Enter}");
   await userEvent.type(within(dialog).getByLabelText("Value"), "{Enter}");
   expect(await within(dialog).findByRole("button", { name: /Adding…/ })).toBeInTheDocument();
-  expect(puts).toBe(1);
+  expect(posts).toBe(1);
   release(
-    json({ error: { code: "secret_name_reserved", message: "That name is reserved." } }, 409),
+    json(
+      {
+        error: {
+          code: "conflict",
+          message: "Key already in use.",
+          fields: { key: "Key already in use." },
+        },
+      },
+      409,
+    ),
   );
-  const name = within(dialog).getByLabelText("Name");
-  await waitFor(() => expect(name).toHaveAttribute("aria-invalid", "true"));
-  expect(describedText(name)).toBe("That name is reserved.");
-  expect(name).toHaveFocus();
-  expect(within(dialog).queryByRole("alert", { name: /reserved/ })).not.toBeInTheDocument();
-  expect(puts).toBe(1);
+  const change = await within(dialog).findByRole("button", { name: "Change" });
+  await waitFor(() => expect(change).toHaveAttribute("aria-invalid", "true"));
+  expect(describedText(change)).toBe("Key already in use.");
+  expect(change).toHaveFocus();
+  expect(posts).toBe(1);
 });
 
-test("secret: a prefilled name focuses Value in the sheet frame", async () => {
+test("secret: a prefilled display name focuses Value in the sheet frame", async () => {
   inSheet(
     "Add secret",
     <AddSecretForm
@@ -137,7 +145,7 @@ test("secret: a prefilled name focuses Value in the sheet frame", async () => {
     />,
   );
   const dialog = screen.getByRole("dialog", { name: "Add secret" });
-  expect(within(dialog).getByLabelText("Name")).toHaveValue("GH_TOKEN");
+  expect(within(dialog).getByLabelText("Display name")).toHaveValue("GH_TOKEN");
   await waitFor(() => expect(within(dialog).getByLabelText("Value")).toHaveFocus());
 });
 
@@ -267,20 +275,22 @@ test.each([
 
 test("secret: the inline frame shows a form-level error through the outcome line, above the buttons", async () => {
   mockApi({
-    "PUT /api/secrets/MY_VAR": () =>
+    "POST /api/secrets": () =>
       json({ error: { code: "boom", message: "The store is unavailable." } }, 500),
   });
   render(
-    <AddSecretForm
-      frame="inline"
-      initialName=""
-      existing={[]}
-      onDone={vi.fn()}
-      onCancel={vi.fn()}
-    />,
+    <QueryClientProvider client={createQueryClient()}>
+      <AddSecretForm
+        frame="inline"
+        initialName=""
+        existing={[]}
+        onDone={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    </QueryClientProvider>,
   );
   const form = screen.getByRole("form", { name: "Add secret" });
-  await userEvent.type(within(form).getByLabelText("Name"), "my_var");
+  await userEvent.type(within(form).getByLabelText("Display name"), "my var");
   await userEvent.type(within(form).getByLabelText("Value"), "v{Enter}");
   const text = await within(form).findByText("The store is unavailable.");
   expect(text.closest("[role=alert]")).toBeTruthy();
@@ -372,7 +382,7 @@ test("every add form: empty submit focuses the first field, and an untouched blu
     const dialog = screen.getByRole("dialog", { name: title });
     // Sign in with Claude's Start runs no field checks (R8): the credential form is checked as a paste.
     if (title === "Add credential") await pasteToken(dialog);
-    const first = within(dialog).getByLabelText("Name");
+    const first = within(dialog).getByLabelText(title === "Add secret" ? "Display name" : "Name");
     await userEvent.click(first);
     await userEvent.tab();
     expect(first).not.toHaveAttribute("aria-invalid");
@@ -385,7 +395,7 @@ test("every add form: empty submit focuses the first field, and an untouched blu
 
 test("secret and credential: a server fields.* lands under its field and focuses it", async () => {
   mockApi({
-    "PUT /api/secrets/MY_VAR": () =>
+    "POST /api/secrets": () =>
       json(
         { error: { code: "validation_error", message: "Bad", fields: { value: "Too big." } } },
         400,
@@ -404,7 +414,7 @@ test("secret and credential: a server fields.* lands under its field and focuses
     />,
   );
   let dialog = screen.getByRole("dialog", { name: "Add secret" });
-  await userEvent.type(within(dialog).getByLabelText("Name"), "my_var");
+  await userEvent.type(within(dialog).getByLabelText("Display name"), "my var");
   await userEvent.type(within(dialog).getByLabelText("Value"), "v{Enter}");
   await waitFor(() => expect(within(dialog).getByLabelText("Value")).toHaveFocus());
   expect(describedText(within(dialog).getByLabelText("Value"))).toBe("Too big.");
@@ -472,7 +482,7 @@ test("a validation_error with no mapped fields falls to the form-level alert in 
   mockApi({
     "POST /api/credentials": bad,
     "POST /api/projects": bad,
-    "PUT /api/secrets/MY_VAR": bad,
+    "POST /api/secrets": bad,
   });
   const alertText = async (dialog: HTMLElement) => {
     const t = await within(dialog).findByText("Something is off.");
@@ -508,7 +518,7 @@ test("a validation_error with no mapped fields falls to the form-level alert in 
     />,
   );
   dialog = screen.getByRole("dialog", { name: "Add secret" });
-  await userEvent.type(within(dialog).getByLabelText("Name"), "my_var");
+  await userEvent.type(within(dialog).getByLabelText("Display name"), "my var");
   await userEvent.type(within(dialog).getByLabelText("Value"), "v{Enter}");
   await alertText(dialog);
 });

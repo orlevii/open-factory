@@ -122,6 +122,9 @@ const Row = memo(function Row({
         register(rowKey, el);
         return () => register(rowKey, null);
       }}
+      // A `?skill=` arrival (DESIGN.md → Rows) finds the row by its value, focuses it and tints it.
+      data-row-value={value}
+      tabIndex={-1}
       className={ROW}
     >
       <div className="min-w-0 flex-1">
@@ -287,7 +290,7 @@ export function ConfigList({
         };
         const action = readOnly || !group ? null : labelAction?.(slot);
         return (
-          <div className="grid gap-2">
+          <div data-list={name} className="grid gap-2">
             {group ? (
               <div className="grid gap-1">
                 <div className="flex min-h-7 items-center justify-between gap-2">

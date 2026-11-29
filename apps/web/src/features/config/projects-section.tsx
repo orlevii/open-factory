@@ -31,13 +31,14 @@ const renderProject = (o: ComboOption) => (
 
 /** Spec §13.3: the projects this agent is granted (agent.yaml `projects`), one group, picked from the registered ones. */
 export function ProjectsSection() {
+  const group = useConfigScope().meta.ownGroup;
   return (
     <Section title="Projects">
       <ListField
         field="projects"
         label="Projects"
         noun="project"
-        group={CONFIG_COPY.thisAgent}
+        group={group}
         mono
         labelAction={(slot) => <ProjectPicker slot={slot} />}
       />

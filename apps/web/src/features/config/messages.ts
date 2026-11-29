@@ -30,6 +30,7 @@ export const CONFIG_COPY = {
   modelIds: "Model ids",
   custom: "Custom…",
   thisAgent: "This agent",
+  thisKit: "This kit",
   showInRaw: "Show in file",
   issuesHeading: "Issues the form can't show",
   /** Skill sources (spec §13.0): a text badge on each row. */

@@ -360,13 +360,18 @@
 
 /* The credentials page's arrival (I3 §8.6) focuses the credential row (`[data-credential-row]`, tabindex -1) or
    its Sign in again button (`[data-sign-in-again]`); Settings → Factory's `?default=` focuses a default's row
-   (`[data-default-row]`). Both take the same inset ring: the row on :focus-visible
+   (`[data-default-row]`); a kit's `?env=`, `?mcp=` and `?skill=` focus a capability row (`[data-env-row]`,
+   `[data-mcp-row]`, `[data-row-value]`). All take the same inset ring: the row on :focus-visible
    or `data-focus-ring` (mouse arrival), the button on `data-focus-ring` only (its own :focus-visible ring
    stays the global one). Scoped to these attributes so nothing else picks it up. */
 [data-credential-row]:focus-visible,
 [data-credential-row][data-focus-ring],
 [data-mcp-row]:focus-visible,
 [data-mcp-row][data-focus-ring],
+[data-env-row]:focus-visible,
+[data-env-row][data-focus-ring],
+[data-row-value]:focus-visible,
+[data-row-value][data-focus-ring],
 [data-default-row]:focus-visible,
 [data-default-row][data-focus-ring],
 [data-sign-in-again][data-focus-ring] {

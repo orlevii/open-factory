@@ -7,6 +7,7 @@ import {
   RESERVED_KIT_NAMES,
 } from "@open-factory/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 import { useMemo, useRef, useState } from "react";
 import { FormField } from "@/components/form-field";
 import { useOutcome } from "@/components/forms/form-outcome";
@@ -67,7 +68,8 @@ function check(
 
 /**
  * The New kit sheet (spec §13.6): Display name, the folder line derived from it (Change makes it editable; names are
- * permanent, §18a), then an optional one-line Description. Dismissed before the result: a toast, never a navigation.
+ * permanent, §18a), then an optional one-line Description. A success opens the new kit's editor (as New profile does);
+ * dismissed before the result, a toast with Open, never a navigation.
  */
 export default function NewKitSheet({ sheetId, close }: BodyProps<typeof NEW_KIT>) {
   const draft = useSheetDraft<Values>("new-kit", blank);
@@ -79,6 +81,7 @@ export default function NewKitSheet({ sheetId, close }: BodyProps<typeof NEW_KIT
   const form = useRef<HTMLFormElement>(null);
   const kits = useQuery(kitsQueryOptions);
   const qc = useQueryClient();
+  const router = useRouter();
   const taken = useMemo(
     () => new Set([...(kits.data?.kits.map((k) => k.name) ?? []), ...RESERVED_KIT_NAMES]),
     [kits.data],
@@ -114,16 +117,18 @@ export default function NewKitSheet({ sheetId, close }: BodyProps<typeof NEW_KIT
   const f = useFieldErrors<Field>({ form, fields: FIELDS, checks });
 
   function done(created: string, snapshot: unknown) {
+    const openEditor = () => void router.navigate({ to: "/kits/$name", params: { name: created } });
     if (stillOpen()) {
       clearDraft("new-kit");
       closeSheet();
+      openEditor();
       return;
     }
     // A late success clears the draft only if it still holds the submitted values; a New kit reopened on those
     // untouched values closes, so the same kit can't be created twice.
     if (clearDraftIf("new-kit", snapshot) && getSheetState().parent?.kind === "new-kit")
       closeSheet();
-    notify({ text: `Created ${created}.` });
+    notify({ text: `Created ${created}.`, action: { label: "Open", run: openEditor } });
   }
 
   async function submit() {
@@ -168,7 +173,6 @@ export default function NewKitSheet({ sheetId, close }: BodyProps<typeof NEW_KIT
         if (err instanceof ApiError && err.code === "folder_exists" && fields.name)
           fields.name = FORM_MSG.kitNameTaken;
         if (fields.name) reveal();
-        setPending(false);
         if (!f.server(fields)) o.fail(message);
       } finally {
         setPending(false);

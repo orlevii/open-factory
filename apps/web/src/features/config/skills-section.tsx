@@ -73,7 +73,8 @@ const NO_LIST: ReadonlyMap<string, Where> = new Map();
  * `config/skills/` folders, read-only (they are edited on the host). One namespace: a bundled name isn't offered.
  */
 export function SkillsSection() {
-  const bundled = useConfigScope().state.bundledSkills;
+  const { state, meta } = useConfigScope();
+  const bundled = state.bundledSkills;
   const q = useQuery(pickerQuery);
   const where = useMemo(() => (q.data ? whereByName(q.data) : NO_LIST), [q.data]);
   // Stable while the Library list is: the rows are memoised.
@@ -87,7 +88,7 @@ export function SkillsSection() {
         field="skills"
         label="Skills"
         noun="skill"
-        group={CONFIG_COPY.thisAgent}
+        group={meta.ownGroup}
         mono
         lead={bundled.length > 0 ? <BundledSkills names={bundled} /> : null}
         leadCount={bundled.length}
@@ -111,7 +112,12 @@ const BundledSkills = memo(function BundledSkills({ names }: { names: readonly s
   return (
     <ul aria-label="Bundled skills" className="grid">
       {names.map((n) => (
-        <li key={n} className="flex min-h-8 items-start gap-2 px-2 pointer-coarse:min-h-10">
+        <li
+          key={n}
+          data-row-value={n}
+          tabIndex={-1}
+          className="flex min-h-8 items-start gap-2 rounded-md px-2 outline-none pointer-coarse:min-h-10"
+        >
           <span className="min-w-0 flex-1 py-1.5 font-mono text-[0.8125rem] [overflow-wrap:anywhere]">
             {n}
           </span>

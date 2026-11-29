@@ -50,6 +50,7 @@ export const SecretRow = memo(function SecretRow({
   return (
     <EnvRowShell
       ref={row}
+      envName={env}
       note={
         shownNote || create.open ? (
           <>

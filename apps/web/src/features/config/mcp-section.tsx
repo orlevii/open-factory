@@ -263,7 +263,7 @@ function McpField() {
         <div className="grid gap-1">
           <div className="flex min-h-7 items-center justify-between gap-2">
             <p id={`${groupId}-own`} className="text-[0.8125rem] text-muted-foreground">
-              {CONFIG_COPY.thisAgent} · {ownViews.length}
+              {s.meta.ownGroup} · {ownViews.length}
             </p>
             {addServer}
           </div>

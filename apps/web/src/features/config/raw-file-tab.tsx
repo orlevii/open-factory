@@ -34,6 +34,8 @@ export function issueLine(
 export function RawFileTab(p: {
   agentRef: string;
   file: AgentConfigFile;
+  /** The file's name on disk when it isn't the slot's (a kit's kit.yaml is read into the agent.yaml slot). */
+  label?: string;
   labelledBy: string;
   text: string;
   onTextChange(v: string): void;
@@ -48,6 +50,7 @@ export function RawFileTab(p: {
   scrollMarginBottom: number;
 }) {
   const { file, text, issues } = p;
+  const label = p.label ?? file;
   const diagnostics = useMemo(
     (): Diag[] =>
       issues.length === 0
@@ -65,14 +68,14 @@ export function RawFileTab(p: {
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
       <IssueList issues={[...issues]} showFile={false} onJump={(_f, line) => p.onJump(line)} />
       <CodeSurface
-        id={`raw-${file}`}
-        label={file}
+        id={`raw-${label}`}
+        label={label}
         labelledBy={p.labelledBy}
         language={LANGUAGE[file]}
         value={text}
         onChange={p.onTextChange}
         onSave={p.onSave}
-        fileKey={`agent:${p.agentRef}:${file}`}
+        fileKey={`agent:${p.agentRef}:${label}`}
         states={p.states}
         diagnostics={diagnostics}
         readOnly={p.readOnly}

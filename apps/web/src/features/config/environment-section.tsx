@@ -8,7 +8,7 @@ import { AddSecretRow } from "./add-secret-row";
 import type { RowNote } from "./config-list";
 import { EnvName, EnvRowShell, ItemNote, RemoveButton } from "./env-row-shell";
 import { FIELD_PATHS } from "./fields";
-import { CONFIG_COPY, CONFIG_FIELD_MSG } from "./messages";
+import { CONFIG_FIELD_MSG } from "./messages";
 import { entryFor, placeNotes, withRest } from "./row-notes";
 import { useConfigScope, useFieldNote } from "./scope";
 import { SecretRow } from "./secret-row";
@@ -170,7 +170,7 @@ function EnvField() {
         <div className="grid gap-2">
           <div className="grid gap-1">
             <p id={`${groupId}-own`} className="text-[0.8125rem] text-muted-foreground">
-              {CONFIG_COPY.thisAgent} · {envEntries.length + secretEntries.length}
+              {s.meta.ownGroup} · {envEntries.length + secretEntries.length}
             </p>
             <ul ref={listEl} aria-labelledby={`${groupId}-own`} className="grid">
               {envEntries.map(([n, v], i) => (
@@ -267,7 +267,7 @@ const EnvRow = memo(function EnvRow({
 }) {
   const noteId = useId();
   return (
-    <EnvRowShell note={note ? <ItemNote id={noteId} note={note} /> : null}>
+    <EnvRowShell envName={name} note={note ? <ItemNote id={noteId} note={note} /> : null}>
       <EnvName>{name}</EnvName>
       {typeof value === "string" ? (
         <Input

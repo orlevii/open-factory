@@ -9,7 +9,7 @@ import { createContext, type ReactNode, use, useCallback, useMemo, useRef } from
 import { type FieldErrors, useFieldErrors } from "@/components/forms/use-field-errors";
 import type { RowNote } from "./config-list";
 import { CONFIG_FIELDS, type ConfigField, FIELD_PATHS, fieldForPath } from "./fields";
-import { CONFIG_FIELD_MSG } from "./messages";
+import { CONFIG_COPY, CONFIG_FIELD_MSG } from "./messages";
 import { isRec, readAt, readNumber, readString, setAt } from "./tolerant";
 import type { ConfigDraft } from "./use-config-draft";
 import { readYamlRecord } from "./yaml-record";
@@ -24,6 +24,8 @@ export type ConfigFormProps = ConfigDraft & {
   /** Replaces the form's section layout (a grid with 2rem between sections), for a scope around a few fields. */
   className?: string;
   onShowRaw?: (at: RawTarget) => void;
+  /** The label of the form's own group in every capability list: "This agent", or "This kit" in a kit's form. */
+  ownGroup?: string;
 };
 
 /** A field's own issue, and the notes on its items (the path under the field: a list index, or an entry name and below), with their severity. */
@@ -51,6 +53,7 @@ export type ConfigScope = {
     disabledReason?: string | undefined;
     fieldErrors: FieldErrors<ConfigField>;
     onShowRaw?: ((at: RawTarget) => void) | undefined;
+    ownGroup: string;
   };
 };
 
@@ -67,6 +70,7 @@ const JSON_FILE = { settings: "settings.json", mcp: "mcp.json" } as const;
 const PART_OF: Partial<Record<ProfileIssue["file"], DocPart>> = {
   "agent.yaml": "yaml",
   "profile.yaml": "yaml",
+  "kit.yaml": "yaml",
   "settings.json": "settings",
   "mcp.json": "mcp",
 };
@@ -153,6 +157,7 @@ export function ConfigFormScope({
   disabledReason,
   className = "grid min-w-0 gap-8",
   onShowRaw,
+  ownGroup = CONFIG_COPY.thisAgent,
   children,
 }: ConfigFormProps & { children: ReactNode }) {
   const root = useRef<HTMLDivElement>(null);
@@ -223,6 +228,7 @@ export function ConfigFormScope({
       disabledReason,
       fieldErrors,
       onShowRaw,
+      ownGroup,
     },
   };
   return (

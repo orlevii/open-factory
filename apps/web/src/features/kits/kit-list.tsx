@@ -1,4 +1,5 @@
 import type { KitSummary } from "@open-factory/shared";
+import { Link } from "@tanstack/react-router";
 import { CircleAlert, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ProfileName } from "@/features/profiles/profile-name";
@@ -55,18 +56,32 @@ function EmptyKits() {
   );
 }
 
-/** A row (spec §13.6): the display name over the permanent name, the description clamped to two lines, carried by and
+/** A row (spec §13.6): the display name (the row's link to the editor) over the permanent name, the description clamped to two lines, carried by and
  *  the issue count. From md (of the list's width) they are columns; below, the row stacks. */
 function KitRow({ kit: k }: { kit: KitSummary }) {
   return (
-    <div className="grid gap-x-4 gap-y-1 px-2 py-2 text-sm @min-[48rem]:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_9rem_6rem] @min-[48rem]:items-baseline">
+    <div className="grid min-h-11 gap-x-4 gap-y-1 px-2 py-2 text-sm @min-[48rem]:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_9rem_6rem] @min-[48rem]:items-baseline">
       <ProfileName
         name={k.name}
-        label={<span data-slot="kit-display-name">{k.displayName}</span>}
+        label={
+          <Link
+            to="/kits/$name"
+            params={{ name: k.name }}
+            data-slot="kit-display-name"
+            className="after:absolute after:inset-0 focus-visible:outline-transparent focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring"
+          >
+            {k.displayName}
+          </Link>
+        }
       />
-      <p className="line-clamp-2 min-w-0 text-muted-foreground [overflow-wrap:anywhere]">
-        {k.description}
-      </p>
+      {k.description ? (
+        <p className="line-clamp-2 min-w-0 text-muted-foreground [overflow-wrap:anywhere]">
+          {k.description}
+        </p>
+      ) : (
+        // Holds the column from md; nothing to read.
+        <span aria-hidden="true" className="hidden @min-[48rem]:block" />
+      )}
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 @min-[48rem]:contents">
         <span className="@min-[48rem]:justify-self-start">
           <CarriedBy kit={k} />

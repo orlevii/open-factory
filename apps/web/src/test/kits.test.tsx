@@ -155,8 +155,9 @@ test("new kit: typing Acme Repo derives acme-repo; Change shows the folder name;
       kits.push(kit({ name: "acme-repo", displayName: "Acme Repo", description: "" }));
       return json(detailOf("acme-repo", "Acme Repo"), 201);
     },
+    "GET /api/kits/acme-repo": () => json(detailOf("acme-repo", "Acme Repo")),
   });
-  renderApp("/kits", alice);
+  const { router } = renderApp("/kits", alice);
   await rowOf("default");
   await userEvent.click(screen.getAllByRole("button", { name: "New kit" })[0] as HTMLElement);
   const d = await sheetOf();
@@ -171,7 +172,46 @@ test("new kit: typing Acme Repo derives acme-repo; Change shows the folder name;
   await waitFor(() => expect(getSheetState().parent).toBeUndefined());
   const post = api.calls.find((c) => c.method === "POST" && c.url === "/api/kits");
   expect(post?.body).toEqual({ name: "acme-repo", displayName: "Acme Repo" });
-  expect(await rowOf("Acme Repo")).toBeInTheDocument();
+  // The editor opens on the new kit (as New profile does).
+  await waitFor(() => expect(router.state.location.pathname).toBe("/kits/acme-repo"));
+  expect(await screen.findByRole("heading", { level: 1, name: "Acme Repo" })).toBeInTheDocument();
+});
+
+test("rows link to the kit's editor; an empty description renders no paragraph", async () => {
+  mockApi({
+    "GET /api/kits": () => json({ kits: [defaultKit, kit({ description: "" })] }),
+  });
+  renderApp("/kits", alice);
+  const row = await rowOf("GitHub");
+  expect(within(row).getByRole("link", { name: "GitHub" })).toHaveAttribute("href", "/kits/github");
+  expect(row.querySelector("p")).toBeNull();
+  const def = await rowOf("default");
+  expect(within(def).getByRole("link", { name: "default" })).toHaveAttribute(
+    "href",
+    "/kits/default",
+  );
+});
+
+test("new kit: a description is sent in the POST body", async () => {
+  const api = mockApi({
+    "GET /api/kits": () => json({ kits: [defaultKit] }),
+    "POST /api/kits": () => json(detailOf("acme", "Acme", "Acme repo access"), 201),
+    "GET /api/kits/acme": () => json(detailOf("acme", "Acme", "Acme repo access")),
+  });
+  renderApp("/kits", alice);
+  await rowOf("default");
+  await userEvent.click(screen.getAllByRole("button", { name: "New kit" })[0] as HTMLElement);
+  const d = await sheetOf();
+  await userEvent.type(await within(d).findByLabelText("Display name"), "Acme");
+  await userEvent.type(within(d).getByLabelText("Description"), "  Acme repo access ");
+  await userEvent.click(within(d).getByRole("button", { name: "Create kit" }));
+  await waitFor(() => expect(api.calls.some((c) => c.method === "POST")).toBe(true));
+  const post = api.calls.find((c) => c.method === "POST" && c.url === "/api/kits");
+  expect(post?.body).toEqual({
+    name: "acme",
+    displayName: "Acme",
+    description: "Acme repo access",
+  });
 });
 
 test("new kit: a hand-typed folder name says what's wrong; a taken or reserved one is in use", async () => {
@@ -195,6 +235,12 @@ test("new kit: a hand-typed folder name says what's wrong; a taken or reserved o
   expect(await within(d).findByText("Name already in use.")).toBeInTheDocument();
   await userEvent.clear(folder);
   await userEvent.type(folder, "default");
+  await userEvent.click(within(d).getByRole("button", { name: "Create kit" }));
+  expect(await within(d).findByText("Name already in use.")).toBeInTheDocument();
+  // `new` is reserved too (the web's static route beside /kits/$name).
+  await userEvent.clear(folder);
+  await userEvent.type(folder, "new");
+  expect(within(d).queryByText("Name already in use.")).toBeNull();
   await userEvent.click(within(d).getByRole("button", { name: "Create kit" }));
   expect(await within(d).findByText("Name already in use.")).toBeInTheDocument();
 });

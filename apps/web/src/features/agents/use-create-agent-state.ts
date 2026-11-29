@@ -136,6 +136,8 @@ export function useCreateAgentState({
   };
 
   const [restored, setRestored] = useState(draft.restored);
+  /** Create found no credential at all: the reason shows above the New credential expansion until one exists. */
+  const [credentialMissing, setCredentialMissing] = useState(false);
   const o = useOutcome();
   const [pending, setPending] = useState(false);
   const inFlight = useRef(false);
@@ -339,8 +341,9 @@ export function useCreateAgentState({
     if (guards.block()) return "nothing";
     if (!f.submit()) return "invalid";
     if (noCredentials) {
-      // Nothing to create with: the credential expansion opens itself, with the reason.
-      credentialAdd.prompt(CREATE_MSG.addCredential);
+      // Nothing to create with: the credential expansion opens itself, the reason above it (`credentialError`).
+      setCredentialMissing(true);
+      credentialAdd.prompt();
       return "nothing";
     }
     inFlight.current = true;
@@ -375,6 +378,7 @@ export function useCreateAgentState({
     f.reset();
     o.clear();
     setRestored(false);
+    setCredentialMissing(false);
   }
 
   return {
@@ -394,6 +398,8 @@ export function useCreateAgentState({
     defaultCredential,
     credentialUsable,
     noCredentials,
+    /** Zero credentials and Create was pressed: the error under the Credential label row, above the expansion. */
+    credentialError: noCredentials && credentialMissing ? CREATE_MSG.addCredential : undefined,
     allowLocal,
     defaultRuntime: factory?.defaultRuntime ?? "docker",
     projects: projects.data,

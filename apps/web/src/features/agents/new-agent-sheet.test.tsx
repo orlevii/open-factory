@@ -409,16 +409,32 @@ test("several credentials and no default: Create opens More, focuses Credential 
   expect(
     screen.getAllByText("Set a default credential in Settings → Factory, or pick one.").length,
   ).toBeGreaterThan(0);
+  expect(more().parentElement).toHaveTextContent(/Needs a credential/);
   expect(posts(api)).toHaveLength(0);
 });
 
-test("zero credentials: More opens, the New credential disclosure opens itself with its note, nothing is created", async () => {
+test("zero credentials: More opens, the New credential disclosure opens itself, the error sits above it, nothing is created (D3)", async () => {
   const { api } = await open({ credentials: [] });
   await userEvent.type(handle(), "dev");
   await userEvent.click(create());
   expect(more()).toHaveAttribute("aria-expanded", "true");
   const group = await screen.findByRole("group", { name: "Add credential" });
-  expect(within(group).getByText("Add a credential to continue.")).toBeInTheDocument();
+  // The error is under the Credential label row, above the expansion: an alert, crimson, with the alert icon.
+  const alert = screen
+    .getAllByRole("alert")
+    .find((a) => a.textContent === "Add a credential to continue.") as HTMLElement;
+  expect(alert).toBeDefined();
+  expect(screen.getAllByText("Add a credential to continue.")).toHaveLength(1);
+  expect(alert).toHaveClass("text-destructive");
+  expect(alert.querySelector("svg")).not.toBeNull();
+  expect(group.contains(alert)).toBe(false);
+  expect(alert.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  // The More line says why it opened.
+  expect(more().parentElement).toHaveTextContent(/Needs a credential/);
+  // The expansion's own buttons are in the sheet's scrolling body, so a scroll reaches them.
+  const body = group.closest("[data-slot=sheet-body]");
+  expect(body).toHaveClass("overflow-y-auto");
+  expect(within(group).getByRole("button", { name: "Cancel" })).toBeInTheDocument();
   await waitFor(() => expect(group.contains(document.activeElement)).toBe(true));
   expect(screen.getByText(/No credential yet/)).toBeInTheDocument();
   expect(posts(api)).toHaveLength(0);

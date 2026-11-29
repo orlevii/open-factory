@@ -1,5 +1,5 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { X } from "lucide-react";
+import { CircleAlert, X } from "lucide-react";
 import {
   createContext,
   type FormEvent,
@@ -287,13 +287,23 @@ function Credential() {
     />
   );
   if (s.noCredentials)
-    // Nothing to pick: the field offers to add one, and Create opens it for you.
+    // Nothing to pick: the field offers to add one, and Create opens it for you, saying why above it (D3).
     return (
-      <div>
+      <div data-field="">
         <div className="flex min-h-7 items-center justify-between gap-2">
           <p className="text-[0.8125rem] font-medium">Credential</p>
           {trigger}
         </div>
+        {s.credentialError ? (
+          <p
+            id="field-credential-error"
+            role="alert"
+            className="mt-1 flex items-start gap-1.5 text-[0.8125rem] leading-[1.125rem] text-destructive"
+          >
+            <CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+            <span className="min-w-0">{s.credentialError}</span>
+          </p>
+        ) : null}
         {form}
       </div>
     );
@@ -402,8 +412,14 @@ function Projects() {
 function More() {
   const s = useCreate();
   const missing = s.missingSecrets;
+  // Opened because of a credential error: the line under the toggle says so (D3).
   const reason: ReactNode =
-    missing.length === 1 ? (
+    s.credentialError || s.errors.credential ? (
+      <span className="inline-flex items-start gap-1 text-destructive">
+        <CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+        Needs a credential
+      </span>
+    ) : missing.length === 1 ? (
       <MissingSecretLine env={missing[0]?.env ?? ""} />
     ) : missing.length > 1 ? (
       `${missing.length} secrets aren't set.`

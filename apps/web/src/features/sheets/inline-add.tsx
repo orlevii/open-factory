@@ -186,10 +186,17 @@ export function useInlineAdd({
     embed,
     expand,
     cancel: () => collapse(true),
-    /** The host opens it itself with a note (a create that can't go ahead without one): the form takes focus. */
-    prompt(message: string) {
-      if (open) return attendWith(message);
-      prompted.current = true;
+    /**
+     * The host opens it itself (a create that can't go ahead without one): the form takes focus. `message` is a note
+     * inside it; a host that shows the reason itself, above the form, passes none.
+     */
+    prompt(message?: string) {
+      if (open) {
+        if (message) attendWith(message);
+        else document.getElementById(panelId)?.focus();
+        return;
+      }
+      prompted.current = message !== undefined;
       setNote(message);
       setFresh(true);
       setOpen(true);

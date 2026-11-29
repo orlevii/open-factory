@@ -52,18 +52,18 @@ export const CONFIG_COPY = {
   urlUnreadable: "URL not shown",
   argsHelp: "One per line.",
   cancel: "Cancel",
-  /** Spawning (spec §13.3), with "templates" until profiles land (PR 2). */
+  /** Spawning (spec §13.3). */
   spawningOff: "Off",
-  allowTemplates: "Allow templates…",
-  addTemplate: "Add template",
+  allowProfiles: "Allow profiles…",
+  addProfile: "Add profile",
   permissionsTitle: "Permissions and harness settings",
   settingsFileNote:
     "Permission rules, hooks and other Claude Code settings are edited in settings.json.",
   personaHelp: "The agent's role, rendered at each start.",
 } as const;
 
-/** A spawnable template that no longer exists or has errors (spec §13.3): a red row, never removed by itself. */
-export const templateMissing = (name: string) => `Template ${name} is missing`;
+/** A spawnable profile that no longer exists or has errors (spec §13.3): a red row, never removed by itself. */
+export const profileMissing = (name: string) => `Profile ${name} is missing`;
 
 /** "Adds GH_TOKEN to this agent's secrets." (spec §12.2), shown under the value an Insert secret filled. */
 export const secretAddedNote = (name: string) => `Adds ${name} to this agent's secrets.`;
@@ -116,7 +116,7 @@ export const restartsWhenIdle = (handle: string) => `Restarts @${handle} when id
 /** An agent route whose ref names no agent. */
 export const NO_AGENT_LINE = "No agent at this link.";
 
-/** The template editor's Configuration tab (spec §12.5). */
+/** The profile editor's Configuration tab (spec §12.5). */
 export const PROFILE_TAB_COPY = {
   tab: "Configuration",
   /** On a config file tab while the form holds a draft of it (R2: one draft per file). */

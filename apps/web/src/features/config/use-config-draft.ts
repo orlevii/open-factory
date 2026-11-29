@@ -3,9 +3,9 @@ import {
   type AgentConfigFile,
   type AgentConfigResponse,
   ApiError,
+  type ProfileIssue,
   type PutAgentConfigBody,
   type PutAgentConfigResponse,
-  type ProfileIssue,
   profileIssueSchema,
 } from "@open-factory/shared";
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -29,7 +29,7 @@ const read = (files: AgentConfigResponse["files"], f: AgentConfigFile): FileStat
 
 /**
  * A config draft as the form reads it (spec §13.3): the files as edited, what the page shows beside them, the edits,
- * and the save. `R` is what a save resolves to: the agent's PUT response, or a template's.
+ * and the save. `R` is what a save resolves to: the agent's PUT response, or a profile's.
  */
 export type ConfigDraft<R = unknown> = {
   state: {

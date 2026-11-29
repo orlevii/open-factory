@@ -11,7 +11,6 @@ const project = (name: string, hostPath: string) => ({
   hostPath,
   grantedTo: [],
   archivedGrantedTo: [],
-  templates: [],
 });
 
 let off = () => {};

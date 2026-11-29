@@ -18,9 +18,9 @@ export function ProfilesHeader({ documentTitle }: { documentTitle?: string }) {
               variant="ghost"
               aria-label="New profile"
               // biome-ignore lint/suspicious/noThenProperty: SheetSpec's field, not a thenable
-              onClick={() => openSheet({ kind: "new-template", then: "open-editor" })}
-              onPointerEnter={() => preloadSheet("new-template")}
-              onFocus={() => preloadSheet("new-template")}
+              onClick={() => openSheet({ kind: "new-profile", then: "open-editor" })}
+              onPointerEnter={() => preloadSheet("new-profile")}
+              onFocus={() => preloadSheet("new-profile")}
             >
               <Plus aria-hidden="true" data-icon="inline-start" />
               <span className="max-sm:sr-only">New profile</span>

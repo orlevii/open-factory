@@ -6,7 +6,7 @@ import {
   agentSummary,
   credential,
   mockWorld,
-  templateSummary,
+  profileSummary,
   type World,
 } from "@/test/agent-screens-fixtures";
 import { json } from "@/test/mock-api";
@@ -100,8 +100,8 @@ test("the Active / Ended radio pair writes ?ended=only and lists ended agents", 
 });
 
 test.each<[string, World]>([
-  ["no credential and no template", { credentials: [], templates: [] }],
-  ["ready", { credentials: [credential()], templates: [templateSummary("lead")] }],
+  ["no credential and no profile", { credentials: [], profiles: [] }],
+  ["ready", { credentials: [credential()], profiles: [profileSummary("lead")] }],
 ])(
   "empty state (%s): No agents yet. and Create your first agent opens New agent",
   async (_n, world) => {

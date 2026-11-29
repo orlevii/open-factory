@@ -84,20 +84,20 @@ export function SpawnBlock({
   onToggleCall(): void;
   rowProps: Record<string, unknown>;
 }) {
-  const input = row.call.input as { template: string; description: string; prompt: string };
+  const input = row.call.input as { profile: string; description: string; prompt: string };
   const spawned = parseSpawnResult(row.result);
   const failed = row.result?.isError === true || !!row.denial;
-  const tpl = input.template;
+  const profile = input.profile;
   const handle = useHandle(agentRef);
   const label = spawned
     ? `@${handle} spawned @${spawned.handle}`
     : failed
-      ? `@${handle}'s spawn from ${tpl} failed`
+      ? `@${handle}'s spawn from ${profile} failed`
       : row.result
-        ? `@${handle} spawned from ${tpl}`
+        ? `@${handle} spawned from ${profile}`
         : row.turnOpen
-          ? `@${handle} is spawning from ${tpl}`
-          : `@${handle}'s spawn from ${tpl} has no result`;
+          ? `@${handle} is spawning from ${profile}`
+          : `@${handle}'s spawn from ${profile} has no result`;
   return (
     <CallBlock
       row={row}
@@ -121,8 +121,8 @@ export function SpawnBlock({
               </>
             ) : (
               <>
-                <span className="text-muted-foreground">spawn from template</span>{" "}
-                <Mono>{tpl}</Mono>
+                <span className="text-muted-foreground">spawn from profile</span>{" "}
+                <Mono>{profile}</Mono>
               </>
             )}
           </span>

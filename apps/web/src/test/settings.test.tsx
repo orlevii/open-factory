@@ -59,7 +59,6 @@ const project = (o: Partial<ProjectSummary> = {}): ProjectSummary => ({
   hostPath: "/Users/or/code/app",
   grantedTo: [],
   archivedGrantedTo: [],
-  templates: [],
   ...o,
 });
 
@@ -690,16 +689,16 @@ test("projects: a live spawned grantee is named through its spawner in Remove's 
   ).toHaveAttribute("aria-disabled", "true");
 });
 
-test("removing an unused project offers Undo, notes its templates, and Undo re-adds it", async () => {
+test("removing an unused project offers Undo, and Undo re-adds it", async () => {
   const { api, state } = world({
-    projects: [project({ name: "app", templates: ["tech-lead"] })],
+    projects: [project({ name: "app" })],
     extra: {
       "DELETE /api/projects/app": () => {
         state.projects = [];
         return json(null, 204);
       },
       "POST /api/projects": () => {
-        const p = project({ name: "app", templates: ["tech-lead"] });
+        const p = project({ name: "app" });
         state.projects = [p];
         return json({ project: p }, 201);
       },
@@ -715,9 +714,7 @@ test("removing an unused project offers Undo, notes its templates, and Undo re-a
   const undo = await within(region).findByRole("button", { name: "Undo" });
   await waitFor(() => expect(undo).toHaveFocus());
   const line = undo.parentElement as HTMLElement;
-  expect(line).toHaveTextContent(
-    "Removed app. Template tech-lead now shows an error until you remove the project from it or add it back.",
-  );
+  expect(line).toHaveTextContent(/^Removed app\.Undo$/);
   await userEvent.click(undo);
   expect(await within(region).findByText("Restored app.")).toBeInTheDocument();
   expect(api.calls.find((c) => c.method === "POST")?.body).toEqual({

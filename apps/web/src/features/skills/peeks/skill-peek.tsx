@@ -47,7 +47,7 @@ type UsedBy = { name: string }[];
 
 const renderUser = (u: UsedBy[number]) => (
   <li key={u.name} className="text-[0.8125rem]">
-    <Link to="/templates/$name" params={{ name: u.name }} className={LINK}>
+    <Link to="/profiles/$name" params={{ name: u.name }} className={LINK}>
       {u.name}
     </Link>
   </li>
@@ -119,13 +119,13 @@ function FromLine({
   const id = group.startsWith("source:") ? group.slice("source:".length) : undefined;
   if (group === "host")
     return <p className="text-[0.8125rem] text-muted-foreground">From the host's skills folder</p>;
-  if (group.startsWith("template:")) {
-    const template = group.slice("template:".length);
+  if (group.startsWith("profile:")) {
+    const profile = group.slice("profile:".length);
     return (
       <p className="text-[0.8125rem] text-muted-foreground">
-        From template{" "}
-        <Link to="/templates/$name" params={{ name: template }} className={LINK}>
-          {template}
+        From profile{" "}
+        <Link to="/profiles/$name" params={{ name: profile }} className={LINK}>
+          {profile}
         </Link>
       </p>
     );
@@ -210,7 +210,7 @@ export function SkillPeekBody({
         {detail ? (
           <>
             {detail.hooks.length > 0 && <RunsCode hooks={detail.hooks} />}
-            <UsedBySection users={detail.usedByTemplates} />
+            <UsedBySection users={detail.usedByProfiles} />
             <FilesSection
               group={group}
               name={name}

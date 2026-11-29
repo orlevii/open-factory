@@ -31,11 +31,7 @@ export const Route = createFileRoute("/_app/profiles/$name")({
     }
   },
   notFoundComponent: () => (
-    <ResourceNotFound
-      title="Profile not found."
-      backTo="/profiles"
-      backLabel="Back to profiles"
-    />
+    <ResourceNotFound title="Profile not found." backTo="/profiles" backLabel="Back to profiles" />
   ),
   component: ProfilePage,
 });

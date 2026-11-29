@@ -1,4 +1,4 @@
-import type { AgentSummary, FactorySettingsDto, TemplateConfig } from "@open-factory/shared";
+import type { AgentSummary, FactorySettingsDto, ProfileConfig } from "@open-factory/shared";
 import { type Handler, json, type MockApi, mockApi } from "@/test/mock-api";
 import { agentSummary } from "@/test/session-fixtures";
 
@@ -21,39 +21,41 @@ export const project = (name: string, hostPath = `/src/${name}`) => ({
   hostPath,
   grantedTo: [],
   archivedGrantedTo: [],
-  templates: [],
 });
 
-export const templateSummary = (name: string, errors = 0) => ({
+export const profileSummary = (name: string, errors = 0) => ({
   name,
   displayName: name,
-  description: "",
+  description: `The ${name} role.`,
   runtime: "local",
   errors,
   warnings: 0,
+  spawnableBy: 0,
 });
 
-export const templateConfig = (over: Partial<TemplateConfig> = {}): TemplateConfig => ({
-  name: "lead",
+export const profileConfig = (over: Partial<ProfileConfig> = {}): ProfileConfig => ({
   displayName: "Team Lead",
   description: "Leads the team",
   runtime: "local",
   permissionMode: "auto",
-  projects: ["app"],
   skills: [],
-  localSkills: true,
   secrets: [],
   env: {},
   ...over,
 });
 
-export const templateDetail = (config: TemplateConfig | undefined, issues: unknown[] = []) => ({
-  template: {
-    name: config?.name ?? "lead",
-    path: `/h/of/templates/${config?.name ?? "lead"}`,
+export const profileDetail = (
+  config: ProfileConfig | undefined,
+  issues: unknown[] = [],
+  name = "lead",
+) => ({
+  profile: {
+    name,
+    path: `/h/of/profiles/${name}`,
     config,
     files: [],
     issues,
+    spawnableBy: [],
     avatar: { version: null, tooLarge: false },
   },
 });
@@ -62,8 +64,8 @@ export interface World {
   agents?: AgentSummary[];
   archived?: AgentSummary[];
   credentials?: ReturnType<typeof credential>[];
-  templates?: ReturnType<typeof templateSummary>[];
-  details?: Record<string, ReturnType<typeof templateDetail>>;
+  profiles?: ReturnType<typeof profileSummary>[];
+  details?: Record<string, ReturnType<typeof profileDetail>>;
   projects?: ReturnType<typeof project>[];
   secrets?: { name: string; updatedAt: string; usedBy: string[]; archivedUsedBy: string[] }[];
   users?: unknown[];
@@ -86,15 +88,15 @@ export const factorySettings = (o: Partial<FactorySettingsDto> = {}): FactorySet
   ...o,
 });
 
-/** A ready world: one credential, one valid template `lead` granting `app`, two projects. */
+/** A ready world: one credential, one valid profile `lead`, two projects. */
 export function mockWorld(w: World = {}): MockApi {
   const agents = w.agents ?? [];
   const routes: Record<string, Handler> = {
     "GET /api/agents?ended=exclude": () => json({ agents, running: { count: 0 } }),
     "GET /api/agents?ended=only": () => json({ agents: w.archived ?? [], running: { count: 0 } }),
     "GET /api/credentials": () => json({ credentials: w.credentials ?? [credential()] }),
-    "GET /api/templates": () =>
-      json({ dir: "/h/of/templates", templates: w.templates ?? [templateSummary("lead")] }),
+    "GET /api/profiles": () =>
+      json({ dir: "/h/of/profiles", profiles: w.profiles ?? [profileSummary("lead")] }),
     "GET /api/projects": () => json({ projects: w.projects ?? [project("app"), project("docs")] }),
     "GET /api/secrets": () => json({ secrets: w.secrets ?? [] }),
     "GET /api/users": () => json({ users: w.users ?? [] }),
@@ -131,9 +133,9 @@ export function mockWorld(w: World = {}): MockApi {
         ],
       }),
   };
-  const details = w.details ?? { lead: templateDetail(templateConfig()) };
+  const details = w.details ?? { lead: profileDetail(profileConfig()) };
   for (const [name, d] of Object.entries(details))
-    routes[`GET /api/templates/${name}`] = () => json(d);
+    routes[`GET /api/profiles/${name}`] = () => json(d);
   for (const a of [...agents, ...(w.archived ?? [])]) {
     routes[`GET /api/agents/${a.ref}`] = () => json({ agent: a, queue: [], lastSeq: 0 });
   }

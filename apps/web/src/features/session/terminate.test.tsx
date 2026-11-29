@@ -468,7 +468,7 @@ test("Edit agent on a spawned agent says it can't be edited", async () => {
   mockApi({
     [`GET /api/agents/${REF}`]: () => json({ agent: spawned(), queue: [], lastSeq: 1 }),
     "GET /api/agents?ended=exclude": () => json({ agents: [spawned()], running: { count: 1 } }),
-    "GET /api/templates": () => json({ templates: [] }),
+    "GET /api/profiles": () => json({ dir: "/d", profiles: [] }),
   });
   renderApp(`/agents/${REF}/chat`, alice);
   await screen.findByRole("heading", { level: 1 });

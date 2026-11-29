@@ -2,12 +2,12 @@ import { ApiError } from "@open-factory/shared";
 import { focusManager, QueryObserver } from "@tanstack/react-query";
 import { afterEach, expect, test, vi } from "vitest";
 import { z } from "zod";
+import { profilesQueryOptions } from "@/features/profiles/api";
 import {
   credentialsQueryOptions,
   projectsQueryOptions,
   secretsQueryOptions,
 } from "@/features/settings/api";
-import { profilesQueryOptions } from "@/features/profiles/api";
 import { createQueryClient, shouldRetry } from "./query-client";
 
 const zodError = (() => {
@@ -53,7 +53,7 @@ test.each([
   ["credentials", credentialsQueryOptions, { credentials: [] }],
   ["secrets", secretsQueryOptions, { secrets: [] }],
   ["projects", projectsQueryOptions, { projects: [] }],
-  ["templates", profilesQueryOptions, { templates: [] }],
+  ["profiles", profilesQueryOptions, { dir: "/p", profiles: [] }],
 ])(
   "%s refetch on window focus even inside the 30 s default (no WebSocket event covers them)",
   async (_n, options, body) => {

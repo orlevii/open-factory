@@ -737,7 +737,7 @@ const ProfileHeader = memo(function ProfileHeader({
   const name = profile.name;
   // Preloads New agent (chunk and data, the profile detail included) on intent.
   const createIntent = useMemo(
-    () => sheetIntent("new-agent", { kind: "new-agent", template: name }),
+    () => sheetIntent("new-agent", { kind: "new-agent", profile: name }),
     [name],
   );
   return (
@@ -768,7 +768,7 @@ const ProfileHeader = memo(function ProfileHeader({
                 <TooltipTrigger asChild>
                   <Button
                     variant="ghost"
-                    onClick={() => openSheet({ kind: "new-agent", template: name })}
+                    onClick={() => openSheet({ kind: "new-agent", profile: name })}
                     {...createIntent}
                   >
                     <UserPlus aria-hidden="true" data-icon="inline-start" />

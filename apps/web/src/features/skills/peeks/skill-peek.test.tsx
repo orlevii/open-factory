@@ -25,10 +25,10 @@ const detail = (group: string, name: string, o: Record<string, unknown> = {}) =>
   name,
   description: `${name} description`,
   state: "ok",
-  usedBy: { templates: 0, agents: 0 },
+  usedBy: { profiles: 0, agents: 0 },
   group,
   hooks: [],
-  usedByTemplates: [],
+  usedByProfiles: [],
   files: [{ path: "SKILL.md", executable: false }],
   skillMd: "# review\nfirst line",
   skillMdCut: false,
@@ -52,7 +52,7 @@ const sourceDetail = {
   updateSubject: null,
   checkedAt: null,
   checkError: null,
-  usedBy: { templates: 0, agents: 0 },
+  usedBy: { profiles: 0, agents: 0 },
   update: null,
 };
 
@@ -112,7 +112,7 @@ test("Runs code lists the frontmatter hooks, before Used by and Files", async ()
   await open(
     detail("source:s1", "review", {
       hooks: [{ event: "PreToolUse", matcher: "Bash", command: "./guard.sh --strict" }],
-      usedByTemplates: [{ name: "dev" }],
+      usedByProfiles: [{ name: "dev" }],
     }),
   );
   const runs = await screen.findByRole("heading", { level: 3, name: "Runs code" });
@@ -140,17 +140,17 @@ test("a hook matcher with a bidi override shows the token, as code", async () =>
   expect((await screen.findByText("Ba⟨U+202E⟩sh")).tagName).toBe("PRE");
 });
 
-test("Used by is grouped by template and collapses past 8 behind Show all", async () => {
+test("Used by is grouped by profile and collapses past 8 behind Show all", async () => {
   const { user } = await open(
     detail("source:s1", "review", {
-      usedByTemplates: Array.from({ length: 10 }, (_, i) => ({ name: `t${i + 1}` })),
+      usedByProfiles: Array.from({ length: 10 }, (_, i) => ({ name: `t${i + 1}` })),
     }),
   );
   const section = (await screen.findByRole("heading", { level: 3, name: "Used by" })).closest(
     "section",
   );
   const scope = within(section as HTMLElement);
-  expect(scope.getByRole("link", { name: "t1" })).toHaveAttribute("href", "/templates/t1");
+  expect(scope.getByRole("link", { name: "t1" })).toHaveAttribute("href", "/profiles/t1");
   expect(scope.getAllByRole("listitem")).toHaveLength(9);
   expect(scope.queryByRole("link", { name: "t9" })).not.toBeInTheDocument();
   await user.click(scope.getByRole("button", { name: "Show all 10" }));
@@ -321,4 +321,24 @@ test.each([
   // Nothing more arrives for a live file, which is fetched only when opened.
   await new Promise((r) => setTimeout(r, 50));
   expect(mocks.calls.filter((c) => c.url.includes("/file"))).toHaveLength(fetches);
+});
+
+test("a profile's bundled skill says From profile, linked to the profile", async () => {
+  mockApi({
+    "GET /api/library/skills": () =>
+      json(
+        library([
+          hostGroup(),
+          { group: "profile:dev", kind: "profile", profile: "dev", skills: [skill("local")] },
+        ]),
+      ),
+    "GET /api/library/skills/profile%3Adev/local": () => json(detail("profile:dev", "local")),
+    "GET /api/agents?": () => json({ agents: [], more: false, running: { count: 0 } }),
+  });
+  const user = userEvent.setup();
+  renderApp("/skills", alice);
+  await user.click(await screen.findByRole("button", { name: /^local/ }));
+  await screen.findByRole("heading", { name: "local" });
+  expect(screen.getByText(/^From profile/)).toHaveTextContent("From profile dev");
+  expect(screen.getByRole("link", { name: "dev" })).toHaveAttribute("href", "/profiles/dev");
 });

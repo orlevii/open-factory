@@ -23,7 +23,7 @@ vi.mock("@/lib/ws", () => ({
 }));
 beforeEach(() => {
   fakeMatchMedia.install(false);
-  clearDraft("new-template");
+  clearDraft("new-profile");
 });
 afterEach(() => {
   act(() => closeSheet());
@@ -410,7 +410,9 @@ test("new profile: success closes the sheet and opens the editor", async () => {
   await userEvent.click(await screen.findByRole("button", { name: "New profile" }));
   const d = await sheetOf();
   await userEvent.type(within(d).getByLabelText("Display name"), "Lead");
-  expect(within(d).getByText("profiles/lead")).toBeInTheDocument();
+  // lead is taken (the list has it), so the folder name gets -2.
+  expect(within(d).getByText("lead-2")).toHaveClass("font-mono");
+  await userEvent.type(within(d).getByLabelText("Description"), "Leads the team.");
   await userEvent.click(within(d).getByRole("button", { name: "Create profile" }));
   // A valid profile opens on its Configuration tab (I2 §12.5).
   expect(await screen.findByRole("tab", { name: "Configuration" })).toHaveAttribute(

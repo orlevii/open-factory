@@ -42,13 +42,10 @@ import { agentsListQueryOptions, createAgent } from "@/features/agents/api";
 import { deriveHandle, useTakenNames } from "@/features/agents/derive-handle";
 import { MANAGE_ORG_HELP } from "@/features/agents/manage-org-help";
 import { ManagerCombobox } from "@/features/agents/manager-combobox";
+import { ProfileField, type ProfileOption, ProfileSummary } from "@/features/agents/profile-field";
 import { ProjectGrantPicker } from "@/features/agents/project-grant-picker";
-import {
-  TemplateField,
-  type TemplateOption,
-  TemplateSummary,
-} from "@/features/agents/template-field";
 import { FIELD_MENTION_NOTE, useMentionSource } from "@/features/mentions/mention-source";
+import { profileQueryOptions, profilesQueryOptions } from "@/features/profiles/api";
 import {
   credentialsQueryOptions,
   factorySettingsQueryOptions,
@@ -83,11 +80,10 @@ import {
   openSheet,
   returnFocusAfterChild,
 } from "@/features/sheets/sheet-store";
-import { profileQueryOptions, profilesQueryOptions } from "@/features/profiles/api";
 import { isMobileNow } from "@/hooks/use-mobile";
 import { FORM_MSG, NO_CREDENTIAL_HELP } from "@/lib/form-messages.ts";
 
-type Spec = { kind: "new-agent"; template?: string };
+type Spec = { kind: "new-agent"; profile?: string };
 
 const KIND_LABEL = { oauth_token: "OAuth token", api_key: "API key" } as const;
 /** The Credential select's item for "no credential sent": never a credential name (names have no colon). */
@@ -100,7 +96,7 @@ const EMPTY: ReadonlySet<string> = new Set();
 /** A spawned agent never manages. */
 const SHEET_CONTENT = "[data-slot=sheet-content], [data-slot=drawer-content]";
 // biome-ignore lint/suspicious/noThenProperty: ChildSpec's field, not a thenable
-const NEW_TEMPLATE = { kind: "new-template", then: "return" } as const;
+const NEW_PROFILE = { kind: "new-profile", then: "return" } as const;
 const TAKEN_LISTS = [
   agentsListQueryOptions("exclude"),
   agentsListQueryOptions("only"),
@@ -108,7 +104,7 @@ const TAKEN_LISTS = [
 ] as const;
 
 /**
- * The New agent sheet body (§6.2, spec §13.1). It renders once the credentials, templates and factory settings have
+ * The New agent sheet body (§6.2, spec §13.1). It renders once the credentials, profiles and factory settings have
  * answered (the default credential and whether local is allowed decide its fields; the host's skeleton
  * holds until then, so More options' state is final at first paint); the other lists were prefetched with them.
  * Each open is a fresh form instance over the `new-agent` draft.
@@ -121,9 +117,9 @@ export default function NewAgentSheet(props: BodyProps<Spec>) {
 }
 
 function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
-  // Read here, not passed down: a stacked New template writes the list and sets Template in one flushSync that
-  // re-renders only this form, so the Select must see the new item in that same commit (§7).
-  const templates: TemplateOption[] = useSuspenseQuery(profilesQueryOptions).data.templates;
+  // Read here, not passed down: a stacked New profile writes the list and sets Profile in one flushSync that
+  // re-renders only this form, so the picker must see the new item in that same commit (§7).
+  const profiles: ProfileOption[] = useSuspenseQuery(profilesQueryOptions).data.profiles;
   const qc = useQueryClient();
   const router = useRouter();
   const at = useMentionSource({ note: FIELD_MENTION_NOTE });
@@ -138,15 +134,15 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
   const s = useAgentFormState({
     mode: "create",
     draftKey: "new-agent",
-    prefill: spec.template ? { template: spec.template } : undefined,
+    prefill: spec.profile ? { profile: spec.profile } : undefined,
     handleFor,
     form,
   });
   const { values, shown, errors, set, blur, claim, pending, config } = s;
   const { missingSecrets, noCredentials, credentials, staleNotes, factoryCredential } = s;
   const detail = useQuery({
-    ...profileQueryOptions(values.template),
-    enabled: values.template !== "",
+    ...profileQueryOptions(values.profile),
+    enabled: values.profile !== "",
     retry: false,
   });
   const projects = useQuery(projectsQueryOptions);
@@ -188,10 +184,8 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
   // "Added <name>." under Credential, until the pick changes.
   const [credentialNote, setCredentialNote] = useState<string>();
   const byId = (id: string) => () => form.current?.querySelector<HTMLElement>(`#${id}`);
-  const onNewTemplate = () =>
-    openChildSheet(NEW_TEMPLATE, (name) =>
-      serve(() => set("template", name), byId("field-template")),
-    );
+  const onNewProfile = () =>
+    openChildSheet(NEW_PROFILE, (name) => serve(() => set("profile", name), byId("field-profile")));
   const addCredential = <InlineAddTrigger add={credentialAdd}>Add credential</InlineAddTrigger>;
   const credentialForm = credentialAdd.open && (
     <AddCredentialForm
@@ -241,18 +235,18 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
       initialName={secretAdd.embed.start.name ?? ""}
       existing={secretNames}
       onCancel={secretAdd.cancel}
-      // The warning goes with the secrets cache; Template is the field it served.
+      // The warning goes with the secrets cache; Profile is the field it served.
       onDone={(x) =>
-        void secretAdd.finish(secretsQueryOptions.queryKey, x, () => {}, byId("field-template"))
+        void secretAdd.finish(secretsQueryOptions.queryKey, x, () => {}, byId("field-profile"))
       }
     />
   );
 
-  // An unknown or broken template name counts as none (the field shows it unchosen).
-  const chosen = templates.some((t) => t.name === values.template && t.errors === 0);
+  // An unknown or broken profile name counts as none (the field shows it unchosen).
+  const chosen = profiles.some((p) => p.name === values.profile && p.errors === 0);
   // The sheet's own focus on open isn't the user entering Display name: it doesn't claim the field from the prefill.
   const focusingOnOpen = useRef(false);
-  // Focus on open: phones the drawer content (the keyboard doesn't rise mid-slide); desktop Template when none is
+  // Focus on open: phones the drawer content (the keyboard doesn't rise mid-slide); desktop Profile when none is
   // chosen, else Display name. Not when focus is already somewhere in the sheet (the user moved it while the skeleton
   // showed). Once, on mount.
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the body mounts
@@ -267,7 +261,7 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
       return;
     }
     const target =
-      (chosen ? null : el.querySelector<HTMLElement>("#field-template")) ??
+      (chosen ? null : el.querySelector<HTMLElement>("#field-profile")) ??
       el.querySelector<HTMLElement>("#field-displayName");
     focusingOnOpen.current = true;
     target?.focus({ preventScroll: true });
@@ -329,8 +323,8 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
 
   const stillOpen = () => getSheetState().parent?.id === sheetId;
   async function create(body: CreateAgentBody | PatchAgentBody) {
-    // A create body always names its template; a patch never does.
-    if (!("template" in body)) return;
+    // A create body always names its profile; a patch never does.
+    if (!("profile" in body)) return;
     // A late result is judged against what was submitted (the draft now) and the session it was sent in.
     const snapshot = peekDraft("new-agent");
     const generation = draftGeneration();
@@ -404,17 +398,17 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
       <SheetBody className="field-stack">
         <fieldset disabled={pending} className="field-stack">
           <legend className="sr-only">New agent</legend>
-          <TemplateField
-            value={values.template}
-            onChange={(v) => set("template", v)}
-            onBlur={(e) => blur("template", e)}
-            templates={templates}
-            error={errors.template}
-            onNewTemplate={onNewTemplate}
-            describedBy={config ? "template-summary" : undefined}
+          <ProfileField
+            value={values.profile}
+            onChange={(v) => set("profile", v)}
+            onBlur={(e) => blur("profile", e)}
+            profiles={profiles}
+            error={errors.profile}
+            onNewProfile={onNewProfile}
+            describedBy={config ? "profile-summary" : undefined}
           >
             {config && (
-              <TemplateSummary
+              <ProfileSummary
                 config={config}
                 issues={detail.data?.issues ?? []}
                 missingSecrets={missingSecrets}
@@ -422,7 +416,7 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
                 secretForm={secretForm}
               />
             )}
-          </TemplateField>
+          </ProfileField>
           <div className="field-stack">
             <FormField
               name="displayName"

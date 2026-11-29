@@ -8,7 +8,7 @@ export const INHERIT = "__inherit";
 
 /**
  * A scalar field's read and write: its raw value in the config doc and a stable setter. `undefined` removes the key
- * (the value is then the layer below's: the factory default for an agent, Claude Code's for a template).
+ * (the value is then the layer below's: the factory default for an agent, Claude Code's for a profile).
  */
 export function useScalar(field: ConfigField) {
   const scope = useConfigScope();

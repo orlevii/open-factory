@@ -5,8 +5,8 @@ import { refFor } from "@/test/refs";
 import {
   agentConfigQueryOptions,
   cacheSavedAgentConfig,
-  saveAgentConfigMutation,
   profileConfigQueryOptions,
+  saveAgentConfigMutation,
 } from "./api";
 
 const absent = { content: null, hash: null };

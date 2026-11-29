@@ -294,7 +294,7 @@ function factoryKind(e: Ev<"tool_call">): "outgoing" | "spawn" | "terminate" | u
   if (isSendMessageCall(e)) return "outgoing";
   const i = e.input as Record<string, unknown> | null;
   if (!i) return undefined;
-  if (e.name === SPAWN_AGENT_TOOL && isStr(i.template) && isStr(i.description) && isStr(i.prompt))
+  if (e.name === SPAWN_AGENT_TOOL && isStr(i.profile) && isStr(i.description) && isStr(i.prompt))
     return "spawn";
   if (e.name === TERMINATE_AGENT_TOOL && isStr(i.target)) return "terminate";
   return undefined;

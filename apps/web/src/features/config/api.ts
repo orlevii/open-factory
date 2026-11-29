@@ -5,9 +5,9 @@ import {
   type PutAgentConfigBody,
   type PutAgentConfigResponse,
   type PutProfileConfigBody,
+  profileConfigResponseSchema,
   putAgentConfigResponseSchema,
   putProfileConfigResponseSchema,
-  profileConfigResponseSchema,
 } from "@open-factory/shared";
 import { mutationOptions, type QueryClient, queryOptions } from "@tanstack/react-query";
 

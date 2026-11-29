@@ -8,7 +8,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 test.each([
   ["projects", ["projects"]],
-  ["templates", ["templates", "dev"]],
+  ["profiles", ["profiles", "dev"]],
   ["library", ["library", "skills"]],
 ])("a rename refetches %s, whose rows name agents by handle", (_name, key) => {
   const qc = new QueryClient();

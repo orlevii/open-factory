@@ -5,8 +5,8 @@ import {
   CONFIG_PAGE_COPY,
   CONFIG_PAGE_MSG,
   fileHasEdits,
-  restartsWhenIdle,
   PROFILE_TAB_COPY,
+  restartsWhenIdle,
 } from "./messages";
 
 test.each([

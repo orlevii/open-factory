@@ -4,16 +4,16 @@ import {
   type ConfigDoc,
   type ConfigHashes,
   emptyDoc,
-  type PutProfileConfigBody,
   type ProfileConfigResponse,
   type ProfileIssue,
+  type PutProfileConfigBody,
   profileIssueSchema,
 } from "@open-factory/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import { stringify } from "yaml";
 import { z } from "zod";
-import { putProfileConfig, profileConfigQueryOptions } from "@/features/config/api";
+import { profileConfigQueryOptions, putProfileConfig } from "@/features/config/api";
 import { isRec } from "@/features/config/tolerant";
 import type { ConfigDraft } from "@/features/config/use-config-draft";
 import { readYamlRecord, writeYamlRecord } from "@/features/config/yaml-record";

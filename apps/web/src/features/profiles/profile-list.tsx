@@ -43,7 +43,7 @@ function ReservedRow({ name }: { name: string }) {
 }
 
 // biome-ignore lint/suspicious/noThenProperty: SheetSpec's field, not a thenable
-const NEW_PROFILE = { kind: "new-template", then: "open-editor" } as const;
+const NEW_PROFILE = { kind: "new-profile", then: "open-editor" } as const;
 
 /** One muted line plus the primary action (spec §13.0). */
 function EmptyProfiles() {

@@ -9,7 +9,7 @@ import { readYamlRecord, writeYamlRecord } from "@/features/config/yaml-record";
 type Files = Record<AgentConfigFile, string>;
 type Rec = Record<string, unknown>;
 
-/** Test-only: a fresh query client per render (the pickers read host skills, secrets and templates through it). */
+/** Test-only: a fresh query client per render (the pickers read host skills, secrets and profiles through it). */
 export function QueryWrap({
   client: given,
   children,

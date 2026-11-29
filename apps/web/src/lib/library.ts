@@ -19,7 +19,7 @@ import { notify } from "@/components/ui/toaster";
 // Keys are arrays of primitives under the `["library"]` prefix, which a `library_changed` frame invalidates.
 
 /**
- * Every skill group (spec §9.1). staleTime 0, so a window focus refreshes the host and template-local lists, which
+ * Every skill group (spec §9.1). staleTime 0, so a window focus refreshes the host and profile-bundled lists, which
  * have no watcher (spec §9.5).
  */
 export const libraryQueryOptions = queryOptions({
@@ -28,7 +28,7 @@ export const libraryQueryOptions = queryOptions({
   staleTime: 0,
 });
 
-/** `group` is the URL form: `host`, `source:<id>`, `template:<name>` or `unknown`. */
+/** `group` is the URL form: `host`, `source:<id>`, `profile:<name>` or `unknown`. */
 export const skillQueryOptions = (group: string, name: string) =>
   queryOptions({
     queryKey: ["library", "skill", group, name],
@@ -166,8 +166,8 @@ export function onLibraryChanged(qc: QueryClient, frame: LibraryChanged) {
 }
 
 /**
- * Schedules the coalesced `["library"]` refetch without a frame. A template or agent config change (`config_changed`) moves
- * the template-local lists and the used-by counts (spec §9.5), and shares the same 250 ms window as `library_changed`.
+ * Schedules the coalesced `["library"]` refetch without a frame. A profile or agent config change (`config_changed`) moves
+ * the profile-bundled lists and the used-by counts (spec §9.5), and shares the same 250 ms window as `library_changed`.
  */
 export function invalidateLibrary(qc: QueryClient) {
   if (timer !== undefined) return;

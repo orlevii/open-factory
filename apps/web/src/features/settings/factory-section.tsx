@@ -117,7 +117,7 @@ function patchOf(body: PatchFactorySettings, k: Key, raw: string) {
 
 const HINTS: Record<Field, string> = {
   warmWindowMinutes:
-    "How long an idle agent stays running before it hibernates (1–1440 min). Templates can set their own with warm_window_minutes.",
+    "How long an idle agent stays running before it hibernates (1–1440 min). Agents and profiles can set their own with warm_window_minutes.",
   memberUpdateDebounceSeconds:
     "How long to collect status changes from an agent's reports before telling it (0–86400 seconds). 0 delivers each update at once.",
   loopGuardMessages:

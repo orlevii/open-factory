@@ -5,13 +5,13 @@ import { agentRefParams } from "@/features/agents/ref-params";
 import { agentConfigQueryOptions } from "@/features/config/api";
 import { AgentConfigPage } from "@/features/config/config-page";
 import { NO_AGENT_LINE } from "@/features/config/messages";
+import { profilesQueryOptions } from "@/features/profiles/api";
 import { agentDetailQueryOptions } from "@/features/session/api";
 import {
   credentialsQueryOptions,
   factorySettingsQueryOptions,
   secretsQueryOptions,
 } from "@/features/settings/api";
-import { profilesQueryOptions } from "@/features/profiles/api";
 import { libraryQueryOptions } from "@/lib/library";
 
 // `$ref_` keeps this page out of the session view's layout: it's a sibling of Usage, not a child.

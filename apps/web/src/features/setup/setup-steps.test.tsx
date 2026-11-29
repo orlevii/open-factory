@@ -12,8 +12,8 @@ afterEach(() => {
 });
 
 // biome-ignore lint/suspicious/noThenProperty: SheetSpec's field, not a thenable
-const NEW_TEMPLATE = { kind: "new-template", then: "open-editor" };
-const status = { hasCredential: false, hasTemplate: false, hasAgent: false };
+const NEW_PROFILE = { kind: "new-profile", then: "open-editor" };
+const status = { hasCredential: false, hasProfile: false, hasAgent: false };
 function show(s = status) {
   mockApi({ "GET /api/credentials": () => json({ credentials: [] }) });
   return render(
@@ -34,20 +34,20 @@ test("three steps in order, each with its copy", () => {
   const rows = within(section).getAllByRole("button");
   expect(rows.map((r) => r.getAttribute("aria-label"))).toEqual([
     "Step 1 of 3, Sign in to Claude, not done",
-    "Step 2 of 3, Create a template, not done",
+    "Step 2 of 3, Create a profile, not done",
     "Step 3 of 3, Create an agent, not done",
   ]);
   expect(rows[0]).toHaveAccessibleDescription("Connect the Claude account your agents run on.");
   expect(rows[1]).toHaveAccessibleDescription(
-    "A template is a role: persona, skills, tools and model.",
+    "A profile is a role: persona, skills, tools and model.",
   );
   expect(rows[2]).toHaveAccessibleDescription(
-    'It runs a template in its own session. Give it "Can manage the org" to have it build the rest.',
+    'It runs a profile in its own session. Give it "Can manage the org" to have it build the rest.',
   );
 });
 
 test("a done step says so, and stays clickable", async () => {
-  show({ hasCredential: true, hasTemplate: false, hasAgent: false });
+  show({ hasCredential: true, hasProfile: false, hasAgent: false });
   const one = screen.getByRole("button", { name: "Step 1 of 3, Sign in to Claude, done" });
   expect(one).toBeEnabled();
   expect(screen.getByRole("button", { name: /Step 2 of 3, .*, not done/ })).toBeEnabled();
@@ -56,7 +56,7 @@ test("a done step says so, and stays clickable", async () => {
 });
 
 test("step 3 is never done, even with everything else in place", () => {
-  show({ hasCredential: true, hasTemplate: true, hasAgent: false });
+  show({ hasCredential: true, hasProfile: true, hasAgent: false });
   expect(
     screen.getByRole("button", { name: "Step 3 of 3, Create an agent, not done" }),
   ).toBeVisible();
@@ -65,7 +65,7 @@ test("step 3 is never done, even with everything else in place", () => {
 test("each step opens its sheet", async () => {
   show();
   await userEvent.click(screen.getByRole("button", { name: /Step 2 of 3/ }));
-  expect(getSheetState().parent).toMatchObject(NEW_TEMPLATE);
+  expect(getSheetState().parent).toMatchObject(NEW_PROFILE);
   act(() => resetSheets());
   await userEvent.click(screen.getByRole("button", { name: /Step 3 of 3/ }));
   expect(getSheetState().parent).toMatchObject({ kind: "new-agent" });

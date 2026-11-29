@@ -23,13 +23,13 @@ vi.mock("@/components/ui/toaster", async (orig) => ({
 }));
 
 // biome-ignore lint/suspicious/noThenProperty: SheetSpec's field, not a thenable
-const EDITOR = { kind: "new-template", then: "open-editor" } as const;
+const EDITOR = { kind: "new-profile", then: "open-editor" } as const;
 // biome-ignore lint/suspicious/noThenProperty: ChildSpec's field, not a thenable
-const STACKED = { kind: "new-template", then: "return" } as const;
+const STACKED = { kind: "new-profile", then: "return" } as const;
 
 beforeEach(() => {
   fakeMatchMedia.install(false);
-  clearDraft("new-template");
+  clearDraft("new-profile");
   vi.mocked(notify).mockClear();
 });
 afterEach(() => {
@@ -43,6 +43,7 @@ const detail = (name: string) => ({
     path: `/d/${name}`,
     files: [],
     issues: [],
+    spawnableBy: [],
     avatar: { version: null, tooLarge: false },
   },
 });
@@ -62,6 +63,7 @@ function base() {
 async function fill(text: string) {
   const d = await screen.findByRole("dialog", { name: "New profile" });
   await userEvent.type(await within(d).findByLabelText("Display name"), text);
+  await userEvent.type(within(d).getByLabelText("Description"), "Leads.");
   await userEvent.click(within(d).getByRole("button", { name: "Create profile" }));
 }
 
@@ -78,7 +80,7 @@ test("stacked: success hands the name to the parent and closes only the child", 
   await waitFor(() => expect(onDone).toHaveBeenCalledWith("lead"));
   expect(getSheetState().child).toBeUndefined();
   expect(getSheetState().parent?.kind).toBe("new-task");
-  expect(hasDraft("new-template")).toBe(false);
+  expect(hasDraft("new-profile")).toBe(false);
 });
 
 test("a late success toasts Open, does not navigate, and clears the draft when nothing reopened", async () => {
@@ -93,7 +95,7 @@ test("a late success toasts Open, does not navigate, and clears the draft when n
   const toast = vi.mocked(notify).mock.calls[0]?.[0];
   expect(toast?.text).toBe("Created lead.");
   expect(router.state.location.pathname).toBe("/profiles");
-  expect(hasDraft("new-template")).toBe(false);
+  expect(hasDraft("new-profile")).toBe(false);
   await act(async () => toast?.action?.run());
   await waitFor(() => expect(router.state.location.pathname).toBe("/profiles/lead"));
 });
@@ -115,7 +117,7 @@ test("a late success over a New profile reopened on the sent values clears the d
       action: { label: "Open", run: expect.any(Function) },
     }),
   );
-  expect(hasDraft("new-template")).toBe(false);
+  expect(hasDraft("new-profile")).toBe(false);
   // The form holding the created values closes instead of inviting a second Create (as lead-2).
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "New profile" })).toBeNull());
   expect(api.calls.filter((c) => c.method === "POST")).toHaveLength(1);
@@ -133,7 +135,7 @@ test("a late success keeps edits made in a reopened New profile", async () => {
   await userEvent.type(await within(d).findByLabelText("Display name"), "er");
   release(json(detail("lead"), 201));
   await waitFor(() => expect(notify).toHaveBeenCalled());
-  expect(hasDraft("new-template")).toBe(true);
+  expect(hasDraft("new-profile")).toBe(true);
   expect(within(d).getByLabelText("Display name")).toHaveValue("Leader");
   expect(screen.getByRole("dialog", { name: "New profile" })).toBeInTheDocument();
 });
@@ -155,7 +157,7 @@ test("a result landing after a sign-out neither toasts nor touches the next user
     await new Promise((r) => setTimeout(r, 50));
   });
   expect(notify).not.toHaveBeenCalled();
-  expect(hasDraft("new-template")).toBe(true);
+  expect(hasDraft("new-profile")).toBe(true);
   expect(screen.getByRole("dialog", { name: "New profile" })).toBeInTheDocument();
 });
 

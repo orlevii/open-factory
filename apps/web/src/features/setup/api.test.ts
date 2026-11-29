@@ -3,8 +3,8 @@ import { afterEach, expect, test, vi } from "vitest";
 import { json, mockApi } from "@/test/mock-api";
 import { setupQueryOptions } from "./api";
 
-const none = { hasCredential: false, hasTemplate: false, hasAgent: false };
-const withAgent = { hasCredential: true, hasTemplate: true, hasAgent: true };
+const none = { hasCredential: false, hasProfile: false, hasAgent: false };
+const withAgent = { hasCredential: true, hasProfile: true, hasAgent: true };
 
 // The provider mounts the client, which wires window focus to the cache; a test does the same.
 let qc: QueryClient | undefined;

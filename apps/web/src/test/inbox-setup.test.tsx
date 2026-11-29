@@ -38,7 +38,7 @@ const item = {
   createdAt: new Date(2026, 10, 19, 14, 0).toISOString(),
   link: { kind: "session", agentRef: refFor("dev"), seq: 41 },
 };
-const none = { hasCredential: false, hasTemplate: false, hasAgent: false };
+const none = { hasCredential: false, hasProfile: false, hasAgent: false };
 const row = () => document.querySelector<HTMLElement>('a[data-inbox-id="i1"]');
 const block = () => screen.queryByRole("region", { name: "Set up your factory" });
 const EMPTY = "Nothing in your inbox.";
@@ -73,7 +73,7 @@ const visit = async (width: number) => {
 };
 const agentAppears = async (via: "frame" | "focus") => {
   const before = setupCalls();
-  setup = { hasCredential: true, hasTemplate: true, hasAgent: true };
+  setup = { hasCredential: true, hasProfile: true, hasAgent: true };
   if (via === "frame")
     act(() =>
       ws.onMessage?.({ type: "org_action", action: "agent_created", by: "@hr", subject: "dev" }),

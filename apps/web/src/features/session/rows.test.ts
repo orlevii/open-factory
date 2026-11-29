@@ -254,7 +254,7 @@ test("a denial pairs with a nested call too", () => {
 
 test("spawn_agent and terminate_agent calls with the right shape pair with their results; others fall back", () => {
   seq = 0;
-  const spawnInput = { template: "tech-lead", description: "writes the spec", prompt: "Brief" };
+  const spawnInput = { profile: "tech-lead", description: "writes the spec", prompt: "Brief" };
   const denial = {
     type: "permission_denied",
     toolName: "mcp__factory__terminate_agent",
@@ -326,7 +326,7 @@ test("an unanswered spawn after its turn ended is no longer open", () => {
       type: "tool_call",
       toolUseId: "s1",
       name: "mcp__factory__spawn_agent",
-      input: { template: "dev", description: "d", prompt: "p" },
+      input: { profile: "dev", description: "d", prompt: "p" },
     }),
     e({ type: "turn_end", isError: false, numTurns: 1 }),
   ]);
@@ -457,7 +457,7 @@ test("rows whose content really changed are never reused", () => {
     type: "tool_call",
     toolUseId: "s1",
     name: "mcp__factory__spawn_agent",
-    input: { template: "tech-lead", description: "d", prompt: "Brief" },
+    input: { profile: "tech-lead", description: "d", prompt: "Brief" },
   });
   const open = rowsOf([spawn]);
   const closed = rowsOf([spawn, e({ type: "turn_end", isError: false, numTurns: 1 })]);

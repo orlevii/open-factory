@@ -88,7 +88,7 @@ const added = (o: Record<string, unknown> = {}) => ({
   updateSubject: null,
   checkedAt: null,
   checkError: null,
-  usedBy: { templates: 0, agents: 0 },
+  usedBy: { profiles: 0, agents: 0 },
   ...o,
 });
 

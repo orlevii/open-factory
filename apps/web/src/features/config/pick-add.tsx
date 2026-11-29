@@ -35,7 +35,7 @@ export function PickAddMany({
   /** Each group opens with a row that adds all of it in one pick; options show checkboxes. */
   groupRows?: boolean;
   footer?: ReactNode;
-  /** Every name already in the list (this agent's and the template's). */
+  /** Every name already in the list (this agent's and the profile's). */
   picked: readonly string[];
   trigger: ReactElement;
   /** A rule a pick must pass: a refusal message (shown in the footer and announced) stops the add. Stable. */

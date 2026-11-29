@@ -48,7 +48,7 @@ const detail = (id: string, o: Record<string, unknown> = {}) => ({
   updateSubject: null,
   checkedAt: null,
   checkError: null,
-  usedBy: { templates: 0, agents: 0 },
+  usedBy: { profiles: 0, agents: 0 },
   update: null,
   ...o,
 });
@@ -284,9 +284,9 @@ test("a refused update shows in the outcome line with its users as links", async
         {
           error: {
             code: "update_drops_used",
-            message: "Update would remove skill gone, used by template dev, @ana.",
+            message: "Update would remove skill gone, used by profile dev, @ana.",
             skills: ["gone"],
-            templates: ["dev"],
+            profiles: ["dev"],
             agents: ["ana"],
           },
         },
@@ -295,13 +295,10 @@ test("a refused update shows in the outcome line with its users as links", async
     ),
   );
   await user.click(await screen.findByRole("button", { name: "Update to e4f5a6b" }));
-  expect(await screen.findByRole("link", { name: "dev" })).toHaveAttribute(
-    "href",
-    "/templates/dev",
-  );
+  expect(await screen.findByRole("link", { name: "dev" })).toHaveAttribute("href", "/profiles/dev");
   const line = screen.getByRole("link", { name: "dev" }).closest("[role=alert]");
   expect(line?.textContent).toMatch(
-    /^Update would remove skill gone, used by template dev, @ana\.$/,
+    /^Update would remove skill gone, used by profile dev, @ana\.$/,
   );
   expect(await screen.findByRole("link", { name: "@ana" })).toHaveAttribute(
     "href",
@@ -311,7 +308,7 @@ test("a refused update shows in the outcome line with its users as links", async
 
 test("Remove source is aria-disabled while the source is used, pointing at the reason, and stays focusable", async () => {
   const { mocks, user } = await open(
-    detail("skills", { skills: names(40), usedBy: { templates: 1, agents: 2 } }),
+    detail("skills", { skills: names(40), usedBy: { profiles: 1, agents: 2 } }),
     undefined,
     library([
       hostGroup(),
@@ -325,7 +322,7 @@ test("Remove source is aria-disabled while the source is used, pointing at the r
   expect(button).toHaveAttribute("aria-disabled", "true");
   const reason = document.getElementById(button.getAttribute("aria-describedby") ?? "");
   expect(reason?.textContent).toMatch(
-    /Used by 1\s+template · 2\s+agents\. Remove it from them first\./,
+    /Used by 1\s+profile · 2\s+agents\. Remove it from them first\./,
   );
   button.focus();
   expect(button).toHaveFocus();
@@ -361,8 +358,8 @@ test("a refused removal shows its users as links, and nothing is removed", async
         {
           error: {
             code: "in_use",
-            message: "Used by template dev.",
-            templates: ["dev"],
+            message: "Used by profile dev.",
+            profiles: ["dev"],
             agents: [],
           },
         },
@@ -371,10 +368,7 @@ test("a refused removal shows its users as links, and nothing is removed", async
     ),
   );
   await user.click(await screen.findByRole("button", { name: /^Remove source/ }));
-  expect(await screen.findByRole("link", { name: "dev" })).toHaveAttribute(
-    "href",
-    "/templates/dev",
-  );
+  expect(await screen.findByRole("link", { name: "dev" })).toHaveAttribute("href", "/profiles/dev");
   expect(notify).not.toHaveBeenCalled();
 });
 

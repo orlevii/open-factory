@@ -3,7 +3,7 @@ import type { Outcome } from "@/components/forms/form-outcome";
 import { Button } from "@/components/ui/button";
 import { CONFIG_PAGE_COPY } from "./messages";
 
-/** The outcome line of a page with one save (DESIGN.md → Page forms), shared by the agent page and the template tab. */
+/** The outcome line of a page with one save (DESIGN.md → Page forms), shared by the agent page and the profile tab. */
 export type PageOutcome =
   | { kind: "none" }
   | { kind: "saved" | "discarded"; text: string }

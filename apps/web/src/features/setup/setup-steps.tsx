@@ -7,7 +7,7 @@ import { useSetup } from "./api";
 
 const noop = () => {};
 // biome-ignore lint/suspicious/noThenProperty: SheetSpec's field, not a thenable
-const NEW_TEMPLATE = { kind: "new-template", then: "open-editor" } as const;
+const NEW_PROFILE = { kind: "new-profile", then: "open-editor" } as const;
 const STEPS = [
   {
     title: "Sign in to Claude",
@@ -17,15 +17,15 @@ const STEPS = [
     done: (s: SetupStatus) => s.hasCredential,
   },
   {
-    title: "Create a template",
-    desc: "A template is a role: persona, skills, tools and model.",
-    open: () => openSheet(NEW_TEMPLATE),
-    intent: sheetIntent("new-template", NEW_TEMPLATE),
-    done: (s: SetupStatus) => s.hasTemplate,
+    title: "Create a profile",
+    desc: "A profile is a role: persona, skills, tools and model.",
+    open: () => openSheet(NEW_PROFILE),
+    intent: sheetIntent("new-profile", NEW_PROFILE),
+    done: (s: SetupStatus) => s.hasProfile,
   },
   {
     title: "Create an agent",
-    desc: 'It runs a template in its own session. Give it "Can manage the org" to have it build the rest.',
+    desc: 'It runs a profile in its own session. Give it "Can manage the org" to have it build the rest.',
     open: () => openSheet({ kind: "new-agent" }),
     intent: sheetIntent("new-agent", { kind: "new-agent" }),
     done: () => false,

@@ -193,6 +193,10 @@ async function setup(o: {
     valueEnc: t.app.vault.seal("tok-docker", `credentials:${credId}`),
   });
   if (o.grant) await t.app.projects.create({ name: "app", hostPath: gitRepo() });
+  // Creating checks that every secret the template lists is set; the real values name the workdir, known only once the
+  // agent exists, so placeholders hold the names until then.
+  await t.app.secrets.put("FAKE_CLAUDE_SCENARIO", "placeholder");
+  await t.app.secrets.put("FAKE_CLAUDE_DIR", "placeholder");
   await t.app.agents.create(
     {
       template: "dock",

@@ -107,7 +107,7 @@ The max running agents setting (Settings → Factory, default 8) limits how many
 A profile is a folder under `${FACTORY_HOME}/profiles/<name>/`. The folder name is the profile's permanent name; `display_name` is the editable label.
 
 ```
-profile.yaml      description (required, one line, 1-200 characters), display_name, runtime, image, permission_mode, model, effort, skills, secrets (an `ENV: key` map), env, warm_window_minutes
+profile.yaml      description (required, one line, 1-200 characters), display_name, runtime, image, permission_mode, model, effort, kits, skills, secrets (an `ENV: key` map), env, warm_window_minutes
 AGENTS.md         the persona
 settings.json     optional, Claude Code settings (permissions, hooks, ...; never env)
 mcp.json          optional, MCP servers
@@ -120,9 +120,26 @@ A profile is a starting point: creating or spawning an agent copies it into the 
 
 Settings apply as written: profiles and agent config are authored by the factory's operators. The factory owns `permissions.defaultMode`, keeps Claude's default `autoMode` rules (`$defaults`, so autoMode lists extend the defaults and can't replace them), appends granted project paths to `additionalDirectories`, and writes `claudeMdExcludes`.
 
+## Kits
+
+A kit is a shared, ordered bundle of capabilities: MCP servers, skills, env, secrets and projects (no persona, permissions or run settings). Unlike a profile, a kit is live: agents carry it by name in `kits:` in their `agent.yaml`, and editing the kit changes every agent that carries it. A kit is a folder under `${FACTORY_HOME}/kits/<name>/`; the folder name is the kit's permanent name (to fix a typo, create a new kit, reassign, delete the old one) and `display_name` is the editable label.
+
+```
+kit.yaml          description, display_name, env, secrets (an `ENV: key` map), projects
+mcp.json          optional, MCP servers
+skills/<name>/    optional, skills (SKILL.md)
+```
+
+- **The `default` kit** is built in, always first, and ships empty. It can't be deleted or removed from an agent; humans edit it.
+- **One merge rule.** An agent's effective MCP servers, skills, env, secrets and projects are the `default` kit, then its kits in order, then the agent's own, and the last layer wins per key. Configure shows each value's source and marks a collision as information.
+- **Kit edits restart carriers.** Changing a kit, or the order of an agent's kits, restarts every agent that carries it when idle, with a notice listing what changed (the one restart rule below).
+- **Spawning.** A kit's secrets are granted to every agent that carries it and, through a profile's `kits:`, to the agents spawned from that profile, even when the spawner lacks them. Only secrets cross: a kit's projects are not passed to spawned agents (they get their spawner's projects).
+- **Who can change them.** A kit carried by a local-runtime agent (or a local profile) is human-only to change. Other kits can be edited by humans and by agents with `manage_org`.
+- **Where.** The Kits page (`g x`), the Kits section of an agent's or profile's Configure, `/api/kits` (`GET/POST`, `GET/DELETE /api/kits/:name`, `PUT /api/kits/:name/files` with `{ files: { <file>: { content, baseHash } } }`, which writes every file or none), and the `manage_org` tools `list_kits`, `get_kit`, `create_kit`, `write_kit_file` and `delete_kit` (refused while a kit is carried; never `default`). The other org tools are `list_profiles`, `get_profile`, `create_profile`, `write_profile_file`, `delete_profile`, `get_agent`, `create_agent`, `update_agent`, `write_agent_file` and `list_org_resources`.
+
 ## Secrets
 
-A secret has a display name (editable, a label only), a permanent lowercase `key` (a slug that never changes) and a value. Agents and profiles assign secrets to environment variables with an `ENV: key` map: `secrets: { GH_TOKEN: acme-bot-token }`. Renaming a secret's display name changes no environment variable and restarts nobody; changing its value, or an agent's `ENV: key` map, restarts the agents that use it when idle. API: `GET/POST /api/secrets`, `PATCH /api/secrets/:key` (display name), `PUT /api/secrets/:key/value`, `DELETE /api/secrets/:key`.
+A secret has a display name (editable, a label only), a permanent lowercase `key` (a slug that never changes) and a value. Agents and profiles assign secrets to environment variables with an `ENV: key` map: `secrets: { GH_TOKEN: acme-bot-token }`. Renaming a secret's display name changes no environment variable and restarts nobody; changing its value, or an agent's `ENV: key` map, restarts the agents that use it (directly or through a kit) when idle. Kits assign secrets the same way, and a kit's secrets reach every agent that carries it. API: `GET/POST /api/secrets`, `PATCH /api/secrets/:key` (display name), `PUT /api/secrets/:key/value`, `DELETE /api/secrets/:key`.
 
 ## Agent configuration
 
@@ -136,14 +153,14 @@ workspace/        the working directory: AGENTS.md (the agent's own notes), .cla
 - **`config/` is outside the container.** Only `workspace/` is mounted into a Docker agent (bundled skills from `config/skills/<name>` are mounted read-only, one folder each). The agent can't change its persona or config; humans change it in Configure, and manage_org agents with the `write_agent_file` org tool.
 - **Factory defaults.** Model, effort, runtime, image, credential and warm window have defaults in Settings → Factory. An agent follows them unless its `agent.yaml` sets its own. Changing a default restarts the agents that inherit it, when idle.
 - **Runtime is fixed at creation.** `runtime` in `agent.yaml` is resolved when the agent is created (the pick, else the profile's, else the factory default) and no API, tool or form changes it afterwards.
-- **One restart rule.** Any change to a live agent's effective config (its files, a secret it uses, a default it follows) restarts it when it is idle, never mid-turn, on the same session, with a notice listing what changed. If a turn is cut off anyway (Restart now, a crash, shutdown), the next start resumes the session with a fixed notice: "You were restarted mid-turn; your last turn was cut off. Before repeating any action, check whether it already took effect, then continue."
+- **One restart rule.** Any change to a live agent's effective config (its files, a kit it carries, a secret it uses, a default it follows) restarts it when it is idle, never mid-turn, on the same session, with a notice listing what changed. If a turn is cut off anyway (Restart now, a crash, shutdown), the next start resumes the session with a fixed notice: "You were restarted mid-turn; your last turn was cut off. Before repeating any action, check whether it already took effect, then continue."
 
 ## Spawning
 
 An agent can spawn a fresh agent for one piece of work with `spawn_agent` (profile, optional suffix, description, brief) and end it with `terminate_agent`. The call returns at once. The spawned agent reports to its spawner, gets the brief as its first message, and its text reaches the spawner as updates. Its handle is `<profile>-<suffix>-<random>` (or `<profile>-<random>` with no suffix), where `<random>` is five random characters the server adds, so use the handle or mention the call returns; handles are never reused.
 
 - **Who can spawn.** Only persistent agents whose `agent.yaml` lists `may_spawn` (the profiles they may spawn from); it is off by default and set at creation or later in Configure. Only those agents get the two tools. Spawned agents can't spawn, can't be edited and can't be anyone's manager. A spawner with live spawned agents can't be archived until they are terminated.
-- **Inheritance.** A spawned agent never holds anything its spawner lacks. It uses its spawner's credential and gets all of its spawner's projects, regardless of its profile; it gets its profile's own secrets in full, even ones its spawner lacks (shown as a consent note when you allow a profile in `may_spawn`); its deny rules are its profile's plus its spawner's. A spawner in Docker can't spawn a local agent, an `auto` spawner can't spawn a `bypass` one, and no local agent is spawned while the local runtime is off. When a spawner's credential, projects or deny rules change, its live spawned agents restart when idle, with a notice listing what changed. `spawn_agent` returns a `note` naming whatever was not passed on. MCP servers, skills, the image and the model come from the spawned agent's own profile, copied into its `config/` at spawn.
+- **Inheritance.** A spawned agent never holds anything its spawner lacks. It uses its spawner's credential and gets all of its spawner's projects, regardless of its profile; it gets its profile's own secrets and its profile's kits' secrets in full, even ones its spawner lacks (shown as a consent note when you allow a profile in `may_spawn`); its deny rules are its profile's plus its spawner's. A spawner in Docker can't spawn a local agent, an `auto` spawner can't spawn a `bypass` one, and no local agent is spawned while the local runtime is off. When a spawner's credential, projects or deny rules change, its live spawned agents restart when idle, with a notice listing what changed. `spawn_agent` returns a `note` naming whatever was not passed on. Kits' projects are not passed on. MCP servers, skills, the image and the model come from the spawned agent's own profile, copied into its `config/` at spawn, and the agent carries the profile's kits live.
 - **TTL.** A spawned agent with no activity for 3 days (no turn ended, no process started, nothing delivered) is terminated by the factory. Only an agent with no running process and no queued wake is terminated; one waiting on a rate-limit reset is skipped. This is a fixed rule that counts wall-clock time: after the factory has been down or asleep for 3 days or more, idle spawned agents are terminated on the first sweep (every 10 minutes, and once at boot).
 - **Terminate.** The spawner, a human (**Terminate** in the UI, `POST /api/agents/<slug>/terminate`) or the TTL ends a spawned agent from any state: its process stops, its container is removed, its pending messages are rejected and its session becomes read-only. Persistent agents are archived, not terminated.
 - **Workspace grace and pinning.** A terminated agent's working directory (its files and Claude session files) is deleted 3 days after it was terminated, another fixed wall-clock rule. Its session stays readable in the UI. **Pin** on a terminated agent (`PUT /api/agents/<slug>/workspace-pin`, `DELETE` to unpin) keeps the working directory until you unpin it; unpinning after the 3 days deletes it at the next sweep.

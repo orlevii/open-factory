@@ -335,7 +335,7 @@ It's not a key in any file (§5.5), so no config write can grant it, and only a 
 
 ## 12. REST API
 
-The resource shape mirrors the tools: `/api/profiles[/:name[/files/:file]]`, `/api/kits[/:name[/files/:file]]`, `/api/agents/:ref/config` (GET returns files + hashes + the effective view with sources), `/api/secrets` (keyed by `key`; `PATCH` for the display name only; `PUT …/value` to rotate) and `/api/settings/factory` (+ defaults). `/api/templates/*` and the overlay routes are deleted.
+The resource shape mirrors the tools: `/api/profiles[/:name[/files/:file]]`, `/api/kits[/:name]` with `PUT /api/kits/:name/files { files: { [file]: { content, baseHash } } }` (one request writes every changed kit file, all or none), `/api/agents/:ref/config` (GET returns files + hashes + the effective view with sources), `/api/secrets` (keyed by `key`; `PATCH` for the display name only; `PUT …/value` to rotate) and `/api/settings/factory` (+ defaults). `/api/templates/*` and the overlay routes are deleted.
 
 ## 13. UI
 

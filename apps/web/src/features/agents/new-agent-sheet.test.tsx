@@ -363,13 +363,15 @@ test("error: a 409 on submit sets Handle taken, focuses Handle and raises no toa
   expect(getSheetState().parent).toMatchObject({ kind: "new-agent" });
 });
 
-test("a 40-character handle: the button wraps and keeps all of it", async () => {
+test("a 24-character handle: the button wraps and keeps all of it; at 40 it says Create agent (D4)", async () => {
   await open();
-  const long = "a".repeat(40);
-  await userEvent.type(handle(), long);
-  expect(create()).toHaveTextContent(`Create @${long}`);
+  const fits = "a".repeat(24);
+  await userEvent.type(handle(), fits);
+  expect(create()).toHaveTextContent(`Create @${fits}`);
   expect(create().className).toMatch(/whitespace-normal|h-auto|break/);
   expect(create().className).not.toMatch(/truncate/);
+  await userEvent.type(handle(), "a".repeat(16));
+  expect(create()).toHaveTextContent(/^Create agent$/);
 });
 
 test("error: a description over the limit uses the agent description's copy", async () => {

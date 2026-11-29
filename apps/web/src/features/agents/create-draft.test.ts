@@ -85,6 +85,11 @@ test("submitLabel names the handle once typed", () => {
   expect(submitLabel({ ...base, handle: "dev" })).toBe("Create @dev");
 });
 
+test("submitLabel names a handle of 24 characters, and falls back to Create agent at 25", () => {
+  expect(submitLabel({ ...base, handle: "a".repeat(24) })).toBe(`Create @${"a".repeat(24)}`);
+  expect(submitLabel({ ...base, handle: "a".repeat(25) })).toBe("Create agent");
+});
+
 test("moreSummary: defaults", () => {
   expect(moreSummary(base, ctx)).toBe(
     "Docker · Factory default credential · default kit · spawning off",

@@ -98,8 +98,13 @@ export function pickProfile(
   return next;
 }
 
-export const submitLabel = (d: Pick<CreateDraft, "handle">): string =>
-  d.handle.trim() === "" ? "Create agent" : `Create @${d.handle.trim()}`;
+/** The longest handle the primary names: past it the label would take more than two lines (DESIGN "Buttons"). */
+const NAMED_LABEL_MAX = 24;
+
+export function submitLabel(d: Pick<CreateDraft, "handle">): string {
+  const h = d.handle.trim();
+  return h === "" || h.length > NAMED_LABEL_MAX ? "Create agent" : `Create @${h}`;
+}
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 

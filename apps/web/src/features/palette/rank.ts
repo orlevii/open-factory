@@ -168,4 +168,6 @@ export const ACTIONS: readonly ActionItem[] = [
   { id: "theme-light", label: "Theme: Light", kind: "theme-light" },
   { id: "theme-dark", label: "Theme: Dark", kind: "theme-dark" },
   { id: "shortcuts", label: "Keyboard shortcuts", kind: "shortcuts" },
+  // The signed-in human's own account (name, password); "profile" is the agent kind, so it isn't a keyword here.
+  { id: "your-account", label: "Your account", kind: "open-sheet", sheet: "your-account" },
 ];

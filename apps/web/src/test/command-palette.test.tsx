@@ -486,3 +486,14 @@ test("on a phone, closing the palette opened from the nav drawer's Search row re
     document.body.style.pointerEvents = "";
   }
 });
+
+test("⌘K 'account' finds 'Your account', which opens the account sheet; 'profile' doesn't offer it (DR19)", async () => {
+  const { dialog, input } = await openFromInput();
+  await userEvent.type(input, "profile");
+  expect(within(dialog).queryByRole("option", { name: "Your account" })).toBeNull();
+  await userEvent.clear(input);
+  await userEvent.type(input, "account");
+  await userEvent.click(await within(dialog).findByRole("option", { name: "Your account" }));
+  await waitFor(() => expect(getSheetState().parent).toMatchObject({ kind: "your-account" }));
+  act(() => closeSheet());
+});

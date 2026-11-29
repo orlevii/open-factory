@@ -48,6 +48,14 @@ describe("describeDocChanges", () => {
     );
     expect(lines.join(" ")).not.toMatch(/key-/);
   });
+  it("treats inherited property names as absent, not present", () => {
+    const lines = describeDocChanges(
+      doc({ yaml: { secrets: {} } }),
+      doc({ yaml: { secrets: { constructor: "k" } } }),
+    );
+    expect(lines.join("\n")).toContain("added secret constructor");
+  });
+
   it("names added and removed skills and secrets", () => {
     expect(
       diff(

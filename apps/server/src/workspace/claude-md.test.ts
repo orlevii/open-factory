@@ -61,6 +61,11 @@ test("the operator rule: un-enveloped input comes from an operator, answered in 
   );
   expect(md).toContain("input typed straight into your session (no envelope) in plain text");
 });
+test("only strict env display names are listed", () => {
+  const md = buildClaudeMd({ ...input, secretNames: ["GH_TOKEN", "bad name", "lower"] });
+  expect(md).toContain("Environment variables provided to you: GH_TOKEN. Use them");
+  expect(md).not.toContain("bad name");
+});
 test("a human manager is named with how to reach them; no projects, no secrets", () => {
   const md = buildClaudeMd({
     ...input,

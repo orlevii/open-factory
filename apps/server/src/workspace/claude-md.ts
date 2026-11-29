@@ -1,3 +1,4 @@
+import { isStrictEnvDisplayName } from "@open-factory/shared";
 import { agentMentionOf } from "@open-factory/shared/mentions";
 import { inline } from "../messaging/inline.ts";
 
@@ -263,6 +264,7 @@ const NOTES_LINE =
   "Keep notes you want to carry forward in AGENTS.md in your working directory; your role above is set by your managers.";
 
 export function buildClaudeMd(i: ClaudeMdInput): string {
+  const secretNames = i.secretNames.filter(isStrictEnvDisplayName);
   const spawner = i.kind === "ephemeral" ? i.spawner : null;
   const persona = i.persona?.trim() ? i.persona.trimEnd() : null;
   const role = persona ? ' Your role and working style are under "Your role" below.' : "";
@@ -324,9 +326,9 @@ export function buildClaudeMd(i: ClaudeMdInput): string {
         ]
       : ["- No projects are granted to you."]),
     "- To change code in a project, create your own git worktree under `<repo>/.worktrees/<ref>-<branch>` instead of editing the main checkout, so you never disturb the humans' or other agents' work.",
-    ...(i.secretNames.length
+    ...(secretNames.length
       ? [
-          `- Environment variables provided to you: ${i.secretNames.join(", ")}. Use them; never print their values.`,
+          `- Environment variables provided to you: ${secretNames.join(", ")}. Use them; never print their values.`,
         ]
       : []),
   ];

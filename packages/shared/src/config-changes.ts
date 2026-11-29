@@ -58,10 +58,11 @@ function listLines(
 function namedLines(a: Rec, b: Rec, label: string): string[] {
   const out: string[] = [];
   for (const [k, v] of Object.entries(b)) {
-    if (!(k in a)) out.push(`${label} ${oneLine(k)} added`);
+    if (!Object.hasOwn(a, k)) out.push(`${label} ${oneLine(k)} added`);
     else if (canonicalJson(a[k]) !== canonicalJson(v)) out.push(`${label} ${oneLine(k)} changed`);
   }
-  for (const k of Object.keys(a)) if (!(k in b)) out.push(`${label} ${oneLine(k)} removed`);
+  for (const k of Object.keys(a))
+    if (!Object.hasOwn(b, k)) out.push(`${label} ${oneLine(k)} removed`);
   return out;
 }
 
@@ -69,11 +70,12 @@ function namedLines(a: Rec, b: Rec, label: string): string[] {
 function secretLines(a: Rec, b: Rec): string[] {
   const out: string[] = [];
   for (const [k, v] of Object.entries(b)) {
-    if (!(k in a)) out.push(`added secret ${oneLine(k)}`);
+    if (!Object.hasOwn(a, k)) out.push(`added secret ${oneLine(k)}`);
     else if (canonicalJson(a[k]) !== canonicalJson(v))
       out.push(`secret ${oneLine(k)} now uses another key`);
   }
-  for (const k of Object.keys(a)) if (!(k in b)) out.push(`removed secret ${oneLine(k)}`);
+  for (const k of Object.keys(a))
+    if (!Object.hasOwn(b, k)) out.push(`removed secret ${oneLine(k)}`);
   return out;
 }
 

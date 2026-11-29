@@ -1,0 +1,48 @@
+import { z } from "zod";
+import { CONFIG_LIMITS, envMapSchema, isRecord, strict } from "./config-base.ts";
+import { hostSkillSchema, nameSchema, secretNameSchema } from "./names.ts";
+import { templateYamlShape } from "./templates.ts";
+
+/** The files an agent's configuration lives in, under `FACTORY_HOME/agents/<ref>/` (spec §5). */
+export const AGENT_CONFIG_FILES = ["agent.yaml", "AGENTS.md", "settings.json", "mcp.json"] as const;
+export type AgentConfigFile = (typeof AGENT_CONFIG_FILES)[number];
+
+const list = <T extends z.ZodType>(item: T) => z.array(item).max(CONFIG_LIMITS.listItems);
+
+/**
+ * agent.yaml as written (snake_case, strict), transformed into AgentYaml. Not here on purpose: `manage_org`, `description`
+ * and `can_spawn` (identity and authority live in the database, ADR 0025).
+ */
+export const agentYamlSchema = strict({
+  runtime: z.enum(["docker", "local"]),
+  model: templateYamlShape.model,
+  effort: templateYamlShape.effort,
+  image: templateYamlShape.image,
+  warm_window_minutes: templateYamlShape.warm_window_minutes,
+  permission_mode: z.enum(["auto", "bypass"]).default("auto"),
+  credential: nameSchema.optional(),
+  projects: list(nameSchema).default([]),
+  may_spawn: list(nameSchema).default([]),
+  skills: list(hostSkillSchema).default([]),
+  env: envMapSchema.default({}),
+  // Today's shape (a list of names) until PR 3.
+  secrets: list(secretNameSchema).default([]),
+}).transform((y) => ({
+  runtime: y.runtime,
+  ...(y.model ? { model: y.model } : {}),
+  ...(y.effort ? { effort: y.effort } : {}),
+  ...(y.image ? { image: y.image } : {}),
+  ...(y.warm_window_minutes !== undefined ? { warmWindowMinutes: y.warm_window_minutes } : {}),
+  permissionMode: y.permission_mode,
+  ...(y.credential ? { credential: y.credential } : {}),
+  projects: y.projects,
+  maySpawn: y.may_spawn,
+  skills: y.skills,
+  env: y.env,
+  secrets: y.secrets,
+}));
+export type AgentYaml = z.output<typeof agentYamlSchema>;
+
+/** `settings.json` may not hold `env`: environment lives in agent.yaml / template.yaml `env:` (spec §7.3). */
+export const settingsEnvRefused = (settings: unknown): boolean =>
+  isRecord(settings) && Object.hasOwn(settings, "env");

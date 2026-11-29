@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { MAX_BODY_BYTES } from "./agents.ts";
-import { agentOverlaySchema } from "./config.ts";
 import { createTemplateBodySchema, templateFileSchema } from "./templates.ts";
 
 /**
@@ -29,7 +28,10 @@ export const createAgentToolSchema = z.object({
   ),
   credential: ref.describe("A credential's name"),
   projects: z.array(ref).optional().describe("Project names (default: the template's)"),
-  config: agentOverlaySchema.optional().describe("The agent's overlay on its template"),
+  config: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .describe("The agent's overlay on its template"),
 });
 
 export const updateAgentToolSchema = z
@@ -44,7 +46,8 @@ export const updateAgentToolSchema = z
       ),
     credential: ref.optional(),
     projects: z.array(ref).optional().describe("The full new list (replaces the old one)"),
-    config: agentOverlaySchema
+    config: z
+      .record(z.string(), z.unknown())
       .optional()
       .describe("The whole new overlay (replaces the old one); needs base_hash"),
     base_hash: z

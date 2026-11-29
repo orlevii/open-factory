@@ -1,4 +1,5 @@
 export * from "./actor.ts";
+export * from "./agent-config.ts";
 export * from "./agent-policy.ts";
 export * from "./agents.ts";
 export * from "./api-fetch.ts";
@@ -8,6 +9,7 @@ export * from "./claude-builtins.ts";
 export * from "./claude-sign-in.ts";
 export * from "./commands.ts";
 export * from "./config.ts";
+export * from "./config-base.ts";
 export * from "./config-changes.ts";
 export * from "./config-merge.ts";
 export * from "./cron.ts";

@@ -5,11 +5,11 @@ import {
   isRefusedEnv,
   touchesLocalRuntime,
 } from "./agent-policy.ts";
-import type { AgentOverlay, ConfigDoc } from "./config.ts";
+import type { ConfigDoc } from "./config.ts";
 import { RESERVED_SETTINGS_KEYS } from "./settings-keys.ts";
 
 const base: ConfigDoc = {
-  template: { name: "dev", display_name: "Dev", model: "sonnet" },
+  yaml: { name: "dev", display_name: "Dev", model: "sonnet" },
   settings: {
     includeCoAuthoredBy: true,
     permissions: { deny: ["Bash(rm:*)"], ask: ["Bash(git push:*)"] },
@@ -23,11 +23,7 @@ const frozen = { runtime: "docker", image: null, permission_mode: "auto" };
 
 type Over = Partial<AgentPolicyInput>;
 
-const issues = (
-  after: ConfigDoc | AgentOverlay,
-  over: Over = {},
-  before: ConfigDoc | AgentOverlay = base,
-) =>
+const issues = (after: ConfigDoc, over: Over = {}, before: ConfigDoc = base) =>
   agentPolicyIssues({
     target: "template",
     before,
@@ -48,7 +44,7 @@ const settingsOf = (d: ConfigDoc) =>
 
 describe("rule 1: everything off the allowlist is byte-equal", () => {
   test("an edit that leaves a human's other keys alone passes", () =>
-    expect(messages(edited((d) => (d.template.model = "opus")))).toEqual([]));
+    expect(messages(edited((d) => (d.yaml.model = "opus")))).toEqual([]));
 
   test("changing a human-set key is refused with its path", () => {
     const got = issues(edited((d) => (d.settings.includeCoAuthoredBy = false)));
@@ -77,7 +73,7 @@ describe("rule 1: everything off the allowlist is byte-equal", () => {
     ]));
 
   test("the derived local_skill_names key is not judged", () =>
-    expect(messages(edited((d) => (d.template.local_skill_names = ["a"])))).toEqual([]));
+    expect(messages(edited((d) => (d.yaml.local_skill_names = ["a"])))).toEqual([]));
 
   test.each(["constructor", "toString", "valueOf", "hasOwnProperty"])(
     "an added %s key is not read as an inherited property",
@@ -100,12 +96,12 @@ describe("rule 1: everything off the allowlist is byte-equal", () => {
     expect(
       messages(
         {
-          template: {},
+          yaml: {},
           settings: { permissions: { deny: ["Bash(x:*)"] } },
           mcp: { mcpServers: {} },
         },
         { frozen: undefined },
-        { template: {}, settings: {}, mcp: { mcpServers: {} } },
+        { yaml: {}, settings: {}, mcp: { mcpServers: {} } },
       ),
     ).toEqual([]));
 });
@@ -142,16 +138,19 @@ describe("rule 2: restrictions are add-only", () => {
   );
 
   test("an overlay's deny and ask lists are add-only too", () => {
-    const run = (after: AgentOverlay, before: AgentOverlay) =>
-      messages(after, { target: "overlay", frozen: undefined }, before);
-    const was: AgentOverlay = { settings: { permissions: { deny: ["a", "b"], ask: ["c"] } } };
-    expect(run({ settings: { permissions: { deny: ["a", "b", "z"], ask: ["c"] } } }, was)).toEqual(
-      [],
-    );
-    expect(run({ settings: { permissions: { deny: ["a"], ask: ["c"] } } }, was)).toEqual([
+    const mk = (settings: ConfigDoc["settings"]): ConfigDoc => ({
+      yaml: {},
+      settings,
+      mcp: { mcpServers: {} },
+    });
+    const run = (after: ConfigDoc["settings"], before: ConfigDoc) =>
+      messages(mk(after), { target: "overlay", frozen: undefined }, before);
+    const was = mk({ permissions: { deny: ["a", "b"], ask: ["c"] } });
+    expect(run({ permissions: { deny: ["a", "b", "z"], ask: ["c"] } }, was)).toEqual([]);
+    expect(run({ permissions: { deny: ["a"], ask: ["c"] } }, was)).toEqual([
       "Deny rules can only be removed by a human.",
     ]);
-    expect(run({ settings: { permissions: { deny: ["a", "b"], ask: [] } } }, was)).toEqual([
+    expect(run({ permissions: { deny: ["a", "b"], ask: [] } }, was)).toEqual([
       "Ask rules can only be removed by a human.",
     ]);
   });
@@ -177,7 +176,7 @@ describe("rule 3: frozen boundary fields", () => {
     ["image", { image: "x" }],
     ["permission_mode", { permission_mode: "bypass" }],
   ])("changing %s is refused with its name", (field, change) =>
-    expect(messages(edited((d) => Object.assign(d.template, change)))).toEqual([
+    expect(messages(edited((d) => Object.assign(d.yaml, change)))).toEqual([
       `${field} can only be changed by a human.`,
     ]),
   );
@@ -185,14 +184,14 @@ describe("rule 3: frozen boundary fields", () => {
   test("restating the frozen values, or leaving the defaults implicit, passes", () =>
     expect(
       messages(
-        edited((d) => Object.assign(d.template, { runtime: "docker", permission_mode: "auto" })),
+        edited((d) => Object.assign(d.yaml, { runtime: "docker", permission_mode: "auto" })),
       ),
     ).toEqual([]));
 
   test("a frozen field is held byte-equal when the caller gives no frozen values", () =>
     expect(
       messages(
-        edited((d) => (d.template.runtime = "local")),
+        edited((d) => (d.yaml.runtime = "local")),
         { frozen: undefined },
       ),
     ).toEqual(["template.runtime can only be changed by a human."]));
@@ -210,7 +209,7 @@ describe("rule 4: env names and references", () => {
   ])("%s is refused in settings.env, template secrets and an MCP server's env", (name) => {
     const want = [`${name} can only be set by a human.`];
     expect(messages(edited((d) => (d.settings.env = { [name]: "x" })))).toEqual(want);
-    expect(messages(edited((d) => (d.template.secrets = [name])))).toEqual(want);
+    expect(messages(edited((d) => (d.yaml.secrets = [name])))).toEqual(want);
     expect(
       messages(edited((d) => (d.mcp.mcpServers.gh = { command: "x", env: { [name]: "x" } }))),
     ).toEqual(want);
@@ -221,7 +220,7 @@ describe("rule 4: env names and references", () => {
       messages(
         edited((d) => {
           d.settings.env = { LOG_LEVEL: "debug" };
-          d.template.secrets = ["LOG_LEVEL"];
+          d.yaml.secrets = ["LOG_LEVEL"];
           d.mcp.mcpServers.gh = { command: "x", env: { LOG_LEVEL: "1" } };
         }),
       ),
@@ -244,9 +243,13 @@ describe("rule 4: env names and references", () => {
   test("an overlay's env and secrets are judged the same way", () =>
     expect(
       messages(
-        { settings: { env: { NODE_OPTIONS: "x" } }, template: { secrets: ["PATH"] } },
+        {
+          settings: { env: { NODE_OPTIONS: "x" } },
+          yaml: { secrets: ["PATH"] },
+          mcp: { mcpServers: {} },
+        },
         { target: "overlay", frozen: undefined },
-        {},
+        { yaml: {}, settings: {}, mcp: { mcpServers: {} } },
       ),
     ).toEqual(["PATH can only be set by a human.", "NODE_OPTIONS can only be set by a human."]));
 
@@ -295,7 +298,7 @@ describe("rule 4: env names and references", () => {
   test("a reference inside an unchanged server a human wrote is left alone", () => {
     const human = edited((d) => (d.mcp.mcpServers.old = { command: "${PATH}/x" }));
     const after = clone(human);
-    after.template.model = "opus";
+    after.yaml.model = "opus";
     expect(messages(after, {}, human)).toEqual([]);
   });
 

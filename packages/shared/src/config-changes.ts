@@ -118,8 +118,8 @@ function skillLines(a: Record<string, string>, b: Record<string, string>): strin
  */
 export function describeDocChanges(a: ConfigDoc, b: ConfigDoc): string[] {
   const out: string[] = [];
-  const ta = rec(a.template);
-  const tb = rec(b.template);
+  const ta = rec(a.yaml);
+  const tb = rec(b.yaml);
 
   for (const [key, label, unit = ""] of SCALARS)
     if (canonicalJson(ta[key]) !== canonicalJson(tb[key]))
@@ -129,7 +129,6 @@ export function describeDocChanges(a: ConfigDoc, b: ConfigDoc): string[] {
 
   out.push(...listLines(ta.skills, tb.skills, "skill"));
   out.push(...listLines(ta.secrets, tb.secrets, "secret"));
-  out.push(...listLines(ta.can_spawn, tb.can_spawn, "can spawn", { prefix: true }));
   out.push(...listLines(ta.local_skill_names, tb.local_skill_names, "template skill"));
 
   const sa = rec(a.settings);

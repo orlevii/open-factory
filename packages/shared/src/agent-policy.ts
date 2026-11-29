@@ -1,5 +1,5 @@
-import type { AgentOverlay, ConfigDoc } from "./config.ts";
-import { CONFIG_MSG, isFactoryEnvName } from "./config.ts";
+import type { ConfigDoc } from "./config.ts";
+import { CONFIG_MSG, isFactoryEnvName } from "./config-base.ts";
 import { canonicalJson, yamlPart } from "./config-merge.ts";
 import type { TemplateFile, TemplateIssue } from "./templates.ts";
 
@@ -135,20 +135,19 @@ export const LOCAL_RUNTIME_REFUSAL =
   "Local-runtime agents and templates can only be changed by a human.";
 
 export type AgentPolicyInput = {
-  before: ConfigDoc | AgentOverlay;
-  after: ConfigDoc | AgentOverlay;
+  before: ConfigDoc;
+  after: ConfigDoc;
   frozen?: { runtime: string; image: string | null; permission_mode: string };
   target: "template" | "overlay";
 };
 
 type Parts = { template: Rec; settings: Rec; servers: Rec; mcp: Rec };
 
-const partsOf = (x: ConfigDoc | AgentOverlay): Parts => {
-  const r = x as { template?: Rec; settings?: Rec; mcp?: Rec };
-  const mcp = r.mcp ?? {};
+const partsOf = (x: ConfigDoc): Parts => {
+  const mcp: Rec = x.mcp;
   return {
-    template: r.template ?? {},
-    settings: r.settings ?? {},
+    template: x.yaml,
+    settings: x.settings,
     mcp,
     servers: isRec(mcp.mcpServers) ? mcp.mcpServers : {},
   };

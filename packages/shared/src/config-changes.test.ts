@@ -9,7 +9,7 @@ const doc = (
     mcp?: Record<string, unknown>;
   } = {},
 ): ConfigDoc => ({
-  template: p.template ?? {},
+  yaml: p.template ?? {},
   settings: p.settings ?? {},
   mcp: { mcpServers: p.mcp ?? {} },
 });
@@ -45,13 +45,10 @@ describe("describeDocChanges", () => {
     ).toEqual(["added skill release", "removed secret GH_TOKEN", "removed skill tdd"]);
   });
 
-  it("shows can spawn and template skill changes", () => {
+  it("shows template skill changes", () => {
     expect(
-      diff(
-        { template: { can_spawn: ["rev"], local_skill_names: ["a"] } },
-        { template: { can_spawn: ["rev", "x"], local_skill_names: ["b"] } },
-      ),
-    ).toEqual(["added template skill b", "can spawn: added x", "removed template skill a"]);
+      diff({ template: { local_skill_names: ["a"] } }, { template: { local_skill_names: ["b"] } }),
+    ).toEqual(["added template skill b", "removed template skill a"]);
   });
 
   it("shows permission rules in backticks and trust notes without a value", () => {

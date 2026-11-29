@@ -72,6 +72,7 @@ beforeEach(async () => {
     projects: ["app"],
     maySpawn: [],
     skills: ["grilling"],
+    kits: [],
     env: {},
     secrets: {},
     image: "img",

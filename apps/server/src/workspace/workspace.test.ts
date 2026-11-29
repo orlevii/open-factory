@@ -50,6 +50,7 @@ function setup(fakeEnv: Record<string, string> = {}) {
     projects: ["app"],
     maySpawn: [],
     skills: ["grilling"],
+    kits: [],
     env: {},
     secrets: {},
     image: "img",

@@ -19,6 +19,7 @@ export * from "./handle.ts";
 export * from "./host.ts";
 export * from "./inbox.ts";
 export * from "./keys.ts";
+export * from "./kits.ts";
 export * from "./library.ts";
 export * from "./messages.ts";
 export * from "./messaging.ts";

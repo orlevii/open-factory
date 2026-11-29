@@ -20,6 +20,7 @@ test("defaults: display name is the folder name, runtime unset", () => {
     description: "Reviews UI.",
     permissionMode: "auto",
     skills: [],
+    kits: [],
     secrets: {},
     env: {},
   });
@@ -45,7 +46,6 @@ test.each([
   "projects",
   "may_spawn",
   "manage_org",
-  "kits",
 ])("%s is an unknown field, and its key stays out of the message", (key) => {
   const r = parseProfileYaml("x1", { description: "d", [key]: "v" });
   expect(r.success).toBe(false);

@@ -9,7 +9,7 @@ beforeEach(() => {
   fakeMatchMedia.install(false);
 });
 
-const NAME = "a-40-character-template-name-xxxxxxxxxxxx";
+const NAME = "a-40-character-profile-name-xxxxxxxxxxxxx";
 const META = "dev-001-0123456789abcdef";
 
 function setup(titleFromData: boolean) {

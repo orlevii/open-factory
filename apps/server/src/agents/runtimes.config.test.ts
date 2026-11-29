@@ -44,7 +44,7 @@ async function agent(o: { docker?: boolean } = {}) {
 /** A world: runtimes over a fake driver; every start's `extra` is recorded, and each agent starts with its own config. */
 function world(
   o: {
-    /** The image each Docker agent's config resolves to at load; a throw is a template invalid at load. */
+    /** The image each Docker agent's config resolves to at load; a throw is a config invalid at load. */
     imageAtLoad?: (agentId: string) => string;
   } = {},
 ) {
@@ -226,7 +226,7 @@ test("restartChanges: the runtime's while pending; empty for an agent with no ru
   expect((await w.runtimes.liveFields(id, { status: "hibernated" })).restartChanges).toEqual([]);
 });
 
-test("refOf reads nextImage: set at load, refreshed by setNextImage, undefined for a template invalid at load", async () => {
+test("refOf reads nextImage: set at load, refreshed by setNextImage, undefined for a config invalid at load", async () => {
   let broken = "";
   const w = world({
     imageAtLoad: (id) => {

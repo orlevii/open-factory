@@ -11,7 +11,7 @@ import {
 
 const absent = { content: null, hash: null };
 
-test("config queries are keyed per agent and template and never served stale", () => {
+test("config queries are keyed per agent and profile and never served stale", () => {
   expect(agentConfigQueryOptions(refFor("ana")).queryKey).toEqual(["agent-config", refFor("ana")]);
   expect(profileConfigQueryOptions("dev").queryKey).toEqual(["profile-config", "dev"]);
   expect(agentConfigQueryOptions(refFor("ana")).staleTime).toBe(0);

@@ -153,7 +153,7 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
   if (i.target === "agent" && afterRuntime === "local" && yaml.permission_mode === "bypass")
     issue(yamlFile, FIELD_MSG.bypassNeedsDocker, "permission_mode");
   // A human switching an existing agent to local: only while the factory allows local (a create is judged by its own
-  // path, which exempts a template that itself names local).
+  // path, which exempts a profile that itself names local).
   const existing = i.target === "agent" && (i.beforeRuntime !== undefined || i.before !== null);
   if (
     i.actor.kind === "human" &&

@@ -54,7 +54,6 @@ const row = (handle: string, name: string, unread: number) => ({
     ref: refFor(handle),
     handle: handle,
     displayName: name,
-    template: handle,
     avatarVersion: null,
     color: null,
     kind: "persistent",

@@ -92,7 +92,7 @@ export function NotFound() {
   );
 }
 
-/** A named thing that doesn't exist (an unknown template, agent): says so and offers the way back. */
+/** A named thing that doesn't exist (an unknown profile, agent): says so and offers the way back. */
 export function ResourceNotFound({
   title,
   backTo,

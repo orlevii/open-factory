@@ -14,7 +14,7 @@ import type { Diag, Lang } from "./code-editor-setup";
 import { CodeTextarea } from "./code-textarea";
 
 /**
- * The one way a page shows a code editor (the template editor's files, the Configuration page's Raw JSON): CodeMirror
+ * The one way a page shows a code editor (the profile editor's files, the Configuration page's Raw JSON): CodeMirror
  * in its own lazily loaded chunk, a textarea with the editor's text position until it arrives, and the same textarea
  * for good if the chunk can't load. Nothing here imports `code-editor.tsx` statically, so a page that uses this module
  * keeps CodeMirror out of its own chunk.

@@ -29,7 +29,7 @@ export type ParsedConfig =
   | { yaml: AgentYaml; doc: ConfigDoc; persona: string | null }
   | { issues: ProfileIssue[] };
 
-/** The agent's avatar, copied from its template at creation (spec §5.1). */
+/** The agent's avatar, copied from its profile at creation (spec §5.1). */
 const AVATAR_FILE = "avatar.svg";
 
 export const CONFIG_STALE =

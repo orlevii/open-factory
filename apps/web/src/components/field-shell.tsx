@@ -16,7 +16,7 @@ type Props = {
   /** A control at the end of the label row (a ghost "Add credential"); single-input fields only. */
   action?: ReactNode;
   /**
-   * A control at the end of a group's legend row (template mode's "Add skill"). Takes the same wiring as `children`;
+   * A control at the end of a group's legend row (profile mode's "Add skill"). Takes the same wiring as `children`;
    * the group is still named by the label alone.
    */
   legendAction?: (a: { id: string; describedBy?: string; invalid: boolean }) => ReactNode;

@@ -246,9 +246,9 @@ test("force: true restarts the report with its background work stopped, and the 
   expect(delivered(next).at(-1)).toEqual(["@lead", "Rerun the tests."]);
 });
 
-test("a resolver failure (a broken template) still restarts the report and records the restart", async () => {
+test("a resolver failure (a broken config) still restarts the report and records the restart", async () => {
   const p = await runningMidTurn("dev");
-  vi.spyOn(h.app.resolver, "effective").mockRejectedValueOnce(new Error("template is broken"));
+  vi.spyOn(h.app.resolver, "effective").mockRejectedValueOnce(new Error("config is broken"));
   expect(await call("lead", { target: "dev" })).toMatchObject({
     json: { target: expect.stringMatching(/^<@[0-9a-z]{8}\|dev>$/), status: "restarting" },
   });

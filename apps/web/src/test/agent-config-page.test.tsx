@@ -258,13 +258,13 @@ test("no status, no What changed", async () => {
   expect(screen.queryByRole("button", { name: CONFIG_PAGE_COPY.whatChanged })).toBeNull();
 });
 
-test("a template's config_changed frame refetches the open page and doesn't break it", async () => {
+test("the agent's config_changed frame refetches the open page and doesn't break it", async () => {
   await open();
   const gets = () =>
     api.calls.filter((c) => c.method === "GET" && c.url.endsWith("/config")).length;
   const before = gets();
   config = cfg({ status: "next_start" });
-  act(() => ws.onMessage?.({ type: "config_changed", template: "designer" }));
+  act(() => ws.onMessage?.({ type: "config_changed", agent: refFor("ana") }));
   await waitFor(() => expect(gets()).toBeGreaterThan(before));
   expect(await screen.findByRole("button", { name: CONFIG_PAGE_COPY.restart })).toBeInTheDocument();
   expect(screen.getByRole("heading", { level: 2, name: "Run settings" })).toBeInTheDocument();

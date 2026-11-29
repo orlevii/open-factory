@@ -64,7 +64,7 @@ test("one This agent group: env literals and secret names from agent.yaml, count
   expect(within(s).getByRole("textbox", { name: "Value of LOG_LEVEL" })).toHaveValue("debug");
   expect(within(s).getByText("GH_TOKEN")).toBeInTheDocument();
   expect(within(s).queryByText("FROM_SETTINGS")).toBeNull();
-  expect(within(s).queryByText(/From template/)).toBeNull();
+  expect(within(s).queryByText(/From profile/)).toBeNull();
 });
 
 test.each([

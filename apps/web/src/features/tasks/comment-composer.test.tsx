@@ -116,7 +116,7 @@ test("a picked mention shows as @handle and is posted as <@ref>; a typed @name t
     handle,
     name,
     state,
-    avatar: kind === "agent" ? { template: "t", avatarVersion: null, color: null } : null,
+    avatar: kind === "agent" ? { avatarVersion: null, color: null } : null,
   });
   const list = [
     principal("dev", "agent", "Dev"),

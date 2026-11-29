@@ -207,7 +207,7 @@ describe("rule 4: env names and references", () => {
     "NODE_OPTIONS",
     "PATH",
     "OPEN_FACTORY_AGENT_TOKEN",
-  ])("%s is refused in yaml env, template secrets and an MCP server's env", (name) => {
+  ])("%s is refused in yaml env, yaml secrets and an MCP server's env", (name) => {
     const want = [`${name} can only be set by a human.`];
     expect(messages(edited((d) => (d.yaml.env = { [name]: "x" })))).toEqual(want);
     expect(messages(edited((d) => (d.yaml.secrets = [name])))).toEqual(want);

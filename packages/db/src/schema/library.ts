@@ -4,7 +4,7 @@ import { principals } from "./principals.ts";
 
 /**
  * I5 spec §5.1. One row per registered skill source (a host folder or a GitHub subpath). Host skills and
- * template-local skills are discovered live and never stored. `state` is "adding" while a GitHub add
+ * profile-bundled skills are discovered live and never stored. `state` is "adding" while a GitHub add
  * re-fetches (§10.4); boot finishes or removes it. `deletedAt` is the soft delete behind Undo (§9.4).
  */
 export const skillSources = pgTable(

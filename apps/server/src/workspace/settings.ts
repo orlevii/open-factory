@@ -15,7 +15,7 @@ export interface SettingsInput {
   grantedPaths: string[];
   /** The exact agent MCP URL this agent reaches (spec §10.4). */
   mcpUrl: string;
-  /** Deny rules inherited from the spawner (spec §6); appended after the template's own. */
+  /** Deny rules inherited from the spawner (spec §6); appended after the agent's own. */
   inherited?: DenyRules;
 }
 

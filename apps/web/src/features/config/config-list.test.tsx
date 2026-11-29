@@ -54,7 +54,7 @@ test("the empty slot stands in for no rows", () => {
     <ConfigList
       name="spawn"
       label="May spawn"
-      noun="template"
+      noun="profile"
       own={[]}
       empty={<p>Off</p>}
       onAdd={() => {}}

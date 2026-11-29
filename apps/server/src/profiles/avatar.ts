@@ -2,7 +2,7 @@ import { constants } from "node:fs";
 import { type FileHandle, lstat, open, realpath } from "node:fs/promises";
 import path from "node:path";
 
-/** U2 §15.3: a template's `avatar.svg` larger than this is treated as absent. */
+/** U2 §15.3: a profile's `avatar.svg` larger than this is treated as absent. */
 export const MAX_AVATAR_BYTES = 256 * 1024;
 const AVATAR_FILE = "avatar.svg";
 
@@ -14,12 +14,12 @@ type Opened =
 const ABSENT: Opened = { kind: "absent" };
 
 /**
- * Opens `<dir>/avatar.svg` only when it is a regular file inside `dir` (U2 §15.3). Template folders can be written by
+ * Opens `<dir>/avatar.svg` only when it is a regular file inside `dir` (U2 §15.3). Profile folders can be written by
  * unsandboxed agents, so a link could expose any file: the path must `lstat` as a regular file that is not a symbolic
  * link, its realpath must sit inside the folder's realpath, and it is opened with `O_NOFOLLOW` and `fstat`ed on the
  * handle (regular, the same inode `lstat` saw, ≤ MAX_AVATAR_BYTES), so the file can't be swapped between the checks
  * and the read. A file with more than one hard link is rejected too, and so is a folder whose realpath is outside the
- * templates `root`. Any failure counts as absent. The caller closes the handle.
+ * profiles `root`. Any failure counts as absent. The caller closes the handle.
  */
 async function openAvatar(dir: string, root?: string): Promise<Opened> {
   const file = path.join(dir, AVATAR_FILE);
@@ -29,7 +29,7 @@ async function openAvatar(dir: string, root?: string): Promise<Opened> {
     if (!l.isFile() || l.isSymbolicLink()) return ABSENT;
     const [realDir, realFile] = await Promise.all([realpath(dir), realpath(file)]);
     if (!realFile.startsWith(realDir + path.sep)) return ABSENT;
-    // The folder itself may be a link: with a templates root, its realpath must sit inside the root's realpath.
+    // The folder itself may be a link: with a profiles root, its realpath must sit inside the root's realpath.
     if (root !== undefined && !realDir.startsWith((await realpath(root)) + path.sep)) return ABSENT;
     handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
     const st = await handle.stat();
@@ -49,7 +49,7 @@ async function openAvatar(dir: string, root?: string): Promise<Opened> {
   }
 }
 
-/** `"<mtimeMs>-<size>"` of the template's avatar, or null when it is absent (any check failing) or too large. */
+/** `"<mtimeMs>-<size>"` of the profile's avatar, or null when it is absent (any check failing) or too large. */
 export async function avatarStat(
   dir: string,
   root?: string,

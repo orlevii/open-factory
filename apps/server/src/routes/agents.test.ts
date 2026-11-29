@@ -979,7 +979,7 @@ describe("U3 §13.3: stored commands and GET /api/agents/:ref/commands", () => {
   let cookie: string;
   beforeAll(async () => {
     s = await makeTestApp({ harnessDriver: drv });
-    // A template skill is a host skill folder, which a start links into the workdir.
+    // A Library skill is a host skill folder, which a start links into the workdir.
     const skill = path.join(s.hostSkillsDir, "research");
     mkdirSync(skill, { recursive: true });
     writeFileSync(path.join(skill, "SKILL.md"), "---\nname: research\ndescription: x\n---\n");
@@ -1017,10 +1017,10 @@ describe("U3 §13.3: stored commands and GET /api/agents/:ref/commands", () => {
     expect(res.json().error.code).toBe("agent_not_found");
   });
 
-  test("before the first start: the template's skills, source template", async () => {
+  test("before the first start: the agent's skills, source profile", async () => {
     const res = await get();
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toMatchObject({ source: "template", at: null, stale: false });
+    expect(res.json()).toMatchObject({ source: "profile", at: null, stale: false });
     const commands = res.json().commands as { name: string; denied?: string }[];
     expect(commands.map((c) => c.name)).toContain("context");
     expect(commands.find((c) => c.name === "research")).toEqual({

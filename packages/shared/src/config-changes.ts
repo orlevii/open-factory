@@ -73,7 +73,7 @@ const AUTO_LISTS = ["environment", "soft_deny", "hard_deny"] as const;
 
 /** What the Library resolved a config's skills to (spec §8.1): name → ref. */
 export interface Library {
-  /** name → "host" | "folder" | "template" | "github:<sha>" | "missing" */
+  /** name → "host" | "folder" | "github:<sha>" | "missing" */
   skills: Record<string, string>;
 }
 
@@ -90,7 +90,6 @@ const short = (sha: string): string => sha.slice(0, 7);
 const SOURCE_LABEL: Record<string, string> = {
   host: "the host",
   folder: "a folder",
-  template: "the template",
   github: "GitHub",
 };
 const kindOfRef = (ref: string): string => ref.split(":", 1)[0] ?? ref;
@@ -128,14 +127,12 @@ export function describeDocChanges(a: ConfigDoc, b: ConfigDoc): string[] {
   for (const [key, label, unit = ""] of SCALARS)
     if (canonicalJson(ta[key]) !== canonicalJson(tb[key]))
       out.push(`${label}: ${shown(ta[key])} → ${shown(tb[key])}${unit}`);
-  const skillsOn = (t: Rec) => t.local_skills !== false;
-  if (skillsOn(ta) !== skillsOn(tb)) out.push(`template skills ${skillsOn(tb) ? "on" : "off"}`);
 
   out.push(...listLines(ta.skills, tb.skills, "skill"));
   out.push(...listLines(ta.secrets, tb.secrets, "secret"));
   out.push(...listLines(ta.projects, tb.projects, "project"));
   out.push(...listLines(ta.may_spawn, tb.may_spawn, "may spawn", { prefix: true }));
-  out.push(...listLines(ta.local_skill_names, tb.local_skill_names, "template skill"));
+  out.push(...listLines(ta.local_skill_names, tb.local_skill_names, "bundled skill"));
 
   const sa = rec(a.settings);
   const sb = rec(b.settings);
@@ -195,14 +192,13 @@ const KINDS: readonly Kind[] = [
   { test: /^(added|removed) secret /, label: "secret", plural: "secrets" },
   { test: /^(added|removed) (allow|deny) rule/, label: "rule", plural: "rules" },
   { test: /^(added|removed) trust note/, label: "trust note", plural: "trust notes" },
-  { test: /^(added|removed) template skill /, label: "template skill", plural: "template skills" },
+  { test: /^(added|removed) bundled skill /, label: "bundled skill", plural: "bundled skills" },
   { test: /^(added|removed) project /, label: "project", plural: "projects" },
   { test: /^may spawn: /, label: "may spawn" },
   { test: /^persona changed$/, label: "persona" },
   { test: /^env /, label: "env var", plural: "env vars" },
   { test: /^MCP server /, label: "MCP server", plural: "MCP servers" },
   { test: /^settings key /, label: "settings key", plural: "settings keys" },
-  { test: /^template skills (on|off)$/, label: "template skills" },
 ];
 
 const kindOf = (line: string): string =>

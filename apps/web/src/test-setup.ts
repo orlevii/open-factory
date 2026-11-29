@@ -45,7 +45,7 @@ if (!window.ResizeObserver) {
   };
 }
 
-// jsdom does not implement scrollIntoView; the settings hash handling and the template editor call it.
+// jsdom does not implement scrollIntoView; the settings hash handling and the profile editor call it.
 if (!Element.prototype.scrollIntoView) {
   Element.prototype.scrollIntoView = () => {};
 }

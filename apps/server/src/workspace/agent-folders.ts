@@ -184,7 +184,7 @@ async function checkMarkdownTree(
 /**
  * Agent-written skills, subagents and commands (R12). Skill and subagent frontmatter can declare `hooks`, and subagents
  * `mcpServers`. Entries of `.claude/skills/` the factory linked (`factoryLinks`, the names it just linked) may declare
- * hooks: they are human-registered and shown under "Runs code". Template `files/` can't write under `.claude`, so
+ * hooks: they are human-registered and shown under "Runs code". Profile `files/` can't write under `.claude`, so
  * everything else there is agent-written.
  */
 export async function checkAgentFrontmatter(

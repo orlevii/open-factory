@@ -103,7 +103,7 @@ describe("I1 §5.1: raw session input", () => {
     expect(rawWrites()).toHaveLength(before);
   });
 
-  test("denial ignores case, and a template skill named like a denied command is denied", async () => {
+  test("denial ignores case, and a skill named like a denied command is denied", async () => {
     const before = rawWrites().length;
     for (const t of ["/CLEAR", "/Reset now", "/QUIT"]) {
       const res = await input(t);

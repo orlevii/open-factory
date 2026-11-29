@@ -16,7 +16,7 @@ import {
   type OrgEntry,
   type OrgHuman,
 } from "./claude-md.ts";
-import { templateTargets, writeTargets } from "./files.ts";
+import { profileTargets, writeTargets } from "./files.ts";
 import { linkProjects, linkSkills, resolveBundledSkills, resolveSkills } from "./links.ts";
 import type { KeyedMutex } from "./lock.ts";
 import { buildMcpJson } from "./mcp.ts";
@@ -139,7 +139,7 @@ export class Workspace {
     const persona = path.join(profile.dir, "AGENTS.md");
     await writeTargets(
       workdir,
-      (await templateTargets(profile.dir)).filter((t) => t.from !== persona),
+      (await profileTargets(profile.dir)).filter((t) => t.from !== persona),
     );
     await safe.writeFile("AGENTS.md", "");
     await safe.mkdirp(path.relative(workdir, configDir));

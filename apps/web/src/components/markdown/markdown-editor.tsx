@@ -26,7 +26,7 @@ export function MarkdownEditor(props: {
   variant?: "default" | "detail";
   /** A shorter starting height (it still resizes), for a composer that shares a pane. */
   compact?: boolean;
-  /** Replaces the Write textarea (the template editor's CodeMirror); without it, the textarea. */
+  /** Replaces the Write textarea (the profile editor's CodeMirror); without it, the textarea. */
   writeSurface?: (p: {
     value: string;
     onChange(v: string): void;

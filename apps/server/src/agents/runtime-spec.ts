@@ -66,7 +66,7 @@ export function buildAgentEnv(
   }
   // Last, so no secret can override it. Never log it.
   env.OPEN_FACTORY_AGENT_TOKEN = extra.agentToken;
-  // The list in shared is what agent configs and templates may never set; it must name everything set here.
+  // The list in shared is what agent configs and profiles may never set; it must name everything set here.
   for (const k of Object.keys(env))
     if (
       !(k in extra.secrets) &&

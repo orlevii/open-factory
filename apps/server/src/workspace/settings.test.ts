@@ -9,7 +9,7 @@ const base = {
   mcpUrl: "http://127.0.0.1:3001/mcp",
 };
 
-test("rebuild: the template's hooks and permissions are kept, and the factory's own are merged in", () => {
+test("rebuild: the agent's hooks and permissions are kept, and the factory's own are merged in", () => {
   const s = buildSettings({
     ...base,
     tpl: {
@@ -85,7 +85,7 @@ test("settings deny the built-in SendMessage and ListAgents and trust the exact 
   );
 });
 
-test("inherited deny rules append after the template's, $defaults first, de-duplicated", () => {
+test("inherited deny rules append after the agent's, $defaults first, de-duplicated", () => {
   const s = buildSettings({
     ...base,
     tpl: { permissions: { deny: ["A"] }, autoMode: { hard_deny: ["h1"] } },

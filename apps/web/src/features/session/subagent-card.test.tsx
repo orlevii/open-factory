@@ -93,7 +93,7 @@ test("running: one live line from progress, counters first, updated at most twic
       type: "tool_call",
       toolUseId: "r1",
       name: "Read",
-      input: { file_path: "/w/templates/purchase.md" },
+      input: { file_path: "/w/docs/purchase.md" },
     }),
   ];
   const rows = rowsOf(events);

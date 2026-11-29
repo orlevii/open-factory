@@ -191,7 +191,7 @@ test("a Docker prepare mounts agents/<ref>/workspace writable and never agents/<
   ]);
 });
 
-test("prepare drops agent-added settings keys and re-asserts template rules", async () => {
+test("prepare drops agent-added settings keys and re-asserts the agent's rules", async () => {
   const { ws, tpl, seed, prep } = setup();
   await ws.seedWorkspace("lead", tpl, seed);
   await ws.prepare(prep);

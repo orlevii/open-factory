@@ -38,7 +38,7 @@ const library = {
 };
 
 const YAML = "runtime: docker\ncredential: work\n";
-/** The factory default runtime the policy resolves a runtime-less template to. */
+/** The factory default runtime the policy resolves a runtime-less config to. */
 let factoryDefault: "docker" | "local" = "docker";
 /** The factory's local-runtime gate (`FACTORY_ALLOW_LOCAL_RUNTIME`). */
 let localAllowed = true;

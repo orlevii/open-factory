@@ -17,7 +17,7 @@ const spikeList = (): Command[] => {
 };
 const byName = (cs: Command[], n: string) => cs.find((c) => c.name === n);
 
-test("nothing stored: the built-ins and the template's skills", () => {
+test("nothing stored: the built-ins and the agent's skills", () => {
   const list = commandList(undefined, ["research"]);
   expect(byName(list, "context")).toMatchObject({ builtin: true });
   expect(byName(list, "context")?.denied).toBeUndefined();
@@ -63,8 +63,8 @@ test("a stored `denied` is never trusted; malformed entries are dropped", () => 
   expect(list).toEqual([{ name: "ok", description: "", argumentHint: "" }]);
 });
 
-test("the response: template before a first start, session after, stale when the template grew", () => {
-  expect(commandsResponse(undefined, []).source).toBe("template");
+test("the response: profile before a first start, session after, stale when the skills grew", () => {
+  expect(commandsResponse(undefined, []).source).toBe("profile");
   const r = commandsResponse({ commands: spikeList(), at: new Date(0) }, ["spike-echo", "new-one"]);
   expect(r).toMatchObject({ source: "session", at: new Date(0).toISOString(), stale: true });
 });

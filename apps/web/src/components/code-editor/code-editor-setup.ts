@@ -79,7 +79,7 @@ export function marginsFor(bottom: number): Extension {
 type EditorIds = { id: string; labelledBy: string; describedBy: string };
 
 /** The content element's id and ARIA wiring; in a compartment, so a description that arrives after
- *  mount (the template editor's warm hint) reaches the screen reader. */
+ *  mount (the profile editor's warm hint) reaches the screen reader. */
 export function attrsFor(ids: EditorIds): Extension {
   return EditorView.contentAttributes.of({
     id: ids.id,

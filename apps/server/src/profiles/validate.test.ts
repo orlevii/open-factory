@@ -361,11 +361,11 @@ test.each(["DISABLE_AUTOUPDATER", "DISABLE_UPDATES"])(
   "%s is a factory env name no profile can set",
   async (name) => {
     expect(FACTORY_ENV_NAMES).toContain(name);
-    const template = await validateEffective(
+    const issues = await validateEffective(
       { ...baseDoc(), yaml: { ...baseDoc().yaml, env: { [name]: "1" } } },
       ctx,
     );
-    expect(template).toEqual([
+    expect(issues).toEqual([
       expect.objectContaining({ severity: "error", message: `${name} is set by the factory.` }),
     ]);
   },

@@ -19,7 +19,6 @@ function agent(over: Partial<AgentSummary> = {}): AgentSummary {
     turnOpen: false,
     runtime: "local",
     kind: "persistent",
-    template: "dev",
     reportsTo: { kind: "human", ref: refFor("or"), handle: "or" },
     model: { value: null, source: null },
     effort: { value: null, source: null },

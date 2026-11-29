@@ -111,7 +111,7 @@ function setup(props: Props = {}) {
       stub("/tasks"),
       stub("/tasks/$key"),
       stub("/schedules"),
-      stub("/templates/$name"),
+      stub("/profiles/$name"),
       stub("/agents/"),
       stub("/agents/$ref"),
       stub("/agents/$ref/usage"),

@@ -123,7 +123,7 @@ async function isGithubSkill(factoryHome: string, real: string): Promise<boolean
  * Spec §11.4 and §10.3 (defence in depth): `realpath`s each source and refuses `/`, the host home,
  * FACTORY_HOME, FACTORY_HOME/state, a Docker socket, or an ancestor of any of them; anything under
  * FACTORY_HOME/state (except a GitHub skill checkout, read-only, at exactly
- * `<FH>/state/library/github/<id>/<sha>[/<name>]`) or FACTORY_HOME/templates; this agent's `config/`,
+ * `<FH>/state/library/github/<id>/<sha>[/<name>]`) or FACTORY_HOME/profiles; this agent's `config/`,
  * anything that contains it, and anything in it except (read-only) a real bundled skill folder at exactly `<config>/skills/<name>`;
  * anything else under FACTORY_HOME except this agent's workdir; and anything that isn't exactly one
  * of the allowed kinds with the expected read-only flag and target.
@@ -151,7 +151,7 @@ export async function checkMounts(mounts: Mount[], ctx: MountCheckContext): Prom
   // Forbidden roots (spec §10.3), both spellings like `forbiddenSet`: a linked config/ makes its target count too.
   const rootsOf = async (p: string) => [...new Set([path.resolve(p), await canon(p)])];
   const stateRoots = await rootsOf(path.join(ctx.factoryHome, "state"));
-  const templateRoots = await rootsOf(path.join(ctx.factoryHome, "templates"));
+  const profileRoots = await rootsOf(path.join(ctx.factoryHome, "profiles"));
   const configRoots = await rootsOf(ctx.configDir);
   const allowed = [
     ...(await kind([ctx.workdir], false)),
@@ -184,8 +184,8 @@ export async function checkMounts(mounts: Mount[], ctx: MountCheckContext): Prom
     }
     if (!isGithub && stateRoots.some((r) => isUnder(real, r)))
       throw refuse("it is inside the factory state directory");
-    if (templateRoots.some((r) => real === r || isUnder(real, r)))
-      throw refuse("it is inside FACTORY_HOME/templates");
+    if (profileRoots.some((r) => real === r || isUnder(real, r)))
+      throw refuse("it is inside FACTORY_HOME/profiles");
     const bundled = m.readOnly && bundledSkills.includes(real);
     if (configRoots.includes(real)) throw refuse("it is this agent's configuration");
     if (configRoots.some((r) => isUnder(r, real)))

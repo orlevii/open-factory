@@ -45,11 +45,11 @@ test("setAt keeps sibling and unknown keys and never mutates its input", () => {
 });
 
 test("setAt creates the containers it needs, replacing a wrongly typed one", () => {
-  expect(setAt({}, ["template", "model"], "opus")).toEqual({ template: { model: "opus" } });
+  expect(setAt({}, ["yaml", "model"], "opus")).toEqual({ yaml: { model: "opus" } });
 });
 
 test("setAt with undefined or an empty list removes the key and prunes emptied containers", () => {
-  expect(setAt({ template: { model: "opus" } }, ["template", "model"], undefined)).toEqual({});
+  expect(setAt({ yaml: { model: "opus" } }, ["yaml", "model"], undefined)).toEqual({});
   expect(
     setAt(
       { settings: { permissions: { allow: ["a"] } } },
@@ -68,12 +68,12 @@ test("setAt with undefined or an empty list removes the key and prunes emptied c
   });
 });
 
-test("setAt keeps the kept containers (a template doc's three parts)", () => {
+test("setAt keeps the kept containers (a config doc's three parts)", () => {
   const keep = (path: readonly string[]) => path.length === 1;
   expect(
-    setAt({ template: { model: "opus" }, settings: {} }, ["template", "model"], undefined, keep),
+    setAt({ yaml: { model: "opus" }, settings: {} }, ["yaml", "model"], undefined, keep),
   ).toEqual({
-    template: {},
+    yaml: {},
     settings: {},
   });
 });

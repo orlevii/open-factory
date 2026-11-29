@@ -48,7 +48,7 @@ test("a symlinked avatar.svg is absent, even when it points inside the folder", 
   expect(await readAvatar(dir)).toBeNull();
 });
 
-test("a dangling symlink and a template dir that does not exist are absent", async () => {
+test("a dangling symlink and a profile dir that does not exist are absent", async () => {
   const dir = await tpl();
   await symlink(path.join(dir, "missing.svg"), path.join(dir, "avatar.svg"));
   expect(await avatarStat(dir)).toEqual({ version: null, tooLarge: false });
@@ -57,7 +57,7 @@ test("a dangling symlink and a template dir that does not exist are absent", asy
   expect(await readAvatar(path.join(dir, "nope"))).toBeNull();
 });
 
-test("a hard link inside the template folder is absent (nlink > 1), also after the other name is removed it is served again", async () => {
+test("a hard link inside the profile folder is absent (nlink > 1), also after the other name is removed it is served again", async () => {
   const dir = await tpl();
   const outside = await tpl();
   await writeFile(path.join(outside, "secret.svg"), "<svg>secret</svg>");
@@ -68,7 +68,7 @@ test("a hard link inside the template folder is absent (nlink > 1), also after t
   expect((await avatarStat(dir)).version).not.toBeNull();
 });
 
-test("a template folder that is a symlink out of the templates root is absent", async () => {
+test("a profile folder that is a symlink out of the profiles root is absent", async () => {
   const root = await tpl();
   const elsewhere = await tpl();
   await writeFile(path.join(elsewhere, "avatar.svg"), "<svg/>");

@@ -36,9 +36,9 @@ type Props = {
   /** Ids of the field's other descriptions; the keyboard hint is appended. */
   describedBy?: string;
   language: Lang;
-  /** Template + file: the key of this file's state in `states`. */
+  /** Profile + file: the key of this file's state in `states`. */
   fileKey: string;
-  /** Owned by the template editor, so a remounted tab gets its undo history back. */
+  /** Owned by the profile editor, so a remounted tab gets its undo history back. */
   states: Map<string, EditorState>;
   /** Compared by contents, so an inline `filter` doesn't re-send them per keystroke; memoizing at the
    *  call site still saves the comparison. */
@@ -73,7 +73,7 @@ function sameDiags(a: readonly Diag[], b: readonly Diag[]) {
   });
 }
 
-/** A CodeMirror 6 editor for one template file at a time, controlled the CodeMirror way: edits flow
+/** A CodeMirror 6 editor for one profile file at a time, controlled the CodeMirror way: edits flow
  *  out through onChange; a `value` that isn't what it last emitted (a reload, Discard)
  *  replaces the file's state with a fresh one, so the reload can't be undone and earlier edits can't
  *  be replayed onto it.

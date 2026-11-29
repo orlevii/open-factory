@@ -11,7 +11,7 @@ export type SpawnerState = {
   secrets: string[];
   deny: DenyRules;
 };
-/** The child as agent.yaml gives it: the template copy at a spawn, the child's own effective config at its start. */
+/** The child as agent.yaml gives it: the profile copy at a spawn, the child's own effective config at its start. */
 export type ChildConfig = Pick<AgentYaml, "runtime" | "permissionMode" | "projects" | "secrets">;
 export type Inherited =
   | { ok: false; refusal: string }
@@ -41,7 +41,7 @@ export function readDenyRules(settings: Record<string, unknown>): DenyRules {
 
 /**
  * S7 §6: a child never holds something its spawner lacks. The one owner of the rule. `child` names the child in a
- * refusal: "Template <name>" at a spawn, its mention at its start.
+ * refusal: "Profile <name>" at a spawn, its mention at its start.
  */
 export function inheritFrom(
   spawner: SpawnerState,

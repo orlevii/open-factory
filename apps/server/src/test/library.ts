@@ -31,7 +31,7 @@ export function folderSource(dir: string, skills: string[]): SkillSourceRow {
 }
 
 /**
- * A Library over the host's skills and the given sources (no agents, no templates), for tests that need no database
+ * A Library over the host's skills and the given sources (no agents, no profiles), for tests that need no database
  * of their own.
  */
 export function hostOnlyLibrary(

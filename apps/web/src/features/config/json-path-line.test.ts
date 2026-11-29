@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { jsonPathToLine } from "./json-path-line";
 
 const TEXT = `{
-  "template": {
+  "yaml": {
     "model": "opus",
     "skills": [
       "release",
@@ -20,14 +20,14 @@ const TEXT = `{
 }`;
 
 test("a key's line, at any depth", () => {
-  expect(jsonPathToLine(TEXT, "template")).toBe(2);
-  expect(jsonPathToLine(TEXT, "template.model")).toBe(3);
+  expect(jsonPathToLine(TEXT, "yaml")).toBe(2);
+  expect(jsonPathToLine(TEXT, "yaml.model")).toBe(3);
   expect(jsonPathToLine(TEXT, "mcp.mcpServers.gh.env.T")).toBe(13);
 });
 
 test("a list index is the element's line", () => {
-  expect(jsonPathToLine(TEXT, "template.skills.0")).toBe(5);
-  expect(jsonPathToLine(TEXT, "template.skills.1")).toBe(6);
+  expect(jsonPathToLine(TEXT, "yaml.skills.0")).toBe(5);
+  expect(jsonPathToLine(TEXT, "yaml.skills.1")).toBe(6);
 });
 
 test("a key holding a dot is matched whole", () => {
@@ -36,8 +36,8 @@ test("a key holding a dot is matched whole", () => {
 });
 
 test("a path the text doesn't have falls back to its deepest present ancestor", () => {
-  expect(jsonPathToLine(TEXT, "template.skills.7")).toBe(4);
-  expect(jsonPathToLine(TEXT, "template.effort")).toBe(2);
+  expect(jsonPathToLine(TEXT, "yaml.skills.7")).toBe(4);
+  expect(jsonPathToLine(TEXT, "yaml.effort")).toBe(2);
   expect(jsonPathToLine(TEXT, "settings.permissions.allow.0")).toBeUndefined();
 });
 

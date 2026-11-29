@@ -62,7 +62,7 @@ export function knownCommand(data: AgentCommandsResponse | undefined, name: stri
 /** A command with more lines: refused in the slot, as the server would. */
 export const ONE_LINE = "A command must be one line.";
 export const EMPTY_COMMANDS = "No commands loaded yet. They appear after the agent starts.";
-export const FROM_TEMPLATE = "From template";
+export const FROM_PROFILE = "From profile";
 /** The list couldn't be fetched: said in the menu, rather than a menu that never opens. */
 export const COMMANDS_FAILED = "Couldn't load this agent's commands.";
 /** The session's `/` button label. */
@@ -198,7 +198,7 @@ export function commandSource(qc: QueryClient, agentRef: string): CompletionSour
       if (data.commands.length === 0) return EMPTY_COMMANDS;
       if (rows === 0) return undefined;
       if (data.stale && data.at) return staleNote(data.at);
-      return data.source === "template" ? FROM_TEMPLATE : undefined;
+      return data.source === "profile" ? FROM_PROFILE : undefined;
     },
     // A denied command is refused once its first token is complete (whitespace typed, or Enter),
     // with the denylist's own reason; the server refuses it too.

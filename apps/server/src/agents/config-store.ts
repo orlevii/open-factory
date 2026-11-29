@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, readdir, readFile, rmdir } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, rmdir } from "node:fs/promises";
 import path from "node:path";
 import {
   AGENT_CONFIG_FILES,
@@ -75,9 +75,23 @@ export class AgentConfigStore {
     return agentConfigDir(this.d.factoryHome, ref);
   }
 
+  /**
+   * A SafeFs on `config/` (which checks `config/` and everything under it), once the agent's own folder is known not to
+   * be a link: through a linked `agents/<ref>`, `config/` would be a real folder outside `agents/`.
+   */
+  private async safe(ref: string): Promise<SafeFs> {
+    const own = agentDir(this.d.factoryHome, ref);
+    const st = await lstat(own).catch((err: NodeJS.ErrnoException) => {
+      if (err.code === "ENOENT") return null;
+      throw err;
+    });
+    if (st?.isSymbolicLink()) throw new UnsafePathError(own);
+    return new SafeFs(this.root(ref));
+  }
+
   /** The four files with their hashes; a link (or anything not a regular file) anywhere fails. */
   async read(ref: string): Promise<AgentConfigFiles> {
-    const safe = new SafeFs(this.root(ref));
+    const safe = await this.safe(ref);
     const out = {} as AgentConfigFiles;
     for (const f of AGENT_CONFIG_FILES) {
       const content = await readOne(safe, f);
@@ -124,7 +138,7 @@ export class AgentConfigStore {
     for (const [f, c] of entries) {
       if (c.baseHash !== current[f].hash) throw new ApiError(409, "config_stale", CONFIG_STALE);
     }
-    const safe = new SafeFs(this.root(ref));
+    const safe = await this.safe(ref);
     for (const [f, c] of entries) await safe.writeFile(f, c.content);
     return this.read(ref);
   }
@@ -140,6 +154,7 @@ export class AgentConfigStore {
     avatar?: Buffer,
   ): Promise<void> {
     await mkdir(agentDir(this.d.factoryHome, ref), { recursive: true });
+    const safe = await this.safe(ref);
     try {
       await mkdir(this.root(ref));
     } catch (err) {
@@ -148,7 +163,6 @@ export class AgentConfigStore {
       }
       throw err;
     }
-    const safe = new SafeFs(this.root(ref));
     for (const [f, content] of Object.entries(files)) await safe.writeFile(f, content);
     if (skillsFrom) {
       for (const e of await readdir(skillsFrom, { withFileTypes: true })) {

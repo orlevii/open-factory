@@ -73,6 +73,56 @@ test("a link anywhere in the config folder fails read with WorkspaceError", asyn
   await expect(store.read("a")).rejects.toBeInstanceOf(WorkspaceError);
 });
 
+test("write refuses a linked config/ or agent.yaml with WorkspaceError and leaves the target unchanged", async () => {
+  await store.create("a", { "agent.yaml": "runtime: docker\n" });
+  const target = path.join(home, "target.yaml");
+  writeFileSync(target, "keep\n");
+  rmSync(path.join(dir("a"), "agent.yaml"));
+  symlinkSync(target, path.join(dir("a"), "agent.yaml"));
+  const change = { "agent.yaml": { content: "runtime: local\n", baseHash: sha("keep\n") } };
+  await expect(store.write("a", change)).rejects.toBeInstanceOf(WorkspaceError);
+  expect(readFileSync(target, "utf8")).toBe("keep\n");
+
+  const outside = mkdtempSync(path.join(tmpdir(), "out-"));
+  writeFileSync(path.join(outside, "agent.yaml"), "keep\n");
+  rmSync(dir("a"), { recursive: true });
+  symlinkSync(outside, dir("a"));
+  await expect(store.write("a", change)).rejects.toBeInstanceOf(WorkspaceError);
+  expect(readFileSync(path.join(outside, "agent.yaml"), "utf8")).toBe("keep\n");
+
+  // The agent's folder itself a link: its config/ is a real folder, outside agents/.
+  mkdirSync(path.join(outside, "config"));
+  writeFileSync(path.join(outside, "config", "agent.yaml"), "keep\n");
+  rmSync(dir("a"));
+  rmSync(path.dirname(dir("a")), { recursive: true });
+  symlinkSync(outside, path.dirname(dir("a")));
+  await expect(store.write("a", change)).rejects.toBeInstanceOf(WorkspaceError);
+  expect(readFileSync(path.join(outside, "config", "agent.yaml"), "utf8")).toBe("keep\n");
+  rmSync(outside, { recursive: true });
+});
+
+test("create refuses a linked config/ or agent folder and writes nothing through it", async () => {
+  const outside = mkdtempSync(path.join(tmpdir(), "out-"));
+  try {
+    mkdirSync(path.dirname(dir("a")), { recursive: true });
+    symlinkSync(outside, dir("a"));
+    await expect(store.create("a", { "agent.yaml": "runtime: local\n" })).rejects.toBeInstanceOf(
+      FieldError,
+    );
+    expect(existsSync(path.join(outside, "agent.yaml"))).toBe(false);
+
+    // The agent's folder itself a link: config/ would land outside agents/.
+    mkdirSync(path.join(home, "agents"), { recursive: true });
+    symlinkSync(outside, path.join(home, "agents", "b"));
+    await expect(store.create("b", { "agent.yaml": "runtime: local\n" })).rejects.toBeInstanceOf(
+      WorkspaceError,
+    );
+    expect(existsSync(path.join(outside, "config", "agent.yaml"))).toBe(false);
+  } finally {
+    rmSync(outside, { recursive: true, force: true });
+  }
+});
+
 test("parsed returns issues for broken yaml, never throws", async () => {
   await store.create("a", { "agent.yaml": "runtime: [x" });
   const r = await store.parsed("a");

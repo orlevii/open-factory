@@ -45,16 +45,21 @@ const FILE_SECTION: Partial<Record<AgentConfigFile, SectionId>> = {
   "AGENTS.md": "persona",
 };
 
-/** The section an issue (its file and the first segment of its path) shows under; undefined when none owns it. */
+/**
+ * The section an issue (its file and the first segment of its path) shows under. An issue no key owns (a yaml syntax
+ * error, an unknown key) falls back to its file's section, Run settings for agent.yaml.
+ */
 function issueSection(i: ProfileIssue): SectionId | undefined {
   if (i.file === "agent.yaml") {
     const key = i.path?.split(".")[0];
-    return CONFIG_SECTIONS.find((s) => key && YAML_KEYS[s.id]?.includes(key))?.id;
+    return CONFIG_SECTIONS.find((s) => key && YAML_KEYS[s.id]?.includes(key))?.id ?? "run-settings";
   }
   return FILE_SECTION[i.file as AgentConfigFile];
 }
 
 /**
+ * (Same inputs as the page's `dirty` and `errorFiles` in config-page.tsx: keep the three in step.)
+ *
  * Which sections hold unsaved edits and which hold an error, from the page's one draft: the files as edited against
  * the files as saved (a yaml key by its value, a whole file by its text), the identity's changed fields, and the
  * draft's error issues by the key or file they are on.

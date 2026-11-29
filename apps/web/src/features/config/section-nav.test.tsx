@@ -148,3 +148,33 @@ test("sectionMarks: a yaml key back at its saved value is clean; manage org mark
     sectionMarks({ ...base, files: f, identityChanged: ["manageOrg"] }).permissions.dirty,
   ).toBe(true);
 });
+
+test("the jumped-to heading takes the global focus ring: no outline-none override", async () => {
+  await open();
+  expect(heading("Persona")).toHaveAttribute("tabindex", "-1");
+  expect(heading("Persona").className).not.toMatch(/outline-none/);
+});
+
+test("the arrival tint stays on the ?section= section when another entry is clicked", async () => {
+  await open("?section=identity");
+  await waitFor(() => expect(document.getElementById("identity")).toHaveAttribute("data-arrived"));
+  await userEvent.click(within(nav()).getByRole("button", { name: "Persona" }));
+  expect(document.getElementById("persona")).not.toHaveAttribute("data-arrived");
+  expect(document.getElementById("identity")).toHaveAttribute("data-arrived");
+});
+
+test("an issue with no owning key marks the section of its file", () => {
+  const f = { "agent.yaml": "", "AGENTS.md": "", "settings.json": "", "mcp.json": "" };
+  const err = (file: "agent.yaml" | "settings.json", path?: string) =>
+    sectionMarks({
+      files: f,
+      saved: f,
+      identityChanged: [],
+      issues: [{ file, severity: "error", message: "Bad.", ...(path ? { path } : {}) }],
+    });
+  expect(err("agent.yaml")["run-settings"].error).toBe(true);
+  expect(err("agent.yaml", "nope")["run-settings"].error).toBe(true);
+  expect(err("agent.yaml", "kits.0").kits.error).toBe(true);
+  expect(err("agent.yaml", "kits.0")["run-settings"].error).toBe(false);
+  expect(err("settings.json").permissions.error).toBe(true);
+});

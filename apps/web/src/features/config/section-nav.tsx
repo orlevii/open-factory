@@ -25,6 +25,8 @@ function marked(title: string, m: SectionMarks[SectionId]): string {
  */
 export function useSectionJump(initial: SectionId | undefined) {
   const [selected, setSelected] = useState<SectionId | null>(null);
+  // The `?section=` arrival's section: the tint is its alone, a later jump to another entry never moves it.
+  const [arrivedId, setArrivedId] = useState<SectionId>();
   const tint = useArrivalTint();
   const jump = useCallback((id: SectionId, centre = false) => {
     const el = document.getElementById(id);
@@ -41,12 +43,13 @@ export function useSectionJump(initial: SectionId | undefined) {
     if (!initial || arrivedAt.current === initial) return;
     arrivedAt.current = initial;
     jump(initial, true);
+    setArrivedId(initial);
     start();
   }, [initial, jump, start]);
   return {
     selected,
     jump,
-    arrival: { id: selected ?? undefined, arrival: tint.arrival, onArrivedEnd: tint.onArrivedEnd },
+    arrival: { id: arrivedId, arrival: tint.arrival, onArrivedEnd: tint.onArrivedEnd },
   };
 }
 

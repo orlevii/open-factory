@@ -15,7 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createFakeClaude } from "@open-factory/harness/testing";
-import { profileYamlSchema } from "@open-factory/shared";
+import { type Layer, profileYamlSchema, resolveCapabilities } from "@open-factory/shared";
 import { expect, test } from "vitest";
 import type { AgentRunConfig, Effective } from "../agents/config-resolver.ts";
 import { ownCapabilities } from "../agents/testing/capabilities.ts";
@@ -84,7 +84,14 @@ function setup(fakeEnv: Record<string, string> = {}) {
     },
     persona: "# Lead\n",
     library: { skills: {} },
-    capabilities: ownCapabilities({ mcpServers: tplMcp.mcpServers }),
+    // What the resolver's own layer holds: config/skills' bundled skill and agent.yaml's Library skill.
+    capabilities: ownCapabilities({
+      mcpServers: tplMcp.mcpServers,
+      skills: [
+        { name: "local", kind: "bundled", dir: path.join(configDir, "skills/local") },
+        { name: "grilling", kind: "library" },
+      ],
+    }),
     droppedProjects: [],
   };
   const seed = {
@@ -278,7 +285,14 @@ test("a bundled skill is live: edits show at once, a removed one's link goes", a
   writeFileSync(path.join(configDir, "skills/local/SKILL.md"), "edited");
   expect(readFileSync(path.join(wd, ".claude/skills/local/SKILL.md"), "utf8")).toBe("edited");
   rmSync(path.join(configDir, "skills/local"), { recursive: true });
-  await ws.prepare(prep);
+  // The next start's effective map no longer holds it (the resolver reads config/skills again).
+  await ws.prepare({
+    ...prep,
+    effective: {
+      ...prep.effective,
+      capabilities: ownCapabilities({ skills: [{ name: "grilling", kind: "library" }] }),
+    },
+  });
   expect(existsSync(path.join(wd, ".claude/skills/local"))).toBe(false);
 });
 
@@ -328,13 +342,20 @@ test("prepare resolves a skill through the Library, so an unresolvable one fails
 });
 
 test("prepare checks and scrubs the agent's own folders after linking", async () => {
-  const { ws, tpl, seed, prep, claude } = setup();
+  const { ws, tpl, seed, prep, claude, configDir } = setup();
   writeHostSkill(claude, "hooked", "hooks:\n  PreToolUse: []\n");
   const withHooked = {
     ...prep,
     effective: {
       ...prep.effective,
       config: { ...prep.effective.config, skills: ["grilling", "hooked"] },
+      capabilities: ownCapabilities({
+        skills: [
+          { name: "local", kind: "bundled", dir: path.join(configDir, "skills/local") },
+          { name: "grilling", kind: "library" },
+          { name: "hooked", kind: "library" },
+        ],
+      }),
     },
   };
   await ws.seedWorkspace("lead", tpl, seed);
@@ -376,3 +397,103 @@ test("prepare reports the first failing step when two coexist: the settings chec
   rmSync(path.join(wd, ".claude/settings.local.json"));
   await expect(ws.prepare(prep)).rejects.toThrow("agents/a.md declares hooks");
 });
+
+// Kits (spec §5.1, §7.2): the effective skill map decides what is linked and mounted.
+function withKit(gh: "bundled" | "library-wins") {
+  const t = setup();
+  const kitSkill = path.join(t.home, "kits/github/skills/gh");
+  mkdirSync(kitSkill, { recursive: true });
+  writeFileSync(path.join(kitSkill, "SKILL.md"), "---\nname: gh\n---\n");
+  mkdirSync(path.join(t.home, "kits/default"), { recursive: true });
+  if (gh === "library-wins") writeHostSkill(t.claude, "gh");
+  const layer = (source: Layer["source"], skills: Layer["skills"]): Layer => ({
+    source,
+    env: {},
+    secrets: {},
+    mcpServers: {},
+    skills,
+    projects: [],
+  });
+  const ownSkills: Layer["skills"] = [
+    { name: "local", kind: "bundled", dir: path.join(t.configDir, "skills/local") },
+    { name: "grilling", kind: "library" },
+    ...(gh === "library-wins" ? [{ name: "gh", kind: "library" as const }] : []),
+  ];
+  const capabilities = resolveCapabilities([
+    layer({ kind: "default" }, []),
+    layer({ kind: "kit", name: "github" }, [{ name: "gh", kind: "bundled", dir: kitSkill }]),
+    layer({ kind: "own" }, ownSkills),
+  ]);
+  const prep = {
+    ...t.prep,
+    effective: {
+      ...t.prep.effective,
+      config: { ...t.prep.effective.config, kits: ["github"], runtime: "docker" as const },
+      capabilities,
+    },
+  };
+  return { ...t, prep, kitSkill };
+}
+
+test("a kit's bundled skill is linked into .claude/skills/<name> and mounted read-only at its real path", async () => {
+  const { ws, tpl, seed, prep, kitSkill, configDir } = withKit("bundled");
+  await ws.seedWorkspace("lead", tpl, seed);
+  const wd = ws.workdir("lead");
+  const { mounts, mountCheck } = await ws.prepare(prep);
+  expect(readlinkSync(path.join(wd, ".claude/skills/gh"))).toBe(kitSkill);
+  expect(readlinkSync(path.join(wd, ".claude/skills/local"))).toBeTruthy();
+  expect(mounts).toContainEqual({ source: kitSkill, target: kitSkill, readOnly: true });
+  expect(mountCheck?.kits).toEqual(["default", "github"]);
+  expect(mountCheck?.bundledSkillPaths).toContain(kitSkill);
+  // The kit is dropped: its skill's link goes (kits/ is a link prefix), and nothing of kits/ is mounted.
+  const dropped = await ws.prepare({
+    ...prep,
+    effective: {
+      ...prep.effective,
+      config: { ...prep.effective.config, kits: [] },
+      capabilities: ownCapabilities({
+        skills: [{ name: "local", kind: "bundled", dir: path.join(configDir, "skills/local") }],
+      }),
+    },
+  });
+  expect(existsSync(path.join(wd, ".claude/skills/gh"))).toBe(false);
+  expect(dropped.mounts.some((m) => m.source.includes("/kits/"))).toBe(false);
+});
+
+test("a later layer's Library gh beats an earlier kit's bundled gh: only the Library link, no kit mount", async () => {
+  const { ws, tpl, seed, prep, claude, home } = withKit("library-wins");
+  await ws.seedWorkspace("lead", tpl, seed);
+  const wd = ws.workdir("lead");
+  const { mounts } = await ws.prepare(prep);
+  expect(readlinkSync(path.join(wd, ".claude/skills/gh"))).toBe(path.join(claude, "skills/gh"));
+  expect(mounts.some((m) => m.source.startsWith(path.join(home, "kits")))).toBe(false);
+  expect(mounts.map((m) => m.source)).toContain(realpathSync(path.join(claude, "skills/gh")));
+});
+
+// Review Focus 4: the scan found a real folder; a link swapped in before the start is refused at prepare itself.
+test.each([
+  ["the skill folder", "entry"],
+  ["the kit's skills/", "dir"],
+])(
+  "%s swapped for a link after the scan fails the start; nothing is linked or mounted",
+  async (_n, what) => {
+    const { ws, tpl, seed, prep, home, kitSkill } = withKit("bundled");
+    await ws.seedWorkspace("lead", tpl, seed);
+    const wd = ws.workdir("lead");
+    const elsewhere = realpathSync(mkdtempSync(path.join(tmpdir(), "planted-")));
+    mkdirSync(path.join(elsewhere, "gh"));
+    if (what === "entry") {
+      rmSync(kitSkill, { recursive: true });
+      symlinkSync(path.join(elsewhere, "gh"), kitSkill);
+    } else {
+      const skills = path.join(home, "kits/github/skills");
+      rmSync(skills, { recursive: true });
+      symlinkSync(elsewhere, skills);
+    }
+    await expect(ws.prepare(prep)).rejects.toMatchObject({
+      name: "WorkspaceError",
+      message: "A kit this agent carries has errors. Fix it in Kits.",
+    });
+    expect(existsSync(path.join(wd, ".claude/skills"))).toBe(false);
+  },
+);

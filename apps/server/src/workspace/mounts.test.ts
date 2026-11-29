@@ -76,6 +76,7 @@ beforeEach(() => {
   ctx = {
     ...inputs,
     configDir: path.join(home, "agents/lead/config"),
+    kits: [],
     factoryHome: home,
     home: os.homedir(),
     dockerSockets: dockerSocketPaths({}, os.homedir()),
@@ -258,6 +259,7 @@ describe("bundled skills", () => {
       skillPaths: [],
       bundledSkillPaths: [skill],
       configDir,
+      kits: [],
       cliBundle,
       factoryHome: factory,
       home: hostHome,
@@ -390,6 +392,103 @@ describe("bundled skills", () => {
   });
 });
 
+// Spec §5.1, §10.3: a carried kit's bundled skill mounts read-only at exactly `realpath(kits/<kit>/skills)/<name>`;
+// nothing else under kits/ ever mounts.
+describe("kit skills", () => {
+  let hostHome: string;
+  let factory: string;
+  let gh: string;
+  let kctx: MountCheckContext;
+  const mountOf = (source: string, readOnly = true) => ({ source, target: source, readOnly });
+  const IN_KITS = "it is inside FACTORY_HOME/kits";
+
+  beforeEach(() => {
+    hostHome = tmp("host-home-");
+    factory = path.join(hostHome, "open-factory");
+    gh = path.join(factory, "kits/github/skills/gh");
+    const workdir = path.join(factory, "agents/lead/workspace");
+    for (const d of [
+      path.join(gh, "deep"),
+      path.join(factory, "kits/other/skills/o"),
+      path.join(factory, "kits/other/skills/gh"),
+      path.join(factory, "agents/lead/config/skills/x"),
+      workdir,
+    ])
+      mkdirSync(d, { recursive: true });
+    mkdirSync(path.join(hostHome, ".ssh"));
+    const cliBundle = path.join(tmp("cli-"), "open-factory.js");
+    writeFileSync(cliBundle, "//");
+    kctx = {
+      workdir,
+      grantedPaths: [],
+      skillPaths: [],
+      bundledSkillPaths: [gh],
+      configDir: path.join(factory, "agents/lead/config"),
+      kits: ["default", "github"],
+      cliBundle,
+      factoryHome: factory,
+      home: hostHome,
+      dockerSockets: [],
+    };
+  });
+
+  test("a carried kit's bundled skill mounts read-only at its real path, never writable", async () => {
+    await expect(checkMounts([mountOf(gh)], kctx)).resolves.toEqual([mountOf(gh)]);
+    await expect(checkMounts([mountOf(gh, false)], kctx)).rejects.toThrow(IN_KITS);
+  });
+
+  test("kits/, the kit folder kits/github, its skills/, kit.yaml and a deeper path are refused, declared in any kind", async () => {
+    writeFileSync(path.join(factory, "kits/github/kit.yaml"), "{}\n");
+    for (const p of [
+      path.join(factory, "kits"),
+      path.join(factory, "kits/github"),
+      path.join(factory, "kits/github/skills"),
+      path.join(factory, "kits/github/kit.yaml"),
+      path.join(gh, "deep"),
+    ])
+      for (const readOnly of [true, false]) {
+        const declared = { ...kctx, bundledSkillPaths: [p], skillPaths: [p], grantedPaths: [p] };
+        await expect(checkMounts([mountOf(p, readOnly)], declared)).rejects.toThrow(
+          `Mount ${p} isn't allowed: ${IN_KITS}.`,
+        );
+      }
+  });
+
+  test("a kit the agent doesn't carry, or one only its sibling agent carries, is refused", async () => {
+    const other = path.join(factory, "kits/other/skills/o");
+    await expect(
+      checkMounts([mountOf(other)], { ...kctx, bundledSkillPaths: [other] }),
+    ).rejects.toThrow(IN_KITS);
+    await expect(checkMounts([mountOf(gh)], { ...kctx, kits: ["default"] })).rejects.toThrow(
+      IN_KITS,
+    );
+  });
+
+  // Review Focus 4: a link swapped in after the scan voids the exemption; the general rules then refuse it.
+  test.each([
+    ["the skill folder swapped for a link to ~/.ssh", "entry"],
+    ["skills/ swapped for a link to another kit's skills/", "dir"],
+    ["kits/github swapped for a link to another kit", "kit"],
+  ])("refuses %s", async (_n, what) => {
+    const kit = path.join(factory, "kits/github");
+    if (what === "entry") {
+      rmSync(gh, { recursive: true });
+      symlinkSync(path.join(hostHome, ".ssh"), gh);
+    } else if (what === "dir") {
+      rmSync(path.join(kit, "skills"), { recursive: true });
+      symlinkSync(path.join(factory, "kits/other/skills"), path.join(kit, "skills"));
+    } else {
+      rmSync(kit, { recursive: true });
+      symlinkSync(path.join(factory, "kits/other"), kit);
+    }
+    const real = realpathSync(gh, { encoding: "utf8" });
+    for (const d of [gh, real]) {
+      const c = { ...kctx, bundledSkillPaths: [d] };
+      await expect(checkMounts([mountOf(d)], c)).rejects.toThrow(MountRefusedError);
+    }
+  });
+});
+
 // Spec §6.5: the GitHub skill class `join(realpath(<FH>/state/library/github), <id>, <sha>[, <name>])`.
 describe("GitHub skills", () => {
   let hostHome: string;
@@ -423,6 +522,7 @@ describe("GitHub skills", () => {
       skillPaths: [],
       bundledSkillPaths: [],
       configDir: path.join(factory, "agents/lead/config"),
+      kits: [],
       cliBundle,
       factoryHome: factory,
       home: hostHome,

@@ -1,8 +1,10 @@
 import { lstat, readdir, readlink, realpath, stat } from "node:fs/promises";
 import path from "node:path";
-import { NAME_PATTERN } from "@open-factory/shared";
+import { type LayerSource, NAME_PATTERN } from "@open-factory/shared";
+import { KIT_INVALID_START } from "../agents/config-resolver.ts";
 import { canon } from "../library/forbidden.ts";
 import { type LibraryIndex, skillProblem } from "../library/library-index.ts";
+import { agentConfigDir, kitDir } from "./paths.ts";
 import { SafeFs, UnsafePathError, WorkspaceError } from "./safe-fs.ts";
 
 export { WorkspaceError };
@@ -44,10 +46,9 @@ const notAFolder = (rel: string) => {
 /** The agent's bundled skills, `agents/<ref>/config/skills/<name>` (spec §10.3). `config/`, `skills/` and each entry
  *  must be real folders (`lstat`): a link anywhere in `config/` is refused, never followed. `realDir` is
  *  `realpath(<config>/skills)/<name>`, the exact path `checkMounts` allows. A missing `config/` or `skills/` holds
- *  none. Hidden entries are ignored, like profile validation. */
-export async function resolveBundledSkills(
-  configDir: string,
-): Promise<{ name: string; realDir: string }[]> {
+ *  none. Hidden entries are ignored, like profile validation. The own capability layer is read through this; a start
+ *  runs it again for its layout errors, then re-checks every effective bundled skill with `resolveBundledSkills`. */
+export async function scanBundledSkills(configDir: string): Promise<BundledSkill[]> {
   const cfg = await lstat(configDir).catch(() => undefined);
   if (!cfg) return [];
   if (!cfg.isDirectory()) throw notAFolder("config");
@@ -56,7 +57,7 @@ export async function resolveBundledSkills(
   if (!top) return [];
   if (!top.isDirectory()) throw notAFolder("config/skills");
   const realRoot = await realpath(root);
-  const out: { name: string; realDir: string }[] = [];
+  const out: BundledSkill[] = [];
   for (const name of (await readdir(root)).sort()) {
     if (name.startsWith(".")) continue;
     const st = await lstat(path.join(root, name));
@@ -64,6 +65,68 @@ export async function resolveBundledSkills(
     out.push({ name, realDir: path.join(realRoot, name) });
   }
   return out;
+}
+
+export type BundledSkill = { name: string; realDir: string };
+
+/** A carried kit's bundled skill that isn't where the kit's scan found it (a link planted since): no kit named. */
+const kitChanged = () =>
+  new WorkspaceError(KIT_INVALID_START, undefined, "A kit this agent carries has errors.");
+
+const isRealDir = async (p: string) =>
+  (await lstat(p).catch(() => undefined))?.isDirectory() === true;
+
+/**
+ * Review Focus 4, at the start itself: the effective map's bundled skill winners (spec §7.2), each re-checked now
+ * rather than trusting the scan that found it. The folder holding it (`agents/<ref>/config` for the agent's own,
+ * `kits/<kit>` for a kit's), its `skills/` and the skill folder must each be a real folder (`lstat`), and the realpath
+ * of each must be exactly `realpath(FACTORY_HOME)/…/skills/<name>`, the `dir` the resolver recorded. Anything else
+ * (a link swapped in for the skill, for `skills/` or for the kit, a removed folder) fails the start before anything
+ * is linked or mounted: the agent's own in Configure, a kit's with the constant kit copy.
+ */
+export async function resolveBundledSkills(
+  factoryHome: string,
+  ref: string,
+  winners: { name: string; dir: string; source: LayerSource }[],
+): Promise<BundledSkill[]> {
+  const home = await canon(factoryHome);
+  const out: BundledSkill[] = [];
+  for (const w of winners) {
+    const own = w.source.kind === "own";
+    const kit = w.source.kind === "kit" ? w.source.name : "default";
+    const refuse = () => (own ? notAFolder(`config/skills/${w.name}`) : kitChanged());
+    if (w.name !== path.basename(w.name) || w.name.startsWith(".")) throw refuse();
+    if (!own && (kit !== path.basename(kit) || kit.startsWith("."))) throw refuse();
+    const holder = own ? agentConfigDir(factoryHome, ref) : kitDir(factoryHome, kit);
+    const expected = own ? agentConfigDir(home, ref) : kitDir(home, kit);
+    const root = path.join(holder, "skills");
+    const at = path.join(root, w.name);
+    const realDir = path.join(expected, "skills", w.name);
+    if (!(await isRealDir(holder)) || !(await isRealDir(root)) || !(await isRealDir(at)))
+      throw refuse();
+    try {
+      if (
+        (await realpath(holder)) !== expected ||
+        (await realpath(root)) !== path.join(expected, "skills") ||
+        (await realpath(at)) !== realDir ||
+        w.dir !== realDir
+      )
+        throw refuse();
+    } catch {
+      throw refuse();
+    }
+    out.push({ name: w.name, realDir });
+  }
+  return out;
+}
+
+/** The agent's own config lists a Library skill and bundles one with the same name: one layer can't hold both. */
+export function refuseOwnClash(library: string[], bundled: BundledSkill[]): void {
+  const names = new Set(library);
+  const clash = bundled.find((s) => names.has(s.name));
+  if (!clash) return;
+  const diagnosis = `Skill ${clash.name} is both a Library skill and a bundled skill.`;
+  throw new WorkspaceError(`${diagnosis} Fix it in Configure.`, "config", diagnosis);
 }
 
 /** Make `<workdir>/<parentRel>/<name>` a symlink to each wanted target, refusing to touch
@@ -116,42 +179,33 @@ async function syncLinks(
   }
 }
 
-/** Links the Library skills and the agent's bundled skills into `.claude/skills/` (spec §6.4, §10.3). One sync covers
- *  every prefix (`prefixes` from `LibraryIndex.linkPrefixes`, plus `<config>/skills`), so a removed skill's link goes
+/** A skill a start links: the effective map's winner, resolved (`dir` is the real folder it points at). */
+export type LinkedSkill = { name: string; kind: "library" | "bundled"; dir: string };
+
+/** Links the effective skills (spec §6.4, §7.2, §10.3) into `.claude/skills/`: one link per name, the winner the
+ *  resolver picked, so a Library skill and a bundled skill of another layer never both apply. One sync covers every
+ *  prefix (`prefixes`: `LibraryIndex.linkPrefixes`, `<config>/skills` and `kits/`), so a removed skill's link goes
  *  while the agent's own real folders stay. Links point at the real folder. */
 export async function linkSkills(
   workdir: string,
-  library: { name: string; dir: string }[],
-  bundled: { configDir: string; skills: { name: string; realDir: string }[] },
+  skills: LinkedSkill[],
   opts: { checkOnly?: boolean; prefixes: string[] },
 ): Promise<void> {
   const parentRel = path.join(".claude", "skills");
   const parent = path.join(workdir, parentRel);
-  // One link per name: a bundled skill would silently replace the Library skill the config lists.
-  const libraryNames = new Set(library.map((s) => s.name));
-  const clash = bundled.skills.find((s) => libraryNames.has(s.name));
-  if (clash) {
-    const diagnosis = `Skill ${clash.name} is both a Library skill and a bundled skill.`;
-    throw new WorkspaceError(`${diagnosis} Fix it in Configure.`, "config", diagnosis);
-  }
+  if (new Set(skills.map((s) => s.name)).size !== skills.length)
+    throw new WorkspaceError("Two skills to link have the same name.");
   await syncLinks(
     workdir,
     parentRel,
-    [
-      ...library.map((s) => ({
-        name: s.name,
-        target: s.dir,
-        notLinkMessage: `${path.join(parent, s.name)} isn't a link to the skill; move it away.`,
-      })),
-      ...bundled.skills.map((s) => ({
-        name: s.name,
-        target: s.realDir,
-        notLinkMessage: `${path.join(parent, s.name)} isn't a link to the bundled skill; move it away.`,
-      })),
-    ],
+    skills.map((s) => ({
+      name: s.name,
+      target: s.dir,
+      notLinkMessage: `${path.join(parent, s.name)} isn't a link to the ${s.kind === "bundled" ? "bundled " : ""}skill; move it away.`,
+    })),
     {
       ...(opts.checkOnly ? { checkOnly: true } : {}),
-      onlyUnder: [...opts.prefixes, path.join(await canon(bundled.configDir), "skills")],
+      onlyUnder: opts.prefixes,
     },
   );
 }

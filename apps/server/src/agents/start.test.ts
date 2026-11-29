@@ -21,7 +21,7 @@ import { KitIndex } from "../kits/kit-index.ts";
 import { Neighborhood } from "../messaging/neighborhood.ts";
 import { type AgentRecord, agentRecords } from "../principals/principal-store.ts";
 import { createTestDb } from "../test/helpers.ts";
-import { hostOnlyLibrary } from "../test/library.ts";
+import { hostOnlyLibrary, writeHostSkill } from "../test/library.ts";
 import { seedTestPrincipal, testManagerUserId, testRef } from "../test/principals.ts";
 import { KeyedMutex } from "../workspace/lock.ts";
 import { agentConfigDir, claudeConfigDir } from "../workspace/paths.ts";
@@ -44,6 +44,7 @@ let lock: KeyedMutex;
 let configs: AgentConfigStore;
 let resolver: ConfigResolver;
 let kits: KitIndex;
+let hostClaude: string;
 let factoryConfig: Config;
 let defaults: RunDefaults;
 /** The real prepareStart with `loaded` bound, as `AgentRuntimes` binds it for every start. */
@@ -111,6 +112,7 @@ beforeEach(async () => {
   loaded.clear();
   home = realpathSync(mkdtempSync(path.join(tmpdir(), "of-start-")));
   const hs = mkdtempSync(path.join(tmpdir(), "hs-"));
+  hostClaude = hs;
   repo = mkdtempSync(path.join(tmpdir(), "repo-"));
   await t.db.insert(schema.credentials).values({
     id: "c1",
@@ -374,6 +376,63 @@ test("an invalid kit fails the start closed with the kit-errors copy", async () 
   const err = await prepareStart(a, { agentToken: "tok" }).catch((e) => e);
   expect(err).toBeInstanceOf(AgentStartError);
   expect(err.message).toBe(KIT_ERRORS);
+});
+
+/** A kit holding one bundled skill, `kits/<name>/skills/<skill>/SKILL.md`. */
+function writeKitSkill(name: string, skill: string): string {
+  writeKit(name, "{}\n");
+  const dir = path.join(home, "kits", name, "skills", skill);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, "SKILL.md"), `---\nname: ${skill}\n---\n`);
+  return dir;
+}
+const skillLink = (a: { id: string }, name: string) =>
+  readlinkOrNull(path.join(workspace.workdir(testRef(a.id)), ".claude/skills", name));
+
+test("a kit's bundled skill is linked into .claude/skills and a Docker start mounts it read-only at its real path", async () => {
+  const gh = writeKitSkill("ghkit", "gh");
+  const a = await seedAgent({ yaml: "runtime: docker\nkits: [ghkit]\n" });
+  const spec = await prepareDockerStart(a, { agentToken: "tok" });
+  expect(skillLink(a, "gh")).toBe(gh);
+  expect(spec.mounts).toContainEqual({ source: gh, target: gh, readOnly: true });
+  expect(spec.launch?.mountCheck.kits).toEqual(["default", "ghkit"]);
+  // Dropping the kit removes its link and its mount at the next start.
+  writeConfig(a, "agent.yaml", "runtime: docker\n");
+  const next = await prepareDockerStart(a, { agentToken: "tok" });
+  expect(skillLink(a, "gh")).toBeNull();
+  expect(next.mounts.some((m) => m.source.startsWith(path.join(home, "kits")))).toBe(false);
+});
+
+test("the agent's own Library gh beats its kit's bundled gh: only the Library link, and no kit mount", async () => {
+  writeKitSkill("ghkit2", "gh");
+  writeHostSkill(hostClaude, "gh");
+  const a = await seedAgent({ yaml: "runtime: docker\nkits: [ghkit2]\nskills: [gh]\n" });
+  const spec = await prepareDockerStart(a, { agentToken: "tok" });
+  expect(skillLink(a, "gh")).toBe(path.join(hostClaude, "skills/gh"));
+  expect(spec.mounts.some((m) => m.source.startsWith(path.join(home, "kits")))).toBe(false);
+});
+
+test("a later kit's bundled skill beats an earlier kit's of the same name; the agent's own bundled one beats both", async () => {
+  writeKitSkill("first", "review");
+  const second = writeKitSkill("second", "review");
+  const a = await seedAgent({ yaml: "runtime: local\nkits: [first, second]\n" });
+  await prepareStart(a, { agentToken: "tok" });
+  expect(skillLink(a, "review")).toBe(second);
+  const own = path.join(agentConfigDir(home, testRef(a.id)), "skills/review");
+  mkdirSync(own, { recursive: true });
+  await prepareStart(a, { agentToken: "tok" });
+  expect(skillLink(a, "review")).toBe(own);
+});
+
+test("Review Focus 4: a kit's skill folder swapped for a link fails the start closed (the scan and prepare both refuse it); nothing is linked", async () => {
+  const gh = writeKitSkill("ghkit3", "gh");
+  const a = await seedAgent({ yaml: "runtime: local\nkits: [ghkit3]\n" });
+  rmSync(gh, { recursive: true });
+  symlinkSync(mkdtempSync(path.join(tmpdir(), "planted-")), gh);
+  const err = await prepareStart(a, { agentToken: "tok" }).catch((e) => e);
+  expect(err).toBeInstanceOf(AgentStartError);
+  expect(err.message).toBe(KIT_ERRORS);
+  expect(skillLink(a, "gh")).toBeNull();
 });
 
 test("a deleted kits/default is re-created and the agent starts", async () => {

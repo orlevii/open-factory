@@ -266,12 +266,16 @@ test("a key mapped only in kit github: the kit, its carriers (once) and carrying
   expect(await svc.usedBy("ghk")).toEqual(want);
   expect((await svc.list()).find((s) => s.key === "ghk")?.usedBy).toEqual(want);
   restarts.length = 0;
-  await svc.replaceValue("ghk", "v2");
+  await svc.replaceValue("ghk", "ghp_REPLACED-VALUE-456");
   expect(restarts.sort()).toEqual([dev.id, kid.id].sort());
+  // What the used-by reads return never carries a value, the first or the replaced one.
+  const shown = JSON.stringify([await svc.usedBy("ghk"), await svc.list()]);
+  expect(shown).toContain("ghk");
+  expect(shown).not.toContain(VALUE);
+  expect(shown).not.toContain("ghp_REPLACED-VALUE-456");
   restarts.length = 0;
   await svc.remove("ghk");
   expect(restarts.sort()).toEqual([dev.id, kid.id].sort());
-  expect(JSON.stringify(want)).not.toContain(VALUE);
 });
 
 test("a key the default kit maps is used by every agent and profile; an invalid-but-parsed kit still counts", async () => {

@@ -1,7 +1,8 @@
 import type { RowState as RowStateName, SkillGroupsResponse } from "@open-factory/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
-import { memo, useCallback, useMemo } from "react";
+import { memo, type ReactNode, useCallback, useMemo } from "react";
+import { flushSync } from "react-dom";
 import { MiddleTruncate } from "@/components/middle-truncate";
 import { Button } from "@/components/ui/button";
 import type { ComboOption } from "@/components/ui/combobox";
@@ -9,10 +10,20 @@ import { UntrustedProse } from "@/components/untrusted-text";
 import { count, pinLabel, sourceLabel } from "@/features/skills/format";
 import { RowState } from "@/features/skills/row-state";
 import { libraryQueryOptions } from "@/lib/library";
+import {
+  FromKits,
+  type KitWinner,
+  SectionTotals,
+  useKitGroup,
+  useOwnSource,
+  type ValueOf,
+} from "./capability-groups";
+import { CapabilityRow, KitRowMenu, SourceLabel } from "./capability-row";
 import type { AddSlot } from "./config-list";
 import { FIELD_PATHS } from "./fields";
 import { ListField } from "./list-field";
 import { CONFIG_COPY } from "./messages";
+import { OverrideDisclosure } from "./override-disclosure";
 import { PickAddMany, pickEmpty } from "./pick-add";
 import { useConfigScope } from "./scope";
 import { Section } from "./section";
@@ -68,13 +79,33 @@ const pickerQuery = { ...libraryQueryOptions, refetchOnMount: false } as const;
 
 const NO_LIST: ReadonlyMap<string, Where> = new Map();
 
+type SkillValue = ValueOf<"skills">;
+/** A skill's source badge (spec §13.0): "Library" or "bundled". */
+const skillBadge = (v: SkillValue): ReactNode =>
+  v.kind === "bundled" ? CONFIG_COPY.bundled : CONFIG_COPY.library;
+const asList = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+
 /**
- * Spec §13.3: this agent's own skills as one group. Library skills (agent.yaml `skills`, picked here) and the bundled
- * `config/skills/` folders, read-only (they are edited on the host). One namespace: a bundled name isn't offered.
+ * Spec §13.3: this agent's own skills first: Library skills (agent.yaml `skills`, picked here) and the bundled
+ * `config/skills/` folders, read-only (they are edited on the host). One namespace: a bundled name isn't offered. Then,
+ * read-only, the skills a kit adds (Library or bundled in the kit) that this agent doesn't have.
  */
 export function SkillsSection() {
-  const { state, meta } = useConfigScope();
+  const { state, meta, actions } = useConfigScope();
   const bundled = state.bundledSkills;
+  const ownRead = readList(readAt(state.doc, FIELD_PATHS.skills));
+  const ownItems = ownRead.ok ? ownRead.items : NO_SKILLS;
+  const ownKeys = useMemo(() => new Set([...bundled, ...ownItems]), [bundled, ownItems]);
+  const group = useKitGroup("skills", ownKeys);
+  const source = useOwnSource(group, skillBadge);
+  const { update } = actions;
+  // "Override in this agent": the Library skill of the same name, as this agent's own.
+  const override = (e: KitWinner<SkillValue>) => {
+    flushSync(() => update(FIELD_PATHS.skills, (prev) => [...asList(prev), e.key]));
+    return document.querySelector<HTMLElement>(
+      `[data-list="skills"] [data-row-value="${CSS.escape(e.key)}"]`,
+    );
+  };
   const q = useQuery(pickerQuery);
   const where = useMemo(() => (q.data ? whereByName(q.data) : NO_LIST), [q.data]);
   // Stable while the Library list is: the rows are memoised.
@@ -83,16 +114,20 @@ export function SkillsSection() {
     [where],
   );
   return (
-    <Section title="Skills">
+    <Section
+      title="Skills"
+      totals={<SectionTotals own={ownItems.length + bundled.length} group={group} />}
+    >
       <ListField
         field="skills"
         label="Skills"
         noun="skill"
         group={meta.ownGroup}
         mono
-        lead={bundled.length > 0 ? <BundledSkills names={bundled} /> : null}
+        lead={bundled.length > 0 ? <BundledSkills names={bundled} source={source} /> : null}
         leadCount={bundled.length}
         format={format}
+        source={source}
         labelAction={(slot) => (
           <SkillPicker
             slot={slot}
@@ -103,12 +138,67 @@ export function SkillsSection() {
           />
         )}
       />
+      {group ? (
+        <FromKits entries={group.fromKits}>
+          {(e) => (
+            <CapabilityRow
+              key={e.key}
+              rowKey={e.key}
+              line1={
+                <span className="flex flex-wrap items-baseline gap-x-3">
+                  <span className="font-mono text-[0.8125rem]">{e.key}</span>
+                  <span className="text-[0.8125rem] text-muted-foreground">
+                    {skillBadge(e.value)}
+                  </span>
+                </span>
+              }
+              line2={
+                <OverrideDisclosure
+                  subject={e.key}
+                  source={e.source}
+                  sourceLabel={
+                    <SourceLabel
+                      source={e.source}
+                      param="skill"
+                      subject={e.key}
+                      ownGroup={meta.ownGroup}
+                    />
+                  }
+                  ownGroup={meta.ownGroup}
+                  overridden={e.overridden.map((o) => ({
+                    source: o.source,
+                    value: skillBadge(o.value),
+                  }))}
+                />
+              }
+              menu={
+                <KitRowMenu
+                  subject={e.key}
+                  source={e.source}
+                  param="skill"
+                  ownGroup={meta.ownGroup}
+                  // A kit's bundled skill has no Library counterpart to pick here.
+                  onOverride={
+                    meta.readOnly || e.value.kind !== "library" ? undefined : () => override(e)
+                  }
+                />
+              }
+            />
+          )}
+        </FromKits>
+      ) : null}
     </Section>
   );
 }
 
 /** The bundled `skills/` folders: always loaded, edited on the host, never here. */
-const BundledSkills = memo(function BundledSkills({ names }: { names: readonly string[] }) {
+const BundledSkills = memo(function BundledSkills({
+  names,
+  source,
+}: {
+  names: readonly string[];
+  source: (name: string) => ReactNode;
+}) {
   return (
     <ul aria-label="Bundled skills" className="grid">
       {names.map((n) => (
@@ -118,11 +208,16 @@ const BundledSkills = memo(function BundledSkills({ names }: { names: readonly s
           tabIndex={-1}
           className="flex min-h-8 items-start gap-2 rounded-md px-2 outline-none pointer-coarse:min-h-10"
         >
-          <span className="min-w-0 flex-1 py-1.5 font-mono text-[0.8125rem] [overflow-wrap:anywhere]">
-            {n}
-          </span>
-          <span className="shrink-0 py-1.5 text-[0.8125rem] text-muted-foreground">
-            {CONFIG_COPY.bundled}
+          <span className="min-w-0 flex-1 py-1.5">
+            <span className="flex items-start gap-2">
+              <span className="min-w-0 flex-1 font-mono text-[0.8125rem] [overflow-wrap:anywhere]">
+                {n}
+              </span>
+              <span className="shrink-0 text-[0.8125rem] text-muted-foreground">
+                {CONFIG_COPY.bundled}
+              </span>
+            </span>
+            {source(n)}
           </span>
         </li>
       ))}

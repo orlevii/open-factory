@@ -35,6 +35,7 @@ export function AddSecretRow({
   inputId,
   taken,
   check,
+  upstreamNote,
   onAdd,
 }: {
   /** The field's id (its errors focus here). */
@@ -43,6 +44,8 @@ export function AddSecretRow({
   taken: ReadonlySet<string>;
   /** The env-name rule (syntax, reserved names). */
   check: (name: string) => string | undefined;
+  /** The muted note when a kit already sets the name (spec §13.0): "Overrides kit github.". Not an error. */
+  upstreamNote?: (name: string) => string | undefined;
   onAdd: (env: string, key: string) => void;
 }) {
   const q = useQuery(secretsQueryOptions);
@@ -54,6 +57,7 @@ export function AddSecretRow({
   const noteId = useId();
   const pickerId = useId();
 
+  const info = note ? undefined : upstreamNote?.(env.trim());
   const options = useMemo(
     () => (q.data ?? []).map((s): ComboOption => ({ value: s.key, label: s.displayName })),
     [q.data],
@@ -91,9 +95,14 @@ export function AddSecretRow({
     <EnvRowShell
       as="div"
       note={
-        note || create.open ? (
+        note || info || create.open ? (
           <div className="grid gap-2">
             {note ? <ItemNote id={noteId} note={{ message: note, severity: "error" }} /> : null}
+            {info ? (
+              <p id={noteId} className="text-[0.8125rem] text-muted-foreground">
+                {info}
+              </p>
+            ) : null}
             {create.open ? (
               <AddSecretForm
                 key={create.round}
@@ -125,7 +134,7 @@ export function AddSecretRow({
         spellCheck={false}
         className="font-mono"
         aria-label={CONFIG_COPY.envName}
-        aria-describedby={note ? noteId : undefined}
+        aria-describedby={note || info ? noteId : undefined}
         aria-invalid={note ? true : undefined}
         onChange={(e) => {
           setEnv(e.target.value);

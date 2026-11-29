@@ -1,7 +1,7 @@
 import { MSG } from "@open-factory/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { memo, useId, useRef } from "react";
+import { memo, type ReactNode, useId, useRef } from "react";
 import { IssueIcon } from "@/components/code-editor/issue-list";
 import { secretsQueryOptions } from "@/features/settings/api";
 import { AddSecretForm } from "@/features/settings/forms/add-secret-form";
@@ -23,6 +23,7 @@ export const SecretRow = memo(function SecretRow({
   secretKey,
   index,
   note,
+  source,
   readOnly,
   onRemove,
   onAssign,
@@ -31,6 +32,8 @@ export const SecretRow = memo(function SecretRow({
   secretKey: string;
   index: number;
   note?: RowNote | undefined;
+  /** Line 2 when this mapping overrides a kit's. */
+  source?: ReactNode;
   readOnly: boolean;
   onRemove: (env: string, index: number) => void;
   /** Points this entry at a secret's key: Add it assigns the created one, whatever key the form derived. */
@@ -51,6 +54,7 @@ export const SecretRow = memo(function SecretRow({
     <EnvRowShell
       ref={row}
       envName={env}
+      source={source}
       note={
         shownNote || create.open ? (
           <>

@@ -29,6 +29,7 @@ export function ListField({
   leadCount,
   empty,
   format,
+  source,
 }: {
   field: ListFieldId;
   label: string;
@@ -42,6 +43,7 @@ export function ListField({
   leadCount?: number;
   empty?: ReactNode;
   format?: (value: string) => ReactNode;
+  source?: (value: string) => ReactNode;
 }) {
   const s = useConfigScope();
   const note = useFieldNote(field);
@@ -100,6 +102,7 @@ export function ListField({
       leadCount={leadCount}
       empty={empty}
       format={format}
+      source={source}
     />
   );
 }

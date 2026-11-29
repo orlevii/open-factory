@@ -188,6 +188,21 @@ export const KITS_COPY = {
   removed: (name: string) => `Removed ${name}`,
 } as const;
 
+/** The capability sections' two groups (spec §13.0, §13.3). */
+export const CAPABILITY_COPY = {
+  fromKits: "From kits",
+  showAll: "Show all",
+  editKit: "Edit kit",
+  /** "Override in this agent": the form's own group, lowercased. */
+  overrideIn: (ownGroup: string) => `Override in ${ownGroup.toLowerCase()}`,
+  /** A secret mapping a literal replaced, in the collision disclosure. */
+  wasSecret: "was a secret",
+} as const;
+
+/** The section label's totals, after its title: "· 6 · 1 overridden" (no overridden part at 0). */
+export const sectionTotals = (total: number, overridden: number) =>
+  overridden > 0 ? `· ${total} · ${overridden} overridden` : `· ${total}`;
+
 /** The polite announcement after a move: "github is now 3 of 3" (`default` counts as row 1). */
 export const kitPlace = (name: string, row: number, rows: number) =>
   `${name} is now ${row} of ${rows}`;

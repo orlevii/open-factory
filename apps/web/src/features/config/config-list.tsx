@@ -61,6 +61,8 @@ type Props = {
   empty?: ReactNode;
   /** A row's text from its value. A stable function: rows are memoised. */
   format?: (value: string) => ReactNode;
+  /** A row's line 2 from its value (an own value overriding a kit's), or null. A stable function. */
+  source?: (value: string) => ReactNode;
 };
 
 /** What a custom add control gets: the field's id and note wiring, and the add that checks duplicates. */
@@ -101,6 +103,7 @@ const Row = memo(function Row({
   mono,
   note,
   format,
+  source,
   register,
   onRemove,
 }: {
@@ -111,6 +114,7 @@ const Row = memo(function Row({
   mono?: boolean;
   note?: RowNote;
   format?: (value: string) => ReactNode;
+  source?: (value: string) => ReactNode;
   register: (key: string, el: HTMLLIElement | null) => void;
   /** Absent on read-only rows (a read-only form): no remove button. */
   onRemove?: (index: number) => void;
@@ -129,6 +133,7 @@ const Row = memo(function Row({
     >
       <div className="min-w-0 flex-1">
         <p className={cn(VALUE, mono && !format && MONO)}>{format ? format(value) : value}</p>
+        {source?.(value)}
         {note ? (
           <p
             id={noteId}
@@ -183,6 +188,7 @@ export function ConfigList({
   leadCount = 0,
   empty,
   format,
+  source,
 }: Props) {
   const [text, setText] = useState("");
   const rows = useRef(new Map<string, HTMLLIElement>());
@@ -259,6 +265,7 @@ export function ConfigList({
             mono={mono}
             note={rowNotes?.get(i)}
             format={format}
+            source={source}
             register={register}
             onRemove={readOnly ? undefined : remove}
           />

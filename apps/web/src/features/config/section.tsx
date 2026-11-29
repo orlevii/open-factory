@@ -6,13 +6,18 @@ import { fieldPath } from "./fields";
 import { CONFIG_COPY, CONFIG_FIELD_MSG } from "./messages";
 import { useConfigScope } from "./scope";
 
-/** One form section (spec §12.2): an h2, then its fields in an I4 `field-stack`. `action` sits on the heading line. */
+/**
+ * One form section (spec §12.2): an h2, then its fields in an I4 `field-stack`. `totals` follow the title on the label
+ * line (a capability section's "· 6 · 1 overridden"); `action` sits at the end of it.
+ */
 export function Section({
   title,
+  totals,
   action,
   children,
 }: {
   title: string;
+  totals?: ReactNode;
   action?: ReactNode;
   children: ReactNode;
 }) {
@@ -20,9 +25,12 @@ export function Section({
   return (
     <section aria-labelledby={id} className="grid gap-3">
       <div className="flex min-h-7 items-center justify-between gap-2">
-        <h2 id={id} className="text-[0.9375rem] font-medium">
-          {title}
-        </h2>
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-1">
+          <h2 id={id} className="text-[0.9375rem] font-medium">
+            {title}
+          </h2>
+          {totals}
+        </div>
         {action}
       </div>
       <div className="field-stack">{children}</div>

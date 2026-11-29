@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { type Db, schema } from "@open-factory/db";
 import { type CredentialKind, type CredentialSummary, MSG } from "@open-factory/shared";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { eq } from "drizzle-orm";
+import { type ConfigReadModel, usesCredential } from "../agents/config-read-model.ts";
 import type { EventBus } from "../agents/event-bus.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
 import { type Vault, VaultError } from "../crypto/vault.ts";
-import { inUseViolation, mentions, pgCode } from "../db-errors.ts";
+import { mentions, pgCode } from "../db-errors.ts";
 import { ApiError } from "../errors.ts";
 import { toRateLimitState } from "./rate-limit-state.ts";
 import type { CredentialVerifier, VerifyResult } from "./verify.ts";
@@ -26,6 +27,9 @@ export class CredentialService {
       db: Db;
       vault: Vault;
       verifier: CredentialVerifier;
+      readModel: Pick<ConfigReadModel, "agentsUsing">;
+      /** The factory default credential's name, read at each check: agents that set none use it. */
+      defaultCredential: () => string | undefined;
       runtimes: AgentRuntimes;
       bus: Pick<EventBus, "publishAll">;
       now: () => Date;
@@ -33,48 +37,29 @@ export class CredentialService {
     },
   ) {}
 
-  private async users(credentialId: string) {
-    const rows = await this.d.db
-      .select({
-        id: schema.agents.id,
-        handle: schema.principals.handle,
-        archivedAt: schema.agents.archivedAt,
-        kind: schema.agents.kind,
-        reportsTo: schema.agents.reportsTo,
-      })
-      .from(schema.agents)
-      .innerJoin(schema.principals, eq(schema.principals.id, schema.agents.id))
-      .where(and(eq(schema.agents.credentialId, credentialId), isNull(schema.agents.terminatedAt)));
-    // A live spawned agent counts as its spawner: the human fixes the persistent agent's credential.
-    const spawnerIds = [
-      ...new Set(rows.flatMap((r) => (r.kind === "ephemeral" && r.reportsTo ? [r.reportsTo] : []))),
-    ];
-    const spawners = new Map(
-      spawnerIds.length
-        ? (
-            await this.d.db
-              .select({ id: schema.agents.id, handle: schema.principals.handle })
-              .from(schema.agents)
-              .innerJoin(schema.principals, eq(schema.principals.id, schema.agents.id))
-              .where(inArray(schema.agents.id, spawnerIds))
-          ).map((a) => [a.id, a.handle])
-        : [],
+  /**
+   * Who uses the credential: agent.yaml names it, or names none while it is the factory default, plus those agents'
+   * live spawned children (spec §14). A spawned agent shows as its spawner: the human fixes the persistent agent.
+   */
+  private async users(name: string) {
+    const users = await this.d.readModel.agentsUsing(
+      usesCredential(name, this.d.defaultCredential()),
     );
-    const named = rows.map((r) => ({
-      id: r.id,
-      handle: (r.kind === "ephemeral" && r.reportsTo && spawners.get(r.reportsTo)) || r.handle,
-      archivedAt: r.kind === "ephemeral" ? null : r.archivedAt,
+    const named = users.map((u) => ({
+      id: u.id,
+      handle: u.spawnedBy ?? u.handle,
+      archived: u.archived,
     }));
     const byHandle = (a: { handle: string }, b: { handle: string }) =>
       a.handle.localeCompare(b.handle);
     return {
-      active: named.filter((r) => !r.archivedAt).sort(byHandle),
-      archived: named.filter((r) => r.archivedAt).sort(byHandle),
+      active: named.filter((r) => !r.archived).sort(byHandle),
+      archived: named.filter((r) => r.archived).sort(byHandle),
     };
   }
 
   private async summarize(row: typeof schema.credentials.$inferSelect): Promise<CredentialSummary> {
-    const u = await this.users(row.id);
+    const u = await this.users(row.name);
     return {
       name: row.name,
       kind: row.kind,
@@ -97,8 +82,8 @@ export class CredentialService {
     return row;
   }
 
-  private async inUse(id: string) {
-    const u = await this.users(id);
+  private async inUse(name: string) {
+    const u = await this.users(name);
     if (!u.active.length && !u.archived.length) return undefined;
     const usedBy = handles(u.active);
     const archivedUsedBy = handles(u.archived);
@@ -239,7 +224,7 @@ export class CredentialService {
     });
     if (!updated) throw this.notFoundById();
     // One failed restart is logged by handle and never aborts the rest or the write.
-    const active = (await this.users(id)).active;
+    const active = (await this.users(updated.name)).active;
     const results = await Promise.allSettled(
       active.map((a) => this.d.runtimes.requestRestart(a.id)),
     );
@@ -286,14 +271,8 @@ export class CredentialService {
 
   async remove(name: string): Promise<void> {
     const row = await this.rowByName(name);
-    const busy = await this.inUse(row.id);
+    const busy = await this.inUse(row.name);
     if (busy) throw busy;
-    try {
-      await this.d.db.delete(schema.credentials).where(eq(schema.credentials.id, row.id));
-    } catch (err) {
-      // An agent took the credential after the check: the FK restricts the delete.
-      if (inUseViolation(err)) throw (await this.inUse(row.id)) ?? err;
-      throw err;
-    }
+    await this.d.db.delete(schema.credentials).where(eq(schema.credentials.id, row.id));
   }
 }

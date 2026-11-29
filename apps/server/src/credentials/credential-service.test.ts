@@ -1,15 +1,27 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { schema } from "@open-factory/db";
 import type { ServerMessage } from "@open-factory/shared";
 import { eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { ConfigReadModel } from "../agents/config-read-model.ts";
+import { AgentConfigStore } from "../agents/config-store.ts";
+import { seedConfigAgent } from "../agents/testing/config-agents.ts";
 import { ev, FakeDriver } from "../agents/testing/fake-driver.ts";
+import { Vault } from "../crypto/vault.ts";
 import { FIELD_MSG } from "../field-messages.ts";
-import { makeTestApp } from "../test/helpers.ts";
-import { seedTestPrincipal } from "../test/principals.ts";
+import { createTestDb } from "../test/helpers.ts";
+import { seedTestUser } from "../test/principals.ts";
+import { KeyedMutex } from "../workspace/lock.ts";
 import { CredentialService } from "./credential-service.ts";
 import { CredentialVerifier, type VerifyResult } from "./verify.ts";
 
-let t: Awaited<ReturnType<typeof makeTestApp>>;
+let t: Awaited<ReturnType<typeof createTestDb>>;
+let home: string;
+const vault = new Vault("t".repeat(40));
+/** The factory default credential the service reads on every check. */
+let defaultCredential: string | undefined;
 let result: VerifyResult = { ok: true };
 const seen: string[] = [];
 const verifier = {
@@ -25,7 +37,13 @@ const warns: { obj: object; msg: string }[] = [];
 const published: ServerMessage[] = [];
 
 beforeAll(async () => {
-  t = await makeTestApp();
+  t = await createTestDb();
+  await seedTestUser(t.db, "or");
+  home = mkdtempSync(path.join(tmpdir(), "credentials-"));
+  const readModel = new ConfigReadModel({
+    db: t.db,
+    configs: new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() }),
+  });
   const runtimes = {
     requestRestart: async (id: string) => {
       if (failRestart.has(id)) throw new Error("boom");
@@ -34,8 +52,10 @@ beforeAll(async () => {
   };
   svc = new CredentialService({
     db: t.db,
-    vault: t.app.vault,
+    vault,
     verifier,
+    readModel,
+    defaultCredential: () => defaultCredential,
     runtimes: runtimes as never,
     bus: { publishAll: (m) => void published.push(m) },
     now: () => new Date(),
@@ -53,7 +73,7 @@ test("create stores a sealed value; list never contains it", async () => {
   expect(c.lastVerifiedAt).toEqual(expect.any(String));
   const row = await rowOf("work");
   expect(row.valueEnc.includes(Buffer.from(TOKEN))).toBe(false);
-  expect(t.app.vault.open(row.valueEnc, `credentials:${row.id}`)).toBe(TOKEN);
+  expect(vault.open(row.valueEnc, `credentials:${row.id}`)).toBe(TOKEN);
   expect(JSON.stringify(await svc.list())).not.toContain(TOKEN);
   expect(JSON.stringify(c)).not.toContain(TOKEN);
 });
@@ -102,13 +122,13 @@ async function rowOf(name: string) {
   return row;
 }
 
-async function agentUsing(handle: string, credentialName: string, archived = false) {
-  const a = await t.seedAgent({ handle });
-  const c = await rowOf(credentialName);
-  await t.db
-    .update(schema.agents)
-    .set({ credentialId: c.id, archivedAt: archived ? new Date() : null })
-    .where(eq(schema.agents.id, a.id));
+/** An agent whose agent.yaml names `credentialName` (or names none, inheriting the default, when null). */
+async function agentUsing(handle: string, credentialName: string | null, archived = false) {
+  const a = await seedConfigAgent(t.db, home, {
+    handle,
+    yaml: credentialName ? `runtime: local\ncredential: ${credentialName}\n` : "runtime: local\n",
+    archived,
+  });
   return a.id;
 }
 
@@ -123,7 +143,7 @@ test("replace re-verifies, reseals and restarts each active user (not archived)"
   expect(r.lastError).toBeNull();
   expect(restarts.sort()).toEqual([a, b].sort());
   const row = await rowOf("work");
-  expect(t.app.vault.open(row.valueEnc, `credentials:${row.id}`)).toBe("new-token-value");
+  expect(vault.open(row.valueEnc, `credentials:${row.id}`)).toBe("new-token-value");
 });
 
 test("replace with a rejected value keeps the old one and restarts nobody", async () => {
@@ -132,7 +152,7 @@ test("replace with a rejected value keeps the old one and restarts nobody", asyn
   await expect(svc.replace("work", "nope")).rejects.toMatchObject({ code: "credential_rejected" });
   expect(restarts).toEqual([]);
   const row = await rowOf("work");
-  expect(t.app.vault.open(row.valueEnc, `credentials:${row.id}`)).toBe("new-token-value");
+  expect(vault.open(row.valueEnc, `credentials:${row.id}`)).toBe("new-token-value");
   result = { ok: true };
 });
 
@@ -174,7 +194,10 @@ test("replace: one rejected restart doesn't abort the others and is logged by ha
   expect(warns).toHaveLength(1);
   expect(warns[0]?.obj).toEqual({ handle: "fa" });
   expect(JSON.stringify(warns)).not.toContain("boom");
-  await t.db.delete(schema.agents).where(inArray(schema.agents.id, [a, b]));
+  await t.db
+    .update(schema.agents)
+    .set({ terminatedAt: new Date(), kind: "ephemeral" })
+    .where(inArray(schema.agents.id, [a, b]));
 });
 
 test("reverify of an undecryptable value → readable 409, not a 500", async () => {
@@ -218,78 +241,68 @@ test("remove: only-active and only-archived wording", async () => {
   });
 });
 
-async function spawnedUsing(
-  handle: string,
-  spawnerId: string,
-  credentialName: string,
-  terminated = false,
-) {
-  const c = await rowOf(credentialName);
-  const id = `${handle}-id`;
-  await seedTestPrincipal(t.db, "agent", handle, id);
-  await t.db.insert(schema.agents).values({
-    id,
-    displayName: handle,
-    template: "t",
-    config: {} as never,
-    runtime: "local",
-    kind: "ephemeral",
-    reportsTo: spawnerId,
-    credentialId: c.id,
-    terminatedAt: terminated ? new Date() : null,
-  });
-  return id;
+async function spawnedBy(handle: string, spawnerId: string, terminated = false) {
+  const a = await seedConfigAgent(t.db, home, { handle, reportsTo: spawnerId, terminated });
+  return a.id;
 }
 
-test("#30: a credential used only by a terminated agent deletes and nulls its reference", async () => {
+test("a terminated agent naming the credential never blocks its delete", async () => {
   result = { ok: true };
   await svc.create({ name: "gone", kind: "api_key", value: "k", expiresAt: null });
-  const lead = await agentUsing("lead1", "gone");
-  // The spawner moves off; only the terminated kid still references it.
-  await svc.create({ name: "elsewhere", kind: "api_key", value: "k", expiresAt: null });
-  await t.db
-    .update(schema.agents)
-    .set({ credentialId: (await rowOf("elsewhere")).id })
-    .where(eq(schema.agents.id, lead));
-  const kid = await spawnedUsing("kid-t1", lead, "gone", true);
+  await seedConfigAgent(t.db, home, {
+    handle: "gone-t1",
+    yaml: "runtime: local\ncredential: gone\n",
+    terminated: true,
+    reportsTo: await agentUsing("gone-lead", "elsewhere"),
+  });
   await svc.remove("gone");
-  const [row] = await t.db.select().from(schema.agents).where(eq(schema.agents.id, kid));
-  expect(row?.credentialId).toBeNull();
+  expect((await svc.list()).map((c) => c.name)).not.toContain("gone");
 });
 
-test("#30: a live spawned user is named as its spawner, once", async () => {
+test("#30: a live spawned user is named as its spawner, once, and restarts with it", async () => {
   result = { ok: true };
   await svc.create({ name: "lent", kind: "api_key", value: "k", expiresAt: null });
   const lead = await agentUsing("lead", "lent");
-  await spawnedUsing("kid-a", lead, "lent");
-  await spawnedUsing("kid-b", lead, "lent");
-  await spawnedUsing("kid-dead", lead, "lent", true);
+  const kidA = await spawnedBy("kid-a", lead);
+  const kidB = await spawnedBy("kid-b", lead);
+  await spawnedBy("kid-dead", lead, true);
   await expect(svc.remove("lent")).rejects.toMatchObject({
     status: 409,
     code: "credential_in_use",
     message: "Used by @lead. Change their credential first.",
     extra: { usedBy: ["lead"], archivedUsedBy: [] },
   });
+  restarts.length = 0;
+  await svc.replace("lent", "k2");
+  expect(restarts.sort()).toEqual([lead, kidA, kidB].sort());
 });
 
-test("#30: a live user inserted between the check and the delete is a 409 (the 23514 path)", async () => {
+test("Review Focus 2: deleting the factory default while agents inherit it is refused, listing them (archived marked)", async () => {
   result = { ok: true };
-  await svc.create({ name: "race30", kind: "api_key", value: "k", expiresAt: null });
-  await agentUsing("racer30", "race30");
-  const spy = vi
-    .spyOn(svc as unknown as { users: (id: string) => Promise<unknown> }, "users")
-    .mockResolvedValueOnce({ active: [], archived: [] });
+  await svc.create({ name: "house", kind: "api_key", value: "k", expiresAt: null });
+  defaultCredential = "house";
   try {
-    await expect(svc.remove("race30")).rejects.toMatchObject({
+    const heir = await agentUsing("heir", null);
+    await agentUsing("old-heir", null, true);
+    await spawnedBy("heir-kid", heir);
+    // An agent naming another credential doesn't inherit the default.
+    await agentUsing("picky", "work");
+    await expect(svc.remove("house")).rejects.toMatchObject({
       status: 409,
       code: "credential_in_use",
-      message: "Used by @racer30. Change their credential first.",
-      extra: { usedBy: ["racer30"], archivedUsedBy: [] },
+      extra: { usedBy: ["heir"], archivedUsedBy: ["old-heir"] },
     });
+    const summary = (await svc.list()).find((c) => c.name === "house");
+    expect(summary?.usedBy).toContain("heir");
+    expect(summary?.usedBy).not.toContain("picky");
+    expect(summary?.usedBy).not.toContain("heir-kid");
+    expect(summary?.archivedUsedBy).toEqual(["old-heir"]);
+    // Once it isn't the default, nobody relies on it.
+    defaultCredential = undefined;
+    await svc.remove("house");
   } finally {
-    spy.mockRestore();
+    defaultCredential = undefined;
   }
-  expect((await svc.list()).map((c) => c.name)).toContain("race30");
 });
 
 test("remove when unused succeeds", async () => {
@@ -364,7 +377,7 @@ test("insertVerified never calls the verifier, seals the value and rejects a dup
   });
   expect(seen.length).toBe(before);
   const row = await rowOf("w-iv");
-  expect(t.app.vault.open(row.valueEnc, `credentials:${row.id}`)).toBe("v");
+  expect(vault.open(row.valueEnc, `credentials:${row.id}`)).toBe("v");
   expect(JSON.stringify(summary)).not.toContain('"v"');
   await expect(
     svc.insertVerified({ name: "w-iv", kind: "oauth_token", value: "v2", expiresAt: null }),

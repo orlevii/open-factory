@@ -23,7 +23,11 @@ beforeEach(() => {
   resetSheets();
   mockApi({
     "GET /api/secrets": () =>
-      json({ secrets: [{ name: "GH_TOKEN", updatedAt: "2026-11-01T00:00:00Z", usedBy: [] }] }),
+      json({
+        secrets: [
+          { name: "GH_TOKEN", updatedAt: "2026-11-01T00:00:00Z", usedBy: [], archivedUsedBy: [] },
+        ],
+      }),
     "GET /api/library/skills": () =>
       json({
         hostDir: "/skills",
@@ -271,9 +275,20 @@ test("Insert secret with no saved caret appends; a secret the template already l
 
 const SECRET_ROUTES = {
   "GET /api/secrets": () =>
-    json({ secrets: [{ name: "GH_TOKEN", updatedAt: "2026-11-01T00:00:00Z", usedBy: [] }] }),
+    json({
+      secrets: [
+        { name: "GH_TOKEN", updatedAt: "2026-11-01T00:00:00Z", usedBy: [], archivedUsedBy: [] },
+      ],
+    }),
   "PUT /api/secrets/NEW_TOKEN": () =>
-    json({ secret: { name: "NEW_TOKEN", updatedAt: "2026-11-25T00:00:00Z", usedBy: [] } }),
+    json({
+      secret: {
+        name: "NEW_TOKEN",
+        updatedAt: "2026-11-25T00:00:00Z",
+        usedBy: [],
+        archivedUsedBy: [],
+      },
+    }),
 };
 async function openAddSecret() {
   render(<Form start={{ mcp: { mcpServers: { gh: { command: "npx" } } } }} />);

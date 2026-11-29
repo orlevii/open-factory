@@ -1167,12 +1167,18 @@ function storing() {
   };
 }
 function storingSecrets() {
-  const secrets: { name: string; updatedAt: string; usedBy: string[] }[] = [];
+  const secrets: { name: string; updatedAt: string; usedBy: string[]; archivedUsedBy: string[] }[] =
+    [];
   return {
     secrets,
     extra: {
       "PUT /api/secrets/GH_TOKEN": () => {
-        const secret = { name: "GH_TOKEN", updatedAt: "2026-11-22T08:00:00.000Z", usedBy: [] };
+        const secret = {
+          name: "GH_TOKEN",
+          updatedAt: "2026-11-22T08:00:00.000Z",
+          usedBy: [],
+          archivedUsedBy: [],
+        };
         secrets.push(secret);
         return json({ secret });
       },

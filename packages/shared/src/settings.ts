@@ -35,6 +35,7 @@ export const secretSummarySchema = z.object({
   name: z.string(),
   updatedAt: z.string(),
   usedBy: z.array(z.string()),
+  archivedUsedBy: z.array(z.string()),
 });
 export type SecretSummary = z.infer<typeof secretSummarySchema>;
 export const secretsListSchema = z.object({ secrets: z.array(secretSummarySchema) });

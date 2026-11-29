@@ -50,6 +50,7 @@ const secret = (o: Partial<SecretSummary> = {}): SecretSummary => ({
   name: "GH_TOKEN",
   updatedAt: hoursAgo(3),
   usedBy: [],
+  archivedUsedBy: [],
   ...o,
 });
 const project = (o: Partial<ProjectSummary> = {}): ProjectSummary => ({

@@ -41,6 +41,7 @@ export function hostOnlyLibrary(
 ): LibraryIndex {
   return new LibraryIndex({
     db: undefined as never,
+    readModel: undefined as never,
     store: {
       sources: async () => sources,
       agents: async () => [],

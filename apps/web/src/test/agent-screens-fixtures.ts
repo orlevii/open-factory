@@ -67,7 +67,7 @@ export interface World {
   templates?: ReturnType<typeof templateSummary>[];
   details?: Record<string, ReturnType<typeof templateDetail>>;
   projects?: ReturnType<typeof project>[];
-  secrets?: { name: string; updatedAt: string; usedBy: string[] }[];
+  secrets?: { name: string; updatedAt: string; usedBy: string[]; archivedUsedBy: string[] }[];
   users?: unknown[];
   extra?: Record<string, Handler>;
 }

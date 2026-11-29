@@ -203,7 +203,12 @@ export function SecretsSection({ addSecret }: { addSecret?: string }) {
                       · updated <TimeAgo iso={s.updatedAt} />
                     </span>
                   </span>
-                  <Usage active={s.usedBy} verb="Used by" none="Not used" />
+                  <Usage
+                    active={s.usedBy}
+                    archived={s.archivedUsedBy}
+                    verb="Used by"
+                    none="Not used"
+                  />
                 </RowLine>
                 <InlineOutcome
                   tone={rowOutcome[s.name]?.tone}

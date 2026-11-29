@@ -1,76 +1,44 @@
 import { randomUUID } from "node:crypto";
 import { type Db, schema } from "@open-factory/db";
 import type { ProjectSummary } from "@open-factory/shared";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { eq } from "drizzle-orm";
+import type { ConfigReadModel, ConfigUser } from "../agents/config-read-model.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
-import { inUseViolation, mentions, pgCode } from "../db-errors.ts";
+import { mentions, pgCode } from "../db-errors.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
 import { resolveHostFolder } from "../host-path.ts";
 import type { TemplateIndex } from "../templates/template-index.ts";
 
 type ProjectRow = typeof schema.projects.$inferSelect;
-type Holder = { id: string; handle: string; spawnedBy?: string };
 interface Grants {
-  active: Holder[];
-  archived: Holder[];
+  active: ConfigUser[];
+  archived: ConfigUser[];
 }
+
+/** The agents whose own agent.yaml names the project: a spawned child follows its spawner and isn't granted itself. */
+const direct = (users: ConfigUser[]) => users.filter((u) => !u.spawnedBy).map((u) => u.handle);
 
 export class ProjectService {
   constructor(
     private readonly d: {
       db: Db;
       runtimes: AgentRuntimes;
-      templates: TemplateIndex;
+      templates: Pick<TemplateIndex, "scan">;
+      readModel: Pick<ConfigReadModel, "agentsUsing">;
       log?: { warn: (obj: object, msg: string) => void };
     },
   ) {}
 
-  private async grants(projectId: string): Promise<Grants> {
-    const rows = await this.d.db
-      .select({
-        id: schema.agents.id,
-        handle: schema.principals.handle,
-        archivedAt: schema.agents.archivedAt,
-        kind: schema.agents.kind,
-        reportsTo: schema.agents.reportsTo,
-      })
-      .from(schema.agentProjectGrants)
-      .innerJoin(schema.agents, eq(schema.agents.id, schema.agentProjectGrants.agentId))
-      .innerJoin(schema.principals, eq(schema.principals.id, schema.agents.id))
-      .where(
-        and(
-          eq(schema.agentProjectGrants.projectId, projectId),
-          // A terminated agent's grants are gone anyway; it never blocks a delete.
-          isNull(schema.agents.terminatedAt),
-        ),
-      );
-    const spawnerIds = [
-      ...new Set(rows.flatMap((r) => (r.kind === "ephemeral" && r.reportsTo ? [r.reportsTo] : []))),
-    ];
-    const spawners = new Map(
-      spawnerIds.length
-        ? (
-            await this.d.db
-              .select({ id: schema.agents.id, handle: schema.principals.handle })
-              .from(schema.agents)
-              .innerJoin(schema.principals, eq(schema.principals.id, schema.agents.id))
-              .where(inArray(schema.agents.id, spawnerIds))
-          ).map((a) => [a.id, a.handle])
-        : [],
-    );
-    const holders: (Holder & { archivedAt: Date | null })[] = rows.map((r) => ({
-      id: r.id,
-      handle: r.handle,
-      archivedAt: r.archivedAt,
-      ...(r.kind === "ephemeral" && r.reportsTo && spawners.get(r.reportsTo)
-        ? { spawnedBy: spawners.get(r.reportsTo) }
-        : {}),
-    }));
-    const byHandle = (a: Holder, b: Holder) => a.handle.localeCompare(b.handle);
+  /**
+   * The agents whose agent.yaml lists the project, plus their live spawned children, whose projects follow their
+   * spawner (spec §9). Archived ones are listed apart (spec §14).
+   */
+  private async grants(name: string): Promise<Grants> {
+    const users = await this.d.readModel.agentsUsing((y) => y.projects.includes(name));
     return {
-      active: holders.filter((r) => !r.archivedAt).sort(byHandle),
-      archived: holders.filter((r) => r.archivedAt).sort(byHandle),
+      active: users.filter((u) => !u.archived),
+      archived: users.filter((u) => u.archived),
     };
   }
 
@@ -85,13 +53,13 @@ export class ProjectService {
     row: ProjectRow,
     tpls?: { name: string; projects: string[] }[],
   ): Promise<ProjectSummary> {
-    const g = await this.grants(row.id);
+    const g = await this.grants(row.name);
     const all = tpls ?? (await this.templatesListing());
     return {
       name: row.name,
       hostPath: row.hostPath,
-      grantedTo: g.active.map((a) => a.handle),
-      archivedGrantedTo: g.archived.map((a) => a.handle),
+      grantedTo: direct(g.active),
+      archivedGrantedTo: direct(g.archived),
       templates: all
         .filter((t) => t.projects.includes(row.name))
         .map((t) => t.name)
@@ -172,7 +140,7 @@ export class ProjectService {
     }
     if (!updated) throw new ApiError(404, "project_not_found", `No project named ${name}.`);
     // The symlink and additionalDirectories change at the next start.
-    const holders = (await this.grants(row.id)).active;
+    const holders = (await this.grants(row.name)).active;
     const results = await Promise.allSettled(
       holders.map((a) => this.d.runtimes.requestRestart(a.id)),
     );
@@ -183,24 +151,17 @@ export class ProjectService {
     return this.summarize(updated);
   }
 
-  private async inUse(id: string, name: string) {
-    const g = await this.grants(id);
+  private async inUse(name: string) {
+    const g = await this.grants(name);
     if (!g.active.length && !g.archived.length) return undefined;
     const templates = (await this.templatesListing())
       .filter((t) => t.projects.includes(name))
       .map((t) => t.name)
       .sort();
-    const grantedTo = g.active.map((a) => a.handle);
-    const archivedGrantedTo = g.archived.map((a) => a.handle);
-    const direct = g.active.filter((a) => !a.spawnedBy).map((a) => a.handle);
+    const grantedTo = direct(g.active);
+    const archivedGrantedTo = direct(g.archived);
     const message = [
-      direct.length ? `Granted to ${mentions(direct)}. Remove the grant first.` : "",
-      ...g.active
-        .filter((a) => a.spawnedBy)
-        .map(
-          (a) =>
-            `Granted to @${a.handle} (spawned by @${a.spawnedBy}); change @${a.spawnedBy}'s grants or terminate it first.`,
-        ),
+      grantedTo.length ? `Granted to ${mentions(grantedTo)}. Remove the grant first.` : "",
       archivedGrantedTo.length
         ? `Archived agents ${mentions(archivedGrantedTo)} still hold a grant.`
         : "",
@@ -216,14 +177,8 @@ export class ProjectService {
 
   async remove(name: string): Promise<void> {
     const row = await this.rowByName(name);
-    const busy = await this.inUse(row.id, row.name);
+    const busy = await this.inUse(row.name);
     if (busy) throw busy;
-    try {
-      await this.d.db.delete(schema.projects).where(eq(schema.projects.id, row.id));
-    } catch (err) {
-      // A grant appeared after the check: the FK restricts the delete.
-      if (inUseViolation(err)) throw (await this.inUse(row.id, row.name)) ?? err;
-      throw err;
-    }
+    await this.d.db.delete(schema.projects).where(eq(schema.projects.id, row.id));
   }
 }

@@ -15,8 +15,10 @@ import type postgres from "postgres";
 import { AgentService } from "./agents/agent-service.ts";
 import { ChatStore } from "./agents/chat-store.ts";
 import { ConfigChanges, dbConfigChangeAgents } from "./agents/config-changes.ts";
+import { ConfigReadModel } from "./agents/config-read-model.ts";
 import { ConfigResolver } from "./agents/config-resolver.ts";
 import { ConfigService } from "./agents/config-service.ts";
+import { AgentConfigStore } from "./agents/config-store.ts";
 import { EventBus } from "./agents/event-bus.ts";
 import { EventStore } from "./agents/event-store.ts";
 import { PolicyInputs } from "./agents/policy-inputs.ts";
@@ -226,18 +228,22 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   await mkdir(path.join(config.factoryHome, "agents"), { recursive: true });
   await mkdir(path.join(config.factoryHome, "templates"), { recursive: true });
 
+  const lock = new KeyedMutex();
+  const configStore = new AgentConfigStore({ factoryHome: config.factoryHome, lock });
+  // Who uses a credential, secret, project or skill: read from the agents' config files.
+  const readModel = new ConfigReadModel({ db: deps.db, configs: configStore });
   // S10 §8.2: the settings row loads before anything that reads it (the runtimes, boot reconciliation).
-  const settings = await FactorySettings.load(deps.db, app.log);
+  const settings = await FactorySettings.load(deps.db, readModel, app.log);
   app.decorate("factorySettings", settings);
 
   const store = new EventStore(deps.db);
   const bus = new EventBus();
   const vault = new Vault(config.secretKey);
-  const lock = new KeyedMutex();
   // I5 §5.3: the Library validates templates and resolves every start's skills. It reads the template side through a
   // lazy port, because `TemplateIndex` is built with the Library.
   const library = new LibraryIndex({
     db: deps.db,
+    readModel,
     hostClaudeDir: config.hostClaudeDir,
     factoryHome: config.factoryHome,
     templates: () => templates,
@@ -410,6 +416,8 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     db: deps.db,
     vault,
     verifier,
+    readModel,
+    defaultCredential: () => settings.get().defaultCredential,
     runtimes,
     bus,
     now: clock,
@@ -454,8 +462,14 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
       publishPrincipal: publishPrincipalFrame,
     }),
   );
-  app.decorate("secrets", new SecretService({ db: deps.db, vault, runtimes, log: app.log }));
-  app.decorate("projects", new ProjectService({ db: deps.db, runtimes, templates, log: app.log }));
+  app.decorate(
+    "secrets",
+    new SecretService({ db: deps.db, vault, readModel, runtimes, log: app.log }),
+  );
+  app.decorate(
+    "projects",
+    new ProjectService({ db: deps.db, runtimes, templates, readModel, log: app.log }),
+  );
   app.decorate("vault", vault);
   app.decorate("templates", templates);
   app.decorate("resolver", resolver);

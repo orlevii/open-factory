@@ -1,10 +1,16 @@
 // CI only: needs Postgres (createTestDb).
-import { randomUUID } from "node:crypto";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { schema } from "@open-factory/db";
 import type { ConfigDoc } from "@open-factory/shared";
 import { afterAll, beforeAll, expect, test } from "vitest";
+import { ConfigReadModel } from "../agents/config-read-model.ts";
+import { AgentConfigStore } from "../agents/config-store.ts";
+import { seedConfigAgent } from "../agents/testing/config-agents.ts";
 import { createTestDb } from "../test/helpers.ts";
-import { seedTestPrincipal, seedTestUser, testManagerUserId } from "../test/principals.ts";
+import { seedTestUser } from "../test/principals.ts";
+import { KeyedMutex } from "../workspace/lock.ts";
 import { LibraryIndex } from "./library-index.ts";
 
 let tdb: Awaited<ReturnType<typeof createTestDb>>;
@@ -33,30 +39,26 @@ test("the database store reads live sources and live agents, and usedBy counts t
     { ...base, skills: ["tdd"] },
     { ...base, skills: ["gone"], deletedAt: new Date() },
   ]);
-  const [cred] = await db
-    .insert(schema.credentials)
-    .values({ id: randomUUID(), name: "c", kind: "api_key", valueEnc: Buffer.from("x") })
-    .returning();
-  const agent = async (handle: string, o: { archivedAt?: Date; config?: object } = {}) => {
-    const principal = await seedTestPrincipal(db, "agent", handle);
-    await db.insert(schema.agents).values({
-      id: principal.id,
-      displayName: handle,
-      template: "dev",
-      config: o.config ?? {},
-      runtime: "local",
-      credentialId: cred?.id,
-      reportsTo: await testManagerUserId(db),
-      archivedAt: o.archivedAt,
+  const home = mkdtempSync(path.join(tmpdir(), "library-db-"));
+  const agent = (handle: string, skills: string[], o: { archived?: boolean } = {}) =>
+    seedConfigAgent(db, home, {
+      handle,
+      yaml: `runtime: local\nskills: [${skills.join(", ")}]\n`,
+      ...o,
     });
-  };
-  await agent("ann");
-  await agent("bob", { archivedAt: new Date() });
-  await agent("cy", { config: { template: { skills: ["other"] } } });
+  await agent("ann", ["tdd"]);
+  await agent("bob", ["tdd"], { archived: true });
+  await agent("cy", ["other", "tdd"]);
+  // An invalid agent.yaml lists nothing.
+  await seedConfigAgent(db, home, { handle: "dee", yaml: "skills: [tdd]\nbogus: 1\n" });
 
-  const doc = { template: { skills: ["tdd"] }, settings: {}, mcp: { mcpServers: {} } } as ConfigDoc;
+  const doc: ConfigDoc = { yaml: { skills: ["tdd"] }, settings: {}, mcp: { mcpServers: {} } };
   const idx = new LibraryIndex({
     db,
+    readModel: new ConfigReadModel({
+      db,
+      configs: new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() }),
+    }),
     hostClaudeDir: "/nonexistent",
     factoryHome: "/nonexistent",
     templates: () => ({
@@ -65,7 +67,7 @@ test("the database store reads live sources and live agents, and usedBy counts t
       lastValid: async () => doc,
     }),
   });
-  // An agent uses the union of its template's skills and its own: cy lists "other" itself and inherits "tdd".
+  // Each live agent's skills are its agent.yaml's: archived bob and invalid dee count for nothing.
   expect(await idx.usedBy("tdd")).toEqual({ templates: ["dev"], agents: ["ann", "cy"] });
   expect(await idx.usedBy("other")).toEqual({ templates: [], agents: ["cy"] });
   const groups = await idx.skills();

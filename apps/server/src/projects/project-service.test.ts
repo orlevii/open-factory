@@ -1,29 +1,37 @@
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { schema } from "@open-factory/db";
 import { MSG } from "@open-factory/shared";
-import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { ConfigReadModel } from "../agents/config-read-model.ts";
+import { AgentConfigStore } from "../agents/config-store.ts";
+import { seedConfigAgent } from "../agents/testing/config-agents.ts";
 import { FIELD_MSG } from "../field-messages.ts";
-import { agentRecords } from "../principals/principal-store.ts";
-import { makeTestApp } from "../test/helpers.ts";
-import { seedTestPrincipal } from "../test/principals.ts";
+import { createTestDb } from "../test/helpers.ts";
+import { seedTestUser } from "../test/principals.ts";
+import { KeyedMutex } from "../workspace/lock.ts";
 import { ProjectService } from "./project-service.ts";
 
-let t: Awaited<ReturnType<typeof makeTestApp>>;
+let t: Awaited<ReturnType<typeof createTestDb>>;
 let svc: ProjectService;
+let readModel: ConfigReadModel;
 const restarts: string[] = [];
 let root: string;
+let home: string;
+/** The templates `scan()` returns: name and the projects its template.yaml lists. */
+const tpls: { name: string; config?: { projects: string[] } }[] = [];
+const templates = { scan: async () => tpls } as never;
 
 beforeAll(async () => {
-  t = await makeTestApp();
-  const runtimes = { requestRestart: async (id: string) => void restarts.push(id) };
-  svc = new ProjectService({
+  t = await createTestDb();
+  await seedTestUser(t.db, "or");
+  home = mkdtempSync(path.join(tmpdir(), "of-proj-home-"));
+  readModel = new ConfigReadModel({
     db: t.db,
-    runtimes: runtimes as never,
-    templates: t.app.templates,
+    configs: new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() }),
   });
+  const runtimes = { requestRestart: async (id: string) => void restarts.push(id) };
+  svc = new ProjectService({ db: t.db, runtimes: runtimes as never, templates, readModel });
   root = mkdtempSync(path.join(tmpdir(), "of-proj-"));
 });
 afterAll(() => t.close());
@@ -34,15 +42,13 @@ const dir = (name: string) => {
   return d;
 };
 
+/** An agent whose agent.yaml lists `project`. */
 async function grant(handle: string, project: string, archived = false) {
-  const a = await t.seedAgent({ handle });
-  if (archived)
-    await t.db
-      .update(schema.agents)
-      .set({ archivedAt: new Date() })
-      .where(eq(schema.agents.id, a.id));
-  const [p] = await t.db.select().from(schema.projects).where(eq(schema.projects.name, project));
-  await t.db.insert(schema.agentProjectGrants).values({ agentId: a.id, projectId: p?.id ?? "" });
+  const a = await seedConfigAgent(t.db, home, {
+    handle,
+    yaml: `runtime: local\nprojects: [${project}]\n`,
+    archived,
+  });
   return a.id;
 }
 
@@ -146,59 +152,42 @@ test("remove while granted is 409 project_in_use; archived holders listed separa
   });
 });
 
-test("an FK violation from a racing grant maps to 409 project_in_use", async () => {
-  await svc.create({ name: "racy", hostPath: dir("racy") });
-  await grant("racer", "racy");
-  const spy = (await import("vitest")).vi
-    .spyOn(svc as unknown as { grants: (id: string) => Promise<unknown> }, "grants")
-    .mockResolvedValueOnce({ active: [], archived: [] });
-  try {
-    await expect(svc.remove("racy")).rejects.toMatchObject({
-      status: 409,
-      code: "project_in_use",
-      extra: { grantedTo: ["racer"], archivedGrantedTo: [], templates: [] },
-    });
-  } finally {
-    spy.mockRestore();
-  }
-});
-
-test("a live spawned grantee blocks removal and is named with its spawner", async () => {
+test("a spawned agent follows its spawner's projects: never blocks by its own file, restarts with its spawner", async () => {
   await svc.create({ name: "kids", hostPath: dir("kids") });
-  await grant("boss", "kids");
-  const proj = (
-    await t.db.select().from(schema.projects).where(eq(schema.projects.name, "kids"))
-  )[0];
-  const [boss] = await agentRecords(t.db).where(eq(schema.principals.handle, "boss"));
-  const [cred] = await t.db.select().from(schema.credentials).limit(1);
-  const kid = (handle: string) => ({
-    id: `${handle}-id`,
-    handle,
-    displayName: handle,
-    template: "t",
-    config: {} as never,
-    runtime: "local" as const,
-    kind: "ephemeral",
-    reportsTo: boss?.id as string,
-    credentialId: cred?.id ?? null,
+  const boss = await grant("boss", "kids");
+  const kid = await seedConfigAgent(t.db, home, { handle: "tl-ab12", reportsTo: boss });
+  // A spawned agent's file naming a project grants nothing: its projects are its spawner's (spec §9).
+  await seedConfigAgent(t.db, home, {
+    handle: "tl-cd34",
+    reportsTo: await grant("boss2", "web2"),
+    yaml: "runtime: local\nprojects: [kids]\n",
   });
-  await seedTestPrincipal(t.db, "agent", "tl-ab12", "tl-ab12-id");
-  await t.db.insert(schema.agents).values(kid("tl-ab12"));
-  await t.db
-    .insert(schema.agentProjectGrants)
-    .values({ agentId: "tl-ab12-id", projectId: proj?.id ?? "" });
-  await t.db
-    .delete(schema.agentProjectGrants)
-    .where(eq(schema.agentProjectGrants.agentId, boss?.id ?? ""));
   await expect(svc.remove("kids")).rejects.toMatchObject({
     status: 409,
     code: "project_in_use",
-    message: "Granted to @tl-ab12 (spawned by @boss); change @boss's grants or terminate it first.",
+    message: "Granted to @boss. Remove the grant first.",
+    extra: { grantedTo: ["boss"], archivedGrantedTo: [], templates: [] },
   });
-  await t.db
-    .delete(schema.agentProjectGrants)
-    .where(eq(schema.agentProjectGrants.agentId, "tl-ab12-id"));
-  await svc.remove("kids");
+  restarts.length = 0;
+  await svc.update("kids", dir("kids-moved"));
+  expect(restarts.sort()).toEqual([boss, kid.id].sort());
+});
+
+test("a hand-edited agent.yaml naming a project blocks its delete; a terminated agent never does", async () => {
+  await svc.create({ name: "hand", hostPath: dir("hand") });
+  await seedConfigAgent(t.db, home, {
+    handle: "hand-dead",
+    terminated: true,
+    reportsTo: await grant("hand-lead", "elsewhere"),
+    yaml: "runtime: local\nprojects: [hand]\n",
+  });
+  await svc.remove("hand");
+  await svc.create({ name: "hand", hostPath: dir("hand") });
+  await grant("hand-holder", "hand");
+  await expect(svc.remove("hand")).rejects.toMatchObject({
+    code: "project_in_use",
+    extra: { grantedTo: ["hand-holder"] },
+  });
 });
 
 test("remove when unused works; unknown is 404", async () => {
@@ -209,14 +198,7 @@ test("remove when unused works; unknown is 404", async () => {
 });
 
 test("list includes the templates that list the project", async () => {
-  const d = path.join(t.factoryHome, "templates/uses-app");
-  mkdirSync(d, { recursive: true });
-  writeFileSync(
-    path.join(d, "template.yaml"),
-    "name: uses-app\ndisplay_name: U\nruntime: local\nprojects:\n  - app\n",
-  );
-  writeFileSync(path.join(d, "AGENTS.md"), "# u\n");
-  await t.app.templates.scan();
+  tpls.push({ name: "uses-app", config: { projects: ["app"] } });
   const list = await svc.list();
   expect(list.find((p) => p.name === "app")?.templates).toEqual(["uses-app"]);
   expect(list.find((p) => p.name === "web")?.templates).toEqual([]);
@@ -225,14 +207,7 @@ test("list includes the templates that list the project", async () => {
 test("remove lists the templates that name the project", async () => {
   await svc.create({ name: "tpl-held", hostPath: dir("tpl-held") });
   await grant("tpl-holder", "tpl-held");
-  const d = path.join(t.factoryHome, "templates", "uses-held");
-  mkdirSync(d, { recursive: true });
-  writeFileSync(
-    path.join(d, "template.yaml"),
-    "name: uses-held\ndisplay_name: U\nruntime: local\nprojects: [tpl-held]\n",
-  );
-  writeFileSync(path.join(d, "AGENTS.md"), "# u\n");
-  await t.app.templates.scan();
+  tpls.push({ name: "uses-held", config: { projects: ["tpl-held"] } });
   await expect(svc.remove("tpl-held")).rejects.toMatchObject({
     code: "project_in_use",
     extra: { grantedTo: ["tpl-holder"], archivedGrantedTo: [], templates: ["uses-held"] },
@@ -254,7 +229,8 @@ test("update with an unchanged path restarts nobody; one failed restart does not
         restarts.push(id);
       },
     } as never,
-    templates: t.app.templates,
+    templates,
+    readModel,
   });
   const p = await failing.update("same", dir("same-moved"));
   expect(p.hostPath).toBe(realpathSync(dir("same-moved")));

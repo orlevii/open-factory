@@ -77,7 +77,7 @@ These override the task text below where they differ. Each UI task points here, 
 - **DR10 Names are permanent** (Or's call 4, confirmed by the CTO). The folder-name line keeps "Change" plus the help "Can't be changed later." There's no Rename anywhere.
 - **DR11 Description field.**
   - A single-row auto-grow textarea, where Enter submits. Pasted or prefilled line breaks stay visible, so "One line only." can fire.
-  - The counter shows from 160 characters. Over the limit: "200 characters at most." This also replaces "Keep it under 200 characters." in spec §13.5 and in PR 2's copy.
+  - The counter shows from 160 characters. Over the limit: "200 characters at most." This PR also changes PR 2's copy in code: `profileDescriptionSchema` (from PR 2 Task 1) and its tests now say "200 characters at most.". Spec §13.5 is already amended.
 - **DR12 Dirty Configure.** Save as profile saves the last saved files. When the page draft is dirty, the sheet shows "Saves the last saved version, not your unsaved changes." Test it.
 - **DR13 Consent line.**
   - Only effective winners are listed: overridden values and missing references are skipped.

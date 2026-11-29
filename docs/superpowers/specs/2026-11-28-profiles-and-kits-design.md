@@ -478,13 +478,15 @@ Or approved this on 2026-11-29: **one page configures an agent, and the Edit age
   Step 1 runs under the config lock and covers every failure that can be designed for: schemas, file base hashes, the identity version, and **the handle being free**. After it, only a genuine DB error can cause a partial save. When that happens:
   - The saved part becomes the page's clean baseline, and only the failed part stays dirty.
   - The outcome line reads "Configuration saved; identity not saved. Try again." (always this copy; the cause is logged on the server, never shown). The reverse can't occur with files-then-identity ordering.
-  - The change event, the notice and the restart request reflect only what actually saved.
+  - The change event, the notice and the restart request reflect only what actually saved. Identity-only saves emit the existing identity events and notices (rename, manager change), not `config_changed`.
   - The `update_agent` org tool writes identity through this same path (one validator, one restart set).
+  The server refuses configure writes to archived agents: "Unarchive @x to change it."
+  `PUT /api/agents/:ref/config` and `PATCH /api/agents/:ref` no longer exist; the route is `PUT /api/agents/:ref/configure`. `GET /api/agents/:ref/config` has top-level `identity: {values, version}` and `spawnedFrom`, and the configure response carries the new identity version.
   A handle conflict at save sets the Handle field error ("Handle taken.") and moves focus there, rather than only the outcome line.
 - **Handle rename** is part of the one Save. "Handle @dev · Change" opens an inline input, not a dialog. It validates on blur ("Handle taken.", "Use a–z, 0–9 and -."). While changed, it reads "Handle @builder · was @dev", counts as dirty, and Discard restores it.
   After the save, the page's status region reads "@dev is now @builder · Undo". There's no toast, because the page is still there. The line stays until the next edit or until you leave. Undo reverts only the handle, as its own write, and can fail (shown on that line) if @dev was taken in the meantime.
   The status region is one polite live region. The rename line comes first, then the restart state ("Restarting when idle." / "Changes apply at next start" + Restart).
-- **Can manage the org** is a DB flag with its own entry in the draft diff, behind the same footer. A one-line help under it reads "Gives @dev the org tools: create and configure agents, kits and profiles." It's absent, not disabled, for agent actors and on read-only pages.
+- **Can manage the org** is a DB flag with its own entry in the draft diff, behind the same footer. A one-line help under it reads "Gives @dev the org tools: create and configure agents, kits and profiles." It is absent, not disabled, for agent actors, and shown as static On/Off on read-only pages.
 - **Colour** reads "Colour isn't offered" when the agent has an `avatar.svg` (DESIGN "Agent identity"). A spawned agent's colour is Auto, shown read-only.
 - **In-page jump.** The ten sections get the Settings sub-nav pattern: a 180px list from md, and a Select above the content below 40rem. `?section=` deep links land there with the DESIGN "Rows" arrival (scroll to centre, focus, a 6% tint for 2s).
 - **Raw tab note.** The `agent.yaml` tab shows one muted line: "Identity is edited on the Configuration tab."
@@ -501,7 +503,7 @@ Or approved this on 2026-11-29: **one page configures an agent, and the Edit age
   - In every read-only state, the footer is hidden.
   - **Terminated**: there's no entry point. A direct URL shows "@dev was terminated. Its configuration is gone." with a link to the session.
 - **Deleted:** `edit-agent-sheet.tsx`, its sheet-store kind, its tests, and every code path that opens it (ADR 0028). Identity field parts (handle, display name, description, manager, colour) become shared components, which PR 5's Create reuses.
-- **DESIGN.md:** the sheets-vs-pages rule ("Create and identity edits stay sheets") becomes "Create stays a sheet; an agent's identity is edited on Configure." The "Overlays" exception names Configuration pages for agents, profiles and kits only. Every "Edit agent" mention goes (e.g. "Edit agent → Colour" becomes "Configure → Identity → Colour").
+- **DESIGN.md (done in PR 4b; the row of the sidebar is also active on the agent's Configuration page):** the sheets-vs-pages rule ("Create and identity edits stay sheets") becomes "Create stays a sheet; an agent's identity is edited on Configure." The "Overlays" exception names Configuration pages for agents, profiles and kits only. Every "Edit agent" mention goes (e.g. "Edit agent → Colour" becomes "Configure → Identity → Colour").
 - **Done when:**
   - no Edit agent sheet exists, and no code path opens it;
   - every identity field and manage_org is edited on Configure, and the outcome line is right for colour-only, identity, config and not-running;

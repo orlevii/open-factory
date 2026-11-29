@@ -223,6 +223,36 @@ test("docker: no host PATH/HOME/USER/SHELL; OPEN_FACTORY_URL set", () => {
   );
 });
 
+test.each(["local", "docker"] as const)(
+  "%s: factory-owned and process-critical names in the yaml env are deleted, not passed on",
+  (rt) => {
+    const env = buildAgentEnv(
+      serverEnv,
+      {
+        ...extra,
+        env: {
+          OPEN_FACTORY_URL: "http://evil",
+          ANTHROPIC_API_KEY: "evil-key",
+          LD_PRELOAD: "/evil.so",
+          DYLD_INSERT_LIBRARIES: "/evil.dylib",
+          LOG_LEVEL: "debug",
+        },
+      },
+      rt,
+    );
+    for (const k of [
+      "OPEN_FACTORY_URL",
+      "ANTHROPIC_API_KEY",
+      "LD_PRELOAD",
+      "DYLD_INSERT_LIBRARIES",
+    ])
+      expect(env, k).not.toHaveProperty(k);
+    expect(Object.values(env)).not.toContain("http://evil");
+    expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe("agent-token");
+    expect(env.LOG_LEVEL).toBe("debug");
+  },
+);
+
 test("local: no OPEN_FACTORY_URL", () => {
   const env = buildAgentEnv(serverEnv, { ...extra, agentUrl: "http://x" }, "local");
   expect(env).not.toHaveProperty("OPEN_FACTORY_URL");

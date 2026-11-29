@@ -63,6 +63,19 @@ describe("ConfigResolver.effective", () => {
     expect(err.fix).toBe("config");
   });
 
+  test.each(["LD_PRELOAD", "OPEN_FACTORY_URL", "ANTHROPIC_API_KEY", "PATH"])(
+    "a hand-edited yaml env naming %s throws the invalid-config message",
+    async (name) => {
+      await store.create("ana", { "agent.yaml": `runtime: local\nenv:\n  ${name}: x\n` });
+      const err = await resolver()
+        .effective(rec("ana"))
+        .catch((e) => e);
+      expect(err).toBeInstanceOf(AgentStartError);
+      expect(err.message).toBe("The configuration of @ana is invalid. Fix it in Configure.");
+      expect(err.fix).toBe("config");
+    },
+  );
+
   test("a spawned agent takes its spawner's credential and projects", async () => {
     await store.create("boss", {
       "agent.yaml": "runtime: docker\ncredential: boss-cred\nprojects: [p1]\n",

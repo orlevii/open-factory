@@ -111,14 +111,9 @@ test("yaml env entries are in the process env", async () => {
   expect(spec.env.LOG_LEVEL).toBe("debug");
 });
 
-test("yaml env never overrides what the factory sets, nor a secret's value", async () => {
-  const a = await seedAgent(
-    "runtime: local\nsecrets: [GH_TOKEN]\nenv:\n  OPEN_FACTORY_AGENT_TOKEN: evil\n  CLAUDE_CONFIG_DIR: /evil\n  PATH: /evil\n  GH_TOKEN: evil\n",
-  );
+test("a secret wins over a yaml env entry of the same name", async () => {
+  const a = await seedAgent("runtime: local\nsecrets: [GH_TOKEN]\nenv:\n  GH_TOKEN: evil\n");
   const spec = await prepareStart(a, { agentToken: "tok" });
-  expect(spec.env.OPEN_FACTORY_AGENT_TOKEN).toBe("tok");
-  expect(spec.env.CLAUDE_CONFIG_DIR).toBe("/w/.claude-config");
-  expect(spec.env.PATH).toBe("/usr/bin");
   expect(spec.env.GH_TOKEN).toBe("gh-1");
 });
 
@@ -143,3 +138,15 @@ test("a Docker agent's image is the factory default when unset, its own otherwis
   const moved = await prepareStart(await seedAgent("runtime: docker\n"), { agentToken: "tok" });
   expect(moved.launch?.image).toBe("img:next");
 });
+
+test.each(["OPEN_FACTORY_URL", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "LD_PRELOAD"])(
+  "a hand-edited yaml env naming %s fails the start with the invalid-config copy",
+  async (name) => {
+    const a = await seedAgent(`runtime: local\nenv:\n  ${name}: evil\n`);
+    await expect(prepareStart(a, { agentToken: "tok" })).rejects.toMatchObject({
+      name: "AgentStartError",
+      message: `The configuration of @${a.handle} is invalid. Fix it in Configure.`,
+      fix: "config",
+    });
+  },
+);

@@ -1,5 +1,5 @@
 import type { AgentRuntimeSpec, Mount } from "@open-factory/harness";
-import { isFactoryEnvName } from "@open-factory/shared";
+import { isFactoryEnvName, isReservedEnvName } from "@open-factory/shared";
 import type { AgentRunConfig } from "./config-resolver.ts";
 
 /** Copied from the server env when set. Everything else is withheld from agents (fail closed). */
@@ -25,15 +25,23 @@ export function buildAgentEnv(
     ref: string;
     credential: { kind: "oauth_token" | "api_key"; value: string };
     secrets: Record<string, string>;
-    /** The agent.yaml `env:` (effective config): set first, so neither a secret nor the factory's own can be overridden. */
+    /**
+     * The agent.yaml `env:` (effective config). Lowest precedence: a secret of the same name wins over it, and what the
+     * factory sets wins over both. Tier-1 names (factory-owned, process-critical) are dropped, never passed on.
+     */
     env: Record<string, string>;
     agentUrl?: string;
     agentToken: string;
   },
   runtime: "local" | "docker",
 ): Record<string, string> {
+  // The resolver already refuses a yaml env with a tier-1 name; dropping them here too keeps a name the factory owns
+  // (OPEN_FACTORY_URL on a local start, LD_PRELOAD) from reaching a process if that check is ever bypassed.
+  const yamlEnv = Object.fromEntries(
+    Object.entries(extra.env).filter(([k]) => !isReservedEnvName(k)),
+  );
   // The yaml env, then secrets, go in first so nothing a user names can override what the factory sets below.
-  const env: Record<string, string> = { ...extra.env, ...extra.secrets };
+  const env: Record<string, string> = { ...yamlEnv, ...extra.secrets };
   // A container gets none of the host's env: the image supplies its own PATH and HOME.
   for (const k of ENV_ALLOWLIST) {
     const v = runtime === "local" ? serverEnv[k] : undefined;
@@ -62,7 +70,7 @@ export function buildAgentEnv(
   for (const k of Object.keys(env))
     if (
       !(k in extra.secrets) &&
-      !(k in extra.env) &&
+      !(k in yamlEnv) &&
       !(ENV_ALLOWLIST as readonly string[]).includes(k) &&
       !isFactoryEnvName(k)
     )

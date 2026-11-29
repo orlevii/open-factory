@@ -3,6 +3,7 @@ import {
   type AgentYaml,
   type ConfigDoc,
   canonicalJson,
+  isReservedEnvName,
   type Library,
   type RunSettingKey,
   resolveRunSettings,
@@ -82,6 +83,9 @@ export class ConfigResolver {
   async effective(agent: AgentRecord, spawner?: AgentRecord): Promise<Effective> {
     const parsed = await this.d.configs.parsed(agent.ref);
     if ("issues" in parsed) throw invalid(agent.handle);
+    // A hand-edited file skips the write-time check (validateConfigWrite): a tier-1 env name (factory-owned or
+    // process-critical) fails the start here, so it can never reach a process. Configure shows the issue.
+    if (Object.keys(parsed.yaml.env).some(isReservedEnvName)) throw invalid(agent.handle);
     let yaml = parsed.yaml;
     let doc = parsed.doc;
     const { values, sources } = resolveRunSettings(yaml, this.d.runDefaults());

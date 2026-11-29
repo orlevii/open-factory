@@ -218,6 +218,19 @@ test("getConfig on a hand-broken agent.yaml returns its issues and effective nul
   expect(c.status).toBeNull();
 });
 
+test("getConfig on a hand-edited yaml env with a factory-owned name shows the issue and effective null", async () => {
+  writeFileSync(configFile("agent.yaml"), `${YAML}env:\n  OPEN_FACTORY_URL: http://evil\n`);
+  const c = await cfg.getConfig(ref);
+  expect(c.effective).toBeNull();
+  expect(c.issues).toContainEqual(
+    expect.objectContaining({
+      file: "agent.yaml",
+      path: "env.OPEN_FACTORY_URL",
+      message: "OPEN_FACTORY_URL is set by the factory.",
+    }),
+  );
+});
+
 test("getConfig resolves the run settings with their sources", async () => {
   const c = await cfg.getConfig(ref);
   expect(c.issues).toEqual([]);

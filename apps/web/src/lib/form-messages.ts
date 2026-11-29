@@ -10,6 +10,8 @@ export const FORM_MSG = {
   addCredentialFailed: "Couldn't add the credential.",
   addProjectFailed: "Couldn't add the project.",
   keyTaken: "Key already in use.",
+  kitNameTaken: "Name already in use.",
+  kitNameSyntax: "Use lowercase letters, digits, -.",
   saveSecretFailed: "Couldn't save the secret. Try again.",
   replaceValueFailed: "Couldn't replace the value. Try again.",
   addSecretFailed: "Couldn't add the secret.",

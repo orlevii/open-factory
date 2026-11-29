@@ -19,6 +19,7 @@ import { Route as AppSkillsRouteImport } from './routes/_app/skills'
 import { Route as AppUsageRouteImport } from './routes/_app/usage'
 import { Route as AppAgentsIndexRouteImport } from './routes/_app/agents.index'
 import { Route as AppAgentsRefRouteImport } from './routes/_app/agents.$ref'
+import { Route as AppKitsIndexRouteImport } from './routes/_app/kits.index'
 import { Route as AppProfilesIndexRouteImport } from './routes/_app/profiles.index'
 import { Route as AppProfilesNameRouteImport } from './routes/_app/profiles.$name'
 import { Route as AppSchedulesIndexRouteImport } from './routes/_app/schedules.index'
@@ -84,6 +85,11 @@ const AppAgentsIndexRoute = AppAgentsIndexRouteImport.update({
 const AppAgentsRefRoute = AppAgentsRefRouteImport.update({
   id: '/agents/$ref',
   path: '/agents/$ref',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppKitsIndexRoute = AppKitsIndexRouteImport.update({
+  id: '/kits/',
+  path: '/kits/',
   getParentRoute: () => AppRoute,
 } as any)
 const AppProfilesIndexRoute = AppProfilesIndexRouteImport.update({
@@ -189,6 +195,7 @@ export interface FileRoutesByFullPath {
   '/settings/users': typeof AppSettingsUsersRoute
   '/tasks/$key': typeof AppTasksKeyRoute
   '/agents/': typeof AppAgentsIndexRoute
+  '/kits/': typeof AppKitsIndexRoute
   '/profiles/': typeof AppProfilesIndexRoute
   '/schedules/': typeof AppSchedulesIndexRoute
   '/settings/': typeof AppSettingsIndexRoute
@@ -214,6 +221,7 @@ export interface FileRoutesByTo {
   '/settings/users': typeof AppSettingsUsersRoute
   '/tasks/$key': typeof AppTasksKeyRoute
   '/agents': typeof AppAgentsIndexRoute
+  '/kits': typeof AppKitsIndexRoute
   '/profiles': typeof AppProfilesIndexRoute
   '/schedules': typeof AppSchedulesIndexRoute
   '/settings': typeof AppSettingsIndexRoute
@@ -244,6 +252,7 @@ export interface FileRoutesById {
   '/_app/settings/users': typeof AppSettingsUsersRoute
   '/_app/tasks/$key': typeof AppTasksKeyRoute
   '/_app/agents/': typeof AppAgentsIndexRoute
+  '/_app/kits/': typeof AppKitsIndexRoute
   '/_app/profiles/': typeof AppProfilesIndexRoute
   '/_app/schedules/': typeof AppSchedulesIndexRoute
   '/_app/settings/': typeof AppSettingsIndexRoute
@@ -274,6 +283,7 @@ export interface FileRouteTypes {
     | '/settings/users'
     | '/tasks/$key'
     | '/agents/'
+    | '/kits/'
     | '/profiles/'
     | '/schedules/'
     | '/settings/'
@@ -299,6 +309,7 @@ export interface FileRouteTypes {
     | '/settings/users'
     | '/tasks/$key'
     | '/agents'
+    | '/kits'
     | '/profiles'
     | '/schedules'
     | '/settings'
@@ -328,6 +339,7 @@ export interface FileRouteTypes {
     | '/_app/settings/users'
     | '/_app/tasks/$key'
     | '/_app/agents/'
+    | '/_app/kits/'
     | '/_app/profiles/'
     | '/_app/schedules/'
     | '/_app/settings/'
@@ -416,6 +428,13 @@ declare module '@tanstack/react-router' {
       path: '/agents/$ref'
       fullPath: '/agents/$ref'
       preLoaderRoute: typeof AppAgentsRefRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/kits/': {
+      id: '/_app/kits/'
+      path: '/kits'
+      fullPath: '/kits/'
+      preLoaderRoute: typeof AppKitsIndexRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/profiles/': {
@@ -600,6 +619,7 @@ interface AppRouteChildren {
   AppProfilesNameRoute: typeof AppProfilesNameRoute
   AppTasksKeyRoute: typeof AppTasksKeyRoute
   AppAgentsIndexRoute: typeof AppAgentsIndexRoute
+  AppKitsIndexRoute: typeof AppKitsIndexRoute
   AppProfilesIndexRoute: typeof AppProfilesIndexRoute
   AppSchedulesIndexRoute: typeof AppSchedulesIndexRoute
   AppTasksIndexRoute: typeof AppTasksIndexRoute
@@ -617,6 +637,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppProfilesNameRoute: AppProfilesNameRoute,
   AppTasksKeyRoute: AppTasksKeyRoute,
   AppAgentsIndexRoute: AppAgentsIndexRoute,
+  AppKitsIndexRoute: AppKitsIndexRoute,
   AppProfilesIndexRoute: AppProfilesIndexRoute,
   AppSchedulesIndexRoute: AppSchedulesIndexRoute,
   AppTasksIndexRoute: AppTasksIndexRoute,

@@ -16,6 +16,7 @@ export function GlobalShortcuts() {
   useShortcut("g i", () => void navigate({ to: "/inbox" }));
   useShortcut("g t", () => void navigate({ to: "/tasks" }));
   useShortcut("g p", () => void navigate({ to: "/profiles" }));
+  useShortcut("g x", () => void navigate({ to: "/kits" }));
   useShortcut("g k", () => void navigate({ to: "/skills" }));
   useShortcut("g s", () => void navigate({ to: "/schedules" }));
   useShortcut("g u", () => void navigate({ to: "/usage" }));

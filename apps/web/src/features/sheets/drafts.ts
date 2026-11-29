@@ -5,6 +5,7 @@ export type DraftKey =
   | "new-task"
   | "new-schedule"
   | "new-profile"
+  | "new-kit"
   | "add-skills"
   | `inline:${string}`
   | `edit-agent:${string}`

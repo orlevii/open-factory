@@ -43,6 +43,7 @@ test.each([
   ["i", "/inbox"],
   ["t", "/tasks"],
   ["p", "/profiles"],
+  ["x", "/kits"],
   ["k", "/skills"],
   ["s", "/schedules"],
   ["u", "/usage"],

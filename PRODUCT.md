@@ -10,7 +10,7 @@ web
 
 - **Primary:** a single developer, or a small team, running AI agent "teammates" on their own machine or one server. They know terminals, editors, git and CI well, and they already work in tools like GitHub, Linear and VS Code.
 - **Situation:** the web app stays open in a browser tab next to the editor for hours, day and night. They create a task, hand it to a persistent team lead, and then watch agents spawn helpers, write specs and plans, and open PRs. Most of the time goes to two things: watching a live agent session and working through the inbox.
-- **Job:** define agents (templates with a persona, skills, MCP servers and a model), arrange them in a reporting line, give them work, and see exactly what each one is doing without babysitting it.
+- **Job:** define agents (a persona, skills, MCP servers and a model, optionally from a profile), arrange them in a reporting line, give them work, and see exactly what each one is doing without babysitting it.
 - **Secondary audience:** developers evaluating the project, who reach it through the GitHub repository and the docs. They decide whether to self-host it.
 
 ## Product Purpose
@@ -36,7 +36,7 @@ Positioned against the "everything is a ticket" model of agent orchestration (Pa
 
 - Self-hosted with Docker or a local runtime. There is one factory per deployment, and every signed-in user is an equal admin.
 - Main surfaces:
-  - **Web app** (`apps/web`). Navigation: Inbox, Agents, Tasks, Templates, Schedules, Settings. Content updates live without a refresh. Every session event and comment has a deep link.
+  - **Web app** (`apps/web`). Navigation: Inbox, Agents, Tasks, Profiles, Kits, Schedules, Settings. Content updates live without a refresh. Every session event and comment has a deep link.
   - **Bundled CLI** (`apps/cli`).
   - **Docs site:** published product and install docs. Planned.
   - **GitHub presence:** README, social preview, release notes.
@@ -45,11 +45,11 @@ Positioned against the "everything is a ticket" model of agent orchestration (Pa
 
 ## Capabilities and Constraints
 
-- Core concepts and their terms (use them consistently): agent template, persistent agent, ephemeral agent, reporting line (`reports_to`), session, message, task, schedule, project, credential. Defined in `docs/product/concepts/`.
+- Core concepts and their terms (use them consistently): agent profile, kit, persistent agent, ephemeral agent, reporting line (`reports_to`), session, message, task, schedule, project, credential. Defined in `docs/product/concepts/`.
 - In UI and agent-facing copy, an ephemeral agent is called a 'spawned agent'.
 - v0.0.1 non-goals: multi-tenancy, roles and permissions, budgets, approvals, channels, teams, non-Claude harnesses, taking over a live session.
 - Stack: TypeScript pnpm monorepo. Fastify and Postgres (Drizzle, pg-boss) on the server, React + Vite with shadcn/Radix and Tailwind v4 on the web, and Zod schemas shared across packages.
-- Open product questions: onboarding beyond "sign up → Inbox", and whether there are starter templates. The factory starts blank, with no templates or agents.
+- Open product questions: onboarding beyond "sign up → Inbox", and whether there are starter profiles. The factory starts blank, with no profiles or agents.
 
 ## Brand Commitments
 

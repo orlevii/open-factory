@@ -45,6 +45,32 @@
 - **manage_org** stays a DB flag (spec §5.5). It's human-only and absent, not disabled, for agent actors and on read-only pages.
 - Run only the tests named in each task (`pnpm vitest run <path>`) until Task 9.
 
+## Design review amendments (binding; designer, 2026-11-29)
+
+These override the task text where they differ, and each item is tested in the task named.
+
+- **DA1 Identity version (Task 1)** is already fixed: it's the identity hash, not `updated_at`. The test where a turn ends mid-edit and the save still succeeds is in Task 1.
+- **DA2 Outcome line (Task 4).**
+  - The reports clause is omitted when the count is 0. It counts the agent's own running reports, also after a manager change.
+  - Before saving, the line names the **saved** handle ("Restarts @dev when idle."). After the save, the status region shows the new one.
+  - A draft that changes a field and puts it back is clean: no outcome line, no dirty footer. Test it.
+- **DA3 Partial save (Task 1/4).** Only the "Configuration saved; identity not saved. Try again." case exists (no reverse).
+- **DA4 Jump nav (Task 5).**
+  - Each entry shows a dirty dot and an error mark, with "Error" in its accessible name, as DESIGN's tab Select does.
+  - No scroll-spy: the selected fill goes only to the section you jumped to or arrived at, instantly, with no animation.
+  - It shows on the Configuration tab only, never on raw file tabs.
+  - The stable `?section=` values are `identity`, `run-settings`, `kits`, `env`, `mcp`, `skills`, `projects`, `permissions`, `persona`, `spawning`.
+- **DA5 Manager (Tasks 1, 2).** `ManagerField` never offers the agent itself or anyone in its subtree. Step 1 validation refuses a cycle with "Can't report to its own report." Tests for both.
+- **DA6 Navigation (Tasks 7, 8).**
+  - The agent's sidebar row is active on its Configuration page too, as on Chat and Session. This goes in DESIGN "Navigation".
+  - The same Configure ghost sits in the same slot in both the Chat and the Session header: icon and label, icon-only when narrow, into ⋯ when crowded.
+  - The Configuration header has a way back: the agent's avatar and name, plus ghost links "Chat" and "Session".
+- **DA7 Smaller (Tasks 4, 6).**
+  - Undoing a rename is a second write. Its restart request coalesces with the first while the agent isn't idle yet, and the status region keeps "Restarts @dev when idle.". "Undo" is a button named "Undo rename to @builder".
+  - Read-only pages (spawned and archived) show values as static text, not disabled inputs.
+  - "Unarchive to change it" includes a real Unarchive button.
+  - The changed handle line's "was @dev" is muted plain text.
+
 ## Review Focus
 
 1. **A second tab saved the identity while this one was open.** Expected: the save is refused with the stale copy and nothing is written, not even the files. Test in Task 1.
@@ -56,6 +82,8 @@
 ---
 
 ### Task 1: Server: one save for identity and files
+
+> Apply the Design review amendments DA1, DA3, DA5 (binding).
 
 **Files:**
 - Also modify: `apps/server/src/mcp/tools/org-tools.ts` (`update_agent` → `ConfigService.configure`), and its test `org-tools.db.test.ts`.
@@ -109,6 +137,8 @@
 - [ ] **Step 5:** Commit `feat(server): one configure save for identity and config files`.
 
 ### Task 2: Shared identity field parts
+
+> Apply the Design review amendments DA5 (binding).
 
 **Files:**
 - Create: `apps/web/src/features/agents/identity/` with `display-name-field.tsx`, `handle-field.tsx`, `description-field.tsx`, `manager-field.tsx`, `colour-field.tsx` (moved from `features/agents/colour-field.tsx`), `manage-org-field.tsx` and `index.ts`.
@@ -169,6 +199,8 @@ useCanManage(agentRef?: string): (ref: string) => boolean            // the cycl
 
 ### Task 4: Outcome line and status region
 
+> Apply the Design review amendments DA2, DA7 (binding).
+
 **Files:**
 - Modify: `apps/web/src/features/config/messages.ts` (copy from Global Constraints), `page-footer.tsx`, `config-states.tsx` (`ConfigStatusLine` becomes one polite live region holding the rename line, then the restart state), `config-page.tsx`.
 - Create: `apps/web/src/features/config/outcome.ts`.
@@ -188,6 +220,8 @@ useCanManage(agentRef?: string): (ref: string) => boolean            // the cycl
 
 ### Task 5: In-page jump navigation and `?section=`
 
+> Apply the Design review amendments DA4 (binding).
+
 **Files:**
 - Modify: `apps/web/src/routes/_app/agents.$ref_.config.tsx` (the search param `section`, validated against the ten ids, else ignored), `config-page.tsx`.
 - Create: `apps/web/src/features/config/section-nav.tsx`, reusing the Settings sub-nav pattern (`routes/_app/settings.tsx`: a 180px list from md, and a Select above the content below 40rem).
@@ -201,6 +235,8 @@ useCanManage(agentRef?: string): (ref: string) => boolean            // the cycl
 - [ ] **Step 5:** Commit `feat(web): Configure section navigation and deep links`.
 
 ### Task 6: Read-only states
+
+> Apply the Design review amendments DA7 (binding).
 
 **Files:**
 - Modify: `config-page.tsx` and `config-states.tsx`:
@@ -218,6 +254,8 @@ useCanManage(agentRef?: string): (ref: string) => boolean            // the cycl
 - [ ] **Step 5:** Commit `feat(web): Configure read-only states`.
 
 ### Task 7: Entry points; delete Edit agent
+
+> Apply the Design review amendments DA6 (binding).
 
 **Files:**
 - Modify:
@@ -245,6 +283,8 @@ useCanManage(agentRef?: string): (ref: string) => boolean            // the cycl
 - [ ] **Step 5:** Commit `feat(web)!: Configure is the only way to change an agent; Edit agent removed`.
 
 ### Task 8: DESIGN.md and spec cross-references
+
+> Apply the Design review amendments DA6 (binding).
 
 **Files:**
 - Modify `DESIGN.md`:

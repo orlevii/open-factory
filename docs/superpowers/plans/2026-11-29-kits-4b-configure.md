@@ -26,7 +26,7 @@
     - anything else, live agent: `Restarts @<h> when idle.`
     - when display name, description, manager or handle changes and there are running direct reports: `Restarts @<h> and <N> running reports when idle.`, singular `and 1 running report`
     - not running: `Applies at next start.`
-  - Partial save: `Configuration saved; identity not saved. Try again.` / `Identity saved; configuration not saved. Reload to see the change.`
+  - Partial save: `Configuration saved; identity not saved. Try again.` (the reverse can't occur with files-then-identity ordering, so it has no copy)
   - Stale: `This configuration changed since you opened it. Reload to see the change.` (the same copy for files and for identity)
   - Handle: `Handle @<h> · Change`; while changed `Handle @<new> · was @<old>`; errors `Handle taken.` / `Use a–z, 0–9 and -.`; after save `@<old> is now @<new> · Undo`.
   - Description help: `How others see it. Its instructions are in Persona.`
@@ -58,6 +58,7 @@
 ### Task 1: Server: one save for identity and files
 
 **Files:**
+- Also modify: `apps/server/src/mcp/tools/org-tools.ts` (`update_agent` → `ConfigService.configure`), and its test `org-tools.db.test.ts`.
 - Modify: `packages/shared/src/agents.ts`:
   - add `configureAgentBodySchema`, `ConfigureAgentBody`, `configureAgentResponseSchema`;
   - delete `patchAgentBodySchema`/`PatchAgentBody` once Task 7 removes their last user (export them until then).
@@ -71,7 +72,7 @@
 - Test: `apps/server/src/agents/config-service.configure.db.test.ts` (new), `agent-service.org.db.test.ts`.
 
 **Interfaces:**
-- `configureAgentBodySchema = z.strictObject({ identity: z.strictObject({ displayName?, handle?, description?, reportsTo?, color?, manageOrg?, version: z.string() /* agents.updated_at ISO */ }).optional(), files: putAgentConfigBodySchema.shape.changes.optional() })`, refined so at least one part is present.
+- `configureAgentBodySchema = z.strictObject({ identity: z.strictObject({ displayName?, handle?, description?, reportsTo?, color?, manageOrg?, version: z.string() /* identityVersion: sha256 of the canonical identity fields */ }).optional(), files: putAgentConfigBodySchema.shape.changes.optional() })`, refined so at least one part is present.
 - `ConfigService.configure(ref: string, body: ConfigureAgentBody, actor: Actor): Promise<ConfigureResult>`.
 - The result:
   ```ts
@@ -86,16 +87,18 @@
   ```
 - The order:
   1. **Under the agent's config lock**, run every check:
-     - `identity.version` equals the row's `updated_at`, else a 409 `stale` with the stale copy;
+     - `identity.version` equals `identityVersion(row)`, else a 409 `stale` with the stale copy. **Not `updated_at`**: that column's `$onUpdate` changes on every row update (`last_activity_at` at each turn end, status, `started_credential_id`), so it would refuse almost every save on a busy agent. `identityVersion(row)` is `sha256(canonicalJson({ displayName, handle, description, reportsTo, color, manageOrg }))`, computed on read and checked under the lock. There's no new column;
      - `checkIdentity`: the schemas, the handle being free, no manager cycle, manageOrg human-only;
      - the file base hashes and `validateConfigWrite` (from PR 1 Task 7).
      Any failure is a 4xx with field errors, and nothing is written.
   2. Write the files.
   3. Write identity in a transaction.
-  4. If step 3 throws, return 200 with `saved: { files: true, identity: false }`, `failed: "identity"` and the copy. If step 2 throws, nothing has been written, so return a 500 as today. The reverse copy is used only by the web when a 200 says `failed: "files"`, which this order can't produce. Keep the type for it, and don't build a path to it.
+  4. If step 3 throws, return 200 with `saved: { files: true, identity: false }`, `failed: "identity"` and the copy. If step 2 throws, nothing has been written, so return a 500 as today. This order can't fail on the files after writing them, so `failed` is only ever `"identity"`. There's no `"files"` variant in the type and no reverse copy in `messages.ts`.
   5. A `config_changed` event and notice, plus one restart request for exactly what saved: colour-only → none; any other identity change or effective file change → self, when idle (PR 1's rule); display name, description, manager or handle → each live direct report too.
 - [ ] **Step 1: Failing tests:**
   - stale `version` → 409 `stale`, and the files are unchanged on disk;
+  - **a turn ends between load and save** (bump `last_activity_at`, `status` and `started_credential_id` on the row) → the save **succeeds**, because the identity version is unchanged;
+  - **`update_agent` goes through the same path**: the PR 1 org tool `update_agent { display_name, description, reports_to }` calls `ConfigService.configure` (identity only, with the current version read inside), so it shares `checkIdentity`/`writeIdentity` and the restart set. Tool-level test: `update_agent` changing `reports_to` restarts the agent and requests restarts for its live reports;
   - `handle` taken by another principal → 400 `handle: "Handle taken."`, nothing written;
   - a valid identity + `agent.yaml` change → both saved, `restart.self === true`;
   - colour only → `restart.self === false`, no restart request;

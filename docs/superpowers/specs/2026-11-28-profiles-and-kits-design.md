@@ -472,13 +472,14 @@ Or approved this on 2026-11-29: **one page configures an agent, and the Edit age
   - anything else → "Restarts @dev when idle.", or "Restarts @dev and 2 running reports when idle." (singular "and 1 running report") when the display name, description, manager **or handle** changes, because the reports' context names their manager by handle (proxy, certainty 3; if this proves costly, restarting only the agent itself is acceptable). A **handle rename** restarts too, because the generated context opens with `You are <@ref|handle>` (proxy Q3; this overrides the designer's restart-free proposal). Routes key on the ref, so a rename never breaks the URL. So does a **"Can manage the org"** change, because its tools and context change;
   - the agent isn't running → "Applies at next start."
 - **One request.** `PUT /api/agents/:ref/configure { identity?: { …, version }, files?: { … } }`:
-  1. Validate everything (the identity rules, `validateConfigWrite`, the file base hashes, and the **identity version**: its `updated_at`. A stale version gets the same "This configuration changed since you opened it. Reload to see the change.").
+  1. Validate everything (the identity rules, `validateConfigWrite`, the file base hashes, and the **identity version**: a hash of the identity fields, not `updated_at`, which changes on every activity. A stale version gets the same "This configuration changed since you opened it. Reload to see the change.").
   2. Write the files (atomic multi-file).
   3. Write the identity row.
   Step 1 runs under the config lock and covers every failure that can be designed for: schemas, file base hashes, the identity version, and **the handle being free**. After it, only a genuine DB error can cause a partial save. When that happens:
   - The saved part becomes the page's clean baseline, and only the failed part stays dirty.
-  - The outcome line reads "Configuration saved; identity not saved. Try again." The reverse case reads "Identity saved; configuration not saved. Reload to see the change."
+  - The outcome line reads "Configuration saved; identity not saved. Try again." The reverse can't occur with files-then-identity ordering.
   - The change event, the notice and the restart request reflect only what actually saved.
+  - The `update_agent` org tool writes identity through this same path (one validator, one restart set).
   A handle conflict at save sets the Handle field error ("Handle taken.") and moves focus there, rather than only the outcome line.
 - **Handle rename** is part of the one Save. "Handle @dev · Change" opens an inline input, not a dialog. It validates on blur ("Handle taken.", "Use a–z, 0–9 and -."). While changed, it reads "Handle @builder · was @dev", counts as dirty, and Discard restores it.
   After the save, the page's status region reads "@dev is now @builder · Undo". There's no toast, because the page is still there. The line stays until the next edit or until you leave. Undo reverts only the handle, as its own write, and can fail (shown on that line) if @dev was taken in the meantime.

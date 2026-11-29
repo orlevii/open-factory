@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 import { CompactPopover } from "../session/compact-popover";
 import type { StopCrons } from "../session/stop-crons";
 import { TerminateButton } from "../session/terminate-button";
+import { isTerminated } from "./is-terminated";
 
 /** Statuses with a live session to restart (an errored agent has the header's Restart). */
 const RESTARTABLE: ReadonlySet<string> = new Set(["working", "idle", "rate_limited"]);
@@ -85,7 +86,7 @@ export function AgentMenu({
   const qc = useQueryClient();
   const session = context === "session";
   const archived = agent.archivedAt !== null;
-  const terminated = agent.status === "terminated";
+  const terminated = isTerminated(agent);
   const live = !archived && !terminated;
   const spawned = agent.kind === "ephemeral";
   // On the Agents page a terminated agent, or an ended spawned one, has only Usage and Open tasks.

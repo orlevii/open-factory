@@ -25,6 +25,7 @@ import { lookupTasks, tasksSearchOptions } from "@/features/tasks/api";
 import { StatusLabel } from "@/features/tasks/status-label";
 import { safeDecode } from "@/lib/safe-decode";
 import { setPreference } from "@/lib/theme";
+import { isTerminated } from "../agents/is-terminated";
 import { ACTIONS, type ActionItem, GO_TO, isTaskKey, type RankedAgent, rankAgents } from "./rank";
 import { readRecentAgents } from "./recent";
 
@@ -199,8 +200,7 @@ function PaletteBody({ afterClose }: { afterClose: RefObject<(() => void) | null
         .getQueryData<AgentSummary[]>(agentsListQueryOptions("exclude").queryKey)
         ?.find((a) => a.ref === pageRef))
     : undefined;
-  const configurable =
-    pageAgent !== undefined && pageAgent.status !== "terminated" && !pageAgent.terminatedAt;
+  const configurable = pageAgent !== undefined && !isTerminated(pageAgent);
   const labelOf = (a: ActionItem) =>
     a.kind === "configure" && pageAgent ? `Configure @${pageAgent.handle}` : a.label;
   const [query, setQuery] = useState("");

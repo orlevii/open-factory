@@ -235,13 +235,13 @@ function FixLink({
   // that can only show it read-only.
   if (spawned && (fix === "edit_agent" || fix === "config")) return null;
   const cls = FIX_LINK;
-  // Its identity (handle, manager, …): Configure, at the Identity section (§13.3a).
+  // A missing credential: Configure, at the Run settings section (§13.3a).
   if (fix === "edit_agent")
     return (
       <Link
         to="/agents/$ref/config"
         params={{ ref: agentRef }}
-        search={{ section: "identity" }}
+        search={{ section: "run-settings" }}
         className={cls}
       >
         {CONFIG_PAGE_COPY.configure}

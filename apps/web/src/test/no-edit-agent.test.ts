@@ -16,6 +16,7 @@ test("nothing in the web, the server or the packages names Edit agent", () => {
       [
         "grep",
         "-n",
+        "-i",
         "--untracked",
         "-e",
         "edit-agent",
@@ -23,6 +24,8 @@ test("nothing in the web, the server or the packages names Edit agent", () => {
         "EditAgent",
         "-e",
         "Edit agent",
+        "-e",
+        "Edit the agent",
         "--",
         "apps/web/src",
         "apps/server/src",

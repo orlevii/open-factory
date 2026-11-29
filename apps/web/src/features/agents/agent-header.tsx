@@ -25,6 +25,7 @@ import { RecoveryActions } from "@/features/session/recovery-actions";
 import { RestartNowButton } from "@/features/session/restart-now-button";
 import { StatusBadge, statusLabel } from "@/features/session/status-badge";
 import type { StopCrons } from "@/features/session/stop-crons";
+import { isTerminated } from "./is-terminated";
 import type { AgentView } from "./view-memory";
 import { ViewSwitch } from "./view-switch";
 
@@ -151,7 +152,7 @@ function AgentActions({
       )}
       {live && <RecoveryActions agent={agent} />}
       <ViewSwitch agentRef={agent.ref} view={view} inMenu />
-      {agent.status !== "terminated" && !agent.terminatedAt && <ConfigureButton agent={agent} />}
+      {!isTerminated(agent) && <ConfigureButton agent={agent} />}
       <Tooltip>
         <TooltipTrigger asChild>
           <Button

@@ -864,7 +864,7 @@ test.each([
   ["credentials", "Open Settings → Credentials", "/settings/credentials"],
   ["projects", "Open Settings → Projects", "/settings/projects"],
   ["config", "Configure", `/agents/${refFor("dev")}/config`],
-  ["edit_agent", "Configure", `/agents/${refFor("dev")}/config?section=identity`],
+  ["edit_agent", "Configure", `/agents/${refFor("dev")}/config?section=run-settings`],
 ] as const)("an error with fix %s links to %s", async (fix, linkName, href) => {
   routes[`/api/agents/${refFor("dev")}/events?`] = errorPage({
     type: "error",
@@ -888,7 +888,7 @@ test("a resume error shows its message in the timeline", async () => {
   expect(await screen.findByText("No conversation found")).toBeInTheDocument();
 });
 
-test("an error with fix edit_agent navigates to Configure at Identity, with no sheet opened", async () => {
+test("an error with fix edit_agent navigates to Configure at Run settings, with no sheet opened", async () => {
   routes[`/api/agents/${refFor("dev")}/events?`] = errorPage({
     type: "error",
     source: "spawn",
@@ -899,7 +899,7 @@ test("an error with fix edit_agent navigates to Configure at Identity, with no s
   await userEvent.click(await screen.findByRole("link", { name: "Configure" }));
   await vi.waitFor(() => {
     expect(router.state.location.pathname).toBe(`/agents/${refFor("dev")}/config`);
-    expect(router.state.location.search).toEqual({ section: "identity" });
+    expect(router.state.location.search).toEqual({ section: "run-settings" });
   });
   expect(getSheetState().parent).toBeUndefined();
 });

@@ -18,6 +18,7 @@ import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { requireUser } from "../auth/require-user.ts";
 import { ApiError } from "../errors.ts";
+import { DEFAULT_KIT } from "../kits/carries.ts";
 import { readAvatar } from "../profiles/avatar.ts";
 import { profileView } from "../profiles/profile-view.ts";
 
@@ -42,6 +43,19 @@ export const profilesRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get("/api/profiles", { schema: { response: { 200: profilesListSchema } } }, async (_req) => {
     const rows = await app.profiles.scan();
     const counts = await app.profiles.spawnableByCounts();
+    // What spawning a profile grants beyond `default` (every agent carries that): its own secrets and its kits'.
+    const kitSecrets = new Map(
+      (await app.kits.indexed()).map((k) => [k.name, k.config.secrets ?? {}]),
+    );
+    const envNamesOf = (
+      config: Awaited<ReturnType<typeof app.profiles.scan>>[number]["config"],
+    ) => {
+      const names = new Set(Object.keys(config?.secrets ?? {}));
+      for (const kit of config?.kits ?? [])
+        if (kit !== DEFAULT_KIT)
+          for (const n of Object.keys(kitSecrets.get(kit) ?? {})) names.add(n);
+      return [...names].sort();
+    };
     return {
       dir: app.profiles.dir,
       profiles: rows.map((r) => ({
@@ -53,7 +67,7 @@ export const profilesRoutes: FastifyPluginAsyncZod = async (app) => {
         errors: r.issues.filter((i) => i.severity === "error").length,
         warnings: r.issues.filter((i) => i.severity === "warning").length,
         spawnableBy: counts.get(r.name) ?? 0,
-        secretEnvNames: Object.keys(r.config?.secrets ?? {}).sort(),
+        secretEnvNames: envNamesOf(r.config),
       })),
     };
   });

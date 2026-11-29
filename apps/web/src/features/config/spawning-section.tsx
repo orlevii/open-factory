@@ -120,7 +120,9 @@ function SpawnPicker({
       ),
     [valid],
   );
-  // One consent line per allowed profile that has secrets. Only strict env names are echoed; the others are counted,
+  // One consent line per allowed profile that has secrets. `secretEnvNames` is the server's view of what spawning it
+  // adds: the profile's own secrets plus those of the kits in its `kits:` list. The `default` kit is left out: every
+  // agent carries it, so it is not part of what the profile adds. Only strict env names are echoed; the others are counted,
   // so the grant is never under-reported.
   const notes = picked.flatMap((name) => {
     const all = valid.get(name)?.secretEnvNames ?? NONE;

@@ -206,7 +206,7 @@ export function SourcePeekBody({
   const label = d || summary ? sourceLabel(d ?? (summary as NonNullable<typeof summary>)) : "";
   const pin = d?.pin ?? summary?.pin ?? null;
   const skillCount = d?.skills.length ?? summary?.skillCount ?? 0;
-  const users = d ? d.usedBy.profiles + d.usedBy.agents : 0;
+  const users = d ? d.usedBy.kits + d.usedBy.profiles + d.usedBy.agents : 0;
   const inUse = users > 0;
   const rows = group?.skills ?? [];
   const rowByName = new Map(rows.map((r) => [r.name, r]));
@@ -403,7 +403,8 @@ export function SourcePeekBody({
       <SheetFooter className="flex-col items-stretch gap-2">
         {inUse && (
           <p id={reasonId} className="text-[0.8125rem] text-muted-foreground">
-            {usedByText(d?.usedBy.profiles ?? 0, d?.usedBy.agents ?? 0)}. Remove it from them first.
+            {usedByText(d?.usedBy.kits ?? 0, d?.usedBy.profiles ?? 0, d?.usedBy.agents ?? 0)}.
+            Remove it from them first.
           </p>
         )}
         <Outcome line={removeLine} />

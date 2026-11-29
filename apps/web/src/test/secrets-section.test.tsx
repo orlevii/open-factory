@@ -83,6 +83,38 @@ test("the list shows display name, key, updated and a used-by peek with archived
   expect(peek).toHaveTextContent("@old-1 (archived)");
 });
 
+test("the list counts kits first and the peek lists kits, profiles, then agents", async () => {
+  world([
+    secret({
+      usedBy: {
+        kits: ["design", "github"],
+        profiles: ["builder"],
+        agents: [...agents(1)],
+      },
+    }),
+    secret({
+      key: "only-kits",
+      displayName: "Only kits",
+      usedBy: { kits: ["design"], profiles: [], agents: [] },
+    }),
+  ]);
+  renderApp("/settings/secrets", alice);
+  const region = await section();
+  const r = await waitFor(() => row(region, "github-token"));
+  await userEvent.click(within(r).getByRole("button", { name: /2 kits · 1 profile · 1 agent/ }));
+  const peek = await screen.findByRole("dialog", { name: "Used by GitHub token" });
+  const items = within(peek)
+    .getAllByRole("listitem")
+    .map((li) => li.textContent);
+  expect(items).toEqual(["design", "github", "builder", "@bot-1"]);
+  expect(within(peek).getByRole("link", { name: "design" })).toHaveAttribute(
+    "href",
+    "/kits/design",
+  );
+  const only = row(region, "only-kits") as HTMLElement;
+  expect(within(only).getByRole("button", { name: /1 kit use/ })).toHaveTextContent("1 kit");
+});
+
 test("search filters by display name and key; no secrets yet has an Add secret", async () => {
   world([secret(), secret({ key: "npm-registry", displayName: "Registry login" })]);
   renderApp("/settings/secrets", alice);

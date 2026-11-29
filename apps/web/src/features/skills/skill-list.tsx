@@ -28,6 +28,7 @@ const SkillRow = memo(function SkillRow({
   name,
   description,
   state,
+  kits,
   profiles,
   agents,
   selected,
@@ -39,6 +40,7 @@ const SkillRow = memo(function SkillRow({
   name: string;
   description: string;
   state: RowStateName | undefined;
+  kits: number;
   profiles: number;
   agents: number;
 }) {
@@ -64,7 +66,7 @@ const SkillRow = memo(function SkillRow({
           <UntrustedProse text={description} />
         </span>
         <span className="text-[0.8125rem] text-muted-foreground">
-          {usedByText(profiles, agents)}
+          {usedByText(kits, profiles, agents)}
         </span>
         {state && <RowState state={state} />}
       </button>
@@ -300,6 +302,7 @@ const GroupSection = memo(function GroupSection({
               name={s.name}
               description={s.description}
               state={skillState(s.state)}
+              kits={s.usedBy.kits}
               profiles={s.usedBy.profiles}
               agents={s.usedBy.agents}
               {...tint(skillKey(g.group, s.name))}

@@ -330,6 +330,24 @@ test("Remove source is aria-disabled while the source is used, pointing at the r
   expect(mocks.calls.some((c) => c.method === "DELETE")).toBe(false);
 });
 
+test("Remove source is also disabled and explained when only kits use the source's skills", async () => {
+  await open(
+    detail("skills", { skills: names(3), usedBy: { kits: 2, profiles: 0, agents: 0 } }),
+    undefined,
+    library([
+      hostGroup(),
+      sourceGroup(
+        source("skills", { skillCount: 3 }),
+        names(3).map((n) => skill(n)),
+      ),
+    ]),
+  );
+  const button = await screen.findByRole("button", { name: /Remove source/ });
+  expect(button).toHaveAttribute("aria-disabled", "true");
+  const reason = document.getElementById(button.getAttribute("aria-describedby") ?? "");
+  expect(reason?.textContent).toMatch(/Used by 2\s+kits\. Remove it from them first\./);
+});
+
 test("removing a source moves focus to the next source header and offers Undo for the server's window", async () => {
   const { mocks, user } = await open(detail("skills"), (m) => {
     m.on("DELETE /api/library/sources/skills", () =>

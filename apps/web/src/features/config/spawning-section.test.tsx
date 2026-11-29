@@ -115,3 +115,21 @@ test("picking a profile with secrets shows the consent note in the picker footer
   ).toBeInTheDocument();
   expect(screen.queryByText(/bad-name|gh_token|x-y/)).toBeNull();
 });
+
+test("the consent note names a profile's kit secrets: designer's kit design maps FIGMA_TOKEN", async () => {
+  // The server folds the kits' maps into secretEnvNames (the default kit's excluded); the note shows them as given.
+  mockApi({
+    "GET /api/profiles": () =>
+      json({
+        dir: "/p",
+        profiles: [profile("designer", "Designs.", 0, ["FIGMA_TOKEN"])],
+      }),
+  });
+  show();
+  await userEvent.click(screen.getByRole("button", { name: "Allow profiles…" }));
+  const list = await screen.findByRole("listbox");
+  await userEvent.click(within(list).getByRole("option", { name: /designer/ }));
+  expect(
+    await screen.findByText("Spawned agents get designer's secrets: FIGMA_TOKEN."),
+  ).toBeInTheDocument();
+});

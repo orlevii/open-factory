@@ -328,3 +328,57 @@ test("a manage_org agent saves a docker agent as a profile", async () => {
   expect(issues.filter((i) => i.severity === "error")).toEqual([]);
   expect(existsSync(fileOf("saved-by-agent", "profile.yaml"))).toBe(true);
 });
+
+test("Save as profile copies permission_mode: bypass and a custom image faithfully on a docker agent", async () => {
+  const a = await sourceAgent(
+    "bypasser",
+    "runtime: docker\nimage: ghcr.io/acme/dev:1.2\npermission_mode: bypass\n",
+  );
+  const { issues } = await idx.fromAgent(
+    { name: "saved-bypass", description: "D.", agentRef: a.ref },
+    human,
+  );
+  expect(issues.filter((i) => i.severity === "error")).toEqual([]);
+  const text = read("saved-bypass", "profile.yaml").toString("utf8");
+  expect(text).toMatch(/^runtime: docker$/m);
+  expect(text).toMatch(/^permission_mode: bypass$/m);
+  expect(text).toMatch(/^image: ghcr\.io\/acme\/dev:1\.2$/m);
+  const row = await idx.scanOne("saved-bypass");
+  expect(row?.valid).toBe(true);
+  expect(row?.config).toMatchObject({
+    runtime: "docker",
+    permissionMode: "bypass",
+    image: "ghcr.io/acme/dev:1.2",
+  });
+});
+
+test("local + bypass can't result: an agent is refused (rule 7), a human gets a 400 and nothing is written", async () => {
+  // A hand-written agent.yaml: agent writes refuse this pair, so only the file itself can hold it.
+  const a = await sourceAgent("local-bypass", "runtime: local\npermission_mode: bypass\n");
+  await expect(
+    idx.fromAgent({ name: "saved-lb-a", description: "D.", agentRef: a.ref }, hr),
+  ).rejects.toThrow(new OrgRefusedError(LOCAL_RUNTIME_REFUSAL));
+  expect(existsSync(dirOf("saved-lb-a"))).toBe(false);
+  await expect(
+    idx.fromAgent({ name: "saved-lb-h", description: "D.", agentRef: a.ref }, human),
+  ).rejects.toMatchObject({
+    status: 400,
+    code: "invalid_config",
+    extra: {
+      issues: [
+        expect.objectContaining({
+          severity: "error",
+          path: "profile.permission_mode",
+          message: "permission_mode: bypass needs runtime: docker.",
+        }),
+      ],
+    },
+  });
+  expect(existsSync(dirOf("saved-lb-h"))).toBe(false);
+  expect(readdirSync(path.join(home, "profiles")).filter((n) => n.includes("saved-lb"))).toEqual(
+    [],
+  );
+  expect(
+    await h.db.select().from(schema.profiles).where(eq(schema.profiles.name, "saved-lb-h")),
+  ).toEqual([]);
+});

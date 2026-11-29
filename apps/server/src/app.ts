@@ -481,7 +481,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   );
   app.decorate(
     "secrets",
-    new SecretService({ db: deps.db, vault, readModel, runtimes, log: app.log }),
+    new SecretService({ db: deps.db, vault, readModel, profiles, runtimes, log: app.log }),
   );
   app.decorate("projects", new ProjectService({ db: deps.db, runtimes, readModel, log: app.log }));
   app.decorate("vault", vault);

@@ -17,6 +17,15 @@ let t: Awaited<ReturnType<typeof createTestDb>>;
 let home: string;
 let readModel: ConfigReadModel;
 let svc: SecretService;
+const profiles = {
+  usingSecret: async (key: string) => {
+    const rows = await t.db.select().from(schema.profiles);
+    return rows
+      .filter((r) => Object.values(r.config?.secrets ?? {}).includes(key))
+      .map((r) => r.name)
+      .sort();
+  },
+};
 const vault = new Vault("t".repeat(40));
 const restarts: string[] = [];
 const VALUE = "ghp_SUPER-SECRET-VALUE-123";
@@ -30,98 +39,176 @@ beforeAll(async () => {
     configs: new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() }),
   });
   const runtimes = { requestRestart: async (id: string) => void restarts.push(id) };
-  svc = new SecretService({ db: t.db, vault, readModel, runtimes: runtimes as never });
+  svc = new SecretService({ db: t.db, vault, readModel, profiles, runtimes: runtimes as never });
 });
 afterAll(() => t.close());
 
 const agent = (
   handle: string,
-  o: { secrets?: string[]; archived?: boolean; reportsTo?: string } = {},
+  o: { secrets?: Record<string, string>; archived?: boolean; reportsTo?: string } = {},
 ) =>
   seedConfigAgent(t.db, home, {
     handle,
-    yaml: `runtime: local\nsecrets: [${(o.secrets ?? []).join(", ")}]\n`,
+    yaml: `runtime: local\nsecrets: {${Object.entries(o.secrets ?? {})
+      .map(([e, k]) => `${e}: ${k}`)
+      .join(", ")}}\n`,
     ...(o.archived ? { archived: true } : {}),
     ...(o.reportsTo ? { reportsTo: o.reportsTo } : {}),
   });
 
-async function rowOf(name: string) {
-  const [row] = await t.db.select().from(schema.secrets).where(eq(schema.secrets.name, name));
-  if (!row) throw new Error(`no secret ${name}`);
+const profile = (name: string, secrets: Record<string, string>, valid = true) =>
+  t.db.insert(schema.profiles).values({
+    name,
+    path: `/p/${name}`,
+    config: { secrets, bundledSkills: [] } as never,
+    contentHash: name,
+    valid,
+    scannedAt: new Date(),
+  });
+
+async function rowOf(key: string) {
+  const [row] = await t.db.select().from(schema.secrets).where(eq(schema.secrets.key, key));
+  if (!row) throw new Error(`no secret ${key}`);
   return row;
 }
 
-test("put creates, then updates in place (same id, new updatedAt); bytes never hold the value", async () => {
-  const first = await svc.put("GH_TOKEN", VALUE);
-  expect(first).toMatchObject({ name: "GH_TOKEN", usedBy: [], archivedUsedBy: [] });
-  const r1 = await rowOf("GH_TOKEN");
-  expect(r1.valueEnc.includes(Buffer.from(VALUE))).toBe(false);
-  expect(vault.open(r1.valueEnc, `secrets:${r1.id}`)).toBe(VALUE);
-  await new Promise((r) => setTimeout(r, 15));
-  const second = await svc.put("GH_TOKEN", "new-value-456");
-  const r2 = await rowOf("GH_TOKEN");
-  expect(r2.id).toBe(r1.id);
-  expect(vault.open(r2.valueEnc, `secrets:${r2.id}`)).toBe("new-value-456");
-  expect(second.updatedAt).not.toBe(first.updatedAt);
-  expect(JSON.stringify([first, second, await svc.list()])).not.toContain(VALUE);
-  expect(JSON.stringify(await svc.list())).not.toContain("new-value-456");
+test("create seals the value, lists by display name then key; a taken key is a field error", async () => {
+  const s = await svc.create({ key: "gh", displayName: "GitHub", value: VALUE });
+  expect(s).toMatchObject({
+    key: "gh",
+    displayName: "GitHub",
+    usedBy: { profiles: [], agents: [] },
+  });
+  const r = await rowOf("gh");
+  expect(r.valueEnc.includes(Buffer.from(VALUE))).toBe(false);
+  expect(vault.open(r.valueEnc, `secrets:${r.id}`)).toBe(VALUE);
+  await svc.create({ key: "aa", displayName: "GitHub", value: "x" });
+  await svc.create({ key: "zz", displayName: "Aardvark", value: "x" });
+  expect((await svc.list()).map((x) => x.key)).toEqual(["zz", "aa", "gh"]);
+  expect(JSON.stringify(await svc.list())).not.toContain(VALUE);
+  await expect(svc.create({ key: "gh", displayName: "Again", value: "y" })).rejects.toMatchObject({
+    status: 400,
+    message: "Key already in use.",
+    extra: { fields: { key: "Key already in use." } },
+  });
+  expect(vault.open((await rowOf("gh")).valueEnc, `secrets:${r.id}`)).toBe(VALUE);
+  await Promise.all(["gh", "aa", "zz"].map((k) => svc.remove(k)));
 });
 
-test("usedBy comes from agent.yaml; an archived user is listed marked archived; put and remove restart only live users", async () => {
-  const a = await agent("alpha", { secrets: ["GH_TOKEN"] });
-  const b = await agent("beta", { secrets: ["GH_TOKEN", "OTHER"] });
-  await agent("old", { secrets: ["GH_TOKEN"], archived: true });
-  await agent("none", { secrets: ["OTHER"] });
-  expect((await svc.list()).find((s) => s.name === "GH_TOKEN")).toMatchObject({
-    usedBy: ["alpha", "beta"],
-    archivedUsedBy: ["old"],
+test("concurrent creates of one key: one wins, the other gets the field error", async () => {
+  const res = await Promise.allSettled([
+    svc.create({ key: "race", displayName: "A", value: "1" }),
+    svc.create({ key: "race", displayName: "B", value: "2" }),
+  ]);
+  expect(res.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+  const bad = res.find((r) => r.status === "rejected") as PromiseRejectedResult;
+  expect(bad.reason).toMatchObject({ message: "Key already in use." });
+  await svc.remove("race");
+});
+
+test("Review Focus 3: remove restarts only live users; usedBy shows the archived agent and the profile first", async () => {
+  await svc.create({ key: "kk", displayName: "K", value: "v" });
+  const a = await agent("alpha", { secrets: { TOKEN: "kk" } });
+  await agent("old", { secrets: { TOKEN: "kk" }, archived: true });
+  await agent("none", { secrets: { TOKEN: "other" } });
+  await profile("designer", { GH: "kk" });
+  await profile("broken", { GH: "kk" }, false);
+  await profile("elsewhere", { GH: "other" });
+  expect((await svc.list()).find((s) => s.key === "kk")?.usedBy).toEqual({
+    profiles: ["broken", "designer"],
+    agents: [
+      { handle: "alpha", archived: false },
+      { handle: "old", archived: true },
+    ],
   });
-
   restarts.length = 0;
-  const put = await svc.put("GH_TOKEN", "v3");
-  expect(put).toMatchObject({ usedBy: ["alpha", "beta"], archivedUsedBy: ["old"] });
-  expect(restarts.sort()).toEqual([a.id, b.id].sort());
+  await svc.remove("kk");
+  expect(restarts).toEqual([a.id]);
+});
 
+test("Review Focus 4: creating a key an agent's yaml already references restarts it", async () => {
+  const a = await agent("waiting", { secrets: { TOKEN: "late" } });
   restarts.length = 0;
-  await svc.remove("GH_TOKEN");
-  expect(restarts.sort()).toEqual([a.id, b.id].sort());
-  expect((await svc.list()).map((s) => s.name)).not.toContain("GH_TOKEN");
+  const s = await svc.create({ key: "late", displayName: "Late", value: "v" });
+  expect(restarts).toEqual([a.id]);
+  expect(s.usedBy.agents).toEqual([{ handle: "waiting", archived: false }]);
+  await svc.remove("late");
+});
+
+test("Review Focus 5: two env names on one key list the agent once", async () => {
+  await svc.create({ key: "two", displayName: "Two", value: "v" });
+  const a = await agent("twice", { secrets: { A_TOKEN: "two", B_TOKEN: "two" } });
+  const s = (await svc.list()).find((x) => x.key === "two");
+  expect(s?.usedBy.agents).toEqual([{ handle: "twice", archived: false }]);
+  restarts.length = 0;
+  await svc.replaceValue("two", "v2");
+  expect(restarts).toEqual([a.id]);
+  const r = await rowOf("two");
+  expect(vault.open(r.valueEnc, `secrets:${r.id}`)).toBe("v2");
+  await svc.remove("two");
+});
+
+test("setDisplayName restarts nobody and leaves updatedAt alone", async () => {
+  await svc.create({ key: "dn", displayName: "Old", value: "v" });
+  await agent("dn-user", { secrets: { T: "dn" } });
+  const before = await rowOf("dn");
+  await new Promise((r) => setTimeout(r, 15));
+  restarts.length = 0;
+  const out = await svc.setDisplayName("dn", "New");
+  expect(out.displayName).toBe("New");
+  expect(restarts).toEqual([]);
+  const after = await rowOf("dn");
+  expect(after.displayName).toBe("New");
+  expect(after.updatedAt.getTime()).toBe(before.updatedAt.getTime());
+  expect(out.updatedAt).toBe(before.updatedAt.toISOString());
+  await expect(svc.setDisplayName("nope", "X")).rejects.toMatchObject({ code: "secret_not_found" });
+  await svc.remove("dn");
+});
+
+test("replaceValue bumps updatedAt; a missing key is a 404 for replace and remove, with a constant message", async () => {
+  await svc.create({ key: "rv", displayName: "R", value: "v" });
+  const before = await rowOf("rv");
+  await new Promise((r) => setTimeout(r, 15));
+  const out = await svc.replaceValue("rv", "v2");
+  expect(out.updatedAt).not.toBe(before.updatedAt.toISOString());
+  await svc.remove("rv");
+  for (const run of [() => svc.remove("NOPE"), () => svc.replaceValue("NOPE", "x")])
+    await expect(run()).rejects.toMatchObject({
+      status: 404,
+      code: "secret_not_found",
+      message: "No such secret.",
+    });
 });
 
 test("a spawned agent is a user by its own agent.yaml; a terminated one never is", async () => {
-  const lead = await agent("sp-lead", { secrets: ["KID_TOKEN"] });
-  const kid = await agent("sp-kid", { secrets: ["KID_TOKEN"], reportsTo: lead.id });
-  await agent("sp-other", { reportsTo: lead.id });
+  await svc.create({ key: "kid", displayName: "Kid", value: "v" });
+  const lead = await agent("sp-lead", { secrets: { T: "kid" } });
+  const kid = await agent("sp-kid", { secrets: { T: "kid" }, reportsTo: lead.id });
   const dead = await seedConfigAgent(t.db, home, {
     handle: "sp-dead",
     reportsTo: lead.id,
     terminated: true,
-    yaml: "runtime: local\nsecrets: [KID_TOKEN]\n",
+    yaml: "runtime: local\nsecrets: {T: kid}\n",
   });
   restarts.length = 0;
-  const put = await svc.put("KID_TOKEN", VALUE);
-  expect(put.usedBy).toEqual(["sp-kid", "sp-lead"]);
+  const out = await svc.replaceValue("kid", VALUE);
+  expect(out.usedBy.agents.map((a) => a.handle)).toEqual(["sp-kid", "sp-lead"]);
   expect(restarts.sort()).toEqual([kid.id, lead.id].sort());
   expect(restarts).not.toContain(dead.id);
-});
-
-test("remove of a missing secret is a 404", async () => {
-  await expect(svc.remove("NOPE")).rejects.toMatchObject({
-    status: 404,
-    code: "secret_not_found",
-    message: "No secret named NOPE.",
-  });
+  await svc.remove("kid");
 });
 
 test("one failed restart does not abort the others or the write, and is logged by handle only", async () => {
-  const a = await agent("sec-fail-a", { secrets: ["FAILS"] });
-  const b = await agent("sec-fail-b", { secrets: ["FAILS"] });
+  await svc.create({ key: "fails", displayName: "F", value: "v" });
+  const a = await agent("sec-fail-a", { secrets: { T: "fails" } });
+  const b = await agent("sec-fail-b", { secrets: { T: "fails" } });
   const seen: string[] = [];
   const warns: { obj: object; msg: string }[] = [];
   const failing = new SecretService({
     db: t.db,
     vault,
     readModel,
+    profiles,
     log: { warn: (obj, msg) => void warns.push({ obj, msg }) },
     runtimes: {
       requestRestart: async (id: string) => {
@@ -130,13 +217,13 @@ test("one failed restart does not abort the others or the write, and is logged b
       },
     } as never,
   });
-  const out = await failing.put("FAILS", VALUE);
-  expect(out.name).toBe("FAILS");
+  await failing.replaceValue("fails", VALUE);
   expect(seen.sort()).toEqual([a.id, b.id].sort());
-  const row = await rowOf("FAILS");
+  const row = await rowOf("fails");
   expect(vault.open(row.valueEnc, `secrets:${row.id}`)).toBe(VALUE);
   expect(warns).toHaveLength(1);
   expect(warns[0]?.obj).toEqual({ handle: "sec-fail-a" });
   expect(JSON.stringify(warns)).not.toContain("boom");
-  await failing.remove("FAILS");
+  expect(JSON.stringify(warns)).not.toContain("fails");
+  await failing.remove("fails");
 });

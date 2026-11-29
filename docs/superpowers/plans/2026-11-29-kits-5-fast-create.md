@@ -25,7 +25,7 @@
   - Credential errors: field note `Pick a credential.`; long form beneath: `Set a default credential in Settings → Factory, or pick one.`
   - Handle taken (blur): `Handle taken.`
   - Save as profile: header button `Save as profile`; sheet title `Save as profile`; help under the folder line `Can't be changed later.`; What's saved note `Saved: persona, settings, MCP, skills, env, secrets, kits. Not saved: credential, projects, spawning, notes.`; consent line `Carries secrets: <ENV, …>` and, when it has kits, `Carries kits: <names>`; submit `Save profile`; success toast `Saved profile <display name>` with action `View profile`.
-  - Description errors (one line, §13.5): `Add a one-line description.` / `Keep it under 200 characters.` / `One line only.`
+  - Description errors (one line, §13.5): `Add a one-line description.` / `200 characters at most.` / `One line only.`
   - Account: menu item, sheet title, aria label and legend `Your account`.
 - **DESIGN rules this PR applies:** A1 (Forms: identifier-only form), A4 (New profile no longer stacked from New agent), A7 (User menu), "Forms" (More opens itself with a reason; prerequisite inline create), "Overlays" (right sheet; bottom drawer below md; stacked buttons full-width below md), "Long operations" (arrival tint, no toast when the row is the result), "Toasts" (toast with an action when the surface closed), "Buttons name actions".
 - **Composition (composition-patterns):** no boolean-prop variants. The create form is one compound form with explicit pieces (`CreateAgentForm.Handle`, `.Manager`, `.Profile`, `.More`), and the summary is derived state, never stored (react-best-practices `rerender-derived-state`).
@@ -70,14 +70,14 @@ These override the task text below where they differ. Each UI task points here, 
   - "Create @…" wraps and never truncates; test with a 40-character handle.
 - **DR6 Profile entry point (Task 5).** The Profiles page row ⋯ gets "Create agent from this profile", which opens `{ kind: "new-agent", profile }` and applies `pickProfile` on open, with a test. This is the only use of the store's `profile?`.
 - **DR7 Draft and reopen (Task 5).** A closed sheet keeps its draft, and on reopen the line "Draft kept · Discard" shows. An explicit `manager` from a sidebar `+` replaces the draft's manager and keeps the rest. Test both.
-- **DR8 Description in More (Task 5).** It's a single-line field with Save as profile's copy ("Add a one-line description." / "One line only."), and Enter submits. If May spawn reuses the PR 3 picker, the consent note comes with it.
+- **DR8 Description in More (Task 5).** It uses the **agent description's existing schema and copy** (optional identity, the same validator as the Edit agent sheet), not the profile rules. It's a single-line field, so Enter submits. The one-line rule belongs to Save as profile, which re-validates as a profile description (proxy review). If May spawn reuses the PR 3 picker, the consent note comes with it.
 - **DR9 Label (Task 5).** The toggle reads **"More options"** (DESIGN "Forms", the existing `MoreOptions`). The spec §13.1 sketch is amended to match.
 
 **Save as profile (Task 7)**
 - **DR10 Names are permanent** (Or's call 4, confirmed by the CTO). The folder-name line keeps "Change" plus the help "Can't be changed later." There's no Rename anywhere.
 - **DR11 Description field.**
   - A single-row auto-grow textarea, where Enter submits. Pasted or prefilled line breaks stay visible, so "One line only." can fire.
-  - The counter shows from 160 characters. Over the limit: "200 characters at most." This PR also changes PR 2's copy in code: `profileDescriptionSchema` (from PR 2 Task 1) and its tests now say "200 characters at most.". Spec §13.5 is already amended.
+  - The counter shows from 160 characters. Over the limit: "200 characters at most." PR 2's plan already uses this copy (amended there), so nothing changes it here.
 - **DR12 Dirty Configure.** Save as profile saves the last saved files. When the page draft is dirty, the sheet shows "Saves the last saved version, not your unsaved changes." Test it.
 - **DR13 Consent line.**
   - Only effective winners are listed: overridden values and missing references are skipped.
@@ -138,7 +138,7 @@ These override the task text below where they differ. Each UI task points here, 
 **Interfaces:**
 - Produces: the tool description, verbatim: `Create a persistent agent. Only handle and reports_to are required; everything else comes from the factory defaults. Pass profile to copy one in. Creating an agent that runs locally is for humans only.`
 
-- [ ] **Step 1: Failing tests:** a manage_org agent's `create_agent { handle, reports_to }` creates the agent; with the factory default runtime set to `local`, the same call is refused with the existing local-runtime refusal and nothing is written; every result passes the value scan.
+- [ ] **Step 1: Failing tests:** a manage_org agent's `create_agent { handle, reports_to }` creates the agent; with the factory default runtime set to `local`, the same call is refused with `The factory default runtime is local, which only humans can create. Pass runtime: docker.` and nothing is written (no silent fallback to docker); every result passes the value scan.
 - [ ] **Step 2–4:** FAIL → implement → PASS.
 - [ ] **Step 5:** Commit `feat(server)!: create_agent needs only a handle and a manager`.
 
@@ -200,7 +200,7 @@ The sheet, top to bottom (DESIGN A1, "Forms", "Overlays"):
 
 - Enter submits from any text field; inside an open Combobox it picks (Review Focus 4).
 - A credential failure (client check, or the server's 400 on `credential`) sets More's `reason`, so More opens, Credential takes focus and shows `Pick a credential.` with the long form beneath (Review Focus 3).
-- On success the sheet closes, the new sidebar row takes the live-arrival tint (`styles.css` "Live arrival"), focus moves to it, and there's no toast.
+- On success the sheet closes. If the new sidebar row is mounted and visible, it takes the live-arrival tint (`styles.css` "Live arrival") and focus moves to it, with no toast. Otherwise a toast "Created @dev" with Open (DR1).
 - Below md: the existing bottom drawer, buttons stacked full-width.
 
 - [ ] **Step 1: Failing tests:** focus lands on Handle; typing `dev` makes the submit `Create @dev` and the Display name placeholder `dev`; submitting handle + manager posts exactly `{ handle, reportsTo }`; with zero profiles the From profile field is absent (Review Focus 2); picking a profile updates the summary to include `+ <kits>`; with no usable credential, submit opens More and focuses Credential with `Pick a credential.` (Review Focus 3); Enter in the open profile Combobox picks without submitting (Review Focus 4); the sidebar `+` on agent `cto` opens with Manager `cto`; Local isn't offered when the factory disallows it.
@@ -223,11 +223,11 @@ The sheet, top to bottom (DESIGN A1, "Forms", "Overlays"):
 
 **Files:**
 - Create: `apps/web/src/features/profiles/save-as-profile-form.tsx`
-- Modify: `features/sheets/sheet-store.ts` (`{ kind: "save-as-profile"; agentRef: string }`), `features/sheets/sheet-bodies.ts` (title `Save as profile`), `features/config/config-page.tsx` (header ghost button `Save as profile`), `features/profiles/api.ts` (`useSaveAsProfile` → `POST /api/profiles { name, displayName, description, fromAgent }`, from PR 2 Task 8)
+- Modify: `features/sheets/sheet-store.ts` (`{ kind: "save-as-profile"; agentRef: string }`), `features/sheets/sheet-bodies.ts` (title `Save as profile`), `features/config/config-page.tsx` (header **outline** button `Save as profile`; below md, a labelled item in the header's ⋯, DR17), `features/profiles/api.ts` (`useSaveAsProfile` → `POST /api/profiles { name, displayName, description, fromAgent }`, from PR 2 Task 8)
 - Test: `apps/web/src/features/profiles/save-as-profile-form.test.tsx`
 
 **Interfaces:**
-- Consumes: the agent's effective config view (PR 4 Task 10) for the consent line: the env names whose value is a secret, from any layer, and the agent's `kits`; PR 2 Task 13's `ProfileName` piece (display name + derived folder line).
+- Consumes: the agent's effective config view (PR 4 Task 10) for the consent line: the effective winning env names whose value is a secret, **excluding the `default` kit's** (every agent has them, as in `spawn_agent`'s listing), kit-sourced ones marked "via kit x", and the agent's `kits`; PR 2 Task 13's `ProfileName` piece (display name + derived folder line).
 
 The sheet (right sheet; bottom drawer below md; DESIGN "Overlays", "Forms"):
 1. Display name, typed; beneath it the derived folder name as a mono line with `Change`, and `Can't be changed later.`
@@ -267,7 +267,7 @@ The product bundle `docs/product/` is gitignored in the main checkout, so this P
 - concepts `agent-profile`, `kit`, `agent-config` (persona vs notes, runtime fixed at creation, the restart rule incl. the cut-off-turn notice), `secret`: `state: shipped`;
 - delete `concepts/agent-template.md`; update `agent.md`, `spawning.md` (profile and kit secrets granted, projects from the spawner), `credential.md` (the default credential, `started_credential_id` as run state);
 - `architecture/workspace.md`, `data-model.md`, `permissions.md`; `behavior/administration.md`;
-- ADR planned-change notes flipped to shipped: 0006, 0010, 0017, 0023, 0024, and 0037 amended per spec §18 item 1 with Or's rationale;
+- ADR planned-change notes flipped to shipped: 0006, 0010, 0017, 0023, 0024, and 0037 amended per spec §18 item 1. Paste the amendment text and Or's rationale **verbatim** into the checklist, so the CPO doesn't paraphrase: "if the lead has permission to spawn this profile, it's legit. It's about separation of concerns, maybe the lead doesn't need this secret to operate." Also add: only secrets cross the spawn boundary, and projects come from the spawner;
 - the initiative `profiles-and-kits.md`: `state: shipped`, with the PR numbers.
 
 - [ ] **Step 1:** Make the in-repo edits; write the checklist.

@@ -153,7 +153,8 @@ export const RUN_SETTINGS_COPY = {
   override: "Override",
   setHere: "Set here",
   useDefault: "Use default",
-  fixedAtCreation: "Fixed at creation",
+  /** The Runtime row's ghost action (spec §7.1a): a human may change the runtime. */
+  change: "Change",
   /** An inherited model or effort the factory doesn't set: Claude Code picks. */
   claudeDefault: "Claude Code default",
   none: "None",

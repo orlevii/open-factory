@@ -148,6 +148,9 @@ export function validateConfigWrite(i: ConfigWrite): TemplateIssue[] {
     );
     if (r) out.push(r);
   }
+  // Bypass mode is for Docker only (the sandbox is what makes it safe): no actor may write both.
+  if (i.target === "agent" && afterRuntime === "local" && yaml.permission_mode === "bypass")
+    issue(yamlFile, FIELD_MSG.bypassNeedsDocker, "permission_mode");
   // A human switching an existing agent to local: only while the factory allows local (a create is judged by its own
   // path, which exempts a template that itself names local).
   const existing = i.target === "agent" && (i.beforeRuntime !== undefined || i.before !== null);

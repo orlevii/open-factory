@@ -6,6 +6,7 @@ import { flushSync } from "react-dom";
 import { FieldShell } from "@/components/field-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import {
   Select,
   SelectContent,
@@ -16,7 +17,7 @@ import {
 import { credentialsQueryOptions, factorySettingsQueryOptions } from "@/features/settings/api";
 import { EffortField } from "./effort-field";
 import { type ConfigField, FIELD_PATHS } from "./fields";
-import { RUN_SETTINGS_COPY } from "./messages";
+import { RUN_SETTINGS_COPY, RUNTIME_COPY } from "./messages";
 import { ModelField } from "./model-field";
 import { NumberField } from "./number-field";
 import { useConfigScope, useFieldNote } from "./scope";
@@ -24,7 +25,7 @@ import { Section, WrongType } from "./section";
 import { isRec, readString } from "./tolerant";
 import { useScalar } from "./use-scalar";
 
-/** The rows in the spec's order (§13.3); Runtime follows them, fixed. */
+/** The rows in the spec's order (§13.3); Runtime follows them. */
 const SETTINGS = ["model", "effort", "credential", "image", "warmWindowMinutes"] as const;
 type Setting = (typeof SETTINGS)[number] & RunSettingKey;
 
@@ -51,6 +52,10 @@ const DEFAULT_OF = {
   warmWindowMinutes: "warmWindowMinutes",
 } as const satisfies Record<Setting, keyof FactorySettingsDto>;
 const RUNTIME_LABEL: Record<string, string> = { docker: "Docker", local: "Local" };
+const RUNTIME_OPTIONS = [
+  { value: "docker", label: "Docker" },
+  { value: "local", label: "Local" },
+] as const;
 const NONE: ReadonlySet<Setting> = new Set();
 
 const overrideId = (k: Setting) => `run-setting-override-${k}`;
@@ -59,7 +64,8 @@ const yamlKey = (k: Setting) => FIELD_PATHS[FIELD[k]][1] as string;
 /**
  * Run settings (spec §13.3): each row either inherits the factory default (its value, "Factory default" linked to
  * Settings, and a ghost Override) or is set in agent.yaml ("Set here" with its editor, and "Use default", which removes
- * the key). Runtime is fixed at creation. Inherited values come from the factory settings, so they follow the draft
+ * the key). Runtime is the agent's own: a human changes it with "Change" (spec §7.1a); read-only for a spawned agent,
+ * whose configuration can't be edited. Inherited values come from the factory settings, so they follow the draft
  * (a "Use default" shows the default at once); `effective` stands in while those haven't loaded.
  */
 export function RunSettingsSection() {
@@ -112,6 +118,13 @@ export function RunSettingsSection() {
     effective?.values.runtime ??
     "docker";
 
+  /** A human's runtime change (spec §7.1a). Bypass needs Docker, so a switch to Local takes it back to Auto. */
+  function chooseRuntime(v: "docker" | "local") {
+    update(FIELD_PATHS.runtime, () => v);
+    if (v === "local" && readable && yaml.permission_mode === "bypass")
+      update(FIELD_PATHS.permissionMode, () => "auto");
+  }
+
   return (
     <Section title={RUN_SETTINGS_COPY.title}>
       {SETTINGS.map((k) => (
@@ -133,16 +146,12 @@ export function RunSettingsSection() {
         </div>
       ))}
       <div data-run-setting="runtime">
-        <FieldShell name="runtime" label="Runtime" plainLabel>
-          {() => (
-            <p className="flex flex-wrap items-baseline gap-x-3 text-sm leading-5">
-              <span>{RUNTIME_LABEL[runtimeValue] ?? runtimeValue}</span>
-              <span className="text-[0.8125rem] text-muted-foreground">
-                {RUN_SETTINGS_COPY.fixedAtCreation}
-              </span>
-            </p>
-          )}
-        </FieldShell>
+        <RuntimeRow
+          value={runtimeValue}
+          editable={readable && !readOnly}
+          localRefused={factory?.allowLocalRuntime === false}
+          onChange={chooseRuntime}
+        />
       </div>
       {readable ? null : (
         <p className="text-[0.8125rem] text-muted-foreground">{RUN_SETTINGS_COPY.fixYaml}</p>
@@ -343,6 +352,73 @@ function ImageField({ action, onClear }: { action: ReactNode; onClear: () => voi
           onBlur={(e) => fieldErrors.blur("image", e)}
         />
       )}
+    </FieldShell>
+  );
+}
+
+/**
+ * The Runtime row: the agent's runtime, with a ghost "Change" for a human that opens Docker | Local. Local is
+ * `aria-disabled` (focusable, described) while the factory refuses it. The change is saved with the rest: the footer
+ * says the agent restarts when idle, on the same session.
+ */
+function RuntimeRow({
+  value,
+  editable,
+  localRefused,
+  onChange,
+}: {
+  value: string;
+  editable: boolean;
+  localRefused: boolean;
+  onChange: (v: "docker" | "local") => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const note = useFieldNote("runtime");
+  const text = RUNTIME_LABEL[value] ?? value;
+  return (
+    <FieldShell
+      name="runtime"
+      label="Runtime"
+      plainLabel
+      error={note.error}
+      help={open && localRefused ? RUNTIME_COPY.localDisabled : undefined}
+      action={
+        editable && !open ? (
+          <Button
+            id="run-setting-change-runtime"
+            type="button"
+            variant="ghost"
+            size="xs"
+            aria-label={`${RUN_SETTINGS_COPY.change} runtime`}
+            onClick={() => setOpen(true)}
+          >
+            {RUN_SETTINGS_COPY.change}
+          </Button>
+        ) : undefined
+      }
+    >
+      {({ id, describedBy, invalid }) =>
+        open ? (
+          <SegmentedControl
+            id={id}
+            invalid={invalid}
+            legend="Runtime"
+            name="runtime"
+            value={value === "local" ? "local" : "docker"}
+            describedBy={describedBy}
+            options={RUNTIME_OPTIONS.map((o) =>
+              o.value === "local" && localRefused
+                ? { ...o, unavailable: true, describedBy: `${id}-help` }
+                : o,
+            )}
+            onChange={onChange}
+          />
+        ) : (
+          <p className="flex flex-wrap items-baseline gap-x-3 text-sm leading-5">
+            <span>{text}</span>
+          </p>
+        )
+      }
     </FieldShell>
   );
 }

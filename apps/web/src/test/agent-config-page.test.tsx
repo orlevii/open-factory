@@ -161,6 +161,19 @@ test("a live agent's outcome line: Restarts @ana when idle.", async () => {
   expect(within(footer()).getByText("Restarts @ana when idle.")).toBeInTheDocument();
 });
 
+test("a human changes the runtime (Task 27): the footer says it restarts when idle, and Save sends agent.yaml with runtime: local", async () => {
+  agent = { ...agent, status: "idle" };
+  await open();
+  await userEvent.click(screen.getByRole("button", { name: "Change runtime" }));
+  await userEvent.click(screen.getByRole("radio", { name: "Local" }));
+  expect(within(footer()).getByText("Restarts @ana when idle.")).toBeInTheDocument();
+  await userEvent.click(save());
+  await waitFor(() => expect(puts()).toHaveLength(1));
+  expect(puts()[0]?.body).toEqual({
+    changes: { "agent.yaml": { content: "runtime: local\nmodel: sonnet\n", baseHash: "h-yaml" } },
+  });
+});
+
 test('status "next_start": the line under the header, announced politely, with Restart', async () => {
   agent = { ...agent, status: "idle" };
   config = cfg({ status: "next_start" });
@@ -326,6 +339,7 @@ test("spawned: read-only, with no footer", async () => {
   await screen.findByRole("heading", { level: 2, name: "Run settings" });
   expect(screen.getByRole("combobox", { name: "Model" })).toBeDisabled();
   expect(screen.queryByRole("button", { name: /^(Override|Use default)/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Change runtime" })).toBeNull();
   expect(footer()).toBeNull();
 });
 

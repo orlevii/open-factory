@@ -135,7 +135,7 @@ test("Override with no factory default opens the editor and writes nothing until
   expect(onYaml).toHaveBeenLastCalledWith({ runtime: "docker", effort: "low", model: "haiku" });
 });
 
-test("rows: Model, Effort, Credential, Image, Warm window, then Runtime, fixed at creation with no action", async () => {
+test("rows: Model, Effort, Credential, Image, Warm window, then Runtime with a ghost Change", async () => {
   show();
   await screen.findByRole("heading", { level: 2, name: "Run settings" });
   const labels = [...document.querySelectorAll("[data-run-setting]")].map((r) =>
@@ -151,9 +151,52 @@ test("rows: Model, Effort, Credential, Image, Warm window, then Runtime, fixed a
   ]);
   const runtime = row("Runtime");
   expect(runtime).toHaveTextContent("Docker");
-  expect(runtime).toHaveTextContent(RUN_SETTINGS_COPY.fixedAtCreation);
-  expect(within(runtime).queryByRole("button")).toBeNull();
+  expect(within(runtime).getByRole("button", { name: "Change runtime" })).toBeInTheDocument();
   expect(within(runtime).queryByRole("link")).toBeNull();
+});
+
+test("Change opens Docker | Local; picking Local writes runtime: local (Task 27)", async () => {
+  const onYaml = vi.fn();
+  show({ onYaml });
+  await screen.findByRole("heading", { level: 2, name: "Run settings" });
+  await userEvent.click(screen.getByRole("button", { name: "Change runtime" }));
+  const group = screen.getByRole("group", { name: "Runtime" });
+  expect(within(group).getByRole("radio", { name: "Docker" })).toBeChecked();
+  await userEvent.click(within(group).getByRole("radio", { name: "Local" }));
+  expect(onYaml).toHaveBeenLastCalledWith({ runtime: "local", effort: "low" });
+});
+
+test("switching to Local takes Bypass back to Auto: bypass needs Docker", async () => {
+  const onYaml = vi.fn();
+  show({ yaml: { runtime: "docker", effort: "low", permission_mode: "bypass" }, onYaml });
+  await screen.findByRole("heading", { level: 2, name: "Run settings" });
+  await userEvent.click(screen.getByRole("button", { name: "Change runtime" }));
+  await userEvent.click(screen.getByRole("radio", { name: "Local" }));
+  expect(onYaml).toHaveBeenLastCalledWith({
+    runtime: "local",
+    effort: "low",
+    permission_mode: "auto",
+  });
+});
+
+test("Local is unavailable, with the reason, while the factory refuses it", async () => {
+  factory.allowLocalRuntime = false;
+  const onYaml = vi.fn();
+  show({ onYaml });
+  await screen.findByRole("heading", { level: 2, name: "Run settings" });
+  await userEvent.click(await screen.findByRole("button", { name: "Change runtime" }));
+  const local = screen.getByRole("radio", { name: "Local" });
+  expect(local).toHaveAttribute("aria-disabled", "true");
+  await userEvent.click(local);
+  expect(onYaml).not.toHaveBeenCalled();
+  expect(screen.getByText(/FACTORY_ALLOW_LOCAL_RUNTIME/)).toBeInTheDocument();
+});
+
+test("a read-only config (a spawned agent) shows the runtime and no Change", async () => {
+  show({ readOnly: true });
+  await screen.findByRole("heading", { level: 2, name: "Run settings" });
+  expect(row("Runtime")).toHaveTextContent("Docker");
+  expect(within(row("Runtime")).queryByRole("button")).toBeNull();
 });
 
 test("inherited values come from the factory's defaults, as the draft stands", async () => {

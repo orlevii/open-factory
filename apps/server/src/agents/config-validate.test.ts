@@ -150,6 +150,22 @@ describe("validateConfigWrite", () => {
     ).toEqual([]);
   });
 
+  test("bypass mode with the local runtime is refused, whoever writes it", () => {
+    expect(
+      messages(doc({ runtime: "local", permission_mode: "bypass" }), { before: null }),
+    ).toEqual(["Bypass mode needs Docker."]);
+    expect(
+      messages(doc({ runtime: "local", permission_mode: "bypass" }), {
+        before: doc({ runtime: "docker", permission_mode: "bypass" }),
+      }),
+    ).toEqual(["Bypass mode needs Docker."]);
+    expect(
+      messages(doc({ runtime: "docker", permission_mode: "bypass" }), {
+        before: doc({ runtime: "local" }),
+      }),
+    ).toEqual([]);
+  });
+
   test("an agent actor changing the runtime gets: Only a human can change the runtime.", () => {
     expect(
       messages(doc({ runtime: "docker" }), { actor: agent, before: doc({ runtime: "docker" }) }),

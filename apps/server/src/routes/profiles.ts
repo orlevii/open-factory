@@ -18,7 +18,6 @@ import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { requireUser } from "../auth/require-user.ts";
 import { ApiError } from "../errors.ts";
-import { DEFAULT_KIT } from "../kits/carries.ts";
 import { readAvatar } from "../profiles/avatar.ts";
 import { profileView } from "../profiles/profile-view.ts";
 
@@ -43,7 +42,8 @@ export const profilesRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get("/api/profiles", { schema: { response: { 200: profilesListSchema } } }, async (_req) => {
     const rows = await app.profiles.scan();
     const counts = await app.profiles.spawnableByCounts();
-    // What spawning a profile grants beyond `default` (every agent carries that): its own secrets and its kits'.
+    // What spawning a profile grants beyond `default` (every agent carries that): its own secrets and its kits'. A
+    // profile's `kits:` can't list `default` (validation refuses it), so its secrets never appear here.
     const kitSecrets = new Map(
       (await app.kits.indexed()).map((k) => [k.name, k.config.secrets ?? {}]),
     );
@@ -52,8 +52,7 @@ export const profilesRoutes: FastifyPluginAsyncZod = async (app) => {
     ) => {
       const names = new Set(Object.keys(config?.secrets ?? {}));
       for (const kit of config?.kits ?? [])
-        if (kit !== DEFAULT_KIT)
-          for (const n of Object.keys(kitSecrets.get(kit) ?? {})) names.add(n);
+        for (const n of Object.keys(kitSecrets.get(kit) ?? {})) names.add(n);
       return [...names].sort();
     };
     return {

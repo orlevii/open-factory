@@ -59,7 +59,7 @@ test("summaries carry secretEnvNames: the sorted env names of the profile's own 
   expect(rows.find((p) => p.name === "broken")?.secretEnvNames).toEqual([]);
 });
 
-test("secretEnvNames adds the env names of the profile's kits, never the default kit's (a profile can't list it)", async () => {
+test("secretEnvNames adds the env names of the profile's kits; the default kit's aren't among them (its kits: can't list default)", async () => {
   const kitDir = (n: string) => path.join(h.factoryHome, "kits", n);
   for (const [n, yaml] of [
     ["design", "description: Design.\nsecrets:\n  FIGMA_TOKEN: figma-bot-token\n"],

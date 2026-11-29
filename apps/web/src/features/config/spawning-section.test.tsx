@@ -117,7 +117,7 @@ test("picking a profile with secrets shows the consent note in the picker footer
 });
 
 test("the consent note names a profile's kit secrets: designer's kit design maps FIGMA_TOKEN", async () => {
-  // The server folds the kits' maps into secretEnvNames (the default kit's excluded); the note shows them as given.
+  // The server folds the kits' maps into secretEnvNames (a profile's kits: never lists default); the note shows them as given.
   mockApi({
     "GET /api/profiles": () =>
       json({

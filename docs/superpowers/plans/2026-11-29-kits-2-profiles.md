@@ -146,6 +146,7 @@
   - Review Focus 5: `create({ name: "dev" })` when `profiles/dev` exists → 409 `FieldError("name")`; `name: "new"` → 400; nothing written.
   - `create` writes `profile.yaml` with the description and indexes `bundledSkills: []`.
   - An agent actor writing a `runtime: local` profile → refused (rule 7, unchanged copy with "profile").
+  - **The display name can be edited and the name can't** (PR done-when): writing `display_name` through the file write changes the indexed label, while the folder, the row key and every agent's `may_spawn` entry naming it stay unchanged. No route or tool accepts a new name: `PUT /api/profiles/:name` with `name` in the body, or `profile.yaml` with `name:`, is "Unknown field.".
 - [ ] **Step 2–4:** FAIL → rename and implement → PASS (`pnpm vitest run apps/server/src/profiles`).
 - [ ] **Step 5:** Commit `feat(server)!: ProfileIndex replaces TemplateIndex`.
 
@@ -171,6 +172,7 @@
   - With no references, `remove` deletes the folder and the row.
   - `fromAgent` from an agent with `credential`, `projects`, `may_spawn` and a workspace file → `profile.yaml` has none of the three, `runtime` is kept, `description` is set, and the workspace file is absent.
   - `fromAgent` with a multi-line description → 400 `One line only.`
+  - **A manage_org agent saving a local-runtime agent as a profile → refused** (rule 7). Otherwise it would be a path to mint a local profile and then spawn it. A human doing the same succeeds.
 - [ ] **Step 2–4:** FAIL → implement → PASS.
 - [ ] **Step 5:** Commit `feat(server): profile delete refused while spawnable; save an agent as a profile`.
 
@@ -291,8 +293,9 @@ Apply react-best-practices:
 - Rename: `features/templates/` → `features/profiles/` (`api.ts`: `profilesQueryOptions`, `profileQueryOptions`, `useCreateProfile`, `useWriteProfileFile`, `useDeleteProfile`, `useProfileConfig`)
 - Test: move the tests with their files; `apps/web/src/test/templates*.test.tsx` → `profiles*.test.tsx`
 
-- [ ] **Step 1:** Move and rename. `pnpm --filter web exec tsc --noEmit` → clean. Run the moved tests → PASS.
-- [ ] **Step 2:** Commit `refactor(web): profiles feature; generic code editor under components`.
+- [ ] **Step 1:** Move the code-editor files to `components/code-editor/` and update imports only, with **no other edits**, then commit `refactor(web): move the generic code editor under components` as a pure move, so it reviews trivially.
+- [ ] **Step 2:** Rename `features/templates/` → `features/profiles/`. `pnpm --filter web exec tsc --noEmit` → clean. Run the moved tests → PASS.
+- [ ] **Step 3:** Commit `refactor(web): profiles feature`.
 
 ### Task 11: Profiles list, nav and routes
 
@@ -400,7 +403,7 @@ Apply react-best-practices:
     - editing a profile changes no agent created from it;
     - `spawn_agent` lists descriptions and skills, bundled included.
   - **Reset step:** drop the database and delete `FACTORY_HOME/templates` and `FACTORY_HOME/agents`; re-create profiles under `FACTORY_HOME/profiles`.
-  - Breaking changes: `/api/templates`, the template tools, `template_created` and the Templates page are gone; `create_agent.template` → `profile`; `spawn_agent.template` → `profile`.
+  - Breaking changes: `/api/templates`, the template tools, `template_created` and the Templates page are gone; `create_agent.template` → `profile`; `spawn_agent.template` → `profile`. **Visible change:** an agent created or spawned from a profile shows its handle as its display name (e.g. `designer-x7k2`), not the profile's display name (spec §5.2). The create body can still set one.
   - Not in this PR: the consent note on `may_spawn` (PR 3, when spawn starts granting secrets).
   - The verification totals.
   - Ends with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.

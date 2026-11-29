@@ -125,6 +125,8 @@ export const profileSummarySchema = z.object({
   warnings: z.number().int(),
   /** How many agents list it in `may_spawn`. */
   spawnableBy: z.number().int().nonnegative(),
+  /** The sorted env names of the profile's own `secrets` map (the consent note when spawning from it). */
+  secretEnvNames: z.array(z.string()),
 });
 export const profilesListSchema = z.object({
   dir: z.string(),

@@ -186,7 +186,7 @@ async function setup(o: {
   writeProfile(
     home,
     "dock",
-    "runtime: docker\nsecrets:\n  - FAKE_CLAUDE_SCENARIO\n  - FAKE_CLAUDE_DIR\n",
+    "runtime: docker\nsecrets:\n  FAKE_CLAUDE_SCENARIO: fake-claude-scenario\n  FAKE_CLAUDE_DIR: fake-claude-dir\n",
   );
   const credId = crypto.randomUUID();
   await t.db.insert(schema.credentials).values({
@@ -198,8 +198,8 @@ async function setup(o: {
   if (o.grant) await t.app.projects.create({ name: "app", hostPath: gitRepo() });
   // Creating checks that every secret the profile lists is set; the real values name the workdir, known only once the
   // agent exists, so placeholders hold the names until then.
-  await t.app.secrets.put("FAKE_CLAUDE_SCENARIO", "placeholder");
-  await t.app.secrets.put("FAKE_CLAUDE_DIR", "placeholder");
+  await t.app.secrets.create({ key: "fake-claude-scenario", displayName: "FAKE_CLAUDE_SCENARIO", value: "placeholder" });
+  await t.app.secrets.create({ key: "fake-claude-dir", displayName: "FAKE_CLAUDE_DIR", value: "placeholder" });
   await t.app.agents.create(
     {
       profile: "dock",
@@ -218,8 +218,8 @@ async function setup(o: {
   const workdir = agentWorkdir(home, ref);
   const settings = fakeClaudeIn(workdir);
   // The fake's settings are ordinary factory secrets: they reach the exec env through buildAgentEnv.
-  await t.app.secrets.put("FAKE_CLAUDE_SCENARIO", settings.scenario);
-  await t.app.secrets.put("FAKE_CLAUDE_DIR", settings.dir);
+  await t.app.secrets.replaceValue("fake-claude-scenario", settings.scenario);
+  await t.app.secrets.replaceValue("fake-claude-dir", settings.dir);
   const fake = installFakeClaude({ workdir, scenario: o.scenario });
   env.FACTORY_DOCKER_CLAUDE_BIN = fake.bin;
   const app = (await t.reopen({ env })).app;
@@ -251,7 +251,7 @@ async function setupSpawned(scenario: string | FakeScenario, suffix = "a1") {
   const cookie = (await t.signUpUser({ handle: "or" })).cookie;
   const fake = installFakeClaude({ workdir: repo, scenario });
   expect(fake.bin).toBe(env.FACTORY_DOCKER_CLAUDE_BIN);
-  const secrets = "secrets:\n  - FAKE_CLAUDE_SCENARIO\n  - FAKE_CLAUDE_DIR\n";
+  const secrets = "secrets:\n  FAKE_CLAUDE_SCENARIO: fake-claude-scenario\n  FAKE_CLAUDE_DIR: fake-claude-dir\n";
   writeProfile(home, "lead", `runtime: docker\n${secrets}`);
   // The kid lists no projects: a spawned agent takes its spawner's.
   writeProfile(home, "kid", `runtime: docker\n${secrets}`);
@@ -262,8 +262,8 @@ async function setupSpawned(scenario: string | FakeScenario, suffix = "a1") {
     kind: "oauth_token",
     valueEnc: t.app.vault.seal("tok-docker", `credentials:${credId}`),
   });
-  await t.app.secrets.put("FAKE_CLAUDE_SCENARIO", fake.secrets.FAKE_CLAUDE_SCENARIO);
-  await t.app.secrets.put("FAKE_CLAUDE_DIR", fake.secrets.FAKE_CLAUDE_DIR);
+  await t.app.secrets.create({ key: "fake-claude-scenario", displayName: "FAKE_CLAUDE_SCENARIO", value: fake.secrets.FAKE_CLAUDE_SCENARIO });
+  await t.app.secrets.create({ key: "fake-claude-dir", displayName: "FAKE_CLAUDE_DIR", value: fake.secrets.FAKE_CLAUDE_DIR });
   await t.app.projects.create({ name: "app", hostPath: repo });
   await t.app.agents.create(
     {

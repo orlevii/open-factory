@@ -45,6 +45,7 @@ export const profilesRoutes: FastifyPluginAsyncZod = async (app) => {
         errors: r.issues.filter((i) => i.severity === "error").length,
         warnings: r.issues.filter((i) => i.severity === "warning").length,
         spawnableBy: counts.get(r.name) ?? 0,
+        secretEnvNames: Object.keys(r.config?.secrets ?? {}).sort(),
       })),
     };
   });

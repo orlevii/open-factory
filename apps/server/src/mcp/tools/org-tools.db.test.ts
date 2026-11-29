@@ -87,10 +87,10 @@ beforeAll(async () => {
     kind: "oauth_token",
     valueEnc: t.app.vault.seal(TOKEN, `credentials:${credId}`),
   });
-  await t.app.secrets.put("S", SECRET);
+  await t.app.secrets.create({ key: "gh-key", displayName: "GitHub bot", value: SECRET });
   const repo = mkdtempSync(path.join(tmpdir(), "repo-"));
   await t.app.projects.create({ name: "site", hostPath: repo });
-  writeProfile("dev", `secrets:\n  - S\n`);
+  writeProfile("dev", `secrets:\n  GH_TOKEN: gh-key\n`);
   writeProfile("lead");
   await t.app.profiles.scan();
   await t.app.agents.create(body("hr-bot"), human);
@@ -508,11 +508,20 @@ test("list_org_resources has names only, marks the default credential, and no ho
   const r = await call("hr-bot", "list_org_resources", {});
   expect(r.json).toEqual({
     credentials: [{ name: "work", kind: "oauth_token", default: true }],
-    secrets: [{ name: "S", used_by: expect.any(Number) }],
+    secrets: [{ display_name: "GitHub bot", key: "gh-key", used_by: 10 }], // profile dev + the agents created from it by earlier tests
     projects: [{ name: "site" }],
   });
   expect(r.text).not.toContain("hostPath");
   expect(r.text).not.toContain(tmpdir());
+  expect(r.text).not.toContain(SECRET);
+});
+
+test("get_agent shows effective secrets as env, key and display name, never a value", async () => {
+  const r = await call("hr-bot", "get_agent", { target: "dev-1" });
+  expect(r.json.secrets).toEqual([
+    { env: "GH_TOKEN", key: "gh-key", display_name: "GitHub bot" },
+  ]);
+  expect(r.text).not.toContain(SECRET);
 });
 
 test("no tool result holds a secret value, a credential token or a host path (AC 6)", async () => {

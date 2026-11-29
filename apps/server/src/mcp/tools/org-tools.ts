@@ -199,7 +199,17 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
       getAgentToolSchema,
       async ({ target }) => {
         const { ref, mention, warning } = await d.agents.agentOf(target);
-        const [a, cfg] = await Promise.all([d.agents.summary(ref), d.config.getConfig(ref)]);
+        const [a, cfg, secretMap, known] = await Promise.all([
+          d.agents.summary(ref),
+          d.config.getConfig(ref),
+          d.config.effectiveSecrets(ref),
+          d.secrets.list(),
+        ]);
+        // A key with no row (not created yet) shows its key as the display name: the label is never blank.
+        const labels = new Map(known.map((s) => [s.key, s.displayName]));
+        const secrets = Object.entries(secretMap)
+          .sort(([x], [y]) => x.localeCompare(y))
+          .map(([env, key]) => ({ env, key, display_name: labels.get(key) ?? key }));
         const facing = await d.facing({ texts: [a.description] });
         return {
           handle: a.handle,
@@ -213,6 +223,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
           archived: a.archivedAt !== null,
           files: cfg.files,
           effective: cfg.effective,
+          secrets,
           issues: cfg.issues,
           ...warned(warning),
         };
@@ -370,7 +381,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "list_org_resources",
-      "List the credentials (name, kind, and default: true on the factory default), secrets (name and how many use it) and projects you can give an agent, by name. Never values or paths.",
+      "List the credentials (name, kind, and default: true on the factory default), secrets (display_name, key, and used_by: how many profiles and agents use it) and projects you can give an agent, by name. Never values or paths.",
       noArgs,
       async () => {
         const [credentials, secrets, projects] = await Promise.all([
@@ -385,7 +396,11 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
             kind: c.kind,
             ...(c.name === byDefault ? { default: true } : {}),
           })),
-          secrets: secrets.map((s) => ({ name: s.name, used_by: s.usedBy.length })),
+          secrets: secrets.map((s) => ({
+            display_name: s.displayName,
+            key: s.key,
+            used_by: s.usedBy.profiles.length + s.usedBy.agents.length,
+          })),
           projects: projects.map((p) => ({ name: p.name })),
         };
       },

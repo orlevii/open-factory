@@ -162,6 +162,16 @@ test("spawnable lists valid profiles in the given order, with description and sk
   ]);
 });
 
+test("spawnable lists a name repeated in may_spawn once, at its first place", async () => {
+  h.write("sp-c", { "profile.yaml": "description: C.\n" });
+  h.write("sp-d", { "profile.yaml": "description: D.\n" });
+  await idx.scan();
+  expect((await idx.spawnable(["sp-c", "sp-d", "sp-c"])).map((p) => p.name)).toEqual([
+    "sp-c",
+    "sp-d",
+  ]);
+});
+
 test("writeFile: hash check, invalid content still written, optional file creation", async () => {
   await idx.create({ name: "w1", description: "W." }, human);
   const yaml = (await idx.detail("w1")).files.find((f) => f.file === "profile.yaml");

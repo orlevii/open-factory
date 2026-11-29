@@ -212,12 +212,14 @@ export class ProfileIndex {
 
   /**
    * What `spawn_agent` tells a spawner about each profile it may spawn, in `names` order: a DB read of the indexed
-   * config only. A profile that is missing or invalid is left out: it can't be spawned. `skills` is the sorted union of
-   * the Library skills it lists and the ones it bundles.
+   * config only. A profile that is missing or invalid is left out: it can't be spawned. A repeated name (a hand-edited
+   * `may_spawn`) is listed once, at its first place. `skills` is the sorted union of the Library skills it lists and the
+   * ones it bundles.
    */
   async spawnable(
-    names: string[],
+    maySpawn: string[],
   ): Promise<{ name: string; description: string; skills: string[] }[]> {
+    const names = [...new Set(maySpawn)];
     if (!names.length) return [];
     const rows = await this.db
       .select({

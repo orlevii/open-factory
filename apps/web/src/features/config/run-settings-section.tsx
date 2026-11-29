@@ -28,6 +28,8 @@ import { useScalar } from "./use-scalar";
 /** The rows in the spec's order (§13.3); Runtime follows them. */
 const SETTINGS = ["model", "effort", "credential", "image", "warmWindowMinutes"] as const;
 type Setting = (typeof SETTINGS)[number] & RunSettingKey;
+/** A profile has no credential (spec §13.5): the agent created from it picks its own. */
+const PROFILE_SETTINGS = SETTINGS.filter((k) => k !== "credential");
 
 const FIELD: Record<Setting, ConfigField> = {
   model: "model",
@@ -69,6 +71,22 @@ const yamlKey = (k: Setting) => FIELD_PATHS[FIELD[k]][1] as string;
  * (a "Use default" shows the default at once); `effective` stands in while those haven't loaded.
  */
 export function RunSettingsSection() {
+  return <RunSettings settings={SETTINGS} fixYaml={RUN_SETTINGS_COPY.fixYaml} />;
+}
+
+/** A profile's Run settings (spec §13.5): the same rows over profile.yaml, without the credential. */
+export function ProfileRunSettingsSection() {
+  return <RunSettings settings={PROFILE_SETTINGS} fixYaml={RUN_SETTINGS_COPY.fixProfileYaml} />;
+}
+
+function RunSettings({
+  settings,
+  fixYaml,
+}: {
+  settings: readonly Setting[];
+  /** What the rows say when the yaml file doesn't parse: the file tab to fix it in. */
+  fixYaml: string;
+}) {
   const s = useConfigScope();
   const factory = useQuery(factorySettingsQueryOptions).data;
   // Override of a setting the factory doesn't set: the editor shows with nothing written until a pick.
@@ -127,7 +145,7 @@ export function RunSettingsSection() {
 
   return (
     <Section title={RUN_SETTINGS_COPY.title}>
-      {SETTINGS.map((k) => (
+      {settings.map((k) => (
         <div key={k} data-run-setting={k}>
           {isSet(k) ? (
             <SetRow
@@ -153,9 +171,7 @@ export function RunSettingsSection() {
           onChange={chooseRuntime}
         />
       </div>
-      {readable ? null : (
-        <p className="text-[0.8125rem] text-muted-foreground">{RUN_SETTINGS_COPY.fixYaml}</p>
-      )}
+      {readable ? null : <p className="text-[0.8125rem] text-muted-foreground">{fixYaml}</p>}
     </Section>
   );
 }

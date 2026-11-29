@@ -25,8 +25,6 @@ export const CONFIG_FIELD_MSG = {
 
 /** Labels and lines the spec fixes verbatim. Not field messages, so not bound by the 40-character rule. */
 export const CONFIG_COPY = {
-  claudeCodeDefault: "Claude Code default",
-  warmWindowHelp: "Minutes an idle agent stays running. Empty uses the factory default.",
   aliases: "Aliases",
   modelIds: "Model ids",
   custom: "Custom…",
@@ -123,8 +121,8 @@ export const PROFILE_TAB_COPY = {
   tab: "Configuration",
   /** On a config file tab while the form holds a draft of it (R2: one draft per file). */
   formHasEdits: "Unsaved changes in Configuration.",
-  /** The form while the template has errors: there is no valid doc to edit. */
-  broken: "This template has errors. Fix them in the file tabs to edit its configuration here.",
+  /** The form while the profile has errors: there is no valid doc to edit. */
+  broken: "This profile has errors. Fix them in the file tabs to edit its configuration here.",
   tabPicker: "File",
   unsaved: "unsaved",
   hasErrors: "has errors",
@@ -136,15 +134,11 @@ export const openFileLabel = (file: string) => `Open ${file}`;
 export const fileHasEdits = (file: string) =>
   `${file} has unsaved edits. Save or discard them first.`;
 
-/** The Runtime section's notes (spec §2.3). The wording of the local-runtime reason matches Agent details. */
+/** The runtime and permission-mode notes (spec §2.3). The wording of the local-runtime reason matches Agent details. */
 export const RUNTIME_COPY = {
-  runtimeNote: "Applies to new agents",
   localDisabled: "Disabled on this factory: set `FACTORY_ALLOW_LOCAL_RUNTIME` on the server",
-  imageNote: "Applies at each agent's next start",
-  imageNotUsed: "Not used by Local agents",
   permissionNote: "Applies at each agent's next start",
   bypassNeedsDocker: "Bypass needs Docker",
-  switchedToAuto: "Set to Auto: Bypass needs Docker",
 } as const;
 
 /** The Run settings section (spec §13.3): each row inherits the factory default or is set here. */
@@ -163,10 +157,5 @@ export const RUN_SETTINGS_COPY = {
   credentialPlaceholder: "Pick a credential",
   /** agent.yaml doesn't parse (a hand edit): the rows show what applies, and the file tab is where it gets fixed. */
   fixYaml: "Fix agent.yaml to change these.",
+  fixProfileYaml: "Fix profile.yaml to change these.",
 } as const;
-
-/** Empty uses the factory's default image: named once it is known, never as a placeholder. */
-export const imageNote = (defaultImage: string | undefined) =>
-  defaultImage
-    ? `${RUNTIME_COPY.imageNote}. Empty uses \`${defaultImage}\``
-    : RUNTIME_COPY.imageNote;

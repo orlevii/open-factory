@@ -23,9 +23,10 @@ const detail = (issues: unknown[] = [], settings = SETTINGS, hash = "h-s1") => (
     name: "dev",
     path: "/h/of/profiles/dev",
     issues,
+    spawnableBy: [],
     avatar: { version: null, tooLarge: false },
     files: [
-      { file: "profile.yaml", content: "name: dev\n", hash: "h-y1" },
+      { file: "profile.yaml", content: "description: Builds.\n", hash: "h-y1" },
       { file: "AGENTS.md", content: "# Dev\n", hash: "h-a1" },
       { file: "settings.json", content: settings, hash },
       { file: "mcp.json", content: null, hash: null },
@@ -35,7 +36,7 @@ const detail = (issues: unknown[] = [], settings = SETTINGS, hash = "h-s1") => (
 // `futureKey`: a settings.json key the form doesn't know, which a form save must keep (AC 12).
 // Env lives in profile.yaml (spec §7.3): the form's Environment section reads it from the yaml part.
 const DOC: ConfigDoc = {
-  yaml: { env: { LOG_LEVEL: "debug" } },
+  yaml: { description: "Builds.", env: { LOG_LEVEL: "debug" } },
   settings: { futureKey: { x: [1, 2] } },
   mcp: { mcpServers: {} },
 };
@@ -81,7 +82,7 @@ const footer = () =>
 
 async function open() {
   const r = renderApp("/profiles/dev", alice);
-  await screen.findByRole("heading", { level: 2, name: "Model" });
+  await screen.findByRole("heading", { level: 2, name: "Run settings" });
   return r;
 }
 async function toFile(name: string) {
@@ -93,10 +94,15 @@ async function toFile(name: string) {
   });
 }
 const warmWindow = () => screen.getByRole("textbox", { name: "Warm window" });
+/** Unset, the warm window is an inherited run setting: Override opens its editor. */
 const setWarmWindow = async (minutes: string) => {
+  const override = screen.queryByRole("button", { name: "Override warm window" });
+  if (override) await userEvent.click(override);
   await userEvent.clear(warmWindow());
   await userEvent.type(warmWindow(), minutes);
 };
+const noRunSettingActions = () =>
+  expect(screen.queryByRole("button", { name: /^(Override|Use default)/ })).toBeNull();
 
 test("a valid profile opens on Configuration, first, set apart from the file tabs", async () => {
   await open();
@@ -124,7 +130,7 @@ test("a broken profile opens on profile.yaml, and its Configuration form is read
   await waitFor(() => expect(tab(/profile\.yaml/)).toHaveAttribute("aria-selected", "true"));
   await userEvent.click(tab(/^Configuration/));
   expect(await screen.findByText(PROFILE_TAB_COPY.broken)).toBeInTheDocument();
-  expect(warmWindow()).toHaveAttribute("readonly");
+  noRunSettingActions();
   expect(screen.getByRole("button", { name: "Save changes" })).toHaveAttribute(
     "aria-disabled",
     "true",
@@ -160,7 +166,7 @@ test("a dirty config file makes the form read-only, with a jump to it", async ()
   expect(
     screen.getAllByText("settings.json has unsaved edits. Save or discard them first."),
   ).toHaveLength(1);
-  expect(warmWindow()).toHaveAttribute("readonly");
+  noRunSettingActions();
   await userEvent.click(screen.getByRole("button", { name: "Open settings.json" }));
   expect(tab(/settings\.json/)).toHaveAttribute("aria-selected", "true");
 });
@@ -173,7 +179,11 @@ test("after a file-tab save with the form clean, the form reloads silently", asy
   fireEvent.change(settings, { target: { value: next } });
   // What the form then reads (a stand-in for any change the files make to it).
   config = tcfg({
-    doc: { ...DOC, yaml: { env: { FROM_FILE: "1" } }, settings: { futureKey: { x: [1, 2, 3] } } },
+    doc: {
+      ...DOC,
+      yaml: { description: "Builds.", env: { FROM_FILE: "1" } },
+      settings: { futureKey: { x: [1, 2, 3] } },
+    },
     hashes: { "profile.yaml": "h-y1", "settings.json": "h-s2", "mcp.json": null },
   });
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
@@ -194,13 +204,13 @@ test("a Configuration save sends the doc with the base hashes, then the file tab
   tpl = detail([], SETTINGS, "h-s2");
   tpl.profile.files[0] = {
     file: "profile.yaml",
-    content: "name: dev\nwarm_window_minutes: 30\n",
+    content: "description: Builds.\nwarm_window_minutes: 30\n",
     hash: "h-y2",
   };
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
   expect(await within(footer()).findByText(CONFIG_PAGE_MSG.saved)).toBeInTheDocument();
   expect(calls("PUT", "/api/profiles/dev/config")[0]?.body).toEqual({
-    doc: { ...DOC, yaml: { env: { LOG_LEVEL: "debug" }, warm_window_minutes: 30 } },
+    doc: { ...DOC, yaml: { ...DOC.yaml, warm_window_minutes: 30 } },
     baseHashes: { "profile.yaml": "h-y1", "settings.json": "h-s1", "mcp.json": null },
   });
   const yaml = await toFile("profile.yaml");
@@ -234,7 +244,7 @@ test("changed on disk: the stale line with Reload, which drops the edits and sho
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
   expect(await within(footer()).findByText(CONFIG_PAGE_COPY.stale)).toBeInTheDocument();
   config = tcfg({
-    doc: { ...DOC, yaml: { model: "opus", warm_window_minutes: 45 } },
+    doc: { ...DOC, yaml: { description: "Builds.", model: "opus", warm_window_minutes: 45 } },
     hashes: { "profile.yaml": "h-y2", "settings.json": "h-s1", "mcp.json": null },
   });
   putConfig = () =>
@@ -250,7 +260,7 @@ test("changed on disk: the stale line with Reload, which drops the edits and sho
   await waitFor(() => expect(calls("PUT", "/api/profiles/dev/config")).toHaveLength(2));
   expect(calls("PUT", "/api/profiles/dev/config")[1]?.body).toEqual({
     doc: {
-      yaml: { model: "opus", warm_window_minutes: 50 },
+      yaml: { description: "Builds.", model: "opus", warm_window_minutes: 50 },
       settings: { futureKey: { x: [1, 2] } },
       mcp: { mcpServers: {} },
     },
@@ -262,7 +272,8 @@ test("Discard drops the edits", async () => {
   await open();
   await setWarmWindow("30");
   await userEvent.click(screen.getByRole("button", { name: "Discard" }));
-  expect(warmWindow()).toHaveValue("");
+  // Back to inherited: the row offers Override again.
+  expect(screen.getByRole("button", { name: "Override warm window" })).toBeInTheDocument();
   expect(within(footer()).getByText(CONFIG_PAGE_MSG.discarded)).toBeInTheDocument();
 });
 
@@ -287,7 +298,7 @@ test("the File select lists every tab with its marks, and choosing one selects t
   renderApp("/profiles/dev", alice);
   // An error in settings.json opens profile.yaml; the form (its doc mocked valid) is a click away.
   await userEvent.click(await screen.findByRole("tab", { name: /^Configuration/ }));
-  await screen.findByRole("heading", { level: 2, name: "Model" });
+  await screen.findByRole("heading", { level: 2, name: "Run settings" });
   await setWarmWindow("30");
   const picker = screen.getByRole("combobox", { name: "File" });
   await userEvent.click(picker);

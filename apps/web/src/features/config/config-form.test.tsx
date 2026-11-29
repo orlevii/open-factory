@@ -2,11 +2,12 @@ import type { ProfileIssue } from "@open-factory/shared";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { ProfileConfigForm } from "@/features/profiles/profile-config-tab";
 import { installInputModality } from "@/lib/input-modality";
 import { DraftHarness, type HarnessProps } from "@/test/config-harness";
 import { json, mockApi } from "@/test/mock-api";
 import { renderInRouter } from "@/test/render-in-router";
-import { AgentConfigForm, ProfileConfigForm } from "./config-form";
+import { AgentConfigForm } from "./config-form";
 import type { RawTarget } from "./scope";
 
 let off = () => {};
@@ -65,23 +66,31 @@ test("the agent's form: Run settings first, then its sections; no Runtime or Mod
   ]);
 });
 
-test("the template's form keeps Runtime and Model, whose unset item is Claude Code default", async () => {
+test("the profile's form: its identity, then Run settings without a credential (unset reads Factory default); no projects, persona or spawning", async () => {
   renderInRouter(
-    <DraftHarness yaml={{ runtime: "docker" }}>
-      {(d) => <ProfileConfigForm {...d} />}
+    <DraftHarness yaml={{ description: "Reviews designs." }}>
+      {(d) => <ProfileConfigForm {...d} name="designer" />}
     </DraftHarness>,
   );
-  await screen.findByRole("heading", { level: 2, name: "Runtime" });
+  await screen.findByRole("heading", { level: 2, name: "Run settings" });
   expect(headings()).toEqual([
-    "Runtime",
-    "Model",
-    "Skills",
-    "MCP servers",
+    "Profile",
+    "Run settings",
     "Environment and secrets",
-    "Behavior",
+    "MCP servers",
+    "Skills",
+    "Permissions and harness settings",
   ]);
-  expect(screen.getByRole("combobox", { name: "Model" })).toHaveTextContent("Claude Code default");
-  expect(screen.queryByText("Run settings")).toBeNull();
+  expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue("Reviews designs.");
+  expect(screen.getByRole("textbox", { name: "Display name" })).toHaveAttribute(
+    "placeholder",
+    "designer",
+  );
+  expect(screen.getByText("Can't be changed later.")).toBeInTheDocument();
+  expect(screen.queryByText("Credential")).toBeNull();
+  expect(
+    await screen.findByRole("link", { name: "Factory default for model" }),
+  ).toBeInTheDocument();
 });
 
 test("issues no field owns are listed at the top with 'Show in file' to their file and line; owned ones land on their field", async () => {

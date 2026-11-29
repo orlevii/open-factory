@@ -1,5 +1,10 @@
 import type { ProfileIssue } from "@open-factory/shared";
-import { canonicalJson, imageRefSchema, modelSchema } from "@open-factory/shared";
+import {
+  canonicalJson,
+  imageRefSchema,
+  modelSchema,
+  profileDescriptionSchema,
+} from "@open-factory/shared";
 import { createContext, type ReactNode, use, useCallback, useMemo, useRef } from "react";
 import { type FieldErrors, useFieldErrors } from "@/components/forms/use-field-errors";
 import type { RowNote } from "./config-list";
@@ -126,6 +131,15 @@ function imageCheck(value: unknown): string | undefined {
   return p.success ? undefined : p.error.issues[0]?.message;
 }
 
+/** A profile's description (spec §13.5): required, one line, 200 characters at most. A pasted line break is kept in the
+ *  draft (the input can't show it), so it is refused here rather than silently joined. */
+function descriptionCheck(value: unknown): string | undefined {
+  const r = readString(readAt(value, FIELD_PATHS.description));
+  if (!r.ok) return undefined;
+  const p = profileDescriptionSchema.safeParse(r.value);
+  return p.success ? undefined : p.error.issues[0]?.message;
+}
+
 /**
  * The form's one provider (spec §13.3): it takes the draft's `{ state, actions, meta }` and is the only place that knows
  * the draft is files. Sections read the files as one doc, write doc paths with `update` (or `setYaml` / `setFile`), and
@@ -158,6 +172,7 @@ export function ConfigFormScope({
       model: () => modelCheck(doc),
       warmWindow: () => numberCheck(doc, "warmWindow"),
       image: () => imageCheck(doc),
+      description: () => descriptionCheck(doc),
     },
     fields: CONFIG_FIELDS,
   });

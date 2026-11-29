@@ -20,7 +20,15 @@ import {
   useRef,
   useState,
 } from "react";
-import { ConfirmDialog } from "@/components/confirm-dialog";
+import type { CodeEditorHandle } from "@/components/code-editor/code-editor";
+import type { Diag, Lang } from "@/components/code-editor/code-editor-setup";
+import {
+  CodeSurface,
+  type CodeSurfaceProps,
+  focusTextareaLine,
+  isEditorSettled,
+} from "@/components/code-editor/code-surface";
+import { IssueIcon, IssueList, sortIssues } from "@/components/code-editor/issue-list";
 import type { Outcome as FormOutcomeValue } from "@/components/forms/form-outcome";
 import { MarkdownEditor } from "@/components/markdown/markdown-editor";
 import { MiddleTruncate } from "@/components/middle-truncate";
@@ -43,20 +51,12 @@ import { sheetIntent } from "@/features/sheets/sheet-bodies";
 import { openSheet } from "@/features/sheets/sheet-store";
 import {
   deletedState,
-  deleteProfile,
-  writeProfileFile,
   profileQueryOptions,
+  useDeleteProfile,
   validateProfileFile,
+  writeProfileFile,
 } from "./api";
-import type { CodeEditorHandle } from "@/components/code-editor/code-editor";
-import type { Diag, Lang } from "@/components/code-editor/code-editor-setup";
-import {
-  CodeSurface,
-  type CodeSurfaceProps,
-  focusTextareaLine,
-  isEditorSettled,
-} from "@/components/code-editor/code-surface";
-import { IssueIcon, IssueList, sortIssues } from "@/components/code-editor/issue-list";
+import { DeleteProfileDialog } from "./delete-profile-dialog";
 import { ProfileConfigTab } from "./profile-config-tab";
 import { useProfileConfigDraft } from "./use-profile-config-draft";
 
@@ -138,7 +138,8 @@ export function ProfileEditor({ profile }: { profile: ProfileDetail }) {
   const [mdView, setMdView] = useState<"write" | "preview">("write");
   const [outcomes, setOutcomes] = useState<Partial<Record<ProfileFile, Outcome>>>({});
   const [gone, setGone] = useState(false);
-  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const del = useDeleteProfile();
   const [jumpN, setJumpN] = useState(0);
   // The live factory default, for the warm_window_minutes hint (Settings → Factory changes it).
   const warmDefault = useQuery(factorySettingsQueryOptions).data?.warmWindowMinutes;
@@ -464,7 +465,7 @@ export function ProfileEditor({ profile }: { profile: ProfileDetail }) {
         profile={profile}
         errorCount={errorCount}
         headingId={headingId}
-        onDelete={setConfirmOpen}
+        onDelete={setDeleteOpen}
       />
       <PageBody>
         <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
@@ -531,6 +532,7 @@ export function ProfileEditor({ profile }: { profile: ProfileDetail }) {
                 and the outcome line survive a visit to mcp.json. */}
             <TabsContent value="config" forceMount hidden={tab !== "config"} className="min-w-0">
               <ProfileConfigTab
+                name={name}
                 data={cfg}
                 loadError={configQ.isError}
                 onRetry={refetchConfig}
@@ -670,26 +672,22 @@ export function ProfileEditor({ profile }: { profile: ProfileDetail }) {
           </Tabs>
         </div>
       </PageBody>
-      <ConfirmDialog
-        open={confirmOpen}
-        onOpenChange={setConfirmOpen}
-        title={`Delete profile ${name}?`}
-        body={
-          <>
-            This deletes the folder <span className="font-mono">{profile.path}</span>.
-          </>
-        }
-        confirmLabel={`Delete ${name}`}
-        pendingLabel="Deleting…"
-        onConfirm={async () => {
+      <DeleteProfileDialog
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        name={name}
+        path={profile.path}
+        files={profile.files.flatMap((f) => (f.content === null ? [] : [f.file]))}
+        blockers={profile.spawnableBy}
+        onDelete={async () => {
           try {
-            await deleteProfile(name);
+            await del.mutateAsync(name);
           } catch (e) {
             // Already gone: the goal is met.
             if (!(e instanceof ApiError && e.status === 404)) throw e;
+            qc.removeQueries({ queryKey: profileQueryOptions(name).queryKey, exact: true });
           }
           leaving.current = true;
-          qc.removeQueries({ queryKey: ["profiles", name] });
           await navigate({ to: "/profiles", state: deletedState(name) });
         }}
       />
@@ -797,9 +795,7 @@ const ProfileHeader = memo(function ProfileHeader({
         }
       />
       <div className="flex min-h-8 flex-wrap items-center gap-x-2 border-b px-4 py-1 text-[0.8125rem] text-muted-foreground md:px-6">
-        {profile.config && (
-          <span>{profile.config.runtime === "docker" ? "Docker" : "Local"}</span>
-        )}
+        {profile.config && <span>{profile.config.runtime === "docker" ? "Docker" : "Local"}</span>}
         {profile.config && <span aria-hidden="true">·</span>}
         <span className="flex min-w-0 max-w-full font-mono">
           <MiddleTruncate text={profile.path} />

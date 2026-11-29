@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { PageBody, PageHeader } from "@/components/page-header";
 import { ResourceNotFound } from "@/components/route-states";
+import { profileConfigQueryOptions } from "@/features/config/api";
 import { profileQueryOptions } from "@/features/profiles/api";
 import { ProfileEditor } from "@/features/profiles/profile-editor";
 import { libraryQueryOptions } from "@/lib/library";
@@ -16,6 +17,8 @@ export const Route = createFileRoute("/_app/profiles/$name")({
     if (!preload) import("@/components/code-editor/code-editor").catch(() => {});
     // The skills picker's list: started now, never waited on, so the picker doesn't fetch on mount (R-B1).
     void context.queryClient.prefetchQuery(libraryQueryOptions);
+    // The Configuration tab's doc, in parallel with the detail rather than after the editor mounts.
+    if (!preload) void context.queryClient.prefetchQuery(profileConfigQueryOptions(params.name));
     try {
       // A hover warms the cache once (ensureQueryData); a click always refetches, because profiles are
       // rescanned from disk (staleTime 0).

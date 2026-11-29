@@ -33,7 +33,7 @@ const detail = (issues: unknown[] = []) => ({
     name: "lead",
     path: "/h/of/profiles/lead",
     issues,
-    agents: [],
+    spawnableBy: [],
     avatar: { version: null, tooLarge: false },
     files: [
       { file: "profile.yaml", content: yaml, hash: "h1" },

@@ -43,7 +43,7 @@ type Where = { tag: string | undefined; state: RowStateName | undefined };
 function whereByName(data: SkillGroupsResponse | undefined): ReadonlyMap<string, Where> {
   const m = new Map<string, Where & { ok: boolean }>();
   for (const g of data?.groups ?? []) {
-    if (g.kind === "template") continue;
+    if (g.kind === "profile") continue;
     const tag =
       g.kind === "host"
         ? "Host"
@@ -155,7 +155,7 @@ function pickable(data: SkillGroupsResponse | undefined, local: ReadonlySet<stri
   const usable = new Set<string>();
   const unusable = new Set<string>();
   for (const g of data?.groups ?? []) {
-    if (g.kind === "template" || g.kind === "unknown") continue;
+    if (g.kind === "profile" || g.kind === "unknown") continue;
     const group = g.kind === "host" ? "Host" : sourceLabel(g.source);
     for (const s of g.skills) {
       if (local.has(s.name)) continue;

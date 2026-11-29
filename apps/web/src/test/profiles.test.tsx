@@ -550,7 +550,7 @@ test("Delete confirms and lands on the list; 'Deleted x.' shows once: it is clea
   await userEvent.click(await screen.findByRole("button", { name: "Delete…" }));
   const dialog = screen.getByRole("alertdialog", { name: "Delete profile lead?" });
   expect(dialog).toHaveTextContent("This deletes the folder");
-  await userEvent.click(within(dialog).getByRole("button", { name: "Delete lead" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Delete profile lead" }));
   expect(await screen.findByText("Deleted lead.")).toBeInTheDocument();
   expect(api.calls.some((c) => c.method === "DELETE")).toBe(true);
   expect(router.state.location.pathname).toBe("/profiles");

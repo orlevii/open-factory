@@ -32,7 +32,7 @@ test("a failed editor chunk leaves the files editable as text, jumps included", 
           name: "lead",
           path: "/h/of/profiles/lead",
           issues: [{ severity: "error", file: "settings.json", message: "JSON: bad", line: 2 }],
-          agents: [],
+          spawnableBy: [],
           avatar: { version: null, tooLarge: false },
           files: [
             { file: "profile.yaml", content: "name: lead\n", hash: "h1" },

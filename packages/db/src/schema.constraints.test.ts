@@ -72,3 +72,13 @@ test("invites: token_hash and used_by are unique", async () => {
     sql`insert into invites (id,token_hash,created_by,expires_at,used_by) values ('i3','h3','u1',now() + interval '1 hour','u2')`,
   ).rejects.toMatchObject({ code: "23505" });
 });
+
+test("secrets.key is unique and display_name is required", async () => {
+  await sql`insert into secrets (id, key, display_name, value_enc) values ('s1','gh_token','GH Token','\\x00')`;
+  await expect(
+    sql`insert into secrets (id, key, display_name, value_enc) values ('s2','gh_token','Other','\\x00')`,
+  ).rejects.toMatchObject({ code: "23505" });
+  await expect(
+    sql`insert into secrets (id, key, value_enc) values ('s3','k3','\\x00')`,
+  ).rejects.toMatchObject({ code: "23502" });
+});

@@ -32,7 +32,10 @@ test("HandleField edit mode: Change opens the input, a new value shows was @old,
   const user = userEvent.setup();
   render(<EditHandle />);
   expect(line()).toBe("Handle @dev · Change");
-  await user.click(screen.getByRole("button", { name: "Change" }));
+  const change = screen.getByRole("button", { name: "Change" });
+  expect(change.className).toContain("text-foreground");
+  expect(change.className).toContain("underline");
+  await user.click(change);
   const input = screen.getByRole("textbox", { name: "Handle" });
   await user.clear(input);
   await user.type(input, "builder");

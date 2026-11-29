@@ -81,7 +81,7 @@ export function HandleField({
               variant="ghost"
               size="xs"
               inForm
-              className="text-[0.8125rem]"
+              className="text-[0.8125rem] text-foreground underline underline-offset-4 decoration-muted-foreground hover:decoration-ring"
               // Opening the input doesn't count as leaving the field before it.
               data-skip-validate
               onClick={() => setOpen(true)}

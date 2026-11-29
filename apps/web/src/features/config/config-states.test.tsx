@@ -137,6 +137,10 @@ test("after a rename, the status region reads the rename line first, then Restar
   expect(status()).toHaveAttribute("role", "status");
   const undo = within(status()).getByRole("button", { name: "Undo rename to @bob" });
   expect(undo).toHaveTextContent("Undo");
+  // An action, not muted text: ink, a ghost button with the 40px touch hit area.
+  expect(undo.className).toContain("text-foreground");
+  expect(undo).toHaveAttribute("data-variant", "ghost");
+  expect(undo.className).toContain("hit-40");
   await waitFor(() => expect(status()).toHaveTextContent(CONFIG_PAGE_MSG.restartingWhenIdle));
   const text = status().textContent ?? "";
   expect(text.indexOf("@ana is now @bob")).toBeLessThan(

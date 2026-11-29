@@ -75,7 +75,10 @@ export function ConfigStatusLine({
       data-slot="config-status-row"
       data-reserved={reserve || undefined}
       className={cn(
-        "flex min-h-7 flex-wrap items-center gap-x-2",
+        "flex flex-wrap items-center gap-x-2",
+        // One reserved text line (18px); the page's 24px gap becomes 12px below it. Its xs buttons (24px) pull in by
+        // 3px a side, so a line with a button never grows the row.
+        reserve && "-mb-3 min-h-[1.125rem] [&_[data-slot=button]]:-my-[3px]",
         !reserve && "has-[[data-slot=config-status]:empty]:hidden",
       )}
     >
@@ -110,7 +113,7 @@ function RenameLine({ rename, onUndo }: { rename: RenameStatus; onUndo?: () => v
         type="button"
         variant="ghost"
         size="xs"
-        className="text-[0.8125rem] font-normal"
+        className="-my-[3px] text-[0.8125rem] font-normal text-foreground"
         aria-label={undoRenameLabel(rename.to)}
         aria-disabled={rename.pending || undefined}
         onClick={() => {

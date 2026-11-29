@@ -222,7 +222,7 @@ test("an editable page reserves the status row while it is empty, so a line appe
   const row = document.querySelector("[data-slot=config-status-row]") as HTMLElement;
   expect(statusLine()).toBeEmptyDOMElement();
   expect(row).toHaveAttribute("data-reserved");
-  expect(row.className).toContain("min-h-7");
+  expect(row.className).toContain("min-h-[1.125rem]");
   expect(row.className).not.toContain(":hidden");
 });
 

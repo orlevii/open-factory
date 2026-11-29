@@ -1,15 +1,19 @@
 import type { CapabilityView, SecretSummary } from "@open-factory/shared";
-import { screen, within } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { resetSheets } from "@/features/sheets/sheet-store";
 import { installInputModality } from "@/lib/input-modality";
+import { libraryQueryOptions } from "@/lib/library";
 import { type HarnessProps, ScopeHarness } from "@/test/config-harness";
 import { json, mockApi } from "@/test/mock-api";
 import { alice } from "@/test/render-app";
 import { renderInRouter } from "@/test/render-in-router";
 import { EnvironmentSection } from "./environment-section";
+import { KitsSection } from "./kits-section";
 import { McpSection } from "./mcp-section";
+import { CAPABILITY_COPY } from "./messages";
 import { ProjectsSection } from "./projects-section";
 import { SkillsSection } from "./skills-section";
 
@@ -73,8 +77,25 @@ beforeEach(() => {
 });
 afterEach(() => off());
 
+/**
+ * A saved draft lists the view's kits in agent.yaml's `kits:`, so a test's yaml gets them unless it sets its own; the
+ * `onYaml` it hears leaves them out while they are unchanged, so assertions read the keys under test.
+ */
 function show(section: React.ReactNode, props: HarnessProps & { readOnly?: boolean } = {}) {
-  const { readOnly, ...draft } = props;
+  const { readOnly, ...given } = props;
+  const draft = { ...given };
+  const saved = given.capabilities?.kits.flatMap((k) => (k.source.kind === "kit" ? [k.name] : []));
+  if (saved && !(given.yaml && "kits" in given.yaml)) {
+    draft.yaml = { kits: saved, ...given.yaml };
+    const hear = given.onYaml;
+    if (hear)
+      draft.onYaml = (v) => {
+        if (v && JSON.stringify(v.kits) === JSON.stringify(saved)) {
+          const { kits: _kits, ...rest } = v;
+          hear(rest);
+        } else hear(v);
+      };
+  }
   return renderInRouter(
     <ScopeHarness readOnly={readOnly} {...draft}>
       {section}
@@ -288,7 +309,7 @@ describe("Environment and secrets: two groups", () => {
     expect(
       within(row)
         .getByText(/^Secret for SENTRY_DSN isn't set/)
-        .closest("p"),
+        .closest("span.text-destructive"),
     ).toHaveClass("text-destructive");
   });
 
@@ -297,6 +318,115 @@ describe("Environment and secrets: two groups", () => {
     expect(await screen.findByRole("list", { name: "This agent · 1" })).toBeInTheDocument();
     expect(screen.queryByText(/From kits/)).toBeNull();
     expect(document.querySelector("[data-source-line]")).toBeNull();
+  });
+});
+
+describe("From kits follows the draft's kit order", () => {
+  const ghLine = async () =>
+    (await kitRow("GH_TOKEN")).querySelector("[data-source-line]") as HTMLElement;
+
+  test("after moving acme above github in the draft, GH_TOKEN reads `kit github · overrides kit acme`", async () => {
+    const user = userEvent.setup();
+    show(<EnvironmentSection />, { yaml: { kits: ["acme", "github"] }, capabilities: GH_VIEW });
+    const line = await ghLine();
+    expect(line).toHaveTextContent(/^kit github · overrides kit acme$/);
+    expect(within(line).getByRole("link", { name: "github" })).toHaveAttribute(
+      "href",
+      "/kits/github?env=GH_TOKEN",
+    );
+    const row = await kitRow("GH_TOKEN");
+    expect(within(row).getByText("Personal")).toBeInTheDocument();
+    await user.click(
+      within(row).getByRole("button", { name: "GH_TOKEN, from kit github, overrides kit acme" }),
+    );
+    expect(
+      within(row)
+        .getAllByRole("listitem")
+        .map((l) => l.textContent),
+    ).toEqual(["kit acme · secret acme-bot-token"]);
+    expect(screen.queryByText(CAPABILITY_COPY.addedKitsPending)).toBeNull();
+  });
+
+  test("after removing acme in the draft, kit github wins GH_TOKEN with no overrides; the totals follow", async () => {
+    show(<EnvironmentSection />, { yaml: { kits: ["github"] }, capabilities: GH_VIEW });
+    expect(await ghLine()).toHaveTextContent(/^kit github$/);
+    expect(
+      within(await kitRow("GH_TOKEN")).queryByRole("button", { name: /overrides/ }),
+    ).toBeNull();
+    const region = screen.getByRole("region", { name: "Environment and secrets" });
+    expect(within(region).getByText("· 2")).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "From kits · 2" })).toBeInTheDocument();
+  });
+
+  test("with every kit removed only the default kit's keys stay", async () => {
+    show(<EnvironmentSection />, { yaml: { kits: [] }, capabilities: GH_VIEW });
+    const list = await screen.findByRole("list", { name: "From kits · 1" });
+    expect(list.querySelector('[data-kit-row="LOG_LEVEL"]')).not.toBeNull();
+    expect(list.querySelector('[data-kit-row="GH_TOKEN"]')).toBeNull();
+  });
+
+  test("an own value's disclosure lists the kits in the draft's order", async () => {
+    show(<EnvironmentSection />, {
+      yaml: { kits: ["acme", "github"], env: { GH_TOKEN: "x" } },
+      capabilities: GH_VIEW,
+    });
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: "GH_TOKEN, from this agent, overrides 2 kits" }),
+    );
+    expect(
+      screen
+        .getAllByRole("listitem")
+        .map((l) => l.textContent)
+        .filter((t) => t?.startsWith("kit ")),
+    ).toEqual([
+      "kit acme · secret acme-bot-token · was a secret",
+      "kit github · secret personal-token · was a secret",
+    ]);
+  });
+
+  test("a kit added since the last save: a muted note says its values show after a save", async () => {
+    show(<EnvironmentSection />, {
+      yaml: { kits: ["github", "acme", "sentry"] },
+      capabilities: GH_VIEW,
+    });
+    const note = await screen.findByText(CAPABILITY_COPY.addedKitsPending);
+    expect(note).toHaveClass("text-muted-foreground");
+    expect(note.className).not.toMatch(/destructive|warning|ochre/);
+    // The saved kits keep their values.
+    expect(await ghLine()).toHaveTextContent(/^kit acme · overrides kit github$/);
+  });
+
+  test("moving a kit in the Kits list re-ranks From kits at once, before a save", async () => {
+    const user = userEvent.setup();
+    mockApi({
+      "GET /api/secrets": () => json({ secrets: [] }),
+      "GET /api/me": () => json(alice.user),
+      "GET /api/projects": () => json({ projects: [] }),
+      "GET /api/kits": () =>
+        json({
+          kits: ["default", "github", "acme"].map((name) => ({
+            name,
+            displayName: name,
+            description: "",
+            valid: true,
+            issues: 0,
+            carriedBy: { agents: 0, profiles: 0 },
+          })),
+        }),
+    });
+    show(
+      <>
+        <KitsSection />
+        <EnvironmentSection />
+      </>,
+      { capabilities: GH_VIEW },
+    );
+    expect(await ghLine()).toHaveTextContent(/^kit acme · overrides kit github$/);
+    await user.click(await screen.findByRole("button", { name: "Move acme up" }));
+    await waitFor(async () =>
+      expect(await ghLine()).toHaveTextContent(/^kit github · overrides kit acme$/),
+    );
   });
 });
 
@@ -388,6 +518,46 @@ describe("MCP servers, skills and projects: the same two groups", () => {
     expect(
       within(screen.getByRole("region", { name: "Skills" })).getByText("· 3 · 1 overridden"),
     ).toBeInTheDocument();
+  });
+
+  test("a kit's bundled skill offers Override in this agent only when the Library has a skill of that name", async () => {
+    const user = userEvent.setup();
+    const yamls: unknown[] = [];
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const usedBy = { kits: 0, profiles: 0, agents: 0 };
+    client.setQueryData(libraryQueryOptions.queryKey, {
+      hostDir: "/skills",
+      groups: [
+        {
+          group: "host",
+          kind: "host",
+          skills: [{ name: "lint", description: "", state: "ok", usedBy }],
+        },
+      ],
+    });
+    show(<SkillsSection />, {
+      client,
+      onYaml: (v) => yamls.push(v),
+      capabilities: view({
+        skills: [
+          { key: "lint", value: { kind: "bundled" }, source: kit("acme"), overridden: [] },
+          { key: "fmt", value: { kind: "bundled" }, source: kit("acme"), overridden: [] },
+        ],
+      }),
+    });
+    const items = async (key: string) => {
+      await user.click(await screen.findByRole("button", { name: `Actions for ${key}` }));
+      const menu = await screen.findByRole("menu");
+      return within(menu)
+        .getAllByRole("menuitem")
+        .map((i) => i.textContent);
+    };
+    expect(await items("fmt")).toEqual(["Edit kit"]);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(await items("lint")).toEqual(["Override in this agent", "Edit kit"]);
+    await user.click(screen.getByRole("menuitem", { name: "Override in this agent" }));
+    expect(yamls.at(-1)).toEqual({ skills: ["lint"] });
   });
 
   test("projects from kits are names only; Override in this agent adds the project", async () => {

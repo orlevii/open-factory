@@ -192,6 +192,8 @@ export const KITS_COPY = {
 export const CAPABILITY_COPY = {
   fromKits: "From kits",
   showAll: "Show all",
+  /** Under From kits while the draft carries kits the saved view doesn't (no layer data until a save). */
+  addedKitsPending: "Kits added since the last save show their values after you save.",
   editKit: "Edit kit",
   /** "Override in this agent": the form's own group, lowercased. */
   overrideIn: (ownGroup: string) => `Override in ${ownGroup.toLowerCase()}`,

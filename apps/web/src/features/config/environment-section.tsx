@@ -342,7 +342,7 @@ function EnvField() {
         )}
       </FieldShell>
       {group ? (
-        <FromKits entries={group.fromKits}>
+        <FromKits entries={group.fromKits} pending={group.pending}>
           {(e) => (
             <EnvKitRow
               key={e.key}
@@ -380,7 +380,7 @@ function EnvKitRow({
           {e.value.kind === "literal" ? (
             <span>{e.value.value}</span>
           ) : e.value.displayName === null ? (
-            <p className="flex min-w-0 items-start gap-1.5 text-[0.8125rem] text-destructive">
+            <span className="flex min-w-0 items-start gap-1.5 text-[0.8125rem] text-destructive">
               <IssueIcon severity="error" />
               <span className="min-w-0">
                 {secretNotSet(e.key)}
@@ -389,7 +389,7 @@ function EnvKitRow({
                   {CONFIG_COPY.openSecrets}
                 </Link>
               </span>
-            </p>
+            </span>
           ) : (
             <span>
               {e.value.displayName}{" "}

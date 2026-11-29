@@ -72,7 +72,7 @@ export function ProjectsSection() {
         labelAction={(slot) => <ProjectPicker slot={slot} />}
       />
       {kits ? (
-        <FromKits entries={kits.fromKits}>
+        <FromKits entries={kits.fromKits} pending={kits.pending}>
           {(e) => (
             <CapabilityRow
               key={e.key}

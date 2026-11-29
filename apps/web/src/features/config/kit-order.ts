@@ -77,6 +77,29 @@ export function kitReorderChanges(
   return capabilityChanges(resolveCapabilities(order(before)), resolveCapabilities(order(after)));
 }
 
+/**
+ * A layer's place in the draft's kit order (spec §7: `default` first, the kits as the draft lists them, the own layer
+ * last), for re-ranking the saved view's layers before the draft is saved. A kit the draft no longer lists has no place
+ * (undefined): its layers drop out.
+ */
+export function draftLayerRank(
+  draftKits: readonly string[],
+): (source: LayerSource) => number | undefined {
+  const at = new Map<string, number>();
+  for (const k of draftKits) if (k !== "default" && !at.has(k)) at.set(k, at.size + 1);
+  return (s) => {
+    if (s.kind === "default") return 0;
+    if (s.kind === "own") return Number.POSITIVE_INFINITY;
+    return at.get(s.name);
+  };
+}
+
+/** The kits the draft lists that the saved view doesn't carry: they have no layer data until a save. */
+export function kitsAddedSinceSave(view: CapabilityView, draftKits: readonly string[]): string[] {
+  const saved = new Set(view.kits.map((k) => k.name));
+  return [...new Set(draftKits)].filter((k) => k !== "default" && !saved.has(k));
+}
+
 /** "Reordering changes 1 value: GH_TOKEN." — key names only; undefined when nothing changes. */
 export function reorderSentence(keys: readonly string[]): string | undefined {
   if (keys.length === 0) return undefined;

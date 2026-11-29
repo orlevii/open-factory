@@ -71,6 +71,16 @@ function whereByName(data: SkillGroupsResponse | undefined): ReadonlyMap<string,
   return m;
 }
 
+/** The names the Library offers (host and source groups), whatever their state. */
+function libraryNames(data: SkillGroupsResponse | undefined): ReadonlySet<string> {
+  const names = new Set<string>();
+  for (const g of data?.groups ?? []) {
+    if (g.kind !== "host" && g.kind !== "source") continue;
+    for (const s of g.skills) names.add(s.name);
+  }
+  return names;
+}
+
 /**
  * The Library list is in the cache from the route's prefetch (R-B1), so the section never starts a fetch on mount; with
  * an empty cache it fetches once. Window focus and `library_changed` keep it current.
@@ -108,6 +118,7 @@ export function SkillsSection() {
   };
   const q = useQuery(pickerQuery);
   const where = useMemo(() => (q.data ? whereByName(q.data) : NO_LIST), [q.data]);
+  const library = useMemo(() => libraryNames(q.data), [q.data]);
   // Stable while the Library list is: the rows are memoised.
   const format = useCallback(
     (name: string) => <SkillRowText name={name} where={where.get(name)} />,
@@ -139,7 +150,7 @@ export function SkillsSection() {
         )}
       />
       {group ? (
-        <FromKits entries={group.fromKits}>
+        <FromKits entries={group.fromKits} pending={group.pending}>
           {(e) => (
             <CapabilityRow
               key={e.key}
@@ -177,9 +188,12 @@ export function SkillsSection() {
                   source={e.source}
                   param="skill"
                   ownGroup={meta.ownGroup}
-                  // A kit's bundled skill has no Library counterpart to pick here.
+                  // Spec §7: a later layer's Library skill overrides an earlier bundled one, so a kit's bundled skill is
+                  // overridable when the Library has a skill of that name.
                   onOverride={
-                    meta.readOnly || e.value.kind !== "library" ? undefined : () => override(e)
+                    meta.readOnly || (e.value.kind !== "library" && !library.has(e.key))
+                      ? undefined
+                      : () => override(e)
                   }
                 />
               }

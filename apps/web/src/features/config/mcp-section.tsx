@@ -347,7 +347,7 @@ function McpField() {
         <FieldNote id="field-mcp" error={shown.error} warning={shown.warning} />
       </fieldset>
       {group ? (
-        <FromKits entries={group.fromKits}>
+        <FromKits entries={group.fromKits} pending={group.pending}>
           {(e) => (
             <CapabilityRow
               key={e.key}

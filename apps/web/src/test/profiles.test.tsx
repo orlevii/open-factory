@@ -72,6 +72,7 @@ const detail = (issues: unknown[] = []) => ({
       runtime: "local",
       permissionMode: "auto",
       skills: [],
+      kits: [],
       secrets: {},
       env: {},
     },

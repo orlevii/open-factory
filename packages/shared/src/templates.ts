@@ -92,7 +92,7 @@ export const templateYamlSchema = strict({
 
 export const templateIssueSchema = z.object({
   severity: z.enum(["error", "warning"]),
-  file: z.enum([...TEMPLATE_FILES, "skills", "files"]),
+  file: z.enum([...TEMPLATE_FILES, "agent.yaml", "skills", "files"]),
   message: z.string(),
   line: z.number().int().positive().optional(),
   column: z.number().int().positive().optional(),

@@ -3,6 +3,7 @@ import {
   type AgentPolicyInput,
   agentPolicyIssues,
   isRefusedEnv,
+  runtimeChangeIssue,
   touchesLocalRuntime,
 } from "./agent-policy.ts";
 import type { ConfigDoc } from "./config.ts";
@@ -137,14 +138,14 @@ describe("rule 2: restrictions are add-only", () => {
     expect(messages(edited(edit))).toEqual([message]),
   );
 
-  test("an overlay's deny and ask lists are add-only too", () => {
+  test("an agent's deny and ask lists are add-only too", () => {
     const mk = (settings: ConfigDoc["settings"]): ConfigDoc => ({
       yaml: {},
       settings,
       mcp: { mcpServers: {} },
     });
     const run = (after: ConfigDoc["settings"], before: ConfigDoc) =>
-      messages(mk(after), { target: "overlay", frozen: undefined }, before);
+      messages(mk(after), { target: "agent", frozen: undefined }, before);
     const was = mk({ permissions: { deny: ["a", "b"], ask: ["c"] } });
     expect(run({ permissions: { deny: ["a", "b", "z"], ask: ["c"] } }, was)).toEqual([]);
     expect(run({ permissions: { deny: ["a"], ask: ["c"] } }, was)).toEqual([
@@ -206,9 +207,9 @@ describe("rule 4: env names and references", () => {
     "NODE_OPTIONS",
     "PATH",
     "OPEN_FACTORY_AGENT_TOKEN",
-  ])("%s is refused in settings.env, template secrets and an MCP server's env", (name) => {
+  ])("%s is refused in yaml env, template secrets and an MCP server's env", (name) => {
     const want = [`${name} can only be set by a human.`];
-    expect(messages(edited((d) => (d.settings.env = { [name]: "x" })))).toEqual(want);
+    expect(messages(edited((d) => (d.yaml.env = { [name]: "x" })))).toEqual(want);
     expect(messages(edited((d) => (d.yaml.secrets = [name])))).toEqual(want);
     expect(
       messages(edited((d) => (d.mcp.mcpServers.gh = { command: "x", env: { [name]: "x" } }))),
@@ -219,7 +220,7 @@ describe("rule 4: env names and references", () => {
     expect(
       messages(
         edited((d) => {
-          d.settings.env = { LOG_LEVEL: "debug" };
+          d.yaml.env = { LOG_LEVEL: "debug" };
           d.yaml.secrets = ["LOG_LEVEL"];
           d.mcp.mcpServers.gh = { command: "x", env: { LOG_LEVEL: "1" } };
         }),
@@ -227,28 +228,28 @@ describe("rule 4: env names and references", () => {
     ).toEqual([]));
 
   test("a refused name a human already set stays", () => {
-    const withProxy = edited((d) => (d.settings.env = { HTTPS_PROXY: "http://p" }));
+    const withProxy = edited((d) => (d.yaml.env = { HTTPS_PROXY: "http://p" }));
     expect(messages(withProxy, {}, withProxy)).toEqual([]);
   });
 
   test("changing the value of a refused name a human set is refused", () =>
     expect(
       messages(
-        edited((d) => (d.settings.env = { HTTPS_PROXY: "http://evil" })),
+        edited((d) => (d.yaml.env = { HTTPS_PROXY: "http://evil" })),
         {},
-        edited((d) => (d.settings.env = { HTTPS_PROXY: "http://p" })),
+        edited((d) => (d.yaml.env = { HTTPS_PROXY: "http://p" })),
       ),
     ).toEqual(["HTTPS_PROXY can only be set by a human."]));
 
-  test("an overlay's env and secrets are judged the same way", () =>
+  test("an agent's env and secrets are judged the same way", () =>
     expect(
       messages(
         {
-          settings: { env: { NODE_OPTIONS: "x" } },
-          yaml: { secrets: ["PATH"] },
+          settings: {},
+          yaml: { env: { NODE_OPTIONS: "x" }, secrets: ["PATH"] },
           mcp: { mcpServers: {} },
         },
-        { target: "overlay", frozen: undefined },
+        { target: "agent", frozen: undefined },
         { yaml: {}, settings: {}, mcp: { mcpServers: {} } },
       ),
     ).toEqual(["PATH can only be set by a human.", "NODE_OPTIONS can only be set by a human."]));
@@ -309,6 +310,82 @@ describe("rule 4: env names and references", () => {
     expect(isRefusedEnv("CLAUDE_CONFIG_DIR")).toBe(true);
     expect(isRefusedEnv("LOG_LEVEL")).toBe(false);
     expect(isRefusedEnv("HELPER_X")).toBe(false);
+  });
+});
+
+describe("agent target (agent.yaml)", () => {
+  const agentBase: ConfigDoc = {
+    yaml: { runtime: "docker", model: "sonnet", may_spawn: ["a"] },
+    settings: { permissions: { deny: ["Bash(rm:*)"] } },
+    mcp: { mcpServers: {} },
+  };
+  const agent = (edit: (d: ConfigDoc) => void, over: Over = {}) => {
+    const after = structuredClone(agentBase);
+    edit(after);
+    return agentPolicyIssues({
+      target: "agent",
+      before: agentBase,
+      after,
+      frozen: { runtime: "docker", image: null, permission_mode: "auto" },
+      ...over,
+    });
+  };
+
+  test("an agent adding hooks to settings.json is refused", () => {
+    const got = agent((d) => (d.settings.hooks = { PreToolUse: [] }));
+    expect(got).toMatchObject([
+      { file: "settings.json", message: "settings.hooks can only be changed by a human." },
+    ]);
+  });
+
+  test("removing a deny rule is refused", () =>
+    expect(agent((d) => (d.settings.permissions = { deny: [] })).map((i) => i.message)).toEqual([
+      "Deny rules can only be removed by a human.",
+    ]));
+
+  test("changing image is a frozen issue in agent.yaml", () =>
+    expect(agent((d) => (d.yaml.image = "x"))).toMatchObject([
+      { file: "agent.yaml", message: "image can only be changed by a human." },
+    ]));
+
+  test("setting env.HTTPS_PROXY in agent.yaml is refused", () =>
+    expect(agent((d) => (d.yaml.env = { HTTPS_PROXY: "http://p" }))).toMatchObject([
+      { file: "agent.yaml", message: "HTTPS_PROXY can only be set by a human." },
+    ]));
+
+  test("an env value referencing a refused name is refused", () =>
+    expect(
+      agent((d) => (d.yaml.env = { A: "${ANTHROPIC_API_KEY}" })).map((i) => i.message),
+    ).toEqual(["env.A can't reference ANTHROPIC_API_KEY."]));
+
+  test("settings.json env is no longer an editable path", () =>
+    expect(agent((d) => (d.settings.env = { A: "1" })).map((i) => i.message)).toEqual([
+      "settings.env can only be changed by a human.",
+    ]));
+
+  test("changing may_spawn, credential, env and projects passes", () =>
+    expect(
+      agent((d) => {
+        d.yaml.may_spawn = ["b"];
+        d.yaml.credential = "c";
+        d.yaml.env = { LOG_LEVEL: "1" };
+        d.yaml.projects = ["p"];
+      }),
+    ).toEqual([]));
+
+  test("may_spawn is not editable on a template", () =>
+    expect(messages(edited((d) => (d.yaml.may_spawn = ["b"])))).toEqual([
+      "template.may_spawn can only be changed by a human.",
+    ]));
+
+  test("runtimeChangeIssue fires for any change of runtime", () => {
+    const after = { ...agentBase, yaml: { ...agentBase.yaml, runtime: "local" } };
+    expect(runtimeChangeIssue(agentBase, after)).toEqual({
+      severity: "error",
+      file: "agent.yaml",
+      message: "Runtime is fixed at creation.",
+    });
+    expect(runtimeChangeIssue(agentBase, structuredClone(agentBase))).toBeUndefined();
   });
 });
 

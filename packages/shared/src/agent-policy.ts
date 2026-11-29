@@ -5,7 +5,7 @@ import type { TemplateFile, TemplateIssue } from "./templates.ts";
 
 /**
  * What an agent may change (spec §6.3): dotted paths, `*` for any one key. Everything else in a file may be there,
- * but its value must be canonical-JSON-equal before and after (rule 1). Template-only entries are filtered for overlays.
+ * but its value must be canonical-JSON-equal before and after (rule 1).
  */
 export const AGENT_EDITABLE = {
   /** `template.yaml`. */
@@ -17,15 +17,25 @@ export const AGENT_EDITABLE = {
     "effort",
     "warm_window_minutes",
     "skills",
-    "can_spawn",
     "secrets",
+    "env",
     "projects",
     "local_skills",
   ],
+  /** `agent.yaml`. */
+  agentYaml: [
+    "model",
+    "effort",
+    "warm_window_minutes",
+    "skills",
+    "secrets",
+    "env",
+    "credential",
+    "projects",
+    "may_spawn",
+  ],
   /** Judged against `frozen` (rule 3), not byte-equality. */
   frozen: ["runtime", "image", "permission_mode"],
-  /** An overlay's `template` part: everything I2 allows there. */
-  overlayTemplate: ["model", "effort", "warm_window_minutes", "skills", "can_spawn", "secrets"],
   settings: [
     "permissions.allow",
     "permissions.ask",
@@ -33,7 +43,6 @@ export const AGENT_EDITABLE = {
     "autoMode.environment",
     "autoMode.soft_deny",
     "autoMode.hard_deny",
-    "env.*",
   ],
   mcp: ["mcpServers.*"],
 } as const satisfies Record<string, readonly string[]>;
@@ -138,23 +147,23 @@ export type AgentPolicyInput = {
   before: ConfigDoc;
   after: ConfigDoc;
   frozen?: { runtime: string; image: string | null; permission_mode: string };
-  target: "template" | "overlay";
+  target: "template" | "agent";
 };
 
-type Parts = { template: Rec; settings: Rec; servers: Rec; mcp: Rec };
+type Parts = { yaml: Rec; settings: Rec; servers: Rec; mcp: Rec };
 
 const partsOf = (x: ConfigDoc): Parts => {
   const mcp: Rec = x.mcp;
   return {
-    template: x.yaml,
+    yaml: x.yaml,
     settings: x.settings,
     mcp,
     servers: isRec(mcp.mcpServers) ? mcp.mcpServers : {},
   };
 };
 
-const FILES: Record<"template" | "settings" | "mcp", TemplateFile> = {
-  template: "template.yaml",
+const FILES: Record<"yaml" | "settings" | "mcp", TemplateFile | "agent.yaml"> = {
+  yaml: "template.yaml",
   settings: "settings.json",
   mcp: "mcp.json",
 };
@@ -191,20 +200,26 @@ const at = (root: unknown, path: readonly string[]): unknown => path.reduce<unkn
  */
 export function agentPolicyIssues(i: AgentPolicyInput): TemplateIssue[] {
   const out: TemplateIssue[] = [];
+  const files = { ...FILES, yaml: i.target === "agent" ? "agent.yaml" : "template.yaml" } as const;
+  const label = (part: keyof typeof FILES) =>
+    part === "yaml" ? (i.target === "agent" ? "agent" : "template") : part;
   const add = (part: keyof typeof FILES, path: string[], message: string) =>
-    out.push({ severity: "error", file: FILES[part], message, path: path.join(".") });
+    out.push({
+      severity: "error",
+      file: files[part],
+      message,
+      path: [label(part), ...path.slice(1)].join("."),
+    });
   const before = partsOf(i.before);
   const after = partsOf(i.after);
-  const isTemplate = i.target === "template";
 
   // Rule 1 (and 3's byte-equality fallback): off the allowlist, the value is unchanged.
-  const templatePatterns: readonly string[] = isTemplate
-    ? AGENT_EDITABLE.templateYaml
-    : AGENT_EDITABLE.overlayTemplate;
+  const yamlPatterns: readonly string[] =
+    i.target === "agent" ? AGENT_EDITABLE.agentYaml : AGENT_EDITABLE.templateYaml;
   const settingsPatterns: readonly string[] = AGENT_EDITABLE.settings;
   const withoutFrozen = (t: Rec): Rec => {
     const y = yamlPart(t);
-    if (!(isTemplate && i.frozen)) return y;
+    if (!i.frozen) return y;
     return Object.fromEntries(
       Object.entries(y).filter(([k]) => !(AGENT_EDITABLE.frozen as readonly string[]).includes(k)),
     );
@@ -223,15 +238,13 @@ export function agentPolicyIssues(i: AgentPolicyInput): TemplateIssue[] {
       for (const k of keys) walk(part, patterns, own(b, k), own(a, k), [...path, k]);
       return;
     }
-    add(part, [part, ...path], `${[part, ...path].join(".")} can only be changed by a human.`);
+    add(
+      part,
+      [part, ...path],
+      `${[label(part), ...path].join(".")} can only be changed by a human.`,
+    );
   };
-  walk(
-    "template",
-    templatePatterns,
-    withoutFrozen(before.template),
-    withoutFrozen(after.template),
-    [],
-  );
+  walk("yaml", yamlPatterns, withoutFrozen(before.yaml), withoutFrozen(after.yaml), []);
   walk("settings", settingsPatterns, before.settings, after.settings, []);
   walk("mcp", AGENT_EDITABLE.mcp, before.mcp, after.mcp, []);
 
@@ -248,8 +261,8 @@ export function agentPolicyIssues(i: AgentPolicyInput): TemplateIssue[] {
   }
 
   // Rule 3: the frozen boundary fields, after schema defaults.
-  if (isTemplate && i.frozen) {
-    const y = yamlPart(after.template);
+  if (i.frozen) {
+    const y = yamlPart(after.yaml);
     const now: Record<string, unknown> = {
       runtime: y.runtime ?? "docker",
       image: y.image ?? null,
@@ -257,21 +270,26 @@ export function agentPolicyIssues(i: AgentPolicyInput): TemplateIssue[] {
     };
     for (const field of AGENT_EDITABLE.frozen)
       if (now[field] !== i.frozen[field])
-        add("template", ["template", field], `${field} can only be changed by a human.`);
+        add("yaml", ["yaml", field], `${field} can only be changed by a human.`);
   }
 
   // Rule 4: env names an agent adds or changes, and references to them.
   const refuseName = (part: keyof typeof FILES, path: string[], name: string) =>
     add(part, path, `${name} can only be set by a human.`);
-  const wasSecrets = new Set(Array.isArray(before.template.secrets) ? before.template.secrets : []);
-  if (Array.isArray(after.template.secrets))
-    for (const [n, name] of after.template.secrets.entries())
+  const wasSecrets = new Set(Array.isArray(before.yaml.secrets) ? before.yaml.secrets : []);
+  if (Array.isArray(after.yaml.secrets))
+    for (const [n, name] of after.yaml.secrets.entries())
       if (typeof name === "string" && !wasSecrets.has(name) && isRefusedEnv(name))
-        refuseName("template", ["template", "secrets", String(n)], name);
-  const envOf = (s: Rec) => (isRec(s.env) ? s.env : {});
-  for (const [name, v] of Object.entries(envOf(after.settings)))
-    if (isRefusedEnv(name) && !same(own(envOf(before.settings), name), v))
-      refuseName("settings", ["settings", "env", name], name);
+        refuseName("yaml", ["yaml", "secrets", String(n)], name);
+  const envOf = (y: Rec) => (isRec(y.env) ? y.env : {});
+  const priorYamlEnv = envOf(before.yaml);
+  for (const [name, v] of Object.entries(envOf(after.yaml))) {
+    const prior = own(priorYamlEnv, name);
+    if (same(prior, v)) continue;
+    if (isRefusedEnv(name)) refuseName("yaml", ["yaml", "env", name], name);
+    for (const ref of new Set(referencesIn(v, []).map((r) => r.name)))
+      add("yaml", ["yaml", "env", name], `env.${name} can't reference ${ref}.`);
+  }
   for (const [server, entry] of Object.entries(after.servers)) {
     const prior = own(before.servers, server);
     const env = isRec(entry) && isRec(entry.env) ? entry.env : {};
@@ -296,4 +314,11 @@ export function agentPolicyIssues(i: AgentPolicyInput): TemplateIssue[] {
     add("mcp", ["mcp", "mcpServers", "factory"], CONFIG_MSG.factoryServer);
 
   return out;
+}
+
+/** The runtime is fixed at creation for every actor on an agent target (spec §6.2). */
+export function runtimeChangeIssue(before: ConfigDoc, after: ConfigDoc): TemplateIssue | undefined {
+  return same(before.yaml.runtime, after.yaml.runtime)
+    ? undefined
+    : { severity: "error", file: "agent.yaml", message: "Runtime is fixed at creation." };
 }

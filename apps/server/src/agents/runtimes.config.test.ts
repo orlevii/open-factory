@@ -107,7 +107,6 @@ function world(
         remove: async () => true,
       },
       claudeBin: "/usr/local/bin/claude",
-      defaultImage: "img:default",
       resolver: {
         effective: async (a) => {
           if (!o.imageAtLoad) return testEffective({ runtime: runtimeOfId(a.id) });

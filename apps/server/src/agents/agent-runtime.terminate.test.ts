@@ -543,8 +543,7 @@ async function world(o: { memberUpdateDebounceMs?: number } = {}) {
     docker: {
       containers,
       claudeBin: "/usr/local/bin/claude",
-      defaultImage: IMAGE,
-      resolver: { effective: async () => testEffective({ runtime: "docker" }) },
+      resolver: { effective: async () => testEffective({ runtime: "docker", image: IMAGE }) },
     },
   });
   router = new Router({

@@ -312,7 +312,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     docker: {
       containers,
       claudeBin: config.dockerClaudeBin,
-      defaultImage: config.defaultImage,
       resolver,
     },
     // Only the real driver's processes are ours to journal and reap (spec §12).
@@ -553,7 +552,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     factoryHome: config.factoryHome,
     lock,
     log: app.log,
-    resolver,
+    configs: configStore,
     now: clock,
   });
   app.decorate("uploads", uploads);

@@ -196,6 +196,41 @@ test("an agent cannot write a template whose own runtime is local, even with no 
   expect(readFileSync(fileOf("ownlocal", "AGENTS.md"), "utf8")).toBe("# x\n");
 });
 
+test("a runtime-less template follows the factory default: refused to an agent on local, allowed on docker", async () => {
+  writeTemplate("nort");
+  await idx.scan();
+  t.defaults.runtime = "local";
+  try {
+    await expect(
+      idx.writeFile("nort", "AGENTS.md", "# x\n", hashOf("nort", "AGENTS.md"), hr),
+    ).rejects.toThrow(new OrgRefusedError(LOCAL_RUNTIME_REFUSAL));
+    expect(readFileSync(fileOf("nort", "AGENTS.md"), "utf8")).toBe("# nort\n");
+  } finally {
+    t.defaults.runtime = "docker";
+  }
+  await idx.writeFile("nort", "AGENTS.md", "# x\n", hashOf("nort", "AGENTS.md"), hr);
+  expect(readFileSync(fileOf("nort", "AGENTS.md"), "utf8")).toBe("# x\n");
+});
+
+test("on a local factory default, an agent can't drop a template's runtime: docker (it would spawn local)", async () => {
+  writeTemplate("namesdocker", { "template.yaml": yamlOf("namesdocker", "runtime: docker\n") });
+  await idx.scan();
+  t.defaults.runtime = "local";
+  try {
+    const p = idx.writeFile(
+      "namesdocker",
+      "template.yaml",
+      yamlOf("namesdocker"),
+      hashOf("namesdocker", "template.yaml"),
+      hr,
+    );
+    await expect(p).rejects.toMatchObject({ code: "invalid_config" });
+    expect(readFileSync(fileOf("namesdocker", "template.yaml"), "utf8")).toContain("runtime");
+  } finally {
+    t.defaults.runtime = "docker";
+  }
+});
+
 test("the lock holds a write: a loadValid started mid-write waits and sees the written file", async () => {
   writeTemplate("dev");
   await idx.scan();

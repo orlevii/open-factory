@@ -387,9 +387,14 @@ test("a workdir that is a worktree of a project in its agent.yaml writes the pro
   git(repo, "add", ".");
   git(repo, "commit", "-qm", "init");
   await t.db.insert(schema.projects).values({ id: randomUUID(), name: "uplproj", hostPath: repo });
-  await t.seedAgent({ handle: "wt", yaml: { projects: ["uplproj"] } });
+  const wt = await t.seedAgent({ handle: "wt", yaml: { projects: ["uplproj"] } });
   await t.seedAgent({ handle: "wtnogrant" });
-  for (const h of ["wt", "wtnogrant"]) {
+  // No credential resolves, so its effective config throws; its agent.yaml still names the project.
+  await t.seedAgent({ handle: "wtnocred", yaml: { projects: ["uplproj"], credential: undefined } });
+  // A spawned child names no projects: it holds its spawner's.
+  const child = await t.seedAgent({ handle: "wtchild", reportsTo: wt.id });
+  await t.db.update(schema.agents).set({ kind: "ephemeral" }).where(eq(schema.agents.id, child.id));
+  for (const h of ["wt", "wtnogrant", "wtnocred", "wtchild"]) {
     rmSync(wd(h), { recursive: true, force: true });
     git(repo, "worktree", "add", "-q", wd(h), "-b", h);
   }
@@ -397,8 +402,11 @@ test("a workdir that is a worktree of a project in its agent.yaml writes the pro
   // Not in its agent.yaml: the project's git dir is out of bounds, so nothing is written there.
   expect((await upload("wtnogrant", Buffer.from("a\n"), "a.txt")).statusCode).toBe(201);
   expect(existsSync(exclude) ? readFileSync(exclude, "utf8") : "").not.toContain(".factory/");
-  expect((await upload("wt", Buffer.from("a\n"), "a.txt")).statusCode).toBe(201);
-  expect(readFileSync(exclude, "utf8").split("\n")).toContain(".factory/");
+  for (const h of ["wtnocred", "wtchild", "wt"]) {
+    rmSync(exclude, { force: true });
+    expect((await upload(h, Buffer.from("a\n"), "a.txt")).statusCode).toBe(201);
+    expect(readFileSync(exclude, "utf8").split("\n"), h).toContain(".factory/");
+  }
 });
 
 test("over real HTTP: a chunked body crossing 20 MiB gets its 413 and the connection closes", async () => {
@@ -506,7 +514,7 @@ describe("security review fixes", () => {
       factoryHome: alias,
       lock: t.app.workspaceLock,
       log: { debug() {}, info() {}, warn() {}, error() {} },
-      resolver: t.app.resolver,
+      configs: t.app.configStore,
     });
     const [agent] = await agentRecords(t.db).where(eq(schema.principals.handle, "aliased"));
     const me = (await principalsByHandles(t.db, ["or"])).get("or");

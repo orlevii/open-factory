@@ -159,7 +159,7 @@ function world(o: { agents?: AgentRecord[]; children?: Record<string, string[]> 
       },
       setNextImage: (id: string, ref: string | undefined) => void nextImage.set(id, ref),
       imageRef: (c: { runtime: string; image?: string }) =>
-        c.runtime === "docker" ? (c.image ?? "img:default") : undefined,
+        c.runtime === "docker" ? c.image : undefined,
       startedOf: (id: string): Effective | undefined => started.get(id),
     },
     bus: { publishAll: (m: ServerMessage) => void frames.push(m) },

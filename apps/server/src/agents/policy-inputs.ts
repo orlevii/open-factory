@@ -25,6 +25,11 @@ export class PolicyInputs {
     },
   ) {}
 
+  /** The runtime a template naming `named` spawns on (`resolveTemplateRuntime`); local when unresolvable (fails closed). */
+  runtimeOf(named: unknown): RuntimeName {
+    return resolveTemplateRuntime(named, this.d.defaultRuntime()) ?? "local";
+  }
+
   /**
    * Each name's runtime from `templates.last_valid` (resolved as a spawn would: `resolveTemplateRuntime`), in order. A
    * name with no valid parse or no resolvable runtime counts as local: the policy fails closed. A database read only, so

@@ -109,7 +109,7 @@ async function credentialNamed(db: Db, name: string) {
 }
 
 /** A spawned agent's spawner, which must exist and be active: anything else fails the child's start closed. */
-async function activeSpawnerOf(db: Db, agent: AgentRecord): Promise<AgentRecord> {
+export async function activeSpawnerOf(db: Db, agent: AgentRecord): Promise<AgentRecord> {
   const child = `@${agent.handle}`;
   const [spawner] = agent.reportsTo
     ? await agentRecords(db).where(eq(schema.agents.id, agent.reportsTo))
@@ -416,7 +416,7 @@ export function createPrepareStart(d: {
             credentialId,
             effective,
             launch: {
-              image: config.image ?? d.config.defaultImage,
+              image: config.image,
               mountCheck: prepared.mountCheck,
             },
           }

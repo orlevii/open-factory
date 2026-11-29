@@ -87,8 +87,9 @@ class Boot {
             docker: {
               containers: this.containers,
               claudeBin: "claude",
-              defaultImage: "img",
-              resolver: { effective: async () => testEffective({ runtime: "docker" }) },
+              resolver: {
+                effective: async () => testEffective({ runtime: "docker", image: "img" }),
+              },
             },
           }
         : {}),

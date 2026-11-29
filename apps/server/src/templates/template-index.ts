@@ -113,7 +113,7 @@ export class TemplateIndex {
   private readonly db: Db;
   private readonly config: Config;
   private readonly library: Pick<LibraryIndex, "resolveSkill">;
-  private readonly policy: Pick<PolicyInputs, "templateRuntimes">;
+  private readonly policy: Pick<PolicyInputs, "templateRuntimes" | "runtimeOf">;
   private readonly log: Pick<FastifyBaseLogger, "error"> | undefined;
   /**
    * One parse-upsert-CAS (and one row delete) at a time per template, so a scan always compares against what its
@@ -128,8 +128,8 @@ export class TemplateIndex {
     config: Config;
     /** Skills are validated through the Library (spec §6.6). */
     library: Pick<LibraryIndex, "resolveSkill">;
-    /** What the agent policy reads (spec §7.3a): other templates' runtimes. */
-    policy: Pick<PolicyInputs, "templateRuntimes">;
+    /** What the agent policy reads (spec §7.3a): template runtimes, resolved as a spawn would. */
+    policy: Pick<PolicyInputs, "templateRuntimes" | "runtimeOf">;
     log?: Pick<FastifyBaseLogger, "error">;
   }) {
     this.db = d.db;
@@ -473,18 +473,20 @@ export class TemplateIndex {
   /**
    * The agent rules over a change from `before` to `after` of a template. A local runtime is refused outright
    * (`OrgRefusedError`) when `before` is local (rule 7). Anything else the policy objects to is returned. Reads only.
+   * Both runtimes are the ones a spawn would get (`runtimeOf`), so dropping `runtime:` on a local default is a change.
    */
   private agentPolicy(before: ConfigDoc, after: ConfigDoc) {
-    const runtime = yamlPart(before.yaml).runtime;
-    if (touchesLocalRuntime({ templateRuntime: typeof runtime === "string" ? runtime : undefined }))
-      throw new OrgRefusedError(LOCAL_RUNTIME_REFUSAL);
     const y = yamlPart(before.yaml);
+    const runtime = this.policy.runtimeOf(y.runtime);
+    if (touchesLocalRuntime({ templateRuntime: runtime }))
+      throw new OrgRefusedError(LOCAL_RUNTIME_REFUSAL);
+    const afterRuntime = this.policy.runtimeOf(yamlPart(after.yaml).runtime);
     return agentPolicyIssues({
       target: "template",
       before,
-      after,
+      after: { ...after, yaml: { ...after.yaml, runtime: afterRuntime } },
       frozen: {
-        runtime: typeof y.runtime === "string" ? y.runtime : "docker",
+        runtime,
         image: typeof y.image === "string" ? y.image : null,
         permission_mode: typeof y.permission_mode === "string" ? y.permission_mode : "auto",
       },

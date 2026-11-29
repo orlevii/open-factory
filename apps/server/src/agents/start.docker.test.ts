@@ -208,7 +208,6 @@ async function setup(
     docker: {
       containers,
       claudeBin: factoryConfig.dockerClaudeBin,
-      defaultImage: IMAGE,
       resolver,
     },
   });

@@ -68,7 +68,6 @@ export interface RuntimesDeps {
       "ensure" | "ensureImage" | "stopIfRunning" | "forceRemove" | "remove"
     >;
     claudeBin: string;
-    defaultImage: string;
     /** I2 §6.2: a loaded Docker agent's `nextImage` comes from its effective config at load. */
     resolver: Pick<ConfigResolver, "effective">;
   };
@@ -292,7 +291,7 @@ export class AgentRuntimes {
   /** I2 §6.2: the Docker image reference a config resolves to (what `setNextImage` takes); undefined for a local one. */
   imageRef(config: Pick<Effective["config"], "runtime" | "image">): string | undefined {
     if (config.runtime !== "docker" || !this.d.docker) return undefined;
-    return config.image ?? this.d.docker.defaultImage;
+    return config.image;
   }
 
   /** I2 §6.2: a loaded runtime's next image (`ConfigChanges` refreshes it on every change); a no-op when not loaded. */

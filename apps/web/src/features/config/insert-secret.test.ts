@@ -25,3 +25,7 @@ test("the reference list is the secrets map's env names (GH_TOKEN), never its ke
   // The old list shape (a hand edit) offers nothing.
   expect(secretEnvNames(["GH_TOKEN"])).toEqual([]);
 });
+
+test("a token pasted as a name is not offered as a reference", () => {
+  expect(secretEnvNames({ GH_TOKEN: "k", ghp_abc123: "k", "a b": "k" })).toEqual(["GH_TOKEN"]);
+});

@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Combobox, type ComboOption } from "@/components/ui/combobox";
 import { UntrustedProse } from "@/components/untrusted-text";
 import type { MissingSecret } from "@/features/agents/agent-form-state";
-import { INVALID_SECRET_ENTRY } from "@/features/config/messages";
+import { secretNotSet } from "@/features/config/messages";
 import { renderProfileOption } from "@/features/profiles/profile-name";
 import { type InlineAdd, InlineAddTrigger } from "@/features/sheets/inline-add";
 
@@ -217,18 +217,10 @@ export function ProfileSummary({
   );
 }
 
-/**
- * "Secret for GH_TOKEN isn't set." The env name is echoed only when it passes the strict display check (spec §6), so a
- * token pasted where a name belongs is never shown; otherwise the constant.
- */
+/** "Secret for GH_TOKEN isn't set." through the shared line, which echoes only a strictly plain env name (spec §6). */
 export function MissingSecretLine({ env }: { env: string }) {
-  if (!isStrictEnvDisplayName(env)) return <>{INVALID_SECRET_ENTRY}</>;
-  return (
-    <>
-      {/* Env names have no break points. */}
-      Secret for <code className="font-mono [overflow-wrap:anywhere]">{env}</code> isn't set.
-    </>
-  );
+  const line = secretNotSet(env);
+  return <>{line.endsWith(".") ? line : `${line}.`}</>;
 }
 
 function Warning({ children, action }: { children: ReactNode; action?: ReactNode }) {

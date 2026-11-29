@@ -7,6 +7,7 @@ import { installInputModality } from "@/lib/input-modality";
 import { type HarnessProps, ScopeHarness } from "@/test/config-harness";
 import { json, type MockApi, mockApi } from "@/test/mock-api";
 import { alice } from "@/test/render-app";
+import { renderInRouter } from "@/test/render-in-router";
 import { EnvironmentSection } from "./environment-section";
 import { CONFIG_FIELD_MSG, INVALID_SECRET_ENTRY } from "./messages";
 
@@ -84,6 +85,7 @@ test("one This agent group: literals and ENV: key secrets, counted once; a secre
   expect(await within(row).findByText(/Acme bot token/)).toBeInTheDocument();
   expect(within(row).getByText("acme-bot-token")).toHaveClass("font-mono", "text-muted-foreground");
   expect(within(s).queryByText("FROM_SETTINGS")).toBeNull();
+  expect(within(s).queryByText(/From profile/)).toBeNull();
 });
 
 test.each([
@@ -245,6 +247,43 @@ test("Add it opens the inline create with the missing key; creating it fills the
   await userEvent.click(within(g).getByRole("button", { name: "Add secret" }));
   expect(await within(row).findByText(/Gone token/)).toBeInTheDocument();
   expect(within(row).queryByText(/isn't set/)).toBeNull();
+});
+
+test("Add it assigns the created key, whatever display name was typed; the row is no longer crimson", async () => {
+  api.on("POST /api/secrets", (body) => {
+    const b = body as { key: string; displayName: string };
+    const s = secret(b.key, b.displayName);
+    secrets = [...secrets, s];
+    return json({ secret: s }, 201);
+  });
+  const onYaml = vi.fn();
+  show({ yaml: { runtime: "docker", secrets: { GH_TOKEN: "gone-token" } }, onYaml });
+  const row = rowOf("GH_TOKEN");
+  await userEvent.click(await within(row).findByRole("button", { name: "Add it" }));
+  const g = await screen.findByRole("group", { name: "Add secret" });
+  const name = within(g).getByLabelText("Display name");
+  await userEvent.clear(name);
+  await userEvent.type(name, "Other token");
+  await userEvent.type(within(g).getByLabelText("Value"), "v");
+  await userEvent.click(within(g).getByRole("button", { name: "Add secret" }));
+  expect(await within(row).findByText(/Other token/)).toBeInTheDocument();
+  expect(onYaml).toHaveBeenLastCalledWith({
+    runtime: "docker",
+    secrets: { GH_TOKEN: "other-token" },
+  });
+  expect(within(row).queryByText(/isn't set/)).toBeNull();
+});
+
+test("a non-human viewer's crimson row links to Settings → Secrets instead of Add it", async () => {
+  api.on("GET /api/me", () => json({ error: { code: "unauthorized", message: "x" } }, 401));
+  renderInRouter(
+    <ScopeHarness yaml={{ runtime: "docker", secrets: { GH_TOKEN: "gone-token" } }}>
+      <EnvironmentSection />
+    </ScopeHarness>,
+  );
+  const link = await screen.findByRole("link", { name: "Open Settings → Secrets" });
+  expect(link).toHaveAttribute("href", "/settings/secrets");
+  expect(screen.queryByRole("button", { name: "Add it" })).toBeNull();
 });
 
 test("the missing row echoes the env name only when it is plain upper case; otherwise the constant", async () => {

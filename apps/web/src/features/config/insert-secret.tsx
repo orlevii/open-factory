@@ -1,3 +1,4 @@
+import { isStrictEnvDisplayName } from "@open-factory/shared";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -22,9 +23,12 @@ export function insertReference(
   return { value: value.slice(0, start) + token + value.slice(end), at: start + token.length };
 }
 
-/** The env names a `${NAME}` reference may use for a secret: the file's own `secrets:` map's names, sorted. */
+/**
+ * The env names a `${NAME}` reference may use for a secret: the file's own `secrets:` map's names, sorted. Only names
+ * plain enough to show (spec §6): a token pasted as a name is never offered.
+ */
 export function secretEnvNames(secrets: unknown): string[] {
-  return isRec(secrets) ? Object.keys(secrets).sort() : [];
+  return isRec(secrets) ? Object.keys(secrets).filter(isStrictEnvDisplayName).sort() : [];
 }
 
 /**

@@ -144,6 +144,7 @@ export function AddSecretRow({
             placeholder="Pick a secret"
             emptyText={pickEmpty(q, CONFIG_COPY.noSecrets)}
             aria-label={CONFIG_COPY.secret}
+            aria-describedby={note ? noteId : undefined}
           />
         </div>
         {human ? <InlineAddTrigger add={create}>{CONFIG_COPY.newSecret}</InlineAddTrigger> : null}

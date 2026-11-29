@@ -38,6 +38,7 @@ export const CONFIG_COPY = {
   allSkillsAdded: "Every skill is already added.",
   noSkills: "No skills in Skills yet.",
   insertSecret: "Insert secret",
+  openSecrets: "Open Settings → Secrets",
   /** Insert secret offers this file's secret-backed env names: none yet. */
   noSecretEnv: "No secrets set here yet.",
   noSecrets: "No secrets yet.",

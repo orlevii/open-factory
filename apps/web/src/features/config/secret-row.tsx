@@ -1,5 +1,6 @@
 import { MSG } from "@open-factory/shared";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { memo, useId, useRef } from "react";
 import { IssueIcon } from "@/components/code-editor/issue-list";
 import { secretsQueryOptions } from "@/features/settings/api";
@@ -24,6 +25,7 @@ export const SecretRow = memo(function SecretRow({
   note,
   readOnly,
   onRemove,
+  onAssign,
 }: {
   env: string;
   secretKey: string;
@@ -31,6 +33,8 @@ export const SecretRow = memo(function SecretRow({
   note?: RowNote | undefined;
   readOnly: boolean;
   onRemove: (env: string, index: number) => void;
+  /** Points this entry at a secret's key: Add it assigns the created one, whatever key the form derived. */
+  onAssign: (env: string, key: string) => void;
 }) {
   const q = useQuery(secretsQueryOptions);
   const human = useViewerIsHuman();
@@ -62,7 +66,7 @@ export const SecretRow = memo(function SecretRow({
                   void create.finish(
                     secretsQueryOptions.queryKey,
                     withSecret(s),
-                    () => {},
+                    () => onAssign(env, s.key),
                     () => row.current?.querySelector<HTMLElement>("button[data-remove]"),
                   )
                 }
@@ -86,13 +90,20 @@ export const SecretRow = memo(function SecretRow({
                   className={linkClass}
                   data-skip-validate
                   {...create.triggerProps}
-                  // Seeds the display name with the key, so the derived key is the one this entry names.
+                  // Seeds the display name with the key; whatever key is created is then assigned to this entry.
                   onClick={(e) => create.expand(e.currentTarget, { name: secretKey })}
                 >
                   {CONFIG_COPY.addIt}
                 </button>
               </>
-            ) : null}
+            ) : (
+              <>
+                {" · "}
+                <Link to="/settings/secrets" className={linkClass}>
+                  {CONFIG_COPY.openSecrets}
+                </Link>
+              </>
+            )}
           </span>
         </p>
       ) : (

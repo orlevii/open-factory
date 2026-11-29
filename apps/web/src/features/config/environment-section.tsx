@@ -119,6 +119,16 @@ function EnvField() {
     },
     [update, focusAfterRemove],
   );
+  // Keeps the entry where it is (withEntry would move it last).
+  const assignSecret = useCallback(
+    (n: string, key: string) =>
+      update(SECRETS, (prev) =>
+        Object.fromEntries(
+          Object.entries(isRec(prev) ? prev : {}).map(([k, v]) => [k, k === n ? key : v]),
+        ),
+      ),
+    [update],
+  );
   const addSecret = useCallback(
     (n: string, key: string) => update(SECRETS, (prev) => withEntry(prev, n, key)),
     [update],
@@ -184,6 +194,7 @@ function EnvField() {
                   note={secretNotes.get(n)}
                   readOnly={readOnly}
                   onRemove={removeSecret}
+                  onAssign={assignSecret}
                 />
               ))}
             </ul>

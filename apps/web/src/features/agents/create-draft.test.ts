@@ -91,12 +91,27 @@ test("moreSummary: defaults", () => {
   );
 });
 
-test("moreSummary: credential phrases", () => {
-  expect(moreSummary({ ...base, credential: "alt" }, ctx)).toContain("Credential alt");
-  const none = { credentials: ["a", "b"], defaultRuntime: "docker" } as const;
-  expect(moreSummary(base, none)).toContain("No default credential");
+test("moreSummary: a picked credential is named", () => {
+  expect(moreSummary({ ...base, credential: "alt" }, ctx)).toContain("· Credential alt ·");
+});
+
+test("moreSummary: a factory default credential", () => {
+  expect(moreSummary(base, ctx)).toContain("· Factory default credential ·");
+});
+
+test("moreSummary: no credentials at all is no credential yet", () => {
+  const zero = { credentials: [], defaultRuntime: "docker" } as const;
+  expect(moreSummary(base, zero)).toContain("· No credential yet ·");
+});
+
+test("moreSummary: several credentials and none the default", () => {
+  const several = { credentials: ["a", "b"], defaultRuntime: "docker" } as const;
+  expect(moreSummary(base, several)).toContain("· No default credential ·");
+});
+
+test("moreSummary: exactly one credential stands in for the default (§7.1)", () => {
   const one = { credentials: ["solo"], defaultRuntime: "docker" } as const;
-  expect(moreSummary(base, one)).toContain("Credential solo");
+  expect(moreSummary(base, one)).toContain("· Credential solo ·");
 });
 
 test("moreSummary: kits, at most three then + N more; spawning singular and plural; grants", () => {

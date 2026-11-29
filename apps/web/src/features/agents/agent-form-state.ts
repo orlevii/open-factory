@@ -105,7 +105,8 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 
 /**
  * The muted line under More options: the defaults it hides, and never a grant (DR2). Derived, never stored.
- * `credentials` are the names that exist; exactly one stands in when there is no default (§7.1).
+ * `credentials` are the names that exist: none reads "No credential yet", exactly one stands in when there is no
+ * default (§7.1), and several with no default read "No default credential" (plain, never an error).
  */
 export function moreSummary(
   d: CreateDraft,
@@ -119,11 +120,13 @@ export function moreSummary(
   const only = ctx.credentials.length === 1 ? ctx.credentials[0] : undefined;
   const credential = d.credential
     ? `Credential ${d.credential}`
-    : ctx.defaultCredential
-      ? "Factory default credential"
-      : only
-        ? `Credential ${only}`
-        : "No default credential";
+    : ctx.credentials.length === 0
+      ? "No credential yet"
+      : ctx.defaultCredential
+        ? "Factory default credential"
+        : only
+          ? `Credential ${only}`
+          : "No default credential";
   const shownKits = d.kits.slice(0, 3).join(", ");
   const more = d.kits.length > 3 ? ` + ${d.kits.length - 3} more` : "";
   const kits = d.kits.length === 0 ? "default kit" : `default kit + ${shownKits}${more}`;

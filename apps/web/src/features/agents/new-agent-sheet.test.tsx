@@ -407,7 +407,7 @@ test("zero credentials: More opens, the New credential disclosure opens itself w
   const group = await screen.findByRole("group", { name: "Add credential" });
   expect(within(group).getByText("Add a credential to continue.")).toBeInTheDocument();
   await waitFor(() => expect(group.contains(document.activeElement)).toBe(true));
-  expect(screen.getByText(/No default credential/)).toBeInTheDocument();
+  expect(screen.getByText(/No credential yet/)).toBeInTheDocument();
   expect(posts(api)).toHaveLength(0);
 });
 

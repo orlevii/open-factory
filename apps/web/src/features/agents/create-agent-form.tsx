@@ -9,6 +9,7 @@ import {
   useMemo,
   useState,
 } from "react";
+import { FieldNote, noteDescribedBy } from "@/components/field-note";
 import { FieldShell } from "@/components/field-shell";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -165,6 +166,8 @@ function Kits() {
   const s = useCreate();
   const [said, setSaid] = useState("");
   const kits = s.d.kits;
+  // A server refusal (a kit a local agent carries) is the field's note, as on Configure's Kits.
+  const error = s.errors.kits;
   return (
     <div data-field="" className="grid min-w-0 gap-1.5">
       <div className="flex min-h-7 items-center justify-between gap-2">
@@ -174,8 +177,8 @@ function Kits() {
           data={s.kits.data?.kits}
           isPending={s.kits.isPending}
           isError={s.kits.isError && !s.kits.data}
-          describedBy={undefined}
-          invalid={false}
+          describedBy={noteDescribedBy("field-kits", { error })}
+          invalid={Boolean(error)}
           onAdd={(name) => s.set.kits(kits.includes(name) ? kits : [...kits, name])}
           announce={setSaid}
         />
@@ -204,6 +207,7 @@ function Kits() {
           </li>
         ))}
       </ol>
+      <FieldNote id="field-kits" error={error} />
       <span role="status" className="sr-only">
         {said}
       </span>
@@ -216,9 +220,11 @@ function Spawning() {
   const profiles = useSuspenseQuery(profilesQueryOptions);
   const valid = useMemo(() => validOf(profiles.data.profiles), [profiles.data]);
   const picked = s.d.maySpawn;
+  const error = s.errors.maySpawn;
   const slot = {
     id: "field-maySpawn",
-    invalid: false,
+    invalid: Boolean(error),
+    describedBy: noteDescribedBy("field-maySpawn", { error }),
     add: (v: string) => s.set.maySpawn(picked.includes(v) ? picked : [...picked, v]),
     reveal: () => {},
     remove: (v: string) => s.set.maySpawn(picked.filter((p) => p !== v)),
@@ -251,6 +257,7 @@ function Spawning() {
           ))}
         </ul>
       )}
+      <FieldNote id="field-maySpawn" error={error} />
     </div>
   );
 }
@@ -423,7 +430,13 @@ function More() {
       />
       {s.allowLocal ? (
         // Humans only (the web is a human's): an agent can't create a local agent. Fixed from then on.
-        <FieldShell name="runtime" label="Runtime" plainLabel help="Can't be changed later.">
+        <FieldShell
+          name="runtime"
+          label="Runtime"
+          plainLabel
+          help="Can't be changed later."
+          error={s.errors.runtime}
+        >
           {(a) => (
             <SegmentedControl
               legend="Runtime"

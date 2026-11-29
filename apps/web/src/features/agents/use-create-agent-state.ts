@@ -23,6 +23,7 @@ import {
 } from "@/features/agents/agent-form-state";
 import { agentsListQueryOptions } from "@/features/agents/api";
 import type { MissingSecret } from "@/features/agents/profile-field";
+import { fieldForPath } from "@/features/config/fields";
 import { kitsQueryOptions } from "@/features/kits/api";
 import { useHandleTaken } from "@/features/principals/use-handle-taken";
 import { profileQueryOptions } from "@/features/profiles/api";
@@ -51,9 +52,38 @@ export const FIELDS = [
   "description",
   "credential",
   "projects",
+  "runtime",
+  "kits",
+  "maySpawn",
 ] as const;
 export type Field = (typeof FIELDS)[number];
 export type SubmitResult = "ok" | "invalid" | "failed" | "nothing";
+
+type Issue = { severity?: string; file?: string; path?: string; message?: string };
+
+/**
+ * A refused create's errors by field: the body's `fields` (a schema failure names the top-level key: `kits`,
+ * `maySpawn`, `runtime`) and the `agent.yaml` errors a `config_invalid` lists (`kits.N`, `may_spawn`, `runtime`), read
+ * the way Configure reads them (`fieldForPath`). A field the form doesn't show (Runtime when local is disallowed) is
+ * left out, so its message goes to the outcome line instead.
+ */
+export function createFieldErrors(
+  body: Record<string, unknown>,
+  shown: (f: Field) => boolean,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  const put = (f: string | undefined, m: unknown) => {
+    const field = FIELDS.find((x) => x === f);
+    if (field && shown(field) && typeof m === "string" && !out[field]) out[field] = m;
+  };
+  const fields = (body?.fields ?? {}) as Record<string, unknown>;
+  for (const [k, m] of Object.entries(fields)) put(k.split(".")[0], m);
+  const issues = Array.isArray(body?.issues) ? (body.issues as Issue[]) : [];
+  for (const i of issues)
+    if (i.severity === "error" && i.file === "agent.yaml" && i.path)
+      put(fieldForPath(`yaml.${i.path}`)?.field, i.message);
+  return out;
+}
 
 const blank = (): CreateDraft => ({
   handle: "",
@@ -244,12 +274,12 @@ export function useCreateAgentState({
     displayName: (v: string) =>
       patch("displayName", { ...latest.current, displayName: v === "" ? undefined : v }),
     description: (v: string) => patch("description", setDescription(latest.current, v)),
-    runtime: (v: CreateDraft["runtime"]) => update(setRuntime(latest.current, v)),
+    runtime: (v: CreateDraft["runtime"]) => patch("runtime", setRuntime(latest.current, v)),
     credential: (v: string) => {
       patch("credential", { ...latest.current, credential: v === "" ? undefined : v });
     },
-    kits: (next: string[]) => update(setKits(latest.current, next)),
-    maySpawn: (next: string[]) => update({ ...latest.current, maySpawn: next }),
+    kits: (next: string[]) => patch("kits", setKits(latest.current, next)),
+    maySpawn: (next: string[]) => patch("maySpawn", { ...latest.current, maySpawn: next }),
     projects: (next: string[]) => patch("projects", { ...latest.current, projects: next }),
     manageOrg: (v: boolean) => update({ ...latest.current, manageOrg: v }),
   };
@@ -274,9 +304,9 @@ export function useCreateAgentState({
 
   // More options opens itself when a field inside needs the user, and the user can fold it again (§6.5). A new reason
   // opens it once; an error inside reopens it on every failing submit.
-  const inner = (["description", "displayName", "credential", "projects"] as const).filter(
-    (x) => f.errors[x],
-  );
+  const inner = (
+    ["description", "displayName", "runtime", "credential", "kits", "maySpawn", "projects"] as const
+  ).filter((x) => f.errors[x]);
   const inlineOpen = credentialAdd.open || projectAdd.open;
   const autoKey = [
     inlineOpen ? "inline" : "",
@@ -322,7 +352,7 @@ export function useCreateAgentState({
       // Re-enabled in the commit that focuses the field.
       setPending(false);
       if (!(err instanceof ApiError)) o.fail(FORM_MSG.unreachable);
-      else if (!f.server(err.body.fields as Record<string, string> | undefined))
+      else if (!f.server(createFieldErrors(err.body, (x) => x !== "runtime" || allowLocal)))
         o.fail(err.message);
       return "failed";
     }

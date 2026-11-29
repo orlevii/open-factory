@@ -463,6 +463,77 @@ test("a credential the user picked is sent; the server's 400 on credential opens
   expect(screen.getByRole("combobox", { name: "Credential" })).toHaveFocus();
 });
 
+const refuse = (error: Record<string, unknown>) => ({
+  "POST /api/agents": () => json({ error: { message: "Bad.", ...error } }, 400),
+});
+
+test("the server's kits.N issue lands on Kits: More opens, Add kit is invalid and focused, with the message (R9)", async () => {
+  await open({
+    extra: {
+      ...refuse({
+        code: "config_invalid",
+        message: "The configuration has errors.",
+        issues: [
+          {
+            severity: "error",
+            file: "agent.yaml",
+            path: "kits.0",
+            message: "Kit github is carried by a local agent.",
+          },
+        ],
+      }),
+    },
+  });
+  await userEvent.type(handle(), "dev");
+  await openMore();
+  await userEvent.click(screen.getByRole("button", { name: "Add kit" }));
+  await userEvent.click(await screen.findByRole("option", { name: /github/ }));
+  await userEvent.keyboard("{Escape}");
+  await userEvent.click(more());
+  expect(more()).toHaveAttribute("aria-expanded", "false");
+  await userEvent.click(create());
+  expect(await screen.findByText("Kit github is carried by a local agent.")).toBeInTheDocument();
+  expect(more()).toHaveAttribute("aria-expanded", "true");
+  const add = screen.getByRole("button", { name: "Add kit" });
+  expect(add).toHaveAttribute("aria-invalid", "true");
+  expect(add).toHaveAccessibleDescription("Kit github is carried by a local agent.");
+  await waitFor(() => expect(add).toHaveFocus());
+  expect(screen.queryByText("The configuration has errors.")).toBeNull();
+});
+
+test("the server's maySpawn field error lands on May spawn (R9)", async () => {
+  await open({
+    extra: refuse({ code: "validation_error", fields: { maySpawn: "No such profile." } }),
+  });
+  await userEvent.type(handle(), "dev");
+  await userEvent.click(create());
+  expect(await screen.findByText("No such profile.")).toBeInTheDocument();
+  const add = screen.getByRole("button", { name: /Allow profiles/ });
+  expect(add).toHaveAttribute("aria-invalid", "true");
+  await waitFor(() => expect(add).toHaveFocus());
+});
+
+test("the server's runtime field error lands on Runtime when it is shown, and on the outcome line when not (R9)", async () => {
+  const first = await open({
+    factory: { allowLocalRuntime: true },
+    extra: refuse({ code: "invalid_body", fields: { runtime: "Local runtime is disabled." } }),
+  });
+  await userEvent.type(handle(), "dev");
+  await userEvent.click(create());
+  expect(await screen.findByText("Local runtime is disabled.")).toBeInTheDocument();
+  expect(screen.getByRole("group", { name: "Runtime" })).toHaveAttribute("aria-invalid", "true");
+  act(() => closeSheet());
+  first.unmount();
+  clearDraft("new-agent");
+  await open({
+    factory: { allowLocalRuntime: false },
+    extra: refuse({ code: "invalid_body", fields: { runtime: "Local runtime is disabled." } }),
+  });
+  await userEvent.type(handle(), "dev2");
+  await userEvent.click(create());
+  expect(await screen.findByText("Bad.")).toBeInTheDocument();
+});
+
 // --- Success (DR1) ---
 
 test("success with the new sidebar row visible: tint and focus on it, no toast", async () => {

@@ -110,5 +110,6 @@ async function dto(app: FastifyInstance, db: Db): Promise<FactorySettingsDto> {
     defaultImage: s.defaultImage ?? app.config.defaultImage,
     updatedAt: s.updatedAt?.toISOString() ?? null,
     updatedBy: editor ? `@${editor.handle}` : null,
+    inheritors: await app.factorySettings.inheritors(),
   };
 }

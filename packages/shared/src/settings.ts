@@ -129,6 +129,13 @@ export function readFactorySettingsValues(raw: unknown): FactorySettingsValues {
   };
 }
 
+/** An agent that inherits a factory default: its handle, never a value. Archived ones don't restart. */
+export const defaultInheritorSchema = z.object({ handle: z.string(), archived: z.boolean() });
+export type DefaultInheritor = z.infer<typeof defaultInheritorSchema>;
+/** The factory defaults whose change restarts the agents inheriting them (runtime applies to new agents only). */
+export const INHERITED_DEFAULTS = ["model", "effort", "image", "credential"] as const;
+export type InheritedDefault = (typeof INHERITED_DEFAULTS)[number];
+
 export const factorySettingsSchema = factorySettingsValuesSchema.extend({
   allowLocalRuntime: z.boolean(),
   /** The effective default image: the stored `defaultImage`, else `FACTORY_DEFAULT_IMAGE`. */
@@ -136,6 +143,13 @@ export const factorySettingsSchema = factorySettingsValuesSchema.extend({
   updatedAt: z.string().nullable(),
   /** The @handle of the last editor. */
   updatedBy: z.string().nullable(),
+  /** Per default, the non-terminated agents that inherit it (spec §13.2), sorted by handle, archived ones marked. */
+  inheritors: z.object({
+    model: z.array(defaultInheritorSchema),
+    effort: z.array(defaultInheritorSchema),
+    image: z.array(defaultInheritorSchema),
+    credential: z.array(defaultInheritorSchema),
+  }),
 });
 export type FactorySettingsDto = z.infer<typeof factorySettingsSchema>;
 

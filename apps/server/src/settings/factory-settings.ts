@@ -1,5 +1,10 @@
 import { type Db, schema } from "@open-factory/db";
-import { type FactorySettingsValues, readFactorySettingsValues } from "@open-factory/shared";
+import {
+  type FactorySettingsDto,
+  type FactorySettingsValues,
+  type InheritedDefault,
+  readFactorySettingsValues,
+} from "@open-factory/shared";
 import { eq, sql } from "drizzle-orm";
 import type { ConfigReadModel } from "../agents/config-read-model.ts";
 import { ApiError } from "../errors.ts";
@@ -29,14 +34,14 @@ export class FactorySettings {
 
   private constructor(
     private readonly db: Db,
-    private readonly readModel: Pick<ConfigReadModel, "agentsUsing">,
+    private readonly readModel: Pick<ConfigReadModel, "agentsUsing" | "inheritors">,
     private current: Current,
     private readonly log: Log,
   ) {}
 
   static async load(
     db: Db,
-    readModel: Pick<ConfigReadModel, "agentsUsing">,
+    readModel: Pick<ConfigReadModel, "agentsUsing" | "inheritors">,
     log: Log = console,
   ): Promise<FactorySettings> {
     const [row] = await db
@@ -49,6 +54,19 @@ export class FactorySettings {
 
   get(): Current {
     return { ...this.current };
+  }
+
+  /** Per default, who inherits it (spec §13.2): handles only, archived marked. */
+  async inheritors(): Promise<FactorySettingsDto["inheritors"]> {
+    const all = await this.readModel.inheritors();
+    const list = (k: InheritedDefault) =>
+      all[k].map((u) => ({ handle: u.handle, archived: u.archived }));
+    return {
+      model: list("model"),
+      effort: list("effort"),
+      image: list("image"),
+      credential: list("credential"),
+    };
   }
 
   readonly warmWindowMinutes = (): number => this.current.warmWindowMinutes;

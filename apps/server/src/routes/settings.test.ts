@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { schema } from "@open-factory/db";
 import type { FactorySettingsDto, ServerMessage } from "@open-factory/shared";
+import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { FakeDriver } from "../agents/testing/fake-driver.ts";
 import { makeTestApp, signUp } from "../test/helpers.ts";
@@ -36,6 +37,7 @@ test("GET returns the defaults and the env-only local runtime flag", async () =>
     defaultImage: h.app.config.defaultImage,
     updatedAt: null,
     updatedBy: null,
+    inheritors: { model: [], effort: [], image: [], credential: [] },
   } satisfies FactorySettingsDto);
 });
 
@@ -173,14 +175,12 @@ test.each([
 /** Spec §7.1, §8.3: the five factory defaults an agent that sets none of its own follows. */
 const credential = async (name: string) => {
   const id = randomUUID();
-  await h.app.db
-    .insert(schema.credentials)
-    .values({
-      id,
-      name,
-      kind: "oauth_token",
-      valueEnc: h.app.vault.seal("t", `credentials:${id}`),
-    });
+  await h.app.db.insert(schema.credentials).values({
+    id,
+    name,
+    kind: "oauth_token",
+    valueEnc: h.app.vault.seal("t", `credentials:${id}`),
+  });
 };
 
 test("PATCH saves the five defaults, and GET returns them", async () => {
@@ -253,4 +253,36 @@ test("clearing the default credential while an agent follows it is 409 credentia
     usedBy: ["heir"],
   });
   expect(h.app.factorySettings.get().defaultCredential).toBe("work");
+});
+
+test("GET reports who inherits each default: own keys excluded, archived marked, terminated left out, a spawned child's credential follows its spawner", async () => {
+  await h.seedAgent({ handle: "own", yaml: { model: "opus", effort: "high", image: "x/y:1" } });
+  const lead = await h.seedAgent({
+    handle: "lead",
+    yaml: { credential: undefined, model: "opus" },
+  });
+  const kid = await h.seedAgent({ handle: "kid", reportsTo: lead.id });
+  await h.app.db
+    .update(schema.agents)
+    .set({ kind: "ephemeral" })
+    .where(eq(schema.agents.id, kid.id));
+  const old = await h.seedAgent({ handle: "old", yaml: { credential: undefined } });
+  await h.app.db
+    .update(schema.agents)
+    .set({ archivedAt: new Date() })
+    .where(eq(schema.agents.id, old.id));
+  const gone = await h.seedAgent({ handle: "gone", reportsTo: lead.id });
+  await h.app.db
+    .update(schema.agents)
+    .set({ kind: "ephemeral", terminatedAt: new Date() })
+    .where(eq(schema.agents.id, gone.id));
+
+  const got = ((await call("GET")).json() as FactorySettingsDto).inheritors;
+  const live = (handle: string) => ({ handle, archived: false });
+  const archived = { handle: "old", archived: true };
+  expect(got.model).toEqual([live("kid"), archived]);
+  expect(got.effort).toEqual([live("kid"), live("lead"), archived]);
+  expect(got.image).toEqual([live("kid"), live("lead"), archived]);
+  // The kid's own file names a credential, but a spawned agent runs on its spawner's.
+  expect(got.credential).toEqual([live("kid"), live("lead"), archived]);
 });

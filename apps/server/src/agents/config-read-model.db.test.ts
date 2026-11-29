@@ -65,3 +65,45 @@ test("agentsListing reads each agent's own file, spawned ones included", async (
     ["lead", "lead-kid"],
   );
 });
+
+test("inheritors: per default, the agents whose own file sets none; a spawned child's credential follows its spawner; terminated and invalid never count", async () => {
+  const lead = await seedConfigAgent(t.db, home, {
+    handle: "inh-lead",
+    yaml: "runtime: local\nmodel: opus\n",
+  });
+  await seedConfigAgent(t.db, home, {
+    handle: "inh-own",
+    yaml: "runtime: local\nmodel: opus\neffort: high\nimage: x/y:1\ncredential: mine\n",
+  });
+  await seedConfigAgent(t.db, home, { handle: "inh-old", archived: true });
+  await seedConfigAgent(t.db, home, { handle: "inh-broken", yaml: "runtime: [\n" });
+  // The child's own file sets an effort; its credential is its spawner's, which inherits.
+  await seedConfigAgent(t.db, home, {
+    handle: "inh-kid",
+    reportsTo: lead.id,
+    yaml: "runtime: local\neffort: low\ncredential: ignored\n",
+  });
+  await seedConfigAgent(t.db, home, { handle: "inh-dead", reportsTo: lead.id, terminated: true });
+
+  const got = await model.inheritors();
+  const pick = (us: { handle: string; archived: boolean }[]) =>
+    us.filter((u) => u.handle.startsWith("inh-")).map((u) => [u.handle, u.archived]);
+  expect(pick(got.model)).toEqual([
+    ["inh-kid", false],
+    ["inh-old", true],
+  ]);
+  expect(pick(got.effort)).toEqual([
+    ["inh-lead", false],
+    ["inh-old", true],
+  ]);
+  expect(pick(got.image)).toEqual([
+    ["inh-kid", false],
+    ["inh-lead", false],
+    ["inh-old", true],
+  ]);
+  expect(pick(got.credential)).toEqual([
+    ["inh-kid", false],
+    ["inh-lead", false],
+    ["inh-old", true],
+  ]);
+});

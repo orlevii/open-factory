@@ -78,12 +78,20 @@ export function validateConfigWrite(i: ConfigWrite): TemplateIssue[] {
   }
   const yaml = i.after.yaml;
 
-  // 2. settings.json may not hold env: env has one home, the yaml (§7.3).
+  // 2. settings.json may not hold env: env has one home, the yaml (§7.3). Nor an agent's permissions.defaultMode: the
+  // factory sets it from permission_mode (templates check it in validateTemplate).
   if (settingsEnvRefused(i.after.settings))
     issue(
       "settings.json",
       `settings.json can't hold "env": set environment in ${yamlFile}.`,
       "env",
+    );
+  const permissions = i.after.settings.permissions;
+  if (i.target === "agent" && isRec(permissions) && permissions.defaultMode !== undefined)
+    issue(
+      "settings.json",
+      "permissions.defaultMode is set by the factory.",
+      "permissions.defaultMode",
     );
 
   // 3. Env tier 1, whoever writes.

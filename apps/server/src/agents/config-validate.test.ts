@@ -67,6 +67,17 @@ describe("validateConfigWrite", () => {
     expect(issues[0]).toMatchObject({ file: "settings.json", path: "env" });
   });
 
+  test("settings.json with permissions.defaultMode is an issue, for a human too", () => {
+    expect(check(doc({}, { settings: { permissions: { defaultMode: "plan" } } }))).toEqual([
+      {
+        severity: "error",
+        file: "settings.json",
+        path: "permissions.defaultMode",
+        message: "permissions.defaultMode is set by the factory.",
+      },
+    ]);
+  });
+
   test("env.CLAUDE_CONFIG_DIR is a tier-1 issue for a human", () => {
     expect(check(doc({ env: { CLAUDE_CONFIG_DIR: "/x" } }))).toEqual([
       {

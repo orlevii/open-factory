@@ -5,13 +5,13 @@ import {
   type ConfigDoc,
   type ConfigSnapshot,
   describeChanges,
+  describeDocChanges,
   type FactorySettingsValues,
   type Library,
   type RunSettingKey,
 } from "@open-factory/shared";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { type AgentRecord, agentRecords } from "../principals/principal-store.ts";
-import { readDenyRules } from "../spawning/inherit.ts";
 import type { RuntimeLog } from "./agent-runtime.ts";
 import type { ConfigResolver, Effective } from "./config-resolver.ts";
 import { AgentStartError } from "./errors.ts";
@@ -20,24 +20,23 @@ import type { EventStore } from "./event-store.ts";
 import type { RunDefaults } from "./run-settings.ts";
 import type { AgentRuntimes } from "./runtimes.ts";
 
-const strs = (v: unknown): string[] =>
-  Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
-const sameSet = (a: string[], b: string[]) => {
-  const x = new Set(a);
-  const y = new Set(b);
-  return x.size === y.size && [...x].every((v) => y.has(v));
-};
+const rec = (v: unknown): Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 
-/** What a spawner passes on to its children at their start (S7 §6.3): its secrets and its deny rules. */
-function inheritedChanged(a: ConfigDoc, b: ConfigDoc): boolean {
-  if (!sameSet(strs(a.yaml.secrets), strs(b.yaml.secrets))) return true;
-  const da = readDenyRules(a.settings);
-  const db = readDenyRules(b.settings);
-  return (
-    !sameSet(da.permissionsDeny, db.permissionsDeny) ||
-    !sameSet(da.softDeny, db.softDeny) ||
-    !sameSet(da.hardDeny, db.hardDeny)
-  );
+/**
+ * What a spawner passes on to its children at their start (spec §9, S7 §6.3): its effective credential, its projects,
+ * its secrets and its deny rules. A change to any of them restarts its live children (spec §8.3).
+ */
+function inheritedPart(d: ConfigDoc): ConfigDoc {
+  const auto = rec(d.settings.autoMode);
+  return {
+    yaml: { credential: d.yaml.credential, projects: d.yaml.projects, secrets: d.yaml.secrets },
+    settings: {
+      permissions: { deny: rec(d.settings.permissions).deny },
+      autoMode: { soft_deny: auto.soft_deny, hard_deny: auto.hard_deny },
+    },
+    mcp: { mcpServers: {} },
+  };
 }
 
 /**
@@ -322,15 +321,24 @@ export class ConfigChanges {
     if (agent.kind === "persistent") {
       // With no previous doc, compare against what the running process started with.
       const was = before?.doc ?? runtimes.startedOf(agent.id)?.doc;
-      if (was && inheritedChanged(was, after.doc)) work.push(this.restartChildren(agent.id));
+      const inherited = was ? describeDocChanges(inheritedPart(was), inheritedPart(after.doc)) : [];
+      if (inherited.length) work.push(this.restartChildren(agent.id, inherited));
     }
     return { changes, restartChecked, done: this.settle(agent, work) };
   }
 
-  /** S7 §6.3: a child derives its secrets and deny rules from its spawner at each start, so live children restart. */
-  private async restartChildren(spawnerId: string): Promise<void> {
+  /**
+   * A child derives its credential, projects, secrets and deny rules from its spawner at each start (spec §9), so live
+   * children are told what changed and restart when idle.
+   */
+  private async restartChildren(spawnerId: string, changes: string[]): Promise<void> {
     const kids = await this.d.agents.liveChildren(spawnerId);
-    await Promise.all(kids.map((id) => this.d.runtimes.requestRestart(id)));
+    await Promise.all(
+      kids.map(async (id) => {
+        await this.d.runtimes.recordConfigNotice(id, changes);
+        await this.d.runtimes.requestRestart(id);
+      }),
+    );
   }
 
   /** Scheduled work never rejects: a failure is logged by handle (never with a config value). */

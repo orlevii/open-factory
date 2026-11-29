@@ -301,6 +301,40 @@ test("a spawner whose secrets or deny rules changed restarts its live children; 
   expect(w.restarts).toEqual([]);
 });
 
+test("a spawner whose credential or projects changed restarts its live children, each told what it inherits now", async () => {
+  const lead = row();
+  const w = world({ agents: [lead], children: { [lead.id]: ["kid-1", "kid-2"] } });
+  const cfg = (y: Record<string, unknown>) =>
+    eff(doc({ may_spawn: ["dev"], credential: "work", projects: ["site"], ...y }));
+
+  await w.changes.configSaved(lead, human, cfg({}), cfg({ credential: "home" }));
+  await new Promise((r) => setImmediate(r));
+  expect(w.restarts.map((r) => r.id).sort()).toEqual(["kid-1", "kid-2"]);
+  const kidNotices = () => w.notices.filter((n) => n.id.startsWith("kid-"));
+  expect(kidNotices()).toEqual([
+    { id: "kid-1", lines: ["credential: work → home"] },
+    { id: "kid-2", lines: ["credential: work → home"] },
+  ]);
+
+  w.restarts.length = 0;
+  w.notices.length = 0;
+  await w.changes.configSaved(lead, human, cfg({}), cfg({ projects: ["site", "docs"] }));
+  await new Promise((r) => setImmediate(r));
+  expect(w.restarts.map((r) => r.id).sort()).toEqual(["kid-1", "kid-2"]);
+  expect(kidNotices().map((n) => n.lines)).toEqual([
+    ["added project docs"],
+    ["added project docs"],
+  ]);
+
+  // What the children don't take from it (a model) restarts only the spawner's own process.
+  w.restarts.length = 0;
+  w.notices.length = 0;
+  await w.changes.configSaved(lead, human, cfg({}), cfg({ model: "opus" }));
+  await new Promise((r) => setImmediate(r));
+  expect(w.restarts).toEqual([]);
+  expect(kidNotices()).toEqual([]);
+});
+
 test("a save on an archived agent writes the event only", async () => {
   const a = row({ archivedAt: new Date() });
   const w = world();

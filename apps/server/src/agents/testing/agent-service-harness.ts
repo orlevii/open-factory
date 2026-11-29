@@ -6,7 +6,7 @@ import { schema } from "@open-factory/db";
 import { vi } from "vitest";
 import { loadConfig } from "../../config.ts";
 import type { PeerChange } from "../../messaging/router.ts";
-import { TemplateIndex } from "../../templates/template-index.ts";
+import { ProfileIndex } from "../../profiles/profile-index.ts";
 import { createTestDb } from "../../test/helpers.ts";
 import { hostOnlyLibrary } from "../../test/library.ts";
 import { seedTestUser } from "../../test/principals.ts";
@@ -36,7 +36,7 @@ export async function makeAgentServiceHarness() {
   const library = hostOnlyLibrary(hostClaude, home);
   const lock = new KeyedMutex();
   const policy = new PolicyInputs({ db: t.db, defaultRuntime: () => defaults.runtime });
-  const templates = new TemplateIndex({ db: t.db, config, library, policy });
+  const templates = new ProfileIndex({ db: t.db, config, library, policy });
   const workspace = new Workspace({ factoryHome: home, library, cliBundle: home, lock });
   const configs = new AgentConfigStore({ factoryHome: home, lock });
   const defaults: {

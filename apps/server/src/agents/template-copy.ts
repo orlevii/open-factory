@@ -3,10 +3,10 @@ import path from "node:path";
 import type { AgentConfigFile } from "@open-factory/shared";
 import { parseDocument } from "yaml";
 import { ApiError } from "../errors.ts";
-import { readAvatar } from "../templates/avatar.ts";
-import type { TemplateIndex } from "../templates/template-index.ts";
+import { readAvatar } from "../profiles/avatar.ts";
+import type { ProfileIndex } from "../profiles/profile-index.ts";
 
-type Template = Awaited<ReturnType<TemplateIndex["loadValid"]>>;
+type Template = Awaited<ReturnType<ProfileIndex["loadValid"]>>;
 
 /** The template.yaml keys an agent.yaml doesn't take: identity is the database's, bundled skills are always on. */
 const NOT_COPIED = ["name", "display_name", "description", "local_skills"];

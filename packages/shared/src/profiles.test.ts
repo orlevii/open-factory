@@ -31,7 +31,7 @@ test("defaults: display name is the folder name, runtime unset", () => {
 
 test("description: required, one line, 200 characters at most", () => {
   expect(messages("x1", { description: "" })).toEqual(["Add a one-line description."]);
-  expect(messages("x1", {})).toHaveLength(1);
+  expect(messages("x1", {})).toEqual(["Add a one-line description."]);
   expect(messages("x1", { description: "a\nb" })).toEqual(["One line only."]);
   expect(messages("x1", { description: "a".repeat(201) })).toEqual(["200 characters at most."]);
   expect(parseProfileYaml("x1", { description: "a".repeat(200) }).success).toBe(true);

@@ -5,13 +5,12 @@ import {
   type ConfigDoc,
   ENV_NAME,
   isFactoryEnvName,
+  type ProfileConfig,
+  type ProfileFile,
+  type ProfileIssue,
+  profileYamlSchema,
   schemaIssueMessage,
   settingsEnvRefused,
-  type TemplateConfig,
-  type TemplateFile,
-  type TemplateIssue,
-  templateYamlSchema,
-  yamlPart,
 } from "@open-factory/shared";
 import { LOCAL_RUNTIME_DISABLED } from "../config.ts";
 import { FIELD_MSG } from "../field-messages.ts";
@@ -20,9 +19,7 @@ import { redactOutput } from "../redact.ts";
 import { parseJson, parseYaml } from "./parse.ts";
 
 export interface ValidationContext {
-  projects: Set<string>;
   secrets: Set<string>;
-  templates: Set<string>;
   /** Where every listed skill is resolved (spec §6.6). */
   library: Pick<LibraryIndex, "resolveSkill">;
   /** `config.allowLocalRuntime`: the one gate rule. */
@@ -30,8 +27,8 @@ export interface ValidationContext {
 }
 
 export interface EffectiveContext extends ValidationContext {
-  /** The template folder, for the `skills/` link checks. */
-  templateDir?: string;
+  /** The profile folder, for the `skills/` link checks and the bundled skill names. */
+  profileDir?: string;
 }
 
 const RESERVED_FILES = [
@@ -46,9 +43,9 @@ const RESERVED_FILES = [
 ].map((n) => n.toLowerCase());
 
 /** Unsaved content to validate in place of files on disk. */
-export type Overrides = Partial<Record<TemplateFile, string>>;
+export type Overrides = Partial<Record<ProfileFile, string>>;
 
-async function read(dir: string, file: TemplateFile, overrides?: Overrides) {
+async function read(dir: string, file: ProfileFile, overrides?: Overrides) {
   if (overrides?.[file] !== undefined) return overrides[file];
   try {
     return await readFile(path.join(dir, file), "utf8");
@@ -70,14 +67,14 @@ const isObj = (v: unknown): v is Record<string, unknown> =>
 
 const segment = (s: string): string | number => (/^\d+$/.test(s) ? Number(s) : s);
 
-const FILE_OF = { template: "template.yaml", settings: "settings.json", mcp: "mcp.json" } as const;
+const FILE_OF = { profile: "profile.yaml", settings: "settings.json", mcp: "mcp.json" } as const;
 type Root = keyof typeof FILE_OF;
 
 const plainRefs = (v: string): string[] =>
   [...v.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g)].map((m) => m[1] as string);
 
-/** Names of the entries of `<dir>/skills`, and the errors for links and non-folders. */
-async function localSkillNames(dir: string | undefined, issues: TemplateIssue[]) {
+/** Names of the entries of `<dir>/skills` (the bundled skills), and the errors for links and non-folders. */
+async function bundledSkillNames(dir: string | undefined, issues: ProfileIssue[]) {
   const names = new Set<string>();
   if (!dir) return names;
   const root = path.join(dir, "skills");
@@ -98,16 +95,16 @@ async function localSkillNames(dir: string | undefined, issues: TemplateIssue[])
 }
 
 /**
- * The semantic rules for a template's config document. Paths are rooted at `template.`, `settings.` or `mcp.`.
+ * The semantic rules for a profile's config document. Paths are rooted at `profile.`, `settings.` or `mcp.`.
  * Messages never carry a value.
  */
 export async function validateEffective(
   doc: ConfigDoc,
   ctx: EffectiveContext,
-): Promise<TemplateIssue[]> {
-  const issues: TemplateIssue[] = [];
+): Promise<ProfileIssue[]> {
+  const issues: ProfileIssue[] = [];
   const add = (
-    severity: TemplateIssue["severity"],
+    severity: ProfileIssue["severity"],
     root: Root,
     at: (string | number)[],
     message: string,
@@ -121,30 +118,28 @@ export async function validateEffective(
       path: redactOutput([root, ...at].join(".")),
     });
 
-  // The derived `local_skill_names` isn't a template.yaml key (it can't be written there: the file parse refuses it).
-  const parsed = templateYamlSchema.safeParse(yamlPart(doc.yaml));
+  // The folder name only defaults the display name, which no rule below reads.
+  const parsed = profileYamlSchema("").safeParse(doc.yaml);
   if (parsed.success) {
     const config = parsed.data;
-    const t = (severity: TemplateIssue["severity"], at: (string | number)[], message: string) =>
-      add(severity, "template", at, message);
+    const t = (severity: ProfileIssue["severity"], at: (string | number)[], message: string) =>
+      add(severity, "profile", at, message);
 
-    const localSkills = await localSkillNames(ctx.templateDir, issues);
+    const bundled = await bundledSkillNames(ctx.profileDir, issues);
     for (const [i, n] of config.skills.entries()) {
-      // A name that is also a template skill is a collision whether or not the Library has it (spec §5.2).
-      if (localSkills.has(n)) {
-        t("error", ["skills", i], `Skill ${n} has the same name as a template skill in skills/.`);
+      // The §7.2 in-layer rule: a skill is defined once per layer, whether or not the Library has it.
+      if (bundled.has(n)) {
+        issues.push({
+          severity: "error",
+          file: "skills",
+          message: `${n} is bundled here and listed from the Library: pick one.`,
+          path: `profile.skills.${i}`,
+        });
         continue;
       }
       const found = await ctx.library.resolveSkill(n);
       if (!found.ok) t("error", ["skills", i], skillProblem(n, found));
     }
-    for (const [i, p] of config.projects.entries())
-      if (!ctx.projects.has(p))
-        t(
-          "error",
-          ["projects", i],
-          `Project ${p} isn't registered. Add it in Settings \u2192 Projects.`,
-        );
     if (config.runtime === "local" && !ctx.localRuntimeAllowed)
       t("warning", ["runtime"], LOCAL_RUNTIME_DISABLED);
     if (config.permissionMode === "bypass" && config.runtime === "local")
@@ -156,19 +151,19 @@ export async function validateEffective(
         t("warning", ["secrets", i], `Secret ${s} isn't set. Add it in Settings \u2192 Secrets.`);
   }
 
-  const s = (message: string, at: (string | number)[], severity: TemplateIssue["severity"]) =>
+  const s = (message: string, at: (string | number)[], severity: ProfileIssue["severity"]) =>
     add(severity, "settings", at, message);
   if (isObj(doc.settings.permissions) && doc.settings.permissions.defaultMode !== undefined)
     s("permissions.defaultMode is set by the factory.", ["permissions", "defaultMode"], "error");
-  // Env has one home, template.yaml's `env:` (spec §7.3).
+  // Env has one home, profile.yaml's `env:` (spec §7.3).
   if (settingsEnvRefused(doc.settings))
-    s('settings.json can\'t hold "env": set environment in template.yaml.', ["env"], "error");
+    s('settings.json can\'t hold "env": set environment in profile.yaml.', ["env"], "error");
   const env = isObj(doc.yaml.env) ? doc.yaml.env : {};
   for (const name of Object.keys(env)) {
     // A name that fails the name rule may be a pasted value: never echo it.
-    if (!ENV_NAME.test(name)) add("error", "template", ["env"], CONFIG_MSG.envName);
+    if (!ENV_NAME.test(name)) add("error", "profile", ["env"], CONFIG_MSG.envName);
     else if (isFactoryEnvName(name))
-      add("error", "template", ["env", name], FIELD_MSG.factoryEnv(name));
+      add("error", "profile", ["env", name], FIELD_MSG.factoryEnv(name));
   }
 
   const servers = doc.mcp.mcpServers;
@@ -198,55 +193,56 @@ export async function validateEffective(
   return issues;
 }
 
-export async function validateTemplate(
+/** A profile folder as it is on disk, with `overrides` standing in for unsaved files. */
+export async function validateProfile(
   dir: string,
   folderName: string,
   ctx: EffectiveContext,
   overrides?: Overrides,
 ): Promise<{
-  config?: TemplateConfig;
-  issues: TemplateIssue[];
-  tplYaml: Record<string, unknown>;
-  /** I2 §7.2: the real folders under `skills/`, sorted (the doc's derived `local_skill_names`). */
-  localSkillNames: string[];
-  tplSettings: Record<string, unknown>;
-  tplMcp: { mcpServers: Record<string, unknown> };
+  config?: ProfileConfig;
+  issues: ProfileIssue[];
+  yaml: Record<string, unknown>;
+  /** The real folders under `skills/`, sorted. */
+  bundledSkills: string[];
+  settings: Record<string, unknown>;
+  mcp: { mcpServers: Record<string, unknown> };
 }> {
-  const issues: TemplateIssue[] = [];
-  const add = (i: TemplateIssue) => issues.push(i);
-  const err = (file: TemplateIssue["file"], message: string, extra: Partial<TemplateIssue> = {}) =>
+  const issues: ProfileIssue[] = [];
+  const add = (i: ProfileIssue) => issues.push(i);
+  const err = (file: ProfileIssue["file"], message: string, extra: Partial<ProfileIssue> = {}) =>
     add({ severity: "error", file, message, ...extra });
 
-  let tplSettings: Record<string, unknown> = {};
-  let tplMcp: { mcpServers: Record<string, unknown> } = { mcpServers: {} };
-  let config: TemplateConfig | undefined;
-  let tplYaml: Record<string, unknown> = {};
+  let settings: Record<string, unknown> = {};
+  let mcp: { mcpServers: Record<string, unknown> } = { mcpServers: {} };
+  let config: ProfileConfig | undefined;
+  let yaml: Record<string, unknown> = {};
 
-  const yamlText = await read(dir, "template.yaml", overrides);
+  const yamlText = await read(dir, "profile.yaml", overrides);
   const agentsText = await read(dir, "AGENTS.md", overrides);
   const settingsText = await read(dir, "settings.json", overrides);
   const mcpText = await read(dir, "mcp.json", overrides);
 
-  // template.yaml
+  // profile.yaml
   let lineOf: (p: (string | number)[]) => number | undefined = () => undefined;
-  if (yamlText === undefined) err("template.yaml", "template.yaml is missing.");
+  if (yamlText === undefined) err("profile.yaml", "profile.yaml is missing.");
   else {
     const y = parseYaml(yamlText);
     lineOf = y.lineOf;
     if (y.error)
-      err("template.yaml", y.error.message, { line: y.error.line, column: y.error.column });
+      err("profile.yaml", y.error.message, { line: y.error.line, column: y.error.column });
     else {
-      const parsed = templateYamlSchema.safeParse(y.value ?? {});
+      const parsed = profileYamlSchema(folderName).safeParse(y.value ?? {});
       if (!parsed.success) {
         for (const issue of parsed.error.issues) {
           const p = issue.path.map((s) => (typeof s === "symbol" ? String(s) : s));
-          err("template.yaml", schemaIssueMessage(p.join("."), issue.message), {
+          err("profile.yaml", schemaIssueMessage(p.join("."), issue.message), {
             line: lineOf(p),
-            path: ["template", ...p].join("."),
+            path: ["profile", ...p].join("."),
           });
         }
       } else config = parsed.data;
-      if (isObj(y.value)) tplYaml = y.value;
+      if (isObj(y.value)) yaml = y.value;
     }
   }
 
@@ -259,7 +255,7 @@ export async function validateTemplate(
     if (s.error)
       err("settings.json", s.error.message, { line: s.error.line, column: s.error.column });
     else if (!isObj(s.value)) err("settings.json", "JSON: settings.json must be an object.");
-    else tplSettings = s.value;
+    else settings = s.value;
   }
 
   // mcp.json
@@ -269,24 +265,16 @@ export async function validateTemplate(
     else if (!isObj(m.value) || !isObj(m.value.mcpServers))
       err("mcp.json", 'mcp.json needs a top-level "mcpServers" object.');
     else {
-      tplMcp = { ...m.value, mcpServers: m.value.mcpServers };
+      mcp = { ...m.value, mcpServers: m.value.mcpServers };
     }
   }
 
   // Semantic rules (validateEffective).
-  if (config && config.name !== folderName)
-    err("template.yaml", `name "${config.name}" doesn't match the folder name "${folderName}".`, {
-      line: lineOf(["name"]),
-      path: "template.name",
-    });
-  const effective = await validateEffective(
-    { yaml: tplYaml, settings: tplSettings, mcp: tplMcp },
-    { ...ctx, templateDir: dir },
-  );
+  const effective = await validateEffective({ yaml, settings, mcp }, { ...ctx, profileDir: dir });
   for (const i of effective)
     add(
-      i.file === "template.yaml" && i.path?.startsWith("template.")
-        ? { ...i, line: lineOf(i.path.slice("template.".length).split(".").map(segment)) }
+      (i.file === "profile.yaml" || i.file === "skills") && i.path?.startsWith("profile.")
+        ? { ...i, line: lineOf(i.path.slice("profile.".length).split(".").map(segment)) }
         : i,
     );
 
@@ -297,13 +285,6 @@ export async function validateTemplate(
       });
 
   // Link and non-folder entries are reported by validateEffective above; here only the names.
-  const localSkills = [...(await localSkillNames(dir, []))].sort();
-  return {
-    ...(config ? { config } : {}),
-    issues,
-    tplYaml,
-    tplSettings,
-    tplMcp,
-    localSkillNames: localSkills,
-  };
+  const bundledSkills = [...(await bundledSkillNames(dir, []))].sort();
+  return { ...(config ? { config } : {}), issues, yaml, settings, mcp, bundledSkills };
 }

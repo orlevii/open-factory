@@ -18,7 +18,7 @@ import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { requireUser } from "../auth/require-user.ts";
 import { ApiError } from "../errors.ts";
-import { readAvatar } from "../templates/avatar.ts";
+import { readAvatar } from "../profiles/avatar.ts";
 
 const params = z.object({ name: nameSchema });
 const fileParams = z.object({ name: nameSchema, file: templateFileSchema });

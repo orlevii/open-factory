@@ -32,7 +32,8 @@ export const PROFILE_DESCRIPTION_MSG = {
 } as const;
 /** A profile's one-line description: trimmed, 1 to 200 characters, no line break. */
 export const profileDescriptionSchema = z
-  .string()
+  // A missing description is the empty one (Review Focus 1), not zod's type message.
+  .string({ error: PROFILE_DESCRIPTION_MSG.empty })
   .trim()
   .min(1, PROFILE_DESCRIPTION_MSG.empty)
   .max(200, PROFILE_DESCRIPTION_MSG.tooLong)

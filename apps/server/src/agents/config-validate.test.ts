@@ -14,7 +14,7 @@ const doc = (yaml: Record<string, unknown>, over: Partial<ConfigDoc> = {}): Conf
 const refs = () => ({
   projects: new Set(["acme"]),
   credentials: new Set(["work"]),
-  templates: new Set(["designer"]),
+  profiles: new Set(["designer"]),
   secrets: new Set(["GH_TOKEN"]),
 });
 const check = (
@@ -111,9 +111,9 @@ describe("validateConfigWrite", () => {
     expect(messages(after, { actor: agent })).toContain("HTTPS_PROXY can only be set by a human.");
   });
 
-  test("may_spawn naming a missing template is an issue", () => {
+  test("may_spawn naming a missing profile is an issue", () => {
     expect(messages(doc({ may_spawn: ["ghost"] }))).toEqual([
-      "Template ghost is missing or has errors.",
+      "Profile ghost is missing or has errors.",
     ]);
   });
 
@@ -189,7 +189,7 @@ describe("validateConfigWrite", () => {
     expect(messages(after, { before: null, beforeRuntime: "docker" })).toEqual([]);
     expect(messages(after, { actor: agent, before: null, beforeRuntime: "docker" })).toEqual([
       "Only a human can change the runtime.",
-      "Local-runtime agents and templates can only be changed by a human.",
+      "Local-runtime agents and profiles can only be changed by a human.",
     ]);
   });
 
@@ -198,7 +198,7 @@ describe("validateConfigWrite", () => {
     expect(check(after, { before: null, beforeRuntime: null })).toEqual([]);
     expect(messages(after, { actor: agent, before: null, beforeRuntime: null })).toEqual([
       "runtime can only be changed by a human.",
-      "Local-runtime agents and templates can only be changed by a human.",
+      "Local-runtime agents and profiles can only be changed by a human.",
     ]);
   });
 
@@ -214,11 +214,28 @@ describe("validateConfigWrite", () => {
     const after = doc({ runtime: "local", model: "opus" });
     expect(check(after, { before })).toEqual([]);
     expect(messages(after, { actor: agent, before })).toEqual([
-      "Local-runtime agents and templates can only be changed by a human.",
+      "Local-runtime agents and profiles can only be changed by a human.",
     ]);
     expect(messages(doc({ may_spawn: ["designer"] }), { actor: agent, local: true })).toEqual([
-      "Local-runtime agents and templates can only be changed by a human.",
+      "Local-runtime agents and profiles can only be changed by a human.",
     ]);
+  });
+
+  test("the profile target: profile.yaml's schema, and no runtime lock", () => {
+    const profile = (yaml: Record<string, unknown>) =>
+      validateConfigWrite({
+        target: "profile",
+        before: doc({ description: "D." }),
+        after: doc(yaml),
+        actor: human,
+        refs: refs(),
+        local: false,
+      });
+    expect(profile({ description: "D.", runtime: "local" })).toEqual([]);
+    expect(profile({ name: "x", description: "D." })).toEqual([
+      { severity: "error", file: "profile.yaml", path: "name", message: "Unknown field." },
+    ]);
+    expect(profile({}).map((i) => i.message)).toEqual(["description: Add a one-line description."]);
   });
 
   test("a persona over the size limit is an issue", () => {

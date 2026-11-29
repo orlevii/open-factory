@@ -30,7 +30,7 @@ import {
   principalsByHandles,
 } from "../principals/principal-store.ts";
 import { resolveText, UnknownMentionsError } from "../principals/principal-text.ts";
-import type { TemplateIndex } from "../templates/template-index.ts";
+import type { ProfileIndex } from "../profiles/profile-index.ts";
 import { WorkspaceError } from "../workspace/links.ts";
 import type { Workspace } from "../workspace/workspace.ts";
 import { spawnHandle } from "./handle.ts";
@@ -45,7 +45,7 @@ import {
 } from "./inherit.ts";
 import { maySpawn } from "./may-spawn.ts";
 
-type Template = Awaited<ReturnType<TemplateIndex["loadValid"]>>;
+type Template = Awaited<ReturnType<ProfileIndex["loadValid"]>>;
 /**
  * What a spawn copies (spec §8.1): the template's files, with agent.yaml lacking `projects` and `credential` (both
  * follow the spawner live, spec §9), and the child as the inheritance rule judges it.
@@ -82,7 +82,7 @@ export class SpawnService {
     private readonly d: {
       db: Db;
       store: EventStore;
-      templates: TemplateIndex;
+      templates: ProfileIndex;
       workspace: Workspace;
       configs: Pick<AgentConfigStore, "create" | "discard" | "parse">;
       /** The factory default runtime: a template that names none runs on it (spec §7.1). */

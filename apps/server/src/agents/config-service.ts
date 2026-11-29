@@ -4,7 +4,7 @@ import {
   type AgentConfigFile,
   type AgentConfigResponse,
   describeChanges,
-  type TemplateIssue,
+  type ProfileIssue,
   touchesLocalRuntime,
 } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
@@ -51,19 +51,19 @@ const strs = (v: unknown): string[] =>
 /** What references in a config must name (spec §10.2 step 3): read fresh for every check. */
 export async function configRefs(db: Db): Promise<ConfigWrite["refs"]> {
   const names = (rows: { name: string }[]) => new Set(rows.map((r) => r.name));
-  const [projects, credentials, templates, secrets] = await Promise.all([
+  const [projects, credentials, profiles, secrets] = await Promise.all([
     db.select({ name: schema.projects.name }).from(schema.projects),
     db.select({ name: schema.credentials.name }).from(schema.credentials),
     db
-      .select({ name: schema.templates.name })
-      .from(schema.templates)
-      .where(eq(schema.templates.valid, true)),
+      .select({ name: schema.profiles.name })
+      .from(schema.profiles)
+      .where(eq(schema.profiles.valid, true)),
     db.select({ name: schema.secrets.name }).from(schema.secrets),
   ]);
   return {
     projects: names(projects),
     credentials: names(credentials),
-    templates: names(templates),
+    profiles: names(profiles),
     secrets: names(secrets),
   };
 }
@@ -254,5 +254,5 @@ export class ConfigService {
   }
 }
 
-const invalid = (issues: TemplateIssue[]) =>
+const invalid = (issues: ProfileIssue[]) =>
   new ApiError(400, "config_invalid", "The configuration has errors.", { issues });

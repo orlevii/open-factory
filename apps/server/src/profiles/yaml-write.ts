@@ -12,8 +12,10 @@ import {
   type YAMLSeq,
 } from "yaml";
 
-/** The `template.yaml` keys the configuration form owns (I2 §12.1). Every other key is the file's own. */
+/** The `profile.yaml` keys the configuration form owns (I2 §12.1). Every other key is the file's own. */
 export const FORM_OWNED_KEYS = [
+  "display_name",
+  "description",
   "model",
   "effort",
   "warm_window_minutes",
@@ -25,21 +27,21 @@ export const FORM_OWNED_KEYS = [
 ] as const;
 
 /**
- * Sets or deletes only the form-owned keys of `text` to match `template`, through the YAML Document so comments, key
+ * Sets or deletes only the form-owned keys of `text` to match `profile`, through the YAML Document so comments, key
  * order and every other key survive. A key already holding the value is left alone, so an unchanged doc returns the
  * text byte for byte. A scalar replaced by a scalar keeps its trailing comment, and a list of scalars is updated in
  * place: items that stay keep their node and comments, removed ones take theirs along, added ones are appended. A node
  * with an anchor is replaced, never mutated, and its aliases are expanded to the old value, so they keep it. `text` must parse (the caller
  * checks).
  */
-export function applyConfigToYaml(text: string, template: Record<string, unknown>): string {
+export function applyConfigToYaml(text: string, profile: Record<string, unknown>): string {
   const doc: Document = parseDocument(text) as unknown as Document;
   if (doc.contents === null) doc.contents = doc.createNode({});
   const map = doc.contents;
-  if (!isMap(map)) throw new Error("template.yaml is not a mapping");
+  if (!isMap(map)) throw new Error("profile.yaml is not a mapping");
   let changed = false;
   for (const key of FORM_OWNED_KEYS) {
-    const want = template[key];
+    const want = profile[key];
     const node = map.get(key, true);
     const have = isNode(node) ? node.toJS(doc) : node;
     if (want === undefined) {
@@ -87,25 +89,26 @@ function replaceValue(doc: Document, map: YAMLMap, key: string, old: unknown, wa
 }
 
 /**
- * `text` (a template.yaml that parses) with `name`, `display_name` and `description` set, through the YAML Document so
- * comments, key order and every other key survive. A scalar replaced by a scalar keeps its trailing comment.
+ * `text` (a profile.yaml that parses) with `description` set and `display_name` set, or removed when none is given (the
+ * copy's label then defaults to its own folder name), through the YAML Document so comments, key order and every other
+ * key survive. A scalar replaced by a scalar keeps its trailing comment.
  */
 export function copyIdentityToYaml(
   text: string,
-  name: string,
-  displayName: string,
+  displayName: string | undefined,
   description: string,
 ): string {
   const doc = parseDocument(text) as unknown as Document;
-  if (!isMap(doc.contents)) throw new Error("template.yaml is not a mapping");
+  if (doc.contents === null) doc.contents = doc.createNode({});
+  if (!isMap(doc.contents)) throw new Error("profile.yaml is not a mapping");
   const map = doc.contents;
   for (const [key, want] of [
-    ["name", name],
     ["display_name", displayName],
     ["description", description],
   ] as const) {
     const node = map.get(key, true);
-    if (isScalar(node) && !node.anchor) node.value = want;
+    if (want === undefined) map.delete(key);
+    else if (isScalar(node) && !node.anchor) node.value = want;
     else map.set(key, want);
   }
   return String(doc);

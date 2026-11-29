@@ -23,7 +23,7 @@ import { Vault } from "../src/crypto/vault.ts";
 import { LibraryIndex } from "../src/library/library-index.ts";
 import { AgentTokens } from "../src/mcp/tokens.ts";
 import { Neighborhood } from "../src/messaging/neighborhood.ts";
-import { TemplateIndex } from "../src/templates/template-index.ts";
+import { ProfileIndex } from "../src/profiles/profile-index.ts";
 import { seedTestAgent } from "../src/test/helpers.ts";
 import { principalSql } from "../src/test/principals.ts";
 import { KeyedMutex } from "../src/workspace/lock.ts";
@@ -54,7 +54,7 @@ const library = new LibraryIndex({
   factoryHome: config.factoryHome,
   templates: () => templates,
 });
-const templates: TemplateIndex = new TemplateIndex({
+const templates: ProfileIndex = new ProfileIndex({
   db,
   config,
   library,

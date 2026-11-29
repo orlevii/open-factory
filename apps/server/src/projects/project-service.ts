@@ -8,7 +8,7 @@ import { mentions, pgCode } from "../db-errors.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
 import { resolveHostFolder } from "../host-path.ts";
-import type { TemplateIndex } from "../templates/template-index.ts";
+import type { ProfileIndex } from "../profiles/profile-index.ts";
 
 type ProjectRow = typeof schema.projects.$inferSelect;
 interface Grants {
@@ -24,7 +24,7 @@ export class ProjectService {
     private readonly d: {
       db: Db;
       runtimes: AgentRuntimes;
-      templates: Pick<TemplateIndex, "scan">;
+      templates: Pick<ProfileIndex, "scan">;
       readModel: Pick<ConfigReadModel, "agentsUsing">;
       log?: { warn: (obj: object, msg: string) => void };
     },

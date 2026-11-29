@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import path from "node:path";
 import type { ServerMessage } from "@open-factory/shared";
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { fileHash } from "../templates/template-index.ts";
+import { fileHash } from "../profiles/profile-index.ts";
 import { makeTestApp } from "../test/helpers.ts";
 
 const SECRET = "sk-ant-oat01-SECRETSHAPED0123456789";

@@ -37,8 +37,8 @@ import {
   principalsByIds,
 } from "../principals/principal-store.ts";
 import { resolveField } from "../principals/principal-text.ts";
+import type { ProfileIndex } from "../profiles/profile-index.ts";
 import { WORKSPACE_GRACE_MS } from "../spawning/lifecycle.ts";
-import type { TemplateIndex } from "../templates/template-index.ts";
 import { WorkspaceError } from "../workspace/links.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
 import type { SeedCheck, Workspace } from "../workspace/workspace.ts";
@@ -169,7 +169,7 @@ export class AgentService {
   constructor(
     private readonly d: {
       db: Db;
-      templates: TemplateIndex;
+      templates: ProfileIndex;
       workspace: Workspace;
       lock: KeyedMutex;
       /** The agents' `config/` folders: create writes them, the summaries read them. */

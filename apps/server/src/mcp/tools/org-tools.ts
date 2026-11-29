@@ -23,9 +23,9 @@ import { ApiError } from "../../errors.ts";
 import type { LibraryIndex } from "../../library/library-index.ts";
 import type { AgentRecord } from "../../principals/principal-store.ts";
 import type { AgentFacing } from "../../principals/principal-text.ts";
+import type { ProfileIndex } from "../../profiles/profile-index.ts";
 import type { ProjectService } from "../../projects/project-service.ts";
 import type { SecretService } from "../../secrets/secret-service.ts";
-import type { TemplateIndex } from "../../templates/template-index.ts";
 import {
   callerOf,
   type McpServer,
@@ -43,7 +43,7 @@ export type OrgToolDeps = {
   facing(want: { handles?: readonly string[]; texts?: readonly string[] }): Promise<AgentFacing>;
   agents: AgentService;
   config: ConfigService;
-  templates: TemplateIndex;
+  templates: ProfileIndex;
   library: LibraryIndex;
   credentials: CredentialService;
   secrets: SecretService;

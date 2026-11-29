@@ -31,21 +31,26 @@ export class PolicyInputs {
   }
 
   /**
-   * Each name's runtime from `templates.last_valid` (resolved as a spawn would: `resolveTemplateRuntime`), in order. A
-   * name with no valid parse or no resolvable runtime counts as local: the policy fails closed. A database read only, so
-   * it never takes a template lock.
+   * Each name's runtime from the `profiles` index (resolved as a spawn would: `resolveTemplateRuntime`), in order. A
+   * name that isn't a valid profile, or has no resolvable runtime, counts as local: the policy fails closed. A database
+   * read only, so it never takes a profile lock.
    */
   async templateRuntimes(names: string[]): Promise<string[]> {
     if (names.length === 0) return [];
     const found = await this.d.db
-      .select({ name: schema.templates.name, doc: schema.templates.lastValid })
-      .from(schema.templates)
-      .where(inArray(schema.templates.name, names));
+      .select({
+        name: schema.profiles.name,
+        config: schema.profiles.config,
+        valid: schema.profiles.valid,
+      })
+      .from(schema.profiles)
+      .where(inArray(schema.profiles.name, names));
     const factoryDefault = this.d.defaultRuntime();
     const runtimeOf = new Map(
       found.map((r) => [
         r.name,
-        (r.doc && resolveTemplateRuntime(r.doc.yaml.runtime, factoryDefault)) ?? "local",
+        (r.valid && r.config && resolveTemplateRuntime(r.config.runtime, factoryDefault)) ||
+          "local",
       ]),
     );
     return names.map((n) => runtimeOf.get(n) ?? "local");

@@ -4,7 +4,7 @@ import path from "node:path";
 import { type ConfigDoc, describeChanges } from "@open-factory/shared";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { loadConfig } from "../config.ts";
-import { TemplateIndex } from "../templates/template-index.ts";
+import { ProfileIndex } from "../profiles/profile-index.ts";
 import { folderSource, hostOnlyLibrary } from "../test/library.ts";
 import { ConfigChanges, dbConfigChangeAgents } from "./config-changes.ts";
 import type { ConfigResolver, Effective } from "./config-resolver.ts";
@@ -338,7 +338,7 @@ test("a template whose skill became missing shows the issue after libraryChanged
     FACTORY_HOME: home,
   });
   const library = hostOnlyLibrary(path.join(home, "claude"), home, [folderSource(src, ["tdd"])]);
-  const templates = new TemplateIndex({
+  const templates = new ProfileIndex({
     db: h.t.db,
     config: cfg,
     library,

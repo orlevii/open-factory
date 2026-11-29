@@ -8,31 +8,34 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { schema } from "@open-factory/db";
-import { type Actor, LOCAL_RUNTIME_REFUSAL } from "@open-factory/shared";
+import { LOCAL_RUNTIME_REFUSAL } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { OrgRefusedError } from "../agents/errors.ts";
+import type { ProfileIndex } from "./profile-index.ts";
 import {
-  type AgentServiceHarness,
-  makeAgentServiceHarness,
-} from "../agents/testing/agent-service-harness.ts";
-import { agentRecords } from "../principals/principal-store.ts";
-import { testRef } from "../test/principals.ts";
-import type { TemplateIndex } from "./template-index.ts";
+  agent,
+  human,
+  makeProfileHarness,
+  type ProfileHarness,
+} from "./testing/profile-harness.ts";
 
-let t: AgentServiceHarness;
-let idx: TemplateIndex;
+let h: ProfileHarness;
+let idx: ProfileIndex;
 let home: string;
-const human: Actor = { kind: "human", ref: "k7x2m9qd", handle: "or" };
-let hr: Actor;
+const hr = agent;
 
-const dirOf = (n: string) => path.join(home, "templates", n);
+const dirOf = (n: string) => path.join(home, "profiles", n);
 const fileOf = (n: string, f: string) => path.join(dirOf(n), f);
 const read = (n: string, f: string) => readFileSync(fileOf(n, f));
-const b = (name: string) => ({ name, displayName: `Copy ${name}`, description: "A copy" });
+const b = (from: string, name: string) => ({
+  from,
+  name,
+  displayName: `Copy ${name}`,
+  description: "A copy",
+});
 
 const SRC_YAML = `# keep this comment
-name: dev
 display_name: Dev
 description: Original
 runtime: docker
@@ -40,53 +43,46 @@ effort: high # trailing note
 `;
 function source(name: string, files: Record<string, string> = {}) {
   mkdirSync(dirOf(name), { recursive: true });
-  writeFileSync(
-    fileOf(name, "template.yaml"),
-    files["template.yaml"] ?? SRC_YAML.replace("name: dev", `name: ${name}`),
-  );
+  writeFileSync(fileOf(name, "profile.yaml"), files["profile.yaml"] ?? SRC_YAML);
   writeFileSync(fileOf(name, "AGENTS.md"), "# persona\n");
   for (const [f, c] of Object.entries(files))
-    if (f !== "template.yaml") {
+    if (f !== "profile.yaml") {
       mkdirSync(path.dirname(fileOf(name, f)), { recursive: true });
       writeFileSync(fileOf(name, f), c);
     }
 }
-const agentOn = async (handle: string, template: string) => {
-  await t.svc.create(
-    { template, handle, displayName: handle, description: "", reportsTo: "or", credential: "work" },
-    human,
-  );
-};
 
 beforeAll(async () => {
-  t = await makeAgentServiceHarness();
-  home = t.home;
-  idx = t.templates;
-  await t.addCredential("work");
-  source("hrtpl");
-  await idx.scan();
-  await agentOn("hr-bot", "hrtpl");
-  const [row] = await agentRecords(t.db).where(eq(schema.principals.handle, "hr-bot"));
-  hr = { kind: "agent", id: row?.id ?? "", ref: testRef(row?.id ?? ""), handle: "hr-bot" };
+  h = await makeProfileHarness();
+  idx = h.idx;
+  home = h.home;
 });
-afterAll(() => t.close());
+afterAll(() => h.close());
 
-test("a copy rewrites name, display_name and description and keeps comments", async () => {
+test("a copy rewrites display_name and description and keeps comments", async () => {
   source("src1", { "AGENTS.md": "# persona\n" });
   await idx.scan();
-  const { issues } = await idx.copyFrom("src1", b("copy1"), human);
+  const { issues } = await idx.copyFrom(b("src1", "copy1"), human);
   expect(issues.filter((i) => i.severity === "error")).toEqual([]);
-  const text = read("copy1", "template.yaml").toString("utf8");
+  const text = read("copy1", "profile.yaml").toString("utf8");
   expect(text).toContain("# keep this comment");
   expect(text).toContain("# trailing note");
-  expect(text).toMatch(/^name: copy1$/m);
+  expect(text).not.toMatch(/^name:/m);
   expect(text).toMatch(/^display_name: Copy copy1$/m);
   expect(text).toMatch(/^description: A copy$/m);
-  const [row] = await t.db
-    .select()
-    .from(schema.templates)
-    .where(eq(schema.templates.name, "copy1"));
+  const [row] = await h.db.select().from(schema.profiles).where(eq(schema.profiles.name, "copy1"));
   expect(row?.valid).toBe(true);
+  expect(row?.config?.displayName).toBe("Copy copy1");
+});
+
+test("a copy without a display name drops the source's: the new one defaults to its folder name", async () => {
+  source("src-nd");
+  await idx.scan();
+  await idx.copyFrom({ from: "src-nd", name: "copy-nd", description: "Mine." }, human);
+  const text = read("copy-nd", "profile.yaml").toString("utf8");
+  expect(text).not.toContain("display_name");
+  expect(text).toMatch(/^description: Mine\.$/m);
+  expect((await idx.scanOne("copy-nd"))?.config?.displayName).toBe("copy-nd");
 });
 
 test("settings.json, mcp.json and AGENTS.md are copied byte for byte; files/ and avatar.svg are not", async () => {
@@ -100,7 +96,7 @@ test("settings.json, mcp.json and AGENTS.md are copied byte for byte; files/ and
     "skills/a/sub/extra.txt": "deep",
   });
   await idx.scan();
-  await idx.copyFrom("src2", b("copy2"), human);
+  await idx.copyFrom(b("src2", "copy2"), human);
   for (const f of ["settings.json", "mcp.json", "AGENTS.md"])
     expect(read("copy2", f).equals(read("src2", f))).toBe(true);
   expect(read("copy2", "skills/a/SKILL.md").equals(read("src2", "skills/a/SKILL.md"))).toBe(true);
@@ -128,21 +124,19 @@ test.each([
   }
   await idx.scan();
   const to = `to-${kind}`;
-  await expect(idx.copyFrom(name, b(to), human)).rejects.toThrow(message);
+  await expect(idx.copyFrom(b(name, to), human)).rejects.toThrow(message);
   expect(existsSync(dirOf(to))).toBe(false);
-  expect(readdirSync(path.join(home, "templates"))).not.toContain(to);
-  expect(await t.db.select().from(schema.templates).where(eq(schema.templates.name, to))).toEqual(
-    [],
-  );
+  expect(readdirSync(path.join(home, "profiles"))).not.toContain(to);
+  expect(await h.db.select().from(schema.profiles).where(eq(schema.profiles.name, to))).toEqual([]);
 });
 
-test("an existing target name is a 409 template_exists and the target is untouched", async () => {
+test("an existing target name is a 409 on name and the target is untouched", async () => {
   source("src3");
   source("taken", { "AGENTS.md": "mine\n" });
   await idx.scan();
-  await expect(idx.copyFrom("src3", b("taken"), human)).rejects.toMatchObject({
+  await expect(idx.copyFrom(b("src3", "taken"), human)).rejects.toMatchObject({
     status: 409,
-    code: "template_exists",
+    extra: { fields: { name: expect.any(String) } },
   });
   expect(read("taken", "AGENTS.md").toString()).toBe("mine\n");
 });
@@ -150,9 +144,9 @@ test("an existing target name is a 409 template_exists and the target is untouch
 test("copying onto the source's own name is refused at once", async () => {
   source("same");
   await idx.scan();
-  await expect(idx.copyFrom("same", b("same"), human)).rejects.toMatchObject({
+  await expect(idx.copyFrom(b("same", "same"), human)).rejects.toMatchObject({
     status: 409,
-    code: "template_exists",
+    extra: { fields: { name: expect.any(String) } },
   });
 });
 
@@ -161,8 +155,8 @@ test("two crossed copies both return instead of deadlocking", async () => {
   source("cb");
   await idx.scan();
   const results = await Promise.allSettled([
-    idx.copyFrom("ca", b("cb"), human),
-    idx.copyFrom("cb", b("ca"), human),
+    idx.copyFrom(b("ca", "cb"), human),
+    idx.copyFrom(b("cb", "ca"), human),
   ]);
   expect(results.map((r) => r.status)).toEqual(["rejected", "rejected"]);
 });
@@ -170,24 +164,24 @@ test("two crossed copies both return instead of deadlocking", async () => {
 test("a source with errors is refused", async () => {
   source("broken", { "settings.json": "{ nope" });
   await idx.scan();
-  await expect(idx.copyFrom("broken", b("from-broken"), human)).rejects.toThrow(
-    "Template broken has errors; fix it first.",
+  await expect(idx.copyFrom(b("broken", "from-broken"), human)).rejects.toThrow(
+    "Profile broken has errors; fix it first.",
   );
   expect(existsSync(dirOf("from-broken"))).toBe(false);
 });
 
 test("an unknown source is a 404", async () => {
-  await expect(idx.copyFrom("ghost", b("from-ghost"), human)).rejects.toMatchObject({
+  await expect(idx.copyFrom(b("ghost", "from-ghost"), human)).rejects.toMatchObject({
     status: 404,
   });
 });
 
 test("an agent can't copy a local source", async () => {
   source("localsrc", {
-    "template.yaml": "name: localsrc\ndisplay_name: L\nruntime: local\n",
+    "profile.yaml": "description: L.\nruntime: local\n",
   });
   await idx.scan();
-  await expect(idx.copyFrom("localsrc", b("c-localsrc"), hr)).rejects.toThrow(
+  await expect(idx.copyFrom(b("localsrc", "c-localsrc"), hr)).rejects.toThrow(
     new OrgRefusedError(LOCAL_RUNTIME_REFUSAL),
   );
   expect(existsSync(dirOf("c-localsrc"))).toBe(false);
@@ -200,7 +194,27 @@ test("an agent copies a source holding hooks and gets no errors", async () => {
     }),
   });
   await idx.scan();
-  const { issues } = await idx.copyFrom("hooky", b("hooky-copy"), hr);
+  const { issues } = await idx.copyFrom(b("hooky", "hooky-copy"), hr);
   expect(issues.filter((i) => i.severity === "error")).toEqual([]);
   expect(read("hooky-copy", "settings.json").equals(read("hooky", "settings.json"))).toBe(true);
+});
+
+test("a copy named new is a 400 on name, and nothing is written", async () => {
+  source("src-new");
+  await idx.scan();
+  await expect(idx.copyFrom(b("src-new", "new"), human)).rejects.toMatchObject({
+    status: 400,
+    extra: { fields: { name: "That name is reserved." } },
+  });
+  expect(existsSync(dirOf("new"))).toBe(false);
+});
+
+test("Review Focus 1: a source without a description is refused", async () => {
+  source("nodesc-src", { "profile.yaml": "display_name: X\n" });
+  await idx.scan();
+  await expect(idx.copyFrom(b("nodesc-src", "from-nodesc"), human)).rejects.toMatchObject({
+    status: 409,
+    code: "profile_invalid",
+  });
+  expect(existsSync(dirOf("from-nodesc"))).toBe(false);
 });

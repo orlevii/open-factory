@@ -7,14 +7,14 @@ import {
   type AgentYaml,
   agentYamlSchema,
   type ConfigDoc,
+  type ProfileIssue,
   schemaIssueMessage,
   settingsEnvRefused,
-  type TemplateIssue,
 } from "@open-factory/shared";
 import { ApiError, FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
-import { avatarStat, readAvatar } from "../templates/avatar.ts";
-import { parseJson, parseYaml } from "../templates/parse.ts";
+import { avatarStat, readAvatar } from "../profiles/avatar.ts";
+import { parseJson, parseYaml } from "../profiles/parse.ts";
 import { resolveBundledSkills } from "../workspace/links.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
 import { agentConfigDir, agentDir } from "../workspace/paths.ts";
@@ -27,7 +27,7 @@ export type AgentConfigFiles = Record<
 
 export type ParsedConfig =
   | { yaml: AgentYaml; doc: ConfigDoc; persona: string | null }
-  | { issues: TemplateIssue[] };
+  | { issues: ProfileIssue[] };
 
 /** The agent's avatar, copied from its template at creation (spec §5.1). */
 const AVATAR_FILE = "avatar.svg";
@@ -209,12 +209,9 @@ export class AgentConfigStore {
    * typed yaml, the document and the persona.
    */
   parse(files: Record<AgentConfigFile, { content: string | null }>): ParsedConfig {
-    const issues: TemplateIssue[] = [];
-    const err = (
-      file: TemplateIssue["file"],
-      message: string,
-      extra: Partial<TemplateIssue> = {},
-    ) => issues.push({ severity: "error", file, message, ...extra });
+    const issues: ProfileIssue[] = [];
+    const err = (file: ProfileIssue["file"], message: string, extra: Partial<ProfileIssue> = {}) =>
+      issues.push({ severity: "error", file, message, ...extra });
 
     let yaml: AgentYaml | undefined;
     let yamlDoc: Record<string, unknown> = {};
@@ -284,7 +281,7 @@ export class AgentConfigStore {
     const out: { ref: string; yaml: AgentYaml | null }[] = [];
     for (const ref of names.sort()) {
       if (ref.startsWith(".")) continue;
-      const r = await this.parsed(ref).catch(() => ({ issues: [] as TemplateIssue[] }));
+      const r = await this.parsed(ref).catch(() => ({ issues: [] as ProfileIssue[] }));
       out.push({ ref, yaml: "yaml" in r ? r.yaml : null });
     }
     return out;

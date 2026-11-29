@@ -1,6 +1,7 @@
 /**
  * The form's fixed field ids (L4): `useFieldErrors` takes a static list, and every issue path maps to one of these.
- * Overlay and doc paths share one shape (`template.*`, `settings.*`, `mcp.mcpServers.*`), so one table serves both modes.
+ * Paths are into the config doc (`yaml.*` for agent.yaml, `settings.*`, `mcp.mcpServers.*`): the scope reads an issue's
+ * file and path into the same shape.
  */
 export const CONFIG_FIELDS = [
   "runtime",
@@ -12,22 +13,22 @@ export const CONFIG_FIELDS = [
   "skills",
   "env",
   "envSecrets",
-  "canSpawn",
+  "maySpawn",
   "mcp",
 ] as const;
 export type ConfigField = (typeof CONFIG_FIELDS)[number];
 
 export const FIELD_PATHS: Readonly<Record<ConfigField, readonly string[]>> = {
-  runtime: ["template", "runtime"],
-  image: ["template", "image"],
-  permissionMode: ["template", "permission_mode"],
-  model: ["template", "model"],
-  effort: ["template", "effort"],
-  warmWindow: ["template", "warm_window_minutes"],
-  skills: ["template", "skills"],
-  env: ["settings", "env"],
-  envSecrets: ["template", "secrets"],
-  canSpawn: ["template", "can_spawn"],
+  runtime: ["yaml", "runtime"],
+  image: ["yaml", "image"],
+  permissionMode: ["yaml", "permission_mode"],
+  model: ["yaml", "model"],
+  effort: ["yaml", "effort"],
+  warmWindow: ["yaml", "warm_window_minutes"],
+  skills: ["yaml", "skills"],
+  env: ["yaml", "env"],
+  envSecrets: ["yaml", "secrets"],
+  maySpawn: ["yaml", "may_spawn"],
   mcp: ["mcp", "mcpServers"],
 };
 

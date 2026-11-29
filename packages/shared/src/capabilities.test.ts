@@ -34,11 +34,21 @@ describe("resolveCapabilities", () => {
   });
 
   it("a literal beats a secret and the loser is the secret", () => {
-    const lit = kit("lit", { env: { GH_TOKEN: "x" } });
-    const [e] = resolveCapabilities([a, lit]).env;
+    const own = layer({ kind: "own" }, { env: { GH_TOKEN: "x" } });
+    const [e] = resolveCapabilities([a, own]).env;
     expect(e?.value).toEqual({ kind: "literal", value: "x" });
+    expect(e?.source).toEqual({ kind: "own" });
     expect(e?.overridden).toEqual([
       { source: { kind: "kit", name: "a" }, value: { kind: "secret", key: "key-a" } },
+    ]);
+  });
+
+  it("a value in the default layer can be overridden", () => {
+    const d = layer({ kind: "default" }, { env: { GH_TOKEN: "d" } });
+    const [e] = resolveCapabilities([d, a]).env;
+    expect(e?.value).toEqual({ kind: "secret", key: "key-a" });
+    expect(e?.overridden).toEqual([
+      { source: { kind: "default" }, value: { kind: "literal", value: "d" } },
     ]);
   });
 
@@ -106,12 +116,31 @@ describe("capabilityChanges", () => {
     ]);
     const out = capabilityChanges(before, after);
     expect(out).toEqual(["B", "m", "p", "s"]);
-    expect(JSON.stringify(out)).not.toContain("v");
+    expect(out).not.toContain("secret-v");
+    expect(out).not.toContain("other-v");
   });
 
   it("is empty when nothing changed, even if a loser changed", () => {
     const x = resolveCapabilities([kit("a", { env: { A: "1" } }), kit("b", { env: { A: "2" } })]);
     const y = resolveCapabilities([kit("c", { env: { A: "9" } }), kit("b", { env: { A: "2" } })]);
     expect(capabilityChanges(x, y)).toEqual([]);
+  });
+
+  it("ignores a source-only change: equal values, reordered", () => {
+    const a = kit("a", { env: { A: "1" }, secrets: { S: "k" } });
+    const b = kit("b", { env: { A: "1" }, secrets: { S: "k" } });
+    expect(capabilityChanges(resolveCapabilities([a, b]), resolveCapabilities([b, a]))).toEqual([]);
+  });
+
+  it("ignores a project duplicated across kits when reordered", () => {
+    const a = kit("a", { projects: ["p"] });
+    const b = kit("b", { projects: ["p"] });
+    expect(capabilityChanges(resolveCapabilities([a, b]), resolveCapabilities([b, a]))).toEqual([]);
+  });
+
+  it("adding a kit that merely duplicates an existing project changes nothing", () => {
+    const a = kit("a", { projects: ["p"] });
+    const b = kit("b", { projects: ["p"] });
+    expect(capabilityChanges(resolveCapabilities([a]), resolveCapabilities([a, b]))).toEqual([]);
   });
 });

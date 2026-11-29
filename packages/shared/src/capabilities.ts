@@ -32,14 +32,14 @@ type Defined<V> = { key: string; value: V };
 
 /** The one merge rule: per key, the last layer that defines it wins; nothing is removed. */
 function merge<V>(layers: Layer[], defs: (l: Layer) => Defined<V>[]): Entry<V>[] {
-  const byKey = new Map<string, { layer: number; value: V }[]>();
+  const byKey = new Map<string, { layer: number; source: LayerSource; value: V }[]>();
   layers.forEach((l, layer) => {
     // A layer defines a key once; if a caller repeats one, the later definition replaces the earlier.
     const own = new Map<string, V>();
     for (const d of defs(l)) own.set(d.key, d.value);
     for (const [key, value] of own) {
       const list = byKey.get(key) ?? [];
-      list.push({ layer, value });
+      list.push({ layer, source: l.source, value });
       byKey.set(key, list);
     }
   });
@@ -47,12 +47,11 @@ function merge<V>(layers: Layer[], defs: (l: Layer) => Defined<V>[]): Entry<V>[]
   for (const [key, list] of byKey) {
     const win = list[list.length - 1];
     if (!win) continue;
-    const src = (i: number) => (layers[i] as Layer).source;
     out.push({
       key,
       value: win.value,
-      source: src(win.layer),
-      overridden: list.slice(0, -1).map((o) => ({ source: src(o.layer), value: o.value })),
+      source: win.source,
+      overridden: list.slice(0, -1).map((o) => ({ source: o.source, value: o.value })),
       layer: win.layer,
     });
   }
@@ -88,8 +87,6 @@ export function resolveCapabilities(layers: Layer[]): Capabilities {
   };
 }
 
-const same = (a: LayerSource, b: LayerSource) => canonicalJson(a) === canonicalJson(b);
-
 function changed<V>(before: Entry<V>[], after: Entry<V>[], id: (v: V) => string): string[] {
   const b = new Map(before.map((e) => [e.key, e]));
   const a = new Map(after.map((e) => [e.key, e]));
@@ -97,12 +94,15 @@ function changed<V>(before: Entry<V>[], after: Entry<V>[], id: (v: V) => string)
   for (const key of new Set([...b.keys(), ...a.keys()])) {
     const x = b.get(key);
     const y = a.get(key);
-    if (!x || !y || id(x.value) !== id(y.value) || !same(x.source, y.source)) out.push(key);
+    if (!x || !y || id(x.value) !== id(y.value)) out.push(key);
   }
   return out;
 }
 
-/** Sorted key NAMES (never values) whose effective value or winner changed, added or removed. */
+/**
+ * Sorted key NAMES (never values) whose effective value changed, or that were added or removed.
+ * A change of winning source alone (same effective value) is not a change.
+ */
 export function capabilityChanges(before: Capabilities, after: Capabilities): string[] {
   const names = new Set([
     ...changed(before.env, after.env, canonicalJson),

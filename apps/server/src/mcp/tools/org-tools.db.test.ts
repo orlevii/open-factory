@@ -31,6 +31,11 @@ const ORG_TOOLS = [
   "create_profile",
   "write_profile_file",
   "delete_profile",
+  "list_kits",
+  "get_kit",
+  "create_kit",
+  "write_kit_file",
+  "delete_kit",
   "list_library",
   "list_org_resources",
 ];
@@ -143,6 +148,7 @@ test("a handler reached with a revoked caller row refuses with the sentence", as
     agents: t.app.agents,
     config: t.app.configs,
     profiles: t.app.profiles,
+    kits: t.app.kits,
     library: t.app.library,
     credentials: t.app.credentials,
     secrets: t.app.secrets,
@@ -522,7 +528,10 @@ test("list_org_resources has names only, marks the default credential, and no ho
   for (const a of await agentRecords(t.db))
     if (Object.values((await t.app.configs.getConfigAndSecrets(a.ref)).secrets).includes("gh-key"))
       agentUsers++;
-  const usedBy = (await t.app.profiles.usingSecret("gh-key")).length + agentUsers;
+  const usedBy =
+    (await t.app.secrets.usedBy("gh-key")).kits.length +
+    (await t.app.profiles.usingSecret("gh-key")).length +
+    agentUsers;
   expect(usedBy).toBeGreaterThan(1);
   expect(r.json).toEqual({
     credentials: [{ name: "work", kind: "oauth_token", default: true }],

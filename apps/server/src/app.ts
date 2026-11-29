@@ -709,6 +709,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
         agents,
         config: configs,
         profiles,
+        kits,
         library,
         credentials,
         secrets: app.secrets,

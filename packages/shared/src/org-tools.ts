@@ -2,6 +2,7 @@ import { z } from "zod";
 import { AGENT_CONFIG_FILES } from "./agent-config.ts";
 import { MAX_BODY_BYTES } from "./agents.ts";
 import { CONFIG_LIMITS } from "./config-base.ts";
+import { KIT_FILES } from "./kits.ts";
 import { createProfileBodySchema, profileFileSchema } from "./profiles.ts";
 
 /**
@@ -150,3 +151,35 @@ export const writeProfileFileToolSchema = z
       .describe("The hash get_profile gave you; null only for a file that doesn't exist yet"),
   })
   .superRefine(agentsMdFits);
+
+export const getKitToolSchema = z.object({ name: ref.describe("The kit's name") });
+
+/** Refused for `default` and while any agent (archived ones too) or profile carries the kit; there is no rename. */
+export const deleteKitToolSchema = z.strictObject({ name: ref.describe("The kit's name") });
+
+/** A new kit.yaml with the identity given, or a copy of a kit (`from`) with its mcp.json and skills (spec §5). */
+export const createKitToolSchema = z.strictObject({
+  name: ref.describe("The new kit's name; it can't be changed later"),
+  display_name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(80)
+    .optional()
+    .describe("The kit's display name (default: its name)"),
+  // Loose like the create body: the kit's own copy (one line, under 200 characters) comes from the service.
+  description: z.string().max(400).optional().describe("One line on what the kit gives an agent"),
+  from: ref
+    .optional()
+    .describe("A kit to copy its kit.yaml, mcp.json and skills from (default: an empty kit)"),
+});
+
+export const writeKitFileToolSchema = z.strictObject({
+  name: ref.describe("The kit's name"),
+  file: z.enum(KIT_FILES).describe("Which of the two files"),
+  content: z.string().max(CONFIG_LIMITS.bytes).describe("The whole new content of the file"),
+  base_hash: z
+    .string()
+    .nullable()
+    .describe("The hash get_kit gave you; null only for a file that doesn't exist yet"),
+});

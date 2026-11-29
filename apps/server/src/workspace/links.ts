@@ -1,6 +1,7 @@
 import { lstat, readdir, readlink, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { NAME_PATTERN } from "@open-factory/shared";
+import { canon } from "../library/forbidden.ts";
 import { type LibraryIndex, skillProblem } from "../library/library-index.ts";
 import { SafeFs, UnsafePathError, WorkspaceError } from "./safe-fs.ts";
 
@@ -41,25 +42,32 @@ export async function resolveSkills(
   return out;
 }
 
-/** The template's own `skills/` folders (spec §6.4). Each entry must be a real folder and `skills/`
- *  must be one too; a link is a template error and nothing here ever follows it. `realDir` is
- *  `realpath(<template>/skills)/<name>`: the template folder itself may be a link (Docker mounts only
- *  real paths), but nothing inside it may be. Hidden entries are ignored, like template validation. */
-export async function resolveTemplateSkills(
-  templateDir: string,
+/** A link (or a non-folder) in the agent's `config/` (spec §5.1, Review Focus 4): fixed in Configure. */
+const notAFolder = (rel: string) => {
+  const diagnosis = `${rel} must be a folder, not a link.`;
+  return new WorkspaceError(`${diagnosis} Fix it in Configure.`, "config", diagnosis);
+};
+
+/** The agent's bundled skills, `agents/<ref>/config/skills/<name>` (spec §10.3). `config/`, `skills/` and each entry
+ *  must be real folders (`lstat`): a link anywhere in `config/` is refused, never followed. `realDir` is
+ *  `realpath(<config>/skills)/<name>`, the exact path `checkMounts` allows. A missing `config/` or `skills/` holds
+ *  none. Hidden entries are ignored, like template validation. */
+export async function resolveBundledSkills(
+  configDir: string,
 ): Promise<{ name: string; realDir: string }[]> {
-  const root = path.join(templateDir, "skills");
+  const cfg = await lstat(configDir).catch(() => undefined);
+  if (!cfg) return [];
+  if (!cfg.isDirectory()) throw notAFolder("config");
+  const root = path.join(configDir, "skills");
   const top = await lstat(root).catch(() => undefined);
   if (!top) return [];
-  if (!top.isDirectory())
-    throw new WorkspaceError("skills/ must be a folder, not a link.", "template");
+  if (!top.isDirectory()) throw notAFolder("config/skills");
   const realRoot = await realpath(root);
   const out: { name: string; realDir: string }[] = [];
   for (const name of (await readdir(root)).sort()) {
     if (name.startsWith(".")) continue;
     const st = await lstat(path.join(root, name));
-    if (!st.isDirectory())
-      throw new WorkspaceError(`skills/${name} must be a folder, not a link.`, "template");
+    if (!st.isDirectory()) throw notAFolder(`config/skills/${name}`);
     out.push({ name, realDir: path.join(realRoot, name) });
   }
   return out;
@@ -115,30 +123,23 @@ async function syncLinks(
   }
 }
 
-/** Links the Library skills and the template's own skills into `.claude/skills/` (spec §6.4). One sync covers every
- *  prefix (`prefixes` from `LibraryIndex.linkPrefixes`, plus the template's `skills/`), so a removed skill's link goes
+/** Links the Library skills and the agent's bundled skills into `.claude/skills/` (spec §6.4, §10.3). One sync covers
+ *  every prefix (`prefixes` from `LibraryIndex.linkPrefixes`, plus `<config>/skills`), so a removed skill's link goes
  *  while the agent's own real folders stay. Links point at the real folder. */
 export async function linkSkills(
   workdir: string,
   library: { name: string; dir: string }[],
-  template: { templateDir: string; skills: { name: string; realDir: string }[] },
+  bundled: { configDir: string; skills: { name: string; realDir: string }[] },
   opts: { checkOnly?: boolean; prefixes: string[] },
 ): Promise<void> {
   const parentRel = path.join(".claude", "skills");
   const parent = path.join(workdir, parentRel);
-  // One link per name: a template skill would silently replace the Library skill the config lists.
+  // One link per name: a bundled skill would silently replace the Library skill the config lists.
   const libraryNames = new Set(library.map((s) => s.name));
-  const clash = template.skills.find((s) => libraryNames.has(s.name));
+  const clash = bundled.skills.find((s) => libraryNames.has(s.name));
   if (clash) {
-    const diagnosis = `Skill ${clash.name} is both a Library skill and a template skill.`;
-    throw new WorkspaceError(`${diagnosis} Fix it in Configuration.`, "config", diagnosis);
-  }
-  let realTemplate: string;
-  try {
-    realTemplate = await realpath(template.templateDir);
-  } catch {
-    // Gone since the config was resolved (spec §6.1's message, not a raw ENOENT).
-    throw new WorkspaceError(`Template ${path.basename(template.templateDir)} no longer exists.`);
+    const diagnosis = `Skill ${clash.name} is both a Library skill and a bundled skill.`;
+    throw new WorkspaceError(`${diagnosis} Fix it in Configure.`, "config", diagnosis);
   }
   await syncLinks(
     workdir,
@@ -149,15 +150,15 @@ export async function linkSkills(
         target: s.dir,
         notLinkMessage: `${path.join(parent, s.name)} isn't a link to the skill; move it away.`,
       })),
-      ...template.skills.map((s) => ({
+      ...bundled.skills.map((s) => ({
         name: s.name,
         target: s.realDir,
-        notLinkMessage: `${path.join(parent, s.name)} isn't a link to the template skill; move it away.`,
+        notLinkMessage: `${path.join(parent, s.name)} isn't a link to the bundled skill; move it away.`,
       })),
     ],
     {
       ...(opts.checkOnly ? { checkOnly: true } : {}),
-      onlyUnder: [...opts.prefixes, path.join(realTemplate, "skills")],
+      onlyUnder: [...opts.prefixes, path.join(await canon(bundled.configDir), "skills")],
     },
   );
 }

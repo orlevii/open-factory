@@ -201,7 +201,7 @@ test("a runtime that resolves to local through the factory default meets the gat
 });
 
 test("a create that fails after config/ was written removes the agent's folder", async () => {
-  vi.spyOn(h.workspace, "materialize").mockRejectedValueOnce(new Error("disk full"));
+  vi.spyOn(h.workspace, "seedWorkspace").mockRejectedValueOnce(new Error("disk full"));
   const before = readdirSync(path.join(h.home, "agents")).sort();
   await expect(h.svc.create(body("half-built"), human)).rejects.toThrow("disk full");
   expect(readdirSync(path.join(h.home, "agents")).sort()).toEqual(before);

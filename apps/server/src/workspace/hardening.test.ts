@@ -15,9 +15,10 @@ import path from "node:path";
 import { createFakeClaude, type FakeClaude } from "@open-factory/harness/testing";
 import { templateYamlSchema } from "@open-factory/shared";
 import { beforeEach, expect, test } from "vitest";
+import type { AgentRunConfig } from "../agents/config-resolver.ts";
 import { hostOnlyLibrary, writeHostSkill } from "../test/library.ts";
 import { KeyedMutex } from "./lock.ts";
-import { MountRefusedError } from "./mounts.ts";
+import { checkMounts, MountRefusedError } from "./mounts.ts";
 import { UnsafePathError } from "./safe-fs.ts";
 import { Workspace } from "./workspace.ts";
 
@@ -28,7 +29,8 @@ let hostDir: string;
 let secretFile: string;
 let workdir: string;
 let ws: Workspace;
-let tpl: Parameters<Workspace["materialize"]>[1];
+let tpl: Parameters<Workspace["seedWorkspace"]>[1];
+let configDir: string;
 let prep: Parameters<Workspace["prepare"]>[0];
 let _fake: FakeClaude;
 
@@ -42,10 +44,13 @@ beforeEach(async () => {
   writeHostSkill(claude, "grilling");
   const repo = tmp("repo-");
   const tdir = path.join(home, "templates/lead");
-  mkdirSync(path.join(tdir, "skills/local"), { recursive: true });
+  mkdirSync(tdir, { recursive: true });
   writeFileSync(path.join(tdir, "AGENTS.md"), "# Lead\n");
-  writeFileSync(path.join(tdir, "skills/local/SKILL.md"), "s");
-  const config = templateYamlSchema.parse({
+  configDir = path.join(home, "agents/p3dh8vcn/config");
+  mkdirSync(path.join(configDir, "skills/local"), { recursive: true });
+  writeFileSync(path.join(configDir, "AGENTS.md"), "# Lead\n");
+  writeFileSync(path.join(configDir, "skills/local/SKILL.md"), "s");
+  const tplConfig = templateYamlSchema.parse({
     name: "lead",
     display_name: "Lead",
     runtime: "local",
@@ -61,18 +66,36 @@ beforeEach(async () => {
     cliBundle,
     lock: new KeyedMutex(),
   });
-  tpl = { dir: tdir, config, tplSettings: {}, tplMcp: { mcpServers: {} } };
+  tpl = { dir: tdir, config: tplConfig, tplSettings: {}, tplMcp: { mcpServers: {} } };
+  const config = {
+    runtime: "local",
+    permissionMode: "auto",
+    projects: ["app"],
+    maySpawn: [],
+    skills: ["grilling"],
+    env: {},
+    secrets: [],
+    image: "img",
+    warmWindowMinutes: 5,
+    credential: "c",
+  } as AgentRunConfig;
   prep = {
     ref: "p3dh8vcn",
     handle: "lead",
     self: { ref: "p3dh8vcn", handle: "lead" },
     displayName: "Lead",
     description: "d",
-    template: "lead",
     effective: {
-      doc: { template: {}, settings: {}, mcp: { mcpServers: {} } },
+      doc: { yaml: {}, settings: {}, mcp: { mcpServers: {} } },
       config,
-      templateSkills: [],
+      sources: {
+        model: "factory",
+        effort: "factory",
+        image: "factory",
+        warmWindowMinutes: "factory",
+        credential: "factory",
+      },
+      persona: "# Lead\n",
       library: { skills: {} },
     },
     manager: { kind: "human" as const, ref: "k7x2m9qd", handle: "or", name: "Or" },
@@ -89,7 +112,7 @@ beforeEach(async () => {
     descriptionWrittenBy: null,
     memberUpdateSeconds: 30,
   };
-  await ws.materialize("p3dh8vcn", tpl, { ...prep, config });
+  await ws.seedWorkspace("p3dh8vcn", tpl, { ...prep, config: tplConfig });
   workdir = ws.workdir("p3dh8vcn");
 });
 
@@ -205,12 +228,33 @@ test("a granted project that contains FACTORY_HOME fails the Docker start", asyn
   );
 });
 
-test("a Docker start mounts each template skill read-only at its real path, and refuses a swapped-in link", async () => {
+test("a Docker start mounts each bundled skill read-only at its real path, and refuses a swapped-in link", async () => {
   asDocker();
-  const real = realpathSync(path.join(home, "templates/lead/skills/local"));
+  const real = path.join(configDir, "skills/local");
   const { mounts } = await prepareAgent();
   expect(mounts).toContainEqual({ source: real, target: real, readOnly: true });
   await rm(real, { recursive: true });
   await symlink(hostDir, real);
-  await expect(prepareAgent()).rejects.toThrow("skills/local must be a folder, not a link.");
+  await expect(prepareAgent()).rejects.toThrow("config/skills/local must be a folder, not a link.");
+});
+
+// Review Focus 4 and spec §10.3: config/ is never mounted, however a mount names it.
+test("a mount of config/ or the persona, even via a granted link, fails the Docker start", async () => {
+  asDocker();
+  const { mountCheck } = await prepareAgent();
+  if (!mountCheck) throw new Error("no mount check");
+  for (const src of [configDir, path.join(configDir, "AGENTS.md")]) {
+    const link = path.join(tmp("glink-"), "app");
+    await symlink(src, link);
+    await expect(
+      checkMounts([{ source: link, target: link, readOnly: false }], {
+        ...mountCheck,
+        grantedPaths: [link],
+      }),
+    ).rejects.toThrow(MountRefusedError);
+  }
+  prep = { ...prep, grants: [{ name: "app", hostPath: configDir }] };
+  await expect(prepareAgent()).rejects.toThrow(
+    `Mount ${configDir} isn't allowed: it is this agent's configuration.`,
+  );
 });

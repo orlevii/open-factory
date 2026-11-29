@@ -172,12 +172,11 @@ async function setup(
     handle: handle,
     displayName: "Dock",
     description: "",
-    template: "dock",
     config,
     manager: { kind: "human" as const, ref: "k7x2m9qd", handle: "or", name: "Or" },
     grants: [],
   };
-  await workspace.materialize(
+  await workspace.seedWorkspace(
     ref,
     { dir: tdir, config, tplSettings: {}, tplMcp: { mcpServers: {} } },
     input,

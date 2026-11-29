@@ -17,11 +17,11 @@ import {
   type OrgHuman,
 } from "./claude-md.ts";
 import { templateTargets, writeTargets } from "./files.ts";
-import { linkProjects, linkSkills, resolveSkills, resolveTemplateSkills } from "./links.ts";
+import { linkProjects, linkSkills, resolveBundledSkills, resolveSkills } from "./links.ts";
 import type { KeyedMutex } from "./lock.ts";
 import { buildMcpJson } from "./mcp.ts";
 import { buildMounts, checkMounts, dockerSocketPaths, type MountCheckContext } from "./mounts.ts";
-import { agentStateDir, agentWorkdir, claudeConfigDir } from "./paths.ts";
+import { agentConfigDir, agentStateDir, agentWorkdir, claudeConfigDir } from "./paths.ts";
 import { SafeFs } from "./safe-fs.ts";
 import { buildSettings } from "./settings.ts";
 
@@ -34,8 +34,7 @@ export interface PrepareInput {
   self: Mentioned;
   displayName: string;
   description: string;
-  template: string;
-  /** The merged template and overlay this start runs with (spec §6.3). */
+  /** What this start runs with: the agent's files over the factory defaults, and its persona (spec §7). */
   effective: Effective;
   manager: ManagerRef;
   grants: { name: string; hostPath: string }[];
@@ -63,8 +62,8 @@ export interface PrepareInput {
   memberUpdateSeconds: number;
 }
 
-/** What `materialize` checks: the prepare input minus what only a start knows. */
-export type MaterializeCheck = Omit<
+/** What `seedWorkspace` checks: the prepare input minus what only a start knows, plus the template's config. */
+export type SeedCheck = Omit<
   PrepareInput,
   | "ref"
   | "effective"
@@ -119,11 +118,12 @@ export class Workspace {
   }
 
   /**
-   * Claims the workspace (non-recursive mkdir; EEXIST → FieldError("handle", …, "folder_exists")), copies the
-   * template's `files/` into it, creates an empty `AGENTS.md` (the agent's own notes: its persona is
-   * `config/AGENTS.md`, spec §8.4) and checks the skill and project links a start will make.
+   * Claims `agents/<ref>/workspace` (non-recursive mkdir; EEXIST → FieldError("handle", …, "folder_exists")), copies
+   * the template's `files/` into it, creates an empty `AGENTS.md` (the agent's own notes: its persona is
+   * `config/AGENTS.md`, spec §8.4) and checks the skill and project links a start will make. Runs after the config
+   * store wrote `config/`, so the bundled skills are checked where a start takes them from.
    */
-  async materialize(ref: string, tpl: TemplateSource, check: MaterializeCheck): Promise<void> {
+  async seedWorkspace(ref: string, tpl: TemplateSource, check: SeedCheck): Promise<void> {
     const workdir = this.workdir(ref);
     await mkdir(path.dirname(workdir), { recursive: true });
     try {
@@ -146,17 +146,17 @@ export class Workspace {
     await safe.writeFile("AGENTS.md", "");
     await safe.mkdirp(path.relative(workdir, configDir));
     const skills = await resolveSkills(this.d.library, check.config.skills, tpl.config.skills);
-    const tplSkills = tpl.config.localSkills ? await resolveTemplateSkills(tpl.dir) : [];
+    const agentConfig = agentConfigDir(this.d.factoryHome, ref);
     await linkSkills(
       workdir,
       skills,
-      { templateDir: tpl.dir, skills: tplSkills },
+      { configDir: agentConfig, skills: await resolveBundledSkills(agentConfig) },
       { checkOnly: true, prefixes: await this.d.library.linkPrefixes() },
     );
     await linkProjects(workdir, check.grants, { checkOnly: true });
   }
 
-  /** Removes a folder this process created (only call after a successful materialize claim).
+  /** Removes a workspace this process created (only call after a successful seedWorkspace claim).
    *  Never follows a link the folder holds (or a link in its place). */
   async discard(ref: string): Promise<void> {
     await new SafeFs(this.workdir(ref)).removeAll();
@@ -185,7 +185,7 @@ export class Workspace {
 
   /**
    * Lock contract: no Workspace method takes a lock itself except `deleteWorkspace`. Callers must hold
-   * `lock.run(ref, …)` around materialize, reset-persona and prepare (createPrepareStart does so for prepare).
+   * `lock.run(ref, …)` around seedWorkspace and prepare (createPrepareStart does so for prepare).
    */
   async prepare(i: PrepareInput): Promise<{
     workdir: string;
@@ -200,18 +200,19 @@ export class Workspace {
     const safe = new SafeFs(workdir);
     const { config, doc } = i.effective;
     // Spec 7.3 step 3, in this order: link the skills, then check and scrub the agent's own folders.
-    const skills = await resolveSkills(this.d.library, config.skills, i.effective.templateSkills);
-    const templateDir = path.join(this.d.factoryHome, "templates", i.template);
-    const tplSkills = config.localSkills ? await resolveTemplateSkills(templateDir) : [];
+    // Every listed skill is the agent's own config now: a missing one is fixed in Configure.
+    const skills = await resolveSkills(this.d.library, config.skills);
+    const agentConfig = agentConfigDir(this.d.factoryHome, i.ref);
+    const bundled = await resolveBundledSkills(agentConfig);
     await linkSkills(
       workdir,
       skills,
-      { templateDir, skills: tplSkills },
+      { configDir: agentConfig, skills: bundled },
       { prefixes: await this.d.library.linkPrefixes() },
     );
     await scrubAgentFolders(workdir);
     await checkProjectSettings(workdir);
-    await checkAgentFrontmatter(workdir, new Set([...skills, ...tplSkills].map((s) => s.name)));
+    await checkAgentFrontmatter(workdir, new Set([...skills, ...bundled].map((s) => s.name)));
     await linkProjects(workdir, i.grants);
     const grantedPaths = i.grants.map((g) => g.hostPath);
     const settings = buildSettings({
@@ -234,7 +235,7 @@ export class Workspace {
         self: i.self,
         displayName: i.displayName,
         description: i.description,
-        template: i.template,
+        persona: i.effective.persona,
         manager: i.manager,
         workdir,
         projects: i.grants,
@@ -251,12 +252,13 @@ export class Workspace {
         memberUpdateSeconds: i.memberUpdateSeconds,
       }),
     );
-    // Spec §11.4: mounts come only from factory-owned inputs (the template folder and the overlay in the database).
+    // Spec §11.4, §10.3: mounts come only from factory-owned inputs (the agent's config/ and the Library), and only
+    // workspace/ is writable: config/ itself is never mounted.
     const mountInputs = {
       workdir,
       grantedPaths,
       skillPaths: skills.map((s) => s.dir),
-      templateSkillPaths: tplSkills.map((s) => s.realDir),
+      bundledSkillPaths: bundled.map((s) => s.realDir),
       cliBundle: this.d.cliBundle,
     };
     const mounts = buildMounts(mountInputs);
@@ -267,7 +269,7 @@ export class Workspace {
       const home = os.homedir();
       const mountCheck: MountCheckContext = {
         ...mountInputs,
-        templateDir,
+        configDir: agentConfig,
         factoryHome: this.d.factoryHome,
         home,
         dockerSockets: dockerSocketPaths(this.serverEnv, home),

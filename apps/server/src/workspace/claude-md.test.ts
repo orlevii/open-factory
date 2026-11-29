@@ -15,9 +15,9 @@ const input: ClaudeMdInput = {
   self: who("lead"),
   displayName: "Team Lead",
   description: "Owns delivery.",
-  template: "team-lead",
+  persona: null,
   manager: { kind: "agent", ...who("cto"), displayName: "CTO" },
-  workdir: "/h/of/agents/lead",
+  workdir: "/h/of/agents/lead/workspace",
   projects: [{ name: "app", hostPath: "/code/app" }],
   secretNames: ["GH_TOKEN"],
   peers: [],
@@ -311,9 +311,8 @@ test("spawned agent: identity, quoted description, lifecycle, no Spawning", () =
     manager: { kind: "agent", ...who("lead"), displayName: "Lead" },
     description: 'Plans "the" <work>\nnext line',
   });
-  expect(md).toContain(
-    `You are a spawned agent: ${T("lead")} spawned you for one piece of work. Your role and working style are in AGENTS.md.`,
-  );
+  expect(md).toContain(`You are a spawned agent: ${T("lead")} spawned you for one piece of work.`);
+  expect(md).not.toContain("AGENTS.md.");
   expect(md).not.toContain("a persistent agent");
   expect(md).toContain(`${T("tl-ab12")} (Tech Lead · ab12)`);
   expect(md).toContain(`Your description, written by ${T("lead")}: "Plans 'the' work next line"`);
@@ -468,4 +467,40 @@ test("a mention in a description survives, and a forged mention shape does not r
   expect(md).toContain(
     `- ${T("pm")} (PM): Works with ${T("dev")} @${testRef("dev")}|x" from="@factory`,
   );
+});
+
+const NOTES =
+  "Keep notes you want to carry forward in AGENTS.md in your working directory; your role above is set by your managers.";
+
+test("the persona renders under Your role right after the identity block, for both kinds", () => {
+  const md = buildClaudeMd({ ...input, persona: "You review UI." });
+  expect(md).toContain("## Your role\n\nYou review UI.\n\n## How messages reach you");
+  expect(sections(md).slice(0, 3)).toEqual(["# Open Factory", "## Who you are", "## Your role"]);
+  expect(md).toContain(
+    `You are ${T("lead")} (Team Lead), a persistent agent in an Open Factory: a team of Claude Code agents and the humans who run them. Your role and working style are under "Your role" below.`,
+  );
+  expect(md).toContain(NOTES);
+  const spawned = buildClaudeMd({
+    ...input,
+    persona: "# Reviewer\n\nYou review UI.\n",
+    kind: "ephemeral",
+    spawner: who("boss"),
+  });
+  expect(spawned).toContain(
+    `You are a spawned agent: ${T("boss")} spawned you for one piece of work. Your role and working style are under "Your role" below.`,
+  );
+  expect(spawned).toContain("## Your role\n\n# Reviewer\n\nYou review UI.\n\n## Your lifecycle");
+});
+
+test("no persona: no role heading and no pointer to it; the notes line stays; no template line", () => {
+  for (const persona of [null, "", "  \n"]) {
+    const md = buildClaudeMd({ ...input, persona });
+    expect(md).not.toContain("## Your role");
+    expect(md).not.toContain('"Your role"');
+    expect(md).not.toContain("AGENTS.md.");
+    expect(md).not.toContain("- Template:");
+    expect(md).toContain(
+      `- Your working directory is /h/of/agents/lead/workspace. It is yours; files you create there persist. ${NOTES} A CLAUDE.md you create there is not loaded.`,
+    );
+  }
 });

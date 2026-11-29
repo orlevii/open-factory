@@ -138,14 +138,13 @@ async function seedStartFixture() {
     lock,
   });
   const grants = [{ name: "app", hostPath: repo }];
-  await workspace.materialize(
+  await workspace.seedWorkspace(
     testRef(agent.id),
     { dir: tdir, config, tplSettings: {}, tplMcp: { mcpServers: {} } },
     {
       handle: handle,
       displayName: "Lead",
       description: "",
-      template: "lead",
       config,
       manager: { kind: "human" as const, ref: "k7x2m9qd", handle: "or", name: "Or" },
       grants,
@@ -534,7 +533,7 @@ async function seedChild(over: Record<string, unknown> = {}): Promise<AgentRecor
     .returning();
   if (!row) throw new Error("seed failed");
   await t.db.insert(schema.agentProjectGrants).values({ agentId: row.id, projectId: "p1" });
-  await workspace.materialize(
+  await workspace.seedWorkspace(
     testRef(row.id),
     {
       dir: tdir,
@@ -546,7 +545,6 @@ async function seedChild(over: Record<string, unknown> = {}): Promise<AgentRecor
       handle: handle,
       displayName: "Dev · ab",
       description: "Builds the thing.",
-      template: "dev",
       config,
       manager: { kind: "agent", ref: "k7x2m9qd", handle: agent.handle, displayName: "Lead" },
       grants: [{ name: "app", hostPath: repo }],

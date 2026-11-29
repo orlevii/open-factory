@@ -45,7 +45,7 @@ import { readAvatar } from "../templates/avatar.ts";
 import type { TemplateIndex } from "../templates/template-index.ts";
 import { WorkspaceError } from "../workspace/links.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
-import type { MaterializeCheck, Workspace } from "../workspace/workspace.ts";
+import type { SeedCheck, Workspace } from "../workspace/workspace.ts";
 import type { RuntimeLog } from "./agent-runtime.ts";
 import { configRefs } from "./config-service.ts";
 import type { AgentConfigStore } from "./config-store.ts";
@@ -717,11 +717,10 @@ export class AgentService {
         : undefined;
     const avatar = (await readAvatar(tpl.dir, this.d.templates.dir))?.body;
 
-    const prep: MaterializeCheck = {
+    const prep: SeedCheck = {
       handle: b.handle,
       displayName: b.displayName,
       description: b.description,
-      template: b.template,
       config: tpl.config,
       manager:
         manager.kind === "agent"
@@ -755,7 +754,7 @@ export class AgentService {
           ) as Partial<Record<AgentConfigFile, string>>;
           await configs.create(principal.ref, written, skillsFrom, avatar);
           made.config = true;
-          await workspace.materialize(principal.ref, tpl, prep);
+          await workspace.seedWorkspace(principal.ref, tpl, prep);
         });
         made.stage = "rows";
         await this.assertUserEnabled(tx, manager);

@@ -14,15 +14,15 @@ export function buildMounts(i: {
   grantedPaths: string[];
   /** Real paths of every registered skill folder, mounted read-only. */
   skillPaths: string[];
-  /** Real paths of the template's own skill folders (`resolveTemplateSkills`), mounted read-only. */
-  templateSkillPaths: string[];
+  /** Real paths of the agent's bundled skill folders (`resolveBundledSkills`), mounted read-only. */
+  bundledSkillPaths: string[];
   cliBundle: string;
 }): Mount[] {
   const all: Mount[] = [
     { source: i.workdir, target: i.workdir, readOnly: false },
     ...i.grantedPaths.map((p) => ({ source: p, target: p, readOnly: false })),
     ...i.skillPaths.map((p) => ({ source: p, target: p, readOnly: true })),
-    ...i.templateSkillPaths.map((p) => ({ source: p, target: p, readOnly: true })),
+    ...i.bundledSkillPaths.map((p) => ({ source: p, target: p, readOnly: true })),
     { source: i.cliBundle, target: CLI_BUNDLE_TARGET, readOnly: true },
   ];
   const seen = new Set<string>();
@@ -55,27 +55,34 @@ export interface MountCheckContext {
   workdir: string;
   grantedPaths: string[];
   skillPaths: string[];
-  templateSkillPaths: string[];
-  /** `<FACTORY_HOME>/templates/<template>`: the only place a template skill may come from. */
-  templateDir: string;
+  bundledSkillPaths: string[];
+  /** `<FACTORY_HOME>/agents/<ref>/config`: never mounted; only its exact `skills/<name>` folders may be (spec §10.3). */
+  configDir: string;
   cliBundle: string;
   factoryHome: string;
   home: string;
   dockerSockets: string[];
 }
 
-/** Spec §6.4: the template-skill exemption, by exact location. A declared path counts only when
- *  `skills/` and the entry are real folders (`lstat`, so a link fails) and the path equals
- *  `realpath(<template>/skills)/<name>` with `realpath(<template>/skills)` equal to
- *  `realpath(<template>)/skills`. Anything else is not allowed, as it was not before. */
-async function validTemplateSkills(templateDir: string, declared: string[]): Promise<string[]> {
-  const skills = path.join(templateDir, "skills");
+/** Spec §10.3: the bundled-skill exemption, by exact location. A declared path counts only when `config/`, `skills/`
+ *  and the entry are real folders (`lstat`, so a link fails), `realpath(config)` is exactly
+ *  `realpath(FACTORY_HOME)/agents/<ref>/config` (no link on the way down either) and the path equals
+ *  `realpath(config)/skills/<name>`. Anything else is not allowed. */
+async function validBundledSkills(
+  factoryHome: string,
+  configDir: string,
+  declared: string[],
+): Promise<string[]> {
   const isDir = async (p: string) => (await lstat(p).catch(() => undefined))?.isDirectory();
-  if (!declared.length || !(await isDir(skills))) return [];
+  const skills = path.join(configDir, "skills");
+  if (!declared.length || !(await isDir(configDir)) || !(await isDir(skills))) return [];
+  const ref = path.basename(path.dirname(configDir));
   let realSkills: string;
   try {
-    realSkills = await realpath(skills);
-    if (realSkills !== path.join(await realpath(templateDir), "skills")) return [];
+    const realConfig = await realpath(configDir);
+    if (realConfig !== path.join(factoryHome, "agents", ref, "config")) return [];
+    realSkills = path.join(realConfig, "skills");
+    if ((await realpath(skills)) !== realSkills) return [];
   } catch {
     return [];
   }
@@ -113,11 +120,12 @@ async function isGithubSkill(factoryHome: string, real: string): Promise<boolean
 }
 
 /**
- * Spec §11.4 (defence in depth): `realpath`s each source and refuses `/`, the host home,
+ * Spec §11.4 and §10.3 (defence in depth): `realpath`s each source and refuses `/`, the host home,
  * FACTORY_HOME, FACTORY_HOME/state, a Docker socket, or an ancestor of any of them; anything under
- * FACTORY_HOME except this agent's workdir and (read-only) a real template skill
- * folder at exactly `<templates>/<template>/skills/<name>` or (read-only) a GitHub skill checkout at
- * exactly `<FH>/state/library/github/<id>/<sha>[/<name>]`; and anything that isn't exactly one
+ * FACTORY_HOME/state (except a GitHub skill checkout, read-only, at exactly
+ * `<FH>/state/library/github/<id>/<sha>[/<name>]`) or FACTORY_HOME/templates; this agent's `config/`
+ * and anything in it except (read-only) a real bundled skill folder at exactly `<config>/skills/<name>`;
+ * anything else under FACTORY_HOME except this agent's workdir; and anything that isn't exactly one
  * of the allowed kinds with the expected read-only flag and target.
  *
  * Returns the checked mounts with each source replaced by its realpath (and parity targets by the
@@ -139,16 +147,17 @@ export async function checkMounts(mounts: Mount[], ctx: MountCheckContext): Prom
   const workdir = await canon(ctx.workdir);
   const kind = async (paths: string[], readOnly: boolean, parity = true) =>
     (await Promise.all(paths.map(canon))).map((p) => ({ path: p, readOnly, parity }));
-  const templateSkills = await validTemplateSkills(ctx.templateDir, ctx.templateSkillPaths);
-  // Where a template skill may never be, however it got here: the factory state, the agents' workdirs,
-  // and anything that contains them (their ancestors, FACTORY_HOME and the home among them).
-  const stateDir = await canon(path.join(ctx.factoryHome, "state"));
-  const agentsDir = await canon(path.join(ctx.factoryHome, "agents"));
+  const bundledSkills = await validBundledSkills(factoryHome, ctx.configDir, ctx.bundledSkillPaths);
+  // Forbidden roots (spec §10.3), both spellings like `forbiddenSet`: a linked config/ makes its target count too.
+  const rootsOf = async (p: string) => [...new Set([path.resolve(p), await canon(p)])];
+  const stateRoots = await rootsOf(path.join(ctx.factoryHome, "state"));
+  const templateRoots = await rootsOf(path.join(ctx.factoryHome, "templates"));
+  const configRoots = await rootsOf(ctx.configDir);
   const allowed = [
     ...(await kind([ctx.workdir], false)),
     ...(await kind(ctx.grantedPaths, false)),
     ...(await kind(ctx.skillPaths, true)),
-    ...(await kind(templateSkills, true)),
+    ...(await kind(bundledSkills, true)),
     ...(await kind([ctx.cliBundle], true, false)),
   ];
 
@@ -173,11 +182,15 @@ export async function checkMounts(mounts: Mount[], ctx: MountCheckContext): Prom
       if (real === f.path) throw refuse(`it is ${f.name}`);
       if (isUnder(f.path, real)) throw refuse(`it contains ${f.name}`);
     }
-    if (m.readOnly && templateSkills.includes(real)) {
-      for (const f of [stateDir, agentsDir, workdir])
-        if (real === f || isUnder(real, f) || isUnder(f, real))
-          throw refuse("it is inside the factory state or an agent's workdir");
-    } else if (isUnder(real, factoryHome) && real !== workdir && !isGithub)
+    if (!isGithub && stateRoots.some((r) => isUnder(real, r)))
+      throw refuse("it is inside the factory state directory");
+    if (templateRoots.some((r) => real === r || isUnder(real, r)))
+      throw refuse("it is inside FACTORY_HOME/templates");
+    const bundled = m.readOnly && bundledSkills.includes(real);
+    if (configRoots.includes(real)) throw refuse("it is this agent's configuration");
+    if (!bundled && configRoots.some((r) => isUnder(real, r)))
+      throw refuse("it is inside this agent's configuration");
+    if (!bundled && isUnder(real, factoryHome) && real !== workdir && !isGithub)
       throw refuse(NOT_ALLOWED_IN_FACTORY_HOME);
     const kinds = allowed.filter((a) => a.path === real);
     if (!kinds.length) throw refuse("it isn't one of the agent's allowed mounts");

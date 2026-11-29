@@ -79,7 +79,8 @@ export interface ClaudeMdInput {
   self: Mentioned;
   displayName: string;
   description: string;
-  template: string;
+  /** The persona (`config/AGENTS.md`, spec §8.4), rendered under "Your role"; null (or blank) when there is none. */
+  persona: string | null;
   manager: ManagerRef;
   workdir: string;
   projects: { name: string; hostPath: string }[];
@@ -251,14 +252,25 @@ function tasksSection(): string[] {
   ];
 }
 
+/** Spec §8.4: the persona as written by the agent's managers, under its own heading right after the identity block. */
+function roleSection(persona: string | null): string[] {
+  return persona ? ["## Your role", "", persona, ""] : [];
+}
+
+/** Spec §8.4 (exact copy): where the agent keeps its own notes, as opposed to its role. */
+const NOTES_LINE =
+  "Keep notes you want to carry forward in AGENTS.md in your working directory; your role above is set by your managers.";
+
 export function buildClaudeMd(i: ClaudeMdInput): string {
   const spawner = i.kind === "ephemeral" ? i.spawner : null;
+  const persona = i.persona?.trim() ? i.persona.trimEnd() : null;
+  const role = persona ? ' Your role and working style are under "Your role" below.' : "";
   const lines = [
     "# Open Factory",
     "",
     spawner
-      ? `You are a spawned agent: ${mention(spawner)} spawned you for one piece of work. Your role and working style are in AGENTS.md.`
-      : `You are ${mention(i.self)} (${inline(i.displayName)}), a persistent agent in an Open Factory: a team of Claude Code agents and the humans who run them. Your role and working style are in AGENTS.md.`,
+      ? `You are a spawned agent: ${mention(spawner)} spawned you for one piece of work.${role}`
+      : `You are ${mention(i.self)} (${inline(i.displayName)}), a persistent agent in an Open Factory: a team of Claude Code agents and the humans who run them.${role}`,
     "",
     "## Who you are",
     ...(spawner
@@ -274,8 +286,8 @@ export function buildClaudeMd(i: ClaudeMdInput): string {
     i.manager.kind === "agent"
       ? `- Manager: ${mention(i.manager)} (${inline(i.manager.displayName)})`
       : `- Manager: ${mention(i.manager)} (${inline(i.manager.name)}, a human)`,
-    `- Template: ${i.template}`,
     "",
+    ...roleSection(persona),
     ...(spawner ? lifecycleSection(spawner) : []),
     "## How messages reach you",
     "Every message arrives in an envelope, for example:",
@@ -303,7 +315,7 @@ export function buildClaudeMd(i: ClaudeMdInput): string {
     ...(i.kind === "persistent" && i.reports.length ? restartingReportsSection() : []),
     ...(i.manageOrg ? managingOrgSection() : []),
     "## Your workspace",
-    `- Your working directory is ${i.workdir}. It is yours; files you create there persist. Keep notes you want to carry forward in AGENTS.md: a CLAUDE.md you create in the working directory is not loaded.`,
+    `- Your working directory is ${i.workdir}. It is yours; files you create there persist. ${NOTES_LINE} A CLAUDE.md you create there is not loaded.`,
     ...(i.projects.length
       ? [
           "- Granted projects (read and write):",

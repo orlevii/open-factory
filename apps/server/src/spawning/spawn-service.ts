@@ -210,11 +210,10 @@ export class SpawnService {
       const spawner = await principalById(this.d.db, caller.id);
       if (!spawner) throw new Error(`No principal ${caller.id}`);
       await workspace.lock.run(ref, () =>
-        workspace.materialize(ref, tpl, {
+        workspace.seedWorkspace(ref, tpl, {
           handle,
           displayName: displayName(tpl, handle, template),
           description,
-          template,
           config: tpl.config,
           manager: {
             kind: "agent",

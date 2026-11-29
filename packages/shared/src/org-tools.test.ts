@@ -69,9 +69,10 @@ test("create_agent: only handle and reports_to are required; kits and profile ar
   expect(createAgentToolSchema.safeParse({ handle: "dev-1" }).success).toBe(false);
 });
 
-test("create_agent: has no way to set manage_org, a config or a runtime", () => {
+test("create_agent: has no way to set manage_org or a config, and accepts only the docker runtime", () => {
   for (const extra of [{ manage_org: true }, { config: {} }, { runtime: "local" }])
     expect(createAgentToolSchema.safeParse({ ...create, ...extra }).success).toBe(false);
+  expect(createAgentToolSchema.safeParse({ ...create, runtime: "docker" }).success).toBe(true);
 });
 
 test("write_agent_file: one of the four config files, the whole content and the base hash it was read at", () => {

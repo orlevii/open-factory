@@ -1,9 +1,10 @@
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { schema } from "@open-factory/db";
-import { type Actor, LOCAL_RUNTIME_REFUSAL } from "@open-factory/shared";
+import { type Actor, kitLocalRefusal, LOCAL_RUNTIME_REFUSAL } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
+import { parse } from "yaml";
 import { agentRecords } from "../principals/principal-store.ts";
 import { seedTestUser, testRef } from "../test/principals.ts";
 import { FACTORY_DEFAULT_LOCAL_REFUSAL } from "./agent-service.ts";
@@ -405,4 +406,74 @@ test("a manager in the agent's own subtree is refused with the cycle copy", asyn
   await expect(
     updateIdentity(h.svc, await refOf("cyc-top"), { reportsTo: "cyc-sub" }, human),
   ).rejects.toMatchObject({ extra: { fields: { reportsTo: "Can't report to its own report." } } });
+});
+
+// ---------- Kits at create: the local-kit refusal (Or §18a item 3) and an explicit empty list ----------
+
+const writeKit = (name: string) => {
+  const dir = path.join(h.home, "kits", name);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, "kit.yaml"), "description: A kit.\n");
+};
+const kitsOf = async (handle: string) =>
+  (
+    parse(readFileSync(path.join(h.configDir(await refOf(handle)), "agent.yaml"), "utf8")) as {
+      kits?: string[];
+    }
+  ).kits;
+
+test("an agent's create_agent can't add a kit a local-runtime profile carries: Configure's refusal, nothing written", async () => {
+  writeKit("lockit");
+  writeKit("freekit");
+  tpl("lockit-local", "local", "kits: [lockit]\n");
+  tpl("lockit-docker", "docker", "kits: [lockit]\n");
+  await h.profiles.scan();
+  const before = agentFolders();
+  // From a profile, and with no profile: the body's kit is the agent's addition.
+  for (const b of [
+    { ...body("lk-1"), kits: ["lockit"] },
+    { handle: "lk-2", reportsTo: "or", credential: "work", kits: ["freekit", "lockit"] },
+  ]) {
+    await expect(h.svc.create(b, hr)).rejects.toMatchObject({
+      code: "config_invalid",
+      extra: {
+        issues: [
+          expect.objectContaining({
+            file: "agent.yaml",
+            path: `kits.${b.kits.indexOf("lockit")}`,
+            message: kitLocalRefusal("lockit"),
+          }),
+        ],
+      },
+    });
+  }
+  expect(await rowOf("lk-1")).toBeUndefined();
+  expect(await rowOf("lk-2")).toBeUndefined();
+  expect(agentFolders()).toEqual(before);
+  // A human may name it.
+  await h.svc.create({ ...body("lk-h"), kits: ["lockit"] }, human);
+  expect(await kitsOf("lk-h")).toEqual(["lockit"]);
+  // A profile's own kits are a human's: copied, and naming them again adds nothing.
+  await h.svc.create(body("lk-p", "lockit-docker"), hr);
+  expect(await kitsOf("lk-p")).toEqual(["lockit"]);
+  await h.svc.create({ ...body("lk-p2", "lockit-docker"), kits: ["lockit"] }, hr);
+  expect(await kitsOf("lk-p2")).toEqual(["lockit"]);
+  // No profile and a kit no local-runtime agent or profile carries: allowed.
+  await h.svc.create(
+    { handle: "lk-free", reportsTo: "or", credential: "work", kits: ["freekit"] },
+    hr,
+  );
+  expect(await kitsOf("lk-free")).toEqual(["freekit"]);
+});
+
+test("an explicit empty kits list gives an agent no kits though its profile lists some; omitted copies the profile's", async () => {
+  writeKit("lockit");
+  tpl("kitted", "docker", "kits: [lockit]\n");
+  await h.profiles.scan();
+  await h.svc.create({ ...body("nk-1", "kitted"), kits: [] }, human);
+  expect((await kitsOf("nk-1")) ?? []).toEqual([]);
+  await h.svc.create({ ...body("nk-2", "kitted"), kits: [] }, hr);
+  expect((await kitsOf("nk-2")) ?? []).toEqual([]);
+  await h.svc.create(body("nk-3", "kitted"), human);
+  expect(await kitsOf("nk-3")).toEqual(["lockit"]);
 });

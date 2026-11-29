@@ -11,6 +11,7 @@ import {
   type CreateAgentBody,
   handleSchema,
   type IdentityChanges,
+  kitLocalRefusal,
   LOCAL_RUNTIME_REFUSAL,
   type ProfileIssue,
   type ReportsTo,
@@ -117,6 +118,9 @@ const configInvalid = (issues: ProfileIssue[]) =>
  * agent actor is then judged by the policy on what it changed from that copy (`createLocked`).
  */
 const PROFILE_AUTHOR: Actor = { kind: "human", ref: "", handle: "" };
+
+const strs = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 
 /** A materialize failure as the API's: the profile's folders didn't pass the workspace checks. */
 function materializeFailure(err: unknown, actor: Actor): unknown {
@@ -614,7 +618,9 @@ export class AgentService {
       ? (await resolveField(db, b.description, actor.kind, "description", warnings)).text
       : undefined;
     // Spec §8.1: no profile is a blank agent; nothing below reads one then.
-    const profile = b.profile ? await this.d.profiles.loadValid(b.profile) : null;
+    const profile = b.profile
+      ? { name: b.profile, ...(await this.d.profiles.loadValid(b.profile)) }
+      : null;
     // Spec §5.2, §8.1: the body's description, else the profile's (a human wrote it); the body's display name, else the
     // handle (a profile's display name labels the profile, not each agent made from it).
     const description = given ?? profile?.config.description ?? "";
@@ -648,10 +654,9 @@ export class AgentService {
     const manager = await this.resolveManager(b.reportsTo);
 
     // Spec §8.1: the profile is copied into the new agent's `config/`, plus the body's projects, credential, may_spawn.
-    const copy =
-      profile && b.profile
-        ? await readProfileCopy(profile, b.profile, this.d.profiles.dir)
-        : NO_PROFILE_COPY;
+    const copy = profile
+      ? await readProfileCopy(profile, profile.name, this.d.profiles.dir)
+      : NO_PROFILE_COPY;
     const { profileYaml, persona } = copy;
     const files = copyFiles(
       copy,
@@ -679,10 +684,8 @@ export class AgentService {
       actor: PROFILE_AUTHOR,
       refs: await configRefs(db, this.d.kits),
       local: false,
-      // The profile's kits are a human's; a kit the body names is an agent's addition when an agent creates (the
-      // same rule as adding one in Configure: Or §18a item 3).
-      localKits:
-        actor.kind === "agent" ? await this.d.kits.locallyCarried(b.kits ?? []) : new Set(),
+      // Read only for an agent actor: an agent's create is judged on its additions below.
+      localKits: new Set(),
       localRuntimeAllowed: this.d.localRuntimeAllowed(),
     });
     if (actor.kind === "agent") {
@@ -709,6 +712,20 @@ export class AgentService {
           },
         }),
       );
+      // Nor a kit a local-runtime agent or profile carries (Or §18a item 3, as in Configure): the profile's kits are a
+      // human's, so only a kit the body adds beyond them counts. The schema passed, so each entry is a kit name.
+      const kits = strs(parsed.doc.yaml.kits);
+      const had = new Set(strs(was.kits));
+      const local = await this.d.kits.locallyCarried(kits.filter((k) => !had.has(k)));
+      kits.forEach((k, n) => {
+        if (local.has(k))
+          issues.push({
+            severity: "error",
+            file: "agent.yaml",
+            path: `kits.${n}`,
+            message: kitLocalRefusal(k),
+          });
+      });
     }
     if (issues.length) throw configInvalid(issues);
     const prep: SeedCheck = {

@@ -22,6 +22,7 @@ import {
   type ConfigHashes,
   canonicalJson,
   isReservedProfileName,
+  type KitYaml,
   type Layer,
   LOCAL_RUNTIME_REFUSAL,
   MSG,
@@ -154,7 +155,10 @@ export class ProfileIndex {
   private readonly library: Pick<LibraryIndex, "resolveSkill">;
   private readonly policy: Pick<PolicyInputs, "runtimeOf">;
   private readonly configs: Pick<AgentConfigStore, "maySpawns" | "read">;
-  private readonly kits: Pick<KitIndex, "validNames" | "locallyCarried" | "layerOf">;
+  private readonly kits: Pick<
+    KitIndex,
+    "validNames" | "locallyCarried" | "indexed" | "bundledSkillsOf"
+  >;
   private readonly log: Pick<FastifyBaseLogger, "error"> | undefined;
   /**
    * One parse-upsert (and one row delete) at a time per profile, so the row always matches the last parse. Every
@@ -174,7 +178,7 @@ export class ProfileIndex {
     /** The agents' config files: who may spawn a profile (delete, `spawnableBy`) and Save as profile's source. */
     configs: Pick<AgentConfigStore, "maySpawns" | "read">;
     /** The kits a `kits:` entry may name, and the local-runtime rule for an agent adding one (Or §18a item 3). */
-    kits: Pick<KitIndex, "validNames" | "locallyCarried" | "layerOf">;
+    kits: Pick<KitIndex, "validNames" | "locallyCarried" | "indexed" | "bundledSkillsOf">;
     log?: Pick<FastifyBaseLogger, "error">;
   }) {
     this.db = d.db;
@@ -223,10 +227,11 @@ export class ProfileIndex {
   }
 
   /**
-   * What `spawn_agent` tells a spawner about each profile it may spawn, in `names` order: a DB read of the indexed
-   * config only. A profile that is missing or invalid is left out: it can't be spawned. A repeated name (a hand-edited
-   * `may_spawn`) is listed once, at its first place. `skills` is the sorted union of the Library skills it lists and the
-   * ones it bundles.
+   * What `spawn_agent` tells a spawner about each profile it may spawn, in `names` order (every MCP tools/list reads
+   * it): the indexed profile rows, and its kits read lock-free (`KitIndex.indexed` rows and `bundledSkillsOf`, never a
+   * kit's lock or a re-index). A profile that is missing or invalid is left out: it can't be spawned. A repeated name
+   * (a hand-edited `may_spawn`) is listed once, at its first place. `skills` is the sorted union of the Library skills
+   * it and its kits list and the ones they bundle.
    */
   async spawnable(
     maySpawn: string[],
@@ -244,18 +249,41 @@ export class ProfileIndex {
     const configs = new Map<string, ProfileIndexed>();
     for (const r of rows) if (r.valid && r.config) configs.set(r.name, r.config);
     const out: { name: string; description: string; skills: string[]; kits: string[] }[] = [];
+    const kitRows = [...configs.values()].some((c) => c.kits.length)
+      ? new Map(
+          (await this.kits.indexed()).flatMap((k) =>
+            k.valid ? [[k.name, k.config] as const] : [],
+          ),
+        )
+      : new Map<string, KitYaml>();
     for (const name of names) {
       const c = configs.get(name);
       if (!c) continue;
       // Kits in order, then the profile's own layer; `default` is left out (every agent has it). A kit that is
-      // missing or invalid since the scan adds no skills: the profile stays listed (spec §6).
+      // missing or invalid in the index, or whose folder can't be read, adds no skills: the profile stays listed
+      // (spec §6), and one kit never fails the spawner's tool list.
       const layers: Layer[] = [];
       for (const k of c.kits) {
+        const kit = kitRows.get(k);
+        if (!kit) continue;
+        let bundled: string[];
         try {
-          layers.push(await this.kits.layerOf(k));
+          bundled = await this.kits.bundledSkillsOf(k);
         } catch (err) {
-          if (!(err instanceof ApiError)) throw err;
+          this.log?.error({ err, kit: k }, "reading a kit's bundled skills failed");
+          continue;
         }
+        layers.push({
+          source: { kind: "kit", name: k },
+          env: {},
+          secrets: {},
+          mcpServers: {},
+          skills: [
+            ...(kit.skills ?? []).map((s) => ({ name: s, kind: "library" as const })),
+            ...bundled.map((s) => ({ name: s, kind: "bundled" as const })),
+          ],
+          projects: [],
+        });
       }
       layers.push({
         source: { kind: "own" },

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@open-factory/db";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, expect, test } from "vitest";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { ApiError } from "../errors.ts";
 import { human, makeProfileHarness, type ProfileHarness } from "./testing/profile-harness.ts";
 
@@ -339,6 +339,41 @@ test("loadValid: a missing profile is profile_missing; a valid one gives its par
   expect(v.config.effort).toBe("high");
   expect(v.config.bundledSkills).toEqual([]);
   expect(v.doc.yaml).toEqual({ description: "LV.", effort: "high" });
+});
+
+test("spawnable reads the kits lock-free (no layerOf), and a kit that can't be read adds no skills", async () => {
+  mkdirSync(path.join(home, "kits", "readerr"), { recursive: true });
+  writeFileSync(path.join(home, "kits", "readerr", "kit.yaml"), "description: R.\nskills: [tdd]\n");
+  mkdirSync(path.join(home, "kits", "readerr", "skills", "mine"), { recursive: true });
+  writeFileSync(
+    path.join(home, "kits", "readerr", "skills", "mine", "SKILL.md"),
+    "---\nname: mine\ndescription: x\n---\n",
+  );
+  h.write("sp-readerr", {
+    "profile.yaml": "description: R.\nkits: [readerr]\nskills: [release]\n",
+  });
+  await idx.scan();
+  const layerOf = vi.spyOn(h.kits, "layerOf");
+  const bundled = vi
+    .spyOn(h.kits, "bundledSkillsOf")
+    .mockRejectedValue(Object.assign(new Error("EACCES"), { code: "EACCES" }));
+  try {
+    expect(await idx.spawnable(["sp-readerr"])).toEqual([
+      { name: "sp-readerr", description: "R.", skills: ["release"], kits: ["readerr"] },
+    ]);
+    bundled.mockRestore();
+    expect(await idx.spawnable(["sp-readerr"])).toEqual([
+      {
+        name: "sp-readerr",
+        description: "R.",
+        skills: ["mine", "release", "tdd"],
+        kits: ["readerr"],
+      },
+    ]);
+    expect(layerOf).not.toHaveBeenCalled();
+  } finally {
+    vi.restoreAllMocks();
+  }
 });
 
 test("spawnable: a kit's skills join the profile's; the default kit's skill isn't listed; a missing kit adds none", async () => {

@@ -25,6 +25,8 @@ export type CreateDraft = {
   projects: string[];
   description?: string;
   manageOrg: boolean;
+  /** The picked profile's own kits, in order, once its detail landed: the body sends `kits` only when they differ. */
+  profileKits?: string[];
   filledBy: {
     /** The profile's name when it filled the description. */
     description?: string;
@@ -32,6 +34,8 @@ export type CreateDraft = {
     runtime?: string;
     /** The kits the profile added, per item. */
     kits?: string[];
+    /** The profile's name when it named `local` and the factory disallows it: the body says docker explicitly. */
+    localRefused?: string;
   };
 };
 
@@ -43,13 +47,13 @@ export function setDescription(d: CreateDraft, description: string | undefined):
 
 /** The user picks a runtime: it is theirs now. */
 export function setRuntime(d: CreateDraft, runtime: CreateDraft["runtime"]): CreateDraft {
-  const { runtime: _, ...filledBy } = d.filledBy;
+  const { runtime: _, localRefused: __, ...filledBy } = d.filledBy;
   return { ...d, runtime, filledBy };
 }
 
 /**
- * The user changes the kits. `filledBy.kits` stays as the profile set it: the body compares against it to tell
- * whether the profile's kits were changed, and a clear removes only the items the user didn't keep apart.
+ * The user changes the kits. `filledBy.kits` stays as the profile set it, so a clear removes only the items the
+ * profile added; the body compares against `profileKits` to tell whether the profile's kits were changed.
  */
 export function setKits(d: CreateDraft, kits: string[]): CreateDraft {
   return { ...d, kits };
@@ -68,7 +72,14 @@ export function pickProfile(
   const filledKits = d.filledBy.kits ?? [];
   const kept = d.kits.filter((k) => !filledKits.includes(k));
   const added = (p?.kits ?? []).filter((k) => !kept.includes(k));
-  const next: CreateDraft = { ...d, profile: p?.name, kits: [...kept, ...added], filledBy: {} };
+  const { profileKits: _, ...rest } = d;
+  const next: CreateDraft = {
+    ...rest,
+    profile: p?.name,
+    kits: [...kept, ...added],
+    ...(p ? { profileKits: [...p.kits] } : {}),
+    filledBy: {},
+  };
   if (added.length > 0) next.filledBy.kits = added;
 
   const describedByProfile = d.filledBy.description !== undefined;
@@ -78,9 +89,11 @@ export function pickProfile(
   }
   const runtimeByProfile = d.filledBy.runtime !== undefined;
   if (d.runtime === undefined || runtimeByProfile) {
-    const r = p?.runtime === "local" && !opts.allowLocal ? undefined : p?.runtime;
+    const refused = p?.runtime === "local" && !opts.allowLocal;
+    const r = refused ? undefined : p?.runtime;
     next.runtime = r;
     if (r && p) next.filledBy.runtime = p.name;
+    if (refused && p) next.filledBy.localRefused = p.name;
   }
   return next;
 }
@@ -128,22 +141,40 @@ export function moreSummary(
   ].join(" · ");
 }
 
-/** The create body, leaving out every field still at its default or filled by the profile (the server applies it). */
+const sameList = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((x, i) => x === b[i]);
+
+/**
+ * The create body, leaving out every field still at its default or filled by the profile (the server applies it).
+ * With a profile picked, the server reads an omitted field as "the profile's", so what differs from it is sent:
+ * `kits` whenever the list isn't the profile's own (`[]` for none), and `runtime: "docker"` when the profile named
+ * local and the factory disallows it (else the server would honour the profile's local).
+ */
 export function toCreateBody(d: CreateDraft): CreateAgentBody {
   const name = d.displayName?.trim();
+  // Limitation: the body can't say "no description" over a profile's (an omitted or empty one is the profile's), so a
+  // description the user emptied falls back to the profile's. Any other edit is the user's text and is sent.
   const description = d.filledBy.description === undefined ? d.description?.trim() : undefined;
-  const filled = d.filledBy.kits ?? [];
-  const kitsAsProfileSet =
-    d.kits.length === filled.length && d.kits.every((k) => filled.includes(k));
+  const runtime =
+    d.runtime && d.filledBy.runtime === undefined
+      ? d.runtime
+      : d.filledBy.localRefused !== undefined
+        ? "docker"
+        : undefined;
+  const kitsDiffer = d.profile
+    ? d.profileKits
+      ? !sameList(d.kits, d.profileKits)
+      : d.kits.length > 0
+    : d.kits.length > 0;
   return {
     handle: d.handle,
     reportsTo: d.managerRef,
     ...(d.profile ? { profile: d.profile } : {}),
     ...(name ? { displayName: name } : {}),
     ...(description ? { description } : {}),
-    ...(d.runtime && d.filledBy.runtime === undefined ? { runtime: d.runtime } : {}),
+    ...(runtime ? { runtime } : {}),
     ...(d.credential ? { credential: d.credential } : {}),
-    ...(d.kits.length > 0 && !kitsAsProfileSet ? { kits: d.kits } : {}),
+    ...(kitsDiffer ? { kits: d.kits } : {}),
     ...(d.maySpawn.length > 0 ? { maySpawn: d.maySpawn } : {}),
     ...(d.projects.length > 0 ? { projects: d.projects } : {}),
     ...(d.manageOrg ? { manageOrg: true } : {}),

@@ -225,7 +225,7 @@ test("with no profile picked the help says None: a blank agent", async () => {
   expect(screen.getByRole("combobox", { name: "From profile" })).toHaveTextContent("None");
 });
 
-test("picking a profile adds its kits to the summary and fills the description, the body carries only the profile", async () => {
+test("picking a profile adds its kits to the summary and fills the description, the body carries only the profile (and docker over its disallowed local)", async () => {
   const { api } = await open({
     details: {
       lead: profileDetail(
@@ -242,7 +242,13 @@ test("picking a profile adds its kits to the summary and fills the description, 
   expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue("Leads the team");
   await userEvent.click(create());
   await waitFor(() => expect(posts(api)).toHaveLength(1));
-  expect(posts(api)[0]?.body).toEqual({ handle: "dev", reportsTo: me, profile: "lead" });
+  // The fixture profile names local, which this factory disallows: the summary says Docker, so the body does too.
+  expect(posts(api)[0]?.body).toEqual({
+    handle: "dev",
+    reportsTo: me,
+    profile: "lead",
+    runtime: "docker",
+  });
 });
 
 test("a profile picked, then cleared: what it filled goes, what was typed stays (Review Focus 1)", async () => {

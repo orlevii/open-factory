@@ -11,7 +11,6 @@ import {
   isStrictEnvDisplayName,
   type KitFile,
   type KitYaml,
-  kitLocalRefusal,
   kitYamlSchema,
   MSG,
   type ProfileIssue,
@@ -182,15 +181,12 @@ export type KitValidation = {
   refs: KitRefs;
   /** A missing secret key: refused at a write, a warning at a scan (PR 3's rule). */
   mode: SecretCheck;
-  /** The kit's name (for the local-runtime copy) and whether a local-runtime agent or profile carries it. */
-  name: string;
-  local: boolean;
 };
 
 /**
  * The one kit validator (spec §10.2), for every actor and every path, in order: the schema; `settings.json`/`AGENTS.md`
  * and links; in-layer duplicates; env tier 1, then tier 2 for agents; secret keys and projects; for agent actors the
- * rule-1 allow-list over the kit keys and the local-runtime rule. Messages never carry a value from a file: an env name
+ * rule-1 allow-list over the kit keys (the local-runtime rule is `KitIndex`'s, before any write). Messages never carry a value from a file: an env name
  * only when it is plain (`isStrictEnvDisplayName`), a secret key never.
  */
 export async function validateKit(i: KitValidation): Promise<{
@@ -286,7 +282,6 @@ export async function validateKit(i: KitValidation): Promise<{
       after: doc(i.after.doc),
     }))
       issues.push(plainNames(p));
-    if (i.local) issues.push(err("kit.yaml", kitLocalRefusal(i.name)));
   }
   return { issues, config };
 }

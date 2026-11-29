@@ -192,8 +192,6 @@ export class KitIndex {
       actor: null,
       refs,
       mode: "scan",
-      name,
-      local: false,
     });
     return { dir, read, v, valid: !!v.config && !v.issues.some((i) => i.severity === "error") };
   }
@@ -288,12 +286,30 @@ export class KitIndex {
     return [...read.bundledSkills].sort();
   }
 
-  /** Or §18a item 3: whether a local-runtime agent (archived included) or local profile carries the kit. */
+  /**
+   * Or §18a item 3: whether a local-runtime agent (archived included) or local profile carries the kit. Fails closed:
+   * an agent whose agent.yaml doesn't parse, or a profile with no indexed config, may carry any kit on any runtime, so
+   * it counts as a local carrier of every kit (as every agent does for `default`). `carriedBy` (the in-use list) still
+   * lists only real carriers.
+   */
   async carriedLocally(name: string): Promise<boolean> {
-    const c = await this.carriedBy(name);
-    return (
-      c.agents.some((a) => touchesLocalRuntime({ agentRuntime: a.runtime })) ||
-      c.profiles.some((p) => touchesLocalRuntime({ profileRuntime: p.runtime }))
+    const all = name === DEFAULT_KIT;
+    const agents = await this.readModel.agents();
+    if (
+      agents.some((a) =>
+        a.yaml
+          ? (all || a.yaml.kits.includes(name)) &&
+            touchesLocalRuntime({ agentRuntime: a.yaml.runtime ?? "local" })
+          : true,
+      )
+    )
+      return true;
+    const rows = await this.db.select({ config: schema.profiles.config }).from(schema.profiles);
+    return rows.some((r) =>
+      r.config
+        ? (all || r.config.kits.includes(name)) &&
+          touchesLocalRuntime({ profileRuntime: this.policy.runtimeOf(r.config.runtime) })
+        : true,
     );
   }
 
@@ -535,7 +551,7 @@ export class KitIndex {
     }
     await this.refuseLocal(name, actor);
     const overrides: KitOverrides = Object.fromEntries(entries.map(([f, c]) => [f, c.content]));
-    await this.refuseCaused(dir, name, actor, overrides);
+    await this.refuseCaused(dir, actor, overrides);
     // Every temp file first, then the renames: a failed temp write leaves the kit as it was.
     const temps: [string, string][] = [];
     try {
@@ -557,12 +573,12 @@ export class KitIndex {
   }
 
   /** Throws the errors a change causes: the kit validated now and with `overrides`, both in write mode. Reads only. */
-  private async refuseCaused(dir: string, name: string, actor: Actor, overrides: KitOverrides) {
+  private async refuseCaused(dir: string, actor: Actor, overrides: KitOverrides) {
     const refs = await this.refs();
     const was = await readKit(dir);
     const now = await readKit(dir, overrides);
     const before = was.parseIssues.length ? null : was.doc;
-    const base = { refs, mode: "write" as const, name, local: false };
+    const base = { refs, mode: "write" as const };
     const had = new Set(
       (await validateKit({ ...base, before, after: was, actor })).issues.map(issueKey),
     );
@@ -641,8 +657,6 @@ export class KitIndex {
           actor,
           refs: await this.refs(),
           mode: "write",
-          name: b.name,
-          local: false,
         });
         const errors = v.issues.filter((i) => i.severity === "error");
         if (errors.length) throw invalidConfig(dedupe(errors));

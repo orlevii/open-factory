@@ -73,6 +73,46 @@ test("an agent can't write, create or delete a kit carried by an archived local 
   await h.idx.create({ name: "ghost" }, human);
 });
 
+test("an agent whose agent.yaml doesn't parse counts as a local carrier of every kit for an agent's write (fail closed); it is no carrier in the in-use list", async () => {
+  h.write("github");
+  await h.idx.scan();
+  await h.agentWith({ handle: "broken", yaml: "runtime: [x" });
+  await expect(
+    h.idx.writeFile(
+      "github",
+      "kit.yaml",
+      "description: x\n",
+      h.hashOf("github", "kit.yaml"),
+      agent,
+    ),
+  ).rejects.toMatchObject({ status: 403, message: LOCAL("github") });
+  expect((await h.idx.carriedBy("github")).agents).toEqual([]);
+  await h.idx.writeFile(
+    "github",
+    "kit.yaml",
+    "description: x\n",
+    h.hashOf("github", "kit.yaml"),
+    human,
+  );
+  expect(h.read("github", "kit.yaml")).toBe("description: x\n");
+});
+
+test("a profile whose config doesn't parse counts as a local carrier of every kit for an agent's write", async () => {
+  h.write("github");
+  await h.idx.scan();
+  await h.profile("broken", "runtime: [x");
+  await expect(
+    h.idx.writeFile(
+      "github",
+      "kit.yaml",
+      "description: x\n",
+      h.hashOf("github", "kit.yaml"),
+      agent,
+    ),
+  ).rejects.toMatchObject({ status: 403, message: LOCAL("github") });
+  expect((await h.idx.carriedBy("github")).profiles).toEqual([]);
+});
+
 test("a stale baseHash is a 409 and the file is untouched", async () => {
   h.write("stale");
   await h.idx.scan();

@@ -201,13 +201,14 @@ export function useAgentFormState({
   if (config && config !== landed) setLanded(config);
   const templatePrefill = config ?? landed;
   const activeAgents = useQuery(agentsListQueryOptions("exclude"));
-  const credentialsQuery = useQuery(credentialsQueryOptions);
+  // New agent only: Edit is identity (name, description, manager), so it reads neither credentials nor projects.
+  const credentialsQuery = useQuery({ ...credentialsQueryOptions, enabled: create });
   const credentials: CredentialSummary[] | undefined = credentialsQuery.data;
   // New agent: an unpicked credential is the factory default (spec §13.1); with none, the only credential.
   const factory = useQuery({ ...factorySettingsQueryOptions, enabled: create }).data;
   const factoryCredential = create ? factory?.defaultCredential : undefined;
   const localAllowed = create && factory?.allowLocalRuntime === true;
-  const projectList = useQuery(projectsQueryOptions);
+  const projectList = useQuery({ ...projectsQueryOptions, enabled: create });
   const secrets = useQuery({ ...secretsQueryOptions, enabled: create });
   const me = useQuery(sessionQueryOptions).data?.user.ref;
   const handleTaken = useHandleTaken(agent?.ref);
@@ -322,7 +323,7 @@ export function useAgentFormState({
         return v.reportsTo === "" ? FORM_MSG.chooseManager : undefined;
       case "credential":
         return create && v.credential === "" && !factoryCredential
-          ? FORM_MSG.noCredential
+          ? FORM_MSG.pickCredential
           : undefined;
       default:
         return undefined;
@@ -403,7 +404,7 @@ export function useAgentFormState({
     ) => Promise<AgentSummary | undefined> | Promise<void>,
   ): Promise<SubmitResult> {
     // A ref, not `pending`: a second Enter can arrive before the first one's state has rendered.
-    if (inFlight.current || noCredentials) return "nothing";
+    if (inFlight.current || (create && noCredentials)) return "nothing";
     o.clear();
     if (!f.submit()) return "invalid";
     const b = body();

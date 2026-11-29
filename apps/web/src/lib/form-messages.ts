@@ -30,8 +30,6 @@ export const FORM_MSG = {
   enterHandle: "Enter a handle.",
   handleTaken: "Another agent or person has this handle",
   pickCredential: "Pick a credential.",
-  /** Spec §13.1: no factory default and several credentials, none picked. */
-  noCredential: "Set a default credential in Settings → Factory, or pick one.",
   chooseManager: "Choose a manager.",
   taskKeys: "Use task keys, like T-41.",
   dependsSelf: "A task can't depend on itself.",
@@ -63,3 +61,6 @@ export const FORM_MSG = {
   // The label of the row action for a cache that needs a fetch (no code yet).
   fetchAgain: "Fetch again",
 } as const;
+
+/** Spec §13.1: New agent's Credential help with no factory default and several credentials, none picked. */
+export const NO_CREDENTIAL_HELP = "Set a default credential in Settings → Factory, or pick one.";

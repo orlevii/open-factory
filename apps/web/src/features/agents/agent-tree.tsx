@@ -162,7 +162,7 @@ const AgentTreeRow = memo(function AgentTreeRow({
           // name keeps 8rem. The full columns need about 54rem of the tree itself, which a 1024px
           // window with the sidebar open doesn't give, so they key on the tree's width, not the window.
           "md:grid md:grid-cols-[7rem_minmax(8rem,1fr)_4rem]",
-          "@min-[54rem]:grid-cols-[7rem_minmax(0,1fr)_10rem_7rem_4rem] @min-[54rem]:py-0",
+          "@min-[54rem]:grid-cols-[7rem_minmax(0,1fr)_7rem_4rem] @min-[54rem]:py-0",
         )}
       >
         {/* Below md the column is the status shape alone, its label sr-only (U4 §11.6, #102): a 7rem
@@ -254,7 +254,7 @@ const AgentTreeRow = memo(function AgentTreeRow({
           </span>
         </span>
         {cost && (
-          <span className="hidden text-right text-[0.8125rem] text-muted-foreground tabular-nums md:col-start-3 md:row-start-1 md:block @min-[54rem]:col-start-5">
+          <span className="hidden text-right text-[0.8125rem] text-muted-foreground tabular-nums md:col-start-3 md:row-start-1 md:block @min-[54rem]:col-start-4">
             <span aria-hidden="true">{cost.text}</span>
             <span className="sr-only">{cost.sr}</span>
           </span>

@@ -341,12 +341,19 @@ test("no default and several credentials: More opens and Create refuses on Crede
   });
   expect(more()).toHaveAttribute("aria-expanded", "true");
   expect(field("Credential")).toHaveTextContent("Choose a credential");
+  // The long form is the field's help until Create flags it; the error is the short one (≤ 40 characters).
+  expect(field("Credential")).toHaveAccessibleDescription(
+    "Set a default credential in Settings → Factory, or pick one.",
+  );
   await userEvent.click(createButton());
   await vi.waitFor(() => expect(field("Credential")).toHaveFocus());
   expect(field("Credential")).toHaveAttribute("aria-invalid", "true");
-  expect(
-    within(dialog).getByText("Set a default credential in Settings → Factory, or pick one."),
-  ).toBeInTheDocument();
+  expect(field("Credential")).toHaveAccessibleDescription(
+    "Pick a credential. Set a default credential in Settings → Factory, or pick one.",
+  );
+  expect(dialog.querySelector("#field-credential-more")).toHaveTextContent(
+    "Set a default credential in Settings → Factory, or pick one.",
+  );
   expect(posts(api)).toHaveLength(0);
 });
 
@@ -370,6 +377,31 @@ test("Runtime is offered only when the factory allows local; the pick is sent, t
   await userEvent.click(createButton());
   await vi.waitFor(() => expect(posts(api)).toHaveLength(1));
   expect(posts(api)[0]?.body).toMatchObject({ runtime: "docker" });
+});
+
+test("a server fields.runtime error lands on Runtime and takes focus", async () => {
+  const { dialog } = await openLead({
+    factory: { allowLocalRuntime: true },
+    extra: {
+      "POST /api/agents": () =>
+        json(
+          {
+            error: {
+              code: "invalid_body",
+              message: "Local runtime is off.",
+              fields: { runtime: "Local runtime is off." },
+            },
+          },
+          400,
+        ),
+    },
+  });
+  await userEvent.click(more());
+  await userEvent.click(createButton());
+  const runtime = within(dialog).getByRole("group", { name: "Runtime" });
+  await vi.waitFor(() => expect(runtime).toHaveAttribute("aria-invalid", "true"));
+  expect(runtime).toHaveAccessibleDescription("Local runtime is off.");
+  await vi.waitFor(() => expect(runtime.contains(document.activeElement)).toBe(true));
 });
 
 test("Model and Effort aren't on the sheet: they are set in Configure", async () => {

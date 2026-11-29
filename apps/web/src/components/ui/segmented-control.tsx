@@ -15,9 +15,11 @@ export function SegmentedControl<V extends string | number>(p: {
   size?: "sm" | "default"; block?: boolean; className?: string;
   /** Ids of the notes that describe the whole group. */
   describedBy?: string;
+  /** The field's id, and whether its value is flagged: the group is what an error focuses (its first radio). */
+  id?: string; invalid?: boolean;
 }) {
   return (
-    <fieldset aria-describedby={p.describedBy} className={cn("min-w-0 max-w-full", p.block && "w-full", p.className)}>
+    <fieldset id={p.id} aria-invalid={p.invalid || undefined} aria-describedby={p.describedBy} className={cn("min-w-0 max-w-full", p.block && "w-full", p.className)}>
       <legend className={p.legendVisible ? "mb-1.5 text-[0.8125rem] font-medium" : "sr-only"}>{p.legend}</legend>
       <div
         data-slot="segmented-track"

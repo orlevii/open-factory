@@ -125,13 +125,21 @@ export function useAgentConfigDraft(ref: string): AgentConfigDraft {
     try {
       const r = await mutateAsync({ changes });
       // Same tick: the saved files land in the cache as the edits that were sent leave the draft. An edit made while
-      // the save was in flight stays, now based on the file as saved (its new hash), so the next save isn't stale.
+      // the save was in flight stays: on a sent file it is based on the file as saved (its new hash), so the next save
+      // isn't stale; on a file the save didn't send it keeps the base it was edited against.
       cacheSavedAgentConfig(qc, ref, r);
       setEdits((prev) => {
         const out: FileEdits = {};
         for (const f of AGENT_CONFIG_FILES) {
           const e = prev[f];
-          if (!e || e.content === changes[f]?.content) continue;
+          if (!e) continue;
+          const sent = changes[f];
+          // A file this save didn't send keeps its base: a host change to it since must still refuse as stale.
+          if (!sent) {
+            out[f] = e;
+            continue;
+          }
+          if (e.content === sent.content) continue;
           const base = read(r.files, f);
           if (e.content !== base.content) out[f] = { content: e.content, base };
         }

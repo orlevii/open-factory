@@ -305,6 +305,45 @@ test("an edit made while a save is in flight is kept, rebased onto the saved fil
   });
 });
 
+test("a file edited only while a save is in flight keeps its old base, so a host change to it meanwhile still 409s", async () => {
+  let release!: () => void;
+  const api = mockApi({
+    [`PUT ${URL}`]: () =>
+      new Promise((res) => {
+        // agent.yaml changed on the host meanwhile (a hand-edit for the next start): the save returns its new hash.
+        const files = {
+          ...loaded().files,
+          "AGENTS.md": { content: "one\n", hash: "a2" },
+          "agent.yaml": { content: "runtime: local\n", hash: "y9" },
+        };
+        release = () => res(json({ files, changes: [], restartChecked: false }));
+      }),
+    [`GET ${URL}`]: () => new Promise(() => {}),
+  });
+  const { result } = setupAgent();
+  act(() => result.current.actions.setFile("AGENTS.md", () => "one\n"));
+  let first!: Promise<unknown>;
+  act(() => {
+    first = result.current.actions.save();
+  });
+  await waitFor(() => expect(result.current.meta.saving).toBe(true));
+  act(() => result.current.actions.setFile("agent.yaml", () => "runtime: docker\nmodel: sonnet\n"));
+  await act(async () => {
+    release();
+    await first;
+  });
+  expect([...result.current.state.dirty]).toEqual(["agent.yaml"]);
+  expect(result.current.state.files["agent.yaml"]).toBe("runtime: docker\nmodel: sonnet\n");
+  api.on(`PUT ${URL}`, () => json({ error: { code: "config_stale", message: "stale" } }, 409));
+  await act(async () => {
+    expect(await result.current.actions.save()).toBeNull();
+  });
+  expect(api.calls.filter((c) => c.method === "PUT")[1]?.body).toEqual({
+    changes: { "agent.yaml": { content: "runtime: docker\nmodel: sonnet\n", baseHash: "y1" } },
+  });
+  expect(result.current.meta.stale).toBe(true);
+});
+
 test("a reload whose refetch fails rejects and keeps the edits and the stale line", async () => {
   mockApi({
     [`PUT ${URL}`]: () => json({ error: { code: "config_stale", message: "stale" } }, 409),

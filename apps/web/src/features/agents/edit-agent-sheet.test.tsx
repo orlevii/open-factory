@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { notify } from "@/components/ui/toaster";
 import { MANAGE_ORG_HELP } from "@/features/agents/manage-org-help";
+import { credentialsQueryOptions } from "@/features/settings/api";
 import { hasDraft, resetDrafts } from "@/features/sheets/drafts";
 import { closeSheet, getSheetState, openSheet } from "@/features/sheets/sheet-store";
 import { FORM_MSG } from "@/lib/form-messages.ts";
@@ -332,6 +333,28 @@ test("save over another page closes the sheet, clears the draft, sends the diff 
   expect(patches(api)).toEqual([{ displayName: "Boss" }]);
   expect(hasDraft(`edit-agent:${refFor("lead")}`)).toBe(false);
   expect(vi.mocked(notify).mock.calls.map((c) => c[0].text)).toEqual(["Saved @lead."]);
+});
+
+test("with no credentials at all (one cached from elsewhere), a rename still saves", async () => {
+  const api = mockWorld({
+    agents: [lead()],
+    credentials: [],
+    extra: { [`PATCH /api/agents/${refFor("lead")}`]: saved(lead({ displayName: "Boss" })) },
+  });
+  const { queryClient } = renderApp("/agents", alice);
+  await screen.findByRole("heading", { level: 1, name: "Agents" });
+  queryClient.setQueryData(credentialsQueryOptions.queryKey, []);
+  act(() => openSheet({ kind: "edit-agent", agentRef: refFor("lead") }));
+  await sheet();
+  await vi.waitFor(() => expect(field("Display name")).toBeEnabled());
+  await rename("Boss");
+  await userEvent.click(saveButton());
+  await waitFor(() => expect(getSheetState().parent).toBeUndefined());
+  expect(patches(api)).toEqual([{ displayName: "Boss" }]);
+  expect(api.calls.some((c) => c.url.startsWith("/api/credentials"))).toBe(false);
+  expect(api.calls.some((c) => c.method === "GET" && c.url.startsWith("/api/projects"))).toBe(
+    false,
+  );
 });
 
 // --- Rename ---

@@ -85,7 +85,7 @@ import {
 } from "@/features/sheets/sheet-store";
 import { templateQueryOptions, templatesQueryOptions } from "@/features/templates/api";
 import { isMobileNow } from "@/hooks/use-mobile";
-import { FORM_MSG } from "@/lib/form-messages.ts";
+import { FORM_MSG, NO_CREDENTIAL_HELP } from "@/lib/form-messages.ts";
 
 type Spec = { kind: "new-agent"; template?: string };
 
@@ -282,6 +282,11 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
   const several = (credentials?.length ?? 0) > 1;
   let reason: ReactNode;
   let reasonKey = "";
+  // §13.1: none picked, no factory default, several to choose from. The long form is the help; once Create flags the
+  // field, the short error takes the note line and the long form stays beneath it.
+  const credentialHelp =
+    several && !factoryCredential && shown.credential === "" ? NO_CREDENTIAL_HELP : undefined;
+  const longFormBelow = Boolean(errors.credential && credentialHelp);
   if (noCredentials) {
     reason = "No Claude credential yet.";
     reasonKey = "no-credential";
@@ -493,7 +498,9 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
                 {(a) => (
                   <SegmentedControl
                     legend="Runtime"
-                    name={a.id}
+                    id={a.id}
+                    invalid={a.invalid}
+                    name="runtime"
                     value={shown.runtime || "docker"}
                     describedBy={a.describedBy}
                     options={RUNTIMES}
@@ -516,9 +523,22 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
                 name="credential"
                 label="Credential"
                 error={errors.credential}
-                help={staleNotes.credential ?? credentialNote}
+                help={staleNotes.credential ?? credentialNote ?? credentialHelp}
                 action={addCredential}
-                below={credentialForm}
+                describedBy={longFormBelow ? "field-credential-more" : undefined}
+                below={
+                  <>
+                    {longFormBelow ? (
+                      <p
+                        id="field-credential-more"
+                        className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground"
+                      >
+                        {NO_CREDENTIAL_HELP}
+                      </p>
+                    ) : null}
+                    {credentialForm}
+                  </>
+                }
               >
                 {(a) => (
                   <Select

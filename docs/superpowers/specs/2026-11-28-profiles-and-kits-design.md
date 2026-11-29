@@ -450,6 +450,63 @@ Restarts @dev when idle.                      Discard   Save changes
 - **Persona** edits `config/AGENTS.md`. The workspace notes aren't shown.
 - A spawned agent's Configure is read-only, as today. No IDs or hashes appear anywhere.
 
+### 13.3a One Configure page: Edit agent merged in (T-5, PR "4b configure")
+
+Or approved this on 2026-11-29: **one page configures an agent, and the Edit agent sheet is deleted.** Two screens with names that sound alike (Edit agent for DB fields, Configure for files) both held model and effort, and identity saves restarted the agent anyway.
+
+- **Sections, in order:**
+  1. **Identity**: display name, "Handle @dev · Change" (the rename flow moves here), description (help: "How others see it. Its instructions are in Persona."), manager, colour.
+  2. Run settings
+  3. Kits
+  4. Environment and secrets
+  5. MCP servers
+  6. Skills
+  7. Projects
+  8. **Permissions**: "Can manage the org" first (humans only, as today), then the `settings.json` form.
+  9. Persona
+  10. Spawning
+
+  Identity has no file. It's in the form only, never in the raw file tabs.
+- **One draft, one footer.** The outcome line is computed from the whole draft:
+  - colour only → "Saves without a restart.";
+  - anything else → "Restarts @dev when idle.", or "Restarts @dev and 2 running reports when idle." (singular "and 1 running report") when the display name, description or manager changes. A **handle rename** restarts too, because the generated context opens with `You are <@ref|handle>` (proxy Q3; this overrides the designer's restart-free proposal). Routes key on the ref, so a rename never breaks the URL. So does a **"Can manage the org"** change, because its tools and context change;
+  - the agent isn't running → "Applies at next start."
+- **One request.** `PUT /api/agents/:ref/configure { identity?: { …, version }, files?: { … } }`:
+  1. Validate everything (the identity rules, `validateConfigWrite`, the file base hashes, and the **identity version**: its `updated_at`. A stale version gets the same "This configuration changed since you opened it. Reload to see the change.").
+  2. Write the files (atomic multi-file).
+  3. Write the identity row.
+  Step 1 runs under the config lock and covers every failure that can be designed for: schemas, file base hashes, the identity version, and **the handle being free**. After it, only a genuine DB error can cause a partial save. When that happens:
+  - The saved part becomes the page's clean baseline, and only the failed part stays dirty.
+  - The outcome line reads "Configuration saved; identity not saved. Try again." The reverse case reads "Identity saved; configuration not saved. Reload to see the change."
+  - The change event, the notice and the restart request reflect only what actually saved.
+  A handle conflict at save sets the Handle field error ("Handle taken.") and moves focus there, rather than only the outcome line.
+- **Handle rename** is part of the one Save. "Handle @dev · Change" opens an inline input, not a dialog. It validates on blur ("Handle taken.", "Use a–z, 0–9 and -."). While changed, it reads "Handle @builder · was @dev", counts as dirty, and Discard restores it.
+  After the save, the page's status region reads "@dev is now @builder · Undo". There's no toast, because the page is still there. The line stays until the next edit or until you leave. Undo reverts only the handle, as its own write, and can fail (shown on that line) if @dev was taken in the meantime.
+  The status region is one polite live region. The rename line comes first, then the restart state ("Restarting when idle." / "Changes apply at next start" + Restart).
+- **Can manage the org** is a DB flag with its own entry in the draft diff, behind the same footer. A one-line help under it reads "Gives @dev the org tools: create and configure agents, kits and profiles." It's absent, not disabled, for agent actors and on read-only pages.
+- **Colour** reads "Colour isn't offered" when the agent has an `avatar.svg` (DESIGN "Agent identity"). A spawned agent's colour is Auto, shown read-only.
+- **In-page jump.** The ten sections get the Settings sub-nav pattern: a 180px list from md, and a Select above the content below 40rem. `?section=` deep links land there with the DESIGN "Rows" arrival (scroll to centre, focus, a 6% tint for 2s).
+- **Raw tab note.** The `agent.yaml` tab shows one muted line: "Identity is edited on the Configuration tab."
+- **Naming** (designer's split, PR 1 Task 28): entry points use the verb **Configure**, and the page h1, the document title "Configuration · @dev" and the first tab use the noun **Configuration**. "Edit" is no longer used as a word for agents. "Your account" and "Edit kit" stay.
+- **Entry points:**
+  - the agent menu's Edit and Configure become one item, "Configure";
+  - agent details' "Edit agent" button becomes "Configure", and the name and manager rows link to `?section=identity`;
+  - the session header gets a Configure button;
+  - the command palette has "Configure @dev";
+  - every link that opened Edit agent (the `settings/shared.tsx` handle links, `timeline-row`, …) goes to Configure at the right section.
+- **Read-only states:**
+  - **Spawned**: the whole page is read-only, with one line: "Spawned by @cto from profile designer. Its settings are fixed." The agent menu now shows Configure for spawned agents.
+  - **Archived**: read-only, with "Unarchive to change it" in the header status line.
+  - In every read-only state, the footer is hidden.
+  - **Terminated**: there's no entry point. A direct URL shows "@dev was terminated. Its configuration is gone." with a link to the session.
+- **Deleted:** `edit-agent-sheet.tsx`, its sheet-store kind, its tests, and every code path that opens it (ADR 0028). Identity field parts (handle, display name, description, manager, colour) become shared components, which PR 5's Create reuses.
+- **DESIGN.md:** the sheets-vs-pages rule ("Create and identity edits stay sheets") becomes "Create stays a sheet; an agent's identity is edited on Configure." The "Overlays" exception names Configuration pages for agents, profiles and kits only. Every "Edit agent" mention goes (e.g. "Edit agent → Colour" becomes "Configure → Identity → Colour").
+- **Done when:**
+  - no Edit agent sheet exists, and no code path opens it;
+  - every identity field and manage_org is edited on Configure, and the outcome line is right for colour-only, identity, config and not-running;
+  - spawned and archived agents see Configure read-only, and terminated agents get the terminated state;
+  - tests cover the outcome line, the read-only states, the entry points, the stale identity version and the partial-failure message.
+
 ### 13.4 Save as profile
 
 A ghost "Save as profile" in the Configure header opens a right sheet:
@@ -551,6 +608,7 @@ Each PR branches off the previous one (the first off `main`), leaves the factory
 | **2. Profiles** | `templates/` → `profiles/`, `template.yaml` → `profile.yaml` (required one-line description; editable `display_name`; no `name`, `local_skills`, `can_spawn`, credential or projects); Profiles page; profile org tools (`list/get/create/write/delete_profile`); `create_profile from_agent` (server side of Save as profile); `spawn_agent` takes `profile`; delete refused while in a `may_spawn`; permanent folder name + editable `display_name` | A profile without a description is refused; a profile's display name can be edited and its name can't; editing a profile changes no agent created from it; `spawn_agent` lists descriptions and skills (bundled included). Reset: delete `templates/` |
 | **3. Secrets** | `secrets.key` + `display_name`; `secrets: { ENV: key }` in `agent.yaml` and `profile.yaml`; the env-name module (built in PR 1) applied to secret targets; permanent key + editable display name; Secrets page; spawned agents get the **profile's own** secrets without the spawner holding them (intersection removed) | Two GitHub tokens are assigned to one agent as `GH_TOKEN` and `GH_TOKEN_PERSONAL`; reserved env names are refused; editing a secret's display name changes no env var and restarts nobody; its key can't be edited. Reset: drop DB |
 | **4. Kits** | `kits/` + `kits` index; `default` kit created at boot; `kits:` on agents and profiles; `resolveCapabilities` with sources; Configure sources, collisions and the Kits section; Kits page; kit org tools; permanent kit name + editable `display_name`; spawn grants kit secrets; kit projects not passed to spawned agents; `spawn_agent` lines gain kit names and kit skills; kit edits restart carriers | Adding a secret to a kit reaches every carrying agent on its next (idle) start; Configure shows each value's source and marks a collision; the CTO spawns a designer whose design kit holds `FIGMA_TOKEN` without the CTO holding it (manual acceptance too). Reset: none beyond creating kits |
+| **4b. Configure (T-5)** | §13.3a: Edit agent merged into Configure; shared identity field parts; one save endpoint; read-only states; entry points; DESIGN.md sheets-vs-pages rule | the §13.3a done-whens. Reset: none |
 | **5. Fast create, Save as profile, Your account** | Create sheet (handle + manager, From profile, More); Save as profile dialog on the agent menu; "Edit profile" → "Your account"; concept docs and ADR notes flip to shipped | A new agent is created from just a handle and a manager and answers a message; an agent is saved as a profile and re-created from it; the sidebar sheet reads "Your account" |
 
 ## 18. Decisions that amend written ADRs (for one-pass confirmation)

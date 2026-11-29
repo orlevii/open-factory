@@ -709,6 +709,13 @@ export class AgentRuntime {
   // Pids a pre-start reap signalled (spec §12): kept in the journal until a later reap, in case one survived.
   private carriedPids: ProcessPart["descendants"] = [];
   private journalJson = "null"; // what was last written, without takenAt
+  // Task 15b: a live ambient task (a monitor), journaled so a boot after a factory crash can say it stopped.
+  private journalMonitors = false;
+  /**
+   * Task 15b: the stop under way cut (or is cutting) a turn short. Set before the stop and journaled (`turnWasOpen`);
+   * the exit (or, after a factory crash, the boot) turns it into the one `turn_cut_off` notice and clears it.
+   */
+  private turnCut = false;
   private snapshotTimer: ReturnType<typeof setTimeout> | undefined;
   private rateLimitedTurn = false; // a `rate_limited` event since the last turn end (spec §7.3)
   /** The last turn end, delivery or start (spec §5.3). */
@@ -1525,6 +1532,7 @@ export class AgentRuntime {
     } catch (err) {
       // Never leave the write hold set: nothing would release it.
       this.clearRestartNow();
+      this.turnCut = false; // no restart cuts the turn (the exit of a process going away records its own)
       if (this.attempting && this.attemptReason === "restart" && !this.stopping) {
         this.attempting = false; // `markAttempting` ran but no stop began, so no exit will clear it
         this.attemptReason = undefined;
@@ -1537,6 +1545,8 @@ export class AgentRuntime {
 
   private async cutRestartSteps(by: string) {
     if (this.openTurnId) {
+      // Task 15b: the interrupt closes the turn row, so the journal is what says this restart cut a turn short.
+      await this.markTurnCut();
       if (this.hold) return; // a Stop's or an urgent send's hold is reused, not replaced
       try {
         await this.beginInterruptHold(by);
@@ -1607,6 +1617,7 @@ export class AgentRuntime {
     if (this.restartNowFallback) clearTimeout(this.restartNowFallback);
     this.restartNowFallback = undefined;
     await this.markAttempting("restart");
+    if (this.openTurnId) await this.markTurnCut(); // the fallback stops with the turn still open
     const lost = this.lostSnapshot(); // fresh: tasks started during the interrupt window are killed too (T4)
     await this.append(null, { type: "control", cmd: "restart", by: pending.by });
     // A batch written with no turn open whose turn never started was marked delivered by its write and would be
@@ -1617,6 +1628,9 @@ export class AgentRuntime {
       await this.d.store.markPending(batches.flatMap((b) => b.ids));
       this.queue.unshift(...batches.flatMap((b) => b.entries));
     }
+    // Task 15b: the nudge leads the restart's notice; the exit refreshes this row, never adds a second.
+    if (this.turnCut)
+      await this.addNotice("turn_cut_off", notices.turnCutOff({ monitors: this.monitorsLive() }));
     await this.addNotice(
       "restart_applied",
       notices.restartApplied({
@@ -1624,6 +1638,8 @@ export class AgentRuntime {
         changes: pending.changes,
         tasks: lost.tasks.map((t) => t.description || t.taskId),
         crons: lost.crons.map((c) => c.humanSchedule),
+        cutOff: this.turnCut,
+        monitors: this.monitorsLive(),
       }),
     );
     this.beginForceStop({ kind: "restart", by: pending.by }, { graceMs: 3000, termWaitMs: 10_000 });
@@ -1638,14 +1654,17 @@ export class AgentRuntime {
     if (!runtimeAllowed) throw new RecoveryRefusedError("runtime_disabled", LOCAL_RUNTIME_DISABLED);
     this.refuseWhileStopping();
     const lost = this.proc ? this.lostSnapshot() : { tasks: [], crons: [] };
+    const cut = Boolean(this.proc && this.openTurnId);
     await this.addNotice(
       "restart",
       notices.restart({
         by,
         tasks: lost.tasks.map((t) => t.description || t.taskId),
         crons: lost.crons.map((c) => c.humanSchedule),
+        monitors: !cut && Boolean(this.proc) && this.monitorsLive(), // else turn_cut_off says it
       }),
     );
+    if (cut) await this.markTurnCut();
     await this.append(null, { type: "control", cmd: "restart", by });
     if (this.stopFailed()) await this.retryStopFailed(by);
     else if (this.proc) {
@@ -2326,6 +2345,8 @@ export class AgentRuntime {
       const proc = await this.run(async () => {
         this.restartPending = false;
         this.pendingWake = false;
+        // Task 15b: journaled before the stop, so a factory killed before the exit is recorded still nudges.
+        if (this.proc && this.openTurnId && !this.archived) await this.markTurnCut();
         // After the stop begins, so no write slips in between: `stopping` holds them from here.
         this.beginHibernate(this.archived ? "archived" : "shutdown", opts);
         this.clearRestartNow();
@@ -3248,6 +3269,7 @@ export class AgentRuntime {
         this.chatChanged(sendersOf(this.awaiting));
         // I7 §9.2.1 step 2: the turn of a batch written before the cut restart began has started now.
         if (this.restartNowPending && !this.hold && !this.stopping) {
+          await this.markTurnCut(); // Task 15b, as in cutRestartSteps
           try {
             await this.beginInterruptHold(this.restartNowPending.by);
           } catch (err) {
@@ -3495,6 +3517,8 @@ export class AgentRuntime {
     // Docker: every exit stops the container before the slot goes back (spec §5.2, §6.4, §11.3): Claude's exit
     // leaves `sleep infinity` and any background process running in it.
     const docker = this.cleanupTarget().runtime === "docker";
+    // Task 15b: a monitor (an ambient task, never named in a notice) died with the process; the restart's notice says so.
+    const monitors = this.monitorsLive();
     this.liveTasks = new Map(); // tasks and crons die with the process
     this.crons = new Map();
     this.owedNotifications = 0;
@@ -3502,6 +3526,9 @@ export class AgentRuntime {
     // Reset the in-memory state first, so the runtime can restart even if recording the exit fails (DB down).
     const rolledBack = this.inFlight.splice(0);
     const openTurnId = this.openTurnId;
+    // Task 15b: this stop cut a turn short (recorded before it), or the process died with one open (a crash, OOM).
+    const cut = this.turnCut || Boolean(openTurnId);
+    this.turnCut = false; // read once: the journal written below drops it
     const usage = this.lastUsage;
     // Unconfirmed batches re-enter the head in their original order (spec §8.3 rule 7). A terminated agent's are
     // rejected below instead (S7 §8 step 4).
@@ -3537,7 +3564,7 @@ export class AgentRuntime {
       this.procStartedAt = undefined;
     }
     this.sessionStarted = false;
-    const live = { turnOpen: Boolean(openTurnId), batchUnanswered, lost };
+    const live = { turnOpen: cut, batchUnanswered, lost };
     const policy = crash ? this.onCrash(e, live) : "none";
     let keepSlot = false;
     this.closing = closingBatches;
@@ -3577,9 +3604,14 @@ export class AgentRuntime {
       }
       if (closeFailure) throw closeFailure.err;
       await this.append(null, e);
+      // Task 15b: exactly one nudge per cut-off turn, ahead of this exit's other notices (a batch is in creation order).
+      // `createNotice` keeps one pending row per kind: a Restart now's (queued before its stop) or a boot's after a
+      // factory crash is refreshed, never doubled. Not for an archive or a termination.
+      if (cut && !terminating && !(intent?.kind === "hibernate" && intent.reason === "archived"))
+        await this.addNotice("turn_cut_off", notices.turnCutOff({ monitors }));
       if (terminating) await this.reportLostWork("terminated", lost);
       else if (intent?.kind === "hibernate") {
-        await this.recordLostWork(intent, Boolean(openTurnId), wake);
+        await this.recordLostWork(intent, cut, wake, monitors);
         await this.append(null, {
           type: "hibernated",
           reason: intent.reason,
@@ -3591,7 +3623,7 @@ export class AgentRuntime {
       }
       if (intent?.kind === "restart" && !terminating) await this.reportLostWork("restart", lost);
       if (policy !== "none" && policy !== "hibernated")
-        await this.recordCrash(e, policy, live, keepSlot);
+        await this.recordCrash(e, policy, live, keepSlot, monitors);
       // A crash keeps the journal's tasks and crons (the lost work is reported from them); a reap drops its pids.
       if (!crash) await this.writeJournal();
       else await this.persistJournal();
@@ -3643,14 +3675,20 @@ export class AgentRuntime {
     intent: Extract<AfterExit, { kind: "hibernate" }>,
     turnWasOpen: boolean,
     wake: boolean,
+    monitors: boolean,
   ) {
     const { reason, lost } = intent;
     const anyLost = lost.tasks.length > 0 || lost.crons.length > 0;
     if (reason !== "warm_window") await this.reportLostWork(reason, lost, intent.by);
-    if (reason === "shutdown" && (turnWasOpen || anyLost))
+    // Task 15b: a cut turn's nudge (and monitors line) is `turn_cut_off`'s; this notice then only names stopped tasks.
+    if (reason === "shutdown" && (turnWasOpen ? lost.tasks.length > 0 : anyLost || monitors))
       await this.addNotice(
         "factory_restarted",
-        notices.factoryRestarted({ tasks: lost.tasks.map((t) => t.description || t.taskId) }),
+        notices.factoryRestarted({
+          tasks: lost.tasks.map((t) => t.description || t.taskId),
+          cutOff: turnWasOpen,
+          monitors,
+        }),
       );
     else if (wake && (reason === "apply_changes" || reason === "crons_stopped"))
       // I7 §9.5: the self-edit's one waking notice, replacing `restart_crons`. After Stop crons took the hibernate
@@ -3659,12 +3697,14 @@ export class AgentRuntime {
         "config_continue",
         notices.configContinue({
           crons: reason === "apply_changes" ? lost.crons.map((c) => c.humanSchedule) : [],
+          monitors,
         }),
       );
-    else if (reason === "apply_changes" && lost.crons.length)
+    // Task 15b: a monitor never holds an apply-restart, so its death is said (and wakes the agent to restart it).
+    else if (reason === "apply_changes" && (lost.crons.length || monitors))
       await this.addNotice(
         "restart_crons",
-        notices.restartCrons({ crons: lost.crons.map((c) => c.humanSchedule) }),
+        notices.restartCrons({ crons: lost.crons.map((c) => c.humanSchedule), monitors }),
       );
   }
 
@@ -3821,6 +3861,7 @@ export class AgentRuntime {
     policy: "attempt_failed" | "recover",
     live: CrashLive,
     cleanupFailed: boolean,
+    monitors: boolean,
   ) {
     if (!cleanupFailed)
       await this.d.store.setErrored(
@@ -3836,13 +3877,16 @@ export class AgentRuntime {
       await this.forwardErrored();
       return; // only a human acts next
     }
+    // Task 15b: a cut turn's nudge is `turn_cut_off` (queued by the exit); this notice is then only for what stopped.
+    if (live.turnOpen && !tasks.length && !crons.length) return;
     await this.addNotice(
       "crash",
       notices.crash({
         exit: { code: e.code, signal: e.signal },
-        duringTurn: live.turnOpen,
         tasks: tasks.map((t) => t.description || t.taskId),
         crons: crons.map((c) => c.humanSchedule),
+        cutOff: live.turnOpen,
+        monitors,
       }),
     );
   }
@@ -3895,9 +3939,12 @@ export class AgentRuntime {
     if (reason === "warm_window") {
       if (!this.hibernatable()) return false;
     } else if (reason === "apply_changes" && this.busy()) return false; // crons don't block it (spec §6.5)
+    // Documented limit (Task 15b): a long-running non-ambient task (a dev server) holds an apply-restart indefinitely;
+    // the way out is Configure's status line plus Restart now, which nudges with `turn_cut_off`. Monitors never hold it.
     const intent: AfterExit = { kind: "hibernate", reason, lost: this.lostSnapshot() };
     this.stopping = true;
     this.afterExit = intent;
+    if (this.openTurnId) this.turnCut = true; // journaled by the async callers (stop()); the turn row says it too
     this.watchStop(proc, proc.stop(opts), "hibernate stop failed");
     return true;
   }
@@ -3911,6 +3958,7 @@ export class AgentRuntime {
     if (!proc) return;
     this.stopping = true;
     this.afterExit = intent;
+    if (this.openTurnId) this.turnCut = true; // the open turn row is its durable record until the exit
     this.watchStop(proc, proc.stop(opts), "force stop failed");
   }
 
@@ -4002,6 +4050,12 @@ export class AgentRuntime {
       tasks: this.waitingOn().tasks.map(({ taskId, description }) => ({ taskId, description })),
       crons: [...this.crons].map(([cronId, c]) => ({ cronId, humanSchedule: c.humanSchedule })),
     };
+  }
+
+  /** Task 15b: a live ambient task (a monitor). Non-ambient tasks are named in the notices; monitors only get the line. */
+  private monitorsLive(): boolean {
+    for (const t of this.liveTasks.values()) if (t.ambient) return true;
+    return false;
   }
 
   private nonAmbient() {
@@ -4142,7 +4196,20 @@ export class AgentRuntime {
   /** Writes runtime_journal's tasks and crons (spec §12) from the live state, merged with the process part. */
   private async writeJournal() {
     this.journalWork = this.lostSnapshot();
+    this.journalMonitors = this.monitorsLive();
     await this.persistJournal();
+  }
+
+  /**
+   * Task 15b, inside a job, before a stop that cuts the open turn short: the flag first (the exit reads it), then the
+   * journal, so a boot after a factory crash still sends the nudge. A failed journal write is logged: the exit, which
+   * usually follows, needs only the flag.
+   */
+  private async markTurnCut() {
+    this.turnCut = true;
+    await this.persistJournal().catch((err: unknown) =>
+      this.d.log.error({ err, agent: this.agent.handle }, "journaling the cut turn failed"),
+    );
   }
 
   /**
@@ -4154,9 +4221,13 @@ export class AgentRuntime {
     const proc = withCarried(this.journalProc, this.carriedPids);
     // While a process runs, the journal always holds the runtime it started with.
     const runtime = this.procRuntime ? { runtime: this.procRuntime } : {};
+    const flags = {
+      ...(this.turnCut ? { turnWasOpen: true as const } : {}),
+      ...(this.journalMonitors ? { monitors: true as const } : {}),
+    };
     const body =
       proc || tasks.length || crons.length || this.proc
-        ? { ...runtime, ...proc, tasks, crons }
+        ? { ...runtime, ...proc, tasks, crons, ...flags }
         : null;
     const json = JSON.stringify(body);
     if (json === this.journalJson) return;

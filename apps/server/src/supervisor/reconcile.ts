@@ -135,15 +135,30 @@ export async function reconcile(d: ReconcileDeps): Promise<void> {
         await forward(d, a, "errored", { text: a.lastError ?? ATTEMPT_CUT_SHORT });
     }
 
-  // 5. Interrupted work (R2): the factory-restarted notice, so the wake below resumes it (its single attempt).
+  // 5. Interrupted work (R2): the factory-restarted notice, so the wake below resumes it (its single attempt). Task
+  // 15b: a cut-off turn (a dangling turn row, or a journaled stop that cut one) gets the one `turn_cut_off` nudge
+  // instead of the notice's cut-off part; one pending row per kind, so an exit that queued it already isn't doubled.
   for (const a of rows) {
     if (a.archivedAt || a.terminatedAt || a.status === "errored" || cutShort.has(a.id)) continue;
-    const tasks = a.runtimeJournal?.tasks ?? [];
-    if (!dangling.has(a.id) && !tasks.length) continue;
+    const j = a.runtimeJournal;
+    const tasks = j?.tasks ?? [];
+    const cut = dangling.has(a.id) || Boolean(j?.turnWasOpen);
+    const monitors = Boolean(j?.monitors);
+    if (cut)
+      await d.store.createNotice({
+        toAgentId: a.id,
+        notice: "turn_cut_off",
+        body: notices.turnCutOff({ monitors }),
+      });
+    if (cut ? !tasks.length : !tasks.length && !monitors) continue;
     await d.store.createNotice({
       toAgentId: a.id,
       notice: "factory_restarted",
-      body: notices.factoryRestarted({ tasks: tasks.map((t) => t.description || t.taskId) }),
+      body: notices.factoryRestarted({
+        tasks: tasks.map((t) => t.description || t.taskId),
+        cutOff: cut,
+        monitors,
+      }),
     });
   }
 

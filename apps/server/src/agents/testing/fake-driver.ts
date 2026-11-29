@@ -114,11 +114,16 @@ export class FakeProcess implements HarnessProcess {
     this.release?.();
   }
   forceKilled = false;
+  /** The signals a real process would get, in order: `stop()` ends in SIGTERM, `forceKill()` is SIGKILL. */
+  readonly signals: ("SIGTERM" | "SIGKILL")[] = [];
   forceKill = async () => {
     this.forceKilled = true;
+    this.signals.push("SIGKILL");
     this.exit(137);
   };
   async stop(): Promise<ExitInfo> {
+    // ClaudeProcess.stop: stdin closed, grace, then SIGTERM; idempotent, so one SIGTERM per process.
+    if (!this.stopped && !this.done) this.signals.push("SIGTERM");
     this.stopped = true;
     if (this.holdStop) await this.released;
     if (!this.done && this.emitExitOnStop) {

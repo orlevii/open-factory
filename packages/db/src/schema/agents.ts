@@ -32,6 +32,13 @@ export type RuntimeJournal = {
   descendants?: { pid: number; start: string }[];
   tasks: { taskId: string; description: string }[];
   crons: { cronId: string; humanSchedule: string }[];
+  /**
+   * Task 15b: written before a stop that cuts the open turn short (an interrupted turn's row is already closed), so a
+   * boot after a factory crash still sends the one `turn_cut_off` nudge. Cleared by the exit that sends it.
+   */
+  turnWasOpen?: true;
+  /** Task 15b: an ambient task (a monitor) was live; the restart's notice says it stopped. */
+  monitors?: true;
   takenAt: string;
 };
 

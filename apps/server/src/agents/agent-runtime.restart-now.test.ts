@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import type { AgentRuntime } from "./agent-runtime.ts";
 import { AgentArchivedError, AgentTerminatedError, RecoveryRefusedError } from "./errors.ts";
 import type { EventStore } from "./event-store.ts";
+import { TURN_CUT_OFF } from "./notices.ts";
 import { ev } from "./testing/fake-driver.ts";
 import { RuntimeHarness } from "./testing/runtime-harness.ts";
 
@@ -252,10 +253,8 @@ test("row 9, mid-turn: interrupts, writes nothing to the old process, then resum
   expect(old.stopped).toBe(true);
   expect(h.driver.starts).toHaveLength(2);
   expect(h.driver.last.opts.resumeSessionId).toBe("sess-1");
-  expect(firstBatch(1)).toEqual([
-    "Restarted by @lead to apply: model. Continue where you left off.",
-    "later",
-  ]);
+  // Task 15b: the cut turn's nudge leads; the restart notice keeps who and what, without a second "continue".
+  expect(firstBatch(1)).toEqual([TURN_CUT_OFF, "Restarted by @lead to apply: model.", "later"]);
   expect(await control("restart")).toEqual([{ type: "control", cmd: "restart", by: "@lead" }]);
 });
 
@@ -335,7 +334,8 @@ test("row 9: a task started during the interrupt window is killed and reported",
   h.driver.last.emit(ev.background([{ taskId: "t9", description: "vite dev" }]));
   await rt.settled();
   await finishTurn();
-  expect(firstBatch(1)?.[0]).toContain("vite dev");
+  expect(firstBatch(1)?.[0]).toBe(TURN_CUT_OFF);
+  expect(firstBatch(1)?.[1]).toContain("vite dev");
   const lost = (await store.after(h.agentId, 0, 1000))
     .map((e) => e.event)
     .find((e) => e.type === "background_work_lost");
@@ -360,9 +360,7 @@ test("a second restartNow while pending returns restarting, replaces by, and int
   expect(await call({ by: "@boss", changes: ["skill"] })).toEqual({ status: "restarting" });
   expect(h.driver.last.controls).toEqual([{ kind: "control", cmd: "interrupt" }]);
   await finishTurn();
-  expect(firstBatch(1)?.[0]).toBe(
-    "Restarted by @boss to apply: skill. Continue where you left off.",
-  );
+  expect(firstBatch(1)?.slice(0, 2)).toEqual([TURN_CUT_OFF, "Restarted by @boss to apply: skill."]);
 });
 
 test("a second restartNow after the stop began is refused as starting", async () => {

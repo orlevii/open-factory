@@ -218,16 +218,15 @@ test("the closing latch clears the warm timer", async () => {
   expect(h.driver.last.stopped).toBe(false);
 });
 
-test("shutdown mid-turn leaves a factory_restarted notice and no wake", async () => {
+test("shutdown mid-turn leaves the turn_cut_off notice (not factory_restarted) and no wake", async () => {
   await idle();
   h.driver.last.emit(ev.turn());
   await h.rt.settled();
   await h.rt.hibernate("shutdown");
   await h.rt.settled();
-  expect((await h.store.pendingQueue(h.agentId))[0]).toMatchObject({
-    kind: "system",
-    notice: "factory_restarted",
-  });
+  expect(await h.store.pendingQueue(h.agentId)).toMatchObject([
+    { kind: "system", notice: "turn_cut_off" },
+  ]);
   expect(h.driver.starts).toHaveLength(1);
 });
 

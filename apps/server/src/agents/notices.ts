@@ -11,7 +11,22 @@ export type NoticeType =
   | "compact_continue"
   | "config_changed"
   | "report_config_changed"
-  | "loop_held";
+  | "loop_held"
+  | "turn_cut_off";
+
+/**
+ * Task 15b (CTO spike, 2026-11-29): a resumed session doesn't continue a cut-off turn without new input, and a killed
+ * tool may still have taken effect. The nudge after any stop that cut a turn short; fixed, never interpolated.
+ */
+export const TURN_CUT_OFF =
+  "You were restarted mid-turn; your last turn was cut off. Before repeating any action, check whether it already took effect, then continue.";
+
+/**
+ * Task 15b: one fixed line in the restart's notice when a monitor (an ambient task, never named in a notice) died with
+ * the process, so the agent never believes a watch still runs. Non-ambient tasks are named by `tasksSentence`.
+ */
+export const TASKS_STOPPED =
+  "Your background tasks and monitors stopped with the restart; start again any you still need.";
 
 /** I2 §7.3: the fixed first line of the `config_changed` notice; every following line is one change, as "- …". */
 export const CONFIG_NOTICE_HEADER = "Your configuration changed:";
@@ -42,16 +57,31 @@ const tasksSentence = (tasks: string[]) =>
 const cronsSentence = (crons: string[]) =>
   crons.length ? [`These crons were stopped: ${crons.join(", ")}.`] : [];
 
+const monitorsSentence = (monitors: boolean | undefined) => (monitors ? [TASKS_STOPPED] : []);
+/** A restart notice's cut-off part: dropped when `turn_cut_off` says it (one nudge, not two). */
+const checkSentence = (cutOff: boolean | undefined, monitors: boolean | undefined) =>
+  cutOff
+    ? []
+    : [
+        ...monitorsSentence(monitors),
+        "Check the state of that work and continue where you left off.",
+      ];
+
 const hhmm = (d: Date) =>
   `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 
 /** The `by` of a notice is the requester's mention (`<@ref>`) or `@factory` / `@scheduler`, written as the caller holds it. */
 export const notices = {
+  /**
+   * `cutOff`: a turn was cut short, so `turn_cut_off` carries the nudge (and the monitors line); this notice then only
+   * names what was stopped. `monitors`: a monitor (ambient task) was live.
+   */
   crash(i: {
     exit: { code: number | null; signal: string | null };
-    duringTurn: boolean;
     tasks: string[];
     crons: string[];
+    cutOff?: boolean;
+    monitors?: boolean;
   }): string {
     const how = i.exit.signal
       ? ` (signal ${i.exit.signal})`
@@ -59,32 +89,43 @@ export const notices = {
         ? ` (exit code ${i.exit.code})`
         : "";
     return [
-      `Your previous process stopped unexpectedly${how}${i.duringTurn ? " during a turn" : ""}.`,
+      `Your previous process stopped unexpectedly${how}.`,
       ...tasksSentence(i.tasks),
       ...cronsSentence(i.crons),
-      "Check the state of that work and continue where you left off.",
+      ...checkSentence(i.cutOff, i.monitors),
     ].join(" ");
   },
-  factoryRestarted(i: { tasks: string[] }): string {
+  /** `cutOff` and `monitors` as for `crash`. */
+  factoryRestarted(i: { tasks: string[]; cutOff?: boolean; monitors?: boolean }): string {
     return [
       "The factory restarted while you were working.",
       ...tasksSentence(i.tasks),
-      "Check the state of that work and continue where you left off.",
+      ...checkSentence(i.cutOff, i.monitors),
     ].join(" ");
   },
-  restart(i: { by: string; tasks: string[]; crons: string[] }): string {
+  restart(i: { by: string; tasks: string[]; crons: string[]; monitors?: boolean }): string {
     return [
       `Restarted by ${i.by} after an error.`,
       ...tasksSentence(i.tasks),
       ...cronsSentence(i.crons),
+      ...monitorsSentence(i.monitors),
     ].join(" ");
   },
-  /** I7 §9.2.1: the waking notice of a restart that applies config; `changes` empty or null names none. */
+  /** Task 15b: the nudge after a stop that cut a turn short, with the monitors line when a monitor died. */
+  turnCutOff(i: { monitors: boolean }): string {
+    return [TURN_CUT_OFF, ...monitorsSentence(i.monitors)].join(" ");
+  },
+  /**
+   * I7 §9.2.1: the waking notice of a restart that applies config; `changes` empty or null names none. `cutOff`: the
+   * restart cut a turn short, so `turn_cut_off` asks to continue (and carries the monitors line).
+   */
   restartApplied(i: {
     by: string;
     changes: string[] | null;
     tasks: string[];
     crons: string[];
+    cutOff?: boolean;
+    monitors?: boolean;
   }): string {
     return [
       i.changes?.length
@@ -92,23 +133,27 @@ export const notices = {
         : `Restarted by ${i.by}.`,
       ...tasksSentence(i.tasks),
       ...cronsSentence(i.crons),
-      "Continue where you left off.",
+      ...(i.cutOff ? [] : [...monitorsSentence(i.monitors), "Continue where you left off."]),
     ].join(" ");
   },
-  restartCrons(i: { crons: string[] }): string {
+  /** An apply-restart that stopped crons or a monitor (neither holds it). */
+  restartCrons(i: { crons: string[]; monitors?: boolean }): string {
     return [
       "Your session was restarted to apply configuration changes.",
-      ...cronsSentence(i.crons),
-      "Recreate them if you still need them.",
+      ...(i.crons.length
+        ? [...cronsSentence(i.crons), "Recreate them if you still need them."]
+        : []),
+      ...monitorsSentence(i.monitors),
     ].join(" ");
   },
   /** I7 §9.5: the waking notice of a self-edit restart; `crons` empty when the crons_stopped notice already lists them. */
-  configContinue(i: { crons: string[] }): string {
+  configContinue(i: { crons: string[]; monitors?: boolean }): string {
     return [
       "Restarted to apply your config changes. Continue where you left off.",
       ...(i.crons.length
         ? [`These crons were stopped: ${i.crons.join("; ")}; recreate them if you still need them.`]
         : []),
+      ...monitorsSentence(i.monitors),
     ].join(" ");
   },
   /** S9 §10.3: a human stopped the agent's in-session crons; a passive notice (never wakes the agent by itself). `by` is a mention. */

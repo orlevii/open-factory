@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import type { AgentRuntime } from "../agents/agent-runtime.ts";
 import { EventBus } from "../agents/event-bus.ts";
 import { EventStore } from "../agents/event-store.ts";
+import { TASKS_STOPPED, TURN_CUT_OFF } from "../agents/notices.ts";
 import { AgentRuntimes } from "../agents/runtimes.ts";
 import { ev, FakeDriver, type FakeProcess } from "../agents/testing/fake-driver.ts";
 import { insertAgent, insertSchedule, insertScheduledMessage } from "../agents/testing/rows.ts";
@@ -280,7 +281,7 @@ test("Docker unreachable: warn and continue", async () => {
   expect(boot.starts(id)).toHaveLength(1);
 });
 
-test("dangling turns closed with factory_restarted; reconciled + background_work_lost appended", async () => {
+test("dangling turns closed with factory_restarted; reconciled + background_work_lost appended; the cut turn gets turn_cut_off", async () => {
   const id = await agent();
   const untouched = await agent();
   const turnId = await openTurn(id);
@@ -300,10 +301,12 @@ test("dangling turns closed with factory_restarted; reconciled + background_work
     { type: "reconciled", killedProcesses: 0, stoppedContainer: false },
     { type: "background_work_lost", reason: "factory_restarted", ...lost },
   ]);
+  // Task 15b: the nudge is turn_cut_off's; factory_restarted only names what stopped.
   expect(await notices(id)).toEqual([
+    { notice: "turn_cut_off", body: TURN_CUT_OFF, state: "pending" },
     {
       notice: "factory_restarted",
-      body: "The factory restarted while you were working. These background tasks were stopped: `pnpm test`. Check the state of that work and continue where you left off.",
+      body: "The factory restarted while you were working. These background tasks were stopped: `pnpm test`.",
       state: "pending",
     },
   ]);
@@ -356,7 +359,7 @@ test("an agent whose attempt was cut short is errored and not woken", async () =
   expect(body).toContain(`\n> ${ATTEMPT_CUT_SHORT}`);
 });
 
-test("an agent mid-turn at crash gets factory_restarted and one boot_resume wake (attempting set)", async () => {
+test("an agent mid-turn at crash gets turn_cut_off and one boot_resume wake (attempting set)", async () => {
   const id = await agent();
   await pending(id, "older message");
   await openTurn(id);
@@ -375,14 +378,33 @@ test("an agent mid-turn at crash gets factory_restarted and one boot_resume wake
   // The notice leads the first batch, ahead of the older message.
   const p = boot.starts(id)[0] as FakeProcess;
   expect(p.sent[0]?.map((m) => handleOf(m.from))).toEqual(["@factory", "@or"]);
-  expect(p.sent[0]?.[0]?.body).toBe(
-    "The factory restarted while you were working. Check the state of that work and continue where you left off.",
-  );
+  expect(p.sent[0]?.[0]?.body).toBe(TURN_CUT_OFF);
   // The attempt succeeds with its batch turn; no second wake was asked for.
   p.emit(...ev.fullTurn());
   await boot.settleAll([id]);
   expect((await row(id)).attempting).toBe(false);
   expect(boot.starts(id)).toHaveLength(1);
+});
+
+test("Task 15b: a journaled cut turn (its row already closed by the interrupt) gets one turn_cut_off at boot, with the monitors line", async () => {
+  const id = await agent();
+  await setJournal(id, { tasks: [], crons: [], turnWasOpen: true, monitors: true });
+  // The exit was being recorded when the factory died: its nudge is already pending, so boot refreshes it.
+  await store.createNotice({ toAgentId: id, notice: "turn_cut_off", body: TURN_CUT_OFF });
+  boot = new Boot();
+  await boot.run();
+  expect(await notices(id)).toEqual([
+    { notice: "turn_cut_off", body: `${TURN_CUT_OFF} ${TASKS_STOPPED}`, state: "pending" },
+  ]);
+  await boot.settleAll([id]);
+  expect(await events(id)).toContainEqual({
+    type: "process_started",
+    resumed: false,
+    reason: "boot_resume",
+  });
+  expect(boot.starts(id)[0]?.sent[0]?.map((m) => m.body)).toEqual([
+    `${TURN_CUT_OFF} ${TASKS_STOPPED}`,
+  ]);
 });
 
 test("a boot_resume still queued at shutdown never started: the next boot wakes it, not errors it", async () => {

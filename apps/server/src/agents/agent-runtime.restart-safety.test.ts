@@ -1,8 +1,10 @@
 // Spec §8.3 and the PR 1 done-when: a config-change restart never interrupts a turn or background work, and the agent
 // resumes its session. Ambient tasks (monitors) don't keep the agent busy; a crash mid-turn recovers on the same session.
+// Task 15b (CTO spike, 2026-11-29): a resumed session doesn't continue a cut-off turn by itself, so every stop that cut
+// a turn short is followed by one fixed `turn_cut_off` nudge; a restart never leaves the agent believing a watch runs.
 import { type ConfigSnapshot, describeChanges } from "@open-factory/shared";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
-import { notices } from "./notices.ts";
+import { notices, TASKS_STOPPED, TURN_CUT_OFF } from "./notices.ts";
 import { ev, type FakeProcess } from "./testing/fake-driver.ts";
 import { RuntimeHarness } from "./testing/runtime-harness.ts";
 
@@ -89,8 +91,16 @@ test("an ambient task (a monitor) doesn't block the restart", async () => {
   await h.rt.settled();
   const changes = await saveChange();
   expect(h.driver.starts[0]?.stopped).toBe(true);
-  expect((await events()).at(-1)).toMatchObject({ type: "hibernated", reason: "apply_changes" });
-  await expectResumedWithNotice(changes);
+  expect(
+    (await events()).find((e) => e.type === "hibernated" && e.reason === "apply_changes"),
+  ).toBeDefined();
+  // The monitor died with the process: the agent is woken on the same session and told so (Task 15b).
+  expect(h.driver.starts).toHaveLength(2);
+  expect(h.driver.last.opts.resumeSessionId).toBe("sess-1");
+  expect(batches(h.driver.last)[0]).toEqual([
+    notices.configChanged(changes),
+    notices.restartCrons({ crons: [], monitors: true }),
+  ]);
 });
 
 test("a forced restart mid-turn (a crash) recovers on the same session", async () => {
@@ -105,4 +115,94 @@ test("a forced restart mid-turn (a crash) recovers on the same session", async (
   expect(h.driver.last.opts.resumeSessionId).toBe("sess-1");
   const started = (await events()).filter((e) => e.type === "process_started");
   expect(started.at(-1)).toMatchObject({ reason: "crash_recovery", resumed: true });
+});
+
+// ---------- Task 15b: a cut-off turn is always resumed with a nudge ----------
+
+const journal = async () => (await h.store.agentById(h.agentId))?.runtimeJournal ?? null;
+const restartNow = (changes: string[] = ["model"]) =>
+  h.rt.restartNow({ by: "<@u1>", force: false, changes, runtimeAllowed: true });
+const allSent = (p: FakeProcess | undefined) => batches(p).flat();
+const count = (xs: string[], x: string) => xs.filter((b) => b === x).length;
+
+/** An open turn on sess-1. */
+async function midTurn() {
+  await idle();
+  await h.send("work");
+  h.driver.last.emit(ev.turn());
+  await h.rt.settled();
+}
+
+test("restart now mid-turn nudges: the same session resumes and its first input is turn_cut_off", async () => {
+  await midTurn();
+  expect(await restartNow()).toEqual({ status: "restarting" });
+  // Recorded before the stop: the interrupt closes the turn row, so the journal is what says a turn was cut.
+  expect(await journal()).toMatchObject({ turnWasOpen: true });
+  expect(h.driver.starts[0]?.stopped).toBe(false);
+  h.driver.last.emit(ev.usage(), ev.end({ terminalReason: "aborted_streaming" }));
+  await h.rt.settled();
+  expect(h.driver.starts[0]?.stopped).toBe(true);
+  expect(h.driver.starts).toHaveLength(2);
+  expect(h.driver.last.opts.resumeSessionId).toBe("sess-1");
+  const first = batches(h.driver.last)[0] ?? [];
+  expect(first[0]).toBe(TURN_CUT_OFF);
+  expect(count(first, TURN_CUT_OFF)).toBe(1);
+  // The restart notice keeps who and what, without a second "continue".
+  expect(first).toContain("Restarted by <@u1> to apply: model.");
+  expect((await journal())?.turnWasOpen).toBeUndefined();
+});
+
+test("idle-gated config restart doesn't nudge: only config_continue", async () => {
+  await midTurn();
+  const started = h.rt.started;
+  if (!started) throw new Error("not started");
+  await h.rt.requestRestart({ wake: true, current: async () => saved });
+  await h.rt.settled();
+  expect(h.driver.starts[0]?.stopped).toBe(false); // waits for the turn's end
+  h.driver.last.emit(ev.usage(), ev.end());
+  await h.rt.settled();
+  expect(h.driver.starts[0]?.stopped).toBe(true);
+  expect(h.driver.starts).toHaveLength(2);
+  const sent = allSent(h.driver.last);
+  expect(sent).not.toContain(TURN_CUT_OFF);
+  expect(batches(h.driver.last)[0]).toEqual([notices.configContinue({ crons: [] })]);
+});
+
+test("crash mid-turn nudges once, with no duplicate crash wording", async () => {
+  await midTurn();
+  h.driver.last.exit(137);
+  await h.rt.settled();
+  expect(h.driver.starts).toHaveLength(2);
+  expect(h.driver.last.opts.resumeSessionId).toBe("sess-1");
+  const first = batches(h.driver.last)[0] ?? [];
+  expect(first[0]).toBe(TURN_CUT_OFF);
+  expect(count(first, TURN_CUT_OFF)).toBe(1);
+  expect(first.join("\n")).not.toMatch(/stopped unexpectedly|continue where you left off/i);
+});
+
+test("stop uses SIGTERM first: the fake process records SIGTERM before any SIGKILL", async () => {
+  await midTurn();
+  const p = h.driver.last;
+  p.emitExitOnStop = false;
+  p.stopResult = { code: null, signal: null, timedOut: true };
+  await h.rt.stop();
+  expect(p.signals).toEqual(["SIGTERM", "SIGKILL"]);
+});
+
+test("restart notice says monitors stopped: shutdown with a live monitor", async () => {
+  await idle();
+  h.driver.last.emit(ev.background([{ taskId: "m1", ambient: true }]));
+  await h.rt.settled();
+  await h.rt.stop(); // the factory shuts down
+  const queued = h.rt.queueItems().map((i) => i.body);
+  expect(queued).toHaveLength(1);
+  expect(queued[0]).toContain(TASKS_STOPPED);
+});
+
+test("a shutdown mid-turn with a live monitor: one turn_cut_off carrying the monitors line, no factory_restarted", async () => {
+  await midTurn();
+  h.driver.last.emit(ev.background([{ taskId: "m1", ambient: true }]));
+  await h.rt.settled();
+  await h.rt.stop();
+  expect(h.rt.queueItems().map((i) => i.body)).toEqual([`${TURN_CUT_OFF} ${TASKS_STOPPED}`]);
 });

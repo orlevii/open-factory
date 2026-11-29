@@ -585,7 +585,7 @@ docker("Docker runtime (open-factory-base:dev, fake claude)", { timeout: 120_000
     expect((await inspect(w)).State.StartedAt).not.toBe(before);
     expect((await procs(w)).some((p) => p.cmd.startsWith("sleep 300"))).toBe(false);
 
-    // One resume, led by the crash notice.
+    // One resume, led by the cut turn's nudge (Task 15b).
     await until(() =>
       expect(
         w.fake.log().filter((e) => e.kind === "stdin" && JSON.parse(e.line).type === "user").length,
@@ -598,7 +598,7 @@ docker("Docker runtime (open-factory-base:dev, fake claude)", { timeout: 120_000
     const afterResume = log.slice(log.indexOf(resumed as FakeLogEntry));
     const first = afterResume.find((e) => e.kind === "stdin" && JSON.parse(e.line).type === "user");
     expect(first?.kind === "stdin" && JSON.parse(first.line).message.content).toMatch(
-      /^<factory-message from="@factory" from_kind="factory" kind="system"[^>]*>\nYour previous process stopped unexpectedly \(exit code 137\) during a turn\./,
+      /^<factory-message from="@factory" from_kind="factory" kind="system"[^>]*>\nYou were restarted mid-turn; your last turn was cut off\./,
     );
     expect(await claudes(w)).toHaveLength(1);
   });

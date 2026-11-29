@@ -477,7 +477,7 @@ export class EventStore {
       .select({
         id: agents.id,
         handle: principals.handle,
-        resume: sql<boolean>`bool_or(${messages.notice} = 'factory_restarted')`,
+        resume: sql<boolean>`bool_or(${messages.notice} in ('factory_restarted', 'turn_cut_off'))`,
       })
       .from(agents)
       .innerJoin(principals, eq(principals.id, agents.id))

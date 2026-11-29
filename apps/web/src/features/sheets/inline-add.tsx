@@ -73,6 +73,8 @@ export function useInlineAdd({
   const panelId = useId();
   const opener = useRef<HTMLElement | null>(null);
   const dirty = useRef(false);
+  // A note the host raised on opening it: the form's first "not dirty" report mustn't wipe it.
+  const prompted = useRef(false);
   const alive = useRef(true);
   const keep = draftKey !== undefined;
   useEffect(() => {
@@ -85,6 +87,7 @@ export function useInlineAdd({
   const collapse = (focusOpener: boolean) => {
     if (keep) draft.clear();
     dirty.current = false;
+    prompted.current = false;
     latest.current = {};
     setNote(undefined);
     setOpen(false);
@@ -106,9 +109,12 @@ export function useInlineAdd({
     setFresh(true);
     setOpen(true);
   };
-  function attend() {
-    setNote(`Add the ${noun} or cancel it first.`);
+  function attendWith(message: string) {
+    setNote(message);
     document.getElementById(panelId)?.focus();
+  }
+  function attend() {
+    attendWith(`Add the ${noun} or cancel it first.`);
   }
   useEffect(() => {
     if (!guards || !open) return;
@@ -118,7 +124,8 @@ export function useInlineAdd({
   // Stable: the form's effects depend on them.
   const onDirty = useCallback((d: boolean) => {
     dirty.current = d;
-    if (!d) setNote(undefined);
+    if (d) prompted.current = false;
+    else if (!prompted.current) setNote(undefined);
   }, []);
   const saveDraft = draft.save;
   const save = useCallback(
@@ -161,6 +168,7 @@ export function useInlineAdd({
       select();
       if (keep) draft.clear();
       dirty.current = false;
+      prompted.current = false;
       latest.current = {};
       setNote(undefined);
       setOpen(false);
@@ -178,6 +186,14 @@ export function useInlineAdd({
     embed,
     expand,
     cancel: () => collapse(true),
+    /** The host opens it itself with a note (a create that can't go ahead without one): the form takes focus. */
+    prompt(message: string) {
+      if (open) return attendWith(message);
+      prompted.current = true;
+      setNote(message);
+      setFresh(true);
+      setOpen(true);
+    },
     finish,
     /** The disclosure trigger's own attributes. */
     triggerProps: {

@@ -16,6 +16,7 @@ export function SheetFormFooter({
   submitClassName,
   outcome,
   hideSubmit,
+  restoredLabel = "Draft restored",
 }: {
   submitLabel: string;
   pendingLabel: string;
@@ -29,6 +30,8 @@ export function SheetFormFooter({
   outcome: Outcome;
   /** No primary at all, for a step the user can't take (DESIGN.md: never a dead primary). */
   hideSubmit?: boolean;
+  /** What the quiet note says of a draft the sheet reopened with. */
+  restoredLabel?: string;
 }) {
   const noticeId = useId();
   const mobile = useSheetMobile();
@@ -37,7 +40,7 @@ export function SheetFormFooter({
       {left}
       {restored && (
         <span className="inline-flex items-center gap-2">
-          Draft restored <span>·</span>{" "}
+          {restoredLabel} <span>·</span>{" "}
           <Button
             type="button"
             variant="ghost"

@@ -51,6 +51,7 @@ export const sheetBodies: { [K in SheetKind]?: Entry } = {
     // Every list the body reads, together: it suspends on credentials and profiles only, the rest fill in.
     prefetch(qc, spec: { profile?: string }) {
       warm(qc, profilesQueryOptions);
+      warm(qc, kitsQueryOptions);
       warm(qc, credentialsQueryOptions);
       warm(qc, projectsQueryOptions);
       warm(qc, secretsQueryOptions);

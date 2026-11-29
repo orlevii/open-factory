@@ -12,14 +12,18 @@ export function MoreOptions({
   open,
   onOpenChange,
   reason,
+  summary,
   children,
 }: {
   open: boolean;
   onOpenChange(open: boolean): void;
   reason?: ReactNode;
+  /** A create form's muted line of the defaults the toggle hides: on its own line, never truncated, and the toggle's description. */
+  summary?: ReactNode;
   children: ReactNode;
 }) {
   const id = useId();
+  const summaryId = `${id}-summary`;
   // The state the user's last click asked for. It is forgotten once `open` changes to anything else, so a later
   // outside open (a failing submit after a fold) is instant even if it lands back on the clicked state.
   const [clickedFor, setClickedFor] = useState<boolean>();
@@ -36,6 +40,7 @@ export function MoreOptions({
           type="button"
           aria-expanded={open}
           aria-controls={open ? id : undefined}
+          aria-describedby={summary ? summaryId : undefined}
           data-skip-validate
           onClick={() => {
             setClickedFor(!open);
@@ -59,6 +64,11 @@ export function MoreOptions({
           More options
         </button>
         {reason && <span className="text-muted-foreground">{reason}</span>}
+        {summary && (
+          <p id={summaryId} className="basis-full text-muted-foreground [overflow-wrap:anywhere]">
+            {summary}
+          </p>
+        )}
       </div>
       {open && (
         <div id={id} className="field-stack">

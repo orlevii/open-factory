@@ -130,3 +130,12 @@ test("a result sheet closed without a name never delivers", () => {
   completeChild(id, "late");
   expect(done).not.toHaveBeenCalled();
 });
+
+test("New agent opens with the profile or the manager it was asked for", () => {
+  openSheet({ kind: "new-agent", profile: "lead", manager: "cto-ref" });
+  expect(getSheetState().parent).toMatchObject({
+    kind: "new-agent",
+    profile: "lead",
+    manager: "cto-ref",
+  });
+});

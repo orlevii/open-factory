@@ -35,7 +35,7 @@ const renderProfile = (o: ComboOption) => (
 );
 
 /** The profiles an agent may spawn: those without errors (spec §9: the names that exist and are valid). */
-const validOf = (profiles: readonly ProfileSummary[]) =>
+export const validOf = (profiles: readonly ProfileSummary[]) =>
   new Map(profiles.filter((t) => t.errors === 0).map((t) => [t.name, t] as const));
 
 /**
@@ -46,6 +46,8 @@ export function SpawningSection() {
   const q = useQuery(profilesQueryOptions);
   const profiles = q.data?.profiles ?? NO_PROFILES;
   const valid = useMemo(() => validOf(profiles), [profiles]);
+  const own = readList(readAt(useConfigScope().state.doc, FIELD_PATHS.maySpawn));
+  const picked = own.ok ? own.items : NONE;
   // Only once a list is in (a failed refetch keeps the last one): a row isn't missing while it loads.
   const loaded = q.data !== undefined;
   const rowCheck = useCallback(
@@ -68,7 +70,13 @@ export function SpawningSection() {
           <p className="px-2 py-1.5 text-sm text-muted-foreground">{CONFIG_COPY.spawningOff}</p>
         }
         labelAction={(slot) => (
-          <SpawnPicker slot={slot} valid={valid} isPending={q.isPending} isError={q.isError} />
+          <SpawnPicker
+            slot={slot}
+            valid={valid}
+            picked={picked}
+            isPending={q.isPending}
+            isError={q.isError}
+          />
         )}
       />
     </Section>
@@ -96,19 +104,21 @@ function secretsGranted(names: readonly string[]): string {
   return hidden > 0 ? `${shown.join(", ")} and ${hidden} more` : shown.join(", ");
 }
 
-function SpawnPicker({
+/** The "Allow profiles…" Multi-pick over `valid`, with the consent line for each allowed profile that has secrets. */
+export function SpawnPicker({
   slot,
   valid,
+  picked,
   isPending,
   isError,
 }: {
   slot: AddSlot;
   valid: ReadonlyMap<string, ProfileSummary>;
+  /** The profiles already allowed. */
+  picked: readonly string[];
   isPending: boolean;
   isError: boolean;
 }) {
-  const own = readList(readAt(useConfigScope().state.doc, FIELD_PATHS.maySpawn));
-  const picked = own.ok ? own.items : NONE;
   const options = useMemo(
     () =>
       [...valid.values()].map(

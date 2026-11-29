@@ -36,6 +36,8 @@ export type HarnessProps = {
   stale?: boolean;
   /** The bundled skills' names (`config/skills/`). */
   bundledSkills?: string[];
+  /** The saved effective view (the kits in layer order, entries with sources). */
+  capabilities?: AgentConfigResponse["capabilities"];
   /** The query client (a test that seeds the cache); a fresh one otherwise. */
   client?: QueryClient;
   /** Hears agent.yaml as a record after every change (null while it doesn't parse as a mapping). */
@@ -52,6 +54,7 @@ function useLocalDraft({
   status = null,
   stale = false,
   bundledSkills = [],
+  capabilities = null,
   onYaml,
   onFiles,
 }: HarnessProps): AgentConfigDraft {
@@ -74,7 +77,7 @@ function useLocalDraft({
     (Object.keys(files) as AgentConfigFile[]).filter((f) => files[f] !== initial[f]),
   );
   return {
-    state: { files, dirty, issues, effective, status, changes: [], bundledSkills },
+    state: { files, dirty, issues, effective, status, changes: [], bundledSkills, capabilities },
     actions: {
       setFile,
       setYaml: (u) => setFile("agent.yaml", (t) => writeYamlRecord(t, u)),

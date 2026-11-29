@@ -11,6 +11,7 @@ import {
   type RawTarget,
 } from "@/features/config/config-form";
 import { EnvironmentSection } from "@/features/config/environment-section";
+import { KitsSection } from "@/features/config/kits-section";
 import { McpSection } from "@/features/config/mcp-section";
 import {
   CONFIG_PAGE_MSG,
@@ -24,6 +25,7 @@ import {
   NO_PAGE_OUTCOME,
   toFormOutcome,
   usePageOutcome,
+  useReorderLine,
 } from "@/features/config/page-outcome";
 import { PermissionsSection } from "@/features/config/permissions-section";
 import { ProfileRunSettingsSection } from "@/features/config/run-settings-section";
@@ -56,6 +58,7 @@ export function ProfileConfigForm({ name, ...props }: ConfigFormProps & { name: 
     <ConfigFormShell {...props}>
       <IdentitySection name={name} />
       <ProfileRunSettingsSection />
+      <KitsSection />
       <EnvironmentSection />
       <McpSection />
       <SkillsSection />
@@ -220,6 +223,7 @@ export const ProfileConfigTab = memo(function ProfileConfigTab({
   const [formEpoch, setFormEpoch] = useState(0);
   const saveId = useId();
   const dirty = state.dirty.size > 0;
+  const reorder = useReorderLine(state.files["agent.yaml"], state.capabilities);
 
   // Every edit ends a "Saved." or "Discarded.".
   const formActions = useMemo(
@@ -297,7 +301,7 @@ export const ProfileConfigTab = memo(function ProfileConfigTab({
 
   const { outcome: footerOutcome, shown } = toFormOutcome(outcome, outcomeKey, {
     stale: meta.stale,
-    notice: lockedBy ? fileHasEdits(lockedBy) : undefined,
+    notice: lockedBy ? fileHasEdits(lockedBy) : dirty ? reorder : undefined,
     onReload: () => void onReload(),
   });
 

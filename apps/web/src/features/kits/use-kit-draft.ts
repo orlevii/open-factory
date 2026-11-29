@@ -166,6 +166,8 @@ export function useKitDraft(kit: KitDetail): KitDraft {
       status: null,
       changes: NO_NAMES,
       bundledSkills: kit.bundledSkills,
+      // A kit is one layer: it has no effective view of its own.
+      capabilities: null,
     }),
     [files, dirty, issues, kit.bundledSkills],
   );

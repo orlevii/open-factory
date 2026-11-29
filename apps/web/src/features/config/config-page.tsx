@@ -31,7 +31,14 @@ import { AgentConfigForm } from "./config-form";
 import { ArchivedBlock, ConfigStatusLine, SpawnedNote } from "./config-states";
 import { CONFIG_PAGE_COPY, CONFIG_PAGE_MSG, restartsWhenIdle } from "./messages";
 import { PageFooter } from "./page-footer";
-import { clearTransient, NO_PAGE_OUTCOME, toFormOutcome, usePageOutcome } from "./page-outcome";
+import {
+  clearTransient,
+  joinNotices,
+  NO_PAGE_OUTCOME,
+  toFormOutcome,
+  usePageOutcome,
+  useReorderLine,
+} from "./page-outcome";
 import { issueLine, RawFileTab } from "./raw-file-tab";
 import type { RawTarget } from "./scope";
 import { type AgentConfigDraft, useAgentConfigDraft } from "./use-config-draft";
@@ -262,13 +269,15 @@ function AgentConfigEditor({ agent }: { agent: AgentSummary }) {
     }
   }
 
+  const reorder = useReorderLine(files["agent.yaml"], state.capabilities);
   const { outcome: footerOutcome, shown: outcomeShown } = toFormOutcome(outcome, outcomeKey, {
     stale: meta.stale,
-    // What saving will do, before Save (spec §13.0).
+    // What saving will do, before Save (spec §13.0), and what the draft's kit order changes (§13.3).
     notice: dirty
-      ? running
-        ? restartsWhenIdle(agent.handle)
-        : CONFIG_PAGE_MSG.appliesAtNextStart
+      ? joinNotices(
+          running ? restartsWhenIdle(agent.handle) : CONFIG_PAGE_MSG.appliesAtNextStart,
+          reorder,
+        )
       : undefined,
     onReload: () => void onReload(),
   });

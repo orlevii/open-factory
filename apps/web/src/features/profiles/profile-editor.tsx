@@ -135,7 +135,7 @@ export function ProfileEditor({ profile }: { profile: ProfileDetail }) {
   // The Configuration tab's data and draft live here (H4), so the locks below are derived in render.
   const configQ = useQuery(profileConfigQueryOptions(name));
   const cfg = configQ.data;
-  const d = useProfileConfigDraft(name, cfg);
+  const d = useProfileConfigDraft(name, cfg, profile.capabilities ?? null);
   const [mdView, setMdView] = useState<"write" | "preview">("write");
   const [outcomes, setOutcomes] = useState<Partial<Record<ProfileFile, Outcome>>>({});
   const [gone, setGone] = useState(false);

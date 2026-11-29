@@ -1,6 +1,7 @@
 import {
   type AgentConfigFile,
   ApiError,
+  type CapabilityView,
   type ConfigDoc,
   type ConfigHashes,
   emptyDoc,
@@ -79,6 +80,8 @@ function filesDoc(files: Files): ConfigDoc | null {
 export function useProfileConfigDraft(
   name: string,
   data: ProfileConfigResponse | undefined,
+  /** The profile detail's effective view (its kits' layers); the Kits section's reorder line reads it. */
+  capabilities: CapabilityView | null = null,
 ): ProfileConfigDraft {
   const qc = useQueryClient();
   const { mutateAsync, isPending } = useMutation({
@@ -188,8 +191,9 @@ export function useProfileConfigDraft(
       status: null,
       changes: NO_NAMES as string[],
       bundledSkills: bundledSkills as string[],
+      capabilities,
     }),
-    [files, dirty, issues, bundledSkills],
+    [files, dirty, issues, bundledSkills, capabilities],
   );
   const meta = useMemo(() => ({ saving: isPending, stale }), [isPending, stale]);
   return useMemo(() => ({ state, actions, meta }), [state, actions, meta]);

@@ -4,6 +4,7 @@ import { IssueIcon, sortIssues } from "@/components/code-editor/issue-list";
 import { CodeText } from "@/components/code-text";
 import { Button } from "@/components/ui/button";
 import { EnvironmentSection } from "./environment-section";
+import { KitsSection } from "./kits-section";
 import { McpSection } from "./mcp-section";
 import { CONFIG_COPY } from "./messages";
 import { PermissionsSection } from "./permissions-section";
@@ -36,7 +37,7 @@ export function ConfigFormShell({ children, ...props }: ConfigFormProps & { chil
 }
 
 /**
- * An agent's Configuration form (spec §13.3): Run settings, its capability sections (each "This agent" only in PR 1),
+ * An agent's Configuration form (spec §13.3): Run settings, Kits, its capability sections (each "This agent" only in PR 1),
  * then permissions, persona and spawning, over the draft of its config files (`useAgentConfigDraft`), shared with the
  * raw tabs. Every edit is a draft change.
  */
@@ -44,6 +45,7 @@ export function AgentConfigForm(props: ConfigFormProps) {
   return (
     <ConfigFormShell {...props}>
       <RunSettingsSection />
+      <KitsSection />
       <EnvironmentSection />
       <McpSection />
       <SkillsSection />

@@ -56,6 +56,7 @@ test("the agent's form: Run settings first, then its sections; no Runtime or Mod
   await screen.findByRole("heading", { level: 2, name: "Run settings" });
   expect(headings()).toEqual([
     "Run settings",
+    "Kits",
     "Environment and secrets",
     "MCP servers",
     "Skills",
@@ -76,6 +77,7 @@ test("the profile's form: its identity, then Run settings without a credential (
   expect(headings()).toEqual([
     "Profile",
     "Run settings",
+    "Kits",
     "Environment and secrets",
     "MCP servers",
     "Skills",
@@ -132,7 +134,7 @@ test("a hand-edited agent.yaml that doesn't parse: the form renders, its issue l
   expect(await screen.findByText("agent.yaml isn't valid YAML.")).toBeInTheDocument();
   expect(screen.getByRole("heading", { level: 2, name: "Run settings" })).toBeInTheDocument();
   // The issues block and every section render over the unparsed file (its lists read empty); none throws.
-  expect(headings()).toHaveLength(9);
+  expect(headings()).toHaveLength(10);
   expect(screen.getByText("Off")).toBeInTheDocument();
 });
 

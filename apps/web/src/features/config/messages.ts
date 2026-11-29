@@ -171,3 +171,23 @@ export const RUN_SETTINGS_COPY = {
   fixYaml: "Fix agent.yaml to change these.",
   fixProfileYaml: "Fix profile.yaml to change these.",
 } as const;
+
+/** The Kits section (spec §13.3). */
+export const KITS_COPY = {
+  title: "Kits",
+  help: "Later kits override earlier ones.",
+  alwaysFirst: "Always first",
+  add: "Add kit",
+  added: "Added",
+  createKit: "Create a kit",
+  defaultIncluded: "default is always included",
+  moveUp: "Move up",
+  moveDown: "Move down",
+  remove: "Remove",
+  missing: "Kit missing",
+  removed: (name: string) => `Removed ${name}`,
+} as const;
+
+/** The polite announcement after a move: "github is now 3 of 3" (`default` counts as row 1). */
+export const kitPlace = (name: string, row: number, rows: number) =>
+  `${name} is now ${row} of ${rows}`;

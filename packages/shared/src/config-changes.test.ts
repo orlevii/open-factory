@@ -38,14 +38,24 @@ describe("describeDocChanges", () => {
     ).toEqual(["warm window: 70 → 30 min"]);
   });
 
+  it("names added, removed and re-keyed secrets, never keys", () => {
+    const lines = describeDocChanges(
+      doc({ yaml: { secrets: { GH_TOKEN: "key-one", OLD: "k" } } }),
+      doc({ yaml: { secrets: { GH_TOKEN: "key-two", NEW: "k" } } }),
+    );
+    expect(lines).toEqual(
+      ["added secret NEW", "removed secret OLD", "secret GH_TOKEN now uses another key"].sort(),
+    );
+    expect(lines.join(" ")).not.toMatch(/key-/);
+  });
   it("names added and removed skills and secrets", () => {
     expect(
       diff(
         {
-          yaml: { skills: ["tdd"], secrets: ["GH_TOKEN"] },
+          yaml: { skills: ["tdd"], secrets: { GH_TOKEN: "a" } },
         },
         {
-          yaml: { skills: ["release"], secrets: [] },
+          yaml: { skills: ["release"], secrets: {} },
         },
       ),
     ).toEqual(["added skill release", "removed secret GH_TOKEN", "removed skill tdd"]);

@@ -8,6 +8,10 @@
 
 export const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
+/** Whether a name is plain enough to echo in a start message: upper-case, digits and `_`, at most 64 characters. */
+export const isStrictEnvDisplayName = (name: string): boolean =>
+  /^[A-Z_][A-Z0-9_]{0,63}$/.test(name);
+
 /** Env names the factory sets itself: no config file can override them (spec §5.1). */
 export const FACTORY_ENV_NAMES: readonly string[] = [
   "CLAUDE_CONFIG_DIR",

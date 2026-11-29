@@ -229,11 +229,11 @@ export function agentPolicyIssues(i: AgentPolicyInput): ProfileIssue[] {
   // Rule 4: env names an agent adds or changes, and references to them.
   const refuseName = (part: keyof typeof FILES, path: string[], name: string) =>
     add(part, path, `${name} can only be set by a human.`);
-  const wasSecrets = new Set(Array.isArray(before.yaml.secrets) ? before.yaml.secrets : []);
-  if (Array.isArray(after.yaml.secrets))
-    for (const [n, name] of after.yaml.secrets.entries())
-      if (typeof name === "string" && !wasSecrets.has(name) && isRefusedEnv(name))
-        refuseName("yaml", ["yaml", "secrets", String(n)], name);
+  const secretsOf = (y: Rec) => (isRec(y.secrets) ? y.secrets : {});
+  const priorSecrets = secretsOf(before.yaml);
+  for (const name of Object.keys(secretsOf(after.yaml)))
+    if (!Object.hasOwn(priorSecrets, name) && isRefusedEnv(name))
+      refuseName("yaml", ["yaml", "secrets", name], name);
   const envOf = (y: Rec) => (isRec(y.env) ? y.env : {});
   const priorYamlEnv = envOf(before.yaml);
   for (const [name, v] of Object.entries(envOf(after.yaml))) {

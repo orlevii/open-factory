@@ -5,6 +5,7 @@ import {
   isRefusedEnv,
   isReservedEnvName,
   isReservedSecretName,
+  isStrictEnvDisplayName,
 } from "./env-names.ts";
 
 describe("env names (spec §7.4)", () => {
@@ -54,4 +55,11 @@ describe("env names (spec §7.4)", () => {
     expect(isReservedSecretName("TMPDIR")).toBe(true);
     expect(isReservedSecretName("GH_TOKEN")).toBe(false);
   });
+});
+
+test("isStrictEnvDisplayName: upper-case names of at most 64 characters", () => {
+  for (const n of ["GH_TOKEN", "_X", "A1"]) expect(isStrictEnvDisplayName(n)).toBe(true);
+  for (const n of ["gh_token", "1A", "A-B", "", "A".repeat(65), "A B"])
+    expect(isStrictEnvDisplayName(n)).toBe(false);
+  expect(isStrictEnvDisplayName("A".repeat(64))).toBe(true);
 });

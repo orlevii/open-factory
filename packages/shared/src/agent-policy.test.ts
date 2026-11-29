@@ -207,7 +207,7 @@ describe("rule 4: env names and references", () => {
   ])("%s is refused in yaml env, yaml secrets and an MCP server's env", (name) => {
     const want = [`${name} can only be set by a human.`];
     expect(messages(edited((d) => (d.yaml.env = { [name]: "x" })))).toEqual(want);
-    expect(messages(edited((d) => (d.yaml.secrets = [name])))).toEqual(want);
+    expect(messages(edited((d) => (d.yaml.secrets = { [name]: "k" })))).toEqual(want);
     expect(
       messages(edited((d) => (d.mcp.mcpServers.gh = { command: "x", env: { [name]: "x" } }))),
     ).toEqual(want);
@@ -218,7 +218,7 @@ describe("rule 4: env names and references", () => {
       messages(
         edited((d) => {
           d.yaml.env = { LOG_LEVEL: "debug" };
-          d.yaml.secrets = ["LOG_LEVEL"];
+          d.yaml.secrets = { LOG_LEVEL: "k" };
           d.mcp.mcpServers.gh = { command: "x", env: { LOG_LEVEL: "1" } };
         }),
       ),
@@ -243,7 +243,7 @@ describe("rule 4: env names and references", () => {
       messages(
         {
           settings: {},
-          yaml: { env: { NODE_OPTIONS: "x" }, secrets: ["PATH"] },
+          yaml: { env: { NODE_OPTIONS: "x" }, secrets: { PATH: "k" } },
           mcp: { mcpServers: {} },
         },
         { target: "agent", frozen: undefined },

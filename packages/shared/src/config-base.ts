@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { ENV_NAME } from "./env-names.ts";
+import { MSG } from "./messages.ts";
+import { secretKeySchema } from "./names.ts";
 
 /** Limits on config files (spec §5.1). Profiles and agents share them. */
 export const CONFIG_LIMITS = {
@@ -56,3 +58,31 @@ export const envMapSchema = z.record(z.string(), z.string()).superRefine((m, ctx
       ctx.addIssue({ code: "custom", path: [name], message: CONFIG_MSG.valueTooLong });
   }
 });
+
+/** `secrets:` of agent.yaml and profile.yaml: ENV_NAME → secret key, at most 200 entries. */
+export const secretsMapSchema = z.record(z.string(), secretKeySchema).superRefine((m, ctx) => {
+  const names = Object.keys(m);
+  if (names.length > CONFIG_LIMITS.listItems)
+    ctx.addIssue({ code: "custom", message: CONFIG_MSG.tooManyItems });
+  for (const name of names)
+    if (!ENV_NAME.test(name))
+      ctx.addIssue({ code: "custom", path: [name], message: MSG.secretEnvName });
+});
+
+/** A name set in both `env:` and `secrets:` of one layer: one issue at `secrets.<NAME>`. */
+export function inLayerEnvIssues(yaml: {
+  env: Record<string, string>;
+  secrets: Record<string, string>;
+}): { path: string[]; message: string }[] {
+  return Object.keys(yaml.secrets)
+    .filter((name) => Object.hasOwn(yaml.env, name))
+    .map((name) => ({ path: ["secrets", name], message: MSG.inLayerEnv }));
+}
+
+/** Adds `inLayerEnvIssues` of a parsed yaml to a refinement context. */
+export function addInLayerEnvIssues(
+  yaml: { env: Record<string, string>; secrets: Record<string, string> },
+  ctx: z.RefinementCtx,
+): void {
+  for (const i of inLayerEnvIssues(yaml)) ctx.addIssue({ code: "custom", ...i });
+}

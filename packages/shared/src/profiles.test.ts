@@ -20,7 +20,7 @@ test("defaults: display name is the folder name, runtime unset", () => {
     description: "Reviews UI.",
     permissionMode: "auto",
     skills: [],
-    secrets: [],
+    secrets: {},
     env: {},
   });
   expect(profileConfigSchema.parse(r.data)).toEqual(r.data);

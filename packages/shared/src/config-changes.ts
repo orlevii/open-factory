@@ -65,6 +65,18 @@ function namedLines(a: Rec, b: Rec, label: string): string[] {
   return out;
 }
 
+/** Secret lines by env name: added, removed, or assigned another key. Neither the key nor its value is shown. */
+function secretLines(a: Rec, b: Rec): string[] {
+  const out: string[] = [];
+  for (const [k, v] of Object.entries(b)) {
+    if (!(k in a)) out.push(`added secret ${oneLine(k)}`);
+    else if (canonicalJson(a[k]) !== canonicalJson(v))
+      out.push(`secret ${oneLine(k)} now uses another key`);
+  }
+  for (const k of Object.keys(a)) if (!(k in b)) out.push(`removed secret ${oneLine(k)}`);
+  return out;
+}
+
 const withoutKeys = (r: Rec, keys: readonly string[]): Rec =>
   Object.fromEntries(Object.entries(r).filter(([k]) => !keys.includes(k)));
 
@@ -129,7 +141,7 @@ export function describeDocChanges(a: ConfigDoc, b: ConfigDoc): string[] {
       out.push(`${label}: ${shown(ta[key])} → ${shown(tb[key])}${unit}`);
 
   out.push(...listLines(ta.skills, tb.skills, "skill"));
-  out.push(...listLines(ta.secrets, tb.secrets, "secret"));
+  out.push(...secretLines(rec(ta.secrets), rec(tb.secrets)));
   out.push(...listLines(ta.projects, tb.projects, "project"));
   out.push(...listLines(ta.may_spawn, tb.may_spawn, "may spawn", { prefix: true }));
 
@@ -188,7 +200,11 @@ type Kind = { test: RegExp; label: string; plural?: string };
 const KINDS: readonly Kind[] = [
   { test: /^(added|removed) skill /, label: "skill", plural: "skills" },
   { test: /^skill \S+ (updated|now from) /, label: "skill", plural: "skills" },
-  { test: /^(added|removed) secret /, label: "secret", plural: "secrets" },
+  {
+    test: /^(added|removed) secret |^secret .* now uses another key$/,
+    label: "secret",
+    plural: "secrets",
+  },
   { test: /^(added|removed) (allow|deny) rule/, label: "rule", plural: "rules" },
   { test: /^(added|removed) trust note/, label: "trust note", plural: "trust notes" },
   { test: /^(added|removed) bundled skill /, label: "bundled skill", plural: "bundled skills" },

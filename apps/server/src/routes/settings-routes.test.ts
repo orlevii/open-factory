@@ -1,12 +1,10 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { schema } from "@open-factory/db";
-import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { FIELD_MSG } from "../field-messages.ts";
 import { makeTestApp } from "../test/helpers.ts";
-import { seedTestPrincipal } from "../test/principals.ts";
+import { agentConfigDir } from "../workspace/paths.ts";
 
 let t: Awaited<ReturnType<typeof makeTestApp>>;
 let cookie: string;
@@ -86,11 +84,8 @@ test("projects: create 201, list, patch, conflicts, delete 204 or 409", async ()
   expect(patched.json().project.hostPath).toContain(path.basename(dirB));
   expect((await call("PATCH", "/api/projects/ghost", { hostPath: dirB })).statusCode).toBe(404);
 
-  const agent = await t.seedAgent({ handle: "dev" });
-  const [p] = await t.db.select().from(schema.projects).where(eq(schema.projects.name, "app"));
-  await t.db
-    .insert(schema.agentProjectGrants)
-    .values({ agentId: agent.id, projectId: p?.id ?? "" });
+  // An agent uses a project its agent.yaml lists.
+  const agent = await t.seedAgent({ handle: "dev", yaml: { projects: ["app"] } });
   const busy = await call("DELETE", "/api/projects/app");
   expect(busy.statusCode).toBe(409);
   expect(busy.json().error).toMatchObject({
@@ -98,28 +93,10 @@ test("projects: create 201, list, patch, conflicts, delete 204 or 409", async ()
     grantedTo: ["dev"],
     archivedGrantedTo: [],
   });
-  await t.db.delete(schema.agentProjectGrants);
-  expect((await call("DELETE", "/api/projects/app")).statusCode).toBe(204);
-});
-
-test("projects: a project granted only to a terminated spawned agent can be removed", async () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "of-rp-t-"));
-  expect((await call("POST", "/api/projects", { name: "term", hostPath: dir })).statusCode).toBe(
-    201,
+  // Dropped from agent.yaml (a hand edit): no longer in use.
+  writeFileSync(
+    path.join(agentConfigDir(t.factoryHome, agent.ref), "agent.yaml"),
+    "runtime: local\n",
   );
-  const lead = await t.seedAgent({ handle: "lead-t" });
-  await seedTestPrincipal(t.db, "agent", "kid-term-ab12", "kid-term");
-  await t.db.insert(schema.agents).values({
-    id: "kid-term",
-    displayName: "kid",
-    template: "t",
-    config: lead.config,
-    runtime: "local",
-    kind: "ephemeral",
-    reportsTo: lead.id,
-    credentialId: null,
-    terminatedAt: new Date(),
-  });
-  // Termination deletes the grant rows, so a terminated agent holds none.
-  expect((await call("DELETE", "/api/projects/term")).statusCode).toBe(204);
+  expect((await call("DELETE", "/api/projects/app")).statusCode).toBe(204);
 });

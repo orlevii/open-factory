@@ -5,7 +5,6 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { AgentRuntime } from "../agents/agent-runtime.ts";
 import { ev, FakeDriver, type FakeProcess } from "../agents/testing/fake-driver.ts";
 import { sendAs } from "../agents/testing/runtime-harness.ts";
-import { applyFactorySettings } from "../routes/settings.ts";
 import { makeTestApp, signUp } from "../test/helpers.ts";
 import { testRef } from "../test/principals.ts";
 
@@ -145,12 +144,15 @@ test("a changed default credential restarts an idle agent that inherits it onto 
   expect(await startedCred(lead.id)).toBe(credId["cred-a"]);
   const startsBefore = driver.starts.length;
 
-  const changed = await applyFactorySettings(
-    app.app,
-    { defaultCredential: "cred-b" },
-    { id: or.user.id, ref: testRef(or.user.id), handle: "or" },
-  );
-  expect(changed).toEqual(["defaultCredential"]);
+  // Over HTTP: the route that Settings → Factory saves through.
+  const r = await app.app.inject({
+    method: "PATCH",
+    url: "/api/settings/factory",
+    headers: { cookie: or.cookie },
+    payload: { defaultCredential: "cred-b" },
+  });
+  expect(r.statusCode).toBe(200);
+  expect(r.json()).toMatchObject({ defaultCredential: "cred-b" });
   await new Promise((r) => setImmediate(r));
   await rt.settled();
   await rtFixed.settled();

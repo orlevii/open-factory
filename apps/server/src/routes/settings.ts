@@ -11,6 +11,7 @@ import type { FastifyInstance } from "fastify";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { requireUser } from "../auth/require-user.ts";
 import { ApiError } from "../errors.ts";
+import { FIELD_MSG } from "../field-messages.ts";
 
 /** S10 §8.3: the factory settings, human session only; the local runtime flag is env-only (Q7) and read-only here. */
 export const settingsRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { db }) => {
@@ -46,11 +47,25 @@ export const settingsRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { d
           },
         );
       }
+      // An absent key is left alone; null clears the default (an own key whose value is undefined).
       const patch = Object.fromEntries(
-        Object.entries(r.data).filter(([, v]) => v !== undefined),
-      ) as typeof r.data;
+        Object.entries(r.data)
+          .filter(([, v]) => v !== undefined)
+          .map(([k, v]) => [k, v ?? undefined]),
+      ) as Partial<FactorySettingsValues>;
       // An empty patch changes nothing: no write, no editor stamp, no frame.
       if (Object.keys(patch).length === 0) return dto(app, db);
+      if (patch.defaultCredential !== undefined) {
+        const [cred] = await db
+          .select({ name: schema.credentials.name })
+          .from(schema.credentials)
+          .where(eq(schema.credentials.name, patch.defaultCredential));
+        if (!cred) {
+          throw new ApiError(400, "invalid_settings", FIELD_MSG.chooseCredential, {
+            fields: { defaultCredential: FIELD_MSG.chooseCredential },
+          });
+        }
+      }
       if (!req.user) throw new Error("requireUser did not set request.user");
       await applyFactorySettings(app, patch, req.user);
       return dto(app, db);
@@ -87,8 +102,12 @@ async function dto(app: FastifyInstance, db: Db): Promise<FactorySettingsDto> {
     memberUpdateDebounceSeconds: s.memberUpdateDebounceSeconds,
     loopGuardMessages: s.loopGuardMessages,
     loopGuardWindowMinutes: s.loopGuardWindowMinutes,
+    ...(s.defaultModel ? { defaultModel: s.defaultModel } : {}),
+    ...(s.defaultEffort ? { defaultEffort: s.defaultEffort } : {}),
+    defaultRuntime: s.defaultRuntime,
+    ...(s.defaultCredential ? { defaultCredential: s.defaultCredential } : {}),
     allowLocalRuntime: app.config.allowLocalRuntime,
-    defaultImage: app.config.defaultImage,
+    defaultImage: s.defaultImage ?? app.config.defaultImage,
     updatedAt: s.updatedAt?.toISOString() ?? null,
     updatedBy: editor ? `@${editor.handle}` : null,
   };

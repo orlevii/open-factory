@@ -189,7 +189,7 @@ export const agentsRoutes: FastifyPluginAsyncZod = async (app) => {
     async (req) => ({ agent: await app.agents.update(req.params.ref, req.body, human(req)) }),
   );
 
-  // I2 §12.1: the agent's overlay over its template. The version is derived from the overlay, never stored.
+  // Spec §8.3: the agent's config files with their hashes, issues, resolved run settings and restart status.
   app.get(
     "/api/agents/:ref/config",
     { schema: { params: refParams, response: { 200: agentConfigResponseSchema } } },
@@ -205,8 +205,8 @@ export const agentsRoutes: FastifyPluginAsyncZod = async (app) => {
         response: { 200: putAgentConfigResponseSchema },
       },
     },
-    async (req) =>
-      app.configs.saveOverlay(req.params.ref, req.body.overlay, req.body.baseVersion, human(req)),
+    // One PUT for several files, so a form save touching agent.yaml and settings.json is all or none.
+    async (req) => app.configs.save(req.params.ref, req.body.changes, human(req)),
   );
 
   /**

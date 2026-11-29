@@ -1,10 +1,8 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { schema } from "@open-factory/db";
 import type { ServerMessage } from "@open-factory/shared";
-import { eq, sql } from "drizzle-orm";
-import { afterAll, beforeAll, expect, test, vi } from "vitest";
-import { fileHash, type TemplateChange } from "../templates/template-index.ts";
+import { afterAll, beforeAll, expect, test } from "vitest";
+import { fileHash } from "../templates/template-index.ts";
 import { makeTestApp } from "../test/helpers.ts";
 
 const SECRET = "sk-ant-oat01-SECRETSHAPED0123456789";
@@ -21,13 +19,11 @@ let cookie: string;
 const dir = () => path.join(h.factoryHome, "templates/dev");
 const file = (f: string) => path.join(dir(), f);
 const read = (f: string) => readFileSync(file(f), "utf8");
-const changes: TemplateChange[] = [];
 const frames: ServerMessage[] = [];
 
 beforeAll(async () => {
   h = await makeTestApp();
   cookie = (await h.signUpUser({ handle: "or" })).cookie;
-  h.app.templates.onChange((e) => void changes.push(e));
   h.app.bus.subscribeAll((m) => void frames.push(m));
 });
 afterAll(() => h.close());
@@ -40,7 +36,6 @@ const reset = async () => {
   mkdirSync(path.join(dir(), "skills/mine"), { recursive: true });
   await h.app.templates.scanOne("dev");
   await settle();
-  changes.length = 0;
   frames.length = 0;
 };
 const rmIf = async (p: string) => {
@@ -58,11 +53,10 @@ const call = (method: "GET" | "PUT", payload?: object) =>
     ...(payload ? { payload } : {}),
   });
 type Cfg = {
-  doc: { template: Record<string, unknown>; settings: object; mcp: { mcpServers: object } } | null;
+  doc: { yaml: Record<string, unknown>; settings: object; mcp: { mcpServers: object } } | null;
   hashes: Record<string, string | null>;
   issues: { message: string; path?: string }[];
   localSkills: string[];
-  agents: { live: number; archived: number; cantStart: number };
 };
 const get = async () => (await call("GET")).json() as Cfg;
 const put = async (edit: (c: NonNullable<Cfg["doc"]>) => void, hashes?: Cfg["hashes"]) => {
@@ -72,11 +66,11 @@ const put = async (edit: (c: NonNullable<Cfg["doc"]>) => void, hashes?: Cfg["has
   return call("PUT", { doc, baseHashes: hashes ?? c.hashes });
 };
 
-test("GET returns the doc without the derived key, hashes, local skills and counts", async () => {
+test("GET returns the doc without the derived key, hashes and local skills", async () => {
   await reset();
   const c = await get();
   expect(c.issues).toEqual([]);
-  expect(c.doc?.template).toEqual({
+  expect(c.doc?.yaml).toEqual({
     name: "dev",
     display_name: "Dev",
     runtime: "docker",
@@ -88,32 +82,6 @@ test("GET returns the doc without the derived key, hashes, local skills and coun
   expect(c.hashes).toMatchObject({ "mcp.json": null });
   expect(c.hashes["template.yaml"]).toMatch(/^[0-9a-f]{64}$/);
   expect(c.hashes["settings.json"]).toBeNull();
-  expect(c.agents).toEqual({ live: 0, archived: 0, cantStart: 0 });
-});
-
-test("GET counts live and archived agents; only an invalid template has agents that can't start", async () => {
-  await reset();
-  await h.seedAgent({ handle: "ana" });
-  await h.seedAgent({ handle: "bob" });
-  await h.seedAgent({ handle: "cy" });
-  await h.db.update(schema.agents).set({ template: "dev" });
-  await h.db
-    .update(schema.agents)
-    .set({ archivedAt: new Date() })
-    .where(eq(schema.agents.id, sql`(select id from principals where handle = ${"cy"})`));
-  await h.db
-    .update(schema.agents)
-    .set({ config: { bogus: SECRET } as never })
-    .where(eq(schema.agents.id, sql`(select id from principals where handle = ${"bob"})`));
-  const ok = await get();
-  expect(ok.agents).toEqual({ live: 2, archived: 1, cantStart: 0 });
-  writeFileSync(file("settings.json"), "{");
-  const broken = await get();
-  expect(broken.doc).toBeNull();
-  expect(broken.agents).toEqual({ live: 2, archived: 1, cantStart: 2 });
-  expect(broken.issues.some((i) => i.message.startsWith("JSON"))).toBe(true);
-  await reset();
-  await h.db.delete(schema.agents);
 });
 
 test("malformed files never echo their text in the issues", async () => {
@@ -147,12 +115,12 @@ test("404 for a template that doesn't exist", async () => {
 test("PUT sets and deletes only the owned keys: comments, order and other keys survive", async () => {
   await reset();
   const r = await put((d) => {
-    delete d.template.model;
-    d.template.effort = "high";
-    d.template.skills = [];
-    d.template.display_name = "Changed"; // not form-owned: ignored
-    d.template.sneaky = 1; // unknown: never written
-    d.template.local_skill_names = ["x"]; // derived: never written
+    delete d.yaml.model;
+    d.yaml.effort = "high";
+    d.yaml.skills = [];
+    d.yaml.display_name = "Changed"; // not form-owned: ignored
+    d.yaml.sneaky = 1; // unknown: never written
+    d.yaml.local_skill_names = ["x"]; // derived: never written
   });
   expect(r.statusCode).toBe(200);
   const yaml = read("template.yaml");
@@ -188,7 +156,7 @@ test("an invalid mcp.json in the doc is a 400 and template.yaml stays untouched"
   await reset();
   const before = read("template.yaml");
   const r = await put((d) => {
-    d.template.effort = "high";
+    d.yaml.effort = "high";
     d.mcp.mcpServers = { factory: { command: "node", args: [SECRET], env: { K: SECRET } } };
   });
   expect(r.statusCode).toBe(400);
@@ -196,7 +164,6 @@ test("an invalid mcp.json in the doc is a 400 and template.yaml stays untouched"
   expect(r.json().error.issues[0]).toMatchObject({ file: "mcp.json", severity: "error" });
   expect(read("template.yaml")).toBe(before);
   expect(existsSync(file("mcp.json"))).toBe(false);
-  expect(changes).toEqual([]);
 });
 
 test("validation never echoes a secret value, key or url", async () => {
@@ -222,8 +189,8 @@ test("validation never echoes a secret value, key or url", async () => {
     };
   });
   await leaks((d) => {
-    d.template.model = `${SECRET}!`;
-    d.template.skills = [SECRET];
+    d.yaml.model = `${SECRET}!`;
+    d.yaml.skills = [SECRET];
     Object.assign(d.settings, { enabledPlugins: { [`${SECRET}@${SECRET}`]: true } });
   });
   expect(read("template.yaml")).toBe(YAML);
@@ -235,7 +202,7 @@ test("mcp.json keys other than mcpServers survive a save", async () => {
   const c = await get();
   expect(c.doc?.mcp).toHaveProperty("inputs");
   const r = await put((d) => {
-    d.template.effort = "low";
+    d.yaml.effort = "low";
     d.mcp.mcpServers = {};
   });
   expect(r.statusCode).toBe(200);
@@ -257,7 +224,7 @@ test("a failed write leaves no temp files and still re-indexes", async () => {
   mkdirSync(file("settings.json")); // a directory: its rename can't succeed
   const c = await get();
   const r = await call("PUT", {
-    doc: { ...c.doc, settings: { a: 1 }, template: { ...c.doc?.template, effort: "low" } },
+    doc: { ...c.doc, settings: { a: 1 }, yaml: { ...c.doc?.yaml, effort: "low" } },
     baseHashes: c.hashes,
   });
   expect(r.statusCode).toBeGreaterThanOrEqual(500);
@@ -273,7 +240,7 @@ test("only changed files are written; an absent mcp.json is not created for empt
   writeFileSync(file("settings.json"), '{"a":1}');
   const before = (await get()).hashes;
   const r = await put((d) => {
-    d.template.effort = "low";
+    d.yaml.effort = "low";
   });
   expect(r.statusCode).toBe(200);
   const after = r.json().hashes;
@@ -285,7 +252,7 @@ test("only changed files are written; an absent mcp.json is not created for empt
   writeFileSync(file("settings.json"), '{ "a" : 1 }');
   const h2 = (await get()).hashes;
   await put((d) => {
-    d.template.effort = "high";
+    d.yaml.effort = "high";
   }, h2);
   expect(read("settings.json")).toBe('{ "a" : 1 }');
   // A real settings change writes it, and a server creates mcp.json.
@@ -298,20 +265,17 @@ test("only changed files are written; an absent mcp.json is not created for empt
   expect(JSON.parse(read("mcp.json"))).toEqual({ mcpServers: { gh: { command: "npx" } } });
 });
 
-test("one save fires the template change once, with the caller's handle, and the WS frame at once", async () => {
+test("one save publishes the WS frame once, at once", async () => {
   await reset();
   const r = await put((d) => {
-    d.template.effort = "max";
+    d.yaml.effort = "max";
     d.settings = { x: 1 };
     d.mcp.mcpServers = { gh: { command: "npx" } };
   });
   expect(r.statusCode).toBe(200);
-  // The frame is published before the change flow is awaited.
-  expect(frames).toContainEqual({ type: "config_changed", template: "dev" });
-  await vi.waitFor(() => expect(changes.length).toBe(1));
-  await settle();
-  expect(changes.length).toBe(1);
-  expect(changes[0]).toMatchObject({ name: "dev", by: expect.stringMatching(/^<@[0-9a-z]{8}>$/) });
+  expect(frames.filter((f) => f.type === "config_changed")).toEqual([
+    { type: "config_changed", template: "dev" },
+  ]);
 });
 
 test("a save that changes nothing writes nothing", async () => {
@@ -321,8 +285,6 @@ test("a save that changes nothing writes nothing", async () => {
   expect(r.statusCode).toBe(200);
   expect(r.json().hashes).toEqual(before);
   expect(read("template.yaml")).toBe(YAML);
-  await settle();
-  expect(changes).toEqual([]);
   // Nothing changed, so open pages aren't told to refetch.
   expect(frames).not.toContainEqual({ type: "config_changed", template: "dev" });
 });

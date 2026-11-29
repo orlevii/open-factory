@@ -139,10 +139,20 @@ export const factorySettingsSchema = factorySettingsValuesSchema.extend({
 });
 export type FactorySettingsDto = z.infer<typeof factorySettingsSchema>;
 
+const defaults = factorySettingsValuesSchema.shape;
+/**
+ * Strict. `null` clears an optional default (the image then reads `FACTORY_DEFAULT_IMAGE`); the runtime default always
+ * has a value. That a default credential names one that exists is checked by the route.
+ */
 export const patchFactorySettingsSchema = z.strictObject({
   warmWindowMinutes: bounded(FACTORY_BOUNDS.warmWindowMinutes).optional(),
   memberUpdateDebounceSeconds: bounded(FACTORY_BOUNDS.memberUpdateDebounceSeconds).optional(),
   loopGuardMessages: bounded(FACTORY_BOUNDS.loopGuardMessages).optional(),
   loopGuardWindowMinutes: bounded(FACTORY_BOUNDS.loopGuardWindowMinutes).optional(),
+  defaultModel: defaults.defaultModel.unwrap().nullable().optional(),
+  defaultEffort: defaults.defaultEffort.unwrap().nullable().optional(),
+  defaultRuntime: defaults.defaultRuntime.unwrap().optional(),
+  defaultImage: defaults.defaultImage.unwrap().nullable().optional(),
+  defaultCredential: defaults.defaultCredential.unwrap().nullable().optional(),
 });
 export type PatchFactorySettings = z.infer<typeof patchFactorySettingsSchema>;

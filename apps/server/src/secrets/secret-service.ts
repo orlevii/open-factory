@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { type Db, schema } from "@open-factory/db";
 import type { SecretSummary } from "@open-factory/shared";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { ConfigReadModel, ConfigUser } from "../agents/config-read-model.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
 import type { Vault } from "../crypto/vault.ts";
@@ -17,8 +17,8 @@ export class SecretService {
     private readonly d: {
       db: Db;
       vault: Vault;
-      readModel: Pick<ConfigReadModel, "agentsListing">;
-      profiles: Pick<ProfileIndex, "usingSecret">;
+      readModel: Pick<ConfigReadModel, "agents" | "agentsListing">;
+      profiles: Pick<ProfileIndex, "usingSecret" | "secretUsers">;
       runtimes: AgentRuntimes;
       log?: { warn: (obj: object, msg: string) => void };
     },
@@ -71,9 +71,27 @@ export class SecretService {
   }
 
   async list(): Promise<SecretSummary[]> {
-    const rows = await this.d.db.select().from(schema.secrets);
+    const [rows, agents, profiles] = await Promise.all([
+      this.d.db.select().from(schema.secrets),
+      this.d.readModel.agents(),
+      this.d.profiles.secretUsers(),
+    ]);
     rows.sort((a, b) => a.displayName.localeCompare(b.displayName) || a.key.localeCompare(b.key));
-    return Promise.all(rows.map((r) => this.summary(r)));
+    const byKey = new Map<string, ConfigUser[]>();
+    for (const a of agents)
+      for (const key of new Set(Object.values(a.yaml?.secrets ?? {})))
+        byKey.set(key, [...(byKey.get(key) ?? []), a]);
+    return rows.map((r) => ({
+      key: r.key,
+      displayName: r.displayName,
+      updatedAt: r.updatedAt.toISOString(),
+      usedBy: {
+        profiles: profiles.get(r.key) ?? [],
+        agents: (byKey.get(r.key) ?? [])
+          .map((u) => ({ handle: u.handle, archived: u.archived }))
+          .sort((x, y) => x.handle.localeCompare(y.handle)),
+      },
+    }));
   }
 
   async create(b: { key: string; displayName: string; value: string }): Promise<SecretSummary> {
@@ -101,10 +119,9 @@ export class SecretService {
 
   /** The label changes; the value does not, so nobody restarts and `updatedAt` (the value's age) stays. */
   async setDisplayName(key: string, displayName: string): Promise<SecretSummary> {
-    const existing = await this.find(key);
     const [row] = await this.d.db
       .update(schema.secrets)
-      .set({ displayName, updatedAt: existing.updatedAt })
+      .set({ displayName, updatedAt: sql`${schema.secrets.updatedAt}` })
       .where(eq(schema.secrets.key, key))
       .returning();
     if (!row) throw notFound();

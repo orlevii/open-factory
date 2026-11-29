@@ -1,47 +1,37 @@
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { schema } from "@open-factory/db";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, expect, test } from "vitest";
 import { ConfigReadModel } from "../agents/config-read-model.ts";
-import { AgentConfigStore } from "../agents/config-store.ts";
 import { seedConfigAgent } from "../agents/testing/config-agents.ts";
 import { Vault } from "../crypto/vault.ts";
-import { createTestDb } from "../test/helpers.ts";
+import { makeProfileHarness } from "../profiles/testing/profile-harness.ts";
 import { seedTestUser } from "../test/principals.ts";
-import { KeyedMutex } from "../workspace/lock.ts";
 import { SecretService } from "./secret-service.ts";
 
-let t: Awaited<ReturnType<typeof createTestDb>>;
+let h: Awaited<ReturnType<typeof makeProfileHarness>>;
+let t: { db: typeof h.db };
 let home: string;
 let readModel: ConfigReadModel;
 let svc: SecretService;
-const profiles = {
-  usingSecret: async (key: string) => {
-    const rows = await t.db.select().from(schema.profiles);
-    return rows
-      .filter((r) => Object.values(r.config?.secrets ?? {}).includes(key))
-      .map((r) => r.name)
-      .sort();
-  },
-};
+let profiles: typeof h.idx;
 const vault = new Vault("t".repeat(40));
 const restarts: string[] = [];
 const VALUE = "ghp_SUPER-SECRET-VALUE-123";
 
 beforeAll(async () => {
-  t = await createTestDb();
+  h = await makeProfileHarness();
+  t = h;
+  profiles = h.idx;
   await seedTestUser(t.db, "or");
-  home = mkdtempSync(path.join(tmpdir(), "secrets-"));
-  readModel = new ConfigReadModel({
-    db: t.db,
-    configs: new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() }),
-  });
+  home = h.home;
+  readModel = new ConfigReadModel({ db: t.db, configs: h.configs });
   const runtimes = { requestRestart: async (id: string) => void restarts.push(id) };
   svc = new SecretService({ db: t.db, vault, readModel, profiles, runtimes: runtimes as never });
 });
-afterAll(() => t.close());
+afterAll(() => h.close());
+afterEach(async () => {
+  await t.db.delete(schema.secrets);
+});
 
 const agent = (
   handle: string,
@@ -92,7 +82,6 @@ test("create seals the value, lists by display name then key; a taken key is a f
     extra: { fields: { key: "Key already in use." } },
   });
   expect(vault.open((await rowOf("gh")).valueEnc, `secrets:${r.id}`)).toBe(VALUE);
-  await Promise.all(["gh", "aa", "zz"].map((k) => svc.remove(k)));
 });
 
 test("concurrent creates of one key: one wins, the other gets the field error", async () => {
@@ -103,7 +92,6 @@ test("concurrent creates of one key: one wins, the other gets the field error", 
   expect(res.filter((r) => r.status === "fulfilled")).toHaveLength(1);
   const bad = res.find((r) => r.status === "rejected") as PromiseRejectedResult;
   expect(bad.reason).toMatchObject({ message: "Key already in use." });
-  await svc.remove("race");
 });
 
 test("Review Focus 3: remove restarts only live users; usedBy shows the archived agent and the profile first", async () => {
@@ -132,7 +120,6 @@ test("Review Focus 4: creating a key an agent's yaml already references restarts
   const s = await svc.create({ key: "late", displayName: "Late", value: "v" });
   expect(restarts).toEqual([a.id]);
   expect(s.usedBy.agents).toEqual([{ handle: "waiting", archived: false }]);
-  await svc.remove("late");
 });
 
 test("Review Focus 5: two env names on one key list the agent once", async () => {
@@ -145,7 +132,6 @@ test("Review Focus 5: two env names on one key list the agent once", async () =>
   expect(restarts).toEqual([a.id]);
   const r = await rowOf("two");
   expect(vault.open(r.valueEnc, `secrets:${r.id}`)).toBe("v2");
-  await svc.remove("two");
 });
 
 test("setDisplayName restarts nobody and leaves updatedAt alone", async () => {
@@ -162,7 +148,6 @@ test("setDisplayName restarts nobody and leaves updatedAt alone", async () => {
   expect(after.updatedAt.getTime()).toBe(before.updatedAt.getTime());
   expect(out.updatedAt).toBe(before.updatedAt.toISOString());
   await expect(svc.setDisplayName("nope", "X")).rejects.toMatchObject({ code: "secret_not_found" });
-  await svc.remove("dn");
 });
 
 test("replaceValue bumps updatedAt; a missing key is a 404 for replace and remove, with a constant message", async () => {
@@ -171,7 +156,6 @@ test("replaceValue bumps updatedAt; a missing key is a 404 for replace and remov
   await new Promise((r) => setTimeout(r, 15));
   const out = await svc.replaceValue("rv", "v2");
   expect(out.updatedAt).not.toBe(before.updatedAt.toISOString());
-  await svc.remove("rv");
   for (const run of [() => svc.remove("NOPE"), () => svc.replaceValue("NOPE", "x")])
     await expect(run()).rejects.toMatchObject({
       status: 404,
@@ -195,7 +179,6 @@ test("a spawned agent is a user by its own agent.yaml; a terminated one never is
   expect(out.usedBy.agents.map((a) => a.handle)).toEqual(["sp-kid", "sp-lead"]);
   expect(restarts.sort()).toEqual([kid.id, lead.id].sort());
   expect(restarts).not.toContain(dead.id);
-  await svc.remove("kid");
 });
 
 test("one failed restart does not abort the others or the write, and is logged by handle only", async () => {
@@ -225,5 +208,4 @@ test("one failed restart does not abort the others or the write, and is logged b
   expect(warns[0]?.obj).toEqual({ handle: "sec-fail-a" });
   expect(JSON.stringify(warns)).not.toContain("boom");
   expect(JSON.stringify(warns)).not.toContain("fails");
-  await failing.remove("fails");
 });

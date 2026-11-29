@@ -266,15 +266,22 @@ export class ProfileIndex {
     return row?.config ?? null;
   }
 
-  /** The sorted names of the profiles whose indexed `secrets` map names `key` (invalid ones with a parsed config too). */
-  async usingSecret(key: string): Promise<string[]> {
+  /** Secret key -> the sorted names of the profiles whose indexed `secrets` map names it (invalid ones with a parsed config too). */
+  async secretUsers(): Promise<Map<string, string[]>> {
     const rows = await this.db
       .select({ name: schema.profiles.name, config: schema.profiles.config })
       .from(schema.profiles);
-    return rows
-      .filter((r) => Object.values(r.config?.secrets ?? {}).includes(key))
-      .map((r) => r.name)
-      .sort();
+    const out = new Map<string, string[]>();
+    for (const r of rows)
+      for (const key of new Set(Object.values(r.config?.secrets ?? {})))
+        out.set(key, [...(out.get(key) ?? []), r.name]);
+    for (const names of out.values()) names.sort();
+    return out;
+  }
+
+  /** The sorted names of the profiles whose indexed `secrets` map names `key`. */
+  async usingSecret(key: string): Promise<string[]> {
+    return (await this.secretUsers()).get(key) ?? [];
   }
 
   private index(name: string, ctx: ValidationContext) {

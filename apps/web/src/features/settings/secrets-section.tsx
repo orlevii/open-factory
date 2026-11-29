@@ -1,7 +1,7 @@
 import type { SecretSummary } from "@open-factory/shared";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { ErrorLine } from "@/components/error-line";
 import { InlineOutcome } from "@/components/inline-outcome";
 import { Button } from "@/components/ui/button";
@@ -15,16 +15,17 @@ import {
   SettingsSection,
   smallClass,
   TimeAgo,
-  useFocusLater,
 } from "@/features/settings/shared";
+import {
+  closeSheet,
+  openSheet,
+  openSheetForResult,
+  returnFocusAfterChild,
+} from "@/features/sheets/sheet-store";
 import { DeleteSecretDialog } from "./delete-secret-dialog";
-import { AddSecretForm } from "./forms/add-secret-form";
-import { EditSecretForm } from "./forms/edit-secret-form";
-import { ReplaceSecretValueForm } from "./forms/replace-secret-value-form";
 import { SecretUsersPeek } from "./secret-users-peek";
 
 type Outcome = { tone: "success" | "error" | "pending"; content: ReactNode; focusKey?: number };
-type Open = { kind: "edit" | "replace"; key: string };
 
 const matches = (s: SecretSummary, q: string) =>
   s.displayName.toLowerCase().includes(q) || s.key.includes(q);
@@ -32,49 +33,50 @@ const matches = (s: SecretSummary, q: string) =>
 export function SecretsSection({ addSecret }: { addSecret?: string }) {
   const query = useQuery({ ...secretsQueryOptions, refetchOnMount: false }); // the settings loader just fetched it
   const { data } = query;
+  const qc = useQueryClient();
   const remove = useDeleteSecret();
-  const focusLater = useFocusLater();
-  const [adding, setAdding] = useState(Boolean(addSecret));
-  const [prefill, setPrefill] = useState(addSecret ?? "");
   const [outcome, setOutcome] = useState<Outcome>();
-  const [rowOutcome, setRowOutcome] = useState<Record<string, Outcome>>({});
-  const [open, setOpen] = useState<Open>();
-  const [confirming, setConfirming] = useState<SecretSummary>();
+  // Only the key is held: the dialog reads the secret from the list, so its count and users stay current.
+  const [confirmKey, setConfirmKey] = useState<string>();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [search, setSearch] = useState("");
   const deleted = useRef(false);
 
-  // A later link to ?addSecret=NAME (while already here) opens the form with that display name. Adjusted
-  // during render, so the form opens in the same pass rather than after an effect.
-  const [seen, setSeen] = useState(addSecret);
-  if (addSecret && addSecret !== seen) {
-    setSeen(addSecret);
-    setPrefill(addSecret);
-    setAdding(true);
-  }
+  // Add secret is a sheet over this page. Its result (the new key) names the row to return focus to.
+  const openAdd = useCallback(
+    (name: string) => {
+      setOutcome(undefined);
+      openSheetForResult({ kind: "add-secret", name }, (key) => {
+        const added = qc
+          .getQueryData<SecretSummary[]>(secretsQueryOptions.queryKey)
+          ?.find((s) => s.key === key);
+        setOutcome({ tone: "success", content: `Added ${added?.displayName ?? key}.` });
+        returnFocusAfterChild(
+          () =>
+            document.getElementById(`secret-edit-button-${key}`) ??
+            document.getElementById("secrets-add"),
+        );
+      });
+    },
+    [qc],
+  );
 
-  const setRow = (key: string, o: Outcome | undefined) =>
-    setRowOutcome((x) => {
-      const next = { ...x };
-      if (o) next[key] = o;
-      else delete next[key];
-      return next;
-    });
+  // ?addSecret=NAME (a link from New agent's warnings, now or later) opens the sheet with that display name. Only once
+  // the list is loaded: a taken key is refused on the Key line, which needs the keys.
+  const loaded = data !== undefined;
+  useEffect(() => {
+    if (!addSecret || !loaded) return;
+    closeSheet(); // a later link replaces an open Add secret rather than stacking over it
+    openAdd(addSecret);
+  }, [addSecret, loaded, openAdd]);
 
+  const confirming = confirmKey === undefined ? undefined : data?.find((s) => s.key === confirmKey);
   const secrets = data ?? [];
   const q = search.trim().toLowerCase();
   const shown = q ? secrets.filter((s) => matches(s, q)) : secrets;
 
   const addButton = (
-    <Button
-      id="secrets-add"
-      type="button"
-      variant="ghost"
-      onClick={() => {
-        setOutcome(undefined);
-        setAdding(true);
-      }}
-    >
+    <Button id="secrets-add" type="button" variant="ghost" onClick={() => openAdd("")}>
       <Plus aria-hidden="true" data-icon="inline-start" />
       Add secret
     </Button>
@@ -89,7 +91,7 @@ export function SecretsSection({ addSecret }: { addSecret?: string }) {
       {!data && query.isError && (
         <ErrorLine text="Couldn't load secrets." onRetry={() => void query.refetch()} />
       )}
-      {data && secrets.length === 0 && !adding && (
+      {data && secrets.length === 0 && (
         <div className="grid justify-items-start gap-2">
           <p className="text-sm text-muted-foreground">No secrets yet.</p>
           {addButton}
@@ -124,10 +126,7 @@ export function SecretsSection({ addSecret }: { addSecret?: string }) {
                           type="button"
                           variant="ghost"
                           size="sm"
-                          onClick={() => {
-                            setRow(s.key, undefined);
-                            setOpen({ kind: "edit", key: s.key });
-                          }}
+                          onClick={() => openSheet({ kind: "edit-secret", key: s.key })}
                         >
                           Edit
                         </Button>
@@ -136,10 +135,7 @@ export function SecretsSection({ addSecret }: { addSecret?: string }) {
                           type="button"
                           variant="ghost"
                           size="sm"
-                          onClick={() => {
-                            setRow(s.key, undefined);
-                            setOpen({ kind: "replace", key: s.key });
-                          }}
+                          onClick={() => openSheet({ kind: "replace-secret", key: s.key })}
                         >
                           Replace value
                         </Button>
@@ -150,7 +146,7 @@ export function SecretsSection({ addSecret }: { addSecret?: string }) {
                           size="sm"
                           onClick={() => {
                             deleted.current = false;
-                            setConfirming(s);
+                            setConfirmKey(s.key);
                             setConfirmOpen(true);
                           }}
                         >
@@ -176,43 +172,6 @@ export function SecretsSection({ addSecret }: { addSecret?: string }) {
                       <SecretUsersPeek secret={s} />
                     </span>
                   </RowLine>
-                  <InlineOutcome
-                    tone={rowOutcome[s.key]?.tone}
-                    focusKey={rowOutcome[s.key]?.focusKey}
-                  >
-                    {rowOutcome[s.key]?.content}
-                  </InlineOutcome>
-                  {open?.key === s.key && open.kind === "edit" && (
-                    <EditSecretForm
-                      frame="inline"
-                      secret={s}
-                      onCancel={() => {
-                        setOpen(undefined);
-                        focusLater(`secret-edit-button-${s.key}`);
-                      }}
-                      onDone={() => {
-                        setOpen(undefined);
-                        setRow(s.key, { tone: "success", content: "Saved.", focusKey: Date.now() });
-                      }}
-                    />
-                  )}
-                  {open?.key === s.key && open.kind === "replace" && (
-                    <ReplaceSecretValueForm
-                      secret={s}
-                      onCancel={() => {
-                        setOpen(undefined);
-                        focusLater(`secret-replace-button-${s.key}`);
-                      }}
-                      onDone={() => {
-                        setOpen(undefined);
-                        setRow(s.key, {
-                          tone: "success",
-                          content: "Value replaced.",
-                          focusKey: Date.now(),
-                        });
-                      }}
-                    />
-                  )}
                 </li>
               ))}
             </SettingsList>
@@ -225,32 +184,7 @@ export function SecretsSection({ addSecret }: { addSecret?: string }) {
           {outcome?.content}
         </InlineOutcome>
       </div>
-      {/* Only once the list is loaded: a taken key is refused on the Key line, which needs the keys. */}
-      {data && adding ? (
-        <AddSecretForm
-          frame="inline"
-          // A later ?addSecret remounts the open form with the new name and refocuses Value.
-          key={prefill}
-          initialName={prefill}
-          existing={secrets.map((s) => s.key)}
-          onCancel={() => {
-            setAdding(false);
-            setPrefill("");
-            focusLater("secrets-add");
-          }}
-          onDone={(s) => {
-            setAdding(false);
-            setPrefill("");
-            setOutcome({
-              tone: "success",
-              content: `Added ${s.displayName}.`,
-              focusKey: Date.now(),
-            });
-          }}
-        />
-      ) : (
-        data && secrets.length > 0 && <div>{addButton}</div>
-      )}
+      {data && secrets.length > 0 && <div>{addButton}</div>}
       {confirming && (
         <DeleteSecretDialog
           secret={confirming}

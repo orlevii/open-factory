@@ -7,18 +7,17 @@ import { usePatchSecret } from "@/features/settings/api";
 import { monoClass } from "@/features/settings/shared";
 import { FORM_MSG } from "@/lib/form-messages.ts";
 import { FormFrame } from "./form-frame";
+import { checkDisplayName } from "./secret-key";
 
 const FIELDS = ["displayName"] as const;
 
 /** Edit secret (spec §13.7): the display name only. The key is a read-only line, and the value has its own action
  *  (Replace value), so it is never shown here, let alone prefilled. */
 export function EditSecretForm({
-  frame,
   secret,
   onDone,
   onCancel,
 }: {
-  frame: "inline" | "sheet";
   secret: SecretSummary;
   onDone(s: SecretSummary): void;
   onCancel(): void;
@@ -32,11 +31,7 @@ export function EditSecretForm({
     form: formRef,
     fields: FIELDS,
     checks: {
-      displayName: () => {
-        const n = displayName.trim();
-        if (n === "") return FORM_MSG.enterDisplayName;
-        return n.length > 80 ? FORM_MSG.displayNameLength : undefined;
-      },
+      displayName: () => checkDisplayName(displayName),
     },
   });
 
@@ -53,7 +48,7 @@ export function EditSecretForm({
 
   return (
     <FormFrame
-      frame={frame}
+      frame="sheet"
       label={`Edit ${secret.displayName}`}
       onSubmit={() => void submit()}
       onCancel={onCancel}

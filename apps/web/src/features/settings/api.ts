@@ -69,14 +69,16 @@ export const replaceSecretValue = (key: string, value: string) =>
 export const deleteSecret = (key: string) =>
   apiFetch(`/api/secrets/${enc(key)}`, { method: "DELETE", schema: none });
 
-/** The mutations refetch the list; a value is never written to the cache (the responses carry none). */
+/** The mutations refetch the list; a value is never written to the query cache (the responses carry none). A mutation
+ *  that carries a value (`variables`) is dropped from the MutationCache the moment it settles (`gcTime: 0`), or the
+ *  plaintext would sit there for the default five minutes. */
 function useRefreshSecrets() {
   const qc = useQueryClient();
   return () => qc.invalidateQueries({ queryKey: secretsQueryOptions.queryKey, exact: true });
 }
 export function useCreateSecret() {
   const refresh = useRefreshSecrets();
-  return useMutation({ mutationFn: createSecret, onSuccess: () => void refresh() });
+  return useMutation({ mutationFn: createSecret, gcTime: 0, onSuccess: () => void refresh() });
 }
 export function usePatchSecret() {
   const refresh = useRefreshSecrets();
@@ -89,6 +91,7 @@ export function useReplaceSecretValue() {
   const refresh = useRefreshSecrets();
   return useMutation({
     mutationFn: (v: { key: string; value: string }) => replaceSecretValue(v.key, v.value),
+    gcTime: 0,
     onSuccess: () => void refresh(),
   });
 }

@@ -14,7 +14,7 @@ import {
   useEmbedDirty,
   useEmbedDraft,
 } from "./form-frame";
-import { keyFromDisplayName } from "./secret-key";
+import { checkDisplayName, keyFromDisplayName } from "./secret-key";
 import { ValueField } from "./shared";
 
 type Field = "displayName" | "key" | "value";
@@ -52,11 +52,7 @@ export function AddSecretForm({
     form: formRef,
     fields: FIELDS,
     checks: {
-      displayName: () => {
-        const n = displayName.trim();
-        if (n === "") return FORM_MSG.enterDisplayName;
-        return n.length > 80 ? FORM_MSG.displayNameLength : undefined;
-      },
+      displayName: () => checkDisplayName(displayName),
       key: () => {
         const r = secretKeySchema.safeParse(key);
         if (!r.success) return r.error.issues[0]?.message;
@@ -83,6 +79,8 @@ export function AddSecretForm({
       if (!(err instanceof ApiError)) return o.fail(FORM_MSG.addSecretFailed);
       // Server field errors (a taken key, a bad name) land under their fields whatever the status.
       if (!f.server(err.body.fields as Record<string, string> | undefined)) o.fail(err.message);
+    } finally {
+      create.reset(); // the mutation's `variables` hold the value; let go of it (`gcTime: 0` then drops it)
     }
   }
 

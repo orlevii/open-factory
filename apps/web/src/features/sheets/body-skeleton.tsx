@@ -16,6 +16,8 @@ const ROWS: Partial<Record<SheetKind, number>> = {
   "add-credential": 3,
   "add-skills": 3,
   "add-secret": 2,
+  "edit-secret": 1,
+  "replace-secret": 1,
   "sign-in-again": 2,
   "edit-profile": 2,
 };

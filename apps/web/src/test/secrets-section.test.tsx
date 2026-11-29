@@ -1,16 +1,23 @@
 import type { SecretSummary } from "@open-factory/shared";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { resetSheets } from "@/features/sheets/sheet-store";
+import { principal } from "@/test/chat-fixtures";
 import { type Handler, json, mockApi } from "@/test/mock-api";
+import { refFor } from "@/test/refs";
 import { alice, renderApp } from "@/test/render-app";
 
 vi.mock("@/lib/auth-client", () => ({ authClient: { getSession: vi.fn() } }));
+let pushFrame: (m: unknown) => void = () => {};
 vi.mock("@/lib/ws", () => ({
-  connectWs: () => ({ close() {}, status: () => "open", send: () => true }),
+  connectWs: (o: { onMessage?: (m: unknown) => void }) => {
+    pushFrame = (m) => o.onMessage?.(m);
+    return { close() {}, status: () => "open", send: () => true };
+  },
 }));
 afterEach(() => {
+  window.history.replaceState({}, "", "/");
   resetSheets();
   vi.unstubAllGlobals();
 });
@@ -95,7 +102,8 @@ test("an empty list says so and offers Add secret", async () => {
   const region = await section();
   expect(await within(region).findByText("No secrets yet.")).toBeInTheDocument();
   await userEvent.click(within(region).getByRole("button", { name: "Add secret" }));
-  expect(within(region).getByLabelText("Display name")).toHaveFocus();
+  const sheet = await screen.findByRole("dialog", { name: "Add secret" });
+  await waitFor(() => expect(within(sheet).getByLabelText("Display name")).toHaveFocus());
 });
 
 test("typing a display name derives the key line; Change lets the key be typed; the POST carries both", async () => {
@@ -105,7 +113,7 @@ test("typing a display name derives the key line; Change lets the key be typed; 
   renderApp("/settings/secrets", alice);
   const region = await section();
   await userEvent.click(await within(region).findByRole("button", { name: "Add secret" }));
-  const form = within(region).getByRole("form", { name: "Add secret" });
+  const form = await screen.findByRole("form", { name: "Add secret" });
   await userEvent.type(within(form).getByLabelText("Display name"), "Personal GitHub token");
   expect(form).toHaveTextContent("Key personal-github-token · Change");
   expect(form).toHaveTextContent("Can't be changed later.");
@@ -130,7 +138,7 @@ test("a taken key is refused on the key line with Key already in use.", async ()
   renderApp("/settings/secrets", alice);
   const region = await section();
   await userEvent.click(await within(region).findByRole("button", { name: "Add secret" }));
-  const form = within(region).getByRole("form", { name: "Add secret" });
+  const form = await screen.findByRole("form", { name: "Add secret" });
   await userEvent.type(within(form).getByLabelText("Display name"), "Personal GitHub token");
   await userEvent.type(within(form).getByLabelText("Value"), "v{Enter}");
   const change = await within(form).findByRole("button", { name: "Change" });
@@ -157,7 +165,7 @@ test("a key conflict from the server lands on the key line too", async () => {
   renderApp("/settings/secrets", alice);
   const region = await section();
   await userEvent.click(await within(region).findByRole("button", { name: "Add secret" }));
-  const form = within(region).getByRole("form", { name: "Add secret" });
+  const form = await screen.findByRole("form", { name: "Add secret" });
   await userEvent.type(within(form).getByLabelText("Display name"), "Deploy key");
   await userEvent.type(within(form).getByLabelText("Value"), "v{Enter}");
   const change = await within(form).findByRole("button", { name: "Change" });
@@ -169,7 +177,7 @@ test("a typed key that breaks the syntax says how", async () => {
   renderApp("/settings/secrets", alice);
   const region = await section();
   await userEvent.click(await within(region).findByRole("button", { name: "Add secret" }));
-  const form = within(region).getByRole("form", { name: "Add secret" });
+  const form = await screen.findByRole("form", { name: "Add secret" });
   await userEvent.type(within(form).getByLabelText("Display name"), "Token");
   await userEvent.click(within(form).getByRole("button", { name: "Change" }));
   const key = within(form).getByLabelText("Key");
@@ -187,7 +195,7 @@ test("Edit changes the display name only: no key input, the key is a read-only l
   const region = await section();
   const r = await waitFor(() => row(region, "github-token"));
   await userEvent.click(within(r).getByRole("button", { name: "Edit" }));
-  const form = within(region).getByRole("form", { name: "Edit GitHub token" });
+  const form = await screen.findByRole("form", { name: "Edit GitHub token" });
   expect(within(form).queryByLabelText("Key")).not.toBeInTheDocument();
   expect(within(form).queryByLabelText("Value")).not.toBeInTheDocument();
   expect(form).toHaveTextContent("Key github-token");
@@ -197,7 +205,10 @@ test("Edit changes the display name only: no key input, the key is a read-only l
   await userEvent.click(within(form).getByRole("button", { name: "Save" }));
   await waitFor(() => expect(api.calls.some((c) => c.method === "PATCH")).toBe(true));
   expect(api.calls.find((c) => c.method === "PATCH")?.body).toEqual({ displayName: "GH PAT" });
-  expect(await within(region).findByText("Saved.")).toBeInTheDocument();
+  expect(await screen.findByText("Saved GH PAT.")).toBeInTheDocument();
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog", { name: "Edit secret" })).not.toBeInTheDocument(),
+  );
 });
 
 test("Replace value is its own action: a blank masked field, PUT to /value", async () => {
@@ -208,14 +219,15 @@ test("Replace value is its own action: a blank masked field, PUT to /value", asy
   const region = await section();
   const r = await waitFor(() => row(region, "github-token"));
   await userEvent.click(within(r).getByRole("button", { name: "Replace value" }));
-  const value = within(region).getByLabelText("New value");
+  const sheet = await screen.findByRole("dialog", { name: "Replace value" });
+  const value = await within(sheet).findByLabelText("New value");
   expect(value).toHaveValue("");
   expect(value).toHaveAttribute("type", "password");
-  expect(value).toHaveFocus();
+  await waitFor(() => expect(value).toHaveFocus());
   await userEvent.type(value, "ghp_new{Enter}");
-  expect(await within(region).findByText("Value replaced.")).toBeInTheDocument();
+  await waitFor(() => expect(api.calls.some((c) => c.method === "PUT")).toBe(true));
   expect(api.calls.find((c) => c.method === "PUT")?.body).toEqual({ value: "ghp_new" });
-  expect(within(region).queryByDisplayValue("ghp_new")).not.toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByDisplayValue("ghp_new")).not.toBeInTheDocument());
 });
 
 test("Delete names how many agents fail to start, caps the users at 8 with Show all, archived marked", async () => {
@@ -241,11 +253,116 @@ test("Delete names how many agents fail to start, caps the users at 8 with Show 
   );
 });
 
-test("?addSecret=Name opens the add form with the display name filled and the value focused", async () => {
+test("?addSecret=Name opens the add sheet with the display name filled and the value focused", async () => {
   world([]);
   renderApp("/settings/secrets?addSecret=Deploy%20key", alice);
+  const sheet = await screen.findByRole("dialog", { name: "Add secret" });
+  expect(await within(sheet).findByLabelText("Value")).toHaveFocus();
+  expect(within(sheet).getByLabelText("Display name")).toHaveValue("Deploy key");
+  expect(within(sheet).getByRole("form")).toHaveTextContent("Key deploy-key");
+});
+
+test("a later ?addSecret updates the open add sheet and refocuses the value field", async () => {
+  world([]);
+  // A sheet opened as the page mounts takes its page from the browser location, which the memory router doesn't move.
+  window.history.replaceState({}, "", "/settings/secrets");
+  const { router } = renderApp("/settings/secrets?addSecret=Deploy%20key", alice);
+  const sheet = await screen.findByRole("dialog", { name: "Add secret" });
+  expect(await within(sheet).findByLabelText("Value")).toHaveFocus();
+  await userEvent.click(within(sheet).getByRole("textbox", { name: "Display name" }));
+  await router.navigate({ to: "/settings/secrets", search: { addSecret: "NPM token" } });
+  await waitFor(() =>
+    expect(screen.getByRole("textbox", { name: "Display name" })).toHaveValue("NPM token"),
+  );
+  await waitFor(() => expect(screen.getByLabelText("Value")).toHaveFocus());
+  expect(screen.getByRole("form", { name: "Add secret" })).toHaveTextContent("Key npm-token");
+});
+
+test("after principal_updated, the used-by peek shows the agent's new handle", async () => {
+  const { state } = world(
+    [secret({ usedBy: { profiles: [], agents: [{ handle: "lead", archived: false }] } })],
+    {
+      "GET /api/principals": () => json({ principals: [principal(refFor("lead"), "lead")] }),
+    },
+  );
+  renderApp("/settings/secrets", alice);
   const region = await section();
-  await waitFor(() => expect(within(region).getByLabelText("Value")).toHaveFocus());
-  expect(within(region).getByLabelText("Display name")).toHaveValue("Deploy key");
-  expect(within(region).getByRole("form")).toHaveTextContent("Key deploy-key");
+  const r = await waitFor(() => row(region, "github-token"));
+  await userEvent.click(within(r).getByRole("button", { name: /1 agent/ }));
+  const peek = await screen.findByRole("dialog", { name: "Used by GitHub token" });
+  expect(await within(peek).findByRole("link", { name: "@lead" })).toBeInTheDocument();
+  state.secrets = [
+    secret({ usedBy: { profiles: [], agents: [{ handle: "builder", archived: false }] } }),
+  ];
+  act(() =>
+    pushFrame({
+      type: "principal_updated",
+      principal: { ...principal(refFor("lead"), "builder"), kind: "agent" },
+    }),
+  );
+  expect(await screen.findByRole("link", { name: "@builder" })).toHaveAttribute(
+    "href",
+    expect.stringContaining(refFor("lead")),
+  );
+});
+
+test("the delete dialog follows the list: it counts the current users and closes when the secret is gone", async () => {
+  const { state } = world([secret({ usedBy: { profiles: [], agents: agents(2) } })]);
+  const { queryClient } = renderApp("/settings/secrets", alice);
+  const region = await section();
+  const r = await waitFor(() => row(region, "github-token"));
+  await userEvent.click(within(r).getByRole("button", { name: "Delete…" }));
+  const dialog = await screen.findByRole("alertdialog", { name: "Delete GitHub token?" });
+  expect(dialog).toHaveTextContent("2 agents restart");
+  state.secrets = [secret({ usedBy: { profiles: [], agents: agents(3) } })];
+  await act(() => queryClient.invalidateQueries({ queryKey: ["secrets"] }));
+  await waitFor(() =>
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("3 agents restart"),
+  );
+  state.secrets = [];
+  await act(() => queryClient.invalidateQueries({ queryKey: ["secrets"] }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+});
+
+const held = (qc: { getMutationCache(): { getAll(): { state: unknown; options: unknown }[] } }) =>
+  JSON.stringify(
+    qc
+      .getMutationCache()
+      .getAll()
+      .map((m) => ({ options: m.options, state: m.state })),
+  );
+
+test.each([
+  ["added", 201],
+  ["refused by the server", 500],
+])("a value that was %s is nowhere in the mutation cache afterwards", async (_n, status) => {
+  world([], {
+    "POST /api/secrets": () =>
+      status === 201
+        ? json({ secret: secret() }, 201)
+        : json({ error: { code: "internal", message: "Couldn't add it." } }, 500),
+  });
+  const { queryClient } = renderApp("/settings/secrets", alice);
+  const region = await section();
+  await userEvent.click(await within(region).findByRole("button", { name: "Add secret" }));
+  const form = await screen.findByRole("form", { name: "Add secret" });
+  await userEvent.type(within(form).getByLabelText("Display name"), "Token");
+  await userEvent.type(within(form).getByLabelText("Value"), "plaintext-9f2c{Enter}");
+  if (status === 201) await within(region).findByText("Added GitHub token.");
+  else expect(await within(form).findByText("Couldn't add it.")).toBeInTheDocument();
+  await waitFor(() => expect(queryClient.getMutationCache().getAll()).toHaveLength(0));
+  expect(held(queryClient)).not.toContain("plaintext-9f2c");
+});
+
+test("a replaced value is nowhere in the mutation cache afterwards", async () => {
+  world([secret()], { "PUT /api/secrets/github-token/value": () => json({ secret: secret() }) });
+  const { queryClient } = renderApp("/settings/secrets", alice);
+  const region = await section();
+  const r = await waitFor(() => row(region, "github-token"));
+  await userEvent.click(within(r).getByRole("button", { name: "Replace value" }));
+  const value = await screen.findByLabelText("New value");
+  await userEvent.type(value, "plaintext-9f2c{Enter}");
+  await waitFor(() => expect(screen.queryByLabelText("New value")).not.toBeInTheDocument());
+  await waitFor(() => expect(queryClient.getMutationCache().getAll()).toHaveLength(0));
+  expect(held(queryClient)).not.toContain("plaintext-9f2c");
 });

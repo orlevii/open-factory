@@ -7,6 +7,8 @@ export type SheetSpec =
   | { kind: "new-task"; assignee?: string }
   | { kind: "new-schedule"; target?: string }
   | { kind: "edit-schedule"; key: string }
+  | { kind: "edit-secret"; key: string }
+  | { kind: "replace-secret"; key: string }
   | { kind: "new-profile"; then: "open-editor" }
   | { kind: "sign-in-again"; name: string }
   | { kind: "edit-profile" }
@@ -15,6 +17,7 @@ export type SheetSpec =
 /** A sheet stacked on top of a parent sheet, returning a name to it. */
 export type ChildSpec =
   | { kind: "add-credential" }
+  /** `name` is the display name the form opens with (the key follows it); the result it returns is the key. */
   | { kind: "add-secret"; name: string }
   | { kind: "new-profile"; then: "return" };
 

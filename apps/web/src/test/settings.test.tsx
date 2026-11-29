@@ -216,7 +216,7 @@ test.each([
       await u.click(
         within(row(region, "github-token")).getByRole("button", { name: "Replace value" }),
       );
-      return within(region).getByLabelText("New value");
+      return screen.findByLabelText("New value"); // in the sheet over the page
     },
     "Enter a value.",
   ],

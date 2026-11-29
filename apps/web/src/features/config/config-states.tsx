@@ -6,7 +6,13 @@ import { type ReactNode, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { restartAgentNow, useRestartPending } from "@/features/agents/lifecycle";
 import { instantOnKeyboard } from "@/features/session/quiet-line";
-import { archivedLine, CONFIG_PAGE_COPY, CONFIG_PAGE_MSG } from "./messages";
+import {
+  archivedLine,
+  CONFIG_PAGE_COPY,
+  CONFIG_PAGE_MSG,
+  renamedLine,
+  undoRenameLabel,
+} from "./messages";
 
 const LINK =
   "text-foreground underline underline-offset-4 decoration-muted-foreground hover:decoration-ring";
@@ -32,38 +38,82 @@ export function ArchivedBlock({ handle }: { handle: string }) {
   );
 }
 
+/** The status region's rename line after a save that renamed the agent (spec §13.3a), with its Undo. */
+export type RenameStatus = {
+  from: string;
+  to: string;
+  /** Undo is in flight. */
+  pending: boolean;
+  /** Undo's failure ("Handle taken."), shown on the line. */
+  error?: string;
+};
+
 /**
- * The status line under the header (spec §13.3), in the note-slot style: "Restarting when idle." after a factory write
- * (passive), "Changes apply at next start" with Restart after a hand edit on the host. The line is always mounted and
- * changes only with the status, so a polite region announces each status once; Restart is its sibling, never inside.
- * Either status carries its change lines behind "What changed", also outside the announced line.
+ * The status region under the header (spec §13.3, §13.3a), in the note-slot style: one polite live region holding the
+ * rename line ("@dev is now @builder · Undo") after a save that renamed the agent, then the restart state:
+ * "Restarting when idle." after a factory write (passive), "Changes apply at next start" with Restart after a hand
+ * edit on the host. The region is always mounted and changes only with its lines, so each is announced once. Restart
+ * and "What changed" are its siblings, never inside.
  */
 export function ConfigStatusLine({
   agent,
   status,
   changes,
+  rename,
+  onUndo,
 }: {
   agent: Pick<AgentSummary, "ref" | "handle">;
   status: AgentConfigResponse["status"];
   changes: readonly string[];
+  rename?: RenameStatus | null;
+  onUndo?: () => void;
 }) {
+  const restartLine =
+    status === "restarting"
+      ? CONFIG_PAGE_MSG.restartingWhenIdle
+      : status === "next_start"
+        ? CONFIG_PAGE_COPY.nextStart
+        : null;
   return (
-    // The announced line is always a child, so `empty:` never matches: it hides while that line is empty.
+    // The region is always a child, so `empty:` never matches: the row hides while the region is empty.
     <div className="flex min-h-7 flex-wrap items-center gap-x-2 has-[[data-slot=config-status]:empty]:hidden">
-      <p
+      <div
         role="status"
         data-slot="config-status"
-        className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground"
+        className="grid gap-1 text-[0.8125rem] leading-[1.125rem] text-muted-foreground"
       >
-        {status === "restarting"
-          ? CONFIG_PAGE_MSG.restartingWhenIdle
-          : status === "next_start"
-            ? CONFIG_PAGE_COPY.nextStart
-            : null}
-      </p>
+        {rename ? <RenameLine rename={rename} onUndo={onUndo} /> : null}
+        {restartLine ? <p>{restartLine}</p> : null}
+      </div>
       {status === "next_start" ? <RestartButton agent={agent} /> : null}
       {status && changes.length > 0 ? <WhatChanged changes={changes} /> : null}
     </div>
+  );
+}
+
+/** "@dev is now @builder · Undo", and Undo's failure after it. */
+function RenameLine({ rename, onUndo }: { rename: RenameStatus; onUndo?: () => void }) {
+  return (
+    <p
+      data-slot="rename-line"
+      className="flex flex-wrap items-center gap-x-1 [overflow-wrap:anywhere]"
+    >
+      <span className="text-foreground">{renamedLine(rename.from, rename.to)}</span>
+      <span aria-hidden="true">·</span>
+      <Button
+        type="button"
+        variant="ghost"
+        size="xs"
+        aria-label={undoRenameLabel(rename.to)}
+        aria-disabled={rename.pending || undefined}
+        onClick={() => {
+          if (!rename.pending) onUndo?.();
+        }}
+      >
+        {CONFIG_PAGE_COPY.undo}
+      </Button>
+      {rename.error ? <span className="text-destructive">{rename.error}</span> : null}
+    </p>
   );
 }
 

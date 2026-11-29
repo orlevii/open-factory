@@ -43,3 +43,21 @@ export function useHandle(ref: string): string {
   const ended = useEndedAgent(ref);
   return p?.handle ?? (live ?? ended)?.handle ?? "…";
 }
+
+/** Whether the agent has a live process (idle or working): a config change restarts it, else applies at next start. */
+export const isRunning = (a: Pick<AgentSummary, "status">) =>
+  a.status === "working" || a.status === "idle";
+
+/**
+ * How many of the agent's own direct reports are running, from the live agents list (its manager doesn't matter, so
+ * this holds while a draft changes it). 0 until the list has loaded.
+ */
+export function useRunningReports(ref: string): number {
+  const select = useCallback(
+    (l: AgentSummary[]) =>
+      l.filter((a) => a.reportsTo.kind === "agent" && a.reportsTo.ref === ref && isRunning(a))
+        .length,
+    [ref],
+  );
+  return useQuery({ ...agentsListQueryOptions("exclude"), select }).data ?? 0;
+}

@@ -90,6 +90,8 @@ export const CONFIG_PAGE_MSG = {
   couldntLoad: "Couldn't load the configuration.",
   appliesAtNextStart: "Applies at next start.",
   restartingWhenIdle: "Restarting when idle.",
+  /** The outcome line for a colour-only draft (spec §13.3a): colour never restarts. */
+  savesWithoutRestart: "Saves without a restart.",
 } as const;
 
 /** The Identity section (spec §13.3a). */
@@ -119,6 +121,8 @@ export const CONFIG_PAGE_COPY = {
   saving: "Saving…",
   discard: "Discard",
   reload: "Reload",
+  /** The rename line's action. */
+  undo: "Undo",
   /** The link you press to reach the page: the verb (the page itself is the noun, "Configuration"). */
   configure: "Configure",
   leaveConfirm: "You have unsaved changes. Leave this page and discard them?",
@@ -132,6 +136,13 @@ export const archivedLine = (handle: string) =>
   `@${handle} is archived. Changes apply when it's restored.`;
 /** The Configure footer's outcome line, before Save (spec §13.0): what saving will do. */
 export const restartsWhenIdle = (handle: string) => `Restarts @${handle} when idle.`;
+/** The outcome line when the change also restarts the agent's running direct reports (spec §13.3a). */
+export const restartsWithReports = (handle: string, reports: number) =>
+  `Restarts @${handle} and ${reports} running ${reports === 1 ? "report" : "reports"} when idle.`;
+/** The status region after a save that renamed the agent (spec §13.3a), before its Undo. */
+export const renamedLine = (from: string, to: string) => `@${from} is now @${to}`;
+/** The rename line's Undo, named by the rename it undoes (DA7). */
+export const undoRenameLabel = (to: string) => `Undo rename to @${to}`;
 /** An agent route whose ref names no agent. */
 export const NO_AGENT_LINE = "No agent at this link.";
 

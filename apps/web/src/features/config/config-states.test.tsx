@@ -1,0 +1,234 @@
+import type {
+  AgentConfigResponse,
+  AgentSummary,
+  ConfigureAgentResponse,
+} from "@open-factory/shared";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { notify } from "@/components/ui/toaster";
+import { resetRestartLatch } from "@/features/agents/lifecycle";
+import { CONFIG_PAGE_MSG } from "@/features/config/messages";
+import { type Handler, json, type MockApi, mockApi } from "@/test/mock-api";
+import { refFor } from "@/test/refs";
+import { alice, renderApp } from "@/test/render-app";
+import { agentSummary, detail } from "@/test/session-fixtures";
+
+// The editor's chunk fails, so a raw tab is the textarea the page falls back to.
+vi.mock("@/components/code-editor/code-editor", () =>
+  Promise.reject(new Error("Failed to fetch dynamically imported module")),
+);
+vi.mock("@/lib/auth-client", () => ({ authClient: { getSession: vi.fn() } }));
+vi.mock("@/lib/ws", () => ({
+  connectWs: () => ({ close() {}, status: () => "open", send: () => true }),
+}));
+vi.mock("@/components/ui/toaster", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/ui/toaster")>()),
+  notify: vi.fn(),
+}));
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.mocked(notify).mockClear();
+  resetRestartLatch();
+});
+
+const ANA = refFor("ana");
+const file = (content: string | null, hash: string | null) => ({ content, hash });
+const identity = (handle: string, version: string): AgentConfigResponse["identity"] => ({
+  values: {
+    displayName: "Ana",
+    handle,
+    description: "Reviews code.",
+    reportsTo: { kind: "human", ref: refFor("or"), handle: "or" },
+    color: null,
+    manageOrg: false,
+  },
+  version,
+});
+const cfg = (over: Partial<AgentConfigResponse> = {}): AgentConfigResponse => ({
+  files: {
+    "agent.yaml": file("runtime: docker\nmodel: sonnet\n", "h-yaml"),
+    "AGENTS.md": file("You review.\n", "h-md"),
+    "settings.json": file(null, null),
+    "mcp.json": file(null, null),
+  },
+  issues: [],
+  identity: identity("ana", "v1"),
+  effective: null,
+  status: null,
+  changes: [],
+  bundledSkills: [],
+  capabilities: null,
+  ...over,
+});
+
+let agent: Partial<AgentSummary>;
+let config: AgentConfigResponse;
+let put: Handler;
+let api: MockApi;
+let others: AgentSummary[];
+
+/** A save that renames @ana to `to`: the identity at its next version, and a restart asked. */
+const renameTo = (to: string, version: string) => () => {
+  agent = { ...agent, handle: to };
+  config = cfg({ identity: identity(to, version), status: "restarting" });
+  return json({
+    agent: agentSummary({ ...agent, ref: ANA }),
+    identity: config.identity,
+    saved: { identity: true, files: false },
+    restart: { self: true, reports: 0 },
+  } satisfies ConfigureAgentResponse);
+};
+
+beforeEach(() => {
+  agent = { ref: ANA, handle: "ana", displayName: "Ana", status: "working" };
+  config = cfg();
+  others = [];
+  put = renameTo("bob", "v2");
+  api = mockApi({
+    [`GET /api/agents/${ANA}`]: () => json(detail(agent)),
+    [`GET /api/agents/${ANA}/config`]: () => json(config),
+    [`PUT /api/agents/${ANA}/configure`]: (b, u) => put(b, u),
+    "GET /api/agents?ended=exclude": () =>
+      json({ agents: [agentSummary(agent), ...others], running: { count: 1 } }),
+    "GET /api/settings/factory": () =>
+      json({
+        warmWindowMinutes: 70,
+        memberUpdateDebounceSeconds: 30,
+        loopGuardMessages: 10,
+        loopGuardWindowMinutes: 10,
+        defaultRuntime: "docker",
+        defaultModel: "opus",
+        defaultCredential: "team-max",
+        allowLocalRuntime: true,
+        defaultImage: "ghcr.io/acme/base:latest",
+        updatedAt: null,
+        inheritors: { model: [], effort: [], image: [], credential: [] },
+        updatedBy: null,
+      }),
+    "GET /api/credentials": () => json({ credentials: [] }),
+  });
+});
+
+const puts = () => api.calls.filter((c) => c.method === "PUT");
+const footer = () => document.querySelector("[data-slot=page-footer]") as HTMLElement;
+const save = () => screen.getByRole("button", { name: "Save changes" });
+const status = () => document.querySelector("[data-slot=config-status]") as HTMLElement;
+const displayName = () => screen.getByRole("textbox", { name: "Display name" });
+
+async function open() {
+  renderApp(`/agents/${ANA}/config`, alice);
+  await screen.findByRole("heading", { level: 2, name: "Identity" });
+}
+
+async function rename(to: string) {
+  await userEvent.click(screen.getByRole("button", { name: "Change" }));
+  const handle = screen.getByRole("textbox", { name: "Handle" });
+  await userEvent.clear(handle);
+  await userEvent.type(handle, to);
+}
+
+test("after a rename, the status region reads the rename line first, then Restarting when idle.; no toast", async () => {
+  await open();
+  await rename("bob");
+  await userEvent.click(save());
+  await waitFor(() => expect(status()).toHaveTextContent("@ana is now @bob"));
+  expect(status()).toHaveAttribute("role", "status");
+  const undo = within(status()).getByRole("button", { name: "Undo rename to @bob" });
+  expect(undo).toHaveTextContent("Undo");
+  await waitFor(() => expect(status()).toHaveTextContent(CONFIG_PAGE_MSG.restartingWhenIdle));
+  const text = status().textContent ?? "";
+  expect(text.indexOf("@ana is now @bob")).toBeLessThan(
+    text.indexOf(CONFIG_PAGE_MSG.restartingWhenIdle),
+  );
+  expect(notify).not.toHaveBeenCalled();
+});
+
+test("Undo sends the old handle at the new version as its own write; the restart state stays", async () => {
+  await open();
+  await rename("bob");
+  await userEvent.click(save());
+  const undo = await within(status()).findByRole("button", { name: "Undo rename to @bob" });
+  put = renameTo("ana", "v3");
+  await userEvent.click(undo);
+  await waitFor(() => expect(puts()).toHaveLength(2));
+  expect(puts()[1]?.body).toEqual({ identity: { handle: "ana", version: "v2" } });
+  await waitFor(() => expect(status()).not.toHaveTextContent("is now"));
+  expect(status()).toHaveTextContent(CONFIG_PAGE_MSG.restartingWhenIdle);
+  expect(notify).not.toHaveBeenCalled();
+});
+
+test("Undo's failure shows on the rename line", async () => {
+  await open();
+  await rename("bob");
+  await userEvent.click(save());
+  const undo = await within(status()).findByRole("button", { name: "Undo rename to @bob" });
+  put = () =>
+    json(
+      {
+        error: {
+          code: "handle_taken",
+          message: "Handle taken.",
+          fields: { handle: "Handle taken." },
+        },
+      },
+      409,
+    );
+  await userEvent.click(undo);
+  await waitFor(() => expect(status()).toHaveTextContent("Handle taken."));
+  expect(status()).toHaveTextContent("@ana is now @bob");
+});
+
+test("the next edit ends the rename line", async () => {
+  await open();
+  await rename("bob");
+  await userEvent.click(save());
+  await waitFor(() => expect(status()).toHaveTextContent("@ana is now @bob"));
+  await userEvent.type(displayName(), "!");
+  expect(status()).not.toHaveTextContent("is now");
+});
+
+test("before saving, the outcome line names the saved handle and the running reports", async () => {
+  others = [
+    agentSummary({
+      handle: "r1",
+      status: "idle",
+      reportsTo: { kind: "agent", ref: ANA, handle: "ana" },
+    }),
+    agentSummary({
+      handle: "r2",
+      status: "working",
+      reportsTo: { kind: "agent", ref: ANA, handle: "ana" },
+    }),
+    agentSummary({
+      handle: "r3",
+      status: "hibernated",
+      reportsTo: { kind: "agent", ref: ANA, handle: "ana" },
+    }),
+    agentSummary({ handle: "x", status: "idle" }),
+  ];
+  await open();
+  await rename("bob");
+  await waitFor(() =>
+    expect(
+      within(footer()).getByText("Restarts @ana and 2 running reports when idle."),
+    ).toBeInTheDocument(),
+  );
+});
+
+test("colour only: Saves without a restart.", async () => {
+  await open();
+  const swatches = within(screen.getByRole("radiogroup")).getAllByRole("radio");
+  const other = swatches.find((s) => s.getAttribute("aria-checked") !== "true") as HTMLElement;
+  await userEvent.click(other);
+  expect(within(footer()).getByText("Saves without a restart.")).toBeInTheDocument();
+});
+
+test("a draft that changes a field and puts it back is clean: no outcome line, no dirty footer", async () => {
+  await open();
+  await userEvent.type(displayName(), "!");
+  expect(within(footer()).getByText("Restarts @ana when idle.")).toBeInTheDocument();
+  await userEvent.type(displayName(), "{Backspace}");
+  expect(within(footer()).queryByText("Restarts @ana when idle.")).toBeNull();
+  expect(footer()).not.toHaveAttribute("data-sticky");
+});

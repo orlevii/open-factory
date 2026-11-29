@@ -293,7 +293,7 @@ export function useAgentConfigDraft(ref: string): AgentConfigDraft {
 
 const fieldsBody = z.object({ fields: z.record(z.string(), z.string()) });
 /** A refusal's messages for identity fields (`{ fields: { handle: "Handle taken." } }`); null when it names none. */
-function identityFields(body: unknown): NonNullable<Refused>["fields"] | null {
+export function identityFields(body: unknown): NonNullable<Refused>["fields"] | null {
   const p = fieldsBody.safeParse(body);
   if (!p.success) return null;
   const out: NonNullable<Refused>["fields"] = {};

@@ -1,0 +1,65 @@
+import { expect, test } from "vitest";
+import type { IdentityKey } from "./identity";
+import { outcomeLine } from "./outcome";
+
+const line = (
+  over: Partial<{
+    running: boolean;
+    changedIdentity: IdentityKey[];
+    filesChanged: boolean;
+    runningReports: number;
+  }>,
+) =>
+  outcomeLine({
+    handle: "dev",
+    running: true,
+    changedIdentity: [],
+    filesChanged: false,
+    runningReports: 0,
+    ...over,
+  });
+
+test("colour only saves without a restart, even with running reports", () => {
+  expect(line({ changedIdentity: ["color"], runningReports: 2 })).toBe("Saves without a restart.");
+});
+
+test("a display name with 2 running reports restarts them too", () => {
+  expect(line({ changedIdentity: ["displayName"], runningReports: 2 })).toBe(
+    "Restarts @dev and 2 running reports when idle.",
+  );
+});
+
+test("1 running report is singular", () => {
+  expect(line({ changedIdentity: ["reportsTo"], runningReports: 1 })).toBe(
+    "Restarts @dev and 1 running report when idle.",
+  );
+});
+
+test("a handle-only change restarts the agent (and its reports)", () => {
+  expect(line({ changedIdentity: ["handle"] })).toBe("Restarts @dev when idle.");
+  expect(line({ changedIdentity: ["handle"], runningReports: 3 })).toBe(
+    "Restarts @dev and 3 running reports when idle.",
+  );
+});
+
+test("a file-only change restarts the agent, never its reports", () => {
+  expect(line({ filesChanged: true, runningReports: 2 })).toBe("Restarts @dev when idle.");
+});
+
+test("Can manage the org restarts the agent only", () => {
+  expect(line({ changedIdentity: ["manageOrg"], runningReports: 2 })).toBe(
+    "Restarts @dev when idle.",
+  );
+});
+
+test("colour plus a file restarts", () => {
+  expect(line({ changedIdentity: ["color"], filesChanged: true })).toBe("Restarts @dev when idle.");
+});
+
+test("not running wins", () => {
+  expect(line({ running: false, changedIdentity: ["displayName"], runningReports: 2 })).toBe(
+    "Applies at next start.",
+  );
+  expect(line({ running: false, filesChanged: true })).toBe("Applies at next start.");
+  expect(line({ running: false, changedIdentity: ["color"] })).toBe("Applies at next start.");
+});

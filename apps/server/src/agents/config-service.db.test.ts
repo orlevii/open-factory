@@ -133,6 +133,9 @@ beforeAll(async () => {
     // biome-ignore lint/suspicious/noExplicitAny: the same fake
     runtimes: runtimes as any,
     configChanges,
+    // Identity is configure's (config-service.configure.db.test.ts); these tests save files only.
+    agents: {} as never,
+    log: { error: () => {} },
   });
   await store.create(ref, { "agent.yaml": YAML, "AGENTS.md": "You review UI.\n" });
 });

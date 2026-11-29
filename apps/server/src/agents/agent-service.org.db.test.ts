@@ -374,3 +374,29 @@ test("an agent's create from a missing profile gets the human's refusal, and not
   expect((agent_ as Error).message).not.toContain("Local-runtime");
   expect(await rowOf("ghost-a")).toBeUndefined();
 });
+
+test("a rename restarts the agent and its live direct reports; a manager change restarts its reports too", async () => {
+  await h.svc.create(body("lead-r"), human);
+  await h.svc.create({ ...body("lead-r-rep"), reportsTo: "lead-r" }, human);
+  const lead = (await rowOf("lead-r"))?.id;
+  const rep = (await rowOf("lead-r-rep"))?.id;
+  await h.svc.update(await refOf("lead-r"), { handle: "lead-s" }, human);
+  expect(h.runtimes.requestRestart.mock.calls.map(([id]) => id).sort()).toEqual([lead, rep].sort());
+  h.runtimes.requestRestart.mockClear();
+  await h.svc.update(await refOf("lead-s"), { reportsTo: "target" }, human);
+  expect(h.runtimes.requestRestart.mock.calls.map(([id]) => id).sort()).toEqual([lead, rep].sort());
+});
+
+test("a taken handle is refused before any write, with the Configure copy", async () => {
+  await expect(
+    h.svc.planUpdate(await refOf("target"), { handle: "hr-bot" }, human),
+  ).rejects.toMatchObject({ extra: { fields: { handle: "Handle taken." } } });
+});
+
+test("a manager in the agent's own subtree is refused with the cycle copy", async () => {
+  await h.svc.create(body("cyc-top"), human);
+  await h.svc.create({ ...body("cyc-sub"), reportsTo: "cyc-top" }, human);
+  await expect(
+    h.svc.update(await refOf("cyc-top"), { reportsTo: "cyc-sub" }, human),
+  ).rejects.toMatchObject({ extra: { fields: { reportsTo: "Can't report to its own report." } } });
+});

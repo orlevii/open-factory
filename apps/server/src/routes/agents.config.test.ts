@@ -252,3 +252,39 @@ describe("GET /api/agents/:ref/avatar.svg", () => {
     expect(r.statusCode).toBe(401);
   });
 });
+
+describe("PUT configure", () => {
+  const configureUrl = async () => `/api/agents/${await t.refOf("dev")}/configure`;
+  const configure = async (payload: Record<string, unknown>) =>
+    call("PUT", await configureUrl(), payload);
+
+  test("GET carries the identity values and their version; one PUT saves identity and files", async () => {
+    const { identity } = (await get()).json();
+    expect(identity).toEqual({
+      values: expect.objectContaining({ displayName: expect.any(String), handle: "dev" }),
+      version: expect.stringMatching(/^[0-9a-f]{64}$/),
+    });
+    const r = await configure({
+      identity: { displayName: "Dev Configured", version: identity.version },
+      files: await edit("AGENTS.md", "# Dev\nConfigured.\n"),
+    });
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toMatchObject({
+      agent: { displayName: "Dev Configured" },
+      saved: { identity: true, files: true },
+      restart: { self: true, reports: expect.any(Number) },
+    });
+    expect((await get()).json().identity.version).not.toBe(identity.version);
+  });
+
+  test("a stale identity version is 409 config_stale with the stale copy", async () => {
+    const r = await configure({ identity: { displayName: "Nope", version: "0".repeat(64) } });
+    expect(r.statusCode).toBe(409);
+    expect(r.json().error).toMatchObject({ code: "config_stale", message: CONFIG_STALE });
+  });
+
+  test("a body with neither part, or an unknown key, is 400", async () => {
+    expect((await configure({})).statusCode).toBe(400);
+    expect((await configure({ identity: { version: "x" }, extra: 1 })).statusCode).toBe(400);
+  });
+});

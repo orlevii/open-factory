@@ -12,6 +12,8 @@ import {
   chatQuerySchema,
   classifyInput,
   compactBodySchema,
+  configureAgentBodySchema,
+  configureAgentResponseSchema,
   createAgentBodySchema,
   eventsPageSchema,
   eventsQuerySchema,
@@ -207,6 +209,19 @@ export const agentsRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     // One PUT for several files, so a form save touching agent.yaml and settings.json is all or none.
     async (req) => app.configs.save(req.params.ref, req.body.changes, human(req)),
+  );
+
+  // Spec §13.3a: Configure's one save, identity and files, checked together and written files first.
+  app.put(
+    "/api/agents/:ref/configure",
+    {
+      schema: {
+        params: refParams,
+        body: configureAgentBodySchema,
+        response: { 200: configureAgentResponseSchema },
+      },
+    },
+    async (req) => app.configs.configure(req.params.ref, req.body, human(req)),
   );
 
   /**

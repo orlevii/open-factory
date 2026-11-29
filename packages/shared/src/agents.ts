@@ -290,17 +290,17 @@ export const createAgentBodySchema = z.object({
   manageOrg: z.boolean().optional(),
 });
 export type CreateAgentBody = z.infer<typeof createAgentBodySchema>;
+/** An agent's identity fields as a save names them (the DB row and its principal, never a config file). */
+const identityFields = {
+  displayName: z.string().trim().min(1, "Enter a display name.").max(80),
+  handle: handleSchema,
+  description: z.string().trim().max(500),
+  reportsTo: managerRefSchema,
+  color: avatarColorSchema.nullable(),
+  manageOrg: z.boolean(),
+};
 /** Identity only: configuration is saved as files (`PUT /api/agents/:ref/config`), and the runtime never changes. */
-export const patchAgentBodySchema = z
-  .strictObject({
-    displayName: z.string().trim().min(1, "Enter a display name.").max(80),
-    handle: handleSchema,
-    description: z.string().trim().max(500),
-    reportsTo: managerRefSchema,
-    color: avatarColorSchema.nullable(),
-    manageOrg: z.boolean(),
-  })
-  .partial();
+export const patchAgentBodySchema = z.strictObject(identityFields).partial();
 export type PatchAgentBody = z.infer<typeof patchAgentBodySchema>;
 export const agentResponseSchema = z.object({ agent: agentSummarySchema });
 
@@ -351,6 +351,21 @@ export const agentConfigResponseSchema = z.object({
    * only while the files don't parse.
    */
   capabilities: capabilityViewSchema.nullable(),
+  /**
+   * The identity Configure edits (spec §13.3a), read with its `version`: a hash of these fields, never `updated_at`
+   * (which every turn end moves). `PUT …/configure` sends the version back and is refused as stale when it differs.
+   */
+  identity: z.object({
+    values: z.object({
+      displayName: z.string(),
+      handle: z.string(),
+      description: z.string(),
+      reportsTo: reportsToSchema,
+      color: avatarColorSchema.nullable(),
+      manageOrg: z.boolean(),
+    }),
+    version: z.string(),
+  }),
 });
 export type AgentConfigResponse = z.infer<typeof agentConfigResponseSchema>;
 
@@ -373,3 +388,40 @@ export const putAgentConfigResponseSchema = z.object({
   restartChecked: z.boolean(),
 });
 export type PutAgentConfigResponse = z.infer<typeof putAgentConfigResponseSchema>;
+
+/**
+ * `PUT /api/agents/:ref/configure` (spec §13.3a): Configure's one save. `identity` carries the changed fields and the
+ * `version` it was read at (`AgentConfigResponse.identity.version`); `files` the changed files with their base hashes.
+ * At least one part is present.
+ */
+export const configureAgentBodySchema = z
+  .strictObject({
+    identity: z
+      .strictObject({ ...z.object(identityFields).partial().shape, version: z.string().min(1) })
+      .optional(),
+    files: putAgentConfigBodySchema.shape.changes.optional(),
+  })
+  .refine((b) => b.identity !== undefined || b.files !== undefined, {
+    message: "Change the identity or a file.",
+  });
+export type ConfigureAgentBody = z.infer<typeof configureAgentBodySchema>;
+
+/** Spec §13.3a: the files saved and the identity write then failed (files are written first, so never the reverse). */
+export const IDENTITY_NOT_SAVED = "Configuration saved; identity not saved. Try again.";
+
+/**
+ * What a configure saved. `files` when files were part of the save. `failed: "identity"` (with `message`) when the
+ * files saved and the identity write failed: the files are the new baseline, the identity stays dirty. `restart.self`:
+ * this save asks the agent to restart when idle (any identity change but the colour alone, or an effective file
+ * change); `restart.reports`: the live direct reports asked to restart (a display name, description, manager or handle
+ * change).
+ */
+export const configureAgentResponseSchema = z.object({
+  agent: agentSummarySchema,
+  files: agentConfigFilesSchema.optional(),
+  saved: z.object({ identity: z.boolean(), files: z.boolean() }),
+  failed: z.literal("identity").optional(),
+  message: z.string().optional(),
+  restart: z.object({ self: z.boolean(), reports: z.number().int().nonnegative() }),
+});
+export type ConfigureAgentResponse = z.infer<typeof configureAgentResponseSchema>;

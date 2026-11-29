@@ -68,7 +68,7 @@ test("renaming to a taken handle is 409 with the field error and publishes nothi
   await h.seedAgent({ handle: "other" });
   const res = await send("PATCH", `/api/agents/${await h.refOf("dev")}`, { handle: "other" });
   expect(res.statusCode).toBe(409);
-  expect(res.json().error.fields).toEqual({ handle: "Another agent or person has this handle" });
+  expect(res.json().error.fields).toEqual({ handle: "Handle taken." });
   expect(updates()).toEqual([]);
 });
 
@@ -153,7 +153,7 @@ test("PATCH /api/me to a taken handle is 409 and changes neither field", async (
   await h.seedAgent({ handle: "dev" });
   const res = await send("PATCH", "/api/me", { name: "Changed", handle: "dev" });
   expect(res.statusCode).toBe(409);
-  expect(res.json().error.fields.handle).toBe("Another agent or person has this handle");
+  expect(res.json().error.fields.handle).toBe("Handle taken.");
   const me = await h.app.inject({ method: "GET", url: "/api/me", headers: { cookie: or.cookie } });
   expect(me.json().name).toBe(or.user.name);
   expect(updates()).toEqual([]);

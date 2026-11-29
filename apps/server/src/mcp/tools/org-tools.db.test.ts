@@ -266,6 +266,26 @@ test("update_agent moves an agent to a new manager and reports reports_to as cha
   );
 });
 
+test("update_agent changing reports_to goes through the one configure save and restarts the agent and its live reports", async () => {
+  await t.app.agents.create({ ...body("dev-1-rep"), reportsTo: "dev-1" }, human);
+  const configure = vi.spyOn(t.app.configs, "configureIdentity");
+  const restart = vi.spyOn(t.app.runtimes, "requestRestart");
+  try {
+    const r = await call("hr-bot", "update_agent", { target: "dev-1", reports_to: "@plain" });
+    expect(r.json).toMatchObject({ changed: ["reports_to"] });
+    expect(configure).toHaveBeenCalledTimes(1);
+    const ids = restart.mock.calls.map(([id]) => id);
+    expect(ids).toEqual(
+      expect.arrayContaining([(await row("dev-1")).id, (await row("dev-1-rep")).id]),
+    );
+  } finally {
+    configure.mockRestore();
+    restart.mockRestore();
+  }
+  await call("hr-bot", "update_agent", { target: "dev-1", reports_to: "@or" });
+  await t.app.agents.archive(await t.refOf("dev-1-rep"), human);
+});
+
 test("create_agent with a taken name returns the human sentence on the handle field", async () => {
   const r = await call("hr-bot", "create_agent", {
     profile: "dev",
@@ -275,7 +295,7 @@ test("create_agent with a taken name returns the human sentence on the handle fi
     reports_to: "@or",
     credential: "work",
   });
-  expect(r).toMatchObject({ err: true, text: "handle: Another agent or person has this handle" });
+  expect(r).toMatchObject({ err: true, text: "handle: Handle taken." });
 });
 
 const filesOf = async (handle: string) => t.app.configs.getConfig(await t.refOf(handle));

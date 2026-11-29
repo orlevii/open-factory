@@ -1,0 +1,264 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { schema } from "@open-factory/db";
+import type { Actor, ConfigureAgentBody } from "@open-factory/shared";
+import { eq } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { ApiError } from "../errors.ts";
+import { agentRecords } from "../principals/principal-store.ts";
+import { testRef } from "../test/principals.ts";
+import { ConfigChanges, dbConfigChangeAgents } from "./config-changes.ts";
+import { ConfigResolver } from "./config-resolver.ts";
+import { ConfigService } from "./config-service.ts";
+import { CONFIG_STALE } from "./config-store.ts";
+import { OrgRefusedError } from "./errors.ts";
+import { EventStore } from "./event-store.ts";
+import {
+  type AgentServiceHarness,
+  makeAgentServiceHarness,
+} from "./testing/agent-service-harness.ts";
+import { insertAgent } from "./testing/rows.ts";
+
+let h: AgentServiceHarness;
+let cfg: ConfigService;
+const human: Actor = { kind: "human", ref: "k7x2m9qd", handle: "or" };
+/** Whether the configured agent has a running process (what the file restart check needs). */
+let running = false;
+
+const rowOf = async (handle: string) => {
+  const [r] = await agentRecords(h.db).where(eq(schema.principals.handle, handle));
+  if (!r) throw new Error(`no agent ${handle}`);
+  return r;
+};
+const refOf = async (handle: string) => (await rowOf(handle)).ref;
+const yamlOf = async (handle: string) =>
+  readFileSync(path.join(h.configDir(await refOf(handle)), "agent.yaml"), "utf8");
+const versionOf = async (handle: string) =>
+  (await cfg.getConfig(await refOf(handle))).identity.version;
+const yamlHash = async (handle: string) =>
+  (await h.configs.read(await refOf(handle)))["agent.yaml"].hash;
+const events = async (handle: string) =>
+  h.sql<{ payload: { changes: string[] } }[]>`
+    select payload from session_events where agent_id = ${(await rowOf(handle)).id}
+    and type = 'config_changed' order by seq`;
+const restartedIds = () => h.runtimes.requestRestart.mock.calls.map(([id]) => id);
+const refusal = async (p: Promise<unknown>): Promise<ApiError> => {
+  const err = await p.then(
+    () => undefined,
+    (e: unknown) => e,
+  );
+  if (!(err instanceof ApiError)) throw new Error(`expected an ApiError, got ${String(err)}`);
+  return err;
+};
+const configure = async (handle: string, body: ConfigureAgentBody, actor: Actor = human) =>
+  cfg.configure(await refOf(handle), body, actor);
+const create = (handle: string, reportsTo = "or") =>
+  h.svc.create({ profile: "tpl", handle, reportsTo, credential: "work" }, human);
+
+beforeAll(async () => {
+  h = await makeAgentServiceHarness();
+  await h.addCredential("work");
+  h.writeProfile("tpl", "description: tpl.\nruntime: docker\n");
+  await h.profiles.scan();
+  const resolver = new ConfigResolver({
+    configs: h.configs,
+    library: h.library,
+    kits: h.kits,
+    runDefaults: () => ({ image: "img:1", warmWindowMinutes: 60 }),
+  });
+  const eventStore = new EventStore(h.db);
+  const runtimes = {
+    get: async (id: string) =>
+      running
+        ? {
+            hasProcess: () => true,
+            live: () => ({ restartPending: false, restartChanges: [] }),
+            appendConfigChanged: (by: string, changes: string[]) =>
+              eventStore.append(id, null, { type: "config_changed", by, changes }),
+          }
+        : undefined,
+    startedOf: () => undefined,
+    recordConfigNotice: async () => {},
+    recordReportNotice: async () => {},
+    requestRestart: h.runtimes.requestRestart,
+    setNextImage: () => {},
+    imageRef: () => "img:1",
+  };
+  const configChanges = new ConfigChanges({
+    agents: dbConfigChangeAgents(h.db, resolver, h.configs),
+    store: eventStore,
+    runtimes: runtimes as never,
+    bus: { publishAll: () => {} },
+    log: { error: () => {} },
+    resolver,
+    kits: h.kits,
+    profiles: { scan: async () => {} },
+    runDefaults: () => ({ image: "img:1", warmWindowMinutes: 60 }),
+  });
+  cfg = new ConfigService({
+    db: h.db,
+    store: h.configs,
+    resolver,
+    lock: h.lock,
+    policy: h.policy,
+    kits: h.kits,
+    localRuntimeAllowed: () => true,
+    runtimes: runtimes as never,
+    configChanges,
+    agents: h.svc,
+    log: { error: () => {} },
+  });
+  await create("dev");
+  await create("boss");
+  await create("rep", "boss");
+  await create("taken");
+});
+afterAll(() => h.close());
+beforeEach(() => {
+  running = false;
+  h.runtimes.requestRestart.mockClear();
+  vi.restoreAllMocks();
+});
+
+test("a stale identity version is a 409 with the stale copy, and the files are unchanged on disk", async () => {
+  const before = await yamlOf("dev");
+  const err = await refusal(
+    configure("dev", {
+      identity: { displayName: "Other", version: "stale" },
+      files: {
+        "agent.yaml": { content: `${before}model: opus\n`, baseHash: await yamlHash("dev") },
+      },
+    }),
+  );
+  expect(err).toMatchObject({ status: 409, code: "config_stale", message: CONFIG_STALE });
+  expect(await yamlOf("dev")).toBe(before);
+  expect((await rowOf("dev")).displayName).toBe("dev");
+});
+
+test("a turn ending between load and save doesn't make the identity stale", async () => {
+  const version = await versionOf("dev");
+  const credId = (await h.sql<{ id: string }[]>`select id from credentials where name = 'work'`)[0]
+    ?.id;
+  await h.sql`update agents set last_activity_at = now() + interval '1 minute', status = 'idle',
+    started_credential_id = ${credId ?? null} where id = ${(await rowOf("dev")).id}`;
+  const r = await configure("dev", { identity: { displayName: "Dev One", version } });
+  expect(r.saved).toEqual({ identity: true, files: false });
+  expect((await rowOf("dev")).displayName).toBe("Dev One");
+});
+
+test("a handle another principal holds is a handle_taken field error, and nothing is written", async () => {
+  const before = await yamlOf("dev");
+  const err = await refusal(
+    configure("dev", {
+      identity: { handle: "taken", version: await versionOf("dev") },
+      files: {
+        "agent.yaml": { content: `${before}model: opus\n`, baseHash: await yamlHash("dev") },
+      },
+    }),
+  );
+  // handle_taken keeps its 409 (FIELD_STATUS), as create and the rename always answered it.
+  expect(err).toMatchObject({
+    status: 409,
+    code: "handle_taken",
+    extra: { fields: { handle: "Handle taken." } },
+  });
+  expect(await yamlOf("dev")).toBe(before);
+  expect((await h.sql`select 1 from principals where handle = 'taken'`).length).toBe(1);
+});
+
+test("a manager in the agent's own subtree is refused with the cycle copy, and nothing is written", async () => {
+  const err = await refusal(
+    configure("boss", { identity: { reportsTo: "rep", version: await versionOf("boss") } }),
+  );
+  expect(err).toMatchObject({
+    status: 400,
+    extra: { fields: { reportsTo: "Can't report to its own report." } },
+  });
+  expect((await rowOf("boss")).reportsTo).toBe("u-or");
+});
+
+test("a valid identity and agent.yaml change save both and restart the agent", async () => {
+  const before = await yamlOf("dev");
+  const r = await configure("dev", {
+    identity: { description: "Builds things.", version: await versionOf("dev") },
+    files: { "agent.yaml": { content: `${before}model: opus\n`, baseHash: await yamlHash("dev") } },
+  });
+  expect(r.saved).toEqual({ identity: true, files: true });
+  expect(r.failed).toBeUndefined();
+  expect(r.restart.self).toBe(true);
+  expect(r.files?.["agent.yaml"].content).toContain("model: opus");
+  expect(r.agent.description).toBe("Builds things.");
+  expect(await yamlOf("dev")).toContain("model: opus");
+  expect(restartedIds()).toContain((await rowOf("dev")).id);
+});
+
+test("a colour alone saves without any restart", async () => {
+  const r = await configure("dev", { identity: { color: 3, version: await versionOf("dev") } });
+  expect(r.saved).toEqual({ identity: true, files: false });
+  expect(r.restart).toEqual({ self: false, reports: 0 });
+  expect(h.runtimes.requestRestart).not.toHaveBeenCalled();
+  expect((await rowOf("dev")).color).toBe(3);
+});
+
+test("a handle alone restarts the agent and its live direct report", async () => {
+  const r = await configure("boss", {
+    identity: { handle: "chief", version: await versionOf("boss") },
+  });
+  expect(r.restart).toEqual({ self: true, reports: 1 });
+  expect(r.agent.handle).toBe("chief");
+  expect(restartedIds()).toEqual(
+    expect.arrayContaining([(await rowOf("chief")).id, (await rowOf("rep")).id]),
+  );
+  await configure("chief", { identity: { handle: "boss", version: await versionOf("chief") } });
+});
+
+test("manageOrg from an agent actor is refused, and nothing is written", async () => {
+  const self = await rowOf("dev");
+  const agent: Actor = { kind: "agent", id: self.id, ref: testRef(self.id), handle: "dev" };
+  await expect(
+    configure("dev", { identity: { manageOrg: true, version: await versionOf("dev") } }, agent),
+  ).rejects.toThrow(new OrgRefusedError("Only a human can grant manage_org."));
+  expect((await rowOf("dev")).manageOrg).toBe(false);
+});
+
+test("a spawned agent can't be configured", async () => {
+  await insertAgent(h.sql, {
+    id: "kid-id",
+    handle: "kid-abcd",
+    kind: "ephemeral",
+    reportsTo: (await rowOf("taken")).id,
+  });
+  const err = await refusal(
+    configure("kid-abcd", { identity: { displayName: "x", version: "any" } }),
+  );
+  expect(err).toMatchObject({ status: 409, code: "ephemeral_agent" });
+});
+
+test("an identity write that fails after the files are written: files saved, identity not, and the restart and event cover the files", async () => {
+  running = true;
+  vi.spyOn(h.svc, "writePlan").mockRejectedValueOnce(new Error("db down"));
+  const before = await yamlOf("boss");
+  const eventsBefore = (await events("boss")).length;
+  const r = await configure("boss", {
+    identity: { displayName: "Chief", version: await versionOf("boss") },
+    files: {
+      "agent.yaml": { content: `${before}effort: high\n`, baseHash: await yamlHash("boss") },
+    },
+  });
+  expect(r.saved).toEqual({ files: true, identity: false });
+  expect(r.failed).toBe("identity");
+  expect(r.message).toBe("Configuration saved; identity not saved. Try again.");
+  expect(await yamlOf("boss")).toContain("effort: high");
+  expect((await rowOf("boss")).displayName).toBe("boss");
+  // The file change's own restart check only: no identity restart, no report restarts.
+  expect(r.restart).toEqual({ self: true, reports: 0 });
+  const calls = h.runtimes.requestRestart.mock.calls as unknown as [
+    string,
+    { current?: unknown }?,
+  ][];
+  expect(calls.map(([id]) => id)).toEqual([(await rowOf("boss")).id]);
+  expect(calls[0]?.[1]?.current).toBeTypeOf("function");
+  const added = (await events("boss")).slice(eventsBefore);
+  expect(added).toHaveLength(1);
+  expect(added[0]?.payload.changes.join("\n")).toMatch(/effort/i);
+});

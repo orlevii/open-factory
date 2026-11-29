@@ -487,13 +487,15 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
           ...(manager ? { reportsTo: manager.handle } : {}),
         };
         const mentionWarnings: string[] = [];
-        const after = await d.agents.update(ref, patch, actor, mentionWarnings);
+        // The one configure save Configure uses: the same checks, the same restart set.
+        const r = await d.config.configureIdentity(ref, patch, actor, mentionWarnings);
+        const after = r.agent;
         const changed: string[] = [
           ...(after.displayName !== before.displayName ? ["display_name"] : []),
           ...(after.description !== before.description ? ["description"] : []),
           ...(after.reportsTo.handle !== before.reportsTo.handle ? ["reports_to"] : []),
         ];
-        const restart = changed.length > 0 && !before.archivedAt && before.status !== "hibernated";
+        const restart = r.restart.self && !before.archivedAt && before.status !== "hibernated";
         return {
           handle,
           mention,

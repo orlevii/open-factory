@@ -55,11 +55,15 @@ import { agentYamlText, copyFiles, readProfileCopy } from "./profile-copy.ts";
 import type { RunDefaults } from "./run-settings.ts";
 import type { AgentRuntimes } from "./runtimes.ts";
 
-/** What `planUpdate` validated: `write` runs in the caller's transaction (which holds the row lock), `after` once it commits. */
+/**
+ * What `planUpdate` validated: `write` runs in the caller's transaction (which holds the row lock, see `writePlan`),
+ * `after` once it commits. `after` returns the refreshed summary and the restarts it asked for: `self` for the agent,
+ * `reports` the number of its live direct reports.
+ */
 export type UpdatePlan = {
   row: AgentRow;
   write(tx: Tx): Promise<void>;
-  after(): Promise<AgentSummary>;
+  after(): Promise<{ agent: AgentSummary; restart: { self: boolean; reports: number } }>;
 };
 
 /** A subject with no neighbours to leave behind (a join reads the neighbourhood after the change). */
@@ -761,18 +765,27 @@ export class AgentService {
     warnings: string[] = [],
   ): Promise<AgentSummary> {
     const plan = await this.planUpdate(ref, b, actor, warnings);
+    await this.writePlan(plan);
+    return (await plan.after()).agent;
+  }
+
+  /** Runs a plan's writes in one transaction that first locks the agent's row (`ConfigService.configure` calls it too). */
+  async writePlan(plan: UpdatePlan): Promise<void> {
     await this.d.db.transaction(async (tx) => {
       await this.lockAgent(tx, plan.row.id);
       await plan.write(tx);
     });
-    return plan.after();
   }
 
   /**
-   * Validates an identity PATCH outside any transaction and returns its writes (configuration is saved as files, through
-   * `ConfigService`, and the runtime never changes): `write(tx)` runs in
-   * the caller's transaction after it locked the row (it locks nothing itself), `after()` the refresh, peer events and
-   * restarts once that commits.
+   * Validates an identity change outside any transaction, with no writes (configuration is saved as files, through
+   * `ConfigService`, and the runtime never changes): the field rules, manage_org human-only, the new manager (active,
+   * no cycle) and the new handle being free. Returns its writes: `write(tx)` runs in the caller's transaction after it
+   * locked the row (it locks nothing itself), `after()` the refresh, peer events and restarts once that commits.
+   *
+   * The restart set (spec §13.3a): the colour alone restarts nothing. Any other change restarts the agent when idle,
+   * because its generated context or tools name it (`You are <@ref|handle>` opens it). A display name, description,
+   * manager or handle change also restarts its live direct reports, whose context names their manager.
    */
   async planUpdate(
     ref: string,
@@ -786,14 +799,15 @@ export class AgentService {
     const row = await this.rowByRef(ref);
     this.assertPersistent(row);
     await this.assertAgentNotLocal(actor, ref);
-    const changed = { feeds: false, text: false };
+    /** `self`: restarts the agent; `reports`: restarts its live direct reports too. */
+    const changed = { self: false, reports: false };
     let moved: { to: string } | undefined;
     let movedTo: Manager | undefined;
     const set: Partial<typeof schema.agents.$inferInsert> = {};
 
     if (b.displayName !== undefined && b.displayName !== row.displayName) {
       set.displayName = b.displayName;
-      changed.text = true;
+      changed.reports = true;
     }
     // Spec §4.3: the description's mentions are stored as `<@ref>`; an unknown ref refuses the change.
     const description =
@@ -803,16 +817,22 @@ export class AgentService {
     if (description !== undefined && description !== row.description) {
       set.description = description;
       set.descriptionBy = actor.kind === "agent" ? actor.id : null;
-      changed.text = true;
+      changed.reports = true;
     }
     if (b.manageOrg !== undefined && b.manageOrg !== row.manageOrg) {
       set.manageOrg = b.manageOrg;
-      changed.feeds = true;
+      changed.self = true;
     }
-    // A handle is the principal's, not the agent's: written to `principals`, never feeds the process, so it restarts nothing.
+    // A handle is the principal's, written to `principals`. Checked free here, before any write; `rename` still maps a
+    // conflict a concurrent write commits in between.
     const renamed =
       b.handle !== undefined && b.handle !== (await this.handleOfId(row.id)) ? b.handle : undefined;
-    // Identity only: it never feeds the process, so it sets no `changed` flag and never restarts.
+    if (renamed !== undefined) {
+      const holder = (await principalsByHandles(db, [renamed])).get(renamed);
+      if (holder && holder.id !== row.id) throw handleTaken();
+      changed.reports = true;
+    }
+    // Shown, never fed to the process: the colour alone restarts nothing.
     if (b.color !== undefined && b.color !== row.color) set.color = b.color;
     if (b.reportsTo !== undefined) {
       const manager = await this.resolveManager(b.reportsTo);
@@ -824,7 +844,7 @@ export class AgentService {
           to: await mentionOfPrincipal(db, manager.kind === "agent" ? manager.row.id : manager.id),
         };
         movedTo = manager;
-        changed.feeds = true;
+        changed.reports = true;
       }
     }
     const before = moved ? await this.snapshot(row.id) : undefined;
@@ -850,18 +870,21 @@ export class AgentService {
           );
         // I7 §9.5: an agent that edits itself is woken by the restart it asked for.
         const self = actor.kind === "agent" && actor.id === row.id;
-        if (changed.feeds || changed.text)
+        const restartSelf = changed.self || changed.reports;
+        if (restartSelf)
           await (self
             ? runtimes.requestRestart(row.id, { wake: true })
             : runtimes.requestRestart(row.id));
-        if (changed.text) {
-          const reports = await db
+        let reports = 0;
+        if (changed.reports) {
+          const live = await db
             .select({ id: schema.agents.id })
             .from(schema.agents)
             .where(and(eq(schema.agents.reportsTo, row.id), liveAgent));
-          for (const r of reports) await runtimes.requestRestart(r.id);
+          for (const r of live) await runtimes.requestRestart(r.id);
+          reports = live.length;
         }
-        return this.summary(ref);
+        return { agent: await this.summary(ref), restart: { self: restartSelf, reports } };
       },
     };
   }

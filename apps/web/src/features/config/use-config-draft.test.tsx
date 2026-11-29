@@ -28,6 +28,17 @@ const loaded = (over: Partial<AgentConfigResponse> = {}): AgentConfigResponse =>
     "mcp.json": { content: '{ "mcpServers": {} }\n', hash: "m1" },
   },
   issues: [],
+  identity: {
+    values: {
+      displayName: "Ana",
+      handle: "ana",
+      description: "",
+      reportsTo: { kind: "human", ref: "k7x2m9qd", handle: "or" },
+      color: null,
+      manageOrg: false,
+    },
+    version: "v1",
+  },
   effective: null,
   status: null,
   changes: [],

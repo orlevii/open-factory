@@ -20,17 +20,16 @@ const spawner = (o: Partial<SpawnerState> = {}): SpawnerState => ({
     { id: "p1", name: "app", hostPath: "/r/app" },
     { id: "p2", name: "web", hostPath: "/r/web" },
   ],
-  secrets: ["GH_TOKEN"],
   deny: { permissionsDeny: ["Bash(rm:*)"], softDeny: [], hardDeny: ["no prod"] },
   ...o,
 });
 const env = { localRuntimeAllowed: true };
 const TL = "Profile tech-lead";
 
-test("every project the spawner holds, secrets ∩, deny ∪; no credential (it follows the spawner live)", () => {
+test("every project the spawner holds, deny ∪; no credential (it follows the spawner live) and no secrets (the child's own config grants them)", () => {
   const r = inheritFrom(
     spawner(),
-    child({ projects: ["app", "docs"], secrets: ["GH_TOKEN", "NPM_TOKEN"] }),
+    child({ projects: ["app", "docs"], secrets: { GH_TOKEN: "gh-work", NPM_TOKEN: "npm" } }),
     { permissionsDeny: ["Read(.env)"], softDeny: ["x"], hardDeny: [] },
     env,
     TL,
@@ -41,9 +40,8 @@ test("every project the spawner holds, secrets ∩, deny ∪; no credential (it 
       { id: "p1", name: "app", hostPath: "/r/app" },
       { id: "p2", name: "web", hostPath: "/r/web" },
     ],
-    secrets: ["GH_TOKEN"],
     deny: { permissionsDeny: ["Read(.env)", "Bash(rm:*)"], softDeny: ["x"], hardDeny: ["no prod"] },
-    dropped: { secrets: ["NPM_TOKEN"], projects: ["docs"] },
+    dropped: { projects: ["docs"] },
   });
 });
 test("a child that lists no projects still gets every project its spawner holds", () => {
@@ -108,16 +106,15 @@ test("spawnerHolds: the spawner runs locally only when both started and current 
   expect(spawnerHolds(local, docker).runtime).toBe("docker");
   expect(spawnerHolds(docker, local).runtime).toBe("docker");
 });
-test("spawnerHolds: the stricter mode, secrets ∩, deny ∪", () => {
+test("spawnerHolds: the stricter mode, deny ∪; the spawner's secrets aren't part of what it passes on", () => {
   const current = eff(
-    { permission_mode: "bypass", secrets: ["A", "B"] },
+    { permission_mode: "bypass", secrets: { AA: "a-key", BB: "b-key" } },
     { permissions: { deny: ["X"] } },
   );
-  const started = eff({ secrets: ["B", "C"] }, { permissions: { deny: ["Y"] } });
+  const started = eff({ secrets: { BB: "b-key", CC: "c-key" } }, { permissions: { deny: ["Y"] } });
   expect(spawnerHolds(current, started)).toEqual({
     runtime: "local",
     permissionMode: "auto",
-    secrets: ["B"],
     deny: { permissionsDeny: ["X", "Y"], softDeny: [], hardDeny: [] },
   });
 });
@@ -130,8 +127,8 @@ test("readDenyRules drops $defaults and non-strings", () => {
   ).toEqual({ permissionsDeny: ["A"], softDeny: ["s"], hardDeny: ["h"] });
 });
 test("droppedNote only when something was dropped", () => {
-  expect(droppedNote({ secrets: [], projects: [] })).toBeUndefined();
-  expect(droppedNote({ secrets: ["GH_TOKEN"], projects: ["app"] })).toBe(
-    "Not passed on, because you don't hold them: secrets GH_TOKEN; projects app.",
+  expect(droppedNote({ projects: [] })).toBeUndefined();
+  expect(droppedNote({ projects: ["app", "web"] })).toBe(
+    "Not passed on, because you don't hold them: projects app, web.",
   );
 });

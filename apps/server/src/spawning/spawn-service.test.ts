@@ -41,7 +41,7 @@ function deferred() {
 }
 
 /**
- * An app with projects app/web/docs, secrets GH_TOKEN/NPM_TOKEN, a spawner `lead` (projects app, web; secret GH_TOKEN;
+ * An app with projects app/web/docs, secrets gh-work/npm, a spawner `lead` (projects app, web; GH_TOKEN: gh-work;
  * may spawn tech-lead and dev) and `pm`, which reports to it.
  */
 async function setup() {
@@ -55,16 +55,16 @@ async function setup() {
       hostPath: mkdtempSync(path.join(tmpdir(), `of-${name}-`)),
     });
   }
-  for (const name of ["GH_TOKEN", "NPM_TOKEN"]) {
+  for (const key of ["gh-work", "npm"]) {
     const id = randomUUID();
     await app.db
       .insert(schema.secrets)
-      .values({ id, name, valueEnc: app.app.vault.seal("v", `secrets:${id}`) });
+      .values({ id, key, displayName: key, valueEnc: app.app.vault.seal("v", `secrets:${id}`) });
   }
   writeProfile(
     app.factoryHome,
     "tech-lead",
-    "display_name: Tech Lead\ndescription: Plans.\nruntime: local\nsecrets:\n  - GH_TOKEN\n  - NPM_TOKEN\n",
+    "display_name: Tech Lead\ndescription: Plans.\nruntime: local\nsecrets:\n  GH_TOKEN: gh-work\n  NPM_TOKEN: npm\n",
   );
   writeProfile(app.factoryHome, "dev", "display_name: Dev\ndescription: Builds.\nruntime: local\n");
   const lead = await app.seedAgent({ handle: "lead", yaml: LEAD });
@@ -74,7 +74,11 @@ async function setup() {
   return { t: app, driver, lead, pm };
 }
 
-const LEAD = { may_spawn: ["tech-lead", "dev"], secrets: ["GH_TOKEN"], projects: ["app", "web"] };
+const LEAD = {
+  may_spawn: ["tech-lead", "dev"],
+  secrets: { GH_TOKEN: "gh-work" },
+  projects: ["app", "web"],
+};
 /** Hand-edits an agent's agent.yaml: its current config (the running process keeps what it started with). */
 function writeYaml(app: T, a: AgentRecord, text: string) {
   writeFileSync(path.join(agentConfigDir(app.factoryHome, a.ref), "agent.yaml"), text);
@@ -135,14 +139,13 @@ async function seedChild(
   });
 }
 
-test("spawn: child row, a config copy without projects or credential, brief, spawned event, peer rows (spawner excluded), note", async () => {
+test("spawn: child row, a config copy without projects or credential, brief, spawned event, peer rows (spawner excluded), no note", async () => {
   const { t, lead, pm } = await setup();
   const r = await fixed(t).spawn(lead.id, args({ suffix: "x1" }), "toolu_1");
   expect(r).toMatchObject({
     ok: true,
     handle: "tech-lead-x1-abcde",
     status: "hibernated",
-    note: "Not passed on, because you don't hold them: secrets NPM_TOKEN.",
   });
   const child = await agentRowOf(t.app, "tech-lead-x1-abcde");
   expect(r.ok && r.agentId).toBe(child?.id);
@@ -155,7 +158,16 @@ test("spawn: child row, a config copy without projects or credential, brief, spa
   });
   if (!child) throw new Error("no child");
   // The profile copied, display_name and description out; projects and credential follow the spawner live (spec §9).
-  expect(childYaml(t, child.ref)).toEqual({ runtime: "local", secrets: ["GH_TOKEN", "NPM_TOKEN"] });
+  // The profile's own secrets map, NPM_TOKEN included though the spawner doesn't hold it (spec §9).
+  expect(r.ok && "note" in r).toBe(false);
+  expect(childYaml(t, child.ref)).toEqual({
+    runtime: "local",
+    secrets: { GH_TOKEN: "gh-work", NPM_TOKEN: "npm" },
+  });
+  expect((await t.app.resolver.effective(child, lead)).config.secrets).toEqual({
+    GH_TOKEN: "gh-work",
+    NPM_TOKEN: "npm",
+  });
   expect(
     readFileSync(path.join(agentConfigDir(t.factoryHome, child.ref), "AGENTS.md"), "utf8"),
   ).toBe("# tech-lead\n");
@@ -528,14 +540,14 @@ test("I2 §6.2: a spawner whose current config can't be read refuses before anyt
   expect(folders(t)).toEqual(before);
 });
 
-test("I2 §6.2: the allowlist is started's; secrets are the stricter of started and current", async () => {
+test("I2 §6.2: the allowlist is started's; the spawner's secrets don't gate a spawn", async () => {
   const { t, lead } = await setup();
-  // The current config drops tech-lead and GH_TOKEN; the running process still started with both.
-  writeLead(t, lead, { ...LEAD, may_spawn: ["dev"], secrets: [] });
+  // The current config drops tech-lead and its secrets; the running process still started with both.
+  writeLead(t, lead, { ...LEAD, may_spawn: ["dev"], secrets: {} });
   const r = await fixed(t).spawn(lead.id, args({ suffix: "s1" }), null);
   if (!r.ok) throw new Error(r.message);
-  // tech-lead lists GH_TOKEN and NPM_TOKEN; the spawner now holds neither (current ∩ started).
-  expect(r.note).toBe("Not passed on, because you don't hold them: secrets GH_TOKEN, NPM_TOKEN.");
+  // tech-lead's own secrets are granted whatever the spawner holds: nothing to note.
+  expect(r.note).toBeUndefined();
   // Once the process restarts on the new config, tech-lead is no longer allowed.
   await asRunning(t.app, lead);
   expect(await fixed(t).spawn(lead.id, args({ suffix: "s2" }), null)).toEqual({

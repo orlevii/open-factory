@@ -47,11 +47,11 @@ let prepareStart: StartPreparer;
 let prepareDockerStart: StartPreparer;
 /** Stands in for the runtimes' `started`: what a loaded spawner's process started with. */
 const loaded = new Map<string, Effective>();
-/** The fixture's persistent agent: local, `secrets: [GH_TOKEN]`, `projects: [app]`, the default credential. */
+/** The fixture's persistent agent: local, `secrets: { GH_TOKEN: gh-work }`, `projects: [app]`, the default credential. */
 let agent: AgentRecord;
 let seq = 0;
 
-const LEAD_YAML = "runtime: local\nsecrets: [GH_TOKEN]\nprojects: [app]\n";
+const LEAD_YAML = "runtime: local\nsecrets:\n  GH_TOKEN: gh-work\nprojects: [app]\n";
 
 beforeAll(async () => {
   t = await createTestDb();
@@ -113,8 +113,13 @@ beforeEach(async () => {
     valueEnc: vault.seal("tok-1", "credentials:c1"),
   });
   await t.db.insert(schema.secrets).values([
-    { id: "s1", name: "GH_TOKEN", valueEnc: vault.seal("gh-1", "secrets:s1") },
-    { id: "s2", name: "NPM_TOKEN", valueEnc: vault.seal("npm-1", "secrets:s2") },
+    {
+      id: "s1",
+      key: "gh-work",
+      displayName: "Work GitHub",
+      valueEnc: vault.seal("gh-1", "secrets:s1"),
+    },
+    { id: "s2", key: "npm", displayName: "npm", valueEnc: vault.seal("npm-1", "secrets:s2") },
   ]);
   await t.db.insert(schema.projects).values({ id: "p1", name: "app", hostPath: repo });
   lock = new KeyedMutex();
@@ -201,7 +206,7 @@ test("assembles the spec: env has the decrypted credential and secret; files pre
 });
 
 test("an agent's own projects list decides its project links", async () => {
-  writeConfig(agent, "agent.yaml", "runtime: local\nsecrets: [GH_TOKEN]\n");
+  writeConfig(agent, "agent.yaml", "runtime: local\nsecrets:\n  GH_TOKEN: gh-work\n");
   await prepareStart(agent, { agentToken: "tok" });
   expect(projectLink(agent)).toBeNull();
   expect(md(agent)).toContain("No projects are granted to you.");
@@ -231,11 +236,19 @@ test("an api_key credential sets ANTHROPIC_API_KEY only", async () => {
   expect(env).not.toHaveProperty("CLAUDE_CODE_OAUTH_TOKEN");
 });
 
-test("yaml env entries are in the process env; a secret of the same name wins", async () => {
-  writeConfig(agent, "agent.yaml", `${LEAD_YAML}env:\n  LOG_LEVEL: debug\n  GH_TOKEN: evil\n`);
+test("yaml env entries are in the process env beside the secrets", async () => {
+  writeConfig(agent, "agent.yaml", `${LEAD_YAML}env:\n  LOG_LEVEL: debug\n`);
   const spec = await prepareStart(agent, { agentToken: "tok" });
   expect(spec.env.LOG_LEVEL).toBe("debug");
   expect(spec.env.GH_TOKEN).toBe("gh-1");
+});
+
+test("a name set in both env: and secrets: of one agent.yaml fails with the invalid-config copy", async () => {
+  writeConfig(agent, "agent.yaml", `${LEAD_YAML}env:\n  GH_TOKEN: evil\n`);
+  await expect(prepareStart(agent, { agentToken: "tok" })).rejects.toMatchObject({
+    message: `The configuration of @${agent.handle} is invalid. Fix it in Configure.`,
+    fix: "config",
+  });
 });
 
 test.each(["OPEN_FACTORY_URL", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "LD_PRELOAD"])(
@@ -279,7 +292,7 @@ test("prepare writes the agent's own settings.json and mcp.json, beside the fact
   expect(settingsOf(agent).permissions.deny).toContain("Bash(rm:*)");
   const mcp = JSON.parse(readFileSync(path.join(spec.cwd, ".mcp.json"), "utf8"));
   expect(Object.keys(mcp.mcpServers)).toEqual(["a", "factory"]);
-  expect(spec.effective.config.secrets).toEqual(["GH_TOKEN"]);
+  expect(spec.effective.config.secrets).toEqual({ GH_TOKEN: "gh-work" });
 });
 
 // ---------- CLAUDE.md ----------
@@ -335,8 +348,8 @@ test("a persistent agent without may_spawn has no Spawning section", async () =>
 test.each([
   [
     "missing secret",
-    async () => t.sql`delete from secrets where name = 'GH_TOKEN'`,
-    "Secret GH_TOKEN isn't set. Add it in Settings → Secrets.",
+    async () => t.sql`delete from secrets where key = 'gh-work'`,
+    "Secret for GH_TOKEN isn't set. Add it in Settings → Secrets.",
     "secrets",
   ],
   [
@@ -348,7 +361,7 @@ test.each([
   [
     "bad secret blob",
     async () => t.sql`update secrets set value_enc = ${Buffer.from([1, 2, 3])}`,
-    "Can't decrypt secret GH_TOKEN. Was FACTORY_SECRET_KEY changed?",
+    "Can't decrypt the secret for GH_TOKEN. Was FACTORY_SECRET_KEY changed?",
     "secrets",
   ],
   [
@@ -364,6 +377,115 @@ test.each([
     ...(message ? { message } : {}),
     fix,
   });
+});
+
+// ---------- Secrets by key (spec §5.5, §6) ----------
+
+test("two env names assigned the same key both get its value", async () => {
+  writeConfig(
+    agent,
+    "agent.yaml",
+    "runtime: local\nsecrets:\n  GH_TOKEN: gh-work\n  GITHUB_TOKEN: gh-work\n",
+  );
+  const spec = await prepareStart(agent, { agentToken: "tok" });
+  expect(spec.env.GH_TOKEN).toBe("gh-1");
+  expect(spec.env.GITHUB_TOKEN).toBe("gh-1");
+  expect(md(agent)).toContain("Environment variables provided to you: GH_TOKEN, GITHUB_TOKEN.");
+});
+
+test("two keys under two env names: each env var gets its own secret's value", async () => {
+  writeConfig(
+    agent,
+    "agent.yaml",
+    "runtime: local\nsecrets:\n  GH_TOKEN: gh-work\n  GH_TOKEN_PERSONAL: npm\n",
+  );
+  const spec = await prepareStart(agent, { agentToken: "tok" });
+  expect(spec.env.GH_TOKEN).toBe("gh-1");
+  expect(spec.env.GH_TOKEN_PERSONAL).toBe("npm-1");
+});
+
+/** Every string an AgentStartError carries outward: its message, diagnosis and detail. */
+const carried = (e: unknown) => {
+  if (!(e instanceof AgentStartError)) throw e;
+  return [e.message, e.diagnosis, e.detail ?? "", String(e.fix ?? "")].join("\n");
+};
+const failure = (a: AgentRecord) =>
+  prepareStart(a, { agentToken: "tok" }).then(
+    () => {
+      throw new Error("the start succeeded");
+    },
+    (e: unknown) => e,
+  );
+
+test("a token pasted where the key goes names the env var, never the token", async () => {
+  // A schema-valid key (lowercase, digits, hyphens) that names no secret: the start says which env var is missing.
+  writeConfig(agent, "agent.yaml", "runtime: local\nsecrets:\n  GH_TOKEN: ghptok3nlike0value\n");
+  const e = await failure(agent);
+  expect(e).toMatchObject({
+    name: "AgentStartError",
+    message: "Secret for GH_TOKEN isn't set. Add it in Settings → Secrets.",
+    fix: "secrets",
+  });
+  expect(carried(e)).not.toContain("ghptok3nlike0value");
+});
+
+test("a pasted token with characters a key can't have fails as an invalid config, the token nowhere", async () => {
+  writeConfig(agent, "agent.yaml", "runtime: local\nsecrets:\n  GH_TOKEN: ghp_tok3nlike0value\n");
+  const e = await failure(agent);
+  expect(e).toMatchObject({
+    name: "AgentStartError",
+    message: `The configuration of @${agent.handle} is invalid. Fix it in Configure.`,
+    fix: "config",
+  });
+  expect(carried(e)).not.toContain("ghp_tok3nlike0value");
+});
+
+test.each([
+  ["missing", "some-key", async () => {}],
+  [
+    "undecryptable",
+    "gh-work",
+    async () =>
+      t.sql`update secrets set value_enc = ${Buffer.from([1, 2, 3])} where key = 'gh-work'`,
+  ],
+])(
+  "an env name that isn't plain upper-case (%s) gets the constant, the name and key nowhere",
+  async (_n, key, mutate) => {
+    await mutate();
+    writeConfig(agent, "agent.yaml", `runtime: local\nsecrets:\n  ghp_Tok3nLike: ${key}\n`);
+    const e = await failure(agent);
+    expect(e).toMatchObject({
+      name: "AgentStartError",
+      message: "A secret entry in this agent's config is invalid.",
+    });
+    expect(carried(e)).not.toContain("ghp_Tok3nLike");
+    expect(carried(e)).not.toContain(key);
+  },
+);
+
+test("the decrypt failure names the env var, never the key", async () => {
+  await t.sql`update secrets set value_enc = ${Buffer.from([1, 2, 3])} where key = 'gh-work'`;
+  const e = await failure(agent);
+  expect(e).toMatchObject({
+    message: "Can't decrypt the secret for GH_TOKEN. Was FACTORY_SECRET_KEY changed?",
+    fix: "secrets",
+  });
+  expect(carried(e)).not.toContain("gh-work");
+});
+
+test.each([
+  ["the old list shape", "secrets: [GH_TOKEN]\n"],
+  ["a reserved env name", "secrets:\n  PATH: gh-work\n"],
+  ["a factory-owned env name", "secrets:\n  CLAUDE_CODE_OAUTH_TOKEN: gh-work\n"],
+])("a hand-edited secrets entry with %s fails with the invalid-config copy", async (_n, yaml) => {
+  writeConfig(agent, "agent.yaml", `runtime: local\n${yaml}`);
+  const e = await failure(agent);
+  expect(e).toMatchObject({
+    name: "AgentStartError",
+    message: `The configuration of @${agent.handle} is invalid. Fix it in Configure.`,
+    fix: "config",
+  });
+  expect(carried(e)).not.toContain("gh-work");
 });
 
 test("archived agents never start", async () => {
@@ -451,11 +573,12 @@ test("gate off: a docker agent is never gated", async () => {
 
 // ---------- Spec §9, S7 §6.3: a spawned agent inherits from its spawner's current state at every start ----------
 
+const CHILD_YAML = "runtime: local\nsecrets:\n  GH_TOKEN: gh-work\n  NPM_TOKEN: npm\n";
 /**
- * The fixture's lead (secrets [GH_TOKEN], projects [app], deny `Bash(rm:*)`) spawned a child whose own config asks for
- * GH_TOKEN and NPM_TOKEN and denies `Bash(curl:*)`.
+ * The fixture's lead (secrets { GH_TOKEN }, projects [app], deny `Bash(rm:*)`) spawned a child whose own config (the
+ * profile's copy) assigns GH_TOKEN and NPM_TOKEN and denies `Bash(curl:*)`.
  */
-async function seedChild(yaml = "runtime: local\nsecrets: [GH_TOKEN, NPM_TOKEN]\n") {
+async function seedChild(yaml = CHILD_YAML) {
   writeConfig(agent, "settings.json", deny(["Bash(rm:*)"], ["Never push to main"]));
   return seedAgent({
     handle: `dev-ab${seq + 1}`,
@@ -468,20 +591,19 @@ async function seedChild(yaml = "runtime: local\nsecrets: [GH_TOKEN, NPM_TOKEN]\
   });
 }
 
-test("a child's start: secrets ∩ spawner's (a dropped one doesn't fail), deny ∪ in settings.json, projects = spawner's current", async () => {
+test("a child's start: its own secrets (the spawner holds only GH_TOKEN), deny ∪ in settings.json, projects = spawner's current", async () => {
   const child = await seedChild();
   const spec = await prepareStart(child, { agentToken: "tok" });
   expect(spec.env.GH_TOKEN).toBe("gh-1");
-  expect(spec.env.NPM_TOKEN).toBeUndefined();
-  expect(Object.values(spec.env)).not.toContain("npm-1");
+  expect(spec.env.NPM_TOKEN).toBe("npm-1");
   const settings = settingsOf(child);
   expect(settings.permissions.deny).toContain("Bash(rm:*)");
   expect(settings.permissions.deny).toContain("Bash(curl:*)");
   expect(settings.autoMode.hard_deny).toEqual(["$defaults", "Never push to main"]);
-  expect(md(child)).toContain("Environment variables provided to you: GH_TOKEN.");
+  expect(md(child)).toContain("Environment variables provided to you: GH_TOKEN, NPM_TOKEN.");
   expect(projectLink(child)).not.toBeNull();
   // The spawner's agent.yaml drops the project: the child's next start drops it too.
-  writeConfig(agent, "agent.yaml", "runtime: local\nsecrets: [GH_TOKEN]\n");
+  writeConfig(agent, "agent.yaml", "runtime: local\nsecrets:\n  GH_TOKEN: gh-work\n");
   await prepareStart(child, { agentToken: "tok" });
   expect(projectLink(child)).toBeNull();
   expect(md(child)).toContain("No projects are granted to you.");
@@ -530,7 +652,7 @@ test("the spawner's current deny rules reach the child at its next start (no sna
 test("a refusal that became true fails the start closed with the refusal sentence and no fix", async () => {
   const child = await seedChild();
   // Hand-edited: the spawner now runs in Docker, so a local child would run outside its sandbox.
-  writeConfig(agent, "agent.yaml", "runtime: docker\nsecrets: [GH_TOKEN]\nprojects: [app]\n");
+  writeConfig(agent, "agent.yaml", "runtime: docker\nprojects: [app]\n");
   const prepare = vi.spyOn(workspace, "prepare");
   try {
     await expect(prepareStart(child, { agentToken: "tok" })).rejects.toMatchObject({
@@ -651,15 +773,15 @@ test("a spawner's CLAUDE.md has the Spawning section; its spawned report is quot
 
 // ---------- I2 §6.2: the stricter of the spawner's started and current config ----------
 
-test("a loaded spawner counts as started ∩ current for secrets and started ∪ current for deny rules", async () => {
+test("a loaded spawner counts as started ∪ current for deny rules; its secrets never narrow the child's", async () => {
   const child = await seedChild();
-  loaded.set(agent.id, await resolver.effective(agent)); // secrets [GH_TOKEN], deny Bash(rm:*)
-  // The spawner's config moved on: it gained NPM_TOKEN and swapped its deny rule.
-  writeConfig(agent, "agent.yaml", "runtime: local\nsecrets: [GH_TOKEN, NPM_TOKEN]\n");
+  loaded.set(agent.id, await resolver.effective(agent)); // secrets { GH_TOKEN }, deny Bash(rm:*)
+  // The spawner's config moved on: it dropped its secrets and swapped its deny rule.
+  writeConfig(agent, "agent.yaml", "runtime: local\n");
   writeConfig(agent, "settings.json", deny(["WebFetch"]));
   const spec = await prepareStart(child, { agentToken: "tok" });
   expect(spec.env.GH_TOKEN).toBe("gh-1");
-  expect(spec.env.NPM_TOKEN).toBeUndefined(); // gained since it started: not yet held by the running process
+  expect(spec.env.NPM_TOKEN).toBe("npm-1");
   expect(settingsOf(child).permissions.deny).toEqual(
     expect.arrayContaining(["Bash(rm:*)", "WebFetch", "Bash(curl:*)"]),
   );
@@ -667,7 +789,6 @@ test("a loaded spawner counts as started ∩ current for secrets and started ∪
 
 test("a spawner that isn't loaded counts as its current config alone", async () => {
   const child = await seedChild();
-  writeConfig(agent, "agent.yaml", "runtime: local\nsecrets: [GH_TOKEN, NPM_TOKEN]\n");
   writeConfig(agent, "settings.json", deny(["WebFetch"]));
   const spec = await prepareStart(child, { agentToken: "tok" });
   expect(spec.env.GH_TOKEN).toBe("gh-1");
@@ -684,14 +805,39 @@ test("spawning is computed from the effective config being prepared, not from st
   expect(md(agent)).toContain("## Spawning");
 });
 
-test("a spawner that dropped a secret and a deny rule since it started: the child still gets neither secret, and keeps the deny rule", async () => {
+test("a spawned agent reads its own secrets, never its spawner's", async () => {
+  // The spawner holds NPM_TOKEN under a name the child doesn't list: the child doesn't get it.
+  writeConfig(
+    agent,
+    "agent.yaml",
+    "runtime: local\nsecrets:\n  NPM_TOKEN: npm\n  EXTRA: gh-work\n",
+  );
+  const child = await seedChild("runtime: local\nsecrets:\n  GH_TOKEN: gh-work\n");
+  const spec = await prepareStart(child, { agentToken: "tok" });
+  expect(spec.env.GH_TOKEN).toBe("gh-1");
+  expect(spec.env).not.toHaveProperty("NPM_TOKEN");
+  expect(spec.env).not.toHaveProperty("EXTRA");
+  expect(Object.values(spec.env)).not.toContain("npm-1");
+  // A spawner whose own secret is missing doesn't fail the child: its map is never read.
+  await t.sql`delete from secrets where key = 'npm'`;
+  await expect(prepareStart(child, { agentToken: "tok" })).resolves.toBeDefined();
+});
+
+test("a spawned agent whose own secret is missing fails closed with the copy", async () => {
   const child = await seedChild();
-  loaded.set(agent.id, await resolver.effective(agent)); // started with GH_TOKEN and Bash(rm:*)
+  await t.sql`delete from secrets where key = 'npm'`;
+  await expect(prepareStart(child, { agentToken: "tok" })).rejects.toMatchObject({
+    name: "AgentStartError",
+    message: "Secret for NPM_TOKEN isn't set. Add it in Settings → Secrets.",
+  });
+});
+
+test("a spawner that dropped a deny rule since it started: the child keeps the deny rule", async () => {
+  const child = await seedChild();
+  loaded.set(agent.id, await resolver.effective(agent)); // started with Bash(rm:*)
   writeConfig(agent, "agent.yaml", "runtime: local\nprojects: [app]\n");
   writeConfig(agent, "settings.json", "{}");
-  const spec = await prepareStart(child, { agentToken: "tok" });
-  expect(spec.env.GH_TOKEN).toBeUndefined();
-  expect(spec.env.NPM_TOKEN).toBeUndefined();
+  await prepareStart(child, { agentToken: "tok" });
   expect(settingsOf(child).permissions.deny).toContain("Bash(rm:*)");
 });
 

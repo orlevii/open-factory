@@ -103,8 +103,13 @@ export class ConfigResolver {
     const parsed = await this.d.configs.parsed(agent.ref);
     if ("issues" in parsed) throw invalid(agent.handle);
     // A hand-edited file skips the write-time check (validateConfigWrite): a tier-1 env name (factory-owned or
-    // process-critical) fails the start here, so it can never reach a process. Configure shows the issue.
-    if (Object.keys(parsed.yaml.env).some(isReservedEnvName)) throw invalid(agent.handle);
+    // process-critical) under `env:` or `secrets:` fails the start here, so it can never reach a process. Configure
+    // shows the issue. A spawned agent's `secrets:` are its own (the profile's copy), read like any agent's.
+    if (
+      Object.keys(parsed.yaml.env).some(isReservedEnvName) ||
+      Object.keys(parsed.yaml.secrets).some(isReservedEnvName)
+    )
+      throw invalid(agent.handle);
     let yaml = parsed.yaml;
     let doc = parsed.doc;
     const { values, sources } = resolveRunSettings(yaml, this.d.runDefaults());

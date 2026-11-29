@@ -221,7 +221,7 @@ The sheet, top to bottom (DESIGN A1, "Forms", "Overlays"):
 
 ### Task 7: Save as profile
 
-> **Entry points after PR 4b:** the agent menu has a single "Configure" item (Edit is gone), so Save as profile is reached from the Configuration page header only, plus the palette action "Save @dev as profile". Hide it in every read-only state PR 4b defines (spawned agents keep it, per DR16, since saving reads config; archived keep it; terminated have no page).
+> **Entry points after PR 4b:** the agent menu has a single "Configure" item (Edit is gone), so Save as profile is reached from the Configuration page header only, plus the palette action "Save @dev as profile". Show it for spawned and archived agents too (DR16), even though PR 4b makes their page read-only, because saving only reads config. Terminated agents have no page.
 
 > Apply the Design review amendments DR10–DR18 (binding).
 

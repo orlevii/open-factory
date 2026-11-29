@@ -22,7 +22,6 @@ import {
   putAgentConfigBodySchema,
   putAgentConfigResponseSchema,
   queueItemResponseSchema,
-  resetPersonaResponseSchema,
   restartAgentBodySchema,
   restartAgentResponseSchema,
   stopCronsResponseSchema,
@@ -50,7 +49,7 @@ import {
 } from "../agents/message-cancel.ts";
 import { restartChanges, restartRuntimeAllowed } from "../agents/restart-changes.ts";
 import { requireUser } from "../auth/require-user.ts";
-import { FieldError } from "../errors.ts";
+import { ApiError, FieldError } from "../errors.ts";
 import { NO_AGENT_AT_REF, refParams, refSchema } from "./ref-params.ts";
 import { parseDays } from "./usage.ts";
 
@@ -210,11 +209,22 @@ export const agentsRoutes: FastifyPluginAsyncZod = async (app) => {
       app.configs.saveOverlay(req.params.ref, req.body.overlay, req.body.baseVersion, human(req)),
   );
 
-  app.post(
-    "/api/agents/:ref/reset-persona",
-    { schema: { params: refParams, response: { 200: resetPersonaResponseSchema } } },
-    async (req) => app.agents.resetPersona(req.params.ref, mentionOf(user(req).ref)),
-  );
+  /**
+   * U2 §15.3: the agent's `config/avatar.svg` (copied from its template at creation, spec §5.1), served from the handle
+   * the link checks ran on. Anything absent, rejected or over 256 KB is 404. The SVG is locked down as the template
+   * avatar route's is.
+   */
+  app.get("/api/agents/:ref/avatar.svg", { schema: { params: refParams } }, async (req, reply) => {
+    const avatar = await app.agents.avatar(req.params.ref);
+    if (!avatar) throw new ApiError(404, "avatar_not_found", "This agent has no avatar.");
+    return reply
+      .header("Content-Type", "image/svg+xml")
+      .header("X-Content-Type-Options", "nosniff")
+      .header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+      .header("Cache-Control", "private, max-age=31536000, immutable")
+      .header("ETag", `"${avatar.version}"`)
+      .send(avatar.body);
+  });
 
   app.post(
     "/api/agents/:ref/archive",

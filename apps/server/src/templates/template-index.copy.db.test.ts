@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -9,17 +8,19 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { schema } from "@open-factory/db";
-import { createFakeClaude } from "@open-factory/harness/testing";
 import { type Actor, LOCAL_RUNTIME_REFUSAL } from "@open-factory/shared";
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { OrgRefusedError } from "../agents/errors.ts";
+import {
+  type AgentServiceHarness,
+  makeAgentServiceHarness,
+} from "../agents/testing/agent-service-harness.ts";
 import { agentRecords } from "../principals/principal-store.ts";
-import { makeTestApp } from "../test/helpers.ts";
-import { seedTestUser, testRef } from "../test/principals.ts";
+import { testRef } from "../test/principals.ts";
 import type { TemplateIndex } from "./template-index.ts";
 
-let t: Awaited<ReturnType<typeof makeTestApp>>;
+let t: AgentServiceHarness;
 let idx: TemplateIndex;
 let home: string;
 const human: Actor = { kind: "human", ref: "k7x2m9qd", handle: "or" };
@@ -51,26 +52,17 @@ function source(name: string, files: Record<string, string> = {}) {
     }
 }
 const agentOn = async (handle: string, template: string) => {
-  await t.app.agents.create(
+  await t.svc.create(
     { template, handle, displayName: handle, description: "", reportsTo: "or", credential: "work" },
     human,
   );
 };
 
 beforeAll(async () => {
-  t = await makeTestApp({
-    env: { FACTORY_CLAUDE_BIN: createFakeClaude({ scenario: "reply" }).bin },
-  });
-  home = t.factoryHome;
-  idx = t.app.templates;
-  await seedTestUser(t.db, "or");
-  const credId = randomUUID();
-  await t.db.insert(schema.credentials).values({
-    id: credId,
-    name: "work",
-    kind: "oauth_token",
-    valueEnc: t.app.vault.seal("tok", `credentials:${credId}`),
-  });
+  t = await makeAgentServiceHarness();
+  home = t.home;
+  idx = t.templates;
+  await t.addCredential("work");
   source("hrtpl");
   await idx.scan();
   await agentOn("hr-bot", "hrtpl");
@@ -190,23 +182,15 @@ test("an unknown source is a 404", async () => {
   });
 });
 
-test("an agent can't copy a local source or a docker source with a local agent", async () => {
+test("an agent can't copy a local source", async () => {
   source("localsrc", {
     "template.yaml": "name: localsrc\ndisplay_name: L\nruntime: local\n",
   });
-  source("haslocal");
   await idx.scan();
-  await agentOn("loc-agent", "haslocal");
-  await t.db
-    .update(schema.agents)
-    .set({ runtime: "local" })
-    .where(eq(schema.agents.id, sql`(select id from principals where handle = ${"loc-agent"})`));
-  for (const from of ["localsrc", "haslocal"]) {
-    await expect(idx.copyFrom(from, b(`c-${from}`), hr)).rejects.toThrow(
-      new OrgRefusedError(LOCAL_RUNTIME_REFUSAL),
-    );
-    expect(existsSync(dirOf(`c-${from}`))).toBe(false);
-  }
+  await expect(idx.copyFrom("localsrc", b("c-localsrc"), hr)).rejects.toThrow(
+    new OrgRefusedError(LOCAL_RUNTIME_REFUSAL),
+  );
+  expect(existsSync(dirOf("c-localsrc"))).toBe(false);
 });
 
 test("an agent copies a source holding hooks and gets no errors", async () => {

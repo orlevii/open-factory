@@ -34,11 +34,6 @@ export const templateConfigResponseSchema = z.object({
   hashes: configHashesSchema,
   issues: z.array(templateIssueSchema),
   localSkills: z.array(z.string()),
-  agents: z.object({
-    live: z.number().int(),
-    archived: z.number().int(),
-    cantStart: z.number().int(),
-  }),
 });
 export type TemplateConfigResponse = z.infer<typeof templateConfigResponseSchema>;
 

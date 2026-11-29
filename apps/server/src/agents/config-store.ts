@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, readdir, readFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rmdir } from "node:fs/promises";
 import path from "node:path";
 import {
   AGENT_CONFIG_FILES,
@@ -12,6 +12,7 @@ import {
 } from "@open-factory/shared";
 import { ApiError, FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
+import { avatarStat, readAvatar } from "../templates/avatar.ts";
 import { parseJson, parseYaml } from "../templates/parse.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
 import { agentConfigDir, agentDir } from "../workspace/paths.ts";
@@ -25,6 +26,9 @@ export type AgentConfigFiles = Record<
 export type ParsedConfig =
   | { yaml: AgentYaml; doc: ConfigDoc; persona: string | null }
   | { issues: TemplateIssue[] };
+
+/** The agent's avatar, copied from its template at creation (spec §5.1). */
+const AVATAR_FILE = "avatar.svg";
 
 export const CONFIG_STALE =
   "This configuration changed since you opened it. Reload to see the change.";
@@ -94,11 +98,15 @@ export class AgentConfigStore {
     return this.read(ref);
   }
 
-  /** Claims `config/` (a non-recursive mkdir), writes the files, copies `skillsFrom/<name>/` folders into `skills/`. */
+  /**
+   * Claims `config/` (a non-recursive mkdir), writes the files, copies `skillsFrom/<name>/` folders into `skills/` and
+   * writes `avatar` as `avatar.svg`. Not transactional: a caller whose create fails afterwards calls `discard`.
+   */
   async create(
     ref: string,
     files: Partial<Record<AgentConfigFile, string>>,
     skillsFrom?: string,
+    avatar?: Buffer,
   ): Promise<void> {
     await mkdir(agentDir(this.d.factoryHome, ref), { recursive: true });
     try {
@@ -117,6 +125,33 @@ export class AgentConfigStore {
           await copyTree(safe, path.join(skillsFrom, e.name), `skills/${e.name}`);
       }
     }
+    if (avatar) await safe.writeFile(AVATAR_FILE, avatar);
+  }
+
+  /**
+   * Removes a `config/` this process created (a failed create), never following a link, then the agent's folder when
+   * nothing else is left in it.
+   */
+  async discard(ref: string): Promise<void> {
+    await new SafeFs(this.root(ref)).removeAll();
+    await rmdir(agentDir(this.d.factoryHome, ref)).catch(() => {});
+  }
+
+  /**
+   * The agent's `config/avatar.svg` version (`"<mtimeMs>-<size>"`), or null: absent, too large, or failing the link
+   * checks (`avatarStat`: a regular file whose realpath is inside `config/`, which is inside `agents/`).
+   */
+  async avatarVersion(ref: string): Promise<string | null> {
+    return (await avatarStat(this.root(ref), this.agentsRoot())).version;
+  }
+
+  /** The avatar's bytes, read from the handle the link checks ran on; null when `avatarVersion` would be. */
+  async avatar(ref: string): Promise<{ version: string; body: Buffer } | null> {
+    return readAvatar(this.root(ref), this.agentsRoot());
+  }
+
+  private agentsRoot() {
+    return path.join(this.d.factoryHome, "agents");
   }
 
   /** `parse` over the files on disk. */

@@ -66,7 +66,7 @@ test("an agent renamed between two starts keeps its workdir and resumes its sess
   await until(() => sessionStarts().length === 2);
 
   const [first, second] = sessionStarts();
-  const workdir = path.join(t.factoryHome, "agents", ref);
+  const workdir = path.join(t.factoryHome, "agents", ref, "workspace");
   expect(first?.env.CLAUDE_CONFIG_DIR).toBe(path.join(workdir, ".claude-config"));
   // The same folder, so the cwd-derived session path is the one that holds the session.
   expect(second?.env.CLAUDE_CONFIG_DIR).toBe(first?.env.CLAUDE_CONFIG_DIR);

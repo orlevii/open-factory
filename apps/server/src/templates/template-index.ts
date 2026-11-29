@@ -16,7 +16,6 @@ import path from "node:path";
 import { type Db, schema } from "@open-factory/db";
 import {
   type Actor,
-  actorMention,
   agentPolicyIssues,
   CONFIG_FILES,
   type ConfigDoc,
@@ -34,7 +33,7 @@ import {
   touchesLocalRuntime,
   yamlPart,
 } from "@open-factory/shared";
-import { and, asc, count, eq, inArray, isNotNull, isNull, notInArray, sql } from "drizzle-orm";
+import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import { stringify } from "yaml";
 import { OrgRefusedError } from "../agents/errors.ts";
@@ -55,19 +54,6 @@ export const fileHash = (buf: Buffer) => createHash("sha256").update(buf).digest
 /** The change-detection key of a parse: the canonical ConfigDoc, so AGENTS.md and files/ edits never move it. */
 export const configDocHash = (doc: ConfigDoc) =>
   createHash("sha256").update(canonicalJson(doc)).digest("hex");
-
-/** `by` of a change that did not come through the API (spec §7.1). */
-export const FILE_CHANGE = "file change";
-
-export type TemplateChange = {
-  name: string;
-  before: ConfigDoc | null;
-  after: ConfigDoc;
-  by: string;
-  /** Who wrote it, for a write through the API; absent for a change found on disk (`by` is then FILE_CHANGE). */
-  actor?: Actor;
-};
-export type TemplateChangeListener = (e: TemplateChange) => void | Promise<void>;
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -129,7 +115,6 @@ export class TemplateIndex {
   private readonly library: Pick<LibraryIndex, "resolveSkill">;
   private readonly policy: Pick<PolicyInputs, "templateRuntimes">;
   private readonly log: Pick<FastifyBaseLogger, "error"> | undefined;
-  private readonly listeners: TemplateChangeListener[] = [];
   /**
    * One parse-upsert-CAS (and one row delete) at a time per template, so a scan always compares against what its
    * predecessor wrote. Every template write (`writeFile`, `writeConfig`, `create`, `remove`) holds it too. NOT
@@ -137,15 +122,13 @@ export class TemplateIndex {
    * and never take a second template's lock.
    */
   private readonly locks = new KeyLock();
-  /** Per-template serial dispatch chains (in memory: a crash loses a pending dispatch, spec §7.1). */
-  private readonly queues = new Map<string, Promise<void>>();
 
   constructor(d: {
     db: Db;
     config: Config;
     /** Skills are validated through the Library (spec §6.6). */
     library: Pick<LibraryIndex, "resolveSkill">;
-    /** What the agent policy reads (spec §7.3a): other templates' runtimes, local agents. */
+    /** What the agent policy reads (spec §7.3a): other templates' runtimes. */
     policy: Pick<PolicyInputs, "templateRuntimes">;
     log?: Pick<FastifyBaseLogger, "error">;
   }) {
@@ -197,11 +180,6 @@ export class TemplateIndex {
     };
   }
 
-  /** Registers a listener for template changes. Listeners run off the scan's path and are never awaited by it. */
-  onChange(listener: TemplateChangeListener): void {
-    this.listeners.push(listener);
-  }
-
   /**
    * The last valid parse of a template: a DB read only, never a disk read, so it is safe inside a transaction that holds
    * row locks (`db` is then that transaction).
@@ -238,42 +216,21 @@ export class TemplateIndex {
       .select({ doc: schema.templates.lastValid, valid: schema.templates.valid })
       .from(schema.templates)
       .where(eq(schema.templates.name, name));
-    const local = row?.valid ? row.doc?.template[LOCAL_SKILL_NAMES] : undefined;
+    const local = row?.valid ? row.doc?.yaml[LOCAL_SKILL_NAMES] : undefined;
     return Array.isArray(local) ? local.filter((x): x is string => typeof x === "string") : [];
   }
 
-  /** Enqueues a change on the template's chain, started in a microtask and never awaited by the caller. */
-  private dispatch(e: TemplateChange) {
-    const prev = this.queues.get(e.name) ?? Promise.resolve();
-    const run = async () => {
-      for (const l of this.listeners) {
-        try {
-          await l(e);
-        } catch (err) {
-          this.log?.error({ err, template: e.name }, "template change listener failed");
-        }
-      }
-    };
-    const next = new Promise<void>((resolve) => {
-      queueMicrotask(() => {
-        void prev.then(run).then(resolve);
-      });
-    });
-    this.queues.set(e.name, next);
-    void next.then(() => {
-      if (this.queues.get(e.name) === next) this.queues.delete(e.name);
-    });
+  private index(name: string, ctx: ValidationContext) {
+    return this.locks.run(name, () => this.indexLocked(name, ctx));
   }
 
-  private index(name: string, ctx: ValidationContext, by: string) {
-    return this.locks.run(name, () => this.indexLocked(name, ctx, by));
-  }
-
+  /**
+   * Parses the folder and upserts its row. `last_valid` keeps the last valid parse (spawning and the Library read it);
+   * a template change reaches no agent, since an agent's config is a copy made at creation (spec §8.1).
+   */
   private async indexLocked(
     name: string,
     ctx: ValidationContext,
-    by: string,
-    actor?: Actor,
   ): Promise<{
     row: TemplateRow;
     doc: ConfigDoc;
@@ -283,9 +240,9 @@ export class TemplateIndex {
   }> {
     const dir = path.join(this.dir, name);
     const v = await validateTemplate(dir, name, ctx);
-    // The skill folders are part of the doc (I2 §7.2), so adding or removing one moves the hash and dispatches.
+    // The skill folders are part of the doc (I2 §7.2), so adding or removing one moves the hash.
     const doc: ConfigDoc = {
-      template: { ...v.tplYaml, [LOCAL_SKILL_NAMES]: v.localSkillNames },
+      yaml: { ...v.tplYaml, [LOCAL_SKILL_NAMES]: v.localSkillNames },
       settings: v.tplSettings,
       mcp: v.tplMcp,
     };
@@ -321,8 +278,8 @@ export class TemplateIndex {
     }
     const hash = configDocHash(doc);
     if (hash !== row.lastValidHash) {
-      // Compare-and-set: only the caller whose update returns a row dispatches, so concurrent scans fire once.
-      const won = await this.db
+      // Compare-and-set: a slower, older scan can't overwrite a newer one's parse.
+      await this.db
         .update(schema.templates)
         .set({ lastValid: doc, lastValidHash: hash, valid: true })
         .where(
@@ -330,10 +287,7 @@ export class TemplateIndex {
             eq(schema.templates.name, name),
             sql`${schema.templates.lastValidHash} IS NOT DISTINCT FROM ${row.lastValidHash}`,
           ),
-        )
-        .returning({ name: schema.templates.name });
-      if (won.length)
-        this.dispatch({ name, before: row.lastValid, after: doc, by, ...(actor ? { actor } : {}) });
+        );
     } else if (!row.valid) {
       await this.db
         .update(schema.templates)
@@ -350,13 +304,13 @@ export class TemplateIndex {
     };
   }
 
-  async scan(by = FILE_CHANGE): Promise<TemplateRow[]> {
+  async scan(): Promise<TemplateRow[]> {
     const names = await this.names();
     const ctx = await this.context();
     const rows: TemplateRow[] = [];
     for (const n of names) {
       try {
-        rows.push((await this.index(n, ctx, by)).row);
+        rows.push((await this.index(n, ctx)).row);
       } catch {
         // An unreadable folder is skipped; its previous row stays until the folder is gone.
       }
@@ -367,7 +321,7 @@ export class TemplateIndex {
     return rows;
   }
 
-  private async scanOneFull(name: string, by: string) {
+  private async scanOneFull(name: string) {
     const dir = this.folder(name);
     // The existence check is under the lock, so a scan started during `create` waits for the finished template.
     return this.locks.run(name, async () => {
@@ -375,22 +329,12 @@ export class TemplateIndex {
         await this.deleteRowLocked(name);
         return undefined;
       }
-      return this.indexLocked(name, await this.context(), by);
+      return this.indexLocked(name, await this.context());
     });
   }
 
-  async scanOne(name: string, by = FILE_CHANGE): Promise<TemplateRow | undefined> {
-    return (await this.scanOneFull(name, by))?.row;
-  }
-
-  /** Non-archived agents per template name. */
-  async agentCounts(): Promise<Map<string, number>> {
-    const rows = await this.db
-      .select({ template: schema.agents.template, n: count() })
-      .from(schema.agents)
-      .where(isNull(schema.agents.archivedAt))
-      .groupBy(schema.agents.template);
-    return new Map(rows.map((r) => [r.template, r.n]));
+  async scanOne(name: string): Promise<TemplateRow | undefined> {
+    return (await this.scanOneFull(name))?.row;
   }
 
   async detail(name: string): Promise<TemplateDetail> {
@@ -406,31 +350,24 @@ export class TemplateIndex {
         };
       }),
     );
-    const agents = await this.db
-      .select({ handle: schema.principals.handle })
-      .from(schema.agents)
-      .innerJoin(schema.principals, eq(schema.principals.id, schema.agents.id))
-      .where(and(eq(schema.agents.template, name), isNull(schema.agents.archivedAt)));
     return {
       name,
       path: row.path,
       ...(row.config ? { config: row.config } : {}),
       files,
       issues: row.issues,
-      agents: agents.map((a) => a.handle).sort(),
       avatar: await avatarStat(row.path, this.dir),
     };
   }
 
   /**
    * What an agent's `get_template` shows (I7 §7.1): the four files read with `lstat` first (a link is reported, never
-   * followed), the issues, and the agents using it. Never the folder's host path.
+   * followed) and the issues. Never the folder's host path.
    */
   async orgView(name: string): Promise<{
     runtime: string | null;
     files: Record<TemplateFile, { content: string; hash: string } | { error: string } | null>;
     issues: TemplateIssue[];
-    agents: { live: string[]; archived: string[] };
   }> {
     const row = await this.scanOne(name);
     if (!row) throw notFound(name);
@@ -449,29 +386,14 @@ export class TemplateIndex {
         }),
       ),
     ) as Record<TemplateFile, { content: string; hash: string } | { error: string } | null>;
-    const users = await this.db
-      .select({ handle: schema.principals.handle, archivedAt: schema.agents.archivedAt })
-      .from(schema.agents)
-      .innerJoin(schema.principals, eq(schema.principals.id, schema.agents.id))
-      .where(and(eq(schema.agents.template, name), isNull(schema.agents.terminatedAt)));
-    const handles = (archived: boolean) =>
-      users
-        .filter((u) => (u.archivedAt !== null) === archived)
-        .map((u) => u.handle)
-        .sort();
-    return {
-      runtime: row.config?.runtime ?? null,
-      files,
-      issues: row.issues,
-      agents: { live: handles(false), archived: handles(true) },
-    };
+    return { runtime: row.config?.runtime ?? null, files, issues: row.issues };
   }
 
   /**
    * Validate-first (spec §7.3a), for every caller, under the template's lock. A hash miss is a 409. The whole template
    * is validated as it would be written; an agent actor is also judged by the agent policy and refused on the errors the
    * write causes (absent from the current issues). A human's write is saved with errors, as the editor shows them.
-   * Then temp + rename and `indexLocked`, which hands the writer to the template change.
+   * Then temp + rename and `indexLocked`.
    */
   async writeFile(
     name: string,
@@ -499,7 +421,7 @@ export class TemplateIndex {
       const tmp = `${target}.${randomBytes(4).toString("hex")}.tmp`;
       await writeFile(tmp, content);
       await rename(tmp, target);
-      const full = await this.indexLocked(name, ctx, actorMention(actor), actor);
+      const full = await this.indexLocked(name, ctx);
       return { hash: fileHash(Buffer.from(content)), issues: full.row.issues };
     });
   }
@@ -526,11 +448,11 @@ export class TemplateIndex {
     const was = await validateTemplate(dir, name, ctx);
     const now = await validateTemplate(dir, name, ctx, { [file]: content });
     const docOf = (v: typeof was): ConfigDoc => ({
-      template: { ...v.tplYaml, [LOCAL_SKILL_NAMES]: v.localSkillNames },
+      yaml: { ...v.tplYaml, [LOCAL_SKILL_NAMES]: v.localSkillNames },
       settings: v.tplSettings,
       mcp: v.tplMcp,
     });
-    const policyIssues = await this.agentPolicy(name, docOf(was), docOf(now));
+    const policyIssues = this.agentPolicy(docOf(was), docOf(now));
     const key = (i: TemplateIssue) => `${i.message}\0${i.path ?? ""}`;
     const had = new Set(was.issues.map(key));
     const caused = [...now.issues.filter((i) => i.severity === "error"), ...policyIssues].filter(
@@ -543,29 +465,14 @@ export class TemplateIndex {
   }
 
   /**
-   * The agent rules over a change from `before` to `after` of template `name`. A local runtime is refused outright
-   * (`OrgRefusedError`) when `before` is local or has local agents, or when the change adds a `can_spawn` entry that
-   * is local or missing (rule 7): entries `before` already had don't count, so an agent can still repair a broken
-   * template (spec §7.3a). A copy (`copying`) adds every entry to a new template. Anything else the policy objects
-   * to is returned. Reads only.
+   * The agent rules over a change from `before` to `after` of a template. A local runtime is refused outright
+   * (`OrgRefusedError`) when `before` is local (rule 7). Anything else the policy objects to is returned. Reads only.
    */
-  private async agentPolicy(name: string, before: ConfigDoc, after: ConfigDoc, copying = false) {
-    const spawns = (d: ConfigDoc) => {
-      const raw = yamlPart(d.template).can_spawn;
-      return Array.isArray(raw) ? raw.filter((n): n is string => typeof n === "string") : [];
-    };
-    const had = new Set(copying ? [] : spawns(before));
-    const runtime = yamlPart(before.template).runtime;
-    if (
-      touchesLocalRuntime({
-        templateRuntime: typeof runtime === "string" ? runtime : undefined,
-        canSpawnRuntimes: await this.policy.templateRuntimes(
-          [...new Set(spawns(after))].filter((n) => !had.has(n)),
-        ),
-      })
-    )
+  private agentPolicy(before: ConfigDoc, after: ConfigDoc) {
+    const runtime = yamlPart(before.yaml).runtime;
+    if (touchesLocalRuntime({ templateRuntime: typeof runtime === "string" ? runtime : undefined }))
       throw new OrgRefusedError(LOCAL_RUNTIME_REFUSAL);
-    const y = yamlPart(before.template);
+    const y = yamlPart(before.yaml);
     return agentPolicyIssues({
       target: "template",
       before,
@@ -580,8 +487,7 @@ export class TemplateIndex {
 
   /**
    * I2 §12.1 `GET /api/templates/:name/config`. `doc` is the parsed configuration while the template has no errors (the
-   * derived `local_skill_names` never leaves: it is the separate `localSkills`). `cantStart` is every live agent while
-   * the template has errors (they can't start until it is fixed, spec §12.5) and none otherwise.
+   * derived `local_skill_names` never leaves: it is the separate `localSkills`).
    */
   async readConfig(name: string): Promise<TemplateConfigResponse> {
     const dir = this.folder(name);
@@ -594,28 +500,16 @@ export class TemplateIndex {
       }
       return {
         hashes: await this.configHashes(dir),
-        full: await this.indexLocked(name, await this.context(), FILE_CHANGE),
+        full: await this.indexLocked(name, await this.context()),
       };
     });
     const { row, doc } = full;
-    const rows = await this.db
-      .select({ archived: isNotNull(schema.agents.archivedAt) })
-      .from(schema.agents)
-      .where(
-        and(
-          eq(schema.agents.template, name),
-          eq(schema.agents.kind, "persistent"),
-          isNull(schema.agents.terminatedAt),
-        ),
-      );
-    const live = rows.filter((r) => !r.archived).length;
-    const local = doc.template[LOCAL_SKILL_NAMES];
+    const local = doc.yaml[LOCAL_SKILL_NAMES];
     return {
-      doc: row.valid ? { ...doc, template: yamlPart(doc.template) } : null,
+      doc: row.valid ? { ...doc, yaml: yamlPart(doc.yaml) } : null,
       hashes,
       issues: row.issues,
       localSkills: Array.isArray(local) ? (local as string[]) : [],
-      agents: { live, archived: rows.length - live, cantStart: row.valid ? 0 : live },
     };
   }
 
@@ -633,14 +527,14 @@ export class TemplateIndex {
    * I2 §12.1 `PUT /api/templates/:name/config`. Under the template's lock: every base hash is checked (409
    * `changed_on_disk` with today's hashes), the three new texts are built and the whole template is validated as it
    * would be written (an error gives a 400 and nothing is written), then only the files whose content changed are
-   * written (temp + rename). The rescan inside the lock fires the template change once, with the caller as its actor.
-   * Human only, by type: no agent policy runs here, so no agent path exists (spec §7.3a).
+   * written (temp + rename), and the folder is rescanned inside the lock. Human only, by type: no agent policy runs
+   * here, so no agent path exists (spec §7.3a).
    */
   async writeConfig(
     name: string,
     doc: ConfigDoc,
     baseHashes: ConfigHashes,
-    actor: Extract<Actor, { kind: "human" }>,
+    _actor: Extract<Actor, { kind: "human" }>,
   ): Promise<{ hashes: ConfigHashes; issues: TemplateIssue[]; changed: boolean }> {
     const dir = this.folder(name);
     if (!(await isDir(dir))) throw notFound(name);
@@ -679,7 +573,7 @@ export class TemplateIndex {
         });
       // `local_skill_names` is derived: it is never written to template.yaml, whatever the caller sent.
       const next: Partial<Record<TemplateFile, string>> = {};
-      const yamlOut = applyConfigToYaml(yamlText, yamlPart(doc.template));
+      const yamlOut = applyConfigToYaml(yamlText, yamlPart(doc.yaml));
       if (yamlOut !== yamlText) next["template.yaml"] = yamlOut;
       const json = (file: "settings.json" | "mcp.json", want: unknown, empty: unknown) => {
         const buf = current[file];
@@ -722,12 +616,7 @@ export class TemplateIndex {
         await Promise.all(temps.map(([tmp]) => rm(tmp, { force: true })));
       }
       // Even after a failed write the index must match the disk, and the author is this caller.
-      const row = await this.indexLocked(
-        name,
-        await this.context(),
-        actorMention(actor),
-        actor,
-      ).catch(() => undefined);
+      const row = await this.indexLocked(name, await this.context()).catch(() => undefined);
       if (failure) throw failure;
       const after = { ...hashes };
       for (const [file, content] of Object.entries(next))
@@ -746,10 +635,11 @@ export class TemplateIndex {
     return (await validateTemplate(dir, name, await this.context(), { [file]: content })).issues;
   }
 
-  async create(
-    b: { name: string; displayName: string; description?: string },
-    actor: Actor,
-  ): Promise<{ issues: TemplateIssue[] }> {
+  async create(b: {
+    name: string;
+    displayName: string;
+    description?: string;
+  }): Promise<{ issues: TemplateIssue[] }> {
     const dir = this.folder(b.name);
     return this.locks.run(b.name, async () => {
       await mkdir(this.dir, { recursive: true });
@@ -776,7 +666,7 @@ export class TemplateIndex {
         await rm(dir, { recursive: true, force: true });
         throw e;
       }
-      const full = await this.indexLocked(b.name, await this.context(), actorMention(actor), actor);
+      const full = await this.indexLocked(b.name, await this.context());
       return { issues: full.row.issues };
     });
   }
@@ -800,7 +690,7 @@ export class TemplateIndex {
     const exists = () =>
       new ApiError(409, "template_exists", `A template named ${b.name} already exists.`);
     if (from === b.name) throw exists();
-    const src = await this.scanOneFull(from, FILE_CHANGE);
+    const src = await this.scanOneFull(from);
     if (!src) throw notFound(from);
     // Links first: a linked `skills/` is also a template error, and the refusal should say which link it is.
     const files = await this.planCopy(srcDir);
@@ -809,7 +699,7 @@ export class TemplateIndex {
         issues: src.row.issues,
       });
     if (actor.kind === "agent") {
-      const issues = await this.agentPolicy(from, src.doc, src.doc, true);
+      const issues = this.agentPolicy(src.doc, src.doc);
       if (issues.length)
         throw new ApiError(400, "invalid_config", "The configuration has errors.", { issues });
     }
@@ -823,12 +713,12 @@ export class TemplateIndex {
       }
       try {
         await this.copyFiles(srcDir, dir, files, b);
-        if (actor.kind === "agent") await this.refuseCopied(from, src.doc, dir, b.name);
+        if (actor.kind === "agent") await this.refuseCopied(src.doc, dir, b.name);
       } catch (e) {
         await rm(dir, { recursive: true, force: true });
         throw e;
       }
-      const full = await this.indexLocked(b.name, await this.context(), actorMention(actor), actor);
+      const full = await this.indexLocked(b.name, await this.context());
       return { issues: full.row.issues };
     });
   }
@@ -868,16 +758,16 @@ export class TemplateIndex {
   }
 
   /** What was copied, not the snapshot: the new folder is validated and the agent rules run over it (spec §7.3). */
-  private async refuseCopied(from: string, before: ConfigDoc, dir: string, name: string) {
+  private async refuseCopied(before: ConfigDoc, dir: string, name: string) {
     const v = await validateTemplate(dir, name, await this.context());
     const doc: ConfigDoc = {
-      template: { ...v.tplYaml, [LOCAL_SKILL_NAMES]: v.localSkillNames },
+      yaml: { ...v.tplYaml, [LOCAL_SKILL_NAMES]: v.localSkillNames },
       settings: v.tplSettings,
       mcp: v.tplMcp,
     };
     const issues = [
       ...v.issues.filter((i) => i.severity === "error"),
-      ...(await this.agentPolicy(from, before, doc, true)),
+      ...this.agentPolicy(before, doc),
     ];
     if (issues.length)
       throw new ApiError(400, "invalid_config", "The configuration has errors.", { issues });
@@ -911,23 +801,6 @@ export class TemplateIndex {
         await this.deleteRowLocked(name);
         throw notFound(name);
       }
-      const users = await this.db
-        .select({ handle: schema.principals.handle, archived: isNotNull(schema.agents.archivedAt) })
-        .from(schema.agents)
-        .innerJoin(schema.principals, eq(schema.principals.id, schema.agents.id))
-        .where(and(eq(schema.agents.template, name), isNull(schema.agents.terminatedAt)))
-        .orderBy(sql`${schema.agents.archivedAt} IS NOT NULL`, asc(schema.agents.createdAt));
-      const first = users[0];
-      if (first) {
-        const more = users.length > 1 ? ` and ${users.length - 1} more` : "";
-        const archived = users.filter((u) => u.archived).length;
-        const arch = archived ? ` (${archived} archived)` : "";
-        throw new ApiError(
-          409,
-          "template_in_use",
-          `@${first.handle}${more}${arch} ${users.length === 1 ? "uses" : "use"} this template. Archive and recreate them first.`,
-        );
-      }
       if (st.isSymbolicLink()) await unlink(dir);
       else await rm(dir, { recursive: true });
       await this.deleteRowLocked(name);
@@ -948,7 +821,7 @@ export class TemplateIndex {
     tplMcp: { mcpServers: Record<string, unknown> };
     doc: ConfigDoc;
   }> {
-    const full = await this.scanOneFull(name, FILE_CHANGE);
+    const full = await this.scanOneFull(name);
     if (!full) throw new ApiError(409, "template_missing", `Template ${name} no longer exists.`);
     const { row, tplYaml, tplSettings, tplMcp, doc } = full;
     if (row.issues.some((i) => i.severity === "error") || !row.config)

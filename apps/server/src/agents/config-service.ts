@@ -18,7 +18,7 @@ import {
   CONFIG_STALE,
   storedRuntime,
 } from "./config-store.ts";
-import { validateConfigWrite } from "./config-validate.ts";
+import { type ConfigWrite, validateConfigWrite } from "./config-validate.ts";
 import { AgentStartError } from "./errors.ts";
 import type { PolicyInputs } from "./policy-inputs.ts";
 
@@ -42,6 +42,26 @@ const VIEWER: Actor = { kind: "human", ref: "", handle: "" };
 
 const strs = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+
+/** What references in a config must name (spec §10.2 step 3): read fresh for every check. */
+export async function configRefs(db: Db): Promise<ConfigWrite["refs"]> {
+  const names = (rows: { name: string }[]) => new Set(rows.map((r) => r.name));
+  const [projects, credentials, templates, secrets] = await Promise.all([
+    db.select({ name: schema.projects.name }).from(schema.projects),
+    db.select({ name: schema.credentials.name }).from(schema.credentials),
+    db
+      .select({ name: schema.templates.name })
+      .from(schema.templates)
+      .where(eq(schema.templates.valid, true)),
+    db.select({ name: schema.secrets.name }).from(schema.secrets),
+  ]);
+  return {
+    projects: names(projects),
+    credentials: names(credentials),
+    templates: names(templates),
+    secrets: names(secrets),
+  };
+}
 
 /** An agent's configuration files: read (`GET …/config`) and saved (`PUT …/config`, the org tool), spec §8.3. */
 export class ConfigService {
@@ -80,24 +100,8 @@ export class ConfigService {
     }
   }
 
-  /** What references in a config must name (spec §10.2 step 3): read fresh for every check. */
-  private async refs() {
-    const names = (rows: { name: string }[]) => new Set(rows.map((r) => r.name));
-    const [projects, credentials, templates, secrets] = await Promise.all([
-      this.d.db.select({ name: schema.projects.name }).from(schema.projects),
-      this.d.db.select({ name: schema.credentials.name }).from(schema.credentials),
-      this.d.db
-        .select({ name: schema.templates.name })
-        .from(schema.templates)
-        .where(eq(schema.templates.valid, true)),
-      this.d.db.select({ name: schema.secrets.name }).from(schema.secrets),
-    ]);
-    return {
-      projects: names(projects),
-      credentials: names(credentials),
-      templates: names(templates),
-      secrets: names(secrets),
-    };
+  private refs() {
+    return configRefs(this.d.db);
   }
 
   /** `GET /api/agents/:ref/config`: the files, their issues, the resolved run settings and the restart status. */

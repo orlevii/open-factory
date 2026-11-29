@@ -1,28 +1,26 @@
-import { randomUUID } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   renameSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@open-factory/db";
-import { createFakeClaude } from "@open-factory/harness/testing";
 import { type Actor, LOCAL_RUNTIME_REFUSAL } from "@open-factory/shared";
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { OrgRefusedError } from "../agents/errors.ts";
-import { PolicyInputs } from "../agents/policy-inputs.ts";
+import {
+  type AgentServiceHarness,
+  makeAgentServiceHarness,
+} from "../agents/testing/agent-service-harness.ts";
 import { agentRecords } from "../principals/principal-store.ts";
-import { makeTestApp } from "../test/helpers.ts";
-import { seedTestUser, testRef } from "../test/principals.ts";
-import { fileHash, type TemplateIndex } from "./template-index.ts";
+import { testRef } from "../test/principals.ts";
+import { fileHash, TemplateIndex } from "./template-index.ts";
 
-let t: Awaited<ReturnType<typeof makeTestApp>>;
+let t: AgentServiceHarness;
 let idx: TemplateIndex;
 let home: string;
 const human: Actor = { kind: "human", ref: "k7x2m9qd", handle: "or" };
@@ -42,36 +40,23 @@ function writeTemplate(name: string, files: Record<string, string> = {}) {
   for (const [f, c] of Object.entries(files))
     if (f !== "template.yaml") writeFileSync(fileOf(name, f), c);
 }
-const events = (agentId: string) =>
-  t.sql<{ payload: { by: string; changes: string[] } }[]>`
-    select payload from session_events where agent_id = ${agentId} and type = 'config_changed'`;
 const idOf = async (handle: string) => {
   const [r] = await agentRecords(t.db).where(eq(schema.principals.handle, handle));
   if (!r) throw new Error(`no agent ${handle}`);
   return r.id;
 };
 const agentOn = async (handle: string, template: string, reportsTo = "or") => {
-  await t.app.agents.create(
+  await t.svc.create(
     { template, handle, displayName: handle, description: "", reportsTo, credential: "work" },
     human,
   );
 };
 
 beforeAll(async () => {
-  t = await makeTestApp({
-    env: { FACTORY_CLAUDE_BIN: createFakeClaude({ scenario: "reply" }).bin },
-  });
-  home = t.factoryHome;
-  idx = t.app.templates;
-  await seedTestUser(t.db, "or");
-  mkdtempSync(path.join(tmpdir(), "repo-"));
-  const credId = randomUUID();
-  await t.db.insert(schema.credentials).values({
-    id: credId,
-    name: "work",
-    kind: "oauth_token",
-    valueEnc: t.app.vault.seal("tok", `credentials:${credId}`),
-  });
+  t = await makeAgentServiceHarness();
+  home = t.home;
+  idx = t.templates;
+  await t.addCredential("work");
   writeTemplate("other");
   writeTemplate("hrtpl");
   await idx.scan();
@@ -211,42 +196,9 @@ test("an agent cannot write a template whose own runtime is local, even with no 
   expect(readFileSync(fileOf("ownlocal", "AGENTS.md"), "utf8")).toBe("# x\n");
 });
 
-test("an agent write to a template with an archived local agent is refused (R9)", async () => {
-  writeTemplate("haslocal");
-  await idx.scan();
-  await agentOn("loc-agent", "haslocal");
-  await t.db
-    .update(schema.agents)
-    .set({ runtime: "local", archivedAt: new Date() })
-    .where(eq(schema.agents.id, sql`(select id from principals where handle = ${"loc-agent"})`));
-  await expect(
-    idx.writeFile("haslocal", "AGENTS.md", "# x\n", hashOf("haslocal", "AGENTS.md"), hr),
-  ).rejects.toThrow(new OrgRefusedError(LOCAL_RUNTIME_REFUSAL));
-  await idx.writeFile("haslocal", "AGENTS.md", "# x\n", hashOf("haslocal", "AGENTS.md"), human);
-});
-
-test("an agent can drop a can_spawn entry that names a missing template, but not add a local one", async () => {
-  writeTemplate("fix", { "template.yaml": yamlOf("fix", "can_spawn: [ghost]\n") });
-  writeTemplate("loc", { "template.yaml": yamlOf("loc", "runtime: local\n") });
-  await idx.scan();
-  await idx.writeFile("fix", "template.yaml", yamlOf("fix"), hashOf("fix", "template.yaml"), hr);
-  expect(readFileSync(fileOf("fix", "template.yaml"), "utf8")).toBe(yamlOf("fix"));
-  await expect(
-    idx.writeFile(
-      "fix",
-      "template.yaml",
-      yamlOf("fix", "can_spawn: [loc]\n"),
-      hashOf("fix", "template.yaml"),
-      hr,
-    ),
-  ).rejects.toThrow(new OrgRefusedError(LOCAL_RUNTIME_REFUSAL));
-});
-
-test("the lock carries the author: a loadValid started mid-write waits, and the one dispatch names the writer", async () => {
+test("the lock holds a write: a loadValid started mid-write waits and sees the written file", async () => {
   writeTemplate("dev");
   await idx.scan();
-  await agentOn("dev-agent", "dev");
-  const devId = await idOf("dev-agent");
   let entered: () => void = () => {};
   const inside = new Promise<void>((r) => {
     entered = r;
@@ -255,19 +207,22 @@ test("the lock carries the author: a loadValid started mid-write waits, and the 
   const gate = new Promise<void>((r) => {
     release = r;
   });
-  const real = PolicyInputs.prototype.templateRuntimes;
-  vi.spyOn(PolicyInputs.prototype, "templateRuntimes").mockImplementation(async function (
-    this: PolicyInputs,
-    names: string[],
+  const real = TemplateIndex.prototype.context;
+  let first = true;
+  vi.spyOn(TemplateIndex.prototype, "context").mockImplementation(async function (
+    this: TemplateIndex,
   ) {
-    entered();
-    await gate;
-    return real.call(this, names);
+    if (first) {
+      first = false;
+      entered();
+      await gate;
+    }
+    return real.call(this);
   });
   const write = idx.writeFile(
     "dev",
     "template.yaml",
-    yamlOf("dev", "can_spawn: [other]\n"),
+    yamlOf("dev", "effort: high\n"),
     hashOf("dev", "template.yaml"),
     hr,
   );
@@ -277,22 +232,15 @@ test("the lock carries the author: a loadValid started mid-write waits, and the 
     loaded = true;
     return v;
   });
-  // Another template's scan doesn't wait for this one's writer.
-  await idx.scanOne("other");
   await new Promise((r) => setTimeout(r, 100));
   expect(loaded).toBe(false);
   release();
   await write;
-  expect((await load).doc.template.can_spawn).toEqual(["other"]);
-  await vi.waitFor(async () =>
-    expect((await events(devId)).map((e) => e.payload.by)).toEqual([
-      `<@${(hr as { ref: string }).ref}> in template dev`,
-    ]),
-  );
+  expect((await load).doc.yaml.effort).toBe("high");
 });
 
 test("create and remove hold the lock and both return; a readConfig started during create sees the finished template", async () => {
-  const created = idx.create({ name: "fresh", displayName: "Fresh" }, human);
+  const created = idx.create({ name: "fresh", displayName: "Fresh" });
   const read = idx.readConfig("fresh").catch((e) => e);
   await created;
   expect(await read).toMatchObject({ doc: expect.anything() });

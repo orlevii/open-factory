@@ -66,10 +66,10 @@ export const reportsToSchema = z.object({
 });
 export type ReportsTo = z.infer<typeof reportsToSchema>;
 
-/** I9 §4.6: a resolved config value and where it comes from: the agent's own overlay, its template, or neither (Claude Code's default). */
+/** I9 §4.6: a resolved run setting and where it comes from: the agent's agent.yaml, the factory default, or neither (Claude Code's default). */
 export const resolvedValueSchema = z.object({
   value: z.string().nullable(),
-  source: z.enum(["agent", "template"]).nullable(),
+  source: z.enum(["agent", "factory"]).nullable(),
 });
 export type ResolvedValue = z.infer<typeof resolvedValueSchema>;
 
@@ -92,20 +92,21 @@ export const agentSummarySchema = z.object({
   runtime: z.enum(["local", "docker"]),
   lastError: z.string().optional(),
   kind: z.enum(["persistent", "ephemeral"]),
-  template: z.string(),
   reportsTo: reportsToSchema,
   model: resolvedValueSchema,
   effort: resolvedValueSchema,
   reports: z.number().int().nonnegative().default(0),
   /** S8: open and in-progress tasks assigned to it (the session strip's link). */
   openTasks: z.number().int().nonnegative().default(0),
-  /** U2: the avatar's cache-busting version, null when the agent has no avatar. */
+  /** U2: the version of the agent's `config/avatar.svg` (cache-busting), null when it has none. */
   avatarVersion: z.string().nullable().default(null),
   /** I2 §11: identity colour 1..12 (`AVATAR_HUES`), null = Auto. */
   color: avatarColorSchema.nullable().default(null),
   /** §5.1: the org manager flag; only persistent agents can hold it. */
   manageOrg: z.boolean(),
+  /** The credential its next start would use (its own, else the factory default); null when none resolves. */
   credential: z.string().nullable(),
+  /** The projects in its agent.yaml (a spawned agent's are its spawner's). */
   projects: z.array(z.string()),
   depth: z.number().int().nonnegative(),
   archivedAt: z.string().nullable(),
@@ -265,38 +266,37 @@ export const spawnAgentToolSchema = (templates: [string, ...string[]]) =>
     prompt: z.string().describe("The brief; it becomes the agent's first message"),
   });
 export const terminateAgentToolSchema = z.strictObject({ target: z.string().min(1).max(80) });
+/**
+ * Create copies the template into the agent's `config/` (spec §8.1). Template stays required until fast create (PR 5).
+ * `credential` unset: the factory default, else the only credential. `runtime` unset: the template's, else the factory
+ * default; fixed from then on.
+ */
 export const createAgentBodySchema = z.object({
   template: nameSchema,
   handle: handleSchema,
   displayName: z.string().trim().min(1, "Enter a display name.").max(80),
   description: z.string().trim().max(500),
   reportsTo: managerRefSchema,
-  credential: nameSchema,
+  credential: nameSchema.optional(),
   projects: z.array(nameSchema).optional(),
+  maySpawn: z.array(nameSchema).optional(),
+  runtime: z.enum(["docker", "local"]).optional(),
   manageOrg: z.boolean().optional(),
 });
 export type CreateAgentBody = z.infer<typeof createAgentBodySchema>;
+/** Identity only: configuration is saved as files (`PUT /api/agents/:ref/config`), and the runtime never changes. */
 export const patchAgentBodySchema = z
   .strictObject({
     displayName: z.string().trim().min(1, "Enter a display name.").max(80),
     handle: handleSchema,
     description: z.string().trim().max(500),
     reportsTo: managerRefSchema,
-    credential: nameSchema,
-    projects: z.array(nameSchema),
     color: avatarColorSchema.nullable(),
     manageOrg: z.boolean(),
-    /** Human only: moves the agent between the sandbox and the host, and restarts it. */
-    runtime: z.enum(["docker", "local"]),
   })
   .partial();
 export type PatchAgentBody = z.infer<typeof patchAgentBodySchema>;
 export const agentResponseSchema = z.object({ agent: agentSummarySchema });
-/** `backupDir` is relative to the factory home, and absent when nothing differed or the reset is staged. */
-export const resetPersonaResponseSchema = z.object({
-  applied: z.enum(["now", "on_restart"]),
-  backupDir: z.string().optional(),
-});
 
 const configFileStateSchema = z.object({
   content: z.string().nullable(),

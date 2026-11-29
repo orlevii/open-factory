@@ -118,10 +118,14 @@ export class Workspace {
     return agentWorkdir(this.d.factoryHome, ref);
   }
 
-  /** Claims the folder (non-recursive mkdir; EEXIST → FieldError("handle", …, "folder_exists")), copies, checks. */
+  /**
+   * Claims the workspace (non-recursive mkdir; EEXIST → FieldError("handle", …, "folder_exists")), copies the
+   * template's `files/` into it, creates an empty `AGENTS.md` (the agent's own notes: its persona is
+   * `config/AGENTS.md`, spec §8.4) and checks the skill and project links a start will make.
+   */
   async materialize(ref: string, tpl: TemplateSource, check: MaterializeCheck): Promise<void> {
     const workdir = this.workdir(ref);
-    await mkdir(path.join(this.d.factoryHome, "agents"), { recursive: true });
+    await mkdir(path.dirname(workdir), { recursive: true });
     try {
       await mkdir(workdir);
     } catch (err) {
@@ -131,8 +135,16 @@ export class Workspace {
       throw err;
     }
     const configDir = claudeConfigDir(workdir);
-    await writeTargets(workdir, await templateTargets(tpl.dir));
-    await new SafeFs(workdir).mkdirp(path.relative(workdir, configDir));
+    const safe = new SafeFs(workdir);
+    // The template's AGENTS.md is the persona, copied into config/; `files/` can't hold an AGENTS.md (template
+    // validation refuses it), so the notes file is always a new, empty one.
+    const persona = path.join(tpl.dir, "AGENTS.md");
+    await writeTargets(
+      workdir,
+      (await templateTargets(tpl.dir)).filter((t) => t.from !== persona),
+    );
+    await safe.writeFile("AGENTS.md", "");
+    await safe.mkdirp(path.relative(workdir, configDir));
     const skills = await resolveSkills(this.d.library, check.config.skills, tpl.config.skills);
     const tplSkills = tpl.config.localSkills ? await resolveTemplateSkills(tpl.dir) : [];
     await linkSkills(

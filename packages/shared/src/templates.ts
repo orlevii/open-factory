@@ -107,7 +107,6 @@ export const templateSummarySchema = z.object({
   runtime: z.enum(["docker", "local"]).optional(),
   errors: z.number().int(),
   warnings: z.number().int(),
-  agentCount: z.number().int(),
 });
 export const templatesListSchema = z.object({
   dir: z.string(),
@@ -124,7 +123,6 @@ export const templateDetailSchema = z.object({
   config: templateConfigSchema.optional(),
   files: z.array(templateFileStateSchema),
   issues: z.array(templateIssueSchema),
-  agents: z.array(z.string()),
   /** U2 §15.3: the folder's `avatar.svg` version (null when absent or rejected) and whether it is over 256 KB. */
   avatar: z.object({ version: z.string().nullable(), tooLarge: z.boolean() }),
 });

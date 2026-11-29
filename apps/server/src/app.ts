@@ -22,6 +22,7 @@ import { AgentConfigStore } from "./agents/config-store.ts";
 import { EventBus } from "./agents/event-bus.ts";
 import { EventStore } from "./agents/event-store.ts";
 import { PolicyInputs } from "./agents/policy-inputs.ts";
+import { runDefaultsFrom } from "./agents/run-settings.ts";
 import { AgentRuntimes } from "./agents/runtimes.ts";
 import { createPrepareStart } from "./agents/start.ts";
 import { type Auth, createAuth } from "./auth/auth.ts";
@@ -389,14 +390,14 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     templates,
     workspace,
     lock,
+    configs: configStore,
     runtimes,
     log: app.log,
-    containers,
     router,
-    store,
     bus,
-    configChanges,
     localRuntimeAllowed: () => config.allowLocalRuntime,
+    runDefaults: runDefaultsFrom(settings, config.defaultImage),
+    defaultRuntime: () => settings.get().defaultRuntime,
     policy,
     scheduling: schedules,
   });

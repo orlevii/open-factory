@@ -1,36 +1,21 @@
-import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { schema } from "@open-factory/db";
-import { createFakeClaude } from "@open-factory/harness/testing";
 import { type Actor, LOCAL_RUNTIME_REFUSAL } from "@open-factory/shared";
-import { mentionOf } from "@open-factory/shared/mentions";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import { agentRecords } from "../principals/principal-store.ts";
-import { makeTestApp } from "../test/helpers.ts";
 import { seedTestUser, testRef } from "../test/principals.ts";
-import type { AgentService } from "./agent-service.ts";
 import { OrgRefusedError } from "./errors.ts";
-import type { AgentRuntimes } from "./runtimes.ts";
+import {
+  type AgentServiceHarness,
+  makeAgentServiceHarness,
+} from "./testing/agent-service-harness.ts";
 
-let t: Awaited<ReturnType<typeof makeTestApp>>;
-let svc: AgentService;
-let runtimes: AgentRuntimes;
-let home: string;
+let h: AgentServiceHarness;
 const human: Actor = { kind: "human", ref: "k7x2m9qd", handle: "or" };
 let hr: Actor;
 
-function writeTemplate(name: string, runtime: "docker" | "local") {
-  const d = path.join(home, "templates", name);
-  mkdirSync(d, { recursive: true });
-  writeFileSync(
-    path.join(d, "template.yaml"),
-    `name: ${name}\ndisplay_name: ${name}\nruntime: ${runtime}\n`,
-  );
-  writeFileSync(path.join(d, "AGENTS.md"), `# ${name}\n`);
-}
 const body = (handle: string, template = "dockertpl") => ({
   template,
   handle,
@@ -40,431 +25,335 @@ const body = (handle: string, template = "dockertpl") => ({
   credential: "work",
 });
 const rowOf = async (handle: string) => {
-  const [r] = await agentRecords(t.db).where(eq(schema.principals.handle, handle));
+  const [r] = await agentRecords(h.db).where(eq(schema.principals.handle, handle));
   return r;
+};
+const refOf = async (handle: string) => {
+  const r = await rowOf(handle);
+  if (!r) throw new Error(`no agent ${handle}`);
+  return r.ref;
 };
 const asAgent = async (handle: string): Promise<Actor> => {
   const r = await rowOf(handle);
   if (!r) throw new Error(`no agent ${handle}`);
   return { kind: "agent", id: r.id, ref: testRef(r.id), handle };
 };
+const tpl = (name: string, runtime: "docker" | "local", extra = "") =>
+  h.writeTemplate(name, `name: ${name}\ndisplay_name: ${name}\nruntime: ${runtime}\n${extra}`);
 
 beforeAll(async () => {
-  t = await makeTestApp({
-    env: { FACTORY_CLAUDE_BIN: createFakeClaude({ scenario: "reply" }).bin },
-  });
-  home = t.factoryHome;
-  await seedTestUser(t.db, "or");
-  svc = t.app.agents;
-  runtimes = t.app.runtimes;
-  mkdtempSync(path.join(tmpdir(), "repo-"));
-  const credId = randomUUID();
-  await t.db.insert(schema.credentials).values({
-    id: credId,
-    name: "work",
-    kind: "oauth_token",
-    valueEnc: t.app.vault.seal("tok", `credentials:${credId}`),
-  });
-  writeTemplate("dockertpl", "docker");
-  writeTemplate("localtpl", "local");
-  await svc.create(body("hr-bot"), human);
-  await svc.create(body("target"), human);
-  await svc.create(body("loc", "localtpl"), human);
+  h = await makeAgentServiceHarness();
+  await h.addCredential("work");
+  tpl("dockertpl", "docker");
+  tpl("localtpl", "local");
+  await h.templates.scan();
+  await h.svc.create(body("hr-bot"), human);
+  await h.svc.create(body("target"), human);
+  await h.svc.create(body("loc", "localtpl"), human);
   hr = await asAgent("hr-bot");
 });
-afterAll(() => t.close());
+afterAll(() => h.close());
+beforeEach(() => {
+  h.runtimes.requestRestart.mockClear();
+  h.bus.publishAll.mockClear();
+});
 
 test.each([
   ["another agent", "target"],
   ["the caller's own row", "hr-bot"],
 ])("an agent can't grant manage_org to %s", async (_n, handle) => {
-  await expect(svc.update(await t.refOf(handle), { manageOrg: true }, hr)).rejects.toThrow(
+  await expect(h.svc.update(await refOf(handle), { manageOrg: true }, hr)).rejects.toThrow(
     new OrgRefusedError("Only a human can grant manage_org."),
   );
   expect((await rowOf(handle))?.manageOrg).toBe(false);
 });
 
 test("a human grants manage_org and the agent is asked to restart; the same value asks for nothing", async () => {
-  const spy = vi.spyOn(runtimes, "requestRestart").mockResolvedValue(undefined);
-  try {
-    const id = (await rowOf("target"))?.id;
-    expect(await svc.update(await t.refOf("target"), { manageOrg: true }, human)).toMatchObject({
-      manageOrg: true,
-    });
-    expect(spy).toHaveBeenCalledWith(id);
-    spy.mockClear();
-    await svc.update(await t.refOf("target"), { manageOrg: true }, human);
-    expect(spy).not.toHaveBeenCalled();
-    await svc.update(await t.refOf("target"), { manageOrg: false }, human);
-  } finally {
-    spy.mockRestore();
-  }
+  const id = (await rowOf("target"))?.id;
+  expect(await h.svc.update(await refOf("target"), { manageOrg: true }, human)).toMatchObject({
+    manageOrg: true,
+  });
+  expect(h.runtimes.requestRestart).toHaveBeenCalledWith(id);
+  h.runtimes.requestRestart.mockClear();
+  await h.svc.update(await refOf("target"), { manageOrg: true }, human);
+  expect(h.runtimes.requestRestart).not.toHaveBeenCalled();
+  await h.svc.update(await refOf("target"), { manageOrg: false }, human);
 });
 
 test("an agent can't archive itself", async () => {
-  await expect(svc.archive(await t.refOf("hr-bot"), hr)).rejects.toThrow(
+  await expect(h.svc.archive(await refOf("hr-bot"), hr)).rejects.toThrow(
     new OrgRefusedError("Ask a human to archive you."),
   );
   expect((await rowOf("hr-bot"))?.archivedAt).toBeNull();
 });
 
 test("an agent can't unarchive an agent that can manage the org; a human can", async () => {
-  await svc.create(body("boss"), human);
-  await svc.update(await t.refOf("boss"), { manageOrg: true }, human);
-  await svc.archive(await t.refOf("boss"), human);
-  await expect(svc.unarchive(await t.refOf("boss"), hr)).rejects.toThrow(
+  await h.svc.create(body("boss"), human);
+  await h.svc.update(await refOf("boss"), { manageOrg: true }, human);
+  await h.svc.archive(await refOf("boss"), human);
+  await expect(h.svc.unarchive(await refOf("boss"), hr)).rejects.toThrow(
     new OrgRefusedError("Only a human can unarchive @boss: it can manage the org."),
   );
   expect((await rowOf("boss"))?.archivedAt).not.toBeNull();
-  expect(await svc.unarchive(await t.refOf("boss"), human)).toMatchObject({
+  expect(await h.svc.unarchive(await refOf("boss"), human)).toMatchObject({
     archivedAt: null,
     manageOrg: true,
   });
 });
 
 test("an agent can archive and unarchive an agent that can't manage the org", async () => {
-  await svc.create(body("plain"), human);
-  expect(await svc.archive(await t.refOf("plain"), hr)).toMatchObject({
+  await h.svc.create(body("plain"), human);
+  expect(await h.svc.archive(await refOf("plain"), hr)).toMatchObject({
     archivedAt: expect.any(String),
   });
-  expect(await svc.unarchive(await t.refOf("plain"), hr)).toMatchObject({ archivedAt: null });
+  expect(await h.svc.unarchive(await refOf("plain"), hr)).toMatchObject({ archivedAt: null });
 });
 
 test("only a human can grant manage_org at creation; a human's grant is stored", async () => {
-  await expect(svc.create({ ...body("granted"), manageOrg: true }, hr)).rejects.toThrow(
+  await expect(h.svc.create({ ...body("granted"), manageOrg: true }, hr)).rejects.toThrow(
     new OrgRefusedError("Only a human can grant manage_org."),
   );
   expect(await rowOf("granted")).toBeUndefined();
-  expect(existsSync(path.join(home, "agents/granted"))).toBe(false);
-
-  expect(await svc.create({ ...body("granted"), manageOrg: true }, human)).toMatchObject({
+  expect(await h.svc.create({ ...body("granted"), manageOrg: true }, human)).toMatchObject({
     manageOrg: true,
   });
   expect((await rowOf("granted"))?.manageOrg).toBe(true);
 });
 
-test("an agent can't create from a local template, and nothing is created", async () => {
-  await expect(svc.create(body("loc-2", "localtpl"), hr)).rejects.toThrow(
+const agentFolders = () =>
+  existsSync(path.join(h.home, "agents")) ? readdirSync(path.join(h.home, "agents")).sort() : [];
+
+test("an agent can't create a local agent: from a local template, or by picking runtime local; nothing is created", async () => {
+  const before = agentFolders();
+  await expect(h.svc.create(body("loc-2", "localtpl"), hr)).rejects.toThrow(
+    new OrgRefusedError(LOCAL_RUNTIME_REFUSAL),
+  );
+  await expect(h.svc.create({ ...body("loc-3"), runtime: "local" }, hr)).rejects.toThrow(
     new OrgRefusedError(LOCAL_RUNTIME_REFUSAL),
   );
   expect(await rowOf("loc-2")).toBeUndefined();
-  expect(existsSync(path.join(home, "agents/loc-2"))).toBe(false);
+  expect(await rowOf("loc-3")).toBeUndefined();
+  expect(agentFolders()).toEqual(before);
 });
 
-test("an agent can't create with a can_spawn that names a local template", async () => {
-  await expect(
-    svc.create({ ...body("spawner"), config: { template: { can_spawn: ["localtpl"] } } }, hr),
-  ).rejects.toThrow(new OrgRefusedError(LOCAL_RUNTIME_REFUSAL));
+test("an agent can't create a docker agent from a template with no runtime when the factory default is local", async () => {
+  h.writeTemplate("bare", "name: bare\ndisplay_name: bare\n");
+  await h.templates.scan();
+  h.defaults.runtime = "local";
+  try {
+    await expect(h.svc.create(body("bare-1", "bare"), hr)).rejects.toThrow(
+      new OrgRefusedError(LOCAL_RUNTIME_REFUSAL),
+    );
+  } finally {
+    h.defaults.runtime = "docker";
+  }
+  expect(await rowOf("bare-1")).toBeUndefined();
+});
+
+test("an agent can't create with a may_spawn that names a local template", async () => {
+  await expect(h.svc.create({ ...body("spawner"), maySpawn: ["localtpl"] }, hr)).rejects.toThrow(
+    new OrgRefusedError(LOCAL_RUNTIME_REFUSAL),
+  );
   expect(await rowOf("spawner")).toBeUndefined();
+  // A human may.
+  await h.svc.create({ ...body("spawner-h"), maySpawn: ["localtpl"] }, human);
+  expect(await rowOf("spawner-h")).toBeDefined();
 });
 
 test("an agent can't create when the template parses local though last_valid says docker", async () => {
-  writeTemplate("drifting", "docker");
-  await t.app.templates.scan();
-  writeTemplate("drifting", "local"); // edited on disk, not rescanned
-  await expect(svc.create(body("drift-1", "drifting"), hr)).rejects.toThrow(
+  tpl("drifting", "docker");
+  await h.templates.scan();
+  tpl("drifting", "local"); // edited on disk, not rescanned
+  await expect(h.svc.create(body("drift-1", "drifting"), hr)).rejects.toThrow(
     new OrgRefusedError(LOCAL_RUNTIME_REFUSAL),
   );
   expect(await rowOf("drift-1")).toBeUndefined();
-  expect(existsSync(path.join(home, "agents/drift-1"))).toBe(false);
 });
 
-test("a malformed can_spawn gives invalid_config, not a TypeError", async () => {
-  await expect(
-    svc.create({ ...body("badspawn"), config: { template: { can_spawn: "x" } } as never }, hr),
-  ).rejects.toMatchObject({ code: "invalid_config" });
-  expect(await rowOf("badspawn")).toBeUndefined();
+test("an agent creates from a template the policy wouldn't let it write: the template copy is its baseline", async () => {
+  h.writeTemplate("rich", "name: rich\ndisplay_name: rich\nimage: ghcr.io/acme/agent:1\n", {
+    "settings.json": '{ "hooks": { "Stop": [] }, "permissions": { "deny": ["Bash(rm)"] } }\n',
+  });
+  await h.templates.scan();
+  await h.svc.create(body("rich-1", "rich"), hr);
+  expect(await rowOf("rich-1")).toBeDefined();
 });
 
 test("an agent can't edit, archive or unarchive a local agent", async () => {
   const refused = new OrgRefusedError(LOCAL_RUNTIME_REFUSAL);
-  await expect(svc.update(await t.refOf("loc"), { displayName: "Other" }, hr)).rejects.toThrow(
+  await expect(h.svc.update(await refOf("loc"), { displayName: "Other" }, hr)).rejects.toThrow(
     refused,
   );
-  await expect(svc.archive(await t.refOf("loc"), hr)).rejects.toThrow(refused);
-  await svc.archive(await t.refOf("loc"), human);
-  await expect(svc.unarchive(await t.refOf("loc"), hr)).rejects.toThrow(refused);
-  await svc.unarchive(await t.refOf("loc"), human);
+  await expect(h.svc.archive(await refOf("loc"), hr)).rejects.toThrow(refused);
+  await h.svc.archive(await refOf("loc"), human);
+  await expect(h.svc.unarchive(await refOf("loc"), hr)).rejects.toThrow(refused);
+  await h.svc.unarchive(await refOf("loc"), human);
   expect((await rowOf("loc"))?.displayName).toBe("loc");
 });
 
 test("a human can create from a local template", async () => {
-  expect(await svc.create(body("loc-h", "localtpl"), human)).toMatchObject({ runtime: "local" });
-});
-
-test("create stores the overlay as the agent's initial config", async () => {
-  await svc.create({ ...body("tuned"), config: { template: { model: "opus" } } }, hr);
-  expect((await rowOf("tuned"))?.config).toEqual({ template: { model: "opus" } });
-});
-
-test("create with a config the agent policy refuses creates nothing", async () => {
-  await expect(
-    svc.create(
-      { ...body("proxied"), config: { settings: { env: { HTTPS_PROXY: "http://x" } } } },
-      hr,
-    ),
-  ).rejects.toMatchObject({
-    code: "invalid_config",
-    extra: {
-      issues: [expect.objectContaining({ message: "HTTPS_PROXY can only be set by a human." })],
-    },
-  });
-  expect(await rowOf("proxied")).toBeUndefined();
-  expect(existsSync(path.join(home, "agents/proxied"))).toBe(false);
-  // Positive control: a human creates with the same env.
-  await svc.create(
-    { ...body("proxied-h"), config: { settings: { env: { HTTPS_PROXY: "http://x" } } } },
-    human,
-  );
-  expect(await rowOf("proxied-h")).toBeDefined();
-});
-
-test("create with a config that fails the schema creates nothing, for a human too", async () => {
-  await expect(
-    svc.create({ ...body("badcfg"), config: { nope: 1 } as never }, human),
-  ).rejects.toMatchObject({ code: "invalid_config" });
-  expect(await rowOf("badcfg")).toBeUndefined();
+  expect(await h.svc.create(body("loc-h", "localtpl"), human)).toMatchObject({ runtime: "local" });
 });
 
 test("an agent actor can make a human the manager of a new agent", async () => {
-  expect(await svc.create({ ...body("top"), reportsTo: "or" }, hr)).toMatchObject({
+  expect(await h.svc.create({ ...body("top"), reportsTo: "or" }, hr)).toMatchObject({
     reportsTo: { kind: "human", ref: expect.any(String), handle: "or" },
     depth: 0,
   });
-  const row = await rowOf("top");
-  expect(row?.reportsTo).toBe("u-or");
+  expect((await rowOf("top"))?.reportsTo).toBe("u-or");
 });
 
 test("an agent can be created under, and moved to, a human; an unknown or disabled handle is refused with a field error", async () => {
-  await seedTestUser(t.db, "sam");
-  await svc.create(body("under-sam"), human);
-  expect(await svc.update(await t.refOf("under-sam"), { reportsTo: "sam" }, human)).toMatchObject({
+  await seedTestUser(h.db, "sam");
+  await h.svc.create(body("under-sam"), human);
+  expect(await h.svc.update(await refOf("under-sam"), { reportsTo: "sam" }, human)).toMatchObject({
     reportsTo: { kind: "human", ref: expect.any(String), handle: "sam" },
   });
   expect(await rowOf("under-sam")).toMatchObject({ reportsTo: "u-sam" });
-  await t.sql`update users set disabled_at = now() where id = (select id from principals where handle = 'sam')`;
+  await h.sql`update users set disabled_at = now() where id = (select id from principals where handle = 'sam')`;
   const refused = {
     code: "validation_error",
     extra: { fields: { reportsTo: expect.any(String) } },
   };
   await expect(
-    svc.update(await t.refOf("under-sam"), { reportsTo: "ghost" }, human),
+    h.svc.update(await refOf("under-sam"), { reportsTo: "ghost" }, human),
   ).rejects.toMatchObject(refused);
   await expect(
-    svc.update(await t.refOf("target"), { reportsTo: "sam" }, human),
+    h.svc.update(await refOf("target"), { reportsTo: "sam" }, human),
   ).rejects.toMatchObject(refused);
-  await expect(svc.create({ ...body("never-sam"), reportsTo: "sam" }, human)).rejects.toMatchObject(
-    refused,
-  );
+  await expect(
+    h.svc.create({ ...body("never-sam"), reportsTo: "sam" }, human),
+  ).rejects.toMatchObject(refused);
   expect(await rowOf("never-sam")).toBeUndefined();
   expect((await rowOf("target"))?.reportsTo).toBe("u-or");
 });
 
 test("an agent can't report to itself, and a write that finds its human manager disabled refuses", async () => {
-  await svc.create(body("self-mgr"), human);
+  await h.svc.create(body("self-mgr"), human);
   await expect(
-    svc.update(await t.refOf("self-mgr"), { reportsTo: "self-mgr" }, human),
+    h.svc.update(await refOf("self-mgr"), { reportsTo: "self-mgr" }, human),
   ).rejects.toMatchObject({
     code: "validation_error",
     extra: { fields: { reportsTo: expect.any(String) } },
   });
   // Resolution passed (the user was enabled), then a disable committed before the write: the write refuses.
-  await seedTestUser(t.db, "late");
-  const plan = await svc.planUpdate(await t.refOf("self-mgr"), { reportsTo: "late" }, human);
-  await t.sql`update users set disabled_at = now() where id = (select id from principals where handle = 'late')`;
-  await expect(t.db.transaction((tx) => plan.write(tx))).rejects.toMatchObject({
+  await seedTestUser(h.db, "late");
+  const plan = await h.svc.planUpdate(await refOf("self-mgr"), { reportsTo: "late" }, human);
+  await h.sql`update users set disabled_at = now() where id = (select id from principals where handle = 'late')`;
+  await expect(h.db.transaction((tx) => plan.write(tx))).rejects.toMatchObject({
     code: "validation_error",
   });
   expect((await rowOf("self-mgr"))?.reportsTo).toBe("u-or");
 });
 
-test("model and effort come from the agent's overlay, else its template, else neither", async () => {
-  const dir = path.join(home, "templates", "modeled");
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(
-    path.join(dir, "template.yaml"),
-    "name: modeled\ndisplay_name: modeled\nruntime: local\nmodel: sonnet\neffort: high\n",
+test("model and effort come from agent.yaml, else the factory default, else neither", async () => {
+  h.writeTemplate(
+    "modeled",
+    "name: modeled\ndisplay_name: modeled\nmodel: claude-sonnet-4-5\neffort: high\n",
   );
-  writeFileSync(path.join(dir, "AGENTS.md"), "# modeled\n");
-  await svc.create(body("mdl-tpl", "modeled"), human);
-  await svc.create(
-    { ...body("mdl-own", "modeled"), config: { template: { model: "opus" } } },
-    human,
-  );
-  await svc.create(body("mdl-none", "localtpl"), human);
+  await h.templates.scan();
+  await h.svc.create(body("mdl-own", "modeled"), human);
+  await h.svc.create(body("mdl-none"), human);
   const shown = async (handle: string) => {
-    const a = await svc.summary(await t.refOf(handle));
+    const a = await h.svc.summary(await refOf(handle));
     return { model: a.model, effort: a.effort };
   };
-  expect(await shown("mdl-tpl")).toEqual({
-    model: { value: "sonnet", source: "template" },
-    effort: { value: "high", source: "template" },
-  });
   expect(await shown("mdl-own")).toEqual({
-    model: { value: "opus", source: "agent" },
-    effort: { value: "high", source: "template" },
+    model: { value: "claude-sonnet-4-5", source: "agent" },
+    effort: { value: "high", source: "agent" },
   });
   expect(await shown("mdl-none")).toEqual({
     model: { value: null, source: null },
     effort: { value: null, source: null },
   });
+  h.defaults.model = "claude-opus-4-1";
+  try {
+    expect(await shown("mdl-none")).toEqual({
+      model: { value: "claude-opus-4-1", source: "factory" },
+      effort: { value: null, source: null },
+    });
+    expect((await shown("mdl-own")).model).toEqual({ value: "claude-sonnet-4-5", source: "agent" });
+  } finally {
+    delete h.defaults.model;
+  }
 });
 
 test("description_by names the agent that last wrote the description; a human edit clears it", async () => {
-  await svc.update(await t.refOf("target"), { description: "by agent" }, hr);
+  await h.svc.update(await refOf("target"), { description: "by agent" }, hr);
   if (hr.kind !== "agent") throw new Error("hr is an agent");
   expect((await rowOf("target"))?.descriptionBy).toBe(hr.id);
-  await svc.update(await t.refOf("target"), { description: "by human" }, human);
+  await h.svc.update(await refOf("target"), { description: "by human" }, human);
   expect((await rowOf("target"))?.descriptionBy).toBeNull();
 });
 
-const frames = () => vi.spyOn(t.app.bus, "publishAll");
-const orgFrames = (spy: ReturnType<typeof frames>) =>
-  spy.mock.calls.map(([m]) => m).filter((m) => m.type === "org_action");
+const orgFrames = () =>
+  h.bus.publishAll.mock.calls
+    .map(([m]) => m as { type: string })
+    .filter((m) => m.type === "org_action");
 
 test("an agent's create, archive and unarchive publish one org_action each, after the commit", async () => {
-  const spy = frames();
-  try {
-    await svc.create(body("frame-1"), hr);
-    expect(await rowOf("frame-1")).toBeDefined();
-    await svc.archive(await t.refOf("frame-1"), hr);
-    await svc.unarchive(await t.refOf("frame-1"), hr);
-    const frame1 = await t.refOf("frame-1");
-    expect(orgFrames(spy)).toEqual([
-      { type: "org_action", action: "agent_created", by: hr.ref, subject: frame1 },
-      { type: "org_action", action: "agent_archived", by: hr.ref, subject: frame1 },
-      { type: "org_action", action: "agent_unarchived", by: hr.ref, subject: frame1 },
-    ]);
-  } finally {
-    spy.mockRestore();
-  }
+  await h.svc.create(body("frame-1"), hr);
+  expect(await rowOf("frame-1")).toBeDefined();
+  await h.svc.archive(await refOf("frame-1"), hr);
+  await h.svc.unarchive(await refOf("frame-1"), hr);
+  const frame1 = await refOf("frame-1");
+  expect(orgFrames()).toEqual([
+    { type: "org_action", action: "agent_created", by: hr.ref, subject: frame1 },
+    { type: "org_action", action: "agent_archived", by: hr.ref, subject: frame1 },
+    { type: "org_action", action: "agent_unarchived", by: hr.ref, subject: frame1 },
+  ]);
 });
 
 test("a human's own create, archive and unarchive publish no org_action", async () => {
-  const spy = frames();
-  try {
-    await svc.create(body("frame-h"), human);
-    await svc.archive(await t.refOf("frame-h"), human);
-    await svc.unarchive(await t.refOf("frame-h"), human);
-    expect(orgFrames(spy)).toEqual([]);
-  } finally {
-    spy.mockRestore();
-  }
+  await h.svc.create(body("frame-h"), human);
+  await h.svc.archive(await refOf("frame-h"), human);
+  await h.svc.unarchive(await refOf("frame-h"), human);
+  expect(orgFrames()).toEqual([]);
 });
 
 test("an archive that changes nothing and a refused create publish no org_action", async () => {
-  await svc.create(body("frame-n"), human);
-  await svc.archive(await t.refOf("frame-n"), human);
-  const spy = frames();
-  try {
-    await svc.archive(await t.refOf("frame-n"), hr); // already archived
-    await expect(svc.create(body("loc-3", "localtpl"), hr)).rejects.toBeInstanceOf(OrgRefusedError);
-    expect(orgFrames(spy)).toEqual([]);
-  } finally {
-    spy.mockRestore();
-  }
+  await h.svc.create(body("frame-n"), human);
+  await h.svc.archive(await refOf("frame-n"), human);
+  h.bus.publishAll.mockClear();
+  await h.svc.archive(await refOf("frame-n"), hr); // already archived
+  await expect(h.svc.create(body("loc-4", "localtpl"), hr)).rejects.toBeInstanceOf(OrgRefusedError);
+  expect(orgFrames()).toEqual([]);
 });
 
-const heldBy = async (handle: string) =>
-  (
-    await t.sql`select m.kind, m.notice, m.body from messages m join agents a on a.id = m.to_id
-                where a.id = (select id from principals where handle = ${handle}) and m.kind in ('peer_joined','peer_left') order by m.created_at`
-  ).map((r) => ({ ...r }));
-const clearPeerRows = () => t.sql`delete from messages where kind in ('peer_joined','peer_left')`;
-/** An agent's mention, as the factory writes it in a body (its principal's ref). */
-const mentionOfHandle = async (handle: string) =>
-  mentionOf(
-    testRef(
-      String(
-        (
-          await t.sql`select id from agents where id = (select id from principals where handle = ${handle})`
-        )[0]?.id,
-      ),
-    ),
-  );
-
-test("an agent actor's create, move and archive name it in the peer events; the recipient who is the actor isn't told", async () => {
-  await svc.create({ ...body("pe-lead"), reportsTo: "or" }, human);
-  await svc.create({ ...body("pe-dev"), reportsTo: "pe-lead" }, human);
-  await svc.create({ ...body("pe-boss"), reportsTo: "or" }, human);
-  await clearPeerRows();
-  await svc.create({ ...body("pe-pmo"), reportsTo: "pe-lead" }, hr);
-  const [pmo, hrMention] = [await mentionOfHandle("pe-pmo"), await mentionOfHandle("hr-bot")];
-  expect(await heldBy("pe-dev")).toEqual([
-    {
-      kind: "peer_joined",
-      notice: "peer",
-      body: `${pmo} (pe-pmo) joined as your peer, by ${hrMention}.`,
-    },
+test("an agent actor's create, move and archive name it in the peer events; a human's name nobody", async () => {
+  await h.svc.create({ ...body("pe-lead"), reportsTo: "or" }, human);
+  await h.svc.create({ ...body("pe-dev"), reportsTo: "pe-lead" }, human);
+  await h.svc.create({ ...body("pe-boss"), reportsTo: "or" }, human);
+  h.peerEvents.length = 0;
+  await h.svc.create({ ...body("pe-pmo"), reportsTo: "pe-lead" }, hr);
+  await h.svc.update(await refOf("pe-dev"), { reportsTo: "pe-boss" }, hr);
+  await h.svc.archive(await refOf("pe-pmo"), await asAgent("pe-lead"));
+  const [pmo, dev] = [(await rowOf("pe-pmo"))?.id, (await rowOf("pe-dev"))?.id];
+  const by = `<@${hr.ref}>`;
+  const byOf = (c: unknown) => (c as { by?: string }).by;
+  expect(h.peerEvents.map((e) => ({ id: e.id, kind: e.change.kind, by: byOf(e.change) }))).toEqual([
+    { id: pmo, kind: "joined", by },
+    { id: dev, kind: "moved", by },
+    { id: pmo, kind: "left", by: `<@${(await asAgent("pe-lead")).ref}>` },
   ]);
-  expect(await heldBy("pe-lead")).toEqual([
-    {
-      kind: "peer_joined",
-      notice: "report",
-      body: `${pmo} (pe-pmo) joined as your report, by ${hrMention}.`,
-    },
-  ]);
-  await clearPeerRows();
-  await svc.update(await t.refOf("pe-dev"), { reportsTo: "pe-boss" }, hr);
-  const [dev, boss] = [await mentionOfHandle("pe-dev"), await mentionOfHandle("pe-boss")];
-  expect(await heldBy("pe-lead")).toEqual([
-    {
-      kind: "peer_left",
-      notice: "report",
-      body: `${dev} (pe-dev) left: now reports to ${boss}, by ${hrMention}.`,
-    },
-  ]);
-  await clearPeerRows();
-  await svc.archive(await t.refOf("pe-pmo"), await asAgent("pe-lead"));
-  // The manager did it itself, so it isn't told; a peer is.
-  expect(await heldBy("pe-lead")).toEqual([
-    { kind: "peer_left", notice: "report", body: `${pmo} (pe-pmo) left: archived.` },
-  ]);
-  expect(await heldBy("pe-dev")).toEqual([]);
-});
-
-test("a human's create names no actor in the peer events", async () => {
-  await svc.create({ ...body("hm-lead"), reportsTo: "or" }, human);
-  await clearPeerRows();
-  await svc.create({ ...body("hm-dev"), reportsTo: "hm-lead" }, human);
-  expect(await heldBy("hm-lead")).toEqual([
-    {
-      kind: "peer_joined",
-      notice: "report",
-      body: `${await mentionOfHandle("hm-dev")} (hm-dev) joined as your report.`,
-    },
-  ]);
+  h.peerEvents.length = 0;
+  await h.svc.create({ ...body("hm-dev"), reportsTo: "pe-lead" }, human);
+  expect(h.peerEvents.map((e) => e.change)).toEqual([{ kind: "joined" }]);
 });
 
 test("an agent's create stores its id as description_by; a human's create stores null", async () => {
   if (hr.kind !== "agent") throw new Error("hr is an agent");
-  await svc.create({ ...body("by-agent"), description: "written" }, hr);
-  await svc.create({ ...body("by-human"), description: "written" }, human);
+  await h.svc.create({ ...body("by-agent"), description: "written" }, hr);
+  await h.svc.create({ ...body("by-human"), description: "written" }, human);
   expect((await rowOf("by-agent"))?.descriptionBy).toBe(hr.id);
   expect((await rowOf("by-human"))?.descriptionBy).toBeNull();
 });
 
 test("an agent's create from a missing template gets the human's refusal, and nothing is created", async () => {
-  const human_ = await svc.create(body("ghost-h", "nosuchtpl"), human).catch((e: unknown) => e);
-  const agent_ = await svc.create(body("ghost-a", "nosuchtpl"), hr).catch((e: unknown) => e);
+  const human_ = await h.svc.create(body("ghost-h", "nosuchtpl"), human).catch((e: unknown) => e);
+  const agent_ = await h.svc.create(body("ghost-a", "nosuchtpl"), hr).catch((e: unknown) => e);
   expect(human_).toBeInstanceOf(Error);
   expect((agent_ as Error).message).toBe((human_ as Error).message);
   expect((agent_ as Error).message).not.toContain("Local-runtime");
   expect(await rowOf("ghost-a")).toBeUndefined();
-});
-
-test("recordReportNotice: an archived manager gets no notice; an unloaded one gets one pending row for the report", async () => {
-  await svc.create(body("mgr-live"), human);
-  await svc.create({ ...body("mgr-gone"), reportsTo: "or" }, human);
-  await svc.create({ ...body("rep-n"), reportsTo: "mgr-live" }, human);
-  const [live, gone, rep] = await Promise.all(["mgr-live", "mgr-gone", "rep-n"].map(rowOf));
-  await svc.archive(await t.refOf("mgr-gone"), human);
-  const pending = (id?: string) =>
-    t.sql`select subject_agent_id from messages where to_id = ${id ?? ""} and notice = 'report_config_changed' and state = 'pending'`;
-  await runtimes.recordReportNotice(gone?.id ?? "", rep?.id ?? "", "@hr", ["added skill tdd"]);
-  expect(await pending(gone?.id)).toHaveLength(0);
-  await runtimes.recordReportNotice(live?.id ?? "", rep?.id ?? "", "@hr", ["added skill tdd"]);
-  const rows = await pending(live?.id);
-  expect(rows).toHaveLength(1);
-  expect(rows[0]?.subject_agent_id).toBe(rep?.id);
 });

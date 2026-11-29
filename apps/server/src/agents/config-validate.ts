@@ -17,7 +17,7 @@ import {
 
 export type ConfigWrite = {
   target: "agent" | "template";
-  /** What is there now; null for a create, or when the current files don't parse. */
+  /** What is there now; null for a create, or when the current files don't parse (a human's save only). */
   before: ConfigDoc | null;
   /**
    * Agent target: the runtime agent.yaml names now, read from agent.yaml alone so the lock holds when another file
@@ -120,8 +120,9 @@ export function validateConfigWrite(i: ConfigWrite): TemplateIssue[] {
     issue("AGENTS.md", "AGENTS.md is over 256 KB.");
 
   // 5. The runtime is fixed at creation, for every actor. Unknown (no before, or agent.yaml itself unreadable): a
-  // human's save sets it, since the owner hand-broke the file and the original can't be known (controller ruling); an
-  // agent's save is judged as a create below (docker only, a local runtime refused), so it stays fail-closed.
+  // human's save sets it, since the owner hand-broke the file and the original can't be known (controller ruling). An
+  // agent never saves over files that don't parse (ConfigService refuses it); its create is judged below (docker only,
+  // a local runtime refused), so it stays fail-closed.
   const beforeRuntime =
     i.target === "agent" && i.beforeRuntime !== undefined
       ? (i.beforeRuntime ?? undefined)

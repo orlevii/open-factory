@@ -204,9 +204,17 @@ export class ConfigService {
       if (entries.some(([f, c]) => c.baseHash !== current[f].hash))
         throw new ApiError(409, "config_stale", CONFIG_STALE);
 
+      const before = this.d.store.parse(current);
+      // The agent policy diffs against what is there now: with files that don't parse, a removed deny rule or hook
+      // would be invisible, so only a human repairs them.
+      if (actor.kind === "agent" && "issues" in before)
+        throw new ApiError(
+          409,
+          "config_needs_human",
+          `The configuration of @${row.handle} is invalid. Only a human can repair it.`,
+        );
       const next = { ...current };
       for (const [f, c] of entries) next[f] = { content: c.content, hash: null };
-      const before = this.d.store.parse(current);
       const after = this.d.store.parse(next);
       if ("issues" in after) throw invalid(after.issues);
       const beforeDoc = "issues" in before ? null : before.doc;

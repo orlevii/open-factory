@@ -7,6 +7,7 @@ import { createFakeClaude } from "@open-factory/harness/testing";
 import type { Actor } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { parse } from "yaml";
 import { CONFIG_STALE } from "../../agents/config-store.ts";
 import { insertAgent } from "../../agents/testing/rows.ts";
 import { agentRecords } from "../../principals/principal-store.ts";
@@ -314,9 +315,65 @@ test("a manage_org agent's write_agent_file can't remove a deny rule, and nothin
     content: JSON.stringify({ permissions: { deny: [] } }),
     base_hash: settings.hash,
   });
-  expect(r.err).toBe(true);
-  expect(r.text).toContain("Deny rules can only be removed by a human.");
+  expect(r).toMatchObject({
+    err: true,
+    text: "settings.permissions.deny.0: Deny rules can only be removed by a human.",
+  });
   expect((await filesOf("dev-1")).files["settings.json"]).toEqual(settings);
+});
+
+test("write_agent_file on itself: a manage_org agent can't set manage_org in agent.yaml or drop its own deny rule", async () => {
+  const ref = await t.refOf("hr-bot");
+  const cur = await t.app.configs.getConfig(ref);
+  await t.app.configs.save(
+    ref,
+    { "settings.json": { content: DENY, baseHash: cur.files["settings.json"].hash } },
+    human,
+  );
+  const before = (await filesOf("hr-bot")).files;
+  const yaml = before["agent.yaml"];
+  const escalate = await call("hr-bot", "write_agent_file", {
+    target: "hr-bot",
+    file: "agent.yaml",
+    content: `${yaml.content}manage_org: true\n`,
+    base_hash: yaml.hash,
+  });
+  expect(escalate).toMatchObject({ err: true, text: expect.stringContaining("Unknown field.") });
+  const drop = await call("hr-bot", "write_agent_file", {
+    target: "hr-bot",
+    file: "settings.json",
+    content: "{}",
+    base_hash: before["settings.json"].hash,
+  });
+  expect(drop).toMatchObject({
+    err: true,
+    text: "settings.permissions.deny.0: Deny rules can only be removed by a human.",
+  });
+  expect((await filesOf("hr-bot")).files).toEqual(before);
+});
+
+test("write_agent_file over a hand-broken settings.json is refused: only a human can repair it", async () => {
+  const ref = await t.refOf("dev-1");
+  const file = path.join(t.factoryHome, "agents", ref, "config", "settings.json");
+  writeFileSync(file, '{ "permissions": { "deny": ["Bash(rm:*)"] }, }');
+  const before = (await filesOf("dev-1")).files;
+  const r = await call("hr-bot", "write_agent_file", {
+    target: "dev-1",
+    file: "settings.json",
+    content: "{}",
+    base_hash: before["settings.json"].hash,
+  });
+  expect(r).toMatchObject({
+    err: true,
+    text: "The configuration of @dev-1 is invalid. Only a human can repair it.",
+  });
+  expect((await filesOf("dev-1")).files).toEqual(before);
+  await t.app.configs.save(
+    ref,
+    { "settings.json": { content: DENY, baseHash: before["settings.json"].hash } },
+    human,
+  );
+  expect((await filesOf("dev-1")).files["settings.json"].content).toBe(DENY);
 });
 
 test("update_agent with credential is a schema error and changes nothing", async () => {
@@ -361,7 +418,7 @@ test("create_agent without a credential follows the factory default and takes ma
   const r = await call("hr-bot", "create_agent", args);
   expect(r.err, r.text).toBe(false);
   const cfg = await filesOf("no-cred");
-  expect(cfg.files["agent.yaml"].content).toContain("lead");
+  expect(parse(cfg.files["agent.yaml"].content ?? "").may_spawn).toEqual(["lead"]);
   expect(cfg.files["agent.yaml"].content).not.toContain("credential:");
   expect(cfg.effective).toMatchObject({
     values: { credential: "work" },

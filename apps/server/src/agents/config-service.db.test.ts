@@ -349,12 +349,55 @@ test("agent.yaml syntactically broken: a human save that sets the runtime is all
   expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe("runtime: local\ncredential: work\n");
 });
 
-test("agent.yaml syntactically broken: an agent setting the runtime to local is refused", async () => {
+const HUMAN_ONLY = "The configuration of @dev is invalid. Only a human can repair it.";
+
+test("agent.yaml syntactically broken: an agent's save is refused, only a human can repair it", async () => {
   writeFileSync(configFile("agent.yaml"), "runtime: [docker\n");
-  const err = await refusal(saveYaml("runtime: local\ncredential: work\n", agentActor));
-  expect(err).toMatchObject({ status: 400, code: "config_invalid" });
-  expect(JSON.stringify(err.extra)).toContain(LOCAL_RUNTIME_REFUSAL);
+  const err = await refusal(saveYaml("runtime: docker\ncredential: work\n", agentActor));
+  expect(err).toMatchObject({ status: 409, code: "config_needs_human", message: HUMAN_ONLY });
   expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe("runtime: [docker\n");
+});
+
+const GUARDED = JSON.stringify({
+  permissions: { deny: ["Bash(rm:*)"] },
+  hooks: { Stop: [{ hooks: [{ type: "command", command: "audit" }] }] },
+});
+const settingsHash = async () => (await store.read(ref))["settings.json"].hash;
+
+test("another file broken: an agent can't strip deny rules or hooks, nothing is written; a human can repair", async () => {
+  writeFileSync(configFile("settings.json"), GUARDED);
+  writeFileSync(configFile("mcp.json"), "{ broken");
+  try {
+    // Both stripped; the hooks alone stripped (the deny rules kept).
+    for (const content of [
+      "{}",
+      JSON.stringify({ permissions: JSON.parse(GUARDED).permissions }),
+    ]) {
+      // Fixing mcp.json in the same save: the after parses, the before never did.
+      const err = await refusal(
+        cfg.save(
+          ref,
+          {
+            "mcp.json": { content: '{ "mcpServers": {} }\n', baseHash: await mcpHash() },
+            "settings.json": { content, baseHash: await settingsHash() },
+          },
+          agentActor,
+        ),
+      );
+      expect(err).toMatchObject({ status: 409, code: "config_needs_human", message: HUMAN_ONLY });
+      expect(readFileSync(configFile("settings.json"), "utf8")).toBe(GUARDED);
+      expect(readFileSync(configFile("mcp.json"), "utf8")).toBe("{ broken");
+    }
+    await cfg.save(
+      ref,
+      { "mcp.json": { content: '{ "mcpServers": {} }\n', baseHash: await mcpHash() } },
+      human,
+    );
+    expect(readFileSync(configFile("mcp.json"), "utf8")).toBe('{ "mcpServers": {} }\n');
+  } finally {
+    rmSync(configFile("mcp.json"), { force: true });
+    rmSync(configFile("settings.json"), { force: true });
+  }
 });
 
 test("an agent's save is held to the policy: a frozen field is refused", async () => {

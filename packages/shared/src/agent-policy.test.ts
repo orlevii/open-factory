@@ -73,9 +73,6 @@ describe("rule 1: everything off the allowlist is byte-equal", () => {
       "mcp.other can only be changed by a human.",
     ]));
 
-  test("the derived local_skill_names key is not judged", () =>
-    expect(messages(edited((d) => (d.yaml.local_skill_names = ["a"])))).toEqual([]));
-
   test.each(["constructor", "toString", "valueOf", "hasOwnProperty"])(
     "an added %s key is not read as an inherited property",
     (key) =>

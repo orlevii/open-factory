@@ -15,15 +15,3 @@ export function canonicalJson(v: unknown): string {
 }
 
 export const emptyDoc = (): ConfigDoc => ({ yaml: {}, settings: {}, mcp: { mcpServers: {} } });
-
-/**
- * I2 §7.2: the derived key under a doc's `yaml` holding the profile's `skills/` folder names, so adding or
- * removing a folder moves the doc (its hash, its change lines). It never comes from or goes to profile.yaml or agent.yaml.
- */
-export const LOCAL_SKILL_NAMES = "local_skill_names";
-
-/** A doc's `yaml` part without the derived keys: what the YAML file holds, for a strict parse or a write. */
-export function yamlPart(part: Record<string, unknown>): Record<string, unknown> {
-  const { [LOCAL_SKILL_NAMES]: _derived, ...yaml } = part;
-  return yaml;
-}

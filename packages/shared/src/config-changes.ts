@@ -132,7 +132,6 @@ export function describeDocChanges(a: ConfigDoc, b: ConfigDoc): string[] {
   out.push(...listLines(ta.secrets, tb.secrets, "secret"));
   out.push(...listLines(ta.projects, tb.projects, "project"));
   out.push(...listLines(ta.may_spawn, tb.may_spawn, "may spawn", { prefix: true }));
-  out.push(...listLines(ta.local_skill_names, tb.local_skill_names, "bundled skill"));
 
   const sa = rec(a.settings);
   const sb = rec(b.settings);

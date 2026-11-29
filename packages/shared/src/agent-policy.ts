@@ -1,6 +1,6 @@
 import type { ConfigDoc } from "./config.ts";
 import { CONFIG_MSG } from "./config-base.ts";
-import { canonicalJson, yamlPart } from "./config-merge.ts";
+import { canonicalJson } from "./config-merge.ts";
 import { isRefusedEnv } from "./env-names.ts";
 import type { ProfileFile, ProfileIssue } from "./profiles.ts";
 
@@ -172,10 +172,9 @@ export function agentPolicyIssues(i: AgentPolicyInput): ProfileIssue[] {
     i.target === "agent" ? AGENT_EDITABLE.agentYaml : AGENT_EDITABLE.profileYaml;
   const settingsPatterns: readonly string[] = AGENT_EDITABLE.settings;
   const withoutFrozen = (t: Rec): Rec => {
-    const y = yamlPart(t);
-    if (!i.frozen) return y;
+    if (!i.frozen) return t;
     return Object.fromEntries(
-      Object.entries(y).filter(([k]) => !(AGENT_EDITABLE.frozen as readonly string[]).includes(k)),
+      Object.entries(t).filter(([k]) => !(AGENT_EDITABLE.frozen as readonly string[]).includes(k)),
     );
   };
   const walk = (
@@ -216,7 +215,7 @@ export function agentPolicyIssues(i: AgentPolicyInput): ProfileIssue[] {
 
   // Rule 3: the frozen boundary fields, after schema defaults.
   if (i.frozen) {
-    const y = yamlPart(after.yaml);
+    const y = after.yaml;
     const now: Record<string, unknown> = {
       runtime: y.runtime ?? "docker",
       image: y.image ?? null,

@@ -1,4 +1,4 @@
-import { lstat, readdir, readFile, stat } from "node:fs/promises";
+import { lstat, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import {
   CONFIG_MSG,
@@ -51,14 +51,6 @@ async function read(dir: string, file: ProfileFile, overrides?: Overrides) {
     return await readFile(path.join(dir, file), "utf8");
   } catch {
     return undefined;
-  }
-}
-
-async function _isDir(p: string) {
-  try {
-    return (await stat(p)).isDirectory();
-  } catch {
-    return false;
   }
 }
 

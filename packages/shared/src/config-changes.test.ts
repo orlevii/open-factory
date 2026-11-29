@@ -51,12 +51,6 @@ describe("describeDocChanges", () => {
     ).toEqual(["added skill release", "removed secret GH_TOKEN", "removed skill tdd"]);
   });
 
-  it("shows bundled skill changes", () => {
-    expect(
-      diff({ yaml: { local_skill_names: ["a"] } }, { yaml: { local_skill_names: ["b"] } }),
-    ).toEqual(["added bundled skill b", "removed bundled skill a"]);
-  });
-
   it("shows permission rules in backticks and trust notes without a value", () => {
     const lines = diff(
       {

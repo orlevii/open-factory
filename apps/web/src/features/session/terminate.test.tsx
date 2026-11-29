@@ -2,7 +2,7 @@ import type { AgentSummary, ServerMessage } from "@open-factory/shared";
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { openSheet, resetSheets } from "@/features/sheets/sheet-store";
+import { resetSheets } from "@/features/sheets/sheet-store";
 import { type Handler, json, mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
 import { alice, renderApp } from "@/test/render-app";
@@ -464,17 +464,15 @@ test("an errored spawned agent: the recovery actions in the header, Terminate…
   await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
 });
 
-test("Edit agent on a spawned agent says it can't be edited", async () => {
+test("a spawned agent's header has Configure, which opens its Configuration page (read-only there)", async () => {
   mockApi({
     [`GET /api/agents/${REF}`]: () => json({ agent: spawned(), queue: [], lastSeq: 1 }),
     "GET /api/agents?ended=exclude": () => json({ agents: [spawned()], running: { count: 1 } }),
-    "GET /api/profiles": () => json({ dir: "/d", profiles: [] }),
   });
-  renderApp(`/agents/${REF}/chat`, alice);
-  await screen.findByRole("heading", { level: 1 });
-  act(() => openSheet({ kind: "edit-agent", agentRef: REF }));
-  const dialog = await screen.findByRole("dialog", { name: "Edit agent" });
-  expect(await within(dialog).findByText("Spawned agents can't be edited.")).toBeInTheDocument();
-  expect(within(dialog).queryByRole("button", { name: /Save|Archive/ })).toBeNull();
-  expect(within(dialog).queryByRole("textbox")).toBeNull();
+  const { router } = renderApp(`/agents/${REF}/chat`, alice);
+  const header = await screen.findByRole("banner");
+  const configure = await within(header).findByRole("link", { name: /^Configure @/ });
+  await userEvent.click(configure);
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe(`/agents/${REF}/config`));
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

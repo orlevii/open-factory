@@ -20,7 +20,6 @@ import {
   inputBodySchema,
   MAX_BODY_BYTES,
   MAX_FOCUS_CHARS,
-  patchAgentBodySchema,
   queueItemResponseSchema,
   restartAgentBodySchema,
   restartAgentResponseSchema,
@@ -175,18 +174,6 @@ export const agentsRoutes: FastifyPluginAsyncZod = async (app) => {
         await app.resolver.skillsOf(row, undefined),
       );
     },
-  );
-
-  app.patch(
-    "/api/agents/:ref",
-    {
-      schema: {
-        params: refParams,
-        body: patchAgentBodySchema,
-        response: { 200: agentResponseSchema },
-      },
-    },
-    async (req) => ({ agent: await app.agents.update(req.params.ref, req.body, human(req)) }),
   );
 
   // Spec §8.3: the agent's config files with their hashes, issues, resolved run settings and restart status.

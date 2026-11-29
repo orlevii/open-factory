@@ -648,8 +648,12 @@ test("header: avatar without badge, name, StatusBadge, one live fact, no Stop (i
   expect(form).not.toBeNull();
   expect(within(form as HTMLElement).getByRole("button", { name: "Stop" })).toBeInTheDocument();
   expect(within(header).getByRole("button", { name: "Actions for Dev agent" })).toBeInTheDocument();
-  // Edit, Compact and Terminate live in the ⋯ menu now.
-  expect(within(header).queryByRole("link", { name: "Edit" })).not.toBeInTheDocument();
+  // Compact and Terminate live in the ⋯ menu; Configure is the header's own ghost, and there's no Edit.
+  expect(within(header).queryByRole("link", { name: /Edit/ })).not.toBeInTheDocument();
+  expect(within(header).getByRole("link", { name: "Configure @dev" })).toHaveAttribute(
+    "href",
+    `/agents/${refFor("dev")}/config`,
+  );
   expect(within(header).queryByRole("button", { name: /Compact/ })).not.toBeInTheDocument();
 });
 
@@ -860,6 +864,7 @@ test.each([
   ["credentials", "Open Settings → Credentials", "/settings/credentials"],
   ["projects", "Open Settings → Projects", "/settings/projects"],
   ["config", "Configure", `/agents/${refFor("dev")}/config`],
+  ["edit_agent", "Configure", `/agents/${refFor("dev")}/config?section=identity`],
 ] as const)("an error with fix %s links to %s", async (fix, linkName, href) => {
   routes[`/api/agents/${refFor("dev")}/events?`] = errorPage({
     type: "error",
@@ -869,8 +874,8 @@ test.each([
   });
   renderApp(`/agents/${refFor("dev")}/session`, alice);
   expect(await screen.findByRole("link", { name: linkName })).toHaveAttribute("href", href);
-  // Only fix: edit_agent is a button that opens the sheet.
-  expect(screen.queryByRole("button", { name: "Edit the agent" })).not.toBeInTheDocument();
+  // No fix opens a sheet: each is a link.
+  expect(screen.queryByRole("button", { name: linkName })).not.toBeInTheDocument();
 });
 
 test("a resume error shows its message in the timeline", async () => {
@@ -883,18 +888,20 @@ test("a resume error shows its message in the timeline", async () => {
   expect(await screen.findByText("No conversation found")).toBeInTheDocument();
 });
 
-test("an error with fix edit_agent opens Edit agent", async () => {
+test("an error with fix edit_agent navigates to Configure at Identity, with no sheet opened", async () => {
   routes[`/api/agents/${refFor("dev")}/events?`] = errorPage({
     type: "error",
     source: "spawn",
     message: "The host skill x is missing.",
     fix: "edit_agent",
   });
-  renderApp(`/agents/${refFor("dev")}/session`, alice);
-  const fix = await screen.findByRole("button", { name: "Edit the agent" });
-  expect(screen.queryByRole("link", { name: "Edit the agent" })).not.toBeInTheDocument();
-  await userEvent.click(fix);
-  expect(getSheetState().parent).toMatchObject({ kind: "edit-agent", agentRef: refFor("dev") });
+  const { router } = renderApp(`/agents/${refFor("dev")}/session`, alice);
+  await userEvent.click(await screen.findByRole("link", { name: "Configure" }));
+  await vi.waitFor(() => {
+    expect(router.state.location.pathname).toBe(`/agents/${refFor("dev")}/config`);
+    expect(router.state.location.search).toEqual({ section: "identity" });
+  });
+  expect(getSheetState().parent).toBeUndefined();
 });
 
 /** A response the test releases by hand; every request before or after the release gets a copy. */
@@ -1098,7 +1105,7 @@ test("?event= asks for its window only after the detail", async () => {
   expect(requested(`/api/agents/${refFor("dev")}/events?`)).toBe(1);
 });
 
-test("a saved summary written to the agent's detail cache (Edit agent over the session) renames the header at once", async () => {
+test("a saved summary written to the agent's detail cache (a Configure save) renames the header at once", async () => {
   const { queryClient } = renderApp(`/agents/${refFor("dev")}/session`, alice);
   await screen.findByRole("heading", { level: 1, name: "Dev agent" });
   await screen.findByText("Two entries.");

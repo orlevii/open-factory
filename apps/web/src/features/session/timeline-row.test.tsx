@@ -164,7 +164,7 @@ test("timeline: a runtime error has no fix link but explains the gate in its Why
   );
 });
 
-test("timeline: a spawned agent's error never links to the edit page (it can't be edited)", () => {
+test("timeline: a spawned agent's error never links to Configure (its configuration is fixed)", () => {
   const err = (fix: "edit_agent" | "config"): AnyEvent => ({
     type: "error",
     source: "spawn",

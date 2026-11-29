@@ -4,10 +4,8 @@ import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { NO_OUTCOME } from "@/components/forms/form-outcome";
 import { createQueryClient } from "@/lib/query-client";
-import { agentSummary } from "@/test/agent-screens-fixtures";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { json, mockApi } from "@/test/mock-api";
-import { refFor } from "@/test/refs";
 import { alice, renderApp } from "@/test/render-app";
 import { useSheetDraft } from "./drafts";
 import { SheetFormFooter } from "./form-footer";
@@ -258,29 +256,19 @@ test("New agent prefetch requests host info with the never-stale options", () =>
 
 test("intent prefetch has its own freshness window: hover, press and open fetch each list once", async () => {
   const api = mockApi({
-    "GET /api/credentials": () => json({ credentials: [] }),
-    "GET /api/projects": () => json({ projects: [] }),
-    [`GET /api/agents/${refFor("lead")}`]: () =>
-      json({
-        agent: agentSummary({ handle: "lead" }),
-        queue: [],
-        lastSeq: 0,
-      }),
     "GET /api/agents?": () => json({ agents: [], more: false, running: { count: 0 } }),
   });
   const qc = createQueryClient({ queries: { retry: false } });
-  const prefetch = restoreBodies["edit-agent"]?.prefetch;
+  const prefetch = restoreBodies["new-task"]?.prefetch;
   for (let i = 0; i < 3; i++) {
-    prefetch?.(qc, { kind: "edit-agent", agentRef: refFor("lead") });
+    prefetch?.(qc, { kind: "new-task" });
     await act(async () => {
       await new Promise((r) => setTimeout(r, 0));
     });
   }
   const gets = (url: string) => api.calls.filter((c) => c.url === url).length;
-  expect(gets(`/api/agents/${refFor("lead")}`)).toBe(1);
-  // Edit is identity only: it reads neither credentials nor projects.
-  expect(gets("/api/credentials")).toBe(0);
-  expect(gets("/api/projects")).toBe(0);
+  expect(gets("/api/agents?ended=exclude")).toBe(1);
+  expect(gets("/api/agents?ended=only")).toBe(1);
 });
 
 test("each open has its own opener: one started from the page body doesn't return focus to the last one's", async () => {

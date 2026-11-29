@@ -99,7 +99,7 @@ beforeAll(async () => {
   writeProfile("lead");
   await t.app.profiles.scan();
   await t.app.agents.create(body("hr-bot"), human);
-  await t.app.agents.update(await t.refOf("hr-bot"), { manageOrg: true }, human);
+  await t.app.configs.configureIdentity(await t.refOf("hr-bot"), { manageOrg: true }, human);
   await t.app.agents.create(body("plain"), human);
   await t.app.agents.create(body("dev-1"), human);
   for (const s of ["hr-bot", "plain"]) tok[s] = t.app.agentTokens.mint((await row(s)).id).token;
@@ -128,10 +128,10 @@ test("the config-writing tools say secrets is an ENV: key map that grants the va
 
 test("a flag turned off after tools/list makes the call an unknown-tool error", async () => {
   await t.app.agents.create(body("temp"), human);
-  await t.app.agents.update(await t.refOf("temp"), { manageOrg: true }, human);
+  await t.app.configs.configureIdentity(await t.refOf("temp"), { manageOrg: true }, human);
   tok.temp = t.app.agentTokens.mint((await row("temp")).id).token;
   expect(await names("temp")).toContain("get_agent");
-  await t.app.agents.update(await t.refOf("temp"), { manageOrg: false }, human);
+  await t.app.configs.configureIdentity(await t.refOf("temp"), { manageOrg: false }, human);
   const r = await mcpCall(url, tok.temp as string, "tools/call", {
     name: "get_agent",
     arguments: { target: "hr-bot" },

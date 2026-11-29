@@ -16,9 +16,8 @@ import { FormOutcome, type Outcome } from "@/components/forms/form-outcome";
 import { AdaptiveMenu } from "@/components/ui/adaptive-menu";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import type { SectionId } from "@/features/config/sections";
 import { useRefOfHandle } from "@/features/principals/use-principal";
-import { sheetIntent } from "@/features/sheets/sheet-bodies";
-import { openSheet } from "@/features/sheets/sheet-store";
 import { pickRowOutsideFields, useLongPressMenu } from "@/hooks/use-long-press-menu";
 import { cn } from "@/lib/utils";
 
@@ -82,9 +81,9 @@ export function TimeAgo({ iso }: { iso: string }) {
   );
 }
 
-/** Agent handles as links, joined "@a, @b". `edit` makes each a button opening Edit agent (where a fix is made). A
- *  handle nobody holds any more (or not loaded yet) is plain text. */
-export function AgentLinks({ handles, edit }: { handles: string[]; edit?: boolean }) {
+/** Agent handles as links, joined "@a, @b": to the agent's chat, or with `configure` to its Configuration page at that
+ *  section (where a fix is made). A handle nobody holds any more (or not loaded yet) is plain text. */
+export function AgentLinks({ handles, configure }: { handles: string[]; configure?: SectionId }) {
   const refOf = useRefOfHandle();
   return (
     <>
@@ -95,15 +94,15 @@ export function AgentLinks({ handles, edit }: { handles: string[]; edit?: boolea
             {i > 0 && ", "}
             {!ref ? (
               <span className={monoClass}>@{h}</span>
-            ) : edit ? (
-              <button
-                type="button"
+            ) : configure ? (
+              <Link
+                to="/agents/$ref/config"
+                params={{ ref }}
+                search={{ section: configure }}
                 className={`${monoClass} ${linkClass}`}
-                {...sheetIntent("edit-agent", { kind: "edit-agent", agentRef: ref })}
-                onClick={() => openSheet({ kind: "edit-agent", agentRef: ref })}
               >
                 @{h}
-              </button>
+              </Link>
             ) : (
               <Link to="/agents/$ref/chat" params={{ ref }} className={`${monoClass} ${linkClass}`}>
                 @{h}

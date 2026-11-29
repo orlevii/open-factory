@@ -2,7 +2,7 @@ import type { AgentSummary } from "@open-factory/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { MoreHorizontal } from "lucide-react";
-import { type ReactElement, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactElement, useLayoutEffect, useRef, useState } from "react";
 import {
   AdaptiveMenu,
   AdaptiveMenuContent,
@@ -30,7 +30,7 @@ const newScheduleIntent = sheetIntent("new-schedule");
 
 /**
  * The one actions menu for an agent (U2 §8.4, U4 §6.5), in the session header, on a sidebar row and
- * on an Agents page row. Grouped: New task, New schedule · Edit, Configure, Usage, Open tasks, Agent details,
+ * on an Agents page row. Grouped: New task, New schedule · Configure, Usage, Open tasks, Agent details,
  * Compact…, Stop crons… · Archive…, Restore, Terminate….
  * Compact… and Terminate… open their own overlays from the menu's ⋯ button, so the menu hands
  * focus over instead of returning it. Stop crons state belongs to the session (`stop`), which
@@ -91,19 +91,15 @@ export function AgentMenu({
   // On the Agents page a terminated agent, or an ended spawned one, has only Usage and Open tasks.
   const endedInList = context === "list" && (terminated || (spawned && !live));
   const canCompact = session && live && agent.status !== "errored";
-  const canEdit = !spawned && !archived && !endedInList;
-  // Archived agents too: their configuration stays editable and applies when restored (I2 §12.4).
-  const canConfigure = !spawned && !terminated && !endedInList;
+  // Configure is the one way to change an agent. Archived and spawned agents open it read-only;
+  // a terminated agent has no entry point (its configuration is gone).
+  const canConfigure = !terminated && !endedInList;
   // A live session to restart: not hibernated, queued or errored (an errored agent has the header's Restart).
   const canRestart = RESTARTABLE.has(agent.status) && !archived;
   const canStopCrons = session && stop !== undefined && agent.crons.length > 0;
   const canTerminate = session && spawned && live;
   const canArchive = !spawned && live;
   const canRestore = archived && !terminated && !endedInList;
-  const editIntent = useMemo(
-    () => sheetIntent("edit-agent", { kind: "edit-agent", agentRef }),
-    [agentRef],
-  );
 
   // An item that opens a sheet hands over once the menu has gone, as Compact… does. Focus goes back
   // to the ⋯ (or the row) first, so the sheet returns it there when it closes.
@@ -144,17 +140,6 @@ export function AgentMenu({
         <Link to="/agents/$ref/session" params={{ ref: agentRef }}>
           Open session
         </Link>
-      </AdaptiveMenuItem>,
-    );
-  if (canEdit)
-    views.push(
-      <AdaptiveMenuItem
-        key="edit"
-        opensOverlay
-        {...editIntent}
-        onSelect={() => openAfterClose(() => openSheet({ kind: "edit-agent", agentRef }))}
-      >
-        Edit
       </AdaptiveMenuItem>,
     );
   if (canConfigure)

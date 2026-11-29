@@ -164,7 +164,7 @@ export type SessionAction =
   | { type: "send_failed"; clientMessageId: string; unconfirmed?: boolean | undefined }
   /** A fresh summary from a response or a refetch (S7: terminate, pin, the termination fields). */
   | { type: "agent"; agent: AgentSummary }
-  /** What an Edit agent save changes, merged onto the live summary (the rest, a turn's start or a
+  /** What a Configure save changes, merged onto the live summary (the rest, a turn's start or a
    *  compaction, stays as the frames left it). The same values change nothing. */
   | { type: "agent_edited"; fields: EditedFields }
   /** Everything held so far is caught up (after a load; PR4 adds the subscribe's `reset` frame). */
@@ -610,7 +610,7 @@ const addKeys = (set: ReadonlySet<string>, keys: readonly string[]): ReadonlySet
   return next;
 };
 
-/** The summary fields an Edit agent save changes (the session takes these from the detail cache). */
+/** The summary fields a Configure save changes (the session takes these from the detail cache). */
 const EDITED_KEYS = [
   "displayName",
   "description",

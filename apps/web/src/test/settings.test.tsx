@@ -340,7 +340,7 @@ test("a credential taken while the dialog was open shows a crimson row line link
         ),
     },
   });
-  renderApp("/settings/credentials", alice);
+  const { router } = renderApp("/settings/credentials", alice);
   const region = await section("Credentials");
   await waitFor(() => expect(row(region, "work")).toBeDefined());
   await userEvent.click(
@@ -356,11 +356,15 @@ test("a credential taken while the dialog was open shows a crimson row line link
     .find((a) => a.textContent?.includes("Change their credential first.")) as HTMLElement;
   expect(alert).toHaveTextContent("Used by @lead. Change their credential first.");
   await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
-  // The agent's handle opens Edit agent over Settings, where the fix is made.
-  const handle = within(alert).getByRole("button", { name: "@lead" });
-  expect(handle).toHaveAttribute("type", "button");
+  // The agent's handle goes to its Configuration page at Run settings, where the fix is made; no sheet opens.
+  const handle = within(alert).getByRole("link", { name: "@lead" });
+  expect(handle).toHaveAttribute("href", `/agents/${refFor("lead")}/config?section=run-settings`);
   await userEvent.click(handle);
-  expect(getSheetState().parent).toMatchObject({ kind: "edit-agent", agentRef: refFor("lead") });
+  await waitFor(() => {
+    expect(router.state.location.pathname).toBe(`/agents/${refFor("lead")}/config`);
+    expect(router.state.location.search).toEqual({ section: "run-settings" });
+  });
+  expect(getSheetState().parent).toBeUndefined();
 });
 
 test("deleting the default credential shows the refusal on its row", async () => {

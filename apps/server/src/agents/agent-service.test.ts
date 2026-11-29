@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { schema } from "@open-factory/db";
-import { type Actor, patchAgentBodySchema, refOf } from "@open-factory/shared";
+import { type Actor, identityChangesSchema, refOf } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { parse } from "yaml";
@@ -22,6 +22,7 @@ import { ConfigResolver } from "./config-resolver.ts";
 import {
   type AgentServiceHarness,
   makeAgentServiceHarness,
+  updateIdentity,
 } from "./testing/agent-service-harness.ts";
 
 let h: AgentServiceHarness;
@@ -349,22 +350,22 @@ test("projects: duplicate names are deduped (order kept) at create", async () =>
 
 test("PATCH is identity only: runtime, credential and projects are unknown keys", () => {
   for (const key of ["runtime", "credential", "projects"]) {
-    const r = patchAgentBodySchema.safeParse({ [key]: key === "projects" ? [] : "local" });
+    const r = identityChangesSchema.safeParse({ [key]: key === "projects" ? [] : "local" });
     expect(r.success).toBe(false);
     expect(r.error?.issues[0]).toMatchObject({ code: "unrecognized_keys", keys: [key] });
   }
-  expect(patchAgentBodySchema.safeParse({ displayName: "X", color: 3 }).success).toBe(true);
+  expect(identityChangesSchema.safeParse({ displayName: "X", color: 3 }).success).toBe(true);
 });
 
 test("update: cycle rejected", async () => {
   await expect(
-    h.svc.update(await refFor("lead"), { reportsTo: "dev-1" }, human),
+    updateIdentity(h.svc, await refFor("lead"), { reportsTo: "dev-1" }, human),
   ).rejects.toMatchObject({ message: FIELD_MSG.reportsCycle });
 });
 
 test("update: a display-name change restarts the agent and exactly its direct reports, and writes no config", async () => {
   const yamlBefore = await configOf("lead", "agent.yaml");
-  await h.svc.update(await refFor("lead"), { displayName: "Lead 2" }, human);
+  await updateIdentity(h.svc, await refFor("lead"), { displayName: "Lead 2" }, human);
   expect(h.runtimes.requestRestart.mock.calls.map((c) => c[0]).sort()).toEqual(
     [await idOf("lead"), await idOf("dev-1")].sort(),
   );
@@ -372,9 +373,11 @@ test("update: a display-name change restarts the agent and exactly its direct re
 });
 
 test("update: a colour-only change never restarts, shows in the summary, and null returns to Auto", async () => {
-  expect((await h.svc.update(await refFor("lead"), { color: 7 }, human)).color).toBe(7);
+  expect((await updateIdentity(h.svc, await refFor("lead"), { color: 7 }, human)).color).toBe(7);
   expect((await h.svc.summary(await refFor("lead"))).color).toBe(7);
-  expect((await h.svc.update(await refFor("lead"), { color: null }, human)).color).toBeNull();
+  expect(
+    (await updateIdentity(h.svc, await refFor("lead"), { color: null }, human)).color,
+  ).toBeNull();
   expect(h.runtimes.requestRestart).not.toHaveBeenCalled();
 });
 
@@ -398,13 +401,14 @@ test("archive hides and allows PATCH; unarchive restores", async () => {
   expect((await h.svc.list("only")).agents.map((a) => a.handle)).toEqual(["dev-1"]);
   expect((await h.svc.list("exclude")).agents.map((a) => a.handle)).not.toContain("dev-1");
   expect(
-    (await h.svc.update(await refFor("dev-1"), { description: "parked" }, human)).description,
+    (await updateIdentity(h.svc, await refFor("dev-1"), { description: "parked" }, human))
+      .description,
   ).toBe("parked");
   expect((await h.svc.unarchive(await refFor("dev-1"), human)).archivedAt).toBeNull();
 });
 
 test("unarchive is refused while the manager is archived", async () => {
-  await h.svc.update(await refFor("dev-1"), { reportsTo: "or" }, human);
+  await updateIdentity(h.svc, await refFor("dev-1"), { reportsTo: "or" }, human);
   await h.svc.create(body("helper-1", { reportsTo: "dev-1" }), human);
   await h.svc.archive(await refFor("helper-1"), human);
   await h.svc.archive(await refFor("dev-1"), human);
@@ -569,8 +573,10 @@ test("a spawned agent can't be edited, archived or unarchived: 409 ephemeral_age
     message: "Spawned agents can't be edited; terminate it instead.",
   };
   const kid = await refFor("spawner-4-ee11");
-  await expect(h.svc.update(kid, { displayName: "X" }, human)).rejects.toMatchObject(refused);
-  await expect(h.svc.update(kid, { color: 3 }, human)).rejects.toMatchObject(refused);
+  await expect(updateIdentity(h.svc, kid, { displayName: "X" }, human)).rejects.toMatchObject(
+    refused,
+  );
+  await expect(updateIdentity(h.svc, kid, { color: 3 }, human)).rejects.toMatchObject(refused);
   await expect(h.svc.archive(kid, human)).rejects.toMatchObject(refused);
   await expect(h.svc.unarchive(kid, human)).rejects.toMatchObject(refused);
   const [r] =
@@ -599,7 +605,7 @@ test("a spawned agent can't be a manager on create or edit", async () => {
     h.svc.create(body("under-kid", { reportsTo: "spawner-5-ff11" }), human),
   ).rejects.toMatchObject(field);
   await expect(
-    h.svc.update(await refFor("spawner-5"), { reportsTo: "spawner-5-ff11" }, human),
+    updateIdentity(h.svc, await refFor("spawner-5"), { reportsTo: "spawner-5-ff11" }, human),
   ).rejects.toMatchObject(field);
 });
 
@@ -608,7 +614,7 @@ test("a display-name change on a spawner restarts its live spawned agents, never
   await insertChild(h.sql, id, "spawner-7-aa11");
   await insertChild(h.sql, id, "spawner-7-dd44", true);
   h.runtimes.requestRestart.mockClear();
-  await h.svc.update(await refFor("spawner-7"), { displayName: "Seven" }, human);
+  await updateIdentity(h.svc, await refFor("spawner-7"), { displayName: "Seven" }, human);
   expect(h.runtimes.requestRestart.mock.calls.map((c) => c[0]).sort()).toEqual(
     [id, await idOf("spawner-7-aa11")].sort(),
   );

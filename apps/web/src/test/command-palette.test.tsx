@@ -230,6 +230,28 @@ async function openOn(path: string, composer: string) {
   };
 }
 
+test.each(["chat", "session"] as const)(
+  "on the %s the palette offers 'Configure @dev'; it goes to the Configuration page, with no sheet opened",
+  async (view) => {
+    const { actions, router } = await openOn(
+      `/agents/${refFor("dev")}/${view}`,
+      "Message to Dev agent",
+    );
+    expect(within(actions).queryByRole("option", { name: /Edit/ })).toBeNull();
+    await userEvent.click(within(actions).getByRole("option", { name: "Configure @dev" }));
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(`/agents/${refFor("dev")}/config`),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+  },
+);
+
+test("off an agent page the palette has no Configure action", async () => {
+  const { dialog } = await openFromInput();
+  const actions = within(dialog).getByRole("group", { name: "Actions" });
+  expect(within(actions).queryByRole("option", { name: /^Configure/ })).toBeNull();
+});
+
 test("in the Chat the palette offers 'Open session' and not 'Open chat'; it goes to the session", async () => {
   const { actions, router } = await openOn(`/agents/${refFor("dev")}/chat`, "Message to Dev agent");
   expect(within(actions).queryByRole("option", { name: "Open chat" })).toBeNull();

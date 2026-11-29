@@ -299,9 +299,12 @@ const identityFields = {
   color: avatarColorSchema.nullable(),
   manageOrg: z.boolean(),
 };
-/** Identity only: configuration is saved as files (`PUT /api/agents/:ref/configure`), and the runtime never changes. */
-export const patchAgentBodySchema = z.strictObject(identityFields).partial();
-export type PatchAgentBody = z.infer<typeof patchAgentBodySchema>;
+/**
+ * The identity fields a save changes (Configure's `identity`, the `update_agent` tool), each optional. Identity only:
+ * configuration is saved as files (`PUT /api/agents/:ref/configure`), and the runtime never changes.
+ */
+export const identityChangesSchema = z.strictObject(identityFields).partial();
+export type IdentityChanges = z.infer<typeof identityChangesSchema>;
 export const agentResponseSchema = z.object({ agent: agentSummarySchema });
 
 const configFileStateSchema = z.object({
@@ -385,7 +388,7 @@ export const agentConfigChangesSchema = z.partialRecord(
 export const configureAgentBodySchema = z
   .strictObject({
     identity: z
-      .strictObject({ ...z.object(identityFields).partial().shape, version: z.string().min(1) })
+      .strictObject({ ...identityChangesSchema.shape, version: z.string().min(1) })
       .optional(),
     files: agentConfigChangesSchema.optional(),
   })

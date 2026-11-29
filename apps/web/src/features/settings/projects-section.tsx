@@ -87,13 +87,14 @@ function InUseMessage({
     <>
       {grantedTo.length > 0 && (
         <>
-          Granted to <AgentLinks handles={grantedTo} edit />. Remove the grant first.
+          Granted to <AgentLinks handles={grantedTo} configure="projects" />. Remove the grant
+          first.
         </>
       )}
       {grantedTo.length > 0 && archived.length > 0 && " "}
       {archived.length > 0 && (
         <>
-          Archived agents <AgentLinks handles={archived} edit /> still hold a grant.
+          Archived agents <AgentLinks handles={archived} configure="projects" /> still hold a grant.
         </>
       )}
       {(grantedTo.length > 0 || archived.length > 0) && kits.length > 0 && " "}

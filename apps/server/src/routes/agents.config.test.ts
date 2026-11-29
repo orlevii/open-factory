@@ -216,16 +216,24 @@ describe("PUT configure, files", () => {
   });
 });
 
-test("a PATCH of the agent with runtime, credential or projects is 400: those are config files", async () => {
+test("there is no PATCH of an agent (404); Configure's identity refuses runtime, credential or projects (400)", async () => {
   const before = await files();
-  for (const body of [{ runtime: "docker" }, { credential: "work" }, { projects: ["app"] }]) {
+  const ref = await t.refOf("dev");
+  const patch = await t.app.inject({
+    method: "PATCH",
+    url: `/api/agents/${ref}`,
+    headers: { cookie },
+    payload: { displayName: "X" },
+  });
+  expect(patch.statusCode).toBe(404);
+  for (const extra of [{ runtime: "docker" }, { credential: "work" }, { projects: ["app"] }]) {
     const r = await t.app.inject({
-      method: "PATCH",
-      url: `/api/agents/${await t.refOf("dev")}`,
+      method: "PUT",
+      url: `/api/agents/${ref}/configure`,
       headers: { cookie },
-      payload: body,
+      payload: { identity: { ...extra, version: "v" } },
     });
-    expect(r.statusCode, JSON.stringify(body)).toBe(400);
+    expect(r.statusCode, JSON.stringify(extra)).toBe(400);
   }
   expect(await files()).toEqual(before);
 });

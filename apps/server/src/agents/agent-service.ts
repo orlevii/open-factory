@@ -9,8 +9,8 @@ import {
   agentPolicyIssues,
   type CreateAgentBody,
   handleSchema,
+  type IdentityChanges,
   LOCAL_RUNTIME_REFUSAL,
-  type PatchAgentBody,
   type ProfileIssue,
   type ReportsTo,
   type ResolvedValue,
@@ -758,17 +758,6 @@ export class AgentService {
     return this.summary(ref);
   }
 
-  async update(
-    ref: string,
-    b: PatchAgentBody,
-    actor: Actor,
-    warnings: string[] = [],
-  ): Promise<AgentSummary> {
-    const plan = await this.planUpdate(ref, b, actor, warnings);
-    await this.writePlan(plan);
-    return (await plan.after()).agent;
-  }
-
   /** Runs a plan's writes in one transaction that first locks the agent's row (`ConfigService.configure` calls it too). */
   async writePlan(plan: UpdatePlan): Promise<void> {
     await this.d.db.transaction(async (tx) => {
@@ -789,7 +778,7 @@ export class AgentService {
    */
   async planUpdate(
     ref: string,
-    b: PatchAgentBody,
+    b: IdentityChanges,
     actor: Actor,
     warnings: string[] = [],
   ): Promise<UpdatePlan> {

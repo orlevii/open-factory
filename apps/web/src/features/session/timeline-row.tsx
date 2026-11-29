@@ -3,8 +3,6 @@ import { Link } from "@tanstack/react-router";
 import { CircleAlert, CircleX, GitFork, ShieldAlert, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { CONFIG_PAGE_COPY } from "@/features/config/messages";
-import { sheetIntent } from "@/features/sheets/sheet-bodies";
-import { openSheet } from "@/features/sheets/sheet-store";
 import { TaskBadge } from "@/features/tasks/task-badge";
 import { LocalRuntimeWhy } from "./agent-details";
 import { AgentText } from "./agent-text";
@@ -233,21 +231,21 @@ function FixLink({
   agentRef: string;
   spawned?: boolean;
 }) {
-  // A spawned agent can't be edited or configured (the server drops these fixes for it, spec §8):
-  // never link to an edit page that can only refuse.
+  // A spawned agent's configuration is fixed (the server drops these fixes for it, spec §8): never link to a page
+  // that can only show it read-only.
   if (spawned && (fix === "edit_agent" || fix === "config")) return null;
   const cls = FIX_LINK;
-  // Opens Edit agent over the session (U4 §5.6).
+  // Its identity (handle, manager, …): Configure, at the Identity section (§13.3a).
   if (fix === "edit_agent")
     return (
-      <button
-        type="button"
+      <Link
+        to="/agents/$ref/config"
+        params={{ ref: agentRef }}
+        search={{ section: "identity" }}
         className={cls}
-        {...sheetIntent("edit-agent", { kind: "edit-agent", agentRef })}
-        onClick={() => openSheet({ kind: "edit-agent", agentRef })}
       >
-        Edit the agent
-      </button>
+        {CONFIG_PAGE_COPY.configure}
+      </Link>
     );
   // Nothing to link to: an operator has to allow the local runtime (S5 UI design §3.2). The row
   // explains how, as Agent details' Runtime row does.

@@ -38,15 +38,25 @@ const newAgent = () => ({
   reportsTo: or.user.ref,
   credential: "work",
 });
-const send = (method: "PATCH" | "POST", url: string, payload: object) =>
+const send = (method: "PATCH" | "POST" | "PUT", url: string, payload: object) =>
   h.app.inject({ method, url, headers: { cookie: or.cookie }, payload });
+/** An identity change through Configure's one save, at the version the page would have read. */
+const configure = async (ref: string, identity: object) => {
+  const config = await h.app.inject({
+    method: "GET",
+    url: `/api/agents/${ref}/config`,
+    headers: { cookie: or.cookie },
+  });
+  const version = config.json().identity.version;
+  return send("PUT", `/api/agents/${ref}/configure`, { identity: { ...identity, version } });
+};
 const updates = (): PrincipalItem[] =>
   frames.flatMap((f) => (f.type === "principal_updated" ? [f.principal] : []));
 
 test("renaming an agent returns 200 and publishes principal_updated with the new handle", async () => {
   const dev = await h.seedAgent({ handle: "dev" });
   const ref = await h.refOf("dev");
-  const res = await send("PATCH", `/api/agents/${ref}`, { handle: "builder" });
+  const res = await configure(ref, { handle: "builder" });
   expect(res.statusCode).toBe(200);
   expect(res.json().agent.handle).toBe("builder");
   expect(updates()).toEqual([
@@ -56,7 +66,7 @@ test("renaming an agent returns 200 and publishes principal_updated with the new
 
 test("changing an agent's colour publishes principal_updated with the new colour", async () => {
   const dev = await h.seedAgent({ handle: "dev" });
-  const res = await send("PATCH", `/api/agents/${await h.refOf("dev")}`, { color: 5 });
+  const res = await configure(await h.refOf("dev"), { color: 5 });
   expect(res.statusCode).toBe(200);
   expect(updates()).toEqual([
     expect.objectContaining({ id: dev.id, avatar: expect.objectContaining({ color: 5 }) }),
@@ -66,7 +76,7 @@ test("changing an agent's colour publishes principal_updated with the new colour
 test("renaming to a taken handle is 409 with the field error and publishes nothing", async () => {
   await h.seedAgent({ handle: "dev" });
   await h.seedAgent({ handle: "other" });
-  const res = await send("PATCH", `/api/agents/${await h.refOf("dev")}`, { handle: "other" });
+  const res = await configure(await h.refOf("dev"), { handle: "other" });
   expect(res.statusCode).toBe(409);
   expect(res.json().error.fields).toEqual({ handle: "Handle taken." });
   expect(updates()).toEqual([]);
@@ -74,7 +84,7 @@ test("renaming to a taken handle is 409 with the field error and publishes nothi
 
 test("renaming an agent to a person's handle is 409", async () => {
   await h.seedAgent({ handle: "dev" });
-  const res = await send("PATCH", `/api/agents/${await h.refOf("dev")}`, { handle: "or" });
+  const res = await configure(await h.refOf("dev"), { handle: "or" });
   expect(res.statusCode).toBe(409);
 });
 
@@ -85,14 +95,14 @@ test.each([
   ["-lead", "Start and end with a letter or number"],
 ])("renaming an agent to %s is 400 with the field message", async (handle, message) => {
   await h.seedAgent({ handle: "dev" });
-  const res = await send("PATCH", `/api/agents/${await h.refOf("dev")}`, { handle });
+  const res = await configure(await h.refOf("dev"), { handle });
   expect(res.statusCode).toBe(400);
-  expect(res.json().error.fields).toEqual({ handle: message });
+  expect(res.json().error.message).toBe(message);
 });
 
 test("after a rename the old handle is free for a new agent", async () => {
   await h.seedAgent({ handle: "dev" });
-  await send("PATCH", `/api/agents/${await h.refOf("dev")}`, { handle: "builder" });
+  await configure(await h.refOf("dev"), { handle: "builder" });
   const made = await send("POST", "/api/agents", {
     ...newAgent(),
     handle: "dev",
@@ -126,7 +136,7 @@ test("a rename refreshes the loaded runtime without restarting it, so its refusa
   const ref = await h.refOf("dev");
   const rt = await h.app.runtimes.byRef(ref);
   if (!rt) throw new Error("no runtime");
-  await send("PATCH", `/api/agents/${ref}`, { handle: "builder" });
+  await configure(ref, { handle: "builder" });
   expect(frames.some((f) => f.type === "agent_status" && f.restartPending)).toBe(false);
   rt.markArchived(); // the runtime now refuses input; archiving through the API would refresh it and hide a stale handle
   const res = await send("POST", `/api/agents/${ref}/input`, {

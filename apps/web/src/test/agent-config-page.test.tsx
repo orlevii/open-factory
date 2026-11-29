@@ -140,10 +140,17 @@ async function open() {
 test("the page: Configuration first, then the mono file tabs; a footer in the flow while clean", async () => {
   await open();
   expect(screen.getByRole("heading", { level: 1, name: "Configuration" })).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "← @ana" })).toHaveAttribute(
-    "href",
-    `/agents/${refFor("ana")}/chat`,
-  );
+  // The way back (DA6): the agent's avatar and name, and ghost links to its Chat and Session.
+  const header = screen.getByRole("banner");
+  expect(header.querySelector("[data-slot=config-meta]")).toHaveTextContent("@ana");
+  for (const [name, view] of [
+    ["Chat", "chat"],
+    ["Session", "session"],
+  ] as const) {
+    const link = within(header).getByRole("link", { name });
+    expect(link).toHaveAttribute("href", `/agents/${refFor("ana")}/${view}`);
+    expect(link).toHaveAttribute("data-variant", "ghost");
+  }
   const tabs = within(screen.getByRole("tablist")).getAllByRole("tab");
   expect(tabs.map((t) => t.textContent)).toEqual([
     "Configuration",

@@ -1,9 +1,4 @@
-import {
-  type AgentSummary,
-  ApiError,
-  type CreateAgentBody,
-  type PatchAgentBody,
-} from "@open-factory/shared";
+import { type AgentSummary, ApiError, type CreateAgentBody } from "@open-factory/shared";
 import {
   useQueries,
   useQuery,
@@ -136,7 +131,6 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
   const handleFor = useCallback((name: string) => deriveHandle(name, taken ?? EMPTY), [taken]);
   const form = useRef<HTMLFormElement>(null);
   const s = useAgentFormState({
-    mode: "create",
     draftKey: "new-agent",
     prefill: spec.profile ? { profile: spec.profile } : undefined,
     handleFor,
@@ -327,7 +321,7 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
   }
 
   const stillOpen = () => getSheetState().parent?.id === sheetId;
-  async function create(body: CreateAgentBody | PatchAgentBody) {
+  async function create(body: CreateAgentBody) {
     // A create body always names its profile; a patch never does.
     if (!("profile" in body)) return;
     // A late result is judged against what was submitted (the draft now) and the session it was sent in.

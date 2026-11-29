@@ -134,3 +134,37 @@ test("with no pending restart the header has no Restart now", async () => {
   await switchLink();
   expect(within(await banner()).queryByRole("button", { name: "Restart now" })).toBeNull();
 });
+
+test("the same Configure ghost sits in the same slot in the Chat and the Session header, and navigates to Configure", async () => {
+  const { router } = renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  const slotOf = async () => {
+    const link = await within(await banner()).findByRole("link", { name: "Configure @dev" });
+    // After the view switch, before Agent details.
+    const prev = link.previousElementSibling as HTMLElement;
+    const next = link.nextElementSibling as HTMLElement;
+    expect(prev).toHaveAttribute("data-view-switch");
+    expect(next).toHaveAccessibleName("Agent details");
+    return link;
+  };
+  const inChat = await slotOf();
+  expect(inChat).toHaveAttribute("data-variant", "ghost");
+  expect(inChat).toHaveTextContent("Configure");
+  expect(inChat.querySelector(".lucide-sliders-horizontal")).not.toBeNull();
+  // Icon only when narrow, and out of the header (into ⋯) when crowded.
+  expect(inChat.className).toContain("@max-[22rem]:hidden");
+  expect(inChat.querySelector("span")?.className).toContain("@max-[32rem]:sr-only");
+  await act(() => router.navigate({ to: "/agents/$ref/session", params: { ref: refFor("dev") } }));
+  const inSession = await slotOf();
+  expect(inSession).toHaveAttribute("href", `/agents/${refFor("dev")}/config`);
+  await userEvent.click(inSession);
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/agents/${refFor("dev")}/config`),
+  );
+});
+
+test("a terminated agent's header has no Configure", async () => {
+  agent = { status: "terminated", terminatedAt: "2026-11-19T10:00:00.000Z" };
+  renderApp(`/agents/${refFor("dev")}/session`, alice);
+  await switchLink();
+  expect(within(await banner()).queryByRole("link", { name: /^Configure/ })).toBeNull();
+});

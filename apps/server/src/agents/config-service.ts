@@ -11,7 +11,7 @@ import {
   capabilityView,
   describeChanges,
   IDENTITY_NOT_SAVED,
-  type PatchAgentBody,
+  type IdentityChanges,
   type ProfileIssue,
   touchesLocalRuntime,
 } from "@open-factory/shared";
@@ -351,7 +351,7 @@ export class ConfigService {
    */
   async configureIdentity(
     ref: string,
-    fields: PatchAgentBody,
+    fields: IdentityChanges,
     actor: Actor,
     warnings: string[] = [],
   ): Promise<ConfigureAgentResponse> {
@@ -361,7 +361,7 @@ export class ConfigService {
   /** `version: null`: whatever the row holds under the lock. */
   private async configureAt(
     ref: string,
-    identity: { fields: PatchAgentBody; version: string | null } | undefined,
+    identity: { fields: IdentityChanges; version: string | null } | undefined,
     files: ConfigChangesInput | undefined,
     actor: Actor,
     warnings: string[],

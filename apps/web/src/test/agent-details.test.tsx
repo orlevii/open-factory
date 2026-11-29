@@ -115,10 +115,11 @@ function setup(props: Props = {}) {
       stub("/agents/"),
       stub("/agents/$ref"),
       stub("/agents/$ref/usage"),
+      stub("/agents/$ref/config"),
     ]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
-  return render(<RouterProvider router={router} />);
+  return { ...render(<RouterProvider router={router} />), router };
 }
 
 const section = async (name: string) => {
@@ -302,7 +303,7 @@ test("Org: no link to all reports when they all fit", async () => {
   const lead = agentSummary({ handle: "lead", reports: 1 });
   setup({ agent: lead, seed: (qc) => qc.setQueryData(["agents", "exclude"], [lead, r]) });
   const org = within(await section("Org"));
-  expect(org.getByRole("link", { name: /Report/ })).toBeInTheDocument();
+  expect(org.getByRole("link", { name: /^Report(?!s to)/ })).toBeInTheDocument();
   expect(org.queryByRole("link", { name: /All \d+ reports/ })).toBeNull();
 });
 
@@ -458,7 +459,12 @@ test("Org: a human manager shows their initials avatar, name and handle, not a l
   expect(within(org).getByText("Or Levi")).toBeInTheDocument();
   expect(within(org).getByText("@or")).toBeInTheDocument();
   expect(org.querySelector("[data-human-avatar]")).toHaveTextContent("OL");
-  expect(within(org).queryByRole("link")).toBeNull();
+  // Only the "Reports to" label links (to Configure's Identity); the human isn't a link.
+  expect(
+    within(org)
+      .getAllByRole("link")
+      .map((l) => l.textContent),
+  ).toEqual(["Reports to"]);
 });
 
 /** The text of a Runtime row's value. */
@@ -619,20 +625,56 @@ test("Org: a spawned agent says 'Spawned by'; a human-managed agent names the hu
   expect(within(await section("Org")).getByText("@or")).toBeInTheDocument();
 });
 
-test("Edit agent is an outline button for a persistent, unarchived agent only, and opens the sheet", async () => {
-  const first = setup();
-  const edit = await screen.findByRole("button", { name: "Edit agent" });
-  expect(edit).toHaveAttribute("data-variant", "outline");
-  await userEvent.click(edit);
-  expect(getSheetState().parent).toMatchObject({ kind: "edit-agent", agentRef: refFor("dev") });
-  first.unmount();
-  const second = setup({ agent: agentSummary({ kind: "ephemeral" }) });
+test("Configure is an outline button that navigates to the Configuration page, with no sheet opened", async () => {
+  const { router } = setup();
   await screen.findByRole("heading", { name: "Agent details" });
-  expect(screen.queryByRole("button", { name: "Edit agent" })).toBeNull();
-  second.unmount();
-  setup({ agent: agentSummary({ archivedAt: "2026-11-01T00:00:00.000Z" }) });
+  const configure = screen
+    .getAllByRole("link", { name: "Configure" })
+    .find((l) => l.getAttribute("data-variant") === "outline") as HTMLElement;
+  expect(configure).toBeDefined();
+  expect(configure).toHaveAttribute("href", `/agents/${refFor("dev")}/config`);
+  await userEvent.click(configure);
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/agents/${refFor("dev")}/config`),
+  );
+  expect(getSheetState().parent).toBeUndefined();
+  expect(screen.queryByRole("button", { name: /Edit/ })).toBeNull();
+});
+
+test.each([
+  ["a spawned agent", agentSummary({ kind: "ephemeral" })],
+  ["an archived agent", agentSummary({ archivedAt: "2026-11-01T00:00:00.000Z" })],
+])("Configure shows for %s too (the page is read-only there)", async (_n, agent) => {
+  setup({ agent });
   await screen.findByRole("heading", { name: "Agent details" });
-  expect(screen.queryByRole("button", { name: "Edit agent" })).toBeNull();
+  const links = screen.getAllByRole("link", { name: "Configure" });
+  expect(links.some((l) => l.getAttribute("data-variant") === "outline")).toBe(true);
+});
+
+test("a terminated agent has no Configure, and its handle and manager rows are plain text", async () => {
+  setup({
+    agent: agentSummary({ status: "terminated", terminatedAt: "2026-11-01T00:00:00.000Z" }),
+  });
+  await screen.findByRole("heading", { name: "Agent details" });
+  expect(screen.queryByRole("link", { name: "Configure" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "@dev" })).toBeNull();
+  expect(within(await section("Org")).queryByRole("link", { name: "Reports to" })).toBeNull();
+});
+
+test("the name and manager rows link to Configure at Identity", async () => {
+  const { router } = setup({
+    agent: agentSummary({ reportsTo: { kind: "human", ref: refFor("or"), handle: "or" } }),
+  });
+  const identity = `/agents/${refFor("dev")}/config?section=identity`;
+  expect(await screen.findByRole("link", { name: "@dev" })).toHaveAttribute("href", identity);
+  const manager = within(await section("Org")).getByRole("link", { name: "Reports to" });
+  expect(manager).toHaveAttribute("href", identity);
+  await userEvent.click(manager);
+  await vi.waitFor(() => {
+    expect(router.state.location.pathname).toBe(`/agents/${refFor("dev")}/config`);
+    expect(router.state.location.search).toEqual({ section: "identity" });
+  });
+  expect(getSheetState().parent).toBeUndefined();
 });
 
 test("Runtime: 'Manages the org: Yes' shows only for an agent that manages the org", async () => {

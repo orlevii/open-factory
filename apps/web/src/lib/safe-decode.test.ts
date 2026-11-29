@@ -20,4 +20,7 @@ test("the palette and the sidebar read a malformed agent path without throwing",
 test("the sidebar reads a typed ref (any case, i for 1) as the canonical ref of the route", () => {
   expect(matchSession("/agents/K7X2M9QD/chat")).toBe("k7x2m9qd");
   expect(matchSession("/agents/k7x2m9qi/session")).toBe("k7x2m9q1");
+  // The agent's row is active on its Configuration page too (DA6), not on Usage.
+  expect(matchSession("/agents/k7x2m9qd/config")).toBe("k7x2m9qd");
+  expect(matchSession("/agents/k7x2m9qd/usage")).toBeUndefined();
 });

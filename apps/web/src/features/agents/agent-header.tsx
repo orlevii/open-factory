@@ -1,5 +1,6 @@
 import type { AgentSummary } from "@open-factory/shared";
-import { PanelRight } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { PanelRight, SlidersHorizontal } from "lucide-react";
 import { memo, type ReactNode } from "react";
 import { AgentAvatar } from "@/components/agent-avatar";
 import { PageHeader } from "@/components/page-header";
@@ -7,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { AgentMenu } from "@/features/agents/agent-menu";
 import { AgentName } from "@/features/agents/agent-tree";
+import { CONFIG_PAGE_COPY } from "@/features/config/messages";
 import {
   AGENT_DETAILS_ID,
   AGENT_DETAILS_TOGGLE_ID,
@@ -138,8 +140,8 @@ function AgentActions({
   onPinOutcome(o: PinOutcome | undefined): void;
   onAgent(a: AgentSummary): void;
 }) {
-  // Edit, Compact, Stop crons and Terminate are in the ⋯ menu (U2 §8.2); the header keeps what
-  // can't wait: Pin, Restart. Stop sits in the composer, where the turn is (U3 §6.1, §14). A
+  // Compact, Stop crons and Terminate are in the ⋯ menu (U2 §8.2); the header keeps what
+  // can't wait (Pin, Restart) and Configure, the one way to change the agent. Stop sits in the composer, where the turn is (U3 §6.1, §14). A
   // terminated agent's session is read-only for good.
   const live = !archived && agent.status !== "terminated";
   return (
@@ -149,6 +151,7 @@ function AgentActions({
       )}
       {live && <RecoveryActions agent={agent} />}
       <ViewSwitch agentRef={agent.ref} view={view} inMenu />
+      {agent.status !== "terminated" && !agent.terminatedAt && <ConfigureButton agent={agent} />}
       <Tooltip>
         <TooltipTrigger asChild>
           <Button
@@ -168,5 +171,38 @@ function AgentActions({
       </Tooltip>
       {actionsMenu}
     </>
+  );
+}
+
+/**
+ * Configure (§13.3a, DA6): the same ghost in the same slot in the Chat and the Session header, since both share this
+ * header. Icon and label; below a 32rem header only the icon shows (its name and tooltip say "Configure @dev"); below
+ * 22rem it gives way and the ⋯ menu carries Configure. Spawned and archived agents open it read-only; a terminated
+ * agent has none.
+ */
+function ConfigureButton({ agent }: { agent: AgentSummary }) {
+  const name = `${CONFIG_PAGE_COPY.configure} @${agent.handle}`;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          asChild
+          variant="ghost"
+          size="default"
+          className="@max-[32rem]:px-0 @max-[32rem]:w-8 @max-[22rem]:hidden"
+        >
+          <Link
+            data-configure
+            to="/agents/$ref/config"
+            params={{ ref: agent.ref }}
+            aria-label={name}
+          >
+            <SlidersHorizontal aria-hidden="true" />
+            <span className="@max-[32rem]:sr-only">{CONFIG_PAGE_COPY.configure}</span>
+          </Link>
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{name}</TooltipContent>
+    </Tooltip>
   );
 }

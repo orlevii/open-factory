@@ -132,6 +132,7 @@ export type ActionKind =
   | "navigate"
   | "open-sheet"
   | "agent-details"
+  | "configure"
   | "switch-view"
   | "theme-system"
   | "theme-light"
@@ -156,6 +157,8 @@ export const ACTIONS: readonly ActionItem[] = [
   { id: "new-task", label: "New task", kind: "open-sheet", sheet: "new-task" },
   { id: "new-schedule", label: "New schedule", kind: "open-sheet", sheet: "new-schedule" },
   { id: "agent-details", label: "Agent details", kind: "agent-details", on: "agent" },
+  // Shown as "Configure @dev" (the page's agent); never for a terminated agent (its configuration is gone).
+  { id: "configure", label: "Configure", kind: "configure", on: "agent" },
   { id: "open-session", label: "Open session", kind: "switch-view", on: "chat" },
   { id: "open-chat", label: "Open chat", kind: "switch-view", on: "session" },
   { id: "theme-system", label: "Theme: System", kind: "theme-system" },

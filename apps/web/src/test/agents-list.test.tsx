@@ -418,7 +418,7 @@ test("one agent's status frame re-renders exactly one row", async () => {
 
 test.each([
   ["New task", "New task"],
-  ["Edit", "Edit agent"],
+  ["New schedule", "New schedule"],
 ])(
   "%s from a row's menu returns focus to that row's ⋯ when its sheet closes",
   async (item, title) => {

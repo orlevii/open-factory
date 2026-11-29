@@ -8,7 +8,8 @@ import {
   type ProfileIssue,
 } from "@open-factory/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useBlocker } from "@tanstack/react-router";
+import { Link, useBlocker } from "@tanstack/react-router";
+import { MessageSquare, SquareTerminal } from "lucide-react";
 import { memo, type ReactNode, useCallback, useId, useMemo, useRef, useState } from "react";
 import { AgentAvatar } from "@/components/agent-avatar";
 import type { CodeEditorHandle } from "@/components/code-editor/code-editor";
@@ -16,6 +17,7 @@ import { focusTextareaLine } from "@/components/code-editor/code-surface";
 import { IssueIcon } from "@/components/code-editor/issue-list";
 import { ErrorLine } from "@/components/error-line";
 import { PageBody, PageHeader } from "@/components/page-header";
+import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -25,7 +27,6 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { BackToAgent } from "@/features/agents/back-to-agent";
 import { isRunning, useHandle, useRunningReports } from "@/features/agents/use-agent-index";
 import { agentDetailQueryOptions } from "@/features/session/api";
 import { agentConfigQueryOptions, cacheConfigured, configureAgent } from "./api";
@@ -112,16 +113,16 @@ export function AgentConfigPage({
     <>
       <ConfigHeader agentRef={agentRef} agent={agent} />
       <PageBody>
-        <div className="grid max-w-[58rem] min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
-          <BackToAgent agentRef={agentRef} handle={agent?.handle} />
-          {body}
-        </div>
+        <div className="grid max-w-[58rem] min-w-0 grid-cols-[minmax(0,1fr)] gap-3">{body}</div>
       </PageBody>
     </>
   );
 }
 
-/** The Usage page's header: the agent's avatar, "Configuration", and "@ana". */
+/**
+ * The page's header: the agent's avatar, "Configuration", the agent's name and "@ana", and the way back (DA6): ghost
+ * links to its Chat and its Session.
+ */
 const ConfigHeader = memo(function ConfigHeader({
   agentRef,
   agent,
@@ -149,11 +150,27 @@ const ConfigHeader = memo(function ConfigHeader({
         agent ? (
           <span
             data-slot="config-meta"
-            className="min-w-0 font-mono text-[0.8125rem] text-muted-foreground [overflow-wrap:anywhere]"
+            className="min-w-0 text-[0.8125rem] text-muted-foreground [overflow-wrap:anywhere]"
           >
-            @{agent.handle}
+            {agent.displayName} <span className="font-mono">@{agent.handle}</span>
           </span>
         ) : undefined
+      }
+      actions={
+        <>
+          <Button asChild variant="ghost" size="default">
+            <Link to="/agents/$ref/chat" params={{ ref: agentRef }}>
+              <MessageSquare aria-hidden="true" />
+              Chat
+            </Link>
+          </Button>
+          <Button asChild variant="ghost" size="default">
+            <Link to="/agents/$ref/session" params={{ ref: agentRef }}>
+              <SquareTerminal aria-hidden="true" />
+              Session
+            </Link>
+          </Button>
+        </>
       }
     />
   );

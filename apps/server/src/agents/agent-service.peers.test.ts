@@ -68,7 +68,7 @@ test("create: peers get 'joined as your peer', the manager 'joined as your repor
 
 test("manager change: left the old neighborhood, joined the new; the moved agent gets no event but a restart", async () => {
   const restart = vi.spyOn(h.app.runtimes, "requestRestart");
-  await h.app.agents.update(
+  await h.app.configs.configureIdentity(
     await h.refOf("dev"),
     { reportsTo: "boss" },
     { kind: "human", ref: "k7x2m9qd", handle: "or" },
@@ -88,7 +88,7 @@ test("manager change: left the old neighborhood, joined the new; the moved agent
 });
 
 test("moving to a human manager: 'now reports to @or'; agents under the same human become peers", async () => {
-  await h.app.agents.update(
+  await h.app.configs.configureIdentity(
     await h.refOf("dev"),
     { reportsTo: "or" },
     { kind: "human", ref: "k7x2m9qd", handle: "or" },

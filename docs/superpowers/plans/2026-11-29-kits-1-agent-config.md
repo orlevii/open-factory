@@ -122,7 +122,7 @@ Task 15b fixes that gap. Task 15 stays as written (§8.3).
 - Produces:
   - `AGENT_EDITABLE.agentYaml = ["model","effort","warm_window_minutes","skills","secrets","env","credential","projects","may_spawn"]`; `AGENT_EDITABLE.frozen = ["runtime","image","permission_mode"]`; `AGENT_EDITABLE.settings` loses `env.*`; `overlayTemplate` deleted; `templateYaml` loses `can_spawn`, gains `env`.
   - `agentPolicyIssues(i)` with `i.target: "template" | "agent"`, `before`/`after: ConfigDoc`. For `"agent"` the yaml allow-list is `agentYaml`. Rule 1 (canonical-equal outside the allow-list), add-only deny lists, frozen fields, env tier 2 (`isRefusedEnv`, now also over `yaml.env` keys and values' `${X}` references), local-runtime rule unchanged.
-  - `runtimeChangeIssue(before: ConfigDoc, after: ConfigDoc): TemplateIssue | undefined` — for **every** actor on an agent target: `yaml.runtime` differs → `{ severity: "error", file: "agent.yaml", message: "Runtime is fixed at creation." }`.
+  - `runtimeChangeIssue(before: ConfigDoc, after: ConfigDoc): TemplateIssue | undefined` — *(superseded by Task 27: agent actors only)* for **every** actor on an agent target: `yaml.runtime` differs → `{ severity: "error", file: "agent.yaml", message: "Runtime is fixed at creation." }`.
   - `TemplateIssue.file` enum adds `"agent.yaml"`.
 
 - [ ] **Step 1: Failing tests:** an agent actor adding `hooks` to `settings.json` → issue; removing one `permissions.deny` entry → issue `"Deny rules can only be removed by a human."`; changing `image` → frozen issue; setting `env.HTTPS_PROXY` in `agent.yaml` → refused; changing `may_spawn` → no issue; `runtimeChangeIssue` fires for a human-shaped call too.

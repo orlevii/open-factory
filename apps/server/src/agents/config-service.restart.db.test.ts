@@ -152,3 +152,50 @@ test("a rename and a model change on a running agent: one pending restart, and i
   expect(rt.live().restartPending).toBe(false);
   expect(driver.starts).toHaveLength(1);
 });
+
+test("a rename and a model change on an idle running agent: one restart, and its changes list the model change", async () => {
+  await h.svc.create({ profile: "tpl", handle: "bea", reportsTo: "or", credential: "work" }, human);
+  const { id, ref } = await rowOf("bea");
+  const row = await new EventStore(h.db).createMessage({
+    from: { userId: "u-or" },
+    toAgentId: id,
+    recipientIds: [id],
+    body: "hi",
+    urgent: false,
+  });
+  await runtimes.deliver(row, "human");
+  const startsBefore = driver.starts.length;
+  // Its first turn ends and nothing is open: the process stays up, idle.
+  driver.last.emit(...ev.fullTurn("sess-b"));
+  const rt = await runtimes.get(id);
+  await rt?.settled();
+  if (!rt?.hasProcess()) throw new Error("no process");
+  const yaml = readFileSync(path.join(h.configDir(ref), "agent.yaml"), "utf8");
+  // What the pending restart said it applied, at every status it published.
+  const seen: string[][] = [];
+  const publish = vi.spyOn(rt, "live");
+  const r = await cfg.configure(
+    ref,
+    {
+      identity: { handle: "beatrix", version: (await cfg.getConfig(ref)).identity.version },
+      files: {
+        "agent.yaml": {
+          content: `${yaml}model: opus\n`,
+          baseHash: (await h.configs.read(ref))["agent.yaml"].hash,
+        },
+      },
+    },
+    human,
+  );
+  expect(r.saved).toEqual({ identity: true, files: true });
+  expect(r.restart.self).toBe(true);
+  for (const res of publish.mock.results)
+    if (res.type === "return" && res.value.restartPending) seen.push(res.value.restartChanges);
+  publish.mockRestore();
+  // The restart began at once (idle): its "What changed" carried the model change while it was pending.
+  expect(seen.some((c) => /model: .*opus/.test(c.join("\n")))).toBe(true);
+  await rt.settled();
+  expect(rt.live().restartPending).toBe(false);
+  // Exactly one restart: the hibernate that applies the changes, never a second start.
+  expect(driver.starts.length).toBe(startsBefore);
+});

@@ -292,7 +292,7 @@ test("an identity write that fails after the files are written: files saved, ide
 });
 
 let rowIdOf: Record<string, string> = {};
-test("a files+identity save asks the agent's restart from both halves, file check last, and each live report once", async () => {
+test("a files+identity save asks the agent's restart from both halves, file check first, and each live report once", async () => {
   running = true;
   rowIdOf = { boss: (await rowOf("boss")).id, rep: (await rowOf("rep")).id };
   const before = await yamlOf("boss");
@@ -303,14 +303,15 @@ test("a files+identity save asks the agent's restart from both halves, file chec
     },
   });
   expect(r.saved).toEqual({ identity: true, files: true });
-  // Both join one pending restart in the runtime (config-service.restart.db.test.ts): the identity's (no `current`),
-  // then the file check, which reads the config after both writes.
+  // Both join one pending restart in the runtime (config-service.restart.db.test.ts): the file check first, carried by
+  // the identity's after-step once both writes committed (an idle agent's restart begins on the first request), then
+  // the identity's own (no `current`). No second file check follows.
   const calls = h.runtimes.requestRestart.mock.calls as unknown as [
     string,
     { current?: unknown }?,
   ][];
   const boss = calls.filter(([id]) => id === rowIdOf.boss);
-  expect(boss.map(([, o]) => typeof o?.current)).toEqual(["undefined", "function"]);
+  expect(boss.map(([, o]) => typeof o?.current)).toEqual(["function", "undefined"]);
   expect(calls.filter(([id]) => id === rowIdOf.rep)).toHaveLength(1);
 });
 

@@ -26,12 +26,14 @@ export function HandleField({
     setOpen(false);
   }
   const change = useRef<HTMLButtonElement>(null);
-  // Set by Esc: Change takes focus once the line is back.
+  // Set by Esc: Change takes focus once the line is back. With an error the input stays open (no Change, maybe no
+  // render at all), so Esc asks for nothing and the line returning later never takes focus from elsewhere; the first
+  // render after a request decides it either way.
   const refocus = useRef(false);
   useEffect(() => {
-    if (!refocus.current || !change.current) return;
+    if (!refocus.current) return;
     refocus.current = false;
-    change.current.focus();
+    change.current?.focus();
   });
   const input = (
     <FormField
@@ -52,7 +54,7 @@ export function HandleField({
         e.preventDefault();
         e.stopPropagation();
         onChange(original ?? value);
-        refocus.current = true;
+        refocus.current = !error;
         setOpen(false);
       }}
     />
@@ -74,6 +76,7 @@ export function HandleField({
             <span aria-hidden="true">·</span>{" "}
             <Button
               ref={change}
+              data-slot="handle-change"
               type="button"
               variant="ghost"
               size="xs"

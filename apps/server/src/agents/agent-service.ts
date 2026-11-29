@@ -7,6 +7,7 @@ import {
   actorBy,
   actorMention,
   agentPolicyIssues,
+  type ConfigSnapshot,
   type CreateAgentBody,
   handleSchema,
   type IdentityChanges,
@@ -63,7 +64,14 @@ import type { AgentRuntimes } from "./runtimes.ts";
 export type UpdatePlan = {
   row: AgentRow;
   write(tx: Tx): Promise<void>;
-  after(): Promise<{ agent: AgentSummary; restart: { self: boolean; reports: number } }>;
+  /**
+   * `files`: the saved files' restart check (spec §13.3a), carried by the agent's own restart request so the restart
+   * lists the file lines even when it begins at once (an idle agent). `restart.filesChecked` says it was made.
+   */
+  after(opts?: { files?: () => Promise<ConfigSnapshot | undefined> }): Promise<{
+    agent: AgentSummary;
+    restart: { self: boolean; reports: number; filesChecked?: boolean };
+  }>;
 };
 
 /** A subject with no neighbours to leave behind (a join reads the neighbourhood after the change). */
@@ -846,7 +854,7 @@ export class AgentService {
         if (Object.keys(set).length)
           await tx.update(schema.agents).set(set).where(eq(schema.agents.id, row.id));
       },
-      after: async () => {
+      after: async (opts = {}) => {
         // After a rename the loaded runtime's cached handle is stale (it names the agent in refusals and logs).
         await runtimes.refresh(row.id);
         if (renamed !== undefined || set.displayName !== undefined || set.color !== undefined)
@@ -860,10 +868,19 @@ export class AgentService {
         // I7 §9.5: an agent that edits itself is woken by the restart it asked for.
         const self = actor.kind === "agent" && actor.id === row.id;
         const restartSelf = changed.self || changed.reports;
-        if (restartSelf)
+        const filesChecked = restartSelf && opts.files !== undefined;
+        if (restartSelf) {
+          // The file check first: an idle agent begins its restart on the first request, and a request made once the
+          // stop has begun records nothing. The identity's own request then joins it (or starts it, with no file diff).
+          if (opts.files)
+            await runtimes.requestRestart(row.id, {
+              current: opts.files,
+              ...(self ? { wake: true } : {}),
+            });
           await (self
             ? runtimes.requestRestart(row.id, { wake: true })
             : runtimes.requestRestart(row.id));
+        }
         let reports = 0;
         if (changed.reports) {
           const live = await db
@@ -873,7 +890,10 @@ export class AgentService {
           for (const r of live) await runtimes.requestRestart(r.id);
           reports = live.length;
         }
-        return { agent: await this.summary(ref), restart: { self: restartSelf, reports } };
+        return {
+          agent: await this.summary(ref),
+          restart: { self: restartSelf, reports, ...(filesChecked ? { filesChecked } : {}) },
+        };
       },
     };
   }

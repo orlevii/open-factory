@@ -133,7 +133,7 @@ export class ConfigService {
       /** The factory's local-runtime gate, read live: a human may not switch an agent to local while it is off. */
       localRuntimeAllowed: () => boolean;
       runtimes: ConfigRuntimes;
-      configChanges: Pick<ConfigChanges, "configSaved" | "checkRestart">;
+      configChanges: Pick<ConfigChanges, "configSaved" | "checkRestart" | "currentOf">;
       /** The identity half of a configure: its checks and restart set are `AgentService.planUpdate`'s. */
       agents: Pick<AgentService, "planUpdate" | "writePlan" | "summary">;
       log: Pick<RuntimeLog, "error">;
@@ -408,14 +408,17 @@ export class ConfigService {
     let after: Awaited<ReturnType<UpdatePlan["after"]>> | undefined;
     if (done.identitySaved && done.plan) {
       try {
-        after = await done.plan.after();
+        after = await done.plan.after(
+          done.saved?.restartChecked ? { files: this.d.configChanges.currentOf(done.row.id) } : {},
+        );
       } catch (err) {
         this.d.log.error({ err, agent: done.row.handle }, "configure: after the save failed");
       }
     }
-    // The deferred file check always runs after the identity's: it joins the same pending restart (one restart) and
-    // gives it the file lines, read against both committed writes.
-    if (identity && done.saved?.restartChecked)
+    // The deferred file check runs after the identity write, read against both committed writes. When the identity
+    // asked for the agent's restart it carried the check (above); otherwise (a colour alone, a failed identity write)
+    // it is made here. Either way it joins the one pending restart and gives it the file lines.
+    if (identity && done.saved?.restartChecked && !after?.restart.filesChecked)
       await this.d.configChanges.checkRestart(done.row, actor);
     const filesRestart = Boolean(done.saved?.changes.length || done.saved?.restartChecked);
     return {

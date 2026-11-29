@@ -363,10 +363,15 @@ export class ConfigChanges {
     if (!(await this.d.runtimes.get(agent.id))?.hasProcess()) return;
     void this.settle(agent, [
       this.d.runtimes.requestRestart(agent.id, {
-        current: () => this.d.agents.currentEffective(agent.id),
+        current: this.currentOf(agent.id),
         ...(wake ? { wake } : {}),
       }),
     ]);
+  }
+
+  /** The fresh read a restart check compares against what the process started with (`requestRestart`'s `current`). */
+  currentOf(agentId: string) {
+    return () => this.d.agents.currentEffective(agentId);
   }
 
   private async apply(

@@ -10,7 +10,16 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useBlocker } from "@tanstack/react-router";
 import { MessageSquare, SquareTerminal } from "lucide-react";
-import { memo, type ReactNode, useCallback, useId, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { AgentAvatar } from "@/components/agent-avatar";
 import type { CodeEditorHandle } from "@/components/code-editor/code-editor";
 import { focusTextareaLine } from "@/components/code-editor/code-surface";
@@ -200,6 +209,18 @@ function AgentConfigEditor({
   const archived = Boolean(agent.archivedAt);
   const readOnly = spawned || archived;
   const [tab, setTab] = useState<Tab>("config");
+  // Set by a successful Undo: its button goes away with the rename line, so focus moves to the handle line's Change.
+  const focusChange = useRef(false);
+  const pageRoot = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!focusChange.current) return;
+    const change = pageRoot.current?.querySelector<HTMLElement>("[data-slot=handle-change]");
+    // The line may still show the input for a render (its new original arrives with the cache); a hidden form tab
+    // has nothing to focus, and the request lapses rather than taking focus later.
+    if (!change && tab === "config") return;
+    focusChange.current = false;
+    change?.focus();
+  });
   // Bumped by Discard and Reload: the form remounts, so an open MCP dialog and its kept drafts go with the dropped
   // edits instead of coming back on Apply.
   const [formEpoch, setFormEpoch] = useState(0);
@@ -357,6 +378,7 @@ function AgentConfigEditor({
       cacheConfigured(qc, agentRef, r);
       setRename(null);
       setRestored(r.agent.handle);
+      focusChange.current = true;
     } catch (e) {
       // An edit since cleared the line: it stays cleared.
       setRename((cur) => cur && { ...cur, pending: false, error: undoError(e) });
@@ -404,7 +426,7 @@ function AgentConfigEditor({
   });
 
   return (
-    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6">
+    <div ref={pageRoot} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6">
       <ConfigStatusLine
         agent={agent}
         status={state.status}

@@ -42,6 +42,43 @@ test("HandleField edit mode: Change opens the input, a new value shows was @old,
   expect(line()).toBe("Handle @dev · Change");
 });
 
+test("HandleField: Esc returns focus to Change", async () => {
+  const user = userEvent.setup();
+  render(<EditHandle />);
+  await user.click(screen.getByRole("button", { name: "Change" }));
+  await user.type(screen.getByRole("textbox", { name: "Handle" }), "x");
+  await user.keyboard("{Escape}");
+  expect(screen.getByRole("button", { name: "Change" })).toHaveFocus();
+});
+
+/** A handle the server refused: the error keeps the input open until Clear. */
+function Errored() {
+  const [v, setV] = useState("dev");
+  const [error, setError] = useState<string | undefined>("Handle taken.");
+  return (
+    <>
+      <HandleField mode="edit" original="dev" value={v} onChange={setV} error={error} />
+      <button type="button" onClick={() => setError(undefined)}>
+        Clear
+      </button>
+    </>
+  );
+}
+
+test("HandleField: Esc while an error keeps the input open leaves no focus jump for later", async () => {
+  const user = userEvent.setup();
+  render(<Errored />);
+  await user.click(screen.getByRole("textbox", { name: "Handle" }));
+  await user.keyboard("{Escape}");
+  // The error keeps the input open: nothing to focus yet.
+  expect(screen.getByRole("textbox", { name: "Handle" })).toBeInTheDocument();
+  const clear = screen.getByRole("button", { name: "Clear" });
+  await user.click(clear);
+  // The line comes back later: focus stays where the user put it, not on Change.
+  expect(screen.getByRole("button", { name: "Change" })).toBeInTheDocument();
+  expect(clear).toHaveFocus();
+});
+
 test("HandleField create mode is a plain input", () => {
   render(<HandleField mode="create" value="" onChange={() => {}} error="Handle taken." />);
   expect(screen.getByRole("textbox", { name: "Handle" })).toBeInTheDocument();

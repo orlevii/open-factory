@@ -159,6 +159,20 @@ test("Undo sends the old handle at the new version as its own write; the restart
   expect(notify).not.toHaveBeenCalled();
 });
 
+test("a successful Undo moves focus to the handle line's Change (the Undo button goes away)", async () => {
+  await open();
+  await rename("bob");
+  await userEvent.click(save());
+  const undo = await within(status()).findByRole("button", { name: "Undo rename to @bob" });
+  put = renameTo("ana", "v3");
+  await userEvent.click(undo);
+  await waitFor(() => expect(status()).not.toHaveTextContent("is now"));
+  const section = document.getElementById("identity") as HTMLElement;
+  await waitFor(() =>
+    expect(within(section).getByRole("button", { name: "Change" })).toHaveFocus(),
+  );
+});
+
 test("Undo's failure shows on the rename line", async () => {
   await open();
   await rename("bob");

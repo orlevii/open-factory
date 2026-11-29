@@ -37,25 +37,38 @@ const DIRTY_NOTE = "Saves the last saved version, not your unsaved changes.";
 const COUNTER_FROM = 160;
 const DESCRIPTION_MAX = 200;
 
-/** One secret the profile will carry: the env name that wins for the agent, and the kit it comes through, if any. */
-export type CarriedSecret = { name: string; viaKit?: string };
+/** The secrets the profile will carry from one source: the agent's own (no `viaKit`) or one kit's. Names sorted. */
+export type CarriedSecrets = { viaKit?: string; names: string[] };
+
+const byName = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
- * What saving carries that the user should consent to (DR13), from the agent's effective view: the winning env names
- * whose value is a secret. An overridden value, a missing key and the `default` kit's (every agent has them) are
- * skipped; a kit's is marked, because kits stay live references. Names only, never a value. Sorted by name.
+ * What saving carries that the user should consent to (DR13, D5), from the agent's effective view: the winning env
+ * names whose value is a secret, grouped by source, the agent's own first, then each kit's in layer order. An
+ * overridden value, a missing key and the `default` kit's (every agent has them) are skipped; a kit's group is named,
+ * because kits stay live references. Names only, never a value.
  */
-export function carriedSecrets(view: CapabilityView | null): CarriedSecret[] {
+export function carriedSecrets(view: CapabilityView | null): CarriedSecrets[] {
   if (!view) return [];
-  return view.env
-    .filter(
-      (e) => e.value.kind === "secret" && e.missing === undefined && e.source.kind !== "default",
-    )
-    .map(
-      (e): CarriedSecret =>
-        e.source.kind === "kit" ? { name: e.key, viaKit: e.source.name } : { name: e.key },
-    )
-    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const own: string[] = [];
+  const byKit = new Map<string, string[]>();
+  for (const e of view.env) {
+    if (e.value.kind !== "secret" || e.missing !== undefined || e.source.kind === "default")
+      continue;
+    if (e.source.kind === "kit") {
+      const names = byKit.get(e.source.name) ?? [];
+      names.push(e.key);
+      byKit.set(e.source.name, names);
+    } else own.push(e.key);
+  }
+  const kitOrder = view.kits.map((k) => k.name);
+  const kits = [...byKit.keys()].sort(
+    (a, b) => (kitOrder.indexOf(a) + 1 || Infinity) - (kitOrder.indexOf(b) + 1 || Infinity),
+  );
+  return [
+    ...(own.length > 0 ? [{ names: own.sort(byName) }] : []),
+    ...kits.map((viaKit) => ({ viaKit, names: (byKit.get(viaKit) ?? []).sort(byName) })),
+  ];
 }
 
 /** The kits the agent carries beyond `default`, in layer order; one that is missing carries nothing. */
@@ -325,14 +338,20 @@ function SaveAsProfileForm({
             {secrets.length > 0 && (
               <p className="[overflow-wrap:anywhere]">
                 Carries secrets:{" "}
-                {secrets.map((s, i) => (
-                  <span key={s.name}>
+                {secrets.map((g, i) => (
+                  <span key={g.viaKit ?? ""}>
                     {i > 0 && ", "}
-                    <span className="font-mono">{s.name}</span>
-                    {s.viaKit !== undefined && (
+                    {g.names.map((name, j) => (
+                      <span key={name}>
+                        {j > 0 && ", "}
+                        <span className="font-mono">{name}</span>
+                      </span>
+                    ))}
+                    {g.viaKit !== undefined && (
                       <span className="text-muted-foreground">
-                        {" via kit "}
-                        {s.viaKit}
+                        {" (via kit "}
+                        {g.viaKit}
+                        {")"}
                       </span>
                     )}
                   </span>

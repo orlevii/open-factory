@@ -196,10 +196,37 @@ test("the consent line lists a kit's secret by name with 'via kit', and the kits
   });
   const d = await openSheet();
   const secrets = within(d).getByText(/^Carries secrets:/);
-  expect(secrets).toHaveTextContent("Carries secrets: GH_TOKEN via kit github, OWN_KEY");
+  expect(secrets).toHaveTextContent("Carries secrets: OWN_KEY, GH_TOKEN (via kit github)");
   expect(within(secrets).getByText("GH_TOKEN")).toHaveClass("font-mono");
   expect(secrets).not.toHaveTextContent("DEFAULT_KEY");
   expect(within(d).getByText(/^Carries kits:/)).toHaveTextContent("Carries kits: github");
+});
+
+test("the consent line groups secrets by source: the agent's own first, then one parenthesis per kit, in kit order (D5)", async () => {
+  config = cfg({
+    capabilities: view({
+      kits: [
+        { name: "default", source: { kind: "default" } },
+        { name: "slack", source: viaKit("slack") },
+        { name: "github", source: viaKit("github") },
+      ],
+      env: [
+        { key: "NPM_PUBLISH_TOKEN", value: secret("n"), source: viaKit("github"), overridden: [] },
+        { key: "GH_TOKEN", value: secret("g"), source: viaKit("github"), overridden: [] },
+        { key: "SLACK_BOT_TOKEN", value: secret("s"), source: viaKit("slack"), overridden: [] },
+        { key: "OWN_B", value: secret("b"), source: own, overridden: [] },
+        { key: "OWN_A", value: secret("a"), source: own, overridden: [] },
+      ],
+    }),
+  });
+  const d = await openSheet();
+  const line = within(d).getByText(/^Carries secrets:/);
+  expect(line).toHaveTextContent(
+    "Carries secrets: OWN_A, OWN_B, SLACK_BOT_TOKEN (via kit slack), GH_TOKEN, NPM_PUBLISH_TOKEN (via kit github)",
+  );
+  for (const n of ["OWN_A", "SLACK_BOT_TOKEN", "NPM_PUBLISH_TOKEN"])
+    expect(within(line).getByText(n)).toHaveClass("font-mono");
+  expect(line.className).not.toMatch(/truncate|line-clamp/);
 });
 
 test("a secret overridden by a literal, or whose key is missing, is not in the consent line", async () => {

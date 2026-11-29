@@ -45,6 +45,14 @@ const noSpawner = (handle: string) =>
     `@${handle} is a spawned agent but has no spawner to take its credential and projects from.`,
     "config",
   );
+/**
+ * A spawned agent's spawner whose config can't be read. Its own error names its configuration, which the child's owner
+ * can't act on from the child: no fix.
+ */
+export const spawnerUnreadable = (spawner: AgentRecord, agent: AgentRecord) =>
+  new AgentStartError(
+    `The configuration of @${spawner.handle}, which spawned @${agent.handle}, can't be read, so @${agent.handle} can't start.`,
+  );
 const noCredential = () =>
   new AgentStartError("No credential: set a default credential in Settings → Factory.", "config");
 
@@ -93,7 +101,13 @@ export class ConfigResolver {
     let projects = yaml.projects;
     if (agent.kind === "ephemeral") {
       if (!spawner) throw noSpawner(agent.handle);
-      const s = await this.effective(spawner);
+      let s: Effective;
+      try {
+        s = await this.effective(spawner);
+      } catch (err) {
+        if (err instanceof AgentStartError) throw spawnerUnreadable(spawner, agent);
+        throw err;
+      }
       credential = s.config.credential;
       projects = s.config.projects;
       sources.credential = s.sources.credential;
@@ -101,7 +115,7 @@ export class ConfigResolver {
     if (!credential) throw noCredential();
     const { runtime: _runtime, ...filled } = values;
     const { projects: _own, ...rest } = yaml;
-    yaml = { ...rest, ...filled, credential, ...(projects ? { projects } : {}) };
+    yaml = { ...rest, ...filled, credential, projects };
     doc = {
       ...doc,
       yaml: {
@@ -111,7 +125,7 @@ export class ConfigResolver {
         image: values.image,
         warm_window_minutes: values.warmWindowMinutes,
         credential,
-        ...(projects ? { projects } : {}),
+        projects,
       },
     };
     return {

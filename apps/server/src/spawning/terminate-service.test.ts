@@ -30,14 +30,13 @@ const writeTemplate = (home: string, name: string, y: string) => {
   writeFileSync(path.join(d, "AGENTS.md"), `# ${name}\n`);
 };
 
-/** A spawner `lead` (granted project app, may spawn `dev`, which asks for app) and `pm`, which reports to lead. */
+/** A spawner `lead` (project app, may spawn `dev`, which asks for app) and `pm`, which reports to lead. */
 async function setup() {
   const driver = new FakeDriver();
   t = await makeTestApp({ harnessDriver: driver });
   const app = t;
-  const projectId = randomUUID();
   await app.db.insert(schema.projects).values({
-    id: projectId,
+    id: randomUUID(),
     name: "app",
     hostPath: mkdtempSync(path.join(tmpdir(), "of-app-")),
   });
@@ -48,11 +47,10 @@ async function setup() {
   );
   const lead = await app.seedAgent({
     handle: "lead",
-    config: { template: { can_spawn: ["dev"] } },
+    yaml: { may_spawn: ["dev"], projects: ["app"] },
   });
   // I2 §6.2: spawning follows the spawner's running process.
   await asRunning(app.app, lead);
-  await app.db.insert(schema.agentProjectGrants).values({ agentId: lead.id, projectId });
   const pm = await app.seedAgent({ handle: "pm" });
   await app.db.update(schema.agents).set({ reportsTo: lead.id }).where(eq(schema.agents.id, pm.id));
   return { t: app, driver, lead, pm };
@@ -80,11 +78,6 @@ const rowsTo = (app: T, agentId: string, kind: "peer_left" | "peer_joined" | "me
     .select()
     .from(schema.messages)
     .where(and(eq(schema.messages.toId, agentId), eq(schema.messages.kind, kind)));
-const grantsOf = (app: T, agentId: string) =>
-  app.db
-    .select()
-    .from(schema.agentProjectGrants)
-    .where(eq(schema.agentProjectGrants.agentId, agentId));
 /**
  * Holds the termination's transaction open right after its `terminateRows` (locks taken, rows written, not committed):
  * `entered` resolves then, and `release()` lets it commit. `during` runs inside that window first.
@@ -122,17 +115,15 @@ async function lockWaiter(app: T, like = "for no key update") {
 const stateOf = async (app: T, id: string) =>
   (await app.db.select().from(schema.messages).where(eq(schema.messages.id, id)))[0]?.state;
 
-test("terminate: one transaction (row, grants, peer rows), the stop job, and nothing forwarded after", async () => {
+test("terminate: one transaction (row, peer rows), the stop job, and nothing forwarded after", async () => {
   const { t, driver, lead, pm } = await setup();
   const child = await spawnIdle(t, driver, lead, "x1");
-  expect(await grantsOf(t, child.id)).toHaveLength(1);
 
   const or = await seedTestUser(t.db, "or");
   expect(await t.app.terminator.terminate(child.id, or)).toEqual({ status: "terminated" });
   const row = await t.app.store.agentById(child.id);
   expect(row).toMatchObject({ terminatedBy: or.id, attempting: false });
   expect(row?.terminatedAt).toBeInstanceOf(Date);
-  expect(await grantsOf(t, child.id)).toEqual([]);
   expect(child.rt.isTerminated()).toBe(true);
   expect(t.app.runtimes.statusOf({ id: child.id, status: "hibernated" })).toBe("terminated");
 
@@ -162,10 +153,7 @@ test("terminate: one transaction (row, grants, peer rows), the stop job, and not
 
 test("terminate_agent: only your own spawned agents; idempotent; persistent agents refuse", async () => {
   const { t, driver, lead, pm } = await setup();
-  const other = await t.seedAgent({
-    handle: "other",
-    config: { template: { can_spawn: ["dev"] } },
-  });
+  const other = await t.seedAgent({ handle: "other", yaml: { may_spawn: ["dev"] } });
   const child = await spawnIdle(t, driver, lead, "x2");
   const notYours = (handle: string) => ({
     ok: false,

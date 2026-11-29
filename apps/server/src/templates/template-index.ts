@@ -194,19 +194,25 @@ export class TemplateIndex {
 
   /**
    * What `spawn_agent` tells a spawner about each template it may spawn, in `names` order: a DB read of the indexed
-   * config only. A template that is missing or doesn't parse has no description and no skills.
+   * config only. A template that is missing or invalid is left out: it can't be spawned.
    */
   async spawnable(
     names: string[],
   ): Promise<{ name: string; description: string; skills: string[] }[]> {
+    if (!names.length) return [];
     const rows = await this.db
-      .select({ name: schema.templates.name, config: schema.templates.config })
+      .select({
+        name: schema.templates.name,
+        config: schema.templates.config,
+        valid: schema.templates.valid,
+      })
       .from(schema.templates)
       .where(inArray(schema.templates.name, names));
-    const configs = new Map(rows.map((r) => [r.name, r.config]));
-    return names.map((name) => {
+    const configs = new Map<string, NonNullable<(typeof rows)[number]["config"]>>();
+    for (const r of rows) if (r.valid && r.config) configs.set(r.name, r.config);
+    return names.flatMap((name) => {
       const c = configs.get(name);
-      return { name, description: c?.description ?? "", skills: c?.skills ?? [] };
+      return c ? [{ name, description: c.description, skills: c.skills }] : [];
     });
   }
 

@@ -1,8 +1,12 @@
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
+import { parse } from "yaml";
 import { FakeDriver } from "../../agents/testing/fake-driver.ts";
 import type { Actor } from "../../tasks/permission.ts";
-import { agentRowOf, makeTestApp, signUp } from "../../test/helpers.ts";
+import { agentRowOf, makeTestApp, signUp, TEST_TEMPLATE_YAML } from "../../test/helpers.ts";
 import { asRunning } from "../../test/running.ts";
+import { agentConfigDir } from "../../workspace/paths.ts";
 import { callTool, mcpCall } from "../testing/mcp-client.ts";
 
 let h: Awaited<ReturnType<typeof makeTestApp>>;
@@ -46,9 +50,18 @@ const names = async (who: string) =>
 test("a spawner lists the spawn tools only while its process runs with them", async () => {
   const base = await names("qa"); // the full base list is asserted in app.test.ts
   // I2 §6.2: the spawn tools follow the config the running process started with.
-  await h.sql`update agents set config = '{"template":{"can_spawn":["test"]}}'::jsonb where id = (select id from principals where handle = 'lead')`;
+  const tpl = path.join(h.factoryHome, "templates", "test");
+  mkdirSync(tpl, { recursive: true });
+  writeFileSync(path.join(tpl, "template.yaml"), TEST_TEMPLATE_YAML);
+  writeFileSync(path.join(tpl, "AGENTS.md"), "# Test\n");
+  await h.app.templates.scan();
   const lead = await agentRowOf(h.app, "lead");
   if (!lead) throw new Error("no lead");
+  const file = path.join(agentConfigDir(h.factoryHome, lead.ref), "agent.yaml");
+  writeFileSync(
+    file,
+    JSON.stringify({ ...parse(readFileSync(file, "utf8")), may_spawn: ["test"] }),
+  );
   expect(await names("lead")).toEqual(base);
   await asRunning(h.app, lead);
   expect(await names("lead")).toEqual([...base, "spawn_agent", "terminate_agent"].sort());

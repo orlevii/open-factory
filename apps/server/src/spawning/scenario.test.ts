@@ -1,6 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@open-factory/db";
@@ -10,6 +17,7 @@ import { ev, FakeDriver, type FakeProcess } from "../agents/testing/fake-driver.
 import { callTool } from "../mcp/testing/mcp-client.ts";
 import { agentRefOf, agentRowOf, makeTestApp, runtimeOf } from "../test/helpers.ts";
 import { seedTestUser } from "../test/principals.ts";
+import { agentConfigDir } from "../workspace/paths.ts";
 
 let t: Awaited<ReturnType<typeof makeTestApp>> | undefined;
 afterEach(async () => {
@@ -54,12 +62,9 @@ test("S7 scenario: a lead spawns a pair, they collaborate, it terminates them an
   git(repo, "commit", "-q", "-m", "init");
   await h.app.projects.create({ name: "app", hostPath: repo });
 
-  writeTemplate(
-    h.factoryHome,
-    "lead",
-    "can_spawn:\n  - tech-lead\n  - proxy-reviewer\n  - developer\n",
-  );
-  for (const n of ["tech-lead", "proxy-reviewer", "developer"]) writeTemplate(h.factoryHome, n);
+  for (const n of ["lead", "tech-lead", "proxy-reviewer", "developer"])
+    writeTemplate(h.factoryHome, n);
+  await h.app.templates.scan();
   const credentialId = randomUUID();
   await h.db.insert(schema.credentials).values({
     id: credentialId,
@@ -75,6 +80,7 @@ test("S7 scenario: a lead spawns a pair, they collaborate, it terminates them an
       description: "",
       reportsTo: "or",
       credential: "scn-cred",
+      maySpawn: ["tech-lead", "proxy-reviewer", "developer"],
     },
     { kind: "human", ref: "k7x2m9qd", handle: "or" },
   );
@@ -210,7 +216,10 @@ test("S7 scenario: a lead spawns a pair, they collaborate, it terminates them an
     });
     const row = await agentRowOf(h.app, handle);
     expect(row?.terminatedAt).toBeInstanceOf(Date);
-    expect(row?.runtime).toBe("local"); // no container to remove
+    // Local: no container to remove.
+    expect(
+      readFileSync(path.join(agentConfigDir(h.factoryHome, row?.ref ?? ""), "agent.yaml"), "utf8"),
+    ).toContain("runtime: local");
     await settle(handle);
     expect(procOf(handle).stopped).toBe(true);
   }

@@ -535,9 +535,7 @@ test("a refusal that became true fails the start closed with the refusal sentenc
   try {
     await expect(prepareStart(child, { agentToken: "tok" })).rejects.toMatchObject({
       name: "AgentStartError",
-      message: expect.stringMatching(
-        /runs locally, outside the sandbox you run in, so you can't spawn it\.$/,
-      ),
+      message: `@${child.handle} runs locally, outside the sandbox you run in, so you can't spawn it.`,
       fix: undefined,
     });
     expect(prepare).not.toHaveBeenCalled();
@@ -550,9 +548,7 @@ test("a bypass child of an auto spawner is refused at start", async () => {
   // permission_mode: bypass needs runtime: docker.
   const child = await seedChild("runtime: docker\npermission_mode: bypass\n");
   await expect(prepareStart(child, { agentToken: "tok" })).rejects.toMatchObject({
-    message: expect.stringMatching(
-      /runs without permission checks, which you don't have, so you can't spawn it\.$/,
-    ),
+    message: `@${child.handle} runs without permission checks, which you don't have, so you can't spawn it.`,
     fix: undefined,
   });
 });
@@ -602,11 +598,12 @@ test.each([
   writeConfig(agent, file, text);
   const prepare = vi.spyOn(workspace, "prepare");
   try {
-    // TODO(Task 13): the old intent was the generic "…which spawned @child, can't be read" sentence with no fix; today
-    // the resolver throws the spawner's own invalid-config copy (fix "config") before deriveInheritance can wrap it.
-    await expect(prepareStart(child, { agentToken: "tok" })).rejects.toBeInstanceOf(
-      AgentStartError,
-    );
+    // The spawner's own error names its configuration, which the child's owner can't act on from here: no fix.
+    await expect(prepareStart(child, { agentToken: "tok" })).rejects.toMatchObject({
+      name: "AgentStartError",
+      message: `The configuration of @${agent.handle}, which spawned @${child.handle}, can't be read, so @${child.handle} can't start.`,
+      fix: undefined,
+    });
     expect(prepare).not.toHaveBeenCalled();
   } finally {
     prepare.mockRestore();
@@ -696,6 +693,23 @@ test("a spawner that dropped a secret and a deny rule since it started: the chil
   expect(spec.env.GH_TOKEN).toBeUndefined();
   expect(spec.env.NPM_TOKEN).toBeUndefined();
   expect(settingsOf(child).permissions.deny).toContain("Bash(rm:*)");
+});
+
+test("the stricter runtime of started and current counts: a spawner started in Docker, hand-flipped to local, still refuses a local child", async () => {
+  const spawner = await seedAgent({ yaml: "runtime: docker\n" });
+  const child = await seedAgent({
+    yaml: "runtime: local\n",
+    kind: "ephemeral",
+    reportsTo: spawner.id,
+  });
+  loaded.set(spawner.id, await resolver.effective(spawner)); // its process runs in Docker
+  writeConfig(spawner, "agent.yaml", "runtime: local\n");
+  await expect(prepareStart(child, { agentToken: "tok" })).rejects.toMatchObject({
+    message: `@${child.handle} runs locally, outside the sandbox you run in, so you can't spawn it.`,
+    fix: undefined,
+  });
+  loaded.clear(); // not loaded: its current local runtime alone counts
+  await expect(prepareStart(child, { agentToken: "tok" })).resolves.toBeDefined();
 });
 
 test("the stricter permission mode of started and current counts: a spawner that was auto at start still refuses a bypass child", async () => {

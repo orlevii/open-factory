@@ -408,8 +408,11 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   });
   const configs = new ConfigService({
     db: deps.db,
-    templates,
+    store: configStore,
+    resolver,
+    lock,
     policy,
+    runtimes,
     configChanges,
   });
   app.decorate("configs", configs);
@@ -495,6 +498,8 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     store,
     templates,
     workspace,
+    configs: configStore,
+    defaultRuntime: () => settings.get().defaultRuntime,
     router,
     runtimes,
     resolver,
@@ -766,8 +771,9 @@ async function listenForAgents(
       // I2 §6.2: the spawn tools describe the running process, so they follow the config it started with.
       const started = d.runtimes.startedOf(caller.id)?.config;
       const spawns = !!started && maySpawn(caller, started);
-      // The enum is what the process started with; the descriptions and skills are the templates' current ones.
-      const spawnable = spawns ? await d.templates.spawnable(started.canSpawn) : [];
+      // The enum is what the process started with, less the templates that are missing or invalid now; the
+      // descriptions and skills are the templates' current ones. With none left, only terminate_agent stays.
+      const spawnable = spawns ? await d.templates.spawnable(started.maySpawn) : [];
       return [
         sendMessageTool(d.router),
         sendCommandTool({
@@ -815,10 +821,14 @@ async function listenForAgents(
           : []),
         ...(spawns
           ? [
-              spawnAgentTool({
-                spawn: d.spawner,
-                templates: spawnable as [SpawnableTemplate, ...SpawnableTemplate[]],
-              }),
+              ...(spawnable.length
+                ? [
+                    spawnAgentTool({
+                      spawn: d.spawner,
+                      templates: spawnable as [SpawnableTemplate, ...SpawnableTemplate[]],
+                    }),
+                  ]
+                : []),
               terminateAgentTool({ terminate: d.terminator }),
             ]
           : []),

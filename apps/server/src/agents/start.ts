@@ -16,14 +16,14 @@ import { mentionLookupFor } from "../principals/principal-text.ts";
 import type { ContainerManager } from "../runtime/docker/containers.ts";
 import { dockerStartError, dockerUnreachable } from "../runtime/docker/errors.ts";
 import { MAX_AGENT_SCHEDULES, MIN_AGENT_GAP_MINUTES } from "../scheduling/limits.ts";
-import { type DenyRules, type Inherited, inheritFrom, readDenyRules } from "../spawning/inherit.ts";
+import { type Inherited, inheritFrom, readDenyRules, spawnerHolds } from "../spawning/inherit.ts";
 import { maySpawn } from "../spawning/may-spawn.ts";
 import type { ManagerRef, Mentioned } from "../workspace/claude-md.ts";
 import { WorkspaceError } from "../workspace/links.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
 import type { MountCheckContext } from "../workspace/mounts.ts";
 import type { Workspace } from "../workspace/workspace.ts";
-import type { ConfigResolver, Effective } from "./config-resolver.ts";
+import { type ConfigResolver, type Effective, spawnerUnreadable } from "./config-resolver.ts";
 import { AgentArchivedError, AgentStartError } from "./errors.ts";
 import { buildAgentEnv, buildRuntimeSpec } from "./runtime-spec.ts";
 
@@ -77,43 +77,8 @@ async function assertCliBundle(file: string): Promise<void> {
 
 type Granted = Extract<Inherited, { ok: true }>;
 
-/** The stricter of two permission modes: `auto` checks, `bypass` doesn't. */
-const stricterMode = (a: "auto" | "bypass", b: "auto" | "bypass") =>
-  a === "auto" || b === "auto" ? "auto" : "bypass";
-
-const both = (a: string[], b: string[]) => a.filter((x) => b.includes(x));
-const either = (a: string[], b: string[]) => [...new Set([...a, ...b])];
-
-/**
- * I2 §6.2: what a spawner passes on, the stricter of what its running process started with and its current effective
- * config: the stricter permission mode, secrets intersected, deny rules unioned. With no running process (`started`
- * undefined) it is the current config alone. A child never holds more than either.
- */
-export function spawnerHolds(
-  current: Effective,
-  started: Effective | undefined,
-): { permissionMode: "auto" | "bypass"; secrets: string[]; deny: DenyRules } {
-  const currentDeny = readDenyRules(current.doc.settings);
-  if (!started)
-    return {
-      permissionMode: current.config.permissionMode,
-      secrets: current.config.secrets,
-      deny: currentDeny,
-    };
-  const startedDeny = readDenyRules(started.doc.settings);
-  return {
-    permissionMode: stricterMode(current.config.permissionMode, started.config.permissionMode),
-    secrets: both(current.config.secrets, started.config.secrets),
-    deny: {
-      permissionsDeny: either(currentDeny.permissionsDeny, startedDeny.permissionsDeny),
-      softDeny: either(currentDeny.softDeny, startedDeny.softDeny),
-      hardDeny: either(currentDeny.hardDeny, startedDeny.hardDeny),
-    },
-  };
-}
-
 /** The projects with these names (an agent's `projects:`), sorted by name; a deleted one is skipped. */
-async function projectsNamed(db: Db, names: string[]) {
+export async function projectsNamed(db: Pick<Db, "select">, names: string[]) {
   if (!names.length) return [];
   return db
     .select({
@@ -184,23 +149,18 @@ export async function deriveInheritance(
   try {
     current = await d.resolver.effective(spawner);
   } catch (err) {
-    // The spawner's own errors name its configuration, which the child's owner can't act on from here.
-    if (err instanceof AgentStartError)
-      throw new AgentStartError(
-        `The configuration of @${spawner.handle}, which spawned ${child}, can't be read, so ${child} can't start.`,
-      );
+    if (err instanceof AgentStartError) throw spawnerUnreadable(spawner, agent);
     throw err;
   }
   const inherited = inheritFrom(
     {
-      runtime: current.config.runtime,
-      credentialId: (await credentialNamed(d.db, current.config.credential)).id,
       grants: await projectsNamed(d.db, current.config.projects),
       ...spawnerHolds(current, d.loaded(spawner.id)),
     },
     effective.config,
     readDenyRules(effective.doc.settings),
     { localRuntimeAllowed: d.config.allowLocalRuntime },
+    child,
   );
   // A refusal is the spawn-time sentence; no fix, since configuring a spawned agent can't lift it.
   if (!inherited.ok) throw new AgentStartError(inherited.refusal);

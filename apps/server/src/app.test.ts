@@ -105,15 +105,22 @@ test("tools per caller: spawner sees two more with the enum, others the messagin
   const driver = new FakeDriver();
   const t = await makeTestApp({ harnessDriver: driver });
   try {
-    await t.seedAgent({
-      handle: "lead",
-      config: { template: { can_spawn: ["tech-lead", "developer"] } },
-    });
+    for (const [name, display] of [
+      ["tech-lead", "Tech Lead"],
+      ["developer", "Developer"],
+    ]) {
+      const dir = path.join(t.factoryHome, "templates", name as string);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        path.join(dir, "template.yaml"),
+        `name: ${name}\ndisplay_name: ${display}\nruntime: local\n`,
+      );
+      writeFileSync(path.join(dir, "AGENTS.md"), `# ${display}\n`);
+    }
+    await t.app.templates.scan();
+    await t.seedAgent({ handle: "lead", yaml: { may_spawn: ["tech-lead", "developer"] } });
     await t.seedAgent({ handle: "solo" });
-    await t.seedAgent({
-      handle: "second",
-      config: { template: { can_spawn: ["developer"] } },
-    });
+    await t.seedAgent({ handle: "second", yaml: { may_spawn: ["developer"] } });
     const url = `http://127.0.0.1:${t.app.agentListener.port}`;
     const names = async (handle: string) => {
       const { token } = await startIdle(t, driver, handle);
@@ -134,14 +141,7 @@ test("tools per caller: spawner sees two more with the enum, others the messagin
     expect((await names("second")).map((x) => x.name).sort()).toEqual(
       [...PERSISTENT_TOOLS, "spawn_agent", "terminate_agent"].sort(),
     );
-    // A spawned agent never spawns (depth one), even when its template has can_spawn.
-    const tplDir = path.join(t.factoryHome, "templates", "developer");
-    mkdirSync(tplDir, { recursive: true });
-    writeFileSync(
-      path.join(tplDir, "template.yaml"),
-      "name: developer\ndisplay_name: Developer\nruntime: local\ncan_spawn:\n  - developer\n",
-    );
-    writeFileSync(path.join(tplDir, "AGENTS.md"), "# Developer\n");
+    // A spawned agent never spawns (depth one).
     const leadRow = await agentRowOf(t.app, "lead");
     const spawned = await t.app.spawner.spawn(
       leadRow?.id ?? "",
@@ -163,7 +163,7 @@ test("tools per caller: spawner sees two more with the enum, others the messagin
   }
 });
 
-test("a spawner's spawn_agent description lists exactly its allowed templates, and one missing or unreadable shows (no description)", async () => {
+test("a spawner's spawn_agent lists exactly its allowed templates that exist and are valid; with none left it has only terminate_agent", async () => {
   const driver = new FakeDriver();
   const t = await makeTestApp({ harnessDriver: driver });
   try {
@@ -181,32 +181,43 @@ test("a spawner's spawn_agent description lists exactly its allowed templates, a
       "reviewer",
       "name: reviewer\ndisplay_name: Reviewer\nruntime: local\ndescription: Reviews PRs.\n",
     );
+    // The designer's skills are installed host skills: a template naming a missing one is invalid.
+    for (const name of ["frontend-design", "impeccable"]) {
+      const skill = path.join(t.hostSkillsDir, name);
+      mkdirSync(skill, { recursive: true });
+      writeFileSync(path.join(skill, "SKILL.md"), `---\nname: ${name}\ndescription: x\n---\n`);
+    }
     template("broken", "name: broken\ndisplay_name: [unclosed\n");
     // Not in anyone's allowlist: it must not appear.
     template("other", "name: other\ndisplay_name: Other\nruntime: local\ndescription: Secret.\n");
     await t.app.templates.scan();
     await t.seedAgent({
       handle: "lead",
-      config: { template: { can_spawn: ["reviewer", "designer", "broken", "ghost"] } },
+      yaml: { may_spawn: ["reviewer", "designer", "broken", "ghost"] },
     });
-    const { token } = await startIdle(t, driver, "lead");
-    const r = await mcpCall(
-      `http://127.0.0.1:${t.app.agentListener.port}`,
-      token,
-      "tools/list",
-      {},
-    );
-    const spawn = (r.json.result.tools as { name: string; description: string }[]).find(
-      (x) => x.name === "spawn_agent",
-    );
+    await t.seedAgent({ handle: "stale", yaml: { may_spawn: ["broken", "ghost"] } });
+    const url = `http://127.0.0.1:${t.app.agentListener.port}`;
+    const tools = async (handle: string) => {
+      const { token } = await startIdle(t, driver, handle);
+      const r = await mcpCall(url, token, "tools/list", {});
+      return r.json.result.tools as {
+        name: string;
+        description: string;
+        inputSchema: { properties: Record<string, { enum?: string[] }> };
+      }[];
+    };
+    const spawn = (await tools("lead")).find((x) => x.name === "spawn_agent");
+    expect(spawn?.inputSchema.properties.template?.enum).toEqual(["reviewer", "designer"]);
     expect(spawn?.description.split("\n\nYour templates:\n")[1]).toBe(
       [
         "- reviewer: Reviews PRs.",
         "- designer: Designs UI flows and reviews visual changes. Skills: frontend-design, impeccable",
-        "- broken: (no description)",
-        "- ghost: (no description)",
       ].join("\n"),
     );
+    // Nothing it may spawn exists: no spawn_agent, but it can still end children it has.
+    const names = (await tools("stale")).map((x) => x.name);
+    expect(names).not.toContain("spawn_agent");
+    expect(names).toContain("terminate_agent");
   } finally {
     await t.close();
   }

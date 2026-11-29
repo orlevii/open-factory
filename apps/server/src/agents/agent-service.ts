@@ -1,5 +1,3 @@
-import { lstat, readFile } from "node:fs/promises";
-import path from "node:path";
 import { type AgentRow, type Db, schema } from "@open-factory/db";
 import {
   type Actor,
@@ -21,7 +19,6 @@ import {
 } from "@open-factory/shared";
 import { agentMentionOf, unknownRefError } from "@open-factory/shared/mentions";
 import { and, count, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
-import { parseDocument } from "yaml";
 import { ApiError, FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
 import { liveAgent } from "../messaging/neighborhood.ts";
@@ -41,7 +38,6 @@ import {
 } from "../principals/principal-store.ts";
 import { resolveField } from "../principals/principal-text.ts";
 import { WORKSPACE_GRACE_MS } from "../spawning/lifecycle.ts";
-import { readAvatar } from "../templates/avatar.ts";
 import type { TemplateIndex } from "../templates/template-index.ts";
 import { WorkspaceError } from "../workspace/links.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
@@ -56,6 +52,7 @@ import type { Exec, Tx } from "./event-store.ts";
 import type { PolicyInputs } from "./policy-inputs.ts";
 import type { RunDefaults } from "./run-settings.ts";
 import type { AgentRuntimes } from "./runtimes.ts";
+import { agentYamlText, copyFiles, readTemplateCopy } from "./template-copy.ts";
 
 /** What `planUpdate` validated: `write` runs in the caller's transaction (which holds the row lock), `after` once it commits. */
 export type UpdatePlan = {
@@ -94,9 +91,6 @@ const handleTaken = () => new FieldError("handle", FIELD_MSG.handleTaken, "handl
 
 /** Spec §7.1: create found no credential to pick, inherit or fall back to (exact copy). */
 export const NO_CREDENTIAL = "Set a default credential in Settings → Factory, or pick one.";
-
-/** The template.yaml keys an agent.yaml doesn't take: identity is the database's, bundled skills are always on. */
-const NOT_COPIED = ["name", "display_name", "description", "local_skills"];
 
 const unique = (xs: string[]) => [...new Set(xs)];
 
@@ -590,33 +584,6 @@ export class AgentService {
     return this.d.lock.run(`create:${b.handle}`, () => this.createLocked(b, actor, warnings));
   }
 
-  /** A template file's text, or null when absent; a link (or anything not a regular file) refuses the create. */
-  private async templateFile(dir: string, file: string, template: string): Promise<string | null> {
-    const abs = path.join(dir, file);
-    const st = await lstat(abs).catch(() => null);
-    if (!st) return null;
-    if (!st.isFile())
-      throw new ApiError(409, "template_invalid", `Template ${template} has a link at ${file}.`);
-    return readFile(abs, "utf8");
-  }
-
-  /**
-   * Spec §8.1: the template is copied into the new agent's `config/`. agent.yaml is template.yaml minus the identity
-   * keys (comments kept), plus the runtime resolved now, and the body's projects, credential and may_spawn.
-   */
-  private agentYamlText(
-    templateYaml: string,
-    set: { runtime: string; projects?: string[]; credential?: string; maySpawn?: string[] },
-  ): string {
-    const doc = parseDocument(templateYaml);
-    for (const key of NOT_COPIED) doc.delete(key);
-    doc.set("runtime", set.runtime);
-    if (set.projects) doc.set("projects", unique(set.projects));
-    if (set.credential) doc.set("credential", set.credential);
-    if (set.maySpawn) doc.set("may_spawn", unique(set.maySpawn));
-    return doc.toString({ lineWidth: 0 });
-  }
-
   private async createLocked(
     b: CreateAgentBody,
     actor: Actor,
@@ -651,23 +618,18 @@ export class AgentService {
     const credential = await this.createCredential(b.credential);
     const manager = await this.resolveManager(b.reportsTo);
 
-    const read = (f: string) => this.templateFile(tpl.dir, f, b.template);
-    const templateYaml = (await read("template.yaml")) ?? "";
-    const persona = await read("AGENTS.md");
-    const settings = await read("settings.json");
-    const mcp = await read("mcp.json");
-    const yaml = this.agentYamlText(templateYaml, {
-      runtime,
-      ...(b.projects ? { projects: b.projects } : {}),
-      ...(credential ? { credential } : {}),
-      ...(b.maySpawn ? { maySpawn: b.maySpawn } : {}),
-    });
-    const files: Record<AgentConfigFile, string | null> = {
-      "agent.yaml": yaml,
-      "AGENTS.md": persona,
-      "settings.json": settings,
-      "mcp.json": mcp,
-    };
+    // Spec §8.1: the template is copied into the new agent's `config/`, plus the body's projects, credential, may_spawn.
+    const copy = await readTemplateCopy(tpl, b.template, this.d.templates.dir);
+    const { templateYaml, persona } = copy;
+    const files = copyFiles(
+      copy,
+      agentYamlText(templateYaml, {
+        runtime,
+        ...(b.projects ? { projects: b.projects } : {}),
+        ...(credential ? { credential } : {}),
+        ...(b.maySpawn ? { maySpawn: b.maySpawn } : {}),
+      }),
+    );
     const contents = (f: Record<AgentConfigFile, string | null>) =>
       Object.fromEntries(Object.entries(f).map(([k, content]) => [k, { content }])) as Record<
         AgentConfigFile,
@@ -692,7 +654,7 @@ export class AgentService {
       const baseline = configs.parse(
         contents({
           ...files,
-          "agent.yaml": this.agentYamlText(templateYaml, { runtime }),
+          "agent.yaml": agentYamlText(templateYaml, { runtime }),
         }),
       );
       if ("issues" in baseline) throw configInvalid(baseline.issues);
@@ -711,12 +673,6 @@ export class AgentService {
       );
     }
     if (issues.length) throw configInvalid(issues);
-    const skillsFrom =
-      tpl.config.localSkills && (await lstat(path.join(tpl.dir, "skills")).catch(() => null))
-        ? path.join(tpl.dir, "skills")
-        : undefined;
-    const avatar = (await readAvatar(tpl.dir, this.d.templates.dir))?.body;
-
     const prep: SeedCheck = {
       handle: b.handle,
       displayName: b.displayName,
@@ -752,7 +708,7 @@ export class AgentService {
           const written = Object.fromEntries(
             Object.entries(files).filter(([, c]) => c !== null),
           ) as Partial<Record<AgentConfigFile, string>>;
-          await configs.create(principal.ref, written, skillsFrom, avatar);
+          await configs.create(principal.ref, written, copy.skillsFrom, copy.avatar);
           made.config = true;
           await workspace.seedWorkspace(principal.ref, tpl, prep);
         });

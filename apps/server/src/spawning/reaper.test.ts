@@ -57,10 +57,7 @@ async function setup() {
   t = await makeTestApp({ harnessDriver: driver });
   const app = t;
   writeTemplate(app.factoryHome, "dev", "name: dev\ndisplay_name: Dev\nruntime: local\n");
-  const lead = await app.seedAgent({
-    handle: "lead",
-    config: { template: { can_spawn: ["dev"] } },
-  });
+  const lead = await app.seedAgent({ handle: "lead", yaml: { may_spawn: ["dev"] } });
   // I2 §6.2: spawning follows the spawner's running process.
   await asRunning(app.app, lead);
   const { user } = await app.signUpUser();
@@ -216,12 +213,10 @@ const neverReaped: [string, (s: S) => Promise<Child>][] = [
     "on a paused credential",
     async (s) => {
       const c = await s.spawnHibernated("pc");
-      // Paused past the reaper's (moved) clock: a pause can outlast the TTL.
-      await s.t.app.store.pauseCredential(
-        c.rt.agent.credentialId ?? "",
-        new Date(now + 4 * day),
-        true,
-      );
+      // Paused past the reaper's (moved) clock: a pause can outlast the TTL. The credential it started on (its spawner's).
+      const credential = (await s.t.app.store.agentById(c.id))?.startedCredentialId;
+      if (!credential) throw new Error("the child never started");
+      await s.t.app.store.pauseCredential(credential, new Date(now + 4 * day), true);
       return c;
     },
   ],

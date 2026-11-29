@@ -214,12 +214,11 @@ export function NewProfileForm({
           if (draftGeneration() === generation) onLateError?.(message);
           return;
         }
+        // Any code's `fields` mark their fields; a taken folder (409 folder_exists) uses the short constant (spec §8).
         const fields: Record<string, string> =
-          err instanceof ApiError && err.code === "profile_exists"
-            ? { name: FORM_MSG.nameTaken }
-            : err instanceof ApiError && err.code === "validation_error"
-              ? ((err.body.fields ?? {}) as Record<string, string>)
-              : {};
+          err instanceof ApiError ? { ...((err.body.fields ?? {}) as Record<string, string>) } : {};
+        if (err instanceof ApiError && err.code === "folder_exists" && fields.name)
+          fields.name = FORM_MSG.nameTaken;
         // Name exists at the commit that focuses it, and the form is enabled in that same commit.
         if (fields.name) reveal();
         setPending(false);

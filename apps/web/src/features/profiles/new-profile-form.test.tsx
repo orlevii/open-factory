@@ -245,12 +245,18 @@ test("a missing display name is an error on submit and sends nothing, the folder
   expect(api.calls.some((c) => c.method === "POST")).toBe(false);
 });
 
-test("server profile_exists opens the folder name with the error", async () => {
+test("server folder_exists opens the folder name with the error", async () => {
   mockApi({
     "GET /api/profiles": list(),
     "POST /api/profiles": () =>
       json(
-        { error: { code: "profile_exists", message: "A profile named lead already exists." } },
+        {
+          error: {
+            code: "folder_exists",
+            message: "A profile named lead already exists.",
+            fields: { name: "A profile named lead already exists." },
+          },
+        },
         409,
       ),
   });
@@ -343,7 +349,11 @@ test("a display name with no usable letters opens Name with the length rule", as
 test("an error that reveals Name keeps the revealed name in the draft", async () => {
   mockApi({
     "GET /api/profiles": list(),
-    "POST /api/profiles": () => json({ error: { code: "profile_exists", message: "Taken." } }, 409),
+    "POST /api/profiles": () =>
+      json(
+        { error: { code: "folder_exists", message: "Taken.", fields: { name: "Taken." } } },
+        409,
+      ),
   });
   const first = mount();
   let d = await dialog();

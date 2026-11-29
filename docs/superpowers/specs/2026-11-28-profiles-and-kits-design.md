@@ -143,7 +143,7 @@ Reset step for the PR that lands this: drop the database and delete `FACTORY_HOM
 
 - **Shape.** A secret has a display name ("Personal GitHub token"), a key (`personal-github-token`) and a write-only value. The Secrets page lists display name, key, updated and used by (kits, profiles and agents, by name).
 - **Assignment.** Kits, profiles and agents assign secrets as `secrets: { ENV_NAME: key }`. The env name is always explicit and never derived from the key.
-- **Validation at every write** (UI, REST, org tools): each env name passes the env-name rules (§7.4), and each key must name an existing secret ("No secret with key x.").
+- **Validation at every write** (UI, REST, org tools): each env name passes the env-name rules (§7.4), and each key must name an existing secret ("No such secret.", shown at the entry's path). Validation messages are constants and never echo a key or an env name, because a pasted token could stand in either place (I2 §7.2 rule).
 - **Keys are permanent** (Or, §18a). The display name is freely editable and changes nothing an agent sees. A typo in a key is fixed by creating a new secret, reassigning it where it's used, and deleting the old one. There's no reference-rewrite mechanism anywhere in this initiative.
 - **Rotate** (new value): restart every live agent whose effective env includes the key, as today.
 - **Delete**: allowed even while in use (revoking a leaked value must be possible). The confirm lists the users, they restart, and their next start fails closed with "Secret x isn't set. Add it in Settings → Secrets." until it's fixed. References in files stay, and Configure marks them missing.
@@ -185,7 +185,7 @@ The layers, in order, are `kits/default`, then each kit in the agent's `kits:` l
 | Projects | project name | a grant (the union, since the key is the value) |
 
 - **Collision** = a key defined by more than one layer. The winner is the last layer, and every loser is recorded. Collisions are legal and shown (§13.3), never refused. This holds across sources: a later kit's literal `GH_TOKEN` overrides an earlier kit's secret `GH_TOKEN`, and a later bundled `gh` overrides an earlier Library `gh`, and the reverse.
-- **Inside one layer** a key may be defined once. The same env name under both `env:` and `secrets:` is an error ("GH_TOKEN is both env and a secret here: pick one."). So is the same skill both listed and bundled ("gh is bundled here and listed from the Library: pick one.").
+- **Inside one layer** a key may be defined once. The same env name under both `env:` and `secrets:` is an error. So is the same skill both listed and bundled. The message is the constant "Already set here: pick one." at the entry's path, never echoing the name.
 - No removal or masking. To not have something, don't carry the kit, or split it. The `default` kit's entries can be overridden, never removed.
 - `kits:` may not name `default` (it's implicit) or the same kit twice. A kit that doesn't exist is an error at write and fails the start.
 - The result is an **effective config with sources**: for each key, the value, the source layer and the overridden layers. One function, `resolveCapabilities(layers)`, owns the rule. Configure, `get_agent`, the start and `spawn_agent`'s listing all read it.

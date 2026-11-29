@@ -1,4 +1,4 @@
-import type { profileSummarySchema } from "@open-factory/shared";
+import { isStrictEnvDisplayName, type profileSummarySchema } from "@open-factory/shared";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import type { z } from "zod";
@@ -112,6 +112,21 @@ function SpawnPicker({
       ),
     [valid],
   );
+  // One consent line per allowed profile that has secrets; only strict env names are echoed.
+  const notes = picked.flatMap((name) => {
+    const names = (valid.get(name)?.secretEnvNames ?? NONE).filter(isStrictEnvDisplayName);
+    return names.length > 0 ? [{ name, names }] : [];
+  });
+  const footer =
+    notes.length > 0 ? (
+      <div className="border-t border-border px-3 py-2 text-xs text-muted-foreground">
+        {notes.map((n) => (
+          <p key={n.name}>
+            Spawned agents get {n.name}'s secrets: {n.names.join(", ")}.
+          </p>
+        ))}
+      </div>
+    ) : undefined;
   const label = picked.length === 0 ? CONFIG_COPY.allowProfiles : CONFIG_COPY.addProfile;
   return (
     <PickAddMany
@@ -120,6 +135,7 @@ function SpawnPicker({
       options={options}
       emptyText={pickEmpty({ isPending, isError }, "No profiles to allow.")}
       renderOption={renderProfile}
+      footer={footer}
       picked={picked}
       trigger={
         <Button

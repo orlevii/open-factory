@@ -1,0 +1,214 @@
+import { createHash } from "node:crypto";
+import { mkdir, readdir, readFile } from "node:fs/promises";
+import path from "node:path";
+import {
+  AGENT_CONFIG_FILES,
+  type AgentConfigFile,
+  type AgentYaml,
+  agentYamlSchema,
+  type ConfigDoc,
+  settingsEnvRefused,
+  type TemplateIssue,
+} from "@open-factory/shared";
+import { ApiError, FieldError } from "../errors.ts";
+import { FIELD_MSG } from "../field-messages.ts";
+import { parseJson, parseYaml } from "../templates/parse.ts";
+import type { KeyedMutex } from "../workspace/lock.ts";
+import { agentConfigDir, agentDir } from "../workspace/paths.ts";
+import { SafeFs, UnsafePathError, WorkspaceError } from "../workspace/safe-fs.ts";
+
+export type AgentConfigFiles = Record<
+  AgentConfigFile,
+  { content: string | null; hash: string | null }
+>;
+
+export const CONFIG_STALE =
+  "This configuration changed since you opened it. Reload to see the change.";
+
+const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** `agents/<ref>/config/`: the agent's configuration as files (spec §5). Every access goes through `SafeFs`. */
+export class AgentConfigStore {
+  constructor(private readonly d: { factoryHome: string; lock: KeyedMutex }) {}
+
+  private root(ref: string) {
+    return agentConfigDir(this.d.factoryHome, ref);
+  }
+
+  /** The four files with their hashes; a link (or anything not a regular file) anywhere fails. */
+  async read(ref: string): Promise<AgentConfigFiles> {
+    const safe = new SafeFs(this.root(ref));
+    const out = {} as AgentConfigFiles;
+    for (const f of AGENT_CONFIG_FILES) {
+      const st = await safe.entry(f);
+      if (!st) {
+        out[f] = { content: null, hash: null };
+        continue;
+      }
+      const abs = path.join(safe.root, f);
+      if (st.isSymbolicLink()) throw new UnsafePathError(abs);
+      const buf = await safe.readIfRegular(f);
+      if (!buf) throw new WorkspaceError(`${abs} isn't a file; move it away.`);
+      const content = buf.toString("utf8");
+      out[f] = { content, hash: sha256(content) };
+    }
+    return out;
+  }
+
+  /** The caller holds `lock.run(ref)`. All base hashes are checked before anything is written. */
+  async write(
+    ref: string,
+    changes: Partial<Record<AgentConfigFile, { content: string; baseHash: string | null }>>,
+  ): Promise<AgentConfigFiles> {
+    const current = await this.read(ref);
+    const entries = Object.entries(changes) as [
+      AgentConfigFile,
+      { content: string; baseHash: string | null },
+    ][];
+    for (const [f, c] of entries) {
+      if (c.baseHash !== current[f].hash) throw new ApiError(409, "config_stale", CONFIG_STALE);
+    }
+    const safe = new SafeFs(this.root(ref));
+    for (const [f, c] of entries) await safe.writeFile(f, c.content);
+    return this.read(ref);
+  }
+
+  /** Claims `config/` (a non-recursive mkdir), writes the files, copies `skillsFrom/<name>/` folders into `skills/`. */
+  async create(
+    ref: string,
+    files: Partial<Record<AgentConfigFile, string>>,
+    skillsFrom?: string,
+  ): Promise<void> {
+    await mkdir(agentDir(this.d.factoryHome, ref), { recursive: true });
+    try {
+      await mkdir(this.root(ref));
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "EEXIST") {
+        throw new FieldError("handle", FIELD_MSG.handleFolderExists, "folder_exists");
+      }
+      throw err;
+    }
+    const safe = new SafeFs(this.root(ref));
+    for (const [f, content] of Object.entries(files)) await safe.writeFile(f, content);
+    if (skillsFrom) {
+      for (const e of await readdir(skillsFrom, { withFileTypes: true })) {
+        if (e.isDirectory())
+          await copyTree(safe, path.join(skillsFrom, e.name), `skills/${e.name}`);
+      }
+    }
+  }
+
+  /** The one parser of an agent's config: issues (never a throw) or the typed yaml, the document and the persona. */
+  async parsed(
+    ref: string,
+  ): Promise<
+    { yaml: AgentYaml; doc: ConfigDoc; persona: string | null } | { issues: TemplateIssue[] }
+  > {
+    const files = await this.read(ref);
+    const issues: TemplateIssue[] = [];
+    const err = (
+      file: TemplateIssue["file"],
+      message: string,
+      extra: Partial<TemplateIssue> = {},
+    ) => issues.push({ severity: "error", file, message, ...extra });
+
+    let yaml: AgentYaml | undefined;
+    let yamlDoc: Record<string, unknown> = {};
+    const yamlText = files["agent.yaml"].content;
+    if (yamlText === null) err("agent.yaml", "agent.yaml is missing.");
+    else {
+      const y = parseYaml(yamlText);
+      if (y.error)
+        err("agent.yaml", y.error.message, { line: y.error.line, column: y.error.column });
+      else {
+        const r = agentYamlSchema.safeParse(y.value ?? {});
+        if (r.success) {
+          yaml = r.data;
+          if (isObj(y.value)) yamlDoc = y.value;
+        } else {
+          for (const issue of r.error.issues) {
+            const sym = (s: PropertyKey) => (typeof s === "symbol" ? String(s) : s);
+            if (issue.code === "unrecognized_keys") {
+              for (const key of issue.keys) {
+                const p = [...issue.path.map(sym), key];
+                err("agent.yaml", `Unknown field ${key}.`, {
+                  line: y.lineOf(p),
+                  path: p.join("."),
+                });
+              }
+            } else {
+              const p = issue.path.map(sym);
+              err("agent.yaml", `${p.join(".")}: ${issue.message}`, {
+                line: y.lineOf(p),
+                path: p.join("."),
+              });
+            }
+          }
+        }
+      }
+    }
+
+    let settings: Record<string, unknown> = {};
+    const settingsText = files["settings.json"].content;
+    if (settingsText !== null) {
+      const s = parseJson(settingsText);
+      if (s.error)
+        err("settings.json", s.error.message, { line: s.error.line, column: s.error.column });
+      else if (!isObj(s.value)) err("settings.json", "JSON: settings.json must be an object.");
+      else if (settingsEnvRefused(s.value))
+        err("settings.json", 'settings.json can\'t hold "env": set environment in agent.yaml.', {
+          path: "env",
+        });
+      else settings = s.value;
+    }
+
+    let mcp: ConfigDoc["mcp"] = { mcpServers: {} };
+    const mcpText = files["mcp.json"].content;
+    if (mcpText !== null) {
+      const m = parseJson(mcpText);
+      if (m.error) err("mcp.json", m.error.message, { line: m.error.line, column: m.error.column });
+      else if (!isObj(m.value) || !isObj(m.value.mcpServers))
+        err("mcp.json", 'mcp.json needs a top-level "mcpServers" object.');
+      else mcp = { ...m.value, mcpServers: m.value.mcpServers };
+    }
+
+    if (issues.length > 0 || !yaml) return { issues };
+    return {
+      yaml,
+      doc: { yaml: yamlDoc, settings, mcp },
+      persona: files["AGENTS.md"].content,
+    };
+  }
+
+  /** Every agent folder with its parsed agent.yaml; null when the config is invalid or unreadable. */
+  async all(): Promise<{ ref: string; yaml: AgentYaml | null }[]> {
+    let names: string[];
+    try {
+      names = await readdir(path.join(this.d.factoryHome, "agents"));
+    } catch {
+      return [];
+    }
+    const out: { ref: string; yaml: AgentYaml | null }[] = [];
+    for (const ref of names.sort()) {
+      if (ref.startsWith(".")) continue;
+      const r = await this.parsed(ref).catch(() => ({ issues: [] as TemplateIssue[] }));
+      out.push({ ref, yaml: "yaml" in r ? r.yaml : null });
+    }
+    return out;
+  }
+}
+
+/** Copies a trusted source folder into `dest` below the safe root; links and special files are skipped, never followed. */
+async function copyTree(safe: SafeFs, from: string, dest: string): Promise<void> {
+  await safe.mkdirp(dest);
+  for (const e of await readdir(from, { withFileTypes: true })) {
+    const src = path.join(from, e.name);
+    const to = `${dest}/${e.name}`;
+    if (e.isDirectory()) await copyTree(safe, src, to);
+    else if (e.isFile()) {
+      await safe.writeFile(to, await readFile(src));
+    }
+  }
+}

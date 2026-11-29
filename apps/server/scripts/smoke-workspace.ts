@@ -23,7 +23,7 @@ import { buildApp } from "../src/app.ts";
 import { loadConfig } from "../src/config.ts";
 import { ApiError } from "../src/errors.ts";
 import { principalSql, testRef } from "../src/test/principals.ts";
-import { agentConfigDir, agentWorkdir } from "../src/workspace/paths.ts";
+import { agentWorkdir, claudeConfigDir } from "../src/workspace/paths.ts";
 import { byHandle } from "./by-handle.ts";
 
 const token = process.env.CLAUDE_CODE_OAUTH_TOKEN;
@@ -455,7 +455,7 @@ try {
 
   // 7. Config dirs.
   const dirs = ["smoke-alpha", "smoke-beta"].map((s) =>
-    agentConfigDir(agentWorkdir(factoryHome, s)),
+    claudeConfigDir(agentWorkdir(factoryHome, s)),
   );
   const [aDir = "", bDir = ""] = dirs;
   console.log(`  CLAUDE_CONFIG_DIR smoke-alpha: ${aDir}`);

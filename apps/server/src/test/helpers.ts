@@ -20,7 +20,7 @@ import type { Vault } from "../crypto/vault.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
 import type { FactorySettingsValues } from "../settings/factory-settings.ts";
 import { hashToken } from "../users/invites.ts";
-import { agentConfigDir, agentWorkdir } from "../workspace/paths.ts";
+import { agentWorkdir, claudeConfigDir } from "../workspace/paths.ts";
 import type { Workspace } from "../workspace/workspace.ts";
 import { refOfHandle, seedTestPrincipal, testManagerUserId, testRef } from "./principals.ts";
 
@@ -222,7 +222,7 @@ export async function seedTestAgent(
     .returning();
   if (!row) throw new Error("seed failed");
   const workdir = agentWorkdir(app.config.factoryHome, principal.ref);
-  mkdirSync(agentConfigDir(workdir), { recursive: true });
+  mkdirSync(claudeConfigDir(workdir), { recursive: true });
   writeFileSync(path.join(workdir, "AGENTS.md"), "# Test agent\n");
   return { ...row, handle, ref: principal.ref };
 }

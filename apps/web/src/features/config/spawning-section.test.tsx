@@ -27,6 +27,7 @@ beforeEach(() => {
         profiles: [
           profile("designer", "Reviews UI against DESIGN.md.", 0, ["FIGMA_TOKEN", "bad-name"]),
           profile("dev", "Implements tasks."),
+          profile("bot", "Uses lowercase names.", 0, ["gh_token", "x-y"]),
           profile("broken", "Has errors.", 2),
         ],
       }),
@@ -104,7 +105,13 @@ test("picking a profile with secrets shows the consent note in the picker footer
   await userEvent.click(within(list).getByRole("option", { name: /dev/ }));
   expect(screen.queryByText(/Spawned agents get/)).toBeNull();
   await userEvent.click(within(list).getByRole("option", { name: /designer/ }));
+  // A name that isn't a strict env name is counted, never echoed: the grant is never under-reported.
   expect(
-    await screen.findByText("Spawned agents get designer's secrets: FIGMA_TOKEN."),
+    await screen.findByText("Spawned agents get designer's secrets: FIGMA_TOKEN and 1 more."),
   ).toBeInTheDocument();
+  await userEvent.click(within(list).getByRole("option", { name: /bot/ }));
+  expect(
+    await screen.findByText("Spawned agents get bot's secrets: 2 entries."),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/bad-name|gh_token|x-y/)).toBeNull();
 });

@@ -40,6 +40,75 @@
 
 ---
 
+## Design review amendments (binding; designer, 2026-11-29)
+
+These override the task text below where they differ. Each UI task points here, and each item is tested in the task named.
+
+**New agent (Tasks 4–5)**
+- **DR1 Success feedback (Task 5).** When the new sidebar row is mounted and visible, keep the arrival tint and move focus to it, with no toast. Otherwise (below md where the sidebar is a closed drawer, a child of a collapsed manager, the collapsed icon rail), show the toast "Created @dev" with the action "Open" (DESIGN "Toasts"). Test both branches. Spec §13.1 is amended to "no toast when the row is visible".
+- **DR2 `moreSummary` (Task 4).**
+  - Credential phrase: "Factory default credential" when a default is set, "Credential <name>" when exactly one credential exists (§7.1 fallback), else "No default credential" (plain text, not red).
+  - Singular and plural: "may spawn 1 profile".
+  - Kits: at most three names (mono), then "+ N more".
+  - Never hide a grant: add "N projects" when nonzero and "manages the org" when ticked.
+  - The summary wraps on its own line under the toggle (narrow and 200% text), never truncates, and is the toggle's accessible description.
+- **DR3 Credential failures (Task 5).**
+  - Zero credentials: More opens, the "New credential" disclosure opens itself and takes focus, with the note "Add a credential to continue."
+  - Several and no default: Credential takes focus with "Pick a credential."
+  - Pressing Create while the credential expansion holds input focuses the expansion and says to add or cancel it first. Esc collapses only the expansion.
+  - Tests for all three.
+- **DR4 `pickProfile` revert (Task 4, Review Focus 1).**
+  - `filledBy` is dropped for a field as soon as the user edits it, and is tracked per item for `kits`.
+  - Clearing or swapping the profile removes only what the profile filled.
+  - Tests:
+    - edit the prefilled description, then swap profile → the description stays;
+    - add a kit, then clear → the user's kit stays and the profile's go.
+  - A profile's `runtime: local` is ignored when the factory disallows local.
+- **DR5 Handle and Create (Task 5).**
+  - Errors, validated on blur and submit only: "Add a handle." / "Use a–z, 0–9 and -." / "Handle taken.". Taken is checked on blur, and a 409 on submit sets the same field error and focus, with no toast.
+  - Create is never disabled. Pressing it with an empty handle focuses Handle with its error.
+  - "Create @…" wraps and never truncates; test with a 40-character handle.
+- **DR6 Profile entry point (Task 5).** The Profiles page row ⋯ gets "Create agent from this profile", which opens `{ kind: "new-agent", profile }` and applies `pickProfile` on open, with a test. This is the only use of the store's `profile?`.
+- **DR7 Draft and reopen (Task 5).** A closed sheet keeps its draft, and on reopen the line "Draft kept · Discard" shows. An explicit `manager` from a sidebar `+` replaces the draft's manager and keeps the rest. Test both.
+- **DR8 Description in More (Task 5).** It's a single-line field with Save as profile's copy ("Add a one-line description." / "One line only."), and Enter submits. If May spawn reuses the PR 3 picker, the consent note comes with it.
+- **DR9 Label (Task 5).** The toggle reads **"More options"** (DESIGN "Forms", the existing `MoreOptions`). The spec §13.1 sketch is amended to match.
+
+**Save as profile (Task 7)**
+- **DR10 Names are permanent** (Or's call 4, confirmed by the CTO). The folder-name line keeps "Change" plus the help "Can't be changed later." There's no Rename anywhere.
+- **DR11 Description field.**
+  - A single-row auto-grow textarea, where Enter submits. Pasted or prefilled line breaks stay visible, so "One line only." can fire.
+  - The counter shows from 160 characters. Over the limit: "200 characters at most." This also replaces "Keep it under 200 characters." in spec §13.5 and in PR 2's copy.
+- **DR12 Dirty Configure.** Save as profile saves the last saved files. When the page draft is dirty, the sheet shows "Saves the last saved version, not your unsaved changes." Test it.
+- **DR13 Consent line.**
+  - Only effective winners are listed: overridden values and missing references are skipped.
+  - A kit-sourced secret shows as `GH_TOKEN` then muted "via kit github", because kits stay live references, not copies.
+  - Env names are mono. The line wraps and is never clamped.
+  - Tests: a secret overridden by a literal is absent; 20 secrets wrap.
+- **DR14 Display name.**
+  - Empty: "Add a name."
+  - A name with no Latin letters (e.g. `ארכיטקט`) derives an empty folder name. The folder line is then empty and required, Change opens at once, and the error reads "Add a folder name." Test it.
+  - 409 → "Name already in use."
+- **DR15 Prefill.** Display name is prefilled with the agent's display name, selected, and the folder line derives from it.
+- **DR16 Availability.**
+  - The button is hidden for terminated spawned agents (reaped, §8.5) and shown for archived ones.
+  - 404 and 409 errors go to the outcome line.
+- **DR17 Placement.** An **outline** button in the Configure header (a header-level standalone action, DESIGN "Buttons"). Below md, or when the header is crowded, it becomes a labelled item in the header's ⋯, opening the drawer. Spec §13.4 changes "ghost" to "outline".
+- **DR18 Failure.** A non-409 failure shows "Couldn't save" on the reserved outcome line above the buttons, not a toast.
+
+**Your account (Task 8)**
+- **DR19 Sweep.** Search case-insensitively for `edit.?profile|editProfile|edit your profile`, covering aria-labels, the command palette Actions, the shortcuts sheet, e2e tests and README/PRODUCT.md, and update the help copy. Test: Cmd+K "account" finds the action, and "profile" doesn't offer the human sheet.
+- **DR20 No alias.** Sheets aren't URL-addressed, so there's no redirect. The PR body says so (ADR 0028).
+
+**Docs and verification (Tasks 9, 12)**
+- **DR21 DESIGN.md (Task 9).**
+  - Add to "Forms": "A create form's More options toggle is followed by one muted line summarising the defaults it hides, and the primary names the thing it creates ('Create @dev') once the identifier is typed."
+  - Remove every remaining "template" from "Forms" and "Navigation", and reword "only the template can't change" so it's true.
+- **DR22 Manual visual pass (Task 12).** Use the `run` skill. Take screenshots in light and dark, at 375px wide and at 200% text, of:
+  - New agent: empty, More open, the credential error, a 40-character handle, a profile picked;
+  - Save as profile: a long consent line, a 200-character description, an agent with no secrets;
+  - Your account.
+  Attach them to the PR body for the designer to review.
+
 ## Phase A — Server
 
 ### Task 1: Create without a profile
@@ -90,6 +159,8 @@ Rules for every UI task: list each state the designer will check (empty, filled,
 
 ### Task 4: Create form state: handle first, derived display name, summary
 
+> Apply the Design review amendments DR2, DR4 (binding).
+
 **Files:**
 - Modify: `apps/web/src/features/agents/agent-form-state.ts`
 - Test: `apps/web/src/features/agents/agent-form-state.test.ts`
@@ -106,6 +177,8 @@ Rules for every UI task: list each state the designer will check (empty, filled,
 - [ ] **Step 5:** Commit `feat(web): create form state for handle-first fast create`.
 
 ### Task 5: The New agent sheet
+
+> Apply the Design review amendments DR1, DR3, DR5–DR9 (binding).
 
 **Files:**
 - Modify: `apps/web/src/features/agents/new-agent-sheet.tsx` (rebuild), `features/agents/profile-field.tsx` (from PR 2 Task 13: optional, hidden when no profiles), `features/sheets/sheet-store.ts` (`{ kind: "new-agent"; profile?: string; manager?: string }`; the `new-profile` child kind is Task 6's), `features/sheets/sheet-bodies.ts`, `components/app-sidebar.tsx` (the agent row `+` opens with `manager: <that agent>`)
@@ -146,6 +219,8 @@ The sheet, top to bottom (DESIGN A1, "Forms", "Overlays"):
 
 ### Task 7: Save as profile
 
+> Apply the Design review amendments DR10–DR18 (binding).
+
 **Files:**
 - Create: `apps/web/src/features/profiles/save-as-profile-form.tsx`
 - Modify: `features/sheets/sheet-store.ts` (`{ kind: "save-as-profile"; agentRef: string }`), `features/sheets/sheet-bodies.ts` (title `Save as profile`), `features/config/config-page.tsx` (header ghost button `Save as profile`), `features/profiles/api.ts` (`useSaveAsProfile` → `POST /api/profiles { name, displayName, description, fromAgent }`, from PR 2 Task 8)
@@ -168,6 +243,8 @@ The button shows for every agent a human can open Configure for, spawned agents 
 
 ### Task 8: Your account
 
+> Apply the Design review amendments DR19, DR20 (binding).
+
 **Files:**
 - Modify: `components/app-sidebar.tsx` (menu item `Your account`), `features/sheets/sheet-store.ts` (`edit-profile` → `your-account`), `features/sheets/sheet-bodies.ts` (title), `features/profile/edit-profile-sheet.tsx` → `features/account/your-account-sheet.tsx` (aria label, legend, doc comment)
 - Test: `features/profile/edit-profile-sheet.test.tsx` → `features/account/your-account-sheet.test.tsx`, the sidebar menu test
@@ -179,6 +256,8 @@ The button shows for every agent a human can open Configure for, spawned agents 
 ## Phase C — Docs
 
 ### Task 9: Repo docs, DESIGN.md and the product-doc checklist
+
+> Apply the Design review amendments DR21 (binding).
 
 **Files:**
 - Modify: `DESIGN.md` (A1 Forms exception; the rest of A4: New profile not stacked; A7 User menu), `README.md` (creating an agent in two fields), `AGENTS.md`, `PRODUCT.md` (template wording, if any remains)
@@ -207,6 +286,8 @@ The product bundle `docs/product/` is gitignored in the main checkout, so this P
 - [ ] **Step 2:** Fix the findings, one commit each.
 
 ### Task 12: Verification
+
+> Apply the Design review amendments DR22 (binding).
 
 - [ ] **Step 1:** `pnpm typecheck` → clean.
 - [ ] **Step 2:** `pnpm lint` → clean.

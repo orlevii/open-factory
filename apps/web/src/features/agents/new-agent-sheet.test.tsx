@@ -257,16 +257,27 @@ test("a profile picked, then cleared: what it filled goes, what was typed stays 
       lead: profileDetail(profileConfig({ kits: ["github"], description: "Leads the team" })),
     },
   });
+  await userEvent.type(handle(), "dev");
   await openMore();
+  await userEvent.type(screen.getByRole("textbox", { name: "Display name" }), "Dev One");
   await userEvent.click(screen.getByRole("combobox", { name: "From profile" }));
   await userEvent.click(await screen.findByRole("option", { name: /Lead|lead/ }));
   await waitFor(() =>
     expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue("Leads the team"),
   );
+  // A kit the user adds after the pick is theirs.
+  await userEvent.click(screen.getByRole("button", { name: "Add kit" }));
+  await userEvent.click(await screen.findByRole("option", { name: /design/ }));
+  await userEvent.keyboard("{Escape}");
+  expect(screen.getByText(/default kit \+ github, design/)).toBeInTheDocument();
   await userEvent.click(screen.getByRole("combobox", { name: "From profile" }));
   await userEvent.click(await screen.findByRole("option", { name: "None" }));
+  // What the profile filled goes: its description and its kit.
   expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue("");
-  expect(screen.getByText(/· default kit · /)).toBeInTheDocument();
+  expect(screen.getByText(/· default kit \+ design · /)).toBeInTheDocument();
+  // What was typed or added stays.
+  expect(handle()).toHaveValue("dev");
+  expect(screen.getByRole("textbox", { name: "Display name" })).toHaveValue("Dev One");
 });
 
 test("Enter in the open profile Combobox picks and doesn't submit (Review Focus 4)", async () => {

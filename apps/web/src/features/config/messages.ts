@@ -50,6 +50,7 @@ export const CONFIG_COPY = {
   applyChanges: "Apply changes",
   kindCommand: "Command",
   kindUrl: "URL",
+  runsCode: "Runs code",
   urlUnreadable: "URL not shown",
   argsHelp: "One per line.",
   cancel: "Cancel",

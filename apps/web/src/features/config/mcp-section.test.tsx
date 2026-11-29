@@ -116,6 +116,63 @@ test("a command that isn't a bare program name never shows in its row", () => {
   expect(document.body.innerHTML).not.toContain("sk-ant");
 });
 
+test("a command row says Runs code and shows the executable in full, never its args", () => {
+  render(
+    <Form
+      start={{
+        mcp: {
+          mcpServers: {
+            a: { command: "npx", args: ["-y", `--token=${ANT}`, GHP], env: { T: GHP } },
+            b: { command: "/usr/bin/foo" },
+          },
+        },
+      }}
+    />,
+  );
+  for (const [name, exe] of [
+    ["a", "npx"],
+    ["b", "/usr/bin/foo"],
+  ] as const) {
+    const row = within(rowOf(name));
+    expect(row.getByText("Runs code")).toBeInTheDocument();
+    const shown = row.getByText(exe, { selector: "bdi" });
+    expect(shown).toHaveClass("font-mono", "whitespace-pre-wrap");
+  }
+  const html = document.body.innerHTML;
+  for (const leak of [ANT, GHP, "--token", "sk-ant", "ghp_"])
+    expect(html, leak).not.toContain(leak);
+});
+
+test("an executable that could carry a secret gets the label alone", () => {
+  render(
+    <Form
+      start={{
+        mcp: {
+          mcpServers: {
+            t: { command: `\${TOKEN}` },
+            k: { command: `run --key ${ANT}` },
+            g: { command: GHP },
+            p: { command: `/opt/${GHP}/bin` },
+          },
+        },
+      }}
+    />,
+  );
+  for (const name of ["t", "k", "g", "p"]) {
+    const row = within(rowOf(name));
+    expect(row.getByText("Runs code")).toBeInTheDocument();
+    expect(rowOf(name).querySelector("bdi")).toBeNull();
+  }
+  const html = document.body.innerHTML;
+  for (const leak of ["${", "TOKEN", ANT, GHP]) expect(html, leak).not.toContain(leak);
+});
+
+test("a remote server shows no Runs code label and no executable", () => {
+  render(<Form start={{ mcp: { mcpServers: { r: { type: "http", url: USER_URL } } } }} />);
+  expect(within(rowOf("r")).queryByText("Runs code")).toBeNull();
+  expect(rowOf("r").querySelector("bdi")).toBeNull();
+});
+
 test("Add server: the dialog opens with focus on Name, and switching kind keeps the other kind's fields", async () => {
   const onValue = vi.fn();
   render(<Form start={{}} onValue={onValue} />);

@@ -23,6 +23,7 @@ import {
   fromDraft,
   isFormShaped,
   type ServerDraft,
+  serverExecutable,
   serverKind,
   serverSummary,
   toDraft,
@@ -37,7 +38,15 @@ const PATH = FIELD_PATHS.mcp;
 const NONE: readonly string[] = [];
 
 /** What a row may show of a server: its name, kind and summary. Built once per entry; never a value. */
-type RowView = { name: string; kind?: string; summary?: string; editable: boolean };
+type RowView = {
+  name: string;
+  kind?: string;
+  summary?: string;
+  /** A command server runs code; `executable` is its safe-to-show program, absent when it might hold a secret. */
+  runsCode?: boolean;
+  executable?: string;
+  editable: boolean;
+};
 
 function view(name: string, entry: unknown): RowView {
   if (!isFormShaped(entry)) return { name, editable: false };
@@ -45,6 +54,8 @@ function view(name: string, entry: unknown): RowView {
     name,
     kind: serverKind(entry) === "url" ? CONFIG_COPY.kindUrl : CONFIG_COPY.kindCommand,
     summary: serverSummary(entry),
+    runsCode: serverKind(entry) === "command",
+    executable: serverExecutable(entry),
     editable: true,
   };
 }
@@ -333,6 +344,19 @@ const ServerRow = memo(function ServerRow({
         ) : (
           <p className="text-[0.8125rem] text-muted-foreground">{CONFIG_FIELD_MSG.editInRaw}</p>
         )}
+        {v.runsCode ? (
+          <p className="text-[0.8125rem] text-muted-foreground">
+            <span className="text-xs">{CONFIG_COPY.runsCode}</span>
+            {v.executable ? (
+              <>
+                {" "}
+                <bdi className="font-mono whitespace-pre-wrap [overflow-wrap:anywhere]">
+                  {v.executable}
+                </bdi>
+              </>
+            ) : null}
+          </p>
+        ) : null}
         {note ? (
           <p
             id={noteId}

@@ -31,6 +31,19 @@ export function readList(r: Read): { ok: true; items: readonly string[] } | { ok
   return BAD;
 }
 
+const EMPTY_MAP: Readonly<Record<string, string>> = {};
+
+/** A map of strings (`env:`, `secrets:`). A valid map comes back by reference, so memoised rows keep their props. */
+export function readStringMap(
+  r: Read,
+): { ok: true; map: Readonly<Record<string, string>> } | { ok: false } {
+  if (!r.ok) return BAD;
+  if (r.value === undefined) return { ok: true, map: EMPTY_MAP };
+  if (isRec(r.value) && Object.values(r.value).every((x) => typeof x === "string"))
+    return { ok: true, map: r.value as Record<string, string> };
+  return BAD;
+}
+
 export function readString(r: Read): { ok: true; value: string | undefined } | { ok: false } {
   if (!r.ok) return BAD;
   if (r.value === undefined || typeof r.value === "string") return { ok: true, value: r.value };

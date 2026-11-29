@@ -31,6 +31,7 @@ const list =
         errors: 0,
         warnings: 0,
         spawnableBy: 0,
+        secretEnvNames: [],
       })),
     });
 const created = (name: string) => () =>
@@ -116,6 +117,7 @@ test("the created profile joins the list as a summary row, with no agent count",
     errors: 0,
     warnings: 0,
     spawnableBy: 0,
+    secretEnvNames: [],
   });
 });
 
@@ -200,6 +202,7 @@ test("Copy from lists the valid profiles with their descriptions and sends the p
             errors: 0,
             warnings: 0,
             spawnableBy: 0,
+            secretEnvNames: [],
           },
           {
             name: "broken",
@@ -208,6 +211,7 @@ test("Copy from lists the valid profiles with their descriptions and sends the p
             errors: 2,
             warnings: 0,
             spawnableBy: 0,
+            secretEnvNames: [],
           },
         ],
       }),

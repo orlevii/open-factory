@@ -1,4 +1,9 @@
-import type { AgentSummary, FactorySettingsDto, ProfileConfig } from "@open-factory/shared";
+import type {
+  AgentSummary,
+  FactorySettingsDto,
+  ProfileConfig,
+  SecretSummary,
+} from "@open-factory/shared";
 import { type Handler, json, type MockApi, mockApi } from "@/test/mock-api";
 import { agentSummary } from "@/test/session-fixtures";
 
@@ -31,6 +36,7 @@ export const profileSummary = (name: string, errors = 0) => ({
   errors,
   warnings: 0,
   spawnableBy: 0,
+  secretEnvNames: [] as string[],
 });
 
 export const profileConfig = (over: Partial<ProfileConfig> = {}): ProfileConfig => ({
@@ -39,7 +45,7 @@ export const profileConfig = (over: Partial<ProfileConfig> = {}): ProfileConfig 
   runtime: "local",
   permissionMode: "auto",
   skills: [],
-  secrets: [],
+  secrets: {},
   env: {},
   ...over,
 });
@@ -67,7 +73,7 @@ export interface World {
   profiles?: ReturnType<typeof profileSummary>[];
   details?: Record<string, ReturnType<typeof profileDetail>>;
   projects?: ReturnType<typeof project>[];
-  secrets?: { name: string; updatedAt: string; usedBy: string[]; archivedUsedBy: string[] }[];
+  secrets?: SecretSummary[];
   users?: unknown[];
   /** Factory settings over `factorySettings()`: no default credential, local refused. */
   factory?: Partial<FactorySettingsDto>;

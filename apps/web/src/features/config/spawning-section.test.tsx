@@ -14,6 +14,7 @@ const profile = (name: string, description: string, errors = 0) => ({
   errors,
   warnings: 0,
   spawnableBy: 0,
+  secretEnvNames: [],
 });
 
 let off = () => {};

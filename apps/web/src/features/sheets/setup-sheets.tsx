@@ -1,11 +1,10 @@
-import type { SecretSummary } from "@open-factory/shared";
 import type { QueryKey } from "@tanstack/react-query";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { credentialsQueryOptions, secretsQueryOptions } from "@/features/settings/api";
 import { AddCredentialForm } from "@/features/settings/forms/add-credential-form";
 import { AddSecretForm } from "@/features/settings/forms/add-secret-form";
-import { refreshList, withItem, writeToList } from "./add-to-list";
+import { refreshList, withItem, withSecret, writeToList } from "./add-to-list";
 import { draftGeneration } from "./drafts";
 import type { BodyProps } from "./sheet-bodies";
 import { completeChild } from "./sheet-store";
@@ -29,10 +28,6 @@ function useFinish(sheetId: number) {
   };
 }
 
-const withSecret = (s: SecretSummary) => (old: SecretSummary[]) => [
-  ...old.filter((x) => x.key !== s.key),
-  s,
-];
 const names = (list: { name: string }[] | undefined) => list?.map((x) => x.name) ?? [];
 
 export function AddCredentialSheet({ sheetId, close }: BodyProps<{ kind: "add-credential" }>) {

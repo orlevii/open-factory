@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import { Plus, X } from "lucide-react";
 import { type KeyboardEvent, memo, useCallback, useId, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -10,13 +9,6 @@ import { FormDialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Textarea } from "@/components/ui/textarea";
-import { secretsQueryOptions } from "@/features/settings/api";
-import { AddSecretForm } from "@/features/settings/forms/add-secret-form";
-import {
-  type PrerequisiteGuards,
-  useInlineAdd,
-  usePrerequisiteGuards,
-} from "@/features/sheets/inline-add";
 import { type Caret, InsertSecret, insertReference } from "./insert-secret";
 import {
   checkName,
@@ -29,7 +21,7 @@ import {
   type ServerDraft,
   type ServerKind,
 } from "./mcp-entry";
-import { CONFIG_COPY, CONFIG_FIELD_MSG, secretAddedNote } from "./messages";
+import { CONFIG_COPY, CONFIG_FIELD_MSG } from "./messages";
 
 const EDITOR_FIELDS: readonly EditorField[] = ["mcp-name", "mcp-command", "mcp-url"];
 const KIND_FIELDS: Readonly<Record<ServerKind, readonly EditorField[]>> = {
@@ -53,8 +45,7 @@ export function McpDialog({
   initial,
   original,
   taken,
-  knownSecrets,
-  onAddSecret,
+  secretEnvNames,
   onApply,
   onDismiss,
   onCloseAutoFocus,
@@ -65,9 +56,8 @@ export function McpDialog({
   original: string | null;
   /** The other servers' names in this group, for the duplicate check. */
   taken: ReadonlySet<string>;
-  /** Secrets already listed: picking one of those adds nothing. */
-  knownSecrets: ReadonlySet<string>;
-  onAddSecret: (name: string) => void;
+  /** The secret-backed env names Insert secret offers (`secretEnvNames`). */
+  secretEnvNames: readonly string[];
   onApply: (draft: ServerDraft, original: string | null) => void;
   /** Closed without applying: the caller keeps the draft for this server. */
   onDismiss: (draft: ServerDraft) => void;
@@ -110,19 +100,7 @@ export function McpDialog({
     (id: number) => setTouched((t) => (t === "all" || t.has(id) ? t : new Set(t).add(id))),
     [],
   );
-  const onSecret = useCallback(
-    (name: string) => {
-      if (knownSecrets.has(name)) return false;
-      onAddSecret(name);
-      return true;
-    },
-    [knownSecrets, onAddSecret],
-  );
-
-  const guards = usePrerequisiteGuards();
   const apply = () => {
-    // An open Add secret with input in it takes focus first.
-    if (guards.block()) return;
     flushSync(() => setTouched("all"));
     if (!fieldErrors.submit(KIND_FIELDS[d.kind])) return;
     if (errors.size > 0) {
@@ -253,8 +231,7 @@ export function McpDialog({
           onPatch={patchPair}
           onRemove={removePair}
           onTouch={touch}
-          onSecret={onSecret}
-          guards={guards}
+          secretEnvNames={secretEnvNames}
           onAdd={() => {
             const p = newPair();
             flushSync(() => setD((prev) => ({ ...prev, [list]: [...prev[list], p] })));
@@ -278,19 +255,17 @@ function Pairs({
   onPatch,
   onRemove,
   onTouch,
-  onSecret,
-  guards,
+  secretEnvNames,
   onAdd,
 }: {
   which: PairList;
   pairs: readonly Pair[];
-  guards: PrerequisiteGuards;
   errors: ReadonlyMap<number, string>;
   touched: ReadonlySet<number> | "all";
   onPatch: (which: PairList, id: number, patch: Partial<Pair>) => void;
   onRemove: (which: PairList, id: number) => void;
   onTouch: (id: number) => void;
-  onSecret: (name: string) => boolean;
+  secretEnvNames: readonly string[];
   onAdd: () => void;
 }) {
   const groupId = useId();
@@ -321,8 +296,7 @@ function Pairs({
             onPatch={onPatch}
             onRemove={remove}
             onTouch={onTouch}
-            onSecret={onSecret}
-            guards={guards}
+            secretEnvNames={secretEnvNames}
           />
         ))}
       </div>
@@ -351,8 +325,7 @@ const PairRow = memo(function PairRow({
   onPatch,
   onRemove,
   onTouch,
-  onSecret,
-  guards,
+  secretEnvNames,
 }: {
   which: PairList;
   pair: Pair;
@@ -361,24 +334,19 @@ const PairRow = memo(function PairRow({
   onPatch: (which: PairList, id: number, patch: Partial<Pair>) => void;
   onRemove: (id: number, index: number) => void;
   onTouch: (id: number) => void;
-  onSecret: (name: string) => boolean;
-  guards: PrerequisiteGuards;
+  secretEnvNames: readonly string[];
 }) {
-  const secrets = useQuery(secretsQueryOptions);
   const caret = useRef<Caret | null>(null);
   const valueEl = useRef<HTMLInputElement>(null);
-  const [note, setNote] = useState<string>();
   const n = `${NOUN[which]} ${index + 1}`;
   const base = `mcp-${which}-${pair.id}`;
 
-  /** The reference into the value at the caret, and the note when the secret joins this server's list. */
+  /** The reference into the value at the caret. */
   const insert = (name: string) => {
     const r = insertReference(pair.value, name, caret.current);
     onPatch(which, pair.id, { value: r.value });
     caret.current = { start: r.at, end: r.at };
-    if (onSecret(name)) setNote(secretAddedNote(name));
   };
-  const secretAdd = useInlineAdd({ guards, noun: "secret" });
   const onPick = (name: string) => {
     flushSync(() => insert(name));
     const el = valueEl.current;
@@ -407,12 +375,11 @@ const PairRow = memo(function PairRow({
       <FieldShell
         name={`${base}-value`}
         label="Value"
-        help={note}
         action={
           <InsertSecret
             label={`${CONFIG_COPY.insertSecret}, ${n}`}
+            names={secretEnvNames}
             onPick={onPick}
-            onAddSecret={(trigger) => trigger && secretAdd.expand(trigger)}
           />
         }
       >
@@ -446,30 +413,6 @@ const PairRow = memo(function PairRow({
       >
         <X aria-hidden="true" />
       </Button>
-      {secretAdd.open ? (
-        <div className="@lg:col-span-3">
-          <AddSecretForm
-            frame="embedded"
-            embed={secretAdd.embed}
-            initialName=""
-            existing={(secrets.data ?? []).map((x) => x.name)}
-            onCancel={secretAdd.cancel}
-            onDone={(x) =>
-              void secretAdd
-                .finish(
-                  secretsQueryOptions.queryKey,
-                  x,
-                  () => insert(x.name),
-                  () => valueEl.current,
-                )
-                .then(() => {
-                  const at = caret.current?.end ?? 0;
-                  valueEl.current?.setSelectionRange(at, at);
-                })
-            }
-          />
-        </div>
-      ) : null}
     </div>
   );
 });

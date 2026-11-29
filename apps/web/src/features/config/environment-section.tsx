@@ -1,30 +1,23 @@
 import { ENV_NAME, isReservedEnvName } from "@open-factory/shared";
-import { useQuery } from "@tanstack/react-query";
-import { X } from "lucide-react";
 import { type KeyboardEvent, memo, useCallback, useId, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { IssueIcon } from "@/components/code-editor/issue-list";
 import { FieldShell } from "@/components/field-shell";
 import { Button } from "@/components/ui/button";
-import { Combobox, type ComboOption } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
-import { secretsQueryOptions } from "@/features/settings/api";
-import { openSheetForResult, returnFocusAfterChild } from "@/features/sheets/sheet-store";
-import { cn } from "@/lib/utils";
+import { AddSecretRow } from "./add-secret-row";
 import type { RowNote } from "./config-list";
+import { EnvName, EnvRowShell, ItemNote, RemoveButton } from "./env-row-shell";
 import { FIELD_PATHS } from "./fields";
 import { CONFIG_COPY, CONFIG_FIELD_MSG } from "./messages";
-import { pickEmpty } from "./pick-add";
 import { entryFor, placeNotes, withRest } from "./row-notes";
 import { useConfigScope, useFieldNote } from "./scope";
+import { SecretRow } from "./secret-row";
 import { Section, WrongType } from "./section";
-import { isRec, readAt, readList } from "./tolerant";
+import { isRec, readAt, readStringMap } from "./tolerant";
 
 const ENV = FIELD_PATHS.env;
 const SECRETS = FIELD_PATHS.envSecrets;
-const NONE: readonly string[] = [];
-const INDEX = /^\d+$/;
-const SECRET_PICKER_ID = "field-envSecrets";
+const SECRET_INPUT_ID = "field-envSecrets";
 
 /** An env name's rule for a human (spec §7.4 tier 1, §13.0 copy): the syntax first, then the reserved names. */
 export function envNameError(name: string): string | undefined {
@@ -33,14 +26,18 @@ export function envNameError(name: string): string | undefined {
   return undefined;
 }
 
-/** Appends a secret name to agent.yaml's `secrets`, once. */
-const withSecret = (name: string) => (prev: unknown) =>
-  Array.isArray(prev) ? (prev.includes(name) ? prev : [...prev, name]) : [name];
+type Rec = Record<string, unknown>;
+/** A copy of a map with `name` set last, or removed (`undefined`). fromEntries keeps "__proto__" a plain key. */
+const withEntry = (prev: unknown, name: string, value: string | undefined): Rec =>
+  Object.fromEntries([
+    ...Object.entries(isRec(prev) ? prev : {}).filter(([k]) => k !== name),
+    ...(value === undefined ? [] : [[name, value] as const]),
+  ]);
 
 /**
- * Spec §13.3 "Environment and secrets": one namespace of env names, this agent's own as one group. Literals are
- * agent.yaml's `env` (the value shown only inside its own input), secret names its `secrets`. A name is set once here:
- * as a literal or as a secret.
+ * Spec §13.3 "Environment and secrets": one namespace of env names, this agent's own as one group. Literals are the
+ * yaml's `env` (the value shown only inside its own input); secrets its `secrets` map, `ENV: key` (spec §7.2). A name
+ * is set once here: as a literal or as a secret.
  */
 export function EnvironmentSection() {
   return (
@@ -66,33 +63,35 @@ function EnvField() {
   const envRec =
     envRead.ok && (envRead.value === undefined || isRec(envRead.value)) ? envRead.value : null;
   const envEntries = useMemo(() => (isRec(envRec) ? Object.entries(envRec) : []), [envRec]);
-  const secretsRead = readList(readAt(s.state.doc, SECRETS));
-  const secrets = secretsRead.ok ? secretsRead.items : NONE;
+  const secretsRead = readStringMap(readAt(s.state.doc, SECRETS));
+  const secretsMap = secretsRead.ok ? secretsRead.map : null;
+  const secretEntries = useMemo(() => Object.entries(secretsMap ?? {}), [secretsMap]);
   const taken = useMemo(
-    () => new Set([...envEntries.map(([n]) => n), ...secrets]),
-    [envEntries, secrets],
+    () => new Set([...envEntries.map(([n]) => n), ...secretEntries.map(([n]) => n)]),
+    [envEntries, secretEntries],
   );
 
   const envItems = s.state.byField.get("env")?.items;
   const secretItems = s.state.byField.get("envSecrets")?.items;
-  // A server issue goes to its row: a literal by name (the longest it starts with), a secret by index. One with no
-  // row goes to the field's note. A client rule on a row's name wins over a server note there.
+  // A server issue goes to its row by name (`env.LOG`, `secrets.GH_TOKEN`: the longest name it starts with). One with
+  // no row goes to the field's note. A client rule on a row's name wins over a server note there.
   const { envNotes, secretNotes, envRest, secretRest } = useMemo(() => {
-    const names = envEntries.map(([n]) => n).sort((a, b) => b.length - a.length);
-    const e = placeNotes(envItems, (k) => entryFor(k, names));
-    const sc = placeNotes(secretItems, (k) =>
-      INDEX.test(k) && Number(k) < secrets.length ? Number(k) : undefined,
-    );
+    const longestFirst = (entries: [string, unknown][]) =>
+      entries.map(([n]) => n).sort((a, b) => b.length - a.length);
+    const envNames = longestFirst(envEntries);
+    const secretNames = longestFirst(secretEntries);
+    const e = placeNotes(envItems, (k) => entryFor(k, envNames));
+    const sc = placeNotes(secretItems, (k) => entryFor(k, secretNames));
     for (const [n] of envEntries) {
       const bad = envNameError(n);
       if (bad) e.rows.set(n, { message: bad, severity: "error" });
     }
-    secrets.forEach((n, i) => {
+    for (const [n] of secretEntries) {
       const bad = envNameError(n);
-      if (bad) sc.rows.set(i, { message: bad, severity: "error" });
-    });
+      if (bad) sc.rows.set(n, { message: bad, severity: "error" });
+    }
     return { envNotes: e.rows, secretNotes: sc.rows, envRest: e.rest, secretRest: sc.rest };
-  }, [envEntries, secrets, envItems, secretItems]);
+  }, [envEntries, secretEntries, envItems, secretItems]);
   // One note for the group: the literals' first, then the secrets'.
   const env = withRest(envNote, envRest);
   const sec = withRest(secretsNote, secretRest);
@@ -114,31 +113,19 @@ function EnvField() {
     [update, focusAfterRemove],
   );
   const removeSecret = useCallback(
-    (_n: string, index: number) => {
-      // By position: a hand-edited repeated name keeps its other row.
-      const at = index - envEntries.length;
-      flushSync(() =>
-        update(SECRETS, (prev) => (Array.isArray(prev) ? prev.filter((_, i) => i !== at) : prev)),
-      );
+    (n: string, index: number) => {
+      flushSync(() => update(SECRETS, (prev) => withEntry(prev, n, undefined)));
       focusAfterRemove(index);
     },
-    [update, focusAfterRemove, envEntries.length],
+    [update, focusAfterRemove],
   );
   const addSecret = useCallback(
-    (n: string) => {
-      const bad = envNameError(n) ?? (taken.has(n) ? CONFIG_FIELD_MSG.alreadySetHere : undefined);
-      if (bad) {
-        fieldErrors.set("env", bad);
-        return;
-      }
-      fieldErrors.change("env");
-      update(SECRETS, withSecret(n));
-    },
-    [taken, fieldErrors, update],
+    (n: string, key: string) => update(SECRETS, (prev) => withEntry(prev, n, key)),
+    [update],
   );
 
   if (envRec === null) return <WrongType field="env" label="Env" />;
-  if (!secretsRead.ok) return <WrongType field="envSecrets" label="Secrets" />;
+  if (secretsMap === null) return <WrongType field="envSecrets" label="Secrets" />;
 
   const add = () => {
     const n = name.trim();
@@ -173,7 +160,7 @@ function EnvField() {
         <div className="grid gap-2">
           <div className="grid gap-1">
             <p id={`${groupId}-own`} className="text-[0.8125rem] text-muted-foreground">
-              {CONFIG_COPY.thisAgent} · {envEntries.length + secrets.length}
+              {CONFIG_COPY.thisAgent} · {envEntries.length + secretEntries.length}
             </p>
             <ul ref={listEl} aria-labelledby={`${groupId}-own`} className="grid">
               {envEntries.map(([n, v], i) => (
@@ -188,13 +175,13 @@ function EnvField() {
                   onRemove={removeEnv}
                 />
               ))}
-              {secrets.map((n, i) => (
+              {secretEntries.map(([n, key], i) => (
                 <SecretRow
-                  // biome-ignore lint/suspicious/noArrayIndexKey: a name repeated by a hand edit keeps its own row
-                  key={`s:${n}:${i}`}
-                  name={n}
+                  key={`s:${n}`}
+                  env={n}
+                  secretKey={key}
                   index={envEntries.length + i}
-                  note={secretNotes.get(i)}
+                  note={secretNotes.get(n)}
                   readOnly={readOnly}
                   onRemove={removeSecret}
                 />
@@ -203,7 +190,7 @@ function EnvField() {
           </div>
           {readOnly ? null : (
             <>
-              <div className="grid gap-2 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto] md:items-center">
+              <div className="grid gap-2 px-2 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto] md:items-center">
                 <Input
                   ref={nameEl}
                   id={id}
@@ -235,57 +222,17 @@ function EnvField() {
                   Add
                 </Button>
               </div>
-              <SecretPicker taken={taken} describedBy={describedBy} onPick={addSecret} />
+              <AddSecretRow
+                inputId={SECRET_INPUT_ID}
+                taken={taken}
+                check={envNameError}
+                onAdd={addSecret}
+              />
             </>
           )}
         </div>
       )}
     </FieldShell>
-  );
-}
-
-function ItemNote({ note, id, className }: { note: RowNote; id?: string; className?: string }) {
-  return (
-    <p
-      id={id}
-      className={cn(
-        "flex items-start gap-1.5 pb-1 text-[0.8125rem]",
-        note.severity === "error" ? "text-destructive" : "text-foreground",
-        className,
-      )}
-    >
-      <IssueIcon severity={note.severity} />
-      <span className="min-w-0 [overflow-wrap:anywhere]">{note.message}</span>
-    </p>
-  );
-}
-
-const ROW =
-  "grid gap-1 px-2 py-1 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto] md:items-start md:gap-2";
-const NAME = "min-w-0 py-1.5 font-mono text-[0.8125rem] [overflow-wrap:anywhere]";
-
-function RemoveButton({
-  label,
-  noteId,
-  onClick,
-}: {
-  label: string;
-  noteId?: string;
-  onClick: () => void;
-}) {
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon-sm"
-      className="justify-self-end"
-      data-remove=""
-      aria-label={label}
-      aria-describedby={noteId}
-      onClick={onClick}
-    >
-      <X aria-hidden="true" />
-    </Button>
   );
 }
 
@@ -302,15 +249,15 @@ const EnvRow = memo(function EnvRow({
   name: string;
   value: unknown;
   index: number;
-  note?: RowNote;
+  note?: RowNote | undefined;
   readOnly: boolean;
   onValue: (name: string, value: string) => void;
   onRemove: (name: string, index: number) => void;
 }) {
   const noteId = useId();
   return (
-    <li className={ROW}>
-      <span className={NAME}>{name}</span>
+    <EnvRowShell note={note ? <ItemNote id={noteId} note={note} /> : null}>
+      <EnvName>{name}</EnvName>
       {typeof value === "string" ? (
         <Input
           value={value}
@@ -334,82 +281,6 @@ const EnvRow = memo(function EnvRow({
           onClick={() => onRemove(name, index)}
         />
       )}
-      {note ? <ItemNote id={noteId} note={note} className="pb-0 md:col-span-3" /> : null}
-    </li>
+    </EnvRowShell>
   );
 });
-
-/** A secret: its name and "Secret"; the value never leaves the server. */
-const SecretRow = memo(function SecretRow({
-  name,
-  index,
-  note,
-  readOnly,
-  onRemove,
-}: {
-  name: string;
-  index: number;
-  note?: RowNote;
-  readOnly: boolean;
-  onRemove: (name: string, index: number) => void;
-}) {
-  const noteId = useId();
-  return (
-    <li className={ROW}>
-      <span className={NAME}>{name}</span>
-      <span className="py-1.5 text-[0.8125rem] text-muted-foreground">{CONFIG_COPY.secret}</span>
-      {readOnly ? null : (
-        <RemoveButton
-          label={`Remove secret ${name}`}
-          noteId={note ? noteId : undefined}
-          onClick={() => onRemove(name, index)}
-        />
-      )}
-      {note ? <ItemNote id={noteId} note={note} className="pb-0 md:col-span-3" /> : null}
-    </li>
-  );
-});
-
-/** Add secret: a Combobox of the factory's secrets not already set here, and New secret (the add-secret sheet). */
-function SecretPicker({
-  taken,
-  describedBy,
-  onPick,
-}: {
-  taken: ReadonlySet<string>;
-  describedBy?: string;
-  onPick: (name: string) => void;
-}) {
-  const q = useQuery(secretsQueryOptions);
-  const options = useMemo(
-    () =>
-      (q.data ?? [])
-        .filter((x) => !taken.has(x.name))
-        .map((x): ComboOption => ({ value: x.name, label: x.name })),
-    [q.data, taken],
-  );
-  const newSecret = () =>
-    openSheetForResult({ kind: "add-secret", name: "" }, (name) => {
-      onPick(name);
-      returnFocusAfterChild(() => document.getElementById(SECRET_PICKER_ID));
-    });
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <div className="min-w-0 flex-1 basis-56">
-        <Combobox
-          id={SECRET_PICKER_ID}
-          value=""
-          onValueChange={onPick}
-          options={options}
-          placeholder="Pick a secret"
-          emptyText={pickEmpty(q, "No more secrets.")}
-          aria-label={CONFIG_COPY.addSecret}
-          aria-describedby={describedBy}
-        />
-      </div>
-      <Button type="button" variant="ghost" inForm onClick={newSecret}>
-        {CONFIG_COPY.newSecret}
-      </Button>
-    </div>
-  );
-}

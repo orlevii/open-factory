@@ -5,8 +5,10 @@ import {
   CONFIG_PAGE_COPY,
   CONFIG_PAGE_MSG,
   fileHasEdits,
+  INVALID_SECRET_ENTRY,
   PROFILE_TAB_COPY,
   restartsWhenIdle,
+  secretNotSet,
 } from "./messages";
 
 test.each([
@@ -32,4 +34,10 @@ test("the profile tab's copy (spec §12.5)", () => {
     "settings.json has unsaved edits. Save or discard them first.",
   );
   expect(PROFILE_TAB_COPY.formHasEdits).toBe("Unsaved changes in Configuration.");
+});
+
+test("a missing secret names its env var only when it is plain upper case (spec §6)", () => {
+  expect(secretNotSet("GH_TOKEN")).toBe("Secret for GH_TOKEN isn't set");
+  for (const n of ["ghp_abc123", "Gh_Token", `A${"B".repeat(64)}`])
+    expect(secretNotSet(n)).toBe(INVALID_SECRET_ENTRY);
 });

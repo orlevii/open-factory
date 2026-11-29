@@ -42,7 +42,12 @@ import { agentsListQueryOptions, createAgent } from "@/features/agents/api";
 import { deriveHandle, useTakenNames } from "@/features/agents/derive-handle";
 import { MANAGE_ORG_HELP } from "@/features/agents/manage-org-help";
 import { ManagerCombobox } from "@/features/agents/manager-combobox";
-import { ProfileField, type ProfileOption, ProfileSummary } from "@/features/agents/profile-field";
+import {
+  MissingSecretLine,
+  ProfileField,
+  type ProfileOption,
+  ProfileSummary,
+} from "@/features/agents/profile-field";
 import { ProjectGrantPicker } from "@/features/agents/project-grant-picker";
 import { FIELD_MENTION_NOTE, useMentionSource } from "@/features/mentions/mention-source";
 import { profileQueryOptions, profilesQueryOptions } from "@/features/profiles/api";
@@ -57,6 +62,7 @@ import { AddCredentialForm } from "@/features/settings/forms/add-credential-form
 import { AddProjectForm } from "@/features/settings/forms/add-project-form";
 import { AddSecretForm } from "@/features/settings/forms/add-secret-form";
 import { setupQueryOptions } from "@/features/setup/api";
+import { withItem, withSecret } from "@/features/sheets/add-to-list";
 import {
   clearDraft,
   clearDraftIf,
@@ -197,7 +203,7 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
       onDone={(c) =>
         void credentialAdd.finish(
           credentialsQueryOptions.queryKey,
-          c,
+          withItem(c),
           () => {
             set("credential", c.name);
             setCredentialNote(`Added ${c.name}.`);
@@ -217,7 +223,7 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
       onDone={(p) =>
         void projectAdd.finish(
           projectsQueryOptions.queryKey,
-          p,
+          withItem(p),
           // Joins the grant set as an override (setProjects).
           () =>
             s.setProjects([...latestShown.current.projects.filter((x) => x !== p.name), p.name]),
@@ -226,18 +232,23 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
       }
     />
   );
-  const secretNames = (secrets.data ?? []).map((x) => x.name);
+  const secretKeys = (secrets.data ?? []).map((x) => x.key);
   const secretForm = secretAdd.open && (
     <AddSecretForm
       key={secretAdd.round}
       frame="embedded"
       embed={secretAdd.embed}
       initialName={secretAdd.embed.start.name ?? ""}
-      existing={secretNames}
+      existing={secretKeys}
       onCancel={secretAdd.cancel}
       // The warning goes with the secrets cache; Profile is the field it served.
       onDone={(x) =>
-        void secretAdd.finish(secretsQueryOptions.queryKey, x, () => {}, byId("field-profile"))
+        void secretAdd.finish(
+          secretsQueryOptions.queryKey,
+          withSecret(x),
+          () => {},
+          byId("field-profile"),
+        )
       }
     />
   );
@@ -288,15 +299,11 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
     reason = FORM_MSG.pickCredential;
     reasonKey = "choose-credential";
   } else if (missingSecrets.length === 1) {
-    reason = (
-      <>
-        Secret <code className="font-mono">{missingSecrets[0]}</code> isn't set.
-      </>
-    );
-    reasonKey = `secrets:${missingSecrets.join(",")}`;
+    reason = <MissingSecretLine env={missingSecrets[0]?.env ?? ""} />;
+    reasonKey = `secrets:${missingSecrets.map((m) => m.env).join(",")}`;
   } else if (missingSecrets.length > 1) {
     reason = `${missingSecrets.length} secrets aren't set.`;
-    reasonKey = `secrets:${missingSecrets.join(",")}`;
+    reasonKey = `secrets:${missingSecrets.map((m) => m.env).join(",")}`;
   }
   // While a field inside has an error, every focus request (a failing submit, a mapped server error) reopens it, even
   // over the user's fold (§6.5).

@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import {
   createAgentToolSchema,
   createProfileToolSchema,
+  deleteProfileToolSchema,
   updateAgentToolSchema,
   writeAgentFileToolSchema,
   writeProfileFileToolSchema,
@@ -79,4 +80,23 @@ test("create_profile and write_profile_file refuse can_spawn", () => {
       can_spawn: ["dev"],
     }).success,
   ).toBe(false);
+});
+
+test("create_profile needs a one-line description and copies from a profile or an agent, not both", () => {
+  const ok = { name: "tt", description: "Does things" };
+  expect(createProfileToolSchema.safeParse(ok).success).toBe(true);
+  expect(createProfileToolSchema.safeParse({ ...ok, from: "dev" }).success).toBe(true);
+  expect(createProfileToolSchema.safeParse({ ...ok, from_agent: "<@k7x2m9qd|dev>" }).success).toBe(
+    true,
+  );
+  expect(createProfileToolSchema.safeParse({ name: "tt" }).success).toBe(false);
+  expect(createProfileToolSchema.safeParse({ ...ok, description: "a\nb" }).success).toBe(false);
+  const both = createProfileToolSchema.safeParse({ ...ok, from: "dev", from_agent: "dev-1" });
+  expect(both.success).toBe(false);
+  expect(both.error?.issues[0]?.message).toBe("Pick a profile or an agent to copy, not both.");
+});
+
+test("delete_profile takes only a name", () => {
+  expect(deleteProfileToolSchema.safeParse({ name: "dev" }).success).toBe(true);
+  expect(deleteProfileToolSchema.safeParse({ name: "dev", force: true }).success).toBe(false);
 });

@@ -26,8 +26,11 @@ const ORG_TOOLS = [
   "write_agent_file",
   "archive_agent",
   "unarchive_agent",
-  "list_templates",
-  "get_template",
+  "list_profiles",
+  "get_profile",
+  "create_profile",
+  "write_profile_file",
+  "delete_profile",
   "list_library",
   "list_org_resources",
 ];
@@ -41,18 +44,18 @@ const row = async (handle: string) => {
   if (!r) throw new Error(`no agent ${handle}`);
   return r;
 };
-const writeTemplate = (name: string, extra = "") => {
-  const d = path.join(t.factoryHome, "templates", name);
+const writeProfile = (name: string, extra = "") => {
+  const d = path.join(t.factoryHome, "profiles", name);
   mkdirSync(d, { recursive: true });
   writeFileSync(
-    path.join(d, "template.yaml"),
-    `name: ${name}\ndisplay_name: ${name}\nruntime: docker\n${extra}`,
+    path.join(d, "profile.yaml"),
+    `description: The ${name} profile\nruntime: docker\n${extra}`,
   );
   writeFileSync(path.join(d, "AGENTS.md"), `# ${name}\n`);
   return d;
 };
 const body = (handle: string) => ({
-  template: "dev",
+  profile: "dev",
   handle,
   displayName: handle,
   description: "",
@@ -87,9 +90,9 @@ beforeAll(async () => {
   await t.app.secrets.put("S", SECRET);
   const repo = mkdtempSync(path.join(tmpdir(), "repo-"));
   await t.app.projects.create({ name: "site", hostPath: repo });
-  writeTemplate("dev", `secrets:\n  - S\n`);
-  writeTemplate("lead");
-  await t.app.templates.scan();
+  writeProfile("dev", `secrets:\n  - S\n`);
+  writeProfile("lead");
+  await t.app.profiles.scan();
   await t.app.agents.create(body("hr-bot"), human);
   await t.app.agents.update(await t.refOf("hr-bot"), { manageOrg: true }, human);
   await t.app.agents.create(body("plain"), human);
@@ -128,7 +131,7 @@ test("a handler reached with a revoked caller row refuses with the sentence", as
     facing: async () => ({ mention: (h) => `@${h}`, render: (x) => x }),
     agents: t.app.agents,
     config: t.app.configs,
-    templates: t.app.templates,
+    profiles: t.app.profiles,
     library: t.app.library,
     credentials: t.app.credentials,
     secrets: t.app.secrets,
@@ -156,7 +159,7 @@ test("a handler reached with a revoked caller row refuses with the sentence", as
 });
 
 const createArgs = (handle: string, extra: object = {}) => ({
-  template: "dev",
+  profile: "dev",
   handle: `@${handle}`,
   display_name: "C",
   description: "d",
@@ -246,7 +249,7 @@ test("update_agent moves an agent to a new manager and reports reports_to as cha
 
 test("create_agent with a taken name returns the human sentence on the handle field", async () => {
   const r = await call("hr-bot", "create_agent", {
-    template: "dev",
+    profile: "dev",
     handle: "plain",
     display_name: "P",
     description: "",
@@ -444,14 +447,14 @@ test("an agent editing its own description gets its restart with wake; another a
   }
 });
 
-test("get_template returns files with hashes, and a linked file as an error", async () => {
-  const dir = writeTemplate("linked");
+test("get_profile returns files with hashes, and a linked file as an error", async () => {
+  const dir = writeProfile("linked");
   writeFileSync(path.join(dir, "real.json"), "{}");
   symlinkSync(path.join(dir, "real.json"), path.join(dir, "settings.json"));
-  await t.app.templates.scan();
-  const r = await call("hr-bot", "get_template", { name: "linked" });
+  await t.app.profiles.scan();
+  const r = await call("hr-bot", "get_profile", { name: "linked" });
   expect(r.json.files["settings.json"]).toEqual({ error: "settings.json is a link; ask a human." });
-  expect(r.json.files["template.yaml"]).toMatchObject({
+  expect(r.json.files["profile.yaml"]).toMatchObject({
     content: expect.stringContaining("linked"),
     hash: expect.any(String),
   });
@@ -459,9 +462,14 @@ test("get_template returns files with hashes, and a linked file as an error", as
   expect(r.text).not.toContain(t.factoryHome);
 });
 
-test("list_templates lists name, display name, description and validity", async () => {
-  const r = await call("hr-bot", "list_templates", {});
-  expect(r.json).toContainEqual({ name: "dev", display_name: "dev", description: "", valid: true });
+test("list_profiles lists name, display name, description and validity", async () => {
+  const r = await call("hr-bot", "list_profiles", {});
+  expect(r.json).toContainEqual({
+    name: "dev",
+    display_name: "dev",
+    description: "The dev profile",
+    valid: true,
+  });
 });
 
 test("archive_agent and unarchive_agent follow the human rules; self-archive is refused", async () => {
@@ -510,14 +518,14 @@ test("list_org_resources has names only, marks the default credential, and no ho
 test("no tool result holds a secret value, a credential token or a host path (AC 6)", async () => {
   // [tool, args, expectError]: only the calls marked true are meant to fail; every other call must succeed.
   const calls: [string, object, boolean][] = [
-    ["list_templates", {}, false],
-    ["get_template", { name: "dev" }, false],
+    ["list_profiles", {}, false],
+    ["get_profile", { name: "dev" }, false],
     ["get_agent", { target: "dev-1" }, false],
     ["get_agent", { target: "hr-bot" }, false],
     [
       "create_agent",
       {
-        template: "dev",
+        profile: "dev",
         handle: "scan-1",
         display_name: "S",
         description: "",
@@ -543,7 +551,7 @@ test("no tool result holds a secret value, a credential token or a host path (AC
     [
       "create_agent",
       {
-        template: "dev",
+        profile: "dev",
         handle: "scan-1",
         display_name: "S",
         description: "",
@@ -580,7 +588,7 @@ test("no tool result holds a secret value, a credential token or a host path (AC
   // A project whose folder is gone: the materialize failure names no host path to the agent.
   rmSync(repo, { recursive: true, force: true });
   const gone = await call("hr-bot", "create_agent", {
-    template: "dev",
+    profile: "dev",
     handle: "scan-2",
     display_name: "S",
     description: "",

@@ -1,4 +1,4 @@
-import type { TemplateIssue } from "@open-factory/shared";
+import type { ProfileIssue } from "@open-factory/shared";
 import { ApiError, FieldError } from "../../errors.ts";
 import { toolError } from "../server.ts";
 
@@ -9,14 +9,14 @@ const TOOL_FIELD: Record<string, string> = {
 };
 
 /** `path: message`, or the file when the issue has no path. */
-const issueLine = (i: TemplateIssue) => {
+const issueLine = (i: ProfileIssue) => {
   const where = i.path ?? i.file;
   return i.message.startsWith(where) ? i.message : `${where}: ${i.message}`;
 };
 
 /**
  * An org service's refusal as a tool error (spec §7.2): a `FieldError` becomes `<field>: <message>` (for example
- * "handle: Another agent or person has this handle"), an `invalid_config` (a template) or `config_invalid` (an agent's
+ * "handle: Another agent or person has this handle"), an `invalid_config` (a profile) or `config_invalid` (an agent's
  * files) lists its error issues as
  * `path: message` lines, any other `ApiError` (`OrgRefusedError` included) is its own sentence. Anything else is a bug and is rethrown: the SDK answers it without the message.
  */
@@ -28,7 +28,7 @@ export function toolErrorOf(err: unknown): ReturnType<typeof toolError> {
   if (err instanceof ApiError) {
     const issues =
       err.code === "invalid_config" || err.code === "config_invalid"
-        ? (err.extra.issues as TemplateIssue[] | undefined)
+        ? (err.extra.issues as ProfileIssue[] | undefined)
         : undefined;
     const errors = issues?.filter((i) => i.severity === "error") ?? [];
     return toolError(errors.length ? errors.map(issueLine).join("\n") : err.message);

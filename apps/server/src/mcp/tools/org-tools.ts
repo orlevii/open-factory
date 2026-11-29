@@ -2,15 +2,16 @@ import {
   type Actor,
   actorBy,
   createAgentToolSchema,
-  createTemplateToolSchema,
+  createProfileToolSchema,
+  deleteProfileToolSchema,
   getAgentToolSchema,
-  getTemplateToolSchema,
+  getProfileToolSchema,
   LIBRARY_LIST_MAX,
   listLibraryToolSchema,
   type PatchAgentBody,
   updateAgentToolSchema,
   writeAgentFileToolSchema,
-  writeTemplateFileToolSchema,
+  writeProfileFileToolSchema,
 } from "@open-factory/shared";
 import { agentMentionOf } from "@open-factory/shared/mentions";
 import { z } from "zod";
@@ -43,12 +44,12 @@ export type OrgToolDeps = {
   facing(want: { handles?: readonly string[]; texts?: readonly string[] }): Promise<AgentFacing>;
   agents: AgentService;
   config: ConfigService;
-  templates: ProfileIndex;
+  profiles: ProfileIndex;
   library: LibraryIndex;
   credentials: CredentialService;
   secrets: SecretService;
   projects: ProjectService;
-  /** Template creation publishes its `org_action` toast here, after the commit (spec §8.3). */
+  /** Profile creation publishes its `org_action` toast here, after the commit (spec §8.3). */
   bus: Pick<EventBus, "publishAll">;
   /** The factory default credential's name, read at each call: `list_org_resources` marks it. */
   defaultCredential: () => string | undefined;
@@ -118,11 +119,11 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
 
   return [
     tool(
-      "list_templates",
-      "List the agent templates: name, display name, description and whether it is valid.",
+      "list_profiles",
+      "List the agent profiles: name, display name, description and whether it is valid.",
       noArgs,
       async () =>
-        (await d.templates.scan()).map((r) => ({
+        (await d.profiles.scan()).map((r) => ({
           name: r.name,
           display_name: r.config?.displayName ?? r.name,
           description: r.config?.description ?? "",
@@ -130,52 +131,66 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
         })),
     ),
     tool(
-      "get_template",
-      "Read a template's four files (template.yaml, settings.json, mcp.json, AGENTS.md) with their hashes and its issues.",
-      getTemplateToolSchema,
+      "get_profile",
+      "Read a profile: its four files (profile.yaml, settings.json, mcp.json, AGENTS.md) with their hashes (pass one back as base_hash to write_profile_file), its issues and its config (null while profile.yaml has errors), bundled skills included.",
+      getProfileToolSchema,
       async ({ name }) => {
-        const v = await d.templates.orgView(name.trim());
+        const v = await d.profiles.orgView(name.trim());
         return { name: name.trim(), ...v };
       },
     ),
     tool(
-      "create_template",
-      "Create a template: a new scaffold, or a copy of an existing one (from) with its files and skills. Returns its name and issues. Every human sees a toast.",
-      createTemplateToolSchema,
+      "create_profile",
+      "Create a profile: a new scaffold, a copy of a profile (from) with its files and skills, or an agent's config saved as a profile (from_agent), without its credential, projects and may_spawn. The name can't be changed later; the description is one line. Returns its name and issues. Every human sees a toast.",
+      createProfileToolSchema,
       async (a, actor) => {
         const b = {
           name: a.name,
-          displayName: a.display_name,
-          ...(a.description !== undefined ? { description: a.description } : {}),
+          description: a.description,
+          ...(a.display_name !== undefined ? { displayName: a.display_name } : {}),
         };
-        const { issues } =
-          a.from !== undefined
-            ? await d.templates.copyFrom(a.from, b, actor)
-            : await d.templates.create(b);
+        let issues: Awaited<ReturnType<ProfileIndex["create"]>>["issues"];
+        let warning: string | undefined;
+        if (a.from !== undefined)
+          ({ issues } = await d.profiles.copyFrom({ ...b, from: a.from.trim() }, actor));
+        else if (a.from_agent !== undefined) {
+          const agent = await d.agents.agentOf(a.from_agent);
+          warning = agent.warning;
+          ({ issues } = await d.profiles.fromAgent({ ...b, agentRef: agent.ref }, actor));
+        } else ({ issues } = await d.profiles.create(b, actor));
         d.bus.publishAll({
           type: "org_action",
-          action: "template_created",
+          action: "profile_created",
           by: actorBy(actor),
           subject: a.name,
         });
-        return { name: a.name, issues };
+        return { name: a.name, issues, ...warned(warning) };
       },
     ),
     tool(
-      "write_template_file",
-      "Replace one of a template's four files (template.yaml, settings.json, mcp.json, AGENTS.md) with the whole new content. base_hash is the hash get_template gave you for it; null only for a file that doesn't exist yet. A write that causes an error is refused whole, and runtime, image and permission mode are for humans. Returns the new hash and the template's issues.",
-      writeTemplateFileToolSchema,
+      "write_profile_file",
+      "Replace one of a profile's four files (profile.yaml, settings.json, mcp.json, AGENTS.md) with the whole new content. base_hash is the hash get_profile gave you for it; null only for a file that doesn't exist yet. A write that causes an error is refused whole, and runtime, image and permission mode are for humans. Editing a profile changes no agent created from it. Returns the new hash and the profile's issues.",
+      writeProfileFileToolSchema,
       async (a, actor) => {
         try {
-          return await d.templates.writeFile(a.name, a.file, a.content, a.base_hash, actor);
+          return await d.profiles.writeFile(a.name, a.file, a.content, a.base_hash, actor);
         } catch (err) {
           // A stale hash is a 409 for humans; the agent is told which file to re-read.
           if (err instanceof ApiError && err.code === "changed_on_disk")
             throw new OrgRefusedError(
-              `${a.file} changed since you read it; call get_template again.`,
+              `${a.file} changed since you read it; call get_profile again.`,
             );
           throw err;
         }
+      },
+    ),
+    tool(
+      "delete_profile",
+      "Delete a profile: its folder and everything in it. Refused while any agent (archived ones too) may spawn it; the refusal names them. Agents created from it keep their own copy.",
+      deleteProfileToolSchema,
+      async ({ name }, actor) => {
+        await d.profiles.remove(name.trim(), actor);
+        return { name: name.trim(), deleted: true };
       },
     ),
     tool(
@@ -205,7 +220,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "create_agent",
-      "Create a persistent agent from a template, the way a human does in New agent: the template's files are copied into the agent, so later template edits don't reach it. reports_to is required: an agent or a person, as <@ref|handle>. Without credential it follows the factory default; without may_spawn it can't spawn. It never gets manage_org.",
+      "Create a persistent agent from a profile, the way a human does in New agent: the profile's files are copied into the agent, so later profile edits don't reach it. reports_to is required: an agent or a person, as <@ref|handle>. Without credential it follows the factory default; without may_spawn it can't spawn. It never gets manage_org.",
       createAgentToolSchema,
       async (a, actor) => {
         const handle = a.handle.trim().replace(/^@/, "");
@@ -213,7 +228,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
         const mentionWarnings: string[] = [];
         await d.agents.create(
           {
-            template: a.template.trim(),
+            profile: a.profile.trim(),
             handle,
             displayName: a.display_name,
             description: a.description,
@@ -327,8 +342,8 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
               ? "host"
               : g.kind === "source"
                 ? g.source.kind
-                : g.kind === "template"
-                  ? `template:${g.template}`
+                : g.kind === "profile"
+                  ? `profile:${g.profile}`
                   : "unknown";
           const pin = g.kind === "source" ? shortPin(g.source.pin) : null;
           return g.skills

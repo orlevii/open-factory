@@ -680,7 +680,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
       org: {
         agents,
         config: configs,
-        templates: profiles,
+        profiles,
         library,
         credentials,
         secrets: app.secrets,

@@ -175,7 +175,7 @@ test("spawn: child row, a config copy without projects or credential, brief, spa
   ]);
   expect((await events(t, child.id))[0]).toMatchObject({
     seq: 1,
-    event: { type: "spawned", by: mentionOf(testRef(lead.id)), template: "tech-lead" },
+    event: { type: "spawned", by: mentionOf(testRef(lead.id)), profile: "tech-lead" },
   });
   expect(await peerRowsTo(t, pm.id)).toEqual([
     expect.objectContaining({ kind: "peer_joined", subjectAgentId: child.id, notice: "peer" }),

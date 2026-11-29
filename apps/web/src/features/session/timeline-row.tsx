@@ -110,7 +110,7 @@ export function quietText(e: AnyEvent, interrupted = false): ReactNode {
     case "spawned":
       return (
         <>
-          Spawned by <Actor by={e.by} /> from template <Mono>{e.template}</Mono>
+          Spawned by <Actor by={e.by} /> from profile <Mono>{e.profile}</Mono>
         </>
       );
     case "terminated":

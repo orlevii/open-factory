@@ -399,10 +399,10 @@ export class ProfileIndex {
 
   /**
    * What an agent's `get_profile` shows (I7 §7.1): the four files read with `lstat` first (a link is reported, never
-   * followed) and the issues. Never the folder's host path.
+   * followed), the issues and the indexed config (null while profile.yaml doesn't parse). Never the folder's host path.
    */
   async orgView(name: string): Promise<{
-    runtime: string | null;
+    config: ProfileIndexed | null;
     files: Record<ProfileFile, { content: string; hash: string } | { error: string } | null>;
     issues: ProfileIssue[];
   }> {
@@ -423,7 +423,7 @@ export class ProfileIndex {
         }),
       ),
     ) as Record<ProfileFile, { content: string; hash: string } | { error: string } | null>;
-    return { runtime: row.config?.runtime ?? null, files, issues: row.issues };
+    return { config: row.config, files, issues: row.issues };
   }
 
   /**

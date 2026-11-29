@@ -366,7 +366,7 @@ export class SpawnService {
           {
             type: "spawned",
             by: await mentionOfPrincipal(tx, spawner.id),
-            template: copy.profileName,
+            profile: copy.profileName,
           },
           tx,
         );

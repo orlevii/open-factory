@@ -18,6 +18,9 @@ const principalRef = z
 
 export const getProfileToolSchema = z.object({ name: ref.describe("The profile's name") });
 
+/** Refused while any agent's may_spawn names the profile (spec §14); the name is permanent, so there is no rename. */
+export const deleteProfileToolSchema = z.strictObject({ name: ref.describe("The profile's name") });
+
 export const getAgentToolSchema = z.object({ target: principalRef });
 
 /** Create copies the profile into the new agent's config files (spec §8.1); config is changed with write_agent_file. */
@@ -103,27 +106,35 @@ export const listLibraryToolSchema = z.object({
 /** Every list in `list_library` is cut here, with `more: true` and a note to narrow `query`. */
 export const LIBRARY_LIST_MAX = 200;
 
-export const createProfileToolSchema = z.strictObject({
-  name: createProfileBodySchema.shape.name.describe(
-    "The new profile's name; it can't be changed later",
-  ),
-  display_name: z
-    .string()
-    .trim()
-    .min(1)
-    .max(80)
-    .optional()
-    .describe("The profile's display name (default: its name)"),
-  description: createProfileBodySchema.shape.description.describe(
-    "One line on what the profile is for",
-  ),
-  from: ref
-    .optional()
-    .describe("A profile to copy its files and skills from (default: a new scaffold)"),
-  from_agent: ref
-    .optional()
-    .describe("An agent to copy its config from, as its ref (not with from)"),
-});
+/** A new scaffold, a copy of a profile (`from`) or Save as profile (`from_agent`, spec §8.2). */
+export const createProfileToolSchema = z
+  .strictObject({
+    name: createProfileBodySchema.shape.name.describe(
+      "The new profile's name; it can't be changed later",
+    ),
+    display_name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(80)
+      .optional()
+      .describe("The profile's display name (default: its name)"),
+    description: createProfileBodySchema.shape.description.describe(
+      "One line on what the profile is for",
+    ),
+    from: ref
+      .optional()
+      .describe("A profile to copy its files and skills from (default: a new scaffold)"),
+    from_agent: principalRef
+      .optional()
+      .describe(
+        "An agent to copy its config from, without its credential, projects and may_spawn: their mention <@ref|handle>, ref, or @handle (not with from)",
+      ),
+  })
+  .refine((b) => b.from === undefined || b.from_agent === undefined, {
+    message: "Pick a profile or an agent to copy, not both.",
+    path: ["from_agent"],
+  });
 
 export const writeProfileFileToolSchema = z
   .strictObject({

@@ -241,12 +241,12 @@ test("spawner: Spawning section with no spawn limit stated and no example handle
 });
 
 const manageOrgLines = [
-  "- A human gave you manage_org. With `mcp__factory__get_agent`, `create_agent`, `update_agent`, `write_agent_file`, `archive_agent`, `unarchive_agent`, `list_templates`, `get_template`, `list_library` and `list_org_resources` you can create persistent agents, set managers, edit their configuration, archive and unarchive.",
+  "- A human gave you manage_org. With `mcp__factory__get_agent`, `create_agent`, `update_agent`, `write_agent_file`, `archive_agent`, `unarchive_agent`, `list_profiles`, `get_profile`, `list_library` and `list_org_resources` you can create persistent agents, set managers, edit their configuration, archive and unarchive.",
   "- Every change is recorded and shown to the humans and to the affected agents' managers.",
   "- An agent's configuration is its files: agent.yaml, settings.json, mcp.json and AGENTS.md (its role). `write_agent_file` replaces one file whole; `update_agent` changes only the display name, description and manager.",
   "- You can add deny and ask rules but never remove them. The local runtime, image and permission mode, user accounts, secret values and manage_org itself are for humans, and an agent's runtime is fixed when it is created.",
   "- Read before you write: `get_agent` returns each file's hash, which `write_agent_file` needs as base_hash.",
-  "- With `mcp__factory__create_template` and `write_template_file` you can create and edit templates; `get_template` returns the hash `write_template_file` needs. `create_agent` copies a template into the new agent, so editing a template changes no existing agent.",
+  "- With `mcp__factory__create_profile`, `write_profile_file` and `delete_profile` you can create, edit and delete profiles; `get_profile` returns the hash `write_profile_file` needs. `create_profile` with from_agent saves an agent's config as a profile. `create_agent` copies a profile into the new agent, so editing a profile changes no existing agent. A profile can't be deleted while an agent may spawn it.",
   "- Your own changes restart you when you're idle (background tasks finished; crons are stopped), and you continue on your own.",
   "- Changes reach an agent when it restarts: when idle by default, now with `mcp__factory__restart_agent`.",
 ];

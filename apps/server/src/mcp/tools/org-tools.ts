@@ -204,11 +204,11 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
           d.config.getConfigAndSecrets(ref),
           d.secrets.list(),
         ]);
-        // A key with no row (not created yet) shows its key as the display name: the label is never blank.
+        // A key with no row (not created yet) has a null display name: the key is never echoed as a label.
         const labels = new Map(known.map((s) => [s.key, s.displayName]));
         const secrets = Object.entries(secretMap)
           .sort(([x], [y]) => x.localeCompare(y))
-          .map(([env, key]) => ({ env, key, display_name: labels.get(key) ?? key }));
+          .map(([env, key]) => ({ env, key, display_name: labels.get(key) ?? null }));
         const facing = await d.facing({ texts: [a.description] });
         return {
           handle: a.handle,

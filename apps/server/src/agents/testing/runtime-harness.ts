@@ -71,7 +71,7 @@ export const testEffective = (config: Partial<AgentRunConfig> = {}): Effective =
     maySpawn: [],
     skills: [],
     env: {},
-    secrets: [],
+    secrets: {},
     ...config,
   } as AgentRunConfig,
   sources: {

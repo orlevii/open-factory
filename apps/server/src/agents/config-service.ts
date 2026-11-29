@@ -107,12 +107,6 @@ export class ConfigService {
     }
   }
 
-  /** The agent's effective `secrets` map (ENV name -> secret key); empty when the config doesn't resolve. */
-  async effectiveSecrets(ref: string): Promise<Record<string, string>> {
-    const current = await this.effectiveOrNull(await this.rowByRef(ref));
-    return current?.config.secrets ?? {};
-  }
-
   private refs() {
     return configRefs(this.d.db);
   }

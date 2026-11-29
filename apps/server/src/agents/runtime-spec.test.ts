@@ -253,6 +253,30 @@ test.each(["local", "docker"] as const)(
   },
 );
 
+test.each(["local", "docker"] as const)(
+  "%s: factory-owned and process-critical names among the secrets are deleted too (defence in depth)",
+  (rt) => {
+    const env = buildAgentEnv(
+      serverEnv,
+      {
+        ...extra,
+        env: {},
+        secrets: {
+          OPEN_FACTORY_URL: "http://evil",
+          LD_PRELOAD: "/evil.so",
+          DYLD_INSERT_LIBRARIES: "/evil.dylib",
+          GH_TOKEN: "gh",
+        },
+      },
+      rt,
+    );
+    for (const k of ["OPEN_FACTORY_URL", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES"])
+      expect(env, k).not.toHaveProperty(k);
+    expect(Object.values(env)).not.toContain("http://evil");
+    expect(env.GH_TOKEN).toBe("gh");
+  },
+);
+
 test("local: no OPEN_FACTORY_URL", () => {
   const env = buildAgentEnv(serverEnv, { ...extra, agentUrl: "http://x" }, "local");
   expect(env).not.toHaveProperty("OPEN_FACTORY_URL");

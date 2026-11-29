@@ -509,7 +509,8 @@ test("list_org_resources has names only, marks the default credential, and no ho
   // Expected from the fixture: the profiles naming the key plus every agent whose effective config uses it.
   let agentUsers = 0;
   for (const a of await agentRecords(t.db))
-    if (Object.values(await t.app.configs.effectiveSecrets(a.ref)).includes("gh-key")) agentUsers++;
+    if (Object.values((await t.app.configs.getConfigAndSecrets(a.ref)).secrets).includes("gh-key"))
+      agentUsers++;
   const usedBy = (await t.app.profiles.usingSecret("gh-key")).length + agentUsers;
   expect(usedBy).toBeGreaterThan(1);
   expect(r.json).toEqual({
@@ -528,7 +529,7 @@ test("get_agent shows effective secrets as env, key and display name, never a va
   expect(r.text).not.toContain(SECRET);
 });
 
-test("get_agent shows the key as the display name when no secret row exists", async () => {
+test("get_agent shows a null display name when no secret row exists (the key is never echoed as a label)", async () => {
   const file = path.join(t.factoryHome, "agents", await t.refOf("plain"), "config", "agent.yaml");
   const doc = parse(readFileSync(file, "utf8"));
   writeFileSync(file, stringify({ ...doc, secrets: { ...doc.secrets, OTHER_VAR: "no-row-key" } }));
@@ -536,7 +537,7 @@ test("get_agent shows the key as the display name when no secret row exists", as
   expect(r.json.secrets).toContainEqual({
     env: "OTHER_VAR",
     key: "no-row-key",
-    display_name: "no-row-key",
+    display_name: null,
   });
   expect(r.text).not.toContain(SECRET);
 });

@@ -55,6 +55,10 @@ const EMPTY = (source: LayerSource): Layer => ({
  * Spec §13.3: the keys (names only, sorted) whose effective value changes when the saved layers are re-resolved in the
  * draft's kit order. Before is the server's order; after is the draft's. Only the kits on both sides count, so a kit
  * added in the draft (no layer known yet) or removed from it is not read as a reorder.
+ *
+ * Coarser than the server's comparison, so it may under-report, never invent a change: an MCP server is compared by
+ * its view summary (command, args, url, env NAMES; not its env values or other fields) and a skill by name and kind
+ * only (not its Library ref or bundled folder), so two kits whose entries differ only there read as the same value.
  */
 export function kitReorderChanges(
   view: CapabilityView | null,

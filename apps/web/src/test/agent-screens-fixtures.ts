@@ -82,6 +82,7 @@ export const factorySettings = (o: Partial<FactorySettingsDto> = {}): FactorySet
   defaultImage: "ghcr.io/x/base:latest",
   updatedAt: null,
   updatedBy: null,
+  inheritors: { model: [], effort: [], image: [], credential: [] },
   ...o,
 });
 

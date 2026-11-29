@@ -1,10 +1,8 @@
 import {
   ApiError,
-  EFFORTS,
+  type EFFORTS,
   type FactorySettingsDto,
-  MODEL_ALIASES,
-  MODEL_IDS,
-  MODEL_MSG,
+  type InheritedDefault,
   type PatchFactorySettings,
   patchFactorySettingsSchema,
 } from "@open-factory/shared";
@@ -20,27 +18,30 @@ import {
 } from "react";
 import { CodeText } from "@/components/code-text";
 import { ErrorLine } from "@/components/error-line";
-import { FieldNote, noteDescribedBy } from "@/components/field-note";
 import { FieldShell } from "@/components/field-shell";
 import { FormOutcome, useOutcome } from "@/components/forms/form-outcome";
 import { useFieldErrors } from "@/components/forms/use-field-errors";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { SegmentedControl } from "@/components/ui/segmented-control";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectLabel,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { FORM_MSG } from "@/lib/form-messages.ts";
 import { type Arrival, arrive, useArrivalTint } from "@/lib/use-arrival";
-import { credentialsQueryOptions, factorySettingsQueryOptions, patchFactorySettings } from "./api";
-import { AgentLinks, SettingsSection, smallClass } from "./shared";
+import { factorySettingsQueryOptions, patchFactorySettings } from "./api";
+import {
+  CredentialDefault,
+  CUSTOM,
+  DEFAULTS_COPY,
+  EffortDefault,
+  type InUse,
+  inUseNote,
+  KNOWN_MODELS,
+  ModelDefault,
+  NONE,
+  RuntimeDefault,
+  restartLine,
+  withUsedBy,
+} from "./defaults-group";
+import { SettingsSection, smallClass } from "./shared";
 
 /** The rows `?default=` arrives at: the run settings a Configure row's "Factory default" link names (spec §13.3). */
 export const FACTORY_ARRIVALS = [
@@ -69,6 +70,13 @@ const DEFAULTS = [
 ] as const;
 type DefaultField = (typeof DEFAULTS)[number];
 type Key = Field | DefaultField;
+/** The form's defaults whose change restarts the agents inheriting them. */
+const INHERITED: Partial<Record<DefaultField, InheritedDefault>> = {
+  defaultModel: "model",
+  defaultEffort: "effort",
+  defaultImage: "image",
+  defaultCredential: "credential",
+};
 const KEYS: readonly Key[] = [...FIELDS, ...DEFAULTS];
 type Values = Record<Key, string>;
 
@@ -124,27 +132,6 @@ const LABELS: Record<Field, string> = {
   loopGuardWindowMinutes: "Loop guard window",
 };
 
-/** Exact copy (spec §13.2). The help covers the five defaults only: the warm window stays live without a restart. */
-const DEFAULTS_COPY = {
-  title: "Defaults for agents",
-  help: "Agents that don't set their own follow these. Changing one restarts those agents when idle.",
-  runtimeNote: "Applies to new agents only.",
-  imageHelp: "Empty uses the server's image.",
-  claudeDefault: "Claude Code default",
-  none: "None",
-  custom: "Custom…",
-  aliases: "Aliases",
-  modelIds: "Model ids",
-  inUseList: "Agents using the default credential",
-} as const;
-const inUseNote = (n: number) => `In use by ${n} agent${n === 1 ? "" : "s"}.`;
-
-/** A Select item's value for "unset": Radix Select refuses an empty one. */
-const NONE = "__none";
-const CUSTOM = "__custom";
-const KNOWN_MODELS: ReadonlySet<string> = new Set<string>([...MODEL_ALIASES, ...MODEL_IDS]);
-
-type InUse = { usedBy: string[]; archived: string[] };
 const strings = (x: unknown): string[] =>
   Array.isArray(x) ? x.filter((s): s is string => typeof s === "string") : [];
 
@@ -241,6 +228,11 @@ function FactoryForm({
 
   const changed = (k: Key) => v[k] !== base.current[k];
   const dirty = KEYS.some(changed);
+  const heirs = server.inheritors;
+  const restarts = restartLine(
+    heirs,
+    DEFAULTS.filter(changed).flatMap((k) => INHERITED[k] ?? []),
+  );
   const showCustomModel =
     customModel || (v.defaultModel !== "" && !KNOWN_MODELS.has(v.defaultModel));
 
@@ -395,6 +387,7 @@ function FactoryForm({
           <ArrivalRow name="model" {...arrivalProps}>
             <ModelDefault
               value={v.defaultModel}
+              help={withUsedBy(undefined, heirs.model)}
               custom={showCustomModel}
               error={f.errors.defaultModel}
               onPick={(picked) => {
@@ -408,6 +401,7 @@ function FactoryForm({
           <ArrivalRow name="effort" {...arrivalProps}>
             <EffortDefault
               value={v.defaultEffort}
+              help={withUsedBy(undefined, heirs.effort)}
               error={f.errors.defaultEffort}
               onChange={(e) => edit("defaultEffort", e)}
             />
@@ -422,7 +416,7 @@ function FactoryForm({
             <FieldShell
               name="defaultImage"
               label="Image"
-              help={DEFAULTS_COPY.imageHelp}
+              help={withUsedBy(DEFAULTS_COPY.imageHelp, heirs.image)}
               error={f.errors.defaultImage}
             >
               {(a) => (
@@ -443,12 +437,14 @@ function FactoryForm({
           <ArrivalRow name="credential" {...arrivalProps}>
             <CredentialDefault
               value={v.defaultCredential}
+              help={withUsedBy(undefined, heirs.credential)}
               error={f.errors.defaultCredential}
               inUse={inUse}
               onChange={(c) => edit("defaultCredential", c)}
             />
           </ArrivalRow>
         </fieldset>
+        {restarts ? <p className={`${smallClass} text-muted-foreground`}>{restarts}</p> : null}
         <FormOutcome outcome={o.outcome} pending={pending ? "Saving…" : undefined} />
         <div>
           <Button type="submit" aria-disabled={pending || undefined}>
@@ -458,218 +454,5 @@ function FactoryForm({
         </div>
       </fieldset>
     </form>
-  );
-}
-
-/** The default model (the Configure picker's list): unset, the aliases, the model ids, then Custom… with a mono input. */
-function ModelDefault({
-  value,
-  custom,
-  error,
-  onPick,
-  onType,
-  onBlur,
-}: {
-  value: string;
-  custom: boolean;
-  error: string | undefined;
-  onPick(v: string): void;
-  onType(v: string): void;
-  onBlur(e: { relatedTarget: EventTarget | null }): void;
-}) {
-  return (
-    <div className="grid gap-2">
-      <FieldShell name="defaultModel-pick" label="Model">
-        {(a) => (
-          <Select value={custom ? CUSTOM : value || NONE} onValueChange={onPick}>
-            <SelectTrigger id={a.id} aria-describedby={a.describedBy}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={NONE}>{DEFAULTS_COPY.claudeDefault}</SelectItem>
-              <SelectGroup>
-                <SelectLabel>{DEFAULTS_COPY.aliases}</SelectLabel>
-                {MODEL_ALIASES.map((m) => (
-                  <SelectItem key={m} value={m}>
-                    {m}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-              <SelectGroup>
-                <SelectLabel>{DEFAULTS_COPY.modelIds}</SelectLabel>
-                {MODEL_IDS.map((m) => (
-                  <SelectItem key={m} value={m}>
-                    {m}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-              <SelectItem value={CUSTOM}>{DEFAULTS_COPY.custom}</SelectItem>
-            </SelectContent>
-          </Select>
-        )}
-      </FieldShell>
-      {custom ? (
-        <FieldShell
-          name="defaultModel"
-          label="Custom model"
-          hideLabel
-          help={MODEL_MSG.chars}
-          error={error}
-        >
-          {(a) => (
-            <Input
-              id={a.id}
-              name="defaultModel"
-              aria-invalid={a.invalid || undefined}
-              aria-describedby={a.describedBy}
-              spellCheck={false}
-              autoComplete="off"
-              className="font-mono"
-              value={value}
-              onChange={(e) => onType(e.target.value)}
-              onBlur={onBlur}
-            />
-          )}
-        </FieldShell>
-      ) : null}
-    </div>
-  );
-}
-
-function EffortDefault({
-  value,
-  error,
-  onChange,
-}: {
-  value: string;
-  error: string | undefined;
-  onChange(v: string): void;
-}) {
-  return (
-    <FieldShell name="defaultEffort" label="Effort" error={error}>
-      {(a) => (
-        <Select value={value || NONE} onValueChange={(e) => onChange(e === NONE ? "" : e)}>
-          <SelectTrigger
-            id={a.id}
-            aria-describedby={a.describedBy}
-            aria-invalid={a.invalid || undefined}
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={NONE}>{DEFAULTS_COPY.claudeDefault}</SelectItem>
-            {EFFORTS.map((e) => (
-              <SelectItem key={e} value={e}>
-                {e}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      )}
-    </FieldShell>
-  );
-}
-
-/** Local is offered only when the factory allows it (or is already the default). The one non-live default. */
-function RuntimeDefault({
-  value,
-  allowLocal,
-  error,
-  onChange,
-}: {
-  value: string;
-  allowLocal: boolean;
-  error: string | undefined;
-  onChange(v: "docker" | "local"): void;
-}) {
-  const options =
-    allowLocal || value === "local"
-      ? ([
-          { value: "docker", label: "Docker" },
-          { value: "local", label: "Local" },
-        ] as const)
-      : ([{ value: "docker", label: "Docker" }] as const);
-  const id = "field-defaultRuntime";
-  return (
-    <div data-field="" className="grid min-w-0 gap-1.5">
-      <SegmentedControl
-        id={id}
-        legend="Runtime"
-        legendVisible
-        name="defaultRuntime"
-        value={value === "local" ? "local" : "docker"}
-        options={options}
-        describedBy={noteDescribedBy(id, { help: DEFAULTS_COPY.runtimeNote, error })}
-        invalid={Boolean(error)}
-        onChange={onChange}
-      />
-      <FieldNote id={id} help={DEFAULTS_COPY.runtimeNote} error={error} />
-    </div>
-  );
-}
-
-/**
- * The default credential: None or one of the factory's credentials, by name (never a value). A name that no longer
- * exists stays shown. A refused clear lists the agents relying on it in place, archived ones marked.
- */
-function CredentialDefault({
-  value,
-  error,
-  inUse,
-  onChange,
-}: {
-  value: string;
-  error: string | undefined;
-  inUse: InUse | undefined;
-  onChange(v: string): void;
-}) {
-  const names = useQuery(credentialsQueryOptions).data?.map((c) => c.name) ?? [];
-  const options = value && !names.includes(value) ? [value, ...names] : names;
-  return (
-    <FieldShell
-      name="defaultCredential"
-      label="Default credential"
-      error={error}
-      below={inUse && error ? <InUseList inUse={inUse} /> : null}
-    >
-      {(a) => (
-        <Select value={value || NONE} onValueChange={(c) => onChange(c === NONE ? "" : c)}>
-          <SelectTrigger
-            id={a.id}
-            aria-describedby={a.describedBy}
-            aria-invalid={a.invalid || undefined}
-            className="font-mono"
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={NONE}>{DEFAULTS_COPY.none}</SelectItem>
-            {options.map((n) => (
-              <SelectItem key={n} value={n} className="font-mono">
-                {n}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      )}
-    </FieldShell>
-  );
-}
-
-function InUseList({ inUse }: { inUse: InUse }) {
-  return (
-    <ul aria-label={DEFAULTS_COPY.inUseList} className={`${smallClass} grid gap-0.5`}>
-      {inUse.usedBy.map((h) => (
-        <li key={h}>
-          <AgentLinks handles={[h]} />
-        </li>
-      ))}
-      {inUse.archived.map((h) => (
-        <li key={`archived-${h}`}>
-          <AgentLinks handles={[h]} />
-          {" (archived)"}
-        </li>
-      ))}
-    </ul>
   );
 }

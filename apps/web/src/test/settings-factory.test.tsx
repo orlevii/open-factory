@@ -35,6 +35,7 @@ const settings = (o: Partial<FactorySettingsDto> = {}): FactorySettingsDto => ({
   defaultImage: "ghcr.io/x/base:latest",
   updatedAt: null,
   updatedBy: null,
+  inheritors: { model: [], effort: [], image: [], credential: [] },
   ...o,
 });
 

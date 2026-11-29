@@ -76,6 +76,30 @@ describe("ConfigResolver.effective", () => {
     expect(e.config.projects).toEqual(["p1"]);
   });
 
+  test("an ephemeral agent without a spawner throws and never uses its own yaml", async () => {
+    await store.create("kid", {
+      "agent.yaml": "runtime: docker\ncredential: own\nprojects: [p2]\n",
+    });
+    await expect(resolver().effective(rec("kid", { kind: "ephemeral" }))).rejects.toBeInstanceOf(
+      AgentStartError,
+    );
+  });
+
+  test("an ephemeral spawner without its own spawner throws", async () => {
+    await store.create("boss", { "agent.yaml": "runtime: docker\ncredential: boss-cred\n" });
+    await store.create("kid", { "agent.yaml": "runtime: docker\n" });
+    await expect(
+      resolver().effective(rec("kid", { kind: "ephemeral" }), rec("boss", { kind: "ephemeral" })),
+    ).rejects.toBeInstanceOf(AgentStartError);
+  });
+
+  test("doc.yaml carries no undefined-valued keys", async () => {
+    await store.create("ana", { "agent.yaml": "runtime: docker\n" });
+    const e = await resolver().effective(rec("ana"));
+    expect(Object.values(e.doc.yaml)).not.toContain(undefined);
+    expect(Object.values(e.config)).not.toContain(undefined);
+  });
+
   test("no credential anywhere throws the no-credential message", async () => {
     defaults = { image: "img:1", warmWindowMinutes: 70 };
     await store.create("ana", { "agent.yaml": "runtime: docker\n" });

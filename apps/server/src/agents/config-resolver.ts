@@ -39,6 +39,11 @@ const invalid = (handle: string) =>
     "config",
     `The configuration of @${handle} is invalid.`,
   );
+const noSpawner = (handle: string) =>
+  new AgentStartError(
+    `@${handle} is a spawned agent but has no spawner to take its credential and projects from.`,
+    "config",
+  );
 const noCredential = () =>
   new AgentStartError("No credential: set a default credential in Settings → Factory.", "config");
 
@@ -82,7 +87,8 @@ export class ConfigResolver {
     const { values, sources } = resolveRunSettings(yaml, this.d.runDefaults());
     let credential = values.credential;
     let projects = yaml.projects;
-    if (agent.kind === "ephemeral" && spawner) {
+    if (agent.kind === "ephemeral") {
+      if (!spawner) throw noSpawner(agent.handle);
       const s = await this.effective(spawner);
       credential = s.config.credential;
       projects = s.config.projects;
@@ -90,7 +96,8 @@ export class ConfigResolver {
     }
     if (!credential) throw noCredential();
     const { runtime: _runtime, ...filled } = values;
-    yaml = { ...yaml, ...filled, credential, projects };
+    const { projects: _own, ...rest } = yaml;
+    yaml = { ...rest, ...filled, credential, ...(projects ? { projects } : {}) };
     doc = {
       ...doc,
       yaml: {
@@ -100,7 +107,7 @@ export class ConfigResolver {
         image: values.image,
         warm_window_minutes: values.warmWindowMinutes,
         credential,
-        projects,
+        ...(projects ? { projects } : {}),
       },
     };
     return {

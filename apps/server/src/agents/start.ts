@@ -230,7 +230,7 @@ export function createPrepareStart(d: {
         throw err;
       }
 
-      // A spawned agent's secrets are its template's ∩ its spawner's: a dropped name is never looked up (§6.3).
+      // A spawned agent's secrets are its own config's ∩ its spawner's: a dropped name is never looked up (§6.3).
       const secretNames = spawned ? spawned.inherited.secrets : config.secrets;
       const secrets: Record<string, string> = {};
       for (const name of secretNames) {
@@ -326,8 +326,8 @@ export function createPrepareStart(d: {
 
       // Spec §10 step 2: a container left running (a missed reconciliation, a dropped exec) is stopped before any
       // host-side write, so nothing inside it races the checks and no leftover Claude runs beside the new one.
-      // A local start removes the container left from when the agent ran in Docker (a human switched its runtime), so
-      // no Claude runs in it beside the local one and no stale container stays. An unreachable daemon runs nothing.
+      // A local start removes any container left under the agent's name, so no Claude runs in it beside the local one
+      // and no stale container stays. An unreachable daemon runs nothing.
       try {
         if (docker) await d.containers?.stopIfRunning(agent.id, ref);
         else await d.containers?.remove(agent.id, ref);

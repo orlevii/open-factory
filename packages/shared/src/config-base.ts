@@ -4,7 +4,6 @@ import { ENV_NAME } from "./env-names.ts";
 /** Limits on config files (spec §5.1). Templates and agents share them. */
 export const CONFIG_LIMITS = {
   bytes: 256 * 1024,
-  item: 1000,
   value: 32 * 1024,
   listItems: 200,
   mcpServers: 50,
@@ -13,13 +12,10 @@ export const CONFIG_LIMITS = {
 /** Constant messages only: a message never carries a value (spec §7.2). Each is at most 40 characters. */
 export const CONFIG_MSG = {
   unknownField: "Unknown field.",
-  noDefaultMode: "Set in the template, not here.",
   envName: "Use letters, digits and underscores.",
-  factoryEnv: "Set by the factory.",
   factoryServer: "That server name is reserved.",
   tooManyServers: "At most 50 MCP servers.",
   tooManyItems: "At most 200 items.",
-  itemTooLong: "At most 1,000 characters per item.",
   valueTooLong: "At most 32 KB per value.",
 } as const;
 

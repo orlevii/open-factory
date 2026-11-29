@@ -145,7 +145,7 @@ export class Workspace {
     );
     await safe.writeFile("AGENTS.md", "");
     await safe.mkdirp(path.relative(workdir, configDir));
-    const skills = await resolveSkills(this.d.library, check.config.skills, tpl.config.skills);
+    const skills = await resolveSkills(this.d.library, check.config.skills);
     const agentConfig = agentConfigDir(this.d.factoryHome, ref);
     await linkSkills(
       workdir,

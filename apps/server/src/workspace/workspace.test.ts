@@ -308,7 +308,7 @@ test("seedWorkspace refuses a skill the Library can't resolve, with the start's 
   const missing = { ...seed, config: { ...seed.config, skills: ["nope"] } };
   await expect(ws.seedWorkspace("lead", tpl, missing)).rejects.toMatchObject({
     name: "WorkspaceError",
-    message: "Skill nope hasn't been added in Skills. Fix it in Configuration.",
+    message: "Skill nope hasn't been added in Skills. Fix it in Configure.",
     fix: "config",
   });
 });
@@ -318,7 +318,7 @@ test("prepare resolves a skill through the Library, so an unresolvable one fails
   await ws.seedWorkspace("lead", tpl, seed);
   rmSync(path.join(claude, "skills/grilling/SKILL.md"));
   await expect(ws.prepare(prep)).rejects.toMatchObject({
-    message: "Skill grilling hasn't been added in Skills. Fix it in Configuration.",
+    message: "Skill grilling hasn't been added in Skills. Fix it in Configure.",
   });
 });
 
@@ -350,14 +350,14 @@ test("prepare checks and scrubs the agent's own folders after linking", async ()
   await expect(ws.prepare(withHooked)).rejects.toThrow("agents/a.md declares mcpServers");
 });
 
-test("a start's skill fix is always the agent's config; at create, the template's when it lists the skill", async () => {
+test("a skill that doesn't resolve is the agent's config to fix, at a start and at create", async () => {
   const { ws, tpl, seed, prep, claude } = setup();
   await ws.seedWorkspace("lead", tpl, seed);
   rmSync(path.join(claude, "skills/grilling/SKILL.md"));
   await expect(ws.prepare(prep)).rejects.toMatchObject({ fix: "config" });
   await expect(
     ws.seedWorkspace("lead2", { ...tpl, config: { ...tpl.config, skills: ["grilling"] } }, seed),
-  ).rejects.toMatchObject({ fix: "template" });
+  ).rejects.toMatchObject({ fix: "config" });
 });
 
 test("prepare reports the first failing step when two coexist: the settings check, then the agents check", async () => {

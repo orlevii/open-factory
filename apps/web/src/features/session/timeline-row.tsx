@@ -252,18 +252,11 @@ function FixLink({
   // Nothing to link to: an operator has to allow the local runtime (S5 UI design §3.2). The row
   // explains how, as Agent details' Runtime row does.
   if (fix === "runtime") return <LocalRuntimeWhy />;
-  // The agent's own configuration (an overlay that fails its schema).
+  // The agent's own configuration files (one that fails its schema, a skill that doesn't resolve).
   if (fix === "config")
     return (
       <Link to="/agents/$ref/config" params={{ ref: agentRef }} className={cls}>
         {CONFIG_PAGE_COPY.openConfiguration}
-      </Link>
-    );
-  // Templates are a creation source only (an agent no longer follows one): their list is where they are fixed.
-  if (fix === "template")
-    return (
-      <Link to="/templates" className={cls}>
-        Open Templates
       </Link>
     );
   const target = {

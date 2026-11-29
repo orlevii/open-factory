@@ -25,7 +25,7 @@ export const CONFIG_FIELD_MSG = {
 
 /** Labels and lines the spec fixes verbatim. Not field messages, so not bound by the 40-character rule. */
 export const CONFIG_COPY = {
-  inheritTemplate: "Claude Code default",
+  claudeCodeDefault: "Claude Code default",
   warmWindowHelp: "Minutes an idle agent stays running. Empty uses the factory default.",
   aliases: "Aliases",
   modelIds: "Model ids",

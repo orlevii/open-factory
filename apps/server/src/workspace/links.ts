@@ -17,25 +17,18 @@ async function isDir(p: string): Promise<boolean> {
 
 /**
  * Resolves the listed Library skills to their recorded real folders (spec §6.4). A name that doesn't resolve fails the
- * start with §6.6's message for the reason. The fix is `template` when the template itself lists the name
- * (`templateListed`), else `config` (I2 §6.5).
+ * start with §6.6's message for the reason, fixed in Configure.
  */
 export async function resolveSkills(
   lib: Pick<LibraryIndex, "resolveSkill">,
   names: string[],
-  templateListed: string[] = [],
 ): Promise<{ name: string; dir: string }[]> {
   const out: { name: string; dir: string }[] = [];
   for (const name of names) {
     const r = await lib.resolveSkill(name);
     if (!r.ok) {
       const diagnosis = skillProblem(name, r);
-      const inTemplate = templateListed.includes(name);
-      throw new WorkspaceError(
-        `${diagnosis} Fix it in ${inTemplate ? "Templates" : "Configuration"}.`,
-        inTemplate ? "template" : "config",
-        diagnosis,
-      );
+      throw new WorkspaceError(`${diagnosis} Fix it in Configure.`, "config", diagnosis);
     }
     out.push({ name, dir: r.dir });
   }

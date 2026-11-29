@@ -69,21 +69,14 @@ test("Library skills: resolved to real folders, linked, stale links removed, non
   ).rejects.toBeInstanceOf(WorkspaceError);
 });
 
-test("resolveSkills fails with the Library's reason as the start's message, fixed in Configuration", async () => {
-  const { claude, lib } = hostLib();
+test("resolveSkills fails with the Library's reason as the start's message, fixed in Configure", async () => {
+  const { lib } = hostLib();
   await expect(resolveSkills(lib, ["nope"])).rejects.toMatchObject({
     name: "WorkspaceError",
-    message: "Skill nope hasn't been added in Skills. Fix it in Configuration.",
+    message: "Skill nope hasn't been added in Skills. Fix it in Configure.",
     diagnosis: "Skill nope hasn't been added in Skills.",
     fix: "config",
   });
-  // A name the template itself lists is the template's to fix.
-  await expect(resolveSkills(lib, ["nope"], ["nope"])).rejects.toMatchObject({
-    message: "Skill nope hasn't been added in Skills. Fix it in Templates.",
-    diagnosis: "Skill nope hasn't been added in Skills.",
-    fix: "template",
-  });
-  await expect(resolveSkills(lib, ["nope"], ["other"])).rejects.toMatchObject({ fix: "config" });
   const missing = {
     resolveSkill: async () => ({ ok: false as const, reason: "missing" as const }),
   };

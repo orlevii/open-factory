@@ -136,7 +136,9 @@ test("a denied first token is refused with the denylist's reason once it is comp
     refusal("/clear isn't available: each agent keeps one session."),
   );
   expect(src.textNote?.("  /Model gpt")).toEqual(
-    refusal("/Model isn't available: the model and effort come from the agent's template."),
+    refusal(
+      "/Model isn't available: the model and effort are set in Configure or the factory defaults.",
+    ),
   );
   expect(src.textNote?.("/resume\nmore")).toEqual(
     refusal("/resume isn't available: the factory runs this agent's process."),

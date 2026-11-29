@@ -168,7 +168,7 @@ export class AgentRuntimes {
 
   /**
    * The Supervisor's image port (spec §11.2): the image a loaded Docker agent's next start is expected to use (I2 §6.2:
-   * its `nextImage`, undefined when its template was invalid at load, so that start fails closed), and a check-and-pull.
+   * its `nextImage`, undefined when its config was invalid at load, so that start fails closed), and a check-and-pull.
    */
   private images(docker: NonNullable<RuntimesDeps["docker"]>) {
     return {

@@ -71,8 +71,8 @@ export function TemplateConfigForm(props: ConfigFormProps) {
     <FormShell {...props}>
       <RuntimeSection />
       <Section title="Model">
-        <ModelField unsetLabel={CONFIG_COPY.inheritTemplate} />
-        <EffortField unsetLabel={CONFIG_COPY.inheritTemplate} />
+        <ModelField unsetLabel={CONFIG_COPY.claudeCodeDefault} />
+        <EffortField unsetLabel={CONFIG_COPY.claudeCodeDefault} />
       </Section>
       <SkillsSection />
       <McpSection />

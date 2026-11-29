@@ -26,8 +26,7 @@ export type ConfigHashes = z.infer<typeof configHashesSchema>;
 
 /**
  * `GET /api/templates/:name/config` (I2 §12.1). `doc` is null while the template has errors. `localSkills` is the
- * template's own `skills/` folder names (the agent page lists them read-only). `cantStart` counts the live agents that
- * can't start, which is all of them while the template has errors and none otherwise (spec §12.5).
+ * template's own `skills/` folder names.
  */
 export const templateConfigResponseSchema = z.object({
   doc: configDocSchema.nullable(),

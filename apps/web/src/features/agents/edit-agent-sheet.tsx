@@ -18,7 +18,7 @@ import { notify } from "@/components/ui/toaster";
 import { AddressLine } from "@/features/agents/address-line";
 import { useAgentFormState } from "@/features/agents/agent-form-state";
 import { agentsListQueryOptions, updateAgent } from "@/features/agents/api";
-import { ColourField } from "@/features/agents/colour-field";
+import { ColourField } from "@/features/agents/identity/colour-field";
 import { restoreAgent } from "@/features/agents/lifecycle";
 import { MANAGE_ORG_HELP } from "@/features/agents/manage-org-help";
 import { ManagerCombobox } from "@/features/agents/manager-combobox";

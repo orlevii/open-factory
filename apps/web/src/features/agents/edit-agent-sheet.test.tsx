@@ -369,11 +369,11 @@ const changeHandle = async (to: string) => {
   await userEvent.type(input, to);
 };
 
-test("a taken handle shows 'Another agent or person has this handle' on blur, and sends nothing", async () => {
+test("a taken handle shows 'Handle taken.' on blur, and sends nothing", async () => {
   const { api } = await open({ agents: [lead(), peer("dev")] });
   await changeHandle("dev");
   await userEvent.tab();
-  expect(await screen.findByText("Another agent or person has this handle")).toBeInTheDocument();
+  expect(await screen.findByText("Handle taken.")).toBeInTheDocument();
   expect(field("Handle")).toHaveAttribute("aria-invalid", "true");
   await userEvent.click(saveButton());
   expect(patches(api)).toEqual([]);
@@ -384,7 +384,7 @@ test("the agent's own handle is not taken, and the old handle is offered for typ
   await changeHandle("boss");
   await changeHandle("lead");
   await userEvent.tab();
-  expect(screen.queryByText("Another agent or person has this handle")).not.toBeInTheDocument();
+  expect(screen.queryByText("Handle taken.")).not.toBeInTheDocument();
 });
 
 test("a bad handle shows the schema's message on blur and clears while typing a good one", async () => {
@@ -408,8 +408,8 @@ test("a 409 from the server lands on the Handle field with the same message", as
           {
             error: {
               code: "handle_taken",
-              message: "Another agent or person has this handle",
-              fields: { handle: "Another agent or person has this handle" },
+              message: "Handle taken.",
+              fields: { handle: "Handle taken." },
             },
           },
           409,
@@ -418,7 +418,7 @@ test("a 409 from the server lands on the Handle field with the same message", as
   });
   await changeHandle("boss");
   await userEvent.click(saveButton());
-  expect(await screen.findByText("Another agent or person has this handle")).toBeInTheDocument();
+  expect(await screen.findByText("Handle taken.")).toBeInTheDocument();
   expect(getSheetState().parent).toBeDefined();
 });
 
@@ -886,7 +886,7 @@ test("arrow keys move and select, Home and End jump, roving tabindex follows", a
 
 test("an agent with its own avatar.svg gets the line, not the group", async () => {
   await open({ agents: [lead({ avatarVersion: "v1" })] });
-  expect(screen.getByText("Its avatar.svg sets the avatar.")).toBeInTheDocument();
+  expect(screen.getByText("Colour isn't offered")).toBeInTheDocument();
   expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
 });
 

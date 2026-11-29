@@ -1,0 +1,95 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, renderHook, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { type ReactNode, useState } from "react";
+import { expect, test } from "vitest";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { ColourField, HandleField, ManageOrgField, useCanManage } from "@/features/agents/identity";
+import { agentSummary } from "@/test/agent-screens-fixtures";
+import { refFor } from "@/test/refs";
+
+const line = () =>
+  screen
+    .getByText((_, el) => el?.tagName === "P" && !!el.textContent?.startsWith("Handle @"))
+    .textContent?.trim();
+
+function EditHandle() {
+  const [v, setV] = useState("dev");
+  return <HandleField mode="edit" original="dev" value={v} onChange={setV} />;
+}
+
+test("HandleField edit mode: Change opens the input, a new value shows was @old, Esc restores", async () => {
+  const user = userEvent.setup();
+  render(<EditHandle />);
+  expect(line()).toBe("Handle @dev · Change");
+  await user.click(screen.getByRole("button", { name: "Change" }));
+  const input = screen.getByRole("textbox", { name: "Handle" });
+  await user.clear(input);
+  await user.type(input, "builder");
+  expect(line()).toBe("Handle @builder · was @dev");
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("textbox", { name: "Handle" })).not.toBeInTheDocument();
+  expect(line()).toBe("Handle @dev · Change");
+});
+
+test("HandleField create mode is a plain input", () => {
+  render(<HandleField mode="create" value="" onChange={() => {}} error="Handle taken." />);
+  expect(screen.getByRole("textbox", { name: "Handle" })).toBeInTheDocument();
+  expect(screen.getByText("Handle taken.")).toBeInTheDocument();
+});
+
+test("ColourField with an avatar says the colour isn't offered", () => {
+  render(
+    <TooltipProvider>
+      <ColourField agentRef={refFor("dev")} avatarVersion="v1" value={null} onChange={() => {}} />
+    </TooltipProvider>,
+  );
+  expect(screen.getByText("Colour isn't offered")).toBeInTheDocument();
+  expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+});
+
+test("ColourField for a spawned agent is Auto and read-only", () => {
+  render(
+    <TooltipProvider>
+      <ColourField
+        agentRef={refFor("dev")}
+        avatarVersion={null}
+        spawned
+        value={4}
+        onChange={() => {}}
+      />
+    </TooltipProvider>,
+  );
+  expect(screen.getByText(/Colour · Auto/)).toBeInTheDocument();
+  expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+});
+
+test("ManageOrgField shows the help line with the handle", () => {
+  render(<ManageOrgField handle="dev" value={false} onChange={() => {}} />);
+  expect(screen.getByRole("switch")).toHaveAccessibleDescription(
+    "Gives @dev the org tools: create and configure agents, kits and profiles.",
+  );
+});
+
+test("useCanManage excludes the agent and its descendants", () => {
+  const cto = agentSummary({ handle: "cto" });
+  const lead = agentSummary({
+    handle: "lead",
+    reportsTo: { kind: "agent", ref: cto.ref, handle: "cto" },
+  });
+  const dev = agentSummary({
+    handle: "dev",
+    reportsTo: { kind: "agent", ref: lead.ref, handle: "lead" },
+  });
+  const other = agentSummary({ handle: "other" });
+  const client = new QueryClient();
+  client.setQueryData(["agents", "exclude"], [cto, lead, dev, other]);
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  const { result } = renderHook(() => useCanManage(lead.ref), { wrapper });
+  expect(result.current(lead.ref)).toBe(false);
+  expect(result.current(dev.ref)).toBe(false);
+  expect(result.current(cto.ref)).toBe(true);
+  expect(result.current(other.ref)).toBe(true);
+});

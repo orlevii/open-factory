@@ -3,7 +3,6 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { notify } from "@/components/ui/toaster";
-import { MANAGE_ORG_HELP } from "@/features/agents/manage-org-help";
 import { profileQueryOptions, profilesQueryOptions } from "@/features/profiles/api";
 import { credentialsQueryOptions, factorySettingsQueryOptions } from "@/features/settings/api";
 import { clearDraft, clearInlineDrafts, hasDraft, resetDrafts } from "@/features/sheets/drafts";
@@ -1057,11 +1056,13 @@ test("a touched Projects group sends its set", async () => {
   expect(posts(api)[0]?.body).toHaveProperty("projects", expect.arrayContaining(["docs"]));
 });
 
-test("Can manage the org: a switch, off, described by the lead and the spec's help", async () => {
+test("Can manage the org: a switch, off, described by the org-tools help", async () => {
   const { dialog } = await openLead();
   const sw = within(dialog).getByRole("switch", { name: "Can manage the org" });
   expect(sw).not.toBeChecked();
-  expect(sw).toHaveAccessibleDescription(MANAGE_ORG_HELP);
+  expect(sw).toHaveAccessibleDescription(
+    "Gives @team-lead the org tools: create and configure agents, kits and profiles.",
+  );
 });
 
 test("Can manage the org: switched on, the create posts manageOrg true", async () => {

@@ -4,10 +4,11 @@ import { AgentAvatar, partsFor } from "@/components/agent-avatar";
 import { FieldShell } from "@/components/field-shell";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import type { FieldProps } from "./types";
 
-/** The line that replaces the field when the agent's own `config/avatar.svg` sets the avatar (a muted line, not a field message, so the 40-character rule doesn't apply). */
+/** The line that replaces the field when the agent's own `config/avatar.svg` sets the avatar. */
 export const COLOUR_MSG = {
-  ownAvatar: "Its avatar.svg sets the avatar.",
+  noChoice: "Colour isn't offered",
 } as const;
 
 type Option = { value: number | null; name: string };
@@ -73,18 +74,28 @@ export function ColourField({
   value,
   onChange,
   avatarVersion,
+  spawned,
+  readOnly,
   error,
-}: {
+}: FieldProps<number | null> & {
   agentRef: string;
-  value: number | null;
-  onChange: (value: number | null) => void;
   /** The agent's avatar version: set when its own avatar.svg wins, and then there is no choice to make. */
-  avatarVersion?: string | null;
-  error?: string;
+  avatarVersion: string | null;
+  /** A spawned agent's colour is Auto and fixed. */
+  spawned?: boolean;
 }) {
   const group = useRef<HTMLDivElement>(null);
   if (avatarVersion)
-    return <p className="text-[0.8125rem] text-muted-foreground">{COLOUR_MSG.ownAvatar}</p>;
+    return <p className="text-[0.8125rem] text-muted-foreground">{COLOUR_MSG.noChoice}</p>;
+  if (spawned || readOnly) {
+    const shown = spawned ? null : value;
+    return (
+      <p className="flex items-center gap-2 text-[0.8125rem] text-muted-foreground">
+        <AgentAvatar agentRef={agentRef} color={shown} size={20} />
+        <span>Colour · {colourName(shown, agentRef)}</span>
+      </p>
+    );
+  }
 
   const hueAt = (el: Element | null) => {
     const raw = el?.closest<HTMLElement>("[data-value]")?.dataset.value;

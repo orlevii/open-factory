@@ -1,6 +1,7 @@
 import { isReservedProfileName, type profileSummarySchema } from "@open-factory/shared";
 import { Link } from "@tanstack/react-router";
 import { CircleAlert, MoreHorizontal, TriangleAlert } from "lucide-react";
+import { useRef } from "react";
 import type { z } from "zod";
 import {
   AdaptiveMenu,
@@ -102,11 +103,15 @@ function ProfileRow({ profile: p }: { profile: Summary }) {
 /** The row's ⋯ (above the row's link): one agent from this profile. A profile with errors has none (it can't be picked). */
 function ProfileMenu({ profile: p }: { profile: Summary }) {
   const intent = sheetIntent("new-agent", { kind: "new-agent", profile: p.name });
+  const trigger = useRef<HTMLButtonElement>(null);
+  // The sheet opens once the menu has gone and focus is back on ⋯, so the sheet returns it there when it closes.
+  const handoff = useRef(false);
   return (
     <div className="absolute top-1 right-1 z-10">
       <AdaptiveMenu title={p.displayName}>
         <AdaptiveMenuTrigger asChild>
           <Button
+            ref={trigger}
             variant="ghost"
             size="icon-sm"
             aria-label={`Actions for ${p.displayName}`}
@@ -115,10 +120,22 @@ function ProfileMenu({ profile: p }: { profile: Summary }) {
             <MoreHorizontal aria-hidden="true" />
           </Button>
         </AdaptiveMenuTrigger>
-        <AdaptiveMenuContent align="end">
+        <AdaptiveMenuContent
+          align="end"
+          onCloseAutoFocus={(e) => {
+            if (!handoff.current) return;
+            handoff.current = false;
+            e.preventDefault();
+            trigger.current?.focus();
+            openSheet({ kind: "new-agent", profile: p.name });
+          }}
+        >
           <AdaptiveMenuItem
+            opensOverlay
             {...intent}
-            onSelect={() => openSheet({ kind: "new-agent", profile: p.name })}
+            onSelect={() => {
+              handoff.current = true;
+            }}
           >
             Create agent from this profile
           </AdaptiveMenuItem>

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { CodeTextarea } from "@/components/code-editor/code-textarea";
 import { clearDraft } from "@/features/sheets/drafts";
 import { closeSheet, getSheetState } from "@/features/sheets/sheet-store";
-import { factorySettings } from "@/test/agent-screens-fixtures";
+import { factorySettings, mockWorld } from "@/test/agent-screens-fixtures";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { json, mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
@@ -190,6 +190,31 @@ test("rows: ⋯ offers Create agent from this profile, which opens New agent wit
   await vi.waitFor(() =>
     expect(getSheetState().parent).toMatchObject({ kind: "new-agent", profile: "lead" }),
   );
+});
+
+test("rows: the ⋯ hands focus back to itself before New agent opens, so closing the sheet returns there (R8)", async () => {
+  mockWorld({
+    extra: {
+      "GET /api/profiles": () => json({ dir: "/d", profiles: [summary({ name: "lead" })] }),
+      "GET /api/kits": () => json({ kits: [] }),
+    },
+  });
+  renderApp("/profiles", alice);
+  await screen.findByRole("link", { name: "Lead" });
+  const trigger = screen.getByRole("button", { name: "Actions for Lead" });
+  await userEvent.click(trigger);
+  await userEvent.click(
+    await screen.findByRole("menuitem", { name: "Create agent from this profile" }),
+  );
+  await vi.waitFor(() =>
+    expect(getSheetState().parent).toMatchObject({ kind: "new-agent", profile: "lead" }),
+  );
+  // The sheet opened from ⋯ (not from the menu item that is gone), so closing it returns focus there.
+  await screen.findByRole("dialog", { name: "New agent" });
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "New agent" })).toBeNull());
+  await waitFor(() => expect(trigger).toHaveFocus());
+  clearDraft("new-agent");
 });
 
 test("rows: issues as text, never colour alone; none says nothing", async () => {

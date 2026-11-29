@@ -412,6 +412,27 @@ test("changes: the lines behind What changed, secret-safe, only while a status s
   expect((await cfg.getConfig(ref)).changes).toEqual([]);
 });
 
+test("getConfig names a spawned agent's profile from its spawned event; a persistent agent has none", async () => {
+  expect((await cfg.getConfig(ref)).spawnedFrom).toBeNull();
+  await t.db.update(schema.agents).set({ kind: "ephemeral" }).where(eq(schema.agents.id, agentId));
+  try {
+    await new EventStore(t.db).append(agentId, null, {
+      type: "spawned",
+      by: "<@h7r7h7r7|lead>",
+      profile: "designer",
+    });
+    expect((await cfg.getConfig(ref)).spawnedFrom).toBe("designer");
+    // The read doesn't hang on the file parse: a hand-broken agent.yaml names it too.
+    writeFileSync(configFile("agent.yaml"), "runtime: [docker\n");
+    expect((await cfg.getConfig(ref)).spawnedFrom).toBe("designer");
+  } finally {
+    await t.db
+      .update(schema.agents)
+      .set({ kind: "persistent" })
+      .where(eq(schema.agents.id, agentId));
+  }
+});
+
 test("an unknown ref is a 404", async () => {
   expect(await refusal(cfg.getConfig("zzzzzzzz"))).toMatchObject({ status: 404 });
 });

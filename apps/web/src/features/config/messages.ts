@@ -126,14 +126,23 @@ export const CONFIG_PAGE_COPY = {
   /** The link you press to reach the page: the verb (the page itself is the noun, "Configuration"). */
   configure: "Configure",
   leaveConfirm: "You have unsaved changes. Leave this page and discard them?",
-  /** The spawned view's sentence, around the spawner's link: "…can't be edited. @lead's deny rules…". */
-  spawnedLead: "A spawned agent's configuration can't be edited.",
-  spawnedLimits: "'s deny rules and secret limits apply too.",
+  /** The archived page's line in the status region (spec §13.3a), beside its Unarchive. */
+  unarchiveToChange: "Unarchive to change it",
+  unarchive: "Unarchive",
+  unarchiving: "Unarchiving…",
+  /** The terminated page's link to the session, which stays. */
+  openSession: "Open session",
 } as const;
 
-/** "@ana is archived. Changes apply when it's restored." */
-export const archivedLine = (handle: string) =>
-  `@${handle} is archived. Changes apply when it's restored.`;
+/** A spawned agent's read-only line (spec §13.3a), around the spawner's link: "Spawned by @cto from profile designer. …". */
+export const SPAWNED_LINE = {
+  lead: "Spawned by",
+  fixed: "Its settings are fixed.",
+  fromProfile: (profile: string) => ` from profile ${profile}.`,
+} as const;
+/** "@dev was terminated. Its configuration is gone." (spec §13.3a), with a link to the session. */
+export const terminatedLine = (handle: string) =>
+  `@${handle} was terminated. Its configuration is gone.`;
 /** The Configure footer's outcome line, before Save (spec §13.0): what saving will do. */
 export const restartsWhenIdle = (handle: string) => `Restarts @${handle} when idle.`;
 /** The outcome line when the change also restarts the agent's running direct reports (spec §13.3a). */

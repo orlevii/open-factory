@@ -43,8 +43,8 @@ export function HandleField({
   );
   if (mode === "create") return input;
   const changed = original !== undefined && value !== original;
-  // An error opens the input: a closed line would hide it.
-  const editing = open || Boolean(error);
+  // An error opens the input: a closed line would hide it. A read-only page keeps the line: the value as text.
+  const editing = !readOnly && (open || Boolean(error));
   return (
     <div className="grid gap-2">
       <p className="flex flex-wrap items-center gap-x-1 text-[13px] text-muted-foreground">

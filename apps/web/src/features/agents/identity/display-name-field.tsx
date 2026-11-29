@@ -1,4 +1,5 @@
 import { FormField } from "@/components/form-field";
+import { StaticValue } from "./static-value";
 import type { FieldProps } from "./types";
 
 export function DisplayNameField({
@@ -12,6 +13,7 @@ export function DisplayNameField({
   /** Create: the handle the name derives, shown as the default while the field is empty. */
   derivedFrom?: string;
 }) {
+  if (readOnly) return <StaticValue label="Display name">{value}</StaticValue>;
   return (
     <FormField
       name="displayName"
@@ -19,7 +21,6 @@ export function DisplayNameField({
       error={error}
       value={value}
       placeholder={derivedFrom}
-      readOnly={readOnly}
       onChange={(e) => onChange(e.target.value)}
       onBlur={onBlur}
       autoComplete="off"

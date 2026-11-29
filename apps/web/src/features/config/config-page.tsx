@@ -30,7 +30,7 @@ import { isRunning, useHandle, useRunningReports } from "@/features/agents/use-a
 import { agentDetailQueryOptions } from "@/features/session/api";
 import { agentConfigQueryOptions, cacheConfigured, configureAgent } from "./api";
 import { AgentConfigForm } from "./config-form";
-import { ArchivedBlock, ConfigStatusLine, type RenameStatus, SpawnedNote } from "./config-states";
+import { ConfigStatusLine, type RenameStatus, SpawnedNote, TerminatedNote } from "./config-states";
 import type { IdentityDraft } from "./identity";
 import { CONFIG_PAGE_COPY, CONFIG_PAGE_MSG, IDENTITY_COPY } from "./messages";
 import { outcomeLine } from "./outcome";
@@ -72,7 +72,8 @@ function rawTarget(at: RawTarget, files: Record<AgentConfigFile, string>) {
 
 /**
  * The agent Configure page (spec §13.3): the header, the status line, then the Configuration tab and one raw tab per
- * config file over one draft of the files, and the page footer. A spawned agent's is read-only.
+ * config file over one draft of the files, and the page footer. A spawned or archived agent's is read-only, its values
+ * as text and no footer; a terminated agent's has no configuration, only its line and a link to the session.
  */
 export function AgentConfigPage({
   agentRef,
@@ -86,7 +87,10 @@ export function AgentConfigPage({
   const config = useQuery(agentConfigQueryOptions(agentRef));
   const agent = detail.data?.agent;
   let body: ReactNode;
-  if (!agent || !config.data)
+  // Its configuration went with it: the config read isn't waited for (it fails), and nothing is shown to edit.
+  if (agent?.status === "terminated")
+    body = <TerminatedNote agentRef={agentRef} handle={agent.handle} />;
+  else if (!agent || !config.data)
     body =
       detail.isError || config.isError ? (
         <ErrorLine
@@ -165,7 +169,11 @@ function AgentConfigEditor({
   // After a save that renamed the agent: "@dev is now @builder · Undo", until the next edit or until you leave.
   const [rename, setRename] = useState<RenameStatus | null>(null);
   const { state, meta } = draft;
-  const readOnly = agent.kind === "ephemeral";
+  // Read-only (spec §13.3a): a spawned agent's settings are fixed, an archived one is unarchived to change it. The
+  // server refuses either's writes; here the values are text and there's no footer.
+  const spawned = agent.kind === "ephemeral";
+  const archived = Boolean(agent.archivedAt);
+  const readOnly = spawned || archived;
   const [tab, setTab] = useState<Tab>("config");
   // Bumped by Discard and Reload: the form remounts, so an open MCP dialog and its kept drafts go with the dropped
   // edits instead of coming back on Apply.
@@ -186,7 +194,8 @@ function AgentConfigEditor({
   const dirty = state.dirty.size > 0 || draft.identity.changed.length > 0;
   const running = isRunning(agent);
   // The saved files the marks compare against: what the config query holds.
-  const savedFiles = useQuery(agentConfigQueryOptions(agentRef)).data?.files;
+  const saved = useQuery(agentConfigQueryOptions(agentRef)).data;
+  const savedFiles = saved?.files;
   const marks = useMemo(
     () =>
       sectionMarks({
@@ -370,9 +379,11 @@ function AgentConfigEditor({
         changes={state.changes}
         rename={rename}
         onUndo={() => void onUndo()}
+        archived={archived}
       />
-      {readOnly ? <SpawnedNote agent={agent} /> : null}
-      {agent.archivedAt ? <ArchivedBlock handle={agent.handle} /> : null}
+      {spawned ? (
+        <SpawnedNote spawner={agent.reportsTo} profile={saved?.spawnedFrom ?? null} />
+      ) : null}
       <Tabs
         value={tab}
         onValueChange={(v) => setTab(v as Tab)}

@@ -8,8 +8,8 @@ import { Section } from "./section";
 
 /**
  * Spec §7.3, §13.3, §13.3a "Permissions and harness settings": the agent's own, never inherited. An agent's form opens
- * with "Can manage the org" (a DB flag in the identity draft, human-only: the web is a human's), absent on a read-only
- * page and in a profile's or kit's form. The permission mode lives in
+ * with "Can manage the org" (a DB flag in the identity draft, human-only: the web is a human's), its value as text on a
+ * read-only page, absent in a profile's or kit's form. The permission mode lives in
  * agent.yaml (`permission_mode`, default auto; not a run setting, §7.1); rules, hooks and the rest are settings.json,
  * edited in its file tab. Bypass needs Docker: on a local agent it is `aria-disabled` and described.
  */
@@ -21,11 +21,12 @@ export function PermissionsSection() {
 
   return (
     <Section id="permissions" title={CONFIG_COPY.permissionsTitle}>
-      {identity && !readOnly ? (
+      {identity ? (
         <ManageOrgField
           handle={identity.saved.handle}
           value={identity.values.manageOrg}
           onChange={(v) => identity.set("manageOrg", v)}
+          readOnly={readOnly}
         />
       ) : null}
       <PermissionModeField />

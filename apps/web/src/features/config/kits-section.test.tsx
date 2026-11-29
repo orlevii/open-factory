@@ -319,6 +319,7 @@ const cfg = (): AgentConfigResponse => ({
   changes: [],
   bundledSkills: [],
   capabilities: GH_VIEW,
+  spawnedFrom: null,
 });
 
 test("Review Focus 1: moving acme above github says Reordering changes 1 value: GH_TOKEN.", async () => {

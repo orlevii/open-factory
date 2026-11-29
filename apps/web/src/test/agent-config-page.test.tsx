@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { resetRestartLatch } from "@/features/agents/lifecycle";
 import { CONFIG_PAGE_COPY, CONFIG_PAGE_MSG } from "@/features/config/messages";
+import { principal } from "@/test/chat-fixtures";
 import { type Handler, json, type MockApi, mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
 import { alice, renderApp } from "@/test/render-app";
@@ -68,6 +69,7 @@ const cfg = (over: Partial<AgentConfigResponse> = {}): AgentConfigResponse => ({
   changes: [],
   bundledSkills: [],
   capabilities: null,
+  spawnedFrom: null,
   ...over,
 });
 
@@ -348,21 +350,137 @@ test("a hand-edited agent.yaml that is invalid: the page loads, its tab marked, 
   expect(within(screen.getByRole("tabpanel")).getByText("Not valid YAML.")).toBeInTheDocument();
 });
 
-test("spawned: read-only, with no footer", async () => {
+/** A read-only value: its label (a term) and the text beside it, not an input. */
+const staticValue = (label: string) =>
+  screen.getByText(label, { selector: "dt" }).nextElementSibling as HTMLElement;
+
+/** The page's read-only form: every identity value as text, no inputs, no footer, raw tabs read-only. */
+async function expectReadOnly() {
+  await screen.findByRole("heading", { level: 2, name: "Run settings" });
+  expect(staticValue("Display name")).toHaveTextContent("Ana");
+  expect(staticValue("Description")).toHaveTextContent("Reviews UI.");
+  await waitFor(() => expect(staticValue("Manager")).toHaveTextContent("@or"));
+  expect(staticValue("Can manage the org")).toHaveTextContent("Off");
+  expect(screen.queryByRole("textbox", { name: "Display name" })).toBeNull();
+  expect(screen.queryByRole("combobox", { name: "Manager" })).toBeNull();
+  expect(screen.queryByRole("switch", { name: "Can manage the org" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
+  expect(footer()).toBeNull();
+  await userEvent.click(tab("AGENTS.md"));
+  expect(await fileText("AGENTS.md")).toHaveAttribute("readonly");
+}
+
+const SPAWNED = "Spawned by @cto from profile designer. Its settings are fixed.";
+/** The spawned line: one paragraph, the spawner a link inside it. */
+const spawnedLine = () =>
+  screen.findByText((_, el) => el?.tagName === "P" && el.textContent === SPAWNED);
+
+test("spawned: the line names its spawner and profile; the page is read-only with no footer", async () => {
   agent = {
     ...agent,
     kind: "ephemeral",
-    reportsTo: { kind: "agent", ref: refFor("lead"), handle: "lead" },
+    reportsTo: { kind: "agent", ref: refFor("cto"), handle: "cto" },
   };
-  config = cfg({ effective: null });
+  config = cfg({
+    spawnedFrom: "designer",
+    identity: {
+      ...cfg().identity,
+      values: {
+        ...cfg().identity.values,
+        description: "Reviews UI.",
+        reportsTo: { kind: "human", ref: refFor("or"), handle: "or" },
+      },
+    },
+  });
+  api.on("GET /api/principals", () =>
+    json({ principals: [principal(refFor("cto"), "cto"), principal(refFor("or"), "or", "human")] }),
+  );
+  renderApp(`/agents/${refFor("ana")}/config`, alice);
+  expect(await spawnedLine()).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "@cto" })).toHaveAttribute(
+    "href",
+    `/agents/${refFor("cto")}/chat`,
+  );
+  await expectReadOnly();
+});
+
+test("spawned whose spawner was terminated: it still renders, naming the spawner's current handle by its ref", async () => {
+  // The spawner is in no live list; the summary's handle is stale, the principal lookup by ref is current.
+  agent = {
+    ...agent,
+    kind: "ephemeral",
+    reportsTo: { kind: "agent", ref: refFor("cto"), handle: "old-cto" },
+  };
+  config = cfg({ spawnedFrom: "designer", effective: null });
+  api.on("GET /api/principals", () =>
+    json({ principals: [{ ...principal(refFor("cto"), "cto"), state: "terminated" }] }),
+  );
+  renderApp(`/agents/${refFor("ana")}/config`, alice);
+  expect(await spawnedLine()).toBeInTheDocument();
+  await screen.findByRole("heading", { level: 2, name: "Run settings" });
+  expect(footer()).toBeNull();
+});
+
+test("archived: Unarchive to change it in the status line, read-only with no footer; Unarchive makes it editable", async () => {
+  agent = { ...agent, archivedAt: "2026-11-28T10:00:00.000Z" };
+  config = cfg({
+    identity: {
+      ...cfg().identity,
+      values: {
+        ...cfg().identity.values,
+        description: "Reviews UI.",
+        reportsTo: { kind: "human", ref: refFor("or"), handle: "or" },
+      },
+    },
+  });
+  api.on("GET /api/principals", () =>
+    json({ principals: [principal(refFor("or"), "or", "human")] }),
+  );
+  api.on(`POST /api/agents/${refFor("ana")}/unarchive`, () => {
+    agent = { ...agent, archivedAt: null };
+    return json({ agent: detail(agent).agent });
+  });
+  renderApp(`/agents/${refFor("ana")}/config`, alice);
+  await expectReadOnly();
+  // In the status region under the header, announced politely.
+  expect(statusLine()).toHaveAttribute("role", "status");
+  expect(within(statusLine()).getByText("Unarchive to change it")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Unarchive" }));
+  await waitFor(() => expect(screen.queryByText("Unarchive to change it")).toBeNull());
+  expect(api.calls.some((c) => c.method === "POST" && c.url.endsWith("/unarchive"))).toBe(true);
+  expect(footer()).not.toBeNull();
+});
+
+test("archived: a refused Unarchive says why in the status line; the page stays read-only", async () => {
+  agent = { ...agent, archivedAt: "2026-11-28T10:00:00.000Z" };
+  api.on(`POST /api/agents/${refFor("ana")}/unarchive`, () =>
+    json({ error: { code: "conflict", message: "@ana is already being restored" } }, 409),
+  );
+  await open();
+  await userEvent.click(screen.getByRole("button", { name: "Unarchive" }));
+  expect(
+    await within(statusLine()).findByText(/^Couldn't restore @ana: @ana is already being restored/),
+  ).toBeInTheDocument();
+  expect(within(statusLine()).getByText("Unarchive to change it")).toBeInTheDocument();
+  expect(footer()).toBeNull();
+});
+
+test("terminated: the terminated line with a link to its session; no form, no tabs, no footer", async () => {
+  agent = { ...agent, status: "terminated", terminatedAt: "2026-11-28T10:00:00.000Z" };
+  api.on(`GET /api/agents/${refFor("ana")}/config`, () =>
+    json({ error: { code: "agent_not_found", message: "No agent" } }, 404),
+  );
   renderApp(`/agents/${refFor("ana")}/config`, alice);
   expect(
-    await screen.findByText(CONFIG_PAGE_COPY.spawnedLead, { exact: false }),
+    await screen.findByText("@ana was terminated. Its configuration is gone."),
   ).toBeInTheDocument();
-  await screen.findByRole("heading", { level: 2, name: "Run settings" });
-  expect(screen.getByRole("combobox", { name: "Model" })).toBeDisabled();
-  expect(screen.queryByRole("button", { name: /^(Override|Use default)/ })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Change runtime" })).toBeNull();
+  expect(screen.getByRole("link", { name: "Open session" })).toHaveAttribute(
+    "href",
+    `/agents/${refFor("ana")}/session`,
+  );
+  expect(screen.queryByRole("tablist")).toBeNull();
+  expect(screen.queryByRole("heading", { level: 2, name: "Run settings" })).toBeNull();
+  expect(screen.queryByText("Couldn't load", { exact: false })).toBeNull();
   expect(footer()).toBeNull();
 });
 

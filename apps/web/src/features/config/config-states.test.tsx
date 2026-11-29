@@ -59,6 +59,7 @@ const cfg = (over: Partial<AgentConfigResponse> = {}): AgentConfigResponse => ({
   changes: [],
   bundledSkills: [],
   capabilities: null,
+  spawnedFrom: null,
   ...over,
 });
 

@@ -1,14 +1,16 @@
 import { FieldShell } from "@/components/field-shell";
 import { Switch } from "@/components/ui/switch";
+import { StaticValue } from "./static-value";
 import type { FieldProps } from "./types";
 
-/** Human-only: callers omit it for agent actors and on read-only pages. */
+/** Human-only: callers omit it for agent actors. A read-only page shows its value as text. */
 export function ManageOrgField({
   value,
   onChange,
   readOnly,
   handle,
 }: Pick<FieldProps<boolean>, "value" | "onChange" | "readOnly"> & { handle: string }) {
+  if (readOnly) return <StaticValue label="Can manage the org">{value ? "On" : "Off"}</StaticValue>;
   return (
     <FieldShell
       name="manageOrg"
@@ -26,7 +28,6 @@ export function ManageOrgField({
           id={a.id}
           className="justify-self-start"
           checked={value}
-          disabled={readOnly}
           aria-describedby={a.describedBy}
           onCheckedChange={onChange}
         />

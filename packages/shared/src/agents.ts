@@ -366,6 +366,8 @@ export const agentConfigResponseSchema = z.object({
     }),
     version: z.string(),
   }),
+  /** The profile a spawned agent was copied from (its `spawned` event), for its read-only line; null otherwise. */
+  spawnedFrom: z.string().nullable(),
 });
 export type AgentConfigResponse = z.infer<typeof agentConfigResponseSchema>;
 

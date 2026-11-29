@@ -81,10 +81,16 @@ test("an agent's form: Can manage the org comes first, with its help; switching 
   expect(set).toHaveBeenCalledWith("manageOrg", true);
 });
 
-test("Can manage the org is absent without an identity (a profile or kit form) and on a read-only page", () => {
-  const { unmount } = show();
+test("Can manage the org is absent without an identity (a profile or kit form)", () => {
+  show();
   expect(screen.queryByRole("switch", { name: "Can manage the org" })).toBeNull();
-  unmount();
+  expect(screen.queryByText("Can manage the org")).toBeNull();
+});
+
+test("on a read-only page Can manage the org is its value as text, with no switch and no help", () => {
   show({ identity: identity(), readOnly: true });
   expect(screen.queryByRole("switch", { name: "Can manage the org" })).toBeNull();
+  const term = screen.getByText("Can manage the org", { selector: "dt" });
+  expect(term.nextElementSibling).toHaveTextContent("Off");
+  expect(screen.queryByText(/Gives @ana the org tools/)).toBeNull();
 });

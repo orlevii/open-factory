@@ -50,6 +50,7 @@ const loaded = (over: Partial<AgentConfigResponse> = {}): AgentConfigResponse =>
   changes: [],
   bundledSkills: [],
   capabilities: null,
+  spawnedFrom: null,
   ...over,
 });
 

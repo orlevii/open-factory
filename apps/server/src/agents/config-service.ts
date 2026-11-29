@@ -15,7 +15,7 @@ import {
   type ProfileIssue,
   touchesLocalRuntime,
 } from "@open-factory/shared";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { ApiError } from "../errors.ts";
 import type { KitIndex } from "../kits/kit-index.ts";
 import {
@@ -183,6 +183,7 @@ export class ConfigService {
     const files = await this.d.store.read(ref);
     const bundledSkills = await this.d.store.bundledSkills(ref);
     const identity = await this.identityOf(row);
+    const spawnedFrom = await this.spawnedFrom(row);
     const parsed = this.d.store.parse(files);
     if ("issues" in parsed)
       return {
@@ -194,6 +195,7 @@ export class ConfigService {
           bundledSkills,
           capabilities: null,
           identity,
+          spawnedFrom,
         },
         secrets: {},
       };
@@ -229,8 +231,23 @@ export class ConfigService {
       bundledSkills,
       capabilities: await this.view(row),
       identity,
+      spawnedFrom,
     };
     return { config, secrets: current?.config.secrets ?? {} };
+  }
+
+  /** The profile a spawned agent was copied from, as its `spawned` event recorded; null for a persistent agent. */
+  private async spawnedFrom(row: AgentRecord): Promise<string | null> {
+    if (row.kind !== "ephemeral") return null;
+    const [e] = await this.d.db
+      .select({ payload: schema.sessionEvents.payload })
+      .from(schema.sessionEvents)
+      .where(
+        and(eq(schema.sessionEvents.agentId, row.id), eq(schema.sessionEvents.type, "spawned")),
+      )
+      .limit(1);
+    const profile = (e?.payload as { profile?: unknown } | undefined)?.profile;
+    return typeof profile === "string" ? profile : null;
   }
 
   /** The identity fields Configure edits, with their version, from one read of the row. */

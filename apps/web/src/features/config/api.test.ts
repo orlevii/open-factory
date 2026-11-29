@@ -53,6 +53,7 @@ const before = (): AgentConfigResponse => ({
   changes: [],
   bundledSkills: [],
   capabilities: null,
+  spawnedFrom: null,
 });
 
 test("a saved config writes the files into the cached GET and marks it for a refetch", () => {

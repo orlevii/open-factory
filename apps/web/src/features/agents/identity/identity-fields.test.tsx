@@ -7,6 +7,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   ColourField,
   DescriptionField,
+  DisplayNameField,
   HandleField,
   ManageOrgField,
   ManagerField,
@@ -149,4 +150,30 @@ test("ManagerField with an agentRef doesn't offer the agent or its descendants",
   expect(names.some((n) => n.includes("CTO"))).toBe(true);
   expect(names.some((n) => n.includes("Lead"))).toBe(false);
   expect(names.some((n) => n.includes("Dev"))).toBe(false);
+});
+
+/** A read-only value: its label (a term) and the text beside it. */
+const staticValue = (label: string) =>
+  screen.getByText(label, { selector: "dt" }).nextElementSibling as HTMLElement;
+
+test("read-only parts show their values as text, never disabled inputs (DA7)", async () => {
+  const cto = agentSummary({ handle: "cto", displayName: "CTO" });
+  mockWorld({ agents: [cto], users: [] });
+  const client = new QueryClient();
+  render(
+    <QueryClientProvider client={client}>
+      <DisplayNameField readOnly value="Ana" onChange={() => {}} />
+      <DescriptionField readOnly value="" onChange={() => {}} />
+      <ManagerField readOnly value={cto.ref} onChange={() => {}} />
+      <ManageOrgField readOnly handle="ana" value onChange={() => {}} />
+    </QueryClientProvider>,
+  );
+  expect(staticValue("Display name")).toHaveTextContent("Ana");
+  expect(staticValue("Description")).toHaveTextContent("None");
+  await vi.waitFor(() => expect(staticValue("Manager")).toHaveTextContent("@cto"));
+  expect(staticValue("Can manage the org")).toHaveTextContent("On");
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.queryByRole("combobox")).toBeNull();
+  expect(screen.queryByRole("switch")).toBeNull();
+  expect(screen.queryByText("How others see it. Its instructions are in Persona.")).toBeNull();
 });

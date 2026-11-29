@@ -50,6 +50,7 @@ const cfg = (): AgentConfigResponse => ({
   changes: [],
   bundledSkills: [],
   capabilities: null,
+  spawnedFrom: null,
 });
 
 let agent: Partial<AgentSummary>;

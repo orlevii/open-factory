@@ -45,6 +45,7 @@ beforeEach(() => {
     changes: [],
     bundledSkills: [],
     capabilities: null,
+    spawnedFrom: null,
   };
   mockApi({
     [`GET /api/agents/${ANA}`]: () => json(detail({ ref: ANA, handle: "ana", displayName: "Ana" })),

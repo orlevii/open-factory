@@ -1,4 +1,5 @@
 import { FormField } from "@/components/form-field";
+import { StaticValue } from "./static-value";
 import type { FieldProps } from "./types";
 
 const DESCRIPTION_HELP = "How others see it. Its instructions are in Persona.";
@@ -12,6 +13,12 @@ export function DescriptionField({
   readOnly,
   help = DESCRIPTION_HELP,
 }: FieldProps<string> & { help?: string }) {
+  if (readOnly)
+    return (
+      <StaticValue label="Description" muted={!value}>
+        {value || "None"}
+      </StaticValue>
+    );
   return (
     <FormField
       name="description"
@@ -19,7 +26,6 @@ export function DescriptionField({
       error={error}
       help={help}
       value={value}
-      readOnly={readOnly}
       onChange={(e) => onChange(e.target.value)}
       onBlur={onBlur}
       autoComplete="off"

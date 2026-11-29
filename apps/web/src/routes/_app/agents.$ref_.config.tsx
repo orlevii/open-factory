@@ -27,11 +27,12 @@ export const Route = createFileRoute("/_app/agents/$ref_/config")({
     // load is the editor's to handle (it falls back to the textarea).
     if (!preload) import("@/components/code-editor/code-editor").catch(() => {});
     try {
-      // In parallel: the config and the factory defaults its Run settings rows inherit (a prefetch never throws, so
-      // the defaults failing to load never stops the page; the rows fall back to the config's `effective`).
+      // In parallel: the agent, its config and the factory defaults its Run settings rows inherit (a prefetch never
+      // throws, so the defaults failing to load never stops the page; the rows fall back to the config's `effective`).
+      // Only the agent decides not-found: a terminated agent's config is gone, and its page says so.
       await Promise.all([
         qc.ensureQueryData(agentDetailQueryOptions(params.ref)),
-        qc.ensureQueryData(agentConfigQueryOptions(params.ref)),
+        qc.prefetchQuery(agentConfigQueryOptions(params.ref)),
         qc.prefetchQuery(factorySettingsQueryOptions),
       ]);
     } catch (e) {

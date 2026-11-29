@@ -1,6 +1,7 @@
 import { z } from "zod";
+import { strict } from "./config-base.ts";
 import { modelSchema } from "./models.ts";
-import { nameSchema, secretNameSchema } from "./names.ts";
+import { nameSchema, secretKeySchema } from "./names.ts";
 import { EFFORTS } from "./profiles.ts";
 import { rateLimitStateSchema } from "./usage.ts";
 
@@ -31,21 +32,31 @@ export const createCredentialBodySchema = z.object({
 export const replaceCredentialValueBodySchema = z.object({ value: secretValue(4096) });
 export const credentialResponseSchema = z.object({ credential: credentialSummarySchema });
 
+export const secretDisplayNameSchema = z.string().trim().min(1).max(80);
+const secretValueSchema = z
+  .string()
+  .min(1, "Enter a value.")
+  .max(64 * 1024);
+
 export const secretSummarySchema = z.object({
-  name: z.string(),
+  key: secretKeySchema,
+  displayName: z.string(),
   updatedAt: z.string(),
-  usedBy: z.array(z.string()),
-  archivedUsedBy: z.array(z.string()),
+  usedBy: z.object({
+    profiles: z.array(z.string()),
+    agents: z.array(z.object({ handle: z.string(), archived: z.boolean() })),
+  }),
 });
 export type SecretSummary = z.infer<typeof secretSummarySchema>;
 export const secretsListSchema = z.object({ secrets: z.array(secretSummarySchema) });
-export const putSecretBodySchema = z.object({
-  value: z
-    .string()
-    .min(1, "Enter a value.")
-    .max(64 * 1024),
+export const createSecretBodySchema = strict({
+  key: secretKeySchema,
+  displayName: secretDisplayNameSchema,
+  value: secretValueSchema,
 });
-export const secretParamsSchema = z.object({ name: secretNameSchema });
+export const patchSecretBodySchema = strict({ displayName: secretDisplayNameSchema });
+export const replaceSecretValueBodySchema = z.object({ value: secretValueSchema });
+export const secretKeyParamsSchema = z.object({ key: secretKeySchema });
 
 export const projectSummarySchema = z.object({
   name: z.string(),

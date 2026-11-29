@@ -1,8 +1,13 @@
 import { expect, test } from "vitest";
 import {
+  createSecretBodySchema,
   factorySettingsValuesSchema,
   patchFactorySettingsSchema,
+  patchSecretBodySchema,
   readFactorySettingsValues,
+  replaceSecretValueBodySchema,
+  secretKeyParamsSchema,
+  secretSummarySchema,
 } from "./settings.ts";
 
 test("a patch outside a bound or of the wrong type is refused with the range sentence", () => {
@@ -80,4 +85,43 @@ test("factory defaults: runtime is docker, no credential, a bogus runtime reads 
       defaultCredential: "team",
     }),
   ).toMatchObject({ defaultModel: "opus", defaultEffort: "high", defaultCredential: "team" });
+});
+
+test("a secret patch takes only a display name; a key in the body is an unknown field", () => {
+  expect(patchSecretBodySchema.safeParse({ displayName: " Token " })).toMatchObject({
+    success: true,
+    data: { displayName: "Token" },
+  });
+  const r = patchSecretBodySchema.safeParse({ displayName: "x", key: "y" });
+  expect(r.success).toBe(false);
+  expect(r.error?.issues.map((i) => i.message)).toEqual(["Unknown field."]);
+  expect(patchSecretBodySchema.safeParse({ displayName: "  " }).success).toBe(false);
+  expect(patchSecretBodySchema.safeParse({ displayName: "a".repeat(81) }).success).toBe(false);
+});
+
+test("a secret is created with a lowercase slug key, a display name and a value", () => {
+  const ok = { key: "gh-token", displayName: "GitHub token", value: "v" };
+  expect(createSecretBodySchema.safeParse(ok).success).toBe(true);
+  expect(createSecretBodySchema.safeParse({ ...ok, key: "GH_TOKEN" }).success).toBe(false);
+  expect(createSecretBodySchema.safeParse({ ...ok, value: "" }).error?.issues[0]?.message).toBe(
+    "Enter a value.",
+  );
+  expect(
+    createSecretBodySchema.safeParse({ ...ok, value: "a".repeat(64 * 1024 + 1) }).success,
+  ).toBe(false);
+  expect(createSecretBodySchema.safeParse({ ...ok, extra: 1 }).success).toBe(false);
+  expect(replaceSecretValueBodySchema.safeParse({ value: "x" }).success).toBe(true);
+  expect(secretKeyParamsSchema.safeParse({ key: "gh-token" }).success).toBe(true);
+  expect(secretKeyParamsSchema.safeParse({ key: "GH_TOKEN" }).success).toBe(false);
+});
+
+test("a secret summary carries its key, display name and who uses it", () => {
+  expect(
+    secretSummarySchema.safeParse({
+      key: "gh-token",
+      displayName: "GitHub token",
+      updatedAt: "t",
+      usedBy: { profiles: ["dev"], agents: [{ handle: "a1", archived: false }] },
+    }).success,
+  ).toBe(true);
 });

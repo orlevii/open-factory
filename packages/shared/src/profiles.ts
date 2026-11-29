@@ -2,7 +2,7 @@ import { z } from "zod";
 import { envMapSchema, strict } from "./config-base.ts";
 import { MSG } from "./messages.ts";
 import { modelSchema } from "./models.ts";
-import { hostSkillSchema, nameSchema, secretNameSchema } from "./names.ts";
+import { hostSkillSchema, nameSchema, secretKeySchema } from "./names.ts";
 import { REF_PATTERN } from "./ref.ts";
 
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
@@ -50,7 +50,7 @@ export const profileConfigSchema = z.object({
   model: modelSchema.optional(),
   effort: z.enum(EFFORTS).optional(),
   skills: z.array(hostSkillSchema),
-  secrets: z.array(secretNameSchema),
+  secrets: z.array(secretKeySchema),
   env: z.record(z.string(), z.string()),
   warmWindowMinutes: z.number().int().min(1).max(1440).optional(),
 });
@@ -68,7 +68,7 @@ export const profileYamlShape = {
   model: modelSchema.optional(),
   effort: z.enum(EFFORTS).optional(),
   skills: z.array(hostSkillSchema).max(200).optional(),
-  secrets: z.array(secretNameSchema).max(200).optional(),
+  secrets: z.array(secretKeySchema).max(200).optional(),
   env: envMapSchema.optional(),
   warm_window_minutes: z.number().int().min(1).max(1440).optional(),
 };

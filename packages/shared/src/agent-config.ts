@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { CONFIG_LIMITS, envMapSchema, isRecord, strict } from "./config-base.ts";
-import { hostSkillSchema, nameSchema, secretNameSchema } from "./names.ts";
+import { hostSkillSchema, nameSchema, secretKeySchema } from "./names.ts";
 import { profileYamlShape } from "./profiles.ts";
 
 /** The files an agent's configuration lives in, under `FACTORY_HOME/agents/<ref>/` (spec §5). */
@@ -26,7 +26,7 @@ export const agentYamlSchema = strict({
   skills: list(hostSkillSchema).default([]),
   env: envMapSchema.default({}),
   // Today's shape (a list of names) until PR 3.
-  secrets: list(secretNameSchema).default([]),
+  secrets: list(secretKeySchema).default([]),
 }).transform((y) => ({
   runtime: y.runtime,
   ...(y.model ? { model: y.model } : {}),

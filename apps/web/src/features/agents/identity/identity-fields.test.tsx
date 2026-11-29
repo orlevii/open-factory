@@ -110,7 +110,7 @@ test("useCanManage excludes the agent and its descendants", () => {
 test("ManageOrgField is a checkbox with one note: the org tools, then the caution, as its description", () => {
   render(<ManageOrgField handle="dev" value={false} onChange={() => {}} />);
   const note =
-    "Gives @dev the org tools: create and configure agents, kits and profiles. Grant it like admin access, and keep sensitive values in secrets.";
+    "Gives @dev the org tools: create and configure agents, kits and profiles. Grant it like admin access.";
   expect(screen.getByText(note)).toBeInTheDocument();
   const box = screen.getByRole("checkbox", { name: "Can manage the org" });
   expect(box).toHaveAccessibleDescription(note);

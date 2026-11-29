@@ -6,7 +6,7 @@ import type { FieldProps } from "./types";
 
 /** The one note: what it grants, then the caution, as one paragraph. */
 export const manageOrgNote = (handle: string) =>
-  `Gives @${handle} the org tools: create and configure agents, kits and profiles. Grant it like admin access, and keep sensitive values in secrets.`;
+  `Gives @${handle} the org tools: create and configure agents, kits and profiles. Grant it like admin access.`;
 
 /**
  * "Can manage the org": a checkbox (a choice, graphite when checked) with its label beside it and one note under it.

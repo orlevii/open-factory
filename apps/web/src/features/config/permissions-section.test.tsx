@@ -76,7 +76,7 @@ test("an agent's form: Can manage the org comes first, with its help; checking i
   expect(org.compareDocumentPosition(radio) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(
     screen.getByText(
-      "Gives @ana the org tools: create and configure agents, kits and profiles. Grant it like admin access, and keep sensitive values in secrets.",
+      "Gives @ana the org tools: create and configure agents, kits and profiles. Grant it like admin access.",
     ),
   ).toBeInTheDocument();
   await userEvent.click(org);

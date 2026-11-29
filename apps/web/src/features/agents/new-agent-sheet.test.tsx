@@ -1061,7 +1061,7 @@ test("Can manage the org: a checkbox, off, described by its one note (the org to
   const sw = within(dialog).getByRole("checkbox", { name: "Can manage the org" });
   expect(sw).not.toBeChecked();
   expect(sw).toHaveAccessibleDescription(
-    "Gives @team-lead the org tools: create and configure agents, kits and profiles. Grant it like admin access, and keep sensitive values in secrets.",
+    "Gives @team-lead the org tools: create and configure agents, kits and profiles. Grant it like admin access.",
   );
 });
 

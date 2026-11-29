@@ -242,7 +242,7 @@ test("Permissions: Can manage the org first; turning it on is a change saved wit
   expect(first).toBe(org);
   expect(
     within(permissions).getByText(
-      "Gives @ana the org tools: create and configure agents, kits and profiles. Grant it like admin access, and keep sensitive values in secrets.",
+      "Gives @ana the org tools: create and configure agents, kits and profiles. Grant it like admin access.",
     ),
   ).toBeInTheDocument();
   await userEvent.click(org);

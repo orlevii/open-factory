@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { AGENT_CONFIG_FILES, agentYamlSchema, settingsEnvRefused } from "./agent-config.ts";
+import {
+  AGENT_CONFIG_FILES,
+  agentYamlSchema,
+  resolveRunSettings,
+  settingsEnvRefused,
+} from "./agent-config.ts";
 import { CONFIG_MSG } from "./config-base.ts";
 import { templateYamlSchema } from "./templates.ts";
 
@@ -68,4 +73,29 @@ describe("settingsEnvRefused", () => {
 
 it("lists the four agent config files", () => {
   expect(AGENT_CONFIG_FILES).toEqual(["agent.yaml", "AGENTS.md", "settings.json", "mcp.json"]);
+});
+
+describe("resolveRunSettings", () => {
+  it("the agent's key wins, a missing one inherits the factory default", () => {
+    const r = resolveRunSettings({ runtime: "docker", model: "claude-opus-5-5" } as never, {
+      model: "claude-sonnet-5-5",
+      image: "img:1",
+      warmWindowMinutes: 70,
+      credential: "team",
+    });
+    expect(r.values).toEqual({
+      model: "claude-opus-5-5",
+      image: "img:1",
+      warmWindowMinutes: 70,
+      credential: "team",
+      runtime: "docker",
+    });
+    expect(r.sources).toEqual({
+      model: "agent",
+      effort: "factory",
+      image: "factory",
+      warmWindowMinutes: "factory",
+      credential: "factory",
+    });
+  });
 });

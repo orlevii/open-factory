@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { modelSchema } from "./models.ts";
 import { nameSchema, secretNameSchema } from "./names.ts";
+import { EFFORTS } from "./templates.ts";
 import { rateLimitStateSchema } from "./usage.ts";
 
 export const credentialKindSchema = z.enum(["oauth_token", "api_key"]);
@@ -79,6 +81,15 @@ export const factorySettingsValuesSchema = z.object({
   memberUpdateDebounceSeconds: bounded(FACTORY_BOUNDS.memberUpdateDebounceSeconds).default(30),
   loopGuardMessages: bounded(FACTORY_BOUNDS.loopGuardMessages).default(10),
   loopGuardWindowMinutes: bounded(FACTORY_BOUNDS.loopGuardWindowMinutes).default(10),
+  /** What an agent that sets none of its own follows (spec §7.1). Unset = no default. */
+  defaultModel: modelSchema.optional(),
+  defaultEffort: z.enum(EFFORTS).optional(),
+  /** Applies to new agents only: an agent's runtime is fixed at creation. */
+  defaultRuntime: z.enum(["docker", "local"]).default("docker"),
+  /** Unset = `FACTORY_DEFAULT_IMAGE`. */
+  defaultImage: z.string().min(1).optional(),
+  /** A credential name. */
+  defaultCredential: nameSchema.optional(),
 });
 export type FactorySettingsValues = z.infer<typeof factorySettingsValuesSchema>;
 
@@ -92,21 +103,34 @@ export function readFactorySettingsValues(raw: unknown): FactorySettingsValues {
       ? (raw as Record<string, unknown>)
       : {};
   const defaults = factorySettingsValuesSchema.parse({});
-  const read = (k: keyof FactorySettingsValues) => {
+  const read = <K extends keyof FactorySettingsValues>(k: K): FactorySettingsValues[K] => {
     const r = factorySettingsValuesSchema.shape[k].safeParse(stored[k]);
-    return r.success ? r.data : defaults[k];
+    return (r.success ? r.data : defaults[k]) as FactorySettingsValues[K];
+  };
+  const optional = <
+    K extends "defaultModel" | "defaultEffort" | "defaultImage" | "defaultCredential",
+  >(
+    k: K,
+  ): Pick<FactorySettingsValues, K> => {
+    const v = read(k);
+    return (v === undefined ? {} : { [k]: v }) as Pick<FactorySettingsValues, K>;
   };
   return {
     warmWindowMinutes: read("warmWindowMinutes"),
     memberUpdateDebounceSeconds: read("memberUpdateDebounceSeconds"),
     loopGuardMessages: read("loopGuardMessages"),
     loopGuardWindowMinutes: read("loopGuardWindowMinutes"),
+    defaultRuntime: read("defaultRuntime"),
+    ...optional("defaultModel"),
+    ...optional("defaultEffort"),
+    ...optional("defaultImage"),
+    ...optional("defaultCredential"),
   };
 }
 
 export const factorySettingsSchema = factorySettingsValuesSchema.extend({
   allowLocalRuntime: z.boolean(),
-  /** `FACTORY_DEFAULT_IMAGE`: the image a template with no `image:` uses. Read-only. */
+  /** The effective default image: the stored `defaultImage`, else `FACTORY_DEFAULT_IMAGE`. */
   defaultImage: z.string(),
   updatedAt: z.string().nullable(),
   /** The @handle of the last editor. */

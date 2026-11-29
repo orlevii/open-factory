@@ -1,5 +1,9 @@
 import { expect, test } from "vitest";
-import { factorySettingsValuesSchema, patchFactorySettingsSchema } from "./settings.ts";
+import {
+  factorySettingsValuesSchema,
+  patchFactorySettingsSchema,
+  readFactorySettingsValues,
+} from "./settings.ts";
 
 test("a patch outside a bound or of the wrong type is refused with the range sentence", () => {
   for (const bad of [
@@ -31,12 +35,14 @@ test("stored values read with a default for every missing key", () => {
     memberUpdateDebounceSeconds: 30,
     loopGuardMessages: 10,
     loopGuardWindowMinutes: 10,
+    defaultRuntime: "docker",
   });
   expect(factorySettingsValuesSchema.parse({ warmWindowMinutes: 90 })).toEqual({
     warmWindowMinutes: 90,
     memberUpdateDebounceSeconds: 30,
     loopGuardMessages: 10,
     loopGuardWindowMinutes: 10,
+    defaultRuntime: "docker",
   });
 });
 
@@ -59,4 +65,19 @@ test("patchFactorySettingsSchema bounds the loop guard fields", () => {
       true,
     );
   }
+});
+
+test("factory defaults: runtime is docker, no credential, a bogus runtime reads as docker", () => {
+  const v = readFactorySettingsValues({});
+  expect(v.defaultRuntime).toBe("docker");
+  expect(v).not.toHaveProperty("defaultCredential");
+  expect(readFactorySettingsValues({ defaultRuntime: "bogus" }).defaultRuntime).toBe("docker");
+  expect(readFactorySettingsValues({ defaultRuntime: "local" }).defaultRuntime).toBe("local");
+  expect(
+    readFactorySettingsValues({
+      defaultModel: "opus",
+      defaultEffort: "high",
+      defaultCredential: "team",
+    }),
+  ).toMatchObject({ defaultModel: "opus", defaultEffort: "high", defaultCredential: "team" });
 });

@@ -46,3 +46,54 @@ export type AgentYaml = z.output<typeof agentYamlSchema>;
 /** `settings.json` may not hold `env`: environment lives in agent.yaml / template.yaml `env:` (spec §7.3). */
 export const settingsEnvRefused = (settings: unknown): boolean =>
   isRecord(settings) && Object.hasOwn(settings, "env");
+
+export type RunSettingKey = "model" | "effort" | "image" | "warmWindowMinutes" | "credential";
+
+/**
+ * The run-settings chain (spec §7.1): the agent's own key wins, a missing one inherits the factory default. The
+ * runtime is always the agent's: it is fixed at creation.
+ */
+export function resolveRunSettings(
+  agent: AgentYaml,
+  defaults: {
+    model?: string;
+    effort?: AgentYaml["effort"];
+    image: string;
+    warmWindowMinutes: number;
+    credential?: string;
+  },
+): {
+  values: {
+    model?: string;
+    effort?: AgentYaml["effort"];
+    image: string;
+    warmWindowMinutes: number;
+    credential?: string;
+    runtime: AgentYaml["runtime"];
+  };
+  sources: Record<RunSettingKey, "agent" | "factory">;
+} {
+  const pick = <K extends RunSettingKey>(k: K) => agent[k] ?? defaults[k];
+  const src = (k: RunSettingKey) =>
+    (agent[k] !== undefined ? "agent" : "factory") as "agent" | "factory";
+  const model = pick("model");
+  const effort = pick("effort");
+  const credential = pick("credential");
+  return {
+    values: {
+      ...(model !== undefined ? { model } : {}),
+      ...(effort !== undefined ? { effort } : {}),
+      image: pick("image") as string,
+      warmWindowMinutes: pick("warmWindowMinutes") as number,
+      ...(credential !== undefined ? { credential } : {}),
+      runtime: agent.runtime,
+    },
+    sources: {
+      model: src("model"),
+      effort: src("effort"),
+      image: src("image"),
+      warmWindowMinutes: src("warmWindowMinutes"),
+      credential: src("credential"),
+    },
+  };
+}

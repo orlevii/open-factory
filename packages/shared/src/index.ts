@@ -4,6 +4,7 @@ export * from "./agent-policy.ts";
 export * from "./agents.ts";
 export * from "./api-fetch.ts";
 export * from "./avatar.ts";
+export * from "./capabilities.ts";
 export * from "./chat.ts";
 export * from "./claude-builtins.ts";
 export * from "./claude-sign-in.ts";

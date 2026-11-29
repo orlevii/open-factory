@@ -1,5 +1,6 @@
 import type { AgentRuntimeSpec, Mount } from "@open-factory/harness";
-import { isFactoryEnvName, type TemplateConfig } from "@open-factory/shared";
+import { isFactoryEnvName } from "@open-factory/shared";
+import type { AgentRunConfig } from "./config-resolver.ts";
 
 /** Copied from the server env when set. Everything else is withheld from agents (fail closed). */
 export const ENV_ALLOWLIST = [
@@ -24,13 +25,15 @@ export function buildAgentEnv(
     ref: string;
     credential: { kind: "oauth_token" | "api_key"; value: string };
     secrets: Record<string, string>;
+    /** The agent.yaml `env:` (effective config): set first, so neither a secret nor the factory's own can be overridden. */
+    env: Record<string, string>;
     agentUrl?: string;
     agentToken: string;
   },
   runtime: "local" | "docker",
 ): Record<string, string> {
-  // Secrets go in first so nothing a user names a secret can override what the factory sets below.
-  const env: Record<string, string> = { ...extra.secrets };
+  // The yaml env, then secrets, go in first so nothing a user names can override what the factory sets below.
+  const env: Record<string, string> = { ...extra.env, ...extra.secrets };
   // A container gets none of the host's env: the image supplies its own PATH and HOME.
   for (const k of ENV_ALLOWLIST) {
     const v = runtime === "local" ? serverEnv[k] : undefined;
@@ -58,7 +61,8 @@ export function buildAgentEnv(
   // The list in shared is what overlays and templates may never set; it must name everything set here.
   for (const k of Object.keys(env))
     if (
-      !(extra.secrets && k in extra.secrets) &&
+      !(k in extra.secrets) &&
+      !(k in extra.env) &&
       !(ENV_ALLOWLIST as readonly string[]).includes(k) &&
       !isFactoryEnvName(k)
     )
@@ -72,7 +76,7 @@ export function buildRuntimeSpec(i: {
   workdir: string;
   env: Record<string, string>;
   claudeBin: string;
-  config: TemplateConfig;
+  config: Pick<AgentRunConfig, "runtime" | "model" | "effort" | "permissionMode">;
   mounts: Mount[];
 }): AgentRuntimeSpec {
   return {

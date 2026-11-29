@@ -440,6 +440,7 @@ export function createPrepareStart(d: {
             ref,
             credential: { kind: cred.kind, value: credentialValue },
             secrets,
+            env: config.env,
             agentUrl: d.config.agentUrl,
             agentToken,
           },

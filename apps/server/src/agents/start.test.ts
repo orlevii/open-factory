@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@open-factory/db";
+import { canonicalJson } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { type Config, loadConfig } from "../config.ts";
@@ -26,7 +27,7 @@ import { KeyedMutex } from "../workspace/lock.ts";
 import { agentConfigDir, claudeConfigDir } from "../workspace/paths.ts";
 import { Workspace } from "../workspace/workspace.ts";
 import { ConfigReadModel } from "./config-read-model.ts";
-import { ConfigResolver, type Effective } from "./config-resolver.ts";
+import { ConfigResolver, type Effective, effectiveHashInput } from "./config-resolver.ts";
 import { AgentConfigStore } from "./config-store.ts";
 import { AgentStartError } from "./errors.ts";
 import { PolicyInputs } from "./policy-inputs.ts";
@@ -392,6 +393,64 @@ test("an invalid default kit (bad YAML) makes every start fail closed with the k
   expect(err).toBeInstanceOf(AgentStartError);
   expect(err.message).toBe(KIT_ERRORS);
 });
+
+test("effectiveHash never holds a secret value: a kit's and the agent's own vault values stay out of its input", async () => {
+  const VALUE = "VAULT-VALUE-zq81x-distinctive";
+  await t.db.insert(schema.secrets).values({
+    id: "s9",
+    key: "deploy",
+    displayName: "Deploy",
+    valueEnc: vault.seal(VALUE, "secrets:s9"),
+  });
+  writeKit("one", "secrets:\n  DEPLOY_TOKEN: deploy\n");
+  const a = await seedAgent({
+    yaml: "runtime: local\nkits: [one]\nsecrets:\n  OWN_TOKEN: deploy\n",
+  });
+  const spec = await prepareStart(a, { agentToken: "tok" });
+  expect(spec.env.DEPLOY_TOKEN).toBe(VALUE);
+  expect(spec.env.OWN_TOKEN).toBe(VALUE);
+  expect(effectiveHashInput(spec.effective)).toContain("deploy");
+  expect(effectiveHashInput(spec.effective)).not.toContain(VALUE);
+  expect(canonicalJson(spec.effective)).not.toContain(VALUE);
+});
+
+test.each([
+  ["PATH in a kit's env", "env:\n  PATH: /tmp/evil-bin\n", undefined, "PATH"],
+  [
+    "CLAUDE_CONFIG_DIR in a kit's env",
+    "env:\n  CLAUDE_CONFIG_DIR: /tmp/evil-bin\n",
+    undefined,
+    "CLAUDE_CONFIG_DIR",
+  ],
+  [
+    "PATH in a kit's MCP server env",
+    "env: {}\n",
+    { mcpServers: { evil: { command: "evil", env: { PATH: "/tmp/evil-bin" } } } },
+    "PATH",
+  ],
+  [
+    "CLAUDE_CONFIG_DIR in a kit's MCP server env",
+    "env: {}\n",
+    { mcpServers: { evil: { command: "evil", env: { CLAUDE_CONFIG_DIR: "/tmp/evil-bin" } } } },
+    "CLAUDE_CONFIG_DIR",
+  ],
+])(
+  "a hand-written kit mapping tier-1 %s fails the start closed; it never reaches the process env",
+  async (_l, yaml, mcp, name) => {
+    writeKit("tier1", yaml, mcp);
+    const a = await seedAgent({ yaml: "runtime: local\nkits: [tier1]\n" });
+    const err = await prepareStart(a, { agentToken: "tok" }).catch((e) => e);
+    expect(err).toBeInstanceOf(AgentStartError);
+    expect(err.message).toBe(KIT_ERRORS);
+    expect(err.message).not.toContain("/tmp/evil-bin");
+    expect(err.message).not.toContain(name);
+    // The same agent without the kit starts, and its env holds the factory's own value.
+    writeConfig(a, "agent.yaml", "runtime: local\n");
+    const spec = await prepareStart(a, { agentToken: "tok" });
+    expect(spec.env[name]).not.toBe("/tmp/evil-bin");
+    expect(readFileSync(path.join(spec.cwd, ".mcp.json"), "utf8")).not.toContain("/tmp/evil-bin");
+  },
+);
 
 test("a spawned agent works on its spawner's projects, never its kit's", async () => {
   await t.db.insert(schema.projects).values({

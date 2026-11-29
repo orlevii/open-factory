@@ -696,6 +696,7 @@ export class AgentService {
               displayName: manager.row.displayName,
             }
           : { kind: "human", ref: manager.ref, handle: manager.handle, name: manager.name },
+      // The agent.yaml's own projects only: its kits' projects are checked (and linked) at its start, not at create.
       grants: await this.projectPaths(parsed.yaml.projects),
     };
     // Spec §4.4: the principal first (it settles the handle and gives the ref the folder is named by), then the

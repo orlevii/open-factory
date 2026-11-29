@@ -313,7 +313,7 @@ describe("ConfigResolver.effective: capabilities (default kit, kits in order, ow
     expect(def.message).toBe(KIT_ERRORS);
   });
 
-  test("effectiveHash moves with a kit's capabilities and never holds a secret value", async () => {
+  test("effectiveHash moves with a kit's capabilities, a secret's key included (start.test.ts: never its value)", async () => {
     await store.create("ana", { "agent.yaml": "runtime: docker\nkits: [tools]\n" });
     const one = await resolver(fakeKits({ tools: { env: { MODE: "a" } } })).effective(rec("ana"));
     const two = await resolver(fakeKits({ tools: { env: { MODE: "b" } } })).effective(rec("ana"));

@@ -571,6 +571,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     lock,
     log: app.log,
     configs: configStore,
+    resolver,
     now: clock,
   });
   app.decorate("uploads", uploads);

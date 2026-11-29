@@ -32,6 +32,11 @@ export type AgentRunConfig = AgentYaml & {
  * capabilities: the `default` kit, the carried kits in order and the agent's own, merged by the one rule (spec §7.2).
  * `config` and `doc` are the agent's own files; what the process gets (env, secrets, MCP servers, skills, projects)
  * is `capabilities`.
+ *
+ * `config.projects` / `doc.yaml.projects` are not uniform (review I2): a persistent agent's are its own agent.yaml's
+ * only (its kits' are left out), a spawned agent's are its spawner's effective projects (kits included). Grants and
+ * every other project reader (inheritance, spawn checks, restart comparisons, upload bounds) must use
+ * `effectiveProjects(e)`, never `config.projects`.
  */
 export type Effective = {
   doc: ConfigDoc;
@@ -81,23 +86,23 @@ const kitMissing = () =>
 const kitInvalid = () => new AgentStartError(KIT_INVALID_START);
 
 /**
- * Hash of what a start would run with: "Changes apply at next start" compares these. The typed config, not the yaml as
- * written, so writing out a default (`permission_mode: auto`) changes nothing.
+ * What `effectiveHash` hashes. The typed config, not the yaml as written, so writing out a default
+ * (`permission_mode: auto`) changes nothing.
  */
+export const effectiveHashInput = (e: Effective): string =>
+  canonicalJson({
+    config: e.config,
+    settings: e.doc.settings,
+    mcp: e.doc.mcp,
+    persona: e.persona,
+    library: e.library,
+    // Keys, sources and values as references: a secret is its key, never its value.
+    capabilities: e.capabilities,
+  });
+
+/** Hash of what a start would run with: "Changes apply at next start" compares these. */
 export const effectiveHash = (e: Effective): string =>
-  createHash("sha256")
-    .update(
-      canonicalJson({
-        config: e.config,
-        settings: e.doc.settings,
-        mcp: e.doc.mcp,
-        persona: e.persona,
-        library: e.library,
-        // Keys, sources and values as references: a secret is its key, never its value.
-        capabilities: e.capabilities,
-      }),
-    )
-    .digest("hex");
+  createHash("sha256").update(effectiveHashInput(e)).digest("hex");
 
 /** Computes an agent's effective config at a start: its files over the factory defaults (spec §6.1, §7.1). */
 export class ConfigResolver {

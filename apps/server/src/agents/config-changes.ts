@@ -13,7 +13,7 @@ import {
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { type AgentRecord, agentRecords } from "../principals/principal-store.ts";
 import type { RuntimeLog } from "./agent-runtime.ts";
-import type { ConfigResolver, Effective } from "./config-resolver.ts";
+import { type ConfigResolver, type Effective, effectiveProjects } from "./config-resolver.ts";
 import { AgentStartError } from "./errors.ts";
 import type { EventBus } from "./event-bus.ts";
 import type { EventStore } from "./event-store.ts";
@@ -23,15 +23,20 @@ import type { AgentRuntimes } from "./runtimes.ts";
 const rec = (v: unknown): Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 
+/** A config to compare, with the capabilities it resolved to (its kits' projects are among them). */
+type Compared = ConfigSnapshot & Pick<Effective, "capabilities">;
+
 /**
- * What a spawner passes on to its children at their start (spec §9, S7 §6.3): its effective credential, its projects
- * and its deny rules. A change to any of them restarts its live children (spec §8.3). Secrets aren't inherited: a
- * spawned child's secrets are its own, from its profile.
+ * What a spawner passes on to its children at their start (spec §9, S7 §6.3): its effective credential, its effective
+ * projects (its own and its kits', `effectiveProjects`, never `doc.yaml.projects`) and its deny rules. A change to any
+ * of them restarts its live children (spec §8.3), so a kit dropped or edited restarts them too. Secrets aren't
+ * inherited: a spawned child's secrets are its own, from its profile.
  */
-function inheritedPart(d: ConfigDoc): ConfigDoc {
+function inheritedPart(s: Compared): ConfigDoc {
+  const d = s.doc;
   const auto = rec(d.settings.autoMode);
   return {
-    yaml: { credential: d.yaml.credential, projects: d.yaml.projects },
+    yaml: { credential: d.yaml.credential, projects: [...effectiveProjects(s)].sort() },
     settings: {
       permissions: { deny: rec(d.settings.permissions).deny },
       autoMode: { soft_deny: auto.soft_deny, hard_deny: auto.hard_deny },
@@ -57,14 +62,19 @@ function underDefaults(
   e: Effective,
   keys: readonly (typeof RESTARTING_DEFAULTS)[number][],
   defaults: RunDefaults,
-): ConfigSnapshot {
+): Compared {
   const yaml: Record<string, unknown> = { ...e.doc.yaml };
   for (const [key, yamlKey] of keys) {
     const v = defaults[key];
     if (v === undefined) delete yaml[yamlKey];
     else yaml[yamlKey] = v;
   }
-  return { doc: { ...e.doc, yaml }, library: e.library, persona: e.persona };
+  return {
+    doc: { ...e.doc, yaml },
+    library: e.library,
+    persona: e.persona,
+    capabilities: e.capabilities,
+  };
 }
 
 type Applied = { changes: string[]; restartChecked: boolean; done: Promise<void> };
@@ -222,11 +232,12 @@ export class ConfigChanges {
         const now = await this.d.agents.currentEffective(agent.id);
         if (!now) continue;
         if (!uses(started ? started.library : now.library)) continue;
-        const before: ConfigSnapshot = started
-          ? { doc: started.doc, library: started.library }
+        const before: Compared = started
+          ? { doc: started.doc, library: started.library, capabilities: started.capabilities }
           : {
               doc: now.doc,
               library: { skills: pick(now.library.skills, e.before?.skills, skills) },
+              capabilities: now.capabilities,
             };
         const r = await this.apply(agent, e.by, before, now, null);
         done.push(r.done);
@@ -269,7 +280,7 @@ export class ConfigChanges {
   private async apply(
     agent: AgentRecord,
     by: string,
-    before: ConfigSnapshot | null,
+    before: Compared | null,
     after: Effective,
     /** Who made the change; null for a file change or a Library change. */
     actor: Actor | null,
@@ -278,7 +289,14 @@ export class ConfigChanges {
     // An agent that edits its own configuration is woken by the restart it asked for (spec §9.5).
     const wake = actor?.kind === "agent" && actor.id === agent.id;
     const changes = before ? describeChanges(before, after) : [];
-    if (before && !changes.length)
+    // What a spawner's children inherit, against the previous config or what its process started with. A kit edit can
+    // change it while the spawner's own files (and so `changes`) stay the same.
+    let inherited: string[] = [];
+    if (agent.kind === "persistent") {
+      const was = before ?? runtimes.startedOf(agent.id);
+      inherited = was ? describeDocChanges(inheritedPart(was), inheritedPart(after)) : [];
+    }
+    if (before && !changes.length && !inherited.length)
       return { changes, restartChecked: false, done: Promise.resolve() };
     const work: Promise<unknown>[] = [];
     const rt = await runtimes.get(agent.id);
@@ -319,12 +337,7 @@ export class ConfigChanges {
           ...(wake ? { wake } : {}),
         }),
       );
-    if (agent.kind === "persistent") {
-      // With no previous doc, compare against what the running process started with.
-      const was = before?.doc ?? runtimes.startedOf(agent.id)?.doc;
-      const inherited = was ? describeDocChanges(inheritedPart(was), inheritedPart(after.doc)) : [];
-      if (inherited.length) work.push(this.restartChildren(agent.id, inherited));
-    }
+    if (inherited.length) work.push(this.restartChildren(agent.id, inherited));
     return { changes, restartChecked, done: this.settle(agent, work) };
   }
 

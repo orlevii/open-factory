@@ -3,6 +3,7 @@ import { type Db, schema, type UploadRow } from "@open-factory/db";
 import type { MessageAttachment } from "@open-factory/shared";
 import { and, count, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import type { RuntimeLog } from "../agents/agent-runtime.ts";
+import { type ConfigResolver, effectiveProjects } from "../agents/config-resolver.ts";
 import type { AgentConfigStore } from "../agents/config-store.ts";
 import { activeSpawnerOf, projectsNamed } from "../agents/start.ts";
 import { type AgentRecord, agentRecords, principalById } from "../principals/principal-store.ts";
@@ -68,8 +69,10 @@ export interface UploadServiceDeps {
   /** The workspace lock: a terminated agent's workspace is deleted under it. */
   lock: KeyedMutex;
   log: RuntimeLog;
-  /** The agents' config folders: the projects in an agent.yaml bound where its git dir may live. */
+  /** The agents' config folders: an agent.yaml's projects bound its git dir when its effective config won't resolve. */
   configs: Pick<AgentConfigStore, "parsed">;
+  /** The effective projects (its own and its kits') bound where an agent's git dir may live. */
+  resolver: Pick<ConfigResolver, "effective">;
   now?: () => Date;
 }
 
@@ -192,20 +195,30 @@ export class UploadService {
   }
 
   /**
-   * `workdir` is the store's real path (review I3), so it compares with the realpath'd roots. Only the project names
-   * are read (not the whole effective config, which can fail for unrelated reasons): those in its agent.yaml, or its
-   * spawner's for a spawned agent (spec §9). An agent.yaml with errors names none, so only the workdir bounds it.
+   * `workdir` is the store's real path (review I3), so it compares with the realpath'd roots. The owner's effective
+   * projects bound it: its own and its kits', or its spawner's for a spawned agent (spec §9). When that effective
+   * config can't be resolved (a missing kit, no credential) it falls back to the owner's agent.yaml projects alone, and
+   * an agent.yaml with errors names none, so only the workdir bounds it: an unresolved config never widens the bound.
    */
   private async exclude(agent: AgentRecord, workdir: string) {
     const owner = agent.kind === "ephemeral" ? await activeSpawnerOf(this.d.db, agent) : agent;
-    const parsed = await this.d.configs.parsed(owner.ref);
-    const grants = await projectsNamed(this.d.db, "yaml" in parsed ? parsed.yaml.projects : []);
+    const grants = await projectsNamed(this.d.db, await this.boundingProjects(owner));
     const outcome = await excludeFactoryDir(workdir, [workdir, ...grants.map((g) => g.hostPath)]);
     if (outcome === "refused")
       this.d.log.warn(
         { agent: agent.handle },
         "the agent's git dir is unsafe; info/exclude was not written",
       );
+  }
+
+  /** The project names that bound `owner`'s git dir (see `exclude`). */
+  private async boundingProjects(owner: AgentRecord): Promise<string[]> {
+    try {
+      return effectiveProjects(await this.d.resolver.effective(owner));
+    } catch {
+      const parsed = await this.d.configs.parsed(owner.ref);
+      return "yaml" in parsed ? parsed.yaml.projects : [];
+    }
   }
 
   /** The agent's upload with this id, or undefined. */

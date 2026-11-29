@@ -409,6 +409,51 @@ test("a workdir that is a worktree of a project in its agent.yaml writes the pro
   }
 });
 
+test("review M1: a project an agent's kit carries (or its spawner's kit) bounds info/exclude like its own", async () => {
+  const repo = realpathSync(mkdtempSync(path.join(tmpdir(), "of-upl-kit-")));
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync("git", args, {
+      cwd,
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: "t",
+        GIT_AUTHOR_EMAIL: "t@t",
+        GIT_COMMITTER_NAME: "t",
+        GIT_COMMITTER_EMAIL: "t@t",
+      },
+      stdio: "pipe",
+    });
+  git(repo, "init", "-q");
+  writeFileSync(path.join(repo, "README.md"), "x");
+  git(repo, "add", ".");
+  git(repo, "commit", "-qm", "init");
+  await t.db
+    .insert(schema.projects)
+    .values({ id: randomUUID(), name: "uplkitproj", hostPath: repo });
+  const kitDir = path.join(t.factoryHome, "kits", "uplkit");
+  mkdirSync(kitDir, { recursive: true });
+  writeFileSync(path.join(kitDir, "kit.yaml"), "projects: [uplkitproj]\n");
+  const lead = await t.seedAgent({ handle: "wtkit", yaml: { kits: ["uplkit"] } });
+  const child = await t.seedAgent({ handle: "wtkitchild", reportsTo: lead.id });
+  await t.db.update(schema.agents).set({ kind: "ephemeral" }).where(eq(schema.agents.id, child.id));
+  // A kit that's missing: the resolve fails, so only its agent.yaml's projects (none) bound it.
+  const ghost = await t.seedAgent({ handle: "wtghostkit", yaml: { kits: ["uplghost"] } });
+  for (const h of ["wtkit", "wtkitchild", "wtghostkit"]) {
+    rmSync(wd(h), { recursive: true, force: true });
+    git(repo, "worktree", "add", "-q", wd(h), "-b", h);
+  }
+  expect(ghost.id).toBeTruthy();
+  const exclude = path.join(repo, ".git/info/exclude");
+  rmSync(exclude, { force: true });
+  expect((await upload("wtghostkit", Buffer.from("a\n"), "a.txt")).statusCode).toBe(201);
+  expect(existsSync(exclude) ? readFileSync(exclude, "utf8") : "").not.toContain(".factory/");
+  for (const h of ["wtkit", "wtkitchild"]) {
+    rmSync(exclude, { force: true });
+    expect((await upload(h, Buffer.from("a\n"), "a.txt")).statusCode).toBe(201);
+    expect(readFileSync(exclude, "utf8").split("\n"), h).toContain(".factory/");
+  }
+});
+
 test("over real HTTP: a chunked body crossing 20 MiB gets its 413 and the connection closes", async () => {
   const { request } = await import("node:http");
   await t.app.listen({ port: 0, host: "127.0.0.1" });
@@ -515,6 +560,7 @@ describe("security review fixes", () => {
       lock: t.app.workspaceLock,
       log: { debug() {}, info() {}, warn() {}, error() {} },
       configs: t.app.configStore,
+      resolver: t.app.resolver,
     });
     const [agent] = await agentRecords(t.db).where(eq(schema.principals.handle, "aliased"));
     const me = (await principalsByHandles(t.db, ["or"])).get("or");

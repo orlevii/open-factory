@@ -16,11 +16,9 @@ let h: AgentServiceHarness;
 const human: Actor = { kind: "human", ref: "k7x2m9qd", handle: "or" };
 let hr: Actor;
 
-const body = (handle: string, template = "dockertpl") => ({
-  template,
+const body = (handle: string, profile = "dockertpl") => ({
+  profile,
   handle,
-  displayName: handle,
-  description: "",
   reportsTo: "or",
   credential: "work",
 });
@@ -39,14 +37,14 @@ const asAgent = async (handle: string): Promise<Actor> => {
   return { kind: "agent", id: r.id, ref: testRef(r.id), handle };
 };
 const tpl = (name: string, runtime: "docker" | "local", extra = "") =>
-  h.writeTemplate(name, `name: ${name}\ndisplay_name: ${name}\nruntime: ${runtime}\n${extra}`);
+  h.writeProfile(name, `description: ${name}.\nruntime: ${runtime}\n${extra}`);
 
 beforeAll(async () => {
   h = await makeAgentServiceHarness();
   await h.addCredential("work");
   tpl("dockertpl", "docker");
   tpl("localtpl", "local");
-  await h.templates.scan();
+  await h.profiles.scan();
   await h.svc.create(body("hr-bot"), human);
   await h.svc.create(body("target"), human);
   await h.svc.create(body("loc", "localtpl"), human);
@@ -123,7 +121,7 @@ test("only a human can grant manage_org at creation; a human's grant is stored",
 const agentFolders = () =>
   existsSync(path.join(h.home, "agents")) ? readdirSync(path.join(h.home, "agents")).sort() : [];
 
-test("an agent can't create a local agent: from a local template, or by picking runtime local; nothing is created", async () => {
+test("an agent can't create a local agent: from a local profile, or by picking runtime local; nothing is created", async () => {
   const before = agentFolders();
   await expect(h.svc.create(body("loc-2", "localtpl"), hr)).rejects.toThrow(
     new OrgRefusedError(LOCAL_RUNTIME_REFUSAL),
@@ -136,9 +134,9 @@ test("an agent can't create a local agent: from a local template, or by picking 
   expect(agentFolders()).toEqual(before);
 });
 
-test("an agent can't create from a template with no runtime when the factory default is local (it resolves local)", async () => {
-  h.writeTemplate("bare", "name: bare\ndisplay_name: bare\n");
-  await h.templates.scan();
+test("an agent can't create from a profile with no runtime when the factory default is local (it resolves local)", async () => {
+  h.writeProfile("bare", "description: Bare.\n");
+  await h.profiles.scan();
   h.defaults.runtime = "local";
   try {
     await expect(h.svc.create(body("bare-1", "bare"), hr)).rejects.toThrow(
@@ -150,9 +148,9 @@ test("an agent can't create from a template with no runtime when the factory def
   expect(await rowOf("bare-1")).toBeUndefined();
 });
 
-test("an agent may pick runtime docker at creation over a local template or a local factory default", async () => {
-  h.writeTemplate("bare", "name: bare\ndisplay_name: bare\n");
-  await h.templates.scan();
+test("an agent may pick runtime docker at creation over a local profile or a local factory default", async () => {
+  h.writeProfile("bare", "description: Bare.\n");
+  await h.profiles.scan();
   expect(
     await h.svc.create({ ...body("dock-1", "localtpl"), runtime: "docker" }, hr),
   ).toMatchObject({ runtime: "docker" });
@@ -166,7 +164,7 @@ test("an agent may pick runtime docker at creation over a local template or a lo
   }
 });
 
-test("an agent can't create with a may_spawn that names a local template", async () => {
+test("an agent can't create with a may_spawn that names a local profile", async () => {
   await expect(h.svc.create({ ...body("spawner"), maySpawn: ["localtpl"] }, hr)).rejects.toThrow(
     new OrgRefusedError(LOCAL_RUNTIME_REFUSAL),
   );
@@ -176,9 +174,9 @@ test("an agent can't create with a may_spawn that names a local template", async
   expect(await rowOf("spawner-h")).toBeDefined();
 });
 
-test("an agent can't create when the template parses local though last_valid says docker", async () => {
+test("an agent can't create when the profile parses local though the index says docker", async () => {
   tpl("drifting", "docker");
-  await h.templates.scan();
+  await h.profiles.scan();
   tpl("drifting", "local"); // edited on disk, not rescanned
   await expect(h.svc.create(body("drift-1", "drifting"), hr)).rejects.toThrow(
     new OrgRefusedError(LOCAL_RUNTIME_REFUSAL),
@@ -186,11 +184,11 @@ test("an agent can't create when the template parses local though last_valid say
   expect(await rowOf("drift-1")).toBeUndefined();
 });
 
-test("an agent creates from a template the policy wouldn't let it write: the template copy is its baseline", async () => {
-  h.writeTemplate("rich", "name: rich\ndisplay_name: rich\nimage: ghcr.io/acme/agent:1\n", {
+test("an agent creates from a profile the policy wouldn't let it write: the profile copy is its baseline", async () => {
+  h.writeProfile("rich", "description: Rich.\nimage: ghcr.io/acme/agent:1\n", {
     "settings.json": '{ "hooks": { "Stop": [] }, "permissions": { "deny": ["Bash(rm)"] } }\n',
   });
-  await h.templates.scan();
+  await h.profiles.scan();
   await h.svc.create(body("rich-1", "rich"), hr);
   expect(await rowOf("rich-1")).toBeDefined();
 });
@@ -207,7 +205,7 @@ test("an agent can't edit, archive or unarchive a local agent", async () => {
   expect((await rowOf("loc"))?.displayName).toBe("loc");
 });
 
-test("a human can create from a local template", async () => {
+test("a human can create from a local profile", async () => {
   expect(await h.svc.create(body("loc-h", "localtpl"), human)).toMatchObject({ runtime: "local" });
 });
 
@@ -263,11 +261,8 @@ test("an agent can't report to itself, and a write that finds its human manager 
 });
 
 test("model and effort come from agent.yaml, else the factory default, else neither", async () => {
-  h.writeTemplate(
-    "modeled",
-    "name: modeled\ndisplay_name: modeled\nmodel: claude-sonnet-4-5\neffort: high\n",
-  );
-  await h.templates.scan();
+  h.writeProfile("modeled", "description: Modeled.\nmodel: claude-sonnet-4-5\neffort: high\n");
+  await h.profiles.scan();
   await h.svc.create(body("mdl-own", "modeled"), human);
   await h.svc.create(body("mdl-none"), human);
   const shown = async (handle: string) => {
@@ -363,11 +358,17 @@ test("an agent's create stores its id as description_by; a human's create stores
   await h.svc.create({ ...body("by-human"), description: "written" }, human);
   expect((await rowOf("by-agent"))?.descriptionBy).toBe(hr.id);
   expect((await rowOf("by-human"))?.descriptionBy).toBeNull();
+  // No body description: the profile's, which a human wrote.
+  await h.svc.create(body("by-profile"), hr);
+  expect(await rowOf("by-profile")).toMatchObject({
+    description: "dockertpl.",
+    descriptionBy: null,
+  });
 });
 
-test("an agent's create from a missing template gets the human's refusal, and nothing is created", async () => {
-  const human_ = await h.svc.create(body("ghost-h", "nosuchtpl"), human).catch((e: unknown) => e);
-  const agent_ = await h.svc.create(body("ghost-a", "nosuchtpl"), hr).catch((e: unknown) => e);
+test("an agent's create from a missing profile gets the human's refusal, and nothing is created", async () => {
+  const human_ = await h.svc.create(body("ghost-h", "nosuch"), human).catch((e: unknown) => e);
+  const agent_ = await h.svc.create(body("ghost-a", "nosuch"), hr).catch((e: unknown) => e);
   expect(human_).toBeInstanceOf(Error);
   expect((agent_ as Error).message).toBe((human_ as Error).message);
   expect((agent_ as Error).message).not.toContain("Local-runtime");

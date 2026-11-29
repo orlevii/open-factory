@@ -76,7 +76,7 @@ export class ConfigService {
       store: Pick<AgentConfigStore, "read" | "write" | "parse" | "bundledSkills">;
       resolver: Pick<ConfigResolver, "effective">;
       lock: KeyedMutex;
-      policy: Pick<PolicyInputs, "templateRuntimes">;
+      policy: Pick<PolicyInputs, "profileRuntimes">;
       /** The factory's local-runtime gate, read live: a human may not switch an agent to local while it is off. */
       localRuntimeAllowed: () => boolean;
       runtimes: ConfigRuntimes;
@@ -221,12 +221,12 @@ export class ConfigService {
       const after = this.d.store.parse(next);
       if ("issues" in after) throw invalid(after.issues);
       const beforeDoc = "issues" in before ? null : before.doc;
-      // An agent may not add a local template to may_spawn (rule 7); names already there don't count.
+      // An agent may not add a local profile to may_spawn (rule 7); names already there don't count.
       const had = new Set(strs(beforeDoc?.yaml.may_spawn));
       const added = strs(after.doc.yaml.may_spawn).filter((n) => !had.has(n));
       const local =
         actor.kind === "agent" &&
-        touchesLocalRuntime({ maySpawnRuntimes: await this.d.policy.templateRuntimes(added) });
+        touchesLocalRuntime({ maySpawnRuntimes: await this.d.policy.profileRuntimes(added) });
       const persona = changes["AGENTS.md"]?.content;
       const issues = validateConfigWrite({
         target: "agent",

@@ -325,14 +325,14 @@ test("a GitHub update writes config_changed for every agent using the skill and 
   expect((await events(bystander)).length).toBe(1);
 });
 
-test("a template whose skill became missing shows the issue after libraryChanged, not before", async () => {
+test("a profile whose skill became missing shows the issue after libraryChanged, not before", async () => {
   const home = realpathSync(mkdtempSync(path.join(tmpdir(), "of-lib-cc-")));
   const src = path.join(home, "src");
   mkdirSync(path.join(src, "tdd"), { recursive: true });
   writeFileSync(path.join(src, "tdd", "SKILL.md"), "---\nname: tdd\n---\n# tdd\n");
-  const dir = path.join(home, "templates", "lib-t");
+  const dir = path.join(home, "profiles", "lib-t");
   mkdirSync(dir, { recursive: true });
-  writeFileSync(path.join(dir, "template.yaml"), "name: lib-t\ndisplay_name: T\nskills: [tdd]\n");
+  writeFileSync(path.join(dir, "profile.yaml"), "description: T.\nskills: [tdd]\n");
   writeFileSync(path.join(dir, "AGENTS.md"), "# T\n");
   const cfg = loadConfig({
     DATABASE_URL: h.t.url,
@@ -352,7 +352,7 @@ test("a template whose skill became missing shows the issue after libraryChanged
   const messages = async () =>
     (
       await h.t.sql<{ issues: { message: string }[] }[]>`
-        select issues from templates where name = 'lib-t'`
+        select issues from profiles where name = 'lib-t'`
     ).flatMap((r) => r.issues.map((i) => i.message));
   expect(await messages()).not.toContain(problem);
 

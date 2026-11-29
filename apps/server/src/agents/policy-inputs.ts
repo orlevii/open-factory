@@ -4,10 +4,10 @@ import { inArray } from "drizzle-orm";
 export type RuntimeName = "docker" | "local";
 
 /**
- * A template's runtime: the one it names, else the factory default (spec §7.1). Null when it names something that
+ * A profile's runtime: the one it names, else the factory default (spec §7.1). Null when it names something that
  * isn't a runtime. The one rule spawn, create and the agent policy share, so the policy judges the runtime a spawn gets.
  */
-export function resolveTemplateRuntime(
+export function resolveProfileRuntime(
   named: unknown,
   factoryDefault: RuntimeName,
 ): RuntimeName | null {
@@ -20,22 +20,22 @@ export class PolicyInputs {
   constructor(
     private readonly d: {
       db: Db;
-      /** The factory default runtime: a template that names none runs on it (spec §7.1). */
+      /** The factory default runtime: a profile that names none runs on it (spec §7.1). */
       defaultRuntime: () => RuntimeName;
     },
   ) {}
 
-  /** The runtime a template naming `named` spawns on (`resolveTemplateRuntime`); local when unresolvable (fails closed). */
+  /** The runtime a profile naming `named` spawns on (`resolveProfileRuntime`); local when unresolvable (fails closed). */
   runtimeOf(named: unknown): RuntimeName {
-    return resolveTemplateRuntime(named, this.d.defaultRuntime()) ?? "local";
+    return resolveProfileRuntime(named, this.d.defaultRuntime()) ?? "local";
   }
 
   /**
-   * Each name's runtime from the `profiles` index (resolved as a spawn would: `resolveTemplateRuntime`), in order. A
+   * Each name's runtime from the `profiles` index (resolved as a spawn would: `resolveProfileRuntime`), in order. A
    * name that isn't a valid profile, or has no resolvable runtime, counts as local: the policy fails closed. A database
    * read only, so it never takes a profile lock.
    */
-  async templateRuntimes(names: string[]): Promise<string[]> {
+  async profileRuntimes(names: string[]): Promise<string[]> {
     if (names.length === 0) return [];
     const found = await this.d.db
       .select({
@@ -49,8 +49,7 @@ export class PolicyInputs {
     const runtimeOf = new Map(
       found.map((r) => [
         r.name,
-        (r.valid && r.config && resolveTemplateRuntime(r.config.runtime, factoryDefault)) ||
-          "local",
+        (r.valid && r.config && resolveProfileRuntime(r.config.runtime, factoryDefault)) || "local",
       ]),
     );
     return names.map((n) => runtimeOf.get(n) ?? "local");

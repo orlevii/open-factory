@@ -398,7 +398,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   const agents = new AgentService({
     publishPrincipal: publishPrincipalFrame,
     db: deps.db,
-    templates: profiles,
+    profiles,
     workspace,
     lock,
     configs: configStore,

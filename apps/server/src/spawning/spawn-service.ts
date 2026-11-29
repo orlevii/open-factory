@@ -6,15 +6,15 @@ import type { RuntimeLog } from "../agents/agent-runtime.ts";
 import type { ConfigResolver, Effective } from "../agents/config-resolver.ts";
 import type { AgentConfigStore } from "../agents/config-store.ts";
 import type { EventStore, Exec, PendingRow } from "../agents/event-store.ts";
-import { resolveTemplateRuntime } from "../agents/policy-inputs.ts";
-import type { AgentRuntimes } from "../agents/runtimes.ts";
-import { projectsNamed } from "../agents/start.ts";
+import { resolveProfileRuntime } from "../agents/policy-inputs.ts";
 import {
   agentYamlText,
   copyFiles,
-  readTemplateCopy,
-  type TemplateCopy,
-} from "../agents/template-copy.ts";
+  type ProfileCopy,
+  readProfileCopy,
+} from "../agents/profile-copy.ts";
+import type { AgentRuntimes } from "../agents/runtimes.ts";
+import { projectsNamed } from "../agents/start.ts";
 import type { Config } from "../config.ts";
 import { FieldError } from "../errors.ts";
 import type { SpawnArgs, SpawnResult } from "../mcp/tools/spawn-agent.ts";
@@ -53,7 +53,7 @@ type Template = Awaited<ReturnType<ProfileIndex["loadValid"]>>;
 type Copy = {
   template: string;
   tpl: Template;
-  copy: TemplateCopy;
+  copy: ProfileCopy;
   files: Partial<Record<AgentConfigFile, string>>;
   /** The copy's agent.yaml, with the template's projects: a dropped note names the ones the spawner lacks. */
   child: ChildConfig;
@@ -186,12 +186,12 @@ export class SpawnService {
   private async copyOf(template: string): Promise<Copy | null> {
     try {
       const tpl = await this.d.templates.loadValid(template);
-      const runtime = resolveTemplateRuntime(tpl.tplYaml.runtime, this.d.defaultRuntime());
+      const runtime = resolveProfileRuntime(tpl.tplYaml.runtime, this.d.defaultRuntime());
       if (!runtime) return null;
-      const copy = await readTemplateCopy(tpl, template, this.d.templates.dir);
+      const copy = await readProfileCopy(tpl, template, this.d.templates.dir);
       const files = copyFiles(
         copy,
-        agentYamlText(copy.templateYaml, { runtime }, ["projects", "credential"]),
+        agentYamlText(copy.profileYaml, { runtime }, ["projects", "credential"]),
       );
       const parsed = this.d.configs.parse(
         Object.fromEntries(Object.entries(files).map(([k, content]) => [k, { content }])) as Record<

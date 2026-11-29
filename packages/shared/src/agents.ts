@@ -268,14 +268,15 @@ export const spawnAgentToolSchema = (profiles: [string, ...string[]]) =>
 export const terminateAgentToolSchema = z.strictObject({ target: z.string().min(1).max(80) });
 /**
  * Create copies the profile into the agent's `config/` (spec §8.1). Profile stays required until fast create (PR 5).
- * `credential` unset: the factory default, else the only credential. `runtime` unset: the profile's, else the factory
- * default; fixed from then on.
+ * `displayName` unset: the handle (spec §5.2: a profile's display name labels the profile, not its agents).
+ * `description` unset or empty: the profile's. `credential` unset: the factory default, else the only credential.
+ * `runtime` unset: the profile's, else the factory default; fixed from then on.
  */
 export const createAgentBodySchema = z.object({
   profile: nameSchema,
   handle: handleSchema,
-  displayName: z.string().trim().min(1, "Enter a display name.").max(80),
-  description: z.string().trim().max(500),
+  displayName: z.string().trim().min(1, "Enter a display name.").max(80).optional(),
+  description: z.string().trim().max(500).optional(),
   reportsTo: managerRefSchema,
   credential: nameSchema.optional(),
   projects: z.array(nameSchema).optional(),

@@ -19,7 +19,7 @@ import { PolicyInputs } from "../policy-inputs.ts";
 const silent = { debug() {}, info() {}, warn() {}, error() {} };
 
 /**
- * An `AgentService` over a fresh test database and `FACTORY_HOME`, with the real template index, workspace and config
+ * An `AgentService` over a fresh test database and `FACTORY_HOME`, with the real profile index, workspace and config
  * store, and recording stand-ins for the runtimes, the router and the bus (no process ever starts). The factory
  * defaults are the mutable `defaults`.
  */
@@ -37,7 +37,7 @@ export async function makeAgentServiceHarness() {
   const lock = new KeyedMutex();
   const policy = new PolicyInputs({ db: t.db, defaultRuntime: () => defaults.runtime });
   const configs = new AgentConfigStore({ factoryHome: home, lock });
-  const templates = new ProfileIndex({ db: t.db, config, library, policy, configs });
+  const profiles = new ProfileIndex({ db: t.db, config, library, policy, configs });
   const workspace = new Workspace({ factoryHome: home, library, cliBundle: home, lock });
   const defaults: {
     /** The factory's local-runtime gate. */
@@ -70,7 +70,7 @@ export async function makeAgentServiceHarness() {
   const publishPrincipal = vi.fn(async (_id: string) => {});
   const svc = new AgentService({
     db: t.db,
-    templates,
+    profiles,
     workspace,
     lock,
     configs,
@@ -98,7 +98,7 @@ export async function makeAgentServiceHarness() {
     sql: t.sql,
     home,
     svc,
-    templates,
+    profiles,
     workspace,
     configs,
     runtimes,
@@ -109,11 +109,11 @@ export async function makeAgentServiceHarness() {
     defaults,
     configDir: (ref: string) => path.join(home, "agents", ref, "config"),
     workdir: (ref: string) => path.join(home, "agents", ref, "workspace"),
-    /** `templates/<name>/` with the given template.yaml text and an AGENTS.md, plus any other files. */
-    writeTemplate(name: string, yaml: string, files: Record<string, string> = {}) {
-      const d = path.join(home, "templates", name);
+    /** `profiles/<name>/` with the given profile.yaml text and an AGENTS.md, plus any other files. */
+    writeProfile(name: string, yaml: string, files: Record<string, string> = {}) {
+      const d = path.join(home, "profiles", name);
       mkdirSync(d, { recursive: true });
-      writeFileSync(path.join(d, "template.yaml"), yaml);
+      writeFileSync(path.join(d, "profile.yaml"), yaml);
       writeFileSync(path.join(d, "AGENTS.md"), `# ${name}\n`);
       for (const [rel, content] of Object.entries(files)) {
         mkdirSync(path.dirname(path.join(d, rel)), { recursive: true });

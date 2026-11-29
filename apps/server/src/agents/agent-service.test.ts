@@ -26,7 +26,7 @@ import {
 let h: AgentServiceHarness;
 const human: Actor = { kind: "human", ref: "k7x2m9qd", handle: "or" };
 
-const leadYaml = "name: lead\ndisplay_name: lead\nruntime: local\nprojects:\n  - app\n";
+const leadYaml = "description: Leads the team.\nruntime: local\n";
 const idOf = async (handle: string) => {
   const [r] = await agentRecords(h.db).where(eq(schema.principals.handle, handle));
   if (!r) throw new Error(`no agent ${handle}`);
@@ -38,10 +38,8 @@ const configOf = async (handle: string, file: string) =>
 const agentYamlOf = async (handle: string) =>
   parse(await configOf(handle, "agent.yaml")) as Record<string, unknown>;
 const body = (handle: string, extra: Record<string, unknown> = {}) => ({
-  template: "lead",
+  profile: "lead",
   handle,
-  displayName: handle,
-  description: "",
   reportsTo: "or",
   credential: "work",
   ...extra,
@@ -53,12 +51,11 @@ beforeAll(async () => {
   h = await makeAgentServiceHarness();
   await h.addProject("app");
   await h.addCredential("work");
-  h.writeTemplate("lead", leadYaml);
-  h.writeTemplate("broken", "name: broken\nruntime: nonsense\n");
-  h.writeTemplate(
+  h.writeProfile("lead", leadYaml);
+  h.writeProfile("broken", "description: Broken.\nruntime: nonsense\n");
+  h.writeProfile(
     "dev",
     [
-      "name: dev",
       "display_name: Developer",
       "description: Builds things.",
       "# the model is the team's pick",
@@ -81,11 +78,11 @@ beforeEach(() => {
   h.runtimes.requestRestart.mockClear();
 });
 
-test("create copies the template into config/: the four files, skills/ and avatar.svg; files/ into the workspace", async () => {
-  const a = await h.svc.create(body("dev-a", { template: "dev" }), human);
+test("create copies the profile into config/: the four files, skills/ and avatar.svg; files/ into the workspace", async () => {
+  const a = await h.svc.create(body("dev-a", { profile: "dev" }), human);
   const ref = await refFor("dev-a");
   const config = h.configDir(ref);
-  // The template's yaml minus its identity, plus the runtime resolved at creation; comments survive.
+  // profile.yaml minus display_name and description, plus the runtime resolved at creation; comments survive.
   const text = readFileSync(path.join(config, "agent.yaml"), "utf8");
   expect(text).toContain("# the model is the team's pick");
   expect(parse(text)).toEqual({
@@ -109,10 +106,55 @@ test("create copies the template into config/: the four files, skills/ and avata
   expect(existsSync(path.join(h.workdir(ref), "files"))).toBe(false);
   expect(a).toMatchObject({ runtime: "docker", credential: "work", projects: [] });
   expect(a.avatarVersion).toMatch(/^\d+-6$/);
+  // Spec §5.2: the profile's display name labels the profile; the agent's is its handle. The description is the profile's.
+  expect(a).toMatchObject({ displayName: "dev-a", description: "Builds things." });
 });
 
-test("editing the template afterwards changes nothing in the agent's config/ and requests no restart", async () => {
-  await h.svc.create(body("dev-b", { template: "dev" }), human);
+test("the body's display name and description win over the defaults", async () => {
+  const a = await h.svc.create(
+    body("dev-named", { profile: "dev", displayName: "Named", description: "Ships it." }),
+    human,
+  );
+  expect(a).toMatchObject({ displayName: "Named", description: "Ships it." });
+});
+
+test("create from profile designer: the description is the profile's; editing its AGENTS.md afterwards changes nothing", async () => {
+  h.writeProfile("designer", "description: Reviews UI.\n");
+  await h.profiles.scan();
+  const a = await h.svc.create(body("des-1", { profile: "designer" }), human);
+  expect(a.description).toBe("Reviews UI.");
+  const ref = await refFor("des-1");
+  const persona = readFileSync(path.join(h.configDir(ref), "AGENTS.md"), "utf8");
+  writeFileSync(path.join(h.home, "profiles", "designer", "AGENTS.md"), "# changed\n");
+  await h.profiles.scanOne("designer");
+  expect(readFileSync(path.join(h.configDir(ref), "AGENTS.md"), "utf8")).toBe(persona);
+  expect((await h.svc.summary(ref)).description).toBe("Reviews UI.");
+});
+
+test("the agent's avatar is its own config/avatar.svg, still served after the profile's is deleted", async () => {
+  await h.svc.create(body("dev-av", { profile: "dev" }), human);
+  const ref = await refFor("dev-av");
+  rmSync(path.join(h.home, "profiles", "dev", "avatar.svg"), { force: true });
+  await h.profiles.scanOne("dev");
+  expect((await h.svc.summary(ref)).avatarVersion).toMatch(/^\d+-6$/);
+  expect((await h.svc.avatar(ref))?.body.toString()).toBe("<svg/>");
+  writeFileSync(path.join(h.home, "profiles", "dev", "avatar.svg"), "<svg/>");
+  await h.profiles.scanOne("dev");
+});
+
+test("create from an invalid profile is refused with the Profiles fix", async () => {
+  // No description: profile.yaml has errors.
+  h.writeProfile("xy", "runtime: docker\n");
+  await h.profiles.scan();
+  await expect(h.svc.create(body("from-x", { profile: "xy" }), human)).rejects.toMatchObject({
+    code: "profile_invalid",
+    message: "Profile xy has errors. Fix it in Profiles.",
+  });
+  expect(await agentRows("from-x")).toEqual([]);
+});
+
+test("editing the profile afterwards changes nothing in the agent's config/ and requests no restart", async () => {
+  await h.svc.create(body("dev-b", { profile: "dev" }), human);
   const ref = await refFor("dev-b");
   const before = Object.fromEntries(
     ["agent.yaml", "AGENTS.md", "settings.json", "mcp.json", "avatar.svg"].map((f) => [
@@ -120,15 +162,15 @@ test("editing the template afterwards changes nothing in the agent's config/ and
       readFileSync(path.join(h.configDir(ref), f), "utf8"),
     ]),
   );
-  const tpl = path.join(h.home, "templates", "dev");
+  const tpl = path.join(h.home, "profiles", "dev");
   writeFileSync(path.join(tpl, "AGENTS.md"), "# a new persona\n");
   writeFileSync(
-    path.join(tpl, "template.yaml"),
-    "name: dev\ndisplay_name: Developer\neffort: low\n",
+    path.join(tpl, "profile.yaml"),
+    "display_name: Developer\ndescription: Builds things.\neffort: low\n",
   );
   writeFileSync(path.join(tpl, "avatar.svg"), "<svg id='new'/>");
-  await h.templates.scan();
-  await h.templates.scanOne("dev");
+  await h.profiles.scan();
+  await h.profiles.scanOne("dev");
   for (const [f, content] of Object.entries(before))
     expect(readFileSync(path.join(h.configDir(ref), f), "utf8")).toBe(content);
   expect(h.runtimes.requestRestart).not.toHaveBeenCalled();
@@ -136,21 +178,21 @@ test("editing the template afterwards changes nothing in the agent's config/ and
   expect((await h.svc.summary(ref)).avatarVersion).toMatch(/^\d+-6$/);
 });
 
-test("the runtime: the body's, else the template's, else the factory default; projects and may_spawn from the body", async () => {
-  h.writeTemplate("plain", "name: plain\ndisplay_name: plain\n");
-  h.writeTemplate("helper", "name: helper\ndisplay_name: helper\n");
-  await h.templates.scan();
+test("the runtime: the body's, else the profile's, else the factory default; projects and may_spawn from the body", async () => {
+  h.writeProfile("plain", "description: Plain.\n");
+  h.writeProfile("helper", "description: Helps.\n");
+  await h.profiles.scan();
   h.defaults.runtime = "local";
   try {
-    await h.svc.create(body("rt-default", { template: "plain" }), human);
+    await h.svc.create(body("rt-default", { profile: "plain" }), human);
     expect(await agentYamlOf("rt-default")).toMatchObject({ runtime: "local" });
-    await h.svc.create(body("rt-body", { template: "lead", runtime: "docker" }), human);
+    await h.svc.create(body("rt-body", { profile: "lead", runtime: "docker" }), human);
     expect(await agentYamlOf("rt-body")).toMatchObject({ runtime: "docker" });
   } finally {
     h.defaults.runtime = "docker";
   }
   await h.svc.create(
-    body("rt-tpl", { template: "lead", projects: [], maySpawn: ["helper"] }),
+    body("rt-tpl", { profile: "lead", projects: [], maySpawn: ["helper"] }),
     human,
   );
   expect(await agentYamlOf("rt-tpl")).toEqual({
@@ -161,16 +203,16 @@ test("the runtime: the body's, else the template's, else the factory default; pr
   });
 });
 
-test("picking runtime local needs the factory's gate, and Docker for a bypass template", async () => {
-  h.writeTemplate("bypass", "name: bypass\ndisplay_name: bypass\npermission_mode: bypass\n");
-  await h.templates.scan();
+test("picking runtime local needs the factory's gate, and Docker for a bypass profile", async () => {
+  h.writeProfile("bypass", "description: Bypass.\npermission_mode: bypass\n");
+  await h.profiles.scan();
   await expect(
-    h.svc.create(body("byp-1", { template: "bypass", runtime: "local" }), human),
+    h.svc.create(body("byp-1", { profile: "bypass", runtime: "local" }), human),
   ).rejects.toMatchObject({ extra: { fields: { runtime: FIELD_MSG.bypassNeedsDocker } } });
   h.defaults.allowLocal = false;
   try {
     await expect(
-      h.svc.create(body("gate-1", { template: "plain", runtime: "local" }), human),
+      h.svc.create(body("gate-1", { profile: "plain", runtime: "local" }), human),
     ).rejects.toMatchObject({ extra: { fields: { runtime: FIELD_MSG.localDisabled } } });
   } finally {
     h.defaults.allowLocal = true;
@@ -180,16 +222,16 @@ test("picking runtime local needs the factory's gate, and Docker for a bypass te
 });
 
 test("a runtime that resolves to local through the factory default meets the gate and the bypass rule", async () => {
-  h.writeTemplate("bypass", "name: bypass\ndisplay_name: bypass\npermission_mode: bypass\n");
-  h.writeTemplate("plain", "name: plain\ndisplay_name: plain\n");
-  await h.templates.scan();
+  h.writeProfile("bypass", "description: Bypass.\npermission_mode: bypass\n");
+  h.writeProfile("plain", "description: Plain.\n");
+  await h.profiles.scan();
   h.defaults.runtime = "local";
   try {
-    await expect(h.svc.create(body("byp-2", { template: "bypass" }), human)).rejects.toMatchObject({
+    await expect(h.svc.create(body("byp-2", { profile: "bypass" }), human)).rejects.toMatchObject({
       extra: { fields: { runtime: FIELD_MSG.bypassNeedsDocker } },
     });
     h.defaults.allowLocal = false;
-    await expect(h.svc.create(body("gate-2", { template: "plain" }), human)).rejects.toMatchObject({
+    await expect(h.svc.create(body("gate-2", { profile: "plain" }), human)).rejects.toMatchObject({
       extra: { fields: { runtime: FIELD_MSG.localDisabled } },
     });
   } finally {
@@ -208,8 +250,8 @@ test("a create that fails after config/ was written removes the agent's folder",
   expect(await agentRows("half-built")).toEqual([]);
 });
 
-test("create: layout on disk, rows, projects default to the template's; then summary in tree order", async () => {
-  const a = await h.svc.create(body("lead"), human);
+test("create: layout on disk, rows, projects from the body; then summary in tree order", async () => {
+  const a = await h.svc.create(body("lead", { projects: ["app"] }), human);
   expect(a).toMatchObject({
     ref: await refFor("lead"),
     handle: "lead",
@@ -262,17 +304,17 @@ test.each([
     },
   ],
   [
-    "unknown may_spawn template",
+    "unknown may_spawn profile",
     { maySpawn: ["ghost"] },
     {
       code: "config_invalid",
       extra: {
-        issues: [expect.objectContaining({ message: "Template ghost is missing or has errors." })],
+        issues: [expect.objectContaining({ message: "Profile ghost is missing or has errors." })],
       },
     },
   ],
   ["unknown manager", { reportsTo: "ghost" }, { code: "validation_error" }],
-  ["invalid template", { template: "broken" }, { code: "template_invalid" }],
+  ["invalid profile", { profile: "broken" }, { code: "profile_invalid" }],
 ])("create rejects: %s, and leaves nothing behind", async (_n, patch, err) => {
   const before = readdirSync(path.join(h.home, "agents")).sort();
   await expect(h.svc.create(body("x-new", patch), human)).rejects.toMatchObject(err);
@@ -419,7 +461,7 @@ test("two concurrent creates of one handle: one succeeds, the other is handle_ta
 });
 
 async function createSpawner(handle: string) {
-  await h.svc.create(body(handle), human);
+  await h.svc.create(body(handle, { projects: ["app"] }), human);
   return idOf(handle);
 }
 /** A spawned child of `spawnerId` (a row only: its config follows its spawner), inserted with `q`. */
@@ -585,7 +627,7 @@ test("a human-managed agent reports its manager as a human", async () => {
 test("credential at create: zero credentials, several without a default, exactly one, the default (Review Focus 3)", async () => {
   const c = await makeAgentServiceHarness();
   try {
-    c.writeTemplate("lead", "name: lead\ndisplay_name: lead\n");
+    c.writeProfile("lead", "description: Leads.\n");
     const noCredential = {
       code: "validation_error",
       extra: {
@@ -593,10 +635,7 @@ test("credential at create: zero credentials, several without a default, exactly
       },
     };
     const make = (handle: string) =>
-      c.svc.create(
-        { template: "lead", handle, displayName: handle, description: "", reportsTo: "or" },
-        human,
-      );
+      c.svc.create({ profile: "lead", handle, reportsTo: "or" }, human);
     const yamlOf = async (handle: string) => {
       const [r] = await agentRecords(c.db).where(eq(schema.principals.handle, handle));
       if (!r) throw new Error(`no agent ${handle}`);
@@ -634,10 +673,8 @@ test("credential at create: zero credentials, several without a default, exactly
     // A pick wins over the default and is written.
     await c.svc.create(
       {
-        template: "lead",
+        profile: "lead",
         handle: "picked",
-        displayName: "picked",
-        description: "",
         reportsTo: "or",
         credential: "only",
       },

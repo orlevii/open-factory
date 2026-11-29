@@ -11,9 +11,9 @@ import { FakeDriver } from "./testing/fake-driver.ts";
 let h: Awaited<ReturnType<typeof makeTestApp>>;
 beforeEach(async () => {
   h = await makeTestApp({ harnessDriver: new FakeDriver(), env: { FACTORY_AGENT_PORT: "0" } });
-  const d = path.join(h.factoryHome, "templates", "lead");
+  const d = path.join(h.factoryHome, "profiles", "lead");
   mkdirSync(d, { recursive: true });
-  writeFileSync(path.join(d, "template.yaml"), "name: lead\ndisplay_name: lead\nruntime: local\n");
+  writeFileSync(path.join(d, "profile.yaml"), "description: Leads.\nruntime: local\n");
   writeFileSync(path.join(d, "AGENTS.md"), "# lead\n");
   const credId = randomUUID();
   await h.db.insert(schema.credentials).values({
@@ -43,7 +43,7 @@ const OR = mentionOf(testRef("u-or"));
 function create(handle: string, displayName: string, reportsTo: string) {
   return h.app.agents.create(
     {
-      template: "lead",
+      profile: "lead",
       handle,
       displayName,
       description: "d",

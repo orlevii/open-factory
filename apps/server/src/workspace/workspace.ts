@@ -2,7 +2,7 @@ import { mkdir } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { Mount } from "@open-factory/harness";
-import type { TemplateConfig } from "@open-factory/shared";
+import type { ProfileConfig } from "@open-factory/shared";
 import type { Effective } from "../agents/config-resolver.ts";
 import { FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
@@ -62,7 +62,7 @@ export interface PrepareInput {
   memberUpdateSeconds: number;
 }
 
-/** What `seedWorkspace` checks: the prepare input minus what only a start knows, plus the template's config. */
+/** What `seedWorkspace` checks: the prepare input minus what only a start knows, plus the profile's config. */
 export type SeedCheck = Omit<
   PrepareInput,
   | "ref"
@@ -81,13 +81,11 @@ export type SeedCheck = Omit<
   | "manageOrg"
   | "descriptionWrittenBy"
   | "memberUpdateSeconds"
-> & { config: TemplateConfig };
+> & { config: ProfileConfig };
 
-export interface TemplateSource {
+/** The profile an agent is created from: its folder (`files/` goes into the workspace). */
+export interface ProfileSource {
   dir: string;
-  config: TemplateConfig;
-  tplSettings: Record<string, unknown>;
-  tplMcp: unknown;
 }
 
 export class Workspace {
@@ -119,11 +117,11 @@ export class Workspace {
 
   /**
    * Claims `agents/<ref>/workspace` (non-recursive mkdir; EEXIST → FieldError("handle", …, "folder_exists")), copies
-   * the template's `files/` into it, creates an empty `AGENTS.md` (the agent's own notes: its persona is
+   * the profile's `files/` into it, creates an empty `AGENTS.md` (the agent's own notes: its persona is
    * `config/AGENTS.md`, spec §8.4) and checks the skill and project links a start will make. Runs after the config
    * store wrote `config/`, so the bundled skills are checked where a start takes them from.
    */
-  async seedWorkspace(ref: string, tpl: TemplateSource, check: SeedCheck): Promise<void> {
+  async seedWorkspace(ref: string, profile: ProfileSource, check: SeedCheck): Promise<void> {
     const workdir = this.workdir(ref);
     await mkdir(path.dirname(workdir), { recursive: true });
     try {
@@ -136,12 +134,12 @@ export class Workspace {
     }
     const configDir = claudeConfigDir(workdir);
     const safe = new SafeFs(workdir);
-    // The template's AGENTS.md is the persona, copied into config/; `files/` can't hold an AGENTS.md (template
+    // The profile's AGENTS.md is the persona, copied into config/; `files/` can't hold an AGENTS.md (profile
     // validation refuses it), so the notes file is always a new, empty one.
-    const persona = path.join(tpl.dir, "AGENTS.md");
+    const persona = path.join(profile.dir, "AGENTS.md");
     await writeTargets(
       workdir,
-      (await templateTargets(tpl.dir)).filter((t) => t.from !== persona),
+      (await templateTargets(profile.dir)).filter((t) => t.from !== persona),
     );
     await safe.writeFile("AGENTS.md", "");
     await safe.mkdirp(path.relative(workdir, configDir));

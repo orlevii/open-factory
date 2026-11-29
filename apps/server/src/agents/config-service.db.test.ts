@@ -231,6 +231,20 @@ describe("secrets: ENV: key assignments through the one validator", () => {
     },
   );
 
+  test.each(["sk-ant-x", "glpat-abcDEF123"])(
+    "a token %s as an env name: 400 body and events carry no token",
+    async (token) => {
+      const before = await allEvents();
+      const err = await refusal(saveYaml(`${YAML}secrets:\n  ${token}: github-token\n`, human));
+      expect(err).toMatchObject({ status: 400, code: "config_invalid" });
+      expect(JSON.stringify({ code: err.code, message: err.message, ...err.extra })).not.toContain(
+        token,
+      );
+      expect(JSON.stringify(await allEvents())).not.toContain(token);
+      expect((await allEvents()).length).toBe(before.length);
+    },
+  );
+
   test("a syntactically valid pasted token is No such secret.", async () => {
     const err = await refusal(saveYaml(`${YAML}secrets:\n  GH_TOKEN: ghpabc123\n`, human));
     expect(err.extra).toMatchObject({

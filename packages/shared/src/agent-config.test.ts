@@ -5,8 +5,8 @@ import {
   resolveRunSettings,
   settingsEnvRefused,
 } from "./agent-config.ts";
-import { MSG } from "./messages.ts";
 import { CONFIG_MSG } from "./config-base.ts";
+import { MSG } from "./messages.ts";
 import { parseProfileYaml } from "./profiles.ts";
 
 describe("agentYamlSchema", () => {
@@ -60,7 +60,7 @@ describe("agentYamlSchema", () => {
     const r = agentYamlSchema.safeParse({ runtime: "docker", secrets: { "BAD-NAME": "Bad Key" } });
     expect(r.error?.issues.map((i) => [i.path.join("."), i.message])).toEqual([
       ["secrets.BAD-NAME", MSG.secretKeySyntax],
-      ["secrets.BAD-NAME", MSG.secretEnvName],
+      ["secrets", MSG.secretEnvName],
     ]);
   });
   it("refuses more than 200 secrets", () => {

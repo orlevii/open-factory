@@ -446,6 +446,20 @@ describe("secrets: ENV: key assignments on profile.yaml", () => {
     },
   );
 
+  test.each(["sk-ant-x", "glpat-abcDEF123", `ghp_${"abc123XYZ".repeat(4)}`.slice(0, 36)])(
+    "a token as an env name (%s) reaches no issue, in both modes",
+    async (token) => {
+      for (const mode of ["write", "scan"] as const) {
+        const r = await validateProfile(withSecrets(`  ${token}: nope\n`), "tech-lead", {
+          ...ctx,
+          mode,
+        });
+        expect(r.issues.length).toBeGreaterThan(0);
+        expect(JSON.stringify(r.issues)).not.toContain(token);
+      }
+    },
+  );
+
   test("write: a missing key is an error; scan: the same constant as a warning", async () => {
     const dir = withSecrets("  NPM_TOKEN: npm\n");
     const at = (mode: SecretCheck) =>

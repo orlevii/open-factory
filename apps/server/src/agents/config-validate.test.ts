@@ -127,6 +127,41 @@ describe("validateConfigWrite", () => {
     ]);
   });
 
+  describe("a token pasted as a secrets env name reaches no issue", () => {
+    const GH36 = `ghp_${"abc123XYZ".repeat(4)}`.slice(0, 36);
+    test.each(["sk-ant-x", "glpat-abcDEF123"])(
+      "%s fails ENV_NAME: path is secrets, constant message",
+      (token) => {
+        for (const target of ["agent", "profile"] as const) {
+          const issues = validateConfigWrite({
+            target,
+            before: doc({}),
+            after: doc({
+              ...(target === "profile" ? { description: "d" } : {}),
+              secrets: { [token]: "github-token" },
+            }),
+            actor: human,
+            refs: refs(),
+            local: false,
+            localRuntimeAllowed: true,
+          });
+          expect(issues.map((i) => [i.path, i.message])).toEqual([
+            ["secrets", "Use A–Z, 0–9 and _."],
+          ]);
+          expect(JSON.stringify(issues)).not.toContain(token);
+        }
+      },
+    );
+    test("a token-shaped name that passes ENV_NAME is redacted in the path", () => {
+      for (const secrets of [{ [GH36]: "nope" }]) {
+        const issues = check(doc({ secrets }), { actor: agent });
+        expect(issues.length).toBeGreaterThan(0);
+        expect(JSON.stringify(issues)).not.toContain(GH36);
+        expect(JSON.stringify(issues)).not.toContain("ghp_abc");
+      }
+    });
+  });
+
   describe("secrets: ENV: key assignments", () => {
     test.each(["CLAUDE_CONFIG_DIR", "PATH", "HOME", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES"])(
       "a human mapping %s is refused with the constant tier-1 copy",

@@ -134,6 +134,36 @@ describe("secrets: ENV: key assignments on profile writes", () => {
     },
   );
 
+  test.each(["sk-ant-x", "glpat-abcDEF123"])(
+    "a token as an env name (%s): write 400 and the stored scan issues carry no token",
+    async (token) => {
+      const name = `tok-${randomUUID().slice(0, 6)}`;
+      h.write(name, { "profile.yaml": yamlWith(`  ${token}: github-token\n`) });
+      const [scanned] = await h.idx.scan().then((rows) => rows.filter((r) => r.name === name));
+      expect(JSON.stringify(scanned?.issues)).not.toContain(token);
+      const [stored] = await h.db
+        .select()
+        .from(schema.profiles)
+        .where(eq(schema.profiles.name, name));
+      expect(JSON.stringify(stored)).not.toContain(token);
+      expect(JSON.stringify(stored?.issues)).toContain("secrets");
+
+      h.write("tokok", { "profile.yaml": "description: T.\nruntime: docker\n" });
+      await h.idx.scan();
+      const e = await failure(
+        h.idx.writeFile(
+          "tokok",
+          "profile.yaml",
+          yamlWith(`  ${token}: github-token\n`),
+          h.hashOf("tokok", "profile.yaml"),
+          agent,
+        ),
+      );
+      expect(e.status).toBe(400);
+      expect(JSON.stringify({ message: e.message, extra: e.extra })).not.toContain(token);
+    },
+  );
+
   test("scan is not write: a deleted secret leaves the profile valid and spawnable; re-creating it needs no rescan", async () => {
     await addSecret("deploy-key");
     h.write("uses", { "profile.yaml": yamlWith("  DEPLOY_KEY: deploy-key\n") });

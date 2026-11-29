@@ -45,7 +45,10 @@ export const strict = <T extends z.ZodRawShape>(shape: T) =>
  * and a `secrets:` entry, whose path is an env name a pasted token could stand in for (spec §6: constants only).
  */
 export const schemaIssueMessage = (path: string, message: string): string =>
-  message === CONFIG_MSG.unknownField || !path || path.startsWith("secrets.")
+  message === CONFIG_MSG.unknownField ||
+  message === MSG.secretEnvName ||
+  !path ||
+  path.startsWith("secrets.")
     ? message
     : `${path}: ${message}`;
 
@@ -69,9 +72,9 @@ export const secretsMapSchema = z.record(z.string(), secretKeySchema).superRefin
   const names = Object.keys(m);
   if (names.length > CONFIG_LIMITS.listItems)
     ctx.addIssue({ code: "custom", message: CONFIG_MSG.tooManyItems });
-  for (const name of names)
-    if (!ENV_NAME.test(name))
-      ctx.addIssue({ code: "custom", path: [name], message: MSG.secretEnvName });
+  // Reported at the map itself, never at the name: a pasted token can be the key (spec §6: constants only).
+  if (names.some((name) => !ENV_NAME.test(name)))
+    ctx.addIssue({ code: "custom", message: MSG.secretEnvName });
 });
 
 /** A name set in both `env:` and `secrets:` of one layer: one issue at `secrets.<NAME>`. */

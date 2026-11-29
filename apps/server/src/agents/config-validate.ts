@@ -17,6 +17,7 @@ import {
   touchesLocalRuntime,
 } from "@open-factory/shared";
 import { FIELD_MSG } from "../field-messages.ts";
+import { redactOutput } from "../redact.ts";
 
 export type ConfigWrite = {
   target: "agent" | "profile";
@@ -68,7 +69,13 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
   const yamlFile = i.target === "agent" ? "agent.yaml" : "profile.yaml";
   const out: ProfileIssue[] = [];
   const issue = (file: ProfileIssue["file"], message: string, path?: string) =>
-    out.push({ severity: "error", file, ...(path !== undefined ? { path } : {}), message });
+    out.push({
+      severity: "error",
+      file,
+      // A path can carry a key the user wrote (an env name that passed its rule): redact token shapes.
+      ...(path !== undefined ? { path: redactOutput(path) } : {}),
+      message,
+    });
 
   // 1. The schema. Nothing below can read a doc that fails it.
   // A profile's folder name only defaults its display name, which nothing here reads.

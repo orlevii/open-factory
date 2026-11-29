@@ -106,9 +106,9 @@ test("a secret is created with a lowercase slug key, a display name and a value"
     const r = createSecretBodySchema.safeParse({ ...ok, key });
     expect(r.error?.issues.map((i) => i.message)).toEqual(["Use lowercase letters, digits, -."]);
   }
-  expect(
-    createSecretBodySchema.safeParse({ ...ok, value: "a".repeat(64 * 1024) }).success,
-  ).toBe(true);
+  expect(createSecretBodySchema.safeParse({ ...ok, value: "a".repeat(64 * 1024) }).success).toBe(
+    true,
+  );
   expect(createSecretBodySchema.safeParse({ ...ok, value: "" }).error?.issues[0]?.message).toBe(
     "Enter a value.",
   );

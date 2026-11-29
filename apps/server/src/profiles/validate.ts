@@ -243,7 +243,7 @@ export async function validateProfile(
           const p = issue.path.map((s) => (typeof s === "symbol" ? String(s) : s));
           err("profile.yaml", schemaIssueMessage(p.join("."), issue.message), {
             line: lineOf(p),
-            path: ["profile", ...p].join("."),
+            path: redactOutput(["profile", ...p].join(".")),
           });
         }
       } else config = parsed.data;

@@ -529,6 +529,22 @@ test("create_agent with the factory default runtime local is refused for an agen
   }
 });
 
+test("create_agent with runtime docker works under a local factory default", async () => {
+  await t.app.factorySettings.update({ defaultRuntime: "local" }, "u-or");
+  try {
+    const r = await call("hr-bot", "create_agent", {
+      handle: "pass-docker",
+      reports_to: "@or",
+      runtime: "docker",
+    });
+    expect(r.err).toBeFalsy();
+    const cfg = await filesOf("pass-docker");
+    expect(parse(cfg.files["agent.yaml"].content ?? "")).toMatchObject({ runtime: "docker" });
+  } finally {
+    await t.app.factorySettings.update({ defaultRuntime: "docker" }, "u-or");
+  }
+});
+
 test("an agent editing its own description gets its restart with wake; another agent's edit does not", async () => {
   const spy = vi.spyOn(t.app.runtimes, "requestRestart");
   try {

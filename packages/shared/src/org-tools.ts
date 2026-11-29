@@ -45,6 +45,12 @@ export const createAgentToolSchema = z.strictObject({
     .array(ref)
     .optional()
     .describe("Profile names it may spawn (default: none, so it gets no spawn tools)"),
+  runtime: z
+    .literal("docker")
+    .optional()
+    .describe(
+      "Optional; agents can only create docker agents. Needed when the factory default runtime is local.",
+    ),
 });
 
 /** Identity only: configuration is the agent's files, changed with write_agent_file (spec §11). */

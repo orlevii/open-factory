@@ -459,6 +459,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
             ...(a.projects ? { projects: a.projects } : {}),
             ...(a.kits ? { kits: a.kits } : {}),
             ...(a.may_spawn ? { maySpawn: a.may_spawn } : {}),
+            ...(a.runtime !== undefined ? { runtime: a.runtime } : {}),
           },
           actor,
           mentionWarnings,

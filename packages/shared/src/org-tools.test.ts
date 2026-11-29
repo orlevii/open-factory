@@ -42,6 +42,17 @@ test("create_agent: credential is optional and may_spawn is a list of profile na
   ).toBe(true);
 });
 
+test("create_agent: runtime accepts only docker", () => {
+  expect(
+    createAgentToolSchema.safeParse({ handle: "dev-1", reports_to: "@or", runtime: "docker" })
+      .success,
+  ).toBe(true);
+  expect(
+    createAgentToolSchema.safeParse({ handle: "dev-1", reports_to: "@or", runtime: "local" })
+      .success,
+  ).toBe(false);
+});
+
 test("create_agent: only handle and reports_to are required; kits and profile are optional", () => {
   expect(createAgentToolSchema.safeParse({ handle: "dev-1", reports_to: "@or" }).success).toBe(
     true,

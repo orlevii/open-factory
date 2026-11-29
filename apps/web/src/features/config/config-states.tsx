@@ -1,15 +1,17 @@
 import type { AgentConfigResponse, AgentSummary, ReportsTo } from "@open-factory/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ChevronRight } from "lucide-react";
+import { ArchiveRestore, ChevronRight } from "lucide-react";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { restartAgentNow, restoreAgent, useRestartPending } from "@/features/agents/lifecycle";
 import { usePrincipal } from "@/features/principals/use-principal";
 import { instantOnKeyboard } from "@/features/session/quiet-line";
+import { cn } from "@/lib/utils";
 import {
   CONFIG_PAGE_COPY,
   CONFIG_PAGE_MSG,
+  handleRestoredLine,
   renamedLine,
   SPAWNED_LINE,
   terminatedLine,
@@ -33,24 +35,31 @@ export type RenameStatus = {
  * The status region under the header (spec §13.3, §13.3a), in the note-slot style: one polite live region holding the
  * rename line ("@dev is now @builder · Undo") after a save that renamed the agent, then the restart state:
  * "Restarting when idle." after a factory write (passive), "Changes apply at next start" with Restart after a hand
- * edit on the host. An archived agent's page reads "Unarchive to change it" there, with Unarchive (spec §13.3a). The
- * region is always mounted and changes only with its lines, so each is announced once. Restart, Unarchive and "What
- * changed" are its siblings, never inside.
+ * edit on the host. After a successful Undo it reads "Handle is @dev again.". An archived agent's page reads "Unarchive
+ * to change it" there, with Unarchive (spec §13.3a). The region is always mounted and changes only with its lines, so
+ * each is announced once. Restart, Unarchive and "What changed" are its siblings, never inside. `reserve` (an editable
+ * page): the row keeps its height while empty, so a line appearing never pushes the form down; a read-only page's row
+ * hides while empty.
  */
 export function ConfigStatusLine({
   agent,
   status,
   changes,
   rename,
+  restored,
   onUndo,
   archived,
+  reserve,
 }: {
   agent: Pick<AgentSummary, "ref" | "handle">;
   status: AgentConfigResponse["status"];
   changes: readonly string[];
   rename?: RenameStatus | null;
+  /** The handle a successful Undo put back. */
+  restored?: string | null;
   onUndo?: () => void;
   archived?: boolean;
+  reserve?: boolean;
 }) {
   // Unarchive's failure, on its own line in the region.
   const [unarchiveError, setUnarchiveError] = useState<string>();
@@ -61,8 +70,15 @@ export function ConfigStatusLine({
         ? CONFIG_PAGE_COPY.nextStart
         : null;
   return (
-    // The region is always a child, so `empty:` never matches: the row hides while the region is empty.
-    <div className="flex min-h-7 flex-wrap items-center gap-x-2 has-[[data-slot=config-status]:empty]:hidden">
+    // The region is always a child, so `empty:` never matches: unless reserved, the row hides while the region is empty.
+    <div
+      data-slot="config-status-row"
+      data-reserved={reserve || undefined}
+      className={cn(
+        "flex min-h-7 flex-wrap items-center gap-x-2",
+        !reserve && "has-[[data-slot=config-status]:empty]:hidden",
+      )}
+    >
       <div
         role="status"
         data-slot="config-status"
@@ -71,6 +87,7 @@ export function ConfigStatusLine({
         {archived ? <p className="text-foreground">{CONFIG_PAGE_COPY.unarchiveToChange}</p> : null}
         {archived && unarchiveError ? <p className="text-destructive">{unarchiveError}</p> : null}
         {rename ? <RenameLine rename={rename} onUndo={onUndo} /> : null}
+        {restored && !rename ? <p>{handleRestoredLine(restored)}</p> : null}
         {restartLine ? <p>{restartLine}</p> : null}
       </div>
       {archived ? <UnarchiveButton agent={agent} onError={setUnarchiveError} /> : null}
@@ -93,6 +110,7 @@ function RenameLine({ rename, onUndo }: { rename: RenameStatus; onUndo?: () => v
         type="button"
         variant="ghost"
         size="xs"
+        className="text-[0.8125rem] font-normal"
         aria-label={undoRenameLabel(rename.to)}
         aria-disabled={rename.pending || undefined}
         onClick={() => {
@@ -180,6 +198,8 @@ function UnarchiveButton({
       type="button"
       variant="ghost"
       size="xs"
+      data-slot="unarchive"
+      className="text-[0.8125rem] font-normal"
       aria-disabled={pending || undefined}
       onClick={async () => {
         if (pending) return;
@@ -190,6 +210,7 @@ function UnarchiveButton({
         onError(failed);
       }}
     >
+      <ArchiveRestore aria-hidden="true" />
       {pending ? CONFIG_PAGE_COPY.unarchiving : CONFIG_PAGE_COPY.unarchive}
     </Button>
   );

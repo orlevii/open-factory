@@ -68,14 +68,16 @@ const identity = (set = vi.fn()): IdentityDraft => ({
   refused: null,
 });
 
-test("an agent's form: Can manage the org comes first, with its help; switching it sets the identity draft", async () => {
+test("an agent's form: Can manage the org comes first, with its help; checking it sets the identity draft", async () => {
   const set = vi.fn();
   show({ identity: identity(set) });
-  const org = screen.getByRole("switch", { name: "Can manage the org" });
+  const org = screen.getByRole("checkbox", { name: "Can manage the org" });
   const radio = screen.getByRole("radio", { name: "Auto" });
   expect(org.compareDocumentPosition(radio) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(
-    screen.getByText("Gives @ana the org tools: create and configure agents, kits and profiles."),
+    screen.getByText(
+      "Gives @ana the org tools: create and configure agents, kits and profiles. Grant it like admin access, and keep sensitive values in secrets.",
+    ),
   ).toBeInTheDocument();
   await userEvent.click(org);
   expect(set).toHaveBeenCalledWith("manageOrg", true);
@@ -83,13 +85,13 @@ test("an agent's form: Can manage the org comes first, with its help; switching 
 
 test("Can manage the org is absent without an identity (a profile or kit form)", () => {
   show();
-  expect(screen.queryByRole("switch", { name: "Can manage the org" })).toBeNull();
+  expect(screen.queryByRole("checkbox", { name: "Can manage the org" })).toBeNull();
   expect(screen.queryByText("Can manage the org")).toBeNull();
 });
 
-test("on a read-only page Can manage the org is its value as text, with no switch and no help", () => {
+test("on a read-only page Can manage the org is its value as text, with no checkbox and no help", () => {
   show({ identity: identity(), readOnly: true });
-  expect(screen.queryByRole("switch", { name: "Can manage the org" })).toBeNull();
+  expect(screen.queryByRole("checkbox", { name: "Can manage the org" })).toBeNull();
   const term = screen.getByText("Can manage the org", { selector: "dt" });
   expect(term.nextElementSibling).toHaveTextContent("Off");
   expect(screen.queryByText(/Gives @ana the org tools/)).toBeNull();

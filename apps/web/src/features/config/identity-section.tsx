@@ -51,6 +51,7 @@ export function IdentitySection({ avatarVersion }: { avatarVersion: string | nul
 
   if (!identity || !values) return null;
   const { readOnly } = meta;
+  const busy = Boolean(identity.busy);
   const set = <K extends IdentityKey>(k: K, v: IdentityValues[K]) => {
     fe.change(k);
     identity.set(k, v);
@@ -64,6 +65,7 @@ export function IdentitySection({ avatarVersion }: { avatarVersion: string | nul
         onBlur={() => fe.blur("displayName")}
         error={fe.errors.displayName}
         readOnly={readOnly}
+        busy={busy}
       />
       <HandleField
         mode="edit"
@@ -73,6 +75,7 @@ export function IdentitySection({ avatarVersion }: { avatarVersion: string | nul
         onBlur={() => fe.blur("handle")}
         error={fe.errors.handle}
         readOnly={readOnly}
+        busy={busy}
       />
       <DescriptionField
         value={values.description}
@@ -80,6 +83,7 @@ export function IdentitySection({ avatarVersion }: { avatarVersion: string | nul
         onBlur={() => fe.blur("description")}
         error={fe.errors.description}
         readOnly={readOnly}
+        busy={busy}
       />
       <ManagerField
         agentRef={identity.agentRef}

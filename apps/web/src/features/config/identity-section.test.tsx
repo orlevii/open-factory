@@ -237,12 +237,12 @@ test("a partial save: files are clean, identity stays dirty, the outcome says so
 test("Permissions: Can manage the org first; turning it on is a change saved with the identity", async () => {
   await open();
   const permissions = document.getElementById("permissions") as HTMLElement;
-  const org = within(permissions).getByRole("switch", { name: "Can manage the org" });
-  const first = within(permissions).getAllByRole("switch")[0];
+  const org = within(permissions).getByRole("checkbox", { name: "Can manage the org" });
+  const first = within(permissions).getAllByRole("checkbox")[0];
   expect(first).toBe(org);
   expect(
     within(permissions).getByText(
-      "Gives @ana the org tools: create and configure agents, kits and profiles.",
+      "Gives @ana the org tools: create and configure agents, kits and profiles. Grant it like admin access, and keep sensitive values in secrets.",
     ),
   ).toBeInTheDocument();
   await userEvent.click(org);

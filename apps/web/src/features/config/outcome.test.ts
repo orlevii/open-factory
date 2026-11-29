@@ -56,10 +56,16 @@ test("colour plus a file restarts", () => {
   expect(line({ changedIdentity: ["color"], filesChanged: true })).toBe("Restarts @dev when idle.");
 });
 
-test("not running wins", () => {
+test("not running: anything but colour alone applies at next start", () => {
   expect(line({ running: false, changedIdentity: ["displayName"], runningReports: 2 })).toBe(
     "Applies at next start.",
   );
   expect(line({ running: false, filesChanged: true })).toBe("Applies at next start.");
-  expect(line({ running: false, changedIdentity: ["color"] })).toBe("Applies at next start.");
+  expect(line({ running: false, changedIdentity: ["color"], filesChanged: true })).toBe(
+    "Applies at next start.",
+  );
+});
+
+test("colour alone wins over not running: a hibernated agent's colour draft saves without a restart", () => {
+  expect(line({ running: false, changedIdentity: ["color"] })).toBe("Saves without a restart.");
 });

@@ -154,6 +154,8 @@ export const restartsWithReports = (handle: string, reports: number) =>
 export const renamedLine = (from: string, to: string) => `@${from} is now @${to}`;
 /** The rename line's Undo, named by the rename it undoes (DA7). */
 export const undoRenameLabel = (to: string) => `Undo rename to @${to}`;
+/** The status region after a successful Undo of a rename. */
+export const handleRestoredLine = (handle: string) => `Handle is @${handle} again.`;
 /** An agent route whose ref names no agent. */
 export const NO_AGENT_LINE = "No agent at this link.";
 

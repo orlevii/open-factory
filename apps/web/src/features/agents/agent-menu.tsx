@@ -23,9 +23,8 @@ import { CompactPopover } from "../session/compact-popover";
 import type { StopCrons } from "../session/stop-crons";
 import { TerminateButton } from "../session/terminate-button";
 import { isTerminated } from "./is-terminated";
+import { isRunning } from "./use-agent-index";
 
-/** Statuses with a live session to restart (an errored agent has the header's Restart). */
-const RESTARTABLE: ReadonlySet<string> = new Set(["working", "idle", "rate_limited"]);
 const newTaskIntent = sheetIntent("new-task");
 const newScheduleIntent = sheetIntent("new-schedule");
 
@@ -96,7 +95,7 @@ export function AgentMenu({
   // a terminated agent has no entry point (its configuration is gone).
   const canConfigure = !terminated && !endedInList;
   // A live session to restart: not hibernated, queued or errored (an errored agent has the header's Restart).
-  const canRestart = RESTARTABLE.has(agent.status) && !archived;
+  const canRestart = isRunning(agent) && !archived;
   const canStopCrons = session && stop !== undefined && agent.crons.length > 0;
   const canTerminate = session && spawned && live;
   const canArchive = !spawned && live;

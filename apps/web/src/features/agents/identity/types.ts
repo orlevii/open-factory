@@ -8,4 +8,6 @@ export type FieldProps<T> = {
   onBlur?: () => void;
   error?: string;
   readOnly?: boolean;
+  /** A write is in flight: the control stays in place, read-only until it settles (never static text). */
+  busy?: boolean;
 };

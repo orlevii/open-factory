@@ -4,6 +4,7 @@ import { AgentAvatar, partsFor } from "@/components/agent-avatar";
 import { FieldShell } from "@/components/field-shell";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { StaticValue } from "./static-value";
 import type { FieldProps } from "./types";
 
 /** The line that replaces the field when the agent's own `config/avatar.svg` sets the avatar. */
@@ -89,11 +90,14 @@ export function ColourField({
     return <p className="text-[0.8125rem] text-muted-foreground">{COLOUR_MSG.noChoice}</p>;
   if (spawned || readOnly) {
     const shown = spawned ? null : value;
+    // Like every read-only field: the label over the value, the swatch beside the name.
     return (
-      <p className="flex items-center gap-2 text-[0.8125rem] text-muted-foreground">
-        <AgentAvatar agentRef={agentRef} color={shown} size={20} />
-        <span>Colour · {colourName(shown, agentRef)}</span>
-      </p>
+      <StaticValue label="Colour">
+        <span className="inline-flex items-center gap-2 align-top">
+          <AgentAvatar agentRef={agentRef} color={shown} size={20} />
+          <span>{colourName(shown, agentRef)}</span>
+        </span>
+      </StaticValue>
     );
   }
 

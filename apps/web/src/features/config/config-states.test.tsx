@@ -180,6 +180,95 @@ test("Undo's failure shows on the rename line", async () => {
   expect(status()).toHaveTextContent("@ana is now @bob");
 });
 
+test("a saved rename closes the handle editor: Handle @bob · Change, and Undo is a ghost button with a touch hit area", async () => {
+  await open();
+  await rename("bob");
+  await userEvent.click(save());
+  await waitFor(() => expect(status()).toHaveTextContent("@ana is now @bob"));
+  const section = document.getElementById("identity") as HTMLElement;
+  await waitFor(() =>
+    expect(within(section).queryByRole("textbox", { name: "Handle" })).toBeNull(),
+  );
+  expect(within(section).getByText("@bob")).toBeInTheDocument();
+  expect(within(section).getByRole("button", { name: "Change" })).toBeInTheDocument();
+  const undo = within(status()).getByRole("button", { name: "Undo rename to @bob" });
+  expect(undo).toHaveAttribute("data-variant", "ghost");
+  expect(undo.className).toContain("hit-40");
+  expect(undo.className).toContain("text-[0.8125rem]");
+});
+
+test("a successful Undo says so in the status region: Handle is @ana again.", async () => {
+  await open();
+  await rename("bob");
+  await userEvent.click(save());
+  const undo = await within(status()).findByRole("button", { name: "Undo rename to @bob" });
+  put = renameTo("ana", "v3");
+  await userEvent.click(undo);
+  await waitFor(() => expect(status()).toHaveTextContent("Handle is @ana again."));
+  expect(status()).not.toHaveTextContent("is now");
+  // The next edit ends it, like the rename line.
+  await userEvent.type(displayName(), "!");
+  expect(status()).not.toHaveTextContent("again");
+});
+
+test("while Undo's write is in flight the identity is read-only; an edit after it saves at the Undo's version", async () => {
+  await open();
+  await rename("bob");
+  await userEvent.click(save());
+  const undo = await within(status()).findByRole("button", { name: "Undo rename to @bob" });
+  let release = () => {};
+  const gate = new Promise<void>((r) => {
+    release = r;
+  });
+  const back = renameTo("ana", "v3");
+  put = async () => {
+    await gate;
+    return back();
+  };
+  await userEvent.click(undo);
+  await waitFor(() => expect(puts()).toHaveLength(2));
+  await userEvent.type(displayName(), "!");
+  expect(displayName()).toHaveValue("Ana");
+  expect(displayName()).toHaveAttribute("readonly");
+  release();
+  await waitFor(() => expect(status()).toHaveTextContent("Handle is @ana again."));
+  await waitFor(() => expect(displayName()).not.toHaveAttribute("readonly"));
+  put = () =>
+    json({
+      agent: agentSummary({ ...agent, ref: ANA, displayName: "Ana!" }),
+      identity: {
+        ...identity("ana", "v4"),
+        values: { ...identity("ana", "v4").values, displayName: "Ana!" },
+      },
+      saved: { identity: true, files: false },
+      restart: { self: true, reports: 0 },
+    } satisfies ConfigureAgentResponse);
+  await userEvent.type(displayName(), "!");
+  await userEvent.click(save());
+  await waitFor(() => expect(puts()).toHaveLength(3));
+  expect(puts()[2]?.body).toEqual({ identity: { displayName: "Ana!", version: "v3" } });
+});
+
+test("Esc in the handle input puts the handle back and returns focus to Change", async () => {
+  await open();
+  await rename("bob");
+  await userEvent.keyboard("{Escape}");
+  const section = document.getElementById("identity") as HTMLElement;
+  expect(within(section).queryByRole("textbox", { name: "Handle" })).toBeNull();
+  expect(within(section).getByRole("button", { name: "Change" })).toHaveFocus();
+  expect(within(section).getByText("@ana")).toBeInTheDocument();
+});
+
+test("the handle line is set in rem, and Change is a ghost button that grows to 40px on touch", async () => {
+  await open();
+  const change = screen.getByRole("button", { name: "Change" });
+  expect(change).toHaveAttribute("data-variant", "ghost");
+  expect(change.className).toContain("pointer-coarse:min-h-10");
+  const line = change.closest("p") as HTMLElement;
+  expect(line.className).toContain("text-[0.8125rem]");
+  expect(line.className).not.toMatch(/text-\[\d+px\]/);
+});
+
 test("the next edit ends the rename line", async () => {
   await open();
   await rename("bob");
@@ -223,6 +312,36 @@ test("colour only: Saves without a restart.", async () => {
   const other = swatches.find((s) => s.getAttribute("aria-checked") !== "true") as HTMLElement;
   await userEvent.click(other);
   expect(within(footer()).getByText("Saves without a restart.")).toBeInTheDocument();
+});
+
+test("colour only on an agent that isn't running: still Saves without a restart. (colour wins)", async () => {
+  agent = { ...agent, status: "hibernated" };
+  await open();
+  const swatches = within(screen.getByRole("radiogroup")).getAllByRole("radio");
+  const other = swatches.find((s) => s.getAttribute("aria-checked") !== "true") as HTMLElement;
+  await userEvent.click(other);
+  expect(within(footer()).getByText("Saves without a restart.")).toBeInTheDocument();
+  // Anything else on a hibernated agent applies at its next start.
+  await userEvent.type(displayName(), "!");
+  expect(within(footer()).getByText("Applies at next start.")).toBeInTheDocument();
+});
+
+test("a rate-limited agent is running (the server restarts it), and so is a rate-limited report", async () => {
+  agent = { ...agent, status: "rate_limited" };
+  others = [
+    agentSummary({
+      handle: "r1",
+      status: "rate_limited",
+      reportsTo: { kind: "agent", ref: ANA, handle: "ana" },
+    }),
+  ];
+  await open();
+  await userEvent.type(displayName(), "!");
+  await waitFor(() =>
+    expect(
+      within(footer()).getByText("Restarts @ana and 1 running report when idle."),
+    ).toBeInTheDocument(),
+  );
 });
 
 test("a draft that changes a field and puts it back is clean: no outcome line, no dirty footer", async () => {

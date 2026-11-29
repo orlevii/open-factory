@@ -180,6 +180,15 @@ test("Use default removes model from agent.yaml; the outcome says it applies at 
   expect(await within(footer()).findByText(CONFIG_PAGE_MSG.saved)).toBeInTheDocument();
 });
 
+test("an editable page reserves the status row while it is empty, so a line appearing never pushes the form", async () => {
+  await open();
+  const row = document.querySelector("[data-slot=config-status-row]") as HTMLElement;
+  expect(statusLine()).toBeEmptyDOMElement();
+  expect(row).toHaveAttribute("data-reserved");
+  expect(row.className).toContain("min-h-7");
+  expect(row.className).not.toContain(":hidden");
+});
+
 test("a live agent's outcome line: Restarts @ana when idle.", async () => {
   agent = { ...agent, status: "idle" };
   await open();
@@ -385,9 +394,13 @@ async function expectReadOnly() {
   expect(staticValue("Description")).toHaveTextContent("Reviews UI.");
   await waitFor(() => expect(staticValue("Manager")).toHaveTextContent("@or"));
   expect(staticValue("Can manage the org")).toHaveTextContent("Off");
+  // The colour reads like every other field: its label over its value, the swatch beside the name (D11).
+  const colour = staticValue("Colour");
+  expect(colour).toHaveTextContent(/^Auto \(\w+\)$/);
+  expect(colour.querySelector("[data-slot=agent-avatar], svg, img")).not.toBeNull();
   expect(screen.queryByRole("textbox", { name: "Display name" })).toBeNull();
   expect(screen.queryByRole("combobox", { name: "Manager" })).toBeNull();
-  expect(screen.queryByRole("switch", { name: "Can manage the org" })).toBeNull();
+  expect(screen.queryByRole("checkbox", { name: "Can manage the org" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
   expect(footer()).toBeNull();
   // DA7, across every section: each value is text. No input, select, switch or radio, enabled or disabled; the only
@@ -493,7 +506,17 @@ test("archived: Unarchive to change it in the status line, read-only with no foo
   // In the status region under the header, announced politely.
   expect(statusLine()).toHaveAttribute("role", "status");
   expect(within(statusLine()).getByText("Unarchive to change it")).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "Unarchive" }));
+  // Unarchive: a ghost button with an icon and the touch expander, in the body type (D10).
+  const unarchive = screen.getByRole("button", { name: "Unarchive" });
+  expect(unarchive).toHaveAttribute("data-variant", "ghost");
+  expect(unarchive.className).toContain("hit-40");
+  expect(unarchive.className).toContain("font-normal");
+  expect(unarchive.querySelector("svg")).not.toBeNull();
+  // Read-only: the status row hides while empty, never reserved.
+  expect(document.querySelector("[data-slot=config-status-row]")).not.toHaveAttribute(
+    "data-reserved",
+  );
+  await userEvent.click(unarchive);
   await waitFor(() => expect(screen.queryByText("Unarchive to change it")).toBeNull());
   expect(api.calls.some((c) => c.method === "POST" && c.url.endsWith("/unarchive"))).toBe(true);
   expect(footer()).not.toBeNull();
@@ -528,6 +551,20 @@ test("terminated: the terminated line with a link to its session; no form, no ta
   );
   expect(screen.queryByRole("tablist")).toBeNull();
   expect(screen.queryByRole("heading", { level: 2, name: "Run settings" })).toBeNull();
+  expect(screen.queryByText("Couldn't load", { exact: false })).toBeNull();
+  expect(footer()).toBeNull();
+});
+
+test("terminated by its terminatedAt alone (the status not caught up yet): still the terminated line, no form", async () => {
+  agent = { ...agent, status: "hibernated", terminatedAt: "2026-11-28T10:00:00.000Z" };
+  api.on(`GET /api/agents/${refFor("ana")}/config`, () =>
+    json({ error: { code: "agent_not_found", message: "No agent" } }, 404),
+  );
+  renderApp(`/agents/${refFor("ana")}/config`, alice);
+  expect(
+    await screen.findByText("@ana was terminated. Its configuration is gone."),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("tablist")).toBeNull();
   expect(screen.queryByText("Couldn't load", { exact: false })).toBeNull();
   expect(footer()).toBeNull();
 });

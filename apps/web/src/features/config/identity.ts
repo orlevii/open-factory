@@ -43,6 +43,8 @@ export type IdentityDraft = {
    * object per refusal, so the section can move focus to the field each time.
    */
   refused: { fields: Partial<Record<IdentityKey, string>> } | null;
+  /** A write of the identity alone is in flight (the rename's Undo): the fields stay, read-only, and `set` is ignored. */
+  busy?: boolean;
 };
 
 /** The loaded identity as the form edits it: the manager by its ref. */

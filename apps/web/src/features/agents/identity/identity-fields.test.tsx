@@ -70,13 +70,16 @@ test("ColourField for a spawned agent is Auto and read-only", () => {
       />
     </TooltipProvider>,
   );
-  expect(screen.getByText(/Colour · Auto/)).toBeInTheDocument();
+  // The label over the value, like every read-only field.
+  expect(screen.getByText("Colour", { selector: "dt" }).nextElementSibling).toHaveTextContent(
+    /^Auto \(\w+\)$/,
+  );
   expect(screen.queryByRole("radio")).not.toBeInTheDocument();
 });
 
 test("ManageOrgField shows the help line with the handle", () => {
   render(<ManageOrgField handle="dev" value={false} onChange={() => {}} />);
-  expect(screen.getByRole("switch")).toHaveAccessibleDescription(
+  expect(screen.getByRole("checkbox")).toHaveAccessibleDescription(
     /^Gives @dev the org tools: create and configure agents, kits and profiles\./,
   );
 });
@@ -104,17 +107,29 @@ test("useCanManage excludes the agent and its descendants", () => {
   expect(result.current(other.ref)).toBe(true);
 });
 
-test("ManageOrgField keeps the spec line and adds the caution line", () => {
+test("ManageOrgField is a checkbox with one note: the org tools, then the caution, as its description", () => {
   render(<ManageOrgField handle="dev" value={false} onChange={() => {}} />);
-  expect(
-    screen.getByText("Gives @dev the org tools: create and configure agents, kits and profiles."),
-  ).toBeInTheDocument();
-  expect(
-    screen.getByText("Grant it like admin access, and keep sensitive values in secrets."),
-  ).toBeInTheDocument();
-  expect(screen.getByRole("switch")).toHaveAccessibleDescription(
-    /Grant it like admin access, and keep sensitive values in secrets\./,
+  const note =
+    "Gives @dev the org tools: create and configure agents, kits and profiles. Grant it like admin access, and keep sensitive values in secrets.";
+  expect(screen.getByText(note)).toBeInTheDocument();
+  const box = screen.getByRole("checkbox", { name: "Can manage the org" });
+  expect(box).toHaveAccessibleDescription(note);
+  expect(screen.queryByRole("switch")).toBeNull();
+});
+
+test("two ManageOrgFields on one page: each checkbox has its own label and note ids", () => {
+  render(
+    <>
+      <ManageOrgField handle="dev" value={false} onChange={() => {}} />
+      <ManageOrgField handle="ops" value={true} onChange={() => {}} />
+    </>,
   );
+  const [a, b] = screen.getAllByRole("checkbox", { name: "Can manage the org" });
+  expect(a?.id).not.toBe(b?.id);
+  expect(a?.getAttribute("aria-describedby")).not.toBe(b?.getAttribute("aria-describedby"));
+  expect(a).toHaveAccessibleDescription(/^Gives @dev/);
+  expect(b).toHaveAccessibleDescription(/^Gives @ops/);
+  expect(b).toBeChecked();
 });
 
 test("DescriptionField defaults its help and lets a prop override it", () => {

@@ -1,37 +1,46 @@
-import { FieldShell } from "@/components/field-shell";
-import { Switch } from "@/components/ui/switch";
+import { useId } from "react";
+import { FieldNote, noteDescribedBy } from "@/components/field-note";
+import { Checkbox } from "@/components/ui/checkbox";
 import { StaticValue } from "./static-value";
 import type { FieldProps } from "./types";
 
-/** Human-only: callers omit it for agent actors. A read-only page shows its value as text. */
+/** The one note: what it grants, then the caution, as one paragraph. */
+export const manageOrgNote = (handle: string) =>
+  `Gives @${handle} the org tools: create and configure agents, kits and profiles. Grant it like admin access, and keep sensitive values in secrets.`;
+
+/**
+ * "Can manage the org": a checkbox (a choice, graphite when checked) with its label beside it and one note under it.
+ * Human-only: callers omit it for agent actors. A read-only page shows its value as text. Its ids are its own
+ * (`useId`), so two on one page (a sheet over the page) never share a label or a note.
+ */
 export function ManageOrgField({
   value,
   onChange,
   readOnly,
+  busy,
   handle,
-}: Pick<FieldProps<boolean>, "value" | "onChange" | "readOnly"> & { handle: string }) {
+}: Pick<FieldProps<boolean>, "value" | "onChange" | "readOnly" | "busy"> & { handle: string }) {
+  const id = `field-manageOrg-${useId()}`;
   if (readOnly) return <StaticValue label="Can manage the org">{value ? "On" : "Off"}</StaticValue>;
+  const help = manageOrgNote(handle);
   return (
-    <FieldShell
-      name="manageOrg"
-      label="Can manage the org"
-      help={`Gives @${handle} the org tools: create and configure agents, kits and profiles.`}
-      describedBy="field-manageOrg-caution"
-      below={
-        <p id="field-manageOrg-caution" className="-mt-0.5 text-muted-foreground">
-          Grant it like admin access, and keep sensitive values in secrets.
-        </p>
-      }
-    >
-      {(a) => (
-        <Switch
-          id={a.id}
-          className="justify-self-start"
+    <div data-field="" className="grid min-w-0 gap-1.5">
+      <div className="flex min-h-7 items-center gap-2">
+        <Checkbox
+          id={id}
+          name="manageOrg"
           checked={value}
-          aria-describedby={a.describedBy}
-          onCheckedChange={onChange}
+          aria-describedby={noteDescribedBy(id, { help })}
+          aria-readonly={busy || undefined}
+          onCheckedChange={(c) => {
+            if (!busy) onChange(c === true);
+          }}
         />
-      )}
-    </FieldShell>
+        <label htmlFor={id} className="text-[0.8125rem] font-medium leading-none">
+          Can manage the org
+        </label>
+      </div>
+      <FieldNote id={id} help={help} />
+    </div>
   );
 }

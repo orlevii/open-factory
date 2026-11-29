@@ -1,11 +1,12 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FormField } from "@/components/form-field";
-import { IN_FORM } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import type { FieldProps } from "./types";
 
 /**
  * The handle. Create: a plain first input. Edit: the line "Handle @dev · Change" opens the input in place; while the
- * value differs from the original it reads "Handle @builder · was @dev", and Esc in the input restores the original.
+ * value differs from the original it reads "Handle @builder · was @dev". Esc in the input restores the original and
+ * returns focus to Change. A new original (a saved rename, its Undo) closes the input: the line shows the handle saved.
  */
 export function HandleField({
   value,
@@ -13,11 +14,25 @@ export function HandleField({
   onBlur,
   error,
   readOnly,
+  busy,
   mode,
   original,
   autoFocus,
 }: FieldProps<string> & { mode: "create" | "edit"; original?: string; autoFocus?: boolean }) {
   const [open, setOpen] = useState(false);
+  const [openFor, setOpenFor] = useState(original);
+  if (openFor !== original) {
+    setOpenFor(original);
+    setOpen(false);
+  }
+  const change = useRef<HTMLButtonElement>(null);
+  // Set by Esc: Change takes focus once the line is back.
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (!refocus.current || !change.current) return;
+    refocus.current = false;
+    change.current.focus();
+  });
   const input = (
     <FormField
       name="handle"
@@ -29,7 +44,7 @@ export function HandleField({
       autoFocus={autoFocus ?? mode === "edit"}
       error={error}
       value={value}
-      readOnly={readOnly}
+      readOnly={readOnly || busy}
       onChange={(e) => onChange(e.target.value)}
       onBlur={onBlur}
       onKeyDown={(e) => {
@@ -37,6 +52,7 @@ export function HandleField({
         e.preventDefault();
         e.stopPropagation();
         onChange(original ?? value);
+        refocus.current = true;
         setOpen(false);
       }}
     />
@@ -47,7 +63,7 @@ export function HandleField({
   const editing = !readOnly && (open || Boolean(error));
   return (
     <div className="grid gap-2">
-      <p className="flex flex-wrap items-center gap-x-1 text-[13px] text-muted-foreground">
+      <p className="flex flex-wrap items-center gap-x-1 text-[0.8125rem] leading-[1.125rem] text-muted-foreground">
         <span className="min-w-0">
           Handle{" "}
           <b className="font-mono font-normal text-foreground [overflow-wrap:anywhere]">@{value}</b>
@@ -56,15 +72,19 @@ export function HandleField({
         {!readOnly && !editing && (
           <>
             <span aria-hidden="true">·</span>{" "}
-            <button
+            <Button
+              ref={change}
               type="button"
-              className={`shrink-0 whitespace-nowrap underline underline-offset-2 hover:text-foreground ${IN_FORM}`}
+              variant="ghost"
+              size="xs"
+              inForm
+              className="text-[0.8125rem]"
               // Opening the input doesn't count as leaving the field before it.
               data-skip-validate
               onClick={() => setOpen(true)}
             >
               Change
-            </button>
+            </Button>
           </>
         )}
       </p>

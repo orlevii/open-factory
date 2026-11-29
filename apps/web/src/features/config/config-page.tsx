@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { isTerminated } from "@/features/agents/is-terminated";
 import { isRunning, useHandle, useRunningReports } from "@/features/agents/use-agent-index";
 import { agentDetailQueryOptions } from "@/features/session/api";
 import { agentConfigQueryOptions, cacheConfigured, configureAgent } from "./api";
@@ -87,14 +88,11 @@ export function AgentConfigPage({
   const detail = useQuery(agentDetailQueryOptions(agentRef));
   const agent = detail.data?.agent;
   // A terminated agent's configuration is gone: its read would only 404.
-  const config = useQuery({
-    ...agentConfigQueryOptions(agentRef),
-    enabled: agent?.status !== "terminated",
-  });
+  const terminated = agent ? isTerminated(agent) : false;
+  const config = useQuery({ ...agentConfigQueryOptions(agentRef), enabled: !terminated });
   let body: ReactNode;
   // Its configuration went with it: the config read isn't waited for (it fails), and nothing is shown to edit.
-  if (agent?.status === "terminated")
-    body = <TerminatedNote agentRef={agentRef} handle={agent.handle} />;
+  if (agent && terminated) body = <TerminatedNote agentRef={agentRef} handle={agent.handle} />;
   else if (!agent || !config.data)
     body =
       detail.isError || config.isError ? (
@@ -189,6 +187,11 @@ function AgentConfigEditor({
   const runningReports = useRunningReports(agentRef);
   // After a save that renamed the agent: "@dev is now @builder · Undo", until the next edit or until you leave.
   const [rename, setRename] = useState<RenameStatus | null>(null);
+  // After a successful Undo: "Handle is @dev again.", until the next edit or until you leave.
+  const [restored, setRestored] = useState<string | null>(null);
+  // Undo's write is in flight: the identity is read-only until it settles, so no edit is based on the version it
+  // replaces (a save from it would only be refused as stale).
+  const undoPending = Boolean(rename?.pending);
   const { state, meta } = draft;
   // Read-only (spec §13.3a): a spawned agent's settings are fixed, an archived one is unarchived to change it. The
   // server refuses either's writes (409 `ephemeral_agent`, `agent_archived`); here every value is text (DA7) and
@@ -253,13 +256,16 @@ function AgentConfigEditor({
   const identity = useMemo(
     (): IdentityDraft => ({
       ...draftIdentity,
+      busy: undoPending,
       set: (k, v) => {
+        if (undoPending) return;
         setOutcome(clearTransient);
         setRename(null);
+        setRestored(null);
         draftIdentity.set(k, v);
       },
     }),
-    [draftIdentity, setOutcome],
+    [draftIdentity, setOutcome, undoPending],
   );
   const formActions = useMemo(
     (): AgentConfigDraft["actions"] => ({
@@ -267,11 +273,13 @@ function AgentConfigEditor({
       setFile: (f, next) => {
         setOutcome(clearTransient);
         setRename(null);
+        setRestored(null);
         actions.setFile(f, next);
       },
       setYaml: (update) => {
         setOutcome(clearTransient);
         setRename(null);
+        setRestored(null);
         actions.setYaml(update);
       },
     }),
@@ -314,6 +322,7 @@ function AgentConfigEditor({
     if (readOnly || meta.saving || !dirty) return;
     setOutcome(NO_PAGE_OUTCOME);
     const before = draft.identity.saved.handle;
+    setRestored(null);
     try {
       const r = await actions.save();
       // A rename says so in the status region (no toast: the page is still here), with its Undo.
@@ -347,6 +356,7 @@ function AgentConfigEditor({
       const r = await configureAgent(agentRef, { identity: { handle: rename.from, version } });
       cacheConfigured(qc, agentRef, r);
       setRename(null);
+      setRestored(r.agent.handle);
     } catch (e) {
       // An edit since cleared the line: it stays cleared.
       setRename((cur) => cur && { ...cur, pending: false, error: undoError(e) });
@@ -400,8 +410,10 @@ function AgentConfigEditor({
         status={state.status}
         changes={state.changes}
         rename={rename}
+        restored={restored}
         onUndo={() => void onUndo()}
         archived={archived}
+        reserve={!readOnly}
       />
       {spawned ? (
         <SpawnedNote spawner={agent.reportsTo} profile={saved?.spawnedFrom ?? null} />

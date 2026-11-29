@@ -11,6 +11,7 @@ export function DescriptionField({
   onBlur,
   error,
   readOnly,
+  busy,
   help = DESCRIPTION_HELP,
 }: FieldProps<string> & { help?: string }) {
   if (readOnly)
@@ -28,6 +29,7 @@ export function DescriptionField({
       value={value}
       onChange={(e) => onChange(e.target.value)}
       onBlur={onBlur}
+      readOnly={busy}
       autoComplete="off"
     />
   );

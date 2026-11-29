@@ -8,6 +8,7 @@ export function DisplayNameField({
   onBlur,
   error,
   readOnly,
+  busy,
   derivedFrom,
 }: FieldProps<string> & {
   /** Create: the handle the name derives, shown as the default while the field is empty. */
@@ -23,6 +24,7 @@ export function DisplayNameField({
       placeholder={derivedFrom}
       onChange={(e) => onChange(e.target.value)}
       onBlur={onBlur}
+      readOnly={busy}
       autoComplete="off"
     />
   );

@@ -29,6 +29,7 @@
   - Generated context notes line: `Keep notes you want to carry forward in AGENTS.md in your working directory; your role above is set by your managers.`
 - **`manage_org` stays a DB column**; add a code comment on `agents.manageOrg`: it must never move into `agent.yaml`, since manage_org agents write config files (ADR 0025).
 - **Runtime is fixed at creation** for every actor: no API, tool or form changes it afterwards.
+- **The env-name module is built once, here** (spec §7.4): tier 1 (everyone: factory-injected and process-critical names) and tier 2 (agent actors), merging `isReservedSecretName`, `isFactoryEnvName` and `isRefusedEnv` into `packages/shared/src/env-names.ts`. `env:` lands in this PR, so Task 7 uses it. PR 3 only applies it to secret targets.
 - **Values never leave:** no API or tool returns a secret or credential value (keep I7's scan test).
 - Don't run the full test suite before Task 24; run the tests named in each task (`pnpm vitest run <path>`).
 
@@ -36,7 +37,7 @@
 
 1. **A hand-edited, invalid `agent.yaml`** (bad YAML, unknown key, wrong type). Expected: the start fails with the invalid-config message; Configure loads, shows the file's issues on the raw tab and doesn't crash; no restart loop. Test in Task 6 (resolver) and Task 7 (`getConfig`).
 2. **The default credential is deleted or cleared while agents inherit it.** Expected: refused, listing the agents (archived marked). Test in Task 8.
-3. **Creating an agent with no credential picked:** zero credentials, several without a default, exactly one. Expected: refuse / refuse / use the only one. Test in Task 9.
+3. **Creating an agent with no credential picked:** zero credentials, several without a default, exactly one. Expected: refuse / refuse / use the only one, **written into `agent.yaml` as `credential:`**, and that agent then **starts** (with no factory default, nothing else would resolve it). Test in Task 9.
 4. **A symlink planted at `agents/<ref>/config` or inside it** (local agent, or a pre-existing link). Expected: the store refuses to read or write through it (`SafeFs`), and the Docker mount check refuses any mount under `config/`. Test in Task 5 and Task 11.
 5. **Two tabs saving the same agent.** Expected: the second save gets 409 with the stale-write copy, and nothing is merged. Test in Task 7 (service) and Task 19 (web shows the reload line).
 
@@ -231,7 +232,7 @@ Task 15b fixes that gap. Task 15 stays as written (§8.3).
 **Interfaces:**
 - Produces:
   - `createAgentBodySchema = { template: nameSchema; handle; displayName; description; reportsTo; credential?: nameSchema; projects?: nameSchema[]; maySpawn?: nameSchema[]; runtime?: "docker"|"local"; manageOrg? }` (template stays required in PR 1; fast create is PR 5).
-  - Create writes `config/agent.yaml` = the template's yaml minus `name`, `display_name`, `description` (and with `projects` from the body or the template), plus `runtime` (body → template → factory default), `credential` only when picked, `may_spawn` when given; copies `AGENTS.md`, `settings.json`, `mcp.json`, `avatar.svg`, `skills/` into `config/`; copies `files/` into `workspace/`; creates an empty `workspace/AGENTS.md`. Runs `validateConfigWrite` with `before: null`. Credential resolution (§7.1): picked → factory default → the only credential → `FieldError("credential", "Set a default credential in Settings → Factory, or pick one.")`.
+  - Create writes `config/agent.yaml` = the template's yaml minus `name`, `display_name`, `description` (and with `projects` from the body or the template), plus `runtime` (body → template → factory default), `credential` when picked **or when it resolved through the only-credential fallback** (written explicitly, since there is no default to inherit from), `may_spawn` when given; copies `AGENTS.md`, `settings.json`, `mcp.json`, `avatar.svg`, `skills/` into `config/`; copies `files/` into `workspace/`; creates an empty `workspace/AGENTS.md`. Runs `validateConfigWrite` with `before: null`. Credential resolution (§7.1): picked → factory default → the only credential → `FieldError("credential", "Set a default credential in Settings → Factory, or pick one.")`.
   - `patchAgentBodySchema = { displayName?, handle?, description?, reportsTo?, color?, manageOrg? }` (no `credential`, `projects`, `runtime`).
 - [ ] **Step 1: Failing tests:** create from template `dev` writes the four files and `skills/`; then editing `templates/dev/AGENTS.md` and rescanning changes nothing in the agent's `config/` and requests no restart (done-when 2); create with zero credentials / two without default / exactly one (Review Focus 3); a PATCH with `runtime` is a 400 unknown key; an agent actor creating a local agent is refused (unchanged rule).
 - [ ] **Step 2–4:** FAIL → implement → PASS.
@@ -339,6 +340,8 @@ Task 15b fixes that gap. Task 15 stays as written (§8.3).
 - Every stop path records `turnWasOpen` (from `live.turnOpen` / `openTurnId`) in the runtime journal *before* the stop. After the next start, any stop that cut a turn short queues one `turn_cut_off` notice and wakes the agent with it. This covers `apply_changes` with or without `wake`, crash, OOM, shutdown and a human "Restart now".
 - The fixed text (a constant, never interpolated with tool output): `You were restarted mid-turn; your last turn was cut off. Before repeating any action, check whether it already took effect, then continue.`
 - It replaces the cut-off part of `factory_restarted`/`crash` (one notice, not two). `config_continue` and `restart_crons` still follow when they apply.
+- Check that the notices after any restart say that background tasks and monitors didn't survive. If they don't, add one fixed line to the restart notice: `Your background tasks and monitors stopped with the restart; start again any you still need.` The agent must never believe a watch is still running.
+- Documented limit: a long-running non-ambient task (a dev server) holds a config restart indefinitely. The way out is Configure's status line plus Restart now, which nudges per this task. Ambient tasks (monitors) never hold a restart.
 - Stops send **SIGTERM first**, then SIGKILL after the existing grace period, and descendants are still reaped from the journal (local) and by container stop (docker). A SIGKILLed tool child can otherwise survive and finish (spike case B).
 
 - [ ] **Step 1: Failing tests:**
@@ -346,8 +349,9 @@ Task 15b fixes that gap. Task 15 stays as written (§8.3).
   - `idle-gated config restart doesn't nudge`: the restart happens at idle → no `turn_cut_off`, only `config_continue` when it applies.
   - `crash mid-turn nudges once`: exactly one `turn_cut_off`, with no duplicate crash wording.
   - `stop uses SIGTERM first`: the fake process records SIGTERM before any SIGKILL.
+  - `restart notice says monitors stopped`: an agent with a live monitor is restarted → the notice includes the monitors-stopped line.
 - [ ] **Step 2–4:** FAIL → implement → PASS.
-- [ ] **Step 5:** Commit `fix(server): resume a cut-off turn with a nudge on every stop path`, with the spike report in the same commit.
+- [ ] **Step 5:** Commit `fix(server): resume a cut-off turn with a nudge on every stop path`. The spike report is already on the branch.
 
 ## Phase G — REST and org tools
 
@@ -412,7 +416,7 @@ Apply composition-patterns: replace the `mode: "template" | "agent"` prop and it
 
 **Files:**
 - Modify: `environment-section.tsx` (env literals from `agent.yaml env`, secret names from `agent.yaml secrets`; no `settings.env`), `mcp-section.tsx`, `skills-section.tsx` (own only: Library names + bundled `skills/` read-only rows), `behavior-section.tsx` (→ "Permissions and harness settings"), `config-list.tsx` (delete the "From template" group; one "This agent" group per section in PR 1)
-- Create: `projects-section.tsx` (Multi-pick Combobox of registered projects), `persona-section.tsx` (`AGENTS.md` editor; workspace notes never shown), `spawning-section.tsx` ("Off" + "Allow profiles…" ghost; Multi-pick Combobox of valid templates with descriptions; missing ones as red rows, never auto-removed)
+- Create: `projects-section.tsx` (Multi-pick Combobox of registered projects), `persona-section.tsx` (`AGENTS.md` editor; workspace notes never shown), `spawning-section.tsx` ("Off" + "Allow templates…" ("profiles" from PR 2) ghost; Multi-pick Combobox of valid templates with descriptions; missing ones as red rows, never auto-removed)
 - Test: `environment-section` / `skills-section.test.tsx`, new tests for the three new sections
 
 **Interfaces:**
@@ -446,7 +450,7 @@ Apply composition-patterns: replace the `mode: "template" | "agent"` prop and it
 - Modify: `README.md`, `AGENTS.md`, `DESIGN.md` (the "Configuration lists" From-template wording → "This agent" only for PR 1; "Page forms" multi-file note), `apps/server/scripts/smoke-docker.ts`
 
 - [ ] **Step 1:** Replace overlay/template-link wording in `README.md` and `AGENTS.md` with the `agents/<ref>/{config,workspace}` layout, factory defaults and `may_spawn`.
-- [ ] **Step 2:** Add a smoke step after step 1 in `smoke-docker.ts`: `"1b. config/ is not visible in the container"`: `exec(["sh","-c","test ! -e <agents/ref/config> && test ! -e <agents/ref/config>/AGENTS.md"])` exits 0, and `exec(["ls", "<agents/ref>/workspace"])` succeeds.
+- [ ] **Step 2:** Add a smoke step after step 1 in `smoke-docker.ts`: `"1b. config/ is not visible in the container"`: `exec(["sh","-c","test ! -e <agents/ref/config> && test ! -e <agents/ref/config>/AGENTS.md"])` exits 0, and `exec(["ls", "<agents/ref>/workspace"])` succeeds. The in-container check proves something only because the workspace is mounted at its host path: assert that first (`test -d <agents/ref/workspace>` inside the container exits 0). Also assert from `docker inspect <container>` that no mount `Source` is at or under `agents/<ref>/config`. This check must be able to fail: a temporary mutation that mounts `config/` makes it fail (run once by hand, noted in the PR body).
 - [ ] **Step 3:** Commit `docs: agent config on disk; smoke check that config/ stays outside the container`.
 
 ## Phase J — Close

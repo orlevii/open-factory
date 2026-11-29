@@ -146,7 +146,7 @@ export class ProfileIndex {
   private readonly serverConfig: Config;
   private readonly library: Pick<LibraryIndex, "resolveSkill">;
   private readonly policy: Pick<PolicyInputs, "runtimeOf">;
-  private readonly configs: Pick<AgentConfigStore, "all" | "read">;
+  private readonly configs: Pick<AgentConfigStore, "maySpawns" | "read">;
   private readonly log: Pick<FastifyBaseLogger, "error"> | undefined;
   /**
    * One parse-upsert (and one row delete) at a time per profile, so the row always matches the last parse. Every
@@ -164,7 +164,7 @@ export class ProfileIndex {
     /** What the agent policy reads (spec §7.3a): a profile's runtime, resolved as a spawn would. */
     policy: Pick<PolicyInputs, "runtimeOf">;
     /** The agents' config files: who may spawn a profile (delete, `spawnableBy`) and Save as profile's source. */
-    configs: Pick<AgentConfigStore, "all" | "read">;
+    configs: Pick<AgentConfigStore, "maySpawns" | "read">;
     log?: Pick<FastifyBaseLogger, "error">;
   }) {
     this.db = d.db;
@@ -332,7 +332,8 @@ export class ProfileIndex {
 
   /**
    * Every non-terminated agent (archived included and marked) with the profiles its agent.yaml's `may_spawn` names,
-   * sorted by handle. Read from the config files (spec §14); an agent whose agent.yaml doesn't parse names none.
+   * sorted by handle. Read from agent.yaml alone and leniently (spec §14, `maySpawns`): an agent whose agent.yaml isn't
+   * YAML names none.
    */
   private async spawners(): Promise<
     { ref: string; handle: string; archived: boolean; maySpawn: string[] }[]
@@ -346,13 +347,13 @@ export class ProfileIndex {
       .from(schema.agents)
       .innerJoin(schema.principals, eq(schema.principals.id, schema.agents.id))
       .where(isNull(schema.agents.terminatedAt));
-    const yamls = new Map((await this.configs.all()).map((c) => [c.ref, c.yaml]));
+    const lists = new Map((await this.configs.maySpawns()).map((c) => [c.ref, c.maySpawn]));
     return rows
       .map((r) => ({
         ref: r.ref,
         handle: r.handle,
         archived: r.archivedAt !== null,
-        maySpawn: yamls.get(r.ref)?.maySpawn ?? [],
+        maySpawn: lists.get(r.ref) ?? [],
       }))
       .sort((a, b) => a.handle.localeCompare(b.handle));
   }

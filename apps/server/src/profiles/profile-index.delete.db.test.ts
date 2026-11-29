@@ -1,10 +1,12 @@
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { schema } from "@open-factory/db";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { seedConfigAgent } from "../agents/testing/config-agents.ts";
 import { ApiError } from "../errors.ts";
 import { seedTestUser } from "../test/principals.ts";
+import { agentConfigDir } from "../workspace/paths.ts";
 import { human, makeProfileHarness, type ProfileHarness } from "./testing/profile-harness.ts";
 
 let h: ProfileHarness;
@@ -76,4 +78,48 @@ test("with no references, remove deletes the folder and the row", async () => {
   expect(existsSync(h.dirOf("lonely"))).toBe(false);
   expect(await rowOf("lonely")).toBeUndefined();
   expect((await h.idx.spawnableByCounts()).get("lonely")).toBeUndefined();
+});
+
+test("an agent whose settings.json is broken still blocks the delete through its agent.yaml's may_spawn", async () => {
+  h.write("broken-settings-target");
+  await h.idx.scan();
+  const a = await seedConfigAgent(h.db, h.home, {
+    handle: "brokenset",
+    yaml: "runtime: docker\nmay_spawn: [broken-settings-target]\n",
+  });
+  writeFileSync(path.join(agentConfigDir(h.home, a.ref), "settings.json"), "{ not json");
+  const e = (await h.idx
+    .remove("broken-settings-target", human)
+    .catch((x: unknown) => x)) as ApiError;
+  expect(e).toBeInstanceOf(ApiError);
+  expect(e.status).toBe(409);
+  expect(e.code).toBe("profile_in_use");
+  expect(e.extra).toEqual({ agents: [{ ref: a.ref, handle: "brokenset", archived: false }] });
+  expect(existsSync(h.dirOf("broken-settings-target"))).toBe(true);
+});
+
+test("an agent.yaml with an invalid unrelated key still blocks the delete through its may_spawn", async () => {
+  h.write("badkey-target");
+  await h.idx.scan();
+  const a = await seedConfigAgent(h.db, h.home, {
+    handle: "badkey",
+    yaml: "runtime: docker\nbogus_key: 1\nmay_spawn: [badkey-target]\n",
+  });
+  const e = (await h.idx.remove("badkey-target", human).catch((x: unknown) => x)) as ApiError;
+  expect(e).toBeInstanceOf(ApiError);
+  expect(e.status).toBe(409);
+  expect(e.code).toBe("profile_in_use");
+  expect(e.extra).toEqual({ agents: [{ ref: a.ref, handle: "badkey", archived: false }] });
+  expect(existsSync(h.dirOf("badkey-target"))).toBe(true);
+});
+
+test("an agent.yaml that isn't YAML names no profile", async () => {
+  h.write("unparsed-target");
+  await h.idx.scan();
+  await seedConfigAgent(h.db, h.home, {
+    handle: "unparsed",
+    yaml: "may_spawn: [unparsed-target\n",
+  });
+  await h.idx.remove("unparsed-target", human);
+  expect(existsSync(h.dirOf("unparsed-target"))).toBe(false);
 });

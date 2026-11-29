@@ -39,6 +39,14 @@ const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
+/** agent.yaml's `may_spawn` strings, read leniently from that text alone (see `maySpawns`). */
+function maySpawnKey(yamlText: string | null): string[] {
+  if (yamlText === null) return [];
+  const y = parseYaml(yamlText);
+  if (y.error || !isObj(y.value) || !Array.isArray(y.value.may_spawn)) return [];
+  return y.value.may_spawn.filter((n): n is string => typeof n === "string");
+}
+
 /** The runtime of record (spec §7.1): agent.yaml's `runtime`, or unknown when it can't be read; never a default. */
 export type RuntimeOfRecord = "docker" | "local" | "unknown";
 
@@ -283,6 +291,33 @@ export class AgentConfigStore {
       if (ref.startsWith(".")) continue;
       const r = await this.parsed(ref).catch(() => ({ issues: [] as ProfileIssue[] }));
       out.push({ ref, yaml: "yaml" in r ? r.yaml : null });
+    }
+    return out;
+  }
+
+  /**
+   * Every agent folder with the profile names its agent.yaml's `may_spawn` lists, read from that file alone and
+   * leniently (spec §14): a broken settings.json or mcp.json, or a bad key elsewhere in agent.yaml, doesn't matter.
+   * Empty when agent.yaml is missing, unreadable, not YAML, not a mapping or has no `may_spawn` list; entries that aren't
+   * strings are skipped.
+   */
+  async maySpawns(): Promise<{ ref: string; maySpawn: string[] }[]> {
+    let names: string[];
+    try {
+      names = await readdir(path.join(this.d.factoryHome, "agents"));
+    } catch {
+      return [];
+    }
+    const out: { ref: string; maySpawn: string[] }[] = [];
+    for (const ref of names.sort()) {
+      if (ref.startsWith(".")) continue;
+      let text: string | null = null;
+      try {
+        text = await readOne(new SafeFs(this.root(ref)), "agent.yaml");
+      } catch {
+        // Unreadable: names none.
+      }
+      out.push({ ref, maySpawn: maySpawnKey(text) });
     }
     return out;
   }

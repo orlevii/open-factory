@@ -48,7 +48,7 @@ import type { KeyedMutex } from "../workspace/lock.ts";
 import type { MaterializeCheck, Workspace } from "../workspace/workspace.ts";
 import type { RuntimeLog } from "./agent-runtime.ts";
 import { configRefs } from "./config-service.ts";
-import { type AgentConfigStore, storedRuntime } from "./config-store.ts";
+import type { AgentConfigStore } from "./config-store.ts";
 import { validateConfigWrite } from "./config-validate.ts";
 import { OrgRefusedError } from "./errors.ts";
 import type { EventBus } from "./event-bus.ts";
@@ -181,7 +181,14 @@ export class AgentService {
       /** The agents' `config/` folders: create writes them, the summaries read them. */
       configs: Pick<
         AgentConfigStore,
-        "create" | "discard" | "parse" | "parsed" | "read" | "avatarVersion" | "avatar"
+        | "create"
+        | "discard"
+        | "parse"
+        | "parsed"
+        | "read"
+        | "avatarVersion"
+        | "avatar"
+        | "runtimeOf"
       >;
       runtimes: AgentRuntimes;
       log: RuntimeLog;
@@ -303,13 +310,10 @@ export class AgentService {
     };
   }
 
-  /** The runtime agent.yaml names, read leniently from that file alone; null when it can't be known. */
+  /** The runtime of record (agent.yaml's `runtime`, read leniently from that file alone); null when unknown. */
   private async storedRuntimeOf(ref: string): Promise<"docker" | "local" | null> {
-    try {
-      return storedRuntime((await this.d.configs.read(ref))["agent.yaml"].content);
-    } catch {
-      return null;
-    }
+    const r = await this.d.configs.runtimeOf(ref);
+    return r === "unknown" ? null : r;
   }
 
   /**

@@ -15,8 +15,15 @@ import { dockerStartError, dockerUnreachable } from "../runtime/docker/errors.ts
 import type { ProcessJournal } from "../runtime/local/journal.ts";
 import type { WakeReason } from "../supervisor/slots.ts";
 import { Supervisor } from "../supervisor/supervisor.ts";
-import { AgentRuntime, type CleanupResult, cronZoneOf, type RuntimeLog } from "./agent-runtime.ts";
+import {
+  AgentRuntime,
+  type CleanupResult,
+  type CleanupTarget,
+  cronZoneOf,
+  type RuntimeLog,
+} from "./agent-runtime.ts";
 import type { ConfigResolver, Effective } from "./config-resolver.ts";
+import type { AgentConfigStore, RuntimeOfRecord } from "./config-store.ts";
 import { AgentArchivedError, AgentStartError, AgentTerminatedError } from "./errors.ts";
 import type { EventBus } from "./event-bus.ts";
 import type { EventStore, PendingRow } from "./event-store.ts";
@@ -25,6 +32,8 @@ import type { PrepareStart } from "./start.ts";
 
 export interface RuntimesDeps {
   store: EventStore;
+  /** The runtime of record (agent.yaml's `runtime`), read when a runtime loads and for the next start's checks. */
+  configs: Pick<AgentConfigStore, "runtimeOf">;
   bus: EventBus;
   driver: HarnessDriver;
   prepareStart: PrepareStart;
@@ -67,14 +76,15 @@ export interface RuntimesDeps {
 
 /**
  * The local cleanup (spec §9.2 step 1, §12): reap the processes `runtime_journal` names now, each only while its start
- * time still matches. Docker agents have nothing here (`dockerCleanup` stops their container).
+ * time still matches. Docker agents have nothing here (`dockerCleanup` stops their container); an unknown runtime
+ * reaps (idempotent).
  */
 export function localCleanup(
   store: Pick<EventStore, "agentById">,
   journal: Pick<ProcessJournal, "reap">,
-): (agent: AgentRecord) => Promise<CleanupResult | undefined> {
+): (agent: CleanupTarget) => Promise<CleanupResult | undefined> {
   return async (agent) => {
-    if (agent.runtime !== "local") return undefined;
+    if (agent.runtime === "docker") return undefined;
     let j: AgentRecord["runtimeJournal"] | undefined;
     try {
       j = (await store.agentById(agent.id))?.runtimeJournal;
@@ -93,14 +103,14 @@ export function localCleanup(
 /**
  * The Docker cleanup (spec §9.2 step 1, §9.6, §11.3): stop the agent's container (bounded `stop({t: 5})`, never
  * removed), which kills everything in it, background shells included. A Docker error throws: the caller makes the
- * agent `stop_failed`, keeping its slot.
+ * agent `stop_failed`, keeping its slot. Local agents have nothing here; an unknown runtime stops it (idempotent).
  */
 export function dockerCleanup(
   containers: Pick<ContainerManager, "stopIfRunning">,
   store: Pick<EventStore, "refOfAgent">,
-): (agent: AgentRecord) => Promise<CleanupResult | undefined> {
+): (agent: CleanupTarget) => Promise<CleanupResult | undefined> {
   return async (agent) => {
-    if (agent.runtime !== "docker") return undefined;
+    if (agent.runtime === "local") return undefined;
     return (await containers.stopIfRunning(agent.id, await store.refOfAgent(agent.id)))
       ? { container: "stopped" }
       : undefined;
@@ -165,7 +175,7 @@ export class AgentRuntimes {
     return {
       refOf: (id: string) => {
         const rt = this.loaded.get(id);
-        return rt?.agent.runtime === "docker" ? rt.nextImage : undefined;
+        return rt?.runtime === "docker" ? rt.nextImage : undefined;
       },
       ensure: async (ref: string, signal: AbortSignal) => {
         try {
@@ -196,47 +206,21 @@ export class AgentRuntimes {
     return row ? this.runtimeOf(row) : undefined;
   }
 
+  /** The runtime of record of the agent with this ref (agent.yaml's `runtime`; unknown when it can't be read). */
+  recordedRuntime(ref: string): Promise<RuntimeOfRecord> {
+    return this.d.configs.runtimeOf(ref);
+  }
+
   private runtimeOf(row: AgentRecord): Promise<AgentRuntime> {
     let rt = this.byId.get(row.id);
     if (!rt) {
-      const runtime = new AgentRuntime({
-        agent: row,
-        store: this.d.store,
-        bus: this.d.bus,
-        driver: this.d.driver,
-        // I2 §6.2: every start reads its spawner's running config through here, so no wiring can leave it out.
-        prepareStart: (agent, extra) =>
-          this.d.prepareStart(agent, { ...extra, loaded: (id) => this.startedOf(id) }),
-        tokens: this.d.tokens,
-        log: this.d.log,
-        holdTimeoutMs: this.d.holdTimeoutMs,
-        ...(this.d.memberUpdateDebounceMs
-          ? { memberUpdateDebounceMs: this.d.memberUpdateDebounceMs }
-          : {}),
-        ...(this.d.defaultWarmWindowMinutes
-          ? { defaultWarmWindowMinutes: this.d.defaultWarmWindowMinutes }
-          : {}),
-        forward: this.d.forward,
-        slots: this.supervisor,
-        ...(this.d.localRuntimeAllowed ? { localRuntimeAllowed: this.d.localRuntimeAllowed } : {}),
-        ...(this.d.journal ? { journal: this.d.journal } : {}),
-        ...this.cleanupDeps(),
-        ...(this.d.docker
-          ? {
-              docker: {
-                containers: this.d.docker.containers,
-                claudeBin: this.d.docker.claudeBin,
-                onImageMissing: (ref: string) => this.supervisor.forgetImage(ref),
-              },
-            }
-          : {}),
-      });
-      const pending = runtime.init().then(async () => {
-        if (this.d.docker && row.runtime === "docker")
-          runtime.nextImage = await this.imageAtLoad(row, this.d.docker);
-        if (this.byId.get(row.id) === pending) this.loaded.set(row.id, runtime);
-        return runtime;
-      });
+      const pending: Promise<AgentRuntime> = this.d.configs
+        .runtimeOf(row.ref)
+        .then((recorded) => this.create(row, recorded))
+        .then((runtime) => {
+          if (this.byId.get(row.id) === pending) this.loaded.set(row.id, runtime);
+          return runtime;
+        });
       rt = pending;
       this.byId.set(row.id, pending);
       // Evict a failed init (e.g. a DB blip) so a later lookup retries instead of failing forever.
@@ -245,6 +229,47 @@ export class AgentRuntimes {
       });
     }
     return rt;
+  }
+
+  /** Constructs and initialises a runtime, with the runtime of record read at load (`RuntimeDeps.runtime`). */
+  private async create(row: AgentRecord, recorded: RuntimeOfRecord): Promise<AgentRuntime> {
+    const runtime = new AgentRuntime({
+      agent: row,
+      runtime: recorded,
+      store: this.d.store,
+      bus: this.d.bus,
+      driver: this.d.driver,
+      // I2 §6.2: every start reads its spawner's running config through here, so no wiring can leave it out.
+      prepareStart: (agent, extra) =>
+        this.d.prepareStart(agent, { ...extra, loaded: (id) => this.startedOf(id) }),
+      tokens: this.d.tokens,
+      log: this.d.log,
+      holdTimeoutMs: this.d.holdTimeoutMs,
+      ...(this.d.memberUpdateDebounceMs
+        ? { memberUpdateDebounceMs: this.d.memberUpdateDebounceMs }
+        : {}),
+      ...(this.d.defaultWarmWindowMinutes
+        ? { defaultWarmWindowMinutes: this.d.defaultWarmWindowMinutes }
+        : {}),
+      forward: this.d.forward,
+      slots: this.supervisor,
+      ...(this.d.localRuntimeAllowed ? { localRuntimeAllowed: this.d.localRuntimeAllowed } : {}),
+      ...(this.d.journal ? { journal: this.d.journal } : {}),
+      ...this.cleanupDeps(),
+      ...(this.d.docker
+        ? {
+            docker: {
+              containers: this.d.docker.containers,
+              claudeBin: this.d.docker.claudeBin,
+              onImageMissing: (ref: string) => this.supervisor.forgetImage(ref),
+            },
+          }
+        : {}),
+    });
+    await runtime.init();
+    if (this.d.docker && recorded === "docker")
+      runtime.nextImage = await this.imageAtLoad(row, this.d.docker);
+    return runtime;
   }
 
   /**
@@ -363,15 +388,26 @@ export class AgentRuntimes {
     return agent.status === "errored" ? "errored" : "hibernated";
   }
 
-  /** One cleanup port for both runtimes: the local journal reap and the Docker container stop, by the agent's runtime. */
-  private cleanupDeps(): { cleanup?: (agent: AgentRecord) => Promise<CleanupResult | undefined> } {
+  /**
+   * One cleanup port for both runtimes: the local journal reap and the Docker container stop, by the runtime the
+   * process started with; an unknown runtime gets both (each idempotent).
+   */
+  private cleanupDeps(): {
+    cleanup?: (agent: CleanupTarget) => Promise<CleanupResult | undefined>;
+  } {
     const local = this.d.journal ? localCleanup(this.d.store, this.d.journal) : undefined;
     const docker = this.d.docker
       ? dockerCleanup(this.d.docker.containers, this.d.store)
       : undefined;
     if (!local && !docker) return {};
     return {
-      cleanup: async (agent) => (agent.runtime === "docker" ? docker?.(agent) : local?.(agent)),
+      cleanup: async (agent) => {
+        if (agent.runtime === "docker") return docker?.(agent);
+        if (agent.runtime === "local") return local?.(agent);
+        const reaped = await local?.(agent);
+        const stopped = await docker?.(agent);
+        return reaped || stopped ? { ...reaped, ...stopped } : undefined;
+      },
     };
   }
 

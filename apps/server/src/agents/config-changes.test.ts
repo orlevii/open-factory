@@ -95,6 +95,7 @@ function world(
     tokens: noopTokens,
     log: silentLog,
     forward: noForward,
+    configs: { runtimeOf: async () => "local" },
   });
   closers.push(() => runtimes.stopAll());
   const current = new Map<string, ConfigDoc>();

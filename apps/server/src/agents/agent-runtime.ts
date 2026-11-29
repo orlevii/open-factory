@@ -52,6 +52,7 @@ import type { SlotPort, WakeReason } from "../supervisor/slots.ts";
 import { WorkspaceError } from "../workspace/links.ts";
 import { capText } from "./cap.ts";
 import type { Effective } from "./config-resolver.ts";
+import type { RuntimeOfRecord } from "./config-store.ts";
 import {
   AgentArchivedError,
   AgentStartError,
@@ -89,6 +90,11 @@ export interface RuntimeLog {
 
 export interface RuntimeDeps {
   agent: AgentRecord;
+  /**
+   * The runtime of record (agent.yaml's `runtime`, read at load; `AgentConfigStore.runtimeOf`): what the status shows
+   * until a process starts. Never what a cleanup follows. Unknown when absent.
+   */
+  runtime?: RuntimeOfRecord;
   store: EventStore;
   bus: EventBus;
   driver: HarnessDriver;
@@ -105,7 +111,7 @@ export interface RuntimeDeps {
    * container stop (§11.3). Resolves what it did (recorded as a `cleanup` event); a throw means a container stop
    * failed, which makes the agent `stop_failed` (§9.6). Defaults to a no-op.
    */
-  cleanup?: (agent: AgentRecord) => Promise<CleanupResult | undefined>;
+  cleanup?: (agent: CleanupTarget) => Promise<CleanupResult | undefined>;
   /**
    * Local agents only (spec §12): snapshots Claude's process tree (pids with start times) into `runtime_journal`, so
    * the cleanup can reap what a dead process left. Absent with a fake driver: a fake pid is not ours to journal.
@@ -172,6 +178,11 @@ function withCarried(
 }
 
 export type CleanupResult = { killedProcesses?: number; container?: "stopped" | "removed" };
+/**
+ * The agent as the cleanup port sees it: with the runtime its process started with (or, with no process in this
+ * server, the journal's); unknown when neither says, and then a cleanup tries both the reap and the container.
+ */
+export type CleanupTarget = AgentRecord & { runtime: RuntimeOfRecord };
 
 /** What a crashed process left (spec §9.2 step 3): an open turn, a written batch not yet answered, live tasks/crons. */
 type CrashLive = { turnOpen: boolean; batchUnanswered: boolean; lost: LostWork };
@@ -670,6 +681,8 @@ export class AgentRuntime {
   // The runtime of the last launched process (or of a container a start left that couldn't be stopped): its exit and
   // cleanup follow it, even if the row changed since.
   private procRuntime: "local" | "docker" | undefined;
+  /** The runtime of record at load, then the runtime of the last start (see `RuntimeDeps.runtime`): the status reads it. */
+  runtime: RuntimeOfRecord;
   private runningImage: string | undefined; // Docker: the image the live process was started from
   // A start whose container couldn't be stopped (spec §9.6): stop_failed, and startNow must not give the slot back.
   private keepSlotAfterFailedStart = false;
@@ -706,6 +719,7 @@ export class AgentRuntime {
 
   constructor(private readonly d: RuntimeDeps) {
     this.agent = d.agent;
+    this.runtime = d.runtime ?? "unknown";
     this.errored = d.agent.status === "errored";
     this.erroredForwarded = d.agent.erroredReported;
     this.lastError = d.agent.lastError ?? undefined;
@@ -1886,7 +1900,7 @@ export class AgentRuntime {
         this.stopFailed() ||
         row.errorKind === "stop_failed" ||
         Boolean(j?.claude || j?.descendants?.length);
-      if (!stuck && this.cleanupTarget().runtime !== "docker") return "none";
+      if (!stuck && this.cleanupTarget().runtime === "local") return "none";
       // Docker: the removal finds a container still listed for it (running or stopped), or none.
       const r = await this.terminationCleanup({ container: o.containerListed });
       if (!r) return "still";
@@ -1919,10 +1933,13 @@ export class AgentRuntime {
     o: { container?: boolean } = {},
   ): Promise<false | { done: CleanupResult | undefined }> {
     const target = this.cleanupTarget();
+    // Unknown (nothing says what ran): both, each idempotent; the container only where a Docker runtime exists.
+    const unknownDocker = target.runtime === "unknown" && Boolean(this.d.docker);
     let done: CleanupResult | undefined;
     try {
-      if (target.runtime !== "docker") done = await this.d.cleanup?.(target);
-      if (target.runtime === "docker" || o.container) {
+      if (target.runtime !== "docker")
+        done = await this.d.cleanup?.({ ...target, runtime: "local" });
+      if (target.runtime === "docker" || unknownDocker || o.container) {
         // Never counted as removed: the container may still run, so the sweep must retry (stop_failed keeps the slot).
         if (!this.d.docker) throw new Error("the Docker runtime isn't configured");
         const removed = await this.d.docker.containers.remove(this.agent.id, await this.ref());
@@ -2182,10 +2199,10 @@ export class AgentRuntime {
         : {}),
       ...(this.lastError && this.errored ? { lastError: this.lastError } : {}),
       ...(this.errorKind && this.errored ? { errorKind: this.errorKind } : {}),
-      ...(this.agent.runtime === "local" && !(this.d.localRuntimeAllowed?.() ?? true)
+      ...(this.runtime === "local" && !(this.d.localRuntimeAllowed?.() ?? true)
         ? { runtimeDisabled: LOCAL_RUNTIME_DISABLED }
         : {}),
-      ...(this.agent.runtime === "docker" && (this.nextImage ?? this.runningImage)
+      ...(this.runtime === "docker" && (this.nextImage ?? this.runningImage)
         ? {
             image: {
               running: this.runningImage ?? null,
@@ -2201,7 +2218,7 @@ export class AgentRuntime {
         : [],
       waitingOn: this.waitingOn(),
       crons: this.cronsList(),
-      cronZone: cronZoneOf(this.agent.runtime),
+      cronZone: cronZoneOf(this.runtime === "docker" ? "docker" : "local"),
       stopCronsPending: Boolean(this.stopCronsPending),
     };
   }
@@ -2829,6 +2846,7 @@ export class AgentRuntime {
     this.otherRestartCause = false;
     this.procCredentialId = credentialId; // what prepareStart launched on, not the row (a spawned agent's differs)
     this.procRuntime = spec.runtime;
+    this.runtime = spec.runtime;
     this.sessionStarted = false;
     this.stopping = false; // only reached with no stop() in progress: this is a fresh start after it completed
     this.afterExit = undefined;
@@ -2859,6 +2877,7 @@ export class AgentRuntime {
     });
     this.persistActivity(); // after the event committed (S7 §10.2)
     this.journalProc = undefined; // a new process: its own journaled tree starts empty
+    await this.persistJournal(); // the runtime it started with, before anything can need to clean it up
     await this.snapshotJournal(proc);
     this.publishStatus();
     return true;
@@ -3014,7 +3033,7 @@ export class AgentRuntime {
 
   /** Restart's last resort for Docker (spec §9.6): force-remove the container. False when it failed too. */
   private async removeContainer(): Promise<boolean> {
-    if (this.cleanupTarget().runtime !== "docker" || !this.d.docker) return false;
+    if (this.cleanupTarget().runtime === "local" || !this.d.docker) return false;
     try {
       await this.d.docker.containers.forceRemove(this.agent.id, await this.ref());
       return true;
@@ -3039,13 +3058,16 @@ export class AgentRuntime {
   }
 
   /** The agent as the cleanup port sees it: with the runtime its last process ran under. */
-  private cleanupTarget(): AgentRecord {
+  private cleanupTarget(): CleanupTarget {
     return { ...this.agent, runtime: this.runningRuntime() };
   }
 
-  /** The runtime of the last launched process (the row may have changed since), else the row's. */
-  private runningRuntime(): "local" | "docker" {
-    return this.procRuntime ?? this.agent.runtime;
+  /**
+   * The runtime of the last launched process, else the one the journal recorded at its start; unknown when neither
+   * says. Never agent.yaml's: a hand edit changes the next start, never how a running process is cleaned up.
+   */
+  private runningRuntime(): RuntimeOfRecord {
+    return this.procRuntime ?? this.agent.runtimeJournal?.runtime ?? "unknown";
   }
 
   /** Not recorded as a start failure: the agent isn't broken, it is being stopped (shutdown, archive). */
@@ -4119,13 +4141,18 @@ export class AgentRuntime {
   }
 
   /**
-   * One write of the whole column (spec §12): the tasks/crons part and the local process part, when either changed;
-   * cleared once both are empty.
+   * One write of the whole column (spec §12): the tasks/crons part, the local process part and the runtime the process
+   * started with, when any changed; cleared once both parts are empty and no process runs.
    */
   private async persistJournal() {
     const { tasks, crons } = this.journalWork;
     const proc = withCarried(this.journalProc, this.carriedPids);
-    const body = proc || tasks.length || crons.length ? { ...proc, tasks, crons } : null;
+    // While a process runs, the journal always holds the runtime it started with.
+    const runtime = this.procRuntime ? { runtime: this.procRuntime } : {};
+    const body =
+      proc || tasks.length || crons.length || this.proc
+        ? { ...runtime, ...proc, tasks, crons }
+        : null;
     const json = JSON.stringify(body);
     if (json === this.journalJson) return;
     await this.d.store.setRuntimeJournal(

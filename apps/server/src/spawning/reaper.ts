@@ -17,7 +17,7 @@ export interface ReaperDeps {
     | "refOfAgent"
     | "setWorkspaceDeleted"
   >;
-  runtimes: Pick<AgentRuntimes, "load">;
+  runtimes: Pick<AgentRuntimes, "load" | "recordedRuntime">;
   terminator: Pick<TerminateService, "terminate">;
   workspace: Pick<Workspace, "deleteWorkspace">;
   /**
@@ -149,7 +149,8 @@ export class Reaper {
     for (const a of await this.d.store.workspaceCandidates(new Date(now - WORKSPACE_GRACE_MS))) {
       if (this.stopped) return;
       if (stillStuck.has(a.id) || a.errorKind === "stop_failed" || a.runtimeJournal) continue;
-      if (dockerUnchecked && a.runtime === "docker") continue;
+      // Its container may still mount it unless agent.yaml says local (unknown: it may have been Docker).
+      if (dockerUnchecked && (await this.d.runtimes.recordedRuntime(a.ref)) !== "local") continue;
       try {
         await this.d.workspace.deleteWorkspace(
           await this.d.store.refOfAgent(a.id),

@@ -2,7 +2,7 @@ import type { RuntimeJournal } from "@open-factory/db";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { ProcessJournal } from "../runtime/local/journal.ts";
 import { mergeSnapshot, type ProcessPart } from "./agent-runtime.ts";
-import { localCleanup } from "./runtimes.ts";
+import { dockerCleanup, localCleanup } from "./runtimes.ts";
 import { ev } from "./testing/fake-driver.ts";
 import { RuntimeHarness } from "./testing/runtime-harness.ts";
 
@@ -64,10 +64,10 @@ async function idle() {
   await h.rt.settled();
 }
 
-test("process_started snapshots Claude's tree into the journal", async () => {
+test("process_started records the runtime it started with and snapshots Claude's tree into the journal", async () => {
   await makeRuntime();
   await idle();
-  expect(without(await journalRow())).toEqual({ ...SNAP, tasks: [], crons: [] });
+  expect(without(await journalRow())).toEqual({ runtime: "local", ...SNAP, tasks: [], crons: [] });
 });
 
 test("the tasks/crons write merges with the process part, and background_task_started snapshots again", async () => {
@@ -83,6 +83,7 @@ test("the tasks/crons write merges with the process part, and background_task_st
   );
   await h.rt.settled();
   expect(without(await journalRow())).toEqual({
+    runtime: "local",
     claude: SNAP.claude,
     descendants: [...SNAP.descendants, { pid: 5001, start: "T" }],
     tasks: [{ taskId: "t1", description: "pnpm test" }],
@@ -186,7 +187,7 @@ test("localCleanup names the DB when the journal read fails", async () => {
   await h.makeRuntime();
   const row = await h.store.agentById(h.agentId);
   if (!row) throw new Error("no row");
-  await expect(cleanup(row)).rejects.toThrow(
+  await expect(cleanup({ ...row, runtime: "local" })).rejects.toThrow(
     "Reading the runtime journal from the database failed",
   );
 });
@@ -197,7 +198,8 @@ test("a failed snapshot is logged and never stops the agent", async () => {
   await makeRuntime(f);
   await idle();
   expect(h.rt.live().status).toBe("idle");
-  expect(await journalRow()).toBeNull();
+  // No tree, but the runtime the process started with is recorded all the same.
+  expect(without(await journalRow())).toEqual({ runtime: "local", tasks: [], crons: [] });
 });
 
 test("runtime: a mid-turn crash reaps the journal before the recovery start", async () => {
@@ -237,6 +239,7 @@ test("a crash keeps the journal's tasks after the reap but drops its pids", asyn
   await h.rt.settled();
   expect(f.kills).toEqual([[5000, "SIGTERM"]]);
   expect(without(await journalRow())).toEqual({
+    runtime: "local", // the recovery start's
     tasks: [{ taskId: "t1", description: "pnpm test" }],
     crons: [],
   });
@@ -309,6 +312,7 @@ test("a local start first reaps what the journal still names, and keeps those pi
   expect(types.indexOf("cleanup")).toBeLessThan(types.indexOf("process_started"));
   // Seeded, not replaced: the old pids stay journaled beside the new tree (every later signal is start-verified).
   expect(without(await journalRow())).toEqual({
+    runtime: "local",
     claude: SNAP.claude,
     descendants: [...SNAP.descendants, { pid: 7000, start: "O" }, { pid: 7001, start: "P" }],
     tasks: [],
@@ -413,12 +417,13 @@ test("a failed cleanup at a Restart's exit is stop_failed with no wake, and keep
   expect(row?.runtimeJournal).toMatchObject({ claude: SNAP.claude });
 });
 
-test("localCleanup does nothing for a Docker agent or an empty journal", async () => {
+test("localCleanup does nothing for a Docker agent or an empty journal; an unknown runtime reaps", async () => {
   const reap = vi.fn(async () => 1);
   const cleanup = localCleanup(h.store, { reap });
   await h.makeRuntime();
-  const row = await h.store.agentById(h.agentId);
-  if (!row) throw new Error("no row");
+  const found = await h.store.agentById(h.agentId);
+  if (!found) throw new Error("no row");
+  const row = { ...found, runtime: "local" as const };
   expect(await cleanup(row)).toBeUndefined(); // no journal
   await h.store.setRuntimeJournal(h.agentId, {
     ...SNAP,
@@ -429,4 +434,25 @@ test("localCleanup does nothing for a Docker agent or an empty journal", async (
   expect(await cleanup({ ...row, runtime: "docker" })).toBeUndefined();
   expect(reap).not.toHaveBeenCalled();
   expect(await cleanup(row)).toEqual({ killedProcesses: 1 });
+  expect(await cleanup({ ...row, runtime: "unknown" })).toEqual({ killedProcesses: 1 });
+});
+
+test("dockerCleanup stops the container for a Docker or an unknown runtime, never for a local one", async () => {
+  const stops: string[] = [];
+  const cleanup = dockerCleanup(
+    {
+      stopIfRunning: async (id) => {
+        stops.push(id);
+        return true;
+      },
+    },
+    { refOfAgent: async () => "ref" },
+  );
+  await h.makeRuntime();
+  const row = await h.store.agentById(h.agentId);
+  if (!row) throw new Error("no row");
+  expect(await cleanup({ ...row, runtime: "local" })).toBeUndefined();
+  expect(await cleanup({ ...row, runtime: "docker" })).toEqual({ container: "stopped" });
+  expect(await cleanup({ ...row, runtime: "unknown" })).toEqual({ container: "stopped" });
+  expect(stops).toEqual([h.agentId, h.agentId]);
 });

@@ -37,19 +37,32 @@ const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
+/** The runtime of record (spec §7.1): agent.yaml's `runtime`, or unknown when it can't be read; never a default. */
+export type RuntimeOfRecord = "docker" | "local" | "unknown";
+
 /**
- * The runtime agent.yaml names, read from agent.yaml alone and leniently (a stray key or a bad field elsewhere doesn't
- * matter), so the fixed-runtime rule holds while other files don't parse. Absent is docker, as at creation. Null when
- * the original can't be known: agent.yaml missing, not YAML, not a mapping, or a runtime that isn't one.
+ * The one lenient reader of agent.yaml's `runtime` key: read from that text alone, so a stray key or a bad field
+ * elsewhere doesn't matter. Undefined when the mapping names none; null when it can't be known: agent.yaml missing, not
+ * YAML, not a mapping, or a runtime that isn't one.
  */
-export function storedRuntime(yamlText: string | null): "docker" | "local" | null {
+function runtimeKey(yamlText: string | null): "docker" | "local" | undefined | null {
   if (yamlText === null) return null;
   const y = parseYaml(yamlText);
   if (y.error) return null;
   const value = y.value ?? {};
   if (!isObj(value)) return null;
-  const r = value.runtime ?? "docker";
+  const r = value.runtime;
+  if (r === undefined) return undefined;
   return r === "docker" || r === "local" ? r : null;
+}
+
+/**
+ * The validator's `beforeRuntime` (the fixed-runtime rule): `runtimeKey`, with an absent key read as docker, as at
+ * creation, so the rule holds while other files don't parse. Null when the original can't be known.
+ */
+export function storedRuntime(yamlText: string | null): "docker" | "local" | null {
+  const r = runtimeKey(yamlText);
+  return r === undefined ? "docker" : r;
 }
 
 /** `agents/<ref>/config/`: the agent's configuration as files (spec §5). Every access goes through `SafeFs`. */
@@ -65,19 +78,23 @@ export class AgentConfigStore {
     const safe = new SafeFs(this.root(ref));
     const out = {} as AgentConfigFiles;
     for (const f of AGENT_CONFIG_FILES) {
-      const st = await safe.entry(f);
-      if (!st) {
-        out[f] = { content: null, hash: null };
-        continue;
-      }
-      const abs = path.join(safe.root, f);
-      if (st.isSymbolicLink()) throw new UnsafePathError(abs);
-      const buf = await safe.readIfRegular(f);
-      if (!buf) throw new WorkspaceError(`${abs} isn't a file; move it away.`);
-      const content = buf.toString("utf8");
-      out[f] = { content, hash: sha256(content) };
+      const content = await readOne(safe, f);
+      out[f] = { content, hash: content === null ? null : sha256(content) };
     }
     return out;
+  }
+
+  /**
+   * The runtime of record (spec §7.1, fixed at creation): agent.yaml's `runtime` key, read from that file alone and
+   * leniently. Unknown when it can't be known (no `config/`, no or unreadable agent.yaml, not YAML, no or no valid
+   * `runtime`): never a default. No cache: the file is the truth, and it drives only the next start.
+   */
+  async runtimeOf(ref: string): Promise<RuntimeOfRecord> {
+    try {
+      return runtimeKey(await readOne(new SafeFs(this.root(ref)), "agent.yaml")) ?? "unknown";
+    } catch {
+      return "unknown";
+    }
   }
 
   /** The caller holds `lock.run(ref)`. All base hashes are checked before anything is written. */
@@ -255,6 +272,17 @@ export class AgentConfigStore {
     }
     return out;
   }
+}
+
+/** One config file's text; null when absent. A link, or anything not a regular file, throws. */
+async function readOne(safe: SafeFs, f: AgentConfigFile): Promise<string | null> {
+  const st = await safe.entry(f);
+  if (!st) return null;
+  const abs = path.join(safe.root, f);
+  if (st.isSymbolicLink()) throw new UnsafePathError(abs);
+  const buf = await safe.readIfRegular(f);
+  if (!buf) throw new WorkspaceError(`${abs} isn't a file; move it away.`);
+  return buf.toString("utf8");
 }
 
 /** Copies a trusted source folder into `dest` below the safe root; links and special files are skipped, never followed. */

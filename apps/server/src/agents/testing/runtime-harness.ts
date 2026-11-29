@@ -5,6 +5,7 @@ import { createTestDb } from "../../test/helpers.ts";
 import { principalSql } from "../../test/principals.ts";
 import { AgentRuntime, type RuntimeDeps } from "../agent-runtime.ts";
 import type { AgentRunConfig, Effective } from "../config-resolver.ts";
+import type { RuntimeOfRecord } from "../config-store.ts";
 import { EventBus } from "../event-bus.ts";
 import { EventStore, type PendingRow } from "../event-store.ts";
 import type { PreparedSpec } from "../start.ts";
@@ -177,6 +178,8 @@ export class RuntimeHarness {
       holdTimeoutMs?: number;
       /** I2 §6.2: the runtime's `nextImage` (what `AgentRuntimes` sets at load); pair it with a Docker spec. */
       nextImage?: string;
+      /** The runtime of record at load (agent.yaml's `runtime`); local by default, as the default spec. */
+      runtime?: RuntimeOfRecord;
     } = {},
   ) {
     // The previous test's runtime stops first: a timer it left (an interrupt hold, a retry) must not write into the
@@ -209,6 +212,7 @@ export class RuntimeHarness {
     this.bus.subscribe(agent.id, (m) => frames.push(m));
     this.rt = new AgentRuntime({
       agent,
+      runtime: opts.runtime ?? "local",
       store: this.store,
       bus: this.bus,
       driver: this.driver,

@@ -87,7 +87,10 @@ export function restartAgentTool(d: RestartAgentDeps): ToolRegistration {
           }
           const rt = await d.runtimes.load(row.id);
           if (!rt) throw new Error(`No runtime for ${label}`);
-          const runtimeAllowed = restartRuntimeAllowed(row, d.localRuntimeAllowed());
+          const runtimeAllowed = restartRuntimeAllowed(
+            await d.runtimes.recordedRuntime(row.ref),
+            d.localRuntimeAllowed(),
+          );
           // An errored report is restarted by starting a process at once, which would take the first batch before a
           // note sent afterwards. So its note goes first, as a pending message: the restart notice sorts ahead of it
           // and both reach the new process in one batch (AC 11). Only when the restart can be accepted, so a

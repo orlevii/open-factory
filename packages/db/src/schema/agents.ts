@@ -23,6 +23,11 @@ import { tasks } from "./tasks.ts";
 
 /** Snapshot of live runtime state, taken every 10 s, used to reap leftovers and report lost work. */
 export type RuntimeJournal = {
+  /**
+   * The runtime the process started with, recorded at its start: a stop or cleanup follows it, never agent.yaml (whose
+   * runtime only drives the next start). Absent: unknown, so a cleanup tries both the reap and the container.
+   */
+  runtime?: "docker" | "local";
   claude?: { pid: number; start: string };
   descendants?: { pid: number; start: string }[];
   tasks: { taskId: string; description: string }[];

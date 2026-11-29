@@ -274,7 +274,11 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     policy,
     log: app.log,
   });
-  const resolver = new ConfigResolver({ templates, library });
+  const resolver = new ConfigResolver({
+    configs: configStore,
+    library,
+    runDefaults: runDefaultsFrom(settings, config.defaultImage),
+  });
   const prepareStart = createPrepareStart({
     db: deps.db,
     config,
@@ -288,6 +292,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   });
   const runtimes = new AgentRuntimes({
     store,
+    configs: configStore,
     bus,
     prepareStart,
     tokens,

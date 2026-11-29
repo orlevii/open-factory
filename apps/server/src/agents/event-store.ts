@@ -49,6 +49,7 @@ import {
 } from "../principals/principal-store.ts";
 import { type AgentFacing, agentFacing, mentionLookupFor } from "../principals/principal-text.ts";
 import { capPayload } from "./cap.ts";
+import type { RuntimeOfRecord } from "./config-store.ts";
 import { InvalidCursorError } from "./errors.ts";
 import { type NoticeType, parseConfigNotice, renderConfigNotice } from "./notices.ts";
 
@@ -549,16 +550,17 @@ export class EventStore {
   /**
    * Boot (S7 §8 crash safety): terminated agents with no `terminated` event (the server died between the termination's
    * commit and its stop job). Each `NOT EXISTS` is one probe of the partial index `session_events_terminated_idx`;
-   * only the rare crash-window agents come back.
+   * only the rare crash-window agents come back. `runtime` is the one its last process started with (the journal's),
+   * never agent.yaml's; unknown when none was recorded.
    */
   async terminatedWithoutEvent(): Promise<
-    { id: string; handle: string; runtime: string; by: string }[]
+    { id: string; handle: string; runtime: RuntimeOfRecord; by: string }[]
   > {
     const rows = await this.db
       .select({
         id: agents.id,
         handle: principals.handle,
-        runtime: agents.runtime,
+        runtimeJournal: agents.runtimeJournal,
         terminatedBy: agents.terminatedBy,
       })
       .from(agents)
@@ -571,8 +573,9 @@ export class EventStore {
       )
       .orderBy(asc(agents.id));
     return Promise.all(
-      rows.map(async ({ terminatedBy, ...a }) => ({
+      rows.map(async ({ terminatedBy, runtimeJournal, ...a }) => ({
         ...a,
+        runtime: runtimeJournal?.runtime ?? ("unknown" as const),
         by: await terminatorMention(this.db, terminatedBy),
       })),
     );

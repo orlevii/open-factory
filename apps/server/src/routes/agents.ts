@@ -493,7 +493,10 @@ export const agentsRoutes: FastifyPluginAsyncZod = async (app) => {
           force: req.body?.force ?? false,
           changes: await restartChanges(app, row),
           // A Restart certain to fail isn't offered (spec §13).
-          runtimeAllowed: restartRuntimeAllowed(row, app.config.allowLocalRuntime),
+          runtimeAllowed: restartRuntimeAllowed(
+            await app.runtimes.recordedRuntime(row.ref),
+            app.config.allowLocalRuntime,
+          ),
         });
         return reply.code(202).send({ status: outcome.status });
       } catch (e) {

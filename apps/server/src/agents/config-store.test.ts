@@ -95,6 +95,32 @@ test("storedRuntime reads agent.yaml alone, leniently: absent is docker; unreada
   expect(storedRuntime(null)).toBeNull();
 });
 
+test("runtimeOf: the runtime of record, read from agent.yaml's runtime key alone; never a default", async () => {
+  await store.create("ok", { "agent.yaml": "runtime: local\n", "settings.json": "{bad" });
+  expect(await store.runtimeOf("ok")).toBe("local");
+  // A stray key or a bad field elsewhere doesn't matter: a start fails on those anyway.
+  await store.create("stray", { "agent.yaml": "runtime: docker\nbogus: 1\nmodel: 7\n" });
+  expect(await store.runtimeOf("stray")).toBe("docker");
+  await store.create("absent", { "agent.yaml": "credential: work\n" });
+  expect(await store.runtimeOf("absent")).toBe("unknown");
+  await store.create("empty", { "agent.yaml": "" });
+  expect(await store.runtimeOf("empty")).toBe("unknown");
+  await store.create("bad", { "agent.yaml": "runtime: podman\n" });
+  expect(await store.runtimeOf("bad")).toBe("unknown");
+  await store.create("syntax", { "agent.yaml": "runtime: [docker\n" });
+  expect(await store.runtimeOf("syntax")).toBe("unknown");
+  await store.create("missing", { "AGENTS.md": "x" });
+  expect(await store.runtimeOf("missing")).toBe("unknown");
+  // No config/ at all (a terminated agent whose folder is gone).
+  expect(await store.runtimeOf("gone")).toBe("unknown");
+  // Unreadable: a link is never followed.
+  await store.create("link", {});
+  const target = path.join(home, "elsewhere.yaml");
+  writeFileSync(target, "runtime: local\n");
+  symlinkSync(target, path.join(dir("link"), "agent.yaml"));
+  expect(await store.runtimeOf("link")).toBe("unknown");
+});
+
 test("parsed returns yaml, doc and persona for a valid config", async () => {
   await store.create("a", {
     "agent.yaml": "runtime: docker\nmodel: opus\n",

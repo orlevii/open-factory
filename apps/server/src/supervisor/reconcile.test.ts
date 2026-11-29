@@ -42,6 +42,12 @@ beforeAll(async () => {
 });
 afterAll(() => t.close());
 
+/** The journal of a process boot woke: only the runtime it started with (nothing of the previous run's). */
+const woken = { runtime: "local", tasks: [], crons: [], takenAt: expect.any(String) };
+
+/** The agents whose agent.yaml names `runtime: docker` (the runtime of record); every other is local. */
+const dockerIds = new Set<string>();
+
 /** One boot of the factory: real runtimes and Supervisor over the fake driver, and a fake Docker daemon. */
 class Boot {
   readonly driver = new FakeDriver();
@@ -68,6 +74,10 @@ class Boot {
       tokens: noopTokens,
       forward: noForward,
       store,
+      configs: {
+        runtimeOf: async (ref) =>
+          [...dockerIds].some((id) => testRef(id) === ref) ? "docker" : "local",
+      },
       bus: new EventBus(),
       driver: this.driver,
       prepareStart: async (a) => okSpec(a),
@@ -248,7 +258,7 @@ test("running labelled containers of our agents are stopped; others' are left al
 
 test("Docker unreachable: warn and continue", async () => {
   const id = await agent();
-  await t.sql`update agents set runtime = 'docker' where id = ${id}`;
+  dockerIds.add(id);
   await openTurn(id);
   boot = new Boot();
   boot.docker.down = Object.assign(new Error("connect ECONNREFUSED /var/run/docker.sock"), {
@@ -296,7 +306,8 @@ test("dangling turns closed with factory_restarted; reconciled + background_work
       state: "pending",
     },
   ]);
-  expect((await row(id)).runtimeJournal).toBeNull();
+  // The previous run's journal was cleared (the woken process may have recorded its own runtime by now).
+  expect((await row(id)).runtimeJournal?.tasks ?? []).toEqual([]);
   expect(await events(untouched)).toEqual([]);
   expect(boot.forwarded).toEqual([
     {
@@ -461,7 +472,7 @@ test("a reap that fails keeps the agent's journal and doesn't wake it", async ()
   await boot.run(journal);
   await boot.settleAll([failed, reaped]);
   expect((await row(failed)).runtimeJournal?.claude).toEqual(gone(999_998));
-  expect((await row(reaped)).runtimeJournal).toBeNull();
+  expect((await row(reaped)).runtimeJournal).toEqual(woken); // the old one cleared; the woken process records its runtime
   expect(boot.starts(failed)).toHaveLength(0);
   expect(boot.starts(reaped)).toHaveLength(1);
   expect(boot.logs).toContainEqual({
@@ -569,7 +580,7 @@ test("S7 §8: a failed removal of a terminated agent's container makes it stop_f
 
 /** A terminated Docker agent's leftover container, under the name the runtime's removal looks it up by. */
 async function dockerLeftover(b: Boot, id: string, running: boolean): Promise<string> {
-  await t.sql`update agents set runtime = 'docker' where id = ${id}`;
+  dockerIds.add(id);
   const name = containerName(testRef(id));
   putContainer(b, name, id, running);
   return name;

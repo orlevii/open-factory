@@ -14,6 +14,7 @@ import { KeyedMutex } from "../workspace/lock.ts";
 import type { Workspace } from "../workspace/workspace.ts";
 import { ConfigResolver } from "./config-resolver.ts";
 import { AgentConfigStore } from "./config-store.ts";
+import { AgentStartError } from "./errors.ts";
 import type { RunDefaults } from "./run-settings.ts";
 import { createPrepareStart, type StartPreparer } from "./start.ts";
 
@@ -42,14 +43,12 @@ beforeEach(async () => {
     ["c-work", "work"],
     ["c-other", "other"],
   ] as const)
-    await t.db
-      .insert(schema.credentials)
-      .values({
-        id,
-        name,
-        kind: "oauth_token",
-        valueEnc: vault.seal(`tok-${id}`, `credentials:${id}`),
-      });
+    await t.db.insert(schema.credentials).values({
+      id,
+      name,
+      kind: "oauth_token",
+      valueEnc: vault.seal(`tok-${id}`, `credentials:${id}`),
+    });
   const home = realpathSync(mkdtempSync(path.join(tmpdir(), "of-start-cred-")));
   const lock = new KeyedMutex();
   configs = new AgentConfigStore({ factoryHome: home, lock });
@@ -132,6 +131,19 @@ test("a spawned agent starts on its spawner's credential and records it", async 
   const spec = await prepareStart(child, { agentToken: "tok" });
   expect(spec.credentialId).toBe("c-other");
   expect((await reload(child.id)).startedCredentialId).toBe("c-other");
+});
+
+test("a start whose runtime is unknown (absent or not one) fails closed with the invalid-config copy", async () => {
+  for (const yaml of ["credential: work\n", "runtime: podman\n"]) {
+    const a = await seedAgent(yaml);
+    const err = await prepareStart(a, { agentToken: "tok" }).catch((e) => e);
+    expect(err).toBeInstanceOf(AgentStartError);
+    expect(err).toMatchObject({
+      message: `The configuration of @${a.handle} is invalid. Fix it in Configure.`,
+      fix: "config",
+    });
+    expect((await reload(a.id)).startedCredentialId).toBeNull();
+  }
 });
 
 test("a start whose credential is gone fails and records nothing", async () => {

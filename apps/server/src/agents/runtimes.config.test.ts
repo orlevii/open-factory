@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
+import { testRef } from "../test/principals.ts";
 import type { MountCheckContext } from "../workspace/mounts.ts";
 import type { Effective } from "./config-resolver.ts";
 import { AgentStartError } from "./errors.ts";
@@ -27,11 +28,14 @@ afterEach(async () => {
 });
 
 let n = 0;
+/** The agents whose agent.yaml names `runtime: docker` (the runtime of record); every other is local. */
+const dockerIds = new Set<string>();
+const runtimeOfId = (id: string) => (dockerIds.has(id) ? "docker" : "local");
 async function agent(o: { docker?: boolean } = {}) {
   n += 1;
   const id = `rc${n}`;
   await insertAgent(h.t.sql, { id, handle: `rc-${n}` });
-  if (o.docker) await h.t.sql`update agents set runtime = 'docker' where id = ${id}`;
+  if (o.docker) dockerIds.add(id);
   return id;
 }
 
@@ -48,14 +52,14 @@ function world(
   const pulled: string[] = [];
   const prepareStart: PrepareStart = async (a, extra) => {
     extras.push({ agentId: a.id, loaded: extra.loaded });
-    if (a.runtime === "docker") {
+    if (dockerIds.has(a.id)) {
       let image = "img:default";
       try {
         if (o.imageAtLoad) image = o.imageAtLoad(a.id);
       } catch {
         throw new AgentStartError(
-          `Template ${a.template} has errors. Fix it in Templates.`,
-          "template",
+          `The configuration of @${a.handle} is invalid. Fix it in Configure.`,
+          "config",
         );
       }
       const effective = testEffective({ runtime: "docker", image });
@@ -79,6 +83,12 @@ function world(
     tokens: noopTokens,
     log: silentLog,
     forward: noForward,
+    configs: {
+      runtimeOf: async (ref) => {
+        for (const id of dockerIds) if (testRef(id) === ref) return "docker";
+        return "local";
+      },
+    },
     docker: {
       containers: {
         ensure: async () => ({
@@ -97,13 +107,13 @@ function world(
       defaultImage: "img:default",
       resolver: {
         effective: async (a) => {
-          if (!o.imageAtLoad) return testEffective({ runtime: a.runtime });
+          if (!o.imageAtLoad) return testEffective({ runtime: runtimeOfId(a.id) });
           try {
-            return testEffective({ runtime: a.runtime, image: o.imageAtLoad(a.id) });
+            return testEffective({ runtime: runtimeOfId(a.id), image: o.imageAtLoad(a.id) });
           } catch {
             throw new AgentStartError(
-              `Template ${a.template} has errors. Fix it in Templates.`,
-              "template",
+              `The configuration of @${a.handle} is invalid. Fix it in Configure.`,
+              "config",
             );
           }
         },

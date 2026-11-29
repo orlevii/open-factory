@@ -40,6 +40,8 @@ test("one This agent group with its count; Add project sits on its row", () => {
   show({ yaml: { runtime: "docker", projects: ["acme-api"] } });
   const s = section();
   expect(within(s).getByText("This agent · 1")).toBeInTheDocument();
+  // The heading carries the name and count; no repeated "Projects" label above the group row.
+  expect(within(s).getAllByText("Projects", { selector: ":not(.sr-only)" })).toHaveLength(1);
   expect(within(s).getByText("acme-api")).toBeInTheDocument();
   expect(within(s).queryByText(/From profile/)).toBeNull();
   expect(within(s).getByRole("button", { name: "Add project" })).toBeInTheDocument();

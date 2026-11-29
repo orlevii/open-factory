@@ -24,7 +24,10 @@ type Props = {
   below?: ReactNode;
   /** Extra persistent ids, appended to the visible note's id. */
   describedBy?: string;
-  /** The label is for assistive tech only (a heading nearby already names the field). Single-input fields only. */
+  /**
+   * The label is for assistive tech only (a heading nearby already names the field). A group's legend too, when it
+   * has no legend action.
+   */
   hideLabel?: boolean;
   /** The control isn't labelable (an empty state's text in its place): the label is plain text, not a `<label for>`. */
   plainLabel?: boolean;
@@ -76,7 +79,10 @@ export function FieldShell({
             </span>
           </legend>
         ) : (
-          <legend id={`${id}-legend`} className="text-[0.8125rem] font-medium">
+          <legend
+            id={`${id}-legend`}
+            className={hideLabel ? "sr-only" : "text-[0.8125rem] font-medium"}
+          >
             {label}
           </legend>
         )}

@@ -426,7 +426,7 @@ function AgentConfigEditor({
         className="@container min-w-0 gap-4"
       >
         <TabSelect tab={tab} onTab={setTab} dirty={state.dirty} errorFiles={errorFiles} />
-        <TabsList className="h-9! w-full max-w-[44rem] justify-start gap-1 overflow-x-auto rounded-none border-b p-0 @max-[40rem]:hidden">
+        <TabsList className="h-9! w-full justify-start gap-1 overflow-x-auto rounded-none border-b p-0 @max-[40rem]:hidden">
           <TabsTrigger value="config" className={TAB}>
             {CONFIG_PAGE_COPY.tabForm}
           </TabsTrigger>
@@ -455,7 +455,8 @@ function AgentConfigEditor({
         <TabsContent value="config" forceMount hidden={tab !== "config"} className="min-w-0">
           <div className="grid min-w-0 gap-4 @min-[40rem]:grid-cols-[11.25rem_minmax(0,1fr)] @min-[40rem]:gap-10">
             <SectionNav marks={marks} selected={jump.selected} onJump={jump.jump} />
-            <div className="min-w-0 max-w-[44rem]">
+            {/* No max width of its own: the form ends where the tab strip does, at the page column's edge. */}
+            <div data-slot="config-form-column" className="min-w-0">
               <SectionArrivalContext value={jump.arrival}>
                 <AgentConfigForm
                   key={formEpoch}

@@ -63,6 +63,8 @@ export const CONFIG_COPY = {
   spawningOff: "Off",
   allowProfiles: "Allow profiles…",
   addProfile: "Add profile",
+  /** The jump nav's name for the Permissions section (its heading keeps the full title). */
+  permissionsNav: "Permissions",
   permissionsTitle: "Permissions and harness settings",
   settingsFileNote:
     "Permission rules, hooks and other Claude Code settings are edited in settings.json.",
@@ -105,6 +107,8 @@ export const IDENTITY_COPY = {
 
 /** Fixed labels of the Configuration page. */
 export const CONFIG_PAGE_COPY = {
+  /** The jump Select's name below 40rem (navigation, not a field). */
+  goToSection: "Go to section",
   title: "Configuration",
   tabForm: "Configuration",
   /** The tab picker below 40rem. */

@@ -83,8 +83,17 @@ test("the nav lists the ten sections in order; a click scrolls to one and focuse
   const names = within(nav())
     .getAllByRole("button")
     .map((b) => b.textContent);
-  expect(names).toEqual(CONFIG_SECTIONS.map((s) => s.title));
+  expect(names).toEqual(CONFIG_SECTIONS.map((s) => ("nav" in s ? s.nav : s.title)));
   expect(names).toHaveLength(10);
+  // The nav says "Permissions"; the section heading keeps its full title.
+  expect(names).toContain("Permissions");
+  expect(heading("Permissions and harness settings")).toBeInTheDocument();
+  // A fixed 180px column whose names wrap (never overflow into the form), so a mark stays inside it.
+  expect(nav().className).toContain("w-[11.25rem]");
+  for (const b of within(nav()).getAllByRole("button")) {
+    expect(b.className).not.toContain("truncate");
+    expect(b.querySelector("span")?.className).toContain("[overflow-wrap:anywhere]");
+  }
   const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
   await userEvent.click(within(nav()).getByRole("button", { name: "Persona" }));
   expect(scroll).toHaveBeenCalled();
@@ -111,12 +120,18 @@ test("an unknown ?section= is ignored", async () => {
   expect(nav().querySelector("[aria-current]")).toBeNull();
 });
 
-test("below 40rem the nav is a Select with the same labels", async () => {
+test("below 40rem the nav is a lighter Select, Go to section, showing the current section with a list icon", async () => {
   await open();
-  const select = screen.getByRole("combobox", { name: "Section" });
+  const select = screen.getByRole("combobox", { name: "Go to section" });
+  // Not the tab Select's twin: the section shown (Identity until a jump), an icon, a smaller borderless face.
+  expect(select).toHaveTextContent("Identity");
+  expect(select.querySelector("[data-slot=section-select-icon]")).not.toBeNull();
+  expect(select.className).toContain("bg-transparent");
   await userEvent.click(select);
   const options = within(await screen.findByRole("listbox")).getAllByRole("option");
-  expect(options.map((o) => o.textContent)).toEqual(CONFIG_SECTIONS.map((s) => s.title));
+  expect(options.map((o) => o.textContent)).toEqual(
+    CONFIG_SECTIONS.map((s) => ("nav" in s ? s.nav : s.title)),
+  );
   await userEvent.click(options[8] as HTMLElement);
   await waitFor(() => expect(heading("Persona")).toHaveFocus());
 });

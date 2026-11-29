@@ -245,6 +245,8 @@ function EnvField() {
         name="env"
         label="Env and secrets"
         legend
+        // The heading names the section and the group row counts it: no second visible label.
+        hideLabel
         error={shown.error}
         warning={shown.warning}
       >

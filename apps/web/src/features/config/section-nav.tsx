@@ -1,3 +1,4 @@
+import { List } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { IssueIcon } from "@/components/code-editor/issue-list";
 import {
@@ -10,6 +11,9 @@ import {
 import { arrive, useArrivalTint } from "@/lib/use-arrival";
 import { CONFIG_PAGE_COPY } from "./messages";
 import { CONFIG_SECTIONS, type SectionId, type SectionMarks } from "./sections";
+
+/** A section's name in the jump nav: its short `nav` name, else its title. */
+const navName = (s: (typeof CONFIG_SECTIONS)[number]) => ("nav" in s ? s.nav : s.title);
 
 /** The name's marks, as the tab Select spells them: "Kits (has errors, unsaved)". */
 function marked(title: string, m: SectionMarks[SectionId]): string {
@@ -54,8 +58,11 @@ export function useSectionJump(initial: SectionId | undefined) {
 }
 
 /**
- * The Configuration tab's jump navigation: a 180px list from 40rem of the page (a container query), a Select above the
- * content below it, the Settings sub-nav's pattern. Each entry shows a dirty dot and an error mark.
+ * The Configuration tab's jump navigation: a fixed 180px list from 40rem of the page (a container query), a Select above
+ * the content below it, the Settings sub-nav's pattern. Each entry shows a dirty dot and an error mark; a long name wraps
+ * inside the column, so a mark never reaches the form. The Select is navigation, not a field: "Go to section", showing
+ * the section jumped to (Identity until then) behind a list icon, smaller and without the field plate, so it never
+ * reads as the tab Select above it.
  */
 export function SectionNav({
   marks,
@@ -68,7 +75,7 @@ export function SectionNav({
 }) {
   return (
     <>
-      <nav aria-label="Sections" className="hidden @min-[40rem]:block">
+      <nav aria-label="Sections" className="hidden w-[11.25rem] min-w-0 @min-[40rem]:block">
         <ul className="sticky top-4 grid gap-0.5">
           {CONFIG_SECTIONS.map((s) => {
             const m = marks[s.id];
@@ -79,13 +86,13 @@ export function SectionNav({
                   type="button"
                   aria-current={current ? "location" : undefined}
                   onClick={() => onJump(s.id)}
-                  className={`flex h-8 w-full items-center gap-1.5 rounded-md px-2.5 text-left text-sm ${
+                  className={`flex min-h-8 w-full items-center gap-1.5 rounded-md px-2.5 py-1.5 text-left text-sm leading-5 ${
                     current
                       ? "bg-selected font-medium text-foreground"
                       : "text-muted-foreground hover:bg-accent hover:text-foreground"
                   }`}
                 >
-                  <span className="min-w-0 flex-1 truncate">{s.title}</span>
+                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{navName(s)}</span>
                   {m.error ? (
                     <>
                       <IssueIcon severity="error" />
@@ -104,19 +111,27 @@ export function SectionNav({
           })}
         </ul>
       </nav>
-      <div className="w-full max-w-60 @min-[40rem]:hidden">
+      <div className="@min-[40rem]:hidden">
         <Select
-          value={selected ?? ""} // After the list has closed, or its close takes the focus back to the trigger.
+          value={selected ?? CONFIG_SECTIONS[0].id} // After the list has closed, or its close takes the focus back to the trigger.
           onValueChange={(v) => setTimeout(() => onJump(v as SectionId))}
         >
-          <SelectTrigger aria-label="Section">
-            <SelectValue placeholder="Jump to" />
+          <SelectTrigger
+            aria-label={CONFIG_PAGE_COPY.goToSection}
+            className="h-7 w-auto max-w-full justify-start gap-1.5 border-transparent bg-transparent px-1.5 text-[0.8125rem] text-muted-foreground hover:bg-muted hover:text-foreground pointer-coarse:h-10"
+          >
+            <List
+              aria-hidden="true"
+              data-slot="section-select-icon"
+              className="size-3.5 shrink-0"
+            />
+            <SelectValue />
           </SelectTrigger>
           {/* The pick moves focus to the section's heading: the trigger doesn't take it back. */}
           <SelectContent onCloseAutoFocus={(e) => e.preventDefault()}>
             {CONFIG_SECTIONS.map((s) => (
               <SelectItem key={s.id} value={s.id}>
-                {marked(s.title, marks[s.id])}
+                {marked(navName(s), marks[s.id])}
               </SelectItem>
             ))}
           </SelectContent>

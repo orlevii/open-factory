@@ -8,7 +8,10 @@ import type { IdentityKey } from "./identity";
 import { CONFIG_COPY, IDENTITY_COPY, KITS_COPY, RUN_SETTINGS_COPY } from "./messages";
 import { readYamlRecord } from "./yaml-record";
 
-/** The Configuration tab's sections in page order: their DOM ids (also the `?section=` values) and their titles. */
+/**
+ * The Configuration tab's sections in page order: their DOM ids (also the `?section=` values), their titles, and a
+ * shorter `nav` name where the title is long for the 180px jump nav (the heading keeps its full title).
+ */
 export const CONFIG_SECTIONS = [
   { id: "identity", title: IDENTITY_COPY.title },
   { id: "run-settings", title: RUN_SETTINGS_COPY.title },
@@ -17,7 +20,7 @@ export const CONFIG_SECTIONS = [
   { id: "mcp", title: "MCP servers" },
   { id: "skills", title: "Skills" },
   { id: "projects", title: "Projects" },
-  { id: "permissions", title: CONFIG_COPY.permissionsTitle },
+  { id: "permissions", title: CONFIG_COPY.permissionsTitle, nav: CONFIG_COPY.permissionsNav },
   { id: "persona", title: "Persona" },
   { id: "spawning", title: "Spawning" },
 ] as const;

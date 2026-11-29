@@ -180,6 +180,43 @@ test("Use default removes model from agent.yaml; the outcome says it applies at 
   expect(await within(footer()).findByText(CONFIG_PAGE_MSG.saved)).toBeInTheDocument();
 });
 
+test("the footer is a plate with a 1px top rule: no shadow, no fade, no blur, sticky or not", async () => {
+  await open();
+  for (const sticky of [false, true]) {
+    if (sticky) await userEvent.click(screen.getByRole("button", { name: "Use default model" }));
+    expect(footer().hasAttribute("data-sticky")).toBe(sticky);
+    expect(footer().className).toContain("bg-card");
+    expect(footer().className).toContain("border-t");
+    expect(footer().className).not.toMatch(/shadow|blur|gradient/);
+  }
+});
+
+test("capability sections: the heading carries the count, the group row says This agent, no repeated sub-label; one section gap", async () => {
+  await open();
+  for (const id of ["env", "mcp", "skills", "projects"]) {
+    const section = document.getElementById(id) as HTMLElement;
+    expect(within(section).getByText(/^This agent · \d+$/)).toBeInTheDocument();
+    for (const legend of section.querySelectorAll("legend"))
+      expect(legend.className, `${id} legend`).toContain("sr-only");
+  }
+  // Every section is spaced the same: one class on each, one gap between them.
+  const sections = [...document.querySelectorAll<HTMLElement>("section[id]")];
+  expect(new Set(sections.map((el) => el.className)).size).toBe(1);
+  expect(new Set(sections.map((el) => el.parentElement)).size).toBe(1);
+});
+
+test("the tab strip and the form column share one right edge: neither is narrower than the page column", async () => {
+  await open();
+  const strip = screen.getByRole("tablist");
+  expect(strip.className).toContain("w-full");
+  expect(strip.className).not.toMatch(/max-w-/);
+  const formColumn = screen
+    .getByRole("heading", { level: 2, name: "Run settings" })
+    .closest("[data-slot=config-form-column]") as HTMLElement;
+  expect(formColumn.className).toContain("min-w-0");
+  expect(formColumn.className).not.toMatch(/max-w-/);
+});
+
 test("an editable page reserves the status row while it is empty, so a line appearing never pushes the form", async () => {
   await open();
   const row = document.querySelector("[data-slot=config-status-row]") as HTMLElement;

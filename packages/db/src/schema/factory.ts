@@ -11,13 +11,11 @@ import {
   customType,
   jsonb,
   pgTable,
-  primaryKey,
   real,
   smallint,
   text,
   timestamp,
 } from "drizzle-orm/pg-core";
-import { agents } from "./agents.ts";
 import { users } from "./auth.ts";
 
 const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
@@ -92,19 +90,6 @@ export const secrets = pgTable("secrets", {
     .defaultNow()
     .$onUpdate(() => new Date()),
 });
-
-export const agentProjectGrants = pgTable(
-  "agent_project_grants",
-  {
-    agentId: text("agent_id")
-      .notNull()
-      .references(() => agents.id, { onDelete: "cascade" }),
-    projectId: text("project_id")
-      .notNull()
-      .references(() => projects.id, { onDelete: "restrict" }),
-  },
-  (t) => [primaryKey({ columns: [t.agentId, t.projectId] })],
-);
 
 export type TemplateRow = typeof templates.$inferSelect;
 export type ProjectRow = typeof projects.$inferSelect;

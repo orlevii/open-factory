@@ -1,21 +1,17 @@
 import { type Db, schema } from "@open-factory/db";
 import {
   type Actor,
-  type AgentOverlay,
   actorMention,
-  agentOverlaySchema,
   type ConfigDoc,
   type ConfigSnapshot,
   describeChanges,
   type Library,
-  mergeConfig,
 } from "@open-factory/shared";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { type AgentRecord, agentRecords } from "../principals/principal-store.ts";
 import { readDenyRules } from "../spawning/inherit.ts";
-import { FILE_CHANGE, type TemplateChange } from "../templates/template-index.ts";
 import type { RuntimeLog } from "./agent-runtime.ts";
-import { type ConfigResolver, configOf } from "./config-resolver.ts";
+import type { ConfigResolver, Effective } from "./config-resolver.ts";
 import { AgentStartError } from "./errors.ts";
 import type { EventBus } from "./event-bus.ts";
 import type { EventStore } from "./event-store.ts";
@@ -31,7 +27,7 @@ const sameSet = (a: string[], b: string[]) => {
 
 /** What a spawner passes on to its children at their start (S7 §6.3): its secrets and its deny rules. */
 function inheritedChanged(a: ConfigDoc, b: ConfigDoc): boolean {
-  if (!sameSet(strs(a.template.secrets), strs(b.template.secrets))) return true;
+  if (!sameSet(strs(a.yaml.secrets), strs(b.yaml.secrets))) return true;
   const da = readDenyRules(a.settings);
   const db = readDenyRules(b.settings);
   return (
@@ -41,33 +37,20 @@ function inheritedChanged(a: ConfigDoc, b: ConfigDoc): boolean {
   );
 }
 
-/**
- * The event's `by` for a template change (spec §7.3, §8.1): "@hr in template dev" for an agent's write, else "template
- * dev", or "a file change in template dev".
- */
-const templateBy = (e: TemplateChange) =>
-  e.actor?.kind === "agent"
-    ? `${actorMention(e.actor)} in template ${e.name}`
-    : e.by === FILE_CHANGE
-      ? `a file change in template ${e.name}`
-      : `template ${e.name}`;
-
 type Applied = { changes: string[]; restartChecked: boolean; done: Promise<void> };
 
 /** The agent reads the change path needs (a port, so the flow is testable without a database). */
 export interface ConfigChangeAgents {
-  /** The agents of a template that are neither archived nor terminated, persistent and spawned, by handle. */
-  liveOfTemplate(template: string): Promise<AgentRecord[]>;
   /** A spawner's live spawned children's ids. */
   liveChildren(spawnerId: string): Promise<string[]>;
   /** Every agent that is neither archived nor terminated (persistent or spawned), by handle: what a library change checks. */
   allLive(): Promise<AgentRecord[]>;
   /**
-   * The agent's effective doc and Library now: its row read fresh, then the resolver. Undefined when it can't be
-   * resolved (gone, a missing or broken template, an invalid overlay). The runtime calls it inside its job to decide a
+   * The agent's effective config now: its row (and a spawned agent's spawner) read fresh, then the resolver. Undefined
+   * when it can't be resolved (gone, an invalid config, no credential). The runtime calls it inside its job to decide a
    * restart.
    */
-  currentEffective(agentId: string): Promise<ConfigSnapshot | undefined>;
+  currentEffective(agentId: string): Promise<Effective | undefined>;
 }
 
 export function dbConfigChangeAgents(
@@ -75,16 +58,6 @@ export function dbConfigChangeAgents(
   resolver: Pick<ConfigResolver, "effective">,
 ): ConfigChangeAgents {
   return {
-    liveOfTemplate: (template) =>
-      agentRecords(db)
-        .where(
-          and(
-            eq(schema.agents.template, template),
-            isNull(schema.agents.archivedAt),
-            isNull(schema.agents.terminatedAt),
-          ),
-        )
-        .orderBy(asc(schema.principals.handle)),
     liveChildren: async (spawnerId) =>
       (
         await db
@@ -106,9 +79,12 @@ export function dbConfigChangeAgents(
     currentEffective: async (agentId) => {
       const [row] = await agentRecords(db).where(eq(schema.agents.id, agentId));
       if (!row) return undefined;
+      const [spawner] =
+        row.kind === "ephemeral"
+          ? await agentRecords(db).where(eq(schema.agents.id, row.reportsTo))
+          : [];
       try {
-        const { doc, library } = await resolver.effective(row);
-        return { doc, library };
+        return await resolver.effective(row, spawner);
       } catch (err) {
         if (err instanceof AgentStartError) return undefined;
         throw err;
@@ -118,11 +94,10 @@ export function dbConfigChangeAgents(
 }
 
 /**
- * I2 §7.2: the one path for template changes and overlay saves. For one agent: the change lines (`describeChanges`,
+ * Spec §8.3: the one path for config saves and Library changes. For one agent: the change lines (`describeChanges`,
  * secret-safe) go into a `config_changed` event and the passive notice, `nextImage` is refreshed, a running process is
- * asked to restart when what it started with differs, and a spawner whose secrets or deny rules changed restarts its
- * live children. Everything on a runtime's queue is scheduled, never awaited by `overlaySaved`; `templateChanged` runs
- * off the scan path and awaits it.
+ * asked to restart when idle if what it started with differs, and a spawner whose secrets or deny rules changed
+ * restarts its live children. Everything on a runtime's queue is scheduled, never awaited by `configSaved`.
  */
 export class ConfigChanges {
   constructor(
@@ -148,68 +123,25 @@ export class ConfigChanges {
     },
   ) {}
 
-  private async snapshot(doc: ConfigDoc): Promise<ConfigSnapshot> {
-    return { doc, library: await this.d.resolver.libraryOf(doc) };
-  }
-
   /**
-   * A template's last valid parse moved (spec §7.1). Every agent of that template that is neither archived nor
-   * terminated, persistent and spawned, gets `apply(merge(before, overlay), merge(after, overlay))`. With no `before`
-   * there is no event or notice, but running agents still get the restart check.
+   * An agent's config was saved through the factory (the caller wrote the files): `before` and `after` are its effective
+   * configs (`before` null when the old files didn't resolve: there is no event or notice, only the restart check).
+   * Returns once the event is written or queued; the notice and the restart are scheduled, never awaited.
+   * `restartChecked` says a process was running, so a restart check was scheduled: it restarts only when its `started`
+   * differs, decided later in the runtime's job. An archived agent gets the event alone: its next start reads
+   * everything fresh.
    */
-  async templateChanged(e: TemplateChange): Promise<void> {
-    // The template's own views (its issues, "Used by") refresh on every change, even one no agent sees.
-    this.d.bus.publishAll({ type: "config_changed", template: e.name });
-    // Nothing that reaches an agent moved (only keys like `description` or `projects`): no agent can differ.
-    if (
-      e.before &&
-      !describeChanges(await this.snapshot(e.before), await this.snapshot(e.after)).length
-    )
-      return;
-    const rows = await this.d.agents.liveOfTemplate(e.name);
-    const by = templateBy(e);
-    const done: Promise<void>[] = [];
-    for (const agent of rows) {
-      const overlay = overlayOf(agent);
-      // An invalid overlay fails its next start closed (spec §6.1): there is no effective config to diff or run.
-      if (!overlay) {
-        this.d.runtimes.setNextImage(agent.id, undefined);
-        continue;
-      }
-      try {
-        const r = await this.apply(
-          agent,
-          by,
-          e.before ? await this.snapshot(mergeConfig(e.before, overlay)) : null,
-          await this.snapshot(mergeConfig(e.after, overlay)),
-          e.actor ?? null,
-        );
-        done.push(r.done);
-      } catch (err) {
-        this.d.log.error({ err, agent: agent.handle }, "applying a template change failed");
-      }
-    }
-    await Promise.all(done);
-  }
-
-  /**
-   * An agent's overlay was saved (the caller committed it): `before` and `after` are the merged docs. Returns once the
-   * event is written or queued; the notice and the restart are scheduled, never awaited (spec §7.2). `restartChecked`
-   * says a process was running, so a restart check was scheduled: it restarts only when its `started` differs, decided
-   * later in the runtime's job. A caller (A14's PUT) must not present it as "restarting". An archived agent gets the
-   * event alone: its next start reads everything fresh.
-   */
-  async overlaySaved(
+  async configSaved(
     agent: AgentRecord,
     actor: Actor,
-    before: ConfigDoc,
-    after: ConfigDoc,
+    before: Effective | null,
+    after: Effective,
   ): Promise<{ changes: string[]; restartChecked: boolean }> {
     const { changes, restartChecked } = await this.apply(
       agent,
       actorMention(actor),
-      await this.snapshot(before),
-      await this.snapshot(after),
+      before,
+      after,
       actor,
     );
     return { changes, restartChecked };
@@ -221,7 +153,7 @@ export class ConfigChanges {
    */
   async captureLibrary(skills: string[]): Promise<Library> {
     return this.d.resolver.libraryOf({
-      template: { skills },
+      yaml: { skills },
       settings: {},
       mcp: { mcpServers: {} },
     });
@@ -277,7 +209,7 @@ export class ConfigChanges {
     agent: AgentRecord,
     by: string,
     before: ConfigSnapshot | null,
-    after: ConfigSnapshot,
+    after: Effective,
     /** Who made the change; null for a file change or a Library change. */
     actor: Actor | null,
   ): Promise<Applied> {
@@ -314,10 +246,8 @@ export class ConfigChanges {
       work.push(
         runtimes.recordReportNotice(agent.reportsTo, agent.id, actorMention(actor), changes),
       );
-    if (agent.runtime === "docker") {
-      const config = configOf(after.doc, agent.runtime);
-      runtimes.setNextImage(agent.id, config ? runtimes.imageRef(config) : undefined);
-    }
+    if (after.config.runtime === "docker")
+      runtimes.setNextImage(agent.id, runtimes.imageRef(after.config));
     // Decided inside the runtime's job, against a fresh `started` and the config re-read there: `after` was computed
     // from rows read earlier, so a request built on it could cancel a restart a newer change needs (I2 §7.2).
     const restartChecked = Boolean(rt?.hasProcess());
@@ -353,11 +283,4 @@ export class ConfigChanges {
           );
     });
   }
-}
-
-/** A spawned agent's overlay is always empty (spec §6.1); undefined for an overlay that fails its schema. */
-function overlayOf(agent: AgentRecord): AgentOverlay | undefined {
-  if (agent.kind === "ephemeral") return {};
-  const parsed = agentOverlaySchema.safeParse(agent.config);
-  return parsed.success ? parsed.data : undefined;
 }

@@ -332,7 +332,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     neighborhood,
     loopGuard,
   });
-  // I2 §7.1: a template change is dispatched off the scan's path, on a per-template serial queue (never awaited there).
   const configChanges = new ConfigChanges({
     agents: dbConfigChangeAgents(deps.db, resolver),
     store,
@@ -342,7 +341,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     resolver,
     templates,
   });
-  templates.onChange((e) => configChanges.templateChanged(e));
   // S9: schedules (a `next_run_at` column and one in-process timer), started after boot reconciliation, stopped first.
   const clock = deps.clock ?? (() => new Date());
   const scheduleStore = new ScheduleStore();

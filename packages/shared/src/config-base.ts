@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ENV_NAME } from "./env-names.ts";
 
 /** Limits on config files (spec §5.1). Templates and agents share them. */
 export const CONFIG_LIMITS = {
@@ -8,24 +9,6 @@ export const CONFIG_LIMITS = {
   listItems: 200,
   mcpServers: 50,
 } as const;
-
-export const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
-
-/** Env names the factory sets itself: no config file can override them (spec §5.1). */
-export const FACTORY_ENV_NAMES: readonly string[] = [
-  "CLAUDE_CONFIG_DIR",
-  "CLAUDE_CODE_OAUTH_TOKEN",
-  "ANTHROPIC_API_KEY",
-  "GIT_AUTHOR_NAME",
-  "GIT_AUTHOR_EMAIL",
-  "GIT_COMMITTER_NAME",
-  "GIT_COMMITTER_EMAIL",
-  "DISABLE_AUTOUPDATER",
-  "DISABLE_UPDATES",
-];
-const FACTORY_ENV_PREFIX = "OPEN_FACTORY_";
-export const isFactoryEnvName = (name: string): boolean =>
-  FACTORY_ENV_NAMES.includes(name) || name.startsWith(FACTORY_ENV_PREFIX);
 
 /** Constant messages only: a message never carries a value (spec §7.2). Each is at most 40 characters. */
 export const CONFIG_MSG = {

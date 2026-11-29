@@ -22,6 +22,10 @@ export type AgentConfigFiles = Record<
   { content: string | null; hash: string | null }
 >;
 
+export type ParsedConfig =
+  | { yaml: AgentYaml; doc: ConfigDoc; persona: string | null }
+  | { issues: TemplateIssue[] };
+
 export const CONFIG_STALE =
   "This configuration changed since you opened it. Reload to see the change.";
 
@@ -100,13 +104,16 @@ export class AgentConfigStore {
     }
   }
 
-  /** The one parser of an agent's config: issues (never a throw) or the typed yaml, the document and the persona. */
-  async parsed(
-    ref: string,
-  ): Promise<
-    { yaml: AgentYaml; doc: ConfigDoc; persona: string | null } | { issues: TemplateIssue[] }
-  > {
-    const files = await this.read(ref);
+  /** `parse` over the files on disk. */
+  async parsed(ref: string): Promise<ParsedConfig> {
+    return this.parse(await this.read(ref));
+  }
+
+  /**
+   * The one parser of an agent's config (what is on disk, or what a save would write): issues (never a throw) or the
+   * typed yaml, the document and the persona.
+   */
+  parse(files: Record<AgentConfigFile, { content: string | null }>): ParsedConfig {
     const issues: TemplateIssue[] = [];
     const err = (
       file: TemplateIssue["file"],

@@ -1,4 +1,4 @@
-import { isFactoryEnvName } from "./config-base.ts";
+import { isFactoryEnvName } from "./env-names.ts";
 
 /**
  * Settings keys that are factory-owned or that run a command (spec §7.10). The start check refuses them in

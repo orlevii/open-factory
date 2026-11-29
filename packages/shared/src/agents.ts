@@ -1,13 +1,14 @@
 import { z } from "zod";
+import { AGENT_CONFIG_FILES } from "./agent-config.ts";
 import { avatarColorSchema } from "./avatar.ts";
-import { configDocSchema } from "./config.ts";
+import { CONFIG_LIMITS } from "./config-base.ts";
 import { sessionEventSchema } from "./events.ts";
 import { handleSchema } from "./handle.ts";
 import { MSG } from "./messages.ts";
 import { nameSchema } from "./names.ts";
 import { normaliseRef } from "./ref.ts";
 import { liveCronSchema } from "./schedules.ts";
-import { templateIssueSchema } from "./templates.ts";
+import { EFFORTS, templateIssueSchema } from "./templates.ts";
 
 export const MAX_BODY_BYTES = 64 * 1024;
 export const MAX_FOCUS_CHARS = 2000;
@@ -297,37 +298,62 @@ export const resetPersonaResponseSchema = z.object({
   backupDir: z.string().optional(),
 });
 
-/** `GET /api/agents/:ref/config` (I2 §12.1). `doc` and `merged` are null while the template is invalid or missing. */
+const configFileStateSchema = z.object({
+  content: z.string().nullable(),
+  hash: z.string().nullable(),
+});
+/** An agent's config files as read: content and hash, both null when the file is absent. */
+export const agentConfigFilesSchema = z.object({
+  "agent.yaml": configFileStateSchema,
+  "AGENTS.md": configFileStateSchema,
+  "settings.json": configFileStateSchema,
+  "mcp.json": configFileStateSchema,
+});
+
+/**
+ * `GET /api/agents/:ref/config` (spec §8.3, §13.3). `effective` is the resolved run settings with where each came from,
+ * null while the files have issues. `status`: "restarting" when a restart is pending, "next_start" when the running
+ * process started on a different effective config (a hand edit), else null.
+ */
 export const agentConfigResponseSchema = z.object({
-  overlay: z.record(z.string(), z.unknown()),
-  version: z.string(),
-  template: z.object({
-    name: z.string(),
-    doc: configDocSchema.nullable(),
-    valid: z.boolean(),
-  }),
-  merged: configDocSchema.nullable(),
+  files: agentConfigFilesSchema,
   issues: z.array(templateIssueSchema),
+  effective: z
+    .object({
+      values: z.object({
+        model: z.string().optional(),
+        effort: z.enum(EFFORTS).optional(),
+        image: z.string(),
+        warmWindowMinutes: z.number().int(),
+        credential: z.string(),
+        runtime: z.enum(["docker", "local"]),
+      }),
+      sources: z.record(
+        z.enum(["model", "effort", "image", "warmWindowMinutes", "credential"]),
+        z.enum(["agent", "factory"]),
+      ),
+    })
+    .nullable(),
+  status: z.enum(["restarting", "next_start"]).nullable(),
 });
 export type AgentConfigResponse = z.infer<typeof agentConfigResponseSchema>;
 
-/**
- * `PUT /api/agents/:ref/config`. `overlay` is checked by `agentOverlaySchema` in the service, so a bad one answers
- * with `issues` (paths and constant messages) instead of a generic body error.
- */
+/** `PUT /api/agents/:ref/config`: the changed files, each with the hash it was read at (null: it was absent). */
 export const putAgentConfigBodySchema = z.object({
-  overlay: z.record(z.string(), z.unknown()),
-  baseVersion: z.string().min(1).max(100),
+  changes: z.partialRecord(
+    z.enum(AGENT_CONFIG_FILES),
+    z.object({ content: z.string().max(CONFIG_LIMITS.bytes), baseHash: z.string().nullable() }),
+  ),
 });
 export type PutAgentConfigBody = z.infer<typeof putAgentConfigBodySchema>;
 
 /**
- * The saved config, plus the change lines and whether a restart check was scheduled. `restartChecked` is not "will
+ * The files as written, plus the change lines and whether a restart check was scheduled. `restartChecked` is not "will
  * restart": a running process restarts when idle only if what it started with differs.
  */
-export const putAgentConfigResponseSchema = agentConfigResponseSchema.extend({
+export const putAgentConfigResponseSchema = z.object({
+  files: agentConfigFilesSchema,
   changes: z.array(z.string()),
   restartChecked: z.boolean(),
-  checked: z.enum(["full", "schema"]),
 });
 export type PutAgentConfigResponse = z.infer<typeof putAgentConfigResponseSchema>;

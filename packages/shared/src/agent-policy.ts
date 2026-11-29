@@ -1,6 +1,7 @@
 import type { ConfigDoc } from "./config.ts";
-import { CONFIG_MSG, isFactoryEnvName } from "./config-base.ts";
+import { CONFIG_MSG } from "./config-base.ts";
 import { canonicalJson, yamlPart } from "./config-merge.ts";
+import { isRefusedEnv } from "./env-names.ts";
 import type { TemplateFile, TemplateIssue } from "./templates.ts";
 
 /**
@@ -63,48 +64,6 @@ const REMOVED: Record<string, string> = {
   "autoMode.hard_deny": "Restrictions can only be removed by a human.",
 };
 
-/**
- * Env names an agent can't set or reference (spec §6.2 rule 4), compared upper-cased. The factory-owned names
- * (`isFactoryEnvName`, which includes the `OPEN_FACTORY_` prefix) are checked beside these.
- */
-export const AGENT_REFUSED_ENV = {
-  names: [
-    // Traffic routing and TLS: these would man-in-the-middle the API traffic and its credential.
-    "HTTP_PROXY",
-    "HTTPS_PROXY",
-    "ALL_PROXY",
-    "NO_PROXY",
-    "NODE_EXTRA_CA_CERTS",
-    "NODE_TLS_REJECT_UNAUTHORIZED",
-    "SSL_CERT_FILE",
-    "SSL_CERT_DIR",
-    // Loaders: these would run code or swap binaries before the agent's harness.
-    "NODE_OPTIONS",
-    "LD_PRELOAD",
-    "LD_LIBRARY_PATH",
-    "BASH_ENV",
-    "PATH",
-  ],
-  // Claude Code and the credential path (`ANTHROPIC_BASE_URL` would send the credential to any host), and the factory's own.
-  prefixes: ["ANTHROPIC_", "CLAUDE_CODE_", "OPEN_FACTORY_"],
-  suffixes: ["_HELPER"],
-} as const satisfies {
-  names: readonly string[];
-  prefixes: readonly string[];
-  suffixes: readonly string[];
-};
-
-/** Whether an agent may not set or reference this env name (case-insensitive). */
-export function isRefusedEnv(name: string): boolean {
-  const n = name.toUpperCase();
-  return (
-    isFactoryEnvName(n) ||
-    (AGENT_REFUSED_ENV.names as readonly string[]).includes(n) ||
-    AGENT_REFUSED_ENV.prefixes.some((p) => n.startsWith(p)) ||
-    AGENT_REFUSED_ENV.suffixes.some((s) => n.endsWith(s))
-  );
-}
-
 // A nested default (`${X:-${PATH}}`) is cut at the first `}` on purpose: Claude Code's expander doesn't expand nested defaults either.
 const REFERENCE = /\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-[^}]*)?\}/g;
 
@@ -128,13 +87,11 @@ const LOCAL_RUNTIME = "local";
 /** The one local-runtime predicate (rule 7) every write service calls for an agent actor. */
 export function touchesLocalRuntime(i: {
   templateRuntime?: string;
-  templateHasLocalAgents?: boolean;
   agentRuntime?: string;
   canSpawnRuntimes?: string[];
 }): boolean {
   return (
     i.templateRuntime === LOCAL_RUNTIME ||
-    i.templateHasLocalAgents === true ||
     i.agentRuntime === LOCAL_RUNTIME ||
     (i.canSpawnRuntimes?.includes(LOCAL_RUNTIME) ?? false)
   );

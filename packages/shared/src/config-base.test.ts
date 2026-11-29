@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { CONFIG_LIMITS, CONFIG_MSG, envMapSchema, isFactoryEnvName } from "./config-base.ts";
+import { CONFIG_LIMITS, CONFIG_MSG, envMapSchema } from "./config-base.ts";
+import { isFactoryEnvName } from "./env-names.ts";
 import { MODEL_MSG } from "./models.ts";
 
 describe("config-base", () => {

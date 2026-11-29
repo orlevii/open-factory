@@ -1,241 +1,250 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@open-factory/db";
-import { createFakeClaude } from "@open-factory/harness/testing";
-import { type Actor, LOCAL_RUNTIME_REFUSAL } from "@open-factory/shared";
-import { eq, sql } from "drizzle-orm";
-import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import type { Actor } from "@open-factory/shared";
+import { eq } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { ApiError } from "../errors.ts";
-import { agentRecords } from "../principals/principal-store.ts";
-import { makeTestApp } from "../test/helpers.ts";
-import { seedTestUser, testRef } from "../test/principals.ts";
-import type { ConfigService } from "./config-service.ts";
-import { OrgRefusedError } from "./errors.ts";
+import type { AgentRecord } from "../principals/principal-store.ts";
+import { createTestDb } from "../test/helpers.ts";
+import { seedTestPrincipal, seedTestUser } from "../test/principals.ts";
+import { KeyedMutex } from "../workspace/lock.ts";
+import { agentConfigDir } from "../workspace/paths.ts";
+import { ConfigChanges, dbConfigChangeAgents } from "./config-changes.ts";
+import { ConfigResolver, type Effective } from "./config-resolver.ts";
+import { ConfigService } from "./config-service.ts";
+import { AgentConfigStore, CONFIG_STALE } from "./config-store.ts";
+import { EventStore } from "./event-store.ts";
+import { PolicyInputs } from "./policy-inputs.ts";
 
-let t: Awaited<ReturnType<typeof makeTestApp>>;
-let cfg: ConfigService;
+let t: Awaited<ReturnType<typeof createTestDb>>;
 let home: string;
+let store: AgentConfigStore;
+let resolver: ConfigResolver;
+let cfg: ConfigService;
+let ref: string;
+let agentId: string;
 const human: Actor = { kind: "human", ref: "k7x2m9qd", handle: "or" };
-let hr: Actor;
 
-function writeTemplate(name: string, runtime: "docker" | "local") {
-  const d = path.join(home, "templates", name);
-  mkdirSync(d, { recursive: true });
-  writeFileSync(
-    path.join(d, "template.yaml"),
-    `name: ${name}\ndisplay_name: ${name}\nruntime: ${runtime}\n`,
-  );
-  writeFileSync(path.join(d, "AGENTS.md"), `# ${name}\n`);
-  writeFileSync(path.join(d, "settings.json"), JSON.stringify({}));
-}
-const body = (handle: string, template = "dev") => ({
-  template,
-  handle,
-  displayName: handle,
-  description: "",
-  reportsTo: "or",
-  credential: "work",
-});
-const rowOf = async (handle: string) => {
-  const [r] = await agentRecords(t.db).where(eq(schema.principals.handle, handle));
-  if (!r) throw new Error(`no agent ${handle}`);
-  return r;
+/** A loaded runtime the test controls: whether a process runs, a pending restart, what it started with. */
+type FakeRt = { proc: boolean; pending: boolean; started?: Effective };
+const loaded = new Map<string, FakeRt>();
+const requestRestart = vi.fn(async () => {});
+
+const library = {
+  resolveSkill: async () => ({ ok: false as const, reason: "not_added" as const }),
 };
-const versionOf = async (handle: string) => (await cfg.getConfig(await t.refOf(handle))).version;
-const events = (agentId: string) =>
+
+const YAML = "runtime: docker\ncredential: work\n";
+const configFile = (f: string) => path.join(agentConfigDir(home, ref), f);
+const events = () =>
   t.sql<{ payload: { by: string; changes: string[] } }[]>`
-    select payload from session_events where agent_id = ${agentId} and type = 'config_changed'`;
-
-beforeAll(async () => {
-  t = await makeTestApp({
-    env: { FACTORY_CLAUDE_BIN: createFakeClaude({ scenario: "reply" }).bin },
-  });
-  await seedTestUser(t.db, "or");
-  home = t.factoryHome;
-  cfg = t.app.configs;
-  const credId = randomUUID();
-  await t.db.insert(schema.credentials).values({
-    id: credId,
-    name: "work",
-    kind: "oauth_token",
-    valueEnc: t.app.vault.seal("tok", `credentials:${credId}`),
-  });
-  writeTemplate("dev", "docker");
-  writeTemplate("localtpl", "local");
-  const svc = t.app.agents;
-  await svc.create(body("hr-bot"), human);
-  await svc.create(body("dev"), human);
-  await svc.create(body("loc", "localtpl"), human);
-  const hrRow = await rowOf("hr-bot");
-  hr = { kind: "agent", id: hrRow.id, ref: testRef(hrRow.id), handle: "hr-bot" };
-});
-afterAll(() => t.close());
-
+    select payload from session_events where agent_id = ${agentId} and type = 'config_changed' order by seq`;
+const rowOf = async (): Promise<AgentRecord> => {
+  const [r] = await t.db
+    .select()
+    .from(schema.agents)
+    .innerJoin(schema.principals, eq(schema.principals.id, schema.agents.id))
+    .where(eq(schema.agents.id, agentId));
+  if (!r) throw new Error("no agent");
+  return { ...r.agents, handle: r.principals.handle, ref: r.principals.ref };
+};
 /** The ApiError a call rejects with. */
 const refusal = async (p: Promise<unknown>): Promise<ApiError> => {
   const err = await p.then(
     () => undefined,
     (e: unknown) => e,
   );
-  if (!(err instanceof ApiError)) throw new Error("expected an ApiError");
+  if (!(err instanceof ApiError)) throw new Error(`expected an ApiError, got ${String(err)}`);
   return err;
 };
 
-test("a stale baseVersion is refused to an agent as an org refusal and to a human as 409 config_changed", async () => {
-  await expect(cfg.saveOverlay(await t.refOf("dev"), {}, "stale", hr)).rejects.toThrow(
-    new OrgRefusedError("@dev's configuration changed since you read it; call get_agent again."),
+beforeAll(async () => {
+  t = await createTestDb();
+  const or = await seedTestUser(t.db, "or");
+  const credId = randomUUID();
+  await t.db
+    .insert(schema.credentials)
+    .values({ id: credId, name: "work", kind: "oauth_token", valueEnc: Buffer.from("x") });
+  agentId = randomUUID();
+  ref = (await seedTestPrincipal(t.db, "agent", "dev", agentId)).ref;
+  await t.db.insert(schema.agents).values({ id: agentId, displayName: "Dev", reportsTo: or.id });
+
+  home = mkdtempSync(path.join(tmpdir(), "cfg-svc-"));
+  const lock = new KeyedMutex();
+  store = new AgentConfigStore({ factoryHome: home, lock });
+  resolver = new ConfigResolver({
+    configs: store,
+    library,
+    runDefaults: () => ({ image: "img:1", warmWindowMinutes: 70 }),
+  });
+  const eventStore = new EventStore(t.db);
+  const runtimes = {
+    get: async (id: string) => {
+      const rt = loaded.get(id);
+      if (!rt) return undefined;
+      return {
+        hasProcess: () => rt.proc,
+        live: () => ({ restartPending: rt.pending }),
+        appendConfigChanged: async (by: string, changes: string[]) => {
+          await eventStore.append(id, null, { type: "config_changed", by, changes });
+        },
+      };
+    },
+    startedOf: (id: string) => loaded.get(id)?.started,
+    recordConfigNotice: async () => {},
+    recordReportNotice: async () => {},
+    requestRestart,
+    setNextImage: () => {},
+    imageRef: () => "img:1",
+  };
+  const configChanges = new ConfigChanges({
+    agents: dbConfigChangeAgents(t.db, resolver),
+    store: eventStore,
+    // biome-ignore lint/suspicious/noExplicitAny: a fake of the runtime surface ConfigChanges uses
+    runtimes: runtimes as any,
+    bus: { publishAll: () => {} },
+    log: { error: () => {} },
+    resolver,
+    templates: { scan: async () => {} },
+  });
+  cfg = new ConfigService({
+    db: t.db,
+    store,
+    resolver,
+    lock,
+    policy: new PolicyInputs({ db: t.db }),
+    // biome-ignore lint/suspicious/noExplicitAny: the same fake
+    runtimes: runtimes as any,
+    configChanges,
+  });
+  await store.create(ref, { "agent.yaml": YAML, "AGENTS.md": "You review UI.\n" });
+});
+afterAll(async () => {
+  await t.close();
+  rmSync(home, { recursive: true, force: true });
+});
+beforeEach(async () => {
+  loaded.clear();
+  requestRestart.mockClear();
+  writeFileSync(configFile("agent.yaml"), YAML);
+});
+
+const hashOf = async (f: "agent.yaml" | "AGENTS.md") => (await store.read(ref))[f].hash;
+
+test("a save with a stale hash is a 409 with the exact copy, and nothing is written", async () => {
+  const err = await refusal(
+    cfg.save(ref, { "agent.yaml": { content: `${YAML}model: opus\n`, baseHash: "stale" } }, human),
   );
-  const err = await refusal(cfg.saveOverlay(await t.refOf("dev"), {}, "stale", human));
-  expect(err).toMatchObject({
-    status: 409,
-    code: "config_changed",
-    message: "Changed since you opened it.",
-  });
+  expect(err).toMatchObject({ status: 409, code: "config_stale" });
+  expect(err.message).toBe(
+    "This configuration changed since you opened it. Reload to see the change.",
+  );
+  expect(err.message).toBe(CONFIG_STALE);
+  expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
 });
 
-test("an agent can't remove an overlay deny rule, and nothing is written", async () => {
-  const stored = { settings: { permissions: { deny: ["Bash(rm:*)"] } } };
-  await t.db
-    .update(schema.agents)
-    .set({ config: stored })
-    .where(eq(schema.agents.id, sql`(select id from principals where handle = ${"dev"})`));
-  const version = await versionOf("dev");
-  const err = await refusal(cfg.saveOverlay(await t.refOf("dev"), {}, version, hr));
-  expect(err).toMatchObject({ status: 400, code: "invalid_config" });
-  expect(JSON.stringify(err.extra)).toContain("Deny rules can only be removed by a human.");
-  expect((await rowOf("dev")).config).toEqual(stored);
-  await t.db
-    .update(schema.agents)
-    .set({ config: {} })
-    .where(eq(schema.agents.id, sql`(select id from principals where handle = ${"dev"})`));
-});
-
-test("a spawned target is refused: Spawned agents can't be edited", async () => {
-  await t.db
-    .update(schema.agents)
-    .set({
-      kind: "ephemeral",
-      reportsTo: (await rowOf("dev")).id,
-    })
-    .where(eq(schema.agents.id, sql`(select id from principals where handle = ${"loc"})`));
-  try {
-    await expect(cfg.saveOverlay(await t.refOf("loc"), {}, "x", human)).rejects.toMatchObject({
-      status: 409,
-      code: "ephemeral_agent",
-      message: "Spawned agents can't be edited; terminate it instead.",
-    });
-  } finally {
-    await t.db
-      .update(schema.agents)
-      .set({ kind: "persistent", reportsTo: "u-or" })
-      .where(eq(schema.agents.id, sql`(select id from principals where handle = ${"loc"})`));
-  }
-});
-
-test("an agent can't save the overlay of a local agent; a human can", async () => {
-  await expect(
-    cfg.saveOverlay(await t.refOf("loc"), {}, await versionOf("loc"), hr),
-  ).rejects.toThrow(new OrgRefusedError(LOCAL_RUNTIME_REFUSAL));
-  await expect(
-    cfg.saveOverlay(await t.refOf("loc"), {}, await versionOf("loc"), human),
-  ).resolves.toMatchObject({
-    checked: "full",
-  });
-});
-
-test("an agent can't give an overlay a can_spawn that names a local template", async () => {
-  const overlay = { template: { can_spawn: ["localtpl"] } };
-  await expect(
-    cfg.saveOverlay(await t.refOf("dev"), overlay, await versionOf("dev"), hr),
-  ).rejects.toThrow(new OrgRefusedError(LOCAL_RUNTIME_REFUSAL));
-});
-
-test("a valid agent save writes the overlay and a config_changed event by the agent", async () => {
-  const overlay = { template: { model: "opus" } };
-  const out = await cfg.saveOverlay(await t.refOf("dev"), overlay, await versionOf("dev"), hr);
-  expect(out).toMatchObject({ overlay, checked: "full" });
-  const dev = await rowOf("dev");
-  expect(dev.config).toEqual(overlay);
-  await vi.waitFor(async () =>
-    expect((await events(dev.id)).map((e) => e.payload.by)).toContain(
-      `<@${(hr as { ref: string }).ref}>`,
+test("an invalid save is a 400 config_invalid with issues, and nothing is written", async () => {
+  const err = await refusal(
+    cfg.save(
+      ref,
+      {
+        "agent.yaml": {
+          content: `${YAML}env:\n  CLAUDE_CONFIG_DIR: /x\n`,
+          baseHash: await hashOf("agent.yaml"),
+        },
+      },
+      human,
     ),
   );
+  expect(err).toMatchObject({ status: 400, code: "config_invalid" });
+  expect(JSON.stringify(err.extra)).toContain("CLAUDE_CONFIG_DIR is set by the factory.");
+  expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
 });
 
-test("a human save attributes the event to the human", async () => {
-  const dev = await rowOf("dev");
-  await cfg.saveOverlay(await t.refOf("dev"), {}, await versionOf("dev"), human);
-  await vi.waitFor(async () =>
-    expect((await events(dev.id)).map((e) => e.payload.by)).toContain(`<@${human.ref}>`),
+test("a human changing the runtime is refused: Runtime is fixed at creation.", async () => {
+  const err = await refusal(
+    cfg.save(
+      ref,
+      {
+        "agent.yaml": {
+          content: "runtime: local\ncredential: work\n",
+          baseHash: await hashOf("agent.yaml"),
+        },
+      },
+      human,
+    ),
   );
+  expect(JSON.stringify(err.extra)).toContain("Runtime is fixed at creation.");
 });
 
-test("a save whose version went stale under the lock is refused and writes nothing", async () => {
-  const plan = await cfg.planOverlay(
-    await t.refOf("dev"),
-    { template: { model: "sonnet" } },
-    await versionOf("dev"),
+test("a valid human save writes the file and appends a config_changed event; no process, no restart", async () => {
+  const before = (await events()).length;
+  const r = await cfg.save(
+    ref,
+    { "agent.yaml": { content: `${YAML}model: opus\n`, baseHash: await hashOf("agent.yaml") } },
     human,
   );
-  await t.db
-    .update(schema.agents)
-    .set({ config: { template: { model: "haiku" } } })
-    .where(eq(schema.agents.id, sql`(select id from principals where handle = ${"dev"})`));
-  await expect(
-    t.db.transaction(async (tx) => plan.write(tx, await rowOf("dev"))),
-  ).rejects.toMatchObject({ status: 409, code: "config_changed" });
-  expect((await rowOf("dev")).config).toEqual({ template: { model: "haiku" } });
+  expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(`${YAML}model: opus\n`);
+  expect(r.files["agent.yaml"].content).toBe(`${YAML}model: opus\n`);
+  expect(r.changes).toEqual(["model: default → opus"]);
+  expect(r.restartChecked).toBe(false);
+  const evs = await events();
+  expect(evs).toHaveLength(before + 1);
+  expect(evs.at(-1)?.payload).toEqual({ by: "<@k7x2m9qd>", changes: ["model: default → opus"] });
+  expect(requestRestart).not.toHaveBeenCalled();
 });
 
-test("with an invalid template the agent policy still applies to an overlay; a human only gets the schema check", async () => {
-  const tdir = path.join(home, "templates", "dev");
-  const good = readFileSync(path.join(tdir, "template.yaml"), "utf8");
-  const stored = { settings: { permissions: { deny: ["Bash(rm:*)"] } } };
-  await t.db
-    .update(schema.agents)
-    .set({ config: stored })
-    .where(eq(schema.agents.id, sql`(select id from principals where handle = ${"dev"})`));
-  writeFileSync(path.join(tdir, "template.yaml"), "name: [unclosed\n");
-  try {
-    const version = await versionOf("dev");
-    const removed = await refusal(cfg.saveOverlay(await t.refOf("dev"), {}, version, hr));
-    expect(removed).toMatchObject({ status: 400, code: "invalid_config" });
-    expect(JSON.stringify(removed.extra)).toContain("Deny rules can only be removed by a human.");
-    expect((await rowOf("dev")).config).toEqual(stored);
-
-    const env = { ...stored, settings: { ...stored.settings, env: { HTTPS_PROXY: "http://x" } } };
-    const proxied = await refusal(cfg.saveOverlay(await t.refOf("dev"), env, version, hr));
-    expect(proxied).toMatchObject({ status: 400, code: "invalid_config" });
-    expect(JSON.stringify(proxied.extra)).toContain("HTTPS_PROXY");
-    expect((await rowOf("dev")).config).toEqual(stored);
-
-    await cfg.saveOverlay(await t.refOf("dev"), {}, version, human);
-    expect((await rowOf("dev")).config).toEqual({});
-  } finally {
-    writeFileSync(path.join(tdir, "template.yaml"), good);
-    await t.db
-      .update(schema.agents)
-      .set({ config: {} })
-      .where(eq(schema.agents.id, sql`(select id from principals where handle = ${"dev"})`));
-  }
+test("a save while a process runs requests a restart when idle; a persona change counts", async () => {
+  loaded.set(agentId, { proc: true, pending: false });
+  const r = await cfg.save(
+    ref,
+    { "AGENTS.md": { content: "You write code.\n", baseHash: await hashOf("AGENTS.md") } },
+    human,
+  );
+  expect(r).toMatchObject({ changes: ["persona changed"], restartChecked: true });
+  expect(requestRestart).toHaveBeenCalledTimes(1);
 });
 
-test("an agent's save that goes stale between planning and the row lock is an org refusal", async () => {
-  const plan = await cfg.planOverlay(await t.refOf("dev"), {}, await versionOf("dev"), hr);
-  await t.db
-    .update(schema.agents)
-    .set({ config: { template: { can_spawn: ["x"] } } })
-    .where(eq(schema.agents.id, sql`(select id from principals where handle = ${"dev"})`));
-  try {
-    await expect(
-      t.db.transaction(async (tx) => plan.write(tx, await rowOf("dev"))),
-    ).rejects.toBeInstanceOf(OrgRefusedError);
-  } finally {
-    await t.db
-      .update(schema.agents)
-      .set({ config: {} })
-      .where(eq(schema.agents.id, sql`(select id from principals where handle = ${"dev"})`));
-  }
+test("getConfig on a hand-broken agent.yaml returns its issues and effective null", async () => {
+  writeFileSync(configFile("agent.yaml"), "runtime: [docker\n");
+  const c = await cfg.getConfig(ref);
+  expect(c.effective).toBeNull();
+  expect(c.issues.length).toBeGreaterThan(0);
+  expect(c.issues[0]).toMatchObject({ severity: "error", file: "agent.yaml" });
+  expect(c.files["agent.yaml"].content).toBe("runtime: [docker\n");
+  expect(c.status).toBeNull();
+});
+
+test("getConfig resolves the run settings with their sources", async () => {
+  const c = await cfg.getConfig(ref);
+  expect(c.issues).toEqual([]);
+  expect(c.effective).toEqual({
+    values: { image: "img:1", warmWindowMinutes: 70, credential: "work", runtime: "docker" },
+    sources: {
+      model: "factory",
+      effort: "factory",
+      image: "factory",
+      warmWindowMinutes: "factory",
+      credential: "agent",
+    },
+  });
+});
+
+test("status: next_start after a direct file write while running; restarting while a restart is pending", async () => {
+  const started = await resolver.effective(await rowOf());
+  loaded.set(agentId, { proc: true, pending: false, started });
+  expect((await cfg.getConfig(ref)).status).toBeNull();
+  writeFileSync(configFile("agent.yaml"), `${YAML}model: haiku\n`);
+  expect((await cfg.getConfig(ref)).status).toBe("next_start");
+  loaded.set(agentId, { proc: true, pending: true, started });
+  expect((await cfg.getConfig(ref)).status).toBe("restarting");
+  loaded.set(agentId, { proc: false, pending: false, started });
+  expect((await cfg.getConfig(ref)).status).toBeNull();
+});
+
+test("an unknown ref is a 404", async () => {
+  expect(await refusal(cfg.getConfig("zzzzzzzz"))).toMatchObject({ status: 404 });
 });

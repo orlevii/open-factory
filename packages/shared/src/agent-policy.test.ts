@@ -2,11 +2,11 @@ import { describe, expect, test } from "vitest";
 import {
   type AgentPolicyInput,
   agentPolicyIssues,
-  isRefusedEnv,
   runtimeChangeIssue,
   touchesLocalRuntime,
 } from "./agent-policy.ts";
 import type { ConfigDoc } from "./config.ts";
+import { isRefusedEnv } from "./env-names.ts";
 import { RESERVED_SETTINGS_KEYS } from "./settings-keys.ts";
 
 const base: ConfigDoc = {
@@ -426,7 +426,6 @@ describe("rule 6: reserved settings keys", () => {
 describe("rule 7: no local runtime", () => {
   test.each([
     { templateRuntime: "local" as const },
-    { templateHasLocalAgents: true },
     { agentRuntime: "local" as const },
     { canSpawnRuntimes: ["docker", "local"] },
   ])("%j touches the local runtime", (input) => expect(touchesLocalRuntime(input)).toBe(true));
@@ -435,7 +434,6 @@ describe("rule 7: no local runtime", () => {
     expect(
       touchesLocalRuntime({
         templateRuntime: "docker",
-        templateHasLocalAgents: false,
         agentRuntime: "docker",
         canSpawnRuntimes: ["docker"],
       }),

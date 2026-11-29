@@ -127,7 +127,7 @@ export class TemplateIndex {
   private readonly db: Db;
   private readonly config: Config;
   private readonly library: Pick<LibraryIndex, "resolveSkill">;
-  private readonly policy: Pick<PolicyInputs, "templateRuntimes" | "templateHasLocalAgents">;
+  private readonly policy: Pick<PolicyInputs, "templateRuntimes">;
   private readonly log: Pick<FastifyBaseLogger, "error"> | undefined;
   private readonly listeners: TemplateChangeListener[] = [];
   /**
@@ -146,7 +146,7 @@ export class TemplateIndex {
     /** Skills are validated through the Library (spec §6.6). */
     library: Pick<LibraryIndex, "resolveSkill">;
     /** What the agent policy reads (spec §7.3a): other templates' runtimes, local agents. */
-    policy: Pick<PolicyInputs, "templateRuntimes" | "templateHasLocalAgents">;
+    policy: Pick<PolicyInputs, "templateRuntimes">;
     log?: Pick<FastifyBaseLogger, "error">;
   }) {
     this.db = d.db;
@@ -559,7 +559,6 @@ export class TemplateIndex {
     if (
       touchesLocalRuntime({
         templateRuntime: typeof runtime === "string" ? runtime : undefined,
-        templateHasLocalAgents: await this.policy.templateHasLocalAgents(name),
         canSpawnRuntimes: await this.policy.templateRuntimes(
           [...new Set(spawns(after))].filter((n) => !had.has(n)),
         ),

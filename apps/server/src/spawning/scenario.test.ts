@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   writeFileSync,
@@ -17,7 +18,7 @@ import { ev, FakeDriver, type FakeProcess } from "../agents/testing/fake-driver.
 import { callTool, mcpCall } from "../mcp/testing/mcp-client.ts";
 import { agentRefOf, agentRowOf, makeTestApp, runtimeOf } from "../test/helpers.ts";
 import { seedTestUser } from "../test/principals.ts";
-import { agentConfigDir } from "../workspace/paths.ts";
+import { agentConfigDir, agentWorkdir } from "../workspace/paths.ts";
 
 let t: Awaited<ReturnType<typeof makeTestApp>> | undefined;
 afterEach(async () => {
@@ -383,4 +384,131 @@ test("spawn grants kit and default secrets and lists the profile's kits: the chi
   expect(child.spec.env.KIT_TOKEN).toBe("kit-value");
   expect(ctoProc.spec.env.FIGMA_TOKEN).toBeUndefined();
   expect(ctoProc.spec.env.KIT_TOKEN).toBeUndefined();
+});
+
+// ---------- kits (T-4 PR 4 done-whens 3 and 4): the real KitIndex, resolver, spawn service and start ----------
+
+const writeKit = (home: string, name: string, yaml: string) => {
+  const d = path.join(home, "kits", name);
+  mkdirSync(d, { recursive: true });
+  writeFileSync(path.join(d, "kit.yaml"), yaml);
+};
+const seedSecret = async (h: NonNullable<typeof t>, key: string, value: string) => {
+  const id = randomUUID();
+  await h.db.insert(schema.secrets).values({
+    id,
+    key,
+    displayName: key,
+    valueEnc: h.app.vault.seal(value, `secrets:${id}`),
+  });
+};
+/** A CTO that may spawn `designer`, started by a human message; the test spawns through its MCP token. */
+const startCto = async (h: NonNullable<typeof t>, driver: FakeDriver, projects: string[]) => {
+  await h.app.profiles.scan();
+  const credentialId = randomUUID();
+  await h.db.insert(schema.credentials).values({
+    id: credentialId,
+    name: "cto-cred",
+    kind: "oauth_token",
+    valueEnc: h.app.vault.seal("test-token", `credentials:${credentialId}`),
+  });
+  await h.app.agents.create(
+    {
+      profile: "cto",
+      handle: "cto",
+      displayName: "CTO",
+      description: "",
+      reportsTo: "or",
+      credential: "cto-cred",
+      projects,
+      maySpawn: ["designer"],
+    },
+    { kind: "human", ref: "k7x2m9qd", handle: "or" },
+  );
+  const { cookie } = await h.signUpUser();
+  await h.app.inject({
+    method: "POST",
+    url: "/api/messages",
+    headers: { cookie },
+    payload: { to: [await agentRefOf(h.app, "cto")], body: "start" },
+  });
+  const cto = driver.startsOf("cto").at(-1);
+  if (!cto) throw new Error("cto not started");
+  return cto;
+};
+const spawnDesigner = async (h: NonNullable<typeof t>, driver: FakeDriver, cto: FakeProcess) => {
+  const r = await callTool(
+    `http://127.0.0.1:${h.app.agentListener.port}`,
+    cto.spec.env.OPEN_FACTORY_AGENT_TOKEN as string,
+    "spawn_agent",
+    { profile: "designer", suffix: "d1", description: "Designs", prompt: "Design it" },
+  );
+  expect(r.isError ?? false).toBe(false);
+  const out = JSON.parse(r.content[0]?.text ?? "null") as { handle: string; note?: string };
+  await (await runtimeOf(h.app, out.handle))?.settled();
+  const child = driver.startsOf(out.handle).at(-1);
+  if (!child) throw new Error("child not started");
+  return { out, child };
+};
+
+test("designer gets FIGMA_TOKEN: the kit design maps it, the CTO has none in its chain; a default kit secret reaches both", async () => {
+  const driver = new FakeDriver();
+  t = await makeTestApp({ harnessDriver: driver });
+  const h = t;
+  await seedTestUser(h.db, "or");
+  const FIGMA = "fake-figma-kit-value-d3w";
+  const EVERYONE = "fake-default-kit-value-e5r";
+  await seedSecret(h, "figma-bot-token", FIGMA);
+  await seedSecret(h, "everyone-key", EVERYONE);
+  writeKit(
+    h.factoryHome,
+    "default",
+    "description: Every agent.\nsecrets:\n  EVERYONE_TOKEN: everyone-key\n",
+  );
+  writeKit(
+    h.factoryHome,
+    "design",
+    "description: Design.\nsecrets:\n  FIGMA_TOKEN: figma-bot-token\n",
+  );
+  writeProfile(h.factoryHome, "cto");
+  // The profile carries the kit; FIGMA_TOKEN is the kit's, not the profile's own.
+  writeProfile(h.factoryHome, "designer", "kits: [design]\n");
+  const cto = await startCto(h, driver, []);
+  const { child } = await spawnDesigner(h, driver, cto);
+
+  expect(child.spec.env.FIGMA_TOKEN === FIGMA).toBe(true);
+  expect(cto.spec.env.FIGMA_TOKEN).toBeUndefined();
+  expect(child.spec.env.EVERYONE_TOKEN === EVERYONE).toBe(true);
+  expect(cto.spec.env.EVERYONE_TOKEN === EVERYONE).toBe(true);
+});
+
+test("kit projects stay with the spawner: kit design lists acme-web; the CTO holds acme-api only; the child gets acme-api, and the note names acme-web", async () => {
+  const driver = new FakeDriver();
+  t = await makeTestApp({ harnessDriver: driver });
+  const h = t;
+  await seedTestUser(h.db, "or");
+  // A kit may list only projects that exist.
+  for (const name of ["acme-web", "acme-api"])
+    await h.app.projects.create({
+      name,
+      hostPath: realpathSync(mkdtempSync(path.join(tmpdir(), `of-${name}-`))),
+    });
+  writeKit(h.factoryHome, "design", "description: Design.\nprojects: [acme-web]\n");
+  writeProfile(h.factoryHome, "cto");
+  writeProfile(h.factoryHome, "designer", "kits: [design]\n");
+  const cto = await startCto(h, driver, ["acme-api"]);
+  const { out, child } = await spawnDesigner(h, driver, cto);
+
+  expect(out.note).toBe("Not passed on, because you don't hold them: projects acme-web.");
+  const childRow = await agentRowOf(h.app, out.handle);
+  if (!childRow) throw new Error("no child row");
+  expect(child.spec.env.GIT_AUTHOR_NAME).toBe(out.handle);
+  // The child's workdir links the projects it was granted: the spawner's only.
+  expect(readdirSync(path.join(agentWorkdir(h.factoryHome, childRow.ref), "projects"))).toEqual([
+    "acme-api",
+  ]);
+  const ctoRow = await agentRowOf(h.app, "cto");
+  expect(
+    readdirSync(path.join(agentWorkdir(h.factoryHome, ctoRow?.ref ?? ""), "projects")),
+  ).toEqual(["acme-api"]);
 });

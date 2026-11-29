@@ -135,12 +135,21 @@ test("a stale identity version is a 409 with the stale copy, and the files are u
   expect((await rowOf("dev")).displayName).toBe("dev");
 });
 
-test("a turn ending between load and save doesn't make the identity stale", async () => {
+test("a turn ending mid-edit doesn't make the identity stale (activity, status and updated_at move)", async () => {
   const version = await versionOf("dev");
   const credId = (await h.sql<{ id: string }[]>`select id from credentials where name = 'work'`)[0]
     ?.id;
+  const updated = async () =>
+    (
+      await h.sql<
+        { at: string }[]
+      >`select updated_at::text as at from agents where id = ${(await rowOf("dev")).id}`
+    )[0]?.at;
+  const was = await updated();
   await h.sql`update agents set last_activity_at = now() + interval '1 minute', status = 'idle',
+    updated_at = now() + interval '1 minute',
     started_credential_id = ${credId ?? null} where id = ${(await rowOf("dev")).id}`;
+  expect(await updated()).not.toBe(was);
   const r = await configure("dev", { identity: { displayName: "Dev One", version } });
   expect(r.saved).toEqual({ identity: true, files: false });
   expect((await rowOf("dev")).displayName).toBe("Dev One");
@@ -283,7 +292,7 @@ test("an identity write that fails after the files are written: files saved, ide
 });
 
 let rowIdOf: Record<string, string> = {};
-test("a files+identity save asks the agent for exactly one restart, and each live report once", async () => {
+test("a files+identity save asks the agent's restart from both halves, file check last, and each live report once", async () => {
   running = true;
   rowIdOf = { boss: (await rowOf("boss")).id, rep: (await rowOf("rep")).id };
   const before = await yamlOf("boss");
@@ -294,9 +303,15 @@ test("a files+identity save asks the agent for exactly one restart, and each liv
     },
   });
   expect(r.saved).toEqual({ identity: true, files: true });
-  const ids = restartedIds();
-  expect(ids.filter((id) => id === rowIdOf.boss)).toHaveLength(1);
-  expect(ids.filter((id) => id === rowIdOf.rep)).toHaveLength(1);
+  // Both join one pending restart in the runtime (config-service.restart.db.test.ts): the identity's (no `current`),
+  // then the file check, which reads the config after both writes.
+  const calls = h.runtimes.requestRestart.mock.calls as unknown as [
+    string,
+    { current?: unknown }?,
+  ][];
+  const boss = calls.filter(([id]) => id === rowIdOf.boss);
+  expect(boss.map(([, o]) => typeof o?.current)).toEqual(["undefined", "function"]);
+  expect(calls.filter(([id]) => id === rowIdOf.rep)).toHaveLength(1);
 });
 
 test("a files+colour save still restarts the agent once, through the file's check", async () => {
@@ -309,6 +324,33 @@ test("a files+colour save still restarts the agent once, through the file's chec
     },
   });
   expect(restartedIds()).toEqual([(await rowOf("dev")).id]);
+});
+
+test("the after-save step failing once both writes committed: logged, and the save still answers 200 with both saved", async () => {
+  running = true;
+  const real = h.svc.planUpdate.bind(h.svc);
+  vi.spyOn(h.svc, "planUpdate").mockImplementationOnce(async (...args) => {
+    const plan = await real(...args);
+    return {
+      ...plan,
+      after: async () => {
+        throw new Error("bus down");
+      },
+    };
+  });
+  const before = await yamlOf("taken");
+  const r = await configure("taken", {
+    identity: { description: "Still saved.", version: await versionOf("taken") },
+    files: {
+      "agent.yaml": { content: `${before}effort: low\n`, baseHash: await yamlHash("taken") },
+    },
+  });
+  expect(r.saved).toEqual({ identity: true, files: true });
+  expect(r.failed).toBeUndefined();
+  expect(r.agent.description).toBe("Still saved.");
+  expect(await yamlOf("taken")).toContain("effort: low");
+  // The file's restart check still runs.
+  expect(restartedIds()).toEqual([(await rowOf("taken")).id]);
 });
 
 test("an identity write that fails with a field error still says the spec copy", async () => {

@@ -233,10 +233,10 @@ function FixLink({
 }) {
   // A spawned agent's configuration is fixed (the server drops these fixes for it, spec §8): never link to a page
   // that can only show it read-only.
-  if (spawned && (fix === "edit_agent" || fix === "config")) return null;
+  if (spawned && (fix === "credential" || fix === "config")) return null;
   const cls = FIX_LINK;
   // A missing credential: Configure, at the Run settings section (§13.3a).
-  if (fix === "edit_agent")
+  if (fix === "credential")
     return (
       <Link
         to="/agents/$ref/config"

@@ -1,7 +1,7 @@
 import { isStrictEnvDisplayName } from "@open-factory/shared";
 import { ApiError } from "../errors.ts";
 
-export type StartFix = "credentials" | "secrets" | "projects" | "edit_agent" | "runtime" | "config";
+export type StartFix = "credentials" | "secrets" | "projects" | "credential" | "runtime" | "config";
 
 export class AgentStartError extends Error {
   /** The message without its advice (what is wrong, not what to do): a spawned agent's variant ends differently. */
@@ -41,7 +41,7 @@ export function secretStartError(kind: "missing" | "undecryptable", env: string)
  * returned unchanged.
  */
 export function forSpawnedAgent(err: AgentStartError): AgentStartError {
-  if (err.fix !== "edit_agent" && err.fix !== "config") return err;
+  if (err.fix !== "credential" && err.fix !== "config") return err;
   return new AgentStartError(`${err.diagnosis} Terminate it and spawn a new one.`);
 }
 

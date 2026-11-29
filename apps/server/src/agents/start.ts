@@ -106,7 +106,7 @@ async function credentialNamed(db: Db, name: string) {
     const diagnosis = `Credential ${name} no longer exists.`;
     throw new AgentStartError(
       `${diagnosis} Configure the agent and choose a credential.`,
-      "edit_agent",
+      "credential",
       diagnosis,
     );
   }

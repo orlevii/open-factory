@@ -180,7 +180,7 @@ test("a prepareStart failure is an error event with its fix, errored, 503-style 
 
 test.each([
   [
-    "edit_agent",
+    "credential",
     "The credential no longer exists. Configure the agent and choose a credential.",
     "The credential no longer exists.",
   ],

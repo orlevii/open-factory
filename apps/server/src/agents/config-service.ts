@@ -379,7 +379,8 @@ export class ConfigService {
       const filePlan =
         files && Object.keys(files).length ? await this.checkFiles(row, files, actor) : undefined;
 
-      // With an identity write the agent's restart is requested once below, after it: the file's own check is deferred.
+      // With an identity write the file's restart check is deferred until after it (below): a restart begun here could
+      // start the agent again before the identity row is written.
       const saved = filePlan ? await this.writeFiles(filePlan, actor, Boolean(plan)) : undefined;
       if (!plan) return { saved, identitySaved: false, row };
       try {
@@ -402,10 +403,19 @@ export class ConfigService {
         identity: await this.identityOf(await this.rowByRef(ref)),
       };
     });
-    // After the lock: the refresh, peer events and restart requests go through the runtimes.
-    const after = done.identitySaved && done.plan ? await done.plan.after() : undefined;
-    // The deferred file check runs unless the identity write already asked this agent for a restart.
-    if (identity && done.saved?.restartChecked && !after?.restart.self)
+    // After the lock: the refresh, peer events and restart requests go through the runtimes. Both writes are
+    // committed, so a failure here is logged and the save still stands (like the identity-failure path).
+    let after: Awaited<ReturnType<UpdatePlan["after"]>> | undefined;
+    if (done.identitySaved && done.plan) {
+      try {
+        after = await done.plan.after();
+      } catch (err) {
+        this.d.log.error({ err, agent: done.row.handle }, "configure: after the save failed");
+      }
+    }
+    // The deferred file check always runs after the identity's: it joins the same pending restart (one restart) and
+    // gives it the file lines, read against both committed writes.
+    if (identity && done.saved?.restartChecked)
       await this.d.configChanges.checkRestart(done.row, actor);
     const filesRestart = Boolean(done.saved?.changes.length || done.saved?.restartChecked);
     return {

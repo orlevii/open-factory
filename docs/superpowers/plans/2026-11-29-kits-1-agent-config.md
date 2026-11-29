@@ -478,5 +478,7 @@ Apply composition-patterns: replace the `mode: "template" | "agent"` prop and it
   - **Reset step:** drop the database and delete `FACTORY_HOME/agents`.
   - Breaking changes: the overlay, Reset persona, `can_spawn`, PATCH credential/projects/runtime, `update_agent.config` are gone.
   - Verification totals from Task 25.
+  - **Its own section, "Restart durability (Task 15b)"** (CTO): the spike's finding (a resumed session doesn't continue a cut-off turn without input), the gap it fixes (a Restart now mid-turn silently dropped work), the fix (open-turn record on every stop path, the fixed cut-off notice, the monitors-stopped line, SIGTERM first with descendants reaped), its tests, and a link to `docs/superpowers/reports/2026-11-29-claude-code-mid-turn-durability.md`. Note that it fixes shared runtime plumbing and lives in this PR by the CTO's call.
+  - Under open questions: runtime is fixed at creation for everyone, per the approved spec; whether humans should keep changing it is pending Or (a small follow-up if so). Also the smoke mutation check run by hand (Task 23).
   - Ends with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
 - [ ] **Step 2:** Report the path and the head SHA. Don't open the PR.

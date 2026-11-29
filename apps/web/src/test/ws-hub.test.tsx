@@ -186,25 +186,31 @@ test("admin frames invalidate their keys", async () => {
   expect(keys()).toEqual(expect.arrayContaining(["factory-settings", "users", "invites"]));
 });
 
-test("config_changed invalidates the agent's and the template's configuration, and that template's agent pages", async () => {
+test("config_changed invalidates only that agent's configuration", async () => {
   const { qc } = await mounted();
-  const agentCfg = (template: string) => ({ template: { name: template } });
-  qc.setQueryData(["agent-config", refFor("ana")], agentCfg("dev"));
-  qc.setQueryData(["agent-config", refFor("bo")], agentCfg("ops"));
-  qc.setQueryData(["agent-config", refFor("cy")], agentCfg("dev"));
-  qc.setQueryData(["profile-config", "dev"], {});
-  qc.setQueryData(["profile-config", "ops"], {});
+  qc.setQueryData(["agent-config", refFor("ana")], {});
+  qc.setQueryData(["agent-config", refFor("bo")], {});
   const stale = (key: string[]) => qc.getQueryState(key)?.isInvalidated;
   act(() => h.opts?.onMessage?.({ type: "config_changed", agent: refFor("bo") }));
   expect(stale(["agent-config", refFor("bo")])).toBe(true);
   expect(stale(["agent-config", refFor("ana")])).toBe(false);
-  expect(stale(["profile-config", "ops"])).toBe(false);
-  act(() => h.opts?.onMessage?.({ type: "config_changed", template: "dev" }));
-  expect(stale(["profile-config", "dev"])).toBe(true);
-  // The agents on template dev (a template turning broken sends no per-agent frame); not ops's.
-  expect(stale(["agent-config", refFor("ana")])).toBe(true);
-  expect(stale(["agent-config", refFor("cy")])).toBe(true);
-  expect(stale(["profile-config", "ops"])).toBe(false);
+});
+
+test("an agent's profile_created refetches the Profiles list, not the agents, and names no principal", async () => {
+  const { qc, spy } = await mounted();
+  qc.setQueryData(["profiles"], { dir: "/d", profiles: [] });
+  act(() =>
+    h.opts?.onMessage?.({
+      type: "org_action",
+      action: "profile_created",
+      by: refFor("hr"),
+      subject: "designer",
+    }),
+  );
+  expect(qc.getQueryState(["profiles"])?.isInvalidated).toBe(true);
+  const keys = spy.mock.calls.map(([f]) => f?.queryKey);
+  expect(keys).not.toContainEqual(["agents"]);
+  expect(keys).not.toContainEqual(["agent", "designer"]);
 });
 
 test("a config_changed frame alone refreshes the Skills lists once, 250 ms after the first", async () => {
@@ -213,7 +219,7 @@ test("a config_changed frame alone refreshes the Skills lists once, 250 ms after
   resetLibraryChanged(); // an earlier test's real-timer window must not swallow this one
   vi.useFakeTimers();
   try {
-    act(() => h.opts?.onMessage?.({ type: "config_changed", template: "dev" }));
+    act(() => h.opts?.onMessage?.({ type: "config_changed", agent: refFor("ana") }));
     act(() => h.opts?.onMessage?.({ type: "config_changed", agent: refFor("bo") }));
     vi.advanceTimersByTime(249);
     expect(library()).toBe(0);

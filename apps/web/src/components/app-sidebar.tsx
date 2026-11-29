@@ -8,8 +8,8 @@ import {
   ChartColumn,
   ChevronDown,
   ChevronsUpDown,
+  IdCard,
   Inbox,
-  LayoutTemplate,
   ListTodo,
   LogOut,
   Monitor,
@@ -82,7 +82,7 @@ const themes = [
 const nav = [
   { to: "/inbox", label: "Inbox", icon: Inbox },
   { to: "/tasks", label: "Tasks", icon: ListTodo },
-  { to: "/profiles", label: "Templates", icon: LayoutTemplate },
+  { to: "/profiles", label: "Profiles", icon: IdCard },
   { to: "/skills", label: "Skills", icon: Blocks },
   { to: "/schedules", label: "Schedules", icon: CalendarClock },
   { to: "/usage", label: "Usage", icon: ChartColumn },

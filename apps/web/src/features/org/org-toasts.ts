@@ -10,7 +10,7 @@ const VERB = {
   agent_created: "created",
   agent_archived: "archived",
   agent_unarchived: "unarchived",
-  template_created: "created",
+  profile_created: "created",
 } as const;
 
 type Pending = { frame: OrgActionFrame; count: number; timer: ReturnType<typeof setTimeout> };
@@ -30,26 +30,26 @@ export function createOrgToasts(d: {
   const pending = new Map<string, Pending>();
 
   function show({ frame, count }: Pending) {
-    const template = frame.action === "template_created";
+    const profile = frame.action === "profile_created";
     const verb = VERB[frame.action];
     const byHandle = d.handleOf(frame.by);
     const by = byHandle ? `@${byHandle}` : "An agent";
     if (count === 1) {
       d.notify({
-        text: template
-          ? `${by} ${verb} template ${frame.subject}`
+        text: profile
+          ? `${by} ${verb} profile ${frame.subject}`
           : `${by} ${verb} ${subjectName(d.handleOf(frame.subject))}`,
         action: {
           label: "Open",
           run: () =>
-            d.navigate(template ? `/templates/${frame.subject}` : `/agents/${frame.subject}/chat`),
+            d.navigate(profile ? `/profiles/${frame.subject}` : `/agents/${frame.subject}/chat`),
         },
       });
       return;
     }
     d.notify({
-      text: `${by} ${verb} ${count} ${template ? "templates" : "agents"}`,
-      action: { label: "Open", run: () => d.navigate(template ? "/templates" : "/agents") },
+      text: `${by} ${verb} ${count} ${profile ? "profiles" : "agents"}`,
+      action: { label: "Open", run: () => d.navigate(profile ? "/profiles" : "/agents") },
     });
   }
 

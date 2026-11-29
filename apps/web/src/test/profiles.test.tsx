@@ -4,12 +4,13 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { CodeTextarea } from "@/components/code-editor/code-textarea";
 import { clearDraft } from "@/features/sheets/drafts";
 import { closeSheet, getSheetState } from "@/features/sheets/sheet-store";
-import { CodeTextarea } from "@/components/code-editor/code-textarea";
 import { factorySettings } from "@/test/agent-screens-fixtures";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { json, mockApi } from "@/test/mock-api";
+import { refFor } from "@/test/refs";
 import { alice, renderApp } from "@/test/render-app";
 
 vi.mock("@/lib/auth-client", () => ({ authClient: { getSession: vi.fn() } }));
@@ -20,7 +21,6 @@ vi.mock("@/lib/ws", () => ({
     return { close() {}, status: () => "open", send: () => true };
   },
 }));
-const emit = (m: unknown) => act(() => ws.onMessage?.(m));
 beforeEach(() => {
   fakeMatchMedia.install(false);
   clearDraft("new-template");
@@ -30,13 +30,23 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const summary = (p: Partial<{ name: string; errors: number; warnings: number }>) => ({
+const summary = (
+  p: Partial<{
+    name: string;
+    displayName: string;
+    description: string;
+    errors: number;
+    warnings: number;
+    spawnableBy: number;
+  }>,
+) => ({
   name: "lead",
   displayName: "Lead",
   description: "Leads",
   runtime: "local",
   errors: 0,
   warnings: 0,
+  spawnableBy: 0,
   ...p,
 });
 const file = (
@@ -54,15 +64,13 @@ const detail = (issues: unknown[] = []) => ({
     path: "/h/of/profiles/lead",
     issues,
     avatar: { version: null, tooLarge: false },
+    spawnableBy: [],
     config: {
-      name: "lead",
       displayName: "Lead",
-      description: "",
+      description: "Leads",
       runtime: "local",
       permissionMode: "auto",
-      projects: [],
       skills: [],
-      localSkills: true,
       secrets: [],
       env: {},
     },
@@ -124,28 +132,98 @@ async function openProfile(path = "/profiles/lead") {
   return utils;
 }
 
-test("list: empty state names the folder", async () => {
+test("list: the empty state is one muted line plus a primary New profile", async () => {
   mockApi({ "GET /api/profiles": () => json({ dir: "/h/of/profiles", profiles: [] }) });
   renderApp("/profiles", alice);
+  const line = await screen.findByText("No profiles yet.");
+  expect(line).toHaveClass("text-muted-foreground");
+  const empty = line.parentElement as HTMLElement;
+  const create = within(empty).getByRole("button", { name: "New profile" });
+  expect(create).toHaveAttribute("data-variant", "default");
+  await userEvent.click(create);
   expect(
-    await screen.findByText(/No profiles yet\. Create one, or add a folder under/),
+    await within(await screen.findByRole("dialog")).findByRole("form", { name: "New profile" }),
   ).toBeInTheDocument();
-  expect(screen.getByText("/h/of/profiles/")).toBeInTheDocument();
 });
 
-test("rows: validation state in words, and no agent counts (an agent no longer follows its profile)", async () => {
+test("rows: the display name links the row, the folder name in mono beneath, the description clamped to two lines", async () => {
   mockApi({
     "GET /api/profiles": () =>
       json({
         dir: "/d",
-        profiles: [summary({ name: "lead", errors: 2 }), summary({ name: "dev", warnings: 1 })],
+        profiles: [summary({ name: "tech-lead", displayName: "Tech Lead", description: "Plans" })],
       }),
   });
   renderApp("/profiles", alice);
-  expect(await screen.findByText("2 errors")).toBeInTheDocument();
-  expect(screen.getByText("1 warning")).toBeInTheDocument();
-  expect(screen.queryByText(/agents?$/)).toBeNull();
-  expect(screen.getByRole("link", { name: /lead/ })).toHaveAttribute("href", "/profiles/lead");
+  const link = await screen.findByRole("link", { name: "Tech Lead" });
+  expect(link).toHaveAttribute("href", "/profiles/tech-lead");
+  const row = link.closest("li") as HTMLElement;
+  expect(within(row).getByText("tech-lead")).toHaveClass("font-mono");
+  // The folder line follows the display name.
+  expect(
+    link.compareDocumentPosition(within(row).getByText("tech-lead")) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(within(row).getByText("Plans")).toHaveClass("line-clamp-2");
+});
+
+test("rows: issues as text, never colour alone; none says nothing", async () => {
+  mockApi({
+    "GET /api/profiles": () =>
+      json({
+        dir: "/d",
+        profiles: [
+          summary({ name: "lead", displayName: "Lead", errors: 1, warnings: 1 }),
+          summary({ name: "dev", displayName: "Dev", warnings: 1 }),
+          summary({ name: "ops", displayName: "Ops" }),
+        ],
+      }),
+  });
+  renderApp("/profiles", alice);
+  const rowOf = async (name: string) =>
+    (await screen.findByRole("link", { name })).closest("li") as HTMLElement;
+  expect(within(await rowOf("Lead")).getByText("2 issues")).toBeInTheDocument();
+  expect(within(await rowOf("Dev")).getByText("1 issue")).toBeInTheDocument();
+  expect(within(await rowOf("Ops")).queryByText(/issue/)).toBeNull();
+});
+
+test("rows: may spawn it is a count that opens a peek of the agents, archived ones marked", async () => {
+  const api = mockApi({
+    "GET /api/profiles": () =>
+      json({
+        dir: "/d",
+        profiles: [
+          summary({ name: "lead", displayName: "Lead", spawnableBy: 2 }),
+          summary({ name: "dev", displayName: "Dev", spawnableBy: 0 }),
+        ],
+      }),
+    "GET /api/profiles/lead": () =>
+      json({
+        profile: {
+          ...detail().profile,
+          spawnableBy: [
+            { ref: refFor("cto"), handle: "cto", archived: false },
+            { ref: refFor("old"), handle: "old", archived: true },
+          ],
+        },
+      }),
+  });
+  renderApp("/profiles", alice);
+  const devRow = (await screen.findByRole("link", { name: "Dev" })).closest("li") as HTMLElement;
+  expect(within(devRow).queryByRole("button")).toBeNull(); // nobody may spawn it: no count
+  expect(api.calls.some((c) => c.url.endsWith("/api/profiles/lead"))).toBe(false); // fetched on open only
+  const count = screen.getByRole("button", { name: "2 agents may spawn lead" });
+  expect(count).toHaveTextContent("2 agents");
+  await userEvent.click(count);
+  const peek = await screen.findByRole("dialog", { name: "May spawn lead" });
+  const cto = await within(peek).findByRole("link", { name: "@cto" });
+  expect(cto).toHaveAttribute("href", `/agents/${refFor("cto")}/chat`);
+  expect(within(peek).getByRole("link", { name: "@old" }).closest("li")).toHaveTextContent(
+    "@old (archived)",
+  );
+  expect(within(peek).getByRole("link", { name: "@cto" }).closest("li")).not.toHaveTextContent(
+    "archived",
+  );
 });
 
 test("list: a failed load says so", async () => {
@@ -287,7 +365,7 @@ async function sheetOf() {
   await within(d).findByLabelText("Display name");
   return d;
 }
-const emptyList = { "GET /api/profiles": () => json({ dir: "/d", profiles: [] }) };
+const oneProfile = { "GET /api/profiles": () => json({ dir: "/d", profiles: [summary({})] }) };
 
 test("list: a folder named new can't be opened by URL; its row says to rename it", async () => {
   mockApi({
@@ -304,7 +382,7 @@ test("list: a folder named new can't be opened by URL; its row says to rename it
     const row = n.closest("li") as HTMLElement;
     expect(within(row).queryByRole("link")).toBeNull();
   }
-  expect(screen.getByRole("link", { name: /^lead/ })).toHaveAttribute("href", "/profiles/lead");
+  expect(screen.getByRole("link", { name: "Lead" })).toHaveAttribute("href", "/profiles/lead");
 });
 
 test("profile page: an oversize avatar.svg is named as ignored", async () => {
@@ -324,7 +402,7 @@ test("profile page: an oversize avatar.svg is named as ignored", async () => {
 
 test("new profile: success closes the sheet and opens the editor", async () => {
   mockApi({
-    ...emptyList,
+    ...oneProfile,
     "POST /api/profiles": () => json(detail(), 201),
     "GET /api/profiles/lead": () => json(detail()),
   });
@@ -539,7 +617,7 @@ test("Save reads 'Saving…' while the PUT is pending", async () => {
 });
 
 test("list header: the Profiles h1, then New profile, named and with a tooltip", async () => {
-  mockApi({ "GET /api/profiles": () => json({ dir: "/d", profiles: [] }) });
+  mockApi({ "GET /api/profiles": () => json({ dir: "/d", profiles: [summary({})] }) });
   renderApp("/profiles", alice);
   await screen.findByRole("heading", { level: 1, name: "Profiles" });
   const link = screen.getByRole("button", { name: "New profile" });

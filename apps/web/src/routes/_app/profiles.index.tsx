@@ -37,7 +37,7 @@ function ProfilesPage() {
               Couldn't load profiles.
             </p>
           )}
-          {data && <ProfileList dir={data.dir} profiles={data.profiles} />}
+          {data && <ProfileList profiles={data.profiles} />}
         </div>
       </PageBody>
     </>

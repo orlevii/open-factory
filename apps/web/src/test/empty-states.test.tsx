@@ -31,7 +31,7 @@ test("/agents with no agents: No agents yet. and a primary Create your first age
   mockApi({
     "GET /api/agents?": () => json({ agents: [], more: false, running: { count: 0 } }),
     "GET /api/credentials": () => json({ credentials: [] }),
-    "GET /api/templates": () => json({ dir: "/d", templates: [] }),
+    "GET /api/profiles": () => json({ dir: "/d", profiles: [] }),
   });
   renderApp("/agents", alice);
   const main = await screen.findByRole("main");

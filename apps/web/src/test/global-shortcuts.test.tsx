@@ -42,6 +42,7 @@ const sheet = () => screen.queryByRole("dialog", { name: "Keyboard shortcuts" })
 test.each([
   ["i", "/inbox"],
   ["t", "/tasks"],
+  ["p", "/profiles"],
   ["k", "/skills"],
   ["s", "/schedules"],
   ["u", "/usage"],

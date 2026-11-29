@@ -21,14 +21,14 @@
   - No credential at create: `Set a default credential in Settings → Factory, or pick one.`
   - Invalid config at start: `The configuration of @<handle> is invalid. Fix it in Configure.`
   - Missing secret at start (unchanged): `Secret <NAME> isn't set. Add it in Settings → Secrets.`
-  - Runtime change attempt: `Runtime is fixed at creation.`
+  - Runtime change by an agent actor: `Only a human can change the runtime.` (Task 27)
   - Deny removal by agent (unchanged I7 copy): `Deny rules can only be removed by a human.`
   - Configure status lines: `Restarting when idle.` / `Changes apply at next start` (+ Restart button).
   - Configure footer outcome: `Restarts @<handle> when idle.` (live) / `Applies at next start.` (not running).
   - Settings → Factory help: `Agents that don't set their own follow these. Changing one restarts those agents when idle.`; runtime note `Applies to new agents only.`; credential refusal note `In use by N agents.`
   - Generated context notes line: `Keep notes you want to carry forward in AGENTS.md in your working directory; your role above is set by your managers.`
 - **`manage_org` stays a DB column**; add a code comment on `agents.manageOrg`: it must never move into `agent.yaml`, since manage_org agents write config files (ADR 0025).
-- **Runtime is fixed at creation** for every actor: no API, tool or form changes it afterwards.
+- **Runtime**: the factory default applies only at creation. **Humans can change an agent's runtime afterwards; agents can't** (Or, 2026-11-29, spec §7.1a, Task 27).
 - **The env-name module is built once, here** (spec §7.4): tier 1 (everyone: factory-injected and process-critical names) and tier 2 (agent actors), merging `isReservedSecretName`, `isFactoryEnvName` and `isRefusedEnv` into `packages/shared/src/env-names.ts`. `env:` lands in this PR, so Task 7 uses it. PR 3 only applies it to secret targets.
 - **Values never leave:** no API or tool returns a secret or credential value (keep I7's scan test).
 - Don't run the full test suite before Task 24; run the tests named in each task (`pnpm vitest run <path>`).
@@ -455,6 +455,33 @@ Apply composition-patterns: replace the `mode: "template" | "agent"` prop and it
 
 ## Phase J — Close
 
+### Task 27: Humans change an agent's runtime (Or, 2026-11-29; follow-up on #223, done in place, no subagents)
+
+Spec §7.1a. Small: it replaces the "fixed for every actor" rule.
+
+**Files:**
+- Modify: `packages/shared/src/agent-policy.ts` (`runtimeChangeIssue` → agent actors only, with the message `Only a human can change the runtime.`; the I7 frozen-field list includes `runtime`), `apps/server/src/agents/config-validate.ts` (call it only when `actor.kind === "agent"`; for a human, a change to `local` is refused when the factory doesn't allow local, with the existing local-not-allowed copy), the Configure run-settings section (the Runtime row: ghost "Change" → Docker | Local for humans, read-only for agents and for spawned agents), `config-changes.ts` (the change line `runtime: docker → local` comes from the existing describe).
+- Test: `agent-policy.test.ts`, `config-validate.test.ts`, `config-service.db.test.ts`, the restart-safety test file, the Configure run-settings test.
+
+- [ ] **Step 1: Failing tests, one per path:**
+  - a human saves `runtime: local` (local allowed) → written, a `config_changed` event "runtime: docker → local", and a restart request when idle;
+  - a human saves `runtime: local` with local not allowed → refused, nothing written;
+  - an agent actor (manage_org) saves any runtime change → `Only a human can change the runtime.`, nothing written;
+  - restart safety: the change arrives mid-turn → no stop until idle; the next start uses the new runtime and `--resume` with the **same session id**;
+  - cleanup of the old process uses the started runtime (from Task 10b's journal), not the file's new value;
+  - a spawned agent's runtime can't be changed (read-only config);
+  - web: a human sees "Change" on the Runtime row and the footer reads "Restarts @dev when idle."; an agent-actor view and a spawned agent show no control.
+- [ ] **Step 2–4:** FAIL → implement → PASS. Run only these test files, then typecheck and lint (no full suite unless the CTO says).
+- [ ] **Step 5:** Commit `feat!: humans can change an agent's runtime; it restarts when idle on the same session`.
+
+### Task 28: "Configure" vs "Configuration" copy (designer, 2026-11-29)
+
+- The entry points you press use the verb **Configure**: the header button or link on Chat/Session, the sidebar and ⋯ menu item, the command palette action "Configure @dev", and the aria-label "Configure @dev".
+- The page uses the noun **Configuration**: h1 "Configuration" under the agent header strip, document title "Configuration · @dev", and the first tab (before `agent.yaml`, `AGENTS.md`, `settings.json`, `mcp.json`) "Configuration", also in the Select below 40rem.
+- Messages pointing to the page use the verb: "Fix it in Configure.", "Add its role in Configure.".
+- Never "Configure" as a page title, "Configuration" on a button, "Config", or "Settings" for this page. Sentence case.
+- [ ] Update the strings and their tests; commit `fix(web): Configure for entry points, Configuration for the page`.
+
 ### Task 24: Whole-branch review
 
 - [ ] **Step 1:** Dispatch a fresh reviewer (superpowers:requesting-code-review) over `git diff spec/profiles-and-kits...HEAD` with the spec §17 row 1, the Global Constraints and the Review Focus list. Ask specifically: any surviving overlay/template-link/`can_spawn`/`agent_project_grants` code or compatibility branch; any path where an agent actor can change `runtime`, `image`, `permission_mode`, remove a deny rule, or reach `config/` from a container.
@@ -479,6 +506,6 @@ Apply composition-patterns: replace the `mode: "template" | "agent"` prop and it
   - Breaking changes: the overlay, Reset persona, `can_spawn`, PATCH credential/projects/runtime, `update_agent.config` are gone.
   - Verification totals from Task 25.
   - **Its own section, "Restart durability (Task 15b)"** (CTO): the spike's finding (a resumed session doesn't continue a cut-off turn without input), the gap it fixes (a Restart now mid-turn silently dropped work), the fix (open-turn record on every stop path, the fixed cut-off notice, the monitors-stopped line, SIGTERM first with descendants reaped), its tests, and a link to `docs/superpowers/reports/2026-11-29-claude-code-mid-turn-durability.md`. Note that it fixes shared runtime plumbing and lives in this PR by the CTO's call.
-  - Under open questions: runtime is fixed at creation for everyone, per the approved spec; whether humans should keep changing it is pending Or (a small follow-up if so). Also the smoke mutation check run by hand (Task 23).
+  - Done (moved from open questions): humans can change an agent's runtime, agents can't; it restarts when idle on the same session (Task 27). Also the smoke mutation check run by hand (Task 23).
   - Ends with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
 - [ ] **Step 2:** Report the path and the head SHA. Don't open the PR.

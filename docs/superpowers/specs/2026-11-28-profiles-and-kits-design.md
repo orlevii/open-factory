@@ -119,7 +119,7 @@ Plus `mcp.json` and `skills/`. Any other key (`model`, `permission_mode`, `kits`
 The `profile.yaml` shape minus `description` (the agent's description is identity, in the DB), plus:
 
 ```yaml
-runtime: docker               # required here: resolved at creation, never changed after (§7.1)
+runtime: docker               # required here: resolved at creation; only a human changes it after (§7.1)
 credential: team-max          # optional: unset follows the factory default
 projects: [acme-api]          # optional
 may_spawn: [designer, dev]    # optional: profile names; absent or [] = spawning off
@@ -157,12 +157,20 @@ Reset step for the PR that lands this: drop the database and delete `FACTORY_HOM
 |---|---|---|
 | model, effort, image, warm window | Settings → Factory | yes: an agent that doesn't set it follows the current default at its next start |
 | credential | Settings → Factory "Default credential" | yes |
-| runtime | Settings → Factory "Default runtime" (docker) | **no**: resolved at creation and written into `agent.yaml`. It's the one named exception, because flipping docker/local changes the agent's sandbox (I2 §6.6 boundary) |
+| runtime | Settings → Factory "Default runtime" (docker) | **no**: the default applies only at creation and is written into `agent.yaml`, so a default change never flips a running agent's sandbox. It's the one named exception. **A human may change one agent's runtime afterwards** (Or, 2026-11-29); agents never can (§7.1a) |
 
 - A key in `agent.yaml` wins over the default, and leaving it out inherits.
 - **Credential resolution at create:** the explicit pick, else the factory default, else the only credential if exactly one exists, else refuse: "Set a default credential in Settings → Factory, or pick one."
 - **The default credential is "in use".** Deleting or clearing it is refused while any agent relies on it (ADR 0010). The refusal lists those agents, archived ones marked, as today's `archivedUsedBy`.
 - Kits never hold run settings (ADR 0034).
+
+### 7.1a Changing an agent's runtime (Or, 2026-11-29)
+
+- **Who**: humans only, by editing `runtime` in `agent.yaml` (the Configure Runtime control or the raw tab). For an agent actor the validator refuses any change: "Only a human can change the runtime." This is I7's frozen field, so there's no docker → local escape. Local is offered only when the factory allows the local runtime.
+- **Effect**: a runtime change is a change to effective config, so the one restart rule applies (§8.3). The agent restarts when idle, never mid-turn, and comes back on `--resume` of the **same session**: the workspace and `.claude-config/` are at the same host path under both runtimes. The change notice says "runtime: docker → local".
+- **Cleanup** of the old process uses the runtime it **started** with (from the journal), never the file (PR 1 Task 10b).
+- **Spawned agents** of a lead whose runtime changes keep theirs. The spawn-time refusals (no local child from a docker spawner) apply only at spawn.
+- A spawned agent's runtime can't be changed (its config is read-only).
 - `permission_mode` is not a run setting. It's a permission, on the profile or agent only, defaulting to `auto` (§7.3).
 
 ### 7.2 Capabilities: `default` kit → kits in order → the agent's own
@@ -209,7 +217,7 @@ One module owns the env-name rules, with two tiers:
 
 `POST /api/agents { handle, reports_to, profile?, runtime?, display_name?, description?, credential?, kits?, may_spawn?, projects?, manage_org? }`
 
-- Required: `handle` and `reports_to`. `display_name` defaults to the handle. `runtime` is resolved as: explicit, else the profile's, else the factory default. It's then fixed: no API, tool or form changes it afterwards (Configure shows "Fixed at creation"). The Create sheet shows a Runtime choice under More only when the factory allows local.
+- Required: `handle` and `reports_to`. `display_name` defaults to the handle. `runtime` is resolved as: explicit, else the profile's, else the factory default. Afterwards only a human can change it (§7.1a). The Create sheet shows a Runtime choice under More only when the factory allows local.
 - Without a profile: `config/agent.yaml` holds `runtime: <factory default>` plus whatever fields were given. There's no persona, and `workspace/AGENTS.md` is created empty.
 - With `profile`: the profile folder is **copied** into `config/` (`profile.yaml` → `agent.yaml`, minus `description`, plus `runtime` resolved). `files/` goes into `workspace/`. The profile's description becomes the agent's description unless one is given. Explicit fields override the copied ones.
 - `manage_org` is human-only (as today). Creating a local-runtime agent is human-only (I7).
@@ -272,7 +280,7 @@ Unchanged in behaviour. `config/` and `workspace/` stay with an archived agent, 
 | Assign existing secret keys in kits, profiles and agents | ✓ | ✓ | ✗ |
 | Set or clear `manage_org` | ✓ | ✗ | ✗ |
 | Remove deny, ask, soft_deny or hard_deny entries | ✓ | ✗ | ✗ |
-| Pick `runtime` at creation (it's fixed afterwards for everyone) | ✓ | docker only | ✗ |
+| Pick `runtime` at creation; change it afterwards (§7.1a) | ✓ | docker only at creation; never changes it | ✗ |
 | Change `image` or `permission_mode` (I7 frozen fields) | ✓ | ✗ | ✗ |
 | Touch a local-runtime agent or profile, or add a local profile to `may_spawn` | ✓ | ✗ | ✗ |
 | Write a kit carried by any local-runtime agent (non-terminated, archived included) or local profile, `default` included once one exists | ✓ | ✗ | ✗ |
@@ -403,7 +411,7 @@ Run settings
   Model        claude-opus-5-5   Factory default            Override
   Effort       high              Set here                   Use default
   Credential   team-max          Factory default            Override
-  Runtime      Docker            Fixed at creation
+  Runtime      Docker                                     Change (humans)
 Kits   Later kits override earlier ones.                    Add
   1 🔒 default           Always first
   2    github            ↑ ↓ ⋯
@@ -423,7 +431,7 @@ Spawning   Off                                              Allow profiles…
 Restarts @dev when idle.                      Discard   Save changes
 ```
 
-- **Run settings.** An inherited row shows the current default value and "Factory default", linked to Settings with `?default=model` (deep-link arrival tint), plus a ghost "Override". An overridden row shows "Set here" and "Use default". Runtime shows "Fixed at creation" with no action.
+- **Run settings.** An inherited row shows the current default value and "Factory default", linked to Settings with `?default=model` (deep-link arrival tint), plus a ghost "Override". An overridden row shows "Set here" and "Use default". Runtime shows its value. For a human there's a ghost "Change" that opens a Docker | Local choice (Local only when the factory allows it), saved through the page form with the footer "Restarts @dev when idle.". For an agent actor it's read-only.
 - **Kits** are a numbered ordered list with no drag in v1.
   - `default` is row 1, with a lock icon and "Always first", and has no move and no Remove.
   - Every other row has ghost Move up / Move down (40px targets, with labels), and the same items plus Remove sit in its ⋯ menu.
@@ -549,7 +557,7 @@ Each PR branches off the previous one (the first off `main`), leaves the factory
 
 1. **A profile's own secrets are granted on spawn**, not only its kits'. This widens ADR 0037's wording. **Approved by Or**: "if the lead has permission to spawn this profile, it's legit. It's about separation of concerns, maybe the lead doesn't need this secret to operate."
 2. **Kit projects are not passed to spawned agents**: only secrets cross the spawn boundary. This clarifies ADR 0037's "kits in full" (4).
-3. **Runtime is fixed at creation**, the one non-live run setting. It refines ADR 0034's live chain (4).
+3. **The runtime default applies only at creation**, the one non-live run setting, which refines ADR 0034's live chain. **Or (2026-11-29): humans can change an agent's runtime afterwards; agents can't** (§7.1a).
 4. **Deny-rule removal is refused for non-human actors at the shared validator**, by diff. This keeps ADR 0025 now that `settings.json` is written whole (5).
 5. **`manage_org` stays in the DB**, never in a config file (ADR 0025) (4).
 6. **The default credential counts as "in use"** for deletion. This extends ADR 0010 (4).

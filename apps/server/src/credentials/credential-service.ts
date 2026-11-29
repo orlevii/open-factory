@@ -273,6 +273,13 @@ export class CredentialService {
     const row = await this.rowByName(name);
     const busy = await this.inUse(row.name);
     if (busy) throw busy;
+    // Nobody inherits it yet; deleting it would still leave the factory default naming nothing.
+    if (this.d.defaultCredential() === row.name)
+      throw new ApiError(
+        409,
+        "credential_default",
+        "It's the default credential. Change or clear the default first.",
+      );
     await this.d.db.delete(schema.credentials).where(eq(schema.credentials.id, row.id));
   }
 }

@@ -277,6 +277,24 @@ test("#30: a live spawned user is named as its spawner, once, and restarts with 
   expect(restarts.sort()).toEqual([lead, kidA, kidB].sort());
 });
 
+test("deleting the factory default that no agent inherits is refused until the default changes", async () => {
+  result = { ok: true };
+  await svc.create({ name: "lonely", kind: "api_key", value: "k", expiresAt: null });
+  defaultCredential = "lonely";
+  try {
+    await expect(svc.remove("lonely")).rejects.toMatchObject({
+      status: 409,
+      code: "credential_default",
+      message: "It's the default credential. Change or clear the default first.",
+    });
+    expect((await svc.list()).map((c) => c.name)).toContain("lonely");
+    defaultCredential = undefined;
+    await svc.remove("lonely");
+  } finally {
+    defaultCredential = undefined;
+  }
+});
+
 test("Review Focus 2: deleting the factory default while agents inherit it is refused, listing them (archived marked)", async () => {
   result = { ok: true };
   await svc.create({ name: "house", kind: "api_key", value: "k", expiresAt: null });

@@ -109,15 +109,15 @@ test("tools per caller: spawner sees two more with the enum, others the messagin
       ["tech-lead", "Tech Lead"],
       ["developer", "Developer"],
     ]) {
-      const dir = path.join(t.factoryHome, "templates", name as string);
+      const dir = path.join(t.factoryHome, "profiles", name as string);
       mkdirSync(dir, { recursive: true });
       writeFileSync(
-        path.join(dir, "template.yaml"),
-        `name: ${name}\ndisplay_name: ${display}\nruntime: local\n`,
+        path.join(dir, "profile.yaml"),
+        `display_name: ${display}\ndescription: ${display}.\nruntime: local\n`,
       );
       writeFileSync(path.join(dir, "AGENTS.md"), `# ${display}\n`);
     }
-    await t.app.templates.scan();
+    await t.app.profiles.scan();
     await t.seedAgent({ handle: "lead", yaml: { may_spawn: ["tech-lead", "developer"] } });
     await t.seedAgent({ handle: "solo" });
     await t.seedAgent({ handle: "second", yaml: { may_spawn: ["developer"] } });
@@ -135,7 +135,7 @@ test("tools per caller: spawner sees two more with the enum, others the messagin
       [...PERSISTENT_TOOLS, "spawn_agent", "terminate_agent"].sort(),
     );
     expect(
-      lead.find((x) => x.name === "spawn_agent")?.inputSchema.properties.template?.enum,
+      lead.find((x) => x.name === "spawn_agent")?.inputSchema.properties.profile?.enum,
     ).toEqual(["tech-lead", "developer"]);
     expect((await names("solo")).map((x) => x.name).sort()).toEqual(PERSISTENT_TOOLS);
     expect((await names("second")).map((x) => x.name).sort()).toEqual(
@@ -145,15 +145,16 @@ test("tools per caller: spawner sees two more with the enum, others the messagin
     const leadRow = await agentRowOf(t.app, "lead");
     const spawned = await t.app.spawner.spawn(
       leadRow?.id ?? "",
-      { template: "developer", suffix: "e1", description: "Builds it", prompt: "Build it" },
+      { profile: "developer", suffix: "e1", description: "Builds it", prompt: "Build it" },
       null,
     );
-    expect(spawned).toMatchObject({ ok: true, handle: "developer-e1" });
+    expect(spawned).toMatchObject({ ok: true, handle: expect.stringMatching(/^developer-e1-/) });
+    const child = (spawned as { handle: string }).handle;
     // The brief wakes it: take that process's token once its first turn is over.
-    await vi.waitFor(() => expect(driver.startsOf("developer-e1").length > 0).toBe(true));
-    const p = driver.startsOf("developer-e1").at(-1);
+    await vi.waitFor(() => expect(driver.startsOf(child).length > 0).toBe(true));
+    const p = driver.startsOf(child).at(-1);
     p?.emit(...ev.fullTurn());
-    await (await runtimeOf(t.app, "developer-e1"))?.settled();
+    await (await runtimeOf(t.app, child))?.settled();
     const r = await mcpCall(url, p?.spec.env.OPEN_FACTORY_AGENT_TOKEN as string, "tools/list", {});
     expect((r.json.result.tools as { name: string }[]).map((x) => x.name).sort()).toEqual(
       BASE_TOOLS,
@@ -163,34 +164,31 @@ test("tools per caller: spawner sees two more with the enum, others the messagin
   }
 });
 
-test("a spawner's spawn_agent lists exactly its allowed templates that exist and are valid; with none left it has only terminate_agent", async () => {
+test("a spawner's spawn_agent lists exactly its allowed profiles that exist and are valid; with none left it has only terminate_agent", async () => {
   const driver = new FakeDriver();
   const t = await makeTestApp({ harnessDriver: driver });
   try {
-    const template = (name: string, yaml: string) => {
-      const dir = path.join(t.factoryHome, "templates", name);
+    const profile = (name: string, yaml: string) => {
+      const dir = path.join(t.factoryHome, "profiles", name);
       mkdirSync(dir, { recursive: true });
-      writeFileSync(path.join(dir, "template.yaml"), yaml);
+      writeFileSync(path.join(dir, "profile.yaml"), yaml);
       writeFileSync(path.join(dir, "AGENTS.md"), `# ${name}\n`);
     };
-    template(
+    profile(
       "designer",
-      "name: designer\ndisplay_name: Designer\nruntime: local\ndescription: Designs UI flows and reviews visual changes.\nskills:\n  - frontend-design\n  - impeccable\n",
+      "display_name: Designer\nruntime: local\ndescription: Designs UI flows and reviews visual changes.\nskills:\n  - frontend-design\n  - impeccable\n",
     );
-    template(
-      "reviewer",
-      "name: reviewer\ndisplay_name: Reviewer\nruntime: local\ndescription: Reviews PRs.\n",
-    );
-    // The designer's skills are installed host skills: a template naming a missing one is invalid.
+    profile("reviewer", "display_name: Reviewer\nruntime: local\ndescription: Reviews PRs.\n");
+    // The designer's skills are installed host skills: a profile naming a missing one is invalid.
     for (const name of ["frontend-design", "impeccable"]) {
       const skill = path.join(t.hostSkillsDir, name);
       mkdirSync(skill, { recursive: true });
       writeFileSync(path.join(skill, "SKILL.md"), `---\nname: ${name}\ndescription: x\n---\n`);
     }
-    template("broken", "name: broken\ndisplay_name: [unclosed\n");
+    profile("broken", "display_name: [unclosed\n");
     // Not in anyone's allowlist: it must not appear.
-    template("other", "name: other\ndisplay_name: Other\nruntime: local\ndescription: Secret.\n");
-    await t.app.templates.scan();
+    profile("other", "display_name: Other\nruntime: local\ndescription: Secret.\n");
+    await t.app.profiles.scan();
     await t.seedAgent({
       handle: "lead",
       yaml: { may_spawn: ["reviewer", "designer", "broken", "ghost"] },
@@ -207,11 +205,11 @@ test("a spawner's spawn_agent lists exactly its allowed templates that exist and
       }[];
     };
     const spawn = (await tools("lead")).find((x) => x.name === "spawn_agent");
-    expect(spawn?.inputSchema.properties.template?.enum).toEqual(["reviewer", "designer"]);
-    expect(spawn?.description.split("\n\nYour templates:\n")[1]).toBe(
+    expect(spawn?.inputSchema.properties.profile?.enum).toEqual(["reviewer", "designer"]);
+    expect(spawn?.description.split("\n\nYour profiles:\n")[1]).toBe(
       [
-        "- reviewer: Reviews PRs.",
         "- designer: Designs UI flows and reviews visual changes. Skills: frontend-design, impeccable",
+        "- reviewer: Reviews PRs.",
       ].join("\n"),
     );
     // Nothing it may spawn exists: no spawn_agent, but it can still end children it has.

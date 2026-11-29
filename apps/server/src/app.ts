@@ -71,6 +71,7 @@ import { loopHoldsRoutes } from "./routes/loop-holds.ts";
 import { meRoutes } from "./routes/me.ts";
 import { messagesRoutes } from "./routes/messages.ts";
 import { principalsRoutes } from "./routes/principals.ts";
+import { profilesRoutes } from "./routes/profiles.ts";
 import { projectsRoutes } from "./routes/projects.ts";
 import { schedulesRoutes } from "./routes/schedules.ts";
 import { secretsRoutes } from "./routes/secrets.ts";
@@ -78,7 +79,6 @@ import { settingsRoutes } from "./routes/settings.ts";
 import { setupRoutes } from "./routes/setup.ts";
 import { statusRoutes } from "./routes/status.ts";
 import { tasksRoutes } from "./routes/tasks.ts";
-import { templatesRoutes } from "./routes/templates.ts";
 import { uploadsRoutes } from "./routes/uploads.ts";
 import { usageRoutes } from "./routes/usage.ts";
 import { signUpStateRoutes, usersRoutes } from "./routes/users.ts";
@@ -649,7 +649,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   await app.register(settingsRoutes, { db: deps.db });
   await app.register(secretsRoutes);
   await app.register(projectsRoutes);
-  await app.register(templatesRoutes);
+  await app.register(profilesRoutes);
   await app.register(inboxRoutes);
   await app.register(setupRoutes, { db: deps.db });
   await app.register(loopHoldsRoutes, {

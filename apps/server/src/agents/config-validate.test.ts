@@ -230,6 +230,7 @@ describe("validateConfigWrite", () => {
         actor: human,
         refs: refs(),
         local: false,
+        localRuntimeAllowed: true,
       });
     expect(profile({ description: "D.", runtime: "local" })).toEqual([]);
     expect(profile({ name: "x", description: "D." })).toEqual([

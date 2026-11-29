@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { parse } from "yaml";
 import { FakeDriver } from "../../agents/testing/fake-driver.ts";
 import type { Actor } from "../../tasks/permission.ts";
-import { agentRowOf, makeTestApp, signUp, TEST_TEMPLATE_YAML } from "../../test/helpers.ts";
+import { agentRowOf, makeTestApp, signUp, TEST_PROFILE_YAML } from "../../test/helpers.ts";
 import { asRunning } from "../../test/running.ts";
 import { agentConfigDir } from "../../workspace/paths.ts";
 import { callTool, mcpCall } from "../testing/mcp-client.ts";
@@ -50,11 +50,11 @@ const names = async (who: string) =>
 test("a spawner lists the spawn tools only while its process runs with them", async () => {
   const base = await names("qa"); // the full base list is asserted in app.test.ts
   // I2 §6.2: the spawn tools follow the config the running process started with.
-  const tpl = path.join(h.factoryHome, "templates", "test");
+  const tpl = path.join(h.factoryHome, "profiles", "test");
   mkdirSync(tpl, { recursive: true });
-  writeFileSync(path.join(tpl, "template.yaml"), TEST_TEMPLATE_YAML);
+  writeFileSync(path.join(tpl, "profile.yaml"), TEST_PROFILE_YAML);
   writeFileSync(path.join(tpl, "AGENTS.md"), "# Test\n");
-  await h.app.templates.scan();
+  await h.app.profiles.scan();
   const lead = await agentRowOf(h.app, "lead");
   if (!lead) throw new Error("no lead");
   const file = path.join(agentConfigDir(h.factoryHome, lead.ref), "agent.yaml");

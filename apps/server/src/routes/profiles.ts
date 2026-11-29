@@ -1,0 +1,150 @@
+import {
+  type Actor,
+  createProfileBodySchema,
+  issuesResponseSchema,
+  nameSchema,
+  profileConfigResponseSchema,
+  profileDetailResponseSchema,
+  profileFileSchema,
+  profilesListSchema,
+  putProfileConfigBodySchema,
+  putProfileConfigResponseSchema,
+  putProfileFileBodySchema,
+  putProfileFileResponseSchema,
+  validateProfileBodySchema,
+} from "@open-factory/shared";
+import type { FastifyRequest } from "fastify";
+import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
+import { z } from "zod";
+import { requireUser } from "../auth/require-user.ts";
+import { ApiError } from "../errors.ts";
+import { readAvatar } from "../profiles/avatar.ts";
+
+const params = z.object({ name: nameSchema });
+const fileParams = z.object({ name: nameSchema, file: profileFileSchema });
+
+export const profilesRoutes: FastifyPluginAsyncZod = async (app) => {
+  // onRequest, not preHandler: auth must come before validation (401 before 400).
+  app.addHook("onRequest", requireUser);
+  const humanOf = (req: FastifyRequest): Extract<Actor, { kind: "human" }> => {
+    if (!req.user) throw new Error("requireUser did not set request.user");
+    return { kind: "human", ref: req.user.ref, handle: req.user.handle };
+  };
+
+  app.get("/api/profiles", { schema: { response: { 200: profilesListSchema } } }, async (_req) => {
+    const rows = await app.profiles.scan();
+    const counts = await app.profiles.spawnableByCounts();
+    return {
+      dir: app.profiles.dir,
+      profiles: rows.map((r) => ({
+        name: r.name,
+        // An unparseable profile.yaml still lists, under its folder name.
+        displayName: r.config?.displayName ?? r.name,
+        description: r.config?.description ?? "",
+        ...(r.config?.runtime ? { runtime: r.config.runtime } : {}),
+        errors: r.issues.filter((i) => i.severity === "error").length,
+        warnings: r.issues.filter((i) => i.severity === "warning").length,
+        spawnableBy: counts.get(r.name) ?? 0,
+      })),
+    };
+  });
+
+  app.get(
+    "/api/profiles/:name",
+    { schema: { params, response: { 200: profileDetailResponseSchema } } },
+    async (req) => ({ profile: await app.profiles.detail(req.params.name) }),
+  );
+
+  /**
+   * U2 §15.3: the profile's `avatar.svg`, served from the handle the symlink checks ran on (`readAvatar`). The path
+   * comes from the index entry, never the URL; anything absent, rejected or over 256 KB is 404. The SVG is locked down:
+   * no sniffing, and a CSP that forbids scripts and fetches and sandboxes it even when opened directly.
+   */
+  app.get("/api/profiles/:name/avatar.svg", { schema: { params } }, async (req, reply) => {
+    const row = await app.profiles.scanOne(req.params.name);
+    const avatar = row ? await readAvatar(row.path, app.profiles.dir) : null;
+    if (!avatar) throw new ApiError(404, "avatar_not_found", "This profile has no avatar.");
+    return reply
+      .header("Content-Type", "image/svg+xml")
+      .header("X-Content-Type-Options", "nosniff")
+      .header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+      .header("Cache-Control", "private, max-age=31536000, immutable")
+      .header("ETag", `"${avatar.version}"`)
+      .send(avatar.body);
+  });
+
+  /** Blank, a copy of a profile (`from`), or Save as profile (`fromAgent`, spec §8.2). */
+  app.post(
+    "/api/profiles",
+    { schema: { body: createProfileBodySchema, response: { 201: profileDetailResponseSchema } } },
+    async (req, reply) => {
+      const { from, fromAgent, ...b } = req.body;
+      const actor = humanOf(req);
+      if (from !== undefined) await app.profiles.copyFrom({ ...b, from }, actor);
+      else if (fromAgent !== undefined)
+        await app.profiles.fromAgent({ ...b, agentRef: fromAgent }, actor);
+      else await app.profiles.create(b, actor);
+      return reply.code(201).send({ profile: await app.profiles.detail(b.name) });
+    },
+  );
+
+  app.put(
+    "/api/profiles/:name/files/:file",
+    {
+      schema: {
+        params: fileParams,
+        body: putProfileFileBodySchema,
+        response: { 200: putProfileFileResponseSchema },
+      },
+    },
+    async (req) =>
+      app.profiles.writeFile(
+        req.params.name,
+        req.params.file,
+        req.body.content,
+        req.body.baseHash,
+        humanOf(req),
+      ),
+  );
+
+  app.get(
+    "/api/profiles/:name/config",
+    { schema: { params, response: { 200: profileConfigResponseSchema } } },
+    async (req) => app.profiles.readConfig(req.params.name),
+  );
+
+  app.put(
+    "/api/profiles/:name/config",
+    {
+      schema: {
+        params,
+        body: putProfileConfigBodySchema,
+        response: { 200: putProfileConfigResponseSchema },
+      },
+    },
+    async (req) => {
+      const { changed: _changed, ...saved } = await app.profiles.writeConfig(
+        req.params.name,
+        req.body.doc,
+        req.body.baseHashes,
+        humanOf(req),
+      );
+      return saved;
+    },
+  );
+
+  app.post(
+    "/api/profiles/:name/validate",
+    {
+      schema: { params, body: validateProfileBodySchema, response: { 200: issuesResponseSchema } },
+    },
+    async (req) => ({
+      issues: await app.profiles.validate(req.params.name, req.body.file, req.body.content),
+    }),
+  );
+
+  app.delete("/api/profiles/:name", { schema: { params } }, async (req, reply) => {
+    await app.profiles.remove(req.params.name, humanOf(req));
+    return reply.code(204).send();
+  });
+};

@@ -183,8 +183,9 @@ export interface SeedAgentOptions {
   reportsTo?: string;
 }
 
-/** The `test` template (local, nothing listed). */
-export const TEST_TEMPLATE_YAML = "name: test\ndisplay_name: Test agent\nruntime: local\n";
+/** The `test` profile (local, nothing listed). */
+export const TEST_PROFILE_YAML =
+  "display_name: Test agent\ndescription: A test agent.\nruntime: local\n";
 
 /**
  * A persistent agent that never started (no `started_credential_id`), with its own credential named in its agent.yaml

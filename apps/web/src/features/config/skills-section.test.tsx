@@ -9,7 +9,7 @@ import { ScopeHarness } from "@/test/config-harness";
 import { json, mockApi } from "@/test/mock-api";
 import { SkillsSection } from "./skills-section";
 
-const NO_USE = { profiles: 0, agents: 0 };
+const NO_USE = { kits: 0, profiles: 0, agents: 0 };
 const ok = (name: string, description = "") => ({
   name,
   description,

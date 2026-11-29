@@ -354,7 +354,9 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
                 ? g.source.kind
                 : g.kind === "profile"
                   ? `profile:${g.profile}`
-                  : "unknown";
+                  : g.kind === "kit"
+                    ? `kit:${g.kit}`
+                    : "unknown";
           const pin = g.kind === "source" ? shortPin(g.source.pin) : null;
           return g.skills
             .filter((s) => matches(query, s.name, s.description))

@@ -127,6 +127,7 @@ function setup(o: { users?: Users; fileWalkCap?: number } = {}): Setup {
   const svc = new SourcesService({
     store,
     usedByAny: async (names) => ({
+      kits: [],
       profiles: [...new Set(names.flatMap((n) => users[n]?.profiles ?? []))].sort(),
       agents: [...new Set(names.flatMap((n) => users[n]?.agents ?? []))].sort(),
     }),

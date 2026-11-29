@@ -28,7 +28,7 @@ export const libraryQueryOptions = queryOptions({
   staleTime: 0,
 });
 
-/** `group` is the URL form: `host`, `source:<id>`, `profile:<name>` or `unknown`. */
+/** `group` is the URL form: `host`, `source:<id>`, `profile:<name>`, `kit:<name>` or `unknown`. */
 export const skillQueryOptions = (group: string, name: string) =>
   queryOptions({
     queryKey: ["library", "skill", group, name],

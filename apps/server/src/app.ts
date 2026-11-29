@@ -253,6 +253,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     hostClaudeDir: config.hostClaudeDir,
     factoryHome: config.factoryHome,
     profiles: () => profiles,
+    kits: () => kits,
     checkingSince: (id) => skillSources.checkingSince(id),
   });
   const workspace = new Workspace({
@@ -500,9 +501,12 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   );
   app.decorate(
     "secrets",
-    new SecretService({ db: deps.db, vault, readModel, profiles, runtimes, log: app.log }),
+    new SecretService({ db: deps.db, vault, readModel, profiles, kits, runtimes, log: app.log }),
   );
-  app.decorate("projects", new ProjectService({ db: deps.db, runtimes, readModel, log: app.log }));
+  app.decorate(
+    "projects",
+    new ProjectService({ db: deps.db, runtimes, readModel, kits, log: app.log }),
+  );
   app.decorate("vault", vault);
   app.decorate("profiles", profiles);
   app.decorate("kits", kits);

@@ -148,8 +148,8 @@ export function dbSourcesStore(db: Db): SourcesStore {
 
 export interface SourcesDeps {
   store: SourcesStore;
-  /** Who lists any of the skills: profile names and agent handles (`LibraryIndex.usedByAny`). */
-  usedByAny(names: string[]): Promise<{ profiles: string[]; agents: string[] }>;
+  /** Who lists any of the skills: kit and profile names and agent handles (`LibraryIndex.usedByAny`). */
+  usedByAny(names: string[]): Promise<{ kits: string[]; profiles: string[]; agents: string[] }>;
   factoryHome: string;
   hostClaudeDir: string;
   /** For `resolveHostFolder`; defaults to `os.homedir()`. */
@@ -391,7 +391,11 @@ export class SourcesService {
       updateSubject: row.updateSubject,
       checkedAt: iso(row.checkedAt),
       checkError: row.checkError,
-      usedBy: { profiles: users.profiles.length, agents: users.agents.length },
+      usedBy: {
+        kits: users.kits.length,
+        profiles: users.profiles.length,
+        agents: users.agents.length,
+      },
     };
   }
 

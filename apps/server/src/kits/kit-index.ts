@@ -33,9 +33,10 @@ import { KeyLock } from "../profiles/key-lock.ts";
 import { contentHash, fileHash, readNoFollow } from "../profiles/profile-index.ts";
 import { copyIdentityToYaml } from "../profiles/yaml-write.ts";
 import { kitDir, kitsDir } from "../workspace/paths.ts";
+import { carriesAny, DEFAULT_KIT } from "./carries.ts";
 import { type KitDoc, type KitOverrides, type KitRefs, readKit, validateKit } from "./validate.ts";
 
-export const DEFAULT_KIT = "default";
+export { carriesAny, DEFAULT_KIT };
 
 const notFound = (name: string) => new ApiError(404, "kit_not_found", `Kit ${name} not found.`);
 const invalidConfig = (issues: ProfileIssue[]) =>
@@ -254,6 +255,36 @@ export class KitIndex {
       }))
       .sort((x, y) => x.name.localeCompare(y.name));
     return { agents, profiles };
+  }
+
+  /**
+   * Every indexed kit whose kit.yaml parsed, valid or not, sorted by name: a lock-free read of the `kits` rows for the
+   * used-by and in-use checks (secrets, projects, the Library), which may run while their own locks are held. A kit
+   * listing a key, project or skill that went missing still lists it.
+   */
+  async indexed(): Promise<{ name: string; valid: boolean; config: KitYaml }[]> {
+    const rows = await this.db
+      .select({ name: schema.kits.name, valid: schema.kits.valid, config: schema.kits.config })
+      .from(schema.kits);
+    return rows
+      .flatMap((r) => (r.config ? [{ name: r.name, valid: r.valid, config: r.config }] : []))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /**
+   * The real folders under a valid kit's `skills/`, sorted (empty for an invalid or unknown kit, or one whose folder
+   * now has a structural issue). Lock-free: the row, then the folder read with `readKit`, never re-indexed.
+   */
+  async bundledSkillsOf(name: string): Promise<string[]> {
+    if (!NAME_PATTERN.test(name)) return [];
+    const [row] = await this.db
+      .select({ valid: schema.kits.valid, path: schema.kits.path })
+      .from(schema.kits)
+      .where(eq(schema.kits.name, name));
+    if (!row?.valid) return [];
+    const read = await readKit(path.join(this.dir, name)).catch(() => undefined);
+    if (!read || read.structure.length) return [];
+    return [...read.bundledSkills].sort();
   }
 
   /** Or §18a item 3: whether a local-runtime agent (archived included) or local profile carries the kit. */

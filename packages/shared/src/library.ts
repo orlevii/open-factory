@@ -100,6 +100,8 @@ export const skillSourceAddBodySchema = z.discriminatedUnion("kind", [
 export const skillStateSchema = z.enum(["ok", "missing", "hidden", "unusable"]);
 
 export const usedBySchema = z.object({
+  /** The kits whose kit.yaml lists it. */
+  kits: z.number().int().nonnegative(),
   profiles: z.number().int().nonnegative(),
   agents: z.number().int().nonnegative(),
 });
@@ -135,7 +137,10 @@ export const sourceSummarySchema = z.object({
   checkFailed: z.boolean(),
 });
 
-/** One group of `GET /api/library/skills`. `group` is the URL form: `host`, `source:<id>`, `profile:<name>`, `unknown`. */
+/**
+ * One group of `GET /api/library/skills`. `group` is the URL form: `host`, `source:<id>`, `profile:<name>`,
+ * `kit:<name>`, `unknown`.
+ */
 export const skillGroupSchema = z.discriminatedUnion("kind", [
   z.object({ group: z.string(), kind: z.literal("host"), skills: z.array(skillRowSchema) }),
   z.object({
@@ -148,6 +153,12 @@ export const skillGroupSchema = z.discriminatedUnion("kind", [
     group: z.string(),
     kind: z.literal("profile"),
     profile: z.string(),
+    skills: z.array(skillRowSchema),
+  }),
+  z.object({
+    group: z.string(),
+    kind: z.literal("kit"),
+    kit: z.string(),
     skills: z.array(skillRowSchema),
   }),
   z.object({ group: z.string(), kind: z.literal("unknown"), skills: z.array(skillRowSchema) }),

@@ -47,6 +47,7 @@ import type { PolicyInputs } from "../agents/policy-inputs.ts";
 import type { Config } from "../config.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
+import { carriesAny } from "../kits/carries.ts";
 import type { KitIndex } from "../kits/kit-index.ts";
 import type { LibraryIndex } from "../library/library-index.ts";
 import { NO_AGENT_AT_REF } from "../routes/ref-params.ts";
@@ -300,22 +301,30 @@ export class ProfileIndex {
     return row?.config ?? null;
   }
 
-  /** Secret key -> the sorted names of the profiles whose indexed `secrets` map names it (invalid ones with a parsed config too). */
-  async secretUsers(): Promise<Map<string, string[]>> {
+  /**
+   * Secret key -> the sorted names of the profiles whose indexed `secrets` map names it (invalid ones with a parsed
+   * config too), or that carry a kit `viaKits` says maps it (key -> kit names; `default` reaches every profile). A
+   * spawn from such a profile is granted the key through the kit. Each profile once per key.
+   */
+  async secretUsers(viaKits: Map<string, string[]> = new Map()): Promise<Map<string, string[]>> {
     const rows = await this.db
       .select({ name: schema.profiles.name, config: schema.profiles.config })
       .from(schema.profiles);
+    const carriers = [...viaKits].map(([key, kits]) => [key, carriesAny(kits)] as const);
     const out = new Map<string, string[]>();
-    for (const r of rows)
-      for (const key of new Set(Object.values(r.config?.secrets ?? {})))
-        out.set(key, [...(out.get(key) ?? []), r.name]);
+    for (const r of rows) {
+      if (!r.config) continue;
+      const keys = new Set(Object.values(r.config.secrets ?? {}));
+      for (const [key, carries] of carriers) if (carries(r.config.kits)) keys.add(key);
+      for (const key of keys) out.set(key, [...(out.get(key) ?? []), r.name]);
+    }
     for (const names of out.values()) names.sort();
     return out;
   }
 
-  /** The sorted names of the profiles whose indexed `secrets` map names `key`. */
-  async usingSecret(key: string): Promise<string[]> {
-    return (await this.secretUsers()).get(key) ?? [];
+  /** The sorted names of the profiles whose indexed `secrets` map names `key`, or that carry one of `viaKits`. */
+  async usingSecret(key: string, viaKits: string[] = []): Promise<string[]> {
+    return (await this.secretUsers(new Map([[key, viaKits]]))).get(key) ?? [];
   }
 
   private index(name: string, ctx: ValidationContext) {

@@ -43,6 +43,7 @@ export async function makeProfileHarness() {
     db: t.db,
     home,
     idx,
+    kits,
     configs,
     defaults,
     dirOf,

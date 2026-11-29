@@ -48,7 +48,7 @@ const detail = (id: string, o: Record<string, unknown> = {}) => ({
   updateSubject: null,
   checkedAt: null,
   checkError: null,
-  usedBy: { profiles: 0, agents: 0 },
+  usedBy: { kits: 0, profiles: 0, agents: 0 },
   update: null,
   ...o,
 });
@@ -308,7 +308,7 @@ test("a refused update shows in the outcome line with its users as links", async
 
 test("Remove source is aria-disabled while the source is used, pointing at the reason, and stays focusable", async () => {
   const { mocks, user } = await open(
-    detail("skills", { skills: names(40), usedBy: { profiles: 1, agents: 2 } }),
+    detail("skills", { skills: names(40), usedBy: { kits: 0, profiles: 1, agents: 2 } }),
     undefined,
     library([
       hostGroup(),

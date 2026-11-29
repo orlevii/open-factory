@@ -1,12 +1,15 @@
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { schema } from "@open-factory/db";
 import { MSG } from "@open-factory/shared";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { ConfigReadModel } from "../agents/config-read-model.ts";
 import { AgentConfigStore } from "../agents/config-store.ts";
 import { seedConfigAgent } from "../agents/testing/config-agents.ts";
 import { FIELD_MSG } from "../field-messages.ts";
+import type { KitIndex } from "../kits/kit-index.ts";
+import { testKitIndex } from "../kits/testing/fake-kits.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { seedTestUser } from "../test/principals.ts";
 import { KeyedMutex } from "../workspace/lock.ts";
@@ -15,6 +18,7 @@ import { ProjectService } from "./project-service.ts";
 let t: Awaited<ReturnType<typeof createTestDb>>;
 let svc: ProjectService;
 let readModel: ConfigReadModel;
+let kits: KitIndex;
 const restarts: string[] = [];
 let root: string;
 let home: string;
@@ -23,12 +27,11 @@ beforeAll(async () => {
   t = await createTestDb();
   await seedTestUser(t.db, "or");
   home = mkdtempSync(path.join(tmpdir(), "of-proj-home-"));
-  readModel = new ConfigReadModel({
-    db: t.db,
-    configs: new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() }),
-  });
+  const configs = new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() });
+  readModel = new ConfigReadModel({ db: t.db, configs });
+  kits = testKitIndex({ db: t.db, factoryHome: home, library: null as never, configs });
   const runtimes = { requestRestart: async (id: string) => void restarts.push(id) };
-  svc = new ProjectService({ db: t.db, runtimes: runtimes as never, readModel });
+  svc = new ProjectService({ db: t.db, runtimes: runtimes as never, readModel, kits });
   root = mkdtempSync(path.join(tmpdir(), "of-proj-"));
 });
 afterAll(() => t.close());
@@ -203,6 +206,7 @@ test("the list and the in-use refusal carry no templates key", async () => {
   expect((e as { extra: object }).extra).toEqual({
     grantedTo: ["tpl-holder"],
     archivedGrantedTo: [],
+    kits: [],
   });
 });
 
@@ -222,8 +226,59 @@ test("update with an unchanged path restarts nobody; one failed restart does not
       },
     } as never,
     readModel,
+    kits,
   });
   const p = await failing.update("same", dir("same-moved"));
   expect(p.hostPath).toBe(realpathSync(dir("same-moved")));
   expect(restarts).toEqual([b]);
+});
+
+/** An indexed kit row naming projects (the table is what the in-use read sees). */
+const kit = (name: string, projects: string[], valid = true) =>
+  t.db.insert(schema.kits).values({
+    name,
+    path: `/k/${name}`,
+    config: { projects } as never,
+    contentHash: name,
+    valid,
+    scannedAt: new Date(),
+  });
+
+test("deleting a project named in a kit.yaml is 409 listing the kit; the kit's carriers count as granted", async () => {
+  await svc.create({ name: "acme-api", hostPath: dir("acme-api") });
+  await kit("acme", ["acme-api"]);
+  await kit("other-kit", ["elsewhere"]);
+  await expect(svc.remove("acme-api")).rejects.toMatchObject({
+    status: 409,
+    code: "project_in_use",
+    message: "Named in kit acme. Remove it from the kit first.",
+    extra: { grantedTo: [], archivedGrantedTo: [], kits: ["acme"] },
+  });
+  const dev = await seedConfigAgent(t.db, home, {
+    handle: "acme-dev",
+    yaml: "runtime: local\nkits: [acme]\n",
+  });
+  const kid = await seedConfigAgent(t.db, home, { handle: "tl-ac01", reportsTo: dev.id });
+  await seedConfigAgent(t.db, home, {
+    handle: "acme-old",
+    yaml: "runtime: local\nkits: [acme]\n",
+    archived: true,
+  });
+  await seedConfigAgent(t.db, home, {
+    handle: "acme-no",
+    yaml: "runtime: local\nkits: [other-kit]\n",
+  });
+  expect((await svc.list()).find((p) => p.name === "acme-api")).toMatchObject({
+    grantedTo: ["acme-dev"],
+    archivedGrantedTo: ["acme-old"],
+  });
+  await expect(svc.remove("acme-api")).rejects.toMatchObject({
+    message:
+      "Granted to @acme-dev. Remove the grant first. Archived agents @acme-old still hold a grant. Named in kit acme. Remove it from the kit first.",
+    extra: { grantedTo: ["acme-dev"], archivedGrantedTo: ["acme-old"], kits: ["acme"] },
+  });
+  restarts.length = 0;
+  await svc.update("acme-api", dir("acme-api-moved"));
+  expect(restarts.sort()).toEqual([dev.id, kid.id].sort());
+  await t.db.delete(schema.kits);
 });

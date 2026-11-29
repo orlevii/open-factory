@@ -7,6 +7,8 @@ import type { AgentRuntimes } from "../agents/runtimes.ts";
 import type { Vault } from "../crypto/vault.ts";
 import { pgCode } from "../db-errors.ts";
 import { ApiError, FieldError } from "../errors.ts";
+import { carriesAny } from "../kits/carries.ts";
+import type { KitIndex } from "../kits/kit-index.ts";
 import type { ProfileIndex } from "../profiles/profile-index.ts";
 
 const aad = (id: string) => `secrets:${id}`;
@@ -19,6 +21,8 @@ export class SecretService {
       vault: Vault;
       readModel: Pick<ConfigReadModel, "agents" | "agentsListing">;
       profiles: Pick<ProfileIndex, "usingSecret" | "secretUsers">;
+      /** The indexed kits (a lock-free table read: no kit lock is taken here). */
+      kits: Pick<KitIndex, "indexed">;
       runtimes: AgentRuntimes;
       log?: { warn: (obj: object, msg: string) => void };
     },
@@ -35,21 +39,43 @@ export class SecretService {
     });
   }
 
-  /** The agents whose agent.yaml maps any env name to `key`, archived ones included and marked; one entry per agent. */
-  private usersOf(key: string): Promise<ConfigUser[]> {
-    return this.d.readModel.agentsListing((y) => Object.values(y.secrets).includes(key));
+  /** Secret key -> the sorted names of the indexed kits whose `secrets:` map names it (invalid-but-parsed ones too). */
+  private async kitsByKey(): Promise<Map<string, string[]>> {
+    const out = new Map<string, string[]>();
+    for (const k of await this.d.kits.indexed())
+      for (const key of new Set(Object.values(k.config.secrets ?? {})))
+        out.set(key, [...(out.get(key) ?? []), k.name]);
+    return out;
+  }
+
+  /**
+   * The agents using `key`: their own agent.yaml maps an env name to it, or their own `kits:` list (a spawned agent's
+   * copied one; every agent for `default`) carries a kit in `viaKits`. Archived ones included and marked; one entry
+   * per agent however many ways it reaches the key. The one list every restart reads.
+   */
+  private async usersOf(key: string, viaKits?: string[]): Promise<ConfigUser[]> {
+    const carries = carriesAny(viaKits ?? (await this.kitsByKey()).get(key) ?? []);
+    return this.d.readModel.agentsListing(
+      (y) => Object.values(y.secrets).includes(key) || carries(y.kits),
+    );
   }
 
   private live(users: ConfigUser[]) {
     return users.filter((u) => !u.archived);
   }
 
+  /**
+   * `kits`: the kits mapping the key. `profiles`: those mapping it themselves or carrying one of those kits (a spawn is
+   * granted it). `agents`: see `usersOf`.
+   */
   async usedBy(key: string): Promise<SecretSummary["usedBy"]> {
+    const kits = (await this.kitsByKey()).get(key) ?? [];
     const [profiles, users] = await Promise.all([
-      this.d.profiles.usingSecret(key),
-      this.usersOf(key),
+      this.d.profiles.usingSecret(key, kits),
+      this.usersOf(key, kits),
     ]);
     return {
+      kits,
       profiles,
       agents: users.map((u) => ({ handle: u.handle, archived: u.archived })),
     };
@@ -71,21 +97,27 @@ export class SecretService {
   }
 
   async list(): Promise<SecretSummary[]> {
+    const kits = await this.kitsByKey();
     const [rows, agents, profiles] = await Promise.all([
       this.d.db.select().from(schema.secrets),
       this.d.readModel.agents(),
-      this.d.profiles.secretUsers(),
+      this.d.profiles.secretUsers(kits),
     ]);
     rows.sort((a, b) => a.displayName.localeCompare(b.displayName) || a.key.localeCompare(b.key));
+    const carriers = [...kits].map(([key, names]) => [key, carriesAny(names)] as const);
     const byKey = new Map<string, ConfigUser[]>();
-    for (const a of agents)
-      for (const key of new Set(Object.values(a.yaml?.secrets ?? {})))
-        byKey.set(key, [...(byKey.get(key) ?? []), a]);
+    for (const a of agents) {
+      if (!a.yaml) continue;
+      const keys = new Set(Object.values(a.yaml.secrets));
+      for (const [key, carries] of carriers) if (carries(a.yaml.kits)) keys.add(key);
+      for (const key of keys) byKey.set(key, [...(byKey.get(key) ?? []), a]);
+    }
     return rows.map((r) => ({
       key: r.key,
       displayName: r.displayName,
       updatedAt: r.updatedAt.toISOString(),
       usedBy: {
+        kits: kits.get(r.key) ?? [],
         profiles: profiles.get(r.key) ?? [],
         agents: (byKey.get(r.key) ?? [])
           .map((u) => ({ handle: u.handle, archived: u.archived }))

@@ -245,6 +245,13 @@ const GroupSection = memo(function GroupSection({
         </PlainHeader>
       );
       break;
+    case "kit":
+      header = (
+        <PlainHeader labelId={labelId} count={skillCount}>
+          Kit <span className="font-mono text-[0.8125rem]">{g.kit}</span>
+        </PlainHeader>
+      );
+      break;
     case "unknown":
       header = (
         <PlainHeader labelId={labelId} count={skillCount}>
@@ -323,6 +330,8 @@ function groupName(g: Group): string {
       return visibleControls(sourceLabel(g.source));
     case "profile":
       return `Profile ${g.profile}`;
+    case "kit":
+      return `Kit ${g.kit}`;
     case "unknown":
       return "Unknown";
   }

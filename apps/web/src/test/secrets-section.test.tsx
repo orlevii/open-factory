@@ -27,7 +27,7 @@ const secret = (o: Partial<SecretSummary> = {}): SecretSummary => ({
   key: "github-token",
   displayName: "GitHub token",
   updatedAt: hoursAgo(3),
-  usedBy: { profiles: [], agents: [] },
+  usedBy: { kits: [], profiles: [], agents: [] },
   ...o,
 });
 const agents = (n: number, archived = false) =>
@@ -62,7 +62,11 @@ const describedText = (el: HTMLElement) =>
 test("the list shows display name, key, updated and a used-by peek with archived users marked", async () => {
   world([
     secret({
-      usedBy: { profiles: ["builder", "reviewer"], agents: [...agents(1), ...agents(1, true)] },
+      usedBy: {
+        kits: [],
+        profiles: ["builder", "reviewer"],
+        agents: [...agents(1), ...agents(1, true)],
+      },
     }),
   ]);
   renderApp("/settings/secrets", alice);
@@ -232,7 +236,7 @@ test("Replace value is its own action: a blank masked field, PUT to /value", asy
 
 test("Delete names how many agents fail to start, caps the users at 8 with Show all, archived marked", async () => {
   const { api } = world(
-    [secret({ usedBy: { profiles: [], agents: [...agents(9), ...agents(1, true)] } })],
+    [secret({ usedBy: { kits: [], profiles: [], agents: [...agents(9), ...agents(1, true)] } })],
     { "DELETE /api/secrets/github-token": () => json(null, 204) },
   );
   renderApp("/settings/secrets", alice);
@@ -280,7 +284,7 @@ test("a later ?addSecret updates the open add sheet and refocuses the value fiel
 
 test("after principal_updated, the used-by peek shows the agent's new handle", async () => {
   const { state } = world(
-    [secret({ usedBy: { profiles: [], agents: [{ handle: "lead", archived: false }] } })],
+    [secret({ usedBy: { kits: [], profiles: [], agents: [{ handle: "lead", archived: false }] } })],
     {
       "GET /api/principals": () => json({ principals: [principal(refFor("lead"), "lead")] }),
     },
@@ -292,7 +296,9 @@ test("after principal_updated, the used-by peek shows the agent's new handle", a
   const peek = await screen.findByRole("dialog", { name: "Used by GitHub token" });
   expect(await within(peek).findByRole("link", { name: "@lead" })).toBeInTheDocument();
   state.secrets = [
-    secret({ usedBy: { profiles: [], agents: [{ handle: "builder", archived: false }] } }),
+    secret({
+      usedBy: { kits: [], profiles: [], agents: [{ handle: "builder", archived: false }] },
+    }),
   ];
   act(() =>
     pushFrame({
@@ -307,14 +313,14 @@ test("after principal_updated, the used-by peek shows the agent's new handle", a
 });
 
 test("the delete dialog follows the list: it counts the current users and closes when the secret is gone", async () => {
-  const { state } = world([secret({ usedBy: { profiles: [], agents: agents(2) } })]);
+  const { state } = world([secret({ usedBy: { kits: [], profiles: [], agents: agents(2) } })]);
   const { queryClient } = renderApp("/settings/secrets", alice);
   const region = await section();
   const r = await waitFor(() => row(region, "github-token"));
   await userEvent.click(within(r).getByRole("button", { name: "Delete…" }));
   const dialog = await screen.findByRole("alertdialog", { name: "Delete GitHub token?" });
   expect(dialog).toHaveTextContent("2 agents restart");
-  state.secrets = [secret({ usedBy: { profiles: [], agents: agents(3) } })];
+  state.secrets = [secret({ usedBy: { kits: [], profiles: [], agents: agents(3) } })];
   await act(() => queryClient.invalidateQueries({ queryKey: ["secrets"] }));
   await waitFor(() =>
     expect(screen.getByRole("alertdialog")).toHaveTextContent("3 agents restart"),

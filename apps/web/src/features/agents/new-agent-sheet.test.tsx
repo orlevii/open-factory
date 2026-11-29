@@ -1198,7 +1198,7 @@ function storingSecrets() {
     key: string;
     displayName: string;
     updatedAt: string;
-    usedBy: { profiles: string[]; agents: { handle: string; archived: boolean }[] };
+    usedBy: { kits: string[]; profiles: string[]; agents: { handle: string; archived: boolean }[] };
   }[] = [];
   return {
     secrets,
@@ -1209,7 +1209,7 @@ function storingSecrets() {
           key,
           displayName,
           updatedAt: "2026-11-22T08:00:00.000Z",
-          usedBy: { profiles: [], agents: [] },
+          usedBy: { kits: [], profiles: [], agents: [] },
         };
         secrets.push(secret);
         return json({ secret }, 201);

@@ -25,7 +25,7 @@ const detail = (group: string, name: string, o: Record<string, unknown> = {}) =>
   name,
   description: `${name} description`,
   state: "ok",
-  usedBy: { profiles: 0, agents: 0 },
+  usedBy: { kits: 0, profiles: 0, agents: 0 },
   group,
   hooks: [],
   usedByProfiles: [],
@@ -52,7 +52,7 @@ const sourceDetail = {
   updateSubject: null,
   checkedAt: null,
   checkError: null,
-  usedBy: { profiles: 0, agents: 0 },
+  usedBy: { kits: 0, profiles: 0, agents: 0 },
   update: null,
 };
 

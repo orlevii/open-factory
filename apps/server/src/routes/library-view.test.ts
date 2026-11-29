@@ -34,7 +34,7 @@ const detail = {
   updateSubject: null,
   checkedAt: null,
   checkError: null,
-  usedBy: { profiles: 0, agents: 0 },
+  usedBy: { kits: 0, profiles: 0, agents: 0 },
 };
 
 let app: ReturnType<typeof Fastify> | undefined;

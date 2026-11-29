@@ -8,11 +8,15 @@ import { mentions, pgCode } from "../db-errors.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
 import { resolveHostFolder } from "../host-path.ts";
+import { carriesAny } from "../kits/carries.ts";
+import type { KitIndex } from "../kits/kit-index.ts";
 
 type ProjectRow = typeof schema.projects.$inferSelect;
 interface Grants {
   active: ConfigUser[];
   archived: ConfigUser[];
+  /** The kits whose kit.yaml `projects:` names it. */
+  kits: string[];
 }
 
 /** The agents whose own agent.yaml names the project: a spawned child follows its spawner and isn't granted itself. */
@@ -24,19 +28,29 @@ export class ProjectService {
       db: Db;
       runtimes: AgentRuntimes;
       readModel: Pick<ConfigReadModel, "agentsUsing">;
+      /** The indexed kits (a lock-free table read: no kit lock is taken here). */
+      kits: Pick<KitIndex, "indexed">;
       log?: { warn: (obj: object, msg: string) => void };
     },
   ) {}
 
   /**
-   * The agents whose agent.yaml lists the project, plus their live spawned children, whose projects follow their
-   * spawner (spec §9). Archived ones are listed apart (spec §14).
+   * The agents whose agent.yaml lists the project or carries a kit (every agent for `default`) whose kit.yaml lists
+   * it, plus their live spawned children, whose projects follow their spawner (spec §9). Archived ones are listed
+   * apart (spec §14). The kits come from the index (invalid-but-parsed ones too).
    */
   private async grants(name: string): Promise<Grants> {
-    const users = await this.d.readModel.agentsUsing((y) => y.projects.includes(name));
+    const kits = (await this.d.kits.indexed())
+      .filter((k) => (k.config.projects ?? []).includes(name))
+      .map((k) => k.name);
+    const carries = carriesAny(kits);
+    const users = await this.d.readModel.agentsUsing(
+      (y) => y.projects.includes(name) || carries(y.kits),
+    );
     return {
       active: users.filter((u) => !u.archived),
       archived: users.filter((u) => u.archived),
+      kits,
     };
   }
 
@@ -135,7 +149,7 @@ export class ProjectService {
 
   private async inUse(name: string) {
     const g = await this.grants(name);
-    if (!g.active.length && !g.archived.length) return undefined;
+    if (!g.active.length && !g.archived.length && !g.kits.length) return undefined;
     const grantedTo = direct(g.active);
     const archivedGrantedTo = direct(g.archived);
     const message = [
@@ -143,12 +157,16 @@ export class ProjectService {
       archivedGrantedTo.length
         ? `Archived agents ${mentions(archivedGrantedTo)} still hold a grant.`
         : "",
+      g.kits.length
+        ? `Named in ${g.kits.length === 1 ? "kit" : "kits"} ${g.kits.join(", ")}. Remove it from the ${g.kits.length === 1 ? "kit" : "kits"} first.`
+        : "",
     ]
       .filter(Boolean)
       .join(" ");
     return new ApiError(409, "project_in_use", message, {
       grantedTo,
       archivedGrantedTo,
+      kits: g.kits,
     });
   }
 

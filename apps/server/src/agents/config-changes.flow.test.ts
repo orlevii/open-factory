@@ -846,7 +846,7 @@ describe("kitSaved (plan Task 6: kit edits restart carriers, one rule)", () => {
     ]);
   });
 
-  test("a carrier that resolves on one side only gets the restart check alone; a refused write applies nothing", async () => {
+  test("a carrier that resolves on one side only gets the restart check alone (one that no longer resolves re-reads nothing, so the runtime leaves it running); a refused write applies nothing", async () => {
     const broke = row();
     const fixed = row();
     const w = world({
@@ -862,6 +862,10 @@ describe("kitSaved (plan Task 6: kit edits restart carriers, one rule)", () => {
     });
     await new Promise((r) => setImmediate(r));
     expect(w.restarts.map((r) => r.id).sort()).toEqual([broke.id, fixed.id].sort());
+    // The broken carrier's check re-reads no config: `requestRestart` with `current` undefined keeps its process.
+    const brokeCheck = w.restarts.find((r) => r.id === broke.id);
+    expect(brokeCheck && "current" in brokeCheck).toBe(true);
+    expect(brokeCheck?.current).toBeUndefined();
     expect([w.notices, w.appendedToStore]).toEqual([[], []]);
 
     w.restarts.length = 0;

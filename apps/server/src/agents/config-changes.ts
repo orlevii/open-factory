@@ -304,8 +304,9 @@ export class ConfigChanges {
    * released: its restart checks resolve through the locked `layerOf`.
    *
    * A carrier that resolves before but not after (the write broke the kit for it) or neither gets the restart check
-   * alone: the runtime re-reads the config and a start fails closed. One that resolves after only gets `apply` with no
-   * `before` (no event, the restart check), as a save does.
+   * alone, which does NOT restart it: the runtime's re-read resolves nothing, so its process keeps running on what it
+   * started with (the old kit) and only its next start reads the kit again and fails closed. One that resolves after
+   * only gets `apply` with no `before` (no event, the restart check), as a save does.
    */
   async kitSaved<T>(kit: string, actor: Actor, write: () => Promise<T>): Promise<T> {
     const { kits } = this.d;
@@ -350,7 +351,10 @@ export class ConfigChanges {
     return result;
   }
 
-  /** A restart check alone, for a running process: decided in the runtime's job against a fresh read. */
+  /**
+   * A restart check alone, for a running process: decided in the runtime's job against a fresh read. A read that
+   * resolves nothing (`current` undefined) leaves the process running as it started; nothing restarts it.
+   */
   private async checkRestart(agent: AgentRecord, actor: Actor): Promise<void> {
     const wake = actor.kind === "agent" && actor.id === agent.id;
     if (!(await this.d.runtimes.get(agent.id))?.hasProcess()) return;

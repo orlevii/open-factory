@@ -28,7 +28,7 @@
   - `Already set here: pick one.` (the same env name under `env:` and `secrets:` of one file)
   - `No such secret.` (a map value naming no existing key)
   - `Key already in use.` / `Use lowercase letters, digits, -.` (create; key = `nameSchema`)
-  - Start, unchanged in form: `Secret <key> isn't set. Add it in Settings → Secrets.` and `Can't decrypt secret <key>. Was FACTORY_SECRET_KEY changed?`
+  - Start, unchanged in form: `Secret <key> isn't set. Add it in Settings → Secrets.` and `Can't decrypt secret <key>. Was FACTORY_SECRET_KEY changed?` **Accepted, documented limit:** these name the key from the file. A validated write never stores a token as a key, but a hand edit could put a short lowercase token that fits `nameSchema` into the key's place, and it would reach events. Low risk, so it's accepted, and the PR body notes it.
   - Consent note: `Spawned agents get <profile>'s secrets: <ENV, ENV>.` (env names only; omitted when the profile has none)
   - Add-secret help: `Can't be changed later.` under the derived key line.
   - Delete dialog: `Delete <display name>? <N> agents restart and fail to start until it's reassigned.`
@@ -146,7 +146,8 @@
   - A human mapping `CLAUDE_CONFIG_DIR` → `Reserved by the factory.` (done-when: reserved names refused).
   - An agent actor mapping `HTTPS_PROXY` → the tier 2 copy, while a human mapping it → valid.
   - Review Focus 2: `{ GH_TOKEN: "ghp_abc123" }` → `No such secret.`, and the serialised issues, the 400 body and the stored event contain no `ghp_abc123`.
-  - The same checks on `profile.yaml` through `validateProfile`.
+  - The same checks on `profile.yaml` **writes** through `validateProfile`.
+  - **Scan is different from write (proxy review):** a missing key is refused at write. At **scan** (the profile index rescan) it's a **warning**, not an error. The profile stays valid and spawnable, Configure and the Profiles page mark the key missing, and a spawned child's start fails closed with the standard `Secret <key> isn't set…`, the same path as any agent. So profile validity never depends on the secrets table, and nothing needs a rescan when a secret changes. Pass `mode: "write" | "scan"` into the secret-reference check. Test: delete a secret a profile uses → the profile is still in `spawn_agent`'s enum, the spawned child's start fails with the copy; re-create the secret → the next spawn works with no rescan.
 - [ ] **Step 2–4:** FAIL → implement → PASS.
 - [ ] **Step 5: Commit** `feat(server): validate ENV: key assignments with the env-name rules`.
 
@@ -296,6 +297,8 @@ Composition: no boolean-mode props. The secret row and the env row are separate 
   - **Reset step:** drop the database and re-enter secrets, and rewrite `secrets:` lists in hand-kept `agent.yaml`/`profile.yaml` as `ENV: key` maps.
   - Breaking changes: `PUT /api/secrets/:name`, secret names as env vars, and the spawn secret intersection are gone.
   - Not in this PR: kit secrets (PR 4).
+  - Known limit: start-failure messages name the secret key from the file, so a hand-edited token in a key's place could reach events. Validated writes refuse it.
+  - A missing secret marks a profile with a warning, not as invalid, so the profile stays spawnable and the child fails closed at start.
   - Verification totals.
   - Ends with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
 - [ ] **Step 2:** Report the path and the head SHA. Don't open the PR.

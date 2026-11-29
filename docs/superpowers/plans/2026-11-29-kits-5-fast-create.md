@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-11-28-profiles-and-kits-design.md`, §17 row 5. Sections: §8.1, §8.2, §13.0, §13.1, §13.4, §13.5 (New profile unstacked), §13.8, §11 (`create_agent`), §16, §18a. The earlier plans are `docs/superpowers/plans/2026-11-29-kits-{1-agent-config,2-profiles,3-secrets,4-kits}.md`.
 
-**Before Task 1:** rebase this branch onto PR 4's final head, then check every "from PR n Task N" interface named below against the code. If one differs, follow the code and note it in the PR body.
+**Before Task 1:** rebase this branch onto **PR 4b's (`kits/configure`) final head** (PR 5 now stacks on PR 4b, "one Configure page", which deletes the Edit agent sheet and exports shared identity field parts), then check every "from PR n Task N" interface named below against the code. If one differs, follow the code and note it in the PR body.
 
 ## Global Constraints
 
@@ -70,7 +70,7 @@ These override the task text below where they differ. Each UI task points here, 
   - "Create @…" wraps and never truncates; test with a 40-character handle.
 - **DR6 Profile entry point (Task 5).** The Profiles page row ⋯ gets "Create agent from this profile", which opens `{ kind: "new-agent", profile }` and applies `pickProfile` on open, with a test. This is the only use of the store's `profile?`.
 - **DR7 Draft and reopen (Task 5).** A closed sheet keeps its draft, and on reopen the line "Draft kept · Discard" shows. An explicit `manager` from a sidebar `+` replaces the draft's manager and keeps the rest. Test both.
-- **DR8 Description in More (Task 5).** It uses the **agent description's existing schema and copy** (optional identity, the same validator as the Edit agent sheet), not the profile rules. It's a single-line field, so Enter submits. The one-line rule belongs to Save as profile, which re-validates as a profile description (proxy review). If May spawn reuses the PR 3 picker, the consent note comes with it.
+- **DR8 Description in More (Task 5).** It uses the **agent description's existing schema and copy** (optional identity, the same validator as **Configure → Identity** from PR 4b; reuse PR 4b's `DescriptionField`), not the profile rules. It's a single-line field, so Enter submits. The one-line rule belongs to Save as profile, which re-validates as a profile description (proxy review). If May spawn reuses the PR 3 picker, the consent note comes with it.
 - **DR9 Label (Task 5).** The toggle reads **"More options"** (DESIGN "Forms", the existing `MoreOptions`). The spec §13.1 sketch is amended to match.
 
 **Save as profile (Task 7)**
@@ -92,7 +92,7 @@ These override the task text below where they differ. Each UI task points here, 
 - **DR16 Availability.**
   - The button is hidden for terminated spawned agents (reaped, §8.5) and shown for archived ones.
   - 404 and 409 errors go to the outcome line.
-- **DR17 Placement.** An **outline** button in the Configure header (a header-level standalone action, DESIGN "Buttons"). Below md, or when the header is crowded, it becomes a labelled item in the header's ⋯, opening the drawer. Spec §13.4 changes "ghost" to "outline".
+- **DR17 Placement.** An **outline** button in the merged Configure header from PR 4b (beside its status region; the page has Identity first) (a header-level standalone action, DESIGN "Buttons"). Below md, or when the header is crowded, it becomes a labelled item in the header's ⋯, opening the drawer. Spec §13.4 changes "ghost" to "outline".
 - **DR18 Failure.** A non-409 failure shows "Couldn't save" on the reserved outcome line above the buttons, not a toast.
 
 **Your account (Task 8)**
@@ -159,6 +159,8 @@ Rules for every UI task: list each state the designer will check (empty, filled,
 
 ### Task 4: Create form state: handle first, derived display name, summary
 
+> **Reuse PR 4b's identity parts** (`apps/web/src/features/agents/identity/`): `HandleField` (`mode: "create"`, `autoFocus`), `DisplayNameField` (`derivedFrom` = the handle), `DescriptionField`, `ManagerField`, `ManageOrgField` and `useCanManage`. Don't build create-only copies. PR 4b deleted the Edit agent sheet, so `agent-form-state.ts` serves Create only: drop anything left there that only the edit sheet used.
+
 > Apply the Design review amendments DR2, DR4 (binding).
 
 **Files:**
@@ -218,6 +220,8 @@ The sheet, top to bottom (DESIGN A1, "Forms", "Overlays"):
 - [ ] **Step 5:** Commit `refactor(web)!: New profile is no longer stacked on New agent`.
 
 ### Task 7: Save as profile
+
+> **Entry points after PR 4b:** the agent menu has a single "Configure" item (Edit is gone), so Save as profile is reached from the Configuration page header only, plus the palette action "Save @dev as profile". Hide it in every read-only state PR 4b defines (spawned agents keep it, per DR16, since saving reads config; archived keep it; terminated have no page).
 
 > Apply the Design review amendments DR10–DR18 (binding).
 

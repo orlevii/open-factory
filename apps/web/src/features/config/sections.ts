@@ -1,0 +1,93 @@
+import {
+  AGENT_CONFIG_FILES,
+  type AgentConfigFile,
+  canonicalJson,
+  type ProfileIssue,
+} from "@open-factory/shared";
+import type { IdentityKey } from "./identity";
+import { CONFIG_COPY, IDENTITY_COPY, KITS_COPY, RUN_SETTINGS_COPY } from "./messages";
+import { readYamlRecord } from "./yaml-record";
+
+/** The Configuration tab's sections in page order: their DOM ids (also the `?section=` values) and their titles. */
+export const CONFIG_SECTIONS = [
+  { id: "identity", title: IDENTITY_COPY.title },
+  { id: "run-settings", title: RUN_SETTINGS_COPY.title },
+  { id: "kits", title: KITS_COPY.title },
+  { id: "env", title: "Environment and secrets" },
+  { id: "mcp", title: "MCP servers" },
+  { id: "skills", title: "Skills" },
+  { id: "projects", title: "Projects" },
+  { id: "permissions", title: CONFIG_COPY.permissionsTitle },
+  { id: "persona", title: "Persona" },
+  { id: "spawning", title: "Spawning" },
+] as const;
+export type SectionId = (typeof CONFIG_SECTIONS)[number]["id"];
+
+export const isSectionId = (v: unknown): v is SectionId => CONFIG_SECTIONS.some((s) => s.id === v);
+
+export type SectionMark = { dirty: boolean; error: boolean };
+export type SectionMarks = Readonly<Record<SectionId, SectionMark>>;
+
+/** The agent.yaml keys each section owns. */
+const YAML_KEYS: Partial<Record<SectionId, readonly string[]>> = {
+  "run-settings": ["runtime", "image", "model", "effort", "warm_window_minutes", "credential"],
+  kits: ["kits"],
+  env: ["env", "secrets"],
+  skills: ["skills"],
+  projects: ["projects"],
+  permissions: ["permission_mode"],
+  spawning: ["may_spawn"],
+};
+/** The sections a whole file belongs to, besides agent.yaml's keys. */
+const FILE_SECTION: Partial<Record<AgentConfigFile, SectionId>> = {
+  "mcp.json": "mcp",
+  "settings.json": "permissions",
+  "AGENTS.md": "persona",
+};
+
+/** The section an issue (its file and the first segment of its path) shows under; undefined when none owns it. */
+function issueSection(i: ProfileIssue): SectionId | undefined {
+  if (i.file === "agent.yaml") {
+    const key = i.path?.split(".")[0];
+    return CONFIG_SECTIONS.find((s) => key && YAML_KEYS[s.id]?.includes(key))?.id;
+  }
+  return FILE_SECTION[i.file as AgentConfigFile];
+}
+
+/**
+ * Which sections hold unsaved edits and which hold an error, from the page's one draft: the files as edited against
+ * the files as saved (a yaml key by its value, a whole file by its text), the identity's changed fields, and the
+ * draft's error issues by the key or file they are on.
+ */
+export function sectionMarks(input: {
+  files: Readonly<Record<AgentConfigFile, string>>;
+  saved: Readonly<Record<AgentConfigFile, string>>;
+  issues: readonly ProfileIssue[];
+  identityChanged: readonly IdentityKey[];
+}): SectionMarks {
+  const { files, saved, issues, identityChanged } = input;
+  const dirty = new Set<SectionId>();
+  if (identityChanged.some((k) => k !== "manageOrg")) dirty.add("identity");
+  if (identityChanged.includes("manageOrg")) dirty.add("permissions");
+  for (const f of AGENT_CONFIG_FILES) {
+    const section = FILE_SECTION[f];
+    if (section && files[f] !== saved[f]) dirty.add(section);
+  }
+  if (files["agent.yaml"] !== saved["agent.yaml"]) {
+    const now = readYamlRecord(files["agent.yaml"]);
+    const was = readYamlRecord(saved["agent.yaml"]);
+    for (const s of CONFIG_SECTIONS) {
+      const same = (k: string) =>
+        canonicalJson(now?.[k] ?? null) === canonicalJson(was?.[k] ?? null);
+      if (YAML_KEYS[s.id]?.some((k) => !same(k))) dirty.add(s.id);
+    }
+  }
+  const errors = new Set<SectionId>();
+  for (const i of issues) {
+    const s = i.severity === "error" ? issueSection(i) : undefined;
+    if (s) errors.add(s);
+  }
+  return Object.fromEntries(
+    CONFIG_SECTIONS.map((s) => [s.id, { dirty: dirty.has(s.id), error: errors.has(s.id) }]),
+  ) as SectionMarks;
+}

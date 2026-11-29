@@ -1,10 +1,19 @@
-import { type ReactNode, type Ref, useId } from "react";
+import { createContext, type ReactNode, type Ref, use, useId } from "react";
 import { FieldShell } from "@/components/field-shell";
 import { Button } from "@/components/ui/button";
+import { arrivalProps } from "@/features/skills/list-parts";
+import type { Arrival } from "@/lib/use-arrival";
 import type { ConfigField } from "./fields";
 import { fieldPath } from "./fields";
 import { CONFIG_COPY, CONFIG_FIELD_MSG } from "./messages";
 import { useConfigScope } from "./scope";
+
+/** The section the page arrived at by `?section=`: it carries the arrival tint until the tint has faded. */
+export const SectionArrivalContext = createContext<{
+  id: string | undefined;
+  arrival: Arrival | undefined;
+  onArrivedEnd: () => void;
+} | null>(null);
 
 /**
  * One form section (spec §12.2): an h2, then its fields in an I4 `field-stack`. `totals` follow the title on the label
@@ -27,11 +36,20 @@ export function Section({
   children: ReactNode;
 }) {
   const id = useId();
+  const arrived = use(SectionArrivalContext);
+  const mine = arrived && sectionId !== undefined && arrived.id === sectionId;
   return (
-    <section id={sectionId} ref={ref} aria-labelledby={id} className="grid gap-3">
+    <section
+      id={sectionId}
+      ref={ref}
+      aria-labelledby={id}
+      className="grid gap-3"
+      {...(mine ? arrivalProps(arrived.arrival, arrived.onArrivedEnd) : {})}
+    >
       <div className="flex min-h-7 items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-1">
-          <h2 id={id} className="text-[0.9375rem] font-medium">
+          {/* Focusable by script: a jump from the section nav lands on the heading. */}
+          <h2 id={id} tabIndex={-1} className="text-[0.9375rem] font-medium outline-none">
             {title}
           </h2>
           {totals}

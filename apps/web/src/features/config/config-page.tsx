@@ -45,6 +45,9 @@ import {
 } from "./page-outcome";
 import { issueLine, RawFileTab } from "./raw-file-tab";
 import type { RawTarget } from "./scope";
+import { SectionArrivalContext } from "./section";
+import { SectionNav, useSectionJump } from "./section-nav";
+import { type SectionId, sectionMarks } from "./sections";
 import { type AgentConfigDraft, identityFields, useAgentConfigDraft } from "./use-config-draft";
 
 type Tab = "config" | AgentConfigFile;
@@ -71,7 +74,14 @@ function rawTarget(at: RawTarget, files: Record<AgentConfigFile, string>) {
  * The agent Configure page (spec §13.3): the header, the status line, then the Configuration tab and one raw tab per
  * config file over one draft of the files, and the page footer. A spawned agent's is read-only.
  */
-export function AgentConfigPage({ agentRef }: { agentRef: string }) {
+export function AgentConfigPage({
+  agentRef,
+  section,
+}: {
+  agentRef: string;
+  /** The `?section=` the page opens at (validated by the route). */
+  section?: SectionId | undefined;
+}) {
   const detail = useQuery(agentDetailQueryOptions(agentRef));
   const config = useQuery(agentConfigQueryOptions(agentRef));
   const agent = detail.data?.agent;
@@ -89,12 +99,12 @@ export function AgentConfigPage({ agentRef }: { agentRef: string }) {
       ) : (
         <Skeleton className="h-40" />
       );
-  else body = <AgentConfigEditor key={agentRef} agent={agent} />;
+  else body = <AgentConfigEditor key={agentRef} agent={agent} section={section} />;
   return (
     <>
       <ConfigHeader agentRef={agentRef} agent={agent} />
       <PageBody>
-        <div className="grid max-w-[44rem] min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
+        <div className="grid max-w-[58rem] min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
           <BackToAgent agentRef={agentRef} handle={agent?.handle} />
           {body}
         </div>
@@ -141,7 +151,13 @@ const ConfigHeader = memo(function ConfigHeader({
   );
 });
 
-function AgentConfigEditor({ agent }: { agent: AgentSummary }) {
+function AgentConfigEditor({
+  agent,
+  section,
+}: {
+  agent: AgentSummary;
+  section: SectionId | undefined;
+}) {
   const agentRef = agent.ref;
   const qc = useQueryClient();
   const draft = useAgentConfigDraft(agentRef);
@@ -169,6 +185,21 @@ function AgentConfigEditor({ agent }: { agent: AgentSummary }) {
   // One draft: the files and the identity (spec §13.3a).
   const dirty = state.dirty.size > 0 || draft.identity.changed.length > 0;
   const running = isRunning(agent);
+  // The saved files the marks compare against: what the config query holds.
+  const savedFiles = useQuery(agentConfigQueryOptions(agentRef)).data?.files;
+  const marks = useMemo(
+    () =>
+      sectionMarks({
+        files: state.files,
+        saved: Object.fromEntries(
+          AGENT_CONFIG_FILES.map((f) => [f, savedFiles?.[f].content ?? state.files[f]]),
+        ) as Record<AgentConfigFile, string>,
+        issues: state.issues,
+        identityChanged: draft.identity.changed,
+      }),
+    [state.files, state.issues, savedFiles, draft.identity.changed],
+  );
+  const jump = useSectionJump(section);
   const errorFiles = useMemo(
     () => new Set(state.issues.filter((i) => i.severity === "error").map((i) => i.file)),
     [state.issues],
@@ -350,7 +381,7 @@ function AgentConfigEditor({ agent }: { agent: AgentSummary }) {
         className="@container min-w-0 gap-4"
       >
         <TabSelect tab={tab} onTab={setTab} dirty={state.dirty} errorFiles={errorFiles} />
-        <TabsList className="h-9! w-full justify-start gap-1 overflow-x-auto rounded-none border-b p-0 @max-[40rem]:hidden">
+        <TabsList className="h-9! w-full max-w-[44rem] justify-start gap-1 overflow-x-auto rounded-none border-b p-0 @max-[40rem]:hidden">
           <TabsTrigger value="config" className={TAB}>
             {CONFIG_PAGE_COPY.tabForm}
           </TabsTrigger>
@@ -377,19 +408,26 @@ function AgentConfigEditor({ agent }: { agent: AgentSummary }) {
         {/* Always mounted, hidden while a file tab shows, so the form's own state (an open MCP editor, Show all)
             survives a visit to a file. Radix lets `hidden` override its own under forceMount. */}
         <TabsContent value="config" forceMount hidden={tab !== "config"} className="min-w-0">
-          <AgentConfigForm
-            key={formEpoch}
-            state={state}
-            actions={formActions}
-            identity={identity}
-            avatarVersion={agent.avatarVersion}
-            meta={meta}
-            readOnly={readOnly}
-            onShowRaw={onShowRaw}
-          />
+          <div className="grid min-w-0 gap-4 @min-[40rem]:grid-cols-[11.25rem_minmax(0,1fr)] @min-[40rem]:gap-10">
+            <SectionNav marks={marks} selected={jump.selected} onJump={jump.jump} />
+            <div className="min-w-0 max-w-[44rem]">
+              <SectionArrivalContext value={jump.arrival}>
+                <AgentConfigForm
+                  key={formEpoch}
+                  state={state}
+                  actions={formActions}
+                  identity={identity}
+                  avatarVersion={agent.avatarVersion}
+                  meta={meta}
+                  readOnly={readOnly}
+                  onShowRaw={onShowRaw}
+                />
+              </SectionArrivalContext>
+            </div>
+          </div>
         </TabsContent>
         {AGENT_CONFIG_FILES.map((f) => (
-          <TabsContent key={f} value={f} className="min-w-0">
+          <TabsContent key={f} value={f} className="min-w-0 max-w-[44rem]">
             <RawFileTab
               agentRef={agentRef}
               file={f}

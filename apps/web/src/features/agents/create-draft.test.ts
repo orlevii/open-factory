@@ -1,0 +1,136 @@
+import { expect, test } from "vitest";
+import {
+  type CreateDraft,
+  moreSummary,
+  type PickableProfile,
+  pickProfile,
+  setDescription,
+  setKits,
+  setRuntime,
+  submitLabel,
+  toCreateBody,
+} from "./agent-form-state";
+
+const base: CreateDraft = {
+  handle: "",
+  managerRef: "u_alice",
+  kits: [],
+  maySpawn: [],
+  projects: [],
+  manageOrg: false,
+  filledBy: {},
+};
+const designer: PickableProfile = {
+  name: "designer",
+  description: "Designs things",
+  kits: ["figma"],
+  runtime: "docker",
+};
+const dev: PickableProfile = { name: "dev", description: "Writes code", kits: ["github", "lint"] };
+const ctx = {
+  defaultCredential: "main",
+  credentials: ["main", "alt"],
+  defaultRuntime: "docker",
+} as const;
+
+test("swapping profiles keeps a description the user typed, and changes the kits", () => {
+  let d = pickProfile(base, designer, { allowLocal: true });
+  expect(d.description).toBe("Designs things");
+  expect(d.kits).toEqual(["figma"]);
+  d = setDescription(d, "My own words");
+  d = pickProfile(d, dev, { allowLocal: true });
+  expect(d.description).toBe("My own words");
+  expect(d.kits).toEqual(["github", "lint"]);
+  expect(d.profile).toBe("dev");
+});
+
+test("swapping profiles replaces a description the profile filled", () => {
+  const d = pickProfile(pickProfile(base, designer, { allowLocal: true }), dev, {
+    allowLocal: true,
+  });
+  expect(d.description).toBe("Writes code");
+});
+
+test("clearing the profile removes what it filled; a kit the user added stays", () => {
+  let d = pickProfile(base, dev, { allowLocal: true });
+  d = setKits(d, [...d.kits, "mine"]);
+  d = pickProfile(d, undefined, { allowLocal: true });
+  expect(d.kits).toEqual(["mine"]);
+  expect(d.description).toBeUndefined();
+  expect(d.profile).toBeUndefined();
+  expect(
+    pickProfile(pickProfile(base, dev, { allowLocal: true }), undefined, { allowLocal: true }).kits,
+  ).toEqual([]);
+});
+
+test("a kit the user had before the pick is theirs and survives the clear", () => {
+  let d = setKits(base, ["github"]);
+  d = pickProfile(d, dev, { allowLocal: true });
+  expect(d.kits).toEqual(["github", "lint"]);
+  expect(pickProfile(d, undefined, { allowLocal: true }).kits).toEqual(["github"]);
+});
+
+test("the profile's runtime fills an unset runtime; a chosen one stays; local is ignored when disallowed", () => {
+  const local: PickableProfile = { name: "l", description: "x", kits: [], runtime: "local" };
+  expect(pickProfile(base, local, { allowLocal: false }).runtime).toBeUndefined();
+  expect(pickProfile(base, local, { allowLocal: true }).runtime).toBe("local");
+  const chosen = setRuntime(base, "docker");
+  expect(pickProfile(chosen, local, { allowLocal: true }).runtime).toBe("docker");
+  const filled = pickProfile(base, local, { allowLocal: true });
+  expect(pickProfile(filled, undefined, { allowLocal: true }).runtime).toBeUndefined();
+});
+
+test("submitLabel names the handle once typed", () => {
+  expect(submitLabel({ ...base, handle: "" })).toBe("Create agent");
+  expect(submitLabel({ ...base, handle: "dev" })).toBe("Create @dev");
+});
+
+test("moreSummary: defaults", () => {
+  expect(moreSummary(base, ctx)).toBe(
+    "Docker · Factory default credential · default kit · spawning off",
+  );
+});
+
+test("moreSummary: credential phrases", () => {
+  expect(moreSummary({ ...base, credential: "alt" }, ctx)).toContain("Credential alt");
+  const none = { credentials: ["a", "b"], defaultRuntime: "docker" } as const;
+  expect(moreSummary(base, none)).toContain("No default credential");
+  const one = { credentials: ["solo"], defaultRuntime: "docker" } as const;
+  expect(moreSummary(base, one)).toContain("Credential solo");
+});
+
+test("moreSummary: kits, at most three then + N more; spawning singular and plural; grants", () => {
+  expect(moreSummary(pickProfile(base, dev, { allowLocal: true }), ctx)).toContain(
+    "default kit + github, lint",
+  );
+  expect(moreSummary({ ...base, kits: ["a", "b", "c", "d", "e"] }, ctx)).toContain(
+    "default kit + a, b, c + 2 more",
+  );
+  expect(moreSummary({ ...base, maySpawn: ["x", "y"] }, ctx)).toContain("may spawn 2 profiles");
+  expect(moreSummary({ ...base, maySpawn: ["x"] }, ctx)).toContain("may spawn 1 profile");
+  const s = moreSummary({ ...base, projects: ["p"], manageOrg: true, runtime: "local" }, ctx);
+  expect(s).toBe(
+    "Local · Factory default credential · default kit · spawning off · 1 project · manages the org",
+  );
+  expect(moreSummary({ ...base, projects: ["p", "q"] }, ctx)).toContain("2 projects");
+});
+
+test("toCreateBody: a handle and a manager is exactly those two", () => {
+  expect(toCreateBody({ ...base, handle: "dev" })).toEqual({ handle: "dev", reportsTo: "u_alice" });
+});
+
+test("toCreateBody: sends what the user set, not what a profile filled", () => {
+  const d = pickProfile({ ...base, handle: "dev" }, dev, { allowLocal: true });
+  expect(toCreateBody(d)).toEqual({ handle: "dev", reportsTo: "u_alice", profile: "dev" });
+  const e = setKits(setDescription(d, " Mine "), ["github"]);
+  expect(toCreateBody({ ...e, displayName: " Dev ", credential: "alt", manageOrg: true })).toEqual({
+    handle: "dev",
+    reportsTo: "u_alice",
+    profile: "dev",
+    displayName: "Dev",
+    description: "Mine",
+    kits: ["github"],
+    credential: "alt",
+    manageOrg: true,
+  });
+});

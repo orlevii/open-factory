@@ -118,9 +118,22 @@ test("ColourField for a spawned agent is Auto and read-only", () => {
 });
 
 test("ManageOrgField shows the help line with the handle", () => {
-  render(<ManageOrgField handle="dev" value={false} onChange={() => {}} />);
+  render(
+    <ManageOrgField
+      variant={{ kind: "configure", handle: "dev" }}
+      value={false}
+      onChange={() => {}}
+    />,
+  );
   expect(screen.getByRole("checkbox")).toHaveAccessibleDescription(
     /^Gives @dev the org tools: create and configure agents, kits and profiles\./,
+  );
+});
+
+test("ManageOrgField in Create never names a handle: the note speaks of this agent", () => {
+  render(<ManageOrgField variant={{ kind: "create" }} value={false} onChange={() => {}} />);
+  expect(screen.getByRole("checkbox")).toHaveAccessibleDescription(
+    "Gives this agent the org tools: create and configure agents, kits and profiles. Grant it like admin access.",
   );
 });
 
@@ -148,7 +161,13 @@ test("useCanManage excludes the agent and its descendants", () => {
 });
 
 test("ManageOrgField is a checkbox with one note: the org tools, then the caution, as its description", () => {
-  render(<ManageOrgField handle="dev" value={false} onChange={() => {}} />);
+  render(
+    <ManageOrgField
+      variant={{ kind: "configure", handle: "dev" }}
+      value={false}
+      onChange={() => {}}
+    />,
+  );
   const note =
     "Gives @dev the org tools: create and configure agents, kits and profiles. Grant it like admin access.";
   expect(screen.getByText(note)).toBeInTheDocument();
@@ -160,8 +179,16 @@ test("ManageOrgField is a checkbox with one note: the org tools, then the cautio
 test("two ManageOrgFields on one page: each checkbox has its own label and note ids", () => {
   render(
     <>
-      <ManageOrgField handle="dev" value={false} onChange={() => {}} />
-      <ManageOrgField handle="ops" value={true} onChange={() => {}} />
+      <ManageOrgField
+        variant={{ kind: "configure", handle: "dev" }}
+        value={false}
+        onChange={() => {}}
+      />
+      <ManageOrgField
+        variant={{ kind: "configure", handle: "ops" }}
+        value={true}
+        onChange={() => {}}
+      />
     </>,
   );
   const [a, b] = screen.getAllByRole("checkbox", { name: "Can manage the org" });
@@ -221,7 +248,12 @@ test("read-only parts show their values as text, never disabled inputs (DA7)", a
       <DisplayNameField readOnly value="Ana" onChange={() => {}} />
       <DescriptionField readOnly value="" onChange={() => {}} />
       <ManagerField readOnly value={cto.ref} onChange={() => {}} />
-      <ManageOrgField readOnly handle="ana" value onChange={() => {}} />
+      <ManageOrgField
+        readOnly
+        variant={{ kind: "configure", handle: "ana" }}
+        value
+        onChange={() => {}}
+      />
     </QueryClientProvider>,
   );
   expect(staticValue("Display name")).toHaveTextContent("Ana");

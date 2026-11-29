@@ -571,7 +571,7 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
             />
           </MoreOptions>
           <ManageOrgField
-            handle={values.touched.handle ? values.handle : handleFor(shown.displayName)}
+            variant={{ kind: "create" }}
             value={shown.manageOrg}
             onChange={(v) => set("manageOrg", v)}
           />

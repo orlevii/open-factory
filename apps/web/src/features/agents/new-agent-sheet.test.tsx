@@ -553,3 +553,30 @@ test("nothing typed leaves no draft to keep", async () => {
   first.unmount();
   expect(hasDraft("new-agent")).toBe(false);
 });
+
+test("a profile prefill is not an edit: closed untouched it leaves no draft, and plain New agent starts blank (R4)", async () => {
+  const world = { details: { lead: profileDetail(profileConfig({ kits: ["github"] })) } };
+  const first = await open(world, { profile: "lead" });
+  expect(await screen.findByText(/default kit \+ github/)).toBeInTheDocument();
+  act(() => closeSheet());
+  first.unmount();
+  expect(hasDraft("new-agent")).toBe(false);
+  await open(world);
+  expect(screen.queryByText("Draft kept")).toBeNull();
+  expect(screen.getByRole("combobox", { name: "From profile" })).toHaveTextContent("None");
+  expect(screen.getByText(/· default kit · /)).toBeInTheDocument();
+});
+
+test("a profile prefill then typing is a draft, and keeps the profile (R4)", async () => {
+  const world = { details: { lead: profileDetail(profileConfig({ kits: ["github"] })) } };
+  const first = await open(world, { profile: "lead" });
+  expect(await screen.findByText(/default kit \+ github/)).toBeInTheDocument();
+  await userEvent.type(handle(), "dev");
+  act(() => closeSheet());
+  first.unmount();
+  expect(hasDraft("new-agent")).toBe(true);
+  await open(world);
+  expect(screen.getByText("Draft kept")).toBeInTheDocument();
+  expect(handle()).toHaveValue("dev");
+  expect(screen.getByRole("combobox", { name: "From profile" })).toHaveTextContent(/lead/i);
+});

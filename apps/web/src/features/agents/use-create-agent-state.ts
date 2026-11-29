@@ -96,7 +96,9 @@ export function useCreateAgentState({
   useEffect(() => {
     latest.current = d;
   });
-  const { save: saveDraft, clear: clearDraft } = draft;
+  const { save: saveDraft, clear: clearDraft, rebase } = draft;
+  /** A fresh open as the opener asked for it, until its profile fills in: applying that prefill is not an edit. */
+  const prefill = useRef<CreateDraft | undefined>(draft.restored ? undefined : d);
   const update = (next: CreateDraft) => {
     latest.current = next;
     setD(next);
@@ -146,7 +148,12 @@ export function useCreateAgentState({
       kits: config.kits,
       ...(config.runtime ? { runtime: config.runtime } : {}),
     };
-    update(pickProfile(latest.current, p, { allowLocal }));
+    const next = pickProfile(latest.current, p, { allowLocal });
+    // Untouched since the open, the filled form is the new baseline, so closing it now leaves no draft.
+    if (prefill.current && JSON.stringify(latest.current) === JSON.stringify(prefill.current))
+      rebase(next);
+    prefill.current = undefined;
+    update(next);
   }, [d.profile, config]);
   const setProfile = (name: string) => {
     if (name === "") {
@@ -330,6 +337,8 @@ export function useCreateAgentState({
   function discard() {
     clearDraft();
     const fresh = blank();
+    rebase(fresh);
+    prefill.current = undefined;
     applied.current = undefined;
     latest.current = fresh;
     setD(fresh);

@@ -68,7 +68,6 @@ const cantSpawn = (profile: string) => `You can't spawn profile ${profile}.`;
 const missingOrInvalid = (profile: string) =>
   `Profile ${profile} is missing or invalid; ask your manager to fix it.`;
 const fail = (message: string): Refused => ({ ok: false, message });
-const taken = (handle: string) => fail(`@${handle} is taken; pick another suffix or leave it out.`);
 /** I2 §6.2: spawning follows the running process's config; a tool call always has one, so this is a guard. */
 const notRunning = (handle: string) => fail(`@${handle} isn't running.`);
 
@@ -148,13 +147,10 @@ export class SpawnService {
     // Pre-checks without a lock (spec §5.2 step 2): nothing is materialized for a refused spawn.
     const pre = await this.check(started, current, copy, this.d.db);
     if (!pre.ok) return pre;
-    for (let attempt = 0; attempt < (args.suffix !== undefined ? 1 : 5); attempt++) {
+    for (let attempt = 0; attempt < 5; attempt++) {
       const named = spawnHandle(args.profile, args.suffix, this.d.random);
       if (!named.ok) return fail(named.message);
-      if ((await principalsByHandles(this.d.db, [named.handle])).size) {
-        if (named.explicit) return taken(named.handle);
-        continue;
-      }
+      if ((await principalsByHandles(this.d.db, [named.handle])).size) continue;
       // The folder is named by the ref, which the id fixes before any row exists (spec §4.4); the principal is
       // created from this id only once nothing can refuse any more.
       const id = randomUUID();
@@ -171,13 +167,10 @@ export class SpawnService {
         copy,
         toolUseId,
       );
-      if (done === "taken") {
-        if (named.explicit) return taken(named.handle);
-        continue;
-      }
+      if (done === "taken") continue;
       return done.ok && warnings.length ? { ...done, warnings } : done;
     }
-    return fail(`Couldn't find a free name for ${args.profile}-xxxx; pass a suffix.`);
+    return fail(`Couldn't find a free name for ${args.profile}; try again.`);
   }
 
   /**

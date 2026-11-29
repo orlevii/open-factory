@@ -52,7 +52,7 @@ async function setup() {
   return { t: app, driver, lead, pm };
 }
 
-/** Spawns `dev-<suffix>` from `spawner`, lets its brief start it, and ends its first turn: a started, idle child. */
+/** Spawns `dev-<suffix>-<random>` from `spawner`, lets its brief start it, and ends its first turn: a started, idle child. */
 async function spawnIdle(app: T, driver: FakeDriver, spawner: AgentRecord, suffix: string) {
   const r = await app.app.spawner.spawn(
     spawner.id,
@@ -140,7 +140,7 @@ test("terminate: one transaction (row, peer rows), the stop job, and nothing for
     by: mentionOf(or.ref),
   });
   expect(toLead[0]?.body).toBe(
-    `${mentionOf(testRef(child.id))} (dev-x1) left: terminated by ${mentionOf(or.ref)}.`,
+    `${mentionOf(testRef(child.id))} (${child.handle}) left: terminated by ${mentionOf(or.ref)}.`,
   );
   expect(await rowsTo(t, pm.id, "peer_left")).toEqual([
     expect.objectContaining({ subjectAgentId: child.id, notice: "peer" }),
@@ -193,7 +193,7 @@ test("the spawner gets no peer row about its own terminate; the other reports do
     const rows = await rowsTo(t, id, "peer_left");
     expect(rows).toEqual([expect.objectContaining({ subjectAgentId: a.id, notice: "peer" })]);
     expect(rows[0]?.body).toBe(
-      `${mentionOf(testRef(a.id))} (dev-aa) left: terminated by ${mentionOf(testRef(lead.id))}.`,
+      `${mentionOf(testRef(a.id))} (${a.handle}) left: terminated by ${mentionOf(testRef(lead.id))}.`,
     );
   }
 });

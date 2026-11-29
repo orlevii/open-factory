@@ -261,7 +261,11 @@ export const SPAWN_SUFFIX_PATTERN = /^[a-z0-9-]+$/;
 export const spawnAgentToolSchema = (profiles: [string, ...string[]]) =>
   z.strictObject({
     profile: z.enum(profiles),
-    suffix: z.string().regex(SPAWN_SUFFIX_PATTERN).optional(),
+    suffix: z
+      .string()
+      .regex(SPAWN_SUFFIX_PATTERN)
+      .optional()
+      .describe("Optional; a random 5-character ending is always added. Use the returned mention."),
     description: z.string().describe("What this agent is for (one or two sentences)"),
     prompt: z.string().describe("The brief; it becomes the agent's first message"),
   });

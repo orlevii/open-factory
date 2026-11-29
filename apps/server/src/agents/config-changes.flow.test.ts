@@ -273,17 +273,22 @@ test("before: null writes no event or notice but still runs the restart check", 
   expect(w.frames).toEqual([]);
 });
 
-test("a spawner whose secrets or deny rules changed restarts its live children; a skill change doesn't", async () => {
+test("a spawner whose deny rules changed restarts its live children; a secrets or skill change doesn't", async () => {
   const lead = row();
   const w = world({ agents: [lead], children: { [lead.id]: ["kid-1", "kid-2"] } });
   const cfg = (y: Record<string, unknown>, settings: Record<string, unknown> = {}) =>
     eff(doc({ may_spawn: ["dev"], ...y }, { settings }));
 
-  await w.changes.configSaved(lead, human, cfg({ secrets: ["GH_TOKEN"] }), cfg({ secrets: [] }));
+  // A child's secrets are its own, from its profile (spec §9): the spawner's secrets don't reach it.
+  await w.changes.configSaved(
+    lead,
+    human,
+    cfg({ secrets: { GH_TOKEN: "acme-bot" } }),
+    cfg({ secrets: {} }),
+  );
   await new Promise((r) => setImmediate(r));
-  expect(w.restarts.map((r) => r.id).sort()).toEqual(["kid-1", "kid-2"]);
-  // Children re-derive at their start: no config of theirs to compare.
-  expect(w.restarts.every((r) => !("current" in r))).toBe(true);
+  expect(w.restarts.filter((r) => r.id.startsWith("kid-"))).toEqual([]);
+  expect(w.notices.filter((n) => n.id.startsWith("kid-"))).toEqual([]);
 
   w.restarts.length = 0;
   await w.changes.configSaved(
@@ -294,6 +299,8 @@ test("a spawner whose secrets or deny rules changed restarts its live children; 
   );
   await new Promise((r) => setImmediate(r));
   expect(w.restarts.map((r) => r.id).sort()).toEqual(["kid-1", "kid-2"]);
+  // Children re-derive at their start: no config of theirs to compare.
+  expect(w.restarts.every((r) => !("current" in r))).toBe(true);
 
   w.restarts.length = 0;
   await w.changes.configSaved(lead, human, cfg({ skills: [] }), cfg({ skills: ["x"] }));
@@ -397,7 +404,7 @@ test("secret safety: no env value, MCP URL or command reaches an event, a notice
   const rt = w.load(a, true);
   const before = doc({ env: { GH: "old" } });
   const after = doc(
-    { secrets: ["GH_TOKEN"], env: { GH: SECRET } },
+    { secrets: { GH_TOKEN: "some-key" }, env: { GH: SECRET } },
     {
       settings: { hooks: { x: SECRET } },
       mcp: { mcpServers: { github: { command: `run-${SECRET}`, url: MCP_URL } } },
@@ -410,6 +417,8 @@ test("secret safety: no env value, MCP URL or command reaches an event, a notice
   const seen = JSON.stringify([out, rt.appended, w.appendedToStore, w.notices, w.frames, w.logged]);
   expect(seen).not.toContain(SECRET);
   expect(seen).not.toContain("mcp.example.com");
+  // A secret's key name is config, not a value, but it stays out of every line too.
+  expect(seen).not.toContain("some-key");
   expect(out.changes).toEqual([
     "MCP server github added",
     "added secret GH_TOKEN",

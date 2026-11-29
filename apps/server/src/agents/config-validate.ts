@@ -84,7 +84,7 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
   if (!parsed.success) {
     for (const z of parsed.error.issues) {
       const path = z.path.map(String).join(".");
-      issue(yamlFile, schemaIssueMessage(path, z.message), path || undefined);
+      issue(yamlFile, redactOutput(schemaIssueMessage(path, z.message)), path || undefined);
     }
     return out;
   }

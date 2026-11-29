@@ -140,11 +140,24 @@ describe("PUT", () => {
     expect(r.json().error.code).toBe("config_invalid");
     const issues: { message: string; path?: string }[] = r.json().error.issues;
     expect(issues.length).toBeGreaterThan(0);
-    // No value is echoed anywhere; an unknown key is only the issue's path, never its message.
+    // No value is echoed anywhere; an unknown key is only the issue's path (token shapes redacted), never its message.
     expect(r.body).not.toContain(SECRET);
-    expect(issues.find((i) => i.path === KEY)).toMatchObject({ message: "Unknown field." });
-    expect(issues.map((i) => i.message).join(" ")).not.toContain(KEY);
+    expect(issues.find((i) => i.path === "[redacted]")).toMatchObject({
+      message: "Unknown field.",
+    });
+    expect(r.body).not.toContain(KEY);
     expect(await files()).toEqual(before);
+  });
+
+  test.each([
+    ["env", { env: { "sk-proj-AbCdEf123": "x" } }],
+    ["secrets", { secrets: { "sk-proj-AbCdEf123": "GH" } }],
+  ])("a token as a name in %s: 400 whose body never carries it", async (map, y) => {
+    const r = await put(await edit("agent.yaml", await yamlOf(y)));
+    expect(r.statusCode).toBe(400);
+    const issues: { message: string; path?: string }[] = r.json().error.issues;
+    expect(issues.map((i) => i.path)).toEqual([map]);
+    expect(r.body).not.toContain("AbCdEf123");
   });
 
   test("a credential that doesn't exist is 400 config_invalid", async () => {

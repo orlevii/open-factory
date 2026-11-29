@@ -460,6 +460,22 @@ describe("secrets: ENV: key assignments on profile.yaml", () => {
     },
   );
 
+  // Matches none of the redaction shapes: only the issue's shape keeps it out.
+  test.each([
+    ["secrets", "secrets:\n  sk-proj-AbCdEf123: GH\n"],
+    ["secrets", "secrets:\n  sk-proj-AbCdEf123: github-token\n"],
+    ["env", "env:\n  sk-proj-AbCdEf123: x\n"],
+  ])("a token as a name in %s reaches no path or message", async (map, yaml) => {
+    const dir = dirWith({ ...base, "profile.yaml": `description: Leads.\n${yaml}` });
+    for (const mode of ["write", "scan"] as const) {
+      const r = await validateProfile(dir, "tech-lead", { ...ctx, mode });
+      expect(r.issues.length).toBeGreaterThan(0);
+      expect(r.issues.every((i) => i.path === `profile.${map}`)).toBe(true);
+      expect(JSON.stringify(r.issues)).not.toContain("sk-proj");
+      expect(JSON.stringify(r.issues)).not.toContain("AbCdEf123");
+    }
+  });
+
   test("write: a missing key is an error; scan: the same constant as a warning", async () => {
     const dir = withSecrets("  NPM_TOKEN: npm\n");
     const at = (mode: SecretCheck) =>

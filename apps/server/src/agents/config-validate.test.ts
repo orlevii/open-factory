@@ -162,6 +162,29 @@ describe("validateConfigWrite", () => {
     });
   });
 
+  // Matches none of the redaction shapes: only the issue's shape keeps it out.
+  test.each([
+    ["env", { env: { "sk-proj-AbCdEf123": "x" } }],
+    ["secrets", { secrets: { "sk-proj-AbCdEf123": "GH" } }],
+    ["secrets", { secrets: { "sk-proj-AbCdEf123": "github-token" } }],
+  ])("a token as a name in %s: reaches no path or message", (map, yaml) => {
+    for (const target of ["agent", "profile"] as const) {
+      const issues = validateConfigWrite({
+        target,
+        before: doc({}),
+        after: doc({ ...(target === "profile" ? { description: "d" } : {}), ...yaml }),
+        actor: human,
+        refs: refs(),
+        local: false,
+        localRuntimeAllowed: true,
+      });
+      expect(issues.length).toBeGreaterThan(0);
+      expect(issues.every((i) => i.path === map)).toBe(true);
+      expect(JSON.stringify(issues)).not.toContain("sk-proj");
+      expect(JSON.stringify(issues)).not.toContain("AbCdEf123");
+    }
+  });
+
   describe("secrets: ENV: key assignments", () => {
     test.each(["CLAUDE_CONFIG_DIR", "PATH", "HOME", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES"])(
       "a human mapping %s is refused with the constant tier-1 copy",

@@ -57,9 +57,13 @@ describe("agentYamlSchema", () => {
     expect(p.error?.issues.map((i) => i.path.join("."))).toEqual(["secrets"]);
   });
   it("refuses a bad env name or key, never echoing them", () => {
-    const r = agentYamlSchema.safeParse({ runtime: "docker", secrets: { "BAD-NAME": "Bad Key" } });
+    // A bad name is reported at the map only (it may be a pasted token); a good name's bad key at its entry.
+    const r = agentYamlSchema.safeParse({
+      runtime: "docker",
+      secrets: { "BAD-NAME": "Bad Key", GOOD: "Bad Key" },
+    });
     expect(r.error?.issues.map((i) => [i.path.join("."), i.message])).toEqual([
-      ["secrets.BAD-NAME", MSG.secretKeySyntax],
+      ["secrets.GOOD", MSG.secretKeySyntax],
       ["secrets", MSG.secretEnvName],
     ]);
   });

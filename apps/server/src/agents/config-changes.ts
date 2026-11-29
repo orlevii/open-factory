@@ -24,13 +24,14 @@ const rec = (v: unknown): Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 
 /**
- * What a spawner passes on to its children at their start (spec §9, S7 §6.3): its effective credential, its projects,
- * its secrets and its deny rules. A change to any of them restarts its live children (spec §8.3).
+ * What a spawner passes on to its children at their start (spec §9, S7 §6.3): its effective credential, its projects
+ * and its deny rules. A change to any of them restarts its live children (spec §8.3). Secrets aren't inherited: a
+ * spawned child's secrets are its own, from its profile.
  */
 function inheritedPart(d: ConfigDoc): ConfigDoc {
   const auto = rec(d.settings.autoMode);
   return {
-    yaml: { credential: d.yaml.credential, projects: d.yaml.projects, secrets: d.yaml.secrets },
+    yaml: { credential: d.yaml.credential, projects: d.yaml.projects },
     settings: {
       permissions: { deny: rec(d.settings.permissions).deny },
       autoMode: { soft_deny: auto.soft_deny, hard_deny: auto.hard_deny },
@@ -125,8 +126,8 @@ export function dbConfigChangeAgents(
 /**
  * Spec §8.3: the one path for config saves and Library changes. For one agent: the change lines (`describeChanges`,
  * secret-safe) go into a `config_changed` event and the passive notice, `nextImage` is refreshed, a running process is
- * asked to restart when idle if what it started with differs, and a spawner whose secrets or deny rules changed
- * restarts its live children. Everything on a runtime's queue is scheduled, never awaited by `configSaved`.
+ * asked to restart when idle if what it started with differs, and a spawner whose credential, projects or deny rules
+ * changed restarts its live children. Everything on a runtime's queue is scheduled, never awaited by `configSaved`.
  */
 export class ConfigChanges {
   constructor(
@@ -328,7 +329,7 @@ export class ConfigChanges {
   }
 
   /**
-   * A child derives its credential, projects, secrets and deny rules from its spawner at each start (spec §9), so live
+   * A child derives its credential, projects and deny rules from its spawner at each start (spec §9), so live
    * children are told what changed and restart when idle.
    */
   private async restartChildren(spawnerId: string, changes: string[]): Promise<void> {

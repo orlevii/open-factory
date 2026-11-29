@@ -164,6 +164,44 @@ describe("secrets: ENV: key assignments on profile writes", () => {
     },
   );
 
+  // Matches none of the redaction shapes: only the issue's shape keeps it out.
+  test.each([
+    ["secrets", "secrets:\n  sk-proj-AbCdEf123: GH\n"],
+    ["env", "env:\n  sk-proj-AbCdEf123: x\n"],
+  ])(
+    "a token as a name in %s: the stored issues and the write 400 carry no token",
+    async (_map, yaml) => {
+      const text = `description: Uses secrets.\nruntime: docker\n${yaml}`;
+      const name = `tok-${randomUUID().slice(0, 6)}`;
+      h.write(name, { "profile.yaml": text });
+      await h.idx.scan();
+      const [stored] = await h.db
+        .select()
+        .from(schema.profiles)
+        .where(eq(schema.profiles.name, name));
+      expect(stored?.valid).toBe(false);
+      expect(JSON.stringify(stored)).not.toContain("AbCdEf123");
+
+      h.write("tokok", { "profile.yaml": "description: T.\nruntime: docker\n" });
+      await h.idx.scan();
+      const e = await failure(
+        h.idx.writeFile("tokok", "profile.yaml", text, h.hashOf("tokok", "profile.yaml"), agent),
+      );
+      expect(e.status).toBe(400);
+      expect(JSON.stringify({ message: e.message, extra: e.extra })).not.toContain("AbCdEf123");
+      // A human's raw save lands, with its issues.
+      const saved = await h.idx.writeFile(
+        "tokok",
+        "profile.yaml",
+        text,
+        h.hashOf("tokok", "profile.yaml"),
+        human,
+      );
+      expect(saved.issues.length).toBeGreaterThan(0);
+      expect(JSON.stringify(saved.issues)).not.toContain("AbCdEf123");
+    },
+  );
+
   test("scan is not write: a deleted secret leaves the profile valid and spawnable; re-creating it needs no rescan", async () => {
     await addSecret("deploy-key");
     h.write("uses", { "profile.yaml": yamlWith("  DEPLOY_KEY: deploy-key\n") });

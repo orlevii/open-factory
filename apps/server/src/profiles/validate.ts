@@ -241,7 +241,7 @@ export async function validateProfile(
       if (!parsed.success) {
         for (const issue of parsed.error.issues) {
           const p = issue.path.map((s) => (typeof s === "symbol" ? String(s) : s));
-          err("profile.yaml", schemaIssueMessage(p.join("."), issue.message), {
+          err("profile.yaml", redactOutput(schemaIssueMessage(p.join("."), issue.message)), {
             line: lineOf(p),
             path: redactOutput(["profile", ...p].join(".")),
           });

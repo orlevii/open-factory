@@ -238,7 +238,7 @@ export class AgentConfigStore {
         } else {
           for (const issue of r.error.issues) {
             const p = issue.path.map((s) => (typeof s === "symbol" ? String(s) : s));
-            err("agent.yaml", schemaIssueMessage(p.join("."), issue.message), {
+            err("agent.yaml", redactOutput(schemaIssueMessage(p.join("."), issue.message)), {
               line: y.lineOf(p),
               path: redactOutput(p.join(".")),
             });

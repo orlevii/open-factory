@@ -390,6 +390,33 @@ test("a refused removal shows its users as links, and nothing is removed", async
   expect(notify).not.toHaveBeenCalled();
 });
 
+test("a removal refused for a kit names the kit first, as a link to it", async () => {
+  const { user } = await open(detail("skills"), (m) =>
+    m.on("DELETE /api/library/sources/skills", () =>
+      json(
+        {
+          error: {
+            code: "in_use",
+            message: "Used by kit github, profile dev.",
+            kits: ["github"],
+            profiles: ["dev"],
+            agents: [],
+          },
+        },
+        409,
+      ),
+    ),
+  );
+  await user.click(await screen.findByRole("button", { name: /^Remove source/ }));
+  expect(await screen.findByRole("link", { name: "github" })).toHaveAttribute(
+    "href",
+    "/kits/github",
+  );
+  const line = screen.getByRole("link", { name: "github" }).closest("[role=alert]");
+  expect(line?.textContent).toMatch(/^Used by kit github, profile dev\.$/);
+  expect(notify).not.toHaveBeenCalled();
+});
+
 test("Find more skills lists results inline and adds the ticked ones with an inline outcome, no toast and no Undo", async () => {
   const { mocks, user } = await open(detail("skills"), (m) => {
     m.on("POST /api/library/sources/skills/find", () =>

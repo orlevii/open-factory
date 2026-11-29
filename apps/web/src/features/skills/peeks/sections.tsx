@@ -82,9 +82,28 @@ export function SkeletonRows({ n }: { n: number }) {
   );
 }
 
-/** "profile dev, @ana and 2 more": at most three named, each a link to its page (where the fix is made). */
-export function UsersLine({ profiles, agents }: { profiles: string[]; agents: string[] }) {
+/** "kit github, profile dev, @ana and 2 more": at most three named, each a link to its page (where the fix is made). */
+export function UsersLine({
+  kits,
+  profiles,
+  agents,
+}: {
+  kits: string[];
+  profiles: string[];
+  agents: string[];
+}) {
   const all = [
+    ...kits.map((k) => ({
+      id: `k:${k}`,
+      node: (
+        <span>
+          kit{" "}
+          <Link to="/kits/$name" params={{ name: k }} className={LINK}>
+            {k}
+          </Link>
+        </span>
+      ),
+    })),
     ...profiles.map((p) => ({ id: `p:${p}`, node: <ProfileLink name={p} /> })),
     ...agents.map((a) => ({
       id: `a:${a}`,
@@ -125,20 +144,21 @@ const strings = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []
 /** An action's failure as one line: a refusal for users names them as links, anything else is the server's sentence. */
 export function failure(err: unknown, fallback: string): ReactNode {
   if (!(err instanceof ApiError)) return fallback;
+  const kits = strings(err.body.kits);
   const profiles = strings(err.body.profiles);
   const agents = strings(err.body.agents);
   const skills = strings(err.body.skills);
   if (err.code === "in_use")
     return (
       <>
-        Used by <UsersLine profiles={profiles} agents={agents} />.
+        Used by <UsersLine kits={kits} profiles={profiles} agents={agents} />.
       </>
     );
   if (err.code === "update_drops_used")
     return (
       <>
         Update would remove {skills.length === 1 ? "skill" : "skills"} {skills.join(", ")}, used by{" "}
-        <UsersLine profiles={profiles} agents={agents} />.
+        <UsersLine kits={kits} profiles={profiles} agents={agents} />.
       </>
     );
   return err.message;

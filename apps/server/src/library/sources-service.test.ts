@@ -96,7 +96,7 @@ const md = (name: string, extra = "") =>
 const hookFm = (cmd: string) =>
   `hooks:\n  PreToolUse:\n    - matcher: Bash\n      hooks:\n        - type: command\n          command: ${cmd}\n`;
 
-type Users = Record<string, { profiles: string[]; agents: string[] }>;
+type Users = Record<string, { kits?: string[]; profiles: string[]; agents: string[] }>;
 interface Setup {
   svc: SourcesService;
   store: SourcesStore;
@@ -127,7 +127,7 @@ function setup(o: { users?: Users; fileWalkCap?: number } = {}): Setup {
   const svc = new SourcesService({
     store,
     usedByAny: async (names) => ({
-      kits: [],
+      kits: [...new Set(names.flatMap((n) => users[n]?.kits ?? []))].sort(),
       profiles: [...new Set(names.flatMap((n) => users[n]?.profiles ?? []))].sort(),
       agents: [...new Set(names.flatMap((n) => users[n]?.agents ?? []))].sort(),
     }),
@@ -480,6 +480,7 @@ describe("check and update", () => {
     );
     expect(e.extra).toEqual({
       skills: ["gone"],
+      kits: [],
       profiles: ["dev"],
       agents: ["ana", "bob", "cy", "di"],
     });
@@ -589,8 +590,22 @@ describe("remove and restore", () => {
     const src = await folderSource(s);
     const e = await expectApi(s.svc.remove(src.id), 409, "in_use");
     expect(e.message).toBe("Used by profile dev, profile ops, @ana and 1 more.");
-    expect(e.extra).toEqual({ profiles: ["dev", "ops"], agents: ["ana", "bob"] });
+    expect(e.extra).toEqual({ kits: [], profiles: ["dev", "ops"], agents: ["ana", "bob"] });
     expect((await s.store.all())[0]?.deletedAt).toBeNull();
+  });
+
+  test("remove is refused while only a kit lists the skill; the kit is named first", async () => {
+    const s = setup({ users: { a: { kits: ["github"], profiles: [], agents: [] } } });
+    const src = await folderSource(s);
+    const e = await expectApi(s.svc.remove(src.id), 409, "in_use");
+    expect(e.message).toBe("Used by kit github.");
+    expect(e.extra).toEqual({ kits: ["github"], profiles: [], agents: [] });
+    expect((await s.store.all())[0]?.deletedAt).toBeNull();
+    const t = setup({
+      users: { a: { kits: ["github"], profiles: ["dev", "ops"], agents: ["ana"] } },
+    });
+    const e2 = await expectApi(t.svc.remove((await folderSource(t)).id), 409, "in_use");
+    expect(e2.message).toBe("Used by kit github, profile dev, profile ops and 1 more.");
   });
 
   test("an unused source is soft deleted with a 30 s Undo window", async () => {
@@ -726,6 +741,23 @@ describe("update view and update edge cases", () => {
       "update_drops_used",
     );
     expect(e.message).toBe("Update would remove skill lint, used by profile dev.");
+  });
+
+  test("an update is refused when a skill only a kit lists is removed", async () => {
+    const r = await twoCommitRepo(base, {
+      "tdd/SKILL.md": md("tdd"),
+      "gone/SKILL.md": md("gone"),
+    });
+    const s = setup({ users: { lint: { kits: ["github"], profiles: [], agents: [] } } });
+    const src = await addedAtOld(s, ["lint", "tdd"]);
+    await s.svc.check(src.id);
+    const e = await expectApi(
+      s.svc.update(src.id, r.shas[1] as string, OR),
+      409,
+      "update_drops_used",
+    );
+    expect(e.message).toBe("Update would remove skill lint, used by kit github.");
+    expect(e.extra).toEqual({ skills: ["lint"], kits: ["github"], profiles: [], agents: [] });
   });
 
   test("an executable whose bit flips with the same content is flagged", async () => {

@@ -1,5 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@open-factory/db";
@@ -486,6 +494,39 @@ test("create_agent without a credential follows the factory default and takes ma
     values: { credential: "work" },
     sources: { credential: "factory" },
   });
+});
+
+test("create_agent with only handle and reports_to creates a blank agent from the factory defaults", async () => {
+  const r = await call("hr-bot", "create_agent", { handle: "@bare", reports_to: "@or" });
+  expect(r.err, r.text).toBe(false);
+  for (const bad of [SECRET, TOKEN, t.factoryHome, homedir])
+    expect(r.text).not.toContain(String(bad));
+  const created = await row("bare");
+  expect(created.displayName).toBe("bare");
+  const cfg = await filesOf("bare");
+  expect(parse(cfg.files["agent.yaml"].content ?? "")).toEqual({ runtime: "docker" });
+  expect(cfg.files["AGENTS.md"].content).toBeNull();
+  const withKit = await call("hr-bot", "create_agent", {
+    handle: "bare-kit",
+    reports_to: "@or",
+    kits: ["nope"],
+  });
+  expect(withKit.err).toBe(true);
+});
+
+test("create_agent with the factory default runtime local is refused for an agent and writes nothing", async () => {
+  await t.app.factorySettings.update({ defaultRuntime: "local" }, "u-or");
+  try {
+    const r = await call("hr-bot", "create_agent", { handle: "no-local", reports_to: "@or" });
+    expect(r.err).toBe(true);
+    expect(r.text).toBe(
+      "The factory default runtime is local, which only humans can create. Pass runtime: docker.",
+    );
+    expect(await t.sql`select 1 from principals where handle = 'no-local'`).toHaveLength(0);
+    expect(existsSync(path.join(t.factoryHome, "agents", "no-local"))).toBe(false);
+  } finally {
+    await t.app.factorySettings.update({ defaultRuntime: "docker" }, "u-or");
+  }
 });
 
 test("an agent editing its own description gets its restart with wake; another agent's edit does not", async () => {

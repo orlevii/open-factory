@@ -442,7 +442,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "create_agent",
-      "Create a persistent agent from a profile, the way a human does in New agent: the profile's files are copied into the agent, so later profile edits don't reach it. reports_to is required: an agent or a person, as <@ref|handle>. Without credential it follows the factory default; without may_spawn it can't spawn. It never gets manage_org.",
+      "Create a persistent agent. Only handle and reports_to are required; everything else comes from the factory defaults. Pass profile to copy one in. Creating an agent that runs locally is for humans only.",
       createAgentToolSchema,
       async (a, actor) => {
         const handle = a.handle.trim().replace(/^@/, "");
@@ -450,13 +450,14 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
         const mentionWarnings: string[] = [];
         await d.agents.create(
           {
-            profile: a.profile.trim(),
+            ...(a.profile !== undefined ? { profile: a.profile.trim() } : {}),
             handle,
-            displayName: a.display_name,
-            description: a.description,
+            ...(a.display_name !== undefined ? { displayName: a.display_name } : {}),
+            ...(a.description !== undefined ? { description: a.description } : {}),
             reportsTo: manager.handle,
             ...(a.credential !== undefined ? { credential: a.credential.trim() } : {}),
             ...(a.projects ? { projects: a.projects } : {}),
+            ...(a.kits ? { kits: a.kits } : {}),
             ...(a.may_spawn ? { maySpawn: a.may_spawn } : {}),
           },
           actor,

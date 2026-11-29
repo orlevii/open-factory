@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import { agentRecords } from "../principals/principal-store.ts";
 import { seedTestUser, testRef } from "../test/principals.ts";
+import { FACTORY_DEFAULT_LOCAL_REFUSAL } from "./agent-service.ts";
 import { OrgRefusedError } from "./errors.ts";
 import {
   type AgentServiceHarness,
@@ -143,7 +144,7 @@ test("an agent can't create from a profile with no runtime when the factory defa
   h.defaults.runtime = "local";
   try {
     await expect(h.svc.create(body("bare-1", "bare"), hr)).rejects.toThrow(
-      new OrgRefusedError(LOCAL_RUNTIME_REFUSAL),
+      new OrgRefusedError(FACTORY_DEFAULT_LOCAL_REFUSAL),
     );
   } finally {
     h.defaults.runtime = "docker";

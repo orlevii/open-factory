@@ -103,6 +103,8 @@ type Manager =
 const handleTaken = () => new FieldError("handle", FIELD_MSG.handleTaken, "handle_taken");
 
 /** Spec §7.1: create found no credential to pick, inherit or fall back to (exact copy). */
+export const FACTORY_DEFAULT_LOCAL_REFUSAL =
+  "The factory default runtime is local, which only humans can create. Pass runtime: docker.";
 export const NO_CREDENTIAL = "Set a default credential in Settings → Factory, or pick one.";
 
 const unique = (xs: string[]) => [...new Set(xs)];
@@ -623,6 +625,14 @@ export class AgentService {
     const profileRuntime = resolveProfileRuntime(named, this.d.defaultRuntime());
     if (!profileRuntime) throw new Error(`profile ${b.profile} names an unknown runtime`);
     const runtime = b.runtime ?? profileRuntime;
+    // An agent never creates a local agent. When nothing but the factory default made it local, say so by name.
+    if (
+      actor.kind === "agent" &&
+      runtime === "local" &&
+      b.runtime === undefined &&
+      named === undefined
+    )
+      throw new OrgRefusedError(FACTORY_DEFAULT_LOCAL_REFUSAL);
     // Re-check under the lock against the profile as just parsed: the index may have moved since the pre-check.
     if (actor.kind === "agent") await this.assertCreateNotLocal(b, actor, runtime);
     // Judged on the runtime written, however it resolved. A profile that itself names local is exempt from the gate

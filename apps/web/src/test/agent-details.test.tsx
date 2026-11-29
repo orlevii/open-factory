@@ -566,7 +566,7 @@ test("Runtime: a Configuration row opens the agent's Configuration page", async 
   setup({ agent: agentSummary({ handle: "ana" }) });
   const rt = within(await section("Runtime"));
   expect(rt.getByText("Configuration")).toBeInTheDocument();
-  expect(rt.getByRole("link", { name: "Open configuration" })).toHaveAttribute(
+  expect(rt.getByRole("link", { name: "Configure" })).toHaveAttribute(
     "href",
     `/agents/${refFor("ana")}/config`,
   );
@@ -578,7 +578,7 @@ test("Runtime: a terminated agent has no Configuration row", async () => {
   });
   const rt = within(await section("Runtime"));
   expect(rt.queryByText("Configuration")).toBeNull();
-  expect(rt.queryByRole("link", { name: "Open configuration" })).toBeNull();
+  expect(rt.queryByRole("link", { name: "Configure" })).toBeNull();
 });
 
 test("Runtime: a deleted credential leaves no empty row; a disabled local runtime says so", async () => {

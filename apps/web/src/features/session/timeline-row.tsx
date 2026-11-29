@@ -256,7 +256,7 @@ function FixLink({
   if (fix === "config")
     return (
       <Link to="/agents/$ref/config" params={{ ref: agentRef }} className={cls}>
-        {CONFIG_PAGE_COPY.openConfiguration}
+        {CONFIG_PAGE_COPY.configure}
       </Link>
     );
   const target = {

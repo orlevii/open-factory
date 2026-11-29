@@ -106,7 +106,7 @@ const ConfigHeader = memo(function ConfigHeader({
     <PageHeader
       wrap
       title={CONFIG_PAGE_COPY.title}
-      documentTitle={`${CONFIG_PAGE_COPY.title} · ${agent?.displayName ?? `@${handle}`}`}
+      documentTitle={`${CONFIG_PAGE_COPY.title} · @${agent?.handle ?? handle}`}
       leading={
         agent ? (
           <AgentAvatar

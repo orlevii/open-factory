@@ -102,7 +102,8 @@ export const CONFIG_PAGE_COPY = {
   saving: "Saving…",
   discard: "Discard",
   reload: "Reload",
-  openConfiguration: "Open configuration",
+  /** The link you press to reach the page: the verb (the page itself is the noun, "Configuration"). */
+  configure: "Configure",
   leaveConfirm: "You have unsaved changes. Leave this page and discard them?",
   /** The spawned view's sentence, around the spawner's link: "…can't be edited. @lead's deny rules…". */
   spawnedLead: "A spawned agent's configuration can't be edited.",

@@ -530,7 +530,7 @@ function Runtime({ agent }: { agent: AgentSummary }) {
             <dt className="text-muted-foreground">Configuration</dt>
             <dd className="min-w-0">
               <Link to="/agents/$ref/config" params={{ ref: agent.ref }} className={LINK_CLASS}>
-                {CONFIG_PAGE_COPY.openConfiguration}
+                {CONFIG_PAGE_COPY.configure}
               </Link>
             </dd>
           </>

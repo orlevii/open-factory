@@ -278,13 +278,14 @@ export const terminateAgentToolSchema = z.strictObject({ target: z.string().min(
  * `runtime` unset: the profile's, else the factory default; fixed from then on.
  */
 export const createAgentBodySchema = z.object({
-  profile: nameSchema,
+  profile: nameSchema.optional(),
   handle: handleSchema,
   displayName: z.string().trim().min(1, "Enter a display name.").max(80).optional(),
   description: z.string().trim().max(500).optional(),
   reportsTo: managerRefSchema,
   credential: nameSchema.optional(),
   projects: z.array(nameSchema).optional(),
+  kits: z.array(nameSchema).optional(),
   maySpawn: z.array(nameSchema).optional(),
   runtime: z.enum(["docker", "local"]).optional(),
   manageOrg: z.boolean().optional(),

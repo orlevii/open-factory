@@ -52,7 +52,7 @@ import { OrgRefusedError } from "./errors.ts";
 import type { EventBus } from "./event-bus.ts";
 import type { Exec, Tx } from "./event-store.ts";
 import { type PolicyInputs, resolveProfileRuntime } from "./policy-inputs.ts";
-import { agentYamlText, copyFiles, readProfileCopy } from "./profile-copy.ts";
+import { agentYamlText, copyFiles, NO_PROFILE_COPY, readProfileCopy } from "./profile-copy.ts";
 import type { RunDefaults } from "./run-settings.ts";
 import type { AgentRuntimes } from "./runtimes.ts";
 
@@ -184,7 +184,7 @@ export class AgentService {
       db: Db;
       profiles: ProfileIndex;
       /** The kits a create's copied `kits:` must name (spec §10.2). */
-      kits: Pick<KitIndex, "validNames">;
+      kits: Pick<KitIndex, "validNames" | "locallyCarried">;
       workspace: Workspace;
       lock: KeyedMutex;
       /** The agents' `config/` folders: create writes them, the summaries read them. */
@@ -611,13 +611,14 @@ export class AgentService {
     const given = b.description
       ? (await resolveField(db, b.description, actor.kind, "description", warnings)).text
       : undefined;
-    const profile = await this.d.profiles.loadValid(b.profile);
+    // Spec §8.1: no profile is a blank agent; nothing below reads one then.
+    const profile = b.profile ? await this.d.profiles.loadValid(b.profile) : null;
     // Spec §5.2, §8.1: the body's description, else the profile's (a human wrote it); the body's display name, else the
     // handle (a profile's display name labels the profile, not each agent made from it).
-    const description = given ?? profile.config.description;
+    const description = given ?? profile?.config.description ?? "";
     const displayName = b.displayName ?? b.handle;
     // Spec §7.1: the body's, else the profile's, else the factory default; fixed from here on.
-    const named = profile.doc.yaml.runtime;
+    const named = profile?.doc.yaml.runtime;
     // The rule the policy reads too. A valid profile names docker, local or nothing, so this resolves.
     const profileRuntime = resolveProfileRuntime(named, this.d.defaultRuntime());
     if (!profileRuntime) throw new Error(`profile ${b.profile} names an unknown runtime`);
@@ -630,14 +631,17 @@ export class AgentService {
       const profileNamedLocal = named === "local" && b.runtime === undefined;
       if (!profileNamedLocal && !this.d.localRuntimeAllowed())
         throw new FieldError("runtime", FIELD_MSG.localDisabled);
-      if (profile.config.permissionMode === "bypass")
+      if (profile?.config.permissionMode === "bypass")
         throw new FieldError("runtime", FIELD_MSG.bypassNeedsDocker);
     }
     const credential = await this.createCredential(b.credential);
     const manager = await this.resolveManager(b.reportsTo);
 
     // Spec §8.1: the profile is copied into the new agent's `config/`, plus the body's projects, credential, may_spawn.
-    const copy = await readProfileCopy(profile, b.profile, this.d.profiles.dir);
+    const copy =
+      profile && b.profile
+        ? await readProfileCopy(profile, b.profile, this.d.profiles.dir)
+        : NO_PROFILE_COPY;
     const { profileYaml, persona } = copy;
     const files = copyFiles(
       copy,
@@ -645,6 +649,7 @@ export class AgentService {
         runtime,
         ...(b.projects ? { projects: b.projects } : {}),
         ...(credential ? { credential } : {}),
+        ...(b.kits ? { kits: b.kits } : {}),
         ...(b.maySpawn ? { maySpawn: b.maySpawn } : {}),
       }),
     );
@@ -664,8 +669,10 @@ export class AgentService {
       actor: PROFILE_AUTHOR,
       refs: await configRefs(db, this.d.kits),
       local: false,
-      // The kits are the profile's (a human wrote them): nothing here is an agent's addition.
-      localKits: new Set(),
+      // The profile's kits are a human's; a kit the body names is an agent's addition when an agent creates (the
+      // same rule as adding one in Configure: Or §18a item 3).
+      localKits:
+        actor.kind === "agent" ? await this.d.kits.locallyCarried(b.kits ?? []) : new Set(),
       localRuntimeAllowed: this.d.localRuntimeAllowed(),
     });
     if (actor.kind === "agent") {
@@ -698,7 +705,7 @@ export class AgentService {
       handle: b.handle,
       displayName,
       description,
-      config: profile.config,
+      config: { skills: profile?.config.skills ?? [] },
       manager:
         manager.kind === "agent"
           ? {

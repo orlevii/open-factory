@@ -58,16 +58,17 @@ const inUse = (agents: Agent[]) =>
     409,
   );
 
+const configBody = {
+  doc: { yaml: { description: "Reviews designs." }, settings: {}, mcp: { mcpServers: {} } },
+  hashes: { "profile.yaml": "h-y1", "settings.json": "h-s1", "mcp.json": null },
+  issues: [],
+  bundledSkills: [],
+};
+
 function setup(over: Record<string, () => Response> = {}, spawnableBy: Agent[] = []): MockApi {
   return mockApi({
     "GET /api/profiles/designer": () => json(detail(spawnableBy)),
-    "GET /api/profiles/designer/config": () =>
-      json({
-        doc: { yaml: { description: "Reviews designs." }, settings: {}, mcp: { mcpServers: {} } },
-        hashes: { "profile.yaml": "h-y1", "settings.json": "h-s1", "mcp.json": null },
-        issues: [],
-        bundledSkills: [],
-      }),
+    "GET /api/profiles/designer/config": () => json(configBody),
     "GET /api/library/skills": () => json({ hostDir: "/s", groups: [] }),
     "GET /api/secrets": () => json({ secrets: [] }),
     "GET /api/profiles": () => json({ dir: "/p", profiles: [] }),
@@ -138,3 +139,66 @@ test("agents the page already knows: Delete opens the refusal at once, capped at
   expect(within(refusal).queryByRole("button", { name: "Show all" })).toBeNull();
   expect(deletes(api)).toHaveLength(0);
 });
+
+/** Deleted on the server: from the DELETE on, the profile's GETs are 404s, as they would be. Records whether the
+ *  page ever showed its load error and which profile GETs went out after the DELETE. */
+function deletedOnServer(deleteResponse: () => Response) {
+  let deleted = false;
+  const gone = () => json({ error: { code: "profile_not_found", message: "Gone." } }, 404);
+  const api = setup({
+    "DELETE /api/profiles/designer": () => {
+      deleted = true;
+      return deleteResponse();
+    },
+  });
+  const live = { ...detail() };
+  api.on("GET /api/profiles/designer", () => (deleted ? gone() : json(live)));
+  const config = { ...configBody };
+  api.on("GET /api/profiles/designer/config", () => (deleted ? gone() : json(config)));
+  const flashes: string[] = [];
+  const seen = new MutationObserver(() => {
+    if (document.body.textContent?.includes("Couldn't load this profile."))
+      flashes.push("load error");
+  });
+  seen.observe(document.body, { childList: true, subtree: true, characterData: true });
+  const afterDelete = () => {
+    const i = api.calls.findIndex((c) => c.method === "DELETE");
+    return api.calls
+      .slice(i + 1)
+      .filter((c) => c.method === "GET" && c.url.startsWith("/api/profiles/designer"));
+  };
+  return { api, flashes, afterDelete, stop: () => seen.disconnect() };
+}
+
+test.each([
+  ["a delete", () => json(null, 204)],
+  [
+    "a delete of a profile already gone",
+    () => json({ error: { code: "profile_not_found", message: "Gone." } }, 404),
+  ],
+])(
+  "%s leaves for the list without flashing the load error or refetching the profile",
+  async (_, res) => {
+    const s = deletedOnServer(res);
+    const { router, queryClient } = await pressDelete();
+    // Where the page was each time one of the profile's caches went: always already on the list.
+    const removedAt: string[] = [];
+    const unsubscribe = queryClient.getQueryCache().subscribe((e) => {
+      if (e.type === "removed" && e.query.queryKey.includes("designer"))
+        removedAt.push(router.state.location.pathname);
+    });
+    await userEvent.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", {
+        name: "Delete profile designer",
+      }),
+    );
+    expect(await screen.findByText("Deleted designer.")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/profiles");
+    s.stop();
+    expect(s.flashes).toEqual([]);
+    expect(s.afterDelete()).toEqual([]);
+    unsubscribe();
+    expect(removedAt.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(removedAt)).toEqual(new Set(["/profiles"]));
+  },
+);

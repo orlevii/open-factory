@@ -51,6 +51,7 @@ import { sheetIntent } from "@/features/sheets/sheet-bodies";
 import { openSheet } from "@/features/sheets/sheet-store";
 import {
   deletedState,
+  forgetProfile,
   profileQueryOptions,
   useDeleteProfile,
   validateProfileFile,
@@ -685,10 +686,10 @@ export function ProfileEditor({ profile }: { profile: ProfileDetail }) {
           } catch (e) {
             // Already gone: the goal is met.
             if (!(e instanceof ApiError && e.status === 404)) throw e;
-            qc.removeQueries({ queryKey: profileQueryOptions(name).queryKey, exact: true });
           }
           leaving.current = true;
           await navigate({ to: "/profiles", state: deletedState(name) });
+          forgetProfile(qc, name);
         }}
       />
     </>

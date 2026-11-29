@@ -8,7 +8,13 @@ import {
   profilesListSchema,
   putProfileFileResponseSchema,
 } from "@open-factory/shared";
-import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { type z, z as zod } from "zod";
 import { profileConfigQueryOptions } from "@/features/config/api";
 
@@ -90,16 +96,22 @@ export function useWriteProfileFile(name: string) {
   });
 }
 
+/** The list refetches; the deleted profile's own caches stay until the page has left them (`forgetProfile`). */
 export function useDeleteProfile() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: deleteProfile,
-    onSuccess: (_r, name) => {
-      qc.removeQueries({ queryKey: profileQueryOptions(name).queryKey, exact: true });
-      qc.removeQueries({ queryKey: profileConfigQueryOptions(name).queryKey });
+    onSuccess: () => {
       void qc.invalidateQueries({ queryKey: profilesQueryOptions.queryKey, exact: true });
     },
   });
+}
+
+/** A deleted profile's detail and config caches. Call after navigating away: removed under a mounted page, its
+ *  queries would refetch into 404s and flash the load error. */
+export function forgetProfile(qc: QueryClient, name: string) {
+  qc.removeQueries({ queryKey: profileQueryOptions(name).queryKey, exact: true });
+  qc.removeQueries({ queryKey: profileConfigQueryOptions(name).queryKey });
 }
 
 /** The profile page hands the list a one-shot "Deleted x." line through the history entry's

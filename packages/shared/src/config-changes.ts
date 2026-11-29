@@ -1,3 +1,4 @@
+import type { Capabilities, Entry, EnvValue } from "./capabilities.ts";
 import type { ConfigDoc } from "./config.ts";
 import { canonicalJson } from "./config-merge.ts";
 
@@ -97,6 +98,8 @@ export interface ConfigSnapshot {
   library: Library;
   /** `config/AGENTS.md` (null: absent); undefined when a side doesn't know it, which compares as unchanged. */
   persona?: string | null;
+  /** What the layers (`default`, the kits, the agent's own) merged to; undefined on a side compares none. */
+  capabilities?: Capabilities;
 }
 
 const MISSING = "missing";
@@ -182,8 +185,61 @@ export function describeDocChanges(a: ConfigDoc, b: ConfigDoc): string[] {
 }
 
 /**
+ * The lines of one capability kind, in the doc lines' wording: keys only, never a value (a secret's key included).
+ * A key the agent's own layer wins on either side is left out: the doc's lines name that change.
+ */
+function capabilityLines<V>(
+  a: Entry<V>[],
+  b: Entry<V>[],
+  line: (key: string, x: V | undefined, y: V | undefined) => string | undefined,
+): string[] {
+  const before = new Map(a.map((e) => [e.key, e]));
+  const after = new Map(b.map((e) => [e.key, e]));
+  const out: string[] = [];
+  for (const key of new Set([...before.keys(), ...after.keys()])) {
+    const x = before.get(key);
+    const y = after.get(key);
+    if (x?.source.kind === "own" || y?.source.kind === "own") continue;
+    if (x && y && canonicalJson(x.value) === canonicalJson(y.value)) continue;
+    const l = line(oneLine(key), x?.value, y?.value);
+    if (l) out.push(l);
+  }
+  return out;
+}
+
+const envLine = (k: string, x: EnvValue | undefined, y: EnvValue | undefined) => {
+  if (!x) return y?.kind === "secret" ? `added secret ${k}` : `env ${k} added`;
+  if (!y) return x.kind === "secret" ? `removed secret ${k}` : `env ${k} removed`;
+  return x.kind === "secret" && y.kind === "secret"
+    ? `secret ${k} now uses another key`
+    : `env ${k} changed`;
+};
+const namedLine = (label: string) => (k: string, x: unknown, y: unknown) =>
+  `${label} ${k} ${x === undefined ? "added" : y === undefined ? "removed" : "changed"}`;
+const listLine = (label: string) => (k: string, x: unknown, y: unknown) =>
+  x === undefined
+    ? `added ${label} ${k}`
+    : y === undefined
+      ? `removed ${label} ${k}`
+      : `${label} ${k} now from another source`;
+
+/**
+ * What the kits change of what a running agent gets (spec §7.2): env and secret names, MCP servers, skills and
+ * projects whose winning value isn't the agent's own on either side. A change of winning source alone is no line.
+ */
+function capabilityChangeLines(a: Capabilities, b: Capabilities): string[] {
+  return [
+    ...capabilityLines(a.env, b.env, envLine),
+    ...capabilityLines(a.mcpServers, b.mcpServers, namedLine("MCP server")),
+    ...capabilityLines(a.skills, b.skills, listLine("skill")),
+    ...capabilityLines(a.projects, b.projects, listLine("project")),
+  ];
+}
+
+/**
  * One line per change between two effective configs, sorted (spec §8.2): the doc's lines, what the Library
- * resolved differently (a skill update) and a persona change. `[]` when nothing a running agent sees changed.
+ * resolved differently (a skill update), a persona change and what the kits changed (when both sides carry
+ * capabilities). `[]` when nothing a running agent sees changed.
  */
 export function describeChanges(a: ConfigSnapshot, b: ConfigSnapshot): string[] {
   const persona =
@@ -194,6 +250,9 @@ export function describeChanges(a: ConfigSnapshot, b: ConfigSnapshot): string[] 
     ...describeDocChanges(a.doc, b.doc),
     ...skillLines(a.library.skills, b.library.skills),
     ...persona,
+    ...(a.capabilities && b.capabilities
+      ? capabilityChangeLines(a.capabilities, b.capabilities)
+      : []),
   ].sort();
 }
 

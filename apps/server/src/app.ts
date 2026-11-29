@@ -283,6 +283,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     readModel,
     policy,
     log: app.log,
+    changes: () => configChanges,
   });
   await kits.ensureDefault();
   const profiles: ProfileIndex = new ProfileIndex({
@@ -365,11 +366,12 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     loopGuard,
   });
   const configChanges = new ConfigChanges({
-    agents: dbConfigChangeAgents(deps.db, resolver),
+    agents: dbConfigChangeAgents(deps.db, resolver, configStore),
     store,
     runtimes,
     bus,
     log: app.log,
+    kits,
     resolver,
     profiles,
     runDefaults: (s) => runDefaultsOf(s, config.defaultImage),

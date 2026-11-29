@@ -34,6 +34,12 @@ export function fakeKits(kits: Record<string, KitSpec> = {}): Pick<KitIndex, "la
   };
 }
 
+/** For a `ConfigChanges` whose tests never save a kit: the lock runs `fn`, and kit reads are `fakeKits()`'s. */
+export const noKitSaves: Pick<KitIndex, "withLock" | "peekLayer"> = {
+  withLock: (_name, fn) => fn(),
+  peekLayer: fakeKits().layerOf,
+};
+
 /** A stand-in for what a write validation reads of the kits: the valid ones and those a local-runtime agent carries. */
 export function fakeKitRefs(
   o: { valid?: string[]; local?: string[] } = {},

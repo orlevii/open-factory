@@ -23,6 +23,7 @@ import {
 import { eq, notInArray } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import { stringify } from "yaml";
+import type { ConfigChanges } from "../agents/config-changes.ts";
 import type { ConfigReadModel } from "../agents/config-read-model.ts";
 import { OrgRefusedError } from "../agents/errors.ts";
 import type { PolicyInputs } from "../agents/policy-inputs.ts";
@@ -65,9 +66,12 @@ export class KitIndex {
   private readonly readModel: Pick<ConfigReadModel, "agents">;
   private readonly policy: Pick<PolicyInputs, "runtimeOf">;
   private readonly log: Pick<FastifyBaseLogger, "error" | "warn"> | undefined;
+  private readonly changes: (() => Pick<ConfigChanges, "kitSaved">) | undefined;
   /**
    * One parse-upsert (and one row delete) at a time per kit; every kit write holds it. NOT re-entrant: inside it call
-   * `indexLocked` and delete the row with the db, never `scanOne` or `scan`, and never take a second kit's lock.
+   * `indexLocked` and delete the row with the db, never `scanOne` or `scan`, and never take a second kit's lock (read a
+   * kit with `peekLayer`). Lock order: an agent config or profile lock may be held when a kit's lock is taken
+   * (`validNames` in their writes); nothing is taken under a kit's lock.
    */
   private readonly locks = new KeyLock();
 
@@ -81,8 +85,14 @@ export class KitIndex {
     /** A profile's runtime as a spawn would get it (the local-runtime rule over profile carriers). */
     policy: Pick<PolicyInputs, "runtimeOf">;
     log?: Pick<FastifyBaseLogger, "error" | "warn">;
+    /**
+     * A kit write restarts the agents it changes (plan Task 6), through `kitSaved`, which takes over the write's lock.
+     * Lazy: `ConfigChanges` is built after the index. Absent in tests of the index alone.
+     */
+    changes?: () => Pick<ConfigChanges, "kitSaved">;
   }) {
     this.db = d.db;
+    this.changes = d.changes;
     this.library = d.library;
     this.readModel = d.readModel;
     this.policy = d.policy;
@@ -151,6 +161,27 @@ export class KitIndex {
    * warns, so the kit stays valid and carriers fail closed at start on the missing secret.
    */
   private async indexLocked(name: string, refs: KitRefs) {
+    const { dir, read, v, valid } = await this.parse(name, refs);
+    const values = {
+      name,
+      path: dir,
+      config: v.config ?? null,
+      issues: v.issues,
+      contentHash: await contentHash(dir).catch(() => ""),
+      valid,
+      scannedAt: new Date(),
+    };
+    const [row] = await this.db
+      .insert(schema.kits)
+      .values(values)
+      .onConflictDoUpdate({ target: schema.kits.name, set: values })
+      .returning();
+    if (!row) throw new Error("kit upsert returned no row");
+    return { row, doc: read.doc, bundledSkills: read.bundledSkills };
+  }
+
+  /** The folder parsed and validated as a scan does; reads only. */
+  private async parse(name: string, refs: KitRefs) {
     const dir = path.join(this.dir, name);
     const read = await readKit(dir);
     const v = await validateKit({
@@ -162,22 +193,7 @@ export class KitIndex {
       name,
       local: false,
     });
-    const values = {
-      name,
-      path: dir,
-      config: v.config ?? null,
-      issues: v.issues,
-      contentHash: await contentHash(dir).catch(() => ""),
-      valid: !!v.config && !v.issues.some((i) => i.severity === "error"),
-      scannedAt: new Date(),
-    };
-    const [row] = await this.db
-      .insert(schema.kits)
-      .values(values)
-      .onConflictDoUpdate({ target: schema.kits.name, set: values })
-      .returning();
-    if (!row) throw new Error("kit upsert returned no row");
-    return { row, doc: read.doc, bundledSkills: read.bundledSkills };
+    return { dir, read, v, valid: !!v.config && !v.issues.some((i) => i.severity === "error") };
   }
 
   /** `default` first ensured, then every kit indexed; rows of folders that are gone are deleted. */
@@ -338,7 +354,44 @@ export class KitIndex {
    * scan refuses the kit).
    */
   async layerOf(name: string): Promise<Layer> {
-    const { dir, config, doc, bundledSkills } = await this.loadValid(name);
+    return this.layerFrom(name, await this.loadValid(name));
+  }
+
+  /**
+   * `layerOf` without the kit's lock and without writing its row (the same 409s): what `ConfigChanges.kitSaved`
+   * resolves carriers with while it holds a kit's lock. A missing `default` is re-created first, as `layerOf` does.
+   */
+  async peekLayer(name: string): Promise<Layer> {
+    const missing = () => new ApiError(409, "kit_missing", `Kit ${name} no longer exists.`);
+    if (!NAME_PATTERN.test(name)) throw missing();
+    if (name === DEFAULT_KIT) await this.ensureDefault();
+    if (!(await lstat(path.join(this.dir, name, "kit.yaml")).catch(() => undefined)))
+      throw missing();
+    const { dir, read, v, valid } = await this.parse(name, await this.refs());
+    if (!valid || !v.config)
+      throw new ApiError(409, "kit_invalid", `Kit ${name} has errors. Fix it in Kits.`);
+    return this.layerFrom(name, {
+      dir,
+      config: v.config,
+      doc: read.doc,
+      bundledSkills: read.bundledSkills,
+    });
+  }
+
+  /** Runs `fn` under the kit's lock (not re-entrant: `fn` must take no kit's lock; read kits with `peekLayer`). */
+  withLock<T>(name: string, fn: () => Promise<T>): Promise<T> {
+    return this.locks.run(name, fn);
+  }
+
+  private async layerFrom(
+    name: string,
+    {
+      dir,
+      config,
+      doc,
+      bundledSkills,
+    }: { dir: string; config: KitYaml; doc: KitDoc; bundledSkills: string[] },
+  ): Promise<Layer> {
     const skills: Layer["skills"] = (config.skills ?? []).map((s) => ({
       name: s,
       kind: "library",
@@ -367,7 +420,8 @@ export class KitIndex {
    * Validate-first (spec §10.2), for every actor, under the kit's lock. A hash miss is a 409. An agent actor never
    * writes through a link, and is refused outright for a kit a local-runtime agent or profile carries. The kit is
    * validated as it is and as it would be written; the errors the write causes (absent before) refuse it, so a fix
-   * that leaves an older issue in place still saves. Then temp + rename and `indexLocked`.
+   * that leaves an older issue in place still saves. Then temp + rename and `indexLocked`. The carriers it changes
+   * restart when idle (`ConfigChanges.kitSaved`, which holds the kit's lock around the write).
    */
   async writeFile(
     name: string,
@@ -378,33 +432,45 @@ export class KitIndex {
   ): Promise<{ hash: string; issues: ProfileIssue[] }> {
     const dir = this.folder(name);
     if (!(KIT_FILES as readonly string[]).includes(file)) throw notFound(name);
-    return this.locks.run(name, async () => {
-      const own = await lstat(dir).catch(() => undefined);
-      if (!own) throw notFound(name);
-      const target = path.join(dir, file);
-      if (actor.kind === "agent") {
-        if (own.isSymbolicLink()) throw new OrgRefusedError(`${name} is a link; ask a human.`);
-        const st = await lstat(target).catch(() => undefined);
-        if (st && !st.isFile()) throw new OrgRefusedError(`${file} is a link; ask a human.`);
-      }
-      const cur = await lstat(target).catch(() => undefined);
-      const current = cur?.isFile() ? await readNoFollow(target) : null;
-      const currentHash = current ? fileHash(current) : null;
-      if (currentHash !== baseHash)
-        throw new ApiError(
-          409,
-          "changed_on_disk",
-          "Changed on disk since you opened it. Reload to see the changes.",
-          { currentHash },
-        );
-      await this.refuseLocal(name, actor);
-      await this.refuseCaused(dir, name, actor, { [file]: content });
-      const tmp = `${target}.${randomBytes(4).toString("hex")}.tmp`;
-      await writeFile(tmp, content);
-      await rename(tmp, target);
-      const full = await this.indexLocked(name, await this.refs());
-      return { hash: fileHash(Buffer.from(content)), issues: full.row.issues };
-    });
+    const write = () => this.writeFileLocked(name, dir, file, content, baseHash, actor);
+    const changes = this.changes?.();
+    return changes ? changes.kitSaved(name, actor, write) : this.locks.run(name, write);
+  }
+
+  /** `writeFile`'s body; the caller holds the kit's lock. */
+  private async writeFileLocked(
+    name: string,
+    dir: string,
+    file: KitFile,
+    content: string,
+    baseHash: string | null,
+    actor: Actor,
+  ): Promise<{ hash: string; issues: ProfileIssue[] }> {
+    const own = await lstat(dir).catch(() => undefined);
+    if (!own) throw notFound(name);
+    const target = path.join(dir, file);
+    if (actor.kind === "agent") {
+      if (own.isSymbolicLink()) throw new OrgRefusedError(`${name} is a link; ask a human.`);
+      const st = await lstat(target).catch(() => undefined);
+      if (st && !st.isFile()) throw new OrgRefusedError(`${file} is a link; ask a human.`);
+    }
+    const cur = await lstat(target).catch(() => undefined);
+    const current = cur?.isFile() ? await readNoFollow(target) : null;
+    const currentHash = current ? fileHash(current) : null;
+    if (currentHash !== baseHash)
+      throw new ApiError(
+        409,
+        "changed_on_disk",
+        "Changed on disk since you opened it. Reload to see the changes.",
+        { currentHash },
+      );
+    await this.refuseLocal(name, actor);
+    await this.refuseCaused(dir, name, actor, { [file]: content });
+    const tmp = `${target}.${randomBytes(4).toString("hex")}.tmp`;
+    await writeFile(tmp, content);
+    await rename(tmp, target);
+    const full = await this.indexLocked(name, await this.refs());
+    return { hash: fileHash(Buffer.from(content)), issues: full.row.issues };
   }
 
   /** Throws the errors a change causes: the kit validated now and with `overrides`, both in write mode. Reads only. */
@@ -428,6 +494,8 @@ export class KitIndex {
    * identity, mcp.json and `skills/`, every entry `lstat`ed: a link refuses the copy). `new` is a 400, `default` or an
    * existing folder a 409. Built in a hidden staging folder and validated there (an error is a 400 and nothing is
    * written), then renamed into place. An agent can't create a kit a local-runtime agent or profile already names.
+   * It restarts nobody (no `kitSaved`): a valid config can't name a kit that doesn't exist yet, so no running agent
+   * carries it, and `default` can't be created.
    */
   async create(
     b: { name: string; displayName?: string; description?: string; from?: string },
@@ -514,7 +582,7 @@ export class KitIndex {
   /**
    * `default` is a 400. Under the kit's lock: a kit any non-terminated agent (archived included) or profile carries is a
    * 409 `kit_in_use` listing them, and nothing is deleted (spec §14). Otherwise the folder (a link is unlinked, never
-   * followed) and the row go.
+   * followed) and the row go. It restarts nobody (no `kitSaved`): only a kit nobody carries is deleted.
    */
   async remove(name: string, actor: Actor): Promise<void> {
     const dir = this.folder(name);

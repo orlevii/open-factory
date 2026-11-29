@@ -1,5 +1,6 @@
 import type { Actor, AnyEvent, ConfigDoc } from "@open-factory/shared";
 import { expect, test } from "vitest";
+import { noKitSaves } from "../kits/testing/fake-kits.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
 import { testRef } from "../test/principals.ts";
 import { ConfigChanges } from "./config-changes.ts";
@@ -54,7 +55,9 @@ function world() {
       liveChildren: async () => [],
       allLive: async () => [],
       currentEffective: async () => undefined,
+      kitsOf: async () => [],
     },
+    kits: noKitSaves,
     resolver: { libraryOf: async () => ({ skills: {} }) },
     runDefaults: () => ({ image: "img:1", warmWindowMinutes: 70 }),
     profiles: { scan: async () => {} },

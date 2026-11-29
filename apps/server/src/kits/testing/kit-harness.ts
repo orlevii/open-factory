@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@open-factory/db";
 import type { Actor } from "@open-factory/shared";
+import type { ConfigChanges } from "../../agents/config-changes.ts";
 import { ConfigReadModel } from "../../agents/config-read-model.ts";
 import { AgentConfigStore } from "../../agents/config-store.ts";
 import { PolicyInputs } from "../../agents/policy-inputs.ts";
@@ -22,9 +23,10 @@ export const agent: Actor = { kind: "agent", id: "id-hr", ref: "h4r7b0tq", handl
 
 /**
  * A `KitIndex` over a fresh test database and a tmp `FACTORY_HOME`, with host skills `tdd` and `gh`, a `ProfileIndex`
- * (profile carriers) and helpers to seed agents, secrets and projects. `default` is ensured, as at boot.
+ * (profile carriers) and helpers to seed agents, secrets and projects. `default` is ensured, as at boot. Given
+ * `changes`, kit writes go through its `kitSaved`, as in the app.
  */
-export async function makeKitHarness() {
+export async function makeKitHarness(o: { changes?: () => Pick<ConfigChanges, "kitSaved"> } = {}) {
   const t = await createTestDb();
   await seedTestUser(t.db, "or");
   const home = mkdtempSync(path.join(tmpdir(), "kits-"));
@@ -41,7 +43,14 @@ export async function makeKitHarness() {
   const configs = new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() });
   const library = hostOnlyLibrary(hostClaude, home);
   const readModel = new ConfigReadModel({ db: t.db, configs });
-  const idx = new KitIndex({ db: t.db, factoryHome: home, library, readModel, policy });
+  const idx = new KitIndex({
+    db: t.db,
+    factoryHome: home,
+    library,
+    readModel,
+    policy,
+    ...(o.changes ? { changes: o.changes } : {}),
+  });
   const profiles = new ProfileIndex({ db: t.db, config, library, policy, configs, kits: idx });
   await idx.ensureDefault();
   const dirOf = (n: string) => path.join(home, "kits", n);
@@ -51,6 +60,8 @@ export async function makeKitHarness() {
     db: t.db,
     home,
     idx,
+    configs,
+    library,
     profiles,
     defaults,
     dirOf,

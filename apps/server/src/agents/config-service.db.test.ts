@@ -111,13 +111,14 @@ beforeAll(async () => {
     imageRef: () => "img:1",
   };
   const configChanges = new ConfigChanges({
-    agents: dbConfigChangeAgents(t.db, resolver),
+    agents: dbConfigChangeAgents(t.db, resolver, store),
     store: eventStore,
     // biome-ignore lint/suspicious/noExplicitAny: a fake of the runtime surface ConfigChanges uses
     runtimes: runtimes as any,
     bus: { publishAll: () => {} },
     log: { error: () => {} },
     resolver,
+    kits,
     profiles: { scan: async () => {} },
     runDefaults: () => ({ image: "img:1", warmWindowMinutes: 70 }),
   });

@@ -132,9 +132,9 @@ export class ConfigResolver {
   }
 
   /** A kit's layer; a missing or invalid kit fails the start closed with a constant copy (no kit named). */
-  private async kitLayer(name: string): Promise<Layer> {
+  private async kitLayer(name: string, kits: Pick<KitIndex, "layerOf">): Promise<Layer> {
     try {
-      return await this.d.kits.layerOf(name);
+      return await kits.layerOf(name);
     } catch (err) {
       if (err instanceof ApiError && err.code === "kit_missing") throw kitMissing();
       if (err instanceof ApiError && err.code === "kit_invalid") throw kitInvalid();
@@ -166,8 +166,17 @@ export class ConfigResolver {
     };
   }
 
-  /** A spawned agent (`kind === "ephemeral"`) runs on its spawner's credential and projects (spec §9), never its own. */
-  async effective(agent: AgentRecord, spawner?: AgentRecord): Promise<Effective> {
+  /**
+   * A spawned agent (`kind === "ephemeral"`) runs on its spawner's credential and projects (spec §9), never its own.
+   * `o.kits` replaces the kit reads, the spawner's included: `ConfigChanges.kitSaved` passes the index's lock-free
+   * `peekLayer`, as it resolves under a kit's lock (`layerOf` takes each kit's lock, which isn't re-entrant).
+   */
+  async effective(
+    agent: AgentRecord,
+    spawner?: AgentRecord,
+    o: { kits?: Pick<KitIndex, "layerOf"> } = {},
+  ): Promise<Effective> {
+    const kits = o.kits ?? this.d.kits;
     const parsed = await this.d.configs.parsed(agent.ref);
     if ("issues" in parsed) throw invalid(agent.handle);
     // A hand-edited file skips the write-time check (validateConfigWrite): a tier-1 env name (factory-owned or
@@ -188,7 +197,7 @@ export class ConfigResolver {
       if (!spawner) throw noSpawner(agent.handle);
       let s: Effective;
       try {
-        s = await this.effective(spawner);
+        s = await this.effective(spawner, undefined, o);
       } catch (err) {
         if (err instanceof AgentStartError) throw spawnerUnreadable(spawner, agent);
         throw err;
@@ -202,7 +211,7 @@ export class ConfigResolver {
     // Spec §7.2: `default`, the kits as listed, the agent's own; the last layer to define a key wins. A spawned agent's
     // projects are exactly its spawner's: its kits' and its own config's are dropped (and listed).
     const kitLayers: Layer[] = [];
-    for (const k of ["default", ...yaml.kits]) kitLayers.push(await this.kitLayer(k));
+    for (const k of ["default", ...yaml.kits]) kitLayers.push(await this.kitLayer(k, kits));
     const own = await this.ownLayer(agent.ref, yaml, parsed.doc, projects);
     const layers = held
       ? [...kitLayers.map((l) => ({ ...l, projects: [] })), own]

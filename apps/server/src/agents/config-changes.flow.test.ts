@@ -4,10 +4,11 @@ import type {
   ConfigDoc,
   ConfigSnapshot,
   FactorySettingsValues,
+  Layer,
   ServerMessage,
 } from "@open-factory/shared";
 import { resolveCapabilities } from "@open-factory/shared";
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import type { AgentRecord } from "../principals/principal-store.ts";
 import { testRef } from "../test/principals.ts";
 import { ConfigChanges } from "./config-changes.ts";
@@ -103,7 +104,14 @@ const resolvedTo =
     return { skills: Object.fromEntries(listed.map((n) => [n, refs[n] ?? "host"])) };
   };
 
-function world(o: { agents?: AgentRecord[]; children?: Record<string, string[]> } = {}) {
+function world(
+  o: {
+    agents?: AgentRecord[];
+    children?: Record<string, string[]>;
+    /** Each agent's own agent.yaml `kits:` (none when absent; undefined: its yaml can't be read). */
+    kits?: Record<string, string[] | undefined>;
+  } = {},
+) {
   const runtimes = new Map<string, Rt>();
   const appendedToStore: { agentId: string; event: AnyEvent }[] = [];
   const notices: { id: string; lines: string[] }[] = [];
@@ -121,11 +129,37 @@ function world(o: { agents?: AgentRecord[]; children?: Record<string, string[]> 
   const logged: unknown[] = [];
   const never = new Promise<void>(() => {});
   const stuckOf = (id: string) => runtimes.get(id)?.stuck === true;
+  /** The kit lock: whether it is held now, and every `currentEffective` read with whether it held it and read lock-free. */
+  let held = false;
+  const reads: { id: string; held: boolean; peek: boolean }[] = [];
+  let peeks = 0;
+  const peekLayer = async () => {
+    peeks += 1;
+    return {} as never;
+  };
   const changes = new ConfigChanges({
     agents: {
       liveChildren: async (id) => o.children?.[id] ?? [],
       allLive: async () => o.agents ?? [],
-      currentEffective: async (id) => fresh.get(id),
+      currentEffective: async (id, kits) => {
+        // A read through `kits` must reach the index's lock-free `peekLayer`.
+        const was = peeks;
+        await kits?.layerOf("github");
+        reads.push({ id, held, peek: peeks > was });
+        return fresh.get(id);
+      },
+      kitsOf: async (a) => (o.kits && a.id in o.kits ? o.kits[a.id] : []),
+    },
+    kits: {
+      withLock: async <T>(_name: string, fn: () => Promise<T>): Promise<T> => {
+        held = true;
+        try {
+          return await fn();
+        } finally {
+          held = false;
+        }
+      },
+      peekLayer,
     },
     resolver: { libraryOf: (d: ConfigDoc) => resolvedTo(refs)(d) },
     runDefaults: (v: FactorySettingsValues) => ({
@@ -201,6 +235,7 @@ function world(o: { agents?: AgentRecord[]; children?: Record<string, string[]> 
     nextImage,
     frames,
     logged,
+    reads,
   };
 }
 
@@ -720,4 +755,136 @@ test("a changed default runtime changes nobody", async () => {
     [],
     [],
   ]);
+});
+
+/** Capabilities with one kit layer `name` (the agent's own layer empty). */
+const kitCaps = (name: string, kit: Partial<Omit<Layer, "source">>): Effective["capabilities"] =>
+  resolveCapabilities([
+    {
+      source: name === "default" ? { kind: "default" } : { kind: "kit", name },
+      env: {},
+      secrets: {},
+      mcpServers: {},
+      skills: [],
+      projects: [],
+      ...kit,
+    },
+    { source: { kind: "own" }, env: {}, secrets: {}, mcpServers: {}, skills: [], projects: [] },
+  ]);
+
+describe("kitSaved (plan Task 6: kit edits restart carriers, one rule)", () => {
+  const github = (secrets: Record<string, string>) =>
+    eff(doc({ kits: ["github"] }), {}, null, kitCaps("github", { secrets }));
+
+  test("adding secrets NEW to kit github: each live carrier (a spawned one too) gets one restart check and a notice naming NEW, never the key; others nothing", async () => {
+    const running = row();
+    const idle = row();
+    const other = row();
+    const kid = row({ kind: "ephemeral", reportsTo: running.id });
+    const w = world({
+      agents: [running, idle, other, kid],
+      kits: {
+        [running.id]: ["github"],
+        [idle.id]: ["acme", "github"],
+        [other.id]: ["acme"],
+        [kid.id]: ["github"],
+      },
+    });
+    w.load(running, true);
+    w.load(idle, false);
+    w.load(kid, true);
+    for (const a of [running, idle, kid]) w.fresh.set(a.id, github({ GH_TOKEN: "gh" }));
+    w.fresh.set(other.id, eff(doc({ kits: ["acme"] })));
+
+    const out = await w.changes.kitSaved("github", human, async () => {
+      for (const a of [running, idle, kid])
+        w.fresh.set(a.id, github({ GH_TOKEN: "gh", NEW: "vault-key-zq" }));
+      return "written";
+    });
+    await new Promise((r) => setImmediate(r));
+
+    expect(out).toBe("written");
+    expect(w.restarts.map((r) => r.id).sort()).toEqual([running.id, kid.id].sort());
+    expect(w.notices.map((x) => x.id).sort()).toEqual([running.id, idle.id, kid.id].sort());
+    for (const x of w.notices) expect(x.lines).toEqual(["added secret NEW"]);
+    expect(JSON.stringify([w.notices, w.appendedToStore])).not.toContain("vault-key-zq");
+    // Before and after are read under the kit's lock, lock-free (the index's peek), for the carriers only.
+    const underLock = w.reads.filter((r) => r.held);
+    expect(underLock.every((r) => r.peek)).toBe(true);
+    expect(new Set(underLock.map((r) => r.id))).toEqual(new Set([running.id, idle.id, kid.id]));
+  });
+
+  test("editing default reaches every live agent, whatever its kits", async () => {
+    const a = row();
+    const b = row();
+    const w = world({ agents: [a, b], kits: { [b.id]: ["acme"] } });
+    for (const x of [a, b]) w.load(x, true);
+    for (const x of [a, b]) w.fresh.set(x.id, eff(doc(), {}, null, kitCaps("default", {})));
+    await w.changes.kitSaved("default", human, async () => {
+      for (const x of [a, b])
+        w.fresh.set(x.id, eff(doc(), {}, null, kitCaps("default", { env: { LANG: "C" } })));
+    });
+    await new Promise((r) => setImmediate(r));
+    expect(w.restarts.map((r) => r.id).sort()).toEqual([a.id, b.id].sort());
+    expect(w.notices.map((x) => x.lines)).toEqual([["env LANG added"], ["env LANG added"]]);
+  });
+
+  test("a display_name edit changes nothing effective: no restart, no event, no notice", async () => {
+    const a = row();
+    const w = world({ agents: [a], kits: { [a.id]: ["github"] } });
+    const rt = w.load(a, true);
+    w.fresh.set(a.id, github({ GH_TOKEN: "gh" }));
+    await w.changes.kitSaved("github", human, async () => {
+      w.fresh.set(a.id, github({ GH_TOKEN: "gh" }));
+    });
+    await new Promise((r) => setImmediate(r));
+    expect([rt.appended, w.appendedToStore, w.notices, w.restarts, w.frames]).toEqual([
+      [],
+      [],
+      [],
+      [],
+      [],
+    ]);
+  });
+
+  test("a carrier that resolves on one side only gets the restart check alone; a refused write applies nothing", async () => {
+    const broke = row();
+    const fixed = row();
+    const w = world({
+      agents: [broke, fixed],
+      kits: { [broke.id]: ["github"], [fixed.id]: ["github"] },
+    });
+    w.load(broke, true);
+    w.load(fixed, true);
+    w.fresh.set(broke.id, github({ GH_TOKEN: "gh" }));
+    await w.changes.kitSaved("github", human, async () => {
+      w.fresh.delete(broke.id);
+      w.fresh.set(fixed.id, github({ GH_TOKEN: "gh" }));
+    });
+    await new Promise((r) => setImmediate(r));
+    expect(w.restarts.map((r) => r.id).sort()).toEqual([broke.id, fixed.id].sort());
+    expect([w.notices, w.appendedToStore]).toEqual([[], []]);
+
+    w.restarts.length = 0;
+    await expect(
+      w.changes.kitSaved("github", human, async () => {
+        throw new Error("refused");
+      }),
+    ).rejects.toThrow("refused");
+    await new Promise((r) => setImmediate(r));
+    expect(w.restarts).toEqual([]);
+  });
+
+  test("an agent editing a kit it carries is woken by its restart", async () => {
+    const a = row();
+    const w = world({ agents: [a], kits: { [a.id]: ["github"] } });
+    w.load(a, true);
+    w.fresh.set(a.id, github({}));
+    const self: Actor = { kind: "agent", id: a.id, ref: testRef(a.id), handle: a.handle };
+    await w.changes.kitSaved("github", self, async () => {
+      w.fresh.set(a.id, github({ NEW: "k" }));
+    });
+    await new Promise((r) => setImmediate(r));
+    expect(w.restarts.map((r) => [r.id, r.wake])).toEqual([[a.id, true]]);
+  });
 });

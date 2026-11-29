@@ -1,10 +1,10 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type ConfigDoc, describeChanges } from "@open-factory/shared";
+import { type ConfigDoc, describeChanges, resolveCapabilities } from "@open-factory/shared";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { loadConfig } from "../config.ts";
-import { fakeKitRefs } from "../kits/testing/fake-kits.ts";
+import { fakeKitRefs, noKitSaves } from "../kits/testing/fake-kits.ts";
 import { ProfileIndex } from "../profiles/profile-index.ts";
 import { folderSource, hostOnlyLibrary } from "../test/library.ts";
 import { KeyedMutex } from "../workspace/lock.ts";
@@ -67,6 +67,9 @@ const echoResolver: Pick<ConfigResolver, "effective"> = {
   }),
 };
 
+/** No agent's config is read here (no kit is saved): every one is unreadable. */
+const noConfigs = { parsed: async () => ({ issues: [] }) as never };
+
 const NO_LIBRARY = { skills: {} };
 const eff = (d: ConfigDoc): Effective => ({ ...testEffective(), doc: d, library: NO_LIBRARY });
 const snap = (d: ConfigDoc) => ({ doc: d, library: NO_LIBRARY });
@@ -107,7 +110,7 @@ function world(
   let reads = 0;
   const changes = new ConfigChanges({
     agents: {
-      ...dbConfigChangeAgents(h.t.db, echoResolver),
+      ...dbConfigChangeAgents(h.t.db, echoResolver, noConfigs),
       currentEffective: async (id) => {
         reads += 1;
         const d = current.get(id);
@@ -119,6 +122,7 @@ function world(
     bus,
     log: silentLog,
     resolver: { libraryOf: async (d) => libraryOf(d) },
+    kits: noKitSaves,
     runDefaults: () => ({ image: "img:1", warmWindowMinutes: 70 }),
     profiles: { scan: async () => [] },
   });
@@ -166,7 +170,7 @@ test("the SQL reads: live agents, never archived or terminated; live children", 
   // Ephemeral, so only the terminated filter can exclude it.
   const gone = await agent({ kind: "ephemeral", reportsTo: lead, terminatedAt: new Date() });
   const archived = await agent({ archived: true });
-  const q = dbConfigChangeAgents(h.t.db, echoResolver);
+  const q = dbConfigChangeAgents(h.t.db, echoResolver, noConfigs);
   const ids = (await q.allLive()).map((r) => r.id);
   expect(ids).toEqual(expect.arrayContaining([lead, kid]));
   expect(ids).not.toContain(gone);
@@ -176,18 +180,22 @@ test("the SQL reads: live agents, never archived or terminated; live children", 
 
 test("currentEffective resolves the row as it is now; undefined for a gone agent or a config that can't be resolved", async () => {
   const id = await agent();
-  const q = dbConfigChangeAgents(h.t.db, echoResolver);
+  const q = dbConfigChangeAgents(h.t.db, echoResolver, noConfigs);
   await h.t.sql`update agents set display_name = 'Renamed' where id = ${id}`;
   expect((await q.currentEffective(id))?.doc.settings).toEqual({ displayName: "Renamed" });
   expect(await q.currentEffective("no-such-agent")).toBeUndefined();
-  const failing = dbConfigChangeAgents(h.t.db, {
-    effective: async () => {
-      throw new AgentStartError(
-        "The configuration of @x is invalid. Fix it in Configure.",
-        "config",
-      );
+  const failing = dbConfigChangeAgents(
+    h.t.db,
+    {
+      effective: async () => {
+        throw new AgentStartError(
+          "The configuration of @x is invalid. Fix it in Configure.",
+          "config",
+        );
+      },
     },
-  });
+    noConfigs,
+  );
   expect(await failing.currentEffective(id)).toBeUndefined();
 });
 
@@ -203,6 +211,33 @@ test("a start already running on the new config doesn't restart (compared in the
     restartPending: true,
     restartChanges: ["model: opus → haiku"],
   });
+});
+
+test("plan Task 6: a kit's capability change the doc doesn't show (a secret added through a kit) restarts a running agent, by name only", async () => {
+  const d = doc({ kits: ["github"] });
+  const w = world(d);
+  const id = await agent();
+  const rt = await w.runBusy(id);
+  const withKit = (secrets: Record<string, string>) => ({
+    current: async () => ({
+      doc: d,
+      library: NO_LIBRARY,
+      capabilities: resolveCapabilities([
+        {
+          source: { kind: "kit", name: "github" },
+          env: {},
+          secrets,
+          mcpServers: {},
+          skills: [],
+          projects: [],
+        },
+      ]),
+    }),
+  });
+  await w.runtimes.requestRestart(id, withKit({}));
+  expect(rt?.live()).toMatchObject({ restartPending: false, restartChanges: [] });
+  await w.runtimes.requestRestart(id, withKit({ NEW: "vault-key-zq" }));
+  expect(rt?.live()).toMatchObject({ restartPending: true, restartChanges: ["added secret NEW"] });
 });
 
 test("two edits that cancel out while busy drop the pending restart; a second edit replaces the lines", async () => {
@@ -362,12 +397,13 @@ test("a profile whose skill became missing shows the issue after libraryChanged,
   // The stored issues are as of the last scan until the change is announced.
   expect(await messages()).not.toContain(problem);
   const changes = new ConfigChanges({
-    agents: dbConfigChangeAgents(h.t.db, echoResolver),
+    agents: dbConfigChangeAgents(h.t.db, echoResolver, noConfigs),
     store: h.store,
     runtimes: { startedOf: () => undefined } as never,
     bus: new EventBus(),
     log: silentLog,
     resolver: { libraryOf: async () => NO_LIBRARY },
+    kits: noKitSaves,
     runDefaults: () => ({ image: "img:1", warmWindowMinutes: 70 }),
     profiles,
   });

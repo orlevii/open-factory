@@ -4,6 +4,7 @@ import {
   actorMention,
   type ConfigDoc,
   type ConfigSnapshot,
+  capabilityChanges,
   describeChanges,
   describeDocChanges,
   type FactorySettingsValues,
@@ -11,9 +12,11 @@ import {
   type RunSettingKey,
 } from "@open-factory/shared";
 import { and, asc, eq, isNull } from "drizzle-orm";
+import { DEFAULT_KIT, type KitIndex } from "../kits/kit-index.ts";
 import { type AgentRecord, agentRecords } from "../principals/principal-store.ts";
 import type { RuntimeLog } from "./agent-runtime.ts";
 import { type ConfigResolver, type Effective, effectiveProjects } from "./config-resolver.ts";
+import type { AgentConfigStore } from "./config-store.ts";
 import { AgentStartError } from "./errors.ts";
 import type { EventBus } from "./event-bus.ts";
 import type { EventStore } from "./event-store.ts";
@@ -88,14 +91,20 @@ export interface ConfigChangeAgents {
   /**
    * The agent's effective config now: its row (and a spawned agent's spawner) read fresh, then the resolver. Undefined
    * when it can't be resolved (gone, an invalid config, no credential). The runtime calls it inside its job to decide a
-   * restart.
+   * restart. `kits` replaces the resolver's kit reads (`kitSaved` passes the index's lock-free `peekLayer`).
    */
-  currentEffective(agentId: string): Promise<Effective | undefined>;
+  currentEffective(
+    agentId: string,
+    kits?: Pick<KitIndex, "layerOf">,
+  ): Promise<Effective | undefined>;
+  /** The `kits:` of the agent's own agent.yaml (a spawned agent's copied list); undefined when it can't be read. */
+  kitsOf(agent: AgentRecord): Promise<string[] | undefined>;
 }
 
 export function dbConfigChangeAgents(
   db: Db,
   resolver: Pick<ConfigResolver, "effective">,
+  configs: Pick<AgentConfigStore, "parsed">,
 ): ConfigChangeAgents {
   return {
     liveChildren: async (spawnerId) =>
@@ -116,7 +125,11 @@ export function dbConfigChangeAgents(
       agentRecords(db)
         .where(and(isNull(schema.agents.archivedAt), isNull(schema.agents.terminatedAt)))
         .orderBy(asc(schema.principals.handle)),
-    currentEffective: async (agentId) => {
+    kitsOf: async (agent) => {
+      const parsed = await configs.parsed(agent.ref);
+      return "issues" in parsed ? undefined : parsed.yaml.kits;
+    },
+    currentEffective: async (agentId, kits) => {
       const [row] = await agentRecords(db).where(eq(schema.agents.id, agentId));
       if (!row) return undefined;
       const [spawner] =
@@ -124,7 +137,7 @@ export function dbConfigChangeAgents(
           ? await agentRecords(db).where(eq(schema.agents.id, row.reportsTo))
           : [];
       try {
-        return await resolver.effective(row, spawner);
+        return await resolver.effective(row, spawner, kits ? { kits } : {});
       } catch (err) {
         if (err instanceof AgentStartError) return undefined;
         throw err;
@@ -156,6 +169,8 @@ export class ConfigChanges {
       >;
       bus: Pick<EventBus, "publishAll">;
       log: Pick<RuntimeLog, "error">;
+      /** A kit's lock and its lock-free layer read, for `kitSaved`. */
+      kits: Pick<KitIndex, "withLock" | "peekLayer">;
       /** What the Library resolves a merged doc to (spec §8.1), for both sides of a comparison. */
       resolver: Pick<ConfigResolver, "libraryOf">;
       /** A library change rescans the profiles, so their stored issues don't go stale (spec §8.2). */
@@ -275,6 +290,80 @@ export class ConfigChanges {
         this.d.log.error({ err, agent: agent.handle }, "applying a factory default change failed");
       }
     }
+  }
+
+  /**
+   * A kit's files are written (plan Task 6, spec §8.3): `write` runs under the kit's lock, and every live carrier whose
+   * capabilities it changes gets `apply` ("by <actor>": the event, the passive notice, a restart when idle). Live
+   * carriers: every non-archived, non-terminated agent, persistent or spawned, whose own agent.yaml `kits:` lists the
+   * kit (every one for `default`). An archived carrier gets nothing (not even `apply`'s event: its next start reads
+   * the kit fresh); a profile isn't running, so it gets nothing either. Returns `write`'s result; a refused write
+   * applies nothing.
+   *
+   * Lock order: the kit's lock is taken here (through `kits.withLock`) and nothing else is taken under it. `before`
+   * and `after` are resolved under it through `kits.peekLayer`, which reads every kit without its lock and writes no
+   * row: the lock isn't re-entrant, and taking a second kit's lock here could deadlock with that kit's own save. So
+   * both sides are exact (no other write of this kit can land between them). The agent config and profile locks are
+   * taken before a kit's lock (a config or profile write's `validNames`), never after. `apply` runs after the lock is
+   * released: its restart checks resolve through the locked `layerOf`.
+   *
+   * A carrier that resolves before but not after (the write broke the kit for it) or neither gets the restart check
+   * alone: the runtime re-reads the config and a start fails closed. One that resolves after only gets `apply` with no
+   * `before` (no event, the restart check), as a save does.
+   */
+  async kitSaved<T>(kit: string, actor: Actor, write: () => Promise<T>): Promise<T> {
+    const { kits } = this.d;
+    const peek = { layerOf: (name: string) => kits.peekLayer(name) };
+    const read = async (agent: AgentRecord) => {
+      try {
+        return await this.d.agents.currentEffective(agent.id, peek);
+      } catch (err) {
+        this.d.log.error({ err, agent: agent.handle }, "resolving a kit carrier failed");
+        return undefined;
+      }
+    };
+    const { result, sides } = await kits.withLock(kit, async () => {
+      const carriers: AgentRecord[] = [];
+      for (const agent of await this.d.agents.allLive()) {
+        if (agent.archivedAt || agent.terminatedAt) continue;
+        if (kit === DEFAULT_KIT || (await this.d.agents.kitsOf(agent))?.includes(kit))
+          carriers.push(agent);
+      }
+      const before = new Map<string, Effective | undefined>();
+      for (const agent of carriers) before.set(agent.id, await read(agent));
+      const result = await write();
+      const sides: { agent: AgentRecord; before?: Effective; after?: Effective }[] = [];
+      for (const agent of carriers) {
+        const was = before.get(agent.id);
+        const now = await read(agent);
+        sides.push({ agent, ...(was ? { before: was } : {}), ...(now ? { after: now } : {}) });
+      }
+      return { result, sides };
+    });
+    const by = actorMention(actor);
+    for (const { agent, before, after } of sides) {
+      try {
+        if (!after) await this.checkRestart(agent, actor);
+        else if (!before) await this.apply(agent, by, null, after, actor);
+        else if (capabilityChanges(before.capabilities, after.capabilities).length)
+          await this.apply(agent, by, before, after, actor);
+      } catch (err) {
+        this.d.log.error({ err, agent: agent.handle }, "applying a kit change failed");
+      }
+    }
+    return result;
+  }
+
+  /** A restart check alone, for a running process: decided in the runtime's job against a fresh read. */
+  private async checkRestart(agent: AgentRecord, actor: Actor): Promise<void> {
+    const wake = actor.kind === "agent" && actor.id === agent.id;
+    if (!(await this.d.runtimes.get(agent.id))?.hasProcess()) return;
+    void this.settle(agent, [
+      this.d.runtimes.requestRestart(agent.id, {
+        current: () => this.d.agents.currentEffective(agent.id),
+        ...(wake ? { wake } : {}),
+      }),
+    ]);
   }
 
   private async apply(

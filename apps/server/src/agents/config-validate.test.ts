@@ -16,6 +16,7 @@ const refs = () => ({
   credentials: new Set(["work"]),
   profiles: new Set(["designer"]),
   secrets: new Set(["github-token"]),
+  kits: new Set(["github", "acme"]),
 });
 const check = (
   after: ConfigDoc,
@@ -24,6 +25,7 @@ const check = (
     before?: ConfigDoc | null;
     beforeRuntime?: "docker" | "local" | null;
     local?: boolean;
+    localKits?: string[];
     localRuntimeAllowed?: boolean;
     persona?: string;
   } = {},
@@ -37,6 +39,7 @@ const check = (
     actor: o.actor ?? human,
     refs: refs(),
     local: o.local ?? false,
+    localKits: new Set(o.localKits ?? []),
     localRuntimeAllowed: o.localRuntimeAllowed ?? true,
   });
 const messages = (...a: Parameters<typeof check>) => check(...a).map((i) => i.message);
@@ -143,6 +146,7 @@ describe("validateConfigWrite", () => {
             actor: human,
             refs: refs(),
             local: false,
+            localKits: new Set(),
             localRuntimeAllowed: true,
           });
           expect(issues.map((i) => [i.path, i.message])).toEqual([
@@ -176,6 +180,7 @@ describe("validateConfigWrite", () => {
         actor: human,
         refs: refs(),
         local: false,
+        localKits: new Set(),
         localRuntimeAllowed: true,
       });
       expect(issues.length).toBeGreaterThan(0);
@@ -283,6 +288,7 @@ describe("validateConfigWrite", () => {
           actor,
           refs: refs(),
           local: false,
+          localKits: new Set(),
           localRuntimeAllowed: true,
         }).map((i) => [i.path, i.message]);
       expect(p({ CLAUDE_CONFIG_DIR: "github-token" })).toEqual([
@@ -400,6 +406,7 @@ describe("validateConfigWrite", () => {
         actor: human,
         refs: refs(),
         local: false,
+        localKits: new Set(),
         localRuntimeAllowed: true,
       });
     expect(profile({ description: "D.", runtime: "local" })).toEqual([]);
@@ -407,6 +414,32 @@ describe("validateConfigWrite", () => {
       { severity: "error", file: "profile.yaml", path: "name", message: "Unknown field." },
     ]);
     expect(profile({}).map((i) => i.message)).toEqual(["description: Add a one-line description."]);
+  });
+
+  test("kits: a missing kit is `No such kit.` at its index; known kits pass", () => {
+    expect(check(doc({ kits: ["github", "ghost"] }))).toEqual([
+      { severity: "error", file: "agent.yaml", path: "kits.1", message: "No such kit." },
+    ]);
+    expect(check(doc({ kits: ["ghost"] }))).toEqual([
+      { severity: "error", file: "agent.yaml", path: "kits.0", message: "No such kit." },
+    ]);
+    expect(check(doc({ kits: ["acme", "github"] }))).toEqual([]);
+  });
+
+  test("an agent actor adding a kit a local-runtime agent carries gets the local copy; a human doesn't", () => {
+    const local = "Kit acme is carried by a local-runtime agent; only a human can change it.";
+    expect(check(doc({ kits: ["github", "acme"] }), { actor: agent, localKits: ["acme"] })).toEqual(
+      [{ severity: "error", file: "agent.yaml", path: "kits.1", message: local }],
+    );
+    expect(check(doc({ kits: ["acme"] }), { localKits: ["acme"] })).toEqual([]);
+    // Already listed before: not an addition.
+    expect(
+      check(doc({ kits: ["acme"], model: "opus" }), {
+        actor: agent,
+        before: doc({ kits: ["acme"] }),
+        localKits: ["acme"],
+      }),
+    ).toEqual([]);
   });
 
   test("a persona over the size limit is an issue", () => {

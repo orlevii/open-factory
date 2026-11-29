@@ -17,6 +17,7 @@ writeHostSkill(claude, "grilling");
 
 const ctx: ValidationContext & { mode: SecretCheck } = {
   secrets: new Set(["github-token"]),
+  kits: new Set(["github"]),
   library: hostOnlyLibrary(claude, claude),
   localRuntimeAllowed: true,
   mode: "write",
@@ -499,5 +500,25 @@ describe("secrets: ENV: key assignments on profile.yaml", () => {
     expect(r.issues.map((i) => [i.path, i.message])).toEqual([
       ["profile.secrets.GH_TOKEN", "Already set here: pick one."],
     ]);
+  });
+});
+
+describe("kits: on profile.yaml", () => {
+  test("write: a missing or invalid kit is `No such kit.` at its index; scan: the same as a warning", async () => {
+    const dir = dirWith({
+      ...base,
+      "profile.yaml": "description: Leads.\nkits: [github, ghost]\n",
+    });
+    const at = (mode: SecretCheck) =>
+      validateProfile(dir, "tech-lead", { ...ctx, mode }).then((r) =>
+        r.issues.map((i) => [i.severity, i.path, i.message, i.line]),
+      );
+    expect(await at("write")).toEqual([["error", "profile.kits.1", "No such kit.", 2]]);
+    expect(await at("scan")).toEqual([["warning", "profile.kits.1", "No such kit.", 2]]);
+  });
+
+  test("a valid kit list has no issues", async () => {
+    const dir = dirWith({ ...base, "profile.yaml": "description: Leads.\nkits: [github]\n" });
+    expect((await validateProfile(dir, "tech-lead", ctx)).issues).toEqual([]);
   });
 });

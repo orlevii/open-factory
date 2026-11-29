@@ -241,12 +241,36 @@ export class KitIndex {
   }
 
   /** Or §18a item 3: whether a local-runtime agent (archived included) or local profile carries the kit. */
-  private async carriedLocally(name: string): Promise<boolean> {
+  async carriedLocally(name: string): Promise<boolean> {
     const c = await this.carriedBy(name);
     return (
       c.agents.some((a) => touchesLocalRuntime({ agentRuntime: a.runtime })) ||
       c.profiles.some((p) => touchesLocalRuntime({ profileRuntime: p.runtime }))
     );
+  }
+
+  /** Of `names`, the kits a local-runtime agent or profile carries: what an agent actor may not add to a `kits:` list. */
+  async locallyCarried(names: string[]): Promise<Set<string>> {
+    const out = new Set<string>();
+    for (const n of new Set(names)) if (await this.carriedLocally(n)) out.add(n);
+    return out;
+  }
+
+  /**
+   * The kits a `kits:` entry may name at a write (spec §10.2): every kit on disk, freshly indexed, that is valid.
+   * Takes each kit's lock in turn: never call it while holding one.
+   */
+  async validNames(): Promise<Set<string>> {
+    const out = new Set<string>();
+    for (const n of await this.names()) {
+      try {
+        if ((await this.scanOneFull(n))?.row.valid) out.add(n);
+      } catch (e) {
+        // An unreadable folder isn't a kit a write may name.
+        this.log?.warn({ err: e, kit: n }, "kit scan failed");
+      }
+    }
+    return out;
   }
 
   private async refuseLocal(name: string, actor: Actor) {

@@ -1,13 +1,18 @@
 import { createHash } from "node:crypto";
 import {
   type AgentYaml,
+  type Capabilities,
   type ConfigDoc,
   canonicalJson,
   isReservedEnvName,
+  type Layer,
   type Library,
   type RunSettingKey,
+  resolveCapabilities,
   resolveRunSettings,
 } from "@open-factory/shared";
+import { ApiError } from "../errors.ts";
+import type { KitIndex } from "../kits/kit-index.ts";
 import type { LibraryIndex } from "../library/library-index.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
 import type { AgentConfigStore } from "./config-store.ts";
@@ -23,7 +28,10 @@ export type AgentRunConfig = AgentYaml & {
 
 /**
  * What an agent runs with: the parsed three-part document (its yaml part has the run settings filled in), the typed
- * config, where each run setting came from, the persona and what the Library resolved the skills to (spec §6.1).
+ * config, where each run setting came from, the persona, what the Library resolved the skills to (spec §6.1) and the
+ * capabilities: the `default` kit, the carried kits in order and the agent's own, merged by the one rule (spec §7.2).
+ * `config` and `doc` are the agent's own files; what the process gets (env, secrets, MCP servers, skills, projects)
+ * is `capabilities`.
  */
 export type Effective = {
   doc: ConfigDoc;
@@ -32,7 +40,17 @@ export type Effective = {
   persona: string | null;
   /** What the Library resolved the config's skills to (spec §8.1); kept as `started`. */
   library: Library;
+  capabilities: Capabilities;
+  /**
+   * A spawned agent's projects its own config and its kits name that its spawner doesn't hold (spec §9): never applied,
+   * named in the spawn note. Sorted; empty for a persistent agent.
+   */
+  droppedProjects: string[];
 };
+
+/** The projects a start grants: the effective capabilities' (a spawned agent's are its spawner's, spec §9). */
+export const effectiveProjects = (e: Pick<Effective, "capabilities">): string[] =>
+  e.capabilities.projects.map((p) => p.key);
 
 const invalid = (handle: string) =>
   new AgentStartError(
@@ -55,6 +73,12 @@ export const spawnerUnreadable = (spawner: AgentRecord, agent: AgentRecord) =>
   );
 const noCredential = () =>
   new AgentStartError("No credential: set a default credential in Settings → Factory.", "config");
+/** Constant copies (spec §7.2): a start message never names a kit or echoes a value from a file. */
+export const KIT_MISSING_START = "A kit this agent carries is missing. Fix it in Configure.";
+export const KIT_INVALID_START = "A kit this agent carries has errors. Fix it in Kits.";
+const kitMissing = () =>
+  new AgentStartError(KIT_MISSING_START, "config", "A kit this agent carries is missing.");
+const kitInvalid = () => new AgentStartError(KIT_INVALID_START);
 
 /**
  * Hash of what a start would run with: "Changes apply at next start" compares these. The typed config, not the yaml as
@@ -69,6 +93,8 @@ export const effectiveHash = (e: Effective): string =>
         mcp: e.doc.mcp,
         persona: e.persona,
         library: e.library,
+        // Keys, sources and values as references: a secret is its key, never its value.
+        capabilities: e.capabilities,
       }),
     )
     .digest("hex");
@@ -77,8 +103,10 @@ export const effectiveHash = (e: Effective): string =>
 export class ConfigResolver {
   constructor(
     private readonly d: {
-      configs: Pick<AgentConfigStore, "parsed">;
+      configs: Pick<AgentConfigStore, "parsed" | "bundledSkillDirs">;
       library: Pick<LibraryIndex, "resolveSkill">;
+      /** The kits as capability layers; `default` is always the first (spec §5.1). */
+      kits: Pick<KitIndex, "layerOf">;
       runDefaults: () => RunDefaults;
     },
   ) {}
@@ -98,6 +126,41 @@ export class ConfigResolver {
     return { skills };
   }
 
+  /** A kit's layer; a missing or invalid kit fails the start closed with a constant copy (no kit named). */
+  private async kitLayer(name: string): Promise<Layer> {
+    try {
+      return await this.d.kits.layerOf(name);
+    } catch (err) {
+      if (err instanceof ApiError && err.code === "kit_missing") throw kitMissing();
+      if (err instanceof ApiError && err.code === "kit_invalid") throw kitInvalid();
+      throw err;
+    }
+  }
+
+  /**
+   * The agent's own layer, last: agent.yaml's env, secrets, skills and projects, mcp.json's servers and the bundled
+   * skills of `config/skills/` (a layout the start refuses lists none here; `Workspace.prepare` names it).
+   */
+  private async ownLayer(
+    ref: string,
+    yaml: AgentYaml,
+    doc: ConfigDoc,
+    projects: string[],
+  ): Promise<Layer> {
+    const bundled = await this.d.configs.bundledSkillDirs(ref);
+    return {
+      source: { kind: "own" },
+      env: yaml.env,
+      secrets: yaml.secrets,
+      mcpServers: doc.mcp.mcpServers,
+      skills: [
+        ...bundled.map((s) => ({ name: s.name, kind: "bundled" as const, dir: s.realDir })),
+        ...yaml.skills.map((name) => ({ name, kind: "library" as const })),
+      ],
+      projects,
+    };
+  }
+
   /** A spawned agent (`kind === "ephemeral"`) runs on its spawner's credential and projects (spec §9), never its own. */
   async effective(agent: AgentRecord, spawner?: AgentRecord): Promise<Effective> {
     const parsed = await this.d.configs.parsed(agent.ref);
@@ -115,6 +178,7 @@ export class ConfigResolver {
     const { values, sources } = resolveRunSettings(yaml, this.d.runDefaults());
     let credential = values.credential;
     let projects = yaml.projects;
+    let held: Set<string> | null = null;
     if (agent.kind === "ephemeral") {
       if (!spawner) throw noSpawner(agent.handle);
       let s: Effective;
@@ -125,10 +189,24 @@ export class ConfigResolver {
         throw err;
       }
       credential = s.config.credential;
-      projects = s.config.projects;
+      projects = effectiveProjects(s);
+      held = new Set(projects);
       sources.credential = s.sources.credential;
     }
     if (!credential) throw noCredential();
+    // Spec §7.2: `default`, the kits as listed, the agent's own; the last layer to define a key wins. A spawned agent's
+    // projects are exactly its spawner's: its kits' and its own config's are dropped (and listed).
+    const kitLayers: Layer[] = [];
+    for (const k of ["default", ...yaml.kits]) kitLayers.push(await this.kitLayer(k));
+    const own = await this.ownLayer(agent.ref, yaml, parsed.doc, projects);
+    const layers = held
+      ? [...kitLayers.map((l) => ({ ...l, projects: [] })), own]
+      : [...kitLayers, own];
+    const droppedProjects = held
+      ? [...new Set([...yaml.projects, ...kitLayers.flatMap((l) => l.projects)])]
+          .filter((p) => !held?.has(p))
+          .sort()
+      : [];
     const { runtime: _runtime, ...filled } = values;
     const { projects: _own, ...rest } = yaml;
     yaml = { ...rest, ...filled, credential, projects };
@@ -150,6 +228,8 @@ export class ConfigResolver {
       sources,
       persona: parsed.persona,
       library: await this.libraryOf(doc),
+      capabilities: resolveCapabilities(layers),
+      droppedProjects,
     };
   }
 

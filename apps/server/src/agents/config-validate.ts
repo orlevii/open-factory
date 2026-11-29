@@ -7,6 +7,8 @@ import {
   emptyDoc,
   isFactoryEnvName,
   isReservedEnvName,
+  KIT_MSG,
+  kitLocalRefusal,
   LOCAL_RUNTIME_REFUSAL,
   MSG,
   type ProfileIssue,
@@ -32,18 +34,24 @@ export type ConfigWrite = {
   /** The AGENTS.md being written, when it is. */
   afterPersona?: string;
   actor: Actor;
-  /** What the references must name: registered projects, credentials, valid profiles and secret keys. */
+  /** What the references must name: registered projects, credentials, valid profiles, secret keys and valid kits. */
   refs: {
     projects: Set<string>;
     credentials: Set<string>;
     profiles: Set<string>;
     secrets: Set<string>;
+    kits: Set<string>;
   };
   /**
    * Whether the write reaches a local runtime beyond the target's own runtime (which is read from the docs): a
    * `may_spawn` profile that runs locally. The caller computes it from the database.
    */
   local: boolean;
+  /**
+   * Of the kits `after` lists, those a non-terminated local-runtime agent (archived included) or local profile carries
+   * (Or §18a item 3, `KitIndex.carriedLocally`). The caller computes it for an agent actor; an agent may not add one.
+   */
+  localKits: Set<string>;
   /** The factory's local-runtime gate (`config.allowLocalRuntime`), read live: a human may not switch an agent to local while it is off. */
   localRuntimeAllowed: boolean;
 };
@@ -139,6 +147,10 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
   for (const [name, key] of secrets)
     if (!isReservedEnvName(name) && (typeof key !== "string" || !i.refs.secrets.has(key)))
       issue(yamlFile, MSG.noSuchSecret, `secrets.${name}`);
+  // A kit that is missing or invalid is refused at write (spec §10.2); the message names no kit.
+  const kits = strs(yaml.kits);
+  for (const [n, k] of kits.entries())
+    if (!i.refs.kits.has(k)) issue(yamlFile, KIT_MSG.noSuchKit, `kits.${n}`);
 
   if (i.afterPersona !== undefined && Buffer.byteLength(i.afterPersona) > CONFIG_LIMITS.bytes)
     issue("AGENTS.md", "AGENTS.md is over 256 KB.");
@@ -196,6 +208,11 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
       touchesLocalRuntime(i.target === "agent" ? { agentRuntime: r } : { profileRuntime: r }),
     );
     if (touches || i.local) issue(yamlFile, LOCAL_RUNTIME_REFUSAL);
+    // Or §18a item 3: an agent may not add a kit a local-runtime agent or profile carries. The schema passed, so each
+    // entry is a kit name (never a value).
+    const had = new Set(strs(i.before?.yaml.kits));
+    for (const [n, k] of kits.entries())
+      if (!had.has(k) && i.localKits.has(k)) issue(yamlFile, kitLocalRefusal(k), `kits.${n}`);
   }
   return out;
 }

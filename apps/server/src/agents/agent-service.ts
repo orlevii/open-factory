@@ -21,6 +21,7 @@ import { agentMentionOf, unknownRefError } from "@open-factory/shared/mentions";
 import { and, count, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { ApiError, FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
+import type { KitIndex } from "../kits/kit-index.ts";
 import { liveAgent } from "../messaging/neighborhood.ts";
 import type { PeerChange, Router } from "../messaging/router.ts";
 import { resolveAgentArg, resolveArg } from "../principals/principal-args.ts";
@@ -170,6 +171,8 @@ export class AgentService {
     private readonly d: {
       db: Db;
       profiles: ProfileIndex;
+      /** The kits a create's copied `kits:` must name (spec §10.2). */
+      kits: Pick<KitIndex, "validNames">;
       workspace: Workspace;
       lock: KeyedMutex;
       /** The agents' `config/` folders: create writes them, the summaries read them. */
@@ -647,8 +650,10 @@ export class AgentService {
       after: parsed.doc,
       ...(persona !== null ? { afterPersona: persona } : {}),
       actor: PROFILE_AUTHOR,
-      refs: await configRefs(db),
+      refs: await configRefs(db, this.d.kits),
       local: false,
+      // The kits are the profile's (a human wrote them): nothing here is an agent's addition.
+      localKits: new Set(),
       localRuntimeAllowed: this.d.localRuntimeAllowed(),
     });
     if (actor.kind === "agent") {

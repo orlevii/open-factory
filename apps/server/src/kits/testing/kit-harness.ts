@@ -40,9 +40,9 @@ export async function makeKitHarness() {
   const policy = new PolicyInputs({ db: t.db, defaultRuntime: () => defaults.runtime });
   const configs = new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() });
   const library = hostOnlyLibrary(hostClaude, home);
-  const profiles = new ProfileIndex({ db: t.db, config, library, policy, configs });
   const readModel = new ConfigReadModel({ db: t.db, configs });
   const idx = new KitIndex({ db: t.db, factoryHome: home, library, readModel, policy });
+  const profiles = new ProfileIndex({ db: t.db, config, library, policy, configs, kits: idx });
   await idx.ensureDefault();
   const dirOf = (n: string) => path.join(home, "kits", n);
   const fileOf = (n: string, f: string) => path.join(dirOf(n), f);

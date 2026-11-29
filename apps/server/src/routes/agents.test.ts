@@ -693,6 +693,7 @@ describe("S7: the ended list is bounded", () => {
     const svc = new AgentService({
       db,
       profiles: s.app.profiles,
+      kits: s.app.kits,
       workspace: s.app.workspace,
       lock: s.app.workspaceLock,
       runtimes: s.app.runtimes,

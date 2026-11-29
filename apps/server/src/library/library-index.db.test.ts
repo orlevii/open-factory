@@ -9,6 +9,7 @@ import { AgentConfigStore } from "../agents/config-store.ts";
 import { PolicyInputs } from "../agents/policy-inputs.ts";
 import { seedConfigAgent } from "../agents/testing/config-agents.ts";
 import { loadConfig } from "../config.ts";
+import { fakeKitRefs } from "../kits/testing/fake-kits.ts";
 import { ProfileIndex } from "../profiles/profile-index.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { seedTestUser } from "../test/principals.ts";
@@ -93,6 +94,7 @@ test("the database store reads live sources, live agents and indexed profiles; b
     library: idx,
     policy: new PolicyInputs({ db, defaultRuntime: () => "docker" }),
     configs,
+    kits: fakeKitRefs(),
   });
   expect((await profiles.scan()).map((r) => [r.name, r.valid])).toEqual([
     ["designer", true],

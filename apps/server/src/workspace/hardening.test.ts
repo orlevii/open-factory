@@ -16,6 +16,7 @@ import { createFakeClaude, type FakeClaude } from "@open-factory/harness/testing
 import { profileYamlSchema } from "@open-factory/shared";
 import { beforeEach, expect, test } from "vitest";
 import type { AgentRunConfig } from "../agents/config-resolver.ts";
+import { ownCapabilities } from "../agents/testing/capabilities.ts";
 import { hostOnlyLibrary, writeHostSkill } from "../test/library.ts";
 import { KeyedMutex } from "./lock.ts";
 import { checkMounts, MountRefusedError } from "./mounts.ts";
@@ -97,6 +98,8 @@ beforeEach(async () => {
       },
       persona: "# Lead\n",
       library: { skills: {} },
+      capabilities: ownCapabilities(),
+      droppedProjects: [],
     },
     manager: { kind: "human" as const, ref: "k7x2m9qd", handle: "or", name: "Or" },
     grants: [{ name: "app", hostPath: repo }],

@@ -45,6 +45,7 @@ import type { PolicyInputs } from "../agents/policy-inputs.ts";
 import type { Config } from "../config.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
+import type { KitIndex } from "../kits/kit-index.ts";
 import type { LibraryIndex } from "../library/library-index.ts";
 import { NO_AGENT_AT_REF } from "../routes/ref-params.ts";
 import { agentConfigDir } from "../workspace/paths.ts";
@@ -66,6 +67,9 @@ const notFound = (name: string) =>
 
 const invalidConfig = (issues: ProfileIssue[]) =>
   new ApiError(400, "invalid_config", "The configuration has errors.", { issues });
+
+const strs = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 
 /** A validation as a ConfigDoc (the three file-shaped parts). */
 const docOf = (v: {
@@ -147,6 +151,7 @@ export class ProfileIndex {
   private readonly library: Pick<LibraryIndex, "resolveSkill">;
   private readonly policy: Pick<PolicyInputs, "runtimeOf">;
   private readonly configs: Pick<AgentConfigStore, "maySpawns" | "read">;
+  private readonly kits: Pick<KitIndex, "validNames" | "locallyCarried">;
   private readonly log: Pick<FastifyBaseLogger, "error"> | undefined;
   /**
    * One parse-upsert (and one row delete) at a time per profile, so the row always matches the last parse. Every
@@ -165,10 +170,13 @@ export class ProfileIndex {
     policy: Pick<PolicyInputs, "runtimeOf">;
     /** The agents' config files: who may spawn a profile (delete, `spawnableBy`) and Save as profile's source. */
     configs: Pick<AgentConfigStore, "maySpawns" | "read">;
+    /** The kits a `kits:` entry may name, and the local-runtime rule for an agent adding one (Or §18a item 3). */
+    kits: Pick<KitIndex, "validNames" | "locallyCarried">;
     log?: Pick<FastifyBaseLogger, "error">;
   }) {
     this.db = d.db;
     this.configs = d.configs;
+    this.kits = d.kits;
     this.policy = d.policy;
     this.library = d.library;
     this.serverConfig = d.config;
@@ -205,6 +213,7 @@ export class ProfileIndex {
     const secrets = await this.db.select({ key: schema.secrets.key }).from(schema.secrets);
     return {
       secrets: new Set(secrets.map((s) => s.key)),
+      kits: await this.kits.validNames(),
       library: this.library,
       localRuntimeAllowed: this.serverConfig.allowLocalRuntime,
     };
@@ -537,6 +546,10 @@ export class ProfileIndex {
     if (touchesLocalRuntime({ profileRuntime: runtime }))
       throw new OrgRefusedError(LOCAL_RUNTIME_REFUSAL);
     const afterRuntime = this.policy.runtimeOf(after.yaml.runtime);
+    const had = new Set(strs(before.yaml.kits));
+    const localKits = await this.kits.locallyCarried(
+      strs(after.yaml.kits).filter((k) => !had.has(k)),
+    );
     return validateConfigWrite({
       target: "profile",
       before: { ...before, yaml: { ...before.yaml, runtime } },
@@ -547,8 +560,10 @@ export class ProfileIndex {
         credentials: new Set(),
         profiles: new Set(),
         secrets: ctx.secrets,
+        kits: ctx.kits,
       },
       local: false,
+      localKits,
       localRuntimeAllowed: ctx.localRuntimeAllowed,
     });
   }

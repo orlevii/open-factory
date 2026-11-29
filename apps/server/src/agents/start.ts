@@ -23,7 +23,12 @@ import { WorkspaceError } from "../workspace/links.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
 import type { MountCheckContext } from "../workspace/mounts.ts";
 import type { Workspace } from "../workspace/workspace.ts";
-import { type ConfigResolver, type Effective, spawnerUnreadable } from "./config-resolver.ts";
+import {
+  type ConfigResolver,
+  type Effective,
+  effectiveProjects,
+  spawnerUnreadable,
+} from "./config-resolver.ts";
 import { AgentArchivedError, AgentStartError, secretStartError } from "./errors.ts";
 import { buildAgentEnv, buildRuntimeSpec } from "./runtime-spec.ts";
 
@@ -154,7 +159,7 @@ export async function deriveInheritance(
   }
   const inherited = inheritFrom(
     {
-      grants: await projectsNamed(d.db, current.config.projects),
+      grants: await projectsNamed(d.db, effectiveProjects(current)),
       ...spawnerHolds(current, d.loaded(spawner.id)),
     },
     effective.config,
@@ -230,10 +235,18 @@ export function createPrepareStart(d: {
         throw err;
       }
 
-      // Spec §5.5, §9: each `ENV: key` of this agent's own config, a spawned agent's included (its copied profile map;
-      // the spawner's secrets are never read). Two names may share a key. A failure names the env var, never the key.
+      // Spec §5.5, §7.2, §9: the effective env (the default kit, the kits in order, the agent's own; the last layer
+      // wins), a spawned agent's included (its own kits and copied profile map; the spawner's secrets are never read).
+      // A literal goes as it is; an `ENV: key` is looked up, and two names may share a key. A failure names the env var
+      // (only when it is plain enough to show), never the key.
+      const literals: Record<string, string> = {};
       const secrets: Record<string, string> = {};
-      for (const [env, key] of Object.entries(config.secrets)) {
+      for (const { key: env, value } of effective.capabilities.env) {
+        if (value.kind === "literal") {
+          literals[env] = value.value;
+          continue;
+        }
+        const key = value.key;
         const [row] = await d.db.select().from(schema.secrets).where(eq(schema.secrets.key, key));
         if (!row) throw secretStartError("missing", env);
         try {
@@ -307,10 +320,12 @@ export function createPrepareStart(d: {
       };
       // The effective projects (a spawned agent's are its spawner's, §9), narrowed for a spawned agent to what the
       // spawner's own current config holds (§6.3): defence in depth, it can only narrow access, never widen it.
-      const ownGrants = (await projectsNamed(d.db, config.projects)).map(({ name, hostPath }) => ({
-        name,
-        hostPath,
-      }));
+      const ownGrants = (await projectsNamed(d.db, effectiveProjects(effective))).map(
+        ({ name, hostPath }) => ({
+          name,
+          hostPath,
+        }),
+      );
       const held = spawned ? new Set(spawned.inherited.grants.map((g) => g.name)) : null;
       const grants = held ? ownGrants.filter((g) => held.has(g.name)) : ownGrants;
 
@@ -390,7 +405,7 @@ export function createPrepareStart(d: {
             ref,
             credential: { kind: cred.kind, value: credentialValue },
             secrets,
-            env: config.env,
+            env: literals,
             agentUrl: d.config.agentUrl,
             agentToken,
           },

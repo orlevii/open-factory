@@ -20,6 +20,7 @@ import { createPrepareStart } from "../src/agents/start.ts";
 import { RecordingSlots } from "../src/agents/testing/slots.ts";
 import { loadConfig } from "../src/config.ts";
 import { Vault } from "../src/crypto/vault.ts";
+import { KitIndex } from "../src/kits/kit-index.ts";
 import { LibraryIndex } from "../src/library/library-index.ts";
 import { AgentTokens } from "../src/mcp/tokens.ts";
 import { Neighborhood } from "../src/messaging/neighborhood.ts";
@@ -54,12 +55,22 @@ const library = new LibraryIndex({
   factoryHome: config.factoryHome,
   profiles: () => profiles,
 });
+const policy = new PolicyInputs({ db, defaultRuntime: () => "docker" });
+const kits = new KitIndex({
+  db,
+  factoryHome: config.factoryHome,
+  library,
+  readModel: new ConfigReadModel({ db, configs }),
+  policy,
+});
+await kits.ensureDefault();
 const profiles: ProfileIndex = new ProfileIndex({
   db,
   config,
   library,
-  policy: new PolicyInputs({ db, defaultRuntime: () => "docker" }),
+  policy,
   configs,
+  kits,
 });
 const workspace = new Workspace({
   factoryHome: config.factoryHome,
@@ -84,6 +95,7 @@ const prepareStart = createPrepareStart({
   resolver: new ConfigResolver({
     configs,
     library,
+    kits,
     runDefaults: () => ({ image: config.defaultImage, warmWindowMinutes: 70 }),
   }),
   lock,

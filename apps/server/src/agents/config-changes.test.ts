@@ -4,6 +4,7 @@ import path from "node:path";
 import { type ConfigDoc, describeChanges } from "@open-factory/shared";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { loadConfig } from "../config.ts";
+import { fakeKitRefs } from "../kits/testing/fake-kits.ts";
 import { ProfileIndex } from "../profiles/profile-index.ts";
 import { folderSource, hostOnlyLibrary } from "../test/library.ts";
 import { KeyedMutex } from "../workspace/lock.ts";
@@ -346,6 +347,7 @@ test("a profile whose skill became missing shows the issue after libraryChanged,
     library,
     policy: new PolicyInputs({ db: h.t.db, defaultRuntime: () => "docker" }),
     configs: new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() }),
+    kits: fakeKitRefs(),
   });
   await profiles.scan();
   const problem = "Skill tdd is missing from its folder.";

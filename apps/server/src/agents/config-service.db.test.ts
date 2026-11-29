@@ -7,6 +7,8 @@ import { type Actor, LOCAL_RUNTIME_REFUSAL } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { ApiError } from "../errors.ts";
+import type { KitIndex } from "../kits/kit-index.ts";
+import { testKitIndex } from "../kits/testing/fake-kits.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { seedTestPrincipal, seedTestUser } from "../test/principals.ts";
@@ -18,11 +20,13 @@ import { ConfigService } from "./config-service.ts";
 import { AgentConfigStore, CONFIG_STALE } from "./config-store.ts";
 import { EventStore } from "./event-store.ts";
 import { PolicyInputs } from "./policy-inputs.ts";
+import { seedConfigAgent } from "./testing/config-agents.ts";
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
 let home: string;
 let store: AgentConfigStore;
 let resolver: ConfigResolver;
+let kits: KitIndex;
 let cfg: ConfigService;
 let ref: string;
 let agentId: string;
@@ -79,9 +83,11 @@ beforeAll(async () => {
   home = mkdtempSync(path.join(tmpdir(), "cfg-svc-"));
   const lock = new KeyedMutex();
   store = new AgentConfigStore({ factoryHome: home, lock });
+  kits = testKitIndex({ db: t.db, factoryHome: home, library, configs: store });
   resolver = new ConfigResolver({
     configs: store,
     library,
+    kits,
     runDefaults: () => ({ image: "img:1", warmWindowMinutes: 70 }),
   });
   const eventStore = new EventStore(t.db);
@@ -121,6 +127,7 @@ beforeAll(async () => {
     resolver,
     lock,
     policy: new PolicyInputs({ db: t.db, defaultRuntime: () => factoryDefault }),
+    kits,
     localRuntimeAllowed: () => localAllowed,
     // biome-ignore lint/suspicious/noExplicitAny: the same fake
     runtimes: runtimes as any,
@@ -585,4 +592,40 @@ test("a spawned agent's config can't be saved: 409", async () => {
       .set({ kind: "persistent" })
       .where(eq(schema.agents.id, agentId));
   }
+});
+
+describe("kits: through the one validator", () => {
+  const kit = (name: string) => {
+    mkdirSync(path.join(home, "kits", name), { recursive: true });
+    writeFileSync(path.join(home, "kits", name, "kit.yaml"), `description: The ${name} kit.\n`);
+  };
+
+  test("a kit that doesn't exist is `No such kit.` at kits.0, nothing written; an existing one saves", async () => {
+    const err = await refusal(saveYaml(`${YAML}kits: [ghost]\n`, human));
+    expect(err).toMatchObject({ status: 400, code: "config_invalid" });
+    expect(err.extra.issues).toEqual([
+      { severity: "error", file: "agent.yaml", path: "kits.0", message: "No such kit." },
+    ]);
+    expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
+    kit("tools");
+    await saveYaml(`${YAML}kits: [tools]\n`, human);
+    expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(`${YAML}kits: [tools]\n`);
+  });
+
+  test("an agent adding a kit a local-runtime agent carries gets the local copy; a human may", async () => {
+    kit("acme");
+    await seedConfigAgent(t.db, home, { handle: "loc", yaml: "runtime: local\nkits: [acme]\n" });
+    const err = await refusal(saveYaml(`${YAML}kits: [acme]\n`, agentActor));
+    expect(err.extra.issues).toEqual([
+      {
+        severity: "error",
+        file: "agent.yaml",
+        path: "kits.0",
+        message: "Kit acme is carried by a local-runtime agent; only a human can change it.",
+      },
+    ]);
+    expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
+    await saveYaml(`${YAML}kits: [acme]\n`, human);
+    expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(`${YAML}kits: [acme]\n`);
+  });
 });

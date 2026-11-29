@@ -20,6 +20,7 @@ export const KIT_MSG = {
   tooLong: "Keep it under 200 characters.",
   kitExists: "A kit with this name exists.",
   defaultUndeletable: "The default kit can't be deleted.",
+  noSuchKit: "No such kit.",
 } as const;
 
 /** The default kit's kit.yaml, written at boot and on every scan while `kits/default/` is missing (spec §5.1). */

@@ -275,14 +275,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     db: deps.db,
     defaultRuntime: () => settings.get().defaultRuntime,
   });
-  const profiles: ProfileIndex = new ProfileIndex({
-    db: deps.db,
-    config,
-    library,
-    policy,
-    configs: configStore,
-    log: app.log,
-  });
   // Spec §5.1: `kits/default/` exists from the first boot; a missing one is re-created, an invalid one left as is.
   const kits = new KitIndex({
     db: deps.db,
@@ -293,9 +285,19 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     log: app.log,
   });
   await kits.ensureDefault();
+  const profiles: ProfileIndex = new ProfileIndex({
+    db: deps.db,
+    config,
+    library,
+    policy,
+    configs: configStore,
+    kits,
+    log: app.log,
+  });
   const resolver = new ConfigResolver({
     configs: configStore,
     library,
+    kits,
     runDefaults: runDefaultsFrom(settings, config.defaultImage),
   });
   const prepareStart = createPrepareStart({
@@ -412,6 +414,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     publishPrincipal: publishPrincipalFrame,
     db: deps.db,
     profiles,
+    kits,
     workspace,
     lock,
     configs: configStore,
@@ -431,6 +434,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     resolver,
     lock,
     policy,
+    kits,
     localRuntimeAllowed: () => config.allowLocalRuntime,
     runtimes,
     configChanges,

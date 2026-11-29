@@ -16,6 +16,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { type Config, loadConfig } from "../config.ts";
 import { Vault } from "../crypto/vault.ts";
+import { KitIndex } from "../kits/kit-index.ts";
 import { Neighborhood } from "../messaging/neighborhood.ts";
 import { type AgentRecord, agentRecords } from "../principals/principal-store.ts";
 import { createTestDb } from "../test/helpers.ts";
@@ -24,9 +25,11 @@ import { seedTestPrincipal, testManagerUserId, testRef } from "../test/principal
 import { KeyedMutex } from "../workspace/lock.ts";
 import { agentConfigDir, claudeConfigDir } from "../workspace/paths.ts";
 import { Workspace } from "../workspace/workspace.ts";
+import { ConfigReadModel } from "./config-read-model.ts";
 import { ConfigResolver, type Effective } from "./config-resolver.ts";
 import { AgentConfigStore } from "./config-store.ts";
 import { AgentStartError } from "./errors.ts";
+import { PolicyInputs } from "./policy-inputs.ts";
 import type { RunDefaults } from "./run-settings.ts";
 import { createPrepareStart, deriveInheritance, type StartPreparer } from "./start.ts";
 
@@ -39,6 +42,7 @@ let workspace: Workspace;
 let lock: KeyedMutex;
 let configs: AgentConfigStore;
 let resolver: ConfigResolver;
+let kits: KitIndex;
 let factoryConfig: Config;
 let defaults: RunDefaults;
 /** The real prepareStart with `loaded` bound, as `AgentRuntimes` binds it for every start. */
@@ -102,6 +106,7 @@ beforeEach(async () => {
   await t.sql`delete from credentials`;
   await t.sql`delete from secrets`;
   await t.sql`delete from projects`;
+  await t.sql`delete from kits`;
   loaded.clear();
   home = realpathSync(mkdtempSync(path.join(tmpdir(), "of-start-")));
   const hs = mkdtempSync(path.join(tmpdir(), "hs-"));
@@ -138,7 +143,15 @@ beforeEach(async () => {
     LOG_LEVEL: "silent",
   });
   factoryConfig.cliBundle = cliBundle;
-  resolver = new ConfigResolver({ configs, library, runDefaults: () => defaults });
+  kits = new KitIndex({
+    db: t.db,
+    factoryHome: home,
+    library,
+    readModel: new ConfigReadModel({ db: t.db, configs }),
+    policy: new PolicyInputs({ db: t.db, defaultRuntime: () => "docker" }),
+  });
+  await kits.ensureDefault();
+  resolver = new ConfigResolver({ configs, library, kits, runDefaults: () => defaults });
   const deps = {
     db: t.db,
     config: factoryConfig,
@@ -293,6 +306,106 @@ test("prepare writes the agent's own settings.json and mcp.json, beside the fact
   const mcp = JSON.parse(readFileSync(path.join(spec.cwd, ".mcp.json"), "utf8"));
   expect(Object.keys(mcp.mcpServers)).toEqual(["a", "factory"]);
   expect(spec.effective.config.secrets).toEqual({ GH_TOKEN: "gh-work" });
+});
+
+// ---------- Kits: default, carried kits in order, own ----------
+
+/** `kits/<name>/` with the given kit.yaml (and mcp.json), as Or writes one by hand. */
+function writeKit(name: string, yaml: string, mcp?: unknown) {
+  const dir = path.join(home, "kits", name);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, "kit.yaml"), yaml);
+  if (mcp !== undefined) writeFileSync(path.join(dir, "mcp.json"), JSON.stringify(mcp));
+}
+const MISSING_KIT = "A kit this agent carries is missing. Fix it in Configure.";
+const KIT_ERRORS = "A kit this agent carries has errors. Fix it in Kits.";
+
+test("the start env has a kit secret's value, and a later kit's literal overrides another", async () => {
+  writeKit("one", "secrets:\n  NPM_TOKEN: npm\n  GH_TOKEN: gh-work\n");
+  writeKit("two", "env:\n  GH_TOKEN: plain\n");
+  const a = await seedAgent({ yaml: "runtime: local\nkits: [one, two]\n" });
+  const spec = await prepareStart(a, { agentToken: "tok" });
+  expect(spec.env.NPM_TOKEN).toBe("npm-1");
+  expect(spec.env.GH_TOKEN).toBe("plain");
+  expect(md(a)).toContain("Environment variables provided to you: NPM_TOKEN.");
+  // The own layer is last: its secret wins over the kit's literal.
+  writeConfig(a, "agent.yaml", "runtime: local\nkits: [one, two]\nsecrets:\n  GH_TOKEN: gh-work\n");
+  expect((await prepareStart(a, { agentToken: "tok" })).env.GH_TOKEN).toBe("gh-1");
+});
+
+test("the default kit's env reaches every agent; its MCP servers and projects too", async () => {
+  writeKit("default", "env:\n  TEAM: core\nprojects: [app]\n", {
+    mcpServers: { linear: { command: "linear" } },
+  });
+  const a = await seedAgent({ yaml: "runtime: local\n" });
+  const spec = await prepareStart(a, { agentToken: "tok" });
+  expect(spec.env.TEAM).toBe("core");
+  const mcp = JSON.parse(readFileSync(path.join(spec.cwd, ".mcp.json"), "utf8"));
+  expect(Object.keys(mcp.mcpServers)).toEqual(["linear", "factory"]);
+  expect(projectLink(a)).not.toBeNull();
+});
+
+test("a kit's secret that is missing fails the start naming the env var, never the key", async () => {
+  writeKit("one", "secrets:\n  FIGMA_TOKEN: figma-key\n");
+  await kits.scanOne("one");
+  const a = await seedAgent({ yaml: "runtime: local\nkits: [one]\n" });
+  const err = await prepareStart(a, { agentToken: "tok" }).catch((e) => e);
+  expect(err).toBeInstanceOf(AgentStartError);
+  expect(err.message).toBe("Secret for FIGMA_TOKEN isn't set. Add it in Settings → Secrets.");
+  expect(err.message).not.toContain("figma-key");
+});
+
+test("Review Focus 3: a kit deleted by hand fails the start closed with the constant copy", async () => {
+  writeKit("githubkit", "env:\n  A: b\n");
+  const a = await seedAgent({ yaml: "runtime: local\nkits: [githubkit]\n" });
+  await prepareStart(a, { agentToken: "tok" });
+  rmSync(path.join(home, "kits", "githubkit"), { recursive: true });
+  const err = await prepareStart(a, { agentToken: "tok" }).catch((e) => e);
+  expect(err).toBeInstanceOf(AgentStartError);
+  expect(err.message).toBe(MISSING_KIT);
+  expect(err.fix).toBe("config");
+  expect(err.message).not.toContain("githubkit");
+});
+
+test("an invalid kit fails the start closed with the kit-errors copy", async () => {
+  writeKit("badkit", "env: [x\n");
+  const a = await seedAgent({ yaml: "runtime: local\nkits: [badkit]\n" });
+  const err = await prepareStart(a, { agentToken: "tok" }).catch((e) => e);
+  expect(err).toBeInstanceOf(AgentStartError);
+  expect(err.message).toBe(KIT_ERRORS);
+});
+
+test("a deleted kits/default is re-created and the agent starts", async () => {
+  rmSync(path.join(home, "kits", "default"), { recursive: true });
+  await kits.scan();
+  rmSync(path.join(home, "kits", "default"), { recursive: true });
+  const spec = await prepareStart(agent, { agentToken: "tok" });
+  expect(spec.env.GH_TOKEN).toBe("gh-1");
+  expect(readFileSync(path.join(home, "kits", "default", "kit.yaml"), "utf8")).toContain(
+    "Every agent carries this kit first.",
+  );
+});
+
+test("an invalid default kit (bad YAML) makes every start fail closed with the kit-errors copy", async () => {
+  writeFileSync(path.join(home, "kits", "default", "kit.yaml"), "env: [x\n");
+  const err = await prepareStart(agent, { agentToken: "tok" }).catch((e) => e);
+  expect(err).toBeInstanceOf(AgentStartError);
+  expect(err.message).toBe(KIT_ERRORS);
+});
+
+test("a spawned agent works on its spawner's projects, never its kit's", async () => {
+  await t.db.insert(schema.projects).values({
+    id: "p3",
+    name: "acme-web",
+    hostPath: mkdtempSync(path.join(tmpdir(), "repo-")),
+  });
+  writeKit("web", "projects: [acme-web]\n");
+  const child = await seedChild("runtime: local\nkits: [web]\n");
+  const spec = await prepareStart(child, { agentToken: "tok" });
+  const workdir = workspace.workdir(testRef(child.id));
+  expect(readlinkOrNull(path.join(workdir, "projects/app"))).not.toBeNull();
+  expect(readlinkOrNull(path.join(workdir, "projects/acme-web"))).toBeNull();
+  expect(spec.effective.droppedProjects).toEqual(["acme-web"]);
 });
 
 // ---------- CLAUDE.md ----------

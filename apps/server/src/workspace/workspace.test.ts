@@ -18,6 +18,7 @@ import { createFakeClaude } from "@open-factory/harness/testing";
 import { profileYamlSchema } from "@open-factory/shared";
 import { expect, test } from "vitest";
 import type { AgentRunConfig, Effective } from "../agents/config-resolver.ts";
+import { ownCapabilities } from "../agents/testing/capabilities.ts";
 import { FieldError } from "../errors.ts";
 import { hostOnlyLibrary, writeHostSkill } from "../test/library.ts";
 import { KeyedMutex } from "./lock.ts";
@@ -83,6 +84,8 @@ function setup(fakeEnv: Record<string, string> = {}) {
     },
     persona: "# Lead\n",
     library: { skills: {} },
+    capabilities: ownCapabilities({ mcpServers: tplMcp.mcpServers }),
+    droppedProjects: [],
   };
   const seed = {
     handle: "lead",
@@ -231,7 +234,7 @@ test("prepare treats a non-object previous settings.json like a parse failure", 
   }
 });
 
-test("prepare writes the effective settings and mcp", async () => {
+test("prepare writes the effective settings and mcp (the capabilities' MCP servers)", async () => {
   const { ws, tpl, seed, prep } = setup();
   await ws.seedWorkspace("lead", tpl, seed);
   const effective = {
@@ -242,15 +245,17 @@ test("prepare writes the effective settings and mcp", async () => {
         ...prep.effective.doc.settings,
         permissions: { deny: ["Bash(curl:*)", "Bash(rm:*)"] },
       },
-      mcp: { mcpServers: { x: { command: "x" }, extra: { command: "y" } } },
     },
+    capabilities: ownCapabilities({
+      mcpServers: { x: { command: "x" }, extra: { command: "y" } },
+    }),
   };
   await ws.prepare({ ...prep, effective });
   const wd = ws.workdir("lead");
   const s = JSON.parse(readFileSync(path.join(wd, ".claude-config/settings.json"), "utf8"));
   expect(s.permissions.deny).toEqual(["Bash(curl:*)", "Bash(rm:*)", "SendMessage", "ListAgents"]);
   const mcp = JSON.parse(readFileSync(path.join(wd, ".mcp.json"), "utf8"));
-  expect(Object.keys(mcp.mcpServers)).toEqual(["x", "extra", "factory"]);
+  expect(Object.keys(mcp.mcpServers)).toEqual(["extra", "x", "factory"]);
 });
 
 test(".mcp.json gets the factory server with an env-expanded header and no secret", async () => {

@@ -225,7 +225,19 @@ export class Workspace {
     await safe.writeFile(path.join(configRel, "settings.json"), JSON.stringify(settings, null, 2));
     await safe.writeFile(
       ".mcp.json",
-      JSON.stringify(buildMcpJson(doc.mcp, { url: i.mcpUrl }), null, 2),
+      // The effective MCP servers (spec §7.2): the default kit's, the kits', the agent's own; the last wins per name.
+      JSON.stringify(
+        buildMcpJson(
+          {
+            mcpServers: Object.fromEntries(
+              i.effective.capabilities.mcpServers.map((e) => [e.key, e.value]),
+            ),
+          },
+          { url: i.mcpUrl },
+        ),
+        null,
+        2,
+      ),
     );
     await safe.writeFile(
       path.join(configRel, "CLAUDE.md"),

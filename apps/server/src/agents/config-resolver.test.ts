@@ -1,7 +1,9 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { capabilityChanges } from "@open-factory/shared";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { fakeKits } from "../kits/testing/fake-kits.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
 import { KeyedMutex } from "../workspace/lock.ts";
 import { ConfigResolver, effectiveHash } from "./config-resolver.ts";
@@ -19,12 +21,13 @@ const library = {
       ? { ok: true as const, name, dir: "/x/tdd", ref: "github:abc" }
       : { ok: false as const, reason: "not_added" as const },
 };
-const resolver = () => new ConfigResolver({ configs: store, library, runDefaults: () => defaults });
+const resolver = (kits = fakeKits()) =>
+  new ConfigResolver({ configs: store, library, kits, runDefaults: () => defaults });
 const rec = (ref: string, over: Partial<AgentRecord> = {}) =>
   ({ id: ref, ref, handle: ref, kind: "persistent", ...over }) as AgentRecord;
 
 beforeEach(() => {
-  home = mkdtempSync(path.join(tmpdir(), "cfg-res-"));
+  home = realpathSync(mkdtempSync(path.join(tmpdir(), "cfg-res-")));
   store = new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() });
   defaults = { image: "img:1", warmWindowMinutes: 70, model: "opus", credential: "team" };
 });
@@ -179,5 +182,148 @@ describe("ConfigResolver.effective", () => {
     const ana = effectiveHash(await r.effective(rec("ana")));
     expect(effectiveHash(await r.effective(rec("bo")))).toBe(ana);
     expect(effectiveHash(await r.effective(rec("cy")))).not.toBe(ana);
+  });
+});
+
+describe("ConfigResolver.effective: capabilities (default kit, kits in order, own)", () => {
+  const MISSING = "A kit this agent carries is missing. Fix it in Configure.";
+  const KIT_ERRORS = "A kit this agent carries has errors. Fix it in Kits.";
+  const sources = (e: { capabilities: { env: { key: string; source: unknown }[] } }) =>
+    Object.fromEntries(e.capabilities.env.map((x) => [x.key, x.source]));
+
+  test("default first, then the kits in their order, then the agent's own", async () => {
+    await store.create("ana", {
+      "agent.yaml": "runtime: docker\nkits: [alpha, beta]\nenv:\n  OWN: o\n  B: own\n",
+    });
+    const kits = fakeKits({
+      default: { env: { D: "d", A: "default" } },
+      alpha: { env: { A: "alpha", B: "alpha" } },
+      beta: { env: { A: "beta" } },
+    });
+    const e = await resolver(kits).effective(rec("ana"));
+    expect(e.capabilities.env.map((x) => x.key)).toEqual(["D", "A", "B", "OWN"]);
+    expect(sources(e)).toEqual({
+      D: { kind: "default" },
+      A: { kind: "kit", name: "beta" },
+      B: { kind: "own" },
+      OWN: { kind: "own" },
+    });
+    const a = e.capabilities.env.find((x) => x.key === "A");
+    expect(a?.value).toEqual({ kind: "literal", value: "beta" });
+    expect(a?.overridden.map((o) => o.source)).toEqual([
+      { kind: "default" },
+      { kind: "kit", name: "alpha" },
+    ]);
+    expect(e.droppedProjects).toEqual([]);
+  });
+
+  test("Review Focus 1 through the resolver: the later kit wins, and a reorder flips it", async () => {
+    const kits = fakeKits({
+      github: { secrets: { GH_TOKEN: "personal-token" } },
+      acme: { secrets: { GH_TOKEN: "acme-bot-token" } },
+    });
+    await store.create("ana", { "agent.yaml": "runtime: docker\nkits: [github, acme]\n" });
+    await store.create("bo", { "agent.yaml": "runtime: docker\nkits: [acme, github]\n" });
+    const before = await resolver(kits).effective(rec("ana"));
+    expect(before.capabilities.env).toEqual([
+      {
+        key: "GH_TOKEN",
+        value: { kind: "secret", key: "acme-bot-token" },
+        source: { kind: "kit", name: "acme" },
+        overridden: [
+          {
+            source: { kind: "kit", name: "github" },
+            value: { kind: "secret", key: "personal-token" },
+          },
+        ],
+      },
+    ]);
+    const after = await resolver(kits).effective(rec("bo"));
+    expect(after.capabilities.env[0]?.source).toEqual({ kind: "kit", name: "github" });
+    expect(capabilityChanges(before.capabilities, after.capabilities)).toEqual(["GH_TOKEN"]);
+  });
+
+  test("the own layer: agent.yaml env, secrets, skills and projects, mcp.json and config/skills/", async () => {
+    await store.create("ana", {
+      "agent.yaml":
+        "runtime: docker\nenv:\n  LOG: debug\nsecrets:\n  GH_TOKEN: gh-work\nskills: [tdd]\nprojects: [app]\n",
+      "mcp.json": JSON.stringify({ mcpServers: { figma: { command: "figma" } } }),
+    });
+    const skillDir = path.join(home, "agents", "ana", "config", "skills", "mine");
+    mkdirSync(skillDir, { recursive: true });
+    writeFileSync(path.join(skillDir, "SKILL.md"), "x");
+    const kits = fakeKits({
+      default: { projects: ["shared"], mcpServers: { linear: { command: "linear" } } },
+    });
+    const e = await resolver(kits).effective(rec("ana"));
+    expect(e.capabilities.env.map((x) => [x.key, x.value])).toEqual([
+      ["GH_TOKEN", { kind: "secret", key: "gh-work" }],
+      ["LOG", { kind: "literal", value: "debug" }],
+    ]);
+    expect(e.capabilities.mcpServers.map((x) => [x.key, x.source])).toEqual([
+      ["linear", { kind: "default" }],
+      ["figma", { kind: "own" }],
+    ]);
+    expect(e.capabilities.skills.map((x) => [x.key, x.value])).toEqual([
+      ["mine", { kind: "bundled", dir: skillDir }],
+      ["tdd", { kind: "library" }],
+    ]);
+    expect(e.capabilities.projects.map((x) => x.key)).toEqual(["shared", "app"]);
+  });
+
+  test("a spawned agent's projects are its spawner's, even when its kit lists acme-web; dropped ones are listed", async () => {
+    const kits = fakeKits({
+      web: { projects: ["acme-web", "app"] },
+      boss: { projects: ["infra"] },
+    });
+    await store.create("boss", {
+      "agent.yaml": "runtime: docker\ncredential: boss-cred\nkits: [boss]\nprojects: [app]\n",
+    });
+    await store.create("kid", { "agent.yaml": "runtime: docker\nkits: [web]\nprojects: [zeta]\n" });
+    const e = await resolver(kits).effective(rec("kid", { kind: "ephemeral" }), rec("boss"));
+    expect(e.capabilities.projects.map((p) => p.key).sort()).toEqual(["app", "infra"]);
+    expect(e.config.projects.sort()).toEqual(["app", "infra"]);
+    expect(e.droppedProjects).toEqual(["acme-web", "zeta"]);
+  });
+
+  test("Review Focus 3: a missing kit fails with the constant copy, which names no kit", async () => {
+    await store.create("ana", { "agent.yaml": "runtime: docker\nkits: [githubkit]\n" });
+    const err = await resolver()
+      .effective(rec("ana"))
+      .catch((e) => e);
+    expect(err).toBeInstanceOf(AgentStartError);
+    expect(err.message).toBe(MISSING);
+    expect(err.fix).toBe("config");
+    expect(`${err.message} ${err.diagnosis}`).not.toContain("githubkit");
+  });
+
+  test("an invalid kit, or an invalid default, fails with the kit-errors copy", async () => {
+    await store.create("ana", { "agent.yaml": "runtime: docker\nkits: [brokenkit]\n" });
+    await store.create("bo", { "agent.yaml": "runtime: docker\n" });
+    const err = await resolver(fakeKits({ brokenkit: "invalid" }))
+      .effective(rec("ana"))
+      .catch((e) => e);
+    expect(err).toBeInstanceOf(AgentStartError);
+    expect(err.message).toBe(KIT_ERRORS);
+    expect(err.message).not.toContain("brokenkit");
+    const def = await resolver(fakeKits({ default: "invalid" }))
+      .effective(rec("bo"))
+      .catch((e) => e);
+    expect(def).toBeInstanceOf(AgentStartError);
+    expect(def.message).toBe(KIT_ERRORS);
+  });
+
+  test("effectiveHash moves with a kit's capabilities and never holds a secret value", async () => {
+    await store.create("ana", { "agent.yaml": "runtime: docker\nkits: [tools]\n" });
+    const one = await resolver(fakeKits({ tools: { env: { MODE: "a" } } })).effective(rec("ana"));
+    const two = await resolver(fakeKits({ tools: { env: { MODE: "b" } } })).effective(rec("ana"));
+    expect(effectiveHash(one)).not.toBe(effectiveHash(two));
+    const three = await resolver(fakeKits({ tools: { secrets: { MODE: "k1" } } })).effective(
+      rec("ana"),
+    );
+    const four = await resolver(fakeKits({ tools: { secrets: { MODE: "k2" } } })).effective(
+      rec("ana"),
+    );
+    expect(effectiveHash(three)).not.toBe(effectiveHash(four));
   });
 });

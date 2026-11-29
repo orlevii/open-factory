@@ -3,7 +3,11 @@ import { type Db, schema } from "@open-factory/db";
 import { type AgentConfigFile, refOf, sendMessagesBodySchema } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import type { RuntimeLog } from "../agents/agent-runtime.ts";
-import type { ConfigResolver, Effective } from "../agents/config-resolver.ts";
+import {
+  type ConfigResolver,
+  type Effective,
+  effectiveProjects,
+} from "../agents/config-resolver.ts";
 import type { AgentConfigStore } from "../agents/config-store.ts";
 import type { EventStore, Exec, PendingRow } from "../agents/event-store.ts";
 import { resolveProfileRuntime } from "../agents/policy-inputs.ts";
@@ -222,7 +226,7 @@ export class SpawnService {
   ): Promise<{ ok: true; inherited: Granted } | Refused> {
     const inherited = inheritFrom(
       {
-        grants: await projectsNamed(db, current.config.projects),
+        grants: await projectsNamed(db, effectiveProjects(current)),
         ...spawnerHolds(current, started),
       },
       copy.child,

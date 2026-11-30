@@ -73,6 +73,9 @@ test("the active section link is marked aria-current=page", async () => {
   const nav = await screen.findByRole("navigation", { name: "Main" });
   expect(within(nav).getByRole("link", { name: "Inbox" })).not.toHaveAttribute("aria-current");
   expect(screen.getByRole("link", { name: "Agents" })).toHaveAttribute("aria-current", "page");
+  // `data-active="false"` would still match the `[data-active]` rules (selected fill, ink focus ring).
+  expect(within(nav).getByRole("link", { name: "Inbox" })).not.toHaveAttribute("data-active");
+  expect(screen.getByRole("link", { name: "Agents" })).toHaveAttribute("data-active", "true");
 });
 
 test("the active nav row has no tooth, a selected fill and medium weight", async () => {

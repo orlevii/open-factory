@@ -66,6 +66,6 @@ export function testKitIndex(d: {
     factoryHome: d.factoryHome,
     library: d.library,
     readModel: new ConfigReadModel({ db: d.db, configs: d.configs }),
-    policy: d.policy ?? new PolicyInputs({ db: d.db, defaultRuntime: () => "docker" }),
+    policy: d.policy ?? new PolicyInputs({ db: d.db }),
   });
 }

@@ -10,7 +10,6 @@ import { AgentService, endedAgentsQuery } from "../agents/agent-service.ts";
 import { CompactingError } from "../agents/errors.ts";
 import { AgentEndedError } from "../agents/message-cancel.ts";
 import { PolicyInputs } from "../agents/policy-inputs.ts";
-import { runDefaultsFrom } from "../agents/run-settings.ts";
 import { ev, FakeDriver } from "../agents/testing/fake-driver.ts";
 import { agentRecords, principalsByHandles } from "../principals/principal-store.ts";
 import { WORKSPACE_GRACE_MS } from "../spawning/lifecycle.ts";
@@ -705,9 +704,7 @@ describe("S7: the ended list is bounded", () => {
       bus: s.app.bus,
       configs: s.app.configStore,
       localRuntimeAllowed: () => true,
-      runDefaults: runDefaultsFrom(s.app.factorySettings, s.app.config.defaultImage),
-      defaultRuntime: () => "docker",
-      policy: new PolicyInputs({ db, defaultRuntime: () => "docker" }),
+      policy: new PolicyInputs({ db }),
       publishPrincipal: s.app.publishPrincipal,
     });
     for (const ended of ["exclude", "only"] as const) {

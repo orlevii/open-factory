@@ -35,7 +35,9 @@ export const createAgentToolSchema = z.strictObject({
   description: z.string().trim().max(500).optional(),
   credential: ref
     .optional()
-    .describe("A credential's name (default: none set, so it follows the factory default)"),
+    .describe(
+      "A credential's name. Optional when the factory has exactly one credential; otherwise required.",
+    ),
   projects: z.array(ref).optional().describe("Project names (default: the profile's)"),
   kits: z
     .array(ref)
@@ -48,9 +50,7 @@ export const createAgentToolSchema = z.strictObject({
   runtime: z
     .literal("docker")
     .optional()
-    .describe(
-      "Optional; agents can only create docker agents. Needed when the factory default runtime is local.",
-    ),
+    .describe("Optional; agents can only create docker agents."),
 });
 
 /** Identity only: configuration is the agent's files, changed with write_agent_file (spec §11). */

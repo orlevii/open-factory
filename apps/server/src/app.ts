@@ -273,10 +273,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   const journal = new ProcessJournal();
   const tokens = new AgentTokens();
   const neighborhood = new Neighborhood(deps.db);
-  const policy = new PolicyInputs({
-    db: deps.db,
-    defaultRuntime: () => settings.get().defaultRuntime,
-  });
+  const policy = new PolicyInputs({ db: deps.db });
   // Spec §5.1: `kits/default/` exists from the first boot; a missing one is re-created, an invalid one left as is.
   const kits = new KitIndex({
     db: deps.db,
@@ -427,12 +424,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     router,
     bus,
     localRuntimeAllowed: () => config.allowLocalRuntime,
-    // Task 7 removes this dep (agent-service still reads it until then).
-    runDefaults: () => ({
-      image: config.defaultImage,
-      warmWindowMinutes: settings.get().warmWindowMinutes,
-    }),
-    defaultRuntime: () => settings.get().defaultRuntime,
     policy,
     scheduling: schedules,
   });
@@ -461,7 +452,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     vault,
     verifier,
     readModel,
-    defaultCredential: () => settings.get().defaultCredential,
     runtimes,
     bus,
     now: clock,
@@ -536,7 +526,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     kits,
     workspace,
     configs: configStore,
-    defaultRuntime: () => settings.get().defaultRuntime,
     router,
     runtimes,
     resolver,
@@ -722,7 +711,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
         secrets: app.secrets,
         projects: app.projects,
         bus,
-        defaultCredential: () => settings.get().defaultCredential,
       },
       log: app.log,
     });

@@ -151,7 +151,7 @@ beforeEach(async () => {
     factoryHome: home,
     library,
     readModel: new ConfigReadModel({ db: t.db, configs }),
-    policy: new PolicyInputs({ db: t.db, defaultRuntime: () => "docker" }),
+    policy: new PolicyInputs({ db: t.db }),
   });
   await kits.ensureDefault();
   resolver = new ConfigResolver({ configs, library, kits, runDefaults: () => defaults });

@@ -258,6 +258,8 @@ Run: `pnpm test:related apps/web/src/features/config/spawning-section.tsx apps/w
 
 ### Task 7: Docs and the real run
 
+(The Claude Code side of the cross-harness run uses the real OAuth token file `/home/ubuntu/.open-factory-oauth-token`, by path only, under the token rules in the PR 2 plan's Task 12 Step 3b. The Codex side still needs of-cto's OK.)
+
 **Files:**
 - Modify: `README.md` (the "Spawning" paragraph: the credential at spawn, cross-harness)
 - Modify: `docs/superpowers/specs/2026-11-28-profiles-and-kits-design.md` §9 table: the credential row becomes "the profile's, else a same-harness spawner's (live), else refused (T-8 §9.4)"

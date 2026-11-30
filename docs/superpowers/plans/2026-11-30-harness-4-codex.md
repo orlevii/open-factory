@@ -467,6 +467,7 @@ The factory MCP server links a `send_message` to the calling tool row through Cl
   - (e) a restart → the next message continues the same thread (`agents.session_id` unchanged, earlier context recalled);
   - (f) an interrupt during `sleep 20` → the interrupted marker and an idle agent.
 - [ ] **Step 4:** Save the server-side traffic for this run as scrubbed fixtures, and `grep -E 'sk-[A-Za-z0-9_-]{8,}'` must find nothing. Stop and delete the throwaway home, the DB container and the agent container.
+- [ ] **Step 4b: Real Claude Code session in the same factory** (free with the OAuth token, no of-cto OK needed). Token rules (Or, 2026-11-30): the real Claude Code OAuth token is the file `/home/ubuntu/.open-factory-oauth-token`. Use it **only by path**: read it into a credential of a throwaway test factory (own `PORT`, never 3000/3001; own `FACTORY_HOME`; own Postgres on port 5445, never :5432). Never print it, `cat` it to a terminal, or copy it into the repo, logs, fixtures or screenshots. Keep the session short: a hello and one tool call. One heavy job at a time (the full suite, the build and the browser don't overlap). Create a Claude Code agent next to the Codex one, send a hello and one shell command, and check that its Session view is unchanged. Note it in the PR body.
 - [ ] **Step 5: Commit** `test(harness): Codex end-to-end fixtures from the real run`. Report the token usage to of-cto.
 
 ### Task 16: Docs

@@ -1,7 +1,7 @@
 import type { EditorState } from "@codemirror/state";
 import type { OpenFile } from "@open-factory/shared";
 import { useBlocker } from "@tanstack/react-router";
-import { useId, useMemo, useRef } from "react";
+import { useId, useRef } from "react";
 import { CodeSurface } from "@/components/code-editor/code-surface";
 import { CONFIG_PAGE_COPY } from "@/features/config/messages";
 import { PageFooter } from "@/features/config/page-footer";
@@ -35,9 +35,10 @@ export function TextFile({
   const nameId = useId();
   const editorId = useId();
   const states = useRef(new Map<string, EditorState>()).current;
-  // Seeded once, like the draft: the editor is keyed by path.
-  const lineSeparator = useMemo(() => lineEndingOf(view.content), [view.content]);
   const d = useFileDraft(agentRef, path, view);
+  // From the draft's own saved text, which changes only on save or reload: a refetch that changes the
+  // disk's line endings mid-edit must not change how the untouched lines are read back.
+  const lineSeparator = lineEndingOf(d.draft.saved);
   useBlocker({
     shouldBlockFn: () => d.dirty && !window.confirm(CONFIG_PAGE_COPY.leaveConfirm),
     enableBeforeUnload: () => d.dirty,

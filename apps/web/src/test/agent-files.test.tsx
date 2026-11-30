@@ -1,7 +1,8 @@
 import { EditorView } from "@codemirror/view";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { openFileQuery } from "@/features/files/api";
 import { entry, filesApi, imageFile, listing, opaqueFile, textFile } from "@/test/files-fixtures";
 import { type Handler, json, mockApi } from "@/test/mock-api";
 import { stubPageWidth } from "@/test/page-width";
@@ -632,14 +633,14 @@ async function openTodo(content = "hi", over: Record<string, Handler> = {}) {
     ...filesApi(nested, { "notes/todo.md": textFile("notes/todo.md", content, "h1") }),
     ...over,
   });
-  renderApp(`/agents/${ref}/files/notes/todo.md`, alice);
+  const { queryClient } = renderApp(`/agents/${ref}/files/notes/todo.md`, alice);
   // The lazy chunk replaces the textarea fallback; typing waits for the editor.
   const editor = await waitFor(() => {
     const el = screen.getByRole("textbox", { name: "todo.md" });
     expect(EditorView.findFromDOM(el)).not.toBeNull();
     return el;
   });
-  return { api, editor };
+  return { api, editor, queryClient };
 }
 const putUrl = `/api/agents/${ref}/files/file?path=notes%2Ftodo.md&baseHash=h1`;
 const putSaved = {
@@ -746,6 +747,22 @@ test("undoing edits in a CRLF file makes it clean again", async () => {
     "aria-disabled",
     "true",
   );
+});
+
+test("a refetch with other line endings mid-edit leaves the next save's endings alone", async () => {
+  const { api, editor, queryClient } = await openTodo("a\nb", putSaved);
+  await userEvent.click(editor);
+  await userEvent.keyboard("!");
+  await act(async () => {
+    queryClient.setQueryData(
+      openFileQuery(ref, "notes/todo.md").queryKey,
+      textFile("notes/todo.md", "a\r\nb", "h9"),
+    );
+  });
+  await userEvent.keyboard("?");
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  expect(await screen.findByText("Saved")).toBeInTheDocument();
+  expect(api.calls.find((c) => c.method === "PUT")?.body).toBe("!?a\nb");
 });
 
 test("typing into a file with only LF endings saves LF", async () => {

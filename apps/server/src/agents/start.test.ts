@@ -31,7 +31,6 @@ import { ConfigResolver, type Effective, effectiveHashInput } from "./config-res
 import { AgentConfigStore } from "./config-store.ts";
 import { AgentStartError } from "./errors.ts";
 import { PolicyInputs } from "./policy-inputs.ts";
-import type { RunDefaults } from "./run-settings.ts";
 import { createPrepareStart, deriveInheritance, type StartPreparer } from "./start.ts";
 
 const KEY = "k".repeat(40);
@@ -46,7 +45,6 @@ let resolver: ConfigResolver;
 let kits: KitIndex;
 let hostClaude: string;
 let factoryConfig: Config;
-let defaults: RunDefaults;
 /** The real prepareStart with `loaded` bound, as `AgentRuntimes` binds it for every start. */
 let prepareStart: StartPreparer;
 /** The same, with a stub ContainerManager: Docker starts get past the "isn't configured" check. */
@@ -57,7 +55,8 @@ const loaded = new Map<string, Effective>();
 let agent: AgentRecord;
 let seq = 0;
 
-const LEAD_YAML = "runtime: local\nsecrets:\n  GH_TOKEN: gh-work\nprojects: [app]\n";
+const LEAD_YAML =
+  "runtime: local\ncredential: work\nsecrets:\n  GH_TOKEN: gh-work\nprojects: [app]\n";
 
 beforeAll(async () => {
   t = await createTestDb();
@@ -72,7 +71,10 @@ async function reload(id: string): Promise<AgentRecord> {
 
 /** Writes one of an agent's config files directly, as a hand edit does (no write-time validation). */
 const writeConfig = (a: { id: string }, file: string, text: string) =>
-  writeFileSync(path.join(agentConfigDir(home, testRef(a.id)), file), text);
+  writeFileSync(
+    path.join(agentConfigDir(home, testRef(a.id)), file),
+    file === "agent.yaml" && !/^credential:/m.test(text) ? `credential: work\n${text}` : text,
+  );
 
 /** An agent row, its config files and an empty workspace (what a create leaves behind). */
 async function seedAgent(o: {
@@ -98,7 +100,9 @@ async function seedAgent(o: {
     ...(o.descriptionBy ? { descriptionBy: o.descriptionBy } : {}),
   });
   const ref = testRef(id);
-  await configs.create(ref, { "agent.yaml": o.yaml, "AGENTS.md": "# Persona\n", ...o.files });
+  const yaml =
+    o.kind === "ephemeral" || /^credential:/m.test(o.yaml) ? o.yaml : `credential: work\n${o.yaml}`;
+  await configs.create(ref, { "agent.yaml": yaml, "AGENTS.md": "# Persona\n", ...o.files });
   mkdirSync(claudeConfigDir(workspace.workdir(ref)), { recursive: true });
   return reload(id);
 }
@@ -136,7 +140,6 @@ beforeEach(async () => {
   const library = hostOnlyLibrary(hs, home);
   workspace = new Workspace({ factoryHome: home, library, cliBundle, lock });
   configs = new AgentConfigStore({ factoryHome: home, lock });
-  defaults = { image: "img:default", warmWindowMinutes: 70, credential: "work" };
   factoryConfig = loadConfig({
     DATABASE_URL: t.url,
     FACTORY_SECRET_KEY: KEY,
@@ -154,7 +157,13 @@ beforeEach(async () => {
     policy: new PolicyInputs({ db: t.db }),
   });
   await kits.ensureDefault();
-  resolver = new ConfigResolver({ configs, library, kits, runDefaults: () => defaults });
+  resolver = new ConfigResolver({
+    configs,
+    library,
+    kits,
+    serverImage: "img:default",
+    warmWindowMinutes: () => 70,
+  });
   const deps = {
     db: t.db,
     config: factoryConfig,
@@ -279,12 +288,7 @@ test.each(["OPEN_FACTORY_URL", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "
   },
 );
 
-test("an agent with no model starts on the factory default model; its own wins", async () => {
-  defaults = { ...defaults, model: "factory-model", effort: "high" };
-  expect(await prepareStart(agent, { agentToken: "tok" })).toMatchObject({
-    model: "factory-model",
-    effort: "high",
-  });
+test("an agent's own model and effort reach the start", async () => {
   writeConfig(agent, "agent.yaml", `${LEAD_YAML}model: mine\neffort: low\n`);
   expect(await prepareStart(agent, { agentToken: "tok" })).toMatchObject({
     model: "mine",
@@ -292,11 +296,9 @@ test("an agent with no model starts on the factory default model; its own wins",
   });
 });
 
-test("a Docker agent's image is the factory default when unset, its own otherwise", async () => {
+test("a Docker agent's image is the server's image when unset, its own otherwise", async () => {
   const a = await seedAgent({ yaml: "runtime: docker\n" });
   expect((await prepareDockerStart(a, { agentToken: "tok" })).launch?.image).toBe("img:default");
-  defaults = { ...defaults, image: "img:next" };
-  expect((await prepareDockerStart(a, { agentToken: "tok" })).launch?.image).toBe("img:next");
   writeConfig(a, "agent.yaml", "runtime: docker\nimage: img:mine\n");
   expect((await prepareDockerStart(a, { agentToken: "tok" })).launch?.image).toBe("img:mine");
 });
@@ -861,7 +863,7 @@ test("a child's start uses its spawner's current credential, never its own", asy
     valueEnc: vault.seal("tok-2", "credentials:c2"),
   });
   // The spawner moves to `other`: the child must not keep a credential the spawner dropped.
-  writeConfig(agent, "agent.yaml", `${LEAD_YAML}credential: other\n`);
+  writeConfig(agent, "agent.yaml", LEAD_YAML.replace("credential: work", "credential: other"));
   const spec = await prepareStart(child, { agentToken: "tok" });
   expect(spec.env.CLAUDE_CODE_OAUTH_TOKEN).toBe("tok-2");
   expect(Object.values(spec.env)).not.toContain("tok-1");

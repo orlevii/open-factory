@@ -76,12 +76,8 @@ export const testEffective = (config: Partial<AgentRunConfig> = {}): Effective =
     ...config,
   } as AgentRunConfig,
   sources: {
-    model: "factory",
-    effort: "factory",
-    image: "factory",
     // A window in `config` is the agent's own; without one the runtime reads the factory default live.
     warmWindowMinutes: config.warmWindowMinutes === undefined ? "factory" : "agent",
-    credential: "factory",
   },
   persona: null,
   library: { skills: {} },

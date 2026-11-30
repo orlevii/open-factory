@@ -298,9 +298,9 @@ test("get_agent shows each capability's source and the collision of two kits set
   expect(JSON.stringify(eff)).not.toContain("github.com");
   expect(r.text).not.toContain(ACME_VALUE);
   expect(r.text).not.toContain(PERSONAL_VALUE);
-  // The run settings keep their own sources.
+  // The run settings keep their own sources: the warm window is the only one that can fall back.
   expect(eff.values).toMatchObject({ runtime: "local" });
-  expect(eff.sources).toHaveProperty("credential");
+  expect(eff.sources).toHaveProperty("warmWindowMinutes");
 });
 
 test("get_agent with a missing kit marks it and still shows the sources", async () => {

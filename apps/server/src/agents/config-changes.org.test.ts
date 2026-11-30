@@ -59,7 +59,6 @@ function world() {
     },
     kits: noKitSaves,
     resolver: { libraryOf: async () => ({ skills: {} }) },
-    runDefaults: () => ({ image: "img:1", warmWindowMinutes: 70 }),
     profiles: { scan: async () => {} },
     store: {
       append: async (_id: string, _turn: string | null, event: AnyEvent) => {

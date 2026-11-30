@@ -1,5 +1,5 @@
 import { MODEL_ALIASES, MODEL_IDS, MODEL_MSG } from "@open-factory/shared";
-import { type ReactNode, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { FieldShell } from "@/components/field-shell";
 import { Input } from "@/components/ui/input";
@@ -26,18 +26,9 @@ const KNOWN: ReadonlySet<string> = new Set<string>([...MODEL_ALIASES, ...MODEL_I
 
 /**
  * The model picker (spec §12.3): the unset item when there is one (a profile's "Claude Code default"), the aliases,
- * the model ids, then Custom… with a checked mono input. `action` sits on the label row (a run setting's "Set here").
+ * the model ids, then Custom… with a checked mono input.
  */
-export function ModelField({
-  unsetLabel,
-  action,
-  onClear,
-}: {
-  unsetLabel?: string;
-  action?: ReactNode;
-  /** Hears Custom emptied (the key removed), so a run-settings row stays open while it is retyped. */
-  onClear?: () => void;
-}) {
+export function ModelField({ unsetLabel }: { unsetLabel?: string }) {
   const { scope, own, set } = useScalar("model");
   const note = useFieldNote("model");
   // Where Custom… was opened: the model then (or as last typed), and, until something is typed, the draft itself.
@@ -95,7 +86,6 @@ export function ModelField({
         help={help}
         error={showCustom ? undefined : note.error}
         warning={note.warning}
-        action={action}
       >
         {({ id, describedBy, invalid }) => (
           <Select value={selected} onValueChange={choose} disabled={readOnly}>
@@ -158,7 +148,6 @@ export function ModelField({
               className="font-mono"
               onChange={(e) => {
                 const next = e.target.value === "" ? undefined : e.target.value;
-                if (next === undefined) onClear?.();
                 fieldErrors.change("model");
                 setCustomAt({ model: next, draft: TYPED });
                 set(next);

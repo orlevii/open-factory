@@ -76,7 +76,7 @@ export interface World {
   projects?: ReturnType<typeof project>[];
   secrets?: SecretSummary[];
   users?: unknown[];
-  /** Factory settings over `factorySettings()`: no default credential, local refused. */
+  /** Factory settings over `factorySettings()`: local refused. */
   factory?: Partial<FactorySettingsDto>;
   extra?: Record<string, Handler>;
 }
@@ -86,12 +86,9 @@ export const factorySettings = (o: Partial<FactorySettingsDto> = {}): FactorySet
   memberUpdateDebounceSeconds: 30,
   loopGuardMessages: 10,
   loopGuardWindowMinutes: 10,
-  defaultRuntime: "docker",
   allowLocalRuntime: false,
-  defaultImage: "ghcr.io/x/base:latest",
   updatedAt: null,
   updatedBy: null,
-  inheritors: { model: [], effort: [], image: [], credential: [] },
   ...o,
 });
 

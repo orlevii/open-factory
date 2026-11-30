@@ -188,17 +188,19 @@ export const RUNTIME_COPY = {
   bypassNeedsDocker: "Bypass needs Docker",
 } as const;
 
-/** The Run settings section (spec §13.3): each row inherits the factory default or is set here. */
+/** The Run settings section (spec §13.3): the warm window inherits the factory's setting or is set here. */
 export const RUN_SETTINGS_COPY = {
   title: "Run settings",
-  factoryDefault: "Factory default",
+  factorySetting: "Factory setting",
   override: "Override",
   setHere: "Set here",
   useDefault: "Use default",
   /** The Runtime row's ghost action (spec §7.1a): a human may change the runtime. */
   change: "Change",
-  /** An inherited model or effort the factory doesn't set: Claude Code picks. */
+  /** A model or effort the agent doesn't set: Claude Code picks. */
   claudeDefault: "Claude Code default",
+  /** An image the agent doesn't set, before the server's image is known. */
+  serverImage: "Server image",
   none: "None",
   minutes: "minutes",
   credentialPlaceholder: "Pick a credential",

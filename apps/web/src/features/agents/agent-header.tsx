@@ -69,9 +69,11 @@ export const AgentHeader = memo(function AgentHeader({
   if (open && terminated) setOpen(false);
   const lineIsTrigger = fact?.kind === "tasks";
   const badgeIsTrigger = !terminated && (agent.background.tasks.length > 0 || open);
+  // The line stops being a trigger when the fact changes: the badge is then the opener, whatever was stored.
+  const effectiveOpener = opener === "line" && lineIsTrigger ? "line" : "badge";
   const toggleFrom = (from: "line" | "badge") => () => {
     setOpener(from);
-    setOpen(!open || opener !== from);
+    setOpen(!open || effectiveOpener !== from);
   };
   const badges = (
     <>
@@ -114,7 +116,7 @@ export const AgentHeader = memo(function AgentHeader({
             <StatusBadgeTrigger
               ref={badgeRef}
               name={backgroundTriggerName(agent)}
-              open={open && opener === "badge"}
+              open={open && effectiveOpener === "badge"}
               onToggle={toggleFrom("badge")}
             >
               {badges}
@@ -127,7 +129,11 @@ export const AgentHeader = memo(function AgentHeader({
             sessionOf={view === "chat" ? agent.ref : undefined}
             trigger={
               lineIsTrigger
-                ? { ref: lineRef, open: open && opener === "line", onToggle: toggleFrom("line") }
+                ? {
+                    ref: lineRef,
+                    open: open && effectiveOpener === "line",
+                    onToggle: toggleFrom("line"),
+                  }
                 : undefined
             }
           />
@@ -135,7 +141,7 @@ export const AgentHeader = memo(function AgentHeader({
             agent={agent}
             open={open}
             onOpenChange={setOpen}
-            opener={opener === "line" && lineIsTrigger ? lineRef : badgeRef}
+            opener={effectiveOpener === "line" ? lineRef : badgeRef}
             fallbackFocusId={AGENT_DETAILS_TOGGLE_ID}
           />
           {/* A sibling of the status line, never inside its role="status". */}

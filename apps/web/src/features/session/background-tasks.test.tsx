@@ -208,6 +208,21 @@ test("the popover stays open when the status turns idle while open, badge still 
   expect(screen.getByRole("button", { expanded: true })).toBeInTheDocument();
 });
 
+test("opened from the line, then the line stops being a trigger: the badge is the opener and closes in one click", async () => {
+  renderInRouter(<Harness initial={waiting()} />);
+  await userEvent.click(await lineTrigger());
+  await screen.findByRole("dialog");
+  act(() => setAgent(waiting({ status: "idle", background: { tasks: [], crons: 1 } })));
+  await screen.findByRole("dialog", { name: "Nothing in flight now" });
+  const badge = await waitFor(() => {
+    const b = screen.getByRole("button", { expanded: true });
+    expect(b).toHaveAttribute("aria-expanded", "true");
+    return b;
+  });
+  await userEvent.click(badge);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
 test("a terminated agent closes it and focus goes to the header", async () => {
   renderInRouter(<Harness initial={waiting()} />);
   await userEvent.click(await badgeTrigger());

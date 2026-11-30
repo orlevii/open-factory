@@ -813,7 +813,6 @@ All of T-8 lands with profiles and kits, which already reset the factory. The de
 | D1 | A harness with no credential in Create (designer B1) | show it selectable with inline Add credential; hide it | proxy: hide it (4). **Or decided 2026-11-30: show it; selecting opens inline Add credential; Create disabled until it exists** | 5 |
 | D2 | "Claude" vs "Claude Code" in refusals | brief's "Claude profile"; "Claude Code" | "Claude Code" everywhere; human and agent strings rendered from one check's reason | 4 |
 | — | Invisible forbidden denials | stable signal; capability off; parse text | stable signal if one exists, else `permissionDenials: false`; never parse text. **Or decided 2026-11-30** | 5 |
-
 | P1 | Plan review: PR 3 maps Claude Code's Monitor, BashOutput, KillShell, Task → `other`, NotebookEdit → `edit` without hunks (parity) | — | agree | 4 |
 | P2 | PR 3: "(Claude Code only)" on dollar totals with a null-cost turn, text in one constant | — | agree | 4 |
 | P3 | PR 4: empty `$HOME/.agents/skills` each start | — | agree | 4 |

@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { codeTextClass } from "@/components/code-text";
 
 /** Bidi embeddings and isolates, zero-width and direction marks, tag characters, variation selectors, line and paragraph separators, Hangul fillers, soft hyphen, and C0/C1 controls other than tab and newline. */
@@ -76,6 +76,18 @@ export function UntrustedCode({
   );
 }
 
+/** The text with a `<wbr>` (a break opportunity, never a character) after each `/` `.` `?` `-`, so a long
+ *  path or URL wraps at a separator before `overflow-wrap:anywhere` splits a word. Copying is unchanged. */
+function withBreaks(text: string) {
+  return text.split(/(?<=[/.?-])/).map((part, i) => (
+    // biome-ignore lint/suspicious/noArrayIndexKey: a static split of one string, never reordered
+    <Fragment key={i}>
+      {i > 0 && <wbr />}
+      {part}
+    </Fragment>
+  ));
+}
+
 /** A command or URL from a third party: mono, bidi-isolated, control characters shown as tokens, clamped to
  *  two lines with "Show all" when it overflows (a clamp could hide a trailing `; rm …`). `redacted` adds a
  *  muted "(query hidden)" after it. */
@@ -104,8 +116,8 @@ export function CommandText({ text, redacted = false }: { text: string; redacted
         dir="ltr"
         className={`font-mono text-[0.8125rem] leading-5 [overflow-wrap:anywhere] [unicode-bidi:isolate] ${all ? "block" : "line-clamp-2"}`}
       >
-        {visibleControls(text)}
-        {redacted && <span className="text-muted-foreground"> (query hidden)</span>}
+        {withBreaks(visibleControls(text))}
+        {redacted && <span className="font-sans text-muted-foreground"> (query hidden)</span>}
       </span>
       {overflows && !all ? (
         <button

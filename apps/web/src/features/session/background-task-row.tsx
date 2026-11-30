@@ -1,6 +1,7 @@
 import type { BackgroundTask, TaskEnded } from "@open-factory/shared";
 import { Link } from "@tanstack/react-router";
 import { Activity, Bot, CircleAlert, CircleDashed, Ellipsis, SquareTerminal } from "lucide-react";
+import { memo } from "react";
 import { CopyFailed, useCopy } from "@/components/copy-feedback";
 import {
   AdaptiveMenu,
@@ -44,17 +45,20 @@ function titleOf(task: BackgroundTask): string {
  * One background task (spec §5.3): its kind's icon, a title, the detail in mono or muted, and the start
  * time (or how it ended) on the title line. Ended rows dim and keep their ⋯ menu; there is no Stop.
  */
-export function BackgroundTaskRow({
+export const BackgroundTaskRow = memo(function BackgroundTaskRow({
   task,
   agentRef,
   ended,
   live,
+  onNavigate,
 }: {
   task: BackgroundTask;
   agentRef: string;
   ended?: { outcome: TaskEnded["outcome"]; at: string };
   /** Appended while the popover is open: fades in once (styles.css, `[data-bg-row][data-live]`). */
   live?: boolean;
+  /** "View in session" navigated: the popover closes. Agent details passes nothing. */
+  onNavigate?: (() => void) | undefined;
 }) {
   const Icon = ICON[task.kind];
   const { state, copy } = useCopy();
@@ -96,19 +100,19 @@ export function BackgroundTaskRow({
         {task.kind === "monitor" && command !== undefined && (
           <CommandText text={command} redacted={task.commandRedacted} />
         )}
-        {task.kind === "monitor" && task.persistent && (
+        {task.kind === "monitor" && task.persistent && !ended && (
           <p className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground">
             Runs until stopped
           </p>
         )}
-        {task.kind === "monitor" && !task.persistent && task.endsBy !== undefined && (
+        {task.kind === "monitor" && !task.persistent && task.endsBy !== undefined && !ended && (
           <p className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground">
             {`Ends by ${formatTime(task.endsBy)}`}
           </p>
         )}
         {task.kind === "agent" && task.subagentType !== undefined && (
-          <p className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground">
-            {task.subagentType}
+          <p className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground [overflow-wrap:anywhere]">
+            <UntrustedProse text={task.subagentType} />
           </p>
         )}
         {task.kind === "agent" && task.progress !== undefined && (
@@ -127,7 +131,7 @@ export function BackgroundTaskRow({
                 aria-label="Task actions"
                 // Always in the tab order: fading in on hover or focus keeps it reachable by keyboard, and
                 // on touch it is always shown.
-                className="inline-flex size-8 shrink-0 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+                className="inline-flex size-8 shrink-0 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 hit-40 relative pointer-coarse:opacity-100"
               >
                 <Ellipsis aria-hidden="true" className="size-3.5" />
               </Button>
@@ -141,6 +145,7 @@ export function BackgroundTaskRow({
               {linked && (
                 <AdaptiveMenuItem asChild>
                   <Link
+                    onClick={onNavigate}
                     to="/agents/$ref/session"
                     params={{ ref: agentRef }}
                     search={{ event: task.eventSeq }}
@@ -155,4 +160,4 @@ export function BackgroundTaskRow({
       )}
     </div>
   );
-}
+});

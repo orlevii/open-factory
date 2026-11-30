@@ -3,7 +3,7 @@ import { agentSummarySchema } from "@open-factory/shared";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import { refFor } from "@/test/refs";
-import { LiveLine, liveFact } from "./live-line";
+import { LiveLine, liveFact, TasksLineText } from "./live-line";
 
 const now = new Date(2026, 10, 21, 15, 0);
 const at = (h: number, m: number, dayOffset = 0) =>
@@ -120,7 +120,8 @@ describe("liveFact priority", () => {
     expect(f).toMatchObject({
       kind: "tasks",
       text: "Waiting on 2 shells, 1 monitor · since 14:02",
-      counts: "2 shells, 1 monitor",
+      head: "Waiting on 2 shells, 1 monitor",
+      short: "Waiting on 3 tasks",
       since: "since 14:02",
     });
   });
@@ -238,39 +239,44 @@ describe("LiveLine tasks fact", () => {
   const fact = {
     kind: "tasks" as const,
     text: "Waiting on 2 shells, 1 monitor · since 14:02",
-    counts: "2 shells, 1 monitor",
+    head: "Waiting on 2 shells, 1 monitor",
+    short: "Waiting on 3 tasks",
     since: "since 14:02",
-    name: "Waiting on 2 shells, 1 monitor: show details",
   };
-  test("a button named for the counts, with since in its own span outside the name", () => {
-    render(<LiveLine fact={fact} trigger={{ open: false, onToggle: () => {} }} />);
-    const button = screen.getByRole("button", {
-      name: "Waiting on 2 shells, 1 monitor: show details",
-    });
-    expect(button).toHaveAttribute("aria-haspopup", "dialog");
-    expect(button).toHaveAttribute("aria-expanded", "false");
-    const since = button.querySelector("[data-since]");
-    expect(since).toHaveTextContent("· since 14:02");
-    expect(since).toHaveClass("@max-[20rem]:hidden");
-    expect(button).not.toHaveAttribute("role", "status");
-    expect(button.closest("[role=status]")).toBeNull();
-    expect(screen.getByRole("status", { hidden: true })).not.toContainElement(button);
+  test("LiveLine itself draws only a quiet status region: the line lives in the trigger", () => {
+    render(<LiveLine fact={fact} />);
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getByRole("status", { hidden: true })).toBeEmptyDOMElement();
   });
-  test("a working agent's line is named by its counts in background", () => {
-    render(
-      <LiveLine
-        fact={{
-          ...fact,
-          text: "2 subagents in background · since 14:02",
-          counts: "2 subagents",
-          name: "2 subagents in background: show details",
-        }}
-        trigger={{ open: true, onToggle: () => {} }}
-      />,
+  test("the line text: since first to go, then the total for the full counts; since is outside the name", () => {
+    const { container } = render(<TasksLineText fact={fact} />);
+    expect(container.querySelector(".\\@max-\\[40rem\\]\\:hidden")).toHaveTextContent(
+      "Waiting on 2 shells, 1 monitor",
     );
-    expect(
-      screen.getByRole("button", { name: "2 subagents in background: show details" }),
-    ).toHaveAttribute("aria-expanded", "true");
+    expect(container.querySelector(".hidden.\\@max-\\[40rem\\]\\:inline")).toHaveTextContent(
+      "Waiting on 3 tasks",
+    );
+    const since = container.querySelector("[data-since]");
+    expect(since).toHaveTextContent("· since 14:02");
+    expect(since).toHaveClass("@max-[48rem]:hidden");
+    expect(since).toHaveAttribute("aria-hidden", "true");
+  });
+  test("liveFact builds the full and the short head", () => {
+    const f = liveFact(
+      agent({
+        status: "working",
+        background: {
+          tasks: [bgTask("1", "shell", 14, 2), bgTask("2", "monitor", 14, 3)],
+          crons: 0,
+        },
+      }),
+      ctx,
+    );
+    expect(f).toMatchObject({
+      kind: "tasks",
+      head: "1 shell, 1 monitor in background",
+      short: "2 tasks in background",
+    });
   });
 });
 

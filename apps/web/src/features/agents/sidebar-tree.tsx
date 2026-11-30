@@ -106,11 +106,13 @@ function HoverTip({
 }
 
 const countText = (n: number) => (n > 99 ? "99+" : String(n));
-const COUNT = "text-[0.8125rem] tabular-nums text-muted-foreground";
+// Secondary text on the selected row reads from `--sidebar-muted-selected` (>= 4.5:1 on its fill).
+const COUNT =
+  "text-[0.8125rem] tabular-nums text-muted-foreground group-data-[active]/row:text-sidebar-muted-selected";
 
 /** The menu-button recipe of `components/ui/sidebar.tsx`, on a plain link (no `useSidebar()`). */
 const ROW =
-  "relative flex h-8 w-full items-center gap-2 overflow-hidden rounded-md pr-2 text-left text-sm transition-colors duration-150 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-offset-[-2px] active:bg-sidebar-accent active:text-sidebar-accent-foreground data-active:bg-sidebar-selected data-active:hover:bg-sidebar-selected data-active:font-medium data-active:text-sidebar-accent-foreground pointer-coarse:h-9";
+  "group/row relative flex h-8 w-full items-center gap-2 overflow-hidden rounded-md pr-2 text-left text-sm transition-colors duration-150 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-offset-[-2px] active:bg-sidebar-accent active:text-sidebar-accent-foreground data-active:bg-sidebar-selected data-active:hover:bg-sidebar-selected data-active:font-medium data-active:text-sidebar-accent-foreground pointer-coarse:h-9";
 
 type Via = "pointer" | "keyboard";
 type Point = { x: number; y: number };
@@ -184,7 +186,7 @@ export const SidebarAgentRow = memo(function SidebarAgentRow({
             data-toggled={pointerToggled ? "pointer" : undefined}
             aria-hidden="true"
             className={cn(
-              "relative flex size-4 shrink-0 items-center justify-center text-muted-foreground after:absolute after:inset-y-[-8px] after:-inset-x-1",
+              "relative flex size-4 shrink-0 items-center justify-center text-muted-foreground group-data-[active]/row:text-sidebar-muted-selected after:absolute after:inset-y-[-8px] after:-inset-x-1",
               "data-[toggled=pointer]:[&>svg]:transition-transform data-[toggled=pointer]:[&>svg]:duration-150 data-[toggled=pointer]:[&>svg]:ease-(--ease-out) motion-reduce:[&>svg]:transition-none",
             )}
             onPointerDown={(e) => e.preventDefault()}
@@ -248,7 +250,7 @@ export const SidebarAgentRow = memo(function SidebarAgentRow({
           aria-label={`Actions for ${name}`}
           aria-haspopup="menu"
           data-row-more=""
-          className="of-row-more size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-sidebar-border hover:text-sidebar-accent-foreground"
+          className="of-row-more size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground group-data-[active]/row:text-sidebar-muted-selected hover:bg-sidebar-border hover:text-sidebar-accent-foreground"
           onPointerDown={(e) => e.preventDefault()}
           // Middle-click must not follow the enclosing link.
           onAuxClick={(e) => {

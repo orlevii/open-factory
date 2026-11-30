@@ -1,5 +1,5 @@
 import { type AgentSummary, backgroundNoun } from "@open-factory/shared";
-import type { RefObject } from "react";
+import { type RefObject, useCallback } from "react";
 import { Drawer, DrawerContent } from "@/components/ui/drawer";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -18,10 +18,13 @@ export function BackgroundTasksPanel({
   agent,
   rows,
   allEnded,
+  onNavigate,
 }: {
   agent: AgentSummary;
   rows: BackgroundRow[];
   allEnded: boolean;
+  /** A row's "View in session" navigated: the popover closes. */
+  onNavigate?: () => void;
 }) {
   const handle = `@${agent.handle}`;
   const tasks = rows.map((r) => r.task);
@@ -37,11 +40,11 @@ export function BackgroundTasksPanel({
     <div className="flex min-w-0 flex-col">
       <h2
         id={backgroundTitleId(agent.ref)}
-        className="px-1 pb-2 text-sm leading-5 font-medium text-foreground"
+        className="px-1 pb-2 text-[0.8125rem] leading-[1.125rem] font-medium text-foreground"
       >
         {title}
       </h2>
-      <div className="max-h-[min(24rem,60svh)] overflow-y-auto overscroll-contain">
+      <div className="max-h-[min(24rem,60svh)] overflow-y-auto overscroll-contain border-y">
         {rows.map((r) => (
           <BackgroundTaskRow
             key={r.task.taskId}
@@ -49,6 +52,7 @@ export function BackgroundTasksPanel({
             agentRef={agent.ref}
             ended={r.ended}
             live={r.live}
+            onNavigate={onNavigate}
           />
         ))}
       </div>
@@ -65,36 +69,45 @@ export function BackgroundTasksPanel({
   );
 }
 
-/** Where focus goes when the container closes: whatever opened it, else the header's details toggle
- *  (the opener is gone, or the agent was terminated and its trigger left). */
-function returnFocus(e: Event, opener: RefObject<HTMLElement | null>, fallbackId: string) {
+const visible = (el: HTMLElement | null): el is HTMLElement =>
+  !!el?.isConnected && (typeof el.checkVisibility !== "function" || el.checkVisibility());
+
+/** Where focus goes when the container closes: the trigger, else the header's details toggle (the
+ *  trigger is gone or hidden, or the agent was terminated and it left). */
+function returnFocus(e: Event, trigger: RefObject<HTMLElement | null>, fallbackId: string) {
   e.preventDefault();
-  const el = opener.current?.isConnected ? opener.current : document.getElementById(fallbackId);
-  el?.focus();
+  const next = [trigger.current, document.getElementById(fallbackId)].find(visible);
+  next?.focus();
 }
 
 /**
  * The container (spec §5.2): a Popover from md up, a bottom Drawer below. There's one controlled
- * `open`, and two triggers in the header (the line and the badge) that set it; `opener` is whichever
- * of them is the anchor now. A press on a trigger while open is the trigger's own toggle, not an
- * outside dismiss.
+ * `open`, set by the one trigger in the header (the badge, with the tasks line). The popover anchors to
+ * the whole header (`anchor`), so it drops just below the 48px bar at any text size and never covers the
+ * header's controls; its transform origin is therefore the header's, not the trigger's. A press on the
+ * trigger while open is the trigger's own toggle, not an outside dismiss.
  */
 export function BackgroundTasks({
   agent,
   open,
   onOpenChange,
-  opener,
+  trigger,
+  anchor,
   fallbackFocusId,
 }: {
   agent: AgentSummary;
   open: boolean;
   onOpenChange(open: boolean): void;
-  opener: RefObject<HTMLElement | null>;
+  trigger: RefObject<HTMLElement | null>;
+  anchor: RefObject<HTMLElement | null>;
   fallbackFocusId: string;
 }) {
   const mobile = useIsMobile();
   const { rows, allEnded } = useBackgroundRows(agent.background, agent.ref, open);
-  const panel = <BackgroundTasksPanel agent={agent} rows={rows} allEnded={allEnded} />;
+  const onNavigate = useCallback(() => onOpenChange(false), [onOpenChange]);
+  const panel = (
+    <BackgroundTasksPanel agent={agent} rows={rows} allEnded={allEnded} onNavigate={onNavigate} />
+  );
   const labelledBy = backgroundTitleId(agent.ref);
   if (mobile)
     return (
@@ -103,8 +116,8 @@ export function BackgroundTasks({
           role="dialog"
           aria-labelledby={labelledBy}
           aria-describedby={undefined}
-          onCloseAutoFocus={(e) => returnFocus(e, opener, fallbackFocusId)}
-          className="px-3"
+          onCloseAutoFocus={(e) => returnFocus(e, trigger, fallbackFocusId)}
+          className="max-h-[85svh] px-3 pb-[max(1rem,env(safe-area-inset-bottom))]"
         >
           {panel}
         </DrawerContent>
@@ -112,9 +125,10 @@ export function BackgroundTasks({
     );
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
-      <PopoverAnchor virtualRef={opener as RefObject<HTMLElement>} />
+      <PopoverAnchor virtualRef={anchor as RefObject<HTMLElement>} />
       <PopoverContent
         align="start"
+        sideOffset={4}
         role="dialog"
         aria-labelledby={labelledBy}
         collisionPadding={8}
@@ -122,8 +136,8 @@ export function BackgroundTasks({
           if ((e.target as Element | null)?.closest?.("[data-background-trigger]"))
             e.preventDefault();
         }}
-        onCloseAutoFocus={(e) => returnFocus(e, opener, fallbackFocusId)}
-        className="w-80 gap-0 p-2"
+        onCloseAutoFocus={(e) => returnFocus(e, trigger, fallbackFocusId)}
+        className="w-[min(24rem,calc(100vw-2rem))] gap-0 p-2"
       >
         {panel}
       </PopoverContent>

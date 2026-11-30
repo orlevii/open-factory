@@ -39,7 +39,10 @@ export function useBackgroundRows(
       return;
     }
     const now = new Date().toISOString();
-    setRows((prev) => reconcile(prev, tasks, held.current, now));
+    setRows((prev) => {
+      const next = reconcile(prev, tasks, held.current, now);
+      return sameRows(prev, next) ? prev : next;
+    });
   }, [open, tasks]);
 
   const onEnded = useCallback((ended: TaskEnded[]) => {
@@ -61,6 +64,11 @@ export function useBackgroundRows(
   return { rows: shown, allEnded };
 }
 
+/** The same rows, one for one: no state change, so a frame that changed nothing shown re-renders nothing. */
+function sameRows(a: BackgroundRow[], b: BackgroundRow[]): boolean {
+  return a.length === b.length && a.every((r, i) => r === b[i]);
+}
+
 /** The list after the set changed: rows keep their place; a row that left ends (its held entry, else
  *  Finished now); new tasks are appended oldest first. */
 function reconcile(
@@ -79,7 +87,9 @@ function reconcile(
     if (task) {
       // It came back: the entry from its last run is stale, and must not end this one.
       if (r.ended) held.delete(id);
-      out.push({ task, live: r.live });
+      // A frame hands over new task objects: an unchanged one keeps its row (and the row's memo).
+      if (!r.ended && JSON.stringify(task) === JSON.stringify(r.task)) out.push(r);
+      else out.push({ task, live: r.live });
     } else if (r.ended) out.push(r);
     else
       out.push({

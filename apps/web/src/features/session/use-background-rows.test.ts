@@ -125,3 +125,16 @@ test("a task that comes back drops its stale ended entry: leaving again is Finis
   rerender({ bg: bg(), open: true });
   expect(result.current.rows[0]?.ended).toEqual({ outcome: "completed", at: at(9000) });
 });
+
+test("a frame that changed nothing keeps the very same rows (and each row's identity)", () => {
+  const { result, rerender } = mount({ bg: bg(task("t1"), task("t2")), open: true });
+  const before = result.current.rows;
+  // New task objects, deep-equal: no state change.
+  rerender({ bg: bg(task("t1"), task("t2")), open: true });
+  expect(result.current.rows).toBe(before);
+  // One task changed: only its row is a new object.
+  rerender({ bg: bg(task("t1"), { ...task("t2"), description: "renamed" }), open: true });
+  expect(result.current.rows).not.toBe(before);
+  expect(result.current.rows[0]).toBe(before[0]);
+  expect(result.current.rows[1]?.task.description).toBe("renamed");
+});

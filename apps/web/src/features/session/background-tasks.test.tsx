@@ -1,17 +1,20 @@
 import type { AgentSummary, BackgroundTask } from "@open-factory/shared";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AgentHeader } from "@/features/agents/agent-header";
+import { applyStatusFrames } from "@/features/agents/status-frames";
 import { installInputModality } from "@/lib/input-modality";
+import { createQueryClient } from "@/lib/query-client";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { renderInRouter } from "@/test/render-in-router";
 import { agentSummary } from "@/test/session-fixtures";
 import { useAgentDetailsPanel } from "./agent-details";
 import { BackgroundTasksPanel, backgroundTitleId } from "./background-tasks";
+import { formatTime } from "./format";
 import { useStopCrons } from "./stop-crons";
 import type { BackgroundRow } from "./use-background-rows";
 
@@ -97,6 +100,8 @@ test("12 tasks: the title repeats the counts and the body is the scroll containe
     screen.getByRole("heading", { name: "Running in background · 12 tasks" }),
   ).toBeInTheDocument();
   const body = container.querySelector(".overscroll-contain");
+  // A 1px rule under the title and above the footer: borders only, no fade.
+  expect(body).toHaveClass("border-y");
   expect(body).toHaveClass("max-h-[min(24rem,60svh)]");
   expect(body).toHaveClass("overflow-y-auto");
   // A flex column would shrink the rows below their content and overlap them.
@@ -119,7 +124,7 @@ test("appended rows carry data-live, seeded rows don't", async () => {
   expect(rows[1]).toHaveAttribute("data-live");
 });
 
-// The header with its two triggers (spec §5.2): one popover, anchored to whichever opened it.
+// The header with its one trigger (spec §5.2): the badge, which carries the tasks line from 640px.
 let setAgent: (a: AgentSummary) => void = () => {};
 function Harness({ initial }: { initial: AgentSummary }) {
   const [agent, set] = useState(initial);
@@ -149,7 +154,10 @@ beforeEach(() => {
   off = installInputModality();
   fakeMatchMedia.install(false);
 });
-afterEach(() => off());
+afterEach(() => {
+  off();
+  vi.restoreAllMocks();
+});
 
 const waiting = (over: Partial<AgentSummary> = {}) =>
   agentSummary({
@@ -157,31 +165,80 @@ const waiting = (over: Partial<AgentSummary> = {}) =>
     background: { tasks: [shell("t1"), shell("t2")], crons: 0 },
     ...over,
   });
-const lineName = "Waiting on 2 shells: show details";
-// The badge and the line share one accessible name; the badge comes first in the DOM.
-const triggers = () => screen.findAllByRole("button", { name: lineName });
-const badgeTrigger = async () => (await triggers())[0] as HTMLElement;
-const lineTrigger = async () => (await triggers()).at(-1) as HTMLElement;
+// jsdom has no CSS, so every responsive span is in the name; the CSS-driven parts are asserted by class.
+const trigger = () => screen.findByRole("button", { name: /show details$/ });
 
-test("the header line opens the popover; focus moves in; Esc returns it", async () => {
+test("one trigger: its name comes from content (the badge word, the line, ': show details'), not an aria-label", async () => {
   renderInRouter(<Harness initial={waiting()} />);
-  const line = await lineTrigger();
-  expect(await triggers()).toHaveLength(2);
-  expect(line).toHaveAttribute("aria-haspopup", "dialog");
-  line.focus();
+  const button = await trigger();
+  expect(await screen.findAllByRole("button", { name: /show details/ })).toHaveLength(1);
+  expect(button).not.toHaveAttribute("aria-label");
+  expect(button).toHaveAttribute("aria-haspopup", "dialog");
+  expect(button).toHaveClass("hit-40");
+  expect(button).toHaveAttribute("title", expect.stringMatching(/^Waiting on 2 shells · since /));
+  // Visible text, then the since is left out of the name, then the sr-only tail.
+  const name = button.textContent ?? "";
+  expect(name.startsWith("Waiting")).toBe(true);
+  expect(name).toContain("Waiting on 2 shells");
+  expect(name.endsWith(": show details")).toBe(true);
+  const since = button.querySelector("[data-since]");
+  expect(since).toHaveAttribute("aria-hidden", "true");
+  expect(since).toHaveClass("@max-[48rem]:hidden");
+  // The line is real text toggled by the container query: full counts, then the mixed total.
+  expect(button.querySelector(".\\@max-\\[40rem\\]\\:hidden")?.textContent).toBe(
+    "Waiting on 2 shells",
+  );
+  // Below 640px the line is display:none and the sr-only counts stand in for it.
+  expect(button.querySelector(".sr-only.sm\\:hidden")?.textContent).toBe(", 2 shells");
+});
+
+test("the tasks line gives way in order: since, then the full counts for the total", async () => {
+  const tasks: BackgroundTask[] = [
+    { taskId: "a", kind: "agent", description: "a", startedAt },
+    { taskId: "s", kind: "shell", description: "s", startedAt },
+    { taskId: "m", kind: "monitor", description: "m", startedAt },
+  ];
+  renderInRouter(<Harness initial={waiting({ background: { tasks, crons: 0 } })} />);
+  const button = await trigger();
+  const full = button.querySelector(".\\@max-\\[40rem\\]\\:hidden");
+  const short = button.querySelector(".hidden.\\@max-\\[40rem\\]\\:inline");
+  expect(full?.textContent).toBe("Waiting on 1 subagent, 1 shell, 1 monitor");
+  expect(short?.textContent).toBe("Waiting on 3 tasks");
+  expect(button).toHaveAttribute(
+    "title",
+    expect.stringContaining("1 subagent, 1 shell, 1 monitor"),
+  );
+});
+
+test("the name never says 'in background' for Waiting, and keeps it for Working", async () => {
+  renderInRouter(<Harness initial={waiting({ restartPending: true })} />);
+  expect(
+    await screen.findByRole("button", { name: "Waiting, 2 shells: show details" }),
+  ).toBeInTheDocument();
+  act(() => setAgent(waiting({ status: "working", restartPending: true })));
+  expect(
+    await screen.findByRole("button", { name: "Working, 2 shells in background: show details" }),
+  ).toBeInTheDocument();
+});
+
+test("the trigger opens the popover; focus moves in; Esc returns it", async () => {
+  renderInRouter(<Harness initial={waiting()} />);
+  const button = await trigger();
+  button.focus();
   await userEvent.keyboard("{Enter}");
   const dialog = await screen.findByRole("dialog", { name: "What @dev is waiting on" });
   expect(dialog).toHaveAttribute("aria-labelledby", backgroundTitleId(agentSummary().ref));
+  expect(dialog).toHaveClass("w-[min(24rem,calc(100vw-2rem))]");
+  expect(button).toHaveAttribute("aria-expanded", "true");
   await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
   await userEvent.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(line).toHaveFocus();
+  expect(button).toHaveFocus();
 });
 
-test("the status badge opens the same popover when the restart fact outranks tasks", async () => {
+test("the same single trigger opens it when the restart fact replaces the line", async () => {
   renderInRouter(<Harness initial={waiting({ restartPending: true })} />);
-  const badge = await badgeTrigger();
-  expect(await triggers()).toHaveLength(1);
+  const badge = await trigger();
   await userEvent.click(badge);
   expect(
     await screen.findByRole("dialog", { name: "What @dev is waiting on" }),
@@ -192,50 +249,125 @@ test("the status badge opens the same popover when the restart fact outranks tas
   expect(badge).toHaveFocus();
 });
 
-test("below md the badge opens a drawer", async () => {
+test("below md the badge opens a drawer sized for a phone", async () => {
   fakeMatchMedia.install(true);
   renderInRouter(<Harness initial={waiting()} />);
-  await userEvent.click(await badgeTrigger());
+  await userEvent.click(await trigger());
   const dialog = await screen.findByRole("dialog", { name: "What @dev is waiting on" });
   expect(dialog).toHaveAttribute("data-slot", "drawer-content");
+  expect(dialog).toHaveClass("max-h-[85svh]", "pb-[max(1rem,env(safe-area-inset-bottom))]");
 });
 
-test("the popover stays open when the status turns idle while open, badge still mounted", async () => {
+test("the popover stays open when the status turns idle while open, trigger still mounted", async () => {
   renderInRouter(<Harness initial={waiting()} />);
-  await userEvent.click(await badgeTrigger());
+  await userEvent.click(await trigger());
   await screen.findByRole("dialog");
   act(() => setAgent(waiting({ status: "idle", background: { tasks: [], crons: 0 } })));
   const dialog = await screen.findByRole("dialog", { name: "Nothing in flight now" });
   expect(within(dialog).getAllByText(/Finished|Stopped|Failed/).length).toBeGreaterThan(0);
-  expect(screen.getByRole("button", { expanded: true })).toBeInTheDocument();
-});
-
-test("opened from the line, then the line stops being a trigger: the badge is the opener and closes in one click", async () => {
-  renderInRouter(<Harness initial={waiting()} />);
-  await userEvent.click(await lineTrigger());
-  await screen.findByRole("dialog");
-  act(() => setAgent(waiting({ status: "idle", background: { tasks: [], crons: 1 } })));
-  await screen.findByRole("dialog", { name: "Nothing in flight now" });
-  const badge = await waitFor(() => {
-    const b = screen.getByRole("button", { expanded: true });
-    expect(b).toHaveAttribute("aria-expanded", "true");
-    return b;
-  });
-  await userEvent.click(badge);
+  const open = screen.getByRole("button", { expanded: true });
+  expect(open).toHaveAccessibleName("Idle: show details");
+  await userEvent.click(open);
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
 test("a terminated agent closes it and focus goes to the header", async () => {
   renderInRouter(<Harness initial={waiting()} />);
-  await userEvent.click(await badgeTrigger());
+  await userEvent.click(await trigger());
   await screen.findByRole("dialog");
   act(() => setAgent(waiting({ status: "terminated", terminatedAt: new Date().toISOString() })));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   await waitFor(() => expect(screen.getByRole("button", { name: "Agent details" })).toHaveFocus());
 });
 
+test("focus return skips a hidden trigger and lands on the header's details toggle", async () => {
+  renderInRouter(<Harness initial={waiting()} />);
+  const button = await trigger();
+  await userEvent.click(button);
+  await screen.findByRole("dialog");
+  // jsdom has no checkVisibility: the trigger reads as display:none, everything else as shown.
+  Object.defineProperty(HTMLElement.prototype, "checkVisibility", {
+    configurable: true,
+    value(this: HTMLElement) {
+      return this !== button;
+    },
+  });
+  try {
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Agent details" })).toHaveFocus(),
+    );
+  } finally {
+    Reflect.deleteProperty(HTMLElement.prototype, "checkVisibility");
+  }
+});
+
 test("with no tasks the badge isn't a button", async () => {
   renderInRouter(<Harness initial={agentSummary({ status: "idle" })} />);
   await screen.findByRole("banner");
   expect(screen.queryByRole("button", { name: /show details/ })).toBeNull();
+});
+
+test("the next agent starts closed: no carried-over rows, no held entries", async () => {
+  renderInRouter(<Harness initial={waiting()} />);
+  await userEvent.click(await trigger());
+  await screen.findByRole("dialog");
+  // A task ends for agent A while it is open (held), then the route switches to agent B.
+  const other = agentSummary({
+    ref: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    handle: "other",
+    status: "waiting",
+    background: { tasks: [shell("t1"), shell("t2")], crons: 0 },
+  });
+  act(() => setAgent(other));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  // B's trigger is closed; opening it seeds fresh rows (nothing Finished, nothing held).
+  const button = await trigger();
+  expect(button).toHaveAttribute("aria-expanded", "false");
+  await userEvent.click(button);
+  const dialog = await screen.findByRole("dialog", { name: "What @other is waiting on" });
+  expect(within(dialog).queryByText(/Finished|Stopped|Failed/)).toBeNull();
+  expect(within(dialog).getAllByText(/^t\d$/)).toHaveLength(2);
+});
+
+test("a frame that ends a task while the popover is open reads Failed 14:07", async () => {
+  const agent = waiting();
+  renderInRouter(<Harness initial={agent} />);
+  await userEvent.click(await trigger());
+  await screen.findByRole("dialog");
+  const at = "2026-11-30T14:07:00.000Z";
+  act(() => {
+    applyStatusFrames(createQueryClient(), [
+      {
+        type: "agent_status",
+        agent: agent.ref,
+        status: "waiting",
+        turnOpen: false,
+        restartPending: false,
+        restartWaitingOn: 0,
+        restartChanges: [],
+        ended: [{ taskId: "t1", outcome: "failed", at }],
+      },
+    ]);
+  });
+  // The task leaves the set in the same breath: its row reads Failed with the frame's time.
+  act(() => setAgent(waiting({ background: { tasks: [shell("t2")], crons: 0 } })));
+  const dialog = await screen.findByRole("dialog");
+  expect(await within(dialog).findByText(`Failed ${formatTime(at)}`)).toBeInTheDocument();
+});
+
+test("View in session closes the popover", async () => {
+  const withSeq = waiting({
+    background: { tasks: [{ ...shell("t1"), command: "make", eventSeq: 4 }], crons: 0 },
+  });
+  renderInRouter(<Harness initial={withSeq} />);
+  await userEvent.click(await trigger());
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.pointerDown(within(dialog).getByRole("button", { name: "Task actions" }), {
+    button: 0,
+    pointerType: "mouse",
+  });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "View in session" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });

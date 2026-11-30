@@ -1,7 +1,7 @@
-import type { AgentSummary } from "@open-factory/shared";
+import { type AgentSummary, backgroundCounts } from "@open-factory/shared";
 import { Link } from "@tanstack/react-router";
 import { PanelRight, SlidersHorizontal } from "lucide-react";
-import { memo, type ReactNode, useRef, useState } from "react";
+import { memo, type ReactNode, useCallback, useRef, useState } from "react";
 import { AgentAvatar } from "@/components/agent-avatar";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -16,12 +16,14 @@ import {
 } from "@/features/session/agent-details";
 import { BackgroundTasks } from "@/features/session/background-tasks";
 import {
-  backgroundTriggerName,
+  backgroundHead,
+  backgroundSrCounts,
   canPin,
   LiveLine,
   liveFact,
   PinButton,
   type PinOutcome,
+  TasksLineText,
 } from "@/features/session/live-line";
 import { RecoveryActions } from "@/features/session/recovery-actions";
 import { RestartNowButton } from "@/features/session/restart-now-button";
@@ -59,23 +61,30 @@ export const AgentHeader = memo(function AgentHeader({
 }) {
   const archived = agent.archivedAt !== null;
   const fact = liveFact(agent, { now: new Date() });
-  // One popover, two triggers (the line and the badge): `opener` is the one that opened it, its anchor.
-  const [open, setOpen] = useState(false);
-  const [opener, setOpener] = useState<"line" | "badge">("badge");
-  const lineRef = useRef<HTMLButtonElement>(null);
-  const badgeRef = useRef<HTMLButtonElement>(null);
+  // One popover, one trigger (the badge, which carries the tasks line from 640px). It is open for one
+  // agent: the header isn't remounted when the route's agent changes, and the next agent starts closed.
+  const [openFor, setOpenFor] = useState<string | null>(null);
+  const open = openFor === agent.ref;
+  const setOpen = useCallback((o: boolean) => setOpenFor(o ? agent.ref : null), [agent.ref]);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
   const terminated = isTerminated(agent);
-  // A terminated agent's triggers are gone: it closes (focus goes to the header's details toggle).
+  // A terminated agent's trigger is gone: it closes (focus goes to the header's details toggle).
   if (open && terminated) setOpen(false);
-  const lineIsTrigger = fact?.kind === "tasks";
-  const badgeIsTrigger = !terminated && (agent.background.tasks.length > 0 || open);
-  // The line stops being a trigger when the fact changes: the badge is then the opener, whatever was stored.
-  const effectiveOpener = opener === "line" && lineIsTrigger ? "line" : "badge";
-  const toggleFrom = (from: "line" | "badge") => () => {
-    setOpener(from);
-    setOpen(!open || effectiveOpener !== from);
-  };
-  const badges = (
+  const triggered = !terminated && (agent.background.tasks.length > 0 || open);
+  const tasks = agent.background.tasks;
+  const triggerTitle =
+    tasks.length === 0
+      ? undefined
+      : fact?.kind === "tasks"
+        ? fact.text
+        : backgroundHead(agent.status, backgroundCounts(tasks));
+  // Both sizes only when they differ (rate-limited carries its reset time in the long one).
+  const sameLabel =
+    statusLabel(agent.status, "long", agent) === statusLabel(agent.status, "short", agent);
+  const badges = sameLabel ? (
+    <StatusBadge status={agent.status} size="short" />
+  ) : (
     <>
       <span className="max-md:hidden">
         <StatusBadge
@@ -108,40 +117,33 @@ export const AgentHeader = memo(function AgentHeader({
         </span>
       }
       heading={<AgentName agent={agent} />}
-      titleClassName="max-w-[45%]"
+      titleClassName="max-w-[45%] min-w-[8ch]"
+      headerRef={headerRef}
       documentTitle={`${statusLabel(agent.status, "short")} · ${agent.displayName} · ${VIEW_TITLE[view]}`}
       meta={
         <>
-          {badgeIsTrigger ? (
+          {triggered ? (
             <StatusBadgeTrigger
-              ref={badgeRef}
-              name={backgroundTriggerName(agent)}
-              open={open && effectiveOpener === "badge"}
-              onToggle={toggleFrom("badge")}
+              ref={triggerRef}
+              open={open}
+              onToggle={() => setOpen(!open)}
+              title={triggerTitle}
+              counts={backgroundSrCounts(agent)}
+              line={fact?.kind === "tasks" ? <TasksLineText fact={fact} /> : undefined}
             >
               {badges}
             </StatusBadgeTrigger>
           ) : (
             <span className="shrink-0">{badges}</span>
           )}
-          <LiveLine
-            fact={fact}
-            sessionOf={view === "chat" ? agent.ref : undefined}
-            trigger={
-              lineIsTrigger
-                ? {
-                    ref: lineRef,
-                    open: open && effectiveOpener === "line",
-                    onToggle: toggleFrom("line"),
-                  }
-                : undefined
-            }
-          />
+          <LiveLine fact={fact} sessionOf={view === "chat" ? agent.ref : undefined} />
           <BackgroundTasks
+            key={agent.ref}
             agent={agent}
             open={open}
             onOpenChange={setOpen}
-            opener={effectiveOpener === "line" ? lineRef : badgeRef}
+            trigger={triggerRef}
+            anchor={headerRef}
             fallbackFocusId={AGENT_DETAILS_TOGGLE_ID}
           />
           {/* A sibling of the status line, never inside its role="status". */}

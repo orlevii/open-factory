@@ -261,3 +261,97 @@ test("a long command shows Show all, which reveals it", async () => {
   expect(screen.queryByRole("button", { name: "Show all" })).toBeNull();
   heights.mockRestore();
 });
+
+test("an ended monitor hides Ends by and Runs until stopped", async () => {
+  const at = "2026-11-21T14:07:00.000Z";
+  for (const t of [
+    task({
+      kind: "monitor",
+      description: "w",
+      command: "tail -f x",
+      endsBy: "2026-11-21T10:32:00.000Z",
+    }),
+    task({ kind: "monitor", description: "w", command: "tail -f x", persistent: true }),
+  ]) {
+    const { unmount } = await renderRow(
+      <BackgroundTaskRow task={t} agentRef="a1" ended={{ outcome: "stopped", at }} />,
+    );
+    expect(screen.queryByText(/^Ends by/)).toBeNull();
+    expect(screen.queryByText("Runs until stopped")).toBeNull();
+    expect(screen.getByText(`Stopped ${formatTime(at)}`)).toBeInTheDocument();
+    unmount();
+  }
+});
+
+test("the subagent type is untrusted: bidi and control characters show as tokens, isolated", async () => {
+  await renderRow(
+    <BackgroundTaskRow
+      task={task({ kind: "agent", description: "d", subagentType: "Ex‮plore\u0007" })}
+      agentRef="a1"
+    />,
+  );
+  const shown = screen.getByText("Ex⟨U+202E⟩plore⟨U+0007⟩");
+  expect(shown).toHaveClass("[unicode-bidi:isolate]");
+});
+
+test("the last tool is untrusted: bidi and control characters show as tokens, in an isolated LTR span", async () => {
+  const { container } = await renderRow(
+    <BackgroundTaskRow
+      task={task({
+        kind: "agent",
+        description: "d",
+        progress: { toolUses: 1, tokens: 10, lastTool: "Bash‮\u0007" },
+      })}
+      agentRef="a1"
+    />,
+  );
+  const code = container.querySelector("[data-subagent-live] .font-mono");
+  expect(code).toHaveTextContent("Bash⟨U+202E⟩⟨U+0007⟩");
+  expect(code).toHaveAttribute("dir", "ltr");
+  expect(code).toHaveClass("[unicode-bidi:isolate]");
+});
+
+test("View in session calls onNavigate; Copy command does not", async () => {
+  const onNavigate = vi.fn();
+  await renderRow(
+    <BackgroundTaskRow
+      task={task({ kind: "shell", description: "b", command: "make", eventSeq: 7 })}
+      agentRef="a1"
+      onNavigate={onNavigate}
+    />,
+  );
+  const menu = await openMenu();
+  fireEvent.click(within(menu).getByRole("menuitem", { name: "Copy command" }));
+  expect(onNavigate).not.toHaveBeenCalled();
+  const menu2 = await openMenu();
+  fireEvent.click(within(menu2).getByRole("menuitem", { name: "View in session" }));
+  expect(onNavigate).toHaveBeenCalledTimes(1);
+});
+
+test("the ⋯ and a failed glyph: touch hit area on the trigger, glyph hidden from the name", async () => {
+  const at = "2026-11-21T14:07:00.000Z";
+  const { container } = await renderRow(
+    <BackgroundTaskRow
+      task={task({ kind: "shell", description: "b", command: "make" })}
+      agentRef="a1"
+      ended={{ outcome: "failed", at }}
+    />,
+  );
+  expect(screen.getByRole("button", { name: "Task actions" })).toHaveClass("hit-40");
+  expect(container.querySelector("svg.text-destructive")).toHaveAttribute("aria-hidden", "true");
+});
+
+test("a long URL gets break opportunities after / . ? - without changing its text; (query hidden) is Geist", async () => {
+  const url = "wss://feeds.example.com/live-prices";
+  const { container } = await renderRow(
+    <BackgroundTaskRow
+      task={task({ kind: "monitor", description: "p", command: url, commandRedacted: true })}
+      agentRef="a1"
+    />,
+  );
+  const box = container.querySelector<HTMLElement>("span.font-mono");
+  expect(box?.querySelectorAll("wbr")).toHaveLength(6);
+  expect(box?.textContent).toBe(`${url} (query hidden)`);
+  const hidden = screen.getByText("(query hidden)");
+  expect(hidden).toHaveClass("font-sans");
+});

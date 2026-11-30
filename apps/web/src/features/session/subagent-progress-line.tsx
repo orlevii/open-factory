@@ -1,5 +1,6 @@
 import type { SubagentProgress } from "@open-factory/shared";
 import { memo } from "react";
+import { visibleControls } from "@/components/untrusted-text";
 import { formatTarget } from "./activity";
 import { toolPhrase } from "./activity-line";
 import { formatTokens } from "./format";
@@ -25,7 +26,9 @@ export const SubagentProgressLine = memo(function SubagentProgressLine({
       ? undefined
       : toolPhrase(name, tool ? formatTarget(tool.call.name, tool.call.input) : undefined);
   const text = useSampled(
-    phrase ? `${counters}\u0000${phrase.verb ?? ""}\u0000${phrase.code}` : counters,
+    phrase
+      ? `${counters}\u0000${phrase.verb ?? ""}\u0000${visibleControls(phrase.code)}`
+      : counters,
   );
   const [count, verb, code] = text.split("\u0000");
   return (
@@ -39,7 +42,9 @@ export const SubagentProgressLine = memo(function SubagentProgressLine({
         <span className="min-w-0 truncate whitespace-pre">
           {" · "}
           {verb ? `${verb} ` : ""}
-          <span className="font-mono">{code}</span>
+          <span dir="ltr" className="font-mono [unicode-bidi:isolate]">
+            {code}
+          </span>
         </span>
       )}
     </p>

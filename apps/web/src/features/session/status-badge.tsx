@@ -93,20 +93,30 @@ export function StatusBadge({
   );
 }
 
-/** The badge as the background tasks trigger (spec §5.2): a button around the badge (`children`, which
- *  may hold both sizes), with a focus ring, a hover fill and the 40px touch hit area. Shown only while
- *  there are tasks or its popover is open; otherwise the header renders the plain, non-interactive badge. */
+/** The background tasks trigger (spec §5.2): ONE button, one tab stop and one hit area. It holds the badge
+ *  and, when the header line shows the tasks fact (from 640px), that line too. It has no aria-label: the
+ *  name comes from its content (the badge word, then the line's text; below 640px the line is display:none
+ *  and the sr-only `counts` take its place) followed by an sr-only ": show details". The full counts are
+ *  also its `title`. A focus ring, a hover fill and the 40px touch hit area. Shown only while there are
+ *  tasks or its popover is open; otherwise the header renders the plain, non-interactive badge. */
 export function StatusBadgeTrigger({
-  name,
   open,
   onToggle,
   ref,
+  title,
+  counts,
+  line,
   children,
 }: {
-  name: string;
   open: boolean;
   onToggle(): void;
   ref?: Ref<HTMLButtonElement>;
+  title?: string | undefined;
+  /** The sr-only ", 2 shells, 1 monitor" after the badge word; "" for none. Hidden from 640px when `line` shows. */
+  counts: string;
+  /** The tasks line (`TasksLineText`), when the header shows the tasks fact. */
+  line?: ReactNode;
+  /** The badge, which may hold both sizes. */
   children: ReactNode;
 }) {
   return (
@@ -116,11 +126,14 @@ export function StatusBadgeTrigger({
       data-background-trigger
       aria-haspopup="dialog"
       aria-expanded={open}
-      aria-label={name}
+      title={title}
       onClick={onToggle}
-      className="hit-40 relative -mx-1 shrink-0 rounded-md px-1 outline-none hover:bg-muted aria-expanded:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+      className="group/trigger hit-40 relative -mx-1 inline-flex min-w-0 shrink-4 items-center gap-2 rounded-md px-1 outline-none hover:bg-muted aria-expanded:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
     >
       {children}
+      {counts !== "" && <span className={line ? "sr-only sm:hidden" : "sr-only"}>{counts}</span>}
+      {line}
+      <span className="sr-only">: show details</span>
     </button>
   );
 }

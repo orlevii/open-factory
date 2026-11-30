@@ -63,13 +63,6 @@ export const reportsToSchema = z.object({
 });
 export type ReportsTo = z.infer<typeof reportsToSchema>;
 
-/** I9 §4.6: a resolved run setting and where it comes from: the agent's agent.yaml, the factory default, or neither (Claude Code's default). */
-export const resolvedValueSchema = z.object({
-  value: z.string().nullable(),
-  source: z.enum(["agent", "factory"]).nullable(),
-});
-export type ResolvedValue = z.infer<typeof resolvedValueSchema>;
-
 /** The ref of an agent or a person (a typed or copied one is normalised). Whether it exists is the service's to judge. */
 export const managerRefSchema = z
   .string()
@@ -90,8 +83,10 @@ export const agentSummarySchema = z.object({
   lastError: z.string().optional(),
   kind: z.enum(["persistent", "ephemeral"]),
   reportsTo: reportsToSchema,
-  model: resolvedValueSchema,
-  effort: resolvedValueSchema,
+  /** The agent's own model (agent.yaml); null = Claude Code's default. */
+  model: z.string().nullable(),
+  /** The agent's own effort (agent.yaml); null = Claude Code's default. */
+  effort: z.string().nullable(),
   reports: z.number().int().nonnegative().default(0),
   /** S8: open and in-progress tasks assigned to it (the session strip's link). */
   openTasks: z.number().int().nonnegative().default(0),
@@ -334,10 +329,7 @@ export const agentConfigResponseSchema = z.object({
         credential: z.string(),
         runtime: z.enum(["docker", "local"]),
       }),
-      sources: z.record(
-        z.enum(["model", "effort", "image", "warmWindowMinutes", "credential"]),
-        z.enum(["agent", "factory"]),
-      ),
+      sources: z.object({ warmWindowMinutes: z.enum(["agent", "factory"]) }),
     })
     .nullable(),
   status: z.enum(["restarting", "next_start"]).nullable(),

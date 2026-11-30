@@ -1,7 +1,7 @@
 import type { BackgroundTask, TaskEnded } from "@open-factory/shared";
 import { Link } from "@tanstack/react-router";
 import { Activity, Bot, CircleAlert, CircleDashed, Ellipsis, SquareTerminal } from "lucide-react";
-import { useCopy } from "@/components/copy-feedback";
+import { CopyFailed, useCopy } from "@/components/copy-feedback";
 import {
   AdaptiveMenu,
   AdaptiveMenuContent,
@@ -54,7 +54,7 @@ export function BackgroundTaskRow({
   ended?: { outcome: TaskEnded["outcome"]; at: string };
 }) {
   const Icon = ICON[task.kind];
-  const { copy } = useCopy();
+  const { state, copy } = useCopy();
   const command = task.command;
   // A shell or monitor copies its stored text (for a ws monitor, the redacted URL), never a re-read of it.
   const copyable = command !== undefined && (task.kind === "shell" || task.kind === "monitor");
@@ -111,37 +111,42 @@ export function BackgroundTaskRow({
         )}
       </div>
       {(copyable || linked) && (
-        <AdaptiveMenu title="Task actions">
-          <AdaptiveMenuTrigger asChild>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              aria-label="Task actions"
-              className="hidden size-8 shrink-0 group-focus-within:inline-flex group-hover:inline-flex pointer-coarse:inline-flex"
-            >
-              <Ellipsis aria-hidden="true" className="size-3.5" />
-            </Button>
-          </AdaptiveMenuTrigger>
-          <AdaptiveMenuContent align="end">
-            {copyable && (
-              <AdaptiveMenuItem onSelect={() => void copy(command, false)}>
-                Copy command
-              </AdaptiveMenuItem>
-            )}
-            {linked && (
-              <AdaptiveMenuItem asChild>
-                <Link
-                  to="/agents/$ref/session"
-                  params={{ ref: agentRef }}
-                  search={{ event: task.eventSeq }}
-                >
-                  View in session
-                </Link>
-              </AdaptiveMenuItem>
-            )}
-          </AdaptiveMenuContent>
-        </AdaptiveMenu>
+        <>
+          {state === "failed" && <CopyFailed className="shrink-0 self-start" />}
+          <AdaptiveMenu title="Task actions">
+            <AdaptiveMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                aria-label="Task actions"
+                // Always in the tab order: fading in on hover or focus keeps it reachable by keyboard, and
+                // on touch it is always shown.
+                className="inline-flex size-8 shrink-0 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+              >
+                <Ellipsis aria-hidden="true" className="size-3.5" />
+              </Button>
+            </AdaptiveMenuTrigger>
+            <AdaptiveMenuContent align="end">
+              {copyable && (
+                <AdaptiveMenuItem onSelect={() => void copy(command, false)}>
+                  Copy command
+                </AdaptiveMenuItem>
+              )}
+              {linked && (
+                <AdaptiveMenuItem asChild>
+                  <Link
+                    to="/agents/$ref/session"
+                    params={{ ref: agentRef }}
+                    search={{ event: task.eventSeq }}
+                  >
+                    View in session
+                  </Link>
+                </AdaptiveMenuItem>
+              )}
+            </AdaptiveMenuContent>
+          </AdaptiveMenu>
+        </>
       )}
     </div>
   );

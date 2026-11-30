@@ -1,5 +1,6 @@
 import type { BackgroundTask } from "@open-factory/shared";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { renderInRouter } from "@/test/render-in-router";
@@ -132,10 +133,44 @@ test("control and bidi characters show as visible tokens, and Copy command copie
       agentRef="a1"
     />,
   );
-  expect(screen.getByText("ls ⟨U+202E⟩evil⟨U+0007⟩")).toBeInTheDocument();
+  const shown = screen.getByText("ls ⟨U+202E⟩evil⟨U+0007⟩");
+  expect(shown).toHaveClass("[unicode-bidi:isolate]");
+  expect(shown).toHaveAttribute("dir", "ltr");
   const menu = await openMenu();
   fireEvent.click(within(menu).getByRole("menuitem", { name: "Copy command" }));
   expect(writeText).toHaveBeenCalledWith(command);
+});
+
+test("a failed Copy command says Couldn't copy beside the row", async () => {
+  writeText.mockImplementationOnce(() => Promise.reject(new Error("denied")));
+  await renderRow(
+    <BackgroundTaskRow
+      task={task({ kind: "shell", description: "list files", command: "ls" })}
+      agentRef="a1"
+    />,
+  );
+  const menu = await openMenu();
+  fireEvent.click(within(menu).getByRole("menuitem", { name: "Copy command" }));
+  expect(await screen.findByText("Couldn't copy")).toBeInTheDocument();
+});
+
+test("the ⋯ trigger is never hidden (display:none), and Tab reaches it", async () => {
+  const user = userEvent.setup();
+  await renderRow(
+    <BackgroundTaskRow
+      task={task({ kind: "shell", description: "list files", command: "ls" })}
+      agentRef="a1"
+    />,
+  );
+  const trigger = screen.getByRole("button", { name: "Task actions" });
+  expect(trigger).not.toHaveClass("hidden");
+  expect(trigger).toHaveClass(
+    "opacity-0",
+    "focus-visible:opacity-100",
+    "pointer-coarse:opacity-100",
+  );
+  await user.tab();
+  expect(trigger).toHaveFocus();
 });
 
 test("View in session links to ?event=<seq>", async () => {
@@ -177,6 +212,34 @@ test("an ended failed row reads Failed 14:07 with an alert glyph, dimmed", async
   const row = container.querySelector<HTMLElement>("[data-ended='failed']");
   expect(row).toHaveClass("text-muted-foreground");
   expect(row?.querySelector("svg.text-destructive")).not.toBeNull();
+});
+
+test("an ended completed row reads Finished 14:07, with no alert glyph", async () => {
+  const at = "2026-11-21T14:07:00.000Z";
+  const { container } = await renderRow(
+    <BackgroundTaskRow
+      task={task({ kind: "shell", description: "build", command: "make" })}
+      agentRef="a1"
+      ended={{ outcome: "completed", at }}
+    />,
+  );
+  expect(screen.getByText(`Finished ${formatTime(at)}`)).toBeInTheDocument();
+  expect(container.querySelector("[data-ended='completed']")).toHaveClass("text-muted-foreground");
+  expect(container.querySelector("svg.text-destructive")).toBeNull();
+});
+
+test("an ended stopped row reads Stopped 14:07, with no alert glyph", async () => {
+  const at = "2026-11-21T14:07:00.000Z";
+  const { container } = await renderRow(
+    <BackgroundTaskRow
+      task={task({ kind: "shell", description: "build", command: "make" })}
+      agentRef="a1"
+      ended={{ outcome: "stopped", at }}
+    />,
+  );
+  expect(screen.getByText(`Stopped ${formatTime(at)}`)).toBeInTheDocument();
+  expect(container.querySelector("[data-ended='stopped']")).toHaveClass("text-muted-foreground");
+  expect(container.querySelector("svg.text-destructive")).toBeNull();
 });
 
 test("a long command shows Show all, which reveals it", async () => {

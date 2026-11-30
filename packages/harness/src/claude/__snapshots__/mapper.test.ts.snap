@@ -18,7 +18,7 @@ exports[`persisted events stay the same > background-sigterm 1`] = `"24 0dc6e508
 
 exports[`persisted events stay the same > background-stdin-closed-drains 1`] = `"16 71349191d2efef03bc585924d65d396b08974e04c0e9c61e50ec86fd46e21bdd"`;
 
-exports[`persisted events stay the same > background-subagent-stdin-closed 1`] = `"31 99f376a3731efafe0796f756980bd6d4bfeaed98ad979cb91cdce03a47bcc1f7"`;
+exports[`persisted events stay the same > background-subagent-stdin-closed 1`] = `"31 a45e799dbbfbdf76a15e3e2e1d784256af25a278b7b6bdd14e29c43cbf108844"`;
 
 exports[`persisted events stay the same > claude-md-excludes-ancestors 1`] = `"8 c35676630a17b5d8dfbcbb3e013339a46d3ea36a81fb38f6488ece6120fef39c"`;
 
@@ -82,7 +82,7 @@ exports[`persisted events stay the same > u3/control-initialize-commands 1`] = `
 
 exports[`persisted events stay the same > u3/partial-interrupt-mid-text 1`] = `"10 8be8ec2237448a450361ce23806f85c7401befefa46692ecdee807219952168a"`;
 
-exports[`persisted events stay the same > u3/partial-subagent 1`] = `"17 9455666c308d4d644fc4b4e5674e85d3e5b5f926fe86c20861c50f70ef67a101"`;
+exports[`persisted events stay the same > u3/partial-subagent 1`] = `"17 f00c10e890c8549441295b8f792d95c8c19ca11d30d6817e5d8913aa895cd7a7"`;
 
 exports[`persisted events stay the same > u3/partial-text-and-write 1`] = `"10 267278cd17bf3bd7a94032774e00bcf7a1a7c12dad67be6badb97a5120e03787"`;
 

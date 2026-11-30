@@ -222,6 +222,50 @@ test("background-bash-start-finish: background task lifecycle and a self-started
   ]);
 });
 
+test("a backgrounded subagent keeps its subagent type on the started event", () => {
+  const s = createMapperState({ resumed: false });
+  const out = mapEvents(
+    {
+      type: "system",
+      subtype: "task_started",
+      task_id: "a1",
+      task_type: "local_agent",
+      is_backgrounded: true,
+      subagent_type: "Explore",
+      description: "Survey the repo",
+    },
+    s,
+  );
+  expect(ofType(out, "background_task_started")).toEqual([
+    {
+      type: "background_task_started",
+      taskId: "a1",
+      taskType: "local_agent",
+      description: "Survey the repo",
+      subagentType: "Explore",
+    },
+  ]);
+});
+
+test("background_tasks keeps awaited only when the source has it", () => {
+  const s = createMapperState({ resumed: false });
+  const out = mapEvents(
+    {
+      type: "system",
+      subtype: "background_tasks_changed",
+      tasks: [
+        { task_id: "a1", task_type: "local_agent", awaited: true },
+        { task_id: "a2", task_type: "local_agent" },
+      ],
+    },
+    s,
+  );
+  const [bt] = ofType(out, "background_tasks");
+  expect(bt?.tasks[0]).toEqual({ taskId: "a1", taskType: "local_agent", awaited: true });
+  expect(bt?.tasks[1]).toEqual({ taskId: "a2", taskType: "local_agent" });
+  expect(bt?.tasks[1]).not.toHaveProperty("awaited");
+});
+
 test.each(["midturn-messages-absorbed", "user-message-priority-now"])(
   "%s: a long foreground Bash is not a background task",
   (name) => {

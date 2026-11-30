@@ -203,6 +203,7 @@ function system(e: Json, s: MapperState): HarnessEvent[] {
           ...(e.tool_use_id ? { toolUseId: String(e.tool_use_id) } : {}),
           taskType: String(e.task_type ?? "unknown"),
           ...(e.description ? { description: String(e.description) } : {}),
+          ...(typeof e.subagent_type === "string" ? { subagentType: e.subagent_type } : {}),
         },
       ];
     case "task_notification": {
@@ -255,6 +256,7 @@ function system(e: Json, s: MapperState): HarnessEvent[] {
             taskType: String(t.task_type ?? "unknown"),
             ...(t.description ? { description: String(t.description) } : {}),
             ...(typeof t.ambient === "boolean" ? { ambient: t.ambient } : {}),
+            ...(typeof t.awaited === "boolean" ? { awaited: t.awaited } : {}),
           })),
         },
       ];

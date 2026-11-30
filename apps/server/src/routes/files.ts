@@ -5,6 +5,8 @@ import { requireUser } from "../auth/require-user.ts";
 import { ApiError } from "../errors.js";
 import { parseWalkedPath } from "../files/walked-path.ts";
 import { WorkspaceFiles } from "../files/workspace-files.ts";
+import { servedFileHeaders } from "../http/served-file.ts";
+import { FILE_MIME } from "../uploads/sniff.ts";
 import { NO_AGENT_AT_REF, refParams } from "./ref-params.ts";
 
 /**
@@ -49,6 +51,35 @@ export const filesRoutes: FastifyPluginAsyncZod = async (app) => {
     async (req) => {
       const ref = await agentRef(req.params.ref);
       return files.open(ref, parseWalkedPath(req.query.path));
+    },
+  );
+
+  /** Images inline at their sniffed type; everything else (and any download=1) as an octet-stream attachment. */
+  app.get(
+    "/api/agents/:ref/files/raw",
+    {
+      schema: {
+        params: refParams,
+        querystring: z.object({
+          path: z.string().default(""),
+          download: z.string().optional(),
+        }),
+      },
+    },
+    async (req, reply) => {
+      const ref = await agentRef(req.params.ref);
+      const file = await files.raw(ref, parseWalkedPath(req.query.path));
+      const image = req.query.download === "1" ? undefined : file.image;
+      // The ASCII fallback keeps only printable ASCII; the original name travels in filename*.
+      const asciiName = file.name.replace(/[^\x20-\x7e]|["\\]/g, "_");
+      return servedFileHeaders(reply, {
+        mime: image ?? FILE_MIME,
+        type: image ? "inline" : "attachment",
+        asciiName,
+        originalName: file.name,
+      })
+        .header("content-length", file.size)
+        .send(file.stream);
     },
   );
 };

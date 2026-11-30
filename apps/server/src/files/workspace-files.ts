@@ -1,5 +1,12 @@
-import { constants } from "node:fs";
-import { lstat, open as openFile, readdir, readlink, stat } from "node:fs/promises";
+import { constants, type ReadStream } from "node:fs";
+import {
+  type FileHandle,
+  lstat,
+  open as openFile,
+  readdir,
+  readlink,
+  stat,
+} from "node:fs/promises";
 import path from "node:path";
 import {
   type FileEntry,
@@ -9,7 +16,7 @@ import {
 } from "@open-factory/shared";
 import { ApiError } from "../errors.js";
 import { fileHash } from "../profiles/profile-index.ts";
-import { sniffType } from "../uploads/sniff.ts";
+import { type ImageMime, sniffType } from "../uploads/sniff.ts";
 import { agentWorkdir } from "../workspace/paths.ts";
 import { fsError } from "./fs-error.ts";
 import { resolveWalked } from "./walked-path.ts";
@@ -26,17 +33,30 @@ async function readHead(file: string, bytes: number): Promise<Buffer | undefined
   const fh = await openFile(file, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
     if (!(await fh.stat()).isFile()) return undefined;
-    const buf = Buffer.alloc(bytes);
-    let filled = 0;
-    while (filled < bytes) {
-      const { bytesRead } = await fh.read(buf, filled, bytes - filled, filled);
-      if (bytesRead === 0) break;
-      filled += bytesRead;
-    }
-    return buf.subarray(0, filled);
+    return await readHeadOf(fh, bytes);
   } finally {
     await fh.close();
   }
+}
+
+/** The first `bytes` of an open file, read by position so the file's own offset stays at 0. */
+async function readHeadOf(fh: FileHandle, bytes: number): Promise<Buffer> {
+  const buf = Buffer.alloc(bytes);
+  let filled = 0;
+  while (filled < bytes) {
+    const { bytesRead } = await fh.read(buf, filled, bytes - filled, filled);
+    if (bytesRead === 0) break;
+    filled += bytesRead;
+  }
+  return buf.subarray(0, filled);
+}
+
+/** A file ready to stream: the open handle's stream, its size, its own name, and its image type when it is one. */
+export interface RawFile {
+  stream: ReadStream;
+  size: number;
+  name: string;
+  image?: ImageMime;
 }
 
 /**
@@ -153,6 +173,38 @@ export class WorkspaceFiles {
           view: { kind: "text", content: head.toString("utf8"), hash: fileHash(head) },
         };
       return { ...base, view: download };
+    } catch (e) {
+      throw fsError(e);
+    }
+  }
+
+  /**
+   * A file for download or inline preview. Checked by stat, then again by fstat on an O_NONBLOCK handle, so a FIFO or
+   * device that appears between the two is refused rather than blocking the stream. The handle moves into the stream.
+   */
+  async raw(ref: string, segments: string[]): Promise<RawFile> {
+    const file = resolveWalked(await this.root(ref), segments);
+    const notFile = () => new ApiError(422, "not_a_file", "That's a folder, not a file.");
+    const notRegular = () =>
+      new ApiError(422, "not_a_regular_file", "Only regular files can be downloaded.");
+    try {
+      const info = await stat(file);
+      if (info.isDirectory()) throw notFile();
+      if (!info.isFile()) throw notRegular();
+      const fh = await openFile(file, constants.O_RDONLY | constants.O_NONBLOCK);
+      let handedOff = false;
+      try {
+        const st = await fh.stat();
+        if (st.isDirectory()) throw notFile();
+        if (!st.isFile()) throw notRegular();
+        const sniffed = sniffType(await readHeadOf(fh, Math.min(st.size, MAX_TEXT_BYTES)));
+        const image = "kind" in sniffed && sniffed.kind === "image" ? sniffed.mime : undefined;
+        const stream = fh.createReadStream({ start: 0 });
+        handedOff = true;
+        return { stream, size: st.size, name: segments.at(-1) ?? "", ...(image ? { image } : {}) };
+      } finally {
+        if (!handedOff) await fh.close();
+      }
     } catch (e) {
       throw fsError(e);
     }

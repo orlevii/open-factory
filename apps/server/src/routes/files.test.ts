@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readlinkSync, rmSync, symlinkSync } from "node:fs";
+import { readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { schema } from "@open-factory/db";
 import { type FolderListing, MAX_TEXT_BYTES, type OpenFile } from "@open-factory/shared";
@@ -14,6 +14,7 @@ import { seedWorkspace } from "./files.fixtures.ts";
 export const ROUTES = [
   ["GET", "list?path="],
   ["GET", "file?path="],
+  ["GET", "raw?path="],
 ] as const;
 
 let t: Awaited<ReturnType<typeof makeTestApp>>;
@@ -160,6 +161,67 @@ describe("GET /files/file", () => {
     const body = (await open("notes/link.md")).json<OpenFile>();
     expect(body).toMatchObject({ path: "notes/link.md", linkTarget: "todo.md" });
     expect(body.view).toEqual({ kind: "text", content: "- one\n", hash: sha256("- one\n") });
+  });
+});
+
+describe("GET /files/raw", () => {
+  const raw = (p: string, extra = "") =>
+    call("GET", url("ada", `raw?path=${encodeURIComponent(p)}${extra}`));
+  const onDisk = (name: string) => readFileSync(path.join(t.seededWorkdir("ada"), name));
+  const makeFifo = (name: string) => {
+    const fifo = path.join(t.seededWorkdir("ada"), name);
+    rmSync(fifo, { force: true });
+    execFileSync("mkfifo", [fifo]);
+  };
+
+  test("an image is served inline with its sniffed type", async () => {
+    const res = await raw("pic.png");
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["content-type"]).toBe("image/png");
+    expect(res.headers["x-content-type-options"]).toBe("nosniff");
+    expect(res.headers["content-security-policy"]).toBe("default-src 'none'; sandbox");
+    expect(res.headers["cache-control"]).toBe("private, no-store");
+    expect(String(res.headers["content-disposition"])).toMatch(/^inline/);
+    expect(res.headers["content-length"]).toBe(String(onDisk("pic.png").length));
+    expect(res.rawPayload.equals(onDisk("pic.png"))).toBe(true);
+  });
+
+  test.each(["AGENTS.md", "page.html", "bin.dat", "big.txt"])(
+    "%s downloads as an octet-stream attachment",
+    async (name) => {
+      const res = await raw(name);
+      expect(res.statusCode).toBe(200);
+      expect(res.headers["content-type"]).toBe("application/octet-stream");
+      expect(String(res.headers["content-disposition"])).toMatch(/^attachment/);
+      expect(res.rawPayload.equals(onDisk(name))).toBe(true);
+    },
+  );
+
+  test("download=1 makes an image an attachment", async () => {
+    const res = await raw("pic.png", "&download=1");
+    expect(res.headers["content-type"]).toBe("application/octet-stream");
+    expect(String(res.headers["content-disposition"])).toMatch(/^attachment/);
+    expect(res.rawPayload.equals(onDisk("pic.png"))).toBe(true);
+  });
+
+  test("a non-ASCII name keeps its original in filename*", async () => {
+    writeFileSync(path.join(t.seededWorkdir("ada"), "ü.txt"), "u\n");
+    const res = await raw("ü.txt");
+    expect(res.statusCode).toBe(200);
+    expect(String(res.headers["content-disposition"])).toContain("filename*=UTF-8''%C3%BC.txt");
+  });
+
+  test("a FIFO is refused, not streamed", async () => {
+    makeFifo("raw-pipe");
+    const res = await raw("raw-pipe");
+    expect(res.statusCode).toBe(422);
+    expect(res.json().error.code).toBe("not_a_regular_file");
+  });
+
+  test("a folder is not a file", async () => {
+    const res = await raw("notes");
+    expect(res.statusCode).toBe(422);
+    expect(res.json().error.code).toBe("not_a_file");
   });
 });
 

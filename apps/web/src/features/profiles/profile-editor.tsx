@@ -160,6 +160,11 @@ export function ProfileEditor({ profile }: { profile: ProfileDetail }) {
   const headingId = useId();
   // What Reload replaced, per file, for its Undo. Dropped by the next edit, save or Discard.
   const undoDrafts = useRef<Partial<Record<ProfileFile, FileState>>>({});
+  // Set by Undo: the editor takes focus once the restored conflict block (which focuses itself) has mounted.
+  const [undone, setUndone] = useState<{ file: ProfileFile }>();
+  useEffect(() => {
+    if (undone) focusEditor(undone.file);
+  }, [undone]);
 
   // R2, one draft per file: a dirty config file locks the form, and a dirty form locks the config files.
   const lockedBy = CONFIG_FILES.find((f) => isDirty(files[f]));
@@ -407,8 +412,7 @@ export function ProfileEditor({ profile }: { profile: ProfileDetail }) {
     if (!draft) return;
     patch(f, draft);
     setOutcome(f, undefined);
-    // After the restored conflict block has mounted and taken focus.
-    requestAnimationFrame(() => focusEditor(f));
+    setUndone({ file: f });
   }
 
   async function reload(f: ProfileFile) {
@@ -565,13 +569,14 @@ export function ProfileEditor({ profile }: { profile: ProfileDetail }) {
             {PROFILE_FILES.map((f) => {
               const s = files[f];
               const mine = issuesByFile.get(f) ?? [];
-              const outcome = outcomes[f];
+              // The form holds a draft of this file: read-only until it is saved or discarded (R2).
+              const locked = formDirty && isConfigFile(f);
+              // Undo would make a dirty file next to a dirty form (R2): not offered while the form is dirty.
+              const outcome = locked && outcomes[f]?.tone === "reloaded" ? undefined : outcomes[f];
               const busy = isBusy(outcome);
               const canSave = isDirty(s) && !busy;
               const save$ = () => void save(f);
               const warmHint = f === "profile.yaml" && s.started && warmDefault !== undefined;
-              // The form holds a draft of this file: read-only until it is saved or discarded (R2).
-              const locked = formDirty && isConfigFile(f);
               const surface = {
                 file: f,
                 readOnly: locked,

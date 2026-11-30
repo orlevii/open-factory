@@ -14,6 +14,7 @@ export function ConflictBlock({
 }: {
   message: string;
   detail?: string;
+  /** The id of the detail line, so the actions can point `aria-describedby` at it. */
   detailId?: string;
   children: ReactNode;
 }) {

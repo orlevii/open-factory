@@ -733,13 +733,30 @@ test("Reload over unsaved edits can be undone", async () => {
   await vi.waitFor(() => expect(docOf(editor)).toBe("name: lead\ndisplay_name: Lead\n"));
   await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
   expect(docOf(editor)).toBe("name: lead\ndisplay_name: Lead\nzz");
-  await vi.waitFor(() => expect(editor).toHaveFocus());
+  // Synchronously after the click: the focus doesn't wait for a frame.
+  expect(editor).toHaveFocus();
   expect(
     await screen.findByText("This file changed on disk since you opened it."),
   ).toBeInTheDocument();
+  expect(editor).toHaveFocus();
 });
 
-test("CodeMirror: Reload says it discards edits, says it discards edits, replaces the doc without marking the file dirty or leaving undo, and returns focus to the editor", async () => {
+test("Reload over a file edited back to the disk's text offers no Undo", async () => {
+  const { editor } = await conflictPage();
+  const v = viewOf(editor);
+  act(() =>
+    v.dispatch({ changes: { from: v.state.doc.length - 2, to: v.state.doc.length, insert: "" } }),
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Reload" }));
+  await vi.waitFor(() =>
+    expect(
+      screen.queryByText("This file changed on disk since you opened it."),
+    ).not.toBeInTheDocument(),
+  );
+  expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+});
+
+test("CodeMirror: Reload says it discards edits, replaces the doc without marking the file dirty or leaving undo, and returns focus to the editor", async () => {
   const { api, editor } = await conflictPage();
   const reload = screen.getByRole("button", { name: "Reload" });
   expect(reload).toHaveAccessibleDescription(/discards your edits/i);

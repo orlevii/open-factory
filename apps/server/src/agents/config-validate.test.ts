@@ -18,6 +18,9 @@ const refs = () => ({
   secrets: new Set(["github-token"]),
   kits: new Set(["github", "acme"]),
 });
+// A persistent agent names a credential: fixtures that don't say otherwise get one (`credential: undefined` omits it).
+const withCred = (d: ConfigDoc): ConfigDoc =>
+  "credential" in d.yaml ? d : { ...d, yaml: { credential: "work", ...d.yaml } };
 const check = (
   after: ConfigDoc,
   o: {
@@ -27,13 +30,15 @@ const check = (
     local?: boolean;
     localKits?: string[];
     localRuntimeAllowed?: boolean;
+    persistent?: boolean;
     persona?: string;
   } = {},
 ) =>
   validateConfigWrite({
     target: "agent",
+    persistent: o.persistent ?? true,
     before: o.before === undefined ? doc({}) : o.before,
-    after,
+    after: withCred(after),
     ...(o.persona !== undefined ? { afterPersona: o.persona } : {}),
     ...(o.beforeRuntime !== undefined ? { beforeRuntime: o.beforeRuntime } : {}),
     actor: o.actor ?? human,
@@ -58,6 +63,29 @@ describe("validateConfigWrite", () => {
         }),
       ),
     ).toEqual([]);
+  });
+
+  describe("the credential", () => {
+    const missing = { path: "credential", file: "agent.yaml", message: "Pick a credential." };
+    test("a persistent agent without a credential gets the issue", () => {
+      expect(check(doc({ credential: undefined }))).toEqual([{ severity: "error", ...missing }]);
+    });
+    test("a human changing the credential gets no issue", () => {
+      expect(check(doc({ credential: "work" }), { before: doc({ credential: "other" }) })).toEqual(
+        [],
+      );
+    });
+    test("a manage_org agent changing an existing agent's credential gets no issue", () => {
+      expect(
+        check(doc({ credential: "work" }), { actor: agent, before: doc({ credential: "other" }) }),
+      ).toEqual([]);
+    });
+    test("an agent actor creating with a credential gets no issue", () => {
+      expect(check(doc({ credential: "work" }), { actor: agent, before: null })).toEqual([]);
+    });
+    test("a spawned agent's doc without a credential gets no issue", () => {
+      expect(check(doc({ credential: undefined }), { persistent: false })).toEqual([]);
+    });
   });
 
   test("an unknown key is an issue", () => {

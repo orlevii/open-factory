@@ -657,6 +657,7 @@ export class AgentService {
     // Spec §10.2: the one validator, with nothing before (a create).
     const issues = validateConfigWrite({
       target: "agent",
+      persistent: true,
       before: null,
       after: parsed.doc,
       ...(persona !== null ? { afterPersona: persona } : {}),

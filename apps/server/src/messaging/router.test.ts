@@ -130,6 +130,51 @@ test("send_message to a waiting agent returns recipient_status waiting and recip
   });
 });
 
+test("a real runtime waiting on a shell and a monitor: list_peers and send_message show counts, never the command", async () => {
+  const tokA = await startIdle("ada");
+  const { cookie } = await signUp(h.app, { handle: "hbob" });
+  await h.app.inject({
+    method: "POST",
+    url: `/api/messages`,
+    headers: { cookie },
+    payload: { to: [h.seededRef("bob")], body: "hi" },
+  });
+  proc("bob")?.emit(
+    ev.session(),
+    ev.turn(),
+    ev.toolCall("toolu_sh", "Bash", { command: "rm -rf /tmp/secret", run_in_background: true }),
+    ev.taskStarted("task_sh", { toolUseId: "toolu_sh", description: "clear" }),
+    ev.toolCall("toolu_mon", "Monitor", { command: "tail -f /tmp/log", persistent: true }),
+    ev.taskStarted("task_mon", { toolUseId: "toolu_mon", description: "watch" }),
+    ev.usage(),
+    ev.end(),
+  );
+  await settle("bob");
+  const peers = await callTool(url, tokA, "list_peers", {});
+  const bob = (JSON.parse(text(peers)).peers as { handle: string }[]).find(
+    (p) => p.handle === "@bob",
+  );
+  expect(bob).toMatchObject({ status: "waiting", background: "1 shell, 1 monitor" });
+  expect(rawText(peers)).not.toContain("rm -rf");
+  expect(rawText(peers)).not.toContain("tail -f");
+  const sent = await callTool(url, tokA, "send_message", { to: ["@bob"], body: "ping" });
+  expect(JSON.parse(text(sent)).results[0]).toMatchObject({
+    recipient_status: "waiting",
+    recipient_background: "1 shell, 1 monitor",
+  });
+  expect(rawText(sent)).not.toContain("rm -rf");
+  expect(rawText(sent)).not.toContain("tail -f");
+});
+
+test("send_message to an idle agent has no recipient_background", async () => {
+  const tokA = await startIdle("ada");
+  await startIdle("bob");
+  const r = await callTool(url, tokA, "send_message", { to: ["@bob"], body: "ping" });
+  const out = JSON.parse(text(r)).results[0];
+  expect(out).toMatchObject({ recipient_status: "idle" });
+  expect(out).not.toHaveProperty("recipient_background");
+});
+
 test("an agent id smuggled in the tool arguments is ignored: the caller is the token's agent", async () => {
   const tokA = await startIdle("ada");
   const lead = await agentRowOf(h.app, "lead");

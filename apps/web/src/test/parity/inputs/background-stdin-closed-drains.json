@@ -1,0 +1,216 @@
+[
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:01.000Z",
+    "event": {
+      "claudeCodeVersion": "2.1.327",
+      "cwd": "/spike/work/a",
+      "mcpServers": [],
+      "model": "claude-haiku-5-5",
+      "sessionId": "979e095c-95c5-4577-81c6-bad18d640a36",
+      "type": "session_started"
+    },
+    "seq": 1,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:02.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 2,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:03.000Z",
+    "event": {
+      "blockIndex": 0,
+      "input": {
+        "command": "sleep 20; echo FINITE-DONE-55",
+        "description": "Sleep 20 seconds then echo marker",
+        "run_in_background": true
+      },
+      "messageId": "msg_011ChAkKjoqHpM5ZcYZ316XK",
+      "name": "Bash",
+      "toolUseId": "toolu_01AXTksYGuNHho3MMNZTCuaV",
+      "type": "tool_call"
+    },
+    "seq": 3,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:04.000Z",
+    "event": {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1795027800,
+      "status": "allowed",
+      "type": "rate_limit_status",
+      "utilization": 0.12
+    },
+    "seq": 4,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:05.000Z",
+    "event": {
+      "tasks": [
+        {
+          "description": "Sleep 20 seconds then echo marker",
+          "taskId": "bawsduqot",
+          "taskType": "local_bash"
+        }
+      ],
+      "type": "background_tasks"
+    },
+    "seq": 5,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:06.000Z",
+    "event": {
+      "description": "Sleep 20 seconds then echo marker",
+      "taskId": "bawsduqot",
+      "taskType": "local_bash",
+      "toolUseId": "toolu_01AXTksYGuNHho3MMNZTCuaV",
+      "type": "background_task_started"
+    },
+    "seq": 6,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:07.000Z",
+    "event": {
+      "content": "Command running in background with ID: bawsduqot. Output is being written to: /tmp/claude-uid/-spike-work-a/979e095c-95c5-4577-81c6-bad18d640a36/tasks/bawsduqot.output. You will be notified when it completes. To check interim output, use Read on that file path.",
+      "isError": false,
+      "meta": {
+        "backgroundTaskId": "bawsduqot",
+        "interrupted": false,
+        "tool": "Bash"
+      },
+      "toolUseId": "toolu_01AXTksYGuNHho3MMNZTCuaV",
+      "type": "tool_result"
+    },
+    "seq": 7,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:08.000Z",
+    "event": {
+      "blockIndex": 1,
+      "messageId": "msg_011ChAkKtwWZjYg59HvwEkbw",
+      "text": "Started the background sleep-and-echo job (task `bawsduqot`); its `FINITE-DONE-55` output will arrive as a completion notification.",
+      "type": "assistant_text"
+    },
+    "seq": 8,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:09.000Z",
+    "event": {
+      "cacheReadTokens": 37531,
+      "cacheWriteTokens": 14786,
+      "costUsd": 0.00344591,
+      "durationMs": 3578,
+      "inputTokens": 4,
+      "model": "claude-haiku-5-5",
+      "numTurns": 2,
+      "outputTokens": 226,
+      "type": "usage"
+    },
+    "seq": 9,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:10.000Z",
+    "event": {
+      "isError": false,
+      "numTurns": 2,
+      "terminalReason": "completed",
+      "type": "turn_end"
+    },
+    "seq": 10,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:11.000Z",
+    "event": {
+      "status": "completed",
+      "summary": "Background command \"Sleep 20 seconds then echo marker\" completed (exit code 0)",
+      "taskId": "bawsduqot",
+      "type": "background_task_finished"
+    },
+    "seq": 11,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:12.000Z",
+    "event": {
+      "tasks": [],
+      "type": "background_tasks"
+    },
+    "seq": 12,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:13.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 13,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:14.000Z",
+    "event": {
+      "blockIndex": 1,
+      "messageId": "msg_011ChAkMNoqFXd7C4brkRbYW",
+      "text": "The background job `bawsduqot` finished with exit code 0; its `FINITE-DONE-55` output is in the task output file.",
+      "type": "assistant_text"
+    },
+    "seq": 14,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:15.000Z",
+    "event": {
+      "cacheReadTokens": 29639,
+      "cacheWriteTokens": 2376,
+      "costUsd": 0.00085979,
+      "durationMs": 1565,
+      "inputTokens": 2,
+      "model": "claude-haiku-5-5",
+      "numTurns": 1,
+      "outputTokens": 176,
+      "type": "usage"
+    },
+    "seq": 15,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:16.000Z",
+    "event": {
+      "isError": false,
+      "numTurns": 1,
+      "originKind": "task-notification",
+      "terminalReason": "completed",
+      "type": "turn_end"
+    },
+    "seq": 16,
+    "turnId": "t2"
+  }
+]

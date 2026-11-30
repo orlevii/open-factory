@@ -1,0 +1,197 @@
+[
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:01.000Z",
+    "event": {
+      "claudeCodeVersion": "2.1.327",
+      "cwd": "/spike/work",
+      "mcpServers": [],
+      "model": "claude-haiku-5-5",
+      "sessionId": "a4c69494-fde5-4390-a082-e418f654cdfb",
+      "type": "session_started"
+    },
+    "seq": 1,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:02.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 2,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:03.000Z",
+    "event": {
+      "blockIndex": 0,
+      "input": {
+        "file_path": "/spike/work/.factory/uploads/20261121-abc-shot.png"
+      },
+      "messageId": "msg_011ChGeqj3r3mGUzxpUDorq7",
+      "name": "Read",
+      "toolUseId": "toolu_01UybNer7oRJnYnm4mjeXtDu",
+      "type": "tool_call"
+    },
+    "seq": 3,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:04.000Z",
+    "event": {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1795308000,
+      "status": "allowed",
+      "type": "rate_limit_status",
+      "utilization": 0
+    },
+    "seq": 4,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:05.000Z",
+    "event": {
+      "content": "[image]",
+      "isError": false,
+      "meta": {
+        "bytes": 185,
+        "height": 128,
+        "tool": "ReadImage",
+        "width": 64
+      },
+      "toolUseId": "toolu_01UybNer7oRJnYnm4mjeXtDu",
+      "type": "tool_result"
+    },
+    "seq": 5,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:06.000Z",
+    "event": {
+      "blockIndex": 0,
+      "messageId": "msg_011ChGeqnA8TgvucMZLuHdmt",
+      "text": "Green on top, red on the bottom half.",
+      "type": "assistant_text"
+    },
+    "seq": 6,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:07.000Z",
+    "event": {
+      "cacheReadTokens": 34158,
+      "cacheWriteTokens": 4435,
+      "costUsd": 0.00128698,
+      "durationMs": 1455,
+      "inputTokens": 4,
+      "model": "claude-haiku-5-5",
+      "numTurns": 2,
+      "outputTokens": 116,
+      "type": "usage"
+    },
+    "seq": 7,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:08.000Z",
+    "event": {
+      "isError": false,
+      "numTurns": 2,
+      "terminalReason": "completed",
+      "type": "turn_end"
+    },
+    "seq": 8,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:09.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 9,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:10.000Z",
+    "event": {
+      "blockIndex": 0,
+      "input": {
+        "file_path": "/spike/work/.factory/uploads/20261121-def-noise.png"
+      },
+      "messageId": "msg_011ChGeqp5yAU5Y9RKzdmNfw",
+      "name": "Read",
+      "toolUseId": "toolu_01LbmjzgRFLLfcNB1nikqqgZ",
+      "type": "tool_call"
+    },
+    "seq": 10,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:11.000Z",
+    "event": {
+      "content": "[image]",
+      "isError": false,
+      "meta": {
+        "bytes": 5883253,
+        "height": 1400,
+        "tool": "ReadImage",
+        "width": 1400
+      },
+      "toolUseId": "toolu_01LbmjzgRFLLfcNB1nikqqgZ",
+      "type": "tool_result"
+    },
+    "seq": 11,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:12.000Z",
+    "event": {
+      "blockIndex": 0,
+      "messageId": "msg_011ChGeqtT9uZo7mYroXLTRd",
+      "text": "It's a full-frame field of multicoloured random pixel noise (static) with no discernible shapes or objects, mostly grey-toned overall.",
+      "type": "assistant_text"
+    },
+    "seq": 12,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:13.000Z",
+    "event": {
+      "cacheReadTokens": 38862,
+      "cacheWriteTokens": 2753,
+      "costUsd": 0.00101362,
+      "durationMs": 2000,
+      "inputTokens": 4,
+      "model": "claude-haiku-5-5",
+      "numTurns": 2,
+      "outputTokens": 148,
+      "type": "usage"
+    },
+    "seq": 13,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:14.000Z",
+    "event": {
+      "isError": false,
+      "numTurns": 2,
+      "terminalReason": "completed",
+      "type": "turn_end"
+    },
+    "seq": 14,
+    "turnId": "t2"
+  }
+]

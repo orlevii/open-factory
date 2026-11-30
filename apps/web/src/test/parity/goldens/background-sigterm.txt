@@ -1,0 +1,5 @@
+Ran 1 command, 2 other calls · 10s [Row actions]
+Dev agent@…@…10:00Both started without waiting: the background sleep-then-marker job is running, and the 20-second tick monitor is armed for 30 minutes.Opens in a new tab [Row actions]
+Worked 6s · 3 tool calls [Row actions]
+Dev agent@…@…10:00Heartbeat tick received; the monitor is still running and nothing needs action.Opens in a new tab [Row actions]
+Woke for a background task · 1s [Row actions]

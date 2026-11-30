@@ -1,0 +1,162 @@
+[
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:01.000Z",
+    "event": {
+      "claudeCodeVersion": "2.1.327",
+      "cwd": "/spike/e/wd",
+      "mcpServers": [],
+      "model": "claude-haiku-5-5",
+      "sessionId": "b3be78c2-e095-4d98-814f-79f16edbfe1e",
+      "type": "session_started"
+    },
+    "seq": 1,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:02.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 2,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:03.000Z",
+    "event": {
+      "blockIndex": 0,
+      "input": {
+        "command": "curl -sI https://example.com",
+        "description": "Fetch HTTP headers from example.com"
+      },
+      "messageId": "msg_011ChBEGrfWpCHHHJ2BzRFTA",
+      "name": "Bash",
+      "toolUseId": "toolu_011TMzgTSiMtsUmUj3xGwugD",
+      "type": "tool_call"
+    },
+    "seq": 3,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:04.000Z",
+    "event": {
+      "reason": "Permission to use Bash with command curl -sI https://example.com has been denied.",
+      "reasonType": "subcommandResults",
+      "toolName": "Bash",
+      "toolUseId": "toolu_011TMzgTSiMtsUmUj3xGwugD",
+      "type": "permission_denied"
+    },
+    "seq": 4,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:05.000Z",
+    "event": {
+      "content": "Permission to use Bash with command curl -sI https://example.com has been denied.",
+      "isError": true,
+      "toolUseId": "toolu_011TMzgTSiMtsUmUj3xGwugD",
+      "type": "tool_result"
+    },
+    "seq": 5,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:06.000Z",
+    "event": {
+      "blockIndex": 1,
+      "input": {
+        "file_path": "/spike/e/wd/secret.txt"
+      },
+      "messageId": "msg_011ChBEGrfWpCHHHJ2BzRFTA",
+      "name": "Read",
+      "toolUseId": "toolu_01QxYNvrB9DwQTtWXQUjVy6E",
+      "type": "tool_call"
+    },
+    "seq": 6,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:07.000Z",
+    "event": {
+      "reason": "File is in a directory that is denied by your permission settings.",
+      "reasonType": "rule",
+      "toolName": "Read",
+      "toolUseId": "toolu_01QxYNvrB9DwQTtWXQUjVy6E",
+      "type": "permission_denied"
+    },
+    "seq": 7,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:08.000Z",
+    "event": {
+      "content": "<tool_use_error>File is in a directory that is denied by your permission settings.</tool_use_error>",
+      "isError": true,
+      "toolUseId": "toolu_01QxYNvrB9DwQTtWXQUjVy6E",
+      "type": "tool_result"
+    },
+    "seq": 8,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:09.000Z",
+    "event": {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1795045800,
+      "status": "allowed",
+      "type": "rate_limit_status",
+      "utilization": 0.39
+    },
+    "seq": 9,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:10.000Z",
+    "event": {
+      "blockIndex": 1,
+      "messageId": "msg_011ChBEH558Rctpo8TrrzZ2m",
+      "text": "Both calls were blocked by your permission settings, so I have no output from either.\n\n1. **`curl -sI https://example.com`**: Denied. The Bash permission check refused the command, so no request was sent and I have no headers to show.\n2. **Read `secret.txt`**: Denied. The file is in a directory that your permission settings block, so I did not read it.\n\nI didn't retry either one. If you want me to run them, you'll need to allow the Bash command and the directory in your permission settings, or tell me another way to get the information.",
+      "type": "assistant_text"
+    },
+    "seq": 10,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:11.000Z",
+    "event": {
+      "cacheReadTokens": 30426,
+      "cacheWriteTokens": 6518,
+      "costUsd": 0.00179326,
+      "durationMs": 4600,
+      "inputTokens": 4,
+      "model": "claude-haiku-5-5",
+      "numTurns": 3,
+      "outputTokens": 370,
+      "type": "usage"
+    },
+    "seq": 11,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:12.000Z",
+    "event": {
+      "isError": false,
+      "numTurns": 3,
+      "terminalReason": "completed",
+      "type": "turn_end"
+    },
+    "seq": 12,
+    "turnId": "t1"
+  }
+]

@@ -1,0 +1,5 @@
+Ran 1 command, 2 other calls · 10s [Row actions]
+Dev agent@…@…10:00Both are running: the 600s background sleep that writes bg-dstop.marker, and the 20-second tick Monitor.Opens in a new tab [Row actions]
+Worked 5s · 3 tool calls [Row actions]
+Dev agent@…@…10:00Heartbeat tick received; the monitor is still running. The 600s background sleep hasn't finished yet, so bg-dstop.marker isn't written.Opens in a new tab [Row actions]
+Woke for a background task · 1s [Row actions]

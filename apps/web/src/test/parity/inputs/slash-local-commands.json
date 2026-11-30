@@ -1,0 +1,163 @@
+[
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:01.000Z",
+    "event": {
+      "claudeCodeVersion": "2.1.327",
+      "cwd": "/spike/work",
+      "mcpServers": [],
+      "model": "claude-haiku-5-5",
+      "sessionId": "71763ff5-c2ae-40be-be14-46cd345faef4",
+      "type": "session_started"
+    },
+    "seq": 1,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:02.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 2,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:03.000Z",
+    "event": {
+      "command": "context",
+      "text": "## Context Usage\n\n**Model:** claude-haiku-5-5  \n**Tokens:** 19.4k / 1m (2%)\n\n### Estimated usage by category\n\n| Category | Tokens | Percentage |\n|----------|--------|------------|\n| System prompt | 3.3k | 0.3% |\n| System tools | 9.3k | 0.9% |\n| System tools (deferred) | 17.3k | 1.7% |\n| Skills | 2.3k | 0.2% |\n| Messages | 4.5k | 0.4% |\n| Free space | 947.6k | 94.8% |\n| Autocompact buffer | 33k | 3.3% |\n\n### Skills\n\n| Skill | Source | Tokens |\n|-------|--------|--------|\n| spike-echo | Project | ~30 |\n| dataviz | Built-in | ~480 |\n| update-config | Built-in | ~240 |\n| keybindings-help | Built-in | ~80 |\n| code-review | Built-in | ~400 |\n| simplify | Built-in | ~60 |\n| fewer-permission-prompts | Built-in | ~60 |\n| loop | Built-in | ~120 |\n| schedule | Built-in | ~130 |\n| claude-api | Built-in | ~390 |\n| workflow-authoring | Built-in | ~80 |\n| run | Built-in | ~120 |\n| plugin-authoring | Built-in | ~90 |\n| init | Built-in | ~20 |\n| security-review | Built-in | ~30 |\n\n",
+      "type": "command_output"
+    },
+    "seq": 3,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:04.000Z",
+    "event": {
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0,
+      "costUsd": 0,
+      "durationMs": 430,
+      "inputTokens": 0,
+      "model": "claude-haiku-5-5",
+      "numTurns": 0,
+      "outputTokens": 0,
+      "type": "usage"
+    },
+    "seq": 4,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:05.000Z",
+    "event": {
+      "command": "context",
+      "isError": false,
+      "numTurns": 0,
+      "type": "turn_end"
+    },
+    "seq": 5,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:06.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 6,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:07.000Z",
+    "event": {
+      "command": "cost",
+      "text": "Estimated cost:        $0.0019\nTotal duration (API):  1s\nTotal duration (wall): 2s\nTotal code changes:    0 lines added, 0 lines removed\nUsage by model:\n    claude-haiku-5-5:  6 input, 43 output, 30.6k cache read, 8.1k cache write ($0.0019)\nPrompt cache (main):   2 requests · 79% of input tokens from cache · 1 miss (last 0s ago, 3.8k tokens re-cached) · warm (1h TTL, last activity 0s ago)",
+      "type": "command_output"
+    },
+    "seq": 7,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:08.000Z",
+    "event": {
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0,
+      "costUsd": 0,
+      "durationMs": 5,
+      "inputTokens": 0,
+      "model": "claude-haiku-5-5",
+      "numTurns": 0,
+      "outputTokens": 0,
+      "type": "usage"
+    },
+    "seq": 8,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:09.000Z",
+    "event": {
+      "command": "cost",
+      "isError": false,
+      "numTurns": 0,
+      "type": "turn_end"
+    },
+    "seq": 9,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:10.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 10,
+    "turnId": "t3"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:11.000Z",
+    "event": {
+      "command": "usage",
+      "text": "Estimated cost:        $0.0019\nTotal duration (API):  1s\nTotal duration (wall): 2s\nTotal code changes:    0 lines added, 0 lines removed\nUsage by model:\n    claude-haiku-5-5:  6 input, 43 output, 30.6k cache read, 8.1k cache write ($0.0019)\nPrompt cache (main):   2 requests · 79% of input tokens from cache · 1 miss (last 0s ago, 3.8k tokens re-cached) · warm (1h TTL, last activity 0s ago)",
+      "type": "command_output"
+    },
+    "seq": 11,
+    "turnId": "t3"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:12.000Z",
+    "event": {
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0,
+      "costUsd": 0,
+      "durationMs": 2,
+      "inputTokens": 0,
+      "model": "claude-haiku-5-5",
+      "numTurns": 0,
+      "outputTokens": 0,
+      "type": "usage"
+    },
+    "seq": 12,
+    "turnId": "t3"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:13.000Z",
+    "event": {
+      "command": "usage",
+      "isError": false,
+      "numTurns": 0,
+      "type": "turn_end"
+    },
+    "seq": 13,
+    "turnId": "t3"
+  }
+]

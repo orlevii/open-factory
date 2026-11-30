@@ -1,0 +1,442 @@
+[
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:01.000Z",
+    "event": {
+      "claudeCodeVersion": "2.1.327",
+      "cwd": "/spike/work/a",
+      "mcpServers": [],
+      "model": "claude-haiku-5-5",
+      "sessionId": "81a92c34-9fc3-4948-94e7-716a6d271b9a",
+      "type": "session_started"
+    },
+    "seq": 1,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:02.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 2,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:03.000Z",
+    "event": {
+      "blockIndex": 0,
+      "input": {
+        "description": "Background sleep subagent",
+        "model": "haiku",
+        "prompt": "Run the Bash command sleep 25 then reply with the word SUBDONE.",
+        "run_in_background": true,
+        "subagent_type": "general-purpose"
+      },
+      "messageId": "msg_011ChAkyXRGPJtYAQjieuFho",
+      "name": "Agent",
+      "toolUseId": "toolu_01PCsnpNhfTd3zTDN5UiWJEG",
+      "type": "tool_call"
+    },
+    "seq": 3,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:04.000Z",
+    "event": {
+      "tasks": [
+        {
+          "description": "Background sleep subagent",
+          "taskId": "a0342d7d8526e1f94",
+          "taskType": "local_agent"
+        }
+      ],
+      "type": "background_tasks"
+    },
+    "seq": 4,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:05.000Z",
+    "event": {
+      "description": "Background sleep subagent",
+      "subagentType": "general-purpose",
+      "taskId": "a0342d7d8526e1f94",
+      "taskType": "local_agent",
+      "toolUseId": "toolu_01PCsnpNhfTd3zTDN5UiWJEG",
+      "type": "background_task_started"
+    },
+    "seq": 5,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:06.000Z",
+    "event": {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1795027800,
+      "status": "allowed",
+      "type": "rate_limit_status",
+      "utilization": 0.12
+    },
+    "seq": 6,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:07.000Z",
+    "event": {
+      "content": "Async agent launched successfully. (This tool result is internal metadata — never quote or paste any part of it, including the agentId below, into a user-facing reply.)\nagentId: a0342d7d8526e1f94 (internal ID - do not mention to user. Use SendMessage with to: 'a0342d7d8526e1f94', summary: '<5-10 word recap>' to continue this agent.)\nThe agent is working in the background. You will be notified automatically when it completes. You know nothing about its results until that notification arrives — do not report, assume, or predict them; continue other work or respond to the user in the meantime.\nDo not duplicate this agent's work — avoid working with the same files or topics it is using.\noutput_file: /tmp/claude-uid/-spike-work-a/81a92c34-9fc3-4948-94e7-716a6d271b9a/tasks/a0342d7d8526e1f94.output\nDo NOT Read or tail this file via the shell tool — it is the full subagent JSONL transcript and reading it will overflow your context. If the user asks for progress, say the agent is still running; you'll get a completion notification.",
+      "isError": false,
+      "meta": {
+        "async": true,
+        "tool": "Agent"
+      },
+      "toolUseId": "toolu_01PCsnpNhfTd3zTDN5UiWJEG",
+      "type": "tool_result"
+    },
+    "seq": 7,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:08.000Z",
+    "event": {
+      "blockIndex": 0,
+      "messageId": "msg_011ChAkyeVuA4aEn2GJap1tP",
+      "text": "The background subagent is running (sleep 25, then it replies SUBDONE). I'll be notified when it finishes.",
+      "type": "assistant_text"
+    },
+    "seq": 8,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:09.000Z",
+    "event": {
+      "cacheReadTokens": 37572,
+      "cacheWriteTokens": 12738,
+      "costUsd": 0.00303272,
+      "durationMs": 2503,
+      "inputTokens": 4,
+      "model": "claude-haiku-5-5",
+      "numTurns": 2,
+      "outputTokens": 218,
+      "type": "usage"
+    },
+    "seq": 9,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:10.000Z",
+    "event": {
+      "isError": false,
+      "numTurns": 2,
+      "terminalReason": "completed",
+      "type": "turn_end"
+    },
+    "seq": 10,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:11.000Z",
+    "event": {
+      "blockIndex": 0,
+      "input": {
+        "command": "sleep 25",
+        "description": "Sleep for 25 seconds"
+      },
+      "messageId": "msg_011ChAkyenH2sb9s63743VQF",
+      "name": "Bash",
+      "parentToolUseId": "toolu_01PCsnpNhfTd3zTDN5UiWJEG",
+      "toolUseId": "toolu_014oYwBmt8v44RxU9VHK9GbM",
+      "type": "tool_call"
+    },
+    "seq": 11,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:12.000Z",
+    "event": {
+      "content": "<tool_use_error>Blocked: standalone sleep 25. To wait for a condition, use Monitor with an until-loop (e.g. `until <check>; do sleep 2; done`). To wait for a command you started, use run_in_background: true. Do not chain shorter sleeps to work around this block.</tool_use_error>",
+      "isError": true,
+      "parentToolUseId": "toolu_01PCsnpNhfTd3zTDN5UiWJEG",
+      "toolUseId": "toolu_014oYwBmt8v44RxU9VHK9GbM",
+      "type": "tool_result"
+    },
+    "seq": 12,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:13.000Z",
+    "event": {
+      "blockIndex": 1,
+      "messageId": "msg_011ChAkyjxZbKmoQA4wWNQbo",
+      "parentToolUseId": "toolu_01PCsnpNhfTd3zTDN5UiWJEG",
+      "text": "The foreground `sleep 25` was blocked by the harness. I'll run the same command in the background, which the block message suggests for waiting on a command.",
+      "type": "assistant_text"
+    },
+    "seq": 13,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:14.000Z",
+    "event": {
+      "blockIndex": 2,
+      "input": {
+        "command": "sleep 25",
+        "description": "Sleep for 25 seconds in background",
+        "run_in_background": true
+      },
+      "messageId": "msg_011ChAkyjxZbKmoQA4wWNQbo",
+      "name": "Bash",
+      "parentToolUseId": "toolu_01PCsnpNhfTd3zTDN5UiWJEG",
+      "toolUseId": "toolu_013ESpJw2BdN5CrwFqMTxAYK",
+      "type": "tool_call"
+    },
+    "seq": 14,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:15.000Z",
+    "event": {
+      "tasks": [
+        {
+          "description": "Background sleep subagent",
+          "taskId": "a0342d7d8526e1f94",
+          "taskType": "local_agent"
+        },
+        {
+          "description": "Sleep for 25 seconds in background",
+          "taskId": "bxek0at7w",
+          "taskType": "local_bash"
+        }
+      ],
+      "type": "background_tasks"
+    },
+    "seq": 15,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:16.000Z",
+    "event": {
+      "description": "Sleep for 25 seconds in background",
+      "taskId": "bxek0at7w",
+      "taskType": "local_bash",
+      "toolUseId": "toolu_013ESpJw2BdN5CrwFqMTxAYK",
+      "type": "background_task_started"
+    },
+    "seq": 16,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:17.000Z",
+    "event": {
+      "content": "Command running in background with ID: bxek0at7w. Output is being written to: /tmp/claude-uid/-spike-work-a/81a92c34-9fc3-4948-94e7-716a6d271b9a/tasks/bxek0at7w.output. You will be notified when it completes. To check interim output, use Read on that file path.",
+      "isError": false,
+      "parentToolUseId": "toolu_01PCsnpNhfTd3zTDN5UiWJEG",
+      "toolUseId": "toolu_013ESpJw2BdN5CrwFqMTxAYK",
+      "type": "tool_result"
+    },
+    "seq": 17,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:18.000Z",
+    "event": {
+      "blockIndex": 1,
+      "input": {
+        "message": "Partially done. The foreground `sleep 25` was blocked by the harness (\"standalone sleep\"), so I ran the same command as a background task (ID bxek0at7w) as the block message suggested. It was still running when I handed back, and I have no tool to block until it finishes. Its completion notification will arrive separately. Once it reports exit 0, the reply is SUBDONE. Nothing else was changed."
+      },
+      "messageId": "msg_011ChAkyzCpdQr2zDg418JZt",
+      "name": "SubagentHandback",
+      "parentToolUseId": "toolu_01PCsnpNhfTd3zTDN5UiWJEG",
+      "toolUseId": "toolu_012ctMcicksT34hycUrQ6Pcj",
+      "type": "tool_call"
+    },
+    "seq": 18,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:19.000Z",
+    "event": {
+      "content": "{\"success\":true,\"message\":\"Report delivered to your caller.\"}",
+      "isError": false,
+      "parentToolUseId": "toolu_01PCsnpNhfTd3zTDN5UiWJEG",
+      "toolUseId": "toolu_012ctMcicksT34hycUrQ6Pcj",
+      "type": "tool_result"
+    },
+    "seq": 19,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:20.000Z",
+    "event": {
+      "status": "completed",
+      "summary": "This agent's report was delivered to you as a message from \"a0342d7d8526e1f94\" (its SubagentHandback call). Read it there; it is not repeated here.\n",
+      "taskId": "a0342d7d8526e1f94",
+      "type": "background_task_finished",
+      "usage": {
+        "durationMs": 8048,
+        "tokens": 24163,
+        "toolUses": 2
+      }
+    },
+    "seq": 20,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:21.000Z",
+    "event": {
+      "tasks": [
+        {
+          "description": "Sleep for 25 seconds in background",
+          "taskId": "bxek0at7w",
+          "taskType": "local_bash"
+        }
+      ],
+      "type": "background_tasks"
+    },
+    "seq": 21,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:22.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 22,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:23.000Z",
+    "event": {
+      "blockIndex": 1,
+      "messageId": "msg_011ChAkzEwbh8qvSQcdLVyce",
+      "text": "The subagent is still running: its `sleep 25` was blocked as a foreground command, so it moved to a background task. It hasn't reported SUBDONE yet, and I'll get a notification when it finishes.",
+      "type": "assistant_text"
+    },
+    "seq": 23,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:24.000Z",
+    "event": {
+      "cacheReadTokens": 66263,
+      "cacheWriteTokens": 28494,
+      "costUsd": 0.005243055,
+      "durationMs": 1878,
+      "inputTokens": 8,
+      "model": "claude-haiku-5-5",
+      "numTurns": 1,
+      "outputTokens": 1303,
+      "type": "usage"
+    },
+    "seq": 24,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:25.000Z",
+    "event": {
+      "isError": false,
+      "numTurns": 1,
+      "originKind": "peer",
+      "terminalReason": "completed",
+      "type": "turn_end"
+    },
+    "seq": 25,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:26.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 26,
+    "turnId": "t3"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:27.000Z",
+    "event": {
+      "blockIndex": 0,
+      "messageId": "msg_011ChAkzP1XPaXkacKVyha8K",
+      "text": "The subagent has stopped, but not finished. It is waiting on its own background `sleep 25` task, which it says it started after the foreground `sleep` was blocked. It may report SUBDONE later, and the same task ID will notify again when it does. Until then, the result is not in.",
+      "type": "assistant_text"
+    },
+    "seq": 27,
+    "turnId": "t3"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:28.000Z",
+    "event": {
+      "cacheReadTokens": 32476,
+      "cacheWriteTokens": 903,
+      "costUsd": 0.00055026,
+      "durationMs": 1119,
+      "inputTokens": 4,
+      "model": "claude-haiku-5-5",
+      "numTurns": 1,
+      "outputTokens": 89,
+      "type": "usage"
+    },
+    "seq": 28,
+    "turnId": "t3"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:29.000Z",
+    "event": {
+      "isError": false,
+      "numTurns": 1,
+      "originKind": "task-notification",
+      "terminalReason": "completed",
+      "type": "turn_end"
+    },
+    "seq": 29,
+    "turnId": "t3"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:30.000Z",
+    "event": {
+      "status": "stopped",
+      "summary": "Sleep for 25 seconds in background",
+      "taskId": "bxek0at7w",
+      "type": "background_task_finished"
+    },
+    "seq": 30,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:31.000Z",
+    "event": {
+      "tasks": [],
+      "type": "background_tasks"
+    },
+    "seq": 31,
+    "turnId": null
+  }
+]

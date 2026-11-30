@@ -1,0 +1,405 @@
+[
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:01.000Z",
+    "event": {
+      "claudeCodeVersion": "2.1.327",
+      "cwd": "/spike/work/a",
+      "mcpServers": [],
+      "model": "claude-haiku-5-5",
+      "sessionId": "3012d0c8-cb30-419b-82b8-5f7662cf46c6",
+      "type": "session_started"
+    },
+    "seq": 1,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:02.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 2,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:03.000Z",
+    "event": {
+      "blockIndex": 0,
+      "messageId": "msg_011ChAoxd2fyVHSsbeNdFCHv",
+      "text": "ACK1",
+      "type": "assistant_text"
+    },
+    "seq": 3,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:04.000Z",
+    "event": {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1795027800,
+      "status": "allowed",
+      "type": "rate_limit_status",
+      "utilization": 0.15
+    },
+    "seq": 4,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:05.000Z",
+    "event": {
+      "cacheReadTokens": 14853,
+      "cacheWriteTokens": 46997,
+      "costUsd": 0.00955113,
+      "durationMs": 1175,
+      "inputTokens": 2,
+      "model": "claude-haiku-5-5",
+      "numTurns": 1,
+      "outputTokens": 6,
+      "type": "usage"
+    },
+    "seq": 5,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:06.000Z",
+    "event": {
+      "isError": false,
+      "numTurns": 1,
+      "terminalReason": "completed",
+      "type": "turn_end"
+    },
+    "seq": 6,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:07.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 7,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:08.000Z",
+    "event": {
+      "error": "too_few_groups",
+      "trigger": "auto",
+      "type": "compact_failed"
+    },
+    "seq": 8,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:09.000Z",
+    "event": {
+      "blockIndex": 0,
+      "messageId": "msg_011ChAoxh9EL8nW1D3NkCTez",
+      "text": "ACK2",
+      "type": "assistant_text"
+    },
+    "seq": 9,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:10.000Z",
+    "event": {
+      "cacheReadTokens": 54640,
+      "cacheWriteTokens": 50051,
+      "costUsd": 0.052799,
+      "durationMs": 899,
+      "inputTokens": 2,
+      "model": "claude-haiku-5-5",
+      "numTurns": 1,
+      "outputTokens": 6,
+      "type": "usage"
+    },
+    "seq": 10,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:11.000Z",
+    "event": {
+      "isError": false,
+      "numTurns": 1,
+      "terminalReason": "completed",
+      "type": "turn_end"
+    },
+    "seq": 11,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:12.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 12,
+    "turnId": "t3"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:13.000Z",
+    "event": {
+      "postTokens": 32412,
+      "preTokens": 129052,
+      "summary": "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\n\n<system-reminder>\n<tools-used-before-summary></tools-used-before-summary>\n</system-reminder>\nSummary:\n1. Primary Request and Intent:\n   The user is pasting a TypeScript declaration file in chunks \"for later reference.\" For each chunk they asked only for an acknowledgment and explicitly said not to analyze it yet. No analysis, transformation, or other action on the file has been requested so far.\n\n2. Key Technical Concepts:\n   - TypeScript declaration file (`.d.ts`-style) defining CSS longhand property typings\n   - Generic type parameters `TLength` and `TTime` on `StandardLonghandProperties`\n   - Helper types `PropertyValue<TValue>` and `Fallback<T>`\n   - MDN-derived JSDoc blocks with Syntax, Initial value, browser compatibility tables, and `@see` links\n\n3. Files and Code Sections:\n   - Pasted declaration file, Part 1 (not saved to disk). Key header:\n     ```ts\n     export {};\n     export type PropertyValue<TValue> =\n       TValue extends Array<infer AValue> ? Array<AValue extends infer TUnpacked & {} ? TUnpacked : AValue> : TValue extends infer TUnpacked & {} ? TUnpacked : TValue;\n     export type Fallback<T> = { [P in keyof T]: T[P] | readonly NonNullable<T[P]>[] };\n     export interface StandardLonghandProperties<TLength = (string & {}) | 0, TTime = string & {}> { ... }\n     ```\n     Its property entries run from `accentColor` through `fontOpticalSizing`.\n   - Pasted declaration file, Part 2 (not saved to disk). It continues the same interface from roughly `fontPalette` through `pathLength` (the chunk ends mid-doc-comment at `@see https://developer.mozilla.org/docs/Web`).\n   - No files in the repository were read, created, or modified.\n\n4. Errors and fixes:\n   - None. Both acknowledgments were produced as requested.\n\n5. Problem Solving:\n   - Not applicable. No technical problems were encountered.\n\n6. All user mess… [truncated 1993 chars]",
+      "trigger": "auto",
+      "type": "compacted"
+    },
+    "seq": 13,
+    "turnId": "t3"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:14.000Z",
+    "event": {
+      "blockIndex": 1,
+      "messageId": "msg_011ChAoyNGC7izjwjYkRJZCm",
+      "text": "ACK3",
+      "type": "assistant_text"
+    },
+    "seq": 14,
+    "turnId": "t3"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:15.000Z",
+    "event": {
+      "cacheReadTokens": 115243,
+      "cacheWriteTokens": 59552,
+      "costUsd": 0.024354180000000003,
+      "durationMs": 10881,
+      "inputTokens": 2162,
+      "model": "claude-haiku-5-5",
+      "numTurns": 2,
+      "outputTokens": 1831,
+      "type": "usage"
+    },
+    "seq": 15,
+    "turnId": "t3"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:16.000Z",
+    "event": {
+      "isError": false,
+      "numTurns": 2,
+      "terminalReason": "completed",
+      "type": "turn_end"
+    },
+    "seq": 16,
+    "turnId": "t3"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:17.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 17,
+    "turnId": "t4"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:18.000Z",
+    "event": {
+      "postTokens": 33055,
+      "preTokens": 93792,
+      "summary": "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\n\n<system-reminder>\n<tools-used-before-summary></tools-used-before-summary>\n</system-reminder>\nSummary:\n1. Primary Request and Intent:\n   The user is pasting a TypeScript declaration file in chunks \"for later reference.\" For each chunk they asked only for a bare acknowledgment (ACK1, ACK2, ACK3) and explicitly said not to analyze it yet. No analysis, transformation, saving, or other action on the file has been requested.\n\n2. Key Technical Concepts:\n   - TypeScript declaration file defining CSS property typings (`Property.*` namespace types)\n   - Generic parameters `TLength` (default `(string & {}) | 0`) and `TTime` (default `string & {}`) on `StandardLonghandProperties` and `StandardShorthandProperties`\n   - Helper types `PropertyValue<TValue>` and `Fallback<T>`\n   - MDN-derived JSDoc blocks containing Syntax, Initial value, browser-compatibility tables, and `@see` links\n\n3. Files and Code Sections:\n   - Pasted declaration file, Part 1 (not saved to disk). Header:\n     ```ts\n     export {};\n     export type PropertyValue<TValue> =\n       TValue extends Array<infer AValue> ? Array<AValue extends infer TUnpacked & {} ? TUnpacked : AValue> : TValue extends infer TUnpacked & {} ? TUnpacked : TValue;\n     export type Fallback<T> = { [P in keyof T]: T[P] | readonly NonNullable<T[P]>[] };\n     export interface StandardLonghandProperties<TLength = (string & {}) | 0, TTime = string & {}> { ... }\n     ```\n     Covers property entries from `accentColor` through `fontOpticalSizing`.\n   - Pasted declaration file, Part 2 (not saved to disk). Continues `StandardLonghandProperties` from roughly `fontPalette` through `pathLength`, ending mid-doc-comment.\n   - Pasted declaration file, Part 3 (not saved to disk). Continues `StandardLonghandProperties` from `perspective` (its doc-comment opener was cut off) through to the end of the `Sta… [truncated 2783 chars]",
+      "trigger": "auto",
+      "type": "compacted"
+    },
+    "seq": 18,
+    "turnId": "t4"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:19.000Z",
+    "event": {
+      "blockIndex": 1,
+      "messageId": "msg_011ChAoz3LgUK9hTFLT8n4S6",
+      "text": "ACK4",
+      "type": "assistant_text"
+    },
+    "seq": 19,
+    "turnId": "t4"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:20.000Z",
+    "event": {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1795027800,
+      "status": "allowed",
+      "type": "rate_limit_status",
+      "utilization": 0.16
+    },
+    "seq": 20,
+    "turnId": "t4"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:21.000Z",
+    "event": {
+      "cacheReadTokens": 84952,
+      "cacheWriteTokens": 55700,
+      "costUsd": 0.01306827,
+      "durationMs": 7602,
+      "inputTokens": 2162,
+      "model": "claude-haiku-5-5",
+      "numTurns": 2,
+      "outputTokens": 1741,
+      "type": "usage"
+    },
+    "seq": 21,
+    "turnId": "t4"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:22.000Z",
+    "event": {
+      "isError": false,
+      "numTurns": 2,
+      "terminalReason": "completed",
+      "type": "turn_end"
+    },
+    "seq": 22,
+    "turnId": "t4"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:23.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 23,
+    "turnId": "t5"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:24.000Z",
+    "event": {
+      "postTokens": 32806,
+      "preTokens": 93073,
+      "summary": "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\n\n<system-reminder>\n<tools-used-before-summary></tools-used-before-summary>\n</system-reminder>\nSummary:\n1. Primary Request and Intent:\n   The user is pasting a TypeScript declaration file in chunks \"for later reference.\" For each chunk they asked only for a bare acknowledgment and explicitly said not to analyze it yet. No analysis, transformation, saving, or other action on the file has been requested.\n\n2. Key Technical Concepts:\n   - TypeScript declaration file defining CSS property typings (`Property.*` namespace types)\n   - Generic parameters `TLength` (default `(string & {}) | 0`) and `TTime` (default `string & {}`) on `StandardLonghandProperties`, `StandardShorthandProperties`, and `VendorLonghandProperties`\n   - Helper types `PropertyValue<TValue>` and `Fallback<T>`\n   - Interfaces `StandardProperties` (extends the longhand and shorthand interfaces) and `VendorLonghandProperties` (Moz*, ms*, Webkit* prefixed properties)\n   - MDN-derived JSDoc blocks containing Syntax, Initial value, browser-compatibility tables, and `@see` links\n\n3. Files and Code Sections:\n   - Pasted declaration file, Part 1 (not saved to disk). Header:\n     ```ts\n     export {};\n     export type PropertyValue<TValue> =\n       TValue extends Array<infer AValue> ? Array<AValue extends infer TUnpacked & {} ? TUnpacked : AValue> : TValue extends infer TUnpacked & {} ? TUnpacked : TValue;\n     export type Fallback<T> = { [P in keyof T]: T[P] | readonly NonNullable<T[P]>[] };\n     export interface StandardLonghandProperties<TLength = (string & {}) | 0, TTime = string & {}> { ... }\n     ```\n     Covers property entries from `accentColor` through `fontOpticalSizing`.\n   - Pasted declaration file, Part 2 (not saved). Continues `StandardLonghandProperties` from roughly `fontPalette` through `pathLength`.\n   - Pasted declaration file, Part 3 (not saved)… [truncated 3636 chars]",
+      "trigger": "auto",
+      "type": "compacted"
+    },
+    "seq": 24,
+    "turnId": "t5"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:25.000Z",
+    "event": {
+      "blockIndex": 1,
+      "messageId": "msg_011ChAozhydPWEHLLKDCE64j",
+      "text": "ACK5",
+      "type": "assistant_text"
+    },
+    "seq": 25,
+    "turnId": "t5"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:26.000Z",
+    "event": {
+      "cacheReadTokens": 85300,
+      "cacheWriteTokens": 54147,
+      "costUsd": 0.012985350000000001,
+      "durationMs": 9432,
+      "inputTokens": 2162,
+      "model": "claude-haiku-5-5",
+      "numTurns": 2,
+      "outputTokens": 2184,
+      "type": "usage"
+    },
+    "seq": 26,
+    "turnId": "t5"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:27.000Z",
+    "event": {
+      "isError": false,
+      "numTurns": 2,
+      "terminalReason": "completed",
+      "type": "turn_end"
+    },
+    "seq": 27,
+    "turnId": "t5"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:28.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 28,
+    "turnId": "t6"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:29.000Z",
+    "event": {
+      "postTokens": 10566,
+      "preTokens": 69472,
+      "summary": "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\n\n<system-reminder>\n<tools-used-before-summary></tools-used-before-summary>\n</system-reminder>\nSummary:\n1. Primary Request and Intent:\n   The user is pasting a TypeScript CSS typings declaration file in sequential chunks \"for later reference.\" For each chunk they asked only for a bare acknowledgment (ACK1 through ACK5) and said not to analyze the content yet. No analysis, transformation, saving, or other action on the file has been requested.\n\n2. Key Technical Concepts:\n   - TypeScript declaration file defining CSS property typings under a `Property.*` namespace\n   - Generic parameters `TLength` (default `(string & {}) | 0`) and `TTime` (default `string & {}`) on the property interfaces\n   - Helper types `PropertyValue<TValue>` and `Fallback<T>`\n   - Interfaces: `StandardLonghandProperties`, `StandardShorthandProperties`, `StandardProperties` (extends both), `VendorLonghandProperties`, `VendorShorthandProperties`, `VendorProperties`, `ObsoleteProperties` (all `@deprecated`), `SvgProperties`, `Properties` (combines Standard, Vendor, Obsolete, and Svg), and `StandardLonghandPropertiesHyphen` (kebab-case quoted keys such as `\"accent-color\"`)\n   - MDN-derived JSDoc blocks containing Syntax, Initial value, browser-compatibility tables, and `@see` links\n\n3. Files and Code Sections:\n   - The pasted declaration file was never saved to disk. The working directory is /spike/work/a, a git repo on branch main with a clean status. No repository files were read, created, or modified.\n   - Part 1: header with `export {};`, `PropertyValue<TValue>`, `Fallback<T>`, and the start of `StandardLonghandProperties` (accentColor through fontOpticalSizing).\n   - Part 2: continues `StandardLonghandProperties` (roughly fontPalette through pathLength).\n   - Part 3: continues `StandardLonghandProperties` (perspective through zoom), then starts `S… [truncated 3137 chars]",
+      "trigger": "auto",
+      "type": "compacted"
+    },
+    "seq": 29,
+    "turnId": "t6"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:30.000Z",
+    "event": {
+      "blockIndex": 1,
+      "messageId": "msg_011ChAp1PiovshTbVX4FY6Zd",
+      "text": "FINAL",
+      "type": "assistant_text"
+    },
+    "seq": 30,
+    "turnId": "t6"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:31.000Z",
+    "event": {
+      "cacheReadTokens": 83783,
+      "cacheWriteTokens": 17495,
+      "costUsd": 0.005549455,
+      "durationMs": 8762,
+      "inputTokens": 2162,
+      "model": "claude-haiku-5-5",
+      "numTurns": 2,
+      "outputTokens": 2008,
+      "type": "usage"
+    },
+    "seq": 31,
+    "turnId": "t6"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:32.000Z",
+    "event": {
+      "isError": false,
+      "numTurns": 2,
+      "terminalReason": "completed",
+      "type": "turn_end"
+    },
+    "seq": 32,
+    "turnId": "t6"
+  }
+]

@@ -1,0 +1,201 @@
+[
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:01.000Z",
+    "event": {
+      "claudeCodeVersion": "2.1.327",
+      "cwd": "/spike/work/agent2",
+      "mcpServers": [
+        {
+          "name": "factory",
+          "status": "connected"
+        }
+      ],
+      "model": "claude-sonnet-5-5",
+      "sessionId": "50b33895-0703-48a0-8984-6db27972f792",
+      "type": "session_started"
+    },
+    "seq": 1,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:02.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 2,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:03.000Z",
+    "event": {
+      "blockIndex": 0,
+      "input": {
+        "file_path": "/spike/work/agent2/projects/demo/src/app.ts"
+      },
+      "messageId": "msg_011ChAqkrhboWfyBxsj3Bepv",
+      "name": "Read",
+      "toolUseId": "toolu_011y2ptxaLPpBEtCvgUqdXmD",
+      "type": "tool_call"
+    },
+    "seq": 3,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:04.000Z",
+    "event": {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1795027800,
+      "status": "allowed",
+      "type": "rate_limit_status",
+      "utilization": 0.17
+    },
+    "seq": 4,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:05.000Z",
+    "event": {
+      "content": "1\texport function main() {\n2\t  return 1;\n3\t}\n4\t",
+      "isError": false,
+      "meta": {
+        "kind": "text",
+        "numLines": 4,
+        "startLine": 1,
+        "tool": "Read",
+        "totalLines": 4
+      },
+      "toolUseId": "toolu_011y2ptxaLPpBEtCvgUqdXmD",
+      "type": "tool_result"
+    },
+    "seq": 5,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:06.000Z",
+    "event": {
+      "blockIndex": 0,
+      "input": {
+        "file_path": "projects/demo/src/app.ts",
+        "new_string": "  return 2;",
+        "old_string": "  return 1;",
+        "replace_all": false
+      },
+      "messageId": "msg_011ChAqkwZY9YWxYSKg74xuA",
+      "name": "Edit",
+      "toolUseId": "toolu_01TaVeH393zgkW44RGvyLWFB",
+      "type": "tool_call"
+    },
+    "seq": 6,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:07.000Z",
+    "event": {
+      "blockIndex": 1,
+      "input": {
+        "content": "hello",
+        "file_path": "projects/demo/NOTES.md"
+      },
+      "messageId": "msg_011ChAqkwZY9YWxYSKg74xuA",
+      "name": "Write",
+      "toolUseId": "toolu_01S5xCDxqM7vQcYqEMZhgxWj",
+      "type": "tool_call"
+    },
+    "seq": 7,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:08.000Z",
+    "event": {
+      "content": "The file projects/demo/src/app.ts has been updated successfully. (file state is current in your context — no need to Read it back)",
+      "isError": false,
+      "meta": {
+        "hunks": [
+          {
+            "lines": [
+              " export function main() {",
+              "-  return 1;",
+              "+  return 2;",
+              " }"
+            ],
+            "newLines": 3,
+            "newStart": 1,
+            "oldLines": 3,
+            "oldStart": 1
+          }
+        ],
+        "tool": "Edit"
+      },
+      "toolUseId": "toolu_01TaVeH393zgkW44RGvyLWFB",
+      "type": "tool_result"
+    },
+    "seq": 8,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:09.000Z",
+    "event": {
+      "content": "File created successfully at: projects/demo/NOTES.md (file state is current in your context — no need to Read it back)",
+      "isError": false,
+      "meta": {
+        "hunks": [],
+        "tool": "Write",
+        "type": "create"
+      },
+      "toolUseId": "toolu_01S5xCDxqM7vQcYqEMZhgxWj",
+      "type": "tool_result"
+    },
+    "seq": 9,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:10.000Z",
+    "event": {
+      "blockIndex": 0,
+      "messageId": "msg_011ChAqm5w5D9SksjoHBPkTn",
+      "text": "`main()` in `projects/demo/src/app.ts` now returns 2, and `projects/demo/NOTES.md` is created containing \"hello\".",
+      "type": "assistant_text"
+    },
+    "seq": 10,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:11.000Z",
+    "event": {
+      "cacheReadTokens": 61509,
+      "cacheWriteTokens": 16639,
+      "costUsd": 0.0760589,
+      "durationMs": 4369,
+      "inputTokens": 6,
+      "model": "claude-sonnet-5-5",
+      "numTurns": 4,
+      "outputTokens": 334,
+      "type": "usage"
+    },
+    "seq": 11,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:12.000Z",
+    "event": {
+      "isError": false,
+      "numTurns": 4,
+      "terminalReason": "completed",
+      "type": "turn_end"
+    },
+    "seq": 12,
+    "turnId": "t1"
+  }
+]

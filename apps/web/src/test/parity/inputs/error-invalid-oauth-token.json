@@ -1,0 +1,67 @@
+[
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:01.000Z",
+    "event": {
+      "claudeCodeVersion": "2.1.327",
+      "cwd": "/spike/f/wd",
+      "mcpServers": [],
+      "model": "claude-haiku-5-5",
+      "sessionId": "16e73e27-c78e-4612-a561-243bc5da19ca",
+      "type": "session_started"
+    },
+    "seq": 1,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:02.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 2,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:03.000Z",
+    "event": {
+      "code": "authentication_failed",
+      "message": "Failed to authenticate. API Error: 401 OAuth access token is invalid.",
+      "source": "api",
+      "type": "error"
+    },
+    "seq": 3,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:04.000Z",
+    "event": {
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0,
+      "costUsd": 0,
+      "durationMs": 2545,
+      "inputTokens": 0,
+      "model": "claude-haiku-5-5",
+      "numTurns": 1,
+      "outputTokens": 0,
+      "type": "usage"
+    },
+    "seq": 4,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:05.000Z",
+    "event": {
+      "apiErrorStatus": 401,
+      "isError": true,
+      "numTurns": 1,
+      "terminalReason": "api_error",
+      "type": "turn_end"
+    },
+    "seq": 5,
+    "turnId": "t1"
+  }
+]

@@ -22,6 +22,7 @@ import { json } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
 import { alice, renderApp } from "@/test/render-app";
 import { pickOption } from "@/test/select-helpers";
+import { arrivalsSettled } from "./new-agent-sheet";
 
 vi.mock("@/lib/auth-client", () => ({ authClient: { getSession: vi.fn() } }));
 vi.mock("@/lib/ws", () => ({
@@ -38,8 +39,10 @@ beforeEach(() => {
   clearInlineDrafts("new-agent");
   vi.mocked(notify).mockClear();
 });
-afterEach(() => {
+afterEach(async () => {
   act(() => closeSheet());
+  // A create's arrival (row or toast) outlives its sheet: let it land here, not in the next test.
+  await arrivalsSettled();
   resetDrafts();
   vi.useRealTimers();
   vi.unstubAllGlobals();

@@ -71,13 +71,19 @@ async function rowWhenShown(ref: string, tries = 12): Promise<HTMLElement | null
 }
 
 /** Runs once the sheet has left the page, so its focus return can't take focus back from the row. */
-function afterSheetClosed(run: () => void, tries = 40) {
-  if (tries > 0 && document.querySelector(SHEET_CONTENT)) {
-    setTimeout(() => afterSheetClosed(run, tries - 1), 25);
-    return;
+async function afterSheetClosed(run: () => void, tries = 40): Promise<void> {
+  for (let i = 0; i < tries && document.querySelector(SHEET_CONTENT); i++) {
+    await new Promise((r) => setTimeout(r, 25));
   }
   run();
 }
+
+/**
+ * Arrivals still waiting for their row (or for the sheet to leave). The sheet closes on success, so the wait outlives
+ * the form and can't be cancelled with it; a test awaits this so one test's toast can't land in the next.
+ */
+const arrivals = new Set<Promise<void>>();
+export const arrivalsSettled = () => Promise.all([...arrivals]).then(() => undefined);
 
 function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
   const qc = useQueryClient();
@@ -142,7 +148,7 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
     // DR1: the result is the sidebar row. When it is shown, it takes the arrival tint and focus, with no toast;
     // otherwise (a phone's closed drawer, a collapsed manager, the icon rail) a toast with Open.
     const go = () => void router.navigate({ to: "/agents/$ref/chat", params: { ref: agent.ref } });
-    void qc
+    const arrival: Promise<void> = qc
       .invalidateQueries({ queryKey: ["agents"] })
       .then(() => rowWhenShown(agent.ref))
       .then((row) =>
@@ -152,7 +158,9 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
             tint(row);
           } else notify({ text: `Created @${agent.handle}`, action: { label: "Open", run: go } });
         }),
-      );
+      )
+      .finally(() => arrivals.delete(arrival));
+    arrivals.add(arrival);
   }
 
   function onSubmit(e: FormEvent) {

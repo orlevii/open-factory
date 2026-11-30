@@ -41,7 +41,7 @@ export function FolderListing({
                 _splat: toSplat(joinPath([...segmentsOf(listing.path), e.name])),
               }}
               aria-label={`${e.name}, ${kindLabel(e)}`}
-              className="grid min-h-8 items-center gap-x-4 px-2 py-1 text-[0.8125rem] leading-[1.125rem] hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring pointer-coarse:min-h-10 @min-[40rem]:grid-cols-[minmax(0,1fr)_6rem_10rem]"
+              className="of-row grid min-h-8 items-center gap-x-4 px-2 py-1 text-[0.8125rem] leading-[1.125rem] pointer-coarse:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-[-2px] @min-[40rem]:grid-cols-[minmax(0,1fr)_6rem_10rem]"
             >
               <span className="break-words">{e.name}</span>
               <span className="text-muted-foreground tabular-nums @min-[40rem]:hidden">

@@ -226,3 +226,38 @@ test("a name with spaces and # opens by its own URL", async () => {
     ),
   );
 });
+
+test("a narrow page shows an Up button to the parent folder, a wide one does not", async () => {
+  const nested = {
+    ...deep,
+    "projects/open-factory/apps": listing("projects/open-factory/apps", []),
+  };
+  mockApi({ ...agentRoutes(), ...filesApi(nested, {}) });
+  stubPageWidth(375);
+  const narrow = renderApp(`/agents/${ref}/files/projects/open-factory/apps`, alice);
+  const up = (await screen.findAllByRole("link", { name: "open-factory" })).find(
+    (l) => !screen.getByRole("navigation", { name: "Path" }).contains(l),
+  );
+  expect(up).toHaveAttribute("href", `/agents/${ref}/files/projects/open-factory`);
+  narrow.unmount();
+
+  stubPageWidth(1440);
+  renderApp(`/agents/${ref}/files/projects/open-factory/apps`, alice);
+  await screen.findByRole("navigation", { name: "Path" });
+  expect(screen.getAllByRole("link", { name: "open-factory" })).toHaveLength(1);
+});
+
+test("a path deeper than three folders lists the middle ones under More folders", async () => {
+  const dir = "a/b/c/d/e";
+  mockApi({ ...agentRoutes(), ...filesApi({ [dir]: listing(dir, []) }, {}) });
+  renderApp(`/agents/${ref}/files/${dir}`, alice);
+  await userEvent.click(await screen.findByRole("button", { name: "More folders" }));
+  expect(await screen.findByRole("menuitem", { name: "b" })).toHaveAttribute(
+    "href",
+    `/agents/${ref}/files/a/b`,
+  );
+  expect(screen.getByRole("menuitem", { name: "c" })).toHaveAttribute(
+    "href",
+    `/agents/${ref}/files/a/b/c`,
+  );
+});

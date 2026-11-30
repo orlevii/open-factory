@@ -13,7 +13,7 @@ import { joinPath, nameOf, parentOf, segmentsOf, toSplat } from "@/features/file
 const MAX_SEGMENTS = 3;
 const linkClass = "underline-offset-4 hover:underline";
 
-type Crumb = { name: string; path: string };
+type CrumbData = { name: string; path: string };
 
 function FolderLink({
   agentRef,
@@ -48,7 +48,7 @@ export function PathStrip({
   drill: boolean;
 }) {
   const segments = segmentsOf(path);
-  const crumbs: Crumb[] = segments.map((name, i) => ({
+  const crumbs: CrumbData[] = segments.map((name, i) => ({
     name,
     path: joinPath(segments.slice(0, i + 1)),
   }));
@@ -135,7 +135,7 @@ function Separator() {
   );
 }
 
-function Crumb({ agentRef, crumb }: { agentRef: string; crumb: Crumb }) {
+function Crumb({ agentRef, crumb }: { agentRef: string; crumb: CrumbData }) {
   return (
     <Fragment>
       <Separator />

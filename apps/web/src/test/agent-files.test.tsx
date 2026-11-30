@@ -1,8 +1,9 @@
+import { EditorView } from "@codemirror/view";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { entry, filesApi, imageFile, listing, opaqueFile, textFile } from "@/test/files-fixtures";
-import { json, mockApi } from "@/test/mock-api";
+import { type Handler, json, mockApi } from "@/test/mock-api";
 import { stubPageWidth } from "@/test/page-width";
 import { refFor } from "@/test/refs";
 import { alice, renderApp } from "@/test/render-app";
@@ -619,4 +620,106 @@ test("in the tree layout, opening an item from the listing does not move focus",
   await userEvent.click(link);
   const name = await screen.findByRole("heading", { level: 2, name: "a.md" });
   expect(name).not.toHaveFocus();
+});
+
+// jsdom has no Range geometry; a focused CodeMirror measures its cursor and selection with it.
+Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
+Range.prototype.getBoundingClientRect ??= () => new DOMRect();
+
+async function openTodo(content = "hi", over: Record<string, Handler> = {}) {
+  const api = mockApi({
+    ...agentRoutes(),
+    ...filesApi(nested, { "notes/todo.md": textFile("notes/todo.md", content, "h1") }),
+    ...over,
+  });
+  renderApp(`/agents/${ref}/files/notes/todo.md`, alice);
+  // The lazy chunk replaces the textarea fallback; typing waits for the editor.
+  const editor = await waitFor(() => {
+    const el = screen.getByRole("textbox", { name: "todo.md" });
+    expect(EditorView.findFromDOM(el)).not.toBeNull();
+    return el;
+  });
+  return { api, editor };
+}
+const putUrl = `/api/agents/${ref}/files/file?path=notes%2Ftodo.md&baseHash=h1`;
+const putSaved = {
+  [`PUT ${putUrl}`]: () => json({ hash: "h2", size: 4, modifiedAt: "2026-11-30T10:00:00.000Z" }),
+};
+
+test("editing then Save changes writes the text with the opened hash", async () => {
+  const { api, editor } = await openTodo("hi", putSaved);
+  await userEvent.click(editor);
+  await userEvent.keyboard("!!");
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  expect(await screen.findByText("Saved")).toBeInTheDocument();
+  const put = api.calls.find((c) => c.method === "PUT");
+  expect(put).toEqual({ method: "PUT", url: putUrl, body: "!!hi" });
+  expect(screen.getByRole("textbox", { name: "todo.md" })).toHaveFocus();
+});
+
+test("Mod-s saves", async () => {
+  const { api, editor } = await openTodo("hi", putSaved);
+  await userEvent.click(editor);
+  await userEvent.keyboard("x{Control>}s{/Control}");
+  expect(await screen.findByText("Saved")).toBeInTheDocument();
+  expect(api.calls.filter((c) => c.method === "PUT")).toHaveLength(1);
+});
+
+test("Discard restores the file and Undo brings the edits back", async () => {
+  const { editor } = await openTodo();
+  await userEvent.click(editor);
+  await userEvent.keyboard("!!");
+  await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+  expect(await screen.findByText(/Discarded/)).toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: "todo.md" })).toHaveFocus();
+  expect(screen.getByRole("textbox", { name: "todo.md" })).toHaveTextContent("hi");
+  expect(screen.getByRole("textbox", { name: "todo.md" })).not.toHaveTextContent("!!hi");
+  await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+  expect(screen.getByRole("textbox", { name: "todo.md" })).toHaveTextContent("!!hi");
+});
+
+test("an untouched CRLF file isn't dirty", async () => {
+  await openTodo("a\r\nb");
+  expect(screen.getByRole("button", { name: "Save changes" })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+});
+
+test("leaving with unsaved edits asks, and cancelling keeps them", async () => {
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  mockApi({
+    ...agentRoutes(),
+    ...filesApi(nested, { "notes/todo.md": textFile("notes/todo.md", "hi", "h1") }),
+  });
+  const { router } = renderApp(`/agents/${ref}/files/notes`, alice);
+  await userEvent.click(
+    (await screen.findAllByRole("link", { name: "todo.md, file" }))[0] as HTMLElement,
+  );
+  const editor = await waitFor(() => {
+    const el = screen.getByRole("textbox", { name: "todo.md" });
+    expect(EditorView.findFromDOM(el)).not.toBeNull();
+    return el;
+  });
+  await userEvent.click(editor);
+  await userEvent.keyboard("!!");
+  const open = `/agents/${ref}/files/notes/todo.md`;
+  const path = screen.getByRole("navigation", { name: "Path" });
+  await userEvent.click(within(path).getByRole("link", { name: "notes" }));
+  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(router.state.location.pathname).toBe(open);
+  expect(screen.getByRole("textbox", { name: "todo.md" })).toHaveTextContent("!!hi");
+  confirm.mockRestore();
+});
+
+test("a refused save shows the OS reason and keeps the edits", async () => {
+  const { editor } = await openTodo("hi", {
+    [`PUT ${putUrl}`]: () =>
+      json({ error: { code: "fs_error", message: "Permission denied" } }, 422),
+  });
+  await userEvent.click(editor);
+  await userEvent.keyboard("!!");
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  expect(await screen.findByText("Permission denied")).toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: "todo.md" })).toHaveTextContent("!!hi");
 });

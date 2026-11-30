@@ -9,17 +9,21 @@ export function FileStrip({
   modifiedAt,
   download,
   dims,
+  nameId,
 }: {
   name: string;
   size: number;
   modifiedAt: string;
   download?: string;
   dims?: string;
+  /** The id of the name, for an editor it labels. */
+  nameId?: string;
 }) {
   const facts = [formatSize(size), formatModified(modifiedAt, new Date())].join(" · ");
   return (
     <div className="flex min-h-10 flex-wrap items-center gap-x-4 gap-y-1 py-1">
       <h2
+        id={nameId}
         tabIndex={-1}
         className="min-w-0 break-words font-heading text-base leading-5 font-semibold tracking-[-0.01em] outline-none"
       >

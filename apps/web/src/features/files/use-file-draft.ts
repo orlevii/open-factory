@@ -1,0 +1,206 @@
+import { ApiError } from "@open-factory/shared";
+import { useQueryClient } from "@tanstack/react-query";
+import { createElement, Fragment, type ReactNode, useEffect, useRef, useState } from "react";
+import { reloadedOutcome } from "@/components/forms/conflict-block";
+import type { Outcome } from "@/components/forms/form-outcome";
+import { Button } from "@/components/ui/button";
+import { filesKey, openFileQuery, saveFile } from "@/features/files/api";
+
+type Draft = { content: string; saved: string; baseHash: string | null };
+type Conflict = { currentHash: string | null };
+/** What the footer's line says. `undo` is the text Discard or Reload replaced. */
+type Status =
+  | { kind: "idle" }
+  | { kind: "saving"; since: number }
+  | { kind: "saved" }
+  | { kind: "discarded" }
+  | { kind: "reloaded" }
+  | { kind: "error"; text: string };
+
+type State = {
+  draft: Draft;
+  conflict: Conflict | undefined;
+  undo: string | undefined;
+  status: Status;
+  /** Bumped by every status change, so the same line set again is announced again. */
+  key: number;
+};
+
+const SLOW_MS = 10_000;
+
+/** The opened text, its edits and its save. The draft is seeded once (key the caller by path): refetches of the
+ *  open file are "the disk" and never replace it. */
+export function useFileDraft(ref: string, path: string, file: { content: string; hash: string }) {
+  const qc = useQueryClient();
+  const [s, setS] = useState<State>(() => ({
+    draft: { content: file.content, saved: file.content, baseHash: file.hash },
+    conflict: undefined,
+    undo: undefined,
+    status: { kind: "idle" },
+    key: 0,
+  }));
+  // The latest state, for handlers that run after a request.
+  const latest = useRef(s);
+  latest.current = s;
+  const saving = s.status.kind === "saving";
+  const [now, setNow] = useState(() => Date.now());
+  const since = s.status.kind === "saving" ? s.status.since : undefined;
+  useEffect(() => {
+    if (since === undefined) return;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [since]);
+
+  const set = (p: Partial<State>) => {
+    const next = { ...latest.current, ...p, key: latest.current.key + 1 };
+    latest.current = next;
+    setS(next);
+  };
+
+  const edit = (content: string) => {
+    const cur = latest.current;
+    latest.current = { ...cur, draft: { ...cur.draft, content }, undo: undefined };
+    // A typed character retires "Saved", "Discarded" and "Reloaded"; an error or a save in flight stays.
+    const k = cur.status.kind;
+    const stale = k === "saved" || k === "discarded" || k === "reloaded";
+    if (stale) latest.current.status = { kind: "idle" };
+    setS(latest.current);
+  };
+
+  async function write(baseHash: string | null) {
+    const sent = latest.current.draft.content;
+    set({ status: { kind: "saving", since: Date.now() }, undo: undefined });
+    setNow(Date.now());
+    try {
+      const res = await saveFile(ref, path, sent, baseHash);
+      const cur = latest.current;
+      set({
+        draft: { ...cur.draft, saved: sent, baseHash: res.hash },
+        conflict: undefined,
+        status: { kind: "saved" },
+      });
+      // The cache is the disk: it now holds what this save wrote, so a later focus check finds nothing new.
+      qc.setQueryData(openFileQuery(ref, path).queryKey, (old) =>
+        old
+          ? {
+              ...old,
+              size: res.size,
+              modifiedAt: res.modifiedAt,
+              view: { kind: "text" as const, content: sent, hash: res.hash },
+            }
+          : old,
+      );
+      void qc.invalidateQueries({ queryKey: [...filesKey(ref), "list"] });
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        const h = e.body.currentHash;
+        set({
+          conflict: { currentHash: typeof h === "string" ? h : null },
+          status: { kind: "idle" },
+        });
+      } else {
+        set({
+          status: { kind: "error", text: e instanceof Error ? e.message : "Couldn't save." },
+        });
+      }
+    }
+  }
+
+  async function save() {
+    if (latest.current.status.kind === "saving") return;
+    const { draft } = latest.current;
+    if (draft.content === draft.saved) return;
+    await write(draft.baseHash);
+  }
+
+  async function overwrite() {
+    const c = latest.current.conflict;
+    if (!c || latest.current.status.kind === "saving") return;
+    await write(c.currentHash);
+  }
+
+  function discard() {
+    const { draft } = latest.current;
+    if (draft.content === draft.saved) return;
+    set({
+      draft: { ...draft, content: draft.saved },
+      undo: draft.content,
+      status: { kind: "discarded" },
+    });
+  }
+
+  function undo() {
+    const { undo: replaced, draft } = latest.current;
+    if (replaced === undefined) return;
+    set({ draft: { ...draft, content: replaced }, undo: undefined, status: { kind: "idle" } });
+  }
+
+  async function reload() {
+    try {
+      const fresh = await qc.fetchQuery({ ...openFileQuery(ref, path), staleTime: 0 });
+      if (fresh.view.kind !== "text") {
+        set({ status: { kind: "error", text: "This file can't be shown as text any more." } });
+        return;
+      }
+      const { content, hash } = fresh.view;
+      const { draft } = latest.current;
+      set({
+        draft: { content, saved: content, baseHash: hash },
+        conflict: undefined,
+        undo: draft.content === content ? undefined : draft.content,
+        status: { kind: "reloaded" },
+      });
+    } catch (e) {
+      set({ status: { kind: "error", text: e instanceof Error ? e.message : "Couldn't reload." } });
+    }
+  }
+
+  const elapsed = since === undefined ? 0 : Math.floor((now - since) / 1000);
+  const outcome = outcomeOf(s, elapsed, undo);
+  return {
+    draft: s.draft,
+    dirty: s.draft.content !== s.draft.saved,
+    saving,
+    edit,
+    save,
+    discard,
+    undo,
+    reload,
+    overwrite,
+    conflict: s.conflict,
+    outcome,
+  };
+}
+
+function outcomeOf(s: State, elapsed: number, onUndo: () => void): Outcome {
+  const outcomeKey = s.key;
+  const undoButton: ReactNode = createElement(
+    Button,
+    { type: "button", variant: "ghost", size: "xs", onClick: onUndo },
+    "Undo",
+  );
+  switch (s.status.kind) {
+    case "saving":
+      return elapsed * 1000 >= SLOW_MS
+        ? { outcomeKey, notice: `Saving… ${elapsed} s` }
+        : { outcomeKey };
+    case "saved":
+      return { outcomeKey, success: "Saved" };
+    case "discarded":
+      return {
+        outcomeKey,
+        success:
+          s.undo === undefined
+            ? "Discarded"
+            : createElement(Fragment, null, "Discarded · ", undoButton),
+      };
+    case "reloaded":
+      return s.undo === undefined
+        ? { outcomeKey, success: "Reloaded from disk" }
+        : reloadedOutcome(onUndo, outcomeKey);
+    case "error":
+      return { outcomeKey, error: s.status.text };
+    case "idle":
+      return { outcomeKey };
+  }
+}

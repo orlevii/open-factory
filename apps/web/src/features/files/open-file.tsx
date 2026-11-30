@@ -4,6 +4,7 @@ import { DownloadCard } from "@/features/files/download-card";
 import { FileStrip } from "@/features/files/file-strip";
 import { ImageFile } from "@/features/files/image-file";
 import { nameOf } from "@/features/files/paths";
+import { TextFile } from "@/features/files/text-file";
 
 /** A non-folder file: its strip, then the body for its kind. */
 export function OpenFile({
@@ -22,14 +23,7 @@ export function OpenFile({
   const download = rawUrl(agentRef, path, true);
   switch (view.kind) {
     case "text":
-      return (
-        <>
-          <FileStrip {...facts} download={download} />
-          <pre className="overflow-auto whitespace-pre-wrap break-words font-mono text-[0.8125rem] leading-5">
-            {view.content}
-          </pre>
-        </>
-      );
+      return <TextFile key={path} agentRef={agentRef} path={path} file={file} view={view} />;
     case "image":
       return (
         <>

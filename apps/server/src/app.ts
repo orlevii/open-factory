@@ -241,7 +241,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   // Who uses a credential, secret, project or skill: read from the agents' config files.
   const readModel = new ConfigReadModel({ db: deps.db, configs: configStore });
   // S10 §8.2: the settings row loads before anything that reads it (the runtimes, boot reconciliation).
-  const settings = await FactorySettings.load(deps.db, readModel, app.log);
+  const settings = await FactorySettings.load(deps.db, app.log);
   app.decorate("factorySettings", settings);
 
   const store = new EventStore(deps.db);

@@ -39,7 +39,6 @@ export const FORM_MSG = {
   handleTaken: "Handle taken.",
   handleSyntax: "Use a–z, 0–9 and -.",
   reportsCycle: "Can't report to its own report.",
-  pickCredential: "Pick a credential.",
   chooseManager: "Choose a manager.",
   taskKeys: "Use task keys, like T-41.",
   dependsSelf: "A task can't depend on itself.",

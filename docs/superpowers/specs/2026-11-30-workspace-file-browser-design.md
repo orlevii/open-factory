@@ -187,87 +187,196 @@ own raw-body parser, as `routes/uploads.ts` does.
 
 ## 7. Web
 
+The design review (designer, against DESIGN.md) is folded in below; §7.9 lists the DESIGN.md amendments this needs.
+
 ### 7.1 Route and URLs
 
 One splat route, `apps/web/src/routes/_app/agents.$ref_.files.$.tsx`: a sibling page like Usage and Configure (`$ref_`
-keeps it out of the session layout), with `BackToAgent` in its header. The splat is the walked path, each segment
-URL-encoded: `/agents/<ref>/files` is the root, `/agents/<ref>/files/projects/open-factory` a folder,
-`/agents/<ref>/files/projects/open-factory/README.md` a file. Whether a path is a folder or a file is the server's
-answer, not the URL's. Pasting the URL into chat links to exactly that place.
+keeps it out of the session layout). The splat is the walked path, each segment URL-encoded: `/agents/<ref>/files` is
+the root, `/agents/<ref>/files/projects/open-factory` a folder, `/agents/<ref>/files/projects/open-factory/README.md`
+a file. The page calls `GET /file` for the URL's path; its `view.kind` says folder or file. Pasting the URL into chat
+links to exactly that place. The document title is "README.md · Files · Ada" (the root: "Files · Ada").
+
+**Terminated agents.** A terminated agent keeps its row and principal, so `store.agentByRef` and
+`GET /api/agents/:ref` still resolve it (no status filter), and the Files route's loader, like Usage's, 404s only for
+an unknown ref. The server's file routes look the agent up with `store.agentByRef` (any status, never creating a
+runtime), then check the workspace folder. `BackToAgent` ("← @ada") resolves its handle through `useHandle`, which
+covers ended agents, and links to the agent's Chat, which renders for a terminated agent (its ended session). The
+"terminated agents have no page" note in the kits plan is about Configure only; Files never gates on `canConfigure`
+or on the agent's status. A test opens Files for a terminated agent with a workspace.
 
 ### 7.2 Layout
 
-From 1024px: the tree on the left (resizable is not required; a fixed column in the spirit of Settings' sub-nav, width
-the designer's call), the right pane shows the open folder's listing or the open file. The page header holds the
-agent, a breadcrumb of the walked path (each segment a link), "→ <link target>" when the open item is a link, and
-Refresh.
+**Breakpoint is a container query, not a viewport width.** The tree shows when the page's content container is at
+least **46rem**: a fixed **14rem** tree and a pane of at least 32rem. Below that (768px, 375px, and a 1024px viewport
+at 125% text and up with the sidebar open) the page is the **drill layout**: the folder listing or the file
+full-width. The tree and the pane scroll independently, like the Inbox; the page header stays put.
 
-Below 1024px: no tree. The page shows the folder listing or the file full-width, and the breadcrumb goes up, like the
-Inbox's list → item drill-down.
+**The page header** is the 48px page header, mirroring Usage's exactly: `BackToAgent`, the h1 "Ada · Files", and
+Refresh at the end (a ghost button with icon and label, icon-only when narrow; while pending a spinner and
+"Refreshing…"). Refresh refetches the loaded folders and the open file's metadata; it never touches a dirty editor's
+text.
 
-Sketch (desktop):
+**The path strip** is a second 40px strip under the header, over the pane (tree layout) or full-width (drill), with a
+rule. It holds the breadcrumb: Geist 13px, each segment a link, the current segment plain and never truncated; when it
+overflows, the middle segments collapse into a "…" menu listing those folders. It wraps and never scrolls sideways. In
+the drill layout it leads with a ghost **Up** button (icon and the parent's name, like the Inbox's back to the list).
+When the open item is a link, "→ <target>" is its own line in the strip: mono (it is a path), wrapping anywhere, never
+truncated.
+
+Sketch (tree layout):
 
 ```
-┌ ← Ada · Files   projects / open-factory / README.md  → /home/ubuntu/projects/open-factory   [Refresh] ┐
-│ ▾ .claude-config        │  README.md · 4.2 KB · modified 3 min ago                     [Download] │
-│ ▾ projects              │  ┌──────────────────────────────────────────────────────────────────┐ │
-│   ▸ open-factory ↗      │  │ # Open Factory                                                   │ │
-│ ▸ notes                 │  │ …                                                                │ │
-│   AGENTS.md             │  └──────────────────────────────────────────────────────────────────┘ │
-│   todo.md               │                                                     [Discard] [Save] │
-└─────────────────────────┴───────────────────────────────────────────────────────────────────────┘
+┌ ← @ada   Ada · Files                                                               [⟳ Refresh] ┐
+├──────────────┬─────────────────────────────────────────────────────────────────────────────────┤
+│ ▸ .claude-   │ projects / open-factory / README.md                                             │
+│ ▾ projects   │ → /home/ubuntu/projects/open-factory                                            │
+│   ▸ open-f 🔗 ├─────────────────────────────────────────────────────────────────────────────────┤
+│ ▸ notes      │ README.md · 4.2 KB · 30 Nov, 14:32                                  [Download]  │
+│   AGENTS.md  │ ┌─────────────────────────────────────────────────────────────────────────────┐ │
+│   todo.md    │ │ # Open Factory                                                              │ │
+│              │ └─────────────────────────────────────────────────────────────────────────────┘ │
+│              ├─────────────────────────────────────────────────────────────────────────────────┤
+│              │ Saved                                              [Discard] [Save changes]     │
+└──────────────┴─────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-### 7.3 Tree and listing
+### 7.3 Navigation, expansion and history
 
-- The tree shows names only (with a link mark on links and a distinct mark on broken links). It loads lazily: a folder
-  fetches its entries when expanded. Opening a URL expands its ancestors. Expanded state lives in memory for the page.
-- The folder listing (right pane) shows name, size and modified, folders first. A row opens its folder or file.
-- Tree and listing read the same `GET /list` query, so one fetch feeds both.
-- A capped folder ends with a line that says the list is partial and gives the total: "Showing 1,000 of 31,204. Open
-  a file by its URL to reach the rest." (wording the designer's call; it must never read as complete).
-- Reload: a folder's entries refetch when it is opened (expanded or navigated to) and when Refresh is pressed
-  (Refresh refetches every loaded folder and the open file's metadata). No polling, no watching.
-- A broken link opens to its row's state: "Link target missing: <target>". No editor, no download.
+- Clicking a tree row navigates (pushes the URL) and, for a folder, expands it. Clicking the chevron only toggles.
+  Enter navigates. Arrow keys only move focus: no fetch, no history entry and no leave prompt per keypress.
+- Browser Back walks the visited paths. Expansion isn't in the URL; it lives in memory for the page.
+- The unsaved-edits guard (`useBlocker`, as in the profile editor: DESIGN's "Leaving dirty asks first") fires on any
+  path change: tree, listing row, breadcrumb, Up, Back, and leaving the page.
+- In the drill layout, opening an item moves focus to the pane's heading; Back returns focus to the row it came from and
+  the listing restores its scroll (the Peeks rule).
+- On a deep-link arrival the tree expands the ancestors and scrolls the selected row to the centre, without moving
+  focus and without the timeline's arrival tint. The open row takes `steel-selected`.
 
-### 7.4 The open file
+### 7.4 Tree and listing
 
-- **Text**: the shared code editor (`apps/web/src/components/code-editor`), always editable. Save and Discard appear
-  once the text differs from what was loaded; `Mod-s` saves (the shared editor already binds it). Leaving with unsaved
-  edits asks first, with the same `useBlocker` guard the profile editor uses. Syntax highlighting comes from
-  CodeMirror's own language registry (`@codemirror/language-data`), matched by file name and lazy-loaded per language,
-  through the editor's existing `languageSlot` compartment; unknown types are plain monospace. If the registry turns
-  out heavy, fall back to the three languages already bundled (JSON, Markdown, YAML). [Q7, flagged for Or.]
-- **Image**: a preview from `GET /raw` (fit to the pane, never upscaled), with name, size, dimensions and Download.
-- **Everything else**: a card with name, size, modified and Download, plus "Larger than 1 MB" when `tooLarge`, else
-  "Not previewed".
-- **Save conflict** (409): the profile editor's conflict block, as is: "This file changed on disk since you opened
-  it." with Reload (discard mine, show disk) and Overwrite (replace disk with mine). Extract it into a shared component
-  if the profile editor's copy is tied to its form.
-- **Changed on disk**: on window focus (and on Refresh), the page refetches the open file's `GET /file` (at most
-  1 MiB of content, which is acceptable for a focus check). If the hash
-  differs and there are no unsaved edits, a line says "Changed on disk" with Reload. If there are unsaved edits, the
-  same line shows; Save will then hit the conflict block. Nothing reloads by itself.
-- **Deleted on disk**: the same check finds the file gone (404 `path_not_found`). The line says "Deleted on disk";
-  the editor keeps its text; Save sends the opened hash, gets 409 with `currentHash: null`, and Overwrite recreates the
-  file. [Q9, flagged for Or.]
-- **Refused save or read**: the OS reason inline under the editor or in the pane ("Permission denied"); edits stay.
+- **Tree**: names only. `role="tree"` with `treeitem`s and `group`s; folders carry `aria-expanded`; rows carry
+  `aria-level`, `aria-posinset` and `aria-setsize` (a capped folder's `aria-setsize` is its `total`); the open item is
+  `aria-current="page"`. Roving tabindex: Tab enters on the open item (or the first row) and Tab leaves. Keys: Up/Down
+  move; Right expands or moves to the first child; Left collapses or moves to the parent; Home/End; Enter opens;
+  typeahead by name. Single-key app shortcuts never fire inside the tree.
+- **Tree rows**: 32px (40px hit on touch); 16px indent per level, capped at 8 levels; Geist 13px names (labels, not
+  mono) truncated in the middle keeping the extension (the Attachments rule), full name as a tooltip. Hover
+  `steel-hover` on fine pointers, selected `steel-selected`, the inset focus ring. The chevron rotates only on its own
+  click; content never animates.
+- **Links**: a 12px muted lucide `Link2` glyph after the name; the accessible name is "<name>, link to <target>". A
+  link to a folder keeps the chevron. A **broken link** has the `Unlink` glyph and the accessible name "<name>, link,
+  target missing"; never colour alone, never crimson (it is information, not an error). Opening it shows "Link target
+  missing: <target>", with no editor and no download.
+- **Folder states in the tree**: loading is a "Loading…" child row with a spinner, shown only after about 200ms; a
+  failed folder is a child row "Couldn't load · Retry" with the alert icon and the error text in crimson; an empty
+  folder is a muted "Empty" row.
+- **A capped folder** ends with a muted, non-interactive row, in the tree and in the listing: "Showing 1,000 of
+  31,204 items. The rest aren't listed; open one by its address." It never reads as complete.
+- **Listing** (the pane, for a folder): from 40rem of container, columns Name · Size · Modified; below, the name on
+  line one and "4.2 KB · 30 Nov, 14:32" muted on line two. Rows are linked rows (hover and press fills, inset focus
+  ring), at least 32px (40px on touch), wrapping rather than truncating; the accessible name is the name plus its
+  kind. An empty folder: "This folder is empty." (one muted line).
+- **Times are absolute** everywhere ("30 Nov, 14:32", with the year when it isn't the current one), tabular numerals:
+  the page doesn't update live, so a relative time would go stale (the Live rows rule).
+- Tree and listing read the same `GET /list` query. A folder refetches when opened (expanded or navigated to) and on
+  Refresh. No polling, no watching.
 
-### 7.5 Page states
+### 7.5 The open file
 
-- Loading: the tree and pane skeletons of the app's other pages.
-- Unknown agent: the app's `ResourceNotFound` ("No agent …", back to agents), as Usage does.
-- Workspace deleted: the whole page shows "This workspace was deleted" (and no tree), not an error.
-- Path not found: the pane says the path doesn't exist, with a link up to the nearest folder in the breadcrumb.
+- **File strip**, for every kind: the name (wraps), size, modified and, for text and images, an outline Download.
+- **Text**: the shared code editor (`apps/web/src/components/code-editor`), always editable, its height filling the
+  pane (svh) with its own scroll. `Mod-s` saves (the shared editor binds it). Tab indents (`indentWithTab`); Esc then
+  Tab leaves the editor (CodeMirror's convention). On touch below `md`, the editor follows whatever the profile editor
+  does about the 16px font that stops iOS zooming. An empty file is a normal editor with one empty line.
+- **Untrusted text.** The file text is third-party text, and DESIGN's Untrusted text rule applies except its
+  40-line clamp (an amendment, §7.9). The editor must wrap lines (`EditorView.lineWrapping`, no sideways scroll at
+  375px), show invisible, bidi and control characters as visible tokens (`highlightSpecialChars` with bidi overrides
+  and zero-width characters included), and render nothing as markdown or links. The shared editor wraps only for
+  Markdown today and doesn't configure special characters, so this changes the shared editor: wrapping becomes an
+  option, and the special-characters set applies to every use (the profile and kit editors gain it too, which DESIGN's
+  rule already asks of them). Syntax colours are the code-block tokens, never orange.
+- **Syntax highlighting**: CodeMirror's own language registry (`@codemirror/language-data`), matched by file name and
+  lazy-loaded per language, through the editor's `languageSlot`; unknown types are plain. If the registry turns out
+  heavy, fall back to the three languages already bundled (JSON, Markdown, YAML). [Q7, flagged for Or.]
+- **Save footer**: DESIGN's Page forms footer at the bottom of the pane column: the outcome line above ghost Discard
+  and primary **Save changes**, side by side (at 200% text, Save wraps under Discard, right-aligned), sticky only while
+  dirty or while an outcome shows, plate background and top rule, no blur. Saving shows "Saving…" with a spinner, and
+  the elapsed time after 10s; success shows "Saved" in the outcome line, faded in over 150ms (no toast). Discard is
+  instant with an inline Undo. Focus stays in the editor after Save or Discard.
+- **One note at a time**, in DESIGN's priority (error, refusal, conflict, hint). A conflict replaces the "Changed on
+  disk" line; they never stack.
+- **Changed on disk**: on window focus (and on Refresh) the page refetches the open file's `GET /file` (at most
+  1 MiB of content, acceptable for a focus check), not while a save is in flight, and never replacing a conflict block
+  already shown. If the hash differs, a quiet inline line above the editor, `role="status"` (polite): clean, "Changed
+  on disk · Reload"; dirty, "Changed on disk. Your edits are kept." with Reload. Nothing reloads by itself.
+- **Save conflict** (409 with a hash): the conflict block. Its copy and its Reload and Overwrite are the profile
+  editor's, with two changes so typed text is never lost by one keypress: on mount focus goes to the block container
+  (`tabindex="-1"`, `role="alert"`), never to a button (DESIGN: a submit moves focus to the problem, not its remedy);
+  and **Reload with a dirty draft is instant with an inline Undo** ("Reloaded from disk · Undo") that restores the
+  draft. The same Undo applies to the "Changed on disk" line's Reload. Extract the block into a shared component; the
+  profile editor takes the same two changes (its Reload has the same flaw).
+- **Deleted on disk**: the focus check finds the file gone (404 `path_not_found`): the line says "Deleted on disk.
+  Your edits are kept." A save then gets 409 with `currentHash: null`, and the block reads "This file was deleted on
+  disk." with one action, **Recreate file** (the Overwrite call, `baseHash=none`), and no Reload: there is nothing to
+  reload. [Q9, flagged for Or.]
+- **Image**: on a plate, fit to the pane, never upscaled, `alt` the file name; dimensions in the file strip. No
+  checkerboard.
+- **Everything else**: the download card (a plate with a rule edge, never nested): a 16px file icon, the reason
+  ("Larger than 1 MB", or "This type isn't previewed"), and one outline Download. The file strip then has no Download,
+  so there are never two. Download is an `<a download>` to `GET /raw?download=1`, named "Download <file name>", per the
+  Attachments rule, not a fetch button.
+- **Refused read or save**: an error-toned line with the alert icon, in the outcome line for a save (edits stay) and
+  in the pane for a read ("Couldn't open it: Permission denied" with Retry).
+- **Skeletons** are static plates at real row heights, no shimmer: eight tree rows; a strip and a plate in the pane. The
+  editor mounts once the content is known, so nothing shifts.
 
-### 7.6 Reaching the page
+### 7.6 Page states
 
-- The agent menu (`features/agents/agent-menu.tsx`) gets **Files** next to Usage, shown for every agent, terminated
-  included.
+- Unknown agent: the app's `ResourceNotFound`, as Usage does.
+- **Workspace deleted**, with no draft: the page keeps the 48px header with `BackToAgent` and shows an Archivo 16/20
+  state heading "This workspace was deleted", one muted line "Its files are no longer on this host.", and a "Back to
+  Ada" link. No tree, no Refresh.
+- **Workspace deleted while the editor holds a draft**: the page, the editor and the draft stay; an error line says
+  "This workspace was deleted. Your edits are kept.", and Save fails with that message.
+- Path not found: an Archivo state heading "Nothing at this path" and a link "Open <nearest existing folder>" from
+  the breadcrumb.
+
+### 7.7 Reaching the page
+
+- The agent menu (`features/agents/agent-menu.tsx`) gets **Files** right after Usage ("Configure, Usage, Files, Open
+  tasks…"), with lucide `Folder` like its neighbours. It shows for every agent, terminated and archived included: never
+  gated by `canConfigure`, and listed for ended agents on the Agents page too (`endedInList`, which today lists only
+  Usage and Open tasks).
 - The command palette gets **Files** on every agent page except Files itself: `AGENT_PAGE` in
-  `features/palette/command-palette.tsx` (today `chat|session|config`) learns `usage` and `files`, and Files is
-  offered on chat, session, config and usage. It opens `/agents/<ref>/files`.
+  `features/palette/command-palette.tsx` (today `chat|session|config`) learns `usage` and `files` and accepts the
+  splat (`/files/...`); Files is a plain entry in the agent-page group, worded like its siblings, with no key hint. It
+  opens `/agents/<ref>/files`. Offering Chat, Session and Configure on the Usage and Files pages too (the designer's
+  suggestion) is out of scope: a separate palette change.
 - Nothing more visible (no header button, no details-panel link). Or will say in the PR's UX review if he wants more.
+
+### 7.8 Navigation highlight
+
+The agent's sidebar row is active on its Files page, as on Chat, Session and Configuration. Files is not a nav item and
+has no `g` shortcut.
+
+### 7.9 DESIGN.md amendments (shipped in the implementation PR)
+
+1. **Layout → Agent views**: the agent's sidebar row is active on its Files page too, alongside Chat, Session and
+   Configuration. Files is not a nav item and has no `g` shortcut.
+2. **Components → Untrusted text**: add "The Files editor is the one exception to the clamp: an editable whole file
+   opens in full. It still wraps, shows invisible, bidi and control characters as tokens, and is never markdown or
+   links."
+3. **Components → a new "Files" entry**: the 46rem container breakpoint (a 14rem tree and a pane of at least 32rem,
+   else the drill layout with Up); the 48px header plus the 40px path strip (breadcrumb with a "…" collapse, the
+   link target as its own mono line); the tree (names only, link and broken-link glyphs, capped-folder row, folder
+   states); the listing (columns from 40rem, absolute times); the editor's Untrusted-text exception; the Page forms
+   footer; Reload with Undo; and the conflict block's focus on the container, not a button.
+4. **Components → Page forms / conflict**: "A conflict block takes focus on its container, never on Reload or
+   Overwrite; Reload over a dirty draft is instant with an inline Undo." This applies to the profile and kit editors
+   too.
+
+No pitch or Don'ts change: the tree uses no orange except the focus ring, and no 30° shapes.
 
 ## 8. Testing
 
@@ -282,9 +391,14 @@ Per AGENTS.md, behaviour at the cheapest level that can fail:
   unknown agent → 404; missing workspace → 404 `workspace_deleted` (terminated agent with a workspace still works);
   a folder path on `GET /file` answers `folder`; a FIFO is a download-only file and `GET /raw` refuses it without hanging; following a link outside the workspace works (the deliberate boundary, tested so nobody "fixes" it); no session →
   401 on every route.
-- Web (app-level, mocked network): opening a URL opens that file with its ancestors expanded; edit then Save; a 409
-  shows the conflict block and Overwrite saves; focus after an outside change shows "Changed on disk"; the deleted
-  workspace state; leaving with unsaved edits asks; the palette's Files opens the page.
+- Web (app-level, mocked network): opening a URL opens that file with its ancestors expanded; a folder URL shows its
+  listing; edit then Save shows "Saved"; a 409 moves focus to the conflict block (not a button) and Overwrite saves;
+  Reload over a dirty draft then Undo restores the draft; focus after an outside change shows "Changed on disk"; a
+  deleted file offers Recreate file; the deleted-workspace page without a draft, and the kept draft with the error
+  line when it has one; leaving with unsaved edits asks; Files opens for a terminated agent and its BackToAgent links
+  to its Chat; the tree's keyboard (arrows move without navigating, Enter opens); the agent menu shows Files for an
+  ended agent; the palette offers Files on chat, session, config and usage pages.
+- Shared editor: invisible and bidi characters render as tokens in every editor (the profile editor too).
 - Hardening untouched: the existing `SafeFs`, links and kit/profile tests must keep passing unchanged.
 
 ## 9. Left to the builder
@@ -301,5 +415,6 @@ the exact error copy within the rules above.
 - ADR 0031 (not in this checkout) is implemented in `uploads/sniff.ts` and `routes/uploads.ts`; both are reused (sniff
   unchanged; the serving headers and `disposition()` extracted into a shared helper). The 1 MiB text cap is the one
   new number and moves to `@open-factory/shared`.
-- The shared code editor, its `Mod-s` binding and `languageSlot`; the profile editor's conflict block and `useBlocker`
-  guard; `BackToAgent`, `ResourceNotFound`, the agent menu and the palette.
+- The shared code editor, its `Mod-s` binding and `languageSlot` (gaining a wrapping option and special-character
+  tokens, §7.5); the profile editor's conflict block, extracted and amended (focus on the container, Reload with
+  Undo), and its `useBlocker` guard; `BackToAgent`, `ResourceNotFound`, the agent menu and the palette.

@@ -163,6 +163,29 @@
 - [ ] **Step 4: Run** `pnpm vitest run apps/server/src/harnesses apps/server/src/agents apps/server/src/credentials` (one run, then `pnpm typecheck`). Expected: PASS.
 - [ ] **Step 5: Commit** `refactor(server)!: harness adapters behind a registry`.
 
+### Task 5b: Claude Code fixes from the smoke run (of-cto, 2026-11-30)
+
+`pnpm smoke:docker` on files/2-web (Claude Code 2.1.331, `model: haiku`, a real token) passed except for two items.
+
+**Files:**
+- Modify: `apps/server/scripts/smoke-docker.ts`, `packages/shared/src/commands.ts` (`parseCommands`), `packages/harness/src/claude/process.ts` (`commandsOf`), and the Claude adapter's `commands()` mapping once Task 5 moves it.
+- Test: `packages/shared/src/commands.test.ts`, `packages/harness/src/claude/process.test.ts`
+
+**1. Smoke step 1 asserts the wording, not the behaviour.**
+- [ ] Replace the check "1. reply says the heron fact and names the heron-fact skill". Assert instead that turn 1's events contain a `tool_call` named `Skill` with `input.skill === "heron-fact"` (after PR 3 this is `op: "other"`, `name: "Skill"`; keep the check on the native name), **and** that the reply text contains `HERON_FACT`. The model may use the skill without naming it.
+- [ ] Print the model from `system/init` (`init.model`) in the smoke output's step 1 detail, so the run shows which model answered.
+
+**2. "dropped a malformed command entry" ×3 with Claude Code 2.1.331.**
+Known so far (tech lead, Claude Code 2.1.332 `initialize` run offline with a throwaway `CLAUDE_CONFIG_DIR`, no credential): 1 of 48 entries fails `commandSchema`, namely `{"name":"__remote-workflow","description":"Run the workflow script delivered in this session environment (server-launched sessions only)","argumentHint":"","builtin":true}`. The leading `_` fails `COMMAND_NAME_PATTERN`. The smoke's other two dropped entries are logged with their JSON (`entry`, ≤300 chars) in the smoke server log.
+- [ ] **Step 1:** Read the three `entry` values from the smoke log (or rerun the offline `initialize` capture above with the image's `claude` 2.1.331 and the smoke agent's skills linked) and add each as a fixture line in `packages/harness/fixtures/u3/` (scrubbed; no token is involved in `initialize`).
+- [ ] **Step 2: Failing tests** in `commands.test.ts`, one per shape found:
+  - a `builtin` command whose name starts with `_` (internal, "server-launched sessions only") is **left out without a warning**. It's on an explicit `INTERNAL_COMMANDS` rule (name starts with `_`, with a comment saying why), in line with the spec's ignore-list rule: deliberate, not dropped silently by accident;
+  - an entry with one bad alias keeps the command and drops only that alias (if that's one of the shapes);
+  - any other shape found is either accepted (if it's a legitimate command the composer should offer, widening the schema only as far as the bounds allow; the bounds are security bounds, see the schema's comment) or stays a warned drop with the reason in a comment.
+- [ ] **Step 3:** Implement in `parseCommands`, so the harness and the server (which both call it) agree. Run `pnpm vitest run packages/shared/src/commands.test.ts packages/harness/src/claude`. Expected: PASS, and replaying the 2.1.331 fixture logs no drop.
+- [ ] **Step 4:** Rerun `pnpm smoke:docker` (alone on the host, with the real token by path only, per Task 12's token rules). Expected: all steps pass, no "dropped a malformed command entry" line, and the init model printed.
+- [ ] **Step 5: Commit** `fix(harness): accept Claude Code 2.1.331's command list; smoke asserts the Skill call`.
+
 ### Task 6: Availability: installed harnesses only
 
 **Files:**

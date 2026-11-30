@@ -11,6 +11,8 @@ const base: StatusInputs = {
   hasPendingWork: false,
   queuedWake: false,
   processRunning: false,
+  agentTasks: false,
+  otherTasks: false,
 };
 test.each<[string, Partial<StatusInputs>, AgentStatus]>([
   ["nothing", {}, "hibernated"],
@@ -43,6 +45,22 @@ test.each<[string, Partial<StatusInputs>, AgentStatus]>([
     { errored: true, attempting: true, working: true, processRunning: true },
     "working",
   ],
+  ["background subagent", { processRunning: true, agentTasks: true }, "working"],
+  [
+    "background subagent beats paused",
+    { processRunning: true, agentTasks: true, credentialPaused: true },
+    "working",
+  ],
+  ["shell only", { processRunning: true, otherTasks: true }, "waiting"],
+  [
+    "shell + paused",
+    { processRunning: true, otherTasks: true, credentialPaused: true },
+    "rate_limited",
+  ],
+  ["shell + queued wake", { processRunning: true, otherTasks: true, queuedWake: true }, "queued"],
+  ["shell, no process", { otherTasks: true }, "hibernated"],
+  ["subagent and shell", { processRunning: true, agentTasks: true, otherTasks: true }, "working"],
+  ["errored with tasks", { errored: true, processRunning: true, otherTasks: true }, "errored"],
 ])("%s", (_n, over, want) => {
   expect(statusOf({ ...base, ...over })).toBe(want);
 });

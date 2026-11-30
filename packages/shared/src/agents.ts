@@ -20,6 +20,7 @@ export const agentStatusSchema = z.enum([
   "hibernated",
   "queued",
   "working",
+  "waiting",
   "idle",
   "rate_limited",
   "errored",

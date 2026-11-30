@@ -22,6 +22,8 @@ type Status =
 type State = {
   /** The path this state is for: another path starts it afresh. */
   path: string;
+  /** Counts the starts of this state: a request that began under another one is stale when it ends. */
+  generation: number;
   /** False until a text has been seen to seed the draft with. */
   seeded: boolean;
   draft: Draft;
@@ -42,8 +44,9 @@ export function useFileDraft(
   file: { content: string; hash: string } | undefined,
 ) {
   const qc = useQueryClient();
-  const seed = (): State => ({
+  const seed = (generation: number): State => ({
     path,
+    generation,
     seeded: file !== undefined,
     draft: {
       content: file?.content ?? "",
@@ -55,12 +58,13 @@ export function useFileDraft(
     status: { kind: "idle" },
     key: 0,
   });
-  const [kept, setS] = useState<State>(seed);
+  const [kept, setS] = useState<State>(() => seed(0));
   // Another path, or the first text of this one: the state starts from it.
   const restart = kept.path !== path || (!kept.seeded && file !== undefined);
-  const s = restart ? seed() : kept;
+  const s = restart ? seed(kept.generation + 1) : kept;
   if (restart) setS(s);
-  // The latest state, for handlers that run after a request.
+  // The latest state, for handlers that run after a request. Written in render (not in an effect) on purpose:
+  // a handler can fire before any effect of the commit that restarted the state, and must see the new one.
   const latest = useRef(s);
   latest.current = s;
   const saving = s.status.kind === "saving";
@@ -90,14 +94,15 @@ export function useFileDraft(
 
   async function write(baseHash: string | null) {
     const sent = latest.current.draft.content;
+    const { generation } = latest.current;
     set({ status: { kind: "saving", since: Date.now() }, undo: undefined });
     setNow(Date.now());
     try {
       const res = await saveFile(ref, path, sent, baseHash);
       const cur = latest.current;
       // Typing during the save moved the text on: it is dirty again, so "Saved" would be wrong.
-      // Another path has the state now: the save only reached the disk.
-      if (cur.path === path) {
+      // Another start (a path change, a re-seed) has the state now: the save only reached the disk.
+      if (cur.generation === generation) {
         set({
           draft: { ...cur.draft, saved: sent, baseHash: res.hash },
           conflict: undefined,
@@ -115,7 +120,7 @@ export function useFileDraft(
       }));
       void qc.invalidateQueries({ queryKey: [...filesKey(ref), "list"] });
     } catch (e) {
-      if (latest.current.path !== path) return;
+      if (latest.current.generation !== generation) return;
       if (e instanceof ApiError && e.status === 409) {
         const h = e.body.currentHash;
         set({
@@ -167,9 +172,10 @@ export function useFileDraft(
   }
 
   async function reload() {
+    const { generation } = latest.current;
     try {
       const fresh = await qc.fetchQuery({ ...openFileQuery(ref, path), staleTime: 0 });
-      if (latest.current.path !== path) return;
+      if (latest.current.generation !== generation) return;
       if (fresh.view.kind !== "text") {
         set({ status: { kind: "error", text: "This file can't be shown as text any more." } });
         return;
@@ -183,6 +189,7 @@ export function useFileDraft(
         status: { kind: "reloaded" },
       });
     } catch (e) {
+      if (latest.current.generation !== generation) return;
       set({ status: { kind: "error", text: e instanceof Error ? e.message : "Couldn't reload." } });
     }
   }

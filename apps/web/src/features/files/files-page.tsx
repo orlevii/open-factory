@@ -47,7 +47,12 @@ export function FilesPage({ agentRef, path }: { agentRef: string; path: string }
   if (file.data && view?.kind === "text" && (shown?.path !== path || shown.view !== view)) {
     setShown({ path, file: file.data, view });
   }
-  const text = shown?.path === path ? shown : undefined;
+  // The freshest text of this path: a draft seeded on a return to a path never starts from an older answer.
+  const fresh = file.data && view?.kind === "text" ? { path, file: file.data, view } : undefined;
+  const text = fresh ?? (shown?.path === path ? shown : undefined);
+  // The tree skeleton is for the first load only: after that the tree stays mounted, keeping its expanded folders.
+  const [treeSeen, setTreeSeen] = useState(false);
+  if (!treeSeen && !file.isPending) setTreeSeen(true);
   const d = useFileDraft(agentRef, path, text?.view);
   // A deleted workspace replaces the page, unless the editor holds edits (or an Undo): they stay, with the error line.
   const held = d.dirty || d.hasUndo;
@@ -68,11 +73,7 @@ export function FilesPage({ agentRef, path }: { agentRef: string; path: string }
         ) : (
           <div className="flex gap-4">
             {!drill &&
-              (file.isPending ? (
-                <TreeSkeleton />
-              ) : (
-                <FileTree agentRef={agentRef} openPath={path} />
-              ))}
+              (!treeSeen ? <TreeSkeleton /> : <FileTree agentRef={agentRef} openPath={path} />)}
             <FilePane
               agentRef={agentRef}
               name={name}

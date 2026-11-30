@@ -634,14 +634,14 @@ async function openTodo(content = "hi", over: Record<string, Handler> = {}) {
     ...filesApi(nested, { "notes/todo.md": textFile("notes/todo.md", content, "h1") }),
     ...over,
   });
-  const { queryClient } = renderApp(`/agents/${ref}/files/notes/todo.md`, alice);
+  const { queryClient, router } = renderApp(`/agents/${ref}/files/notes/todo.md`, alice);
   // The lazy chunk replaces the textarea fallback; typing waits for the editor.
   const editor = await waitFor(() => {
     const el = screen.getByRole("textbox", { name: "todo.md" });
     expect(EditorView.findFromDOM(el)).not.toBeNull();
     return el;
   });
-  return { api, editor, queryClient };
+  return { api, editor, queryClient, router };
 }
 const putUrl = `/api/agents/${ref}/files/file?path=notes%2Ftodo.md&baseHash=h1`;
 const putSaved = {
@@ -1089,4 +1089,118 @@ test("Discard while the file is gone keeps the editor and its Undo", async () =>
   expect(screen.queryByText("Nothing at this path")).toBeNull();
   await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
   await waitFor(() => expect(editor).toHaveTextContent("!!hi"));
+});
+
+const bUrl = `GET /api/agents/${ref}/files/file?path=notes%2Fb.txt`;
+const bAnswer = () => json(textFile("notes/b.txt", "bee", "hb"));
+const goTo = (router: Awaited<ReturnType<typeof openTodo>>["router"], splat: string) =>
+  act(async () => {
+    await router.navigate({ to: "/agents/$ref/files/$", params: { ref, _splat: splat } });
+  });
+const editorOf = (name: string) =>
+  waitFor(() => {
+    const el = screen.getByRole("textbox", { name });
+    expect(EditorView.findFromDOM(el)).not.toBeNull();
+    return el;
+  });
+const later = <T,>() => {
+  let settle!: (r: T) => void;
+  const promise = new Promise<T>((r) => {
+    settle = r;
+  });
+  return { promise, settle };
+};
+const settleSoon = (fn: () => void) =>
+  act(async () => {
+    fn();
+    await new Promise((r) => setTimeout(r, 50));
+  });
+
+test("a save that lands after leaving the file does not touch the next file", async () => {
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  const put = later<Response>();
+  const { api, editor, router } = await openTodo("hi", { [`PUT ${putUrl}`]: () => put.promise });
+  api.on(bUrl, bAnswer);
+  await type(editor, "!!");
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await goTo(router, "notes/b.txt");
+  const b = await editorOf("b.txt");
+  await settleSoon(() =>
+    put.settle(json({ hash: "h2", size: 4, modifiedAt: "2026-11-30T10:00:00.000Z" })),
+  );
+  expect(b).toHaveTextContent("bee");
+  expect(screen.queryByText("Saved")).toBeNull();
+  expect(screen.getByRole("button", { name: "Save changes" })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+});
+
+test("a conflict that arrives after leaving the file does not show in the next file", async () => {
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  const put = later<Response>();
+  const { api, editor, router } = await openTodo("hi", { [`PUT ${putUrl}`]: () => put.promise });
+  api.on(bUrl, bAnswer);
+  await type(editor, "!!");
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await goTo(router, "notes/b.txt");
+  const b = await editorOf("b.txt");
+  await settleSoon(() => put.settle(err("changed_on_disk", 409, { currentHash: "h9" })()));
+  expect(b).toHaveTextContent("bee");
+  expect(screen.queryByText("This file changed on disk since you opened it.")).toBeNull();
+});
+
+test("a failed reload that ends after leaving the file shows nothing in the next file", async () => {
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  const { api, editor, router } = await openTodo("hi");
+  api.on(bUrl, bAnswer);
+  await type(editor, "!!");
+  const reloading = later<Response>();
+  api.on(getUrl, todoAt("by agent", "h2"));
+  await comeBack();
+  await note("Changed on disk");
+  api.on(getUrl, () => reloading.promise);
+  await userEvent.click(screen.getByRole("button", { name: "Reload" }));
+  api.on(bUrl, bAnswer);
+  await goTo(router, "notes/b.txt");
+  const b = await editorOf("b.txt");
+  await settleSoon(() => reloading.settle(err("fs_error", 500)()));
+  expect(b).toHaveTextContent("bee");
+  expect(screen.queryByText("Couldn't reload.")).toBeNull();
+  expect(screen.queryByText("fs_error")).toBeNull();
+});
+
+test("a save that lands after leaving and coming back leaves the re-seeded file clean", async () => {
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  const put = later<Response>();
+  const { api, editor, router } = await openTodo("hi", { [`PUT ${putUrl}`]: () => put.promise });
+  api.on(bUrl, bAnswer);
+  await type(editor, "!!");
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await goTo(router, "notes/b.txt");
+  await editorOf("b.txt");
+  await goTo(router, "notes/todo.md");
+  const back = await editorOf("todo.md");
+  await settleSoon(() =>
+    put.settle(json({ hash: "h2", size: 4, modifiedAt: "2026-11-30T10:00:00.000Z" })),
+  );
+  expect(back).toHaveTextContent("hi");
+  expect(screen.queryByText("Saved")).toBeNull();
+  expect(screen.getByRole("button", { name: "Save changes" })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+});
+
+test("opening a file that is not cached keeps the tree's expanded folders", async () => {
+  const { api, router } = await openTodo("hi");
+  expect(await screen.findByRole("treeitem", { name: "b.txt" })).toBeInTheDocument();
+  const a = later<Response>();
+  api.on(`GET /api/agents/${ref}/files/file?path=a.txt`, () => a.promise.then((r) => r.clone()));
+  const going = router.navigate({ to: "/agents/$ref/files/$", params: { ref, _splat: "a.txt" } });
+  expect(screen.getByRole("treeitem", { name: "b.txt" })).toBeInTheDocument();
+  await settleSoon(() => a.settle(json(textFile("a.txt", "yo", "h2"))));
+  await going;
+  await editorOf("a.txt");
+  expect(screen.getByRole("treeitem", { name: "b.txt" })).toBeInTheDocument();
 });

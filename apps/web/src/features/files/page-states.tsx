@@ -1,7 +1,9 @@
+import { useQueries } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ErrorLine } from "@/components/error-line";
 import { Skeleton } from "@/components/ui/skeleton";
-import { nameOf, parentOf, toSplat } from "@/features/files/paths";
+import { folderQuery } from "@/features/files/api";
+import { ancestorsOf, nameOf, toSplat } from "@/features/files/paths";
 
 const heading = "font-heading text-base leading-5 font-semibold tracking-[-0.01em]";
 const muted = "text-[0.8125rem] leading-[1.125rem] text-muted-foreground";
@@ -22,19 +24,26 @@ export function WorkspaceDeleted({ agentRef, name }: { agentRef: string; name: s
   );
 }
 
-/** The path isn't there: offers the deepest folder above it. */
+/** The path isn't there: offers the deepest existing folder above it (ancestors probed in parallel). */
 export function NothingHere({ agentRef, path }: { agentRef: string; path: string }) {
-  const folder = parentOf(path);
+  const ancestors = ancestorsOf(path);
+  const probes = useQueries({
+    queries: ancestors.map((a) => ({ ...folderQuery(agentRef, a), retry: false })),
+  });
+  const settled = probes.every((p) => !p.isPending);
+  const deepest = ancestors.findLast((_, i) => probes[i]?.isSuccess);
   return (
     <div className="grid max-w-xl gap-3 py-2">
       <h2 className={heading}>Nothing at this path</h2>
-      <Link
-        to="/agents/$ref/files/$"
-        params={{ ref: agentRef, _splat: toSplat(folder) }}
-        className="w-fit text-sm underline-offset-4 hover:underline"
-      >
-        Open {folder === "" ? "Files" : nameOf(folder)}
-      </Link>
+      {settled && deepest !== undefined && (
+        <Link
+          to="/agents/$ref/files/$"
+          params={{ ref: agentRef, _splat: toSplat(deepest) }}
+          className="w-fit text-sm underline-offset-4 hover:underline"
+        >
+          Open {deepest === "" ? "Files" : nameOf(deepest)}
+        </Link>
+      )}
     </div>
   );
 }

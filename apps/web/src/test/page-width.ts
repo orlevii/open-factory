@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 
-/** Installs a ResizeObserver that reports `px` as the observed element's width as soon as it observes (jsdom has none). */
+/** Installs a ResizeObserver that reports `px` as the observed element's content-box width (what useDrill measures) as soon as it observes (jsdom has none). */
 export function stubPageWidth(px: number) {
   vi.stubGlobal(
     "ResizeObserver",

@@ -58,7 +58,7 @@ export const agents = pgTable(
     reportsTo: text("reports_to")
       .notNull()
       .references(() => principals.id, { onDelete: "restrict" }),
-    /** Run state: the credential the current or last process started on; what it *should* use is agent.yaml or the factory default. */
+    /** Run state: the credential the current or last process started on; what it *should* use is its agent.yaml. */
     startedCredentialId: text("started_credential_id").references(() => credentials.id, {
       onDelete: "set null",
     }),

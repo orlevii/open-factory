@@ -77,7 +77,7 @@ const row = (label: string) =>
     .getByText(label, { selector: "[data-run-setting] *" })
     .closest("[data-run-setting]") as HTMLElement;
 
-test("an unset model reads Claude Code default, with no Factory default link or Override", async () => {
+test("an unset model reads Claude Code default, with no default link or Override", async () => {
   show({ yaml: { runtime: "docker" } });
   await screen.findByRole("heading", { level: 2, name: "Run settings" });
   const model = row("Model");

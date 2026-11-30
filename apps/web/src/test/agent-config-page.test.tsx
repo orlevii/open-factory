@@ -201,7 +201,7 @@ test("clearing a custom model removes the key: Save sends agent.yaml without it"
   });
 });
 
-test("an unset model reads Claude Code default, with no Factory default link", async () => {
+test("an unset model reads Claude Code default, with no default link", async () => {
   config = cfg({
     files: { ...cfg().files, "agent.yaml": file("runtime: docker\n", "h-yaml") },
   });

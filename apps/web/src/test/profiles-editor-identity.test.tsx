@@ -158,10 +158,10 @@ test("an emptied display name removes the key: the folder name applies", async (
   expect(put).not.toHaveProperty("doc.yaml.display_name");
 });
 
-test("Run settings read Factory default for unset keys, with no credential row", async () => {
+test("Run settings read Claude Code default for unset keys, with no credential row", async () => {
   await open();
   const run = screen.getByRole("heading", { level: 2, name: "Run settings" }).closest("section");
-  expect(within(run as HTMLElement).getAllByText("Factory default").length).toBeGreaterThan(0);
+  expect(within(run as HTMLElement).getAllByText("Claude Code default").length).toBeGreaterThan(0);
   expect(within(run as HTMLElement).queryByText("Credential")).toBeNull();
   expect(screen.queryByRole("heading", { level: 2, name: "Projects" })).toBeNull();
   expect(screen.queryByRole("heading", { level: 2, name: "Spawning" })).toBeNull();

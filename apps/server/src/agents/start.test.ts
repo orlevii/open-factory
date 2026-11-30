@@ -51,7 +51,7 @@ let prepareStart: StartPreparer;
 let prepareDockerStart: StartPreparer;
 /** Stands in for the runtimes' `started`: what a loaded spawner's process started with. */
 const loaded = new Map<string, Effective>();
-/** The fixture's persistent agent: local, `secrets: { GH_TOKEN: gh-work }`, `projects: [app]`, the default credential. */
+/** The fixture's persistent agent: local, `secrets: { GH_TOKEN: gh-work }`, `projects: [app]`, and its own credential. */
 let agent: AgentRecord;
 let seq = 0;
 

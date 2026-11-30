@@ -34,7 +34,7 @@ test("stored: the stored list, the denylist flagged, nothing dropped", () => {
   expect(list).toHaveLength(spikeList().length - 1);
   expect(byName(list, "spike-echo")?.denied).toBeUndefined();
   expect(byName(list, "model")?.denied).toBe(
-    "/model isn't available: the model and effort are set in Configure or the factory defaults.",
+    "/model isn't available: the model and effort are set in Configure.",
   );
   expect(byName(list, "not-yet-started")).toBeUndefined();
 });

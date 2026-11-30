@@ -551,7 +551,7 @@ test("assembled kits: sources and collisions: kits github then acme both set GH_
   }
 }, 30_000);
 
-// ---------- fast create (T-4 PR 5 done-whens): REST → agent.yaml → start with the credential and the default model ----------
+// ---------- fast create (T-4 PR 5 done-whens): REST → agent.yaml → start with the only credential and no model ----------
 
 test("fast create answers: a handle and a manager make an agent that starts with the only credential and passes no model, and its reply reaches the human", async () => {
   const f = createFakeClaude({ scenario: "reply" });

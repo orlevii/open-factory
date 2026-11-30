@@ -128,7 +128,7 @@ declare module "fastify" {
     profiles: ProfileIndex;
     /** The `kits/<name>/` folders and their index; `default` is ensured at boot and on every scan. */
     kits: KitIndex;
-    /** An agent's effective config: its config files plus the factory defaults (spec §6.1). */
+    /** An agent's effective config: its config files resolved for a start (spec §6.1). */
     resolver: ConfigResolver;
     /** The one change path for agent config changes: notice, image refresh, restart when idle. */
     configChanges: ConfigChanges;

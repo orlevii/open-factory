@@ -1,4 +1,4 @@
-import { folderListingSchema } from "@open-factory/shared";
+import { folderListingSchema, openFileSchema } from "@open-factory/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { requireUser } from "../auth/require-user.ts";
@@ -34,6 +34,21 @@ export const filesRoutes: FastifyPluginAsyncZod = async (app) => {
     async (req) => {
       const ref = await agentRef(req.params.ref);
       return files.list(ref, parseWalkedPath(req.query.path));
+    },
+  );
+
+  app.get(
+    "/api/agents/:ref/files/file",
+    {
+      schema: {
+        params: refParams,
+        querystring: z.object({ path: z.string().default("") }),
+        response: { 200: openFileSchema },
+      },
+    },
+    async (req) => {
+      const ref = await agentRef(req.params.ref);
+      return files.open(ref, parseWalkedPath(req.query.path));
     },
   );
 };

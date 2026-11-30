@@ -1,7 +1,9 @@
-import { readlinkSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { readlinkSync, rmSync, symlinkSync } from "node:fs";
 import path from "node:path";
 import { schema } from "@open-factory/db";
-import type { FolderListing } from "@open-factory/shared";
+import { type FolderListing, MAX_TEXT_BYTES, type OpenFile } from "@open-factory/shared";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { makeTestApp } from "../test/helpers.ts";
@@ -9,7 +11,10 @@ import { UNKNOWN_REF } from "../test/principals.ts";
 import { seedWorkspace } from "./files.fixtures.ts";
 
 /** Every route of the file browser, as [method, url tail]; each task appends its rows. */
-export const ROUTES = [["GET", "list?path="]] as const;
+export const ROUTES = [
+  ["GET", "list?path="],
+  ["GET", "file?path="],
+] as const;
 
 let t: Awaited<ReturnType<typeof makeTestApp>>;
 let cookie: string;
@@ -33,6 +38,9 @@ const call = (method: string, u: string, o: { cookie?: string } = { cookie }) =>
     ...(o.cookie ? { headers: { cookie: o.cookie } } : {}),
   });
 const list = (p: string) => call("GET", url("ada", `list?path=${encodeURIComponent(p)}`));
+const open = (p: string, handle = "ada") =>
+  call("GET", url(handle, `file?path=${encodeURIComponent(p)}`));
+const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 
 describe("GET /files/list", () => {
   test("the root lists folders first, then files, dotfiles included, with link kinds and targets", async () => {
@@ -95,6 +103,63 @@ describe("GET /files/list", () => {
       .where(eq(schema.agents.id, sql`(select id from principals where handle = ${"ada2"})`));
     const res = await call("GET", url("ada2", "list?path="));
     expect(res.statusCode).toBe(200);
+  });
+});
+
+describe("GET /files/file", () => {
+  test("a text file opens with its content and hash", async () => {
+    const res = await open("AGENTS.md");
+    expect(res.statusCode).toBe(200);
+    const body = res.json<OpenFile>();
+    expect(body).toMatchObject({ path: "AGENTS.md", size: 8 });
+    expect(body.view).toEqual({
+      kind: "text",
+      content: "# Agent\n",
+      hash: sha256("# Agent\n"),
+    });
+  });
+
+  test("exactly 1 MiB is text; one byte more is a too-large file", async () => {
+    const exact = (await open("exact.txt")).json<OpenFile>();
+    expect(exact.view).toMatchObject({ kind: "text" });
+    expect(exact.view.kind === "text" && exact.view.content.length).toBe(MAX_TEXT_BYTES);
+    const big = (await open("big.txt")).json<OpenFile>();
+    expect(big.view).toEqual({ kind: "file", tooLarge: true });
+  });
+
+  test("an empty file is empty text", async () => {
+    const body = (await open("empty.txt")).json<OpenFile>();
+    expect(body.view).toEqual({ kind: "text", content: "", hash: sha256("") });
+  });
+
+  test("an image within the upload limits opens as an image", async () => {
+    const body = (await open("pic.png")).json<OpenFile>();
+    expect(body.view).toEqual({ kind: "image", mime: "image/png", width: 2, height: 3 });
+  });
+
+  test.each(["bin.dat", "page.html"])("%s is download-only", async (name) => {
+    const body = (await open(name)).json<OpenFile>();
+    expect(body.view).toEqual({ kind: "file", tooLarge: false });
+  });
+
+  test("a folder answers folder", async () => {
+    const body = (await open("notes")).json<OpenFile>();
+    expect(body.view).toEqual({ kind: "folder" });
+  });
+
+  test("a FIFO is download-only and opening it doesn't hang", async () => {
+    const fifo = path.join(t.seededWorkdir("ada"), "pipe");
+    rmSync(fifo, { force: true });
+    execFileSync("mkfifo", [fifo]);
+    const body = (await open("pipe")).json<OpenFile>();
+    expect(body.view).toEqual({ kind: "file", tooLarge: false });
+  });
+
+  test("a file through a link carries the link target", async () => {
+    symlinkSync("todo.md", path.join(t.seededWorkdir("ada"), "notes", "link.md"));
+    const body = (await open("notes/link.md")).json<OpenFile>();
+    expect(body).toMatchObject({ path: "notes/link.md", linkTarget: "todo.md" });
+    expect(body.view).toEqual({ kind: "text", content: "- one\n", hash: sha256("- one\n") });
   });
 });
 

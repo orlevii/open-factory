@@ -1,7 +1,15 @@
-import { lstat, readdir, readlink, stat } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, open as openFile, readdir, readlink, stat } from "node:fs/promises";
 import path from "node:path";
-import type { FileEntry, FolderListing } from "@open-factory/shared";
+import {
+  type FileEntry,
+  type FolderListing,
+  MAX_TEXT_BYTES,
+  type OpenFile,
+} from "@open-factory/shared";
 import { ApiError } from "../errors.js";
+import { fileHash } from "../profiles/profile-index.ts";
+import { sniffType } from "../uploads/sniff.ts";
 import { agentWorkdir } from "../workspace/paths.ts";
 import { fsError } from "./fs-error.ts";
 import { resolveWalked } from "./walked-path.ts";
@@ -9,6 +17,27 @@ import { resolveWalked } from "./walked-path.ts";
 export const MAX_LIST_ENTRIES = 1000;
 
 const byName = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * The first `bytes` of a regular file, or undefined when the path is no longer one. O_NONBLOCK keeps a FIFO that
+ * appeared since the stat from blocking the open; the fstat after it is the check that counts.
+ */
+async function readHead(file: string, bytes: number): Promise<Buffer | undefined> {
+  const fh = await openFile(file, constants.O_RDONLY | constants.O_NONBLOCK);
+  try {
+    if (!(await fh.stat()).isFile()) return undefined;
+    const buf = Buffer.alloc(bytes);
+    let filled = 0;
+    while (filled < bytes) {
+      const { bytesRead } = await fh.read(buf, filled, bytes - filled, filled);
+      if (bytesRead === 0) break;
+      filled += bytesRead;
+    }
+    return buf.subarray(0, filled);
+  } finally {
+    await fh.close();
+  }
+}
 
 /**
  * An agent's workspace as the file browser sees it. Unlike every other reader of the workspace it deliberately
@@ -86,6 +115,45 @@ export class WorkspaceFiles {
         );
         if (isFile) throw new ApiError(422, "not_a_folder", "That isn't a folder.");
       }
+      throw fsError(e);
+    }
+  }
+
+  /** What the browser shows for a path. Reads at most one cap's worth of a file, never a FIFO or device. */
+  async open(ref: string, segments: string[]): Promise<OpenFile> {
+    const file = resolveWalked(await this.root(ref), segments);
+    try {
+      const own = segments.length > 0 ? await lstat(file) : undefined;
+      const linkTarget = own?.isSymbolicLink() ? await readlink(file) : undefined;
+      const info = await stat(file);
+      const base = {
+        path: segments.join("/"),
+        ...(linkTarget !== undefined ? { linkTarget } : {}),
+        size: info.size,
+        modifiedAt: info.mtime.toISOString(),
+      };
+      const download = { kind: "file" as const, tooLarge: false };
+      if (info.isDirectory()) return { ...base, view: { kind: "folder" } };
+      if (!info.isFile()) return { ...base, view: download };
+      if (info.size === 0)
+        return { ...base, view: { kind: "text", content: "", hash: fileHash(Buffer.alloc(0)) } };
+      const head = await readHead(file, Math.min(info.size, MAX_TEXT_BYTES));
+      if (!head) return { ...base, view: download };
+      const sniffed = sniffType(head);
+      if (!("kind" in sniffed)) return { ...base, view: download };
+      if (sniffed.kind === "image")
+        return {
+          ...base,
+          view: { kind: "image", mime: sniffed.mime, width: sniffed.width, height: sniffed.height },
+        };
+      if (info.size > MAX_TEXT_BYTES) return { ...base, view: { kind: "file", tooLarge: true } };
+      if (sniffed.kind === "text")
+        return {
+          ...base,
+          view: { kind: "text", content: head.toString("utf8"), hash: fileHash(head) },
+        };
+      return { ...base, view: download };
+    } catch (e) {
       throw fsError(e);
     }
   }

@@ -89,7 +89,7 @@
 - Modify: `packages/shared/src/agents.ts:18-26` (enum), `packages/shared/src/status.ts`, `packages/shared/src/status.test.ts`
 
 **Interfaces:**
-- Produces: `StatusInputs` gains `agentTasks: boolean` (a live, non-awaited, non-ambient agent-kind task) and `otherTasks: boolean` (a live, non-awaited, non-ambient task of kind shell, monitor or other). `statusOf` returns `"waiting"`.
+- Produces: `StatusInputs` gains `agentTasks: boolean` (a live, non-ambient agent-kind task, not awaited while a turn is open) and `otherTasks: boolean` (a live, non-ambient task of kind shell, monitor or other, not awaited while a turn is open). `statusOf` returns `"waiting"`.
 
 - [ ] **Step 1: Add cases to the existing `test.each`** in `status.test.ts` (add the two fields to `base` as false):
   - `["background subagent", { processRunning: true, agentTasks: true }, "working"]`
@@ -135,15 +135,15 @@
   - `set(tasks: BackgroundTasksEvent["tasks"], now: number): void`, which replaces the live set. Known tasks keep their details and `startedAt`; new ones get `startedAt = now` and a kind from `taskType` alone (upgraded by a later `started`).
   - `finished(e: { taskId: string; status: string }, now: number): string | undefined`. It queues a `TaskEnded` and returns the task's `toolUseId` (so the runtime can end the subagent's live line, replacing `taskToolUse`).
   - `takeEnded(): TaskEnded[]`, which returns and clears the queue.
-  - `view(progressOf: (toolUseId: string) => SubagentProgress | undefined): BackgroundTask[]`: the live tasks that are neither ambient nor awaited, oldest first (stable), with `progress` for agent kinds.
-  - `agentTasks(): boolean` and `otherTasks(): boolean` (the statusOf inputs), `isAgentToolUse(toolUseId: string): boolean`, `ambientLive(): boolean`, `nonAmbient(): number` (counts awaited too, as `busy()` does today), `size: number`, `clear(): void`.
+  - `view(progressOf: (toolUseId: string) => SubagentProgress | undefined): BackgroundTask[]`: the live tasks that are not ambient, and not awaited while the turn is open (`turnOpen` is passed in: `view(progressOf, turnOpen)`; after the turn ends, a still-live awaited task is an ordinary background task of its kind), oldest first (stable), with `progress` for agent kinds.
+  - `agentTasks(turnOpen: boolean): boolean` and `otherTasks(turnOpen: boolean): boolean` (the statusOf inputs; awaited tasks are left out only while `turnOpen`), `isAgentToolUse(toolUseId: string): boolean`, `ambientLive(): boolean`, `nonAmbient(): number` (counts awaited too, as `busy()` does today), `size: number`, `clear(): void`.
 
 - [ ] **Step 1: Write failing tests** (pure, no DB):
   - "a Monitor call then its started event make a monitor with its command, seq and end". `toolCall({toolUseId:"u1",name:"Monitor",input:{command:"tail -f x",timeout_ms:60000}}, 42)`, `started({taskId:"t1",toolUseId:"u1",taskType:"local_bash",description:"watch"}, T)`, `set([{taskId:"t1",taskType:"local_bash"}], T)`. Expect `view()` = `[{ taskId:"t1", kind:"monitor", description:"watch", startedAt: iso(T), toolUseId:"u1", eventSeq:42, command:"tail -f x", endsBy: iso(T+60000) }]`.
   - "a set before the started event shows a shell, then upgrades to a monitor": the order is set, then toolCall and started; check kind `shell` after the set and `monitor` after started, with `startedAt` the set's time.
   - "a started event with no known tool call classifies by task type": kind `shell`, no `command` or `eventSeq`.
   - "a ws monitor stores the redacted URL and the redacted flag".
-  - "ambient and awaited tasks are left out of the view and the status inputs but count toward nonAmbient (awaited)": `nonAmbient()` counts the awaited one and not the ambient one; `ambientLive()` is true.
+  - "ambient tasks are left out of the view and the status inputs, and awaited ones only while the turn is open; both count toward nonAmbient (awaited)": `nonAmbient()` counts the awaited one and not the ambient one; `ambientLive()` is true.
   - "finished queues the outcome once": `finished({taskId:"t1",status:"killed"}, T2)`, then `takeEnded()` → `[{taskId:"t1",outcome:"stopped",at:iso(T2)}]`, and a second `takeEnded()` → `[]`.
   - "an agent task carries its progress from the lookup".
   - "endTurn drops unclaimed tool calls": a started after `endTurn()` has no command.
@@ -170,7 +170,7 @@
 - [ ] **Step 1: Write the failing runtime tests:**
   - warm.test: "a background shell after the turn makes the agent waiting and live().background lists it" (`ev.background([{ taskId:"t", description:"build" }])` → `rt.live().status === "waiting"`, with `background.tasks[0]` matching `{ taskId:"t", kind:"shell", description:"build" }`).
   - warm.test: "a background subagent after the turn keeps the agent working" (`taskType:"local_agent"` → `"working"`, and `busy()` is true).
-  - warm.test: "an awaited subagent isn't listed and doesn't change the status" (it stays `"working"` only through the open turn; after `turn_end` with only the awaited task live, the status is `"idle"`, `background.tasks` is `[]` and `busy()` is still true).
+  - warm.test: "an awaited subagent is listed only after its turn ends": during the open turn `background.tasks` is `[]`, and the status is `"working"` from the turn. After `turn_end`, with the awaited task still live, it's listed as an agent-kind task, and the status stays `"working"` (owner-proxy plan review: Idle beside a running subagent is the dishonest state this task removes). If the builder finds that Claude can't keep an awaited task live past turn_end, drop this test instead of pinning another state.
   - Keep the existing ambient test, renamed "an ambient task doesn't block; background excludes it", asserting `live().background`.
   - Rewrite the startedAt/journal test onto `background()`. The journal assertions are unchanged (tasks keep `{ taskId, description }`).
   - live.test: "background subagent progress re-publishes agent_status at most twice a second". Use fake timers: start an Agent tool call and its background task, end the turn, emit 10 `subagent_progress` lines with rising `toolUses` over 1 s, and count the `agent_status` frames on the bus. Expect ≤ 2 progress-driven frames, with the last carrying the final `toolUses`. Then emit an unchanged progress and expect no new frame.

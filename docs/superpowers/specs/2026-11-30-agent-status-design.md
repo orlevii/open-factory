@@ -102,7 +102,7 @@ BackgroundTask = {
 - **The Monitor end:** Claude Code 2.1.332 ships two Monitor input schemas behind a feature flag. The default one has `command` | `ws{url,protocols}`, `description` and `timeout_ms` (default 300000, capped at 1800000, or 600000 in some modes). The other adds `persistent: true` (no timeout) and caps at 3600000. One function, `monitorEnd(input, startedAt)`, applies the default and the cap. `persistent === true` gives `persistent: true` and no `endsBy`. Otherwise `endsBy` = start + min(timeout_ms ?? 300000, 3600000). Claude may end it sooner, so "Ends by" is a truthful latest time (decision 11, which supersedes decision 2).
 - **subagent_type:** the mapper keeps `task_started.subagent_type` on `background_task_started` (today it drops it). It is used when the tool input has none.
 - **LiveTask** (agent-runtime.ts) keeps `taskType`, `kind`, `awaited` and the fields above. The journal needs no new fields: no process survives a factory restart, and the journal exists only for the "work lost" notices.
-- **Awaited subagents are not background** (my call). Claude lists a subagent the caller is blocked on with `awaited: true`. The mapper keeps `awaited`, and such tasks are left out of `background.tasks` and every count. The open turn already makes the agent Working. `busy()` keeps counting them as today.
+- **Awaited subagents are not background while their turn is open** (my call, refined in the plan review). Claude lists a subagent the caller is blocked on with `awaited: true`. The mapper keeps `awaited`. While a turn is open, such tasks are left out of `background.tasks`, every count and the status inputs; the open turn already makes the agent Working. After the turn ends, a still-live awaited task is an ordinary background task of its kind, so a subagent makes the agent Working, never Idle beside running work. `busy()` keeps counting them as today.
 - **A subagent's own background task** (`parent_task_id` set) counts under its own kind, e.g. "1 subagent, 1 shell" (my call). It's real work and can outlive the subagent.
 
 ### 3.2 Subagent progress, sampled (decision 9)
@@ -337,3 +337,4 @@ There's no Stop control.
 
   Decisions 13-15 came out of it.
 - **From the plan:** `commandRedacted` added to `BackgroundTask` for the "(query hidden)" suffix. The roof sweep is built only as a throwaway comparison page for the PR screenshots and isn't committed; if Or picks it, a follow-up swaps the keyframes.
+- **Plan review (the owner-proxy):** awaited tasks are left out only while their turn is open (§3.1). CommandText lives in components/untrusted-text.tsx. PR 2 records one real measurement of status frames and bytes per second with a busy background subagent.

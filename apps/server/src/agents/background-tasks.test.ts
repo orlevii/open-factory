@@ -173,10 +173,7 @@ test("started keeps the earlier start time and a persistent monitor has no end",
 
 test("a set fills the description of a started task that had none", () => {
   const bt = new BackgroundTasks();
-  bt.started(
-    { type: "background_task_started", taskId: "t1", taskType: "local_bash" },
-    T,
-  );
+  bt.started({ type: "background_task_started", taskId: "t1", taskType: "local_bash" }, T);
   bt.set([{ taskId: "t1", taskType: "local_bash", description: "build" }], T2);
   expect(bt.view(none, true)).toEqual([
     { taskId: "t1", kind: "shell", description: "build", startedAt: iso(T) },

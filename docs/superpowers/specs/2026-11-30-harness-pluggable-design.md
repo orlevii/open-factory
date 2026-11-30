@@ -21,7 +21,7 @@ Product source: the T-8 brief, with Or's decisions 1–11 of 2026-11-30 (quoted 
 3. Spawning a profile on another harness that names no credential is refused (§9.4): "Profile designer-codex has no credential for Codex. Set one on the profile."
 4. Settings has no "Defaults for agents" group. An agent with no `model`/`effort` runs on the harness's default, and Configure says so ("Codex default"). Creating an agent requires a credential, preselected when the harness has exactly one.
 5. Claude agents behave as today, and the Session view shows the same rows for every recorded Claude fixture as before the change (the parity goldens, §18.2).
-6. A Codex event the adapter neither maps nor deliberately ignores shows as a visible "Unhandled Codex event" notice. Nothing is silently dropped.
+6. A Codex event the adapter neither maps nor deliberately ignores shows as a visible notice ("Codex sent an event this view doesn't show · <type>"). Nothing is silently dropped.
 7. The ChatGPT subscription sign-in for Codex exists, is labelled untested and beta, and is covered by fake-driver tests only (§14).
 8. A Codex agent's generated instructions teach `schedule_message`, not `CronCreate`. Its composer offers only the commands Codex supports. Its Session view has no crons popover.
 
@@ -177,7 +177,7 @@ The web reads the same flags from `AgentSummary.capabilities`.
 
 ### 8.1 Data
 
-`credentials` gains `harness` (`claude` | `codex`, not null). `kind` becomes per-harness, with a CHECK on the pair:
+`credentials` gains `harness` (`claude` | `codex`, not null) in PR 2; `account_key` (below) arrives with PR 6. `kind` becomes per-harness, with a CHECK on the pair:
 
 | harness | kind | value | delivered as |
 |---|---|---|---|
@@ -261,7 +261,7 @@ Or (on #238): "if the lead has permissions to spawn a profile, then so be it as 
   - the credential at spawn (§9.4);
   - agents can't loosen permissions by edit (ADR 0025, §9.2);
   - a spawned agent's config stays read-only.
-- **Consequence, stated once:** whoever puts a looser profile in an agent's `may_spawn` grants that looseness. A manage_org agent can't make a profile looser (`permission_mode` is a frozen, human-only field, and §9.2 applies to profiles too). But it can add an existing `bypass` or Codex profile to `may_spawn`, its own included. The spec keeps that, as Or asked. A narrower rule would treat adding a looser-than-spawner profile like adding a local profile (humans only); it's listed in §21.1 in case Or wants it.
+- **Consequence, stated once:** whoever puts a looser profile in an agent's `may_spawn` grants that looseness. A manage_org agent can't make a profile looser (`permission_mode` is a frozen, human-only field, and §9.2 applies to profiles too). But it can add an existing `bypass` or Codex profile to `may_spawn`, its own included. The spec keeps that, as Or asked. A narrower rule would treat adding a looser-than-spawner profile like adding a local profile (humans only); Or declined it (§21.1): a manage_org agent can already create any agent it sees fit.
 - **Removed in PR 2** (it routes permissions through the adapter, so nothing is built twice):
   - in `spawning/inherit.ts`: `inheritFrom`'s bypass refusal and deny union, `spawnerHolds`' mode and deny parts, and `readDenyRules`, `stricterMode`, `DenyRules`. The runtime and projects parts stay;
   - the `inheritedDeny` plumbing (`agents/start.ts` → `Workspace.prepare` → `buildSettings({inherited})`);
@@ -285,7 +285,7 @@ Spawners never pick credentials: `spawn_agent` has no credential parameter. Perm
 - **Map once, on the server, in the adapter.** The browser never parses native output or guesses an operation.
 - Each tool event carries the **operation** (`op`), the **native** name and payload, and normalised fields per op.
 - **One diff format:** hunks `{oldStart, oldLines, newStart, newLines, lines[]}` (today's `hunkSchema`). Claude's `structuredPatch` maps to it directly. The Codex adapter builds it from the raw content of an `add` and parses the bare unified hunks of an `update` (F9).
-- **Nothing is silently dropped.** Each adapter has an explicit `IGNORED` list of native event types it decided carry nothing to show, each with a one-line reason, checked in its mapper tests. Anything neither mapped nor ignored becomes a `notice` event with the native type and payload, rendered visibly ("Unhandled Codex event: thread/goal/updated"). Claude's current silent drops (`DROPPED_SYSTEM`: hook events, `informational`, `commands_changed`, `session_state_changed`) move onto its `IGNORED` list.
+- **Nothing is silently dropped.** Each adapter has an explicit `IGNORED` list of native event types it decided carry nothing to show, each with a one-line reason, checked in its mapper tests. Anything neither mapped nor ignored becomes a `notice` event with the native type and payload, rendered visibly ("Codex sent an event this view doesn't show · thread/goal/updated", §17.5). Claude's current silent drops (`DROPPED_SYSTEM`: hook events, `informational`, `commands_changed`, `session_state_changed`) move onto its `IGNORED` list.
 
 ### 10.2 Events (replacing `harnessEventSchema`)
 
@@ -298,8 +298,8 @@ Fields shown are the neutral ones. Every adapter-produced event may also carry `
 | `message_in` | messages | server | server |
 | `input_accepted` | (marks the oldest written, unaccepted input as read) | a `tool_result` or turn start after the write: today's runtime rule, moved into the Claude adapter | the `userMessage` item for that input (F7) |
 | `assistant_text` | text, itemKey, parentCallId? | text blocks | `agentMessage` items (commentary and final) |
-| `tool_call` | callId, op, name, input, args, itemKey?, parentCallId? | `tool_use` | items: §10.3 |
-| `tool_result` | callId, isError, text, detail?, parentCallId? | `tool_result` + `tool_use_result` | the item's `item/completed` (or closed at turn end: F8) |
+| `tool_call` | callId, name, input, args (discriminated by `args.op`), itemKey?, parentCallId? | `tool_use` | items: §10.3 |
+| `tool_result` | callId, isError, text, detail? (discriminated by `detail.op`), parentCallId? | `tool_result` + `tool_use_result` | the item's `item/completed` (or closed at turn end: F8) |
 | `plan_updated` | steps[{text, status}] | — (TodoWrite is a `plan` op tool call) | `turn/plan/updated` |
 | `background_task_started` / `_finished` / `background_tasks` | taskId, callId?, **kind** (agent \| shell \| monitor \| other), description?, … | today's (async subagents are `agent`-kind tasks, as today), with `taskKind` moved into the adapter | not emitted (`backgroundTasks: false`) |
 | `cron_created` / `cron_deleted` | as today | CronCreate/CronDelete | not emitted |
@@ -325,12 +325,12 @@ Fields shown are the neutral ones. Every adapter-produced event may also carry `
 
 | op | `args` (normalised call) | `detail` (normalised result) | Claude tools | Codex items |
 |---|---|---|---|---|
-| `shell` | command, description?, background? | exitCode?, stderr?, interrupted?, backgroundTaskId? | Bash, BashOutput, KillShell, Monitor | `commandExecution` whose `commandActions` aren't all read/search. `command` is unwrapped from `zsh -lc '…'` when the wrapper is exact; else kept as is |
+| `shell` | command, description?, background? | exitCode?, stderr?, interrupted?, backgroundTaskId? | Bash (BashOutput, KillShell and Monitor stay `other`, as they render generic today: parity) | `commandExecution` whose `commandActions` aren't all read/search. `command` is unwrapped from `zsh -lc '…'` when the wrapper is exact; else kept as is |
 | `read` | path, offset?, limit? | lines[] (no numbering), startLine?, totalLines?, image? | Read (the `N→` numbering and `<system-reminder>` stripping move here from `read.tsx`) | `commandExecution` whose actions are all `read` (path from the action); `imageView` |
 | `edit` | files[{path, change: create \| update \| delete \| move, movePath?}] | files[{path, change, hunks, partial?}] | Edit, MultiEdit, Write, NotebookEdit | `fileChange` |
 | `search` | pattern?, path?, mode (content \| files) | matchCount?, files? ("Found N files" parsing moves here) | Grep, Glob | `commandExecution` whose actions are all `search`/`listFiles` |
 | `web` | query? \| url? | — | WebSearch, WebFetch | `webSearch` |
-| `subagent` | description?, prompt?, subagentType?, model? | async?, toolUses?, tokens?, durationMs? | Agent, Task | `subAgentActivity` (started) |
+| `subagent` | description?, prompt?, subagentType?, model? | async?, toolUses?, tokens?, durationMs? | Agent (Task stays `other`: parity) | `subAgentActivity` (started) |
 | `mcp` | server, tool, arguments | structured? | `mcp__<server>__<tool>` | `mcpToolCall` |
 | `plan` | steps[{text, status}] | — | TodoWrite | (via `plan_updated`) |
 | `other` | — | — | everything else (Skill, ToolSearch, CronCreate…) | `dynamicToolCall`, unknown item types (+ a `notice`) |
@@ -434,7 +434,7 @@ Docker only (`runtimes: ["docker"]`). Create hides Local once Codex is picked. A
   - `approval_policy = "never"`, `sandbox_mode = "danger-full-access"`;
   - `cli_auth_credentials_store = "file"`;
   - `web_search` from `codex.toml`;
-  - `[features]` off: `plugins`, `remote_plugin`, `apps`, `goals`, `image_generation`, `browser_use`, `computer_use`, plus the memories switch (its key is found in PR 4; F16);
+  - `[features]` off: `plugins`, `remote_plugin`, `apps`, `goals`, `image_generation`, `browser_use`, `computer_use`, `memories` (a feature flag in `codex features list`);
   - `history.persistence = "none"`;
   - `shell_environment_policy`: `inherit = "all"` and `ignore_default_excludes = true`. Codex otherwise drops variables whose names contain KEY, SECRET or TOKEN from commands it runs, which would silently keep a kit's `GH_TOKEN` from the agent's shell. Parity with Claude: the effective env reaches every command.
   - `[mcp_servers.*]` from the effective MCP servers (§13.4), including `factory`.
@@ -442,7 +442,7 @@ Docker only (`runtimes: ["docker"]`). Create hides Local once Codex is picked. A
 - **`workspace/AGENTS.md`**: the agent's notes, read natively as the project-level file (F17), exactly as for Claude.
 - **`rules/factory.rules`**: from the effective `forbidden_commands` (own ∪ spawner's).
 - **`auth.json`**: §8.1.
-- **Skills:** linked into `workspace/.agents/skills/<name>` (repo scope, F17). It's scrubbed and relinked every start, like `.claude/skills`. `$CODEX_HOME/skills/` except `.system` is emptied every start, like `scrubAgentFolders`.
+- **Skills:** linked into `workspace/.agents/skills/<name>` (repo scope, F17). It's scrubbed and relinked every start, like `.claude/skills`. `$CODEX_HOME/skills/` except `.system`, and the container user's `$HOME/.agents/skills/` (Codex's user scope, which persists in the container), are emptied every start, like `scrubAgentFolders`, so an agent can't plant a skill the factory never sees.
 - **Refused project config:** a `workspace/.codex/` folder with `config.toml`, `hooks.json` or `rules/` fails the start, like `checkProjectSettings`: "Remove .codex/config.toml from the workspace. Codex settings come from Configure."
 
 ### 13.3 Driver (`codex app-server`)
@@ -775,7 +775,7 @@ All of T-8 lands with profiles and kits, which already reset the factory. The de
 
 ## 21. For Or: decisions rated 3 or lower, deviations and open items
 
-1. **Spawning gives a child exactly its profile's permissions.** **Or decided 2026-11-30** (replacing decision 5 and the proxy's baseline rule): no deny union, no within check, no baseline rule; `may_spawn` is the only gate (§9.3). One consequence for Or to know: a manage_org agent may add an existing `bypass` or Codex profile to `may_spawn` (its own included). If Or wants that human-only, like adding a local profile, it's one line in §10.1's actor table; the spec doesn't do it.
+1. **Spawning gives a child exactly its profile's permissions.** **Or decided 2026-11-30** (replacing decision 5 and the proxy's baseline rule): no deny union, no within check, no baseline rule; `may_spawn` is the only gate (§9.3). One consequence for Or to know: a manage_org agent may add an existing `bypass` or Codex profile to `may_spawn` (its own included). **Or decided 2026-11-30: leave it.** A manage_org agent can already create any agent it sees fit, so editing `may_spawn` gives it nothing new.
 2. **Codex is Docker-only for now.** **Or decided 2026-11-30: ok.** Decision 4 says "order the sandbox modes", but Codex's sandbox can't run in our containers or on a stock Ubuntu host (F2). The seam takes the mode, so local Codex later only adds the ordering.
 3. **A visible "Retrying" line for both harnesses.** **Or decided 2026-11-30: yes.** Claude Code sessions gain a quiet line; the parity goldens allow exactly that difference (§18.2).
 4. **A human may change an agent's credential after create,** to another credential of the same harness. **Or decided 2026-11-30: yes, applied with a restart** like other restart-requiring config (§7).
@@ -794,6 +794,7 @@ All of T-8 lands with profiles and kits, which already reset the factory. The de
 | # | Question | Alternatives | Answer | C |
 |---|---|---|---|---|
 | Q1 | Is Docker Codex within an auto Claude spawner? | (a) both baselines are standard, so cross-spawn is allowed; (b) Codex counts as bypass | proxy: (a) (3). **Or decided 2026-11-30: drop spawn-time permission checks entirely; a child gets exactly its profile's permissions; may_spawn is the only gate** | 5 |
+| Q1b | Should adding a looser profile to `may_spawn` be human-only? | human-only; leave it | **Or decided 2026-11-30: leave it** (a manage_org agent can already create any agent it sees fit) | 5 |
 | Q2 | Local Codex? | (a) Docker-only now; (b) local with sandbox ordering | (a). Keep the seam; local Codex is a named non-goal. **Or decided 2026-11-30** | 5 |
 | Q3 | Subscription login mechanism | app-server device-code call; PTY scraping | the app-server call; the rest of Paperclip's model kept. **Or decided 2026-11-30: direct call** | 5 |
 | Q4 | Codex cost | tokens only; a price table | tokens only; mixed rollups never show a complete-looking dollar total | 4 |

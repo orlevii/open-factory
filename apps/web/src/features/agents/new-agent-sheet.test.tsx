@@ -439,7 +439,7 @@ test("zero credentials: the Credential area is an inline action that opens the N
   await open({ credentials: [] });
   await openMore();
   const action = screen.getByRole("button", {
-    name: "Add a credential in Settings → Credentials first.",
+    name: "Add a credential",
   });
   expect(screen.queryByRole("group", { name: "Add credential" })).toBeNull();
   await userEvent.click(action);

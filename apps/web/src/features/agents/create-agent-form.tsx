@@ -53,7 +53,7 @@ import { MoreOptions } from "@/features/sheets/more-options";
 
 const KIND_LABEL = { oauth_token: "OAuth token", api_key: "API key" } as const;
 /** The zero-credential state: its own action, which opens the inline New credential form. */
-const ZERO_CREDENTIALS = "Add a credential in Settings → Credentials first.";
+const ZERO_CREDENTIALS = "Add a credential";
 const RUNTIMES = [
   { value: "docker", label: "Docker" },
   { value: "local", label: "Local" },

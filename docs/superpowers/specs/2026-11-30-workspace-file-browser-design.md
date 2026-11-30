@@ -126,8 +126,10 @@ body and response live in `@open-factory/shared`.
   `total` is the full count, so the UI can say the list is partial.
 - The path names a file → 422 `not_a_folder`.
 
-**`GET /file?path=`**: what the editor needs.
+**`GET /file?path=`**: what the open path is, and what the editor needs. The page calls it for the URL's path, so one
+request tells a folder from a file.
 - Response: `{ path, linkTarget?, size, modifiedAt, view }`, where `view` is
+  - `{ kind: "folder" }` for a folder (the page then shows the listing from `GET /list`);
   - `{ kind: "text", content, hash }` for UTF-8 text up to `MAX_TEXT_BYTES`;
   - `{ kind: "image", mime, width, height }` for an image within the upload limits;
   - `{ kind: "file", tooLarge: boolean }` for everything else (the download card). `tooLarge` is the size check
@@ -144,7 +146,9 @@ body and response live in `@open-factory/shared`.
   `@open-factory/shared` and the web's `AUTO_PREVIEW_BYTES` is replaced by it, so "the same as uploads" stays one
   number.
 - `hash` is `fileHash` (sha-256 hex) from `profiles/profile-index.ts`, the profile and kit editors' hash.
-- The path names a folder → 422 `not_a_file`.
+- Only regular files are read. Anything else the path resolves to (a FIFO, socket or device, for example through a
+  link to `/dev`) is `{ kind: "file", tooLarge: false }` and `GET /raw` refuses it with 422 `not_a_regular_file`:
+  reading one could hang or never end. That is robustness, not a protection.
 
 **`GET /raw?path=`**: the bytes, for image preview and Download.
 - Images within the upload limits: `inline` with their sniffed MIME. Everything else, text included:
@@ -152,7 +156,8 @@ body and response live in `@open-factory/shared`.
   `content-security-policy: default-src 'none'; sandbox` and `cache-control: private, no-store`, exactly as
   `routes/uploads.ts` serves an upload. Those headers and `disposition()` move into one shared helper that both
   routes call. `?download=1` forces `attachment` for an image (the card's Download button).
-- Streams the file; no size cap on download.
+- Streams the file; no size cap on download. A folder → 422 `not_a_file`; a non-regular file → 422
+  `not_a_regular_file`.
 
 **`PUT /file?path=&baseHash=`**: save. The body is the file's raw bytes (`text/plain; charset=utf-8`), not JSON:
 JSON escaping would push a near-1 MiB file past Fastify's default 1 MiB body limit, so a file that opens as text could
@@ -239,7 +244,8 @@ Sketch (desktop):
 - **Save conflict** (409): the profile editor's conflict block, as is: "This file changed on disk since you opened
   it." with Reload (discard mine, show disk) and Overwrite (replace disk with mine). Extract it into a shared component
   if the profile editor's copy is tied to its form.
-- **Changed on disk**: on window focus (and on Refresh), the page refetches the open file's `GET /file`. If the hash
+- **Changed on disk**: on window focus (and on Refresh), the page refetches the open file's `GET /file` (at most
+  1 MiB of content, which is acceptable for a focus check). If the hash
   differs and there are no unsaved edits, a line says "Changed on disk" with Reload. If there are unsaved edits, the
   same line shows; Save will then hit the conflict block. Nothing reloads by itself.
 - **Deleted on disk**: the same check finds the file gone (404 `path_not_found`). The line says "Deleted on disk";
@@ -274,7 +280,7 @@ Per AGENTS.md, behaviour at the cheapest level that can fail:
   hash → 409 with `currentHash`, Overwrite, save after delete → 409 `null` then recreate, save through a link whose target is gone → 422 and the link is untouched, saving through a link keeps
   the link and changes its target, the file's mode survives; a 1 MiB body with many newlines saves (the raw body, no JSON escaping); 413 over 1 MiB; invalid paths → 400 (`test.each`);
   unknown agent → 404; missing workspace → 404 `workspace_deleted` (terminated agent with a workspace still works);
-  following a link outside the workspace works (the deliberate boundary, tested so nobody "fixes" it); no session →
+  a folder path on `GET /file` answers `folder`; a FIFO is a download-only file and `GET /raw` refuses it without hanging; following a link outside the workspace works (the deliberate boundary, tested so nobody "fixes" it); no session →
   401 on every route.
 - Web (app-level, mocked network): opening a URL opens that file with its ancestors expanded; edit then Save; a 409
   shows the conflict block and Overwrite saves; focus after an outside change shows "Changed on disk"; the deleted

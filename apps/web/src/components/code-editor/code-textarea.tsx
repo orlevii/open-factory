@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 
 type Props = Omit<
   ComponentProps<"textarea">,
-  "value" | "onChange" | "onBlur" | "id" | "aria-describedby"
+  "value" | "onChange" | "onBlur" | "id" | "aria-describedby" | "wrap"
 > & {
   value: string;
   onChange(v: string): void;
@@ -14,6 +14,8 @@ type Props = Omit<
   /** Ids of the field's other descriptions; the keyboard hint is appended. */
   describedBy?: string;
   textareaRef?: Ref<HTMLTextAreaElement>;
+  /** Accepted so the fallback takes the editor's props; a textarea always wraps, so it's ignored. */
+  wrap?: boolean;
 };
 
 /** One mono textarea unit for files edited as raw text. Tab inserts two spaces (through
@@ -28,6 +30,7 @@ export function CodeTextarea({
   describedBy,
   textareaRef,
   className,
+  wrap: _wrap,
   ...rest
 }: Props) {
   const escArmed = useRef(false);

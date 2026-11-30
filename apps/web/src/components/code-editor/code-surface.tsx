@@ -129,6 +129,8 @@ export type CodeSurfaceProps = {
   diagnostics: readonly Diag[];
   readOnly?: boolean;
   scrollMarginBottom?: number;
+  /** Long lines wrap; off by default (Markdown's editor always wraps). */
+  wrap?: boolean;
   textareaRef?: Ref<HTMLTextAreaElement>;
   editorRef?: Ref<CodeEditorHandle>;
 };
@@ -148,6 +150,7 @@ export function CodeSurface(p: CodeSurfaceProps) {
           onBlur={p.onBlur}
           onSave={p.onSave}
           readOnly={p.readOnly}
+          wrap={p.wrap}
           textareaRef={p.textareaRef}
           className={GUTTER_PAD}
           style={{ "--gutter-digits": gutterDigits(p.value) } as CSSProperties}
@@ -169,6 +172,7 @@ export function CodeSurface(p: CodeSurfaceProps) {
         diagnostics={p.diagnostics}
         readOnly={p.readOnly}
         scrollMarginBottom={p.scrollMarginBottom}
+        wrap={p.wrap}
       />
     </Suspense>
   );

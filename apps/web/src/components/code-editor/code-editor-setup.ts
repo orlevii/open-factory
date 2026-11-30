@@ -28,6 +28,7 @@ import {
   drawSelection,
   EditorView,
   GutterMarker,
+  highlightSpecialChars,
   keymap,
   lineNumberMarkers,
   lineNumbers,
@@ -62,6 +63,7 @@ export const markerSlot = new Compartment();
 export const attrsSlot = new Compartment();
 export const readOnlySlot = new Compartment();
 export const marginSlot = new Compartment();
+export const wrapSlot = new Compartment();
 
 /** A read-only view (the Configuration page's Combined JSON): no edits, still focusable, selectable and announced as
  *  read-only. Reconfigured in place, never a remount, so the view keeps its scroll and selection. */
@@ -283,6 +285,7 @@ type Options = {
   mobile: boolean;
   readOnly: boolean;
   scrollMarginBottom: number;
+  wrap: boolean;
 };
 
 /** The whole editor configuration. The handlers are called as given, so callers pass stable functions
@@ -294,6 +297,9 @@ export function extensionsFor(lang: Lang, o: Options): Extension[] {
     drawSelection(),
     bracketMatching(),
     indentOnInput(),
+    // CodeMirror's defaults cover the other bidi controls, zero-width space and BOM; these add the
+    // embeddings and isolates, so no direction control in a file is shown as plain text.
+    highlightSpecialChars({ addSpecialChars: /[\u202A-\u202E\u2066-\u2069]/ }),
     languageSlot.of(languageFor(lang)),
     syntaxHighlighting(highlight),
     keymap.of([
@@ -315,6 +321,7 @@ export function extensionsFor(lang: Lang, o: Options): Extension[] {
     attrsSlot.of(attrsFor(o.ids)),
     readOnlySlot.of(readOnlyFor(o.readOnly)),
     marginSlot.of(marginsFor(o.scrollMarginBottom)),
+    wrapSlot.of(o.wrap ? EditorView.lineWrapping : []),
     EditorView.updateListener.of((u) => {
       if (u.docChanged) o.onChange(u.state.doc.toString());
     }),

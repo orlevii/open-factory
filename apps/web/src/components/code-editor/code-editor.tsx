@@ -18,6 +18,7 @@ import {
   readOnlyFor,
   readOnlySlot,
   toDiagnostics,
+  wrapSlot,
 } from "./code-editor-setup";
 
 export type CodeEditorHandle = {
@@ -47,6 +48,8 @@ type Props = {
   readOnly?: boolean;
   /** The height of a sticky footer over the editor's bottom edge, so the cursor is never scrolled under it. */
   scrollMarginBottom?: number;
+  /** Long lines wrap instead of scrolling sideways. Reconfigured in place. */
+  wrap?: boolean;
 };
 
 type Configured = {
@@ -57,6 +60,7 @@ type Configured = {
   describedBy: string;
   readOnly: boolean;
   margin: number;
+  wrap: boolean;
 };
 
 function sameDiags(a: readonly Diag[], b: readonly Diag[]) {
@@ -116,6 +120,7 @@ const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEditor(props
       mobile: m,
       readOnly: p.readOnly ?? false,
       scrollMarginBottom: p.scrollMarginBottom ?? 0,
+      wrap: p.wrap ?? false,
     });
     configured.current = {
       language: p.language,
@@ -125,6 +130,7 @@ const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEditor(props
       describedBy: d,
       readOnly: p.readOnly ?? false,
       margin: p.scrollMarginBottom ?? 0,
+      wrap: p.wrap ?? false,
     };
     const saved = p.states.get(key);
     return saved
@@ -186,6 +192,7 @@ const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEditor(props
   const { id, labelledBy } = props;
   const readOnly = props.readOnly ?? false;
   const margin = props.scrollMarginBottom ?? 0;
+  const wrap = props.wrap ?? false;
   useLayoutEffect(() => {
     const view = viewRef.current;
     const c = configured.current;
@@ -199,6 +206,7 @@ const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEditor(props
       );
     if (c.readOnly !== readOnly) effects.push(readOnlySlot.reconfigure(readOnlyFor(readOnly)));
     if (c.margin !== margin) effects.push(marginSlot.reconfigure(marginsFor(margin)));
+    if (c.wrap !== wrap) effects.push(wrapSlot.reconfigure(wrap ? EditorView.lineWrapping : []));
     if (!effects.length) return;
     configured.current = {
       language,
@@ -208,9 +216,10 @@ const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEditor(props
       describedBy: allDescribedBy,
       readOnly,
       margin,
+      wrap,
     };
     view.dispatch({ effects });
-  }, [language, mobile, id, labelledBy, allDescribedBy, readOnly, margin]);
+  }, [language, mobile, id, labelledBy, allDescribedBy, readOnly, margin, wrap]);
 
   // After the effects above: a swapped-in, restarted or re-laid-out state (a breakpoint flip recreates
   // the gutter's marks empty) gets this file's diagnostics again; an equal list on the same state doesn't.

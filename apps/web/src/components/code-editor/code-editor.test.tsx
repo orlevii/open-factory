@@ -331,4 +331,15 @@ describe("CodeEditor", () => {
     expect(margins()).toContain(120);
     expect(margins()).not.toContain(88);
   });
+
+  test("a bidi override is shown as a visible token", () => {
+    const { container } = setup({ value: "a‮b" });
+    const token = container.querySelector(".cm-content [title]");
+    expect(token?.getAttribute("title")).toMatch(/right-to-left override/i);
+  });
+
+  test("a bidi embedding is shown as a visible token too", () => {
+    const { container } = setup({ value: "a‪b" });
+    expect(container.querySelector(".cm-content .cm-specialChar")).not.toBeNull();
+  });
 });

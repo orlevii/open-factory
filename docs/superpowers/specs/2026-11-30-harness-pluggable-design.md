@@ -1,6 +1,6 @@
 # Harness-pluggable factory and the Codex harness: Technical Design
 
-Task: T-8. Make the factory **harness-pluggable** and ship **Codex as a second, working harness**, proven end to end. One neutral event model, rendered by one Session view. Permissions, capabilities and credentials per harness. Cross-harness spawn under a baseline rule. **Drop factory defaults entirely.** OpenCode and other harnesses come later, on the same plumbing.
+Task: T-8. Make the factory **harness-pluggable** and ship **Codex as a second, working harness**, proven end to end. One neutral event model, rendered by one Session view. Permissions, capabilities and credentials per harness. Cross-harness spawn, where a spawned agent gets exactly its profile's permissions. **Drop factory defaults entirely.** OpenCode and other harnesses come later, on the same plumbing.
 
 Product source: the T-8 brief, with Or's decisions 1–11 of 2026-11-30 (quoted as "decision N" below). It changes ADRs 0007, 0010, 0011, 0016, 0018 and 0027, and touches 0034, 0036 and 0037. It keeps 0025 (manage_org), 0028 (no compatibility), 0032 (profiles are copies) and 0039 (kits are harness-neutral). The gaps were settled with Or's owner-proxy on 2026-11-30 (decision log: §22). Points rated 3 or lower go to Or in §21.
 
@@ -17,8 +17,8 @@ Product source: the T-8 brief, with Or's decisions 1–11 of 2026-11-30 (quoted 
 ## 2. Acceptance criteria (the whole initiative)
 
 1. A human creates a Codex agent from Create. The harness is the first field, the API-key credential is preselected (it's the only Codex one; with none, Create opens the inline Add credential step first), and the agent answers a message. It runs a shell command, edits a file, calls the factory MCP `send_message`, resumes its thread after a restart, and is interrupted mid-turn. The Session view renders each of those as rows: text, a shell row, a diff, an MCP row, the interrupt marker.
-2. A Claude agent spawns a Codex profile, and a Codex agent spawns a Claude profile, under the baseline rule (§9.4). A spawner with restrictions the other harness can't express is refused with the brief's wording, e.g. "@dev has deny rules Codex can't express. Spawn a Claude Code profile, or ask a human."
-3. Spawning a profile on another harness that names no credential is refused: "Profile designer-codex has no credential for Codex. Set one on the profile."
+2. A Claude Code agent spawns a Codex profile, and a Codex agent spawns a Claude Code profile. Each child runs with exactly its profile's permissions, none of its spawner's deny rules (§9.3). `may_spawn` is the only gate.
+3. Spawning a profile on another harness that names no credential is refused (§9.4): "Profile designer-codex has no credential for Codex. Set one on the profile."
 4. Settings has no "Defaults for agents" group. An agent with no `model`/`effort` runs on the harness's default, and Configure says so ("Codex default"). Creating an agent requires a credential, preselected when the harness has exactly one.
 5. Claude agents behave as today, and the Session view shows the same rows for every recorded Claude fixture as before the change (the parity goldens, §18.2).
 6. A Codex event the adapter neither maps nor deliberately ignores shows as a visible "Unhandled Codex event" notice. Nothing is silently dropped.
@@ -95,7 +95,7 @@ The installed release is `codex-cli 0.172.0` (GitHub `rust-v0.172.0`, 2026-11-24
 
 ### 6.1 Where it lives
 
-- `packages/shared/src/harnesses/`: what the web and the server both need. Each harness's id, label, capabilities, credential kinds, its permission-config schema and the pure `loosens`/`within`/baseline functions, its effort vocabulary and its event ignore list.
+- `packages/shared/src/harnesses/`: what the web and the server both need. Each harness's id, label, capabilities, credential kinds, its permission-config schema and the pure `loosens` function, its effort vocabulary and its event ignore list.
 - `packages/harness/src/<id>/`: the driver, process, mapper and live mapping (today's `claude/` stays; `codex/` is new), and the fakes under `testing/`.
 - `apps/server/src/harnesses/<id>/`: workspace preparation, credential delivery and verification, model listing, and the sign-in flows.
 - `apps/server/src/harnesses/registry.ts`: `HarnessRegistry`, built once in `app.ts`. Server tests inject fakes per harness (`deps.harnesses`), replacing today's single `deps.harnessDriver`.
@@ -211,7 +211,7 @@ The web reads the same flags from `AgentSummary.capabilities`.
 
 Codex reports tokens, not dollars (F13). Usage rows carry `costUsd: null` for Codex. Every dollar total that spans harnesses either shows dollars only where every row has them or is labelled "$X (Claude only)". Tokens are always shown. There's no price table (§21, decided 4/5).
 
-## 9. Permissions (decisions 4 and 5)
+## 9. Permissions (decision 4; spawning per Or's 2026-11-30 call)
 
 ### 9.1 Per-harness config, no common denominator
 
@@ -231,50 +231,46 @@ Each adapter owns its native permission config. There is no neutral permission f
 - **Codex runs `approval_policy = "never"` and `sandbox_mode = "danger-full-access"` inside its container**, always. Its sandbox can't run there (F2), and headless Codex never asks (decision 4). The container is the boundary, plus the forbidden rules (enforced, F11).
 - **Forbidden rules are a guard against mistakes, not a security boundary.** They match argv prefixes after Codex parses the shell command, as Claude's Bash deny patterns do. Docs and the Configure help say so.
 
-### 9.2 The two questions every adapter answers
+### 9.2 The one question every adapter answers
 
 ```ts
 interface PermissionPolicy<C> {
-  read(files, yaml): C;                                  // the effective native config
-  loosens(before: C, after: C): Issue[];                 // agent actors only (ADR 0025's diff rule)
-  union(child: C, spawner: C): C;                        // same-harness spawn: never looser than the spawner
-  within(spawner: C, child: C): Refusal | null;          // same-harness: is the child within the spawner?
-  restrictsBeyondBaseline(c: C): string | null;          // cross-harness, spawner side: why (or null)
-  loosensBeyondBaseline(c: C): string | null;            // cross-harness, child side: why (or null)
+  read(files, yaml): C;                     // the effective native config
+  loosens(before: C, after: C): Issue[];    // agent actors only (ADR 0025's diff rule)
 }
 ```
 
-| | Claude | Codex |
+| | Claude Code | Codex |
 |---|---|---|
-| **baseline** (a constant) | `auto` mode with only the factory's deny rules (`BUILT_IN_TEAM_TOOLS`) | full access inside the container, approval never, web search on, only the factory's forbidden rules (none today) |
 | `loosens` (agent edits refused) | today's rules: removing a `permissions.deny/ask` or `autoMode.soft_deny/hard_deny` entry; changing `permission_mode` | removing a `forbidden_commands` entry; `web_search` disabled → live |
-| `union` | deny lists unioned; stricter mode (auto wins) | forbidden lists unioned; stricter web search (disabled wins) |
-| `within` | bypass child under an auto spawner is refused (today) | always within, since nothing is looser than the container |
-| `restrictsBeyondBaseline` | any own `permissions.deny/ask` or `autoMode.soft_deny/hard_deny` entry: "has deny rules" | any own `forbidden_commands` entry or web search off: "has forbidden commands" / "has web search off" |
-| `loosensBeyondBaseline` | `bypass`, or any `permissions.allow`, `autoMode.allow` or `autoMode.environment` entry: "allows more than Claude Code's standard permissions" | never (Docker-only) |
 
 What an adapter can't answer, the factory refuses with a clear message. Example: a raw write of `settings.json` to a Codex agent gets "Codex agents don't use settings.json. Their permissions are in codex.toml."
 
-### 9.3 Same-harness spawn
+### 9.3 Spawning: the profile's permissions, exactly (Or decided 2026-11-30)
 
-Unchanged in meaning and generalised through the adapter. The child's effective config is `union(child, spawner)`, recomputed at every child start, and `within` refusals apply at spawn. Runtime refusals stay as today: no local child under a Docker spawner, and no local child when the factory doesn't allow local.
+Or (on #238): "if the lead has permissions to spawn a profile, then so be it as is." This replaces the brief's decision 5 and the inheritance rule spawned agents have had since S7.
+- **A spawned agent gets exactly its profile's permissions.**
+  - Claude Code: its `permission_mode`, `settings.json` deny and ask rules, and `autoMode` lists.
+  - Codex: its `codex.toml`.
+  - They're copied into the child's `config/` at spawn, as everything else from the profile is.
+- **The harness doesn't matter.** There's no union with the spawner's deny rules, no "within the spawner" check and no baseline rule. An `auto` Claude Code lead may spawn a `bypass` profile or a Codex profile. Same-harness and cross-harness spawns follow one rule.
+- **`may_spawn` is the only gate** (ADR 0036). It's set by humans and manage_org agents. Permission to spawn a profile grants its permissions, as it grants its secrets (ADR 0037) and its credential (§9.4).
+- **Kept:**
+  - the runtime refusals: no local child under a Docker spawner, and no local child when the factory doesn't allow local;
+  - projects come from the spawner (today's rule);
+  - the credential at spawn (§9.4);
+  - agents can't loosen permissions by edit (ADR 0025, §9.2);
+  - a spawned agent's config stays read-only.
+- **Consequence, stated once:** whoever puts a looser profile in an agent's `may_spawn` grants that looseness. A manage_org agent can't make a profile looser (`permission_mode` is a frozen, human-only field, and §9.2 applies to profiles too). But it can add an existing `bypass` or Codex profile to `may_spawn`, its own included. The spec keeps that, as Or asked. A narrower rule would treat adding a looser-than-spawner profile like adding a local profile (humans only); it's listed in §21.1 in case Or wants it.
+- **Removed in PR 2** (it routes permissions through the adapter, so nothing is built twice):
+  - in `spawning/inherit.ts`: `inheritFrom`'s bypass refusal and deny union, `spawnerHolds`' mode and deny parts, and `readDenyRules`, `stricterMode`, `DenyRules`. The runtime and projects parts stay;
+  - the `inheritedDeny` plumbing (`agents/start.ts` → `Workspace.prepare` → `buildSettings({inherited})`);
+  - the deny part of `config-changes.ts inheritedPart`. Children no longer restart when their spawner's deny rules change, but still do when its credential or projects change;
+  - their tests;
+  - README's "Inheritance" paragraph, and the profiles-and-kits spec's §9 table (deny rules and permission mode rows), amended in place.
+  - The CPO updates ADRs 0006, 0037 and 0039 and `architecture/permissions.md` (a note in the PR).
 
-### 9.4 Cross-harness spawn (decision 5)
-
-Allowed only when **both** hold:
-1. `spawnerAdapter.restrictsBeyondBaseline(spawnerEffective)` is null: the spawner has no restriction its own harness's baseline lacks.
-2. `childAdapter.loosensBeyondBaseline(childProfile)` is null: the child's profile is within its own harness's baseline.
-
-Otherwise it's refused, with the problem's owner named:
-- "@dev has deny rules Codex can't express. Spawn a Claude Code profile, or ask a human."
-- "@lead has forbidden commands Claude Code can't express. Spawn a Codex profile, or ask a human."
-- "Profile dev-bypass allows more than Claude Code's standard permissions, so a Codex agent can't spawn it. Ask a human."
-
-The check runs at spawn **and** at every child start (as `spawnerHolds` does today). A spawner that later gains a deny rule makes its cross-harness child refuse to start, with the same message. No permission is translated across harnesses.
-
-**The trade-off, stated plainly** (for Or §21.1): Codex's baseline has no classifier. So an ordinary `auto` Claude lead can start a Codex child whose only boundaries are its container and the factory's forbidden rules, which is roughly Claude's `bypass` in Docker, the setup ADR 0011 called "still risky (pushes, deletions in mounted repos)".
-
-### 9.5 The credential at spawn (decision 9)
+### 9.4 The credential at spawn (decision 9)
 
 1. The profile's `credential`, if it names one (new optional key on profiles, of the profile's harness, set by humans and manage_org agents). It's **copied** into the child's `agent.yaml` at spawn, and later profile edits don't move live children (ADR 0032).
 2. Else, if the spawner is on the same harness: the spawner's credential, followed **live** at each child start (today's behaviour). The child's `agent.yaml` has no `credential`.
@@ -513,7 +509,7 @@ A build check runs `<bin> --version` for every adapter binary and compares it to
    - So there is one live copy of the rotating refresh token.
    - **Risk, unverified:** if a refresh writes by rename-over rather than in place, a bind-mounted single file breaks (EBUSY). PR 6 checks Codex's write path in source for the pinned version, and if it renames, mounts the account directory instead and points `CODEX_HOME/auth.json` at it with a symlink.
 5. **Refresh failure:** the restart-once rule (§8.3), then "Sign in again", which marks the credential rejected and adds an inbox notice for humans.
-6. **Delete:** refused while in use (§9.5). When allowed, the account folder is removed.
+6. **Delete:** refused while in use (§9.4). When allowed, the account folder is removed.
 
 ## 15. Generated instructions and agent tools
 
@@ -527,7 +523,7 @@ A build check runs `<bin> --version` for every adapter binary and compares it to
 - **Agent tools:**
   - `send_command` to a Codex agent accepts only the commands its capabilities allow (`/compact`), else: "Codex has no slash commands; send a message instead."
   - `spawn_agent`'s profile lines gain the harness: `- designer (Codex): Reviews UI…`.
-  - The refusals of §9.4 and §9.5 are the tool's error text.
+  - The refusals of §9.3 (runtime) and §9.4 (credential) are the tool's error text.
 - **Org tools (manage_org):**
   - `create_agent` gains `harness` (required) and keeps `credential` (§7).
   - `create_profile` and `write_profile_file` gain `harness` (required, fixed after creation) and `credential` (optional).
@@ -537,9 +533,9 @@ A build check runs `<bin> --version` for every adapter binary and compares it to
 ## 16. Profiles, agents and config files
 
 - `profile.yaml` and `agent.yaml` gain **`harness: claude | codex`, required**. It's written at creation and **never changeable**: any write that changes it is refused for every actor, humans included (decision 1). Save as profile copies it.
-- `profile.yaml` gains the optional `credential` (§9.5). Agents' `credential` is required for persistent agents (§7).
+- `profile.yaml` gains the optional `credential` (§9.4). Agents' `credential` is required for persistent agents (§7).
 - The harness-owned files and keys are validated by the adapter: Claude `settings.json` + `permission_mode`, Codex `codex.toml`.
-- `may_spawn` may list profiles of any harness. Picking one shows its harness and, for a cross-harness profile, the baseline note: "Spawning across harnesses needs both agents at standard permissions."
+- `may_spawn` may list profiles of any harness. Picking one shows its harness, and the consent note (today: its secrets) also names what it grants beyond the spawner: its credential, and its permission mode when it's `bypass` or Codex, e.g. "Spawned agents get designer's secrets (FIGMA_TOKEN) and run on Codex with full access in their container."
 - Kits stay harness-neutral (ADR 0039). A kit carried by a Codex agent is translated by its adapter (MCP, §13.4). Skills are linked into the harness's skill folder.
 
 ## 17. UI
@@ -668,12 +664,11 @@ Permissions
 ### 17.6 Refusal and error copy
 
 - One rule: name the owner and the fix, in one or two sentences, in words that work for an agent reading tool output and a human reading an inline error.
-- Agent-facing strings (tool errors) are §9.4 and §9.5, saying "Claude Code", never bare "Claude" (proxy 4/5).
-- **One check, two renderings:** the human-facing and agent-facing strings are rendered from one refusal reason, produced by the one check (§9.4, §9.5). The picker calls the same check; it never runs a second one.
+- Agent-facing strings (tool errors) are §9.3 (runtime) and §9.4 (credential), saying "Claude Code", never bare "Claude" (proxy 4/5).
+- **One check, two renderings:** the human-facing and agent-facing strings are rendered from one refusal reason, produced by the one check (§9.3, §9.4). The picker calls the same check; it never runs a second one.
 - Where a human is the actor (the may_spawn picker, Create):
-  - "Codex can't enforce @dev's deny rules, so @dev can't spawn Codex profiles."
   - "Profile designer-codex has no credential. Set one on the profile."
-- The spawn and may_spawn pickers put the harness on each option's second line ("Reviews UI… · Codex"). They evaluate the cross-harness rule live: when it would refuse, the refusal note sits on the option itself, before a spawn fails at runtime.
+- The spawn and may_spawn pickers put the harness on each option's second line ("Reviews UI… · Codex"). They evaluate the spawn checks (runtime, credential) live: when one would refuse, the refusal note sits on the option itself, before a spawn fails at runtime.
 
 ### 17.7 Elsewhere
 
@@ -718,7 +713,7 @@ PR 2 (before any event change) adds a test that renders every recorded Claude fi
 ### 18.3 Security boundaries (each with a crossing attempt)
 
 - An agent can't remove a forbidden command, turn web search on, or change `harness`, `permission_mode` or (for agent actors) `credential`.
-- A cross-harness spawn with a spawner deny rule is refused at spawn and at child start.
+- A spawned agent's generated settings hold exactly its profile's rules: an `auto` lead with deny rules spawns a `bypass` profile, and the child runs `bypass` with none of the lead's deny rules. A spawned agent still can't loosen its own config, and a manage_org agent can't make a profile `bypass`.
 - A profile credential of the wrong harness is refused.
 - A local Codex agent is refused.
 - A `workspace/.codex/config.toml` fails the start.
@@ -730,7 +725,7 @@ PR 2 (before any event change) adds a test that renders every recorded Claude fi
 
 - With Or's factory secret `OPENAI_API_KEY`, on `gpt-6-luna` at effort `low`, short runs only. Or sets a hard usage limit on the OpenAI project.
 - **PR 4 run:** create a Codex agent in a real factory (test Postgres on port 5445, never :5432; never ports 3000/3001; a throwaway `FACTORY_HOME`). Then: a message in and out, a shell command, a file edit (diff row), the factory MCP `send_message` reaching its manager, a restart and resume, and an interrupt. Screenshot the Session view.
-- **PR 5 run:** a Claude agent spawns a Codex profile, and a Codex agent spawns a Claude profile. One refused case each.
+- **PR 5 run:** a Claude Code agent spawns a Codex profile, and a Codex agent spawns a Claude Code profile. Plus one refused case: a profile with no credential for the other harness.
 - **Not paid-tested:** ChatGPT sign-in (no subscription).
 
 ## 19. Docs and ADR updates
@@ -745,7 +740,7 @@ The CPO updates the product bundle after Or approves this spec. The repo-side do
   - **0027** (sign-in per harness; ChatGPT device login untested).
   - **0034** (the run-settings chain is gone).
   - **0036** (spawn lists may cross harnesses).
-  - **0037** (spawn permission grants the profile's credential).
+  - **0037** (spawn permission grants the profile's credential and its permissions); **0006** and **0039** (a spawned agent gets exactly its profile's permissions: no deny union with its spawner, no bypass refusal); `architecture/permissions.md` likewise.
 - `README.md`, `AGENTS.md`, `PRODUCT.md`: "native to the harness" wording; how to install Codex on the host.
 - `DESIGN.md`: the eight amendments of §17.8, each in the PR that ships its screen.
 
@@ -764,10 +759,10 @@ Each PR branches off the previous one (the first off `files/2-web`), leaves the 
 | PR | Scope | Done when |
 |---|---|---|
 | **1. Drop factory defaults** | §7: delete the defaults fields, group, chain and restarts; credential required at create (preselect one); model/effort unset = harness default; runtime docker unless chosen; image → `FACTORY_DEFAULT_IMAGE`; the warm window stays; messages and tool descriptions rewritten | Settings has no defaults group; an agent created with no model runs with no `--model` flag; a create with two credentials and none picked is refused with the list; clearing a credential that agents use is refused. Reset: drop DB |
-| **2. Harness seam (Claude only)** | §6, §8.1–8.2 data, §9.1–9.3 through the adapter, §16 `harness` key (only `claude` exists), §12.7 Docker plumbing, renames (`harnessVersion`, `proc` journal, labels), the instruction builder with capability gates (§15), `HarnessRegistry` and per-harness test fakes; **the Claude parity goldens recorded** (§18.2) | The full suite passes with the Claude adapter behind the registry; an `if (harness ===)` grep outside adapters finds nothing; a capability turned off in a test fake hides the crons popover and the cron instructions. Reset: drop DB, add `harness: claude` to existing profile/agent yaml (or recreate) |
+| **2. Harness seam (Claude only)** | §6, §8.1–8.2 data, §9.1–9.2 through the adapter, **§9.3: the spawn-time permission inheritance removed** (with README, the profiles-and-kits spec table, the CPO note), §16 `harness` key (only `claude` exists), §12.7 Docker plumbing, renames (`harnessVersion`, `proc` journal, labels), the instruction builder with capability gates (§15), `HarnessRegistry` and per-harness test fakes; **the Claude parity goldens recorded** (§18.2) | The full suite passes with the Claude adapter behind the registry; an `if (harness ===)` grep outside adapters finds nothing; a capability turned off in a test fake hides the crons popover and the cron instructions; an auto lead spawns a bypass profile and the child has only its profile's rules. Reset: drop DB, add `harness: claude` to existing profile/agent yaml (or recreate) |
 | **3. Neutral event model** | §10, §11, §10.5 columns; the Claude adapter maps to ops, hunks and clean results; the web renders by op; the browser parsers deleted; the `IGNORED` list + `notice`; `retrying`; `input_accepted` moved into the Claude adapter; `tool-meta.ts` and the Claude-shaped schema deleted | The Claude parity goldens pass; an unknown Claude stream line renders as a notice; mid-turn delivery tests pass unchanged through `input_accepted`. Reset: drop DB |
 | **4. Codex adapter (API key)** | §13 (driver, workspace, MCP translation, `codex.toml`, image, models), §8 Codex api_key (delivery, verify, rate and spend errors), §12.1–12.6 Codex paths, fake Codex + committed fixtures, Create harness choice and Codex Configure form, the Codex instructions | The §18.4 PR 4 run passes with screenshots; fake-Codex tests cover every §10.2 Codex row; the denial-signal open item (§21.6) is resolved one way or the other in the PR. Reset: rebuild the base image |
-| **5. Cross-harness spawn** | §9.4, §9.5 (profile `credential`, the at-spawn rule, the in-use rule across profiles), spawn listings with the harness, `may_spawn` picker notes | The §18.4 PR 5 run passes; each refusal message is tested at spawn and at child start. Reset: none |
+| **5. Cross-harness spawn** | §9.4 (profile `credential`, the at-spawn rule, the in-use rule across profiles), spawn listings with the harness, `may_spawn` picker and consent notes | The §18.4 PR 5 run passes; the credential refusal is tested at spawn. Reset: none |
 | **6. ChatGPT sign-in (untested)** | §14, flagged "untested" in title and description | Fake-driver tests: the flow, the 5-minute timeout, every read-back refusal, the per-account store, the bind mount, restart-once on refresh failure then "Sign in again". Reset: none |
 
 ### 20.3 Rollout note (one breaking deploy)
@@ -780,7 +775,7 @@ All of T-8 lands with profiles and kits, which already reset the factory. The de
 
 ## 21. For Or: decisions rated 3 or lower, deviations and open items
 
-1. **Codex's baseline under an auto-mode Claude lead (Q1, 3/5).** Cross-harness spawn is allowed when both are at baseline, so an ordinary auto lead can start a Codex child with no classifier, bounded by its container and forbidden rules, roughly Claude's bypass in Docker (§9.4). The alternative: treat Docker Codex as bypass-equivalent, so only bypass Claude leads may spawn it.
+1. **Spawning gives a child exactly its profile's permissions.** **Or decided 2026-11-30** (replacing decision 5 and the proxy's baseline rule): no deny union, no within check, no baseline rule; `may_spawn` is the only gate (§9.3). One consequence for Or to know: a manage_org agent may add an existing `bypass` or Codex profile to `may_spawn` (its own included). If Or wants that human-only, like adding a local profile, it's one line in §10.1's actor table; the spec doesn't do it.
 2. **Codex is Docker-only for now.** **Or decided 2026-11-30: ok.** Decision 4 says "order the sandbox modes", but Codex's sandbox can't run in our containers or on a stock Ubuntu host (F2). The seam takes the mode, so local Codex later only adds the ordering.
 3. **A visible "Retrying" line for both harnesses.** **Or decided 2026-11-30: yes.** Claude Code sessions gain a quiet line; the parity goldens allow exactly that difference (§18.2).
 4. **A human may change an agent's credential after create,** to another credential of the same harness. **Or decided 2026-11-30: yes, applied with a restart** like other restart-requiring config (§7).
@@ -798,7 +793,7 @@ All of T-8 lands with profiles and kits, which already reset the factory. The de
 
 | # | Question | Alternatives | Answer | C |
 |---|---|---|---|---|
-| Q1 | Is Docker Codex within an auto Claude spawner? | (a) both baselines are standard, so cross-spawn is allowed; (b) Codex counts as bypass | (a). Conditions: verify forbidden rules in the spike (done: enforced, F11); state the trade-off | 3 |
+| Q1 | Is Docker Codex within an auto Claude spawner? | (a) both baselines are standard, so cross-spawn is allowed; (b) Codex counts as bypass | proxy: (a) (3). **Or decided 2026-11-30: drop spawn-time permission checks entirely; a child gets exactly its profile's permissions; may_spawn is the only gate** | 5 |
 | Q2 | Local Codex? | (a) Docker-only now; (b) local with sandbox ordering | (a). Keep the seam; local Codex is a named non-goal. **Or decided 2026-11-30** | 5 |
 | Q3 | Subscription login mechanism | app-server device-code call; PTY scraping | the app-server call; the rest of Paperclip's model kept. **Or decided 2026-11-30: direct call** | 5 |
 | Q4 | Codex cost | tokens only; a price table | tokens only; mixed rollups never show a complete-looking dollar total | 4 |

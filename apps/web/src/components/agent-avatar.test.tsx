@@ -30,6 +30,7 @@ test.each([
   ["errored", "errored"],
   ["rate_limited", "rate_limited"],
   ["queued", "queued"],
+  ["waiting", "waiting"],
 ])("badge shape for %s", (s) => {
   const { container } = render(
     <AgentAvatar color={null} agentRef={refFor("a")} size={20} status={s as AgentStatus} />,
@@ -71,7 +72,10 @@ test.each([
   [16, "rate_limited", 4, 4],
   [20, "rate_limited", 6, 6],
   [24, "rate_limited", 6, 6],
-  [16, "queued", 4, 4],
+  [16, "queued", 6, 6],
+  [16, "waiting", 6, 6],
+  [20, "waiting", 6, 6],
+  [24, "waiting", 6, 6],
   [20, "queued", 6, 6],
   [16, "errored", 4, 4],
   [20, "errored", 6, 6],

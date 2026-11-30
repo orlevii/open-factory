@@ -7,12 +7,13 @@ const SHORT: Record<AgentStatus, string> = {
   queued: "Queued",
   rate_limited: "Rate-limited",
   working: "Working",
+  waiting: "Waiting",
   idle: "Idle",
   errored: "Errored",
   terminated: "Terminated",
 };
 
-/** `working`, `queued`, `rate_limited` and `errored` draw their shared `StatusMark`; `terminated` an end state with no dot (S7 UI design §2), like Archived. */
+/** `working`, `waiting`, `queued`, `rate_limited` and `errored` draw their shared `StatusMark`; `terminated` an end state with no dot (S7 UI design §2), like Archived. */
 const TOKEN = { hibernated: "hibernated", idle: "idle" } as const;
 const TOKEN_REST = new Set<AgentStatus>(["hibernated", "idle"]);
 

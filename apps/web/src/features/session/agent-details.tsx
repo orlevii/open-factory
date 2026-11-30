@@ -247,7 +247,7 @@ function Now({
         ),
       });
     }
-    for (const t of agent.waitingOn.tasks)
+    for (const t of agent.background.tasks)
       rows.push({
         key: t.taskId,
         node: (
@@ -256,7 +256,7 @@ function Now({
           </span>
         ),
       });
-    if (agent.waitingOn.crons > 0)
+    if (agent.background.crons > 0)
       rows.push({
         key: "crons",
         node: (

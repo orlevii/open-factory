@@ -1,4 +1,4 @@
-import { type AgentSummary, ApiError, summarizeChanges } from "@open-factory/shared";
+import { type AgentSummary, ApiError, backgroundCounts, summarizeChanges } from "@open-factory/shared";
 import { Link } from "@tanstack/react-router";
 import { Pin, PinOff } from "lucide-react";
 import { useState } from "react";
@@ -7,14 +7,19 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { setWorkspacePin } from "./api";
 import { NETWORK_ERROR } from "./composer";
-import { formatInboxTime, formatResetTime, formatTime } from "./format";
+import { formatInboxTime, formatResetTime } from "./format";
 import { UnpinDialog } from "./unpin-dialog";
 
 export type LiveFact = {
-  kind: "terminated" | "errored" | "queued" | "restart" | "waiting" | "crons";
+  kind: "terminated" | "errored" | "queued" | "restart" | "tasks" | "crons";
+  /** The whole line; for `tasks` the counts and the since are joined with " · ". */
   text: string;
   /** The full text when `text` is shortened. */
   title?: string;
+  /** `tasks` only: "2 shells, 1 monitor". */
+  counts?: string;
+  /** `tasks` only: "since 14:02", the oldest task's start. */
+  since?: string;
 };
 
 function firstLine(text: string): string {
@@ -68,13 +73,18 @@ export function liveFact(agent: AgentSummary, ctx: { now: Date }): LiveFact | nu
     };
   if (agent.pulling) return { kind: "queued", text: "Pulling the image…" };
   if (agent.restartPending) return restartFact(agent.restartChanges);
-  const [first, ...rest] = agent.waitingOn.tasks;
-  if (first)
-    return {
-      kind: "waiting",
-      text: `${first.description} · since ${formatTime(first.startedAt)}${rest.length ? ` +${rest.length}` : ""}`,
-    };
-  const crons = agent.waitingOn.crons;
+  const tasks = agent.background.tasks;
+  const waiting = agent.status === "waiting";
+  if (tasks.length > 0 && !agent.turnOpen && (waiting || agent.status === "working")) {
+    const counts = backgroundCounts(tasks);
+    const oldest = Math.min(...tasks.map((t) => Date.parse(t.startedAt)));
+    // Mid-line the day word is lower case: "since yesterday 23:10".
+    const when = formatInboxTime(new Date(oldest), ctx.now).replace(/^Yesterday /, "yesterday ");
+    const since = `since ${when}`;
+    const head = waiting ? `Waiting on ${counts}` : `${counts} in background`;
+    return { kind: "tasks", text: `${head} · ${since}`, counts, since };
+  }
+  const crons = agent.background.crons;
   if (crons > 0)
     return { kind: "crons", text: `Kept awake by ${crons} ${crons === 1 ? "cron" : "crons"}` };
   return null;

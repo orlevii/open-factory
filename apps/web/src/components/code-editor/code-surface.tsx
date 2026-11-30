@@ -132,6 +132,8 @@ export type CodeSurfaceProps = {
   scrollMarginBottom?: number;
   /** Long lines wrap; off by default (Markdown's editor always wraps). */
   wrap?: boolean;
+  /** The file's line ending, kept on save; the textarea fallback can't (a textarea's value always has `\n`). */
+  lineSeparator?: string;
   textareaRef?: Ref<HTMLTextAreaElement>;
   editorRef?: Ref<CodeEditorHandle>;
 };
@@ -174,6 +176,7 @@ export function CodeSurface(p: CodeSurfaceProps) {
         readOnly={p.readOnly}
         scrollMarginBottom={p.scrollMarginBottom}
         wrap={p.wrap}
+        lineSeparator={p.lineSeparator}
       />
     </Suspense>
   );

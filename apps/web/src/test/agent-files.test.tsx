@@ -723,3 +723,88 @@ test("a refused save shows the OS reason and keeps the edits", async () => {
   expect(await screen.findByText("Permission denied")).toBeInTheDocument();
   expect(screen.getByRole("textbox", { name: "todo.md" })).toHaveTextContent("!!hi");
 });
+
+test("typing into a CRLF file saves it with its CRLF endings", async () => {
+  const { api, editor } = await openTodo("a\r\nb", putSaved);
+  await userEvent.click(editor);
+  await userEvent.keyboard("!");
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  expect(await screen.findByText("Saved")).toBeInTheDocument();
+  expect(api.calls.find((c) => c.method === "PUT")?.body).toBe("!a\r\nb");
+});
+
+test("undoing edits in a CRLF file makes it clean again", async () => {
+  const { editor } = await openTodo("a\r\nb");
+  await userEvent.click(editor);
+  await userEvent.keyboard("!");
+  expect(screen.getByRole("button", { name: "Save changes" })).not.toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+  await userEvent.keyboard("{Control>}z{/Control}");
+  expect(screen.getByRole("button", { name: "Save changes" })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+});
+
+test("typing into a file with only LF endings saves LF", async () => {
+  const { api, editor } = await openTodo("a\nb", putSaved);
+  await userEvent.click(editor);
+  await userEvent.keyboard("!");
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  expect(await screen.findByText("Saved")).toBeInTheDocument();
+  expect(api.calls.find((c) => c.method === "PUT")?.body).toBe("!a\nb");
+});
+
+test("typing while a save is in flight leaves the file dirty and not Saved", async () => {
+  let land: (r: Response) => void = () => {};
+  const { editor } = await openTodo("hi", {
+    [`PUT ${putUrl}`]: () => new Promise<Response>((r) => (land = r)),
+  });
+  await userEvent.click(editor);
+  await userEvent.keyboard("!");
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await userEvent.keyboard("?");
+  land(json({ hash: "h2", size: 4, modifiedAt: "2026-11-30T10:00:00.000Z" }));
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Save changes" })).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    ),
+  );
+  expect(screen.queryByText("Saved")).not.toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: "todo.md" })).toHaveTextContent("!?hi");
+});
+
+test("Discard is unavailable while a save is in flight", async () => {
+  let land: (r: Response) => void = () => {};
+  const { editor } = await openTodo("hi", {
+    [`PUT ${putUrl}`]: () => new Promise<Response>((r) => (land = r)),
+  });
+  await userEvent.click(editor);
+  await userEvent.keyboard("!");
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  expect(screen.getByRole("button", { name: "Discard" })).toHaveAttribute("aria-disabled", "true");
+  land(json({ hash: "h2", size: 3, modifiedAt: "2026-11-30T10:00:00.000Z" }));
+  expect(await screen.findByText("Saved")).toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: "todo.md" })).toHaveTextContent("!hi");
+});
+
+test("a conflicting save keeps the edits and doesn't say Saved", async () => {
+  const { editor } = await openTodo("hi", {
+    [`PUT ${putUrl}`]: () =>
+      json({ error: { code: "conflict", message: "Changed on disk" }, currentHash: "h9" }, 409),
+  });
+  await userEvent.click(editor);
+  await userEvent.keyboard("!!");
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Save changes" })).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    ),
+  );
+  expect(screen.queryByText("Saved")).not.toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: "todo.md" })).toHaveTextContent("!!hi");
+});

@@ -64,6 +64,12 @@ export const attrsSlot = new Compartment();
 export const readOnlySlot = new Compartment();
 export const marginSlot = new Compartment();
 export const wrapSlot = new Compartment();
+export const lineSeparatorSlot = new Compartment();
+
+/** The facet for a file's line ending: with one set, the doc is split on it and `sliceDoc` joins with it. */
+export function lineSeparatorFor(sep: string | undefined): Extension {
+  return sep === undefined ? [] : EditorState.lineSeparator.of(sep);
+}
 
 /** A read-only view (the Configuration page's Combined JSON): no edits, still focusable, selectable and announced as
  *  read-only. Reconfigured in place, never a remount, so the view keeps its scroll and selection. */
@@ -287,6 +293,8 @@ type Options = {
   readOnly: boolean;
   scrollMarginBottom: number;
   wrap: boolean;
+  /** The file's line ending, kept as it is on disk; unset, CodeMirror accepts any and writes `\n`. */
+  lineSeparator?: string;
 };
 
 /** The whole editor configuration. The handlers are called as given, so callers pass stable functions
@@ -323,8 +331,9 @@ export function extensionsFor(language: Extension, o: Options): Extension[] {
     readOnlySlot.of(readOnlyFor(o.readOnly)),
     marginSlot.of(marginsFor(o.scrollMarginBottom)),
     wrapSlot.of(o.wrap ? EditorView.lineWrapping : []),
+    lineSeparatorSlot.of(lineSeparatorFor(o.lineSeparator)),
     EditorView.updateListener.of((u) => {
-      if (u.docChanged) o.onChange(u.state.doc.toString());
+      if (u.docChanged) o.onChange(u.state.sliceDoc());
     }),
     EditorView.domEventHandlers({
       blur: () => {

@@ -12,6 +12,8 @@ import {
   type Lang,
   languageFor,
   languageSlot,
+  lineSeparatorFor,
+  lineSeparatorSlot,
   marginSlot,
   marginsFor,
   markerSlot,
@@ -53,6 +55,8 @@ type Props = {
   scrollMarginBottom?: number;
   /** Long lines wrap instead of scrolling sideways. Reconfigured in place. */
   wrap?: boolean;
+  /** The file's line ending, so saving writes it back as it was (`\r\n`, `\r`); unset, `\n`. Reconfigured in place. */
+  lineSeparator?: string;
 };
 
 type Configured = {
@@ -65,6 +69,7 @@ type Configured = {
   readOnly: boolean;
   margin: number;
   wrap: boolean;
+  lineSeparator: string | undefined;
 };
 
 /** The grammar choice behind a `language` prop: a file name's grammar is only known once it has loaded. */
@@ -146,6 +151,7 @@ const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEditor(props
       readOnly: p.readOnly ?? false,
       scrollMarginBottom: p.scrollMarginBottom ?? 0,
       wrap: p.wrap ?? false,
+      lineSeparator: p.lineSeparator,
     });
     configured.current = {
       language: l,
@@ -157,6 +163,7 @@ const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEditor(props
       readOnly: p.readOnly ?? false,
       margin: p.scrollMarginBottom ?? 0,
       wrap: p.wrap ?? false,
+      lineSeparator: p.lineSeparator,
     };
     const saved = p.states.get(key);
     return saved
@@ -204,8 +211,7 @@ const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEditor(props
   useLayoutEffect(() => {
     const view = viewRef.current;
     if (!view || value === emitted.current) return;
-    const doc = view.state.doc;
-    if (doc.length === value.length && doc.toString() === value) return;
+    if (view.state.sliceDoc() === value) return;
     const key = shownKey.current;
     const { states: map } = latest.current.props;
     map.delete(key);
@@ -241,6 +247,7 @@ const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEditor(props
   const readOnly = props.readOnly ?? false;
   const margin = props.scrollMarginBottom ?? 0;
   const wrap = props.wrap ?? false;
+  const lineSeparator = props.lineSeparator;
   useLayoutEffect(() => {
     const view = viewRef.current;
     const c = configured.current;
@@ -256,6 +263,8 @@ const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEditor(props
     if (c.readOnly !== readOnly) effects.push(readOnlySlot.reconfigure(readOnlyFor(readOnly)));
     if (c.margin !== margin) effects.push(marginSlot.reconfigure(marginsFor(margin)));
     if (c.wrap !== wrap) effects.push(wrapSlot.reconfigure(wrap ? EditorView.lineWrapping : []));
+    if (c.lineSeparator !== lineSeparator)
+      effects.push(lineSeparatorSlot.reconfigure(lineSeparatorFor(lineSeparator)));
     if (!effects.length) return;
     configured.current = {
       language: lang,
@@ -267,9 +276,21 @@ const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEditor(props
       readOnly,
       margin,
       wrap,
+      lineSeparator,
     };
     view.dispatch({ effects });
-  }, [lang, fileName, mobile, id, labelledBy, allDescribedBy, readOnly, margin, wrap]);
+  }, [
+    lang,
+    fileName,
+    mobile,
+    id,
+    labelledBy,
+    allDescribedBy,
+    readOnly,
+    margin,
+    wrap,
+    lineSeparator,
+  ]);
 
   // After the effects above: a swapped-in, restarted or re-laid-out state (a breakpoint flip recreates
   // the gutter's marks empty) gets this file's diagnostics again; an equal list on the same state doesn't.

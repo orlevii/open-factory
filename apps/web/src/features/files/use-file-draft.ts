@@ -74,10 +74,11 @@ export function useFileDraft(ref: string, path: string, file: { content: string;
     try {
       const res = await saveFile(ref, path, sent, baseHash);
       const cur = latest.current;
+      // Typing during the save moved the text on: it is dirty again, so "Saved" would be wrong.
       set({
         draft: { ...cur.draft, saved: sent, baseHash: res.hash },
         conflict: undefined,
-        status: { kind: "saved" },
+        status: cur.draft.content === sent ? { kind: "saved" } : { kind: "idle" },
       });
       // The cache is the disk: it now holds what this save wrote, so a later focus check finds nothing new.
       qc.setQueryData(openFileQuery(ref, path).queryKey, (old) =>
@@ -120,8 +121,8 @@ export function useFileDraft(ref: string, path: string, file: { content: string;
   }
 
   function discard() {
-    const { draft } = latest.current;
-    if (draft.content === draft.saved) return;
+    const { draft, status } = latest.current;
+    if (status.kind === "saving" || draft.content === draft.saved) return;
     set({
       draft: { ...draft, content: draft.saved },
       undo: draft.content,
@@ -130,8 +131,8 @@ export function useFileDraft(ref: string, path: string, file: { content: string;
   }
 
   function undo() {
-    const { undo: replaced, draft } = latest.current;
-    if (replaced === undefined) return;
+    const { undo: replaced, draft, status } = latest.current;
+    if (replaced === undefined || status.kind === "saving") return;
     set({ draft: { ...draft, content: replaced }, undo: undefined, status: { kind: "idle" } });
   }
 

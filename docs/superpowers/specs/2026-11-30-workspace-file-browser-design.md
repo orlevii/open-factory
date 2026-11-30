@@ -3,6 +3,9 @@
 Status: draft for review · Task: T-7 · Builds on the profiles-and-kits layout (`agents/<ref>/workspace`) and ships in
 the same pre-release deploy as that stack.
 
+Delivered as two stacked PRs: the server (`docs/superpowers/plans/2026-11-30-workspace-file-browser-1-server.md`, part
+of #233) and the web page on top (`…-2-web.md`, closes #233).
+
 ## 1. Intent
 
 Open Factory runs on one host. Today, seeing or changing an agent's files (its notes, its scratch files, the project

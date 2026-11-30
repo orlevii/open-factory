@@ -6,7 +6,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
-import { useCallback, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -25,6 +25,7 @@ import {
 } from "@/features/files/page-states";
 import { PathStrip } from "@/features/files/path-strip";
 import { nameOf, parentOf } from "@/features/files/paths";
+import { TextFile } from "@/features/files/text-file";
 import { useDrill } from "@/features/files/use-drill";
 import { useDrillFocus } from "@/features/files/use-drill-focus";
 import { agentDetailQueryOptions } from "@/features/session/api";
@@ -39,10 +40,8 @@ export function FilesPage({ agentRef, path }: { agentRef: string; path: string }
   const body = useRef<HTMLDivElement>(null);
   const drill = useDrill(body);
   useDrillFocus(body, path, drill);
-  // Whether the open text holds unsaved edits: a deleted workspace keeps the page only for them.
-  const [dirty, setDirty] = useState(false);
-  const onDirty = useCallback((d: boolean) => setDirty(d), []);
-  const deleted = file.isError && errorCode(file.error) === "workspace_deleted" && !dirty;
+  // A deleted workspace replaces the page unless a text was open: its pane keeps unsaved edits (or says so itself).
+  const deleted = file.isError && errorCode(file.error) === "workspace_deleted" && !file.data;
   const name = agent?.displayName ?? `@${agent?.handle ?? "…"}`;
   const title = path === "" ? "Files" : `${nameOf(path)} · Files`;
   return (
@@ -64,14 +63,7 @@ export function FilesPage({ agentRef, path }: { agentRef: string; path: string }
               ) : (
                 <FileTree agentRef={agentRef} openPath={path} />
               ))}
-            <Pane
-              agentRef={agentRef}
-              path={path}
-              file={file}
-              drill={drill}
-              dirty={dirty}
-              onDirty={onDirty}
-            />
+            <Pane agentRef={agentRef} name={name} path={path} file={file} drill={drill} />
           </div>
         )}
       </div>
@@ -104,50 +96,77 @@ function RefreshButton({ agentRef }: { agentRef: string }) {
 
 function Pane({
   agentRef,
+  name,
   path,
   file,
   drill,
-  dirty,
-  onDirty,
 }: {
   agentRef: string;
+  name: string;
   path: string;
   file: UseQueryResult<Opened>;
   drill: boolean;
-  dirty: boolean;
-  onDirty(dirty: boolean): void;
 }) {
-  // The last text this path showed. While it holds unsaved edits, no refetch (gone, another kind, an error)
-  // may unmount the editor: the edits stay on screen with a note about the disk.
-  const lastText = useRef<{ path: string; file: Opened; view: TextView }>(undefined);
-  if (file.data?.view.kind === "text")
-    lastText.current = { path, file: file.data, view: file.data.view };
-  const kept = dirty && lastText.current?.path === path ? lastText.current : undefined;
-  if (kept)
-    return (
-      <div className="min-w-0 flex-1">
-        <PathStrip
-          agentRef={agentRef}
-          path={path}
-          linkTarget={kept.file.linkTarget}
-          drill={drill}
-        />
-        <OpenFile
-          agentRef={agentRef}
-          path={path}
-          file={kept.file}
-          view={kept.view}
-          query={file}
-          onDirty={onDirty}
-        />
-      </div>
-    );
+  return (
+    <FilePane key={path} agentRef={agentRef} name={name} path={path} file={file} drill={drill} />
+  );
+}
+
+/** One path's pane. Once it has shown a text, that text's pane owns the editor: no later answer of the disk
+ *  (gone, another kind, an error) may unmount it while it holds edits, so it decides what `rest` shows. */
+function FilePane({
+  agentRef,
+  name,
+  path,
+  file,
+  drill,
+}: {
+  agentRef: string;
+  name: string;
+  path: string;
+  file: UseQueryResult<Opened>;
+  drill: boolean;
+}) {
+  const [text, setText] = useState<{ file: Opened; view: TextView }>();
+  const view = file.data?.view;
+  if (file.data && view?.kind === "text" && text?.view !== view) setText({ file: file.data, view });
+  const rest = <QueryPane agentRef={agentRef} name={name} path={path} file={file} drill={drill} />;
+  return text ? (
+    <TextFile
+      agentRef={agentRef}
+      path={path}
+      text={text}
+      query={file}
+      drill={drill}
+      fallback={rest}
+    />
+  ) : (
+    rest
+  );
+}
+
+/** What the open-file query's current answer shows, for everything but an editor. */
+function QueryPane({
+  agentRef,
+  name,
+  path,
+  file,
+  drill,
+}: {
+  agentRef: string;
+  name: string;
+  path: string;
+  file: UseQueryResult<Opened>;
+  drill: boolean;
+}) {
   if (file.isPending) return <PaneSkeleton />;
   if (file.isError) {
     return (
       <div className="min-w-0 flex-1">
         <PathStrip agentRef={agentRef} path={path} drill={drill} />
-        {errorCode(file.error) === "path_not_found" ? (
+        {errorCode(file.error) === "workspace_deleted" ? (
+          <WorkspaceDeleted agentRef={agentRef} name={name} />
+        ) : errorCode(file.error) === "path_not_found" ? (
           <Missing agentRef={agentRef} path={path} />
         ) : (
           <OpenError message={file.error.message} onRetry={() => void file.refetch()} />
@@ -157,17 +176,11 @@ function Pane({
   }
   const { view } = file.data;
   if (view.kind === "folder") return <FolderPane agentRef={agentRef} path={path} drill={drill} />;
+  if (view.kind === "text") return null;
   return (
     <div className="min-w-0 flex-1">
       <PathStrip agentRef={agentRef} path={path} linkTarget={file.data.linkTarget} drill={drill} />
-      <OpenFile
-        agentRef={agentRef}
-        path={path}
-        file={file.data}
-        view={view}
-        query={file}
-        onDirty={onDirty}
-      />
+      <OpenFile agentRef={agentRef} path={path} file={file.data} view={view} />
     </div>
   );
 }

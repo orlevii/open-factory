@@ -812,7 +812,10 @@ test("Discard is unavailable while a save is in flight", async () => {
 test("a conflicting save keeps the edits and doesn't say Saved", async () => {
   const { editor } = await openTodo("hi", {
     [`PUT ${putUrl}`]: () =>
-      json({ error: { code: "conflict", message: "Changed on disk" }, currentHash: "h9" }, 409),
+      json(
+        { error: { code: "changed_on_disk", message: "Changed on disk", currentHash: "h9" } },
+        409,
+      ),
   });
   await userEvent.click(editor);
   await userEvent.keyboard("!!");
@@ -823,6 +826,7 @@ test("a conflicting save keeps the edits and doesn't say Saved", async () => {
       "true",
     ),
   );
+  expect(await screen.findByText("This file changed on disk since you opened it.")).toBeVisible();
   expect(screen.queryByText("Saved")).not.toBeInTheDocument();
   expect(screen.getByRole("textbox", { name: "todo.md" })).toHaveTextContent("!!hi");
 });
@@ -834,6 +838,19 @@ const err =
     json({ error: { code, message: code, ...extra } }, status);
 const todoAt = (content: string, hash: string) => () =>
   json(textFile("notes/todo.md", content, hash));
+
+type Api = Awaited<ReturnType<typeof openTodo>>["api"];
+const gets = (api: Api) =>
+  api.calls.filter((c) => c.method === "GET" && c.url.includes("/files/file?")).length;
+/** Coming back to the tab, then waiting until the focus check's request was made and answered. */
+async function comeBackAndCheck(api: Api) {
+  const before = gets(api);
+  await comeBack();
+  await waitFor(() => expect(gets(api)).toBeGreaterThan(before));
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 50));
+  });
+}
 
 async function comeBack() {
   await act(async () => {
@@ -919,7 +936,8 @@ test("a workspace deleted under a draft keeps the draft", async () => {
   expect(
     await screen.findAllByText("This workspace was deleted. Your edits are kept."),
   ).not.toHaveLength(0);
-  expect(screen.queryByText("This workspace was deleted")).toBeNull();
+  expect(screen.queryByRole("heading", { name: "This workspace was deleted" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Back to Lead" })).toBeNull();
   expect(editor).toHaveTextContent("!!hi");
 });
 
@@ -944,17 +962,7 @@ test("the focus check never replaces a conflict", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await screen.findByText("This file changed on disk since you opened it.");
   api.on(getUrl, todoAt("by agent", "h2"));
-  await comeBack();
-  await waitFor(() =>
-    expect(
-      api.calls.filter(
-        (c) =>
-          c.url.includes("/file?path=notes%2Ftodo.md&") === false &&
-          c.method === "GET" &&
-          c.url.includes("/files/file"),
-      ).length,
-    ).toBeGreaterThan(1),
-  );
+  await comeBackAndCheck(api);
   expect(screen.getByText("This file changed on disk since you opened it.")).toBeInTheDocument();
   expect(screen.queryByText(/^Changed on disk/)).toBeNull();
   expect(editor).toHaveTextContent("!!hi");
@@ -985,11 +993,57 @@ test("your own save is not reported as a change on disk", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await screen.findByText("Saved");
   api.on(getUrl, todoAt("!!hi", "h2"));
-  await comeBack();
-  await waitFor(() =>
-    expect(
-      api.calls.filter((c) => c.method === "GET" && c.url.includes("/files/file")).length,
-    ).toBeGreaterThan(1),
-  );
+  await comeBackAndCheck(api);
   expect(screen.queryByText(/Changed on disk/)).toBeNull();
+});
+
+test("recreating a file that vanished leaves the editor with Saved", async () => {
+  const { api, editor } = await openTodo("hi", {
+    [`PUT ${putUrl}`]: err("changed_on_disk", 409, { currentHash: null }),
+  });
+  await type(editor, "!!");
+  api.on(getUrl, err("path_not_found", 404));
+  await comeBackAndCheck(api);
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await screen.findByText("This file was deleted on disk.");
+  api.on(`PUT /api/agents/${ref}/files/file?path=notes%2Ftodo.md&baseHash=none`, () =>
+    json({ hash: "h5", size: 4, modifiedAt: "2026-11-30T10:00:00.000Z" }),
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Recreate file" }));
+  expect(await screen.findByText("Saved")).toBeInTheDocument();
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 50));
+  });
+  expect(screen.getByRole("textbox", { name: "todo.md" })).toHaveTextContent("!!hi");
+  expect(screen.getByText("Saved")).toBeInTheDocument();
+  expect(screen.queryByText("Nothing at this path")).toBeNull();
+  api.on(getUrl, todoAt("!!hi", "h5"));
+  await comeBackAndCheck(api);
+  expect(screen.queryByText(/Changed on disk|Deleted on disk/)).toBeNull();
+});
+
+test("Reload from a changed-on-disk conflict can be undone", async () => {
+  const { api, editor } = await openTodo("hi", {
+    [`PUT ${putUrl}`]: err("changed_on_disk", 409, { currentHash: "h2" }),
+  });
+  await type(editor, "!!");
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await screen.findByText("This file changed on disk since you opened it.");
+  api.on(getUrl, todoAt("by agent", "h2"));
+  await userEvent.click(screen.getByRole("button", { name: "Reload" }));
+  await waitFor(() => expect(editor).toHaveTextContent("by agent"));
+  await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(editor).toHaveTextContent("!!hi"));
+});
+
+test("Discard while the file is gone keeps the editor and its Undo", async () => {
+  const { api, editor } = await openTodo("hi");
+  await type(editor, "!!");
+  api.on(getUrl, err("path_not_found", 404));
+  await comeBackAndCheck(api);
+  await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+  await waitFor(() => expect(editor).toHaveTextContent("hi"));
+  expect(screen.queryByText("Nothing at this path")).toBeNull();
+  await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(editor).toHaveTextContent("!!hi"));
 });

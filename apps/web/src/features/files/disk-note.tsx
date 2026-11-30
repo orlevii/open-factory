@@ -4,8 +4,7 @@ import type { ReactNode } from "react";
 import { ErrorLine } from "@/components/error-line";
 import { ConflictBlock } from "@/components/forms/conflict-block";
 import { Button } from "@/components/ui/button";
-
-export const WORKSPACE_GONE = "This workspace was deleted. Your edits are kept.";
+import { NOT_TEXT_ANY_MORE, WORKSPACE_GONE } from "@/features/files/messages";
 
 const codeOf = (e: unknown) => (e instanceof ApiError ? e.code : undefined);
 
@@ -25,7 +24,7 @@ export function DiskNote({
   baseHash: string | null;
   dirty: boolean;
   saving: boolean;
-  conflict: { currentHash: string | null } | undefined;
+  conflict: { currentHash: string | null; id: number } | undefined;
   onReload(): void;
   onOverwrite(): void;
 }) {
@@ -36,16 +35,13 @@ export function DiskNote({
       </Button>
     );
     return conflict.currentHash === null ? (
-      <ConflictBlock message="This file was deleted on disk.">
+      <ConflictBlock key={conflict.id} message="This file was deleted on disk.">
         <Button type="button" variant="ghost" size="sm" onClick={onOverwrite}>
           Recreate file
         </Button>
       </ConflictBlock>
     ) : (
-      <ConflictBlock
-        key={conflict.currentHash}
-        message="This file changed on disk since you opened it."
-      >
+      <ConflictBlock key={conflict.id} message="This file changed on disk since you opened it.">
         {reload}
         <Button type="button" variant="ghost" size="sm" onClick={onOverwrite}>
           Overwrite
@@ -69,8 +65,7 @@ export function DiskNote({
   let note: ReactNode = null;
   if (saving) note = null;
   else if (error) note = "Deleted on disk. Your edits are kept.";
-  else if (data && data.view.kind !== "text")
-    note = "This file isn't text on disk any more. Your edits are kept.";
+  else if (data && data.view.kind !== "text") note = NOT_TEXT_ANY_MORE;
   else if (data?.view.kind === "text" && data.view.hash !== baseHash)
     note = (
       <>

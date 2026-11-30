@@ -2,13 +2,14 @@ import type { EditorState } from "@codemirror/state";
 import type { OpenFile } from "@open-factory/shared";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useBlocker } from "@tanstack/react-router";
-import { useEffect, useId, useRef } from "react";
+import { type ReactNode, useId, useRef } from "react";
 import { CodeSurface } from "@/components/code-editor/code-surface";
 import { CONFIG_PAGE_COPY } from "@/features/config/messages";
 import { PageFooter } from "@/features/config/page-footer";
 import { rawUrl } from "@/features/files/api";
 import { DiskNote } from "@/features/files/disk-note";
 import { FileStrip } from "@/features/files/file-strip";
+import { PathStrip } from "@/features/files/path-strip";
 import { nameOf } from "@/features/files/paths";
 import { useFileDraft } from "@/features/files/use-file-draft";
 
@@ -20,25 +21,31 @@ function lineEndingOf(text: string): string | undefined {
   return text.includes("\r") ? "\r" : undefined;
 }
 
-/** A text file as an editor: its strip, the editor (the text is shown as text, never as markup) and the Save footer.
- *  Key it by path: the draft is seeded once and a refetch of the file never replaces it. */
+type TextView = Extract<OpenFile["view"], { kind: "text" }>;
+
+/** A text file: its path strip, file strip, the disk note, the editor (the text is shown as text, never as markup) and
+ *  the Save footer. Key it by path: the draft is seeded once from `text` and a refetch never replaces it.
+ *  While the disk's answer is anything but text (gone, another kind, an error) the editor stays if it holds
+ *  unsaved edits or an Undo, and `fallback` shows otherwise. */
 export function TextFile({
   agentRef,
   path,
-  file,
-  view,
+  text,
   query,
-  onDirty,
+  drill,
+  fallback,
 }: {
   agentRef: string;
   path: string;
-  file: OpenFile;
-  view: Extract<OpenFile["view"], { kind: "text" }>;
+  /** The latest text this path showed. */
+  text: { file: OpenFile; view: TextView };
   /** The open-file query: the disk, which the draft is compared with but never replaced by. */
   query: UseQueryResult<OpenFile>;
-  /** Tells the page whether unsaved edits exist (false again when this unmounts). */
-  onDirty(dirty: boolean): void;
+  drill: boolean;
+  /** What the query's current answer shows when it isn't text and nothing needs the editor. */
+  fallback: ReactNode;
 }) {
+  const { file, view } = text;
   const name = nameOf(path);
   const nameId = useId();
   const editorId = useId();
@@ -51,18 +58,16 @@ export function TextFile({
     shouldBlockFn: () => d.dirty && !window.confirm(CONFIG_PAGE_COPY.leaveConfirm),
     enableBeforeUnload: () => d.dirty,
   });
-  const dirty = d.dirty;
-  useEffect(() => {
-    onDirty(dirty);
-    return () => onDirty(false);
-  }, [dirty, onDirty]);
+  const onDisk = query.data?.view.kind === "text" && !query.isError;
+  if (!onDisk && !d.dirty && !d.hasUndo) return fallback;
   const focusEditor = () => document.getElementById(editorId)?.focus();
   const save = () => {
     focusEditor();
     return d.save();
   };
   return (
-    <>
+    <div className="min-w-0 flex-1">
+      <PathStrip agentRef={agentRef} path={path} linkTarget={file.linkTarget} drill={drill} />
       <FileStrip
         name={name}
         nameId={nameId}
@@ -105,6 +110,6 @@ export function TextFile({
           focusEditor();
         }}
       />
-    </>
+    </div>
   );
 }

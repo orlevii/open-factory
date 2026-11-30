@@ -5,10 +5,11 @@ import { reloadedOutcome } from "@/components/forms/conflict-block";
 import type { Outcome } from "@/components/forms/form-outcome";
 import { Button } from "@/components/ui/button";
 import { filesKey, openFileQuery, saveFile } from "@/features/files/api";
-import { WORKSPACE_GONE } from "@/features/files/disk-note";
+import { WORKSPACE_GONE } from "@/features/files/messages";
 
 type Draft = { content: string; saved: string; baseHash: string | null };
-type Conflict = { currentHash: string | null };
+/** `id` is new for every conflict, so one that repeats is announced and focused again. */
+type Conflict = { currentHash: string | null; id: number };
 /** What the footer's line says. `undo` is the text Discard or Reload replaced. */
 type Status =
   | { kind: "idle" }
@@ -82,22 +83,23 @@ export function useFileDraft(ref: string, path: string, file: { content: string;
         status: cur.draft.content === sent ? { kind: "saved" } : { kind: "idle" },
       });
       // The cache is the disk: it now holds what this save wrote, so a later focus check finds nothing new.
-      qc.setQueryData(openFileQuery(ref, path).queryKey, (old) =>
-        old
-          ? {
-              ...old,
-              size: res.size,
-              modifiedAt: res.modifiedAt,
-              view: { kind: "text" as const, content: sent, hash: res.hash },
-            }
-          : old,
-      );
+      // Also when the query held an error (the file was gone): it leaves that state with the file back.
+      qc.setQueryData(openFileQuery(ref, path).queryKey, (old) => ({
+        ...old,
+        path,
+        size: res.size,
+        modifiedAt: res.modifiedAt,
+        view: { kind: "text" as const, content: sent, hash: res.hash },
+      }));
       void qc.invalidateQueries({ queryKey: [...filesKey(ref), "list"] });
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
         const h = e.body.currentHash;
         set({
-          conflict: { currentHash: typeof h === "string" ? h : null },
+          conflict: {
+            currentHash: typeof h === "string" ? h : null,
+            id: latest.current.key + 1,
+          },
           status: { kind: "idle" },
         });
       } else if (e instanceof ApiError && e.code === "workspace_deleted") {
@@ -166,6 +168,8 @@ export function useFileDraft(ref: string, path: string, file: { content: string;
   return {
     draft: s.draft,
     dirty: s.draft.content !== s.draft.saved,
+    /** Discard or Reload replaced text that Undo can still bring back. */
+    hasUndo: s.undo !== undefined,
     saving,
     edit,
     save,

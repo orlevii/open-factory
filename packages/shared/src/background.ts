@@ -13,10 +13,20 @@ const TASK_NOUN: Record<TaskKind, [singular: string, plural: string]> = {
 
 /** Classes a Claude Code background task by its `task_type` and the tool that started it. */
 export function taskKind(taskType: string, toolName: string | undefined): TaskKind {
-  if (toolName === "Monitor" || taskType === "monitor_ws") return "monitor";
-  if (taskType === "remote_agent") return "agent";
-  if (taskType === "local_bash" && (toolName === undefined || toolName === "Bash")) return "shell";
-  return "other";
+  switch (taskType) {
+    case "local_agent":
+    case "local_workflow":
+    case "in_process_teammate":
+    case "remote_agent":
+      return "agent";
+    case "monitor_mcp":
+    case "monitor_ws":
+      return "monitor";
+    case "local_bash":
+      return toolName === "Monitor" ? "monitor" : "shell";
+    default:
+      return "other";
+  }
 }
 
 export const backgroundTaskSchema = z.object({

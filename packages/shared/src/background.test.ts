@@ -19,6 +19,12 @@ test.each([
   ["remote_agent", undefined, "agent"],
   ["mcp_task", undefined, "other"],
   ["future_type", "Bash", "other"],
+  ["local_agent", undefined, "agent"],
+  ["local_workflow", undefined, "agent"],
+  ["in_process_teammate", undefined, "agent"],
+  ["monitor_mcp", undefined, "monitor"],
+  ["local_bash", "Other", "shell"],
+  ["future_type", "Monitor", "other"],
 ] as const)("task type %s with tool %s is classed as %s", (taskType, toolName, kind) => {
   expect(taskKind(taskType, toolName)).toBe(kind);
 });
@@ -57,6 +63,10 @@ test("a monitor's timeout sets its end time", () => {
 
 test("a monitor with a non-numeric timeout falls back to five minutes", () => {
   expect(monitorEnd({ timeout_ms: "x" }, T)).toEqual({ endsBy: at(T + 300_000) });
+});
+
+test.each([0, -5])("a monitor with timeout %s falls back to five minutes", (timeout_ms) => {
+  expect(monitorEnd({ timeout_ms }, T)).toEqual({ endsBy: at(T + 300_000) });
 });
 
 test("credentials and query/fragment are stripped from a websocket URL and flagged", () => {

@@ -10,11 +10,10 @@ import { KeyedMutex } from "../workspace/lock.ts";
 import { ConfigResolver, effectiveHash } from "./config-resolver.ts";
 import { AgentConfigStore } from "./config-store.ts";
 import { AgentStartError } from "./errors.ts";
-import type { RunDefaults } from "./run-settings.ts";
 
 let home: string;
 let store: AgentConfigStore;
-let defaults: RunDefaults;
+let warm: number;
 
 const library = {
   resolveSkill: async (name: string) =>
@@ -23,38 +22,66 @@ const library = {
       : { ok: false as const, reason: "not_added" as const },
 };
 const resolver = (kits = fakeKits()) =>
-  new ConfigResolver({ configs: store, library, kits, runDefaults: () => defaults });
+  new ConfigResolver({
+    configs: store,
+    library,
+    kits,
+    serverImage: "img:1",
+    warmWindowMinutes: () => warm,
+  });
 const rec = (ref: string, over: Partial<AgentRecord> = {}) =>
   ({ id: ref, ref, handle: ref, kind: "persistent", ...over }) as AgentRecord;
 
 beforeEach(() => {
   home = realpathSync(mkdtempSync(path.join(tmpdir(), "cfg-res-")));
   store = new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() });
-  defaults = { image: "img:1", warmWindowMinutes: 70, model: "opus", credential: "team" };
+  warm = 70;
 });
 afterEach(() => rmSync(home, { recursive: true, force: true }));
 
 describe("ConfigResolver.effective", () => {
-  test("an agent with no model gets the factory default, and a change reaches the next effective", async () => {
-    await store.create("ana", { "agent.yaml": "runtime: docker\n" });
+  test("an agent with no model or effort resolves with neither set", async () => {
+    await store.create("ana", { "agent.yaml": "runtime: docker\ncredential: team\n" });
     const e = await resolver().effective(rec("ana"));
-    expect(e.config).toMatchObject({
-      model: "opus",
-      image: "img:1",
-      warmWindowMinutes: 70,
-      credential: "team",
-    });
-    expect(e.sources.model).toBe("factory");
-    expect(e.doc.yaml).toMatchObject({ model: "opus", image: "img:1", warm_window_minutes: 70 });
-    defaults = { ...defaults, model: "sonnet" };
-    expect((await resolver().effective(rec("ana"))).config.model).toBe("sonnet");
+    expect(e.config.model).toBeUndefined();
+    expect(e.config.effort).toBeUndefined();
+    expect(e.doc.yaml).not.toHaveProperty("model");
+    expect(e.doc.yaml).not.toHaveProperty("effort");
   });
 
-  test("an agent's own key wins and is sourced agent", async () => {
-    await store.create("ana", { "agent.yaml": "runtime: docker\nmodel: haiku\n" });
+  test("an unset image resolves to the server image", async () => {
+    await store.create("ana", { "agent.yaml": "runtime: docker\ncredential: team\n" });
+    const e = await resolver().effective(rec("ana"));
+    expect(e.config.image).toBe("img:1");
+    expect(e.doc.yaml).toMatchObject({ image: "img:1" });
+  });
+
+  test("an unset warm window follows the factory setting live", async () => {
+    await store.create("ana", { "agent.yaml": "runtime: docker\ncredential: team\n" });
+    await store.create("bo", {
+      "agent.yaml": "runtime: docker\ncredential: team\nwarm_window_minutes: 5\n",
+    });
+    const r = resolver();
+    const one = await r.effective(rec("ana"));
+    expect(one.config.warmWindowMinutes).toBe(70);
+    expect(one.doc.yaml).toMatchObject({ warm_window_minutes: 70 });
+    expect(one.sources.warmWindowMinutes).toBe("factory");
+    warm = 90;
+    const two = await r.effective(rec("ana"));
+    expect(two.config.warmWindowMinutes).toBe(90);
+    expect(two.sources.warmWindowMinutes).toBe("factory");
+    const own = await r.effective(rec("bo"));
+    expect(own.config.warmWindowMinutes).toBe(5);
+    expect(own.sources.warmWindowMinutes).toBe("agent");
+  });
+
+  test("an agent's own model wins", async () => {
+    await store.create("ana", {
+      "agent.yaml": "runtime: docker\ncredential: team\nmodel: haiku\n",
+    });
     const e = await resolver().effective(rec("ana"));
     expect(e.config.model).toBe("haiku");
-    expect(e.sources.model).toBe("agent");
+    expect(e.doc.yaml).toMatchObject({ model: "haiku" });
   });
 
   test("an invalid agent.yaml throws the invalid-config message", async () => {
@@ -107,7 +134,9 @@ describe("ConfigResolver.effective", () => {
   );
 
   test("a hand-kept secrets: list (the old shape) throws the invalid-config message", async () => {
-    await store.create("ana", { "agent.yaml": "runtime: local\nsecrets: [GH_TOKEN]\n" });
+    await store.create("ana", {
+      "agent.yaml": "runtime: local\ncredential: team\nsecrets: [GH_TOKEN]\n",
+    });
     const err = await resolver()
       .effective(rec("ana"))
       .catch((e) => e);
@@ -120,7 +149,8 @@ describe("ConfigResolver.effective", () => {
       "agent.yaml": "runtime: docker\ncredential: boss-cred\nsecrets:\n  BOSS_ONLY: boss-key\n",
     });
     await store.create("kid", {
-      "agent.yaml": "runtime: docker\nsecrets:\n  GH_TOKEN: gh-work\n  GITHUB_TOKEN: gh-work\n",
+      "agent.yaml":
+        "runtime: docker\ncredential: team\nsecrets:\n  GH_TOKEN: gh-work\n  GITHUB_TOKEN: gh-work\n",
     });
     const e = await resolver().effective(rec("kid", { kind: "ephemeral" }), rec("boss"));
     expect(e.config.secrets).toEqual({ GH_TOKEN: "gh-work", GITHUB_TOKEN: "gh-work" });
@@ -137,31 +167,32 @@ describe("ConfigResolver.effective", () => {
 
   test("an ephemeral spawner without its own spawner throws", async () => {
     await store.create("boss", { "agent.yaml": "runtime: docker\ncredential: boss-cred\n" });
-    await store.create("kid", { "agent.yaml": "runtime: docker\n" });
+    await store.create("kid", { "agent.yaml": "runtime: docker\ncredential: team\n" });
     await expect(
       resolver().effective(rec("kid", { kind: "ephemeral" }), rec("boss", { kind: "ephemeral" })),
     ).rejects.toBeInstanceOf(AgentStartError);
   });
 
   test("doc.yaml carries no undefined-valued keys", async () => {
-    await store.create("ana", { "agent.yaml": "runtime: docker\n" });
+    await store.create("ana", { "agent.yaml": "runtime: docker\ncredential: team\n" });
     const e = await resolver().effective(rec("ana"));
     expect(Object.values(e.doc.yaml)).not.toContain(undefined);
     expect(Object.values(e.config)).not.toContain(undefined);
   });
 
-  test("no credential anywhere throws the no-credential message", async () => {
-    defaults = { image: "img:1", warmWindowMinutes: 70 };
+  test("a persistent agent without a credential fails its start", async () => {
     await store.create("ana", { "agent.yaml": "runtime: docker\n" });
-    await expect(resolver().effective(rec("ana"))).rejects.toMatchObject({
-      message: "No credential: set a default credential in Settings → Factory.",
-      fix: "config",
-    });
+    const err = await resolver()
+      .effective(rec("ana"))
+      .catch((e) => e);
+    expect(err).toBeInstanceOf(AgentStartError);
+    expect(err.message).toBe("No credential: pick one in Configure.");
+    expect(err.fix).toBe("config");
   });
 
   test("library resolves the own skills, skillsOf reads doc.yaml.skills; effectiveHash changes with persona", async () => {
     await store.create("ana", {
-      "agent.yaml": "runtime: docker\nskills: [tdd, nope]\n",
+      "agent.yaml": "runtime: docker\ncredential: team\nskills: [tdd, nope]\n",
       "AGENTS.md": "a",
     });
     const r = resolver();
@@ -174,11 +205,13 @@ describe("ConfigResolver.effective", () => {
   });
 
   test("effectiveHash ignores a default written out; a real change still moves it", async () => {
-    await store.create("ana", { "agent.yaml": "runtime: docker\n" });
+    await store.create("ana", { "agent.yaml": "runtime: docker\ncredential: team\n" });
     await store.create("bo", {
-      "agent.yaml": "runtime: docker\npermission_mode: auto\nprojects: []\nmodel: opus\n",
+      "agent.yaml": "runtime: docker\ncredential: team\npermission_mode: auto\nprojects: []\n",
     });
-    await store.create("cy", { "agent.yaml": "runtime: docker\npermission_mode: bypass\n" });
+    await store.create("cy", {
+      "agent.yaml": "runtime: docker\ncredential: team\npermission_mode: bypass\n",
+    });
     const r = resolver();
     const ana = effectiveHash(await r.effective(rec("ana")));
     expect(effectiveHash(await r.effective(rec("bo")))).toBe(ana);
@@ -194,7 +227,8 @@ describe("ConfigResolver.effective: capabilities (default kit, kits in order, ow
 
   test("default first, then the kits in their order, then the agent's own", async () => {
     await store.create("ana", {
-      "agent.yaml": "runtime: docker\nkits: [alpha, beta]\nenv:\n  OWN: o\n  B: own\n",
+      "agent.yaml":
+        "runtime: docker\ncredential: team\nkits: [alpha, beta]\nenv:\n  OWN: o\n  B: own\n",
     });
     const kits = fakeKits({
       default: { env: { D: "d", A: "default" } },
@@ -222,8 +256,12 @@ describe("ConfigResolver.effective: capabilities (default kit, kits in order, ow
       github: { secrets: { GH_TOKEN: "personal-token" } },
       acme: { secrets: { GH_TOKEN: "acme-bot-token" } },
     });
-    await store.create("ana", { "agent.yaml": "runtime: docker\nkits: [github, acme]\n" });
-    await store.create("bo", { "agent.yaml": "runtime: docker\nkits: [acme, github]\n" });
+    await store.create("ana", {
+      "agent.yaml": "runtime: docker\ncredential: team\nkits: [github, acme]\n",
+    });
+    await store.create("bo", {
+      "agent.yaml": "runtime: docker\ncredential: team\nkits: [acme, github]\n",
+    });
     const before = await resolver(kits).effective(rec("ana"));
     expect(before.capabilities.env).toEqual([
       {
@@ -246,7 +284,7 @@ describe("ConfigResolver.effective: capabilities (default kit, kits in order, ow
   test("the own layer: agent.yaml env, secrets, skills and projects, mcp.json and config/skills/", async () => {
     await store.create("ana", {
       "agent.yaml":
-        "runtime: docker\nenv:\n  LOG: debug\nsecrets:\n  GH_TOKEN: gh-work\nskills: [tdd]\nprojects: [app]\n",
+        "runtime: docker\ncredential: team\nenv:\n  LOG: debug\nsecrets:\n  GH_TOKEN: gh-work\nskills: [tdd]\nprojects: [app]\n",
       "mcp.json": JSON.stringify({ mcpServers: { figma: { command: "figma" } } }),
     });
     const skillDir = path.join(home, "agents", "ana", "config", "skills", "mine");
@@ -279,14 +317,18 @@ describe("ConfigResolver.effective: capabilities (default kit, kits in order, ow
     await store.create("boss", {
       "agent.yaml": "runtime: docker\ncredential: boss-cred\nkits: [boss]\nprojects: [app]\n",
     });
-    await store.create("kid", { "agent.yaml": "runtime: docker\nkits: [web]\nprojects: [zeta]\n" });
+    await store.create("kid", {
+      "agent.yaml": "runtime: docker\ncredential: team\nkits: [web]\nprojects: [zeta]\n",
+    });
     const e = await resolver(kits).effective(rec("kid", { kind: "ephemeral" }), rec("boss"));
     expect(e.capabilities.projects.map((p) => p.key).sort()).toEqual(["app", "infra"]);
     expect(e.config.projects.sort()).toEqual(["app", "infra"]);
   });
 
   test("Review Focus 3: a missing kit fails with the constant copy, which names no kit", async () => {
-    await store.create("ana", { "agent.yaml": "runtime: docker\nkits: [githubkit]\n" });
+    await store.create("ana", {
+      "agent.yaml": "runtime: docker\ncredential: team\nkits: [githubkit]\n",
+    });
     const err = await resolver()
       .effective(rec("ana"))
       .catch((e) => e);
@@ -297,8 +339,10 @@ describe("ConfigResolver.effective: capabilities (default kit, kits in order, ow
   });
 
   test("an invalid kit, or an invalid default, fails with the kit-errors copy", async () => {
-    await store.create("ana", { "agent.yaml": "runtime: docker\nkits: [brokenkit]\n" });
-    await store.create("bo", { "agent.yaml": "runtime: docker\n" });
+    await store.create("ana", {
+      "agent.yaml": "runtime: docker\ncredential: team\nkits: [brokenkit]\n",
+    });
+    await store.create("bo", { "agent.yaml": "runtime: docker\ncredential: team\n" });
     const err = await resolver(fakeKits({ brokenkit: "invalid" }))
       .effective(rec("ana"))
       .catch((e) => e);
@@ -313,7 +357,9 @@ describe("ConfigResolver.effective: capabilities (default kit, kits in order, ow
   });
 
   test("effectiveHash moves with a kit's capabilities, a secret's key included (start.test.ts: never its value)", async () => {
-    await store.create("ana", { "agent.yaml": "runtime: docker\nkits: [tools]\n" });
+    await store.create("ana", {
+      "agent.yaml": "runtime: docker\ncredential: team\nkits: [tools]\n",
+    });
     const one = await resolver(fakeKits({ tools: { env: { MODE: "a" } } })).effective(rec("ana"));
     const two = await resolver(fakeKits({ tools: { env: { MODE: "b" } } })).effective(rec("ana"));
     expect(effectiveHash(one)).not.toBe(effectiveHash(two));
@@ -329,18 +375,20 @@ describe("ConfigResolver.effective: capabilities (default kit, kits in order, ow
 
 describe("ConfigResolver.effective: the Library over the effective winners", () => {
   test("a Library skill listed only by a kit is in Effective.library", async () => {
-    await store.create("ana", { "agent.yaml": "runtime: docker\nkits: [tools]\nskills: [nope]\n" });
+    await store.create("ana", {
+      "agent.yaml": "runtime: docker\ncredential: team\nkits: [tools]\nskills: [nope]\n",
+    });
     const kits = fakeKits({ tools: { skills: [{ name: "tdd", kind: "library" }] } });
     const e = await resolver(kits).effective(rec("ana"));
     expect(e.library.skills).toEqual({ tdd: "github:abc", nope: "missing" });
   });
 
   test("a default-kit Library skill is in Effective.library; one a bundled own skill overrides is not", async () => {
-    await store.create("ana", { "agent.yaml": "runtime: docker\n" });
+    await store.create("ana", { "agent.yaml": "runtime: docker\ncredential: team\n" });
     const skillDir = path.join(home, "agents", "ana", "config", "skills", "tdd");
     mkdirSync(skillDir, { recursive: true });
     writeFileSync(path.join(skillDir, "SKILL.md"), "x");
-    await store.create("bo", { "agent.yaml": "runtime: docker\n" });
+    await store.create("bo", { "agent.yaml": "runtime: docker\ncredential: team\n" });
     const kits = fakeKits({ default: { skills: [{ name: "tdd", kind: "library" }] } });
     expect((await resolver(kits).effective(rec("bo"))).library.skills).toEqual({
       tdd: "github:abc",
@@ -349,7 +397,9 @@ describe("ConfigResolver.effective: the Library over the effective winners", () 
   });
 
   test("a Library update to a kit-only skill is a change line, and its cache dir stays in use", async () => {
-    await store.create("ana", { "agent.yaml": "runtime: docker\nkits: [tools]\n" });
+    await store.create("ana", {
+      "agent.yaml": "runtime: docker\ncredential: team\nkits: [tools]\n",
+    });
     const kits = fakeKits({ tools: { skills: [{ name: "tdd", kind: "library" }] } });
     const at = (sha: string) =>
       new ConfigResolver({
@@ -363,7 +413,8 @@ describe("ConfigResolver.effective: the Library over the effective winners", () 
           }),
         },
         kits,
-        runDefaults: () => defaults,
+        serverImage: "img:1",
+        warmWindowMinutes: () => warm,
       });
     const before = await at("aaaaaaa1").effective(rec("ana"));
     const after = await at("bbbbbbb2").effective(rec("ana"));
@@ -374,7 +425,9 @@ describe("ConfigResolver.effective: the Library over the effective winners", () 
   });
 
   test("a kit adding a Library skill gives one added line, not two", async () => {
-    await store.create("ana", { "agent.yaml": "runtime: docker\nkits: [tools]\n" });
+    await store.create("ana", {
+      "agent.yaml": "runtime: docker\ncredential: team\nkits: [tools]\n",
+    });
     const before = await resolver(fakeKits({ tools: {} })).effective(rec("ana"));
     const after = await resolver(
       fakeKits({ tools: { skills: [{ name: "tdd", kind: "library" }] } }),
@@ -393,12 +446,20 @@ describe("effectiveHash hashes effective values only", () => {
       over: { env: { OWN: "kit-1" } },
       overtwo: { env: { OWN: "kit-2" } },
     });
-    await store.create("ab", { "agent.yaml": "runtime: docker\nkits: [alpha, beta]\n" });
-    await store.create("ba", { "agent.yaml": "runtime: docker\nkits: [beta, alpha]\n" });
-    await store.create("abe", { "agent.yaml": "runtime: docker\nkits: [alpha, beta, blank]\n" });
-    await store.create("o1", { "agent.yaml": "runtime: docker\nkits: [over]\nenv:\n  OWN: own\n" });
+    await store.create("ab", {
+      "agent.yaml": "runtime: docker\ncredential: team\nkits: [alpha, beta]\n",
+    });
+    await store.create("ba", {
+      "agent.yaml": "runtime: docker\ncredential: team\nkits: [beta, alpha]\n",
+    });
+    await store.create("abe", {
+      "agent.yaml": "runtime: docker\ncredential: team\nkits: [alpha, beta, blank]\n",
+    });
+    await store.create("o1", {
+      "agent.yaml": "runtime: docker\ncredential: team\nkits: [over]\nenv:\n  OWN: own\n",
+    });
     await store.create("o2", {
-      "agent.yaml": "runtime: docker\nkits: [overtwo]\nenv:\n  OWN: own\n",
+      "agent.yaml": "runtime: docker\ncredential: team\nkits: [overtwo]\nenv:\n  OWN: own\n",
     });
     const r = resolver(kits);
     const ab = effectiveHash(await r.effective(rec("ab")));
@@ -410,7 +471,9 @@ describe("effectiveHash hashes effective values only", () => {
   });
 
   test("a real winner change flips it", async () => {
-    await store.create("ana", { "agent.yaml": "runtime: docker\nkits: [alpha, beta]\n" });
+    await store.create("ana", {
+      "agent.yaml": "runtime: docker\ncredential: team\nkits: [alpha, beta]\n",
+    });
     const one = await resolver(
       fakeKits({ alpha: { env: { X: "a" } }, beta: { env: { X: "b" } } }),
     ).effective(rec("ana"));

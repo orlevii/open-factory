@@ -9,9 +9,7 @@ import {
   isReservedEnvName,
   type Layer,
   type Library,
-  type RunSettingKey,
   resolveCapabilities,
-  resolveRunSettings,
 } from "@open-factory/shared";
 import { ApiError } from "../errors.ts";
 import type { KitIndex } from "../kits/kit-index.ts";
@@ -19,7 +17,6 @@ import type { LibraryIndex } from "../library/library-index.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
 import type { AgentConfigStore } from "./config-store.ts";
 import { AgentStartError } from "./errors.ts";
-import type { RunDefaults } from "./run-settings.ts";
 
 /**
  * The kit layers for a view (Configure, a profile's page): `names` in order, a missing or invalid kit marked
@@ -68,7 +65,7 @@ export type AgentRunConfig = AgentYaml & {
 export type Effective = {
   doc: ConfigDoc;
   config: AgentRunConfig;
-  sources: Record<RunSettingKey, "agent" | "factory">;
+  sources: { warmWindowMinutes: "agent" | "factory" };
   persona: string | null;
   /**
    * What the Library resolved the effective Library skills to (spec §8.1): the `capabilities.skills` winners of kind
@@ -105,8 +102,7 @@ export const spawnerUnreadable = (spawner: AgentRecord, agent: AgentRecord) =>
   new AgentStartError(
     `The configuration of @${spawner.handle}, which spawned @${agent.handle}, can't be read, so @${agent.handle} can't start.`,
   );
-const noCredential = () =>
-  new AgentStartError("No credential: set a default credential in Settings → Factory.", "config");
+const noCredential = () => new AgentStartError("No credential: pick one in Configure.", "config");
 /** Constant copies (spec §7.2): a start message never names a kit or echoes a value from a file. */
 export const KIT_MISSING_START = "A kit this agent carries is missing. Fix it in Configure.";
 export const KIT_INVALID_START = "A kit this agent carries has errors. Fix it in Kits.";
@@ -144,7 +140,7 @@ export const effectiveHashInput = (e: Effective): string => {
 export const effectiveHash = (e: Effective): string =>
   createHash("sha256").update(effectiveHashInput(e)).digest("hex");
 
-/** Computes an agent's effective config at a start: its files over the factory defaults (spec §6.1, §7.1). */
+/** Computes an agent's effective config at a start: its own files, with the image and warm window falling back to the server's (spec §6.1, §7.1). */
 export class ConfigResolver {
   constructor(
     private readonly d: {
@@ -152,7 +148,10 @@ export class ConfigResolver {
       library: Pick<LibraryIndex, "resolveSkill">;
       /** The kits as capability layers; `default` is always the first (spec §5.1). */
       kits: Pick<KitIndex, "layerOf">;
-      runDefaults: () => RunDefaults;
+      /** The server's own image: what an agent that sets none runs. */
+      serverImage: string;
+      /** The factory's warm window, read on every resolve so a change reaches the next one. */
+      warmWindowMinutes: () => number;
     },
   ) {}
 
@@ -227,8 +226,12 @@ export class ConfigResolver {
       throw invalid(agent.handle);
     let yaml = parsed.yaml;
     let doc = parsed.doc;
-    const { values, sources } = resolveRunSettings(yaml, this.d.runDefaults());
-    let credential = values.credential;
+    const image = yaml.image ?? this.d.serverImage;
+    const warmWindowMinutes = yaml.warmWindowMinutes ?? this.d.warmWindowMinutes();
+    const sources: Effective["sources"] = {
+      warmWindowMinutes: yaml.warmWindowMinutes === undefined ? "factory" : "agent",
+    };
+    let credential = yaml.credential;
     let projects = yaml.projects;
     let spawned = false;
     if (agent.kind === "ephemeral") {
@@ -243,7 +246,6 @@ export class ConfigResolver {
       credential = s.config.credential;
       projects = effectiveProjects(s);
       spawned = true;
-      sources.credential = s.sources.credential;
     }
     if (!credential) throw noCredential();
     // Spec §7.2: `default`, the kits as listed, the agent's own; the last layer to define a key wins. A spawned agent's
@@ -254,17 +256,16 @@ export class ConfigResolver {
     const layers = spawned
       ? [...kitLayers.map((l) => ({ ...l, projects: [] })), own]
       : [...kitLayers, own];
-    const { runtime: _runtime, ...filled } = values;
     const { projects: _own, ...rest } = yaml;
-    yaml = { ...rest, ...filled, credential, projects };
+    yaml = { ...rest, image, warmWindowMinutes, credential, projects };
     doc = {
       ...doc,
       yaml: {
         ...doc.yaml,
-        ...(values.model ? { model: values.model } : {}),
-        ...(values.effort ? { effort: values.effort } : {}),
-        image: values.image,
-        warm_window_minutes: values.warmWindowMinutes,
+        ...(yaml.model ? { model: yaml.model } : {}),
+        ...(yaml.effort ? { effort: yaml.effort } : {}),
+        image,
+        warm_window_minutes: warmWindowMinutes,
         credential,
         projects,
       },

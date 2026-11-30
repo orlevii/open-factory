@@ -14,6 +14,7 @@ import { BackToAgent } from "@/features/agents/back-to-agent";
 import { filesKey, folderQuery, openFileQuery } from "@/features/files/api";
 import { BrokenLink } from "@/features/files/broken-link";
 import { FileTree } from "@/features/files/file-tree";
+import { FolderListing } from "@/features/files/folder-listing";
 import { OpenFile } from "@/features/files/open-file";
 import {
   NothingHere,
@@ -106,12 +107,12 @@ function Pane({
       </div>
     );
   }
-  if (file.data.view.kind === "folder")
-    return <FolderPane agentRef={agentRef} path={path} file={file.data} drill={drill} />;
+  const { view } = file.data;
+  if (view.kind === "folder") return <FolderPane agentRef={agentRef} path={path} drill={drill} />;
   return (
     <div className="min-w-0 flex-1">
       <PathStrip agentRef={agentRef} path={path} linkTarget={file.data.linkTarget} drill={drill} />
-      <OpenFile agentRef={agentRef} path={path} file={file.data} />
+      <OpenFile agentRef={agentRef} path={path} file={file.data} view={view} />
     </div>
   );
 }
@@ -122,26 +123,22 @@ function Missing({ agentRef, path }: { agentRef: string; path: string }) {
   const hit = parent.data?.entries.find((e) => e.name === nameOf(path));
   if (parent.isPending) return <PaneSkeleton />;
   if (hit?.kind === "broken") return <BrokenLink target={hit.linkTarget ?? ""} />;
-  return <NothingHere agentRef={agentRef} path={path} />;
+  return <NothingHere agentRef={agentRef} path={path} parentExists={parent.isSuccess} />;
 }
 
-/** The folder's own link target comes with its listing; the listing query is shared with OpenFile's body. */
-function FolderPane({
-  agentRef,
-  path,
-  file,
-  drill,
-}: {
-  agentRef: string;
-  path: string;
-  file: Opened;
-  drill: boolean;
-}) {
+/** A folder: its strip (the link target comes with the listing) and the listing, one query. */
+function FolderPane({ agentRef, path, drill }: { agentRef: string; path: string; drill: boolean }) {
   const list = useQuery(folderQuery(agentRef, path));
   return (
     <div className="min-w-0 flex-1">
       <PathStrip agentRef={agentRef} path={path} linkTarget={list.data?.linkTarget} drill={drill} />
-      <OpenFile agentRef={agentRef} path={path} file={file} />
+      {list.isPending ? (
+        <PaneSkeleton />
+      ) : list.isError ? (
+        <OpenError message={list.error.message} onRetry={() => void list.refetch()} />
+      ) : (
+        <FolderListing agentRef={agentRef} listing={list.data} now={new Date(list.dataUpdatedAt)} />
+      )}
     </div>
   );
 }

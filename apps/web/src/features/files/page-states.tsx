@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { ErrorLine } from "@/components/error-line";
 import { Skeleton } from "@/components/ui/skeleton";
 import { folderQuery } from "@/features/files/api";
-import { ancestorsOf, nameOf, toSplat } from "@/features/files/paths";
+import { ancestorsOf, nameOf, parentOf, toSplat } from "@/features/files/paths";
 
 const heading = "font-heading text-base leading-5 font-semibold tracking-[-0.01em]";
 const muted = "text-[0.8125rem] leading-[1.125rem] text-muted-foreground";
@@ -24,19 +24,26 @@ export function WorkspaceDeleted({ agentRef, name }: { agentRef: string; name: s
   );
 }
 
-/** The path isn't there: offers the deepest existing folder above it (ancestors probed in parallel). */
-export function NothingHere({ agentRef, path }: { agentRef: string; path: string }) {
-  const ancestors = ancestorsOf(path);
+/**
+ * The path isn't there: offers the deepest existing folder above it. The caller already holds the
+ * parent's listing (`parentExists`), so the folders above the parent are probed here, in parallel.
+ */
+export function NothingHere({
+  agentRef,
+  path,
+  parentExists,
+}: {
+  agentRef: string;
+  path: string;
+  parentExists: boolean;
+}) {
+  const parent = parentOf(path);
+  const ancestors = ancestorsOf(parent);
   const probes = useQueries({
-    queries: ancestors.map((a) => ({
-      ...folderQuery(agentRef, a),
-      retry: false,
-      refetchOnMount: false as const,
-      retryOnMount: false,
-    })),
+    queries: ancestors.map((a) => ({ ...folderQuery(agentRef, a), retry: false })),
   });
   const settled = probes.every((p) => !p.isPending);
-  const deepest = ancestors.findLast((_, i) => probes[i]?.isSuccess);
+  const deepest = parentExists ? parent : ancestors.findLast((_, i) => probes[i]?.isSuccess);
   return (
     <div className="grid max-w-xl gap-3 py-2">
       <h2 className={heading}>Nothing at this path</h2>

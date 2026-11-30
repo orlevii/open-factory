@@ -289,27 +289,43 @@ test.each([
   expect(screen.getAllByRole("link", { name: "Download blob.bin" })).toHaveLength(1);
 });
 
+test("a missing path whose parent is missing too settles on the root link", async () => {
+  mockApi({ ...agentRoutes(), ...filesApi(tree, {}) });
+  renderApp(`/agents/${ref}/files/gone/x.md`, alice);
+  expect(await screen.findByText("Nothing at this path")).toBeInTheDocument();
+  expect(await screen.findByRole("link", { name: "Open Files" })).toHaveAttribute(
+    "href",
+    `/agents/${ref}/files`,
+  );
+});
+
 test("a broken link says its target is missing", async () => {
   const dir = listing("", [entry("dead", "broken", { isLink: true, linkTarget: "/gone/away" })]);
   mockApi({ ...agentRoutes(), ...filesApi({ "": dir }, {}) });
   renderApp(`/agents/${ref}/files/dead`, alice);
   expect(await screen.findByText("Link target missing: /gone/away")).toBeInTheDocument();
+  expect(screen.queryByText("Nothing at this path")).toBeNull();
   expect(screen.queryByRole("link", { name: /Download/ })).toBeNull();
 });
 
 test("a refused read shows the reason and Retry refetches", async () => {
   let calls = 0;
+  let refused = true;
   mockApi({
     ...agentRoutes(),
-    ...filesApi({ "": listing("", []) }, {}),
+    ...filesApi({ "": listing("", []) }, { "secret.txt": textFile("secret.txt", "hush", "h1") }),
     [`GET /api/agents/${ref}/files/file?`]: () => {
       calls += 1;
-      return json({ error: { code: "fs_error", message: "Permission denied" } }, 422);
+      if (refused) return json({ error: { code: "fs_error", message: "Permission denied" } }, 422);
+      return json(textFile("secret.txt", "hush", "h1"));
     },
   });
   renderApp(`/agents/${ref}/files/secret.txt`, alice);
   expect(await screen.findByText("Couldn't open it: Permission denied")).toBeInTheDocument();
   const before = calls;
+  refused = false;
   await userEvent.click(screen.getByRole("button", { name: "Retry" }));
   await waitFor(() => expect(calls).toBeGreaterThan(before));
+  await waitFor(() => expect(screen.queryByText("Couldn't open it: Permission denied")).toBeNull());
+  expect(await screen.findByText("hush")).toBeInTheDocument();
 });

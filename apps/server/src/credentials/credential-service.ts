@@ -36,7 +36,9 @@ export class CredentialService {
   ) {}
 
   /**
-   * Who uses the credential: agent.yaml names it, plus those agents' live spawned children (spec §14). A spawned agent shows as its spawner: the human fixes the persistent agent.
+   * Who uses the credential: agent.yaml names it, plus those agents' live spawned
+   * children (spec §14). A spawned agent shows as its spawner: the human fixes the
+   * persistent agent.
    */
   private async users(name: string) {
     const users = await this.d.readModel.agentsUsing(usesCredential(name));

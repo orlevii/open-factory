@@ -490,6 +490,38 @@ test("create_agent without a credential takes the only credential and may_spawn"
   expect(cfg.effective).toMatchObject({ values: { credential: "work" } });
 });
 
+test.each([
+  ["no credential", [], "Add a credential in Settings → Credentials first."],
+  ["two credentials", ["b", "a"], "Pick a credential: there are 2 (a, b)."],
+])(
+  "create_agent without a credential is refused with %s and creates nothing",
+  async (_n, extra, msg) => {
+    const saved = await t.db.select().from(schema.credentials);
+    await t.db.delete(schema.credentials);
+    try {
+      for (const name of extra) {
+        const id = randomUUID();
+        await t.db.insert(schema.credentials).values({
+          id,
+          name,
+          kind: "oauth_token",
+          valueEnc: t.app.vault.seal(TOKEN, `credentials:${id}`),
+        });
+      }
+      const r = await call("hr-bot", "create_agent", {
+        handle: "@refused",
+        reports_to: "@or",
+      });
+      expect(r.err).toBe(true);
+      expect(r.text).toContain(`credential: ${msg}`);
+      expect(await t.sql`select 1 from principals where handle = 'refused'`).toHaveLength(0);
+    } finally {
+      await t.db.delete(schema.credentials);
+      await t.db.insert(schema.credentials).values(saved);
+    }
+  },
+);
+
 test("create_agent with only handle and reports_to creates a blank agent on docker with the only credential", async () => {
   const r = await call("hr-bot", "create_agent", { handle: "@bare", reports_to: "@or" });
   expect(r.err, r.text).toBe(false);

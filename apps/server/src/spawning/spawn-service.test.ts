@@ -195,7 +195,7 @@ test("spawn: child row, a config copy without projects or credential, brief, spa
   expect(await peerRowsTo(t, lead.id)).toEqual([]);
 });
 
-test("a profile that names no runtime gives the child the factory default runtime, fixed in its copy", async () => {
+test("a profile that names no runtime gives the child the docker runtime, fixed in its copy", async () => {
   const { t, lead } = await setup();
   writeProfile(t.factoryHome, "plain", "description: Plain.\n");
   writeLead(t, lead, { ...LEAD, may_spawn: ["plain"] });

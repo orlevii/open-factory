@@ -123,7 +123,7 @@ export function CommandText({ text, redacted = false }: { text: string; redacted
         <button
           type="button"
           onClick={() => setAll(true)}
-          className="mt-1 text-xs text-muted-foreground underline-offset-2 hover:underline"
+          className="mt-1 text-xs text-muted-foreground underline-offset-2 hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-10 pointer-coarse:items-center"
         >
           Show all
         </button>

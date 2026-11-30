@@ -21,7 +21,6 @@
   - Create with no credential at all (field `credential`): `Add a credential in Settings → Credentials first.`
   - Start of a persistent agent whose `agent.yaml` names no credential: `No credential: pick one in Configure.` (fix `config`).
   - Validator, a persistent agent's `agent.yaml` without `credential` (path `credential`): `Pick a credential.`
-  - Validator, an agent actor changing an existing agent's credential (path `credential`): `credential can only be changed by a human.` (the rule-3 wording of `agentPolicyIssues`).
   - Configure / details placeholder for unset model and effort: `Claude Code default` (`RUN_SETTINGS_COPY.claudeDefault`, which exists).
   - Configure image placeholder when unset: the server image's value, from `effective.values.image`. A profile (no `effective`) shows `Server image`.
   - Warm window inherited row link text: `Factory setting` (replaces "Factory default"), linking to `/settings/factory` with no search.
@@ -33,7 +32,7 @@
 1. **A hand-edited persistent `agent.yaml` with no `credential`.** Expected: the start fails with `No credential: pick one in Configure.` and no restart loop (an errored start isn't retried in a loop). Configure loads, and the Credential row shows the validator issue. Test in Task 3 (resolver) and Task 6 (getConfig issue).
 2. **A database that still holds `defaultModel`/`defaultCredential` keys** (not reset). Expected: boot works and the keys are ignored. `PATCH {defaultModel: …}` → 400 `invalid_settings`. Test in Task 2.
 3. **Deleting a credential used only through a spawner** (a live spawned child follows its spawner). Expected: 409 `credential_in_use`, naming the spawner. Test in Task 5.
-4. **A manage_org agent changing another agent's credential** through `write_agent_file`. Expected: refused with `credential can only be changed by a human.` A human's change on Configure restarts the agent **when idle, never mid-turn**, resumes the same session, and the change line reads `credential: a → b`. Test in Task 6 (validator) and Task 4 (restart).
+4. **A manage_org agent changing another agent's credential** through `write_agent_file`. Expected: **accepted** (Or decided 2026-11-30, spec §21.10: `credential` stays in `AGENT_EDITABLE.agentYaml`), and the agent restarts when idle, exactly as for a human's change. A human's change on Configure restarts the agent **when idle, never mid-turn**, resumes the same session, and the change line reads `credential: a → b`. Test in Task 6 (validator) and Task 4 (restart).
 5. **`create_agent` over MCP with no `credential`:** with exactly one credential, it's written into `agent.yaml` and the agent starts; with two, it's refused with the list; with zero, it's refused. Test in Task 5.
 
 ## File map
@@ -196,13 +195,12 @@ Run: `pnpm vitest run packages/shared/src/settings.test.ts`. Expected: FAIL (the
   - `config-service.ts:485` (a write; spawned agents are read-only): `true`;
   - `agent-service.ts:679` (create): `true`;
   - `profile-index.ts:615`: `false` (a profile has no credential).
-- Produces: two issues:
+- Produces: one issue:
   - `{ file: "agent.yaml", path: "credential", message: "Pick a credential." }` when `target === "agent"`, `persistent` is true, and `after.yaml.credential` is absent;
-  - `{ file: "agent.yaml", path: "credential", message: "credential can only be changed by a human." }` when `actor.kind === "agent"`, `before !== null` and the credential differs.
 
-- [ ] **Step 1: Write the failing tests**: one for each issue. Also: a human changing the credential gets no issue; an agent actor creating (before null) with a credential gets no issue; and a spawned agent's doc (`persistent: false`) without a credential gets no issue.
+- [ ] **Step 1: Write the failing tests**: one for the issue. Also: a human changing the credential gets no issue; **a manage_org agent changing an existing agent's credential gets no issue** (and, in Task 4's restart test, a `write_agent_file` credential change restarts the agent when idle); an agent actor creating (before null) with a credential gets no issue; and a spawned agent's doc (`persistent: false`) without a credential gets no issue.
 - [ ] **Step 2: Run:** `pnpm vitest run apps/server/src/agents/config-validate.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Implement** both checks in step 4 ("References") and step 6 ("An agent actor") of `validateConfigWrite`. `getConfig`'s issues come from the same validator, so Configure shows the missing credential (Review Focus 1). Add that assertion to `config-service.test.ts`: a hand-written `agent.yaml` without a credential reads back with the `credential` issue.
+- [ ] **Step 3: Implement** the check in step 4 ("References") of `validateConfigWrite` (no agent-actor credential rule). The same-harness check on a credential arrives with PR 2. `getConfig`'s issues come from the same validator, so Configure shows the missing credential (Review Focus 1). Add that assertion to `config-service.test.ts`: a hand-written `agent.yaml` without a credential reads back with the `credential` issue.
 - [ ] **Step 4: Run** both test files. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(server): a persistent agent's credential is required and only a human changes it`
 
@@ -233,7 +231,7 @@ Use vercel-react-best-practices and vercel-composition-patterns: no boolean prop
 - Consumes: `FactorySettingsDto` (Task 1); `effective.values.image` and `effective.sources.warmWindowMinutes`.
 - Produces in `run-settings-section.tsx`:
   - **Model, Effort and Image** are always their editors (`ModelField`, `EffortField`, `ImageField`). The placeholder is `Claude Code default` for model and effort, and `effective?.values.image ?? "Server image"` for image. Clearing removes the key. There is no Override, "Set here", "Use default" or "Factory default" link on these rows.
-  - **Credential** (agent only) is always its `Select`. A human edits it; an agent actor and a spawned agent see it read-only (`StaticValue`). The page's existing footer shows `Restarts @x when idle.` on change, with no new copy.
+  - **Credential** (agent only) is always its `Select`. A human or a manage_org agent edits it; a spawned agent sees it read-only (`StaticValue`). The page's existing footer shows `Restarts @x when idle.` on change, with no new copy.
   - **Warm window** keeps today's inherited/override pattern. The inherited row's link reads `Factory setting` and goes to `/settings/factory`.
   - `DEFAULT_OF`, `inherited()`'s factory lookups and the `factorySettingsQueryOptions` read for defaults are removed; the warm window's inherited value reads `factory.warmWindowMinutes`.
 
@@ -242,7 +240,7 @@ Use vercel-react-best-practices and vercel-composition-patterns: no boolean prop
   - `"an unset model reads Claude Code default"`: the Model textbox is empty, with placeholder `Claude Code default`, and there's no link named `Factory default for model`.
   - `"clearing the model removes the key"`: type, clear, save; the PUT body's agent.yaml has no `model`.
   - `"a human changes the credential and the footer says it restarts when idle"`: pick `b`; the footer text contains `Restarts @dev when idle.`
-  - `"an agent actor sees the credential read-only"`.
+  - `"a spawned agent's credential is read-only"`.
   - `"an old ?default=model link lands on Settings → Factory"`: render route `/settings/factory?default=model`; the Factory heading is visible and no error is shown.
 - [ ] **Step 2: Run:** `pnpm vitest run apps/web/src/features/settings apps/web/src/features/config apps/web/src/test/agent-config-page.test.tsx`. Expected: FAIL.
 - [ ] **Step 3: Implement** the changes above. Delete the tests of the defaults group, arrivals and "Use default" on model, effort, image and credential.

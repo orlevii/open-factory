@@ -166,7 +166,7 @@ The web reads the same flags from `AgentSummary.capabilities`.
 - **Credential:** required in a persistent agent's `agent.yaml`, and fixed there, concrete, never resolved from a default.
   - At create, the picker lists the harness's credentials and preselects when there's exactly one. With none, the inline Add credential step opens and Create is disabled until it exists (§17.1).
   - API and org-tool creates without `credential` take the harness's only credential, else they're refused: "Pick a credential: Codex has 2 (team-key, ci-key)."
-  - **A human may switch it on Configure** to another credential of the same harness (Or decided 2026-11-30, §21.4). Like any other restart-requiring config change, it applies when the agent restarts: the one restart rule (restart when idle, never mid-turn, resume the same session) and the footer "Restarts @dev when idle.". Same-harness children that follow it pick it up at their next start. Agents never can change it.
+  - **A human or a manage_org agent may switch it** (Configure, `write_agent_file`) to another credential of the same harness (Or decided 2026-11-30, §21.4 and §21.10). Like any other restart-requiring config change, it applies when the agent restarts: the one restart rule (restart when idle, never mid-turn, resume the same session) and the footer "Restarts @dev when idle.". Same-harness children that follow it pick it up at their next start. Other agents can't (they can't edit configs at all, ADR 0025).
   - Rotating a credential's value in place (same name) restarts every agent using it when idle, as today.
 - **Runtime:** required in `agent.yaml`. Create offers Docker unless chosen otherwise, and an API/org-tool create without `runtime` writes `docker`. Codex offers Local only with the explicit risk acknowledgement of §17.1.
 - **Image:** unset means the server's `FACTORY_DEFAULT_IMAGE` (deployment config, not a setting).
@@ -833,7 +833,7 @@ All of T-8 lands with profiles and kits, which already reset the factory. The de
 7. **Deviation: Device login through the app-server call, not Paperclip's PTY scraping.** **Or decided 2026-11-30: the direct call is better.** The rest of Paperclip's credential model is kept.
 8. **Deviation: the cheapest model.** gpt-5-nano is cheapest on OpenAI's page but not in Codex's catalog (fallback metadata warning). The runs use `gpt-6-luna`, the cheapest catalog model (F19). **Or decided 2026-11-30: keep gpt-6-luna.**
 9. **A harness with no credential in Create (designer B1).** **Or decided 2026-11-30: the designer's version.** Create shows every installed harness, selecting one with no credential opens the inline Add credential step, and Create is disabled until it exists (§17.1). This overrides decision 1's "isn't offered". The proxy had kept decision 1 (4/5).
-10. **May a manage_org agent switch an agent's credential?** (plan review, proxy 3/5) The PR 1 plan lets only humans change an existing agent's credential; agents, manage_org included, can't (they can still pick one at create). The proxy would let **manage_org** agents switch it to another credential of the same harness, applied with the same restart. Its reasons: Or's "bulk changes go through a manage_org agent" (decision 8), and the #238 reasoning that a manage_org agent can already create any agent it sees fit. Ordinary agents stay refused either way. If Or agrees, it's one validator rule in PR 1.
+10. **A manage_org agent may switch an agent's credential.** **Or decided 2026-11-30:** yes, to another credential of the same harness, applied with the same restart as a human's change. That's today's behaviour (`credential` is in `AGENT_EDITABLE.agentYaml`), so PR 1 adds no refusal.
 11. **Codex on the host.** Settled by the local-Codex decision: local Codex agents need `codex` on the host, so the availability probe, `model/list` and the device login use the host binary (`FACTORY_CODEX_BIN`). README says Codex needs `codex` on the host. The proxy's container alternative is dropped.
 
 ## 22. Decision log (owner-proxy, 2026-11-30; certainty 1–5)
@@ -865,7 +865,7 @@ All of T-8 lands with profiles and kits, which already reset the factory. The de
 | P5 | PR 5: may_spawn may allow a profile the spawn check would refuse, with the note on the option | — | agree | 4 |
 | P6 | PR 5 consent-note wording | — | the designer's (2026-11-30) | 3 |
 | P7 | PR 6: Inbox "Codex credential <name> needs you to sign in again."; restart-once resets after a successful turn | — | agree | 3 / 4 |
-| P8 | PR 1: agent actors can't change an existing agent's credential | refuse all agents; allow manage_org | proxy: allow manage_org (for Or §21.10) | 3 |
+| P8 | PR 1: may agent actors change an existing agent's credential? | refuse all agents; allow manage_org | proxy: allow manage_org. **Or decided 2026-11-30: allow manage_org** (today's behaviour) | 5 |
 | P9 | PR 4: host `codex` binary vs a short-lived container for model list and login | host binary; container | host binary: local Codex needs it anyway (follows from Or's local-Codex decision) | 4 |
 | P10 | PR 4: generated protocol files marked `linguist-generated`; the mapper parses read fields with zod | — | agree (proxy's conditions) | 4 |
 

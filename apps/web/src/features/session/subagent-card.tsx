@@ -1,14 +1,12 @@
 import type { SubagentProgress } from "@open-factory/shared";
 import { ChevronRight } from "lucide-react";
-import { memo, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Markdown } from "@/components/markdown/markdown";
 import { runInstant } from "@/lib/run-instant";
-import { formatTarget } from "./activity";
-import { toolPhrase } from "./activity-line";
 import { childrenOf } from "./display-passes";
 import { formatDuration, formatTokens } from "./format";
 import type { Row, SubagentRow, ToolRow } from "./rows";
-import { useSampled } from "./use-sampled";
+import { SubagentProgressLine } from "./subagent-progress-line";
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -53,43 +51,6 @@ function figuresText(row: SubagentRow): string | undefined {
   if (row.tokens !== undefined) parts.push(`${formatTokens(row.tokens)} tokens`);
   return parts.length > 0 ? parts.join(" · ") : undefined;
 }
-
-/** "4 tool calls · 23k tokens · Reading `x`": counters first, tabular, never a ticking timer, updated
- *  at most twice a second (U3 §12). Memoized on its progress entry, so another card's frame skips it. */
-const LiveLine = memo(function LiveLine({
-  progress,
-  tool,
-}: {
-  progress: SubagentProgress;
-  /** The newest nested call, when the transcript has one: its target beats `lastTool`'s bare name. */
-  tool: ToolRow | undefined;
-}) {
-  const counters = `${plural(progress.toolUses, "tool call", "tool calls")} · ${formatTokens(progress.tokens)} tokens`;
-  const name = tool?.call.name ?? progress.lastTool;
-  const phrase =
-    name === undefined
-      ? undefined
-      : toolPhrase(name, tool ? formatTarget(tool.call.name, tool.call.input) : undefined);
-  const text = useSampled(
-    phrase ? `${counters}\u0000${phrase.verb ?? ""}\u0000${phrase.code}` : counters,
-  );
-  const [count, verb, code] = text.split("\u0000");
-  return (
-    <p
-      data-subagent-live
-      className="flex min-w-0 text-[0.8125rem] leading-[1.125rem] text-muted-foreground"
-    >
-      <span className="shrink-0 whitespace-pre tabular-nums">{count}</span>
-      {code !== undefined && (
-        <span className="min-w-0 truncate whitespace-pre">
-          {" · "}
-          {verb ? `${verb} ` : ""}
-          <span className="font-mono">{code}</span>
-        </span>
-      )}
-    </p>
-  );
-});
 
 /**
  * An `Agent`/`Task` call (U3 §12, Q19, Q30): a header row ("Subagent · type · description" and a state
@@ -166,7 +127,9 @@ export function SubagentCard({
         data-subagent-body
         className="mt-1 ml-3 space-y-2 border-l border-border pl-4 empty:hidden"
       >
-        {busy && progress && <LiveLine progress={progress} tool={newestTool(row.children)} />}
+        {busy && progress && (
+          <SubagentProgressLine progress={progress} tool={newestTool(row.children)} />
+        )}
         {!expanded && preview && (
           <p
             data-subagent-preview

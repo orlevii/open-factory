@@ -1,0 +1,198 @@
+import type { BackgroundTask } from "@open-factory/shared";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { renderInRouter } from "@/test/render-in-router";
+import { BackgroundTaskRow } from "./background-task-row";
+import { formatTime } from "./format";
+
+const startedAt = "2026-11-21T10:00:00.000Z";
+const task = (over: Partial<BackgroundTask> & Pick<BackgroundTask, "kind">): BackgroundTask => ({
+  taskId: "t1",
+  description: "",
+  startedAt,
+  ...over,
+});
+
+// The router matches its routes asynchronously, so the row is mounted once its root is in the DOM.
+const renderRow = async (ui: ReactElement) => {
+  const view = renderInRouter(ui);
+  await waitFor(() => expect(view.container.querySelector("[data-task-row]")).not.toBeNull());
+  return view;
+};
+
+const openMenu = async () => {
+  fireEvent.pointerDown(screen.getByRole("button", { name: "Task actions" }), {
+    button: 0,
+    pointerType: "mouse",
+  });
+  return screen.findByRole("menu");
+};
+
+let writeText: ReturnType<typeof vi.fn>;
+beforeEach(() => {
+  writeText = vi.fn(() => Promise.resolve());
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+test("a shell whose description equals its command is titled Shell, with the command in mono", async () => {
+  await renderRow(
+    <BackgroundTaskRow
+      task={task({ kind: "shell", description: "npm test", command: "npm test" })}
+      agentRef="a1"
+    />,
+  );
+  expect(screen.getByText("Shell")).toBeInTheDocument();
+  expect(screen.getByText("npm test")).toHaveClass("font-mono");
+});
+
+test("a monitor shows its command and Ends by", async () => {
+  const endsBy = "2026-11-21T10:32:00.000Z";
+  await renderRow(
+    <BackgroundTaskRow
+      task={task({
+        kind: "monitor",
+        description: "Watch deploy",
+        command: "tail -f deploy.log",
+        endsBy,
+      })}
+      agentRef="a1"
+    />,
+  );
+  expect(screen.getByText("tail -f deploy.log")).toHaveClass("font-mono");
+  expect(screen.getByText(`Ends by ${formatTime(endsBy)}`)).toBeInTheDocument();
+});
+
+test("a persistent monitor reads Runs until stopped", async () => {
+  await renderRow(
+    <BackgroundTaskRow
+      task={task({
+        kind: "monitor",
+        description: "Watch feed",
+        command: "tail -f feed.log",
+        persistent: true,
+      })}
+      agentRef="a1"
+    />,
+  );
+  expect(screen.getByText("Runs until stopped")).toBeInTheDocument();
+});
+
+test("a redacted ws URL says (query hidden)", async () => {
+  await renderRow(
+    <BackgroundTaskRow
+      task={task({
+        kind: "monitor",
+        description: "Live prices",
+        command: "wss://feeds.example.com/prices",
+        commandRedacted: true,
+      })}
+      agentRef="a1"
+    />,
+  );
+  expect(screen.getByText("(query hidden)")).toBeInTheDocument();
+});
+
+test("a subagent row shows its type and the progress line", async () => {
+  await renderRow(
+    <BackgroundTaskRow
+      task={task({
+        kind: "agent",
+        description: "Draft the request",
+        subagentType: "Explore",
+        progress: { toolUses: 12, tokens: 41_000, lastTool: "Read" },
+      })}
+      agentRef="a1"
+    />,
+  );
+  expect(screen.getByText("Explore")).toBeInTheDocument();
+  expect(screen.getByText("12 tool calls", { exact: false })).toHaveTextContent(
+    "12 tool calls · 41.0k tokens",
+  );
+});
+
+test("a subagent row with no progress has no progress line", async () => {
+  const { container } = await renderRow(
+    <BackgroundTaskRow
+      task={task({ kind: "agent", description: "Draft the request", subagentType: "Explore" })}
+      agentRef="a1"
+    />,
+  );
+  expect(container.querySelector("[data-subagent-live]")).toBeNull();
+});
+
+test("control and bidi characters show as visible tokens, and Copy command copies the original", async () => {
+  const command = "ls ‮evil\u0007";
+  await renderRow(
+    <BackgroundTaskRow
+      task={task({ kind: "shell", description: "list files", command })}
+      agentRef="a1"
+    />,
+  );
+  expect(screen.getByText("ls ⟨U+202E⟩evil⟨U+0007⟩")).toBeInTheDocument();
+  const menu = await openMenu();
+  fireEvent.click(within(menu).getByRole("menuitem", { name: "Copy command" }));
+  expect(writeText).toHaveBeenCalledWith(command);
+});
+
+test("View in session links to ?event=<seq>", async () => {
+  await renderRow(
+    <BackgroundTaskRow
+      task={task({ kind: "shell", description: "list files", command: "ls", eventSeq: 42 })}
+      agentRef="a1"
+    />,
+  );
+  const menu = await openMenu();
+  expect(within(menu).getByRole("menuitem", { name: "View in session" })).toHaveAttribute(
+    "href",
+    "/agents/a1/session?event=42",
+  );
+});
+
+test("a task with no eventSeq has no View in session", async () => {
+  await renderRow(
+    <BackgroundTaskRow
+      task={task({ kind: "shell", description: "list files", command: "ls" })}
+      agentRef="a1"
+    />,
+  );
+  const menu = await openMenu();
+  expect(within(menu).getByRole("menuitem", { name: "Copy command" })).toBeInTheDocument();
+  expect(within(menu).queryByRole("menuitem", { name: "View in session" })).toBeNull();
+});
+
+test("an ended failed row reads Failed 14:07 with an alert glyph, dimmed", async () => {
+  const at = "2026-11-21T14:07:00.000Z";
+  const { container } = await renderRow(
+    <BackgroundTaskRow
+      task={task({ kind: "shell", description: "build", command: "make" })}
+      agentRef="a1"
+      ended={{ outcome: "failed", at }}
+    />,
+  );
+  expect(screen.getByText(`Failed ${formatTime(at)}`)).toBeInTheDocument();
+  const row = container.querySelector<HTMLElement>("[data-ended='failed']");
+  expect(row).toHaveClass("text-muted-foreground");
+  expect(row?.querySelector("svg.text-destructive")).not.toBeNull();
+});
+
+test("a long command shows Show all, which reveals it", async () => {
+  const command = `curl https://example.com/${"a".repeat(400)}; rm -rf ~`;
+  const heights = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(80);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(40);
+  await renderRow(
+    <BackgroundTaskRow
+      task={task({ kind: "shell", description: "fetch", command })}
+      agentRef="a1"
+    />,
+  );
+  const shown = screen.getByText(command);
+  expect(shown).toHaveClass("line-clamp-2");
+  fireEvent.click(screen.getByRole("button", { name: "Show all" }));
+  expect(shown).not.toHaveClass("line-clamp-2");
+  expect(screen.queryByRole("button", { name: "Show all" })).toBeNull();
+  heights.mockRestore();
+});

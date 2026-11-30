@@ -30,7 +30,7 @@ Product source: the T-8 brief, with Or's decisions 1–11 of 2026-11-30 (quoted 
 **In:** the adapter seam and registry; the Claude adapter (today's code, moved behind the seam); the Codex adapter (app-server driver, workspace, permissions, API-key and ChatGPT credentials, models); the neutral event model and Session view by operation; capability-driven UI, tools and instructions; cross-harness spawn and the credential-at-spawn rule; dropping factory defaults; one base image with both binaries; docs and ADR notes.
 
 **Non-goals (named):**
-- **Local runtime for Codex.** Codex agents are Docker-only for now (§13.1, for Or: §21.2). The adapter's permission seam already takes the sandbox mode, so local Codex later adds the mode ordering without reshaping anything.
+- **Local runtime for Codex.** Codex agents are Docker-only for now (§13.1; Or decided 2026-11-30). The adapter's permission seam already takes the sandbox mode, so local Codex later adds the mode ordering without reshaping anything.
 - OpenCode or any third harness.
 - An image per harness: one base image carries both binaries.
 - Codex goals, memories, plugins, apps, review mode, realtime/voice, image generation and browser/computer use: turned off (§13.2).
@@ -781,7 +781,7 @@ All of T-8 lands with profiles and kits, which already reset the factory. The de
 ## 21. For Or: decisions rated 3 or lower, deviations and open items
 
 1. **Codex's baseline under an auto-mode Claude lead (Q1, 3/5).** Cross-harness spawn is allowed when both are at baseline, so an ordinary auto lead can start a Codex child with no classifier, bounded by its container and forbidden rules, roughly Claude's bypass in Docker (§9.4). The alternative: treat Docker Codex as bypass-equivalent, so only bypass Claude leads may spawn it.
-2. **Codex is Docker-only for now (Q2, 3/5).** Decision 4 says "order the sandbox modes", but Codex's sandbox can't run in our containers or on a stock Ubuntu host (F2). The seam takes the mode, so local Codex later only adds the ordering.
+2. **Codex is Docker-only for now.** **Or decided 2026-11-30: ok.** Decision 4 says "order the sandbox modes", but Codex's sandbox can't run in our containers or on a stock Ubuntu host (F2). The seam takes the mode, so local Codex later only adds the ordering.
 3. **A visible "Retrying" line for both harnesses.** **Or decided 2026-11-30: yes.** Claude Code sessions gain a quiet line; the parity goldens allow exactly that difference (§18.2).
 4. **A human may change an agent's credential after create,** to another credential of the same harness. **Or decided 2026-11-30: yes, applied with a restart** like other restart-requiring config (§7).
 5. **No harness mark in the sidebar.** **Or decided 2026-11-30: ok.**
@@ -789,7 +789,7 @@ All of T-8 lands with profiles and kits, which already reset the factory. The de
    - (a) a stable, documented signal: opting into `rawResponseItem/completed`, or an item status. If found, it's mapped once to `permission_denied`.
    - (b) If none exists, the adapter declares `permissionDenials: false`. Managers aren't notified of Codex denials as they are for Claude (ADR 0011). The agent sees the failure, and its instructions say to ask its manager. This is an accepted limitation, recorded in ADR 0011's note. Free-text parsing is not used.
 
-   Proxy default: (a) if stable, else (b) (3/5).
+   **Or decided 2026-11-30: the proxy's default** — (a) if PR 4 finds a stable signal, else (b) with the instruction line; never parse text.
 7. **Deviation: Device login through the app-server call, not Paperclip's PTY scraping.** **Or decided 2026-11-30: the direct call is better.** The rest of Paperclip's credential model is kept.
 8. **Deviation: the cheapest model.** gpt-5-nano is cheapest on OpenAI's page but not in Codex's catalog (fallback metadata warning). The runs use `gpt-6-luna`, the cheapest catalog model (F19). **Or decided 2026-11-30: keep gpt-6-luna.**
 9. **A harness with no credential in Create (designer B1).** **Or decided 2026-11-30: the designer's version.** Create shows every installed harness, selecting one with no credential opens the inline Add credential step, and Create is disabled until it exists (§17.1). This overrides decision 1's "isn't offered". The proxy had kept decision 1 (4/5).
@@ -799,7 +799,7 @@ All of T-8 lands with profiles and kits, which already reset the factory. The de
 | # | Question | Alternatives | Answer | C |
 |---|---|---|---|---|
 | Q1 | Is Docker Codex within an auto Claude spawner? | (a) both baselines are standard, so cross-spawn is allowed; (b) Codex counts as bypass | (a). Conditions: verify forbidden rules in the spike (done: enforced, F11); state the trade-off | 3 |
-| Q2 | Local Codex? | (a) Docker-only now; (b) local with sandbox ordering | (a). Keep the seam; local Codex is a named non-goal | 3 |
+| Q2 | Local Codex? | (a) Docker-only now; (b) local with sandbox ordering | (a). Keep the seam; local Codex is a named non-goal. **Or decided 2026-11-30** | 5 |
 | Q3 | Subscription login mechanism | app-server device-code call; PTY scraping | the app-server call; the rest of Paperclip's model kept. **Or decided 2026-11-30: direct call** | 5 |
 | Q4 | Codex cost | tokens only; a price table | tokens only; mixed rollups never show a complete-looking dollar total | 4 |
 | Q5 | Image and warm window after dropping defaults | drop both; keep both as server or operating settings | image = `FACTORY_DEFAULT_IMAGE`; the warm window stays with a per-agent override | 4 |
@@ -814,7 +814,7 @@ All of T-8 lands with profiles and kits, which already reset the factory. The de
 | — | Codex API key delivery | env; `auth.json` | `auth.json` written fresh every start, readable only by that agent (tech-lead refinement: kept in `state/`, bind-mounted, §8.1) | 4 |
 | D1 | A harness with no credential in Create (designer B1) | show it selectable with inline Add credential; hide it | proxy: hide it (4). **Or decided 2026-11-30: show it; selecting opens inline Add credential; Create disabled until it exists** | 5 |
 | D2 | "Claude" vs "Claude Code" in refusals | brief's "Claude profile"; "Claude Code" | "Claude Code" everywhere; human and agent strings rendered from one check's reason | 4 |
-| — | Invisible forbidden denials | stable signal; capability off; parse text | stable signal if one exists, else `permissionDenials: false`; never parse text | 3 |
+| — | Invisible forbidden denials | stable signal; capability off; parse text | stable signal if one exists, else `permissionDenials: false`; never parse text. **Or decided 2026-11-30** | 5 |
 
 Tech-lead calls (no proxy question): the `codex.toml` shape (§9.1); API-key verification via `/v1/models` (§8.2); `CODEX_HOME` inside the workspace (§13.2); skills in `.agents/skills` (§13.2); `input_accepted` as the neutral delivery signal (§12.1); `plan` as an op plus `plan_updated` (§10.3); the parity goldens (§18.2); the model list from `model/list` (§13.6). From the builder check:
 - env parity for Codex: `shell_environment_policy` inherits all, and MCP variables pass by name via `env_vars`, never as values on disk (§13.2, §13.4). The keys are verified in 0.172.0's config schema; the default KEY/SECRET/TOKEN exclusion is from the docs, and PR 4 tests it.

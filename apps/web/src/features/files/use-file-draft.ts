@@ -5,6 +5,7 @@ import { reloadedOutcome } from "@/components/forms/conflict-block";
 import type { Outcome } from "@/components/forms/form-outcome";
 import { Button } from "@/components/ui/button";
 import { filesKey, openFileQuery, saveFile } from "@/features/files/api";
+import { WORKSPACE_GONE } from "@/features/files/disk-note";
 
 type Draft = { content: string; saved: string; baseHash: string | null };
 type Conflict = { currentHash: string | null };
@@ -99,6 +100,10 @@ export function useFileDraft(ref: string, path: string, file: { content: string;
           conflict: { currentHash: typeof h === "string" ? h : null },
           status: { kind: "idle" },
         });
+      } else if (e instanceof ApiError && e.code === "workspace_deleted") {
+        set({ status: { kind: "error", text: WORKSPACE_GONE } });
+        // The disk check now finds it too: the page shows its line.
+        void qc.invalidateQueries({ queryKey: openFileQuery(ref, path).queryKey });
       } else {
         set({
           status: { kind: "error", text: e instanceof Error ? e.message : "Couldn't save." },

@@ -1,11 +1,13 @@
 import type { EditorState } from "@codemirror/state";
 import type { OpenFile } from "@open-factory/shared";
+import type { UseQueryResult } from "@tanstack/react-query";
 import { useBlocker } from "@tanstack/react-router";
-import { useId, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import { CodeSurface } from "@/components/code-editor/code-surface";
 import { CONFIG_PAGE_COPY } from "@/features/config/messages";
 import { PageFooter } from "@/features/config/page-footer";
 import { rawUrl } from "@/features/files/api";
+import { DiskNote } from "@/features/files/disk-note";
 import { FileStrip } from "@/features/files/file-strip";
 import { nameOf } from "@/features/files/paths";
 import { useFileDraft } from "@/features/files/use-file-draft";
@@ -25,11 +27,17 @@ export function TextFile({
   path,
   file,
   view,
+  query,
+  onDirty,
 }: {
   agentRef: string;
   path: string;
   file: OpenFile;
   view: Extract<OpenFile["view"], { kind: "text" }>;
+  /** The open-file query: the disk, which the draft is compared with but never replaced by. */
+  query: UseQueryResult<OpenFile>;
+  /** Tells the page whether unsaved edits exist (false again when this unmounts). */
+  onDirty(dirty: boolean): void;
 }) {
   const name = nameOf(path);
   const nameId = useId();
@@ -43,6 +51,11 @@ export function TextFile({
     shouldBlockFn: () => d.dirty && !window.confirm(CONFIG_PAGE_COPY.leaveConfirm),
     enableBeforeUnload: () => d.dirty,
   });
+  const dirty = d.dirty;
+  useEffect(() => {
+    onDirty(dirty);
+    return () => onDirty(false);
+  }, [dirty, onDirty]);
   const focusEditor = () => document.getElementById(editorId)?.focus();
   const save = () => {
     focusEditor();
@@ -56,6 +69,15 @@ export function TextFile({
         size={file.size}
         modifiedAt={file.modifiedAt}
         download={rawUrl(agentRef, path, true)}
+      />
+      <DiskNote
+        query={query}
+        baseHash={d.draft.baseHash}
+        dirty={d.dirty}
+        saving={d.saving}
+        conflict={d.conflict}
+        onReload={() => void d.reload()}
+        onOverwrite={() => void d.overwrite()}
       />
       <CodeSurface
         id={editorId}

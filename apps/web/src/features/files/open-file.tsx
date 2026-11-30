@@ -1,4 +1,5 @@
 import type { OpenFile as Opened } from "@open-factory/shared";
+import type { UseQueryResult } from "@tanstack/react-query";
 import { rawUrl } from "@/features/files/api";
 import { DownloadCard } from "@/features/files/download-card";
 import { FileStrip } from "@/features/files/file-strip";
@@ -12,18 +13,32 @@ export function OpenFile({
   path,
   file,
   view,
+  query,
+  onDirty,
 }: {
   agentRef: string;
   path: string;
   file: Opened;
   view: Exclude<Opened["view"], { kind: "folder" }>;
+  query: UseQueryResult<Opened>;
+  onDirty(dirty: boolean): void;
 }) {
   const name = nameOf(path);
   const facts = { name, size: file.size, modifiedAt: file.modifiedAt };
   const download = rawUrl(agentRef, path, true);
   switch (view.kind) {
     case "text":
-      return <TextFile key={path} agentRef={agentRef} path={path} file={file} view={view} />;
+      return (
+        <TextFile
+          key={path}
+          agentRef={agentRef}
+          path={path}
+          file={file}
+          view={view}
+          query={query}
+          onDirty={onDirty}
+        />
+      );
     case "image":
       return (
         <>

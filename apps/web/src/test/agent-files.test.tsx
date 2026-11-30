@@ -1,4 +1,5 @@
 import { EditorView } from "@codemirror/view";
+import { focusManager } from "@tanstack/react-query";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -824,4 +825,171 @@ test("a conflicting save keeps the edits and doesn't say Saved", async () => {
   );
   expect(screen.queryByText("Saved")).not.toBeInTheDocument();
   expect(screen.getByRole("textbox", { name: "todo.md" })).toHaveTextContent("!!hi");
+});
+
+const getUrl = `GET /api/agents/${ref}/files/file?`;
+const err =
+  (code: string, status: number, extra = {}) =>
+  () =>
+    json({ error: { code, message: code, ...extra } }, status);
+const todoAt = (content: string, hash: string) => () =>
+  json(textFile("notes/todo.md", content, hash));
+
+async function comeBack() {
+  await act(async () => {
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+  });
+}
+const type = async (editor: HTMLElement, text: string) => {
+  await userEvent.click(editor);
+  await userEvent.keyboard(text);
+};
+const note = (text: string) =>
+  screen.findByText(
+    (_, el) => el?.getAttribute("role") === "status" && !!el.textContent?.startsWith(text),
+  );
+
+test("coming back to a changed file offers Reload", async () => {
+  const { api, editor } = await openTodo("hi");
+  api.on(getUrl, todoAt("by agent", "h2"));
+  await comeBack();
+  await note("Changed on disk ·");
+  expect(editor).toHaveTextContent("hi");
+  await userEvent.click(screen.getByRole("button", { name: "Reload" }));
+  await waitFor(() => expect(editor).toHaveTextContent("by agent"));
+});
+
+test("a changed file with unsaved edits keeps them", async () => {
+  const { api, editor } = await openTodo("hi");
+  await type(editor, "!!");
+  api.on(getUrl, todoAt("by agent", "h2"));
+  await comeBack();
+  await note("Changed on disk. Your edits are kept.");
+  expect(editor).toHaveTextContent("!!hi");
+  await userEvent.click(screen.getByRole("button", { name: "Reload" }));
+  await waitFor(() => expect(editor).toHaveTextContent("by agent"));
+  expect(await screen.findByText(/Reloaded from disk/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(editor).toHaveTextContent("!!hi"));
+});
+
+test("saving over an agent's change is a conflict that takes focus", async () => {
+  const { api, editor } = await openTodo("hi", {
+    [`PUT ${putUrl}`]: err("changed_on_disk", 409, { currentHash: "h2" }),
+  });
+  await type(editor, "!!");
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  const alert = await screen.findByText("This file changed on disk since you opened it.");
+  expect(alert.closest("[role=alert]")).toHaveFocus();
+  api.on(`PUT /api/agents/${ref}/files/file?path=notes%2Ftodo.md&baseHash=h2`, () =>
+    json({ hash: "h3", size: 4, modifiedAt: "2026-11-30T10:00:00.000Z" }),
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Overwrite" }));
+  expect(await screen.findByText("Saved")).toBeInTheDocument();
+  const puts = api.calls.filter((c) => c.method === "PUT");
+  expect(puts.at(-1)).toMatchObject({ body: "!!hi", url: expect.stringContaining("baseHash=h2") });
+});
+
+test("a file deleted on disk can be recreated", async () => {
+  const { api, editor } = await openTodo("hi", {
+    [`PUT ${putUrl}`]: err("changed_on_disk", 409, { currentHash: null }),
+  });
+  await type(editor, "!!");
+  api.on(getUrl, err("path_not_found", 404));
+  await comeBack();
+  await note("Deleted on disk. Your edits are kept.");
+  expect(editor).toHaveTextContent("!!hi");
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  expect(await screen.findByText("This file was deleted on disk.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
+  api.on(`PUT /api/agents/${ref}/files/file?path=notes%2Ftodo.md&baseHash=none`, () =>
+    json({ hash: "h5", size: 4, modifiedAt: "2026-11-30T10:00:00.000Z" }),
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Recreate file" }));
+  expect(await screen.findByText("Saved")).toBeInTheDocument();
+  expect(api.calls.filter((c) => c.method === "PUT").at(-1)?.url).toContain("baseHash=none");
+});
+
+test("a workspace deleted under a draft keeps the draft", async () => {
+  const { api, editor } = await openTodo("hi");
+  await type(editor, "!!");
+  api.on(getUrl, err("workspace_deleted", 404));
+  await comeBack();
+  expect(
+    await screen.findAllByText("This workspace was deleted. Your edits are kept."),
+  ).not.toHaveLength(0);
+  expect(screen.queryByText("This workspace was deleted")).toBeNull();
+  expect(editor).toHaveTextContent("!!hi");
+});
+
+test("a save into a deleted workspace says so and keeps the draft", async () => {
+  const { api, editor } = await openTodo("hi", {
+    [`PUT ${putUrl}`]: err("workspace_deleted", 404),
+  });
+  await type(editor, "!!");
+  api.on(getUrl, err("workspace_deleted", 404));
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  expect(
+    await screen.findAllByText("This workspace was deleted. Your edits are kept."),
+  ).not.toHaveLength(0);
+  expect(editor).toHaveTextContent("!!hi");
+});
+
+test("the focus check never replaces a conflict", async () => {
+  const { api, editor } = await openTodo("hi", {
+    [`PUT ${putUrl}`]: err("changed_on_disk", 409, { currentHash: "h2" }),
+  });
+  await type(editor, "!!");
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await screen.findByText("This file changed on disk since you opened it.");
+  api.on(getUrl, todoAt("by agent", "h2"));
+  await comeBack();
+  await waitFor(() =>
+    expect(
+      api.calls.filter(
+        (c) =>
+          c.url.includes("/file?path=notes%2Ftodo.md&") === false &&
+          c.method === "GET" &&
+          c.url.includes("/files/file"),
+      ).length,
+    ).toBeGreaterThan(1),
+  );
+  expect(screen.getByText("This file changed on disk since you opened it.")).toBeInTheDocument();
+  expect(screen.queryByText(/^Changed on disk/)).toBeNull();
+  expect(editor).toHaveTextContent("!!hi");
+});
+
+test("a file that vanishes while it has edits stays an editor", async () => {
+  const { api, editor } = await openTodo("hi");
+  await type(editor, "!!");
+  api.on(getUrl, err("path_not_found", 404));
+  await comeBack();
+  await note("Deleted on disk. Your edits are kept.");
+  expect(screen.queryByText("Nothing at this path")).toBeNull();
+  expect(editor).toHaveTextContent("!!hi");
+});
+
+test("a file that becomes an image while it has edits keeps the editor", async () => {
+  const { api, editor } = await openTodo("hi");
+  await type(editor, "!!");
+  api.on(getUrl, () => json(imageFile("notes/todo.md")));
+  await comeBack();
+  await note("This file isn't text on disk any more.");
+  expect(editor).toHaveTextContent("!!hi");
+});
+
+test("your own save is not reported as a change on disk", async () => {
+  const { api, editor } = await openTodo("hi", putSaved);
+  await type(editor, "!!");
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await screen.findByText("Saved");
+  api.on(getUrl, todoAt("!!hi", "h2"));
+  await comeBack();
+  await waitFor(() =>
+    expect(
+      api.calls.filter((c) => c.method === "GET" && c.url.includes("/files/file")).length,
+    ).toBeGreaterThan(1),
+  );
+  expect(screen.queryByText(/Changed on disk/)).toBeNull();
 });

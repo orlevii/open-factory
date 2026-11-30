@@ -55,7 +55,7 @@ const cfg = (over: Partial<AgentConfigResponse> = {}): AgentConfigResponse => ({
       model: "sonnet",
       image: "ghcr.io/acme/base:latest",
       warmWindowMinutes: 70,
-      credential: "team-max",
+      credential: "work",
       runtime: "docker",
     },
     sources: { warmWindowMinutes: "factory" },
@@ -527,14 +527,21 @@ test("a spawned agent's credential is read-only", async () => {
   };
   config = cfg({
     spawnedFrom: "designer",
-    files: { ...cfg().files, "agent.yaml": file(FULL_YAML, "h-yaml") },
+    files: {
+      ...cfg().files,
+      "agent.yaml": file(FULL_YAML.replace("credential: work", ""), "h-yaml"),
+    },
+    effective: {
+      ...cfg().effective!,
+      values: { ...cfg().effective!.values, credential: "boss-cred" },
+    },
   });
   api.on("GET /api/principals", () => json({ principals: [principal(refFor("cto"), "cto")] }));
   renderApp(`/agents/${refFor("ana")}/config`, alice);
   await screen.findByRole("heading", { level: 2, name: "Run settings" });
   expect(screen.queryByRole("combobox", { name: "Credential" })).toBeNull();
   expect(screen.getByText("Credential", { selector: "dt" }).nextElementSibling).toHaveTextContent(
-    "work",
+    "boss-cred",
   );
 });
 

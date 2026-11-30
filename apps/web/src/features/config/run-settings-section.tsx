@@ -227,22 +227,25 @@ function SetHere({ onUseDefault }: { onUseDefault: () => void }) {
 /** The agent's own credential: one of the factory's credentials (a name it holds that no longer exists stays shown). */
 function CredentialField() {
   const { scope, own, set } = useScalar("credential");
+  const { effective } = useConfigScope().state;
   const note = useFieldNote("credential");
   const names = useQuery(credentialsQueryOptions).data?.map((c) => c.name) ?? [];
   const r = readString(own);
   if (!r.ok) return <WrongType field="credential" label="Credential" />;
   const value = r.value ?? "";
+  // A spawned agent has no credential of its own (agent.yaml has none): the one shown is its spawner's.
+  const shown = effective?.values.credential || value;
   if (scope.meta.asText)
     return (
       <StaticValue
         label="Credential"
         name="credential"
-        mono={value !== ""}
-        muted={value === ""}
+        mono={shown !== ""}
+        muted={shown === ""}
         error={note.error}
         warning={note.warning}
       >
-        {value || RUN_SETTINGS_COPY.none}
+        {shown || RUN_SETTINGS_COPY.none}
       </StaticValue>
     );
   const options = value && !names.includes(value) ? [value, ...names] : names;

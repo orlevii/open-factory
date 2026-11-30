@@ -20,6 +20,10 @@ type Status =
   | { kind: "error"; text: string };
 
 type State = {
+  /** The path this state is for: another path starts it afresh. */
+  path: string;
+  /** False until a text has been seen to seed the draft with. */
+  seeded: boolean;
   draft: Draft;
   conflict: Conflict | undefined;
   undo: string | undefined;
@@ -30,17 +34,32 @@ type State = {
 
 const SLOW_MS = 10_000;
 
-/** The opened text, its edits and its save. The draft is seeded once (key the caller by path): refetches of the
- *  open file are "the disk" and never replace it. */
-export function useFileDraft(ref: string, path: string, file: { content: string; hash: string }) {
+/** The opened text, its edits and its save. The draft is seeded once per path, from the first `file` it gets
+ *  (undefined while there is none): refetches of the open file are "the disk" and never replace it. */
+export function useFileDraft(
+  ref: string,
+  path: string,
+  file: { content: string; hash: string } | undefined,
+) {
   const qc = useQueryClient();
-  const [s, setS] = useState<State>(() => ({
-    draft: { content: file.content, saved: file.content, baseHash: file.hash },
+  const seed = (): State => ({
+    path,
+    seeded: file !== undefined,
+    draft: {
+      content: file?.content ?? "",
+      saved: file?.content ?? "",
+      baseHash: file?.hash ?? null,
+    },
     conflict: undefined,
     undo: undefined,
     status: { kind: "idle" },
     key: 0,
-  }));
+  });
+  const [kept, setS] = useState<State>(seed);
+  // Another path, or the first text of this one: the state starts from it.
+  const restart = kept.path !== path || (!kept.seeded && file !== undefined);
+  const s = restart ? seed() : kept;
+  if (restart) setS(s);
   // The latest state, for handlers that run after a request.
   const latest = useRef(s);
   latest.current = s;
@@ -77,11 +96,14 @@ export function useFileDraft(ref: string, path: string, file: { content: string;
       const res = await saveFile(ref, path, sent, baseHash);
       const cur = latest.current;
       // Typing during the save moved the text on: it is dirty again, so "Saved" would be wrong.
-      set({
-        draft: { ...cur.draft, saved: sent, baseHash: res.hash },
-        conflict: undefined,
-        status: cur.draft.content === sent ? { kind: "saved" } : { kind: "idle" },
-      });
+      // Another path has the state now: the save only reached the disk.
+      if (cur.path === path) {
+        set({
+          draft: { ...cur.draft, saved: sent, baseHash: res.hash },
+          conflict: undefined,
+          status: cur.draft.content === sent ? { kind: "saved" } : { kind: "idle" },
+        });
+      }
       // The cache is the disk: it now holds what this save wrote, so a later focus check finds nothing new.
       // Also when the query held an error (the file was gone): it leaves that state with the file back.
       qc.setQueryData(openFileQuery(ref, path).queryKey, (old) => ({
@@ -93,6 +115,7 @@ export function useFileDraft(ref: string, path: string, file: { content: string;
       }));
       void qc.invalidateQueries({ queryKey: [...filesKey(ref), "list"] });
     } catch (e) {
+      if (latest.current.path !== path) return;
       if (e instanceof ApiError && e.status === 409) {
         const h = e.body.currentHash;
         set({
@@ -146,6 +169,7 @@ export function useFileDraft(ref: string, path: string, file: { content: string;
   async function reload() {
     try {
       const fresh = await qc.fetchQuery({ ...openFileQuery(ref, path), staleTime: 0 });
+      if (latest.current.path !== path) return;
       if (fresh.view.kind !== "text") {
         set({ status: { kind: "error", text: "This file can't be shown as text any more." } });
         return;

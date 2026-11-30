@@ -25,12 +25,14 @@ import {
 } from "@/features/files/page-states";
 import { PathStrip } from "@/features/files/path-strip";
 import { nameOf, parentOf } from "@/features/files/paths";
-import { TextFile } from "@/features/files/text-file";
+import { TextFile, type TextView } from "@/features/files/text-file";
 import { useDrill } from "@/features/files/use-drill";
 import { useDrillFocus } from "@/features/files/use-drill-focus";
+import { useFileDraft } from "@/features/files/use-file-draft";
 import { agentDetailQueryOptions } from "@/features/session/api";
 
-type TextView = Extract<Opened["view"], { kind: "text" }>;
+/** The latest text a path showed: while a draft is held, the disk's later answers don't unmount its editor. */
+type Shown = { path: string; file: Opened; view: TextView };
 
 const errorCode = (e: unknown) => (e instanceof ApiError ? e.code : undefined);
 
@@ -40,8 +42,16 @@ export function FilesPage({ agentRef, path }: { agentRef: string; path: string }
   const body = useRef<HTMLDivElement>(null);
   const drill = useDrill(body);
   useDrillFocus(body, path, drill);
-  // A deleted workspace replaces the page unless a text was open: its pane keeps unsaved edits (or says so itself).
-  const deleted = file.isError && errorCode(file.error) === "workspace_deleted" && !file.data;
+  const [shown, setShown] = useState<Shown>();
+  const view = file.data?.view;
+  if (file.data && view?.kind === "text" && (shown?.path !== path || shown.view !== view)) {
+    setShown({ path, file: file.data, view });
+  }
+  const text = shown?.path === path ? shown : undefined;
+  const d = useFileDraft(agentRef, path, text?.view);
+  // A deleted workspace replaces the page, unless the editor holds edits (or an Undo): they stay, with the error line.
+  const held = d.dirty || d.hasUndo;
+  const deleted = file.isError && errorCode(file.error) === "workspace_deleted" && !held;
   const name = agent?.displayName ?? `@${agent?.handle ?? "…"}`;
   const title = path === "" ? "Files" : `${nameOf(path)} · Files`;
   return (
@@ -63,7 +73,15 @@ export function FilesPage({ agentRef, path }: { agentRef: string; path: string }
               ) : (
                 <FileTree agentRef={agentRef} openPath={path} />
               ))}
-            <Pane agentRef={agentRef} name={name} path={path} file={file} drill={drill} />
+            <FilePane
+              agentRef={agentRef}
+              name={name}
+              path={path}
+              file={file}
+              text={text}
+              d={d}
+              drill={drill}
+            />
           </div>
         )}
       </div>
@@ -94,42 +112,25 @@ function RefreshButton({ agentRef }: { agentRef: string }) {
   );
 }
 
-function Pane({
-  agentRef,
-  name,
-  path,
-  file,
-  drill,
-}: {
-  agentRef: string;
-  name: string;
-  path: string;
-  file: UseQueryResult<Opened>;
-  drill: boolean;
-}) {
-  return (
-    <FilePane key={path} agentRef={agentRef} name={name} path={path} file={file} drill={drill} />
-  );
-}
-
-/** One path's pane. Once it has shown a text, that text's pane owns the editor: no later answer of the disk
- *  (gone, another kind, an error) may unmount it while it holds edits, so it decides what `rest` shows. */
+/** Once a path has shown a text, its editor stays through any later answer of the disk (gone, another kind,
+ *  an error) while it holds edits; `rest` shows otherwise. */
 function FilePane({
   agentRef,
   name,
   path,
   file,
+  text,
+  d,
   drill,
 }: {
   agentRef: string;
   name: string;
   path: string;
   file: UseQueryResult<Opened>;
+  text: Shown | undefined;
+  d: ReturnType<typeof useFileDraft>;
   drill: boolean;
 }) {
-  const [text, setText] = useState<{ file: Opened; view: TextView }>();
-  const view = file.data?.view;
-  if (file.data && view?.kind === "text" && text?.view !== view) setText({ file: file.data, view });
   const rest = <QueryPane agentRef={agentRef} name={name} path={path} file={file} drill={drill} />;
   return text ? (
     <TextFile
@@ -137,6 +138,7 @@ function FilePane({
       path={path}
       text={text}
       query={file}
+      d={d}
       drill={drill}
       fallback={rest}
     />

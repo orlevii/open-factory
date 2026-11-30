@@ -11,7 +11,7 @@ import { DiskNote } from "@/features/files/disk-note";
 import { FileStrip } from "@/features/files/file-strip";
 import { PathStrip } from "@/features/files/path-strip";
 import { nameOf } from "@/features/files/paths";
-import { useFileDraft } from "@/features/files/use-file-draft";
+import type { useFileDraft } from "@/features/files/use-file-draft";
 
 const NO_DIAGNOSTICS: [] = [];
 
@@ -21,17 +21,17 @@ function lineEndingOf(text: string): string | undefined {
   return text.includes("\r") ? "\r" : undefined;
 }
 
-type TextView = Extract<OpenFile["view"], { kind: "text" }>;
+export type TextView = Extract<OpenFile["view"], { kind: "text" }>;
 
 /** A text file: its path strip, file strip, the disk note, the editor (the text is shown as text, never as markup) and
- *  the Save footer. Key it by path: the draft is seeded once from `text` and a refetch never replaces it.
- *  While the disk's answer is anything but text (gone, another kind, an error) the editor stays if it holds
+ *  the Save footer, for the draft `d` the page owns (it must know whether edits are held). While the disk's answer is anything but text (gone, another kind, an error) the editor stays if it holds
  *  unsaved edits or an Undo, and `fallback` shows otherwise. */
 export function TextFile({
   agentRef,
   path,
   text,
   query,
+  d,
   drill,
   fallback,
 }: {
@@ -41,16 +41,17 @@ export function TextFile({
   text: { file: OpenFile; view: TextView };
   /** The open-file query: the disk, which the draft is compared with but never replaced by. */
   query: UseQueryResult<OpenFile>;
+  /** The path's draft, seeded from `text` once. */
+  d: ReturnType<typeof useFileDraft>;
   drill: boolean;
   /** What the query's current answer shows when it isn't text and nothing needs the editor. */
   fallback: ReactNode;
 }) {
-  const { file, view } = text;
+  const { file } = text;
   const name = nameOf(path);
   const nameId = useId();
   const editorId = useId();
   const states = useRef(new Map<string, EditorState>()).current;
-  const d = useFileDraft(agentRef, path, view);
   // From the draft's own saved text, which changes only on save or reload: a refetch that changes the
   // disk's line endings mid-edit must not change how the untouched lines are read back.
   const lineSeparator = lineEndingOf(d.draft.saved);

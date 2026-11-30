@@ -941,6 +941,49 @@ test("a workspace deleted under a draft keeps the draft", async () => {
   expect(editor).toHaveTextContent("!!hi");
 });
 
+test("a deleted workspace under a clean text file shows the full page", async () => {
+  const { api } = await openTodo("hi");
+  api.on(getUrl, err("workspace_deleted", 404));
+  await comeBackAndCheck(api);
+  expect(await screen.findByText("This workspace was deleted")).toBeInTheDocument();
+  expect(screen.getByText("Its files are no longer on this host.")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Back to Lead" })).toBeInTheDocument();
+  expect(screen.queryByRole("tree")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
+  expect(screen.queryByRole("textbox", { name: "todo.md" })).toBeNull();
+});
+
+test("a deleted workspace under a held draft keeps the page, the tree and the edits", async () => {
+  const { api, editor } = await openTodo("hi");
+  await type(editor, "!!");
+  api.on(getUrl, err("workspace_deleted", 404));
+  await comeBackAndCheck(api);
+  expect(
+    await screen.findAllByText("This workspace was deleted. Your edits are kept."),
+  ).not.toHaveLength(0);
+  expect(screen.getByRole("tree")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
+  expect(editor).toHaveTextContent("!!hi");
+});
+
+test.each([
+  ["an image", "pic.png", imageFile("pic.png")],
+  ["a folder", "notes", undefined],
+])("a deleted workspace under %s shows the full page", async (_, path, file) => {
+  const api = mockApi({
+    ...agentRoutes(),
+    ...filesApi(nested, file ? { [path]: file } : {}),
+  });
+  renderApp(`/agents/${ref}/files/${path}`, alice);
+  await screen.findByRole("tree");
+  api.on(getUrl, err("workspace_deleted", 404));
+  await comeBackAndCheck(api as Api);
+  expect(await screen.findByText("This workspace was deleted")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Back to Lead" })).toBeInTheDocument();
+  expect(screen.queryByRole("tree")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
+});
+
 test("a save into a deleted workspace says so and keeps the draft", async () => {
   const { api, editor } = await openTodo("hi", {
     [`PUT ${putUrl}`]: err("workspace_deleted", 404),

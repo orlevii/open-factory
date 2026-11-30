@@ -64,7 +64,8 @@ beforeAll(async () => {
     configs: h.configs,
     library: h.library,
     kits: h.kits,
-    runDefaults: () => ({ image: "img:1", warmWindowMinutes: 60 }),
+    serverImage: "img:1",
+    warmWindowMinutes: () => 60,
   });
   const eventStore = new EventStore(h.db);
   const runtimes = {
@@ -93,7 +94,6 @@ beforeAll(async () => {
     resolver,
     kits: h.kits,
     profiles: { scan: async () => {} },
-    runDefaults: () => ({ image: "img:1", warmWindowMinutes: 60 }),
   });
   cfg = new ConfigService({
     db: h.db,

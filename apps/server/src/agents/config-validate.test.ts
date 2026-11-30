@@ -166,6 +166,7 @@ describe("validateConfigWrite", () => {
         for (const target of ["agent", "profile"] as const) {
           const issues = validateConfigWrite({
             target,
+            persistent: false,
             before: doc({}),
             after: doc({
               ...(target === "profile" ? { description: "d" } : {}),
@@ -203,6 +204,7 @@ describe("validateConfigWrite", () => {
     for (const target of ["agent", "profile"] as const) {
       const issues = validateConfigWrite({
         target,
+        persistent: false,
         before: doc({}),
         after: doc({ ...(target === "profile" ? { description: "d" } : {}), ...yaml }),
         actor: human,
@@ -311,6 +313,7 @@ describe("validateConfigWrite", () => {
       const p = (secrets: Record<string, string>, actor: Actor = human) =>
         validateConfigWrite({
           target: "profile",
+          persistent: false,
           before: null,
           after: { yaml: { description: "D.", secrets }, settings: {}, mcp: { mcpServers: {} } },
           actor,
@@ -429,6 +432,7 @@ describe("validateConfigWrite", () => {
     const profile = (yaml: Record<string, unknown>) =>
       validateConfigWrite({
         target: "profile",
+        persistent: false,
         before: doc({ description: "D." }),
         after: doc(yaml),
         actor: human,

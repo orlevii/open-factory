@@ -120,8 +120,6 @@ beforeAll(async () => {
     resolver,
     kits,
     profiles: { scan: async () => {} },
-    serverImage: "img:1",
-    warmWindowMinutes: () => 70,
   });
   cfg = new ConfigService({
     db: t.db,

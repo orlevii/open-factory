@@ -76,11 +76,7 @@ function setup(fakeEnv: Record<string, string> = {}) {
     doc: { yaml: {}, settings: tplSettings, mcp: tplMcp },
     config,
     sources: {
-      model: "factory",
-      effort: "factory",
-      image: "factory",
       warmWindowMinutes: "factory",
-      credential: "factory",
     },
     persona: "# Lead\n",
     library: { skills: {} },

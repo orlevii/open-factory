@@ -183,7 +183,8 @@ async function setup(
     configs,
     library,
     kits: fakeKits(),
-    runDefaults: () => ({ image: IMAGE, warmWindowMinutes: 70 }),
+    serverImage: IMAGE,
+    warmWindowMinutes: () => 70,
   });
   const prepareStart = createPrepareStart({
     db: t.db,

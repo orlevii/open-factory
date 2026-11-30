@@ -89,6 +89,7 @@ BackgroundTask = {
   toolUseId?: string;        // the tool call that started it
   eventSeq?: number;         // that tool_call row's seq, for "View in session"
   command?: string;          // shell: Bash input.command; monitor: input.command or the redacted ws URL
+  commandRedacted?: true;    // monitor only: the ws URL lost user:pass@, a query or a fragment (shows "(query hidden)")
   persistent?: true;         // monitor only: Monitor input.persistent === true ("Runs until stopped")
   endsBy?: string;           // monitor only, when not persistent: startedAt + min(timeout_ms ?? 300000, 3600000)
   subagentType?: string;     // agent only: Agent input.subagent_type, or task_started's subagent_type
@@ -335,3 +336,4 @@ There's no Stop control.
   - the full DESIGN.md amendment list in §6
 
   Decisions 13-15 came out of it.
+- **From the plan:** `commandRedacted` added to `BackgroundTask` for the "(query hidden)" suffix. The roof sweep is built only as a throwaway comparison page for the PR screenshots and isn't committed; if Or picks it, a follow-up swaps the keyframes.

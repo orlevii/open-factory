@@ -196,6 +196,27 @@ test("a listing row opens its folder", async () => {
   );
 });
 
+test.each([
+  ["the drill layout", 700],
+  ["the tree layout", 1440],
+])("hovering a listing row does not read the file (%s)", async (_name, width) => {
+  const api = mockApi({
+    ...agentRoutes(),
+    ...filesApi(
+      { "": listing("", [entry("a.txt", "file")]) },
+      { "a.txt": textFile("a.txt", "x", "h") },
+    ),
+  });
+  stubPageWidth(width);
+  renderApp(`/agents/${ref}/files`, alice);
+  const row = (await screen.findAllByRole("link", { name: "a.txt, file" })).at(-1);
+  if (!row) throw new Error("no row");
+  await userEvent.hover(row);
+  // Past the router's intent delay, so a preload would have started by now.
+  await new Promise((r) => setTimeout(r, 200));
+  expect(api.calls.map((c) => c.url)).not.toContain(`/api/agents/${ref}/files/file?path=a.txt`);
+});
+
 test("a capped folder says it's partial and gives the total", async () => {
   const many = Array.from({ length: 1000 }, (_, i) => entry(`f${i}`, "file"));
   mockApi({ ...agentRoutes(), ...filesApi({ "": listing("", many, 31204) }, {}) });
@@ -419,6 +440,36 @@ test("a deep link expands its ancestors and marks the open file", async () => {
     "page",
   );
   expect(whenFirstResolved).toEqual(expect.arrayContaining(["", "notes"]));
+});
+
+test("a deep link lists the folders above the file while the file is still loading", async () => {
+  let release: () => void = () => {};
+  const gate = new Promise<void>((r) => {
+    release = r;
+  });
+  const base = filesApi(nested, nestedFiles);
+  const fileKey = `GET /api/agents/${ref}/files/file?`;
+  const api = mockApi({
+    ...agentRoutes(),
+    ...base,
+    [fileKey]: async (b, url) => {
+      await gate;
+      return (base[fileKey] as (b: unknown, u: string) => Promise<Response>)(b, url);
+    },
+  });
+  renderApp(`/agents/${ref}/files/notes/todo.md`, alice);
+  const listed = () =>
+    api.calls.filter((c) => c.url.startsWith(`/api/agents/${ref}/files/list?`)).map((c) => c.url);
+  await waitFor(() =>
+    expect(listed()).toEqual(
+      expect.arrayContaining([
+        `/api/agents/${ref}/files/list?path=`,
+        `/api/agents/${ref}/files/list?path=notes`,
+      ]),
+    ),
+  );
+  release();
+  await screen.findByRole("treeitem", { name: "todo.md" });
 });
 
 test("arrow keys move focus without navigating", async () => {
@@ -754,6 +805,35 @@ test("leaving with unsaved edits asks, and cancelling keeps them", async () => {
   expect(router.state.location.pathname).toBe(open);
   expect(screen.getByRole("textbox", { name: "todo.md" })).toHaveTextContent("!!hi");
   confirm.mockRestore();
+});
+
+test("another agent's file at the same path does not start from this agent's draft", async () => {
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  const other = refFor("other");
+  mockApi({
+    ...agentRoutes(),
+    ...filesApi(nested, { "notes/todo.md": textFile("notes/todo.md", "mine", "h1") }),
+    [`GET /api/agents/${other}`]: () => json(detail({ handle: "other", displayName: "Other" })),
+    ...filesApi(nested, { "notes/todo.md": textFile("notes/todo.md", "theirs", "h9") }, other),
+  });
+  const { router } = renderApp(`/agents/${ref}/files/notes/todo.md`, alice);
+  const editor = await waitFor(() => {
+    const el = screen.getByRole("textbox", { name: "todo.md" });
+    expect(EditorView.findFromDOM(el)).not.toBeNull();
+    return el;
+  });
+  await userEvent.click(editor);
+  await userEvent.keyboard("!!");
+  await act(async () => {
+    await router.navigate({
+      to: "/agents/$ref/files/$",
+      params: { ref: other, _splat: "notes/todo.md" },
+    });
+  });
+  await waitFor(() =>
+    expect(screen.getByRole("textbox", { name: "todo.md" })).toHaveTextContent("theirs"),
+  );
+  expect(screen.getByRole("textbox", { name: "todo.md" })).not.toHaveTextContent("!!");
 });
 
 test("a refused save shows the OS reason and keeps the edits", async () => {

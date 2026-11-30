@@ -30,12 +30,9 @@ const settings = (o: Partial<FactorySettingsDto> = {}): FactorySettingsDto => ({
   memberUpdateDebounceSeconds: 30,
   loopGuardMessages: 10,
   loopGuardWindowMinutes: 10,
-  defaultRuntime: "docker",
   allowLocalRuntime: false,
-  defaultImage: "ghcr.io/x/base:latest",
   updatedAt: null,
   updatedBy: null,
-  inheritors: { model: [], effort: [], image: [], credential: [] },
   ...o,
 });
 
@@ -89,7 +86,7 @@ const DEBOUNCE_HINT =
 test("the warm window, debounce and loop guard fields carry their hints and suffixes, with the loaded values", async () => {
   world();
   renderApp("/settings/factory", alice);
-  const warm = await field("Default warm window");
+  const warm = await field("Warm window");
   const debounce = await field("Member-update debounce");
   await waitFor(() => expect(warm).toHaveValue(70));
   expect(debounce).toHaveValue(30);
@@ -150,7 +147,7 @@ test("blur validates the warm window; editing clears the error", async () => {
   world();
   const user = userEvent.setup();
   renderApp("/settings/factory", alice);
-  const warm = await field("Default warm window");
+  const warm = await field("Warm window");
   await waitFor(() => expect(warm).toHaveValue(70));
   await user.clear(warm);
   await user.type(warm, "0");
@@ -181,7 +178,7 @@ test("Save sends only the changed fields and shows Saved.", async () => {
   const { api } = world();
   const user = userEvent.setup();
   renderApp("/settings/factory", alice);
-  const warm = await field("Default warm window");
+  const warm = await field("Warm window");
   await waitFor(() => expect(warm).toHaveValue(70));
   await user.clear(warm);
   await user.type(warm, "120");
@@ -212,7 +209,7 @@ test("a failed save says so in an alert", async () => {
   });
   const user = userEvent.setup();
   renderApp("/settings/factory", alice);
-  const warm = await field("Default warm window");
+  const warm = await field("Warm window");
   await waitFor(() => expect(warm).toHaveValue(70));
   await user.clear(warm);
   await user.type(warm, "120");
@@ -237,7 +234,7 @@ test("a server 400 maps to its field", async () => {
   });
   const user = userEvent.setup();
   renderApp("/settings/factory", alice);
-  const warm = await field("Default warm window");
+  const warm = await field("Warm window");
   await waitFor(() => expect(warm).toHaveValue(70));
   await user.clear(warm);
   await user.type(warm, "120");
@@ -252,7 +249,7 @@ test("a settings_changed frame while dirty shows the conflict notice; Reload tak
   const { state } = world();
   const user = userEvent.setup();
   renderApp("/settings/factory", alice);
-  const warm = await field("Default warm window");
+  const warm = await field("Warm window");
   await waitFor(() => expect(warm).toHaveValue(70));
   await user.clear(warm);
   await user.type(warm, "100");
@@ -284,7 +281,7 @@ test("our own save's echo arriving before the PATCH resolves is no conflict", as
   });
   const user = userEvent.setup();
   const { queryClient } = renderApp("/settings/factory", alice);
-  const warm = await field("Default warm window");
+  const warm = await field("Warm window");
   await waitFor(() => expect(warm).toHaveValue(70));
   await user.clear(warm);
   await user.type(warm, "120");
@@ -316,7 +313,7 @@ test("the conflict notice clears when the server goes back to the loaded values"
   const { state } = world();
   const user = userEvent.setup();
   renderApp("/settings/factory", alice);
-  const warm = await field("Default warm window");
+  const warm = await field("Warm window");
   await waitFor(() => expect(warm).toHaveValue(70));
   await user.clear(warm);
   await user.type(warm, "100");
@@ -339,7 +336,7 @@ test("the conflict notice clears when the server goes back to the loaded values"
 test("a settings_changed frame on a clean form just takes the new values", async () => {
   const { state } = world();
   renderApp("/settings/factory", alice);
-  const warm = await field("Default warm window");
+  const warm = await field("Warm window");
   await waitFor(() => expect(warm).toHaveValue(70));
   state.settings = settings({ warmWindowMinutes: 45 });
   await frame({ type: "settings_changed" });
@@ -356,4 +353,13 @@ test("a failing load shows Couldn't load factory settings. with Retry", async ()
     await within(await factory()).findByText("Couldn't load factory settings."),
   ).toBeInTheDocument();
   expect(within(await factory()).getByRole("button", { name: "Retry" })).toBeInTheDocument();
+});
+
+test("an old ?default=model link lands on Settings → Factory", async () => {
+  world();
+  renderApp("/settings/factory?default=model", alice);
+  expect(await screen.findByRole("heading", { name: "Factory" })).toBeInTheDocument();
+  await field("Warm window");
+  expect(screen.queryByText(/something went wrong|not found/i)).toBeNull();
+  await waitFor(() => expect(window.location.search).not.toContain("default"));
 });

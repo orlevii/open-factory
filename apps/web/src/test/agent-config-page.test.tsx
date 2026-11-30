@@ -58,13 +58,7 @@ const cfg = (over: Partial<AgentConfigResponse> = {}): AgentConfigResponse => ({
       credential: "team-max",
       runtime: "docker",
     },
-    sources: {
-      model: "agent",
-      effort: "factory",
-      image: "factory",
-      warmWindowMinutes: "factory",
-      credential: "factory",
-    },
+    sources: { warmWindowMinutes: "factory" },
   },
   status: null,
   changes: [],
@@ -106,18 +100,31 @@ beforeEach(() => {
         memberUpdateDebounceSeconds: 30,
         loopGuardMessages: 10,
         loopGuardWindowMinutes: 10,
-        defaultRuntime: "docker",
-        defaultModel: "opus",
-        defaultCredential: "team-max",
         allowLocalRuntime: true,
-        defaultImage: "ghcr.io/acme/base:latest",
         updatedAt: null,
-        inheritors: { model: [], effort: [], image: [], credential: [] },
         updatedBy: null,
       }),
-    "GET /api/credentials": () => json({ credentials: [] }),
+    "GET /api/credentials": () => json({ credentials: [credential("a"), credential("b")] }),
   });
 });
+
+const credential = (name: string) => ({
+  name,
+  kind: "oauth_token",
+  lastVerifiedAt: null,
+  lastError: null,
+  expiresAt: null,
+  rejected: false,
+  usedBy: [],
+  archivedUsedBy: [],
+  rateLimit: null,
+});
+
+/** Model back to "Claude Code default": the key leaves agent.yaml. */
+async function clearModelByPicker() {
+  await userEvent.click(screen.getByRole("combobox", { name: "Model" }));
+  await userEvent.click(await screen.findByRole("option", { name: "Claude Code default" }));
+}
 
 const puts = () => api.calls.filter((c) => c.method === "PUT");
 const footer = () => document.querySelector("[data-slot=page-footer]") as HTMLElement;
@@ -168,9 +175,9 @@ test("the page: Configuration first, then the mono file tabs; a footer in the fl
   expect(save()).toHaveAttribute("aria-disabled", "true");
 });
 
-test("Use default removes model from agent.yaml; the outcome says it applies at next start; Save sends only agent.yaml with its hash", async () => {
+test("Claude Code default removes model from agent.yaml; the outcome says it applies at next start; Save sends only agent.yaml with its hash", async () => {
   await open();
-  await userEvent.click(screen.getByRole("button", { name: "Use default model" }));
+  await clearModelByPicker();
   expect(footer()).toHaveAttribute("data-sticky");
   expect(within(footer()).getByText(CONFIG_PAGE_MSG.appliesAtNextStart)).toBeInTheDocument();
   await userEvent.click(save());
@@ -181,10 +188,50 @@ test("Use default removes model from agent.yaml; the outcome says it applies at 
   expect(await within(footer()).findByText(CONFIG_PAGE_MSG.saved)).toBeInTheDocument();
 });
 
+test("clearing a custom model removes the key: Save sends agent.yaml without it", async () => {
+  config = cfg({
+    files: { ...cfg().files, "agent.yaml": file("runtime: docker\nmodel: my-model\n", "h-yaml") },
+  });
+  await open();
+  await userEvent.clear(screen.getByRole("textbox", { name: "Custom model" }));
+  await userEvent.click(save());
+  await waitFor(() => expect(puts()).toHaveLength(1));
+  expect(puts()[0]?.body).toEqual({
+    files: { "agent.yaml": { content: "runtime: docker\n", baseHash: "h-yaml" } },
+  });
+});
+
+test("an unset model reads Claude Code default, with no Factory default link", async () => {
+  config = cfg({
+    files: { ...cfg().files, "agent.yaml": file("runtime: docker\n", "h-yaml") },
+  });
+  await open();
+  expect(screen.getByRole("combobox", { name: "Model" })).toHaveTextContent("Claude Code default");
+  expect(screen.queryByRole("link", { name: "Factory default for model" })).toBeNull();
+});
+
+test("a human changes the credential and the footer says it restarts when idle", async () => {
+  agent = { ...agent, handle: "ana", status: "idle" };
+  await open();
+  await userEvent.click(screen.getByRole("combobox", { name: "Credential" }));
+  await userEvent.click(await screen.findByRole("option", { name: "b" }));
+  expect(within(footer()).getByText("Restarts @ana when idle.")).toBeInTheDocument();
+  await userEvent.click(save());
+  await waitFor(() => expect(puts()).toHaveLength(1));
+  expect(puts()[0]?.body).toEqual({
+    files: {
+      "agent.yaml": {
+        content: "runtime: docker\nmodel: sonnet\ncredential: b\n",
+        baseHash: "h-yaml",
+      },
+    },
+  });
+});
+
 test("the footer is a plate with a 1px top rule: no shadow, no fade, no blur, sticky or not", async () => {
   await open();
   for (const sticky of [false, true]) {
-    if (sticky) await userEvent.click(screen.getByRole("button", { name: "Use default model" }));
+    if (sticky) await clearModelByPicker();
     expect(footer().hasAttribute("data-sticky")).toBe(sticky);
     expect(footer().className).toContain("bg-card");
     expect(footer().className).toContain("border-t");
@@ -230,7 +277,7 @@ test("an editable page reserves the status row while it is empty, so a line appe
 test("a live agent's outcome line: Restarts @ana when idle.", async () => {
   agent = { ...agent, status: "idle" };
   await open();
-  await userEvent.click(screen.getByRole("button", { name: "Use default model" }));
+  await clearModelByPicker();
   expect(within(footer()).getByText("Restarts @ana when idle.")).toBeInTheDocument();
 });
 
@@ -355,7 +402,7 @@ test('status "restarting": "Restarting when idle." with no action', async () => 
 test("a stale save: the reload copy with Reload, which drops the edits for the files as they are now", async () => {
   put = () => json({ error: { code: "config_stale", message: "This configuration changed" } }, 409);
   await open();
-  await userEvent.click(screen.getByRole("button", { name: "Use default model" }));
+  await clearModelByPicker();
   await userEvent.click(save());
   expect(await within(footer()).findByText(CONFIG_PAGE_COPY.stale)).toBeInTheDocument();
   config = cfg({
@@ -471,6 +518,25 @@ const SPAWNED = "Spawned by @cto from profile designer. Its settings are fixed."
 /** The spawned line: one paragraph, the spawner a link inside it. */
 const spawnedLine = () =>
   screen.findByText((_, el) => el?.tagName === "P" && el.textContent === SPAWNED);
+
+test("a spawned agent's credential is read-only", async () => {
+  agent = {
+    ...agent,
+    kind: "ephemeral",
+    reportsTo: { kind: "agent", ref: refFor("cto"), handle: "cto" },
+  };
+  config = cfg({
+    spawnedFrom: "designer",
+    files: { ...cfg().files, "agent.yaml": file(FULL_YAML, "h-yaml") },
+  });
+  api.on("GET /api/principals", () => json({ principals: [principal(refFor("cto"), "cto")] }));
+  renderApp(`/agents/${refFor("ana")}/config`, alice);
+  await screen.findByRole("heading", { level: 2, name: "Run settings" });
+  expect(screen.queryByRole("combobox", { name: "Credential" })).toBeNull();
+  expect(screen.getByText("Credential", { selector: "dt" }).nextElementSibling).toHaveTextContent(
+    "work",
+  );
+});
 
 test("spawned: the line names its spawner and profile; the page is read-only with no footer", async () => {
   agent = {

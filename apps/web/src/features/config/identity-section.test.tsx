@@ -170,7 +170,8 @@ test("Save sends one request: identity with its version, and only the changed fi
   await open();
   await userEvent.clear(displayName());
   await userEvent.type(displayName(), "Ana B");
-  await userEvent.click(screen.getByRole("button", { name: "Use default model" }));
+  await userEvent.click(screen.getByRole("combobox", { name: "Model" }));
+  await userEvent.click(await screen.findByRole("option", { name: "Claude Code default" }));
   await userEvent.click(save());
   await waitFor(() => expect(puts()).toHaveLength(1));
   expect(puts()[0]?.body).toEqual({
@@ -221,7 +222,8 @@ test("a partial save: files are clean, identity stays dirty, the outcome says so
   };
   await open();
   await userEvent.type(displayName(), " B");
-  await userEvent.click(screen.getByRole("button", { name: "Use default model" }));
+  await userEvent.click(screen.getByRole("combobox", { name: "Model" }));
+  await userEvent.click(await screen.findByRole("option", { name: "Claude Code default" }));
   await userEvent.click(save());
   expect(
     await within(footer()).findByText("Configuration saved; identity not saved. Try again."),

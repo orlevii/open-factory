@@ -30,7 +30,7 @@ Product source: the T-8 brief, with Or's decisions 1–11 of 2026-11-30 (quoted 
 **In:** the adapter seam and registry; the Claude adapter (today's code, moved behind the seam); the Codex adapter (app-server driver, workspace, permissions, API-key and ChatGPT credentials, models); the neutral event model and Session view by operation; capability-driven UI, tools and instructions; cross-harness spawn and the credential-at-spawn rule; dropping factory defaults; one base image with both binaries; docs and ADR notes.
 
 **Non-goals (named):**
-- **Local runtime for Codex.** Codex agents are Docker-only for now (§13.1; Or decided 2026-11-30). The adapter's permission seam already takes the sandbox mode, so local Codex later adds the mode ordering without reshaping anything.
+- **Codex's own sandbox modes** (read-only, workspace-write) on hosts where its sandbox works. Local Codex agents run with full access (§13.1, Or decided 2026-11-30); ordered sandbox modes are a follow-up (§23).
 - OpenCode or any third harness.
 - An image per harness: one base image carries both binaries.
 - Codex goals, memories, plugins, apps, review mode, realtime/voice, image generation and browser/computer use: turned off (§13.2).
@@ -124,7 +124,7 @@ interface HarnessAdapter {
   label: string;                         // "Claude Code", "Codex"
   binary: { name: string; envVar: string; imageLabel: string };   // claude / FACTORY_CLAUDE_BIN
   capabilities: Capabilities;
-  runtimes: readonly ("docker" | "local")[];                      // codex: ["docker"]
+  runtimes: readonly ("docker" | "local")[];                      // both: ["docker", "local"]
   credentialKinds: readonly CredentialKindSpec[];                 // §8
   permissions: PermissionPolicy;                                  // §9
   configFiles: readonly string[];        // the harness-owned files in config/: claude settings.json; codex codex.toml
@@ -168,7 +168,7 @@ The web reads the same flags from `AgentSummary.capabilities`.
   - API and org-tool creates without `credential` take the harness's only credential, else they're refused: "Pick a credential: Codex has 2 (team-key, ci-key)."
   - **A human may switch it on Configure** to another credential of the same harness (Or decided 2026-11-30, §21.4). Like any other restart-requiring config change, it applies when the agent restarts: the one restart rule (restart when idle, never mid-turn, resume the same session) and the footer "Restarts @dev when idle.". Same-harness children that follow it pick it up at their next start. Agents never can change it.
   - Rotating a credential's value in place (same name) restarts every agent using it when idle, as today.
-- **Runtime:** required in `agent.yaml`. Create offers Docker unless chosen otherwise, and an API/org-tool create without `runtime` writes `docker`. Codex offers Docker only.
+- **Runtime:** required in `agent.yaml`. Create offers Docker unless chosen otherwise, and an API/org-tool create without `runtime` writes `docker`. Codex offers Local only with the explicit risk acknowledgement of §17.1.
 - **Image:** unset means the server's `FACTORY_DEFAULT_IMAGE` (deployment config, not a setting).
 - **Warm window:** stays in Settings → Factory with the debounce and the loop guard. An agent's own `warm_window_minutes` overrides it. This is a single field fallback, not a chain. If the Factory page loses its only "Defaults" group, no empty heading remains.
 - Every place that showed "Factory default" for these fields shows the harness default or the concrete value instead. "Used by N agents" on defaults goes away with them.
@@ -183,8 +183,8 @@ The web reads the same flags from `AgentSummary.capabilities`.
 |---|---|---|---|
 | claude | `oauth_token` | vault (`value_enc`) | env `CLAUDE_CODE_OAUTH_TOKEN` (today) |
 | claude | `api_key` | vault | env `ANTHROPIC_API_KEY` (today) |
-| codex | `api_key` | vault | `{"auth_mode":"apikey","OPENAI_API_KEY":…}` (F3), written fresh at every start to `state/agents/<ref>/codex-auth.json` (0600, outside the workspace), and **bind-mounted** onto `<CODEX_HOME>/auth.json`; emptied when the process stops |
-| codex | `chatgpt` | a **host file**, not the vault (§14) | the account's one file bind-mounted onto `<CODEX_HOME>/auth.json` (Docker), or symlinked (local, later) |
+| codex | `api_key` | vault | `{"auth_mode":"apikey","OPENAI_API_KEY":…}` (F3), written fresh at every start to `state/agents/<ref>/codex-auth.json` (0600, outside the workspace). Docker: **bind-mounted** onto `<CODEX_HOME>/auth.json`. Local: `<CODEX_HOME>/auth.json` is a **symlink** to it (F21: Codex writes through). Emptied when the process stops |
+| codex | `chatgpt` | a **host file**, not the vault (§14) | the account's one file bind-mounted onto `<CODEX_HOME>/auth.json` (Docker), or, for a local agent, `<CODEX_HOME>/auth.json` is a **symlink** to it (F21) |
 
 - **No credential file lives in the workspace** (tech-lead call, from the builder check). Today a Claude credential exists only in the process env. The workspace is browsable (T-7 file browser, ended agents included), so `<CODEX_HOME>/auth.json` on the host is only the empty mount target Docker creates. The key itself sits in factory-owned `state/`, which is never mounted except as this one file. It's emptied at stop and removed at terminate and archive.
 - **Every write to a bind-mounted credential file is in place** (truncate and write the same inode, never write-and-rename, never delete-and-recreate while a container exists): a Docker bind mount of a single file follows its inode, so a renamed replacement would leave a running container on the old content. This holds for the per-agent key file and for the ChatGPT account file (§14). Inside the container the agent can read it, just as a Claude agent can read its token from its env.
@@ -228,7 +228,7 @@ Each adapter owns its native permission config. There is no neutral permission f
   - `forbidden_commands` is written to `$CODEX_HOME/rules/factory.rules` as one `prefix_rule(pattern=[…], decision="forbidden")` per entry, with each token JSON-quoted (valid Starlark).
   - Any other key is "Unknown field.": `sandbox_mode`, `approval_policy`, `mcp_servers`, `hooks`, `model`, `features`, … are factory-owned.
   - Tech-lead call: a TOML list we own is diffable and testable, where parsing Starlark for the add-only rule isn't.
-- **Codex runs `approval_policy = "never"` and `sandbox_mode = "danger-full-access"` inside its container**, always. Its sandbox can't run there (F2), and headless Codex never asks (decision 4). The container is the boundary, plus the forbidden rules (enforced, F11).
+- **Codex runs `approval_policy = "never"` and `sandbox_mode = "danger-full-access"`**, always. In Docker its sandbox can't run (F2), the container is the boundary, plus the forbidden rules (enforced, F11). **On the local runtime there is no boundary at all**: the agent runs on the host as the factory's user, with full access, no classifier and no approval prompts, guarded only by its forbidden commands. That's looser than any agent the factory allows today (a local Claude Code agent always runs `auto`; bypass needs Docker). Or allowed it at the user's own risk (2026-11-30), so choosing it takes an explicit human acknowledgement (§17.1). Headless Codex never asks (decision 4).
 - **Forbidden rules are a guard against mistakes, not a security boundary.** They match argv prefixes after Codex parses the shell command, as Claude's Bash deny patterns do. Docs and the Configure help say so.
 
 ### 9.2 The one question every adapter answers
@@ -425,11 +425,20 @@ The status precedence is unchanged. Codex agents are never Waiting, because they
 
 ### 13.1 Runtime
 
-Docker only (`runtimes: ["docker"]`). Create hides Local once Codex is picked. A local Codex agent or profile is refused at write: "Codex agents run in Docker for now."
+Docker or local (`runtimes: ["docker", "local"]`), **Or decided 2026-11-30**, reversing "Docker-only for now".
+- **Local Codex** runs `codex app-server` on the host with `danger-full-access` and approval `never`, the same settings as in Docker. Codex's sandbox can't run on a stock Ubuntu 24.04 host (F2), and ordered sandbox modes are a follow-up.
+- The usual local rules apply unchanged:
+  - only when the factory allows the local runtime;
+  - only humans choose or change a runtime (I7's frozen field); manage_org agents create Docker agents only;
+  - no local child under a Docker spawner;
+  - only humans touch a local-runtime agent or profile, add a local profile to `may_spawn`, or write a kit a local agent carries (profiles-and-kits §10.1, §10.3a).
+- Choosing Local for a Codex agent or profile **requires an explicit acknowledgement** (§17.1). The write carries `acknowledged_risk: "codex-local"`, and the validator refuses a Codex `runtime: local` write without it: "Running Codex locally needs your explicit acknowledgement." The acknowledgement isn't stored in the yaml. It's required on the write that **creates** a Codex agent or profile with `local`, or **changes** a Codex agent's or profile's runtime to `local`; later edits that keep `local` don't ask again. Org tools can't set local anyway.
+- Forbidden commands still apply (F11). There's nothing else.
+- **The host user's own Codex files:** a local agent's `HOME` is the host user's, as for local Claude Code agents. So Codex also reads that user's `~/.agents/skills` and `/etc/codex/skills`. The factory never touches the user's home, so local Codex agents may see those skills. This is a documented local-runtime limitation, like the existing "a local agent could edit any file under FACTORY_HOME" (profiles-and-kits §10.3). PR 4 checks whether a `config.toml` key can exclude those roots and uses it if one exists.
 
 ### 13.2 Workspace (`prepareWorkspace`, every start)
 
-- **`CODEX_HOME` = `workspace/.codex-home/`** (0700). It's inside the mounted workspace, so it's the same path in the container, and not under `/tmp` (F16 refuses helper binaries there). It holds sessions, its SQLite state and the generated files below.
+- **`CODEX_HOME` = `workspace/.codex-home/`** (0700). It's inside the workspace, so it's the same path in the container and on the host (local), and not under `/tmp` (F16 refuses helper binaries there). It holds sessions, its SQLite state and the generated files below.
 - **`config.toml`** (generated whole, never merged):
   - `approval_policy = "never"`, `sandbox_mode = "danger-full-access"`;
   - `cli_auth_credentials_store = "file"`;
@@ -442,7 +451,7 @@ Docker only (`runtimes: ["docker"]`). Create hides Local once Codex is picked. A
 - **`workspace/AGENTS.md`**: the agent's notes, read natively as the project-level file (F17), exactly as for Claude.
 - **`rules/factory.rules`**: from the effective `forbidden_commands` (own ∪ spawner's).
 - **`auth.json`**: §8.1.
-- **Skills:** linked into `workspace/.agents/skills/<name>` (repo scope, F17). It's scrubbed and relinked every start, like `.claude/skills`. `$CODEX_HOME/skills/` except `.system`, and the container user's `$HOME/.agents/skills/` (Codex's user scope, which persists in the container), are emptied every start, like `scrubAgentFolders`, so an agent can't plant a skill the factory never sees.
+- **Skills:** linked into `workspace/.agents/skills/<name>` (repo scope, F17). It's scrubbed and relinked every start, like `.claude/skills`. `$CODEX_HOME/skills/` except `.system`, and, in Docker, the container user's `$HOME/.agents/skills/` (Codex's user scope, which persists in the container), are emptied every start, like `scrubAgentFolders`, so an agent can't plant a skill the factory never sees.
 - **Refused project config:** a `workspace/.codex/` folder with `config.toml`, `hooks.json` or `rules/` fails the start, like `checkProjectSettings`: "Remove .codex/config.toml from the workspace. Codex settings come from Configure."
 
 ### 13.3 Driver (`codex app-server`)
@@ -545,7 +554,7 @@ All screens follow DESIGN.md. Designer review (2026-11-30) is folded in. The DES
 ### 17.0 Shared rules
 
 - **The harness label is plain muted Geist text:** "Claude Code" or "Codex". It's never mono, never coloured, never a logo, and has no per-harness hue (orange means live; identity hues belong to avatars). UI and tool copy say "Claude Code", never bare "Claude" (that's the model), and never say "baseline" to a user ("standard permissions").
-- **Absent, not disabled.** A control for a capability the harness never has is absent (crons popover, the slash list beyond compact, Local runtime for Codex). A disabled control means temporarily unavailable, as DESIGN already says. Interrupt is visible for every harness that declares it.
+- **Absent, not disabled.** A control for a capability the harness never has is absent (crons popover, the slash list beyond compact). A disabled control means temporarily unavailable, as DESIGN already says. Interrupt is visible for every harness that declares it.
 - **One-option controls are never rendered.** A choice with one possible value is a read-only line ("Harness · Claude Code", "Runtime · Docker").
 
 ### 17.1 Create agent
@@ -558,7 +567,7 @@ New agent
   From profile  [ none ▾ ]                      ← this harness's profiles only
   ▸ More options   Docker · team-key · default kit · spawning off
       Credential   [ team-key ▾ ]               ← this harness's; second line: "API key" / "ChatGPT account"
-      Runtime      Docker | Local               ← for Codex: read-only "Runtime · Docker", note "Codex runs in Docker only."
+      Runtime      Docker | Local               ← Local only when the factory allows it; for Codex, Local opens the risk acknowledgement (§17.1a)
       Model        [ Codex default (gpt-6.2-sol) ]
       Effort       [ Model default ▾ ]
 ```
@@ -572,9 +581,45 @@ New agent
 - **Model placeholder:** "Codex default (gpt-6.2-sol)". If `model/list` is slow or fails, it reads "Codex default", with no spinner and no layout shift.
 - **Segmented control at 375px and 200% text:** labels wrap and never truncate. If the two segments don't fit, they stack. Hit areas are at least 40px on touch.
 
+### 17.1a Local Codex: the risk acknowledgement (designer, 2026-11-30)
+
+Choosing Local for Codex widens what an agent can touch past anything else in the factory, so it is its own explicit action (amendment 3).
+- **Where:** the Runtime segmented control (Docker | Local) on Create (More options), in the profile editor, and in Configure's human-only runtime Change.
+  - When a human picks Local for a Codex agent or profile, an inline risk block opens directly under the control, behind a 1px left rule. There's no box and no modal.
+  - More options opens itself if needed. A polite live region says "Local runtime needs your confirmation below.", with no focus move.
+- **The block:** one paragraph (it wraps and never truncates):
+  > Codex will run directly on this machine with full access. It has no approval prompts and no sandbox. Forbidden commands are a guard against mistakes, not a boundary. Choose Docker unless you trust everything this agent will read and run.
+
+  Then one real checkbox, with a 40px touch target and a freely wrapping label:
+  - Create and Configure: "I understand this agent can read and change anything on this machine that the factory's user can."
+  - Profile editor: "I understand agents from this profile can read and change anything on this machine that the factory's user can."
+- **Validation on submit only.** An unchecked box shows its error in the note line (alert icon, crimson, crimson box edge), and the primary stays enabled:
+  - "Confirm that you understand before creating a local Codex agent."
+  - "… before saving a local Codex profile."
+  - "… before switching @dev to the local runtime."
+
+  The server refuses the same write without `acknowledged_risk` (§13.1).
+- **Configure** (designer addendum): today's Runtime row is kept (read-only value, ghost "Change" for humans, the segmented control in place, saved with the page footer). Picking Local on a Codex agent saved as Docker opens the block under the row. It's validated on Save in the row's note line, and Save stays enabled. Reverting to Docker, or Discard, removes the block. An agent already saved as Local shows no block, and unrelated saves never re-ask. Docker → Local needs the acknowledgement; Local → Docker doesn't. The Codex Permissions note follows the **pending** value, so the consequence shows before saving.
+- **Per act:**
+  - Switching back to Docker removes the block and resets the box. Choosing Local again asks again.
+  - Creating from a local Codex profile preselects Local with the block open and unchecked: creating is a separate act.
+- **Who:**
+  - Agent actors never see the option. Org tools refuse with "Only a human can run Codex locally."
+  - When the factory doesn't allow local, reuse the existing pattern on Create and Configure alike: Local stays visible, `aria-disabled`, focusable and described with today's note "Disabled on this factory: set `FACTORY_ALLOW_LOCAL_RUNTIME` on the server". It is not a read-only line.
+- **Afterwards:** a persistent warning badge, "⚠ Local · full access". It's plain Geist (not mono, not crimson, since it's a standing fact, not an error), and the icon's accessible name is "Warning". It appears:
+  - in the agent header subtitle ("Codex · Local ⚠ full access") and the Agent details;
+  - in Configure's Runtime row;
+  - in the Profiles list;
+  - on the second line of options in the Create, spawn and may_spawn pickers.
+
+  The More options summary reads "Local · full access" instead of "Docker".
+- **The Codex Permissions note** for a local agent (or a pending Local) reads "Codex runs without approval prompts. Here its only limit is the forbidden commands below." (The container sentence would be false.)
+- **The may_spawn consent note** for a local Codex profile: "They run on Codex directly on this machine, with full access and no approval prompts." This replaces the container sentence.
+- **Sidebar:** no mark. The row's tooltip and accessible name read "@dev · Codex · local".
+
 ### 17.2 Configure
 
-- **Fixed settings:** two adjacent read-only rows head Run settings, "Harness · Codex" and "Runtime · Docker", with the note "Fixed at creation." (amendment 2; for Claude, Runtime keeps today's human-only Change).
+- **Harness and runtime rows:** two adjacent rows head Run settings. "Harness · Codex" is read-only with the note "Fixed at creation." (amendment 2). Runtime keeps today's human-only Change (profiles-and-kits §7.1a) for both harnesses. For a local Codex agent the row reads "Local", with the note "Runs directly on this machine." and the "Local · full access" badge (§17.1a).
 - **Model and Effort:** the harness default is the placeholder.
 - **Credential:** lists the harness's credentials (with kind lines). Humans can change it, agents see it read-only.
 - **Permissions** renders the adapter's form. Claude: today's mode field and the `settings.json` tab. Codex:
@@ -686,7 +731,7 @@ Permissions
 
 1. **Forms:** Harness comes first on Create, ahead of the identifier, because it scopes every field below it. And a one-option control is never rendered: it collapses to a read-only line.
 2. **Configure:** "the one fixed setting is the runtime" becomes "harness and runtime": two adjacent read-only rows with the note "Fixed at creation." ("can't change" is never a row's content).
-3. **Runtime for Codex:** a read-only "Runtime · Docker" with the note "Codex runs in Docker only." The Docker | Local control isn't shown with one option.
+3. **Risk acknowledgements** (new rule beside Version pins): a choice that widens what an agent can touch is its own explicit action. It shows the risk inline next to the control, takes one checkbox stating the consequence (never a typed confirm or a modal), resets when the user chooses away, and leaves a persistent warning badge wherever the thing appears. First use: local Codex (§17.1a).
 4. **Harness label** Do/Don't: plain muted Geist text; never mono, colour, logo or per-harness hue.
 5. **"Untested · beta" badge:** the version-pin style (warning icon + words).
 6. **Capability gating:** "A control for a capability the harness never has is absent", next to the disabled-control rule.
@@ -715,7 +760,7 @@ PR 2 (before any event change) adds a test that renders every recorded Claude fi
 - An agent can't remove a forbidden command, turn web search on, or change `harness`, `permission_mode` or (for agent actors) `credential`.
 - A spawned agent's generated settings hold exactly its profile's rules: an `auto` lead with deny rules spawns a `bypass` profile, and the child runs `bypass` with none of the lead's deny rules. A spawned agent still can't loosen its own config, and a manage_org agent can't make a profile `bypass`.
 - A profile credential of the wrong harness is refused.
-- A local Codex agent is refused.
+- A Codex `runtime: local` write without the acknowledgement is refused for humans; any agent actor's local runtime write is refused, as today.
 - A `workspace/.codex/config.toml` fails the start.
 - The ChatGPT read-back refuses a symlinked, group-readable, oversized or wrong-owner `auth.json`, and one carrying `OPENAI_API_KEY`.
 - The Codex `auth.json` never appears in logs, events or API responses, and the file browser serves no key (the workspace holds only the empty mount target). The key file is gone after stop, terminate and archive.
@@ -776,7 +821,7 @@ All of T-8 lands with profiles and kits, which already reset the factory. The de
 ## 21. For Or: decisions rated 3 or lower, deviations and open items
 
 1. **Spawning gives a child exactly its profile's permissions.** **Or decided 2026-11-30** (replacing decision 5 and the proxy's baseline rule): no deny union, no within check, no baseline rule; `may_spawn` is the only gate (§9.3). One consequence for Or to know: a manage_org agent may add an existing `bypass` or Codex profile to `may_spawn` (its own included). **Or decided 2026-11-30: leave it.** A manage_org agent can already create any agent it sees fit, so editing `may_spawn` gives it nothing new.
-2. **Codex is Docker-only for now.** **Or decided 2026-11-30: ok.** Decision 4 says "order the sandbox modes", but Codex's sandbox can't run in our containers or on a stock Ubuntu host (F2). The seam takes the mode, so local Codex later only adds the ordering.
+2. **Local Codex is allowed. Or decided 2026-11-30, reversing "Docker-only for now":** "on the user's own risk… make sure the user understands it". It runs on the host with full access, approval never and no classifier, guarded only by its forbidden commands. Only humans choose it, with an explicit acknowledgement (§13.1, §17.1). Ordered sandbox modes on supporting hosts are a follow-up.
 3. **A visible "Retrying" line for both harnesses.** **Or decided 2026-11-30: yes.** Claude Code sessions gain a quiet line; the parity goldens allow exactly that difference (§18.2).
 4. **A human may change an agent's credential after create,** to another credential of the same harness. **Or decided 2026-11-30: yes, applied with a restart** like other restart-requiring config (§7).
 5. **No harness mark in the sidebar.** **Or decided 2026-11-30: ok.**
@@ -789,7 +834,7 @@ All of T-8 lands with profiles and kits, which already reset the factory. The de
 8. **Deviation: the cheapest model.** gpt-5-nano is cheapest on OpenAI's page but not in Codex's catalog (fallback metadata warning). The runs use `gpt-6-luna`, the cheapest catalog model (F19). **Or decided 2026-11-30: keep gpt-6-luna.**
 9. **A harness with no credential in Create (designer B1).** **Or decided 2026-11-30: the designer's version.** Create shows every installed harness, selecting one with no credential opens the inline Add credential step, and Create is disabled until it exists (§17.1). This overrides decision 1's "isn't offered". The proxy had kept decision 1 (4/5).
 10. **May a manage_org agent switch an agent's credential?** (plan review, proxy 3/5) The PR 1 plan lets only humans change an existing agent's credential; agents, manage_org included, can't (they can still pick one at create). The proxy would let **manage_org** agents switch it to another credential of the same harness, applied with the same restart. Its reasons: Or's "bulk changes go through a manage_org agent" (decision 8), and the #238 reasoning that a manage_org agent can already create any agent it sees fit. Ordinary agents stay refused either way. If Or agrees, it's one validator rule in PR 1.
-11. **Codex needs a host binary although it runs only in Docker** (plan review, proxy 3/5). PR 4's availability probe, the model list (`model/list`) and PR 6's device login run `codex` on the host. The lighter option: availability from the image label alone, and the model list and device login run in a short-lived container from the base image (the login's throwaway home bind-mounted, then read back on the host with the same hardened reader). The proxy prefers that unless it makes the login meaningfully harder. Otherwise README and the "not installed" copy say plainly that Codex needs `codex` on the host too. PR 4 decides it explicitly.
+11. **Codex on the host.** Settled by the local-Codex decision: local Codex agents need `codex` on the host, so the availability probe, `model/list` and the device login use the host binary (`FACTORY_CODEX_BIN`). README says Codex needs `codex` on the host. The proxy's container alternative is dropped.
 
 ## 22. Decision log (owner-proxy, 2026-11-30; certainty 1–5)
 
@@ -797,7 +842,7 @@ All of T-8 lands with profiles and kits, which already reset the factory. The de
 |---|---|---|---|---|
 | Q1 | Is Docker Codex within an auto Claude spawner? | (a) both baselines are standard, so cross-spawn is allowed; (b) Codex counts as bypass | proxy: (a) (3). **Or decided 2026-11-30: drop spawn-time permission checks entirely; a child gets exactly its profile's permissions; may_spawn is the only gate** | 5 |
 | Q1b | Should adding a looser profile to `may_spawn` be human-only? | human-only; leave it | **Or decided 2026-11-30: leave it** (a manage_org agent can already create any agent it sees fit) | 5 |
-| Q2 | Local Codex? | (a) Docker-only now; (b) local with sandbox ordering | (a). Keep the seam; local Codex is a named non-goal. **Or decided 2026-11-30** | 5 |
+| Q2 | Local Codex? | (a) Docker-only now; (b) local | proxy (a). Or first agreed, then **reversed 2026-11-30: (b), local at the user's own risk with an explicit acknowledgement; full access (no sandbox modes in T-8)** | 5 |
 | Q3 | Subscription login mechanism | app-server device-code call; PTY scraping | the app-server call; the rest of Paperclip's model kept. **Or decided 2026-11-30: direct call** | 5 |
 | Q4 | Codex cost | tokens only; a price table | tokens only; mixed rollups never show a complete-looking dollar total | 4 |
 | Q5 | Image and warm window after dropping defaults | drop both; keep both as server or operating settings | image = `FACTORY_DEFAULT_IMAGE`; the warm window stays with a per-agent override | 4 |
@@ -821,7 +866,7 @@ All of T-8 lands with profiles and kits, which already reset the factory. The de
 | P6 | PR 5 consent-note wording | — | the designer's (2026-11-30) | 3 |
 | P7 | PR 6: Inbox "Codex credential <name> needs you to sign in again."; restart-once resets after a successful turn | — | agree | 3 / 4 |
 | P8 | PR 1: agent actors can't change an existing agent's credential | refuse all agents; allow manage_org | proxy: allow manage_org (for Or §21.10) | 3 |
-| P9 | PR 4: host `codex` binary vs a short-lived container for model list and login | host binary; container | proxy: container unless it makes login harder (for Or §21.11) | 3 |
+| P9 | PR 4: host `codex` binary vs a short-lived container for model list and login | host binary; container | host binary: local Codex needs it anyway (follows from Or's local-Codex decision) | 4 |
 | P10 | PR 4: generated protocol files marked `linguist-generated`; the mapper parses read fields with zod | — | agree (proxy's conditions) | 4 |
 
 Tech-lead calls (no proxy question): the `codex.toml` shape (§9.1); API-key verification via `/v1/models` (§8.2); `CODEX_HOME` inside the workspace (§13.2); skills in `.agents/skills` (§13.2); `input_accepted` as the neutral delivery signal (§12.1); `plan` as an op plus `plan_updated` (§10.3); the parity goldens (§18.2); the model list from `model/list` (§13.6). From the builder check:
@@ -830,7 +875,7 @@ Tech-lead calls (no proxy question): the `codex.toml` shape (§9.1); API-key ver
 
 ## 23. Follow-ups (separate issues)
 
-- Local Codex with ordered sandbox modes (needs a host with a working bubblewrap, or the AppArmor profile).
+- Codex's ordered sandbox modes (read-only < workspace-write < full access) for local agents on hosts where bubblewrap works (or with the AppArmor profile).
 - Codex background terminals as Waiting tasks, if Codex gains a wake on finish.
 - OpenCode (Codex subscriptions or API keys only; Claude Pro/Max is prohibited through OpenCode).
 - An image per harness, if the base image grows too large.

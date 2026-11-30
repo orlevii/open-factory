@@ -38,7 +38,7 @@ A fake app-server replays the spike's recorded traffic. The base image gains a p
   - `web_search` from `codex.toml` (default `"live"`);
   - `[features]` with `plugins`, `remote_plugin`, `apps`, `goals`, `image_generation`, `browser_use`, `computer_use` and `memories` all `false`;
   - `[mcp_servers.*]`.
-- **Capabilities (Codex):** `backgroundTasks: false, monitors: false, subagents: true, crons: false, compaction: true, slashCommands: false, interrupt: true, rateLimitSignals: true, permissionDenials: false` (Task 14 may flip it to true), `midTurnInput: "steer", selfStartedTurns: false`. `runtimes: ["docker"]`.
+- **Capabilities (Codex):** `backgroundTasks: false, monitors: false, subagents: true, crons: false, compaction: true, slashCommands: false, interrupt: true, rateLimitSignals: true, permissionDenials: false` (Task 14 may flip it to true), `midTurnInput: "steer", selfStartedTurns: false`. `runtimes: ["docker", "local"]`.
 - **Never write a secret value into `config.toml`, logs, events or API responses.** Fixtures are grepped for `sk-` before commit.
 - **Exact copy:**
   - request_user_input answer: `No one can answer here. Use send_message to ask your manager, or decide yourself.`
@@ -47,7 +47,6 @@ A fake app-server replays the spike's recorded traffic. The base image gains a p
     - `Codex asked a question. It was answered automatically: no one can answer here.`
     - `Codex asked for approval and it was declined.`
   - Refusals:
-    - `Codex agents run in Docker for now.`
     - `Codex agents don't use settings.json. Their permissions are in codex.toml.`
     - `MCP server <name> in <layer> uses a header Codex can't express.`
     - `Remove .codex/config.toml from the workspace. Codex settings come from Configure.`
@@ -59,7 +58,9 @@ A fake app-server replays the spike's recorded traffic. The base image gains a p
   - Instructions line: `Some commands are blocked by policy; if you need one, ask your manager.`
   - Permissions note: `Codex runs without approval prompts. Its limits are its container and the rules below.`; help `Blocks any command that starts with an entry. A guard against mistakes, not a security boundary.`; empty `No forbidden commands.`
   - Create and Configure:
-    - Runtime note: `Codex runs in Docker only.`
+    - Local Codex risk block, checkbox labels, submit errors, badge `Local · full access`, local Permissions note and consent sentence: verbatim from spec §17.1a.
+    - Local turned off: today's pattern (Local `aria-disabled`, focusable, described: `Disabled on this factory: set FACTORY_ALLOW_LOCAL_RUNTIME on the server`), on Create and Configure.
+    - Org-tool refusal: `Only a human can run Codex locally.`; server refusal without acknowledgement: `Running Codex locally needs your explicit acknowledgement.`
     - Fixed-rows note: `Fixed at creation.`
     - Reset announcement: `Credential, model and effort were reset.`
     - Model placeholder: `Codex default (gpt-6.2-sol)`, falling back to `Codex default`.
@@ -340,7 +341,7 @@ Fixture format: keep the spike's `{dir, t, line}` records. The fake replays only
     - interrupt mid-shell → the interrupted result and `turn_end aborted`;
     - a message during `compact` is held and delivered after.
   - `mcp_unavailable` is appended when the fake reports the `factory` server failed at startup.
-  - writes refused: `runtime: local` on a Codex agent → `Codex agents run in Docker for now.`; a `settings.json` in a Codex config → `Codex agents don't use settings.json. Their permissions are in codex.toml.`; `permission_mode` on a Codex yaml → "Unknown field."; an agent actor removing a forbidden command → the `loosens` issue.
+  - writes refused: a human's Codex `runtime: local` create or change without `acknowledged_risk: "codex-local"` → `Running Codex locally needs your explicit acknowledgement.`; with it → accepted, and a later edit that keeps `local` doesn't need it again; any agent actor's local write → `Only a human can run Codex locally.`; a `settings.json` in a Codex config → `Codex agents don't use settings.json. Their permissions are in codex.toml.`; `permission_mode` on a Codex yaml → "Unknown field."; an agent actor removing a forbidden command → the `loosens` issue.
   - `send_command` to a Codex agent with `/model x` → `Codex has no slash commands; send a message instead.`; `/compact` is accepted.
   - exec-transport: terminate refuses a pid whose comm isn't the adapter's binary name, and accepts `codex`.
   - the harness list reports `codex` as unavailable, and Create offers no Codex, when `FACTORY_CODEX_BIN` points at a missing file.
@@ -348,6 +349,22 @@ Fixture format: keep the spike's `{dir, t, line}` records. The fake replays only
 - [ ] **Step 3:** Implement the wiring. No harness branching in `agent-runtime.ts`: everything goes through `adapter` and `capabilities`.
 - [ ] **Step 4:** Run the same command, then `pnpm test:fast`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(server): register the Codex harness`.
+
+### Task 10b: Local Codex (Or decided 2026-11-30, spec §13.1)
+
+**Files:**
+- Modify: `apps/server/src/harnesses/codex/adapter.ts` (`deliverCredential` for local: `<CODEX_HOME>/auth.json` symlink to `state/agents/<ref>/codex-auth.json`; the bind mount stays Docker-only), `apps/server/src/harnesses/codex/workspace.ts` (no `$HOME/.agents/skills` scrub on local: never touch the host user's home), the shared validator (`acknowledged_risk`), `apps/server/src/routes/agents.ts` and the profile routes (accept `acknowledgedRisk: "codex-local"` on create and runtime change), and the Configure runtime-change service.
+- Tests: `codex/adapter.test.ts`, the validator tests, `apps/server/src/agents/codex-local.assembled.test.ts`.
+
+- [ ] **Step 1: Failing tests:**
+  - a local Codex agent starts through the local transport with the fake Codex. `<CODEX_HOME>/auth.json` is a symlink to the state file, the state file is 0600, and it's empty after stop, on the same inode;
+  - the generated `config.toml` is identical to Docker's (`danger-full-access`, approval `never`);
+  - forbidden rules are rendered;
+  - the §13.1 refusals: no acknowledgement → refused; agent actor → refused; local disallowed by the factory → refused (as today); a local Codex profile under a Docker spawner → today's runtime refusal.
+- [ ] **Step 1b: Resume across a runtime change:** an assembled test switches a Codex agent Docker → Local (and back) by a human and expects the same thread id resumed (the workspace and `CODEX_HOME` are the same host path under both runtimes). If resume fails, the runtime-change footer for Codex says "The agent restarts when idle and starts a new session." and the PR body records why (designer addendum).
+- [ ] **Step 2:** Check (free) whether a `config.toml` key excludes the user-scope skill roots (`$HOME/.agents/skills`, `/etc/codex/skills`): `codex app-server generate-json-schema`/`config-schema.json` and `skills/list` with a throwaway `CODEX_HOME` and `HOME`. If one exists, set it for local agents and add a test that a planted `~/.agents/skills/x` isn't listed. If none, record it in the PR body as the documented local-runtime limitation (spec §13.1).
+- [ ] **Step 3:** Implement. Run the tests. Expected: PASS.
+- [ ] **Step 4: Commit** `feat(server): local Codex agents, behind an explicit human acknowledgement`.
 
 ### Task 11: Base image: pinned, checksummed Codex
 
@@ -382,7 +399,7 @@ Fixture format: keep the spike's `{dir, t, line}` records. The fake replays only
   - with one installed harness, there's no radiogroup and the text `Harness · Claude Code` shows;
   - selecting Codex with no Codex credential opens the inline "Add credential" region scoped to Codex, and the "Create @dev" button is `disabled`. After the credential is added (mocked API), it's preselected and the button is enabled;
   - switching the harness clears From profile, Credential, Model and Effort, and the polite live region reads `Credential, model and effort were reset.`;
-  - for Codex, the Runtime row reads `Runtime · Docker` with `Codex runs in Docker only.` and has no radio for Local;
+  - for Codex, choosing Local opens the §17.1a risk block (polite announcement `Local runtime needs your confirmation below.`, no focus move); submitting with the box unchecked shows the error in the note line and sends nothing; checking it and submitting sends `acknowledged_risk: "codex-local"`; switching back to Docker removes the block and resets the box; creating from a local Codex profile preselects Local with the block open and unchecked; with local disabled for the factory, Local is `aria-disabled`, focusable and described with today's note; on Configure (a Codex agent saved as Docker), picking Local opens the block under the Runtime row, Save validates it in the row's note line, Discard removes it, an agent saved as Local shows no block, and the Permissions note follows the pending value;
   - the model field placeholder is `Codex default (gpt-6.2-sol)`, and `Codex default` when the models request fails;
   - credential options carry a second line `API key`, and a rejected credential's option is `aria-disabled`.
 - [ ] **Step 2:** Run `pnpm vitest run apps/web/src/features/agents`. Expected: FAIL.
@@ -455,7 +472,7 @@ The factory MCP server links a `send_message` to the calling tool row through Cl
 ### Task 16: Docs
 
 **Files:**
-- Modify: `README.md` (Codex: install on the host, `FACTORY_CODEX_BIN`, Docker-only, API key recommended), `DESIGN.md` (amendments 1, 2 and 3 of spec §17.8), `AGENTS.md` (the fake Codex next to the fake Claude in "Mock only boundaries")
+- Modify: `README.md` (Codex: install `codex` on the host (needed for local agents, the model list and sign-in), `FACTORY_CODEX_BIN`, Docker or local, with the local risk stated plainly, API key recommended), `DESIGN.md` (amendments 1–8 of spec §17.8, including amendment 3, Risk acknowledgements), `AGENTS.md` (the fake Codex next to the fake Claude in "Mock only boundaries")
 
 - [ ] **Step 1:** Write the three doc changes in the spec's words. In the PR description, a note for the CPO: ADR 0007 (Codex via app-server), 0010 (Codex credentials), 0011 (Codex full access in its container, forbidden rules, the denial finding from Task 14) and 0018 (Codex in the base image).
 - [ ] **Step 2:** Run `pnpm test:fast`. Expected: PASS.

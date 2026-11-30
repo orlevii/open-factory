@@ -487,3 +487,95 @@ test("a link row is named with its target", async () => {
     await screen.findByRole("treeitem", { name: "outside, link to /tmp/x" }),
   ).toBeInTheDocument();
 });
+
+const deepTree = {
+  "": listing("", [entry("notes", "folder"), entry("a.txt", "file")]),
+  notes: listing("notes", [entry("sub", "folder"), entry("b.txt", "file")]),
+  "notes/sub": listing("notes/sub", [entry("c.md", "file")]),
+};
+const deepFiles = {
+  "notes/sub/c.md": textFile("notes/sub/c.md", "c", "h1"),
+  "a.txt": textFile("a.txt", "yo", "h2"),
+};
+
+test("an open file's ancestors collapse with the chevron and stay collapsed", async () => {
+  mockApi({ ...agentRoutes(), ...filesApi(deepTree, deepFiles) });
+  renderApp(`/agents/${ref}/files/notes/sub/c.md`, alice);
+  await screen.findByRole("treeitem", { name: "c.md" });
+  await userEvent.click(screen.getByLabelText("Collapse sub", { selector: "[aria-hidden]" }));
+  expect(screen.queryByRole("treeitem", { name: "c.md" })).toBeNull();
+  expect(screen.getByRole("treeitem", { name: "b.txt" })).toBeInTheDocument();
+});
+
+test("Left collapses an open ancestor of the open file", async () => {
+  mockApi({ ...agentRoutes(), ...filesApi(deepTree, deepFiles) });
+  renderApp(`/agents/${ref}/files/notes/sub/c.md`, alice);
+  await screen.findByRole("treeitem", { name: "c.md" });
+  const notes = screen.getByRole("treeitem", { name: "notes" });
+  notes.focus();
+  await userEvent.keyboard("{ArrowLeft}");
+  expect(notes).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByRole("treeitem", { name: "sub" })).toBeNull();
+});
+
+test("a new open path re-adds its ancestors", async () => {
+  mockApi({ ...agentRoutes(), ...filesApi(deepTree, deepFiles) });
+  const { router } = renderApp(`/agents/${ref}/files/notes/sub/c.md`, alice);
+  await screen.findByRole("treeitem", { name: "c.md" });
+  await userEvent.click(screen.getByLabelText("Collapse notes", { selector: "[aria-hidden]" }));
+  expect(screen.queryByRole("treeitem", { name: "b.txt" })).toBeNull();
+  await router.navigate({ to: "/agents/$ref/files/$", params: { ref, _splat: "notes/b.txt" } });
+  expect(await screen.findByRole("treeitem", { name: "b.txt" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+});
+
+test("Left on a file moves focus to its parent folder", async () => {
+  mockApi({ ...agentRoutes(), ...filesApi(deepTree, deepFiles) });
+  renderApp(`/agents/${ref}/files/notes/sub/c.md`, alice);
+  const file = await screen.findByRole("treeitem", { name: "c.md" });
+  file.focus();
+  await userEvent.keyboard("{ArrowLeft}");
+  expect(screen.getByRole("treeitem", { name: "sub" })).toHaveFocus();
+});
+
+test("typing a name jumps to the matching row", async () => {
+  mockApi({ ...agentRoutes(), ...filesApi(nested, nestedFiles) });
+  renderApp(`/agents/${ref}/files/notes/todo.md`, alice);
+  (await screen.findByRole("treeitem", { name: "todo.md" })).focus();
+  await userEvent.keyboard("b");
+  expect(screen.getByRole("treeitem", { name: "b.txt" })).toHaveFocus();
+});
+
+test("focus falls back to the parent when its row's folder collapses", async () => {
+  mockApi({ ...agentRoutes(), ...filesApi(deepTree, deepFiles) });
+  renderApp(`/agents/${ref}/files/notes/sub/c.md`, alice);
+  (await screen.findByRole("treeitem", { name: "c.md" })).focus();
+  await userEvent.click(screen.getByLabelText("Collapse notes", { selector: "[aria-hidden]" }));
+  expect(screen.getByRole("treeitem", { name: "notes" })).toHaveAttribute("tabindex", "0");
+});
+
+test("Enter on Retry retries and does not navigate", async () => {
+  let fail = true;
+  const base = filesApi(nested, {});
+  const listKey = `GET /api/agents/${ref}/files/list?`;
+  mockApi({
+    ...agentRoutes(),
+    ...base,
+    [listKey]: (b, url) =>
+      fail && url.includes("path=notes")
+        ? json({ error: { code: "internal", message: "Disk error" } }, 500)
+        : (base[listKey] as (b: unknown, u: string) => Response)(b, url),
+  });
+  const { router } = renderApp(`/agents/${ref}/files/a.txt`, alice);
+  await userEvent.click(
+    await screen.findByLabelText("Expand notes", { selector: "[aria-hidden]" }),
+  );
+  const retry = await within(screen.getByRole("tree")).findByRole("button", { name: "Retry" });
+  fail = false;
+  retry.focus();
+  await userEvent.keyboard("{Enter}");
+  expect(await screen.findByRole("treeitem", { name: "todo.md" })).toBeInTheDocument();
+  expect(router.state.location.pathname).toBe(`/agents/${ref}/files/a.txt`);
+});

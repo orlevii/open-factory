@@ -24,6 +24,7 @@ export function useTreeKeys(rows: VisibleRow[], focused: string, actions: TreeAc
   const buffer = useRef({ text: "", at: 0 });
   return (e: KeyboardEvent) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if ((e.target as HTMLElement).getAttribute("role") !== "treeitem") return;
     const i = rows.findIndex((r) => r.path === focused);
     const row = rows[i];
     if (!row) return;

@@ -49,20 +49,29 @@ function visibleRows(
 export function FileTree({ agentRef, openPath }: { agentRef: string; openPath: string }) {
   const navigate = useNavigate();
   const box = useRef<HTMLDivElement>(null);
-  const [state, setState] = useState(() => new Set(ancestorsOf(openPath)));
+  const [expanded, setExpanded] = useState(() => new Set(ancestorsOf(openPath)));
+  const [seen, setSeen] = useState(openPath);
   const [focusedPath, setFocusedPath] = useState("");
-  const expanded = new Set([...state, ...ancestorsOf(openPath)]);
+  // Every new open path adds its ancestors once; after that the user may collapse them.
+  if (seen !== openPath) {
+    setSeen(openPath);
+    setExpanded((s) => new Set([...s, ...ancestorsOf(openPath)]));
+  }
   // One query per open folder, all started together: a deep link never waits level by level.
   const folders = ["", ...[...expanded].filter((p) => p !== "")];
   const queries = useQueries({ queries: folders.map((f) => folderQuery(agentRef, f)) });
   const results = new Map(folders.map((f, i) => [f, queries[i] as Result]));
   const rows = visibleRows("", expanded, results);
-  const focused = rows.some((r) => r.path === focusedPath)
-    ? focusedPath
-    : ((rows.find((r) => r.path === openPath) ?? rows[0])?.path ?? "");
+  // A focused row that vanished (its parent collapsed) falls back to its nearest visible ancestor.
+  const focused =
+    [focusedPath, ...ancestorsOf(focusedPath).reverse()].find((p) =>
+      rows.some((r) => r.path === p),
+    ) ??
+    (rows.find((r) => r.path === openPath) ?? rows[0])?.path ??
+    "";
 
   const set = (path: string, open: boolean) =>
-    setState((s) => {
+    setExpanded((s) => {
       const next = new Set(s);
       if (open) next.add(path);
       else next.delete(path);
@@ -103,7 +112,10 @@ function TreeGroup({ folder, level, tree }: { folder: string; level: number; tre
   const pad = indent(level);
   const body = (() => {
     if (!result || (result.isPending && !result.data)) return <LoadingRow pad={pad} />;
-    if (!result.data) return <ErrorRow pad={pad} onRetry={() => void result.refetch()} />;
+    if (!result.data)
+      return (
+        <ErrorRow pad={pad} retrying={result.isFetching} onRetry={() => void result.refetch()} />
+      );
     const { entries, total } = result.data;
     if (total === 0) return <NoteRow pad={pad}>Empty</NoteRow>;
     return (
@@ -279,7 +291,8 @@ function LoadingRow({ pad }: { pad: number }) {
   );
 }
 
-function ErrorRow({ pad, onRetry }: { pad: number; onRetry(): void }) {
+function ErrorRow({ pad, retrying, onRetry }: { pad: number; retrying: boolean; onRetry(): void }) {
+  if (retrying) return <LoadingRow pad={pad} />;
   return (
     <div style={{ paddingLeft: pad + 20 }} className={`flex items-center gap-1 ${NOTE}`}>
       <CircleAlert aria-hidden="true" className="size-3.5 shrink-0 text-destructive" />

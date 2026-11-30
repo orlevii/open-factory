@@ -14,6 +14,7 @@ type Conflict = { currentHash: string | null; id: number };
 type Status =
   | { kind: "idle" }
   | { kind: "saving"; since: number }
+  | { kind: "reloading" }
   | { kind: "saved" }
   | { kind: "discarded" }
   | { kind: "reloaded" }
@@ -29,6 +30,8 @@ type State = {
   draft: Draft;
   conflict: Conflict | undefined;
   undo: string | undefined;
+  /** Counts the Undos done, for a page that moves focus when the text comes back. */
+  undone: number;
   status: Status;
   /** Bumped by every status change, so the same line set again is announced again. */
   key: number;
@@ -55,6 +58,7 @@ export function useFileDraft(
     },
     conflict: undefined,
     undo: undefined,
+    undone: 0,
     status: { kind: "idle" },
     key: 0,
   });
@@ -68,6 +72,8 @@ export function useFileDraft(
   const latest = useRef(s);
   latest.current = s;
   const saving = s.status.kind === "saving";
+  /** A save or a reload is in flight: nothing else that replaces or writes the text can start. */
+  const busy = saving || s.status.kind === "reloading";
   const [now, setNow] = useState(() => Date.now());
   const since = s.status.kind === "saving" ? s.status.since : undefined;
   useEffect(() => {
@@ -99,6 +105,8 @@ export function useFileDraft(
     setNow(Date.now());
     try {
       const res = await saveFile(ref, path, sent, baseHash);
+      // A focus check that began before this save may still answer with the old text: it must not become the disk.
+      await qc.cancelQueries({ queryKey: openFileQuery(ref, path).queryKey });
       const cur = latest.current;
       // Typing during the save moved the text on: it is dirty again, so "Saved" would be wrong.
       // Another start (a path change, a re-seed) has the state now: the save only reached the disk.
@@ -142,37 +150,54 @@ export function useFileDraft(
     }
   }
 
+  const isBusy = () => {
+    const k = latest.current.status.kind;
+    return k === "saving" || k === "reloading";
+  };
+
   async function save() {
-    if (latest.current.status.kind === "saving") return;
+    if (isBusy()) return;
     const { draft } = latest.current;
     if (draft.content === draft.saved) return;
     await write(draft.baseHash);
   }
 
   async function overwrite() {
-    const c = latest.current.conflict;
-    if (!c || latest.current.status.kind === "saving") return;
+    const { conflict: c, draft } = latest.current;
+    if (!c || isBusy()) return;
+    // The text on disk is newer than the draft's base: with nothing edited, the draft would write the old text over it.
+    // (A deleted file has nothing newer: Recreate writes whatever the editor holds.)
+    if (c.currentHash !== null && draft.content === draft.saved) return;
     await write(c.currentHash);
   }
 
   function discard() {
-    const { draft, status } = latest.current;
-    if (status.kind === "saving" || draft.content === draft.saved) return;
+    const { draft } = latest.current;
+    if (isBusy() || draft.content === draft.saved) return;
+    // The conflict was about the edits that are gone: nothing is left to overwrite the disk's text with.
     set({
       draft: { ...draft, content: draft.saved },
+      conflict: undefined,
       undo: draft.content,
       status: { kind: "discarded" },
     });
   }
 
   function undo() {
-    const { undo: replaced, draft, status } = latest.current;
-    if (replaced === undefined || status.kind === "saving") return;
-    set({ draft: { ...draft, content: replaced }, undo: undefined, status: { kind: "idle" } });
+    const { undo: replaced, draft } = latest.current;
+    if (replaced === undefined || isBusy()) return;
+    set({
+      draft: { ...draft, content: replaced },
+      undo: undefined,
+      undone: latest.current.undone + 1,
+      status: { kind: "idle" },
+    });
   }
 
   async function reload() {
+    if (isBusy()) return;
     const { generation } = latest.current;
+    set({ status: { kind: "reloading" } });
     try {
       const fresh = await qc.fetchQuery({ ...openFileQuery(ref, path), staleTime: 0 });
       if (latest.current.generation !== generation) return;
@@ -201,7 +226,10 @@ export function useFileDraft(
     dirty: s.draft.content !== s.draft.saved,
     /** Discard or Reload replaced text that Undo can still bring back. */
     hasUndo: s.undo !== undefined,
+    /** Changes with every Undo that restored text. */
+    undone: s.undone,
     saving,
+    busy,
     edit,
     save,
     discard,
@@ -225,6 +253,8 @@ function outcomeOf(s: State, elapsed: number, onUndo: () => void): Outcome {
       return elapsed * 1000 >= SLOW_MS
         ? { outcomeKey, notice: `Saving… ${elapsed} s` }
         : { outcomeKey };
+    case "reloading":
+      return { outcomeKey };
     case "saved":
       return { outcomeKey, success: "Saved" };
     case "discarded":

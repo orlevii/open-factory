@@ -15,7 +15,7 @@ export function DiskNote({
   query,
   baseHash,
   dirty,
-  saving,
+  busy,
   conflict,
   onReload,
   onOverwrite,
@@ -23,29 +23,49 @@ export function DiskNote({
   query: UseQueryResult<OpenFile>;
   baseHash: string | null;
   dirty: boolean;
-  saving: boolean;
+  /** A save or a reload is in flight. */
+  busy: boolean;
   conflict: { currentHash: string | null; id: number } | undefined;
   onReload(): void;
   onOverwrite(): void;
 }) {
   if (conflict) {
-    const reload = (
-      <Button type="button" variant="ghost" size="sm" onClick={onReload}>
-        Reload
+    // Overwrite replaces the disk's newer text with the draft: with nothing edited there is nothing to write.
+    const overwrite = (
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        aria-disabled={busy || !dirty || undefined}
+        onClick={() => !busy && dirty && onOverwrite()}
+      >
+        Overwrite
       </Button>
     );
     return conflict.currentHash === null ? (
       <ConflictBlock key={conflict.id} message="This file was deleted on disk.">
-        <Button type="button" variant="ghost" size="sm" onClick={onOverwrite}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-disabled={busy || undefined}
+          onClick={() => !busy && onOverwrite()}
+        >
           Recreate file
         </Button>
       </ConflictBlock>
     ) : (
       <ConflictBlock key={conflict.id} message="This file changed on disk since you opened it.">
-        {reload}
-        <Button type="button" variant="ghost" size="sm" onClick={onOverwrite}>
-          Overwrite
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-disabled={busy || undefined}
+          onClick={() => !busy && onReload()}
+        >
+          Reload
         </Button>
+        {overwrite}
       </ConflictBlock>
     );
   }
@@ -63,7 +83,7 @@ export function DiskNote({
     );
   }
   let note: ReactNode = null;
-  if (saving) note = null;
+  if (busy) note = null;
   else if (error) note = "Deleted on disk. Your edits are kept.";
   else if (data && data.view.kind !== "text") note = NOT_TEXT_ANY_MORE;
   else if (data?.view.kind === "text" && data.view.hash !== baseHash)

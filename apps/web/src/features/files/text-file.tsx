@@ -2,7 +2,7 @@ import type { EditorState } from "@codemirror/state";
 import type { OpenFile } from "@open-factory/shared";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useBlocker } from "@tanstack/react-router";
-import { type ReactNode, useId, useRef } from "react";
+import { type ReactNode, useEffect, useId, useRef } from "react";
 import { CodeSurface } from "@/components/code-editor/code-surface";
 import { CONFIG_PAGE_COPY } from "@/features/config/messages";
 import { PageFooter } from "@/features/config/page-footer";
@@ -59,12 +59,26 @@ export function TextFile({
     shouldBlockFn: () => d.dirty && !window.confirm(CONFIG_PAGE_COPY.leaveConfirm),
     enableBeforeUnload: () => d.dirty,
   });
+  // Undo's button unmounts with its own click: once the text is back, focus goes to the editor.
+  const undone = d.undone;
+  useEffect(() => {
+    if (undone > 0) document.getElementById(editorId)?.focus();
+  }, [undone, editorId]);
   const onDisk = query.data?.view.kind === "text" && !query.isError;
   if (!onDisk && !d.dirty && !d.hasUndo) return fallback;
   const focusEditor = () => document.getElementById(editorId)?.focus();
   const save = () => {
     focusEditor();
     return d.save();
+  };
+  // Reload, Overwrite and Recreate file unmount with their own click: focus goes to the editor first.
+  const reload = () => {
+    focusEditor();
+    return d.reload();
+  };
+  const overwrite = () => {
+    focusEditor();
+    return d.overwrite();
   };
   return (
     <div className="min-w-0 flex-1">
@@ -80,10 +94,10 @@ export function TextFile({
         query={query}
         baseHash={d.draft.baseHash}
         dirty={d.dirty}
-        saving={d.saving}
+        busy={d.busy}
         conflict={d.conflict}
-        onReload={() => void d.reload()}
-        onOverwrite={() => void d.overwrite()}
+        onReload={() => void reload()}
+        onOverwrite={() => void overwrite()}
       />
       <CodeSurface
         id={editorId}
@@ -103,8 +117,8 @@ export function TextFile({
         outcome={d.outcome}
         sticky={d.dirty || d.outcome.success != null || d.outcome.error != null}
         pending={d.saving}
-        canSave={d.dirty && !d.saving}
-        canDiscard={d.dirty && !d.saving}
+        canSave={d.dirty && !d.busy}
+        canDiscard={d.dirty && !d.busy}
         onSave={() => void save()}
         onDiscard={() => {
           d.discard();

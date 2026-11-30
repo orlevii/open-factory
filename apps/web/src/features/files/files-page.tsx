@@ -203,6 +203,17 @@ function FolderPane({ agentRef, path, drill }: { agentRef: string; path: string;
   return (
     <div className="min-w-0 flex-1">
       <PathStrip agentRef={agentRef} path={path} linkTarget={list.data?.linkTarget} drill={drill} />
+      {path !== "" && (
+        // The folder's name, as the file strip names a file: where focus lands when a folder opens in the drill layout.
+        <div className="flex min-h-10 items-center py-1">
+          <h2
+            tabIndex={-1}
+            className="min-w-0 break-words font-heading text-base leading-5 font-semibold tracking-[-0.01em]"
+          >
+            {nameOf(path)}
+          </h2>
+        </div>
+      )}
       {list.isPending ? (
         <PaneSkeleton />
       ) : list.isError ? (

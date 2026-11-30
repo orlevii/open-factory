@@ -707,13 +707,24 @@ test("Up returns focus to the row it came from", async () => {
   await waitFor(() => expect(row).toHaveFocus());
 });
 
-test("in the tree layout, opening an item from the listing does not move focus", async () => {
+test("in the drill layout, opening a folder focuses its name", async () => {
+  mockApi({ ...agentRoutes(), ...filesApi(drillTree, drillFiles) });
+  stubPageWidth(375);
+  renderApp(`/agents/${ref}/files`, alice);
+  await userEvent.click(await screen.findByRole("link", { name: "notes, folder" }));
+  const name = await screen.findByRole("heading", { level: 2, name: "notes" });
+  await waitFor(() => expect(name).toHaveFocus());
+});
+
+test("in the tree layout, opening an item from the listing keeps focus in the tree, on its open row", async () => {
   mockApi({ ...agentRoutes(), ...filesApi(drillTree, drillFiles) });
   stubPageWidth(1440);
   renderApp(`/agents/${ref}/files/notes`, alice);
   const link = (await screen.findAllByRole("link", { name: "a.md, file" }))[0] as HTMLElement;
   await userEvent.click(link);
   const name = await screen.findByRole("heading", { level: 2, name: "a.md" });
+  const row = await screen.findByRole("treeitem", { name: "a.md" });
+  await waitFor(() => expect(row).toHaveFocus());
   expect(name).not.toHaveFocus();
 });
 
@@ -1211,6 +1222,147 @@ test("Discard while the file is gone keeps the editor and its Undo", async () =>
   expect(screen.queryByText("Nothing at this path")).toBeNull();
   await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
   await waitFor(() => expect(editor).toHaveTextContent("!!hi"));
+});
+
+const conflictAt = (currentHash: string | null) => err("changed_on_disk", 409, { currentHash });
+const conflicted = async (currentHash: string | null = "h2") => {
+  const opened = await openTodo("hi", { [`PUT ${putUrl}`]: conflictAt(currentHash) });
+  await type(opened.editor, "!!");
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await screen.findByText(/changed on disk since you opened it|deleted on disk\./);
+  return opened;
+};
+const putsOf = (api: Api) => api.calls.filter((c) => c.method === "PUT");
+
+test("Discard after a conflict clears it, so Overwrite can't write the old text over the agent's", async () => {
+  const { api, editor } = await conflicted();
+  await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+  await waitFor(() => expect(editor).toHaveTextContent("hi"));
+  expect(screen.queryByText(/changed on disk since you opened it/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Overwrite" })).toBeNull();
+  expect(putsOf(api)).toHaveLength(1);
+});
+
+test("Discard after a deleted-on-disk conflict clears it, so Recreate file can't write the old text", async () => {
+  const { api, editor } = await conflicted(null);
+  await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+  await waitFor(() => expect(editor).toHaveTextContent("hi"));
+  expect(screen.queryByText(/deleted on disk\./)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Recreate file" })).toBeNull();
+  expect(putsOf(api)).toHaveLength(1);
+});
+
+test("Overwrite is unavailable once the edits are typed back to the saved text", async () => {
+  const { api, editor } = await conflicted();
+  await userEvent.click(editor);
+  await userEvent.keyboard("{Control>}a{/Control}hi");
+  const overwrite = screen.getByRole("button", { name: "Overwrite" });
+  expect(overwrite).toHaveAttribute("aria-disabled", "true");
+  await userEvent.click(overwrite);
+  expect(putsOf(api)).toHaveLength(1);
+});
+
+test("Reload and Overwrite are unavailable while a save is in flight, and Reload keeps the typed text", async () => {
+  const { api, editor } = await conflicted();
+  let land: (r: Response) => void = () => {};
+  api.on(
+    `PUT /api/agents/${ref}/files/file?path=notes%2Ftodo.md&baseHash=h2`,
+    () => new Promise<Response>((r) => (land = r)),
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Overwrite" }));
+  const reload = screen.getByRole("button", { name: "Reload" });
+  expect(reload).toHaveAttribute("aria-disabled", "true");
+  expect(screen.getByRole("button", { name: "Overwrite" })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+  const before = gets(api);
+  api.on(getUrl, todoAt("by agent", "h3"));
+  await userEvent.click(reload);
+  expect(gets(api)).toBe(before);
+  land(json({ hash: "h4", size: 5, modifiedAt: "2026-11-30T10:00:00.000Z" }));
+  expect(await screen.findByText("Saved")).toBeInTheDocument();
+  expect(editor).toHaveTextContent("!!hi");
+});
+
+test("Save is unavailable while a reload is in flight", async () => {
+  const { api, editor } = await openTodo("hi", putSaved);
+  await type(editor, "!!");
+  api.on(getUrl, todoAt("by agent", "h2"));
+  await comeBack();
+  const reload = await screen.findByRole("button", { name: "Reload" });
+  const disk = later<Response>();
+  api.on(getUrl, () => disk.promise);
+  await userEvent.click(reload);
+  const save = screen.getByRole("button", { name: "Save changes" });
+  expect(save).toHaveAttribute("aria-disabled", "true");
+  await userEvent.click(save);
+  expect(putsOf(api)).toHaveLength(0);
+  disk.settle(json(textFile("notes/todo.md", "by agent", "h2")));
+  await waitFor(() => expect(editor).toHaveTextContent("by agent"));
+  await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(editor).toHaveTextContent("!!hi"));
+});
+
+test("a focus check that was already running when your save landed does not report it as a change", async () => {
+  const { api, editor } = await openTodo("hi", putSaved);
+  await type(editor, "!!");
+  const disk = later<Response>();
+  api.on(getUrl, () => disk.promise);
+  await comeBack();
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  expect(await screen.findByText("Saved")).toBeInTheDocument();
+  // The check read the disk before the save; it answers now, with the old text.
+  await settleSoon(() => disk.settle(json(textFile("notes/todo.md", "hi", "h1"))));
+  expect(screen.queryByText(/Changed on disk/)).toBeNull();
+});
+
+test("Reload from the conflict block puts focus in the editor", async () => {
+  const { api, editor } = await conflicted();
+  api.on(getUrl, todoAt("by agent", "h2"));
+  await userEvent.click(screen.getByRole("button", { name: "Reload" }));
+  await waitFor(() => expect(editor).toHaveTextContent("by agent"));
+  expect(editor).toHaveFocus();
+});
+
+test("Reload from the Changed on disk note puts focus in the editor", async () => {
+  const { api, editor } = await openTodo("hi");
+  api.on(getUrl, todoAt("by agent", "h2"));
+  await comeBack();
+  await userEvent.click(await screen.findByRole("button", { name: "Reload" }));
+  await waitFor(() => expect(editor).toHaveTextContent("by agent"));
+  expect(editor).toHaveFocus();
+});
+
+test("Undo after a Reload puts focus in the editor", async () => {
+  const { api, editor } = await openTodo("hi");
+  await type(editor, "!!");
+  api.on(getUrl, todoAt("by agent", "h2"));
+  await comeBack();
+  await userEvent.click(await screen.findByRole("button", { name: "Reload" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(editor).toHaveTextContent("!!hi"));
+  expect(editor).toHaveFocus();
+});
+
+test("Overwrite puts focus in the editor", async () => {
+  const { api, editor } = await conflicted();
+  api.on(`PUT /api/agents/${ref}/files/file?path=notes%2Ftodo.md&baseHash=h2`, () =>
+    json({ hash: "h3", size: 4, modifiedAt: "2026-11-30T10:00:00.000Z" }),
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Overwrite" }));
+  expect(await screen.findByText("Saved")).toBeInTheDocument();
+  expect(editor).toHaveFocus();
+});
+
+test("Recreate file puts focus in the editor", async () => {
+  const { api, editor } = await conflicted(null);
+  api.on(`PUT /api/agents/${ref}/files/file?path=notes%2Ftodo.md&baseHash=none`, () =>
+    json({ hash: "h3", size: 4, modifiedAt: "2026-11-30T10:00:00.000Z" }),
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Recreate file" }));
+  expect(await screen.findByText("Saved")).toBeInTheDocument();
+  expect(editor).toHaveFocus();
 });
 
 const bUrl = `GET /api/agents/${ref}/files/file?path=notes%2Fb.txt`;

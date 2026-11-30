@@ -49,7 +49,7 @@ const rt = async (handle: string) => {
 };
 const procOf = (handle: string) => drv.starts.filter((p) => p.spec.agentId === ids[handle]).at(-1);
 /** Starts the agent with a human message and leaves its turn open (`open`) or finished. */
-async function start(handle: string, open: boolean) {
+async function start(handle: string, open: boolean, extra: ReturnType<typeof ev.toolCall>[] = []) {
   await h.app.inject({
     method: "POST",
     url: "/api/messages",
@@ -61,7 +61,7 @@ async function start(handle: string, open: boolean) {
       clientMessageId: crypto.randomUUID(),
     },
   });
-  procOf(handle)?.emit(ev.session(), ev.turn(), ev.usage(), ...(open ? [] : [ev.end()]));
+  procOf(handle)?.emit(ev.session(), ev.turn(), ev.usage(), ...extra, ...(open ? [] : [ev.end()]));
   await (await rt(handle)).settled();
 }
 const rawQueue = async (handle: string) =>
@@ -151,6 +151,28 @@ test("a direct report that is idle runs it now", async () => {
     note: "Runs now.",
   });
   expect(rawWrites("dev")).toEqual([{ kind: "raw", text: "/context" }]);
+});
+
+test("a command to a waiting report runs now", async () => {
+  await start("dev", false, [
+    ev.toolCall("toolu_bg", "Bash", { command: "sleep 600", run_in_background: true }),
+    ev.taskStarted("task_bg", { toolUseId: "toolu_bg", description: "sleep" }),
+  ]);
+  const r = await call("lead", "/context", "dev");
+  expect(r.json).toMatchObject({ status: "queued", note: "Runs now." });
+});
+
+test("a command to an agent working only on background tasks runs now", async () => {
+  await start("dev", false, [
+    ev.toolCall("toolu_sub", "Agent", { subagent_type: "Explore" }),
+    ev.taskStarted("task_sub", {
+      toolUseId: "toolu_sub",
+      taskType: "local_agent",
+      subagentType: "Explore",
+    }),
+  ]);
+  const r = await call("lead", "/context", "dev");
+  expect(r.json).toMatchObject({ status: "queued", note: "Runs now." });
 });
 
 test("an errored report holds it until it is restarted (restart_agent, or a human)", async () => {

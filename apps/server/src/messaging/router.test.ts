@@ -103,6 +103,33 @@ test("AC 1: send_message to a hibernated agent wakes it with agent_message; the 
   ).toBe("toolu_01ABC");
 });
 
+test("send_message to a waiting agent returns recipient_status waiting and recipient_background", async () => {
+  const tokA = await startIdle("ada");
+  const { cookie } = await signUp(h.app, { handle: "hbob" });
+  await h.app.inject({
+    method: "POST",
+    url: `/api/messages`,
+    headers: { cookie },
+    payload: { to: [h.seededRef("bob")], body: "hi" },
+  });
+  proc("bob")?.emit(
+    ev.session(),
+    ev.turn(),
+    ev.toolCall("toolu_bg", "Bash", { command: "sleep 600", run_in_background: true }),
+    ev.taskStarted("task_bg", { toolUseId: "toolu_bg", description: "sleep" }),
+    ev.usage(),
+    ev.end(),
+  );
+  await settle("bob");
+  const r = await callTool(url, tokA, "send_message", { to: ["@bob"], body: "ping" });
+  expect(JSON.parse(text(r)).results[0]).toMatchObject({
+    to: "@bob",
+    status: "queued",
+    recipient_status: "waiting",
+    recipient_background: "1 shell",
+  });
+});
+
 test("an agent id smuggled in the tool arguments is ignored: the caller is the token's agent", async () => {
   const tokA = await startIdle("ada");
   const lead = await agentRowOf(h.app, "lead");

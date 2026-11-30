@@ -1,6 +1,7 @@
 import type { HarnessDriver } from "@open-factory/harness";
 import {
   type AgentStatus,
+  backgroundCounts,
   type ConfigSnapshot,
   errorKindSchema,
   type QueueItem,
@@ -385,6 +386,21 @@ export class AgentRuntimes {
     const rt = this.loaded.get(agent.id);
     if (rt) return rt.statusFrame().status;
     return agent.status === "errored" ? "errored" : "hibernated";
+  }
+
+  /**
+   * The background counts (`"1 shell, 1 monitor"`) of a loaded runtime that is waiting, or working with no open turn and
+   * listed tasks. Counts only, never a command. Undefined otherwise, and when it is kept only by crons or ambient tasks.
+   */
+  backgroundOf(agent: Pick<AgentRecord, "id">): string | undefined {
+    const rt = this.loaded.get(agent.id);
+    if (!rt) return undefined;
+    const live = rt.live();
+    const { tasks } = live.background;
+    const shown =
+      live.status === "waiting" ||
+      (live.status === "working" && !live.turnOpen && tasks.length > 0);
+    return shown ? backgroundCounts(tasks) || undefined : undefined;
   }
 
   /**

@@ -112,7 +112,7 @@ export function sendCommandTool(d: {
             mention: await d.store.agentMention(target.id),
             errored: live.status === "errored",
             turnOpen: live.turnOpen,
-            idle: live.status === "idle",
+            runsNow: !live.turnOpen && ["idle", "waiting", "working"].includes(live.status),
           });
           try {
             if (cls.kind === "command" && cls.name === "compact")
@@ -157,7 +157,8 @@ function noteFor(i: {
   mention: string;
   errored: boolean;
   turnOpen: boolean;
-  idle: boolean;
+  /** Idle, waiting or working with no open turn: the command runs at once. */
+  runsNow: boolean;
 }): string {
   if (i.self)
     return i.name === "compact"
@@ -166,6 +167,6 @@ function noteFor(i: {
   if (i.errored)
     return `${i.mention} is errored; it runs after it is restarted (restart_agent, or a human).`;
   if (i.turnOpen) return `Runs when ${i.mention}'s current turn ends.`;
-  if (i.idle) return "Runs now.";
+  if (i.runsNow) return "Runs now.";
   return `Wakes ${i.mention} to run it.`;
 }

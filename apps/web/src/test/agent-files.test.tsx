@@ -217,6 +217,23 @@ test.each([
   expect(api.calls.map((c) => c.url)).not.toContain(`/api/agents/${ref}/files/file?path=a.txt`);
 });
 
+test("opening a file whose older answer is cached shows the disk as it is now", async () => {
+  mockApi({
+    ...agentRoutes(),
+    ...filesApi(
+      { "": listing("", [entry("a.txt", "file")]) },
+      { "a.txt": textFile("a.txt", "new", "h2") },
+    ),
+  });
+  stubPageWidth(700);
+  const { queryClient } = renderApp(`/agents/${ref}/files`, alice);
+  const link = await screen.findByRole("link", { name: "a.txt, file" });
+  queryClient.setQueryData(openFileQuery(ref, "a.txt").queryKey, textFile("a.txt", "old", "h1"));
+  await userEvent.click(link);
+  const editor = await screen.findByRole("textbox", { name: "a.txt" });
+  expect(editor).toHaveTextContent("new");
+});
+
 test("a capped folder says it's partial and gives the total", async () => {
   const many = Array.from({ length: 1000 }, (_, i) => entry(`f${i}`, "file"));
   mockApi({ ...agentRoutes(), ...filesApi({ "": listing("", many, 31204) }, {}) });

@@ -134,6 +134,7 @@ export type ActionKind =
   | "agent-details"
   | "configure"
   | "save-as-profile"
+  | "files"
   | "switch-view"
   | "theme-system"
   | "theme-light"
@@ -148,8 +149,8 @@ export interface ActionItem {
   to?: string;
   /** The sheet an `open-sheet` action opens. */
   sheet?: SheetSpec["kind"];
-  /** Only offered on this agent page: `agent` is the Chat or the Session, `chat` and `session` that one, `agent-page` also the Configure page. */
-  on?: "agent" | "chat" | "session" | "agent-page";
+  /** Only offered on this agent page: `agent` is the Chat or the Session, `chat` and `session` that one, `agent-page` also the Configure page, `not-files` every agent page but the Files page. */
+  on?: "agent" | "chat" | "session" | "agent-page" | "not-files";
 }
 
 /** §10.2 "Actions". There is deliberately no "Mark all read" (Q28). */
@@ -162,6 +163,7 @@ export const ACTIONS: readonly ActionItem[] = [
   { id: "configure", label: "Configure", kind: "configure", on: "agent" },
   // Shown as "Save @dev as profile"; on the Chat, the Session and the Configure page, never for a terminated agent.
   { id: "save-as-profile", label: "Save as profile", kind: "save-as-profile", on: "agent-page" },
+  { id: "files", label: "Files", kind: "files", on: "not-files" },
   { id: "open-session", label: "Open session", kind: "switch-view", on: "chat" },
   { id: "open-chat", label: "Open chat", kind: "switch-view", on: "session" },
   { id: "theme-system", label: "Theme: System", kind: "theme-system" },

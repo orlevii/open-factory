@@ -262,6 +262,27 @@ test.each(["chat", "session"] as const)(
   },
 );
 
+async function openOnPage(path: string) {
+  renderApp(path, alice);
+  await waitFor(() => expect(document.body.textContent).not.toBe(""));
+  fireEvent.keyDown(document.body, { key: "k", ctrlKey: true });
+  const dialog = await screen.findByRole("dialog", { name: "Search" });
+  return within(dialog).getByRole("group", { name: "Actions" });
+}
+
+test.each(["chat", "session", "config", "usage"] as const)(
+  "Files is offered on the %s page",
+  async (view) => {
+    const actions = await openOnPage(`/agents/${refFor("dev")}/${view}`);
+    expect(within(actions).getByRole("option", { name: "Files" })).toBeInTheDocument();
+  },
+);
+
+test("Files isn't offered on the Files page", async () => {
+  const actions = await openOnPage(`/agents/${refFor("dev")}/files/`);
+  expect(within(actions).queryByRole("option", { name: "Files" })).toBeNull();
+});
+
 test("off an agent page the palette has no Save as profile action", async () => {
   const { dialog } = await openFromInput();
   const actions = within(dialog).getByRole("group", { name: "Actions" });

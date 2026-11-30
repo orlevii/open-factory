@@ -145,22 +145,22 @@ export async function reconcile(d: ReconcileDeps): Promise<void> {
     const j = a.runtimeJournal;
     const tasks = j?.tasks ?? [];
     const cut = dangling.has(a.id) || Boolean(j?.turnWasOpen);
-    const monitors = Boolean(j?.monitors);
+    const ambient = Boolean(j?.ambient);
     if (cut)
       await d.store.createNotice({
         toAgentId: a.id,
         notice: "turn_cut_off",
-        body: notices.turnCutOff({ monitors }),
+        body: notices.turnCutOff({ ambient }),
       });
     if (a.status === "errored" || cutShort.has(a.id)) continue;
-    if (cut ? !tasks.length : !tasks.length && !monitors) continue;
+    if (cut ? !tasks.length : !tasks.length && !ambient) continue;
     await d.store.createNotice({
       toAgentId: a.id,
       notice: "factory_restarted",
       body: notices.factoryRestarted({
         tasks: tasks.map((t) => t.description || t.taskId),
         cutOff: cut,
-        monitors,
+        ambient,
       }),
     });
   }

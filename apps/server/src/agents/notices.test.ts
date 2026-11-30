@@ -95,19 +95,22 @@ test("reportConfigChanged names the actor and the report, then one sorted line e
   expect(parseConfigNotice(body)).toEqual(["added skill tdd", "model: sonnet → haiku"]);
 });
 
-test("turn_cut_off is fixed text; the monitors line is fixed too and joins only when tasks or monitors were live", () => {
+test("turn_cut_off is fixed text; the tasks-stopped line is fixed too and joins only when ambient tasks were live", () => {
   expect(TURN_CUT_OFF).toBe(
     "You were restarted mid-turn; your last turn was cut off. Before repeating any action, check whether it already took effect, then continue.",
   );
   expect(TASKS_STOPPED).toBe(
-    "Your background tasks and monitors stopped with the restart; start again any you still need.",
+    "Your background tasks stopped with the restart; start again any you still need.",
   );
-  expect(notices.turnCutOff({ monitors: false })).toBe(TURN_CUT_OFF);
-  expect(notices.turnCutOff({ monitors: true })).toBe(`${TURN_CUT_OFF} ${TASKS_STOPPED}`);
+  expect(notices.turnCutOff({ ambient: false })).toBe(TURN_CUT_OFF);
+  expect(notices.turnCutOff({ ambient: true })).toBe(`${TURN_CUT_OFF} ${TASKS_STOPPED}`);
+  expect(notices.turnCutOff({ ambient: true })).toContain(
+    "Your background tasks stopped with the restart; start again any you still need.",
+  );
 });
 
-test("the restart notices carry the monitors line, and drop their cut-off part when turn_cut_off says it", () => {
-  expect(notices.factoryRestarted({ tasks: [], monitors: true })).toBe(
+test("the restart notices carry the tasks-stopped line, and drop their cut-off part when turn_cut_off says it", () => {
+  expect(notices.factoryRestarted({ tasks: [], ambient: true })).toBe(
     `The factory restarted while you were working. ${TASKS_STOPPED} Check the state of that work and continue where you left off.`,
   );
   expect(notices.factoryRestarted({ tasks: ["x"], cutOff: true })).toBe(
@@ -119,23 +122,23 @@ test("the restart notices carry the monitors line, and drop their cut-off part w
     "Your previous process stopped unexpectedly (exit code 1). These background tasks were stopped: `x`.",
   );
   expect(
-    notices.crash({ exit: { code: 1, signal: null }, tasks: [], crons: [], monitors: true }),
+    notices.crash({ exit: { code: 1, signal: null }, tasks: [], crons: [], ambient: true }),
   ).toBe(
     `Your previous process stopped unexpectedly (exit code 1). ${TASKS_STOPPED} Check the state of that work and continue where you left off.`,
   );
-  expect(notices.restart({ by: "@or", tasks: [], crons: [], monitors: true })).toBe(
+  expect(notices.restart({ by: "@or", tasks: [], crons: [], ambient: true })).toBe(
     `Restarted by @or after an error. ${TASKS_STOPPED}`,
   );
   expect(
     notices.restartApplied({ by: "@lead", changes: ["model"], tasks: [], crons: [], cutOff: true }),
   ).toBe("Restarted by @lead to apply: model.");
   expect(
-    notices.restartApplied({ by: "@lead", changes: null, tasks: [], crons: [], monitors: true }),
+    notices.restartApplied({ by: "@lead", changes: null, tasks: [], crons: [], ambient: true }),
   ).toBe(`Restarted by @lead. ${TASKS_STOPPED} Continue where you left off.`);
-  expect(notices.restartCrons({ crons: [], monitors: true })).toBe(
+  expect(notices.restartCrons({ crons: [], ambient: true })).toBe(
     `Your session was restarted to apply configuration changes. ${TASKS_STOPPED}`,
   );
-  expect(notices.configContinue({ crons: [], monitors: true })).toBe(
+  expect(notices.configContinue({ crons: [], ambient: true })).toBe(
     `Restarted to apply your config changes. Continue where you left off. ${TASKS_STOPPED}`,
   );
 });

@@ -255,7 +255,7 @@ export class BackgroundTasks {
     return false;
   }
 
-  /** A live ambient task (a monitor) exists. */
+  /** A live ambient task exists. */
   ambientLive(): boolean {
     for (const t of this.tasks.values()) if (t.ambient) return true;
     return false;

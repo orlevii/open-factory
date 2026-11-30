@@ -22,11 +22,11 @@ export const TURN_CUT_OFF =
   "You were restarted mid-turn; your last turn was cut off. Before repeating any action, check whether it already took effect, then continue.";
 
 /**
- * Task 15b: one fixed line in the restart's notice when a monitor (an ambient task, never named in a notice) died with
+ * Task 15b: one fixed line in the restart's notice when an ambient task (never named in a notice) died with
  * the process, so the agent never believes a watch still runs. Non-ambient tasks are named by `tasksSentence`.
  */
 export const TASKS_STOPPED =
-  "Your background tasks and monitors stopped with the restart; start again any you still need.";
+  "Your background tasks stopped with the restart; start again any you still need.";
 
 /** I2 §7.3: the fixed first line of the `config_changed` notice; every following line is one change, as "- …". */
 export const CONFIG_NOTICE_HEADER = "Your configuration changed:";
@@ -57,13 +57,13 @@ const tasksSentence = (tasks: string[]) =>
 const cronsSentence = (crons: string[]) =>
   crons.length ? [`These crons were stopped: ${crons.join(", ")}.`] : [];
 
-const monitorsSentence = (monitors: boolean | undefined) => (monitors ? [TASKS_STOPPED] : []);
+const ambientSentence = (ambient: boolean | undefined) => (ambient ? [TASKS_STOPPED] : []);
 /** A restart notice's cut-off part: dropped when `turn_cut_off` says it (one nudge, not two). */
-const checkSentence = (cutOff: boolean | undefined, monitors: boolean | undefined) =>
+const checkSentence = (cutOff: boolean | undefined, ambient: boolean | undefined) =>
   cutOff
     ? []
     : [
-        ...monitorsSentence(monitors),
+        ...ambientSentence(ambient),
         "Check the state of that work and continue where you left off.",
       ];
 
@@ -73,15 +73,15 @@ const hhmm = (d: Date) =>
 /** The `by` of a notice is the requester's mention (`<@ref>`) or `@factory` / `@scheduler`, written as the caller holds it. */
 export const notices = {
   /**
-   * `cutOff`: a turn was cut short, so `turn_cut_off` carries the nudge (and the monitors line); this notice then only
-   * says the exit cause and names what was stopped. `monitors`: a monitor (ambient task) was live.
+   * `cutOff`: a turn was cut short, so `turn_cut_off` carries the nudge (and the tasks-stopped line); this notice then only
+   * says the exit cause and names what was stopped. `ambient`: an ambient task was live.
    */
   crash(i: {
     exit: { code: number | null; signal: string | null };
     tasks: string[];
     crons: string[];
     cutOff?: boolean;
-    monitors?: boolean;
+    ambient?: boolean;
   }): string {
     const how = i.exit.signal
       ? ` (signal ${i.exit.signal})`
@@ -92,32 +92,32 @@ export const notices = {
       `Your previous process stopped unexpectedly${how}.`,
       ...tasksSentence(i.tasks),
       ...cronsSentence(i.crons),
-      ...checkSentence(i.cutOff, i.monitors),
+      ...checkSentence(i.cutOff, i.ambient),
     ].join(" ");
   },
-  /** `cutOff` and `monitors` as for `crash`. */
-  factoryRestarted(i: { tasks: string[]; cutOff?: boolean; monitors?: boolean }): string {
+  /** `cutOff` and `ambient` as for `crash`. */
+  factoryRestarted(i: { tasks: string[]; cutOff?: boolean; ambient?: boolean }): string {
     return [
       "The factory restarted while you were working.",
       ...tasksSentence(i.tasks),
-      ...checkSentence(i.cutOff, i.monitors),
+      ...checkSentence(i.cutOff, i.ambient),
     ].join(" ");
   },
-  restart(i: { by: string; tasks: string[]; crons: string[]; monitors?: boolean }): string {
+  restart(i: { by: string; tasks: string[]; crons: string[]; ambient?: boolean }): string {
     return [
       `Restarted by ${i.by} after an error.`,
       ...tasksSentence(i.tasks),
       ...cronsSentence(i.crons),
-      ...monitorsSentence(i.monitors),
+      ...ambientSentence(i.ambient),
     ].join(" ");
   },
-  /** Task 15b: the nudge after a stop that cut a turn short, with the monitors line when a monitor died. */
-  turnCutOff(i: { monitors: boolean }): string {
-    return [TURN_CUT_OFF, ...monitorsSentence(i.monitors)].join(" ");
+  /** Task 15b: the nudge after a stop that cut a turn short, with the tasks-stopped line when an ambient task died. */
+  turnCutOff(i: { ambient: boolean }): string {
+    return [TURN_CUT_OFF, ...ambientSentence(i.ambient)].join(" ");
   },
   /**
    * I7 §9.2.1: the waking notice of a restart that applies config; `changes` empty or null names none. `cutOff`: the
-   * restart cut a turn short, so `turn_cut_off` asks to continue (and carries the monitors line).
+   * restart cut a turn short, so `turn_cut_off` asks to continue (and carries the tasks-stopped line).
    */
   restartApplied(i: {
     by: string;
@@ -125,7 +125,7 @@ export const notices = {
     tasks: string[];
     crons: string[];
     cutOff?: boolean;
-    monitors?: boolean;
+    ambient?: boolean;
   }): string {
     return [
       i.changes?.length
@@ -133,27 +133,27 @@ export const notices = {
         : `Restarted by ${i.by}.`,
       ...tasksSentence(i.tasks),
       ...cronsSentence(i.crons),
-      ...(i.cutOff ? [] : [...monitorsSentence(i.monitors), "Continue where you left off."]),
+      ...(i.cutOff ? [] : [...ambientSentence(i.ambient), "Continue where you left off."]),
     ].join(" ");
   },
-  /** An apply-restart that stopped crons or a monitor (neither holds it). */
-  restartCrons(i: { crons: string[]; monitors?: boolean }): string {
+  /** An apply-restart that stopped crons or an ambient task (neither holds it). */
+  restartCrons(i: { crons: string[]; ambient?: boolean }): string {
     return [
       "Your session was restarted to apply configuration changes.",
       ...(i.crons.length
         ? [...cronsSentence(i.crons), "Recreate them if you still need them."]
         : []),
-      ...monitorsSentence(i.monitors),
+      ...ambientSentence(i.ambient),
     ].join(" ");
   },
   /** I7 §9.5: the waking notice of a self-edit restart; `crons` empty when the crons_stopped notice already lists them. */
-  configContinue(i: { crons: string[]; monitors?: boolean }): string {
+  configContinue(i: { crons: string[]; ambient?: boolean }): string {
     return [
       "Restarted to apply your config changes. Continue where you left off.",
       ...(i.crons.length
         ? [`These crons were stopped: ${i.crons.join("; ")}; recreate them if you still need them.`]
         : []),
-      ...monitorsSentence(i.monitors),
+      ...ambientSentence(i.ambient),
     ].join(" ");
   },
   /** S9 §10.3: a human stopped the agent's in-session crons; a passive notice (never wakes the agent by itself). `by` is a mention. */

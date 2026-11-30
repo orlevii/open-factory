@@ -22,7 +22,6 @@ import { AgentConfigStore } from "./agents/config-store.ts";
 import { EventBus } from "./agents/event-bus.ts";
 import { EventStore } from "./agents/event-store.ts";
 import { PolicyInputs } from "./agents/policy-inputs.ts";
-import { runDefaultsFrom, runDefaultsOf } from "./agents/run-settings.ts";
 import { AgentRuntimes } from "./agents/runtimes.ts";
 import { createPrepareStart } from "./agents/start.ts";
 import { type Auth, createAuth } from "./auth/auth.ts";
@@ -302,7 +301,8 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     configs: configStore,
     library,
     kits,
-    runDefaults: runDefaultsFrom(settings, config.defaultImage),
+    serverImage: config.defaultImage,
+    warmWindowMinutes: () => settings.get().warmWindowMinutes,
   });
   const prepareStart = createPrepareStart({
     db: deps.db,
@@ -377,7 +377,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     kits,
     resolver,
     profiles,
-    runDefaults: (s) => runDefaultsOf(s, config.defaultImage),
   });
   // S9: schedules (a `next_run_at` column and one in-process timer), started after boot reconciliation, stopped first.
   const clock = deps.clock ?? (() => new Date());
@@ -428,7 +427,11 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     router,
     bus,
     localRuntimeAllowed: () => config.allowLocalRuntime,
-    runDefaults: runDefaultsFrom(settings, config.defaultImage),
+    // Task 7 removes this dep (agent-service still reads it until then).
+    runDefaults: () => ({
+      image: config.defaultImage,
+      warmWindowMinutes: settings.get().warmWindowMinutes,
+    }),
     defaultRuntime: () => settings.get().defaultRuntime,
     policy,
     scheduling: schedules,

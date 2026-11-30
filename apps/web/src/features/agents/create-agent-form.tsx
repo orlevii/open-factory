@@ -50,11 +50,8 @@ import { AddSecretForm } from "@/features/settings/forms/add-secret-form";
 import { withItem, withSecret } from "@/features/sheets/add-to-list";
 import { InlineAddTrigger } from "@/features/sheets/inline-add";
 import { MoreOptions } from "@/features/sheets/more-options";
-import { NO_CREDENTIAL_HELP } from "@/lib/form-messages.ts";
 
 const KIND_LABEL = { oauth_token: "OAuth token", api_key: "API key" } as const;
-/** The Credential select's item for "no credential sent": never a credential name (names have no colon). */
-const FACTORY_DEFAULT = ":factory-default";
 const RUNTIMES = [
   { value: "docker", label: "Docker" },
   { value: "local", label: "Local" },
@@ -307,37 +304,20 @@ function Credential() {
         {form}
       </div>
     );
-  // §13.1: none picked, no factory default, several to choose from. The long form is the help; once Create flags the
-  // field, the short error takes the note line and the long form stays beneath it.
-  const longHelp = !s.credentialUsable;
-  const longBelow = Boolean(s.errors.credential && longHelp);
   return (
     <FieldShell
       name="credential"
       label="Credential"
       error={s.errors.credential}
-      help={s.notes.credential ?? added ?? (longHelp ? NO_CREDENTIAL_HELP : undefined)}
+      help={s.notes.credential ?? added}
       action={trigger}
-      describedBy={longBelow ? "field-credential-more" : undefined}
-      below={
-        <>
-          {longBelow ? (
-            <p
-              id="field-credential-more"
-              className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground"
-            >
-              {NO_CREDENTIAL_HELP}
-            </p>
-          ) : null}
-          {form}
-        </>
-      }
+      below={form}
     >
       {(a) => (
         <Select
-          value={s.d.credential || (s.defaultCredential ? FACTORY_DEFAULT : "")}
+          value={s.d.credential ?? ""}
           onValueChange={(v) => {
-            s.set.credential(v === FACTORY_DEFAULT ? "" : v);
+            s.set.credential(v);
             setAdded(undefined);
           }}
         >
@@ -350,11 +330,6 @@ function Credential() {
             <SelectValue placeholder="Choose a credential" />
           </SelectTrigger>
           <SelectContent>
-            {s.defaultCredential ? (
-              <SelectItem value={FACTORY_DEFAULT}>
-                {`Factory default (${s.defaultCredential})`}
-              </SelectItem>
-            ) : null}
             {s.credentials?.map((c) => (
               <SelectItem key={c.name} value={c.name}>
                 {`${c.name}: ${KIND_LABEL[c.kind]}`}
@@ -460,7 +435,7 @@ function More() {
               id={a.id}
               invalid={a.invalid}
               name="runtime"
-              value={s.d.runtime ?? s.defaultRuntime}
+              value={s.d.runtime ?? "docker"}
               describedBy={a.describedBy}
               options={RUNTIMES}
               onChange={(v) => s.set.runtime(v === "local" ? "local" : "docker")}

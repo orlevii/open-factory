@@ -18,6 +18,8 @@ export interface ApiFetchOptions<T> {
   token?: string;
   method?: string;
   body?: unknown;
+  /** Sent raw as `text/plain; charset=utf-8`. Exclusive with `body`. */
+  text?: string;
   schema: z.ZodType<T>;
   fetchImpl?: typeof fetch;
   /** Aborts the request (React Query passes one so a query nobody watches any more is cancelled). */
@@ -25,13 +27,22 @@ export interface ApiFetchOptions<T> {
 }
 
 export async function apiFetch<T>(path: string, opts: ApiFetchOptions<T>): Promise<T> {
+  if (opts.body !== undefined && opts.text !== undefined) {
+    throw new Error("apiFetch takes body or text, not both");
+  }
   const headers = new Headers();
   if (opts.token) headers.set("authorization", `Bearer ${opts.token}`);
   if (opts.body !== undefined) headers.set("content-type", "application/json");
+  if (opts.text !== undefined) headers.set("content-type", "text/plain; charset=utf-8");
   const res = await (opts.fetchImpl ?? fetch)(`${opts.baseUrl ?? ""}${path}`, {
     method: opts.method ?? "GET",
     headers,
-    body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+    body:
+      opts.text !== undefined
+        ? opts.text
+        : opts.body === undefined
+          ? undefined
+          : JSON.stringify(opts.body),
     credentials: "include",
     ...(opts.signal ? { signal: opts.signal } : {}),
   });

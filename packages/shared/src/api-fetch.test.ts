@@ -56,3 +56,17 @@ test("ApiError keeps the whole error object as body", async () => {
   const err = await apiFetch("/api/x", { schema: z.any(), fetchImpl }).catch((e) => e);
   expect(err.body).toMatchObject({ code: "changed_on_disk", currentHash: "abc" });
 });
+
+test("text sends the raw string as text/plain", async () => {
+  const fetchImpl = vi.fn<typeof fetch>(async () => json(200, { ok: true }));
+  await apiFetch("/api/x", {
+    method: "PUT",
+    text: "a\nb",
+    schema: z.object({ ok: z.boolean() }),
+    fetchImpl,
+  });
+  const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+  expect(init.body).toBe("a\nb");
+  const headers = new Headers(init.headers);
+  expect(headers.get("content-type")).toBe("text/plain; charset=utf-8");
+});

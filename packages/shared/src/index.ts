@@ -17,6 +17,7 @@ export * from "./config-merge.ts";
 export * from "./cron.ts";
 export * from "./env-names.ts";
 export * from "./events.ts";
+export * from "./files.ts";
 export * from "./handle.ts";
 export * from "./host.ts";
 export * from "./inbox.ts";

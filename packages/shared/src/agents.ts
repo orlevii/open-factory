@@ -96,7 +96,7 @@ export const agentSummarySchema = z.object({
   color: avatarColorSchema.nullable().default(null),
   /** §5.1: the org manager flag; only persistent agents can hold it. */
   manageOrg: z.boolean(),
-  /** The credential its next start would use (its own, else the factory default); null when none resolves. */
+  /** The credential its next start would use (its own, else its spawner's); null when none resolves. */
   credential: z.string().nullable(),
   /** The projects in its agent.yaml (a spawned agent's are its spawner's). */
   projects: z.array(z.string()),
@@ -265,8 +265,8 @@ export const terminateAgentToolSchema = z.strictObject({ target: z.string().min(
 /**
  * Create copies the profile into the agent's `config/` (spec §8.1). Profile stays required until fast create (PR 5).
  * `displayName` unset: the handle (spec §5.2: a profile's display name labels the profile, not its agents).
- * `description` unset or empty: the profile's. `credential` unset: the factory default, else the only credential.
- * `runtime` unset: the profile's, else the factory default; fixed from then on.
+ * `description` unset or empty: the profile's. `credential` unset: the agent's own, else its spawner's.
+ * `runtime` unset: the profile's, else docker; fixed from then on.
  */
 export const createAgentBodySchema = z.object({
   profile: nameSchema.optional(),

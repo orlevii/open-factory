@@ -6,7 +6,7 @@ import {
 } from "@open-factory/shared";
 import { Link } from "@tanstack/react-router";
 import { Pin, PinOff } from "lucide-react";
-import { useState } from "react";
+import { type Ref, useState } from "react";
 import { InlineOutcome } from "@/components/inline-outcome";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -25,7 +25,20 @@ export type LiveFact = {
   counts?: string;
   /** `tasks` only: "since 14:02", the oldest task's start. */
   since?: string;
+  /** `tasks` only: the button's accessible name, which leaves the since out. */
+  name?: string;
 };
+
+/** "Waiting on 2 shells" / "2 shells in background": the head of the tasks line and of the badge's name. */
+export const backgroundHead = (status: AgentSummary["status"], counts: string) =>
+  status === "waiting" ? `Waiting on ${counts}` : `${counts} in background`;
+
+/** The accessible name of both background triggers (the header line and the status badge). */
+export function backgroundTriggerName(agent: AgentSummary): string {
+  const tasks = agent.background.tasks;
+  if (tasks.length === 0) return "Background tasks: show details";
+  return `${backgroundHead(agent.status, backgroundCounts(tasks))}: show details`;
+}
 
 function firstLine(text: string): string {
   return (
@@ -86,8 +99,14 @@ export function liveFact(agent: AgentSummary, ctx: { now: Date }): LiveFact | nu
     // Mid-line the day word is lower case: "since yesterday 23:10".
     const when = formatInboxTime(new Date(oldest), ctx.now).replace(/^Yesterday /, "yesterday ");
     const since = `since ${when}`;
-    const head = waiting ? `Waiting on ${counts}` : `${counts} in background`;
-    return { kind: "tasks", text: `${head} · ${since}`, counts, since };
+    const head = backgroundHead(agent.status, counts);
+    return {
+      kind: "tasks",
+      text: `${head} · ${since}`,
+      counts,
+      since,
+      name: `${head}: show details`,
+    };
   }
   const crons = agent.background.crons;
   if (crons > 0)
@@ -97,8 +116,40 @@ export function liveFact(agent: AgentSummary, ctx: { now: Date }): LiveFact | nu
 
 /** The fact as a truncating line (hidden below 640px; Agent details' Now carries it there). With
  *  no fact it is an empty, hidden region that takes no room. */
-export function LiveLine({ fact, sessionOf }: { fact: LiveFact | null; sessionOf?: string }) {
+export function LiveLine({
+  fact,
+  sessionOf,
+  trigger,
+}: {
+  fact: LiveFact | null;
+  sessionOf?: string;
+  /** The tasks fact is a button that opens the background tasks popover: its state and handler. */
+  trigger?: { open: boolean; onToggle(): void; ref?: Ref<HTMLButtonElement> };
+}) {
   if (!fact) return <span role="status" className="hidden" />;
+  if (fact.kind === "tasks" && trigger)
+    return (
+      <span className="@container hidden min-w-[8rem] grow basis-0 sm:block">
+        <button
+          ref={trigger.ref}
+          type="button"
+          data-background-trigger
+          aria-haspopup="dialog"
+          aria-expanded={trigger.open}
+          aria-label={fact.name}
+          title={fact.text}
+          onClick={trigger.onToggle}
+          className="flex max-w-full items-baseline rounded-sm text-[0.8125rem] text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <span className="truncate">{fact.counts}</span>
+          <span data-since className="shrink-0 whitespace-pre @max-[20rem]:hidden">
+            {` · ${fact.since}`}
+          </span>
+        </button>
+        {/* Beside the button, never around it. Count changes don't announce (spec §5.4). */}
+        <span role="status" className="sr-only" />
+      </span>
+    );
   return (
     <>
       <span

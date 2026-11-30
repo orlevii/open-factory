@@ -112,3 +112,16 @@ test("allEnded when every row has ended", () => {
   rerender({ bg: bg(), open: true });
   expect(result.current.allEnded).toBe(true);
 });
+
+test("a task that comes back drops its stale ended entry: leaving again is Finished, not Failed", () => {
+  const { result, rerender } = mount({ bg: bg(task("t1")), open: true });
+  sendEnded([{ taskId: "t1", outcome: "failed", at: at(4000) }]);
+  vi.setSystemTime(T0 + 5000);
+  rerender({ bg: bg(), open: true });
+  expect(result.current.rows[0]?.ended?.outcome).toBe("failed");
+  rerender({ bg: bg(task("t1")), open: true });
+  expect(result.current.rows[0]?.ended).toBeUndefined();
+  vi.setSystemTime(T0 + 9000);
+  rerender({ bg: bg(), open: true });
+  expect(result.current.rows[0]?.ended).toEqual({ outcome: "completed", at: at(9000) });
+});

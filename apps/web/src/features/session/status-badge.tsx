@@ -1,4 +1,5 @@
 import type { AgentStatus } from "@open-factory/shared";
+import type { ReactNode, Ref } from "react";
 import { StatusMark } from "../../components/agent-avatar";
 import { formatResetTime } from "./format";
 
@@ -89,5 +90,37 @@ export function StatusBadge({
       </span>
       {labelClassName ? <span className={labelClassName}>{label}</span> : label}
     </span>
+  );
+}
+
+/** The badge as the background tasks trigger (spec §5.2): a button around the badge (`children`, which
+ *  may hold both sizes), with a focus ring, a hover fill and the 40px touch hit area. Shown only while
+ *  there are tasks or its popover is open; otherwise the header renders the plain, non-interactive badge. */
+export function StatusBadgeTrigger({
+  name,
+  open,
+  onToggle,
+  ref,
+  children,
+}: {
+  name: string;
+  open: boolean;
+  onToggle(): void;
+  ref?: Ref<HTMLButtonElement>;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      ref={ref}
+      type="button"
+      data-background-trigger
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      aria-label={name}
+      onClick={onToggle}
+      className="hit-40 relative -mx-1 shrink-0 rounded-md px-1 outline-none hover:bg-muted aria-expanded:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {children}
+    </button>
   );
 }

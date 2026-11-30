@@ -1,6 +1,10 @@
 import { type AgentSummary, backgroundNoun } from "@open-factory/shared";
+import type { RefObject } from "react";
+import { Drawer, DrawerContent } from "@/components/ui/drawer";
+import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { BackgroundTaskRow } from "./background-task-row";
-import type { BackgroundRow } from "./use-background-rows";
+import { type BackgroundRow, useBackgroundRows } from "./use-background-rows";
 
 /** The title's id: the popover container's `aria-labelledby` points here. */
 export const backgroundTitleId = (agentRef: string) => `background-tasks-title-${agentRef}`;
@@ -58,5 +62,71 @@ export function BackgroundTasksPanel({
         {allEnded ? "Nothing in flight now" : ""}
       </p>
     </div>
+  );
+}
+
+/** Where focus goes when the container closes: whatever opened it, else the header's details toggle
+ *  (the opener is gone, or the agent was terminated and its trigger left). */
+function returnFocus(e: Event, opener: RefObject<HTMLElement | null>, fallbackId: string) {
+  e.preventDefault();
+  const el = opener.current?.isConnected ? opener.current : document.getElementById(fallbackId);
+  el?.focus();
+}
+
+/**
+ * The container (spec §5.2): a Popover from md up, a bottom Drawer below. There's one controlled
+ * `open`, and two triggers in the header (the line and the badge) that set it; `opener` is whichever
+ * of them is the anchor now. A press on a trigger while open is the trigger's own toggle, not an
+ * outside dismiss.
+ */
+export function BackgroundTasks({
+  agent,
+  open,
+  onOpenChange,
+  opener,
+  fallbackFocusId,
+}: {
+  agent: AgentSummary;
+  open: boolean;
+  onOpenChange(open: boolean): void;
+  opener: RefObject<HTMLElement | null>;
+  fallbackFocusId: string;
+}) {
+  const mobile = useIsMobile();
+  const { rows, allEnded } = useBackgroundRows(agent.background, agent.ref, open);
+  const panel = <BackgroundTasksPanel agent={agent} rows={rows} allEnded={allEnded} />;
+  const labelledBy = backgroundTitleId(agent.ref);
+  if (mobile)
+    return (
+      <Drawer open={open} onOpenChange={onOpenChange}>
+        <DrawerContent
+          role="dialog"
+          aria-labelledby={labelledBy}
+          aria-describedby={undefined}
+          onCloseAutoFocus={(e) => returnFocus(e, opener, fallbackFocusId)}
+          className="px-3"
+        >
+          {panel}
+        </DrawerContent>
+      </Drawer>
+    );
+  return (
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <PopoverAnchor virtualRef={opener as RefObject<HTMLElement>} />
+      <PopoverContent
+        align="start"
+        role="dialog"
+        aria-labelledby={labelledBy}
+        collisionPadding={8}
+        onInteractOutside={(e) => {
+          if ((e.target as Element | null)?.closest?.("[data-background-trigger]"))
+            e.preventDefault();
+        }}
+        onCloseAutoFocus={(e) => returnFocus(e, opener, fallbackFocusId)}
+        className="w-80 gap-0 p-2"
+      >
+        {panel}
+      </PopoverContent>
+    </Popover>
   );
 }

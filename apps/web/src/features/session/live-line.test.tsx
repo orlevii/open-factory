@@ -234,6 +234,46 @@ describe("LiveLine", () => {
   });
 });
 
+describe("LiveLine tasks fact", () => {
+  const fact = {
+    kind: "tasks" as const,
+    text: "Waiting on 2 shells, 1 monitor · since 14:02",
+    counts: "2 shells, 1 monitor",
+    since: "since 14:02",
+    name: "Waiting on 2 shells, 1 monitor: show details",
+  };
+  test("a button named for the counts, with since in its own span outside the name", () => {
+    render(<LiveLine fact={fact} trigger={{ open: false, onToggle: () => {} }} />);
+    const button = screen.getByRole("button", {
+      name: "Waiting on 2 shells, 1 monitor: show details",
+    });
+    expect(button).toHaveAttribute("aria-haspopup", "dialog");
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    const since = button.querySelector("[data-since]");
+    expect(since).toHaveTextContent("· since 14:02");
+    expect(since).toHaveClass("@max-[20rem]:hidden");
+    expect(button).not.toHaveAttribute("role", "status");
+    expect(button.closest("[role=status]")).toBeNull();
+    expect(screen.getByRole("status", { hidden: true })).not.toContainElement(button);
+  });
+  test("a working agent's line is named by its counts in background", () => {
+    render(
+      <LiveLine
+        fact={{
+          ...fact,
+          text: "2 subagents in background · since 14:02",
+          counts: "2 subagents",
+          name: "2 subagents in background: show details",
+        }}
+        trigger={{ open: true, onToggle: () => {} }}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "2 subagents in background: show details" }),
+    ).toHaveAttribute("aria-expanded", "true");
+  });
+});
+
 describe("restart line (I2 §7.3)", () => {
   test("names what the restart applies, at most three kinds, the full list in the title", () => {
     const restartChanges = [

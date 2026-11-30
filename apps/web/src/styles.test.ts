@@ -45,7 +45,7 @@ test("the tooth breathes only under no-preference", () => {
 test("data-instant doesn't stop the tooth", () => {
   // The rule that kills animations under data-instant: its selector must exempt the tooth.
   const killRules = [...css.matchAll(/([^{}]+)\{[^{}]*?animation:\s*none !important;/g)].map((m) =>
-    m[1].replace(/\/\*[\s\S]*?\*\//g, "").trim(),
+    (m[1] ?? "").replace(/\/\*[\s\S]*?\*\//g, "").trim(),
   );
   const killRule = killRules.find((s) => s.includes("[data-instant]"));
   expect(killRule).toBeDefined();

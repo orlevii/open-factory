@@ -76,8 +76,11 @@ function reconcile(
     const id = r.task.taskId;
     known.add(id);
     const task = current.get(id);
-    if (task) out.push({ task, live: r.live });
-    else if (r.ended) out.push(r);
+    if (task) {
+      // It came back: the entry from its last run is stale, and must not end this one.
+      if (r.ended) held.delete(id);
+      out.push({ task, live: r.live });
+    } else if (r.ended) out.push(r);
     else
       out.push({
         task: r.task,

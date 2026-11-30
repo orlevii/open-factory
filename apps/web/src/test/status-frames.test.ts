@@ -1,11 +1,13 @@
 import type { AgentSummary, ServerMessage } from "@open-factory/shared";
 import type { QueryClient } from "@tanstack/react-query";
+import { renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   applyStatusFrames,
   enqueueStatusFrame,
   flushStatusFrames,
   installStatusFrameFlush,
+  useTaskEnded,
 } from "@/features/agents/status-frames";
 import { runningQueryKey } from "@/features/session/api";
 import { createQueryClient } from "@/lib/query-client";
@@ -233,4 +235,14 @@ test("every cached list variant is patched, others untouched", () => {
     expect(row, v).toMatchObject({ status: "idle", restartWaitingOn: 1 });
   }
   expect(qc.getQueryData<AgentSummary[]>(["agents", "other"])?.[0]).toBe(other);
+});
+
+test("two frames for one agent in one batch: an earlier frame's ended reaches useTaskEnded though the later has none", () => {
+  const onEnded = vi.fn();
+  renderHook(() => useTaskEnded(refFor("ada"), onEnded));
+  const ended = [{ taskId: "t1", outcome: "failed" as const, at: "2026-11-30T10:00:00.000Z" }];
+  applyStatusFrames(qc, [frame("ada", "working", { ended }), frame("ada", "idle")]);
+  expect(onEnded).toHaveBeenCalledTimes(1);
+  expect(onEnded).toHaveBeenCalledWith(ended);
+  expect(list().find((a) => a.handle === "ada")?.status).toBe("idle");
 });

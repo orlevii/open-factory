@@ -3,7 +3,6 @@ import type {
   AnyEvent,
   ConfigDoc,
   ConfigSnapshot,
-  FactorySettingsValues,
   Layer,
   ServerMessage,
 } from "@open-factory/shared";
@@ -20,7 +19,6 @@ import { ownCapabilities } from "./testing/capabilities.ts";
  * config-changes.test.ts in CI).
  */
 
-const FACTORY_IMAGE = "img:factory";
 const SECRET = "ghp_TOPSECRETvalue1234567890";
 const MCP_URL = `https://user:${SECRET}@mcp.example.com/sse`;
 
@@ -161,13 +159,6 @@ function world(
       peekLayer,
     },
     resolver: { libraryOf: (names: string[]) => resolvedTo(refs)(names) },
-    runDefaults: (v: FactorySettingsValues) => ({
-      ...(v.defaultModel ? { model: v.defaultModel } : {}),
-      ...(v.defaultEffort ? { effort: v.defaultEffort } : {}),
-      image: v.defaultImage ?? FACTORY_IMAGE,
-      warmWindowMinutes: v.warmWindowMinutes,
-      ...(v.defaultCredential ? { credential: v.defaultCredential } : {}),
-    }),
     profiles: {
       scan: async () => {
         scans += 1;
@@ -625,135 +616,6 @@ test("captureLibrary asks the Library for exactly the given names", async () => 
   expect(await w.changes.captureLibrary(["tdd", "x"])).toEqual({
     skills: { tdd: GH("e"), x: "host" },
   });
-});
-
-/** Factory settings with the given defaults over the stored defaults. */
-const settings = (o: Partial<FactorySettingsValues> = {}): FactorySettingsValues => ({
-  warmWindowMinutes: 70,
-  memberUpdateDebounceSeconds: 30,
-  loopGuardMessages: 10,
-  loopGuardWindowMinutes: 10,
-  defaultRuntime: "docker",
-  ...o,
-});
-/** An effective config whose run settings came from `sources` (unlisted keys: the agent's own). */
-const effWith = (
-  yaml: Record<string, unknown>,
-  sources: Partial<
-    Record<"model" | "effort" | "image" | "warmWindowMinutes" | "credential", "agent" | "factory">
-  >,
-): Effective =>
-  ({
-    doc: doc({ warm_window_minutes: 70, image: FACTORY_IMAGE, ...yaml }),
-    config: {
-      runtime: "local",
-      warmWindowMinutes: 70,
-      image: FACTORY_IMAGE,
-      ...yaml,
-    },
-    sources: {
-      model: "agent",
-      effort: "agent",
-      image: "agent",
-      warmWindowMinutes: "agent",
-      credential: "agent",
-      ...sources,
-    },
-    persona: null,
-    library: { skills: {} },
-    capabilities: ownCapabilities(),
-  }) as never;
-
-test("a changed default credential: an inheriting agent gets the event, the notice and the restart check; one that sets its own gets nothing", async () => {
-  const inherits = row();
-  const own = row();
-  const w = world({ agents: [inherits, own] });
-  const rtInherits = w.load(inherits, true);
-  const rtOwn = w.load(own, true);
-  // The settings row already holds B, so a fresh resolve reads B for the inheriting agent.
-  const now = effWith({ credential: "B" }, { credential: "factory" });
-  w.fresh.set(inherits.id, now);
-  w.fresh.set(own.id, effWith({ credential: "A" }, {}));
-  await w.changes.defaultsChanged(
-    settings({ defaultCredential: "A" }),
-    settings({ defaultCredential: "B" }),
-    human,
-  );
-  await new Promise((r) => setImmediate(r));
-
-  const by = "<@h4r5r6r7>";
-  expect(rtInherits.appended).toEqual([{ by, changes: ["credential: A → B"] }]);
-  expect(w.notices).toEqual([{ id: inherits.id, lines: ["credential: A → B"] }]);
-  expect(w.restarts).toEqual([{ id: inherits.id, current: now }]);
-  expect(rtOwn.appended).toEqual([]);
-  expect(w.frames).toEqual([{ type: "config_changed", agent: testRef(inherits.id) }]);
-});
-
-test("a changed default credential reaches the live spawned children of an inheriting spawner", async () => {
-  const lead = row();
-  const kid = row({ kind: "ephemeral" });
-  const w = world({ agents: [lead, kid] });
-  w.load(lead, true);
-  w.load(kid, true);
-  // A spawned agent runs on its spawner's credential, so its source is the spawner's.
-  w.fresh.set(lead.id, effWith({ credential: "B" }, { credential: "factory" }));
-  w.fresh.set(kid.id, effWith({ credential: "B" }, { credential: "factory" }));
-  await w.changes.defaultsChanged(
-    settings({ defaultCredential: "A" }),
-    settings({ defaultCredential: "B" }),
-    human,
-  );
-  await new Promise((r) => setImmediate(r));
-  expect(w.restarts.map((r) => r.id).sort()).toEqual([lead.id, kid.id].sort());
-  expect(w.notices.map((x) => x.lines)).toEqual([["credential: A → B"], ["credential: A → B"]]);
-});
-
-test("a changed default model and image reach only the agents that inherit each; an unset image default is the factory image", async () => {
-  const both = row();
-  const modelOnly = row();
-  const w = world({ agents: [both, modelOnly] });
-  w.load(both, false);
-  w.load(modelOnly, false);
-  w.fresh.set(
-    both.id,
-    effWith(
-      { credential: "A", model: "opus", image: "img:2" },
-      { model: "factory", image: "factory" },
-    ),
-  );
-  w.fresh.set(
-    modelOnly.id,
-    effWith({ credential: "A", model: "opus", image: "img:own" }, { model: "factory" }),
-  );
-  await w.changes.defaultsChanged(
-    settings(),
-    settings({ defaultModel: "opus", defaultImage: "img:2" }),
-    human,
-  );
-  expect(w.notices).toEqual([
-    { id: both.id, lines: [`image: ${FACTORY_IMAGE} → img:2`, "model: default → opus"] },
-    { id: modelOnly.id, lines: ["model: default → opus"] },
-  ]);
-});
-
-test("a changed default runtime changes nobody", async () => {
-  const a = row();
-  const w = world({ agents: [a] });
-  const rt = w.load(a, true);
-  w.fresh.set(a.id, effWith({ credential: "A" }, { credential: "factory", model: "factory" }));
-  await w.changes.defaultsChanged(
-    settings({ defaultRuntime: "docker" }),
-    settings({ defaultRuntime: "local" }),
-    human,
-  );
-  await new Promise((r) => setImmediate(r));
-  expect([rt.appended, w.appendedToStore, w.notices, w.restarts, w.frames]).toEqual([
-    [],
-    [],
-    [],
-    [],
-    [],
-  ]);
 });
 
 /** Capabilities with one kit layer `name` (the agent's own layer empty). */

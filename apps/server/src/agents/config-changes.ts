@@ -7,9 +7,7 @@ import {
   capabilityChanges,
   describeChanges,
   describeDocChanges,
-  type FactorySettingsValues,
   type Library,
-  type RunSettingKey,
 } from "@open-factory/shared";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { DEFAULT_KIT, type KitIndex } from "../kits/kit-index.ts";
@@ -20,7 +18,6 @@ import type { AgentConfigStore } from "./config-store.ts";
 import { AgentStartError } from "./errors.ts";
 import type { EventBus } from "./event-bus.ts";
 import type { EventStore } from "./event-store.ts";
-import type { RunDefaults } from "./run-settings.ts";
 import type { AgentRuntimes } from "./runtimes.ts";
 
 const rec = (v: unknown): Record<string, unknown> =>
@@ -45,38 +42,6 @@ function inheritedPart(s: Compared): ConfigDoc {
       autoMode: { soft_deny: auto.soft_deny, hard_deny: auto.hard_deny },
     },
     mcp: { mcpServers: {} },
-  };
-}
-
-/**
- * The factory defaults whose change restarts the agents that inherit them (spec §8.3), with their agent.yaml key. The
- * warm window is left out: the runtimes already re-arm their timers on it (`settingsChanged`), so no restart is needed.
- * The default runtime isn't a run setting: it applies to new agents only.
- */
-const RESTARTING_DEFAULTS = [
-  ["model", "model"],
-  ["effort", "effort"],
-  ["image", "image"],
-  ["credential", "credential"],
-] as const satisfies readonly (readonly [RunSettingKey, string])[];
-
-/** `e` as it resolved under `defaults` instead, for the given keys it inherits. */
-function underDefaults(
-  e: Effective,
-  keys: readonly (typeof RESTARTING_DEFAULTS)[number][],
-  defaults: RunDefaults,
-): Compared {
-  const yaml: Record<string, unknown> = { ...e.doc.yaml };
-  for (const [key, yamlKey] of keys) {
-    const v = defaults[key];
-    if (v === undefined) delete yaml[yamlKey];
-    else yaml[yamlKey] = v;
-  }
-  return {
-    doc: { ...e.doc, yaml },
-    library: e.library,
-    persona: e.persona,
-    capabilities: e.capabilities,
   };
 }
 
@@ -175,8 +140,6 @@ export class ConfigChanges {
       resolver: Pick<ConfigResolver, "libraryOf">;
       /** A library change rescans the profiles, so their stored issues don't go stale (spec §8.2). */
       profiles: { scan(): Promise<unknown> };
-      /** The run defaults a set of factory settings gives (`runDefaultsOf`), for both sides of a defaults change. */
-      runDefaults: (s: FactorySettingsValues) => RunDefaults;
     },
   ) {}
 
@@ -260,35 +223,6 @@ export class ConfigChanges {
       }
     }
     await Promise.all(done);
-  }
-
-  /**
-   * Factory defaults changed (spec §8.3; called after the settings row and copy hold `after`). Every non-archived,
-   * non-terminated agent that inherits a changed default (its resolved value's source is "factory") gets
-   * `apply(agent, by, before, now)`: `now` is a fresh resolve, `before` is `now` with the inherited changed keys put
-   * back to their old defaults. A spawned agent's credential source is its spawner's, so a spawner's live children
-   * follow it. Returns once the events are written or queued; notices and restarts are scheduled, never awaited.
-   */
-  async defaultsChanged(
-    before: FactorySettingsValues,
-    after: FactorySettingsValues,
-    by: Actor,
-  ): Promise<void> {
-    const was = this.d.runDefaults(before);
-    const is = this.d.runDefaults(after);
-    const changed = RESTARTING_DEFAULTS.filter(([k]) => was[k] !== is[k]);
-    if (!changed.length) return;
-    for (const agent of await this.d.agents.allLive()) {
-      try {
-        const now = await this.d.agents.currentEffective(agent.id);
-        if (!now) continue;
-        const inherited = changed.filter(([k]) => now.sources[k] === "factory");
-        if (!inherited.length) continue;
-        await this.apply(agent, actorMention(by), underDefaults(now, inherited, was), now, by);
-      } catch (err) {
-        this.d.log.error({ err, agent: agent.handle }, "applying a factory default change failed");
-      }
-    }
   }
 
   /**

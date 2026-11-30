@@ -16,12 +16,14 @@ const size = (e: FileEntry): string =>
 
 /** Below 40rem the second line: "4.2 KB · 30 Nov, 12:13" for a file, "Folder · 30 Nov, 12:13" for a folder. */
 const details = (e: FileEntry, now: Date): string =>
-  [
-    e.kind === "folder" ? "Folder" : size(e),
-    e.modifiedAt ? formatModified(e.modifiedAt, now) : undefined,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  e.kind === "broken"
+    ? "Link · target missing"
+    : [
+        e.kind === "folder" ? "Folder" : size(e),
+        e.modifiedAt ? formatModified(e.modifiedAt, now) : undefined,
+      ]
+        .filter(Boolean)
+        .join(" · ");
 
 /** The row's leading 16px glyph: what the entry is, never by colour alone. */
 function KindIcon({ entry }: { entry: FileEntry }) {

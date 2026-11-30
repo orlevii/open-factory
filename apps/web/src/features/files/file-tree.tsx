@@ -239,7 +239,11 @@ function TreeRow({
       aria-expanded={isFolder ? isOpen : undefined}
       aria-current={current ? "page" : undefined}
       aria-label={linkLabel(entry)}
-      title={visibleControls(entry.name)}
+      title={
+        entry.kind === "broken"
+          ? `${visibleControls(entry.name)}, target missing`
+          : visibleControls(entry.name)
+      }
       onFocus={() => tree.onFocus(path)}
       onClick={() => tree.activate(path, isFolder)}
       style={{ paddingLeft: indent(level) }}
@@ -267,7 +271,11 @@ function TreeRow({
       </span>
       {/* Right after the name, so a lone glyph at the row's edge is never mistaken for a spinner. */}
       {entry.kind === "broken" ? (
-        <Unlink aria-hidden="true" className="ml-1 size-3 shrink-0 text-muted-foreground" />
+        <Unlink
+          aria-hidden="true"
+          strokeWidth={2.25}
+          className="ml-1 size-3.5 shrink-0 text-muted-foreground"
+        />
       ) : entry.isLink ? (
         <Link2 aria-hidden="true" className="ml-1 size-3 shrink-0 text-muted-foreground" />
       ) : null}

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AGENT_CONFIG_FILES } from "./agent-config.ts";
 import { avatarColorSchema } from "./avatar.ts";
+import { backgroundSchema } from "./background.ts";
 import { capabilityViewSchema } from "./capabilities.ts";
 import { CONFIG_LIMITS } from "./config-base.ts";
 import { sessionEventSchema } from "./events.ts";
@@ -35,12 +36,6 @@ export const errorKindSchema = z.enum([
   "internal",
 ]);
 export type ErrorKind = z.infer<typeof errorKindSchema>;
-
-export const waitingOnSchema = z.object({
-  tasks: z.array(z.object({ taskId: z.string(), description: z.string(), startedAt: z.string() })),
-  crons: z.number().int().nonnegative(),
-});
-export type WaitingOn = z.infer<typeof waitingOnSchema>;
 
 /** Live fields shared by the agent summary and the `agent_status` frame. */
 export const agentLiveShape = {
@@ -120,7 +115,7 @@ export const agentSummarySchema = z.object({
   stuck: z.literal(true).optional(),
   restartPending: z.boolean(),
   restartWaitingOn: z.number().int().nonnegative(),
-  waitingOn: waitingOnSchema.default({ tasks: [], crons: 0 }),
+  background: backgroundSchema.default({ tasks: [], crons: 0 }),
   /** S9: the live in-session crons, the zone their text is written in, and a pending Stop crons. */
   crons: z.array(liveCronSchema).default([]),
   cronZone: z.string().default("UTC"),

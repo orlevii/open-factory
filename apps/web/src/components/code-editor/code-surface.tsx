@@ -117,7 +117,8 @@ export type CodeSurfaceProps = {
   id: string;
   /** The fallback textarea's accessible name (the editor is named by `labelledBy`). */
   label: string;
-  language: Lang;
+  /** A grammar, or a file name whose grammar is looked up (plain until it loads). */
+  language: Lang | { fileName: string };
   value: string;
   onChange(v: string): void;
   onBlur?(): void;

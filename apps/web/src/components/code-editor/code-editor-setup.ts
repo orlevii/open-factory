@@ -35,7 +35,7 @@ import {
 } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 
-export type Lang = "yaml" | "json" | "markdown";
+export type Lang = "yaml" | "json" | "markdown" | "plain";
 export type Diag = {
   line: number;
   column?: number;
@@ -93,6 +93,7 @@ export function attrsFor(ids: EditorIds): Extension {
 }
 
 export function languageFor(lang: Lang): Extension {
+  if (lang === "plain") return [];
   if (lang === "yaml") return yaml();
   if (lang === "json") return json();
   // Not markdown(): it embeds HTML, CSS and JavaScript (≈65 kB gzip more, spec §12.1).
@@ -290,7 +291,7 @@ type Options = {
 
 /** The whole editor configuration. The handlers are called as given, so callers pass stable functions
  *  that read their latest props (the view is never rebuilt for a new callback). */
-export function extensionsFor(lang: Lang, o: Options): Extension[] {
+export function extensionsFor(language: Extension, o: Options): Extension[] {
   return [
     lineNumbers(),
     history(),
@@ -300,7 +301,7 @@ export function extensionsFor(lang: Lang, o: Options): Extension[] {
     // CodeMirror's defaults cover the other bidi controls, zero-width space and BOM; these add the
     // embeddings and isolates, so no direction control in a file is shown as plain text.
     highlightSpecialChars({ addSpecialChars: /[\u202A-\u202E\u2066-\u2069]/ }),
-    languageSlot.of(languageFor(lang)),
+    languageSlot.of(language),
     syntaxHighlighting(highlight),
     keymap.of([
       ...defaultKeymap,

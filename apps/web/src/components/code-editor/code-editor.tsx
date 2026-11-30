@@ -1,5 +1,6 @@
+import type { LanguageSupport } from "@codemirror/language";
 import { setDiagnostics } from "@codemirror/lint";
-import { EditorSelection, EditorState, StateEffect } from "@codemirror/state";
+import { EditorSelection, EditorState, type Extension, StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { forwardRef, useId, useImperativeHandle, useLayoutEffect, useRef } from "react";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -20,6 +21,7 @@ import {
   toDiagnostics,
   wrapSlot,
 } from "./code-editor-setup";
+import { describeFile } from "./file-language";
 
 export type CodeEditorHandle = {
   focusLine(line: number): void;
@@ -36,7 +38,8 @@ type Props = {
   labelledBy: string;
   /** Ids of the field's other descriptions; the keyboard hint is appended. */
   describedBy?: string;
-  language: Lang;
+  /** A grammar, or a file name whose grammar is looked up (plain until it loads). */
+  language: Lang | { fileName: string };
   /** Profile + file: the key of this file's state in `states`. */
   fileKey: string;
   /** Owned by the profile editor, so a remounted tab gets its undo history back. */
@@ -54,6 +57,7 @@ type Props = {
 
 type Configured = {
   language: Lang;
+  fileName?: string;
   mobile: boolean;
   id: string;
   labelledBy: string;
@@ -62,6 +66,23 @@ type Configured = {
   margin: number;
   wrap: boolean;
 };
+
+/** The grammar choice behind a `language` prop: a file name's grammar is only known once it has loaded. */
+function splitLanguage(language: Lang | { fileName: string }): { lang: Lang; fileName?: string } {
+  return typeof language === "string"
+    ? { lang: language }
+    : { lang: "plain", fileName: language.fileName };
+}
+
+/** The extension a state is built with: a file's grammar if it has loaded for that name, else none. */
+function languageOf(
+  lang: Lang,
+  fileName: string | undefined,
+  loaded: { name: string; support: LanguageSupport } | undefined,
+): Extension {
+  if (fileName === undefined) return languageFor(lang);
+  return loaded?.name === fileName ? loaded.support : languageFor("plain");
+}
 
 function sameDiags(a: readonly Diag[], b: readonly Diag[]) {
   if (a === b) return true;
@@ -84,6 +105,7 @@ function sameDiags(a: readonly Diag[], b: readonly Diag[]) {
  *  One EditorView per mount; nothing a render changes rebuilds it. */
 const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEditor(props, ref) {
   const { value, language, fileKey, diagnostics, describedBy } = props;
+  const { lang, fileName } = splitLanguage(language);
   const mobile = useIsMobile();
   const hintId = `${useId()}-hint`;
   const allDescribedBy = [describedBy, hintId].filter(Boolean).join(" ");
@@ -100,6 +122,8 @@ const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEditor(props
   const emitted = useRef<string>(undefined);
   // What the current state was configured with, so a reconfigure is only dispatched on a change.
   const configured = useRef<Configured>(undefined);
+  // The grammar last loaded, by file name: a state built for that file gets it at once.
+  const loaded = useRef<{ name: string; support: LanguageSupport }>(undefined);
   // The file the view is showing: the key every transaction's state is saved under.
   const shownKey = useRef(fileKey);
   // The diagnostics last sent, and for which file and layout, so an equal list isn't re-sent.
@@ -109,7 +133,8 @@ const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEditor(props
   // mount's handlers and ids. History, lint and diagnostic marks are module-level fields, so they survive.
   function stateFor(key: string): EditorState {
     const { props: p, mobile: m, allDescribedBy: d } = latest.current;
-    const extensions = extensionsFor(p.language, {
+    const { lang: l, fileName: f } = splitLanguage(p.language);
+    const extensions = extensionsFor(languageOf(l, f, loaded.current), {
       onChange: (doc) => {
         emitted.current = doc;
         latest.current.props.onChange(doc);
@@ -123,7 +148,8 @@ const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEditor(props
       wrap: p.wrap ?? false,
     });
     configured.current = {
-      language: p.language,
+      language: l,
+      fileName: f,
       mobile: m,
       id: p.id,
       labelledBy: p.labelledBy,
@@ -189,6 +215,28 @@ const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEditor(props
     sent.current = undefined; // the fresh state has no diagnostics; the effect below re-sends them
   }, [value, fileKey]);
 
+  // A file's grammar loads once per name and is applied when it arrives, unless the name changed meanwhile:
+  // the cleanup clears `live`, so a load for an earlier name is dropped. A file with no language stays plain.
+  useLayoutEffect(() => {
+    if (fileName === undefined || loaded.current?.name === fileName) return;
+    const description = describeFile(fileName);
+    if (!description) return;
+    let live = true;
+    description.load().then(
+      (support) => {
+        if (!live) return;
+        loaded.current = { name: fileName, support };
+        viewRef.current?.dispatch({ effects: languageSlot.reconfigure(support) });
+      },
+      () => {
+        // A grammar that can't load (offline, a stale deploy's chunk) leaves the file plain.
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [fileName]);
+
   const { id, labelledBy } = props;
   const readOnly = props.readOnly ?? false;
   const margin = props.scrollMarginBottom ?? 0;
@@ -198,7 +246,8 @@ const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEditor(props
     const c = configured.current;
     if (!view || !c) return;
     const effects: StateEffect<unknown>[] = [];
-    if (c.language !== language) effects.push(languageSlot.reconfigure(languageFor(language)));
+    if (c.language !== lang || c.fileName !== fileName)
+      effects.push(languageSlot.reconfigure(languageOf(lang, fileName, loaded.current)));
     if (c.mobile !== mobile) effects.push(markerSlot.reconfigure(markersFor(mobile)));
     if (c.id !== id || c.labelledBy !== labelledBy || c.describedBy !== allDescribedBy)
       effects.push(
@@ -209,7 +258,8 @@ const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEditor(props
     if (c.wrap !== wrap) effects.push(wrapSlot.reconfigure(wrap ? EditorView.lineWrapping : []));
     if (!effects.length) return;
     configured.current = {
-      language,
+      language: lang,
+      fileName,
       mobile,
       id,
       labelledBy,
@@ -219,7 +269,7 @@ const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEditor(props
       wrap,
     };
     view.dispatch({ effects });
-  }, [language, mobile, id, labelledBy, allDescribedBy, readOnly, margin, wrap]);
+  }, [lang, fileName, mobile, id, labelledBy, allDescribedBy, readOnly, margin, wrap]);
 
   // After the effects above: a swapped-in, restarted or re-laid-out state (a breakpoint flip recreates
   // the gutter's marks empty) gets this file's diagnostics again; an equal list on the same state doesn't.

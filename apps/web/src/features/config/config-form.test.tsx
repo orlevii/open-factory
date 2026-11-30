@@ -20,12 +20,8 @@ beforeEach(() => {
         memberUpdateDebounceSeconds: 30,
         loopGuardMessages: 10,
         loopGuardWindowMinutes: 10,
-        defaultRuntime: "docker",
-        defaultModel: "opus",
         allowLocalRuntime: true,
-        defaultImage: "ghcr.io/acme/base:latest",
         updatedAt: null,
-        inheritors: { model: [], effort: [], image: [], credential: [] },
         updatedBy: null,
       }),
   });

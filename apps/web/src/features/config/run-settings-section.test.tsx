@@ -241,6 +241,7 @@ test("read-only page: set rows are text (credential, image, warm window), with n
       image: "ghcr.io/acme/own:1",
       warm_window_minutes: 30,
     },
+    effective: { ...EFFECTIVE, values: { ...EFFECTIVE.values, credential: "work" } },
     readOnly: true,
   });
   await screen.findByRole("heading", { level: 2, name: "Run settings" });

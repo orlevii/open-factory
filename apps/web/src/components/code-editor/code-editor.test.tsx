@@ -3,7 +3,7 @@ import { LanguageDescription, language as languageFacet } from "@codemirror/lang
 import { forEachDiagnostic } from "@codemirror/lint";
 import type { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { act, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
 import { describe, expect, test, vi } from "vitest";
 import CodeEditor, { type CodeEditorHandle } from "./code-editor";
@@ -334,14 +334,13 @@ describe("CodeEditor", () => {
   });
 
   test("a bidi override is shown as a visible token", () => {
-    const { container } = setup({ value: "a‮b" });
-    const token = container.querySelector(".cm-content [title]");
-    expect(token?.getAttribute("title")).toMatch(/right-to-left override/i);
+    setup({ value: "a‮b" });
+    expect(screen.getByTitle(/right-to-left override/i)).toBeInTheDocument();
   });
 
   test("a bidi embedding is shown as a visible token too", () => {
-    const { container } = setup({ value: "a‪b" });
-    expect(container.querySelector(".cm-content .cm-specialChar")).not.toBeNull();
+    setup({ value: "a‪b" });
+    expect(screen.getByTitle(/0x202a/i)).toBeInTheDocument();
   });
 });
 

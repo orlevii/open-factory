@@ -4,6 +4,7 @@ import { EditorSelection, EditorState, type Extension, StateEffect } from "@code
 import { EditorView } from "@codemirror/view";
 import { forwardRef, useId, useImperativeHandle, useLayoutEffect, useRef } from "react";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { cn } from "@/lib/utils";
 import {
   attrsFor,
   attrsSlot,
@@ -57,6 +58,8 @@ type Props = {
   wrap?: boolean;
   /** The file's line ending, so saving writes it back as it was (`\r\n`, `\r`); unset, `\n`. Reconfigured in place. */
   lineSeparator?: string;
+  /** Classes for the editor's outer box, for a page that sizes it (the Files pane fills its height). */
+  className?: string;
 };
 
 type Configured = {
@@ -332,15 +335,16 @@ const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEditor(props
   );
 
   return (
-    <div className="group grid gap-1.5">
+    <div className={cn("group flex flex-col gap-1.5", props.className)}>
       <div
         ref={host}
-        className="overflow-hidden rounded-lg border border-code-border bg-code transition-[box-shadow,border-color] duration-150 focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/20 pointer-coarse:[&_.cm-content]:text-[16px]! pointer-coarse:[&_.cm-content]:leading-6!" // ui-contract:allow the frame shows focus-within; CodeMirror's content has no ring of its own
+        className="min-h-0 flex-1 overflow-hidden rounded-lg border border-code-border bg-code transition-[box-shadow,border-color] duration-150 focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/20 pointer-coarse:[&_.cm-content]:text-base! pointer-coarse:[&_.cm-content]:leading-[1.55]! pointer-coarse:[&_.cm-gutters]:text-base! pointer-coarse:[&_.cm-gutters]:leading-[1.55]!" // ui-contract:allow the frame shows focus-within; CodeMirror's content has no ring of its own
       />
-      {/* Always in the DOM so aria-describedby resolves; shown while the editor has focus. */}
+      {/* Always in the DOM so aria-describedby resolves; visible while the editor has focus. It keeps its height
+          either way: a hint that came and went would move the controls below it between a press and its release. */}
       <p
         id={hintId}
-        className="sr-only text-xs text-muted-foreground group-focus-within:not-sr-only"
+        className="h-4 shrink-0 text-xs leading-4 text-muted-foreground opacity-0 group-focus-within:opacity-100"
       >
         Esc then Tab to leave the editor
       </p>

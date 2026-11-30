@@ -83,9 +83,12 @@ export function CodeTextarea({
           )}
         />
       </div>
-      {/* Always in the DOM so aria-describedby resolves; shown while the field has focus.
+      {/* Always in the DOM so aria-describedby resolves; visible while the field has focus, and its height never changes.
           Tablets have keyboards, so it applies on touch too. */}
-      <p id={hintId} className={cn("text-xs text-muted-foreground", !focused && "sr-only")}>
+      <p
+        id={hintId}
+        className={cn("h-4 text-xs leading-4 text-muted-foreground", !focused && "opacity-0")}
+      >
         Esc then Tab to leave the editor
       </p>
     </div>

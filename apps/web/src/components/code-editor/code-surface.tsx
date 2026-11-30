@@ -100,10 +100,9 @@ export const LazyCodeEditor = lazy(() =>
 
 // The fallback's text starts where the editor's will, so the swap doesn't move it: the line-number
 // gutter (16px padding plus one 14px-mono digit, 8.4px, per digit of the line count, CodeMirror's own
-// sizing), its 1px border, the lint gutter (19.6px, from md) and the line's 8px inset. On touch the
-// editor's lines are 24px, so the fallback's are too. Measured in Chromium and WebKit (Task 42).
+// sizing), its 1px border, the lint gutter (19.6px, from md) and the line's 8px inset. Lines are 1.55 times the text size, as the editor's. Measured in Chromium and WebKit (Task 42).
 const GUTTER_PAD =
-  "pl-[calc(var(--gutter-digits)_*_8.4px_+_44.6px)] max-md:pl-[calc(var(--gutter-digits)_*_8.4px_+_25px)] pointer-coarse:leading-6";
+  "pl-[calc(var(--gutter-digits)_*_8.4px_+_44.6px)] max-md:pl-[calc(var(--gutter-digits)_*_8.4px_+_25px)] leading-[1.55]";
 
 /** The digits of the line count: CodeMirror's line-number gutter is as wide as the widest number. */
 function gutterDigits(value: string) {
@@ -135,6 +134,8 @@ export type CodeSurfaceProps = {
   /** The file's line ending, kept on save; the textarea fallback can't (a textarea's value always has `\n`), so it is read-only until the editor loads. */
   lineSeparator?: string;
   textareaRef?: Ref<HTMLTextAreaElement>;
+  /** Classes for the editor's outer box (not the fallback textarea's). */
+  className?: string;
   editorRef?: Ref<CodeEditorHandle>;
 };
 
@@ -178,6 +179,7 @@ export function CodeSurface(p: CodeSurfaceProps) {
         scrollMarginBottom={p.scrollMarginBottom}
         wrap={p.wrap}
         lineSeparator={p.lineSeparator}
+        className={p.className}
       />
     </Suspense>
   );

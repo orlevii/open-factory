@@ -181,11 +181,13 @@ const theme = EditorView.theme({
   "&": { backgroundColor: "var(--code-bg)", color: "var(--foreground)", minHeight: "20rem" },
   "&.cm-focused": { outline: "none" },
   ".cm-scroller": { fontFamily: "var(--font-mono)" },
+  // Type in rem, lines 1.55 times the size (DESIGN.md → Typography): the gutter's numbers and the code's lines
+  // grow together at any text size, so a number always sits on its line.
   ".cm-content": {
     fontFamily: "var(--font-mono)",
-    fontSize: "13px",
-    lineHeight: "20px",
-    padding: "12px 0",
+    fontSize: "0.8125rem",
+    lineHeight: "1.55",
+    padding: "0.75rem 0",
     caretColor: "var(--signal)",
   },
   ".cm-line": { padding: "0 12px 0 8px" },
@@ -201,6 +203,8 @@ const theme = EditorView.theme({
     border: "none",
     borderRight: "1px solid var(--code-border)",
     fontFamily: "var(--font-mono)",
+    fontSize: "0.8125rem",
+    lineHeight: "1.55",
   },
   ".cm-lineNumbers .cm-gutterElement": { padding: "0 6px 0 10px" },
   ".cm-matchingBracket, &.cm-focused .cm-matchingBracket": {

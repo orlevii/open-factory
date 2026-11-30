@@ -175,6 +175,9 @@ test("one trigger: its name comes from content (the badge word, the line, ': sho
   expect(button).not.toHaveAttribute("aria-label");
   expect(button).toHaveAttribute("aria-haspopup", "dialog");
   expect(button).toHaveClass("hit-40");
+  // The line's container has no intrinsic width: without min-content the button shrinks under the badge
+  // and overlaps the header's other controls.
+  expect(button).toHaveClass("min-w-min");
   expect(button).toHaveAttribute("title", expect.stringMatching(/^Waiting on 2 shells · since /));
   // Visible text, then the since is left out of the name, then the sr-only tail.
   const name = button.textContent ?? "";

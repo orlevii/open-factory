@@ -131,7 +131,7 @@ export function StatusBadgeTrigger({
       onClick={onToggle}
       className={cn(
         "group/trigger hit-40 relative -mx-1 inline-flex min-w-0 shrink-4 items-center gap-2 rounded-md px-1 outline-none hover:bg-muted aria-expanded:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
-        line && "sm:grow sm:basis-0",
+        line && "min-w-min sm:grow sm:basis-0",
       )}
     >
       {children}

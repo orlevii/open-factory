@@ -254,6 +254,8 @@ test("a long command shows Show all, which reveals it", async () => {
   );
   const shown = screen.getByText(command);
   expect(shown).toHaveClass("line-clamp-2");
+  // `block` would override the clamp's display:-webkit-box (a browser-only regression jsdom can't see).
+  expect(shown).not.toHaveClass("block");
   fireEvent.click(screen.getByRole("button", { name: "Show all" }));
   expect(shown).not.toHaveClass("line-clamp-2");
   expect(screen.queryByRole("button", { name: "Show all" })).toBeNull();

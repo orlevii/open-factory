@@ -102,7 +102,7 @@ export function CommandText({ text, redacted = false }: { text: string; redacted
       <span
         ref={ref}
         dir="ltr"
-        className={`block font-mono text-[0.8125rem] leading-5 [overflow-wrap:anywhere] [unicode-bidi:isolate] ${all ? "" : "line-clamp-2"}`}
+        className={`font-mono text-[0.8125rem] leading-5 [overflow-wrap:anywhere] [unicode-bidi:isolate] ${all ? "block" : "line-clamp-2"}`}
       >
         {visibleControls(text)}
         {redacted && <span className="text-muted-foreground"> (query hidden)</span>}

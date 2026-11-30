@@ -41,7 +41,7 @@ export function BackgroundTasksPanel({
       >
         {title}
       </h2>
-      <div className="flex min-h-0 max-h-[min(24rem,60svh)] flex-col overflow-y-auto overscroll-contain">
+      <div className="max-h-[min(24rem,60svh)] overflow-y-auto overscroll-contain">
         {rows.map((r) => (
           <BackgroundTaskRow
             key={r.task.taskId}

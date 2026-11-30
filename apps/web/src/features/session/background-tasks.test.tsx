@@ -99,6 +99,8 @@ test("12 tasks: the title repeats the counts and the body is the scroll containe
   const body = container.querySelector(".overscroll-contain");
   expect(body).toHaveClass("max-h-[min(24rem,60svh)]");
   expect(body).toHaveClass("overflow-y-auto");
+  // A flex column would shrink the rows below their content and overlap them.
+  expect(body).not.toHaveClass("flex");
   expect(within(body as HTMLElement).getAllByText(/^task \d+$/)).toHaveLength(12);
 });
 

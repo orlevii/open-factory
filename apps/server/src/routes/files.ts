@@ -7,7 +7,7 @@ import {
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { requireUser } from "../auth/require-user.ts";
-import { ApiError } from "../errors.js";
+import { ApiError } from "../errors.ts";
 import { parseWalkedPath } from "../files/walked-path.ts";
 import { WorkspaceFiles } from "../files/workspace-files.ts";
 import { servedFileHeaders } from "../http/served-file.ts";
@@ -97,6 +97,8 @@ export const filesRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     "/api/agents/:ref/files/raw",
     {
+      // No automatic HEAD: it would stream the whole file.
+      exposeHeadRoute: false,
       schema: {
         params: refParams,
         querystring: z.object({
@@ -118,7 +120,7 @@ export const filesRoutes: FastifyPluginAsyncZod = async (app) => {
         originalName: file.name,
       })
         .header("content-length", file.size)
-        .send(file.stream);
+        .send(file.stream ?? Buffer.alloc(0));
     },
   );
 };

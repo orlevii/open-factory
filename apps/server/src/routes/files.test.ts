@@ -84,6 +84,29 @@ describe("GET /files/list", () => {
     expect(new Date(agents?.modifiedAt ?? "").toISOString()).toBe(agents?.modifiedAt);
   });
 
+  test("one entry that can't be lstat'd doesn't fail the listing", async () => {
+    const folder = path.join(t.seededWorkdir("ada"), "odd");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(path.join(folder, "ok.txt"), "ok");
+    writeFileSync(Buffer.concat([Buffer.from(`${folder}/bad-`), Buffer.from([0xff, 0xfe])]), "x");
+    const res = await list("odd");
+    expect(res.statusCode).toBe(200);
+    const names = res.json<FolderListing>().entries.map((e) => e.name);
+    expect(names).toContain("ok.txt");
+    expect(names.length).toBe(2);
+  });
+
+  test("a link to a file lists the target's size and mtime", async () => {
+    const dir = path.join(t.seededWorkdir("ada"), "sized");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, "target.txt"), "x".repeat(123));
+    symlinkSync("target.txt", path.join(dir, "link.txt"));
+    const body = (await list("sized")).json<FolderListing>();
+    const link = body.entries.find((e) => e.name === "link.txt");
+    expect(link).toMatchObject({ isLink: true, kind: "file", size: 123 });
+    expect(link?.modifiedAt).toBe(statSync(path.join(dir, "target.txt")).mtime.toISOString());
+  });
+
   test("a folder over the cap returns 1,000 entries and the full total", async () => {
     const body = (await list("many")).json<FolderListing>();
     expect(body.entries.length).toBe(1000);
@@ -227,6 +250,7 @@ describe("GET /files/raw", () => {
     const res = await raw("ü.txt");
     expect(res.statusCode).toBe(200);
     expect(String(res.headers["content-disposition"])).toContain("filename*=UTF-8''%C3%BC.txt");
+    expect(String(res.headers["content-disposition"])).toContain('filename="_.txt"');
   });
 
   test("a FIFO is refused, not streamed", async () => {
@@ -368,6 +392,15 @@ describe("PUT /files/file", () => {
     expect(existsSync(path.join(dir(), "nl2.txt"))).toBe(false);
   });
 
+  test("the hash of a >64 KiB file from GET /file equals the 409's currentHash", async () => {
+    writeFileSync(path.join(dir(), "bigish.txt"), "abc\n".repeat(30000));
+    const opened = (await open("bigish.txt")).json<OpenFile>();
+    const hash = opened.view.kind === "text" ? opened.view.hash : "";
+    const res = await save("bigish.txt", "new", sha256("stale"));
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.currentHash).toBe(hash);
+  });
+
   test("a missing parent folder is fs_error", async () => {
     const res = await save("nope/new.md", "x", "none");
     expect(res.statusCode).toBe(422);
@@ -416,6 +449,16 @@ describe("PUT /files/file", () => {
 describe("the route boundary", () => {
   test.each(ROUTES)("%s %s needs a session", async (method, tail) => {
     expect((await call(method, url("ada", tail), {})).statusCode).toBe(401);
+  });
+
+  test("an unauthenticated oversized PUT is 401, not 413", async () => {
+    const res = await t.app.inject({
+      method: "PUT",
+      url: url("ada", "file?baseHash=none&path=x.txt"),
+      headers: { "content-type": "text/plain" },
+      payload: "\n".repeat(MAX_TEXT_BYTES + 1),
+    });
+    expect(res.statusCode).toBe(401);
   });
 
   test.each(ROUTES)("%s %s refuses a .. path", async (method, tail) => {

@@ -1,10 +1,10 @@
+import { createHash } from "node:crypto";
 import { constants, type ReadStream } from "node:fs";
 import {
   type FileHandle,
   lstat,
   open as openFile,
   readdir,
-  readFile,
   readlink,
   realpath,
   stat,
@@ -17,7 +17,7 @@ import {
   type OpenFile,
   type SavedFile,
 } from "@open-factory/shared";
-import { ApiError } from "../errors.js";
+import { ApiError } from "../errors.ts";
 import { KeyLock } from "../profiles/key-lock.ts";
 import { fileHash } from "../profiles/profile-index.ts";
 import { type ImageMime, sniffType } from "../uploads/sniff.ts";
@@ -58,7 +58,8 @@ async function readHeadOf(fh: FileHandle, bytes: number): Promise<Buffer> {
 
 /** A file ready to stream: the open handle's stream, its size, its own name, and its image type when it is one. */
 export interface RawFile {
-  stream: ReadStream;
+  /** Absent for an empty file. */
+  stream?: ReadStream;
   size: number;
   name: string;
   image?: ImageMime;
@@ -91,40 +92,43 @@ export class WorkspaceFiles {
       const own = segments.length > 0 ? await lstat(dir) : undefined;
       const linkTarget = own?.isSymbolicLink() ? await readlink(dir) : undefined;
       const dirents = await readdir(dir, { withFileTypes: true });
-      const kinds = await Promise.all(
-        dirents.map(async (d): Promise<FileEntry["kind"]> => {
-          if (d.isSymbolicLink()) {
-            const s = await stat(path.join(dir, d.name)).catch(() => undefined);
-            return s ? (s.isDirectory() ? "folder" : "file") : "broken";
+      // A link is listed as what it points at, so its target's stat is kept; any other entry is lstat'd below.
+      const probed = await Promise.all(
+        dirents.map(async (d) => {
+          if (!d.isSymbolicLink()) {
+            return {
+              name: d.name,
+              isLink: false,
+              kind: d.isDirectory() ? "folder" : "file",
+            } as const;
           }
-          return d.isDirectory() ? "folder" : "file";
+          const info = await stat(path.join(dir, d.name)).catch(() => undefined);
+          const kind: FileEntry["kind"] = info
+            ? info.isDirectory()
+              ? "folder"
+              : "file"
+            : "broken";
+          return { name: d.name, isLink: true, kind, info } as const;
         }),
       );
-      const all = dirents
-        .map((d, i) => ({
-          name: d.name,
-          isLink: d.isSymbolicLink(),
-          kind: kinds[i] as FileEntry["kind"],
-        }))
-        .sort(
-          (a, b) =>
-            Number(b.kind === "folder") - Number(a.kind === "folder") || byName(a.name, b.name),
-        );
+      const all = probed.sort(
+        (a, b) =>
+          Number(b.kind === "folder") - Number(a.kind === "folder") || byName(a.name, b.name),
+      );
+      // One entry that vanished or can't be read keeps its row, without size and date; it never fails the listing.
       const entries = await Promise.all(
         all.slice(0, MAX_LIST_ENTRIES).map(async (e): Promise<FileEntry> => {
           const full = path.join(dir, e.name);
           const [info, target] = await Promise.all([
-            lstat(full),
-            e.isLink ? readlink(full) : undefined,
+            e.isLink ? e.info : lstat(full).catch(() => undefined),
+            e.isLink ? readlink(full).catch(() => undefined) : undefined,
           ]);
           return {
             name: e.name,
             kind: e.kind,
             isLink: e.isLink,
             ...(target !== undefined ? { linkTarget: target } : {}),
-            ...(e.kind === "broken"
-              ? {}
-              : { size: info.size, modifiedAt: info.mtime.toISOString() }),
+            ...(info ? { size: info.size, modifiedAt: info.mtime.toISOString() } : {}),
           };
         }),
       );
@@ -206,7 +210,11 @@ export class WorkspaceFiles {
         if (!st.isFile()) throw notRegular();
         const sniffed = sniffType(await readHeadOf(fh, Math.min(st.size, MAX_TEXT_BYTES)));
         const image = "kind" in sniffed && sniffed.kind === "image" ? sniffed.mime : undefined;
-        const stream = fh.createReadStream({ start: 0 });
+        // Bounded to the size read above, so the body never outgrows its content-length; a file that shrinks
+        // meanwhile yields a short body (accepted). An empty file (/proc-style too) is sent without streaming.
+        if (st.size === 0)
+          return { size: 0, name: segments.at(-1) ?? "", ...(image ? { image } : {}) };
+        const stream = fh.createReadStream({ start: 0, end: st.size - 1 });
         handedOff = true;
         return { stream, size: st.size, name: segments.at(-1) ?? "", ...(image ? { image } : {}) };
       } finally {
@@ -244,9 +252,8 @@ export class WorkspaceFiles {
           );
       return await this.locks.run(real, async () => {
         const existing = await stat(real).catch(missingAsUndefined);
-        if (existing && !existing.isFile())
-          throw new ApiError(422, "not_a_regular_file", "Only regular files can be saved.");
-        const current = existing ? fileHash(await readFile(real)) : null;
+        if (existing && !existing.isFile()) throw notRegularFile();
+        const current = existing ? await hashRegularFile(real) : null;
         if (current !== baseHash)
           throw new ApiError(
             409,
@@ -265,6 +272,26 @@ export class WorkspaceFiles {
     } catch (e) {
       throw fsError(e);
     }
+  }
+}
+
+const notRegularFile = () =>
+  new ApiError(422, "not_a_regular_file", "Only regular files can be saved.");
+
+/**
+ * The sha-256 hex of a regular file, streamed so memory stays bounded; the same digest `fileHash` gives. The handle
+ * is O_NONBLOCK and fstat'd first so a FIFO swapped in since the stat can't hang the save's lock.
+ */
+async function hashRegularFile(file: string): Promise<string> {
+  const fh = await openFile(file, constants.O_RDONLY | constants.O_NONBLOCK);
+  try {
+    if (!(await fh.stat()).isFile()) throw notRegularFile();
+    const hash = createHash("sha256");
+    for await (const chunk of fh.createReadStream({ start: 0, autoClose: false }))
+      hash.update(chunk);
+    return hash.digest("hex");
+  } finally {
+    await fh.close();
   }
 }
 

@@ -85,7 +85,7 @@ test("the database store reads live sources, live agents and indexed profiles; b
     profiles: () => profiles,
     kits: () => kits,
   });
-  const policy = new PolicyInputs({ db, defaultRuntime: () => "docker" });
+  const policy = new PolicyInputs({ db });
   const kits = new KitIndex({
     db,
     factoryHome: home,

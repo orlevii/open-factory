@@ -380,7 +380,7 @@ test("a profile whose skill became missing shows the issue after libraryChanged,
     db: h.t.db,
     config: cfg,
     library,
-    policy: new PolicyInputs({ db: h.t.db, defaultRuntime: () => "docker" }),
+    policy: new PolicyInputs({ db: h.t.db }),
     configs: new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() }),
     kits: fakeKitRefs(),
   });

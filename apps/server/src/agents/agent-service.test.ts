@@ -180,19 +180,18 @@ test("editing the profile afterwards changes nothing in the agent's config/ and 
   expect((await h.svc.summary(ref)).avatarVersion).toMatch(/^\d+-6$/);
 });
 
-test("the runtime: the body's, else the profile's, else the factory default; projects and may_spawn from the body", async () => {
+test("create from a profile that names no runtime writes docker", async () => {
   h.writeProfile("plain", "description: Plain.\n");
+  await h.profiles.scan();
+  await h.svc.create(body("rt-default", { profile: "plain" }), human);
+  expect(await agentYamlOf("rt-default")).toMatchObject({ runtime: "docker" });
+});
+
+test("the runtime: the body's, else the profile's; projects and may_spawn from the body", async () => {
   h.writeProfile("helper", "description: Helps.\n");
   await h.profiles.scan();
-  h.defaults.runtime = "local";
-  try {
-    await h.svc.create(body("rt-default", { profile: "plain" }), human);
-    expect(await agentYamlOf("rt-default")).toMatchObject({ runtime: "local" });
-    await h.svc.create(body("rt-body", { profile: "lead", runtime: "docker" }), human);
-    expect(await agentYamlOf("rt-body")).toMatchObject({ runtime: "docker" });
-  } finally {
-    h.defaults.runtime = "docker";
-  }
+  await h.svc.create(body("rt-body", { profile: "lead", runtime: "docker" }), human);
+  expect(await agentYamlOf("rt-body")).toMatchObject({ runtime: "docker" });
   await h.svc.create(
     body("rt-tpl", { profile: "lead", projects: [], maySpawn: ["helper"] }),
     human,
@@ -221,27 +220,6 @@ test("picking runtime local needs the factory's gate, and Docker for a bypass pr
   }
   expect(await agentRows("byp-1")).toEqual([]);
   expect(await agentRows("gate-1")).toEqual([]);
-});
-
-test("a runtime that resolves to local through the factory default meets the gate and the bypass rule", async () => {
-  h.writeProfile("bypass", "description: Bypass.\npermission_mode: bypass\n");
-  h.writeProfile("plain", "description: Plain.\n");
-  await h.profiles.scan();
-  h.defaults.runtime = "local";
-  try {
-    await expect(h.svc.create(body("byp-2", { profile: "bypass" }), human)).rejects.toMatchObject({
-      extra: { fields: { runtime: FIELD_MSG.bypassNeedsDocker } },
-    });
-    h.defaults.allowLocal = false;
-    await expect(h.svc.create(body("gate-2", { profile: "plain" }), human)).rejects.toMatchObject({
-      extra: { fields: { runtime: FIELD_MSG.localDisabled } },
-    });
-  } finally {
-    h.defaults.runtime = "docker";
-    h.defaults.allowLocal = true;
-  }
-  expect(await agentRows("byp-2")).toEqual([]);
-  expect(await agentRows("gate-2")).toEqual([]);
 });
 
 test("a create that fails after config/ was written removes the agent's folder", async () => {
@@ -584,6 +562,14 @@ test("a spawned agent can't be edited, archived or unarchived: 409 ephemeral_age
   expect(r?.display_name).toBe("Kid");
 });
 
+test("an agent with no model or effort has them null in its summary", async () => {
+  await h.svc.create(noProfile("bare-sum"), human);
+  expect(await h.svc.summary(await refFor("bare-sum"))).toMatchObject({
+    model: null,
+    effort: null,
+  });
+});
+
 test("a spawned agent's summary shows its spawner's credential and projects", async () => {
   const id = await createSpawner("spawner-8");
   await insertChild(h.sql, id, "spawner-8-aa11");
@@ -631,64 +617,54 @@ test("a human-managed agent reports its manager as a human", async () => {
   });
 });
 
-test("credential at create: zero credentials, several without a default, exactly one, the default (Review Focus 3)", async () => {
+test.each([
+  [
+    "zero credentials",
+    [],
+    {
+      error: {
+        code: "validation_error",
+        extra: { fields: { credential: "Add a credential in Settings → Credentials first." } },
+      },
+    },
+  ],
+  ["one credential", ["solo"], { yaml: { runtime: "docker", credential: "solo" } }],
+  [
+    "two credentials",
+    ["b", "a"],
+    {
+      error: {
+        code: "validation_error",
+        extra: { fields: { credential: "Pick a credential: there are 2 (a, b)." } },
+      },
+    },
+  ],
+] as const)("create without a credential: %s", async (_n, names, want) => {
   const c = await makeAgentServiceHarness();
   try {
     c.writeProfile("lead", "description: Leads.\n");
-    const noCredential = {
-      code: "validation_error",
-      extra: {
-        fields: { credential: "Set a default credential in Settings → Factory, or pick one." },
-      },
-    };
-    const make = (handle: string) =>
-      c.svc.create({ profile: "lead", handle, reportsTo: "or" }, human);
-    const yamlOf = async (handle: string) => {
-      const [r] = await agentRecords(c.db).where(eq(schema.principals.handle, handle));
-      if (!r) throw new Error(`no agent ${handle}`);
-      return parse(readFileSync(path.join(c.configDir(r.ref), "agent.yaml"), "utf8"));
-    };
-
-    // Zero credentials: refused, nothing created.
-    await expect(make("none")).rejects.toMatchObject(noCredential);
-    expect(await principalsByHandles(c.db, ["none"])).toEqual(new Map());
-    expect(existsSync(path.join(c.home, "agents"))).toBe(false);
-
-    // Exactly one: used, and written into agent.yaml, since no default would resolve it later.
-    await c.addCredential("only");
-    await make("one");
-    expect(await yamlOf("one")).toEqual({ runtime: "docker", credential: "only" });
-    const [row] = await agentRecords(c.db).where(eq(schema.principals.handle, "one"));
-    if (!row) throw new Error("no agent one");
+    for (const n of names) await c.addCredential(n);
+    const make = c.svc.create({ profile: "lead", handle: "newbie", reportsTo: "or" }, human);
+    if ("error" in want) {
+      await expect(make).rejects.toMatchObject(want.error);
+      expect(await principalsByHandles(c.db, ["newbie"])).toEqual(new Map());
+      expect(existsSync(path.join(c.home, "agents"))).toBe(false);
+      return;
+    }
+    await make;
+    const [row] = await agentRecords(c.db).where(eq(schema.principals.handle, "newbie"));
+    if (!row) throw new Error("no agent newbie");
+    expect(parse(readFileSync(path.join(c.configDir(row.ref), "agent.yaml"), "utf8"))).toEqual(
+      want.yaml,
+    );
     const resolver = new ConfigResolver({
       configs: c.configs,
       library: { resolveSkill: async () => ({ ok: false, reason: "not_added" }) as never },
       kits: fakeKits(),
-      runDefaults: () => ({ image: "img:1", warmWindowMinutes: 60 }),
+      serverImage: "img:1",
+      warmWindowMinutes: () => 60,
     });
-    expect((await resolver.effective(row)).config.credential).toBe("only");
-
-    // Two without a default: refused.
-    await c.addCredential("second");
-    await expect(make("two")).rejects.toMatchObject(noCredential);
-    expect(await principalsByHandles(c.db, ["two"])).toEqual(new Map());
-
-    // A factory default: inherited, so not written.
-    c.defaults.credential = "second";
-    expect(await make("follows")).toMatchObject({ credential: "second" });
-    expect(await yamlOf("follows")).toEqual({ runtime: "docker" });
-
-    // A pick wins over the default and is written.
-    await c.svc.create(
-      {
-        profile: "lead",
-        handle: "picked",
-        reportsTo: "or",
-        credential: "only",
-      },
-      human,
-    );
-    expect(await yamlOf("picked")).toEqual({ runtime: "docker", credential: "only" });
+    expect((await resolver.effective(row)).config.credential).toBe("solo");
   } finally {
     await c.close();
   }
@@ -707,19 +683,14 @@ const writeKit = (name: string, yaml = "description: A kit.\n") => {
   writeFileSync(path.join(dir, "kit.yaml"), yaml);
 };
 
-test("create without a profile: agent.yaml is the runtime alone, an empty workspace AGENTS.md, the handle as display name", async () => {
-  h.defaults.credential = "work";
-  try {
-    const a = await h.svc.create(noProfile("blank-1"), human);
-    expect(a).toMatchObject({ handle: "blank-1", displayName: "blank-1", runtime: "docker" });
-    const ref = await refFor("blank-1");
-    expect(await agentYamlOf("blank-1")).toEqual({ runtime: "docker" });
-    expect(readFileSync(path.join(h.workdir(ref), "AGENTS.md"), "utf8")).toBe("");
-    expect(readdirSync(h.configDir(ref)).sort()).toEqual(["agent.yaml"]);
-    expect(h.runtimes.requestRestart).not.toHaveBeenCalled();
-  } finally {
-    delete h.defaults.credential;
-  }
+test("create without a profile: agent.yaml is the runtime and credential, an empty workspace AGENTS.md, the handle as display name", async () => {
+  const a = await h.svc.create(noProfile("blank-1", { credential: "work" }), human);
+  expect(a).toMatchObject({ handle: "blank-1", displayName: "blank-1", runtime: "docker" });
+  const ref = await refFor("blank-1");
+  expect(await agentYamlOf("blank-1")).toEqual({ runtime: "docker", credential: "work" });
+  expect(readFileSync(path.join(h.workdir(ref), "AGENTS.md"), "utf8")).toBe("");
+  expect(readdirSync(h.configDir(ref)).sort()).toEqual(["agent.yaml"]);
+  expect(h.runtimes.requestRestart).not.toHaveBeenCalled();
 });
 
 test("create without a profile writes the given kits and may_spawn; an unknown kit is refused and leaves nothing", async () => {
@@ -746,7 +717,7 @@ test("create without a profile writes the given kits and may_spawn; an unknown k
   expect(readdirSync(path.join(h.home, "agents")).sort()).toEqual(before);
 });
 
-test("create without a profile: the only credential is written into agent.yaml (no default)", async () => {
+test("create without a profile: the only credential is written into agent.yaml", async () => {
   await h.svc.create(noProfile("blank-4"), human);
   expect(await agentYamlOf("blank-4")).toEqual({ runtime: "docker", credential: "work" });
 });

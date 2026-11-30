@@ -96,8 +96,6 @@ export class SpawnService {
       kits: Pick<KitIndex, "layerOf">;
       workspace: Workspace;
       configs: Pick<AgentConfigStore, "create" | "discard" | "parse">;
-      /** The factory default runtime: a profile that names none runs on it (spec §7.1). */
-      defaultRuntime: () => "docker" | "local";
       router: Pick<Router, "persistPeerEvents" | "handOffRows" | "handOffBrief">;
       runtimes: Pick<AgentRuntimes, "startedOf">;
       /** The spawner's current effective config, the other half of what it passes on (I2 §6.2). */
@@ -184,12 +182,12 @@ export class SpawnService {
 
   /**
    * The copy a spawn of `name` writes, or null when the profile is missing, invalid or can't be copied. The child's
-   * runtime is the profile's, else the factory default (spec §7.1), fixed from here on.
+   * runtime is the profile's, else docker (spec §7.1), fixed from here on.
    */
   private async copyOf(name: string): Promise<Copy | null> {
     try {
       const profile = await this.d.profiles.loadValid(name);
-      const runtime = resolveProfileRuntime(profile.doc.yaml.runtime, this.d.defaultRuntime());
+      const runtime = resolveProfileRuntime(profile.doc.yaml.runtime);
       if (!runtime) return null;
       const copy = await readProfileCopy(profile, name, this.d.profiles.dir);
       const files = copyFiles(

@@ -22,8 +22,8 @@ const silent = { debug() {}, info() {}, warn() {}, error() {} };
 
 /**
  * An `AgentService` over a fresh test database and `FACTORY_HOME`, with the real profile index, workspace and config
- * store, and recording stand-ins for the runtimes, the router and the bus (no process ever starts). The factory
- * defaults are the mutable `defaults`.
+ * store, and recording stand-ins for the runtimes, the router and the bus (no process ever starts). The factory's
+ * local-runtime gate is the mutable `defaults.allowLocal`.
  */
 export async function makeAgentServiceHarness() {
   const t = await createTestDb();
@@ -37,19 +37,15 @@ export async function makeAgentServiceHarness() {
   });
   const library = hostOnlyLibrary(hostClaude, home);
   const lock = new KeyedMutex();
-  const policy = new PolicyInputs({ db: t.db, defaultRuntime: () => defaults.runtime });
+  const policy = new PolicyInputs({ db: t.db });
   const configs = new AgentConfigStore({ factoryHome: home, lock });
   const kits = testKitIndex({ db: t.db, factoryHome: home, library, configs, policy });
   const profiles = new ProfileIndex({ db: t.db, config, library, policy, configs, kits });
   const workspace = new Workspace({ factoryHome: home, library, cliBundle: home, lock });
-  const defaults: {
+  const defaults = {
     /** The factory's local-runtime gate. */
-    allowLocal: boolean;
-    credential?: string;
-    runtime: "docker" | "local";
-    model?: string;
-    effort?: "low" | "medium" | "high" | "xhigh" | "max";
-  } = { allowLocal: true, runtime: "docker" };
+    allowLocal: true,
+  };
   const runtimes = {
     get: vi.fn(async (_id: string) => undefined),
     refresh: vi.fn(async (_id: string) => {}),
@@ -85,14 +81,6 @@ export async function makeAgentServiceHarness() {
     bus,
     publishPrincipal,
     localRuntimeAllowed: () => defaults.allowLocal,
-    runDefaults: () => ({
-      image: "img:1",
-      warmWindowMinutes: 60,
-      ...(defaults.credential ? { credential: defaults.credential } : {}),
-      ...(defaults.model ? { model: defaults.model } : {}),
-      ...(defaults.effort ? { effort: defaults.effort } : {}),
-    }),
-    defaultRuntime: () => defaults.runtime,
   });
   await seedTestUser(t.db, "or");
 

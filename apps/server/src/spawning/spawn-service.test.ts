@@ -203,9 +203,7 @@ test("a profile that names no runtime gives the child the factory default runtim
   const r = await fixed(t).spawn(lead.id, args({ profile: "plain", suffix: "p" }), null);
   if (!r.ok) throw new Error(r.message);
   const child = await agentRowOf(t.app, r.handle);
-  expect(childYaml(t, child?.ref ?? "")).toEqual({
-    runtime: t.app.factorySettings.get().defaultRuntime,
-  });
+  expect(childYaml(t, child?.ref ?? "")).toEqual({ runtime: "docker" });
 });
 
 test("a successful spawn publishes principal_updated for the new agent, a refused one doesn't", async () => {
@@ -583,7 +581,6 @@ function serviceDeps(app: T): ConstructorParameters<typeof SpawnService>[0] {
     kits: app.app.kits,
     workspace: app.app.workspace,
     configs: new AgentConfigStore({ factoryHome: app.factoryHome, lock: app.app.workspaceLock }),
-    defaultRuntime: () => app.app.factorySettings.get().defaultRuntime,
     router: app.app.router,
     runtimes: app.app.runtimes,
     resolver: app.app.resolver,

@@ -15,7 +15,6 @@ import {
   LOCAL_RUNTIME_REFUSAL,
   type ProfileIssue,
   type ReportsTo,
-  type ResolvedValue,
   touchesLocalRuntime,
   treeOrder,
 } from "@open-factory/shared";
@@ -54,7 +53,6 @@ import type { EventBus } from "./event-bus.ts";
 import type { Exec, Tx } from "./event-store.ts";
 import { type PolicyInputs, resolveProfileRuntime } from "./policy-inputs.ts";
 import { agentYamlText, copyFiles, NO_PROFILE_COPY, readProfileCopy } from "./profile-copy.ts";
-import type { RunDefaults } from "./run-settings.ts";
 import type { AgentRuntimes } from "./runtimes.ts";
 
 /**
@@ -103,10 +101,13 @@ type Manager =
 
 const handleTaken = () => new FieldError("handle", FIELD_MSG.handleTaken, "handle_taken");
 
-/** Spec §7.1: create found no credential to pick, inherit or fall back to (exact copy). */
-export const FACTORY_DEFAULT_LOCAL_REFUSAL =
-  "The factory default runtime is local, which only humans can create. Pass runtime: docker.";
-export const NO_CREDENTIAL = "Set a default credential in Settings → Factory, or pick one.";
+/** Spec §7.1: create found no credential to pick (exact copy); `names` are the factory's credentials. */
+export const NO_CREDENTIAL = (names: string[]): string => {
+  const sorted = [...names].sort();
+  return sorted.length === 0
+    ? "Add a credential in Settings → Credentials first."
+    : `Pick a credential: there are ${sorted.length} (${sorted.join(", ")}).`;
+};
 
 const unique = (xs: string[]) => [...new Set(xs)];
 
@@ -216,10 +217,6 @@ export class AgentService {
       publishPrincipal: PublishPrincipal;
       /** The factory's local-runtime gate (`config.allowLocalRuntime`), read live. */
       localRuntimeAllowed: () => boolean;
-      /** The factory defaults (spec §7.1), read live: the summaries' inherited values and the credential at create. */
-      runDefaults: () => RunDefaults;
-      /** Settings → Factory "Default runtime": what a create resolves to when neither body nor profile names one. */
-      defaultRuntime: () => "docker" | "local";
       /** S9 §10.1: unarchive recomputes every schedule targeting the agent in its transaction (no catch-up). */
       scheduling?: {
         recomputeForTarget(tx: Tx, agentId: string): Promise<void>;
@@ -344,7 +341,6 @@ export class AgentService {
     const rows = shown.map((s) => s.row);
     const managers = knownManagers ?? (await this.managersOf(rows));
     const yamlOf = this.yamlReader();
-    const defaults = this.d.runDefaults();
     const liveIds = rows.filter((r) => !r.archivedAt && !r.terminatedAt).map((r) => r.id);
     const reportCount = new Map<string, number>();
     if (liveIds.length > 0)
@@ -386,13 +382,6 @@ export class AgentService {
       )
       .groupBy(schema.schedules.targetAgentId))
       scheduleCount.set(r.agentId, r.n);
-    const pick = (own: string | undefined, factory: string | undefined): ResolvedValue =>
-      own
-        ? { value: own, source: "agent" }
-        : factory
-          ? { value: factory, source: "factory" }
-          : { value: null, source: null };
-
     return Promise.all(
       shown.map(async ({ row: r, depth }) => {
         const ref = principalOf(r, managers).ref;
@@ -410,8 +399,8 @@ export class AgentService {
           kind: r.kind as "persistent" | "ephemeral",
           runtime,
           reportsTo: reportsToOf(r, managers),
-          model: pick(yaml?.model, defaults.model),
-          effort: pick(yaml?.effort, defaults.effort),
+          model: yaml?.model ?? null,
+          effort: yaml?.effort ?? null,
           reports: reportCount.get(r.id) ?? 0,
           openTasks: openTasks.get(r.id) ?? 0,
           scheduleCount: scheduleCount.get(r.id) ?? 0,
@@ -419,7 +408,7 @@ export class AgentService {
           avatarVersion: await this.d.configs.avatarVersion(ref),
           color: r.color,
           manageOrg: r.manageOrg,
-          credential: owner?.credential ?? defaults.credential ?? null,
+          credential: owner?.credential ?? null,
           projects: [...(owner?.projects ?? [])].sort(),
           depth,
           archivedAt: r.archivedAt ? r.archivedAt.toISOString() : null,
@@ -479,11 +468,10 @@ export class AgentService {
   }
 
   /**
-   * Spec §7.1, at create: the pick (which must exist), else nothing (the agent inherits the factory default, when that
-   * names a credential that exists), else the only credential, else refused. What it returns is written into
-   * agent.yaml: the only-credential fallback too, since no default would resolve it later.
+   * Spec §7.1, at create: the pick (which must exist), else the only credential, else refused. What it returns is
+   * written into agent.yaml.
    */
-  private async createCredential(picked: string | undefined): Promise<string | undefined> {
+  private async createCredential(picked: string | undefined): Promise<string> {
     const names = (
       await this.d.db.select({ name: schema.credentials.name }).from(schema.credentials)
     ).map((c) => c.name);
@@ -491,10 +479,9 @@ export class AgentService {
       if (!names.includes(picked)) throw new FieldError("credential", FIELD_MSG.chooseCredential);
       return picked;
     }
-    const fallback = this.d.runDefaults().credential;
-    if (fallback && names.includes(fallback)) return undefined;
-    if (names.length === 1) return names[0];
-    throw new FieldError("credential", NO_CREDENTIAL);
+    const [only] = names;
+    if (names.length === 1 && only) return only;
+    throw new FieldError("credential", NO_CREDENTIAL(names));
   }
 
   /** In the write transaction: a human manager is still enabled (FOR SHARE serializes with a disable). */
@@ -625,20 +612,12 @@ export class AgentService {
     // handle (a profile's display name labels the profile, not each agent made from it).
     const description = given ?? profile?.config.description ?? "";
     const displayName = b.displayName ?? b.handle;
-    // Spec §7.1: the body's, else the profile's, else the factory default; fixed from here on.
+    // Spec §7.1: the body's, else the profile's, else docker; fixed from here on.
     const named = profile?.doc.yaml.runtime;
     // The rule the policy reads too. A valid profile names docker, local or nothing, so this resolves.
-    const profileRuntime = resolveProfileRuntime(named, this.d.defaultRuntime());
+    const profileRuntime = resolveProfileRuntime(named);
     if (!profileRuntime) throw new Error(`profile ${b.profile} names an unknown runtime`);
     const runtime = b.runtime ?? profileRuntime;
-    // An agent never creates a local agent. When nothing but the factory default made it local, say so by name.
-    if (
-      actor.kind === "agent" &&
-      runtime === "local" &&
-      b.runtime === undefined &&
-      named === undefined
-    )
-      throw new OrgRefusedError(FACTORY_DEFAULT_LOCAL_REFUSAL);
     // Re-check under the lock against the profile as just parsed: the index may have moved since the pre-check.
     if (actor.kind === "agent") await this.assertCreateNotLocal(b, actor, runtime);
     // Judged on the runtime written, however it resolved. A profile that itself names local is exempt from the gate
@@ -663,7 +642,7 @@ export class AgentService {
       agentYamlText(profileYaml, {
         runtime,
         ...(b.projects ? { projects: b.projects } : {}),
-        ...(credential ? { credential } : {}),
+        credential,
         ...(b.kits ? { kits: b.kits } : {}),
         ...(b.maySpawn ? { maySpawn: b.maySpawn } : {}),
       }),

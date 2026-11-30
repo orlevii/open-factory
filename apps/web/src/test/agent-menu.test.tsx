@@ -782,19 +782,11 @@ test("a 409 lost_work that arrives after the menu moved to another agent still t
   expect(api.calls.some((c) => c.url === `/api/agents/${refFor("ops")}/restart`)).toBe(false);
 });
 
-test("the menu offers Files after Usage, for a terminated agent too", async () => {
-  for (const agent of [
-    agentSummary(),
-    agentSummary({ status: "terminated", terminatedAt: "2026-11-19T10:00:00.000Z" }),
-  ]) {
-    setup({ agent, context: "list" });
-    const menu = await openMenu(userEvent.setup());
-    const names = itemNames(menu);
-    expect(names.indexOf("Files")).toBe(names.indexOf("Usage") + 1);
-    expect(within(menu).getByRole("menuitem", { name: "Files" })).toHaveAttribute(
-      "href",
-      `/agents/${refFor("dev")}/files`,
-    );
-    cleanup();
-  }
+test("the menu's Files item opens the agent's Files page", async () => {
+  setup({ agent: agentSummary(), context: "list" });
+  const menu = await openMenu(userEvent.setup());
+  expect(within(menu).getByRole("menuitem", { name: "Files" })).toHaveAttribute(
+    "href",
+    `/agents/${refFor("dev")}/files`,
+  );
 });

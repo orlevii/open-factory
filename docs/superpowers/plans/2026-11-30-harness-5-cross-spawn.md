@@ -229,6 +229,7 @@ export function humanText(r: SpawnRefusal): string;   // picker and Create
 - secrets only → `Spawned agents get designer's secrets: FIGMA_TOKEN.` (today's text);
 - plus a credential → `Spawned agents get designer's secrets: FIGMA_TOKEN. They use credential team-key.`;
 - a Codex profile → adds `They run on Codex, with no approval prompts. Its limits are its container and the profile's forbidden commands.` (kept in sync with the Codex Permissions note, spec §17.2);
+- a **local** Codex profile → adds `They run on Codex directly on this machine, with full access and no approval prompts.` instead of the container sentence, and its option carries the `⚠ Local · full access` badge (spec §17.1a);
 - a Claude Code bypass profile → adds `They run without permission checks (bypass mode).`, or `They run on Claude Code without permission checks (bypass mode).` when the spawner is on another harness;
 - the note is one muted paragraph (no bullets, no icon, never behind a disclosure), ordered secrets → credential → permissions, every sentence starting "Spawned agents" or "They"; the credential name is plain text. When the option also has a refusal note, the refusal comes first (designer, 2026-11-30);
 - an auto Claude Code profile with nothing else → `null`.

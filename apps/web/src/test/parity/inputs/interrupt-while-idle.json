@@ -1,0 +1,129 @@
+[
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:01.000Z",
+    "event": {
+      "claudeCodeVersion": "2.1.327",
+      "cwd": "/spike",
+      "mcpServers": [],
+      "model": "claude-haiku-5-5",
+      "sessionId": "48c55ba3-00b8-4cc0-818f-81313c8899da",
+      "type": "session_started"
+    },
+    "seq": 1,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:02.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 2,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:03.000Z",
+    "event": {
+      "blockIndex": 0,
+      "messageId": "msg_011ChAvBUQZWmwr9L56xZcJJ",
+      "text": "OK",
+      "type": "assistant_text"
+    },
+    "seq": 3,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:04.000Z",
+    "event": {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1795045800,
+      "status": "allowed",
+      "type": "rate_limit_status",
+      "utilization": 0.04
+    },
+    "seq": 4,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:05.000Z",
+    "event": {
+      "cacheReadTokens": 27539,
+      "cacheWriteTokens": 0,
+      "costUsd": 0.00027759000000000003,
+      "durationMs": 833,
+      "inputTokens": 2,
+      "model": "claude-haiku-5-5",
+      "numTurns": 1,
+      "outputTokens": 4,
+      "type": "usage"
+    },
+    "seq": 5,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:06.000Z",
+    "event": {
+      "isError": false,
+      "numTurns": 1,
+      "terminalReason": "completed",
+      "type": "turn_end"
+    },
+    "seq": 6,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:07.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 7,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:08.000Z",
+    "event": {
+      "blockIndex": 0,
+      "messageId": "msg_011ChAvBuAarnjCAcTkpTUQg",
+      "text": "HERON",
+      "type": "assistant_text"
+    },
+    "seq": 8,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:09.000Z",
+    "event": {
+      "cacheReadTokens": 15308,
+      "cacheWriteTokens": 24744,
+      "costUsd": 0.00510458,
+      "durationMs": 865,
+      "inputTokens": 2,
+      "model": "claude-haiku-5-5",
+      "numTurns": 1,
+      "outputTokens": 5,
+      "type": "usage"
+    },
+    "seq": 9,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:10.000Z",
+    "event": {
+      "isError": false,
+      "numTurns": 1,
+      "terminalReason": "completed",
+      "type": "turn_end"
+    },
+    "seq": 10,
+    "turnId": "t2"
+  }
+]

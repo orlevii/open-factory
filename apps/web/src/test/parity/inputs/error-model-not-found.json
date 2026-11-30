@@ -1,0 +1,67 @@
+[
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:01.000Z",
+    "event": {
+      "claudeCodeVersion": "2.1.327",
+      "cwd": "/spike/work/a",
+      "mcpServers": [],
+      "model": "claude-nonexistent-9",
+      "sessionId": "de118a62-d576-4a28-87a6-168d25144ced",
+      "type": "session_started"
+    },
+    "seq": 1,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:02.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 2,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:03.000Z",
+    "event": {
+      "code": "model_not_found",
+      "message": "There's an issue with the selected model (claude-nonexistent-9). It may not exist or you may not have access to it. Run --model to pick a different model.",
+      "source": "api",
+      "type": "error"
+    },
+    "seq": 3,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:04.000Z",
+    "event": {
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0,
+      "costUsd": 0,
+      "durationMs": 853,
+      "inputTokens": 0,
+      "model": "claude-nonexistent-9",
+      "numTurns": 1,
+      "outputTokens": 0,
+      "type": "usage"
+    },
+    "seq": 4,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:05.000Z",
+    "event": {
+      "apiErrorStatus": 404,
+      "isError": true,
+      "numTurns": 1,
+      "terminalReason": "api_error",
+      "type": "turn_end"
+    },
+    "seq": 5,
+    "turnId": "t1"
+  }
+]

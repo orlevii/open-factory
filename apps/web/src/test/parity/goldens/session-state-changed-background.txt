@@ -1,0 +1,5 @@
+Sleep 8 seconds then echo donesleep 8 && echo doneFinished10:00Background command "Sleep 8 seconds then echo done" completed (exit code 0) [Row actions]
+Dev agent@…@…10:00startedOpens in a new tab [Row actions]
+Worked 2s · 1 tool call [Row actions]
+Dev agent@…@…10:00finishedOpens in a new tab [Row actions]
+Woke for a background task · 0s [Row actions]

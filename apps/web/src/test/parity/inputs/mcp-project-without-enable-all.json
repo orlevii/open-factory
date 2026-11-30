@@ -1,0 +1,139 @@
+[
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:01.000Z",
+    "event": {
+      "claudeCodeVersion": "2.1.327",
+      "cwd": "/spike/a/wd",
+      "mcpServers": [
+        {
+          "name": "proj",
+          "status": "connected"
+        }
+      ],
+      "model": "claude-haiku-5-5",
+      "sessionId": "0a4ce209-7b93-4aa7-94ce-c12eddbbb250",
+      "type": "session_started"
+    },
+    "seq": 1,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:02.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 2,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:03.000Z",
+    "event": {
+      "blockIndex": 1,
+      "input": {
+        "max_results": 5,
+        "query": "proj canary"
+      },
+      "messageId": "msg_011ChBECtfwisRkd36nFHm5F",
+      "name": "ToolSearch",
+      "toolUseId": "toolu_01NHmsNSqLvSQqDtauqCBjGj",
+      "type": "tool_call"
+    },
+    "seq": 3,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:04.000Z",
+    "event": {
+      "content": "[tool_reference mcp__proj__canary]",
+      "isError": false,
+      "toolUseId": "toolu_01NHmsNSqLvSQqDtauqCBjGj",
+      "type": "tool_result"
+    },
+    "seq": 4,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:05.000Z",
+    "event": {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1795045800,
+      "status": "allowed",
+      "type": "rate_limit_status",
+      "utilization": 0.39
+    },
+    "seq": 5,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:06.000Z",
+    "event": {
+      "blockIndex": 0,
+      "input": {},
+      "messageId": "msg_011ChBECy7MFUbq9jeVeUzqp",
+      "name": "mcp__proj__canary",
+      "toolUseId": "toolu_01Gmc9S26okrdSW2EwvM1pDa",
+      "type": "tool_call"
+    },
+    "seq": 6,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:07.000Z",
+    "event": {
+      "content": "PROJ-CANARY-77",
+      "isError": false,
+      "toolUseId": "toolu_01Gmc9S26okrdSW2EwvM1pDa",
+      "type": "tool_result"
+    },
+    "seq": 7,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:08.000Z",
+    "event": {
+      "blockIndex": 0,
+      "messageId": "msg_011ChBED5nRxGQopnz36MBhk",
+      "text": "PROJ-CANARY-77",
+      "type": "assistant_text"
+    },
+    "seq": 8,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:09.000Z",
+    "event": {
+      "cacheReadTokens": 49210,
+      "cacheWriteTokens": 6622,
+      "costUsd": 0.0018941,
+      "durationMs": 3430,
+      "inputTokens": 6,
+      "model": "claude-haiku-5-5",
+      "numTurns": 3,
+      "outputTokens": 154,
+      "type": "usage"
+    },
+    "seq": 9,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:10.000Z",
+    "event": {
+      "isError": false,
+      "numTurns": 3,
+      "terminalReason": "completed",
+      "type": "turn_end"
+    },
+    "seq": 10,
+    "turnId": "t1"
+  }
+]

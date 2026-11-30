@@ -1,0 +1,308 @@
+[
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:01.000Z",
+    "event": {
+      "claudeCodeVersion": "2.1.327",
+      "cwd": "/spike/work/a",
+      "mcpServers": [],
+      "model": "claude-haiku-5-5",
+      "sessionId": "00e71a9e-feca-4be0-a35b-8232c65c3dca",
+      "type": "session_started"
+    },
+    "seq": 1,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:02.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 2,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:03.000Z",
+    "event": {
+      "blockIndex": 0,
+      "input": {
+        "max_results": 1,
+        "query": "select:CronCreate"
+      },
+      "messageId": "msg_011ChAo9wwQdmvKD1Y2Ge3H5",
+      "name": "ToolSearch",
+      "toolUseId": "toolu_01AqgVkAYaZHnttTiucFckZX",
+      "type": "tool_call"
+    },
+    "seq": 3,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:04.000Z",
+    "event": {
+      "content": "[tool_reference CronCreate]",
+      "isError": false,
+      "toolUseId": "toolu_01AqgVkAYaZHnttTiucFckZX",
+      "type": "tool_result"
+    },
+    "seq": 4,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:05.000Z",
+    "event": {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1795027800,
+      "status": "allowed",
+      "type": "rate_limit_status",
+      "utilization": 0.13
+    },
+    "seq": 5,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:06.000Z",
+    "event": {
+      "blockIndex": 1,
+      "input": {
+        "cron": "* * * * *",
+        "prompt": "Reply with the word ONESHOT.",
+        "recurring": false
+      },
+      "messageId": "msg_011ChAoA2egPGa7o74Xm6tuk",
+      "name": "CronCreate",
+      "toolUseId": "toolu_012Xw3GAzeJj6kYGoqcg1Mfx",
+      "type": "tool_call"
+    },
+    "seq": 6,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:07.000Z",
+    "event": {
+      "content": "Scheduled one-shot task 42441813 (Every minute). Next run: Nov 18 6:35pm. Session-only (not written to disk, dies when Claude exits). It will fire once then auto-delete.",
+      "isError": false,
+      "toolUseId": "toolu_012Xw3GAzeJj6kYGoqcg1Mfx",
+      "type": "tool_result"
+    },
+    "seq": 7,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:08.000Z",
+    "event": {
+      "cronId": "42441813",
+      "durable": false,
+      "humanSchedule": "Every minute",
+      "nextFireAt": 1795023300000,
+      "recurring": false,
+      "type": "cron_created"
+    },
+    "seq": 8,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:09.000Z",
+    "event": {
+      "blockIndex": 0,
+      "messageId": "msg_011ChAoACYk5GVJ6o1vmpGvN",
+      "text": "Created one-shot job **42441813**. It's set to fire at the next minute boundary (Nov 18, 6:35pm local) with the prompt \"Reply with the word ONESHOT.\" It's session-only and will auto-delete after firing.",
+      "type": "assistant_text"
+    },
+    "seq": 9,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:10.000Z",
+    "event": {
+      "cacheReadTokens": 65653,
+      "cacheWriteTokens": 18498,
+      "costUsd": 0.0045552299999999995,
+      "durationMs": 4461,
+      "inputTokens": 6,
+      "model": "claude-haiku-5-5",
+      "numTurns": 3,
+      "outputTokens": 397,
+      "type": "usage"
+    },
+    "seq": 10,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:11.000Z",
+    "event": {
+      "isError": false,
+      "numTurns": 3,
+      "terminalReason": "completed",
+      "type": "turn_end"
+    },
+    "seq": 11,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:12.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 12,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:13.000Z",
+    "event": {
+      "blockIndex": 0,
+      "messageId": "msg_011ChAoAGxeV7iLHL1xHC45C",
+      "text": "ONESHOT",
+      "type": "assistant_text"
+    },
+    "seq": 13,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:14.000Z",
+    "event": {
+      "cacheReadTokens": 33351,
+      "cacheWriteTokens": 94,
+      "costUsd": 0.00035671,
+      "durationMs": 732,
+      "inputTokens": 4,
+      "model": "claude-haiku-5-5",
+      "numTurns": 1,
+      "outputTokens": 8,
+      "type": "usage"
+    },
+    "seq": 14,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:15.000Z",
+    "event": {
+      "isError": false,
+      "numTurns": 1,
+      "originKind": "cron",
+      "terminalReason": "completed",
+      "type": "turn_end"
+    },
+    "seq": 15,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:16.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 16,
+    "turnId": "t3"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:17.000Z",
+    "event": {
+      "blockIndex": 0,
+      "input": {
+        "max_results": 1,
+        "query": "select:CronList"
+      },
+      "messageId": "msg_011ChAoAL2hCfYtyj6MuwoeY",
+      "name": "ToolSearch",
+      "toolUseId": "toolu_01BYKRrEtcHeFYQLnD19iw2g",
+      "type": "tool_call"
+    },
+    "seq": 17,
+    "turnId": "t3"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:18.000Z",
+    "event": {
+      "content": "[tool_reference CronList]",
+      "isError": false,
+      "toolUseId": "toolu_01BYKRrEtcHeFYQLnD19iw2g",
+      "type": "tool_result"
+    },
+    "seq": 18,
+    "turnId": "t3"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:19.000Z",
+    "event": {
+      "blockIndex": 0,
+      "input": {},
+      "messageId": "msg_011ChAoAPkg1dKCrtTZAx9MD",
+      "name": "CronList",
+      "toolUseId": "toolu_01Q2car79bkWpa5YPexTieda",
+      "type": "tool_call"
+    },
+    "seq": 19,
+    "turnId": "t3"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:20.000Z",
+    "event": {
+      "content": "No scheduled jobs.",
+      "isError": false,
+      "toolUseId": "toolu_01Q2car79bkWpa5YPexTieda",
+      "type": "tool_result"
+    },
+    "seq": 20,
+    "turnId": "t3"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:21.000Z",
+    "event": {
+      "blockIndex": 0,
+      "messageId": "msg_011ChAoASHyHkJ49e9VRzRhs",
+      "text": "No cron jobs exist right now. The one-shot job 42441813 has already fired and auto-deleted.",
+      "type": "assistant_text"
+    },
+    "seq": 21,
+    "turnId": "t3"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:22.000Z",
+    "event": {
+      "cacheReadTokens": 100675,
+      "cacheWriteTokens": 347,
+      "costUsd": 0.0011462500000000001,
+      "durationMs": 2141,
+      "inputTokens": 6,
+      "model": "claude-haiku-5-5",
+      "numTurns": 3,
+      "outputTokens": 139,
+      "type": "usage"
+    },
+    "seq": 22,
+    "turnId": "t3"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:23.000Z",
+    "event": {
+      "isError": false,
+      "numTurns": 3,
+      "terminalReason": "completed",
+      "type": "turn_end"
+    },
+    "seq": 23,
+    "turnId": "t3"
+  }
+]

@@ -1,0 +1,5 @@
+Subagent in this session · general-purpose · Owl fact, no toolsDoneOwls can rotate their heads up to 270 degrees, allowing them to see behind themselves without moving their body. Their asymmetrical ear placement, found in many species, helps them pinpoint the exact location of sounds in complete darkness.0 tool calls · 0s · 10.6k tokens10:00 [Subagent in this session · general-purpose · Owl fact, no tools · Done | Row actions]
+Dev agent@…@…10:00The owl-fact subagent is still running in the background, so I don't have its answer yet. I'll relay it in one line once the completion notification arrives.Opens in a new tab [Row actions]
+Worked 1s · 1 tool call [Row actions]
+Dev agent@…@…10:00Owls can rotate their heads up to 270 degrees, and many species have asymmetrical ears that help them pinpoint sounds in total darkness.Opens in a new tab [Row actions]
+Woke for a background task · 0s [Row actions]

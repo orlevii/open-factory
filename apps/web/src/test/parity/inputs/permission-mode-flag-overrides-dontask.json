@@ -1,0 +1,112 @@
+[
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:01.000Z",
+    "event": {
+      "claudeCodeVersion": "2.1.327",
+      "cwd": "/spike/d/wd",
+      "mcpServers": [],
+      "model": "claude-haiku-5-5",
+      "sessionId": "b1ae39f7-bfd1-4497-afe9-1f8e7fbd6ba2",
+      "type": "session_started"
+    },
+    "seq": 1,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:02.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 2,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:03.000Z",
+    "event": {
+      "blockIndex": 0,
+      "input": {
+        "command": "echo RAN-$((40+2))",
+        "description": "Print RAN-42 using arithmetic expansion"
+      },
+      "messageId": "msg_011ChBEFW9hrZkQ1ErCNU2Gm",
+      "name": "Bash",
+      "toolUseId": "toolu_01XvRDnbyG1X4tZwNzrhuknk",
+      "type": "tool_call"
+    },
+    "seq": 3,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:04.000Z",
+    "event": {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1795045800,
+      "status": "allowed",
+      "type": "rate_limit_status",
+      "utilization": 0.39
+    },
+    "seq": 4,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:05.000Z",
+    "event": {
+      "content": "RAN-42",
+      "isError": false,
+      "meta": {
+        "interrupted": false,
+        "tool": "Bash"
+      },
+      "toolUseId": "toolu_01XvRDnbyG1X4tZwNzrhuknk",
+      "type": "tool_result"
+    },
+    "seq": 5,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:06.000Z",
+    "event": {
+      "blockIndex": 0,
+      "messageId": "msg_011ChBEFgJPNTSLdkKCo69u5",
+      "text": "RAN-42",
+      "type": "assistant_text"
+    },
+    "seq": 6,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:07.000Z",
+    "event": {
+      "cacheReadTokens": 30407,
+      "cacheWriteTokens": 6320,
+      "costUsd": 0.0016194700000000002,
+      "durationMs": 3145,
+      "inputTokens": 4,
+      "model": "claude-haiku-5-5",
+      "numTurns": 2,
+      "outputTokens": 102,
+      "type": "usage"
+    },
+    "seq": 7,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:08.000Z",
+    "event": {
+      "isError": false,
+      "numTurns": 2,
+      "terminalReason": "completed",
+      "type": "turn_end"
+    },
+    "seq": 8,
+    "turnId": "t1"
+  }
+]

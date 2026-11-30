@@ -1,0 +1,129 @@
+[
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:01.000Z",
+    "event": {
+      "claudeCodeVersion": "2.1.327",
+      "cwd": "/spike/work",
+      "mcpServers": [],
+      "model": "claude-haiku-5-5",
+      "sessionId": "3ec58f9d-bcc3-483a-bef3-cc0c5cbd650c",
+      "type": "session_started"
+    },
+    "seq": 1,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:02.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 2,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:03.000Z",
+    "event": {
+      "blockIndex": 0,
+      "messageId": "msg_011ChGefbsiqnKFNSNNagpEe",
+      "text": "# The History of Lighthouses\n\nFor as long as people have travelled by sea, they have needed ways to find their way home. The lighthouse is one of humanity's oldest answers to that problem: a fixed beacon, built on a headland, reef, or harbour, that tells a sailor where land lies and where danger waits.\n\nThe most famous early example was the Pharos of Alexandria, built around 280 BCE during the reign of Ptolemy II on the small island of Pharos. Its tower rose several hundred feet, and at night a fire burned at its top, its light reflected by polished metal. Ancient writers praised it as one of the wonders of the world. Its design influenced the word itself: in many languages, \"pharos\" or a variant of it still means l",
+      "type": "assistant_text"
+    },
+    "seq": 3,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:04.000Z",
+    "event": {
+      "cacheReadTokens": 14941,
+      "cacheWriteTokens": 4211,
+      "costUsd": 0.00111281,
+      "durationMs": 2194,
+      "inputTokens": 2,
+      "model": "claude-haiku-5-5",
+      "numTurns": 2,
+      "outputTokens": 242,
+      "type": "usage"
+    },
+    "seq": 4,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:05.000Z",
+    "event": {
+      "isError": true,
+      "numTurns": 2,
+      "terminalReason": "aborted_streaming",
+      "type": "turn_end"
+    },
+    "seq": 5,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:06.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 6,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:07.000Z",
+    "event": {
+      "blockIndex": 0,
+      "messageId": "msg_011ChGefkabzeDsqiUjcWSfM",
+      "text": "PONG",
+      "type": "assistant_text"
+    },
+    "seq": 7,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:08.000Z",
+    "event": {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1795308000,
+      "status": "allowed",
+      "type": "rate_limit_status",
+      "utilization": 0
+    },
+    "seq": 8,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:09.000Z",
+    "event": {
+      "cacheReadTokens": 15520,
+      "cacheWriteTokens": 3917,
+      "costUsd": 0.0009413000000000001,
+      "durationMs": 605,
+      "inputTokens": 2,
+      "model": "claude-haiku-5-5",
+      "numTurns": 1,
+      "outputTokens": 5,
+      "type": "usage"
+    },
+    "seq": 9,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:10.000Z",
+    "event": {
+      "isError": false,
+      "numTurns": 1,
+      "terminalReason": "completed",
+      "type": "turn_end"
+    },
+    "seq": 10,
+    "turnId": "t2"
+  }
+]

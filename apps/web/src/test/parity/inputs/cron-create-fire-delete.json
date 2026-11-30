@@ -1,0 +1,320 @@
+[
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:01.000Z",
+    "event": {
+      "claudeCodeVersion": "2.1.327",
+      "cwd": "/spike/work/a",
+      "mcpServers": [],
+      "model": "claude-haiku-5-5",
+      "sessionId": "5584dc74-ad36-4900-8eab-c1aa3e47acfc",
+      "type": "session_started"
+    },
+    "seq": 1,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:02.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 2,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:03.000Z",
+    "event": {
+      "blockIndex": 0,
+      "input": {
+        "max_results": 1,
+        "query": "select:CronCreate"
+      },
+      "messageId": "msg_011ChAnvcpbVuP5CaMXdf5ub",
+      "name": "ToolSearch",
+      "toolUseId": "toolu_011Mcgybv1YGeKXUn9vhWHM3",
+      "type": "tool_call"
+    },
+    "seq": 3,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:04.000Z",
+    "event": {
+      "content": "[tool_reference CronCreate]",
+      "isError": false,
+      "toolUseId": "toolu_011Mcgybv1YGeKXUn9vhWHM3",
+      "type": "tool_result"
+    },
+    "seq": 4,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:05.000Z",
+    "event": {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1795027800,
+      "status": "allowed",
+      "type": "rate_limit_status",
+      "utilization": 0.13
+    },
+    "seq": 5,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:06.000Z",
+    "event": {
+      "blockIndex": 1,
+      "input": {
+        "cron": "* * * * *",
+        "prompt": "Reply with the word CRONTICK.",
+        "recurring": true
+      },
+      "messageId": "msg_011ChAnvhvgUMAP5qr3b1ZPE",
+      "name": "CronCreate",
+      "toolUseId": "toolu_019DLUPUm63DWL9u4BwX975h",
+      "type": "tool_call"
+    },
+    "seq": 6,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:07.000Z",
+    "event": {
+      "content": "Scheduled recurring job 046617ac (Every minute). Next run: Nov 18 6:32pm. Session-only (not written to disk, dies when Claude exits). Auto-expires after 7 days. Use CronDelete to cancel sooner.",
+      "isError": false,
+      "toolUseId": "toolu_019DLUPUm63DWL9u4BwX975h",
+      "type": "tool_result"
+    },
+    "seq": 7,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:08.000Z",
+    "event": {
+      "cronId": "046617ac",
+      "durable": false,
+      "humanSchedule": "Every minute",
+      "nextFireAt": 1795023120515.4841,
+      "recurring": true,
+      "type": "cron_created"
+    },
+    "seq": 8,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:09.000Z",
+    "event": {
+      "blockIndex": 0,
+      "messageId": "msg_011ChAnvqU72bq6froCCS6Ee",
+      "text": "Job ID: **046617ac**\n\nIt runs every minute with the prompt \"Reply with the word CRONTICK.\" The next run is at 6:32pm. The job lives only in this session and is gone when Claude exits. It also auto-expires after 7 days. Cancel it earlier with CronDelete if needed.",
+      "type": "assistant_text"
+    },
+    "seq": 9,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:10.000Z",
+    "event": {
+      "cacheReadTokens": 79984,
+      "cacheWriteTokens": 4607,
+      "costUsd": 0.00190484,
+      "durationMs": 4109,
+      "inputTokens": 6,
+      "model": "claude-haiku-5-5",
+      "numTurns": 3,
+      "outputTokens": 366,
+      "type": "usage"
+    },
+    "seq": 10,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:11.000Z",
+    "event": {
+      "isError": false,
+      "numTurns": 3,
+      "terminalReason": "completed",
+      "type": "turn_end"
+    },
+    "seq": 11,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:12.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 12,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:13.000Z",
+    "event": {
+      "blockIndex": 0,
+      "messageId": "msg_011ChAnvzAzJn8d3jSApjwea",
+      "text": "CRONTICK",
+      "type": "assistant_text"
+    },
+    "seq": 13,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:14.000Z",
+    "event": {
+      "cacheReadTokens": 33258,
+      "cacheWriteTokens": 116,
+      "costUsd": 0.00036018000000000004,
+      "durationMs": 786,
+      "inputTokens": 4,
+      "model": "claude-haiku-5-5",
+      "numTurns": 1,
+      "outputTokens": 8,
+      "type": "usage"
+    },
+    "seq": 14,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:15.000Z",
+    "event": {
+      "isError": false,
+      "numTurns": 1,
+      "originKind": "cron",
+      "terminalReason": "completed",
+      "type": "turn_end"
+    },
+    "seq": 15,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:16.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 16,
+    "turnId": "t3"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:17.000Z",
+    "event": {
+      "blockIndex": 0,
+      "input": {
+        "max_results": 1,
+        "query": "select:CronDelete"
+      },
+      "messageId": "msg_011ChAnw3SvuTVMuhB9hhspM",
+      "name": "ToolSearch",
+      "toolUseId": "toolu_01Ud2khn42VrqJQbknG2ND7w",
+      "type": "tool_call"
+    },
+    "seq": 17,
+    "turnId": "t3"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:18.000Z",
+    "event": {
+      "content": "[tool_reference CronDelete]",
+      "isError": false,
+      "toolUseId": "toolu_01Ud2khn42VrqJQbknG2ND7w",
+      "type": "tool_result"
+    },
+    "seq": 18,
+    "turnId": "t3"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:19.000Z",
+    "event": {
+      "blockIndex": 0,
+      "input": {
+        "id": "046617ac"
+      },
+      "messageId": "msg_011ChAnw7G8jp6sFzaLTEmj9",
+      "name": "CronDelete",
+      "toolUseId": "toolu_017zjoWahZ9m2u6EtNxzJ6R9",
+      "type": "tool_call"
+    },
+    "seq": 19,
+    "turnId": "t3"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:20.000Z",
+    "event": {
+      "cronId": "046617ac",
+      "type": "cron_deleted"
+    },
+    "seq": 20,
+    "turnId": "t3"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:21.000Z",
+    "event": {
+      "content": "Cancelled job 046617ac.",
+      "isError": false,
+      "toolUseId": "toolu_017zjoWahZ9m2u6EtNxzJ6R9",
+      "type": "tool_result"
+    },
+    "seq": 21,
+    "turnId": "t3"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:22.000Z",
+    "event": {
+      "blockIndex": 0,
+      "messageId": "msg_011ChAnwE7PEapVt6TfJuLRG",
+      "text": "Cron job 046617ac is cancelled.",
+      "type": "assistant_text"
+    },
+    "seq": 22,
+    "turnId": "t3"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:23.000Z",
+    "event": {
+      "cacheReadTokens": 100522,
+      "cacheWriteTokens": 433,
+      "costUsd": 0.00116642,
+      "durationMs": 3059,
+      "inputTokens": 6,
+      "model": "claude-haiku-5-5",
+      "numTurns": 3,
+      "outputTokens": 148,
+      "type": "usage"
+    },
+    "seq": 23,
+    "turnId": "t3"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:24.000Z",
+    "event": {
+      "isError": false,
+      "numTurns": 3,
+      "terminalReason": "completed",
+      "type": "turn_end"
+    },
+    "seq": 24,
+    "turnId": "t3"
+  }
+]

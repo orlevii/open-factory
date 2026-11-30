@@ -179,16 +179,21 @@ function QueryPane({
         ) : errorCode(file.error) === "path_not_found" ? (
           <Missing agentRef={agentRef} path={path} />
         ) : (
-          <OpenError message={file.error.message} onRetry={() => void file.refetch()} />
+          <OpenError
+            name={nameOf(path)}
+            message={file.error.message}
+            onRetry={() => void file.refetch()}
+          />
         )}
       </Pane>
     );
   }
   const { view } = file.data;
-  if (view.kind === "folder") return <FolderPane agentRef={agentRef} path={path} drill={drill} />;
+  if (view.kind === "folder")
+    return <FolderPane key={path} agentRef={agentRef} path={path} drill={drill} />;
   if (view.kind === "text") return null;
   return (
-    <Pane>
+    <Pane key={path}>
       <PathStrip agentRef={agentRef} path={path} linkTarget={file.data.linkTarget} drill={drill} />
       <PaneScroll>
         <OpenFile agentRef={agentRef} path={path} file={file.data} view={view} />
@@ -227,7 +232,11 @@ function FolderPane({ agentRef, path, drill }: { agentRef: string; path: string;
         {list.isPending ? (
           <PaneSkeleton />
         ) : list.isError ? (
-          <OpenError message={list.error.message} onRetry={() => void list.refetch()} />
+          <OpenError
+            name={nameOf(path)}
+            message={list.error.message}
+            onRetry={() => void list.refetch()}
+          />
         ) : (
           <FolderListing
             agentRef={agentRef}

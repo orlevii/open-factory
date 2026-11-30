@@ -400,6 +400,18 @@ test("a broken link says its target is missing", async () => {
   expect(screen.queryByRole("link", { name: /Download/ })).toBeNull();
 });
 
+test("a refused open names the file that failed", async () => {
+  mockApi({
+    ...agentRoutes(),
+    ...filesApi({ "": listing("", []) }, {}),
+    [`GET /api/agents/${ref}/files/file?`]: () =>
+      json({ error: { code: "fs_error", message: "Permission denied" } }, 422),
+  });
+  renderApp(`/agents/${ref}/files/secret.txt`, alice);
+  const line = await screen.findByText("Couldn't open it: Permission denied");
+  expect(line.parentElement?.parentElement).toHaveTextContent("secret.txt");
+});
+
 test("a refused read shows the reason and Retry refetches", async () => {
   let calls = 0;
   let refused = true;
@@ -593,6 +605,16 @@ test("a folder that fails to load offers Retry", async () => {
   expect(await screen.findByRole("treeitem", { name: "todo.md" })).toBeInTheDocument();
 });
 
+test("a broken entry's tooltip and second line say its target is missing", async () => {
+  const dir = listing("", [entry("dead", "broken", { isLink: true, linkTarget: "/gone/away" })]);
+  mockApi({ ...agentRoutes(), ...filesApi({ "": dir }, {}) });
+  renderApp(`/agents/${ref}/files`, alice);
+  expect(
+    await screen.findByRole("treeitem", { name: "dead, link, target missing" }),
+  ).toHaveAttribute("title", "dead, target missing");
+  expect(screen.getByText("Link · target missing")).toBeInTheDocument();
+});
+
 test("a link row is named with its target", async () => {
   mockApi({
     ...agentRoutes(),
@@ -715,6 +737,22 @@ test("in the drill layout, opening a file focuses its name", async () => {
   await userEvent.click(await screen.findByRole("link", { name: "a.md, file" }));
   const name = await screen.findByRole("heading", { level: 2, name: "a.md" });
   await waitFor(() => expect(name).toHaveFocus());
+});
+
+test("a folder opens at its top, not where the folder before it was scrolled", async () => {
+  mockApi({ ...agentRoutes(), ...filesApi(drillTree, drillFiles) });
+  stubPageWidth(375);
+  renderApp(`/agents/${ref}/files`, alice);
+  const link = await screen.findByRole("link", { name: "notes, folder" });
+  const scroller = link.closest<HTMLElement>("[data-pane-scroll]");
+  if (!scroller) throw new Error("no scroller");
+  scroller.scrollTop = 300;
+  await userEvent.click(link);
+  await screen.findByRole("link", { name: "b.md, file" });
+  const next = screen
+    .getByRole("link", { name: "b.md, file" })
+    .closest<HTMLElement>("[data-pane-scroll]");
+  expect(next?.scrollTop).toBe(0);
 });
 
 test("Up returns focus to the row it came from", async () => {

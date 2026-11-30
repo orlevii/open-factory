@@ -33,6 +33,12 @@ const remove = (dir: string) => {
  *  temp dir doesn't keep growing. Workers start after this and inherit TMPDIR. An interrupted run skips the
  *  teardown, so each run also removes the folders of runs whose process is gone. */
 export default function setup() {
+  // Pin the time zone and locale for every worker of the run: the parity goldens read local times
+  // through toLocaleTimeString([]), so they must not depend on the machine. Set before workers start;
+  // ICU reads the locale from the environment at process start, so the workers must inherit it.
+  process.env.TZ = "UTC";
+  process.env.LANG = "en_US.UTF-8";
+  process.env.LC_ALL = "en_US.UTF-8";
   const root = tmpdir();
   for (const name of readdirSync(root)) {
     const pid = Number(new RegExp(`^${PREFIX}(\\d+)-`).exec(name)?.[1]);

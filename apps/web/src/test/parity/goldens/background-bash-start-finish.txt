@@ -1,5 +1,5 @@
-Run delayed echo in backgroundsleep 8; echo BG-FINISHED-7731Finished10:00Background command "Run delayed echo in background" completed (exit code 0) [Row actions]
-Dev agent@…@…10:00Started the background command (sleep 8; echo BG-FINISHED-7731) and am not waiting on it.Opens in a new tab [Row actions]
+Run delayed echo in background sleep 8; echo BG-FINISHED-7731 Finished 10:00 Background command "Run delayed echo in background" completed (exit code 0) [Row actions]
+Dev agent @ … @… 10:00 Started the background command ( sleep 8; echo BG-FINISHED-7731 ) and am not waiting on it. Opens in a new tab [Row actions]
 Worked 3s · 1 tool call [Row actions]
-Dev agent@…@…10:00The background command finished with exit code 0. I didn't read its output file, since you asked me not to check on it.Opens in a new tab [Row actions]
+Dev agent @ … @… 10:00 The background command finished with exit code 0. I didn't read its output file, since you asked me not to check on it. Opens in a new tab [Row actions]
 Woke for a background task · 1s [Row actions]

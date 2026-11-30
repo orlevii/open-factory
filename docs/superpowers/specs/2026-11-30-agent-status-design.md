@@ -96,7 +96,7 @@ BackgroundTask = {
 }
 ```
 
-- **The command** is stored whole on the server and in the frame (the UI clamps it). It is never put in agent-facing strings (§6).
+- **The command** is stored whole on the server and in the frame (the UI clamps it). It never goes into agent-facing fields (§3.4).
 - **The ws URL is redacted** before it is stored: keep the scheme, host and path, and drop `user:pass@`, the query and the fragment (decision 2b). Show it as `wss://host/path`.
 - **The Monitor end:** Claude Code 2.1.332 ships two Monitor input schemas behind a feature flag. The default one has `command` | `ws{url,protocols}`, `description` and `timeout_ms` (default 300000, capped at 1800000, or 600000 in some modes). The other adds `persistent: true` (no timeout) and caps at 3600000. One function, `monitorEnd(input, startedAt)`, applies the default and the cap. `persistent === true` gives `persistent: true` and no `endsBy`. Otherwise `endsBy` = start + min(timeout_ms ?? 300000, 3600000). Claude may end it sooner, so "Ends by" is a truthful latest time (decision 11, which supersedes decision 2).
 - **subagent_type:** the mapper keeps `task_started.subagent_type` on `background_task_started` (today it drops it). It is used when the tool input has none.
@@ -247,7 +247,12 @@ There's no Stop control.
 
 1 (ambient left out), 2b (ws URL redacted), 4 (the badge as a trigger at every width), 5 and 5b (finish outcome once, with "Stopped" as its own word), 7 (the background-Working sidebar note), 8 (counts in send_message's result too), 9 (the sampled progress push).
 
-## 12. Revisions
+## 12. Deviations from Or's task text (for Or to overrule)
+
+- **The agent-facing status shape (decision 12).** The task says `list_peers` and the agent tools show `working (2 subagents in background)` and `waiting (2 shells, 1 monitor)`. This spec keeps the status field as the bare enum and puts the counts in a sibling `background` field (`"status":"waiting","background":"2 shells, 1 monitor"`). Or can overrule: then the phrase goes in the field, and the web's outgoing-message line parses its leading word.
+- **Ambient websocket monitors (decision 1).** The task lists websocket monitors under Waiting; this spec counts only non-ambient ones (§2.1).
+
+## 13. Revisions
 
 - **Decision 2 superseded by decision 11.** Decision 2 dropped "Runs until stopped" and capped monitors at 30 min, on the premise that 2.1.332's Monitor has no persistent flag. The builder check found a second, flag-gated Monitor schema with `persistent: true` and a 60-min cap. So persistent monitors read "Runs until stopped", and the rest read "Ends by" capped at 60 min.
 - **Decision 8 shaped by decision 12.** The counts are a sibling `background` field next to the status enum, not prose inside the enum field, because the web and agents both read that field.

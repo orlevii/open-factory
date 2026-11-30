@@ -51,7 +51,12 @@ export function FilesPage({ agentRef, path }: { agentRef: string; path: string }
           <WorkspaceDeleted agentRef={agentRef} name={name} />
         ) : (
           <div className="flex gap-4">
-            {!drill && (file.isPending ? <TreeSkeleton /> : <FileTree />)}
+            {!drill &&
+              (file.isPending ? (
+                <TreeSkeleton />
+              ) : (
+                <FileTree agentRef={agentRef} openPath={path} />
+              ))}
             <Pane agentRef={agentRef} path={path} file={file} drill={drill} />
           </div>
         )}

@@ -21,7 +21,10 @@ const agentRoutes = (over = {}) => ({
   [`GET /api/agents/${ref}`]: () => json(detail({ handle: "lead", displayName: "Lead", ...over })),
 });
 
-beforeEach(() => stubPageWidth(1440));
+beforeEach(() => {
+  stubPageWidth(1440);
+  Element.prototype.scrollIntoView = vi.fn();
+});
 afterEach(() => vi.unstubAllGlobals());
 
 test("/agents/<ref>/files opens the root's listing", async () => {
@@ -328,4 +331,159 @@ test("a refused read shows the reason and Retry refetches", async () => {
   await waitFor(() => expect(calls).toBeGreaterThan(before));
   await waitFor(() => expect(screen.queryByText("Couldn't open it: Permission denied")).toBeNull());
   expect(await screen.findByText("hush")).toBeInTheDocument();
+});
+
+const nested = {
+  "": listing("", [entry("notes", "folder"), entry("a.txt", "file")]),
+  notes: listing("notes", [entry("todo.md", "file"), entry("b.txt", "file")]),
+};
+const nestedFiles = {
+  "notes/todo.md": textFile("notes/todo.md", "hi", "h1"),
+  "a.txt": textFile("a.txt", "yo", "h2"),
+};
+
+async function openNested() {
+  const api = mockApi({ ...agentRoutes(), ...filesApi(nested, nestedFiles) });
+  const { router } = renderApp(`/agents/${ref}/files/notes/todo.md`, alice);
+  const open = await screen.findByRole("treeitem", { name: "todo.md" });
+  return { api, open, router };
+}
+
+test("a deep link expands its ancestors and marks the open file", async () => {
+  const seen: string[] = [];
+  let whenFirstResolved: string[] | undefined;
+  const base = filesApi(nested, nestedFiles);
+  const listKey = `GET /api/agents/${ref}/files/list?`;
+  mockApi({
+    ...agentRoutes(),
+    ...base,
+    [listKey]: async (b, url) => {
+      seen.push(new URL(url, "http://x").searchParams.get("path") ?? "");
+      await new Promise((r) => setTimeout(r, 0));
+      whenFirstResolved ??= [...seen];
+      return (base[listKey] as (b: unknown, u: string) => Promise<Response>)(b, url);
+    },
+  });
+  renderApp(`/agents/${ref}/files/notes/todo.md`, alice);
+  expect(await screen.findByRole("treeitem", { name: "notes" })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+  expect(await screen.findByRole("treeitem", { name: "todo.md" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  expect(whenFirstResolved).toEqual(expect.arrayContaining(["", "notes"]));
+});
+
+test("arrow keys move focus without navigating", async () => {
+  const { api, open, router } = await openNested();
+  const before = api.calls.length;
+  open.focus();
+  await userEvent.keyboard("{ArrowDown}");
+  expect(screen.getByRole("treeitem", { name: "b.txt" })).toHaveFocus();
+  expect(router.state.location.pathname).toBe(`/agents/${ref}/files/notes/todo.md`);
+  expect(api.calls).toHaveLength(before);
+});
+
+test("Enter opens the focused row", async () => {
+  const { router } = await openNested();
+  screen.getByRole("treeitem", { name: "a.txt" }).focus();
+  await userEvent.keyboard("{Enter}");
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/agents/${ref}/files/a.txt`));
+  expect(await screen.findByRole("treeitem", { name: "a.txt" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+});
+
+test("Right expands a folder and Left collapses it", async () => {
+  const api = mockApi({
+    ...agentRoutes(),
+    ...filesApi(
+      {
+        ...nested,
+        "": listing("", [entry("docs", "folder"), entry("a.txt", "file")]),
+        docs: listing("docs", [entry("x.md", "file")]),
+      },
+      { "a.txt": textFile("a.txt", "hi", "h1") },
+    ),
+  });
+  renderApp(`/agents/${ref}/files/a.txt`, alice);
+  const docs = await screen.findByRole("treeitem", { name: "docs" });
+  docs.focus();
+  await userEvent.keyboard("{ArrowRight}");
+  expect(docs).toHaveAttribute("aria-expanded", "true");
+  expect(await screen.findByRole("treeitem", { name: "x.md" })).toBeInTheDocument();
+  await userEvent.keyboard("{ArrowLeft}");
+  expect(docs).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByRole("treeitem", { name: "x.md" })).toBeNull();
+  expect(api.calls.some((c) => c.url.startsWith(`/api/agents/${ref}/files/file?path=docs`))).toBe(
+    false,
+  );
+});
+
+test("the chevron toggles without navigating", async () => {
+  mockApi({ ...agentRoutes(), ...filesApi(nested, { "a.txt": textFile("a.txt", "hi", "h1") }) });
+  const { router } = renderApp(`/agents/${ref}/files/a.txt`, alice);
+  await screen.findByRole("treeitem", { name: "notes" });
+  await userEvent.click(screen.getByLabelText("Expand notes", { selector: "[aria-hidden]" }));
+  expect(await screen.findByRole("treeitem", { name: "todo.md" })).toBeInTheDocument();
+  expect(router.state.location.pathname).toBe(`/agents/${ref}/files/a.txt`);
+  await userEvent.click(screen.getByLabelText("Collapse notes", { selector: "[aria-hidden]" }));
+  expect(screen.queryByRole("treeitem", { name: "todo.md" })).toBeNull();
+});
+
+test("a capped folder's rows report the full set size", async () => {
+  mockApi({
+    ...agentRoutes(),
+    ...filesApi({ "": listing("", [entry("a.txt", "file")], 1005) }, {}),
+  });
+  renderApp(`/agents/${ref}/files`, alice);
+  expect(await screen.findByRole("treeitem", { name: "a.txt" })).toHaveAttribute(
+    "aria-setsize",
+    "1005",
+  );
+  expect(
+    within(screen.getByRole("tree")).getByText(
+      "Showing 1 of 1,005 items. The rest aren't listed; open one by its address.",
+    ),
+  ).toBeInTheDocument();
+});
+
+test("a folder that fails to load offers Retry", async () => {
+  let fail = true;
+  const base = filesApi(nested, {});
+  const listKey = `GET /api/agents/${ref}/files/list?`;
+  mockApi({
+    ...agentRoutes(),
+    ...base,
+    [listKey]: (b, url) =>
+      fail && url.includes("path=notes")
+        ? json({ error: { code: "internal", message: "Disk error" } }, 500)
+        : (base[listKey] as (b: unknown, u: string) => Response)(b, url),
+  });
+  renderApp(`/agents/${ref}/files/a.txt`, alice);
+  await userEvent.click(
+    await screen.findByLabelText("Expand notes", { selector: "[aria-hidden]" }),
+  );
+  const tree = screen.getByRole("tree");
+  expect(await within(tree).findByText("Couldn't load")).toBeInTheDocument();
+  fail = false;
+  await userEvent.click(within(tree).getByRole("button", { name: "Retry" }));
+  expect(await screen.findByRole("treeitem", { name: "todo.md" })).toBeInTheDocument();
+});
+
+test("a link row is named with its target", async () => {
+  mockApi({
+    ...agentRoutes(),
+    ...filesApi(
+      { "": listing("", [entry("outside", "file", { isLink: true, linkTarget: "/tmp/x" })]) },
+      {},
+    ),
+  });
+  renderApp(`/agents/${ref}/files`, alice);
+  expect(
+    await screen.findByRole("treeitem", { name: "outside, link to /tmp/x" }),
+  ).toBeInTheDocument();
 });

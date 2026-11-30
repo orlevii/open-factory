@@ -1,4 +1,293 @@
-/** The folder tree column. */
-export function FileTree() {
-  return <div role="tree" aria-label="Files" className="w-56 shrink-0" />;
+import type { FileEntry, FolderListing } from "@open-factory/shared";
+import { type UseQueryResult, useQueries } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { ChevronRight, CircleAlert, Link2, Unlink } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { MiddleTruncate } from "@/components/middle-truncate";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+import { folderQuery } from "@/features/files/api";
+import { formatCount } from "@/features/files/format";
+import { ancestorsOf, joinPath, segmentsOf, toSplat } from "@/features/files/paths";
+import { useTreeKeys, type VisibleRow } from "@/features/files/use-tree-keys";
+
+type Result = UseQueryResult<FolderListing>;
+
+type Tree = {
+  agentRef: string;
+  openPath: string;
+  expanded: ReadonlySet<string>;
+  results: ReadonlyMap<string, Result>;
+  focused: string;
+  toggle(path: string): void;
+  activate(path: string, isFolder: boolean): void;
+  onFocus(path: string): void;
+};
+
+const MAX_INDENT_LEVELS = 8;
+const indent = (level: number) => 8 + (Math.min(level, MAX_INDENT_LEVELS) - 1) * 16;
+
+const childPath = (folder: string, name: string) => joinPath([...segmentsOf(folder), name]);
+
+/** The rows on screen, in order: what the keyboard walks. */
+function visibleRows(
+  folder: string,
+  expanded: ReadonlySet<string>,
+  results: ReadonlyMap<string, Result>,
+  out: VisibleRow[] = [],
+): VisibleRow[] {
+  for (const e of results.get(folder)?.data?.entries ?? []) {
+    const path = childPath(folder, e.name);
+    const isFolder = e.kind === "folder";
+    const isOpen = isFolder && expanded.has(path);
+    out.push({ path, name: e.name, parent: folder, isFolder, isOpen });
+    if (isOpen) visibleRows(path, expanded, results, out);
+  }
+  return out;
+}
+
+export function FileTree({ agentRef, openPath }: { agentRef: string; openPath: string }) {
+  const navigate = useNavigate();
+  const box = useRef<HTMLDivElement>(null);
+  const [state, setState] = useState(() => new Set(ancestorsOf(openPath)));
+  const [focusedPath, setFocusedPath] = useState("");
+  const expanded = new Set([...state, ...ancestorsOf(openPath)]);
+  // One query per open folder, all started together: a deep link never waits level by level.
+  const folders = ["", ...[...expanded].filter((p) => p !== "")];
+  const queries = useQueries({ queries: folders.map((f) => folderQuery(agentRef, f)) });
+  const results = new Map(folders.map((f, i) => [f, queries[i] as Result]));
+  const rows = visibleRows("", expanded, results);
+  const focused = rows.some((r) => r.path === focusedPath)
+    ? focusedPath
+    : ((rows.find((r) => r.path === openPath) ?? rows[0])?.path ?? "");
+
+  const set = (path: string, open: boolean) =>
+    setState((s) => {
+      const next = new Set(s);
+      if (open) next.add(path);
+      else next.delete(path);
+      return next;
+    });
+  const activate = (path: string, isFolder: boolean) => {
+    if (isFolder) set(path, true);
+    void navigate({ to: "/agents/$ref/files/$", params: { ref: agentRef, _splat: toSplat(path) } });
+  };
+  const onKeyDown = useTreeKeys(rows, focused, {
+    focus: (path) =>
+      [...(box.current?.querySelectorAll<HTMLElement>('[role="treeitem"]') ?? [])]
+        .find((el) => el.dataset.path === path)
+        ?.focus(),
+    expand: (path) => set(path, true),
+    collapse: (path) => set(path, false),
+    open: (path) => activate(path, rows.find((r) => r.path === path)?.isFolder ?? false),
+  });
+  const tree: Tree = {
+    agentRef,
+    openPath,
+    expanded,
+    results,
+    focused,
+    toggle: (path) => set(path, !expanded.has(path)),
+    activate,
+    onFocus: setFocusedPath,
+  };
+  return (
+    <div ref={box} role="tree" aria-label="Files" className="w-56 shrink-0" onKeyDown={onKeyDown}>
+      <TreeGroup folder="" level={1} tree={tree} />
+    </div>
+  );
+}
+
+function TreeGroup({ folder, level, tree }: { folder: string; level: number; tree: Tree }) {
+  const result = tree.results.get(folder);
+  const pad = indent(level);
+  const body = (() => {
+    if (!result || (result.isPending && !result.data)) return <LoadingRow pad={pad} />;
+    if (!result.data) return <ErrorRow pad={pad} onRetry={() => void result.refetch()} />;
+    const { entries, total } = result.data;
+    if (total === 0) return <NoteRow pad={pad}>Empty</NoteRow>;
+    return (
+      <>
+        {entries.map((e, i) => (
+          <TreeEntry
+            key={e.name}
+            entry={e}
+            folder={folder}
+            level={level}
+            posinset={i + 1}
+            setsize={total}
+            tree={tree}
+          />
+        ))}
+        {total > entries.length && (
+          <NoteRow pad={pad}>
+            Showing {formatCount(entries.length)} of {formatCount(total)} items. The rest aren't
+            listed; open one by its address.
+          </NoteRow>
+        )}
+      </>
+    );
+  })();
+  if (level === 1) return body;
+  // biome-ignore lint/a11y/useSemanticElements: a fieldset is a form control group, not a tree group
+  return <div role="group">{body}</div>;
+}
+
+function TreeEntry({
+  entry,
+  folder,
+  level,
+  posinset,
+  setsize,
+  tree,
+}: {
+  entry: FileEntry;
+  folder: string;
+  level: number;
+  posinset: number;
+  setsize: number;
+  tree: Tree;
+}) {
+  const path = childPath(folder, entry.name);
+  const isFolder = entry.kind === "folder";
+  const isOpen = isFolder && tree.expanded.has(path);
+  return (
+    <>
+      <TreeRow
+        entry={entry}
+        path={path}
+        level={level}
+        posinset={posinset}
+        setsize={setsize}
+        isFolder={isFolder}
+        isOpen={isOpen}
+        current={path === tree.openPath}
+        focused={path === tree.focused}
+        tree={tree}
+      />
+      {isOpen && <TreeGroup folder={path} level={level + 1} tree={tree} />}
+    </>
+  );
+}
+
+const linkLabel = (e: FileEntry): string | undefined => {
+  if (e.kind === "broken") return `${e.name}, link, target missing`;
+  if (e.isLink) return `${e.name}, link to ${e.linkTarget ?? ""}`;
+  return undefined;
+};
+
+function TreeRow({
+  entry,
+  path,
+  level,
+  posinset,
+  setsize,
+  isFolder,
+  isOpen,
+  current,
+  focused,
+  tree,
+}: {
+  entry: FileEntry;
+  path: string;
+  level: number;
+  posinset: number;
+  setsize: number;
+  isFolder: boolean;
+  isOpen: boolean;
+  current: boolean;
+  focused: boolean;
+  tree: Tree;
+}) {
+  const row = useRef<HTMLDivElement>(null);
+  // A deep link arrives with its row centred; the scroll never takes focus.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when the row first appears
+  useEffect(() => {
+    if (current) row.current?.scrollIntoView({ block: "center" });
+  }, []);
+  return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: the tree's onKeyDown opens the focused row
+    <div
+      ref={row}
+      role="treeitem"
+      data-path={path}
+      tabIndex={focused ? 0 : -1}
+      aria-level={level}
+      aria-posinset={posinset}
+      aria-setsize={setsize}
+      aria-expanded={isFolder ? isOpen : undefined}
+      aria-current={current ? "page" : undefined}
+      aria-label={linkLabel(entry)}
+      title={entry.name}
+      onFocus={() => tree.onFocus(path)}
+      onClick={() => tree.activate(path, isFolder)}
+      style={{ paddingLeft: indent(level) }}
+      className="of-row flex min-h-8 cursor-default items-center gap-1 pr-2 text-[0.8125rem] leading-[1.125rem] pointer-coarse:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
+    >
+      {isFolder ? (
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-hidden="true"
+          aria-label={`${isOpen ? "Collapse" : "Expand"} ${entry.name}`}
+          className="flex size-4 shrink-0 items-center justify-center text-muted-foreground"
+          onClick={(e) => {
+            e.stopPropagation();
+            tree.toggle(path);
+          }}
+        >
+          <ChevronRight className={`size-3.5 ${isOpen ? "rotate-90" : ""}`} />
+        </button>
+      ) : (
+        <span aria-hidden="true" className="size-4 shrink-0" />
+      )}
+      <span className="flex min-w-0 flex-1">
+        <MiddleTruncate text={entry.name} keepEnd headMin />
+      </span>
+      {entry.kind === "broken" ? (
+        <Unlink aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
+      ) : entry.isLink ? (
+        <Link2 aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
+      ) : null}
+    </div>
+  );
+}
+
+const NOTE = "min-h-8 py-1.5 pr-2 text-[0.8125rem] leading-[1.125rem] text-muted-foreground";
+
+function NoteRow({ pad, children }: { pad: number; children: React.ReactNode }) {
+  return (
+    <div style={{ paddingLeft: pad + 20 }} className={NOTE}>
+      {children}
+    </div>
+  );
+}
+
+/** Shown only after about 200 ms: a quick folder never flashes it. */
+function LoadingRow({ pad }: { pad: number }) {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setLate(true), 200);
+    return () => clearTimeout(t);
+  }, []);
+  if (!late) return null;
+  return (
+    <div style={{ paddingLeft: pad + 20 }} className={`flex items-center gap-2 ${NOTE}`}>
+      <Spinner size="text" />
+      Loading…
+    </div>
+  );
+}
+
+function ErrorRow({ pad, onRetry }: { pad: number; onRetry(): void }) {
+  return (
+    <div style={{ paddingLeft: pad + 20 }} className={`flex items-center gap-1 ${NOTE}`}>
+      <CircleAlert aria-hidden="true" className="size-3.5 shrink-0 text-destructive" />
+      <span className="text-destructive">Couldn't load</span>
+      <span aria-hidden="true">·</span>
+      <Button variant="ghost" size="sm" onClick={onRetry}>
+        Retry
+      </Button>
+    </div>
+  );
 }

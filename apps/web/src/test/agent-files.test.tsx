@@ -148,9 +148,14 @@ test("Refresh shows Refreshing… while the refetch is in flight", async () => {
   await screen.findAllByText("notes");
   hold = true;
   await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
-  expect(await screen.findByRole("button", { name: "Refreshing…" })).toBeDisabled();
+  expect(await screen.findByRole("button", { name: "Refreshing…" })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
   release();
-  expect(await screen.findByRole("button", { name: "Refresh" })).toBeEnabled();
+  expect(await screen.findByRole("button", { name: "Refresh" })).not.toHaveAttribute(
+    "aria-disabled",
+  );
 });
 
 const apps = listing("projects/open-factory/apps", []);
@@ -190,7 +195,8 @@ test("a listing row opens its folder", async () => {
   expect(await screen.findByRole("link", { name: "todo.md, file" })).toBeInTheDocument();
   const nav = screen.getByRole("navigation", { name: "Path" });
   expect(within(nav).getByText("notes")).toHaveAttribute("aria-current", "page");
-  expect(within(nav).getByRole("link", { name: "Files" })).toHaveAttribute(
+  expect(within(nav).queryByRole("link", { name: "Files" })).toBeNull();
+  expect(screen.getByRole("link", { name: "Files" })).toHaveAttribute(
     "href",
     `/agents/${ref}/files`,
   );
@@ -803,10 +809,7 @@ test("Discard restores the file and Undo brings the edits back", async () => {
 
 test("an untouched CRLF file isn't dirty", async () => {
   await openTodo("a\r\nb");
-  expect(screen.getByRole("button", { name: "Save changes" })).toHaveAttribute(
-    "aria-disabled",
-    "true",
-  );
+  expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
 });
 
 test("leaving with unsaved edits asks, and cancelling keeps them", async () => {
@@ -894,10 +897,7 @@ test("undoing edits in a CRLF file makes it clean again", async () => {
     "true",
   );
   await userEvent.keyboard("{Control>}z{/Control}");
-  expect(screen.getByRole("button", { name: "Save changes" })).toHaveAttribute(
-    "aria-disabled",
-    "true",
-  );
+  expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
 });
 
 test("a refetch with other line endings mid-edit leaves the next save's endings alone", async () => {
@@ -1421,10 +1421,7 @@ test("a save that lands after leaving the file does not touch the next file", as
   );
   expect(b).toHaveTextContent("bee");
   expect(screen.queryByText("Saved")).toBeNull();
-  expect(screen.getByRole("button", { name: "Save changes" })).toHaveAttribute(
-    "aria-disabled",
-    "true",
-  );
+  expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
 });
 
 test("a conflict that arrives after leaving the file does not show in the next file", async () => {
@@ -1477,10 +1474,7 @@ test("a save that lands after leaving and coming back leaves the re-seeded file 
   );
   expect(back).toHaveTextContent("hi");
   expect(screen.queryByText("Saved")).toBeNull();
-  expect(screen.getByRole("button", { name: "Save changes" })).toHaveAttribute(
-    "aria-disabled",
-    "true",
-  );
+  expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
 });
 
 test("opening a file that is not cached keeps the tree's expanded folders", async () => {
@@ -1494,4 +1488,99 @@ test("opening a file that is not cached keeps the tree's expanded folders", asyn
   await going;
   await editorOf("a.txt");
   expect(screen.getByRole("treeitem", { name: "b.txt" })).toBeInTheDocument();
+});
+
+test("a name with a right-to-left override shows it as a visible token in the tree, the listing and the heading", async () => {
+  const name = "report‮fdp.exe";
+  const shown = "report⟨U+202E⟩fdp.exe";
+  mockApi({
+    ...agentRoutes(),
+    ...filesApi({ "": listing("", [entry(name, "file")]) }, { [name]: textFile(name, "x", "h1") }),
+  });
+  renderApp(`/agents/${ref}/files`, alice);
+  const rows = await screen.findAllByTitle(shown);
+  expect(rows.length).toBeGreaterThan(0);
+  const list = await screen.findByRole("list", { name: "Files contents" });
+  expect(within(list).getByText(shown)).toBeInTheDocument();
+  await userEvent.click(within(list).getByRole("link"));
+  expect(await screen.findByRole("heading", { level: 2, name: shown })).toBeInTheDocument();
+  expect(within(screen.getByRole("navigation", { name: "Path" })).getByText(shown)).toBeVisible();
+});
+
+test("a link target with a right-to-left override shows it as a visible token", async () => {
+  const linked = { ...root, linkTarget: "/tmp/a‮b" };
+  mockApi({ ...agentRoutes(), ...filesApi({ "": linked }, {}) });
+  renderApp(`/agents/${ref}/files`, alice);
+  expect(await screen.findByText("/tmp/a⟨U+202E⟩b")).toBeInTheDocument();
+});
+
+test("in the drill layout a folder's row says Folder and a file's says its size", async () => {
+  mockApi({
+    ...agentRoutes(),
+    ...filesApi({ "": listing("", [entry("notes", "folder"), entry("a.txt", "file")]) }, {}),
+  });
+  stubPageWidth(375);
+  renderApp(`/agents/${ref}/files`, alice);
+  expect(await screen.findByRole("link", { name: "notes, folder" })).toHaveTextContent(
+    /notes\s*Folder/,
+  );
+  expect(screen.getByRole("link", { name: "a.txt, file" })).toHaveTextContent(/10 B/);
+});
+
+test("the drill layout's strip is an Up button and a menu of every folder above", async () => {
+  mockApi({ ...agentRoutes(), ...filesApi({ ...deep, "projects/open-factory/apps": apps }, {}) });
+  stubPageWidth(375);
+  renderApp(`/agents/${ref}/files/projects/open-factory/apps`, alice);
+  const nav = await screen.findByRole("navigation", { name: "Path" });
+  expect(within(nav).queryAllByRole("link")).toHaveLength(0);
+  await userEvent.click(within(nav).getByRole("button", { name: "More folders" }));
+  for (const [name, href] of [
+    ["Files", `/agents/${ref}/files`],
+    ["projects", `/agents/${ref}/files/projects`],
+    ["open-factory", `/agents/${ref}/files/projects/open-factory`],
+  ] as const)
+    expect(await screen.findByRole("menuitem", { name })).toHaveAttribute("href", href);
+});
+
+test("the root has no path strip", async () => {
+  mockApi({ ...agentRoutes(), ...filesApi(tree, {}) });
+  renderApp(`/agents/${ref}/files`, alice);
+  await screen.findAllByText("notes");
+  expect(screen.queryByRole("navigation", { name: "Path" })).toBeNull();
+});
+
+test("a conflict explains its actions, and each action points at the explanation", async () => {
+  await conflicted();
+  const explanation = /Reload discards your edits and shows the file as it is on disk/;
+  expect(screen.getByRole("button", { name: "Reload" })).toHaveAccessibleDescription(explanation);
+  expect(screen.getByRole("button", { name: "Overwrite" })).toHaveAccessibleDescription(
+    /Overwrite replaces the file on disk with your version/,
+  );
+});
+
+test("a file deleted on disk explains Recreate file", async () => {
+  await conflicted(null);
+  expect(screen.getByRole("button", { name: "Recreate file" })).toHaveAccessibleDescription(
+    "Recreate file writes your version as a new file.",
+  );
+});
+
+test("a clean file has no footer, and typing brings it", async () => {
+  const { editor } = await openTodo();
+  expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Discard" })).toBeNull();
+  await userEvent.click(editor);
+  await userEvent.keyboard("!");
+  expect(screen.getByRole("button", { name: "Save changes" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Discard" })).toBeInTheDocument();
+});
+
+test("clicking the open file in the tree doesn't ask to leave", async () => {
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const { editor } = await openTodo();
+  await userEvent.click(editor);
+  await userEvent.keyboard("!!");
+  await userEvent.click(screen.getByRole("treeitem", { name: "todo.md" }));
+  expect(confirm).not.toHaveBeenCalled();
+  expect(screen.getByRole("textbox", { name: "todo.md" })).toHaveTextContent("!!hi");
 });

@@ -10,6 +10,7 @@ import { useRef, useState } from "react";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { visibleControls } from "@/components/untrusted-text";
 import { BackToAgent } from "@/features/agents/back-to-agent";
 import { filesKey, folderQuery, openFileQuery } from "@/features/files/api";
 import { BrokenLink } from "@/features/files/broken-link";
@@ -23,6 +24,7 @@ import {
   TreeSkeleton,
   WorkspaceDeleted,
 } from "@/features/files/page-states";
+import { Pane, PaneScroll } from "@/features/files/pane";
 import { PathStrip } from "@/features/files/path-strip";
 import { nameOf, parentOf } from "@/features/files/paths";
 import { TextFile, type TextView } from "@/features/files/text-file";
@@ -58,20 +60,24 @@ export function FilesPage({ agentRef, path }: { agentRef: string; path: string }
   const held = d.dirty || d.hasUndo;
   const deleted = file.isError && errorCode(file.error) === "workspace_deleted" && !held;
   const name = agent?.displayName ?? `@${agent?.handle ?? "…"}`;
-  const title = path === "" ? "Files" : `${nameOf(path)} · Files`;
+  const title = path === "" ? "Files" : `${visibleControls(nameOf(path))} · Files`;
   return (
-    <>
+    // As the Inbox: the page is one screen tall, so the tree and the pane each scroll inside it and the header stays put.
+    <div className="flex h-svh min-h-0 flex-col">
       <PageHeader
         title="Files"
         documentTitle={`${title} · ${name}`}
         actions={deleted ? undefined : <RefreshButton agentRef={agentRef} />}
       />
-      <div ref={body} className="@container grid gap-3 px-4 py-6 md:px-6">
+      <div
+        ref={body}
+        className="@container flex min-h-0 flex-1 flex-col gap-3 px-4 pt-6 pb-4 md:px-6"
+      >
         <BackToAgent agentRef={agentRef} handle={agent?.handle} />
         {deleted ? (
           <WorkspaceDeleted agentRef={agentRef} name={name} />
         ) : (
-          <div className="flex gap-4">
+          <div className="flex min-h-0 flex-1 gap-4">
             {!drill &&
               (!treeSeen ? <TreeSkeleton /> : <FileTree agentRef={agentRef} openPath={path} />)}
             <FilePane
@@ -86,7 +92,7 @@ export function FilesPage({ agentRef, path }: { agentRef: string; path: string }
           </div>
         )}
       </div>
-    </>
+    </div>
   );
 }
 
@@ -99,8 +105,9 @@ function RefreshButton({ agentRef }: { agentRef: string }) {
     <Button
       variant="ghost"
       size="sm"
-      disabled={refreshing}
+      aria-disabled={refreshing || undefined}
       onClick={() => {
+        if (refreshing) return;
         setPressed(true);
         void qc
           .invalidateQueries({ queryKey: filesKey(agentRef) })
@@ -165,7 +172,7 @@ function QueryPane({
   if (file.isPending) return <PaneSkeleton />;
   if (file.isError) {
     return (
-      <div className="min-w-0 flex-1">
+      <Pane>
         <PathStrip agentRef={agentRef} path={path} drill={drill} />
         {errorCode(file.error) === "workspace_deleted" ? (
           <WorkspaceDeleted agentRef={agentRef} name={name} />
@@ -174,17 +181,19 @@ function QueryPane({
         ) : (
           <OpenError message={file.error.message} onRetry={() => void file.refetch()} />
         )}
-      </div>
+      </Pane>
     );
   }
   const { view } = file.data;
   if (view.kind === "folder") return <FolderPane agentRef={agentRef} path={path} drill={drill} />;
   if (view.kind === "text") return null;
   return (
-    <div className="min-w-0 flex-1">
+    <Pane>
       <PathStrip agentRef={agentRef} path={path} linkTarget={file.data.linkTarget} drill={drill} />
-      <OpenFile agentRef={agentRef} path={path} file={file.data} view={view} />
-    </div>
+      <PaneScroll>
+        <OpenFile agentRef={agentRef} path={path} file={file.data} view={view} />
+      </PaneScroll>
+    </Pane>
   );
 }
 
@@ -201,26 +210,32 @@ function Missing({ agentRef, path }: { agentRef: string; path: string }) {
 function FolderPane({ agentRef, path, drill }: { agentRef: string; path: string; drill: boolean }) {
   const list = useQuery(folderQuery(agentRef, path));
   return (
-    <div className="min-w-0 flex-1">
+    <Pane>
       <PathStrip agentRef={agentRef} path={path} linkTarget={list.data?.linkTarget} drill={drill} />
       {path !== "" && (
         // The folder's name, as the file strip names a file: where focus lands when a folder opens in the drill layout.
-        <div className="flex min-h-10 items-center py-1">
+        <div className="flex min-h-10 shrink-0 items-center py-1">
           <h2
             tabIndex={-1}
             className="min-w-0 break-words font-heading text-base leading-5 font-semibold tracking-[-0.01em]"
           >
-            {nameOf(path)}
+            {visibleControls(nameOf(path))}
           </h2>
         </div>
       )}
-      {list.isPending ? (
-        <PaneSkeleton />
-      ) : list.isError ? (
-        <OpenError message={list.error.message} onRetry={() => void list.refetch()} />
-      ) : (
-        <FolderListing agentRef={agentRef} listing={list.data} now={new Date(list.dataUpdatedAt)} />
-      )}
-    </div>
+      <PaneScroll>
+        {list.isPending ? (
+          <PaneSkeleton />
+        ) : list.isError ? (
+          <OpenError message={list.error.message} onRetry={() => void list.refetch()} />
+        ) : (
+          <FolderListing
+            agentRef={agentRef}
+            listing={list.data}
+            now={new Date(list.dataUpdatedAt)}
+          />
+        )}
+      </PaneScroll>
+    </Pane>
   );
 }

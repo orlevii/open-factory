@@ -9,6 +9,7 @@ import { PageFooter } from "@/features/config/page-footer";
 import { rawUrl } from "@/features/files/api";
 import { DiskNote } from "@/features/files/disk-note";
 import { FileStrip } from "@/features/files/file-strip";
+import { Pane } from "@/features/files/pane";
 import { PathStrip } from "@/features/files/path-strip";
 import { nameOf } from "@/features/files/paths";
 import type { useFileDraft } from "@/features/files/use-file-draft";
@@ -80,8 +81,10 @@ export function TextFile({
     focusEditor();
     return d.overwrite();
   };
+  // Sticky only while dirty or an outcome shows (DESIGN.md → Page forms): a clean file has no footer.
+  const footer = d.dirty || d.saving || d.outcome.success != null || d.outcome.error != null;
   return (
-    <div className="min-w-0 flex-1">
+    <Pane>
       <PathStrip agentRef={agentRef} path={path} linkTarget={file.linkTarget} drill={drill} />
       <FileStrip
         name={name}
@@ -99,32 +102,40 @@ export function TextFile({
         onReload={() => void reload()}
         onOverwrite={() => void overwrite()}
       />
-      <CodeSurface
-        id={editorId}
-        label={name}
-        labelledBy={nameId}
-        language={{ fileName: name }}
-        value={d.draft.content}
-        onChange={d.edit}
-        onSave={() => void save()}
-        fileKey={path}
-        states={states}
-        diagnostics={NO_DIAGNOSTICS}
-        wrap
-        lineSeparator={lineSeparator}
-      />
-      <PageFooter
-        outcome={d.outcome}
-        sticky={d.dirty || d.outcome.success != null || d.outcome.error != null}
-        pending={d.saving}
-        canSave={d.dirty && !d.busy}
-        canDiscard={d.dirty && !d.busy}
-        onSave={() => void save()}
-        onDiscard={() => {
-          d.discard();
-          focusEditor();
-        }}
-      />
-    </div>
+      {/* The editor fills what the strip, note and footer leave; its own scroller keeps the cursor in view. */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <CodeSurface
+          className="min-h-0 flex-1 [&_.cm-editor]:h-full [&_.cm-editor]:min-h-0"
+          id={editorId}
+          label={name}
+          labelledBy={nameId}
+          language={{ fileName: name }}
+          value={d.draft.content}
+          onChange={d.edit}
+          onSave={() => void save()}
+          fileKey={path}
+          states={states}
+          diagnostics={NO_DIAGNOSTICS}
+          wrap
+          lineSeparator={lineSeparator}
+        />
+      </div>
+      {footer && (
+        <div className="shrink-0">
+          <PageFooter
+            outcome={d.outcome}
+            sticky
+            pending={d.saving}
+            canSave={d.dirty && !d.busy}
+            canDiscard={d.dirty && !d.busy}
+            onSave={() => void save()}
+            onDiscard={() => {
+              d.discard();
+              focusEditor();
+            }}
+          />
+        </div>
+      )}
+    </Pane>
   );
 }

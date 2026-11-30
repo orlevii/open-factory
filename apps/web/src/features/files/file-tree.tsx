@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { MiddleTruncate } from "@/components/middle-truncate";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { visibleControls } from "@/components/untrusted-text";
 import { folderQuery } from "@/features/files/api";
 import { formatCount } from "@/features/files/format";
 import { ancestorsOf, joinPath, segmentsOf } from "@/features/files/paths";
@@ -79,6 +80,8 @@ export function FileTree({ agentRef, openPath }: { agentRef: string; openPath: s
     });
   const activate = (path: string, isFolder: boolean) => {
     if (isFolder) set(path, true);
+    // The open item again is no navigation: it would only ask the leave question for nothing.
+    if (path === openPath) return;
     void navigate({ to: "/agents/$ref/files/$", params: { ref: agentRef, _splat: path } });
   };
   const onKeyDown = useTreeKeys(rows, focused, {
@@ -101,7 +104,13 @@ export function FileTree({ agentRef, openPath }: { agentRef: string; openPath: s
     onFocus: setFocusedPath,
   };
   return (
-    <div ref={box} role="tree" aria-label="Files" className="w-56 shrink-0" onKeyDown={onKeyDown}>
+    <div
+      ref={box}
+      role="tree"
+      aria-label="Files"
+      className="min-h-0 w-56 shrink-0 overflow-y-auto border-r pt-1"
+      onKeyDown={onKeyDown}
+    >
       <TreeGroup folder="" level={1} tree={tree} />
     </div>
   );
@@ -230,7 +239,7 @@ function TreeRow({
       aria-expanded={isFolder ? isOpen : undefined}
       aria-current={current ? "page" : undefined}
       aria-label={linkLabel(entry)}
-      title={entry.name}
+      title={visibleControls(entry.name)}
       onFocus={() => tree.onFocus(path)}
       onClick={() => tree.activate(path, isFolder)}
       style={{ paddingLeft: indent(level) }}
@@ -253,13 +262,14 @@ function TreeRow({
       ) : (
         <span aria-hidden="true" className="size-4 shrink-0" />
       )}
-      <span className="flex min-w-0 flex-1">
-        <MiddleTruncate text={entry.name} keepEnd headMin />
+      <span className="flex min-w-0">
+        <MiddleTruncate text={visibleControls(entry.name)} keepEnd headMin />
       </span>
+      {/* Right after the name, so a lone glyph at the row's edge is never mistaken for a spinner. */}
       {entry.kind === "broken" ? (
-        <Unlink aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
+        <Unlink aria-hidden="true" className="ml-1 size-3 shrink-0 text-muted-foreground" />
       ) : entry.isLink ? (
-        <Link2 aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
+        <Link2 aria-hidden="true" className="ml-1 size-3 shrink-0 text-muted-foreground" />
       ) : null}
     </div>
   );

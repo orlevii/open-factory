@@ -10,8 +10,8 @@ const LISTING_ITEM = "[data-path]:not([role=treeitem])";
  * Drill layout only: opening a file from its folder moves focus to the file's name; going back up
  * (Up, the browser's Back) returns focus to the row we came from and restores that folder's scroll.
  * Never on the first load. In the tree layout, opening a listing item would leave focus on the body (the link
- * unmounts with the listing), so it goes to the item's row in the tree. Page scroll per folder is kept in a Map
- * because the router doesn't restore scroll.
+ * unmounts with the listing), so it goes to the item's row in the tree. The pane's scroll per folder is kept in a Map
+ * because the folder's listing remounts.
  */
 export function useDrillFocus(body: RefObject<HTMLElement | null>, path: string, drill: boolean) {
   const previous = useRef(path);
@@ -21,11 +21,17 @@ export function useDrillFocus(body: RefObject<HTMLElement | null>, path: string,
   // Whether the last click was on a listing item: that link unmounts with the listing it opened.
   const fromListing = useRef(false);
 
+  // The pane's own scroller keeps the folder's position (scroll doesn't bubble: heard in the capture phase).
   useEffect(() => {
-    const onScroll = () => scrolls.current.set(current.current, window.scrollY);
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
+    const root = body.current;
+    if (!root) return;
+    const onScroll = (e: Event) => {
+      if (e.target instanceof HTMLElement && e.target.hasAttribute("data-pane-scroll"))
+        scrolls.current.set(current.current, e.target.scrollTop);
+    };
+    root.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    return () => root.removeEventListener("scroll", onScroll, { capture: true });
+  }, [body]);
 
   useEffect(() => {
     const root = body.current;
@@ -81,7 +87,8 @@ export function useDrillFocus(body: RefObject<HTMLElement | null>, path: string,
     );
     if (!row) return;
     pending.current = null;
-    window.scrollTo(0, scrolls.current.get(path) ?? 0);
+    const scroller = root.querySelector<HTMLElement>("[data-pane-scroll]");
+    if (scroller) scroller.scrollTop = scrolls.current.get(path) ?? 0;
     row.focus();
   });
 }

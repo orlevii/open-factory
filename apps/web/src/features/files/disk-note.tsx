@@ -1,6 +1,6 @@
 import { ApiError, type OpenFile } from "@open-factory/shared";
 import type { UseQueryResult } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import { ErrorLine } from "@/components/error-line";
 import { ConflictBlock } from "@/components/forms/conflict-block";
 import { Button } from "@/components/ui/button";
@@ -29,44 +29,59 @@ export function DiskNote({
   onReload(): void;
   onOverwrite(): void;
 }) {
+  const detailId = useId();
   if (conflict) {
     // Overwrite replaces the disk's newer text with the draft: with nothing edited there is nothing to write.
     const overwrite = (
       <Button
         type="button"
         variant="ghost"
-        size="sm"
+        aria-describedby={detailId}
         aria-disabled={busy || !dirty || undefined}
         onClick={() => !busy && dirty && onOverwrite()}
       >
         Overwrite
       </Button>
     );
-    return conflict.currentHash === null ? (
-      <ConflictBlock key={conflict.id} message="This file was deleted on disk.">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          aria-disabled={busy || undefined}
-          onClick={() => !busy && onOverwrite()}
-        >
-          Recreate file
-        </Button>
-      </ConflictBlock>
-    ) : (
-      <ConflictBlock key={conflict.id} message="This file changed on disk since you opened it.">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          aria-disabled={busy || undefined}
-          onClick={() => !busy && onReload()}
-        >
-          Reload
-        </Button>
-        {overwrite}
-      </ConflictBlock>
+    return (
+      <div className="mb-3 shrink-0">
+        {conflict.currentHash === null ? (
+          <ConflictBlock
+            key={conflict.id}
+            message="This file was deleted on disk."
+            detail="Recreate file writes your version as a new file."
+            detailId={detailId}
+          >
+            <Button
+              type="button"
+              variant="ghost"
+              aria-describedby={detailId}
+              aria-disabled={busy || undefined}
+              onClick={() => !busy && onOverwrite()}
+            >
+              Recreate file
+            </Button>
+          </ConflictBlock>
+        ) : (
+          <ConflictBlock
+            key={conflict.id}
+            message="This file changed on disk since you opened it."
+            detail="Reload discards your edits and shows the file as it is on disk. Overwrite replaces the file on disk with your version."
+            detailId={detailId}
+          >
+            <Button
+              type="button"
+              variant="ghost"
+              aria-describedby={detailId}
+              aria-disabled={busy || undefined}
+              onClick={() => !busy && onReload()}
+            >
+              Reload
+            </Button>
+            {overwrite}
+          </ConflictBlock>
+        )}
+      </div>
     );
   }
   const { data, error } = query;

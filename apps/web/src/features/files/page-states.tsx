@@ -67,7 +67,7 @@ export function OpenError({ message, onRetry }: { message: string; onRetry(): vo
 /** Static plates at the real heights: eight tree rows, then the pane's strip and body. */
 export function TreeSkeleton() {
   return (
-    <div className="grid w-56 shrink-0 content-start gap-0">
+    <div className="grid w-56 shrink-0 content-start gap-0 border-r pt-1">
       {Array.from({ length: 8 }, (_, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: identical static plates
         <Skeleton key={i} className="h-8" />

@@ -19,6 +19,7 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-accent: var(--sidebar-accent);
   --color-sidebar-selected: var(--sidebar-selected);
+  --color-sidebar-muted-selected: var(--sidebar-muted-selected);
   --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
   --color-sidebar-foreground: var(--sidebar-foreground);
@@ -182,8 +183,11 @@
   --sidebar-foreground: oklch(0.3 0.01 255);
   --sidebar-primary: oklch(0.2 0.008 255);
   --sidebar-primary-foreground: oklch(0.965 0.003 250);
-  --sidebar-accent: oklch(0.905 0.007 250); /* hover + active row */
-  --sidebar-selected: oklch(0.885 0.007 250); /* the selected row's fill; kept under hover */
+  --sidebar-accent: oklch(0.905 0.007 250); /* hover and press */
+  --sidebar-selected: oklch(0.865 0.008 250); /* the selected row's fill: one step under hover */
+  /* Secondary text on the selected row (counts, chevron): ≥4.5:1 on --sidebar-selected, where
+     --muted-foreground is only 3.98:1. Never mute by opacity. */
+  --sidebar-muted-selected: oklch(0.44 0.01 255);
   --sidebar-accent-foreground: oklch(0.2 0.008 255);
   --sidebar-border: oklch(0.885 0.005 250);
   --sidebar-ring: oklch(0.6 0.2 37);
@@ -269,6 +273,8 @@
   --sidebar-primary-foreground: oklch(0.205 0.006 255);
   --sidebar-accent: oklch(0.25 0.008 255);
   --sidebar-selected: oklch(0.33 0.009 255); /* the selected row's fill; kept under hover */
+  /* The dark --muted-foreground, so the utility works in both themes. */
+  --sidebar-muted-selected: oklch(0.72 0.008 250);
   --sidebar-accent-foreground: oklch(0.96 0.003 250);
   --sidebar-border: oklch(0.27 0.008 255);
   --sidebar-ring: oklch(0.682 0.211 37.7);
@@ -292,6 +298,7 @@
     --code-border: oklch(0.62 0.01 255);
     --sidebar-border: oklch(0.62 0.01 255);
     --sidebar-foreground: oklch(0.2 0.008 255);
+    --sidebar-muted-selected: oklch(0.36 0.01 255);
     --signal: oklch(0.55 0.2 37);
     --ring: oklch(0.55 0.2 37);
     --float-edge: var(--input);
@@ -316,6 +323,7 @@
     --code-border: oklch(0.55 0.008 255);
     --sidebar-border: oklch(0.55 0.008 255);
     --sidebar-foreground: oklch(0.96 0.003 250);
+    --sidebar-muted-selected: oklch(0.86 0.005 250);
     --signal: oklch(0.682 0.211 37.7);
     --ring: oklch(0.682 0.211 37.7);
     --float-edge: var(--input);
@@ -332,11 +340,11 @@
 
 /* The working tooth, the only meaning of the tooth: the 30° pitch (DESIGN.md "The pitch"). One roof
    bay: a vertical wall on the right, a 30° roof rising to it (rise = run × tan 30° ≈ 0.577). Four
-   points, so it stays crisp at 6px. It breathes (opacity 1 → 0.55 → 1, 2s) while the agent works,
+   points, so it stays crisp at 6px. It breathes (opacity 1 → 0.7 → 1, 2s, the same at every size) while the agent works,
    and only under no-preference: reduced motion holds it still. */
 @keyframes of-tooth-breathe {
   50% {
-    opacity: 0.55;
+    opacity: 0.7;
   }
 }
 
@@ -910,6 +918,15 @@
 [data-agent-row][data-pressed] {
   background: color-mix(in oklch, var(--sidebar-accent), var(--foreground) 6%);
   transition-duration: 0ms;
+}
+/* A press on the selected row derives from its own fill, not the lighter hover fill, so in the light theme a press is never lighter than the resting row. */
+[data-agent-row][data-active][data-pressed] {
+  background: color-mix(in oklch, var(--sidebar-selected), var(--foreground) 6%);
+}
+/* The ring on a selected sidebar row is the sidebar's ink (2px, the same inset offset): the signal
+   orange on the selected fill is under 3:1. The signal stays on every other surface. */
+[data-sidebar="sidebar"] [data-active]:focus-visible {
+  outline-color: var(--sidebar-foreground);
 }
 
 /* Vaul drawer timing. At the end of the file, OUTSIDE any @layer.

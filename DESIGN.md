@@ -11,6 +11,8 @@ colors:
   steel-deep: "oklch(0.94 0.004 250)"
   steel-hover: "oklch(0.93 0.005 250)"
   steel-selected: "oklch(0.885 0.007 250)"
+  sidebar-selected: "oklch(0.865 0.008 250)"
+  sidebar-muted-selected: "oklch(0.44 0.01 255)"
   rule: "oklch(0.89 0.005 250)"
   float-edge: "oklch(0.80 0.006 255)"
   field-edge: "oklch(0.62 0.01 255)"
@@ -27,6 +29,8 @@ colors:
   night-plate: "oklch(0.228 0.007 255)"
   night-rule: "oklch(0.305 0.008 255)"
   night-selected: "oklch(0.33 0.009 255)"
+  night-sidebar-selected: "oklch(0.33 0.009 255)"
+  night-sidebar-muted-selected: "oklch(0.72 0.008 250)"
   night-float-edge: "oklch(0.38 0.008 255)"
   night-text: "oklch(0.94 0.004 250)"
   night-muted: "oklch(0.72 0.008 250)"
@@ -153,7 +157,7 @@ components:
     backgroundColor: "{colors.steel-deep}"
     width: "240px"
   nav-item-active:
-    backgroundColor: "{colors.steel-selected}"
+    backgroundColor: "{colors.sidebar-selected}"
     textColor: "{colors.graphite-ink}"
     height: "32px"
   working-tooth:
@@ -183,7 +187,7 @@ The strategy is **restrained**: cool neutrals do almost all the work, plus one a
 ### Primary
 
 - **Signal Orange** (`brand-orange` `#FF5A1F`): the logo's colour. It is used **only inside the logo**, never for UI.
-- **Signal** (`signal`, light `oklch(0.6 0.2 37)` ≈ `#DD4202`; dark = exactly `#FF5A1F`): the UI's version of the orange. It is used for focus rings, the working tooth, the loading mark, text selection, the caret, link underlines on hover, and the `working` agent status. Checkboxes and radios are graphite: a checked box is a choice, not something live. Light mode deepens it because `#FF5A1F` on the steel ground is only 2.8:1, below the 3:1 minimum for non-text UI. The deepened signal reaches at least 3.2:1 on every light surface, including the active nav row. In dark mode it is ≥5.1:1 on every surface.
+- **Signal** (`signal`, light `oklch(0.6 0.2 37)` ≈ `#DD4202`; dark = exactly `#FF5A1F`): the UI's version of the orange. It is used for focus rings, the working tooth, the loading mark, text selection, the caret, link underlines on hover, and the `working` agent status. Checkboxes and radios are graphite: a checked box is a choice, not something live. Light mode deepens it because `#FF5A1F` on the steel ground is only 2.8:1, below the 3:1 minimum for non-text UI. The deepened signal reaches at least 3:1 on every light surface except the selected sidebar row, where it is ≥2.8:1 and always paired with a label. Accepted there: the Rate-limited ochre on the selected row (2.64:1), which sits in the cut avatar hole and has a label. In dark mode it is ≥5.1:1 on every surface.
 - **Signal text** (`signal-text`): use it when orange must be read as text. It is ≥5:1 in both themes.
 
 ### Neutral
@@ -281,7 +285,7 @@ Corners are tight, following the logo's mitred geometry: `--radius` is 6px (0.37
 The roof angle is the one shape that belongs to Open Factory. It is used in **exactly three places**, and adding a fourth is a design decision that needs recording here:
 
 1. **The logo.** This covers the mark, the wordmark (the cut *t*) and the favicon set.
-2. **The working tooth** (`.of-tooth`). One roof bay, 6×12px in `--signal`, with a vertical wall on the right and a 30° roof rising to it (rise 3.46px = 6 × tan 30°). It means only `working` and breathes (§4.2). The `working` agent status uses the same tooth, so "this is live" always has the same silhouette.
+2. **The working tooth** (`.of-tooth`). One roof bay, 6×12px in `--signal`, with a vertical wall on the right and a 30° roof rising to it (rise 3.46px = 6 × tan 30°). It means only `working`, and it breathes (opacity 1 → 0.7 → 1, 2s, `--ease-in-out` per half, the same at every size). The `working` agent status uses the same tooth, so "this is live" always has the same silhouette.
 3. **The loading mark** (`LoadingMark`). The roofline lights up in orange from left to right over a faint track, in the direction the teeth rise. Each 1.2s pass lights the roofline over the first ~0.7s on `--ease-out`, rests lit, then dims before it relights. Under reduced motion it shows lit and still.
 
 ## Components
@@ -336,7 +340,7 @@ The roof angle is the one shape that belongs to Open Factory. It is used in **ex
 | A form opened from a page for one item (an MCP server) | Dialog |
   | Any sheet or dialog below `md` (48rem; 768px at the default text size) | A bottom drawer (Vaul); the nav is a left drawer; the command palette stays a top dialog |
 
-  The background-tasks popover is a "fact about one control" popover. It's a drawer below `md` like every other popover.
+  The background-tasks popover is a "fact about one control" popover. It's a drawer below `md` like every other popover. From `md` it anchors to the header bar (4px below it, start-aligned, `min(24rem, 100vw − 2rem)` wide) rather than to its trigger, so it never covers the header's controls at any text size; its title is Geist 13px/18px, weight 500.
 
   A dialog for a form anchors at a fixed top (about 12svh, origin top centre) so it never jumps as fields come and go, enters from 96% over 150ms (the scale only when motion is allowed), leaves with a 100ms fade, scrolls its body under a fixed footer (ghost Cancel, then the primary), and on close returns focus to the row it was about, which takes the arrival tint. Create flows stay sheets. A short prerequisite created from inside a sheet or dialog (a credential, a project, a secret) expands inline; no create sheet is stacked.
 
@@ -353,7 +357,7 @@ The roof angle is the one shape that belongs to Open Factory. It is used in **ex
 - **Mention chip** (`Mention`, from `<@ref>` in stored text): inline, Geist medium (not mono), `steel-deep` fill, 4px radius, an avatar of `min(1em, 16px)`, then `@handle`; never Signal orange. An agent's chip links to its Chat; a person's chip is not a link and not focusable. Hover (fine pointers only) takes `steel-hover` over 150ms, colour only; focus is the standard ring. The tooltip reads "Ada Lovelace · Agent" or "Sam Lee · Person", and "· Terminated", "· Archived" or "· Disabled" when ended, on the usual tooltip timing. The accessible name is the visible `@handle`, then `, Ada Lovelace` and, when not live, `, terminated`, `, archived` or `, disabled`; the avatar is `aria-hidden`. An ended principal is `ink-muted` with the avatar at 50%, so state never rides on colour alone. A ref the cache hasn't resolved yet shows `@…` with a steel plate where the avatar goes, at its final size and with no shimmer; only a ref the server confirms is unknown shows a muted, non-interactive "@unknown" ("This mention doesn't match anyone in this factory"). Inside a link, button or heading link the chip keeps its look without the link or focus. A rename swaps the text instantly, with no transition or highlight. Mono tool input and output stay raw text. Plain-text surfaces (task rows, inbox previews, notifications, the document title) render `@handle` from the same cache.
 - **Attachments:** a file in a composer is a chip. A transfer longer than a moment shows determinate progress: a 2px bar along the chip's bottom edge and a tabular percentage, updated without transition. A drop target shows its edge in ink while a file is over it, with no animation. Every file chip, in a composer and in a message, has one anatomy: a 28px leading slot (a thumbnail, or a 16px icon centred in it), then the name over the size. The name middle-truncates and keeps its extension; the size is a muted tabular 12px line that never truncates, and a transfer's percentage or a failure's reason takes its place until the file is done. The slot and the chip's height never change between states. Only an image previews or opens in a new tab; any other file, text included, is a download link that names itself "Download …" to assistive tech, with a generic file icon unless the server says it is text. In a message, an image file previews automatically only up to 1 MB; a larger one shows its name until "Show preview" is pressed.
 - **Cards and panels:** a plate on the ground, a 1px rule edge and a 6px radius, with a 40px header strip that has its own rule. Cards are never nested. The Agent details column's strip is 48px, continuing the page header's line.
-- **Navigation:** sidebar rows are 32px (36px on touch). The active row gets the `steel-selected` fill (night-selected in dark) and medium weight, with no tooth; the icon rail has no tooth either. Nav labels are capitalised product nouns. Nav order: Inbox, Tasks, Profiles, Kits, Skills, Schedules, Usage, Settings, then Agents. The last nav row, **Agents**, heads the live agents as the reporting tree; its chevron collapses the tree and its `+` creates an agent. Agent rows are data rows that keep the agent's display name: chevron, avatar with its status badge, name, then a collapsed manager's working count (the tooth and a number, read as "N working") and the agent's unread messages. Order is the tree's, never by activity. Roots start expanded and the rest collapsed; the user's toggles are remembered per browser; the open agent's managers expand for the visit only. Agent rows open the agent's Chat; the row is active on its Chat, its Session (a live agent's) and its Configuration, and an ended agent's pages keep the Agents row active. The collapsed rail shows only what needs a glance: the open agent, agents with unread messages, and agents working, queued, rate-limited or errored.
+- **Navigation:** sidebar rows are 32px (36px on touch). The active row gets the `sidebar-selected` fill (one step deeper than hover; `night-sidebar-selected` in dark) and medium weight, with no tooth; the icon rail has no tooth either. Secondary text on it (counts, chevron) uses `sidebar-muted-selected`, never opacity, and the focus ring on a selected sidebar row is foreground-coloured (2px) so it holds ≥3:1. Nav labels are capitalised product nouns. Nav order: Inbox, Tasks, Profiles, Kits, Skills, Schedules, Usage, Settings, then Agents. The last nav row, **Agents**, heads the live agents as the reporting tree; its chevron collapses the tree and its `+` creates an agent. Agent rows are data rows that keep the agent's display name: chevron, avatar with its status badge, name, then a collapsed manager's working count (the tooth and a number, read as "N working") and the agent's unread messages. Order is the tree's, never by activity. Roots start expanded and the rest collapsed; the user's toggles are remembered per browser; the open agent's managers expand for the visit only. Agent rows open the agent's Chat; the row is active on its Chat, its Session (a live agent's) and its Configuration, and an ended agent's pages keep the Agents row active. The collapsed rail shows only what needs a glance: the open agent, agents with unread messages, and agents working, queued, rate-limited or errored.
 - **Avatars:** 16px in pickers, the palette and inbox rows; 20px in the sidebar, lists and Agent details; 24px in the session header. Always decorative (`aria-hidden`); a name is beside it, or in the rail its tooltip. In lists a status badge is cut into the bottom-right corner, one shape per status, the same shapes `StatusBadge` uses: the tooth when working, an alert glyph when errored, a filled dot when rate-limited, a half-filled ring when waiting, a hollow ring when queued, nothing at rest. Waiting and Queued have a 6px floor at every avatar size. The session header's avatar carries no badge; the status badge beside it does.
 - **Colour swatches:** avatar-faced swatches at 24px; 32px pitch on fine pointers, 40px on touch (`hit-touch`); a radiogroup with roving tabindex, Auto first, set apart by an 8px gap with a 1px dashed outline; selected = 2px graphite (foreground) ring at offset 2, focus = the standard signal ring outside it at offset 4; the selected name shows in the legend row and a hue's name is its tooltip and accessible name; arrow keys move and select; no transition.
 - **Selected rows:** a row shown in a pane or peek, or the current page of a sub-nav, takes `steel-selected`, one step deeper than hover, and keeps it under the pointer.

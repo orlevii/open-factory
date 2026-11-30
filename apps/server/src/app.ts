@@ -65,6 +65,7 @@ import { agentsRoutes } from "./routes/agents.ts";
 import { authRoutes } from "./routes/auth.ts";
 import { claudeSignInRoutes } from "./routes/claude-sign-in.ts";
 import { credentialsRoutes } from "./routes/credentials.ts";
+import { filesRoutes } from "./routes/files.ts";
 import { hostRoutes } from "./routes/host.ts";
 import { inboxRoutes } from "./routes/inbox.ts";
 import { kitsRoutes } from "./routes/kits.ts";
@@ -689,6 +690,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   await app.register(schedulesRoutes);
   await app.register(messagesRoutes);
   await app.register(uploadsRoutes);
+  await app.register(filesRoutes);
   await registerStatic(app, deps.webRoot);
   // The agent listener (spec §5.3) starts before boot reconciliation: step 6 can start agents, and Claude connects to
   // its MCP servers only at startup. A bind failure fails the boot.

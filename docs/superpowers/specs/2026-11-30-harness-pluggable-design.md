@@ -535,7 +535,7 @@ A build check runs `<bin> --version` for every adapter binary and compares it to
 - `profile.yaml` and `agent.yaml` gain **`harness: claude | codex`, required**. It's written at creation and **never changeable**: any write that changes it is refused for every actor, humans included (decision 1). Save as profile copies it.
 - `profile.yaml` gains the optional `credential` (§9.4). Agents' `credential` is required for persistent agents (§7).
 - The harness-owned files and keys are validated by the adapter: Claude `settings.json` + `permission_mode`, Codex `codex.toml`.
-- `may_spawn` may list profiles of any harness. Picking one shows its harness, and the consent note (today: its secrets) also names what it grants beyond the spawner: its credential, and its permission mode when it's `bypass` or Codex, e.g. "Spawned agents get designer's secrets (FIGMA_TOKEN) and run on Codex with full access in their container."
+- `may_spawn` may list profiles of any harness. Picking one shows its harness, and the consent note (today: its secrets) also names what it grants beyond the spawner: its credential, and its permission mode when it's `bypass` or Codex, one muted paragraph ordered secrets → credential → permissions, e.g. "Spawned agents get designer's secrets: FIGMA_TOKEN (and its kits'). They use credential team-key. They run on Codex, with no approval prompts. Its limits are its container and the profile's forbidden commands." (designer, 2026-11-30; wording in the PR 5 plan)
 - Kits stay harness-neutral (ADR 0039). A kit carried by a Codex agent is translated by its adapter (MCP, §13.4). Skills are linked into the harness's skill folder.
 
 ## 17. UI
@@ -667,7 +667,7 @@ Permissions
 - Agent-facing strings (tool errors) are §9.3 (runtime) and §9.4 (credential), saying "Claude Code", never bare "Claude" (proxy 4/5).
 - **One check, two renderings:** the human-facing and agent-facing strings are rendered from one refusal reason, produced by the one check (§9.3, §9.4). The picker calls the same check; it never runs a second one.
 - Where a human is the actor (the may_spawn picker, Create):
-  - "Profile designer-codex has no credential. Set one on the profile."
+  - "Profile designer-codex has no credential yet. Set one on the profile before this agent can spawn it." (warning icon + words, with a "Set a credential" link)
 - The spawn and may_spawn pickers put the harness on each option's second line ("Reviews UI… · Codex"). They evaluate the spawn checks (runtime, credential) live: when one would refuse, the refusal note sits on the option itself, before a spawn fails at runtime.
 
 ### 17.7 Elsewhere

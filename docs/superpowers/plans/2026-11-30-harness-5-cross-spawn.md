@@ -32,7 +32,7 @@
 - **Permissions (§9.3):** nothing in this PR merges, compares or checks spawner and child permissions. `may_spawn` is the only gate. The runtime refusals stay (local child under a Docker spawner; local while the factory disallows it).
 - **Exact copy:**
   - Agent-facing (tool error): `Profile <name> has no credential for <Harness label>. Set one on the profile.`
-  - Human-facing (picker option note, Create): `Profile <name> has no credential. Set one on the profile.`
+  - Human-facing (picker option note, Create): `Profile <name> has no credential yet. Set one on the profile before this agent can spawn it.` with a "Set a credential" link to the profile (designer, 2026-11-30): warning icon (accessible label "Warning") plus words, never colour alone; under the option's harness line and again on the saved list row; tied to the option with `aria-describedby`; never a toast.
   - Wrong-harness credential at write: `<cred> is a <Harness label> credential; <subject> runs on <Harness label>.`, where `<subject>` is `@<handle>` or `profile <name>`.
   - Delete in use (§17.3): `Used by <mentions> and <n> profile(s). Switch them first.` (singular `1 profile`, plural `2 profiles`; omit the "and … profiles" part when there are none).
   - `spawn_agent` line: `- <name> (<Harness label>): <description>.[ Skills: …][. Kits: …]`.
@@ -228,8 +228,9 @@ export function humanText(r: SpawnRefusal): string;   // picker and Create
 `consent-note.test.ts`: `test.each`:
 - secrets only → `Spawned agents get designer's secrets: FIGMA_TOKEN.` (today's text);
 - plus a credential → `Spawned agents get designer's secrets: FIGMA_TOKEN. They use credential team-key.`;
-- a Codex profile → adds `They run on Codex with full access in their container.`;
-- a Claude Code bypass profile → adds `They run without permission checks (bypass).`;
+- a Codex profile → adds `They run on Codex, with no approval prompts. Its limits are its container and the profile's forbidden commands.` (kept in sync with the Codex Permissions note, spec §17.2);
+- a Claude Code bypass profile → adds `They run without permission checks (bypass mode).`, or `They run on Claude Code without permission checks (bypass mode).` when the spawner is on another harness;
+- the note is one muted paragraph (no bullets, no icon, never behind a disclosure), ordered secrets → credential → permissions, every sentence starting "Spawned agents" or "They"; the credential name is plain text. When the option also has a refusal note, the refusal comes first (designer, 2026-11-30);
 - an auto Claude Code profile with nothing else → `null`.
 
 `spawning-section.test.tsx`:

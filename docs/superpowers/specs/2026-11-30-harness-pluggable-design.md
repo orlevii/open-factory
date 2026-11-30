@@ -190,7 +190,7 @@ The web reads the same flags from `AgentSummary.capabilities`.
 
 - Names stay unique across harnesses. `account_key` (nullable, unique per harness) holds the ChatGPT `account_id` for `chatgpt` credentials, so signing in again with the same account updates the same credential.
 - An agent's credential must be of the agent's harness. That's checked in one place, `validateConfigWrite`, for agents and profiles alike: "team-max is a Claude Code credential; @dev runs on Codex."
-- The Codex `auth.json` lives only in the agent's own Codex home: the workspace is mounted only into that agent's container. It's never logged or returned. The env-name module reserves `CODEX_HOME`, `OPENAI_API_KEY`, `CODEX_API_KEY` and the `CODEX_*` / `OPENAI_*` prefixes in tier 2 (agent actors), alongside `ANTHROPIC_*`/`CLAUDE_CODE_*`.
+- The Codex `auth.json` is mounted only into that agent's container (above). It's never logged or returned. The env-name module reserves `CODEX_HOME`, `OPENAI_API_KEY`, `CODEX_API_KEY` and the `CODEX_*` / `OPENAI_*` prefixes in tier 2 (agent actors), alongside `ANTHROPIC_*`/`CLAUDE_CODE_*`.
 
 ### 8.2 Verification
 
@@ -709,7 +709,7 @@ All of T-8 lands with profiles and kits, which already reset the factory. The de
 | Q9b | Can a human change an agent's credential? | changeable; immutable | changeable, same harness | 3 |
 | Q10 | Where the harness shows | + sidebar; not sidebar | header, Configure, Profiles, Create, pickers; not the sidebar | 3 |
 | Q11 | Approach and PR split | A / B / C | A, six PRs, 2 and 3 separate; spike before the event model (done) | 4 |
-| — | Codex API key delivery | env; `auth.json` | `auth.json` written fresh every start, only in the agent's Codex home | 4 |
+| — | Codex API key delivery | env; `auth.json` | `auth.json` written fresh every start, readable only by that agent (tech-lead refinement: kept in `state/`, bind-mounted, §8.1) | 4 |
 | — | Invisible forbidden denials | stable signal; capability off; parse text | stable signal if one exists, else `permissionDenials: false`; never parse text | 3 |
 
 Tech-lead calls (no proxy question): the `codex.toml` shape (§9.1); API-key verification via `/v1/models` (§8.2); `CODEX_HOME` inside the workspace (§13.2); skills in `.agents/skills` (§13.2); `input_accepted` as the neutral delivery signal (§12.1); `plan` as an op plus `plan_updated` (§10.3); the parity goldens (§18.2); the model list from `model/list` (§13.6). From the builder check:

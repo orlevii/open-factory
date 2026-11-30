@@ -249,7 +249,9 @@ export function useCreateAgentState({
           ? undefined
           : FORM_MSG.descriptionLength;
       case "credential":
-        return credentialUsable || noCredentials ? undefined : FORM_MSG.pickCredential;
+        return credentialUsable || noCredentials
+          ? undefined
+          : `Pick a credential: there are ${credentialNames.length} (${[...credentialNames].sort().join(", ")}).`;
       default:
         return undefined;
     }

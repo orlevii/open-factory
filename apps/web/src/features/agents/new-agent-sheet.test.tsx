@@ -417,9 +417,33 @@ test("with two credentials Create needs a pick: Create opens More, focuses Crede
   expect(more()).toHaveAttribute("aria-expanded", "true");
   const trigger = screen.getByRole("combobox", { name: "Credential" });
   expect(trigger).toHaveFocus();
-  expect(screen.getAllByText("Pick a credential.").length).toBeGreaterThan(0);
+  expect(
+    screen.getAllByText("Pick a credential: there are 2 (prod, work).").length,
+  ).toBeGreaterThan(0);
+  const err = document.getElementById("field-credential-error") as HTMLElement;
+  expect(err).toHaveClass("text-destructive");
+  expect(err.querySelector("svg")).not.toBeNull();
+  expect(trigger).toHaveAttribute("aria-invalid", "true");
+  // Credential is the first field inside More options.
+  const fields = [...document.querySelectorAll("[data-field]")].filter(
+    (e) =>
+      e.closest("form")?.contains(more()) &&
+      e.compareDocumentPosition(more()) & Node.DOCUMENT_POSITION_PRECEDING,
+  );
+  expect(fields[0]).toContainElement(trigger);
   expect(more().parentElement).toHaveTextContent(/Needs a credential/);
   expect(posts(api)).toHaveLength(0);
+});
+
+test("zero credentials: the Credential area is an inline action that opens the New credential form", async () => {
+  await open({ credentials: [] });
+  await openMore();
+  const action = screen.getByRole("button", {
+    name: "Add a credential in Settings → Credentials first.",
+  });
+  expect(screen.queryByRole("group", { name: "Add credential" })).toBeNull();
+  await userEvent.click(action);
+  expect(await screen.findByRole("group", { name: "Add credential" })).toBeInTheDocument();
 });
 
 test("zero credentials: More opens, the New credential disclosure opens itself, the error sits above it, nothing is created (D3)", async () => {
@@ -429,10 +453,8 @@ test("zero credentials: More opens, the New credential disclosure opens itself, 
   expect(more()).toHaveAttribute("aria-expanded", "true");
   const group = await screen.findByRole("group", { name: "Add credential" });
   // The error is under the Credential label row, above the expansion: an alert, crimson, with the alert icon.
-  const alert = screen
-    .getAllByRole("alert")
-    .find((a) => a.textContent === "Add a credential to continue.") as HTMLElement;
-  expect(alert).toBeDefined();
+  const alert = document.getElementById("field-credential-error") as HTMLElement;
+  expect(alert).toHaveTextContent("Add a credential to continue.");
   expect(screen.getAllByText("Add a credential to continue.")).toHaveLength(1);
   expect(alert).toHaveClass("text-destructive");
   expect(alert.querySelector("svg")).not.toBeNull();

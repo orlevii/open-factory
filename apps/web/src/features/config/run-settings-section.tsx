@@ -250,7 +250,13 @@ function CredentialField() {
     );
   const options = value && !names.includes(value) ? [value, ...names] : names;
   return (
-    <FieldShell name="credential" label="Credential" error={note.error} warning={note.warning}>
+    <FieldShell
+      name="credential"
+      label="Credential"
+      error={note.error}
+      warning={note.warning}
+      help={RUN_SETTINGS_COPY.credentialNote}
+    >
       {({ id, describedBy, invalid }) => (
         <Select value={value} onValueChange={(v) => set(v)} disabled={scope.meta.readOnly}>
           <SelectTrigger
@@ -295,7 +301,13 @@ function ImageField({ placeholder }: { placeholder: string }) {
       </StaticValue>
     );
   return (
-    <FieldShell name="image" label="Image" error={note.error} warning={note.warning}>
+    <FieldShell
+      name="image"
+      label="Image"
+      error={note.error}
+      warning={note.warning}
+      help={RUN_SETTINGS_COPY.imageNote}
+    >
       {({ id, describedBy, invalid }) => (
         <Input
           id={id}

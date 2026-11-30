@@ -720,11 +720,28 @@ test("CodeMirror: an issue's jump focuses its line in the editor", async () => {
   expect(editor).toHaveFocus();
 });
 
-test("CodeMirror: Reload takes focus, says it discards edits, replaces the doc without marking the file dirty or leaving undo, and returns focus to the editor", async () => {
+test("a refused save moves focus to the conflict message, not a button", async () => {
+  await conflictPage();
+  expect(
+    screen.getByText("This file changed on disk since you opened it.").closest("[role=alert]"),
+  ).toHaveFocus();
+});
+
+test("Reload over unsaved edits can be undone", async () => {
+  const { editor } = await conflictPage();
+  await userEvent.click(screen.getByRole("button", { name: "Reload" }));
+  await vi.waitFor(() => expect(docOf(editor)).toBe("name: lead\ndisplay_name: Lead\n"));
+  await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+  expect(docOf(editor)).toBe("name: lead\ndisplay_name: Lead\nzz");
+  await vi.waitFor(() => expect(editor).toHaveFocus());
+  expect(
+    await screen.findByText("This file changed on disk since you opened it."),
+  ).toBeInTheDocument();
+});
+
+test("CodeMirror: Reload says it discards edits, says it discards edits, replaces the doc without marking the file dirty or leaving undo, and returns focus to the editor", async () => {
   const { api, editor } = await conflictPage();
-  // The changed-on-disk block takes focus on its Reload button.
   const reload = screen.getByRole("button", { name: "Reload" });
-  expect(reload).toHaveFocus();
   expect(reload).toHaveAccessibleDescription(/discards your edits/i);
   expect(screen.getByRole("tab", { name: /profile\.yaml.*\(unsaved\)/ })).toBeInTheDocument();
   await userEvent.click(reload);

@@ -29,6 +29,7 @@ import {
   isEditorSettled,
 } from "@/components/code-editor/code-surface";
 import { IssueIcon, IssueList, sortIssues } from "@/components/code-editor/issue-list";
+import { ConflictBlock, reloadedOutcome } from "@/components/forms/conflict-block";
 import type { Outcome as FormOutcomeValue } from "@/components/forms/form-outcome";
 import { MarkdownEditor } from "@/components/markdown/markdown-editor";
 import { MiddleTruncate } from "@/components/middle-truncate";
@@ -76,6 +77,7 @@ type FileState = {
 };
 type Outcome =
   | { tone: "success" | "error"; text: string }
+  | { tone: "reloaded"; undo: () => void }
   | { tone: "pending"; text: string; kind: "checking" | "saving" | "reloading" };
 
 const OPTIONAL_SEED: Partial<Record<ProfileFile, string>> = {
@@ -156,8 +158,8 @@ export function ProfileEditor({ profile }: { profile: ProfileDetail }) {
   const seq = useRef(0);
   const leaving = useRef(false);
   const headingId = useId();
-  // Stable, so it runs only when a conflict block mounts: keyboard users land on its Reload.
-  const focusOnMount = useCallback((el: HTMLButtonElement | null) => el?.focus(), []);
+  // What Reload replaced, per file, for its Undo. Dropped by the next edit, save or Discard.
+  const undoDrafts = useRef<Partial<Record<ProfileFile, FileState>>>({});
 
   // R2, one draft per file: a dirty config file locks the form, and a dirty form locks the config files.
   const lockedBy = CONFIG_FILES.find((f) => isDirty(files[f]));
@@ -173,7 +175,10 @@ export function ProfileEditor({ profile }: { profile: ProfileDetail }) {
 
   const edit = (f: ProfileFile, content: string) => {
     patch(f, { content });
-    setOutcomes((all) => (all[f]?.tone === "success" ? { ...all, [f]: undefined } : all));
+    undoDrafts.current[f] = undefined;
+    setOutcomes((all) =>
+      all[f]?.tone === "success" || all[f]?.tone === "reloaded" ? { ...all, [f]: undefined } : all,
+    );
   };
   const patch = (f: ProfileFile, p: Partial<FileState>) =>
     setFiles((s) => ({ ...s, [f]: { ...s[f], ...p } }));
@@ -345,6 +350,7 @@ export function ProfileEditor({ profile }: { profile: ProfileDetail }) {
   function discard(f: ProfileFile) {
     const s = files[f];
     if (!isDirty(s)) return;
+    undoDrafts.current[f] = undefined;
     setOutcome(f, undefined);
     if (isOptional(f) && s.baseHash === null) {
       // Never written: back to "Not created".
@@ -359,6 +365,7 @@ export function ProfileEditor({ profile }: { profile: ProfileDetail }) {
   async function save(f: ProfileFile, baseHash = files[f].baseHash) {
     const s = files[f];
     if (!isDirty(s) || isBusy(outcomes[f])) return;
+    undoDrafts.current[f] = undefined;
     const mine = ++seq.current;
     patch(f, { conflict: undefined });
     setOutcome(f, { tone: "pending", text: "Saving…", kind: "saving" });
@@ -394,7 +401,18 @@ export function ProfileEditor({ profile }: { profile: ProfileDetail }) {
     }
   }
 
+  function undoReload(f: ProfileFile) {
+    const draft = undoDrafts.current[f];
+    undoDrafts.current[f] = undefined;
+    if (!draft) return;
+    patch(f, draft);
+    setOutcome(f, undefined);
+    // After the restored conflict block has mounted and taken focus.
+    requestAnimationFrame(() => focusEditor(f));
+  }
+
   async function reload(f: ProfileFile) {
+    const draft = isDirty(latestFiles.current[f]) ? latestFiles.current[f] : undefined;
     setOutcome(f, { tone: "pending", text: "Reloading…", kind: "reloading" });
     try {
       const fresh = await qc.fetchQuery({ ...profileQueryOptions(name), staleTime: 0 });
@@ -405,7 +423,8 @@ export function ProfileEditor({ profile }: { profile: ProfileDetail }) {
       checked.current[f] = s.content;
       seq.current++;
       setIssues(fresh.issues);
-      setOutcome(f, undefined);
+      undoDrafts.current[f] = draft;
+      setOutcome(f, draft ? { tone: "reloaded", undo: () => undoReload(f) } : undefined);
       focusEditor(f);
     } catch (e) {
       failed(f, e, "Couldn't reload this file. Try again.");
@@ -630,30 +649,26 @@ export function ProfileEditor({ profile }: { profile: ProfileDetail }) {
                   )}
                   {s.started && <IssueList issues={mine} showFile={false} />}
                   {s.conflict && (
-                    <div className="grid justify-items-start gap-2 text-sm">
-                      <p role="alert">This file changed on disk since you opened it.</p>
-                      <p id={`conflict-${f}`} className="text-[0.8125rem] text-muted-foreground">
-                        Reload discards your edits and shows the file as it is on disk. Overwrite
-                        replaces the file on disk with your version.
-                      </p>
-                      <div className="flex gap-2">
-                        <Button
-                          ref={focusOnMount}
-                          variant="ghost"
-                          aria-describedby={`conflict-${f}`}
-                          onClick={() => void reload(f)}
-                        >
-                          Reload
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          aria-describedby={`conflict-${f}`}
-                          onClick={() => void save(f, s.conflict?.currentHash ?? null)}
-                        >
-                          Overwrite
-                        </Button>
-                      </div>
-                    </div>
+                    <ConflictBlock
+                      message="This file changed on disk since you opened it."
+                      detail="Reload discards your edits and shows the file as it is on disk. Overwrite replaces the file on disk with your version."
+                      detailId={`conflict-${f}`}
+                    >
+                      <Button
+                        variant="ghost"
+                        aria-describedby={`conflict-${f}`}
+                        onClick={() => void reload(f)}
+                      >
+                        Reload
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        aria-describedby={`conflict-${f}`}
+                        onClick={() => void save(f, s.conflict?.currentHash ?? null)}
+                      >
+                        Overwrite
+                      </Button>
+                    </ConflictBlock>
                   )}
                   {s.started && (
                     // The page-footer rule (DESIGN.md → Page forms), the same footer as Configuration's.
@@ -844,6 +859,7 @@ const IssuesBlock = memo(function IssuesBlock({
  *  the footer's own pending label. */
 function fileOutcome(o: Outcome | undefined, outcomeKey: number): FormOutcomeValue {
   if (!o) return { outcomeKey };
+  if (o.tone === "reloaded") return reloadedOutcome(o.undo, outcomeKey);
   if (o.tone !== "pending")
     return o.tone === "success" ? { outcomeKey, success: o.text } : { outcomeKey, error: o.text };
   return { outcomeKey, notice: o.kind === "saving" ? undefined : o.text };

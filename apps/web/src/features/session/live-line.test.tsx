@@ -131,7 +131,10 @@ describe("liveFact priority", () => {
         agent({
           status: "working",
           turnOpen: false,
-          background: { tasks: [bgTask("1", "agent", 14, 2), bgTask("2", "agent", 14, 5)], crons: 0 },
+          background: {
+            tasks: [bgTask("1", "agent", 14, 2), bgTask("2", "agent", 14, 5)],
+            crons: 0,
+          },
         }),
         ctx,
       )?.text,

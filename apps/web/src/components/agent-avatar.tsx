@@ -172,7 +172,10 @@ export function StatusMark({
             stroke="var(--status-waiting)"
             strokeWidth={1.5}
           />
-          <path d={`M${c} ${c - r} A${r} ${r} 0 0 0 ${c} ${c + r} Z`} fill="var(--status-waiting)" />
+          <path
+            d={`M${c} ${c - r} A${r} ${r} 0 0 0 ${c} ${c + r} Z`}
+            fill="var(--status-waiting)"
+          />
         </svg>
       );
     }

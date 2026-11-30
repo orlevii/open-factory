@@ -1,4 +1,9 @@
-import { type AgentSummary, ApiError, backgroundCounts, summarizeChanges } from "@open-factory/shared";
+import {
+  type AgentSummary,
+  ApiError,
+  backgroundCounts,
+  summarizeChanges,
+} from "@open-factory/shared";
 import { Link } from "@tanstack/react-router";
 import { Pin, PinOff } from "lucide-react";
 import { useState } from "react";

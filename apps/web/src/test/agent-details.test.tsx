@@ -186,6 +186,46 @@ test("Now lists every waiting task with its start, and the crons with Stop crons
   expect(await screen.findByRole("button", { name: "Stop 2 crons" })).toBeInTheDocument();
 });
 
+test("Now: background tasks use the shared row, then the crons row follows", async () => {
+  setup({
+    agent: agentSummary({
+      background: {
+        tasks: [
+          {
+            taskId: "t1",
+            kind: "shell",
+            description: "pnpm test",
+            command: "pnpm test",
+            startedAt: minutesAgo(3),
+            eventSeq: 5,
+          },
+          {
+            taskId: "t2",
+            kind: "agent",
+            description: "Review the diff",
+            startedAt: minutesAgo(3),
+            eventSeq: 9,
+            progress: { toolUses: 12, tokens: 41_000 },
+          },
+        ],
+        crons: 1,
+      },
+      crons: [{ cronId: "c1", humanSchedule: "hourly", recurring: true, durable: false }],
+    }),
+  });
+  const now = within(await section("Now"));
+  expect(now.getByText("Shell")).toBeInTheDocument();
+  expect(now.getByText("pnpm test")).toBeInTheDocument();
+  expect(now.getByText("Review the diff")).toBeInTheDocument();
+  expect(now.getByText("12 tool calls · 41.0k tokens")).toBeInTheDocument();
+  expect(now.queryByText(/\(background\)/)).toBeNull();
+  const crons = now.getByText(/Kept awake by/);
+  const subagent = now.getByText("Review the diff");
+  expect(subagent.compareDocumentPosition(crons) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  await userEvent.click(now.getAllByRole("button", { name: "Task actions" })[1] as HTMLElement);
+  expect(await screen.findByRole("menuitem", { name: "View in session" })).toBeInTheDocument();
+});
+
 test("Now: a pending restart names what it applies, with the full list below", async () => {
   const restartChanges = [
     "model: sonnet → opus",

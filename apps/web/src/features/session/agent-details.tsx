@@ -40,8 +40,9 @@ import { usePref } from "@/lib/prefs";
 import { useShortcut } from "@/lib/shortcuts";
 import { isTerminated } from "../agents/is-terminated";
 import { agentsListQueryOptions } from "./api";
+import { BackgroundTaskRow } from "./background-task-row";
 import { CronsSegment } from "./crons-popover";
-import { atPhrase, formatTime } from "./format";
+import { atPhrase } from "./format";
 import { canPin, PinButton } from "./live-line";
 import { LINK_CLASS } from "./message-block";
 import { RestartNowButton } from "./restart-now-button";
@@ -250,11 +251,7 @@ function Now({
     for (const t of agent.background.tasks)
       rows.push({
         key: t.taskId,
-        node: (
-          <span>
-            {t.description || t.taskId} (background) · since {formatTime(t.startedAt)}
-          </span>
-        ),
+        node: <BackgroundTaskRow task={t} agentRef={agent.ref} />,
       });
     if (agent.background.crons > 0)
       rows.push({

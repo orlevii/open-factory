@@ -110,7 +110,7 @@ const COUNT = "text-[0.8125rem] tabular-nums text-muted-foreground";
 
 /** The menu-button recipe of `components/ui/sidebar.tsx`, on a plain link (no `useSidebar()`). */
 const ROW =
-  "relative flex h-8 w-full items-center gap-2 overflow-hidden rounded-md pr-2 text-left text-sm transition-colors duration-150 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-offset-[-2px] active:bg-sidebar-accent active:text-sidebar-accent-foreground data-active:bg-sidebar-accent data-active:font-medium data-active:text-sidebar-accent-foreground pointer-coarse:h-9";
+  "relative flex h-8 w-full items-center gap-2 overflow-hidden rounded-md pr-2 text-left text-sm transition-colors duration-150 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-offset-[-2px] active:bg-sidebar-accent active:text-sidebar-accent-foreground data-active:bg-sidebar-selected data-active:hover:bg-sidebar-selected data-active:font-medium data-active:text-sidebar-accent-foreground pointer-coarse:h-9";
 
 type Via = "pointer" | "keyboard";
 type Point = { x: number; y: number };
@@ -178,10 +178,6 @@ export const SidebarAgentRow = memo(function SidebarAgentRow({
         className={ROW}
         style={{ paddingLeft: ROW_PAD_PX + indentOf(level) }}
       >
-        {/* The active marker is the nav row's roof tooth (DESIGN.md). */}
-        {active ? (
-          <span aria-hidden="true" className="of-tooth absolute top-1/2 left-0 -translate-y-1/2" />
-        ) : null}
         {hasChildren ? (
           <span
             data-chevron=""
@@ -289,11 +285,8 @@ const RailRow = memo(function RailRow({ agentRef, active }: { agentRef: string; 
         aria-current={active ? "page" : undefined}
         onPointerEnter={() => setTip(true)}
         onPointerLeave={() => setTip(false)}
-        className="relative flex size-8 items-center justify-center rounded-md hover:bg-sidebar-accent data-active:bg-sidebar-accent"
+        className="relative flex size-8 items-center justify-center rounded-md hover:bg-sidebar-accent data-active:bg-sidebar-selected data-active:hover:bg-sidebar-selected"
       >
-        {active ? (
-          <span aria-hidden="true" className="of-tooth absolute top-1/2 -left-1 -translate-y-1/2" />
-        ) : null}
         <span className="relative flex">
           <AgentAvatar
             agentRef={agentRef}

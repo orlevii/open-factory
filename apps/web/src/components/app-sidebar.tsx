@@ -208,7 +208,7 @@ export function AppSidebar() {
                         isActive={active}
                         tooltip={count ? `${item.label} · ${count} unread` : item.label}
                         className={cn(
-                          "relative gap-2.5 transition-colors duration-150",
+                          "relative gap-2.5 transition-colors duration-150 data-active:bg-sidebar-selected data-active:hover:bg-sidebar-selected",
                           isMobile ? "h-9" : "h-8",
                         )}
                       >
@@ -218,13 +218,6 @@ export function AppSidebar() {
                           aria-current={active ? "page" : undefined}
                           {...(count ? { "aria-label": `${item.label}, ${count} unread` } : {})}
                         >
-                          {/* The active marker is one roof tooth at the 30° pitch (DESIGN.md). */}
-                          {active && (
-                            <span
-                              aria-hidden="true"
-                              className="of-tooth absolute top-1/2 left-0 -translate-y-1/2 group-data-[collapsible=icon]:-left-1"
-                            />
-                          )}
                           <item.icon aria-hidden="true" />
                           <span>{item.label}</span>
                           {count > 0 && (
@@ -262,7 +255,7 @@ export function AppSidebar() {
                   isActive={agentsActive}
                   tooltip="Agents"
                   className={cn(
-                    "relative gap-2.5 transition-colors duration-150",
+                    "relative gap-2.5 transition-colors duration-150 data-active:bg-sidebar-selected data-active:hover:bg-sidebar-selected",
                     isMobile ? "h-9" : "h-8",
                   )}
                 >
@@ -273,12 +266,6 @@ export function AppSidebar() {
                     onClick={closeMobile}
                     aria-current={agentsActive ? "page" : undefined}
                   >
-                    {agentsActive && (
-                      <span
-                        aria-hidden="true"
-                        className="of-tooth absolute top-1/2 left-0 -translate-y-1/2 group-data-[collapsible=icon]:-left-1"
-                      />
-                    )}
                     <Bot aria-hidden="true" />
                     <span>Agents</span>
                   </Link>

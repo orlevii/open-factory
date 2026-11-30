@@ -17,7 +17,7 @@ Product source: the T-8 brief, with Or's decisions 1–11 of 2026-11-30 (quoted 
 ## 2. Acceptance criteria (the whole initiative)
 
 1. A human creates a Codex agent from Create. The harness is the first field, the API-key credential is preselected (it's the only Codex one), and the agent answers a message. It runs a shell command, edits a file, calls the factory MCP `send_message`, resumes its thread after a restart, and is interrupted mid-turn. The Session view renders each of those as rows: text, a shell row, a diff, an MCP row, the interrupt marker.
-2. A Claude agent spawns a Codex profile, and a Codex agent spawns a Claude profile, under the baseline rule (§9.4). A spawner with restrictions the other harness can't express is refused with the brief's wording, e.g. "@dev has deny rules Codex can't express. Spawn a Claude profile, or ask a human."
+2. A Claude agent spawns a Codex profile, and a Codex agent spawns a Claude profile, under the baseline rule (§9.4). A spawner with restrictions the other harness can't express is refused with the brief's wording, e.g. "@dev has deny rules Codex can't express. Spawn a Claude Code profile, or ask a human."
 3. Spawning a profile on another harness that names no credential is refused: "Profile designer-codex has no credential for Codex. Set one on the profile."
 4. Settings has no "Defaults for agents" group. An agent with no `model`/`effort` runs on the harness's default, and Configure says so ("Codex default"). Creating an agent requires a credential, preselected when the harness has exactly one.
 5. Claude agents behave as today, and the Session view shows the same rows for every recorded Claude fixture as before the change (the parity goldens, §18.2).
@@ -204,7 +204,7 @@ The web reads the same flags from `AgentSummary.capabilities`.
 - **Claude:** unchanged.
 - **Codex, ChatGPT login:** `account/rateLimits/updated` → `rate_limit_status`. The utilization is the higher window's `usedPercent / 100`, and `resetsAt` is that window's. `rateLimitReachedType` set, or an error `usageLimitExceeded`/`rateLimitExceeded`, → `rate_limited` and the credential pause, as today.
 - **Codex, API key:** `rateLimitExceeded` → `rate_limited` with no reset time (the 30-minute fallback). The spend limits (`apiKeySpendLimitExceeded`, `projectSpendLimitExceeded`, `organizationSpendLimitExceeded`) → `error {fix:"credentials"}`: "OpenAI spend limit reached for this key. Raise it on platform.openai.com, then restart @x." The agent goes Errored and is not retried, since retrying burns nothing but time.
-- **Auth failure:** `unauthorized` or a 401 after retries → `error {code:"auth"}`. For a `chatgpt` credential, the runtime restarts the agent **once** so it re-reads the shared file (our addition, decision 3). A second auth failure before any successful turn marks the credential rejected and shows "Sign in again". For an API key: "OpenAI rejected this key. Replace it in Settings → Credentials."
+- **Auth failure:** `unauthorized` or a 401 after retries → `error {code:"auth"}`. For a `chatgpt` credential, the runtime restarts the agent **once** so it re-reads the shared file (our addition, decision 3). A second auth failure before any successful turn marks the credential rejected and shows "Sign in again". For an API key: "OpenAI rejected this key." with the "Replace key" action beside it (§17.3).
 - `credentials.rl_*` columns stay: their meaning is neutral, and their comment now says "the harness reported".
 
 ### 8.4 Usage and cost
@@ -266,7 +266,7 @@ Allowed only when **both** hold:
 2. `childAdapter.loosensBeyondBaseline(childProfile)` is null: the child's profile is within its own harness's baseline.
 
 Otherwise it's refused, with the problem's owner named:
-- "@dev has deny rules Codex can't express. Spawn a Claude profile, or ask a human."
+- "@dev has deny rules Codex can't express. Spawn a Claude Code profile, or ask a human."
 - "@lead has forbidden commands Claude Code can't express. Spawn a Codex profile, or ask a human."
 - "Profile dev-bypass allows more than Claude Code's standard permissions, so a Codex agent can't spawn it. Ask a human."
 
@@ -544,61 +544,159 @@ A build check runs `<bin> --version` for every adapter binary and compares it to
 
 ## 17. UI
 
-All screens follow DESIGN.md. The designer reviews this section, and the placements of the harness label are theirs to adjust.
+All screens follow DESIGN.md. Designer review (2026-11-30) is folded in. The DESIGN.md amendments it needs are listed in §17.8 and land in the PR that ships each piece.
+
+### 17.0 Shared rules
+
+- **The harness label is plain muted Geist text:** "Claude Code" or "Codex". It's never mono, never coloured, never a logo, and has no per-harness hue (orange means live; identity hues belong to avatars). UI and tool copy say "Claude Code", never bare "Claude" (that's the model), and never say "baseline" to a user ("standard permissions").
+- **Absent, not disabled.** A control for a capability the harness never has is absent (crons popover, the slash list beyond compact, Local runtime for Codex). A disabled control means temporarily unavailable, as DESIGN already says. Interrupt is visible for every harness that declares it.
+- **One-option controls are never rendered.** A choice with one possible value is a read-only line ("Harness · Claude Code", "Runtime · Docker").
 
 ### 17.1 Create agent
 
 ```
 New agent
-  Harness       ( Claude Code | Codex )        ← first field; only harnesses with a credential
+  Harness       ( Claude Code | Codex )        ← radiogroup "Harness", roving tabindex; first field
   Handle        [ dev            ]
   Manager       [ You (Or · @orlevi) ▾ ]
-  From profile  [ none ▾ ]                      ← only this harness's profiles
+  From profile  [ none ▾ ]                      ← this harness's profiles only
   ▸ More options   Docker · team-key · default kit · spawning off
-      Credential   [ team-key ▾ ]               ← this harness's; preselected when it's the only one
-      Runtime      Docker | Local               ← Local absent for Codex
+      Credential   [ team-key ▾ ]               ← this harness's; second line: "API key" / "ChatGPT account"
+      Runtime      Docker | Local               ← for Codex: read-only "Runtime · Docker", note "Codex runs in Docker only."
       Model        [ Codex default (gpt-6.2-sol) ]
       Effort       [ Model default ▾ ]
-      …
 ```
 
-- With exactly one harness available, the field is a read-only line ("Harness · Claude Code"), not a one-option control.
-- Changing the harness clears From profile, Credential, Model and Effort, with no confirm (nothing is saved yet).
+- **Harness comes first** because it scopes every field below it (amendment 1).
+- **Credential-less harnesses are not offered** (decision 1; proxy 4/5). The designer proposed showing them, for Or as §21.9. Settings → Credentials → Add lists every harness the factory supports, so that's where a second harness is discovered.
+- **One harness available:** the read-only line "Harness · Claude Code".
+- **Zero harnesses available** (no credential anywhere): following DESIGN's inline-prerequisite rule, the sheet shows the muted line "Add a credential to create an agent." and opens the inline "Add credential" disclosure (behind the 1px left rule): pick the harness, then the kind, as in §17.3. When it's added, the form appears with that harness.
+- **Changing the harness** clears From profile, Credential, Model and Effort with no confirm (nothing is saved). A polite live region announces "Credential, model and effort were reset."
+- **Credential options:** a second line gives the kind ("API key", "ChatGPT account") and any state ("Rejected", "Rate limited"). A rejected credential isn't pickable.
+- **Model placeholder:** "Codex default (gpt-6.2-sol)". If `model/list` is slow or fails, it reads "Codex default", with no spinner and no layout shift.
+- **Segmented control at 375px and 200% text:** labels wrap and never truncate. If the two segments don't fit, they stack. Hit areas are at least 40px on touch.
 
 ### 17.2 Configure
 
-- A read-only **Harness** row heads Run settings: "Codex · can't change".
-- Model and Effort use the harness default as placeholder. Credential lists the harness's credentials: humans can change it, agents see it read-only.
-- **Permissions** renders the adapter's form:
-  - **Claude:** today's mode field and the `settings.json` tab.
-  - **Codex:**
-    ```
-    Permissions                                   Codex runs with full access inside its container.
-      Web search     ( On | Off )
-      Forbidden commands                                              Add
-        git push --force        ⋯
-        rm -rf /                ⋯
-      Blocks commands that start with these words. A guard against mistakes, not a sandbox.
-    ```
-    For agent actors, removing an entry or turning web search on is refused with the validator's message. The raw tab edits `codex.toml`.
+- **Fixed settings:** two adjacent read-only rows head Run settings, "Harness · Codex" and "Runtime · Docker", with the note "Fixed at creation." (amendment 2; for Claude, Runtime keeps today's human-only Change).
+- **Model and Effort:** the harness default is the placeholder.
+- **Credential:** lists the harness's credentials (with kind lines). Humans can change it, agents see it read-only.
+- **Permissions** renders the adapter's form. Claude: today's mode field and the `settings.json` tab. Codex:
+
+```
+Permissions
+  Codex runs without approval prompts. Its limits are its container and the rules below.   ← muted note
+  Web search      ( On | Off )
+  Forbidden commands · 2                                              Add
+    git push --force                                                   ⋯
+    rm -rf /                                                           ⋯
+  Blocks any command that starts with an entry. A guard against mistakes, not a security boundary.
+```
+
+- Codex form details:
+  - It follows the Configuration-lists pattern: a count in the group label, a ghost Add in the label row, one ⋯ menu per entry (Edit, Remove).
+  - Entries are literal commands, so they're mono, wrapping anywhere (pre-wrap).
+  - Empty state: the muted line "No forbidden commands."
+  - The raw tab edits `codex.toml`.
+  - For agent actors the form is read-only. A refused change appears as an inline note under the field with the validator's message verbatim, not a toast.
+  - No Claude-style mode field is rendered for Codex.
 
 ### 17.3 Settings
 
-- **Factory:** the "Defaults for agents" group is gone.
-- **Credentials:** grouped by harness ("Claude Code", "Codex"). Add credential asks the harness first, then the kind:
-  - Claude: Sign in / Paste token / API key (today).
-  - Codex: **API key** ("Recommended for large fleets") / **Sign in with ChatGPT** ("Untested · beta").
+- **Factory:** the "Defaults for agents" group is gone. The page keeps its title, sub-nav entry and the warm window, debounce and loop-guard fields, with no empty heading. Old `?default=` links redirect to the page.
+- **Credentials:**
+  - Grouped by harness. Group headings are ordinary group labels with counts ("Codex · 1"), not eyebrow labels.
+  - An empty group shows the muted line "No Codex credentials." with Add in the row.
+  - Each row shows its kind and "Used by N agents and M profiles". The line wraps.
+  - Delete while in use is refused, naming and linking the users: "Used by @dev, @lead and 1 profile. Switch them first."
+- **Add credential** is one sheet:
+  1. Name.
+  2. A Harness segmented control.
+  3. A kind list with one-line descriptions:
+     - Claude Code: Sign in / Paste token / API key (today).
+     - Codex: **API key** first ("Recommended for large fleets"), then **Sign in with ChatGPT** with the "⚠ Untested · beta" badge.
+  
+  The badge is the version-pin style: warning icon plus words, never colour alone.
+- **Rejected or failed credential:** a "Replace key" (API key) or "Sign in again" (ChatGPT) action, placed next to the failure, opens the sheet. Messages never point to a page.
 
-  Each row shows "Used by N agents and M profiles".
+### 17.4 ChatGPT device sign-in states (§14)
 
-### 17.4 Elsewhere
+**Before start**
+- The credential name field first.
+- Then the two notes, visible before the user acts:
+  - "Device sign-in is beta: turn it on in ChatGPT → Settings → Security first."
+  - "API keys are recommended for large fleets."
+- Then the "⚠ Untested · beta" badge.
+- The primary button is "Start sign-in" (the prerequisite-step rule).
 
-- **Agent header subtitle:** "Codex · Docker".
-- **Profiles list:** a harness column.
-- **Spawn and may_spawn pickers:** the harness is on each option's second line.
-- **Sidebar tree:** no harness mark (for Or §21.5).
-- **Usage pages:** tokens always; dollars per §8.4.
-- **Copy:** every user-facing "Claude" that means "the harness" uses the agent's harness label ("Goes to Codex as typed", "Codex default").
+**Waiting**
+- The verification URL as a link ("Opens ChatGPT in a new tab").
+- The code in mono:
+  - big (≥ 1.25rem) and selectable, with a "Copy code" button;
+  - a visually hidden, character-spaced accessible name;
+  - at 375px it may break at the dash.
+- A pending line "Waiting for you to approve in ChatGPT…", with a spinner beside the label, polite-live.
+- A static note "Code expires in 5 minutes." No countdown.
+- Cancel is always available (`account/login/cancel`).
+
+**Terminal states** (the code stays on screen until replaced)
+- **Expired:** "The code expired. Start sign-in again."
+- **Success:** the sheet closes, with a toast "Added team-chatgpt", or "Updated team-chatgpt" when the account already existed.
+- **Failure:** "The sign-in didn't produce a usable login. Try again." shown inline, with Retry.
+
+**Sign in again** (a rejected ChatGPT credential) uses the same flow. An API-key credential's replace sheet is a single key field.
+
+**First auth failure:** the runtime's one automatic restart (§8.3) looks like the normal Restarting state: no Errored flash, no Inbox item. Only the second failure shows "Sign in again" and the Inbox notice.
+
+### 17.5 Session view rows (§11)
+
+- **`retrying`:**
+  - One quiet row updated in place ("Retrying (2/5)…"), with no animation and no tooth.
+  - On success it stays as a record: "Retried 2 times · 19:32" (the repeated-failures merge format).
+- **`waiting`:** quiet static text ("Waiting on subagents", "Sleeping 30s"), with no spinner and no tooth. Codex agents never get the header Waiting status (§12.5).
+- **`notice`:**
+  - Muted, minimum 32px, wraps and never truncates. A warning-level notice pairs the warning icon with a word.
+  - The native-payload disclosure is untrusted text: mono and pre-wrap, with bidi and control characters made visible. The server redacts it, as for every event payload (secret values never reach events).
+  - ⋯ menu: Copy text, View raw.
+  - Identical notices merge ("3 times · last 19:32").
+  - Copy:
+    - unmapped event: "Codex sent an event this view doesn't show · item/foo";
+    - §12.6: "Codex asked a question. It was answered automatically: no one can answer here.";
+    - declined approval: "Codex asked for approval and it was declined."
+- **Composer:** for Codex, "/" lists only "compact". With no match, it shows "No commands for Codex. Send a message instead."
+
+### 17.6 Refusal and error copy
+
+- One rule: name the owner and the fix, in one or two sentences, in words that work for an agent reading tool output and a human reading an inline error.
+- Agent-facing strings (tool errors) are §9.4 and §9.5, saying "Claude Code", never bare "Claude" (proxy 4/5).
+- **One check, two renderings:** the human-facing and agent-facing strings are rendered from one refusal reason, produced by the one check (§9.4, §9.5). The picker calls the same check; it never runs a second one.
+- Where a human is the actor (the may_spawn picker, Create):
+  - "Codex can't enforce @dev's deny rules, so @dev can't spawn Codex profiles."
+  - "Profile designer-codex has no credential. Set one on the profile."
+- The spawn and may_spawn pickers put the harness on each option's second line ("Reviews UI… · Codex"). They evaluate the cross-harness rule live: when it would refuse, the refusal note sits on the option itself, before a spawn fails at runtime.
+
+### 17.7 Elsewhere
+
+- **Header subtitle** "Codex · Docker", in both the Chat and the Session headers.
+- **Agent details** and the **palette's** agent entries show the harness as a muted second line.
+- **Sidebar tree:** no harness mark (Q10; the designer agrees, for Or §21.5). The row's accessible name and tooltip, including the collapsed rail's, read "@dev · Codex". Scanning by harness, if ever wanted, is a filter, not a mark.
+- **Profiles list:** a harness column. Below 40rem it drops to a second line under the name ("Codex · 2 kits").
+- **Usage:**
+  - Tokens are in the primary column for every row.
+  - Dollars follow §8.4, and "(Claude Code only)" is visible text, not a tooltip, and wraps at 200%.
+- **Copy:** every user-facing "Claude" that means the harness uses the agent's harness label ("Goes to Codex as typed", "Codex default").
+- Everything stays in rem. No new colours: `warning` for the beta icon, `crimson` plus icon for errors.
+
+### 17.8 DESIGN.md amendments (explicit)
+
+1. **Forms:** Harness comes first on Create, ahead of the identifier, because it scopes every field below it. And a one-option control is never rendered: it collapses to a read-only line.
+2. **Configure:** "the one fixed setting is the runtime" becomes "harness and runtime": two adjacent read-only rows with the note "Fixed at creation." ("can't change" is never a row's content).
+3. **Runtime for Codex:** a read-only "Runtime · Docker" with the note "Codex runs in Docker only." The Docker | Local control isn't shown with one option.
+4. **Harness label** Do/Don't: plain muted Geist text; never mono, colour, logo or per-harness hue.
+5. **"Untested · beta" badge:** the version-pin style (warning icon + words).
+6. **Capability gating:** "A control for a capability the harness never has is absent", next to the disabled-control rule.
+7. **Timeline rows:** `notice`, `retrying` and `waiting` entries (§17.5).
+8. **Credentials groups:** ordinary group labels with counts, not eyebrow labels.
 
 ## 18. Testing
 
@@ -649,7 +747,7 @@ The CPO updates the product bundle after Or approves this spec. The repo-side do
   - **0036** (spawn lists may cross harnesses).
   - **0037** (spawn permission grants the profile's credential).
 - `README.md`, `AGENTS.md`, `PRODUCT.md`: "native to the harness" wording; how to install Codex on the host.
-- `DESIGN.md` amendments as the designer proposes (the harness field, the Codex permissions form, notice and retry rows).
+- `DESIGN.md`: the eight amendments of §17.8, each in the PR that ships its screen.
 
 ## 20. Approaches and the stacked PR split
 
@@ -694,6 +792,7 @@ All of T-8 lands with profiles and kits, which already reset the factory. The de
    Proxy default: (a) if stable, else (b) (3/5).
 7. **Deviation: Device login through the app-server call, not Paperclip's PTY scraping** (Q3, 4/5). The rest of Paperclip's credential model is kept.
 8. **Deviation: the cheapest model.** gpt-5-nano is cheapest on OpenAI's page but not in Codex's catalog (fallback metadata warning). The runs use `gpt-6-luna`, the cheapest catalog model (F19).
+9. **A harness with no credential stays hidden in Create (designer B1).** The designer proposed showing every harness, with a credential-less one selectable, its Credential field opening the inline Add credential, and Create disabled until a credential exists. The aim is that a user with only a Claude Code credential learns Codex exists. The proxy kept decision 1 as written (4/5): Create shows only what you can create, and Settings → Credentials → Add lists every supported harness. The zero-harness state opens the inline Add credential (§17.1). If Or prefers the designer's version, only §17.1 changes.
 
 ## 22. Decision log (owner-proxy, 2026-11-30; certainty 1–5)
 
@@ -713,6 +812,8 @@ All of T-8 lands with profiles and kits, which already reset the factory. The de
 | Q10 | Where the harness shows | + sidebar; not sidebar | header, Configure, Profiles, Create, pickers; not the sidebar | 3 |
 | Q11 | Approach and PR split | A / B / C | A, six PRs, 2 and 3 separate; spike before the event model (done) | 4 |
 | — | Codex API key delivery | env; `auth.json` | `auth.json` written fresh every start, readable only by that agent (tech-lead refinement: kept in `state/`, bind-mounted, §8.1) | 4 |
+| D1 | A harness with no credential in Create (designer B1) | show it selectable with inline Add credential; hide it | hide it (decision 1); the zero-harness state opens the inline Add credential; listed for Or | 4 |
+| D2 | "Claude" vs "Claude Code" in refusals | brief's "Claude profile"; "Claude Code" | "Claude Code" everywhere; human and agent strings rendered from one check's reason | 4 |
 | — | Invisible forbidden denials | stable signal; capability off; parse text | stable signal if one exists, else `permissionDenials: false`; never parse text | 3 |
 
 Tech-lead calls (no proxy question): the `codex.toml` shape (§9.1); API-key verification via `/v1/models` (§8.2); `CODEX_HOME` inside the workspace (§13.2); skills in `.agents/skills` (§13.2); `input_accepted` as the neutral delivery signal (§12.1); `plan` as an op plus `plan_updated` (§10.3); the parity goldens (§18.2); the model list from `model/list` (§13.6). From the builder check:

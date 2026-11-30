@@ -132,7 +132,7 @@ export type CodeSurfaceProps = {
   scrollMarginBottom?: number;
   /** Long lines wrap; off by default (Markdown's editor always wraps). */
   wrap?: boolean;
-  /** The file's line ending, kept on save; the textarea fallback can't (a textarea's value always has `\n`). */
+  /** The file's line ending, kept on save; the textarea fallback can't (a textarea's value always has `\n`), so it is read-only until the editor loads. */
   lineSeparator?: string;
   textareaRef?: Ref<HTMLTextAreaElement>;
   editorRef?: Ref<CodeEditorHandle>;
@@ -152,7 +152,8 @@ export function CodeSurface(p: CodeSurfaceProps) {
           onChange={p.onChange}
           onBlur={p.onBlur}
           onSave={p.onSave}
-          readOnly={p.readOnly}
+          // A textarea turns every `\r\n` into `\n`: typing into it would rewrite the file's line endings.
+          readOnly={p.readOnly || p.lineSeparator !== undefined}
           wrap={p.wrap}
           textareaRef={p.textareaRef}
           className={GUTTER_PAD}

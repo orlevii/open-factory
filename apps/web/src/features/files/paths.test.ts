@@ -1,14 +1,5 @@
 import { describe, expect, test } from "vitest";
-import {
-  ancestorsOf,
-  apiPath,
-  fromSplat,
-  joinPath,
-  nameOf,
-  parentOf,
-  segmentsOf,
-  toSplat,
-} from "./paths";
+import { ancestorsOf, apiPath, joinPath, nameOf, parentOf, segmentsOf } from "./paths";
 
 describe("segments and names", () => {
   test.each([
@@ -48,23 +39,7 @@ describe("segments and names", () => {
   });
 });
 
-describe("router splat and API paths", () => {
-  test.each(["a b#1%.md", "ü/ä?.txt", ""])("fromSplat(toSplat(%j)) gives the path back", (path) => {
-    expect(fromSplat(toSplat(path))).toBe(path);
-  });
-
-  test("toSplat encodes each segment once and keeps the slashes", () => {
-    expect(toSplat("a b/c#1.md")).toBe("a%20b/c%231.md");
-  });
-
-  test("fromSplat of no splat is the root", () => {
-    expect(fromSplat(undefined)).toBe("");
-  });
-
-  test("fromSplat returns a malformed escape unchanged instead of throwing", () => {
-    expect(fromSplat("ok/%zz")).toBe("ok/%zz");
-  });
-
+describe("API paths", () => {
   test("apiPath encodes the whole path for the query string", () => {
     expect(apiPath("a b/c&d.md")).toBe("a%20b%2Fc%26d.md");
   });

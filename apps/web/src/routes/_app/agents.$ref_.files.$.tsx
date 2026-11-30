@@ -4,7 +4,6 @@ import { ResourceNotFound } from "@/components/route-states";
 import { NO_AGENT_LINE } from "@/features/config/messages";
 import { openFileQuery } from "@/features/files/api";
 import { FilesPage } from "@/features/files/files-page";
-import { fromSplat } from "@/features/files/paths";
 
 // `$ref_` keeps this page out of the session view's layout: it's a sibling, not a child.
 export const Route = createFileRoute("/_app/agents/$ref_/files/$")({
@@ -20,9 +19,7 @@ export const Route = createFileRoute("/_app/agents/$ref_/files/$")({
   // other failure (a deleted workspace, a missing path) is the page's own state.
   loader: async ({ context, params }) => {
     try {
-      await context.queryClient.ensureQueryData(
-        openFileQuery(params.ref, fromSplat(params._splat)),
-      );
+      await context.queryClient.ensureQueryData(openFileQuery(params.ref, params._splat ?? ""));
     } catch (e) {
       if (e instanceof ApiError && e.code === "agent_not_found") throw notFound();
     }
@@ -35,5 +32,5 @@ export const Route = createFileRoute("/_app/agents/$ref_/files/$")({
 
 function FilesRoute() {
   const params = Route.useParams();
-  return <FilesPage agentRef={params.ref} path={fromSplat(params._splat)} />;
+  return <FilesPage agentRef={params.ref} path={params._splat ?? ""} />;
 }

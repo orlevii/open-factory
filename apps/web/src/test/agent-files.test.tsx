@@ -224,13 +224,55 @@ test("a name with spaces and # opens by its own URL", async () => {
     ),
   });
   stubPageWidth(700);
-  renderApp(`/agents/${ref}/files/notes`, alice);
-  await userEvent.click(await screen.findByRole("link", { name: "a b#1%.md, file" }));
+  const { router } = renderApp(`/agents/${ref}/files/notes`, alice);
+  const link = await screen.findByRole("link", { name: "a b#1%.md, file" });
+  // The link's URL holds each segment encoded once: # and % are escaped, never %25-of-an-escape.
+  expect(link.getAttribute("href")).toBe(`/agents/${ref}/files/notes/a%20b%231%25.md`);
+  await userEvent.click(link);
   await waitFor(() =>
     expect(api.calls.map((c) => c.url)).toContain(
       `/api/agents/${ref}/files/file?path=notes%2Fa%20b%231%25.md`,
     ),
   );
+  expect(router.state.location.pathname).toBe(`/agents/${ref}/files/notes/a b%231%25.md`);
+});
+
+test("a name with non-ASCII letters and ? is encoded once in its URL and opens its own file", async () => {
+  const api = mockApi({
+    ...agentRoutes(),
+    ...filesApi(
+      { "": listing("", [entry("ü", "folder")]), ü: listing("ü", [entry("ä?.txt", "file")]) },
+      { "ü/ä?.txt": textFile("ü/ä?.txt", "x", "h") },
+    ),
+  });
+  stubPageWidth(700);
+  const { router } = renderApp(`/agents/${ref}/files/ü`, alice);
+  const link = await screen.findByRole("link", { name: "ä?.txt, file" });
+  expect(link.getAttribute("href")).toBe(`/agents/${ref}/files/%C3%BC/%C3%A4%3F.txt`);
+  await userEvent.click(link);
+  await waitFor(() =>
+    expect(api.calls.map((c) => c.url)).toContain(
+      `/api/agents/${ref}/files/file?path=%C3%BC%2F%C3%A4%3F.txt`,
+    ),
+  );
+  expect(router.state.location.pathname).toBe(`/agents/${ref}/files/ü/ä%3F.txt`);
+});
+
+test("a link to a file named a%41.md opens that file, not aA.md", async () => {
+  const api = mockApi({
+    ...agentRoutes(),
+    ...filesApi(
+      { "": listing("", []), x: listing("x", []) },
+      { "x/a%41.md": textFile("x/a%41.md", "literal", "h") },
+    ),
+  });
+  renderApp(`/agents/${ref}/files/x/a%2541.md`, alice);
+  await waitFor(() =>
+    expect(api.calls.map((c) => c.url)).toContain(
+      `/api/agents/${ref}/files/file?path=x%2Fa%2541.md`,
+    ),
+  );
+  expect(api.calls.map((c) => c.url)).not.toContain(`/api/agents/${ref}/files/file?path=x%2FaA.md`);
 });
 
 test("a narrow page shows an Up button to the parent folder, a wide one does not", async () => {

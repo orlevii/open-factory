@@ -1,7 +1,7 @@
 import type { FileEntry, FolderListing as Listing } from "@open-factory/shared";
 import { Link } from "@tanstack/react-router";
 import { formatCount, formatModified, formatSize } from "@/features/files/format";
-import { joinPath, nameOf, segmentsOf, toSplat } from "@/features/files/paths";
+import { joinPath, nameOf, segmentsOf } from "@/features/files/paths";
 
 const kindLabel = (e: FileEntry): string => {
   if (e.kind === "broken") return "link, target missing";
@@ -38,7 +38,7 @@ export function FolderListing({
               to="/agents/$ref/files/$"
               params={{
                 ref: agentRef,
-                _splat: toSplat(joinPath([...segmentsOf(listing.path), e.name])),
+                _splat: joinPath([...segmentsOf(listing.path), e.name]),
               }}
               data-path={joinPath([...segmentsOf(listing.path), e.name])}
               aria-label={`${e.name}, ${kindLabel(e)}`}

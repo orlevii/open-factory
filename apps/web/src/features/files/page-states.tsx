@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { ErrorLine } from "@/components/error-line";
 import { Skeleton } from "@/components/ui/skeleton";
 import { folderQuery } from "@/features/files/api";
-import { ancestorsOf, nameOf, parentOf, toSplat } from "@/features/files/paths";
+import { ancestorsOf, nameOf, parentOf } from "@/features/files/paths";
 
 const heading = "font-heading text-base leading-5 font-semibold tracking-[-0.01em]";
 const muted = "text-[0.8125rem] leading-[1.125rem] text-muted-foreground";
@@ -50,7 +50,7 @@ export function NothingHere({
       {settled && deepest !== undefined && (
         <Link
           to="/agents/$ref/files/$"
-          params={{ ref: agentRef, _splat: toSplat(deepest) }}
+          params={{ ref: agentRef, _splat: deepest }}
           className="w-fit text-sm underline-offset-4 hover:underline"
         >
           Open {deepest === "" ? "Files" : nameOf(deepest)}

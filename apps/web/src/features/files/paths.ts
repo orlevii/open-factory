@@ -1,5 +1,3 @@
-import { safeDecode } from "@/lib/safe-decode";
-
 /** "a/b" → ["a", "b"]; "" → []. */
 export const segmentsOf = (path: string): string[] => path.split("/").filter((s) => s !== "");
 
@@ -16,16 +14,6 @@ export const ancestorsOf = (path: string): string[] => {
   const segments = segmentsOf(path);
   return segments.map((_, i) => joinPath(segments.slice(0, i)));
 };
-
-/** The splat for the router: each segment encodeURIComponent'd once, joined by "/". */
-export const toSplat = (path: string): string =>
-  segmentsOf(path)
-    .map((s) => encodeURIComponent(s))
-    .join("/");
-
-/** Decodes each segment of a router splat back into a path. */
-export const fromSplat = (splat: string | undefined): string =>
-  joinPath(segmentsOf(splat ?? "").map(safeDecode));
 
 /** The value for a `?path=` query parameter. */
 export const apiPath = (path: string): string => encodeURIComponent(path);

@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { folderQuery } from "@/features/files/api";
 import { formatCount } from "@/features/files/format";
-import { ancestorsOf, joinPath, segmentsOf, toSplat } from "@/features/files/paths";
+import { ancestorsOf, joinPath, segmentsOf } from "@/features/files/paths";
 import { useTreeKeys, type VisibleRow } from "@/features/files/use-tree-keys";
 
 type Result = UseQueryResult<FolderListing>;
@@ -79,7 +79,7 @@ export function FileTree({ agentRef, openPath }: { agentRef: string; openPath: s
     });
   const activate = (path: string, isFolder: boolean) => {
     if (isFolder) set(path, true);
-    void navigate({ to: "/agents/$ref/files/$", params: { ref: agentRef, _splat: toSplat(path) } });
+    void navigate({ to: "/agents/$ref/files/$", params: { ref: agentRef, _splat: path } });
   };
   const onKeyDown = useTreeKeys(rows, focused, {
     focus: (path) =>

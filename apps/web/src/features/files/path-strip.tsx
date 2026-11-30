@@ -8,7 +8,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { joinPath, nameOf, parentOf, segmentsOf, toSplat } from "@/features/files/paths";
+import { joinPath, nameOf, parentOf, segmentsOf } from "@/features/files/paths";
 
 const MAX_SEGMENTS = 3;
 const linkClass = "underline-offset-4 hover:underline";
@@ -25,11 +25,7 @@ function FolderLink({
   children: string;
 }) {
   return (
-    <Link
-      to="/agents/$ref/files/$"
-      params={{ ref: agentRef, _splat: toSplat(path) }}
-      className={linkClass}
-    >
+    <Link to="/agents/$ref/files/$" params={{ ref: agentRef, _splat: path }} className={linkClass}>
       {children}
     </Link>
   );
@@ -64,7 +60,7 @@ export function PathStrip({
       <div className="flex min-h-6 flex-wrap items-center gap-x-1.5 gap-y-1">
         {drill && path !== "" && (
           <Button asChild variant="ghost" size="sm">
-            <Link to="/agents/$ref/files/$" params={{ ref: agentRef, _splat: toSplat(parent) }}>
+            <Link to="/agents/$ref/files/$" params={{ ref: agentRef, _splat: parent }}>
               <ArrowLeft aria-hidden="true" />
               {parent === "" ? "Files" : nameOf(parent)}
             </Link>
@@ -93,10 +89,7 @@ export function PathStrip({
                 <DropdownMenuContent align="start">
                   {hidden.map((c) => (
                     <DropdownMenuItem key={c.path} asChild>
-                      <Link
-                        to="/agents/$ref/files/$"
-                        params={{ ref: agentRef, _splat: toSplat(c.path) }}
-                      >
+                      <Link to="/agents/$ref/files/$" params={{ ref: agentRef, _splat: c.path }}>
                         {c.name}
                       </Link>
                     </DropdownMenuItem>

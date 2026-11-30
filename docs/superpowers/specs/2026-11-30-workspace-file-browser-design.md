@@ -167,7 +167,7 @@ own raw-body parser, as `routes/uploads.ts` does.
   today, but a missing file compares as none). A missing file's current hash is
   `null` in both directions, so "deleted on disk" is one more mismatch, with no separate code path.
 - Under a per-path in-process lock (`KeyLock` from `profiles/key-lock.ts`, keyed by the resolved real path): read the
-  current bytes, compare hashes; mismatch → 409 `stale` with `{ currentHash }`. Overwrite resends with
+  current bytes, compare hashes; mismatch → 409 `changed_on_disk` (the profile editor's code) with `{ currentHash }`. Overwrite resends with
   `baseHash: currentHash`.
 - Write: resolve the real path of the file (`realpath` of the walked path, or of its folder when the file is missing
   and the walked path isn't a link),
@@ -212,7 +212,7 @@ least **46rem**: a fixed **14rem** tree and a pane of at least 32rem. Below that
 at 125% text and up with the sidebar open) the page is the **drill layout**: the folder listing or the file
 full-width. The tree and the pane scroll independently, like the Inbox; the page header stays put.
 
-**The page header** is the 48px page header, mirroring Usage's exactly: `BackToAgent`, the h1 "Ada · Files", and
+**The page header** is the 48px page header, mirroring Usage's exactly: `BackToAgent`, the h1 "Files" (as Usage's is "Usage"), and
 Refresh at the end (a ghost button with icon and label, icon-only when narrow; while pending a spinner and
 "Refreshing…"). Refresh refetches the loaded folders and the open file's metadata; it never touches a dirty editor's
 text.
@@ -227,7 +227,7 @@ truncated.
 Sketch (tree layout):
 
 ```
-┌ ← @ada   Ada · Files                                                               [⟳ Refresh] ┐
+┌ ← @ada   Files                                                                     [⟳ Refresh] ┐
 ├──────────────┬─────────────────────────────────────────────────────────────────────────────────┤
 │ ▸ .claude-   │ projects / open-factory / README.md                                             │
 │ ▾ projects   │ → /home/ubuntu/projects/open-factory                                            │
@@ -375,6 +375,9 @@ has no `g` shortcut.
 4. **Components → Page forms / conflict**: "A conflict block takes focus on its container, never on Reload or
    Overwrite; Reload over a dirty draft is instant with an inline Undo." This applies to the profile and kit editors
    too.
+
+The profile and kit editors' Discard has no Undo today (a gap that was already there); adding it is out of scope here.
+Only the conflict block's two changes reach them.
 
 No pitch or Don'ts change: the tree uses no orange except the focus ring, and no 30° shapes.
 

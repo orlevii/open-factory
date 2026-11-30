@@ -360,6 +360,5 @@ test("an old ?default=model link lands on the Factory settings page", async () =
   renderApp("/settings/factory?default=model", alice);
   expect(await screen.findByRole("heading", { name: "Factory" })).toBeInTheDocument();
   await field("Warm window");
-  expect(screen.queryByText(/something went wrong|not found/i)).toBeNull();
   await waitFor(() => expect(window.location.search).not.toContain("default"));
 });

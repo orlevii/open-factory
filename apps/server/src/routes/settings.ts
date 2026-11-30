@@ -47,9 +47,7 @@ export const settingsRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { d
       }
       // An absent key is left alone.
       const patch = Object.fromEntries(
-        Object.entries(r.data)
-          .filter(([, v]) => v !== undefined)
-          .map(([k, v]) => [k, v ?? undefined]),
+        Object.entries(r.data).filter(([, v]) => v !== undefined),
       ) as Partial<FactorySettingsValues>;
       // An empty patch changes nothing: no write, no editor stamp, no frame.
       if (Object.keys(patch).length === 0) return dto(app, db);

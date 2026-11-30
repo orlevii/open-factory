@@ -25,9 +25,8 @@ const FIELDS = [
   "loopGuardWindowMinutes",
 ] as const;
 type Field = (typeof FIELDS)[number];
-type Key = Field;
-const KEYS: readonly Key[] = FIELDS;
-type Values = Record<Key, string>;
+
+type Values = Record<Field, string>;
 
 const valuesOf = (s: FactorySettingsDto): Values => ({
   warmWindowMinutes: String(s.warmWindowMinutes),
@@ -35,7 +34,7 @@ const valuesOf = (s: FactorySettingsDto): Values => ({
   loopGuardMessages: String(s.loopGuardMessages),
   loopGuardWindowMinutes: String(s.loopGuardWindowMinutes),
 });
-const same = (a: Values, b: Values) => KEYS.every((k) => a[k] === b[k]);
+const same = (a: Values, b: Values) => FIELDS.every((k) => a[k] === b[k]);
 const toNumber = (s: string) => (s.trim() === "" ? Number.NaN : Number(s));
 
 /** The shared PATCH schema's sentence for the field ("Enter a whole number from 1 to 1440."). */
@@ -44,7 +43,7 @@ function check(f: Field, raw: string): string | undefined {
   return r.success ? undefined : r.error.issues[0]?.message;
 }
 /** One changed key as the PATCH sends it. */
-function patchOf(body: PatchFactorySettings, k: Key, raw: string) {
+function patchOf(body: PatchFactorySettings, k: Field, raw: string) {
   body[k] = toNumber(raw);
 }
 
@@ -88,12 +87,12 @@ function FactoryForm({ server }: { server: FactorySettingsDto }) {
   const [conflict, setConflict] = useState(false);
   const form = useRef<HTMLFormElement>(null);
 
-  const changed = (k: Key) => v[k] !== base.current[k];
-  const dirty = KEYS.some(changed);
+  const changed = (k: Field) => v[k] !== base.current[k];
+  const dirty = FIELDS.some(changed);
 
-  const f = useFieldErrors<Key>({
+  const f = useFieldErrors<Field>({
     form,
-    fields: KEYS,
+    fields: FIELDS,
     checks: {
       warmWindowMinutes: () => check("warmWindowMinutes", v.warmWindowMinutes),
       memberUpdateDebounceSeconds: () =>
@@ -135,7 +134,7 @@ function FactoryForm({ server }: { server: FactorySettingsDto }) {
     setConflict(false);
   }
 
-  function edit(k: Key, value: string) {
+  function edit(k: Field, value: string) {
     setV((x) => ({ ...x, [k]: value }));
     f.change(k);
     o.clear();
@@ -145,7 +144,7 @@ function FactoryForm({ server }: { server: FactorySettingsDto }) {
     ev.preventDefault();
     if (pending) return;
     o.clear();
-    const changedKeys = KEYS.filter(changed);
+    const changedKeys = FIELDS.filter(changed);
     if (!f.submit(changedKeys) || !dirty) return;
     const body: PatchFactorySettings = {};
     for (const k of changedKeys) patchOf(body, k, v[k]);

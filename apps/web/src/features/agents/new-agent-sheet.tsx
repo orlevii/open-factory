@@ -30,8 +30,7 @@ const SHEET_CONTENT = "[data-slot=sheet-content], [data-slot=drawer-content]";
 /**
  * The New agent sheet body (spec §13.1): a handle and a manager, then From profile, then everything else under More
  * options with a one-line summary of its defaults. It renders once the credentials, profiles and factory settings
- * have answered (whether local is allowed decides its fields; the host's skeleton holds
- * until then). Each open is a fresh form instance over the `new-agent` draft.
+ * have answered (whether local is allowed decides its fields; the host's skeleton holds until then). Each open is a fresh form instance over the `new-agent` draft.
  */
 export default function NewAgentSheet(props: BodyProps<Spec>) {
   useSuspenseQueries({

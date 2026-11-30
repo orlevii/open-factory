@@ -112,34 +112,43 @@ function RunSettings({
       update(FIELD_PATHS.permissionMode, () => "auto");
   }
 
+  function renderRow(k: Row) {
+    switch (k) {
+      case "model":
+        return <ModelField unsetLabel={RUN_SETTINGS_COPY.claudeDefault} />;
+      case "effort":
+        return <EffortField unsetLabel={RUN_SETTINGS_COPY.claudeDefault} />;
+      case "credential":
+        return <CredentialField />;
+      case "image":
+        return (
+          <ImageField placeholder={effective?.values.image ?? RUN_SETTINGS_COPY.serverImage} />
+        );
+      default:
+        return warmSet ? (
+          <NumberField
+            field="warmWindow"
+            label={WARM_LABEL}
+            help={RUN_SETTINGS_COPY.minutes}
+            unit={RUN_SETTINGS_COPY.minutes}
+            fallback={inheritedWarm}
+            action={readOnly ? undefined : <SetHere onUseDefault={inheritWarm} />}
+            onClear={() => setWarmOpened(true)}
+          />
+        ) : (
+          <InheritedWarmRow
+            value={inheritedWarm}
+            onOverride={readable && !readOnly ? overrideWarm : undefined}
+          />
+        );
+    }
+  }
+
   return (
     <Section id="run-settings" title={RUN_SETTINGS_COPY.title}>
       {rows.map((k) => (
         <div key={k} data-run-setting={k}>
-          {k === "model" ? (
-            <ModelField unsetLabel={RUN_SETTINGS_COPY.claudeDefault} />
-          ) : k === "effort" ? (
-            <EffortField unsetLabel={RUN_SETTINGS_COPY.claudeDefault} />
-          ) : k === "credential" ? (
-            <CredentialField />
-          ) : k === "image" ? (
-            <ImageField placeholder={effective?.values.image ?? RUN_SETTINGS_COPY.serverImage} />
-          ) : warmSet ? (
-            <NumberField
-              field="warmWindow"
-              label={WARM_LABEL}
-              help={RUN_SETTINGS_COPY.minutes}
-              unit={RUN_SETTINGS_COPY.minutes}
-              fallback={inheritedWarm}
-              action={readOnly ? undefined : <SetHere onUseDefault={inheritWarm} />}
-              onClear={() => setWarmOpened(true)}
-            />
-          ) : (
-            <InheritedWarmRow
-              value={inheritedWarm}
-              onOverride={readable && !readOnly ? overrideWarm : undefined}
-            />
-          )}
+          {renderRow(k)}
         </div>
       ))}
       <div data-run-setting="runtime">
@@ -221,12 +230,12 @@ function CredentialField() {
   const note = useFieldNote("credential");
   const names = useQuery(credentialsQueryOptions).data?.map((c) => c.name) ?? [];
   const r = readString(own);
-  if (!r.ok) return <WrongType field="credential" label={"Credential"} />;
+  if (!r.ok) return <WrongType field="credential" label="Credential" />;
   const value = r.value ?? "";
   if (scope.meta.asText)
     return (
       <StaticValue
-        label={"Credential"}
+        label="Credential"
         name="credential"
         mono={value !== ""}
         muted={value === ""}
@@ -238,7 +247,7 @@ function CredentialField() {
     );
   const options = value && !names.includes(value) ? [value, ...names] : names;
   return (
-    <FieldShell name="credential" label={"Credential"} error={note.error} warning={note.warning}>
+    <FieldShell name="credential" label="Credential" error={note.error} warning={note.warning}>
       {({ id, describedBy, invalid }) => (
         <Select value={value} onValueChange={(v) => set(v)} disabled={scope.meta.readOnly}>
           <SelectTrigger
@@ -267,12 +276,12 @@ function ImageField({ placeholder }: { placeholder: string }) {
   const { scope, own, set } = useScalar("image");
   const note = useFieldNote("image");
   const r = readString(own);
-  if (!r.ok) return <WrongType field="image" label={"Image"} />;
+  if (!r.ok) return <WrongType field="image" label="Image" />;
   const { fieldErrors, readOnly } = scope.meta;
   if (scope.meta.asText)
     return (
       <StaticValue
-        label={"Image"}
+        label="Image"
         name="image"
         mono={r.value !== undefined}
         muted={r.value === undefined}
@@ -283,7 +292,7 @@ function ImageField({ placeholder }: { placeholder: string }) {
       </StaticValue>
     );
   return (
-    <FieldShell name="image" label={"Image"} error={note.error} warning={note.warning}>
+    <FieldShell name="image" label="Image" error={note.error} warning={note.warning}>
       {({ id, describedBy, invalid }) => (
         <Input
           id={id}

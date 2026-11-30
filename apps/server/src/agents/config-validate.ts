@@ -23,6 +23,8 @@ import { redactOutput } from "../redact.ts";
 
 export type ConfigWrite = {
   target: "agent" | "profile";
+  /** Whether the agent is persistent (a spawned agent has no credential by design); a profile passes false. */
+  persistent: boolean;
   /** What is there now; null for a create, or when the current files don't parse (a human's save only). */
   before: ConfigDoc | null;
   /**
@@ -139,6 +141,8 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
   // 4. References.
   for (const [n, p] of strs(yaml.projects).entries())
     if (!i.refs.projects.has(p)) issue(yamlFile, `Project ${p} isn't registered.`, `projects.${n}`);
+  if (i.target === "agent" && i.persistent && yaml.credential === undefined)
+    issue(yamlFile, "Pick a credential.", "credential");
   if (typeof yaml.credential === "string" && !i.refs.credentials.has(yaml.credential))
     issue(yamlFile, `Credential ${yaml.credential} doesn't exist.`, "credential");
   for (const [n, t] of strs(yaml.may_spawn).entries())

@@ -614,6 +614,7 @@ export class ProfileIndex {
     );
     return validateConfigWrite({
       target: "profile",
+      persistent: false,
       before: { ...before, yaml: { ...before.yaml, runtime } },
       after: { ...after, yaml: { ...after.yaml, runtime: afterRuntime } },
       actor,

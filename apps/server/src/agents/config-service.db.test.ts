@@ -87,7 +87,8 @@ beforeAll(async () => {
     configs: store,
     library,
     kits,
-    runDefaults: () => ({ image: "img:1", warmWindowMinutes: 70 }),
+    serverImage: "img:1",
+    warmWindowMinutes: () => 70,
   });
   const eventStore = new EventStore(t.db);
   const runtimes = {
@@ -119,7 +120,8 @@ beforeAll(async () => {
     resolver,
     kits,
     profiles: { scan: async () => {} },
-    runDefaults: () => ({ image: "img:1", warmWindowMinutes: 70 }),
+    serverImage: "img:1",
+    warmWindowMinutes: () => 70,
   });
   cfg = new ConfigService({
     db: t.db,
@@ -336,6 +338,17 @@ test("getConfig on a hand-broken agent.yaml returns its issues and effective nul
   expect(c.status).toBeNull();
 });
 
+test("getConfig on a hand-written persistent agent.yaml without a credential shows the credential issue", async () => {
+  writeFileSync(configFile("agent.yaml"), "runtime: docker\n");
+  const c = await cfg.getConfig(ref);
+  expect(c.issues).toContainEqual({
+    severity: "error",
+    file: "agent.yaml",
+    path: "credential",
+    message: "Pick a credential.",
+  });
+});
+
 test("getConfig on a hand-edited yaml env with a factory-owned name shows the issue and effective null", async () => {
   writeFileSync(configFile("agent.yaml"), `${YAML}env:\n  OPEN_FACTORY_URL: http://evil\n`);
   const c = await cfg.getConfig(ref);
@@ -368,13 +381,7 @@ test("getConfig resolves the run settings with their sources", async () => {
   expect(c.issues).toEqual([]);
   expect(c.effective).toEqual({
     values: { image: "img:1", warmWindowMinutes: 70, credential: "work", runtime: "docker" },
-    sources: {
-      model: "factory",
-      effort: "factory",
-      image: "factory",
-      warmWindowMinutes: "factory",
-      credential: "agent",
-    },
+    sources: { warmWindowMinutes: "factory" },
   });
 });
 

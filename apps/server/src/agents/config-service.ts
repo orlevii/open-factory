@@ -202,6 +202,7 @@ export class ConfigService {
     // Hand edits aren't validated at write: they show here as issues (spec §10.2).
     const issues = validateConfigWrite({
       target: "agent",
+      persistent: row.kind === "persistent",
       before: parsed.doc,
       after: parsed.doc,
       actor: VIEWER,
@@ -484,6 +485,7 @@ export class ConfigService {
     const persona = changes["AGENTS.md"]?.content;
     const issues = validateConfigWrite({
       target: "agent",
+      persistent: true,
       before: beforeDoc,
       // From agent.yaml alone: the runtime stays fixed while another file (or a stray key) doesn't parse.
       beforeRuntime: storedRuntime(current["agent.yaml"].content),

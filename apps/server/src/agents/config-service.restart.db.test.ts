@@ -246,3 +246,45 @@ test("a human's credential change restarts the agent when idle with the change l
   const lines = events.flatMap((e) => (e.event.type === "config_changed" ? [e.event.changes] : []));
   expect(lines).toEqual([["credential: work → home"]]);
 });
+
+test("a manage_org agent's credential change (an agent actor through the config service) is accepted and restarts the agent when idle", async () => {
+  await h.svc.create({ profile: "tpl", handle: "dot", reportsTo: "or", credential: "work" }, human);
+  const { id, ref } = await rowOf("dot");
+  const boss = await rowOf("adaline");
+  const actor: Actor = { kind: "agent", id: boss.id, ref: boss.ref, handle: "adaline" };
+  const row = await new EventStore(h.db).createMessage({
+    from: { userId: "u-or" },
+    toAgentId: id,
+    recipientIds: [id],
+    body: "hi",
+    urgent: false,
+  });
+  await runtimes.deliver(row, "human");
+  // Its first turn ends and nothing is open: the process stays up, idle.
+  driver.last.emit(...ev.fullTurn("sess-d"));
+  const rt = await runtimes.get(id);
+  await rt?.settled();
+  if (!rt?.hasProcess()) throw new Error("no process");
+  const proc = driver.last;
+  const yaml = readFileSync(path.join(h.configDir(ref), "agent.yaml"), "utf8");
+  const r = await cfg.configure(
+    ref,
+    {
+      files: {
+        "agent.yaml": {
+          content: yaml.replace("credential: work", "credential: home"),
+          baseHash: (await h.configs.read(ref))["agent.yaml"].hash,
+        },
+      },
+    },
+    actor,
+  );
+  expect(r.saved).toEqual({ identity: false, files: true });
+  await rt.settled();
+  // Idle, so the restart applied at once: the old process is stopped and nothing is pending.
+  expect(rt.live().restartPending).toBe(false);
+  expect(proc.stopped).toBe(true);
+  expect(readFileSync(path.join(h.configDir(ref), "agent.yaml"), "utf8")).toMatch(
+    /credential: home/,
+  );
+});

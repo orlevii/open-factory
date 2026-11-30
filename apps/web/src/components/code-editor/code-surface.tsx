@@ -99,10 +99,10 @@ export const LazyCodeEditor = lazy(() =>
 );
 
 // The fallback's text starts where the editor's will, so the swap doesn't move it: the line-number
-// gutter (16px padding plus one 14px-mono digit, 8.4px, per digit of the line count, CodeMirror's own
+// gutter (16px padding plus one 0.8125rem-mono digit, 0.4875rem (0.6em), per digit of the line count, CodeMirror's own
 // sizing), its 1px border, the lint gutter (19.6px, from md) and the line's 8px inset. Lines are 1.55 times the text size, as the editor's. Measured in Chromium and WebKit (Task 42).
 const GUTTER_PAD =
-  "pl-[calc(var(--gutter-digits)_*_8.4px_+_44.6px)] max-md:pl-[calc(var(--gutter-digits)_*_8.4px_+_25px)] leading-[1.55]";
+  "pl-[calc(var(--gutter-digits)_*_0.4875rem_+_44.6px)] max-md:pl-[calc(var(--gutter-digits)_*_0.4875rem_+_25px)] leading-[1.55]";
 
 /** The digits of the line count: CodeMirror's line-number gutter is as wide as the widest number. */
 function gutterDigits(value: string) {

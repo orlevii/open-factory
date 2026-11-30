@@ -162,7 +162,7 @@ const highlight = HighlightStyle.define([
     color: "var(--syntax-punctuation)",
   },
   { tag: t.heading, color: "var(--syntax-heading)", fontWeight: "600" },
-  { tag: [t.link, t.url], color: "var(--syntax-link)", textDecoration: "underline" },
+  { tag: [t.link, t.url], color: "var(--syntax-link)" },
   { tag: t.emphasis, fontStyle: "italic" },
   { tag: t.strong, fontWeight: "600" },
   { tag: t.monospace, color: "var(--syntax-string)" },

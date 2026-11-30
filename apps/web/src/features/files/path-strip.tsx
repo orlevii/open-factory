@@ -1,13 +1,13 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowLeft, Ellipsis } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
-import { Button } from "@/components/ui/button";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+  AdaptiveMenu,
+  AdaptiveMenuContent,
+  AdaptiveMenuItem,
+  AdaptiveMenuTrigger,
+} from "@/components/ui/adaptive-menu";
+import { Button } from "@/components/ui/button";
 import { visibleControls } from "@/components/untrusted-text";
 import { joinPath, nameOf, parentOf, segmentsOf } from "@/features/files/paths";
 
@@ -61,22 +61,22 @@ export function PathStrip({
     </FolderLink>
   );
   const menu = (items: CrumbData[]) => (
-    <DropdownMenu key="more">
-      <DropdownMenuTrigger asChild>
+    <AdaptiveMenu key="more" title="More folders">
+      <AdaptiveMenuTrigger asChild>
         <Button variant="ghost" size="icon-sm" aria-label="More folders">
           <Ellipsis aria-hidden="true" />
         </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start">
+      </AdaptiveMenuTrigger>
+      <AdaptiveMenuContent align="start">
         {items.map((c) => (
-          <DropdownMenuItem key={c.path} asChild>
+          <AdaptiveMenuItem key={c.path} asChild>
             <Link to="/agents/$ref/files/$" params={{ ref: agentRef, _splat: c.path }}>
               {visibleControls(c.name)}
             </Link>
-          </DropdownMenuItem>
+          </AdaptiveMenuItem>
         ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
+      </AdaptiveMenuContent>
+    </AdaptiveMenu>
   );
   const currentNode = current && (
     <span

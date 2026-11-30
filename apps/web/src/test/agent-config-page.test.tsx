@@ -525,15 +525,16 @@ test("a spawned agent's credential is read-only", async () => {
     kind: "ephemeral",
     reportsTo: { kind: "agent", ref: refFor("cto"), handle: "cto" },
   };
+  const base = cfg();
   config = cfg({
     spawnedFrom: "designer",
     files: {
-      ...cfg().files,
+      ...base.files,
       "agent.yaml": file(FULL_YAML.replace("credential: work", ""), "h-yaml"),
     },
-    effective: {
-      ...cfg().effective!,
-      values: { ...cfg().effective!.values, credential: "boss-cred" },
+    effective: base.effective && {
+      ...base.effective,
+      values: { ...base.effective.values, credential: "boss-cred" },
     },
   });
   api.on("GET /api/principals", () => json({ principals: [principal(refFor("cto"), "cto")] }));

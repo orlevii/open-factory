@@ -51,7 +51,14 @@ export class LiveState {
   constructor(
     private readonly publish: (body: LiveFrameBody) => void,
     private readonly intervalMs = LIVE_INTERVAL_MS,
+    /** Called for each accepted `subagent_progress` line (the runtime's status depends on the counters). */
+    private readonly onProgress?: (toolUseId: string) => void,
   ) {}
+
+  /** A running subagent's latest progress line, if it has one. */
+  progressOf(toolUseId: string): SubagentProgress | undefined {
+    return this.subagents.get(toolUseId);
+  }
 
   apply(e: LiveEvent): void {
     if (e.type === "subagent_progress") {
@@ -60,6 +67,7 @@ export class LiveState {
       this.subagents.set(e.toolUseId, p);
       this.subagentsDirty = true;
       this.schedule(false);
+      this.onProgress?.(e.toolUseId);
       return;
     }
     if (e.line < this.endedBefore) return;

@@ -196,15 +196,39 @@ export const ev = {
     ev.end(),
   ],
   background: (
-    tasks: { taskId: string; ambient?: boolean; description?: string }[],
+    tasks: {
+      taskId: string;
+      taskType?: string;
+      ambient?: boolean;
+      awaited?: boolean;
+      description?: string;
+    }[],
   ): HarnessEvent => ({
     type: "background_tasks",
     tasks: tasks.map((t) => ({ taskType: "local_bash", ...t })),
   }),
-  taskFinished: (taskId: string): HarnessEvent => ({
+  /** A tool call (a Bash, Agent, Monitor… use) that may start a background task. */
+  toolCall: (toolUseId: string, name: string, input: unknown = {}): HarnessEvent => ({
+    type: "tool_call",
+    toolUseId,
+    name,
+    input,
+  }),
+  taskStarted: (
+    taskId: string,
+    o: { toolUseId?: string; taskType?: string; description?: string; subagentType?: string } = {},
+  ): HarnessEvent => ({
+    type: "background_task_started",
+    taskId,
+    taskType: o.taskType ?? "local_bash",
+    ...(o.toolUseId !== undefined ? { toolUseId: o.toolUseId } : {}),
+    ...(o.description !== undefined ? { description: o.description } : {}),
+    ...(o.subagentType !== undefined ? { subagentType: o.subagentType } : {}),
+  }),
+  taskFinished: (taskId: string, status = "completed"): HarnessEvent => ({
     type: "background_task_finished",
     taskId,
-    status: "completed",
+    status,
     summary: "",
   }),
   cron: (

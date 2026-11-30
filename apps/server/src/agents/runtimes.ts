@@ -552,7 +552,7 @@ export class AgentRuntimes {
       restartPending: false,
       restartWaitingOn: 0,
       restartChanges: [],
-      waitingOn: { tasks: [], crons: 0 },
+      background: { tasks: [], crons: 0 },
       crons: [],
       cronZone: cronZoneOf(row.runtime === "docker" ? "docker" : "local"),
       stopCronsPending: false,

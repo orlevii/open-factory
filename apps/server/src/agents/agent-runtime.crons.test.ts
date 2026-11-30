@@ -88,7 +88,7 @@ test("the status lists live crons: a one-shot with nextFireAt, a recurring one w
   expect(o1?.expiresAt).toBeUndefined();
   expect(new Date(o1?.nextFireAt as string).getTime()).toBeGreaterThan(before);
   expect(rt.statusFrame().crons).toHaveLength(2);
-  expect(rt.waitingOn().crons).toBe(2);
+  expect(rt.background().crons).toBe(2);
 });
 
 test("a deleted cron disappears at once; a one-shot disappears after its cron turn ends", async () => {

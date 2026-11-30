@@ -69,6 +69,9 @@ test("rail keeps active, unread and badge-worthy agents in tree order", () => {
     railRefs(n, { active: "c", unread: (s) => (s === "b" ? 2 : 0), statusOf: status }),
   ).toEqual(["b", "c", "s"]);
   expect(railRefs(n, { active: null, unread: () => 0, statusOf: () => "idle" })).toEqual([]);
+  expect(railRefs(n, { active: null, unread: () => 0, statusOf: () => "waiting" })).toEqual(
+    n.map((x) => x.ref),
+  );
 });
 
 test("ancestorsOf", () => expect(ancestorsOf(buildTree(rows), "c")).toEqual(["a", "b"]));

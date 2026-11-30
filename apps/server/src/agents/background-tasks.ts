@@ -156,6 +156,7 @@ export class BackgroundTasks {
       if (known) {
         known.ambient = Boolean(t.ambient);
         known.awaited = Boolean(t.awaited);
+        if (known.description === "" && t.description) known.description = t.description;
         next.set(t.taskId, known);
         continue;
       }

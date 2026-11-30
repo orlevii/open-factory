@@ -301,6 +301,53 @@ describe("PUT /files/file", () => {
     expect(existsSync(path.join(dir(), "nope"))).toBe(false);
   });
 
+  test("a link to a folder is not a regular file", async () => {
+    const link = path.join(dir(), "notes", "dirlink");
+    rmSync(link, { force: true });
+    symlinkSync(".", link);
+    const res = await save("notes/dirlink", "x", "none");
+    expect(res.statusCode).toBe(422);
+    expect(res.json().error.code).toBe("not_a_regular_file");
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+  });
+
+  test.each([
+    ["a JSON body", { "content-type": "application/json" }, '{"a":1}', 415],
+    // Fastify's own JSON parser refuses an empty body with a 400 before our handler runs.
+    ["application/json with no body", { "content-type": "application/json" }, undefined, 400],
+    ["no content-type and no body", {}, undefined, 415],
+  ])(
+    "a save with %s is refused and the file is untouched",
+    async (_n, headers, payload, status) => {
+      const before = readFileSync(path.join(dir(), "notes", "todo.md"));
+      const res = await t.app.inject({
+        method: "PUT",
+        url: url(
+          "ada",
+          `file?path=${encodeURIComponent("notes/todo.md")}&baseHash=${sha256(onDisk("notes/todo.md"))}`,
+        ),
+        headers: { cookie, ...headers },
+        ...(payload === undefined ? {} : { payload }),
+      });
+      expect(res.statusCode).toBe(status);
+      expect(readFileSync(path.join(dir(), "notes", "todo.md")).equals(before)).toBe(true);
+    },
+  );
+
+  test("a save with no text/plain body is a 415 from our code", async () => {
+    const res = await t.app.inject({
+      method: "PUT",
+      url: url(
+        "ada",
+        `file?path=${encodeURIComponent("notes/todo.md")}&baseHash=${sha256(onDisk("notes/todo.md"))}`,
+      ),
+      headers: { cookie, "content-type": "application/json" },
+      payload: '{"a":1}',
+    });
+    expect(res.statusCode).toBe(415);
+    expect(res.json().error.code).toBe("unsupported_media_type");
+  });
+
   test("the file's mode survives a save", async () => {
     writeFileSync(path.join(dir(), "mode.txt"), "m");
     chmodSync(path.join(dir(), "mode.txt"), 0o640);

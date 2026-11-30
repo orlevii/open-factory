@@ -81,10 +81,13 @@ export const filesRoutes: FastifyPluginAsyncZod = async (app) => {
     async (req) => {
       const ref = await agentRef(req.params.ref);
       const { baseHash } = req.query;
+      // An empty file arrives as a zero-length text/plain Buffer; anything else must not become one.
+      if (!Buffer.isBuffer(req.body))
+        throw new ApiError(415, "unsupported_media_type", "Send the file as text/plain.");
       return files.save(
         ref,
         parseWalkedPath(req.query.path),
-        Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0),
+        req.body,
         baseHash === "none" ? null : baseHash,
       );
     },

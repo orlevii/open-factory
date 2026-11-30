@@ -516,49 +516,43 @@ const rowValue = (rt: HTMLElement, label: string) =>
     .trim();
 
 test.each([
-  [{ value: "opus", source: "agent" as const }, "opus (agent)"],
-  [{ value: "sonnet", source: "factory" as const }, "sonnet"],
-  [{ value: null, source: null }, "Claude Code default"],
+  ["opus", "opus"],
+  [null, "Claude Code default"],
 ])("Runtime: the Model row shows %j as %s", async (model, text) => {
   setup({ agent: agentSummary({ model }) });
   expect(rowValue(await section("Runtime"), "Model")).toBe(text);
 });
 
-test("Runtime: the Effort row shows its own value and source, apart from the model's", async () => {
-  setup({
-    agent: agentSummary({
-      model: { value: "opus", source: "agent" },
-      effort: { value: "high", source: "factory" },
-    }),
-  });
+test("agent details read Claude Code default for an unset model", async () => {
+  setup({ agent: agentSummary({ model: null, effort: "high" }) });
   const rt = await section("Runtime");
+  expect(rowValue(rt, "Model")).toBe("Claude Code default");
   expect(rowValue(rt, "Effort")).toBe("high");
-  expect(rowValue(rt, "Model")).toBe("opus (agent)");
 });
 
 test("Runtime: a pending restart marks only the row it changes with 'after this turn'", async () => {
   setup({
     agent: agentSummary({
-      model: { value: "opus", source: "agent" },
-      effort: { value: "high", source: "factory" },
+      model: "opus",
+      effort: "high",
       restartPending: true,
       restartChanges: ["model: sonnet → opus"],
     }),
   });
   const rt = await section("Runtime");
-  expect(rowValue(rt, "Model")).toBe("opus (agent) · after this turn");
+  expect(rowValue(rt, "Model")).toBe("opus · after this turn");
   expect(rowValue(rt, "Effort")).toBe("high");
 });
 
 test("Runtime: no restart pending, no 'after this turn'", async () => {
   setup({
     agent: agentSummary({
-      model: { value: "opus", source: "agent" },
+      model: "opus",
       restartPending: false,
       restartChanges: ["model: sonnet → opus"],
     }),
   });
-  expect(rowValue(await section("Runtime"), "Model")).toBe("opus (agent)");
+  expect(rowValue(await section("Runtime"), "Model")).toBe("opus");
 });
 
 test("Runtime: a Docker agent's Image row is the running image, and 'Next start' only when the config resolves to another", async () => {

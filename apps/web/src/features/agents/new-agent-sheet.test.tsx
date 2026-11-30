@@ -126,11 +126,12 @@ test("empty: the More options summary reads one muted line of the defaults, and 
   expect(line.className).not.toMatch(/truncate|line-clamp/);
 });
 
-test("with a factory default credential the summary says so", async () => {
-  await open({ factory: { defaultCredential: "work" } });
-  expect(
-    screen.getByText("Docker · Factory default credential · default kit · spawning off"),
-  ).toBeInTheDocument();
+test("with exactly one credential it is preselected and Create sends it", async () => {
+  const { api } = await open({ credentials: [credential("solo")], extra: createdRoutes() });
+  await userEvent.type(handle(), "dev");
+  await userEvent.click(create());
+  await waitFor(() => expect(posts(api)).toHaveLength(1));
+  expect(posts(api)[0]?.body).toMatchObject({ credential: "solo" });
 });
 
 test("the summary names a grant: projects and manages the org", async () => {
@@ -158,7 +159,7 @@ test("a handle and a manager post exactly { handle, reportsTo }", async () => {
   await userEvent.type(handle(), "dev");
   await userEvent.click(create());
   await waitFor(() => expect(posts(api)).toHaveLength(1));
-  expect(posts(api)[0]?.body).toEqual({ handle: "dev", reportsTo: me });
+  expect(posts(api)[0]?.body).toEqual({ handle: "dev", credential: "work", reportsTo: me });
   await waitFor(() => expect(getSheetState().parent).toBeUndefined());
 });
 
@@ -173,6 +174,7 @@ test("a typed field the user set is sent: display name, description, the manage-
   await waitFor(() => expect(posts(api)).toHaveLength(1));
   expect(posts(api)[0]?.body).toEqual({
     handle: "dev",
+    credential: "work",
     reportsTo: me,
     displayName: "Dev One",
     description: "Writes code",
@@ -207,6 +209,7 @@ test("kits and May spawn picked under More options go in the body, the summary f
   await waitFor(() => expect(posts(api)).toHaveLength(1));
   expect(posts(api)[0]?.body).toEqual({
     handle: "dev",
+    credential: "work",
     reportsTo: me,
     kits: ["github"],
     maySpawn: ["lead"],
@@ -253,6 +256,7 @@ test("picking a profile adds its kits to the summary and fills the description, 
   // The fixture profile names local, which this factory disallows: the summary says Docker, so the body does too.
   expect(posts(api)[0]?.body).toEqual({
     handle: "dev",
+    credential: "work",
     reportsTo: me,
     profile: "lead",
     runtime: "docker",
@@ -317,7 +321,7 @@ test("a manager passed by the opener is the Manager and is sent", async () => {
   await userEvent.type(handle(), "dev");
   await userEvent.click(create());
   await waitFor(() => expect(posts(api)).toHaveLength(1));
-  expect(posts(api)[0]?.body).toEqual({ handle: "dev", reportsTo: cto.ref });
+  expect(posts(api)[0]?.body).toEqual({ handle: "dev", credential: "work", reportsTo: cto.ref });
 });
 
 // --- Runtime ---
@@ -406,7 +410,7 @@ test("error: a description over the limit uses the agent description's copy", as
 
 // --- Credentials (DR3, Review Focus 3) ---
 
-test("several credentials and no default: Create opens More, focuses Credential with Pick a credential. and the long form, and creates nothing", async () => {
+test("with two credentials Create needs a pick: Create opens More, focuses Credential with Pick a credential. and the long form, and creates nothing", async () => {
   const { api } = await open({ credentials: [credential("work"), credential("prod")] });
   await userEvent.type(handle(), "dev");
   await userEvent.click(create());
@@ -414,9 +418,6 @@ test("several credentials and no default: Create opens More, focuses Credential 
   const trigger = screen.getByRole("combobox", { name: "Credential" });
   expect(trigger).toHaveFocus();
   expect(screen.getAllByText("Pick a credential.").length).toBeGreaterThan(0);
-  expect(
-    screen.getAllByText("Set a default credential in Settings → Factory, or pick one.").length,
-  ).toBeGreaterThan(0);
   expect(more().parentElement).toHaveTextContent(/Needs a credential/);
   expect(posts(api)).toHaveLength(0);
 });

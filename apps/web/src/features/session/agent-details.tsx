@@ -481,20 +481,16 @@ function Usage({ agent }: { agent: AgentSummary }) {
 }
 
 /**
- * A resolved model or effort, as stored (an alias or an id): "opus (agent)" when this agent sets it, the factory
- * default's value bare, "Claude Code default" when nothing sets it. "· after this turn" while a restart that applies
+ * A model or effort, as stored (an alias or an id), or "Claude Code default" when the agent sets none. "· after this turn" while a restart that applies
  * it is pending: the running process still has the old one.
  */
 function ConfigValue({ resolved, pending }: { resolved: AgentSummary["model"]; pending: boolean }) {
   return (
     <>
-      {resolved.value === null ? (
+      {resolved === null ? (
         "Claude Code default"
       ) : (
-        <>
-          <span className="font-mono [overflow-wrap:anywhere]">{resolved.value}</span>
-          {resolved.source === "agent" && <span className="text-muted-foreground"> (agent)</span>}
-        </>
+        <span className="font-mono [overflow-wrap:anywhere]">{resolved}</span>
       )}
       {pending && <span className="text-muted-foreground"> · after this turn</span>}
     </>

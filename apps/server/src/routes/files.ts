@@ -1,4 +1,9 @@
-import { folderListingSchema, openFileSchema } from "@open-factory/shared";
+import {
+  folderListingSchema,
+  MAX_TEXT_BYTES,
+  openFileSchema,
+  savedFileSchema,
+} from "@open-factory/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { requireUser } from "../auth/require-user.ts";
@@ -51,6 +56,37 @@ export const filesRoutes: FastifyPluginAsyncZod = async (app) => {
     async (req) => {
       const ref = await agentRef(req.params.ref);
       return files.open(ref, parseWalkedPath(req.query.path));
+    },
+  );
+
+  // Scoped to this plugin: the editor sends the file's text as text/plain.
+  app.addContentTypeParser("text/plain", { parseAs: "buffer" }, (_req, body, done) =>
+    done(null, body),
+  );
+
+  /** Saves the exact bytes if the file still hashes to baseHash ("none": it wasn't there). */
+  app.put(
+    "/api/agents/:ref/files/file",
+    {
+      bodyLimit: MAX_TEXT_BYTES,
+      schema: {
+        params: refParams,
+        querystring: z.object({
+          path: z.string().default(""),
+          baseHash: z.string().regex(/^([0-9a-f]{64}|none)$/),
+        }),
+        response: { 200: savedFileSchema },
+      },
+    },
+    async (req) => {
+      const ref = await agentRef(req.params.ref);
+      const { baseHash } = req.query;
+      return files.save(
+        ref,
+        parseWalkedPath(req.query.path),
+        Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0),
+        baseHash === "none" ? null : baseHash,
+      );
     },
   );
 

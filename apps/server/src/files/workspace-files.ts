@@ -4,7 +4,9 @@ import {
   lstat,
   open as openFile,
   readdir,
+  readFile,
   readlink,
+  realpath,
   stat,
 } from "node:fs/promises";
 import path from "node:path";
@@ -13,10 +15,13 @@ import {
   type FolderListing,
   MAX_TEXT_BYTES,
   type OpenFile,
+  type SavedFile,
 } from "@open-factory/shared";
 import { ApiError } from "../errors.js";
+import { KeyLock } from "../profiles/key-lock.ts";
 import { fileHash } from "../profiles/profile-index.ts";
 import { type ImageMime, sniffType } from "../uploads/sniff.ts";
+import { writeAtomic } from "../workspace/files.ts";
 import { agentWorkdir } from "../workspace/paths.ts";
 import { fsError } from "./fs-error.ts";
 import { resolveWalked } from "./walked-path.ts";
@@ -64,6 +69,8 @@ export interface RawFile {
  * follows links, including ones that leave it: the browser is for signed-in humans only.
  */
 export class WorkspaceFiles {
+  private readonly locks = new KeyLock();
+
   constructor(private readonly factoryHome: string) {}
 
   /** Throws 404 workspace_deleted when agents/<ref>/workspace isn't a folder. */
@@ -209,4 +216,60 @@ export class WorkspaceFiles {
       throw fsError(e);
     }
   }
+
+  /**
+   * Saves a file's exact bytes, through links (the link stays, its target changes), if it is still what the browser
+   * opened: `baseHash` is the hash it showed, or null for a file that wasn't there. A missing folder is never created.
+   */
+  async save(
+    ref: string,
+    segments: string[],
+    content: Buffer,
+    baseHash: string | null,
+  ): Promise<SavedFile> {
+    const walked = resolveWalked(await this.root(ref), segments);
+    try {
+      const own = await lstat(walked).catch(missingAsUndefined);
+      if (own?.isSymbolicLink() && !(await stat(walked).catch(missingAsUndefined)))
+        throw new ApiError(422, "fs_error", "The link's target is missing");
+      const real = own
+        ? await realpath(walked)
+        : path.join(
+            await realpath(path.dirname(walked)).catch((e) => {
+              if ((e as NodeJS.ErrnoException)?.code === "ENOENT")
+                throw new ApiError(422, "fs_error", "That folder doesn't exist.");
+              throw e;
+            }),
+            path.basename(walked),
+          );
+      return await this.locks.run(real, async () => {
+        const existing = await stat(real).catch(missingAsUndefined);
+        if (existing && !existing.isFile())
+          throw new ApiError(422, "not_a_regular_file", "Only regular files can be saved.");
+        const current = existing ? fileHash(await readFile(real)) : null;
+        if (current !== baseHash)
+          throw new ApiError(
+            409,
+            "changed_on_disk",
+            "This file changed on disk since you opened it.",
+            { currentHash: current },
+          );
+        await writeAtomic(real, content, existing ? existing.mode & 0o7777 : undefined);
+        const written = await stat(real);
+        return {
+          hash: fileHash(content),
+          size: content.length,
+          modifiedAt: written.mtime.toISOString(),
+        };
+      });
+    } catch (e) {
+      throw fsError(e);
+    }
+  }
+}
+
+/** For `.catch`: a path that isn't there becomes undefined; any other failure stays one. */
+function missingAsUndefined(e: unknown): undefined {
+  if ((e as NodeJS.ErrnoException)?.code === "ENOENT") return undefined;
+  throw e;
 }

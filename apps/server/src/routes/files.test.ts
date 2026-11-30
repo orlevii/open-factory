@@ -1,6 +1,17 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { schema } from "@open-factory/db";
 import { type FolderListing, MAX_TEXT_BYTES, type OpenFile } from "@open-factory/shared";
@@ -15,6 +26,7 @@ export const ROUTES = [
   ["GET", "list?path="],
   ["GET", "file?path="],
   ["GET", "raw?path="],
+  ["PUT", "file?baseHash=none&path="],
 ] as const;
 
 let t: Awaited<ReturnType<typeof makeTestApp>>;
@@ -37,6 +49,12 @@ const call = (method: string, u: string, o: { cookie?: string } = { cookie }) =>
     method: method as "GET",
     url: u,
     ...(o.cookie ? { headers: { cookie: o.cookie } } : {}),
+    ...(method === "PUT"
+      ? {
+          payload: "x",
+          headers: { "content-type": "text/plain", ...(o.cookie ? { cookie: o.cookie } : {}) },
+        }
+      : {}),
   });
 const list = (p: string) => call("GET", url("ada", `list?path=${encodeURIComponent(p)}`));
 const open = (p: string, handle = "ada") =>
@@ -222,6 +240,129 @@ describe("GET /files/raw", () => {
     const res = await raw("notes");
     expect(res.statusCode).toBe(422);
     expect(res.json().error.code).toBe("not_a_file");
+  });
+});
+
+describe("PUT /files/file", () => {
+  const dir = () => t.seededWorkdir("ada");
+  const save = (p: string, body: string | Buffer, baseHash: string) =>
+    t.app.inject({
+      method: "PUT",
+      url: url("ada", `file?path=${encodeURIComponent(p)}&baseHash=${baseHash}`),
+      headers: { cookie, "content-type": "text/plain" },
+      payload: body,
+    });
+  const onDisk = (name: string) => readFileSync(path.join(dir(), name), "utf8");
+
+  test("a save with the opened hash writes the bytes exactly", async () => {
+    const res = await save("notes/crlf.txt", "x\r\ny", sha256("a\r\nb"));
+    expect(res.statusCode).toBe(200);
+    expect(onDisk("notes/crlf.txt")).toBe("x\r\ny");
+    expect(res.json()).toMatchObject({ hash: sha256("x\r\ny"), size: 4 });
+  });
+
+  test("a stale hash is changed_on_disk with the current hash, and the file is untouched", async () => {
+    const res = await save("notes/todo.md", "new", sha256("stale"));
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toMatchObject({
+      code: "changed_on_disk",
+      currentHash: sha256("- one\n"),
+    });
+    expect(onDisk("notes/todo.md")).toBe("- one\n");
+  });
+
+  test("after a delete, the opened hash gets currentHash null, and baseHash=none recreates the file", async () => {
+    writeFileSync(path.join(dir(), "gone-soon.md"), "v1");
+    rmSync(path.join(dir(), "gone-soon.md"));
+    const stale = await save("gone-soon.md", "v2", sha256("v1"));
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json().error.currentHash).toBeNull();
+    const ok = await save("gone-soon.md", "v2", "none");
+    expect(ok.statusCode).toBe(200);
+    expect(onDisk("gone-soon.md")).toBe("v2");
+  });
+
+  test("saving through a link keeps the link and changes its target", async () => {
+    const link = path.join(dir(), "notes", "link.md");
+    rmSync(link, { force: true });
+    symlinkSync("todo.md", link);
+    const res = await save("notes/link.md", "via link\n", sha256(onDisk("notes/todo.md")));
+    expect(res.statusCode).toBe(200);
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(onDisk("notes/todo.md")).toBe("via link\n");
+  });
+
+  test("saving through a link whose target is gone is refused and the link stays", async () => {
+    const res = await save("gone", "x", "none");
+    expect(res.statusCode).toBe(422);
+    expect(res.json().error.code).toBe("fs_error");
+    expect(res.json().error.message).toBe("The link's target is missing");
+    expect(readlinkSync(path.join(dir(), "gone"))).toBe("./nope");
+    expect(existsSync(path.join(dir(), "nope"))).toBe(false);
+  });
+
+  test("the file's mode survives a save", async () => {
+    writeFileSync(path.join(dir(), "mode.txt"), "m");
+    chmodSync(path.join(dir(), "mode.txt"), 0o640);
+    const res = await save("mode.txt", "m2", sha256("m"));
+    expect(res.statusCode).toBe(200);
+    expect(statSync(path.join(dir(), "mode.txt")).mode & 0o777).toBe(0o640);
+  });
+
+  test("a 1 MiB body of newlines saves", async () => {
+    const res = await save("nl.txt", "\n".repeat(MAX_TEXT_BYTES), "none");
+    expect(res.statusCode).toBe(200);
+    expect(statSync(path.join(dir(), "nl.txt")).size).toBe(MAX_TEXT_BYTES);
+  });
+
+  test("a body over 1 MiB is 413", async () => {
+    const res = await save("nl2.txt", "\n".repeat(MAX_TEXT_BYTES + 1), "none");
+    expect(res.statusCode).toBe(413);
+    expect(existsSync(path.join(dir(), "nl2.txt"))).toBe(false);
+  });
+
+  test("a missing parent folder is fs_error", async () => {
+    const res = await save("nope/new.md", "x", "none");
+    expect(res.statusCode).toBe(422);
+    expect(res.json().error.code).toBe("fs_error");
+    expect(existsSync(path.join(dir(), "nope"))).toBe(false);
+  });
+
+  test("a folder is not a regular file", async () => {
+    const res = await save("notes", "x", "none");
+    expect(res.statusCode).toBe(422);
+    expect(res.json().error.code).toBe("not_a_regular_file");
+  });
+
+  test.skipIf(process.getuid?.() === 0)("a read-only file's save shows the OS reason", async () => {
+    const folder = path.join(dir(), "ro");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(path.join(folder, "f.txt"), "r");
+    chmodSync(path.join(folder, "f.txt"), 0o444);
+    chmodSync(folder, 0o555);
+    try {
+      const res = await save("ro/f.txt", "w", sha256("r"));
+      expect(res.statusCode).toBe(422);
+      expect(res.json().error).toMatchObject({ code: "fs_error", message: "Permission denied" });
+    } finally {
+      chmodSync(folder, 0o755);
+    }
+  });
+
+  test("two saves with the same base hash: one wins, one is changed_on_disk", async () => {
+    writeFileSync(path.join(dir(), "race.txt"), "r0");
+    const [a, b] = await Promise.all([
+      save("race.txt", "A", sha256("r0")),
+      save("race.txt", "B", sha256("r0")),
+    ]);
+    expect([a.statusCode, b.statusCode].sort()).toEqual([200, 409]);
+    expect(onDisk("race.txt")).toBe(a.statusCode === 200 ? "A" : "B");
+  });
+
+  test("a save through a link outside the workspace writes there", async () => {
+    const res = await save("outside/secret.txt", "changed\n", sha256("secret\n"));
+    expect(res.statusCode).toBe(200);
+    expect(onDisk("outside/secret.txt")).toBe("changed\n");
   });
 });
 

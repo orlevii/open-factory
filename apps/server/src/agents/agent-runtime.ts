@@ -463,9 +463,9 @@ const OWED_BOUND_MS = 30_000;
 const JOURNAL_SNAPSHOT_MS = 10_000;
 /** The pause when a `rejected` rate limit reports no usable reset time (spec §7.2). */
 const RATE_LIMIT_FALLBACK_MS = 30 * 60_000;
-/** Claude expires an in-session cron 7 days after it was created (spec §6.2). */
-/** A background subagent's progress re-publishes the status at most this often (T-6 §5). */
+/** A background subagent's progress re-publishes the status at most this often (spec §3.2). */
 const PROGRESS_INTERVAL_MS = 500;
+/** Claude expires an in-session cron 7 days after it was created (spec §6.2). */
 const CRON_EXPIRY_MS = 7 * 24 * 3_600_000;
 const DEFAULT_WARM_WINDOW_MINUTES = 70;
 
@@ -2289,7 +2289,8 @@ export class AgentRuntime {
     if (!this.bg.isAgentToolUse(toolUseId) || this.progressTimer) return;
     this.progressTimer = setTimeout(() => {
       this.progressTimer = undefined;
-      this.publishStatus(); // JSON dedup drops it when the counters didn't change
+      // Through the job queue so it never publishes a mid-job snapshot; JSON dedup drops it when nothing changed.
+      void this.run(async () => this.publishStatus());
     }, PROGRESS_INTERVAL_MS);
     this.progressTimer.unref?.();
   }

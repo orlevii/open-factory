@@ -35,7 +35,7 @@ type ToolCall = {
   subagentType?: string;
 };
 
-type LiveTask = {
+type TrackedTask = {
   kind: TaskKind;
   description: string;
   startedAt: number;
@@ -61,7 +61,7 @@ function field(input: unknown, key: string): unknown {
  * plus the ended tasks waiting to be published. Plain maps; the runtime feeds it events and asks it questions.
  */
 export class BackgroundTasks {
-  private readonly tasks = new Map<string, LiveTask>();
+  private readonly tasks = new Map<string, TrackedTask>();
   private readonly toolCalls = new Map<string, ToolCall>();
   private ended: TaskEnded[] = [];
   /** Tasks `set` dropped, taskId -> toolUseId (if any); oldest first, capped at MAX_DROPPED. */
@@ -119,7 +119,7 @@ export class BackgroundTasks {
     const existing = this.tasks.get(e.taskId);
     const kind = taskKind(e.taskType, call?.name);
     const startedAt = existing ? Math.min(existing.startedAt, now) : now;
-    const task: LiveTask = {
+    const task: TrackedTask = {
       kind,
       description: e.description ?? existing?.description ?? "",
       startedAt,
@@ -150,7 +150,7 @@ export class BackgroundTasks {
    * they are remembered briefly so that later `finished` still ends them.
    */
   set(tasks: readonly TaskSetEntry[], now: number): void {
-    const next = new Map<string, LiveTask>();
+    const next = new Map<string, TrackedTask>();
     for (const t of tasks) {
       const known = this.tasks.get(t.taskId);
       if (known) {
@@ -277,7 +277,7 @@ export class BackgroundTasks {
   }
 
   /** Non-ambient tasks that are not held back by an open turn, oldest first (stable for equal times). */
-  private visible(turnOpen: boolean): [string, LiveTask][] {
+  private visible(turnOpen: boolean): [string, TrackedTask][] {
     return [...this.tasks]
       .filter(([, t]) => !t.ambient && !(t.awaited && turnOpen))
       .sort(([, a], [, b]) => a.startedAt - b.startedAt);

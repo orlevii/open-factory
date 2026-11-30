@@ -46,6 +46,7 @@ test.each<[string, Partial<StatusInputs>, AgentStatus]>([
     "working",
   ],
   ["background subagent", { processRunning: true, agentTasks: true }, "working"],
+  ["background subagent, no process", { agentTasks: true }, "hibernated"],
   [
     "background subagent beats paused",
     { processRunning: true, agentTasks: true, credentialPaused: true },

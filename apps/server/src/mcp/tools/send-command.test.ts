@@ -175,6 +175,28 @@ test("a command to an agent working only on background tasks runs now", async ()
   expect(r.json).toMatchObject({ status: "queued", note: "Runs now." });
 });
 
+test("a working report with an awaiting message and only a shell task does not run it now", async () => {
+  await start("dev", false, [
+    ev.toolCall("toolu_bg", "Bash", { command: "sleep 600", run_in_background: true }),
+    ev.taskStarted("task_bg", { toolUseId: "toolu_bg", description: "sleep" }),
+  ]);
+  await h.app.inject({
+    method: "POST",
+    url: "/api/messages",
+    headers: { cookie },
+    payload: {
+      to: [h.seededRef("dev")],
+      body: "more",
+      urgent: false,
+      clientMessageId: crypto.randomUUID(),
+    },
+  });
+  await (await rt("dev")).settled();
+  expect((await rt("dev")).live()).toMatchObject({ status: "working", turnOpen: false });
+  const r = await call("lead", "/context", "dev");
+  expect(r.json.note).not.toBe("Runs now.");
+});
+
 test("an errored report holds it until it is restarted (restart_agent, or a human)", async () => {
   await start("dev", true);
   procOf("dev")?.exit(137);

@@ -112,7 +112,12 @@ export function sendCommandTool(d: {
             mention: await d.store.agentMention(target.id),
             errored: live.status === "errored",
             turnOpen: live.turnOpen,
-            runsNow: !live.turnOpen && ["idle", "waiting", "working"].includes(live.status),
+            runsNow:
+              !live.turnOpen &&
+              (live.status === "idle" ||
+                live.status === "waiting" ||
+                (live.status === "working" &&
+                  live.background.tasks.some((t) => t.kind === "agent"))),
           });
           try {
             if (cls.kind === "command" && cls.name === "compact")

@@ -33,9 +33,9 @@ Product source: the T-8 brief, with Or's decisions 1–11 of 2026-11-30 (quoted 
 - **Local runtime for Codex.** Codex agents are Docker-only for now (§13.1, for Or: §21.2). The adapter's permission seam already takes the sandbox mode, so local Codex later adds the mode ordering without reshaping anything.
 - OpenCode or any third harness.
 - An image per harness: one base image carries both binaries.
-- Codex goals, memories, plugins, apps, review mode, realtime/voice, image generation and browser/computer use: turned off (§13.3).
+- Codex goals, memories, plugins, apps, review mode, realtime/voice, image generation and browser/computer use: turned off (§13.2).
 - Codex background terminals as Waiting tasks (§12.5).
-- A per-model price table for dollar estimates (Codex shows tokens only, §17.4).
+- A per-model price table for dollar estimates (Codex shows tokens only, §8.4).
 - Changing an agent's harness, ever (decision 1).
 
 **Anti-goals** (failures even if it works):
@@ -88,7 +88,7 @@ The installed release is `codex-cli 0.172.0` (GitHub `rust-v0.172.0`, 2026-11-24
 | Settings → Factory "Defaults for agents" (model, effort, runtime, image, credential); `resolveRunSettings`; `defaultsChanged` restarts | Deleted (§7). The warm window stays a factory operating setting with a per-agent override |
 | `models.ts` (Claude ids), `EFFORTS` | Each adapter's `models()` and efforts; Codex reads `model/list` (§13.6) |
 | `claude-md.ts` generated context, CronCreate taught to everyone | One instruction builder with capability-gated sections, written to the harness's context file (§15) |
-| `images/base` installs Claude Code only | It installs every adapter's binary, each pinned and checksummed (§16) |
+| `images/base` installs Claude Code only | It installs every adapter's binary, each pinned and checksummed (§13.5) |
 | No harness anywhere | `harness:` in `profile.yaml` and `agent.yaml`: required and fixed. It is shown in the UI (§17) |
 
 ## 6. The harness adapter
@@ -183,10 +183,11 @@ The web reads the same flags from `AgentSummary.capabilities`.
 |---|---|---|---|
 | claude | `oauth_token` | vault (`value_enc`) | env `CLAUDE_CODE_OAUTH_TOKEN` (today) |
 | claude | `api_key` | vault | env `ANTHROPIC_API_KEY` (today) |
-| codex | `api_key` | vault | `{"auth_mode":"apikey","OPENAI_API_KEY":…}` (F3), written fresh at every start to `state/agents/<ref>/codex-auth.json` (0600, outside the workspace), and **bind-mounted** onto `<CODEX_HOME>/auth.json`; deleted when the process stops |
+| codex | `api_key` | vault | `{"auth_mode":"apikey","OPENAI_API_KEY":…}` (F3), written fresh at every start to `state/agents/<ref>/codex-auth.json` (0600, outside the workspace), and **bind-mounted** onto `<CODEX_HOME>/auth.json`; emptied when the process stops |
 | codex | `chatgpt` | a **host file**, not the vault (§14) | the account's one file bind-mounted onto `<CODEX_HOME>/auth.json` (Docker), or symlinked (local, later) |
 
-- **No credential file lives in the workspace** (tech-lead call, from the builder check). Today a Claude credential exists only in the process env. The workspace is browsable (T-7 file browser, ended agents included), so `<CODEX_HOME>/auth.json` on the host is only the empty mount target Docker creates. The key itself sits in factory-owned `state/`, which is never mounted except as this one file, and is removed at stop, terminate and archive. Inside the container the agent can read it, just as a Claude agent can read its token from its env.
+- **No credential file lives in the workspace** (tech-lead call, from the builder check). Today a Claude credential exists only in the process env. The workspace is browsable (T-7 file browser, ended agents included), so `<CODEX_HOME>/auth.json` on the host is only the empty mount target Docker creates. The key itself sits in factory-owned `state/`, which is never mounted except as this one file. It's emptied at stop and removed at terminate and archive.
+- **Every write to a bind-mounted credential file is in place** (truncate and write the same inode, never write-and-rename, never delete-and-recreate while a container exists): a Docker bind mount of a single file follows its inode, so a renamed replacement would leave a running container on the old content. This holds for the per-agent key file and for the ChatGPT account file (§14). Inside the container the agent can read it, just as a Claude agent can read its token from its env.
 
 - Names stay unique across harnesses. `account_key` (nullable, unique per harness) holds the ChatGPT `account_id` for `chatgpt` credentials, so signing in again with the same account updates the same credential.
 - An agent's credential must be of the agent's harness. That's checked in one place, `validateConfigWrite`, for agents and profiles alike: "team-max is a Claude Code credential; @dev runs on Codex."
@@ -265,7 +266,7 @@ Allowed only when **both** hold:
 2. `childAdapter.loosensBeyondBaseline(childProfile)` is null: the child's profile is within its own harness's baseline.
 
 Otherwise it's refused, with the problem's owner named:
-- "@dev has deny rules Codex can't express. Spawn a Claude Code profile, or ask a human."
+- "@dev has deny rules Codex can't express. Spawn a Claude profile, or ask a human."
 - "@lead has forbidden commands Claude Code can't express. Spawn a Codex profile, or ask a human."
 - "Profile dev-bypass allows more than Claude Code's standard permissions, so a Codex agent can't spawn it. Ask a human."
 
@@ -304,8 +305,7 @@ Fields shown are the neutral ones. Every adapter-produced event may also carry `
 | `tool_call` | callId, op, name, input, args, itemKey?, parentCallId? | `tool_use` | items: §10.3 |
 | `tool_result` | callId, isError, text, detail?, parentCallId? | `tool_result` + `tool_use_result` | the item's `item/completed` (or closed at turn end: F8) |
 | `plan_updated` | steps[{text, status}] | — (TodoWrite is a `plan` op tool call) | `turn/plan/updated` |
-| `subagent_started` / `subagent_finished` | taskId, callId, description?, subagentType?, model? / status, summary, usage? | `task_started`/`task_notification` for agent tasks | `subAgentActivity` started/completed (F10) |
-| `background_task_started` / `_finished` / `background_tasks` | taskId, callId?, **kind** (agent \| shell \| monitor \| other), description?, … | today's, with `taskKind` moved into the adapter | not emitted (`backgroundTasks: false`) |
+| `background_task_started` / `_finished` / `background_tasks` | taskId, callId?, **kind** (agent \| shell \| monitor \| other), description?, … | today's (async subagents are `agent`-kind tasks, as today), with `taskKind` moved into the adapter | not emitted (`backgroundTasks: false`) |
 | `cron_created` / `cron_deleted` | as today | CronCreate/CronDelete | not emitted |
 | `waiting` | reason (`sleep` \| `subagents`), durationMs? | — | `sleep` item; `collabAgentToolCall{tool:"wait"}` |
 | `permission_denied` | callId?, toolName, reasonType, reason | today's sources | **none observable** (F11, §21.6) |
@@ -404,7 +404,10 @@ The adapter sets `target` (path, command or pattern), never the web.
 
 ### 12.4 Subagents (Codex)
 
-The driver routes every notification by `threadId`. The agent's own thread drives turns. A child thread's items map to events with `parentCallId` = the `subAgentActivity` item id, and its `turn/*` never end the agent's turn (F10). The subagent card shows the child's rows nested, as for Claude. Whether a Codex child can outlive the parent turn is unverified. Until it's seen, the adapter maps an unfinished child at turn end to `subagent_finished {status:"unknown"}` with a `notice`, and the PR 4 plan records what was observed.
+The driver routes every notification by `threadId`. The agent's own thread drives turns.
+- `subAgentActivity {kind:"started"}` → a `tool_call` with `op: "subagent"` (callId = the item id, args from the item's model and path), and `{kind:"completed"}` → its `tool_result` (the child's final message as text). This is the same shape as Claude's synchronous Agent tool.
+- The child thread's items map to events with `parentCallId` = that callId, so the subagent card nests them as it does for Claude. Its `turn/*` never end the agent's turn (F10).
+- Whether a Codex child can outlive the parent turn is unverified. Until it's seen, a child still running at the parent's turn end is closed with `tool_result {isError: false, detail: {async: true}}` and a `notice` ("Codex subagent still running after the turn; its later output is not shown"). The PR 4 plan records what was observed.
 
 ### 12.5 Status
 
@@ -501,7 +504,7 @@ A build check runs `<bin> --version` for every adapter binary and compares it to
    - Validate it: `auth_mode` is ChatGPT, it has `tokens.account_id` and at least one token, and it holds no `OPENAI_API_KEY`.
    - Every failure maps to one fixed message ("The sign-in didn't produce a usable login. Try again."), and no file content is ever logged.
 3. **Store:**
-   - **One host-owned file per ChatGPT account:** `state/credentials/codex/<account_id>/auth.json` (dir 0700, file 0600), written atomically.
+   - **One host-owned file per ChatGPT account:** `state/credentials/codex/<account_id>/auth.json` (dir 0700, file 0600). The first write is atomic (temp file + rename, before any container mounts it); every later write (signing in again) is in place on the same inode (§8.1).
    - The credential row (`harness: codex, kind: chatgpt, account_key: <account_id>`) is created, or updated when the account already exists, so signing in again replaces the tokens in place.
    - The throwaway home is deleted.
 4. **Use:**

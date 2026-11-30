@@ -21,6 +21,7 @@ import {
   TreeSkeleton,
   WorkspaceDeleted,
 } from "@/features/files/page-states";
+import { PathStrip } from "@/features/files/path-strip";
 import { nameOf } from "@/features/files/paths";
 import { useDrill } from "@/features/files/use-drill";
 import { agentDetailQueryOptions } from "@/features/session/api";
@@ -49,7 +50,7 @@ export function FilesPage({ agentRef, path }: { agentRef: string; path: string }
         ) : (
           <div className="flex gap-4">
             {!drill && (file.isPending ? <TreeSkeleton /> : <FileTree />)}
-            <Pane agentRef={agentRef} path={path} file={file} />
+            <Pane agentRef={agentRef} path={path} file={file} drill={drill} />
           </div>
         )}
       </div>
@@ -84,26 +85,48 @@ function Pane({
   agentRef,
   path,
   file,
+  drill,
 }: {
   agentRef: string;
   path: string;
   file: UseQueryResult<OpenFile>;
+  drill: boolean;
 }) {
   if (file.isPending) return <PaneSkeleton />;
   if (file.isError) {
-    if (errorCode(file.error) === "path_not_found")
-      return <NothingHere agentRef={agentRef} path={path} />;
-    return <OpenError message={file.error.message} onRetry={() => void file.refetch()} />;
+    return (
+      <div className="min-w-0 flex-1">
+        <PathStrip agentRef={agentRef} path={path} drill={drill} />
+        {errorCode(file.error) === "path_not_found" ? (
+          <NothingHere agentRef={agentRef} path={path} />
+        ) : (
+          <OpenError message={file.error.message} onRetry={() => void file.refetch()} />
+        )}
+      </div>
+    );
   }
-  const view = file.data.view;
-  if (view.kind === "folder") return <FolderPane agentRef={agentRef} path={path} />;
-  return <p className="min-w-0 flex-1">{nameOf(path)}</p>;
+  if (file.data.view.kind === "folder")
+    return <FolderPane agentRef={agentRef} path={path} drill={drill} />;
+  return (
+    <div className="min-w-0 flex-1">
+      <PathStrip agentRef={agentRef} path={path} linkTarget={file.data.linkTarget} drill={drill} />
+      <p>{nameOf(path)}</p>
+    </div>
+  );
 }
 
-function FolderPane({ agentRef, path }: { agentRef: string; path: string }) {
+function FolderPane({ agentRef, path, drill }: { agentRef: string; path: string; drill: boolean }) {
   const list = useQuery(folderQuery(agentRef, path));
-  if (list.isPending) return <PaneSkeleton />;
-  if (list.isError)
-    return <OpenError message={list.error.message} onRetry={() => void list.refetch()} />;
-  return <FolderListing listing={list.data} />;
+  return (
+    <div className="min-w-0 flex-1">
+      <PathStrip agentRef={agentRef} path={path} linkTarget={list.data?.linkTarget} drill={drill} />
+      {list.isPending ? (
+        <PaneSkeleton />
+      ) : list.isError ? (
+        <OpenError message={list.error.message} onRetry={() => void list.refetch()} />
+      ) : (
+        <FolderListing agentRef={agentRef} listing={list.data} now={new Date(list.dataUpdatedAt)} />
+      )}
+    </div>
+  );
 }

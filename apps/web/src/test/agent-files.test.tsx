@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { entry, filesApi, listing, textFile } from "@/test/files-fixtures";
@@ -145,4 +145,84 @@ test("Refresh shows Refreshing… while the refetch is in flight", async () => {
   expect(await screen.findByRole("button", { name: "Refreshing…" })).toBeDisabled();
   release();
   expect(await screen.findByRole("button", { name: "Refresh" })).toBeEnabled();
+});
+
+const apps = listing("projects/open-factory/apps", []);
+const deep = {
+  "": listing("", [entry("projects", "folder")]),
+  projects: listing("projects", [entry("open-factory", "folder")]),
+  "projects/open-factory": listing("projects/open-factory", [entry("apps", "folder")]),
+  "projects/open-factory/apps": apps,
+};
+
+test("the breadcrumb links every ancestor and names the current folder", async () => {
+  mockApi({ ...agentRoutes(), ...filesApi(deep, {}) });
+  renderApp(`/agents/${ref}/files/projects/open-factory/apps`, alice);
+  const nav = await screen.findByRole("navigation", { name: "Path" });
+  for (const name of ["Files", "projects", "open-factory"])
+    expect(within(nav).getByRole("link", { name })).toBeInTheDocument();
+  expect(within(nav).getByText("apps")).toHaveAttribute("aria-current", "page");
+});
+
+test("a link's target shows under the path", async () => {
+  const linked = { ...root, linkTarget: "/home/u/p" };
+  mockApi({ ...agentRoutes(), ...filesApi({ "": linked }, {}) });
+  renderApp(`/agents/${ref}/files`, alice);
+  expect(
+    await screen.findByText((_, el) => el?.tagName === "P" && el.textContent === "→ /home/u/p"),
+  ).toBeInTheDocument();
+});
+
+test("a listing row opens its folder", async () => {
+  mockApi({
+    ...agentRoutes(),
+    ...filesApi({ ...tree, notes: listing("notes", [entry("todo.md", "file")]) }, {}),
+  });
+  stubPageWidth(700);
+  renderApp(`/agents/${ref}/files`, alice);
+  await userEvent.click(await screen.findByRole("link", { name: "notes, folder" }));
+  expect(await screen.findByRole("link", { name: "todo.md, file" })).toBeInTheDocument();
+  const nav = screen.getByRole("navigation", { name: "Path" });
+  expect(within(nav).getByText("notes")).toHaveAttribute("aria-current", "page");
+  expect(within(nav).getByRole("link", { name: "Files" })).toHaveAttribute(
+    "href",
+    `/agents/${ref}/files`,
+  );
+});
+
+test("a capped folder says it's partial and gives the total", async () => {
+  const many = Array.from({ length: 1000 }, (_, i) => entry(`f${i}`, "file"));
+  mockApi({ ...agentRoutes(), ...filesApi({ "": listing("", many, 31204) }, {}) });
+  stubPageWidth(700);
+  renderApp(`/agents/${ref}/files`, alice);
+  expect(
+    await screen.findByText(
+      "Showing 1,000 of 31,204 items. The rest aren't listed; open one by its address.",
+    ),
+  ).toBeInTheDocument();
+});
+
+test("an empty folder says so", async () => {
+  mockApi({ ...agentRoutes(), ...filesApi({ "": listing("", []) }, {}) });
+  renderApp(`/agents/${ref}/files`, alice);
+  expect(await screen.findByText("This folder is empty.")).toBeInTheDocument();
+});
+
+test("a name with spaces and # opens by its own URL", async () => {
+  const odd = entry("a b#1%.md", "file");
+  const api = mockApi({
+    ...agentRoutes(),
+    ...filesApi(
+      { "": listing("", [entry("notes", "folder")]), notes: listing("notes", [odd]) },
+      { "notes/a b#1%.md": textFile("notes/a b#1%.md", "x", "h") },
+    ),
+  });
+  stubPageWidth(700);
+  renderApp(`/agents/${ref}/files/notes`, alice);
+  await userEvent.click(await screen.findByRole("link", { name: "a b#1%.md, file" }));
+  await waitFor(() =>
+    expect(api.calls.map((c) => c.url)).toContain(
+      `/api/agents/${ref}/files/file?path=notes%2Fa%20b%231%25.md`,
+    ),
+  );
 });

@@ -579,3 +579,44 @@ test("Enter on Retry retries and does not navigate", async () => {
   expect(await screen.findByRole("treeitem", { name: "todo.md" })).toBeInTheDocument();
   expect(router.state.location.pathname).toBe(`/agents/${ref}/files/a.txt`);
 });
+
+const drillTree = {
+  "": listing("", [entry("notes", "folder")]),
+  notes: listing("notes", [entry("a.md", "file"), entry("b.md", "file")]),
+};
+const drillFiles = {
+  "notes/a.md": textFile("notes/a.md", "hi", "h1"),
+  "notes/b.md": textFile("notes/b.md", "yo", "h2"),
+};
+
+test("in the drill layout, opening a file focuses its name", async () => {
+  mockApi({ ...agentRoutes(), ...filesApi(drillTree, drillFiles) });
+  stubPageWidth(375);
+  renderApp(`/agents/${ref}/files/notes`, alice);
+  await userEvent.click(await screen.findByRole("link", { name: "a.md, file" }));
+  const name = await screen.findByRole("heading", { level: 2, name: "a.md" });
+  await waitFor(() => expect(name).toHaveFocus());
+});
+
+test("Up returns focus to the row it came from", async () => {
+  mockApi({ ...agentRoutes(), ...filesApi(drillTree, drillFiles) });
+  stubPageWidth(375);
+  renderApp(`/agents/${ref}/files/notes`, alice);
+  await userEvent.click(await screen.findByRole("link", { name: "b.md, file" }));
+  await screen.findByRole("heading", { level: 2, name: "b.md" });
+  const path = screen.getByRole("navigation", { name: "Path" });
+  const up = screen.getAllByRole("link", { name: "notes" }).find((l) => !path.contains(l));
+  await userEvent.click(up as HTMLElement);
+  const row = await screen.findByRole("link", { name: "b.md, file" });
+  await waitFor(() => expect(row).toHaveFocus());
+});
+
+test("in the tree layout, opening an item from the listing does not move focus", async () => {
+  mockApi({ ...agentRoutes(), ...filesApi(drillTree, drillFiles) });
+  stubPageWidth(1440);
+  renderApp(`/agents/${ref}/files/notes`, alice);
+  const link = (await screen.findAllByRole("link", { name: "a.md, file" }))[0] as HTMLElement;
+  await userEvent.click(link);
+  const name = await screen.findByRole("heading", { level: 2, name: "a.md" });
+  expect(name).not.toHaveFocus();
+});

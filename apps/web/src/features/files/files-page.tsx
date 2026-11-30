@@ -26,6 +26,7 @@ import {
 import { PathStrip } from "@/features/files/path-strip";
 import { nameOf, parentOf } from "@/features/files/paths";
 import { useDrill } from "@/features/files/use-drill";
+import { useDrillFocus } from "@/features/files/use-drill-focus";
 import { agentDetailQueryOptions } from "@/features/session/api";
 
 const errorCode = (e: unknown) => (e instanceof ApiError ? e.code : undefined);
@@ -35,6 +36,7 @@ export function FilesPage({ agentRef, path }: { agentRef: string; path: string }
   const file = useQuery(openFileQuery(agentRef, path));
   const body = useRef<HTMLDivElement>(null);
   const drill = useDrill(body);
+  useDrillFocus(body, path, drill);
   const deleted = file.isError && errorCode(file.error) === "workspace_deleted";
   const name = agent?.displayName ?? `@${agent?.handle ?? "…"}`;
   const title = path === "" ? "Files" : `${nameOf(path)} · Files`;

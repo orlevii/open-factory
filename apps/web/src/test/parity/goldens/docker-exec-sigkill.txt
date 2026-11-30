@@ -1,5 +1,5 @@
 Ran 1 command, 2 other calls · 10s [Row actions]
-Dev agent@…@…10:00Both are started: the background sleep-and-marker job (task b8ajwfflh) and the 20-second tick Monitor (task bht0fycj5, expires in 30 minutes).Opens in a new tab [Row actions]
+Dev agent @ … @… 10:00 Both are started: the background sleep-and-marker job (task b8ajwfflh) and the 20-second tick Monitor (task bht0fycj5, expires in 30 minutes). Opens in a new tab [Row actions]
 Worked 5s · 3 tool calls [Row actions]
-Dev agent@…@…10:00Heartbeat tick received from the monitor (tick-ekill-1795026209); the background sleep job is still running and nothing needs action.Opens in a new tab [Row actions]
+Dev agent @ … @… 10:00 Heartbeat tick received from the monitor ( tick-ekill-1795026209 ); the background sleep job is still running and nothing needs action. Opens in a new tab [Row actions]
 Woke for a background task · 1s [Row actions]

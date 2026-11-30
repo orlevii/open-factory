@@ -39,10 +39,20 @@ const names = readdirSync(INPUTS)
   .map((f) => f.replace(/\.json$/, ""))
   .sort();
 
+/** A row's text as read: its text nodes joined by one space, so adjacent parts never run together. */
+function readableText(row: Element): string {
+  const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+  const parts: string[] = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    parts.push(node.textContent ?? "");
+  }
+  return parts.join(" ").replace(/\s+/g, " ").trim();
+}
+
 /** One line per row: its text as read, then the aria-labels of its buttons and status elements. */
 function transcriptOf(log: HTMLElement): string {
   const rows = [...log.querySelectorAll("[data-row-wrap]")].map((row) => {
-    const text = (row.textContent ?? "").replace(/\s+/g, " ").trim();
+    const text = readableText(row);
     const labels = [...row.querySelectorAll("button, [role='status']")]
       .map((el) => el.getAttribute("aria-label"))
       .filter((label): label is string => label !== null);

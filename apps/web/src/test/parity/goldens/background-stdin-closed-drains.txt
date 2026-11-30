@@ -1,5 +1,5 @@
-Sleep 20 seconds then echo markersleep 20; echo FINITE-DONE-55Finished10:00Background command "Sleep 20 seconds then echo marker" completed (exit code 0) [Row actions]
-Dev agent@…@…10:00Started the background sleep-and-echo job (task bawsduqot); its FINITE-DONE-55 output will arrive as a completion notification.Opens in a new tab [Row actions]
+Sleep 20 seconds then echo marker sleep 20; echo FINITE-DONE-55 Finished 10:00 Background command "Sleep 20 seconds then echo marker" completed (exit code 0) [Row actions]
+Dev agent @ … @… 10:00 Started the background sleep-and-echo job (task bawsduqot ); its FINITE-DONE-55 output will arrive as a completion notification. Opens in a new tab [Row actions]
 Worked 3s · 1 tool call [Row actions]
-Dev agent@…@…10:00The background job bawsduqot finished with exit code 0; its FINITE-DONE-55 output is in the task output file.Opens in a new tab [Row actions]
+Dev agent @ … @… 10:00 The background job bawsduqot finished with exit code 0; its FINITE-DONE-55 output is in the task output file. Opens in a new tab [Row actions]
 Woke for a background task · 1s [Row actions]

@@ -1,4 +1,4 @@
-import { ApiError, type OpenFile } from "@open-factory/shared";
+import { ApiError, type OpenFile as Opened } from "@open-factory/shared";
 import {
   type UseQueryResult,
   useIsFetching,
@@ -12,8 +12,9 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { BackToAgent } from "@/features/agents/back-to-agent";
 import { filesKey, folderQuery, openFileQuery } from "@/features/files/api";
+import { BrokenLink } from "@/features/files/broken-link";
 import { FileTree } from "@/features/files/file-tree";
-import { FolderListing } from "@/features/files/folder-listing";
+import { OpenFile } from "@/features/files/open-file";
 import {
   NothingHere,
   OpenError,
@@ -22,7 +23,7 @@ import {
   WorkspaceDeleted,
 } from "@/features/files/page-states";
 import { PathStrip } from "@/features/files/path-strip";
-import { nameOf } from "@/features/files/paths";
+import { nameOf, parentOf } from "@/features/files/paths";
 import { useDrill } from "@/features/files/use-drill";
 import { agentDetailQueryOptions } from "@/features/session/api";
 
@@ -89,7 +90,7 @@ function Pane({
 }: {
   agentRef: string;
   path: string;
-  file: UseQueryResult<OpenFile>;
+  file: UseQueryResult<Opened>;
   drill: boolean;
 }) {
   if (file.isPending) return <PaneSkeleton />;
@@ -98,7 +99,7 @@ function Pane({
       <div className="min-w-0 flex-1">
         <PathStrip agentRef={agentRef} path={path} drill={drill} />
         {errorCode(file.error) === "path_not_found" ? (
-          <NothingHere agentRef={agentRef} path={path} />
+          <Missing agentRef={agentRef} path={path} />
         ) : (
           <OpenError message={file.error.message} onRetry={() => void file.refetch()} />
         )}
@@ -106,27 +107,41 @@ function Pane({
     );
   }
   if (file.data.view.kind === "folder")
-    return <FolderPane agentRef={agentRef} path={path} drill={drill} />;
+    return <FolderPane agentRef={agentRef} path={path} file={file.data} drill={drill} />;
   return (
     <div className="min-w-0 flex-1">
       <PathStrip agentRef={agentRef} path={path} linkTarget={file.data.linkTarget} drill={drill} />
-      <p>{nameOf(path)}</p>
+      <OpenFile agentRef={agentRef} path={path} file={file.data} />
     </div>
   );
 }
 
-function FolderPane({ agentRef, path, drill }: { agentRef: string; path: string; drill: boolean }) {
+/** The open-file query 404s for a broken link: the parent's listing says whether this name is one. */
+function Missing({ agentRef, path }: { agentRef: string; path: string }) {
+  const parent = useQuery({ ...folderQuery(agentRef, parentOf(path)), retry: false });
+  const hit = parent.data?.entries.find((e) => e.name === nameOf(path));
+  if (parent.isPending) return <PaneSkeleton />;
+  if (hit?.kind === "broken") return <BrokenLink target={hit.linkTarget ?? ""} />;
+  return <NothingHere agentRef={agentRef} path={path} />;
+}
+
+/** The folder's own link target comes with its listing; the listing query is shared with OpenFile's body. */
+function FolderPane({
+  agentRef,
+  path,
+  file,
+  drill,
+}: {
+  agentRef: string;
+  path: string;
+  file: Opened;
+  drill: boolean;
+}) {
   const list = useQuery(folderQuery(agentRef, path));
   return (
     <div className="min-w-0 flex-1">
       <PathStrip agentRef={agentRef} path={path} linkTarget={list.data?.linkTarget} drill={drill} />
-      {list.isPending ? (
-        <PaneSkeleton />
-      ) : list.isError ? (
-        <OpenError message={list.error.message} onRetry={() => void list.refetch()} />
-      ) : (
-        <FolderListing agentRef={agentRef} listing={list.data} now={new Date(list.dataUpdatedAt)} />
-      )}
+      <OpenFile agentRef={agentRef} path={path} file={file} />
     </div>
   );
 }

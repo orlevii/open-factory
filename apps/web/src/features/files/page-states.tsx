@@ -28,7 +28,12 @@ export function WorkspaceDeleted({ agentRef, name }: { agentRef: string; name: s
 export function NothingHere({ agentRef, path }: { agentRef: string; path: string }) {
   const ancestors = ancestorsOf(path);
   const probes = useQueries({
-    queries: ancestors.map((a) => ({ ...folderQuery(agentRef, a), retry: false })),
+    queries: ancestors.map((a) => ({
+      ...folderQuery(agentRef, a),
+      retry: false,
+      refetchOnMount: false as const,
+      retryOnMount: false,
+    })),
   });
   const settled = probes.every((p) => !p.isPending);
   const deepest = ancestors.findLast((_, i) => probes[i]?.isSuccess);

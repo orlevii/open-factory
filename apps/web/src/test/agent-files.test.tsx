@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { entry, filesApi, listing, textFile } from "@/test/files-fixtures";
+import { entry, filesApi, imageFile, listing, opaqueFile, textFile } from "@/test/files-fixtures";
 import { json, mockApi } from "@/test/mock-api";
 import { stubPageWidth } from "@/test/page-width";
 import { refFor } from "@/test/refs";
@@ -260,4 +260,56 @@ test("a path deeper than three folders lists the middle ones under More folders"
     "href",
     `/agents/${ref}/files/a/b/c`,
   );
+});
+
+test("an image previews with its name as alt text and one Download", async () => {
+  mockApi({
+    ...agentRoutes(),
+    ...filesApi({ "": listing("", []) }, { "pic.png": imageFile("pic.png") }),
+  });
+  renderApp(`/agents/${ref}/files/pic.png`, alice);
+  const img = await screen.findByRole("img", { name: "pic.png" });
+  expect(img.getAttribute("src")).toMatch(/raw\?path=pic\.png$/);
+  const downloads = screen.getAllByRole("link", { name: "Download pic.png" });
+  expect(downloads).toHaveLength(1);
+  expect(downloads[0]?.getAttribute("href")).toContain("download=1");
+  expect(screen.getByText("64 × 48")).toBeInTheDocument();
+});
+
+test.each([
+  [true, "Larger than 1 MB"],
+  [false, "This type isn't previewed"],
+])("a download-only file (too large: %s) says why: %s", async (tooLarge, reason) => {
+  mockApi({
+    ...agentRoutes(),
+    ...filesApi({ "": listing("", []) }, { "blob.bin": opaqueFile("blob.bin", tooLarge) }),
+  });
+  renderApp(`/agents/${ref}/files/blob.bin`, alice);
+  expect(await screen.findByText(reason)).toBeInTheDocument();
+  expect(screen.getAllByRole("link", { name: "Download blob.bin" })).toHaveLength(1);
+});
+
+test("a broken link says its target is missing", async () => {
+  const dir = listing("", [entry("dead", "broken", { isLink: true, linkTarget: "/gone/away" })]);
+  mockApi({ ...agentRoutes(), ...filesApi({ "": dir }, {}) });
+  renderApp(`/agents/${ref}/files/dead`, alice);
+  expect(await screen.findByText("Link target missing: /gone/away")).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: /Download/ })).toBeNull();
+});
+
+test("a refused read shows the reason and Retry refetches", async () => {
+  let calls = 0;
+  mockApi({
+    ...agentRoutes(),
+    ...filesApi({ "": listing("", []) }, {}),
+    [`GET /api/agents/${ref}/files/file?`]: () => {
+      calls += 1;
+      return json({ error: { code: "fs_error", message: "Permission denied" } }, 422);
+    },
+  });
+  renderApp(`/agents/${ref}/files/secret.txt`, alice);
+  expect(await screen.findByText("Couldn't open it: Permission denied")).toBeInTheDocument();
+  const before = calls;
+  await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+  await waitFor(() => expect(calls).toBeGreaterThan(before));
 });

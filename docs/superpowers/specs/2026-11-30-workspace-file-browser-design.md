@@ -163,8 +163,8 @@ request tells a folder from a file.
 JSON escaping would push a near-1 MiB file past Fastify's default 1 MiB body limit, so a file that opens as text could
 never be saved. The route sets its own `bodyLimit` to `MAX_TEXT_BYTES` (Fastify's 413 is the over-cap answer) and its
 own raw-body parser, as `routes/uploads.ts` does.
-- `baseHash` is the hash the editor opened; `baseHash=none` means "I expect no file here" (the editor never sends it
-  today, but a missing file compares as none). A missing file's current hash is
+- `baseHash` is the hash the editor opened; `baseHash=none` means "I expect no file here": Recreate file sends it after a
+  file was deleted on disk (§7.5), and a missing file compares as none. A missing file's current hash is
   `null` in both directions, so "deleted on disk" is one more mismatch, with no separate code path.
 - Under a per-path in-process lock (`KeyLock` from `profiles/key-lock.ts`, keyed by the resolved real path): read the
   current bytes, compare hashes; mismatch → 409 `changed_on_disk` (the profile editor's code) with `{ currentHash }`. Overwrite resends with
@@ -172,9 +172,9 @@ own raw-body parser, as `routes/uploads.ts` does.
 - Write: resolve the real path of the file (`realpath` of the walked path, or of its folder when the file is missing
   and the walked path isn't a link),
   write a temp file beside it, copy the original's mode onto the temp file, rename it over the real file. A link
-  stays a link; its target gets the new content. This is the temp-and-rename pattern of kit-index `writeLocked`,
-  but following links; if that pattern can be extracted into a shared helper without changing kit-index's
-  no-follow behaviour, do that rather than writing a second copy (the builder's call after reading both).
+  stays a link; its target gets the new content. The write is the existing `writeAtomic` (`workspace/files.ts`), called on the resolved real path,
+  with an optional `mode` added (chmod on the temp file before the rename) and its doc comment made neutral about
+  links (the caller decides). Kit-index `writeLocked` isn't the helper: it writes several files without following links.
 - Body over `MAX_TEXT_BYTES` → 413. A walked path whose last component is a link whose target is gone → 422
   `fs_error` ("The link's target is missing"): the save neither replaces the link with a plain file nor creates the
   target (that would be create). A missing parent folder → 422 `fs_error` (no folder creation; create is out of
@@ -207,8 +207,9 @@ or on the agent's status. A test opens Files for a terminated agent with a works
 
 ### 7.2 Layout
 
-**Breakpoint is a container query, not a viewport width.** The tree shows when the page's content container is at
-least **46rem**: a fixed **14rem** tree and a pane of at least 32rem. Below that (768px, 375px, and a 1024px viewport
+**The breakpoint is measured on the page's content container, not the viewport width.** One hook measures the page body
+(a `ResizeObserver`) and alone decides the layout; CSS container queries are used only for styling within it. The
+tree shows when the page's content container is at least **46rem**: a fixed **14rem** tree and a pane of at least 32rem. Below that (768px, 375px, and a 1024px viewport
 at 125% text and up with the sidebar open) the page is the **drill layout**: the folder listing or the file
 full-width. The tree and the pane scroll independently, like the Inbox; the page header stays put.
 
@@ -412,6 +413,7 @@ the exact error copy within the rules above.
 
 ## 10. Reused, not rebuilt
 
+- `writeAtomic` (`workspace/files.ts`) for the save's temp-and-rename, with an optional mode.
 - The template editor of the task text is now the profile and kit editors: the base-hash check is `fileHash`
   (`profiles/profile-index.ts`) and kit-index `writeLocked`'s compare-then-temp-and-rename; `KeyLock` from
   `profiles/key-lock.ts`.

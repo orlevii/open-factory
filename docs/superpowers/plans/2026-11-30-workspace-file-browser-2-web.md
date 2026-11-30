@@ -1,8 +1,8 @@
-# Workspace File Browser Implementation Plan
+# Workspace File Browser, Part 2 of 2: Web Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** A Files page per agent at `/agents/<ref>/files/<path>`: browse the workspace tree (following every link), view text, preview images, edit and save text with the base-hash conflict check, and download any file.
+**Goal (part 2):** the web page on top of part 1's routes (`2026-11-30-workspace-file-browser-1-server.md`, Tasks 1-8, already on the base branch). Task numbers continue from part 1. **Whole feature:** a Files page per agent at `/agents/<ref>/files/<path>`: browse the workspace tree (following every link), view text, preview images, edit and save text with the base-hash conflict check, and download any file.
 
 **Architecture:** A new server module `apps/server/src/files/` (plain `fs` that follows links, by design) behind four signed-in-human routes under `/api/agents/:ref/files` (`list`, `file`, `raw`, `PUT file`). Zod schemas and the 1 MiB text cap live in `@open-factory/shared`. The web gets one splat route `agents.$ref_.files.$.tsx`, a `features/files/` folder (tree, listing, path strip, open-file views, a draft hook), a shared conflict block extracted from the profile editor, and small changes to the shared code editor (wrapping, special-character tokens, a lazy language by file name).
 
@@ -10,11 +10,11 @@
 
 **Spec:** `docs/superpowers/specs/2026-11-30-workspace-file-browser-design.md` (decision issue #233). Read it first; section numbers below (§n) point into it.
 
-**Branch:** `files/file-browser`, created from `spec/files-file-browser`. One PR.
+**Branch:** `files/2-web`, created from `files/1-server` (part 1 must be complete there). Its own PR, "Closes #233"; it carries the DESIGN.md amendments and the screenshots for the design review.
 
 ## Before Task 1: environment
 
-- [ ] Work in a worktree: `git -C /home/ubuntu/projects/open-factory worktree add .worktrees/files-impl -b files/file-browser spec/files-file-browser`, then `cd /home/ubuntu/projects/open-factory/.worktrees/files-impl && pnpm install` (your own `node_modules`; never share one).
+- [ ] Work in a worktree: `git -C /home/ubuntu/projects/open-factory worktree add .worktrees/files-2 -b files/2-web files/1-server`, then `cd /home/ubuntu/projects/open-factory/.worktrees/files-2 && pnpm install` (your own `node_modules`; never share one).
 - [ ] Test Postgres (never :5432): `docker run -d --name pg-files -e POSTGRES_PASSWORD=password -p 5444:5432 postgres:18` (if it exists: `docker start pg-files`). Then `export DATABASE_URL=postgres://postgres:password@localhost:5444/postgres` in every shell that runs server tests.
 - [ ] Baseline: `pnpm lint 2>&1 | tail -3` shows **57 warnings** and no errors. Record it; the branch must not add warnings.
 - [ ] The host has 7 GB: run one heavy job at a time (never the full suite, a build and a dev server together).
@@ -35,204 +35,12 @@
 ## Review Focus
 
 1. **A file name or folder with spaces, `#`, `?`, `%` or non-ASCII characters.** Expected: the URL round-trips (each segment encoded once), the API gets the right path, Download names it correctly. Test in Task 9 (`paths.ts`) and Task 14 (opening `notes/a b#1%.md`).
-2. **A link cycle (`loop -> .`) or a link chain.** Expected: listing works (the entry is a folder); walking deeper eventually gets the OS's ELOOP as 422 `fs_error`, never a hang or 500. Test in Task 4.
+2. **A link cycle (`loop -> .`) or a link chain.** Expected: listing works (the entry is a folder); walking deeper eventually gets the OS's ELOOP as 422 `fs_error`, never a hang or 500. Test in part 1's Task 4.
 3. **The agent rewrites the open file while the human types, then the human saves.** Expected: 409, edits kept, focus on the block. Test in Task 19.
-4. **A CRLF file and a file without a trailing newline.** Expected: saved bytes equal what the editor holds; an untouched file's Save is disabled and a round trip changes nothing. Test in Task 7 (server, bytes exact) and Task 18 (CRLF content isn't dirty on open).
+4. **A CRLF file and a file without a trailing newline.** Expected: saved bytes equal what the editor holds; an untouched file's Save is disabled and a round trip changes nothing. Test in part 1's Task 7 (server, bytes exact) and Task 18 (CRLF content isn't dirty on open).
 5. **Pressing Back after editing.** Expected: the leave guard asks; cancelling keeps the draft and the URL. Test in Task 18.
 
 ---
-
-## Phase A: shared and server
-
-### Task 1: Shared schemas, the text cap, and raw-text fetch
-
-**Files:**
-- Create: `packages/shared/src/files.ts`, `packages/shared/src/files.test.ts`
-- Modify: `packages/shared/src/index.ts` (export `./files.ts`), `packages/shared/src/api-fetch.ts`, `packages/shared/src/api-fetch.test.ts`
-- Modify: `apps/web/src/features/session/attachment-list.tsx:17` (delete `AUTO_PREVIEW_BYTES`, import `MAX_TEXT_BYTES`), and every importer (`git grep -n AUTO_PREVIEW_BYTES`)
-- Modify: `apps/web/src/test/mock-api.ts` (a non-JSON request body is recorded as its string, not parsed)
-
-**Interfaces (Produces):**
-```ts
-export const MAX_TEXT_BYTES = 1_048_576;
-export const fileEntrySchema: z.ZodType<FileEntry>;   // { name, kind: "folder"|"file"|"broken", isLink, linkTarget?, size?, modifiedAt? (ISO) }
-export const folderListingSchema;                      // { path, linkTarget?, entries: FileEntry[], total: number }
-export const fileViewSchema;                           // discriminated on kind:
-//   { kind:"folder" } | { kind:"text", content, hash } | { kind:"image", mime, width, height } | { kind:"file", tooLarge: boolean }
-export const openFileSchema;                           // { path, linkTarget?, size, modifiedAt, view: FileView }
-export const savedFileSchema;                          // { hash, size, modifiedAt }
-export type FileEntry, FolderListing, FileView, OpenFile, SavedFile;
-// apiFetch gains: text?: string  → sends it raw with content-type "text/plain; charset=utf-8" (exclusive with body)
-```
-
-- [ ] **Step 1: failing tests.** `files.test.ts`: `test("a text view without a hash is refused", …)` → `fileViewSchema.safeParse({ kind: "text", content: "" }).success === false`; `test("an unknown view kind is refused", …)`. `api-fetch.test.ts`: `test("text sends the raw string as text/plain", …)` with a fake `fetchImpl` capturing `init`: `init.body === "a\nb"`, `headers.get("content-type") === "text/plain; charset=utf-8"`.
-- [ ] **Step 2:** `pnpm vitest run packages/shared/src/files.test.ts packages/shared/src/api-fetch.test.ts` → FAIL (missing module / wrong body).
-- [ ] **Step 3:** implement; replace `AUTO_PREVIEW_BYTES` with `MAX_TEXT_BYTES` at every use; make `mockApi` record `body` as `JSON.parse` when it parses, else the raw string.
-- [ ] **Step 4:** same command → PASS; `pnpm test:related apps/web/src/features/session/attachment-list.tsx` → PASS.
-- [ ] **Step 5:** commit `feat(shared): file browser schemas and the 1 MiB text cap`.
-
-### Task 2: Walked paths
-
-**Files:** Create `apps/server/src/files/walked-path.ts`, `apps/server/src/files/walked-path.test.ts`
-
-**Interfaces (Produces):**
-```ts
-/** "" is the root. Throws ApiError(400, "invalid_path", "That isn't a valid path.") */
-export function parseWalkedPath(raw: string): string[];          // segments
-export function resolveWalked(workdir: string, segments: string[]): string; // path.join(workdir, ...segments)
-```
-
-- [ ] **Step 1: failing test.** `test.each(["/etc", "a/../b", "..", "./a", "a//b", "a/", "a\0b"])("%j is refused as invalid_path", …)` expecting a thrown `ApiError` with `status 400`, `code "invalid_path"`; `test.each([["", []], ["projects/open-factory/a b#1%.md", ["projects","open-factory","a b#1%.md"]], [".claude-config", [".claude-config"]]])("%j parses to its segments", …)`.
-- [ ] **Step 2:** `pnpm vitest run apps/server/src/files/walked-path.test.ts` → FAIL.
-- [ ] **Step 3:** implement (split on `/`; reject leading `/`, empty, `.`, `..`, NUL; `ApiError` from `apps/server/src/errors.ts`).
-- [ ] **Step 4:** → PASS. **Step 5:** commit `feat(server): walked workspace paths`.
-
-### Task 3: One helper for served-file headers
-
-**Files:** Create `apps/server/src/http/served-file.ts`; Modify `apps/server/src/routes/uploads.ts:24-36,130-145`.
-
-**Interfaces (Produces):**
-```ts
-export function contentDisposition(type: "inline" | "attachment", asciiName: string, originalName: string): string;
-/** content-type, nosniff, CSP "default-src 'none'; sandbox", cache-control "private, no-store", content-disposition */
-export function servedFileHeaders(reply: FastifyReply, o: { mime: string; type: "inline" | "attachment"; asciiName: string; originalName: string }): FastifyReply;
-```
-`asciiName` is the safe ASCII form (uploads keeps computing it from `storedPath`, stripping its prefix; the file browser passes the file name with non-ASCII and `"` replaced by `_`).
-
-- [ ] **Step 1:** move `disposition()` and the five headers into the helper; uploads calls it. No behaviour change.
-- [ ] **Step 2:** `pnpm vitest run apps/server/src/routes/uploads.test.ts` → PASS (the existing header assertions are the guard).
-- [ ] **Step 3:** commit `refactor(server): share the served-file headers`.
-
-### Task 4: `GET /list` and the route boundary
-
-**Files:**
-- Create: `apps/server/src/files/workspace-files.ts`, `apps/server/src/files/fs-error.ts`, `apps/server/src/routes/files.ts`, `apps/server/src/routes/files.test.ts`, `apps/server/src/routes/files.fixtures.ts`
-- Modify: `apps/server/src/app.ts` (import and `await app.register(filesRoutes)` beside `uploadsRoutes`)
-
-**Interfaces (Produces):**
-```ts
-// fs-error.ts: ENOENT → ApiError(404,"path_not_found","Nothing at this path."); any other errno → ApiError(422,"fs_error", plain reason)
-export function fsError(e: unknown): ApiError;
-export const plainReason: (code: string | undefined) => string; // EACCES→"Permission denied", EROFS→"Read-only file system", ELOOP→"Too many links", ENOTDIR→"Not a folder", EISDIR→"Is a folder", other→"The file system refused it"
-// workspace-files.ts
-export const MAX_LIST_ENTRIES = 1000;
-export class WorkspaceFiles {
-  constructor(factoryHome: string);
-  /** Throws 404 workspace_deleted when agents/<ref>/workspace isn't a folder. */
-  root(ref: string): Promise<string>;
-  list(ref: string, segments: string[]): Promise<FolderListing>;
-}
-// files.ts: export const filesRoutes: FastifyPluginAsyncZod; addHook("onRequest", requireUser);
-// every handler: agent = await app.store.agentByRef(ref) → 404 agent_not_found (NO_AGENT_AT_REF); any status (terminated too)
-// files.fixtures.ts (tests only): seedWorkspace(workdir) writes the tree below and returns nothing
-```
-Fixture tree (in `files.fixtures.ts`), used by Tasks 4 to 8:
-```
-AGENTS.md ("# Agent\n"), notes/todo.md, notes/crlf.txt ("a\r\nb"), .claude-config/settings.json,
-pic.png (a valid 2×3 PNG; reuse the PNG builder from apps/server/src/uploads/sniff.test.ts if exported, else a 67-byte literal),
-bin.dat (bytes 0..255), page.html ("<html><body>x</body></html>"), big.txt (MAX_TEXT_BYTES+1 bytes of "a"),
-exact.txt (MAX_TEXT_BYTES bytes of "a"), empty.txt (""), many/ (1,005 empty files f0000..f1004),
-outside -> <a mkdtemp folder outside FACTORY_HOME holding secret.txt> (symlink), gone -> ./nope (broken symlink), loop -> . (symlink)
-```
-
-List algorithm (§6.3): `readdir(dir, { withFileTypes: true })`; for symlink dirents only, `stat` to learn folder/file/broken; sort folders first, then by name with `a < b ? -1 : a > b ? 1 : 0` (code-unit order: dotfiles first, locale-independent); `total = all.length`; cut to `MAX_LIST_ENTRIES`; only then `lstat` (size, mtime) and `readlink` the kept entries, in parallel (`Promise.all`). `linkTarget` on the listing itself when the folder's own walked path is a link (`lstat` the folder). A file path → 422 `not_a_folder`.
-
-- [ ] **Step 1: failing tests** in `files.test.ts` (one `makeTestApp` per file, `seedAgent({handle:"ada"})`, `seedWorkspace(t.seededWorkdir("ada"))`, signed-in cookie; `const ROUTES = [["GET","list?path="]]` exported at the top: later tasks append rows):
-  - `test("the root lists folders first, then files, dotfiles included, with link kinds and targets")`: the first five names are exactly `[".claude-config","loop","many","notes","outside"]` (folders first, code-unit order), then the files, `AGENTS.md` first; `outside` has `isLink: true, kind: "folder", linkTarget: <the outside path>`; `gone` has `kind: "broken"`, `linkTarget: "./nope"`; `AGENTS.md` has `size: 8` and an ISO `modifiedAt`.
-  - `test("a folder over the cap returns 1,000 entries and the full total")` on `many` → `entries.length === 1000`, `total === 1005`, last entry `f0999`.
-  - `test("a link outside the workspace is followed")` → `list?path=outside` lists `secret.txt` (the deliberate boundary).
-  - `test("walking a link cycle ends in fs_error, never a hang")` → `list?path=` + `"loop/".repeat(50) + "notes"` → 422 `fs_error`.
-  - `test("a file path is not a folder")` → `list?path=AGENTS.md` → 422 `not_a_folder`.
-  - `test("a missing path is path_not_found")` → 404.
-  - `test.each(ROUTES)("%s %s needs a session", …)` → 401 without the cookie.
-  - `test.each(ROUTES)("%s %s refuses a .. path", …)` → 400 `invalid_path` (path `a/../b`).
-  - `test.each(ROUTES)("%s %s for an unknown agent is agent_not_found")` (ref `UNKNOWN_REF` from `apps/server/src/test/principals.ts`) → 404.
-  - `test.each(ROUTES)("%s %s for a missing workspace is workspace_deleted")`: seed `bo`, `rm -rf` its workdir → 404 `workspace_deleted`.
-  - `test("a terminated agent's workspace still lists")`: set `terminatedAt` on `ada2` as `routes/uploads.test.ts:40-48` does → 200.
-- [ ] **Step 2:** `DATABASE_URL=… pnpm vitest run apps/server/src/routes/files.test.ts` → FAIL (404s from no route).
-- [ ] **Step 3:** implement `fsError`, `WorkspaceFiles.root/list`, `filesRoutes` with `GET /api/agents/:ref/files/list` (`querystring: z.object({ path: z.string().default("") })`, `response: { 200: folderListingSchema }`).
-- [ ] **Step 4:** → PASS. Also `pnpm vitest run apps/server/src/workspace` → PASS unchanged.
-- [ ] **Step 5:** commit `feat(server): list an agent's workspace folders`.
-
-### Task 5: `GET /file`
-
-**Files:** Modify `apps/server/src/files/workspace-files.ts`, `apps/server/src/routes/files.ts`, `apps/server/src/routes/files.test.ts`.
-
-**Interfaces (Produces):** `WorkspaceFiles.open(ref, segments): Promise<OpenFile>`.
-
-Algorithm: `stat` (follows links) → folder: `{kind:"folder"}`; not `isFile()` (FIFO, socket, device): `{kind:"file", tooLarge:false}` without opening it; size 0: `{kind:"text", content:"", hash: fileHash(empty)}`; otherwise read the first `min(size, MAX_TEXT_BYTES)` bytes with `open`+`read` (never the whole of a bigger file), `sniffType(head)`: image → image view; size > cap → `{kind:"file", tooLarge:true}`; text → `{kind:"text", content: head.toString("utf8"), hash: fileHash(head)}`; else `{kind:"file", tooLarge:false}`. `linkTarget` when the walked path's last segment is a link.
-
-- [ ] **Step 1: failing tests:**
-  - `test("a text file opens with its content and hash")`: `AGENTS.md` → `view: { kind: "text", content: "# Agent\n", hash: <sha256 hex of it> }`.
-  - `test("exactly 1 MiB is text; one byte more is a too-large file")` (`exact.txt`, `big.txt`).
-  - `test("an empty file is empty text")`.
-  - `test("an image within the upload limits opens as an image")` → `{ kind:"image", mime:"image/png", width:2, height:3 }`.
-  - `test.each(["bin.dat","page.html"])("%s is download-only")` → `{ kind:"file", tooLarge:false }`.
-  - `test("a folder answers folder")` (`notes`).
-  - `test("a FIFO is download-only and opening it doesn't hang")`: `execFileSync("mkfifo", [path])` in the workdir → `{ kind: "file", tooLarge: false }` within the default test timeout.
-  - `test("a file through a link carries the link target")`: symlink `notes/link.md -> todo.md` → `linkTarget: "todo.md"`.
-  - Append `["GET","file?path="]` to `ROUTES`.
-- [ ] **Step 2:** run the file → FAIL. **Step 3:** implement. **Step 4:** → PASS. **Step 5:** commit `feat(server): open a workspace file`.
-
-### Task 6: `GET /raw`
-
-**Files:** Modify `workspace-files.ts`, `files.ts`, `files.test.ts`.
-
-**Interfaces (Produces):** `WorkspaceFiles.raw(ref, segments): Promise<{ stream: ReadStream; size: number; name: string; image?: ImageMime }>`; folder → 422 `not_a_file`; non-regular → 422 `not_a_regular_file`. Route: `?path=&download=1`; image and not `download` → `inline` with its mime; else `attachment` with `application/octet-stream`; via `servedFileHeaders` (Task 3) plus `content-length`.
-
-- [ ] **Step 1: failing tests:**
-  - `test("an image is served inline with its sniffed type")`: headers `content-type: image/png`, `x-content-type-options: nosniff`, `content-security-policy: default-src 'none'; sandbox`, `cache-control: private, no-store`, `content-disposition` starts with `inline`.
-  - `test.each(["AGENTS.md","page.html","bin.dat","big.txt"])("%s downloads as an octet-stream attachment")`: `content-type: application/octet-stream`, disposition starts with `attachment`, body bytes equal the file.
-  - `test("download=1 makes an image an attachment")`.
-  - `test("a non-ASCII name keeps its original in filename*")`: `ü.txt` → disposition contains `filename*=UTF-8''%C3%BC.txt`.
-  - `test("a FIFO is refused, not streamed")` → 422 `not_a_regular_file`. `test("a folder is not a file")` → 422 `not_a_file`.
-  - Append `["GET","raw?path="]` to `ROUTES`.
-- [ ] **Steps 2-5:** run → FAIL; implement; → PASS; commit `feat(server): download and preview workspace files`.
-
-### Task 7: `PUT /file` (save)
-
-**Files:** Create `apps/server/src/files/atomic-write.ts`; Modify `workspace-files.ts`, `files.ts`, `files.test.ts`.
-
-**Interfaces (Produces):**
-```ts
-// atomic-write.ts: temp "<real>.<8 hex>.tmp" beside the real file, writeFile, chmod(mode), rename; the temp is removed on any failure
-export async function writeFileAtomic(realPath: string, content: Buffer, mode: number | undefined): Promise<void>;
-// WorkspaceFiles
-save(ref: string, segments: string[], content: Buffer, baseHash: string | null): Promise<SavedFile>;
-```
-Not extracted from `kit-index.ts` `writeLocked`: that one writes every temp first, then renames several files, without following links; sharing would change it. This is a fresh single-file helper (the spec leaves this to the builder; recorded here).
-
-Route: `PUT /api/agents/:ref/files/file?path=&baseHash=` where `baseHash` is 64 hex chars or `none` (→ `null`). Its own content-type parser for `text/plain` returning a `Buffer` (`parseAs: "buffer"`), scoped to the plugin, and `bodyLimit: MAX_TEXT_BYTES` on the route (Fastify answers 413).
-
-Save algorithm, under `KeyLock` (`profiles/key-lock.ts`, one instance per `WorkspaceFiles`) keyed by the real path:
-1. `walked = resolveWalked(root, segments)`; `l = lstat(walked)` (catch ENOENT).
-2. If `l` is a symlink and `stat(walked)` fails with ENOENT → 422 `fs_error`, message "The link's target is missing".
-3. `real = l ? realpath(walked) : path.join(realpath(dirname(walked)), basename(walked))` (a missing parent → ENOENT → 422 `fs_error`, not 404: map it explicitly).
-4. If `real` exists and isn't a regular file → 422 `not_a_regular_file`.
-5. `current = exists ? fileHash(readFile(real)) : null`; `current !== baseHash` → `ApiError(409, "changed_on_disk", "This file changed on disk since you opened it.", { currentHash: current })`.
-6. `writeFileAtomic(real, body, existingMode)`; respond `{ hash: fileHash(body), size, modifiedAt }`.
-
-- [ ] **Step 1: failing tests:**
-  - `test("a save with the opened hash writes the bytes exactly")`: `notes/crlf.txt` with body `"x\r\ny"` → 200; disk equals `"x\r\ny"`; response `hash` equals sha256 of it.
-  - `test("a stale hash is changed_on_disk with the current hash, and the file is untouched")`.
-  - `test("after a delete, the opened hash gets currentHash null, and baseHash=none recreates the file")`.
-  - `test("saving through a link keeps the link and changes its target")`: `notes/link.md -> todo.md`; after save `lstat(link).isSymbolicLink()` and `todo.md` has the new bytes.
-  - `test("saving through a link whose target is gone is refused and the link stays")` (`gone`) → 422 `fs_error`, `readlink` unchanged.
-  - `test("the file's mode survives a save")`: `chmod 0o640` before; after, `(stat.mode & 0o777) === 0o640`.
-  - `test("a 1 MiB body of newlines saves")`: `"\n".repeat(MAX_TEXT_BYTES)` → 200.
-  - `test("a body over 1 MiB is 413")`.
-  - `test("a missing parent folder is fs_error")` (`nope/new.md`, `baseHash=none`) → 422.
-  - `test("a read-only file's save shows the OS reason")`: `chmod 0o444` on the file **and** `0o555` on its folder → 422 `fs_error` with message "Permission denied" (skip with `test.skipIf(process.getuid?.() === 0)`).
-  - `test("two saves with the same base hash: one wins, one is changed_on_disk")` (`Promise.all`).
-  - `test("a save through a link outside the workspace writes there")` (`outside/secret.txt`).
-  - Append `["PUT","file?baseHash=none&path="]` to `ROUTES` (send a `text/plain` body).
-- [ ] **Steps 2-5:** run → FAIL; implement; → PASS (`pnpm vitest run apps/server/src/routes/files.test.ts apps/server/src/kits apps/server/src/profiles` → PASS); commit `feat(server): save workspace files with the base-hash check`.
-
-### Task 8: Server wrap-up check
-
-- [ ] **Step 1:** `pnpm --filter @open-factory/server exec tsc --noEmit` → clean. `pnpm biome check apps/server/src/files apps/server/src/routes/files.ts apps/server/src/http` → no new warnings.
-- [ ] **Step 2:** `git diff spec/files-file-browser -- apps/server/src/workspace apps/server/src/kits apps/server/src/profiles apps/server/src/mcp` → empty (the hardened paths are untouched).
-- [ ] **Step 3:** commit fixes, if any.
 
 ## Phase B: web building blocks
 
@@ -320,7 +128,7 @@ export const rawUrl = (ref: string, path: string, download?: boolean) => string;
 // files-page.tsx
 export function FilesPage(props: { agentRef: string; path: string }): JSX.Element;
 ```
-Layout: the page body is an `@container`; the tree column is `hidden @min-[46rem]:block w-56` (14rem); the pane takes the rest. The 48px `PageHeader` with `title` "Files", `documentTitle` per Global Constraints, `actions` = Refresh (ghost, `RefreshCw` icon + "Refresh", icon-only under `@min-[40rem]`, spinner + "Refreshing…" while `useIsFetching({ queryKey: filesKey(ref) }) > 0` after a Refresh press). `BackToAgent` sits at the top of the body as on Usage. Refresh = `qc.invalidateQueries({ queryKey: filesKey(ref) })`. The pane dispatches on `openFileQuery(ref, path)` (Task 15 fills the kinds; here: folder → `FolderListing` placeholder list of names).
+Layout (one decider for the tree/drill switch, P3): `apps/web/src/features/files/use-drill.ts` exports `useDrill(ref: RefObject<HTMLElement | null>): boolean`. It measures the page body with a `ResizeObserver`, takes the first measurement in `useLayoutEffect` (before paint, so no flash of the wrong layout), and returns `width < DRILL_BELOW_REM * rem`, where `DRILL_BELOW_REM = 46` is exported from the same file and `rem` is read from `getComputedStyle(document.documentElement).fontSize` (so 200% text drills sooner). The page renders the tree column (`w-56`, 14rem) beside the pane only when `!drill`, and the pane alone otherwise. **No CSS container query decides this switch.** The body stays an `@container` only for pure styling (the listing's 40rem columns, the Refresh label). jsdom has no `ResizeObserver`: add a test helper `stubPageWidth(px)` in `apps/web/src/test/` that installs a fake observer reporting that width (default 1440 in `agent-files.test.tsx`'s `beforeEach`). The 48px `PageHeader` with `title` "Files", `documentTitle` per Global Constraints, `actions` = Refresh (ghost, `RefreshCw` icon + "Refresh", icon-only under `@min-[40rem]`, spinner + "Refreshing…" while `useIsFetching({ queryKey: filesKey(ref) }) > 0` after a Refresh press). `BackToAgent` sits at the top of the body as on Usage. Refresh = `qc.invalidateQueries({ queryKey: filesKey(ref) })`. The pane dispatches on `openFileQuery(ref, path)` (Task 15 fills the kinds; here: folder → `FolderListing` placeholder list of names).
 
 Loading: static `Skeleton` plates (`apps/web/src/components/ui/skeleton.tsx`, no shimmer) at real heights: eight 32px tree rows, then a 40px strip and a plate in the pane; the editor mounts only once the content is known.
 
@@ -332,6 +140,7 @@ States (`page-states.tsx`): unknown agent → the route's `notFoundComponent` = 
   - `test("a path that doesn't exist offers its nearest folder")`: `/files/notes/gone.md` → "Nothing at this path", link "Open notes".
   - `test("an unknown agent is not found")` (like Usage's test).
   - `test("Files opens for a terminated agent and Back goes to its chat")`: agent summary with `terminatedAt` set; link `← @lead` has href `/agents/<ref>/chat`.
+  - `test("a page narrower than 46rem shows no tree, a wider one shows it")`: `stubPageWidth(700)` → no `tree` role; `stubPageWidth(1440)` → the `tree` is there.
   - `test("Refresh refetches the open folder")`: count `GET …/list?path=` calls before and after clicking Refresh.
 - [ ] **Steps 2-5:** `pnpm vitest run apps/web/src/test/agent-files.test.tsx` → FAIL; implement; → PASS; commit `feat(web): the Files page, its route and states`.
 
@@ -344,7 +153,7 @@ States (`page-states.tsx`): unknown agent → the route's `notFoundComponent` = 
 export function PathStrip(p: { agentRef: string; path: string; linkTarget?: string }): JSX.Element;
 // nav aria-label="Path": "Files" root link, each ancestor a Link to /agents/$ref/files/$ (toSplat), the current segment plain text (aria-current="page");
 // when more than 3 segments overflow, the middle ones go in a "…" DropdownMenu (button aria-label "More folders") listing them;
-// an "Up" ghost button (ArrowLeft + parent's name, or "Files") shown only under @min-[46rem] (class hidden at and above it);
+// an "Up" ghost button (ArrowLeft + parent's name, or "Files") rendered only when the page's `drill` (Task 13's useDrill, passed as a prop) is true;
 // linkTarget → its own line: <p>→ <code>{target}</code></p>, mono, break-all.
 export function FolderListing(p: { agentRef: string; listing: FolderListing; now: Date }): JSX.Element;
 // <ul aria-label="<folder name or Files> contents">; each row a Link with accessible name "<name>, folder|file|link to <target>|link, target missing";
@@ -422,9 +231,9 @@ export function FileTree(p: { agentRef: string; openPath: string }): JSX.Element
 
 **Files:** Modify `path-strip.tsx`, `files-page.tsx`, `folder-listing.tsx`, `agent-files.test.tsx`.
 
-Behaviour (§7.3): opening an item from the listing moves focus to the pane heading (the file strip's name, `h2` with `tabIndex={-1}`) **only in the drill layout** (detect with `useMediaQuery`-style container check: `matchMedia` can't see containers, so measure the page body with a `ResizeObserver` → `drill = width < 46 * rem`; put this in `apps/web/src/features/files/use-drill.ts`, returning a boolean); Up and browser Back return focus to the row it came from (store the opened row's path in router state `{ fromRow }` on navigate; on arrival, if `fromRow` is in the listing, focus that row) and restore the listing's scroll (TanStack Router's `scrollRestoration` is already on for the app: check `apps/web/src/router.tsx`; if not, keep a `Map<path, scrollTop>` in a ref).
+Behaviour (§7.3): opening an item from the listing moves focus to the pane heading (the file strip's name, `h2` with `tabIndex={-1}`) **only in the drill layout** (the `drill` boolean from Task 13's `useDrill`, the only decider of the layout); Up and browser Back return focus to the row it came from (store the opened row's path in router state `{ fromRow }` on navigate; on arrival, if `fromRow` is in the listing, focus that row) and restore the listing's scroll (TanStack Router's `scrollRestoration` is already on for the app: check `apps/web/src/router.tsx`; if not, keep a `Map<path, scrollTop>` in a ref).
 
-- [ ] **Step 1: failing tests** (stub `ResizeObserver` to report 375px wide): `test("in the drill layout, opening a file focuses its name")`; `test("Up returns focus to the row it came from")`.
+- [ ] **Step 1: failing tests** (`stubPageWidth(375)`): `test("in the drill layout, opening a file focuses its name")`; `test("Up returns focus to the row it came from")`.
 - [ ] **Steps 2-5:** run → FAIL; implement; → PASS; commit `feat(web): Files drill layout focus`.
 
 ### Task 18: Editing text
@@ -497,7 +306,7 @@ Changes:
 
 ### Task 22: Whole-branch review
 
-- [ ] **Step 1:** use superpowers:requesting-code-review: a fresh reviewer over `git diff spec/files-file-browser...HEAD` with the spec, this plan's Global Constraints and Review Focus. Ask specifically: does anything outside `apps/server/src/files/` follow links or change no-follow behaviour; can any route be reached without a session; is any typed text lost on Reload, conflict, delete, workspace deletion or navigation; does a FIFO or a huge file ever get read whole; are ancestor folders fetched in parallel; is CodeMirror or language-data in the main chunk.
+- [ ] **Step 1:** use superpowers:requesting-code-review: a fresh reviewer over `git diff files/1-server...HEAD` with the spec, this plan's Global Constraints and Review Focus. Ask specifically: is any typed text lost on Reload, conflict, delete, workspace deletion or navigation; does a FIFO or a huge file ever get read whole; are ancestor folders fetched in parallel; is CodeMirror or language-data in the main chunk.
 - [ ] **Step 2:** fix each finding in its own commit; re-run the touched test files.
 
 ### Task 23: Verification
@@ -523,11 +332,13 @@ DATABASE_URL=postgres://postgres:password@localhost:5444/files_demo FACTORY_HOME
 
 ### Task 25: PR body
 
-- [ ] **Step 1:** write `/home/ubuntu/projects/open-factory/.worktrees/files-pr-body.md` (never committed) following `.github/pull_request_template.md`, every section filled, template comments removed:
-  - Title line: `feat: workspace file browser (browse and edit an agent's files)`.
-  - What / Why (link the spec and this plan; "Stacked on status/2-ui (#232); ships in the same deploy").
+- [ ] **Step 1:** write `/home/ubuntu/projects/open-factory/.worktrees/files-2-pr-body.md` (never committed) following `.github/pull_request_template.md`, every section filled, template comments removed:
+  - Title line: `feat(web): workspace file browser page (browse and edit an agent's files)`.
+  - What / Why (link the spec and this plan; "Part 2 of 2, stacked on files/1-server (part 1's PR: the routes and the link-following boundary); ships in the same deploy as status/2-ui (#232)").
   - Approach: one bullet per decision, "<decision>, rather than <alternative>, because <reason>": following links only in the new module; walked-path URLs; raw-body save; sniff reuse; the container breakpoint; Reload with Undo; language-data.
-  - Changes grouped: server (files module, routes, served-file helper), shared, web (page, tree, editor changes, conflict block, menu/palette/sidebar), DESIGN.md.
+  - Under Changes, a line **Also changes the profile and kit editors**: special-character tokens in the shared editor, and the conflict block's focus-on-container and Reload with Undo, so they're reviewed on purpose.
+  - The measured main-bundle growth from Task 11 (language-data; at most 5 kB gzip).
+  - Changes grouped: web (page, tree, editor changes, conflict block, menu/palette/sidebar), DESIGN.md.
   - Done-whens from T-7 as checked boxes, each naming its test.
   - Verification totals (Task 23) and the screenshot paths (Task 24).
   - For Or: Q7 (language-data, 3/5) and Q9 (Recreate file, 3/5) from #233.
@@ -536,7 +347,7 @@ DATABASE_URL=postgres://postgres:password@localhost:5444/files_demo FACTORY_HOME
 
 ---
 
-## Spec coverage
+## Spec coverage (part 2; server rows are part 1's)
 
 | Spec | Task(s) |
 |---|---|

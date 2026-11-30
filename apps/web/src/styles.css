@@ -330,15 +330,28 @@
   }
 }
 
-/* The 30° pitch, used in exactly three places (DESIGN.md "The pitch"): the logo, the active-nav
-   tooth, and the loading mark. One roof bay: a vertical wall on the right, a 30° roof rising to it
-   (rise = run × tan 30° ≈ 0.577). Four points, so it stays crisp at 6px. */
+/* The working tooth, the only meaning of the tooth: the 30° pitch (DESIGN.md "The pitch"). One roof
+   bay: a vertical wall on the right, a 30° roof rising to it (rise = run × tan 30° ≈ 0.577). Four
+   points, so it stays crisp at 6px. It breathes (opacity 1 → 0.55 → 1, 2s) while the agent works,
+   and only under no-preference: reduced motion holds it still. */
+@keyframes of-tooth-breathe {
+  50% {
+    opacity: 0.55;
+  }
+}
+
 .of-tooth {
   width: 6px;
   height: 12px;
   background: var(--signal);
   /* 3.46px of 12px: the same slope at any size. */
   clip-path: polygon(0 28.83%, 100% 0, 100% 100%, 0 100%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .of-tooth {
+    animation: of-tooth-breathe 2s var(--ease-in-out) infinite;
+  }
 }
 
 /* Live arrival (U3 §5.2, §8.3): a row that arrived by a live frame and replaces nothing on screen,
@@ -775,7 +788,7 @@
     transition-duration: 0s !important;
   }
   [data-instant]:not(:root),
-  :root[data-instant] * {
+  :root[data-instant] *:not(.of-tooth) {
     /* biome-ignore lint/complexity/noImportantStyles: must beat every component animation. */
     animation: none !important;
   }

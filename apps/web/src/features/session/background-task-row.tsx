@@ -48,10 +48,13 @@ export function BackgroundTaskRow({
   task,
   agentRef,
   ended,
+  live,
 }: {
   task: BackgroundTask;
   agentRef: string;
   ended?: { outcome: TaskEnded["outcome"]; at: string };
+  /** Appended while the popover is open: fades in once (styles.css, `[data-bg-row][data-live]`). */
+  live?: boolean;
 }) {
   const Icon = ICON[task.kind];
   const { state, copy } = useCopy();
@@ -62,6 +65,8 @@ export function BackgroundTaskRow({
   return (
     <div
       data-task-row=""
+      data-bg-row=""
+      data-live={live ? "" : undefined}
       data-ended={ended?.outcome}
       className={`group flex min-h-8 min-w-0 items-start gap-2 px-1 py-1.5 pointer-coarse:min-h-10 ${ended ? "text-muted-foreground" : ""}`}
     >

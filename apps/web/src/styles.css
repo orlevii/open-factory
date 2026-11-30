@@ -359,7 +359,8 @@
    so a re-render never replays it; reduced motion keeps the fade (opacity only). */
 [data-row-wrap][data-live],
 [data-status-line][data-live],
-[data-activity-line][data-live] {
+[data-activity-line][data-live],
+[data-bg-row][data-live] {
   transition: opacity 150ms var(--ease-out);
   @starting-style {
     opacity: 0;

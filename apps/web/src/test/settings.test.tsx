@@ -367,29 +367,6 @@ test("a credential taken while the dialog was open shows a crimson row line link
   expect(getSheetState().parent).toBeUndefined();
 });
 
-test("deleting the default credential shows the refusal on its row", async () => {
-  const message = "It's the default credential. Change or clear the default first.";
-  world({
-    credentials: [cred({ name: "work" })],
-    extra: {
-      "DELETE /api/credentials/work": () =>
-        json({ error: { code: "credential_default", message } }, 409),
-    },
-  });
-  renderApp("/settings/credentials", alice);
-  const region = await section("Credentials");
-  await waitFor(() => expect(row(region, "work")).toBeDefined());
-  await userEvent.click(
-    within(row(region, "work")).getByRole("button", { name: "Actions for work" }),
-  );
-  await userEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
-  await userEvent.click(
-    within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete work" }),
-  );
-  expect(await within(row(region, "work")).findByText(message)).toBeInTheDocument();
-  await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
-});
-
 test.each([["credentials", "Credentials", "work"]] as const)(
   "after principal_updated, the %s section shows the agent's new handle",
   async (page, title, name) => {
@@ -869,7 +846,7 @@ test.each([
   ["/settings/secrets", ["GET /api/secrets"]],
   ["/settings/projects", ["GET /api/projects"]],
   ["/settings/users", ["GET /api/users", "GET /api/invites"]],
-  ["/settings/factory", ["GET /api/settings/factory", "GET /api/credentials"]], // the default-credential field lists credentials
+  ["/settings/factory", ["GET /api/settings/factory"]],
 ])("%s loads only its own queries", async (path, expected) => {
   const { api } = world({
     extra: {

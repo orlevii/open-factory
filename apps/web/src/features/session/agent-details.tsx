@@ -481,8 +481,8 @@ function Usage({ agent }: { agent: AgentSummary }) {
 }
 
 /**
- * A model or effort, as stored (an alias or an id), or "Claude Code default" when the agent sets none. "· after this turn" while a restart that applies
- * it is pending: the running process still has the old one.
+ * A model or effort, as stored (an alias or an id), or "Claude Code default" when the agent sets none.
+ * "· after this turn" while a restart that applies it is pending: the running process still has the old one.
  */
 function ConfigValue({ resolved, pending }: { resolved: AgentSummary["model"]; pending: boolean }) {
   return (

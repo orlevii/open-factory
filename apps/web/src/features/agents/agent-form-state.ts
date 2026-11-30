@@ -110,8 +110,8 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 
 /**
  * The muted line under More options: the defaults it hides, and never a grant (DR2). Derived, never stored.
- * `credentials` are the names that exist: none reads "No credential yet", exactly one stands in when there is no
- * stands in, and several with none picked read "Pick a credential" (plain, never an error).
+ * `credentials` are the names that exist: none reads "No credential yet", exactly one stands in, and several
+ * with none picked read "Pick a credential" (plain, never an error).
  */
 export function moreSummary(d: CreateDraft, ctx: { credentials: readonly string[] }): string {
   const runtime = d.runtime === "local" ? "Local" : "Docker";

@@ -248,10 +248,15 @@ test("a human's credential change restarts the agent when idle with the change l
 });
 
 test("a manage_org agent's credential change (an agent actor through the config service) is accepted and restarts the agent when idle", async () => {
+  await h.addCredential("away");
   await h.svc.create({ profile: "tpl", handle: "dot", reportsTo: "or", credential: "work" }, human);
   const { id, ref } = await rowOf("dot");
-  const boss = await rowOf("adaline");
-  const actor: Actor = { kind: "agent", id: boss.id, ref: boss.ref, handle: "adaline" };
+  await h.svc.create(
+    { profile: "tpl", handle: "boss", reportsTo: "or", credential: "work" },
+    human,
+  );
+  const boss = await rowOf("boss");
+  const actor: Actor = { kind: "agent", id: boss.id, ref: boss.ref, handle: "boss" };
   const row = await new EventStore(h.db).createMessage({
     from: { userId: "u-or" },
     toAgentId: id,
@@ -272,7 +277,7 @@ test("a manage_org agent's credential change (an agent actor through the config 
     {
       files: {
         "agent.yaml": {
-          content: yaml.replace("credential: work", "credential: home"),
+          content: yaml.replace("credential: work", "credential: away"),
           baseHash: (await h.configs.read(ref))["agent.yaml"].hash,
         },
       },
@@ -285,6 +290,6 @@ test("a manage_org agent's credential change (an agent actor through the config 
   expect(rt.live().restartPending).toBe(false);
   expect(proc.stopped).toBe(true);
   expect(readFileSync(path.join(h.configDir(ref), "agent.yaml"), "utf8")).toMatch(
-    /credential: home/,
+    /credential: away/,
   );
 });

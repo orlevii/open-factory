@@ -788,6 +788,8 @@ All of T-8 lands with profiles and kits, which already reset the factory. The de
 7. **Deviation: Device login through the app-server call, not Paperclip's PTY scraping.** **Or decided 2026-11-30: the direct call is better.** The rest of Paperclip's credential model is kept.
 8. **Deviation: the cheapest model.** gpt-5-nano is cheapest on OpenAI's page but not in Codex's catalog (fallback metadata warning). The runs use `gpt-6-luna`, the cheapest catalog model (F19). **Or decided 2026-11-30: keep gpt-6-luna.**
 9. **A harness with no credential in Create (designer B1).** **Or decided 2026-11-30: the designer's version.** Create shows every installed harness, selecting one with no credential opens the inline Add credential step, and Create is disabled until it exists (§17.1). This overrides decision 1's "isn't offered". The proxy had kept decision 1 (4/5).
+10. **May a manage_org agent switch an agent's credential?** (plan review, proxy 3/5) The PR 1 plan lets only humans change an existing agent's credential; agents, manage_org included, can't (they can still pick one at create). The proxy would let **manage_org** agents switch it to another credential of the same harness, applied with the same restart. Its reasons: Or's "bulk changes go through a manage_org agent" (decision 8), and the #238 reasoning that a manage_org agent can already create any agent it sees fit. Ordinary agents stay refused either way. If Or agrees, it's one validator rule in PR 1.
+11. **Codex needs a host binary although it runs only in Docker** (plan review, proxy 3/5). PR 4's availability probe, the model list (`model/list`) and PR 6's device login run `codex` on the host. The lighter option: availability from the image label alone, and the model list and device login run in a short-lived container from the base image (the login's throwaway home bind-mounted, then read back on the host with the same hardened reader). The proxy prefers that unless it makes the login meaningfully harder. Otherwise README and the "not installed" copy say plainly that Codex needs `codex` on the host too. PR 4 decides it explicitly.
 
 ## 22. Decision log (owner-proxy, 2026-11-30; certainty 1–5)
 
@@ -811,6 +813,17 @@ All of T-8 lands with profiles and kits, which already reset the factory. The de
 | D1 | A harness with no credential in Create (designer B1) | show it selectable with inline Add credential; hide it | proxy: hide it (4). **Or decided 2026-11-30: show it; selecting opens inline Add credential; Create disabled until it exists** | 5 |
 | D2 | "Claude" vs "Claude Code" in refusals | brief's "Claude profile"; "Claude Code" | "Claude Code" everywhere; human and agent strings rendered from one check's reason | 4 |
 | — | Invisible forbidden denials | stable signal; capability off; parse text | stable signal if one exists, else `permissionDenials: false`; never parse text. **Or decided 2026-11-30** | 5 |
+
+| P1 | Plan review: PR 3 maps Claude Code's Monitor, BashOutput, KillShell, Task → `other`, NotebookEdit → `edit` without hunks (parity) | — | agree | 4 |
+| P2 | PR 3: "(Claude Code only)" on dollar totals with a null-cost turn, text in one constant | — | agree | 4 |
+| P3 | PR 4: empty `$HOME/.agents/skills` each start | — | agree | 4 |
+| P4 | PR 4: no Codex delivery link without a stable per-call id; never by text or timing | — | agree; record the finding in the PR body | 4 |
+| P5 | PR 5: may_spawn may allow a profile the spawn check would refuse, with the note on the option | — | agree | 4 |
+| P6 | PR 5 consent-note wording | — | the designer's (2026-11-30) | 3 |
+| P7 | PR 6: Inbox "Codex credential <name> needs you to sign in again."; restart-once resets after a successful turn | — | agree | 3 / 4 |
+| P8 | PR 1: agent actors can't change an existing agent's credential | refuse all agents; allow manage_org | proxy: allow manage_org (for Or §21.10) | 3 |
+| P9 | PR 4: host `codex` binary vs a short-lived container for model list and login | host binary; container | proxy: container unless it makes login harder (for Or §21.11) | 3 |
+| P10 | PR 4: generated protocol files marked `linguist-generated`; the mapper parses read fields with zod | — | agree (proxy's conditions) | 4 |
 
 Tech-lead calls (no proxy question): the `codex.toml` shape (§9.1); API-key verification via `/v1/models` (§8.2); `CODEX_HOME` inside the workspace (§13.2); skills in `.agents/skills` (§13.2); `input_accepted` as the neutral delivery signal (§12.1); `plan` as an op plus `plan_updated` (§10.3); the parity goldens (§18.2); the model list from `model/list` (§13.6). From the builder check:
 - env parity for Codex: `shell_environment_policy` inherits all, and MCP variables pass by name via `env_vars`, never as values on disk (§13.2, §13.4). The keys are verified in 0.172.0's config schema; the default KEY/SECRET/TOKEN exclusion is from the docs, and PR 4 tests it.

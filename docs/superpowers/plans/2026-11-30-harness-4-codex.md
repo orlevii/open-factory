@@ -102,7 +102,7 @@ If a name differs in the merged PR 2/3 code, use the merged name. The behaviour 
 
 **Files:**
 - Create: `images/base/codex-version` (`0.172.0`), `packages/harness/scripts/codex-protocol.mjs`, `packages/harness/src/codex/protocol/**` (output of `codex app-server generate-ts`, committed)
-- Modify: `packages/harness/package.json` (script `codex:protocol`), `.github/workflows/ci.yml` (drift check job)
+- Modify: `packages/harness/package.json` (script `codex:protocol`), `.github/workflows/ci.yml` (drift check job), `.gitattributes` (`packages/harness/src/codex/protocol/** linguist-generated=true`, so the review diff collapses: proxy review)
 
 **Interfaces:**
 - Produces: types imported as `import type { ServerNotification, ClientRequest, ThreadItem, … } from "./protocol/index.ts"`, and `v2` types from `./protocol/v2/index.ts`.
@@ -143,7 +143,7 @@ Fixture format: keep the spike's `{dir, t, line}` records. The fake replays only
 ### Task 3: The Codex mapper (pure)
 
 **Files:**
-- Create: `packages/harness/src/codex/mapper.ts`, `hunks.ts`, `unwrap.ts`, `mapper.test.ts`, `hunks.test.ts`, `unwrap.test.ts`
+- Create: `packages/harness/src/codex/mapper.ts`, `wire.ts` (zod schemas for the fields the mapper reads), `hunks.ts`, `unwrap.ts`, `mapper.test.ts`, `hunks.test.ts`, `unwrap.test.ts`
 
 **Interfaces:**
 - Consumes: `HarnessEvent`, `LiveEvent` (PR 3); `CODEX_IGNORED` (Task 5: **do Task 5 before this task**; the order is 1, 2, 5, 3, 4, then 6 onward).
@@ -170,6 +170,7 @@ Fixture format: keep the spike's `{dir, t, line}` records. The fake replays only
   - `error {willRetry:true}` → `retrying {attempt}`, counting up per turn and resetting at turn start. `willRetry:false` with `apiKeySpendLimitExceeded` → `error {code:"apiKeySpendLimitExceeded", fix:"credentials"}`.
   - `thread/goal/updated` → `notice {harness:"codex", nativeType:"thread/goal/updated", text:"Codex sent an event this view doesn't show · thread/goal/updated"}`. Every type in `CODEX_IGNORED` maps to nothing. `test.each` over the ignore list.
   - `configWarning`/`warning` → `notice` with the warning's message.
+  - **Shapes are parsed at the boundary** (proxy review; the generated TS types don't validate at runtime): every notification and item field the mapper reads goes through a small zod schema in `codex/wire.ts`. A known method or item type whose fields don't match → a `notice` ("Codex sent an event this view doesn't show · <type>" plus the parse issue) and no crash, and never a half-filled row. Test: a `fileChange` item missing `changes`, and a `commandExecution` with a numeric `command`, each yield one notice and nothing else.
   - `contextCompaction` item + `thread/compacted` → one `compacted {trigger:"auto"}` (`"manual"` when the driver flagged a pending compact).
   - `model/rerouted` → `model_fallback`. `account/rateLimits/updated` → `rate_limit_status {utilization: max(primary,secondary).usedPercent/100, resetsAt}`.
   - live: `item/agentMessage/delta` → `text_delta {itemKey:<item id>}`. A tool `item/started` → `tool_start {callId, op}` with `target` set from the path or command.

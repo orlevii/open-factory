@@ -16,7 +16,7 @@ Product source: the T-8 brief, with Or's decisions 1–11 of 2026-11-30 (quoted 
 
 ## 2. Acceptance criteria (the whole initiative)
 
-1. A human creates a Codex agent from Create. The harness is the first field, the API-key credential is preselected (it's the only Codex one), and the agent answers a message. It runs a shell command, edits a file, calls the factory MCP `send_message`, resumes its thread after a restart, and is interrupted mid-turn. The Session view renders each of those as rows: text, a shell row, a diff, an MCP row, the interrupt marker.
+1. A human creates a Codex agent from Create. The harness is the first field, the API-key credential is preselected (it's the only Codex one; with none, Create opens the inline Add credential step first), and the agent answers a message. It runs a shell command, edits a file, calls the factory MCP `send_message`, resumes its thread after a restart, and is interrupted mid-turn. The Session view renders each of those as rows: text, a shell row, a diff, an MCP row, the interrupt marker.
 2. A Claude agent spawns a Codex profile, and a Codex agent spawns a Claude profile, under the baseline rule (§9.4). A spawner with restrictions the other harness can't express is refused with the brief's wording, e.g. "@dev has deny rules Codex can't express. Spawn a Claude Code profile, or ask a human."
 3. Spawning a profile on another harness that names no credential is refused: "Profile designer-codex has no credential for Codex. Set one on the profile."
 4. Settings has no "Defaults for agents" group. An agent with no `model`/`effort` runs on the harness's default, and Configure says so ("Codex default"). Creating an agent requires a credential, preselected when the harness has exactly one.
@@ -141,7 +141,7 @@ interface HarnessAdapter {
 
 - `HarnessProcess` keeps its shape: `send`, `control`, `commands`, `raw`, `stop`, `forceKill`, `events`, `live` and `lineOf`. `claudeCodeVersion` becomes `harnessVersion`, and `control` takes only what the harness supports (`compact` and `interrupt` are checked against capabilities before the runtime calls them).
 - `LiveEvent` moves from `harness/claude/live.ts` to `packages/harness/src/live.ts` and becomes neutral (§10.4).
-- **Availability.** A harness is offered (in Create, the profile editor and Add credential) only when its binary answers `--version` on the host at boot **and** the configured image carries it (the image label). A missing binary shows once in Settings → Credentials: "Codex isn't installed on this server." The create-time rule "a harness with no credential isn't offered" (decision 1) applies on top.
+- **Availability.** A harness is offered (in Create, the profile editor and Add credential) only when its binary answers `--version` on the host at boot **and** the configured image carries it (the image label). A missing binary shows once in Settings → Credentials: "Codex isn't installed on this server." A harness with no credential is still shown in Create; selecting it opens the inline Add credential step (Or decided 2026-11-30, §17.1).
 
 ### 6.3 What the runtime does with capabilities
 
@@ -164,9 +164,9 @@ The web reads the same flags from `AgentSummary.capabilities`.
   - Every "Settings → Factory" pointer in messages and tool descriptions (`config-resolver.ts:109`, `agent-service.ts:109`, `org-tools.ts:38`).
 - **Model and effort:** unset means the harness's own default. The factory passes no `--model`/`--effort` (Claude) and no `model`/`effort` (Codex). Configure shows the placeholder "Claude Code default", or "Codex default (gpt-6.2-sol)" when `model/list` reports a default (§13.6).
 - **Credential:** required in a persistent agent's `agent.yaml`, and fixed there, concrete, never resolved from a default.
-  - At create, the picker lists the harness's credentials and preselects when there's exactly one. With none, the harness isn't offered.
+  - At create, the picker lists the harness's credentials and preselects when there's exactly one. With none, the inline Add credential step opens and Create is disabled until it exists (§17.1).
   - API and org-tool creates without `credential` take the harness's only credential, else they're refused: "Pick a credential: Codex has 2 (team-key, ci-key)."
-  - **A human may switch it on Configure** to another credential of the same harness (proxy's reading of decision 8, for Or §21.4). Agents never can.
+  - **A human may switch it on Configure** to another credential of the same harness (Or decided 2026-11-30, §21.4). Like any other restart-requiring config change, it applies when the agent restarts: the one restart rule (restart when idle, never mid-turn, resume the same session) and the footer "Restarts @dev when idle.". Same-harness children that follow it pick it up at their next start. Agents never can change it.
   - Rotating a credential's value in place (same name) restarts every agent using it when idle, as today.
 - **Runtime:** required in `agent.yaml`. Create offers Docker unless chosen otherwise, and an API/org-tool create without `runtime` writes `docker`. Codex offers Docker only.
 - **Image:** unset means the server's `FACTORY_DEFAULT_IMAGE` (deployment config, not a setting).
@@ -568,9 +568,9 @@ New agent
 ```
 
 - **Harness comes first** because it scopes every field below it (amendment 1).
-- **Credential-less harnesses are not offered** (decision 1; proxy 4/5). The designer proposed showing them, for Or as §21.9. Settings → Credentials → Add lists every harness the factory supports, so that's where a second harness is discovered.
-- **One harness available:** the read-only line "Harness · Claude Code".
-- **Zero harnesses available** (no credential anywhere): following DESIGN's inline-prerequisite rule, the sheet shows the muted line "Add a credential to create an agent." and opens the inline "Add credential" disclosure (behind the 1px left rule): pick the harness, then the kind, as in §17.3. When it's added, the form appears with that harness.
+- **Every installed harness is shown, with or without a credential** (Or decided 2026-11-30, §21.9; this overrides decision 1's "a harness with no credential isn't offered"). Selecting a harness with no credential opens the inline "Add credential" step under the Credential field (DESIGN's inline-prerequisite disclosure, behind the 1px left rule), already scoped to that harness: pick the kind, then the §17.3 / §17.4 flow. **Create stays disabled until the harness has a credential.** Once it's added, it's preselected and the form continues. "Installed" still means the binary and image check of §6.2: an uninstalled harness isn't shown.
+- **One harness installed:** the read-only line "Harness · Claude Code" (no one-option control).
+- **Zero credentials anywhere** is the same case: the harness is selected (or the only one), and the inline Add credential is open.
 - **Changing the harness** clears From profile, Credential, Model and Effort with no confirm (nothing is saved). A polite live region announces "Credential, model and effort were reset."
 - **Credential options:** a second line gives the kind ("API key", "ChatGPT account") and any state ("Rejected", "Rate limited"). A rejected credential isn't pickable.
 - **Model placeholder:** "Codex default (gpt-6.2-sol)". If `model/list` is slow or fails, it reads "Codex default", with no spinner and no layout shift.
@@ -782,17 +782,17 @@ All of T-8 lands with profiles and kits, which already reset the factory. The de
 
 1. **Codex's baseline under an auto-mode Claude lead (Q1, 3/5).** Cross-harness spawn is allowed when both are at baseline, so an ordinary auto lead can start a Codex child with no classifier, bounded by its container and forbidden rules, roughly Claude's bypass in Docker (§9.4). The alternative: treat Docker Codex as bypass-equivalent, so only bypass Claude leads may spawn it.
 2. **Codex is Docker-only for now (Q2, 3/5).** Decision 4 says "order the sandbox modes", but Codex's sandbox can't run in our containers or on a stock Ubuntu host (F2). The seam takes the mode, so local Codex later only adds the ordering.
-3. **A visible "Retrying" line for both harnesses (Q6, 3/5).** Claude's `api_retry` is dropped today, so Claude sessions gain a quiet line. The alternative: ignore retries on both and show only the final error, which keeps Claude identical.
-4. **A human may change an agent's credential after create (Q9, 3/5),** to another credential of the same harness. The alternative: immutable, which removes live-follow for credentials entirely.
-5. **No harness mark in the sidebar (Q10, 3/5).**
+3. **A visible "Retrying" line for both harnesses.** **Or decided 2026-11-30: yes.** Claude Code sessions gain a quiet line; the parity goldens allow exactly that difference (§18.2).
+4. **A human may change an agent's credential after create,** to another credential of the same harness. **Or decided 2026-11-30: yes, applied with a restart** like other restart-requiring config (§7).
+5. **No harness mark in the sidebar.** **Or decided 2026-11-30: ok.**
 6. **Codex doesn't report forbidden-rule denials (spike F11; touches decision 6's "never dropped").** The rule is enforced, but no app-server item or notification reports it: only the model sees the rejection. PR 4 tries, in order:
    - (a) a stable, documented signal: opting into `rawResponseItem/completed`, or an item status. If found, it's mapped once to `permission_denied`.
    - (b) If none exists, the adapter declares `permissionDenials: false`. Managers aren't notified of Codex denials as they are for Claude (ADR 0011). The agent sees the failure, and its instructions say to ask its manager. This is an accepted limitation, recorded in ADR 0011's note. Free-text parsing is not used.
 
    Proxy default: (a) if stable, else (b) (3/5).
-7. **Deviation: Device login through the app-server call, not Paperclip's PTY scraping** (Q3, 4/5). The rest of Paperclip's credential model is kept.
-8. **Deviation: the cheapest model.** gpt-5-nano is cheapest on OpenAI's page but not in Codex's catalog (fallback metadata warning). The runs use `gpt-6-luna`, the cheapest catalog model (F19).
-9. **A harness with no credential stays hidden in Create (designer B1).** The designer proposed showing every harness, with a credential-less one selectable, its Credential field opening the inline Add credential, and Create disabled until a credential exists. The aim is that a user with only a Claude Code credential learns Codex exists. The proxy kept decision 1 as written (4/5): Create shows only what you can create, and Settings → Credentials → Add lists every supported harness. The zero-harness state opens the inline Add credential (§17.1). If Or prefers the designer's version, only §17.1 changes.
+7. **Deviation: Device login through the app-server call, not Paperclip's PTY scraping.** **Or decided 2026-11-30: the direct call is better.** The rest of Paperclip's credential model is kept.
+8. **Deviation: the cheapest model.** gpt-5-nano is cheapest on OpenAI's page but not in Codex's catalog (fallback metadata warning). The runs use `gpt-6-luna`, the cheapest catalog model (F19). **Or decided 2026-11-30: keep gpt-6-luna.**
+9. **A harness with no credential in Create (designer B1).** **Or decided 2026-11-30: the designer's version.** Create shows every installed harness, selecting one with no credential opens the inline Add credential step, and Create is disabled until it exists (§17.1). This overrides decision 1's "isn't offered". The proxy had kept decision 1 (4/5).
 
 ## 22. Decision log (owner-proxy, 2026-11-30; certainty 1–5)
 
@@ -800,19 +800,19 @@ All of T-8 lands with profiles and kits, which already reset the factory. The de
 |---|---|---|---|---|
 | Q1 | Is Docker Codex within an auto Claude spawner? | (a) both baselines are standard, so cross-spawn is allowed; (b) Codex counts as bypass | (a). Conditions: verify forbidden rules in the spike (done: enforced, F11); state the trade-off | 3 |
 | Q2 | Local Codex? | (a) Docker-only now; (b) local with sandbox ordering | (a). Keep the seam; local Codex is a named non-goal | 3 |
-| Q3 | Subscription login mechanism | app-server device-code call; PTY scraping | the app-server call; the rest of Paperclip's model kept | 4 |
+| Q3 | Subscription login mechanism | app-server device-code call; PTY scraping | the app-server call; the rest of Paperclip's model kept. **Or decided 2026-11-30: direct call** | 5 |
 | Q4 | Codex cost | tokens only; a price table | tokens only; mixed rollups never show a complete-looking dollar total | 4 |
 | Q5 | Image and warm window after dropping defaults | drop both; keep both as server or operating settings | image = `FACTORY_DEFAULT_IMAGE`; the warm window stays with a per-agent override | 4 |
 | Q6 | Noise versus "never dropped" | show everything; explicit ignore list + notice | ignore list with reasons + notice for the rest; Claude's drops on the same list | 4 |
-| Q6b | Retries | a neutral `retrying` for both; ignore on both | `retrying` for both | 3 |
+| Q6b | Retries | a neutral `retrying` for both; ignore on both | `retrying` for both. **Or decided 2026-11-30** | 5 |
 | Q7 | Codex's own extras | defaults; turn off | plugins, apps, memories and goals off; built-in subagents and web search on | 4 |
 | Q8 | `request_user_input` | auto-answer; route to the manager | auto-answer with the send_message hint | 4 |
 | Q9 | Credential on profiles | — | optional; humans + manage_org; same harness; copied at spawn; one in-use rule | 4 |
-| Q9b | Can a human change an agent's credential? | changeable; immutable | changeable, same harness | 3 |
-| Q10 | Where the harness shows | + sidebar; not sidebar | header, Configure, Profiles, Create, pickers; not the sidebar | 3 |
+| Q9b | Can a human change an agent's credential? | changeable; immutable | changeable, same harness, applied with a restart. **Or decided 2026-11-30** | 5 |
+| Q10 | Where the harness shows | + sidebar; not sidebar | header, Configure, Profiles, Create, pickers; not the sidebar. **Or decided 2026-11-30** | 5 |
 | Q11 | Approach and PR split | A / B / C | A, six PRs, 2 and 3 separate; spike before the event model (done) | 4 |
 | — | Codex API key delivery | env; `auth.json` | `auth.json` written fresh every start, readable only by that agent (tech-lead refinement: kept in `state/`, bind-mounted, §8.1) | 4 |
-| D1 | A harness with no credential in Create (designer B1) | show it selectable with inline Add credential; hide it | hide it (decision 1); the zero-harness state opens the inline Add credential; listed for Or | 4 |
+| D1 | A harness with no credential in Create (designer B1) | show it selectable with inline Add credential; hide it | proxy: hide it (4). **Or decided 2026-11-30: show it; selecting opens inline Add credential; Create disabled until it exists** | 5 |
 | D2 | "Claude" vs "Claude Code" in refusals | brief's "Claude profile"; "Claude Code" | "Claude Code" everywhere; human and agent strings rendered from one check's reason | 4 |
 | — | Invisible forbidden denials | stable signal; capability off; parse text | stable signal if one exists, else `permissionDenials: false`; never parse text | 3 |
 

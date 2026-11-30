@@ -35,3 +35,10 @@ test("a name with no letters falls back to a person glyph with no text", () => {
   expect(el).toHaveTextContent("");
   expect(el?.querySelector("svg")).not.toBeNull();
 });
+
+test("the circle is sized in rem so it grows with the text inside it (200% text never clips the initials)", () => {
+  const { container } = render(<HumanAvatar name="Dana W" />);
+  const el = container.querySelector<HTMLElement>("[data-human-avatar]");
+  expect(el?.style.width).toBe("1.25rem");
+  expect(el?.style.height).toBe("1.25rem");
+});

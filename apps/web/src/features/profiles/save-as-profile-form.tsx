@@ -286,7 +286,7 @@ function SaveAsProfileForm({
               className="font-mono"
             />
           ) : (
-            <p className="flex flex-wrap items-center gap-x-2 text-[0.8125rem] leading-[1.125rem]">
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 pb-2 text-[0.8125rem] leading-[1.125rem]">
               <span className="min-w-0 font-mono [overflow-wrap:anywhere]">{name}</span>
               <span className="text-muted-foreground">{FOLDER_NAME_HELP}</span>
               <Button

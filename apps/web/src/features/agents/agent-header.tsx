@@ -117,7 +117,7 @@ export const AgentHeader = memo(function AgentHeader({
         </span>
       }
       heading={<AgentName agent={agent} />}
-      titleClassName="max-w-[45%] min-w-[8ch]"
+      titleClassName="max-w-[45%] min-w-[12ch]"
       headerRef={headerRef}
       documentTitle={`${statusLabel(agent.status, "short")} · ${agent.displayName} · ${VIEW_TITLE[view]}`}
       meta={

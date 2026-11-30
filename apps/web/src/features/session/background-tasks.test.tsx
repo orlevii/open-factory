@@ -183,11 +183,10 @@ test("one trigger: its name comes from content (the badge word, the line, ': sho
   expect(name.endsWith(": show details")).toBe(true);
   const since = button.querySelector("[data-since]");
   expect(since).toHaveAttribute("aria-hidden", "true");
-  expect(since).toHaveClass("@max-[48rem]:hidden");
-  // The line is real text toggled by the container query: full counts, then the mixed total.
-  expect(button.querySelector(".\\@max-\\[40rem\\]\\:hidden")?.textContent).toBe(
-    "Waiting on 2 shells",
-  );
+  expect(since).toHaveClass("@max-[20rem]:hidden");
+  // A single kind: the full counts only, never swapped for a total.
+  expect(button.querySelector(".truncate")?.textContent).toBe("Waiting on 2 shells");
+  expect(button.querySelector(".\\@max-\\[16rem\\]\\:inline")).toBeNull();
   // Below 640px the line is display:none and the sr-only counts stand in for it.
   expect(button.querySelector(".sr-only.sm\\:hidden")?.textContent).toBe(", 2 shells");
 });
@@ -200,8 +199,8 @@ test("the tasks line gives way in order: since, then the full counts for the tot
   ];
   renderInRouter(<Harness initial={waiting({ background: { tasks, crons: 0 } })} />);
   const button = await trigger();
-  const full = button.querySelector(".\\@max-\\[40rem\\]\\:hidden");
-  const short = button.querySelector(".hidden.\\@max-\\[40rem\\]\\:inline");
+  const full = button.querySelector(".\\@max-\\[16rem\\]\\:hidden");
+  const short = button.querySelector(".hidden.\\@max-\\[16rem\\]\\:inline");
   expect(full?.textContent).toBe("Waiting on 1 subagent, 1 shell, 1 monitor");
   expect(short?.textContent).toBe("Waiting on 3 tasks");
   expect(button).toHaveAttribute(

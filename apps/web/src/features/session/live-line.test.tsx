@@ -250,16 +250,36 @@ describe("LiveLine tasks fact", () => {
   });
   test("the line text: since first to go, then the total for the full counts; since is outside the name", () => {
     const { container } = render(<TasksLineText fact={fact} />);
-    expect(container.querySelector(".\\@max-\\[40rem\\]\\:hidden")).toHaveTextContent(
+    expect(container.firstElementChild).toHaveClass("@container", "min-w-0", "flex-1");
+    expect(container.querySelector(".\\@max-\\[16rem\\]\\:hidden")).toHaveTextContent(
       "Waiting on 2 shells, 1 monitor",
     );
-    expect(container.querySelector(".hidden.\\@max-\\[40rem\\]\\:inline")).toHaveTextContent(
+    expect(container.querySelector(".hidden.\\@max-\\[16rem\\]\\:inline")).toHaveTextContent(
       "Waiting on 3 tasks",
     );
     const since = container.querySelector("[data-since]");
     expect(since).toHaveTextContent("· since 14:02");
-    expect(since).toHaveClass("@max-[48rem]:hidden");
+    expect(since).toHaveClass("@max-[20rem]:hidden");
     expect(since).toHaveAttribute("aria-hidden", "true");
+  });
+  test("a single kind never collapses to a total: no short span, no 16rem class", () => {
+    const { container } = render(
+      <TasksLineText fact={{ ...fact, head: "Waiting on 2 shells", short: undefined }} />,
+    );
+    expect(container.querySelector(".\\@max-\\[16rem\\]\\:hidden")).toBeNull();
+    expect(container.querySelector(".\\@max-\\[16rem\\]\\:inline")).toBeNull();
+    expect(container).toHaveTextContent("Waiting on 2 shells · since 14:02");
+  });
+  test("liveFact leaves out the short head for a single kind", () => {
+    const f = liveFact(
+      agent({
+        status: "waiting",
+        background: { tasks: [bgTask("1", "shell", 14, 2), bgTask("2", "shell", 14, 3)], crons: 0 },
+      }),
+      ctx,
+    );
+    expect(f).toMatchObject({ kind: "tasks", head: "Waiting on 2 shells" });
+    expect(f).not.toHaveProperty("short");
   });
   test("liveFact builds the full and the short head", () => {
     const f = liveFact(

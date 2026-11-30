@@ -117,7 +117,14 @@ export function CommandText({ text, redacted = false }: { text: string; redacted
         className={`font-mono text-[0.8125rem] leading-5 [overflow-wrap:anywhere] [unicode-bidi:isolate] ${all ? "block" : "line-clamp-2"}`}
       >
         {withBreaks(visibleControls(text))}
-        {redacted && <span className="font-sans text-muted-foreground"> (query hidden)</span>}
+        {redacted && (
+          <>
+            {" "}
+            <span className="font-sans whitespace-nowrap text-muted-foreground">
+              (query hidden)
+            </span>
+          </>
+        )}
       </span>
       {overflows && !all ? (
         <button

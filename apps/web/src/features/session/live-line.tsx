@@ -24,7 +24,7 @@ export type LiveFact = {
   title?: string;
   /** `tasks` only: "Waiting on 2 shells, 1 monitor": the line with the full counts, no since. */
   head?: string;
-  /** `tasks` only: the same with the mixed-noun total ("Waiting on 3 tasks"), for a narrow header. */
+  /** `tasks` only, with two or more kinds: the same with the mixed-noun total ("Waiting on 3 tasks"), for a narrow line. */
   short?: string;
   /** `tasks` only: "since 14:02", the oldest task's start. */
   since?: string;
@@ -103,11 +103,12 @@ export function liveFact(agent: AgentSummary, ctx: { now: Date }): LiveFact | nu
     const when = formatInboxTime(new Date(oldest), ctx.now).replace(/^Yesterday /, "yesterday ");
     const since = `since ${when}`;
     const head = backgroundHead(agent.status, counts);
+    const mixed = new Set(tasks.map((t) => t.kind)).size > 1;
     return {
       kind: "tasks",
       text: `${head} · ${since}`,
       head,
-      short: backgroundHead(agent.status, backgroundNoun(tasks)),
+      ...(mixed ? { short: backgroundHead(agent.status, backgroundNoun(tasks)) } : {}),
       since,
     };
   }
@@ -118,16 +119,24 @@ export function liveFact(agent: AgentSummary, ctx: { now: Date }): LiveFact | nu
 }
 
 /** The tasks fact inside the combined trigger button (hidden below 640px, where the badge alone is the
- *  trigger). The header's container query hides "since" first, then swaps the full counts for the
- *  mixed-noun total, both before any ellipsis. Real text, so the button's name follows what shows; the
- *  since is aria-hidden, and the full counts stay in the button's `title`. */
+ *  trigger). The line's own wrapper is the query container (it grows to the room the line has), so the
+ *  line's width decides: "since" hides below 20rem, and with two or more kinds the full counts give way
+ *  to the mixed-noun total below 16rem, both before any ellipsis. A single kind never collapses to a
+ *  total (`fact.short` is absent, so that span isn't rendered). Real text, so the button's name follows
+ *  what shows; the since is aria-hidden, and the full counts stay in the button's `title`. */
 export function TasksLineText({ fact }: { fact: LiveFact }) {
   return (
-    <span className="hidden min-w-0 items-baseline text-[0.8125rem] text-muted-foreground group-hover/trigger:text-foreground sm:flex">
-      <span className="truncate @max-[40rem]:hidden">{fact.head}</span>
-      <span className="hidden truncate @max-[40rem]:inline">{fact.short}</span>
-      <span data-since aria-hidden="true" className="shrink-0 whitespace-pre @max-[48rem]:hidden">
-        {` · ${fact.since}`}
+    <span className="@container hidden min-w-0 flex-1 sm:block">
+      <span className="flex min-w-0 items-baseline text-[0.8125rem] text-muted-foreground group-hover/trigger:text-foreground">
+        <span className={fact.short === undefined ? "truncate" : "truncate @max-[16rem]:hidden"}>
+          {fact.head}
+        </span>
+        {fact.short !== undefined && (
+          <span className="hidden truncate @max-[16rem]:inline">{fact.short}</span>
+        )}
+        <span data-since aria-hidden="true" className="shrink-0 whitespace-pre @max-[20rem]:hidden">
+          {` · ${fact.since}`}
+        </span>
       </span>
     </span>
   );

@@ -353,5 +353,5 @@ test("a long URL gets break opportunities after / . ? - without changing its tex
   expect(box?.querySelectorAll("wbr")).toHaveLength(6);
   expect(box?.textContent).toBe(`${url} (query hidden)`);
   const hidden = screen.getByText("(query hidden)");
-  expect(hidden).toHaveClass("font-sans");
+  expect(hidden).toHaveClass("font-sans", "whitespace-nowrap");
 });

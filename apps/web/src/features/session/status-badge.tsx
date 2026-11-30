@@ -1,6 +1,7 @@
 import type { AgentStatus } from "@open-factory/shared";
 import type { ReactNode, Ref } from "react";
 import { StatusMark } from "../../components/agent-avatar";
+import { cn } from "../../lib/utils";
 import { formatResetTime } from "./format";
 
 const SHORT: Record<AgentStatus, string> = {
@@ -128,7 +129,10 @@ export function StatusBadgeTrigger({
       aria-expanded={open}
       title={title}
       onClick={onToggle}
-      className="group/trigger hit-40 relative -mx-1 inline-flex min-w-0 shrink-4 items-center gap-2 rounded-md px-1 outline-none hover:bg-muted aria-expanded:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+      className={cn(
+        "group/trigger hit-40 relative -mx-1 inline-flex min-w-0 shrink-4 items-center gap-2 rounded-md px-1 outline-none hover:bg-muted aria-expanded:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
+        line && "sm:grow sm:basis-0",
+      )}
     >
       {children}
       {counts !== "" && <span className={line ? "sr-only sm:hidden" : "sr-only"}>{counts}</span>}

@@ -1,0 +1,28 @@
+import type { FastifyReply } from "fastify";
+
+/** `filename="…"` gets the safe ASCII form; `filename*` carries the original (RFC 6266). */
+export function contentDisposition(
+  type: "inline" | "attachment",
+  asciiName: string,
+  originalName: string,
+): string {
+  // RFC 5987 attr-char: encodeURIComponent leaves ' ( ) * ! unescaped, and ' delimits the ext-value.
+  const ext = encodeURIComponent(originalName).replace(
+    /['()*!]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `${type}; filename="${asciiName}"; filename*=UTF-8''${ext}`;
+}
+
+/** The headers every served user file carries: its type, no sniffing, a sandboxing CSP, no caching. */
+export function servedFileHeaders(
+  reply: FastifyReply,
+  o: { mime: string; type: "inline" | "attachment"; asciiName: string; originalName: string },
+): FastifyReply {
+  return reply
+    .header("content-type", o.mime)
+    .header("x-content-type-options", "nosniff")
+    .header("content-security-policy", "default-src 'none'; sandbox")
+    .header("cache-control", "private, no-store")
+    .header("content-disposition", contentDisposition(o.type, o.asciiName, o.originalName));
+}

@@ -2,6 +2,7 @@ import type { FastifyReply } from "fastify";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { requireUser } from "../auth/require-user.ts";
+import { servedFileHeaders } from "../http/served-file.ts";
 import { bodyStream, UploadIdleError } from "../uploads/body-stream.ts";
 import { UploadAgentEndedError, UploadLimitError } from "../uploads/service.ts";
 import { MAX_UPLOAD_BYTES, UploadExistsError, UploadTooLargeError } from "../uploads/store.ts";
@@ -19,19 +20,6 @@ const WORKSPACE_GONE = "This agent's workspace no longer exists.";
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 /** The longest original name kept for the chip (characters, after decoding). */
 const MAX_NAME_CHARS = 255;
-
-/** `filename="…"` gets the safe ASCII form; `filename*` carries the original (RFC 6266). */
-function disposition(type: "inline" | "attachment", storedPath: string, original: string) {
-  const safe = storedPath
-    .slice(storedPath.lastIndexOf("/") + 1)
-    .replace(/^\d{8}-[0-9a-f-]{36}-/, "");
-  // RFC 5987 attr-char: encodeURIComponent leaves ' ( ) * ! unescaped, and ' delimits the ext-value.
-  const ext = encodeURIComponent(original).replace(
-    /['()*!]/g,
-    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
-  );
-  return `${type}; filename="${safe}"; filename*=UTF-8''${ext}`;
-}
 
 /**
  * U3 §13.5: uploads into an agent's workspace (D4: a raw body, the name in a header, no multipart dependency). Access
@@ -130,20 +118,15 @@ export const uploadsRoutes: FastifyPluginAsyncZod = async (app) => {
       if (file === "gone") return err(reply, 410, "workspace_gone", WORKSPACE_GONE);
       if (file === "changed")
         return err(reply, 409, "upload_changed", "The file changed on disk since it was uploaded.");
-      return reply
-        .header("content-type", file.mime)
-        .header("x-content-type-options", "nosniff")
-        .header("content-security-policy", "default-src 'none'; sandbox")
-        .header("cache-control", "private, no-store")
-        .header(
-          "content-disposition",
-          disposition(
-            row.kind === "image" ? "inline" : "attachment",
-            row.storedPath,
-            row.originalName,
-          ),
-        )
-        .send(file.data);
+      const safe = row.storedPath
+        .slice(row.storedPath.lastIndexOf("/") + 1)
+        .replace(/^\d{8}-[0-9a-f-]{36}-/, "");
+      return servedFileHeaders(reply, {
+        mime: file.mime,
+        type: row.kind === "image" ? "inline" : "attachment",
+        asciiName: safe,
+        originalName: row.originalName,
+      }).send(file.data);
     },
   );
 

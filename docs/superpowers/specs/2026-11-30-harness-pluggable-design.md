@@ -369,14 +369,14 @@ The adapter sets `target` (path, command or pattern), never the web.
 
 - The renderer registry (`S/tools/index.ts`) keys on `op`. The rows are: shell, read, edit (the diff component, fed `detail.files[].hunks`), search, web, subagent card, mcp (with the factory MCP blocks keyed on `op === "mcp" && server === "factory"`), plan (todo), and the generic row for `other`.
 - Activity verbs, work-group families and the activity line key on `op` and the live `target`. "Read 6 files, ran 4 commands" works for Codex reads that its adapter marked `read`.
-- The subagent card keys on `op === "subagent"` and the subagent records. The two `SUBAGENT_TOOLS` copies are deleted.
+- The subagent card keys on `op === "subagent"`, plus the `agent`-kind background task for Claude's async subagents (as today). The two `SUBAGENT_TOOLS` copies are deleted.
 - **Deleted from the web:** the Read line-number and system-reminder parsing, the Grep text parsing, the Bash stderr splitting, and every Claude tool-name lookup outside an adapter-provided field.
 - **New rows:**
   - `notice`: a quiet row with the text and a disclosure of the native payload;
   - `retrying`: a quiet line "Retrying (2/5)…" that collapses into the next row (for Or §21.3);
   - `waiting`: a quiet line "Waiting on subagents" / "Sleeping 30s";
   - `plan_updated`: the todo renderer.
-- Capability gating: the crons popover and quiet cron lines need `crons`, the compact popover `compaction`, the interrupt button `interrupt`, and the background-tasks popover `backgroundTasks || monitors || subagents`. A missing capability hides the control; it doesn't disable it.
+- Capability gating: the crons popover and quiet cron lines need `crons`, the compact popover `compaction`, the interrupt button `interrupt`, and the background-tasks popover `backgroundTasks || monitors`. A missing capability hides the control; it doesn't disable it.
 - **Composer:**
   - The placeholder reads "Raw input to Claude Code · / for commands" or "Raw input to Codex · / for compact".
   - For Codex, "/" lists only the factory commands its capabilities allow (compact). Other text goes as a plain turn.

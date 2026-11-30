@@ -1,4 +1,4 @@
-import { ApiError } from "../errors.js";
+import { ApiError } from "../errors.ts";
 
 export const plainReason = (code: string | undefined): string => {
   switch (code) {

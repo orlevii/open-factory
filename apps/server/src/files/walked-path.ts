@@ -1,5 +1,5 @@
 import path from "node:path";
-import { ApiError } from "../errors.js";
+import { ApiError } from "../errors.ts";
 
 const INVALID_PATH = "That isn't a valid path.";
 

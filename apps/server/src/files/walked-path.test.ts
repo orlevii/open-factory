@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { ApiError } from "../errors.js";
-import { parseWalkedPath, resolveWalked } from "./walked-path.js";
+import { ApiError } from "../errors.ts";
+import { parseWalkedPath, resolveWalked } from "./walked-path.ts";
 
 describe("parseWalkedPath", () => {
   test.each(["/etc", "a/../b", "..", "./a", "a//b", "a/", "a\0b"])(

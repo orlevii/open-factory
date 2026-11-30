@@ -21,6 +21,8 @@ type TaskSetEntry = {
 
 /** How many unclaimed tool calls are remembered; the oldest is dropped past this. */
 const MAX_TOOL_CALLS = 200;
+/** How many tasks dropped by `set` are remembered so their finish event can still end them. */
+const MAX_DROPPED = 50;
 const TRACKED_TOOLS = new Set(["Bash", "Monitor", "Agent", "Task"]);
 
 /** What a tool call said about the background task it may start. */
@@ -62,7 +64,10 @@ export class BackgroundTasks {
   private readonly tasks = new Map<string, LiveTask>();
   private readonly toolCalls = new Map<string, ToolCall>();
   private ended: TaskEnded[] = [];
+  /** Tasks `set` dropped, taskId -> toolUseId (if any); oldest first, capped at MAX_DROPPED. */
+  private readonly dropped = new Map<string, string | undefined>();
 
+  /** Count of all live tasks, ambient and awaited ones included. */
   get size(): number {
     return this.tasks.size;
   }
@@ -113,7 +118,7 @@ export class BackgroundTasks {
     if (e.toolUseId !== undefined) this.toolCalls.delete(e.toolUseId);
     const existing = this.tasks.get(e.taskId);
     const kind = taskKind(e.taskType, call?.name);
-    const startedAt = existing?.startedAt ?? now;
+    const startedAt = existing ? Math.min(existing.startedAt, now) : now;
     const task: LiveTask = {
       kind,
       description: e.description ?? existing?.description ?? "",
@@ -123,7 +128,7 @@ export class BackgroundTasks {
     };
     if (e.toolUseId !== undefined) task.toolUseId = e.toolUseId;
     if (call) {
-      if (call.seq !== undefined) task.eventSeq = call.seq;
+      task.eventSeq = call.seq;
       if (call.command !== undefined) task.command = call.command;
       if (call.commandRedacted) task.commandRedacted = true;
       if (call.monitor) {
@@ -139,7 +144,11 @@ export class BackgroundTasks {
     this.tasks.set(e.taskId, task);
   }
 
-  /** Replaces the live set. Known tasks keep their details and start time; new ones start now. */
+  /**
+   * Replaces the live set. Known tasks keep their details and start time; new ones start now.
+   * Tasks left out are dropped WITHOUT a TaskEnded (the runtime calls `finished` when their end event arrives);
+   * they are remembered briefly so that later `finished` still ends them.
+   */
   set(tasks: readonly TaskSetEntry[], now: number): void {
     const next = new Map<string, LiveTask>();
     for (const t of tasks) {
@@ -158,6 +167,16 @@ export class BackgroundTasks {
         awaited: Boolean(t.awaited),
       });
     }
+    for (const [id, task] of this.tasks) {
+      if (next.has(id)) continue;
+      this.dropped.delete(id);
+      this.dropped.set(id, task.toolUseId);
+    }
+    while (this.dropped.size > MAX_DROPPED) {
+      const oldest = this.dropped.keys().next().value;
+      if (oldest === undefined) break;
+      this.dropped.delete(oldest);
+    }
     this.tasks.clear();
     for (const [id, task] of next) this.tasks.set(id, task);
   }
@@ -165,14 +184,20 @@ export class BackgroundTasks {
   /** A background task finished: queues its outcome and returns the tool call that launched it, if known. */
   finished(e: { taskId: string; status: string }, now: number): string | undefined {
     const task = this.tasks.get(e.taskId);
-    if (!task) return undefined; // not live: already finished, or never seen
-    this.tasks.delete(e.taskId);
+    let toolUseId: string | undefined;
+    if (task) {
+      this.tasks.delete(e.taskId);
+      toolUseId = task.toolUseId;
+    } else if (this.dropped.has(e.taskId)) {
+      toolUseId = this.dropped.get(e.taskId);
+      this.dropped.delete(e.taskId);
+    } else return undefined; // already finished, or never seen
     this.ended.push({
       taskId: e.taskId,
       outcome: taskOutcome(e.status),
       at: new Date(now).toISOString(),
     });
-    return task.toolUseId;
+    return toolUseId;
   }
 
   takeEnded(): TaskEnded[] {
@@ -245,6 +270,7 @@ export class BackgroundTasks {
 
   clear(): void {
     this.tasks.clear();
+    this.dropped.clear();
     this.toolCalls.clear();
     this.ended = [];
   }

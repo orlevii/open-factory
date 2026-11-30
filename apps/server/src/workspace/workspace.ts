@@ -42,7 +42,7 @@ export interface PrepareInput {
   self: Mentioned;
   displayName: string;
   description: string;
-  /** What this start runs with: the agent's files over the factory defaults, and its persona (spec §7). */
+  /** What this start runs with: the agent's files, and its persona (spec §7). */
   effective: Effective;
   manager: ManagerRef;
   grants: { name: string; hostPath: string }[];

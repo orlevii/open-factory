@@ -219,7 +219,7 @@ export function createPrepareStart(d: {
         await assertCliBundle(d.config.cliBundle);
       }
 
-      // The effective credential: the agent's own or the factory default; a spawned agent's is its spawner's (§9).
+      // The effective credential: the agent's own; a spawned agent's is its spawner's (§9).
       const cred = await credentialNamed(d.db, config.credential);
       const credentialId = cred.id;
       let credentialValue: string;
@@ -387,7 +387,7 @@ export function createPrepareStart(d: {
         throw new Error("prepare returned no mount check context for a Docker agent");
 
       // Run state (spec §5): the credential this process starts on, recorded before it is spawned. The rate-limit
-      // pause and the TTL sweep read it; what the agent *should* use stays its agent.yaml or the factory default.
+      // pause and the TTL sweep read it; what the agent *should* use stays its agent.yaml.
       await d.db
         .update(schema.agents)
         .set({ startedCredentialId: credentialId })

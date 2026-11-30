@@ -42,7 +42,6 @@ const library = {
 };
 
 const YAML = "runtime: docker\ncredential: work\n";
-/** The factory default runtime the policy resolves a runtime-less config to. */
 /** The factory's local-runtime gate (`FACTORY_ALLOW_LOCAL_RUNTIME`). */
 let localAllowed = true;
 const configFile = (f: string) => path.join(agentConfigDir(home, ref), f);

@@ -164,7 +164,7 @@ test("compact is a barrier: written only with no open turn, and nothing passes i
 test("urgent while a turn is open: interrupt first, hold, then the message on the turn's result", async () => {
   await startedIdle();
   await send("long task");
-  driver.last.emit(ev.turn(), { type: "tool_call", toolUseId: "t1", name: "Bash", input: {} });
+  driver.last.emit(ev.turn(), ev.toolCall("t1", { op: "shell", command: "ls" }));
   await rt.settled();
   await send("STOP", true);
   await send("and this");

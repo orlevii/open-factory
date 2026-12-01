@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { type LiveFrame, liveKey, type ServerMessage } from "@open-factory/shared";
+import type { LiveFrame, ServerMessage } from "@open-factory/shared";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { testRef } from "../test/principals.ts";
 import { LIVE_INTERVAL_MS } from "./live-state.ts";
@@ -44,7 +44,7 @@ afterEach(() => {
 
 /** The runtime's private live state, read for the invariant (never written). */
 interface LiveInternals {
-  texts: { messageId: string; index: number }[];
+  texts: { itemKey: string }[];
   retiredKeys: Set<string>;
 }
 const internals = () => (h.rt as unknown as { liveState: LiveInternals }).liveState;
@@ -109,7 +109,7 @@ async function replay(name: string, lines: readonly TraceLine[]): Promise<Replay
       pace: async (l) => {
         // a text delta for a retired key reaches the live loop: it must be dropped, never recreate the block
         if (l.dir === "out" && l.event?.type === "content_block_delta") {
-          if (messageId && internals().retiredKeys.has(liveKey(messageId, l.event.index)))
+          if (messageId && internals().retiredKeys.has(`${messageId}:${l.event.index}`))
             droppedByKey += 1;
         }
         if (l.dir === "out" && l.event?.type === "message_start") messageId = l.event.message.id;
@@ -118,8 +118,7 @@ async function replay(name: string, lines: readonly TraceLine[]): Promise<Replay
         await vi.advanceTimersByTimeAsync(LIVE_INTERVAL_MS);
         await h.rt.settled();
         const s = internals();
-        for (const b of s.texts)
-          expect(s.retiredKeys.has(liveKey(b.messageId, b.index))).toBe(false);
+        for (const b of s.texts) expect(s.retiredKeys.has(b.itemKey)).toBe(false);
         const last = snapshots.at(-1)?.after ?? 0;
         if (frames.length > last)
           snapshots.push({ after: frames.length, reset: norm(h.rt.liveSnapshot()) });
@@ -151,22 +150,16 @@ function expectNoTextAfterItsRow(frames: ServerMessage[]) {
   for (const f of frames) {
     if (f.type === "session_event") {
       const e = f.event.event;
-      if (e.type === "assistant_text" && e.messageId !== undefined && e.blockIndex !== undefined)
-        persisted.add(liveKey(e.messageId, e.blockIndex));
+      if (e.type === "assistant_text" && e.itemKey !== undefined) persisted.add(e.itemKey);
       if (e.type === "turn_end" || e.type === "exited") persisted.clear();
     } else if (f.type === "live") {
-      for (const t of f.texts ?? [])
-        expect(persisted.has(liveKey(t.messageId, t.index))).toBe(false);
+      for (const t of f.texts ?? []) expect(persisted.has(t.itemKey)).toBe(false);
     }
   }
 }
 
 const liveTextKeys = (frames: ServerMessage[]) =>
-  new Set(
-    frames.flatMap((f) =>
-      f.type === "live" ? (f.texts ?? []).map((t) => liveKey(t.messageId, t.index)) : [],
-    ),
-  );
+  new Set(frames.flatMap((f) => (f.type === "live" ? (f.texts ?? []).map((t) => t.itemKey) : [])));
 
 describe("spike streams replayed into frames (U3 §11.4)", () => {
   for (const name of ["partial-text-and-write", "partial-interrupt-mid-text", "partial-subagent"]) {

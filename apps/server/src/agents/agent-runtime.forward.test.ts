@@ -1,3 +1,4 @@
+import type { HarnessEvent } from "@open-factory/shared";
 import { mentionOf } from "@open-factory/shared/mentions";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { testRef } from "../test/principals.ts";
@@ -33,8 +34,8 @@ test("top-level text is forwarded from the report; subagent text, tool calls and
   h.driver.last.emit(
     ev.turn(),
     ev.text("visible"),
-    { type: "assistant_text", text: "nested", parentToolUseId: "t1" },
-    { type: "tool_call", toolUseId: "t2", name: "Bash", input: { command: "ls" } },
+    { type: "assistant_text", text: "nested", parentCallId: "t1" },
+    ev.toolCall("t2", { op: "shell", command: "ls" }),
     ev.text("   "),
     ev.usage(),
     ev.end(),
@@ -53,8 +54,9 @@ async function request(body: string) {
 
 /** A top-level tool call and its result: the boundary where Claude reads what was written mid-turn. */
 const toolStep = (id: string) => [
-  { type: "tool_call", toolUseId: id, name: "Bash", input: { command: "ls" } } as const,
-  { type: "tool_result", toolUseId: id, content: "ok", isError: false } as const,
+  ev.toolCall(id, { op: "shell", command: "ls" }),
+  ev.toolResult(id),
+  ev.inputAccepted(),
 ];
 
 test("a forwarded text names the requests the report had read when it wrote it: a mid-turn one after the next tool step", async () => {
@@ -71,6 +73,22 @@ test("a forwarded text names the requests the report had read when it wrote it: 
     { agentId: h.agentId, body: "still on the login code", re: [m1] },
     { agentId: h.agentId, body: "the login bug is fixed", re: [m1, m2] },
   ]);
+});
+
+test("a nested tool result doesn't mark requests as read", async () => {
+  await idle();
+  const m1 = await request("fix the login bug");
+  h.driver.last.emit(ev.turn(), ev.text("reading"));
+  await h.rt.settled();
+  await request("also update the README");
+  h.driver.last.emit(
+    { ...ev.toolResult("n1"), parentCallId: "t1" } as HarnessEvent,
+    ev.text("still reading"),
+    ev.usage(),
+    ev.end(),
+  );
+  await h.rt.settled();
+  expect(h.forwarded[1]).toEqual({ agentId: h.agentId, body: "still reading", re: [m1] });
 });
 
 test("a request written after the turn's last tool step is the next turn's request", async () => {
@@ -123,7 +141,7 @@ test("errors and denials are factory facts about the report", async () => {
     {
       type: "permission_denied",
       toolName: "Bash",
-      toolUseId: "t9",
+      callId: "t9",
       reasonType: "classifier",
       reason: "risky",
     },

@@ -300,7 +300,7 @@ test("orphan-report turn after resume never takes the message", async () => {
   await send("what word?");
   const p = driver.last;
   p.emit(
-    { type: "background_task_finished", taskId: "b1", status: "stopped", summary: "Orphaned…" },
+    { type: "background_task_finished", taskId: "b1", outcome: "stopped", summary: "Orphaned…" },
     ev.session("sess-2"),
     ev.turn(),
     ev.usage(),
@@ -321,7 +321,7 @@ test("orphan-report turn after resume never takes the message", async () => {
 test("a message written mid-turn is attributed to the open turn", async () => {
   await send("first");
   const p = driver.last;
-  p.emit(ev.session(), ev.turn(), { type: "tool_call", toolUseId: "t1", name: "Bash", input: {} });
+  p.emit(ev.session(), ev.turn(), ev.toolCall("t1", { op: "shell", command: "ls" }));
   await rt.settled();
   await send("second");
   expect(p.sent).toHaveLength(2);

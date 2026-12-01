@@ -114,7 +114,7 @@ test("the verification process's live queue is drained", async () => {
   const events = new AsyncQueue<HarnessEvent>();
   const live = new AsyncQueue<LiveEvent>();
   for (let i = 0; i < 100; i++)
-    live.push({ type: "text_delta", messageId: "m", index: 0, text: "x", line: i + 1 });
+    live.push({ type: "text_delta", itemKey: "m:0", text: "x", line: i + 1 });
   const proc = {
     events,
     live,

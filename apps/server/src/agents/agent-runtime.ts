@@ -28,7 +28,6 @@ import {
   type HarnessId,
   type LiveCron as LiveCronView,
   type LiveFrame,
-  liveKey,
   type MessageKind,
   type QueueItem,
   REQUEST_KINDS,
@@ -696,7 +695,7 @@ export class AgentRuntime {
   private readonly liveState = new LiveState(
     (body) => this.publishLive(body),
     undefined,
-    (toolUseId) => this.onSubagentProgress(toolUseId),
+    (callId) => this.onSubagentProgress(callId),
   );
   /** A trailing status publish for a background subagent's progress (at most one per PROGRESS_INTERVAL_MS). */
   private progressTimer: ReturnType<typeof setTimeout> | undefined;
@@ -2276,17 +2275,14 @@ export class AgentRuntime {
   /** The background work shown on the agent: its live tasks (oldest first) and the live cron count. */
   background(): Background {
     return {
-      tasks: this.bg.view(
-        (toolUseId) => this.liveState.progressOf(toolUseId),
-        Boolean(this.openTurnId),
-      ),
+      tasks: this.bg.view((callId) => this.liveState.progressOf(callId), Boolean(this.openTurnId)),
       crons: this.crons.size,
     };
   }
 
   /** A subagent's progress line arrived: publish its status at most once per PROGRESS_INTERVAL_MS (a trailing edge). */
-  private onSubagentProgress(toolUseId: string) {
-    if (!this.bg.isAgentToolUse(toolUseId) || this.progressTimer) return;
+  private onSubagentProgress(callId: string) {
+    if (!this.bg.isAgentCall(callId) || this.progressTimer) return;
     this.progressTimer = setTimeout(() => {
       this.progressTimer = undefined;
       // Through the job queue so it never publishes a mid-job snapshot; JSON dedup drops it when nothing changed.
@@ -2542,12 +2538,11 @@ export class AgentRuntime {
    * as `turn_failed`, denials as `denied`. Subagent text, tool calls, blank text and everything else stay here.
    */
   private async forwardEvent(e: AnyEvent) {
-    // A top-level tool boundary: Claude has now read every request written into the turn so far.
-    if (e.type === "tool_result" && !e.parentToolUseId)
-      this.turnRequestsSeen = this.turnRequests.length;
+    // The adapter has taken the input written so far into the turn: the report has read every request up to here.
+    if (e.type === "input_accepted") this.turnRequestsSeen = this.turnRequests.length;
     if (this.terminated) return; // S7 §8: nothing about a terminated agent is forwarded
     if (e.type === "assistant_text") {
-      if (e.parentToolUseId || !e.text.trim()) return;
+      if (e.parentCallId || !e.text.trim()) return;
       const seen = this.turnRequests.slice(0, this.turnRequestsSeen);
       const re = seen.length ? { re: seen } : {};
       await this.d.forward({ agentId: this.agent.id, body: capText(e.text), ...re });
@@ -3201,10 +3196,8 @@ export class AgentRuntime {
    */
   private retireLive(e: AnyEvent) {
     if (e.type !== "assistant_text" && e.type !== "tool_call") return;
-    if (e.parentToolUseId) return; // subagents never stream
-    if (e.messageId !== undefined && e.blockIndex !== undefined)
-      this.liveState.retire(liveKey(e.messageId, e.blockIndex));
-    else if (e.type === "tool_call") this.liveState.retireTool(e.toolUseId);
+    if (e.parentCallId) return; // subagents never stream
+    if (e.itemKey !== undefined) this.liveState.retire(e.itemKey);
   }
 
   /**
@@ -3214,12 +3207,12 @@ export class AgentRuntime {
   private endSubagentLive(e: AnyEvent, seq: number) {
     if (e.type === "tool_call") this.bg.toolCall(e, seq);
     else if (e.type === "background_task_finished") {
-      const toolUseId = this.bg.finished(e, Date.now());
-      if (toolUseId) this.liveState.finishSubagent(toolUseId, { agent: true });
-    } else if (e.type === "tool_result" && !e.parentToolUseId) {
+      const callId = this.bg.finished(e, Date.now());
+      if (callId) this.liveState.finishSubagent(callId, { agent: true });
+    } else if (e.type === "tool_result" && !e.parentCallId) {
       // An async (auto-backgrounded) call's result is the launch notice: it keeps running (§12).
-      if (e.meta?.tool === "Agent" && e.meta.async) return;
-      this.liveState.finishSubagent(e.toolUseId, { agent: e.meta?.tool === "Agent" });
+      if (e.detail?.op === "subagent" && e.detail.async) return;
+      this.liveState.finishSubagent(e.callId, { agent: this.bg.isAgentCall(e.callId) });
     }
   }
 

@@ -459,15 +459,15 @@ describe("agent subscriptions", () => {
       await rt.settled();
       const messageId = `msg_${line}`;
       driver.last.emitLive(
-        { type: "text_start", messageId, index: 0, line: ++line },
-        { type: "text_delta", messageId, index: 0, text: "so ", line: ++line },
-        { type: "text_delta", messageId, index: 0, text: "far", line: ++line },
+        { type: "text_start", itemKey: `${messageId}:0`, line: ++line },
+        { type: "text_delta", itemKey: `${messageId}:0`, text: "so ", line: ++line },
+        { type: "text_delta", itemKey: `${messageId}:0`, text: "far", line: ++line },
       );
       await settle();
       return { rt, messageId };
     }
     const delta = (messageId: string, text: string) =>
-      driver.last.emitLive({ type: "text_delta", messageId, index: 0, text, line: ++line });
+      driver.last.emitLive({ type: "text_delta", itemKey: `${messageId}:0`, text, line: ++line });
     const lives = (frames: Record<string, unknown>[]) => frames.filter((f) => f.type === "live");
     /** A few events back, so the replay is a replay (earlier tests wrote over 1000 events). */
     const recent = async () => {
@@ -492,7 +492,7 @@ describe("agent subscriptions", () => {
           type: "live",
           agent: a.seededRef("dev"),
           reset: true,
-          texts: [{ messageId, index: 0, offset: 0, append: "so far" }],
+          texts: [{ itemKey: `${messageId}:0`, offset: 0, append: "so far" }],
         }),
       ]);
       // then patches from where the reset left off
@@ -501,7 +501,7 @@ describe("agent subscriptions", () => {
       expect(lives(c.frames)[1]).toEqual({
         type: "live",
         agent: a.seededRef("dev"),
-        texts: [{ messageId, index: 0, offset: 6, append: "!" }],
+        texts: [{ itemKey: `${messageId}:0`, offset: 6, append: "!" }],
       });
       c.ws.close();
     });
@@ -524,7 +524,7 @@ describe("agent subscriptions", () => {
         expect(lives(c.frames)).toEqual([
           expect.objectContaining({
             reset: true,
-            texts: [{ messageId, index: 0, offset: 0, append: "so far and more" }],
+            texts: [{ itemKey: `${messageId}:0`, offset: 0, append: "so far and more" }],
           }),
         ]);
         c.ws.close();
@@ -550,7 +550,7 @@ describe("agent subscriptions", () => {
         type: "live",
         agent: a.seededRef("dev"),
         reset: true,
-        texts: [{ messageId, index: 0, offset: 0, append: "so far" }],
+        texts: [{ itemKey: `${messageId}:0`, offset: 0, append: "so far" }],
       });
       c.ws.close();
     });

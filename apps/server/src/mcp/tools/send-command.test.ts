@@ -155,8 +155,8 @@ test("a direct report that is idle runs it now", async () => {
 
 test("a command to a waiting report runs now", async () => {
   await start("dev", false, [
-    ev.toolCall("toolu_bg", "Bash", { command: "sleep 600", run_in_background: true }),
-    ev.taskStarted("task_bg", { toolUseId: "toolu_bg", description: "sleep" }),
+    ev.toolCall("toolu_bg", { op: "shell", command: "sleep 600", background: true }),
+    ev.taskStarted("task_bg", { callId: "toolu_bg", description: "sleep" }),
   ]);
   const r = await call("lead", "/context", "dev");
   expect(r.json).toMatchObject({ status: "queued", note: "Runs now." });
@@ -164,10 +164,10 @@ test("a command to a waiting report runs now", async () => {
 
 test("a command to an agent working only on background tasks runs now", async () => {
   await start("dev", false, [
-    ev.toolCall("toolu_sub", "Agent", { subagent_type: "Explore" }),
+    ev.toolCall("toolu_sub", { op: "subagent", subagentType: "Explore" }, "Agent"),
     ev.taskStarted("task_sub", {
-      toolUseId: "toolu_sub",
-      taskType: "local_agent",
+      callId: "toolu_sub",
+      kind: "agent",
       subagentType: "Explore",
     }),
   ]);
@@ -177,8 +177,8 @@ test("a command to an agent working only on background tasks runs now", async ()
 
 test("a working report with an awaiting message and only a shell task does not run it now", async () => {
   await start("dev", false, [
-    ev.toolCall("toolu_bg", "Bash", { command: "sleep 600", run_in_background: true }),
-    ev.taskStarted("task_bg", { toolUseId: "toolu_bg", description: "sleep" }),
+    ev.toolCall("toolu_bg", { op: "shell", command: "sleep 600", background: true }),
+    ev.taskStarted("task_bg", { callId: "toolu_bg", description: "sleep" }),
   ]);
   await h.app.inject({
     method: "POST",

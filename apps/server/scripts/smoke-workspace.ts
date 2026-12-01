@@ -198,7 +198,7 @@ const toolTrace = (es: AnyEvent[]) =>
       e.type === "tool_call"
         ? [`${e.name}(${brief(JSON.stringify(e.input)).slice(0, 160)})`]
         : e.type === "tool_result"
-          ? [`→${e.isError ? " ERROR" : ""} ${brief(e.content).slice(0, 160)}`]
+          ? [`→${e.isError ? " ERROR" : ""} ${brief(e.text).slice(0, 160)}`]
           : [],
     )
     .join(" | ");

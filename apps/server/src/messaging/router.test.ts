@@ -115,8 +115,8 @@ test("send_message to a waiting agent returns recipient_status waiting and recip
   proc("bob")?.emit(
     ev.session(),
     ev.turn(),
-    ev.toolCall("toolu_bg", "Bash", { command: "sleep 600", run_in_background: true }),
-    ev.taskStarted("task_bg", { toolUseId: "toolu_bg", description: "sleep" }),
+    ev.toolCall("toolu_bg", { op: "shell", command: "sleep 600", background: true }),
+    ev.taskStarted("task_bg", { callId: "toolu_bg", description: "sleep" }),
     ev.usage(),
     ev.end(),
   );
@@ -142,10 +142,10 @@ test("a real runtime waiting on a shell and a monitor: list_peers and send_messa
   proc("bob")?.emit(
     ev.session(),
     ev.turn(),
-    ev.toolCall("toolu_sh", "Bash", { command: "rm -rf /tmp/secret", run_in_background: true }),
-    ev.taskStarted("task_sh", { toolUseId: "toolu_sh", description: "clear" }),
-    ev.toolCall("toolu_mon", "Monitor", { command: "tail -f /tmp/log", persistent: true }),
-    ev.taskStarted("task_mon", { toolUseId: "toolu_mon", description: "watch" }),
+    ev.toolCall("toolu_sh", { op: "shell", command: "rm -rf /tmp/secret", background: true }),
+    ev.taskStarted("task_sh", { callId: "toolu_sh", description: "clear" }),
+    ev.toolCall("toolu_mon", { op: "other" }, "Monitor"),
+    ev.taskStarted("task_mon", { callId: "toolu_mon", kind: "monitor", description: "watch" }),
     ev.usage(),
     ev.end(),
   );

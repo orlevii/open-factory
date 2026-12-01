@@ -65,7 +65,7 @@ test("turns and messages", async () => {
       model: "m",
       inputTokens: 1,
       outputTokens: 2,
-      cacheReadTokens: 3,
+      cachedInputTokens: 3,
       cacheWriteTokens: 4,
       costUsd: 0.5,
       durationMs: 9,

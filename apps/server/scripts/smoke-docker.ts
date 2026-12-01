@@ -95,6 +95,7 @@ const HERON_FACT = "HERON-DOCKER-OK";
 interface Init {
   skills: string[];
   cwd: string;
+  model: string;
 }
 const inits: Init[] = [];
 const serverWarnings: string[] = [];
@@ -103,7 +104,7 @@ const logStream = new Writable({
     for (const raw of String(chunk).split("\n")) {
       if (!raw.trim()) continue;
       try {
-        const o = JSON.parse(raw) as {
+        const o = JSON.parse(raw) as Record<string, unknown> & {
           level?: number;
           line?: unknown;
           msg?: unknown;
@@ -115,12 +116,18 @@ const logStream = new Writable({
             inits.push({
               skills: Array.isArray(j.skills) ? j.skills.map(String) : [],
               cwd: String(j.cwd ?? ""),
+              model: String(j.model ?? ""),
             });
         }
-        if ((o.level ?? 0) >= 40)
+        if ((o.level ?? 0) >= 40) {
+          // The record's structured fields (pino's own bookkeeping left out), so a warning's `entry` is visible.
+          const { level: _l, time: _t, pid: _p, hostname: _h, msg: _m, err: _e, ...fields } = o;
           serverWarnings.push(
-            redact(`${o.msg ?? ""} ${o.err ? JSON.stringify(o.err).slice(0, 400) : ""}`),
+            redact(
+              `${o.msg ?? ""} ${o.err ? JSON.stringify(o.err).slice(0, 400) : ""} ${JSON.stringify(fields).slice(0, 600)}`,
+            ),
           );
+        }
       } catch {}
     }
     cb();
@@ -417,13 +424,20 @@ try {
     Boolean(init) &&
       (init?.skills ?? []).some((s) => s.includes("heron-fact")) &&
       init?.cwd === workdir,
-    `heron skills: ${(init?.skills ?? []).filter((s) => s.includes("heron")).join(", ")}; cwd: ${init?.cwd}`,
+    `heron skills: ${(init?.skills ?? []).filter((s) => s.includes("heron")).join(", ")}; cwd: ${init?.cwd}; model: ${init?.model}`,
   );
   const t1Text = textOf(t1.events);
+  // The behaviour, not the wording: the model may use the skill without naming it.
+  const skillCall = t1.events.find(
+    (e) =>
+      e.type === "tool_call" &&
+      e.name === "Skill" &&
+      (e.input as { skill?: unknown } | null)?.skill === "heron-fact",
+  );
   check(
-    "1. reply says the heron fact and names the heron-fact skill",
-    t1Text.includes(HERON_FACT) && t1Text.includes("heron-fact"),
-    `reply: ${brief(t1Text)}`,
+    "1. the agent called the Skill tool for heron-fact and the reply has the heron fact",
+    Boolean(skillCall) && t1Text.includes(HERON_FACT),
+    `skill call: ${skillCall ? "yes" : "no"}; reply: ${brief(t1Text)}`,
   );
   // AC1 must prove the resumed session, not a file: nothing outside the conversation may hold the word.
   // The agent's own send_message reply is conversation (since S6 a reply goes through it), so it is not a leak.

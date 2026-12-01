@@ -278,6 +278,7 @@ export async function validateKit(i: KitValidation): Promise<{
     });
     for (const p of agentPolicyIssues({
       target: "kit",
+      harness: null,
       before: doc(i.before),
       after: doc(i.after.doc),
     }))

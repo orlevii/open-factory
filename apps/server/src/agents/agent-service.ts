@@ -701,6 +701,7 @@ export class AgentService {
       issues.push(
         ...agentPolicyIssues({
           target: "agent",
+          harness,
           before: baseline.doc,
           after: parsed.doc,
           frozen: {

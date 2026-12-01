@@ -262,8 +262,8 @@ Unchanged in behaviour. `config/` and `workspace/` stay with an archived agent, 
 | projects | **exactly the spawner's effective projects**. The profile's kit projects are not applied, and the spawn result notes them ("Not passed on: projects acme-web."). Only secrets cross the spawn boundary |
 | credential | the spawner's effective credential |
 | runtime | the profile's (default: the factory default). Refusals as today: a local profile from a Docker spawner, local when the factory doesn't allow it |
-| permission mode | the stricter of the profile's and the spawner's. Bypass from an auto spawner is refused, as today |
-| deny rules | the profile's ∪ the spawner's current ones, recomputed at each start |
+| permission mode | the profile's, exactly (T-8 §9.3) |
+| deny rules | the profile's, exactly (T-8 §9.3) |
 
 - The spawned agent's projects and credential follow its spawner live at each start (today's behaviour), so `agent.yaml` for a spawned agent holds no `projects` or `credential`. The resolver reads them from the spawner.
 - `inheritFrom` loses its secret intersection and its `dropped.secrets`. It keeps the runtime and mode refusals, deny union and project note.

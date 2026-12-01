@@ -307,7 +307,7 @@ test("before: null writes no event or notice but still runs the restart check", 
   expect(w.frames).toEqual([]);
 });
 
-test("a spawner whose deny rules changed restarts its live children; a secrets or skill change doesn't", async () => {
+test("a spawner's new deny rule doesn't restart its children; a new credential does", async () => {
   const lead = row();
   const w = world({ agents: [lead], children: { [lead.id]: ["kid-1", "kid-2"] } });
   const cfg = (y: Record<string, unknown>, settings: Record<string, unknown> = {}) =>
@@ -332,14 +332,25 @@ test("a spawner whose deny rules changed restarts its live children; a secrets o
     cfg({}, { permissions: { deny: ["Bash(rm:*)"] } }),
   );
   await new Promise((r) => setImmediate(r));
-  expect(w.restarts.map((r) => r.id).sort()).toEqual(["kid-1", "kid-2"]);
-  // Children re-derive at their start: no config of theirs to compare.
-  expect(w.restarts.every((r) => !("current" in r))).toBe(true);
+  // A child gets exactly its profile's permissions (spec §9.3): the spawner's deny rules don't reach it.
+  expect(w.restarts.filter((r) => r.id.startsWith("kid-"))).toEqual([]);
 
   w.restarts.length = 0;
   await w.changes.configSaved(lead, human, cfg({ skills: [] }), cfg({ skills: ["x"] }));
   await new Promise((r) => setImmediate(r));
   expect(w.restarts).toEqual([]);
+
+  w.restarts.length = 0;
+  await w.changes.configSaved(
+    lead,
+    human,
+    cfg({ credential: "work" }),
+    cfg({ credential: "home" }),
+  );
+  await new Promise((r) => setImmediate(r));
+  expect(w.restarts.map((r) => r.id).sort()).toEqual(["kid-1", "kid-2"]);
+  // Children re-derive at their start: no config of theirs to compare.
+  expect(w.restarts.every((r) => !("current" in r))).toBe(true);
 });
 
 test("a spawner whose credential or projects changed restarts its live children, each told what it inherits now", async () => {

@@ -45,7 +45,6 @@ export async function prepareClaudeWorkspace(ctx: WorkspaceContext): Promise<Pre
     permissionMode: config.permissionMode,
     grantedPaths: ctx.grants.map((g) => g.hostPath),
     mcpUrl: ctx.mcpUrl,
-    ...(ctx.inheritedDeny ? { inherited: ctx.inheritedDeny } : {}),
   });
   await safe.writeFile(path.join(configRel, "settings.json"), JSON.stringify(settings, null, 2));
   await safe.writeFile(

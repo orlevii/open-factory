@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { HARNESS_FIXED, HARNESSES, harnessIdSchema } from "./index.ts";
+import { HARNESS_FIXED, HARNESS_POLICIES, HARNESSES, harnessIdSchema } from "./index.ts";
 
 test("harnessIdSchema accepts claude only", () => {
   expect(harnessIdSchema.safeParse("claude").success).toBe(true);
@@ -18,4 +18,21 @@ test("Claude Code declares spec 6.2's capabilities", () => {
 
 test("the refusal copy", () => {
   expect(HARNESS_FIXED).toBe("An agent's harness can't change.");
+});
+
+test("Claude's permission policy: a removed deny rule or a changed mode loosens; an added rule doesn't", () => {
+  const p = HARNESS_POLICIES.claude;
+  const doc = (mode: string, deny: string[]) =>
+    p.read({
+      yaml: { permission_mode: mode },
+      settings: { permissions: { deny } },
+      mcp: { mcpServers: {} },
+    });
+  expect(p.loosens(doc("auto", ["a"]), doc("auto", ["a", "b"]))).toEqual([]);
+  expect(p.loosens(doc("auto", ["a", "b"]), doc("auto", ["a"]))).toMatchObject([
+    { file: "settings.json", message: "Deny rules can only be removed by a human." },
+  ]);
+  expect(p.loosens(doc("auto", []), doc("bypass", []))).toMatchObject([
+    { message: "permission_mode can only be changed by a human." },
+  ]);
 });

@@ -9,7 +9,7 @@ import { FIELD_MSG } from "../field-messages.ts";
 import type { HarnessRegistry } from "../harnesses/types.ts";
 import { canon } from "../library/forbidden.ts";
 import type { LibraryIndex } from "../library/library-index.ts";
-import type { DenyRules } from "../spawning/inherit.ts";
+import { profileTargets, writeTargets } from "./files.ts";
 import {
   buildInstructions,
   type ManagerRef,
@@ -17,7 +17,6 @@ import {
   type OrgEntry,
   type OrgHuman,
 } from "./instructions.ts";
-import { profileTargets, writeTargets } from "./files.ts";
 import {
   linkProjects,
   refuseOwnClash,
@@ -55,8 +54,6 @@ export interface PrepareInput {
   spawning: boolean;
   /** Set for a persistent agent (S9 §10.5); absent means none. */
   scheduling?: { zone: string; maxSchedules: number; minGapMinutes: number } | null;
-  /** A spawned agent's deny rules inherited from its spawner at this start (S7 §6.3). */
-  inheritedDeny?: DenyRules;
   /** The secrets this start actually passes (a spawned agent's are intersected with its spawner's). */
   secretNames: string[];
   /** The agent holds manage_org (I7 §10). */
@@ -81,7 +78,6 @@ export type SeedCheck = Omit<
   | "spawner"
   | "spawning"
   | "scheduling"
-  | "inheritedDeny"
   | "secretNames"
   | "manageOrg"
   | "descriptionWrittenBy"
@@ -255,7 +251,6 @@ export class Workspace {
       effective: i.effective,
       grants: i.grants,
       mcpUrl: i.mcpUrl,
-      ...(i.inheritedDeny ? { inheritedDeny: i.inheritedDeny } : {}),
     });
     await linkProjects(workdir, i.grants);
     const grantedPaths = i.grants.map((g) => g.hostPath);

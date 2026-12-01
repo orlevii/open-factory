@@ -7,7 +7,7 @@ import {
 } from "./agent-policy.ts";
 import type { ConfigDoc } from "./config.ts";
 import { isRefusedEnv, isReservedEnvName } from "./env-names.ts";
-import { RESERVED_SETTINGS_KEYS } from "./settings-keys.ts";
+import { RESERVED_SETTINGS_KEYS } from "./harnesses/claude-settings-keys.ts";
 
 const base: ConfigDoc = {
   yaml: { name: "dev", display_name: "Dev", model: "sonnet" },
@@ -27,6 +27,7 @@ type Over = Partial<AgentPolicyInput>;
 const issues = (after: ConfigDoc, over: Over = {}, before: ConfigDoc = base) =>
   agentPolicyIssues({
     target: "profile",
+    harness: "claude",
     before,
     after,
     frozen,
@@ -330,6 +331,7 @@ describe("agent target (agent.yaml)", () => {
     edit(after);
     return agentPolicyIssues({
       target: "agent",
+      harness: "claude",
       before: agentBase,
       after,
       frozen: { runtime: "docker", image: null, permission_mode: "auto" },

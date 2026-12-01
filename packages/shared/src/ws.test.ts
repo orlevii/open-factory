@@ -29,13 +29,13 @@ test("live frame: absent means unchanged, null means cleared", () => {
   const full = {
     type: "live",
     agent: "dev",
-    texts: [{ messageId: "msg_1", index: 1, offset: 0, append: "Hel", capped: false }],
+    texts: [{ itemKey: "msg_1:1", offset: 0, append: "Hel", capped: false }],
     retire: ["msg_0:0"],
-    toolInput: { toolUseId: "t1", name: "Write", bytes: 120, target: "a.md" },
+    toolInput: { callId: "t1", op: "edit", name: "Write", bytes: 120, target: "a.md" },
     thinking: { tokens: 40 },
     subagents: [
       {
-        toolUseId: "t2",
+        callId: "t2",
         description: "Look around",
         subagentType: "Explore",
         toolUses: 4,
@@ -52,12 +52,12 @@ test("live frame: absent means unchanged, null means cleared", () => {
 test("live frame rejects bad shapes", () => {
   const bad = [
     { type: "live", agent: "dev", reset: false },
-    { type: "live", agent: "dev", texts: [{ messageId: "m", index: 0.5, offset: 0, append: "" }] },
-    { type: "live", agent: "dev", texts: [{ messageId: "m", index: 0, offset: 1.5, append: "" }] },
-    { type: "live", agent: "dev", texts: [{ messageId: "m", index: -1, offset: 0, append: "" }] },
-    { type: "live", agent: "dev", texts: [{ messageId: "m", index: 0, offset: -1, append: "" }] },
+    { type: "live", agent: "dev", texts: [{ offset: 0, append: "" }] },
+    { type: "live", agent: "dev", texts: [{ itemKey: "m", offset: 1.5, append: "" }] },
+    { type: "live", agent: "dev", texts: [{ itemKey: "m", offset: -1, append: "" }] },
+    { type: "live", agent: "dev", toolInput: { callId: "t", op: "nope", name: "X", bytes: 1 } },
     { type: "live", agent: "dev", texts: null },
-    { type: "live", agent: "dev", subagents: [{ toolUseId: "t" }] },
+    { type: "live", agent: "dev", subagents: [{ callId: "t" }] },
   ];
   for (const f of bad) expect(serverMessageSchema.safeParse(f).success).toBe(false);
 });

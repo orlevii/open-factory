@@ -1,33 +1,8 @@
 import { expect, test } from "vitest";
-import {
-  backgroundCounts,
-  backgroundNoun,
-  monitorEnd,
-  redactWsUrl,
-  taskKind,
-  taskOutcome,
-} from "./background.ts";
+import { backgroundCounts, backgroundNoun, monitorEnd, redactWsUrl } from "./background.ts";
 
 const T = Date.parse("2026-11-30T10:00:00.000Z");
 const at = (ms: number) => new Date(ms).toISOString();
-
-test.each([
-  ["local_bash", "Monitor", "monitor"],
-  ["local_bash", "Bash", "shell"],
-  ["local_bash", undefined, "shell"],
-  ["monitor_ws", undefined, "monitor"],
-  ["remote_agent", undefined, "agent"],
-  ["mcp_task", undefined, "other"],
-  ["future_type", "Bash", "other"],
-  ["local_agent", undefined, "agent"],
-  ["local_workflow", undefined, "agent"],
-  ["in_process_teammate", undefined, "agent"],
-  ["monitor_mcp", undefined, "monitor"],
-  ["local_bash", "Other", "shell"],
-  ["future_type", "Monitor", "other"],
-] as const)("task type %s with tool %s is classed as %s", (taskType, toolName, kind) => {
-  expect(taskKind(taskType, toolName)).toBe(kind);
-});
 
 test("counts name each kind in order and skip absent ones", () => {
   const kinds = [
@@ -82,11 +57,4 @@ test("a plain websocket URL is kept and not flagged", () => {
 
 test("an unparsable URL is dropped, never echoed back", () => {
   expect(redactWsUrl("not a url secret-token")).toEqual({ url: "", redacted: true });
-});
-
-test("a finished Claude task status maps to its outcome", () => {
-  expect(taskOutcome("killed")).toBe("stopped");
-  expect(taskOutcome("stopped")).toBe("stopped");
-  expect(taskOutcome("failed")).toBe("failed");
-  expect(taskOutcome("weird")).toBe("completed");
 });

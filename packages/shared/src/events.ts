@@ -1,13 +1,18 @@
 import { z } from "zod";
+import { taskKindSchema } from "./background.ts";
+import { harnessIdSchema } from "./harnesses/id.ts";
 import { envelopeSchema } from "./messaging.ts";
-import { toolMetaSchema } from "./tool-meta.ts";
+import { planStepsSchema, toolArgsSchema, toolDetailSchema } from "./tool-ops.ts";
 
-const parent = { parentToolUseId: z.string().optional() };
+/** The call a result or a nested event belongs to (a subagent's tool use names its parent). */
+const parent = { parentCallId: z.string().optional() };
 /**
- * The reconcile key (U3 §11.1): the API `message.id` and the block's index in that message,
- * counting the blocks the mapper drops (thinking, empty text). Live text uses the same key.
+ * The reconcile key (U3 §11.1): one stored item's key, which live text uses too. A harness adapter
+ * builds it from its own ids, so the event model never names a harness's message layout.
  */
-const blockKey = { messageId: z.string().optional(), blockIndex: z.number().int().optional() };
+const itemKey = { itemKey: z.string().optional() };
+/** A harness's own record of the event, kept as it arrived. */
+const native = { native: z.unknown().optional() };
 
 export const harnessEventSchema = z.discriminatedUnion("type", [
   z.object({
@@ -23,35 +28,67 @@ export const harnessEventSchema = z.discriminatedUnion("type", [
     type: z.literal("message_in"),
     messages: z.array(envelopeSchema),
   }),
-  z.object({ type: z.literal("assistant_text"), text: z.string(), ...blockKey, ...parent }),
+  z.object({ type: z.literal("assistant_text"), text: z.string(), ...itemKey, ...parent }),
+  /** The operation is `args.op`: one discriminator, so `args` must match it (refused otherwise). */
   z.object({
     type: z.literal("tool_call"),
-    toolUseId: z.string(),
+    callId: z.string(),
     name: z.string(),
     input: z.unknown(),
-    ...blockKey,
+    args: toolArgsSchema,
+    ...itemKey,
     ...parent,
+    ...native,
   }),
   z.object({
     type: z.literal("tool_result"),
-    toolUseId: z.string(),
-    content: z.string(),
+    callId: z.string(),
     isError: z.boolean(),
-    meta: toolMetaSchema.optional(),
+    text: z.string(),
+    detail: toolDetailSchema.optional(),
     ...parent,
+    ...native,
+  }),
+  /** The adapter has taken the user's input (a message or a command) into the turn. */
+  z.object({ type: z.literal("input_accepted") }),
+  z.object({ type: z.literal("plan_updated"), steps: planStepsSchema }),
+  z.object({
+    type: z.literal("waiting"),
+    reason: z.enum(["sleep", "subagents"]),
+    durationMs: z.number().optional(),
+  }),
+  z.object({
+    type: z.literal("retrying"),
+    attempt: z.number(),
+    max: z.number().optional(),
+    message: z.string(),
+  }),
+  /** Something the harness said that has no neutral event; `nativeType` names it in the harness. */
+  z.object({
+    type: z.literal("notice"),
+    harness: harnessIdSchema,
+    nativeType: z.string(),
+    text: z.string(),
+    level: z.enum(["info", "warning"]),
+    payload: z.unknown().optional(),
   }),
   z.object({
     type: z.literal("background_task_started"),
     taskId: z.string(),
-    toolUseId: z.string().optional(),
-    taskType: z.string(),
+    callId: z.string().optional(),
+    kind: taskKindSchema,
     description: z.string().optional(),
     subagentType: z.string().optional(),
+    command: z.string().optional(),
+    commandRedacted: z.literal(true).optional(),
+    monitor: z
+      .object({ persistent: z.boolean().optional(), timeoutMs: z.number().optional() })
+      .optional(),
   }),
   z.object({
     type: z.literal("background_task_finished"),
     taskId: z.string(),
-    status: z.string(),
+    outcome: z.enum(["completed", "failed", "stopped"]),
     summary: z.string(),
     /** A subagent's totals from `task_notification` (U3 §9.1). */
     usage: z
@@ -63,7 +100,7 @@ export const harnessEventSchema = z.discriminatedUnion("type", [
     tasks: z.array(
       z.object({
         taskId: z.string(),
-        taskType: z.string(),
+        kind: taskKindSchema,
         description: z.string().optional(),
         ambient: z.boolean().optional(),
         awaited: z.boolean().optional(),
@@ -81,8 +118,8 @@ export const harnessEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("cron_deleted"), cronId: z.string() }),
   z.object({
     type: z.literal("permission_denied"),
+    callId: z.string().optional(),
     toolName: z.string(),
-    toolUseId: z.string(),
     reasonType: z.string(),
     reason: z.string(),
   }),
@@ -115,10 +152,12 @@ export const harnessEventSchema = z.discriminatedUnion("type", [
     type: z.literal("usage"),
     model: z.string(),
     inputTokens: z.number(),
+    cachedInputTokens: z.number(),
+    cacheWriteTokens: z.number().optional(),
     outputTokens: z.number(),
-    cacheReadTokens: z.number(),
-    cacheWriteTokens: z.number(),
-    costUsd: z.number(),
+    reasoningTokens: z.number().optional(),
+    /** `null` when the harness reports no cost (a subscription, or a harness that never prices). */
+    costUsd: z.number().nullable(),
     durationMs: z.number(),
     numTurns: z.number().optional(),
     apiErrorStatus: z.number().int().optional(),

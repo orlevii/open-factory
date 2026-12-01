@@ -4,6 +4,7 @@ import { backgroundSchema, taskEndedSchema } from "./background.ts";
 import { sessionEventSchema } from "./events.ts";
 import { principalItemSchema } from "./principals.ts";
 import { liveCronSchema } from "./schedules.ts";
+import { opSchema } from "./tool-ops.ts";
 
 export const clientMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("ping") }),
@@ -35,13 +36,9 @@ export const agentStatusFrameSchema = z.object({
 });
 export type AgentStatusFrame = z.infer<typeof agentStatusFrameSchema>;
 
-/** A live block's retire key (U3 §11.2, §11.3): the server's `retire` list and the client's `retired` set. */
-export const liveKey = (messageId: string, index: number): string => `${messageId}:${index}`;
-
-/** One live text block's growth: `offset` is the block length before `append`, in UTF-16 code units. */
+/** One live text item's growth: `offset` is the item length before `append`, in UTF-16 code units. */
 const liveTextSchema = z.object({
-  messageId: z.string(),
-  index: z.number().int().nonnegative(),
+  itemKey: z.string(),
   offset: z.number().int().nonnegative(),
   append: z.string(),
   capped: z.boolean().optional(),
@@ -49,7 +46,7 @@ const liveTextSchema = z.object({
 
 /** A running subagent's counters, from `task_progress` (U3 §12). */
 const progressSchema = z.object({
-  toolUseId: z.string(),
+  callId: z.string(),
   description: z.string(),
   subagentType: z.string(),
   toolUses: z.number(),
@@ -61,7 +58,7 @@ export type SubagentProgress = z.infer<typeof progressSchema>;
 
 /**
  * Token streaming (U3 §11.3), never stored. An absent field means unchanged, `null` means cleared;
- * `retire` lists `messageId:index` keys removed without a persisted row; `reset` replaces the whole
+ * `retire` lists item keys removed without a persisted row; `reset` replaces the whole
  * live state with this frame's contents.
  */
 export const liveFrameSchema = z.object({
@@ -71,7 +68,8 @@ export const liveFrameSchema = z.object({
   retire: z.array(z.string()).optional(),
   toolInput: z
     .object({
-      toolUseId: z.string(),
+      callId: z.string(),
+      op: opSchema,
       name: z.string(),
       bytes: z.number(),
       target: z.string().optional(),

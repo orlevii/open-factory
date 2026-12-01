@@ -11,30 +11,12 @@ const TASK_NOUN: Record<TaskKind, [singular: string, plural: string]> = {
   other: ["task", "tasks"],
 };
 
-/** Classes a Claude Code background task by its `task_type` and the tool that started it. */
-export function taskKind(taskType: string, toolName: string | undefined): TaskKind {
-  switch (taskType) {
-    case "local_agent":
-    case "local_workflow":
-    case "in_process_teammate":
-    case "remote_agent":
-      return "agent";
-    case "monitor_mcp":
-    case "monitor_ws":
-      return "monitor";
-    case "local_bash":
-      return toolName === "Monitor" ? "monitor" : "shell";
-    default:
-      return "other";
-  }
-}
-
 export const backgroundTaskSchema = z.object({
   taskId: z.string(),
   kind: taskKindSchema,
   description: z.string(),
   startedAt: z.string(),
-  toolUseId: z.string().optional(),
+  callId: z.string().optional(),
   eventSeq: z.number().int().nonnegative().optional(),
   command: z.string().optional(),
   commandRedacted: z.literal(true).optional(),
@@ -60,13 +42,6 @@ export const taskEndedSchema = z.object({
   at: z.string(),
 });
 export type TaskEnded = z.infer<typeof taskEndedSchema>;
-
-/** Maps Claude Code's final task status to the outcome we show; unknown statuses count as completed. */
-export function taskOutcome(claudeStatus: string): TaskEnded["outcome"] {
-  if (claudeStatus === "failed") return "failed";
-  if (claudeStatus === "killed" || claudeStatus === "stopped") return "stopped";
-  return "completed";
-}
 
 /** "1 subagent, 2 shells, 1 monitor, 1 task": each kind present, in that order; "" for none. */
 export function backgroundCounts(tasks: readonly Pick<BackgroundTask, "kind">[]): string {

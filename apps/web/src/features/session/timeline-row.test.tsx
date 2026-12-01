@@ -260,7 +260,15 @@ const footerLine = (over: Partial<Extract<import("./rows").Row, { kind: "turn_fo
     <TimelineRow
       agentRef={refFor("dev")}
       spawned={false}
-      row={{ kind: "turn_footer", seq: 1, key: "1", durationMs: 4000, costUsd: 0, ...over }}
+      row={{
+        kind: "turn_footer",
+        seq: 1,
+        key: "1",
+        durationMs: 4000,
+        costUsd: 0,
+        tokens: 0,
+        ...over,
+      }}
       expanded={new Set()}
       toggle={() => {}}
       rowProps={() => ({})}
@@ -277,6 +285,13 @@ test("footer copy", () =>
 test("zero parts and sub-cent cost are omitted; singular tool call", () => {
   expect(footerLine({ toolCalls: 0, costUsd: 0.004 })).toBe("Worked 4s");
   expect(footerLine({ toolCalls: 1 })).toBe("Worked 4s · 1 tool call");
+});
+test("a turn without a cost shows its tokens in its footer", () => {
+  expect(footerLine({ toolCalls: 2, costUsd: null, tokens: 12_300 })).toBe(
+    "Worked 4s · 2 tool calls · 12.3k tokens",
+  );
+  expect(footerLine({ costUsd: null, tokens: 1 })).toBe("Worked 4s · 1 token");
+  expect(footerLine({ costUsd: null, tokens: 0 })).toBe("Worked 4s");
 });
 test("self-started turns say what woke the agent", () => {
   expect(footerLine({ durationMs: 12_000, origin: "task" })).toBe(
@@ -343,8 +358,7 @@ const usage: AnyEvent = {
   model: "m",
   inputTokens: 0,
   outputTokens: 0,
-  cacheReadTokens: 0,
-  cacheWriteTokens: 0,
+  cachedInputTokens: 0,
   costUsd: 0,
   durationMs: 2000,
   numTurns: 1,
@@ -483,13 +497,13 @@ test("final copy: 'Read 6 files, ran 4 commands · 1m 40s'", () => {
   const [g] = groupWork([
     ...reads,
     ...cmds,
-    { kind: "turn_footer", seq: 11, key: "11", durationMs: 1, costUsd: 0 },
+    { kind: "turn_footer", seq: 11, key: "11", durationMs: 1, costUsd: 0, tokens: 0 },
   ]);
   expect(workGroupText(g as Group)).toBe("Read 6 files, ran 4 commands · 1m 40s");
   const [one] = groupWork([
     call(1, "Edit", { file_path: "a" }),
     call(2, "Grep", { pattern: "x" }),
-    { kind: "turn_footer", seq: 3, key: "3", durationMs: 1, costUsd: 0 },
+    { kind: "turn_footer", seq: 3, key: "3", durationMs: 1, costUsd: 0, tokens: 0 },
   ]);
   expect(workGroupText(one as Group)).toBe("Edited 1 file, 1 other call · 2s");
 });

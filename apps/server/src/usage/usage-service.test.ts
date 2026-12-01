@@ -137,6 +137,7 @@ turn("a-late", "2026-11-21T05:00:00.000Z", 40_000);
 
 const zero = (): Totals => ({
   costUsd: 0,
+  costComplete: true,
   inputTokens: 0,
   outputTokens: 0,
   cacheWriteTokens: 0,
@@ -146,21 +147,28 @@ const zero = (): Totals => ({
 /** Sums the seeded objects (closed turns only, NULLs as 0); cost is summed in exact micro-dollars. */
 function reference(pred: (s: Seed) => boolean): Totals {
   let micros = 0;
+  let costed = 0;
   const r = zero();
   for (const s of turns) {
     if (s.open || !pred(s)) continue;
     micros += s.micros ?? 0;
+    if (s.micros === null) r.costComplete = false;
+    else costed++;
     r.inputTokens += s.inputTokens ?? 0;
     r.outputTokens += s.outputTokens ?? 0;
     r.cacheWriteTokens += s.cacheWriteTokens ?? 0;
     r.cacheReadTokens += s.cacheReadTokens ?? 0;
     r.turns++;
   }
-  r.costUsd = micros / 1e6;
+  r.costUsd = r.turns > 0 && costed === 0 ? null : micros / 1e6;
   return r;
 }
 const add = (a: Totals, b: Totals): Totals => ({
-  costUsd: (Math.round(a.costUsd * 1e6) + Math.round(b.costUsd * 1e6)) / 1e6,
+  costUsd:
+    a.costUsd === null && b.costUsd === null
+      ? null
+      : (Math.round((a.costUsd ?? 0) * 1e6) + Math.round((b.costUsd ?? 0) * 1e6)) / 1e6,
+  costComplete: a.costComplete && b.costComplete,
   inputTokens: a.inputTokens + b.inputTokens,
   outputTokens: a.outputTokens + b.outputTokens,
   cacheWriteTokens: a.cacheWriteTokens + b.cacheWriteTokens,
@@ -170,6 +178,7 @@ const add = (a: Totals, b: Totals): Totals => ({
 const sumOf = (xs: Totals[]) => xs.reduce(add, zero());
 const strip = <T extends Totals>(x: T): Totals => ({
   costUsd: x.costUsd,
+  costComplete: x.costComplete,
   inputTokens: x.inputTokens,
   outputTokens: x.outputTokens,
   cacheWriteTokens: x.cacheWriteTokens,
@@ -238,7 +247,7 @@ beforeAll(async () => {
       inputTokens: s.inputTokens,
       outputTokens: s.outputTokens,
       cacheWriteTokens: s.cacheWriteTokens,
-      cacheReadTokens: s.cacheReadTokens,
+      cachedInputTokens: s.cacheReadTokens,
       model: s.model,
       taskId: s.taskId,
       credentialId: s.credentialId,
@@ -315,7 +324,9 @@ function expectedAgents(pred: (s: Seed) => boolean) {
         total,
       },
     ];
-  }).sort((x, y) => y.total.costUsd - x.total.costUsd || x.handle.localeCompare(y.handle));
+  }).sort(
+    (x, y) => (y.total.costUsd ?? 0) - (x.total.costUsd ?? 0) || x.handle.localeCompare(y.handle),
+  );
 }
 
 test.each([7, 30, 90] as const)("agents(calendar %i) equals the reference", async (days) => {
@@ -370,7 +381,7 @@ test("credentials(30): totals, top 5 agents by cost, rate-limit state and unattr
     turns: reference((s) => pred(s) && s.credentialId === "c-a" && s.agentId === a.id).turns,
   }))
     .filter((x) => x.turns > 0)
-    .sort((x, y) => y.costUsd - x.costUsd || x.handle.localeCompare(y.handle));
+    .sort((x, y) => (y.costUsd ?? 0) - (x.costUsd ?? 0) || x.handle.localeCompare(y.handle));
   expect(perAgent.length).toBeGreaterThan(5);
   expect(alpha?.agents).toEqual(
     perAgent.slice(0, 5).map(({ ref, handle, costUsd }) => ({ ref, handle, costUsd })),
@@ -446,12 +457,16 @@ test("agent(lead, 30): spawner scope, by model, by task, spawned", async () => {
     // ties by model name, a NULL model last (Postgres's ascending order)
     .sort(
       (x, y) =>
-        y.costUsd - x.costUsd ||
+        (y.costUsd ?? 0) - (x.costUsd ?? 0) ||
         (x.model === null ? 1 : y.model === null ? -1 : x.model.localeCompare(y.model)),
     );
   expect(r?.byModel).toEqual(byModel);
   // a turn without a model is reported as null: the UI owns its label
-  expect(r?.byModel.find((m) => m.model === null)).toMatchObject({ turns: 1, costUsd: 0 });
+  expect(r?.byModel.find((m) => m.model === null)).toMatchObject({
+    turns: 1,
+    costUsd: null,
+    costComplete: false,
+  });
 
   const byTask = ["task1", "task2"]
     .map((id) => ({
@@ -459,7 +474,7 @@ test("agent(lead, 30): spawner scope, by model, by task, spawned", async () => {
       title: TASKS.find((k) => k.id === id)?.title ?? "",
       ...reference((s) => pred(s) && scope.includes(s.agentId) && s.taskId === id),
     }))
-    .sort((x, y) => y.costUsd - x.costUsd);
+    .sort((x, y) => (y.costUsd ?? 0) - (x.costUsd ?? 0));
   expect(r?.byTask).toEqual(byTask);
 
   expect(r?.spawned).toEqual([
@@ -508,23 +523,53 @@ test("agent(): a spawned agent's figure is its own; byTask holds the top 20; unk
 test("task(): attributed closed turns, any time; null without them", async () => {
   expect(await usage.task("task1")).toEqual({
     costUsd: (1_500_000 + 2_000_000 + 3_000_000) / 1e6,
+    costComplete: true,
     turns: 3,
   });
-  expect(await usage.task("task2")).toEqual({ costUsd: (31_250 + 5_000_000) / 1e6, turns: 2 });
+  expect(await usage.task("task2")).toEqual({
+    costUsd: (31_250 + 5_000_000) / 1e6,
+    costComplete: true,
+    turns: 2,
+  });
   // only an open turn carries task3
   expect(await usage.task("task3")).toBeNull();
   expect(await usage.task("no-such-task")).toBeNull();
 });
 
-test("the open turn is excluded everywhere and the NULL-cost turn counts with $0", async () => {
+test("the open turn is excluded everywhere and the NULL-cost turn counts with unknown cost", async () => {
   // Every other test's reference skips open turns; here the lead's own days show it directly.
   const lead = await usage.daily(7, { agentIds: ["a-lead"] });
   const d19 = lead.days.find((d) => d.date === "2026-11-19");
   expect(d19).toMatchObject({ turns: 0, costUsd: 0 }); // only the open turn started that day
   const d18 = lead.days.find((d) => d.date === "2026-11-18");
-  expect(d18).toMatchObject({ turns: 1, costUsd: 0, inputTokens: 0, cacheReadTokens: 0 });
+  expect(d18).toMatchObject({
+    turns: 1,
+    costUsd: null,
+    costComplete: false,
+    inputTokens: 0,
+    cacheReadTokens: 0,
+  });
   const page = await usage.agent(await refOfHandle(t.db, "lead"), 7);
   expect(page?.byTask.map((k) => k.key)).not.toContain(taskKey.get("task3"));
   const tree = await usage.agents({ kind: "rolling", days: 7 });
   expect(tree.agents.find((a) => a.handle === "lead")?.own.turns).toBe(5);
+});
+
+test("a usage total over a turn without cost is marked incomplete", async () => {
+  // Nov 17 (local) holds one costed turn each for w2, w3 and w4; give w2 a second turn without a cost.
+  await insertTurn(t.sql, {
+    id: "turn-nocost",
+    agentId: "a-w2",
+    startedAt: new Date("2026-11-17T13:00:00Z"),
+    costUsd: null,
+    inputTokens: 7,
+  });
+  try {
+    const p = await usage.agent(await refOfHandle(t.db, "w2"), 7);
+    expect(p?.total).toMatchObject({ costUsd: 0.6, costComplete: false, turns: 2 });
+    const complete = await usage.agent(await refOfHandle(t.db, "w3"), 7);
+    expect(complete?.total).toMatchObject({ costUsd: 0.8, costComplete: true });
+  } finally {
+    await t.sql`delete from turns where id = 'turn-nocost'`;
+  }
 });

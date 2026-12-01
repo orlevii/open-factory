@@ -8,7 +8,7 @@ import { AgentMenu } from "@/features/agents/agent-menu";
 import { formatDay } from "@/features/session/format";
 import { resetPhrase, StatusBadge } from "@/features/session/status-badge";
 import { UnsandboxedBadge } from "@/features/session/unsandboxed-badge";
-import { formatCost } from "@/features/usage/format";
+import { formatCostTotal } from "@/features/usage/format";
 import { useLongPress } from "@/hooks/use-long-press";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
@@ -100,12 +100,12 @@ function usageCell(row: AgentUsageRow | undefined, own: boolean) {
   // response without this agent means no turns.
   if (!row) return { text: "—", sr: `${lead}: none` };
   const t = own || row.kind === "ephemeral" ? row.own : row.total;
-  const text = formatCost(t.costUsd, t.turns);
+  const text = formatCostTotal(t);
   const sr =
     t.turns === 0
       ? `${lead}: none`
       : !own && row.kind === "persistent" && row.spawned && row.spawned.turns > 0
-        ? `${lead}: ${text} (own ${formatCost(row.own.costUsd, row.own.turns)}, spawned ${formatCost(row.spawned.costUsd, row.spawned.turns)})`
+        ? `${lead}: ${text} (own ${formatCostTotal(row.own)}, spawned ${formatCostTotal(row.spawned)})`
         : `${lead}: ${text}`;
   return { text, sr };
 }

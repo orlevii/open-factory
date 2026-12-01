@@ -1,7 +1,7 @@
 import type { Totals } from "@open-factory/shared";
 import type { ReactNode } from "react";
 import { formatTokens } from "@/features/session/format";
-import { formatCost } from "./format";
+import { formatCostTotal } from "./format";
 
 /** `18.0M` reads as `18M` in a line of figures. */
 const tokens = (n: number) => formatTokens(n).replace(/\.0(?=[kM]$)/, "");
@@ -45,15 +45,17 @@ export function UsageTotals({
         <dt className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground">
           Estimated cost
         </dt>
-        <dd className="text-base leading-5 font-semibold tabular-nums">
-          {formatCost(total.costUsd, total.turns)}
-        </dd>
+        <dd className="text-base leading-5 font-semibold tabular-nums">{formatCostTotal(total)}</dd>
         {persistent && spawnedTurns > 0 && (
           <dd className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground tabular-nums">
-            {`Own ${formatCost(own.costUsd, Math.max(own.turns, 1))} · spawned ${formatCost(
-              total.costUsd - own.costUsd,
-              spawnedTurns,
-            )}`}
+            {`Own ${formatCostTotal(own)} · spawned ${formatCostTotal({
+              costUsd:
+                total.costUsd === null && own.costUsd === null
+                  ? null
+                  : (total.costUsd ?? 0) - (own.costUsd ?? 0),
+              costComplete: total.costComplete,
+              turns: spawnedTurns,
+            })}`}
           </dd>
         )}
       </div>

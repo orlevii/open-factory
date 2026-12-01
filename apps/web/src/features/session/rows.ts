@@ -178,7 +178,10 @@ export type Row =
       durationMs: number;
       /** Omitted when the turn's start isn't loaded (the count would understate). */
       toolCalls?: number;
-      costUsd: number;
+      /** `null` when the harness reports no cost; the footer then shows `tokens`. */
+      costUsd: number | null;
+      /** Input plus output tokens of the turn. */
+      tokens: number;
       /** A self-started turn: a background task finished, or a cron fired. */
       origin?: "task" | "cron";
     };
@@ -586,6 +589,7 @@ export function buildRows(events: SessionEvent[]): {
             durationMs: usage.durationMs,
             ...(started ? { toolCalls: calls } : {}),
             costUsd: usage.costUsd,
+            tokens: usage.inputTokens + usage.outputTokens,
             ...(e.originKind === "task-notification"
               ? { origin: "task" as const }
               : e.originKind === "cron"

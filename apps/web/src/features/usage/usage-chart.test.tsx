@@ -7,6 +7,7 @@ function day(date: string, costUsd: number, turns: number): DayUsage {
   return {
     date,
     costUsd,
+    costComplete: true,
     turns,
     inputTokens: 0,
     outputTokens: 0,

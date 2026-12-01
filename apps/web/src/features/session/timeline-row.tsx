@@ -10,7 +10,7 @@ import { CommandBlock, CommandOutput } from "./command-rows";
 import { CompactionMarker } from "./compaction-marker";
 import { ConfigChangedLine } from "./config-changed-line";
 import { groupOpen } from "./display-passes";
-import { formatDuration, formatLastAt } from "./format";
+import { formatDuration, formatLastAt, formatTokens } from "./format";
 import { MessageBlock } from "./message-block";
 import { OutgoingMessage } from "./outgoing-message";
 import { QuietLine } from "./quiet-line";
@@ -82,7 +82,10 @@ function lostText(e: Extract<AnyEvent, { type: "background_work_lost" }>): React
 export function footerText(row: Extract<Row, { kind: "turn_footer" }>): string {
   const parts: string[] = [];
   if (row.toolCalls) parts.push(`${row.toolCalls} tool call${row.toolCalls === 1 ? "" : "s"}`);
-  if (row.costUsd >= 0.01) parts.push(`$${row.costUsd.toFixed(2)} est.`);
+  if (row.costUsd === null) {
+    if (row.tokens > 0)
+      parts.push(`${formatTokens(row.tokens)} ${row.tokens === 1 ? "token" : "tokens"}`);
+  } else if (row.costUsd >= 0.01) parts.push(`$${row.costUsd.toFixed(2)} est.`);
   const time = formatDuration(row.durationMs);
   const head = row.origin
     ? `Woke for ${row.origin === "cron" ? "a cron" : "a background task"} · ${time}`

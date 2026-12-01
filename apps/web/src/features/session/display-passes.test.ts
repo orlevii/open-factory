@@ -225,7 +225,14 @@ test("the summary: verbs by family in order of appearance, files counted once, d
 });
 
 test("a group is live while it is the newest row and no call lost its turn", () => {
-  const footer: Row = { kind: "turn_footer", seq: 9, key: "9", durationMs: 1000, costUsd: 0 };
+  const footer: Row = {
+    kind: "turn_footer",
+    seq: 9,
+    key: "9",
+    durationMs: 1000,
+    costUsd: 0,
+    tokens: 0,
+  };
   expect(groupWork([bash(1), bash(2)])[0]).toMatchObject({ live: true });
   expect(groupWork([bash(1), bash(2), footer])[0]).toMatchObject({ live: false });
   expect(groupWork([bash(1), bash(2), text(3)])[0]).toMatchObject({ live: false });

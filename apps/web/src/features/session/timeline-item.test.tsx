@@ -29,7 +29,14 @@ const message = (seq: number, id: string): Row => ({
   }),
   key: `${seq}:0`,
 });
-const footer: Row = { kind: "turn_footer", seq: 13, key: "13", durationMs: 5000, costUsd: 0 };
+const footer: Row = {
+  kind: "turn_footer",
+  seq: 13,
+  key: "13",
+  durationMs: 5000,
+  costUsd: 0,
+  tokens: 0,
+};
 
 const live = (key: string) =>
   document

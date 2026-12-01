@@ -53,7 +53,14 @@ const outgoing = (to: string | string[], result?: Record<string, unknown>): Row 
   turnOpen: false,
   key: "3",
 });
-const footer: Row = { kind: "turn_footer", seq: 9, key: "9", durationMs: 5000, costUsd: 0 };
+const footer: Row = {
+  kind: "turn_footer",
+  seq: 9,
+  key: "9",
+  durationMs: 5000,
+  costUsd: 0,
+  tokens: 0,
+};
 
 const labels = (row: Row) =>
   rowMenuItems(row, "dev")

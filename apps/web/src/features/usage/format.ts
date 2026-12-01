@@ -1,7 +1,7 @@
 /** `—` when no turn ran; `<$0.01` below a cent; cents under $1,000, whole dollars from there. The
  *  amount is rounded to cents first, so $999.996 reads "$1,000" rather than "$1,000.00". */
-export function formatCost(usd: number, turns: number): string {
-  if (turns === 0) return "—";
+export function formatCost(usd: number | null, turns: number): string {
+  if (turns === 0 || usd === null) return "—";
   if (usd === 0) return "$0.00";
   if (usd < 0.01) return "<$0.01";
   // toPrecision drops float noise first, so a half cent (999.995 is 999.99499... as a double) rounds up.
@@ -10,9 +10,21 @@ export function formatCost(usd: number, turns: number): string {
   return `$${cents.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-export function formatCostEst(usd: number, turns: number): string {
+export function formatCostEst(usd: number | null, turns: number): string {
   const cost = formatCost(usd, turns);
   return cost === "—" ? cost : `${cost} est.`;
+}
+
+export const CLAUDE_CODE_ONLY = "(Claude Code only)";
+
+/** A total's cost, with the visible note when some summed turn has no cost: "$1.20 (Claude Code only)". `—` when none
+ *  of its turns has a cost (or there are no turns). */
+export function formatCostTotal(
+  t: { costUsd: number | null; costComplete: boolean; turns: number },
+  est = false,
+): string {
+  const text = est ? formatCostEst(t.costUsd, t.turns) : formatCost(t.costUsd, t.turns);
+  return text === "—" || t.costComplete ? text : `${text} ${CLAUDE_CODE_ONLY}`;
 }
 
 /** A `YYYY-MM-DD` day as numbers, so no zone can shift it. */

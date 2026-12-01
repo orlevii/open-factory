@@ -78,6 +78,8 @@ exports[`persisted events stay the same > session-state-changed-background 1`] =
 
 exports[`persisted events stay the same > u3/attach-file-path 1`] = `"14 53b71ade3f302eb8fdfe67ee057c5e5c14cab85536ab02de38fe6dac05fe836c"`;
 
+exports[`persisted events stay the same > u3/control-initialize-2.1.331-internal 1`] = `"0 4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"`;
+
 exports[`persisted events stay the same > u3/control-initialize-commands 1`] = `"0 4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"`;
 
 exports[`persisted events stay the same > u3/partial-interrupt-mid-text 1`] = `"10 8be8ec2237448a450361ce23806f85c7401befefa46692ecdee807219952168a"`;

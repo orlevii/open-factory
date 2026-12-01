@@ -6,7 +6,7 @@ import { z } from "zod";
 import { formatTime } from "./format";
 import { useLongPressRegion } from "./long-press-region";
 import { ClampedMarkdown } from "./message-block";
-import type { Row } from "./rows";
+import { factoryArgs, type Row } from "./rows";
 import { type Party, type PartyKind, SpeakerLine, useSpeakers } from "./speaker-line";
 import { denialText, ToolCallRow } from "./tool-call-row";
 import { parseWho, whoName } from "./who";
@@ -42,7 +42,7 @@ export function parseSendResults(result: OutgoingRow["result"]): SendResults | u
   if (parsedResults.has(result)) return parsedResults.get(result);
   let sent: SendResults | undefined;
   try {
-    const r = sendResultsSchema.safeParse(JSON.parse(result.content));
+    const r = sendResultsSchema.safeParse(JSON.parse(result.text));
     sent = r.success
       ? {
           results: r.data.results.flatMap((x) => {
@@ -113,7 +113,7 @@ export function OutgoingMessage({
   onToggleCall(): void;
   rowProps: Record<string, unknown>;
 }) {
-  const input = row.call.input as { to: string[]; body: string; urgent?: unknown };
+  const input = factoryArgs(row.call) as { to: string[]; body: string; urgent?: unknown };
   const sent = parseSendResults(row.result);
   const parties = partiesOf(row, input.to);
   const failed = row.result?.isError === true;
@@ -151,7 +151,7 @@ export function FailedNote({ row }: { row: BlockRow }) {
     <span className="flex items-center gap-1.5">
       <CircleAlert aria-hidden="true" className="size-3.5 shrink-0 text-destructive" />
       <span className="min-w-0 [overflow-wrap:anywhere]">
-        {row.denial ? denialText(row.denial.reason) : row.result?.content}
+        {row.denial ? denialText(row.denial.reason) : row.result?.text}
       </span>
     </span>
   );

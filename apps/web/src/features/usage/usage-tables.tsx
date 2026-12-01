@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { type ReactNode, useId } from "react";
 import { formatTokens } from "@/features/session/format";
 import { LINK_CLASS } from "@/features/session/message-block";
-import { formatCost } from "./format";
+import { formatCostTotal } from "./format";
 
 /** The shared link underline, with a focus ring for links inside table cells. */
 export const linkClass = `${LINK_CLASS} rounded-sm`;
@@ -14,7 +14,7 @@ export const td = "py-1.5 pr-4 align-top last:pr-0";
 export const tdNum = `${td} text-right tabular-nums`;
 
 const allTokens = (t: Totals) =>
-  t.inputTokens + t.outputTokens + t.cacheWriteTokens + t.cacheReadTokens;
+  t.inputTokens + t.outputTokens + t.cacheWriteTokens + t.cachedInputTokens;
 
 /** An h2 and its real `<table>`, named by the heading; `note` sits between them. */
 function Section({
@@ -79,7 +79,7 @@ export function ByModelTable({ rows }: { rows: AgentUsage["byModel"] }) {
           </td>
           <td className={tdNum}>{r.turns.toLocaleString("en-US")}</td>
           <td className={tdNum}>{formatTokens(allTokens(r))}</td>
-          <td className={tdNum}>{formatCost(r.costUsd, r.turns)}</td>
+          <td className={tdNum}>{formatCostTotal(r)}</td>
         </tr>
       ))}
     </Section>
@@ -109,7 +109,7 @@ export function ByTaskTable({ rows }: { rows: AgentUsage["byTask"] }) {
           </td>
           <td className={td}>{r.title}</td>
           <td className={tdNum}>{r.turns.toLocaleString("en-US")}</td>
-          <td className={tdNum}>{formatCost(r.costUsd, r.turns)}</td>
+          <td className={tdNum}>{formatCostTotal(r)}</td>
         </tr>
       ))}
     </Section>
@@ -144,7 +144,7 @@ export function SpawnedTable({ rows }: { rows: AgentUsage["spawned"] }) {
             )}
           </td>
           <td className={tdNum}>{r.turns.toLocaleString("en-US")}</td>
-          <td className={tdNum}>{formatCost(r.costUsd, r.turns)}</td>
+          <td className={tdNum}>{formatCostTotal(r)}</td>
         </tr>
       ))}
     </Section>

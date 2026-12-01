@@ -26,15 +26,20 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:03.000Z",
     "event": {
-      "blockIndex": 0,
+      "args": {
+        "background": true,
+        "command": "sleep 20; echo FINITE-DONE-55",
+        "description": "Sleep 20 seconds then echo marker",
+        "op": "shell"
+      },
+      "callId": "toolu_01AXTksYGuNHho3MMNZTCuaV",
       "input": {
         "command": "sleep 20; echo FINITE-DONE-55",
         "description": "Sleep 20 seconds then echo marker",
         "run_in_background": true
       },
-      "messageId": "msg_011ChAkKjoqHpM5ZcYZ316XK",
+      "itemKey": "msg_011ChAkKjoqHpM5ZcYZ316XK:0",
       "name": "Bash",
-      "toolUseId": "toolu_01AXTksYGuNHho3MMNZTCuaV",
       "type": "tool_call"
     },
     "seq": 3,
@@ -60,8 +65,8 @@
       "tasks": [
         {
           "description": "Sleep 20 seconds then echo marker",
-          "taskId": "bawsduqot",
-          "taskType": "local_bash"
+          "kind": "shell",
+          "taskId": "bawsduqot"
         }
       ],
       "type": "background_tasks"
@@ -73,10 +78,11 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:06.000Z",
     "event": {
+      "callId": "toolu_01AXTksYGuNHho3MMNZTCuaV",
+      "command": "sleep 20; echo FINITE-DONE-55",
       "description": "Sleep 20 seconds then echo marker",
+      "kind": "shell",
       "taskId": "bawsduqot",
-      "taskType": "local_bash",
-      "toolUseId": "toolu_01AXTksYGuNHho3MMNZTCuaV",
       "type": "background_task_started"
     },
     "seq": 6,
@@ -86,14 +92,14 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:07.000Z",
     "event": {
-      "content": "Command running in background with ID: bawsduqot. Output is being written to: /tmp/claude-uid/-spike-work-a/979e095c-95c5-4577-81c6-bad18d640a36/tasks/bawsduqot.output. You will be notified when it completes. To check interim output, use Read on that file path.",
-      "isError": false,
-      "meta": {
+      "callId": "toolu_01AXTksYGuNHho3MMNZTCuaV",
+      "detail": {
         "backgroundTaskId": "bawsduqot",
         "interrupted": false,
-        "tool": "Bash"
+        "op": "shell"
       },
-      "toolUseId": "toolu_01AXTksYGuNHho3MMNZTCuaV",
+      "isError": false,
+      "text": "Command running in background with ID: bawsduqot. Output is being written to: /tmp/claude-uid/-spike-work-a/979e095c-95c5-4577-81c6-bad18d640a36/tasks/bawsduqot.output. You will be notified when it completes. To check interim output, use Read on that file path.",
       "type": "tool_result"
     },
     "seq": 7,
@@ -103,8 +109,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:08.000Z",
     "event": {
-      "blockIndex": 1,
-      "messageId": "msg_011ChAkKtwWZjYg59HvwEkbw",
+      "itemKey": "msg_011ChAkKtwWZjYg59HvwEkbw:1",
       "text": "Started the background sleep-and-echo job (task `bawsduqot`); its `FINITE-DONE-55` output will arrive as a completion notification.",
       "type": "assistant_text"
     },
@@ -115,8 +120,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:09.000Z",
     "event": {
-      "cacheReadTokens": 37531,
       "cacheWriteTokens": 14786,
+      "cachedInputTokens": 37531,
       "costUsd": 0.00344591,
       "durationMs": 3578,
       "inputTokens": 4,
@@ -144,7 +149,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:11.000Z",
     "event": {
-      "status": "completed",
+      "outcome": "completed",
       "summary": "Background command \"Sleep 20 seconds then echo marker\" completed (exit code 0)",
       "taskId": "bawsduqot",
       "type": "background_task_finished"
@@ -175,8 +180,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:14.000Z",
     "event": {
-      "blockIndex": 1,
-      "messageId": "msg_011ChAkMNoqFXd7C4brkRbYW",
+      "itemKey": "msg_011ChAkMNoqFXd7C4brkRbYW:1",
       "text": "The background job `bawsduqot` finished with exit code 0; its `FINITE-DONE-55` output is in the task output file.",
       "type": "assistant_text"
     },
@@ -187,8 +191,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:15.000Z",
     "event": {
-      "cacheReadTokens": 29639,
       "cacheWriteTokens": 2376,
+      "cachedInputTokens": 29639,
       "costUsd": 0.00085979,
       "durationMs": 1565,
       "inputTokens": 2,

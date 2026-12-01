@@ -10,10 +10,11 @@ import { CommandBlock, CommandOutput } from "./command-rows";
 import { CompactionMarker } from "./compaction-marker";
 import { ConfigChangedLine } from "./config-changed-line";
 import { groupOpen } from "./display-passes";
-import { formatDuration, formatLastAt } from "./format";
+import { formatDuration, formatLastAt, formatTokens } from "./format";
 import { MessageBlock } from "./message-block";
 import { OutgoingMessage } from "./outgoing-message";
 import { QuietLine } from "./quiet-line";
+import { NoticeRowView, PlanRowView, RetryingRowView, WaitingRowView } from "./quiet-rows";
 import { NestedRow } from "./row-chrome";
 import { isNoticeKind, type Row } from "./rows";
 import { Actor, SpawnBlock, TerminateLine, terminatedPhrase } from "./spawn-block";
@@ -82,7 +83,10 @@ function lostText(e: Extract<AnyEvent, { type: "background_work_lost" }>): React
 export function footerText(row: Extract<Row, { kind: "turn_footer" }>): string {
   const parts: string[] = [];
   if (row.toolCalls) parts.push(`${row.toolCalls} tool call${row.toolCalls === 1 ? "" : "s"}`);
-  if (row.costUsd >= 0.01) parts.push(`$${row.costUsd.toFixed(2)} est.`);
+  if (row.costUsd === null) {
+    if (row.tokens > 0)
+      parts.push(`${formatTokens(row.tokens)} ${row.tokens === 1 ? "token" : "tokens"}`);
+  } else if (row.costUsd >= 0.01) parts.push(`$${row.costUsd.toFixed(2)} est.`);
   const time = formatDuration(row.durationMs);
   const head = row.origin
     ? `Woke for ${row.origin === "cron" ? "a cron" : "a background task"} · ${time}`
@@ -138,9 +142,9 @@ export function quietText(e: AnyEvent, interrupted = false): ReactNode {
     case "model_fallback":
       return `Switched to a fallback model: ${e.message}`;
     case "background_task_started":
-      return `Background task started: ${e.description ?? e.taskType}`;
+      return `Background task started: ${e.description ?? e.kind}`;
     case "background_task_finished":
-      return `Background task ${e.status}: ${e.summary}`;
+      return `Background task ${e.outcome}: ${e.summary}`;
     case "cron_created":
       return `Cron created: ${e.humanSchedule.toLowerCase()}${e.durable ? " (kept on disk)" : ""}`;
     case "cron_deleted":
@@ -529,6 +533,28 @@ export function TimelineRow(props: TimelineRowProps) {
       );
     case "turn_footer":
       return <QuietLine rowProps={rp}>{footerText(row)}</QuietLine>;
+    case "notice":
+      return (
+        <NoticeRowView
+          row={row}
+          expanded={expanded.has(row.key)}
+          onToggle={() => toggle(row.key)}
+          rowProps={rp}
+        />
+      );
+    case "retrying":
+      return <RetryingRowView row={row} rowProps={rp} />;
+    case "waiting":
+      return <WaitingRowView row={row} rowProps={rp} />;
+    case "plan":
+      return (
+        <PlanRowView
+          row={row}
+          expanded={expanded.has(row.key)}
+          onToggle={() => toggle(row.key)}
+          rowProps={rp}
+        />
+      );
     case "command":
       return (
         <div {...rp}>

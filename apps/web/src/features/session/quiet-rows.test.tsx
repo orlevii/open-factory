@@ -1,0 +1,215 @@
+import type { AnyEvent } from "@open-factory/shared";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { refFor } from "@/test/refs";
+import { resetSeq, se } from "@/test/session-fixtures";
+import { rowMenuItems } from "./row-menu";
+import { buildRows, type Row } from "./rows";
+import { TimelineRow } from "./timeline-row";
+
+const NOW = new Date(2026, 10, 19, 19, 40);
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
+  resetSeq();
+});
+afterEach(() => vi.useRealTimers());
+
+const at = (h: number, m: number) => new Date(2026, 10, 19, h, m).toISOString();
+const ev = (event: AnyEvent, when = at(19, 30), turnId: string | null = "t1") => ({
+  ...se(event, turnId),
+  at: when,
+});
+
+const retry = (attempt: number, when?: string) =>
+  ev({ type: "retrying", attempt, max: 5, message: "overloaded" }, when);
+const notice = (text: string, over: Partial<Extract<AnyEvent, { type: "notice" }>> = {}) =>
+  ev({
+    type: "notice",
+    harness: "claude",
+    nativeType: "system/status",
+    text,
+    level: "info",
+    ...over,
+  });
+
+function Rows({ rows }: { rows: Row[] }) {
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  return (
+    <div>
+      {rows.map((row) => (
+        <TimelineRow
+          key={row.key}
+          agentRef={refFor("dev")}
+          row={row}
+          expanded={open}
+          toggle={(k) => setOpen((s) => (s.has(k) ? new Set() : new Set([k])))}
+          rowProps={(r) => ({ "data-row": r.key })}
+          failedIds={new Set()}
+          interruptedEnds={new Set()}
+        />
+      ))}
+    </div>
+  );
+}
+const show = (events: ReturnType<typeof ev>[]) => {
+  const { rows } = buildRows(events);
+  render(<Rows rows={rows} />);
+  return rows;
+};
+
+test("three retries then text show one row: Retried 3 times", () => {
+  const rows = show([
+    retry(1, at(19, 30)),
+    retry(2, at(19, 31)),
+    retry(3, at(19, 32)),
+    ev({ type: "assistant_text", text: "Done." }),
+  ]);
+  expect(rows.map((r) => r.kind)).toEqual(["retrying", "text"]);
+  expect(screen.getAllByText(/Retried/)).toHaveLength(1);
+  expect(screen.getByText("Retried 3 times · last 19:32")).toBeInTheDocument();
+});
+
+test("retrying shows the live count while retrying", () => {
+  show([retry(1), retry(2)]);
+  expect(screen.getByText("Retrying (2/5)…")).toBeInTheDocument();
+});
+
+test("the retrying message shows control characters as tokens", async () => {
+  show([ev({ type: "retrying", attempt: 1, max: 5, message: "bad\u001b[31mred" })]);
+  await userEvent.click(screen.getByText("Retrying (1/5)…"));
+  expect(screen.getByText("bad⟨ESC⟩[31mred")).toBeInTheDocument();
+});
+
+test("retries in different turns are separate rows", () => {
+  const rows = buildRows([
+    retry(1),
+    ev({ type: "turn_started" }, at(19, 31), "t2"),
+    ev({ type: "retrying", attempt: 1, max: 5, message: "x" }, at(19, 32), "t2"),
+  ]).rows;
+  expect(rows.map((r) => r.kind)).toEqual(["retrying", "retrying"]);
+  expect(rows[0]).toMatchObject({ settled: true, count: 1 });
+});
+
+test("a sleeping agent shows Sleeping 30s", () => {
+  show([ev({ type: "waiting", reason: "sleep", durationMs: 30_000 })]);
+  expect(screen.getByText("Sleeping 30s")).toBeInTheDocument();
+});
+
+test("waiting on subagents is static text", () => {
+  show([ev({ type: "waiting", reason: "subagents" })]);
+  expect(screen.getByText("Waiting on subagents")).toBeInTheDocument();
+});
+
+test("identical notices merge with a count", () => {
+  const rows = show([
+    notice("Rate limit near", { level: "warning" }),
+    notice("Rate limit near", { level: "warning" }),
+  ]);
+  expect(rows).toHaveLength(1);
+  expect(document.querySelector("[data-row]")).toHaveTextContent(
+    "Rate limit near · 2 times · last 19:30",
+  );
+});
+
+test("different notices stay apart", () => {
+  const rows = show([notice("a"), notice("b"), notice("b", { nativeType: "other" })]);
+  expect(rows).toHaveLength(3);
+});
+
+test("a warning notice pairs the icon with the word Warning; an info notice has none", () => {
+  const { unmount } = render(
+    <Rows rows={buildRows([notice("careful", { level: "warning" })]).rows} />,
+  );
+  expect(document.querySelector("[data-row]")).toHaveTextContent("Warningcareful");
+  unmount();
+  render(<Rows rows={buildRows([notice("fyi")]).rows} />);
+  expect(document.querySelector("[data-row]")).not.toHaveTextContent("Warning");
+});
+
+test("a notice wraps and is at least 32px high: it never truncates", () => {
+  show([notice("a long notice ".repeat(30))]);
+  const b = document.querySelector("[data-row]") as HTMLElement;
+  expect(b.className).toContain("min-h-8");
+  expect(b.className).not.toContain("truncate");
+  expect(b.querySelector(".truncate")).toBeNull();
+});
+
+test("a notice payload shows control characters visibly", async () => {
+  show([notice("hi", { payload: "safe ‮ evil" })]);
+  await userEvent.click(screen.getByRole("button"));
+  const body = document.querySelector("[data-row-body] pre") as HTMLElement;
+  expect(body.textContent).toContain("⟨U+202E⟩");
+  expect(body.textContent).not.toContain("‮");
+  expect(body.className).toContain("whitespace-pre-wrap");
+});
+
+test("a notice with an object payload shows it as JSON", async () => {
+  show([notice("hi", { payload: { a: 1 } })]);
+  await userEvent.click(screen.getByRole("button"));
+  expect(document.querySelector("[data-row-body] pre")?.textContent).toBe('{\n  "a": 1\n}');
+});
+
+test("a notice's ⋯ menu has Copy text and View raw", () => {
+  const [row] = buildRows([notice("hello")]).rows;
+  const items = rowMenuItems(row as Row, refFor("dev"));
+  expect(items.filter((i) => i.kind === "copy").map((i) => i.label)).toEqual([
+    "Copy link",
+    "Copy text",
+  ]);
+  expect(items.find((i) => i.kind === "call")).toMatchObject({ label: "View raw" });
+});
+
+test("quiet rows have no tooth and no spinner", () => {
+  const { container } = render(
+    <Rows
+      rows={
+        buildRows([
+          retry(1),
+          ev({ type: "waiting", reason: "sleep", durationMs: 1000 }),
+          notice("n"),
+        ]).rows
+      }
+    />,
+  );
+  expect(container.querySelector(".of-tooth, [role=progressbar], .animate-spin")).toBeNull();
+});
+
+test("a plan update reads Updated plan and lists its steps when opened", async () => {
+  show([
+    ev({
+      type: "plan_updated",
+      steps: [
+        { text: "one", status: "completed" },
+        { text: "two", status: "pending" },
+      ],
+    }),
+  ]);
+  expect(screen.getByRole("button")).toHaveTextContent("Updated plan · 1/2 done");
+  await userEvent.click(screen.getByRole("button"));
+  expect(screen.getAllByRole("listitem").map((i) => i.textContent)).toEqual([
+    "Done: one",
+    "To do: two",
+  ]);
+});
+
+test("input_accepted shows nothing", () => {
+  expect(buildRows([ev({ type: "input_accepted" })]).rows).toEqual([]);
+});
+
+test("a notice without a payload has no disclosure button", () => {
+  show([notice("fyi")]);
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(document.querySelector("[aria-expanded]")).toBeNull();
+  expect(screen.getByText("fyi")).toBeInTheDocument();
+});
+
+test("a notice with a payload discloses only the payload, never the envelope", async () => {
+  show([notice("hi", { payload: { a: 1 } })]);
+  await userEvent.click(screen.getByRole("button"));
+  const body = document.querySelector("[data-row-body] pre")?.textContent ?? "";
+  expect(body).toContain('"a": 1');
+  for (const key of ["harness", "nativeType", "level"]) expect(body).not.toContain(key);
+});

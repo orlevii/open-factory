@@ -11,18 +11,14 @@ export type BackgroundTask = {
   state: "running" | "finished" | "failed" | "stopped";
   summary?: string;
 };
-const taskState = (status: string): BackgroundTask["state"] =>
-  status === "failed"
-    ? "failed"
-    : status === "stopped" || status === "killed"
-      ? "stopped"
-      : "finished";
+const taskState = (outcome: Ev<"background_task_finished">["outcome"]): BackgroundTask["state"] =>
+  outcome === "completed" ? "finished" : outcome;
 /** Where a subagent stands (U3 §12): "background" for an auto-backgrounded call until its
  *  `background_task_finished`; "stopped" when the process exited first, or, for a foreground call,
  *  when its turn ended with no result. */
 export type SubagentState = "running" | "done" | "failed" | "background" | "stopped";
 
-/** A factory tool call shown as its own block or line, paired with its result by `toolUseId`. */
+/** A factory tool call shown as its own block or line, paired with its result by `callId`. */
 type FactoryCall = {
   seq: number;
   at: string;
@@ -69,7 +65,7 @@ export type Row =
       /** Cut at 64 KiB (U3 §11.2): the persisted row's `truncated.text`, or a live block's `capped`. */
       capped?: boolean;
       /** A streaming block from `state.live` (U3 §11.4), built by `Timeline`, never by `buildRows`: it
-       *  shares its key (`t:<messageId>:<blockIndex>`) with the persisted row that retires it. */
+       *  shares its key (`t:<itemKey>`) with the persisted row that retires it. */
       live?: true;
     }
   | {
@@ -91,7 +87,7 @@ export type Row =
       children: Row[];
       key: string;
     }
-  /** An `Agent`/`Task` call (U3 §12), rendered as a subagent card; its transcript is `children`. The
+  /** An `subagent` call (U3 §12), rendered as a subagent card; its transcript is `children`. The
    *  persisted figures are flat primitives, so the shallow stabilization compares them. */
   | {
       kind: "subagent";
@@ -103,12 +99,12 @@ export type Row =
       truncated?: Record<string, number>;
       denial?: Ev<"permission_denied">;
       state: SubagentState;
-      /** Auto-backgrounded (meta `Agent{async}`, or a background task it started): its state and
+      /** Auto-backgrounded (result detail `async`, or a background task it started): its state and
        *  result come only from `background_task_finished`, never the launch notice. */
       async: boolean;
       /** The finished background task's summary: an async subagent's result. */
       summary?: string;
-      /** From Agent meta or `background_task_finished.usage`; absent when neither says. */
+      /** From the result's detail or `background_task_finished.usage`; absent when neither says. */
       toolUses?: number;
       tokens?: number;
       durationMs?: number;
@@ -139,6 +135,47 @@ export type Row =
       seqs?: number[];
     }
   | { kind: "denied"; seq: number; event: Ev<"permission_denied">; key: string }
+  /** Something the harness said that has no neutral event (§17.5): a quiet row. Identical consecutive
+   *  notices (same `nativeType` and `text`) merge into the first's row: `count`, `lastAt`, `seqs`. */
+  | {
+      kind: "notice";
+      seq: number;
+      at: string;
+      event: Ev<"notice">;
+      key: string;
+      count?: number;
+      lastAt?: string;
+      seqs?: number[];
+    }
+  /** The harness retrying after a failure: consecutive retries in a turn are one row, updated in
+   *  place while they go on and settled once anything else follows. */
+  | {
+      kind: "retrying";
+      seq: number;
+      at: string;
+      /** The newest retry's attempt, of at most `max`; `message` says why. */
+      attempt: number;
+      max?: number;
+      message: string;
+      /** How many retries the row holds, and when the last one was. */
+      count: number;
+      lastAt: string;
+      /** A different event followed: the retrying is over. */
+      settled: boolean;
+      seqs: number[];
+      key: string;
+    }
+  /** The agent is idle on purpose: asleep, or waiting for its subagents. */
+  | {
+      kind: "waiting";
+      seq: number;
+      at: string;
+      reason: Ev<"waiting">["reason"];
+      durationMs?: number;
+      key: string;
+    }
+  /** The plan the agent keeps (`plan_updated`): the same checklist a plan call shows. */
+  | { kind: "plan"; seq: number; at: string; steps: Ev<"plan_updated">["steps"]; key: string }
   | { kind: "quiet"; seq: number; event: AnyEvent; key: string }
   /** Raw input a human sent (I1 §5.1, `operator_input`): `text` as typed, `by` `@handle`. `pending`
    *  marks the tail block of a send that has no row yet. */
@@ -178,7 +215,10 @@ export type Row =
       durationMs: number;
       /** Omitted when the turn's start isn't loaded (the count would understate). */
       toolCalls?: number;
-      costUsd: number;
+      /** `null` when the harness reports no cost; the footer then shows `tokens`. */
+      costUsd: number | null;
+      /** Input plus output tokens of the turn. */
+      tokens: number;
       /** A self-started turn: a background task finished, or a cron fired. */
       origin?: "task" | "cron";
     };
@@ -194,6 +234,7 @@ const HIDDEN = new Set([
   "background_tasks",
   "rate_limited",
   "rate_limit_status",
+  "input_accepted",
 ]);
 
 /** Events with no line of their own in context (S5 UI design §3.3). */
@@ -246,13 +287,24 @@ function endedTurns(events: SessionEvent[]) {
   return { ended, lastExitSeq, lastTurnStartSeq };
 }
 
-export const SEND_MESSAGE_TOOL = "mcp__factory__send_message";
+/** A factory MCP tool call (the factory's own tools: `send_message`, `spawn_agent`, ...). */
+export const isFactoryCall = (e: Ev<"tool_call">): boolean =>
+  e.args.op === "mcp" && e.args.server === "factory";
+
+/** The factory tool a call is, or undefined when it isn't a factory call. */
+const factoryTool = (e: Ev<"tool_call">): string | undefined =>
+  e.args.op === "mcp" && e.args.server === "factory" ? e.args.tool : undefined;
+
+const isStr = (v: unknown) => typeof v === "string";
+/** The arguments of a factory block's call (`factoryKind` has checked their shape). */
+export const factoryArgs = (e: Ev<"tool_call">): Record<string, unknown> | null =>
+  e.args.op === "mcp" ? (e.args.arguments as Record<string, unknown> | null) : null;
 
 /** A `send_message` call with a list of string recipients and a string `body` renders as an outgoing
  *  message; any other shape (a bare string `to` is one) falls back to the generic tool row (UI design §2.5). */
 export function isSendMessageCall(e: Ev<"tool_call">): boolean {
-  if (e.name !== SEND_MESSAGE_TOOL) return false;
-  const i = e.input as Record<string, unknown> | null;
+  if (factoryTool(e) !== "send_message") return false;
+  const i = factoryArgs(e);
   return (
     !!i &&
     Array.isArray(i.to) &&
@@ -278,25 +330,21 @@ const NOT_SPEECH = new Set(["member_update", "peer_joined", "peer_left"]);
 /** The top-level speech rows one event becomes: a windowed view counts events, not rows. */
 export function speechCount(e: AnyEvent): number {
   if (e.type === "message_in") return e.messages.filter((m) => !NOT_SPEECH.has(m.kind)).length;
-  if (e.type === "assistant_text") return e.parentToolUseId ? 0 : 1;
-  if (e.type === "tool_call") return !e.parentToolUseId && isSendMessageCall(e) ? 1 : 0;
+  if (e.type === "assistant_text") return e.parentCallId ? 0 : 1;
+  if (e.type === "tool_call") return !e.parentCallId && isSendMessageCall(e) ? 1 : 0;
   return 0;
 }
-
-export const SPAWN_AGENT_TOOL = "mcp__factory__spawn_agent";
-export const TERMINATE_AGENT_TOOL = "mcp__factory__terminate_agent";
-
-const isStr = (v: unknown) => typeof v === "string";
 
 /** Which factory block a call renders as; any other shape falls back to the generic tool row
  *  (S6 UI design §2.5, S7 UI design §4.1-§4.2). */
 function factoryKind(e: Ev<"tool_call">): "outgoing" | "spawn" | "terminate" | undefined {
   if (isSendMessageCall(e)) return "outgoing";
-  const i = e.input as Record<string, unknown> | null;
+  const i = factoryArgs(e);
   if (!i) return undefined;
-  if (e.name === SPAWN_AGENT_TOOL && isStr(i.profile) && isStr(i.description) && isStr(i.prompt))
+  const tool = factoryTool(e);
+  if (tool === "spawn_agent" && isStr(i.profile) && isStr(i.description) && isStr(i.prompt))
     return "spawn";
-  if (e.name === TERMINATE_AGENT_TOOL && isStr(i.target)) return "terminate";
+  if (tool === "terminate_agent" && isStr(i.target)) return "terminate";
   return undefined;
 }
 
@@ -324,11 +372,9 @@ function messageRows(se: SessionEvent, messages: Envelope[]): Row[] {
   return out;
 }
 
-const SUBAGENT_TOOLS = new Set(["Agent"]);
-
 /** The key a text block renders under (U3 §11.4): the live block and the persisted row that retires
  *  it share it, so React keeps the element (same DOM, selection and focus) at the handoff. */
-export const textRowKey = (messageId: string, blockIndex: number) => `t:${messageId}:${blockIndex}`;
+export const textRowKey = (itemKey: string) => `t:${itemKey}`;
 
 /** The key a raw send renders under (I1 §5): its "Sending" block, its queue item and the
  *  `operator_input` row share it, so one node lives from send to timeline. */
@@ -357,6 +403,9 @@ export function buildRows(events: SessionEvent[]): {
   const backgrounded = new Set<SubagentRow>();
   const outgoing = new Map<string, FactoryRow>();
   const top: Row[] = [];
+  // The open retrying row and its turn: a retry in the same turn joins it; any other event settles it.
+  let retrying: Extract<Row, { kind: "retrying" }> | undefined;
+  let retryTurn: string | null | undefined;
   const place = (row: Row, parent?: string) => {
     const p = parent ? tools.get(parent) : undefined;
     (p ? p.children : top).push(row);
@@ -395,9 +444,70 @@ export function buildRows(events: SessionEvent[]): {
       tasks.clear();
     }
     if (HIDDEN.has(e.type) || silent(e, top.at(-1))) continue;
+    if (retrying && e.type !== "retrying") {
+      retrying.settled = true;
+      retrying = undefined;
+    }
     switch (e.type) {
+      case "retrying": {
+        if (retrying && se.turnId === retryTurn) {
+          retrying.attempt = e.attempt;
+          if (e.max !== undefined) retrying.max = e.max;
+          else delete retrying.max;
+          retrying.message = e.message;
+          retrying.count++;
+          retrying.lastAt = se.at;
+          retrying.seqs.push(se.seq);
+          break;
+        }
+        if (retrying) retrying.settled = true;
+        retrying = {
+          kind: "retrying",
+          seq: se.seq,
+          at: se.at,
+          attempt: e.attempt,
+          ...(e.max !== undefined ? { max: e.max } : {}),
+          message: e.message,
+          count: 1,
+          lastAt: se.at,
+          settled: false,
+          seqs: [se.seq],
+          key: `${se.seq}`,
+        };
+        retryTurn = se.turnId;
+        top.push(retrying);
+        break;
+      }
+      case "notice": {
+        const prev = top.at(-1);
+        if (
+          prev?.kind === "notice" &&
+          prev.event.nativeType === e.nativeType &&
+          prev.event.text === e.text
+        ) {
+          prev.count = (prev.count ?? 1) + 1;
+          prev.lastAt = se.at;
+          prev.seqs = [...(prev.seqs ?? [prev.seq]), se.seq];
+          break;
+        }
+        top.push({ kind: "notice", seq: se.seq, at: se.at, event: e, key: `${se.seq}` });
+        break;
+      }
+      case "waiting":
+        top.push({
+          kind: "waiting",
+          seq: se.seq,
+          at: se.at,
+          reason: e.reason,
+          ...(e.durationMs !== undefined ? { durationMs: e.durationMs } : {}),
+          key: `${se.seq}`,
+        });
+        break;
+      case "plan_updated":
+        top.push({ kind: "plan", seq: se.seq, at: se.at, steps: e.steps, key: `${se.seq}` });
+        break;
       case "background_task_started": {
-        const call = e.toolUseId ? tools.get(e.toolUseId) : undefined;
+        const call = e.callId ? tools.get(e.callId) : undefined;
         if (!call) {
           top.push({ kind: "quiet", seq: se.seq, event: e, key: `${se.seq}` });
           break;
@@ -420,7 +530,7 @@ export function buildRows(events: SessionEvent[]): {
           break;
         }
         if (call.kind === "subagent") {
-          const st = taskState(e.status);
+          const st = taskState(e.outcome);
           call.state = st === "finished" ? "done" : st;
           call.summary = e.summary;
           if (e.usage) {
@@ -432,7 +542,7 @@ export function buildRows(events: SessionEvent[]): {
         } else
           call.backgroundTask = {
             taskId: e.taskId,
-            state: taskState(e.status),
+            state: taskState(e.outcome),
             summary: e.summary,
           };
         tasks.delete(e.taskId);
@@ -445,16 +555,13 @@ export function buildRows(events: SessionEvent[]): {
         break;
       }
       case "assistant_text": {
-        const nested = !!e.parentToolUseId;
+        const nested = !!e.parentCallId;
         const head = !nested && (headPending || se.turnId !== headTurn);
         if (!nested) {
           headPending = false;
           headTurn = se.turnId;
         }
-        const key =
-          e.messageId !== undefined && e.blockIndex !== undefined
-            ? textRowKey(e.messageId, e.blockIndex)
-            : `${se.seq}`;
+        const key = e.itemKey !== undefined ? textRowKey(e.itemKey) : `${se.seq}`;
         place(
           {
             kind: "text",
@@ -465,7 +572,7 @@ export function buildRows(events: SessionEvent[]): {
             head,
             ...(se.truncated?.text !== undefined ? { capped: true } : {}),
           },
-          e.parentToolUseId,
+          e.parentCallId,
         );
         break;
       }
@@ -484,11 +591,11 @@ export function buildRows(events: SessionEvent[]): {
             turnOpen: !turnOver,
             key: `${se.seq}`,
           };
-          outgoing.set(e.toolUseId, out);
-          place(out, e.parentToolUseId);
+          outgoing.set(e.callId, out);
+          place(out, e.parentCallId);
           break;
         }
-        if (SUBAGENT_TOOLS.has(e.name)) {
+        if (e.args.op === "subagent") {
           const sub: SubagentRow = {
             kind: "subagent",
             seq: se.seq,
@@ -500,8 +607,8 @@ export function buildRows(events: SessionEvent[]): {
             key: `${se.seq}`,
             ...(se.truncated ? { truncated: se.truncated } : {}),
           };
-          tools.set(e.toolUseId, sub);
-          place(sub, e.parentToolUseId);
+          tools.set(e.callId, sub);
+          place(sub, e.parentCallId);
           break;
         }
         const row: ToolRow = {
@@ -514,29 +621,29 @@ export function buildRows(events: SessionEvent[]): {
           key: `${se.seq}`,
           ...(se.truncated ? { truncated: se.truncated } : {}),
         };
-        tools.set(e.toolUseId, row);
-        place(row, e.parentToolUseId);
+        tools.set(e.callId, row);
+        place(row, e.parentCallId);
         break;
       }
       case "tool_result": {
-        const sent = outgoing.get(e.toolUseId);
+        const sent = outgoing.get(e.callId);
         if (sent) {
           sent.result = e;
           break;
         }
-        const call = tools.get(e.toolUseId);
+        const call = tools.get(e.callId);
         if (!call) {
           place(
             { kind: "orphan_result", seq: se.seq, result: e, key: `${se.seq}` },
-            e.parentToolUseId,
+            e.parentCallId,
           );
           break;
         }
         call.result = e;
         call.resultAt = se.at;
         if (call.kind === "subagent") {
-          const meta = e.meta?.tool === "Agent" ? e.meta : undefined;
-          if (meta?.async || call.async) {
+          const detail = e.detail?.op === "subagent" ? e.detail : undefined;
+          if (detail?.async || call.async) {
             // The launch notice: the card stays in the background until the task finishes.
             call.async = true;
             // Lifted from "stopped" too: the main turn ending never stops a backgrounded subagent.
@@ -545,9 +652,9 @@ export function buildRows(events: SessionEvent[]): {
           } else {
             call.state = e.isError ? "failed" : "done";
           }
-          if (meta?.toolUses !== undefined) call.toolUses = meta.toolUses;
-          if (meta?.tokens !== undefined) call.tokens = meta.tokens;
-          if (meta?.durationMs !== undefined) call.durationMs = meta.durationMs;
+          if (detail?.toolUses !== undefined) call.toolUses = detail.toolUses;
+          if (detail?.tokens !== undefined) call.tokens = detail.tokens;
+          if (detail?.durationMs !== undefined) call.durationMs = detail.durationMs;
         } else {
           call.state = e.isError ? "failed" : "done";
           if (e.isError && stopAsked) call.interrupted = true;
@@ -566,12 +673,12 @@ export function buildRows(events: SessionEvent[]): {
         top.push({ kind: "error", seq: se.seq, at: se.at, event: e, key: `${se.seq}` });
         break;
       case "permission_denied": {
-        const sent = outgoing.get(e.toolUseId);
+        const sent = e.callId ? outgoing.get(e.callId) : undefined;
         if (sent) {
           sent.denial = e;
           break;
         }
-        const call = tools.get(e.toolUseId);
+        const call = e.callId ? tools.get(e.callId) : undefined;
         if (call) call.denial = e;
         else top.push({ kind: "denied", seq: se.seq, event: e, key: `${se.seq}` });
         break;
@@ -586,6 +693,7 @@ export function buildRows(events: SessionEvent[]): {
             durationMs: usage.durationMs,
             ...(started ? { toolCalls: calls } : {}),
             costUsd: usage.costUsd,
+            tokens: usage.inputTokens + usage.outputTokens,
             ...(e.originKind === "task-notification"
               ? { origin: "task" as const }
               : e.originKind === "cron"

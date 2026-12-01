@@ -26,14 +26,16 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:03.000Z",
     "event": {
-      "blockIndex": 0,
+      "args": {
+        "op": "other"
+      },
+      "callId": "toolu_01AqgVkAYaZHnttTiucFckZX",
       "input": {
         "max_results": 1,
         "query": "select:CronCreate"
       },
-      "messageId": "msg_011ChAo9wwQdmvKD1Y2Ge3H5",
+      "itemKey": "msg_011ChAo9wwQdmvKD1Y2Ge3H5:0",
       "name": "ToolSearch",
-      "toolUseId": "toolu_01AqgVkAYaZHnttTiucFckZX",
       "type": "tool_call"
     },
     "seq": 3,
@@ -43,9 +45,9 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:04.000Z",
     "event": {
-      "content": "[tool_reference CronCreate]",
+      "callId": "toolu_01AqgVkAYaZHnttTiucFckZX",
       "isError": false,
-      "toolUseId": "toolu_01AqgVkAYaZHnttTiucFckZX",
+      "text": "[tool_reference CronCreate]",
       "type": "tool_result"
     },
     "seq": 4,
@@ -68,15 +70,17 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:06.000Z",
     "event": {
-      "blockIndex": 1,
+      "args": {
+        "op": "other"
+      },
+      "callId": "toolu_012Xw3GAzeJj6kYGoqcg1Mfx",
       "input": {
         "cron": "* * * * *",
         "prompt": "Reply with the word ONESHOT.",
         "recurring": false
       },
-      "messageId": "msg_011ChAoA2egPGa7o74Xm6tuk",
+      "itemKey": "msg_011ChAoA2egPGa7o74Xm6tuk:1",
       "name": "CronCreate",
-      "toolUseId": "toolu_012Xw3GAzeJj6kYGoqcg1Mfx",
       "type": "tool_call"
     },
     "seq": 6,
@@ -86,9 +90,9 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:07.000Z",
     "event": {
-      "content": "Scheduled one-shot task 42441813 (Every minute). Next run: Nov 18 6:35pm. Session-only (not written to disk, dies when Claude exits). It will fire once then auto-delete.",
+      "callId": "toolu_012Xw3GAzeJj6kYGoqcg1Mfx",
       "isError": false,
-      "toolUseId": "toolu_012Xw3GAzeJj6kYGoqcg1Mfx",
+      "text": "Scheduled one-shot task 42441813 (Every minute). Next run: Nov 18 6:35pm. Session-only (not written to disk, dies when Claude exits). It will fire once then auto-delete.",
       "type": "tool_result"
     },
     "seq": 7,
@@ -112,8 +116,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:09.000Z",
     "event": {
-      "blockIndex": 0,
-      "messageId": "msg_011ChAoACYk5GVJ6o1vmpGvN",
+      "itemKey": "msg_011ChAoACYk5GVJ6o1vmpGvN:0",
       "text": "Created one-shot job **42441813**. It's set to fire at the next minute boundary (Nov 18, 6:35pm local) with the prompt \"Reply with the word ONESHOT.\" It's session-only and will auto-delete after firing.",
       "type": "assistant_text"
     },
@@ -124,8 +127,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:10.000Z",
     "event": {
-      "cacheReadTokens": 65653,
       "cacheWriteTokens": 18498,
+      "cachedInputTokens": 65653,
       "costUsd": 0.0045552299999999995,
       "durationMs": 4461,
       "inputTokens": 6,
@@ -162,8 +165,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:13.000Z",
     "event": {
-      "blockIndex": 0,
-      "messageId": "msg_011ChAoAGxeV7iLHL1xHC45C",
+      "itemKey": "msg_011ChAoAGxeV7iLHL1xHC45C:0",
       "text": "ONESHOT",
       "type": "assistant_text"
     },
@@ -174,8 +176,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:14.000Z",
     "event": {
-      "cacheReadTokens": 33351,
       "cacheWriteTokens": 94,
+      "cachedInputTokens": 33351,
       "costUsd": 0.00035671,
       "durationMs": 732,
       "inputTokens": 4,
@@ -213,14 +215,16 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:17.000Z",
     "event": {
-      "blockIndex": 0,
+      "args": {
+        "op": "other"
+      },
+      "callId": "toolu_01BYKRrEtcHeFYQLnD19iw2g",
       "input": {
         "max_results": 1,
         "query": "select:CronList"
       },
-      "messageId": "msg_011ChAoAL2hCfYtyj6MuwoeY",
+      "itemKey": "msg_011ChAoAL2hCfYtyj6MuwoeY:0",
       "name": "ToolSearch",
-      "toolUseId": "toolu_01BYKRrEtcHeFYQLnD19iw2g",
       "type": "tool_call"
     },
     "seq": 17,
@@ -230,9 +234,9 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:18.000Z",
     "event": {
-      "content": "[tool_reference CronList]",
+      "callId": "toolu_01BYKRrEtcHeFYQLnD19iw2g",
       "isError": false,
-      "toolUseId": "toolu_01BYKRrEtcHeFYQLnD19iw2g",
+      "text": "[tool_reference CronList]",
       "type": "tool_result"
     },
     "seq": 18,
@@ -242,11 +246,13 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:19.000Z",
     "event": {
-      "blockIndex": 0,
+      "args": {
+        "op": "other"
+      },
+      "callId": "toolu_01Q2car79bkWpa5YPexTieda",
       "input": {},
-      "messageId": "msg_011ChAoAPkg1dKCrtTZAx9MD",
+      "itemKey": "msg_011ChAoAPkg1dKCrtTZAx9MD:0",
       "name": "CronList",
-      "toolUseId": "toolu_01Q2car79bkWpa5YPexTieda",
       "type": "tool_call"
     },
     "seq": 19,
@@ -256,9 +262,9 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:20.000Z",
     "event": {
-      "content": "No scheduled jobs.",
+      "callId": "toolu_01Q2car79bkWpa5YPexTieda",
       "isError": false,
-      "toolUseId": "toolu_01Q2car79bkWpa5YPexTieda",
+      "text": "No scheduled jobs.",
       "type": "tool_result"
     },
     "seq": 20,
@@ -268,8 +274,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:21.000Z",
     "event": {
-      "blockIndex": 0,
-      "messageId": "msg_011ChAoASHyHkJ49e9VRzRhs",
+      "itemKey": "msg_011ChAoASHyHkJ49e9VRzRhs:0",
       "text": "No cron jobs exist right now. The one-shot job 42441813 has already fired and auto-deleted.",
       "type": "assistant_text"
     },
@@ -280,8 +285,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:22.000Z",
     "event": {
-      "cacheReadTokens": 100675,
       "cacheWriteTokens": 347,
+      "cachedInputTokens": 100675,
       "costUsd": 0.0011462500000000001,
       "durationMs": 2141,
       "inputTokens": 6,

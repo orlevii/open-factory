@@ -140,8 +140,10 @@ export const turns = pgTable(
     model: text("model"),
     inputTokens: integer("input_tokens"),
     outputTokens: integer("output_tokens"),
-    cacheReadTokens: integer("cache_read_tokens"),
+    cachedInputTokens: integer("cached_input_tokens"),
     cacheWriteTokens: integer("cache_write_tokens"),
+    reasoningTokens: integer("reasoning_tokens"),
+    // Null when the harness reports no cost (a turn's cost may be unknown).
     costUsd: numeric("cost_usd", { precision: 12, scale: 6, mode: "number" }),
     isError: boolean("is_error"),
     terminalReason: text("terminal_reason"),
@@ -180,6 +182,10 @@ export const sessionEvents = pgTable(
     index("session_events_operator_input_idx")
       .on(t.agentId, t.at)
       .where(sql`${t.type} = 'operator_input'`),
+    // A tool_call row found by its call id (the sender-event lookup), without scanning the agent's log.
+    index("session_events_call_idx")
+      .on(t.agentId, sql`(payload->>'callId')`)
+      .where(sql`${t.type} = 'tool_call'`),
   ],
 );
 

@@ -1,10 +1,23 @@
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
-import { anyEventSchema, type HarnessEvent, toolMetaSchema } from "@open-factory/shared";
+import {
+  anyEventSchema,
+  type HarnessEvent,
+  type Hunk,
+  toolDetailSchema,
+} from "@open-factory/shared";
 import { describe, expect, test } from "vitest";
+import type { LiveEvent } from "../live.ts";
 import { FIXTURES_DIR, fixtureNames, readFixture } from "../test-fixtures.ts";
-import type { LiveEvent } from "./live.ts";
-import { createMapperState, flushMapper, type MapperState, mapLine, toolMetaOf } from "./mapper.ts";
+import {
+  createMapperState,
+  flushMapper,
+  IGNORED,
+  type MapperState,
+  mapLine,
+  markInputPending,
+} from "./mapper.ts";
+import { claudeDetail } from "./ops.ts";
 
 /** Maps a whole fixture. `manualCompactAt` lists 1-based line numbers before which the driver would
  *  have written `/compact` (so the mapper knows a following compaction failure is manual). */
@@ -72,8 +85,7 @@ test("rate-limit-event-allowed: one plain turn; the allowed rate limit is a stat
   expect(events[2]).toEqual({
     type: "assistant_text",
     text: "pong",
-    messageId: expect.stringMatching(/^msg_/),
-    blockIndex: 0,
+    itemKey: expect.stringMatching(/^msg_.*:0$/),
   });
   expect(ofType(events, "usage")[0]).toMatchObject({
     model: "claude-haiku-5-5",
@@ -189,7 +201,7 @@ test("resume-after-sigkill-orphans: orphan reports, then an origin-tagged turn, 
     "usage",
     "turn_end",
   ]);
-  expect(ofType(events, "background_task_finished")[0]).toMatchObject({ status: "stopped" });
+  expect(ofType(events, "background_task_finished")[0]).toMatchObject({ outcome: "stopped" });
   expect(ofType(events, "background_task_finished")[0]?.summary).toMatch(/^Orphaned/);
   const ends = ofType(events, "turn_end");
   expect(ends[0]).toMatchObject({ originKind: "task-notification", numTurns: 0 });
@@ -202,8 +214,9 @@ test("background-bash-start-finish: background task lifecycle and a self-started
     {
       type: "background_task_started",
       taskId: "bu2glf4ey",
-      toolUseId: expect.any(String),
-      taskType: "local_bash",
+      callId: expect.any(String),
+      kind: "shell",
+      command: "sleep 8; echo BG-FINISHED-7731",
       description: "Run delayed echo in background",
     },
   ]);
@@ -211,7 +224,7 @@ test("background-bash-start-finish: background task lifecycle and a self-started
     {
       type: "background_task_finished",
       taskId: "bu2glf4ey",
-      status: "completed",
+      outcome: "completed",
       summary: expect.any(String),
     },
   ]);
@@ -220,6 +233,55 @@ test("background-bash-start-finish: background task lifecycle and a self-started
     undefined,
     "task-notification",
   ]);
+});
+
+test("a foreground Bash result drops its stored input; one with a backgroundTaskId keeps it until the task starts", () => {
+  const s = createMapperState({ resumed: false });
+  const call = (id: string, command: string) =>
+    mapEvents(
+      {
+        type: "assistant",
+        message: {
+          id: `m-${id}`,
+          role: "assistant",
+          content: [{ type: "tool_use", id, name: "Bash", input: { command } }],
+        },
+      },
+      s,
+    );
+  const result = (id: string, toolUseResult: unknown) =>
+    mapEvents(
+      {
+        type: "user",
+        message: {
+          role: "user",
+          content: [{ type: "tool_result", tool_use_id: id, content: "ok" }],
+        },
+        tool_use_result: toolUseResult,
+      },
+      s,
+    );
+  call("toolu_fg", "ls");
+  expect(s.toolInputs.has("toolu_fg")).toBe(true);
+  result("toolu_fg", { stdout: "ok", stderr: "", interrupted: false });
+  expect(s.toolInputs.has("toolu_fg")).toBe(false);
+  call("toolu_bg", "sleep 99");
+  result("toolu_bg", { stdout: "", stderr: "", backgroundTaskId: "bt1" });
+  expect(s.toolInputs.has("toolu_bg")).toBe(true);
+  const out = mapEvents(
+    {
+      type: "system",
+      subtype: "task_started",
+      task_id: "bt1",
+      tool_use_id: "toolu_bg",
+      task_type: "local_bash",
+      is_backgrounded: true,
+      description: "d",
+    },
+    s,
+  );
+  expect(ofType(out, "background_task_started")[0]).toMatchObject({ command: "sleep 99" });
+  expect(s.toolInputs.has("toolu_bg")).toBe(false);
 });
 
 test("a backgrounded subagent keeps its subagent type on the started event", () => {
@@ -240,7 +302,7 @@ test("a backgrounded subagent keeps its subagent type on the started event", () 
     {
       type: "background_task_started",
       taskId: "a1",
-      taskType: "local_agent",
+      kind: "agent",
       description: "Survey the repo",
       subagentType: "Explore",
     },
@@ -261,8 +323,8 @@ test("background_tasks keeps awaited only when the source has it", () => {
     s,
   );
   const [bt] = ofType(out, "background_tasks");
-  expect(bt?.tasks[0]).toEqual({ taskId: "a1", taskType: "local_agent", awaited: true });
-  expect(bt?.tasks[1]).toEqual({ taskId: "a2", taskType: "local_agent" });
+  expect(bt?.tasks[0]).toEqual({ taskId: "a1", kind: "agent", awaited: true });
+  expect(bt?.tasks[1]).toEqual({ taskId: "a2", kind: "agent" });
   expect(bt?.tasks[1]).not.toHaveProperty("awaited");
 });
 
@@ -316,7 +378,7 @@ test("permission-denied: classifier denial", () => {
 
 test("usage is per turn even though result totals are cumulative", () => {
   const { events } = mapFixture("error-refusal-and-failed-compaction");
-  const costs = ofType(events, "usage").map((u) => u.costUsd);
+  const costs = ofType(events, "usage").map((u) => u.costUsd ?? 0);
   // cumulative totals were 0.0117 → 0.127 → 0.404 → 0.776; per-turn deltas are all well below the totals
   expect(costs[0]).toBeCloseTo(0.0117, 3);
   expect(costs[3]).toBeLessThan(0.5);
@@ -422,13 +484,38 @@ test("rate_limit_status without a known status is not invented", () => {
   );
 });
 
-test("unknown types are reported once and yield nothing", () => {
+test("unknown types are logged once but are a notice every time", () => {
   const seen: string[] = [];
   const s = createMapperState({ resumed: false, onUnmapped: (k) => seen.push(k) });
-  expect(mapEvents({ type: "brand_new" }, s)).toEqual([]);
-  expect(mapEvents({ type: "brand_new" }, s)).toEqual([]);
-  expect(mapEvents({ type: "system", subtype: "brand_new" }, s)).toEqual([]);
+  const notice = (nativeType: string, payload: unknown) => ({
+    type: "notice",
+    harness: "claude",
+    nativeType,
+    text: `Claude Code sent an event this view doesn't show \u00b7 ${nativeType}`,
+    level: "info",
+    payload,
+  });
+  expect(mapEvents({ type: "brand_new" }, s)).toEqual([notice("brand_new", { type: "brand_new" })]);
+  // a repeat in the same turn keeps the text but drops the raw payload
+  const { payload: _p, ...bare } = notice("brand_new", undefined);
+  expect(mapEvents({ type: "brand_new" }, s)).toEqual([bare]);
+  expect(mapEvents({ type: "system", subtype: "brand_new" }, s)).toEqual([
+    notice("system/brand_new", { type: "system", subtype: "brand_new" }),
+  ]);
   expect(seen).toEqual(["brand_new", "system/brand_new"]);
+});
+
+test("an unknown system subtype is a notice every time", () => {
+  const s = createMapperState({ resumed: false });
+  const line = { type: "system", subtype: "brand_new" };
+  for (let i = 0; i < 2; i++)
+    expect(ofType(mapEvents(line, s), "notice")).toEqual([
+      expect.objectContaining({ nativeType: "system/brand_new", level: "info", harness: "claude" }),
+    ]);
+});
+
+test("every ignored type has a reason", () => {
+  for (const [, why] of IGNORED) expect(why.trim()).not.toBe("");
 });
 
 // Spec §6.2: every dropped kind yields nothing (and is not reported as unmapped).
@@ -479,6 +566,9 @@ const dropped: [string, unknown][] = [
       ...SID,
     },
   ],
+  ["tool_progress", { type: "tool_progress", tool_use_id: "toolu_1", elapsed_time_seconds: 3 }],
+  ["keep_alive", { type: "keep_alive" }],
+  ["auth_status", { type: "auth_status", isAuthenticating: false, output: [] }],
   [
     "system/informational",
     {
@@ -673,7 +763,7 @@ test("usage falls back to cumulative modelUsage/total_cost_usd deltas without mo
     model: "m-a",
     inputTokens: 10,
     outputTokens: 5,
-    cacheReadTokens: 100,
+    cachedInputTokens: 100,
     cacheWriteTokens: 50,
     durationMs: 100,
     numTurns: 1,
@@ -711,7 +801,7 @@ test("usage falls back to cumulative modelUsage/total_cost_usd deltas without mo
     model: "m-a",
     inputTokens: 19,
     outputTokens: 9,
-    cacheReadTokens: 200,
+    cachedInputTokens: 200,
     cacheWriteTokens: 0,
   });
   expect(t2?.costUsd).toBeCloseTo(0.025, 10);
@@ -750,7 +840,46 @@ test("system/model_refusal_fallback maps to a quiet model_fallback, not an error
   ).toEqual([{ type: "model_fallback", message: "m-2" }]);
 });
 
-test("error-invalid-oauth-token: api_retry dropped; error code and apiErrorStatus", () => {
+test("a notice's payload is kept for the first of its type each turn, then again after the next init", () => {
+  const s = createMapperState({ resumed: false });
+  const first = ofType(mapEvents({ type: "brand_new", a: 1 }, s), "notice")[0];
+  const second = ofType(mapEvents({ type: "brand_new", a: 2 }, s), "notice")[0];
+  expect(first).toHaveProperty("payload", { type: "brand_new", a: 1 });
+  expect(second).not.toHaveProperty("payload");
+  mapEvents({ type: "system", subtype: "init", session_id: "s", model: "m" }, s);
+  expect(ofType(mapEvents({ type: "brand_new", a: 3 }, s), "notice")[0]).toHaveProperty("payload");
+});
+
+test("a line without a string type is a notice with nativeType unknown", () => {
+  const s = createMapperState({ resumed: false });
+  expect(ofType(mapEvents({ type: 5, x: 1 }, s), "notice")).toEqual([
+    expect.objectContaining({ nativeType: "unknown", harness: "claude" }),
+  ]);
+});
+
+test("api_retry with a non-finite attempt or max stays finite", () => {
+  const s = createMapperState({ resumed: false });
+  const line = {
+    type: "system",
+    subtype: "api_retry",
+    attempt: Number.NaN,
+    max_retries: Number.NaN,
+    error: "x",
+  };
+  expect(mapEvents(line, s)).toEqual([{ type: "retrying", attempt: 0, message: "x" }]);
+});
+
+test("api_retry becomes retrying", () => {
+  const { events } = mapFixture("error-invalid-oauth-token");
+  expect(ofType(events, "retrying")[0]).toEqual({
+    type: "retrying",
+    attempt: 1,
+    max: 10,
+    message: "authentication_failed",
+  });
+});
+
+test("error-invalid-oauth-token: error code and apiErrorStatus", () => {
   const { events, unmapped } = mapFixture("error-invalid-oauth-token");
   expect(unmapped).toEqual([]);
   const errors = ofType(events, "error");
@@ -777,7 +906,7 @@ test("permission-deny-rules: one system denial, one derived from tool_result_met
 
 test("permission-denied (classifier): no derived duplicate", () => {
   const { events } = mapFixture("permission-denied");
-  const ids = ofType(events, "permission_denied").map((d) => d.toolUseId);
+  const ids = ofType(events, "permission_denied").map((d) => d.callId);
   expect(new Set(ids).size).toBe(ids.length);
 });
 
@@ -803,7 +932,7 @@ test("permission_denials fallback on result for an unreported id", () => {
   expect(out[0]).toEqual({
     type: "permission_denied",
     toolName: "Edit",
-    toolUseId: "t1",
+    callId: "t1",
     reasonType: "rule",
     reason: "Denied by a permission rule",
   });
@@ -830,8 +959,8 @@ test("session_started carries the MCP connection results (fixture mcp-http-env-h
   expect(s).toMatchObject({ mcpServers: [{ name: "factory", status: "connected" }] });
 });
 
-// Spec §9.1 (Q16): per-tool meta on tool_result, built from `tool_use_result` and bounded.
-describe("tool_result.meta", () => {
+// Spec §9.1 (Q16): per-op detail on tool_result, built from `tool_use_result` and bounded.
+describe("tool_result.detail", () => {
   // biome-ignore lint/suspicious/noExplicitAny: fixture lines are parsed JSON
   type Line = Record<string, any>;
   /** The mapped tool_result for the first fixture `user` line matching `pick`. */
@@ -840,97 +969,163 @@ describe("tool_result.meta", () => {
     if (!line) throw new Error(`no matching line in ${name}`);
     const id = line.message.content.find((b: Line) => b.type === "tool_result").tool_use_id;
     const { events } = mapFixture(name);
-    return ofType(events, "tool_result").filter((e) => e.toolUseId === id);
+    return ofType(events, "tool_result").filter((e) => e.callId === id);
   }
   const toolResult = (out: Extract<HarnessEvent, { type: "tool_result" }>[]) => {
     expect(out).toHaveLength(1);
     return out[0] as Extract<HarnessEvent, { type: "tool_result" }>;
   };
 
-  test("Edit meta from factory-mcp-and-project-symlink-edits: hunks, no originalFile", () => {
+  test("Edit detail from factory-mcp-and-project-symlink-edits: hunks, no originalFile", () => {
     const out = mapFixtureLine(
       "factory-mcp-and-project-symlink-edits",
       (l) => l.tool_use_result?.structuredPatch,
     );
-    const meta = toolResult(out).meta;
-    expect(meta).toMatchObject({ tool: "Edit" });
-    expect(meta).toEqual({
-      tool: "Edit",
-      hunks: [expect.objectContaining({ oldStart: 1, oldLines: 4, newStart: 1, newLines: 4 })],
+    const detail = toolResult(out).detail;
+    expect(detail).toEqual({
+      op: "edit",
+      files: [
+        {
+          path: expect.any(String),
+          change: "update",
+          hunks: [expect.objectContaining({ oldStart: 1, oldLines: 4, newStart: 1, newLines: 4 })],
+        },
+      ],
     });
-    expect(JSON.stringify(meta)).not.toContain("originalFile");
-    expect(JSON.stringify(meta)).not.toContain("retries: 3,\n  timeoutMs");
+    expect(JSON.stringify(detail)).not.toContain("originalFile");
   });
 
-  test("Write create from project-edits-with-additional-directories: type create, empty hunks", () => {
+  test("a Write create carries hunks built from its content", () => {
+    const hunks = (content: string) => {
+      const d = claudeDetail("Write", { file_path: "/w/a.txt", content }, { type: "create" }, "ok");
+      return (d as { files: { hunks: unknown[]; change: string }[] }).files;
+    };
+    expect(hunks("one\ntwo\n")).toEqual([
+      {
+        path: "/w/a.txt",
+        change: "create",
+        hunks: [{ oldStart: 0, oldLines: 0, newStart: 1, newLines: 2, lines: ["+one", "+two"] }],
+      },
+    ]);
+    expect(hunks("")[0]?.hunks).toEqual([]);
+  });
+
+  test("Write create from project-edits-with-additional-directories: one add-everything hunk", () => {
     const out = mapFixtureLine(
       "project-edits-with-additional-directories",
       (l) => l.tool_use_result?.type === "create",
     );
-    expect(toolResult(out).meta).toEqual({ tool: "Write", type: "create", hunks: [] });
+    const files = (toolResult(out).detail as { files: { change: string; hunks: Hunk[] }[] }).files;
+    expect(files[0]?.change).toBe("create");
+    expect(
+      files[0]?.hunks.every((h) => h.oldLines === 0 && h.lines.every((l) => l.startsWith("+"))),
+    ).toBe(true);
   });
 
-  test("Bash meta from background-bash-start-finish: backgroundTaskId, interrupted", () => {
+  test("Bash detail from background-bash-start-finish: backgroundTaskId, interrupted", () => {
     const out = mapFixtureLine(
       "background-bash-start-finish",
       (l) => l.tool_use_result?.backgroundTaskId,
     );
-    expect(toolResult(out).meta).toEqual({
-      tool: "Bash",
+    expect(toolResult(out).detail).toEqual({
+      op: "shell",
       interrupted: false,
       backgroundTaskId: "bu2glf4ey",
     });
   });
 
-  test("text Read from factory-mcp-and-project-symlink-edits: line range, never the content", () => {
+  test("a Bash result's stderr is split out, never appended", () => {
+    const state = createMapperState({ resumed: false });
+    mapEvents(
+      {
+        type: "assistant",
+        message: {
+          content: [{ type: "tool_use", id: "toolu_a", name: "Bash", input: { command: "x" } }],
+        },
+      },
+      state,
+    );
+    const out = mapEvents(
+      {
+        type: "user",
+        message: {
+          content: [{ type: "tool_result", tool_use_id: "toolu_a", content: "out\nboom" }],
+        },
+        tool_use_result: { stdout: "out\n", stderr: "boom", interrupted: false },
+      },
+      state,
+    );
+    const r = ofType(out, "tool_result")[0];
+    expect(r?.text).toBe("out\n");
+    expect(r?.detail).toMatchObject({ op: "shell", stderr: "boom" });
+  });
+
+  test("text Read from factory-mcp-and-project-symlink-edits: numbered lines and range", () => {
     const out = mapFixtureLine(
       "factory-mcp-and-project-symlink-edits",
       (l) => l.tool_use_result?.type === "text",
     );
-    expect(toolResult(out).meta).toEqual({
-      tool: "Read",
-      kind: "text",
+    const r = toolResult(out);
+    expect(r.detail).toEqual({
+      op: "read",
+      lines: expect.any(Array),
       startLine: 1,
       numLines: 5,
       totalLines: 5,
     });
+    const lines = (r.detail as { lines: { n: number | null; text: string }[] }).lines;
+    expect(lines.map((l) => l.n)).toEqual([1, 2, 3, 4, 5]);
+    expect(r.text).toContain("export const config"); // the content stays unchanged
   });
 
   test("image Read never copies file.base64 (spike attach-file-path trace)", () => {
     const out = mapFixtureLine("u3/attach-file-path", (l) => l.tool_use_result?.type === "image");
-    const meta = toolResult(out).meta;
-    expect(meta).toEqual({ tool: "ReadImage", bytes: 185, width: 64, height: 128 });
-    expect(JSON.stringify(meta)).not.toContain("base64");
+    const detail = toolResult(out).detail;
+    expect(detail).toEqual({ op: "read", image: { bytes: 185, width: 64, height: 128 } });
+    expect(JSON.stringify(detail)).not.toContain("base64");
   });
 
-  test("Agent meta: async launch (background-subagent-stdin-closed)", () => {
+  test("Agent detail: async launch (background-subagent-stdin-closed)", () => {
     const out = mapFixtureLine(
       "background-subagent-stdin-closed",
       (l) => l.tool_use_result?.isAsync,
     );
-    expect(toolResult(out).meta).toEqual({ tool: "Agent", async: true });
+    expect(toolResult(out).detail).toEqual({ op: "subagent", async: true });
   });
 
-  test("Agent meta: foreground totals (spike partial-thinking-summaries-forward-subagent)", () => {
+  test("Agent detail: foreground totals (spike partial-thinking-summaries-forward-subagent)", () => {
     const out = mapFixtureLine(
       "u3/partial-thinking-summaries-forward-subagent",
       (l) => l.tool_use_result?.totalToolUseCount !== undefined,
     );
-    expect(toolResult(out).meta).toEqual({
-      tool: "Agent",
+    expect(toolResult(out).detail).toEqual({
+      op: "subagent",
       toolUses: 0,
       tokens: 12512,
       durationMs: 1082,
     });
   });
 
-  test("a tool with no meta shape (CronCreate) carries none", () => {
+  test("a tool with no detail shape (CronCreate) carries none", () => {
     const out = mapFixtureLine("cron-create-fire-delete", (l) => l.tool_use_result?.humanSchedule);
-    expect(toolResult(out)).not.toHaveProperty("meta");
+    expect(toolResult(out)).not.toHaveProperty("detail");
   });
 
   test("a failed Edit (string tool_use_result) carries none", () => {
-    expect(toolMetaOf("Edit", "Error: String to replace not found")).toBeUndefined();
+    expect(claudeDetail("Edit", {}, "Error: String to replace not found", "")).toBeUndefined();
+  });
+
+  test("an MCP result carries structuredContent as structured", () => {
+    expect(claudeDetail("mcp__s__t", {}, { structuredContent: { a: 1 } }, "x")).toEqual({
+      op: "mcp",
+      structured: { a: 1 },
+    });
+  });
+
+  test("a Grep result's detail is its parsed search", () => {
+    expect(
+      claudeDetail("Grep", { pattern: "x" }, { mode: "files_with_matches" }, "Found 1 file\na.ts"),
+    ).toEqual({ op: "search", result: { kind: "files", count: 1, files: ["a.ts"] } });
   });
 
   const hunkOf = (n: number, width: number) => ({
@@ -940,12 +1135,16 @@ describe("tool_result.meta", () => {
     newLines: 1,
     lines: [`-${"a".repeat(width)}`, `+${"b".repeat(width)}`],
   });
+  const editFile = (d: ReturnType<typeof claudeDetail>) =>
+    (d as { files: { hunks: unknown[]; partial?: true }[] }).files[0];
 
   test("hunks stop at 32 KiB serialized and set partial", () => {
     const structuredPatch = Array.from({ length: 40 }, (_, i) => hunkOf(i + 1, 1000));
-    const meta = toolMetaOf("MultiEdit", { structuredPatch, originalFile: "x" });
-    expect(meta).toMatchObject({ tool: "MultiEdit", partial: true });
-    const hunks = (meta as { hunks: unknown[] }).hunks;
+    const file = editFile(
+      claudeDetail("MultiEdit", { file_path: "/a" }, { structuredPatch, originalFile: "x" }, ""),
+    );
+    expect(file?.partial).toBe(true);
+    const hunks = file?.hunks ?? [];
     expect(hunks.length).toBeGreaterThan(0);
     expect(hunks.length).toBeLessThan(40);
     expect(Buffer.byteLength(JSON.stringify(hunks))).toBeLessThanOrEqual(32 * 1024);
@@ -958,32 +1157,39 @@ describe("tool_result.meta", () => {
 
   test("hunks under the limit are all kept, without partial", () => {
     const structuredPatch = Array.from({ length: 3 }, (_, i) => hunkOf(i + 1, 10));
-    expect(toolMetaOf("Write", { type: "update", structuredPatch })).toEqual({
-      tool: "Write",
-      type: "update",
-      hunks: structuredPatch,
+    expect(
+      claudeDetail("Write", { file_path: "/a" }, { type: "update", structuredPatch }, ""),
+    ).toEqual({
+      op: "edit",
+      files: [{ path: "/a", change: "update", hunks: structuredPatch }],
     });
   });
 
   test("stderr is cut at 16 KiB, keeping its tail (the final error)", () => {
-    const meta = toolMetaOf("Bash", {
-      stdout: "",
-      stderr: `warning: first\n${"é".repeat(20 * 1024)}\nError: the final failure`,
-      interrupted: true,
-      isImage: false,
-      noOutputExpected: false,
-    });
-    expect(meta).toMatchObject({ tool: "Bash", interrupted: true });
-    const stderr = (meta as { stderr: string }).stderr;
+    const stderrFull = `warning: first\n${"\u00e9".repeat(20 * 1024)}\nError: the final failure`;
+    const detail = claudeDetail(
+      "Bash",
+      {},
+      {
+        stdout: "",
+        stderr: stderrFull,
+        interrupted: true,
+        isImage: false,
+        noOutputExpected: false,
+      },
+      stderrFull, // Claude Code puts stderr at the end of the content
+    );
+    expect(detail).toMatchObject({ op: "shell", interrupted: true });
+    const stderr = (detail as { stderr: string }).stderr;
     expect(Buffer.byteLength(stderr)).toBeLessThanOrEqual(16 * 1024);
     expect(Buffer.byteLength(stderr)).toBeGreaterThan(16 * 1024 - 4);
     expect(stderr).not.toContain("warning: first");
     expect(stderr.endsWith("\nError: the final failure")).toBe(true);
     const lead = stderr.slice(0, stderr.indexOf("\n"));
-    expect(lead).toBe("é".repeat(lead.length)); // no split code point
+    expect(lead).toBe("\u00e9".repeat(lead.length)); // no split code point
   });
 
-  test("a line with two tool_results carries no meta", () => {
+  test("a line with two tool results gives neither a detail", () => {
     const state = createMapperState({ resumed: false });
     mapEvents(
       {
@@ -1014,15 +1220,114 @@ describe("tool_result.meta", () => {
     );
     const results = ofType(out, "tool_result");
     expect(results).toHaveLength(2);
-    for (const r of results) expect(r).not.toHaveProperty("meta");
+    for (const r of results) expect(r).not.toHaveProperty("detail");
   });
 
-  test("every mapped meta parses with the shared schema", () => {
+  test("every mapped detail parses with the shared schema", () => {
     for (const name of fixtureNames()) {
       const { events } = mapFixture(name, { resumed: name.includes("resume") });
       for (const e of ofType(events, "tool_result"))
-        if (e.meta) expect(toolMetaSchema.safeParse(e.meta).success).toBe(true);
+        if (e.detail) expect(toolDetailSchema.safeParse(e.detail).success).toBe(true);
     }
+  });
+});
+
+describe("input_accepted", () => {
+  test("a mid-turn write is accepted at the next top-level tool result", () => {
+    const fx = createMapperState({ resumed: false });
+    const events: HarnessEvent[] = [];
+    let marked = false;
+    for (const line of readFixture("midturn-messages-absorbed")) {
+      events.push(...mapEvents(line, fx));
+      const l = line as { type?: string; subtype?: string };
+      if (!marked && l.type === "system" && l.subtype === "init") {
+        markInputPending(fx);
+        marked = true;
+      }
+    }
+    const types = events.map((e) => e.type);
+    expect(types.filter((t) => t === "input_accepted")).toHaveLength(1);
+    expect(types[types.indexOf("input_accepted") - 1]).toBe("tool_result");
+    // mark again mid-turn, then feed a top-level tool result
+    const s2 = createMapperState({ resumed: false });
+    mapEvents({ type: "system", subtype: "init", session_id: "s", model: "m" }, s2);
+    markInputPending(s2);
+    const nested = mapEvents(
+      {
+        type: "user",
+        parent_tool_use_id: "toolu_p",
+        message: { content: [{ type: "tool_result", tool_use_id: "n", content: "x" }] },
+      },
+      s2,
+    );
+    expect(ofType(nested, "input_accepted")).toHaveLength(0);
+    const top = mapEvents(
+      {
+        type: "user",
+        message: { content: [{ type: "tool_result", tool_use_id: "t", content: "x" }] },
+      },
+      s2,
+    );
+    expect(top.map((e) => e.type)).toEqual(["tool_result", "input_accepted"]);
+    const again = mapEvents(
+      {
+        type: "user",
+        message: { content: [{ type: "tool_result", tool_use_id: "u", content: "x" }] },
+      },
+      s2,
+    );
+    expect(again.map((e) => e.type)).toEqual(["tool_result"]);
+  });
+});
+
+describe("background Monitor", () => {
+  test("a background Monitor reports kind monitor with its redacted URL", () => {
+    const s = createMapperState({ resumed: false });
+    mapEvents(
+      {
+        type: "assistant",
+        message: {
+          content: [
+            {
+              type: "tool_use",
+              id: "toolu_m",
+              name: "Monitor",
+              input: { ws: { url: "wss://user:pw@host.example/p?token=1" }, persistent: true },
+            },
+          ],
+        },
+      },
+      s,
+    );
+    const out = mapEvents(
+      {
+        type: "system",
+        subtype: "task_started",
+        task_id: "m1",
+        tool_use_id: "toolu_m",
+        task_type: "local_bash",
+        is_backgrounded: true,
+      },
+      s,
+    );
+    expect(ofType(out, "background_task_started")).toEqual([
+      {
+        type: "background_task_started",
+        taskId: "m1",
+        callId: "toolu_m",
+        kind: "monitor",
+        command: "wss://host.example/p",
+        commandRedacted: true,
+        monitor: { persistent: true },
+      },
+    ]);
+  });
+
+  test("background-monitor-keeps-process-alive: its started task is a monitor", () => {
+    const { events } = mapFixture("background-monitor-keeps-process-alive");
+    const started = ofType(events, "background_task_started");
+    expect(started.length).toBeGreaterThan(0);
+    expect(started.some((t) => t.kind === "monitor")).toBe(true);
   });
 });
 

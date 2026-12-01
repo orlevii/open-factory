@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { refFor } from "@/test/refs";
+import { toolCallEv } from "@/test/session-fixtures";
 import { groupWork } from "./display-passes";
 import type { Row } from "./rows";
 import { Timeline } from "./timeline";
@@ -13,12 +14,12 @@ const sh = (seq: number): ToolR => ({
   seq,
   at,
   resultAt: at,
-  call: {
+  call: toolCallEv({
     type: "tool_call",
-    toolUseId: `tu${seq}`,
+    callId: `tu${seq}`,
     name: "Bash",
     input: { command: `cmd ${seq}` },
-  },
+  }),
   state: "done",
   children: [],
   key: `${seq}`,

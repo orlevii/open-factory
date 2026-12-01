@@ -191,7 +191,7 @@ test("a background shell after the turn makes the agent waiting and live().backg
 
 test("a background subagent after the turn keeps the agent working", async () => {
   await idle();
-  h.driver.last.emit(ev.background([{ taskId: "s", taskType: "local_agent" }]));
+  h.driver.last.emit(ev.background([{ taskId: "s", kind: "agent" }]));
   await h.rt.settled();
   expect(h.rt.live().status).toBe("working");
   expect(h.rt.busy()).toBe(true);
@@ -201,7 +201,7 @@ test("an awaited subagent is listed only after its turn ends", async () => {
   await h.send("hi");
   h.driver.last.emit(ev.session(), ev.turn());
   await h.rt.settled();
-  h.driver.last.emit(ev.background([{ taskId: "s", taskType: "local_agent", awaited: true }]));
+  h.driver.last.emit(ev.background([{ taskId: "s", kind: "agent", awaited: true }]));
   await h.rt.settled();
   expect(h.rt.background().tasks).toEqual([]);
   expect(h.rt.live().status).toBe("working");

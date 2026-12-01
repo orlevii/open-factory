@@ -8,7 +8,7 @@ import {
   type LiveEvent,
   ProcessNotRunningError,
 } from "@open-factory/harness";
-import type { Command, HarnessEvent } from "@open-factory/shared";
+import type { Command, HarnessEvent, TaskKind, ToolArgs } from "@open-factory/shared";
 
 export type Write =
   | { kind: "send"; messages: FactoryMessage[] }
@@ -175,7 +175,7 @@ export const ev = {
     model: "m",
     inputTokens: 1,
     outputTokens: 1,
-    cacheReadTokens: 0,
+    cachedInputTokens: 0,
     cacheWriteTokens: 0,
     costUsd: 0.01,
     durationMs: 1,
@@ -198,37 +198,50 @@ export const ev = {
   background: (
     tasks: {
       taskId: string;
-      taskType?: string;
+      kind?: TaskKind;
       ambient?: boolean;
       awaited?: boolean;
       description?: string;
     }[],
   ): HarnessEvent => ({
     type: "background_tasks",
-    tasks: tasks.map((t) => ({ taskType: "local_bash", ...t })),
+    tasks: tasks.map((t) => ({ kind: "shell" as const, ...t })),
   }),
-  /** A tool call (a Bash, Agent, Monitor… use) that may start a background task. */
-  toolCall: (toolUseId: string, name: string, input: unknown = {}): HarnessEvent => ({
+  /** A tool call (a Bash, subagent, monitor… use) that may start a background task. */
+  toolCall: (callId: string, args: ToolArgs, name = "Bash"): HarnessEvent => ({
     type: "tool_call",
-    toolUseId,
+    callId,
     name,
-    input,
+    input: {},
+    args,
   }),
+  /** A top-level tool result: the boundary after which the adapter reports `input_accepted`. */
+  toolResult: (callId: string, text = "ok"): HarnessEvent => ({
+    type: "tool_result",
+    callId,
+    isError: false,
+    text,
+  }),
+  /** The adapter took the input written so far into the turn. */
+  inputAccepted: (): HarnessEvent => ({ type: "input_accepted" }),
   taskStarted: (
     taskId: string,
-    o: { toolUseId?: string; taskType?: string; description?: string; subagentType?: string } = {},
+    o: { callId?: string; kind?: TaskKind; description?: string; subagentType?: string } = {},
   ): HarnessEvent => ({
     type: "background_task_started",
     taskId,
-    taskType: o.taskType ?? "local_bash",
-    ...(o.toolUseId !== undefined ? { toolUseId: o.toolUseId } : {}),
+    kind: o.kind ?? "shell",
+    ...(o.callId !== undefined ? { callId: o.callId } : {}),
     ...(o.description !== undefined ? { description: o.description } : {}),
     ...(o.subagentType !== undefined ? { subagentType: o.subagentType } : {}),
   }),
-  taskFinished: (taskId: string, status = "completed"): HarnessEvent => ({
+  taskFinished: (
+    taskId: string,
+    outcome: "completed" | "failed" | "stopped" = "completed",
+  ): HarnessEvent => ({
     type: "background_task_finished",
     taskId,
-    status,
+    outcome,
     summary: "",
   }),
   cron: (

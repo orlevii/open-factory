@@ -2,38 +2,28 @@ import {
   type AnyEvent,
   type BackgroundTask,
   monitorEnd,
-  redactWsUrl,
   type SubagentProgress,
   type TaskEnded,
   type TaskKind,
-  taskKind,
-  taskOutcome,
+  type ToolArgs,
 } from "@open-factory/shared";
 
 type StartedEvent = Extract<AnyEvent, { type: "background_task_started" }>;
 type TaskSetEntry = {
   taskId: string;
-  taskType: string;
+  kind: TaskKind;
   description?: string;
   ambient?: boolean;
   awaited?: boolean;
 };
 
-/** How many unclaimed tool calls are remembered; the oldest is dropped past this. */
+/** How many tool calls are remembered; the oldest is dropped past this. */
 const MAX_TOOL_CALLS = 200;
 /** How many tasks dropped by `set` are remembered so their finish event can still end them. */
 const MAX_DROPPED = 50;
-const TRACKED_TOOLS = new Set(["Bash", "Monitor", "Agent", "Task"]);
 
-/** What a tool call said about the background task it may start. */
-type ToolCall = {
-  name: string;
-  seq: number;
-  command?: string;
-  commandRedacted?: true;
-  monitor?: { persistent?: unknown; timeout_ms?: unknown };
-  subagentType?: string;
-};
+/** What is remembered of a tool call: where it sits in the log and which operation it is. */
+type ToolCall = { seq: number; op: ToolArgs["op"] };
 
 type TrackedTask = {
   kind: TaskKind;
@@ -41,7 +31,7 @@ type TrackedTask = {
   startedAt: number;
   ambient: boolean;
   awaited: boolean;
-  toolUseId?: string;
+  callId?: string;
   eventSeq?: number;
   command?: string;
   commandRedacted?: true;
@@ -50,21 +40,15 @@ type TrackedTask = {
   subagentType?: string;
 };
 
-function field(input: unknown, key: string): unknown {
-  return typeof input === "object" && input !== null
-    ? (input as Record<string, unknown>)[key]
-    : undefined;
-}
-
 /**
- * The server's live view of background work: each Claude Code task joined to the tool call that started it,
+ * The server's live view of background work: each harness task joined to the tool call that started it,
  * plus the ended tasks waiting to be published. Plain maps; the runtime feeds it events and asks it questions.
  */
 export class BackgroundTasks {
   private readonly tasks = new Map<string, TrackedTask>();
   private readonly toolCalls = new Map<string, ToolCall>();
   private ended: TaskEnded[] = [];
-  /** Tasks `set` dropped, taskId -> toolUseId (if any); oldest first, capped at MAX_DROPPED. */
+  /** Tasks `set` dropped, taskId -> callId (if any); oldest first, capped at MAX_DROPPED. */
   private readonly dropped = new Map<string, string | undefined>();
 
   /** Count of all live tasks, ambient and awaited ones included. */
@@ -72,34 +56,12 @@ export class BackgroundTasks {
     return this.tasks.size;
   }
 
-  /** Remembers a Bash, Monitor, Agent or Task call until its background task starts (or the turn ends). */
-  toolCall(e: { toolUseId: string; name: string; input: unknown }, seq: number): void {
-    if (!TRACKED_TOOLS.has(e.name)) return;
-    const call: ToolCall = { name: e.name, seq };
-    if (e.name === "Bash" || e.name === "Monitor") {
-      const command = field(e.input, "command");
-      if (typeof command === "string") call.command = command;
-      else if (e.name === "Monitor") {
-        const url = field(field(e.input, "ws"), "url");
-        if (typeof url === "string") {
-          const redacted = redactWsUrl(url);
-          if (redacted.url !== "") call.command = redacted.url;
-          if (redacted.redacted) call.commandRedacted = true;
-        }
-      }
-    }
-    if (e.name === "Monitor") {
-      call.monitor = {
-        persistent: field(e.input, "persistent"),
-        timeout_ms: field(e.input, "timeout_ms"),
-      };
-    }
-    if (e.name === "Agent" || e.name === "Task") {
-      const subagentType = field(e.input, "subagent_type");
-      if (typeof subagentType === "string") call.subagentType = subagentType;
-    }
-    this.toolCalls.delete(e.toolUseId); // re-inserting moves it to the newest end
-    this.toolCalls.set(e.toolUseId, call);
+  /** Remembers a call's position and operation until its background task starts (or the turn ends). */
+  toolCall(e: { callId: string; args: ToolArgs }, seq: number): void {
+    // Only the calls that can start a task: a subagent's many nested reads and edits must not evict its own call.
+    if (e.args.op !== "shell" && e.args.op !== "subagent" && e.args.op !== "other") return;
+    this.toolCalls.delete(e.callId); // re-inserting moves it to the newest end
+    this.toolCalls.set(e.callId, { seq, op: e.args.op });
     while (this.toolCalls.size > MAX_TOOL_CALLS) {
       const oldest = this.toolCalls.keys().next().value;
       if (oldest === undefined) break;
@@ -112,35 +74,32 @@ export class BackgroundTasks {
     this.toolCalls.clear();
   }
 
-  /** A background task started: claims its tool call and records what the call said about it. */
+  /** A background task started: claims its tool call for the position and takes what the event says. */
   started(e: StartedEvent, now: number): void {
-    const call = e.toolUseId !== undefined ? this.toolCalls.get(e.toolUseId) : undefined;
-    if (e.toolUseId !== undefined) this.toolCalls.delete(e.toolUseId);
+    const call = e.callId !== undefined ? this.toolCalls.get(e.callId) : undefined;
+    if (e.callId !== undefined) this.toolCalls.delete(e.callId);
     const existing = this.tasks.get(e.taskId);
-    const kind = taskKind(e.taskType, call?.name);
     const startedAt = existing ? Math.min(existing.startedAt, now) : now;
     const task: TrackedTask = {
-      kind,
+      kind: e.kind,
       description: e.description ?? existing?.description ?? "",
       startedAt,
       ambient: existing?.ambient ?? false,
       awaited: existing?.awaited ?? false,
     };
-    if (e.toolUseId !== undefined) task.toolUseId = e.toolUseId;
-    if (call) {
-      task.eventSeq = call.seq;
-      if (call.command !== undefined) task.command = call.command;
-      if (call.commandRedacted) task.commandRedacted = true;
-      if (call.monitor) {
-        const end = monitorEnd(call.monitor, startedAt);
-        if ("persistent" in end) task.persistent = true;
-        else task.endsBy = end.endsBy;
-      }
-      const subagentType = e.subagentType ?? call.subagentType;
-      if (subagentType !== undefined) task.subagentType = subagentType;
-    } else if (e.subagentType !== undefined) {
-      task.subagentType = e.subagentType;
+    if (e.callId !== undefined) task.callId = e.callId;
+    if (call) task.eventSeq = call.seq;
+    if (e.command !== undefined) task.command = e.command;
+    if (e.commandRedacted) task.commandRedacted = true;
+    if (e.monitor) {
+      const end = monitorEnd(
+        { persistent: e.monitor.persistent, timeout_ms: e.monitor.timeoutMs },
+        startedAt,
+      );
+      if ("persistent" in end) task.persistent = true;
+      else task.endsBy = end.endsBy;
     }
+    if (e.subagentType !== undefined) task.subagentType = e.subagentType;
     this.tasks.set(e.taskId, task);
   }
 
@@ -161,7 +120,7 @@ export class BackgroundTasks {
         continue;
       }
       next.set(t.taskId, {
-        kind: taskKind(t.taskType, undefined),
+        kind: t.kind,
         description: t.description ?? "",
         startedAt: now,
         ambient: Boolean(t.ambient),
@@ -171,7 +130,7 @@ export class BackgroundTasks {
     for (const [id, task] of this.tasks) {
       if (next.has(id)) continue;
       this.dropped.delete(id);
-      this.dropped.set(id, task.toolUseId);
+      this.dropped.set(id, task.callId);
     }
     while (this.dropped.size > MAX_DROPPED) {
       const oldest = this.dropped.keys().next().value;
@@ -183,22 +142,22 @@ export class BackgroundTasks {
   }
 
   /** A background task finished: queues its outcome and returns the tool call that launched it, if known. */
-  finished(e: { taskId: string; status: string }, now: number): string | undefined {
+  finished(e: { taskId: string; outcome: TaskEnded["outcome"] }, now: number): string | undefined {
     const task = this.tasks.get(e.taskId);
-    let toolUseId: string | undefined;
+    let callId: string | undefined;
     if (task) {
       this.tasks.delete(e.taskId);
-      toolUseId = task.toolUseId;
+      callId = task.callId;
     } else if (this.dropped.has(e.taskId)) {
-      toolUseId = this.dropped.get(e.taskId);
+      callId = this.dropped.get(e.taskId);
       this.dropped.delete(e.taskId);
     } else return undefined; // already finished, or never seen
     this.ended.push({
       taskId: e.taskId,
-      outcome: taskOutcome(e.status),
+      outcome: e.outcome,
       at: new Date(now).toISOString(),
     });
-    return toolUseId;
+    return callId;
   }
 
   takeEnded(): TaskEnded[] {
@@ -209,7 +168,7 @@ export class BackgroundTasks {
 
   /** The live tasks to show: not ambient, and not awaited while the turn is open. Oldest first. */
   view(
-    progressOf: (toolUseId: string) => SubagentProgress | undefined,
+    progressOf: (callId: string) => SubagentProgress | undefined,
     turnOpen: boolean,
   ): BackgroundTask[] {
     return this.visible(turnOpen).map(([taskId, t]) => {
@@ -219,15 +178,15 @@ export class BackgroundTasks {
         description: t.description,
         startedAt: new Date(t.startedAt).toISOString(),
       };
-      if (t.toolUseId !== undefined) out.toolUseId = t.toolUseId;
+      if (t.callId !== undefined) out.callId = t.callId;
       if (t.eventSeq !== undefined) out.eventSeq = t.eventSeq;
       if (t.command !== undefined) out.command = t.command;
       if (t.commandRedacted) out.commandRedacted = true;
       if (t.persistent) out.persistent = true;
       if (t.endsBy !== undefined) out.endsBy = t.endsBy;
       if (t.subagentType !== undefined) out.subagentType = t.subagentType;
-      if (t.kind === "agent" && t.toolUseId !== undefined) {
-        const p = progressOf(t.toolUseId);
+      if (t.kind === "agent" && t.callId !== undefined) {
+        const p = progressOf(t.callId);
         if (p) {
           out.progress = { toolUses: p.toolUses, tokens: p.tokens };
           if (p.lastTool !== undefined) out.progress.lastTool = p.lastTool;
@@ -247,12 +206,10 @@ export class BackgroundTasks {
     return this.visible(turnOpen).some(([, t]) => t.kind !== "agent");
   }
 
-  /** True when this tool use launched a subagent: a pending Agent/Task call or a live agent task. */
-  isAgentToolUse(toolUseId: string): boolean {
-    const call = this.toolCalls.get(toolUseId);
-    if (call && (call.name === "Agent" || call.name === "Task")) return true;
-    for (const t of this.tasks.values())
-      if (t.kind === "agent" && t.toolUseId === toolUseId) return true;
+  /** True when this call launched a subagent: a remembered subagent call or a live agent task. */
+  isAgentCall(callId: string): boolean {
+    if (this.toolCalls.get(callId)?.op === "subagent") return true;
+    for (const t of this.tasks.values()) if (t.kind === "agent" && t.callId === callId) return true;
     return false;
   }
 

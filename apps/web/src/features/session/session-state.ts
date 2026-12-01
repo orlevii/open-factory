@@ -1,14 +1,14 @@
-import {
-  type AgentDetail,
-  type AgentSummary,
-  type EventsPage,
-  type LiveFrame,
-  liveKey,
-  type MessageAttachment,
-  type QueueItem,
-  type ServerMessage,
-  type SessionEvent,
-  type SubagentProgress,
+import type {
+  AgentDetail,
+  AgentSummary,
+  EventsPage,
+  LiveFrame,
+  MessageAttachment,
+  Op,
+  QueueItem,
+  ServerMessage,
+  SessionEvent,
+  SubagentProgress,
 } from "@open-factory/shared";
 import { rawKey, speechCount, textRowKey } from "./rows";
 
@@ -49,8 +49,7 @@ export interface SendingBlock {
 
 /** One streaming text block (U3 §11.4), mirroring the server's `LiveState.texts`. */
 export interface LiveText {
-  messageId: string;
-  index: number;
+  itemKey: string;
   text: string;
   capped: boolean;
   /** Its first text came from a `reset` (a subscribe or a snapshot): it never fades in. */
@@ -61,7 +60,14 @@ export interface LiveText {
  *  `subagents` keep their identity independently, and a `Progress` entry its own when unchanged. */
 export interface LiveState {
   texts: readonly LiveText[];
-  toolInput?: { toolUseId: string; name: string; bytes: number; target?: string };
+  toolInput?: {
+    callId: string;
+    op: Op;
+    name: string;
+    bytes: number;
+    target?: string;
+    create?: true;
+  };
   thinking?: { tokens: number };
   subagents: readonly SubagentProgress[];
 }
@@ -105,7 +111,7 @@ export interface SessionState {
   landed: ReadonlySet<string>;
   /** Live text, tool input, thinking and subagent progress (U3 §11.4). Survives a socket drop. */
   live: LiveState;
-  /** `liveKey`s whose persisted `assistant_text` is held (or that the server retired): a frame for
+  /** item keys whose persisted `assistant_text` is held (or that the server retired): a frame for
    *  one is ignored, so a block never shows twice. Emptied by `turn_end` and `exited`. */
   retired: ReadonlySet<string>;
   /** Bumped when a patch doesn't fit the block it extends (an offset gap): `useSession` sends
@@ -408,13 +414,10 @@ function applyLive(s: SessionState, fresh: SessionEvent[]): SessionState {
 }
 
 /** A persisted `assistant_text`'s live key, when it carries one (U3 §11.1). */
-const textKey = (e: SessionEvent["event"]) =>
-  e.type === "assistant_text" && e.messageId !== undefined && e.blockIndex !== undefined
-    ? liveKey(e.messageId, e.blockIndex)
-    : undefined;
+const textKey = (e: SessionEvent["event"]) => (e.type === "assistant_text" ? e.itemKey : undefined);
 
 const withoutKeys = (texts: readonly LiveText[], keys: ReadonlySet<string>) => {
-  const kept = texts.filter((t) => !keys.has(liveKey(t.messageId, t.index)));
+  const kept = texts.filter((t) => !keys.has(t.itemKey));
   return kept.length === texts.length ? texts : kept;
 };
 
@@ -447,11 +450,9 @@ function liveFromRows(s: SessionState, fresh: SessionEvent[]): SessionState {
       if (texts !== live.texts) {
         live = { ...live, texts };
         // The row replaces the live block on screen (same key and DOM): it never fades (U3 §8.3).
-        handedOff = new Set(handedOff).add(
-          textRowKey(e.messageId as string, e.blockIndex as number),
-        );
+        handedOff = new Set(handedOff).add(textRowKey(k));
       }
-    } else if (e.type === "tool_call" && live.toolInput?.toolUseId === e.toolUseId) {
+    } else if (e.type === "tool_call" && live.toolInput?.callId === e.callId) {
       const { toolInput: _, ...rest } = live;
       live = rest;
     } else if (e.type === "turn_end" || e.type === "exited") {
@@ -466,7 +467,7 @@ function liveFromRows(s: SessionState, fresh: SessionEvent[]): SessionState {
 }
 
 const sameProgress = (a: SubagentProgress, b: SubagentProgress) =>
-  a.toolUseId === b.toolUseId &&
+  a.callId === b.callId &&
   a.description === b.description &&
   a.subagentType === b.subagentType &&
   a.toolUses === b.toolUses &&
@@ -481,10 +482,10 @@ function reconcileSubagents(
   next: readonly SubagentProgress[],
 ): readonly SubagentProgress[] {
   if (next.length === 0) return prev.length === 0 ? prev : NO_SUBAGENTS;
-  const byId = new Map(prev.map((p) => [p.toolUseId, p]));
+  const byId = new Map(prev.map((p) => [p.callId, p]));
   let same = next.length === prev.length;
   const out = next.map((p, i) => {
-    const old = byId.get(p.toolUseId);
+    const old = byId.get(p.callId);
     const kept = old && sameProgress(old, p) ? old : p;
     if (kept !== prev[i]) same = false;
     return kept;
@@ -497,10 +498,12 @@ const sameToolInput = (a: ToolInput | undefined, b: ToolInput | undefined) =>
   a === b ||
   (a !== undefined &&
     b !== undefined &&
-    a.toolUseId === b.toolUseId &&
+    a.callId === b.callId &&
+    a.op === b.op &&
     a.name === b.name &&
     a.bytes === b.bytes &&
-    a.target === b.target);
+    a.target === b.target &&
+    a.create === b.create);
 
 /** `live` with the frame's tool input and thinking (`null` clears, absent keeps, equal reuses). */
 function withParts(live: LiveState, m: LiveFrame, reset: boolean): LiveState {
@@ -537,10 +540,10 @@ function applyLiveFrame(s: SessionState, m: LiveFrame): SessionState {
   let retired = s.retired;
   if (m.retire?.length) retired = addKeys(retired, m.retire);
   if (m.reset) {
-    const prev = new Map(s.live.texts.map((t) => [liveKey(t.messageId, t.index), t]));
+    const prev = new Map(s.live.texts.map((t) => [t.itemKey, t]));
     const next: LiveText[] = [];
     for (const t of m.texts ?? []) {
-      const k = liveKey(t.messageId, t.index);
+      const k = t.itemKey;
       if (retired.has(k)) continue;
       const p = prev.get(k);
       const capped = t.capped ?? false;
@@ -549,8 +552,7 @@ function applyLiveFrame(s: SessionState, m: LiveFrame): SessionState {
         p && p.text === t.append && p.capped === capped
           ? p
           : {
-              messageId: t.messageId,
-              index: t.index,
+              itemKey: t.itemKey,
               text: t.append,
               capped,
               fromReset: p ? p.fromReset : true,
@@ -575,9 +577,9 @@ function applyLiveFrame(s: SessionState, m: LiveFrame): SessionState {
   let grown: LiveText[] | undefined; // copied on the first change
   let gap = false;
   for (const t of m.texts ?? []) {
-    if (retired.has(liveKey(t.messageId, t.index))) continue;
+    if (retired.has(t.itemKey)) continue;
     const list = grown ?? texts;
-    const i = list.findIndex((b) => b.messageId === t.messageId && b.index === t.index);
+    const i = list.findIndex((b) => b.itemKey === t.itemKey);
     const cur = list[i];
     if (t.offset > (cur?.text.length ?? 0) || t.offset + t.append.length > LIVE_TEXT_MAX) {
       gap = true;
@@ -588,7 +590,7 @@ function applyLiveFrame(s: SessionState, m: LiveFrame): SessionState {
     if (cur && text === cur.text && capped === cur.capped) continue;
     grown ??= texts.slice();
     if (cur) grown[i] = { ...cur, text, capped };
-    else grown.push({ messageId: t.messageId, index: t.index, text, capped, fromReset: false });
+    else grown.push({ itemKey: t.itemKey, text, capped, fromReset: false });
   }
   if (grown) texts = grown;
   let live = withParts(s.live, m, false);

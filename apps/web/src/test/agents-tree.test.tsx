@@ -247,10 +247,11 @@ describe("the Ended view (S7 UI design §3)", () => {
 describe("usage in the tree (S10 §12.1)", () => {
   const t = (costUsd: number, turns: number) => ({
     costUsd,
+    costComplete: true,
     inputTokens: 0,
     outputTokens: 0,
     cacheWriteTokens: 0,
-    cacheReadTokens: 0,
+    cachedInputTokens: 0,
     turns,
   });
   const usageRow = (

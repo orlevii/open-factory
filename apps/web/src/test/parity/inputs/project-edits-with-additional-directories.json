@@ -31,13 +31,16 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:03.000Z",
     "event": {
-      "blockIndex": 0,
+      "args": {
+        "op": "read",
+        "path": "/spike/work/agent2/projects/demo/src/app.ts"
+      },
+      "callId": "toolu_011y2ptxaLPpBEtCvgUqdXmD",
       "input": {
         "file_path": "/spike/work/agent2/projects/demo/src/app.ts"
       },
-      "messageId": "msg_011ChAqkrhboWfyBxsj3Bepv",
+      "itemKey": "msg_011ChAqkrhboWfyBxsj3Bepv:0",
       "name": "Read",
-      "toolUseId": "toolu_011y2ptxaLPpBEtCvgUqdXmD",
       "type": "tool_call"
     },
     "seq": 3,
@@ -60,16 +63,33 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:05.000Z",
     "event": {
-      "content": "1\texport function main() {\n2\t  return 1;\n3\t}\n4\t",
-      "isError": false,
-      "meta": {
-        "kind": "text",
+      "callId": "toolu_011y2ptxaLPpBEtCvgUqdXmD",
+      "detail": {
+        "lines": [
+          {
+            "n": 1,
+            "text": "export function main() {"
+          },
+          {
+            "n": 2,
+            "text": "  return 1;"
+          },
+          {
+            "n": 3,
+            "text": "}"
+          },
+          {
+            "n": 4,
+            "text": ""
+          }
+        ],
         "numLines": 4,
+        "op": "read",
         "startLine": 1,
-        "tool": "Read",
         "totalLines": 4
       },
-      "toolUseId": "toolu_011y2ptxaLPpBEtCvgUqdXmD",
+      "isError": false,
+      "text": "1\texport function main() {\n2\t  return 1;\n3\t}\n4\t",
       "type": "tool_result"
     },
     "seq": 5,
@@ -79,16 +99,24 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:06.000Z",
     "event": {
-      "blockIndex": 0,
+      "args": {
+        "files": [
+          {
+            "change": "update",
+            "path": "projects/demo/src/app.ts"
+          }
+        ],
+        "op": "edit"
+      },
+      "callId": "toolu_01TaVeH393zgkW44RGvyLWFB",
       "input": {
         "file_path": "projects/demo/src/app.ts",
         "new_string": "  return 2;",
         "old_string": "  return 1;",
         "replace_all": false
       },
-      "messageId": "msg_011ChAqkwZY9YWxYSKg74xuA",
+      "itemKey": "msg_011ChAqkwZY9YWxYSKg74xuA:0",
       "name": "Edit",
-      "toolUseId": "toolu_01TaVeH393zgkW44RGvyLWFB",
       "type": "tool_call"
     },
     "seq": 6,
@@ -98,14 +126,22 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:07.000Z",
     "event": {
-      "blockIndex": 1,
+      "args": {
+        "files": [
+          {
+            "change": "create",
+            "path": "projects/demo/NOTES.md"
+          }
+        ],
+        "op": "edit"
+      },
+      "callId": "toolu_01S5xCDxqM7vQcYqEMZhgxWj",
       "input": {
         "content": "hello",
         "file_path": "projects/demo/NOTES.md"
       },
-      "messageId": "msg_011ChAqkwZY9YWxYSKg74xuA",
+      "itemKey": "msg_011ChAqkwZY9YWxYSKg74xuA:1",
       "name": "Write",
-      "toolUseId": "toolu_01S5xCDxqM7vQcYqEMZhgxWj",
       "type": "tool_call"
     },
     "seq": 7,
@@ -115,26 +151,32 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:08.000Z",
     "event": {
-      "content": "The file projects/demo/src/app.ts has been updated successfully. (file state is current in your context — no need to Read it back)",
-      "isError": false,
-      "meta": {
-        "hunks": [
+      "callId": "toolu_01TaVeH393zgkW44RGvyLWFB",
+      "detail": {
+        "files": [
           {
-            "lines": [
-              " export function main() {",
-              "-  return 1;",
-              "+  return 2;",
-              " }"
+            "change": "update",
+            "hunks": [
+              {
+                "lines": [
+                  " export function main() {",
+                  "-  return 1;",
+                  "+  return 2;",
+                  " }"
+                ],
+                "newLines": 3,
+                "newStart": 1,
+                "oldLines": 3,
+                "oldStart": 1
+              }
             ],
-            "newLines": 3,
-            "newStart": 1,
-            "oldLines": 3,
-            "oldStart": 1
+            "path": "projects/demo/src/app.ts"
           }
         ],
-        "tool": "Edit"
+        "op": "edit"
       },
-      "toolUseId": "toolu_01TaVeH393zgkW44RGvyLWFB",
+      "isError": false,
+      "text": "The file projects/demo/src/app.ts has been updated successfully. (file state is current in your context — no need to Read it back)",
       "type": "tool_result"
     },
     "seq": 8,
@@ -144,14 +186,29 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:09.000Z",
     "event": {
-      "content": "File created successfully at: projects/demo/NOTES.md (file state is current in your context — no need to Read it back)",
-      "isError": false,
-      "meta": {
-        "hunks": [],
-        "tool": "Write",
-        "type": "create"
+      "callId": "toolu_01S5xCDxqM7vQcYqEMZhgxWj",
+      "detail": {
+        "files": [
+          {
+            "change": "create",
+            "hunks": [
+              {
+                "lines": [
+                  "+hello"
+                ],
+                "newLines": 1,
+                "newStart": 1,
+                "oldLines": 0,
+                "oldStart": 0
+              }
+            ],
+            "path": "projects/demo/NOTES.md"
+          }
+        ],
+        "op": "edit"
       },
-      "toolUseId": "toolu_01S5xCDxqM7vQcYqEMZhgxWj",
+      "isError": false,
+      "text": "File created successfully at: projects/demo/NOTES.md (file state is current in your context — no need to Read it back)",
       "type": "tool_result"
     },
     "seq": 9,
@@ -161,8 +218,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:10.000Z",
     "event": {
-      "blockIndex": 0,
-      "messageId": "msg_011ChAqm5w5D9SksjoHBPkTn",
+      "itemKey": "msg_011ChAqm5w5D9SksjoHBPkTn:0",
       "text": "`main()` in `projects/demo/src/app.ts` now returns 2, and `projects/demo/NOTES.md` is created containing \"hello\".",
       "type": "assistant_text"
     },
@@ -173,8 +229,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:11.000Z",
     "event": {
-      "cacheReadTokens": 61509,
       "cacheWriteTokens": 16639,
+      "cachedInputTokens": 61509,
       "costUsd": 0.0760589,
       "durationMs": 4369,
       "inputTokens": 6,

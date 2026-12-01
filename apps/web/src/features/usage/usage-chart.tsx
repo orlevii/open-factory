@@ -1,7 +1,7 @@
 import type { DayUsage, UsageDays } from "@open-factory/shared";
 import { type KeyboardEvent, type PointerEvent, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
-import { formatCost, formatCostEst, formatDayShort, niceMax } from "./format";
+import { formatCost, formatCostTotal, formatDayShort, niceMax } from "./format";
 
 const HEIGHT = 160;
 const FALLBACK_WIDTH = 600; // jsdom, and the first paint before ResizeObserver reports
@@ -19,7 +19,7 @@ function turnsLabel(turns: number): string {
 /** "Thu 20 Nov · $3.21 est. · 41 turns", today's ending "· today so far". A day with no turns
  *  reads "—" (§6), as in the hidden table. */
 function tooltipText(d: DayUsage, today: string): string {
-  const cost = formatCostEst(d.costUsd, d.turns);
+  const cost = formatCostTotal(d, true);
   const parts = [formatDayShort(d.date), cost, turnsLabel(d.turns)];
   if (d.date === today) parts.push("today so far");
   return parts.join(" · ");
@@ -69,7 +69,7 @@ export function UsageChart({
   const plotH = HEIGHT - PAD.top - PAD.bottom;
   const colW = n > 0 ? plotW / n : plotW;
   const barW = Math.max(colW * 0.7, 1);
-  const max = niceMax(Math.max(MIN_SCALE_USD, ...days.map((d) => d.costUsd)));
+  const max = niceMax(Math.max(MIN_SCALE_USD, ...days.map((d) => d.costUsd ?? 0)));
   const yOf = (v: number) => PAD.top + plotH - (v / max) * plotH;
   // Thinned by range, and further when the columns are too narrow; still anchored on today.
   const every = Math.max(LABEL_EVERY[rangeDays], Math.ceil(LABEL_MIN_WIDTH / colW));
@@ -153,7 +153,8 @@ export function UsageChart({
             </g>
           ))}
           {days.map((d, i) => {
-            const h = d.costUsd > 0 ? Math.max((d.costUsd / max) * plotH, 1) : 0;
+            const h =
+              d.costUsd !== null && d.costUsd > 0 ? Math.max((d.costUsd / max) * plotH, 1) : 0;
             const isToday = i !== selected && d.date === today;
             const fill =
               i === selected ? "var(--signal)" : isToday ? "var(--chart-5)" : "var(--chart-2)";
@@ -219,7 +220,7 @@ export function UsageChart({
             {days.map((d) => (
               <tr key={d.date}>
                 <th scope="row">{formatDayShort(d.date)}</th>
-                <td>{formatCost(d.costUsd, d.turns)}</td>
+                <td>{formatCostTotal(d)}</td>
                 <td>{d.turns}</td>
               </tr>
             ))}

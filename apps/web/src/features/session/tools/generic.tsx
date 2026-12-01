@@ -1,12 +1,13 @@
+import type { ToolArgs } from "@open-factory/shared";
 import { CodePlate } from "../quiet-line";
 import type { ToolRow } from "../rows";
-import { McpName } from "./mcp-name";
 import { TruncatedNote } from "./parts";
 
-/** One-line summary: Bash → command, Read/Edit/Write → file path, Grep/Glob → pattern, else the first string. */
-export const toolSummary = (name: string, input: unknown): string => {
+/** One-line summary: a command, else a file path, pattern, URL or description, else the first string
+ *  of the input. */
+export const toolSummary = (args: ToolArgs, input: unknown): string => {
+  if (args.op === "shell") return args.command;
   const i = (input ?? {}) as Record<string, unknown>;
-  if (name === "Bash" && typeof i.command === "string") return i.command;
   for (const k of ["file_path", "path", "pattern", "url", "description"]) {
     const v = i[k];
     if (typeof v === "string") return v;
@@ -18,12 +19,14 @@ export const toolSummary = (name: string, input: unknown): string => {
 /** The tool's name (an identifier, so mono; at most 60% of the line, the full name in its title),
  *  then its one-line summary, muted. */
 function GenericSummary({ row }: { row: ToolRow }) {
-  const { name, input } = row.call;
+  const { name, input, args } = row.call;
   return (
     <>
-      <McpName name={name} title={name} className="max-w-[60%] shrink-0 font-mono" />
+      <span title={name} className="min-w-0 max-w-[60%] shrink-0 truncate font-mono">
+        {name}
+      </span>
       <span className="min-w-0 flex-1 truncate font-mono text-[0.8125rem] text-muted-foreground">
-        {toolSummary(name, input)}
+        {toolSummary(args, input)}
       </span>
     </>
   );
@@ -35,11 +38,11 @@ function GenericBody({ row }: { row: ToolRow }) {
     <>
       <CodePlate>{JSON.stringify(row.call.input, null, 2)}</CodePlate>
       <TruncatedNote row={row} prefix="input." />
-      {row.result && <CodePlate>{row.result.content}</CodePlate>}
+      {row.result && <CodePlate>{row.result.text}</CodePlate>}
       <TruncatedNote row={row} prefix="result." />
     </>
   );
 }
 
-/** Unknown tools, and tools whose renderer needs meta a result doesn't carry (spec §9.2). */
+/** Unknown tools, and tools whose renderer needs detail a result doesn't carry (spec §9.2). */
 export const genericRenderer = { Summary: GenericSummary, Body: GenericBody };

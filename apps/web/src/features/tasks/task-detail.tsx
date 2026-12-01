@@ -41,7 +41,7 @@ import { usePrincipalLookup } from "@/features/principals/use-principal";
 import { agentsListQueryOptions } from "@/features/session/api";
 import { formatInboxTime } from "@/features/session/format";
 import { LINK_CLASS } from "@/features/session/message-block";
-import { formatCostEst } from "@/features/usage/format";
+import { formatCostTotal } from "@/features/usage/format";
 import { FORM_MSG } from "@/lib/form-messages.ts";
 import { sessionQueryOptions } from "@/lib/session";
 import {
@@ -753,7 +753,7 @@ function SideRest({ task, save }: { task: Detail; save: Save }) {
       {task.usage && (
         <section className="grid gap-1 border-b border-border py-3">
           <p className="text-[0.8125rem] leading-[1.125rem] tabular-nums">
-            Usage: {formatCostEst(task.usage.costUsd, task.usage.turns)} · {task.usage.turns}{" "}
+            Usage: {formatCostTotal(task.usage, true)} · {task.usage.turns}{" "}
             {task.usage.turns === 1 ? "turn" : "turns"}
           </p>
           <p className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground">

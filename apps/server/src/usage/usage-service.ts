@@ -1,7 +1,9 @@
 /**
  * Usage rollups over `turns` (S10 spec §6, §7). Each method is ONE SQL statement with `now` and the factory timezone
  * passed as parameters (never Postgres `now()`), and nothing is cached. A turn counts when it has `ended_at`, by
- * `started_at`; NULL cost and tokens count as 0.
+ * `started_at`; NULL tokens count as 0. A turn with no usage event (closed by a crash or a restart: NULL tokens) counts
+ * as a cost of 0 and keeps the total complete; a turn with usage but NULL cost is left out of the sum and marks the
+ * total incomplete.
  *
  * - Calendar window: the last `days` local days including today,
  *   `started_at >= ((($now AT TIME ZONE $tz)::date - (days-1))::timestamp AT TIME ZONE $tz)` and before local midnight
@@ -28,28 +30,37 @@ export type UsageWindow = { kind: "rolling"; days: 7 } | { kind: "calendar"; day
 type Params = { now: string; tz: string };
 type Raw = Record<string, unknown>;
 
-/** The six totals as aliased aggregates over `turns` rows (or a CTE of them). */
-const SUMS = sql`coalesce(sum(coalesce(cost_usd, 0)), 0) as "costUsd",
+/**
+ * The totals as aliased aggregates over `turns` rows (or a CTE of them). `costUsd` is the sum of the known costs (NULL
+ * when turns with usage were summed and none has a cost; 0 for no usage at all), `costComplete` is false when any
+ * summed turn with usage has no cost.
+ */
+const SUMS = sql`coalesce(sum(cost_usd), case when count(input_tokens) = 0 then 0 end) as "costUsd",
+  coalesce(bool_and(cost_usd is not null or input_tokens is null), true) as "costComplete",
   coalesce(sum(coalesce(input_tokens, 0)), 0) as "inputTokens",
   coalesce(sum(coalesce(output_tokens, 0)), 0) as "outputTokens",
   coalesce(sum(coalesce(cache_write_tokens, 0)), 0) as "cacheWriteTokens",
-  coalesce(sum(coalesce(cache_read_tokens, 0)), 0) as "cacheReadTokens",
+  coalesce(sum(coalesce(cached_input_tokens, 0)), 0) as "cachedInputTokens",
   count(*) as "turns"`;
 
 /** Re-sums rows that already carry the `SUMS` columns. */
-const RESUM = sql`coalesce(sum("costUsd"), 0) as "costUsd",
+const RESUM = sql`case when coalesce(sum("turns"), 0) = 0 then 0
+    when bool_or("costUsd" is null) and coalesce(sum("costUsd"), 0) = 0 then null
+    else sum("costUsd") end as "costUsd",
+  coalesce(bool_and("costComplete"), true) as "costComplete",
   coalesce(sum("inputTokens"), 0) as "inputTokens",
   coalesce(sum("outputTokens"), 0) as "outputTokens",
   coalesce(sum("cacheWriteTokens"), 0) as "cacheWriteTokens",
-  coalesce(sum("cacheReadTokens"), 0) as "cacheReadTokens",
+  coalesce(sum("cachedInputTokens"), 0) as "cachedInputTokens",
   coalesce(sum("turns"), 0) as "turns"`;
 
 const FIELDS = [
   "costUsd",
+  "costComplete",
   "inputTokens",
   "outputTokens",
   "cacheWriteTokens",
-  "cacheReadTokens",
+  "cachedInputTokens",
   "turns",
 ] as const;
 
@@ -70,15 +81,20 @@ const list = (xs: string[]) =>
 
 /** Numerics and bigints arrive as strings (or JSON numbers): every field goes through `Number()`. */
 function totals(r: Raw | null | undefined, prefix = ""): Totals {
-  const f = (k: (typeof FIELDS)[number]) =>
-    Number(r?.[prefix ? `${prefix}${k[0]?.toUpperCase()}${k.slice(1)}` : k] ?? 0);
+  const key = (k: (typeof FIELDS)[number]) =>
+    prefix ? `${prefix}${k[0]?.toUpperCase()}${k.slice(1)}` : k;
+  const f = (k: (typeof FIELDS)[number]) => Number(r?.[key(k)] ?? 0);
+  const turns = f("turns");
+  const cost = r?.[key("costUsd")];
   return {
-    costUsd: f("costUsd"),
+    // NULL with turns means none of them reported a cost; no turns at all is a plain zero.
+    costUsd: cost == null ? (turns === 0 ? 0 : null) : Number(cost),
+    costComplete: r?.[key("costComplete")] !== false,
     inputTokens: f("inputTokens"),
     outputTokens: f("outputTokens"),
     cacheWriteTokens: f("cacheWriteTokens"),
-    cacheReadTokens: f("cacheReadTokens"),
-    turns: f("turns"),
+    cachedInputTokens: f("cachedInputTokens"),
+    turns,
   };
 }
 
@@ -86,12 +102,18 @@ const day = (r: Raw): DayUsage => ({ date: String(r.date), ...totals(r) });
 
 /** Adds two totals; cost in whole micro-dollars (`numeric(12,6)`) so the sum matches Postgres's. */
 function add(a: Totals, b: Totals): Totals {
+  if (a.turns === 0) return b;
+  if (b.turns === 0) return a;
   return {
-    costUsd: (Math.round(a.costUsd * 1e6) + Math.round(b.costUsd * 1e6)) / 1e6,
+    costUsd:
+      a.costUsd === null && b.costUsd === null
+        ? null
+        : (Math.round((a.costUsd ?? 0) * 1e6) + Math.round((b.costUsd ?? 0) * 1e6)) / 1e6,
+    costComplete: a.costComplete && b.costComplete,
     inputTokens: a.inputTokens + b.inputTokens,
     outputTokens: a.outputTokens + b.outputTokens,
     cacheWriteTokens: a.cacheWriteTokens + b.cacheWriteTokens,
-    cacheReadTokens: a.cacheReadTokens + b.cacheReadTokens,
+    cachedInputTokens: a.cachedInputTokens + b.cachedInputTokens,
     turns: a.turns + b.turns,
   };
 }
@@ -137,9 +159,10 @@ export class UsageService {
   /** One row per local day from the window's first day to today (zero-filled), over the turns in CTE `t`. */
   private dailySeries(p: Params, days: UsageDays) {
     return sql`select to_char(s.d, 'YYYY-MM-DD') as "date",
-        coalesce(b."costUsd", 0) as "costUsd", coalesce(b."inputTokens", 0) as "inputTokens",
+        case when b.d is null then 0 else b."costUsd" end as "costUsd", coalesce(b."costComplete", true) as "costComplete",
+        coalesce(b."inputTokens", 0) as "inputTokens",
         coalesce(b."outputTokens", 0) as "outputTokens", coalesce(b."cacheWriteTokens", 0) as "cacheWriteTokens",
-        coalesce(b."cacheReadTokens", 0) as "cacheReadTokens", coalesce(b."turns", 0) as "turns"
+        coalesce(b."cachedInputTokens", 0) as "cachedInputTokens", coalesce(b."turns", 0) as "turns"
       from (select generate_series((${this.today(p)} - ${days - 1}::int)::timestamp, ${this.today(p)}::timestamp,
                                    interval '1 day')::date as d) s
       left join (select (started_at at time zone ${p.tz}::text)::date as d, ${SUMS} from t group by 1) b
@@ -180,7 +203,7 @@ export class UsageService {
             where a.kind = 'persistent' and c.kind = 'ephemeral' and c.reports_to = a.id) q
         ) s on true
         where w.agent_id is not null or s."spawnedTurns" > 0 or (a.kind = 'persistent' and a.archived_at is null)
-        order by coalesce(w."costUsd", 0) + s."spawnedCostUsd" desc, ap.handle`,
+        order by coalesce(w."costUsd", 0) + coalesce(s."spawnedCostUsd", 0) desc, ap.handle`,
     );
     return {
       agents: r.map((a): AgentUsageRow => {
@@ -224,10 +247,10 @@ export class UsageService {
         left join lateral (select ${RESUM} from w where w.credential_id is not distinct from cr.id) tot on true
         left join lateral (
           select coalesce(json_agg(json_build_object('ref', q.ref, 'handle', q.handle, 'costUsd', q.cost)
-                                   order by q.cost desc, q.handle), '[]'::json) as agents
+                                   order by q.cost desc nulls last, q.handle), '[]'::json) as agents
           from (select p.ref, p.handle, w."costUsd" as cost from w join principals p on p.id = w.agent_id
                 where w.credential_id = cr.id
-                order by w."costUsd" desc, p.handle limit 5) q
+                order by w."costUsd" desc nulls last, p.handle limit 5) q
         ) top on true
         order by cr.unattributed, cr.name`,
     );
@@ -242,7 +265,7 @@ export class UsageService {
           agents: arr(c.agents).map((a) => ({
             ref: String(a.ref),
             handle: String(a.handle),
-            costUsd: Number(a.costUsd),
+            costUsd: a.costUsd == null ? null : Number(a.costUsd),
           })),
           ...toRateLimitState(
             {
@@ -280,14 +303,14 @@ export class UsageService {
           ${totalsJson(sql`t`)} as total,
           ${totalsJson(sql`t where t.agent_id = (select id from a)`)} as own,
           (select coalesce(json_agg(row_to_json(dd)), '[]'::json) from (${this.dailySeries(p, days)}) dd) as daily,
-          (select coalesce(json_agg(row_to_json(m) order by m."costUsd" desc, m.model), '[]'::json) from (
+          (select coalesce(json_agg(row_to_json(m) order by m."costUsd" desc nulls last, m.model), '[]'::json) from (
              select model, ${SUMS} from t group by 1) m) as by_model,
-          (select coalesce(json_agg(row_to_json(k) order by k."costUsd" desc, k.number), '[]'::json) from (
+          (select coalesce(json_agg(row_to_json(k) order by k."costUsd" desc nulls last, k.number), '[]'::json) from (
              select 'T-' || tk.number as key, tk.title, tk.number, ${SUMS}
              from t join tasks tk on tk.id = t.task_id
              group by tk.id, tk.number, tk.title
-             order by "costUsd" desc, tk.number limit 20) k) as by_task,
-          (select coalesce(json_agg(row_to_json(c) order by c."costUsd" desc, c.handle), '[]'::json) from (
+             order by "costUsd" desc nulls last, tk.number limit 20) k) as by_task,
+          (select coalesce(json_agg(row_to_json(c) order by c."costUsd" desc nulls last, c.handle), '[]'::json) from (
              select ap.ref, ap.handle, ag.display_name as "displayName", ag.terminated_at is not null as terminated, ${SUMS}
              from t join agents ag on ag.id = t.agent_id join principals ap on ap.id = ag.id
              where ag.id <> (select id from a)
@@ -327,11 +350,13 @@ export class UsageService {
   }
 
   /** Every closed turn attributed to the task, in any window; null when there is none. */
-  async task(taskId: string): Promise<{ costUsd: number; turns: number } | null> {
+  async task(
+    taskId: string,
+  ): Promise<{ costUsd: number | null; costComplete: boolean; turns: number } | null> {
     const [r] = await this.rows(
       sql`select ${SUMS} from turns where task_id = ${taskId} and ended_at is not null`,
     );
     const t = totals(r);
-    return t.turns ? { costUsd: t.costUsd, turns: t.turns } : null;
+    return t.turns ? { costUsd: t.costUsd, costComplete: t.costComplete, turns: t.turns } : null;
   }
 }

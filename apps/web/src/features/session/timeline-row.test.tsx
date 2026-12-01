@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { longPress } from "@/test/long-press";
 import { refFor } from "@/test/refs";
-import { envelope, resetSeq, se } from "@/test/session-fixtures";
+import { envelope, resetSeq, se, toolCallEv } from "@/test/session-fixtures";
 import { ConfigChangedLine } from "./config-changed-line";
 import { groupWork, mergeFailures } from "./display-passes";
 import { rowMenuItems } from "./row-menu";
@@ -260,7 +260,15 @@ const footerLine = (over: Partial<Extract<import("./rows").Row, { kind: "turn_fo
     <TimelineRow
       agentRef={refFor("dev")}
       spawned={false}
-      row={{ kind: "turn_footer", seq: 1, key: "1", durationMs: 4000, costUsd: 0, ...over }}
+      row={{
+        kind: "turn_footer",
+        seq: 1,
+        key: "1",
+        durationMs: 4000,
+        costUsd: 0,
+        tokens: 0,
+        ...over,
+      }}
       expanded={new Set()}
       toggle={() => {}}
       rowProps={() => ({})}
@@ -277,6 +285,13 @@ test("footer copy", () =>
 test("zero parts and sub-cent cost are omitted; singular tool call", () => {
   expect(footerLine({ toolCalls: 0, costUsd: 0.004 })).toBe("Worked 4s");
   expect(footerLine({ toolCalls: 1 })).toBe("Worked 4s · 1 tool call");
+});
+test("a turn without a cost shows its tokens in its footer", () => {
+  expect(footerLine({ toolCalls: 2, costUsd: null, tokens: 12_300 })).toBe(
+    "Worked 4s · 2 tool calls · 12.3k tokens",
+  );
+  expect(footerLine({ costUsd: null, tokens: 1 })).toBe("Worked 4s · 1 token");
+  expect(footerLine({ costUsd: null, tokens: 0 })).toBe("Worked 4s");
 });
 test("self-started turns say what woke the agent", () => {
   expect(footerLine({ durationMs: 12_000, origin: "task" })).toBe(
@@ -343,8 +358,7 @@ const usage: AnyEvent = {
   model: "m",
   inputTokens: 0,
   outputTokens: 0,
-  cacheReadTokens: 0,
-  cacheWriteTokens: 0,
+  cachedInputTokens: 0,
   costUsd: 0,
   durationMs: 2000,
   numTurns: 1,
@@ -397,9 +411,9 @@ test("agent text shows the session agent's speaker line only on head rows, its b
 
 /** One tool call and its result, rendered expanded or not. */
 function toolLine(name: string, input: unknown, content?: string, open = false) {
-  const events: AnyEvent[] = [{ type: "tool_call", toolUseId: "tu1", name, input }];
+  const events: AnyEvent[] = [toolCallEv({ type: "tool_call", callId: "tu1", name, input })];
   if (content !== undefined)
-    events.push({ type: "tool_result", toolUseId: "tu1", content, isError: false });
+    events.push({ type: "tool_result", callId: "tu1", text: content, isError: false });
   const row = buildRows(events.map((e) => se(e, null))).rows[0];
   if (!row) throw new Error("no row");
   // As in the timeline: `data-row` comes from rowProps, on the row's own box.
@@ -435,7 +449,7 @@ test("a 55-character MCP tool name shows server · tool, with the full name in i
   expect(name).toHaveLength(55);
   toolLine(name, { title: "Fix" });
   const row = screen.getByRole("button", { expanded: false });
-  const label = row.querySelector(`[title="${name}"]`);
+  const label = row.querySelector(`[title="a_long_server_name_here · create_pull_request_now_x"]`);
   expect(label).not.toBeNull();
   expect(label).toHaveTextContent("a_long_server_name_here · create_pull_request_now_x");
   expect(row).toHaveTextContent("Fix");
@@ -451,7 +465,7 @@ const call = (seq: number, name: string, input: unknown, over: Partial<ToolR> = 
   seq,
   at: isoAt(seq),
   resultAt: isoAt(seq + 1),
-  call: { type: "tool_call", toolUseId: `tu${seq}`, name, input },
+  call: toolCallEv({ type: "tool_call", callId: `tu${seq}`, name, input }),
   state: "done",
   children: [],
   key: `${seq}`,
@@ -483,13 +497,13 @@ test("final copy: 'Read 6 files, ran 4 commands · 1m 40s'", () => {
   const [g] = groupWork([
     ...reads,
     ...cmds,
-    { kind: "turn_footer", seq: 11, key: "11", durationMs: 1, costUsd: 0 },
+    { kind: "turn_footer", seq: 11, key: "11", durationMs: 1, costUsd: 0, tokens: 0 },
   ]);
   expect(workGroupText(g as Group)).toBe("Read 6 files, ran 4 commands · 1m 40s");
   const [one] = groupWork([
     call(1, "Edit", { file_path: "a" }),
     call(2, "Grep", { pattern: "x" }),
-    { kind: "turn_footer", seq: 3, key: "3", durationMs: 1, costUsd: 0 },
+    { kind: "turn_footer", seq: 3, key: "3", durationMs: 1, costUsd: 0, tokens: 0 },
   ]);
   expect(workGroupText(one as Group)).toBe("Edited 1 file, 1 other call · 2s");
 });

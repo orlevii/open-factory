@@ -110,7 +110,7 @@ export class SpawnService {
     this.now = d.now ?? Date.now;
   }
 
-  async spawn(callerId: string, args: SpawnArgs, toolUseId: string | null): Promise<SpawnResult> {
+  async spawn(callerId: string, args: SpawnArgs, callId: string | null): Promise<SpawnResult> {
     if (this.d.closing()) return fail(SHUTTING_DOWN);
     const caller = await this.d.store.agentById(callerId);
     if (!caller) return fail(CANT_SPAWN);
@@ -161,16 +161,7 @@ export class SpawnService {
       const ref = refOf(id);
       const made = await this.materialize(ref, named.handle, desc, copy, caller, pre.inherited);
       if (made !== "ok") return made;
-      const done = await this.insert(
-        caller,
-        current,
-        id,
-        named.handle,
-        desc,
-        prompt,
-        copy,
-        toolUseId,
-      );
+      const done = await this.insert(caller, current, id, named.handle, desc, prompt, copy, callId);
       if (done === "taken") continue;
       return done.ok && warnings.length ? { ...done, warnings } : done;
     }
@@ -315,7 +306,7 @@ export class SpawnService {
     description: string,
     prompt: string,
     copy: Copy,
-    toolUseId: string | null,
+    callId: string | null,
   ): Promise<SpawnResult | "taken"> {
     const { db, store, router } = this.d;
     const at = new Date(this.now());
@@ -375,7 +366,7 @@ export class SpawnService {
             recipientIds: [id],
             body: prompt,
             urgent: false,
-            fromToolUseId: toolUseId,
+            fromToolUseId: callId,
           },
           tx,
         );

@@ -1,18 +1,17 @@
 import type { LiveEvent, LiveEventBody } from "@open-factory/harness";
-import { liveKey } from "@open-factory/shared";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { CAP_BYTES, capPayload } from "./cap.ts";
 import { LIVE_INTERVAL_MS, type LiveFrameBody, LiveState } from "./live-state.ts";
 
 const at = (line: number, e: LiveEventBody): LiveEvent => ({ ...e, line }) as LiveEvent;
 const start = (line: number, messageId: string, index: number) =>
-  at(line, { type: "text_start", messageId, index });
+  at(line, { type: "text_start", itemKey: `${messageId}:${index}` });
 const delta = (line: number, messageId: string, index: number, text: string) =>
-  at(line, { type: "text_delta", messageId, index, text });
-const progress = (line: number, toolUseId: string, toolUses = 1) =>
+  at(line, { type: "text_delta", itemKey: `${messageId}:${index}`, text });
+const progress = (line: number, callId: string, toolUses = 1) =>
   at(line, {
     type: "subagent_progress",
-    toolUseId,
+    callId,
     description: "Find files",
     subagentType: "Explore",
     toolUses,
@@ -40,26 +39,22 @@ describe("text blocks", () => {
   test("deltas accumulate; offsets are UTF-16 lengths of what was already sent", () => {
     s.apply(start(1, "m", 1));
     s.apply(delta(2, "m", 1, "héllo 😀"));
-    expect(published).toEqual([
-      { texts: [{ messageId: "m", index: 1, offset: 0, append: "héllo 😀" }] },
-    ]);
+    expect(published).toEqual([{ texts: [{ itemKey: "m:1", offset: 0, append: "héllo 😀" }] }]);
     published.length = 0;
     s.apply(delta(3, "m", 1, " wörld"));
     s.apply(delta(4, "m", 1, "!"));
     expect(out()).toEqual([
-      { texts: [{ messageId: "m", index: 1, offset: "héllo 😀".length, append: " wörld!" }] },
+      { texts: [{ itemKey: "m:1", offset: "héllo 😀".length, append: " wörld!" }] },
     ]);
     expect("héllo 😀".length).toBe(8); // the emoji is two code units
     expect(out()).toEqual([]);
-    expect(s.snapshot().texts).toEqual([
-      { messageId: "m", index: 1, offset: 0, append: "héllo 😀 wörld!" },
-    ]);
+    expect(s.snapshot().texts).toEqual([{ itemKey: "m:1", offset: 0, append: "héllo 😀 wörld!" }]);
   });
 
   test("retire removes the block and later deltas for its key are dropped", () => {
     s.apply(start(1, "m", 1));
     s.apply(delta(2, "m", 1, "abc"));
-    s.retire(liveKey("m", 1));
+    s.retire("m:1");
     expect(s.snapshot().texts).toEqual([]);
     published.length = 0;
     s.apply(delta(3, "m", 1, "late"));
@@ -73,12 +68,12 @@ describe("text blocks", () => {
     s.apply(start(3, "m", 2));
     s.apply(delta(4, "m", 2, "second"));
     out();
-    expect(s.snapshot().texts?.map((t) => [t.index, t.append])).toEqual([
-      [1, "first"],
-      [2, "second"],
+    expect(s.snapshot().texts?.map((t) => [t.itemKey, t.append])).toEqual([
+      ["m:1", "first"],
+      ["m:2", "second"],
     ]);
-    s.retire(liveKey("m", 1));
-    expect(s.snapshot().texts?.map((t) => t.index)).toEqual([2]);
+    s.retire("m:1");
+    expect(s.snapshot().texts?.map((t) => t.itemKey)).toEqual(["m:2"]);
   });
 
   test("a 70 KB block stops at 64 KiB, capped, equal to the persisted (capPayload) text", () => {
@@ -96,7 +91,7 @@ describe("text blocks", () => {
     const persisted = capPayload({ type: "assistant_text", text: full }).payload.text;
     expect(appended).toBe(persisted);
     const [snap] = s.snapshot().texts ?? [];
-    expect(snap).toEqual({ messageId: "m", index: 0, offset: 0, append: persisted, capped: true });
+    expect(snap).toEqual({ itemKey: "m:0", offset: 0, append: persisted, capped: true });
     expect(Buffer.byteLength(snap?.append ?? "", "utf8")).toBeLessThanOrEqual(CAP_BYTES);
   });
 
@@ -118,7 +113,7 @@ describe("ends", () => {
     expect(published).toEqual([
       {
         reset: true,
-        texts: [{ messageId: "m2", index: 0, offset: 0, append: "new" }],
+        texts: [{ itemKey: "m2:0", offset: 0, append: "new" }],
         toolInput: null,
         thinking: null,
         subagents: [],
@@ -127,7 +122,7 @@ describe("ends", () => {
     ]);
     // a lagging delta from before the end can't recreate the cleared block
     s.apply(delta(3, "m1", 0, "late"));
-    expect(s.snapshot().texts?.map((t) => t.messageId)).toEqual(["m2"]);
+    expect(s.snapshot().texts?.map((t) => t.itemKey)).toEqual(["m2:0"]);
   });
 
   test("turn_end clears a thinking state that came only from thinking_tokens (no stop)", () => {
@@ -141,7 +136,7 @@ describe("ends", () => {
   test("turn_end keeps subagents; exited clears them too", () => {
     s.apply(progress(1, "toolu_a"));
     s.endBefore(2, { subagents: false });
-    expect(s.snapshot().subagents?.map((p) => p.toolUseId)).toEqual(["toolu_a"]);
+    expect(s.snapshot().subagents?.map((p) => p.callId)).toEqual(["toolu_a"]);
     s.endBefore(3, { subagents: true });
     expect(s.snapshot().subagents).toEqual([]);
     expect(published.at(-1)).toMatchObject({ reset: true, subagents: [] });
@@ -163,16 +158,90 @@ describe("ends", () => {
 });
 
 describe("tool input, thinking and subagents", () => {
-  test("tool input follows bytes and target; retiring its key clears it and drops late input", () => {
+  test("a tool_start's target (an MCP call's server and tool) is on the first frame", () => {
     s.apply(
-      at(1, { type: "tool_start", messageId: "m", index: 2, toolUseId: "t1", name: "Write" }),
+      at(1, {
+        type: "tool_start",
+        itemKey: "m:0",
+        callId: "t1",
+        op: "mcp",
+        name: "mcp__github__create_pr",
+        target: "github \u00b7 create_pr",
+      }),
     );
-    s.apply(at(2, { type: "tool_input", messageId: "m", index: 2, bytes: 40, target: "/a.md" }));
     expect(out()).toEqual([
-      { toolInput: { toolUseId: "t1", name: "Write", bytes: 40, target: "/a.md" } },
+      {
+        toolInput: {
+          callId: "t1",
+          op: "mcp",
+          name: "mcp__github__create_pr",
+          bytes: 0,
+          target: "github \u00b7 create_pr",
+        },
+      },
     ]);
-    s.retire(liveKey("m", 2));
-    s.apply(at(3, { type: "tool_input", messageId: "m", index: 2, bytes: 90, target: "/a.md" }));
+  });
+
+  test("a tool_start's create hint passes into the toolInput frame", () => {
+    s.apply(
+      at(1, {
+        type: "tool_start",
+        itemKey: "m:2",
+        callId: "t1",
+        op: "edit",
+        name: "Write",
+        create: true,
+      }),
+    );
+    expect(out()).toEqual([
+      { toolInput: { callId: "t1", op: "edit", name: "Write", bytes: 0, create: true } },
+    ]);
+    s.apply(at(2, { type: "tool_input", itemKey: "m:2", bytes: 40 }));
+    expect(out()).toEqual([
+      { toolInput: { callId: "t1", op: "edit", name: "Write", bytes: 40, create: true } },
+    ]);
+  });
+
+  test("tool input follows bytes and target; retiring its key clears it and drops late input", () => {
+    s.apply(at(1, { type: "tool_start", itemKey: "m:2", callId: "t1", op: "edit", name: "Write" }));
+    s.apply(at(2, { type: "tool_input", itemKey: "m:2", bytes: 40, target: "/a.md" }));
+    expect(out()).toEqual([
+      { toolInput: { callId: "t1", op: "edit", name: "Write", bytes: 40, target: "/a.md" } },
+    ]);
+    s.retire("m:2");
+    s.apply(at(3, { type: "tool_input", itemKey: "m:2", bytes: 90, target: "/a.md" }));
+    expect(s.snapshot().toolInput).toBeNull();
+  });
+
+  test("a live block retires by its message prefix", () => {
+    s.apply(start(1, "m1", 0));
+    s.apply(delta(2, "m1", 0, "a"));
+    s.apply(start(3, "m1", 1));
+    s.apply(delta(4, "m1", 1, "b"));
+    s.apply(start(5, "m2", 0));
+    s.apply(delta(6, "m2", 0, "c"));
+    out();
+    s.apply(at(7, { type: "message_stop", itemKeyPrefix: "m1:" }));
+    expect(out()).toEqual([{ retire: ["m1:0", "m1:1"] }]);
+    expect(s.snapshot().texts?.map((t) => t.itemKey)).toEqual(["m2:0"]);
+  });
+
+  test("a late delta or tool input after message_stop does not bring the block back", () => {
+    s.apply(start(1, "m1", 0));
+    s.apply(delta(2, "m1", 0, "a"));
+    s.apply(
+      at(3, { type: "tool_start", itemKey: "m1:1", callId: "t1", op: "edit", name: "Write" }),
+    );
+    out();
+    s.apply(at(4, { type: "message_stop", itemKeyPrefix: "m1:" }));
+    out();
+    s.apply(delta(5, "m1", 0, "late"));
+    s.apply(start(6, "m1", 0));
+    s.apply(
+      at(7, { type: "tool_start", itemKey: "m1:1", callId: "t1", op: "edit", name: "Write" }),
+    );
+    expect(out()).toEqual([]);
+    expect(s.snapshot().texts).toEqual([]);
     expect(s.snapshot().toolInput).toBeNull();
   });
 
@@ -187,15 +256,15 @@ describe("tool input, thinking and subagents", () => {
     s.apply(progress(1, "toolu_a"));
     s.apply(progress(2, "toolu_a", 4));
     s.apply(progress(3, "toolu_b"));
-    expect(out()[0]?.subagents?.map((p) => [p.toolUseId, p.toolUses])).toEqual([
+    expect(out()[0]?.subagents?.map((p) => [p.callId, p.toolUses])).toEqual([
       ["toolu_a", 4],
       ["toolu_b", 1],
     ]);
     s.finishSubagent("toolu_a", { agent: true });
     expect(published.at(-1)).toMatchObject({ reset: true });
-    expect(published.at(-1)?.subagents?.map((p) => p.toolUseId)).toEqual(["toolu_b"]);
+    expect(published.at(-1)?.subagents?.map((p) => p.callId)).toEqual(["toolu_b"]);
     s.apply(progress(4, "toolu_a", 5)); // a lagging progress line can't bring it back
-    expect(s.snapshot().subagents?.map((p) => p.toolUseId)).toEqual(["toolu_b"]);
+    expect(s.snapshot().subagents?.map((p) => p.callId)).toEqual(["toolu_b"]);
   });
 });
 
@@ -210,7 +279,7 @@ describe("coalescing", () => {
     vi.advanceTimersByTime(1);
     expect(published).toHaveLength(2);
     expect(published[1]).toEqual({
-      texts: [{ messageId: "m", index: 0, offset: 1, append: "b".repeat(10) }],
+      texts: [{ itemKey: "m:0", offset: 1, append: "b".repeat(10) }],
     });
     // a new block's first delta right after a flush still waits for the window
     s.apply(start(20, "m", 1));
@@ -231,7 +300,7 @@ describe("snapshot and patch offsets (review I1)", () => {
     s.apply(delta(3, "m", 0, "far")); // waits for the window
     published.length = 0;
     const [snap] = s.snapshot().texts ?? [];
-    expect(snap).toEqual({ messageId: "m", index: 0, offset: 0, append: "so " });
+    expect(snap).toEqual({ itemKey: "m:0", offset: 0, append: "so " });
     const [patch] = out().flatMap((p) => p.texts ?? []);
     expect(patch?.offset).toBe(snap?.append.length);
     expect(`${snap?.append}${patch?.append}`).toBe("so far");
@@ -243,11 +312,11 @@ describe("snapshot and patch offsets (review I1)", () => {
     s.apply(start(3, "m", 1));
     s.apply(delta(4, "m", 1, "b")); // inside the window
     s.apply(delta(5, "m", 0, "x".repeat(CAP_BYTES))); // caps block 0, not yet sent
-    expect(s.snapshot().texts).toEqual([{ messageId: "m", index: 0, offset: 0, append: "a" }]);
+    expect(s.snapshot().texts).toEqual([{ itemKey: "m:0", offset: 0, append: "a" }]);
     out();
-    expect(s.snapshot().texts?.map((t) => [t.index, t.capped])).toEqual([
-      [0, true],
-      [1, undefined],
+    expect(s.snapshot().texts?.map((t) => [t.itemKey, t.capped])).toEqual([
+      ["m:0", true],
+      ["m:1", undefined],
     ]);
   });
 });
@@ -256,7 +325,7 @@ describe("finished subagents (review M1)", () => {
   test("finishing a call that was never a subagent doesn't block that id later", () => {
     s.finishSubagent("toolu_bash", { agent: false });
     s.apply(progress(1, "toolu_bash"));
-    expect(s.snapshot().subagents?.map((p) => p.toolUseId)).toEqual(["toolu_bash"]);
+    expect(s.snapshot().subagents?.map((p) => p.callId)).toEqual(["toolu_bash"]);
   });
 
   test("an Agent call's finish blocks a late progress line even before any progress arrived", () => {

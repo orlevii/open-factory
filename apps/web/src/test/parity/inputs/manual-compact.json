@@ -26,8 +26,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:03.000Z",
     "event": {
-      "blockIndex": 0,
-      "messageId": "msg_011ChAusf9jFBN4NnfyXssNm",
+      "itemKey": "msg_011ChAusf9jFBN4NnfyXssNm:0",
       "text": "OK",
       "type": "assistant_text"
     },
@@ -51,8 +50,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:05.000Z",
     "event": {
-      "cacheReadTokens": 12333,
       "cacheWriteTokens": 15206,
+      "cachedInputTokens": 12333,
       "costUsd": 0.0031667300000000004,
       "durationMs": 1205,
       "inputTokens": 2,
@@ -102,8 +101,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:09.000Z",
     "event": {
-      "cacheReadTokens": 15308,
       "cacheWriteTokens": 12234,
+      "cachedInputTokens": 15308,
       "costUsd": 0.00218463,
       "durationMs": 3351,
       "inputTokens": 1998,
@@ -151,8 +150,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:13.000Z",
     "event": {
-      "cacheReadTokens": 0,
       "cacheWriteTokens": 0,
+      "cachedInputTokens": 0,
       "costUsd": 0,
       "durationMs": 5,
       "inputTokens": 0,

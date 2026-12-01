@@ -26,13 +26,16 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:03.000Z",
     "event": {
-      "blockIndex": 0,
+      "args": {
+        "op": "read",
+        "path": "/spike/work/.factory/uploads/20261121-abc-shot.png"
+      },
+      "callId": "toolu_01UybNer7oRJnYnm4mjeXtDu",
       "input": {
         "file_path": "/spike/work/.factory/uploads/20261121-abc-shot.png"
       },
-      "messageId": "msg_011ChGeqj3r3mGUzxpUDorq7",
+      "itemKey": "msg_011ChGeqj3r3mGUzxpUDorq7:0",
       "name": "Read",
-      "toolUseId": "toolu_01UybNer7oRJnYnm4mjeXtDu",
       "type": "tool_call"
     },
     "seq": 3,
@@ -55,15 +58,17 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:05.000Z",
     "event": {
-      "content": "[image]",
-      "isError": false,
-      "meta": {
-        "bytes": 185,
-        "height": 128,
-        "tool": "ReadImage",
-        "width": 64
+      "callId": "toolu_01UybNer7oRJnYnm4mjeXtDu",
+      "detail": {
+        "image": {
+          "bytes": 185,
+          "height": 128,
+          "width": 64
+        },
+        "op": "read"
       },
-      "toolUseId": "toolu_01UybNer7oRJnYnm4mjeXtDu",
+      "isError": false,
+      "text": "[image]",
       "type": "tool_result"
     },
     "seq": 5,
@@ -73,8 +78,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:06.000Z",
     "event": {
-      "blockIndex": 0,
-      "messageId": "msg_011ChGeqnA8TgvucMZLuHdmt",
+      "itemKey": "msg_011ChGeqnA8TgvucMZLuHdmt:0",
       "text": "Green on top, red on the bottom half.",
       "type": "assistant_text"
     },
@@ -85,8 +89,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:07.000Z",
     "event": {
-      "cacheReadTokens": 34158,
       "cacheWriteTokens": 4435,
+      "cachedInputTokens": 34158,
       "costUsd": 0.00128698,
       "durationMs": 1455,
       "inputTokens": 4,
@@ -123,13 +127,16 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:10.000Z",
     "event": {
-      "blockIndex": 0,
+      "args": {
+        "op": "read",
+        "path": "/spike/work/.factory/uploads/20261121-def-noise.png"
+      },
+      "callId": "toolu_01LbmjzgRFLLfcNB1nikqqgZ",
       "input": {
         "file_path": "/spike/work/.factory/uploads/20261121-def-noise.png"
       },
-      "messageId": "msg_011ChGeqp5yAU5Y9RKzdmNfw",
+      "itemKey": "msg_011ChGeqp5yAU5Y9RKzdmNfw:0",
       "name": "Read",
-      "toolUseId": "toolu_01LbmjzgRFLLfcNB1nikqqgZ",
       "type": "tool_call"
     },
     "seq": 10,
@@ -139,15 +146,17 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:11.000Z",
     "event": {
-      "content": "[image]",
-      "isError": false,
-      "meta": {
-        "bytes": 5883253,
-        "height": 1400,
-        "tool": "ReadImage",
-        "width": 1400
+      "callId": "toolu_01LbmjzgRFLLfcNB1nikqqgZ",
+      "detail": {
+        "image": {
+          "bytes": 5883253,
+          "height": 1400,
+          "width": 1400
+        },
+        "op": "read"
       },
-      "toolUseId": "toolu_01LbmjzgRFLLfcNB1nikqqgZ",
+      "isError": false,
+      "text": "[image]",
       "type": "tool_result"
     },
     "seq": 11,
@@ -157,8 +166,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:12.000Z",
     "event": {
-      "blockIndex": 0,
-      "messageId": "msg_011ChGeqtT9uZo7mYroXLTRd",
+      "itemKey": "msg_011ChGeqtT9uZo7mYroXLTRd:0",
       "text": "It's a full-frame field of multicoloured random pixel noise (static) with no discernible shapes or objects, mostly grey-toned overall.",
       "type": "assistant_text"
     },
@@ -169,8 +177,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:13.000Z",
     "event": {
-      "cacheReadTokens": 38862,
       "cacheWriteTokens": 2753,
+      "cachedInputTokens": 38862,
       "costUsd": 0.00101362,
       "durationMs": 2000,
       "inputTokens": 4,

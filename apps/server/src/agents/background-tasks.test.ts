@@ -1,3 +1,4 @@
+import type { AnyEvent } from "@open-factory/shared";
 import { expect, test } from "vitest";
 import { BackgroundTasks } from "./background-tasks.ts";
 
@@ -6,30 +7,38 @@ const T2 = T + 90_000;
 const iso = (ms: number) => new Date(ms).toISOString();
 const none = () => undefined;
 
-test("a Monitor call then its started event make a monitor with its command, seq and end", () => {
+type Started = Extract<AnyEvent, { type: "background_task_started" }>;
+const started = (e: Partial<Started> & { taskId: string }): Started => ({
+  type: "background_task_started",
+  kind: "shell",
+  ...e,
+});
+const shellCall = (callId: string) => ({ callId, args: { op: "shell" as const, command: "x" } });
+const otherCall = (callId: string) => ({ callId, args: { op: "other" as const } });
+const agentCall = (callId: string) => ({ callId, args: { op: "subagent" as const } });
+
+test("a monitor's event gives its command, end and the call's seq", () => {
   const bt = new BackgroundTasks();
-  bt.toolCall(
-    { toolUseId: "u1", name: "Monitor", input: { command: "tail -f x", timeout_ms: 60000 } },
-    42,
-  );
+  bt.toolCall(shellCall("u1"), 42);
   bt.started(
-    {
-      type: "background_task_started",
+    started({
       taskId: "t1",
-      toolUseId: "u1",
-      taskType: "local_bash",
+      callId: "u1",
+      kind: "monitor",
       description: "watch",
-    },
+      command: "tail -f x",
+      monitor: { timeoutMs: 60000 },
+    }),
     T,
   );
-  bt.set([{ taskId: "t1", taskType: "local_bash" }], T);
+  bt.set([{ taskId: "t1", kind: "shell" }], T);
   expect(bt.view(none, true)).toEqual([
     {
       taskId: "t1",
       kind: "monitor",
       description: "watch",
       startedAt: iso(T),
-      toolUseId: "u1",
+      callId: "u1",
       eventSeq: 42,
       command: "tail -f x",
       endsBy: iso(T + 60000),
@@ -37,79 +46,60 @@ test("a Monitor call then its started event make a monitor with its command, seq
   ]);
 });
 
+test("a task's kind comes from its event, not its tool's name", () => {
+  const bt = new BackgroundTasks();
+  bt.toolCall(otherCall("c"), 7);
+  bt.started(
+    started({
+      kind: "monitor",
+      taskId: "t",
+      callId: "c",
+      command: "wss://host/feed",
+      commandRedacted: true,
+    }),
+    T,
+  );
+  const [task] = bt.view(none, true);
+  expect(task).toMatchObject({
+    kind: "monitor",
+    eventSeq: 7,
+    command: "wss://host/feed",
+    commandRedacted: true,
+  });
+});
+
 test("a set before the started event shows a shell, then upgrades to a monitor", () => {
   const bt = new BackgroundTasks();
-  bt.set([{ taskId: "t1", taskType: "local_bash", description: "watch" }], T);
+  bt.set([{ taskId: "t1", kind: "shell", description: "watch" }], T);
   expect(bt.view(none, true)).toEqual([
     { taskId: "t1", kind: "shell", description: "watch", startedAt: iso(T) },
   ]);
-  bt.toolCall({ toolUseId: "u1", name: "Monitor", input: { command: "tail -f x" } }, 7);
-  bt.started(
-    { type: "background_task_started", taskId: "t1", toolUseId: "u1", taskType: "local_bash" },
-    T2,
-  );
+  bt.toolCall(shellCall("u1"), 7);
+  bt.started(started({ taskId: "t1", callId: "u1", kind: "monitor", command: "tail -f x" }), T2);
   const [task] = bt.view(none, true);
   expect(task?.kind).toBe("monitor");
   expect(task?.startedAt).toBe(iso(T));
   expect(task?.command).toBe("tail -f x");
 });
 
-test("a started event with no known tool call classifies by task type", () => {
+test("a started event with no known tool call has no seq", () => {
   const bt = new BackgroundTasks();
-  bt.started(
-    {
-      type: "background_task_started",
-      taskId: "t1",
-      toolUseId: "zz",
-      taskType: "local_bash",
-      description: "build",
-    },
-    T,
-  );
-  bt.set([{ taskId: "t1", taskType: "local_bash" }], T);
+  bt.started(started({ taskId: "t1", callId: "zz", description: "build" }), T);
+  bt.set([{ taskId: "t1", kind: "shell" }], T);
   const [task] = bt.view(none, true);
   expect(task).toEqual({
     taskId: "t1",
     kind: "shell",
     description: "build",
     startedAt: iso(T),
-    toolUseId: "zz",
+    callId: "zz",
   });
   expect(task).not.toHaveProperty("command");
   expect(task).not.toHaveProperty("eventSeq");
 });
 
-test("a ws monitor stores the redacted URL and the redacted flag", () => {
-  const bt = new BackgroundTasks();
-  bt.toolCall(
-    {
-      toolUseId: "u1",
-      name: "Monitor",
-      input: { ws: { url: "wss://user:pw@example.com/feed?token=abc" }, persistent: true },
-    },
-    3,
-  );
-  bt.started(
-    { type: "background_task_started", taskId: "t1", toolUseId: "u1", taskType: "monitor_ws" },
-    T,
-  );
-  bt.set([{ taskId: "t1", taskType: "monitor_ws" }], T);
-  const [task] = bt.view(none, true);
-  expect(task).toEqual({
-    taskId: "t1",
-    kind: "monitor",
-    description: "",
-    startedAt: iso(T),
-    toolUseId: "u1",
-    eventSeq: 3,
-    command: "wss://example.com/feed",
-    commandRedacted: true,
-    persistent: true,
-  });
-});
-
-const amb = { taskId: "amb", taskType: "monitor_mcp", ambient: true } as const;
-const aw = { taskId: "aw", taskType: "local_agent", awaited: true, description: "await" } as const;
+const amb = { taskId: "amb", kind: "monitor", ambient: true } as const;
+const aw = { taskId: "aw", kind: "agent", awaited: true, description: "await" } as const;
 
 test("an ambient task is left out of the view and the status inputs", () => {
   const bt = new BackgroundTasks();
@@ -148,21 +138,16 @@ test("nonAmbient counts awaited tasks and not ambient ones", () => {
 
 test("a monitor task counts as other, not agent", () => {
   const bt = new BackgroundTasks();
-  bt.toolCall({ toolUseId: "u1", name: "Monitor", input: { command: "tail -f x" } }, 1);
-  bt.started(
-    { type: "background_task_started", taskId: "t1", toolUseId: "u1", taskType: "local_bash" },
-    T,
-  );
+  bt.started(started({ taskId: "t1", callId: "u1", kind: "monitor" }), T);
   expect(bt.otherTasks(true)).toBe(true);
   expect(bt.agentTasks(true)).toBe(false);
 });
 
 test("started keeps the earlier start time and a persistent monitor has no end", () => {
   const bt = new BackgroundTasks();
-  bt.set([{ taskId: "t1", taskType: "local_bash" }], T);
-  bt.toolCall({ toolUseId: "u1", name: "Monitor", input: { command: "x", persistent: true } }, 1);
+  bt.set([{ taskId: "t1", kind: "shell" }], T);
   bt.started(
-    { type: "background_task_started", taskId: "t1", toolUseId: "u1", taskType: "local_bash" },
+    started({ taskId: "t1", kind: "monitor", monitor: { persistent: true }, command: "x" }),
     T2,
   );
   const [task] = bt.view(none, true);
@@ -173,8 +158,8 @@ test("started keeps the earlier start time and a persistent monitor has no end",
 
 test("a set fills the description of a started task that had none", () => {
   const bt = new BackgroundTasks();
-  bt.started({ type: "background_task_started", taskId: "t1", taskType: "local_bash" }, T);
-  bt.set([{ taskId: "t1", taskType: "local_bash", description: "build" }], T2);
+  bt.started(started({ taskId: "t1" }), T);
+  bt.set([{ taskId: "t1", kind: "shell", description: "build" }], T2);
   expect(bt.view(none, true)).toEqual([
     { taskId: "t1", kind: "shell", description: "build", startedAt: iso(T) },
   ]);
@@ -182,42 +167,33 @@ test("a set fills the description of a started task that had none", () => {
 
 test("a started event with an earlier time than the set lowers startedAt", () => {
   const bt = new BackgroundTasks();
-  bt.set([{ taskId: "t1", taskType: "local_bash" }], T2);
-  bt.started(
-    { type: "background_task_started", taskId: "t1", toolUseId: "u1", taskType: "local_bash" },
-    T,
-  );
+  bt.set([{ taskId: "t1", kind: "shell" }], T2);
+  bt.started(started({ taskId: "t1", callId: "u1" }), T);
   expect(bt.view(none, true)[0]?.startedAt).toBe(iso(T));
 });
 
 test("finished still ends a task that set dropped, once", () => {
   const bt = new BackgroundTasks();
-  bt.started(
-    { type: "background_task_started", taskId: "t1", toolUseId: "u1", taskType: "local_bash" },
-    T,
-  );
+  bt.started(started({ taskId: "t1", callId: "u1" }), T);
   bt.set([], T2);
   expect(bt.size).toBe(0);
-  expect(bt.finished({ taskId: "t1", status: "completed" }, T2)).toBe("u1");
+  expect(bt.finished({ taskId: "t1", outcome: "completed" }, T2)).toBe("u1");
   expect(bt.takeEnded()).toEqual([{ taskId: "t1", outcome: "completed", at: iso(T2) }]);
-  expect(bt.finished({ taskId: "t1", status: "completed" }, T2)).toBeUndefined();
+  expect(bt.finished({ taskId: "t1", outcome: "completed" }, T2)).toBeUndefined();
   expect(bt.takeEnded()).toEqual([]);
 });
 
 test("finished for a never-seen task queues nothing", () => {
   const bt = new BackgroundTasks();
-  expect(bt.finished({ taskId: "nope", status: "completed" }, T)).toBeUndefined();
+  expect(bt.finished({ taskId: "nope", outcome: "completed" }, T)).toBeUndefined();
   expect(bt.takeEnded()).toEqual([]);
 });
 
 test("finished queues the outcome once", () => {
   const bt = new BackgroundTasks();
-  bt.toolCall({ toolUseId: "u1", name: "Bash", input: { command: "sleep 9" } }, 1);
-  bt.started(
-    { type: "background_task_started", taskId: "t1", toolUseId: "u1", taskType: "local_bash" },
-    T,
-  );
-  expect(bt.finished({ taskId: "t1", status: "killed" }, T2)).toBe("u1");
+  bt.toolCall(shellCall("u1"), 1);
+  bt.started(started({ taskId: "t1", callId: "u1" }), T);
+  expect(bt.finished({ taskId: "t1", outcome: "stopped" }, T2)).toBe("u1");
   expect(bt.takeEnded()).toEqual([{ taskId: "t1", outcome: "stopped", at: iso(T2) }]);
   expect(bt.takeEnded()).toEqual([]);
   expect(bt.view(none, true)).toEqual([]);
@@ -225,20 +201,21 @@ test("finished queues the outcome once", () => {
 
 test("an agent task carries its progress from the lookup", () => {
   const bt = new BackgroundTasks();
-  bt.toolCall({ toolUseId: "u1", name: "Agent", input: { subagent_type: "Explore" } }, 5);
+  bt.toolCall(agentCall("u1"), 5);
+  expect(bt.isAgentCall("u1")).toBe(true);
   bt.started(
-    {
-      type: "background_task_started",
+    started({
       taskId: "t1",
-      toolUseId: "u1",
-      taskType: "local_agent",
+      callId: "u1",
+      kind: "agent",
       description: "scan",
-    },
+      subagentType: "Explore",
+    }),
     T,
   );
-  bt.set([{ taskId: "t1", taskType: "local_agent" }], T);
+  bt.set([{ taskId: "t1", kind: "agent" }], T);
   const progress = {
-    toolUseId: "u1",
+    callId: "u1",
     description: "scan",
     subagentType: "Explore",
     toolUses: 4,
@@ -253,74 +230,72 @@ test("an agent task carries its progress from the lookup", () => {
       kind: "agent",
       description: "scan",
       startedAt: iso(T),
-      toolUseId: "u1",
+      callId: "u1",
       eventSeq: 5,
       subagentType: "Explore",
       progress: { toolUses: 4, tokens: 900, lastTool: "Grep" },
     },
   ]);
-  expect(bt.isAgentToolUse("u1")).toBe(true);
+  bt.endTurn();
+  expect(bt.isAgentCall("u1")).toBe(true); // the live agent task still names it
   expect(bt.agentTasks(true)).toBe(true);
+});
+
+test("a shell call is not an agent call", () => {
+  const bt = new BackgroundTasks();
+  bt.toolCall(shellCall("u1"), 1);
+  expect(bt.isAgentCall("u1")).toBe(false);
 });
 
 test("endTurn drops unclaimed tool calls", () => {
   const bt = new BackgroundTasks();
-  bt.toolCall({ toolUseId: "u1", name: "Bash", input: { command: "ls" } }, 1);
+  bt.toolCall(shellCall("u1"), 1);
   bt.endTurn();
-  bt.started(
-    { type: "background_task_started", taskId: "t1", toolUseId: "u1", taskType: "local_bash" },
-    T,
-  );
-  bt.set([{ taskId: "t1", taskType: "local_bash" }], T);
+  bt.started(started({ taskId: "t1", callId: "u1" }), T);
+  bt.set([{ taskId: "t1", kind: "shell" }], T);
   expect(bt.view(none, true)).toEqual([
-    { taskId: "t1", kind: "shell", startedAt: iso(T), toolUseId: "u1", description: "" },
+    { taskId: "t1", kind: "shell", startedAt: iso(T), callId: "u1", description: "" },
   ]);
 });
 
 test("the tool call map keeps at most 200 entries, dropping the oldest", () => {
   const bt = new BackgroundTasks();
-  for (let i = 0; i < 201; i += 1) {
-    bt.toolCall({ toolUseId: `u${i}`, name: "Bash", input: { command: `cmd ${i}` } }, i);
-  }
-  bt.started(
-    { type: "background_task_started", taskId: "old", toolUseId: "u0", taskType: "local_bash" },
-    T,
-  );
-  bt.started(
-    { type: "background_task_started", taskId: "new", toolUseId: "u200", taskType: "local_bash" },
-    T,
-  );
+  for (let i = 0; i < 201; i += 1) bt.toolCall(shellCall(`u${i}`), i);
+  bt.started(started({ taskId: "old", callId: "u0" }), T);
+  bt.started(started({ taskId: "new", callId: "u200" }), T);
   bt.set(
     [
-      { taskId: "old", taskType: "local_bash" },
-      { taskId: "new", taskType: "local_bash" },
+      { taskId: "old", kind: "shell" },
+      { taskId: "new", kind: "shell" },
     ],
     T,
   );
   const byId = Object.fromEntries(bt.view(none, true).map((t) => [t.taskId, t]));
-  expect(byId.old).not.toHaveProperty("command");
-  expect(byId.new?.command).toBe("cmd 200");
+  expect(byId.old).not.toHaveProperty("eventSeq");
+  expect(byId.new?.eventSeq).toBe(200);
 });
 
 test("clear forgets tasks, tool calls and the queue", () => {
   const bt = new BackgroundTasks();
-  bt.toolCall({ toolUseId: "u9", name: "Bash", input: { command: "ls" } }, 1);
-  bt.set([{ taskId: "t1", taskType: "local_bash" }, amb], T);
-  bt.set([{ taskId: "t1", taskType: "local_bash" }, amb], T);
-  bt.started(
-    { type: "background_task_started", taskId: "t2", toolUseId: "u2", taskType: "local_bash" },
-    T,
-  );
-  bt.finished({ taskId: "t2", status: "completed" }, T2);
+  bt.toolCall(agentCall("u9"), 1);
+  bt.set([{ taskId: "t1", kind: "shell" }, amb], T);
+  bt.started(started({ taskId: "t2", callId: "u2" }), T);
+  bt.finished({ taskId: "t2", outcome: "completed" }, T2);
   bt.clear();
   expect(bt.size).toBe(0);
   expect(bt.view(none, false)).toEqual([]);
   expect(bt.takeEnded()).toEqual([]);
   expect(bt.ambientLive()).toBe(false);
-  expect(bt.isAgentToolUse("u9")).toBe(false);
-  bt.started(
-    { type: "background_task_started", taskId: "t3", toolUseId: "u9", taskType: "local_bash" },
-    T,
-  );
-  expect(bt.view(none, true)[0]).not.toHaveProperty("command");
+  expect(bt.isAgentCall("u9")).toBe(false);
+  bt.started(started({ taskId: "t3", callId: "u9" }), T);
+  expect(bt.view(none, true)[0]).not.toHaveProperty("eventSeq");
+});
+
+test("calls that cannot start a task are not remembered, so many of them never evict a subagent's call", () => {
+  const bt = new BackgroundTasks();
+  bt.toolCall(agentCall("agent1"), 1);
+  for (let i = 0; i < 500; i++)
+    bt.toolCall({ callId: `r${i}`, args: { op: "read" as const, path: "/a" } }, 2 + i);
+  expect(bt.isAgentCall("agent1")).toBe(true);
+  expect(bt.isAgentCall("r0")).toBe(false);
 });

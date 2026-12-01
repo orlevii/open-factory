@@ -60,10 +60,11 @@ function world(w: World = {}) {
         credentials: [],
         unattributed: {
           costUsd: 0,
+          costComplete: true,
           inputTokens: 0,
           outputTokens: 0,
           cacheWriteTokens: 0,
-          cacheReadTokens: 0,
+          cachedInputTokens: 0,
           turns: 0,
         },
       }),

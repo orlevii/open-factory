@@ -1,3 +1,4 @@
+import type { ToolArgs } from "@open-factory/shared";
 import type { Row, SubagentRow, ToolRow } from "./rows";
 
 const NO_CHILDREN: readonly Row[] = Object.freeze([]);
@@ -29,36 +30,33 @@ export const innerKey = (key: string) => `c:${key}`;
 export const groupOpen = (g: FoldRow, expanded: ReadonlySet<string>): boolean =>
   expanded.has(g.key) || g.children.some((c) => expanded.has(c.key));
 
-const SUBAGENT_TOOLS = new Set(["Agent"]);
-
 /** Calls that fold: settled or running, never failed or denied, and not a subagent (U3 §9.4). Factory
  *  blocks are rows of their own kinds, so they end a run too. */
 const foldable = (row: Row): row is ToolRow =>
-  row.kind === "tool" &&
-  row.state !== "failed" &&
-  !row.denial &&
-  !SUBAGENT_TOOLS.has(row.call.name);
+  row.kind === "tool" && row.state !== "failed" && !row.denial && row.call.args.op !== "subagent";
 
-const EDIT_TOOLS = new Set(["Edit", "MultiEdit", "Write", "NotebookEdit"]);
 type Family = "read" | "ran" | "edited" | "other";
-const familyOf = (name: string): Family =>
-  name === "Read" ? "read" : name === "Bash" ? "ran" : EDIT_TOOLS.has(name) ? "edited" : "other";
+export const familyOf = (args: ToolArgs): Family =>
+  args.op === "read"
+    ? "read"
+    : args.op === "shell"
+      ? "ran"
+      : args.op === "edit"
+        ? "edited"
+        : "other";
 
 /** The file a read or an edit is about, so one file read twice counts once. */
-function pathOf(row: ToolRow): string | undefined {
-  const i = row.call.input as { file_path?: unknown; notebook_path?: unknown } | null;
-  const p = i?.file_path ?? i?.notebook_path;
-  return typeof p === "string" ? p : undefined;
-}
+const pathOf = (args: ToolArgs): string | undefined =>
+  args.op === "read" ? args.path : args.op === "edit" ? args.files[0]?.path : undefined;
 
 /** "read:6,ran:4": each family in order of first appearance, with its count (files for reads and
  *  edits, calls otherwise). A flat string, so the shallow stabilization compares it. */
 function verbsKeyOf(calls: readonly ToolRow[]): string {
   const seen = new Map<Family, Set<string>>();
   for (const c of calls) {
-    const f = familyOf(c.call.name);
+    const f = familyOf(c.call.args);
     const ids = seen.get(f) ?? new Set<string>();
-    ids.add((f === "read" || f === "edited" ? pathOf(c) : undefined) ?? `#${c.key}`);
+    ids.add((f === "read" || f === "edited" ? pathOf(c.call.args) : undefined) ?? `#${c.key}`);
     seen.set(f, ids);
   }
   return [...seen].map(([f, ids]) => `${f}:${ids.size}`).join(",");
@@ -121,7 +119,7 @@ const groupSeqs = new WeakMap<Row, readonly number[]>();
 /** The seqs a row stands for beyond its own: a merged failure's (U3 §7.6) and a folded run's calls
  *  (§9.4), first to last. Deep links and the Jump pill read through it. */
 export function heldSeqs(row: Row): readonly number[] | undefined {
-  if (row.kind === "error") return row.seqs;
+  if (row.kind === "error" || row.kind === "notice" || row.kind === "retrying") return row.seqs;
   if (!isFold(row)) return undefined;
   let seqs = groupSeqs.get(row);
   if (!seqs) {

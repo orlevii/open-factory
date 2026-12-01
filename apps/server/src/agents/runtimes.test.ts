@@ -153,12 +153,12 @@ describe("backgroundOf", () => {
     return { rt, proc, id };
   };
   const shell = [
-    ev.toolCall("u1", "Bash", { command: "sleep 9", run_in_background: true }),
-    ev.taskStarted("t1", { toolUseId: "u1" }),
+    ev.toolCall("u1", { op: "shell", command: "sleep 9", background: true }),
+    ev.taskStarted("t1", { callId: "u1" }),
   ];
   const monitor = [
-    ev.toolCall("u2", "Monitor", { command: "tail -f x", persistent: true }),
-    ev.taskStarted("t2", { toolUseId: "u2" }),
+    ev.toolCall("u2", { op: "other" }, "Monitor"),
+    ev.taskStarted("t2", { callId: "u2", kind: "monitor" }),
   ];
 
   test("working with an open turn and tasks is undefined", async () => {

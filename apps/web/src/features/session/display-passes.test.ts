@@ -1,7 +1,15 @@
 import type { AnyEvent, SessionEvent } from "@open-factory/shared";
 import { expect, test } from "vitest";
 import { refFor } from "@/test/refs";
-import { childrenOf, groupWork, heldSeqs, mergeFailures, runDisplayPasses } from "./display-passes";
+import { toolCallEv } from "@/test/session-fixtures";
+import {
+  childrenOf,
+  familyOf,
+  groupWork,
+  heldSeqs,
+  mergeFailures,
+  runDisplayPasses,
+} from "./display-passes";
 import { arrivedSince } from "./jump-pill";
 import { buildRows, type Row, stabilizeRows } from "./rows";
 import { targetPath, targetRowKey } from "./timeline";
@@ -102,7 +110,7 @@ const tool = (seq: number, name: string, input: unknown, over: Partial<Tool> = {
   seq,
   at: iso(seq),
   resultAt: iso(seq + 1),
-  call: { type: "tool_call", toolUseId: `tu${seq}`, name, input },
+  call: toolCallEv({ type: "tool_call", callId: `tu${seq}`, name, input }),
   state: "done",
   children: [],
   key: `${seq}`,
@@ -142,7 +150,7 @@ test("two foldable calls form a group keyed by the first", () => {
 test("failed, denied, factory, subagent and error rows end a run", () => {
   const denial = {
     type: "permission_denied",
-    toolUseId: "tu6",
+    callId: "tu6",
     toolName: "Bash",
     reason: "no",
   } as Extract<AnyEvent, { type: "permission_denied" }>;
@@ -150,7 +158,12 @@ test("failed, denied, factory, subagent and error rows end a run", () => {
     kind: "outgoing",
     seq: 9,
     at: iso(9),
-    call: { type: "tool_call", toolUseId: "tu9", name: "mcp__factory__send_message", input: {} },
+    call: toolCallEv({
+      type: "tool_call",
+      callId: "tu9",
+      name: "mcp__factory__send_message",
+      input: {},
+    }),
     turnOpen: false,
     key: "9",
   };
@@ -225,7 +238,14 @@ test("the summary: verbs by family in order of appearance, files counted once, d
 });
 
 test("a group is live while it is the newest row and no call lost its turn", () => {
-  const footer: Row = { kind: "turn_footer", seq: 9, key: "9", durationMs: 1000, costUsd: 0 };
+  const footer: Row = {
+    kind: "turn_footer",
+    seq: 9,
+    key: "9",
+    durationMs: 1000,
+    costUsd: 0,
+    tokens: 0,
+  };
   expect(groupWork([bash(1), bash(2)])[0]).toMatchObject({ live: true });
   expect(groupWork([bash(1), bash(2), footer])[0]).toMatchObject({ live: false });
   expect(groupWork([bash(1), bash(2), text(3)])[0]).toMatchObject({ live: false });
@@ -268,15 +288,18 @@ test("a deep link to a hidden event between a group's calls lands inside the gro
 });
 
 // Subagent cards (U3 §12).
-const agentCall = (seq: number, toolUseId = `ag${seq}`) =>
-  ev(seq, {
-    type: "tool_call",
-    toolUseId,
-    name: "Agent",
-    input: { description: `job ${seq}`, prompt: "go", subagent_type: "Explore" },
-  });
+const agentCall = (seq: number, callId = `ag${seq}`) =>
+  ev(
+    seq,
+    toolCallEv({
+      type: "tool_call",
+      callId,
+      name: "Agent",
+      input: { description: `job ${seq}`, prompt: "go", subagent_type: "Explore" },
+    }),
+  );
 const agentDone = (seq: number, of: number) =>
-  ev(seq, { type: "tool_result", toolUseId: `ag${of}`, content: "ok", isError: false });
+  ev(seq, { type: "tool_result", callId: `ag${of}`, text: "ok", isError: false });
 
 test("groupSubagents: five parallel subagents are three cards and one overflow row keyed by the fourth", () => {
   const raw = rows([1, 2, 3, 4, 5].map((s) => agentCall(s)).concat([agentDone(6, 4)]));
@@ -303,20 +326,23 @@ test("groupSubagents: five parallel subagents are three cards and one overflow r
 
 test("groupSubagents: only consecutive subagents count; a subagent's transcript folds per §9.4", () => {
   const bashIn = (seq: number, parent: string) =>
-    ev(seq, {
-      type: "tool_call",
-      toolUseId: `b${seq}`,
-      name: "Bash",
-      input: { command: "ls" },
-      parentToolUseId: parent,
-    });
+    ev(
+      seq,
+      toolCallEv({
+        type: "tool_call",
+        callId: `b${seq}`,
+        name: "Bash",
+        input: { command: "ls" },
+        parentCallId: parent,
+      }),
+    );
   const bashOk = (seq: number, of: number, parent: string) =>
     ev(seq, {
       type: "tool_result",
-      toolUseId: `b${of}`,
-      content: "x",
+      callId: `b${of}`,
+      text: "x",
       isError: false,
-      parentToolUseId: parent,
+      parentCallId: parent,
     });
   const raw = rows([
     agentCall(1),
@@ -357,11 +383,39 @@ test("a deep link into an overflowed subagent's transcript opens the overflow ro
     ev(6, {
       type: "assistant_text",
       text: "inside",
-      parentToolUseId: "ag5",
+      parentCallId: "ag5",
     }),
   ]);
   const out = runDisplayPasses(raw);
   expect(targetRowKey(out, 6)).toBe("4");
   expect(targetPath(out, 6)).toEqual(["4", "5", "6"]);
   expect(targetPath(out, 4)).toEqual(["4", "c:4"]);
+});
+
+test("reads and commands fold into one group by family", () => {
+  // The family follows the operation, never the tool's name: a harness's own names fold the same.
+  const named = (seq: number, name: string, args: Tool["call"]["args"]): Tool =>
+    ({
+      ...tool(seq, name, {}),
+      call: toolCallEv({ type: "tool_call", callId: `tu${seq}`, name, input: {}, args }),
+    }) as Tool;
+  const calls = [
+    named(1, "shell_command", { op: "shell", command: "ls" }),
+    named(2, "view_file", { op: "read", path: "a.ts" }),
+    named(3, "view_file", { op: "read", path: "a.ts" }),
+    named(4, "apply_patch", { op: "edit", files: [{ path: "b.ts", change: "update" }] }),
+    named(5, "search_web", { op: "web", query: "x" }),
+  ];
+  const out = groupWork(calls);
+  expect(out).toHaveLength(1);
+  expect(out[0]).toMatchObject({
+    kind: "work_group",
+    callCount: 5,
+    verbsKey: "ran:1,read:1,edited:1,other:1",
+  });
+  expect(familyOf({ op: "read", path: "p" })).toBe("read");
+  expect(familyOf({ op: "shell", command: "c" })).toBe("ran");
+  expect(familyOf({ op: "edit", files: [] })).toBe("edited");
+  expect(familyOf({ op: "mcp", server: "s", tool: "t", arguments: {} })).toBe("other");
+  expect(familyOf({ op: "subagent" })).toBe("other");
 });

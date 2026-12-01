@@ -51,8 +51,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:05.000Z",
     "event": {
-      "cacheReadTokens": 83978,
       "cacheWriteTokens": 54272,
+      "cachedInputTokens": 83978,
       "costUsd": 0.01169458,
       "durationMs": 3274,
       "inputTokens": 4,
@@ -136,8 +136,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:12.000Z",
     "event": {
-      "cacheReadTokens": 138317,
       "cacheWriteTokens": 108611,
+      "cachedInputTokens": 138317,
       "costUsd": 0.11552885,
       "durationMs": 2516,
       "inputTokens": 4,
@@ -208,8 +208,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:18.000Z",
     "event": {
-      "cacheReadTokens": 214537,
       "cacheWriteTokens": 155125,
+      "cachedInputTokens": 214537,
       "costUsd": 0.27645985,
       "durationMs": 5318,
       "inputTokens": 221216,
@@ -293,8 +293,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:25.000Z",
     "event": {
-      "cacheReadTokens": 261179,
       "cacheWriteTokens": 201767,
+      "cachedInputTokens": 261179,
       "costUsd": 0.3719479500000001,
       "durationMs": 4893,
       "inputTokens": 314244,

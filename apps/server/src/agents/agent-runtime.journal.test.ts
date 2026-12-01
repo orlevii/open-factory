@@ -78,7 +78,7 @@ test("the tasks/crons write merges with the process part, and background_task_st
     descendants: [...SNAP.descendants, { pid: 5001, start: "T" }],
   });
   h.driver.last.emit(
-    { type: "background_task_started", taskId: "t1", toolUseId: "u1", taskType: "local_bash" },
+    ev.taskStarted("t1", { callId: "u1" }),
     ev.background([{ taskId: "t1", description: "pnpm test" }]),
   );
   await h.rt.settled();
@@ -122,12 +122,7 @@ test("descendants are a union over the process's lifetime: one reparented away i
   await idle(); // snapshot 1: {5000, S}
   f.snapshot.mockResolvedValueOnce({ proc: SNAP.proc, descendants: [] }); // reparented away
   h.driver.last.emit(ev.turn());
-  h.driver.last.emit({
-    type: "background_task_started",
-    taskId: "t1",
-    toolUseId: "u1",
-    taskType: "local_bash",
-  });
+  h.driver.last.emit(ev.taskStarted("t1", { callId: "u1" }));
   await h.rt.settled();
   expect(without(await journalRow())).toMatchObject({ descendants: SNAP.descendants });
   h.driver.last.exit(137);
@@ -269,7 +264,7 @@ test("a shutdown that cut a live task short reaps its journaled tree before clea
   const f = await makeRuntime();
   await idle();
   h.driver.last.emit(
-    { type: "background_task_started", taskId: "t1", toolUseId: "u1", taskType: "local_bash" },
+    ev.taskStarted("t1", { callId: "u1" }),
     ev.background([{ taskId: "t1", description: "sleep 600" }]),
   );
   await h.rt.settled();

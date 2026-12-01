@@ -26,15 +26,20 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:03.000Z",
     "event": {
-      "blockIndex": 1,
+      "args": {
+        "background": true,
+        "command": "sleep 600; echo BGDONE-kill > bg-kill.marker",
+        "description": "Background sleep then write marker file",
+        "op": "shell"
+      },
+      "callId": "toolu_01PrEM11DwYxqNvDJFhB3A4Y",
       "input": {
         "command": "sleep 600; echo BGDONE-kill > bg-kill.marker",
         "description": "Background sleep then write marker file",
         "run_in_background": true
       },
-      "messageId": "msg_011ChAk9cew7rkBDmAsBC6rW",
+      "itemKey": "msg_011ChAk9cew7rkBDmAsBC6rW:1",
       "name": "Bash",
-      "toolUseId": "toolu_01PrEM11DwYxqNvDJFhB3A4Y",
       "type": "tool_call"
     },
     "seq": 3,
@@ -44,14 +49,16 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:04.000Z",
     "event": {
-      "blockIndex": 2,
+      "args": {
+        "op": "other"
+      },
+      "callId": "toolu_018AVzJgPiD45c4VDQ6J41cY",
       "input": {
         "max_results": 1,
         "query": "select:Monitor"
       },
-      "messageId": "msg_011ChAk9cew7rkBDmAsBC6rW",
+      "itemKey": "msg_011ChAk9cew7rkBDmAsBC6rW:2",
       "name": "ToolSearch",
-      "toolUseId": "toolu_018AVzJgPiD45c4VDQ6J41cY",
       "type": "tool_call"
     },
     "seq": 4,
@@ -77,8 +84,8 @@
       "tasks": [
         {
           "description": "Background sleep then write marker file",
-          "taskId": "b6vuddyn7",
-          "taskType": "local_bash"
+          "kind": "shell",
+          "taskId": "b6vuddyn7"
         }
       ],
       "type": "background_tasks"
@@ -90,10 +97,11 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:07.000Z",
     "event": {
+      "callId": "toolu_01PrEM11DwYxqNvDJFhB3A4Y",
+      "command": "sleep 600; echo BGDONE-kill > bg-kill.marker",
       "description": "Background sleep then write marker file",
+      "kind": "shell",
       "taskId": "b6vuddyn7",
-      "taskType": "local_bash",
-      "toolUseId": "toolu_01PrEM11DwYxqNvDJFhB3A4Y",
       "type": "background_task_started"
     },
     "seq": 7,
@@ -103,14 +111,14 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:08.000Z",
     "event": {
-      "content": "Command running in background with ID: b6vuddyn7. Output is being written to: /tmp/claude-uid/-spike-work-a/0070c4f1-ba83-4ed2-bae3-7b53a1f88cb8/tasks/b6vuddyn7.output. You will be notified when it completes. To check interim output, use Read on that file path.",
-      "isError": false,
-      "meta": {
+      "callId": "toolu_01PrEM11DwYxqNvDJFhB3A4Y",
+      "detail": {
         "backgroundTaskId": "b6vuddyn7",
         "interrupted": false,
-        "tool": "Bash"
+        "op": "shell"
       },
-      "toolUseId": "toolu_01PrEM11DwYxqNvDJFhB3A4Y",
+      "isError": false,
+      "text": "Command running in background with ID: b6vuddyn7. Output is being written to: /tmp/claude-uid/-spike-work-a/0070c4f1-ba83-4ed2-bae3-7b53a1f88cb8/tasks/b6vuddyn7.output. You will be notified when it completes. To check interim output, use Read on that file path.",
       "type": "tool_result"
     },
     "seq": 8,
@@ -120,9 +128,9 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:09.000Z",
     "event": {
-      "content": "[tool_reference Monitor]",
+      "callId": "toolu_018AVzJgPiD45c4VDQ6J41cY",
       "isError": false,
-      "toolUseId": "toolu_018AVzJgPiD45c4VDQ6J41cY",
+      "text": "[tool_reference Monitor]",
       "type": "tool_result"
     },
     "seq": 9,
@@ -132,15 +140,17 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:10.000Z",
     "event": {
-      "blockIndex": 1,
+      "args": {
+        "op": "other"
+      },
+      "callId": "toolu_018hLEG1bX4nEM7m2uRB9f96",
       "input": {
         "command": "while true; do echo tick-kill-$(date +%s); sleep 20; done",
         "description": "Heartbeat tick every 20 seconds",
         "timeout_ms": 300000
       },
-      "messageId": "msg_011ChAk9ohhnCjx14zjJz4vP",
+      "itemKey": "msg_011ChAk9ohhnCjx14zjJz4vP:1",
       "name": "Monitor",
-      "toolUseId": "toolu_018hLEG1bX4nEM7m2uRB9f96",
       "type": "tool_call"
     },
     "seq": 10,
@@ -153,13 +163,13 @@
       "tasks": [
         {
           "description": "Background sleep then write marker file",
-          "taskId": "b6vuddyn7",
-          "taskType": "local_bash"
+          "kind": "shell",
+          "taskId": "b6vuddyn7"
         },
         {
           "description": "Heartbeat tick every 20 seconds",
-          "taskId": "bova3oq0l",
-          "taskType": "local_bash"
+          "kind": "shell",
+          "taskId": "bova3oq0l"
         }
       ],
       "type": "background_tasks"
@@ -171,10 +181,14 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:12.000Z",
     "event": {
+      "callId": "toolu_018hLEG1bX4nEM7m2uRB9f96",
+      "command": "while true; do echo tick-kill-$(date +%s); sleep 20; done",
       "description": "Heartbeat tick every 20 seconds",
+      "kind": "monitor",
+      "monitor": {
+        "timeoutMs": 300000
+      },
       "taskId": "bova3oq0l",
-      "taskType": "local_bash",
-      "toolUseId": "toolu_018hLEG1bX4nEM7m2uRB9f96",
       "type": "background_task_started"
     },
     "seq": 12,
@@ -184,9 +198,9 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:13.000Z",
     "event": {
-      "content": "Monitor started (task bova3oq0l, expires in 5m unless the source ends first; you get one notice at expiry — re-arm if you still need the watch). You will be notified on each event. Keep working — do not poll or sleep. Events may arrive while you are waiting for the user — an event is not their reply.",
+      "callId": "toolu_018hLEG1bX4nEM7m2uRB9f96",
       "isError": false,
-      "toolUseId": "toolu_018hLEG1bX4nEM7m2uRB9f96",
+      "text": "Monitor started (task bova3oq0l, expires in 5m unless the source ends first; you get one notice at expiry — re-arm if you still need the watch). You will be notified on each event. Keep working — do not poll or sleep. Events may arrive while you are waiting for the user — an event is not their reply.",
       "type": "tool_result"
     },
     "seq": 13,
@@ -196,8 +210,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:14.000Z",
     "event": {
-      "blockIndex": 0,
-      "messageId": "msg_011ChAk9wyo5iBXijP1dz31w",
+      "itemKey": "msg_011ChAk9wyo5iBXijP1dz31w:0",
       "text": "Both are running: the background sleep-and-marker job (task b6vuddyn7) and the 20-second tick monitor (task bova3oq0l, which expires in 5 minutes).",
       "type": "assistant_text"
     },
@@ -208,8 +221,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:15.000Z",
     "event": {
-      "cacheReadTokens": 71461,
       "cacheWriteTokens": 19413,
+      "cachedInputTokens": 71461,
       "costUsd": 0.00489881,
       "durationMs": 5772,
       "inputTokens": 6,
@@ -246,8 +259,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:18.000Z",
     "event": {
-      "blockIndex": 1,
-      "messageId": "msg_011ChAkA1eo4cx6bYZUhYWxH",
+      "itemKey": "msg_011ChAkA1eo4cx6bYZUhYWxH:1",
       "text": "The heartbeat monitor (bova3oq0l) is still ticking, and the background sleep job (b6vuddyn7) is still running. Nothing needs action yet.",
       "type": "assistant_text"
     },
@@ -258,8 +270,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:19.000Z",
     "event": {
-      "cacheReadTokens": 34266,
       "cacheWriteTokens": 312,
+      "cachedInputTokens": 34266,
       "costUsd": 0.00047646,
       "durationMs": 1104,
       "inputTokens": 4,

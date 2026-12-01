@@ -34,7 +34,7 @@ import { openSheet } from "@/features/sheets/sheet-store";
 import { agentTasksOptions } from "@/features/tasks/api";
 import { STATUS } from "@/features/tasks/status-label";
 import { agentsUsageQuery } from "@/features/usage/api";
-import { formatCost } from "@/features/usage/format";
+import { formatCostTotal } from "@/features/usage/format";
 import { MOBILE, useMedia, WIDE, XWIDE } from "@/lib/breakpoints";
 import { usePref } from "@/lib/prefs";
 import { useShortcut } from "@/lib/shortcuts";
@@ -460,7 +460,7 @@ function Usage({ agent }: { agent: AgentSummary }) {
   );
   const usage = useQuery({ ...agentsUsageQuery("rolling7"), select }).data;
   const t = usage && (usage.kind === "ephemeral" ? usage.own : usage.total);
-  const cost = t && t.turns > 0 ? formatCost(t.costUsd, t.turns) : null;
+  const cost = t && t.turns > 0 ? formatCostTotal(t) : null;
   return (
     <Section title="Usage">
       <div className="flex items-baseline justify-between gap-2">

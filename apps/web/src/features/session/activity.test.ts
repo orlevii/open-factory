@@ -1,5 +1,7 @@
+import type { Op } from "@open-factory/shared";
 import { expect, test } from "vitest";
-import { activityKey, deriveActivity, formatTarget, mcpParts } from "./activity";
+import { toolCallEv } from "@/test/session-fixtures";
+import { activityKey, deriveActivity, formatTarget } from "./activity";
 import type { SubagentRow, ToolRow } from "./rows";
 
 let n = 0;
@@ -9,7 +11,7 @@ const tool = (name: string, input: unknown): ToolRow => {
     kind: "tool",
     seq: n,
     at: "2026-11-21T10:00:00.000Z",
-    call: { type: "tool_call", toolUseId: `tu-${n}`, name, input },
+    call: toolCallEv({ type: "tool_call", callId: `tu-${n}`, name, input }),
     state: "running",
     children: [],
     key: `${n}`,
@@ -42,7 +44,7 @@ test("priority: subagents, then the newest open tool, then working", () => {
       { openSubagents: [], newestOpenTool: bash("pnpm test", "Run the tests") },
       undefined,
     ),
-  ).toEqual({ kind: "tool", tool: "Bash", target: "Run the tests", prose: true });
+  ).toEqual({ kind: "tool", op: "shell", tool: "Bash", target: "Run the tests", prose: true });
   expect(deriveActivity({ openSubagents: [] }, undefined)).toEqual({ kind: "working" });
   expect(deriveActivity(undefined, undefined)).toEqual({ kind: "working" });
 });
@@ -50,8 +52,11 @@ test("priority: subagents, then the newest open tool, then working", () => {
 test("live inputs outrank rows (PR4 shape); thinking, then live text, then working", () => {
   const open = { openSubagents: [agentRow("Draft")], newestOpenTool: bash("ls") };
   expect(
-    deriveActivity(open, { toolInput: { name: "Write", target: "src/app.ts" }, texts: [] }),
-  ).toEqual({ kind: "tool_input", tool: "Write", target: "app.ts" });
+    deriveActivity(open, {
+      toolInput: { op: "edit", name: "Write", target: "src/app.ts" },
+      texts: [],
+    }),
+  ).toEqual({ kind: "tool_input", op: "edit", tool: "Write", target: "app.ts" });
   expect(deriveActivity(undefined, { thinking: { tokens: 10 }, texts: ["x"] })).toEqual({
     kind: "thinking",
   });
@@ -60,17 +65,32 @@ test("live inputs outrank rows (PR4 shape); thinking, then live text, then worki
   expect(deriveActivity(undefined, { texts: [] })).toEqual({ kind: "working" });
 });
 
-test("formatTarget: Bash description else the command's first line; files by name; patterns; MCP", () => {
-  expect(formatTarget("Bash", { command: "pnpm test\n--watch" })).toBe("pnpm test");
-  expect(formatTarget("Bash", { command: "ls", description: "List files" })).toBe("List files");
-  expect(formatTarget("Read", { file_path: "/w/src/retry.ts" })).toBe("retry.ts");
-  expect(formatTarget("Edit", { file_path: "src/a.ts" })).toBe("a.ts");
-  expect(formatTarget("Write", { file_path: "b.md" })).toBe("b.md");
-  expect(formatTarget("Grep", { pattern: "TODO\\(" })).toBe("TODO\\(");
-  expect(formatTarget("Glob", { pattern: "**/*.ts" })).toBe("**/*.ts");
-  expect(formatTarget("mcp__github__create_pull_request", {})).toBe("github · create_pull_request");
-  expect(formatTarget("WebFetch", { url: "https://x" })).toBeUndefined();
-  expect(formatTarget("Bash", null)).toBeUndefined();
+test("formatTarget: an empty or blank shell description falls through to the command", () => {
+  expect(formatTarget({ op: "shell", command: "pnpm test", description: "" })).toBe("pnpm test");
+  expect(formatTarget({ op: "shell", command: "pnpm test", description: "  \n" })).toBe(
+    "pnpm test",
+  );
+});
+
+test("formatTarget: a shell description else the command's first line; files by name; patterns; web; MCP", () => {
+  expect(formatTarget({ op: "shell", command: "pnpm test\n--watch" })).toBe("pnpm test");
+  expect(formatTarget({ op: "shell", command: "ls", description: "List files" })).toBe(
+    "List files",
+  );
+  expect(formatTarget({ op: "read", path: "/w/src/retry.ts" })).toBe("retry.ts");
+  expect(formatTarget({ op: "edit", files: [{ path: "src/a.ts", change: "update" }] })).toBe(
+    "a.ts",
+  );
+  expect(formatTarget({ op: "edit", files: [{ path: "b.md", change: "create" }] })).toBe("b.md");
+  expect(formatTarget({ op: "search", mode: "content", pattern: "TODO\\(" })).toBe("TODO\\(");
+  expect(formatTarget({ op: "search", mode: "files", pattern: "**/*.ts" })).toBe("**/*.ts");
+  expect(
+    formatTarget({ op: "mcp", server: "github", tool: "create_pull_request", arguments: {} }),
+  ).toBe("github · create_pull_request");
+  expect(formatTarget({ op: "web", url: "https://x" })).toBe("https://x");
+  expect(formatTarget({ op: "web", query: "vitest", url: "https://x" })).toBe("vitest");
+  expect(formatTarget({ op: "other" })).toBeUndefined();
+  expect(formatTarget({ op: "edit", files: [] })).toBeUndefined();
 });
 
 test("activityKey is a primitive per distinct activity", () => {
@@ -80,24 +100,36 @@ test("activityKey is a primitive per distinct activity", () => {
   );
 });
 
-test("mcpParts: server and tool, shared by the activity line and the tool row", () => {
-  expect(mcpParts("mcp__github__create_pull_request")).toEqual({
-    server: "github",
-    tool: "create_pull_request",
+test("a landed MCP call carries its server and tool; a live one only the formatted target", () => {
+  const landed = deriveActivity(
+    { openSubagents: [], newestOpenTool: tool("mcp__github__create_pr", {}) },
+    undefined,
+  );
+  expect(landed).toMatchObject({
+    op: "mcp",
+    target: "github · create_pr",
+    mcp: { server: "github", tool: "create_pr" },
   });
-  expect(mcpParts("mcp__srv__a__b")).toEqual({ server: "srv", tool: "a__b" });
-  expect(mcpParts("mcp__solo")).toEqual({ server: "solo" });
-  expect(mcpParts("Bash")).toBeUndefined();
+  const live = deriveActivity(undefined, {
+    toolInput: { op: "mcp", name: "mcp__github__create_pr", target: "github · create_pr" },
+    texts: [],
+  });
+  expect(live).toEqual({
+    kind: "tool_input",
+    op: "mcp",
+    tool: "mcp__github__create_pr",
+    target: "github · create_pr",
+  });
 });
 
-test("live tool input reads through the open tool's formatter, so the label doesn't change when the call lands", () => {
-  const cases: [string, string, Record<string, string>][] = [
-    ["Write", "/w/src/app.ts", { file_path: "/w/src/app.ts" }],
-    ["Bash", "pnpm test\n--watch", { command: "pnpm test\n--watch" }],
-    ["Grep", "TODO", { pattern: "TODO" }],
+test("live tool input reads through the same short form, so the label doesn't change when the call lands", () => {
+  const cases: [Op, string, string, Record<string, string>][] = [
+    ["edit", "Write", "/w/src/app.ts", { file_path: "/w/src/app.ts" }],
+    ["shell", "Bash", "pnpm test\n--watch", { command: "pnpm test\n--watch" }],
+    ["search", "Grep", "TODO", { pattern: "TODO" }],
   ];
-  for (const [name, target, input] of cases) {
-    const live = deriveActivity(undefined, { toolInput: { name, target }, texts: [] });
+  for (const [op, name, target, input] of cases) {
+    const live = deriveActivity(undefined, { toolInput: { op, name, target }, texts: [] });
     const landed = deriveActivity(
       { openSubagents: [], newestOpenTool: tool(name, input) },
       undefined,
@@ -106,8 +138,48 @@ test("live tool input reads through the open tool's formatter, so the label does
     expect(live.kind).toBe("tool_input");
   }
   // No target parsed yet: the tool's name alone.
-  expect(deriveActivity(undefined, { toolInput: { name: "Write" }, texts: [] })).toEqual({
+  expect(
+    deriveActivity(undefined, { toolInput: { op: "edit", name: "Write" }, texts: [] }),
+  ).toEqual({ kind: "tool_input", op: "edit", tool: "Write" });
+});
+
+test("a live edit with the adapter's create hint reads as a create; without it, an update", () => {
+  const live = (create?: true) =>
+    deriveActivity(undefined, {
+      toolInput: { op: "edit", name: "Write", target: "/w/new.ts", ...(create ? { create } : {}) },
+      texts: [],
+    });
+  expect(live(true)).toEqual({
     kind: "tool_input",
+    op: "edit",
     tool: "Write",
+    target: "new.ts",
+    create: true,
   });
+  expect(live()).toEqual({ kind: "tool_input", op: "edit", tool: "Write", target: "new.ts" });
+  expect(activityKey(live(true))).not.toBe(activityKey(live()));
+});
+
+test("a landed create keeps the Writing verb (flagged create); a landed update and a live edit stay Editing", () => {
+  const landed = (name: string) =>
+    deriveActivity(
+      { openSubagents: [], newestOpenTool: tool(name, { file_path: "/w/new.ts" }) },
+      undefined,
+    );
+  expect(landed("Write")).toEqual({
+    kind: "tool",
+    op: "edit",
+    tool: "Write",
+    target: "new.ts",
+    create: true,
+  });
+  expect(landed("Edit")).toEqual({ kind: "tool", op: "edit", tool: "Edit", target: "new.ts" });
+  // Live input has no change kind, so a live Write reads Editing until the call lands.
+  expect(
+    deriveActivity(undefined, {
+      toolInput: { op: "edit", name: "Write", target: "/w/new.ts" },
+      texts: [],
+    }),
+  ).toEqual({ kind: "tool_input", op: "edit", tool: "Write", target: "new.ts" });
+  expect(activityKey(landed("Write"))).not.toBe(activityKey(landed("Edit")));
 });

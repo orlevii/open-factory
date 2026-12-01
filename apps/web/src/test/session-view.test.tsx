@@ -13,6 +13,7 @@ import {
   envelope,
   resetSeq,
   se,
+  toolCallEv,
 } from "@/test/session-fixtures";
 
 const ws = vi.hoisted(() => ({
@@ -528,7 +529,14 @@ test("a capped tool input shows its truncation note", async () => {
     return page([
       se({ type: "turn_started" }),
       {
-        ...se({ type: "tool_call", toolUseId: "tu1", name: "Bash", input: { command: "echo" } }),
+        ...se(
+          toolCallEv({
+            type: "tool_call",
+            callId: "tu1",
+            name: "Bash",
+            input: { command: "echo" },
+          }),
+        ),
         truncated: { "input.command": 1_200_000 },
       },
     ]);
@@ -550,8 +558,15 @@ test("a live tool_result flips a subagent from Running to Failed; nested work sh
     resetSeq();
     return page([
       se({ type: "turn_started" }),
-      se({ type: "tool_call", toolUseId: "tu1", name: "Agent", input: { description: "scan" } }),
-      se({ type: "assistant_text", text: "nested voice", parentToolUseId: "tu1" }),
+      se(
+        toolCallEv({
+          type: "tool_call",
+          callId: "tu1",
+          name: "Agent",
+          input: { description: "scan" },
+        }),
+      ),
+      se({ type: "assistant_text", text: "nested voice", parentCallId: "tu1" }),
     ]);
   };
   routes[`/api/agents/${refFor("dev")}`] = () =>
@@ -565,7 +580,7 @@ test("a live tool_result flips a subagent from Running to Failed; nested work sh
   await vi.waitFor(() =>
     expect(ws.sent).toContainEqual({ type: "subscribe", agent: refFor("dev"), afterSeq: 3 }),
   );
-  live(4, { type: "tool_result", toolUseId: "tu1", content: "bad", isError: true });
+  live(4, { type: "tool_result", callId: "tu1", text: "bad", isError: true });
   expect(await within(tool).findByText("Failed")).toBeInTheDocument();
 });
 
@@ -824,20 +839,34 @@ test("a paired denial shows inside its call: Denied state and the reason line; n
     resetSeq();
     return page([
       se({ type: "turn_started" }),
-      se({ type: "tool_call", toolUseId: "tu1", name: "Read", input: { file_path: "/etc/x" } }),
+      se(
+        toolCallEv({
+          type: "tool_call",
+          callId: "tu1",
+          name: "Read",
+          input: { file_path: "/etc/x" },
+        }),
+      ),
       se({
         type: "permission_denied",
         toolName: "Read",
-        toolUseId: "tu1",
+        callId: "tu1",
         reasonType: "rule",
         reason: "Permission to read /etc/x has been denied.",
       }),
-      se({ type: "tool_result", toolUseId: "tu1", content: "denied", isError: true }),
-      se({ type: "tool_call", toolUseId: "tu2", name: "Bash", input: { command: "rm -rf x" } }),
+      se({ type: "tool_result", callId: "tu1", text: "denied", isError: true }),
+      se(
+        toolCallEv({
+          type: "tool_call",
+          callId: "tu2",
+          name: "Bash",
+          input: { command: "rm -rf x" },
+        }),
+      ),
       se({
         type: "permission_denied",
         toolName: "Bash",
-        toolUseId: "tu2",
+        callId: "tu2",
         reasonType: "subcommandResults",
         reason: "",
       }),

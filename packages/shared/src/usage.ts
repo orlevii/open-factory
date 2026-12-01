@@ -7,11 +7,14 @@ export const usageDaysSchema = z.coerce
   .pipe(z.union([z.literal(7), z.literal(30), z.literal(90)]));
 
 export const totalsSchema = z.object({
-  costUsd: z.number(),
+  /** The summed cost of the turns that report one; null when none of the summed turns does. */
+  costUsd: z.number().nullable(),
+  /** False when any summed turn has no cost (a harness that reports none), so `costUsd` is a lower bound. */
+  costComplete: z.boolean(),
   inputTokens: z.number().int(),
   outputTokens: z.number().int(),
   cacheWriteTokens: z.number().int(),
-  cacheReadTokens: z.number().int(),
+  cachedInputTokens: z.number().int(),
   turns: z.number().int(),
 });
 export type Totals = z.infer<typeof totalsSchema>;
@@ -53,7 +56,9 @@ export const credentialUsageRowSchema = z.object({
   name: z.string(),
   kind: z.enum(["oauth_token", "api_key"]),
   totals: totalsSchema,
-  agents: z.array(z.object({ ref: z.string(), handle: z.string(), costUsd: z.number() })),
+  agents: z.array(
+    z.object({ ref: z.string(), handle: z.string(), costUsd: z.number().nullable() }),
+  ),
   rateLimit: rateLimitStateSchema.nullable(),
   pausedUntil: z.string().optional(),
   pauseExact: z.boolean().optional(),
@@ -91,5 +96,5 @@ export const agentUsageSchema = z.object({
 export type AgentUsage = z.infer<typeof agentUsageSchema>;
 
 export const taskUsageSchema = z
-  .object({ costUsd: z.number(), turns: z.number().int() })
+  .object({ costUsd: z.number().nullable(), costComplete: z.boolean(), turns: z.number().int() })
   .nullable();

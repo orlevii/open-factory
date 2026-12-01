@@ -25,11 +25,12 @@ const minutesAgo = (n: number) => new Date(NOW.getTime() - n * 60_000).toISOStri
 
 const totals = {
   costUsd: 4.12,
+  costComplete: true,
   turns: 3,
   inputTokens: 0,
   outputTokens: 0,
   cacheWriteTokens: 0,
-  cacheReadTokens: 0,
+  cachedInputTokens: 0,
 };
 const usageRow = (over: Partial<AgentUsageRow> = {}): AgentUsageRow => ({
   ref: refFor("dev"),

@@ -7,8 +7,6 @@ import type { ToolRow } from "./rows";
 import { rendererFor } from "./tools";
 import { firstLine } from "./tools/output";
 
-export { toolSummary } from "./tools/generic";
-
 const RULE_DENIAL = "Denied by a permission rule";
 
 /** The line under a denied call's summary: the reason when there is one (UI design §4.4). */
@@ -37,8 +35,8 @@ function chipOf(row: ToolRow): string | null {
   if (row.denial) return "Denied";
   if (row.backgroundTask) return TASK_CHIP[row.backgroundTask.state];
   if (row.interrupted) return "Interrupted";
-  const meta = row.result?.meta;
-  if (meta?.tool === "Bash" && meta.interrupted) return "Interrupted";
+  const detail = row.result?.detail;
+  if (detail?.op === "shell" && detail.interrupted) return "Interrupted";
   return STATE_LABEL[row.state];
 }
 
@@ -61,7 +59,7 @@ function Detail({ row, chip }: { row: ToolRow; chip: string | null }) {
     text = own;
   } else if (row.state === "failed" && chip === "Failed") {
     icon = failedIcon;
-    text = firstLine(row.result?.content ?? "");
+    text = firstLine(row.result?.text ?? "");
     if (!text) return null;
   } else return null;
   return (
@@ -101,7 +99,7 @@ export function ToolCallRow({
   /** A folded run's call (`NestedRow`): its time shows on its own box's hover and focus only. */
   nested?: boolean;
 }) {
-  const R = rendererFor(row.call.name);
+  const R = rendererFor(row.call.args);
   // The summary line: on a timeline row, a long-press opens the row's menu (U4 §11.2).
   const region = useLongPressRegion();
   const chip = chipOf(row);

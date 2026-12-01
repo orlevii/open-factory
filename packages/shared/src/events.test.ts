@@ -1,9 +1,11 @@
 import { describe, expect, test } from "vitest";
 import {
   anyEventSchema,
+  harnessEventSchema,
   MAX_BODY_BYTES,
   sendMessagesBodySchema,
   sessionEventSchema,
+  toolDetailSchema,
 } from "./index.ts";
 
 describe("event schemas", () => {
@@ -51,26 +53,93 @@ describe("sendMessagesBodySchema", () => {
   });
 });
 
-describe("reconcile keys and Agent usage (U3 §11.1, §9.1)", () => {
-  test("assistant_text and tool_call keep messageId and blockIndex", () => {
+describe("neutral harness events", () => {
+  test("a tool call whose args don't match their op is refused", () => {
+    expect(
+      harnessEventSchema.safeParse({
+        type: "tool_call",
+        callId: "c",
+        name: "Bash",
+        input: {},
+        args: { op: "shell" },
+      }).success,
+    ).toBe(false);
+  });
+
+  test("an edit result keeps hunks in the one format", () => {
+    const hunks = [{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines: ["-a", "+b"] }];
+    const detail = {
+      op: "edit",
+      files: [{ path: "/a", change: "update", hunks }],
+    };
+    const parsed = toolDetailSchema.safeParse(detail);
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && parsed.data).toEqual(detail);
+  });
+
+  test("usage accepts a null cost", () => {
+    const usage = {
+      type: "usage",
+      model: "m",
+      inputTokens: 1,
+      cachedInputTokens: 0,
+      outputTokens: 1,
+      costUsd: null,
+      durationMs: 1,
+    };
+    expect(harnessEventSchema.safeParse(usage).success).toBe(true);
+    expect(harnessEventSchema.safeParse({ ...usage, costUsd: "1" }).success).toBe(false);
+  });
+
+  test("a notice needs its native type", () => {
+    expect(
+      harnessEventSchema.safeParse({
+        type: "notice",
+        harness: "claude",
+        text: "x",
+        level: "info",
+      }).success,
+    ).toBe(false);
+  });
+
+  test("native is a typed {type, payload} record", () => {
+    const call = {
+      type: "tool_call",
+      callId: "c",
+      name: "Bash",
+      input: {},
+      args: { op: "shell", command: "ls" },
+    };
+    expect(harnessEventSchema.safeParse({ ...call, native: "x" }).success).toBe(false);
+    expect(
+      harnessEventSchema.safeParse({ ...call, native: { type: "x", payload: 1 } }).success,
+    ).toBe(true);
+  });
+
+  test("assistant_text and tool_call keep itemKey and parentCallId", () => {
     const text = anyEventSchema.parse({
       type: "assistant_text",
       text: "hi",
-      messageId: "msg_1",
-      blockIndex: 1,
+      itemKey: "msg_1:1",
+      parentCallId: "p1",
     });
-    expect(text).toEqual({ type: "assistant_text", text: "hi", messageId: "msg_1", blockIndex: 1 });
+    expect(text).toEqual({
+      type: "assistant_text",
+      text: "hi",
+      itemKey: "msg_1:1",
+      parentCallId: "p1",
+    });
     const call = anyEventSchema.parse({
       type: "tool_call",
-      toolUseId: "t1",
+      callId: "c1",
       name: "Write",
       input: {},
-      messageId: "msg_1",
-      blockIndex: 2,
+      args: { op: "edit", files: [{ path: "/a", change: "create" }] },
+      itemKey: "msg_1:2",
     });
-    expect(call).toMatchObject({ messageId: "msg_1", blockIndex: 2 });
+    expect(call).toMatchObject({ itemKey: "msg_1:2", args: { op: "edit" } });
     expect(
-      anyEventSchema.safeParse({ type: "assistant_text", text: "x", blockIndex: 1.5 }).success,
+      anyEventSchema.safeParse({ type: "assistant_text", text: "x", itemKey: 1.5 }).success,
     ).toBe(false);
   });
 
@@ -78,7 +147,7 @@ describe("reconcile keys and Agent usage (U3 §11.1, §9.1)", () => {
     const done = anyEventSchema.parse({
       type: "background_task_finished",
       taskId: "b1",
-      status: "completed",
+      outcome: "completed",
       summary: "ok",
       usage: { toolUses: 4, tokens: 23000, durationMs: 41000 },
     });
@@ -87,7 +156,7 @@ describe("reconcile keys and Agent usage (U3 §11.1, §9.1)", () => {
       anyEventSchema.safeParse({
         type: "background_task_finished",
         taskId: "b1",
-        status: "completed",
+        outcome: "completed",
         summary: "ok",
         usage: { toolUses: 4 },
       }).success,

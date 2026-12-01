@@ -3,6 +3,7 @@ import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { refFor } from "@/test/refs";
 import { renderInRouter } from "@/test/render-in-router";
+import { toolCallEv } from "@/test/session-fixtures";
 import type { Row } from "./rows";
 import { Timeline } from "./timeline";
 
@@ -19,7 +20,12 @@ const tool = (seq: number, children: Row[] = []): Row => ({
   kind: "tool",
   seq,
   at,
-  call: { type: "tool_call", toolUseId: `t${seq}`, name: "Agent", input: { description: "scan" } },
+  call: toolCallEv({
+    type: "tool_call",
+    callId: `t${seq}`,
+    name: "Agent",
+    input: { description: "scan" },
+  }),
   state: "done",
   children,
   key: `${seq}`,

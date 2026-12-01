@@ -1,5 +1,6 @@
 import { act, render, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { toolCallEv } from "@/test/session-fixtures";
 import { type Activity, deriveActivity } from "./activity";
 import { ActivityLine, TurnActivity, useFallbackHold } from "./activity-line";
 
@@ -13,7 +14,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const running: Activity = { kind: "tool", tool: "Bash", target: "pnpm test" };
+const running: Activity = { kind: "tool", op: "shell", tool: "Bash", target: "pnpm test" };
 const working: Activity = { kind: "working" };
 function Held({ activity, turnKey }: { activity: Activity; turnKey: string }) {
   const shown = useFallbackHold(activity, turnKey);
@@ -50,14 +51,15 @@ test("a change to Working holds the previous label 400 ms, never past the turn",
 
 test("labels: verbs per tool, subagents, MCP, the PR4 kinds and the fallback", () => {
   const cases: [Activity, string][] = [
-    [{ kind: "tool", tool: "Bash", target: "pnpm test" }, "Running pnpm test"],
-    [{ kind: "tool", tool: "Read", target: "retry.ts" }, "Reading retry.ts"],
-    [{ kind: "tool", tool: "Edit", target: "retry.ts" }, "Editing retry.ts"],
-    [{ kind: "tool", tool: "Write", target: "retry.ts" }, "Writing retry.ts"],
-    [{ kind: "tool", tool: "Grep", target: "TODO" }, "Searching TODO"],
-    [{ kind: "tool_input", tool: "Write", target: "src/app.ts" }, "Writing src/app.ts"],
+    [{ kind: "tool", op: "shell", tool: "Bash", target: "pnpm test" }, "Running pnpm test"],
+    [{ kind: "tool", op: "read", tool: "Read", target: "retry.ts" }, "Reading retry.ts"],
+    [{ kind: "tool", op: "edit", tool: "Edit", target: "retry.ts" }, "Editing retry.ts"],
+    [{ kind: "tool", op: "edit", tool: "Write", target: "retry.ts" }, "Editing retry.ts"],
+    [{ kind: "tool", op: "edit", tool: "Write", target: "new.ts", create: true }, "Writing new.ts"],
+    [{ kind: "tool", op: "search", tool: "Grep", target: "TODO" }, "Searching TODO"],
+    [{ kind: "tool_input", op: "edit", tool: "Write", target: "src/app.ts" }, "Editing src/app.ts"],
     [
-      { kind: "tool", tool: "mcp__github__create_pr", target: "github · create_pr" },
+      { kind: "tool", op: "mcp", tool: "mcp__github__create_pr", target: "github · create_pr" },
       "github · create_pr",
     ],
     [{ kind: "tool", tool: "WebFetch" }, "WebFetch"],
@@ -101,14 +103,18 @@ test("while compacting the open turn's line reads Compacting", () => {
 
 test("a command shows whole in one span, never split head and tail like a file path", () => {
   const cmd = "pnpm vitest run src/agents/agent-runtime.held.test.ts";
-  render(<ActivityLine activity={{ kind: "tool", tool: "Bash", target: cmd }} />);
+  render(<ActivityLine activity={{ kind: "tool", op: "shell", tool: "Bash", target: cmd }} />);
   // One visible span holding the whole command: no head/tail split around its last "/".
   const lbl = document.querySelector("[data-activity-label]") as HTMLElement;
   expect(within(lbl).getByText(cmd)).toBeInTheDocument();
 });
 
 test("a file tool's path middle-truncates", () => {
-  render(<ActivityLine activity={{ kind: "tool_input", tool: "Write", target: "src/app.ts" }} />);
+  render(
+    <ActivityLine
+      activity={{ kind: "tool_input", op: "edit", tool: "Write", target: "src/app.ts" }}
+    />,
+  );
   const lbl = document.querySelector("[data-activity-label]") as HTMLElement;
   expect(within(lbl).getByText("/app.ts")).toBeInTheDocument(); // the tail kept apart from the head
 });
@@ -118,8 +124,10 @@ test("an MCP label truncates its server first, as the tool row does", () => {
     <ActivityLine
       activity={{
         kind: "tool",
+        op: "mcp",
         tool: "mcp__github-cloud-connector__create_pr",
         target: "github-cloud-connector · create_pr",
+        mcp: { server: "github-cloud-connector", tool: "create_pr" },
       }}
     />,
   );
@@ -140,12 +148,12 @@ test("a Bash call with a description reads as that description, in prose, with n
             kind: "tool",
             seq: 1,
             at: "2026-11-18T10:00:00.000Z",
-            call: {
+            call: toolCallEv({
               type: "tool_call",
-              toolUseId: "t",
+              callId: "t",
               name: "Bash",
               input: { command: "pnpm test", description: "Run the tests" },
-            },
+            }),
             state: "running",
             children: [],
             key: "1",
@@ -161,14 +169,35 @@ test("a Bash call with a description reads as that description, in prose, with n
 
 type Live = NonNullable<Parameters<typeof TurnActivity>[0]["live"]>;
 const writing = (bytes: number): Live => ({
-  toolInput: { toolUseId: "tu1", name: "Write", target: "/w/src/app.ts", bytes },
+  toolInput: { callId: "tu1", op: "edit", name: "Write", target: "/w/src/app.ts", bytes },
   texts: [],
+});
+test("a live input with the create hint reads Writing; without it, Editing", () => {
+  const view = render(
+    <TurnActivity
+      open={undefined}
+      live={{
+        toolInput: { op: "edit", name: "Write", target: "/w/a.ts", create: true },
+        texts: [],
+      }}
+      turnKey="1"
+    />,
+  );
+  expect(label()).toBe("Writing a.ts");
+  view.rerender(
+    <TurnActivity
+      open={undefined}
+      live={{ toolInput: { op: "edit", name: "Write", target: "/w/a.ts" }, texts: [] }}
+      turnKey="1"
+    />,
+  );
+  expect(label()).toBe("Editing a.ts");
 });
 const counter = () => document.querySelector("[data-activity-count]")?.textContent;
 
 test("live tool input: the open tool's label, with a KB counter that updates at most twice a second", () => {
   const view = render(<TurnActivity open={undefined} live={writing(12_400)} turnKey="1" />);
-  expect(label()).toBe("Writing app.ts");
+  expect(label()).toBe("Editing app.ts");
   expect(counter()).toBe("12\u00a0KB");
   const seen = new Set<string | undefined>([counter()]);
   // Frames every 50ms for a second: the counter moves at most twice.
@@ -188,7 +217,7 @@ test("live tool input: the open tool's label, with a KB counter that updates at 
   // Not part of the label (the title keeps the label alone).
   expect(document.querySelector("[data-activity-label]")).toHaveAttribute(
     "title",
-    "Writing app.ts",
+    "Editing app.ts",
   );
 });
 
@@ -199,7 +228,7 @@ test("a new tool's input starts its own counter at once", () => {
     <TurnActivity
       open={undefined}
       live={{
-        toolInput: { toolUseId: "tu2", name: "Write", target: "b.md", bytes: 2000 },
+        toolInput: { callId: "tu2", op: "edit", name: "Write", target: "b.md", bytes: 2000 },
         texts: [],
       }}
       turnKey="1"
@@ -234,12 +263,12 @@ test("a text block ending and the next tool starting within 400ms never shows Wo
   record();
   act(() => vi.advanceTimersByTime(1000));
   record();
-  expect(shown).toEqual(["Writing a reply", "Writing app.ts"]);
+  expect(shown).toEqual(["Writing a reply", "Editing app.ts"]);
 });
 
 test("the size counter is hidden under 1 KB (1000 bytes) and reads 1 KB from 1024 bytes", () => {
   const view = render(<TurnActivity open={undefined} live={writing(1000)} turnKey="1" />);
-  expect(label()).toBe("Writing app.ts");
+  expect(label()).toBe("Editing app.ts");
   expect(counter()).toBeUndefined();
   view.rerender(<TurnActivity open={undefined} live={writing(1024)} turnKey="1" />);
   expect(counter()).toBe("1\u00a0KB");

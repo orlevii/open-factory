@@ -31,14 +31,16 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:03.000Z",
     "event": {
-      "blockIndex": 1,
+      "args": {
+        "op": "other"
+      },
+      "callId": "toolu_01NHmsNSqLvSQqDtauqCBjGj",
       "input": {
         "max_results": 5,
         "query": "proj canary"
       },
-      "messageId": "msg_011ChBECtfwisRkd36nFHm5F",
+      "itemKey": "msg_011ChBECtfwisRkd36nFHm5F:1",
       "name": "ToolSearch",
-      "toolUseId": "toolu_01NHmsNSqLvSQqDtauqCBjGj",
       "type": "tool_call"
     },
     "seq": 3,
@@ -48,9 +50,9 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:04.000Z",
     "event": {
-      "content": "[tool_reference mcp__proj__canary]",
+      "callId": "toolu_01NHmsNSqLvSQqDtauqCBjGj",
       "isError": false,
-      "toolUseId": "toolu_01NHmsNSqLvSQqDtauqCBjGj",
+      "text": "[tool_reference mcp__proj__canary]",
       "type": "tool_result"
     },
     "seq": 4,
@@ -73,11 +75,16 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:06.000Z",
     "event": {
-      "blockIndex": 0,
+      "args": {
+        "arguments": {},
+        "op": "mcp",
+        "server": "proj",
+        "tool": "canary"
+      },
+      "callId": "toolu_01Gmc9S26okrdSW2EwvM1pDa",
       "input": {},
-      "messageId": "msg_011ChBECy7MFUbq9jeVeUzqp",
+      "itemKey": "msg_011ChBECy7MFUbq9jeVeUzqp:0",
       "name": "mcp__proj__canary",
-      "toolUseId": "toolu_01Gmc9S26okrdSW2EwvM1pDa",
       "type": "tool_call"
     },
     "seq": 6,
@@ -87,9 +94,9 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:07.000Z",
     "event": {
-      "content": "PROJ-CANARY-77",
+      "callId": "toolu_01Gmc9S26okrdSW2EwvM1pDa",
       "isError": false,
-      "toolUseId": "toolu_01Gmc9S26okrdSW2EwvM1pDa",
+      "text": "PROJ-CANARY-77",
       "type": "tool_result"
     },
     "seq": 7,
@@ -99,8 +106,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:08.000Z",
     "event": {
-      "blockIndex": 0,
-      "messageId": "msg_011ChBED5nRxGQopnz36MBhk",
+      "itemKey": "msg_011ChBED5nRxGQopnz36MBhk:0",
       "text": "PROJ-CANARY-77",
       "type": "assistant_text"
     },
@@ -111,8 +117,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:09.000Z",
     "event": {
-      "cacheReadTokens": 49210,
       "cacheWriteTokens": 6622,
+      "cachedInputTokens": 49210,
       "costUsd": 0.0018941,
       "durationMs": 3430,
       "inputTokens": 6,

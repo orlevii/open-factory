@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { agentsUsageQuery, credentialsUsageQuery, dailyUsageQuery } from "@/features/usage/api";
 import { EstimateLine } from "@/features/usage/estimate-line";
-import { formatCost } from "@/features/usage/format";
+import { formatCostTotal } from "@/features/usage/format";
 import { RangeFilter } from "@/features/usage/range-filter";
 import { UsageChart } from "@/features/usage/usage-chart";
 import { linkClass, td, tdNum, th, thNum } from "@/features/usage/usage-tables";
@@ -17,9 +17,9 @@ import { KIND_LABEL, smallClass } from "./shared";
 
 /** Below `md` the Agents table keeps only the agent and total columns, Credentials only name and cost. */
 const wide = "hidden md:table-cell";
-const cost = (t: Totals | undefined) => (t ? formatCost(t.costUsd, t.turns) : "");
+const cost = (t: Totals | undefined) => (t ? formatCostTotal(t) : "");
 const byTotal = (a: AgentUsageRow, b: AgentUsageRow) =>
-  b.total.costUsd - a.total.costUsd ||
+  (b.total.costUsd ?? 0) - (a.total.costUsd ?? 0) ||
   b.total.turns - a.total.turns ||
   a.handle.localeCompare(b.handle);
 

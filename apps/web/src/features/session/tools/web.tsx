@@ -2,8 +2,13 @@ import { Markdown } from "@/components/markdown/markdown";
 import type { ToolRow } from "../rows";
 import { OutputTail, TruncatedNote } from "./parts";
 
-const str = (v: unknown) => (typeof v === "string" ? v : "");
-const input = (row: ToolRow) => (row.call.input ?? {}) as Record<string, unknown>;
+/** A web call's arguments: a search's query, a fetch's URL. */
+const webArgs = (row: ToolRow) => {
+  const a = row.call.args;
+  return a.op === "web"
+    ? { query: a.query ?? "", url: a.url ?? "", prompt: a.prompt ?? "" }
+    : { query: "", url: "", prompt: "" };
+};
 
 /** A URL's host and path, without scheme, query or fragment; the text itself when it doesn't parse. */
 function hostPath(url: string): { host: string; path: string } {
@@ -17,9 +22,9 @@ function hostPath(url: string): { host: string; path: string } {
 
 /** WebFetch: host + path (spec §9.2); WebSearch: its query. */
 function WebSummary({ row }: { row: ToolRow }) {
-  if (row.call.name === "WebSearch")
-    return <span className="min-w-0 flex-1 truncate">{str(input(row).query)}</span>;
-  const url = str(input(row).url);
+  const { query, url } = webArgs(row);
+  // A search has a query and no URL; a fetch has a URL.
+  if (!url) return <span className="min-w-0 flex-1 truncate">{query}</span>;
   const { host, path } = hostPath(url);
   return (
     <span title={url} className="flex min-w-0 flex-1 items-baseline">
@@ -33,7 +38,7 @@ function WebSummary({ row }: { row: ToolRow }) {
 /** The prompt, then the result as tool-output markdown (outside content, spec §9.3). A failure
  *  shows its output as text. */
 function WebBody({ row }: { row: ToolRow }) {
-  const prompt = str(input(row).prompt);
+  const { prompt } = webArgs(row);
   const result = row.result;
   return (
     <>
@@ -44,9 +49,9 @@ function WebBody({ row }: { row: ToolRow }) {
       )}
       {result &&
         (row.state === "failed" ? (
-          <OutputTail text={result.content} />
+          <OutputTail text={result.text} />
         ) : (
-          <Markdown source={result.content} variant="work" untrusted mentions={false} />
+          <Markdown source={result.text} variant="work" untrusted mentions={false} />
         ))}
       <TruncatedNote row={row} prefix="result." />
     </>

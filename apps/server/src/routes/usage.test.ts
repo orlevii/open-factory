@@ -41,7 +41,7 @@ const seedTurns = async (taskId?: string) => {
     inputTokens: 100,
     outputTokens: 50,
     cacheWriteTokens: 10,
-    cacheReadTokens: 5,
+    cachedInputTokens: 5,
     model: "opus",
     ...(taskId ? { taskId } : {}),
   });
@@ -57,11 +57,12 @@ const seedTurns = async (taskId?: string) => {
 };
 const totals = (costUsd: number, turns: number, i: number, o: number, w: number, r: number) => ({
   costUsd,
+  costComplete: true,
   turns,
   inputTokens: i,
   outputTokens: o,
   cacheWriteTokens: w,
-  cacheReadTokens: r,
+  cachedInputTokens: r,
 });
 
 test("GET /api/usage/daily returns the zero-filled calendar days", async () => {
@@ -217,7 +218,7 @@ test("GET /api/tasks/:key has usage: null without turns, the closed turns' sum w
   const [task] = await h.db.select().from(schema.tasks).where(eq(schema.tasks.number, 1));
   await seedTurns(task?.id);
   const t = (await get("/api/tasks/T-1")).json() as TaskDetail;
-  expect(t.usage).toEqual({ costUsd: 1.5, turns: 1 });
+  expect(t.usage).toEqual({ costUsd: 1.5, costComplete: true, turns: 1 });
 });
 
 test("GET /api/credentials carries the observed rate limit and a live pause only while in the future", async () => {

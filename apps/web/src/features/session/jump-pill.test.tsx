@@ -186,17 +186,13 @@ test("a repeat folded into a failure above what was seen still counts as new out
 });
 
 test("a live text block counts once: the persisted block that retires it doesn't count again", () => {
-  const block = (text: string) => [
-    { messageId: "m9", index: 1, text, capped: false, fromReset: false },
-  ];
+  const block = (text: string) => [{ itemKey: "m9:1", text, capped: false, fromReset: false }];
   const t = setup({ liveTexts: block("Hel") });
   t.scrollUp();
   // On screen when the reader scrolled up: not new.
   t.rerender(t.base, { liveTexts: block("Hello") });
   expect(pill()).not.toHaveAttribute("data-shown");
-  const later = (text: string) => [
-    { messageId: "m9", index: 3, text, capped: false, fromReset: false },
-  ];
+  const later = (text: string) => [{ itemKey: "m9:3", text, capped: false, fromReset: false }];
   t.rerender(t.base, { liveTexts: later("New") });
   expect(pill()).toHaveAccessibleName("1 new message");
   const done: Row = { ...text(5), key: "t:m9:3" };

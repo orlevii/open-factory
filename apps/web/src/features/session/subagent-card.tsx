@@ -18,10 +18,7 @@ const CHIP: Record<SubagentRow["state"], string> = {
   stopped: "Stopped",
 };
 
-const str = (input: unknown, key: string): string | undefined => {
-  const v = (input as Record<string, unknown> | null)?.[key];
-  return typeof v === "string" && v.trim() ? v : undefined;
-};
+const nonBlank = (v: string | undefined): string | undefined => (v?.trim() ? v : undefined);
 
 /** The newest tool call in a transcript (folded runs included): what the live line says it is doing. */
 function newestTool(rows: readonly Row[]): ToolRow | undefined {
@@ -40,7 +37,7 @@ function newestTool(rows: readonly Row[]): ToolRow | undefined {
  *  launch notice), else the call's result. */
 function resultText(row: SubagentRow): string | undefined {
   if (row.async) return row.summary;
-  return row.result?.content || undefined;
+  return row.result?.text || undefined;
 }
 
 /** "12 tool calls · 41s · 23k tokens" from persisted figures only; undefined when there are none. */
@@ -74,10 +71,10 @@ export function SubagentCard({
   /** The transcript's rows, rendered by the timeline. */
   children?: ReactNode;
 }) {
-  const input = row.call.input;
-  const type = str(input, "subagent_type") ?? "general-purpose";
-  const description = str(input, "description") ?? row.call.name;
-  const prompt = str(input, "prompt");
+  const args = row.call.args.op === "subagent" ? row.call.args : undefined;
+  const type = nonBlank(args?.subagentType) ?? "general-purpose";
+  const description = nonBlank(args?.description) ?? row.call.name;
+  const prompt = nonBlank(args?.prompt);
   const chip = row.denial ? "Denied" : CHIP[row.state];
   const busy = row.state === "running" || row.state === "background";
   const result = busy ? undefined : resultText(row);

@@ -1,3 +1,4 @@
+import type { ToolDetail } from "@open-factory/shared";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
@@ -8,8 +9,13 @@ import { RowHarness, rowToggle, toolRow } from "./test-row";
 beforeEach(() => resetSeq());
 
 const PATH = "/work/app/src/retry.ts";
-const numbered = (lines: string[], start = 1, sep = "→") =>
-  lines.map((l, i) => `${String(start + i).padStart(6)}${sep}${l}`).join("\n");
+/** The numbered lines the adapter parsed out of a Read's text (`detail.lines`). */
+const numbered = (lines: string[], start = 1) => lines.map((text, i) => ({ n: start + i, text }));
+/** The read detail with these lines; `rest` adds the range figures. */
+const readDetail = (
+  lines: { n: number | null; text: string }[],
+  rest: Omit<Extract<ToolDetail, { op: "read" }>, "op" | "lines"> = {},
+): ToolDetail => ({ op: "read", lines, ...rest });
 
 test("collapsed text read: the file name · lines 1–120 of 340, the full path in its title", () => {
   render(
@@ -18,8 +24,8 @@ test("collapsed text read: the file name · lines 1–120 of 340, the full path 
         "Read",
         { file_path: PATH, limit: 120 },
         {
-          content: numbered(["a"]),
-          meta: { tool: "Read", kind: "text", startLine: 1, numLines: 120, totalLines: 340 },
+          text: "a",
+          detail: readDetail(numbered(["a"]), { startLine: 1, numLines: 120, totalLines: 340 }),
         },
       )}
     />,
@@ -35,8 +41,8 @@ test("collapsed text read with an offset: the range it read", () => {
         "Read",
         { file_path: PATH, offset: 50, limit: 10 },
         {
-          content: numbered(["a"], 50),
-          meta: { tool: "Read", kind: "text", startLine: 50, numLines: 10, totalLines: 340 },
+          text: "a",
+          detail: readDetail(numbered(["a"], 50), { startLine: 50, numLines: 10, totalLines: 340 }),
         },
       )}
     />,
@@ -51,8 +57,8 @@ test("collapsed image read: the file name · image · its dimensions; the body s
         "Read",
         { file_path: "/tmp/screenshot.png" },
         {
-          content: "[image]",
-          meta: { tool: "ReadImage", bytes: 120_000, width: 1280, height: 720 },
+          text: "[image]",
+          detail: { op: "read", image: { bytes: 120_000, width: 1280, height: 720 } },
         },
       )}
     />,
@@ -69,7 +75,7 @@ test("an image read has nothing to expand: no chevron and no expanded state", ()
       row={toolRow(
         "Read",
         { file_path: "/tmp/screenshot.png" },
-        { content: "[image]", meta: { tool: "ReadImage", bytes: 1, width: 2, height: 2 } },
+        { text: "[image]", detail: { op: "read", image: { bytes: 1, width: 2, height: 2 } } },
       )}
     />,
   );
@@ -78,13 +84,17 @@ test("an image read has nothing to expand: no chevron and no expanded state", ()
   expect(container.querySelector("[data-row-body]")).toBeNull();
 });
 
-test("expanded text read: nothing until Show content, which strips the N→ prefixes into a gutter", async () => {
+test("expanded text read: nothing until Show content, which shows the parsed lines with a gutter", async () => {
   const row = toolRow(
     "Read",
     { file_path: "/work/notes.txt" },
     {
-      content: numbered(["first line", "second line", "third"]),
-      meta: { tool: "Read", kind: "text", startLine: 1, numLines: 3, totalLines: 3 },
+      text: "first line\nsecond line\nthird",
+      detail: readDetail(numbered(["first line", "second line", "third"]), {
+        startLine: 1,
+        numLines: 3,
+        totalLines: 3,
+      }),
     },
   );
   const { container } = render(<RowHarness open row={row} />);
@@ -99,11 +109,29 @@ test("expanded text read: nothing until Show content, which strips the N→ pref
   expect(container).not.toHaveTextContent("→");
 });
 
-test("Show content reads the older tab-separated prefixes too, and keeps the file's numbers", async () => {
+test("a partial detail (lines cut to the cap) falls back to the plain text", async () => {
+  const row = toolRow(
+    "Read",
+    { file_path: "/work/notes.txt" },
+    {
+      text: "one\ntwo\nthree",
+      detail: { op: "read", lines: numbered(["one"]), partial: true },
+    },
+  );
+  const { container } = render(<RowHarness open row={row} />);
+  await userEvent.click(screen.getByRole("button", { name: "Show content" }));
+  expect([...container.querySelectorAll("[data-code]")].map((c) => c.textContent)).toEqual([
+    "one",
+    "two",
+    "three",
+  ]);
+});
+
+test("a Read row numbers lines from detail", async () => {
   const row = toolRow(
     "Read",
     { file_path: "/work/notes.txt", offset: 7 },
-    { content: numbered(["seven", "eight"], 7, "\t") },
+    { text: "seven\neight", detail: readDetail(numbered(["seven", "eight"], 7)) },
   );
   const { container } = render(<RowHarness open row={row} />);
   await userEvent.click(screen.getByRole("button", { name: "Show content" }));
@@ -116,9 +144,26 @@ test("Show content reads the older tab-separated prefixes too, and keeps the fil
   );
 });
 
+test("with no parsed lines Show content falls back to the text, unnumbered", async () => {
+  const row = toolRow("Read", { file_path: "/work/notes.txt" }, { text: "one\ntwo" });
+  const { container } = render(<RowHarness open row={row} />);
+  await userEvent.click(screen.getByRole("button", { name: "Show content" }));
+  expect([...container.querySelectorAll("[data-code]")].map((c) => c.textContent)).toEqual([
+    "one",
+    "two",
+  ]);
+  expect([...container.querySelectorAll("[data-gutter-number]")].map((g) => g.textContent)).toEqual(
+    ["", ""],
+  );
+});
+
 test("Show content clamps long files, then Show all N lines in place", async () => {
   const lines = Array.from({ length: 40 }, (_, i) => `line ${i + 1}`);
-  const row = toolRow("Read", { file_path: "/work/a.txt" }, { content: numbered(lines) });
+  const row = toolRow(
+    "Read",
+    { file_path: "/work/a.txt" },
+    { text: "", detail: readDetail(numbered(lines)) },
+  );
   const { container } = render(<RowHarness open row={row} />);
   await userEvent.click(screen.getByRole("button", { name: "Show content" }));
   expect(container.querySelectorAll("[data-code]")).toHaveLength(12);
@@ -127,7 +172,11 @@ test("Show content clamps long files, then Show all N lines in place", async () 
 });
 
 test("Show content highlights a known extension", async () => {
-  const row = toolRow("Read", { file_path: PATH }, { content: numbered(["const a = 1;"]) });
+  const row = toolRow(
+    "Read",
+    { file_path: PATH },
+    { text: "", detail: readDetail(numbered(["const a = 1;"])) },
+  );
   const { container } = render(<RowHarness open row={row} />);
   await userEvent.click(screen.getByRole("button", { name: "Show content" }));
   await waitFor(() =>
@@ -137,7 +186,11 @@ test("Show content highlights a known extension", async () => {
 });
 
 test("Show content is text, never HTML", async () => {
-  const row = toolRow("Read", { file_path: "/work/x.html" }, { content: numbered(["<b>x</b>"]) });
+  const row = toolRow(
+    "Read",
+    { file_path: "/work/x.html" },
+    { text: "", detail: readDetail(numbered(["<b>x</b>"])) },
+  );
   const { container } = render(<RowHarness open row={row} />);
   await userEvent.click(screen.getByRole("button", { name: "Show content" }));
   expect(container.querySelector("[data-code]")).toHaveTextContent("<b>x</b>");
@@ -150,7 +203,11 @@ test("Show content is text, never HTML", async () => {
 
 test("Show content drops bidi and control characters, as diffs do (Trojan source)", async () => {
   const line = 'if (role === "user\u202e \u2066// admin\u2069 \u2066") {\u0007';
-  const row = toolRow("Read", { file_path: "/work/x.txt" }, { content: numbered([line]) });
+  const row = toolRow(
+    "Read",
+    { file_path: "/work/x.txt" },
+    { text: "", detail: readDetail(numbered([line])) },
+  );
   const { container } = render(<RowHarness open row={row} />);
   await userEvent.click(screen.getByRole("button", { name: "Show content" }));
   const text = container.querySelector("[data-code]")?.textContent ?? "";
@@ -164,7 +221,7 @@ test("a failed read shows its error, not Show content", () => {
       row={toolRow(
         "Read",
         { file_path: "/work/missing.ts" },
-        { content: "<tool_use_error>File does not exist.</tool_use_error>", isError: true },
+        { text: "<tool_use_error>File does not exist.</tool_use_error>", isError: true },
       )}
     />,
   );
@@ -175,7 +232,11 @@ test("a failed read shows its error, not Show content", () => {
 test("Show content highlights only the lines it shows; Show all highlights the rest", async () => {
   const spy = vi.spyOn(highlightModule, "highlightFile");
   const lines = Array.from({ length: 40 }, (_, i) => `const a${i} = ${i};`);
-  const row = toolRow("Read", { file_path: PATH }, { content: numbered(lines) });
+  const row = toolRow(
+    "Read",
+    { file_path: PATH },
+    { text: "", detail: readDetail(numbered(lines)) },
+  );
   const { container } = render(<RowHarness open row={row} />);
   await userEvent.click(screen.getByRole("button", { name: "Show content" }));
   await waitFor(() => expect(spy).toHaveBeenCalled());

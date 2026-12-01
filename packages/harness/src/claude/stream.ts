@@ -1,29 +1,5 @@
-/**
- * Token streaming (U3 spec §11.1): what `--include-partial-messages` adds, never persisted and
- * never a `HarnessEvent`. `index` is the block's index in the API message (the reconcile key
- * with `messageId`); `line` is the stdout line it came from, for ordering against the persisted
- * events (§11.2).
- */
-export type LiveEventBody =
-  | { type: "text_start"; messageId: string; index: number }
-  | { type: "text_delta"; messageId: string; index: number; text: string }
-  | { type: "tool_start"; messageId: string; index: number; toolUseId: string; name: string }
-  | { type: "tool_input"; messageId: string; index: number; bytes: number; target?: string }
-  | { type: "thinking_start"; estimatedTokens?: number }
-  | { type: "thinking_stop" }
-  | {
-      type: "subagent_progress";
-      toolUseId: string;
-      description: string;
-      subagentType: string;
-      toolUses: number;
-      tokens: number;
-      durationMs: number;
-      lastTool?: string;
-    }
-  | { type: "message_stop"; messageId: string };
-
-export type LiveEvent = LiveEventBody & { line: number };
+import type { LiveEventBody } from "../live.ts";
+import { claudeCreates, claudeOp, mcpParts } from "./ops.ts";
 
 /**
  * The reconcile key's index (U3 §11.1): a block's index in its API message is the content blocks
@@ -148,14 +124,34 @@ export function mapStreamEvent(line: Json, st: StreamState): LiveEventBody[] {
   }
   const messageId = String(line.api_message_id ?? st.messageId ?? "");
   const index = Number(ev.index);
+  const itemKey = `${messageId}:${index}`;
   switch (ev.type) {
     case "content_block_start": {
       const b: Json = ev.content_block ?? {};
-      if (b.type === "text") return [{ type: "text_start", messageId, index }];
+      if (b.type === "text") return [{ type: "text_start", itemKey }];
       if (b.type === "tool_use") {
-        st.tools.set(index, { json: "", bytes: 0, keyFrom: 0, scanned: 0, escaped: false });
+        const op = claudeOp(String(b.name));
+        // An MCP call's target is known from its name: "server · tool", so no input is scanned.
+        const mcp = op === "mcp" ? mcpParts(String(b.name)) : undefined;
+        const target = mcp?.tool !== undefined ? `${mcp.server} \u00b7 ${mcp.tool}` : undefined;
+        st.tools.set(index, {
+          json: "",
+          bytes: 0,
+          keyFrom: 0,
+          scanned: 0,
+          escaped: false,
+          ...(target !== undefined ? { target } : {}),
+        });
         return [
-          { type: "tool_start", messageId, index, toolUseId: String(b.id), name: String(b.name) },
+          {
+            type: "tool_start",
+            itemKey,
+            callId: String(b.id),
+            op,
+            name: String(b.name),
+            ...(target !== undefined ? { target } : {}),
+            ...(claudeCreates(String(b.name)) ? { create: true as const } : {}),
+          },
         ];
       }
       if (b.type === "thinking" || b.type === "redacted_thinking") {
@@ -168,7 +164,7 @@ export function mapStreamEvent(line: Json, st: StreamState): LiveEventBody[] {
       const d: Json = ev.delta ?? {};
       if (d.type === "text_delta") {
         const text = String(d.text ?? "");
-        return text ? [{ type: "text_delta", messageId, index, text }] : [];
+        return text ? [{ type: "text_delta", itemKey, text }] : [];
       }
       if (d.type === "input_json_delta") {
         const t = st.tools.get(index);
@@ -182,8 +178,7 @@ export function mapStreamEvent(line: Json, st: StreamState): LiveEventBody[] {
         return [
           {
             type: "tool_input",
-            messageId,
-            index,
+            itemKey,
             bytes: t.bytes,
             ...(t.target !== undefined ? { target: t.target } : {}),
           },
@@ -203,7 +198,7 @@ export function mapStreamEvent(line: Json, st: StreamState): LiveEventBody[] {
       st.thinking.clear();
       st.tools.clear();
       st.estimatedTokens = undefined;
-      return [{ type: "thinking_stop" }, { type: "message_stop", messageId }];
+      return [{ type: "thinking_stop" }, { type: "message_stop", itemKeyPrefix: `${messageId}:` }];
     default:
       return [];
   }
@@ -227,7 +222,7 @@ export function mapTaskProgress(line: Json): LiveEventBody[] {
   return [
     {
       type: "subagent_progress",
-      toolUseId: String(line.tool_use_id),
+      callId: String(line.tool_use_id),
       description: String(line.description ?? ""),
       subagentType: String(line.subagent_type ?? ""),
       toolUses: Number(u.tool_uses ?? 0),

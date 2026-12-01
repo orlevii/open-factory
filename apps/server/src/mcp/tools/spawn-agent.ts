@@ -1,12 +1,12 @@
 import { type AgentStatus, spawnAgentToolSchema } from "@open-factory/shared";
 import {
   callerOf,
+  callIdOf,
   type McpServer,
   type ToolContext,
   type ToolRegistration,
   textResult,
   toolError,
-  toolUseIdOf,
 } from "../server.ts";
 
 export type SpawnArgs = { profile: string; suffix?: string; description: string; prompt: string };
@@ -53,7 +53,7 @@ export function spawnProfilesBlock(profiles: SpawnableProfile[]): string {
 }
 
 export interface SpawnPort {
-  spawn(callerId: string, args: SpawnArgs, toolUseId: string | null): Promise<SpawnResult>;
+  spawn(callerId: string, args: SpawnArgs, callId: string | null): Promise<SpawnResult>;
 }
 
 /**
@@ -76,7 +76,7 @@ export function spawnAgentTool(d: {
           inputSchema: spawnAgentToolSchema(names),
         },
         async (args: SpawnArgs, tctx: ToolContext) => {
-          const r = await d.spawn.spawn(callerOf(tctx), args, toolUseIdOf(tctx));
+          const r = await d.spawn.spawn(callerOf(tctx), args, callIdOf(tctx));
           if (!r.ok) return toolError(r.message);
           return textResult({
             handle: r.handle,

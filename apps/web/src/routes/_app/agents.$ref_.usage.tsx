@@ -93,6 +93,7 @@ function AgentUsagePage() {
                 <UsageTotals
                   total={data.total}
                   own={data.own}
+                  spawned={data.spawned}
                   persistent={data.agent.kind === "persistent"}
                 />
                 <EstimateLine />

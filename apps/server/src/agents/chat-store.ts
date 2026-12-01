@@ -202,9 +202,9 @@ export class ChatStore {
       endedAt: r.ended,
       eventSeq: r.seq,
       outcome:
-        r.reason === "aborted_tools" ||
-        r.reason === "aborted_streaming" ||
-        r.reason === "process_stopped"
+        // Any `aborted*` reason is a stop (Claude's aborted_tools/aborted_streaming, Codex's aborted), as the
+        // Session view's interrupted marker reads it.
+        r.reason?.startsWith("aborted") || r.reason === "process_stopped"
           ? ("stopped" as const)
           : r.is_error || r.reason === "process_exited" || r.reason === "factory_restarted"
             ? ("error" as const)

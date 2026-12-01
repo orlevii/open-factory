@@ -2,7 +2,7 @@ const FOUND = Symbol("found");
 const SCALAR_END = /[\s,}\]]/;
 
 /**
- * The 1-based line of the value at a dotted overlay path (an issue's or a conflict's `path`) in JSON text: a key's own
+ * The 1-based line of the value at a dotted path (an issue's or a conflict's `path`) in JSON text: a key's own
  * line, or a list element's. A path the text doesn't have answers with its deepest present ancestor, and none with
  * `undefined`. Keys are compared as whole names, so a key holding a dot (`ctx.io`) still matches. Pure and tolerant:
  * invalid JSON never throws, and the part read before the error still answers.

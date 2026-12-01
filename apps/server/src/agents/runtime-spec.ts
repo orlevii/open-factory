@@ -1,5 +1,6 @@
 import type { AgentRuntimeSpec, Mount } from "@open-factory/harness";
-import { isFactoryEnvName, type TemplateConfig } from "@open-factory/shared";
+import { isFactoryEnvName, isReservedEnvName } from "@open-factory/shared";
+import type { AgentRunConfig } from "./config-resolver.ts";
 
 /** Copied from the server env when set. Everything else is withheld from agents (fail closed). */
 export const ENV_ALLOWLIST = [
@@ -24,13 +25,23 @@ export function buildAgentEnv(
     ref: string;
     credential: { kind: "oauth_token" | "api_key"; value: string };
     secrets: Record<string, string>;
+    /**
+     * The agent.yaml `env:` (effective config). Lowest precedence: a secret of the same name wins over it, and what the
+     * factory sets wins over both. Tier-1 names (factory-owned, process-critical) are dropped, never passed on.
+     */
+    env: Record<string, string>;
     agentUrl?: string;
     agentToken: string;
   },
   runtime: "local" | "docker",
 ): Record<string, string> {
-  // Secrets go in first so nothing a user names a secret can override what the factory sets below.
-  const env: Record<string, string> = { ...extra.secrets };
+  // The resolver already refuses a yaml env with a tier-1 name; dropping them here too keeps a name the factory owns
+  // (OPEN_FACTORY_URL on a local start, LD_PRELOAD) from reaching a process if that check is ever bypassed.
+  const yamlEnv = Object.fromEntries(
+    Object.entries(extra.env).filter(([k]) => !isReservedEnvName(k)),
+  );
+  // The yaml env, then secrets, go in first so nothing a user names can override what the factory sets below.
+  const env: Record<string, string> = { ...yamlEnv, ...extra.secrets };
   // A container gets none of the host's env: the image supplies its own PATH and HOME.
   for (const k of ENV_ALLOWLIST) {
     const v = runtime === "local" ? serverEnv[k] : undefined;
@@ -55,10 +66,11 @@ export function buildAgentEnv(
   }
   // Last, so no secret can override it. Never log it.
   env.OPEN_FACTORY_AGENT_TOKEN = extra.agentToken;
-  // The list in shared is what overlays and templates may never set; it must name everything set here.
+  // The list in shared is what agent configs and templates may never set; it must name everything set here.
   for (const k of Object.keys(env))
     if (
-      !(extra.secrets && k in extra.secrets) &&
+      !(k in extra.secrets) &&
+      !(k in yamlEnv) &&
       !(ENV_ALLOWLIST as readonly string[]).includes(k) &&
       !isFactoryEnvName(k)
     )
@@ -72,7 +84,7 @@ export function buildRuntimeSpec(i: {
   workdir: string;
   env: Record<string, string>;
   claudeBin: string;
-  config: TemplateConfig;
+  config: Pick<AgentRunConfig, "runtime" | "model" | "effort" | "permissionMode">;
   mounts: Mount[];
 }): AgentRuntimeSpec {
   return {

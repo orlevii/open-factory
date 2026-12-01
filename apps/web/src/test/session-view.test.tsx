@@ -859,8 +859,7 @@ test.each([
   ["secrets", "Open Settings → Secrets", "/settings/secrets"],
   ["credentials", "Open Settings → Credentials", "/settings/credentials"],
   ["projects", "Open Settings → Projects", "/settings/projects"],
-  ["config", "Open configuration", `/agents/${refFor("dev")}/config`],
-  ["template", "Open template dev", "/templates/dev"],
+  ["config", "Configure", `/agents/${refFor("dev")}/config`],
 ] as const)("an error with fix %s links to %s", async (fix, linkName, href) => {
   routes[`/api/agents/${refFor("dev")}/events?`] = errorPage({
     type: "error",

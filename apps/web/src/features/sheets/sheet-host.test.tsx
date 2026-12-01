@@ -277,9 +277,10 @@ test("intent prefetch has its own freshness window: hover, press and open fetch 
     });
   }
   const gets = (url: string) => api.calls.filter((c) => c.url === url).length;
-  expect(gets("/api/credentials")).toBe(1);
-  expect(gets("/api/projects")).toBe(1);
   expect(gets(`/api/agents/${refFor("lead")}`)).toBe(1);
+  // Edit is identity only: it reads neither credentials nor projects.
+  expect(gets("/api/credentials")).toBe(0);
+  expect(gets("/api/projects")).toBe(0);
 });
 
 test("each open has its own opener: one started from the page body doesn't return focus to the last one's", async () => {

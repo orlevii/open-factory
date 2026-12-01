@@ -25,6 +25,7 @@ import { flushSync } from "react-dom";
 import { MentionTextarea } from "@/components/composer/mention-field";
 import { FieldShell } from "@/components/field-shell";
 import { FormField } from "@/components/form-field";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import {
   Select,
   SelectContent,
@@ -37,16 +38,10 @@ import { Switch } from "@/components/ui/switch";
 import { notify } from "@/components/ui/toaster";
 import { AddressLine } from "@/features/agents/address-line";
 import { useAgentFormState } from "@/features/agents/agent-form-state";
-import {
-  agentsListQueryOptions,
-  createAgent,
-  type ModelEffort,
-  saveModelEffort,
-} from "@/features/agents/api";
+import { agentsListQueryOptions, createAgent } from "@/features/agents/api";
 import { deriveHandle, useTakenNames } from "@/features/agents/derive-handle";
 import { MANAGE_ORG_HELP } from "@/features/agents/manage-org-help";
 import { ManagerCombobox } from "@/features/agents/manager-combobox";
-import { ModelEffortFields } from "@/features/agents/model-effort-fields";
 import { ProjectGrantPicker } from "@/features/agents/project-grant-picker";
 import {
   TemplateField,
@@ -56,6 +51,7 @@ import {
 import { FIELD_MENTION_NOTE, useMentionSource } from "@/features/mentions/mention-source";
 import {
   credentialsQueryOptions,
+  factorySettingsQueryOptions,
   projectsQueryOptions,
   secretsQueryOptions,
   usersQueryOptions,
@@ -89,11 +85,17 @@ import {
 } from "@/features/sheets/sheet-store";
 import { templateQueryOptions, templatesQueryOptions } from "@/features/templates/api";
 import { isMobileNow } from "@/hooks/use-mobile";
-import { FORM_MSG } from "@/lib/form-messages.ts";
+import { FORM_MSG, NO_CREDENTIAL_HELP } from "@/lib/form-messages.ts";
 
 type Spec = { kind: "new-agent"; template?: string };
 
 const KIND_LABEL = { oauth_token: "OAuth token", api_key: "API key" } as const;
+/** The Credential select's item for "no credential sent": never a credential name (names have no colon). */
+const FACTORY_DEFAULT = ":factory-default";
+const RUNTIMES = [
+  { value: "docker", label: "Docker" },
+  { value: "local", label: "Local" },
+] as const;
 const EMPTY: ReadonlySet<string> = new Set();
 /** A spawned agent never manages. */
 const SHEET_CONTENT = "[data-slot=sheet-content], [data-slot=drawer-content]";
@@ -106,12 +108,15 @@ const TAKEN_LISTS = [
 ] as const;
 
 /**
- * The New agent sheet body (§6.2). It renders once the credentials and templates have answered (the host's skeleton
+ * The New agent sheet body (§6.2, spec §13.1). It renders once the credentials, templates and factory settings have
+ * answered (the default credential and whether local is allowed decide its fields; the host's skeleton
  * holds until then, so More options' state is final at first paint); the other lists were prefetched with them.
  * Each open is a fresh form instance over the `new-agent` draft.
  */
 export default function NewAgentSheet(props: BodyProps<Spec>) {
-  useSuspenseQueries({ queries: [credentialsQueryOptions, templatesQueryOptions] });
+  useSuspenseQueries({
+    queries: [credentialsQueryOptions, templatesQueryOptions, factorySettingsQueryOptions],
+  });
   return <NewAgentForm key={props.sheetId} {...props} />;
 }
 
@@ -138,7 +143,7 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
     form,
   });
   const { values, shown, errors, set, blur, claim, pending, config } = s;
-  const { missingSecrets, noCredentials, credentials, staleNotes } = s;
+  const { missingSecrets, noCredentials, credentials, staleNotes, factoryCredential } = s;
   const detail = useQuery({
     ...templateQueryOptions(values.template),
     enabled: values.template !== "",
@@ -277,11 +282,16 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
   const several = (credentials?.length ?? 0) > 1;
   let reason: ReactNode;
   let reasonKey = "";
+  // §13.1: none picked, no factory default, several to choose from. The long form is the help; once Create flags the
+  // field, the short error takes the note line and the long form stays beneath it.
+  const credentialHelp =
+    several && !factoryCredential && shown.credential === "" ? NO_CREDENTIAL_HELP : undefined;
+  const longFormBelow = Boolean(errors.credential && credentialHelp);
   if (noCredentials) {
     reason = "No Claude credential yet.";
     reasonKey = "no-credential";
-  } else if (several && shown.credential === "") {
-    reason = FORM_MSG.chooseCredential;
+  } else if (several && !factoryCredential && shown.credential === "") {
+    reason = FORM_MSG.pickCredential;
     reasonKey = "choose-credential";
   } else if (missingSecrets.length === 1) {
     reason = (
@@ -296,7 +306,9 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
   }
   // While a field inside has an error, every focus request (a failing submit, a mapped server error) reopens it, even
   // over the user's fold (§6.5).
-  const inner = (["description", "credential", "projects"] as const).filter((f) => errors[f]);
+  const inner = (["description", "runtime", "credential", "projects"] as const).filter(
+    (f) => errors[f],
+  );
   // An open inline form lives in here: it keeps it open, and brings it back open with a restored draft.
   const inlineOpen = credentialAdd.open || projectAdd.open;
   const autoKey = [
@@ -316,7 +328,7 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
   }
 
   const stillOpen = () => getSheetState().parent?.id === sheetId;
-  async function create(body: CreateAgentBody | PatchAgentBody, modelEffort?: ModelEffort) {
+  async function create(body: CreateAgentBody | PatchAgentBody) {
     // A create body always names its template; a patch never does.
     if (!("template" in body)) return;
     // A late result is judged against what was submitted (the draft now) and the session it was sent in.
@@ -345,14 +357,6 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
     // An in-flight refetch must not land after this and put the stale `false` back.
     void qc.cancelQueries({ queryKey: setupQueryOptions.queryKey });
     qc.setQueryData(setupQueryOptions.queryKey, (d) => d && { ...d, hasAgent: true });
-    // The agent exists; its model and effort are a second write. A failure doesn't undo the first: it is said below.
-    let notSet: string | undefined;
-    if (modelEffort)
-      try {
-        await saveModelEffort(qc, agent.ref, modelEffort);
-      } catch (err) {
-        notSet = err instanceof ApiError ? err.message : FORM_MSG.unreachable;
-      }
     const open = stillOpen();
     // A late success clears the draft only if it still holds the submitted values; a New agent reopened on those
     // untouched values closes, so the same agent can't be created twice. Edits made since are kept.
@@ -367,19 +371,7 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
       closeSheet();
     const go = () => void router.navigate({ to: "/agents/$ref/chat", params: { ref: agent.ref } });
     const created = `Created @${agent.handle}.`;
-    if (notSet) {
-      // Said in a toast either way: the sheet closes onto the session.
-      const configure = () =>
-        void router.navigate({ to: "/agents/$ref/config", params: { ref: agent.ref } });
-      if (open) {
-        closeSheet();
-        go();
-      }
-      notify({
-        text: `${created} Model and effort weren't set: ${notSet}`,
-        action: { label: "Open configuration", run: configure },
-      });
-    } else if (open) {
+    if (open) {
       closeSheet();
       go();
     } else {
@@ -494,6 +486,29 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
                 />
               )}
             </FieldShell>
+            {s.localAllowed ? (
+              // Humans only (the web is a human's): an agent can't create a local agent. Fixed from then on.
+              <FieldShell
+                name="runtime"
+                label="Runtime"
+                plainLabel
+                help="Can't be changed later."
+                error={errors.runtime}
+              >
+                {(a) => (
+                  <SegmentedControl
+                    legend="Runtime"
+                    id={a.id}
+                    invalid={a.invalid}
+                    name="runtime"
+                    value={shown.runtime || "docker"}
+                    describedBy={a.describedBy}
+                    options={RUNTIMES}
+                    onChange={(v) => set("runtime", v)}
+                  />
+                )}
+              </FieldShell>
+            ) : null}
             {noCredentials ? (
               // More options' summary says "No Claude credential yet."; the field offers to add one.
               <div>
@@ -508,15 +523,28 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
                 name="credential"
                 label="Credential"
                 error={errors.credential}
-                help={staleNotes.credential ?? credentialNote}
+                help={staleNotes.credential ?? credentialNote ?? credentialHelp}
                 action={addCredential}
-                below={credentialForm}
+                describedBy={longFormBelow ? "field-credential-more" : undefined}
+                below={
+                  <>
+                    {longFormBelow ? (
+                      <p
+                        id="field-credential-more"
+                        className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground"
+                      >
+                        {NO_CREDENTIAL_HELP}
+                      </p>
+                    ) : null}
+                    {credentialForm}
+                  </>
+                }
               >
                 {(a) => (
                   <Select
-                    value={shown.credential}
+                    value={shown.credential || (factoryCredential ? FACTORY_DEFAULT : "")}
                     onValueChange={(v) => {
-                      set("credential", v);
+                      set("credential", v === FACTORY_DEFAULT ? "" : v);
                       setCredentialNote(undefined);
                     }}
                   >
@@ -529,6 +557,11 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
                       <SelectValue placeholder="Choose a credential" />
                     </SelectTrigger>
                     <SelectContent>
+                      {factoryCredential ? (
+                        <SelectItem value={FACTORY_DEFAULT}>
+                          {`Factory default (${factoryCredential})`}
+                        </SelectItem>
+                      ) : null}
                       {credentials?.map((c) => (
                         <SelectItem key={c.name} value={c.name}>
                           {`${c.name}: ${KIND_LABEL[c.kind]}`}
@@ -554,7 +587,6 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
                 </div>
               }
             />
-            <ModelEffortFields {...s.modelEffort} />
           </MoreOptions>
           <FieldShell name="manageOrg" label="Can manage the org" help={MANAGE_ORG_HELP}>
             {(a) => (

@@ -1,8 +1,11 @@
+import { writeFileSync } from "node:fs";
+import path from "node:path";
 import { schema } from "@open-factory/db";
 import type { PrincipalsResponse } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { makeTestApp, signUp } from "../test/helpers.ts";
+import { agentConfigDir } from "../workspace/paths.ts";
 
 let h: Awaited<ReturnType<typeof makeTestApp>>;
 let or: Awaited<ReturnType<typeof signUp>>;
@@ -49,12 +52,22 @@ test("GET /api/principals lists every agent and human with the state a chip show
     kind: "agent",
     name: "Test agent",
     state: "live",
-    avatar: { template: "test", avatarVersion: null, color: null },
+    avatar: { avatarVersion: null, color: null },
   });
   expect(byHandle.get("old")?.state).toBe("archived");
   expect(byHandle.get("gone")).toMatchObject({ state: "terminated", avatar: { color: 3 } });
   expect(byHandle.get("or")).toMatchObject({ kind: "human", state: "live", avatar: null });
   expect(byHandle.get("pat")?.state).toBe("disabled");
+});
+
+test("an agent's avatar is its own config/avatar.svg, the same version its summary carries", async () => {
+  await h.seedAgent({ handle: "dev" });
+  const ref = h.seededRef("dev");
+  writeFileSync(path.join(agentConfigDir(h.factoryHome, ref), "avatar.svg"), "<svg/>");
+  const summary = (await get(`/api/agents/${ref}`)).json() as { agent: { avatarVersion: string } };
+  expect(summary.agent.avatarVersion).toEqual(expect.any(String));
+  const [dev] = await list(`/api/principals?refs=${ref}`);
+  expect(dev?.avatar).toEqual({ avatarVersion: summary.agent.avatarVersion, color: null });
 });
 
 test("GET /api/principals?refs= returns only those refs, case-insensitively", async () => {

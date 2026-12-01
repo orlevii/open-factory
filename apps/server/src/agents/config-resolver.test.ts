@@ -1,169 +1,150 @@
-import type { ConfigDoc } from "@open-factory/shared";
-import { describe, expect, test } from "vitest";
-import { ApiError } from "../errors.ts";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { AgentRecord } from "../principals/principal-store.ts";
-import { ConfigResolver, configOf } from "./config-resolver.ts";
-import { AgentStartError, forSpawnedAgent } from "./errors.ts";
+import { KeyedMutex } from "../workspace/lock.ts";
+import { ConfigResolver, effectiveHash } from "./config-resolver.ts";
+import { AgentConfigStore } from "./config-store.ts";
+import { AgentStartError } from "./errors.ts";
+import type { RunDefaults } from "./run-settings.ts";
 
-const baseDoc = (): ConfigDoc => ({
-  template: {
-    name: "dev",
-    display_name: "Dev",
-    runtime: "docker",
-    skills: ["grilling"],
-    secrets: ["GH_TOKEN"],
-  },
-  settings: { permissions: { deny: ["Bash(curl:*)"] } },
-  mcp: { mcpServers: { a: { command: "secret-cmd", args: ["--token", "s3cr3t"] } } },
-});
+let home: string;
+let store: AgentConfigStore;
+let defaults: RunDefaults;
 
-const stubLibrary = {
+const library = {
   resolveSkill: async (name: string) =>
     name === "tdd"
       ? { ok: true as const, name, dir: "/x/tdd", ref: "github:abc" }
       : { ok: false as const, reason: "not_added" as const },
 };
+const resolver = () => new ConfigResolver({ configs: store, library, runDefaults: () => defaults });
+const rec = (ref: string, over: Partial<AgentRecord> = {}) =>
+  ({ id: ref, ref, handle: ref, kind: "persistent", ...over }) as AgentRecord;
 
-type Fake = { loadValid: (name: string) => Promise<{ doc: ConfigDoc }> };
-const resolverWith = (load: Fake["loadValid"]) =>
-  new ConfigResolver({ templates: { loadValid: load } as never, library: stubLibrary });
-const resolverFor = (doc: ConfigDoc = baseDoc()) => resolverWith(async () => ({ doc }));
-
-const agent = (
-  over: Omit<Partial<AgentRecord>, "config"> & { config?: unknown } = {},
-): AgentRecord =>
-  ({
-    id: "a1",
-    handle: "ana",
-    template: "dev",
-    kind: "persistent",
-    runtime: "local",
-    config: {},
-    ...over,
-  }) as AgentRecord;
-
-describe("configOf", () => {
-  test("parses a doc carrying the derived local_skill_names (I2 §7.2), which the strict yaml schema would refuse", () => {
-    const doc = baseDoc();
-    doc.template.local_skill_names = ["release"];
-    expect(configOf(doc, "local")).toMatchObject({
-      name: "dev",
-      runtime: "local",
-      skills: ["grilling"],
-    });
-    expect(configOf({ ...doc, template: { ...doc.template, bogus: 1 } }, "local")).toBeUndefined();
-  });
+beforeEach(() => {
+  home = mkdtempSync(path.join(tmpdir(), "cfg-res-"));
+  store = new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() });
+  defaults = { image: "img:1", warmWindowMinutes: 70, model: "opus", credential: "team" };
 });
+afterEach(() => rmSync(home, { recursive: true, force: true }));
 
 describe("ConfigResolver.effective", () => {
-  test("an empty overlay is exactly the template", async () => {
-    const e = await resolverFor().effective(agent());
-    expect(e.doc).toEqual(baseDoc());
-    expect(e.config.skills).toEqual(["grilling"]);
-  });
-
-  test("records the Library's ref of each listed skill, and missing for one that doesn't resolve", async () => {
-    const doc = baseDoc();
-    doc.template.skills = ["tdd", "grilling"];
-    const e = await resolverFor(doc).effective(agent());
-    expect(e.library).toEqual({ skills: { tdd: "github:abc", grilling: "missing" } });
-  });
-
-  test("merges the overlay into the template, settings and mcp", async () => {
-    const e = await resolverFor().effective(
-      agent({
-        config: {
-          template: { skills: ["review"], model: "opus", secrets: ["NPM_TOKEN"] },
-          settings: { permissions: { deny: ["Bash(rm:*)"] } },
-          mcp: { mcpServers: { b: { command: "x" } } },
-        },
-      }),
-    );
-    expect(e.config.skills).toEqual(["grilling", "review"]);
-    expect(e.config.secrets).toEqual(["GH_TOKEN", "NPM_TOKEN"]);
-    expect(e.config.model).toBe("opus");
-    expect(e.doc.settings).toEqual({ permissions: { deny: ["Bash(curl:*)", "Bash(rm:*)"] } });
-    expect(Object.keys(e.doc.mcp.mcpServers)).toEqual(["a", "b"]);
-  });
-
-  test("runtime is overwritten from the row", async () => {
-    const e = await resolverFor().effective(agent({ runtime: "local" }));
-    expect(e.config.runtime).toBe("local");
-    expect(e.doc.template.runtime).toBe("docker");
-  });
-
-  test("a spawned agent ignores its config", async () => {
-    const e = await resolverFor().effective(
-      agent({ kind: "ephemeral", config: { template: { skills: ["review"] }, bogus: 1 } }),
-    );
-    expect(e.doc).toEqual(baseDoc());
-    expect(e.config.skills).toEqual(["grilling"]);
-  });
-
-  test("a missing template has no fix", async () => {
-    const r = resolverWith(async () => {
-      throw new ApiError(409, "template_missing", "Template dev no longer exists.");
+  test("an agent with no model gets the factory default, and a change reaches the next effective", async () => {
+    await store.create("ana", { "agent.yaml": "runtime: docker\n" });
+    const e = await resolver().effective(rec("ana"));
+    expect(e.config).toMatchObject({
+      model: "opus",
+      image: "img:1",
+      warmWindowMinutes: 70,
+      credential: "team",
     });
-    const err = await r.effective(agent()).catch((e) => e);
-    expect(err).toBeInstanceOf(AgentStartError);
-    expect(err.message).toBe("Template dev no longer exists.");
-    expect(err.fix).toBeUndefined();
+    expect(e.sources.model).toBe("factory");
+    expect(e.doc.yaml).toMatchObject({ model: "opus", image: "img:1", warm_window_minutes: 70 });
+    defaults = { ...defaults, model: "sonnet" };
+    expect((await resolver().effective(rec("ana"))).config.model).toBe("sonnet");
   });
 
-  test("a template name that isn't found reads as missing", async () => {
-    const r = resolverWith(async () => {
-      throw new ApiError(404, "template_not_found", "Template dev not found.");
-    });
-    const err = await r.effective(agent()).catch((e) => e);
-    expect(err.message).toBe("Template dev no longer exists.");
-    expect(err.fix).toBeUndefined();
+  test("an agent's own key wins and is sourced agent", async () => {
+    await store.create("ana", { "agent.yaml": "runtime: docker\nmodel: haiku\n" });
+    const e = await resolver().effective(rec("ana"));
+    expect(e.config.model).toBe("haiku");
+    expect(e.sources.model).toBe("agent");
   });
 
-  test("an invalid template fixes in Templates", async () => {
-    const r = resolverWith(async () => {
-      throw new ApiError(409, "template_invalid", "Template dev has errors.", { issues: [] });
-    });
-    const err = await r.effective(agent()).catch((e) => e);
-    expect(err).toBeInstanceOf(AgentStartError);
-    expect(err.message).toBe("Template dev has errors. Fix it in Templates.");
-    expect(err.fix).toBe("template");
-  });
-
-  test("an invalid overlay fixes in Configuration and never prints a value", async () => {
-    const err = await resolverFor()
-      .effective(agent({ config: { template: { model: "-bad" }, leaked: "s3cr3t-value" } }))
+  test("an invalid agent.yaml throws the invalid-config message", async () => {
+    await store.create("ana", { "agent.yaml": "runtime: [x" });
+    const err = await resolver()
+      .effective(rec("ana"))
       .catch((e) => e);
     expect(err).toBeInstanceOf(AgentStartError);
-    expect(err.message).toBe("The configuration of @ana is invalid. Fix it in Configuration.");
-    expect(err.fix).toBe("config");
-    expect(JSON.stringify(err.message)).not.toContain("s3cr3t");
-  });
-
-  test("an overlay that breaks the merged template is invalid", async () => {
-    const err = await resolverFor()
-      .effective(agent({ config: { template: { effort: "turbo" } } }))
-      .catch((e) => e);
-    expect(err).toBeInstanceOf(AgentStartError);
+    expect(err.message).toBe("The configuration of @ana is invalid. Fix it in Configure.");
     expect(err.fix).toBe("config");
   });
 
-  test("other errors pass through", async () => {
-    const r = resolverWith(async () => {
-      throw new Error("disk");
+  test.each(["LD_PRELOAD", "OPEN_FACTORY_URL", "ANTHROPIC_API_KEY", "PATH"])(
+    "a hand-edited yaml env naming %s throws the invalid-config message",
+    async (name) => {
+      await store.create("ana", { "agent.yaml": `runtime: local\nenv:\n  ${name}: x\n` });
+      const err = await resolver()
+        .effective(rec("ana"))
+        .catch((e) => e);
+      expect(err).toBeInstanceOf(AgentStartError);
+      expect(err.message).toBe("The configuration of @ana is invalid. Fix it in Configure.");
+      expect(err.fix).toBe("config");
+    },
+  );
+
+  test("a spawned agent takes its spawner's credential and projects", async () => {
+    await store.create("boss", {
+      "agent.yaml": "runtime: docker\ncredential: boss-cred\nprojects: [p1]\n",
     });
-    await expect(r.effective(agent())).rejects.toThrow("disk");
+    await store.create("kid", {
+      "agent.yaml": "runtime: docker\ncredential: own\nprojects: [p2]\n",
+    });
+    const boss = rec("boss");
+    const e = await resolver().effective(rec("kid", { kind: "ephemeral" }), boss);
+    expect(e.config.credential).toBe("boss-cred");
+    expect(e.config.projects).toEqual(["p1"]);
   });
 
-  test("a spawned agent's overlay error drops the fix and its advice", async () => {
-    const err = new AgentStartError(
-      "The configuration of @ana is invalid. Fix it in Configuration.",
-      "config",
-      "The configuration of @ana is invalid.",
+  test("an ephemeral agent without a spawner throws and never uses its own yaml", async () => {
+    await store.create("kid", {
+      "agent.yaml": "runtime: docker\ncredential: own\nprojects: [p2]\n",
+    });
+    await expect(resolver().effective(rec("kid", { kind: "ephemeral" }))).rejects.toBeInstanceOf(
+      AgentStartError,
     );
-    const spawned = forSpawnedAgent(err);
-    expect(spawned.fix).toBeUndefined();
-    expect(spawned.message).toBe(
-      "The configuration of @ana is invalid. Terminate it and spawn a new one.",
-    );
+  });
+
+  test("an ephemeral spawner without its own spawner throws", async () => {
+    await store.create("boss", { "agent.yaml": "runtime: docker\ncredential: boss-cred\n" });
+    await store.create("kid", { "agent.yaml": "runtime: docker\n" });
+    await expect(
+      resolver().effective(rec("kid", { kind: "ephemeral" }), rec("boss", { kind: "ephemeral" })),
+    ).rejects.toBeInstanceOf(AgentStartError);
+  });
+
+  test("doc.yaml carries no undefined-valued keys", async () => {
+    await store.create("ana", { "agent.yaml": "runtime: docker\n" });
+    const e = await resolver().effective(rec("ana"));
+    expect(Object.values(e.doc.yaml)).not.toContain(undefined);
+    expect(Object.values(e.config)).not.toContain(undefined);
+  });
+
+  test("no credential anywhere throws the no-credential message", async () => {
+    defaults = { image: "img:1", warmWindowMinutes: 70 };
+    await store.create("ana", { "agent.yaml": "runtime: docker\n" });
+    await expect(resolver().effective(rec("ana"))).rejects.toMatchObject({
+      message: "No credential: set a default credential in Settings → Factory.",
+      fix: "config",
+    });
+  });
+
+  test("library and skillsOf read doc.yaml.skills; effectiveHash changes with persona", async () => {
+    await store.create("ana", {
+      "agent.yaml": "runtime: docker\nskills: [tdd, nope]\n",
+      "AGENTS.md": "a",
+    });
+    const r = resolver();
+    const e = await r.effective(rec("ana"));
+    expect(e.library.skills).toEqual({ tdd: "github:abc", nope: "missing" });
+    expect(await r.skillsOf(rec("ana"), undefined)).toEqual(["tdd", "nope"]);
+    expect(await r.skillsOf(rec("ana"), e)).toEqual(["tdd", "nope"]);
+    expect(effectiveHash(e)).toBe(effectiveHash(await r.effective(rec("ana"))));
+    expect(effectiveHash({ ...e, persona: "b" })).not.toBe(effectiveHash(e));
+  });
+
+  test("effectiveHash ignores a default written out; a real change still moves it", async () => {
+    await store.create("ana", { "agent.yaml": "runtime: docker\n" });
+    await store.create("bo", {
+      "agent.yaml": "runtime: docker\npermission_mode: auto\nprojects: []\nmodel: opus\n",
+    });
+    await store.create("cy", { "agent.yaml": "runtime: docker\npermission_mode: bypass\n" });
+    const r = resolver();
+    const ana = effectiveHash(await r.effective(rec("ana")));
+    expect(effectiveHash(await r.effective(rec("bo")))).toBe(ana);
+    expect(effectiveHash(await r.effective(rec("cy")))).not.toBe(ana);
   });
 });

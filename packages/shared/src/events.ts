@@ -151,7 +151,7 @@ export const harnessEventSchema = z.discriminatedUnion("type", [
     detail: z.string().optional(),
     code: z.string().optional(),
     fix: z
-      .enum(["credentials", "secrets", "projects", "edit_agent", "runtime", "template", "config"])
+      .enum(["credentials", "secrets", "projects", "edit_agent", "runtime", "config"])
       .optional(),
   }),
   z.object({
@@ -203,7 +203,7 @@ export const factoryEventSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("session_reset"), by: z.string() }),
   /**
-   * I2 §7.3: the agent's configuration changed (a template edit or an overlay save). `changes` are `describeChanges`
+   * I2 §7.3: the agent's configuration changed (a save or a hand edit of its config files). `changes` are `describeChanges`
    * lines, which never carry a secret value.
    */
   z.object({ type: z.literal("config_changed"), by: z.string(), changes: z.array(z.string()) }),

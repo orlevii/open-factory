@@ -67,8 +67,6 @@ export const sheetBodies: { [K in SheetKind]?: Entry } = {
     prefetch(qc, spec: { agentRef?: string }) {
       if (spec.agentRef) warm(qc, agentDetailQueryOptions(spec.agentRef));
       warm(qc, agentsListQueryOptions("exclude"));
-      warm(qc, credentialsQueryOptions);
-      warm(qc, projectsQueryOptions);
       void qc.prefetchQuery(hostQueryOptions);
     },
     title: "Edit agent",

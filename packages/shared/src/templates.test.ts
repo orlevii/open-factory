@@ -13,7 +13,7 @@ test("defaults and camelCase output", () => {
     skills: [],
     localSkills: true,
     secrets: [],
-    canSpawn: [],
+    env: {},
   });
   expect(templateConfigSchema.parse(c)).toEqual(c);
 });

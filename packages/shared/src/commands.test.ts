@@ -61,7 +61,7 @@ test.each(["/clear", "/NEW", "  /quit", "/Resume x", "/continue"])("%s is denied
 );
 const WHY = {
   session: "each agent keeps one session.",
-  model: "the model and effort come from the agent's template.",
+  model: "the model and effort are set in Configure or the factory defaults.",
   credentials: "credentials are managed in Settings \u2192 Credentials.",
   process: "the factory runs this agent's process.",
 };

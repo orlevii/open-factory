@@ -23,7 +23,7 @@ export const principalsRoutes: FastifyPluginAsyncZod = async (app) => {
           ? []
           : await loadPrincipalItems(
               app.db,
-              app.templates.dir,
+              app.configStore,
               refs ? inArray(schema.principals.ref, refs) : undefined,
             );
       return { principals };

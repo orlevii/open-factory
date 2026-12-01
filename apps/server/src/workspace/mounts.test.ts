@@ -18,14 +18,18 @@ test("path parity; the CLI bundle read-only at the fixed target", () => {
       workdir: "/w",
       grantedPaths: ["/code/app"],
       skillPaths: ["/real/skills/grilling"],
-      templateSkillPaths: ["/fh/templates/t/skills/x"],
+      bundledSkillPaths: ["/fh/agents/a/config/skills/x"],
       cliBundle: "/repo/apps/cli/dist/open-factory.js",
     }),
   ).toEqual([
     { source: "/w", target: "/w", readOnly: false },
     { source: "/code/app", target: "/code/app", readOnly: false },
     { source: "/real/skills/grilling", target: "/real/skills/grilling", readOnly: true },
-    { source: "/fh/templates/t/skills/x", target: "/fh/templates/t/skills/x", readOnly: true },
+    {
+      source: "/fh/agents/a/config/skills/x",
+      target: "/fh/agents/a/config/skills/x",
+      readOnly: true,
+    },
     {
       source: "/repo/apps/cli/dist/open-factory.js",
       target: "/opt/factory/bin/open-factory",
@@ -49,8 +53,14 @@ let ctx: MountCheckContext;
 
 beforeEach(() => {
   home = tmp("of-mounts-");
-  const workdir = path.join(home, "agents/lead");
-  for (const d of [workdir, path.join(home, "agents/other"), path.join(home, "state")])
+  const workdir = path.join(home, "agents/lead/workspace");
+  for (const d of [
+    workdir,
+    path.join(home, "agents/lead/config/skills/x"),
+    path.join(home, "agents/other/workspace"),
+    path.join(home, "state/agents/lead"),
+    path.join(home, "templates/t/skills/x"),
+  ])
     mkdirSync(d, { recursive: true });
   const repo = tmp("repo-");
   const skill = tmp("skill-");
@@ -60,12 +70,12 @@ beforeEach(() => {
     workdir,
     grantedPaths: [repo],
     skillPaths: [skill],
-    templateSkillPaths: [],
+    bundledSkillPaths: [],
     cliBundle,
   };
   ctx = {
     ...inputs,
-    templateDir: path.join(home, "templates/t"),
+    configDir: path.join(home, "agents/lead/config"),
     factoryHome: home,
     home: os.homedir(),
     dockerSockets: dockerSocketPaths({}, os.homedir()),
@@ -81,10 +91,18 @@ test.each([
   ["<parent>", "ancestor of FACTORY_HOME", "it contains FACTORY_HOME"],
   ["<sock>", "docker socket", "it is a Docker socket"],
   [
-    "<home>/agents/other",
+    "<home>/agents/other/workspace",
     "another agent's workdir",
     "it is inside FACTORY_HOME and isn't this agent's workdir or a registered skill",
   ],
+  ["<home>/agents/lead/config", "this agent's config", "it is this agent's configuration"],
+  [
+    "<home>/agents/lead/config/skills/x",
+    "an undeclared bundled skill",
+    "it is inside this agent's configuration",
+  ],
+  ["<home>/templates/t/skills/x", "a template's skill", "it is inside FACTORY_HOME/templates"],
+  ["<home>/state/agents/lead", "the agent's state", "it is inside the factory state directory"],
 ])("refuses %s (%s)", async (raw, _kind, reason) => {
   const sock = path.join(tmp("sock-"), "docker.sock");
   writeFileSync(sock, "");
@@ -207,34 +225,39 @@ test("forbids the account's home even when HOME points elsewhere", async () => {
   ).rejects.toThrow(`Mount ${real} isn't allowed: it is the host home directory.`);
 });
 
-// Spec §6.4. The default layout: FACTORY_HOME is `<HOME>/open-factory`, so the host home is its parent.
-describe("template skills", () => {
+// Spec §10.3. The default layout: FACTORY_HOME is `<HOME>/open-factory`, so the host home is its parent.
+describe("bundled skills", () => {
   let hostHome: string;
-  let tplDir: string;
+  let configDir: string;
   let skill: string;
-  let tctx: MountCheckContext;
+  let bctx: MountCheckContext;
   const mountOf = (source: string, readOnly = true) => ({ source, target: source, readOnly });
   const declare = (...p: string[]) => {
-    tctx = { ...tctx, templateSkillPaths: p };
+    bctx = { ...bctx, bundledSkillPaths: p };
   };
+  const OUTSIDE = "it isn't one of the agent's allowed mounts";
+  const IN_FACTORY =
+    "it is inside FACTORY_HOME and isn't this agent's workdir or a registered skill";
+  const IN_CONFIG = "it is inside this agent's configuration";
 
   beforeEach(() => {
     hostHome = tmp("host-home-");
     const factory = path.join(hostHome, "open-factory");
-    tplDir = path.join(factory, "templates/t");
-    skill = path.join(tplDir, "skills/x");
-    const workdir = path.join(factory, "agents/lead");
+    configDir = path.join(factory, "agents/lead/config");
+    skill = path.join(configDir, "skills/x");
+    const workdir = path.join(factory, "agents/lead/workspace");
     for (const d of [skill, workdir, path.join(factory, "state/agents/bob")])
       mkdirSync(d, { recursive: true });
+    writeFileSync(path.join(configDir, "AGENTS.md"), "persona");
     mkdirSync(path.join(hostHome, ".ssh"));
     const cliBundle = path.join(tmp("cli-"), "open-factory.js");
     writeFileSync(cliBundle, "//");
-    tctx = {
+    bctx = {
       workdir,
       grantedPaths: [],
       skillPaths: [],
-      templateSkillPaths: [skill],
-      templateDir: tplDir,
+      bundledSkillPaths: [skill],
+      configDir,
       cliBundle,
       factoryHome: factory,
       home: hostHome,
@@ -242,114 +265,128 @@ describe("template skills", () => {
     };
   });
 
-  test("a real template skill folder mounts read-only at its real path", async () => {
-    await expect(checkMounts([mountOf(skill)], tctx)).resolves.toEqual([mountOf(skill)]);
-    await expect(checkMounts([mountOf(skill, false)], tctx)).rejects.toThrow(MountRefusedError);
+  test("a real bundled skill folder mounts read-only at its real path", async () => {
+    await expect(checkMounts([mountOf(skill)], bctx)).resolves.toEqual([mountOf(skill)]);
+    await expect(checkMounts([mountOf(skill, false)], bctx)).rejects.toThrow(IN_CONFIG);
   });
 
-  test("a symlinked template folder mounts at its real path", async () => {
-    const alias = path.join(tctx.factoryHome, "templates/alias");
-    symlinkSync(tplDir, alias);
-    declare(skill);
-    await expect(checkMounts([mountOf(skill)], { ...tctx, templateDir: alias })).resolves.toEqual([
-      mountOf(skill),
-    ]);
+  // Spec §10.3 / Review Focus 4: never config/ itself, nor anything in it but the exact skill folders.
+  test("config/, its files, skills/ and a deeper path are refused, declared in any kind", async () => {
+    const nested = path.join(skill, "deep");
+    mkdirSync(nested);
+    for (const [p, why] of [
+      [configDir, "it is this agent's configuration"],
+      [path.join(configDir, "AGENTS.md"), IN_CONFIG],
+      [path.join(configDir, "skills"), IN_CONFIG],
+      [nested, IN_CONFIG],
+    ] as const)
+      for (const readOnly of [true, false]) {
+        const declared = { ...bctx, bundledSkillPaths: [p], skillPaths: [p], grantedPaths: [p] };
+        await expect(checkMounts([mountOf(p, readOnly)], declared)).rejects.toThrow(
+          `Mount ${p} isn't allowed: ${why}.`,
+        );
+      }
   });
 
-  test("the exemption doesn't make a writable grant under FACTORY_HOME legal", async () => {
+  test("a symlink to config/ from outside FACTORY_HOME is refused once resolved", async () => {
+    const alias = path.join(tmp("alias-"), "cfg");
+    symlinkSync(configDir, alias);
     await expect(
-      checkMounts([mountOf(skill, false)], { ...tctx, grantedPaths: [skill] }),
-    ).rejects.toThrow("it is inside FACTORY_HOME");
+      checkMounts([mountOf(alias, false)], { ...bctx, grantedPaths: [alias] }),
+    ).rejects.toThrow(`Mount ${alias} isn't allowed: it is this agent's configuration.`);
   });
 
-  // The reasons are the general rules': the exemption never applied. Were its `lstat` or realpath checks gone, a link
-  // into the home would mount and a link into state would hit the exemption's own refusal instead.
-  const OUTSIDE = "it isn't one of the agent's allowed mounts";
-  const IN_FACTORY =
-    "it is inside FACTORY_HOME and isn't this agent's workdir or a registered skill";
+  test("a mount that contains config/ (linked to a folder in a project) is refused", async () => {
+    const project = tmp("proj-");
+    mkdirSync(path.join(project, "cfg"));
+    rmSync(configDir, { recursive: true });
+    symlinkSync(path.join(project, "cfg"), configDir);
+    await expect(
+      checkMounts([mountOf(project, false)], {
+        ...bctx,
+        bundledSkillPaths: [],
+        grantedPaths: [project],
+      }),
+    ).rejects.toThrow(`Mount ${project} isn't allowed: it contains this agent's configuration.`);
+  });
+
+  test("another agent's bundled skill is refused", async () => {
+    const other = path.join(bctx.factoryHome, "agents/other/config/skills/x");
+    mkdirSync(other, { recursive: true });
+    declare(other);
+    await expect(checkMounts([mountOf(other)], bctx)).rejects.toThrow(IN_FACTORY);
+  });
+
+  // Review Focus 4: a link planted at config/, config/skills or config/skills/<name>. The reasons are the general
+  // rules': the exemption never applied.
   test.each([
     ["a skill entry symlinked to ~/.ssh", "entry", () => path.join(hostHome, ".ssh"), OUTSIDE],
     [
       "a skill entry symlinked to state/agents/bob",
       "entry",
-      () => path.join(tctx.factoryHome, "state/agents/bob"),
-      IN_FACTORY,
+      () => path.join(bctx.factoryHome, "state/agents/bob"),
+      "it is inside the factory state directory",
     ],
     ["skills/ symlinked to ~/.ssh", "dir", () => path.join(hostHome, ".ssh"), OUTSIDE],
     [
       "skills/ symlinked to state/agents/bob",
       "dir",
-      () => path.join(tctx.factoryHome, "state/agents/bob"),
-      IN_FACTORY,
+      () => path.join(bctx.factoryHome, "state/agents/bob"),
+      "it is inside the factory state directory",
     ],
+    // A linked config/ makes its target count as the configuration: refused either way.
+    ["config/ symlinked to ~/.ssh", "config", () => path.join(hostHome, ".ssh"), IN_CONFIG],
   ])("refuses %s at start", async (_n, what, target, reason) => {
     const to = target();
+    mkdirSync(path.join(to, "skills/x"), { recursive: true });
     mkdirSync(path.join(to, "x"), { recursive: true });
     let declared: string;
     if (what === "entry") {
       rmSync(skill, { recursive: true });
       symlinkSync(path.join(to, "x"), skill);
       declared = path.join(to, "x");
-    } else {
-      rmSync(path.join(tplDir, "skills"), { recursive: true });
-      symlinkSync(to, path.join(tplDir, "skills"));
+    } else if (what === "dir") {
+      rmSync(path.join(configDir, "skills"), { recursive: true });
+      symlinkSync(to, path.join(configDir, "skills"));
       declared = path.join(to, "x");
+    } else {
+      rmSync(configDir, { recursive: true });
+      symlinkSync(to, configDir);
+      declared = path.join(to, "skills/x");
     }
     // Declared both as its real path and as the link's spelling: neither is allowed.
     for (const d of [declared, skill]) {
       declare(d);
-      await expect(checkMounts([mountOf(d)], tctx)).rejects.toThrow(reason);
+      await expect(checkMounts([mountOf(d)], bctx)).rejects.toThrow(reason);
     }
   });
 
-  test("a skill path that isn't exactly <templates>/<template>/skills/<name> is refused", async () => {
-    const other = path.join(tctx.factoryHome, "templates/u/skills/x");
-    mkdirSync(other, { recursive: true });
-    const nested = path.join(skill, "deep");
-    mkdirSync(nested);
-    for (const p of [other, nested, path.join(tplDir, "skills"), tplDir]) {
-      declare(p);
-      // Refused by the general FACTORY_HOME rule: the exemption's exact-location check left it out.
-      await expect(checkMounts([mountOf(p)], tctx)).rejects.toThrow(IN_FACTORY);
-    }
-  });
-
-  test("a template whose real folder is a workdir or state is refused", async () => {
-    const bob = path.join(tctx.factoryHome, "state/agents/bob");
-    mkdirSync(path.join(bob, "skills/x"), { recursive: true });
-    const wd = path.join(tctx.factoryHome, "agents/other");
-    mkdirSync(path.join(wd, "skills/x"), { recursive: true });
-    for (const real of [bob, wd]) {
-      const alias = path.join(tctx.factoryHome, `templates/via-${path.basename(real)}`);
-      symlinkSync(real, alias);
-      const p = path.join(real, "skills/x");
-      declare(p);
-      await expect(checkMounts([mountOf(p)], { ...tctx, templateDir: alias })).rejects.toThrow(
-        "it is inside the factory state or an agent's workdir",
-      );
-    }
+  test("agents/<ref> as a link to a folder elsewhere in FACTORY_HOME voids the exemption", async () => {
+    const factory = bctx.factoryHome;
+    const real = path.join(factory, "templates/t");
+    mkdirSync(path.join(real, "config/skills/x"), { recursive: true });
+    const agentDir = path.join(factory, "agents/lead");
+    rmSync(agentDir, { recursive: true });
+    symlinkSync(real, agentDir);
+    const p = path.join(real, "config/skills/x");
+    declare(p);
+    await expect(checkMounts([mountOf(p)], bctx)).rejects.toThrow(
+      "it is inside FACTORY_HOME/templates",
+    );
   });
 
   test("the host home, state, workdirs and their ancestors stay refused", async () => {
-    const stateDir = path.join(tctx.factoryHome, "state");
+    const stateDir = path.join(bctx.factoryHome, "state");
     for (const [p, reason] of [
       [hostHome, "it is the host home directory"],
-      [tctx.factoryHome, "it is FACTORY_HOME"],
+      [bctx.factoryHome, "it is FACTORY_HOME"],
       [stateDir, "it is the factory state directory"],
-      // Allowed only as the writable workdir: declaring it a template skill never makes it a read-only mount.
-      [tctx.workdir, "it must be writable"],
+      // Allowed only as the writable workdir: declaring it a bundled skill never makes it a read-only mount.
+      [bctx.workdir, "it must be writable"],
     ] as const) {
       declare(p);
-      await expect(checkMounts([mountOf(p)], tctx)).rejects.toThrow(`isn't allowed: ${reason}.`);
+      await expect(checkMounts([mountOf(p)], bctx)).rejects.toThrow(`isn't allowed: ${reason}.`);
     }
-  });
-
-  test("nothing else under the host home is newly allowed", async () => {
-    const ssh = path.join(hostHome, ".ssh");
-    declare(ssh);
-    await expect(checkMounts([mountOf(ssh)], tctx)).rejects.toThrow(
-      "it isn't one of the agent's allowed mounts",
-    );
   });
 });
 
@@ -370,7 +407,7 @@ describe("GitHub skills", () => {
     hostHome = tmp("host-home-");
     const factory = path.join(hostHome, "open-factory");
     gh = path.join(factory, "state/library/github");
-    const workdir = path.join(factory, "agents/lead");
+    const workdir = path.join(factory, "agents/lead/workspace");
     for (const d of [
       path.join(gh, "acme-skills/abc123/grilling"),
       workdir,
@@ -384,8 +421,8 @@ describe("GitHub skills", () => {
       workdir,
       grantedPaths: [],
       skillPaths: [],
-      templateSkillPaths: [],
-      templateDir: path.join(factory, "templates/t"),
+      bundledSkillPaths: [],
+      configDir: path.join(factory, "agents/lead/config"),
       cliBundle,
       factoryHome: factory,
       home: hostHome,
@@ -444,7 +481,7 @@ describe("GitHub skills", () => {
     for (const [p, why] of [
       [path.join(gh, "acme-skills"), IN_FACTORY],
       [gh, IN_FACTORY],
-      [path.join(factory, "state/library"), IN_FACTORY],
+      [path.join(factory, "state/library"), "it is inside the factory state directory"],
       [path.join(factory, "state"), "it is the factory state directory"],
       [path.join(gh, "acme-skills/abc123/grilling/deeper"), IN_FACTORY],
     ] as const) {

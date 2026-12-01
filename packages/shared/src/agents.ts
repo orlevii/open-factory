@@ -1,13 +1,14 @@
 import { z } from "zod";
+import { AGENT_CONFIG_FILES } from "./agent-config.ts";
 import { avatarColorSchema } from "./avatar.ts";
-import { configDocSchema } from "./config.ts";
+import { CONFIG_LIMITS } from "./config-base.ts";
 import { sessionEventSchema } from "./events.ts";
 import { handleSchema } from "./handle.ts";
 import { MSG } from "./messages.ts";
 import { nameSchema } from "./names.ts";
 import { normaliseRef } from "./ref.ts";
 import { liveCronSchema } from "./schedules.ts";
-import { templateIssueSchema } from "./templates.ts";
+import { EFFORTS, templateIssueSchema } from "./templates.ts";
 
 export const MAX_BODY_BYTES = 64 * 1024;
 export const MAX_FOCUS_CHARS = 2000;
@@ -65,10 +66,10 @@ export const reportsToSchema = z.object({
 });
 export type ReportsTo = z.infer<typeof reportsToSchema>;
 
-/** I9 §4.6: a resolved config value and where it comes from: the agent's own overlay, its template, or neither (Claude Code's default). */
+/** I9 §4.6: a resolved run setting and where it comes from: the agent's agent.yaml, the factory default, or neither (Claude Code's default). */
 export const resolvedValueSchema = z.object({
   value: z.string().nullable(),
-  source: z.enum(["agent", "template"]).nullable(),
+  source: z.enum(["agent", "factory"]).nullable(),
 });
 export type ResolvedValue = z.infer<typeof resolvedValueSchema>;
 
@@ -91,20 +92,21 @@ export const agentSummarySchema = z.object({
   runtime: z.enum(["local", "docker"]),
   lastError: z.string().optional(),
   kind: z.enum(["persistent", "ephemeral"]),
-  template: z.string(),
   reportsTo: reportsToSchema,
   model: resolvedValueSchema,
   effort: resolvedValueSchema,
   reports: z.number().int().nonnegative().default(0),
   /** S8: open and in-progress tasks assigned to it (the session strip's link). */
   openTasks: z.number().int().nonnegative().default(0),
-  /** U2: the avatar's cache-busting version, null when the agent has no avatar. */
+  /** U2: the version of the agent's `config/avatar.svg` (cache-busting), null when it has none. */
   avatarVersion: z.string().nullable().default(null),
   /** I2 §11: identity colour 1..12 (`AVATAR_HUES`), null = Auto. */
   color: avatarColorSchema.nullable().default(null),
   /** §5.1: the org manager flag; only persistent agents can hold it. */
   manageOrg: z.boolean(),
+  /** The credential its next start would use (its own, else the factory default); null when none resolves. */
   credential: z.string().nullable(),
+  /** The projects in its agent.yaml (a spawned agent's are its spawner's). */
   projects: z.array(z.string()),
   depth: z.number().int().nonnegative(),
   archivedAt: z.string().nullable(),
@@ -264,70 +266,98 @@ export const spawnAgentToolSchema = (templates: [string, ...string[]]) =>
     prompt: z.string().describe("The brief; it becomes the agent's first message"),
   });
 export const terminateAgentToolSchema = z.strictObject({ target: z.string().min(1).max(80) });
+/**
+ * Create copies the template into the agent's `config/` (spec §8.1). Template stays required until fast create (PR 5).
+ * `credential` unset: the factory default, else the only credential. `runtime` unset: the template's, else the factory
+ * default; fixed from then on.
+ */
 export const createAgentBodySchema = z.object({
   template: nameSchema,
   handle: handleSchema,
   displayName: z.string().trim().min(1, "Enter a display name.").max(80),
   description: z.string().trim().max(500),
   reportsTo: managerRefSchema,
-  credential: nameSchema,
+  credential: nameSchema.optional(),
   projects: z.array(nameSchema).optional(),
+  maySpawn: z.array(nameSchema).optional(),
+  runtime: z.enum(["docker", "local"]).optional(),
   manageOrg: z.boolean().optional(),
 });
 export type CreateAgentBody = z.infer<typeof createAgentBodySchema>;
+/** Identity only: configuration is saved as files (`PUT /api/agents/:ref/config`), and the runtime never changes. */
 export const patchAgentBodySchema = z
   .strictObject({
     displayName: z.string().trim().min(1, "Enter a display name.").max(80),
     handle: handleSchema,
     description: z.string().trim().max(500),
     reportsTo: managerRefSchema,
-    credential: nameSchema,
-    projects: z.array(nameSchema),
     color: avatarColorSchema.nullable(),
     manageOrg: z.boolean(),
-    /** Human only: moves the agent between the sandbox and the host, and restarts it. */
-    runtime: z.enum(["docker", "local"]),
   })
   .partial();
 export type PatchAgentBody = z.infer<typeof patchAgentBodySchema>;
 export const agentResponseSchema = z.object({ agent: agentSummarySchema });
-/** `backupDir` is relative to the factory home, and absent when nothing differed or the reset is staged. */
-export const resetPersonaResponseSchema = z.object({
-  applied: z.enum(["now", "on_restart"]),
-  backupDir: z.string().optional(),
+
+const configFileStateSchema = z.object({
+  content: z.string().nullable(),
+  hash: z.string().nullable(),
+});
+/** An agent's config files as read: content and hash, both null when the file is absent. */
+export const agentConfigFilesSchema = z.object({
+  "agent.yaml": configFileStateSchema,
+  "AGENTS.md": configFileStateSchema,
+  "settings.json": configFileStateSchema,
+  "mcp.json": configFileStateSchema,
 });
 
-/** `GET /api/agents/:ref/config` (I2 §12.1). `doc` and `merged` are null while the template is invalid or missing. */
+/**
+ * `GET /api/agents/:ref/config` (spec §8.3, §13.3). `effective` is the resolved run settings with where each came from,
+ * null while the files have issues. `status`: "restarting" when a restart is pending, "next_start" when the running
+ * process started on a different effective config (a hand edit), else null.
+ */
 export const agentConfigResponseSchema = z.object({
-  overlay: z.record(z.string(), z.unknown()),
-  version: z.string(),
-  template: z.object({
-    name: z.string(),
-    doc: configDocSchema.nullable(),
-    valid: z.boolean(),
-  }),
-  merged: configDocSchema.nullable(),
+  files: agentConfigFilesSchema,
   issues: z.array(templateIssueSchema),
+  effective: z
+    .object({
+      values: z.object({
+        model: z.string().optional(),
+        effort: z.enum(EFFORTS).optional(),
+        image: z.string(),
+        warmWindowMinutes: z.number().int(),
+        credential: z.string(),
+        runtime: z.enum(["docker", "local"]),
+      }),
+      sources: z.record(
+        z.enum(["model", "effort", "image", "warmWindowMinutes", "credential"]),
+        z.enum(["agent", "factory"]),
+      ),
+    })
+    .nullable(),
+  status: z.enum(["restarting", "next_start"]).nullable(),
+  /** The secret-safe change lines behind the status ("What changed"); empty when there is no status. */
+  changes: z.array(z.string()),
+  /** The agent's bundled skills: the folder names under `config/skills/`, sorted (shown read-only in Configure). */
+  bundledSkills: z.array(z.string()),
 });
 export type AgentConfigResponse = z.infer<typeof agentConfigResponseSchema>;
 
-/**
- * `PUT /api/agents/:ref/config`. `overlay` is checked by `agentOverlaySchema` in the service, so a bad one answers
- * with `issues` (paths and constant messages) instead of a generic body error.
- */
+/** `PUT /api/agents/:ref/config`: the changed files, each with the hash it was read at (null: it was absent). */
 export const putAgentConfigBodySchema = z.object({
-  overlay: z.record(z.string(), z.unknown()),
-  baseVersion: z.string().min(1).max(100),
+  changes: z.partialRecord(
+    z.enum(AGENT_CONFIG_FILES),
+    z.object({ content: z.string().max(CONFIG_LIMITS.bytes), baseHash: z.string().nullable() }),
+  ),
 });
 export type PutAgentConfigBody = z.infer<typeof putAgentConfigBodySchema>;
 
 /**
- * The saved config, plus the change lines and whether a restart check was scheduled. `restartChecked` is not "will
+ * The files as written, plus the change lines and whether a restart check was scheduled. `restartChecked` is not "will
  * restart": a running process restarts when idle only if what it started with differs.
  */
-export const putAgentConfigResponseSchema = agentConfigResponseSchema.extend({
+export const putAgentConfigResponseSchema = z.object({
+  files: agentConfigFilesSchema,
   changes: z.array(z.string()),
   restartChecked: z.boolean(),
-  checked: z.enum(["full", "schema"]),
 });
 export type PutAgentConfigResponse = z.infer<typeof putAgentConfigResponseSchema>;

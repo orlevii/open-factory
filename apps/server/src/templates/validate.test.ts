@@ -5,13 +5,7 @@ import path from "node:path";
 import { emptyDoc, FACTORY_ENV_NAMES } from "@open-factory/shared";
 import { expect, test } from "vitest";
 import { hostOnlyLibrary, writeHostSkill } from "../test/library.ts";
-import {
-  overlayIssues,
-  overlaySchemaIssues,
-  type ValidationContext,
-  validateEffective,
-  validateTemplate,
-} from "./validate.ts";
+import { type ValidationContext, validateEffective, validateTemplate } from "./validate.ts";
 
 const claude = mkdtempSync(path.join(tmpdir(), "claude-"));
 writeHostSkill(claude, "grilling");
@@ -49,7 +43,12 @@ test("a clean template", async () => {
 test.each([
   ["missing AGENTS.md", { "AGENTS.md": null }, /AGENTS\.md is missing/],
   ["yaml syntax", { "template.yaml": "name: [" }, /YAML/],
-  ["schema", { "template.yaml": "name: tech-lead\ndisplay_name: X\nmodle: opus\n" }, /modle/],
+  // An unknown key is never echoed in the message (it could be a pasted value); its path carries it.
+  [
+    "schema",
+    { "template.yaml": "name: tech-lead\ndisplay_name: X\nmodle: opus\n" },
+    /^Unknown field\.$/,
+  ],
   [
     "model that looks like a flag",
     {
@@ -89,9 +88,9 @@ test.each([
     /bypass/,
   ],
   [
-    "factory env in settings",
-    { "settings.json": '{"env":{"ANTHROPIC_API_KEY":"x"}}' },
-    /^ANTHROPIC_API_KEY is set by the factory\.$/,
+    "env in settings.json",
+    { "settings.json": '{"env":{"REGION":"eu"}}' },
+    /^settings\.json can't hold "env": set environment in template\.yaml\.$/,
   ],
   [
     "factory env in secrets",
@@ -120,11 +119,6 @@ test.each([
     /Secret NPM_TOKEN isn't set/,
   ],
   [
-    "unknown can_spawn",
-    { "template.yaml": "name: tech-lead\ndisplay_name: X\ncan_spawn: [ghost]\n" },
-    /ghost/,
-  ],
-  [
     "unresolved MCP reference",
     { "mcp.json": '{"mcpServers":{"gh":{"url":"u","headers":{"A":"Bearer ${NOPE}"}}}}' },
     /^NOPE isn't a secret or env var here\.$/,
@@ -150,6 +144,23 @@ test("schema issue carries the yaml line; json issue carries line and column", a
     ctx,
   );
   expect(j.issues[0]).toMatchObject({ file: "settings.json", line: 3 });
+});
+
+test("an unknown key: the message stays constant, the path and line carry the key", async () => {
+  const r = await validateTemplate(
+    tpl({ ...base, "template.yaml": "name: tech-lead\ndisplay_name: X\nmodle: opus\n" }),
+    "tech-lead",
+    ctx,
+  );
+  expect(r.issues).toEqual([
+    {
+      severity: "error",
+      file: "template.yaml",
+      message: "Unknown field.",
+      path: "template.modle",
+      line: 3,
+    },
+  ]);
 });
 
 test("override substitutes unsaved content for one file", async () => {
@@ -220,8 +231,7 @@ test("a settings.json defaultMode is an error", async () => {
 test("an MCP reference to a secret or env var raises nothing", async () => {
   const files = {
     ...base,
-    "template.yaml": "name: tech-lead\ndisplay_name: X\nsecrets: [GH_TOKEN]\n",
-    "settings.json": '{"env":{"REGION":"eu"}}',
+    "template.yaml": "name: tech-lead\ndisplay_name: X\nsecrets: [GH_TOKEN]\nenv:\n  REGION: eu\n",
     "mcp.json":
       '{"mcpServers":{"gh":{"url":"u","headers":{"A":"Bearer ${GH_TOKEN}"},"env":{"R":"${REGION}"}}}}',
   };
@@ -285,7 +295,7 @@ test("local_skill_names is derived only: template.yaml can't set it, validateEff
   const ok = await validateTemplate(tpl(base), "tech-lead", ctx);
   // The semantic rules still run on a doc carrying the key (a strict parse failure would skip them silently).
   const doc = {
-    template: { ...ok.tplYaml, skills: ["nope"], local_skill_names: ["x"] },
+    yaml: { ...ok.tplYaml, skills: ["nope"], local_skill_names: ["x"] },
     settings: ok.tplSettings,
     mcp: ok.tplMcp,
   };
@@ -294,28 +304,14 @@ test("local_skill_names is derived only: template.yaml can't set it, validateEff
   ]);
 });
 
-test("a runtime that differs from an existing agent's warns", async () => {
-  const r = await validateTemplate(tpl(base), "tech-lead", { ...ctx, agentRuntimes: ["docker"] });
-  expect(r.issues).toEqual([
-    expect.objectContaining({
-      severity: "warning",
-      message: "Existing agents keep their runtime.",
-      path: "template.runtime",
-    }),
-  ]);
-  expect(
-    (await validateTemplate(tpl(base), "tech-lead", { ...ctx, agentRuntimes: ["local"] })).issues,
-  ).toEqual([]);
-});
-
 const baseDoc = () => ({
   ...emptyDoc(),
-  template: { name: "dev", display_name: "Dev", runtime: "local" },
+  yaml: { name: "dev", display_name: "Dev", runtime: "local" },
 });
 
 test("validateEffective roots paths at template., settings. and mcp.", () => {
   const doc = {
-    template: { name: "dev", display_name: "Dev", projects: ["nope"] },
+    yaml: { name: "dev", display_name: "Dev", projects: ["nope"] },
     settings: { permissions: { defaultMode: "x" } },
     mcp: { mcpServers: { factory: {} } },
   };
@@ -328,15 +324,6 @@ test("validateEffective roots paths at template., settings. and mcp.", () => {
   });
 });
 
-test("overlayIssues rebases a list index to the overlay", async () => {
-  const base = {
-    ...baseDoc(),
-    template: { name: "dev", display_name: "Dev", skills: [] },
-  };
-  const issues = await overlayIssues(base, { template: { skills: ["nope"] } }, ctx);
-  expect(issues.map((i) => i.path)).toEqual(["template.skills.0"]);
-});
-
 test("a skill the Library lists but can't find in its folder is missing, whatever the reason", async () => {
   const library = {
     resolveSkill: async (name: string) =>
@@ -344,18 +331,20 @@ test("a skill the Library lists but can't find in its folder is missing, whateve
         ? { ok: false as const, reason: "missing" as const, detail: "Fetch again" }
         : { ok: false as const, reason: "not_added" as const },
   };
-  const doc = { ...baseDoc(), template: { name: "dev", display_name: "Dev", skills: ["gone"] } };
+  const doc = { ...baseDoc(), yaml: { name: "dev", display_name: "Dev", skills: ["gone"] } };
   const issues = await validateEffective(doc, { ...ctx, library });
   expect(issues.map((i) => [i.path, i.message])).toEqual([
     ["template.skills.0", "Skill gone is missing from its folder."],
   ]);
 });
 
-test("a template skill with a Library skill's name is a collision in an overlay, and only that", async () => {
+test("a template skill with a Library skill's name is a collision, and only that", async () => {
   const dir = tpl({ ...base, "skills/grilling/SKILL.md": "x", "skills/mine/SKILL.md": "x" });
-  const issues = await overlayIssues(
-    { ...baseDoc(), template: { name: "dev", display_name: "Dev", skills: [] } },
-    { template: { skills: ["grilling", "mine", "nope"] } },
+  const issues = await validateEffective(
+    {
+      ...baseDoc(),
+      yaml: { name: "dev", display_name: "Dev", skills: ["grilling", "mine", "nope"] },
+    },
     { ...ctx, templateDir: dir },
   );
   expect(issues.map((i) => [i.path, i.message])).toEqual([
@@ -365,109 +354,31 @@ test("a template skill with a Library skill's name is a collision in an overlay,
   ]);
 });
 
-test("overlayIssues reports nothing that already fails on the base", async () => {
-  const base = { ...baseDoc(), template: { ...baseDoc().template, projects: ["nope"] } };
-  expect(await overlayIssues(base, { template: { model: "opus" } }, ctx)).toEqual([]);
-});
-
-test("overlayIssues includes the overlay schema's issues", async () => {
-  const issues = await overlayIssues(
-    baseDoc(),
-    { settings: { permissions: { defaultMode: "auto" } } },
-    ctx,
-  );
-  expect(issues).toContainEqual(
-    expect.objectContaining({ severity: "error", path: "settings.permissions.defaultMode" }),
-  );
-});
-
-test("overlayIssues never echoes secret-shaped values", async () => {
-  const secret = "sk-ant-SECRET0123456789";
-  const overlay = {
-    template: { [secret]: 1 },
-    settings: { env: { [secret]: secret, ANTHROPIC_API_KEY: secret } },
-    mcp: {
-      mcpServers: {
-        gh: {
-          command: secret,
-          args: [secret],
-          url: `https://${secret}.example`,
-          env: { T: `${secret}-${"${MISSING}"}` },
-          headers: { Authorization: `Bearer ${secret}`, B: "${NOPE}" },
-        },
-      },
-    },
-  } as never;
-  const issues = await overlayIssues(baseDoc(), overlay, ctx);
-  expect(issues.length).toBeGreaterThan(0);
-  expect(JSON.stringify(issues)).not.toContain(secret);
-});
-
-test("overlaySchemaIssues carries paths and constant messages, never a value or an unknown key", () => {
-  const secret = "sk-ant-SECRET0123456789";
-  const overlays: Record<string, unknown> = {
-    "unknown top key": { [secret]: 1 },
-    "unknown template key": { template: { [secret]: 1 } },
-    "bad model": { template: { model: `${secret}!` } },
-    "bad effort": { template: { effort: secret } },
-    "bad secrets": { template: { secrets: [secret, "OPEN_FACTORY_X"] } },
-    "long item": { template: { skills: [`${secret}${"a".repeat(1001)}`] } },
-    "bad env name": { settings: { env: { [secret]: secret, ANTHROPIC_API_KEY: secret } } },
-    "default mode": { settings: { permissions: { defaultMode: secret } } },
-    "reserved server": { mcp: { mcpServers: { factory: { command: secret, args: [secret] } } } },
-    "unknown mcp key": { mcp: { [secret]: 1 } },
-  };
-  for (const [name, overlay] of Object.entries(overlays)) {
-    const issues = overlaySchemaIssues(overlay);
-    expect(issues.length, name).toBeGreaterThan(0);
-    expect(JSON.stringify(issues), name).not.toContain(secret);
-    expect(
-      issues.every((i) => i.severity === "error"),
-      name,
-    ).toBe(true);
-  }
-});
-
-test("overlaySchemaIssues is empty for a good overlay", () => {
-  expect(overlaySchemaIssues({ template: { model: "opus" } })).toEqual([]);
-  expect(overlaySchemaIssues({})).toEqual([]);
-});
-
 test("validateEffective never echoes an env name that fails the name rule", async () => {
   const bad = "OPEN_FACTORY_sk-ant-SECRET0123";
-  const issues = await validateEffective({ ...baseDoc(), settings: { env: { [bad]: "v" } } }, ctx);
-  expect(issues).toEqual([expect.objectContaining({ severity: "error", path: "settings.env" })]);
+  const issues = await validateEffective(
+    { ...baseDoc(), yaml: { ...baseDoc().yaml, env: { [bad]: "v" } } },
+    ctx,
+  );
+  expect(issues).toEqual([expect.objectContaining({ severity: "error", path: "template.env" })]);
   expect(JSON.stringify(issues)).not.toContain("sk-ant");
 });
 
-// Claude Code's update switches are the factory's. No template, overlay or secret can set them (a project's own
-// settings `env` is refused at the start: workspace/agent-folders.test.ts runs every name in FACTORY_ENV_NAMES).
+// Claude Code's update switches are the factory's. No template can set them (a project's own settings `env` is refused
+// at the start: workspace/agent-folders.test.ts runs every name in FACTORY_ENV_NAMES).
 test.each(["DISABLE_AUTOUPDATER", "DISABLE_UPDATES"])(
-  "%s is a factory env name no template, overlay or secret can set",
+  "%s is a factory env name no template can set",
   async (name) => {
     expect(FACTORY_ENV_NAMES).toContain(name);
     const template = await validateEffective(
-      { ...baseDoc(), settings: { env: { [name]: "1" } } },
+      { ...baseDoc(), yaml: { ...baseDoc().yaml, env: { [name]: "1" } } },
       ctx,
     );
     expect(template).toEqual([
       expect.objectContaining({ severity: "error", message: `${name} is set by the factory.` }),
     ]);
-    const overlayEnv = overlaySchemaIssues({ settings: { env: { [name]: "1" } } });
-    expect(overlayEnv).toEqual([
-      expect.objectContaining({ severity: "error", path: `settings.env.${name}` }),
-    ]);
-    const secret = overlaySchemaIssues({ template: { secrets: [name] } });
-    expect(secret).toEqual([
-      expect.objectContaining({ severity: "error", path: "template.secrets.0" }),
-    ]);
   },
 );
-
-test("an overlay secret the factory owns gives one issue", async () => {
-  const issues = await overlayIssues(baseDoc(), { template: { secrets: ["OPEN_FACTORY_X"] } }, ctx);
-  expect(issues.filter((i) => i.path === "template.secrets.0")).toHaveLength(1);
-});
 
 test("schema and name issues are rooted like the semantic ones", async () => {
   const r = await validateTemplate(

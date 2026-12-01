@@ -3,7 +3,7 @@ import { buildSettings, claudeMdExcludes, factoryEnvironment } from "./settings.
 
 const base = {
   handle: "lead",
-  workdir: "/h/of/agents/lead",
+  workdir: "/h/of/agents/lead/workspace",
   permissionMode: "auto" as const,
   grantedPaths: ["/code/app"],
   mcpUrl: "http://127.0.0.1:3001/mcp",
@@ -58,14 +58,16 @@ test("bypass sets bypassPermissions; no grants → 'none' in the environment ent
   expect(factoryEnvironment("lead", "/w", [], "http://127.0.0.1:3001/mcp")[1]).toContain("(none)");
 });
 
-test("claudeMdExcludes: every ancestor's four files plus the workdir's own CLAUDE.md files", () => {
-  const ex = claudeMdExcludes("/h/of/agents/lead");
-  for (const dir of ["/", "/h", "/h/of", "/h/of/agents"])
+test("claudeMdExcludes: every ancestor's four files plus the workspace's own CLAUDE.md files; the notes load", () => {
+  const ex = claudeMdExcludes("/h/of/agents/lead/workspace");
+  for (const dir of ["/", "/h", "/h/of", "/h/of/agents", "/h/of/agents/lead"])
     for (const f of ["CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md", "AGENTS.md"])
       expect(ex).toContain(`${dir === "/" ? "" : dir}/${f}`);
-  expect(ex).toContain("/h/of/agents/lead/CLAUDE.md");
-  expect(ex).toContain("/h/of/agents/lead/CLAUDE.local.md");
-  expect(ex).not.toContain("/h/of/agents/lead/AGENTS.md");
+  expect(ex).toContain("/h/of/agents/lead/workspace/CLAUDE.md");
+  expect(ex).toContain("/h/of/agents/lead/workspace/CLAUDE.local.md");
+  // The agent's own notes are loaded natively; the persona (config/AGENTS.md) is never an ancestor's file.
+  expect(ex).not.toContain("/h/of/agents/lead/workspace/AGENTS.md");
+  expect(ex.some((f) => f.includes("/config/"))).toBe(false);
   const s = buildSettings({ ...base, tpl: { claudeMdExcludes: ["/x/CLAUDE.md"] } });
   expect((s.claudeMdExcludes as string[])[0]).toBe("/x/CLAUDE.md");
 });

@@ -21,7 +21,7 @@ const principal = (p: Partial<PrincipalItem> & Pick<PrincipalItem, "ref" | "hand
     kind: "agent",
     name: p.handle,
     state: "live",
-    avatar: { template: "dev", avatarVersion: null, color: null },
+    avatar: { avatarVersion: null, color: null },
     ...p,
   }) satisfies PrincipalItem;
 

@@ -1,48 +1,39 @@
-import { useRef } from "react";
-import { flushSync } from "react-dom";
+import type { ReactNode } from "react";
 import { FieldShell } from "@/components/field-shell";
 import { Input } from "@/components/ui/input";
 import { useFieldNote } from "./scope";
-import { OverrideAction, WrongType } from "./section";
+import { WrongType } from "./section";
 import { readNumber } from "./tolerant";
 import { useScalar } from "./use-scalar";
 
 const DIGITS = /^\d+$/;
 
 /**
- * A whole-number setting (spec §12.3): the placeholder is the inherited value and empty means inherit. Only digits
+ * A whole-number setting (spec §12.3): empty removes the key, and the placeholder is what then applies. Only digits
  * are taken, so the draft always holds a number or nothing; the range is checked when the field is left.
  */
 export function NumberField({
   field,
   label,
-  unit,
+  help,
   fallback,
+  action,
+  onClear,
 }: {
   field: "warmWindow";
   label: string;
-  /** "minutes": the help reads "From template: 70 minutes". */
-  unit?: string;
-  /** What applies when nothing sets it (the factory default), for the placeholder and help. */
+  help?: string;
+  /** What applies when nothing sets it, for the placeholder. */
   fallback?: number;
+  action?: ReactNode;
+  /** Hears the field emptied (the key removed), so a run-settings row stays open while it is retyped. */
+  onClear?: () => void;
 }) {
-  const { scope, own, inherited, inherits, overridden, set } = useScalar(field);
+  const { scope, own, set } = useScalar(field);
   const note = useFieldNote(field);
-  const input = useRef<HTMLInputElement>(null);
   const r = readNumber(own);
   if (!r.ok) return <WrongType field={field} label={label} />;
-  const shown = typeof inherited === "number" ? inherited : fallback;
-  const help =
-    inherits && shown !== undefined
-      ? `From template: ${shown}${unit ? ` ${unit}` : ""}`
-      : undefined;
-  const { fieldErrors } = scope;
-
-  const inheritAgain = () => {
-    fieldErrors.change(field);
-    flushSync(() => set(undefined));
-    input.current?.focus();
-  };
+  const { fieldErrors, readOnly } = scope.meta;
 
   return (
     <FieldShell
@@ -51,21 +42,16 @@ export function NumberField({
       help={help}
       error={note.error}
       warning={note.warning}
-      action={
-        overridden && !scope.readOnly ? (
-          <OverrideAction what={label.toLowerCase()} onUse={inheritAgain} />
-        ) : undefined
-      }
+      action={action}
     >
       {({ id, describedBy, invalid }) => (
         <Input
-          ref={input}
           id={id}
           inputMode="numeric"
           autoComplete="off"
           value={r.value === undefined ? "" : String(r.value)}
-          placeholder={shown === undefined ? undefined : String(shown)}
-          readOnly={scope.readOnly}
+          placeholder={fallback === undefined ? undefined : String(fallback)}
+          readOnly={readOnly}
           aria-describedby={describedBy}
           aria-invalid={invalid || undefined}
           className="max-w-40"
@@ -73,6 +59,7 @@ export function NumberField({
             const t = e.target.value.trim();
             if (t !== "" && !DIGITS.test(t)) return;
             fieldErrors.change(field);
+            if (t === "") onClear?.();
             set(t === "" ? undefined : Number(t));
           }}
           onBlur={(e) => fieldErrors.blur(field, e)}

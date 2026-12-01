@@ -12,7 +12,6 @@ export const chatRowSchema = z.object({
     ref: z.string(),
     handle: z.string(),
     displayName: z.string(),
-    template: z.string(),
     avatarVersion: z.string().nullable(),
     color: avatarColorSchema.nullable(),
     kind: z.enum(["persistent", "ephemeral"]),

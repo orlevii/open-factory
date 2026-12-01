@@ -20,6 +20,7 @@ import Docker from "dockerode";
 import { eq, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { EventStore } from "../../agents/event-store.ts";
 import { makeTestApp, runtimeOf } from "../../test/helpers.ts";
 import { asRunning } from "../../test/running.ts";
@@ -192,6 +193,10 @@ async function setup(o: {
     valueEnc: t.app.vault.seal("tok-docker", `credentials:${credId}`),
   });
   if (o.grant) await t.app.projects.create({ name: "app", hostPath: gitRepo() });
+  // Creating checks that every secret the template lists is set; the real values name the workdir, known only once the
+  // agent exists, so placeholders hold the names until then.
+  await t.app.secrets.put("FAKE_CLAUDE_SCENARIO", "placeholder");
+  await t.app.secrets.put("FAKE_CLAUDE_DIR", "placeholder");
   await t.app.agents.create(
     {
       template: "dock",
@@ -244,7 +249,7 @@ async function setupSpawned(scenario: string | FakeScenario, suffix = "a1") {
   const fake = installFakeClaude({ workdir: repo, scenario });
   expect(fake.bin).toBe(env.FACTORY_DOCKER_CLAUDE_BIN);
   const secrets = "secrets:\n  - FAKE_CLAUDE_SCENARIO\n  - FAKE_CLAUDE_DIR\n";
-  writeTemplate(home, "lead", `runtime: docker\ncan_spawn:\n  - kid\n${secrets}`);
+  writeTemplate(home, "lead", `runtime: docker\n${secrets}`);
   writeTemplate(home, "kid", `runtime: docker\nprojects:\n  - app\n${secrets}`);
   const credId = crypto.randomUUID();
   await t.db.insert(schema.credentials).values({
@@ -265,6 +270,7 @@ async function setupSpawned(scenario: string | FakeScenario, suffix = "a1") {
       reportsTo: "or",
       credential: "work",
       projects: ["app"],
+      maySpawn: ["kid"],
     },
     { kind: "human", ref: "k7x2m9qd", handle: "or" },
   );
@@ -535,9 +541,16 @@ docker("Docker runtime (open-factory-base:dev, fake claude)", { timeout: 120_000
     // A new grant changes the mounts, so the spec hash: the next start re-creates the container.
     const repo = gitRepo();
     await w.app.projects.create({ name: "app", hostPath: repo });
-    await w.app.agents.update(
+    const { files } = await w.app.configs.getConfig(w.ref);
+    const yaml = parseYaml(files["agent.yaml"].content ?? "") as Record<string, unknown>;
+    await w.app.configs.save(
       w.ref,
-      { projects: ["app"] },
+      {
+        "agent.yaml": {
+          content: stringifyYaml({ ...yaml, projects: ["app"] }),
+          baseHash: files["agent.yaml"].hash,
+        },
+      },
       { kind: "human", ref: "k7x2m9qd", handle: "or" },
     );
     await idle(w, "with a project");
@@ -576,7 +589,7 @@ docker("Docker runtime (open-factory-base:dev, fake claude)", { timeout: 120_000
     expect((await inspect(w)).State.StartedAt).not.toBe(before);
     expect((await procs(w)).some((p) => p.cmd.startsWith("sleep 300"))).toBe(false);
 
-    // One resume, led by the crash notice.
+    // One resume, led by the cut turn's nudge (Task 15b).
     await until(() =>
       expect(
         w.fake.log().filter((e) => e.kind === "stdin" && JSON.parse(e.line).type === "user").length,
@@ -589,7 +602,7 @@ docker("Docker runtime (open-factory-base:dev, fake claude)", { timeout: 120_000
     const afterResume = log.slice(log.indexOf(resumed as FakeLogEntry));
     const first = afterResume.find((e) => e.kind === "stdin" && JSON.parse(e.line).type === "user");
     expect(first?.kind === "stdin" && JSON.parse(first.line).message.content).toMatch(
-      /^<factory-message from="@factory" from_kind="factory" kind="system"[^>]*>\nYour previous process stopped unexpectedly \(exit code 137\) during a turn\./,
+      /^<factory-message from="@factory" from_kind="factory" kind="system"[^>]*>\nYou were restarted mid-turn; your last turn was cut off\./,
     );
     expect(await claudes(w)).toHaveLength(1);
   });

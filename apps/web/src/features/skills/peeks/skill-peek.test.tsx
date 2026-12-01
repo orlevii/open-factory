@@ -112,7 +112,7 @@ test("Runs code lists the frontmatter hooks, before Used by and Files", async ()
   await open(
     detail("source:s1", "review", {
       hooks: [{ event: "PreToolUse", matcher: "Bash", command: "./guard.sh --strict" }],
-      usedByTemplates: [{ name: "dev", agents: 190 }],
+      usedByTemplates: [{ name: "dev" }],
     }),
   );
   const runs = await screen.findByRole("heading", { level: 3, name: "Runs code" });
@@ -143,7 +143,7 @@ test("a hook matcher with a bidi override shows the token, as code", async () =>
 test("Used by is grouped by template and collapses past 8 behind Show all", async () => {
   const { user } = await open(
     detail("source:s1", "review", {
-      usedByTemplates: Array.from({ length: 10 }, (_, i) => ({ name: `t${i + 1}`, agents: i + 1 })),
+      usedByTemplates: Array.from({ length: 10 }, (_, i) => ({ name: `t${i + 1}` })),
     }),
   );
   const section = (await screen.findByRole("heading", { level: 3, name: "Used by" })).closest(

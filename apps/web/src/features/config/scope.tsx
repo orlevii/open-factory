@@ -1,57 +1,52 @@
-import type { ConfigDoc, TemplateIssue } from "@open-factory/shared";
-import { imageRefSchema, modelSchema } from "@open-factory/shared";
+import type { TemplateIssue } from "@open-factory/shared";
+import { canonicalJson, imageRefSchema, modelSchema } from "@open-factory/shared";
 import { createContext, type ReactNode, use, useCallback, useMemo, useRef } from "react";
 import { type FieldErrors, useFieldErrors } from "@/components/forms/use-field-errors";
 import type { RowNote } from "./config-list";
 import { CONFIG_FIELDS, type ConfigField, FIELD_PATHS, fieldForPath } from "./fields";
 import { CONFIG_FIELD_MSG } from "./messages";
-import { readAt, readNumber, readString, setAt } from "./tolerant";
+import { isRec, readAt, readNumber, readString, setAt } from "./tolerant";
+import type { ConfigDraft } from "./use-config-draft";
+import { readYamlRecord } from "./yaml-record";
 
-export type ConfigMode = "template" | "agent";
-/** Where "Show in Raw JSON" goes: an overlay path (agent page), or a file and line (template editor). */
-export type RawTarget = { path?: string; file?: TemplateIssue["file"]; line?: number };
-export type ConfigUpdate = (update: (prev: unknown) => unknown) => void;
+/** Where "Show in Raw" goes: a file, and a path or line in it. */
+export type RawTarget = { file?: TemplateIssue["file"]; path?: string; line?: number };
 
-export type ConfigFormProps = {
-  mode: ConfigMode;
-  /** The draft: an overlay (agent) or a ConfigDoc (template). Raw JSON may have made it any JSON; it is read tolerantly. */
-  value: unknown;
-  /** Agent mode: the template's doc, for the "From template" rows and inherited values. Null while the template is broken. */
-  base?: ConfigDoc | null;
-  /** Agent mode: the template's name, for "From template dev · 40". */
-  templateName?: string;
-  /** A functional update of the whole draft (`useConfigDraft().setDraft`). */
-  onChange: ConfigUpdate;
+export type ConfigFormProps = ConfigDraft & {
   readOnly?: boolean;
-  /** Why the fields cannot be used yet ("Choose a template first"): they are read-only and their help says so. */
+  /** Why the fields cannot be used yet: they are read-only and their help says so. */
   disabledReason?: string;
   /** Replaces the form's section layout (a grid with 2rem between sections), for a scope around a few fields. */
   className?: string;
-  /** Server issues. A path a field owns lands on that field (or row); the rest go to the top block. */
-  issues: readonly TemplateIssue[];
-  /** Paths a rebase found changed on both sides: their fields read "Also changed elsewhere." */
-  conflicts?: readonly string[];
   onShowRaw?: (at: RawTarget) => void;
-  /** The template's own `skills/` folders (from the template config API), listed read-only as "Template skill". */
-  localSkills?: readonly string[];
 };
 
 /** A field's own issue, and the notes on its items (the path under the field: a list index, or an entry name and below), with their severity. */
 type FieldIssues = { error?: string; warning?: string; items: Map<string, RowNote> };
 
+/**
+ * The config files as one tolerant doc for the fields: agent.yaml's mapping, settings.json and mcp.json parsed. A file
+ * that doesn't parse reads as undefined (its fields read nothing; Raw is where it gets fixed).
+ */
+export type ConfigDocView = { yaml: unknown; settings: unknown; mcp: unknown };
+type DocPart = keyof ConfigDocView;
+
 export type ConfigScope = {
-  mode: ConfigMode;
-  readOnly: boolean;
-  disabledReason?: string | undefined;
-  value: unknown;
-  base: ConfigDoc | null;
-  inheritedLabel: string;
-  /** Set the value at a path from its previous value, keeping every other key. Stable while `onChange` is. */
-  update: (path: readonly string[], next: (prev: unknown) => unknown) => void;
-  byField: ReadonlyMap<ConfigField, FieldIssues>;
-  conflicts: ReadonlySet<ConfigField>;
-  fieldErrors: FieldErrors<ConfigField>;
-  onShowRaw?: (at: RawTarget) => void;
+  state: ConfigDraft["state"] & {
+    doc: ConfigDocView;
+    /** Issues grouped by the field their file and path belong to. */
+    byField: ReadonlyMap<ConfigField, FieldIssues>;
+  };
+  actions: ConfigDraft["actions"] & {
+    /** Sets the value at a doc path (`yaml.model`, `settings.permissions.allow`, `mcp.mcpServers.gh`) in its file. */
+    update: (path: readonly string[], next: (prev: unknown) => unknown) => void;
+  };
+  meta: ConfigDraft["meta"] & {
+    readOnly: boolean;
+    disabledReason?: string | undefined;
+    fieldErrors: FieldErrors<ConfigField>;
+    onShowRaw?: ((at: RawTarget) => void) | undefined;
+  };
 };
 
 const Scope = createContext<ConfigScope | null>(null);
@@ -62,10 +57,48 @@ export function useConfigScope(): ConfigScope {
   return s;
 }
 
-/** A template doc keeps its three parts and `mcp.mcpServers` even when emptied. */
-const keepDocParts = (p: readonly string[]) =>
-  p.length === 1 || (p.length === 2 && p[0] === "mcp" && p[1] === "mcpServers");
+const JSON_FILE = { settings: "settings.json", mcp: "mcp.json" } as const;
+/** The doc part an issue's file is read into. */
+const PART_OF: Partial<Record<TemplateIssue["file"], DocPart>> = {
+  "agent.yaml": "yaml",
+  "template.yaml": "yaml",
+  "settings.json": "settings",
+  "mcp.json": "mcp",
+};
+
+/** The field an issue lands on (by its file and path) and the item under it; null when no field owns it. */
+export function issueOwner(i: TemplateIssue): ReturnType<typeof fieldForPath> {
+  const part = PART_OF[i.file];
+  return part && i.path ? fieldForPath(`${part}.${i.path}`) : null;
+}
+
+/** A JSON file's value, `{}` for an empty file, undefined when it doesn't parse. */
+function readJson(text: string): unknown {
+  if (text.trim() === "") return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+const serialize = (v: unknown) => `${JSON.stringify(v, null, 2)}\n`;
+/** mcp.json keeps `mcpServers` even when emptied. */
+const keepMcpServers = (p: readonly string[]) => p.length === 1 && p[0] === "mcpServers";
 const keepNothing = () => false;
+
+/** Sets a path in a JSON file's text; text that doesn't parse as an object is left as is, and so is an unchanged value. */
+function writeJsonAt(
+  text: string,
+  path: readonly string[],
+  next: (prev: unknown) => unknown,
+  keep: (p: readonly string[]) => boolean,
+): string {
+  const v = readJson(text);
+  if (!isRec(v)) return text;
+  const at = readAt(v, path);
+  const out = setAt(v, path, next(at.ok ? at.value : undefined), keep);
+  return canonicalJson(out) === canonicalJson(v) ? text : serialize(out);
+}
 
 const NUMBER_RANGE = {
   warmWindow: { min: 1, max: 1440, message: CONFIG_FIELD_MSG.warmWindowRange },
@@ -94,49 +127,64 @@ function imageCheck(value: unknown): string | undefined {
 }
 
 /**
- * The form's shared state for its fields: the tolerant value, the inherited base, issues grouped by field once per
- * change (L2), and the field errors (L4). Sections (this task's Model; C3's others) read it with `useConfigScope`.
+ * The form's one provider (spec §13.3): it takes the draft's `{ state, actions, meta }` and is the only place that knows
+ * the draft is files. Sections read the files as one doc, write doc paths with `update` (or `setYaml` / `setFile`), and
+ * get issues grouped by field once per change (L2) and the field errors (L4).
  */
 export function ConfigFormScope({
-  mode,
-  value,
-  base = null,
-  templateName,
-  onChange,
+  state,
+  actions,
+  meta,
   readOnly = false,
   disabledReason,
   className = "grid min-w-0 gap-8",
-  issues,
-  conflicts,
   onShowRaw,
   children,
 }: ConfigFormProps & { children: ReactNode }) {
   const root = useRef<HTMLDivElement>(null);
+  const { files, issues } = state;
+  const yamlText = files["agent.yaml"];
+  const settingsText = files["settings.json"];
+  const mcpText = files["mcp.json"];
+  // Parsed per file, so a keystroke in one file never re-parses the others.
+  const yaml = useMemo(() => readYamlRecord(yamlText) ?? undefined, [yamlText]);
+  const settings = useMemo(() => readJson(settingsText), [settingsText]);
+  const mcp = useMemo(() => readJson(mcpText), [mcpText]);
+  const doc = useMemo(() => ({ yaml, settings, mcp }), [yaml, settings, mcp]);
+
   const fieldErrors = useFieldErrors<ConfigField>({
     form: root,
     checks: {
-      model: () => modelCheck(value),
-      warmWindow: () => numberCheck(value, "warmWindow"),
-      image: () => imageCheck(value),
+      model: () => modelCheck(doc),
+      warmWindow: () => numberCheck(doc, "warmWindow"),
+      image: () => imageCheck(doc),
     },
     fields: CONFIG_FIELDS,
   });
 
-  const keep = mode === "template" ? keepDocParts : keepNothing;
+  const { setYaml, setFile } = actions;
   const update = useCallback(
-    (path: readonly string[], next: (prev: unknown) => unknown) =>
-      onChange((prev) => {
-        const at = readAt(prev, path);
-        return setAt(prev, path, next(at.ok ? at.value : undefined), keep);
-      }),
-    [onChange, keep],
+    (path: readonly string[], next: (prev: unknown) => unknown) => {
+      const [part, ...rest] = path;
+      if (rest.length === 0) return;
+      if (part === "yaml")
+        setYaml((prev) => {
+          const at = readAt(prev, rest);
+          return setAt(prev, rest, next(at.ok ? at.value : undefined));
+        });
+      else if (part === "settings" || part === "mcp")
+        setFile(JSON_FILE[part], (text) =>
+          writeJsonAt(text, rest, next, part === "mcp" ? keepMcpServers : keepNothing),
+        );
+    },
+    [setYaml, setFile],
   );
 
-  // Issues change on a save or a validate, not a keystroke: group them once per change.
+  // Issues change on a save or a refetch, not a keystroke: group them once per change.
   const byField = useMemo(() => {
     const m = new Map<ConfigField, FieldIssues>();
     for (const i of issues) {
-      const hit = i.path ? fieldForPath(i.path) : null;
+      const hit = issueOwner(i);
       if (!hit) continue;
       const e = m.get(hit.field) ?? { items: new Map<string, RowNote>() };
       if (hit.item !== undefined) {
@@ -151,29 +199,16 @@ export function ConfigFormScope({
     return m;
   }, [issues]);
 
-  const conflictFields = useMemo(
-    () =>
-      new Set(
-        (conflicts ?? []).flatMap((p) => {
-          const hit = fieldForPath(p);
-          return hit ? [hit.field] : [];
-        }),
-      ),
-    [conflicts],
-  );
-
   const scope: ConfigScope = {
-    mode,
-    readOnly: readOnly || disabledReason !== undefined,
-    disabledReason,
-    value,
-    base: mode === "agent" ? base : null,
-    inheritedLabel: templateName ? `From template ${templateName}` : "From template",
-    update,
-    byField,
-    conflicts: conflictFields,
-    fieldErrors,
-    onShowRaw,
+    state: { ...state, doc, byField },
+    actions: { ...actions, update },
+    meta: {
+      ...meta,
+      readOnly: readOnly || disabledReason !== undefined,
+      disabledReason,
+      fieldErrors,
+      onShowRaw,
+    },
   };
   return (
     <Scope value={scope}>
@@ -184,12 +219,12 @@ export function ConfigFormScope({
   );
 }
 
-/** A field's note: a client check first, then a server issue, then a rebase conflict (a warning). */
+/** A field's note: a client check first, then a server issue. */
 export function useFieldNote(field: ConfigField): { error?: string; warning?: string } {
   const s = useConfigScope();
-  const issue = s.byField.get(field);
+  const issue = s.state.byField.get(field);
   return {
-    error: s.fieldErrors.errors[field] ?? issue?.error,
-    warning: issue?.warning ?? (s.conflicts.has(field) ? CONFIG_FIELD_MSG.alsoChanged : undefined),
+    error: s.meta.fieldErrors.errors[field] ?? issue?.error,
+    warning: issue?.warning,
   };
 }

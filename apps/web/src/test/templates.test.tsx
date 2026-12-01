@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { clearDraft } from "@/features/sheets/drafts";
 import { closeSheet, getSheetState } from "@/features/sheets/sheet-store";
 import { CodeTextarea } from "@/features/templates/code-textarea";
+import { factorySettings } from "@/test/agent-screens-fixtures";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { json, mockApi } from "@/test/mock-api";
 import { alice, renderApp } from "@/test/render-app";
@@ -29,16 +30,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const summary = (
-  p: Partial<{ name: string; errors: number; warnings: number; agentCount: number }>,
-) => ({
+const summary = (p: Partial<{ name: string; errors: number; warnings: number }>) => ({
   name: "lead",
   displayName: "Lead",
   description: "Leads",
   runtime: "local",
   errors: 0,
   warnings: 0,
-  agentCount: 0,
   ...p,
 });
 const file = (
@@ -55,7 +53,6 @@ const detail = (issues: unknown[] = []) => ({
     name: "lead",
     path: "/h/of/templates/lead",
     issues,
-    agents: [],
     avatar: { version: null, tooLarge: false },
     config: {
       name: "lead",
@@ -67,7 +64,7 @@ const detail = (issues: unknown[] = []) => ({
       skills: [],
       localSkills: true,
       secrets: [],
-      canSpawn: [],
+      env: {},
     },
     files: [
       file("template.yaml", "name: lead\ndisplay_name: Lead\n"),
@@ -80,7 +77,8 @@ const detail = (issues: unknown[] = []) => ({
 const yamlError = {
   severity: "error",
   file: "template.yaml",
-  message: "Unknown field modle.",
+  message: "Unknown field.",
+  path: "template.modle",
   line: 3,
   column: 1,
 };
@@ -135,22 +133,18 @@ test("list: empty state names the folder", async () => {
   expect(screen.getByText("/h/of/templates/")).toBeInTheDocument();
 });
 
-test("rows: validation state in words and agent counts", async () => {
+test("rows: validation state in words, and no agent counts (an agent no longer follows its template)", async () => {
   mockApi({
     "GET /api/templates": () =>
       json({
         dir: "/d",
-        templates: [
-          summary({ name: "lead", errors: 2 }),
-          summary({ name: "dev", warnings: 1, agentCount: 2 }),
-        ],
+        templates: [summary({ name: "lead", errors: 2 }), summary({ name: "dev", warnings: 1 })],
       }),
   });
   renderApp("/templates", alice);
   expect(await screen.findByText("2 errors")).toBeInTheDocument();
   expect(screen.getByText("1 warning")).toBeInTheDocument();
-  expect(screen.getByText("No agents")).toBeInTheDocument();
-  expect(screen.getByText("2 agents")).toBeInTheDocument();
+  expect(screen.queryByText(/agents?$/)).toBeNull();
   expect(screen.getByRole("link", { name: /lead/ })).toHaveAttribute("href", "/templates/lead");
 });
 
@@ -182,7 +176,7 @@ test("editor: blur validates and replaces both issue lists; save with errors all
   expect(api.calls.some((c) => c.url.endsWith("/validate"))).toBe(false); // never while typing
   // Tab inserts spaces inside the editor; Escape then Tab is the keyboard way out (blur).
   leaveEditor();
-  expect(await screen.findAllByText("Unknown field modle.")).toHaveLength(2); // panel + under the editor
+  expect(await screen.findAllByText("Unknown field.")).toHaveLength(2); // panel + under the editor
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
   expect(
     await screen.findByText("This file changed on disk since you opened it."),
@@ -516,16 +510,7 @@ test("editor: the warm_window_minutes hint shows the live factory default", asyn
   mockApi({
     "GET /api/templates/lead": () => json(detail()),
     "GET /api/settings/factory": () =>
-      json({
-        warmWindowMinutes: 45,
-        memberUpdateDebounceSeconds: 60,
-        loopGuardMessages: 10,
-        loopGuardWindowMinutes: 10,
-        allowLocalRuntime: false,
-        defaultImage: "ghcr.io/x/base:latest",
-        updatedAt: null,
-        updatedBy: null,
-      }),
+      json(factorySettings({ warmWindowMinutes: 45, memberUpdateDebounceSeconds: 60 })),
   });
   await openTemplate();
   const hint = await screen.findByText("Omit to use the factory default (45 min).");

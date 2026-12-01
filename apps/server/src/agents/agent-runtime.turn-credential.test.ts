@@ -28,33 +28,45 @@ test("a persistent agent's turn records its credential", async () => {
   expect(await turnCredentials(h.agentId)).toEqual([`cred-${h.agentId}`]);
 });
 
-test("a spawned agent's turn records the spawner's credential", async () => {
-  await insertAgent(h.t.sql, { id: "spawner", handle: "spawner" });
-  await h.makeRuntime({
-    seed: async (id) => {
-      await h.t
-        .sql`update agents set kind = 'ephemeral', reports_to = 'spawner', credential_id = 'cred-spawner' where id = ${id}`;
-    },
-  });
-  await h.rt.reload();
-  await oneTurn();
-  expect(await turnCredentials(h.agentId)).toEqual(["cred-spawner"]);
-});
-
-test("a spawned agent started on the spawner's credential while its own row still names another: the turn records the launch one", async () => {
-  // prepareStart reads the spawner's current credential; a start can race syncChildren updating the child row.
+test("a turn records the credential the start resolved, whatever the row's last one was", async () => {
+  // A spawned agent's start resolves its spawner's credential; any start resolves its effective one (agent.yaml or
+  // the factory default), which need not be the one it last started on.
   await insertAgent(h.t.sql, { id: "spawner2", handle: "spawner2" });
   await h.makeRuntime({ spec: (a) => ({ ...okSpec(a), credentialId: "cred-spawner2" }) });
   await oneTurn();
   expect(await turnCredentials(h.agentId)).toEqual(["cred-spawner2"]);
 });
 
-test("moving the agent to another credential mid-process: the next turn still records the launch credential", async () => {
+test("a start records the credential it resolved as the runtime's started credential: a rate limit pauses that one", async () => {
+  await insertAgent(h.t.sql, { id: "spawner3", handle: "spawner3" });
+  await h.makeRuntime({
+    seed: async (id) => {
+      await h.t.sql`update agents set started_credential_id = null where id = ${id}`;
+    },
+    spec: (a) => ({ ...okSpec(a), credentialId: "cred-spawner3" }),
+  });
+  await h.rt.reload();
+  expect(h.rt.agent.startedCredentialId).toBeNull();
+  await h.send("go");
+  expect(h.rt.agent.startedCredentialId).toBe("cred-spawner3");
+  h.driver.last.emit(ev.session(), ev.turn(), {
+    type: "rate_limited",
+    status: "rejected",
+    resetsAt: 0,
+    rateLimitType: "five_hour",
+  });
+  await h.rt.settled();
+  const [paused] = await h.t
+    .sql`select id from credentials where rate_limited_until is not null order by id`;
+  expect(paused?.id).toBe("cred-spawner3");
+});
+
+test("the row's started credential moving mid-process: the next turn still records the launch credential", async () => {
   await h.makeRuntime();
   await oneTurn();
   const launch = `cred-${h.agentId}`;
   await insertAgent(h.t.sql, { id: "other", handle: "other" });
-  await h.t.sql`update agents set credential_id = 'cred-other' where id = ${h.agentId}`;
+  await h.t.sql`update agents set started_credential_id = 'cred-other' where id = ${h.agentId}`;
   await h.rt.reload();
   await h.send("again");
   h.driver.last.emit(ev.turn(), ev.usage(), ev.end());

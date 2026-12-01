@@ -1,7 +1,11 @@
 import type postgres from "postgres";
 import { principalSql, testManagerUserIdSql } from "../../test/principals.ts";
 
-/** A minimal agent row (plus a credential row with a dummy blob) for tests that don't start real agents. */
+/**
+ * A minimal agent row (plus a credential row with a dummy blob) for tests that don't start real agents. The row's
+ * `started_credential_id` (run state) names that credential, as if the agent had started on it, unless
+ * `startedCredentialId` says otherwise (`null`: it never started).
+ */
 export async function insertAgent(
   sql: postgres.Sql,
   a: {
@@ -9,8 +13,8 @@ export async function insertAgent(
     handle: string;
     sessionId?: string | null;
     status?: string;
-    /** Pins the warm window in the overlay (I2: `agents.config` is the overlay); omitted by default. */
-    warmWindowMinutes?: number;
+    /** The credential its current or last process started on; `cred-<id>` by default, `null` for never started. */
+    startedCredentialId?: string | null;
     displayName?: string;
     /** The manager's principal id: the spawner of an ephemeral agent; the oldest user when omitted. */
     reportsTo?: string;
@@ -29,9 +33,9 @@ export async function insertAgent(
   await sql.unsafe(principalSql(a.id, "agent", a.handle));
   const kind = a.kind ?? (a.terminatedAt ? "ephemeral" : "persistent");
   const reportsTo = a.reportsTo ?? (await testManagerUserIdSql(sql));
-  await sql`insert into agents (id, display_name, session_id, status, template, config, runtime, credential_id, reports_to, archived_at, error_kind, kind, terminated_at, terminated_by)
-            values (${a.id}, ${a.displayName ?? "Dev agent"}, ${a.sessionId ?? null}, ${a.status ?? "hibernated"},
-                    'test', ${JSON.stringify(a.warmWindowMinutes !== undefined ? { template: { warm_window_minutes: a.warmWindowMinutes } } : {})}::jsonb, 'local', ${credId},
+  const started = a.startedCredentialId === undefined ? credId : a.startedCredentialId;
+  await sql`insert into agents (id, display_name, session_id, status, started_credential_id, reports_to, archived_at, error_kind, kind, terminated_at, terminated_by)
+            values (${a.id}, ${a.displayName ?? "Dev agent"}, ${a.sessionId ?? null}, ${a.status ?? "hibernated"}, ${started},
                     ${reportsTo}, ${a.archivedAt ? new Date(a.archivedAt).toISOString() : a.archived ? new Date().toISOString() : null}, ${a.errorKind ?? null}, ${kind}, ${a.terminatedAt ? new Date(a.terminatedAt).toISOString() : null}, null)`;
 }
 

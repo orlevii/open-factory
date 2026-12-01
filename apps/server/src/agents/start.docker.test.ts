@@ -5,7 +5,7 @@ import path from "node:path";
 import { schema } from "@open-factory/db";
 import { createClaudeDriver, localTransport } from "@open-factory/harness";
 import { createFakeClaude, type FakeScenario } from "@open-factory/harness/testing";
-import { type AnyEvent, templateYamlSchema } from "@open-factory/shared";
+import type { AnyEvent } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { loadConfig } from "../config.ts";
@@ -24,7 +24,6 @@ import {
   dockerTransport,
 } from "../runtime/docker/exec-transport.ts";
 import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
-import { TemplateIndex } from "../templates/template-index.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { hostOnlyLibrary } from "../test/library.ts";
 import {
@@ -35,13 +34,13 @@ import {
   testRef,
 } from "../test/principals.ts";
 import { KeyedMutex } from "../workspace/lock.ts";
+import { agentConfigDir, claudeConfigDir } from "../workspace/paths.ts";
 import { Workspace } from "../workspace/workspace.ts";
 import type { AgentRuntime } from "./agent-runtime.ts";
 import { ConfigResolver } from "./config-resolver.ts";
+import { AgentConfigStore } from "./config-store.ts";
 import { EventBus } from "./event-bus.ts";
 import { EventStore } from "./event-store.ts";
-import { liveCredentialId } from "./live-credential.ts";
-import { PolicyInputs } from "./policy-inputs.ts";
 import { AgentRuntimes } from "./runtimes.ts";
 import { createPrepareStart, type PrepareStart } from "./start.ts";
 import { noForward, noopTokens, sendAs, silentLog } from "./testing/runtime-harness.ts";
@@ -89,6 +88,7 @@ interface World {
   fakeLog: () => { kind: string; code?: number }[];
   ref: string;
   workdir: string;
+  home: string;
 }
 let world: World | undefined;
 const extra: ChildProcess[] = [];
@@ -112,33 +112,12 @@ async function setup(
 ): Promise<World> {
   seq += 1;
   await t.sql`delete from agents`;
-  await t.sql`delete from templates`;
   await t.sql`delete from credentials`;
   const home = realpathSync(mkdtempSync(path.join(tmpdir(), "of-dstart-")));
   const hs = realpathSync(mkdtempSync(path.join(tmpdir(), "hs-")));
   const cliBundle = path.join(realpathSync(mkdtempSync(path.join(tmpdir(), "cli-"))), "of.js");
   writeFileSync(cliBundle, "//");
   const handle = `dock-${seq}`;
-  const config = templateYamlSchema.parse({
-    name: "dock",
-    display_name: "Dock",
-    runtime: "docker",
-    ...(image ? { image } : {}),
-    skills: [],
-  });
-  const tdir = path.join(home, "templates/dock");
-  mkdirSync(tdir, { recursive: true });
-  writeFileSync(path.join(tdir, "AGENTS.md"), "# Dock\n");
-  writeFileSync(
-    path.join(tdir, "template.yaml"),
-    JSON.stringify({
-      name: "dock",
-      display_name: "Dock",
-      runtime: "docker",
-      ...(image ? { image } : {}),
-      skills: [],
-    }),
-  );
   await t.db.insert(schema.credentials).values({
     id: "c1",
     name: "work",
@@ -151,10 +130,6 @@ async function setup(
     .values({
       id: `0123abcd-${seq}`,
       displayName: "Dock",
-      template: "dock",
-      config: {},
-      runtime: "docker",
-      credentialId: "c1",
       reportsTo: await testManagerUserId(t.db),
     })
     .returning();
@@ -168,20 +143,13 @@ async function setup(
     cliBundle,
     lock,
   });
-  const input = {
-    handle: handle,
-    displayName: "Dock",
-    description: "",
-    template: "dock",
-    config,
-    manager: { kind: "human" as const, ref: "k7x2m9qd", handle: "or", name: "Or" },
-    grants: [],
-  };
-  await workspace.materialize(
-    ref,
-    { dir: tdir, config, tplSettings: {}, tplMcp: { mcpServers: {} } },
-    input,
-  );
+  // What a create leaves behind: the agent's config files and an empty workspace.
+  const configs = new AgentConfigStore({ factoryHome: home, lock });
+  await configs.create(ref, {
+    "agent.yaml": `runtime: docker\ncredential: work\n${image ? `image: ${image}\n` : ""}`,
+    "AGENTS.md": "# Dock\n",
+  });
+  mkdirSync(claudeConfigDir(workspace.workdir(ref)), { recursive: true });
   const factoryConfig = loadConfig({
     DATABASE_URL: t.url,
     FACTORY_SECRET_KEY: KEY,
@@ -210,26 +178,24 @@ async function setup(
     docker.mark("prepare");
     return realPrepare(i);
   });
+  const resolver = new ConfigResolver({
+    configs,
+    library,
+    runDefaults: () => ({ image: IMAGE, warmWindowMinutes: 70 }),
+  });
   const prepareStart = createPrepareStart({
     db: t.db,
     config: factoryConfig,
     vault,
     workspace,
-    resolver: new ConfigResolver({
-      templates: new TemplateIndex({
-        db: t.db,
-        config: factoryConfig,
-        library,
-        policy: new PolicyInputs({ db: t.db }),
-      }),
-      library,
-    }),
+    resolver,
     lock,
     containers,
     neighborhood: new Neighborhood(t.db),
     memberUpdateDebounceMs: () => 30_000,
   });
   const runtimes = new AgentRuntimes({
+    configs,
     tokens: noopTokens,
     forward: noForward,
     store,
@@ -242,16 +208,7 @@ async function setup(
     docker: {
       containers,
       claudeBin: factoryConfig.dockerClaudeBin,
-      defaultImage: IMAGE,
-      resolver: new ConfigResolver({
-        templates: new TemplateIndex({
-          db: t.db,
-          config: factoryConfig,
-          library,
-          policy: new PolicyInputs({ db: t.db }),
-        }),
-        library,
-      }),
+      resolver,
     },
   });
   const rt = await runtimes.byRef(await refOfHandle(t.db, handle));
@@ -269,10 +226,22 @@ async function setup(
     fakeLog: () => fake.log(),
     ref,
     workdir: workspace.workdir(ref),
+    home,
   };
   return world;
 }
 
+/**
+ * Rewrites the agent's runtime in agent.yaml by hand (no API changes it after creation, a file edit can), and refreshes
+ * the next image as `ConfigChanges` does on every change.
+ */
+const handEditRuntime = (w: World, runtime: "docker" | "local") => {
+  writeFileSync(
+    path.join(agentConfigDir(w.home, w.ref), "agent.yaml"),
+    `runtime: ${runtime}\ncredential: work\n`,
+  );
+  w.runtimes.setNextImage(w.agent.id, w.runtimes.imageRef({ runtime, image: IMAGE }));
+};
 const send = (w: World, body = "hi") =>
   sendAs(store, w.rt, { fromUserId: "u1", fromHandle: "or", body, urgent: false });
 const events = async (w: World): Promise<AnyEvent[]> =>
@@ -333,16 +302,13 @@ test("a Docker wake stops a running container, prepares, ensures, then execs", a
   expect(mounts).toHaveLength(2); // workdir, CLI bundle
 });
 
-test("an agent switched from Docker to local: its next start removes the old container and runs Claude on the host", async () => {
+test("an agent.yaml hand-edited from Docker to local: its next start removes the old container and runs Claude on the host", async () => {
   const w = await setup("reply", undefined, { FACTORY_ALLOW_LOCAL_RUNTIME: "true" });
   await idleAgent(w);
   expect(container(w)).toBeDefined();
   const execsBefore = execs(w).length;
 
-  await t.db
-    .update(schema.agents)
-    .set({ runtime: "local" })
-    .where(eq(schema.agents.id, w.agent.id));
+  handEditRuntime(w, "local");
   await w.runtimes.refresh(w.agent.id);
   await w.runtimes.requestRestart(w.agent.id);
   await send(w, "again");
@@ -357,10 +323,7 @@ test("an agent switched from Docker to local: its next start removes the old con
 
 test("a local start with Docker unreachable still starts: nothing can run in a daemon that is down", async () => {
   const w = await setup("reply", undefined, { FACTORY_ALLOW_LOCAL_RUNTIME: "true" });
-  await t.db
-    .update(schema.agents)
-    .set({ runtime: "local" })
-    .where(eq(schema.agents.id, w.agent.id));
+  handEditRuntime(w, "local");
   w.docker.down = Object.assign(new Error("connect ENOENT /var/run/docker.sock"), {
     code: "ENOENT",
     syscall: "connect",
@@ -538,7 +501,8 @@ test("the closing latch between ensure and launch: the container is stopped and 
 test("a credential pause between ensure and launch: the container is stopped and the wake re-queued", async () => {
   const w = await setup();
   afterEnsure(w, () =>
-    w.runtimes.supervisor.pause(liveCredentialId(w.agent), new Date(Date.now() + 3_600_000), true),
+    // The credential the start runs on (agent.yaml's `credential: work`).
+    w.runtimes.supervisor.pause("c1", new Date(Date.now() + 3_600_000), true),
   );
   await send(w);
   await until(() => expect(opsAfterStart(w)).toContain("stop"));
@@ -775,7 +739,7 @@ test("a good pid file: terminate SIGTERMs Claude in the container, no escalation
   await until(() => expect(container(w)).toMatchObject({ running: false })); // the exit stops the container
 });
 
-test("a template's image is used as written, and a missing one is pulled", async () => {
+test("agent.yaml's image is used as written, and a missing one is pulled", async () => {
   const w = await setup("reply", "playwright");
   await send(w);
   await until(() => expect(w.rt.live().status).toBe("idle"));
@@ -783,7 +747,7 @@ test("a template's image is used as written, and a missing one is pulled", async
   expect(w.rt.live().image).toEqual({ running: "playwright", next: "playwright" });
 });
 
-test("image.next follows a template image change before the restart; image.running keeps the old one", async () => {
+test("image.next follows an image change before the restart; image.running keeps the old one", async () => {
   const w = await setup();
   expect(w.rt.live().image).toEqual({ running: null, next: IMAGE });
   await idleAgent(w);

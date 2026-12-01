@@ -1,0 +1,155 @@
+import { mkdtempSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { schema } from "@open-factory/db";
+import { eq } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
+import { loadConfig } from "../config.ts";
+import { Vault } from "../crypto/vault.ts";
+import { Neighborhood } from "../messaging/neighborhood.ts";
+import { type AgentRecord, agentRecords } from "../principals/principal-store.ts";
+import { createTestDb } from "../test/helpers.ts";
+import { seedTestPrincipal, testManagerUserId, testRef } from "../test/principals.ts";
+import { KeyedMutex } from "../workspace/lock.ts";
+import type { Workspace } from "../workspace/workspace.ts";
+import { ConfigResolver } from "./config-resolver.ts";
+import { AgentConfigStore } from "./config-store.ts";
+import { AgentStartError } from "./errors.ts";
+import type { RunDefaults } from "./run-settings.ts";
+import { createPrepareStart, type StartPreparer } from "./start.ts";
+
+const KEY = "k".repeat(40);
+const vault = new Vault(KEY);
+let t: Awaited<ReturnType<typeof createTestDb>>;
+let configs: AgentConfigStore;
+let prepareStart: StartPreparer;
+let defaults: RunDefaults;
+let seq = 0;
+
+beforeAll(async () => {
+  t = await createTestDb();
+});
+afterAll(() => t.close());
+
+/** Prepare without a real workspace: this file is about the credential a start resolves and records. */
+const stubWorkspace = {
+  prepare: async () => ({ workdir: "/w", configDir: "/w/.claude-config", mounts: [] }),
+} as unknown as Workspace;
+
+beforeEach(async () => {
+  await t.sql`delete from agents`;
+  await t.sql`delete from credentials`;
+  for (const [id, name] of [
+    ["c-work", "work"],
+    ["c-other", "other"],
+  ] as const)
+    await t.db.insert(schema.credentials).values({
+      id,
+      name,
+      kind: "oauth_token",
+      valueEnc: vault.seal(`tok-${id}`, `credentials:${id}`),
+    });
+  const home = realpathSync(mkdtempSync(path.join(tmpdir(), "of-start-cred-")));
+  const lock = new KeyedMutex();
+  configs = new AgentConfigStore({ factoryHome: home, lock });
+  defaults = { image: "img", warmWindowMinutes: 70, credential: "work" };
+  const config = loadConfig({
+    DATABASE_URL: t.url,
+    FACTORY_SECRET_KEY: KEY,
+    FACTORY_HOME: home,
+    FACTORY_ALLOW_LOCAL_RUNTIME: "true",
+    LOG_LEVEL: "silent",
+  });
+  const prepare = createPrepareStart({
+    db: t.db,
+    config,
+    vault,
+    workspace: stubWorkspace,
+    resolver: new ConfigResolver({
+      configs,
+      library: { resolveSkill: async () => ({ ok: false }) } as never,
+      runDefaults: () => defaults,
+    }),
+    lock,
+    neighborhood: new Neighborhood(t.db),
+    memberUpdateDebounceMs: () => 30_000,
+    serverEnv: { PATH: "/usr/bin", HOME: "/home/u" },
+  });
+  prepareStart = (a, extra) => prepare(a, { ...extra, loaded: () => undefined });
+});
+
+async function seedAgent(
+  yaml: string,
+  o: { kind?: "persistent" | "ephemeral"; reportsTo?: string } = {},
+): Promise<AgentRecord> {
+  seq += 1;
+  const id = `sc-${seq}`;
+  await seedTestPrincipal(t.db, "agent", `agent-${seq}`, id);
+  await t.db.insert(schema.agents).values({
+    id,
+    displayName: "Agent",
+    kind: o.kind ?? "persistent",
+    reportsTo: o.reportsTo ?? (await testManagerUserId(t.db)),
+  });
+  await configs.create(testRef(id), { "agent.yaml": yaml, "AGENTS.md": "" });
+  return reload(id);
+}
+
+async function reload(id: string): Promise<AgentRecord> {
+  const [row] = await agentRecords(t.db).where(eq(schema.agents.id, id));
+  if (!row) throw new Error("no agent");
+  return row;
+}
+
+test("an agent that never started has no started credential", async () => {
+  const a = await seedAgent("runtime: local\n");
+  expect(a.startedCredentialId).toBeNull();
+});
+
+test("a start on the factory-default credential records it; after the default changes, the next start moves it", async () => {
+  const a = await seedAgent("runtime: local\n");
+  const first = await prepareStart(a, { agentToken: "tok" });
+  expect(first.credentialId).toBe("c-work");
+  expect(first.env.CLAUDE_CODE_OAUTH_TOKEN).toBe("tok-c-work");
+  expect((await reload(a.id)).startedCredentialId).toBe("c-work");
+
+  defaults = { ...defaults, credential: "other" };
+  const second = await prepareStart(await reload(a.id), { agentToken: "tok" });
+  expect(second.credentialId).toBe("c-other");
+  expect((await reload(a.id)).startedCredentialId).toBe("c-other");
+});
+
+test("an agent's own credential wins over the default", async () => {
+  const a = await seedAgent("runtime: local\ncredential: other\n");
+  await prepareStart(a, { agentToken: "tok" });
+  expect((await reload(a.id)).startedCredentialId).toBe("c-other");
+});
+
+test("a spawned agent starts on its spawner's credential and records it", async () => {
+  const spawner = await seedAgent("runtime: local\ncredential: other\n");
+  const child = await seedAgent("runtime: local\n", { kind: "ephemeral", reportsTo: spawner.id });
+  const spec = await prepareStart(child, { agentToken: "tok" });
+  expect(spec.credentialId).toBe("c-other");
+  expect((await reload(child.id)).startedCredentialId).toBe("c-other");
+});
+
+test("a start whose runtime is unknown (absent or not one) fails closed with the invalid-config copy", async () => {
+  for (const yaml of ["credential: work\n", "runtime: podman\n"]) {
+    const a = await seedAgent(yaml);
+    const err = await prepareStart(a, { agentToken: "tok" }).catch((e) => e);
+    expect(err).toBeInstanceOf(AgentStartError);
+    expect(err).toMatchObject({
+      message: `The configuration of @${a.handle} is invalid. Fix it in Configure.`,
+      fix: "config",
+    });
+    expect((await reload(a.id)).startedCredentialId).toBeNull();
+  }
+});
+
+test("a start whose credential is gone fails and records nothing", async () => {
+  const a = await seedAgent("runtime: local\ncredential: gone\n");
+  await expect(prepareStart(a, { agentToken: "tok" })).rejects.toThrow(
+    "Credential gone no longer exists.",
+  );
+  expect((await reload(a.id)).startedCredentialId).toBeNull();
+});

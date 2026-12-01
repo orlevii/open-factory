@@ -28,6 +28,7 @@ test("env is the allowlist plus config dir, credential, secrets and git identity
       ref: "p3dh8vcn",
       credential: { kind: "oauth_token", value: "agent-token" },
       secrets: { GH_TOKEN: "gh" },
+      env: {},
       agentToken: "t",
     },
     "local",
@@ -73,6 +74,7 @@ test.each([
         credential: { kind: "oauth_token", value: "factory-token" },
         agentToken: "t",
         secrets: { [name]: "evil" },
+        env: {},
       },
       runtime,
     );
@@ -84,7 +86,7 @@ test.each([
 });
 
 test("a secret with a name the factory doesn't own is passed through", () => {
-  const env = buildAgentEnv(serverEnv, { ...extra, secrets: { GH_TOKEN: "gh" } }, "local");
+  const env = buildAgentEnv(serverEnv, { ...extra, env: {}, secrets: { GH_TOKEN: "gh" } }, "local");
   expect(env.GH_TOKEN).toBe("gh");
 });
 
@@ -97,6 +99,7 @@ test("api_key credentials set ANTHROPIC_API_KEY and never the OAuth var", () => 
       ref: "p3dh8vcn",
       credential: { kind: "api_key", value: "k" },
       secrets: {},
+      env: {},
       agentToken: "t",
     },
     "local",
@@ -117,6 +120,7 @@ test("the server's own ANTHROPIC_*/CLAUDE_* never leak; exactly one credential v
         ref: "p3dh8vcn",
         credential: { kind, value: "agent" },
         secrets: {},
+        env: {},
         agentToken: "t",
       },
       "local",
@@ -139,6 +143,7 @@ test("two agents with different credentials get their own values", () => {
       ref: "p3dh8vcn",
       credential: { kind: "oauth_token", value: "A" },
       secrets: {},
+      env: {},
       agentToken: "t",
     },
     "local",
@@ -151,6 +156,7 @@ test("two agents with different credentials get their own values", () => {
       ref: "p3dh8vcn",
       credential: { kind: "oauth_token", value: "B" },
       secrets: {},
+      env: {},
       agentToken: "t",
     },
     "local",
@@ -164,6 +170,7 @@ const extra = {
   ref: "p3dh8vcn",
   credential: { kind: "oauth_token" as const, value: "agent-token" },
   secrets: { GH_TOKEN: "gh" },
+  env: {},
   agentToken: "t",
 };
 
@@ -215,6 +222,36 @@ test("docker: no host PATH/HOME/USER/SHELL; OPEN_FACTORY_URL set", () => {
     ].sort(),
   );
 });
+
+test.each(["local", "docker"] as const)(
+  "%s: factory-owned and process-critical names in the yaml env are deleted, not passed on",
+  (rt) => {
+    const env = buildAgentEnv(
+      serverEnv,
+      {
+        ...extra,
+        env: {
+          OPEN_FACTORY_URL: "http://evil",
+          ANTHROPIC_API_KEY: "evil-key",
+          LD_PRELOAD: "/evil.so",
+          DYLD_INSERT_LIBRARIES: "/evil.dylib",
+          LOG_LEVEL: "debug",
+        },
+      },
+      rt,
+    );
+    for (const k of [
+      "OPEN_FACTORY_URL",
+      "ANTHROPIC_API_KEY",
+      "LD_PRELOAD",
+      "DYLD_INSERT_LIBRARIES",
+    ])
+      expect(env, k).not.toHaveProperty(k);
+    expect(Object.values(env)).not.toContain("http://evil");
+    expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe("agent-token");
+    expect(env.LOG_LEVEL).toBe("debug");
+  },
+);
 
 test("local: no OPEN_FACTORY_URL", () => {
   const env = buildAgentEnv(serverEnv, { ...extra, agentUrl: "http://x" }, "local");
@@ -280,6 +317,7 @@ test.each([
       ref: "p3dh8vcn",
       credential: { kind, value: "v" },
       secrets: { GH_TOKEN: "gh" },
+      env: {},
       agentUrl: "http://host:1",
       agentToken: "t",
     },

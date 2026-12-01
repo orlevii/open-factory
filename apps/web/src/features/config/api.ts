@@ -35,16 +35,21 @@ export const putAgentConfig = (ref: string, body: PutAgentConfigBody) =>
 export const putTemplateConfig = (name: string, body: PutTemplateConfigBody) =>
   apiFetch(templatePath(name), { method: "PUT", body, schema: putTemplateConfigResponseSchema });
 
-/** The page's Save (spec §12.4). The page writes the response into the cache itself, in the same tick as it settles the
- *  draft (`cacheSavedAgentConfig`), so no render sees the saved version beside the unsaved draft. */
+/** The page's Save (spec §8.3): only the changed files, each with the hash it was read at. The draft writes the response
+ *  into the cache itself, in the same tick as it settles (`cacheSavedAgentConfig`), so no render sees the saved files
+ *  beside the unsaved draft. */
 export const saveAgentConfigMutation = (ref: string) =>
   mutationOptions({
     mutationKey: ["agent-config", ref, "save"],
     mutationFn: (body: PutAgentConfigBody) => putAgentConfig(ref, body),
   });
 
-/** After a save: the response is the new GET, so it replaces the cache with no refetch. */
+/** After a save: the files as written replace the cached ones at once; `issues`, `effective` and `status` come only
+ *  from the GET, so the query is invalidated and refetches them. */
 export function cacheSavedAgentConfig(qc: QueryClient, ref: string, r: PutAgentConfigResponse) {
-  const { changes: _c, restartChecked: _r, checked: _k, ...view } = r;
-  qc.setQueryData<AgentConfigResponse>(agentConfigQueryOptions(ref).queryKey, view);
+  const { queryKey } = agentConfigQueryOptions(ref);
+  qc.setQueryData<AgentConfigResponse>(queryKey, (prev) =>
+    prev ? { ...prev, files: r.files } : prev,
+  );
+  void qc.invalidateQueries({ queryKey, exact: true });
 }

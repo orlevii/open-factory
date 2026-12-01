@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
+import { testRef } from "../test/principals.ts";
 import type { MountCheckContext } from "../workspace/mounts.ts";
 import type { Effective } from "./config-resolver.ts";
 import { AgentStartError } from "./errors.ts";
@@ -27,11 +28,16 @@ afterEach(async () => {
 });
 
 let n = 0;
+/** The agents whose agent.yaml names `runtime: docker` (the runtime of record); every other is local. */
+const dockerIds = new Set<string>();
+/** The agents whose runtime of record is `unknown` at load (agent.yaml broken then). */
+const unknownIds = new Set<string>();
+const runtimeOfId = (id: string) => (dockerIds.has(id) ? "docker" : "local");
 async function agent(o: { docker?: boolean } = {}) {
   n += 1;
   const id = `rc${n}`;
   await insertAgent(h.t.sql, { id, handle: `rc-${n}` });
-  if (o.docker) await h.t.sql`update agents set runtime = 'docker' where id = ${id}`;
+  if (o.docker) dockerIds.add(id);
   return id;
 }
 
@@ -48,14 +54,14 @@ function world(
   const pulled: string[] = [];
   const prepareStart: PrepareStart = async (a, extra) => {
     extras.push({ agentId: a.id, loaded: extra.loaded });
-    if (a.runtime === "docker") {
+    if (dockerIds.has(a.id)) {
       let image = "img:default";
       try {
         if (o.imageAtLoad) image = o.imageAtLoad(a.id);
       } catch {
         throw new AgentStartError(
-          `Template ${a.template} has errors. Fix it in Templates.`,
-          "template",
+          `The configuration of @${a.handle} is invalid. Fix it in Configure.`,
+          "config",
         );
       }
       const effective = testEffective({ runtime: "docker", image });
@@ -79,6 +85,13 @@ function world(
     tokens: noopTokens,
     log: silentLog,
     forward: noForward,
+    configs: {
+      runtimeOf: async (ref) => {
+        for (const id of unknownIds) if (testRef(id) === ref) return "unknown";
+        for (const id of dockerIds) if (testRef(id) === ref) return "docker";
+        return "local";
+      },
+    },
     docker: {
       containers: {
         ensure: async () => ({
@@ -94,16 +107,15 @@ function world(
         remove: async () => true,
       },
       claudeBin: "/usr/local/bin/claude",
-      defaultImage: "img:default",
       resolver: {
         effective: async (a) => {
-          if (!o.imageAtLoad) return testEffective({ runtime: a.runtime });
+          if (!o.imageAtLoad) return testEffective({ runtime: runtimeOfId(a.id) });
           try {
-            return testEffective({ runtime: a.runtime, image: o.imageAtLoad(a.id) });
+            return testEffective({ runtime: runtimeOfId(a.id), image: o.imageAtLoad(a.id) });
           } catch {
             throw new AgentStartError(
-              `Template ${a.template} has errors. Fix it in Templates.`,
-              "template",
+              `The configuration of @${a.handle} is invalid. Fix it in Configure.`,
+              "config",
             );
           }
         },
@@ -241,10 +253,22 @@ test("refOf reads nextImage: set at load, refreshed by setNextImage, undefined f
   w.runtimes.setNextImage(good, "img:next");
   expect(rtGood?.nextImage).toBe("img:next");
   expect(w.runtimes.imageRef({ runtime: "docker", image: "img:x" })).toBe("img:x");
-  expect(w.runtimes.imageRef({ runtime: "docker" })).toBe("img:default");
   expect(w.runtimes.imageRef({ runtime: "local", image: "img:x" })).toBeUndefined();
   // Invalid at load: no image to check, so nothing is pulled and the start itself fails closed.
   await w.send(broken, "hi").catch(() => {});
   await rtBroken?.settled();
   expect(w.pulled).toEqual([`img:${good}`]);
+});
+
+test("refOf follows a runtime that was unknown at load once a Docker config sets nextImage", async () => {
+  const w = world();
+  const id = await agent({ docker: true });
+  unknownIds.add(id);
+  const rt = await w.runtimes.load(id);
+  expect(rt?.runtime).toBe("unknown");
+  expect(rt?.nextImage).toBeUndefined();
+  w.runtimes.setNextImage(id, "img:fixed");
+  // The Supervisor's check-and-pull must see it, or ensureContainer fails with ImageMissingError on every wake.
+  await w.send(id, "hi");
+  await vi.waitFor(() => expect(w.pulled).toEqual(["img:fixed"]));
 });

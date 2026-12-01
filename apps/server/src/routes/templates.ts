@@ -1,4 +1,3 @@
-import path from "node:path";
 import {
   type Actor,
   createTemplateBodySchema,
@@ -32,28 +31,30 @@ export const templatesRoutes: FastifyPluginAsyncZod = async (app) => {
     return { kind: "human", ref: req.user.ref, handle: req.user.handle };
   };
 
-  app.get("/api/templates", { schema: { response: { 200: templatesListSchema } } }, async (req) => {
-    const rows = await app.templates.scan();
-    const byTemplate = await app.templates.agentCounts();
-    return {
-      dir: app.templates.dir,
-      templates: await Promise.all(
-        rows.map((r) => ({
-          name: r.name,
-          ...(r.config
-            ? {
-                displayName: r.config.displayName,
-                description: r.config.description,
-                runtime: r.config.runtime,
-              }
-            : {}),
-          errors: r.issues.filter((i) => i.severity === "error").length,
-          warnings: r.issues.filter((i) => i.severity === "warning").length,
-          agentCount: byTemplate.get(r.name) ?? 0,
-        })),
-      ),
-    };
-  });
+  app.get(
+    "/api/templates",
+    { schema: { response: { 200: templatesListSchema } } },
+    async (_req) => {
+      const rows = await app.templates.scan();
+      return {
+        dir: app.templates.dir,
+        templates: await Promise.all(
+          rows.map((r) => ({
+            name: r.name,
+            ...(r.config
+              ? {
+                  displayName: r.config.displayName,
+                  description: r.config.description,
+                  runtime: r.config.runtime,
+                }
+              : {}),
+            errors: r.issues.filter((i) => i.severity === "error").length,
+            warnings: r.issues.filter((i) => i.severity === "warning").length,
+          })),
+        ),
+      };
+    },
+  );
 
   app.get(
     "/api/templates/:name",
@@ -85,7 +86,7 @@ export const templatesRoutes: FastifyPluginAsyncZod = async (app) => {
     "/api/templates",
     { schema: { body: createTemplateBodySchema, response: { 201: templateDetailResponseSchema } } },
     async (req, reply) => {
-      await app.templates.create(req.body, humanOf(req));
+      await app.templates.create(req.body);
       return reply.code(201).send({ template: await app.templates.detail(req.body.name) });
     },
   );

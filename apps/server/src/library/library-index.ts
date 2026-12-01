@@ -6,14 +6,14 @@ import { lstat, readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { type Db, type SkillSourceRow, schema } from "@open-factory/db";
 import {
-  type AgentOverlay,
   type ConfigDoc,
   HOST_SKILL_PATTERN,
   type skillDetailSchema,
   type skillGroupSchema,
 } from "@open-factory/shared";
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { asc, isNull } from "drizzle-orm";
 import type { z } from "zod";
+import type { ConfigReadModel } from "../agents/config-read-model.ts";
 import { hostSkillsDirOf } from "../config.ts";
 import { ApiError } from "../errors.ts";
 import { listSkillFiles, readSkillFile, readSkillMdText } from "./skill-files.ts";
@@ -48,21 +48,24 @@ export interface TemplatesPort {
   lastValid(name: string): Promise<ConfigDoc | null>;
 }
 
+/** An agent and the skills its agent.yaml lists: its whole skill list (spec §6.1). */
 export interface AgentUse {
   handle: string;
-  template: string;
-  config: AgentOverlay;
+  skills: string[];
 }
 
-/** The database reads, behind a seam so the rules run without Postgres. */
+/** The database and config-file reads, behind a seam so the rules run without Postgres. */
 export interface LibraryStore {
   /** Live (not soft-deleted) skill sources, oldest first. */
   sources(): Promise<SkillSourceRow[]>;
-  /** Non-archived, non-terminated agents. */
+  /** Non-archived, non-terminated agents whose agent.yaml parses. */
   agents(): Promise<AgentUse[]>;
 }
 
-export function dbStore(db: Pick<Db, "select">): LibraryStore {
+export function dbStore(
+  db: Pick<Db, "select">,
+  readModel: Pick<ConfigReadModel, "agents">,
+): LibraryStore {
   return {
     sources: () =>
       db
@@ -70,16 +73,10 @@ export function dbStore(db: Pick<Db, "select">): LibraryStore {
         .from(schema.skillSources)
         .where(isNull(schema.skillSources.deletedAt))
         .orderBy(asc(schema.skillSources.addedAt)),
-    agents: () =>
-      db
-        .select({
-          handle: schema.principals.handle,
-          template: schema.agents.template,
-          config: schema.agents.config,
-        })
-        .from(schema.agents)
-        .innerJoin(schema.principals, eq(schema.principals.id, schema.agents.id))
-        .where(and(isNull(schema.agents.archivedAt), isNull(schema.agents.terminatedAt))),
+    agents: async () =>
+      (await readModel.agents()).flatMap((a) =>
+        !a.archived && a.yaml ? [{ handle: a.handle, skills: a.yaml.skills }] : [],
+      ),
   };
 }
 
@@ -114,7 +111,9 @@ export class LibraryIndex {
 
   constructor(d: {
     db: Db;
-    /** Test seam: the database reads; `dbStore(db)` when absent. */
+    /** Where the agents' skills are read from: their agent.yaml. */
+    readModel: Pick<ConfigReadModel, "agents">;
+    /** Test seam: the database reads; `dbStore(db, readModel)` when absent. */
     store?: LibraryStore;
     hostClaudeDir: string;
     factoryHome: string;
@@ -122,7 +121,7 @@ export class LibraryIndex {
     /** When a check was queued for a source, while one is queued or running (the sources service's). */
     checkingSince?: (id: string) => string | undefined;
   }) {
-    this.store = d.store ?? dbStore(d.db);
+    this.store = d.store ?? dbStore(d.db, d.readModel);
     this.hostSkillsDir = hostSkillsDirOf(d);
     this.factoryHome = d.factoryHome;
     this.templates = d.templates;
@@ -216,51 +215,23 @@ export class LibraryIndex {
     return [...out];
   }
 
-  /** Who lists each name: template names and agent handles, by effective skills. */
-  private async usage(): Promise<
-    Map<
-      string,
-      { templates: Set<string>; agents: Set<string>; agentsByTemplate: Map<string, number> }
-    >
-  > {
+  /** Who lists each name: template names, and agent handles by their agent.yaml's skills. */
+  private async usage(): Promise<Map<string, { templates: Set<string>; agents: Set<string> }>> {
     const port = this.templates();
-    const listed = new Map<string, string[]>();
-    for (const t of await port.names()) {
-      const skills = (await port.lastValid(t))?.template.skills;
-      if (Array.isArray(skills))
-        listed.set(
-          t,
-          skills.filter((x): x is string => typeof x === "string"),
-        );
-    }
-    const out = new Map<
-      string,
-      { templates: Set<string>; agents: Set<string>; agentsByTemplate: Map<string, number> }
-    >();
+    const out = new Map<string, { templates: Set<string>; agents: Set<string> }>();
     const of = (n: string) => {
       const have = out.get(n);
       if (have) return have;
-      const fresh = {
-        templates: new Set<string>(),
-        agents: new Set<string>(),
-        agentsByTemplate: new Map<string, number>(),
-      };
+      const fresh = { templates: new Set<string>(), agents: new Set<string>() };
       out.set(n, fresh);
       return fresh;
     };
-    for (const [t, skills] of listed) for (const n of skills) of(n).templates.add(t);
-    for (const a of await this.store.agents()) {
-      // Overlay arrays union with the template's (config-merge), so an own skill never hides a template one.
-      const effective = new Set([
-        ...(listed.get(a.template) ?? []),
-        ...(a.config.template?.skills ?? []),
-      ]);
-      for (const n of effective) {
-        const u = of(n);
-        u.agents.add(a.handle);
-        u.agentsByTemplate.set(a.template, (u.agentsByTemplate.get(a.template) ?? 0) + 1);
-      }
+    for (const t of await port.names()) {
+      const skills = (await port.lastValid(t))?.yaml.skills;
+      if (!Array.isArray(skills)) continue;
+      for (const n of skills) if (typeof n === "string") of(n).templates.add(t);
     }
+    for (const a of await this.store.agents()) for (const n of a.skills) of(n).agents.add(a.handle);
     return out;
   }
 
@@ -401,15 +372,12 @@ export class LibraryIndex {
     const dir = await this.dirOf(group, name);
     // A template-local skill is outside the Library namespace: nobody "uses" it by name.
     const use = group.startsWith("template:") ? undefined : (await this.usage()).get(name);
-    const templates = new Set([...(use?.templates ?? []), ...(use?.agentsByTemplate.keys() ?? [])]);
     const md = dir ? await readSkillMdText(dir) : { text: "", cut: false };
     return {
       ...row,
       group,
       hooks: dir ? ((await readSkillMd(dir))?.hooks ?? []) : [],
-      usedByTemplates: [...templates]
-        .sort()
-        .map((t) => ({ name: t, agents: use?.agentsByTemplate.get(t) ?? 0 })),
+      usedByTemplates: [...(use?.templates ?? [])].sort().map((t) => ({ name: t })),
       files: dir ? await listSkillFiles(dir) : [],
       skillMd: md.text,
       skillMdCut: md.cut,

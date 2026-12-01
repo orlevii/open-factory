@@ -1,6 +1,13 @@
 import { type Db, schema } from "@open-factory/db";
-import { type FactorySettingsValues, readFactorySettingsValues } from "@open-factory/shared";
+import {
+  type FactorySettingsDto,
+  type FactorySettingsValues,
+  type InheritedDefault,
+  readFactorySettingsValues,
+} from "@open-factory/shared";
 import { eq, sql } from "drizzle-orm";
+import type { ConfigReadModel } from "../agents/config-read-model.ts";
+import { ApiError } from "../errors.ts";
 
 export type { FactorySettingsValues };
 
@@ -16,17 +23,7 @@ const fromRow = (r: Row): Current => ({
   updatedAt: r.updatedAt,
   updatedBy: r.updatedBy,
 });
-const values = ({
-  warmWindowMinutes,
-  memberUpdateDebounceSeconds,
-  loopGuardMessages,
-  loopGuardWindowMinutes,
-}: Current): FactorySettingsValues => ({
-  warmWindowMinutes,
-  memberUpdateDebounceSeconds,
-  loopGuardMessages,
-  loopGuardWindowMinutes,
-});
+const values = ({ updatedAt: _at, updatedBy: _by, ...v }: Current): FactorySettingsValues => v;
 
 /**
  * S10 §8.1–8.2: the single `factory_settings` row, loaded at boot with an in-memory copy (one process, ADR 0013).
@@ -37,21 +34,39 @@ export class FactorySettings {
 
   private constructor(
     private readonly db: Db,
+    private readonly readModel: Pick<ConfigReadModel, "agentsUsing" | "inheritors">,
     private current: Current,
     private readonly log: Log,
   ) {}
 
-  static async load(db: Db, log: Log = console): Promise<FactorySettings> {
+  static async load(
+    db: Db,
+    readModel: Pick<ConfigReadModel, "agentsUsing" | "inheritors">,
+    log: Log = console,
+  ): Promise<FactorySettings> {
     const [row] = await db
       .select()
       .from(schema.factorySettings)
       .where(eq(schema.factorySettings.id, ROW_ID));
     if (!row) throw new Error("factory_settings has no row; run the migrations");
-    return new FactorySettings(db, fromRow(row), log);
+    return new FactorySettings(db, readModel, fromRow(row), log);
   }
 
   get(): Current {
     return { ...this.current };
+  }
+
+  /** Per default, who inherits it (spec §13.2): handles only, archived marked. */
+  async inheritors(): Promise<FactorySettingsDto["inheritors"]> {
+    const all = await this.readModel.inheritors();
+    const list = (k: InheritedDefault) =>
+      all[k].map((u) => ({ handle: u.handle, archived: u.archived }));
+    return {
+      model: list("model"),
+      effort: list("effort"),
+      image: list("image"),
+      credential: list("credential"),
+    };
   }
 
   readonly warmWindowMinutes = (): number => this.current.warmWindowMinutes;
@@ -64,15 +79,54 @@ export class FactorySettings {
   readonly loopGuardWindowMs = (): number => this.current.loopGuardWindowMinutes * 60_000;
 
   /**
-   * Merges the patch into the stored object (one statement, so concurrent patches of different keys both land), then
-   * swaps the copy (from what the row now holds), then calls the listeners. A listener that
-   * throws is logged and never fails the update: the row and the copy have already changed.
+   * The default credential is in use while an agent relies on it (spec §7.1, ADR 0010): clearing it is refused while any
+   * agent sets no credential of its own, listing them, archived ones apart.
    */
-  async update(patch: Partial<FactorySettingsValues>, userId: string): Promise<void> {
+  private async assertClearable(patch: Partial<FactorySettingsValues>) {
+    if (!Object.hasOwn(patch, "defaultCredential") || patch.defaultCredential !== undefined) return;
+    if (this.current.defaultCredential === undefined) return;
+    const users = await this.readModel.agentsUsing((y) => !y.credential);
+    if (!users.length) return;
+    const handles = (archived: boolean) => [
+      ...new Set(users.filter((u) => u.archived === archived).map((u) => u.spawnedBy ?? u.handle)),
+    ];
+    const usedBy = handles(false);
+    const archivedUsedBy = handles(true);
+    const n = usedBy.length + archivedUsedBy.length;
+    throw new ApiError(409, "credential_in_use", `In use by ${n} agent${n === 1 ? "" : "s"}.`, {
+      usedBy,
+      archivedUsedBy,
+    });
+  }
+
+  /**
+   * Merges the patch into the stored object (one statement, so concurrent patches of different keys both land); a key
+   * given as `undefined` is removed. Then swaps the copy (from what the row now holds), then calls the listeners. A
+   * listener that throws is logged and never fails the update: the row and the copy have already changed. Returns the
+   * keys whose value changed, with the values before and after this statement.
+   */
+  async update(
+    patch: Partial<FactorySettingsValues>,
+    userId: string,
+  ): Promise<{
+    changed: (keyof FactorySettingsValues)[];
+    before: FactorySettingsValues;
+    after: FactorySettingsValues;
+  }> {
+    await this.assertClearable(patch);
+    const cleared = Object.keys(patch).filter(
+      (k) => patch[k as keyof FactorySettingsValues] === undefined,
+    );
+    const base = cleared.length
+      ? sql`(${schema.factorySettings.settings} - array[${sql.join(
+          cleared.map((k) => sql`${k}`),
+          sql`, `,
+        )}]::text[])`
+      : sql`${schema.factorySettings.settings}`;
     const [row] = await this.db
       .update(schema.factorySettings)
       .set({
-        settings: sql`${schema.factorySettings.settings} || ${JSON.stringify(patch)}::jsonb`,
+        settings: sql`${base} || ${JSON.stringify(patch)}::jsonb`,
         updatedAt: new Date(),
         updatedBy: userId,
       })
@@ -89,6 +143,10 @@ export class FactorySettings {
         this.log.error({ err }, "a factory settings listener failed");
       }
     }
+    const keys = new Set([...Object.keys(prev), ...Object.keys(next)]) as Set<
+      keyof FactorySettingsValues
+    >;
+    return { changed: [...keys].filter((k) => prev[k] !== next[k]), before: prev, after: next };
   }
 
   onChange(fn: Listener): void {

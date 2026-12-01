@@ -1,10 +1,10 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type ConfigDoc, describeChanges, mergeConfig } from "@open-factory/shared";
+import { type ConfigDoc, describeChanges } from "@open-factory/shared";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { loadConfig } from "../config.ts";
-import { FILE_CHANGE, TemplateIndex } from "../templates/template-index.ts";
+import { TemplateIndex } from "../templates/template-index.ts";
 import { folderSource, hostOnlyLibrary } from "../test/library.ts";
 import { ConfigChanges, dbConfigChangeAgents } from "./config-changes.ts";
 import type { ConfigResolver, Effective } from "./config-resolver.ts";
@@ -25,7 +25,7 @@ import {
   testEffective,
 } from "./testing/runtime-harness.ts";
 
-/** I2 §7.2 over a test DB and real runtimes (fake driver): the SQL reads, the rows written and the restart decision. */
+/** Spec §8.3 over a test DB and real runtimes (fake driver): the SQL reads, the rows written and the restart decision. */
 const h = new RuntimeHarness();
 beforeAll(() => h.setup());
 afterAll(() => h.close());
@@ -36,8 +36,8 @@ afterEach(async () => {
 
 const SECRET = "ghp_TOPSECRETvalue1234567890";
 
-const doc = (template: Record<string, unknown> = {}, more: Partial<ConfigDoc> = {}): ConfigDoc => ({
-  template: { name: "test", display_name: "Test agent", runtime: "local", ...template },
+const doc = (yaml: Record<string, unknown> = {}, more: Partial<ConfigDoc> = {}): ConfigDoc => ({
+  yaml: { runtime: "local", ...yaml },
   settings: {},
   mcp: { mcpServers: {} },
   ...more,
@@ -56,12 +56,16 @@ async function rowOf(id: string) {
   return row;
 }
 
-/** A resolver for the SQL reads alone: it hands back the row's overlay as the doc's settings. */
+/** A resolver for the SQL reads alone: it hands back the row's display name as the doc's settings. */
 const echoResolver: Pick<ConfigResolver, "effective"> = {
-  effective: async (row) => ({ ...testEffective(), doc: { ...doc(), settings: row.config } }),
+  effective: async (row) => ({
+    ...testEffective(),
+    doc: { ...doc(), settings: { displayName: row.displayName } },
+  }),
 };
 
 const NO_LIBRARY = { skills: {} };
+const eff = (d: ConfigDoc): Effective => ({ ...testEffective(), doc: d, library: NO_LIBRARY });
 const snap = (d: ConfigDoc) => ({ doc: d, library: NO_LIBRARY });
 /** A config check that reads `d` (what the runtime's job sees when it re-reads the agent). */
 const at = (d: ConfigDoc | undefined) => ({ current: async () => (d ? snap(d) : undefined) });
@@ -91,6 +95,7 @@ function world(
     tokens: noopTokens,
     log: silentLog,
     forward: noForward,
+    configs: { runtimeOf: async () => "local" },
   });
   closers.push(() => runtimes.stopAll());
   const current = new Map<string, ConfigDoc>();
@@ -103,7 +108,7 @@ function world(
       currentEffective: async (id) => {
         reads += 1;
         const d = current.get(id);
-        return d ? { doc: d, library: libraryNow } : undefined;
+        return d ? { ...testEffective(), doc: d, library: libraryNow } : undefined;
       },
     },
     store: h.store,
@@ -111,6 +116,7 @@ function world(
     bus,
     log: silentLog,
     resolver: { libraryOf: async (d) => libraryOf(d) },
+    runDefaults: () => ({ image: "img:1", warmWindowMinutes: 70 }),
     templates: { scan: async () => [] },
   });
   /** Starts the agent and leaves a turn open, so a requested restart stays pending. */
@@ -151,71 +157,35 @@ const noticeLines = async (agentId: string) => {
   return rows.map((r) => parseConfigNotice(r.body));
 };
 
-test("the SQL reads: live agents of a template, persistent and spawned, never archived or terminated; live children", async () => {
+test("the SQL reads: live agents, never archived or terminated; live children", async () => {
   const lead = await agent();
   const kid = await agent({ kind: "ephemeral", reportsTo: lead });
   // Ephemeral, so only the terminated filter can exclude it.
   const gone = await agent({ kind: "ephemeral", reportsTo: lead, terminatedAt: new Date() });
   const archived = await agent({ archived: true });
-  await h.t.sql`update agents set template = 'other' where id = ${archived}`;
   const q = dbConfigChangeAgents(h.t.db, echoResolver);
-  const ids = (await q.liveOfTemplate("test")).map((r) => r.id);
+  const ids = (await q.allLive()).map((r) => r.id);
   expect(ids).toEqual(expect.arrayContaining([lead, kid]));
   expect(ids).not.toContain(gone);
-  await h.t.sql`update agents set template = 'test' where id = ${archived}`;
-  expect((await q.liveOfTemplate("test")).map((r) => r.id)).not.toContain(archived);
+  expect(ids).not.toContain(archived);
   expect(await q.liveChildren(lead)).toEqual([kid]);
 });
 
 test("currentEffective resolves the row as it is now; undefined for a gone agent or a config that can't be resolved", async () => {
   const id = await agent();
   const q = dbConfigChangeAgents(h.t.db, echoResolver);
-  await h.t
-    .sql`update agents set config = ${JSON.stringify({ template: { model: "opus" } })}::jsonb where id = ${id}`;
-  expect((await q.currentEffective(id))?.doc.settings).toEqual({ template: { model: "opus" } });
-  expect((await q.currentEffective(id))?.library).toEqual(NO_LIBRARY);
+  await h.t.sql`update agents set display_name = 'Renamed' where id = ${id}`;
+  expect((await q.currentEffective(id))?.doc.settings).toEqual({ displayName: "Renamed" });
   expect(await q.currentEffective("no-such-agent")).toBeUndefined();
   const failing = dbConfigChangeAgents(h.t.db, {
     effective: async () => {
-      throw new AgentStartError("Template test has errors. Fix it in Templates.", "template");
+      throw new AgentStartError(
+        "The configuration of @x is invalid. Fix it in Configure.",
+        "config",
+      );
     },
   });
   expect(await failing.currentEffective(id)).toBeUndefined();
-});
-
-test("a template change with a new skill: event and notice for each live agent; restart only where started differs", async () => {
-  const before = doc({ skills: ["tdd"] });
-  const after = doc({ skills: ["tdd", "release"] });
-  const w = world(before);
-  // Fresh template rows so this test's agents are the only ones of `t-skill`.
-  const running = await agent();
-  const idle = await agent();
-  const spawned = await agent({ kind: "ephemeral", reportsTo: running });
-  const archived = await agent({ archived: true });
-  for (const id of [running, idle, spawned, archived])
-    await h.t.sql`update agents set template = 't-skill' where id = ${id}`;
-  const rt = await w.runBusy(running);
-  w.current.set(running, after);
-  await w.changes.templateChanged({ name: "t-skill", before, after, by: FILE_CHANGE });
-  await rt?.settled();
-
-  for (const id of [running, idle, spawned]) {
-    expect((await events(id)).map((e) => e.payload)).toEqual([
-      { by: "a file change in template t-skill", changes: ["added skill release"] },
-    ]);
-    expect(await noticeLines(id)).toEqual([["added skill release"]]);
-  }
-  // Archived agents are skipped entirely.
-  expect(await events(archived)).toEqual([]);
-  expect(await noticeLines(archived)).toEqual([]);
-  // The running one started on `before`: it restarts to apply exactly that line.
-  expect(rt?.live()).toMatchObject({
-    restartPending: true,
-    restartChanges: ["added skill release"],
-  });
-  expect(w.frames).toEqual(
-    expect.arrayContaining([{ type: "config_changed", template: "t-skill" }]),
-  );
 });
 
 test("a start already running on the new config doesn't restart (compared in the runtime's job)", async () => {
@@ -280,59 +250,22 @@ test("a config that can't be read now leaves the pending restart as it is", asyn
 });
 
 /*
- * I2 §7.2, the races: each change path computes its `after` from rows it read earlier, and the two paths aren't
- * serialized per agent. Whichever request reaches the runtime last, the decision is made against the config committed
- * now (`current`), so a request built on stale reads can't cancel a restart the newer change needs.
+ * Spec §8.3, the race: each save computes its `after` from files it read earlier. Whichever request reaches the runtime
+ * last, the decision is made against the config committed now (`current`), so a request built on stale reads can't
+ * cancel a restart the newer change needs.
  */
-test("a stale template dispatch arriving after an overlay save doesn't cancel the save's restart", async () => {
-  const A = doc();
-  const B = doc({ skills: ["x"] });
-  const oNew = { template: { model: "opus" } };
-  // The process started on the new template with the old (empty) overlay; the save then committed `oNew`.
-  const started = mergeConfig(B, {});
-  const committed = mergeConfig(B, oNew);
+test("a save built on stale reads arriving after a newer save doesn't cancel the newer save's restart", async () => {
+  const started = doc();
+  const committed = doc({ model: "opus" });
   const w = world(started);
   const id = await agent();
-  await h.t.sql`update agents set template = 't-race1' where id = ${id}`;
   const rt = await w.runBusy(id);
   w.current.set(id, committed);
-  // The overlay PUT's request, then the template dispatch that read the row before the PUT committed (its row still
-  // holds the empty overlay, so its `after` equals what the process started with).
-  await w.changes.overlaySaved(
-    await rowOf(id),
-    { kind: "human", ref: "k7x2m9qd", handle: "or" },
-    started,
-    committed,
-  );
-  await w.changes.templateChanged({ name: "t-race1", before: A, after: B, by: FILE_CHANGE });
-  await rt?.settled();
-  expect(w.reads()).toBe(2);
-  expect(rt?.live()).toMatchObject({
-    restartPending: true,
-    restartChanges: describeChanges(snap(started), snap(committed)),
-  });
-});
-
-test("an overlay save built on a stale base arriving after a template change doesn't cancel the template's restart", async () => {
-  const A = doc();
-  const B = doc({ skills: ["x"] });
-  // The process started on the old template; the template then moved to B.
-  const started = mergeConfig(A, {});
-  const committed = mergeConfig(B, {});
-  const w = world(started);
-  const id = await agent();
-  await h.t.sql`update agents set template = 't-race2' where id = ${id}`;
-  const rt = await w.runBusy(id);
-  w.current.set(id, committed);
-  await w.changes.templateChanged({ name: "t-race2", before: A, after: B, by: FILE_CHANGE });
-  expect(rt?.live()).toMatchObject({ restartPending: true });
-  // An overlay revert whose base was read before the template change: its `after` equals what the process started on.
-  await w.changes.overlaySaved(
-    await rowOf(id),
-    { kind: "human", ref: "k7x2m9qd", handle: "or" },
-    mergeConfig(A, { template: { model: "haiku" } }),
-    started,
-  );
+  const or = { kind: "human", ref: "k7x2m9qd", handle: "or" } as const;
+  await w.changes.configSaved(await rowOf(id), or, eff(started), eff(committed));
+  await vi.waitFor(() => expect(rt?.live()).toMatchObject({ restartPending: true }));
+  // A revert whose files were read before the newer save: its `after` equals what the process started on.
+  await w.changes.configSaved(await rowOf(id), or, eff(doc({ model: "haiku" })), eff(started));
   await vi.waitFor(() => expect(w.reads()).toBe(2));
   await rt?.settled();
   expect(rt?.live()).toMatchObject({
@@ -341,14 +274,14 @@ test("an overlay save built on a stale base arriving after a template change doe
   });
 });
 
-test("an overlay save on an archived agent writes the event only; values never reach rows", async () => {
+test("a save on an archived agent writes the event only; values never reach rows", async () => {
   const w = world(doc());
   const id = await agent({ archived: true });
-  const out = await w.changes.overlaySaved(
+  const out = await w.changes.configSaved(
     await rowOf(id),
     { kind: "human", ref: "k7x2m9qd", handle: "or" },
-    doc(),
-    doc({}, { settings: { env: { GH: SECRET } } }),
+    eff(doc()),
+    eff(doc({ env: { GH: SECRET } })),
   );
   expect(out).toEqual({ changes: ["env GH added"], restartChecked: false });
   expect((await events(id)).map((e) => e.payload)).toEqual([
@@ -409,7 +342,7 @@ test("a template whose skill became missing shows the issue after libraryChanged
     db: h.t.db,
     config: cfg,
     library,
-    policy: new PolicyInputs({ db: h.t.db }),
+    policy: new PolicyInputs({ db: h.t.db, defaultRuntime: () => "docker" }),
   });
   await templates.scan();
   const problem = "Skill tdd is missing from its folder.";
@@ -430,6 +363,7 @@ test("a template whose skill became missing shows the issue after libraryChanged
     bus: new EventBus(),
     log: silentLog,
     resolver: { libraryOf: async () => NO_LIBRARY },
+    runDefaults: () => ({ image: "img:1", warmWindowMinutes: 70 }),
     templates,
   });
   await changes.libraryChanged({ skills: ["tdd"], by: "orlevi" });

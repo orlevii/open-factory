@@ -7,6 +7,7 @@ import {
   readFileSync,
   readlinkSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -16,55 +17,86 @@ import path from "node:path";
 import { createFakeClaude } from "@open-factory/harness/testing";
 import { templateYamlSchema } from "@open-factory/shared";
 import { expect, test } from "vitest";
+import type { AgentRunConfig, Effective } from "../agents/config-resolver.ts";
 import { FieldError } from "../errors.ts";
 import { hostOnlyLibrary, writeHostSkill } from "../test/library.ts";
 import { KeyedMutex } from "./lock.ts";
 import { Workspace } from "./workspace.ts";
 
 function setup(fakeEnv: Record<string, string> = {}) {
-  const home = mkdtempSync(path.join(tmpdir(), "of-"));
+  const home = realpathSync(mkdtempSync(path.join(tmpdir(), "of-")));
   const claude = mkdtempSync(path.join(tmpdir(), "claude-"));
   const hs = path.join(claude, "skills");
   writeHostSkill(claude, "grilling");
-  const repo = mkdtempSync(path.join(tmpdir(), "repo-"));
+  const repo = realpathSync(mkdtempSync(path.join(tmpdir(), "repo-")));
   const tdir = path.join(home, "templates/lead");
-  mkdirSync(path.join(tdir, "skills/local"), { recursive: true });
+  mkdirSync(path.join(tdir, "files/docs"), { recursive: true });
   writeFileSync(path.join(tdir, "AGENTS.md"), "# Lead\n");
-  writeFileSync(path.join(tdir, "skills/local/SKILL.md"), "s");
-  const config = templateYamlSchema.parse({
+  writeFileSync(path.join(tdir, "files/docs/readme.md"), "hi");
+  // What AgentService.create wrote before the workspace is seeded: the agent's config/ with its bundled skill.
+  const configDir = path.join(home, "agents/lead/config");
+  mkdirSync(path.join(configDir, "skills/local"), { recursive: true });
+  writeFileSync(path.join(configDir, "AGENTS.md"), "# Lead\n");
+  writeFileSync(path.join(configDir, "skills/local/SKILL.md"), "s");
+  const tplConfig = templateYamlSchema.parse({
     name: "lead",
     display_name: "Lead",
     runtime: "local",
     skills: ["grilling"],
     projects: ["app"],
   });
+  const config = {
+    runtime: "local",
+    permissionMode: "auto",
+    projects: ["app"],
+    maySpawn: [],
+    skills: ["grilling"],
+    env: {},
+    secrets: [],
+    image: "img",
+    warmWindowMinutes: 5,
+    credential: "c",
+  } as AgentRunConfig;
   const tplSettings = {
     permissions: { deny: ["Bash(curl:*)"] },
   };
   const _fake = createFakeClaude({ scenario: "reply", env: fakeEnv });
+  const cliBundle = path.join(realpathSync(mkdtempSync(path.join(tmpdir(), "cli-"))), "of.js");
+  writeFileSync(cliBundle, "//");
   const ws = new Workspace({
     factoryHome: home,
     library: hostOnlyLibrary(claude, home),
-    cliBundle: "/nonexistent/open-factory.js",
+    cliBundle,
     lock: new KeyedMutex(),
   });
-  const tpl = { dir: tdir, config, tplSettings, tplMcp: { mcpServers: { x: { command: "x" } } } };
-  const prep = {
-    ref: "lead",
+  const tplMcp = { mcpServers: { x: { command: "x" } } };
+  const tpl = { dir: tdir, config: tplConfig, tplSettings, tplMcp };
+  const effective: Effective = {
+    doc: { yaml: {}, settings: tplSettings, mcp: tplMcp },
+    config,
+    sources: {
+      model: "factory",
+      effort: "factory",
+      image: "factory",
+      warmWindowMinutes: "factory",
+      credential: "factory",
+    },
+    persona: "# Lead\n",
+    library: { skills: {} },
+  };
+  const seed = {
     handle: "lead",
-    self: { ref: "p3dh8vcn", handle: "lead" },
     displayName: "Lead",
     description: "d",
-    template: "lead",
-    config,
-    effective: {
-      doc: { template: {}, settings: tplSettings, mcp: tpl.tplMcp },
-      config,
-      templateSkills: [],
-      library: { skills: {} },
-    },
+    config: tplConfig,
     manager: { kind: "human" as const, ref: "k7x2m9qd", handle: "or", name: "Or" },
     grants: [{ name: "app", hostPath: repo }],
+  };
+  const prep = {
+    ...seed,
+    ref: "lead",
+    self: { ref: "p3dh8vcn", handle: "lead" },
+    effective,
     peers: [],
     reports: [],
     humans: [],
@@ -77,19 +109,30 @@ function setup(fakeEnv: Record<string, string> = {}) {
     descriptionWrittenBy: null,
     memberUpdateSeconds: 30,
   };
-  return { home, hs, claude, repo, ws, tpl, prep };
+  return { home, hs, claude, repo, ws, tpl, seed, prep, configDir, cliBundle };
 }
 
-test("materialize then prepare: the full layout", async () => {
-  const { ws, tpl, prep, repo, hs, home } = setup();
-  await ws.materialize("lead", tpl, prep);
+const asDocker = (prep: ReturnType<typeof setup>["prep"]) => ({
+  ...prep,
+  effective: {
+    ...prep.effective,
+    config: { ...prep.effective.config, runtime: "docker" as const },
+  },
+});
+
+test("seedWorkspace then prepare: the full layout", async () => {
+  const { ws, tpl, seed, prep, repo, hs, configDir } = setup();
+  await ws.seedWorkspace("lead", tpl, seed);
   const wd = ws.workdir("lead");
-  expect(readFileSync(path.join(wd, "AGENTS.md"), "utf8")).toBe("# Lead\n");
+  expect(wd).toBe(path.join(path.dirname(configDir), "workspace"));
+  // The notes file starts empty; the persona stays in config/.
+  expect(readFileSync(path.join(wd, "AGENTS.md"), "utf8")).toBe("");
+  expect(readFileSync(path.join(wd, "docs/readme.md"), "utf8")).toBe("hi");
   expect(existsSync(path.join(wd, ".claude/skills"))).toBe(false); // linked at start, never copied
   expect(existsSync(path.join(wd, "projects"))).toBe(false); // check-only at creation
   const out = await ws.prepare(prep);
   expect(readlinkSync(path.join(wd, ".claude/skills/local"))).toBe(
-    realpathSync(path.join(home, "templates/lead/skills/local")),
+    path.join(configDir, "skills/local"),
   );
   expect(lstatSync(path.join(wd, "projects/app")).isSymbolicLink()).toBe(true);
   expect(lstatSync(path.join(wd, ".claude/skills/grilling")).isSymbolicLink()).toBe(true);
@@ -106,21 +149,52 @@ test("materialize then prepare: the full layout", async () => {
       },
     },
   });
-  expect(readFileSync(path.join(wd, ".claude-config/CLAUDE.md"), "utf8")).toContain(
-    "<@p3dh8vcn|lead>",
+  const md = readFileSync(path.join(wd, ".claude-config/CLAUDE.md"), "utf8");
+  expect(md).toContain("<@p3dh8vcn|lead>");
+  expect(md).toContain("## Your role\n\n# Lead\n\n");
+  expect(md).toContain(
+    "Keep notes you want to carry forward in AGENTS.md in your working directory; your role above is set by your managers.",
   );
   expect(out.mounts.map((m) => m.target)).toEqual([
     wd,
     repo,
     realpathSync(path.join(hs, "grilling")),
-    realpathSync(path.join(home, "templates/lead/skills/local")),
+    path.join(configDir, "skills/local"),
     "/opt/factory/bin/open-factory",
   ]);
 });
 
+test("prepare with no persona writes no role section", async () => {
+  const { ws, tpl, seed, prep } = setup();
+  await ws.seedWorkspace("lead", tpl, seed);
+  await ws.prepare({ ...prep, effective: { ...prep.effective, persona: null } });
+  const md = readFileSync(path.join(ws.workdir("lead"), ".claude-config/CLAUDE.md"), "utf8");
+  expect(md).not.toContain("## Your role");
+});
+
+// Spec §10.3: a Docker agent gets workspace/ (rw), never config/; only the exact bundled skill folders (ro).
+test("a Docker prepare mounts agents/<ref>/workspace writable and never agents/<ref>/config", async () => {
+  const { ws, tpl, seed, prep, configDir } = setup();
+  await ws.seedWorkspace("lead", tpl, seed);
+  const wd = ws.workdir("lead");
+  const { mounts, mountCheck } = await ws.prepare(asDocker(prep));
+  expect(mountCheck?.configDir).toBe(configDir);
+  expect(mounts).toContainEqual({ source: wd, target: wd, readOnly: false });
+  expect(mounts.map((m) => m.source)).not.toContain(configDir);
+  expect(mounts.map((m) => m.source)).not.toContain(path.dirname(configDir));
+  const inConfig = mounts.filter((m) => m.source.startsWith(`${configDir}/`));
+  expect(inConfig).toEqual([
+    {
+      source: path.join(configDir, "skills/local"),
+      target: path.join(configDir, "skills/local"),
+      readOnly: true,
+    },
+  ]);
+});
+
 test("prepare drops agent-added settings keys and re-asserts template rules", async () => {
-  const { ws, tpl, prep } = setup();
-  await ws.materialize("lead", tpl, prep);
+  const { ws, tpl, seed, prep } = setup();
+  await ws.seedWorkspace("lead", tpl, seed);
   await ws.prepare(prep);
   const f = path.join(ws.workdir("lead"), ".claude-config/settings.json");
   const s = JSON.parse(readFileSync(f, "utf8"));
@@ -133,116 +207,22 @@ test("prepare drops agent-added settings keys and re-asserts template rules", as
   expect(again).not.toHaveProperty("mine");
 });
 
-test("materialize: an existing folder is folder_exists and left alone; the caller can discard its own", async () => {
-  const { ws, tpl, prep, home } = setup();
-  mkdirSync(path.join(home, "agents/taken"), { recursive: true });
-  await expect(ws.materialize("taken", tpl, prep)).rejects.toBeInstanceOf(FieldError);
-  expect(existsSync(path.join(home, "agents/taken"))).toBe(true);
-  await ws.materialize("lead", tpl, prep);
+test("seedWorkspace: an existing workspace is folder_exists and left alone; the caller can discard its own", async () => {
+  const { ws, tpl, seed, home, configDir } = setup();
+  mkdirSync(path.join(home, "agents/taken/workspace"), { recursive: true });
+  await expect(ws.seedWorkspace("taken", tpl, seed)).rejects.toBeInstanceOf(FieldError);
+  expect(existsSync(path.join(home, "agents/taken/workspace"))).toBe(true);
+  await ws.seedWorkspace("lead", tpl, seed);
   await ws.discard("lead");
-  expect(existsSync(path.join(home, "agents/lead"))).toBe(false);
-});
-
-const STAMP = /^state\/agents\/lead\/persona\/\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z$/;
-const tplMd = (tpl: { dir: string }) => path.join(tpl.dir, "AGENTS.md");
-
-test("resetPersona backs up a differing AGENTS.md, writes the template's and never deletes", async () => {
-  const { home, ws, tpl, prep } = setup();
-  await ws.materialize("lead", tpl, prep);
-  const wd = ws.workdir("lead");
-  writeFileSync(path.join(wd, "AGENTS.md"), "# Lead\nlearned things\n");
-  writeFileSync(path.join(wd, "mine.md"), "keep");
-  const r = await ws.resetPersona("lead", tplMd(tpl), { canWriteNow: true });
-  expect(r.applied).toBe("now");
-  expect(r.backupDir).toMatch(STAMP);
-  expect(readFileSync(path.join(home, r.backupDir as string, "AGENTS.md"), "utf8")).toContain(
-    "learned",
-  );
-  expect(readFileSync(path.join(wd, "AGENTS.md"), "utf8")).toBe("# Lead\n");
-  expect(existsSync(path.join(wd, "mine.md"))).toBe(true);
-  // Nothing differs now: no backup.
-  expect(r.changed).toBe(true);
-  expect(await ws.resetPersona("lead", tplMd(tpl), { canWriteNow: true })).toEqual({
-    applied: "now",
-    changed: false,
-  });
-  // A deleted AGENTS.md is recreated: a change, with nothing to save.
-  rmSync(path.join(wd, "AGENTS.md"));
-  expect(await ws.resetPersona("lead", tplMd(tpl), { canWriteNow: true })).toEqual({
-    applied: "now",
-    changed: true,
-  });
-  expect(readFileSync(path.join(wd, "AGENTS.md"), "utf8")).toBe("# Lead\n");
-});
-
-test("resetPersona backs a symlinked AGENTS.md up as a link and replaces it, never writing through", async () => {
-  const { home, ws, tpl, prep } = setup();
-  await ws.materialize("lead", tpl, prep);
-  const wd = ws.workdir("lead");
-  const secret = path.join(mkdtempSync(path.join(tmpdir(), "secret-")), "id_ed25519");
-  writeFileSync(secret, "PRIVATE KEY");
-  rmSync(path.join(wd, "AGENTS.md"));
-  symlinkSync(secret, path.join(wd, "AGENTS.md"));
-  const r = await ws.resetPersona("lead", tplMd(tpl), { canWriteNow: true });
-  const backup = path.join(home, r.backupDir as string, "AGENTS.md");
-  expect(lstatSync(backup).isSymbolicLink()).toBe(true);
-  expect(readlinkSync(backup)).toBe(secret);
-  expect(lstatSync(path.join(wd, "AGENTS.md")).isFile()).toBe(true);
-  expect(readFileSync(secret, "utf8")).toBe("PRIVATE KEY");
-});
-
-test("resetPersona refuses a workdir that is a symlink", async () => {
-  const { ws, tpl, prep } = setup();
-  await ws.materialize("lead", tpl, prep);
-  const wd = ws.workdir("lead");
-  const host = mkdtempSync(path.join(tmpdir(), "host-"));
-  rmSync(wd, { recursive: true });
-  symlinkSync(host, wd);
-  await expect(ws.resetPersona("lead", tplMd(tpl), { canWriteNow: true })).rejects.toThrow(
-    /symlink/,
-  );
-  expect(existsSync(path.join(host, "AGENTS.md"))).toBe(false);
-});
-
-test("a staged persona reset leaves the workdir alone until prepare applies it, then removes the file", async () => {
-  const { home, ws, tpl, prep } = setup();
-  await ws.materialize("lead", tpl, prep);
-  const wd = ws.workdir("lead");
-  writeFileSync(path.join(wd, "AGENTS.md"), "edited");
-  const r = await ws.resetPersona("lead", tplMd(tpl), { canWriteNow: false });
-  expect(r).toEqual({ applied: "on_restart", changed: true });
-  const pending = path.join(home, "state/agents/lead/persona-pending/AGENTS.md");
-  expect(readFileSync(pending, "utf8")).toBe("# Lead\n");
-  expect(readFileSync(path.join(wd, "AGENTS.md"), "utf8")).toBe("edited");
-  await ws.prepare(prep);
-  expect(readFileSync(path.join(wd, "AGENTS.md"), "utf8")).toBe("# Lead\n");
-  expect(existsSync(path.dirname(pending))).toBe(false);
-  const root = path.join(home, "state/agents/lead/persona");
-  const [stamp] = readdirSync(root);
-  expect(readFileSync(path.join(root, stamp as string, "AGENTS.md"), "utf8")).toBe("edited");
-});
-
-test("a failing apply at prepare keeps the pending file; a later write-now reset supersedes it", async () => {
-  const { home, ws, tpl, prep } = setup();
-  await ws.materialize("lead", tpl, prep);
-  const wd = ws.workdir("lead");
-  await ws.resetPersona("lead", tplMd(tpl), { canWriteNow: false });
-  rmSync(path.join(wd, "AGENTS.md"));
-  mkdirSync(path.join(wd, "AGENTS.md")); // not a file: the backup refuses
-  await expect(ws.prepare(prep)).rejects.toThrow(/isn't a file/);
-  const pending = path.join(home, "state/agents/lead/persona-pending/AGENTS.md");
-  expect(existsSync(pending)).toBe(true);
-  rmSync(path.join(wd, "AGENTS.md"), { recursive: true });
-  writeFileSync(tplMd(tpl), "# Newer\n");
-  await ws.resetPersona("lead", tplMd(tpl), { canWriteNow: true });
-  expect(existsSync(pending)).toBe(false);
-  expect(readFileSync(path.join(wd, "AGENTS.md"), "utf8")).toBe("# Newer\n");
+  expect(existsSync(path.join(home, "agents/lead/workspace"))).toBe(false);
+  // discard removes the workspace only: config/ is the config store's.
+  expect(existsSync(configDir)).toBe(true);
 });
 
 test("prepare treats a non-object previous settings.json like a parse failure", async () => {
   for (const bad of ["null", "[1,2]", "7", "{nope"]) {
-    const { ws, tpl, prep } = setup();
-    await ws.materialize("lead", tpl, prep);
+    const { ws, tpl, seed, prep } = setup();
+    await ws.seedWorkspace("lead", tpl, seed);
     const sp = path.join(ws.workdir("lead"), ".claude-config/settings.json");
     writeFileSync(sp, bad);
     await ws.prepare(prep);
@@ -252,8 +232,8 @@ test("prepare treats a non-object previous settings.json like a parse failure", 
 });
 
 test("prepare writes the effective settings and mcp", async () => {
-  const { ws, tpl, prep } = setup();
-  await ws.materialize("lead", tpl, prep);
+  const { ws, tpl, seed, prep } = setup();
+  await ws.seedWorkspace("lead", tpl, seed);
   const effective = {
     ...prep.effective,
     doc: {
@@ -274,8 +254,8 @@ test("prepare writes the effective settings and mcp", async () => {
 });
 
 test(".mcp.json gets the factory server with an env-expanded header and no secret", async () => {
-  const { ws, tpl, prep } = setup();
-  await ws.materialize("lead", tpl, prep);
+  const { ws, tpl, seed, prep } = setup();
+  await ws.seedWorkspace("lead", tpl, seed);
   await ws.prepare({ ...prep, mcpUrl: "http://host.docker.internal:3001/mcp" });
   const raw = readFileSync(path.join(ws.workdir("lead"), ".mcp.json"), "utf8");
   expect(JSON.parse(raw).mcpServers.factory).toEqual({
@@ -285,57 +265,65 @@ test(".mcp.json gets the factory server with an env-expanded header and no secre
   });
 });
 
-test("a template skill is live: edits show at once, a removed one's link goes, local_skills off drops them", async () => {
-  const { home, ws, tpl, prep } = setup();
-  await ws.materialize("lead", tpl, prep);
+test("a bundled skill is live: edits show at once, a removed one's link goes", async () => {
+  const { ws, tpl, seed, prep, configDir } = setup();
+  await ws.seedWorkspace("lead", tpl, seed);
   const wd = ws.workdir("lead");
   await ws.prepare(prep);
-  writeFileSync(path.join(home, "templates/lead/skills/local/SKILL.md"), "edited");
+  writeFileSync(path.join(configDir, "skills/local/SKILL.md"), "edited");
   expect(readFileSync(path.join(wd, ".claude/skills/local/SKILL.md"), "utf8")).toBe("edited");
-  await ws.prepare({
-    ...prep,
-    effective: { ...prep.effective, config: { ...prep.effective.config, localSkills: false } },
-  });
-  expect(existsSync(path.join(wd, ".claude/skills/local"))).toBe(false);
-  await ws.prepare(prep);
-  rmSync(path.join(home, "templates/lead/skills/local"), { recursive: true });
+  rmSync(path.join(configDir, "skills/local"), { recursive: true });
   await ws.prepare(prep);
   expect(existsSync(path.join(wd, ".claude/skills/local"))).toBe(false);
 });
 
-test("prepare refuses a symlinked template skill and a symlinked skills/ folder", async () => {
-  const { home, ws, tpl, prep } = setup();
-  await ws.materialize("lead", tpl, prep);
+// Review Focus 4: a link at config/skills/<name>, config/skills or config/ is refused, at a start and at create.
+test("prepare and seedWorkspace refuse a link in config/: a skill entry, skills/ and config/ itself", async () => {
+  const { ws, tpl, seed, prep, configDir } = setup();
+  await ws.seedWorkspace("lead", tpl, seed);
   const outside = mkdtempSync(path.join(tmpdir(), "outside-"));
-  const skills = path.join(home, "templates/lead/skills");
-  symlinkSync(outside, path.join(skills, "evil"));
-  await expect(ws.prepare(prep)).rejects.toThrow("skills/evil must be a folder, not a link.");
+  mkdirSync(path.join(outside, "skills/x"), { recursive: true });
+  const skills = path.join(configDir, "skills");
+  symlinkSync(outside, path.join(skills, "x"));
+  const entry = "config/skills/x must be a folder, not a link. Fix it in Configure.";
+  await expect(ws.prepare(prep)).rejects.toMatchObject({ message: entry, fix: "config" });
+  await ws.discard("lead");
+  await expect(ws.seedWorkspace("lead", tpl, seed)).rejects.toThrow(entry);
+  await ws.discard("lead");
   rmSync(skills, { recursive: true });
   symlinkSync(outside, skills);
-  await expect(ws.prepare(prep)).rejects.toThrow("skills/ must be a folder, not a link.");
+  await expect(ws.seedWorkspace("lead", tpl, seed)).rejects.toThrow(
+    "config/skills must be a folder, not a link.",
+  );
+  // The failed seed left its workspace for the caller to discard: a start on it fails the same way.
+  await expect(ws.prepare(prep)).rejects.toThrow("config/skills must be a folder, not a link.");
+  const real = `${configDir}-real`;
+  renameSync(configDir, real);
+  symlinkSync(real, configDir);
+  await expect(ws.prepare(prep)).rejects.toThrow("config must be a folder, not a link.");
 });
 
-test("materialize refuses a skill the Library can't resolve, with the start's message", async () => {
-  const { ws, tpl, prep } = setup();
-  const missing = { ...prep, config: { ...prep.config, skills: ["nope"] } };
-  await expect(ws.materialize("lead", tpl, missing)).rejects.toMatchObject({
+test("seedWorkspace refuses a skill the Library can't resolve, with the start's message", async () => {
+  const { ws, tpl, seed } = setup();
+  const missing = { ...seed, config: { ...seed.config, skills: ["nope"] } };
+  await expect(ws.seedWorkspace("lead", tpl, missing)).rejects.toMatchObject({
     name: "WorkspaceError",
-    message: "Skill nope hasn't been added in Skills. Fix it in Configuration.",
+    message: "Skill nope hasn't been added in Skills. Fix it in Configure.",
     fix: "config",
   });
 });
 
 test("prepare resolves a skill through the Library, so an unresolvable one fails the start too", async () => {
-  const { ws, tpl, prep, claude } = setup();
-  await ws.materialize("lead", tpl, prep);
+  const { ws, tpl, seed, prep, claude } = setup();
+  await ws.seedWorkspace("lead", tpl, seed);
   rmSync(path.join(claude, "skills/grilling/SKILL.md"));
   await expect(ws.prepare(prep)).rejects.toMatchObject({
-    message: "Skill grilling hasn't been added in Skills. Fix it in Configuration.",
+    message: "Skill grilling hasn't been added in Skills. Fix it in Configure.",
   });
 });
 
 test("prepare checks and scrubs the agent's own folders after linking", async () => {
-  const { ws, tpl, prep, claude } = setup();
+  const { ws, tpl, seed, prep, claude } = setup();
   writeHostSkill(claude, "hooked", "hooks:\n  PreToolUse: []\n");
   const withHooked = {
     ...prep,
@@ -344,7 +332,7 @@ test("prepare checks and scrubs the agent's own folders after linking", async ()
       config: { ...prep.effective.config, skills: ["grilling", "hooked"] },
     },
   };
-  await ws.materialize("lead", tpl, prep);
+  await ws.seedWorkspace("lead", tpl, seed);
   const wd = ws.workdir("lead");
   mkdirSync(path.join(wd, ".claude-config/skills/stale"), { recursive: true });
   // A Library skill that declares hooks is human-registered: it starts.
@@ -362,21 +350,19 @@ test("prepare checks and scrubs the agent's own folders after linking", async ()
   await expect(ws.prepare(withHooked)).rejects.toThrow("agents/a.md declares mcpServers");
 });
 
-test("prepare names the template as the fix for a skill the template lists, the agent for one it added", async () => {
-  const { ws, tpl, prep, claude } = setup();
-  await ws.materialize("lead", tpl, prep);
+test("a skill that doesn't resolve is the agent's config to fix, at a start and at create", async () => {
+  const { ws, tpl, seed, prep, claude } = setup();
+  await ws.seedWorkspace("lead", tpl, seed);
   rmSync(path.join(claude, "skills/grilling/SKILL.md"));
-  const listed = { ...prep, effective: { ...prep.effective, templateSkills: ["grilling"] } };
-  await expect(ws.prepare(listed)).rejects.toMatchObject({ fix: "template" });
   await expect(ws.prepare(prep)).rejects.toMatchObject({ fix: "config" });
   await expect(
-    ws.materialize("lead2", { ...tpl, config: { ...tpl.config, skills: ["grilling"] } }, prep),
-  ).rejects.toMatchObject({ fix: "template" });
+    ws.seedWorkspace("lead2", { ...tpl, config: { ...tpl.config, skills: ["grilling"] } }, seed),
+  ).rejects.toMatchObject({ fix: "config" });
 });
 
 test("prepare reports the first failing step when two coexist: the settings check, then the agents check", async () => {
-  const { ws, tpl, prep } = setup();
-  await ws.materialize("lead", tpl, prep);
+  const { ws, tpl, seed, prep } = setup();
+  await ws.seedWorkspace("lead", tpl, seed);
   const wd = ws.workdir("lead");
   mkdirSync(path.join(wd, ".claude/agents"), { recursive: true });
   writeFileSync(path.join(wd, ".claude/settings.local.json"), JSON.stringify({ hooks: {} }));

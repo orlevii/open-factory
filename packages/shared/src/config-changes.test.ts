@@ -9,7 +9,7 @@ const doc = (
     mcp?: Record<string, unknown>;
   } = {},
 ): ConfigDoc => ({
-  template: p.template ?? {},
+  yaml: p.template ?? {},
   settings: p.settings ?? {},
   mcp: { mcpServers: p.mcp ?? {} },
 });
@@ -17,6 +17,12 @@ const diff = (a: Parameters<typeof doc>[0], b: Parameters<typeof doc>[0]) =>
   describeDocChanges(doc(a), doc(b));
 
 describe("describeDocChanges", () => {
+  it("shows a runtime change (a human's switch, spec §7.1a)", () => {
+    expect(diff({ template: { runtime: "docker" } }, { template: { runtime: "local" } })).toEqual([
+      "runtime: docker → local",
+    ]);
+  });
+
   it("shows model and effort values", () => {
     expect(diff({ template: { model: "sonnet" } }, { template: { model: "opus" } })).toEqual([
       "model: sonnet → opus",
@@ -45,13 +51,10 @@ describe("describeDocChanges", () => {
     ).toEqual(["added skill release", "removed secret GH_TOKEN", "removed skill tdd"]);
   });
 
-  it("shows can spawn and template skill changes", () => {
+  it("shows template skill changes", () => {
     expect(
-      diff(
-        { template: { can_spawn: ["rev"], local_skill_names: ["a"] } },
-        { template: { can_spawn: ["rev", "x"], local_skill_names: ["b"] } },
-      ),
-    ).toEqual(["added template skill b", "can spawn: added x", "removed template skill a"]);
+      diff({ template: { local_skill_names: ["a"] } }, { template: { local_skill_names: ["b"] } }),
+    ).toEqual(["added template skill b", "removed template skill a"]);
   });
 
   it("shows permission rules in backticks and trust notes without a value", () => {
@@ -88,9 +91,9 @@ describe("describeDocChanges", () => {
 
   it("env changes name the variable and never its value", () => {
     const lines = diff(
-      { settings: { env: { LOG_LEVEL: "info", OLD: "ghp_oldSecretToken1234567890abcdef" } } },
+      { template: { env: { LOG_LEVEL: "info", OLD: "ghp_oldSecretToken1234567890abcdef" } } },
       {
-        settings: {
+        template: {
           env: { LOG_LEVEL: "debug", NEW: "sk-ant-api03-newSecretValue0123456789" },
         },
       },
@@ -99,6 +102,34 @@ describe("describeDocChanges", () => {
     const text = lines.join("\n");
     for (const v of ["debug", "info", "ghp_", "sk-ant"]) expect(text).not.toContain(v);
   });
+
+  it("names the credential, projects, may_spawn and permission mode changes", () => {
+    expect(
+      diff(
+        { template: { credential: "work", projects: ["a"], may_spawn: ["dev"] } },
+        {
+          template: {
+            credential: "team",
+            projects: ["b"],
+            may_spawn: ["designer"],
+            permission_mode: "bypass",
+          },
+        },
+      ),
+    ).toEqual([
+      "added project b",
+      "credential: work → team",
+      "may spawn: added designer",
+      "may spawn: removed dev",
+      "permission mode: default → bypass",
+      "removed project a",
+    ]);
+  });
+
+  it("a settings.json env is any other settings key: its name, never its value", () =>
+    expect(diff({}, { settings: { env: { A: "sk-ant-x" } } })).toEqual([
+      "settings key env changed",
+    ]));
 
   it("MCP changes name the server and never command, args, URL or headers", () => {
     const lines = diff(
@@ -170,8 +201,6 @@ describe("describeDocChanges", () => {
             name: "a",
             display_name: "A",
             description: "d",
-            projects: ["p"],
-            runtime: "docker",
           },
         },
         {
@@ -179,8 +208,6 @@ describe("describeDocChanges", () => {
             name: "b",
             display_name: "B",
             description: "e",
-            projects: ["q"],
-            runtime: "local",
           },
         },
       ),
@@ -245,10 +272,10 @@ describe("summarizeChanges", () => {
       ]),
     ).toBe("warm window, max live spawns, permission mode"));
 
-  it("names can spawn and template skills kinds", () =>
-    expect(
-      summarizeChanges(["can spawn: added x", "template skills off", "added template skill y"]),
-    ).toBe("can spawn, template skills, 1 template skill"));
+  it("names may spawn, project and template skills kinds", () =>
+    expect(summarizeChanges(["may spawn: added x", "added project p", "persona changed"])).toBe(
+      "may spawn, 1 project, persona",
+    ));
 
   it("is empty for no lines", () => expect(summarizeChanges([])).toBe(""));
 });
@@ -293,6 +320,16 @@ describe("describeChanges with the Library", () => {
       side({ x: sha("b") }, doc({ template: { model: "b" } })),
     );
     expect(lines).toEqual(["model: a → b", "skill x updated aaaaaaa → bbbbbbb"]);
+  });
+
+  it("names a persona change, never its text, when both sides carry one", () => {
+    const withPersona = (persona: string | null) => ({ ...side({}), persona });
+    expect(describeChanges(withPersona("You review UI."), withPersona("You write code."))).toEqual([
+      "persona changed",
+    ]);
+    expect(describeChanges(withPersona(null), withPersona("x"))).toEqual(["persona changed"]);
+    expect(describeChanges(withPersona("x"), withPersona("x"))).toEqual([]);
+    expect(describeChanges(side({}), withPersona("x"))).toEqual([]);
   });
 
   it("summarizes library lines under skills", () => {

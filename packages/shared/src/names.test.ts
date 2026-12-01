@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { isReservedSecretName, nameSchema, secretNameSchema } from "./names.ts";
+import { isReservedSecretName } from "./env-names.ts";
+import { nameSchema, secretNameSchema } from "./names.ts";
 
 test("names and secret names", () => {
   expect(nameSchema.safeParse("app").success).toBe(true);

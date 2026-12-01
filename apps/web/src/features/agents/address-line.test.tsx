@@ -173,7 +173,7 @@ test("a new agent's line draws no face: its face comes from the ref the server m
   expect(document.querySelector("[data-agent-avatar]")).toBeNull();
 });
 
-test("the edit line draws the agent's own avatar, the template's avatar.svg when it has one", () => {
+test("the edit line draws the agent's own avatar, its avatar.svg when it has one", () => {
   routes();
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
@@ -184,12 +184,12 @@ test("the edit line draws the agent's own avatar, the template's avatar.svg when
         handleTouched
         onHandle={() => {}}
         agentRef="a1b2c3d4"
-        avatar={{ template: "lead", avatarVersion: "v1", color: 4 }}
+        avatar={{ avatarVersion: "v1", color: 4 }}
       />
     </QueryClientProvider>,
   );
   expect(document.querySelector("[data-agent-avatar] img")).toHaveAttribute(
     "src",
-    "/api/templates/lead/avatar.svg?v=v1",
+    "/api/agents/a1b2c3d4/avatar.svg?v=v1",
   );
 });

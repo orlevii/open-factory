@@ -241,6 +241,37 @@ test("write_template_file cannot change runtime; the refusal names the field and
   expect(read("dev", "template.yaml")).toBe(before);
 });
 
+test("create_template and write_template_file refuse can_spawn, as an argument and in template.yaml", async () => {
+  const c = await call("hr-bot", "create_template", {
+    name: "spawner",
+    display_name: "Spawner",
+    can_spawn: ["dev"],
+  });
+  expect(c.err).toBe(true);
+  expect(c.text).toContain("can_spawn");
+  expect(existsSync(dirOf("spawner"))).toBe(false);
+  const before = read("dev", "template.yaml");
+  const base = await hashOf("hr-bot", "dev", "template.yaml");
+  const arg = await call("hr-bot", "write_template_file", {
+    name: "dev",
+    file: "AGENTS.md",
+    content: "# Developer\n",
+    base_hash: await hashOf("hr-bot", "dev", "AGENTS.md"),
+    can_spawn: ["dev"],
+  });
+  expect(arg.err).toBe(true);
+  expect(arg.text).toContain("can_spawn");
+  const inYaml = await call("hr-bot", "write_template_file", {
+    name: "dev",
+    file: "template.yaml",
+    content: `${before}can_spawn:\n  - dev\n`,
+    base_hash: base,
+  });
+  expect(inYaml.err).toBe(true);
+  expect(inYaml.text).toContain("can_spawn");
+  expect(read("dev", "template.yaml")).toBe(before);
+});
+
 test("write_template_file refuses a settings.json key outside the allowlist and leaves the file untouched", async () => {
   const before = read("dev", "settings.json");
   const r = await call("hr-bot", "write_template_file", {

@@ -77,9 +77,6 @@ export function TemplateList({ dir, templates }: { dir: string; templates: Summa
                     {t.runtime === "docker" ? "Docker" : "Local"}
                   </span>
                 )}
-                <span className="@min-[60rem]:shrink-0">
-                  {t.agentCount === 0 ? "No agents" : plural(t.agentCount, "agent")}
-                </span>
               </span>
               <ValidationState errors={t.errors} warnings={t.warnings} />
             </Link>

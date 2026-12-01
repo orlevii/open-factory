@@ -10,6 +10,7 @@ import { createQueryClient } from "@/lib/query-client";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { json, mockApi } from "@/test/mock-api";
 import { SetupProbe } from "@/test/setup-probe";
+import { templatesQueryOptions } from "./api";
 import { NewTemplateForm } from "./new-template-form";
 
 beforeEach(() => {
@@ -27,7 +28,6 @@ const list =
         name,
         errors: 0,
         warnings: 0,
-        agentCount: 0,
       })),
     });
 const created = (name: string) => () =>
@@ -38,7 +38,6 @@ const created = (name: string) => () =>
         path: `/d/${name}`,
         files: [],
         issues: [],
-        agents: [],
         avatar: { version: null, tooLarge: false },
       },
     },
@@ -48,8 +47,9 @@ const created = (name: string) => () =>
 function mount(then: "open-editor" | "return" = "open-editor", extra = {}) {
   const onDone = vi.fn();
   const onCancel = vi.fn();
+  const client = createQueryClient();
   const view = render(
-    <QueryClientProvider client={createQueryClient()}>
+    <QueryClientProvider client={client}>
       <Sheet open onOpenChange={() => {}}>
         <SheetContent>
           <SheetHeader>
@@ -66,7 +66,7 @@ function mount(then: "open-editor" | "return" = "open-editor", extra = {}) {
       </Sheet>
     </QueryClientProvider>,
   );
-  return { onDone, onCancel, unmount: view.unmount };
+  return { onDone, onCancel, client, unmount: view.unmount };
 }
 const dialog = () => screen.findByRole("dialog", { name: "New template" });
 
@@ -83,6 +83,32 @@ test("fields: Display name, the folder line, Description; the name follows the d
   await userEvent.type(within(d).getByLabelText("Display name"), "Priya Nair");
   expect(within(d).getByText("templates/priya-nair")).toBeInTheDocument();
   expect(within(d).getByRole("button", { name: "Change" })).toBeInTheDocument();
+});
+
+test("the created template joins the list as a summary row, with no agent count", async () => {
+  mockApi({
+    "GET /api/templates": list("dev"),
+    "POST /api/templates": created("priya-nair"),
+  });
+  // Read when the form reports the name: the list then refetches from the server.
+  let row: unknown;
+  const onDone = vi.fn(() => {
+    row = client
+      .getQueryData(templatesQueryOptions.queryKey)
+      ?.templates.find((t) => t.name === "priya-nair");
+  });
+  const { client } = mount("open-editor", { onDone });
+  const d = await dialog();
+  await userEvent.type(within(d).getByLabelText("Display name"), "Priya Nair{Enter}");
+  await waitFor(() => expect(onDone).toHaveBeenCalled());
+  expect(row).toStrictEqual({
+    name: "priya-nair",
+    displayName: undefined,
+    description: undefined,
+    runtime: undefined,
+    errors: 0,
+    warnings: 0,
+  });
 });
 
 test("a taken folder gets -2", async () => {

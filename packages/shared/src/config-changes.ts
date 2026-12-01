@@ -2,8 +2,8 @@ import type { ConfigDoc } from "./config.ts";
 import { canonicalJson } from "./config-merge.ts";
 
 /**
- * Secret-safe change lines (spec §7.2). Values appear only for model, effort, image, permission mode,
- * numbers, and permission rules; env vars, MCP servers and unknown settings keys show a name and a kind.
+ * Secret-safe change lines (spec §7.2). Values appear only for model, effort, image, permission mode, the
+ * credential's name, numbers, project, profile and secret names, and permission rules; env vars, MCP servers and unknown settings keys show a name and a kind.
  */
 
 type Rec = Record<string, unknown>;
@@ -24,7 +24,9 @@ const SCALARS: readonly (readonly [key: string, label: string, unit?: string])[]
   ["effort", "effort"],
   ["warm_window_minutes", "warm window", " min"],
   ["image", "image"],
+  ["runtime", "runtime"],
   ["permission_mode", "permission mode"],
+  ["credential", "credential"],
 ];
 
 /** `withValue` lists show the item (a name or a rule); a trust note shows nothing. */
@@ -75,10 +77,12 @@ export interface Library {
   skills: Record<string, string>;
 }
 
-/** A merged doc with what the Library resolved it to: the unit `describeChanges` compares. */
+/** An effective doc with what the Library resolved it to, and the persona: the unit `describeChanges` compares. */
 export interface ConfigSnapshot {
   doc: ConfigDoc;
   library: Library;
+  /** `config/AGENTS.md` (null: absent); undefined when a side doesn't know it, which compares as unchanged. */
+  persona?: string | null;
 }
 
 const MISSING = "missing";
@@ -118,8 +122,8 @@ function skillLines(a: Record<string, string>, b: Record<string, string>): strin
  */
 export function describeDocChanges(a: ConfigDoc, b: ConfigDoc): string[] {
   const out: string[] = [];
-  const ta = rec(a.template);
-  const tb = rec(b.template);
+  const ta = rec(a.yaml);
+  const tb = rec(b.yaml);
 
   for (const [key, label, unit = ""] of SCALARS)
     if (canonicalJson(ta[key]) !== canonicalJson(tb[key]))
@@ -129,7 +133,8 @@ export function describeDocChanges(a: ConfigDoc, b: ConfigDoc): string[] {
 
   out.push(...listLines(ta.skills, tb.skills, "skill"));
   out.push(...listLines(ta.secrets, tb.secrets, "secret"));
-  out.push(...listLines(ta.can_spawn, tb.can_spawn, "can spawn", { prefix: true }));
+  out.push(...listLines(ta.projects, tb.projects, "project"));
+  out.push(...listLines(ta.may_spawn, tb.may_spawn, "may spawn", { prefix: true }));
   out.push(...listLines(ta.local_skill_names, tb.local_skill_names, "template skill"));
 
   const sa = rec(a.settings);
@@ -144,12 +149,12 @@ export function describeDocChanges(a: ConfigDoc, b: ConfigDoc): string[] {
   out.push(...listLines(ma.soft_deny, mb.soft_deny, "deny rule", { value: "code" }));
   out.push(...listLines(ma.hard_deny, mb.hard_deny, "deny rule", { value: "code" }));
 
-  out.push(...namedLines(rec(sa.env), rec(sb.env), "env"));
+  out.push(...namedLines(rec(ta.env), rec(tb.env), "env"));
   out.push(...namedLines(rec(a.mcp?.mcpServers), rec(b.mcp?.mcpServers), "MCP server"));
 
   // Every other settings key, and what is left of `permissions` and `autoMode` after their lists above.
   const rest = (s: Rec, p: Rec, m: Rec): Rec => ({
-    ...withoutKeys(s, ["permissions", "autoMode", "env"]),
+    ...withoutKeys(s, ["permissions", "autoMode"]),
     permissions: withoutKeys(p, PERMISSION_LISTS),
     autoMode: withoutKeys(m, AUTO_LISTS),
   });
@@ -167,13 +172,18 @@ export function describeDocChanges(a: ConfigDoc, b: ConfigDoc): string[] {
 }
 
 /**
- * One line per change between two effective configs, sorted (spec §8.2): the doc's lines plus what the Library
- * resolved differently (a skill update). `[]` when nothing a running agent sees changed.
+ * One line per change between two effective configs, sorted (spec §8.2): the doc's lines, what the Library
+ * resolved differently (a skill update) and a persona change. `[]` when nothing a running agent sees changed.
  */
 export function describeChanges(a: ConfigSnapshot, b: ConfigSnapshot): string[] {
+  const persona =
+    a.persona !== undefined && b.persona !== undefined && a.persona !== b.persona
+      ? ["persona changed"]
+      : [];
   return [
     ...describeDocChanges(a.doc, b.doc),
     ...skillLines(a.library.skills, b.library.skills),
+    ...persona,
   ].sort();
 }
 
@@ -186,7 +196,9 @@ const KINDS: readonly Kind[] = [
   { test: /^(added|removed) (allow|deny) rule/, label: "rule", plural: "rules" },
   { test: /^(added|removed) trust note/, label: "trust note", plural: "trust notes" },
   { test: /^(added|removed) template skill /, label: "template skill", plural: "template skills" },
-  { test: /^can spawn: /, label: "can spawn" },
+  { test: /^(added|removed) project /, label: "project", plural: "projects" },
+  { test: /^may spawn: /, label: "may spawn" },
+  { test: /^persona changed$/, label: "persona" },
   { test: /^env /, label: "env var", plural: "env vars" },
   { test: /^MCP server /, label: "MCP server", plural: "MCP servers" },
   { test: /^settings key /, label: "settings key", plural: "settings keys" },

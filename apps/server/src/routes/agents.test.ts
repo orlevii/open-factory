@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { schema } from "@open-factory/db";
-import { MAX_FOCUS_CHARS, refOf } from "@open-factory/shared";
+import { MAX_FOCUS_CHARS } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
@@ -10,12 +10,14 @@ import { AgentService, endedAgentsQuery } from "../agents/agent-service.ts";
 import { CompactingError } from "../agents/errors.ts";
 import { AgentEndedError } from "../agents/message-cancel.ts";
 import { PolicyInputs } from "../agents/policy-inputs.ts";
+import { runDefaultsFrom } from "../agents/run-settings.ts";
 import { ev, FakeDriver } from "../agents/testing/fake-driver.ts";
 import { agentRecords, principalsByHandles } from "../principals/principal-store.ts";
 import { WORKSPACE_GRACE_MS } from "../spawning/lifecycle.ts";
 import { makeTestApp, runtimeOf } from "../test/helpers.ts";
 import { principalSql, seedTestUser, UNKNOWN_REF } from "../test/principals.ts";
 import { png, zip } from "../uploads/fixtures.ts";
+import { agentConfigDir } from "../workspace/paths.ts";
 
 let t: Awaited<ReturnType<typeof makeTestApp>>;
 let cookie: string;
@@ -263,7 +265,7 @@ test("an archived agent refuses messages (as a result), compact and interrupt (4
   }
 });
 
-test("agent management routes: create, patch, reset-persona, archive, unarchive, list filter, bad handles", async () => {
+test("agent management routes: create, patch, archive, unarchive, list filter, bad handles", async () => {
   const t2 = await makeTestApp({ harnessDriver: new FakeDriver() });
   try {
     const c2 = (await t2.signUpUser({ handle: "or4" })).cookie;
@@ -312,8 +314,8 @@ test("agent management routes: create, patch, reset-persona, archive, unarchive,
     await seedTestUser(t2.db, "off");
     await t2.sql`update users set disabled_at = now() where id = (select id from principals where handle = 'off')`;
     await t2.sql.unsafe(principalSql("boss-kid1-id", "agent", "boss-kid1"));
-    await t2.sql`insert into agents (id, display_name, template, config, runtime, credential_id, kind, reports_to)
-      select 'boss-kid1-id', 'Kid', template, config, runtime, credential_id, 'ephemeral', id
+    await t2.sql`insert into agents (id, display_name, kind, reports_to)
+      select 'boss-kid1-id', 'Kid', 'ephemeral', id
       from agents where id = (select id from principals where handle = 'boss')`;
     for (const reportsTo of [await t2.refOf("off"), await t2.refOf("boss-kid1")]) {
       const refused = await call("POST", "/api/agents", { ...body, handle: "nobody", reportsTo });
@@ -358,15 +360,6 @@ test("agent management routes: create, patch, reset-persona, archive, unarchive,
       expect(rejected.statusCode).toBe(400);
       expect(rejected.json().error.code).toBe("validation_error");
     }
-    const [bossRow] =
-      await t2.sql`select id from agents where id = (select id from principals where handle = 'boss')`;
-    const bossDir = path.join(t2.factoryHome, "agents", refOf(String(bossRow?.id)));
-    writeFileSync(path.join(bossDir, "AGENTS.md"), "edited");
-    const rp = await call("POST", `/api/agents/${await t2.refOf("boss")}/reset-persona`);
-    expect(rp.statusCode).toBe(200);
-    expect(rp.json()).toMatchObject({ applied: "now", backupDir: expect.any(String) });
-    expect(readFileSync(path.join(bossDir, "AGENTS.md"), "utf8")).toBe("# Lead\n");
-
     expect((await call("POST", `/api/agents/${await t2.refOf("boss")}/archive`)).statusCode).toBe(
       200,
     );
@@ -387,7 +380,6 @@ test("agent management routes: create, patch, reset-persona, archive, unarchive,
       ["GET", "/api/agents/..%2F..%2Fetc"],
       ["GET", "/api/agents/..%2F..%2Fetc/events"],
       ["PATCH", "/api/agents/..%2F..%2Fetc"],
-      ["POST", "/api/agents/..%2F..%2Fetc/reset-persona"],
       ["POST", "/api/agents/..%2F..%2Fetc/archive"],
       ["POST", "/api/agents/..%2F..%2Fetc/unarchive"],
       ["POST", "/api/agents/..%2F..%2Fetc/compact"],
@@ -431,8 +423,8 @@ describe("S7: terminate, workspace pin, the ended list, summary fields", () => {
   const child = async (handle: string) => {
     const id = randomUUID();
     await s.sql.unsafe(principalSql(id, "agent", handle));
-    await s.sql`insert into agents (id, display_name, template, config, runtime, credential_id, kind, reports_to)
-      select ${id}, 'Kid', template, config, runtime, credential_id, 'ephemeral', id
+    await s.sql`insert into agents (id, display_name, kind, reports_to)
+      select ${id}, 'Kid', 'ephemeral', id
       from agents where id = ${bossId}`;
     mkdirSync(path.join(s.factoryHome, "agents", handle), { recursive: true });
   };
@@ -519,11 +511,10 @@ describe("S7: terminate, workspace pin, the ended list, summary fields", () => {
     }
   });
 
-  test("a spawned agent answers 409 ephemeral_agent to PATCH, reset-persona, archive, unarchive", async () => {
+  test("a spawned agent answers 409 ephemeral_agent to PATCH, archive, unarchive", async () => {
     await child("boss-cc33");
     for (const [m, url, payload] of [
       ["PATCH", "", { description: "x" }],
-      ["POST", "/reset-persona", undefined],
       ["POST", "/archive", undefined],
       ["POST", "/unarchive", undefined],
     ] as const) {
@@ -615,9 +606,9 @@ describe("S7: terminate, workspace pin, the ended list, summary fields", () => {
   test("a terminated agent whose stop failed is stuck, loaded or not", async () => {
     const ffId = randomUUID();
     await s.sql.unsafe(principalSql(ffId, "agent", "boss-ff66"));
-    await s.sql`insert into agents (id, display_name, template, config, runtime, credential_id, kind, reports_to,
+    await s.sql`insert into agents (id, display_name, kind, reports_to,
         terminated_at, terminated_by, status, error_kind, last_error)
-      select ${ffId}, 'Kid', template, config, runtime, credential_id, 'ephemeral', id,
+      select ${ffId}, 'Kid', 'ephemeral', id,
         now(), null, 'errored', 'stop_failed', 'x'
       from agents where id = ${bossId}`;
     const listed = (await call("GET", "/api/agents?ended=only")).json().agents;
@@ -653,8 +644,8 @@ describe("S7: the ended list is bounded", () => {
         insert into principals (id, kind, handle, ref)
         select id, 'agent', 'old-' || i, substr(md5(id), 1, 8) from ids
       )
-      insert into agents (id, display_name, template, config, runtime, credential_id, reports_to, archived_at)
-      select ids.id, 'Old', template, config, runtime, credential_id, reports_to,
+      insert into agents (id, display_name, reports_to, archived_at)
+      select ids.id, 'Old', reports_to,
              now() - make_interval(hours => 1 + ids.i)
       from agents, ids where agents.id = (select id from principals where handle = 'boss')`;
   };
@@ -663,8 +654,8 @@ describe("S7: the ended list is bounded", () => {
     await archived(199);
     const newId = randomUUID();
     await s.sql.unsafe(principalSql(newId, "agent", "boss-new1"));
-    await s.sql`insert into agents (id, display_name, template, config, runtime, credential_id, kind, reports_to, terminated_at, terminated_by)
-      select ${newId}, 'Kid', template, config, runtime, credential_id, 'ephemeral', id, now(), null
+    await s.sql`insert into agents (id, display_name, kind, reports_to, terminated_at, terminated_by)
+      select ${newId}, 'Kid', 'ephemeral', id, now(), null
       from agents where id = (select id from principals where handle = 'boss')`;
     let r = (await get("/api/agents?ended=only")).json();
     expect(r.agents).toHaveLength(200);
@@ -707,19 +698,18 @@ describe("S7: the ended list is bounded", () => {
       runtimes: s.app.runtimes,
       log: s.app.log,
       router: s.app.router,
-      store: s.app.store,
       bus: s.app.bus,
-      configChanges: s.app.configChanges,
+      configs: s.app.configStore,
       localRuntimeAllowed: () => true,
-      policy: new PolicyInputs({ db }),
+      runDefaults: runDefaultsFrom(s.app.factorySettings, s.app.config.defaultImage),
+      defaultRuntime: () => "docker",
+      policy: new PolicyInputs({ db, defaultRuntime: () => "docker" }),
       publishPrincipal: s.app.publishPrincipal,
     });
     for (const ended of ["exclude", "only"] as const) {
       queries.length = 0;
       await svc.list(ended);
-      const unscoped = queries.filter(
-        (q) => /from "(agents|agent_project_grants)"/.test(q) && !/ where /.test(q),
-      );
+      const unscoped = queries.filter((q) => /from "agents"/.test(q) && !/ where /.test(q));
       expect(unscoped, ended).toEqual([]);
     }
     queries.length = 0;
@@ -993,7 +983,7 @@ describe("U3 §13.3: stored commands and GET /api/agents/:ref/commands", () => {
     const skill = path.join(s.hostSkillsDir, "research");
     mkdirSync(skill, { recursive: true });
     writeFileSync(path.join(skill, "SKILL.md"), "---\nname: research\ndescription: x\n---\n");
-    await s.seedAgent({ config: { template: { skills: ["research"] } } });
+    await s.seedAgent({ yaml: { skills: ["research"] } });
     cookie = (await s.signUpUser({ handle: "or13" })).cookie;
   });
   afterAll(() => s.close());
@@ -1094,12 +1084,11 @@ describe("U3 §13.3: stored commands and GET /api/agents/:ref/commands", () => {
     await s.app.store.saveCommands(agent.id, list, "2.1.327");
   });
 
-  test("stale when the template's skills changed after the list was stored", async () => {
-    const [agent] = await s.db.select().from(schema.agents);
-    if (!agent) throw new Error("no agent");
-    await s.db
-      .update(schema.agents)
-      .set({ config: { template: { skills: ["research", "triage"] } } });
+  test("stale when agent.yaml's skills changed after the list was stored", async () => {
+    // A hand edit of agent.yaml (seeded as JSON, which is YAML) adds a skill.
+    const file = path.join(agentConfigDir(s.factoryHome, s.seededRef("dev")), "agent.yaml");
+    const yaml = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+    writeFileSync(file, JSON.stringify({ ...yaml, skills: ["research", "triage"] }));
     const body = (await get()).json();
     expect(body).toMatchObject({ source: "session", stale: true });
     // The session's list stays what the menu shows until the next start.

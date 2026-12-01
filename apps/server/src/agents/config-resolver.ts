@@ -1,62 +1,85 @@
+import { createHash } from "node:crypto";
 import {
-  type AgentOverlay,
-  agentOverlaySchema,
+  type AgentYaml,
   type ConfigDoc,
+  canonicalJson,
+  isReservedEnvName,
   type Library,
-  mergeConfig,
-  type TemplateConfig,
-  templateYamlSchema,
-  yamlPart,
+  type RunSettingKey,
+  resolveRunSettings,
 } from "@open-factory/shared";
-import { ApiError } from "../errors.ts";
 import type { LibraryIndex } from "../library/library-index.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
-import type { TemplateIndex } from "../templates/template-index.ts";
+import type { AgentConfigStore } from "./config-store.ts";
 import { AgentStartError } from "./errors.ts";
+import type { RunDefaults } from "./run-settings.ts";
+
+/** The agent's yaml with every run setting resolved (spec §7.1). */
+export type AgentRunConfig = AgentYaml & {
+  image: string;
+  warmWindowMinutes: number;
+  credential: string;
+};
 
 /**
- * What an agent runs with: the merged three-part document and the parsed template config (spec §6.1).
- * `templateSkills` is what the template alone lists, so a failure names its fix.
+ * What an agent runs with: the parsed three-part document (its yaml part has the run settings filled in), the typed
+ * config, where each run setting came from, the persona and what the Library resolved the skills to (spec §6.1).
  */
 export type Effective = {
   doc: ConfigDoc;
-  config: TemplateConfig;
-  /** The skills the template alone lists, so a skill that doesn't resolve names its fix. */
-  templateSkills: string[];
+  config: AgentRunConfig;
+  sources: Record<RunSettingKey, "agent" | "factory">;
+  persona: string | null;
   /** What the Library resolved the config's skills to (spec §8.1); kept as `started`. */
   library: Library;
 };
 
-const missing = (template: string) => new AgentStartError(`Template ${template} no longer exists.`);
-const invalidTemplate = (template: string) =>
-  new AgentStartError(`Template ${template} has errors. Fix it in Templates.`, "template");
-const invalidOverlay = (handle: string) =>
+const invalid = (handle: string) =>
   new AgentStartError(
-    `The configuration of @${handle} is invalid. Fix it in Configuration.`,
+    `The configuration of @${handle} is invalid. Fix it in Configure.`,
     "config",
     `The configuration of @${handle} is invalid.`,
   );
+const noSpawner = (handle: string) =>
+  new AgentStartError(
+    `@${handle} is a spawned agent but has no spawner to take its credential and projects from.`,
+    "config",
+  );
+/**
+ * A spawned agent's spawner whose config can't be read. Its own error names its configuration, which the child's owner
+ * can't act on from the child: no fix.
+ */
+export const spawnerUnreadable = (spawner: AgentRecord, agent: AgentRecord) =>
+  new AgentStartError(
+    `The configuration of @${spawner.handle}, which spawned @${agent.handle}, can't be read, so @${agent.handle} can't start.`,
+  );
+const noCredential = () =>
+  new AgentStartError("No credential: set a default credential in Settings → Factory.", "config");
 
 /**
- * The parsed config of a merged doc, with the agent's fixed runtime (spec §6.6); undefined when it doesn't parse.
+ * Hash of what a start would run with: "Changes apply at next start" compares these. The typed config, not the yaml as
+ * written, so writing out a default (`permission_mode: auto`) changes nothing.
  */
-export function configOf(
-  doc: ConfigDoc,
-  runtime: AgentRecord["runtime"],
-): TemplateConfig | undefined {
-  const parsed = templateYamlSchema.safeParse(yamlPart(doc.template));
-  return parsed.success ? { ...parsed.data, runtime } : undefined;
-}
+export const effectiveHash = (e: Effective): string =>
+  createHash("sha256")
+    .update(
+      canonicalJson({
+        config: e.config,
+        settings: e.doc.settings,
+        mcp: e.doc.mcp,
+        persona: e.persona,
+        library: e.library,
+      }),
+    )
+    .digest("hex");
 
-/**
- * Computes an agent's effective config at a start: the current template plus its overlay (spec §6.1).
- * Messages are the spec constants; they never carry a config value.
- */
+/** Computes an agent's effective config at a start: its files over the factory defaults (spec §6.1, §7.1). */
 export class ConfigResolver {
   constructor(
     private readonly d: {
-      templates: Pick<TemplateIndex, "loadValid">;
+      configs: Pick<AgentConfigStore, "parsed">;
       library: Pick<LibraryIndex, "resolveSkill">;
+      runDefaults: () => RunDefaults;
     },
   ) {}
 
@@ -65,7 +88,7 @@ export class ConfigResolver {
    * doesn't (the start fails on it; a comparison ignores it).
    */
   async libraryOf(doc: ConfigDoc): Promise<Library> {
-    const listed = doc.template.skills;
+    const listed = doc.yaml.skills;
     const skills: Record<string, string> = {};
     for (const name of Array.isArray(listed) ? listed : []) {
       if (typeof name !== "string") continue;
@@ -75,40 +98,59 @@ export class ConfigResolver {
     return { skills };
   }
 
-  async effective(agent: AgentRecord): Promise<Effective> {
-    let base: ConfigDoc;
-    try {
-      base = (await this.d.templates.loadValid(agent.template)).doc;
-    } catch (err) {
-      if (err instanceof ApiError) {
-        if (err.code === "template_missing" || err.code === "template_not_found")
-          throw missing(agent.template);
-        if (err.code === "template_invalid") throw invalidTemplate(agent.template);
+  /** A spawned agent (`kind === "ephemeral"`) runs on its spawner's credential and projects (spec §9), never its own. */
+  async effective(agent: AgentRecord, spawner?: AgentRecord): Promise<Effective> {
+    const parsed = await this.d.configs.parsed(agent.ref);
+    if ("issues" in parsed) throw invalid(agent.handle);
+    // A hand-edited file skips the write-time check (validateConfigWrite): a tier-1 env name (factory-owned or
+    // process-critical) fails the start here, so it can never reach a process. Configure shows the issue.
+    if (Object.keys(parsed.yaml.env).some(isReservedEnvName)) throw invalid(agent.handle);
+    let yaml = parsed.yaml;
+    let doc = parsed.doc;
+    const { values, sources } = resolveRunSettings(yaml, this.d.runDefaults());
+    let credential = values.credential;
+    let projects = yaml.projects;
+    if (agent.kind === "ephemeral") {
+      if (!spawner) throw noSpawner(agent.handle);
+      let s: Effective;
+      try {
+        s = await this.effective(spawner);
+      } catch (err) {
+        if (err instanceof AgentStartError) throw spawnerUnreadable(spawner, agent);
+        throw err;
       }
-      throw err;
+      credential = s.config.credential;
+      projects = s.config.projects;
+      sources.credential = s.sources.credential;
     }
-    // A spawned agent's overlay is always empty: it can't be configured (spec §6.1).
-    let overlay: AgentOverlay = {};
-    if (agent.kind !== "ephemeral") {
-      const checked = agentOverlaySchema.safeParse(agent.config);
-      if (!checked.success) throw invalidOverlay(agent.handle);
-      overlay = checked.data;
-    }
-    const doc = mergeConfig(base, overlay);
-    // The runtime is fixed at creation (spec §6.6): the row wins over the template.
-    const config = configOf(doc, agent.runtime);
-    // The template parsed on its own, so a failure here is the overlay's.
-    if (!config) throw invalidOverlay(agent.handle);
-    const listedSkills = base.template.skills;
-    const templateSkills = Array.isArray(listedSkills)
-      ? listedSkills.filter((p): p is string => typeof p === "string")
-      : [];
-    return { doc, config, templateSkills, library: await this.libraryOf(doc) };
+    if (!credential) throw noCredential();
+    const { runtime: _runtime, ...filled } = values;
+    const { projects: _own, ...rest } = yaml;
+    yaml = { ...rest, ...filled, credential, projects };
+    doc = {
+      ...doc,
+      yaml: {
+        ...doc.yaml,
+        ...(values.model ? { model: values.model } : {}),
+        ...(values.effort ? { effort: values.effort } : {}),
+        image: values.image,
+        warm_window_minutes: values.warmWindowMinutes,
+        credential,
+        projects,
+      },
+    };
+    return {
+      doc,
+      config: yaml as AgentRunConfig,
+      sources,
+      persona: parsed.persona,
+      library: await this.libraryOf(doc),
+    };
   }
 
   /**
    * I2 §6.2: the skills of the running process (`started`), else those the next start would have. None when the config
-   * can't be read (a missing or broken template, an invalid overlay): that start fails closed anyway.
+   * can't be read (an invalid config, no credential): that start fails closed anyway.
    */
   async skillsOf(agent: AgentRecord, started: Effective | undefined): Promise<string[]> {
     if (started) return started.config.skills;

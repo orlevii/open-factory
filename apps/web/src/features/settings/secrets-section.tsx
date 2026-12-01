@@ -91,10 +91,17 @@ function UpdateForm({
   );
 }
 
-function deleteBody(users: string[]) {
-  if (users.length === 0) return "Its value is erased. No agent uses it.";
-  const verb = users.length === 1 ? "restarts" : "restart";
-  return `Its value is erased. ${mentions(users)} ${verb} when idle without it and won't start until you add it again.`;
+/** What a delete costs (spec §13.7): the live agents that restart without it, then the archived ones, marked. */
+function deleteBody(users: string[], archived: string[]) {
+  const live =
+    users.length === 0
+      ? "Its value is erased. No agent uses it."
+      : `Its value is erased. ${mentions(users)} ${users.length === 1 ? "restarts" : "restart"} when idle without it and won't start until you add it again.`;
+  if (archived.length === 0) return live;
+  const marked = archived.map((h) => `@${h} (archived)`);
+  const list =
+    marked.length === 1 ? marked[0] : `${marked.slice(0, -1).join(", ")} and ${marked.at(-1)}`;
+  return `${live} Also used by ${list}.`;
 }
 
 export function SecretsSection({ addSecret }: { addSecret?: string }) {
@@ -203,7 +210,12 @@ export function SecretsSection({ addSecret }: { addSecret?: string }) {
                       · updated <TimeAgo iso={s.updatedAt} />
                     </span>
                   </span>
-                  <Usage active={s.usedBy} verb="Used by" none="Not used" />
+                  <Usage
+                    active={s.usedBy}
+                    archived={s.archivedUsedBy}
+                    verb="Used by"
+                    none="Not used"
+                  />
                 </RowLine>
                 <InlineOutcome
                   tone={rowOutcome[s.name]?.tone}
@@ -286,7 +298,7 @@ export function SecretsSection({ addSecret }: { addSecret?: string }) {
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
         title={`Delete secret ${confirming?.name ?? ""}?`}
-        body={deleteBody(confirming?.usedBy ?? [])}
+        body={deleteBody(confirming?.usedBy ?? [], confirming?.archivedUsedBy ?? [])}
         confirmLabel={`Delete ${confirming?.name ?? ""}`}
         pendingLabel="Deleting…"
         onConfirm={() => (confirming ? remove(confirming) : undefined)}

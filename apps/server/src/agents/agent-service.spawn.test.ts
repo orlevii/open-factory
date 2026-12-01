@@ -1,16 +1,18 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@open-factory/db";
 import { eq } from "drizzle-orm";
 import { afterEach, expect, test, vi } from "vitest";
+import { parse } from "yaml";
+import { mcpCall } from "../mcp/testing/mcp-client.ts";
 import { agentRecords } from "../principals/principal-store.ts";
 import { makeTestApp } from "../test/helpers.ts";
 import { seedTestUser } from "../test/principals.ts";
 import { asRunning } from "../test/running.ts";
-import { ev, FakeDriver, type FakeProcess } from "./testing/fake-driver.ts";
-import { sendAs } from "./testing/runtime-harness.ts";
+import { agentConfigDir } from "../workspace/paths.ts";
+import { ev, FakeDriver } from "./testing/fake-driver.ts";
 
 type T = Awaited<ReturnType<typeof makeTestApp>>;
 let t: T | undefined;
@@ -20,33 +22,27 @@ afterEach(async () => {
   t = undefined;
 });
 
+const HUMAN = { kind: "human", ref: "k7x2m9qd", handle: "or" } as const;
 const writeTemplate = (home: string, name: string, y: string) => {
   const d = path.join(home, "templates", name);
   mkdirSync(d, { recursive: true });
   writeFileSync(path.join(d, "template.yaml"), y);
   writeFileSync(path.join(d, "AGENTS.md"), `# ${name}\n`);
 };
-const leadYaml = (projects: string[]) =>
-  `name: lead\ndisplay_name: Lead\nruntime: local\ncan_spawn:\n  - dev\nprojects:\n${projects.map((p) => `  - ${p}\n`).join("")}`;
 
-/**
- * `lead` (created from its template: credential `work`, projects app and docs, may spawn `dev`, whose template lists only app).
- * A second credential `spare` exists.
- */
+/** Projects app and docs, credentials `work` and `spare`, templates lead, dev (lists only app) and designer. */
 async function setup() {
   const driver = new FakeDriver();
   t = await makeTestApp({ harnessDriver: driver });
   await seedTestUser(t.db, "or");
   const app = t;
-  const project = async (name: string) => {
-    const id = randomUUID();
-    await app.db
-      .insert(schema.projects)
-      .values({ id, name, hostPath: mkdtempSync(path.join(tmpdir(), `of-${name}-`)) });
-    return id;
-  };
-  const projects = { app: await project("app"), docs: await project("docs") };
-  const cred = async (name: string) => {
+  for (const name of ["app", "docs"])
+    await app.db.insert(schema.projects).values({
+      id: randomUUID(),
+      name,
+      hostPath: mkdtempSync(path.join(tmpdir(), `of-${name}-`)),
+    });
+  for (const name of ["work", "spare"]) {
     const id = randomUUID();
     await app.db.insert(schema.credentials).values({
       id,
@@ -54,17 +50,72 @@ async function setup() {
       kind: "oauth_token",
       valueEnc: app.app.vault.seal(`${name}-token`, `credentials:${id}`),
     });
-    return id;
-  };
-  const creds = { work: await cred("work"), spare: await cred("spare") };
-  writeTemplate(app.factoryHome, "lead", leadYaml(["app", "docs"]));
+  }
+  writeTemplate(app.factoryHome, "lead", "name: lead\ndisplay_name: Lead\nruntime: local\n");
   writeTemplate(
     app.factoryHome,
     "dev",
-    // Lists only app: a child still gets every project its spawner holds.
     "name: dev\ndisplay_name: Dev\nruntime: local\nprojects:\n  - app\n",
   );
-  await app.app.agents.create(
+  writeTemplate(
+    app.factoryHome,
+    "designer",
+    "name: designer\ndisplay_name: Designer\nruntime: local\ndescription: Designs.\n",
+  );
+  await app.app.templates.scan();
+  return { t: app, driver };
+}
+
+async function row(app: T, handle: string) {
+  const [r] = await agentRecords(app.db).where(eq(schema.principals.handle, handle));
+  if (!r) throw new Error(`no agent ${handle}`);
+  return r;
+}
+
+/** A human's save of agent.yaml (Configure), on the current hash. */
+async function saveYaml(app: T, handle: string, edit: (text: string) => string) {
+  const ref = await app.refOf(handle);
+  const { files } = await app.app.configs.getConfig(ref);
+  const current = files["agent.yaml"];
+  await app.app.configs.save(
+    ref,
+    { "agent.yaml": { content: edit(current.content ?? ""), baseHash: current.hash } },
+    HUMAN,
+  );
+}
+
+/** Wakes `handle` with a human message and ends its turn; returns the tools its live process sees. */
+async function toolsOf(app: T, driver: FakeDriver, handle: string, cookie: string) {
+  await app.app.inject({
+    method: "POST",
+    url: "/api/messages",
+    headers: { cookie },
+    payload: { to: [await app.refOf(handle)], body: "hi" },
+  });
+  const rt = await app.app.runtimes.load((await row(app, handle)).id);
+  await rt?.settled();
+  const p = driver.startsOf(handle).at(-1);
+  if (!p) throw new Error(`${handle} not started`);
+  p.emit(...ev.fullTurn());
+  await rt?.settled();
+  const r = await mcpCall(
+    `http://127.0.0.1:${app.app.agentListener.port}`,
+    p.spec.env.OPEN_FACTORY_AGENT_TOKEN as string,
+    "tools/list",
+    {},
+  );
+  return {
+    proc: p,
+    tools: r.json.result.tools as {
+      name: string;
+      inputSchema: { properties: Record<string, { enum?: string[] }> };
+    }[],
+  };
+}
+
+test("done-when 4: a new agent has no spawn_agent; after a human saves may_spawn and it restarts, it has it", async () => {
+  const { t, driver } = await setup();
+  await t.app.agents.create(
     {
       template: "lead",
       handle: "lead",
@@ -73,160 +124,66 @@ async function setup() {
       reportsTo: "or",
       credential: "work",
     },
-    { kind: "human", ref: "k7x2m9qd", handle: "or" },
+    HUMAN,
   );
-  const lead = await row(app, "lead");
-  // I2 §6.2: spawning follows the spawner's running process.
-  await asRunning(app.app, lead);
-  return { t: app, driver, lead, projects, creds };
-}
+  const ref = await t.refOf("lead");
+  expect(
+    parse(readFileSync(path.join(agentConfigDir(t.factoryHome, ref), "agent.yaml"), "utf8")),
+  ).not.toHaveProperty("may_spawn");
+  const { cookie } = await t.signUpUser();
+  const first = await toolsOf(t, driver, "lead", cookie);
+  const names = first.tools.map((x) => x.name);
+  expect(names).not.toContain("spawn_agent");
+  expect(names).not.toContain("terminate_agent");
 
-async function row(app: T, handle: string) {
-  const [r] = await agentRecords(app.db).where(eq(schema.principals.handle, handle));
-  if (!r) throw new Error(`no agent ${handle}`);
-  return r;
-}
-const grantIds = async (app: T, agentId: string) =>
-  (
-    await app.db
-      .select({ id: schema.agentProjectGrants.projectId })
-      .from(schema.agentProjectGrants)
-      .where(eq(schema.agentProjectGrants.agentId, agentId))
-  )
-    .map((r) => r.id)
-    .sort();
+  await saveYaml(t, "lead", (y) => `${y}may_spawn:\n  - designer\n`);
+  // The save restarts the idle agent: its process stops and the next message starts it on the new config.
+  await (await t.app.runtimes.load((await row(t, "lead")).id))?.settled();
+  await vi.waitFor(() => expect(first.proc.stopped).toBe(true));
+  const next = await toolsOf(t, driver, "lead", cookie);
+  expect(next.proc).not.toBe(first.proc);
+  const spawn = next.tools.find((x) => x.name === "spawn_agent");
+  expect(spawn?.inputSchema.properties.template?.enum).toEqual(["designer"]);
+  expect(next.tools.map((x) => x.name)).toContain("terminate_agent");
+});
 
-/** Spawns `dev-<suffix>` from lead, lets its brief start it, and ends its first turn: a started, idle child. */
-async function spawnIdle(app: T, driver: FakeDriver, spawnerId: string, suffix: string) {
-  const r = await app.app.spawner.spawn(
-    spawnerId,
-    { template: "dev", description: "Does the work", prompt: "Do it", suffix },
+test("a spawned child's agent.yaml is a template copy without projects or credential; both follow its spawner live", async () => {
+  const { t } = await setup();
+  await t.app.agents.create(
+    {
+      template: "lead",
+      handle: "lead",
+      displayName: "Lead",
+      description: "",
+      reportsTo: "or",
+      credential: "work",
+      projects: ["app", "docs"],
+      maySpawn: ["dev"],
+    },
+    HUMAN,
+  );
+  const lead = await row(t, "lead");
+  await asRunning(t.app, lead);
+  const r = await t.app.spawner.spawn(
+    lead.id,
+    { template: "dev", description: "Does the work", prompt: "Do it", suffix: "c1" },
     null,
   );
   if (!r.ok) throw new Error(r.message);
-  const rt = await app.app.runtimes.load(r.agentId);
-  if (!rt) throw new Error("no runtime");
-  await rt.settled();
-  const proc = driver.starts.find((p) => p.spec.agentId === r.agentId) as FakeProcess;
-  proc.emit(...ev.fullTurn(`sess-${suffix}`));
-  await rt.settled();
-  return { id: r.agentId, handle: r.handle, rt, proc };
-}
+  const child = await row(t, r.handle);
+  const dir = agentConfigDir(t.factoryHome, child.ref);
+  const yaml = parse(readFileSync(path.join(dir, "agent.yaml"), "utf8"));
+  expect(yaml).toEqual({ runtime: "local" });
+  expect(readFileSync(path.join(dir, "AGENTS.md"), "utf8")).toBe("# dev\n");
 
-test("a spawner's credential change rewrites its live children in the same transaction, restarts them, and moves their pause lookup", async () => {
-  const { t, driver, lead, creds } = await setup();
-  const child = await spawnIdle(t, driver, lead.id, "c1");
-  expect((await row(t, child.handle)).credentialId).toBe(creds.work);
-
-  await t.app.agents.update(
-    await t.refOf("lead"),
-    { credential: "spare" },
-    { kind: "human", ref: "k7x2m9qd", handle: "or" },
+  const effective = () => t.app.resolver.effective(child, lead);
+  expect((await effective()).config).toMatchObject({
+    credential: "work",
+    projects: ["app", "docs"],
+  });
+  // The spawner's own save reaches the child's next start: nothing was copied into the child.
+  await saveYaml(t, "lead", (y) =>
+    y.replace("credential: work", "credential: spare").replace(/projects:\n(\s+- \w+\n)+/, ""),
   );
-  expect((await row(t, "lead")).credentialId).toBe(creds.spare);
-  expect((await row(t, child.handle)).credentialId).toBe(creds.spare);
-  // The idle child got the restart: its process was stopped to apply the change.
-  await child.rt.settled();
-  expect(child.proc.stopped).toBe(true);
-  expect(child.rt.live().status).toBe("hibernated");
-
-  // The Supervisor reads the loaded runtime's credential: pausing the new one holds the child's next wake.
-  t.app.runtimes.supervisor.pause(creds.spare, new Date(Date.now() + 3_600_000), true);
-  const u = await t.signUpUser();
-  await sendAs(t.app.store, child.rt, {
-    fromUserId: u.user.id,
-    fromHandle: u.user.handle,
-    body: "hi",
-    urgent: false,
-  });
-  await child.rt.settled();
-  expect(t.app.runtimes.supervisor.isQueued(child.id)).toBe(true);
-  expect(child.rt.live().status).toBe("rate_limited");
-  expect(driver.starts.filter((p) => p.spec.agentId === child.id)).toHaveLength(1);
-});
-
-test("revoking one of the spawner's grants removes it from its children, and a running child restarts", async () => {
-  const { t, driver, lead, projects } = await setup();
-  const child = await spawnIdle(t, driver, lead.id, "g1");
-  expect(await grantIds(t, child.id)).toEqual([projects.app, projects.docs].sort());
-
-  await t.app.agents.update(
-    await t.refOf("lead"),
-    { projects: ["app"] },
-    { kind: "human", ref: "k7x2m9qd", handle: "or" },
-  );
-  expect(await grantIds(t, child.id)).toEqual([projects.app]);
-  await child.rt.settled();
-  expect(child.proc.stopped).toBe(true);
-
-  // Granting it back to the spawner gives it back to the child (a child holds all its spawner's grants).
-  await t.app.agents.update(
-    await t.refOf("lead"),
-    { projects: ["app", "docs"] },
-    { kind: "human", ref: "k7x2m9qd", handle: "or" },
-  );
-  expect(await grantIds(t, child.id)).toEqual([projects.app, projects.docs].sort());
-});
-
-test("terminated children are never touched by syncChildren", async () => {
-  const { t, driver, lead, creds, projects } = await setup();
-  const live = await spawnIdle(t, driver, lead.id, "l1");
-  const gone = await spawnIdle(t, driver, lead.id, "t1");
-  expect(await t.app.terminator.terminate(gone.id, await seedTestUser(t.db, "or"))).toEqual({
-    status: "terminated",
-  });
-  await gone.rt.settled();
-  const before = await row(t, gone.handle);
-
-  const changed = await t.db.transaction(async (tx) => {
-    await tx
-      .update(schema.agents)
-      .set({ credentialId: creds.spare })
-      .where(eq(schema.agents.id, lead.id));
-    return t.app.agents.syncChildren(tx, lead.id);
-  });
-  expect(changed).toEqual([live.id]);
-  expect(await row(t, gone.handle)).toEqual(before);
-  expect(await grantIds(t, gone.id)).toEqual([]);
-  // Nothing to change: an in-sync child isn't reported.
-  expect(await t.db.transaction((tx) => t.app.agents.syncChildren(tx, lead.id))).toEqual([]);
-  expect(await grantIds(t, live.id)).toEqual([projects.app, projects.docs].sort());
-});
-
-test("a child's forward holding its own row lock doesn't deadlock with a spawner update (spawner first, NO KEY UPDATE)", async () => {
-  const { t, driver, lead, creds } = await setup();
-  const child = await spawnIdle(t, driver, lead.id, "f1");
-  // A forward's stand-in: the child's row FOR NO KEY UPDATE, then (after the update waits on that row) a message row
-  // naming the spawner, whose FK takes KEY SHARE on the spawner row the update already holds.
-  let release!: () => void;
-  const released = new Promise<void>((r) => {
-    release = r;
-  });
-  let locked!: () => void;
-  const childLocked = new Promise<void>((r) => {
-    locked = r;
-  });
-  const forward = t.sql.begin(async (tx) => {
-    await tx`select id from agents where id = ${child.id} for no key update`;
-    locked();
-    await released;
-    await tx`insert into messages (id, from_id, to_id, body, kind, state)
-             values (${randomUUID()}, ${child.id}, ${lead.id}, 'done', 'member_update', 'pending')`;
-  });
-  await childLocked;
-  const update = t.app.agents.update(
-    await t.refOf("lead"),
-    { credential: "spare" },
-    { kind: "human", ref: "k7x2m9qd", handle: "or" },
-  );
-  for (;;) {
-    const [w] = await t.sql`select count(*)::int as n from pg_stat_activity
-      where datname = current_database() and wait_event_type = 'Lock'
-        and query ilike '%for no key update%' and query not ilike '%pg_stat_activity%'`;
-    if ((w?.n ?? 0) >= 1) break;
-  }
-  release();
-  await forward;
-  await update;
-  expect((await row(t, child.handle)).credentialId).toBe(creds.spare);
+  expect((await effective()).config).toMatchObject({ credential: "spare", projects: [] });
 });

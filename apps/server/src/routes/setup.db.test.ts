@@ -62,8 +62,6 @@ test("GET /api/setup: a terminated ephemeral agent still counts as hasAgent", as
   await h.db.insert(schema.agents).values({
     id: "eph-1",
     displayName: "Ephemeral",
-    template: "test",
-    runtime: "local",
     kind: "ephemeral",
     reportsTo: boss.id,
     terminatedAt: new Date(),

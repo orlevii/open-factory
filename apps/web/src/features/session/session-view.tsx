@@ -244,7 +244,6 @@ export function SessionView({
       <SpeakerProvider
         agentRef={agent.ref}
         displayName={agent.displayName}
-        template={agent.template}
         kind={agent.kind}
         avatarVersion={agent.avatarVersion}
         color={agent.color}

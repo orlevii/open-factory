@@ -5,14 +5,12 @@ import { expect, test, vi } from "vitest";
 import { ConfigList } from "./config-list";
 import { CONFIG_FIELD_MSG } from "./messages";
 
-const many = Array.from({ length: 40 }, (_, i) => `Bash(t${i}:*)`);
-
 function Harness({
-  inherited,
+  group,
   start = [],
   onReject = () => {},
 }: {
-  inherited?: readonly string[];
+  group?: string;
   start?: string[];
   onReject?: (m: string) => void;
 }) {
@@ -25,8 +23,7 @@ function Harness({
       noun="allow rule"
       mono
       own={own}
-      inherited={inherited}
-      inheritedLabel="From template dev"
+      group={group}
       error={error}
       onAdd={(v) => setOwn((l) => [...l, v])}
       onRemove={(i) => setOwn((l) => l.filter((_, j) => j !== i))}
@@ -39,37 +36,35 @@ function Harness({
   );
 }
 
-test("two groups, each labelled once with a count; the template group is read-only", () => {
-  render(<Harness inherited={["Bash(git:*)"]} start={["Read"]} />);
-  const tpl = screen.getByRole("list", { name: "From template dev · 1" });
-  const mine = screen.getByRole("list", { name: "This agent · 1" });
-  expect(within(tpl).queryByRole("button")).toBeNull();
+test("with a group, the rows sit under it, labelled once with a count; there is no other group", () => {
+  render(<Harness group="This agent" start={["Read", "Write"]} />);
+  const mine = screen.getByRole("list", { name: "This agent · 2" });
   expect(within(mine).getByRole("button", { name: "Remove allow rule 1" })).toBeInTheDocument();
+  expect(screen.getAllByRole("list")).toHaveLength(1);
 });
 
-test("template mode is one unlabelled group", () => {
+test("without a group the list is one unlabelled group", () => {
   render(<Harness start={["Read"]} />);
   expect(screen.getAllByRole("list")).toHaveLength(1);
   expect(screen.queryByText(/This agent/)).toBeNull();
 });
 
-test("only the template group collapses past 8; Show all reveals in place and focuses the first revealed row", async () => {
-  render(<Harness inherited={many} start={["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"]} />);
-  const tpl = () => screen.getByRole("list", { name: "From template dev · 40" });
-  expect(within(tpl()).getAllByRole("listitem")).toHaveLength(8);
-  expect(
-    within(screen.getByRole("list", { name: "This agent · 10" })).getAllByRole("listitem"),
-  ).toHaveLength(10);
-  await userEvent.click(screen.getByRole("button", { name: "Show all 40" }));
-  expect(within(tpl()).getAllByRole("listitem")).toHaveLength(40);
-  expect(document.activeElement).toHaveTextContent("Bash(t8:*)");
-  await userEvent.click(screen.getByRole("button", { name: "Show fewer" }));
-  expect(within(tpl()).getAllByRole("listitem")).toHaveLength(8);
-});
-
-test("eight template rows never collapse", () => {
-  render(<Harness inherited={many.slice(0, 8)} />);
-  expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
+test("the empty slot stands in for no rows", () => {
+  render(
+    <ConfigList
+      name="spawn"
+      label="May spawn"
+      noun="template"
+      own={[]}
+      empty={<p>Off</p>}
+      onAdd={() => {}}
+      onRemove={() => {}}
+      onReject={() => {}}
+      onInput={() => {}}
+    />,
+  );
+  expect(screen.getByText("Off")).toBeInTheDocument();
+  expect(screen.queryByRole("list")).toBeNull();
 });
 
 test("Enter adds a row and clears the input; the new row is scrolled into view", async () => {
@@ -85,9 +80,10 @@ test("Enter adds a row and clears the input; the new row is scrolled into view",
   scroll.mockRestore();
 });
 
-test("a duplicate is rejected with 'Already in the list.' and expands the group to the match", async () => {
+test("a duplicate is rejected with 'Already in the list.' and scrolls to the match", async () => {
   const onReject = vi.fn();
-  render(<Harness inherited={many} onReject={onReject} />);
+  const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+  render(<Harness group="This agent" start={["Bash(t30:*)"]} onReject={onReject} />);
   await userEvent.type(
     screen.getByRole("textbox", { name: "Add allow rule" }),
     "Bash(t30:*){Enter}",
@@ -95,11 +91,10 @@ test("a duplicate is rejected with 'Already in the list.' and expands the group 
   expect(onReject).toHaveBeenCalledWith(CONFIG_FIELD_MSG.duplicate);
   expect(screen.getByText(CONFIG_FIELD_MSG.duplicate)).toBeInTheDocument();
   expect(
-    within(screen.getByRole("list", { name: "From template dev · 40" })).getAllByRole("listitem"),
-  ).toHaveLength(40);
-  expect(
-    within(screen.getByRole("list", { name: "This agent · 0" })).queryAllByRole("listitem"),
-  ).toHaveLength(0);
+    within(screen.getByRole("list", { name: "This agent · 1" })).getAllByRole("listitem"),
+  ).toHaveLength(1);
+  expect(scroll.mock.contexts.at(-1)).toHaveTextContent("Bash(t30:*)");
+  scroll.mockRestore();
   expect(document.getElementById("field-allow-error")).toHaveAttribute("data-shown");
   // Typing again clears the note (FieldNote keeps the text in its hidden layer).
   await userEvent.type(screen.getByRole("textbox", { name: "Add allow rule" }), "x");

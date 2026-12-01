@@ -9,6 +9,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { TOASTER_LABEL } from "@/components/ui/toaster";
 import { getSheetState, resetSheets } from "@/features/sheets/sheet-store";
+import { factorySettings } from "@/test/agent-screens-fixtures";
 import { principal } from "@/test/chat-fixtures";
 import { endAnimation } from "@/test/end-animation";
 import { fakeMatchMedia } from "@/test/fake-match-media";
@@ -50,6 +51,7 @@ const secret = (o: Partial<SecretSummary> = {}): SecretSummary => ({
   name: "GH_TOKEN",
   updatedAt: hoursAgo(3),
   usedBy: [],
+  archivedUsedBy: [],
   ...o,
 });
 const project = (o: Partial<ProjectSummary> = {}): ProjectSummary => ({
@@ -360,6 +362,29 @@ test("a credential taken while the dialog was open shows a crimson row line link
   expect(getSheetState().parent).toMatchObject({ kind: "edit-agent", agentRef: refFor("lead") });
 });
 
+test("deleting the default credential shows the refusal on its row", async () => {
+  const message = "It's the default credential. Change or clear the default first.";
+  world({
+    credentials: [cred({ name: "work" })],
+    extra: {
+      "DELETE /api/credentials/work": () =>
+        json({ error: { code: "credential_default", message } }, 409),
+    },
+  });
+  renderApp("/settings/credentials", alice);
+  const region = await section("Credentials");
+  await waitFor(() => expect(row(region, "work")).toBeDefined());
+  await userEvent.click(
+    within(row(region, "work")).getByRole("button", { name: "Actions for work" }),
+  );
+  await userEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
+  await userEvent.click(
+    within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete work" }),
+  );
+  expect(await within(row(region, "work")).findByText(message)).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+});
+
 test.each([
   ["credentials", "Credentials", "work"],
   ["secrets", "Secrets", "GH_TOKEN"],
@@ -432,6 +457,20 @@ test("Delete… on a secret confirms with the agents that lose it", async () => 
     expect(api.calls.some((c) => c.method === "DELETE" && c.url === "/api/secrets/GH_TOKEN")).toBe(
       true,
     ),
+  );
+});
+
+test("Delete… on a secret also names the archived agents that carry it, marked archived", async () => {
+  world({
+    secrets: [secret({ name: "GH_TOKEN", usedBy: ["lead"], archivedUsedBy: ["old", "older"] })],
+  });
+  renderApp("/settings/secrets", alice);
+  const region = await section("Secrets");
+  await waitFor(() => expect(row(region, "GH_TOKEN")).toBeDefined());
+  await userEvent.click(within(row(region, "GH_TOKEN")).getByRole("button", { name: "Delete…" }));
+  const dialog = screen.getByRole("alertdialog", { name: "Delete secret GH_TOKEN?" });
+  expect(dialog).toHaveTextContent(
+    "Its value is erased. @lead restarts when idle without it and won't start until you add it again. Also used by @old (archived) and @older (archived).",
   );
 });
 
@@ -994,23 +1033,13 @@ test.each([
   ["/settings/secrets", ["GET /api/secrets"]],
   ["/settings/projects", ["GET /api/projects"]],
   ["/settings/users", ["GET /api/users", "GET /api/invites"]],
-  ["/settings/factory", ["GET /api/settings/factory"]],
+  ["/settings/factory", ["GET /api/settings/factory", "GET /api/credentials"]], // the default-credential field lists credentials
 ])("%s loads only its own queries", async (path, expected) => {
   const { api } = world({
     extra: {
       "GET /api/users": () => json({ users: [] }),
       "GET /api/invites": () => json({ invites: [] }),
-      "GET /api/settings/factory": () =>
-        json({
-          warmWindowMinutes: 70,
-          memberUpdateDebounceSeconds: 30,
-          loopGuardMessages: 10,
-          loopGuardWindowMinutes: 10,
-          allowLocalRuntime: false,
-          defaultImage: "ghcr.io/x/base:latest",
-          updatedAt: null,
-          updatedBy: null,
-        }),
+      "GET /api/settings/factory": () => json(factorySettings({ warmWindowMinutes: 70 })),
     },
   });
   renderApp(path, alice);

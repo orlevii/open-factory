@@ -1,8 +1,12 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { agentMentionOf, mentionOf } from "@open-factory/shared/mentions";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { TURN_CUT_OFF } from "../../agents/notices.ts";
 import { ev, FakeDriver } from "../../agents/testing/fake-driver.ts";
 import { makeTestApp, runtimeOf, signUp } from "../../test/helpers.ts";
 import { testRef } from "../../test/principals.ts";
+import { agentConfigDir } from "../../workspace/paths.ts";
 import { callTool, mcpCall } from "../testing/mcp-client.ts";
 
 // I7 §9.1: restart_agent(target, note?, force?), for persistent agents only.
@@ -140,7 +144,9 @@ test("a cut restart delivers the note from the caller after the restart notice",
   const next = startsOf("dev").at(-1);
   expect(next).not.toBe(p);
   const got = delivered(next as (typeof drv.starts)[number]);
+  // Task 15b: the cut turn's nudge leads, then the restart notice, then the caller's note.
   expect(got).toEqual([
+    ["@factory", TURN_CUT_OFF],
     [
       "@factory",
       expect.stringContaining(
@@ -321,7 +327,9 @@ test("an idle report: the restart notice comes before the note on the next proce
   const p = startsOf("dev").at(-1);
   p?.emit(...ev.fullTurn());
   await (await runtimeOf(h.app, "dev"))?.settled();
-  await h.sql`update agents set config = ${JSON.stringify({ template: { model: "opus" } })}::jsonb where id = (select id from principals where handle = 'dev')`;
+  // A hand edit of agent.yaml (seeded as JSON, which is YAML) changes the model the next start uses.
+  const file = path.join(agentConfigDir(h.factoryHome, h.seededRef("dev")), "agent.yaml");
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), model: "opus" }));
   const r = await call("lead", { target: "dev", note: "Pick up the new model." });
   expect(r.json).toMatchObject({ status: "restarted_idle" });
   await (await runtimeOf(h.app, "dev"))?.settled();

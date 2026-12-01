@@ -5,9 +5,9 @@ import { FieldShell } from "@/components/field-shell";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
-/** The line that replaces the field when the template's avatar.svg sets the avatar (spec §12.6, verbatim; a muted line, not a field message, so the 40-character rule doesn't apply). */
+/** The line that replaces the field when the agent's own `config/avatar.svg` sets the avatar (a muted line, not a field message, so the 40-character rule doesn't apply). */
 export const COLOUR_MSG = {
-  templateAvatar: "This template's avatar.svg sets the avatar.",
+  ownAvatar: "Its avatar.svg sets the avatar.",
 } as const;
 
 type Option = { value: number | null; name: string };
@@ -78,13 +78,13 @@ export function ColourField({
   agentRef: string;
   value: number | null;
   onChange: (value: number | null) => void;
-  /** The agent's avatar version: set when the template's avatar.svg wins, and then there is no choice to make. */
+  /** The agent's avatar version: set when its own avatar.svg wins, and then there is no choice to make. */
   avatarVersion?: string | null;
   error?: string;
 }) {
   const group = useRef<HTMLDivElement>(null);
   if (avatarVersion)
-    return <p className="text-[0.8125rem] text-muted-foreground">{COLOUR_MSG.templateAvatar}</p>;
+    return <p className="text-[0.8125rem] text-muted-foreground">{COLOUR_MSG.ownAvatar}</p>;
 
   const hueAt = (el: Element | null) => {
     const raw = el?.closest<HTMLElement>("[data-value]")?.dataset.value;

@@ -376,8 +376,9 @@ test("after an unexpected exit the dead process is never flushed; only the recov
   await rt.settled();
   expect(driver.starts).toHaveLength(2);
   expect(driver.starts[0]?.sent.flat().map((m) => m.body)).not.toContain("STOP");
-  expect(driver.last.sent[0]?.map((m) => m.kind)).toEqual(["system", "message"]);
-  expect(driver.last.sent[0]?.[1]?.body).toBe("STOP");
+  // Task 15b: turn_cut_off, then the crash notice's exit cause, then the held message.
+  expect(driver.last.sent[0]?.map((m) => m.kind)).toEqual(["system", "system", "message"]);
+  expect(driver.last.sent[0]?.[2]?.body).toBe("STOP");
 });
 
 test("a rejected interrupt write (process going away) is not an internal error: urgent stays queued, Interrupt is 409", async () => {
@@ -392,14 +393,14 @@ test("a rejected interrupt write (process going away) is not an internal error: 
   expect(driver.last.controls).toEqual([]);
   expect(rt.live().status).not.toBe("errored");
   expect(rt.queueItems().map((q) => q.body)).toEqual(["STOP"]);
-  await rt.stop(); // the expected exit arrives (a shutdown mid-turn: it leaves the factory-restarted notice)
+  await rt.stop(); // the expected exit arrives (a shutdown mid-turn: it leaves the turn_cut_off notice)
   expect(rt.live().status).toBe("hibernated");
   const [a] = await t.sql`select status from agents where id = ${agentId}`;
   expect(a?.status).toBe("hibernated");
   await send("next");
   expect(driver.starts).toHaveLength(2);
   expect(driver.last.sent.at(-1)?.map((m) => [m.kind, m.body])).toEqual([
-    ["system", expect.stringContaining("The factory restarted")],
+    ["system", expect.stringContaining("You were restarted mid-turn")],
     ["message", "STOP"],
     ["message", "next"],
   ]);

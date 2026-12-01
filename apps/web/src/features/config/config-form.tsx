@@ -1,70 +1,107 @@
 import type { TemplateIssue } from "@open-factory/shared";
-import { memo, useId, useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { memo, type ReactNode, useId, useMemo } from "react";
 import { CodeText } from "@/components/code-text";
 import { Button } from "@/components/ui/button";
+import { factorySettingsQueryOptions } from "@/features/settings/api";
 import { IssueIcon, sortIssues } from "@/features/templates/issue-list";
-import { BehaviorSection } from "./behavior-section";
 import { EffortField } from "./effort-field";
 import { EnvironmentSection } from "./environment-section";
-import { fieldForPath } from "./fields";
 import { McpSection } from "./mcp-section";
-import { CONFIG_COPY, CONFIG_FIELD_MSG } from "./messages";
+import { CONFIG_COPY } from "./messages";
 import { ModelField } from "./model-field";
+import { NumberField } from "./number-field";
+import { PermissionsSection } from "./permissions-section";
+import { PersonaSection } from "./persona-section";
+import { ProjectsSection } from "./projects-section";
+import { RunSettingsSection } from "./run-settings-section";
 import { RuntimeSection } from "./runtime-section";
-import { type ConfigFormProps, ConfigFormScope, type RawTarget } from "./scope";
+import { type ConfigFormProps, ConfigFormScope, issueOwner, type RawTarget } from "./scope";
 import { Section } from "./section";
 import { SkillsSection } from "./skills-section";
+import { SpawningSection } from "./spawning-section";
 
 export type { ConfigFormProps, RawTarget } from "./scope";
 
 /**
- * The Configuration form (spec §12.2), one for a template and an agent. It is controlled: the draft lives in the page
- * (`useConfigDraft`), shared with Raw JSON, and every edit goes through `onChange` as a functional update that keeps
- * every key the form doesn't own. The sections follow in the spec's order, and between them they render every
- * field in `CONFIG_FIELDS`, so every issue a field owns has a note to land on.
+ * The provider and the issues no field owns, listed once at the top with a way into the file's raw tab. Every field
+ * owns its issues by file and path (the scope maps them), so each issue shows somewhere.
  */
-export function ConfigForm(props: ConfigFormProps) {
-  const { issues, conflicts, onShowRaw, localSkills } = props;
-  // Issues and rebase conflicts no field owns: listed once at the top, each with a way into Raw JSON. A conflict a
-  // field owns reads "Also changed elsewhere." on that field, so every conflict shows somewhere.
-  const unmapped = useMemo((): BlockItem[] => {
-    const owned = (path?: string) => (path ? fieldForPath(path) !== null : false);
-    return [
-      ...sortIssues(issues.filter((i) => !owned(i.path))),
-      ...(conflicts ?? [])
-        .filter((p) => !owned(p))
-        .map((path) => ({
-          severity: "warning" as const,
-          message: CONFIG_FIELD_MSG.alsoChanged,
-          path,
-        })),
-    ];
-  }, [issues, conflicts]);
+function FormShell({ children, ...props }: ConfigFormProps & { children: ReactNode }) {
+  const { issues } = props.state;
+  const unmapped = useMemo(
+    () => sortIssues(issues.filter((i) => issueOwner(i) === null)),
+    [issues],
+  );
   return (
     <ConfigFormScope {...props}>
-      {unmapped.length > 0 ? <IssuesBlock issues={unmapped} onShowRaw={onShowRaw} /> : null}
-      {props.mode === "template" ? <RuntimeSection /> : null}
-      <Section title="Model">
-        <ModelField />
-        <EffortField />
-      </Section>
-      <SkillsSection localSkills={localSkills} />
-      <McpSection />
-      <EnvironmentSection />
-      <BehaviorSection />
+      {unmapped.length > 0 ? <IssuesBlock issues={unmapped} onShowRaw={props.onShowRaw} /> : null}
+      {children}
     </ConfigFormScope>
   );
 }
 
-/** A server issue, or a rebase conflict on a path no field owns. */
-type BlockItem = Pick<TemplateIssue, "severity" | "message" | "path"> &
-  Partial<Pick<TemplateIssue, "file" | "line">>;
+/**
+ * An agent's Configuration form (spec §13.3): Run settings, its capability sections (each "This agent" only in PR 1),
+ * then permissions, persona and spawning, over the draft of its config files (`useAgentConfigDraft`), shared with the
+ * raw tabs. Every edit is a draft change.
+ */
+export function AgentConfigForm(props: ConfigFormProps) {
+  return (
+    <FormShell {...props}>
+      <RunSettingsSection />
+      <EnvironmentSection />
+      <McpSection />
+      <SkillsSection />
+      <ProjectsSection />
+      <PermissionsSection />
+      <PersonaSection />
+      <SpawningSection />
+    </FormShell>
+  );
+}
+
+/**
+ * A template's Configuration form (spec §12.2): where its agents run and their model (nothing is inherited, so unset
+ * reads "Claude Code default"), then the same sections as an agent's (env lives in template.yaml), and the warm
+ * window. The template's own `skills/` folders are its bundled skills (`state.bundledSkills`).
+ */
+export function TemplateConfigForm(props: ConfigFormProps) {
+  return (
+    <FormShell {...props}>
+      <RuntimeSection />
+      <Section title="Model">
+        <ModelField unsetLabel={CONFIG_COPY.claudeCodeDefault} />
+        <EffortField unsetLabel={CONFIG_COPY.claudeCodeDefault} />
+      </Section>
+      <SkillsSection />
+      <McpSection />
+      <EnvironmentSection />
+      <BehaviorSection />
+    </FormShell>
+  );
+}
+
+/** The warm window: empty uses the factory default, which the placeholder shows. */
+function BehaviorSection() {
+  const fallback = useQuery(factorySettingsQueryOptions).data?.warmWindowMinutes;
+  return (
+    <Section title="Behavior">
+      <NumberField
+        field="warmWindow"
+        label="Warm window"
+        help={CONFIG_COPY.warmWindowHelp}
+        fallback={fallback}
+      />
+    </Section>
+  );
+}
 
 const IssuesBlock = memo(function IssuesBlock({
   issues,
   onShowRaw,
 }: {
-  issues: readonly BlockItem[];
+  issues: readonly TemplateIssue[];
   onShowRaw?: (at: RawTarget) => void;
 }) {
   const id = useId();
@@ -98,7 +135,13 @@ const IssuesBlock = memo(function IssuesBlock({
                   variant="ghost"
                   size="xs"
                   aria-describedby={msgId}
-                  onClick={() => onShowRaw({ path: i.path, file: i.file, line: i.line })}
+                  onClick={() =>
+                    onShowRaw({
+                      file: i.file,
+                      ...(i.path !== undefined ? { path: i.path } : {}),
+                      ...(i.line !== undefined ? { line: i.line } : {}),
+                    })
+                  }
                 >
                   {CONFIG_COPY.showInRaw}
                 </Button>

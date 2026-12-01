@@ -1,6 +1,5 @@
 import { EFFORTS } from "@open-factory/shared";
-import { useRef } from "react";
-import { flushSync } from "react-dom";
+import type { ReactNode } from "react";
 import { FieldShell } from "@/components/field-shell";
 import {
   Select,
@@ -10,27 +9,21 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useFieldNote } from "./scope";
-import { OverrideAction, WrongType } from "./section";
+import { WrongType } from "./section";
 import { readString } from "./tolerant";
-import { INHERIT, inheritLabel, useScalar } from "./use-scalar";
+import { INHERIT, useScalar } from "./use-scalar";
 
 const KNOWN: ReadonlySet<string> = new Set<string>(EFFORTS);
 
-/** Effort (spec §12.3): inherit (or Claude Code default), then today's efforts. */
-export function EffortField() {
-  const { scope, own, inherited, overridden, set } = useScalar("effort");
+/** Effort (spec §12.3): the unset item when there is one (a template's "Claude Code default"), then today's efforts. */
+export function EffortField({ unsetLabel, action }: { unsetLabel?: string; action?: ReactNode }) {
+  const { scope, own, set } = useScalar("effort");
   const note = useFieldNote("effort");
-  const trigger = useRef<HTMLButtonElement>(null);
   const r = readString(own);
   // An effort the picker can't show (a typo in Raw JSON) is edited there.
   if (!r.ok || (r.value !== undefined && !KNOWN.has(r.value)))
     return <WrongType field="effort" label="Effort" />;
-  const help = scope.disabledReason;
-
-  const inheritAgain = () => {
-    flushSync(() => set(undefined));
-    trigger.current?.focus();
-  };
+  const { readOnly, disabledReason: help } = scope.meta;
 
   return (
     <FieldShell
@@ -39,28 +32,19 @@ export function EffortField() {
       help={help}
       error={note.error}
       warning={note.warning}
-      action={
-        overridden && !scope.readOnly ? (
-          <OverrideAction what="effort" onUse={inheritAgain} />
-        ) : undefined
-      }
+      action={action}
     >
       {({ id, describedBy, invalid }) => (
         <Select
-          value={r.value ?? INHERIT}
+          value={r.value ?? (unsetLabel ? INHERIT : "")}
           onValueChange={(v) => set(v === INHERIT ? undefined : v)}
-          disabled={scope.readOnly}
+          disabled={readOnly}
         >
-          <SelectTrigger
-            ref={trigger}
-            id={id}
-            aria-describedby={describedBy}
-            aria-invalid={invalid || undefined}
-          >
+          <SelectTrigger id={id} aria-describedby={describedBy} aria-invalid={invalid || undefined}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={INHERIT}>{inheritLabel(scope, inherited)}</SelectItem>
+            {unsetLabel ? <SelectItem value={INHERIT}>{unsetLabel}</SelectItem> : null}
             {EFFORTS.map((e) => (
               <SelectItem key={e} value={e}>
                 {e}

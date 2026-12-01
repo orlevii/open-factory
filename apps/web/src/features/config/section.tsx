@@ -32,7 +32,7 @@ export function Section({
 
 /** "Show in Raw JSON" for a field: a ghost link-sized button, only when the page has a Raw tab. */
 export function ShowInRaw({ path, describedBy }: { path?: string; describedBy?: string }) {
-  const { onShowRaw } = useConfigScope();
+  const { onShowRaw } = useConfigScope().meta;
   if (!onShowRaw) return null;
   return (
     <Button
@@ -60,23 +60,5 @@ export function WrongType({ field, label }: { field: ConfigField; label: string 
     >
       {() => null}
     </FieldShell>
-  );
-}
-
-/** An overridden scalar's label-row action (spec §12.3): "This agent" and a ghost "Use template's". */
-export function OverrideAction({ what, onUse }: { what: string; onUse: () => void }) {
-  return (
-    <span className="flex items-center gap-2">
-      <span className="text-[0.8125rem] text-muted-foreground">{CONFIG_COPY.thisAgent}</span>
-      <Button
-        type="button"
-        variant="ghost"
-        size="xs"
-        aria-label={`${CONFIG_COPY.useTemplates} ${what}`}
-        onClick={onUse}
-      >
-        {CONFIG_COPY.useTemplates}
-      </Button>
-    </span>
   );
 }

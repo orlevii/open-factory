@@ -26,7 +26,7 @@ const CHANGE = "model: sonnet → opus";
 /** The snapshot a self-edit's `current` reads: the model differs from the one the process started with. */
 const changed = async () => {
   const e = testEffective();
-  return { doc: { ...e.doc, template: { model: "opus" } }, library: e.library };
+  return { doc: { ...e.doc, yaml: { model: "opus" } }, library: e.library };
 };
 const unchanged = async () => {
   const e = testEffective();

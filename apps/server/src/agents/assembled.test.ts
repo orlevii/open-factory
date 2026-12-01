@@ -8,6 +8,7 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import WebSocket from "ws";
 import { listenOrClose } from "../shutdown.ts";
 import { agentRefOf, makeTestApp, TEST_ORIGIN } from "../test/helpers.ts";
+import { TURN_CUT_OFF } from "./notices.ts";
 
 const fake = createFakeClaude({ scenario: "reply" });
 let t: Awaited<ReturnType<typeof makeTestApp>>;
@@ -240,7 +241,7 @@ test("assembled: a server that died mid-turn: the next boot reaps the leftover c
   }
 }, 20_000);
 
-test("assembled: graceful shutdown mid-turn → next boot delivers the factory_restarted notice once", async () => {
+test("assembled: graceful shutdown mid-turn → next boot delivers the turn_cut_off notice once", async () => {
   const f = createFakeClaude({
     scenario: {
       onUser: [
@@ -268,7 +269,7 @@ test("assembled: graceful shutdown mid-turn → next boot delivers the factory_r
     // Close stdin, 3 s of grace, SIGTERM: the turn is cut short by the shutdown.
     await w.app.close();
     const notices = () =>
-      w.sql`select state from messages where notice = 'factory_restarted' order by created_at`;
+      w.sql`select state from messages where notice = 'turn_cut_off' order by created_at`;
     expect(await notices()).toEqual([{ state: "pending" }]);
 
     // The next boot resumes the session with a fake that answers.
@@ -284,9 +285,7 @@ test("assembled: graceful shutdown mid-turn → next boot delivers the factory_r
           ? [JSON.parse(e.line).message.content as string]
           : [],
       );
-    const restartedNotices = written.filter((l) =>
-      l.includes("The factory restarted while you were working."),
-    );
+    const restartedNotices = written.filter((l) => l.includes(TURN_CUT_OFF));
     expect(restartedNotices).toHaveLength(1);
     expect(restartedNotices[0]).toMatch(
       /^<factory-message from="@factory" from_kind="factory" kind="system"/,

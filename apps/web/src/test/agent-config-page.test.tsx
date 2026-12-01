@@ -1,35 +1,61 @@
-import type { AgentConfigResponse, AgentSummary, ConfigDoc } from "@open-factory/shared";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import type { AgentConfigResponse, AgentSummary } from "@open-factory/shared";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { CONFIG_PAGE_MSG } from "@/features/config/messages";
+import { resetRestartLatch } from "@/features/agents/lifecycle";
+import { CONFIG_PAGE_COPY, CONFIG_PAGE_MSG } from "@/features/config/messages";
 import { type Handler, json, type MockApi, mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
 import { alice, renderApp } from "@/test/render-app";
 import { detail } from "@/test/session-fixtures";
 
-// The editor's chunk fails, so Raw JSON is the textarea the page falls back to: same handle, plain to type into.
+// The editor's chunk fails, so a raw tab is the textarea the page falls back to: same handle, plain to type into.
 vi.mock("@/features/templates/code-editor", () =>
   Promise.reject(new Error("Failed to fetch dynamically imported module")),
 );
 vi.mock("@/lib/auth-client", () => ({ authClient: { getSession: vi.fn() } }));
+const ws = vi.hoisted(() => ({ onMessage: undefined as ((m: unknown) => void) | undefined }));
 vi.mock("@/lib/ws", () => ({
-  connectWs: () => ({ close() {}, status: () => "open", send: () => true }),
+  connectWs: (opts: { onMessage?: (m: unknown) => void }) => {
+    ws.onMessage = opts.onMessage;
+    return { close() {}, status: () => "open", send: () => true };
+  },
 }));
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  // A Restart whose status frame never came keeps its latch (the button reads "Restarting…"): not into the next test.
+  resetRestartLatch();
+});
 
-const DOC: ConfigDoc = {
-  template: { model: "sonnet", can_spawn: ["reviewer"] },
-  settings: {},
-  mcp: { mcpServers: {} },
-};
-
+const YAML = "runtime: docker\nmodel: sonnet\n";
+const file = (content: string | null, hash: string | null) => ({ content, hash });
 const cfg = (over: Partial<AgentConfigResponse> = {}): AgentConfigResponse => ({
-  overlay: {},
-  version: "v1",
-  template: { name: "dev", doc: DOC, valid: true },
-  merged: DOC,
+  files: {
+    "agent.yaml": file(YAML, "h-yaml"),
+    "AGENTS.md": file("You review.\n", "h-md"),
+    "settings.json": file(null, null),
+    "mcp.json": file(null, null),
+  },
   issues: [],
+  effective: {
+    values: {
+      model: "sonnet",
+      image: "ghcr.io/acme/base:latest",
+      warmWindowMinutes: 70,
+      credential: "team-max",
+      runtime: "docker",
+    },
+    sources: {
+      model: "agent",
+      effort: "factory",
+      image: "factory",
+      warmWindowMinutes: "factory",
+      credential: "factory",
+    },
+  },
+  status: null,
+  changes: [],
+  bundledSkills: [],
   ...over,
 });
 
@@ -37,34 +63,39 @@ let agent: Partial<AgentSummary>;
 let config: AgentConfigResponse;
 let put: Handler;
 let api: MockApi;
-const saved = (overlay: unknown, over: Record<string, unknown> = {}) =>
-  json({
-    ...cfg({ overlay: overlay as Record<string, unknown>, version: "v2" }),
-    changes: [],
-    restartChecked: false,
-    checked: "full",
-    ...over,
-  });
 
 beforeEach(() => {
-  agent = { handle: "ana", displayName: "Ana", template: "dev", status: "hibernated" };
+  agent = { handle: "ana", displayName: "Ana", status: "hibernated" };
   config = cfg();
-  put = (body) => saved((body as { overlay: unknown }).overlay);
+  put = (body) => {
+    const changes = (body as { changes: Record<string, { content: string }> }).changes;
+    const files = { ...config.files };
+    for (const [f, c] of Object.entries(changes))
+      files[f as keyof typeof files] = file(c.content, `h-${f}-2`);
+    config = { ...config, files };
+    return json({ files, changes: ["model"], restartChecked: false });
+  };
   api = mockApi({
     [`GET /api/agents/${refFor("ana")}`]: () => json(detail(agent)),
     [`GET /api/agents/${refFor("ana")}/config`]: () => json(config),
     [`PUT /api/agents/${refFor("ana")}/config`]: (b, u) => put(b, u),
-    "GET /api/templates/dev/config": () =>
+    [`POST /api/agents/${refFor("ana")}/restart`]: () => json({ status: "restarting" }),
+    "GET /api/settings/factory": () =>
       json({
-        doc: DOC,
-        hashes: { "template.yaml": "h", "settings.json": null, "mcp.json": null },
-        issues: [],
-        localSkills: ["notes"],
-        agents: { live: 1, archived: 0, cantStart: 0 },
+        warmWindowMinutes: 70,
+        memberUpdateDebounceSeconds: 30,
+        loopGuardMessages: 10,
+        loopGuardWindowMinutes: 10,
+        defaultRuntime: "docker",
+        defaultModel: "opus",
+        defaultCredential: "team-max",
+        allowLocalRuntime: true,
+        defaultImage: "ghcr.io/acme/base:latest",
+        updatedAt: null,
+        inheritors: { model: [], effort: [], image: [], credential: [] },
+        updatedBy: null,
       }),
-    "GET /api/library/skills": () => json({ hostDir: "/s", groups: [] }),
-    "GET /api/secrets": () => json({ secrets: [] }),
-    "GET /api/templates": () => json({ dir: "/t", templates: [] }),
+    "GET /api/credentials": () => json({ credentials: [] }),
   });
 });
 
@@ -73,397 +104,258 @@ const footer = () => document.querySelector("[data-slot=page-footer]") as HTMLEl
 const save = () => screen.getByRole("button", { name: "Save changes" });
 const tab = (name: string) => screen.getByRole("tab", { name: new RegExp(name) });
 
-async function open() {
-  const r = renderApp(`/agents/${refFor("ana")}/config`, alice);
-  await screen.findByRole("heading", { level: 2, name: "Model" });
-  return r;
-}
-
-/** Raw JSON, once the editor's (failed) chunk has settled into the textarea that stays. */
-async function toRaw() {
-  await userEvent.click(tab("Raw JSON"));
-  return waitFor(() => {
-    const t = screen.getByRole("textbox", { name: "Raw JSON" }) as HTMLTextAreaElement;
+/** A file tab's text, once the editor's (failed) chunk has settled into the textarea that stays. */
+const fileText = (name: string) =>
+  waitFor(() => {
+    const t = screen.getByRole("textbox", { name }) as HTMLTextAreaElement;
     expect(t).toHaveAttribute("aria-labelledby");
     return t;
   });
+
+async function open() {
+  const r = renderApp(`/agents/${refFor("ana")}/config`, alice);
+  await screen.findByRole("heading", { level: 2, name: "Run settings" });
+  return r;
 }
 
-const warmWindow = () => screen.getByRole("textbox", { name: "Warm window" });
-async function setWarmWindow(minutes: string) {
-  await userEvent.clear(warmWindow());
-  await userEvent.type(warmWindow(), minutes);
-}
-
-test("the page: header, tabs, the template's rows, and a footer in the flow while clean", async () => {
+test("the page: Configuration first, then the mono file tabs; a footer in the flow while clean", async () => {
   await open();
   expect(screen.getByRole("heading", { level: 1, name: "Configuration" })).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "dev" })).toHaveAttribute("href", "/templates/dev");
   expect(screen.getByRole("link", { name: "← @ana" })).toHaveAttribute(
     "href",
     `/agents/${refFor("ana")}/chat`,
   );
-  expect(tab("Configuration")).toHaveAttribute("aria-selected", "true");
-  expect(screen.getByText("reviewer")).toBeInTheDocument();
-  // The template's own skills come from the template config GET.
-  expect(await screen.findByText("notes")).toBeInTheDocument();
+  const tabs = within(screen.getByRole("tablist")).getAllByRole("tab");
+  expect(tabs.map((t) => t.textContent)).toEqual([
+    "Configuration",
+    "agent.yaml",
+    "AGENTS.md",
+    "settings.json",
+    "mcp.json",
+  ]);
+  expect(tabs[0]).toHaveAttribute("aria-selected", "true");
+  expect(tabs[1]).toHaveClass("font-mono");
+  // Below 40rem the same tabs are a Select (CSS hides one).
+  expect(screen.getByRole("combobox", { name: CONFIG_PAGE_COPY.tabPicker })).toBeInTheDocument();
   expect(footer()).not.toHaveAttribute("data-sticky");
   expect(save()).toHaveAttribute("aria-disabled", "true");
 });
 
-test("the header names the agent and links its template: '@ana · Template dev'", async () => {
+test("Use default removes model from agent.yaml; the outcome says it applies at next start; Save sends only agent.yaml with its hash", async () => {
   await open();
-  const link = screen.getByRole("link", { name: "dev" });
-  const meta = link.closest("[data-slot=config-meta]") as HTMLElement;
-  expect(meta).not.toBeNull();
-  expect(meta).toHaveTextContent("@ana · Template dev");
-});
-
-test("the footer is sticky only while dirty, or while an outcome shows", async () => {
-  await open();
-  expect(footer()).not.toHaveAttribute("data-sticky");
-  await setWarmWindow("30");
+  await userEvent.click(screen.getByRole("button", { name: "Use default model" }));
   expect(footer()).toHaveAttribute("data-sticky");
+  expect(within(footer()).getByText(CONFIG_PAGE_MSG.appliesAtNextStart)).toBeInTheDocument();
   await userEvent.click(save());
+  await waitFor(() => expect(puts()).toHaveLength(1));
+  expect(puts()[0]?.body).toEqual({
+    changes: { "agent.yaml": { content: "runtime: docker\n", baseHash: "h-yaml" } },
+  });
   expect(await within(footer()).findByText(CONFIG_PAGE_MSG.saved)).toBeInTheDocument();
-  expect(footer()).toHaveAttribute("data-sticky"); // the outcome shows
-  expect(puts()[0]?.body).toEqual({
-    overlay: { template: { warm_window_minutes: 30 } },
-    baseVersion: "v1",
-  });
-  await setWarmWindow("45"); // the next edit ends "Saved."
-  expect(within(footer()).queryByText(CONFIG_PAGE_MSG.saved)).toBeNull();
-  await userEvent.click(screen.getByRole("button", { name: "Discard" }));
-  await userEvent.click(within(footer()).getByRole("button", { name: "Undo" }));
-  expect(within(footer()).queryByText(CONFIG_PAGE_MSG.discarded)).toBeNull();
-  // Undo brings the edit back: no outcome shows, but the page is dirty, so the footer stays sticky.
-  expect(footer()).toHaveAttribute("data-sticky");
 });
 
-test("invalid JSON: a switch is refused with focus on the error and a polite note; Save is held; Revert and Discard work", async () => {
+test("a live agent's outcome line: Restarts @ana when idle.", async () => {
+  agent = { ...agent, status: "idle" };
   await open();
-  const raw = await toRaw();
-  fireEvent.change(raw, { target: { value: '{\n  "settings": {\n    "a": 1,\n  }\n}\n' } });
-  await userEvent.click(tab("Configuration"));
-  expect(tab("Raw JSON")).toHaveAttribute("aria-selected", "true");
-  await waitFor(() => expect(raw).toHaveFocus());
-  // The error's line is the 4th (the closing brace after the trailing comma).
-  expect(raw.value.slice(0, raw.selectionStart).split("\n").length).toBe(4);
-  const note = screen.getByText(CONFIG_PAGE_MSG.fixJsonToSwitch);
-  expect(note.closest("[aria-live=polite]")).not.toBeNull();
-  // Combined is refused the same way.
-  await userEvent.click(screen.getByRole("radio", { name: "Combined" }));
-  expect(screen.getByRole("radio", { name: "This agent" })).toBeChecked();
-
-  // Save keeps its shape but is held, and says why.
-  expect(save()).toHaveAttribute("aria-disabled", "true");
-  const noticeId = save().getAttribute("aria-describedby") ?? "";
-  expect(document.getElementById(noticeId)).toHaveTextContent(CONFIG_PAGE_MSG.fixJsonToSave);
-  await userEvent.click(save());
-  expect(puts()).toHaveLength(0);
-
-  // Revert raw edits: the last valid draft, and switching works again.
-  await userEvent.click(screen.getByRole("button", { name: "Revert raw edits" }));
-  expect(screen.getByRole("textbox", { name: "Raw JSON" })).toHaveValue("{}\n");
-  await userEvent.click(tab("Configuration"));
-  expect(tab("Configuration")).toHaveAttribute("aria-selected", "true");
-
-  // Discard always works, even while the JSON is broken.
-  const again = await toRaw();
-  fireEvent.change(again, { target: { value: "{ nope" } });
-  await userEvent.click(screen.getByRole("button", { name: "Discard" }));
-  expect(screen.getByRole("textbox", { name: "Raw JSON" })).toHaveValue("{}\n");
-  expect(screen.queryByText(CONFIG_PAGE_MSG.fixJsonToSave)).toBeNull();
-  await userEvent.click(tab("Configuration"));
-  expect(tab("Configuration")).toHaveAttribute("aria-selected", "true");
+  await userEvent.click(screen.getByRole("button", { name: "Use default model" }));
+  expect(within(footer()).getByText("Restarts @ana when idle.")).toBeInTheDocument();
 });
 
-test("the raw text and its key order survive a visit to the form with no edit; a form edit re-serializes it", async () => {
+test("the page is the noun: h1 and document title read Configuration · @ana (Task 28)", async () => {
   await open();
-  const raw = await toRaw();
-  const text = '{"settings": {"zeta": 1, "alpha": {"b": 2, "a": 1}}}';
-  fireEvent.change(raw, { target: { value: text } });
-  await userEvent.click(tab("Configuration"));
-  await toRaw();
-  expect(screen.getByRole("textbox", { name: "Raw JSON" })).toHaveValue(text);
-
-  await userEvent.click(tab("Configuration"));
-  await setWarmWindow("30");
-  const after = await toRaw();
-  expect(JSON.parse(after.value)).toEqual({
-    settings: { zeta: 1, alpha: { b: 2, a: 1 } },
-    template: { warm_window_minutes: 30 },
-  });
-  expect(after.value).not.toBe(text);
+  expect(screen.getByRole("heading", { level: 1, name: "Configuration" })).toBeInTheDocument();
+  await waitFor(() => expect(document.title).toBe("Configuration · @ana · Open Factory"));
 });
 
-test("an unknown settings key added in Raw survives a form save (acceptance 12)", async () => {
+test("a human changes the runtime (Task 27): the footer says it restarts when idle, and Save sends agent.yaml with runtime: local", async () => {
+  agent = { ...agent, status: "idle" };
   await open();
-  const raw = await toRaw();
-  fireEvent.change(raw, { target: { value: '{"settings": {"futureKey": {"x": [1, 2]}}}' } });
-  await userEvent.click(tab("Configuration"));
-  await setWarmWindow("30");
+  await userEvent.click(screen.getByRole("button", { name: "Change runtime" }));
+  await userEvent.click(screen.getByRole("radio", { name: "Local" }));
+  expect(within(footer()).getByText("Restarts @ana when idle.")).toBeInTheDocument();
   await userEvent.click(save());
   await waitFor(() => expect(puts()).toHaveLength(1));
   expect(puts()[0]?.body).toEqual({
-    overlay: {
-      settings: { futureKey: { x: [1, 2] } },
-      template: { warm_window_minutes: 30 },
-    },
-    baseVersion: "v1",
+    changes: { "agent.yaml": { content: "runtime: local\nmodel: sonnet\n", baseHash: "h-yaml" } },
   });
 });
 
-test("Discard is instant, with Undo until the next edit", async () => {
-  await open();
-  await setWarmWindow("30");
-  expect(warmWindow()).toHaveValue("30");
-  await userEvent.click(screen.getByRole("button", { name: "Discard" }));
-  expect(warmWindow()).toHaveValue("");
-  expect(within(footer()).getByText(CONFIG_PAGE_MSG.discarded)).toBeInTheDocument();
-  await userEvent.click(within(footer()).getByRole("button", { name: "Undo" }));
-  expect(warmWindow()).toHaveValue("30");
-
-  await userEvent.click(screen.getByRole("button", { name: "Discard" }));
-  await setWarmWindow("45");
-  expect(within(footer()).queryByRole("button", { name: "Undo" })).toBeNull();
-  expect(warmWindow()).toHaveValue("45");
-});
-
-test("409: Changed since you opened it, and Reload rebases, keeping my skill beside theirs", async () => {
-  config = cfg({ overlay: { template: { skills: ["base"] } } });
-  await open();
-  const raw = await toRaw();
-  fireEvent.change(raw, { target: { value: '{"template": {"skills": ["base", "mine"]}}' } });
-  put = () =>
-    json({ error: { code: "config_changed", message: "Changed since you opened it." } }, 409);
-  await userEvent.click(save());
-  expect(await within(footer()).findByText(CONFIG_PAGE_MSG.changedSince)).toBeInTheDocument();
-  expect(within(footer()).queryByRole("button", { name: /Overwrite/ })).toBeNull();
-
-  config = cfg({ overlay: { template: { skills: ["base", "theirs"] } }, version: "v2" });
-  put = (body) => saved((body as { overlay: unknown }).overlay, { version: "v3" });
-  await userEvent.click(within(footer()).getByRole("button", { name: "Reload" }));
-  await waitFor(() => expect(save()).toHaveFocus());
-  expect(within(footer()).queryByText(CONFIG_PAGE_MSG.changedSince)).toBeNull();
-  await userEvent.click(save());
-  await waitFor(() => expect(puts()).toHaveLength(2));
-  const body = puts()[1]?.body as {
-    overlay: { template: { skills: string[] } };
-    baseVersion: string;
-  };
-  expect(body.baseVersion).toBe("v2");
-  expect([...body.overlay.template.skills].sort()).toEqual(["base", "mine", "theirs"]);
-});
-
-test("drift: a refetch under my edits shows the conflict line with Reload, and the notice lists only my changes", async () => {
+test('status "next_start": the line under the header, announced politely, with Restart', async () => {
   agent = { ...agent, status: "idle" };
-  const { queryClient } = await open();
-  await setWarmWindow("30");
-  expect(
-    screen.getByText("Saving restarts @ana when idle to apply: warm window."),
-  ).toBeInTheDocument();
-  config = cfg({ overlay: { template: { model: "opus" } }, version: "v2" });
-  await queryClient.invalidateQueries({ queryKey: ["agent-config", refFor("ana")] });
-  expect(await within(footer()).findByText(CONFIG_PAGE_MSG.changedSince)).toBeInTheDocument();
-  expect(
-    screen.getByText("Saving restarts @ana when idle to apply: warm window."),
-  ).toBeInTheDocument();
-  put = (body) => saved((body as { overlay: unknown }).overlay, { version: "v3" });
-  await userEvent.click(within(footer()).getByRole("button", { name: "Reload" }));
+  config = cfg({ status: "next_start" });
+  await open();
+  const status = document.querySelector("[data-slot=config-status]") as HTMLElement;
+  expect(status).toHaveAttribute("role", "status");
+  expect(status).toHaveTextContent(CONFIG_PAGE_COPY.nextStart);
+  const restart = screen.getByRole("button", { name: CONFIG_PAGE_COPY.restart });
+  // A sibling of the announced line, never inside it.
+  expect(status).not.toContainElement(restart);
+  await userEvent.click(restart);
   await waitFor(() =>
-    expect(within(footer()).queryByText(CONFIG_PAGE_MSG.changedSince)).toBeNull(),
+    expect(api.calls.some((c) => c.method === "POST" && c.url.endsWith("/restart"))).toBe(true),
   );
+});
+
+const statusLine = () => document.querySelector("[data-slot=config-status]") as HTMLElement;
+const statusFrame = (restartPending: boolean) => ({
+  type: "agent_status",
+  agent: refFor("ana"),
+  status: "idle",
+  turnOpen: false,
+  restartPending,
+  restartWaitingOn: 0,
+  restartChanges: [],
+});
+
+test("Restart: the line follows the restart: Restarting when idle. while it waits, then gone once it happened", async () => {
+  agent = { ...agent, status: "working" };
+  config = cfg({ status: "next_start", changes: ["model: sonnet → haiku"] });
+  // The agent is busy: the restart waits for idle, which is what GET /config now says.
+  api.on(`POST /api/agents/${refFor("ana")}/restart`, () => {
+    config = cfg({ status: "restarting", changes: ["model: sonnet → haiku"] });
+    return json({ status: "restarting" });
+  });
+  await open();
+  await userEvent.click(screen.getByRole("button", { name: CONFIG_PAGE_COPY.restart }));
+  await waitFor(() => expect(statusLine()).toHaveTextContent(CONFIG_PAGE_MSG.restartingWhenIdle));
+  expect(screen.queryByRole("button", { name: CONFIG_PAGE_COPY.restart })).toBeNull();
+  // The agent went idle and restarted: its status frame (no restart pending) refetches the line, which clears.
+  config = cfg();
+  act(() => ws.onMessage?.(statusFrame(false)));
+  await waitFor(() => expect(statusLine()).toBeEmptyDOMElement());
+  expect(screen.queryByRole("button", { name: CONFIG_PAGE_COPY.whatChanged })).toBeNull();
+});
+
+test("a restart requested elsewhere: a frame with a restart pending brings in Restarting when idle.", async () => {
+  agent = { ...agent, status: "working" };
+  await open();
+  expect(statusLine()).toBeEmptyDOMElement();
+  config = cfg({ status: "restarting", changes: ["model: sonnet → haiku"] });
+  act(() => ws.onMessage?.(statusFrame(true)));
+  await waitFor(() => expect(statusLine()).toHaveTextContent(CONFIG_PAGE_MSG.restartingWhenIdle));
+});
+
+test("What changed: a closed disclosure beside the status line, listing the change lines", async () => {
+  config = cfg({ status: "next_start", changes: ["env API_URL added", "model: sonnet → haiku"] });
+  await open();
+  const toggle = screen.getByRole("button", { name: CONFIG_PAGE_COPY.whatChanged });
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByText("env API_URL added")).not.toBeVisible();
+  // Outside the announced line: opening it announces nothing.
+  expect(statusLine()).not.toContainElement(toggle);
+  await userEvent.click(toggle);
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
+  const list = document.getElementById(toggle.getAttribute("aria-controls") ?? "") as HTMLElement;
+  expect(
+    within(list)
+      .getAllByRole("listitem")
+      .map((li) => li.textContent),
+  ).toEqual(["env API_URL added", "model: sonnet → haiku"]);
+});
+
+test("no status, no What changed", async () => {
+  await open();
+  expect(screen.queryByRole("button", { name: CONFIG_PAGE_COPY.whatChanged })).toBeNull();
+});
+
+test("a template's config_changed frame refetches the open page and doesn't break it", async () => {
+  await open();
+  const gets = () =>
+    api.calls.filter((c) => c.method === "GET" && c.url.endsWith("/config")).length;
+  const before = gets();
+  config = cfg({ status: "next_start" });
+  act(() => ws.onMessage?.({ type: "config_changed", template: "designer" }));
+  await waitFor(() => expect(gets()).toBeGreaterThan(before));
+  expect(await screen.findByRole("button", { name: CONFIG_PAGE_COPY.restart })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { level: 2, name: "Run settings" })).toBeInTheDocument();
+});
+
+test('status "restarting": "Restarting when idle." with no action', async () => {
+  config = cfg({ status: "restarting" });
+  await open();
+  expect(document.querySelector("[data-slot=config-status]")).toHaveTextContent(
+    CONFIG_PAGE_MSG.restartingWhenIdle,
+  );
+  expect(screen.queryByRole("button", { name: CONFIG_PAGE_COPY.restart })).toBeNull();
+});
+
+test("a stale save: the reload copy with Reload, which drops the edits for the files as they are now", async () => {
+  put = () => json({ error: { code: "config_stale", message: "This configuration changed" } }, 409);
+  await open();
+  await userEvent.click(screen.getByRole("button", { name: "Use default model" }));
+  await userEvent.click(save());
+  expect(await within(footer()).findByText(CONFIG_PAGE_COPY.stale)).toBeInTheDocument();
+  config = cfg({
+    files: { ...cfg().files, "agent.yaml": file("runtime: docker\nmodel: haiku\n", "h-yaml-3") },
+  });
+  await userEvent.click(within(footer()).getByRole("button", { name: "Reload" }));
+  await waitFor(() => expect(within(footer()).queryByText(CONFIG_PAGE_COPY.stale)).toBeNull());
+  expect(screen.getByRole("combobox", { name: "Model" })).toHaveTextContent("haiku");
+  expect(save()).toHaveAttribute("aria-disabled", "true");
+});
+
+test("a raw tab edits its file: AGENTS.md typed, marked unsaved, and saved alone", async () => {
+  await open();
+  await userEvent.click(tab("AGENTS.md"));
+  const text = await fileText("AGENTS.md");
+  expect(text).toHaveValue("You review.\n");
+  await userEvent.type(text, "Be brief.");
+  expect(tab("AGENTS.md")).toHaveTextContent("(unsaved)");
   await userEvent.click(save());
   await waitFor(() => expect(puts()).toHaveLength(1));
   expect(puts()[0]?.body).toEqual({
-    overlay: { template: { model: "opus", warm_window_minutes: 30 } },
-    baseVersion: "v2",
+    changes: { "AGENTS.md": { content: "You review.\nBe brief.", baseHash: "h-md" } },
   });
 });
 
-test("Discard drops a dismissed MCP server draft, so Undo and Save don't bring it back", async () => {
-  await open();
-  await setWarmWindow("30");
-  await userEvent.click(screen.getByRole("button", { name: "Add server" }));
-  await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "gh");
-  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  await userEvent.click(screen.getByRole("button", { name: "Discard" }));
-  await userEvent.click(within(footer()).getByRole("button", { name: "Undo" }));
-  await userEvent.click(screen.getByRole("button", { name: "Add server" }));
-  expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("");
-  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  await userEvent.click(save());
-  await waitFor(() => expect(puts()).toHaveLength(1));
-  expect(puts()[0]?.body).toMatchObject({
-    overlay: { template: { warm_window_minutes: 30 } },
+test("a hand-edited agent.yaml that is invalid: the page loads, its tab marked, the issue jumps to the file", async () => {
+  config = cfg({
+    files: { ...cfg().files, "agent.yaml": file("runtime: docker\nmodel: [\n", "h-bad") },
+    issues: [{ severity: "error", file: "agent.yaml", line: 2, message: "Not valid YAML." }],
+    effective: null,
   });
-});
-
-test("an edit in Raw that doesn't parse still ends an earlier Discard's Undo", async () => {
   await open();
-  await setWarmWindow("30");
-  await userEvent.click(screen.getByRole("button", { name: "Discard" }));
-  const raw = await toRaw();
-  fireEvent.change(raw, { target: { value: "{ nope" } });
-  await userEvent.click(screen.getByRole("button", { name: "Discard" }));
-  await userEvent.click(within(footer()).getByRole("button", { name: "Undo" }));
-  expect(screen.getByRole("textbox", { name: "Raw JSON" })).toHaveValue("{}\n");
-  await userEvent.click(tab("Configuration"));
-  expect(warmWindow()).toHaveValue("");
-});
-
-test("AC11: a server added in the form is the same entry in Raw JSON", async () => {
-  await open();
-  await userEvent.click(screen.getByRole("button", { name: "Add server" }));
-  await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "gh");
-  await userEvent.type(screen.getByRole("textbox", { name: "Command" }), "npx");
-  await userEvent.click(
-    within(screen.getByRole("dialog")).getByRole("button", { name: "Add server" }),
-  );
-  const raw = await toRaw();
-  expect(JSON.parse(raw.value)).toEqual({ mcp: { mcpServers: { gh: { command: "npx" } } } });
-});
-
-test("M1: a dismissed MCP server draft survives a visit to Raw", async () => {
-  await open();
-  await userEvent.click(screen.getByRole("button", { name: "Add server" }));
-  await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "gh");
-  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  await toRaw();
-  await userEvent.click(tab("Configuration"));
-  await userEvent.click(screen.getByRole("button", { name: "Add server" }));
-  expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("gh");
-});
-
-test("Combined is the template with this agent's draft, read-only", async () => {
-  await open();
-  await setWarmWindow("30");
-  await toRaw();
-  await userEvent.click(screen.getByRole("radio", { name: "Combined" }));
-  const combined = await waitFor(() => {
-    const t = screen.getByRole("textbox", { name: "Raw JSON" }) as HTMLTextAreaElement;
-    expect(t.value).toContain("sonnet");
-    return t;
-  });
-  expect(combined).toHaveAttribute("readonly");
-  expect(JSON.parse(combined.value).template.warm_window_minutes).toBe(30);
-});
-
-test("server issues land on their fields, and a 400 replaces them", async () => {
-  await open();
-  await setWarmWindow("30");
-  const rejected = (message: string) =>
-    json(
-      {
-        error: {
-          code: "invalid_config",
-          message: "The configuration has errors.",
-          issues: [
-            {
-              severity: "error",
-              file: "template.yaml",
-              message,
-              path: "template.warm_window_minutes",
-            },
-          ],
-        },
-      },
-      400,
-    );
-  put = () => rejected("Unknown tool.");
-  await userEvent.click(save());
-  expect(await within(footer()).findByText(CONFIG_PAGE_MSG.hasErrors)).toBeInTheDocument();
-  // The message sits on the row the path names (the row's remove button is described by it).
-  expect(warmWindow()).toHaveAccessibleDescription("Unknown tool.");
-  put = () => rejected("Not a tool either.");
-  await userEvent.click(save());
-  expect(await screen.findByText("Not a tool either.")).toBeInTheDocument();
-  expect(screen.queryByText("Unknown tool.")).toBeNull();
-  expect(warmWindow()).toHaveAccessibleDescription("Not a tool either.");
-});
-
-test("save outcome: a running agent restarts when idle", async () => {
-  agent = { ...agent, status: "idle" };
-  await open();
-  await setWarmWindow("30");
+  expect(tab("agent.yaml")).toHaveTextContent("(has errors)");
+  // The real sections render over the unparsed file: nothing throws.
+  expect(screen.getByRole("heading", { level: 2, name: "Spawning" })).toBeInTheDocument();
   expect(
-    screen.getByText("Saving restarts @ana when idle to apply: warm window."),
+    screen.getByRole("heading", { level: 2, name: "Environment and secrets" }),
   ).toBeInTheDocument();
-  put = (body) =>
-    saved((body as { overlay: unknown }).overlay, {
-      changes: ["warm window: 70 → 30"],
-      restartChecked: true,
-    });
-  await userEvent.click(save());
-  expect(await within(footer()).findByText("Saved. Restarts @ana when idle.")).toBeInTheDocument();
+  const block = screen.getByText("Issues the form can't show").closest("section") as HTMLElement;
+  await userEvent.click(within(block).getByRole("button", { name: "Show in file" }));
+  expect(tab("agent.yaml")).toHaveAttribute("aria-selected", "true");
+  const text = await fileText("agent.yaml");
+  expect(text).toHaveValue("runtime: docker\nmodel: [\n");
+  // The jump lands on the issue's line, and the raw tab lists the issue above the file.
+  await waitFor(() => expect(text).toHaveFocus());
+  expect(within(screen.getByRole("tabpanel")).getByText("Not valid YAML.")).toBeInTheDocument();
 });
 
-test("broken template: a persistent block, a read-only form with no base, Raw editable, schema-only save", async () => {
-  config = cfg({ template: { name: "dev", doc: null, valid: false }, merged: null });
-  put = (body) => saved((body as { overlay: unknown }).overlay, { checked: "schema" });
-  await open();
-  expect(screen.getByText("Template dev has errors. @ana can't start.")).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Open template" })).toHaveAttribute(
-    "href",
-    "/templates/dev",
-  );
-  expect(warmWindow()).toHaveAttribute("readonly");
-  expect(screen.queryByText("reviewer")).toBeNull();
-  const raw = await toRaw();
-  fireEvent.change(raw, { target: { value: '{"template": {"model": "opus"}}' } });
-  await userEvent.click(save());
-  expect(
-    await within(footer()).findByText("Saved. Checked fully once dev is fixed."),
-  ).toBeInTheDocument();
-});
-
-test("archived: a persistent block, and the form stays editable", async () => {
-  agent = { ...agent, archivedAt: "2026-11-01T00:00:00Z" };
-  await open();
-  expect(
-    screen.getByText("@ana is archived. Changes apply when it's restored."),
-  ).toBeInTheDocument();
-  expect(warmWindow()).toBeInTheDocument();
-});
-
-test("restart pending: a top line", async () => {
-  agent = { ...agent, restartPending: true, restartChanges: ["model: sonnet → opus"] };
-  await open();
-  expect(screen.getByText("Restarts when idle to apply: model.")).toBeInTheDocument();
-});
-
-test("spawned: the template's configuration plus the spawner's limits, read-only, as of the next start", async () => {
+test("spawned: read-only, with no footer", async () => {
   agent = {
     ...agent,
     kind: "ephemeral",
     reportsTo: { kind: "agent", ref: refFor("lead"), handle: "lead" },
   };
+  config = cfg({ effective: null });
   renderApp(`/agents/${refFor("ana")}/config`, alice);
-  expect(await screen.findByRole("heading", { level: 2, name: "Next start" })).toBeInTheDocument();
-  expect(screen.getByText(/Spawned agents use their template's configuration/)).toHaveTextContent(
-    "Spawned agents use their template's configuration, plus @lead's deny rules and secret limits.",
-  );
-  expect(screen.getByRole("link", { name: "@lead" })).toHaveAttribute(
-    "href",
-    `/agents/${refFor("lead")}/chat`,
-  );
-  const view = await waitFor(() => {
-    const t = screen.getByRole("textbox", { name: "Next start" });
-    expect(t).toHaveAttribute("readonly");
-    return t as HTMLTextAreaElement;
-  });
-  expect(JSON.parse(view.value)).toEqual(DOC);
-  expect(screen.queryByRole("tab")).toBeNull();
+  expect(
+    await screen.findByText(CONFIG_PAGE_COPY.spawnedLead, { exact: false }),
+  ).toBeInTheDocument();
+  await screen.findByRole("heading", { level: 2, name: "Run settings" });
+  expect(screen.getByRole("combobox", { name: "Model" })).toBeDisabled();
+  expect(screen.queryByRole("button", { name: /^(Override|Use default)/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Change runtime" })).toBeNull();
+  expect(footer()).toBeNull();
 });
 
 test("an unknown ref: No agent at this link.", async () => {
-  api.on(`GET /api/agents/${refFor("x")}`, () =>
-    json({ error: { code: "agent_not_found", message: "No agent." } }, 404),
+  api.on(`GET /api/agents/${refFor("ana")}`, () =>
+    json({ error: { code: "agent_not_found", message: "No agent" } }, 404),
   );
-  api.on(`GET /api/agents/${refFor("x")}/config`, () =>
-    json({ error: { code: "agent_not_found", message: "No agent." } }, 404),
+  api.on(`GET /api/agents/${refFor("ana")}/config`, () =>
+    json({ error: { code: "agent_not_found", message: "No agent" } }, 404),
   );
-  renderApp(`/agents/${refFor("x")}/config`, alice);
+  renderApp(`/agents/${refFor("ana")}/config`, alice);
   expect(await screen.findByText("No agent at this link.")).toBeInTheDocument();
 });

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { envMapSchema, strict } from "./config-base.ts";
 import { MSG } from "./messages.ts";
 import { modelSchema } from "./models.ts";
 import { hostSkillSchema, nameSchema, secretNameSchema } from "./names.ts";
@@ -36,15 +37,12 @@ export const templateConfigSchema = z.object({
   skills: z.array(hostSkillSchema),
   localSkills: z.boolean(),
   secrets: z.array(secretNameSchema),
-  canSpawn: z.array(nameSchema),
+  env: z.record(z.string(), z.string()),
   warmWindowMinutes: z.number().int().min(1).max(1440).optional(),
 });
 export type TemplateConfig = z.infer<typeof templateConfigSchema>;
 
-/**
- * The field schemas of template.yaml, with no defaults and no transform. The overlay (config.ts) picks from
- * this shape; a default would fill `skills: []` into every overlay.
- */
+/** The field schemas of template.yaml, with no defaults and no transform. agent.yaml (agent-config.ts) picks from this shape. */
 export const templateYamlShape = {
   name: nameSchema,
   display_name: z.string().min(1).max(80),
@@ -58,45 +56,43 @@ export const templateYamlShape = {
   skills: z.array(hostSkillSchema).max(200).optional(),
   local_skills: z.boolean().optional(),
   secrets: z.array(secretNameSchema).max(200).optional(),
-  can_spawn: z.array(nameSchema).max(200).optional(),
+  env: envMapSchema.optional(),
   warm_window_minutes: z.number().int().min(1).max(1440).optional(),
 };
 
 /** template.yaml as written (snake_case, strict), transformed into TemplateConfig. */
-export const templateYamlSchema = z
-  .strictObject({
-    ...templateYamlShape,
-    description: templateYamlShape.description.default(""),
-    runtime: templateYamlShape.runtime.default("docker"),
-    permission_mode: templateYamlShape.permission_mode.default("auto"),
-    projects: templateYamlShape.projects.default([]),
-    skills: templateYamlShape.skills.default([]),
-    local_skills: templateYamlShape.local_skills.default(true),
-    secrets: templateYamlShape.secrets.default([]),
-    can_spawn: templateYamlShape.can_spawn.default([]),
-  })
-  .transform(
-    (y): TemplateConfig => ({
-      name: y.name,
-      displayName: y.display_name,
-      description: y.description,
-      runtime: y.runtime,
-      ...(y.image ? { image: y.image } : {}),
-      permissionMode: y.permission_mode,
-      ...(y.model ? { model: y.model } : {}),
-      ...(y.effort ? { effort: y.effort } : {}),
-      projects: y.projects,
-      skills: y.skills,
-      localSkills: y.local_skills,
-      secrets: y.secrets,
-      canSpawn: y.can_spawn,
-      ...(y.warm_window_minutes !== undefined ? { warmWindowMinutes: y.warm_window_minutes } : {}),
-    }),
-  );
+export const templateYamlSchema = strict({
+  ...templateYamlShape,
+  description: templateYamlShape.description.default(""),
+  runtime: templateYamlShape.runtime.default("docker"),
+  permission_mode: templateYamlShape.permission_mode.default("auto"),
+  projects: templateYamlShape.projects.default([]),
+  skills: templateYamlShape.skills.default([]),
+  local_skills: templateYamlShape.local_skills.default(true),
+  secrets: templateYamlShape.secrets.default([]),
+  env: envMapSchema.default({}),
+}).transform(
+  (y): TemplateConfig => ({
+    name: y.name,
+    displayName: y.display_name,
+    description: y.description,
+    runtime: y.runtime,
+    ...(y.image ? { image: y.image } : {}),
+    permissionMode: y.permission_mode,
+    ...(y.model ? { model: y.model } : {}),
+    ...(y.effort ? { effort: y.effort } : {}),
+    projects: y.projects,
+    skills: y.skills,
+    localSkills: y.local_skills,
+    secrets: y.secrets,
+    env: y.env,
+    ...(y.warm_window_minutes !== undefined ? { warmWindowMinutes: y.warm_window_minutes } : {}),
+  }),
+);
 
 export const templateIssueSchema = z.object({
   severity: z.enum(["error", "warning"]),
-  file: z.enum([...TEMPLATE_FILES, "skills", "files"]),
+  file: z.enum([...TEMPLATE_FILES, "agent.yaml", "skills", "files"]),
   message: z.string(),
   line: z.number().int().positive().optional(),
   column: z.number().int().positive().optional(),
@@ -111,7 +107,6 @@ export const templateSummarySchema = z.object({
   runtime: z.enum(["docker", "local"]).optional(),
   errors: z.number().int(),
   warnings: z.number().int(),
-  agentCount: z.number().int(),
 });
 export const templatesListSchema = z.object({
   dir: z.string(),
@@ -128,7 +123,6 @@ export const templateDetailSchema = z.object({
   config: templateConfigSchema.optional(),
   files: z.array(templateFileStateSchema),
   issues: z.array(templateIssueSchema),
-  agents: z.array(z.string()),
   /** U2 §15.3: the folder's `avatar.svg` version (null when absent or rejected) and whether it is over 256 KB. */
   avatar: z.object({ version: z.string().nullable(), tooLarge: z.boolean() }),
 });

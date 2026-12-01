@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -367,6 +368,47 @@ test("an upload adds .factory/ to the repository's info/exclude (git-exclude.tes
   expect(exclude.split("\n")).toContain(".factory/");
 });
 
+test("a workdir that is a worktree of a project in its agent.yaml writes the project's info/exclude", async () => {
+  const repo = realpathSync(mkdtempSync(path.join(tmpdir(), "of-upl-proj-")));
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync("git", args, {
+      cwd,
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: "t",
+        GIT_AUTHOR_EMAIL: "t@t",
+        GIT_COMMITTER_NAME: "t",
+        GIT_COMMITTER_EMAIL: "t@t",
+      },
+      stdio: "pipe",
+    });
+  git(repo, "init", "-q");
+  writeFileSync(path.join(repo, "README.md"), "x");
+  git(repo, "add", ".");
+  git(repo, "commit", "-qm", "init");
+  await t.db.insert(schema.projects).values({ id: randomUUID(), name: "uplproj", hostPath: repo });
+  const wt = await t.seedAgent({ handle: "wt", yaml: { projects: ["uplproj"] } });
+  await t.seedAgent({ handle: "wtnogrant" });
+  // No credential resolves, so its effective config throws; its agent.yaml still names the project.
+  await t.seedAgent({ handle: "wtnocred", yaml: { projects: ["uplproj"], credential: undefined } });
+  // A spawned child names no projects: it holds its spawner's.
+  const child = await t.seedAgent({ handle: "wtchild", reportsTo: wt.id });
+  await t.db.update(schema.agents).set({ kind: "ephemeral" }).where(eq(schema.agents.id, child.id));
+  for (const h of ["wt", "wtnogrant", "wtnocred", "wtchild"]) {
+    rmSync(wd(h), { recursive: true, force: true });
+    git(repo, "worktree", "add", "-q", wd(h), "-b", h);
+  }
+  const exclude = path.join(repo, ".git/info/exclude");
+  // Not in its agent.yaml: the project's git dir is out of bounds, so nothing is written there.
+  expect((await upload("wtnogrant", Buffer.from("a\n"), "a.txt")).statusCode).toBe(201);
+  expect(existsSync(exclude) ? readFileSync(exclude, "utf8") : "").not.toContain(".factory/");
+  for (const h of ["wtnocred", "wtchild", "wt"]) {
+    rmSync(exclude, { force: true });
+    expect((await upload(h, Buffer.from("a\n"), "a.txt")).statusCode).toBe(201);
+    expect(readFileSync(exclude, "utf8").split("\n"), h).toContain(".factory/");
+  }
+});
+
 test("over real HTTP: a chunked body crossing 20 MiB gets its 413 and the connection closes", async () => {
   const { request } = await import("node:http");
   await t.app.listen({ port: 0, host: "127.0.0.1" });
@@ -472,6 +514,7 @@ describe("security review fixes", () => {
       factoryHome: alias,
       lock: t.app.workspaceLock,
       log: { debug() {}, info() {}, warn() {}, error() {} },
+      configs: t.app.configStore,
     });
     const [agent] = await agentRecords(t.db).where(eq(schema.principals.handle, "aliased"));
     const me = (await principalsByHandles(t.db, ["or"])).get("or");

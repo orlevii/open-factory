@@ -1,0 +1,36 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, test, vi } from "vitest";
+import { type HarnessProps, ScopeHarness } from "@/test/config-harness";
+import { PersonaSection } from "./persona-section";
+
+function show(props: HarnessProps & { readOnly?: boolean } = {}) {
+  const { readOnly, ...draft } = props;
+  return render(
+    <ScopeHarness yaml={{ runtime: "docker" }} readOnly={readOnly} {...draft}>
+      <PersonaSection />
+    </ScopeHarness>,
+  );
+}
+
+test("Persona edits the AGENTS.md draft and nothing else", async () => {
+  const onFiles = vi.fn();
+  show({ files: { "AGENTS.md": "You review UI.\n" }, onFiles });
+  const box = screen.getByRole("textbox", { name: "Persona" });
+  expect(box).toHaveValue("You review UI.\n");
+  await userEvent.type(box, "!");
+  const files = onFiles.mock.calls.at(-1)?.[0];
+  expect(files["AGENTS.md"]).toBe("You review UI.\n!");
+  expect(files["agent.yaml"]).toBe("runtime: docker\n");
+});
+
+test("an empty persona is an empty editor; the workspace notes are never shown", () => {
+  show();
+  expect(screen.getByRole("textbox", { name: "Persona" })).toHaveValue("");
+  expect(screen.queryByText(/notes/i)).toBeNull();
+});
+
+test("read-only: the editor can't be changed", () => {
+  show({ files: { "AGENTS.md": "x" }, readOnly: true });
+  expect(screen.getByRole("textbox", { name: "Persona" })).toHaveAttribute("readonly");
+});

@@ -15,11 +15,14 @@ import type postgres from "postgres";
 import { AgentService } from "./agents/agent-service.ts";
 import { ChatStore } from "./agents/chat-store.ts";
 import { ConfigChanges, dbConfigChangeAgents } from "./agents/config-changes.ts";
+import { ConfigReadModel } from "./agents/config-read-model.ts";
 import { ConfigResolver } from "./agents/config-resolver.ts";
 import { ConfigService } from "./agents/config-service.ts";
+import { AgentConfigStore } from "./agents/config-store.ts";
 import { EventBus } from "./agents/event-bus.ts";
 import { EventStore } from "./agents/event-store.ts";
 import { PolicyInputs } from "./agents/policy-inputs.ts";
+import { runDefaultsFrom, runDefaultsOf } from "./agents/run-settings.ts";
 import { AgentRuntimes } from "./agents/runtimes.ts";
 import { createPrepareStart } from "./agents/start.ts";
 import { type Auth, createAuth } from "./auth/auth.ts";
@@ -121,12 +124,14 @@ declare module "fastify" {
     /** Named workspaceLock because `lock` is a Fastify (websocket plugin) route method. */
     workspaceLock: KeyedMutex;
     templates: TemplateIndex;
-    /** I2 §6.1: an agent's effective config (the current template plus its overlay). */
+    /** An agent's effective config: its config files plus the factory defaults (spec §6.1). */
     resolver: ConfigResolver;
-    /** I2 §7.2: the one change path for template changes and overlay saves. */
+    /** The one change path for agent config changes: notice, image refresh, restart when idle. */
     configChanges: ConfigChanges;
     agents: AgentService;
     configs: ConfigService;
+    /** The agents' config folders on disk (`agents/<ref>/config/`). */
+    configStore: AgentConfigStore;
     credentials: CredentialService;
     /** I3 §5.4: the in-memory "Sign in with Claude" attempts, one per user. */
     signIn: SignInAttempts;
@@ -226,18 +231,22 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   await mkdir(path.join(config.factoryHome, "agents"), { recursive: true });
   await mkdir(path.join(config.factoryHome, "templates"), { recursive: true });
 
+  const lock = new KeyedMutex();
+  const configStore = new AgentConfigStore({ factoryHome: config.factoryHome, lock });
+  // Who uses a credential, secret, project or skill: read from the agents' config files.
+  const readModel = new ConfigReadModel({ db: deps.db, configs: configStore });
   // S10 §8.2: the settings row loads before anything that reads it (the runtimes, boot reconciliation).
-  const settings = await FactorySettings.load(deps.db, app.log);
+  const settings = await FactorySettings.load(deps.db, readModel, app.log);
   app.decorate("factorySettings", settings);
 
   const store = new EventStore(deps.db);
   const bus = new EventBus();
   const vault = new Vault(config.secretKey);
-  const lock = new KeyedMutex();
   // I5 §5.3: the Library validates templates and resolves every start's skills. It reads the template side through a
   // lazy port, because `TemplateIndex` is built with the Library.
   const library = new LibraryIndex({
     db: deps.db,
+    readModel,
     hostClaudeDir: config.hostClaudeDir,
     factoryHome: config.factoryHome,
     templates: () => templates,
@@ -259,7 +268,10 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   const journal = new ProcessJournal();
   const tokens = new AgentTokens();
   const neighborhood = new Neighborhood(deps.db);
-  const policy = new PolicyInputs({ db: deps.db });
+  const policy = new PolicyInputs({
+    db: deps.db,
+    defaultRuntime: () => settings.get().defaultRuntime,
+  });
   const templates: TemplateIndex = new TemplateIndex({
     db: deps.db,
     config,
@@ -267,7 +279,11 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     policy,
     log: app.log,
   });
-  const resolver = new ConfigResolver({ templates, library });
+  const resolver = new ConfigResolver({
+    configs: configStore,
+    library,
+    runDefaults: runDefaultsFrom(settings, config.defaultImage),
+  });
   const prepareStart = createPrepareStart({
     db: deps.db,
     config,
@@ -281,6 +297,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   });
   const runtimes = new AgentRuntimes({
     store,
+    configs: configStore,
     bus,
     prepareStart,
     tokens,
@@ -295,7 +312,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     docker: {
       containers,
       claudeBin: config.dockerClaudeBin,
-      defaultImage: config.defaultImage,
       resolver,
     },
     // Only the real driver's processes are ours to journal and reap (spec §12).
@@ -332,7 +348,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     neighborhood,
     loopGuard,
   });
-  // I2 §7.1: a template change is dispatched off the scan's path, on a per-template serial queue (never awaited there).
   const configChanges = new ConfigChanges({
     agents: dbConfigChangeAgents(deps.db, resolver),
     store,
@@ -341,8 +356,8 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     log: app.log,
     resolver,
     templates,
+    runDefaults: (s) => runDefaultsOf(s, config.defaultImage),
   });
-  templates.onChange((e) => configChanges.templateChanged(e));
   // S9: schedules (a `next_run_at` column and one in-process timer), started after boot reconciliation, stopped first.
   const clock = deps.clock ?? (() => new Date());
   const scheduleStore = new ScheduleStore();
@@ -373,7 +388,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   app.decorate("scheduler", scheduler);
   const publishPrincipalFrame: PublishPrincipal = async (id) => {
     try {
-      await publishPrincipal({ bus, db: deps.db, templatesDir: templates.dir }, id);
+      await publishPrincipal({ bus, db: deps.db, configs: configStore }, id);
     } catch (err) {
       app.log.warn({ err, principal: id }, "publishing a principal update failed");
     }
@@ -385,24 +400,29 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     templates,
     workspace,
     lock,
+    configs: configStore,
     runtimes,
     log: app.log,
-    containers,
     router,
-    store,
     bus,
-    configChanges,
     localRuntimeAllowed: () => config.allowLocalRuntime,
+    runDefaults: runDefaultsFrom(settings, config.defaultImage),
+    defaultRuntime: () => settings.get().defaultRuntime,
     policy,
     scheduling: schedules,
   });
   const configs = new ConfigService({
     db: deps.db,
-    templates,
+    store: configStore,
+    resolver,
+    lock,
     policy,
+    localRuntimeAllowed: () => config.allowLocalRuntime,
+    runtimes,
     configChanges,
   });
   app.decorate("configs", configs);
+  app.decorate("configStore", configStore);
   // The verifier's driver has no logger: process output can echo the credential under test.
   const verifier = new CredentialVerifier({
     driver: deps.harnessDriver ?? createClaudeDriver({ transports: { local: localTransport } }),
@@ -412,6 +432,8 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     db: deps.db,
     vault,
     verifier,
+    readModel,
+    defaultCredential: () => settings.get().defaultCredential,
     runtimes,
     bus,
     now: clock,
@@ -456,8 +478,14 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
       publishPrincipal: publishPrincipalFrame,
     }),
   );
-  app.decorate("secrets", new SecretService({ db: deps.db, vault, runtimes, log: app.log }));
-  app.decorate("projects", new ProjectService({ db: deps.db, runtimes, templates, log: app.log }));
+  app.decorate(
+    "secrets",
+    new SecretService({ db: deps.db, vault, readModel, runtimes, log: app.log }),
+  );
+  app.decorate(
+    "projects",
+    new ProjectService({ db: deps.db, runtimes, templates, readModel, log: app.log }),
+  );
   app.decorate("vault", vault);
   app.decorate("templates", templates);
   app.decorate("resolver", resolver);
@@ -477,6 +505,8 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     store,
     templates,
     workspace,
+    configs: configStore,
+    defaultRuntime: () => settings.get().defaultRuntime,
     router,
     runtimes,
     resolver,
@@ -524,6 +554,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     factoryHome: config.factoryHome,
     lock,
     log: app.log,
+    configs: configStore,
     now: clock,
   });
   app.decorate("uploads", uploads);
@@ -657,6 +688,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
         secrets: app.secrets,
         projects: app.projects,
         bus,
+        defaultCredential: () => settings.get().defaultCredential,
       },
       log: app.log,
     });
@@ -748,8 +780,9 @@ async function listenForAgents(
       // I2 §6.2: the spawn tools describe the running process, so they follow the config it started with.
       const started = d.runtimes.startedOf(caller.id)?.config;
       const spawns = !!started && maySpawn(caller, started);
-      // The enum is what the process started with; the descriptions and skills are the templates' current ones.
-      const spawnable = spawns ? await d.templates.spawnable(started.canSpawn) : [];
+      // The enum is what the process started with, less the templates that are missing or invalid now; the
+      // descriptions and skills are the templates' current ones. With none left, only terminate_agent stays.
+      const spawnable = spawns ? await d.templates.spawnable(started.maySpawn) : [];
       return [
         sendMessageTool(d.router),
         sendCommandTool({
@@ -797,10 +830,14 @@ async function listenForAgents(
           : []),
         ...(spawns
           ? [
-              spawnAgentTool({
-                spawn: d.spawner,
-                templates: spawnable as [SpawnableTemplate, ...SpawnableTemplate[]],
-              }),
+              ...(spawnable.length
+                ? [
+                    spawnAgentTool({
+                      spawn: d.spawner,
+                      templates: spawnable as [SpawnableTemplate, ...SpawnableTemplate[]],
+                    }),
+                  ]
+                : []),
               terminateAgentTool({ terminate: d.terminator }),
             ]
           : []),

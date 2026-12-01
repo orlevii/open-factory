@@ -68,7 +68,6 @@ const chatRow = (
     ref: refFor(over.handle ?? "ada"),
     handle: over.handle ?? "ada",
     displayName: over.name ?? "Ada",
-    template: "ada",
     avatarVersion: null,
     color: null,
     kind: "persistent",

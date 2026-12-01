@@ -43,7 +43,6 @@ const spawned = (over: Partial<AgentSummary> = {}): AgentSummary =>
     handle: HANDLE,
     displayName: "Tech Lead · ab12",
     kind: "ephemeral",
-    template: "tech-lead",
     reportsTo: { kind: "agent", ref: refFor("lead"), handle: "lead" },
     depth: 1,
     ...over,

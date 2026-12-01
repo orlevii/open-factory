@@ -23,8 +23,6 @@ type Point = { x: number; y: number };
 const DESKTOP_DEPTH_CAP = 8;
 const MOBILE_DEPTH_CAP = 3;
 
-const handleStem = (s: string) => s.replace(/-[a-z0-9]{4}$/, "");
-
 /** For each row, which ancestor levels (1..level-1) have a later sibling, so their vertical line
  *  continues through it. One backward pass: `later[j]` is whether a level-j row follows with no
  *  shallower row between. */
@@ -160,11 +158,11 @@ const AgentTreeRow = memo(function AgentTreeRow({
         data-menu-open={menuOpen || undefined}
         className={cn(
           "of-row flex min-w-0 flex-1 data-focused:bg-accent data-menu-open:bg-accent min-h-11 flex-wrap items-center gap-x-4 gap-y-0.5 px-2 py-2 text-sm",
-          // md: two lines (status, name, cost; then handle, template, runtime under the name), so the
+          // md: two lines (status, name, cost; then the runtime under the name), so the
           // name keeps 8rem. The full columns need about 54rem of the tree itself, which a 1024px
           // window with the sidebar open doesn't give, so they key on the tree's width, not the window.
           "md:grid md:grid-cols-[7rem_minmax(8rem,1fr)_4rem]",
-          "@min-[54rem]:grid-cols-[7rem_minmax(0,1fr)_10rem_10rem_7rem_4rem] @min-[54rem]:py-0",
+          "@min-[54rem]:grid-cols-[7rem_minmax(0,1fr)_7rem_4rem] @min-[54rem]:py-0",
         )}
       >
         {/* Below md the column is the status shape alone, its label sr-only (U4 §11.6, #102): a 7rem
@@ -251,15 +249,12 @@ const AgentTreeRow = memo(function AgentTreeRow({
         </span>
         {/* A second line below md and in the two-line grid; grid cells in the full one. */}
         <span className="flex min-w-0 max-w-full basis-full flex-wrap items-center gap-x-4 gap-y-0.5 md:col-start-2 @min-[54rem]:contents">
-          <span className="min-w-0 truncate font-mono text-[0.8125rem] text-muted-foreground">
-            {a.template !== handleStem(a.handle) ? a.template : null}
-          </span>
           <span className="md:justify-self-end">
             {a.runtime === "local" ? <UnsandboxedBadge /> : null}
           </span>
         </span>
         {cost && (
-          <span className="hidden text-right text-[0.8125rem] text-muted-foreground tabular-nums md:col-start-3 md:row-start-1 md:block @min-[54rem]:col-start-6">
+          <span className="hidden text-right text-[0.8125rem] text-muted-foreground tabular-nums md:col-start-3 md:row-start-1 md:block @min-[54rem]:col-start-4">
             <span aria-hidden="true">{cost.text}</span>
             <span className="sr-only">{cost.sr}</span>
           </span>

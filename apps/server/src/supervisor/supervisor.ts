@@ -21,6 +21,10 @@ export interface SupervisorDeps {
   runtimes: { get(id: string): AgentRuntime | undefined; all(): Iterable<AgentRuntime> };
   bus: EventBus;
   log: RuntimeLog;
+  /**
+   * The credential the agent's current or last process started on (`started_credential_id`, run state); "" when it
+   * never started, so it is never paused.
+   */
   credentialOf(agentId: string): string;
   /** The reset's durable side (spec §7.2): owed agents, the credential's name, clearing the columns. */
   rateLimits: Pick<EventStore, "owedAgents" | "credentialName" | "clearCredentialPause">;

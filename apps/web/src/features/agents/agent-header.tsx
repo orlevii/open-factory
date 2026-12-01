@@ -65,7 +65,6 @@ export const AgentHeader = memo(function AgentHeader({
         <span data-header-avatar className={"contents @max-[22rem]:hidden"}>
           <AgentAvatar
             agentRef={agent.ref}
-            template={agent.template}
             avatarVersion={agent.avatarVersion}
             color={agent.color}
             size={24}

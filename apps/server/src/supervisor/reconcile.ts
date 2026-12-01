@@ -30,7 +30,7 @@ export interface ReconcileDeps {
   /** Absent when the factory has no Docker runtime; step 2 is then skipped. */
   containers?: Pick<ContainerManager, "listOurs" | "stopListed" | "removeListed">;
   supervisor: Pick<Supervisor, "pause">;
-  runtimes: Pick<AgentRuntimes, "load">;
+  runtimes: Pick<AgentRuntimes, "load" | "recordedRuntime">;
   /**
    * S6 §9.1: the Router's `forward`. Rows are persisted here; their hand-off to a manager waits for `bootDone()`, which
    * runs once this function has returned.
@@ -92,8 +92,9 @@ export async function reconcile(d: ReconcileDeps): Promise<void> {
   for (const a of await d.store.terminatedWithoutEvent()) {
     await d.store.append(a.id, null, { type: "terminated", by: a.by });
     // Its stop never ran, so a container may be left. Docker couldn't be listed: `stop_failed` keeps it a stuck
-    // candidate and its workspace undeleted until a sweep has listed the containers and removed any (§10.3).
-    if (!listed && d.containers && a.runtime === "docker") await markStopFailed(d, a);
+    // candidate and its workspace undeleted until a sweep has listed the containers and removed any (§10.3). An
+    // unknown runtime (none recorded) may have been Docker.
+    if (!listed && d.containers && a.runtime !== "local") await markStopFailed(d, a);
   }
   for (const a of rows) {
     if (a.terminatedAt) continue;
@@ -134,15 +135,33 @@ export async function reconcile(d: ReconcileDeps): Promise<void> {
         await forward(d, a, "errored", { text: a.lastError ?? ATTEMPT_CUT_SHORT });
     }
 
-  // 5. Interrupted work (R2): the factory-restarted notice, so the wake below resumes it (its single attempt).
+  // 5. Interrupted work (R2): the factory-restarted notice, so the wake below resumes it (its single attempt). Task
+  // 15b: a cut-off turn (a dangling turn row, or a journaled stop that cut one) gets the one `turn_cut_off` nudge
+  // instead of the notice's cut-off part; one pending row per kind, so an exit that queued it already isn't doubled.
+  // The nudge is queued for an errored or cut-short agent too: it isn't woken here, so the row waits for the human's
+  // Restart and leads it (an attempt cut short mid-turn, or an errored exit whose own record failed).
   for (const a of rows) {
-    if (a.archivedAt || a.terminatedAt || a.status === "errored" || cutShort.has(a.id)) continue;
-    const tasks = a.runtimeJournal?.tasks ?? [];
-    if (!dangling.has(a.id) && !tasks.length) continue;
+    if (a.archivedAt || a.terminatedAt) continue;
+    const j = a.runtimeJournal;
+    const tasks = j?.tasks ?? [];
+    const cut = dangling.has(a.id) || Boolean(j?.turnWasOpen);
+    const monitors = Boolean(j?.monitors);
+    if (cut)
+      await d.store.createNotice({
+        toAgentId: a.id,
+        notice: "turn_cut_off",
+        body: notices.turnCutOff({ monitors }),
+      });
+    if (a.status === "errored" || cutShort.has(a.id)) continue;
+    if (cut ? !tasks.length : !tasks.length && !monitors) continue;
     await d.store.createNotice({
       toAgentId: a.id,
       notice: "factory_restarted",
-      body: notices.factoryRestarted({ tasks: tasks.map((t) => t.description || t.taskId) }),
+      body: notices.factoryRestarted({
+        tasks: tasks.map((t) => t.description || t.taskId),
+        cutOff: cut,
+        monitors,
+      }),
     });
   }
 
@@ -229,7 +248,8 @@ async function stopLeftoverContainers(
     listed = await containers.listOurs();
   } catch (err) {
     const msg = "Docker isn't reachable; leftover containers were not checked";
-    if (rows.some((a) => a.runtime === "docker")) d.log.warn({ err }, msg);
+    const runtimes = await Promise.all(rows.map((a) => d.runtimes.recordedRuntime(a.ref)));
+    if (runtimes.includes("docker")) d.log.warn({ err }, msg);
     else d.log.info({ err }, msg);
     return { stopped, listed: false };
   }

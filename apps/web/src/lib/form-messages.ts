@@ -27,10 +27,9 @@ export const FORM_MSG = {
   enterMessage: "Enter a message.",
   enterDisplayName: "Enter a display name.",
   chooseTemplate: "Choose a template.",
-  chooseTemplateFirst: "Choose a template first",
   enterHandle: "Enter a handle.",
   handleTaken: "Another agent or person has this handle",
-  chooseCredential: "Choose a credential.",
+  pickCredential: "Pick a credential.",
   chooseManager: "Choose a manager.",
   taskKeys: "Use task keys, like T-41.",
   dependsSelf: "A task can't depend on itself.",
@@ -62,3 +61,6 @@ export const FORM_MSG = {
   // The label of the row action for a cache that needs a fetch (no code yet).
   fetchAgain: "Fetch again",
 } as const;
+
+/** Spec §13.1: New agent's Credential help with no factory default and several credentials, none picked. */
+export const NO_CREDENTIAL_HELP = "Set a default credential in Settings → Factory, or pick one.";

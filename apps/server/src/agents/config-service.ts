@@ -1,170 +1,196 @@
-import { type AgentRow, type Db, schema } from "@open-factory/db";
+import { type Db, schema } from "@open-factory/db";
 import {
   type Actor,
+  type AgentConfigFile,
   type AgentConfigResponse,
-  type AgentOverlay,
-  agentOverlaySchema,
-  agentPolicyIssues,
-  type ConfigDoc,
-  LOCAL_RUNTIME_REFUSAL,
-  mergeConfig,
-  overlayVersion,
-  type PutAgentConfigResponse,
+  describeChanges,
   type TemplateIssue,
   touchesLocalRuntime,
-  yamlPart,
 } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { ApiError } from "../errors.ts";
-import { type AgentRecord, agentRowByRef, principalById } from "../principals/principal-store.ts";
-import type { TemplateIndex } from "../templates/template-index.ts";
-import { overlayIssues, overlaySchemaIssues } from "../templates/validate.ts";
+import { type AgentRecord, agentRecords, agentRowByRef } from "../principals/principal-store.ts";
+import type { KeyedMutex } from "../workspace/lock.ts";
 import type { ConfigChanges } from "./config-changes.ts";
-import { OrgRefusedError } from "./errors.ts";
-import type { Tx } from "./event-store.ts";
+import { type ConfigResolver, type Effective, effectiveHash } from "./config-resolver.ts";
+import {
+  type AgentConfigFiles,
+  type AgentConfigStore,
+  CONFIG_STALE,
+  storedRuntime,
+} from "./config-store.ts";
+import { type ConfigWrite, validateConfigWrite } from "./config-validate.ts";
+import { AgentStartError } from "./errors.ts";
 import type { PolicyInputs } from "./policy-inputs.ts";
 
-type Base = { doc: ConfigDoc; dir: string } | null;
+export type ConfigChangesInput = Partial<
+  Record<AgentConfigFile, { content: string; baseHash: string | null }>
+>;
 
-/** What `planOverlay` validated: `write` runs in the caller's transaction (which holds the row lock), `after` once it commits. */
-export type OverlayPlan = {
-  row: AgentRecord;
-  overlay: AgentOverlay;
-  write(tx: Tx, locked: AgentRow): Promise<void>;
-  after(): Promise<PutAgentConfigResponse>;
-};
+/** What the service reads of a loaded runtime: whether a process runs, and a pending restart with what it applies. */
+export interface ConfigRuntimes {
+  get(agentId: string): Promise<
+    | {
+        hasProcess(): boolean;
+        live(): { restartPending: boolean; restartChanges: string[] };
+      }
+    | undefined
+  >;
+  startedOf(agentId: string): Effective | undefined;
+}
 
-/** An agent's configuration: the overlay over its template, read (`GET …/config`) and saved (`PUT …/config`, I2 §12.1). */
+/**
+ * Who `getConfig` validates the files on disk as: a human (no agent policy), so the issues shown are the file's own,
+ * not refusals of an edit nobody is making.
+ */
+const VIEWER: Actor = { kind: "human", ref: "", handle: "" };
+
+const strs = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+
+/** What references in a config must name (spec §10.2 step 3): read fresh for every check. */
+export async function configRefs(db: Db): Promise<ConfigWrite["refs"]> {
+  const names = (rows: { name: string }[]) => new Set(rows.map((r) => r.name));
+  const [projects, credentials, templates, secrets] = await Promise.all([
+    db.select({ name: schema.projects.name }).from(schema.projects),
+    db.select({ name: schema.credentials.name }).from(schema.credentials),
+    db
+      .select({ name: schema.templates.name })
+      .from(schema.templates)
+      .where(eq(schema.templates.valid, true)),
+    db.select({ name: schema.secrets.name }).from(schema.secrets),
+  ]);
+  return {
+    projects: names(projects),
+    credentials: names(credentials),
+    templates: names(templates),
+    secrets: names(secrets),
+  };
+}
+
+/** An agent's configuration files: read (`GET …/config`) and saved (`PUT …/config`, the org tool), spec §8.3. */
 export class ConfigService {
   constructor(
     private readonly d: {
       db: Db;
-      templates: TemplateIndex;
-      policy: PolicyInputs;
-      configChanges: Pick<ConfigChanges, "overlaySaved">;
+      store: Pick<AgentConfigStore, "read" | "write" | "parse" | "bundledSkills">;
+      resolver: Pick<ConfigResolver, "effective">;
+      lock: KeyedMutex;
+      policy: Pick<PolicyInputs, "templateRuntimes">;
+      /** The factory's local-runtime gate, read live: a human may not switch an agent to local while it is off. */
+      localRuntimeAllowed: () => boolean;
+      runtimes: ConfigRuntimes;
+      configChanges: Pick<ConfigChanges, "configSaved">;
     },
   ) {}
 
-  private notFound() {
-    return new ApiError(404, "agent_not_found", "No agent at this ref");
-  }
-
   private async rowByRef(ref: string): Promise<AgentRecord> {
     const row = await agentRowByRef(this.d.db, ref);
-    if (!row) throw this.notFound();
+    if (!row) throw new ApiError(404, "agent_not_found", "No agent at this ref");
     return row;
   }
 
-  /** The overlay as stored; one that fails its schema (an agent made before I2) is kept as is for the editor to fix. */
-  private overlayOf(row: AgentRow): Record<string, unknown> {
-    return row.config as Record<string, unknown>;
+  /** A spawned agent's spawner (its credential and projects come from there, spec §9); undefined for a persistent one. */
+  private async spawnerOf(row: AgentRecord): Promise<AgentRecord | undefined> {
+    if (row.kind !== "ephemeral") return undefined;
+    const [s] = await agentRecords(this.d.db).where(eq(schema.agents.id, row.reportsTo));
+    return s;
   }
 
-  /**
-   * The template's current valid doc and folder, or null while it is invalid or missing (an agent's config is then
-   * checked against the schema alone, spec §12.1). Never a template's issues: those are fixed in Templates.
-   */
-  private async templateBase(name: string): Promise<Base> {
+  /** The effective config, or null when it doesn't resolve (an invalid config, no credential). */
+  private async effectiveOrNull(row: AgentRecord): Promise<Effective | null> {
     try {
-      const { doc, dir } = await this.d.templates.loadValid(name);
-      return { doc, dir };
+      return await this.d.resolver.effective(row, await this.spawnerOf(row));
     } catch (err) {
-      if (err instanceof ApiError && ["template_missing", "template_invalid"].includes(err.code))
-        return null;
+      if (err instanceof AgentStartError) return null;
       throw err;
     }
   }
 
-  /** What an editor may see of a doc: `local_skill_names` is derived and internal, never offered for editing. */
-  private forEditing(doc: ConfigDoc): ConfigDoc {
-    return { ...doc, template: yamlPart(doc.template) };
-  }
-
-  /** The issues of an overlay against the template (warnings and errors); the schema alone when there is no base. */
-  private async configIssues(row: AgentRecord, overlay: unknown, base: Base) {
-    const parsed = agentOverlaySchema.safeParse(overlay);
-    if (!parsed.success || !base) return overlaySchemaIssues(overlay);
-    const ctx = {
-      ...(await this.d.templates.context()),
-      templateDir: base.dir,
-      agentRuntimes: [row.runtime],
-    };
-    return overlayIssues(base.doc, parsed.data, ctx);
-  }
-
-  /** I2 §12.1 `GET /api/agents/:ref/config`. */
-  async getConfig(ref: string): Promise<AgentConfigResponse> {
-    const row = await this.rowByRef(ref);
-    const overlay = this.overlayOf(row);
-    const base = await this.templateBase(row.template);
-    return this.configView(row, overlay, base, await this.configIssues(row, overlay, base));
-  }
-
-  private configView(
-    row: AgentRecord,
-    overlay: Record<string, unknown>,
-    base: { doc: ConfigDoc } | null,
-    issues: AgentConfigResponse["issues"],
-  ): AgentConfigResponse {
-    const parsed = agentOverlaySchema.safeParse(overlay);
-    // The agent's runtime, not the template's: it is fixed per agent (only a human switches it), and a template change
-    // never moves it.
-    const merged =
-      base && parsed.success ? withRuntime(mergeConfig(base.doc, parsed.data), row.runtime) : null;
-    return {
-      overlay,
-      version: overlayVersion(overlay as AgentOverlay),
-      template: {
-        name: row.template,
-        doc: base ? this.forEditing(base.doc) : null,
-        valid: base !== null,
-      },
-      merged: merged ? this.forEditing(merged) : null,
-      issues,
-    };
-  }
-
-  /** A stale `baseVersion`: a human reopens the editor; an agent is told to read the agent again (spec §7.5). */
-  private async staleRefusal(row: AgentRow, actor: Actor): Promise<ApiError> {
-    return actor.kind === "agent"
-      ? new OrgRefusedError(
-          `@${(await principalById(this.d.db, row.id))?.handle}'s configuration changed since you read it; call get_agent again.`,
-        )
-      : new ApiError(409, "config_changed", "Changed since you opened it.");
-  }
-
-  /** The agent policy's issues for an overlay save (spec §6.2): `before` is the stored overlay. */
-  private policyIssues(row: AgentRecord, overlay: AgentOverlay): TemplateIssue[] {
-    const stored = agentOverlaySchema.safeParse(this.overlayOf(row));
-    return agentPolicyIssues({
-      target: "overlay",
-      before: stored.success ? stored.data : {},
-      after: overlay,
-    });
-  }
-
-  /** Rule 8: an agent never reaches a local runtime, as the target or through a `can_spawn` name. */
-  private async assertNotLocal(row: AgentRecord, overlay: unknown, actor: Actor) {
-    if (actor.kind !== "agent") return;
-    const raw: unknown = (overlay as AgentOverlay | undefined)?.template?.can_spawn;
-    const spawns = Array.isArray(raw) ? raw.filter((n): n is string => typeof n === "string") : [];
-    const canSpawnRuntimes = await this.d.policy.templateRuntimes(spawns);
-    if (touchesLocalRuntime({ agentRuntime: row.runtime, canSpawnRuntimes }))
-      throw new OrgRefusedError(LOCAL_RUNTIME_REFUSAL);
+  private refs() {
+    return configRefs(this.d.db);
   }
 
   /**
-   * Validates a PUT outside any transaction (disk and Library reads) and returns its writes: `write(tx, locked)` runs
-   * in the caller's transaction after it locked the row, compares the JS-computed versions (Postgres' `jsonb::text`
-   * doesn't sort keys the way the canonical form does, so the version is never computed in SQL) and writes; `after()`
-   * schedules the restart check, never awaits it (spec §7.2). Issues carry paths and constant messages, never a value.
+   * `GET /api/agents/:ref/config`: the files, their issues, the resolved run settings, the restart status and the
+   * change lines behind it (secret-safe `describeChanges` lines).
    */
-  async planOverlay(
+  async getConfig(ref: string): Promise<AgentConfigResponse> {
+    const row = await this.rowByRef(ref);
+    const files = await this.d.store.read(ref);
+    const bundledSkills = await this.d.store.bundledSkills(ref);
+    const parsed = this.d.store.parse(files);
+    if ("issues" in parsed)
+      return {
+        files,
+        issues: parsed.issues,
+        effective: null,
+        ...(await this.status(row, null)),
+        bundledSkills,
+      };
+    // Hand edits aren't validated at write: they show here as issues (spec §10.2).
+    const issues = validateConfigWrite({
+      target: "agent",
+      before: parsed.doc,
+      after: parsed.doc,
+      actor: VIEWER,
+      refs: await this.refs(),
+      local: false,
+      localRuntimeAllowed: this.d.localRuntimeAllowed(),
+    });
+    const current = await this.effectiveOrNull(row);
+    return {
+      files,
+      issues,
+      effective: current
+        ? {
+            values: {
+              ...(current.config.model ? { model: current.config.model } : {}),
+              ...(current.config.effort ? { effort: current.config.effort } : {}),
+              image: current.config.image,
+              warmWindowMinutes: current.config.warmWindowMinutes,
+              credential: current.config.credential,
+              runtime: current.config.runtime,
+            },
+            sources: current.sources,
+          }
+        : null,
+      ...(await this.status(row, current)),
+      bundledSkills,
+    };
+  }
+
+  /**
+   * "restarting": a restart is pending (a factory write asked for it); its changes are the lines the restart applies,
+   * as the runtime holds them. "next_start": a process runs on an effective config that differs from the current one
+   * (a hand edit on the host, which never requests a restart); its changes are `describeChanges(started, current)`.
+   * No status, no changes.
+   */
+  private async status(
+    row: AgentRecord,
+    current: Effective | null,
+  ): Promise<Pick<AgentConfigResponse, "status" | "changes">> {
+    const none = { status: null, changes: [] };
+    const rt = await this.d.runtimes.get(row.id);
+    if (!rt) return none;
+    const live = rt.live();
+    if (live.restartPending) return { status: "restarting", changes: live.restartChanges };
+    const started = this.d.runtimes.startedOf(row.id);
+    if (rt.hasProcess() && started && current && effectiveHash(current) !== effectiveHash(started))
+      return { status: "next_start", changes: describeChanges(started, current) };
+    return none;
+  }
+
+  /**
+   * `PUT /api/agents/:ref/config` and the org tool's file write: under the agent's lock, every base hash is checked,
+   * the files as they would be are parsed and validated (spec §10.2), and only then written, all or none. A change to
+   * the effective config then goes through `ConfigChanges.configSaved` (event, notice, restart when idle).
+   */
+  async save(
     ref: string,
-    overlayInput: unknown,
-    baseVersion: string,
+    changes: ConfigChangesInput,
     actor: Actor,
-  ): Promise<OverlayPlan> {
+  ): Promise<{ files: AgentConfigFiles; changes: string[]; restartChecked: boolean }> {
     const row = await this.rowByRef(ref);
     if (row.kind === "ephemeral")
       throw new ApiError(
@@ -172,75 +198,61 @@ export class ConfigService {
         "ephemeral_agent",
         "Spawned agents can't be edited; terminate it instead.",
       );
-    await this.assertNotLocal(row, overlayInput, actor);
-    const isStale = (r: AgentRow) =>
-      overlayVersion(this.overlayOf(r) as AgentOverlay) !== baseVersion;
-    if (isStale(row)) throw await this.staleRefusal(row, actor);
+    return this.d.lock.run(ref, async () => {
+      const current = await this.d.store.read(ref);
+      const entries = Object.entries(changes) as [
+        AgentConfigFile,
+        { content: string; baseHash: string | null },
+      ][];
+      if (entries.some(([f, c]) => c.baseHash !== current[f].hash))
+        throw new ApiError(409, "config_stale", CONFIG_STALE);
 
-    const parsed = agentOverlaySchema.safeParse(overlayInput);
-    const base = await this.templateBase(row.template);
-    const issues = await this.configIssues(row, overlayInput, base);
-    if (parsed.success && actor.kind === "agent")
-      issues.push(...this.policyIssues(row, parsed.data));
-    if (!parsed.success || issues.some((i) => i.severity === "error"))
-      throw new ApiError(400, "invalid_config", "The configuration has errors.", { issues });
-    const overlay = parsed.data;
+      const before = this.d.store.parse(current);
+      // The agent policy diffs against what is there now: with files that don't parse, a removed deny rule or hook
+      // would be invisible, so only a human repairs them.
+      if (actor.kind === "agent" && "issues" in before)
+        throw new ApiError(
+          409,
+          "config_needs_human",
+          `The configuration of @${row.handle} is invalid. Only a human can repair it.`,
+        );
+      const next = { ...current };
+      for (const [f, c] of entries) next[f] = { content: c.content, hash: null };
+      const after = this.d.store.parse(next);
+      if ("issues" in after) throw invalid(after.issues);
+      const beforeDoc = "issues" in before ? null : before.doc;
+      // An agent may not add a local template to may_spawn (rule 7); names already there don't count.
+      const had = new Set(strs(beforeDoc?.yaml.may_spawn));
+      const added = strs(after.doc.yaml.may_spawn).filter((n) => !had.has(n));
+      const local =
+        actor.kind === "agent" &&
+        touchesLocalRuntime({ maySpawnRuntimes: await this.d.policy.templateRuntimes(added) });
+      const persona = changes["AGENTS.md"]?.content;
+      const issues = validateConfigWrite({
+        target: "agent",
+        before: beforeDoc,
+        // From agent.yaml alone: the runtime stays fixed while another file (or a stray key) doesn't parse.
+        beforeRuntime: storedRuntime(current["agent.yaml"].content),
+        after: after.doc,
+        ...(persona !== undefined ? { afterPersona: persona } : {}),
+        actor,
+        refs: await this.refs(),
+        local,
+        localRuntimeAllowed: this.d.localRuntimeAllowed(),
+      });
+      if (issues.length) throw invalid(issues);
 
-    let before: Record<string, unknown> = {};
-    return {
-      row,
-      overlay,
-      write: async (tx, locked) => {
-        if (isStale(locked)) throw await this.staleRefusal(locked, actor);
-        before = this.overlayOf(locked);
-        await tx.update(schema.agents).set({ config: overlay }).where(eq(schema.agents.id, row.id));
-      },
-      after: async () => {
-        let applied: { changes: string[]; restartChecked: boolean } = {
-          changes: [],
-          restartChecked: false,
-        };
-        // A broken template has no effective config to diff or restart into; the next start reads everything fresh.
-        if (base) {
-          const was = agentOverlaySchema.safeParse(before);
-          applied = await this.d.configChanges.overlaySaved(
-            { ...row, config: overlay },
-            actor,
-            mergeConfig(base.doc, was.success ? was.data : {}),
-            mergeConfig(base.doc, overlay),
-          );
-        }
-        return {
-          ...this.configView({ ...row, config: overlay }, overlay, base, issues),
-          ...applied,
-          checked: base ? "full" : "schema",
-        };
-      },
-    };
-  }
-
-  /** I2 §12.1 `PUT /api/agents/:ref/config`: `planOverlay`, one transaction that locks the row, then `after`. */
-  async saveOverlay(
-    ref: string,
-    overlay: unknown,
-    baseVersion: string,
-    actor: Actor,
-  ): Promise<PutAgentConfigResponse> {
-    const plan = await this.planOverlay(ref, overlay, baseVersion, actor);
-    await this.d.db.transaction(async (tx) => {
-      const [locked] = await tx
-        .select()
-        .from(schema.agents)
-        .where(eq(schema.agents.id, plan.row.id))
-        .for("no key update");
-      if (!locked) throw this.notFound();
-      await plan.write(tx, locked);
+      const was = await this.effectiveOrNull(row);
+      const files = await this.d.store.write(ref, changes);
+      const now = await this.effectiveOrNull(row);
+      // A config that doesn't resolve (no credential anywhere) has nothing to restart into: the next start fails closed.
+      const applied = now
+        ? await this.d.configChanges.configSaved(row, actor, was, now)
+        : { changes: [], restartChecked: false };
+      return { files, ...applied };
     });
-    return plan.after();
   }
 }
 
-const withRuntime = (doc: ConfigDoc, runtime: AgentRecord["runtime"]): ConfigDoc => ({
-  ...doc,
-  template: { ...doc.template, runtime },
-});
+const invalid = (issues: TemplateIssue[]) =>
+  new ApiError(400, "config_invalid", "The configuration has errors.", { issues });

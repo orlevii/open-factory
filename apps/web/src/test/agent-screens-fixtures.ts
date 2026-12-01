@@ -1,4 +1,4 @@
-import type { AgentSummary, TemplateConfig } from "@open-factory/shared";
+import type { AgentSummary, FactorySettingsDto, TemplateConfig } from "@open-factory/shared";
 import { type Handler, json, type MockApi, mockApi } from "@/test/mock-api";
 import { agentSummary } from "@/test/session-fixtures";
 
@@ -31,7 +31,6 @@ export const templateSummary = (name: string, errors = 0) => ({
   runtime: "local",
   errors,
   warnings: 0,
-  agentCount: 0,
 });
 
 export const templateConfig = (over: Partial<TemplateConfig> = {}): TemplateConfig => ({
@@ -44,7 +43,7 @@ export const templateConfig = (over: Partial<TemplateConfig> = {}): TemplateConf
   skills: [],
   localSkills: true,
   secrets: [],
-  canSpawn: [],
+  env: {},
   ...over,
 });
 
@@ -55,7 +54,6 @@ export const templateDetail = (config: TemplateConfig | undefined, issues: unkno
     config,
     files: [],
     issues,
-    agents: [],
     avatar: { version: null, tooLarge: false },
   },
 });
@@ -67,10 +65,26 @@ export interface World {
   templates?: ReturnType<typeof templateSummary>[];
   details?: Record<string, ReturnType<typeof templateDetail>>;
   projects?: ReturnType<typeof project>[];
-  secrets?: { name: string; updatedAt: string; usedBy: string[] }[];
+  secrets?: { name: string; updatedAt: string; usedBy: string[]; archivedUsedBy: string[] }[];
   users?: unknown[];
+  /** Factory settings over `factorySettings()`: no default credential, local refused. */
+  factory?: Partial<FactorySettingsDto>;
   extra?: Record<string, Handler>;
 }
+
+export const factorySettings = (o: Partial<FactorySettingsDto> = {}): FactorySettingsDto => ({
+  warmWindowMinutes: 60,
+  memberUpdateDebounceSeconds: 30,
+  loopGuardMessages: 10,
+  loopGuardWindowMinutes: 10,
+  defaultRuntime: "docker",
+  allowLocalRuntime: false,
+  defaultImage: "ghcr.io/x/base:latest",
+  updatedAt: null,
+  updatedBy: null,
+  inheritors: { model: [], effort: [], image: [], credential: [] },
+  ...o,
+});
 
 /** A ready world: one credential, one valid template `lead` granting `app`, two projects. */
 export function mockWorld(w: World = {}): MockApi {
@@ -84,6 +98,7 @@ export function mockWorld(w: World = {}): MockApi {
     "GET /api/projects": () => json({ projects: w.projects ?? [project("app"), project("docs")] }),
     "GET /api/secrets": () => json({ secrets: w.secrets ?? [] }),
     "GET /api/users": () => json({ users: w.users ?? [] }),
+    "GET /api/settings/factory": () => json(factorySettings(w.factory)),
     // The principals cache names everyone the lists do.
     "GET /api/principals": () =>
       json({

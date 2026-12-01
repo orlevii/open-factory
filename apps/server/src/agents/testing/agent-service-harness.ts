@@ -1,0 +1,139 @@
+import { randomUUID } from "node:crypto";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { schema } from "@open-factory/db";
+import { vi } from "vitest";
+import { loadConfig } from "../../config.ts";
+import type { PeerChange } from "../../messaging/router.ts";
+import { TemplateIndex } from "../../templates/template-index.ts";
+import { createTestDb } from "../../test/helpers.ts";
+import { hostOnlyLibrary } from "../../test/library.ts";
+import { seedTestUser } from "../../test/principals.ts";
+import { KeyedMutex } from "../../workspace/lock.ts";
+import { Workspace } from "../../workspace/workspace.ts";
+import { AgentService } from "../agent-service.ts";
+import { AgentConfigStore } from "../config-store.ts";
+import { PolicyInputs } from "../policy-inputs.ts";
+
+const silent = { debug() {}, info() {}, warn() {}, error() {} };
+
+/**
+ * An `AgentService` over a fresh test database and `FACTORY_HOME`, with the real template index, workspace and config
+ * store, and recording stand-ins for the runtimes, the router and the bus (no process ever starts). The factory
+ * defaults are the mutable `defaults`.
+ */
+export async function makeAgentServiceHarness() {
+  const t = await createTestDb();
+  const home = mkdtempSync(path.join(tmpdir(), "agent-svc-"));
+  const hostClaude = mkdtempSync(path.join(tmpdir(), "agent-svc-host-"));
+  const config = loadConfig({
+    DATABASE_URL: t.url,
+    FACTORY_SECRET_KEY: "k".repeat(40),
+    FACTORY_HOME: home,
+    FACTORY_HOST_CLAUDE_DIR: hostClaude,
+  });
+  const library = hostOnlyLibrary(hostClaude, home);
+  const lock = new KeyedMutex();
+  const policy = new PolicyInputs({ db: t.db, defaultRuntime: () => defaults.runtime });
+  const templates = new TemplateIndex({ db: t.db, config, library, policy });
+  const workspace = new Workspace({ factoryHome: home, library, cliBundle: home, lock });
+  const configs = new AgentConfigStore({ factoryHome: home, lock });
+  const defaults: {
+    /** The factory's local-runtime gate. */
+    allowLocal: boolean;
+    credential?: string;
+    runtime: "docker" | "local";
+    model?: string;
+    effort?: "low" | "medium" | "high" | "xhigh" | "max";
+  } = { allowLocal: true, runtime: "docker" };
+  const runtimes = {
+    get: vi.fn(async (_id: string) => undefined),
+    refresh: vi.fn(async (_id: string) => {}),
+    requestRestart: vi.fn(async (_id: string, _o?: unknown) => {}),
+    liveFields: vi.fn(async () => ({
+      status: "hibernated" as const,
+      turnOpen: false,
+      restartPending: false,
+      restartWaitingOn: 0,
+      restartChanges: [],
+    })),
+  };
+  const peerEvents: { id: string; change: PeerChange }[] = [];
+  const router = {
+    peerEvents: vi.fn(async (id: string, change: PeerChange) => {
+      peerEvents.push({ id, change });
+    }),
+    snapshot: vi.fn(async () => ({ managerId: null, peerIds: [] })),
+  };
+  const bus = { publishAll: vi.fn() };
+  const publishPrincipal = vi.fn(async (_id: string) => {});
+  const svc = new AgentService({
+    db: t.db,
+    templates,
+    workspace,
+    lock,
+    configs,
+    runtimes: runtimes as never,
+    log: silent,
+    router: router as never,
+    policy,
+    bus,
+    publishPrincipal,
+    localRuntimeAllowed: () => defaults.allowLocal,
+    runDefaults: () => ({
+      image: "img:1",
+      warmWindowMinutes: 60,
+      ...(defaults.credential ? { credential: defaults.credential } : {}),
+      ...(defaults.model ? { model: defaults.model } : {}),
+      ...(defaults.effort ? { effort: defaults.effort } : {}),
+    }),
+    defaultRuntime: () => defaults.runtime,
+  });
+  await seedTestUser(t.db, "or");
+
+  return {
+    t,
+    db: t.db,
+    sql: t.sql,
+    home,
+    svc,
+    templates,
+    workspace,
+    configs,
+    runtimes,
+    router,
+    peerEvents,
+    bus,
+    publishPrincipal,
+    defaults,
+    configDir: (ref: string) => path.join(home, "agents", ref, "config"),
+    workdir: (ref: string) => path.join(home, "agents", ref, "workspace"),
+    /** `templates/<name>/` with the given template.yaml text and an AGENTS.md, plus any other files. */
+    writeTemplate(name: string, yaml: string, files: Record<string, string> = {}) {
+      const d = path.join(home, "templates", name);
+      mkdirSync(d, { recursive: true });
+      writeFileSync(path.join(d, "template.yaml"), yaml);
+      writeFileSync(path.join(d, "AGENTS.md"), `# ${name}\n`);
+      for (const [rel, content] of Object.entries(files)) {
+        mkdirSync(path.dirname(path.join(d, rel)), { recursive: true });
+        writeFileSync(path.join(d, rel), content);
+      }
+      return d;
+    },
+    async addCredential(name: string) {
+      const id = randomUUID();
+      await t.db
+        .insert(schema.credentials)
+        .values({ id, name, kind: "oauth_token", valueEnc: Buffer.from("x") });
+      return id;
+    },
+    async addProject(name: string) {
+      const hostPath = mkdtempSync(path.join(tmpdir(), "agent-svc-repo-"));
+      await t.db.insert(schema.projects).values({ id: randomUUID(), name, hostPath });
+      return hostPath;
+    },
+    close: () => t.close(),
+  };
+}
+export type AgentServiceHarness = Awaited<ReturnType<typeof makeAgentServiceHarness>>;

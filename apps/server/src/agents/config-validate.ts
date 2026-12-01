@@ -1,0 +1,189 @@
+import {
+  type Actor,
+  agentPolicyIssues,
+  agentYamlSchema,
+  CONFIG_LIMITS,
+  type ConfigDoc,
+  emptyDoc,
+  isFactoryEnvName,
+  isReservedEnvName,
+  LOCAL_RUNTIME_REFUSAL,
+  runtimeChangeIssue,
+  schemaIssueMessage,
+  settingsEnvRefused,
+  type TemplateIssue,
+  templateYamlSchema,
+  touchesLocalRuntime,
+} from "@open-factory/shared";
+import { FIELD_MSG } from "../field-messages.ts";
+
+export type ConfigWrite = {
+  target: "agent" | "template";
+  /** What is there now; null for a create, or when the current files don't parse (a human's save only). */
+  before: ConfigDoc | null;
+  /**
+   * Agent target: the runtime agent.yaml names now, read from agent.yaml alone so the lock holds when another file
+   * doesn't parse (`storedRuntime`); null when agent.yaml itself can't be read. Omitted: the runtime `before` names.
+   */
+  beforeRuntime?: "docker" | "local" | null;
+  after: ConfigDoc;
+  /** The AGENTS.md being written, when it is. */
+  afterPersona?: string;
+  actor: Actor;
+  /** What the references must name: registered projects, credentials, valid templates and secrets. */
+  refs: {
+    projects: Set<string>;
+    credentials: Set<string>;
+    templates: Set<string>;
+    secrets: Set<string>;
+  };
+  /**
+   * Whether the write reaches a local runtime beyond the target's own runtime (which is read from the docs): a
+   * `may_spawn` template that runs locally. The caller computes it from the database.
+   */
+  local: boolean;
+  /** The factory's local-runtime gate (`config.allowLocalRuntime`), read live: a human may not switch an agent to local while it is off. */
+  localRuntimeAllowed: boolean;
+};
+
+type Rec = Record<string, unknown>;
+const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
+const strs = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+const RUNTIMES = ["docker", "local"];
+/** The runtime a doc names; undefined when it names none we know (a hand-broken file). */
+const runtimeOf = (d: ConfigDoc | null): string | undefined => {
+  const r = d?.yaml.runtime;
+  return typeof r === "string" && RUNTIMES.includes(r) ? r : undefined;
+};
+
+/**
+ * The one validator of a config write (spec §10.2), for every actor and every path (web form, raw editor, REST, org
+ * tool, create). In order: the schema, `settings.json` without `env`, env tier 1 (§7.4), references, the fixed runtime
+ * (an agent actor can't change it; a human can, to local only while the factory allows it), then for an agent actor the I7 policy and the local-runtime rule. Any issue refuses
+ * the whole write. Pure; messages carry names, never values.
+ */
+export function validateConfigWrite(i: ConfigWrite): TemplateIssue[] {
+  const yamlFile = i.target === "agent" ? "agent.yaml" : "template.yaml";
+  const out: TemplateIssue[] = [];
+  const issue = (file: TemplateIssue["file"], message: string, path?: string) =>
+    out.push({ severity: "error", file, ...(path !== undefined ? { path } : {}), message });
+
+  // 1. The schema. Nothing below can read a doc that fails it.
+  const schema = i.target === "agent" ? agentYamlSchema : templateYamlSchema;
+  const parsed = schema.safeParse(i.after.yaml);
+  if (!parsed.success) {
+    for (const z of parsed.error.issues) {
+      const path = z.path.map(String).join(".");
+      issue(yamlFile, schemaIssueMessage(path, z.message), path || undefined);
+    }
+    return out;
+  }
+  const yaml = i.after.yaml;
+
+  // 2. settings.json may not hold env: env has one home, the yaml (§7.3). Nor an agent's permissions.defaultMode: the
+  // factory sets it from permission_mode (templates check it in validateTemplate).
+  if (settingsEnvRefused(i.after.settings))
+    issue(
+      "settings.json",
+      `settings.json can't hold "env": set environment in ${yamlFile}.`,
+      "env",
+    );
+  const permissions = i.after.settings.permissions;
+  if (i.target === "agent" && isRec(permissions) && permissions.defaultMode !== undefined)
+    issue(
+      "settings.json",
+      "permissions.defaultMode is set by the factory.",
+      "permissions.defaultMode",
+    );
+
+  // 3. Env tier 1, whoever writes.
+  const tier1 = (file: TemplateIssue["file"], name: string, path: string) => {
+    if (!isReservedEnvName(name)) return;
+    issue(
+      file,
+      isFactoryEnvName(name)
+        ? `${name} is set by the factory.`
+        : `${name} can't be set in a configuration.`,
+      path,
+    );
+  };
+  for (const name of Object.keys(isRec(yaml.env) ? yaml.env : {}))
+    tier1(yamlFile, name, `env.${name}`);
+  for (const [n, name] of strs(yaml.secrets).entries()) tier1(yamlFile, name, `secrets.${n}`);
+  for (const [server, entry] of Object.entries(i.after.mcp.mcpServers))
+    if (isRec(entry) && isRec(entry.env))
+      for (const name of Object.keys(entry.env))
+        tier1("mcp.json", name, `mcpServers.${server}.env.${name}`);
+
+  // 4. References.
+  for (const [n, p] of strs(yaml.projects).entries())
+    if (!i.refs.projects.has(p)) issue(yamlFile, `Project ${p} isn't registered.`, `projects.${n}`);
+  if (typeof yaml.credential === "string" && !i.refs.credentials.has(yaml.credential))
+    issue(yamlFile, `Credential ${yaml.credential} doesn't exist.`, "credential");
+  for (const [n, t] of strs(yaml.may_spawn).entries())
+    if (!i.refs.templates.has(t))
+      issue(yamlFile, `Template ${t} is missing or has errors.`, `may_spawn.${n}`);
+  for (const [n, s] of strs(yaml.secrets).entries())
+    if (!i.refs.secrets.has(s))
+      issue(yamlFile, `Secret ${s} isn't set. Add it in Settings → Secrets.`, `secrets.${n}`);
+
+  if (i.afterPersona !== undefined && Buffer.byteLength(i.afterPersona) > CONFIG_LIMITS.bytes)
+    issue("AGENTS.md", "AGENTS.md is over 256 KB.");
+
+  // 5. The runtime (spec §7.1a): fixed at creation for agent actors, a human may change it afterwards. Unknown (no
+  // before, or agent.yaml itself unreadable): a human's save sets it, since the owner hand-broke the file and the
+  // original can't be known (controller ruling). An agent never saves over files that don't parse (ConfigService
+  // refuses it); its create is judged below (docker only, a local runtime refused), so it stays fail-closed.
+  const beforeRuntime =
+    i.target === "agent" && i.beforeRuntime !== undefined
+      ? (i.beforeRuntime ?? undefined)
+      : runtimeOf(i.before);
+  const afterRuntime = runtimeOf(i.after);
+  const runtimeKnown = i.target === "agent" && beforeRuntime !== undefined;
+  if (runtimeKnown && i.actor.kind === "agent") {
+    const r = runtimeChangeIssue(
+      { ...emptyDoc(), yaml: { runtime: beforeRuntime } },
+      { ...emptyDoc(), yaml: { runtime: afterRuntime } },
+    );
+    if (r) out.push(r);
+  }
+  // Bypass mode is for Docker only (the sandbox is what makes it safe): no actor may write both.
+  if (i.target === "agent" && afterRuntime === "local" && yaml.permission_mode === "bypass")
+    issue(yamlFile, FIELD_MSG.bypassNeedsDocker, "permission_mode");
+  // A human switching an existing agent to local: only while the factory allows local (a create is judged by its own
+  // path, which exempts a template that itself names local).
+  const existing = i.target === "agent" && (i.beforeRuntime !== undefined || i.before !== null);
+  if (
+    i.actor.kind === "human" &&
+    existing &&
+    afterRuntime === "local" &&
+    beforeRuntime !== "local" &&
+    !i.localRuntimeAllowed
+  )
+    issue(yamlFile, FIELD_MSG.localDisabled, "runtime");
+
+  // 6. An agent actor: the I7 policy over before and after, kept whole, and the local-runtime rule.
+  if (i.actor.kind === "agent") {
+    const was = i.before?.yaml ?? {};
+    out.push(
+      ...agentPolicyIssues({
+        target: i.target,
+        before: i.before ?? emptyDoc(),
+        after: i.after,
+        frozen: {
+          // A known agent runtime's rule is step 5 (not doubled here); unknown, an agent may only pick docker.
+          runtime: runtimeKnown ? (afterRuntime ?? "docker") : (beforeRuntime ?? "docker"),
+          image: typeof was.image === "string" ? was.image : null,
+          permission_mode: typeof was.permission_mode === "string" ? was.permission_mode : "auto",
+        },
+      }),
+    );
+    const runtimes = { before: beforeRuntime, after: afterRuntime };
+    const touches = [runtimes.before, runtimes.after].some((r) =>
+      touchesLocalRuntime(i.target === "agent" ? { agentRuntime: r } : { templateRuntime: r }),
+    );
+    if (touches || i.local) issue(yamlFile, LOCAL_RUNTIME_REFUSAL);
+  }
+  return out;
+}

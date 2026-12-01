@@ -35,11 +35,9 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { AgentHandleLink } from "@/features/agents/agent-handle-link";
 import { templateConfigQueryOptions } from "@/features/config/api";
-import { agentsPhrase, CONFIG_PAGE_COPY, TEMPLATE_TAB_COPY } from "@/features/config/messages";
+import { CONFIG_PAGE_COPY, TEMPLATE_TAB_COPY } from "@/features/config/messages";
 import { PageFooter } from "@/features/config/page-footer";
-import { useConfigDraft } from "@/features/config/use-config-draft";
 import { factorySettingsQueryOptions } from "@/features/settings/api";
 import { sheetIntent } from "@/features/sheets/sheet-bodies";
 import { openSheet } from "@/features/sheets/sheet-store";
@@ -59,7 +57,8 @@ import {
   isEditorSettled,
 } from "./code-surface";
 import { IssueIcon, IssueList, sortIssues } from "./issue-list";
-import { EMPTY_DOC, hashesVersion, TemplateConfigTab } from "./template-config-tab";
+import { TemplateConfigTab } from "./template-config-tab";
+import { useTemplateConfigDraft } from "./use-template-config-draft";
 
 /** The Configuration tab, then one tab per file. */
 type Tab = "config" | TemplateFile;
@@ -135,20 +134,7 @@ export function TemplateEditor({ template }: { template: TemplateDetail }) {
   // The Configuration tab's data and draft live here (H4), so the locks below are derived in render.
   const configQ = useQuery(templateConfigQueryOptions(name));
   const cfg = configQ.data;
-  const cfgDoc = cfg?.doc;
-  const cfgHashes = cfg?.hashes;
-  const loaded = useMemo(
-    () => ({
-      value: (cfgDoc ?? EMPTY_DOC) as unknown,
-      version: cfgHashes ? hashesVersion(cfgHashes) : "",
-    }),
-    [cfgDoc, cfgHashes],
-  );
-  const d = useConfigDraft<unknown>(loaded);
-  const latestDraft = useRef(d);
-  useLayoutEffect(() => {
-    latestDraft.current = d;
-  });
+  const d = useTemplateConfigDraft(name, cfg);
   const [mdView, setMdView] = useState<"write" | "preview">("write");
   const [outcomes, setOutcomes] = useState<Partial<Record<TemplateFile, Outcome>>>({});
   const [gone, setGone] = useState(false);
@@ -173,7 +159,7 @@ export function TemplateEditor({ template }: { template: TemplateDetail }) {
 
   // R2, one draft per file: a dirty config file locks the form, and a dirty form locks the config files.
   const lockedBy = CONFIG_FILES.find((f) => isDirty(files[f]));
-  const formDirty = d.dirty;
+  const formDirty = d.state.dirty.size > 0;
   const dirty = TEMPLATE_FILES.some((f) => isDirty(files[f])) || formDirty;
   useBlocker({
     shouldBlockFn: () => {
@@ -545,16 +531,10 @@ export function TemplateEditor({ template }: { template: TemplateDetail }) {
                 and the outcome line survive a visit to mcp.json. */}
             <TabsContent value="config" forceMount hidden={tab !== "config"} className="min-w-0">
               <TemplateConfigTab
-                name={name}
                 data={cfg}
                 loadError={configQ.isError}
                 onRetry={refetchConfig}
-                value={d.draft}
-                dirty={formDirty}
-                drift={d.drift}
-                conflicts={d.conflicts}
-                baseVersion={d.baseVersion}
-                draft={latestDraft}
+                draft={d}
                 lockedBy={lockedBy}
                 onJump={jumpTo}
                 onFilesChanged={onFilesChanged}
@@ -824,20 +804,6 @@ const TemplateHeader = memo(function TemplateHeader({
         <span className="flex min-w-0 max-w-full font-mono">
           <MiddleTruncate text={template.path} />
         </span>
-        <span aria-hidden="true">·</span>
-        {template.agents.length === 0 ? (
-          <span>No agents</span>
-        ) : (
-          <span className="flex flex-wrap gap-x-1.5">
-            {`${agentsPhrase(template.agents.length)}:`}
-            {template.agents.map((handle, i) => (
-              <AgentHandleLink key={handle} handle={handle}>
-                @{handle}
-                {i < template.agents.length - 1 ? "," : ""}
-              </AgentHandleLink>
-            ))}
-          </span>
-        )}
         {template.avatar.tooLarge && (
           <>
             <span aria-hidden="true">·</span>

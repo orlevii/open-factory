@@ -130,7 +130,6 @@ const toChips = (l: AgentSummary[]): ChipAgent[] =>
     ref: a.ref,
     handle: a.handle,
     displayName: a.displayName,
-    template: a.template,
     kind: a.kind,
     avatarVersion: a.avatarVersion,
     color: a.color,
@@ -140,7 +139,6 @@ const toEnded = (l: AgentSummary[]) =>
     ref: a.ref,
     handle: a.handle,
     displayName: a.displayName,
-    template: a.template,
     kind: a.kind,
     avatarVersion: a.avatarVersion,
     color: a.color,
@@ -160,7 +158,6 @@ const toRef = (s: Session | null) => s?.user.ref;
 export function SpeakerProvider({
   agentRef,
   displayName,
-  template,
   kind,
   avatarVersion,
   color,
@@ -168,7 +165,6 @@ export function SpeakerProvider({
 }: {
   agentRef: string;
   displayName?: string;
-  template?: string;
   kind?: AgentSummary["kind"];
   avatarVersion?: string | null;
   color?: number | null;
@@ -203,7 +199,6 @@ export function SpeakerProvider({
                 ref: agentRef,
                 handle: sessionHandle,
                 displayName,
-                template,
                 kind,
                 avatarVersion,
                 color,
@@ -229,7 +224,6 @@ export function SpeakerProvider({
       sessionHandle,
       refOfHandle,
       displayName,
-      template,
       kind,
       avatarVersion,
       color,

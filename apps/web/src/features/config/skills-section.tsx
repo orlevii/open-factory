@@ -68,8 +68,12 @@ const pickerQuery = { ...libraryQueryOptions, refetchOnMount: false } as const;
 
 const NO_LIST: ReadonlyMap<string, Where> = new Map();
 
-/** Spec §12.2 section 2: skills from the Library picker, and the template's own skills read-only. */
-export function SkillsSection({ localSkills = NO_SKILLS }: { localSkills?: readonly string[] }) {
+/**
+ * Spec §13.3: this agent's own skills as one group. Library skills (agent.yaml `skills`, picked here) and the bundled
+ * `config/skills/` folders, read-only (they are edited on the host). One namespace: a bundled name isn't offered.
+ */
+export function SkillsSection() {
+  const bundled = useConfigScope().state.bundledSkills;
   const q = useQuery(pickerQuery);
   const where = useMemo(() => (q.data ? whereByName(q.data) : NO_LIST), [q.data]);
   // Stable while the Library list is: the rows are memoised.
@@ -83,13 +87,15 @@ export function SkillsSection({ localSkills = NO_SKILLS }: { localSkills?: reado
         field="skills"
         label="Skills"
         noun="skill"
+        group={CONFIG_COPY.thisAgent}
         mono
-        lead={localSkills.length > 0 ? <LocalSkills names={localSkills} /> : null}
+        lead={bundled.length > 0 ? <BundledSkills names={bundled} /> : null}
+        leadCount={bundled.length}
         format={format}
         labelAction={(slot) => (
           <SkillPicker
             slot={slot}
-            localSkills={localSkills}
+            bundled={bundled}
             data={q.data}
             isPending={q.isPending}
             isError={q.isError}
@@ -100,17 +106,17 @@ export function SkillsSection({ localSkills = NO_SKILLS }: { localSkills?: reado
   );
 }
 
-/** The template's own `skills/` folders: always loaded, edited in the template's files, never here. */
-const LocalSkills = memo(function LocalSkills({ names }: { names: readonly string[] }) {
+/** The bundled `skills/` folders: always loaded, edited on the host, never here. */
+const BundledSkills = memo(function BundledSkills({ names }: { names: readonly string[] }) {
   return (
-    <ul aria-label={CONFIG_COPY.templateSkill} className="grid">
+    <ul aria-label="Bundled skills" className="grid">
       {names.map((n) => (
         <li key={n} className="flex min-h-8 items-start gap-2 px-2 pointer-coarse:min-h-10">
           <span className="min-w-0 flex-1 py-1.5 font-mono text-[0.8125rem] [overflow-wrap:anywhere]">
             {n}
           </span>
           <span className="shrink-0 py-1.5 text-[0.8125rem] text-muted-foreground">
-            {CONFIG_COPY.templateSkill}
+            {CONFIG_COPY.bundled}
           </span>
         </li>
       ))}
@@ -118,7 +124,7 @@ const LocalSkills = memo(function LocalSkills({ names }: { names: readonly strin
   );
 });
 
-/** A selected row (spec §10.5): the name, where it comes from and its pin ("GitHub · a1b2c3d"), and any state. */
+/** A selected row (spec §13.0): the name, the "Library" badge, where it comes from and its pin, and any state. */
 const SkillRowText = memo(function SkillRowText({
   name,
   where,
@@ -129,6 +135,7 @@ const SkillRowText = memo(function SkillRowText({
   return (
     <span className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
       <span className="min-w-0 font-mono text-[0.8125rem] [overflow-wrap:anywhere]">{name}</span>
+      <span className="text-[0.8125rem] text-muted-foreground">{CONFIG_COPY.library}</span>
       {where?.tag ? (
         <span className="text-[0.8125rem] text-muted-foreground">{where.tag}</span>
       ) : null}
@@ -140,7 +147,7 @@ const SkillRowText = memo(function SkillRowText({
 const NO_OPTIONS: ComboOption[] = [];
 
 /**
- * The skills a start can use and this template doesn't already own: hidden, unusable and missing ones are left out.
+ * The skills a start can use and this agent doesn't bundle: hidden, unusable and missing ones are left out.
  * `leftOut` counts names, not entries: a name offered as usable from any group (the `whereByName` rule) isn't left out.
  */
 function pickable(data: SkillGroupsResponse | undefined, local: ReadonlySet<string>) {
@@ -165,26 +172,21 @@ function pickable(data: SkillGroupsResponse | undefined, local: ReadonlySet<stri
 
 function SkillPicker({
   slot,
-  localSkills,
+  bundled,
   data,
   isPending,
   isError,
 }: {
   slot: AddSlot;
-  localSkills: readonly string[];
+  bundled: readonly string[];
   data: SkillGroupsResponse | undefined;
   isPending: boolean;
   isError: boolean;
 }) {
-  const { value, base } = useConfigScope();
-  const own = readList(readAt(value, FIELD_PATHS.skills));
-  const inherited = base ? readList(readAt(base, FIELD_PATHS.skills)) : null;
-  const picked = [
-    ...(own.ok ? own.items : NO_SKILLS),
-    ...(inherited?.ok ? inherited.items : NO_SKILLS),
-  ];
-  // Template-local names are a primitive key too: `localSkills` may be a fresh array each render.
-  const localKey = localSkills.join("\0");
+  const own = readList(readAt(useConfigScope().state.doc, FIELD_PATHS.skills));
+  const picked = own.ok ? own.items : NO_SKILLS;
+  // The bundled names are a primitive key too.
+  const localKey = bundled.join("\0");
   const { options, leftOut } = useMemo(
     () => pickable(data, new Set(localKey ? localKey.split("\0") : [])),
     [data, localKey],

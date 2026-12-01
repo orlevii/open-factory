@@ -1,14 +1,12 @@
 import { lstat, readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import {
-  type AgentOverlay,
-  agentOverlaySchema,
   CONFIG_MSG,
   type ConfigDoc,
-  canonicalJson,
   ENV_NAME,
   isFactoryEnvName,
-  mergeConfig,
+  schemaIssueMessage,
+  settingsEnvRefused,
   type TemplateConfig,
   type TemplateFile,
   type TemplateIssue,
@@ -34,8 +32,6 @@ export interface ValidationContext {
 export interface EffectiveContext extends ValidationContext {
   /** The template folder, for the `skills/` link checks. */
   templateDir?: string;
-  /** Runtimes of the template's live and archived agents. */
-  agentRuntimes?: ("local" | "docker")[];
 }
 
 const RESERVED_FILES = [
@@ -102,8 +98,8 @@ async function localSkillNames(dir: string | undefined, issues: TemplateIssue[])
 }
 
 /**
- * The semantic rules for any config document: a template's own files, or a template merged with an
- * overlay. Paths are rooted at `template.`, `settings.` or `mcp.`. Messages never carry a value.
+ * The semantic rules for a template's config document. Paths are rooted at `template.`, `settings.` or `mcp.`.
+ * Messages never carry a value.
  */
 export async function validateEffective(
   doc: ConfigDoc,
@@ -126,7 +122,7 @@ export async function validateEffective(
     });
 
   // The derived `local_skill_names` isn't a template.yaml key (it can't be written there: the file parse refuses it).
-  const parsed = templateYamlSchema.safeParse(yamlPart(doc.template));
+  const parsed = templateYamlSchema.safeParse(yamlPart(doc.yaml));
   if (parsed.success) {
     const config = parsed.data;
     const t = (severity: TemplateIssue["severity"], at: (string | number)[], message: string) =>
@@ -153,34 +149,33 @@ export async function validateEffective(
       t("warning", ["runtime"], LOCAL_RUNTIME_DISABLED);
     if (config.permissionMode === "bypass" && config.runtime === "local")
       t("error", ["permission_mode"], "permission_mode: bypass needs runtime: docker.");
-    if (ctx.agentRuntimes?.some((r) => r !== config.runtime))
-      t("warning", ["runtime"], "Existing agents keep their runtime.");
 
     // Factory-owned secret names never get here: secretNameSchema rejects them at the parse above.
     for (const [i, s] of config.secrets.entries())
       if (!ctx.secrets.has(s))
         t("warning", ["secrets", i], `Secret ${s} isn't set. Add it in Settings \u2192 Secrets.`);
-    for (const [i, name] of config.canSpawn.entries())
-      if (!ctx.templates.has(name))
-        t("warning", ["can_spawn", i], `can_spawn lists ${name}, which isn't a template.`);
   }
 
   const s = (message: string, at: (string | number)[], severity: TemplateIssue["severity"]) =>
     add(severity, "settings", at, message);
   if (isObj(doc.settings.permissions) && doc.settings.permissions.defaultMode !== undefined)
     s("permissions.defaultMode is set by the factory.", ["permissions", "defaultMode"], "error");
-  const env = isObj(doc.settings.env) ? doc.settings.env : {};
+  // Env has one home, template.yaml's `env:` (spec §7.3).
+  if (settingsEnvRefused(doc.settings))
+    s('settings.json can\'t hold "env": set environment in template.yaml.', ["env"], "error");
+  const env = isObj(doc.yaml.env) ? doc.yaml.env : {};
   for (const name of Object.keys(env)) {
     // A name that fails the name rule may be a pasted value: never echo it.
-    if (!ENV_NAME.test(name)) s(CONFIG_MSG.envName, ["env"], "error");
-    else if (isFactoryEnvName(name)) s(FIELD_MSG.factoryEnv(name), ["env", name], "error");
+    if (!ENV_NAME.test(name)) add("error", "template", ["env"], CONFIG_MSG.envName);
+    else if (isFactoryEnvName(name))
+      add("error", "template", ["env", name], FIELD_MSG.factoryEnv(name));
   }
 
   const servers = doc.mcp.mcpServers;
   if (Object.hasOwn(servers, "factory"))
     add("error", "mcp", ["mcpServers", "factory"], 'The MCP server name "factory" is reserved.');
   const known = new Set<string>([
-    ...(Array.isArray(doc.template.secrets) ? (doc.template.secrets as string[]) : []),
+    ...(Array.isArray(doc.yaml.secrets) ? (doc.yaml.secrets as string[]) : []),
     ...Object.keys(env),
   ]);
   for (const [name, server] of Object.entries(servers)) {
@@ -201,71 +196,6 @@ export async function validateEffective(
     }
   }
   return issues;
-}
-
-const issueKey = (i: TemplateIssue) => `${i.message}|${i.path ?? ""}`;
-
-/** The value at a dotted path of a document, for rebasing list indices. */
-function valueAt(doc: unknown, at: string[]): unknown {
-  let v: unknown = doc;
-  for (const k of at)
-    v = isObj(v) || Array.isArray(v) ? (v as Record<string, unknown>)[k] : undefined;
-  return v;
-}
-
-/**
- * The overlay schema's own issues: paths and constant messages, never a value (an unknown key's issue carries no key,
- * and an env name that fails the name rule may be a pasted value, so the env object is reported instead).
- */
-export function overlaySchemaIssues(overlay: unknown): TemplateIssue[] {
-  const out: TemplateIssue[] = [];
-  const parsed = agentOverlaySchema.safeParse(overlay);
-  if (!parsed.success)
-    for (const z of parsed.error.issues) {
-      const at = (z.message === CONFIG_MSG.envName ? z.path.slice(0, -1) : z.path).map(String);
-      // One issue per path: a reserved secret name trips both the name schema and the factory rule.
-      if (out.some((o) => o.path === at.join("."))) continue;
-      const root = (at[0] ?? "template") as Root;
-      out.push({
-        severity: "error",
-        file: FILE_OF[root] ?? "template.yaml",
-        message: z.message,
-        ...(at.length ? { path: at.join(".") } : {}),
-      });
-    }
-  return out;
-}
-
-/**
- * What saving `overlay` on `base` would report: the overlay schema's own issues, plus the issues the
- * merge adds over the base alone. List paths are rebased from the merged list to the overlay's.
- */
-export async function overlayIssues(
-  base: ConfigDoc,
-  overlay: AgentOverlay,
-  ctx: EffectiveContext,
-): Promise<TemplateIssue[]> {
-  const out = overlaySchemaIssues(overlay);
-  const merged = mergeConfig(base, overlay);
-  const before = new Set((await validateEffective(base, ctx)).map(issueKey));
-  const reported = new Set(out.map((i) => i.path));
-  for (const i of await validateEffective(merged, ctx)) {
-    if (before.has(issueKey(i)) || reported.has(i.path)) continue;
-    out.push({ ...i, ...(i.path ? { path: rebase(i.path, merged, overlay) } : {}) });
-  }
-  return out;
-}
-
-function rebase(p: string, merged: ConfigDoc, overlay: AgentOverlay): string {
-  const at = p.split(".");
-  const last = at.at(-1);
-  if (last === undefined || !/^\d+$/.test(last)) return p;
-  const parent = at.slice(0, -1);
-  const mine = valueAt(overlay, parent);
-  const item = valueAt(merged, parent);
-  if (!Array.isArray(mine) || !Array.isArray(item)) return p;
-  const j = mine.findIndex((x) => canonicalJson(x) === canonicalJson(item[Number(last)]));
-  return j < 0 ? parent.join(".") : [...parent, j].join(".");
 }
 
 export async function validateTemplate(
@@ -309,21 +239,11 @@ export async function validateTemplate(
       const parsed = templateYamlSchema.safeParse(y.value ?? {});
       if (!parsed.success) {
         for (const issue of parsed.error.issues) {
-          if (issue.code === "unrecognized_keys") {
-            for (const key of issue.keys) {
-              const p = [...issue.path, key].map((s) => (typeof s === "symbol" ? String(s) : s));
-              err("template.yaml", `Unknown field ${key}.`, {
-                line: lineOf(p),
-                path: ["template", ...p].join("."),
-              });
-            }
-          } else {
-            const p = issue.path.map((s) => (typeof s === "symbol" ? String(s) : s));
-            err("template.yaml", `${p.join(".")}: ${issue.message}`, {
-              line: lineOf(p),
-              path: ["template", ...p].join("."),
-            });
-          }
+          const p = issue.path.map((s) => (typeof s === "symbol" ? String(s) : s));
+          err("template.yaml", schemaIssueMessage(p.join("."), issue.message), {
+            line: lineOf(p),
+            path: ["template", ...p].join("."),
+          });
         }
       } else config = parsed.data;
       if (isObj(y.value)) tplYaml = y.value;
@@ -353,14 +273,14 @@ export async function validateTemplate(
     }
   }
 
-  // Semantic rules, shared with overlays (validateEffective).
+  // Semantic rules (validateEffective).
   if (config && config.name !== folderName)
     err("template.yaml", `name "${config.name}" doesn't match the folder name "${folderName}".`, {
       line: lineOf(["name"]),
       path: "template.name",
     });
   const effective = await validateEffective(
-    { template: tplYaml, settings: tplSettings, mcp: tplMcp },
+    { yaml: tplYaml, settings: tplSettings, mcp: tplMcp },
     { ...ctx, templateDir: dir },
   );
   for (const i of effective)

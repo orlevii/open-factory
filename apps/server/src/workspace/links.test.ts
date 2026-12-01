@@ -17,19 +17,19 @@ import { folderSource, hostOnlyLibrary, writeHostSkill } from "../test/library.t
 import {
   linkProjects,
   linkSkills,
+  resolveBundledSkills,
   resolveSkills,
-  resolveTemplateSkills,
   WorkspaceError,
 } from "./links.ts";
 
 const link = (
   workdir: string,
   library: Parameters<typeof linkSkills>[1],
-  template: Parameters<typeof linkSkills>[2],
+  bundled: Parameters<typeof linkSkills>[2],
   opts: { checkOnly?: boolean; prefixes?: string[] } = {},
-) => linkSkills(workdir, library, template, { prefixes: [], ...opts });
+) => linkSkills(workdir, library, bundled, { prefixes: [], ...opts });
 
-const noTpl = () => ({ templateDir: tmp("notpl-"), skills: [] });
+const noTpl = () => ({ configDir: tmp("noconfig-"), skills: [] });
 
 const tmp = (p: string) => mkdtempSync(path.join(tmpdir(), p));
 
@@ -69,21 +69,14 @@ test("Library skills: resolved to real folders, linked, stale links removed, non
   ).rejects.toBeInstanceOf(WorkspaceError);
 });
 
-test("resolveSkills fails with the Library's reason as the start's message, fixed in Configuration", async () => {
-  const { claude, lib } = hostLib();
+test("resolveSkills fails with the Library's reason as the start's message, fixed in Configure", async () => {
+  const { lib } = hostLib();
   await expect(resolveSkills(lib, ["nope"])).rejects.toMatchObject({
     name: "WorkspaceError",
-    message: "Skill nope hasn't been added in Skills. Fix it in Configuration.",
+    message: "Skill nope hasn't been added in Skills. Fix it in Configure.",
     diagnosis: "Skill nope hasn't been added in Skills.",
     fix: "config",
   });
-  // A name the template itself lists is the template's to fix.
-  await expect(resolveSkills(lib, ["nope"], ["nope"])).rejects.toMatchObject({
-    message: "Skill nope hasn't been added in Skills. Fix it in Templates.",
-    diagnosis: "Skill nope hasn't been added in Skills.",
-    fix: "template",
-  });
-  await expect(resolveSkills(lib, ["nope"], ["other"])).rejects.toMatchObject({ fix: "config" });
   const missing = {
     resolveSkill: async () => ({ ok: false as const, reason: "missing" as const }),
   };
@@ -162,116 +155,114 @@ test("links: an unnormalized prefix, symlinked or file parents, bad project name
   ).rejects.toBeInstanceOf(WorkspaceError);
 });
 
-// Spec §6.4. The default layout puts FACTORY_HOME under the host home.
-function tplLayout() {
+// Spec §10.3. The default layout puts FACTORY_HOME under the host home.
+function cfgLayout() {
   const home = realpathSync(tmp("home-"));
   const factory = path.join(home, "open-factory");
-  const tplDir = path.join(factory, "templates/t");
-  mkdirSync(path.join(tplDir, "skills/x"), { recursive: true });
-  mkdirSync(path.join(tplDir, "skills/y"), { recursive: true });
-  writeFileSync(path.join(tplDir, "skills/x/SKILL.md"), "x");
-  return { home, factory, tplDir, wd: tmp("wd-") };
+  const configDir = path.join(factory, "agents/lead/config");
+  mkdirSync(path.join(configDir, "skills/x"), { recursive: true });
+  mkdirSync(path.join(configDir, "skills/y"), { recursive: true });
+  writeFileSync(path.join(configDir, "skills/x/SKILL.md"), "x");
+  const wd = path.join(factory, "agents/lead/workspace");
+  mkdirSync(wd);
+  return { home, factory, configDir, wd };
 }
 
-test("template skills: linked to realpath(tpl/skills)/<name>; a removed one's link goes, own folders stay", async () => {
-  const { tplDir, wd } = tplLayout();
-  const skills = await resolveTemplateSkills(tplDir);
+test("bundled skills: linked to <config>/skills/<name>; a removed one's link goes, own folders stay", async () => {
+  const { configDir, wd } = cfgLayout();
+  const skills = await resolveBundledSkills(configDir);
   expect(skills).toEqual([
-    { name: "x", realDir: path.join(tplDir, "skills/x") },
-    { name: "y", realDir: path.join(tplDir, "skills/y") },
+    { name: "x", realDir: path.join(configDir, "skills/x") },
+    { name: "y", realDir: path.join(configDir, "skills/y") },
   ]);
-  await link(wd, [], { templateDir: tplDir, skills });
-  expect(readlinkSync(path.join(wd, ".claude/skills/x"))).toBe(path.join(tplDir, "skills/x"));
+  await link(wd, [], { configDir, skills });
+  expect(readlinkSync(path.join(wd, ".claude/skills/x"))).toBe(path.join(configDir, "skills/x"));
   mkdirSync(path.join(wd, ".claude/skills/mine"));
-  rmSync(path.join(tplDir, "skills/y"), { recursive: true });
-  await link(wd, [], { templateDir: tplDir, skills: await resolveTemplateSkills(tplDir) });
+  rmSync(path.join(configDir, "skills/y"), { recursive: true });
+  await link(wd, [], { configDir, skills: await resolveBundledSkills(configDir) });
   expect(existsSync(path.join(wd, ".claude/skills/y"))).toBe(false);
   expect(lstatSync(path.join(wd, ".claude/skills/x")).isSymbolicLink()).toBe(true);
   expect(lstatSync(path.join(wd, ".claude/skills/mine")).isDirectory()).toBe(true);
-  // With local_skills off, every template link goes.
-  await link(wd, [], { templateDir: tplDir, skills: [] });
+  // skills/ removed from config: every bundled link goes.
+  rmSync(path.join(configDir, "skills"), { recursive: true });
+  await link(wd, [], { configDir, skills: await resolveBundledSkills(configDir) });
   expect(existsSync(path.join(wd, ".claude/skills/x"))).toBe(false);
 });
 
-test("template skills: a real folder with a template skill's name fails; a template link is refused", async () => {
-  const { tplDir, wd } = tplLayout();
+test("bundled skills: a real folder with a bundled skill's name fails", async () => {
+  const { configDir, wd } = cfgLayout();
   mkdirSync(path.join(wd, ".claude/skills/x"), { recursive: true });
   await expect(
-    link(wd, [], { templateDir: tplDir, skills: await resolveTemplateSkills(tplDir) }),
-  ).rejects.toThrow(`${wd}/.claude/skills/x isn't a link to the template skill; move it away.`);
+    link(wd, [], { configDir, skills: await resolveBundledSkills(configDir) }),
+  ).rejects.toThrow(`${wd}/.claude/skills/x isn't a link to the bundled skill; move it away.`);
 });
 
-test("a host skill and a template skill with the same name fail the start, naming the clash", async () => {
-  const { tplDir, wd } = tplLayout();
+test("a host skill and a bundled skill with the same name fail the start, naming the clash", async () => {
+  const { configDir, wd } = cfgLayout();
   const { claude, lib } = hostLib();
   writeHostSkill(claude, "x");
   const run = link(wd, await resolveSkills(lib, ["x"]), {
-    templateDir: tplDir,
-    skills: await resolveTemplateSkills(tplDir),
+    configDir,
+    skills: await resolveBundledSkills(configDir),
   });
   await expect(run).rejects.toBeInstanceOf(WorkspaceError);
   await expect(run).rejects.toMatchObject({
-    message: "Skill x is both a Library skill and a template skill. Fix it in Configuration.",
-    diagnosis: "Skill x is both a Library skill and a template skill.",
+    message: "Skill x is both a Library skill and a bundled skill. Fix it in Configure.",
+    diagnosis: "Skill x is both a Library skill and a bundled skill.",
     fix: "config",
   });
   // Nothing was linked: the clash is found before any write.
   expect(existsSync(path.join(wd, ".claude/skills/x"))).toBe(false);
 });
 
-test("a template folder gone by the link step fails the start with the missing-template message", async () => {
-  const { tplDir, wd } = tplLayout();
-  rmSync(tplDir, { recursive: true });
-  await expect(link(wd, [], { templateDir: tplDir, skills: [] })).rejects.toMatchObject({
-    name: "WorkspaceError",
-    message: "Template t no longer exists.",
-  });
-});
-
+// Review Focus 4: a link at config/, config/skills or config/skills/<name> is refused and never followed.
 test.each([
-  ["a skill entry symlinked to ~/.ssh", "entry", ".ssh", "skills/z must be a folder, not a link."],
+  [
+    "a skill entry symlinked to ~/.ssh",
+    "entry",
+    ".ssh",
+    "config/skills/z must be a folder, not a link.",
+  ],
   [
     "a skill entry symlinked to state/agents/bob",
     "entry",
     "state",
-    "skills/z must be a folder, not a link.",
+    "config/skills/z must be a folder, not a link.",
   ],
-  ["skills/ symlinked to ~/.ssh", "dir", ".ssh", "skills/ must be a folder, not a link."],
+  ["skills/ symlinked to ~/.ssh", "dir", ".ssh", "config/skills must be a folder, not a link."],
   [
     "skills/ symlinked to state/agents/bob",
     "dir",
     "state",
-    "skills/ must be a folder, not a link.",
+    "config/skills must be a folder, not a link.",
   ],
-])("resolveTemplateSkills refuses %s", async (_n, what, to, message) => {
-  const { home, factory, tplDir } = tplLayout();
+  ["config/ symlinked to ~/.ssh", "config", ".ssh", "config must be a folder, not a link."],
+])("resolveBundledSkills refuses %s", async (_n, what, to, message) => {
+  const { home, factory, configDir } = cfgLayout();
   const target = to === ".ssh" ? path.join(home, ".ssh") : path.join(factory, "state/agents/bob");
-  mkdirSync(target, { recursive: true });
-  if (what === "entry") symlinkSync(target, path.join(tplDir, "skills/z"));
-  else {
-    rmSync(path.join(tplDir, "skills"), { recursive: true });
-    symlinkSync(target, path.join(tplDir, "skills"));
+  mkdirSync(path.join(target, "skills/x"), { recursive: true });
+  if (what === "entry") symlinkSync(target, path.join(configDir, "skills/z"));
+  else if (what === "dir") {
+    rmSync(path.join(configDir, "skills"), { recursive: true });
+    symlinkSync(target, path.join(configDir, "skills"));
+  } else {
+    rmSync(configDir, { recursive: true });
+    symlinkSync(target, configDir);
   }
-  await expect(resolveTemplateSkills(tplDir)).rejects.toMatchObject({
-    message,
-    fix: "template",
+  await expect(resolveBundledSkills(configDir)).rejects.toMatchObject({
+    message: `${message} Fix it in Configure.`,
+    fix: "config",
   });
 });
 
-test("resolveTemplateSkills: a file entry is refused, hidden files and a missing skills/ are fine", async () => {
-  const { tplDir } = tplLayout();
-  writeFileSync(path.join(tplDir, "skills/.DS_Store"), "");
-  expect((await resolveTemplateSkills(tplDir)).map((s) => s.name)).toEqual(["x", "y"]);
-  writeFileSync(path.join(tplDir, "skills/README.md"), "");
-  await expect(resolveTemplateSkills(tplDir)).rejects.toThrow(
-    "skills/README.md must be a folder, not a link.",
+test("resolveBundledSkills: a file entry is refused, hidden files and a missing skills/ or config/ are fine", async () => {
+  const { configDir } = cfgLayout();
+  writeFileSync(path.join(configDir, "skills/.DS_Store"), "");
+  expect((await resolveBundledSkills(configDir)).map((s) => s.name)).toEqual(["x", "y"]);
+  writeFileSync(path.join(configDir, "skills/README.md"), "");
+  await expect(resolveBundledSkills(configDir)).rejects.toThrow(
+    "config/skills/README.md must be a folder, not a link.",
   );
-  expect(await resolveTemplateSkills(tmp("empty-"))).toEqual([]);
-});
-
-test("a symlinked template folder resolves to the real skills path", async () => {
-  const { tplDir, factory } = tplLayout();
-  const alias = path.join(factory, "templates/alias");
-  symlinkSync(tplDir, alias);
-  expect((await resolveTemplateSkills(alias))[0]?.realDir).toBe(path.join(tplDir, "skills/x"));
+  expect(await resolveBundledSkills(tmp("empty-"))).toEqual([]);
+  expect(await resolveBundledSkills(path.join(tmp("none-"), "config"))).toEqual([]);
 });

@@ -76,6 +76,26 @@ export function serverSummary(entry: Record<string, unknown>): string {
   return n === 0 ? program : `${program} · ${n} ${n === 1 ? "arg" : "args"}`;
 }
 
+/** Longest executable a row shows; a longer one is more likely a pasted secret than a path. */
+const EXECUTABLE_MAX = 256;
+
+/**
+ * The executable of a command server, for the row's "Runs code" line; undefined when the row must show the label alone.
+ * Decision (task 21b): `command` is user-typed and nothing guards it, so a token can be pasted there (see the "token
+ * pasted as a bare command" test) and `${NAME}` references are allowed in the file, so it is shown only when it is
+ * plainly a path: every segment a bare program name (the same gate as `serverSummary`) and no token prefix. Never
+ * the args, env or headers: tokens hide in those. A URL server runs nothing locally, so it has no executable.
+ */
+export function serverExecutable(entry: Record<string, unknown>): string | undefined {
+  if (serverKind(entry) === "url") return undefined;
+  const command = typeof entry.command === "string" ? entry.command : "";
+  if (command === "" || command.length > EXECUTABLE_MAX) return undefined;
+  const ok = command
+    .split(/[\\/]/)
+    .every((seg) => seg === "" || (PROGRAM.test(seg) && !TOKEN_PREFIX.test(seg)));
+  return ok ? command : undefined;
+}
+
 let nextPairId = 1;
 const pairs = (rec: unknown): Pair[] =>
   isStringRecord(rec)

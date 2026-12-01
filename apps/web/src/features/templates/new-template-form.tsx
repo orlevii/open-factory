@@ -50,7 +50,7 @@ const MESSAGES: Record<Exclude<Field, "name">, string> = {
 const FIELDS: readonly Field[] = ["displayName", "name", "description"];
 
 type TemplateList = z.infer<typeof templatesListSchema>;
-/** The list's row for a template just created (it has no agents yet). */
+/** The list's row for a template just created. */
 const summaryOf = (t: TemplateDetail): TemplateList["templates"][number] => ({
   name: t.name,
   displayName: t.config?.displayName,
@@ -58,7 +58,6 @@ const summaryOf = (t: TemplateDetail): TemplateList["templates"][number] => ({
   runtime: t.config?.runtime,
   errors: t.issues.filter((i) => i.severity === "error").length,
   warnings: t.issues.filter((i) => i.severity === "warning").length,
-  agentCount: 0,
 });
 
 function check(field: Field, v: { displayName: string; name: string; description: string }) {

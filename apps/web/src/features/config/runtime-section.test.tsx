@@ -1,13 +1,12 @@
 import type { TemplateIssue } from "@open-factory/shared";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { installInputModality } from "@/lib/input-modality";
-import { QueryWrap } from "@/test/config-harness";
+import { ScopeHarness } from "@/test/config-harness";
 import { json, mockApi } from "@/test/mock-api";
-import { ConfigForm } from "./config-form";
 import { RUNTIME_COPY } from "./messages";
+import { RuntimeSection } from "./runtime-section";
 
 const DEFAULT_IMAGE = "ghcr.io/acme/base:latest";
 
@@ -26,11 +25,13 @@ function factory(allowLocalRuntime: boolean) {
         allowLocalRuntime,
         defaultImage: DEFAULT_IMAGE,
         updatedAt: null,
+        inheritors: { model: [], effort: [], image: [], credential: [] },
         updatedBy: null,
       }),
   });
 }
 
+/** A template's Runtime section over a local draft: its template.yaml is the record the scope reads. */
 function Form({
   template,
   onValue,
@@ -40,22 +41,10 @@ function Form({
   template: Record<string, unknown>;
   onValue?: (v: unknown) => void;
 }) {
-  const [value, setValue] = useState<unknown>({ template });
   return (
-    <QueryWrap>
-      <ConfigForm
-        mode="template"
-        value={value}
-        issues={issues}
-        onChange={(u) =>
-          setValue((p: unknown) => {
-            const n = u(p);
-            onValue?.(n);
-            return n;
-          })
-        }
-      />
-    </QueryWrap>
+    <ScopeHarness yaml={template} issues={issues} onYaml={onValue}>
+      <RuntimeSection />
+    </ScopeHarness>
   );
 }
 
@@ -94,9 +83,7 @@ test("when another runtime error replaces the help while Local is refused, the r
   render(
     <Form
       template={{ runtime: "local" }}
-      issues={[
-        { severity: "error", file: "settings.json", path: "template.runtime", message: "Bad." },
-      ]}
+      issues={[{ severity: "error", file: "template.yaml", path: "runtime", message: "Bad." }]}
     />,
   );
   await waitFor(() => expect(local()).toHaveAttribute("aria-disabled", "true"));
@@ -110,7 +97,7 @@ test("picking Local while Bypass is selected switches to Auto with a note and di
   expect(bypass()).toBeChecked();
   expect(bypass()).not.toHaveAttribute("aria-disabled");
   await userEvent.click(local());
-  expect(last(onValue)).toEqual({ template: { runtime: "local", permission_mode: "auto" } });
+  expect(last(onValue)).toEqual({ runtime: "local", permission_mode: "auto" });
   expect(screen.getByRole("radio", { name: "Auto" })).toBeChecked();
   expect(screen.getByText(RUNTIME_COPY.switchedToAuto)).toBeInTheDocument();
   expect(bypass()).toHaveAttribute("aria-disabled", "true");
@@ -139,9 +126,9 @@ test("the image note names the factory default, and a typed image is written and
   await waitFor(() => expect(image).toHaveAccessibleDescription(new RegExp(DEFAULT_IMAGE)));
   expect(image).not.toHaveAttribute("placeholder");
   await userEvent.type(image, "my/img:1");
-  expect(last(onValue)).toEqual({ template: { image: "my/img:1" } });
+  expect(last(onValue)).toEqual({ image: "my/img:1" });
   await userEvent.clear(image);
-  expect(last(onValue)).toEqual({ template: {} });
+  expect(last(onValue)).toEqual({});
 });
 
 test("an invalid image reference is refused when the field is left", async () => {

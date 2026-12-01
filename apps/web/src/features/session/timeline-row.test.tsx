@@ -331,7 +331,6 @@ const speakers = buildSpeakerIndex({
     ref: refFor("dev"),
     handle: "dev",
     displayName: "Developer",
-    template: "dev",
     kind: "persistent",
     avatarVersion: null,
   },

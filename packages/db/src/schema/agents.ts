@@ -1,4 +1,4 @@
-import type { AgentOverlay, Command, MessageAttachment, RequestRef } from "@open-factory/shared";
+import type { Command, MessageAttachment, RequestRef } from "@open-factory/shared";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -23,10 +23,22 @@ import { tasks } from "./tasks.ts";
 
 /** Snapshot of live runtime state, taken every 10 s, used to reap leftovers and report lost work. */
 export type RuntimeJournal = {
+  /**
+   * The runtime the process started with, recorded at its start: a stop or cleanup follows it, never agent.yaml (whose
+   * runtime only drives the next start). Absent: unknown, so a cleanup tries both the reap and the container.
+   */
+  runtime?: "docker" | "local";
   claude?: { pid: number; start: string };
   descendants?: { pid: number; start: string }[];
   tasks: { taskId: string; description: string }[];
   crons: { cronId: string; humanSchedule: string }[];
+  /**
+   * Task 15b: written before a stop that cuts the open turn short (an interrupted turn's row is already closed), so a
+   * boot after a factory crash still sends the one `turn_cut_off` nudge. Cleared by the exit that sends it.
+   */
+  turnWasOpen?: true;
+  /** Task 15b: an ambient task (a monitor) was live; the restart's notice says it stopped. */
+  monitors?: true;
   takenAt: string;
 };
 
@@ -42,15 +54,15 @@ export const agents = pgTable(
     /** Only 'hibernated' | 'errored' are stored; working/idle are derived in memory. */
     status: text("status").notNull().default("hibernated"),
     kind: text("kind").notNull().default("persistent"),
-    template: text("template").notNull(),
-    config: jsonb("config").$type<AgentOverlay>().notNull().default({}),
-    runtime: text("runtime").notNull().$type<"local" | "docker">(),
     /** The manager: a human or an agent principal. An ephemeral agent's is its spawner (an agent, app-enforced). */
     reportsTo: text("reports_to")
       .notNull()
       .references(() => principals.id, { onDelete: "restrict" }),
-    credentialId: text("credential_id").references(() => credentials.id, { onDelete: "set null" }),
-    /** I2 §11: identity colour 1..12 (`AVATAR_HUES`), null = Auto (seeded from the ref). Identity, not overlay. */
+    /** Run state: the credential the current or last process started on; what it *should* use is agent.yaml or the factory default. */
+    startedCredentialId: text("started_credential_id").references(() => credentials.id, {
+      onDelete: "set null",
+    }),
+    /** I2 §11: identity colour 1..12 (`AVATAR_HUES`), null = Auto (seeded from the ref). Identity, not configuration. */
     color: smallint("color"),
     lastError: text("last_error"),
     errorKind: text("error_kind"),
@@ -66,7 +78,10 @@ export const agents = pgTable(
     terminatedAt: timestamp("terminated_at", { withTimezone: true }),
     /** Who ended it: the spawner or a human; null when the factory did (the idle TTL). */
     terminatedBy: text("terminated_by").references(() => principals.id),
-    /** §5.1: the org manager (persistent only): sees and manages the whole org. */
+    /**
+     * §5.1: the org manager (persistent only): sees and manages the whole org. Stays a DB column: it must never
+     * move into `agent.yaml`, since manage_org agents write config files (ADR 0025).
+     */
     manageOrg: boolean("manage_org").notNull().default(false),
     /** §10: the agent that last wrote `description` (the manager who set it); null when nobody did. */
     descriptionBy: text("description_by").references((): AnyPgColumn => agents.id, {
@@ -83,10 +98,6 @@ export const agents = pgTable(
       .$onUpdate(() => new Date()),
   },
   (t) => [
-    check(
-      "agents_live_credential",
-      sql`${t.credentialId} IS NOT NULL OR ${t.terminatedAt} IS NOT NULL`,
-    ),
     // The literal 1..12 mirrors AVATAR_COUNT (packages/shared/src/avatar.ts); a SQL CHECK can't import it.
     check("agents_color", sql`${t.color} IS NULL OR ${t.color} BETWEEN 1 AND 12`),
     check("agents_kind", sql`${t.kind} IN ('persistent','ephemeral')`),

@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { type Db, schema } from "@open-factory/db";
 import type { SecretSummary } from "@open-factory/shared";
-import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
+import type { ConfigReadModel, ConfigUser } from "../agents/config-read-model.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
 import type { Vault } from "../crypto/vault.ts";
 import { pgCode } from "../db-errors.ts";
@@ -15,6 +16,7 @@ export class SecretService {
     private readonly d: {
       db: Db;
       vault: Vault;
+      readModel: Pick<ConfigReadModel, "agentsListing">;
       runtimes: AgentRuntimes;
       log?: { warn: (obj: object, msg: string) => void };
     },
@@ -32,52 +34,23 @@ export class SecretService {
   }
 
   /**
-   * I2 §6.7: the agents whose effective secrets include `name`, neither archived nor terminated: their template's last
-   * valid parse lists it, or their overlay does. Plus those agents' live spawned children, which inherit their spawner's
-   * secrets at each start. Rotate and delete restart exactly these; the Secrets page lists them.
+   * The agents whose agent.yaml lists `name` (a spawned agent's file holds the secrets it was given), archived ones
+   * included and marked (spec §14). Rotate and delete restart the live ones; the Secrets page lists them all.
    */
-  private async usedBy(name: string): Promise<{ id: string; handle: string }[]> {
-    const { agents, principals, templates } = schema;
-    const users = await this.d.db
-      .select({ id: agents.id, handle: principals.handle })
-      .from(agents)
-      .innerJoin(principals, eq(principals.id, agents.id))
-      .leftJoin(templates, eq(templates.name, agents.template))
-      .where(
-        and(
-          isNull(agents.archivedAt),
-          isNull(agents.terminatedAt),
-          or(
-            sql`${templates.lastValid}->'template'->'secrets' ? ${name}`,
-            sql`${agents.config}->'template'->'secrets' ? ${name}`,
-          ),
-        ),
-      );
-    const children = users.length
-      ? await this.d.db
-          .select({ id: agents.id, handle: principals.handle })
-          .from(agents)
-          .innerJoin(principals, eq(principals.id, agents.id))
-          .where(
-            and(
-              inArray(
-                agents.reportsTo,
-                users.map((u) => u.id),
-              ),
-              eq(agents.kind, "ephemeral"),
-              isNull(agents.terminatedAt),
-            ),
-          )
-      : [];
-    const byId = new Map([...users, ...children].map((u) => [u.id, u]));
-    return [...byId.values()].sort((x, y) => x.handle.localeCompare(y.handle));
+  private usedBy(name: string): Promise<ConfigUser[]> {
+    return this.d.readModel.agentsListing((y) => y.secrets.includes(name));
   }
 
-  private summary(row: typeof schema.secrets.$inferSelect, users: { handle: string }[]) {
+  private live(users: ConfigUser[]) {
+    return users.filter((u) => !u.archived);
+  }
+
+  private summary(row: typeof schema.secrets.$inferSelect, users: ConfigUser[]) {
     return {
       name: row.name,
       updatedAt: row.updatedAt.toISOString(),
-      usedBy: users.map((u) => u.handle),
+      usedBy: this.live(users).map((u) => u.handle),
+      archivedUsedBy: users.filter((u) => u.archived).map((u) => u.handle),
     } satisfies SecretSummary;
   }
 
@@ -121,7 +94,7 @@ export class SecretService {
     }
     if (!row) throw new Error("secret upsert returned no row");
     const users = await this.usedBy(name);
-    await this.restartAll(users);
+    await this.restartAll(this.live(users));
     return this.summary(row, users);
   }
 
@@ -133,6 +106,6 @@ export class SecretService {
       .returning({ id: schema.secrets.id });
     if (!deleted.length) throw new ApiError(404, "secret_not_found", `No secret named ${name}.`);
     // A revoked (maybe leaked) value must leave live processes.
-    await this.restartAll(users);
+    await this.restartAll(this.live(users));
   }
 }

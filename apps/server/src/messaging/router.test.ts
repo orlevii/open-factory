@@ -605,7 +605,7 @@ test("a message to a terminated agent is refused; a terminated sender can't send
   expect(repeated.results.map((r) => r.to)).toEqual(["@bob", "@carol"]);
 });
 
-/** A spawned child of `lead` inserted inside `tx` (it shares lead's credential). */
+/** A spawned child of `lead` inserted inside `tx` (its config lives on disk; these tests never read it). */
 async function insertKid(tx: Tx, handle: string, o: { terminated?: boolean } = {}) {
   const lead = await agentRowOf(h.app, "lead");
   if (!lead) throw new Error("no lead");
@@ -616,10 +616,6 @@ async function insertKid(tx: Tx, handle: string, o: { terminated?: boolean } = {
       id,
       displayName: "Kid",
       description: "",
-      template: lead.template,
-      config: lead.config,
-      runtime: "local",
-      credentialId: lead.credentialId,
       kind: "ephemeral",
       reportsTo: lead.id,
       ...(o.terminated ? { terminatedAt: new Date() } : {}),

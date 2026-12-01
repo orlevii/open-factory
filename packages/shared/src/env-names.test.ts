@@ -1,0 +1,57 @@
+import { describe, expect, test } from "vitest";
+import {
+  ENV_NAME,
+  isFactoryEnvName,
+  isRefusedEnv,
+  isReservedEnvName,
+  isReservedSecretName,
+} from "./env-names.ts";
+
+describe("env names (spec §7.4)", () => {
+  test("tier 1 refuses factory-owned names, process-critical names and bad syntax, for everyone", () => {
+    for (const n of [
+      "CLAUDE_CONFIG_DIR",
+      "CLAUDE_CODE_OAUTH_TOKEN",
+      "ANTHROPIC_API_KEY",
+      "GIT_AUTHOR_NAME",
+      "DISABLE_AUTOUPDATER",
+      "OPEN_FACTORY_URL",
+      "PATH",
+      "HOME",
+      "USER",
+      "SHELL",
+      "TMPDIR",
+      "LD_PRELOAD",
+      "LD_ANYTHING",
+      "DYLD_INSERT_LIBRARIES",
+      "1BAD",
+      "A-B",
+    ])
+      expect(isReservedEnvName(n), n).toBe(true);
+    for (const n of ["GH_TOKEN", "LOG_LEVEL", "HTTPS_PROXY", "CLAUDE_CODE_MAX_OUTPUT_TOKENS"])
+      expect(isReservedEnvName(n), n).toBe(false);
+  });
+
+  test("tier 2 adds proxies, TLS, loaders and Claude Code names for agent actors, case-insensitively", () => {
+    for (const n of [
+      "HTTPS_PROXY",
+      "hTTps_Proxy",
+      "NODE_OPTIONS",
+      "CLAUDE_CODE_MAX_OUTPUT_TOKENS",
+      "X_HELPER",
+    ])
+      expect(isRefusedEnv(n), n).toBe(true);
+    // Everything tier 1 refuses, tier 2 refuses too.
+    for (const n of ["CLAUDE_CONFIG_DIR", "HOME", "LD_PRELOAD"])
+      expect(isRefusedEnv(n), n).toBe(true);
+    for (const n of ["LOG_LEVEL", "GH_TOKEN", "HELPER_X"]) expect(isRefusedEnv(n), n).toBe(false);
+  });
+
+  test("the factory names, the syntax and the secret-name rule live here", () => {
+    expect(isFactoryEnvName("GIT_COMMITTER_EMAIL")).toBe(true);
+    expect(isFactoryEnvName("GH_TOKEN")).toBe(false);
+    expect(ENV_NAME.test("A_1")).toBe(true);
+    expect(isReservedSecretName("TMPDIR")).toBe(true);
+    expect(isReservedSecretName("GH_TOKEN")).toBe(false);
+  });
+});

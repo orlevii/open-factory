@@ -357,7 +357,6 @@ function MentionRow({ item }: { item: CompletionItem }) {
       {item.avatar ? (
         <AgentAvatar
           agentRef={item.avatar.agentRef}
-          template={item.avatar.template}
           avatarVersion={item.avatar.avatarVersion}
           color={item.avatar.color ?? null}
           size={16}

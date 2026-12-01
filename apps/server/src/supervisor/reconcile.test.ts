@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import type { AgentRuntime } from "../agents/agent-runtime.ts";
 import { EventBus } from "../agents/event-bus.ts";
 import { EventStore } from "../agents/event-store.ts";
+import { TASKS_STOPPED, TURN_CUT_OFF } from "../agents/notices.ts";
 import { AgentRuntimes } from "../agents/runtimes.ts";
 import { ev, FakeDriver, type FakeProcess } from "../agents/testing/fake-driver.ts";
 import { insertAgent, insertSchedule, insertScheduledMessage } from "../agents/testing/rows.ts";
@@ -42,6 +43,12 @@ beforeAll(async () => {
 });
 afterAll(() => t.close());
 
+/** The journal of a process boot woke: only the runtime it started with (nothing of the previous run's). */
+const woken = { runtime: "local", tasks: [], crons: [], takenAt: expect.any(String) };
+
+/** The agents whose agent.yaml names `runtime: docker` (the runtime of record); every other is local. */
+const dockerIds = new Set<string>();
+
 /** One boot of the factory: real runtimes and Supervisor over the fake driver, and a fake Docker daemon. */
 class Boot {
   readonly driver = new FakeDriver();
@@ -68,6 +75,10 @@ class Boot {
       tokens: noopTokens,
       forward: noForward,
       store,
+      configs: {
+        runtimeOf: async (ref) =>
+          [...dockerIds].some((id) => testRef(id) === ref) ? "docker" : "local",
+      },
       bus: new EventBus(),
       driver: this.driver,
       prepareStart: async (a) => okSpec(a),
@@ -77,8 +88,9 @@ class Boot {
             docker: {
               containers: this.containers,
               claudeBin: "claude",
-              defaultImage: "img",
-              resolver: { effective: async () => testEffective({ runtime: "docker" }) },
+              resolver: {
+                effective: async () => testEffective({ runtime: "docker", image: "img" }),
+              },
             },
           }
         : {}),
@@ -248,7 +260,7 @@ test("running labelled containers of our agents are stopped; others' are left al
 
 test("Docker unreachable: warn and continue", async () => {
   const id = await agent();
-  await t.sql`update agents set runtime = 'docker' where id = ${id}`;
+  dockerIds.add(id);
   await openTurn(id);
   boot = new Boot();
   boot.docker.down = Object.assign(new Error("connect ECONNREFUSED /var/run/docker.sock"), {
@@ -269,7 +281,7 @@ test("Docker unreachable: warn and continue", async () => {
   expect(boot.starts(id)).toHaveLength(1);
 });
 
-test("dangling turns closed with factory_restarted; reconciled + background_work_lost appended", async () => {
+test("dangling turns closed with factory_restarted; reconciled + background_work_lost appended; the cut turn gets turn_cut_off", async () => {
   const id = await agent();
   const untouched = await agent();
   const turnId = await openTurn(id);
@@ -289,14 +301,18 @@ test("dangling turns closed with factory_restarted; reconciled + background_work
     { type: "reconciled", killedProcesses: 0, stoppedContainer: false },
     { type: "background_work_lost", reason: "factory_restarted", ...lost },
   ]);
+  // Task 15b: the nudge is turn_cut_off's; factory_restarted only names what stopped.
   expect(await notices(id)).toEqual([
+    { notice: "turn_cut_off", body: TURN_CUT_OFF, state: "pending" },
     {
       notice: "factory_restarted",
-      body: "The factory restarted while you were working. These background tasks were stopped: `pnpm test`. Check the state of that work and continue where you left off.",
+      body: "The factory restarted while you were working. These background tasks were stopped: `pnpm test`.",
       state: "pending",
     },
   ]);
-  expect((await row(id)).runtimeJournal).toBeNull();
+  // The previous run's journal was cleared; the woken process records its own runtime.
+  await boot.settleAll([id]);
+  expect((await row(id)).runtimeJournal).toEqual(woken);
   expect(await events(untouched)).toEqual([]);
   expect(boot.forwarded).toEqual([
     {
@@ -343,7 +359,7 @@ test("an agent whose attempt was cut short is errored and not woken", async () =
   expect(body).toContain(`\n> ${ATTEMPT_CUT_SHORT}`);
 });
 
-test("an agent mid-turn at crash gets factory_restarted and one boot_resume wake (attempting set)", async () => {
+test("an agent mid-turn at crash gets turn_cut_off and one boot_resume wake (attempting set)", async () => {
   const id = await agent();
   await pending(id, "older message");
   await openTurn(id);
@@ -362,14 +378,59 @@ test("an agent mid-turn at crash gets factory_restarted and one boot_resume wake
   // The notice leads the first batch, ahead of the older message.
   const p = boot.starts(id)[0] as FakeProcess;
   expect(p.sent[0]?.map((m) => handleOf(m.from))).toEqual(["@factory", "@or"]);
-  expect(p.sent[0]?.[0]?.body).toBe(
-    "The factory restarted while you were working. Check the state of that work and continue where you left off.",
-  );
+  expect(p.sent[0]?.[0]?.body).toBe(TURN_CUT_OFF);
   // The attempt succeeds with its batch turn; no second wake was asked for.
   p.emit(...ev.fullTurn());
   await boot.settleAll([id]);
   expect((await row(id)).attempting).toBe(false);
   expect(boot.starts(id)).toHaveLength(1);
+});
+
+test("Task 15b: a journaled cut turn (its row already closed by the interrupt) gets one turn_cut_off at boot, with the monitors line", async () => {
+  const id = await agent();
+  await setJournal(id, { tasks: [], crons: [], turnWasOpen: true, monitors: true });
+  // The exit was being recorded when the factory died: its nudge is already pending, so boot refreshes it.
+  await store.createNotice({ toAgentId: id, notice: "turn_cut_off", body: TURN_CUT_OFF });
+  boot = new Boot();
+  await boot.run();
+  expect(await notices(id)).toEqual([
+    { notice: "turn_cut_off", body: `${TURN_CUT_OFF} ${TASKS_STOPPED}`, state: "pending" },
+  ]);
+  await boot.settleAll([id]);
+  expect(await events(id)).toContainEqual({
+    type: "process_started",
+    resumed: false,
+    reason: "boot_resume",
+  });
+  expect(boot.starts(id)[0]?.sent[0]?.map((m) => m.body)).toEqual([
+    `${TURN_CUT_OFF} ${TASKS_STOPPED}`,
+  ]);
+});
+
+test("Task 15b: an attempt cut short mid-turn ends errored with exactly one pending turn_cut_off, not woken", async () => {
+  const id = await agent();
+  await t.sql`update agents set attempting = true where id = ${id}`;
+  await openTurn(id);
+  boot = new Boot();
+  await boot.run();
+  await boot.settleAll([id]);
+  expect(await row(id)).toMatchObject({ status: "errored", attempting: false });
+  expect(await notices(id)).toEqual([
+    { notice: "turn_cut_off", body: TURN_CUT_OFF, state: "pending" },
+  ]);
+  expect(boot.starts(id)).toHaveLength(0);
+});
+
+test("Task 15b: an errored agent whose cut turn was only journaled keeps the nudge for the human's Restart", async () => {
+  const id = await agent({ status: "errored" });
+  await setJournal(id, { tasks: [], crons: [], turnWasOpen: true });
+  boot = new Boot();
+  await boot.run();
+  await boot.settleAll([id]);
+  expect(await notices(id)).toEqual([
+    { notice: "turn_cut_off", body: TURN_CUT_OFF, state: "pending" },
+  ]);
+  expect(boot.starts(id)).toHaveLength(0);
 });
 
 test("a boot_resume still queued at shutdown never started: the next boot wakes it, not errors it", async () => {
@@ -461,7 +522,7 @@ test("a reap that fails keeps the agent's journal and doesn't wake it", async ()
   await boot.run(journal);
   await boot.settleAll([failed, reaped]);
   expect((await row(failed)).runtimeJournal?.claude).toEqual(gone(999_998));
-  expect((await row(reaped)).runtimeJournal).toBeNull();
+  expect((await row(reaped)).runtimeJournal).toEqual(woken); // the old one cleared; the woken process records its runtime
   expect(boot.starts(failed)).toHaveLength(0);
   expect(boot.starts(reaped)).toHaveLength(1);
   expect(boot.logs).toContainEqual({
@@ -569,7 +630,7 @@ test("S7 §8: a failed removal of a terminated agent's container makes it stop_f
 
 /** A terminated Docker agent's leftover container, under the name the runtime's removal looks it up by. */
 async function dockerLeftover(b: Boot, id: string, running: boolean): Promise<string> {
-  await t.sql`update agents set runtime = 'docker' where id = ${id}`;
+  dockerIds.add(id);
   const name = containerName(testRef(id));
   putContainer(b, name, id, running);
   return name;

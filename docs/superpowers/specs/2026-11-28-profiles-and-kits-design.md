@@ -119,7 +119,7 @@ Plus `mcp.json` and `skills/`. Any other key (`model`, `permission_mode`, `kits`
 The `profile.yaml` shape minus `description` (the agent's description is identity, in the DB), plus:
 
 ```yaml
-runtime: docker               # required here: resolved at creation, never changed after (§7.1)
+runtime: docker               # required here: resolved at creation; only a human changes it after (§7.1)
 credential: team-max          # optional: unset follows the factory default
 projects: [acme-api]          # optional
 may_spawn: [designer, dev]    # optional: profile names; absent or [] = spawning off
@@ -130,7 +130,7 @@ A spawned agent's `agent.yaml` is written at spawn (§9) and is never edited (sp
 ### 5.5 Database
 
 - `secrets`: `id`, `key` (unique, `nameSchema`: lowercase slug), `display_name` (1–80), `value_enc`, timestamps. The AAD stays `secrets:<id>`. **The key is permanent** (Or, §18a); only `display_name` and the value change. `name` is dropped.
-- `agents`: drop `template`, `config` and `runtime` (runtime moves to `agent.yaml`, and the list views read it through the config read model below). `credential_id` is renamed `started_credential_id`: **run state, not config**. It's the credential the current or last process started on, written at each start. It keeps what reads it today working (the rate-limit pause checks in `EventStore.owedAgents`/`ttlCandidates`, the supervisor's `credentialOf`, the live-credential CHECK). What an agent *should* use is `agent.yaml` or the factory default. Keep identity and org: `id`, `display_name`, `description`, `kind`, `reports_to`, `manage_org`, `color`, status columns, journal.
+- `agents`: drop `template`, `config` and `runtime` (runtime moves to `agent.yaml`, and the list views read it through the config read model below). `credential_id` is renamed `started_credential_id`: **run state, not config**. It's the credential the current or last process started on, written at each start. It keeps what reads it today working (the rate-limit pause checks in `EventStore.owedAgents`/`ttlCandidates`, the supervisor's `credentialOf`). The `agents_live_credential` CHECK is dropped, since the credential lives in `agent.yaml`. What an agent *should* use is `agent.yaml` or the factory default. Keep identity and org: `id`, `display_name`, `description`, `kind`, `reports_to`, `manage_org`, `color`, status columns, journal.
 - **`manage_org` stays in the DB and is never a config key.** manage_org agents write other agents' config files, so a flag in `agent.yaml` could be minted by any of them (ADR 0025). A code comment on the column says so.
 - `templates` table → `profiles` (`name`, `config`, `issues`, `content_hash`, `valid`, `scanned_at`; `last_valid` is dropped, since nothing diffs against a previous template any more). A new `kits` table has the same shape. Both are indexes of the folders, rescanned the way templates are today. **The files are the truth.**
 - `agent_project_grants` is dropped.
@@ -157,12 +157,20 @@ Reset step for the PR that lands this: drop the database and delete `FACTORY_HOM
 |---|---|---|
 | model, effort, image, warm window | Settings → Factory | yes: an agent that doesn't set it follows the current default at its next start |
 | credential | Settings → Factory "Default credential" | yes |
-| runtime | Settings → Factory "Default runtime" (docker) | **no**: resolved at creation and written into `agent.yaml`. It's the one named exception, because flipping docker/local changes the agent's sandbox (I2 §6.6 boundary) |
+| runtime | Settings → Factory "Default runtime" (docker) | **no**: the default applies only at creation and is written into `agent.yaml`, so a default change never flips a running agent's sandbox. It's the one named exception. **A human may change one agent's runtime afterwards** (Or, 2026-11-29); agents never can (§7.1a) |
 
 - A key in `agent.yaml` wins over the default, and leaving it out inherits.
 - **Credential resolution at create:** the explicit pick, else the factory default, else the only credential if exactly one exists, else refuse: "Set a default credential in Settings → Factory, or pick one."
 - **The default credential is "in use".** Deleting or clearing it is refused while any agent relies on it (ADR 0010). The refusal lists those agents, archived ones marked, as today's `archivedUsedBy`.
 - Kits never hold run settings (ADR 0034).
+
+### 7.1a Changing an agent's runtime (Or, 2026-11-29)
+
+- **Who**: humans only, by editing `runtime` in `agent.yaml` (the Configure Runtime control or the raw tab). For an agent actor the validator refuses any change: "Only a human can change the runtime." This is I7's frozen field, so there's no docker → local escape. Local is offered only when the factory allows the local runtime.
+- **Effect**: a runtime change is a change to effective config, so the one restart rule applies (§8.3). The agent restarts when idle, never mid-turn, and comes back on `--resume` of the **same session**: the workspace and `.claude-config/` are at the same host path under both runtimes. The change notice says "runtime: docker → local".
+- **Cleanup** of the old process uses the runtime it **started** with (from the journal), never the file (PR 1 Task 10b).
+- **Spawned agents** of a lead whose runtime changes keep theirs. The spawn-time refusals (no local child from a docker spawner) apply only at spawn.
+- A spawned agent's runtime can't be changed (its config is read-only).
 - `permission_mode` is not a run setting. It's a permission, on the profile or agent only, defaulting to `auto` (§7.3).
 
 ### 7.2 Capabilities: `default` kit → kits in order → the agent's own
@@ -209,7 +217,7 @@ One module owns the env-name rules, with two tiers:
 
 `POST /api/agents { handle, reports_to, profile?, runtime?, display_name?, description?, credential?, kits?, may_spawn?, projects?, manage_org? }`
 
-- Required: `handle` and `reports_to`. `display_name` defaults to the handle. `runtime` is resolved as: explicit, else the profile's, else the factory default. It's then fixed: no API, tool or form changes it afterwards (Configure shows "Fixed at creation"). The Create sheet shows a Runtime choice under More only when the factory allows local.
+- Required: `handle` and `reports_to`. `display_name` defaults to the handle. `runtime` is resolved as: explicit, else the profile's, else the factory default. Afterwards only a human can change it (§7.1a). The Create sheet shows a Runtime choice under More only when the factory allows local.
 - Without a profile: `config/agent.yaml` holds `runtime: <factory default>` plus whatever fields were given. There's no persona, and `workspace/AGENTS.md` is created empty.
 - With `profile`: the profile folder is **copied** into `config/` (`profile.yaml` → `agent.yaml`, minus `description`, plus `runtime` resolved). `files/` goes into `workspace/`. The profile's description becomes the agent's description unless one is given. Explicit fields override the copied ones.
 - `manage_org` is human-only (as today). Creating a local-runtime agent is human-only (I7).
@@ -220,10 +228,13 @@ One module owns the env-name rules, with two tiers:
 
 ### 8.3 Edit
 
-- **UI/REST**: `PUT /api/agents/:ref/config/:file { content, baseHash }` per file, plus a structured form (§13.3) that writes the same files.
+- **UI/REST**: one atomic `PUT /api/agents/:ref/config` with the changed files (see below), which both the structured form (§13.3) and the raw tabs save through.
 - **Concurrency**: every write carries the hash it read. A stale hash is rejected with "This configuration changed since you opened it. Reload to see the change." Nothing is merged.
 - **Restarts — one rule**: any change to a live agent's effective config (its own files, a kit it carries, the `default` kit, a secret it uses rotated or deleted, a factory default it inherits) requests a restart when idle, with the passive change notice listing what changed (today's `describeChanges` lines, rebuilt on effective-config snapshots). A display-name change changes nothing effective and restarts nobody.
 - **A config-change restart never interrupts work** (Or, §18a). The restart is requested and waits until the agent is idle: not mid-turn, and not while it has background work running (background shell tasks, subagents, a pending scheduled wake it's handling). A busy agent restarts when it next goes idle, and it's never killed to apply config. The restart keeps the session: the agent comes back on `--resume` of the same session, with the change notice delivered as its next input. If anything does force a restart mid-turn (crash recovery, an OOM restart, a human's "Restart now"), the agent likewise resumes its session rather than starting fresh. This is today's `requestRestart({ changes, wake })` contract. The builder must confirm that "idle" covers background work, and close the gap if it doesn't.
+- **A cut-off turn is always resumed** (CTO spike, `docs/superpowers/reports/2026-11-29-claude-code-mid-turn-durability.md`). Resuming a session keeps its context, but Claude Code doesn't continue a cut-off turn by itself. So every stop path (a human's Restart now, crash, OOM, shutdown) records whether a turn was open. When one was, the next start wakes the agent with one fixed notice: "You were restarted mid-turn; your last turn was cut off. Before repeating any action, check whether it already took effect, then continue." Stops send SIGTERM first and still reap descendants, because a SIGKILLed tool child can survive and finish on its own.
+- "Idle" means no open turn, nothing in flight, no non-ambient background task and no owed notification. Ambient tasks (monitors) don't block a restart, as today.
+- **REST** saves a page-form draft as one atomic `PUT /api/agents/:ref/config { files: { name: { content, baseHash } } }`. Every file is checked and written, or none are. The org tool still writes one file at a time.
 
 ### 8.4 Persona and notes
 
@@ -269,7 +280,7 @@ Unchanged in behaviour. `config/` and `workspace/` stay with an archived agent, 
 | Assign existing secret keys in kits, profiles and agents | ✓ | ✓ | ✗ |
 | Set or clear `manage_org` | ✓ | ✗ | ✗ |
 | Remove deny, ask, soft_deny or hard_deny entries | ✓ | ✗ | ✗ |
-| Pick `runtime` at creation (it's fixed afterwards for everyone) | ✓ | docker only | ✗ |
+| Pick `runtime` at creation; change it afterwards (§7.1a) | ✓ | docker only at creation; never changes it | ✗ |
 | Change `image` or `permission_mode` (I7 frozen fields) | ✓ | ✗ | ✗ |
 | Touch a local-runtime agent or profile, or add a local profile to `may_spawn` | ✓ | ✗ | ✗ |
 | Write a kit carried by any local-runtime agent (non-terminated, archived included) or local profile, `default` included once one exists | ✓ | ✗ | ✗ |
@@ -324,7 +335,7 @@ It's not a key in any file (§5.5), so no config write can grant it, and only a 
 
 ## 12. REST API
 
-The resource shape mirrors the tools: `/api/profiles[/:name[/files/:file]]`, `/api/kits[/:name[/files/:file]]`, `/api/agents/:ref/config[/:file]` (GET returns files + hashes + the effective view with sources), `/api/secrets` (keyed by `key`; `PATCH` for the display name only; `PUT …/value` to rotate) and `/api/settings/factory` (+ defaults). `/api/templates/*` and the overlay routes are deleted.
+The resource shape mirrors the tools: `/api/profiles[/:name[/files/:file]]`, `/api/kits[/:name[/files/:file]]`, `/api/agents/:ref/config` (GET returns files + hashes + the effective view with sources), `/api/secrets` (keyed by `key`; `PATCH` for the display name only; `PUT …/value` to rotate) and `/api/settings/factory` (+ defaults). `/api/templates/*` and the overlay routes are deleted.
 
 ## 13. UI
 
@@ -400,7 +411,7 @@ Run settings
   Model        claude-opus-5-5   Factory default            Override
   Effort       high              Set here                   Use default
   Credential   team-max          Factory default            Override
-  Runtime      Docker            Fixed at creation
+  Runtime      Docker                                     Change (humans)
 Kits   Later kits override earlier ones.                    Add
   1 🔒 default           Always first
   2    github            ↑ ↓ ⋯
@@ -420,7 +431,7 @@ Spawning   Off                                              Allow profiles…
 Restarts @dev when idle.                      Discard   Save changes
 ```
 
-- **Run settings.** An inherited row shows the current default value and "Factory default", linked to Settings with `?default=model` (deep-link arrival tint), plus a ghost "Override". An overridden row shows "Set here" and "Use default". Runtime shows "Fixed at creation" with no action.
+- **Run settings.** An inherited row shows the current default value and "Factory default", linked to Settings with `?default=model` (deep-link arrival tint), plus a ghost "Override". An overridden row shows "Set here" and "Use default". Runtime shows its value. For a human there's a ghost "Change" that opens a Docker | Local choice (Local only when the factory allows it), saved through the page form with the footer "Restarts @dev when idle.". For an agent actor it's read-only.
 - **Kits** are a numbered ordered list with no drag in v1.
   - `default` is row 1, with a lock icon and "Always first", and has no move and no Remove.
   - Every other row has ghost Move up / Move down (40px targets, with labels), and the same items plus Remove sit in its ⋯ menu.
@@ -536,9 +547,9 @@ Each PR branches off the previous one (the first off `main`), leaves the factory
 
 | PR | Scope | Done when |
 |---|---|---|
-| **1. Agent config on disk** | `agents/<ref>/{config,workspace}`; `agent.yaml`; the overlay, `mergeConfig`, the template change flow and Reset persona deleted; a template is **copied** into `config/` at create and spawn; persona in `config/AGENTS.md`, notes in `workspace/AGENTS.md`; factory defaults (model, effort, runtime, image, credential) and the live run-settings chain, runtime fixed; `credential`/`projects` into `agent.yaml` (`agent_project_grants` dropped; `credential_id` becomes run-state `started_credential_id`); `may_spawn` on the agent (off by default, replaces `can_spawn`); `validateConfigWrite` + `write_agent_file`; `update_agent` identity only; Configure rewritten for run settings + the agent's own config (no kits yet); mounts exclude `config/`; one restart rule | A Docker agent can't see its `config/` (real container); editing a template changes no existing agent; an agent with no `credential` follows a changed default after its idle restart; a new agent has no `spawn_agent` until `may_spawn` is set; a manage_org agent can't remove a deny rule through `write_agent_file`; **a config change while the agent is mid-turn, or idle-in-turn with background work running, doesn't interrupt it: the agent finishes, restarts when idle, and resumes the same session (same session id, earlier context intact), and a forced mid-turn restart also resumes the session** (assembled-system test, §15). Reset: drop DB, delete `agents/` |
+| **1. Agent config on disk** | Templates stay the copy source until PR 2: create still takes a template, `template.yaml` loses `can_spawn` and gains `env:` (and `settings.json` loses `env`), so the copy into `agent.yaml` is verbatim. `PATCH` runtime is deleted. `agents/<ref>/{config,workspace}`; `agent.yaml`; the overlay, `mergeConfig`, the template change flow and Reset persona deleted; a template is **copied** into `config/` at create and spawn; persona in `config/AGENTS.md`, notes in `workspace/AGENTS.md`; factory defaults (model, effort, runtime, image, credential) and the live run-settings chain, runtime fixed; `credential`/`projects` into `agent.yaml` (`agent_project_grants` dropped; `credential_id` becomes run-state `started_credential_id`); `may_spawn` on the agent (off by default, replaces `can_spawn`); `validateConfigWrite` + `write_agent_file`; `update_agent` identity only; Configure rewritten for run settings + the agent's own config (no kits yet); mounts exclude `config/`; one restart rule | A Docker agent can't see its `config/` (real container); editing a template changes no existing agent; an agent with no `credential` follows a changed default after its idle restart; a new agent has no `spawn_agent` until `may_spawn` is set; a manage_org agent can't remove a deny rule through `write_agent_file`; **a config change while the agent is mid-turn, or idle-in-turn with background work running, doesn't interrupt it: the agent finishes, restarts when idle, and resumes the same session (same session id, earlier context intact), and a forced mid-turn restart also resumes the session** (assembled-system test, §15); a human's Restart now mid-turn resumes the same session with the cut-off notice, and the agent doesn't sit idle. Reset: drop DB, delete `agents/` |
 | **2. Profiles** | `templates/` → `profiles/`, `template.yaml` → `profile.yaml` (required one-line description; editable `display_name`; no `name`, `local_skills`, `can_spawn`, credential or projects); Profiles page; profile org tools (`list/get/create/write/delete_profile`); `create_profile from_agent` (server side of Save as profile); `spawn_agent` takes `profile`; delete refused while in a `may_spawn`; permanent folder name + editable `display_name` | A profile without a description is refused; a profile's display name can be edited and its name can't; editing a profile changes no agent created from it; `spawn_agent` lists descriptions and skills (bundled included). Reset: delete `templates/` |
-| **3. Secrets** | `secrets.key` + `display_name`; `secrets: { ENV: key }` in `agent.yaml` and `profile.yaml`; the env-name module (two tiers); permanent key + editable display name; Secrets page; spawned agents get the **profile's own** secrets without the spawner holding them (intersection removed) | Two GitHub tokens are assigned to one agent as `GH_TOKEN` and `GH_TOKEN_PERSONAL`; reserved env names are refused; editing a secret's display name changes no env var and restarts nobody; its key can't be edited. Reset: drop DB |
+| **3. Secrets** | `secrets.key` + `display_name`; `secrets: { ENV: key }` in `agent.yaml` and `profile.yaml`; the env-name module (built in PR 1) applied to secret targets; permanent key + editable display name; Secrets page; spawned agents get the **profile's own** secrets without the spawner holding them (intersection removed) | Two GitHub tokens are assigned to one agent as `GH_TOKEN` and `GH_TOKEN_PERSONAL`; reserved env names are refused; editing a secret's display name changes no env var and restarts nobody; its key can't be edited. Reset: drop DB |
 | **4. Kits** | `kits/` + `kits` index; `default` kit created at boot; `kits:` on agents and profiles; `resolveCapabilities` with sources; Configure sources, collisions and the Kits section; Kits page; kit org tools; permanent kit name + editable `display_name`; spawn grants kit secrets; kit projects not passed to spawned agents; `spawn_agent` lines gain kit names and kit skills; kit edits restart carriers | Adding a secret to a kit reaches every carrying agent on its next (idle) start; Configure shows each value's source and marks a collision; the CTO spawns a designer whose design kit holds `FIGMA_TOKEN` without the CTO holding it (manual acceptance too). Reset: none beyond creating kits |
 | **5. Fast create, Save as profile, Your account** | Create sheet (handle + manager, From profile, More); Save as profile dialog on the agent menu; "Edit profile" → "Your account"; concept docs and ADR notes flip to shipped | A new agent is created from just a handle and a manager and answers a message; an agent is saved as a profile and re-created from it; the sidebar sheet reads "Your account" |
 
@@ -546,7 +557,7 @@ Each PR branches off the previous one (the first off `main`), leaves the factory
 
 1. **A profile's own secrets are granted on spawn**, not only its kits'. This widens ADR 0037's wording. **Approved by Or**: "if the lead has permission to spawn this profile, it's legit. It's about separation of concerns, maybe the lead doesn't need this secret to operate."
 2. **Kit projects are not passed to spawned agents**: only secrets cross the spawn boundary. This clarifies ADR 0037's "kits in full" (4).
-3. **Runtime is fixed at creation**, the one non-live run setting. It refines ADR 0034's live chain (4).
+3. **The runtime default applies only at creation**, the one non-live run setting, which refines ADR 0034's live chain. **Or (2026-11-29): humans can change an agent's runtime afterwards; agents can't** (§7.1a).
 4. **Deny-rule removal is refused for non-human actors at the shared validator**, by diff. This keeps ADR 0025 now that `settings.json` is written whole (5).
 5. **`manage_org` stays in the DB**, never in a config file (ADR 0025) (4).
 6. **The default credential counts as "in use"** for deletion. This extends ADR 0010 (4).

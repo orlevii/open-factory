@@ -27,7 +27,6 @@ function Plate({
   return (
     <AgentAvatar
       agentRef={agentRef}
-      template={avatar.template}
       avatarVersion={avatar.avatarVersion}
       color={avatar.color}
       size={20}
@@ -37,7 +36,6 @@ function Plate({
 
 /** What the edit line draws: the agent's own face, as the colour field shows it. */
 export type AddressAvatar = {
-  template: string;
   avatarVersion: string | null;
   color: number | null;
 };
@@ -66,7 +64,7 @@ export function AddressLine({
   onOpened?: () => void;
   /** Edit mode: the agent being renamed. The handle is its own, nothing derives from the name, and the help says what a rename does. */
   agentRef?: string;
-  /** Edit mode: the agent's template and colour, so the avatar here is the one the colour field shows. */
+  /** Edit mode: the agent's avatar and colour, so the avatar here is the one the colour field shows. */
   avatar?: AddressAvatar;
 }) {
   const edit = agentRef !== undefined;

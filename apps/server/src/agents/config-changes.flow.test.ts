@@ -1,25 +1,53 @@
-import type { AnyEvent, ConfigDoc, ConfigSnapshot, ServerMessage } from "@open-factory/shared";
+import type {
+  Actor,
+  AnyEvent,
+  ConfigDoc,
+  ConfigSnapshot,
+  FactorySettingsValues,
+  ServerMessage,
+} from "@open-factory/shared";
 import { expect, test } from "vitest";
 import type { AgentRecord } from "../principals/principal-store.ts";
-import { FILE_CHANGE } from "../templates/template-index.ts";
 import { testRef } from "../test/principals.ts";
 import { ConfigChanges } from "./config-changes.ts";
 import type { Effective } from "./config-resolver.ts";
 
 /**
- * I2 §7.2 without a database: the change flow over fake runtimes, store and bus (the SQL reads are covered by
+ * Spec §8.3 without a database: the change flow over fake runtimes, store and bus (the SQL reads are covered by
  * config-changes.test.ts in CI).
  */
 
+const FACTORY_IMAGE = "img:factory";
 const SECRET = "ghp_TOPSECRETvalue1234567890";
 const MCP_URL = `https://user:${SECRET}@mcp.example.com/sse`;
 
-const doc = (template: Record<string, unknown> = {}, more: Partial<ConfigDoc> = {}): ConfigDoc => ({
-  template: { name: "dev", display_name: "Dev", runtime: "local", ...template },
+const doc = (yaml: Record<string, unknown> = {}, more: Partial<ConfigDoc> = {}): ConfigDoc => ({
+  yaml: { runtime: "local", ...yaml },
   settings: {},
   mcp: { mcpServers: {} },
   ...more,
 });
+/** An effective config over `d`: its skills resolve to `skills` ("host" for a name not listed). */
+const eff = (
+  d: ConfigDoc,
+  skills: Record<string, string> = {},
+  persona: string | null = null,
+): Effective =>
+  ({
+    doc: d,
+    config: { runtime: d.yaml.runtime, ...(d.yaml.image ? { image: d.yaml.image } : {}) },
+    sources: {},
+    persona,
+    library: {
+      skills: Object.fromEntries(
+        (Array.isArray(d.yaml.skills) ? (d.yaml.skills as string[]) : []).map((n) => [
+          n,
+          skills[n] ?? "host",
+        ]),
+      ),
+    },
+  }) as never;
+const human: Actor = { kind: "human", ref: "h4r5r6r7", handle: "orlevi" };
 
 let n = 0;
 const row = (o: Partial<AgentRecord> = {}): AgentRecord => {
@@ -32,11 +60,7 @@ const row = (o: Partial<AgentRecord> = {}): AgentRecord => {
     sessionId: null,
     status: "hibernated",
     kind: "persistent",
-    template: "dev",
-    config: {},
-    runtime: "local",
     reportsTo: null,
-    credentialId: "c1",
     lastError: null,
     errorKind: null,
     attempting: false,
@@ -66,7 +90,7 @@ type Rt = {
 const resolvedTo =
   (refs: Record<string, string>) =>
   async (d: ConfigDoc): Promise<ConfigSnapshot["library"]> => {
-    const listed = Array.isArray(d.template.skills) ? (d.template.skills as string[]) : [];
+    const listed = Array.isArray(d.yaml.skills) ? (d.yaml.skills as string[]) : [];
     return { skills: Object.fromEntries(listed.map((n) => [n, refs[n] ?? "host"])) };
   };
 
@@ -77,7 +101,7 @@ function world(o: { agents?: AgentRecord[]; children?: Record<string, string[]> 
   /** `current` is what the request's re-read returned (absent for a restart with no config check). */
   const restarts: { id: string; current?: ConfigSnapshot | undefined; wake?: boolean }[] = [];
   /** What `currentEffective` reads for an agent now (its fresh row through the resolver). */
-  const fresh = new Map<string, ConfigSnapshot>();
+  const fresh = new Map<string, Effective>();
   /** What a running agent's process started with (`startedOf`). */
   const started = new Map<string, Effective>();
   /** The Library's resolution of each skill name now. */
@@ -90,12 +114,18 @@ function world(o: { agents?: AgentRecord[]; children?: Record<string, string[]> 
   const stuckOf = (id: string) => runtimes.get(id)?.stuck === true;
   const changes = new ConfigChanges({
     agents: {
-      liveOfTemplate: async () => o.agents ?? [],
       liveChildren: async (id) => o.children?.[id] ?? [],
       allLive: async () => o.agents ?? [],
       currentEffective: async (id) => fresh.get(id),
     },
     resolver: { libraryOf: (d: ConfigDoc) => resolvedTo(refs)(d) },
+    runDefaults: (v: FactorySettingsValues) => ({
+      ...(v.defaultModel ? { model: v.defaultModel } : {}),
+      ...(v.defaultEffort ? { effort: v.defaultEffort } : {}),
+      image: v.defaultImage ?? FACTORY_IMAGE,
+      warmWindowMinutes: v.warmWindowMinutes,
+      ...(v.defaultCredential ? { credential: v.defaultCredential } : {}),
+    }),
     templates: {
       scan: async () => {
         scans += 1;
@@ -138,7 +168,7 @@ function world(o: { agents?: AgentRecord[]; children?: Record<string, string[]> 
       },
       setNextImage: (id: string, ref: string | undefined) => void nextImage.set(id, ref),
       imageRef: (c: { runtime: string; image?: string }) =>
-        c.runtime === "docker" ? (c.image ?? "img:default") : undefined,
+        c.runtime === "docker" ? c.image : undefined,
       startedOf: (id: string): Effective | undefined => started.get(id),
     },
     bus: { publishAll: (m: ServerMessage) => void frames.push(m) },
@@ -165,164 +195,154 @@ function world(o: { agents?: AgentRecord[]; children?: Record<string, string[]> 
   };
 }
 
-test("a new skill: every live agent of the template, persistent and spawned, gets the event and the notice; only running ones get the restart check", async () => {
+test("a save: the event goes through a loaded runtime (else the store), the notice is recorded, and only a running process gets the restart check, decided against a fresh read", async () => {
   const running = row();
   const idle = row();
-  const spawned = row({ kind: "ephemeral", reportsTo: running.id });
-  const w = world({ agents: [running, idle, spawned] });
+  const unloaded = row();
+  const w = world({ agents: [running, idle, unloaded] });
   const rtRunning = w.load(running, true);
   const rtIdle = w.load(idle, false);
-  const before = doc({ skills: ["tdd"] });
-  const after = doc({ skills: ["tdd", "release"] });
-  // What the runtime's job will read: newer than this change's `after` (an overlay save landed since).
-  const latest = doc({ skills: ["tdd", "release"], model: "opus" });
-  w.fresh.set(running.id, {
-    doc: latest,
-    library: { skills: { tdd: "host", release: "host" } },
-  });
-  await w.changes.templateChanged({ name: "dev", before, after, by: FILE_CHANGE });
+  const before = eff(doc({ skills: ["tdd"] }));
+  const after = eff(doc({ skills: ["tdd", "release"] }));
+  // What the runtime's job will read: newer than this save's `after` (another save landed since).
+  const latest = eff(doc({ skills: ["tdd", "release"], model: "opus" }));
+  w.fresh.set(running.id, latest);
+  for (const a of [running, idle, unloaded]) await w.changes.configSaved(a, human, before, after);
+  await new Promise((r) => setImmediate(r));
 
-  const by = "a file change in template dev";
-  // Loaded: through the runtime (it publishes); not loaded: straight to the store.
+  const by = "<@h4r5r6r7>";
   expect(rtRunning.appended).toEqual([{ by, changes: ["added skill release"] }]);
   expect(rtIdle.appended).toEqual([{ by, changes: ["added skill release"] }]);
   expect(w.appendedToStore).toEqual([
     {
-      agentId: spawned.id,
+      agentId: unloaded.id,
       event: { type: "config_changed", by, changes: ["added skill release"] },
     },
   ]);
-  expect(w.notices.map((x) => x.id).sort()).toEqual([running.id, idle.id, spawned.id].sort());
-  // Decided in the runtime's job, which re-reads that agent's config there rather than trusting this change's `after`.
-  expect(w.restarts).toEqual([
-    {
-      id: running.id,
-      current: { doc: latest, library: { skills: { tdd: "host", release: "host" } } },
-    },
-  ]);
+  expect(w.notices.map((x) => x.id).sort()).toEqual([running.id, idle.id, unloaded.id].sort());
+  expect(w.restarts).toEqual([{ id: running.id, current: latest }]);
   expect(w.frames).toEqual([
-    { type: "config_changed", template: "dev" },
     { type: "config_changed", agent: testRef(running.id) },
     { type: "config_changed", agent: testRef(idle.id) },
-    { type: "config_changed", agent: testRef(spawned.id) },
+    { type: "config_changed", agent: testRef(unloaded.id) },
   ]);
 });
 
-test("an API write names the template; the overlay is merged on both sides, so an overridden key changes nothing", async () => {
-  const pinned = row({ config: { template: { model: "opus" } } });
-  const plain = row();
-  const w = world({ agents: [pinned, plain] });
-  await w.changes.templateChanged({
-    name: "dev",
-    before: doc({ model: "sonnet" }),
-    after: doc({ model: "haiku" }),
-    by: "@orlevi",
-  });
-  expect(w.appendedToStore).toEqual([
-    {
-      agentId: plain.id,
-      event: { type: "config_changed", by: "template dev", changes: ["model: sonnet → haiku"] },
-    },
+test("a save with no effective difference writes nothing and restarts nothing", async () => {
+  const a = row();
+  const w = world({ agents: [a] });
+  const rt = w.load(a, true);
+  const out = await w.changes.configSaved(a, human, eff(doc()), eff(doc()));
+  expect(out).toEqual({ changes: [], restartChecked: false });
+  expect([rt.appended, w.appendedToStore, w.notices, w.restarts, w.frames]).toEqual([
+    [],
+    [],
+    [],
+    [],
+    [],
   ]);
-  expect(w.notices.map((x) => x.id)).toEqual([plain.id]);
 });
 
-test("an AGENTS.md-only change (the same docs) reaches no agent, but the template's views still hear of it", async () => {
+test("a persona change is a change line and asks a running process to restart", async () => {
   const a = row();
   const w = world({ agents: [a] });
   w.load(a, true);
-  // Keys that never reach a running agent move no line either.
-  await w.changes.templateChanged({
-    name: "dev",
-    before: doc({ description: "old" }),
-    after: doc({ description: "new" }),
-    by: FILE_CHANGE,
-  });
-  expect([w.appendedToStore, w.notices, w.restarts]).toEqual([[], [], []]);
-  expect(w.frames).toEqual([{ type: "config_changed", template: "dev" }]);
+  const out = await w.changes.configSaved(
+    a,
+    human,
+    eff(doc(), {}, "You review UI."),
+    eff(doc(), {}, "You write code."),
+  );
+  await new Promise((r) => setImmediate(r));
+  expect(out).toEqual({ changes: ["persona changed"], restartChecked: true });
+  expect(w.restarts.map((r) => r.id)).toEqual([a.id]);
 });
 
 test("before: null writes no event or notice but still runs the restart check", async () => {
   const running = row();
-  const idle = row();
-  const w = world({ agents: [running, idle] });
+  const w = world({ agents: [running] });
   const rt = w.load(running, true);
-  w.load(idle, false);
-  const after = doc({ skills: ["release"] });
-  w.fresh.set(running.id, { doc: after, library: { skills: { release: "host" } } });
-  await w.changes.templateChanged({ name: "dev", before: null, after, by: FILE_CHANGE });
+  const after = eff(doc({ skills: ["release"] }));
+  w.fresh.set(running.id, after);
+  await w.changes.configSaved(running, human, null, after);
+  await new Promise((r) => setImmediate(r));
   expect(rt.appended).toEqual([]);
   expect(w.appendedToStore).toEqual([]);
   expect(w.notices).toEqual([]);
-  expect(w.restarts).toEqual([
-    {
-      id: running.id,
-      current: { doc: after, library: { skills: { release: "host" } } },
-    },
-  ]);
-  expect(w.frames).toEqual([{ type: "config_changed", template: "dev" }]);
-});
-
-test("an agent with an invalid overlay is skipped and its next image cleared (its start fails closed)", async () => {
-  const bad = row({ runtime: "docker", config: { bogus: 1 } as never });
-  const w = world({ agents: [bad] });
-  w.load(bad, true);
-  await w.changes.templateChanged({
-    name: "dev",
-    before: doc({ skills: [] }),
-    after: doc({ skills: ["x"] }),
-    by: FILE_CHANGE,
-  });
-  expect([w.appendedToStore, w.notices, w.restarts]).toEqual([[], [], []]);
-  expect(w.nextImage.get(bad.id)).toBeUndefined();
-  expect(w.nextImage.has(bad.id)).toBe(true);
+  expect(w.restarts).toEqual([{ id: running.id, current: after }]);
+  expect(w.frames).toEqual([]);
 });
 
 test("a spawner whose secrets or deny rules changed restarts its live children; a skill change doesn't", async () => {
-  const lead = row({ config: {} });
+  const lead = row();
   const w = world({ agents: [lead], children: { [lead.id]: ["kid-1", "kid-2"] } });
-  const tpl = (t: Record<string, unknown>, settings: Record<string, unknown> = {}) =>
-    doc({ can_spawn: ["dev"], ...t }, { settings });
+  const cfg = (y: Record<string, unknown>, settings: Record<string, unknown> = {}) =>
+    eff(doc({ may_spawn: ["dev"], ...y }, { settings }));
 
-  await w.changes.templateChanged({
-    name: "dev",
-    before: tpl({ secrets: ["GH_TOKEN"] }),
-    after: tpl({ secrets: [] }),
-    by: FILE_CHANGE,
-  });
+  await w.changes.configSaved(lead, human, cfg({ secrets: ["GH_TOKEN"] }), cfg({ secrets: [] }));
+  await new Promise((r) => setImmediate(r));
   expect(w.restarts.map((r) => r.id).sort()).toEqual(["kid-1", "kid-2"]);
   // Children re-derive at their start: no config of theirs to compare.
   expect(w.restarts.every((r) => !("current" in r))).toBe(true);
 
   w.restarts.length = 0;
-  await w.changes.overlaySaved(
+  await w.changes.configSaved(
     lead,
-    { kind: "human", ref: "h4r5r6r7", handle: "orlevi" },
-    tpl({}),
-    tpl({}, { permissions: { deny: ["Bash(rm:*)"] } }),
+    human,
+    cfg({}),
+    cfg({}, { permissions: { deny: ["Bash(rm:*)"] } }),
   );
   await new Promise((r) => setImmediate(r));
   expect(w.restarts.map((r) => r.id).sort()).toEqual(["kid-1", "kid-2"]);
 
   w.restarts.length = 0;
-  await w.changes.overlaySaved(
-    lead,
-    { kind: "human", ref: "h4r5r6r7", handle: "orlevi" },
-    tpl({ skills: [] }),
-    tpl({ skills: ["x"] }),
-  );
+  await w.changes.configSaved(lead, human, cfg({ skills: [] }), cfg({ skills: ["x"] }));
   await new Promise((r) => setImmediate(r));
   expect(w.restarts).toEqual([]);
 });
 
-test("an overlay save on an archived agent writes the event only", async () => {
-  const a = row({ archivedAt: new Date(), runtime: "docker" });
+test("a spawner whose credential or projects changed restarts its live children, each told what it inherits now", async () => {
+  const lead = row();
+  const w = world({ agents: [lead], children: { [lead.id]: ["kid-1", "kid-2"] } });
+  const cfg = (y: Record<string, unknown>) =>
+    eff(doc({ may_spawn: ["dev"], credential: "work", projects: ["site"], ...y }));
+
+  await w.changes.configSaved(lead, human, cfg({}), cfg({ credential: "home" }));
+  await new Promise((r) => setImmediate(r));
+  expect(w.restarts.map((r) => r.id).sort()).toEqual(["kid-1", "kid-2"]);
+  const kidNotices = () => w.notices.filter((n) => n.id.startsWith("kid-"));
+  expect(kidNotices()).toEqual([
+    { id: "kid-1", lines: ["credential: work → home"] },
+    { id: "kid-2", lines: ["credential: work → home"] },
+  ]);
+
+  w.restarts.length = 0;
+  w.notices.length = 0;
+  await w.changes.configSaved(lead, human, cfg({}), cfg({ projects: ["site", "docs"] }));
+  await new Promise((r) => setImmediate(r));
+  expect(w.restarts.map((r) => r.id).sort()).toEqual(["kid-1", "kid-2"]);
+  expect(kidNotices().map((n) => n.lines)).toEqual([
+    ["added project docs"],
+    ["added project docs"],
+  ]);
+
+  // What the children don't take from it (a model) restarts only the spawner's own process.
+  w.restarts.length = 0;
+  w.notices.length = 0;
+  await w.changes.configSaved(lead, human, cfg({}), cfg({ model: "opus" }));
+  await new Promise((r) => setImmediate(r));
+  expect(w.restarts).toEqual([]);
+  expect(kidNotices()).toEqual([]);
+});
+
+test("a save on an archived agent writes the event only", async () => {
+  const a = row({ archivedAt: new Date() });
   const w = world();
-  const out = await w.changes.overlaySaved(
+  const out = await w.changes.configSaved(
     a,
-    { kind: "human", ref: "h4r5r6r7", handle: "orlevi" },
-    doc(),
-    doc({ model: "opus" }),
+    human,
+    eff(doc({ runtime: "docker" })),
+    eff(doc({ runtime: "docker", model: "opus" })),
   );
   expect(out).toEqual({ changes: ["model: default → opus"], restartChecked: false });
   expect(w.appendedToStore).toEqual([
@@ -337,37 +357,32 @@ test("an overlay save on an archived agent writes the event only", async () => {
 });
 
 test("nextImage is refreshed with the image the new config resolves to", async () => {
-  const a = row({ runtime: "docker" });
+  const a = row();
   const w = world({ agents: [a] });
   w.load(a, false);
-  await w.changes.templateChanged({
-    name: "dev",
-    before: doc({ runtime: "docker", image: "img:old" }),
-    after: doc({ runtime: "docker", image: "img:new" }),
-    by: FILE_CHANGE,
-  });
+  await w.changes.configSaved(
+    a,
+    human,
+    eff(doc({ runtime: "docker", image: "img:old" })),
+    eff(doc({ runtime: "docker", image: "img:new" })),
+  );
   expect(w.nextImage.get(a.id)).toBe("img:new");
 });
 
-test("overlaySaved never waits on the runtime's queue (a start in progress)", async () => {
+test("configSaved never waits on the runtime's queue (a start in progress)", async () => {
   const a = row();
   const w = world();
   w.load(a, true, true);
-  const out = await w.changes.overlaySaved(
-    a,
-    { kind: "human", ref: "h4r5r6r7", handle: "orlevi" },
-    doc(),
-    doc({ model: "opus" }),
-  );
+  const out = await w.changes.configSaved(a, human, eff(doc()), eff(doc({ model: "opus" })));
   expect(out).toEqual({ changes: ["model: default → opus"], restartChecked: true });
 });
 
-test("an overlay save asks for a wake only when the agent edited its own configuration", async () => {
+test("a save asks for a wake only when the agent edited its own configuration", async () => {
   const a = row();
   const w = world({ agents: [a] });
   w.load(a, true);
-  const save = (actor: Parameters<typeof w.changes.overlaySaved>[1]) =>
-    w.changes.overlaySaved(a, actor, doc(), doc({ model: "opus" }));
+  const save = (actor: Actor) =>
+    w.changes.configSaved(a, actor, eff(doc()), eff(doc({ model: "opus" })));
   await save({ kind: "agent", id: a.id, ref: testRef(a.id), handle: a.handle });
   await save({ kind: "agent", id: "someone-else", ref: testRef("someone-else"), handle: "hr-bot" });
   await save({ kind: "human", ref: "k7x2m9qd", handle: "or" });
@@ -380,22 +395,17 @@ test("secret safety: no env value, MCP URL or command reaches an event, a notice
   const kid = "kid-1";
   const w = world({ agents: [a], children: { [a.id]: [kid] } });
   const rt = w.load(a, true);
-  const before = doc({}, { settings: { env: { GH: "old" } }, mcp: { mcpServers: {} } });
+  const before = doc({ env: { GH: "old" } });
   const after = doc(
-    { secrets: ["GH_TOKEN"] },
+    { secrets: ["GH_TOKEN"], env: { GH: SECRET } },
     {
-      settings: { env: { GH: SECRET }, hooks: { x: SECRET } },
+      settings: { hooks: { x: SECRET } },
       mcp: { mcpServers: { github: { command: `run-${SECRET}`, url: MCP_URL } } },
     },
   );
   // The fixture does carry the value, so the checks below can fail.
   expect(JSON.stringify(after)).toContain(SECRET);
-  const out = await w.changes.overlaySaved(
-    a,
-    { kind: "human", ref: "h4r5r6r7", handle: "orlevi" },
-    before,
-    after,
-  );
+  const out = await w.changes.configSaved(a, human, eff(before), eff(after));
   await new Promise((r) => setImmediate(r));
   const seen = JSON.stringify([out, rt.appended, w.appendedToStore, w.notices, w.frames, w.logged]);
   expect(seen).not.toContain(SECRET);
@@ -428,9 +438,9 @@ test("a library change rescans the templates, then restarts only a running agent
   w.load(idle, false);
   w.started.set(user.id, startedWith(d, { tdd: GH("a") }));
   w.started.set(other.id, startedWith(doc({ skills: ["release"] }), { release: GH("d") }));
-  w.fresh.set(user.id, { doc: d, library: { skills: { tdd: GH("b") } } });
+  w.fresh.set(user.id, eff(d, { tdd: GH("b") }));
   // The bystander's own skill changed too, but it isn't among the names this change is about.
-  w.fresh.set(other.id, { doc: d, library: { skills: { release: GH("c") } } });
+  w.fresh.set(other.id, eff(doc({ skills: ["release"] }), { release: GH("c") }));
   await w.changes.libraryChanged({ skills: ["tdd"], by: "orlevi" });
 
   expect(w.scans()).toBe(1);
@@ -449,7 +459,7 @@ test("a library change that resolves to what the process started with writes not
   const w = world({ agents: [a] });
   const rt = w.load(a, true);
   w.started.set(a.id, startedWith(d, { tdd: GH("a") }));
-  w.fresh.set(a.id, { doc: d, library: { skills: { tdd: GH("a") } } });
+  w.fresh.set(a.id, eff(d, { tdd: GH("a") }));
   await w.changes.libraryChanged({ skills: ["tdd"], by: "orlevi" });
   expect([rt.appended, w.notices, w.restarts]).toEqual([[], [], []]);
 });
@@ -461,14 +471,8 @@ test("an agent with no running process still gets the event, from the Library ca
   const w = world({ agents: [idle, unrelated] });
   const rt = w.load(idle, false);
   w.load(unrelated, false);
-  w.fresh.set(idle.id, {
-    doc: d,
-    library: { skills: { tdd: GH("b"), release: GH("r") } },
-  });
-  w.fresh.set(unrelated.id, {
-    doc: doc({ skills: ["release"] }),
-    library: { skills: { release: GH("r") } },
-  });
+  w.fresh.set(idle.id, eff(d, { tdd: GH("b"), release: GH("r") }));
+  w.fresh.set(unrelated.id, eff(doc({ skills: ["release"] }), { release: GH("r") }));
   const before = { skills: { tdd: GH("a") } };
   await w.changes.libraryChanged({ skills: ["tdd"], by: "orlevi", before });
   const line = "skill tdd updated aaaaaaa → bbbbbbb";
@@ -483,10 +487,7 @@ test("without a captured before, an agent with no process has nothing to compare
   const a = row();
   const w = world({ agents: [a] });
   const rt = w.load(a, false);
-  w.fresh.set(a.id, {
-    doc: doc({ skills: ["tdd"] }),
-    library: { skills: { tdd: GH("b") } },
-  });
+  w.fresh.set(a.id, eff(doc({ skills: ["tdd"] }), { tdd: GH("b") }));
   await w.changes.libraryChanged({ skills: ["tdd"], by: "orlevi" });
   expect([rt.appended, w.notices, w.restarts, w.appendedToStore]).toEqual([[], [], [], []]);
 });
@@ -497,4 +498,132 @@ test("captureLibrary asks the Library for exactly the given names", async () => 
   expect(await w.changes.captureLibrary(["tdd", "x"])).toEqual({
     skills: { tdd: GH("e"), x: "host" },
   });
+});
+
+/** Factory settings with the given defaults over the stored defaults. */
+const settings = (o: Partial<FactorySettingsValues> = {}): FactorySettingsValues => ({
+  warmWindowMinutes: 70,
+  memberUpdateDebounceSeconds: 30,
+  loopGuardMessages: 10,
+  loopGuardWindowMinutes: 10,
+  defaultRuntime: "docker",
+  ...o,
+});
+/** An effective config whose run settings came from `sources` (unlisted keys: the agent's own). */
+const effWith = (
+  yaml: Record<string, unknown>,
+  sources: Partial<
+    Record<"model" | "effort" | "image" | "warmWindowMinutes" | "credential", "agent" | "factory">
+  >,
+): Effective =>
+  ({
+    doc: doc({ warm_window_minutes: 70, image: FACTORY_IMAGE, ...yaml }),
+    config: {
+      runtime: "local",
+      warmWindowMinutes: 70,
+      image: FACTORY_IMAGE,
+      ...yaml,
+    },
+    sources: {
+      model: "agent",
+      effort: "agent",
+      image: "agent",
+      warmWindowMinutes: "agent",
+      credential: "agent",
+      ...sources,
+    },
+    persona: null,
+    library: { skills: {} },
+  }) as never;
+
+test("a changed default credential: an inheriting agent gets the event, the notice and the restart check; one that sets its own gets nothing", async () => {
+  const inherits = row();
+  const own = row();
+  const w = world({ agents: [inherits, own] });
+  const rtInherits = w.load(inherits, true);
+  const rtOwn = w.load(own, true);
+  // The settings row already holds B, so a fresh resolve reads B for the inheriting agent.
+  const now = effWith({ credential: "B" }, { credential: "factory" });
+  w.fresh.set(inherits.id, now);
+  w.fresh.set(own.id, effWith({ credential: "A" }, {}));
+  await w.changes.defaultsChanged(
+    settings({ defaultCredential: "A" }),
+    settings({ defaultCredential: "B" }),
+    human,
+  );
+  await new Promise((r) => setImmediate(r));
+
+  const by = "<@h4r5r6r7>";
+  expect(rtInherits.appended).toEqual([{ by, changes: ["credential: A → B"] }]);
+  expect(w.notices).toEqual([{ id: inherits.id, lines: ["credential: A → B"] }]);
+  expect(w.restarts).toEqual([{ id: inherits.id, current: now }]);
+  expect(rtOwn.appended).toEqual([]);
+  expect(w.frames).toEqual([{ type: "config_changed", agent: testRef(inherits.id) }]);
+});
+
+test("a changed default credential reaches the live spawned children of an inheriting spawner", async () => {
+  const lead = row();
+  const kid = row({ kind: "ephemeral" });
+  const w = world({ agents: [lead, kid] });
+  w.load(lead, true);
+  w.load(kid, true);
+  // A spawned agent runs on its spawner's credential, so its source is the spawner's.
+  w.fresh.set(lead.id, effWith({ credential: "B" }, { credential: "factory" }));
+  w.fresh.set(kid.id, effWith({ credential: "B" }, { credential: "factory" }));
+  await w.changes.defaultsChanged(
+    settings({ defaultCredential: "A" }),
+    settings({ defaultCredential: "B" }),
+    human,
+  );
+  await new Promise((r) => setImmediate(r));
+  expect(w.restarts.map((r) => r.id).sort()).toEqual([lead.id, kid.id].sort());
+  expect(w.notices.map((x) => x.lines)).toEqual([["credential: A → B"], ["credential: A → B"]]);
+});
+
+test("a changed default model and image reach only the agents that inherit each; an unset image default is the factory image", async () => {
+  const both = row();
+  const modelOnly = row();
+  const w = world({ agents: [both, modelOnly] });
+  w.load(both, false);
+  w.load(modelOnly, false);
+  w.fresh.set(
+    both.id,
+    effWith(
+      { credential: "A", model: "opus", image: "img:2" },
+      { model: "factory", image: "factory" },
+    ),
+  );
+  w.fresh.set(
+    modelOnly.id,
+    effWith({ credential: "A", model: "opus", image: "img:own" }, { model: "factory" }),
+  );
+  await w.changes.defaultsChanged(
+    settings(),
+    settings({ defaultModel: "opus", defaultImage: "img:2" }),
+    human,
+  );
+  expect(w.notices).toEqual([
+    { id: both.id, lines: [`image: ${FACTORY_IMAGE} → img:2`, "model: default → opus"] },
+    { id: modelOnly.id, lines: ["model: default → opus"] },
+  ]);
+});
+
+test("a changed default runtime changes nobody", async () => {
+  const a = row();
+  const w = world({ agents: [a] });
+  const rt = w.load(a, true);
+  w.fresh.set(a.id, effWith({ credential: "A" }, { credential: "factory", model: "factory" }));
+  await w.changes.defaultsChanged(
+    settings({ defaultRuntime: "docker" }),
+    settings({ defaultRuntime: "local" }),
+    human,
+  );
+  await new Promise((r) => setImmediate(r));
+  expect([rt.appended, w.appendedToStore, w.notices, w.restarts, w.frames]).toEqual([
+    [],
+    [],
+    [],
+    [],
+    [],
+  ]);
 });

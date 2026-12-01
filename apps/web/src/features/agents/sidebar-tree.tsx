@@ -205,7 +205,6 @@ export const SidebarAgentRow = memo(function SidebarAgentRow({
         )}
         <AgentAvatar
           agentRef={agentRef}
-          template={agent.template}
           avatarVersion={agent.avatarVersion}
           color={agent.color}
           size={20}
@@ -298,7 +297,6 @@ const RailRow = memo(function RailRow({ agentRef, active }: { agentRef: string; 
         <span className="relative flex">
           <AgentAvatar
             agentRef={agentRef}
-            template={agent.template}
             avatarVersion={agent.avatarVersion}
             color={agent.color}
             size={20}

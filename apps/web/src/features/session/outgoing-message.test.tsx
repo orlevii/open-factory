@@ -21,7 +21,6 @@ const index = buildSpeakerIndex({
     ref: refFor("ada"),
     handle: "ada",
     displayName: "Ada",
-    template: "dev",
     avatarVersion: null,
   },
   live: [
@@ -29,7 +28,6 @@ const index = buildSpeakerIndex({
       ref: refFor("x"),
       handle: "x",
       displayName: "X",
-      template: "dev",
       kind: "persistent",
       avatarVersion: null,
     },

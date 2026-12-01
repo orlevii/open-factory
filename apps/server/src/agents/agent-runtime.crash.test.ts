@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { AgentArchivedError } from "./errors.ts";
+import { TURN_CUT_OFF } from "./notices.ts";
 import { ev } from "./testing/fake-driver.ts";
 import { RuntimeHarness } from "./testing/runtime-harness.ts";
 import { RecordingSlots } from "./testing/slots.ts";
@@ -63,9 +64,11 @@ test("mid-turn crash: errored + attempting (queued), one notice-led attempt, suc
   expect(h.rt.live().status).toBe("idle");
   expect(h.rt.live().errorKind).toBeUndefined();
   expect(p.sent[0]?.[0]).toMatchObject({ kind: "system" });
-  expect(p.sent[0]?.[0]?.body).toBe(
-    "Your previous process stopped unexpectedly (exit code 137) during a turn. Check the state of that work and continue where you left off.",
-  );
+  // Task 15b: the cut turn's one nudge leads; the crash notice follows with only the exit cause.
+  expect(p.sent[0]?.map((m) => m.body)).toEqual([
+    TURN_CUT_OFF,
+    "Your previous process stopped unexpectedly (exit code 137).",
+  ]);
   expect(await row()).toEqual({
     status: "hibernated",
     last_error: null,
@@ -340,7 +343,8 @@ test("a signal exit: lastError and the notice both name the signal", async () =>
   await h.makeRuntime();
   await idle();
   const p = h.driver.last;
-  p.emit(ev.turn(), {
+  // An idle crash with a live task: the crash notice names the signal and the task.
+  p.emit(ev.background([{ taskId: "t1", description: "pnpm test" }]), {
     type: "exited",
     code: null,
     signal: "SIGKILL",
@@ -350,7 +354,27 @@ test("a signal exit: lastError and the notice both name the signal", async () =>
   p.events.end();
   await h.rt.settled();
   expect(h.rt.live().lastError).toBe("Exited unexpectedly (SIGKILL)");
-  expect(h.driver.last.sent[0]?.[0]?.body).toContain("(signal SIGKILL) during a turn");
+  expect(h.driver.last.sent[0]?.[0]?.body).toContain("(signal SIGKILL).");
+});
+
+test("a crash mid-turn with lost tasks: turn_cut_off, then the crash notice naming the signal and the task, no repeat of the nudge", async () => {
+  await h.makeRuntime();
+  await idle();
+  const p = h.driver.last;
+  p.emit(ev.background([{ taskId: "t1", description: "pnpm test" }]), ev.turn(), {
+    type: "exited",
+    code: null,
+    signal: "SIGKILL",
+    stderrTail: "",
+    expected: false,
+  });
+  p.events.end();
+  await h.rt.settled();
+  expect(h.driver.starts).toHaveLength(2);
+  expect(h.driver.last.sent[0]?.map((m) => m.body)).toEqual([
+    TURN_CUT_OFF,
+    "Your previous process stopped unexpectedly (signal SIGKILL). These background tasks were stopped: `pnpm test`.",
+  ]);
 });
 
 test("stop_failed names the pid and a later stop escalates again", async () => {
@@ -404,6 +428,10 @@ test("Restart of a stop_failed agent with no process: one more cleanup; a failur
   expect(slots.events.slice(0, 2)).toEqual([["release"], ["request", "restart"]]);
   expect(await events()).toContainEqual({ type: "cleanup", container: "stopped" });
   expect(h.driver.starts).toHaveLength(2);
-  expect(h.driver.last.sent[0]?.[0]?.body).toBe("Restarted by @or after an error.");
+  // The crash cut a turn: its nudge leads, then the restart's notice.
+  expect(h.driver.last.sent[0]?.map((m) => m.body)).toEqual([
+    TURN_CUT_OFF,
+    "Restarted by @or after an error.",
+  ]);
   expect(await row()).toMatchObject({ attempting: true });
 });

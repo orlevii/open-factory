@@ -1,10 +1,13 @@
 import type { AgentRecord } from "../principals/principal-store.ts";
 
-/** A live agent always has a credential (CHECK agents_live_credential); only a terminated row can lose it. */
-export function liveCredentialId(row: Pick<AgentRecord, "handle" | "credentialId">): string {
-  if (!row.credentialId)
+/**
+ * The credential the agent's current or last process started on (run state, `started_credential_id`). Only an agent
+ * that has started holds one; a terminated agent can lose it when its credential is deleted.
+ */
+export function liveCredentialId(row: Pick<AgentRecord, "handle" | "startedCredentialId">): string {
+  if (!row.startedCredentialId)
     throw new Error(
-      `@${row.handle} has no credential: it was terminated and its credential deleted`,
+      `@${row.handle} has no started credential: it never started, or its credential was deleted`,
     );
-  return row.credentialId;
+  return row.startedCredentialId;
 }

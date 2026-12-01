@@ -5,9 +5,10 @@ import { Router } from "../messaging/router.ts";
 import { ContainerManager, LABEL_AGENT_ID } from "../runtime/docker/containers.ts";
 import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
 import { TerminateService } from "../spawning/terminate-service.ts";
-import { seedTestUser } from "../test/principals.ts";
+import { seedTestUser, testRef } from "../test/principals.ts";
 import type { MountCheckContext } from "../workspace/mounts.ts";
-import type { AgentRuntime, DockerDeps } from "./agent-runtime.ts";
+import type { AgentRuntime, DockerDeps, RuntimeDeps } from "./agent-runtime.ts";
+import type { RuntimeOfRecord } from "./config-store.ts";
 import { AgentTerminatedError } from "./errors.ts";
 import { EventBus } from "./event-bus.ts";
 import { liveCredentialId } from "./live-credential.ts";
@@ -70,10 +71,15 @@ function fakeContainers() {
   return f;
 }
 
-async function dockerRuntime(slots = new RecordingSlots()) {
+async function dockerRuntime(
+  slots = new RecordingSlots(),
+  o: { runtime?: RuntimeOfRecord; cleanup?: RuntimeDeps["cleanup"] } = {},
+) {
   const c = fakeContainers();
   await h.makeRuntime({
     slots,
+    runtime: o.runtime ?? "docker",
+    ...(o.cleanup ? { cleanup: o.cleanup } : {}),
     docker: { containers: c.port, claudeBin: "/usr/local/bin/claude" },
     nextImage: "open-factory-base:dev",
     spec: (a) => ({
@@ -128,9 +134,7 @@ test("a failed container removal keeps the slot (stop_failed) and forwards nothi
 
 test("with no process, terminateStop removes the container and releases the slot at once", async () => {
   const { c, slots } = await dockerRuntime();
-  // Never started in this server: the row's runtime decides.
-  await h.t.sql`update agents set runtime = 'docker' where id = ${h.agentId}`;
-  await h.rt.reload();
+  // Never started in this server and no runtime in the journal: unknown, so the container removal is tried too.
   h.rt.markTerminated({ committed: true });
   await h.rt.terminateStop("@lead");
   expect(c.ops).toEqual(["remove"]);
@@ -139,6 +143,75 @@ test("with no process, terminateStop removes the container and releases the slot
     { type: "terminated", by: "@lead" },
     { type: "cleanup", container: "removed" },
   ]);
+});
+
+/** A cleanup port that records the runtime each call was for, and reaps nothing. */
+function cleanupCalls() {
+  const calls: string[] = [];
+  const cleanup: RuntimeDeps["cleanup"] = async (agent) => {
+    calls.push(agent.runtime);
+    return undefined;
+  };
+  return { calls, cleanup };
+}
+
+test("a running local agent whose agent.yaml was hand-flipped to docker is cleaned up as local", async () => {
+  const k = cleanupCalls();
+  const c = fakeContainers();
+  // The runtime of record says docker (the file was edited); the process started local (the default spec).
+  await h.makeRuntime({
+    runtime: "docker",
+    cleanup: k.cleanup,
+    docker: { containers: c.port, claudeBin: "/usr/local/bin/claude" },
+  });
+  await idle();
+  const j = (await h.store.agentById(h.agentId))?.runtimeJournal;
+  expect(j?.runtime).toBe("local"); // recorded at the start
+  h.rt.markTerminated({ committed: true });
+  await h.rt.terminateStop("@or");
+  await h.rt.settled();
+  expect(k.calls).toEqual(["local"]);
+  expect(c.ops).toEqual([]); // no container stop or removal
+});
+
+test("with no process in this server, the journal's runtime decides the cleanup, not agent.yaml", async () => {
+  const k = cleanupCalls();
+  const { c } = await dockerRuntime(new RecordingSlots(), {
+    runtime: "docker",
+    cleanup: k.cleanup,
+  });
+  await h.t
+    .sql`update agents set runtime_journal = ${JSON.stringify({ tasks: [], crons: [], runtime: "local" })}::jsonb where id = ${h.agentId}`;
+  await h.rt.reload();
+  h.rt.markTerminated({ committed: true });
+  await h.rt.terminateStop("@or");
+  expect(k.calls).toEqual(["local"]);
+  expect(c.ops).toEqual([]);
+});
+
+test("an unknown runtime's cleanup tries both: the journal reap and the container removal", async () => {
+  const k = cleanupCalls();
+  const { c, slots } = await dockerRuntime(new RecordingSlots(), {
+    runtime: "unknown",
+    cleanup: k.cleanup,
+  });
+  h.rt.markTerminated({ committed: true });
+  await h.rt.terminateStop("@or");
+  expect(k.calls).toEqual(["local"]);
+  expect(c.ops).toEqual(["remove"]);
+  expect(slots.events).toEqual([["release"]]);
+});
+
+test("an unknown runtime with no Docker runtime configured only reaps: never stop_failed", async () => {
+  const k = cleanupCalls();
+  const slots = new RecordingSlots();
+  await h.makeRuntime({ slots, runtime: "unknown", cleanup: k.cleanup });
+  h.rt.markTerminated({ committed: true });
+  await h.rt.terminateStop("@or");
+  expect(k.calls).toEqual(["local"]);
+  expect(slots.events).toEqual([["release"]]);
+  const [r] = await h.t.sql`select error_kind from agents where id = ${h.agentId}`;
+  expect(r?.error_kind).toBeNull();
 });
 
 test("ensureTerminatedEvent appends the event once", async () => {
@@ -355,13 +428,16 @@ test("a Docker agent without the Docker runtime configured: the cleanup fails (s
   const slots = new RecordingSlots();
   await h.makeRuntime({ slots });
   await h.t
-    .sql`update agents set runtime = 'docker', runtime_journal = ${JSON.stringify({ tasks: [], crons: [] })}::jsonb where id = ${h.agentId}`;
+    .sql`update agents set runtime_journal = ${JSON.stringify({ tasks: [], crons: [], runtime: "docker" })}::jsonb where id = ${h.agentId}`;
   await h.rt.reload();
   h.rt.markTerminated({ committed: true });
   await h.rt.terminateStop("@or");
   expect(slots.events).toEqual([]);
   const [r] = await h.t.sql`select error_kind, runtime_journal from agents where id = ${h.agentId}`;
-  expect(r).toEqual({ error_kind: "stop_failed", runtime_journal: { tasks: [], crons: [] } });
+  expect(r).toEqual({
+    error_kind: "stop_failed",
+    runtime_journal: { tasks: [], crons: [], runtime: "docker" },
+  });
   expect(h.forwarded).toEqual([]);
 });
 
@@ -381,8 +457,8 @@ const MOUNT_CHECK: MountCheckContext = {
   workdir: "/nonexistent/of-test/workdir",
   grantedPaths: [],
   skillPaths: [],
-  templateSkillPaths: [],
-  templateDir: "/nonexistent/of-test/home/templates/t",
+  bundledSkillPaths: [],
+  configDir: "/nonexistent/of-test/home/agents/a/config",
   cliBundle: "/nonexistent/of-test/cli.mjs",
   factoryHome: "/nonexistent/of-test/home",
   home: "/nonexistent/of-test/user",
@@ -423,7 +499,7 @@ async function world(o: { memberUpdateDebounceMs?: number } = {}) {
   const id = `kid-${worldSeq}`;
   await insertAgent(h.t.sql, { id: leadId, handle: `lead${worldSeq}` });
   await insertAgent(h.t.sql, { id, handle: `kid${worldSeq}`, reportsTo: leadId });
-  await h.t.sql`update agents set kind = 'ephemeral', runtime = 'docker' where id = ${id}`;
+  await h.t.sql`update agents set kind = 'ephemeral' where id = ${id}`;
   const driver = new FakeDriver();
   const docker = new Docker(driver);
   docker.images.set(IMAGE, { id: "sha256:img", labels: {} });
@@ -445,7 +521,7 @@ async function world(o: { memberUpdateDebounceMs?: number } = {}) {
     const err = gates.startError;
     gates.startError = undefined;
     if (err) throw err;
-    return a.runtime === "docker"
+    return a.id === id
       ? { ...okSpec(a), runtime: "docker", launch: { image: IMAGE, mountCheck: MOUNT_CHECK } }
       : okSpec(a);
   };
@@ -458,13 +534,16 @@ async function world(o: { memberUpdateDebounceMs?: number } = {}) {
     prepareStart,
     tokens: noopTokens,
     log: silentLog,
+    // The child runs Docker, its spawner local (agent.yaml's runtime).
+    configs: {
+      runtimeOf: async (ref) => (ref === testRef(id) ? "docker" : "local"),
+    },
     forward: (f) => (router ? router.forward(f) : Promise.resolve()),
     memberUpdateDebounceMs: () => o.memberUpdateDebounceMs ?? 3_600_000,
     docker: {
       containers,
       claudeBin: "/usr/local/bin/claude",
-      defaultImage: IMAGE,
-      resolver: { effective: async () => testEffective({ runtime: "docker" }) },
+      resolver: { effective: async () => testEffective({ runtime: "docker", image: IMAGE }) },
     },
   });
   router = new Router({
@@ -640,7 +719,7 @@ const states: {
   {
     name: "rate-limited",
     setup: async (w) => {
-      const credentialId = w.rt.agent.credentialId ?? "";
+      const credentialId = w.rt.agent.startedCredentialId ?? "";
       w.runtimes.supervisor.pause(credentialId, new Date(Date.now() + 3_600_000), true);
       await w.sendHuman("hi");
       expect(w.runtimes.supervisor.isQueued(w.id)).toBe(true);

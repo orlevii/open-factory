@@ -18,7 +18,6 @@ export const FORM_OWNED_KEYS = [
   "effort",
   "warm_window_minutes",
   "skills",
-  "can_spawn",
   "secrets",
   "runtime",
   "image",

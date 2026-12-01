@@ -2,7 +2,7 @@ import { stat } from "node:fs/promises";
 import { type Db, schema } from "@open-factory/db";
 import type { AgentRuntimeSpec } from "@open-factory/harness";
 import { renderMentions } from "@open-factory/shared/mentions";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 import { type Config, LOCAL_RUNTIME_START_MESSAGE } from "../config.ts";
 import { type Vault, VaultError } from "../crypto/vault.ts";
 import type { Neighborhood } from "../messaging/neighborhood.ts";
@@ -16,16 +16,15 @@ import { mentionLookupFor } from "../principals/principal-text.ts";
 import type { ContainerManager } from "../runtime/docker/containers.ts";
 import { dockerStartError, dockerUnreachable } from "../runtime/docker/errors.ts";
 import { MAX_AGENT_SCHEDULES, MIN_AGENT_GAP_MINUTES } from "../scheduling/limits.ts";
-import { type DenyRules, type Inherited, inheritFrom, readDenyRules } from "../spawning/inherit.ts";
+import { type Inherited, inheritFrom, readDenyRules, spawnerHolds } from "../spawning/inherit.ts";
 import { maySpawn } from "../spawning/may-spawn.ts";
 import type { ManagerRef, Mentioned } from "../workspace/claude-md.ts";
 import { WorkspaceError } from "../workspace/links.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
 import type { MountCheckContext } from "../workspace/mounts.ts";
 import type { Workspace } from "../workspace/workspace.ts";
-import type { ConfigResolver, Effective } from "./config-resolver.ts";
+import { type ConfigResolver, type Effective, spawnerUnreadable } from "./config-resolver.ts";
 import { AgentArchivedError, AgentStartError } from "./errors.ts";
-import { liveCredentialId } from "./live-credential.ts";
 import { buildAgentEnv, buildRuntimeSpec } from "./runtime-spec.ts";
 
 /**
@@ -39,7 +38,8 @@ export interface DockerLaunch {
 
 /**
  * The spec of one start; a Docker start also carries its `launch`. `credentialId` is the credential the process runs
- * on (a spawned agent's is its spawner's current one). Neither is passed to the driver.
+ * on: the effective config's (a spawned agent's is its spawner's current one), which the start also records as the
+ * row's `started_credential_id`. Neither is passed to the driver.
  */
 export type PreparedSpec = AgentRuntimeSpec & {
   launch?: DockerLaunch;
@@ -77,39 +77,52 @@ async function assertCliBundle(file: string): Promise<void> {
 
 type Granted = Extract<Inherited, { ok: true }>;
 
-/** The stricter of two permission modes: `auto` checks, `bypass` doesn't. */
-const stricterMode = (a: "auto" | "bypass", b: "auto" | "bypass") =>
-  a === "auto" || b === "auto" ? "auto" : "bypass";
+/** The projects with these names (an agent's `projects:`), sorted by name; a deleted one is skipped. */
+export async function projectsNamed(db: Pick<Db, "select">, names: string[]) {
+  if (!names.length) return [];
+  return db
+    .select({
+      id: schema.projects.id,
+      name: schema.projects.name,
+      hostPath: schema.projects.hostPath,
+    })
+    .from(schema.projects)
+    .where(inArray(schema.projects.name, names))
+    .orderBy(asc(schema.projects.name));
+}
 
-const both = (a: string[], b: string[]) => a.filter((x) => b.includes(x));
-const either = (a: string[], b: string[]) => [...new Set([...a, ...b])];
+/** The credential a start runs on, by its name in the effective config; a missing one fails the start. */
+async function credentialNamed(db: Db, name: string) {
+  const [cred] = await db
+    .select()
+    .from(schema.credentials)
+    .where(eq(schema.credentials.name, name));
+  if (!cred) {
+    const diagnosis = `Credential ${name} no longer exists.`;
+    throw new AgentStartError(
+      `${diagnosis} Edit the agent and choose a credential.`,
+      "edit_agent",
+      diagnosis,
+    );
+  }
+  return cred;
+}
 
-/**
- * I2 §6.2: what a spawner passes on, the stricter of what its running process started with and its current effective
- * config: the stricter permission mode, secrets intersected, deny rules unioned. With no running process (`started`
- * undefined) it is the current config alone. A child never holds more than either.
- */
-export function spawnerHolds(
-  current: Effective,
-  started: Effective | undefined,
-): { permissionMode: "auto" | "bypass"; secrets: string[]; deny: DenyRules } {
-  const currentDeny = readDenyRules(current.doc.settings);
-  if (!started)
-    return {
-      permissionMode: current.config.permissionMode,
-      secrets: current.config.secrets,
-      deny: currentDeny,
-    };
-  const startedDeny = readDenyRules(started.doc.settings);
-  return {
-    permissionMode: stricterMode(current.config.permissionMode, started.config.permissionMode),
-    secrets: both(current.config.secrets, started.config.secrets),
-    deny: {
-      permissionsDeny: either(currentDeny.permissionsDeny, startedDeny.permissionsDeny),
-      softDeny: either(currentDeny.softDeny, startedDeny.softDeny),
-      hardDeny: either(currentDeny.hardDeny, startedDeny.hardDeny),
-    },
-  };
+/** A spawned agent's spawner, which must exist and be active: anything else fails the child's start closed. */
+export async function activeSpawnerOf(db: Db, agent: AgentRecord): Promise<AgentRecord> {
+  const child = `@${agent.handle}`;
+  const [spawner] = agent.reportsTo
+    ? await agentRecords(db).where(eq(schema.agents.id, agent.reportsTo))
+    : [];
+  if (!spawner)
+    throw new AgentStartError(
+      `The agent that spawned ${child} no longer exists, so ${child} can't start.`,
+    );
+  if (spawner.archivedAt || spawner.terminatedAt)
+    throw new AgentStartError(
+      `@${spawner.handle}, which spawned ${child}, isn't active, so ${child} can't start.`,
+    );
+  return spawner;
 }
 
 /**
@@ -117,7 +130,7 @@ export function spawnerHolds(
  * spawner counts as the stricter of what its running process started with (`loaded`) and its current effective config:
  * secrets intersected, deny rules unioned. A spawner with no running process (no `started`) counts as its current
  * config alone.
- * Grants = the spawner's current grants (all of them), and the §6.2 refusals are re-checked. Anything about
+ * Grants = the spawner's current projects (all of them), and the §6.2 refusals are re-checked. Anything about
  * the spawner that can't be read fails the start closed: a child never runs with more than its spawner holds.
  */
 export async function deriveInheritance(
@@ -131,46 +144,23 @@ export async function deriveInheritance(
   effective: Effective,
 ): Promise<{ spawner: AgentRecord; inherited: Granted }> {
   const child = `@${agent.handle}`;
-  const [spawner] = agent.reportsTo
-    ? await agentRecords(d.db).where(eq(schema.agents.id, agent.reportsTo))
-    : [];
-  if (!spawner)
-    throw new AgentStartError(
-      `The agent that spawned ${child} no longer exists, so ${child} can't start.`,
-    );
-  const by = `@${spawner.handle}, which spawned ${child},`;
-  if (spawner.archivedAt || spawner.terminatedAt || !spawner.credentialId)
-    throw new AgentStartError(`${by} isn't active, so ${child} can't start.`);
+  const spawner = await activeSpawnerOf(d.db, agent);
   let current: Effective;
   try {
     current = await d.resolver.effective(spawner);
   } catch (err) {
-    // The spawner's own errors name its template or configuration, which the child's owner can't act on from here.
-    if (err instanceof AgentStartError)
-      throw new AgentStartError(
-        `The configuration of ${by} can't be read, so ${child} can't start.`,
-      );
+    if (err instanceof AgentStartError) throw spawnerUnreadable(spawner, agent);
     throw err;
   }
-  const grants = await d.db
-    .select({
-      id: schema.projects.id,
-      name: schema.projects.name,
-      hostPath: schema.projects.hostPath,
-    })
-    .from(schema.agentProjectGrants)
-    .innerJoin(schema.projects, eq(schema.projects.id, schema.agentProjectGrants.projectId))
-    .where(eq(schema.agentProjectGrants.agentId, spawner.id));
   const inherited = inheritFrom(
     {
-      runtime: spawner.runtime,
-      credentialId: spawner.credentialId,
-      grants,
+      grants: await projectsNamed(d.db, current.config.projects),
       ...spawnerHolds(current, d.loaded(spawner.id)),
     },
     effective.config,
     readDenyRules(effective.doc.settings),
     { localRuntimeAllowed: d.config.allowLocalRuntime },
+    child,
   );
   // A refusal is the spawn-time sentence; no fix, since configuring a spawned agent can't lift it.
   if (!inherited.ok) throw new AgentStartError(inherited.refusal);
@@ -206,15 +196,17 @@ export function createPrepareStart(d: {
       const [agent] = await agentRecords(d.db).where(eq(schema.agents.id, stale.id));
       if (!agent) throw new AgentStartError(`Agent @${stale.handle} no longer exists.`);
       if (agent.archivedAt) throw new AgentArchivedError(agent.handle);
-      // The local gate fails closed before anything else: no prepare, no mounts, no process (spec §13).
-      if (agent.runtime === "local" && !d.config.allowLocalRuntime)
-        throw new AgentStartError(LOCAL_RUNTIME_START_MESSAGE, "runtime");
-      const effective = await d.resolver.effective(agent);
+      // A spawned agent's credential and projects come from its spawner (spec §9): it must be there and active.
+      const spawnerRow =
+        agent.kind === "ephemeral" ? await activeSpawnerOf(d.db, agent) : undefined;
+      const effective = await d.resolver.effective(agent, spawnerRow);
       const config = effective.config;
-      const spawned =
-        agent.kind === "ephemeral"
-          ? await deriveInheritance({ ...d, loaded }, agent, effective)
-          : null;
+      // The local gate fails closed before anything is touched: no prepare, no mounts, no process (spec §13).
+      if (config.runtime === "local" && !d.config.allowLocalRuntime)
+        throw new AgentStartError(LOCAL_RUNTIME_START_MESSAGE, "runtime");
+      const spawned = spawnerRow
+        ? await deriveInheritance({ ...d, loaded }, agent, effective)
+        : null;
       const docker = config.runtime === "docker";
       if (docker) {
         if (!d.containers)
@@ -222,21 +214,9 @@ export function createPrepareStart(d: {
         await assertCliBundle(d.config.cliBundle);
       }
 
-      // A spawned agent runs on its spawner's current credential (§6.1), not on its own row's: syncChildren keeps the
-      // two equal, and a missed path or a start racing the change can then never use a credential the spawner dropped.
-      const credentialId = spawned ? spawned.inherited.credentialId : liveCredentialId(agent);
-      const [cred] = await d.db
-        .select()
-        .from(schema.credentials)
-        .where(eq(schema.credentials.id, credentialId));
-      if (!cred) {
-        const diagnosis = `Credential ${credentialId} no longer exists.`;
-        throw new AgentStartError(
-          `${diagnosis} Edit the agent and choose a credential.`,
-          "edit_agent",
-          diagnosis,
-        );
-      }
+      // The effective credential: the agent's own or the factory default; a spawned agent's is its spawner's (§9).
+      const cred = await credentialNamed(d.db, config.credential);
+      const credentialId = cred.id;
       let credentialValue: string;
       try {
         credentialValue = d.vault.open(cred.valueEnc, `credentials:${cred.id}`);
@@ -250,7 +230,7 @@ export function createPrepareStart(d: {
         throw err;
       }
 
-      // A spawned agent's secrets are its template's ∩ its spawner's: a dropped name is never looked up (§6.3).
+      // A spawned agent's secrets are its own config's ∩ its spawner's: a dropped name is never looked up (§6.3).
       const secretNames = spawned ? spawned.inherited.secrets : config.secrets;
       const secrets: Record<string, string> = {};
       for (const name of secretNames) {
@@ -335,21 +315,19 @@ export function createPrepareStart(d: {
           ...(writer ? { writtenBy: writer } : {}),
         };
       };
-      const ownGrants = await d.db
-        .select({ name: schema.projects.name, hostPath: schema.projects.hostPath })
-        .from(schema.agentProjectGrants)
-        .innerJoin(schema.projects, eq(schema.projects.id, schema.agentProjectGrants.projectId))
-        .where(eq(schema.agentProjectGrants.agentId, agent.id))
-        .orderBy(asc(schema.projects.name));
-      // Defence in depth (§6.3): a spawned agent's grant rows narrowed to its spawner's current grants, so a missed
-      // syncChildren can only narrow access, never widen it.
+      // The effective projects (a spawned agent's are its spawner's, §9), narrowed for a spawned agent to what the
+      // spawner's own current config holds (§6.3): defence in depth, it can only narrow access, never widen it.
+      const ownGrants = (await projectsNamed(d.db, config.projects)).map(({ name, hostPath }) => ({
+        name,
+        hostPath,
+      }));
       const held = spawned ? new Set(spawned.inherited.grants.map((g) => g.name)) : null;
       const grants = held ? ownGrants.filter((g) => held.has(g.name)) : ownGrants;
 
       // Spec §10 step 2: a container left running (a missed reconciliation, a dropped exec) is stopped before any
       // host-side write, so nothing inside it races the checks and no leftover Claude runs beside the new one.
-      // A local start removes the container left from when the agent ran in Docker (a human switched its runtime), so
-      // no Claude runs in it beside the local one and no stale container stays. An unreachable daemon runs nothing.
+      // A local start removes any container left under the agent's name, so no Claude runs in it beside the local one
+      // and no stale container stays. An unreachable daemon runs nothing.
       try {
         if (docker) await d.containers?.stopIfRunning(agent.id, ref);
         else await d.containers?.remove(agent.id, ref);
@@ -364,7 +342,6 @@ export function createPrepareStart(d: {
           handle: self.handle,
           displayName: agent.displayName,
           description: show(agent.description),
-          template: agent.template,
           effective,
           manager,
           self,
@@ -404,6 +381,13 @@ export function createPrepareStart(d: {
       if (docker && !prepared.mountCheck)
         throw new Error("prepare returned no mount check context for a Docker agent");
 
+      // Run state (spec §5): the credential this process starts on, recorded before it is spawned. The rate-limit
+      // pause and the TTL sweep read it; what the agent *should* use stays its agent.yaml or the factory default.
+      await d.db
+        .update(schema.agents)
+        .set({ startedCredentialId: credentialId })
+        .where(eq(schema.agents.id, agent.id));
+
       const spec = buildRuntimeSpec({
         agentId: agent.id,
         ref,
@@ -416,6 +400,7 @@ export function createPrepareStart(d: {
             ref,
             credential: { kind: cred.kind, value: credentialValue },
             secrets,
+            env: config.env,
             agentUrl: d.config.agentUrl,
             agentToken,
           },
@@ -431,7 +416,7 @@ export function createPrepareStart(d: {
             credentialId,
             effective,
             launch: {
-              image: config.image ?? d.config.defaultImage,
+              image: config.image,
               mountCheck: prepared.mountCheck,
             },
           }

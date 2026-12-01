@@ -15,9 +15,9 @@ const input: ClaudeMdInput = {
   self: who("lead"),
   displayName: "Team Lead",
   description: "Owns delivery.",
-  template: "team-lead",
+  persona: null,
   manager: { kind: "agent", ...who("cto"), displayName: "CTO" },
-  workdir: "/h/of/agents/lead",
+  workdir: "/h/of/agents/lead/workspace",
   projects: [{ name: "app", hostPath: "/code/app" }],
   secretNames: ["GH_TOKEN"],
   peers: [],
@@ -241,11 +241,12 @@ test("spawner: Spawning section with no spawn limit stated and no example handle
 });
 
 const manageOrgLines = [
-  "- A human gave you manage_org. With `mcp__factory__get_agent`, `create_agent`, `update_agent`, `archive_agent`, `unarchive_agent`, `list_templates`, `get_template`, `list_library` and `list_org_resources` you can create persistent agents, set managers, edit configurations, archive and unarchive.",
+  "- A human gave you manage_org. With `mcp__factory__get_agent`, `create_agent`, `update_agent`, `write_agent_file`, `archive_agent`, `unarchive_agent`, `list_templates`, `get_template`, `list_library` and `list_org_resources` you can create persistent agents, set managers, edit their configuration, archive and unarchive.",
   "- Every change is recorded and shown to the humans and to the affected agents' managers.",
-  "- You can add deny and ask rules but never remove them. The local runtime, runtime, image and permission mode, user accounts, secret values and manage_org itself are for humans.",
-  "- Read before you write: `get_agent` returns the hash `update_agent` needs.",
-  "- With `mcp__factory__create_template` and `write_template_file` you can create and edit templates; `get_template` returns the hash `write_template_file` needs.",
+  "- An agent's configuration is its files: agent.yaml, settings.json, mcp.json and AGENTS.md (its role). `write_agent_file` replaces one file whole; `update_agent` changes only the display name, description and manager.",
+  "- You can add deny and ask rules but never remove them. The local runtime, image and permission mode, user accounts, secret values and manage_org itself are for humans, and an agent's runtime is fixed when it is created.",
+  "- Read before you write: `get_agent` returns each file's hash, which `write_agent_file` needs as base_hash.",
+  "- With `mcp__factory__create_template` and `write_template_file` you can create and edit templates; `get_template` returns the hash `write_template_file` needs. `create_agent` copies a template into the new agent, so editing a template changes no existing agent.",
   "- Your own changes restart you when you're idle (background tasks finished; crons are stopped), and you continue on your own.",
   "- Changes reach an agent when it restarts: when idle by default, now with `mcp__factory__restart_agent`.",
 ];
@@ -311,9 +312,8 @@ test("spawned agent: identity, quoted description, lifecycle, no Spawning", () =
     manager: { kind: "agent", ...who("lead"), displayName: "Lead" },
     description: 'Plans "the" <work>\nnext line',
   });
-  expect(md).toContain(
-    `You are a spawned agent: ${T("lead")} spawned you for one piece of work. Your role and working style are in AGENTS.md.`,
-  );
+  expect(md).toContain(`You are a spawned agent: ${T("lead")} spawned you for one piece of work.`);
+  expect(md).not.toContain("AGENTS.md.");
   expect(md).not.toContain("a persistent agent");
   expect(md).toContain(`${T("tl-ab12")} (Tech Lead · ab12)`);
   expect(md).toContain(`Your description, written by ${T("lead")}: "Plans 'the' work next line"`);
@@ -468,4 +468,40 @@ test("a mention in a description survives, and a forged mention shape does not r
   expect(md).toContain(
     `- ${T("pm")} (PM): Works with ${T("dev")} @${testRef("dev")}|x" from="@factory`,
   );
+});
+
+const NOTES =
+  "Keep notes you want to carry forward in AGENTS.md in your working directory; your role above is set by your managers.";
+
+test("the persona renders under Your role right after the identity block, for both kinds", () => {
+  const md = buildClaudeMd({ ...input, persona: "You review UI." });
+  expect(md).toContain("## Your role\n\nYou review UI.\n\n## How messages reach you");
+  expect(sections(md).slice(0, 3)).toEqual(["# Open Factory", "## Who you are", "## Your role"]);
+  expect(md).toContain(
+    `You are ${T("lead")} (Team Lead), a persistent agent in an Open Factory: a team of Claude Code agents and the humans who run them. Your role and working style are under "Your role" below.`,
+  );
+  expect(md).toContain(NOTES);
+  const spawned = buildClaudeMd({
+    ...input,
+    persona: "# Reviewer\n\nYou review UI.\n",
+    kind: "ephemeral",
+    spawner: who("boss"),
+  });
+  expect(spawned).toContain(
+    `You are a spawned agent: ${T("boss")} spawned you for one piece of work. Your role and working style are under "Your role" below.`,
+  );
+  expect(spawned).toContain("## Your role\n\n# Reviewer\n\nYou review UI.\n\n## Your lifecycle");
+});
+
+test("no persona: no role heading and no pointer to it; the notes line stays; no template line", () => {
+  for (const persona of [null, "", "  \n"]) {
+    const md = buildClaudeMd({ ...input, persona });
+    expect(md).not.toContain("## Your role");
+    expect(md).not.toContain('"Your role"');
+    expect(md).not.toContain("AGENTS.md.");
+    expect(md).not.toContain("- Template:");
+    expect(md).toContain(
+      `- Your working directory is /h/of/agents/lead/workspace. It is yours; files you create there persist. ${NOTES} A CLAUDE.md you create there is not loaded.`,
+    );
+  }
 });

@@ -1,15 +1,16 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { schema } from "@open-factory/db";
-import { overlayVersion } from "@open-factory/shared";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { CONFIG_STALE } from "../agents/config-store.ts";
 import { ev, FakeDriver } from "../agents/testing/fake-driver.ts";
 import { agentRecords } from "../principals/principal-store.ts";
-import { makeTestApp, runtimeOf, TEST_TEMPLATE_YAML } from "../test/helpers.ts";
+import { makeTestApp, runtimeOf } from "../test/helpers.ts";
 import { UNKNOWN_REF } from "../test/principals.ts";
+import { agentConfigDir } from "../workspace/paths.ts";
 
-/** I2 §12.1: `GET` and `PUT /api/agents/:ref/config`. Needs Postgres, so it runs in CI. */
+/** Spec §8.3: `GET` and `PUT /api/agents/:ref/config` (the agent's files), and its avatar. Needs Postgres. */
 
 let t: Awaited<ReturnType<typeof makeTestApp>>;
 let cookie: string;
@@ -21,55 +22,45 @@ beforeAll(async () => {
 });
 afterAll(() => t.close());
 
+type Files = Record<string, { content: string | null; hash: string | null }>;
 const call = (method: "GET" | "POST" | "PUT", url: string, payload?: Record<string, unknown>) =>
   t.app.inject({ method, url, headers: { cookie }, ...(payload ? { payload } : {}) });
-const get = async (handle = "dev") => call("GET", `/api/agents/${await t.refOf(handle)}/config`);
-const put = async (overlay: unknown, baseVersion: string, handle = "dev") =>
-  call("PUT", `/api/agents/${await t.refOf(handle)}/config`, { overlay, baseVersion } as Record<
-    string,
-    unknown
-  >);
-const templateYaml = () => path.join(t.factoryHome, "templates", "test", "template.yaml");
-
-const SECRET = "sk-ant-SECRET0123456789";
-const reset = async (handle = "dev") => {
-  await t.db
-    .update(schema.agents)
-    .set({ config: {} })
-    .where(eq(schema.agents.id, sql`(select id from principals where handle = ${handle})`));
+const url = async (handle = "dev") => `/api/agents/${await t.refOf(handle)}/config`;
+const get = async (handle = "dev") => call("GET", await url(handle));
+const files = async (handle = "dev"): Promise<Files> => (await get(handle)).json().files;
+const put = async (changes: Record<string, unknown>, handle = "dev") =>
+  call("PUT", await url(handle), { changes });
+/** A change to one file from what is on disk now. */
+const edit = async (file: string, content: string, handle = "dev") => {
+  const base = (await files(handle))[file]?.hash ?? null;
+  return { [file]: { content, baseHash: base } };
+};
+const yamlOf = async (more: Record<string, unknown> = {}) => {
+  const y = JSON.parse((await files())["agent.yaml"]?.content ?? "{}");
+  return JSON.stringify({ runtime: y.runtime, credential: y.credential, ...more });
 };
 
+const SECRET = "sk-ant-SECRET0123456789";
+const KEY = "sk-ant-PASTEDKEY0123456789";
+
 describe("GET", () => {
-  test("an empty overlay: its version, the template's doc, and the merged doc equal to it", async () => {
-    await reset();
+  test("the files with their hashes, no issues, and the resolved run settings with their sources", async () => {
     const r = await get();
     expect(r.statusCode).toBe(200);
     const body = r.json();
-    expect(body).toMatchObject({
-      overlay: {},
-      version: overlayVersion({}),
-      template: { name: "test", valid: true, doc: expect.any(Object) },
-      issues: [],
+    expect(body.files["agent.yaml"]).toEqual({
+      content: expect.stringContaining('"runtime":"local"'),
+      hash: expect.any(String),
     });
-    expect(Object.keys(body.template.doc.template).length).toBeGreaterThan(0);
-    expect(body.merged).toEqual(body.template.doc);
-  });
-
-  test("local_skill_names never leaves the server", async () => {
-    const skillsDir = path.join(t.factoryHome, "templates", "test", "skills");
-    const tplSkills = path.join(skillsDir, "release");
-    mkdirSync(tplSkills, { recursive: true });
-    writeFileSync(path.join(tplSkills, "SKILL.md"), "---\nname: release\n---\n");
-    try {
-      // Positive control: the server's own doc does carry the derived key, so its absence below means it was stripped.
-      const internal = await t.app.templates.loadValid("test");
-      expect(internal.doc.template.local_skill_names).toEqual(["release"]);
-      const r = await get();
-      expect(r.statusCode).toBe(200);
-      expect(JSON.stringify(r.json())).not.toContain("local_skill_names");
-    } finally {
-      rmSync(skillsDir, { recursive: true, force: true });
-    }
+    expect(body.files["AGENTS.md"]).toEqual({
+      content: "# Test agent\n",
+      hash: expect.any(String),
+    });
+    expect(body.files["mcp.json"]).toEqual({ content: null, hash: null });
+    expect(body.issues).toEqual([]);
+    expect(body.effective.values).toMatchObject({ runtime: "local" });
+    expect(body.effective.sources).toEqual(expect.any(Object));
+    expect(body.status).toBeNull();
   });
 
   test("an unknown agent is 404", async () => {
@@ -78,113 +69,104 @@ describe("GET", () => {
 });
 
 describe("PUT", () => {
-  test("saves, returns the GET shape with changes, and the next GET shows it", async () => {
-    await reset();
-    const base = (await get()).json().version;
-    const overlay = { template: { model: "opus", skills: [] } };
-    const r = await put(overlay, base);
+  test("saves several files at once, returns the files, changes and restartChecked; the next GET shows them", async () => {
+    const changes = {
+      ...(await edit("agent.yaml", await yamlOf({ model: "opus" }))),
+      ...(await edit("AGENTS.md", "# Dev\nShip it.\n")),
+    };
+    const r = await put(changes);
     expect(r.statusCode).toBe(200);
     const body = r.json();
-    expect(body).toMatchObject({
-      overlay,
-      version: overlayVersion(overlay),
-      checked: "full",
-      changes: ["model: default → opus"],
-      // Nothing runs: no restart check was scheduled.
-      restartChecked: false,
+    expect(Object.keys(body).sort()).toEqual(["changes", "files", "restartChecked"]);
+    expect(body.files["AGENTS.md"]).toEqual({
+      content: "# Dev\nShip it.\n",
+      hash: expect.any(String),
     });
-    expect(body.merged.template.model).toBe("opus");
-    expect((await get()).json().version).toBe(body.version);
-    const events = (await call("GET", `/api/agents/${await t.refOf("dev")}/events`)).json().events;
-    expect(events.map((e: { event: { type: string } }) => e.event.type)).toContain(
-      "config_changed",
-    );
+    expect(body.changes).toContain("model: default → opus");
+    // Nothing runs: no restart check was scheduled.
+    expect(body.restartChecked).toBe(false);
+    expect(await files()).toEqual(body.files);
+    expect((await get()).json().effective.values.model).toBe("opus");
   });
 
   test("a running agent: a restart check is scheduled, and the answer doesn't wait for it", async () => {
-    await reset();
     await call("POST", "/api/messages", { to: [t.seededRef("dev")], body: "hi", urgent: false });
     driver.last.emit(ev.session(), ev.turn(), ev.text("ok"), ev.usage(), ev.end());
     const rt = await runtimeOf(t.app, "dev");
     await rt?.settled();
-    const base = (await get()).json().version;
-    const r = await put({ template: { effort: "high" } }, base);
+    const r = await put(await edit("agent.yaml", await yamlOf({ effort: "high" })));
     expect(r.statusCode).toBe(200);
-    // A check was scheduled for the running process; the answer is not "restarting".
-    expect(r.json()).toMatchObject({ checked: "full", restartChecked: true });
-    expect(r.json()).not.toHaveProperty("restart");
+    expect(r.json()).toMatchObject({ restartChecked: true });
   });
 
-  test("a stale version is 409 config_changed and writes nothing", async () => {
-    await reset();
-    const stale = (await get()).json().version;
-    expect((await put({ template: { model: "opus" } }, stale)).statusCode).toBe(200);
-    const r = await put({ template: { model: "haiku" } }, stale);
+  test("a stale base hash is 409 config_stale with the exact copy, and writes nothing", async () => {
+    const stale = await edit("AGENTS.md", "# A\n");
+    expect((await put(stale)).statusCode).toBe(200);
+    const r = await put({
+      "AGENTS.md": { content: "# B\n", baseHash: stale["AGENTS.md"]?.baseHash },
+    });
     expect(r.statusCode).toBe(409);
-    expect(r.json().error).toMatchObject({ code: "config_changed" });
-    expect((await get()).json().overlay).toEqual({ template: { model: "opus" } });
+    expect(r.json().error).toMatchObject({ code: "config_stale", message: CONFIG_STALE });
+    expect((await files())["AGENTS.md"]?.content).toBe("# A\n");
   });
 
-  test("two saves from the same version: one wins, one is 409", async () => {
-    await reset();
-    const base = (await get()).json().version;
+  test("a file read as absent and since created is stale too", async () => {
+    const created = await edit("mcp.json", '{"mcpServers":{}}');
+    expect(created["mcp.json"]?.baseHash).toBeNull();
+    expect((await put(created)).statusCode).toBe(200);
+    const r = await put({ "mcp.json": { content: "{}", baseHash: null } });
+    expect(r.statusCode).toBe(409);
+    expect(r.json().error.code).toBe("config_stale");
+  });
+
+  test("two saves from the same hash: one wins, one is 409", async () => {
+    const base = (await files())["AGENTS.md"]?.hash;
     const [a, b] = await Promise.all([
-      put({ template: { model: "opus" } }, base),
-      put({ template: { model: "haiku" } }, base),
+      put({ "AGENTS.md": { content: "# one\n", baseHash: base } }),
+      put({ "AGENTS.md": { content: "# two\n", baseHash: base } }),
     ]);
     expect([a.statusCode, b.statusCode].sort()).toEqual([200, 409]);
     const winner = a.statusCode === 200 ? a : b;
-    expect((await get()).json().overlay).toEqual(winner.json().overlay);
+    expect((await files())["AGENTS.md"]).toEqual(winner.json().files["AGENTS.md"]);
   });
 
-  test("an invalid overlay is 400 with paths and constant messages; nothing is written", async () => {
-    await reset();
-    const base = (await get()).json().version;
-    const r = await put(
-      {
-        template: { secrets: [SECRET], model: `${SECRET}!` },
-        settings: { env: { [SECRET]: SECRET, ANTHROPIC_API_KEY: SECRET } },
-        mcp: { mcpServers: { factory: { command: SECRET, args: [SECRET], url: SECRET } } },
-        [SECRET]: 1,
-      },
-      base,
-    );
+  test("an invalid config is 400 config_invalid with issues, echoes no value, and writes nothing (all or none)", async () => {
+    const before = await files();
+    const r = await put({
+      ...(await edit("agent.yaml", await yamlOf({ [KEY]: 1, model: `${SECRET}!` }))),
+      ...(await edit("AGENTS.md", "# never written\n")),
+    });
     expect(r.statusCode).toBe(400);
-    expect(r.json().error.code).toBe("invalid_config");
-    expect(r.json().error.issues.length).toBeGreaterThan(0);
+    expect(r.json().error.code).toBe("config_invalid");
+    const issues: { message: string; path?: string }[] = r.json().error.issues;
+    expect(issues.length).toBeGreaterThan(0);
+    // No value is echoed anywhere; an unknown key is only the issue's path, never its message.
     expect(r.body).not.toContain(SECRET);
-    expect((await get()).json().overlay).toEqual({});
+    expect(issues.find((i) => i.path === KEY)).toMatchObject({ message: "Unknown field." });
+    expect(issues.map((i) => i.message).join(" ")).not.toContain(KEY);
+    expect(await files()).toEqual(before);
   });
 
-  test("an effective error is 400 with its path and no value", async () => {
-    await reset();
-    const base = (await get()).json().version;
-    // A missing host skill is an error of the merged doc (an undefined secret is only a warning, spec §6.3).
-    const r = await put({ template: { skills: ["NOT_A_SKILL_HERE"] } }, base);
+  test("a credential that doesn't exist is 400 config_invalid", async () => {
+    const r = await put(await edit("agent.yaml", await yamlOf({ credential: "ghost" })));
     expect(r.statusCode).toBe(400);
-    expect(r.json().error.issues).toEqual([
-      expect.objectContaining({ severity: "error", path: "template.skills.0" }),
-    ]);
-    expect((await get()).json().overlay).toEqual({});
+    expect(r.json().error.code).toBe("config_invalid");
   });
 
-  test("a broken template: schema-only, saved, no effects", async () => {
-    await reset();
-    const base = (await get()).json().version;
-    writeFileSync(templateYaml(), "name: [broken\n");
-    try {
-      const view = (await get()).json();
-      expect(view.template).toMatchObject({ name: "test", valid: false, doc: null });
-      expect(view.merged).toBeNull();
-      const r = await put({ template: { model: "opus" } }, base);
-      expect(r.statusCode).toBe(200);
-      expect(r.json()).toMatchObject({ checked: "schema", changes: [], restartChecked: false });
-      // A schema error is still refused.
-      const bad = await put({ template: { nope: 1 } }, r.json().version);
-      expect(bad.statusCode).toBe(400);
-    } finally {
-      writeFileSync(templateYaml(), TEST_TEMPLATE_YAML);
-    }
+  test("a human can change the runtime, and the change line says so (Task 27)", async () => {
+    const r = await put(await edit("agent.yaml", await yamlOf({ runtime: "docker" })));
+    expect(r.statusCode).toBe(200);
+    expect(r.json().changes).toContain("runtime: local → docker");
+    // Put it back: the other tests share this agent.
+    const back = await put(await edit("agent.yaml", await yamlOf({ runtime: "local" })));
+    expect(back.statusCode).toBe(200);
+  });
+
+  test("the old overlay body and an unknown file are 400", async () => {
+    expect((await call("PUT", await url(), { overlay: {}, baseVersion: "x" })).statusCode).toBe(
+      400,
+    );
+    expect((await put({ "secrets.env": { content: "", baseHash: null } })).statusCode).toBe(400);
   });
 
   test("a spawned agent can't be configured", async () => {
@@ -195,8 +177,65 @@ describe("PUT", () => {
       .update(schema.agents)
       .set({ kind: "ephemeral", reportsTo: lead?.id })
       .where(eq(schema.agents.id, sql`(select id from principals where handle = ${"kid"})`));
-    const r = await put({}, overlayVersion({}), "kid");
+    const r = await put(await edit("AGENTS.md", "# kid\n", "kid"), "kid");
     expect(r.statusCode).toBe(409);
     expect(r.json().error.code).toBe("ephemeral_agent");
+  });
+});
+
+test("a PATCH of the agent with runtime, credential or projects is 400: those are config files", async () => {
+  const before = await files();
+  for (const body of [{ runtime: "docker" }, { credential: "work" }, { projects: ["app"] }]) {
+    const r = await t.app.inject({
+      method: "PATCH",
+      url: `/api/agents/${await t.refOf("dev")}`,
+      headers: { cookie },
+      payload: body,
+    });
+    expect(r.statusCode, JSON.stringify(body)).toBe(400);
+  }
+  expect(await files()).toEqual(before);
+});
+
+test("there is no reset-persona route", async () => {
+  const r = await call("POST", `/api/agents/${await t.refOf("dev")}/reset-persona`, {});
+  expect(r.statusCode).toBe(404);
+});
+
+describe("GET /api/agents/:ref/avatar.svg", () => {
+  const SVG = "<svg xmlns='http://www.w3.org/2000/svg'/>";
+  const avatarUrl = async (handle = "dev") => `/api/agents/${await t.refOf(handle)}/avatar.svg`;
+
+  test("serves the agent's config/avatar.svg locked down, with its version as the ETag", async () => {
+    const file = path.join(agentConfigDir(t.factoryHome, await t.refOf("dev")), "avatar.svg");
+    writeFileSync(file, SVG);
+    try {
+      const r = await call("GET", await avatarUrl());
+      expect(r.statusCode).toBe(200);
+      expect(r.headers["content-type"]).toMatch(/^image\/svg\+xml/);
+      expect(r.headers["x-content-type-options"]).toBe("nosniff");
+      expect(r.headers["content-security-policy"]).toBe(
+        "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+      );
+      expect(r.headers["cache-control"]).toBe("private, max-age=31536000, immutable");
+      const version = (await call("GET", `/api/agents/${await t.refOf("dev")}`)).json().agent
+        .avatarVersion;
+      expect(r.headers.etag).toBe(`"${version}"`);
+      expect(r.body).toBe(SVG);
+    } finally {
+      rmSync(file, { force: true });
+    }
+  });
+
+  test("no avatar is 404 avatar_not_found; an unknown agent is 404", async () => {
+    const r = await call("GET", await avatarUrl());
+    expect(r.statusCode).toBe(404);
+    expect(r.json().error.code).toBe("avatar_not_found");
+    expect((await call("GET", `/api/agents/${UNKNOWN_REF}/avatar.svg`)).statusCode).toBe(404);
+  });
+
+  test("needs a session", async () => {
+    const r = await t.app.inject({ method: "GET", url: await avatarUrl() });
+    expect(r.statusCode).toBe(401);
   });
 });

@@ -170,24 +170,22 @@ function badgeFor(status: AgentStatus, avatar: 16 | 20 | 24) {
 
 export const AgentAvatar = memo(function AgentAvatar({
   agentRef,
-  template,
   avatarVersion,
   color,
   size,
   status,
 }: {
   agentRef: string;
-  template?: string;
+  /** The version of the agent's own `config/avatar.svg`, null when it has none (the generated bot shows). */
   avatarVersion?: string | null;
   /** The chosen identity colour 1..12, null for Auto (seeded from the agentRef). Required so no call site forgets it. */
   color: number | null;
   size: 16 | 20 | 24;
   status?: AgentStatus;
 }) {
-  const src =
-    template && avatarVersion
-      ? `/api/templates/${encodeURIComponent(template)}/avatar.svg?v=${encodeURIComponent(avatarVersion)}`
-      : null;
+  const src = avatarVersion
+    ? `/api/agents/${encodeURIComponent(agentRef)}/avatar.svg?v=${encodeURIComponent(avatarVersion)}`
+    : null;
   const badge = status && MARKED.has(status) ? badgeFor(status, size) : null;
   return (
     <span

@@ -449,3 +449,17 @@ describe("rule 7: no local runtime", () => {
 
   test("an empty input does not", () => expect(touchesLocalRuntime({})).toBe(false));
 });
+
+describe("a Codex profile's policy issues name its real file", () => {
+  const codexDoc = (forbidden: string[][]): ConfigDoc => ({
+    yaml: { name: "dev", display_name: "Dev", harness: "codex" },
+    settings: { web_search: "live", forbidden_commands: forbidden },
+    mcp: { mcpServers: {} },
+  });
+
+  test("removing a forbidden command is refused against codex.toml", () => {
+    const got = issues(codexDoc([]), { harness: "codex" }, codexDoc([["rm", "-rf"]]));
+    expect(got.length).toBeGreaterThan(0);
+    expect(got.every((i) => i.file === "codex.toml")).toBe(true);
+  });
+});

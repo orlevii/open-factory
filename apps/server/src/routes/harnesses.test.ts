@@ -23,8 +23,8 @@ test("an installed harness is listed with its label, capabilities, credential ki
   h = await makeTestApp();
   const { res } = await harnessesOf(h.app);
   expect(res.statusCode).toBe(200);
-  const [claude] = res.json().harnesses;
-  expect(res.json().harnesses).toHaveLength(1);
+  const [claude, codex] = res.json().harnesses;
+  expect(res.json().harnesses).toHaveLength(2);
   expect(claude).toMatchObject({
     id: "claude",
     label: "Claude Code",
@@ -33,6 +33,15 @@ test("an installed harness is listed with its label, capabilities, credential ki
     runtimes: ["docker", "local"],
   });
   expect(claude.harnessCapabilities.crons).toBe(true);
+  // The test app's FACTORY_CODEX_BIN names a missing file: Codex is listed, not installed.
+  expect(codex).toMatchObject({
+    id: "codex",
+    label: "Codex",
+    installed: false,
+    credentialKinds: ["api_key"],
+    runtimes: ["docker", "local"],
+  });
+  expect(codex.harnessCapabilities.slashCommands).toBe(false);
 });
 
 test("a harness whose binary doesn't run is reported not installed", async () => {

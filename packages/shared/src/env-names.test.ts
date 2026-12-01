@@ -11,6 +11,7 @@ describe("env names (spec §7.4)", () => {
   test("tier 1 refuses factory-owned names, process-critical names and bad syntax, for everyone", () => {
     for (const n of [
       "CLAUDE_CONFIG_DIR",
+      "CODEX_HOME",
       "CLAUDE_CODE_OAUTH_TOKEN",
       "ANTHROPIC_API_KEY",
       "GIT_AUTHOR_NAME",
@@ -48,7 +49,8 @@ describe("env names (spec §7.4)", () => {
   });
 
   test("tier 2 refuses Codex and OpenAI names for agents; tier 1 leaves them to humans", () => {
-    for (const n of ["CODEX_HOME", "OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_FOO", "OPENAI_ORG"]) {
+    // CODEX_HOME is the factory's own (it points Codex at the generated config): tier 1, above.
+    for (const n of ["OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_FOO", "OPENAI_ORG"]) {
       expect(isRefusedEnv(n), n).toBe(true);
       expect(isReservedEnvName(n), n).toBe(false);
     }

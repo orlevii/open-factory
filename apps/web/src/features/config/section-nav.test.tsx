@@ -27,6 +27,7 @@ beforeEach(() => {
       "AGENTS.md": file("You review.\n", "h-md"),
       "settings.json": file(null, null),
       "mcp.json": file(null, null),
+      "codex.toml": file(null, null),
     },
     issues: [],
     identity: {
@@ -149,7 +150,13 @@ test("the nav is on the Configuration tab only, never on a raw file tab", async 
 });
 
 test("sectionMarks: a yaml key back at its saved value is clean; manage org marks Permissions", () => {
-  const f = { "agent.yaml": "model: a\n", "AGENTS.md": "", "settings.json": "", "mcp.json": "" };
+  const f = {
+    "agent.yaml": "model: a\n",
+    "AGENTS.md": "",
+    "settings.json": "",
+    "mcp.json": "",
+    "codex.toml": "",
+  };
   const base = { saved: f, issues: [], identityChanged: [] };
   expect(sectionMarks({ ...base, files: f }).identity.dirty).toBe(false);
   const m = sectionMarks({ ...base, files: { ...f, "agent.yaml": "model: b\n" } });
@@ -175,7 +182,13 @@ test("the arrival tint stays on the ?section= section when another entry is clic
 });
 
 test("an issue with no owning key marks the section of its file", () => {
-  const f = { "agent.yaml": "", "AGENTS.md": "", "settings.json": "", "mcp.json": "" };
+  const f = {
+    "agent.yaml": "",
+    "AGENTS.md": "",
+    "settings.json": "",
+    "mcp.json": "",
+    "codex.toml": "",
+  };
   const err = (file: "agent.yaml" | "settings.json", path?: string) =>
     sectionMarks({
       files: f,

@@ -199,7 +199,13 @@ export class CodexProcess implements HarnessProcess {
     }
     // Codex's compaction takes no instructions: a focus argument has nowhere to go.
     this.mapper.markCompactPending();
-    await this.rpc.request("thread/compact/start", { threadId }, REQUEST_TIMEOUT_MS);
+    try {
+      await this.rpc.request("thread/compact/start", { threadId }, REQUEST_TIMEOUT_MS);
+    } catch (e) {
+      // Nothing started: the next compaction is Codex's own, not this one.
+      this.mapper.clearCompactPending();
+      throw e;
+    }
   }
 
   /** Close stdin, wait graceMs, SIGTERM, wait termWaitMs (as the Claude process does). Idempotent. */

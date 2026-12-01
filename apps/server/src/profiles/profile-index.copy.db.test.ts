@@ -387,3 +387,70 @@ test("local + bypass can't result: an agent is refused (rule 7), a human gets a 
     await h.db.select().from(schema.profiles).where(eq(schema.profiles.name, "saved-lb-h")),
   ).toEqual([]);
 });
+
+const CODEX_YAML = "harness: codex\nruntime: docker\n";
+const CODEX_TOML =
+  'web_search = "disabled"\nforbidden_commands = [["rm", "-rf"], ["git", "push"]]\n';
+
+async function codexAgent(handle: string) {
+  const a = await seedConfigAgent(h.db, home, { handle, yaml: CODEX_YAML });
+  const cfg = agentConfigDir(home, a.ref);
+  writeFileSync(path.join(cfg, "AGENTS.md"), "# codex persona\n");
+  writeFileSync(path.join(cfg, "codex.toml"), CODEX_TOML);
+  return { ...a, cfg };
+}
+
+test("Save as profile carries a Codex agent's codex.toml, and a copy of that profile does too", async () => {
+  const a = await codexAgent("codexsaver");
+  const { issues } = await idx.fromAgent(
+    { name: "codex-saved", description: "From codex.", agentRef: a.ref },
+    human,
+  );
+  expect(issues.filter((i) => i.severity === "error")).toEqual([]);
+  expect(read("codex-saved", "codex.toml").toString("utf8")).toBe(CODEX_TOML);
+  expect(existsSync(fileOf("codex-saved", "settings.json"))).toBe(false);
+  const detail = await idx.detail("codex-saved");
+  expect(detail.files.find((f) => f.file === "codex.toml")?.content).toBe(CODEX_TOML);
+  const view = await idx.orgView("codex-saved");
+  expect(view.files["codex.toml"]).toMatchObject({ content: CODEX_TOML });
+
+  await idx.copyFrom(b("codex-saved", "codex-copy"), human);
+  expect(read("codex-copy", "codex.toml").toString("utf8")).toBe(CODEX_TOML);
+  expect((await idx.scanOne("codex-copy"))?.valid).toBe(true);
+});
+
+test("a Codex profile with an invalid codex.toml is invalid and names codex.toml", async () => {
+  source("codex-bad", {
+    "profile.yaml": "display_name: X\ndescription: d\nharness: codex\nruntime: docker\n",
+    "codex.toml": 'web_search = "sometimes"\n',
+  });
+  const row = await idx.scanOne("codex-bad");
+  expect(row?.valid).toBe(false);
+  expect(row?.issues.some((i) => i.severity === "error" && i.file === "codex.toml")).toBe(true);
+});
+
+test("a Codex profile with settings.json and a Claude profile with codex.toml are refused", async () => {
+  source("codex-foreign", {
+    "profile.yaml": "display_name: X\ndescription: d\nharness: codex\nruntime: docker\n",
+    "settings.json": "{}\n",
+  });
+  const c = await idx.scanOne("codex-foreign");
+  expect(c?.valid).toBe(false);
+  expect(c?.issues).toContainEqual(
+    expect.objectContaining({
+      severity: "error",
+      file: "settings.json",
+      message: "Codex agents don't use settings.json. Their permissions are in codex.toml.",
+    }),
+  );
+  source("claude-foreign", { "codex.toml": 'web_search = "live"\n' });
+  const k = await idx.scanOne("claude-foreign");
+  expect(k?.valid).toBe(false);
+  expect(k?.issues).toContainEqual(
+    expect.objectContaining({
+      severity: "error",
+      file: "codex.toml",
+      message: "Claude Code agents don't use codex.toml. Their permissions are in settings.json.",
+    }),
+  );
+});

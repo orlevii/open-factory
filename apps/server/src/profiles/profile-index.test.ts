@@ -236,13 +236,14 @@ test("validate substitutes content without writing", async () => {
   expect(h.read("v1", "profile.yaml")).not.toContain("nope");
 });
 
-test("detail returns the four files; orgView reports a link instead of following it", async () => {
+test("detail returns the profile files; orgView reports a link instead of following it", async () => {
   await idx.create({ harness: "claude", name: "det", description: "Det." }, human);
   const d = await idx.detail("det");
   expect(d.files.map((f) => f.file)).toEqual([
     "profile.yaml",
     "AGENTS.md",
     "settings.json",
+    "codex.toml",
     "mcp.json",
   ]);
   expect(d.config?.description).toBe("Det.");

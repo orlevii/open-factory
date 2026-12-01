@@ -6,12 +6,40 @@ import {
   isRecord,
   strict,
 } from "./config-base.ts";
+import {
+  HARNESS_CONFIG_FILES,
+  HARNESSES,
+  type HarnessId,
+  isForeignYamlKey,
+} from "./harnesses/index.ts";
 import { hostSkillSchema, nameSchema } from "./names.ts";
 import { profileYamlShape } from "./profiles.ts";
 
-/** The files an agent's configuration lives in, under `FACTORY_HOME/agents/<ref>/` (spec §5). */
-export const AGENT_CONFIG_FILES = ["agent.yaml", "AGENTS.md", "settings.json", "mcp.json"] as const;
+/**
+ * The files an agent's configuration lives in, under `FACTORY_HOME/agents/<ref>/config/` (spec §5). Of the
+ * harness-owned files (`settings.json`, `codex.toml`) a config holds only its own harness's (spec §9.1).
+ */
+export const AGENT_CONFIG_FILES = [
+  "agent.yaml",
+  "AGENTS.md",
+  "settings.json",
+  "mcp.json",
+  "codex.toml",
+] as const;
 export type AgentConfigFile = (typeof AGENT_CONFIG_FILES)[number];
+
+/**
+ * The files an agent of this harness can hold: the neutral ones and its own harness-owned file (Codex `codex.toml`,
+ * Claude Code `settings.json`). Every file while the harness is unknown (a hand-broken agent.yaml).
+ */
+export const agentConfigFilesFor = (
+  harness: HarnessId | null | undefined,
+): readonly AgentConfigFile[] =>
+  harness
+    ? AGENT_CONFIG_FILES.filter(
+        (f) => !HARNESS_CONFIG_FILES.includes(f) || HARNESSES[harness].configFiles.includes(f),
+      )
+    : AGENT_CONFIG_FILES;
 
 const list = <T extends z.ZodType>(item: T) => z.array(item).max(CONFIG_LIMITS.listItems);
 
@@ -19,22 +47,25 @@ const list = <T extends z.ZodType>(item: T) => z.array(item).max(CONFIG_LIMITS.l
  * agent.yaml as written (snake_case, strict), transformed into AgentYaml. Not here on purpose: `manage_org`, `description`
  * and `can_spawn` (identity and authority live in the database, ADR 0025).
  */
-export const agentYamlSchema = strict({
-  harness: profileYamlShape.harness,
-  runtime: z.enum(["docker", "local"]),
-  model: profileYamlShape.model,
-  effort: profileYamlShape.effort,
-  image: profileYamlShape.image,
-  warm_window_minutes: profileYamlShape.warm_window_minutes,
-  permission_mode: z.enum(["auto", "bypass"]).default("auto"),
-  credential: nameSchema.optional(),
-  projects: list(nameSchema).default([]),
-  may_spawn: list(nameSchema).default([]),
-  skills: list(hostSkillSchema).default([]),
-  kits: profileYamlShape.kits.default([]),
-  env: envMapSchema.default({}),
-  secrets: profileYamlShape.secrets.default({}),
-})
+export const agentYamlSchema = strict(
+  {
+    harness: profileYamlShape.harness,
+    runtime: z.enum(["docker", "local"]),
+    model: profileYamlShape.model,
+    effort: profileYamlShape.effort,
+    image: profileYamlShape.image,
+    warm_window_minutes: profileYamlShape.warm_window_minutes,
+    permission_mode: z.enum(["auto", "bypass"]).default("auto"),
+    credential: nameSchema.optional(),
+    projects: list(nameSchema).default([]),
+    may_spawn: list(nameSchema).default([]),
+    skills: list(hostSkillSchema).default([]),
+    kits: profileYamlShape.kits.default([]),
+    env: envMapSchema.default({}),
+    secrets: profileYamlShape.secrets.default({}),
+  },
+  isForeignYamlKey,
+)
   .superRefine(addInLayerEnvIssues)
   .transform((y) => ({
     harness: y.harness,

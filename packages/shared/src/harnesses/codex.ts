@@ -26,6 +26,8 @@ export const CODEX: HarnessMeta = {
   efforts: [],
   configFiles: ["codex.toml"],
   yamlKeys: [],
+  // A removed entry, or web search turned on, is the policy's (`loosens`).
+  agentEditable: ["web_search", "forbidden_commands"],
 };
 
 /** `codex.toml` (spec §9.1): the only Codex settings a config holds. Sandbox, approvals, MCP, hooks, model and features are the factory's. */
@@ -42,7 +44,7 @@ const isRec = (v: unknown): v is Record<string, unknown> =>
 
 /**
  * Codex's permission policy: a removed forbidden command, or web search going from disabled to live, loosens. The
- * parsed `codex.toml` is the config's harness-owned file (the `settings` part of the doc, so issues name `settings.json` until profiles carry a codex.toml file).
+ * parsed `codex.toml` is the config's harness-owned file: the `settings` part of the doc.
  */
 export const codexPermissions: PermissionPolicy<CodexPerms> = {
   read: (files) => {
@@ -61,14 +63,14 @@ export const codexPermissions: PermissionPolicy<CodexPerms> = {
       if (!kept.has(JSON.stringify(argv)))
         out.push({
           severity: "error",
-          file: "settings.json",
+          file: "codex.toml",
           path: `forbidden_commands.${n}`,
           message: "Forbidden commands can only be removed by a human.",
         });
     if (before.webSearch === "disabled" && after.webSearch === "live")
       out.push({
         severity: "error",
-        file: "settings.json",
+        file: "codex.toml",
         path: "web_search",
         message: "Web search can only be turned on by a human.",
       });

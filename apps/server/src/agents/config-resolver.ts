@@ -6,6 +6,7 @@ import {
   type ConfigDoc,
   canonicalJson,
   type Entry,
+  type HarnessId,
   isReservedEnvName,
   type Layer,
   type Library,
@@ -343,6 +344,16 @@ export class ConfigResolver {
     const own = await this.ownLayer(agent.ref, parsed.yaml, parsed.doc, projects);
     const all = spawned ? [...layers.map((l) => ({ ...l, projects: [] })), own] : [...layers, own];
     return { kits, capabilities: resolveCapabilities(all) };
+  }
+
+  /** The agent's harness: the running process's, else agent.yaml's; undefined while the file doesn't parse. */
+  async harnessOf(
+    agent: AgentRecord,
+    started: Effective | undefined,
+  ): Promise<HarnessId | undefined> {
+    if (started) return started.config.harness;
+    const parsed = await this.d.configs.parsed(agent.ref).catch(() => undefined);
+    return parsed && "yaml" in parsed ? parsed.yaml.harness : undefined;
   }
 
   /**

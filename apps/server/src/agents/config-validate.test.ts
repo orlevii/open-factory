@@ -473,6 +473,41 @@ describe("validateConfigWrite", () => {
     ]);
   });
 
+  test("Codex (spec §9.1): permission_mode is an unknown field, for a human too", () => {
+    const codex = (yaml: Record<string, unknown> = {}) =>
+      doc({ harness: "codex", credential: "openai-key", ...yaml });
+    expect(check(codex({ permission_mode: "auto" }), { before: codex() })).toEqual([
+      expect.objectContaining({
+        file: "agent.yaml",
+        path: "permission_mode",
+        message: "Unknown field.",
+      }),
+    ]);
+    expect(messages(codex(), { before: codex() })).toEqual([]);
+  });
+
+  test("Codex: an agent removing a forbidden command gets the loosens issue on codex.toml; adding one passes", () => {
+    const codex = (forbidden: string[][]) =>
+      doc(
+        { harness: "codex", credential: "openai-key" },
+        { settings: { forbidden_commands: forbidden } },
+      );
+    const two = codex([
+      ["git", "push"],
+      ["rm", "-rf"],
+    ]);
+    expect(check(codex([["git", "push"]]), { actor: agent, before: two })).toEqual([
+      expect.objectContaining({
+        file: "codex.toml",
+        message: "Forbidden commands can only be removed by a human.",
+      }),
+    ]);
+    expect(
+      messages(codex([["git", "push"], ["rm", "-rf"], ["curl"]]), { actor: agent, before: two }),
+    ).toEqual([]);
+    expect(messages(codex([["git", "push"]]), { before: two })).toEqual([]);
+  });
+
   test("an agent removing a deny rule is refused", () => {
     const before = doc({}, { settings: { permissions: { deny: ["Bash(rm:*)"] } } });
     expect(messages(doc({}), { actor: agent, before })).toEqual([

@@ -79,6 +79,24 @@ describe("fake codex app-server", () => {
     expect((await c.request("initialize", {})).error?.message).toBe("Already initialized");
   });
 
+  it("writes a notify step as given, with the issued thread id", async () => {
+    const { c } = open({
+      onTurn: [
+        {
+          notify: {
+            method: "mcpServer/startupStatus/updated",
+            params: { threadId: "$THREAD", name: "factory", status: "failed" },
+          },
+        },
+      ],
+    });
+    await c.init();
+    const { result } = await c.request("thread/start", {});
+    await c.request("turn/start", { threadId: result.thread.id, input: [] });
+    const m = await c.until((x) => x.method === "mcpServer/startupStatus/updated");
+    expect(m.params).toEqual({ threadId: result.thread.id, name: "factory", status: "failed" });
+  });
+
   it("replays the scenario slice with the issued thread and turn ids on turn/start", async () => {
     const { c } = open("reply");
     await c.init();

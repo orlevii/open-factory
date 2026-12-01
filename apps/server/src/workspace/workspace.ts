@@ -281,7 +281,7 @@ export class Workspace {
           descriptionWrittenBy: i.descriptionWrittenBy,
           memberUpdateSeconds: i.memberUpdateSeconds,
         },
-        { label: adapter.label, caps: adapter.harnessCapabilities },
+        { label: adapter.label, caps: adapter.harnessCapabilities, ...adapter.instructions },
       ),
     );
     // Spec §11.4, §10.3: mounts come only from factory-owned inputs (the agent's config/, its carried kits' skill

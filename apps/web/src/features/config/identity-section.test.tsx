@@ -32,6 +32,7 @@ const cfg = (): AgentConfigResponse => ({
     "AGENTS.md": file("You review.\n", "h-md"),
     "settings.json": file(null, null),
     "mcp.json": file(null, null),
+    "codex.toml": file(null, null),
   },
   issues: [],
   identity: {

@@ -194,6 +194,8 @@ async function runSteps(steps, run, ctx) {
         rewrite(step.serverRequest.params, ctx),
         run,
       );
+    else if (step.notify)
+      out({ method: step.notify.method, params: rewrite(step.notify.params, ctx) });
     else if (step.hang) await abortable(run, new Promise(() => {}));
   }
 }

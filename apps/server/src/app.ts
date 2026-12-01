@@ -35,7 +35,7 @@ import { runSetupToken } from "./credentials/sign-in/setup-token.ts";
 import { Vault } from "./crypto/vault.ts";
 import { registerErrorHandlers } from "./errors.ts";
 import { buildHarnessRegistry } from "./harnesses/index.ts";
-import type { HarnessOverrides, ImageLabels } from "./harnesses/types.ts";
+import type { HarnessOverrides, HarnessRegistry, ImageLabels } from "./harnesses/types.ts";
 import { KitIndex } from "./kits/kit-index.ts";
 import { LibraryIndex } from "./library/library-index.ts";
 import { LibrarySweep, skillDirsInUse } from "./library/library-sweep.ts";
@@ -296,10 +296,12 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     bins: config.harnessBins,
     image: { docker: deps.imageProbe ?? docker, ref: config.defaultImage },
     log: app.log,
+    stateDir: path.join(config.factoryHome, "state"),
     dockerTransport: dockerTransport({
       docker,
       containers,
       commOf: (id) => harnesses.get(id).binary.name,
+      homeScrubOf: (id) => harnesses.get(id).dockerHomeScrub ?? [],
     }),
     ...(deps.harnesses ? { overrides: deps.harnesses } : {}),
   });
@@ -722,6 +724,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
       neighborhood,
       runtimes,
       resolver,
+      harnesses,
       spawner,
       terminator,
       profiles,
@@ -800,6 +803,7 @@ async function listenForAgents(
     neighborhood: Neighborhood;
     runtimes: AgentRuntimes;
     resolver: ConfigResolver;
+    harnesses: HarnessRegistry;
     spawner: SpawnPort;
     terminator: TerminatePort;
     profiles: Pick<ProfileIndex, "spawnable">;
@@ -838,6 +842,7 @@ async function listenForAgents(
           runtimes: d.runtimes,
           store: d.store,
           resolver: d.resolver,
+          harnesses: d.harnesses,
           spawned: caller.kind === "ephemeral",
         }),
         ...taskTools({

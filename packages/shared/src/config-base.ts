@@ -30,13 +30,17 @@ export const isRecord = (v: unknown): v is Record<string, unknown> =>
  * can point at it. Zod's own `unrecognized_keys` issue puts the raw keys in its message, and a key can be a pasted
  * secret. Own keys only: `constructor` or `toString` is unknown too.
  */
-export const strict = <T extends z.ZodRawShape>(shape: T) =>
+export const strict = <T extends z.ZodRawShape>(
+  shape: T,
+  /** Whether a key of the shape is unknown for this value after all (a key only another harness takes). */
+  foreign?: (key: string, value: Record<string, unknown>) => boolean,
+) =>
   z
     .unknown()
     .superRefine((v, ctx) => {
       if (!isRecord(v)) return;
       for (const k of Object.keys(v))
-        if (!Object.hasOwn(shape, k))
+        if (!Object.hasOwn(shape, k) || foreign?.(k, v))
           ctx.addIssue({ code: "custom", path: [k], message: CONFIG_MSG.unknownField });
     })
     .pipe(z.object(shape));

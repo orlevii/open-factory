@@ -16,6 +16,9 @@ export const HARNESS_PID_FILE = "/tmp/open-factory-harness.pid";
 /** A fixed script (spec §11.3): the harness path and its arguments are argv entries (`$0`, `$@`), never interpolated. */
 export const HARNESS_WRAPPER = `echo $$ > ${HARNESS_PID_FILE} && exec "$0" "$@"`;
 const AGENT_USER = "agent";
+/** Empties each `$HOME/<path>` (argv entries, never interpolated) as the agent, before the harness starts. */
+export const HOME_SCRUB = 'for p in "$@"; do rm -rf -- "$HOME/$p"; done';
+const SCRUB_FAILED = "Could not clear the harness's user folders in the container.";
 /** terminate never hangs a stop on a daemon that doesn't answer: past this it reports failure. */
 export const TERMINATE_BOUND_MS = 5_000;
 
@@ -43,6 +46,11 @@ export function dockerTransport(d: {
   containers: ContainerManager;
   /** The `/proc/<pid>/comm` of the process terminate may signal: the adapter's `binary.name`. */
   commOf: (harnessId: HarnessId) => string;
+  /**
+   * Folders under the container user's home the harness reads on its own (Codex's user-scope skills, spec §13.2),
+   * emptied before every start so nothing the agent planted there persists into the next process. None: no exec.
+   */
+  homeScrubOf?: (harnessId: HarnessId) => readonly string[];
 }): TransportFactory {
   return (spec, args): Transport => {
     const stdout = new AsyncQueue<string>();
@@ -62,14 +70,25 @@ export function dockerTransport(d: {
     };
 
     const container = spec.docker;
+    const scrub = d.homeScrubOf?.(spec.harness.id) ?? [];
+    const scrubbed = async (id: string) => {
+      if (scrub.length === 0) return;
+      const r = await d.docker.execRun(id, {
+        cmd: ["sh", "-c", HOME_SCRUB, "sh", ...scrub],
+        user: AGENT_USER,
+      });
+      if (r.code !== 0) throw new Error(SCRUB_FAILED);
+    };
     const started: Promise<ExecStream | undefined> = container
-      ? d.docker
-          .execStream(container.containerId, {
-            cmd: ["sh", "-c", HARNESS_WRAPPER, container.bin, ...args],
-            user: AGENT_USER,
-            workdir: spec.cwd,
-            env: Object.entries(spec.env).map(([k, v]) => `${k}=${v}`),
-          })
+      ? scrubbed(container.containerId)
+          .then(() =>
+            d.docker.execStream(container.containerId, {
+              cmd: ["sh", "-c", HARNESS_WRAPPER, container.bin, ...args],
+              user: AGENT_USER,
+              workdir: spec.cwd,
+              env: Object.entries(spec.env).map(([k, v]) => `${k}=${v}`),
+            }),
+          )
           .then(
             (s) => {
               s.stdin.on("error", () => {});

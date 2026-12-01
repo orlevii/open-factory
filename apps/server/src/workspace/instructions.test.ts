@@ -25,7 +25,11 @@ const caps: HarnessCapabilities = {
   midTurnInput: "tool-boundary",
   selfStartedTurns: true,
 };
-const harness = { label: "Claude Code", caps };
+const harness = {
+  label: "Claude Code",
+  caps,
+  workdirNote: "A CLAUDE.md you create there is not loaded.",
+};
 const build = (i: InstructionsInput, h = harness) => buildInstructions(i, h);
 
 const input: InstructionsInput = {

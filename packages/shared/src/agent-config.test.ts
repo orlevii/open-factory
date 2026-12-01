@@ -156,6 +156,38 @@ describe("settingsEnvRefused", () => {
   });
 });
 
-it("lists the four agent config files", () => {
-  expect(AGENT_CONFIG_FILES).toEqual(["agent.yaml", "AGENTS.md", "settings.json", "mcp.json"]);
+it("lists the agent config files, codex.toml last", () => {
+  expect(AGENT_CONFIG_FILES).toEqual([
+    "agent.yaml",
+    "AGENTS.md",
+    "settings.json",
+    "mcp.json",
+    "codex.toml",
+  ]);
+});
+
+// A hand-edited effort skips the validator's per-model check (Task 9): the schema's shape is what keeps it a plain,
+// lowercase word, so it can only ever be one argv entry (`--effort <x>`) or one JSON string (`turn/start.effort`).
+it("an unknown effort passes the shape; anything that could read as a flag or carry spaces doesn't", () => {
+  const y = (effort: string) =>
+    agentYamlSchema.safeParse({ harness: "codex", runtime: "docker", effort }).success;
+  expect(y("ultra")).toBe(true);
+  for (const bad of ["--model=x", "-x", "a b", "High", "x\n", "", "a".repeat(33)])
+    expect(y(bad), JSON.stringify(bad)).toBe(false);
+});
+
+it("permission_mode is Claude Code's key: on a Codex agent.yaml it is an unknown field", () => {
+  const r = agentYamlSchema.safeParse({
+    harness: "codex",
+    runtime: "docker",
+    permission_mode: "auto",
+  });
+  expect(r.success).toBe(false);
+  expect(r.error?.issues.map((i) => [i.path.join("."), i.message])).toEqual([
+    ["permission_mode", "Unknown field."],
+  ]);
+  expect(
+    agentYamlSchema.safeParse({ harness: "claude", runtime: "docker", permission_mode: "auto" })
+      .success,
+  ).toBe(true);
 });

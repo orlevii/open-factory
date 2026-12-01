@@ -7,6 +7,7 @@ import {
 } from "@open-factory/harness";
 import type { HarnessId } from "@open-factory/shared";
 import { createClaudeAdapter } from "./claude/index.ts";
+import { createCodexAdapter } from "./codex/adapter.ts";
 import { createHarnessRegistry } from "./registry.ts";
 import type { HarnessOverrides, HarnessRegistry, ImageLabels } from "./types.ts";
 
@@ -17,6 +18,8 @@ import type { HarnessOverrides, HarnessRegistry, ImageLabels } from "./types.ts"
 export function buildHarnessRegistry(o: {
   bins: Record<HarnessId, { host: string; docker: string }>;
   log?: DriverLog;
+  /** `<FACTORY_HOME>/state`: where a file-delivered credential lives (Codex's key, spec §8.1). */
+  stateDir: string;
   /** The Docker transport (the exec transport over the one ContainerManager). */
   dockerTransport: TransportFactory;
   serverEnv?: NodeJS.ProcessEnv;
@@ -35,7 +38,13 @@ export function buildHarnessRegistry(o: {
       o.overrides?.claude?.driver ?? createClaudeDriver({ transports: { local: localTransport } }),
     ...(o.serverEnv ? { serverEnv: o.serverEnv } : {}),
   });
-  return createHarnessRegistry([claude], o.overrides, {
+  const codex = createCodexAdapter({
+    bins: o.bins.codex,
+    stateDir: o.stateDir,
+    dockerTransport: o.dockerTransport,
+    ...(o.log ? { log: o.log } : {}),
+  });
+  return createHarnessRegistry([claude, codex], o.overrides, {
     docker: o.image.docker,
     image: o.image.ref,
   });

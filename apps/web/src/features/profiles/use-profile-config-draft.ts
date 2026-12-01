@@ -48,6 +48,7 @@ export function docFiles(doc: ConfigDoc): Files {
     "AGENTS.md": "",
     "settings.json": jsonText(doc.settings),
     "mcp.json": jsonText(doc.mcp),
+    "codex.toml": "",
   };
 }
 

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { capabilityViewSchema } from "./capabilities.ts";
 import { addInLayerEnvIssues, envMapSchema, secretsMapSchema, strict } from "./config-base.ts";
-import { harnessIdSchema } from "./harnesses/index.ts";
+import { harnessIdSchema, isForeignYamlKey } from "./harnesses/index.ts";
 import { kitsListSchema } from "./kits.ts";
 import { MSG } from "./messages.ts";
 import { modelSchema } from "./models.ts";
@@ -13,7 +13,14 @@ export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 export const effortSchema = z
   .string()
   .regex(/^[a-z][a-z0-9_-]{0,31}$/, "Use a lowercase effort name.");
-export const PROFILE_FILES = ["profile.yaml", "AGENTS.md", "settings.json", "mcp.json"] as const;
+/** The files a profile folder holds; the harness-owned ones (`HARNESS_CONFIG_FILES`) are checked against this list in tests. */
+export const PROFILE_FILES = [
+  "profile.yaml",
+  "AGENTS.md",
+  "settings.json",
+  "codex.toml",
+  "mcp.json",
+] as const;
 export type ProfileFile = (typeof PROFILE_FILES)[number];
 export const profileFileSchema = z.enum(PROFILE_FILES);
 
@@ -89,15 +96,18 @@ export const profileYamlShape = {
  * a key: it is the default display name.
  */
 export const profileYamlSchema = (name: string) =>
-  strict({
-    ...profileYamlShape,
-    display_name: profileYamlShape.display_name.optional(),
-    permission_mode: profileYamlShape.permission_mode.default("auto"),
-    skills: profileYamlShape.skills.default([]),
-    kits: kitsListSchema.default([]),
-    secrets: profileYamlShape.secrets.default({}),
-    env: envMapSchema.default({}),
-  })
+  strict(
+    {
+      ...profileYamlShape,
+      display_name: profileYamlShape.display_name.optional(),
+      permission_mode: profileYamlShape.permission_mode.default("auto"),
+      skills: profileYamlShape.skills.default([]),
+      kits: kitsListSchema.default([]),
+      secrets: profileYamlShape.secrets.default({}),
+      env: envMapSchema.default({}),
+    },
+    isForeignYamlKey,
+  )
     .superRefine(addInLayerEnvIssues)
     .transform(
       (y): ProfileConfig => ({
@@ -122,7 +132,7 @@ export const parseProfileYaml = (name: string, y: unknown) => profileYamlSchema(
 
 export const profileIssueSchema = z.object({
   severity: z.enum(["error", "warning"]),
-  file: z.enum([...PROFILE_FILES, "agent.yaml", "kit.yaml", "skills", "files"]),
+  file: z.enum([...PROFILE_FILES, "agent.yaml", "codex.toml", "kit.yaml", "skills", "files"]),
   message: z.string(),
   line: z.number().int().positive().optional(),
   column: z.number().int().positive().optional(),

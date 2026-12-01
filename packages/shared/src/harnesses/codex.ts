@@ -16,6 +16,8 @@ export const CODEX: HarnessMeta = {
     slashCommands: false,
     interrupt: true,
     rateLimitSignals: true,
+    // No stable wire signal: a forbidden-rule block emits no item or notification (spike F11, spec 21.6);
+    // only the model sees the rejection. Never parse model-visible text; instructions tell the agent to ask its manager.
     permissionDenials: false,
     midTurnInput: "steer",
     selfStartedTurns: false,

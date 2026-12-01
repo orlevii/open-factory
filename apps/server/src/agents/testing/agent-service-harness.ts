@@ -43,10 +43,11 @@ export async function makeAgentServiceHarness() {
   const configs = new AgentConfigStore({ factoryHome: home, lock });
   const kits = testKitIndex({ db: t.db, factoryHome: home, library, configs, policy });
   const profiles = new ProfileIndex({ db: t.db, config, library, policy, configs, kits });
+  const claude = testHarnesses(new FakeDriver());
   const workspace = new Workspace({
     factoryHome: home,
     library,
-    harnesses: testHarnesses(new FakeDriver()),
+    harnesses: claude,
     cliBundle: home,
     lock,
   });
@@ -92,7 +93,7 @@ export async function makeAgentServiceHarness() {
     publishPrincipal,
     localRuntimeAllowed: () => defaults.allowLocal,
     harnesses: {
-      get: () => ({ label: "Claude Code" }) as never,
+      get: (id) => claude.get(id),
       installed: () => defaults.claudeInstalled,
     },
   });

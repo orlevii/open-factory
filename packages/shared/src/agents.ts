@@ -6,6 +6,7 @@ import { capabilityViewSchema } from "./capabilities.ts";
 import { CONFIG_LIMITS } from "./config-base.ts";
 import { sessionEventSchema } from "./events.ts";
 import { handleSchema } from "./handle.ts";
+import { harnessCapabilitiesSchema } from "./harnesses/api.ts";
 import { harnessIdSchema } from "./harnesses/index.ts";
 import { MSG } from "./messages.ts";
 import { nameSchema } from "./names.ts";
@@ -81,6 +82,9 @@ export const agentSummarySchema = z.object({
   status: agentStatusSchema,
   turnOpen: z.boolean(),
   runtime: z.enum(["local", "docker"]),
+  /** The agent's harness (agent.yaml, fixed at creation) and what it supports: the UI offers only those controls. */
+  harness: harnessIdSchema,
+  harnessCapabilities: harnessCapabilitiesSchema,
   lastError: z.string().optional(),
   kind: z.enum(["persistent", "ephemeral"]),
   reportsTo: reportsToSchema,

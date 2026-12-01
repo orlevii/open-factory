@@ -396,6 +396,8 @@ export class AgentService {
           r.kind === "ephemeral" ? await yamlOf(managers.get(r.reportsTo)?.ref ?? "") : yaml;
         // A file that doesn't parse: the runtime read leniently, else the creation default (display only).
         const runtime = yaml?.runtime ?? (await this.storedRuntimeOf(ref)) ?? "docker";
+        // Likewise the harness (the only one there is, until a second ships).
+        const harness = yaml?.harness ?? "claude";
         return {
           ref,
           handle: principalOf(r, managers).handle,
@@ -403,6 +405,8 @@ export class AgentService {
           description: r.description,
           kind: r.kind as "persistent" | "ephemeral",
           runtime,
+          harness,
+          harnessCapabilities: this.d.harnesses.get(harness).harnessCapabilities,
           reportsTo: reportsToOf(r, managers),
           model: yaml?.model ?? null,
           effort: yaml?.effort ?? null,

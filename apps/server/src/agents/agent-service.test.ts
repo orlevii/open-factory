@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { schema } from "@open-factory/db";
-import { type Actor, identityChangesSchema, refOf } from "@open-factory/shared";
+import { type Actor, HARNESSES, identityChangesSchema, refOf } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { parse } from "yaml";
@@ -119,6 +119,15 @@ test("the body's display name and description win over the defaults", async () =
     human,
   );
   expect(a).toMatchObject({ displayName: "Named", description: "Ships it." });
+});
+
+test("an agent's summary names its harness and what the harness supports", async () => {
+  h.writeProfile("designer", "harness: claude\ndescription: Reviews UI.\n");
+  await h.profiles.scan();
+  await h.svc.create(body("cap-1", { profile: "designer" }), human);
+  const s = await h.svc.summary(await refFor("cap-1"));
+  expect(s.harness).toBe("claude");
+  expect(s.harnessCapabilities).toEqual(HARNESSES.claude.capabilities);
 });
 
 test("create from profile designer: the description is the profile's; editing its AGENTS.md afterwards changes nothing", async () => {

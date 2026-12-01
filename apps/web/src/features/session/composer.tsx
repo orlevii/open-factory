@@ -171,6 +171,8 @@ function sameProps(a: SessionComposerProps, b: SessionComposerProps): boolean {
     x.displayName === y.displayName &&
     x.turnOpen === y.turnOpen &&
     x.compacting === y.compacting &&
+    x.harnessCapabilities.slashCommands === y.harnessCapabilities.slashCommands &&
+    x.harnessCapabilities.interrupt === y.harnessCapabilities.interrupt &&
     x.status === y.status &&
     x.errorKind === y.errorKind
   );
@@ -268,7 +270,8 @@ export const Composer = memo(function SessionComposer({
   // The raw session has no `@` or files: what it sends is what Claude reads.
   const slash = useCommandSource(agentRef);
   // The session view prefetches the list; an opening menu fetches it if that hasn't (`watch`).
-  const completions = useMemo(() => ({ slash }), [slash]);
+  const { slashCommands, interrupt } = agent.harnessCapabilities;
+  const completions = useMemo(() => (slashCommands ? { slash } : {}), [slash, slashCommands]);
 
   // Messages still queue; only a new session delivers them (UI design §3.6).
   const waitsForNewSession =
@@ -299,16 +302,16 @@ export const Composer = memo(function SessionComposer({
       className="shrink-0 border-t border-border px-4 py-3 md:px-6"
       draftKey={sessionDraftKey(agentRef)}
       label={`Message to ${agent.displayName}`}
-      placeholder="Raw input to Claude · / for commands"
+      placeholder={slashCommands ? "Raw input to Claude · / for commands" : "Raw input to Claude"}
       onSubmit={onSubmit}
       validate={checkBody}
       waiting={waiting}
       landed={landed}
       turnOpen={agent.turnOpen}
-      stopVisible={agent.turnOpen}
+      stopVisible={agent.turnOpen && interrupt}
       compacting={agent.compacting === true}
       stopEpoch={stopEpoch}
-      onStop={stopEpoch === undefined ? undefined : onStop}
+      onStop={stopEpoch === undefined || !interrupt ? undefined : onStop}
       hintMode="none"
       completions={completions}
       note={note}

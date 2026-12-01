@@ -18,7 +18,7 @@ import { getSheetState, resetSheets } from "@/features/sheets/sheet-store";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { json, mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
-import { agentSummary } from "@/test/session-fixtures";
+import { agentSummary, allCapabilities } from "@/test/session-fixtures";
 
 const notify = vi.hoisted(() => vi.fn());
 vi.mock("@/components/ui/toaster", () => ({ notify }));
@@ -185,6 +185,21 @@ test("Stop crons… is left out when the agent has no live crons", async () => {
   setup({ agent: agentSummary({ kind: "ephemeral", crons: [] }), context: "session" });
   const menu = await openMenu(userEvent.setup());
   expect(itemNames(menu)).not.toContain("Stop crons…");
+});
+
+test("an agent whose harness can't compact shows no compact control", async () => {
+  setup({
+    agent: agentSummary({
+      crons: [cron],
+      harnessCapabilities: { ...allCapabilities, compaction: false, crons: false },
+    }),
+    context: "session",
+  });
+  const menu = await openMenu(userEvent.setup());
+  const names = itemNames(menu);
+  expect(names).toContain("Agent details");
+  expect(names).not.toContain("Compact…");
+  expect(names).not.toContain("Stop crons…");
 });
 
 test("a terminated agent offers no Compact or Terminate", async () => {

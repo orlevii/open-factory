@@ -10,7 +10,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { TriangleAlert } from "lucide-react";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { z } from "zod";
 import { Button } from "@/components/ui/button";
 import type { ComboOption } from "@/components/ui/combobox";
@@ -75,11 +75,18 @@ export const refusalOf = (p: ProfileSummary, spawner: Spawner | undefined): Spaw
 
 /**
  * The refusal in words (spec §17.6): a warning icon (accessible name "Warning") with the human text, never colour
- * alone, and a link to the profile when a credential is what it lacks. A link is a plain click: it never picks.
+ * alone. With `link`, a link to the profile when a credential is what it lacks: only on the saved list row, because a
+ * link inside a cmdk `role=option` is invalid ARIA. The option and the footer carry the words alone.
  */
-// The link inside a cmdk option is pointer-only by design: the saved list row repeats the refusal and carries the
-// keyboard-reachable "Set a credential" link.
-export function RefusalNote({ refusal, id }: { refusal: SpawnRefusal; id?: string }) {
+export function RefusalNote({
+  refusal,
+  id,
+  link = false,
+}: {
+  refusal: SpawnRefusal;
+  id?: string;
+  link?: boolean;
+}) {
   return (
     <span
       id={id}
@@ -92,13 +99,12 @@ export function RefusalNote({ refusal, id }: { refusal: SpawnRefusal; id?: strin
       />
       <span className="min-w-0 [overflow-wrap:anywhere]">
         {humanText(refusal)}
-        {refusal.kind === "no_credential" ? (
+        {link && refusal.kind === "no_credential" ? (
           <>
             {" "}
             <Link
               to="/profiles/$name"
               params={{ name: refusal.profile }}
-              onClick={(e) => e.stopPropagation()}
               className="text-foreground underline underline-offset-4 decoration-muted-foreground hover:decoration-ring"
             >
               Set a credential
@@ -109,6 +115,9 @@ export function RefusalNote({ refusal, id }: { refusal: SpawnRefusal; id?: strin
     </span>
   );
 }
+
+/** A description's trailing full stop dropped before a " · <Harness>" separator ("Helper on the host. · Codex"). */
+export const beforeSeparator = (text: string): string => text.replace(/\.+\s*$/, "");
 
 /** An option: the name (mono), the harness line `<description> · <Harness>`, the full-access badge, then any refusal. */
 function ProfileOptionText({
@@ -128,7 +137,9 @@ function ProfileOptionText({
       </span>
       {p.description || harness ? (
         <span className="text-xs whitespace-normal text-muted-foreground">
-          {p.description ? <UntrustedProse text={p.description} /> : null}
+          {p.description ? (
+            <UntrustedProse text={harness ? beforeSeparator(p.description) : p.description} />
+          ) : null}
           {p.description && harness ? " · " : null}
           {harness}
         </span>
@@ -169,6 +180,7 @@ export function SpawningSection() {
         <ProfileRowText
           name={name}
           description={p?.description}
+          credential={p?.credential}
           refusal={p && refusalOf(p, spawner)}
         />
       );
@@ -214,10 +226,13 @@ function spawnerOf(yaml: unknown, inherited: unknown, allowLocal: boolean): Spaw
 function ProfileRowText({
   name,
   description,
+  credential,
   refusal,
 }: {
   name: string;
   description?: string | undefined;
+  /** The credential the profile names: spawned agents use it (the saved row says so, like the picker's note). */
+  credential?: string | undefined;
   refusal?: SpawnRefusal | null | undefined;
 }) {
   return (
@@ -228,12 +243,17 @@ function ProfileRowText({
           <UntrustedProse text={description} />
         </span>
       ) : null}
-      {refusal ? <RefusalNote refusal={refusal} /> : null}
+      {credential ? (
+        <span className="text-[0.8125rem] text-muted-foreground">
+          They use credential {credential}.
+        </span>
+      ) : null}
+      {refusal ? <RefusalNote refusal={refusal} link /> : null}
     </span>
   );
 }
 
-/** The "Allow profiles…" Multi-pick over `valid`, with the consent line for each allowed profile that has secrets. */
+/** The "Allow profiles…" Multi-pick over `valid`, with the consent note of the highlighted profile. */
 export function SpawnPicker({
   slot,
   valid,
@@ -277,25 +297,19 @@ export function SpawnPicker({
     },
     [valid, spawner, fullAccess],
   );
-  // One muted paragraph per allowed profile that grants something: what spawning it adds (`consentNote`, derived here
-  // from the summary: its secrets, the kits' included, its credential and permissions). A refusal for the same profile
-  // reads first.
-  const notes = picked.flatMap((name) => {
-    const p = valid.get(name);
-    if (!p) return [];
-    const refusal = refusalOf(p, spawner);
-    const text = consentNote(p, spawner?.harness);
-    return refusal || text ? [{ name, refusal, text }] : [];
-  });
+  // The footer says what spawning ONE profile adds (`consentNote`, derived here from the summary: its secrets, the
+  // kits' included, its credential and permissions): the highlighted option's (hover or arrow keys), else the last
+  // one picked (the highlight is cleared by a pick and when the popover closes). A refusal for it reads first.
+  const [highlighted, setHighlighted] = useState("");
+  const shownName = highlighted || picked[picked.length - 1] || "";
+  const shown = valid.get(shownName);
+  const refusal = shown ? refusalOf(shown, spawner) : null;
+  const text = shown ? consentNote(shown, spawner?.harness) : null;
   const footer =
-    notes.length > 0 ? (
+    refusal || text ? (
       <div className="grid gap-1 border-t border-border px-3 py-2 text-xs text-muted-foreground">
-        {notes.map((n) => (
-          <div key={n.name} className="grid gap-1">
-            {n.refusal ? <RefusalNote refusal={n.refusal} /> : null}
-            {n.text ? <p>{n.text}</p> : null}
-          </div>
-        ))}
+        {refusal ? <RefusalNote refusal={refusal} /> : null}
+        {text ? <p>{text}</p> : null}
       </div>
     ) : undefined;
   const label = picked.length === 0 ? CONFIG_COPY.allowProfiles : CONFIG_COPY.addProfile;
@@ -307,6 +321,7 @@ export function SpawnPicker({
       emptyText={pickEmpty({ isPending, isError }, "No profiles to allow.")}
       renderOption={renderOption}
       footer={footer}
+      onHighlight={setHighlighted}
       picked={picked}
       trigger={
         <Button

@@ -235,6 +235,7 @@ export const SidebarAgentRow = memo(function SidebarAgentRow({
                 : `${name} · ${rowFacts(agent)}`
             }
             className="min-w-16 grow basis-16"
+            always
           >
             <AgentName agent={agent} />
           </TruncTooltip>

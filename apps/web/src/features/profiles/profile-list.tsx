@@ -1,4 +1,4 @@
-import { isReservedProfileName, type profileSummarySchema } from "@open-factory/shared";
+import { HARNESSES, isReservedProfileName, type profileSummarySchema } from "@open-factory/shared";
 import { Link } from "@tanstack/react-router";
 import { CircleAlert, MoreHorizontal, TriangleAlert } from "lucide-react";
 import { useRef } from "react";
@@ -90,8 +90,14 @@ function ProfileRow({ profile: p }: { profile: Summary }) {
         <p className="line-clamp-2 min-w-0 text-muted-foreground [overflow-wrap:anywhere]">
           {p.description}
         </p>
-        {/* A local run that widens access is a standing fact of the profile (spec §17.1a). */}
-        {fullAccess(p) ? <LocalFullAccessBadge /> : null}
+        {/* The harness (spec §17.4), then a local run that widens access, a standing fact of the profile (§17.1a). */}
+        {p.harness || fullAccess(p) ? (
+          <p className="min-w-0 text-[0.8125rem] text-muted-foreground">
+            {p.harness ? HARNESSES[p.harness].label : null}
+            {p.harness && fullAccess(p) ? " · " : null}
+            {fullAccess(p) ? <LocalFullAccessBadge /> : null}
+          </p>
+        ) : null}
       </div>
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 @min-[48rem]:contents">
         <span className="@min-[48rem]:justify-self-start">

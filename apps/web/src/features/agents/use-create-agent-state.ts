@@ -254,6 +254,9 @@ export function useCreateAgentState({
   const credentialNames = (harnessCredentials ?? []).map((c) => c.name);
   // The only credential is preselected: shown and sent without being stored in the draft (it is not an edit).
   if (!eff.credential && credentialNames.length === 1) eff.credential = credentialNames[0];
+  // The credential the From profile named, still the one picked: the form says where it came from.
+  const credentialFromProfile =
+    d.profile && config?.credential && d.credential === config.credential ? d.profile : undefined;
   const noCredentials = harnessCredentials !== undefined && harnessCredentials.length === 0;
   // Unpicked, the only credential stands in; none or several need a pick.
   const credentialUsable = Boolean(eff.credential) || credentialNames.length === 1;
@@ -507,6 +510,7 @@ export function useCreateAgentState({
     profileIssues: detail.data?.issues ?? [],
     missingSecrets,
     credentialNames,
+    credentialFromProfile,
     credentialUsable,
     noCredentials,
     allowLocal,

@@ -366,6 +366,15 @@ test("the selected rail row has no tooth and the selected fill", async () => {
   expect(charlie.querySelector(".of-tooth")).toBeNull();
 });
 
+test("every agent row's name carries a tooltip with its facts, truncated or not", async () => {
+  setup({ list: agents({ a: { status: "working" } }) });
+  await screen.findByRole("tree");
+  await userEvent.hover(
+    within(row("Alpha")).getByText("Alpha", { selector: "span:not(.sr-only)" }),
+  );
+  expect(await screen.findByRole("tooltip")).toHaveTextContent(/Alpha · /);
+});
+
 test("collapsed rail: the whole link is the tooltip's trigger, mounted only on hover", async () => {
   setup({ list: agents({ a: { status: "working" } }), collapsedRail: true });
   const rail = await screen.findByRole("navigation", { name: "Agents" });

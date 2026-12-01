@@ -12,6 +12,7 @@ import { useState } from "react";
 import { InlineOutcome } from "@/components/inline-outcome";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 import { setWorkspacePin } from "./api";
 import { NETWORK_ERROR } from "./composer";
 import { formatInboxTime, formatResetTime } from "./format";
@@ -169,7 +170,12 @@ export function LiveLine({ fact, sessionOf }: { fact: LiveFact | null; sessionOf
       <span
         role="status"
         title={fact.title}
-        className="hidden min-w-0 grow basis-0 truncate text-[0.8125rem] text-muted-foreground sm:block"
+        className={cn(
+          "hidden min-w-0 grow basis-0 truncate text-[0.8125rem] text-muted-foreground sm:block",
+          // The pending restart is also in the details and the timeline: below this header width the line
+          // would be cut to a letter or two beside the status badge, so it gives way entirely.
+          fact.kind === "restart" && "@max-[48rem]:hidden",
+        )}
       >
         {fact.text}
       </span>

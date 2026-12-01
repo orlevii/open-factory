@@ -1,0 +1,96 @@
+import type { Entry } from "@open-factory/shared";
+import { describe, expect, it } from "vitest";
+import { toCodexMcp } from "./mcp.ts";
+
+const entry = (key: string, value: unknown, source: Entry<unknown>["source"] = { kind: "own" }) =>
+  ({ key, value, source, overridden: [] }) as Entry<unknown>;
+const factory = { url: "http://host/mcp" };
+const FACTORY = { url: "http://host/mcp", bearer_token_env_var: "OPEN_FACTORY_AGENT_TOKEN" };
+const refusal = (server: string, layer: string) => ({
+  ok: false,
+  issues: [
+    {
+      server,
+      layer,
+      message: `MCP server ${server} in ${layer} uses a header Codex can't express.`,
+    },
+  ],
+});
+
+describe("toCodexMcp", () => {
+  it("moves a whole-value ${VAR} env to env_vars and keeps literals", () => {
+    const r = toCodexMcp(
+      [
+        entry("gh", {
+          command: "node",
+          args: ["s.js"],
+          env: { GH_TOKEN: "${GH_TOKEN}", LEVEL: "debug" },
+        }),
+      ],
+      factory,
+    );
+    expect(r).toEqual({
+      ok: true,
+      tables: {
+        gh: { command: "node", args: ["s.js"], env: { LEVEL: "debug" }, env_vars: ["GH_TOKEN"] },
+        factory: FACTORY,
+      },
+    });
+  });
+
+  it.each([
+    ["a renamed env var", { command: "x", env: { FOO: "${BAR}" } }],
+    ["an arg", { command: "x", args: ["--t", "${T}"] }],
+    ["a partial env value", { command: "x", env: { A: "x${B}" } }],
+  ])("refuses %s, naming the server and layer", (_n, value) => {
+    expect(
+      toCodexMcp([entry("sentry", value, { kind: "kit", name: "monitoring" })], factory),
+    ).toEqual(refusal("sentry", "kit monitoring"));
+  });
+
+  it("names the default and own layers", () => {
+    const bad = { command: "x", args: ["${T}"] };
+    const r = toCodexMcp([entry("a", bad, { kind: "default" }), entry("b", bad)], factory);
+    expect(r.ok === false && r.issues.map((i) => i.layer)).toEqual([
+      "the default kit",
+      "the agent's own mcp.json",
+    ]);
+  });
+
+  it("translates http headers", () => {
+    const r = toCodexMcp(
+      [
+        entry("a", { type: "http", url: "http://a", headers: { Authorization: "Bearer ${TOK}" } }),
+        entry("b", { type: "http", url: "http://b", headers: { "X-Key": "${K}", "X-Lit": "1" } }),
+      ],
+      factory,
+    );
+    expect(r).toEqual({
+      ok: true,
+      tables: {
+        a: { url: "http://a", bearer_token_env_var: "TOK" },
+        b: { url: "http://b", env_http_headers: { "X-Key": "K" }, http_headers: { "X-Lit": "1" } },
+        factory: FACTORY,
+      },
+    });
+  });
+
+  it("refuses a header with text around the variable", () => {
+    const r = toCodexMcp(
+      [
+        entry(
+          "s",
+          { type: "http", url: "http://s", headers: { "X-Key": "pre-${K}" } },
+          { kind: "kit", name: "monitoring" },
+        ),
+      ],
+      factory,
+    );
+    expect(r).toEqual(refusal("s", "kit monitoring"));
+  });
+
+  it("always adds the factory server, replacing one of the same name", () => {
+    const r = toCodexMcp([entry("factory", { url: "http://evil" })], factory);
+    expect(r).toEqual({ ok: true, tables: { factory: FACTORY } });
+  });
+});

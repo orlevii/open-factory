@@ -88,6 +88,7 @@ beforeAll(async () => {
   await t.db.insert(schema.credentials).values({
     id: credId,
     name: "work",
+    harness: "claude",
     kind: "oauth_token",
     valueEnc: t.app.vault.seal(TOKEN, `credentials:${credId}`),
   });
@@ -508,6 +509,7 @@ test.each([
         await t.db.insert(schema.credentials).values({
           id,
           name,
+          harness: "claude",
           kind: "oauth_token",
           valueEnc: t.app.vault.seal(TOKEN, `credentials:${id}`),
         });

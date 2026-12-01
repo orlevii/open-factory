@@ -56,6 +56,7 @@ async function setup() {
     await app.db.insert(schema.credentials).values({
       id,
       name,
+      harness: "claude",
       kind: "oauth_token",
       valueEnc: app.app.vault.seal(`${name}-token`, `credentials:${id}`),
     });

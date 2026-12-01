@@ -50,6 +50,7 @@ afterEach(() => {
 
 const cred = (o: Partial<CredentialSummary> = {}): CredentialSummary => ({
   name: "work",
+  harness: "claude",
   kind: "oauth_token",
   lastVerifiedAt: "2027-11-03T10:00:00Z",
   lastError: null,
@@ -333,4 +334,9 @@ test("a form opened for a restored attempt stays open, with the ending line, whe
   expect(screen.getByRole("form", { name: "Add credential" })).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByRole("link", { name: "Open sign-in page" })).toBeNull());
   expect(await screen.findByText(MSG.signInEnded)).toBeInTheDocument();
+});
+
+test("Credentials are grouped under the harness label with a count", () => {
+  renderSection([cred({ name: "work" }), cred({ name: "home" })]);
+  expect(screen.getByText("Claude Code · 2")).toBeInTheDocument();
 });

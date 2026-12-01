@@ -37,6 +37,7 @@ afterEach(() => {
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
 const cred = (o: Partial<CredentialSummary> = {}): CredentialSummary => ({
   name: "work",
+  harness: "claude",
   kind: "oauth_token",
   lastVerifiedAt: hoursAgo(2),
   lastError: null,
@@ -157,6 +158,7 @@ test("add credential: method radios, a password field, Verifying…, a rejected 
   expect(row(region, "work")).toHaveTextContent("Verified 2 hours ago");
   expect(api.calls.find((c) => c.method === "POST")?.body).toEqual({
     name: "work",
+    harness: "claude",
     kind: "oauth_token",
     value: "sk-bad",
   });

@@ -22,6 +22,7 @@ beforeEach(async () => {
   await h.db.insert(schema.credentials).values({
     id: credId,
     name: "work",
+    harness: "claude",
     kind: "oauth_token",
     valueEnc: h.app.vault.seal("tok", `credentials:${credId}`),
   });

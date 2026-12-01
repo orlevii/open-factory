@@ -59,6 +59,7 @@ export const credentials = pgTable(
   {
     id: text("id").primaryKey(),
     name: text("name").notNull().unique(),
+    harness: text("harness").notNull().$type<"claude">(),
     kind: text("kind").notNull().$type<"oauth_token" | "api_key">(),
     valueEnc: bytea("value_enc").notNull(),
     lastVerifiedAt: ts("last_verified_at"),
@@ -83,6 +84,11 @@ export const credentials = pgTable(
   },
   (t) => [
     check("credentials_rl_status", sql`${t.rlStatus} IN ('allowed','allowed_warning','rejected')`),
+    // One clause per harness (spec §17.3): the kinds each harness takes.
+    check(
+      "credentials_harness_kind",
+      sql`(${t.harness} = 'claude' AND ${t.kind} IN ('oauth_token','api_key'))`,
+    ),
   ],
 );
 

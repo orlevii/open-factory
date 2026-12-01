@@ -34,6 +34,7 @@ afterEach(() => off());
 
 const credential = (name: string) => ({
   name,
+  harness: "claude",
   kind: "oauth_token",
   lastVerifiedAt: null,
   lastError: null,

@@ -1,4 +1,4 @@
-import { ApiError, type CredentialSummary } from "@open-factory/shared";
+import { ApiError, type CredentialSummary, HARNESSES, type HarnessId } from "@open-factory/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { CircleAlert, Plus } from "lucide-react";
@@ -553,6 +553,11 @@ export function CredentialsSection(p: { arriveAt?: string }) {
   }
 
   const credentials = data ?? [];
+  // One group per harness, in the harness list's order (spec §17.3).
+  const groups = (Object.keys(HARNESSES) as HarnessId[]).flatMap((h) => {
+    const list = credentials.filter((c) => c.harness === h);
+    return list.length ? [[h, list] as const] : [];
+  });
   return (
     <SettingsSection
       id="credentials"
@@ -566,26 +571,35 @@ export function CredentialsSection(p: { arriveAt?: string }) {
         (credentials.length === 0 ? (
           <p className="text-sm text-muted-foreground">No credentials yet.</p>
         ) : (
-          <SettingsList>
-            {credentials.map((c) => (
-              <CredentialRow
-                key={c.name}
-                c={c}
-                now={now}
-                busy={verifying.has(c.name)}
-                outcome={rowOutcome[c.name]}
-                replacing={replacing === c.name}
-                arrival={c.name === arrivedName ? arrival : undefined}
-                onArrivedEnd={onArrivedEnd}
-                onVerify={onVerify}
-                onReplace={onReplace}
-                onReplaceDone={onReplaceDone}
-                onReplaceCancel={onReplaceCancel}
-                onDelete={onDelete}
-                menuHandsOff={menuHandsOff}
-              />
+          <div className="grid gap-4">
+            {groups.map(([harness, list]) => (
+              <div key={harness} className="grid gap-2">
+                <h3 className="text-[0.8125rem] font-medium text-muted-foreground">
+                  {HARNESSES[harness].label} · {list.length}
+                </h3>
+                <SettingsList>
+                  {list.map((c) => (
+                    <CredentialRow
+                      key={c.name}
+                      c={c}
+                      now={now}
+                      busy={verifying.has(c.name)}
+                      outcome={rowOutcome[c.name]}
+                      replacing={replacing === c.name}
+                      arrival={c.name === arrivedName ? arrival : undefined}
+                      onArrivedEnd={onArrivedEnd}
+                      onVerify={onVerify}
+                      onReplace={onReplace}
+                      onReplaceDone={onReplaceDone}
+                      onReplaceCancel={onReplaceCancel}
+                      onDelete={onDelete}
+                      menuHandsOff={menuHandsOff}
+                    />
+                  ))}
+                </SettingsList>
+              </div>
             ))}
-          </SettingsList>
+          </div>
         ))}
       {/* Empty, it takes no space; it stays mounted so its text is announced. */}
       <div id="credentials-outcome" className="[&:not(:has([tabindex]))]:-mt-3">

@@ -192,6 +192,7 @@ async function setup(o: {
   await t.db.insert(schema.credentials).values({
     id: credId,
     name: "work",
+    harness: "claude",
     kind: "oauth_token",
     valueEnc: t.app.vault.seal("tok-docker", `credentials:${credId}`),
   });
@@ -268,6 +269,7 @@ async function setupSpawned(scenario: string | FakeScenario, suffix = "a1") {
   await t.db.insert(schema.credentials).values({
     id: credId,
     name: "work",
+    harness: "claude",
     kind: "oauth_token",
     valueEnc: t.app.vault.seal("tok-docker", `credentials:${credId}`),
   });

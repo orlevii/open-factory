@@ -121,6 +121,7 @@ beforeEach(async () => {
   await t.db.insert(schema.credentials).values({
     id: "c1",
     name: "work",
+    harness: "claude",
     kind: "oauth_token",
     valueEnc: vault.seal("tok-1", "credentials:c1"),
   });
@@ -886,6 +887,7 @@ test("a child's start uses its spawner's current credential, never its own", asy
   await t.db.insert(schema.credentials).values({
     id: "c2",
     name: "other",
+    harness: "claude",
     kind: "oauth_token",
     valueEnc: vault.seal("tok-2", "credentials:c2"),
   });

@@ -244,10 +244,22 @@ try {
 
   // 1. Credentials (each create runs the real verification turn).
   await step("1. credential smoke-a created (live verification turn passed)", () =>
-    app.credentials.create({ name: "smoke-a", kind: "oauth_token", value: token, expiresAt: null }),
+    app.credentials.create({
+      name: "smoke-a",
+      harness: "claude",
+      kind: "oauth_token",
+      value: token,
+      expiresAt: null,
+    }),
   );
   await step("1. credential smoke-b created (live verification turn passed)", () =>
-    app.credentials.create({ name: "smoke-b", kind: "oauth_token", value: token, expiresAt: null }),
+    app.credentials.create({
+      name: "smoke-b",
+      harness: "claude",
+      kind: "oauth_token",
+      value: token,
+      expiresAt: null,
+    }),
   );
   {
     // A made-up value, never the real one: verification must reject it and store nothing.
@@ -255,6 +267,7 @@ try {
     try {
       await app.credentials.create({
         name: "smoke-bad",
+        harness: "claude",
         kind: "oauth_token",
         value: "sk-ant-oat01-smoke-invalid-value-0000000000",
         expiresAt: null,

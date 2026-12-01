@@ -287,6 +287,7 @@ test("agent management routes: create, patch, archive, unarchive, list filter, b
     await t2.db.insert(schema.credentials).values({
       id: credId,
       name: "work",
+      harness: "claude",
       kind: "oauth_token",
       valueEnc: t2.app.vault.seal("tok", `credentials:${credId}`),
     });

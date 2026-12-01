@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { type Db, schema } from "@open-factory/db";
-import { type CredentialKind, type CredentialSummary, MSG } from "@open-factory/shared";
+import {
+  type CredentialKind,
+  type CredentialSummary,
+  type HarnessId,
+  MSG,
+} from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { type ConfigReadModel, usesCredential } from "../agents/config-read-model.ts";
 import type { EventBus } from "../agents/event-bus.ts";
@@ -59,6 +64,7 @@ export class CredentialService {
     const u = await this.users(row.name);
     return {
       name: row.name,
+      harness: row.harness,
       kind: row.kind,
       lastVerifiedAt: row.lastVerifiedAt ? row.lastVerifiedAt.toISOString() : null,
       lastError: row.lastError,
@@ -133,6 +139,7 @@ export class CredentialService {
 
   async create(b: {
     name: string;
+    harness: HarnessId;
     kind: CredentialKind;
     value: string;
     expiresAt: Date | null;
@@ -147,6 +154,7 @@ export class CredentialService {
   /** Insert only: the caller has already verified the value. */
   async insertVerified(b: {
     name: string;
+    harness: HarnessId;
     kind: CredentialKind;
     value: string;
     expiresAt: Date | null;
@@ -158,6 +166,7 @@ export class CredentialService {
         .values({
           id,
           name: b.name,
+          harness: b.harness,
           kind: b.kind,
           valueEnc: this.d.vault.seal(b.value, aad(id)),
           lastVerifiedAt: this.d.now(),

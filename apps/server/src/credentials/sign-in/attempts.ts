@@ -411,7 +411,13 @@ export class SignInAttempts {
     const expiresAt = new Date(mintedAt + TOKEN_LIFE_MS);
     if (a.purpose.kind === "create") {
       const credential = await this.d.credentials
-        .insertVerified({ name: name as string, kind: "oauth_token", value: token, expiresAt })
+        .insertVerified({
+          name: name as string,
+          harness: "claude",
+          kind: "oauth_token",
+          value: token,
+          expiresAt,
+        })
         .catch((e) => {
           throw e instanceof ApiError && e.code === "credential_exists" ? err.nameTaken() : e;
         });

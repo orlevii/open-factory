@@ -71,9 +71,13 @@ beforeAll(async () => {
   t = await createTestDb();
   const or = await seedTestUser(t.db, "or");
   const credId = randomUUID();
-  await t.db
-    .insert(schema.credentials)
-    .values({ id: credId, name: "work", kind: "oauth_token", valueEnc: Buffer.from("x") });
+  await t.db.insert(schema.credentials).values({
+    id: credId,
+    name: "work",
+    harness: "claude",
+    kind: "oauth_token",
+    valueEnc: Buffer.from("x"),
+  });
   agentId = randomUUID();
   ref = (await seedTestPrincipal(t.db, "agent", "dev", agentId)).ref;
   await t.db.insert(schema.agents).values({ id: agentId, displayName: "Dev", reportsTo: or.id });

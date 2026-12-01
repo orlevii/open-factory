@@ -115,6 +115,12 @@ test("a valid profile opens on Configuration, first, set apart from the file tab
   expect(screen.queryByText(/Spawnable profiles/)).toBeNull();
 });
 
+test("the Harness row's profile.yaml link (a profile.yaml with no valid harness) opens that tab", async () => {
+  await open();
+  await userEvent.click(screen.getByRole("button", { name: "profile.yaml" }));
+  await waitFor(() => expect(tab(/profile\.yaml/)).toHaveAttribute("aria-selected", "true"));
+});
+
 test("the profile's own skills/ folders are bundled skill rows", async () => {
   config = tcfg({ bundledSkills: ["review"] });
   await open();

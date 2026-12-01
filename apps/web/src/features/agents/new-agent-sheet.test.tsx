@@ -191,6 +191,12 @@ test("Create with no harness installed sends nothing, saying it isn't installed"
   ).closest("p");
   expect(note).toHaveAttribute("id", "harness-line-error");
   expect(note?.querySelector("svg")).not.toBeNull();
+  // Exposed in the line's live region and described by it.
+  expect(note?.closest("[role=status]")).not.toBeNull();
+  expect(within(dialog).getByText(/^Harness · None/)).toHaveAttribute(
+    "aria-describedby",
+    "harness-line-error",
+  );
   expect(within(dialog).queryByText(/Still checking/)).toBeNull();
   await userEvent.type(handle(), "dev");
   await userEvent.click(create());
@@ -237,12 +243,21 @@ test("the refusal while the list loads is the Harness line's inline error, and c
     () => new Promise<Response>((resolve) => (release = resolve)),
   );
   const refusal = "Still checking the installed harnesses. Try again in a moment.";
-  // Reserved from the start, empty: nothing jumps when the refusal shows.
+  // Reserved from the start, empty: nothing jumps when the refusal shows. The live region is mounted before it.
   expect(within(dialog).queryByText(refusal)).toBeNull();
+  const region = dialog.querySelector("#harness-line-error")?.closest("[role=status]");
+  expect(region).not.toBeNull();
+  expect(region).toHaveTextContent("");
   await userEvent.type(handle(), "dev");
   await userEvent.click(create());
   const note = (await within(dialog).findByText(refusal)).closest("p");
   expect(note).toHaveAttribute("id", "harness-line-error");
+  // Announced: the text arrived inside the region that was already there.
+  expect(region).toContainElement(note);
+  expect(region).toHaveTextContent(refusal);
+  expect(dialog.querySelector("p[aria-describedby=harness-line-error]")).toHaveTextContent(
+    "Harness ·",
+  );
   expect(note).toHaveAttribute("data-shown");
   expect(note).toHaveAttribute("data-tone", "error");
   expect(note?.querySelector("svg")).not.toBeNull();
@@ -252,6 +267,7 @@ test("the refusal while the list loads is the Harness line's inline error, and c
   release(json(harnessesBody));
   await within(dialog).findByText("Harness · Claude Code");
   expect(within(dialog).queryByText(refusal)).toBeNull();
+  expect(region).not.toBeInTheDocument();
   // Create again without editing anything.
   await userEvent.click(create());
   await waitFor(() => expect(posts(api)).toHaveLength(1));

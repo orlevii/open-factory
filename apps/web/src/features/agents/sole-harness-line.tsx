@@ -56,26 +56,27 @@ export function useSoleHarness(): {
  */
 export function SoleHarnessLine({ attempted = false }: { attempted?: boolean }) {
   const { id, loading, none, refusal } = useSoleHarness();
+  const error = none ? refusal : loading && attempted ? refusal : undefined;
   // The line keeps its height while the list loads, so nothing jumps when it lands.
-  if (loading)
+  if (loading || none)
     return (
       <div className="grid gap-0.5">
-        <ReadOnlyLine label="Harness">
-          <Skeleton
-            role="status"
-            aria-busy="true"
-            aria-label="Loading the harness"
-            className="inline-block h-3 w-24 rounded-sm align-middle"
-          />
+        <ReadOnlyLine label="Harness" describedBy={error ? "harness-line-error" : undefined}>
+          {loading ? (
+            <Skeleton
+              role="status"
+              aria-busy="true"
+              aria-label="Loading the harness"
+              className="inline-block h-3 w-24 rounded-sm align-middle"
+            />
+          ) : (
+            "None"
+          )}
         </ReadOnlyLine>
-        <FieldNote id="harness-line" error={attempted ? refusal : undefined} />
-      </div>
-    );
-  if (none)
-    return (
-      <div className="grid gap-0.5">
-        <ReadOnlyLine label="Harness">None</ReadOnlyLine>
-        <FieldNote id="harness-line" error={refusal} />
+        {/* Mounted with the line, so a refusal appearing in it is announced (it was the form's alert before). */}
+        <div role="status">
+          <FieldNote id="harness-line" error={error} />
+        </div>
       </div>
     );
   if (!id) return null;

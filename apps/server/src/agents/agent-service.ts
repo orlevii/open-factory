@@ -9,6 +9,7 @@ import {
   agentPolicyIssues,
   type ConfigSnapshot,
   type CreateAgentBody,
+  HARNESS_FIXED,
   handleSchema,
   type IdentityChanges,
   kitLocalRefusal,
@@ -629,6 +630,12 @@ export class AgentService {
       if (profile?.config.permissionMode === "bypass")
         throw new FieldError("runtime", FIELD_MSG.bypassNeedsDocker);
     }
+    // Spec §16: a profile's harness is the agent's, copied verbatim; a blank agent names its own.
+    const profileHarness = profile?.config.harness;
+    if (b.harness !== undefined && profileHarness !== undefined && b.harness !== profileHarness)
+      throw new FieldError("harness", HARNESS_FIXED);
+    const harness = profileHarness ?? b.harness;
+    if (harness === undefined) throw new FieldError("harness", "Pick a harness.");
     const credential = await this.createCredential(b.credential);
     const manager = await this.resolveManager(b.reportsTo);
 
@@ -640,6 +647,7 @@ export class AgentService {
     const files = copyFiles(
       copy,
       agentYamlText(profileYaml, {
+        harness,
         runtime,
         ...(b.projects ? { projects: b.projects } : {}),
         credential,
@@ -675,7 +683,7 @@ export class AgentService {
       const baseline = configs.parse(
         contents({
           ...files,
-          "agent.yaml": agentYamlText(profileYaml, { runtime }),
+          "agent.yaml": agentYamlText(profileYaml, { harness, runtime }),
         }),
       );
       if ("issues" in baseline) throw configInvalid(baseline.issues);

@@ -325,7 +325,7 @@ test("the profile detail carries the same view, with the default kit as its firs
   mkdirSync(dir, { recursive: true });
   writeFileSync(
     path.join(dir, "profile.yaml"),
-    "description: Reviews.\nruntime: docker\nkits: [prof-kit]\nsecrets:\n  GH_TOKEN: acme-bot-token\n",
+    "description: Reviews.\nharness: claude\nruntime: docker\nkits: [prof-kit]\nsecrets:\n  GH_TOKEN: acme-bot-token\n",
   );
   writeFileSync(path.join(dir, "AGENTS.md"), "# reviewer\n");
   const r = await call("GET", "/api/profiles/reviewer");

@@ -174,7 +174,7 @@ export async function makeTestApp(opts: TestAppOptions = {}) {
 export interface SeedAgentOptions {
   handle?: string;
   /**
-   * More agent.yaml keys (snake_case, as written), over `runtime: local` and its own credential; e.g.
+   * More agent.yaml keys (snake_case, as written), over `harness: claude\nruntime: local` and its own credential; e.g.
    * `{ secrets: { GH_TOKEN: "gh-key" } }`.
    */
   yaml?: Record<string, unknown>;
@@ -185,7 +185,7 @@ export interface SeedAgentOptions {
 
 /** The `test` profile (local, nothing listed). */
 export const TEST_PROFILE_YAML =
-  "display_name: Test agent\ndescription: A test agent.\nruntime: local\n";
+  "display_name: Test agent\ndescription: A test agent.\nharness: claude\nruntime: local\n";
 
 /**
  * A persistent agent that never started (no `started_credential_id`), with its own credential named in its agent.yaml
@@ -216,7 +216,12 @@ export async function seedTestAgent(
     .returning();
   if (!row) throw new Error("seed failed");
   // JSON is valid YAML.
-  const yaml = JSON.stringify({ runtime: "local", credential: credentialName, ...opts.yaml });
+  const yaml = JSON.stringify({
+    harness: "claude",
+    runtime: "local",
+    credential: credentialName,
+    ...opts.yaml,
+  });
   const configs = new AgentConfigStore({ factoryHome: app.config.factoryHome, lock: app.lock });
   await configs.create(principal.ref, { "agent.yaml": yaml, "AGENTS.md": "# Test agent\n" });
   mkdirSync(claudeConfigDir(agentWorkdir(app.config.factoryHome, principal.ref)), {

@@ -115,8 +115,12 @@ test("moreSummary: kits, at most three then + N more; spawning singular and plur
   expect(moreSummary({ ...base, projects: ["p", "q"] }, ctx)).toContain("2 projects");
 });
 
-test("toCreateBody: a handle and a manager is exactly those two", () => {
-  expect(toCreateBody({ ...base, handle: "dev" })).toEqual({ handle: "dev", reportsTo: "u_alice" });
+test("toCreateBody: a blank agent is a harness, a handle and a manager", () => {
+  expect(toCreateBody({ ...base, handle: "dev" })).toEqual({
+    harness: "claude",
+    handle: "dev",
+    reportsTo: "u_alice",
+  });
 });
 
 test("toCreateBody: sends what the user set, not what a profile filled", () => {

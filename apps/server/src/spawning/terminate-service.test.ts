@@ -40,7 +40,11 @@ async function setup() {
     name: "app",
     hostPath: mkdtempSync(path.join(tmpdir(), "of-app-")),
   });
-  writeProfile(app.factoryHome, "dev", "display_name: Dev\ndescription: Builds.\nruntime: local\n");
+  writeProfile(
+    app.factoryHome,
+    "dev",
+    "display_name: Dev\ndescription: Builds.\nharness: claude\nruntime: local\n",
+  );
   const lead = await app.seedAgent({
     handle: "lead",
     yaml: { may_spawn: ["dev"], projects: ["app"] },

@@ -54,7 +54,7 @@ const agent = (
 ) =>
   seedConfigAgent(t.db, home, {
     handle,
-    yaml: `runtime: local\nsecrets: {${Object.entries(o.secrets ?? {})
+    yaml: `harness: claude\nruntime: local\nsecrets: {${Object.entries(o.secrets ?? {})
       .map(([e, k]) => `${e}: ${k}`)
       .join(", ")}}\nkits: [${(o.kits ?? []).join(", ")}]\n`,
     ...(o.archived ? { archived: true } : {}),
@@ -204,7 +204,7 @@ test("a spawned agent is a user by its own agent.yaml; a terminated one never is
     handle: "sp-dead",
     reportsTo: lead.id,
     terminated: true,
-    yaml: "runtime: local\nsecrets: {T: kid}\n",
+    yaml: "harness: claude\nruntime: local\nsecrets: {T: kid}\n",
   });
   restarts.length = 0;
   const out = await svc.replaceValue("kid", VALUE);

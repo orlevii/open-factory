@@ -2,6 +2,7 @@ import { z } from "zod";
 import { AGENT_CONFIG_FILES } from "./agent-config.ts";
 import { MAX_BODY_BYTES } from "./agents.ts";
 import { CONFIG_LIMITS } from "./config-base.ts";
+import { harnessIdSchema } from "./harnesses/index.ts";
 import { KIT_FILES } from "./kits.ts";
 import { createProfileBodySchema, profileFileSchema } from "./profiles.ts";
 
@@ -29,6 +30,9 @@ export const createAgentToolSchema = z.strictObject({
   handle: ref.describe("The new agent's handle"),
   reports_to: ref.describe(
     "Who it reports to: an agent or a person, as their mention <@ref|handle>, ref, or @handle",
+  ),
+  harness: harnessIdSchema.describe(
+    "The agent's harness: claude. Fixed for good; with profile it must be the profile's.",
   ),
   profile: ref.optional().describe("A profile's name to copy in (default: none, a blank agent)"),
   display_name: z.string().trim().min(1).max(80).optional().describe("Default: the handle"),
@@ -132,6 +136,9 @@ export const createProfileToolSchema = z
       .describe("The profile's display name (default: its name)"),
     description: createProfileBodySchema.shape.description.describe(
       "One line on what the profile is for",
+    ),
+    harness: harnessIdSchema.describe(
+      "The profile's harness: claude. Fixed for good; with from or from_agent it must be the source's.",
     ),
     from: ref
       .optional()

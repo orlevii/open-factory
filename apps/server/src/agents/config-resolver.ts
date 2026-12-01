@@ -89,6 +89,13 @@ const invalid = (handle: string) =>
     "config",
     `The configuration of @${handle} is invalid.`,
   );
+/** agent.yaml names no harness (a hand edit, or a file from before the key): the start says which key and where. */
+const noHarness = (handle: string) =>
+  new AgentStartError(
+    `@${handle} has no harness. Set harness: claude in Configure.`,
+    "config",
+    `@${handle} has no harness.`,
+  );
 const noSpawner = (handle: string) =>
   new AgentStartError(
     `@${handle} is a spawned agent but has no spawner to take its credential and projects from.`,
@@ -215,7 +222,10 @@ export class ConfigResolver {
   ): Promise<Effective> {
     const kits = o.kits ?? this.d.kits;
     const parsed = await this.d.configs.parsed(agent.ref);
-    if ("issues" in parsed) throw invalid(agent.handle);
+    if ("issues" in parsed)
+      throw parsed.issues.some((x) => x.path === "harness")
+        ? noHarness(agent.handle)
+        : invalid(agent.handle);
     // A hand-edited file skips the write-time check (validateConfigWrite): a tier-1 env name (factory-owned or
     // process-critical) under `env:` or `secrets:` fails the start here, so it can never reach a process. Configure
     // shows the issue. A spawned agent's `secrets:` are its own (the profile's copy), read like any agent's.

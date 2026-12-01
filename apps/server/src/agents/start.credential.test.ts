@@ -102,12 +102,12 @@ async function reload(id: string): Promise<AgentRecord> {
 }
 
 test("an agent that never started has no started credential", async () => {
-  const a = await seedAgent("runtime: local\ncredential: work\n");
+  const a = await seedAgent("harness: claude\nruntime: local\ncredential: work\n");
   expect(a.startedCredentialId).toBeNull();
 });
 
 test("a start records the agent's credential; after the agent switches, the next start moves it", async () => {
-  const a = await seedAgent("runtime: local\ncredential: work\n");
+  const a = await seedAgent("harness: claude\nruntime: local\ncredential: work\n");
   const first = await prepareStart(a, { agentToken: "tok" });
   expect(first.credentialId).toBe("c-work");
   expect(first.env.CLAUDE_CODE_OAUTH_TOKEN).toBe("tok-c-work");
@@ -115,23 +115,43 @@ test("a start records the agent's credential; after the agent switches, the next
 
   const hash = (await configs.read(testRef(a.id)))["agent.yaml"]?.hash ?? null;
   await configs.write(testRef(a.id), {
-    "agent.yaml": { content: "runtime: local\ncredential: other\n", baseHash: hash },
+    "agent.yaml": {
+      content: "harness: claude\nruntime: local\ncredential: other\n",
+      baseHash: hash,
+    },
   });
   const second = await prepareStart(await reload(a.id), { agentToken: "tok" });
   expect(second.credentialId).toBe("c-other");
   expect((await reload(a.id)).startedCredentialId).toBe("c-other");
 });
 
+test("an agent.yaml without harness fails the start with a config error naming harness and Configure; nothing crashes", async () => {
+  const a = await seedAgent("runtime: local\ncredential: work\n");
+  const err = await prepareStart(a, { agentToken: "tok" }).catch((e) => e);
+  expect(err).toBeInstanceOf(AgentStartError);
+  expect(err).toMatchObject({
+    message: `@${a.handle} has no harness. Set harness: claude in Configure.`,
+    fix: "config",
+  });
+  expect((await reload(a.id)).startedCredentialId).toBeNull();
+});
+
 test("a spawned agent starts on its spawner's credential and records it", async () => {
-  const spawner = await seedAgent("runtime: local\ncredential: other\n");
-  const child = await seedAgent("runtime: local\n", { kind: "ephemeral", reportsTo: spawner.id });
+  const spawner = await seedAgent("harness: claude\nruntime: local\ncredential: other\n");
+  const child = await seedAgent("harness: claude\nruntime: local\n", {
+    kind: "ephemeral",
+    reportsTo: spawner.id,
+  });
   const spec = await prepareStart(child, { agentToken: "tok" });
   expect(spec.credentialId).toBe("c-other");
   expect((await reload(child.id)).startedCredentialId).toBe("c-other");
 });
 
 test("a start whose runtime is unknown (absent or not one) fails closed with the invalid-config copy", async () => {
-  for (const yaml of ["credential: work\n", "runtime: podman\n"]) {
+  for (const yaml of [
+    "harness: claude\ncredential: work\n",
+    "harness: claude\nruntime: podman\n",
+  ]) {
     const a = await seedAgent(yaml);
     const err = await prepareStart(a, { agentToken: "tok" }).catch((e) => e);
     expect(err).toBeInstanceOf(AgentStartError);
@@ -144,7 +164,7 @@ test("a start whose runtime is unknown (absent or not one) fails closed with the
 });
 
 test("a start whose credential is gone fails and records nothing", async () => {
-  const a = await seedAgent("runtime: local\ncredential: gone\n");
+  const a = await seedAgent("harness: claude\nruntime: local\ncredential: gone\n");
   await expect(prepareStart(a, { agentToken: "tok" })).rejects.toThrow(
     "Credential gone no longer exists.",
   );

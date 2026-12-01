@@ -123,7 +123,9 @@ async function rowOf(name: string) {
 async function agentUsing(handle: string, credentialName: string | null, archived = false) {
   const a = await seedConfigAgent(t.db, home, {
     handle,
-    yaml: credentialName ? `runtime: local\ncredential: ${credentialName}\n` : "runtime: local\n",
+    yaml: credentialName
+      ? `harness: claude\nruntime: local\ncredential: ${credentialName}\n`
+      : "harness: claude\nruntime: local\n",
     archived,
   });
   return a.id;
@@ -248,7 +250,7 @@ test("a terminated agent naming the credential never blocks its delete", async (
   await svc.create({ name: "gone", kind: "api_key", value: "k", expiresAt: null });
   await seedConfigAgent(t.db, home, {
     handle: "gone-t1",
-    yaml: "runtime: local\ncredential: gone\n",
+    yaml: "harness: claude\nruntime: local\ncredential: gone\n",
     terminated: true,
     reportsTo: await agentUsing("gone-lead", "elsewhere"),
   });

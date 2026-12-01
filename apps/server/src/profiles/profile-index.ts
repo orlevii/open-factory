@@ -21,6 +21,8 @@ import {
   type ConfigDoc,
   type ConfigHashes,
   canonicalJson,
+  HARNESS_FIXED,
+  type HarnessId,
   isReservedProfileName,
   type KitYaml,
   type Layer,
@@ -42,7 +44,7 @@ import { and, eq, inArray, isNull, notInArray } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import { stringify } from "yaml";
 import type { AgentConfigStore } from "../agents/config-store.ts";
-import { validateConfigWrite } from "../agents/config-validate.ts";
+import { harnessChangeIssue, validateConfigWrite } from "../agents/config-validate.ts";
 import { OrgRefusedError } from "../agents/errors.ts";
 import type { PolicyInputs } from "../agents/policy-inputs.ts";
 import type { Config } from "../config.ts";
@@ -548,6 +550,10 @@ export class ProfileIndex {
           "Changed on disk since you opened it. Reload to see the changes.",
           { currentHash },
         );
+      // The harness is fixed for every actor, a human's raw edit included (spec §16).
+      const fixed =
+        file === "profile.yaml" ? harnessChangeIssue("profile.yaml", current, content) : null;
+      if (fixed) throw invalidConfig([fixed]);
       if (actor.kind === "agent") await this.refuseAgentWrite(dir, name, ctx, file, content, actor);
       const tmp = `${target}.${randomBytes(4).toString("hex")}.tmp`;
       await writeFile(tmp, content);
@@ -725,6 +731,13 @@ export class ProfileIndex {
             ...(parsed.error.line ? { line: parsed.error.line } : {}),
           },
         ]);
+      // The form can't change the harness: the key isn't one it owns, so a different value would be dropped silently.
+      const fixed = harnessChangeIssue(
+        "profile.yaml",
+        yamlText,
+        stringify({ harness: doc.yaml.harness }),
+      );
+      if (fixed) throw invalidConfig([fixed]);
       const next: Partial<Record<ProfileFile, string>> = {};
       const yamlOut = applyConfigToYaml(yamlText, doc.yaml);
       if (yamlOut !== yamlText) next["profile.yaml"] = yamlOut;
@@ -803,10 +816,13 @@ export class ProfileIndex {
    * agent can't create a profile that would run locally (rule 7): with no `runtime:` it runs on docker.
    */
   async create(
-    b: { name: string; displayName?: string; description: string },
+    b: { name: string; displayName?: string; description: string; harness?: HarnessId },
     actor: Actor,
   ): Promise<{ issues: ProfileIssue[] }> {
     const description = checkNew(b);
+    // The harness is fixed at creation (spec §16): a blank profile names it.
+    const harness = b.harness;
+    if (harness === undefined) throw new FieldError("harness", "Pick a harness.");
     const dir = this.folder(b.name);
     if (
       actor.kind === "agent" &&
@@ -818,7 +834,11 @@ export class ProfileIndex {
       try {
         const displayName = b.displayName;
         const yaml = stringify(
-          { ...(displayName !== undefined ? { display_name: displayName } : {}), description },
+          {
+            ...(displayName !== undefined ? { display_name: displayName } : {}),
+            description,
+            harness,
+          },
           { lineWidth: 0 },
         );
         await writeFile(path.join(dir, "profile.yaml"), yaml);
@@ -852,7 +872,13 @@ export class ProfileIndex {
    * `files/` and `avatar.svg` stay behind. An agent actor is judged by the agent rules over the source and the copy.
    */
   async copyFrom(
-    b: { name: string; displayName?: string; description: string; from: string },
+    b: {
+      name: string;
+      displayName?: string;
+      description: string;
+      from: string;
+      harness?: HarnessId;
+    },
     actor: Actor,
   ): Promise<{ issues: ProfileIssue[] }> {
     const description = checkNew(b);
@@ -867,6 +893,9 @@ export class ProfileIndex {
       throw new ApiError(409, "profile_invalid", `Profile ${b.from} has errors; fix it first.`, {
         issues: src.row.issues,
       });
+    // The copy keeps its source's harness, which no actor can change.
+    if (b.harness !== undefined && b.harness !== src.row.config.harness)
+      throw new FieldError("harness", HARNESS_FIXED);
     if (actor.kind === "agent") {
       const issues = await this.agentRules(src.doc, src.doc, await this.context(), actor);
       if (issues.length) throw invalidConfig(issues);
@@ -992,7 +1021,13 @@ export class ProfileIndex {
    * over the result.
    */
   async fromAgent(
-    b: { name: string; displayName?: string; description: string; agentRef: string },
+    b: {
+      name: string;
+      displayName?: string;
+      description: string;
+      agentRef: string;
+      harness?: HarnessId;
+    },
     actor: Actor,
   ): Promise<{ issues: ProfileIssue[] }> {
     const description = checkNew(b);
@@ -1014,6 +1049,9 @@ export class ProfileIndex {
         "agent_config_invalid",
         "This agent's agent.yaml has errors; fix it first.",
       );
+    // Save as profile copies the agent's harness verbatim.
+    if (b.harness !== undefined && b.harness !== value.harness)
+      throw new FieldError("harness", HARNESS_FIXED);
     if (
       actor.kind === "agent" &&
       touchesLocalRuntime({ profileRuntime: this.policy.runtimeOf(value.runtime) })

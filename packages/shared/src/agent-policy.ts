@@ -174,10 +174,14 @@ export function agentPolicyIssues(i: AgentPolicyInput): ProfileIssue[] {
   // Rule 1 (and 3's byte-equality fallback): off the allowlist, the value is unchanged.
   const yamlPatterns: readonly string[] = AGENT_EDITABLE[`${i.target}Yaml`];
   const settingsPatterns: readonly string[] = AGENT_EDITABLE.settings;
+  // `harness` is fixed for every actor by `validateConfigWrite`, which an agent's create passes through too: not judged here.
   const withoutFrozen = (t: Rec): Rec => {
-    if (!i.frozen) return t;
+    const { harness: _h, ...rest } = t;
+    if (!i.frozen) return rest;
     return Object.fromEntries(
-      Object.entries(t).filter(([k]) => !(AGENT_EDITABLE.frozen as readonly string[]).includes(k)),
+      Object.entries(rest).filter(
+        ([k]) => !(AGENT_EDITABLE.frozen as readonly string[]).includes(k),
+      ),
     );
   };
   const walk = (

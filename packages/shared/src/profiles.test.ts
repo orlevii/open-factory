@@ -14,10 +14,14 @@ const messages = (name: string, y: unknown) => {
 };
 
 test("defaults: display name is the folder name, runtime unset", () => {
-  const r = parseProfileYaml("designer", { description: "Reviews UI." });
+  const r = parseProfileYaml("designer", {
+    harness: "claude",
+    description: "Reviews UI.",
+  });
   expect(r.data).toEqual({
     displayName: "designer",
     description: "Reviews UI.",
+    harness: "claude",
     permissionMode: "auto",
     skills: [],
     kits: [],
@@ -26,16 +30,27 @@ test("defaults: display name is the folder name, runtime unset", () => {
   });
   expect(profileConfigSchema.parse(r.data)).toEqual(r.data);
   expect(
-    parseProfileYaml("d1", { description: "d", display_name: " Dee ", runtime: "local" }).data,
+    parseProfileYaml("d1", {
+      harness: "claude",
+      description: "d",
+      display_name: " Dee ",
+      runtime: "local",
+    }).data,
   ).toMatchObject({ displayName: "Dee", runtime: "local" });
 });
 
 test("description: required, one line, 200 characters at most", () => {
-  expect(messages("x1", { description: "" })).toEqual(["Add a one-line description."]);
-  expect(messages("x1", {})).toEqual(["Add a one-line description."]);
-  expect(messages("x1", { description: "a\nb" })).toEqual(["One line only."]);
-  expect(messages("x1", { description: "a".repeat(201) })).toEqual(["200 characters at most."]);
-  expect(parseProfileYaml("x1", { description: "a".repeat(200) }).success).toBe(true);
+  expect(messages("x1", { harness: "claude", description: "" })).toEqual([
+    "Add a one-line description.",
+  ]);
+  expect(messages("x1", { harness: "claude" })).toEqual(["Add a one-line description."]);
+  expect(messages("x1", { harness: "claude", description: "a\nb" })).toEqual(["One line only."]);
+  expect(messages("x1", { harness: "claude", description: "a".repeat(201) })).toEqual([
+    "200 characters at most.",
+  ]);
+  expect(parseProfileYaml("x1", { harness: "claude", description: "a".repeat(200) }).success).toBe(
+    true,
+  );
 });
 
 test.each([
@@ -47,7 +62,11 @@ test.each([
   "may_spawn",
   "manage_org",
 ])("%s is an unknown field, and its key stays out of the message", (key) => {
-  const r = parseProfileYaml("x1", { description: "d", [key]: "v" });
+  const r = parseProfileYaml("x1", {
+    harness: "claude",
+    description: "d",
+    [key]: "v",
+  });
   expect(r.success).toBe(false);
   const issues = r.error?.issues ?? [];
   expect(issues.map((i) => i.message)).toEqual(["Unknown field."]);
@@ -57,11 +76,13 @@ test.each([
 test("strict: bad values are errors", () => {
   const bad = [{ effort: "huge" }, { skills: [".."] }, { secrets: ["PATH"] }, { modle: "opus" }];
   for (const b of bad)
-    expect(parseProfileYaml("x1", { description: "d", ...b }).success).toBe(false);
+    expect(parseProfileYaml("x1", { harness: "claude", description: "d", ...b }).success).toBe(
+      false,
+    );
 });
 
 test("createProfileBodySchema: refuses the reserved name and both sources", () => {
-  const ok = { name: "designer", description: "Reviews UI." };
+  const ok = { name: "designer", description: "Reviews UI.", harness: "claude" };
   expect(createProfileBodySchema.safeParse(ok).success).toBe(true);
   expect(createProfileBodySchema.safeParse({ ...ok, name: "new" }).success).toBe(false);
   expect(
@@ -70,6 +91,12 @@ test("createProfileBodySchema: refuses the reserved name and both sources", () =
   expect(createProfileBodySchema.safeParse({ ...ok, from: "dev" }).success).toBe(true);
   expect(createProfileBodySchema.safeParse({ ...ok, fromAgent: "abcd1234" }).success).toBe(true);
   expect(createProfileBodySchema.safeParse({ ...ok, description: "" }).success).toBe(false);
+});
+
+test("createProfileBodySchema: a blank profile names its harness; a copy takes its source's", () => {
+  const ok = { name: "designer", description: "Reviews UI." };
+  expect(createProfileBodySchema.safeParse(ok).success).toBe(false);
+  expect(createProfileBodySchema.safeParse({ ...ok, from: "dev" }).success).toBe(true);
 });
 
 test("spawnAgentToolSchema takes profile, not template", () => {
@@ -81,14 +108,15 @@ test("spawnAgentToolSchema takes profile, not template", () => {
 
 test("model can't start with a dash, so it can't be read as a CLI flag", () => {
   const msg = "Can't start with a dash.";
-  const yaml = (model: string) => parseProfileYaml("x1", { description: "d", model });
+  const yaml = (model: string) =>
+    parseProfileYaml("x1", { harness: "claude", description: "d", model });
   const bad = yaml("--dangerously-skip-permissions");
   expect(bad.success).toBe(false);
   expect(bad.error?.issues[0]?.message).toBe(msg);
   expect(yaml("-x").success).toBe(false);
   expect(yaml("haiku").success).toBe(true);
   expect(yaml("claude-sonnet-4-5").success).toBe(true);
-  const cfg = parseProfileYaml("x1", { description: "d" }).data as ProfileConfig;
+  const cfg = parseProfileYaml("x1", { harness: "claude", description: "d" }).data as ProfileConfig;
   expect(profileConfigSchema.safeParse({ ...cfg, model: "--x" }).success).toBe(false);
   expect(profileConfigSchema.safeParse({ ...cfg, model: "haiku" }).success).toBe(true);
 });
@@ -104,7 +132,9 @@ test("image: only a Docker image reference", () => {
     `ghcr.io/org/img:v1@sha256:${"0".repeat(64)}`,
   ];
   for (const image of ok) {
-    expect(parseProfileYaml("tl", { description: "d", image }).data?.image).toBe(image);
+    expect(parseProfileYaml("tl", { harness: "claude", description: "d", image }).data?.image).toBe(
+      image,
+    );
     expect(imageRefSchema.safeParse(image).success).toBe(true);
   }
   const bad = [
@@ -127,15 +157,18 @@ test("image: only a Docker image reference", () => {
   ];
   for (const image of bad) {
     expect(imageRefSchema.safeParse(image).success, image).toBe(false);
-    expect(parseProfileYaml("tl", { description: "d", image }).success).toBe(false);
+    expect(parseProfileYaml("tl", { harness: "claude", description: "d", image }).success).toBe(
+      false,
+    );
   }
-  const base = parseProfileYaml("tl", { description: "d" }).data as ProfileConfig;
+  const base = parseProfileYaml("tl", { harness: "claude", description: "d" })
+    .data as ProfileConfig;
   expect(profileConfigSchema.safeParse({ ...base, image: "x/../y" }).success).toBe(false);
   expect(profileConfigSchema.safeParse({ ...base, image: "x/y:1" }).success).toBe(true);
 });
 
 test("warm_window_minutes has no default and is kept when set", () => {
-  const base = { description: "d" };
+  const base = { harness: "claude", description: "d" };
   expect("warmWindowMinutes" in (parseProfileYaml("x1", base).data ?? {})).toBe(false);
   expect(parseProfileYaml("x1", { ...base, warm_window_minutes: 30 }).data?.warmWindowMinutes).toBe(
     30,

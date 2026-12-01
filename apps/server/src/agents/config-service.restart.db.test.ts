@@ -38,7 +38,7 @@ const rowOf = async (handle: string) => {
 beforeAll(async () => {
   h = await makeAgentServiceHarness();
   credentialId = await h.addCredential("work");
-  h.writeProfile("tpl", "description: tpl.\nruntime: docker\n");
+  h.writeProfile("tpl", "description: tpl.\nharness: claude\nruntime: docker\n");
   await h.profiles.scan();
   const resolver = new ConfigResolver({
     configs: h.configs,

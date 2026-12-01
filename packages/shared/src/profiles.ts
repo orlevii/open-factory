@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { capabilityViewSchema } from "./capabilities.ts";
 import { addInLayerEnvIssues, envMapSchema, secretsMapSchema, strict } from "./config-base.ts";
+import { harnessIdSchema } from "./harnesses/index.ts";
 import { kitsListSchema } from "./kits.ts";
 import { MSG } from "./messages.ts";
 import { modelSchema } from "./models.ts";
@@ -46,6 +47,7 @@ const displayNameSchema = z.string().trim().min(1).max(80);
 export const profileConfigSchema = z.object({
   displayName: displayNameSchema,
   description: profileDescriptionSchema,
+  harness: harnessIdSchema,
   runtime: z.enum(["docker", "local"]).optional(),
   image: imageRefSchema.optional(),
   permissionMode: z.enum(["auto", "bypass"]),
@@ -65,6 +67,7 @@ export type ProfileIndexed = ProfileConfig & { bundledSkills: string[] };
 export const profileYamlShape = {
   display_name: displayNameSchema,
   description: profileDescriptionSchema,
+  harness: harnessIdSchema,
   runtime: z.enum(["docker", "local"]).optional(),
   image: imageRefSchema.optional(),
   permission_mode: z.enum(["auto", "bypass"]).optional(),
@@ -96,6 +99,7 @@ export const profileYamlSchema = (name: string) =>
       (y): ProfileConfig => ({
         displayName: y.display_name ?? name,
         description: y.description,
+        harness: y.harness,
         ...(y.runtime ? { runtime: y.runtime } : {}),
         ...(y.image ? { image: y.image } : {}),
         permissionMode: y.permission_mode,
@@ -171,12 +175,18 @@ export const createProfileBodySchema = z
     name: nameSchema.refine((n) => !isReservedProfileName(n), MSG.nameReserved),
     displayName: z.string().trim().min(1).max(80).optional(),
     description: profileDescriptionSchema,
+    /** The new scaffold's harness. A copy takes its source's, which it can't differ from. */
+    harness: harnessIdSchema.optional(),
     from: nameSchema.optional(),
     fromAgent: z.string().regex(REF_PATTERN).optional(),
   })
   .refine((b) => b.from === undefined || b.fromAgent === undefined, {
     message: "Pick a profile or an agent to copy, not both.",
     path: ["fromAgent"],
+  })
+  .refine((b) => b.harness !== undefined || b.from !== undefined || b.fromAgent !== undefined, {
+    message: "Pick a harness.",
+    path: ["harness"],
   });
 export const putProfileFileBodySchema = z.object({
   content: z.string().max(512 * 1024),

@@ -63,16 +63,20 @@ async function setup() {
   writeProfile(
     app.factoryHome,
     "lead",
-    "display_name: Lead\ndescription: Leads.\nruntime: local\n",
+    "display_name: Lead\ndescription: Leads.\nharness: claude\nruntime: local\n",
   );
-  writeProfile(app.factoryHome, "dev", "display_name: Dev\ndescription: Builds.\nruntime: local\n");
+  writeProfile(
+    app.factoryHome,
+    "dev",
+    "display_name: Dev\ndescription: Builds.\nharness: claude\nruntime: local\n",
+  );
   writeProfile(
     app.factoryHome,
     "designer",
-    "display_name: Designer\ndescription: Reviews\n  UI.\nruntime: local\n",
+    "display_name: Designer\ndescription: Reviews\n  UI.\nharness: claude\nruntime: local\n",
     { "skills/frontend-design/SKILL.md": "---\nname: frontend-design\ndescription: x\n---\n" },
   );
-  writeProfile(app.factoryHome, "ghost", "description: Haunts.\nruntime: local\n");
+  writeProfile(app.factoryHome, "ghost", "description: Haunts.\nharness: claude\nruntime: local\n");
   await app.app.profiles.scan();
   return { t: app, driver };
 }
@@ -223,7 +227,7 @@ test("a spawned child's agent.yaml is a profile copy without projects or credent
   const child = await row(t, r.handle);
   const dir = agentConfigDir(t.factoryHome, child.ref);
   const yaml = parse(readFileSync(path.join(dir, "agent.yaml"), "utf8"));
-  expect(yaml).toEqual({ runtime: "local" });
+  expect(yaml).toEqual({ harness: "claude", runtime: "local" });
   expect(readFileSync(path.join(dir, "AGENTS.md"), "utf8")).toBe("# dev\n");
 
   const effective = () => t.app.resolver.effective(child, lead);

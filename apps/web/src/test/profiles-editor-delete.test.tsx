@@ -33,6 +33,7 @@ const detail = (spawnableBy: Agent[] = []) => ({
     config: {
       displayName: "Designer",
       description: "Reviews designs.",
+      harness: "claude",
       permissionMode: "auto",
       skills: [],
       kits: [],

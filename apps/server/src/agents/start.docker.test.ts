@@ -147,7 +147,7 @@ async function setup(
   // What a create leaves behind: the agent's config files and an empty workspace.
   const configs = new AgentConfigStore({ factoryHome: home, lock });
   await configs.create(ref, {
-    "agent.yaml": `runtime: docker\ncredential: work\n${image ? `image: ${image}\n` : ""}`,
+    "agent.yaml": `harness: claude\nruntime: docker\ncredential: work\n${image ? `image: ${image}\n` : ""}`,
     "AGENTS.md": "# Dock\n",
   });
   mkdirSync(claudeConfigDir(workspace.workdir(ref)), { recursive: true });
@@ -241,7 +241,7 @@ async function setup(
 const handEditRuntime = (w: World, runtime: "docker" | "local") => {
   writeFileSync(
     path.join(agentConfigDir(w.home, w.ref), "agent.yaml"),
-    `runtime: ${runtime}\ncredential: work\n`,
+    `harness: claude\nruntime: ${runtime}\ncredential: work\n`,
   );
   w.runtimes.setNextImage(w.agent.id, w.runtimes.imageRef({ runtime, image: IMAGE }));
 };

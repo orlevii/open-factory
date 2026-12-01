@@ -42,6 +42,7 @@ export const profileSummary = (name: string, errors = 0) => ({
 export const profileConfig = (over: Partial<ProfileConfig> = {}): ProfileConfig => ({
   displayName: "Team Lead",
   description: "Leads the team",
+  harness: "claude",
   runtime: "local",
   permissionMode: "auto",
   skills: [],

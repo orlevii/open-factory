@@ -46,7 +46,7 @@ afterAll(() => t.close());
 /** The journal of a process boot woke: only the runtime it started with (nothing of the previous run's). */
 const woken = { runtime: "local", tasks: [], crons: [], takenAt: expect.any(String) };
 
-/** The agents whose agent.yaml names `runtime: docker` (the runtime of record); every other is local. */
+/** The agents whose agent.yaml names `harness: claude\nruntime: docker` (the runtime of record); every other is local. */
 const dockerIds = new Set<string>();
 
 /** One boot of the factory: real runtimes and Supervisor over the fake driver, and a fake Docker daemon. */

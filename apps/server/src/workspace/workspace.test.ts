@@ -40,12 +40,14 @@ function setup(fakeEnv: Record<string, string> = {}) {
   writeFileSync(path.join(configDir, "AGENTS.md"), "# Lead\n");
   writeFileSync(path.join(configDir, "skills/local/SKILL.md"), "s");
   const tplConfig = profileYamlSchema("lead").parse({
+    harness: "claude",
     display_name: "Lead",
     description: "Leads.",
     runtime: "local",
     skills: ["grilling"],
   });
   const config = {
+    harness: "claude",
     runtime: "local",
     permissionMode: "auto",
     projects: ["app"],

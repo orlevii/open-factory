@@ -19,6 +19,7 @@ export * from "./env-names.ts";
 export * from "./events.ts";
 export * from "./files.ts";
 export * from "./handle.ts";
+export * from "./harnesses/index.ts";
 export * from "./host.ts";
 export * from "./inbox.ts";
 export * from "./keys.ts";

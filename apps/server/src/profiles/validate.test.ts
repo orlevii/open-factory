@@ -33,7 +33,7 @@ function dirWith(files: Record<string, string>, name = "tech-lead") {
   return dir;
 }
 const base = {
-  "profile.yaml": "description: Leads.\ndisplay_name: Tech Lead\nruntime: local\n",
+  "profile.yaml": "description: Leads.\ndisplay_name: Tech Lead\nharness: claude\nruntime: local\n",
   "AGENTS.md": "# TL\n",
 };
 
@@ -51,48 +51,57 @@ test.each([
   // An unknown key is never echoed in the message (it could be a pasted value); its path carries it.
   [
     "schema",
-    { "profile.yaml": "description: Leads.\ndisplay_name: X\nmodle: opus\n" },
+    { "profile.yaml": "harness: claude\ndescription: Leads.\ndisplay_name: X\nmodle: opus\n" },
     /^Unknown field\.$/,
   ],
   [
     "model that looks like a flag",
     {
       "profile.yaml":
-        "description: Leads.\ndisplay_name: X\nmodel: --dangerously-skip-permissions\n",
+        "harness: claude\ndescription: Leads.\ndisplay_name: X\nmodel: --dangerously-skip-permissions\n",
     },
     /Can't start with a dash\./,
+  ],
+  [
+    "a profile.yaml without harness is invalid",
+    { "profile.yaml": "description: Leads.\ndisplay_name: X\n" },
+    /^harness: Use a harness id, like claude\.$/,
   ],
   ["a name key", { "profile.yaml": "name: tech-lead\ndescription: D.\n" }, /^Unknown field\.$/],
   [
     "a can_spawn key",
-    { "profile.yaml": "description: D.\ncan_spawn: [dev]\n" },
+    { "profile.yaml": "harness: claude\ndescription: D.\ncan_spawn: [dev]\n" },
     /^Unknown field\.$/,
   ],
-  ["no description", { "profile.yaml": "display_name: X\n" }, /Add a one-line description\./],
+  [
+    "no description",
+    { "profile.yaml": "harness: claude\ndisplay_name: X\n" },
+    /Add a one-line description\./,
+  ],
   ["a multi-line description", { "profile.yaml": 'description: "one\\ntwo"\n' }, /One line only\./],
   [
     "a skill that hasn't been added",
-    { "profile.yaml": "description: Leads.\ndisplay_name: X\nskills: [nope]\n" },
+    { "profile.yaml": "harness: claude\ndescription: Leads.\ndisplay_name: X\nskills: [nope]\n" },
     /^Skill nope hasn't been added in Skills\.$/,
   ],
   [
     "a skill both listed and bundled",
     {
-      "profile.yaml": "description: Leads.\ndisplay_name: X\nskills: [grilling]\n",
+      "profile.yaml": "harness: claude\ndescription: Leads.\ndisplay_name: X\nskills: [grilling]\n",
       "skills/grilling/SKILL.md": "x",
     },
     /^grilling is bundled here and listed from the Library: pick one\.$/,
   ],
   [
     "a projects key",
-    { "profile.yaml": "description: Leads.\ndisplay_name: X\nprojects: [web]\n" },
+    { "profile.yaml": "harness: claude\ndescription: Leads.\ndisplay_name: X\nprojects: [web]\n" },
     /^Unknown field\.$/,
   ],
   [
     "bypass + local",
     {
       "profile.yaml":
-        "description: Leads.\ndisplay_name: X\nruntime: local\npermission_mode: bypass\n",
+        "description: Leads.\ndisplay_name: X\nharness: claude\nruntime: local\npermission_mode: bypass\n",
     },
     /bypass/,
   ],
@@ -105,13 +114,16 @@ test.each([
     "factory env in secrets",
     {
       "profile.yaml":
-        "description: Leads.\ndisplay_name: X\nsecrets:\n  OPEN_FACTORY_X: github-token\n",
+        "harness: claude\ndescription: Leads.\ndisplay_name: X\nsecrets:\n  OPEN_FACTORY_X: github-token\n",
     },
     /^Reserved by the factory\.$/,
   ],
   [
     "a missing secret key, at write",
-    { "profile.yaml": "description: Leads.\ndisplay_name: X\nsecrets:\n  NPM_TOKEN: npm\n" },
+    {
+      "profile.yaml":
+        "harness: claude\ndescription: Leads.\ndisplay_name: X\nsecrets:\n  NPM_TOKEN: npm\n",
+    },
     /^No such secret\.$/,
   ],
   ["mcp without mcpServers", { "mcp.json": "{}" }, /mcpServers/],
@@ -132,7 +144,10 @@ test.each([
 test.each([
   [
     "a missing secret key, at scan",
-    { "profile.yaml": "description: Leads.\ndisplay_name: X\nsecrets:\n  NPM_TOKEN: npm\n" },
+    {
+      "profile.yaml":
+        "harness: claude\ndescription: Leads.\ndisplay_name: X\nsecrets:\n  NPM_TOKEN: npm\n",
+    },
     /^No such secret\.$/,
   ],
   [
@@ -152,11 +167,14 @@ test.each([
 
 test("schema issue carries the yaml line; json issue carries line and column", async () => {
   const r = await validateProfile(
-    dirWith({ ...base, "profile.yaml": "description: Leads.\ndisplay_name: X\nskills:\n  - ..\n" }),
+    dirWith({
+      ...base,
+      "profile.yaml": "harness: claude\ndescription: Leads.\ndisplay_name: X\nskills:\n  - ..\n",
+    }),
     "tech-lead",
     ctx,
   );
-  expect(r.issues[0]).toMatchObject({ file: "profile.yaml", line: 4 });
+  expect(r.issues[0]).toMatchObject({ file: "profile.yaml", line: 5 });
   const j = await validateProfile(
     dirWith({ ...base, "settings.json": '{\n "a": 1,\n}' }),
     "tech-lead",
@@ -167,7 +185,10 @@ test("schema issue carries the yaml line; json issue carries line and column", a
 
 test("an unknown key: the message stays constant, the path and line carry the key", async () => {
   const r = await validateProfile(
-    dirWith({ ...base, "profile.yaml": "description: Leads.\ndisplay_name: X\nmodle: opus\n" }),
+    dirWith({
+      ...base,
+      "profile.yaml": "harness: claude\ndescription: Leads.\ndisplay_name: X\nmodle: opus\n",
+    }),
     "tech-lead",
     ctx,
   );
@@ -177,7 +198,7 @@ test("an unknown key: the message stays constant, the path and line carry the ke
       file: "profile.yaml",
       message: "Unknown field.",
       path: "profile.modle",
-      line: 3,
+      line: 4,
     },
   ]);
 });
@@ -185,7 +206,7 @@ test("an unknown key: the message stays constant, the path and line carry the ke
 test("override substitutes unsaved content for one file", async () => {
   const dir = dirWith(base);
   const r = await validateProfile(dir, "tech-lead", ctx, {
-    "profile.yaml": "description: Leads.\ndisplay_name: X\nmodle: x\n",
+    "profile.yaml": "harness: claude\ndescription: Leads.\ndisplay_name: X\nmodle: x\n",
   });
   expect(r.issues.map((i) => i.path)).toContainEqual("profile.modle");
 });
@@ -218,13 +239,14 @@ test("gate off: validator warns on runtime: local", async () => {
       severity: "warning",
       file: "profile.yaml",
       message: "The local runtime is disabled on this factory.",
-      line: 3,
+      line: 4,
       path: "profile.runtime",
     },
   ]);
   const docker = dirWith({
     ...base,
-    "profile.yaml": "description: Leads.\ndisplay_name: Tech Lead\nruntime: docker\n",
+    "profile.yaml":
+      "description: Leads.\ndisplay_name: Tech Lead\nharness: claude\nruntime: docker\n",
   });
   expect(
     (await validateProfile(docker, "tech-lead", { ...ctx, localRuntimeAllowed: false })).issues,
@@ -233,7 +255,7 @@ test("gate off: validator warns on runtime: local", async () => {
 
 test("a profile image is any Docker reference: a bare local tag or a registry one", async () => {
   for (const image of ["smoke", "docker.io/library/ubuntu"]) {
-    const yaml = `description: Leads.\ndisplay_name: Tech Lead\nruntime: docker\nimage: ${image}\n`;
+    const yaml = `description: Leads.\ndisplay_name: Tech Lead\nharness: claude\nruntime: docker\nimage: ${image}\n`;
     const r = await validateProfile(dirWith({ ...base, "profile.yaml": yaml }), "tech-lead", ctx);
     expect(r.issues).toEqual([]);
   }
@@ -254,7 +276,7 @@ test("an MCP reference to a secret or env var raises nothing", async () => {
   const files = {
     ...base,
     "profile.yaml":
-      "description: Leads.\ndisplay_name: X\nsecrets:\n  GH_TOKEN: github-token\nenv:\n  REGION: eu\n",
+      "harness: claude\ndescription: Leads.\ndisplay_name: X\nsecrets:\n  GH_TOKEN: github-token\nenv:\n  REGION: eu\n",
     "mcp.json":
       '{"mcpServers":{"gh":{"url":"u","headers":{"A":"Bearer ${GH_TOKEN}"},"env":{"R":"${REGION}"}}}}',
   };
@@ -263,7 +285,12 @@ test("an MCP reference to a secret or env var raises nothing", async () => {
 
 test("validateProfile returns the parsed profile.yaml object", async () => {
   const r = await validateProfile(dirWith(base), "tech-lead", ctx);
-  expect(r.yaml).toEqual({ description: "Leads.", display_name: "Tech Lead", runtime: "local" });
+  expect(r.yaml).toEqual({
+    harness: "claude",
+    description: "Leads.",
+    display_name: "Tech Lead",
+    runtime: "local",
+  });
 });
 
 test("a symlinked skill folder is an error", async () => {
@@ -307,12 +334,12 @@ test("the real skill folders come back sorted, as bundledSkills", async () => {
 
 const baseDoc = () => ({
   ...emptyDoc(),
-  yaml: { description: "Dev.", display_name: "Dev", runtime: "local" },
+  yaml: { harness: "claude", description: "Dev.", display_name: "Dev", runtime: "local" },
 });
 
 test("validateEffective roots paths at profile., settings. and mcp.", () => {
   const doc = {
-    yaml: { description: "Dev.", display_name: "Dev", skills: ["nope"] },
+    yaml: { harness: "claude", description: "Dev.", display_name: "Dev", skills: ["nope"] },
     settings: { permissions: { defaultMode: "x" } },
     mcp: { mcpServers: { factory: {} } },
   };
@@ -334,7 +361,7 @@ test("a skill the Library lists but can't find in its folder is missing, whateve
   };
   const doc = {
     ...baseDoc(),
-    yaml: { description: "Dev.", display_name: "Dev", skills: ["gone"] },
+    yaml: { harness: "claude", description: "Dev.", display_name: "Dev", skills: ["gone"] },
   };
   const issues = await validateEffective(doc, { ...ctx, library });
   expect(issues.map((i) => [i.path, i.message])).toEqual([
@@ -347,7 +374,12 @@ test("a skill both listed and bundled is the in-layer pick-one issue (§7.2), an
   const issues = await validateEffective(
     {
       ...baseDoc(),
-      yaml: { description: "Dev.", display_name: "Dev", skills: ["grilling", "mine", "nope"] },
+      yaml: {
+        harness: "claude",
+        description: "Dev.",
+        display_name: "Dev",
+        skills: ["grilling", "mine", "nope"],
+      },
     },
     { ...ctx, profileDir: dir },
   );
@@ -396,7 +428,10 @@ test("schema issues are rooted like the semantic ones; a name key is an unknown 
   );
   expect(r.issues.map((i) => [i.path, i.message])).toEqual([["profile.name", "Unknown field."]]);
   const z = await validateProfile(
-    dirWith({ ...base, "profile.yaml": "description: Leads.\ndisplay_name: X\nmodle: o\n" }),
+    dirWith({
+      ...base,
+      "profile.yaml": "harness: claude\ndescription: Leads.\ndisplay_name: X\nmodle: o\n",
+    }),
     "tech-lead",
     ctx,
   );
@@ -407,7 +442,7 @@ describe("secrets: ENV: key assignments on profile.yaml", () => {
   const withSecrets = (secrets: string) =>
     dirWith({
       ...base,
-      "profile.yaml": `description: Leads.\ndisplay_name: X\nsecrets:\n${secrets}`,
+      "profile.yaml": `harness: claude\ndescription: Leads.\ndisplay_name: X\nsecrets:\n${secrets}`,
     });
 
   test.each(["CLAUDE_CONFIG_DIR", "PATH", "HOME", "LD_PRELOAD"])(
@@ -467,7 +502,10 @@ describe("secrets: ENV: key assignments on profile.yaml", () => {
     ["secrets", "secrets:\n  sk-proj-AbCdEf123: github-token\n"],
     ["env", "env:\n  sk-proj-AbCdEf123: x\n"],
   ])("a token as a name in %s reaches no path or message", async (map, yaml) => {
-    const dir = dirWith({ ...base, "profile.yaml": `description: Leads.\n${yaml}` });
+    const dir = dirWith({
+      ...base,
+      "profile.yaml": `harness: claude\ndescription: Leads.\n${yaml}`,
+    });
     for (const mode of ["write", "scan"] as const) {
       const r = await validateProfile(dir, "tech-lead", { ...ctx, mode });
       expect(r.issues.length).toBeGreaterThan(0);
@@ -492,7 +530,7 @@ describe("secrets: ENV: key assignments on profile.yaml", () => {
       dirWith({
         ...base,
         "profile.yaml":
-          "description: Leads.\ndisplay_name: X\nenv:\n  GH_TOKEN: x\nsecrets:\n  GH_TOKEN: github-token\n",
+          "harness: claude\ndescription: Leads.\ndisplay_name: X\nenv:\n  GH_TOKEN: x\nsecrets:\n  GH_TOKEN: github-token\n",
       }),
       "tech-lead",
       ctx,
@@ -507,18 +545,21 @@ describe("kits: on profile.yaml", () => {
   test("write: a missing or invalid kit is `No such kit.` at its index; scan: the same as a warning", async () => {
     const dir = dirWith({
       ...base,
-      "profile.yaml": "description: Leads.\nkits: [github, ghost]\n",
+      "profile.yaml": "harness: claude\ndescription: Leads.\nkits: [github, ghost]\n",
     });
     const at = (mode: SecretCheck) =>
       validateProfile(dir, "tech-lead", { ...ctx, mode }).then((r) =>
         r.issues.map((i) => [i.severity, i.path, i.message, i.line]),
       );
-    expect(await at("write")).toEqual([["error", "profile.kits.1", "No such kit.", 2]]);
-    expect(await at("scan")).toEqual([["warning", "profile.kits.1", "No such kit.", 2]]);
+    expect(await at("write")).toEqual([["error", "profile.kits.1", "No such kit.", 3]]);
+    expect(await at("scan")).toEqual([["warning", "profile.kits.1", "No such kit.", 3]]);
   });
 
   test("a valid kit list has no issues", async () => {
-    const dir = dirWith({ ...base, "profile.yaml": "description: Leads.\nkits: [github]\n" });
+    const dir = dirWith({
+      ...base,
+      "profile.yaml": "harness: claude\ndescription: Leads.\nkits: [github]\n",
+    });
     expect((await validateProfile(dir, "tech-lead", ctx)).issues).toEqual([]);
   });
 });

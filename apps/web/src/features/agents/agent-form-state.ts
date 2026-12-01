@@ -168,7 +168,8 @@ export function toCreateBody(d: CreateDraft): CreateAgentBody {
   return {
     handle: d.handle,
     reportsTo: d.managerRef,
-    ...(d.profile ? { profile: d.profile } : {}),
+    // Claude Code is the only harness: a blank agent names it, a profile's copy already carries its own.
+    ...(d.profile ? { profile: d.profile } : { harness: "claude" as const }),
     ...(name ? { displayName: name } : {}),
     ...(description ? { description } : {}),
     ...(runtime ? { runtime } : {}),

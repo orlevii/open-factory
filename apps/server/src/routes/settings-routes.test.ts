@@ -163,7 +163,7 @@ test("projects: create 201, list, patch, conflicts, delete 204 or 409", async ()
   // Dropped from agent.yaml (a hand edit): no longer in use.
   writeFileSync(
     path.join(agentConfigDir(t.factoryHome, agent.ref), "agent.yaml"),
-    "runtime: local\n",
+    "harness: claude\nruntime: local\n",
   );
   expect((await call("DELETE", "/api/projects/app")).statusCode).toBe(204);
 });

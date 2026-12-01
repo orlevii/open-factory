@@ -72,7 +72,10 @@ beforeAll(async () => {
   repo = mkdtempSync(path.join(tmpdir(), "repo-"));
   await t.app.projects.create({ name: "site", hostPath: repo });
   // A valid source profile with a skill and a files/ folder (which a copy leaves behind).
-  writeProfile("dev", "display_name: Developer\ndescription: The source\nruntime: docker\n");
+  writeProfile(
+    "dev",
+    "display_name: Developer\ndescription: The source\nharness: claude\nruntime: docker\n",
+  );
   writeFileSync(path.join(dirOf("dev"), "AGENTS.md"), "# Developer\n\nWrite code.\n");
   writeFileSync(path.join(dirOf("dev"), "settings.json"), "{}");
   mkdirSync(path.join(dirOf("dev"), "skills", "helper"), { recursive: true });
@@ -82,7 +85,7 @@ beforeAll(async () => {
   );
   mkdirSync(path.join(dirOf("dev"), "files"), { recursive: true });
   writeFileSync(path.join(dirOf("dev"), "files", "note.txt"), "not copied");
-  writeProfile("lead", "description: Leads\nruntime: docker\n");
+  writeProfile("lead", "description: Leads\nharness: claude\nruntime: docker\n");
   await t.app.profiles.scan();
   const create = (handle: string, extra: object = {}) =>
     t.app.agents.create(
@@ -157,6 +160,7 @@ test("create_profile without from writes the scaffold, lists it and publishes pr
   const spy = frames();
   try {
     const r = await call("hr-bot", "create_profile", {
+      harness: "claude",
       name: "scaffold",
       display_name: "Scaffold",
       description: "Fresh",
@@ -166,6 +170,7 @@ test("create_profile without from writes the scaffold, lists it and publishes pr
     expect(parse(read("scaffold", "profile.yaml"))).toEqual({
       display_name: "Scaffold",
       description: "Fresh",
+      harness: "claude",
     });
     expect(read("scaffold", "AGENTS.md")).toBe("# Scaffold\n");
     expect((await call("hr-bot", "list_profiles", {})).json).toContainEqual(
@@ -186,6 +191,7 @@ test("create_profile without from writes the scaffold, lists it and publishes pr
 
 test("create_profile with from copies the files and skills, rewrites the identity and leaves files/ behind", async () => {
   const r = await call("hr-bot", "create_profile", {
+    harness: "claude",
     name: "copy-of-dev",
     display_name: "Copy",
     description: "A copy",
@@ -205,6 +211,7 @@ test("create_profile from_agent saves the agent as a profile without its credent
   const spy = frames();
   try {
     const r = await call("hr-bot", "create_profile", {
+      harness: "claude",
       name: "seasoned-dev",
       description: "Saved from an agent",
       from_agent: await t.refOf("seasoned"),
@@ -238,6 +245,7 @@ test("create_profile from_agent saves the agent as a profile without its credent
 
 test("create_profile from_agent takes a handle and refuses someone who isn't an agent", async () => {
   const r = await call("hr-bot", "create_profile", {
+    harness: "claude",
     name: "plain-copy",
     description: "Plain",
     from_agent: "@plain",
@@ -245,6 +253,7 @@ test("create_profile from_agent takes a handle and refuses someone who isn't an 
   expect(r.err, r.text).toBe(false);
   expect(existsSync(dirOf("plain-copy"))).toBe(true);
   const ghost = await call("hr-bot", "create_profile", {
+    harness: "claude",
     name: "ghost-copy",
     description: "Ghost",
     from_agent: "@ghost",
@@ -254,25 +263,52 @@ test("create_profile from_agent takes a handle and refuses someone who isn't an 
 });
 
 test("create_profile refuses an existing name, a missing source, a reserved name and both sources, and writes nothing", async () => {
-  expect((await call("hr-bot", "create_profile", { name: "dev", description: "Again" })).text).toBe(
-    "name: A profile with this name exists.",
-  );
   expect(
-    (await call("hr-bot", "create_profile", { name: "dev", description: "Self", from: "dev" }))
-      .text,
+    (
+      await call("hr-bot", "create_profile", {
+        harness: "claude",
+        name: "dev",
+        description: "Again",
+      })
+    ).text,
   ).toBe("name: A profile with this name exists.");
   expect(
-    (await call("hr-bot", "create_profile", { name: "gone", description: "G", from: "nope" })).text,
+    (
+      await call("hr-bot", "create_profile", {
+        harness: "claude",
+        name: "dev",
+        description: "Self",
+        from: "dev",
+      })
+    ).text,
+  ).toBe("name: A profile with this name exists.");
+  expect(
+    (
+      await call("hr-bot", "create_profile", {
+        harness: "claude",
+        name: "gone",
+        description: "G",
+        from: "nope",
+      })
+    ).text,
   ).toBe("Profile nope not found.");
-  const reserved = await call("hr-bot", "create_profile", { name: "new", description: "N" });
+  const reserved = await call("hr-bot", "create_profile", {
+    harness: "claude",
+    name: "new",
+    description: "N",
+  });
   expect(reserved.err).toBe(true);
   expect(reserved.text).toBe(
     "Input validation error: Invalid arguments for tool create_profile: name: That name is reserved.",
   );
-  const noDescription = await call("hr-bot", "create_profile", { name: "undescribed" });
+  const noDescription = await call("hr-bot", "create_profile", {
+    harness: "claude",
+    name: "undescribed",
+  });
   expect(noDescription.err).toBe(true);
   expect(noDescription.text).toContain("description");
   const both = await call("hr-bot", "create_profile", {
+    harness: "claude",
     name: "both",
     description: "B",
     from: "dev",
@@ -284,9 +320,10 @@ test("create_profile refuses an existing name, a missing source, a reserved name
 });
 
 test("create_profile from an invalid source says so and leaves no folder", async () => {
-  writeProfile("broken", "description: Broken\nruntime: docker\n");
+  writeProfile("broken", "description: Broken\nharness: claude\nruntime: docker\n");
   writeFileSync(path.join(dirOf("broken"), "settings.json"), "{ not json");
   const r = await call("hr-bot", "create_profile", {
+    harness: "claude",
     name: "copy-of-broken",
     description: "Copy",
     from: "broken",
@@ -429,14 +466,22 @@ test("no profile tool result holds a secret value, a credential token or a host 
     ["list_profiles", {}, false],
     ["get_profile", { name: "lead" }, false],
     ["get_profile", { name: "dev" }, false],
-    ["create_profile", { name: "scan-1", description: "S" }, false],
-    ["create_profile", { name: "scan-2", description: "S", from: "lead" }, false],
-    ["create_profile", { name: "scan-3", description: "S", from_agent: "@seasoned" }, false],
+    ["create_profile", { harness: "claude", name: "scan-1", description: "S" }, false],
+    [
+      "create_profile",
+      { harness: "claude", name: "scan-2", description: "S", from: "lead" },
+      false,
+    ],
+    [
+      "create_profile",
+      { harness: "claude", name: "scan-3", description: "S", from_agent: "@seasoned" },
+      false,
+    ],
     ["get_profile", { name: "scan-3" }, false],
     ["delete_profile", { name: "scan-1" }, false],
     ["delete_profile", { name: "lead" }, true],
     ["get_profile", { name: "nope" }, true],
-    ["create_profile", { name: "scan-2", description: "S" }, true],
+    ["create_profile", { harness: "claude", name: "scan-2", description: "S" }, true],
     [
       "write_profile_file",
       { name: "lead", file: "settings.json", content: "{}", base_hash: "stale" },

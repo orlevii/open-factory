@@ -8,6 +8,7 @@ import { makeTestApp } from "../test/helpers.ts";
 const SECRET = "sk-ant-oat01-SECRETSHAPED0123456789";
 const YAML = `# my profile
 display_name: Dev # shown in the UI
+harness: claude
 runtime: docker
 model: opus
 description: keep me
@@ -71,6 +72,7 @@ test("GET returns the doc without the derived key, hashes and bundled skills", a
   expect(c.issues).toEqual([]);
   expect(c.doc?.yaml).toEqual({
     display_name: "Dev",
+    harness: "claude",
     runtime: "docker",
     model: "opus",
     description: "keep me",
@@ -86,8 +88,8 @@ test("malformed files never echo their text in the issues", async () => {
   for (const [f, text] of [
     ["settings.json", `{"k": ${SECRET}}`],
     ["mcp.json", `{"mcpServers": {"gh": {"env": {"T": ${SECRET}}}}}`],
-    ["profile.yaml", `description: x\ndisplay_name: ${SECRET}: x\n`],
-    ["profile.yaml", `description: x\nmodel: *${SECRET}\n`],
+    ["profile.yaml", `harness: claude\ndescription: x\ndisplay_name: ${SECRET}: x\n`],
+    ["profile.yaml", `harness: claude\ndescription: x\nmodel: *${SECRET}\n`],
     ["profile.yaml", `%YAML ${SECRET}\n---\ndescription: x\n`],
   ] as const) {
     await reset();

@@ -33,7 +33,7 @@ const writeProfile = (home: string, name: string, extraYaml = "") => {
   mkdirSync(d, { recursive: true });
   writeFileSync(
     path.join(d, "profile.yaml"),
-    `description: The ${name}.\nruntime: local\n${extraYaml}`,
+    `description: The ${name}.\nharness: claude\nruntime: local\n${extraYaml}`,
   );
   writeFileSync(path.join(d, "AGENTS.md"), `# ${name}\n`);
 };
@@ -228,7 +228,7 @@ test("S7 scenario: a lead spawns a pair, they collaborate, it terminates them an
     // Local: no container to remove.
     expect(
       readFileSync(path.join(agentConfigDir(h.factoryHome, row?.ref ?? ""), "agent.yaml"), "utf8"),
-    ).toContain("runtime: local");
+    ).toContain("harness: claude\nruntime: local");
     await settle(handle);
     expect(procOf(handle).stopped).toBe(true);
   }

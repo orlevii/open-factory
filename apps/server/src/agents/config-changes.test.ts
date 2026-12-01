@@ -367,7 +367,10 @@ test("a profile whose skill became missing shows the issue after libraryChanged,
   writeFileSync(path.join(src, "tdd", "SKILL.md"), "---\nname: tdd\n---\n# tdd\n");
   const dir = path.join(home, "profiles", "lib-t");
   mkdirSync(dir, { recursive: true });
-  writeFileSync(path.join(dir, "profile.yaml"), "description: T.\nskills: [tdd]\n");
+  writeFileSync(
+    path.join(dir, "profile.yaml"),
+    "harness: claude\ndescription: T.\nskills: [tdd]\n",
+  );
   writeFileSync(path.join(dir, "AGENTS.md"), "# T\n");
   const cfg = loadConfig({
     DATABASE_URL: h.t.url,

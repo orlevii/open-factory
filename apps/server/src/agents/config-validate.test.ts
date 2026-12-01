@@ -1,4 +1,4 @@
-import type { Actor, ConfigDoc } from "@open-factory/shared";
+import { type Actor, type ConfigDoc, HARNESS_FIXED } from "@open-factory/shared";
 import { describe, expect, test } from "vitest";
 import { validateConfigWrite } from "./config-validate.ts";
 
@@ -6,7 +6,7 @@ const human: Actor = { kind: "human", ref: "k7x2m9qd", handle: "or" };
 const agent: Actor = { kind: "agent", id: "a1", ref: "a1a1a1a1", handle: "hr" };
 
 const doc = (yaml: Record<string, unknown>, over: Partial<ConfigDoc> = {}): ConfigDoc => ({
-  yaml: { runtime: "docker", ...yaml },
+  yaml: { harness: "claude", runtime: "docker", ...yaml },
   settings: {},
   mcp: { mcpServers: {} },
   ...over,
@@ -85,6 +85,59 @@ describe("validateConfigWrite", () => {
     });
     test("a spawned agent's doc without a credential gets no issue", () => {
       expect(check(doc({ credential: undefined }), { persistent: false })).toEqual([]);
+    });
+  });
+
+  describe("the harness", () => {
+    test("agent.yaml without harness is refused with the field named", () => {
+      const noHarness = {
+        yaml: { runtime: "docker", credential: "work" },
+        settings: {},
+        mcp: { mcpServers: {} },
+      };
+      for (const actor of [human, agent]) {
+        const issues = check(noHarness, { before: null, actor });
+        expect(issues.map((i) => i.path)).toContain("harness");
+        expect(issues.find((i) => i.path === "harness")).toMatchObject({
+          severity: "error",
+          file: "agent.yaml",
+          message: expect.stringContaining("harness"),
+        });
+      }
+    });
+    test.each(["human", "agent"] as const)("a %s can't change an agent's harness", (who) => {
+      const actor = who === "human" ? human : agent;
+      const after = (yaml: Record<string, unknown>): ConfigDoc => ({
+        yaml: { runtime: "docker", credential: "work", ...yaml },
+        settings: {},
+        mcp: { mcpServers: {} },
+      });
+      const before = doc({ harness: "claude" });
+      for (const next of [after({}), after({ harness: "codex" }), after({ harness: 1 })])
+        expect(check(next, { before, actor })).toEqual([
+          { severity: "error", file: "agent.yaml", path: "harness", message: HARNESS_FIXED },
+        ]);
+      expect(check(doc({ harness: "claude", model: "opus" }), { before, actor })).toEqual([]);
+    });
+    test("a profile's harness is fixed too, and a profile.yaml without one is refused", () => {
+      const write = (yaml: Record<string, unknown>, before: Record<string, unknown> | null) =>
+        validateConfigWrite({
+          target: "profile",
+          persistent: false,
+          before: before ? { yaml: before, settings: {}, mcp: { mcpServers: {} } } : null,
+          after: { yaml, settings: {}, mcp: { mcpServers: {} } },
+          actor: human,
+          refs: refs(),
+          local: false,
+          localKits: new Set(),
+          localRuntimeAllowed: true,
+        });
+      const was = { harness: "claude", description: "D." };
+      expect(write({ description: "D." }, was)).toEqual([
+        { severity: "error", file: "profile.yaml", path: "harness", message: HARNESS_FIXED },
+      ]);
+      expect(write({ description: "D." }, null).map((i) => i.path)).toEqual(["harness"]);
+      expect(write(was, was)).toEqual([]);
     });
   });
 
@@ -315,7 +368,11 @@ describe("validateConfigWrite", () => {
           target: "profile",
           persistent: false,
           before: null,
-          after: { yaml: { description: "D.", secrets }, settings: {}, mcp: { mcpServers: {} } },
+          after: {
+            yaml: { harness: "claude", description: "D.", secrets },
+            settings: {},
+            mcp: { mcpServers: {} },
+          },
           actor,
           refs: refs(),
           local: false,

@@ -14,7 +14,7 @@ export async function seedConfigAgent(
   factoryHome: string,
   a: {
     handle: string;
-    /** The agent.yaml text (default `runtime: local`); `null` writes no file. */
+    /** The agent.yaml text (default `harness: claude\nruntime: local`); `null` writes no file. */
     yaml?: string | null;
     archived?: boolean;
     terminated?: boolean;
@@ -33,7 +33,7 @@ export async function seedConfigAgent(
     archivedAt: a.archived ? new Date() : null,
     terminatedAt: a.terminated ? new Date() : null,
   });
-  const yaml = a.yaml === undefined ? "runtime: local\n" : a.yaml;
+  const yaml = a.yaml === undefined ? "harness: claude\nruntime: local\n" : a.yaml;
   const dir = agentConfigDir(factoryHome, ref);
   mkdirSync(dir, { recursive: true });
   if (yaml !== null) writeFileSync(path.join(dir, "agent.yaml"), yaml);

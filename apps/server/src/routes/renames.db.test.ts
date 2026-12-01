@@ -17,7 +17,7 @@ beforeEach(async () => {
   mkdirSync(dir, { recursive: true });
   writeFileSync(
     path.join(dir, "profile.yaml"),
-    "display_name: Lead\ndescription: Leads.\nruntime: local\n",
+    "display_name: Lead\ndescription: Leads.\nharness: claude\nruntime: local\n",
   );
   writeFileSync(path.join(dir, "AGENTS.md"), "# Lead\n");
   const credId = randomUUID();

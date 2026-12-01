@@ -41,6 +41,7 @@ const b = (from: string, name: string) => ({
 const SRC_YAML = `# keep this comment
 display_name: Dev
 description: Original
+harness: claude
 runtime: docker
 effort: high # trailing note
 `;
@@ -182,7 +183,7 @@ test("an unknown source is a 404", async () => {
 
 test("an agent can't copy a local source", async () => {
   source("localsrc", {
-    "profile.yaml": "description: L.\nruntime: local\n",
+    "profile.yaml": "description: L.\nharness: claude\nruntime: local\n",
   });
   await idx.scan();
   await expect(idx.copyFrom(b("localsrc", "c-localsrc"), hr)).rejects.toThrow(
@@ -214,7 +215,7 @@ test("a copy named new is a 400 on name, and nothing is written", async () => {
 });
 
 test("Review Focus 1: a source without a description is refused", async () => {
-  source("nodesc-src", { "profile.yaml": "display_name: X\n" });
+  source("nodesc-src", { "profile.yaml": "harness: claude\ndisplay_name: X\n" });
   await idx.scan();
   await expect(idx.copyFrom(b("nodesc-src", "from-nodesc"), human)).rejects.toMatchObject({
     status: 409,
@@ -224,6 +225,7 @@ test("Review Focus 1: a source without a description is refused", async () => {
 });
 
 const AGENT_YAML = `# the agent's own note
+harness: claude
 runtime: docker
 model: opus
 credential: team
@@ -310,7 +312,7 @@ test("fromAgent from an unknown agent is a 404", async () => {
 });
 
 test("rule 7: a manage_org agent can't save a local-runtime agent as a profile; a human can", async () => {
-  const a = await sourceAgent("localy", "runtime: local\n");
+  const a = await sourceAgent("localy", "harness: claude\nruntime: local\n");
   await expect(
     idx.fromAgent({ name: "saved-local-a", description: "D.", agentRef: a.ref }, hr),
   ).rejects.toThrow(new OrgRefusedError(LOCAL_RUNTIME_REFUSAL));
@@ -332,7 +334,7 @@ test("a manage_org agent saves a docker agent as a profile", async () => {
 test("Save as profile copies permission_mode: bypass and a custom image faithfully on a docker agent", async () => {
   const a = await sourceAgent(
     "bypasser",
-    "runtime: docker\nimage: ghcr.io/acme/dev:1.2\npermission_mode: bypass\n",
+    "harness: claude\nruntime: docker\nimage: ghcr.io/acme/dev:1.2\npermission_mode: bypass\n",
   );
   const { issues } = await idx.fromAgent(
     { name: "saved-bypass", description: "D.", agentRef: a.ref },
@@ -354,7 +356,10 @@ test("Save as profile copies permission_mode: bypass and a custom image faithful
 
 test("local + bypass can't result: an agent is refused (rule 7), a human gets a 400 and nothing is written", async () => {
   // A hand-written agent.yaml: agent writes refuse this pair, so only the file itself can hold it.
-  const a = await sourceAgent("local-bypass", "runtime: local\npermission_mode: bypass\n");
+  const a = await sourceAgent(
+    "local-bypass",
+    "harness: claude\nruntime: local\npermission_mode: bypass\n",
+  );
   await expect(
     idx.fromAgent({ name: "saved-lb-a", description: "D.", agentRef: a.ref }, hr),
   ).rejects.toThrow(new OrgRefusedError(LOCAL_RUNTIME_REFUSAL));

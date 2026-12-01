@@ -11,7 +11,8 @@ import {
 } from "./inherit.ts";
 
 /** The child as agent.yaml gives it (the profile copy at a spawn, the child's own config at its start). */
-const child = (o: object = {}): ChildConfig => agentYamlSchema.parse({ runtime: "docker", ...o });
+const child = (o: object = {}): ChildConfig =>
+  agentYamlSchema.parse({ harness: "claude", runtime: "docker", ...o });
 const none = { permissionsDeny: [], softDeny: [], hardDeny: [] };
 const spawner = (o: Partial<SpawnerState> = {}): SpawnerState => ({
   runtime: "docker",
@@ -95,7 +96,7 @@ test("allowed: local from local (gate on), bypass from bypass", () => {
 const eff = (yaml: object, settings: object = {}): Effective =>
   ({
     doc: { yaml: {}, settings, mcp: { mcpServers: {} } },
-    config: agentYamlSchema.parse({ runtime: "local", ...yaml }),
+    config: agentYamlSchema.parse({ harness: "claude", runtime: "local", ...yaml }),
   }) as unknown as Effective;
 
 test("spawnerHolds: the spawner runs locally only when both started and current say so (fail closed)", () => {

@@ -54,7 +54,7 @@ const writeProfile = (name: string, extra = "") => {
   mkdirSync(d, { recursive: true });
   writeFileSync(
     path.join(d, "profile.yaml"),
-    `description: The ${name} profile\nruntime: docker\n${extra}`,
+    `description: The ${name} profile\nharness: claude\nruntime: docker\n${extra}`,
   );
   writeFileSync(path.join(d, "AGENTS.md"), `# ${name}\n`);
   return d;
@@ -176,6 +176,7 @@ test("a handler reached with a revoked caller row refuses with the sentence", as
 });
 
 const createArgs = (handle: string, extra: object = {}) => ({
+  harness: "claude",
   profile: "dev",
   handle: `@${handle}`,
   display_name: "C",
@@ -210,6 +211,16 @@ test("create_agent without reports_to is refused and creates nothing", async () 
   expect(r.text).toContain("reports_to");
   expect(
     await t.sql`select 1 from agents where id = (select id from principals where handle = 'no-boss')`,
+  ).toHaveLength(0);
+});
+
+test("create_agent without harness is refused and creates nothing", async () => {
+  const { harness: _h, ...args } = createArgs("no-harness", { reports_to: "@or" });
+  const r = await call("hr-bot", "create_agent", args);
+  expect(r.err).toBe(true);
+  expect(r.text).toContain("harness");
+  expect(
+    await t.sql`select 1 from agents where id = (select id from principals where handle = 'no-harness')`,
   ).toHaveLength(0);
 });
 
@@ -286,6 +297,7 @@ test("update_agent changing reports_to goes through the one configure save and r
 
 test("create_agent with a taken name returns the human sentence on the handle field", async () => {
   const r = await call("hr-bot", "create_agent", {
+    harness: "claude",
     profile: "dev",
     handle: "plain",
     display_name: "P",
@@ -302,7 +314,7 @@ const DENY = JSON.stringify({ permissions: { deny: ["Bash(rm:*)"] } });
 test("write_agent_file writes one file through the config save and returns its hash, changes and restart", async () => {
   const g = await call("hr-bot", "get_agent", { target: "dev-1" });
   const yaml = g.json.files["agent.yaml"];
-  expect(yaml.content).toContain("runtime: docker");
+  expect(yaml.content).toContain("harness: claude\nruntime: docker");
   const r = await call("hr-bot", "write_agent_file", {
     target: "dev-1",
     file: "agent.yaml",
@@ -501,6 +513,7 @@ test.each([
         });
       }
       const r = await call("hr-bot", "create_agent", {
+        harness: "claude",
         handle: "@refused",
         reports_to: "@or",
       });
@@ -515,7 +528,11 @@ test.each([
 );
 
 test("create_agent with only handle and reports_to creates a blank agent on docker with the only credential", async () => {
-  const r = await call("hr-bot", "create_agent", { handle: "@bare", reports_to: "@or" });
+  const r = await call("hr-bot", "create_agent", {
+    harness: "claude",
+    handle: "@bare",
+    reports_to: "@or",
+  });
   expect(r.err, r.text).toBe(false);
   for (const bad of [SECRET, TOKEN, t.factoryHome, homedir])
     expect(r.text).not.toContain(String(bad));
@@ -523,11 +540,13 @@ test("create_agent with only handle and reports_to creates a blank agent on dock
   expect(created.displayName).toBe("bare");
   const cfg = await filesOf("bare");
   expect(parse(cfg.files["agent.yaml"].content ?? "")).toEqual({
+    harness: "claude",
     runtime: "docker",
     credential: "work",
   });
   expect(cfg.files["AGENTS.md"].content).toBeNull();
   const withKit = await call("hr-bot", "create_agent", {
+    harness: "claude",
     handle: "bare-kit",
     reports_to: "@or",
     kits: ["nope"],
@@ -661,6 +680,7 @@ test("no tool result holds a secret value, a credential token or a host path (AC
     [
       "create_agent",
       {
+        harness: "claude",
         profile: "dev",
         handle: "scan-1",
         display_name: "S",
@@ -687,6 +707,7 @@ test("no tool result holds a secret value, a credential token or a host path (AC
     [
       "create_agent",
       {
+        harness: "claude",
         profile: "dev",
         handle: "scan-1",
         display_name: "S",
@@ -724,6 +745,7 @@ test("no tool result holds a secret value, a credential token or a host path (AC
   // A project whose folder is gone: the materialize failure names no host path to the agent.
   rmSync(repo, { recursive: true, force: true });
   const gone = await call("hr-bot", "create_agent", {
+    harness: "claude",
     profile: "dev",
     handle: "scan-2",
     display_name: "S",

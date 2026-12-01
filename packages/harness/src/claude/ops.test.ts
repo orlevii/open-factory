@@ -100,3 +100,19 @@ test("stdout/stderr split cuts the capped stderr tail, the head stays in the tex
   expect(out.startsWith("out\nHEAD")).toBe(true);
   expect(out + tail).toBe(content);
 });
+
+test("stderr that does not end the content is not split off and not in detail", () => {
+  const content = "err line\nmore out";
+  const r = { stderr: "err line" };
+  expect(bashStdout(content, r)).toBe(content);
+  const kept = claudeDetail("Bash", { command: "x" }, r, content);
+  expect(kept).toEqual({ op: "shell", interrupted: false });
+  expect(kept?.op === "shell" && kept.stderr).toBeFalsy();
+});
+
+test("stderr at the end of the content is split into detail.stderr", () => {
+  const content = "out\nboom";
+  const r = { stderr: "boom" };
+  expect(bashStdout(content, r)).toBe("out\n");
+  expect(claudeDetail("Bash", { command: "x" }, r, content)).toMatchObject({ stderr: "boom" });
+});

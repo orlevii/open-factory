@@ -1083,17 +1083,18 @@ describe("tool_result.detail", () => {
   });
 
   test("stderr is cut at 16 KiB, keeping its tail (the final error)", () => {
+    const stderrFull = `warning: first\n${"\u00e9".repeat(20 * 1024)}\nError: the final failure`;
     const detail = claudeDetail(
       "Bash",
       {},
       {
         stdout: "",
-        stderr: `warning: first\n${"\u00e9".repeat(20 * 1024)}\nError: the final failure`,
+        stderr: stderrFull,
         interrupted: true,
         isImage: false,
         noOutputExpected: false,
       },
-      "",
+      stderrFull, // Claude Code puts stderr at the end of the content
     );
     expect(detail).toMatchObject({ op: "shell", interrupted: true });
     const stderr = (detail as { stderr: string }).stderr;

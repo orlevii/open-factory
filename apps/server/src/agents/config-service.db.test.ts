@@ -739,6 +739,7 @@ test("changing the credential to another one of the agent's harness is saved", a
 });
 
 describe("the harness's own config issues (spec §13.4)", () => {
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: intentional ${VAR} literal in a test fixture, not a template
   const MCP = '{ "mcpServers": { "s": { "command": "x", "args": ["${TOKEN}"] } } }\n';
   const withHarnesses = () =>
     new ConfigService({

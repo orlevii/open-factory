@@ -18,12 +18,14 @@ const refusal = (server: string, layer: string) => ({
 });
 
 describe("toCodexMcp", () => {
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: intentional ${VAR} literal in a test fixture, not a template
   it("moves a whole-value ${VAR} env to env_vars and keeps literals", () => {
     const r = toCodexMcp(
       [
         entry("gh", {
           command: "node",
           args: ["s.js"],
+          // biome-ignore lint/suspicious/noTemplateCurlyInString: intentional ${VAR} literal in a test fixture, not a template
           env: { GH_TOKEN: "${GH_TOKEN}", LEVEL: "debug" },
         }),
       ],
@@ -39,11 +41,17 @@ describe("toCodexMcp", () => {
   });
 
   it.each([
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: intentional ${VAR} literal in a test fixture, not a template
     ["a renamed env var", { command: "x", env: { FOO: "${BAR}" } }],
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: intentional ${VAR} literal in a test fixture, not a template
     ["an arg", { command: "x", args: ["--t", "${T}"] }],
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: intentional ${VAR} literal in a test fixture, not a template
     ["a partial env value", { command: "x", env: { A: "x${B}" } }],
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: intentional ${VAR} literal in a test fixture, not a template
     ["a command", { command: "${HOME}/bin/x" }],
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: intentional ${VAR} literal in a test fixture, not a template
     ["a cwd", { command: "x", cwd: "${WORK}/dir" }],
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: intentional ${VAR} literal in a test fixture, not a template
     ["a url", { type: "http", url: "http://h/${PATH_PART}" }],
   ])("refuses %s, naming the server and layer", (_n, value) => {
     expect(
@@ -52,6 +60,7 @@ describe("toCodexMcp", () => {
   });
 
   it("names the default and own layers", () => {
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: intentional ${VAR} literal in a test fixture, not a template
     const bad = { command: "x", args: ["${T}"] };
     const r = toCodexMcp([entry("a", bad, { kind: "default" }), entry("b", bad)], factory);
     expect(r.ok === false && r.issues.map((i) => i.layer)).toEqual([
@@ -63,7 +72,9 @@ describe("toCodexMcp", () => {
   it("translates http headers", () => {
     const r = toCodexMcp(
       [
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: intentional ${VAR} literal in a test fixture, not a template
         entry("a", { type: "http", url: "http://a", headers: { Authorization: "Bearer ${TOK}" } }),
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: intentional ${VAR} literal in a test fixture, not a template
         entry("b", { type: "http", url: "http://b", headers: { "X-Key": "${K}", "X-Lit": "1" } }),
       ],
       factory,
@@ -83,6 +94,7 @@ describe("toCodexMcp", () => {
       [
         entry(
           "s",
+          // biome-ignore lint/suspicious/noTemplateCurlyInString: intentional ${VAR} literal in a test fixture, not a template
           { type: "http", url: "http://s", headers: { "X-Key": "pre-${K}" } },
           { kind: "kit", name: "monitoring" },
         ),

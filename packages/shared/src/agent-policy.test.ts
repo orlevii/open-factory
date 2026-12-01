@@ -264,9 +264,12 @@ describe("rule 4: env names and references", () => {
   test.each([
     [
       "headers",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: intentional ${VAR} literal in a test fixture, not a template
       { url: "https://h", headers: { Authorization: "Bearer ${CLAUDE_CODE_OAUTH_TOKEN}" } },
     ],
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: intentional ${VAR} literal in a test fixture, not a template
     ["command", { command: "${PATH}/x" }],
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: intentional ${VAR} literal in a test fixture, not a template
     ["url with a default", { url: "https://h/${ANTHROPIC_API_KEY:-x}" }],
   ])("a %s reference to a refused name is refused", (_n, server) => {
     const got = messages(edited((d) => (d.mcp.mcpServers.gh = server)));
@@ -275,6 +278,7 @@ describe("rule 4: env names and references", () => {
   });
 
   test("a reference to a refused name is matched case-insensitively", () =>
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: intentional ${VAR} literal in a test fixture, not a template
     expect(messages(edited((d) => (d.mcp.mcpServers.gh = { command: "${path}/x" })))).toEqual([
       "MCP server gh can't reference path.",
     ]));
@@ -285,6 +289,7 @@ describe("rule 4: env names and references", () => {
         (d) =>
           (d.mcp.mcpServers.gh = {
             url: "https://h",
+            // biome-ignore lint/suspicious/noTemplateCurlyInString: intentional ${VAR} literal in a test fixture, not a template
             headers: { Authorization: "Bearer ${CLAUDE_CODE_OAUTH_TOKEN}" },
           }),
       ),
@@ -300,10 +305,12 @@ describe("rule 4: env names and references", () => {
 
   test("a reference to an ordinary variable passes", () =>
     expect(
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: intentional ${VAR} literal in a test fixture, not a template
       messages(edited((d) => (d.mcp.mcpServers.gh = { command: "x", env: { T: "${GH_TOKEN}" } }))),
     ).toEqual([]));
 
   test("a reference inside an unchanged server a human wrote is left alone", () => {
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: intentional ${VAR} literal in a test fixture, not a template
     const human = edited((d) => (d.mcp.mcpServers.old = { command: "${PATH}/x" }));
     const after = clone(human);
     after.yaml.model = "opus";
@@ -363,6 +370,7 @@ describe("agent target (agent.yaml)", () => {
 
   test("an env value referencing a refused name is refused", () =>
     expect(
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: intentional ${VAR} literal in a test fixture, not a template
       agent((d) => (d.yaml.env = { A: "${ANTHROPIC_API_KEY}" })).map((i) => i.message),
     ).toEqual(["env.A can't reference ANTHROPIC_API_KEY."]));
 

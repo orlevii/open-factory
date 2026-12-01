@@ -9,11 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import {
-  createFakeCodex,
-  type FakeCodexLogEntry,
-  type FakeCodexScenario,
-} from "@open-factory/harness/testing";
+import { createFakeCodex, type FakeCodexLogEntry } from "@open-factory/harness/testing";
 import type { Actor } from "@open-factory/shared";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
@@ -26,8 +22,6 @@ import { makeTestApp, runtimeOf } from "../test/helpers.ts";
  */
 const HELLO = { emit: { fixture: "main", lines: [40, 51] as [number, number] } };
 const fake = createFakeCodex({ scenario: { onTurn: [HELLO] } });
-const scenario = (s: FakeCodexScenario) =>
-  writeFileSync(path.join(fake.dir, "scenario.json"), JSON.stringify(s));
 
 const DOCKER = '"runtime":"docker"';
 const LOCAL = '"runtime":"local"';

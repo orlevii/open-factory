@@ -6,6 +6,7 @@ import {
   credentialsListSchema,
   factorySettingsSchema,
   type HarnessId,
+  harnessListSchema,
   inviteItemSchema,
   type PatchFactorySettings,
   projectResponseSchema,
@@ -26,6 +27,12 @@ export const credentialsQueryOptions = queryOptions({
   staleTime: 0,
   queryFn: () =>
     apiFetch("/api/credentials", { schema: credentialsListSchema }).then((r) => r.credentials),
+});
+export const harnessesQueryOptions = queryOptions({
+  queryKey: ["harnesses"],
+  // The server probes once at boot: nothing changes while the page is open.
+  staleTime: Number.POSITIVE_INFINITY,
+  queryFn: () => apiFetch("/api/harnesses", { schema: harnessListSchema }).then((r) => r.harnesses),
 });
 export const createCredential = (body: {
   name: string;

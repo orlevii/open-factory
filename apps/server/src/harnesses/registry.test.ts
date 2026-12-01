@@ -45,3 +45,37 @@ test("the Claude adapter's fixed values", async () => {
   expect(a.efforts()).toEqual(["low", "medium", "high", "xhigh", "max"]);
   expect((await a.models()).map((m) => m.id)).toContain("sonnet");
 });
+
+const dockerWith = (o: {
+  id?: string | undefined;
+  label?: string | undefined;
+  down?: boolean;
+}) => ({
+  imageId: async () => {
+    if (o.down) throw new Error("connect ENOENT /var/run/docker.sock");
+    return o.id;
+  },
+  imageLabel: async () => o.label,
+});
+const probed = async (hostOk: boolean, docker: ReturnType<typeof dockerWith>) => {
+  const r = createHarnessRegistry(
+    [adapter()],
+    {},
+    { docker, image: "img", binaryAnswers: async () => hostOk },
+  );
+  expect(r.installed("claude")).toBe(false);
+  await r.probe();
+  return r.installed("claude");
+};
+
+test("installed is the host binary answering and the image carrying the label", async () => {
+  expect(await probed(true, dockerWith({ id: "sha", label: "2.1.0" }))).toBe(true);
+  expect(await probed(true, dockerWith({ id: "sha" }))).toBe(false);
+  expect(await probed(false, dockerWith({ id: "sha", label: "2.1.0" }))).toBe(false);
+});
+
+test("a missing Docker daemon or an unpulled image leaves the image check unknown, not false", async () => {
+  expect(await probed(true, dockerWith({ down: true }))).toBe(true);
+  expect(await probed(true, dockerWith({}))).toBe(true);
+  expect(await probed(false, dockerWith({ down: true }))).toBe(false);
+});

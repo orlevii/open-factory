@@ -1,4 +1,10 @@
-import { ApiError, type CredentialSummary, HARNESSES, type HarnessId } from "@open-factory/shared";
+import {
+  ApiError,
+  type CredentialSummary,
+  HARNESS_NOT_INSTALLED,
+  HARNESSES,
+  type HarnessId,
+} from "@open-factory/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { CircleAlert, Plus } from "lucide-react";
@@ -30,6 +36,7 @@ import { Spinner } from "@/components/ui/spinner";
 import {
   credentialsQueryOptions,
   deleteCredential,
+  harnessesQueryOptions,
   replaceCredential,
   verifyCredential,
 } from "@/features/settings/api";
@@ -552,6 +559,8 @@ export function CredentialsSection(p: { arriveAt?: string }) {
     }
   }
 
+  const { data: harnessList } = useQuery(harnessesQueryOptions);
+  const notInstalled = new Set(harnessList?.filter((h) => !h.installed).map((h) => h.id));
   const credentials = data ?? [];
   // One group per harness, in the harness list's order (spec §17.3).
   const groups = (Object.keys(HARNESSES) as HarnessId[]).flatMap((h) => {
@@ -577,6 +586,11 @@ export function CredentialsSection(p: { arriveAt?: string }) {
                 <h3 className="text-[0.8125rem] font-medium text-muted-foreground">
                   {HARNESSES[harness].label} · {list.length}
                 </h3>
+                {notInstalled.has(harness) && (
+                  <p className="text-sm text-muted-foreground">
+                    {HARNESS_NOT_INSTALLED(HARNESSES[harness].label)}
+                  </p>
+                )}
                 <SettingsList>
                   {list.map((c) => (
                     <CredentialRow

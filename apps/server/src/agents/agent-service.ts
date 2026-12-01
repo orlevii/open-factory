@@ -10,6 +10,7 @@ import {
   type ConfigSnapshot,
   type CreateAgentBody,
   HARNESS_FIXED,
+  HARNESS_NOT_INSTALLED,
   handleSchema,
   type IdentityChanges,
   kitLocalRefusal,
@@ -23,6 +24,7 @@ import { agentMentionOf, unknownRefError } from "@open-factory/shared/mentions";
 import { and, count, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { ApiError, FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
+import type { HarnessRegistry } from "../harnesses/types.ts";
 import type { KitIndex } from "../kits/kit-index.ts";
 import { liveAgent } from "../messaging/neighborhood.ts";
 import type { PeerChange, Router } from "../messaging/router.ts";
@@ -218,6 +220,8 @@ export class AgentService {
       publishPrincipal: PublishPrincipal;
       /** The factory's local-runtime gate (`config.allowLocalRuntime`), read live. */
       localRuntimeAllowed: () => boolean;
+      /** Create refuses a harness the boot probe didn't find (spec §6.2). */
+      harnesses: Pick<HarnessRegistry, "get" | "installed">;
       /** S9 §10.1: unarchive recomputes every schedule targeting the agent in its transaction (no catch-up). */
       scheduling?: {
         recomputeForTarget(tx: Tx, agentId: string): Promise<void>;
@@ -636,6 +640,12 @@ export class AgentService {
       throw new FieldError("harness", HARNESS_FIXED);
     const harness = profileHarness ?? b.harness;
     if (harness === undefined) throw new FieldError("harness", "Pick a harness.");
+    if (!this.d.harnesses.installed(harness))
+      throw new FieldError(
+        "harness",
+        HARNESS_NOT_INSTALLED(this.d.harnesses.get(harness).label),
+        "harness_not_installed",
+      );
     const credential = await this.createCredential(b.credential);
     const manager = await this.resolveManager(b.reportsTo);
 

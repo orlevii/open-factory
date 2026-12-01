@@ -705,6 +705,7 @@ describe("S7: the ended list is bounded", () => {
       bus: s.app.bus,
       configs: s.app.configStore,
       localRuntimeAllowed: () => true,
+      harnesses: { get: () => ({ label: "Claude Code" }) as never, installed: () => true },
       policy: new PolicyInputs({ db }),
       publishPrincipal: s.app.publishPrincipal,
     });

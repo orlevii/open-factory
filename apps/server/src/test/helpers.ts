@@ -29,6 +29,9 @@ const versionOnlyClaude = () => {
   return versionClaudeBin;
 };
 
+/** The boot probe's Docker: no daemon is consulted, so the image check is unknown and the fake `claude` decides. */
+const noImageInfo = { imageId: async () => undefined, imageLabel: async () => undefined };
+
 /** Each test app's database, so `signUp(app)` can mint an invite without changing its call sites. */
 const appDbs = new WeakMap<FastifyInstance, Db>();
 
@@ -106,6 +109,7 @@ export async function makeTestApp(opts: TestAppOptions = {}) {
         : false,
       ...(o.harnesses ? { harnesses: o.harnesses } : {}),
       passwordHasher: testPasswordHasher,
+      imageProbe: noImageInfo,
       ...(o.docker ? { docker: o.docker } : {}),
       ...(o.signInSpawn ? { signInSpawn: o.signInSpawn } : {}),
       ...(o.clock ? { clock: o.clock } : {}),

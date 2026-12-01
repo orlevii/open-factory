@@ -1,10 +1,10 @@
-import { type AttemptView, type CredentialSummary, MSG } from "@open-factory/shared";
+import { type AttemptView, type CredentialSummary, HARNESSES, MSG } from "@open-factory/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Profiler } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { credentialsQueryOptions } from "@/features/settings/api";
+import { credentialsQueryOptions, harnessesQueryOptions } from "@/features/settings/api";
 import { bindSheetQueryClient, sheetBodies } from "@/features/sheets/sheet-bodies";
 import { json, mockApi } from "@/test/mock-api";
 import { CredentialsSection } from "./credentials-section";
@@ -339,4 +339,27 @@ test("a form opened for a restored attempt stays open, with the ending line, whe
 test("Credentials are grouped under the harness label with a count", () => {
   renderSection([cred({ name: "work" }), cred({ name: "home" })]);
   expect(screen.getByText("Claude Code · 2")).toBeInTheDocument();
+});
+
+test("a harness that isn't installed gets a muted note under its group header", async () => {
+  const harness = (installed: boolean) => ({
+    id: "claude" as const,
+    label: "Claude Code",
+    installed,
+    harnessCapabilities: HARNESSES.claude.capabilities,
+    credentialKinds: [...HARNESSES.claude.credentialKinds],
+    runtimes: [...HARNESSES.claude.runtimes],
+  });
+  const note = "Claude Code isn't installed on this server.";
+  mockApi({ "GET /api/harnesses": () => json({ harnesses: [harness(true)] }) });
+  const first = renderSection([cred()]);
+  await waitFor(() => expect(first.qc.getQueryData(harnessesQueryOptions.queryKey)).toBeDefined());
+  expect(screen.queryByText(note)).toBeNull();
+  cleanup();
+
+  mockApi({ "GET /api/harnesses": () => json({ harnesses: [harness(false)] }) });
+  renderSection([cred()]);
+  const found = await screen.findByText(note);
+  const header = screen.getByRole("heading", { name: /Claude Code · 1/ });
+  expect(header.compareDocumentPosition(found) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });

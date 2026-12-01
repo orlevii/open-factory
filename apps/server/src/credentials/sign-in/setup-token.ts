@@ -19,6 +19,8 @@ const COPY_HINT = /^Hold Shift while selecting/i;
 const TOKEN_LINE = /^[A-Za-z0-9_-]+$/;
 const TOKEN = /^sk-ant-oat01-[A-Za-z0-9_-]{20,}$/;
 
+const OPAQUE_ID = /^[A-Za-z0-9_-]{16,256}$/;
+
 const URL_WINDOW = 512;
 const MAX_URL_LINES = 16;
 const MAX_URL_CHARS = 2048;
@@ -60,12 +62,14 @@ function decode(s: string): string | null {
   }
 }
 
-/** Fail closed: exact origin and path, each required key once with its value pattern, a few harmless extras. */
+/** Fail closed: exact origin and path, then an opaque id or each required key once with its value pattern, a few harmless extras. */
 function validUrl(url: string): boolean {
   if (url.length > MAX_URL_CHARS || url.toLowerCase().includes("sk-ant-") || url.includes("#"))
     return false;
   const base = AUTH_URLS.find((u) => url.startsWith(`${u}?`));
   if (!base) return false;
+  // Claude Code 2.1.331+ prints a short link: the exact origin and path plus one opaque id, no query keys.
+  if (OPAQUE_ID.test(url.slice(base.length + 1))) return true;
   const seen = new Set<string>();
   let extra = 0;
   for (const pair of url.slice(base.length + 1).split("&")) {

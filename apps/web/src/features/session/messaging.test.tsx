@@ -6,7 +6,7 @@ import { principal } from "@/test/chat-fixtures";
 import { json, mockApi } from "@/test/mock-api";
 import { mentionFor, refFor } from "@/test/refs";
 import { alice, renderApp } from "@/test/render-app";
-import { agentSummary, detail, resetSeq, se } from "@/test/session-fixtures";
+import { agentSummary, detail, resetSeq, se, toolCallEv } from "@/test/session-fixtures";
 import { resetUploads } from "./uploads";
 
 vi.mock("@/lib/auth-client", () => ({ authClient: { getSession: vi.fn() } }));
@@ -419,16 +419,17 @@ test("a peer that moved names its new manager by mention, shown by the manager's
   expect(document.body.textContent).not.toContain("@<@");
 });
 
-const call = (input: unknown, toolUseId = "toolu_1"): AnyEvent => ({
-  type: "tool_call",
-  toolUseId,
-  name: "mcp__factory__send_message",
-  input,
-});
-const result = (content: string, isError = false, toolUseId = "toolu_1"): AnyEvent => ({
+const call = (input: unknown, callId = "toolu_1"): AnyEvent =>
+  toolCallEv({
+    type: "tool_call",
+    callId,
+    name: "mcp__factory__send_message",
+    input,
+  });
+const result = (content: string, isError = false, callId = "toolu_1"): AnyEvent => ({
   type: "tool_result",
-  toolUseId,
-  content,
+  callId,
+  text: content,
   isError,
 });
 
@@ -887,7 +888,7 @@ test("a denied send shows the denial sentence, not the raw tool result", async (
       call({ to: ["@b"], body: "denied one" }),
       {
         type: "permission_denied",
-        toolUseId: "toolu_1",
+        callId: "toolu_1",
         toolName: "x",
         reasonType: "rule",
         reason: "Denied by a permission rule",

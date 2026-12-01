@@ -141,9 +141,9 @@ export function quietText(e: AnyEvent, interrupted = false): ReactNode {
     case "model_fallback":
       return `Switched to a fallback model: ${e.message}`;
     case "background_task_started":
-      return `Background task started: ${e.description ?? e.taskType}`;
+      return `Background task started: ${e.description ?? e.kind}`;
     case "background_task_finished":
-      return `Background task ${e.status}: ${e.summary}`;
+      return `Background task ${e.outcome}: ${e.summary}`;
     case "cron_created":
       return `Cron created: ${e.humanSchedule.toLowerCase()}${e.durable ? " (kept on disk)" : ""}`;
     case "cron_deleted":

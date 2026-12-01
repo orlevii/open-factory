@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { longPress } from "@/test/long-press";
 import { refFor } from "@/test/refs";
-import { envelope, resetSeq, se } from "@/test/session-fixtures";
+import { envelope, resetSeq, se, toolCallEv } from "@/test/session-fixtures";
 import { ConfigChangedLine } from "./config-changed-line";
 import { groupWork, mergeFailures } from "./display-passes";
 import { rowMenuItems } from "./row-menu";
@@ -411,9 +411,9 @@ test("agent text shows the session agent's speaker line only on head rows, its b
 
 /** One tool call and its result, rendered expanded or not. */
 function toolLine(name: string, input: unknown, content?: string, open = false) {
-  const events: AnyEvent[] = [{ type: "tool_call", toolUseId: "tu1", name, input }];
+  const events: AnyEvent[] = [toolCallEv({ type: "tool_call", callId: "tu1", name, input })];
   if (content !== undefined)
-    events.push({ type: "tool_result", toolUseId: "tu1", content, isError: false });
+    events.push({ type: "tool_result", callId: "tu1", text: content, isError: false });
   const row = buildRows(events.map((e) => se(e, null))).rows[0];
   if (!row) throw new Error("no row");
   // As in the timeline: `data-row` comes from rowProps, on the row's own box.
@@ -465,7 +465,7 @@ const call = (seq: number, name: string, input: unknown, over: Partial<ToolR> = 
   seq,
   at: isoAt(seq),
   resultAt: isoAt(seq + 1),
-  call: { type: "tool_call", toolUseId: `tu${seq}`, name, input },
+  call: toolCallEv({ type: "tool_call", callId: `tu${seq}`, name, input }),
   state: "done",
   children: [],
   key: `${seq}`,

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { refFor } from "@/test/refs";
 import { renderInRouter } from "@/test/render-in-router";
-import { envelope } from "@/test/session-fixtures";
+import { envelope, toolCallEv } from "@/test/session-fixtures";
 import { formatTime } from "./format";
 import { RowMenu, type RowMenuHandle, rowMenuItems, rowMenuTitle } from "./row-menu";
 import type { Row } from "./rows";
@@ -25,7 +25,7 @@ const tool = (name: string, input: Record<string, unknown>): Row => ({
   kind: "tool",
   seq: 2,
   at,
-  call: { type: "tool_call", toolUseId: "t2", name, input },
+  call: toolCallEv({ type: "tool_call", callId: "t2", name, input }),
   state: "done",
   children: [],
   key: "2",
@@ -34,18 +34,18 @@ const outgoing = (to: string | string[], result?: Record<string, unknown>): Row 
   kind: "outgoing",
   seq: 3,
   at,
-  call: {
+  call: toolCallEv({
     type: "tool_call",
-    toolUseId: "t3",
+    callId: "t3",
     name: "mcp__factory__send_message",
     input: { to: [to].flat(), body: "ping **you**" },
-  },
+  }),
   ...(result
     ? {
         result: {
           type: "tool_result",
-          toolUseId: "t3",
-          content: JSON.stringify(result),
+          callId: "t3",
+          text: JSON.stringify(result),
           isError: false,
         } as Extract<AnyEvent, { type: "tool_result" }>,
       }

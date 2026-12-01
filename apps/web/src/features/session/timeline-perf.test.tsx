@@ -11,7 +11,7 @@ import { WsContext, type WsHub } from "@/lib/ws-context";
 import { longPress } from "@/test/long-press";
 import { refFor } from "@/test/refs";
 import { renderInRouter } from "@/test/render-in-router";
-import { agentSummary, envelope } from "@/test/session-fixtures";
+import { agentSummary, envelope, toolCallEv } from "@/test/session-fixtures";
 import type { Row } from "./rows";
 import { SessionView } from "./session-view";
 import { Timeline } from "./timeline";
@@ -163,9 +163,15 @@ const initial: SessionEvent[] = [
     },
     null,
   ),
-  ev(3, { type: "tool_call", toolUseId: "tu-done", name: "Bash", input: { command: "ls" } }),
-  ev(4, { type: "tool_result", toolUseId: "tu-done", content: "a\nb", isError: true }),
-  ev(5, { type: "tool_call", toolUseId: "tu-run", name: "Bash", input: { command: "make" } }),
+  ev(
+    3,
+    toolCallEv({ type: "tool_call", callId: "tu-done", name: "Bash", input: { command: "ls" } }),
+  ),
+  ev(4, { type: "tool_result", callId: "tu-done", text: "a\nb", isError: true }),
+  ev(
+    5,
+    toolCallEv({ type: "tool_call", callId: "tu-run", name: "Bash", input: { command: "make" } }),
+  ),
   ...Array.from({ length: 195 }, (_, i) =>
     ev(6 + i, { type: "assistant_text", text: `Text ${6 + i}` }),
   ),
@@ -327,13 +333,19 @@ test("the tab coming back clears every live row's flag without re-rendering any 
   // A live tool with a result, too: tool renderers must not re-render either.
   push(
     sessionEvent(
-      ev(231, { type: "tool_call", toolUseId: "tu-live", name: "Bash", input: { command: "ls" } }),
+      ev(
+        231,
+        toolCallEv({
+          type: "tool_call",
+          callId: "tu-live",
+          name: "Bash",
+          input: { command: "ls" },
+        }),
+      ),
     ),
   );
   push(
-    sessionEvent(
-      ev(232, { type: "tool_result", toolUseId: "tu-live", content: "x", isError: false }),
-    ),
+    sessionEvent(ev(232, { type: "tool_result", callId: "tu-live", text: "x", isError: false })),
   );
   frame();
   expect(document.querySelectorAll("[data-row-wrap][data-live]")).toHaveLength(31);
@@ -417,9 +429,7 @@ test("a tool_result keeps every other row's identity through both stabilizations
   const raw = seen?.rawRows ?? [];
   const final = seen?.rows ?? [];
   push(
-    sessionEvent(
-      ev(201, { type: "tool_result", toolUseId: "tu-run", content: "ok", isError: false }),
-    ),
+    sessionEvent(ev(201, { type: "tool_result", callId: "tu-run", text: "ok", isError: false })),
   );
   frame();
   keptIdentity(raw, seen?.rawRows ?? [], ["5"]);
@@ -430,9 +440,7 @@ test("a tool_result keeps every other row's identity through both stabilizations
 test("a tool_result for a running tool re-renders exactly that tool row", async () => {
   await setup();
   push(
-    sessionEvent(
-      ev(201, { type: "tool_result", toolUseId: "tu-run", content: "ok", isError: false }),
-    ),
+    sessionEvent(ev(201, { type: "tool_result", callId: "tu-run", text: "ok", isError: false })),
   );
   frame();
   expect(Object.fromEntries(count.rows)).toEqual({ "5": 1 });
@@ -441,17 +449,18 @@ test("a tool_result for a running tool re-renders exactly that tool row", async 
 
 const bashCall = (seq: number) =>
   sessionEvent(
-    ev(seq, {
-      type: "tool_call",
-      toolUseId: `tu${seq}`,
-      name: "Bash",
-      input: { command: `c${seq}` },
-    }),
+    ev(
+      seq,
+      toolCallEv({
+        type: "tool_call",
+        callId: `tu${seq}`,
+        name: "Bash",
+        input: { command: `c${seq}` },
+      }),
+    ),
   );
 const bashDone = (seq: number, of: number) =>
-  sessionEvent(
-    ev(seq, { type: "tool_result", toolUseId: `tu${of}`, content: "ok", isError: false }),
-  );
+  sessionEvent(ev(seq, { type: "tool_result", callId: `tu${of}`, text: "ok", isError: false }));
 
 test("a tool row joining a group re-renders only that group, in the same wrapper", async () => {
   await setup();
@@ -598,7 +607,7 @@ const parent: Row = {
   kind: "tool",
   seq: 3,
   at,
-  call: { type: "tool_call", toolUseId: "tu", name: "Agent", input: {} },
+  call: toolCallEv({ type: "tool_call", callId: "tu", name: "Agent", input: {} }),
   state: "running",
   children: [child],
   key: "3",
@@ -810,7 +819,7 @@ const livePatch = (
 ): ServerMessage => ({
   type: "live",
   agent: refFor("dev"),
-  texts: [{ messageId, index, offset, append }],
+  texts: [{ itemKey: `${messageId}:${index}`, offset, append }],
 });
 
 test("SessionView: a live frame re-renders only the live row, the activity line and the pill: no other TimelineItem, not the header, details, queue or composer", async () => {
@@ -844,11 +853,7 @@ test("SessionView: the persisted block retires the live one in one commit on the
   const node = document.querySelector('[data-row="t:m1:1"]');
   expect(node).not.toBeNull();
   reset();
-  push(
-    sessionEvent(
-      ev(201, { type: "assistant_text", text: "Hello world", messageId: "m1", blockIndex: 1 }),
-    ),
-  );
+  push(sessionEvent(ev(201, { type: "assistant_text", text: "Hello world", itemKey: "m1:1" })));
   frame();
   expect(document.querySelector('[data-row="t:m1:1"]')).toBe(node);
   expect(node?.textContent).toContain("Hello world");
@@ -868,9 +873,7 @@ test("SessionView: the activity line reads live frames (text, then tool input), 
   const label = () => document.querySelector("[data-activity-label]")?.getAttribute("title");
   // The fixture's running call ends first: an open tool outranks live text (U3 §5.1).
   push(
-    sessionEvent(
-      ev(201, { type: "tool_result", toolUseId: "tu-run", content: "ok", isError: false }),
-    ),
+    sessionEvent(ev(201, { type: "tool_result", callId: "tu-run", text: "ok", isError: false })),
   );
   push(livePatch("m1", 1, 0, "Hel"));
   frame();
@@ -879,25 +882,28 @@ test("SessionView: the activity line reads live frames (text, then tool input), 
   push({
     type: "live",
     agent: refFor("dev"),
-    toolInput: { toolUseId: "tu9", name: "Write", bytes: 3000, target: "/w/src/app.ts" },
+    toolInput: { callId: "tu9", op: "edit", name: "Write", bytes: 3000, target: "/w/src/app.ts" },
   });
   frame();
-  expect(label()).toBe("Writing app.ts");
+  expect(label()).toBe("Editing app.ts");
   expect(Object.fromEntries(count.rows)).toEqual({});
   expect(Object.fromEntries(count.profiled)).toEqual({});
 });
 
 const agentCall = (seq: number) =>
   sessionEvent(
-    ev(seq, {
-      type: "tool_call",
-      toolUseId: `ag${seq}`,
-      name: "Agent",
-      input: { description: `job ${seq}`, prompt: "go" },
-    }),
+    ev(
+      seq,
+      toolCallEv({
+        type: "tool_call",
+        callId: `ag${seq}`,
+        name: "Agent",
+        input: { description: `job ${seq}`, prompt: "go" },
+      }),
+    ),
   );
 const prog = (id: string, toolUses: number) => ({
-  toolUseId: id,
+  callId: id,
   description: "job",
   subagentType: "general-purpose",
   toolUses,

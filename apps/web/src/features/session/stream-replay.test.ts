@@ -1,9 +1,4 @@
-import {
-  type LiveFrame,
-  liveKey,
-  type ServerMessage,
-  type SessionEvent,
-} from "@open-factory/shared";
+import type { LiveFrame, ServerMessage, SessionEvent } from "@open-factory/shared";
 import { describe, expect, test } from "vitest";
 import interrupt from "@/test/fixtures/stream/partial-interrupt-mid-text.frames.json";
 import subagent from "@/test/fixtures/stream/partial-subagent.frames.json";
@@ -70,7 +65,7 @@ function rendered(s: SessionState): Block[] {
   const rows = buildRows(eventsInOrder(s)).rows.flatMap((r) =>
     r.kind === "text" ? [{ key: r.key, text: r.text }] : [],
   );
-  const live = s.live.texts.map((t) => ({ key: textRowKey(t.messageId, t.index), text: t.text }));
+  const live = s.live.texts.map((t) => ({ key: textRowKey(t.itemKey), text: t.text }));
   return [...rows, ...live];
 }
 
@@ -80,14 +75,10 @@ function keysSeen(frames: readonly ServerMessage[]): Set<string> {
   for (const f of frames) {
     if (f.type === "session_event") {
       const e = f.event.event;
-      if (e.type !== "assistant_text" || e.parentToolUseId) continue;
-      keys.add(
-        e.messageId !== undefined && e.blockIndex !== undefined
-          ? textRowKey(e.messageId, e.blockIndex)
-          : `${f.event.seq}`,
-      );
+      if (e.type !== "assistant_text" || e.parentCallId) continue;
+      keys.add(e.itemKey !== undefined ? textRowKey(e.itemKey) : `${f.event.seq}`);
     } else if (f.type === "live") {
-      for (const t of f.texts ?? []) keys.add(textRowKey(t.messageId, t.index));
+      for (const t of f.texts ?? []) keys.add(textRowKey(t.itemKey));
       // a live key is `messageId:index`, its row key `t:messageId:index`
       for (const k of f.retire ?? []) keys.delete(`t:${k}`);
     }
@@ -138,10 +129,10 @@ describe("streamed frames replayed through the reducer (U3 §11.4)", () => {
     const interrupted = fx.frames.find((f) => f.type === "live" && f.texts?.length);
     const t = interrupted?.type === "live" ? interrupted.texts?.[0] : undefined;
     if (!t) throw new Error("no live text in the trace");
-    const key = textRowKey(t.messageId, t.index);
+    const key = textRowKey(t.itemKey);
     expect(rendered(s).filter((b) => b.key === key)).toHaveLength(1);
     expect(s.live.texts).toEqual([]);
-    expect(s.retired.has(liveKey(t.messageId, t.index))).toBe(false); // the turn ended
+    expect(s.retired.has(t.itemKey)).toBe(false); // the turn ended
   });
 
   test("partial-subagent: the main session's text blocks only, each once", () => {

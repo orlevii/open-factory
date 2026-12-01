@@ -25,7 +25,13 @@ const base: Row[] = [
   },
 ];
 const liveText = (messageId: string, index: number, text: string, over: Partial<LiveText> = {}) =>
-  ({ messageId, index, text, capped: false, fromReset: false, ...over }) satisfies LiveText;
+  ({
+    itemKey: `${messageId}:${index}`,
+    text,
+    capped: false,
+    fromReset: false,
+    ...over,
+  }) satisfies LiveText;
 const persisted = (
   messageId: string,
   index: number,

@@ -9,7 +9,7 @@ import { formatBy } from "./format-by";
 import { AgentLink, ClampedMarkdown } from "./message-block";
 import { CallBlock, FailedNote } from "./outgoing-message";
 import { QuietLine } from "./quiet-line";
-import type { Row } from "./rows";
+import { factoryArgs, type Row } from "./rows";
 import { denialText } from "./tool-call-row";
 import { refOfWho, whoHandle } from "./who";
 
@@ -32,7 +32,7 @@ const spawnResultSchema = z.object({
 export function parseSpawnResult(result: SpawnRow["result"]) {
   if (!result || result.isError) return undefined;
   try {
-    const r = spawnResultSchema.safeParse(JSON.parse(result.content));
+    const r = spawnResultSchema.safeParse(JSON.parse(result.text));
     if (!r.success) return undefined;
     const { mention, ...rest } = r.data;
     return { ...rest, ref: mention ? refOfWho(mention) : undefined };
@@ -84,7 +84,7 @@ export function SpawnBlock({
   onToggleCall(): void;
   rowProps: Record<string, unknown>;
 }) {
-  const input = row.call.input as { profile: string; description: string; prompt: string };
+  const input = factoryArgs(row.call) as { profile: string; description: string; prompt: string };
   const spawned = parseSpawnResult(row.result);
   const failed = row.result?.isError === true || !!row.denial;
   const profile = input.profile;
@@ -173,14 +173,14 @@ export function TerminateLine({
   row: TerminateRow;
   rowProps: Record<string, unknown>;
 }) {
-  const target = (row.call.input as { target: string }).target;
+  const target = (factoryArgs(row.call) as { target: string }).target;
   const who = <NamedAgent name={target} />;
   const failed = row.result?.isError === true || !!row.denial;
   let text: ReactNode;
   if (failed)
     text = (
       <span className="[overflow-wrap:anywhere]">
-        Couldn't terminate {who}: {row.denial ? denialText(row.denial.reason) : row.result?.content}
+        Couldn't terminate {who}: {row.denial ? denialText(row.denial.reason) : row.result?.text}
       </span>
     );
   else if (row.result) text = <>Terminated {who}</>;

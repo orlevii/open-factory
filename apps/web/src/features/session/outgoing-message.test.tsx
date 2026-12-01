@@ -10,6 +10,7 @@ import {
 import { principal } from "@/test/chat-fixtures";
 import { refFor } from "@/test/refs";
 import { renderInRouter } from "@/test/render-in-router";
+import { toolCallEv } from "@/test/session-fixtures";
 import { OutgoingMessage } from "./outgoing-message";
 import { rowMenuItems } from "./row-menu";
 import type { Row } from "./rows";
@@ -41,19 +42,19 @@ const row = (to: string[], results?: unknown, extra: Partial<OutgoingRow> = {}):
   kind: "outgoing",
   seq: 1,
   at: AT,
-  call: {
+  call: toolCallEv({
     type: "tool_call",
-    toolUseId: "t1",
+    callId: "t1",
     name: "mcp__factory__send_message",
     input: { to, body: "hello all" },
-  },
+  }),
   ...(results === undefined
     ? {}
     : {
         result: {
           type: "tool_result",
-          toolUseId: "t1",
-          content: JSON.stringify({ results }),
+          callId: "t1",
+          text: JSON.stringify({ results }),
           isError: false,
         },
       }),
@@ -214,8 +215,8 @@ test("a failed call shows the tool's sentence, not per-recipient lines", async (
     row(["@x"], undefined, {
       result: {
         type: "tool_result",
-        toolUseId: "t1",
-        content: "No one to send to.",
+        callId: "t1",
+        text: "No one to send to.",
         isError: true,
       },
     }),

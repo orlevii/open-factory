@@ -37,8 +37,8 @@ function chipOf(row: ToolRow): string | null {
   if (row.denial) return "Denied";
   if (row.backgroundTask) return TASK_CHIP[row.backgroundTask.state];
   if (row.interrupted) return "Interrupted";
-  const meta = row.result?.meta;
-  if (meta?.tool === "Bash" && meta.interrupted) return "Interrupted";
+  const detail = row.result?.detail;
+  if (detail?.op === "shell" && detail.interrupted) return "Interrupted";
   return STATE_LABEL[row.state];
 }
 
@@ -61,7 +61,7 @@ function Detail({ row, chip }: { row: ToolRow; chip: string | null }) {
     text = own;
   } else if (row.state === "failed" && chip === "Failed") {
     icon = failedIcon;
-    text = firstLine(row.result?.content ?? "");
+    text = firstLine(row.result?.text ?? "");
     if (!text) return null;
   } else return null;
   return (

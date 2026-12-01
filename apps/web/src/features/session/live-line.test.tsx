@@ -3,7 +3,7 @@ import { agentSummarySchema } from "@open-factory/shared";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import { refFor } from "@/test/refs";
-import { LiveLine, liveFact } from "./live-line";
+import { LiveLine, liveFact, TasksLineText } from "./live-line";
 
 const now = new Date(2026, 10, 21, 15, 0);
 const at = (h: number, m: number, dayOffset = 0) =>
@@ -120,7 +120,8 @@ describe("liveFact priority", () => {
     expect(f).toMatchObject({
       kind: "tasks",
       text: "Waiting on 2 shells, 1 monitor · since 14:02",
-      counts: "2 shells, 1 monitor",
+      head: "Waiting on 2 shells, 1 monitor",
+      short: "Waiting on 3 tasks",
       since: "since 14:02",
     });
   });
@@ -231,6 +232,84 @@ describe("LiveLine", () => {
     render(<LiveLine fact={null} />);
     const el = screen.getByRole("status", { hidden: true });
     expect(el).toBeEmptyDOMElement();
+  });
+});
+
+describe("LiveLine tasks fact", () => {
+  const fact = {
+    kind: "tasks" as const,
+    text: "Waiting on 2 shells, 1 monitor · since 14:02",
+    head: "Waiting on 2 shells, 1 monitor",
+    short: "Waiting on 3 tasks",
+    since: "since 14:02",
+  };
+  test("LiveLine itself draws only a quiet status region: the line lives in the trigger", () => {
+    render(<LiveLine fact={fact} />);
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getByRole("status", { hidden: true })).toBeEmptyDOMElement();
+  });
+  test("the line text: since first to go, then the total for the full counts; since is outside the name", () => {
+    const { container } = render(<TasksLineText fact={fact} />);
+    expect(container.firstElementChild).toHaveClass("@container", "min-w-0", "flex-1", "basis-0");
+    expect(container.querySelector("[data-suffix]")).toBeNull();
+    expect(container.querySelector(".\\@max-\\[16rem\\]\\:hidden")).toHaveTextContent(
+      "Waiting on 2 shells, 1 monitor",
+    );
+    expect(container.querySelector(".hidden.\\@max-\\[16rem\\]\\:inline")).toHaveTextContent(
+      "Waiting on 3 tasks",
+    );
+    const since = container.querySelector("[data-since]");
+    expect(since).toHaveTextContent("· since 14:02");
+    expect(since).toHaveClass("@max-[20rem]:hidden");
+    expect(since).toHaveAttribute("aria-hidden", "true");
+  });
+  test("a single kind never collapses to a total: no short span, no 16rem class", () => {
+    const { container } = render(
+      <TasksLineText fact={{ ...fact, head: "Waiting on 2 shells", short: undefined }} />,
+    );
+    expect(container.querySelector(".\\@max-\\[16rem\\]\\:hidden")).toBeNull();
+    expect(container.querySelector(".\\@max-\\[16rem\\]\\:inline")).toBeNull();
+    expect(container).toHaveTextContent("Waiting on 2 shells · since 14:02");
+  });
+  test("the Working line's suffix is its own span, hidden below 13rem", () => {
+    const { container } = render(
+      <TasksLineText
+        fact={{ ...fact, head: "7 tasks", short: undefined, suffix: " in background" }}
+      />,
+    );
+    const suffix = container.querySelector("[data-suffix]");
+    expect(suffix?.textContent).toBe(" in background");
+    expect(suffix).toHaveClass("@max-[13rem]:hidden");
+    expect(container).toHaveTextContent("7 tasks in background · since 14:02");
+  });
+  test("liveFact leaves out the short head for a single kind", () => {
+    const f = liveFact(
+      agent({
+        status: "waiting",
+        background: { tasks: [bgTask("1", "shell", 14, 2), bgTask("2", "shell", 14, 3)], crons: 0 },
+      }),
+      ctx,
+    );
+    expect(f).toMatchObject({ kind: "tasks", head: "Waiting on 2 shells" });
+    expect(f).not.toHaveProperty("short");
+  });
+  test("liveFact builds the full and the short head", () => {
+    const f = liveFact(
+      agent({
+        status: "working",
+        background: {
+          tasks: [bgTask("1", "shell", 14, 2), bgTask("2", "monitor", 14, 3)],
+          crons: 0,
+        },
+      }),
+      ctx,
+    );
+    expect(f).toMatchObject({
+      kind: "tasks",
+      head: "1 shell, 1 monitor",
+      short: "2 tasks",
+      suffix: " in background",
+    });
   });
 });
 

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { codeTextClass } from "@/components/code-text";
 
 /** Bidi embeddings and isolates, zero-width and direction marks, tag characters, variation selectors, line and paragraph separators, Hangul fillers, soft hyphen, and C0/C1 controls other than tab and newline. */
@@ -70,6 +70,69 @@ export function UntrustedCode({
           className="mt-1 text-xs text-muted-foreground underline-offset-2 hover:underline"
         >
           Show all · {lines.length} lines
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/** The text with a `<wbr>` (a break opportunity, never a character) after each `/` `.` `?` `-`, so a long
+ *  path or URL wraps at a separator before `overflow-wrap:anywhere` splits a word. Copying is unchanged. */
+function withBreaks(text: string) {
+  return text.split(/(?<=[/.?-])/).map((part, i) => (
+    // biome-ignore lint/suspicious/noArrayIndexKey: a static split of one string, never reordered
+    <Fragment key={i}>
+      {i > 0 && <wbr />}
+      {part}
+    </Fragment>
+  ));
+}
+
+/** A command or URL from a third party: mono, bidi-isolated, control characters shown as tokens, clamped to
+ *  two lines with "Show all" when it overflows (a clamp could hide a trailing `; rm …`). `redacted` adds a
+ *  muted "(query hidden)" after it. */
+export function CommandText({ text, redacted = false }: { text: string; redacted?: boolean }) {
+  const [all, setAll] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  const measure = useCallback(() => {
+    const el = ref.current;
+    if (el) setOverflows(el.scrollHeight > el.clientHeight);
+  }, []);
+  // The text changes what fits, and so does the box's width: both re-measure.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `text` is the input the measure depends on
+  useLayoutEffect(() => measure(), [measure, text]);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [measure]);
+  return (
+    <div className="min-w-0">
+      <span
+        ref={ref}
+        dir="ltr"
+        className={`font-mono text-[0.8125rem] leading-5 [overflow-wrap:anywhere] [unicode-bidi:isolate] ${all ? "block" : "line-clamp-2"}`}
+      >
+        {withBreaks(visibleControls(text))}
+        {redacted && (
+          <>
+            {" "}
+            <span className="font-sans whitespace-nowrap text-muted-foreground">
+              (query hidden)
+            </span>
+          </>
+        )}
+      </span>
+      {overflows && !all ? (
+        <button
+          type="button"
+          onClick={() => setAll(true)}
+          className="mt-1 text-xs text-muted-foreground underline-offset-2 hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-10 pointer-coarse:items-center"
+        >
+          Show all
         </button>
       ) : null}
     </div>

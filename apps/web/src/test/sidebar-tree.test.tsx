@@ -337,6 +337,35 @@ test("collapsed rail: only the active agent, unread and badge-worthy agents, ava
   expect(screen.queryByRole("tree")).toBeNull();
 });
 
+test("the selected tree row has no tooth, a selected fill and medium weight", async () => {
+  setup({ activeRef: refFor("a") });
+  await screen.findByRole("tree");
+  const alpha = row("Alpha");
+  expect(alpha).toHaveAttribute("aria-current", "page");
+  expect(alpha).toHaveClass("data-active:bg-sidebar-selected", "data-active:font-medium");
+  expect(alpha.querySelector(".of-tooth")).toBeNull();
+});
+
+test("a manager's working count keeps its tooth", async () => {
+  setup({ list: agents({ c: { status: "working" } }) });
+  await screen.findByRole("tree");
+  expect(rowEl("b")?.querySelector(".of-row-count .of-tooth")).not.toBeNull();
+});
+
+test("the selected rail row has no tooth and the selected fill", async () => {
+  setup({
+    list: agents({ a: { status: "working" } }),
+    activeRef: refFor("c"),
+    collapsedRail: true,
+  });
+  const rail = await screen.findByRole("navigation", { name: "Agents" });
+  const charlie = within(rail).getByRole("link", { name: /Charlie/ });
+  expect(charlie).toHaveAttribute("aria-current", "page");
+  expect(charlie).toHaveClass("data-active:bg-sidebar-selected");
+  // Charlie is not working, so any tooth here would be the selection's; Alpha's is a status mark.
+  expect(charlie.querySelector(".of-tooth")).toBeNull();
+});
+
 test("collapsed rail: the whole link is the tooltip's trigger, mounted only on hover", async () => {
   setup({ list: agents({ a: { status: "working" } }), collapsedRail: true });
   const rail = await screen.findByRole("navigation", { name: "Agents" });

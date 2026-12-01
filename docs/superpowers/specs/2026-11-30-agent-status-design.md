@@ -140,19 +140,23 @@ Agents see the same counts as the UI, as typed fields (decisions 8 and 12):
 ### 4.1 Selection loses the tooth
 
 - **Every nav row drops the selection tooth:** Inbox, Tasks, Settings, agent rows and the collapsed icon rail. Today's sites are app-sidebar.tsx (two) and sidebar-tree.tsx (the selected-row teeth). The tooth beside a manager's working count stays, because that one means working.
-- **The selected row takes a deeper fill.** Today `--sidebar-accent` (styles.css: "hover + active row") is both the hover and the active fill. Once the tooth goes, selected and hovered rows would look identical. So the active row takes a new `--sidebar-selected` = DESIGN's `steel-selected` (`oklch(0.885 0.007 250)`), and `night-selected` (`oklch(0.33 0.009 255)`) in dark. It keeps that fill under the pointer. Hover stays `--sidebar-accent`.
+- **The selected row takes a deeper fill.** Today `--sidebar-accent` (styles.css: "hover + active row") is both the hover and the active fill. Once the tooth goes, selected and hovered rows would look identical. So the active row takes a new scoped `--sidebar-selected`: `oklch(0.865 0.008 250)` in light, `night-selected` (`oklch(0.33 0.009 255)`) in dark. DESIGN's `steel-selected` is not touched. It keeps that fill under the pointer. Hover stays `--sidebar-accent` (`oklch(0.905 0.007 250)`), so the selected row is one 0.04 L step deeper.
+- **Secondary text on the selected row** (counts, chevron) uses a second scoped token, `--sidebar-muted-selected`: `oklch(0.44 0.01 255)` in light (≥4.5:1 on the selected fill; `--muted-foreground` is only 3.98:1 there), the dark `--muted-foreground` value in dark so the utility works in both themes. Never muting by opacity. The `prefers-contrast: more` block raises it with the rest (`0.36` light, `0.86` dark), and the selected fill still steps ≥0.04 L from hover there.
+- **The focus ring on a selected sidebar row** (`data-active`) is `--sidebar-foreground`, 2px, at the same inset offset, so it holds ≥3:1; the signal ring stays everywhere else.
+- **The pressed fill of a selected row** is a `color-mix` of `--sidebar-selected` with the foreground at 6%, so in light a press is never lighter than the resting row.
+- **Contrast, recorded:** the signal on the selected row is ≥2.8:1 and always paired with a label; the Rate-limited ochre there is 2.64:1, accepted because it sits in the cut avatar hole and has a label.
 - **The active row also gets `font-medium`** in app-sidebar, the tree and the rail, and keeps `aria-current="page"`. This matches DESIGN's existing "Selected rows" rule.
 - **In the collapsed rail** the fill alone carries selection, together with `aria-current`. The builder checks the fill against the 3:1 non-text bar on the rail in both themes and records the result in the PR. If it falls short, it's raised with Or there, not fixed by bringing back a tooth.
 
 ### 4.2 The working tooth animates
 
-- **Default: a breathing fade** (decision 14). `.of-tooth` animates `opacity` 1 → 0.55 → 1 over 2s, infinite, with `--ease-in-out` on each half, on the element itself.
+- **Default: a breathing fade** (decision 14). `.of-tooth` animates `opacity` 1 → 0.7 → 1 over 2s, infinite, with `--ease-in-out` on each half, on the element itself.
   - Why breathing: at 4×8px the roof rises 2.3px, so a sweep moves about 2px with a 1px band and reads as a pixel crawl. Opacity is one composited layer, while a clipped sweep can repaint every frame in Safari and Firefox.
   - It uses no `transform`, because the tooth's call sites already use `scale-75` and `-translate-y-1/2`.
 - **The comparison for Or:** the PR shows the roof sweep beside it, at the real 4×8 size and at 6×12, and Or picks in review. The sweep is a `::after` band 2px wide in a flat `color-mix(in oklch, var(--signal), white 35%)` (no gradient). It travels along the roof with `translate` over 0-55% of the loop, rests at opacity 0 over 55-100%, uses `--ease-in-out` and `animation-fill-mode: both`, and has no `will-change`.
 - **Only under `prefers-reduced-motion: no-preference`**, like the loading mark. Under reduce, the tooth is still. That's safe by default and needs no override.
 - **Exempt from `data-instant`.** The `:root[data-instant] *` rule (styles.css) sets `animation: none !important`, and every ⌘B or `]` stamp would restart every tooth's phase in a visible blink. That rule gets `:not(.of-tooth)` (and the same for `.of-tooth::after` if the sweep ships).
-- **Pure CSS:** no JS, no per-instance timers, no phase syncing and no stagger. Teeth mounted at different moments are out of phase; at 0.55 minimum opacity that stays calm. There's no cap on count, and browsers throttle offscreen animation.
+- **Pure CSS:** no JS, no per-instance timers, no phase syncing and no stagger. Teeth mounted at different moments are out of phase; at a 0.7 floor that stays calm. There's no cap on count, and browsers throttle offscreen animation.
 - **Every use of the tooth means working and animates**, all with the same loop: the status badge, the avatar's corner badge, a collapsed manager's working count (the smaller `scale-75` tooth too), the subagent card's Running chip, the Chat's turn line and the Session activity line.
 
 ### 4.3 Waiting mark
@@ -179,24 +183,29 @@ The fact precedence is unchanged: terminated, errored, pulling, restart, then ba
 - **Since** is the oldest task's `startedAt`, as a fixed time in the inbox format (`14:02`, `yesterday 23:10`, `Mon 14:02`). There's no "+N" and never a description.
 - **Crons:** "Kept awake by N crons" shows only when no tasks are live.
 - **Layout:** the counts and the "· since …" are separate spans.
-  - A container query on the header line hides the since span first (`display:none`, so it isn't read either).
-  - The counts are never hidden: in a very narrow container they truncate with an ellipsis, with the full text in `title` and in the accessible name.
+  - The query container is the line's own wrapper (a `flex-1 min-w-0` box inside the combined button, which grows into the room the header leaves), not the header, so the thresholds are on the line's width.
+  - Below about 20rem of line width the since span hides (`@max-[20rem]`; `display:none`, and `aria-hidden`, so it isn't read either).
+  - Below about 16rem, and only when the tasks have two or more kinds, the full counts swap for the mixed-noun total the sidebar uses (`backgroundNoun`): "Waiting on 7 tasks" or "7 tasks in background". Both forms are real text toggled by the query, and this comes before any ellipsis. With a single kind ("2 shells") the full counts never collapse to a total (the short span isn't rendered). The full counts stay in the button's `title`.
+  - Below about 13rem the Working line's " in background" suffix hides (its own span, `@max-[13rem]:hidden`, `display:none`), leaving "1 subagent" or "7 tasks"; the Waiting line has no suffix. Only then does the line ellipsize. The order as the line narrows: since (<20rem), the short total (2+ kinds, <16rem), the suffix (<13rem), the ellipsis. The full text, suffix included, stays in `title`.
+  - The line's wrapper takes the free header room (`flex: 1 1 0; min-width: 0`) so that room becomes the container's width; the button itself keeps `min-w-min` and never shrinks under its badge.
+  - Only then does the line truncate with an ellipsis. The agent's name keeps a minimum of about 12ch, and the line shrinks first.
   - Below 640px the line hides, as today.
-- **The line is a text button** when it shows tasks (like the crons trigger), and it opens the popover.
-  - It has `aria-label="Waiting on 2 shells, 1 monitor: show details"` (or "2 subagents in background: show details"), `aria-haspopup="dialog"` and `aria-expanded`.
+- **One combined trigger.** When the header line shows the tasks fact (from 640px), the badge and the line are one button: one tab stop and one hit area.
+  - It has no `aria-label`. Its accessible name comes from its content: the badge word, then the line's visible text, then a visually hidden ": show details", for example "Waiting Waiting on 2 shells, 1 monitor: show details". The since span is excluded.
+  - It has `aria-haspopup="dialog"` and `aria-expanded`.
   - `role="status"` is not on the button. A visually hidden polite region sits beside it, and the button isn't inside it.
   - Count changes (2 shells → 1) don't announce; only status changes do (§5.4).
 
 ### 5.2 The trigger and container
 
 - **The status badge is a trigger** whenever `background.tasks` isn't empty, at every width (decision 4). That keeps the popover reachable when "Restarts when idle" outranks the tasks line.
-  - It has the same accessible name as the line, a 40px hit area on touch (`hit-40`), and a visible focus ring and hover fill.
+  - It is the same single button as the line's: at 640px and up with the tasks line, the name is the visible text plus ": show details". With another fact (restart, crons) or below 640px the badge alone is the trigger, and the name starts with its word: "Waiting, 2 shells, 1 monitor: show details" or "Working, 2 subagents in background: show details" (never "in background" for Waiting). It has a 40px hit area on touch (`hit-40`), and a visible focus ring and hover fill.
   - With no tasks it's a plain, non-interactive badge with no button role.
-- **At md (768px) and up: a Popover** anchored to its trigger. It scales from 95% with a fade, from `--radix-popover-content-transform-origin`, and doesn't slide. It's 100ms in and 75ms out (`--ease-out`). Under reduced motion it only fades. A keyboard open uses `data-instant` per DESIGN: no scale, no fade.
+- **At md (768px) and up: a Popover** anchored to the header bar (`PopoverAnchor`, 4px below it, start-aligned, 8px collision padding, `min(24rem, 100vw − 2rem)` wide), so it drops just below the 48px header at any text size and never covers the header's controls. It scales from 95% with a fade, from `--radix-popover-content-transform-origin` (the header's, since that is the anchor), and doesn't slide. It's 100ms in and 75ms out (`--ease-out`). Under reduced motion it only fades. A keyboard open uses `data-instant` per DESIGN: no scale, no fade.
 - **Below md: a bottom Drawer** (Vaul, as everywhere), opened on click, not on pointer-down (decision 15: DESIGN's drawer breakpoint). Between 640 and 767px, the header line and the drawer coexist, which is fine.
 - **Both are labelled dialogs.** The title is `aria-labelledby`. Focus moves in on open, and Esc returns it to the trigger.
 - **Title:** "What @dev is waiting on" (Waiting) or "Running in background" (Working). Once every row has ended: "Nothing in flight now". With 10 or more tasks, the title repeats the counts (`Running in background · 12 tasks`). The title and footer stay pinned.
-- **Body:** the rows, scrolling within `min(24rem, 60svh)` with `overscroll-behavior: contain`, and a 1px rule at the edges while it scrolls. It opens scrolled to the top and never auto-scrolls on append, so the reading position stays.
+- **Body:** the rows, scrolling within `min(24rem, 60svh)` with `overscroll-behavior: contain`, and a 1px rule under the title and above the footer (borders, no fades). It opens scrolled to the top and never auto-scrolls on append, so the reading position stays.
 - **Footer** (13px, muted):
   - "Each one wakes @dev when it finishes. They stop if the process stops."
   - With crons, a second line: "Also kept awake by 2 crons."
@@ -210,7 +219,7 @@ The fact precedence is unchanged: terminated, errored, pulling, restart, then ba
   - Titles are Geist, up to 2 lines, `overflow-wrap:anywhere`.
   - An empty description falls back to the kind noun.
 - **Shell:** the title is the description, or "Shell" when the description equals the command or is empty. The detail is the command in mono.
-- **Monitor:** the title is the description, or "Monitor". The detail is the command or redacted URL in mono, then "Ends by 14:32" or "Runs until stopped" (persistent).
+- **Monitor:** the title is the description, or "Monitor". The detail is the command or redacted URL in mono, then "Ends by 14:32" or "Runs until stopped" (persistent). Once the row has ended, both lines go.
   - "Ends by" stays as written even if the time has passed: the row goes when Claude reports the end.
   - A redacted URL gets a muted "(query hidden)" suffix only when something was dropped, so it doesn't read as truncated.
 - **Agent:** the title is the description, and the detail is the subagent type. Then the live line `12 tool calls · 41k tokens · Reading x`, in the same wording and formatter as the subagent card.
@@ -258,10 +267,11 @@ There's no Stop control.
 
 ## 6. DESIGN.md amendments
 
-1. **Navigation.** "The active row gets the `steel-hover` fill plus the tooth, and the icon rail keeps the tooth" becomes "The active row gets the `steel-selected` fill (night-selected in dark) and medium weight, with no tooth; the icon rail has no tooth either."
+1. **Navigation.** "The active row gets the `steel-hover` fill plus the tooth, and the icon rail keeps the tooth" becomes "The active row gets the `sidebar-selected` fill (one step deeper than hover) and medium weight, with no tooth; the icon rail has no tooth either; secondary text on it uses `sidebar-muted-selected`; the focus ring on a selected sidebar row is foreground-coloured (2px) so it holds ≥3:1." The frontmatter gains `sidebar-selected` and `sidebar-muted-selected` (and night equivalents); `nav-item-active` uses `sidebar-selected`; `steel-selected` is unchanged.
+   - The signal-contrast sentence reads "≥3:1 on every light surface except the selected sidebar row, where it is ≥2.8:1 and always paired with a label", and lists the Rate-limited ochre on the selected row (2.64:1) as accepted.
    - Delete "On an agent row the left tooth means only 'you are here'".
    - Update the sub-navigation note ("the tooth stays on the …") to match.
-2. **The pitch, item 2.** "The active-nav tooth" becomes "the working tooth": it means only `working` and breathes (§4.2).
+2. **The pitch, item 2.** "The active-nav tooth" becomes "the working tooth": it means only `working` and breathes (opacity 1 → 0.7 → 1, 2s, `--ease-in-out` per half, the same at every size; §4.2).
    - Signal's usage line "the active-nav tooth" becomes "the working tooth".
    - The frontmatter component `nav-tooth` is renamed `working-tooth`.
 3. **Motion → Animated status.** Replace "the working tooth never pulses" with the loop: a 2s opacity breathe, compositor-only, and only under `prefers-reduced-motion: no-preference`.
@@ -275,7 +285,7 @@ There's no Stop control.
    - Add `waiting` ("Waiting", the half-filled 1.5px ring, `--status-waiting: var(--success)`) to the status list.
    - The colour-check sentence gains "shape and label tell Waiting from Idle and Queued".
 8. **Components → Avatars:** the badge shapes gain the half ring. Waiting and Queued have a 6px floor at every avatar size.
-9. **Overlays:** the background-tasks popover is a "fact about one control" popover. It's a drawer below md like every other popover.
+9. **Overlays:** the background-tasks popover is a "fact about one control" popover. It's a drawer below md like every other popover. From md it anchors to the header bar, and its title is Geist 13px/18px, weight 500.
 
 ## 7. Approaches considered
 
@@ -338,3 +348,4 @@ There's no Stop control.
   Decisions 13-15 came out of it.
 - **From the plan:** `commandRedacted` added to `BackgroundTask` for the "(query hidden)" suffix. The roof sweep is built only as a throwaway comparison page for the PR screenshots and isn't committed; if Or picks it, a follow-up swaps the keyframes.
 - **Plan review (the owner-proxy):** awaited tasks are left out only while their turn is open (§3.1). CommandText lives in components/untrusted-text.tsx. PR 2 records one real measurement of status frames and bytes per second with a busy background subagent.
+- **PR 2 design review:** the breathing floor is 0.7 (was 0.55). The selected fill is a scoped `--sidebar-selected` at 0.865 (`steel-selected` untouched) with a new `--sidebar-muted-selected` for secondary text. The focus ring on a selected sidebar row is the sidebar ink. The badge and the tasks line are one combined trigger, and the line gives way, by its own width, first its since (below 20rem) and then, with two or more kinds, to a short total ("Waiting on 7 tasks", below 16rem) then the Working line's " in background" suffix (below 13rem) before any ellipsis; the line's wrapper takes the free header room (flex 1 1 0). Ended rows hide "Ends by" and "Runs until stopped". The popover anchors to the header bar.

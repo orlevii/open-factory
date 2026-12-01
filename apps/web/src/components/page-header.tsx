@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, type Ref, useEffect } from "react";
 import { useShell } from "@/components/shell-context";
 import { COARSE_ICON_GROUP } from "@/components/ui/button";
 import { SidebarTrigger } from "@/components/ui/sidebar";
@@ -16,6 +16,7 @@ export function PageHeader({
   titleFromData = false,
   wrap = false,
   wrapActions = false,
+  headerRef,
 }: {
   title: string;
   /** The h1's content when it needs more than the plain title (a spawned agent's kept " · ab12"). */
@@ -35,6 +36,8 @@ export function PageHeader({
   /** The actions may wrap onto their own line and break between themselves, so labelled actions beside a wide sidebar
    *  (200% text at tablet widths) never push the page sideways. Only meaningful with `wrap`. */
   wrapActions?: boolean;
+  /** The `<header>` element, for a popover that anchors to the whole header. */
+  headerRef?: Ref<HTMLElement>;
 }) {
   const shell = useShell();
   useEffect(() => {
@@ -43,6 +46,7 @@ export function PageHeader({
   return (
     <>
       <header
+        ref={headerRef}
         className={cn(
           "@container flex shrink-0 items-center gap-2 border-b px-4 md:px-6",
           wrap ? "min-h-12 flex-wrap gap-y-1 py-1" : "h-12",

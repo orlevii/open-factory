@@ -1,5 +1,6 @@
-import type { AgentDetail, AgentSummary, ServerMessage } from "@open-factory/shared";
+import type { AgentDetail, AgentSummary, ServerMessage, TaskEnded } from "@open-factory/shared";
 import type { QueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { agentConfigQueryOptions } from "@/features/config/api";
 import { runningQueryKey } from "@/features/session/api";
 
@@ -12,6 +13,22 @@ type AgentStatusFrame = Extract<ServerMessage, { type: "agent_status" }>;
 let queue: StatusFrame[] = [];
 let client: QueryClient | null = null;
 let cancelScheduled: (() => void) | null = null;
+
+type EndedListener = { agent: string; onEnded: (e: TaskEnded[]) => void };
+/** Every mounted `useTaskEnded`. Module-level: a frame reaches each listener, nothing is stored. */
+const endedListeners = new Set<EndedListener>();
+
+/** Calls back with each `agent_status` frame's `ended` for this agent, as the frame is folded: a frame
+ *  coalesced over by a later one still delivers its `ended`. */
+export function useTaskEnded(agentRef: string, onEnded: (e: TaskEnded[]) => void): void {
+  useEffect(() => {
+    const listener: EndedListener = { agent: agentRef, onEnded };
+    endedListeners.add(listener);
+    return () => {
+      endedListeners.delete(listener);
+    };
+  }, [agentRef, onEnded]);
+}
 
 /** Queue an `agent_status` or `supervisor` frame (anything else is ignored) and schedule one flush:
  *  every frame that arrives before it is folded into the caches in a single pass. */
@@ -93,8 +110,12 @@ export function applyStatusFrames(qc: QueryClient, frames: ServerMessage[]): voi
   const patches = new Map<string, Patch>();
   let supervisor: Extract<ServerMessage, { type: "supervisor" }> | undefined;
   for (const m of frames) {
-    if (m.type === "agent_status") patches.set(m.agent, patchOf(m));
-    else if (m.type === "supervisor") supervisor = m;
+    if (m.type === "agent_status") {
+      // Before the dedupe: a frame that a later one for the same agent overwrites still delivers its `ended`.
+      if (m.ended && m.ended.length > 0)
+        for (const l of endedListeners) if (l.agent === m.agent) l.onEnded(m.ended);
+      patches.set(m.agent, patchOf(m));
+    } else if (m.type === "supervisor") supervisor = m;
   }
   if (supervisor) qc.setQueryData(runningQueryKey, { count: supervisor.running });
   if (patches.size === 0) return;

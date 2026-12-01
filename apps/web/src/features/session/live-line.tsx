@@ -2,6 +2,7 @@ import {
   type AgentSummary,
   ApiError,
   backgroundCounts,
+  backgroundNoun,
   summarizeChanges,
 } from "@open-factory/shared";
 import { Link } from "@tanstack/react-router";
@@ -21,11 +22,28 @@ export type LiveFact = {
   text: string;
   /** The full text when `text` is shortened. */
   title?: string;
-  /** `tasks` only: "2 shells, 1 monitor". */
-  counts?: string;
+  /** `tasks` only: "Waiting on 2 shells, 1 monitor" / "2 shells, 1 monitor": the full counts, no suffix, no since. */
+  head?: string;
+  /** `tasks` only, with two or more kinds: the same with the mixed-noun total ("Waiting on 3 tasks"), for a narrow line. */
+  short?: string;
+  /** `tasks`, Working only: " in background", its own span so a narrow line can drop it before it truncates. */
+  suffix?: string;
   /** `tasks` only: "since 14:02", the oldest task's start. */
   since?: string;
 };
+
+/** "Waiting on 2 shells" / "2 shells in background": the head of the tasks line and of the badge's name. */
+export const backgroundHead = (status: AgentSummary["status"], counts: string) =>
+  status === "waiting" ? `Waiting on ${counts}` : `${counts} in background`;
+
+/** The sr-only tail of the status badge's name as the trigger ("Waiting" + ", 2 shells, 1 monitor"):
+ *  Working keeps "in background", Waiting never has it. "" with no tasks. */
+export function backgroundSrCounts(agent: AgentSummary): string {
+  const tasks = agent.background.tasks;
+  if (tasks.length === 0) return "";
+  const counts = backgroundCounts(tasks);
+  return agent.status === "waiting" ? `, ${counts}` : `, ${counts} in background`;
+}
 
 function firstLine(text: string): string {
   return (
@@ -86,8 +104,18 @@ export function liveFact(agent: AgentSummary, ctx: { now: Date }): LiveFact | nu
     // Mid-line the day word is lower case: "since yesterday 23:10".
     const when = formatInboxTime(new Date(oldest), ctx.now).replace(/^Yesterday /, "yesterday ");
     const since = `since ${when}`;
-    const head = waiting ? `Waiting on ${counts}` : `${counts} in background`;
-    return { kind: "tasks", text: `${head} · ${since}`, counts, since };
+    const full = backgroundHead(agent.status, counts);
+    const mixed = new Set(tasks.map((t) => t.kind)).size > 1;
+    const suffix = waiting ? undefined : " in background";
+    const lead = (c: string) => (waiting ? `Waiting on ${c}` : c);
+    return {
+      kind: "tasks",
+      text: `${full} · ${since}`,
+      head: lead(counts),
+      ...(mixed ? { short: lead(backgroundNoun(tasks)) } : {}),
+      ...(suffix === undefined ? {} : { suffix }),
+      since,
+    };
   }
   const crons = agent.background.crons;
   if (crons > 0)
@@ -95,10 +123,43 @@ export function liveFact(agent: AgentSummary, ctx: { now: Date }): LiveFact | nu
   return null;
 }
 
+/** The tasks fact inside the combined trigger button (hidden below 640px, where the badge alone is the
+ *  trigger). The line's own wrapper is the query container (it grows to the room the line has), so the
+ *  line's width decides: "since" hides below 20rem, then with two or more kinds the full counts give way
+ *  to the mixed-noun total below 16rem, then the " in background" suffix hides below 13rem, all before
+ *  any ellipsis. The wrapper takes the free header room (flex 1 1 0). A single kind never collapses to a
+ *  total (`fact.short` is absent, so that span isn't rendered). Real text, so the button's name follows
+ *  what shows; the since is aria-hidden, and the full counts stay in the button's `title`. */
+export function TasksLineText({ fact }: { fact: LiveFact }) {
+  return (
+    <span className="@container hidden min-w-0 flex-1 basis-0 sm:block">
+      <span className="flex min-w-0 items-baseline text-[0.8125rem] text-muted-foreground group-hover/trigger:text-foreground">
+        <span className={fact.short === undefined ? "truncate" : "truncate @max-[16rem]:hidden"}>
+          {fact.head}
+        </span>
+        {fact.short !== undefined && (
+          <span className="hidden truncate @max-[16rem]:inline">{fact.short}</span>
+        )}
+        {fact.suffix !== undefined && (
+          <span data-suffix className="shrink-0 whitespace-pre @max-[13rem]:hidden">
+            {fact.suffix}
+          </span>
+        )}
+        <span data-since aria-hidden="true" className="shrink-0 whitespace-pre @max-[20rem]:hidden">
+          {` · ${fact.since}`}
+        </span>
+      </span>
+    </span>
+  );
+}
+
 /** The fact as a truncating line (hidden below 640px; Agent details' Now carries it there). With
- *  no fact it is an empty, hidden region that takes no room. */
+ *  no fact it is an empty, hidden region that takes no room. The tasks fact is not drawn here: it
+ *  lives inside the trigger button (`TasksLineText`); only its quiet status region stays. */
 export function LiveLine({ fact, sessionOf }: { fact: LiveFact | null; sessionOf?: string }) {
   if (!fact) return <span role="status" className="hidden" />;
+  // Beside the button, never around it. Count changes don't announce (spec §5.4).
+  if (fact.kind === "tasks") return <span role="status" className="sr-only" />;
   return (
     <>
       <span

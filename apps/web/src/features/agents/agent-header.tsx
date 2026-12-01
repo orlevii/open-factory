@@ -1,7 +1,7 @@
-import type { AgentSummary } from "@open-factory/shared";
+import { type AgentSummary, backgroundCounts } from "@open-factory/shared";
 import { Link } from "@tanstack/react-router";
 import { PanelRight, SlidersHorizontal } from "lucide-react";
-import { memo, type ReactNode } from "react";
+import { memo, type ReactNode, useCallback, useRef, useState } from "react";
 import { AgentAvatar } from "@/components/agent-avatar";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -14,16 +14,20 @@ import {
   AGENT_DETAILS_TOGGLE_ID,
   type AgentDetailsPanel,
 } from "@/features/session/agent-details";
+import { BackgroundTasks } from "@/features/session/background-tasks";
 import {
+  backgroundHead,
+  backgroundSrCounts,
   canPin,
   LiveLine,
   liveFact,
   PinButton,
   type PinOutcome,
+  TasksLineText,
 } from "@/features/session/live-line";
 import { RecoveryActions } from "@/features/session/recovery-actions";
 import { RestartNowButton } from "@/features/session/restart-now-button";
-import { StatusBadge, statusLabel } from "@/features/session/status-badge";
+import { StatusBadge, StatusBadgeTrigger, statusLabel } from "@/features/session/status-badge";
 import type { StopCrons } from "@/features/session/stop-crons";
 import { isTerminated } from "./is-terminated";
 import type { AgentView } from "./view-memory";
@@ -57,6 +61,44 @@ export const AgentHeader = memo(function AgentHeader({
 }) {
   const archived = agent.archivedAt !== null;
   const fact = liveFact(agent, { now: new Date() });
+  // One popover, one trigger (the badge, which carries the tasks line from 640px). It is open for one
+  // agent: the header isn't remounted when the route's agent changes, and the next agent starts closed.
+  const [openFor, setOpenFor] = useState<string | null>(null);
+  const open = openFor === agent.ref;
+  const setOpen = useCallback((o: boolean) => setOpenFor(o ? agent.ref : null), [agent.ref]);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
+  const terminated = isTerminated(agent);
+  // A terminated agent's trigger is gone: it closes (focus goes to the header's details toggle).
+  if (open && terminated) setOpen(false);
+  const triggered = !terminated && (agent.background.tasks.length > 0 || open);
+  const tasks = agent.background.tasks;
+  const triggerTitle =
+    tasks.length === 0
+      ? undefined
+      : fact?.kind === "tasks"
+        ? fact.text
+        : backgroundHead(agent.status, backgroundCounts(tasks));
+  // Both sizes only when they differ (rate-limited carries its reset time in the long one).
+  const sameLabel =
+    statusLabel(agent.status, "long", agent) === statusLabel(agent.status, "short", agent);
+  const badges = sameLabel ? (
+    <StatusBadge status={agent.status} size="short" />
+  ) : (
+    <>
+      <span className="max-md:hidden">
+        <StatusBadge
+          status={agent.status}
+          rateLimitedUntil={agent.rateLimitedUntil}
+          rateLimitExact={agent.rateLimitExact}
+          size="long"
+        />
+      </span>
+      <span className="md:hidden">
+        <StatusBadge status={agent.status} size="short" />
+      </span>
+    </>
+  );
   // A third header action (Restart / Start a new session, or Pin) beside Agent details and ⋯, each a 40px box on
   // touch: below a 22rem header the avatar, the view switch and the details toggle give way (the ⋯ menu carries
   // both) so the row stays one line. 22rem is 352px at 100% text and 704px at 200%: a phone at either.
@@ -75,22 +117,35 @@ export const AgentHeader = memo(function AgentHeader({
         </span>
       }
       heading={<AgentName agent={agent} />}
-      titleClassName="max-w-[45%]"
+      titleClassName="max-w-[45%] min-w-[12ch]"
+      headerRef={headerRef}
       documentTitle={`${statusLabel(agent.status, "short")} · ${agent.displayName} · ${VIEW_TITLE[view]}`}
       meta={
         <>
-          <span className="shrink-0 max-md:hidden">
-            <StatusBadge
-              status={agent.status}
-              rateLimitedUntil={agent.rateLimitedUntil}
-              rateLimitExact={agent.rateLimitExact}
-              size="long"
-            />
-          </span>
-          <span className="shrink-0 md:hidden">
-            <StatusBadge status={agent.status} size="short" />
-          </span>
+          {triggered ? (
+            <StatusBadgeTrigger
+              ref={triggerRef}
+              open={open}
+              onToggle={() => setOpen(!open)}
+              title={triggerTitle}
+              counts={backgroundSrCounts(agent)}
+              line={fact?.kind === "tasks" ? <TasksLineText fact={fact} /> : undefined}
+            >
+              {badges}
+            </StatusBadgeTrigger>
+          ) : (
+            <span className="shrink-0">{badges}</span>
+          )}
           <LiveLine fact={fact} sessionOf={view === "chat" ? agent.ref : undefined} />
+          <BackgroundTasks
+            key={agent.ref}
+            agent={agent}
+            open={open}
+            onOpenChange={setOpen}
+            trigger={triggerRef}
+            anchor={headerRef}
+            fallbackFocusId={AGENT_DETAILS_TOGGLE_ID}
+          />
           {/* A sibling of the status line, never inside its role="status". */}
           {fact?.kind === "restart" && (
             <RestartNowButton agent={agent} className="shrink-0 max-sm:hidden" />

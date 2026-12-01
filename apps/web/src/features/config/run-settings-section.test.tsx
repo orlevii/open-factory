@@ -1,4 +1,4 @@
-import type { AgentConfigResponse } from "@open-factory/shared";
+import type { AgentConfigResponse, HarnessId } from "@open-factory/shared";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -8,6 +8,7 @@ import { json, mockApi } from "@/test/mock-api";
 import { renderInRouter } from "@/test/render-in-router";
 import { RUN_SETTINGS_COPY } from "./messages";
 import { RunSettingsSection } from "./run-settings-section";
+import type { RawTarget } from "./scope";
 
 let off = () => {};
 let factory: Record<string, unknown>;
@@ -34,6 +35,7 @@ afterEach(() => off());
 
 const credential = (name: string) => ({
   name,
+  harness: "claude",
   kind: "oauth_token",
   lastVerifiedAt: null,
   lastError: null,
@@ -56,10 +58,18 @@ const EFFECTIVE: NonNullable<AgentConfigResponse["effective"]> = {
   sources: { warmWindowMinutes: "factory" },
 };
 
-function show(props: HarnessProps & { readOnly?: boolean } = {}) {
+function show(
+  props: HarnessProps & {
+    readOnly?: boolean;
+    disabledReason?: string;
+    harness?: HarnessId | null;
+    onShowRaw?: (at: RawTarget) => void;
+  } = {},
+) {
+  const { harness = "claude", ...rest } = props;
   return renderInRouter(
-    <ScopeHarness yaml={{ runtime: "docker", effort: "low" }} effective={EFFECTIVE} {...props}>
-      <RunSettingsSection />
+    <ScopeHarness yaml={{ runtime: "docker", effort: "low" }} effective={EFFECTIVE} {...rest}>
+      <RunSettingsSection harness={harness} />
     </ScopeHarness>,
   );
 }
@@ -76,6 +86,11 @@ const row = (label: string) =>
   screen
     .getByText(label, { selector: "[data-run-setting] *" })
     .closest("[data-run-setting]") as HTMLElement;
+
+const harnessRow = () =>
+  screen.getByText(/^Harness · /).closest("[data-run-setting]") as HTMLElement;
+const runtimeRow = () =>
+  screen.getByText("Runtime · Docker").closest("[data-run-setting]") as HTMLElement;
 
 test("an unset model reads Claude Code default, with no default link or Override", async () => {
   show({ yaml: { runtime: "docker" } });
@@ -160,22 +175,23 @@ test("Override writes the factory's warm window into agent.yaml; 'Use default' r
   expect(await screen.findByRole("button", { name: "Override warm window" })).toHaveFocus();
 });
 
-test("rows: Model, Effort, Credential, Image, Warm window, then Runtime with a ghost Change", async () => {
+test("rows: Harness, Runtime with a ghost Change, then Model, Effort, Credential, Image, Warm window", async () => {
   show();
   await screen.findByRole("heading", { level: 2, name: "Run settings" });
   const labels = [...document.querySelectorAll("[data-run-setting]")].map((r) =>
     r.getAttribute("data-run-setting"),
   );
   expect(labels).toEqual([
+    "harness",
+    "runtime",
     "model",
     "effort",
     "credential",
     "image",
     "warmWindowMinutes",
-    "runtime",
   ]);
-  const runtime = row("Runtime");
-  expect(runtime).toHaveTextContent("Docker");
+  const runtime = runtimeRow();
+  expect(runtime).toHaveTextContent("Runtime · Docker");
   expect(within(runtime).getByRole("button", { name: "Change runtime" })).toBeInTheDocument();
   expect(within(runtime).queryByRole("link")).toBeNull();
 });
@@ -220,8 +236,8 @@ test("Local is unavailable, with the reason, while the factory refuses it", asyn
 test("a read-only config (a spawned agent) shows the runtime and no Change", async () => {
   show({ readOnly: true });
   await screen.findByRole("heading", { level: 2, name: "Run settings" });
-  expect(row("Runtime")).toHaveTextContent("Docker");
-  expect(within(row("Runtime")).queryByRole("button")).toBeNull();
+  expect(runtimeRow()).toHaveTextContent("Runtime · Docker");
+  expect(within(runtimeRow()).queryByRole("button")).toBeNull();
 });
 
 test("an unparseable agent.yaml (a hand edit) shows the warm window with no Override, and never throws", async () => {
@@ -229,6 +245,59 @@ test("an unparseable agent.yaml (a hand edit) shows the warm window with no Over
   await screen.findByRole("heading", { level: 2, name: "Run settings" });
   expect(await within(row("Warm window")).findByText("70 minutes")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Override warm window" })).toBeNull();
+});
+
+test("the Harness row names the harness, fixed at creation", async () => {
+  show();
+  await screen.findByRole("heading", { level: 2, name: "Run settings" });
+  expect(harnessRow()).toHaveTextContent("Harness · Claude Code");
+  expect(harnessRow()).toHaveTextContent("Fixed at creation.");
+});
+
+test("an unparseable agent.yaml shows the harness as Unknown (never a guessed one), still fixed", async () => {
+  show({ files: { "agent.yaml": "model: [\n" }, effective: null, harness: null });
+  await screen.findByRole("heading", { level: 2, name: "Run settings" });
+  expect(harnessRow()).toHaveTextContent("Harness · Unknown");
+  expect(harnessRow()).toHaveTextContent(
+    "Couldn't read agent.yaml. Fix the file to see the harness.",
+  );
+  expect(harnessRow()).not.toHaveTextContent("Fixed at creation.");
+  expect(harnessRow().querySelector("svg")).not.toBeNull();
+  expect(screen.queryByText(/Claude Code$/)).toBeNull();
+});
+
+test("the unreadable-file note links agent.yaml to its tab", async () => {
+  const onShowRaw = vi.fn();
+  show({ files: { "agent.yaml": "model: [\n" }, effective: null, harness: null, onShowRaw });
+  await screen.findByRole("heading", { level: 2, name: "Run settings" });
+  await userEvent.click(within(harnessRow()).getByRole("button", { name: "agent.yaml" }));
+  expect(onShowRaw).toHaveBeenCalledWith({ file: "agent.yaml" });
+});
+
+test("Fixed at creation. sits under Harness only; Runtime has exactly its one reserved note line, no extra slot", async () => {
+  show();
+  await screen.findByRole("heading", { level: 2, name: "Run settings" });
+  expect(screen.getAllByText("Fixed at creation.")).toHaveLength(1);
+  expect(runtimeRow().querySelectorAll(".field-note")).toHaveLength(1);
+  expect(runtimeRow().querySelector("p[aria-hidden='true']")).toBeNull();
+  // The row sits in the field-stack's own gap: no wrapper margin or gap of its own.
+  expect(runtimeRow().className).not.toMatch(/\b(gap|mb|pb)-/);
+});
+
+test("an unreadable agent.yaml shows the Credential as a muted Unknown, not Pick a credential", async () => {
+  show({
+    files: { "agent.yaml": "model: [\n" },
+    effective: null,
+    harness: null,
+    disabledReason: "Unreadable.",
+  });
+  await screen.findByRole("heading", { level: 2, name: "Run settings" });
+  const select = screen.getByRole("combobox", { name: "Credential" });
+  expect(select).toHaveTextContent("Unknown");
+  expect(select).toBeDisabled();
+  expect(select).toHaveAttribute("data-placeholder");
+  expect(screen.queryByText("Pick a credential")).toBeNull();
+  expect(screen.getAllByText("Fix agent.yaml to change these.").length).toBeGreaterThan(0);
 });
 
 test("read-only page: set rows are text (credential, image, warm window), with no input or select", async () => {

@@ -46,7 +46,7 @@ const dir = (name: string) => {
 async function grant(handle: string, project: string, archived = false) {
   const a = await seedConfigAgent(t.db, home, {
     handle,
-    yaml: `runtime: local\nprojects: [${project}]\n`,
+    yaml: `harness: claude\nruntime: local\nprojects: [${project}]\n`,
     archived,
   });
   return a.id;
@@ -160,7 +160,7 @@ test("a spawned agent follows its spawner's projects: never blocks by its own fi
   await seedConfigAgent(t.db, home, {
     handle: "tl-cd34",
     reportsTo: await grant("boss2", "web2"),
-    yaml: "runtime: local\nprojects: [kids]\n",
+    yaml: "harness: claude\nruntime: local\nprojects: [kids]\n",
   });
   await expect(svc.remove("kids")).rejects.toMatchObject({
     status: 409,
@@ -179,7 +179,7 @@ test("a hand-edited agent.yaml naming a project blocks its delete; a terminated 
     handle: "hand-dead",
     terminated: true,
     reportsTo: await grant("hand-lead", "elsewhere"),
-    yaml: "runtime: local\nprojects: [hand]\n",
+    yaml: "harness: claude\nruntime: local\nprojects: [hand]\n",
   });
   await svc.remove("hand");
   await svc.create({ name: "hand", hostPath: dir("hand") });
@@ -256,17 +256,17 @@ test("deleting a project named in a kit.yaml is 409 listing the kit; the kit's c
   });
   const dev = await seedConfigAgent(t.db, home, {
     handle: "acme-dev",
-    yaml: "runtime: local\nkits: [acme]\n",
+    yaml: "harness: claude\nruntime: local\nkits: [acme]\n",
   });
   const kid = await seedConfigAgent(t.db, home, { handle: "tl-ac01", reportsTo: dev.id });
   await seedConfigAgent(t.db, home, {
     handle: "acme-old",
-    yaml: "runtime: local\nkits: [acme]\n",
+    yaml: "harness: claude\nruntime: local\nkits: [acme]\n",
     archived: true,
   });
   await seedConfigAgent(t.db, home, {
     handle: "acme-no",
-    yaml: "runtime: local\nkits: [other-kit]\n",
+    yaml: "harness: claude\nruntime: local\nkits: [other-kit]\n",
   });
   expect((await svc.list()).find((p) => p.name === "acme-api")).toMatchObject({
     grantedTo: ["acme-dev"],

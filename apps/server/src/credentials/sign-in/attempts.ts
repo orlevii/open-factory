@@ -9,8 +9,8 @@ import {
 } from "@open-factory/shared";
 import { ApiError, FieldError } from "../../errors.ts";
 import { FIELD_MSG } from "../../field-messages.ts";
+import type { VerifyResult } from "../../harnesses/types.ts";
 import { type CredentialService, credentialExists } from "../credential-service.ts";
-import type { VerifyResult } from "../verify.ts";
 import { type PtyRun, PtyUnavailable } from "./host-pty.ts";
 import { RunFailed, type SetupTokenRun } from "./setup-token.ts";
 
@@ -411,7 +411,13 @@ export class SignInAttempts {
     const expiresAt = new Date(mintedAt + TOKEN_LIFE_MS);
     if (a.purpose.kind === "create") {
       const credential = await this.d.credentials
-        .insertVerified({ name: name as string, kind: "oauth_token", value: token, expiresAt })
+        .insertVerified({
+          name: name as string,
+          harness: "claude",
+          kind: "oauth_token",
+          value: token,
+          expiresAt,
+        })
         .catch((e) => {
           throw e instanceof ApiError && e.code === "credential_exists" ? err.nameTaken() : e;
         });

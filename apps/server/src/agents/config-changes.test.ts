@@ -18,6 +18,7 @@ import { PolicyInputs } from "./policy-inputs.ts";
 import { AgentRuntimes } from "./runtimes.ts";
 import type { PrepareStart } from "./start.ts";
 import { ev, FakeDriver } from "./testing/fake-driver.ts";
+import { testHarnesses } from "./testing/harnesses.ts";
 import { insertAgent } from "./testing/rows.ts";
 import {
   noForward,
@@ -96,7 +97,7 @@ function world(
   const runtimes = new AgentRuntimes({
     store: h.store,
     bus,
-    driver,
+    harnesses: testHarnesses(driver),
     prepareStart,
     tokens: noopTokens,
     log: silentLog,
@@ -141,7 +142,7 @@ function world(
     return rt;
   };
   return {
-    driver,
+    harnesses: testHarnesses(driver),
     runtimes,
     changes,
     frames,
@@ -367,7 +368,10 @@ test("a profile whose skill became missing shows the issue after libraryChanged,
   writeFileSync(path.join(src, "tdd", "SKILL.md"), "---\nname: tdd\n---\n# tdd\n");
   const dir = path.join(home, "profiles", "lib-t");
   mkdirSync(dir, { recursive: true });
-  writeFileSync(path.join(dir, "profile.yaml"), "description: T.\nskills: [tdd]\n");
+  writeFileSync(
+    path.join(dir, "profile.yaml"),
+    "harness: claude\ndescription: T.\nskills: [tdd]\n",
+  );
   writeFileSync(path.join(dir, "AGENTS.md"), "# T\n");
   const cfg = loadConfig({
     DATABASE_URL: h.t.url,

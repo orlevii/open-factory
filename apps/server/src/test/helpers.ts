@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createDb, type Db, schema } from "@open-factory/db";
 import { createMigratedTestDatabase } from "@open-factory/db/testing";
-import type { HarnessDriver } from "@open-factory/harness";
 import { createFakeClaude } from "@open-factory/harness/testing";
 import type { Me, SignUpInput } from "@open-factory/shared";
 import type { FastifyInstance } from "fastify";
@@ -30,13 +29,16 @@ const versionOnlyClaude = () => {
   return versionClaudeBin;
 };
 
+/** The boot probe's Docker: no daemon is consulted, so the image check is unknown and the fake `claude` decides. */
+const noImageInfo = { imageId: async () => undefined, imageLabel: async () => undefined };
+
 /** Each test app's database, so `signUp(app)` can mint an invite without changing its call sites. */
 const appDbs = new WeakMap<FastifyInstance, Db>();
 
 export interface TestAppOptions {
   webRoot?: string;
   env?: Record<string, string>;
-  harnessDriver?: HarnessDriver;
+  harnesses?: AppDeps["harnesses"];
   /** A fake Docker client for the whole app (images, containers); the real one when absent. */
   docker?: AppDeps["docker"];
   /** The scheduling clock and timer functions (S9); real ones when absent. */
@@ -105,8 +107,9 @@ export async function makeTestApp(opts: TestAppOptions = {}) {
             return { ...rest, level: o.logLevel ?? "info", stream: o.logStream };
           })()
         : false,
-      harnessDriver: o.harnessDriver,
+      ...(o.harnesses ? { harnesses: o.harnesses } : {}),
       passwordHasher: testPasswordHasher,
+      imageProbe: noImageInfo,
       ...(o.docker ? { docker: o.docker } : {}),
       ...(o.signInSpawn ? { signInSpawn: o.signInSpawn } : {}),
       ...(o.clock ? { clock: o.clock } : {}),
@@ -174,7 +177,7 @@ export async function makeTestApp(opts: TestAppOptions = {}) {
 export interface SeedAgentOptions {
   handle?: string;
   /**
-   * More agent.yaml keys (snake_case, as written), over `runtime: local` and its own credential; e.g.
+   * More agent.yaml keys (snake_case, as written), over `harness: claude\nruntime: local` and its own credential; e.g.
    * `{ secrets: { GH_TOKEN: "gh-key" } }`.
    */
   yaml?: Record<string, unknown>;
@@ -185,7 +188,7 @@ export interface SeedAgentOptions {
 
 /** The `test` profile (local, nothing listed). */
 export const TEST_PROFILE_YAML =
-  "display_name: Test agent\ndescription: A test agent.\nruntime: local\n";
+  "display_name: Test agent\ndescription: A test agent.\nharness: claude\nruntime: local\n";
 
 /**
  * A persistent agent that never started (no `started_credential_id`), with its own credential named in its agent.yaml
@@ -201,6 +204,7 @@ export async function seedTestAgent(
   await app.db.insert(schema.credentials).values({
     id: credentialId,
     name: credentialName,
+    harness: "claude",
     kind: "oauth_token",
     valueEnc: app.vault.seal(opts.credentialValue ?? "test-token", `credentials:${credentialId}`),
   });
@@ -216,7 +220,12 @@ export async function seedTestAgent(
     .returning();
   if (!row) throw new Error("seed failed");
   // JSON is valid YAML.
-  const yaml = JSON.stringify({ runtime: "local", credential: credentialName, ...opts.yaml });
+  const yaml = JSON.stringify({
+    harness: "claude",
+    runtime: "local",
+    credential: credentialName,
+    ...opts.yaml,
+  });
   const configs = new AgentConfigStore({ factoryHome: app.config.factoryHome, lock: app.lock });
   await configs.create(principal.ref, { "agent.yaml": yaml, "AGENTS.md": "# Test agent\n" });
   mkdirSync(claudeConfigDir(agentWorkdir(app.config.factoryHome, principal.ref)), {

@@ -15,7 +15,7 @@ beforeAll(async () => {
   store = new TaskStore({ db: t.db, clock: () => new Date(Date.UTC(2026, 0, 1) + ++tick * 1000) });
   await t.sql.unsafe(principalSql(ids.or, "human", "or"));
   await t.sql`insert into users (id, name, email) values (${ids.or},'Or','or@x.io')`;
-  await t.sql`insert into credentials (id,name,kind,value_enc) values ('c1','w','oauth_token','\\x00')`;
+  await t.sql`insert into credentials (id,name,kind,harness,value_enc) values ('c1','w','oauth_token','claude','\\x00')`;
   await t.sql.unsafe(principalSql(ids.lead, "agent", "lead"));
   await t.sql`insert into agents (id, display_name,kind,reports_to,started_credential_id) values
     (${ids.lead},'Lead','persistent',${ids.or},'c1')`;

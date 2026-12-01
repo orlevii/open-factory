@@ -1,0 +1,216 @@
+[
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:01.000Z",
+    "event": {
+      "claudeCodeVersion": "2.1.327",
+      "cwd": "/spike/wd",
+      "mcpServers": [],
+      "model": "claude-haiku-5-5",
+      "sessionId": "fe07e3bd-5f19-43d1-abda-63cadc009f30",
+      "type": "session_started"
+    },
+    "seq": 1,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:02.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 2,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:03.000Z",
+    "event": {
+      "blockIndex": 0,
+      "input": {
+        "command": "sleep 8 && echo done",
+        "description": "Sleep 8 seconds then echo done",
+        "run_in_background": true
+      },
+      "messageId": "msg_011ChBexYQpFvmRLetxgaQam",
+      "name": "Bash",
+      "toolUseId": "toolu_017jST9mX5iW4BSnfUzTiqxW",
+      "type": "tool_call"
+    },
+    "seq": 3,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:04.000Z",
+    "event": {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1795063800,
+      "status": "allowed",
+      "type": "rate_limit_status",
+      "utilization": 0.53
+    },
+    "seq": 4,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:05.000Z",
+    "event": {
+      "tasks": [
+        {
+          "description": "Sleep 8 seconds then echo done",
+          "taskId": "blyobrhnr",
+          "taskType": "local_bash"
+        }
+      ],
+      "type": "background_tasks"
+    },
+    "seq": 5,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:06.000Z",
+    "event": {
+      "description": "Sleep 8 seconds then echo done",
+      "taskId": "blyobrhnr",
+      "taskType": "local_bash",
+      "toolUseId": "toolu_017jST9mX5iW4BSnfUzTiqxW",
+      "type": "background_task_started"
+    },
+    "seq": 6,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:07.000Z",
+    "event": {
+      "content": "Command running in background with ID: blyobrhnr. Output is being written to: /tmp/claude-uid/-spike-probe-wd/fe07e3bd-5f19-43d1-abda-63cadc009f30/tasks/blyobrhnr.output. You will be notified when it completes. To check interim output, use Read on that file path.",
+      "isError": false,
+      "meta": {
+        "backgroundTaskId": "blyobrhnr",
+        "interrupted": false,
+        "tool": "Bash"
+      },
+      "toolUseId": "toolu_017jST9mX5iW4BSnfUzTiqxW",
+      "type": "tool_result"
+    },
+    "seq": 7,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:08.000Z",
+    "event": {
+      "blockIndex": 0,
+      "messageId": "msg_011ChBexgP3atZRmCuYHKZxb",
+      "text": "started",
+      "type": "assistant_text"
+    },
+    "seq": 8,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:09.000Z",
+    "event": {
+      "cacheReadTokens": 30432,
+      "cacheWriteTokens": 6493,
+      "costUsd": 0.0016623200000000001,
+      "durationMs": 2630,
+      "inputTokens": 4,
+      "model": "claude-haiku-5-5",
+      "numTurns": 2,
+      "outputTokens": 118,
+      "type": "usage"
+    },
+    "seq": 9,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:10.000Z",
+    "event": {
+      "isError": false,
+      "numTurns": 2,
+      "terminalReason": "completed",
+      "type": "turn_end"
+    },
+    "seq": 10,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:11.000Z",
+    "event": {
+      "status": "completed",
+      "summary": "Background command \"Sleep 8 seconds then echo done\" completed (exit code 0)",
+      "taskId": "blyobrhnr",
+      "type": "background_task_finished"
+    },
+    "seq": 11,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:12.000Z",
+    "event": {
+      "tasks": [],
+      "type": "background_tasks"
+    },
+    "seq": 12,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:13.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 13,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:14.000Z",
+    "event": {
+      "blockIndex": 0,
+      "messageId": "msg_011ChBeyHCo9S4W4c4Se8X1Q",
+      "text": "finished",
+      "type": "assistant_text"
+    },
+    "seq": 14,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:15.000Z",
+    "event": {
+      "cacheReadTokens": 18601,
+      "cacheWriteTokens": 388,
+      "costUsd": 0.00026601,
+      "durationMs": 646,
+      "inputTokens": 4,
+      "model": "claude-haiku-5-5",
+      "numTurns": 1,
+      "outputTokens": 4,
+      "type": "usage"
+    },
+    "seq": 15,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:16.000Z",
+    "event": {
+      "isError": false,
+      "numTurns": 1,
+      "originKind": "task-notification",
+      "terminalReason": "completed",
+      "type": "turn_end"
+    },
+    "seq": 16,
+    "turnId": "t2"
+  }
+]

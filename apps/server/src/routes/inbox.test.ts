@@ -15,7 +15,7 @@ let tokA: string;
 let url: string;
 beforeEach(async () => {
   driver = new FakeDriver();
-  h = await makeTestApp({ harnessDriver: driver });
+  h = await makeTestApp({ harnesses: { claude: { driver } } });
   url = `http://127.0.0.1:${h.app.agentListener.port}`;
   await h.seedAgent({ handle: "ada" });
   await h.seedAgent({ handle: "bob" });
@@ -546,9 +546,13 @@ test("?unread=true&notify=true returns the chats and only mention, agent_errored
   await post(`/api/inbox/${readId}/read`); // read: never returned under notify
   await h.app.tasks.comment(agent, "T-1", "@or ping");
   await h.app.tasks.update(agent, "T-1", { status: "done" }); // a task_event: never notifies
-  await h.db
-    .insert(schema.credentials)
-    .values({ id: "c-work", name: "work", kind: "oauth_token", valueEnc: Buffer.from([0]) });
+  await h.db.insert(schema.credentials).values({
+    id: "c-work",
+    name: "work",
+    harness: "claude",
+    kind: "oauth_token",
+    valueEnc: Buffer.from([0]),
+  });
   await h.app.store.createHumanMessage({
     kind: "system",
     notice: "credential_expiring",

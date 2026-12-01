@@ -1,0 +1,179 @@
+[
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:01.000Z",
+    "event": {
+      "claudeCodeVersion": "2.1.327",
+      "cwd": "/spike",
+      "mcpServers": [],
+      "model": "claude-haiku-5-5",
+      "sessionId": "6e3a07ee-8d6f-4156-8743-367a82d6c6e5",
+      "type": "session_started"
+    },
+    "seq": 1,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:02.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 2,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:03.000Z",
+    "event": {
+      "blockIndex": 0,
+      "messageId": "msg_011ChAusf9jFBN4NnfyXssNm",
+      "text": "OK",
+      "type": "assistant_text"
+    },
+    "seq": 3,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:04.000Z",
+    "event": {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1795045800,
+      "status": "allowed",
+      "type": "rate_limit_status",
+      "utilization": 0.04
+    },
+    "seq": 4,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:05.000Z",
+    "event": {
+      "cacheReadTokens": 12333,
+      "cacheWriteTokens": 15206,
+      "costUsd": 0.0031667300000000004,
+      "durationMs": 1205,
+      "inputTokens": 2,
+      "model": "claude-haiku-5-5",
+      "numTurns": 1,
+      "outputTokens": 4,
+      "type": "usage"
+    },
+    "seq": 5,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:06.000Z",
+    "event": {
+      "isError": false,
+      "numTurns": 1,
+      "terminalReason": "completed",
+      "type": "turn_end"
+    },
+    "seq": 6,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:07.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 7,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:08.000Z",
+    "event": {
+      "postTokens": 15259,
+      "preTokens": 27545,
+      "summary": "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\n\n<system-reminder>\n<tools-used-before-summary></tools-used-before-summary>\n</system-reminder>\nSummary:\n1. Primary Request and Intent:\n   The user asked me to remember the word \"HERON\" and reply with just \"OK\". This was done. There are no other explicit requests. The current request is a summarization request.\n\n2. Key Technical Concepts:\n   - None. No technical work was performed.\n\n3. Files and Code Sections:\n   - None read, modified, or created.\n\n4. Errors and fixes:\n   - None.\n\n5. Problem Solving:\n   - None. The task was a memory-retention check and was completed.\n\n6. All user messages:\n   - \"Remember the word HERON. Reply with just OK.\"\n   - A summarization instruction requesting a text-only summary with no tool calls, using the <analysis> and <summary> structure.\n\n7. Pending Tasks:\n   - None explicitly requested. The user may later ask for the word \"HERON\" to be recalled.\n\n8. Current Work:\n   - Nothing in progress. The last substantive action was replying \"OK\" to the HERON request. The current turn is this summary.\n\n9. Optional Next Step:\n   - None required. If the user asks for the word, respond with \"HERON\".\n\nIf you need specific details from before compaction (like exact code snippets, error messages, or content you generated), read the full transcript at: /home/user/.claude/projects/-spike-mc-work/6e3a07ee-8d6f-4156-8743-367a82d6c6e5.jsonl\nContinue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar. Pick up the last task as if the break never happened.",
+      "trigger": "manual",
+      "type": "compacted"
+    },
+    "seq": 8,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:09.000Z",
+    "event": {
+      "cacheReadTokens": 15308,
+      "cacheWriteTokens": 12234,
+      "costUsd": 0.00218463,
+      "durationMs": 3351,
+      "inputTokens": 1998,
+      "model": "claude-haiku-5-5",
+      "numTurns": 0,
+      "outputTokens": 605,
+      "type": "usage"
+    },
+    "seq": 9,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:10.000Z",
+    "event": {
+      "command": "compact",
+      "isError": false,
+      "numTurns": 0,
+      "type": "turn_end"
+    },
+    "seq": 10,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:11.000Z",
+    "event": {
+      "error": "Not enough messages to compact.",
+      "trigger": "auto",
+      "type": "compact_failed"
+    },
+    "seq": 11,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:12.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 12,
+    "turnId": "t3"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:13.000Z",
+    "event": {
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0,
+      "costUsd": 0,
+      "durationMs": 5,
+      "inputTokens": 0,
+      "model": "claude-haiku-5-5",
+      "numTurns": 0,
+      "outputTokens": 0,
+      "type": "usage"
+    },
+    "seq": 13,
+    "turnId": "t3"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:14.000Z",
+    "event": {
+      "command": "compact",
+      "isError": false,
+      "numTurns": 0,
+      "type": "turn_end"
+    },
+    "seq": 14,
+    "turnId": "t3"
+  }
+]

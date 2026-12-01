@@ -10,21 +10,18 @@ import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { loadConfig } from "../config.ts";
 import { Vault } from "../crypto/vault.ts";
+import { createClaudeAdapter } from "../harnesses/claude/index.ts";
+import { createHarnessRegistry } from "../harnesses/registry.ts";
 import { fakeKits } from "../kits/testing/fake-kits.ts";
 import { Neighborhood } from "../messaging/neighborhood.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
+import { ContainerManager, containerName, LABEL_AGENT_ID } from "../runtime/docker/containers.ts";
 import {
-  ContainerManager,
-  containerName,
-  LABEL_AGENT_ID,
-  LABEL_CLAUDE_CODE_VERSION,
-} from "../runtime/docker/containers.ts";
-import {
-  CLAUDE_PID_FILE,
-  CLAUDE_WRAPPER,
   dockerTransport,
+  HARNESS_PID_FILE,
+  HARNESS_WRAPPER,
 } from "../runtime/docker/exec-transport.ts";
-import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
+import { FakeDockerClient, testImageLabels } from "../runtime/docker/testing/fake-docker.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { hostOnlyLibrary } from "../test/library.ts";
 import {
@@ -44,6 +41,8 @@ import { EventBus } from "./event-bus.ts";
 import { EventStore } from "./event-store.ts";
 import { AgentRuntimes } from "./runtimes.ts";
 import { createPrepareStart, type PrepareStart } from "./start.ts";
+import { FakeDriver } from "./testing/fake-driver.ts";
+import { testHarnesses } from "./testing/harnesses.ts";
 import { noForward, noopTokens, sendAs, silentLog } from "./testing/runtime-harness.ts";
 
 /**
@@ -122,6 +121,7 @@ async function setup(
   await t.db.insert(schema.credentials).values({
     id: "c1",
     name: "work",
+    harness: "claude",
     kind: "oauth_token",
     valueEnc: vault.seal("tok-1", "credentials:c1"),
   });
@@ -141,13 +141,14 @@ async function setup(
   const workspace = new Workspace({
     factoryHome: home,
     library,
+    harnesses: testHarnesses(new FakeDriver()),
     cliBundle,
     lock,
   });
   // What a create leaves behind: the agent's config files and an empty workspace.
   const configs = new AgentConfigStore({ factoryHome: home, lock });
   await configs.create(ref, {
-    "agent.yaml": `runtime: docker\ncredential: work\n${image ? `image: ${image}\n` : ""}`,
+    "agent.yaml": `harness: claude\nruntime: docker\ncredential: work\n${image ? `image: ${image}\n` : ""}`,
     "AGENTS.md": "# Dock\n",
   });
   mkdirSync(claudeConfigDir(workspace.workdir(ref)), { recursive: true });
@@ -165,7 +166,7 @@ async function setup(
   const docker = new FakeDockerClient();
   docker.images.set(IMAGE, {
     id: "sha256:img1",
-    labels: { [LABEL_CLAUDE_CODE_VERSION]: "2.1.327" },
+    labels: { "io.open-factory.claude.version": "2.1.327" },
   });
   // A non-root host user whatever runs the tests.
   const containers = new ContainerManager({
@@ -173,6 +174,7 @@ async function setup(
     log: silentLog,
     uid: 501,
     gid: 20,
+    imageLabels: testImageLabels,
   });
   const realPrepare = workspace.prepare.bind(workspace);
   vi.spyOn(workspace, "prepare").mockImplementation(async (i) => {
@@ -186,9 +188,23 @@ async function setup(
     serverImage: IMAGE,
     warmWindowMinutes: () => 70,
   });
+  const driver = createClaudeDriver({
+    transports: {
+      local: localTransport,
+      docker: dockerTransport({ docker, containers, commOf: () => "claude" }),
+    },
+  });
+  const harnesses = createHarnessRegistry([
+    createClaudeAdapter({
+      bins: factoryConfig.harnessBins.claude,
+      driver,
+      verifyDriver: driver,
+    }),
+  ]);
   const prepareStart = createPrepareStart({
     db: t.db,
     config: factoryConfig,
+    harnesses,
     vault,
     workspace,
     resolver,
@@ -203,14 +219,11 @@ async function setup(
     forward: noForward,
     store,
     bus: new EventBus(),
-    driver: createClaudeDriver({
-      transports: { local: localTransport, docker: dockerTransport({ docker, containers }) },
-    }),
+    harnesses,
     prepareStart,
     log: silentLog,
     docker: {
       containers,
-      claudeBin: factoryConfig.dockerClaudeBin,
       resolver,
     },
   });
@@ -241,7 +254,7 @@ async function setup(
 const handEditRuntime = (w: World, runtime: "docker" | "local") => {
   writeFileSync(
     path.join(agentConfigDir(w.home, w.ref), "agent.yaml"),
-    `runtime: ${runtime}\ncredential: work\n`,
+    `harness: claude\nruntime: ${runtime}\ncredential: work\n`,
   );
   w.runtimes.setNextImage(w.agent.id, w.runtimes.imageRef({ runtime, image: IMAGE }));
 };
@@ -290,7 +303,7 @@ test("a Docker wake stops a running container, prepares, ensures, then execs", a
   expect(exec?.args[0]).toBe(container(w)?.id);
   expect(o.user).toBe("agent");
   expect(o.workdir).toBe(w.workdir);
-  expect(o.cmd.slice(0, 4)).toEqual(["sh", "-c", CLAUDE_WRAPPER, w.fakeBin]);
+  expect(o.cmd.slice(0, 4)).toEqual(["sh", "-c", HARNESS_WRAPPER, w.fakeBin]);
   const env = Object.fromEntries(o.env.map((kv) => kv.split(/=(.*)/s).slice(0, 2)));
   expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe("tok-1");
   expect(env.CLAUDE_CONFIG_DIR).toBe(path.join(w.workdir, ".claude-config"));
@@ -719,7 +732,7 @@ test.each(["abc", "0", "-5", "12345678901"])(
     // `exited` is appended mid-job and the slot is released further down that same job: let the job finish.
     await w.rt.settled();
 
-    expect(execRuns(w)).toContainEqual(["cat", CLAUDE_PID_FILE]);
+    expect(execRuns(w)).toContainEqual(["cat", HARNESS_PID_FILE]);
     expect(execRuns(w).some((cmd) => cmd[0] === "kill")).toBe(false);
     const evs = await events(w);
     expect(evs).toContainEqual({ type: "stop_escalated", how: "container_stop" });

@@ -646,7 +646,12 @@ test("a start that resolves an image other than nextImage updates it and goes ba
   const containers: DockerDeps["containers"] = {
     ensure: async () => {
       ops.push("ensure");
-      return { containerId: "c1", action: "created" as const, imageId: "sha256:img" };
+      return {
+        containerId: "c1",
+        action: "created" as const,
+        imageId: "sha256:img",
+        harnessVersions: {},
+      };
     },
     stopIfRunning: async () => true,
     forceRemove: async () => true,
@@ -655,7 +660,7 @@ test("a start that resolves an image other than nextImage updates it and goes ba
   await h.makeRuntime({
     slots,
     nextImage: "img:v1",
-    docker: { containers, claudeBin: "/usr/local/bin/claude" },
+    docker: { containers },
     spec: (a) => ({
       ...okSpec(a),
       runtime: "docker",

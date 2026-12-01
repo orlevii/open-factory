@@ -19,6 +19,8 @@ import { type Layer, profileYamlSchema, resolveCapabilities } from "@open-factor
 import { expect, test } from "vitest";
 import type { AgentRunConfig, Effective } from "../agents/config-resolver.ts";
 import { ownCapabilities } from "../agents/testing/capabilities.ts";
+import { FakeDriver } from "../agents/testing/fake-driver.ts";
+import { testHarnesses } from "../agents/testing/harnesses.ts";
 import { FieldError } from "../errors.ts";
 import { hostOnlyLibrary, writeHostSkill } from "../test/library.ts";
 import { KeyedMutex } from "./lock.ts";
@@ -40,12 +42,14 @@ function setup(fakeEnv: Record<string, string> = {}) {
   writeFileSync(path.join(configDir, "AGENTS.md"), "# Lead\n");
   writeFileSync(path.join(configDir, "skills/local/SKILL.md"), "s");
   const tplConfig = profileYamlSchema("lead").parse({
+    harness: "claude",
     display_name: "Lead",
     description: "Leads.",
     runtime: "local",
     skills: ["grilling"],
   });
   const config = {
+    harness: "claude",
     runtime: "local",
     permissionMode: "auto",
     projects: ["app"],
@@ -67,6 +71,7 @@ function setup(fakeEnv: Record<string, string> = {}) {
   const ws = new Workspace({
     factoryHome: home,
     library: hostOnlyLibrary(claude, home),
+    harnesses: testHarnesses(new FakeDriver()),
     cliBundle,
     lock: new KeyedMutex(),
   });

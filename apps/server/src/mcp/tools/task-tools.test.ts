@@ -16,7 +16,7 @@ const ids: Record<string, string> = {};
 const tok: Record<string, string> = {};
 
 beforeEach(async () => {
-  h = await makeTestApp({ harnessDriver: new FakeDriver() });
+  h = await makeTestApp({ harnesses: { claude: { driver: new FakeDriver() } } });
   url = `http://127.0.0.1:${h.app.agentListener.port}`;
   const u = await signUp(h.app, { handle: "or" });
   const [orPrincipal] = await h.sql`select ref from principals where handle = 'or'`;

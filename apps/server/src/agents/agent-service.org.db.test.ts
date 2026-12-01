@@ -39,7 +39,7 @@ const asAgent = async (handle: string): Promise<Actor> => {
   return { kind: "agent", id: r.id, ref: testRef(r.id), handle };
 };
 const tpl = (name: string, runtime: "docker" | "local", extra = "") =>
-  h.writeProfile(name, `description: ${name}.\nruntime: ${runtime}\n${extra}`);
+  h.writeProfile(name, `harness: claude\ndescription: ${name}.\nruntime: ${runtime}\n${extra}`);
 
 beforeAll(async () => {
   h = await makeAgentServiceHarness();
@@ -139,7 +139,7 @@ test("an agent can't create a local agent: from a local profile, or by picking r
 });
 
 test("an agent may pick runtime docker at creation over a local profile", async () => {
-  h.writeProfile("bare", "description: Bare.\n");
+  h.writeProfile("bare", "harness: claude\ndescription: Bare.\n");
   await h.profiles.scan();
   expect(
     await h.svc.create({ ...body("dock-1", "localtpl"), runtime: "docker" }, hr),
@@ -170,7 +170,7 @@ test("an agent can't create when the profile parses local though the index says 
 });
 
 test("an agent creates from a profile the policy wouldn't let it write: the profile copy is its baseline", async () => {
-  h.writeProfile("rich", "description: Rich.\nimage: ghcr.io/acme/agent:1\n", {
+  h.writeProfile("rich", "harness: claude\ndescription: Rich.\nimage: ghcr.io/acme/agent:1\n", {
     "settings.json": '{ "hooks": { "Stop": [] }, "permissions": { "deny": ["Bash(rm)"] } }\n',
   });
   await h.profiles.scan();
@@ -248,7 +248,10 @@ test("an agent can't report to itself, and a write that finds its human manager 
 });
 
 test("model and effort come from agent.yaml, else null", async () => {
-  h.writeProfile("modeled", "description: Modeled.\nmodel: claude-sonnet-4-5\neffort: high\n");
+  h.writeProfile(
+    "modeled",
+    "harness: claude\ndescription: Modeled.\nmodel: claude-sonnet-4-5\neffort: high\n",
+  );
   await h.profiles.scan();
   await h.svc.create(body("mdl-own", "modeled"), human);
   await h.svc.create(body("mdl-none"), human);
@@ -396,7 +399,13 @@ test("an agent's create_agent can't add a kit a local-runtime profile carries: C
   // From a profile, and with no profile: the body's kit is the agent's addition.
   for (const b of [
     { ...body("lk-1"), kits: ["lockit"] },
-    { handle: "lk-2", reportsTo: "or", credential: "work", kits: ["freekit", "lockit"] },
+    {
+      harness: "claude" as const,
+      handle: "lk-2",
+      reportsTo: "or",
+      credential: "work",
+      kits: ["freekit", "lockit"],
+    },
   ]) {
     await expect(h.svc.create(b, hr)).rejects.toMatchObject({
       code: "config_invalid",
@@ -424,7 +433,13 @@ test("an agent's create_agent can't add a kit a local-runtime profile carries: C
   expect(await kitsOf("lk-p2")).toEqual(["lockit"]);
   // No profile and a kit no local-runtime agent or profile carries: allowed.
   await h.svc.create(
-    { handle: "lk-free", reportsTo: "or", credential: "work", kits: ["freekit"] },
+    {
+      harness: "claude",
+      handle: "lk-free",
+      reportsTo: "or",
+      credential: "work",
+      kits: ["freekit"],
+    },
     hr,
   );
   expect(await kitsOf("lk-free")).toEqual(["freekit"]);

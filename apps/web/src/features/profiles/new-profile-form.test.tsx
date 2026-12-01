@@ -7,11 +7,16 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { clearDraft } from "@/features/sheets/drafts";
 import { FORM_MSG } from "@/lib/form-messages.ts";
 import { createQueryClient } from "@/lib/query-client";
+import { harnessesBody } from "@/test/agent-screens-fixtures";
 import { fakeMatchMedia } from "@/test/fake-match-media";
-import { json, mockApi } from "@/test/mock-api";
+import { json, mockApi as mockRoutes } from "@/test/mock-api";
 import { SetupProbe } from "@/test/setup-probe";
 import { profilesQueryOptions } from "./api";
 import { NewProfileForm } from "./new-profile-form";
+
+/** Claude Code is installed on every server these forms run against: a blank profile names it. */
+const mockApi: typeof mockRoutes = (routes, ...rest) =>
+  mockRoutes({ "GET /api/harnesses": () => json(harnessesBody), ...routes }, ...rest);
 
 beforeEach(() => {
   fakeMatchMedia.install(false);
@@ -155,9 +160,36 @@ test("submit sends the derived name once and reports it", async () => {
   expect(posts).toBe(1);
   expect(api.calls.find((c) => c.method === "POST")?.body).toEqual({
     name: "priya-nair",
+    harness: "claude",
     displayName: "Priya Nair",
     description: "Reviews",
   });
+});
+
+test("Create while the harness list loads refuses inline under the Harness line, and clears when it lands", async () => {
+  let release: (r: Response) => void = () => {};
+  const api = mockApi({
+    "GET /api/profiles": list(),
+    "GET /api/harnesses": () => new Promise<Response>((resolve) => (release = resolve)),
+    "POST /api/profiles": created("priya-nair"),
+  });
+  mount();
+  const d = await dialog();
+  await userEvent.type(within(d).getByLabelText("Display name"), "Priya Nair");
+  await userEvent.type(within(d).getByLabelText("Description"), "Reviews");
+  await userEvent.click(within(d).getByRole("button", { name: "Create profile" }));
+  const refusal = "Still checking the installed harnesses. Try again in a moment.";
+  const note = (await within(d).findByText(refusal)).closest("p");
+  expect(note).toHaveAttribute("id", "harness-line-error");
+  expect(note?.closest("[role=status]")).toHaveTextContent(refusal);
+  expect(note?.querySelector("svg")).not.toBeNull();
+  expect(within(d).getAllByText(refusal)).toHaveLength(1);
+  expect(api.calls.some((c) => c.method === "POST")).toBe(false);
+  release(json(harnessesBody));
+  await within(d).findByText("Harness · Claude Code");
+  expect(within(d).queryByText(refusal)).toBeNull();
+  await userEvent.click(within(d).getByRole("button", { name: "Create profile" }));
+  await waitFor(() => expect(api.calls.some((c) => c.method === "POST")).toBe(true));
 });
 
 test("submit without a description focuses it with Add a one-line description., nothing sent", async () => {

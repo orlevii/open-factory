@@ -16,7 +16,7 @@ import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover"
 import { readDraft, sessionDraftKey } from "@/lib/drafts";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { refFor } from "@/test/refs";
-import { agentSummary, envelope } from "@/test/session-fixtures";
+import { agentSummary, allCapabilities, envelope } from "@/test/session-fixtures";
 import { Composer, type ComposerHandle } from "./composer";
 import { QueueItems } from "./queue-items";
 import {
@@ -108,7 +108,7 @@ function setup(initial: AgentSummary, extra?: ReactNode) {
   );
   const r = render(ui(initial, 1));
   return {
-    box: screen.getByRole("combobox", { name: "Message to Dev agent" }),
+    box: screen.getByLabelText("Message to Dev agent"),
     update: (a: AgentSummary, epoch: number) => r.rerender(ui(a, epoch)),
   };
 }
@@ -612,15 +612,43 @@ const raw = (agent = agentSummary()) => setup(agent);
 
 test("placeholder, toolbar and hint of the raw session", () => {
   const { box } = raw();
-  expect(box).toHaveAttribute("placeholder", "Raw input to Claude · / for commands");
+  expect(box).toHaveAttribute("placeholder", "Raw input to Claude Code · / for commands");
   expect(screen.getByRole("button", { name: "Run a command" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Insert an agent's handle" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Attach files" })).toBeNull();
-  expect(hintLine()).toHaveTextContent("Goes to Claude as typed · Message Dev agent in Chat");
+  expect(hintLine()).toHaveTextContent("Goes to Claude Code as typed · Message Dev agent in Chat");
   // Until the chat has its own page the link goes to the agent (PR 3 points it at /chat).
   expect(
     within(hintLine()).getByRole("link", { name: "Message Dev agent in Chat" }),
   ).toHaveAttribute("href", `/agents/${refFor("dev")}/chat`);
+});
+
+const without = (caps: Partial<typeof allCapabilities>) =>
+  agentSummary({ harnessCapabilities: { ...allCapabilities, ...caps } });
+
+test("without slash commands no slash list opens, and the placeholder names the harness", async () => {
+  const { box } = raw(without({ slashCommands: false }));
+  expect(box).toHaveAttribute("placeholder", "Raw input to Claude Code");
+  expect(screen.queryByRole("button", { name: "Run a command" })).toBeNull();
+  await userEvent.type(box, "/");
+  expect(screen.queryByRole("listbox")).toBeNull();
+  expect(screen.queryByRole("option")).toBeNull();
+});
+
+test("without interrupt a working turn shows no Stop, and Esc interrupts nothing", async () => {
+  const { box } = raw(working({ harnessCapabilities: { ...allCapabilities, interrupt: false } }));
+  expect(screen.queryByRole("button", { name: /^Stop/ })).toBeNull();
+  box.focus();
+  fireEvent.keyDown(box, { key: "Escape" });
+  await tick();
+  expect(interrupts()).toHaveLength(0);
+});
+
+test("an unknown harness offers no slash list and no Stop, and names no harness", async () => {
+  const { box } = raw(working({ harness: null, harnessCapabilities: null }));
+  expect(box).toHaveAttribute("placeholder", "Raw input to the agent");
+  expect(screen.queryByRole("button", { name: /^Stop/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Run a command" })).toBeNull();
 });
 
 test("with a turn open the hint says raw input runs after it", () => {
@@ -628,7 +656,7 @@ test("with a turn open the hint says raw input runs after it", () => {
   expect(hintLine()).toHaveTextContent(/^Runs after the current turn\.$/);
   expect(hintLine().querySelector("kbd")).toBeNull();
   update(agentSummary(), 2);
-  expect(hintLine()).toHaveTextContent("Goes to Claude as typed");
+  expect(hintLine()).toHaveTextContent("Goes to Claude Code as typed");
 });
 
 test("a dropped file says files go through the chat", () => {
@@ -675,7 +703,7 @@ test("`/clear ` shows its reason in the note slot and holds Send; `/news-digest`
   qc.setQueryData(["agent-commands", refFor("dev")], COMMANDS_RESPONSE);
   const { box } = raw();
   await userEvent.type(box, "/news-digest");
-  expect(hintLine()).toHaveTextContent("Goes to Claude as typed"); // the rest hint, no note
+  expect(hintLine()).toHaveTextContent("Goes to Claude Code as typed"); // the rest hint, no note
   await userEvent.type(box, " today");
   expect(hintLine()).not.toHaveTextContent("isn't available");
   await userEvent.clear(box);

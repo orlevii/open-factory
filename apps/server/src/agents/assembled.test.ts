@@ -16,7 +16,7 @@ const fake = createFakeClaude({ scenario: "reply" });
 let t: Awaited<ReturnType<typeof makeTestApp>>;
 let cookie: string;
 beforeAll(async () => {
-  // no harnessDriver: the real Claude driver, pointed at the fake executable
+  // no harness overrides: the real Claude driver, pointed at the fake executable
   t = await makeTestApp({ env: { FACTORY_CLAUDE_BIN: fake.bin } });
   await t.seedAgent();
   cookie = (await t.signUpUser({ handle: "or" })).cookie;
@@ -211,7 +211,7 @@ test("assembled: a server that died mid-turn: the next boot reaps the leftover c
       .toString()
       .trim()
       .replace(/\s+/g, " ");
-    const journal = { claude: { pid, start }, tasks: [], crons: [], takenAt: "" };
+    const journal = { proc: { pid, start }, tasks: [], crons: [], takenAt: "" };
     await w.sql`update agents set runtime_journal = ${JSON.stringify(journal)}::jsonb where id = ${agent.id}`;
     await w.sql`insert into turns (id, agent_id, started_at) values (${randomUUID()}, ${agent.id}, now())`;
 
@@ -564,7 +564,12 @@ test("fast create answers: a handle and a manager make an agent that starts with
       method: "POST",
       url: "/api/credentials",
       headers: { cookie: c },
-      payload: { name: "work", kind: "oauth_token", value: "fake-work-token-f5a1" },
+      payload: {
+        name: "work",
+        harness: "claude",
+        kind: "oauth_token",
+        value: "fake-work-token-f5a1",
+      },
     });
     expect(cred.statusCode).toBe(201);
     expect(
@@ -576,7 +581,12 @@ test("fast create answers: a handle and a manager make an agent that starts with
       method: "POST",
       url: "/api/agents",
       headers: { cookie: c },
-      payload: { handle: "dev", reportsTo: await w.refOf("or"), runtime: "local" },
+      payload: {
+        harness: "claude",
+        handle: "dev",
+        reportsTo: await w.refOf("or"),
+        runtime: "local",
+      },
     });
     expect(created.statusCode).toBe(201);
     const ref = created.json().agent.ref as string;

@@ -1,4 +1,10 @@
-import { ApiError, type CredentialSummary } from "@open-factory/shared";
+import {
+  ApiError,
+  type CredentialSummary,
+  HARNESS_NOT_INSTALLED_NOTE,
+  HARNESSES,
+  type HarnessId,
+} from "@open-factory/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { CircleAlert, Plus } from "lucide-react";
@@ -16,6 +22,7 @@ import {
 import { CodeText } from "@/components/code-text";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { ErrorLine } from "@/components/error-line";
+import { FieldNote } from "@/components/field-note";
 import { useOutcome } from "@/components/forms/form-outcome";
 import { useFieldErrors } from "@/components/forms/use-field-errors";
 import { InlineOutcome } from "@/components/inline-outcome";
@@ -30,6 +37,7 @@ import { Spinner } from "@/components/ui/spinner";
 import {
   credentialsQueryOptions,
   deleteCredential,
+  harnessesQueryOptions,
   replaceCredential,
   verifyCredential,
 } from "@/features/settings/api";
@@ -552,40 +560,74 @@ export function CredentialsSection(p: { arriveAt?: string }) {
     }
   }
 
+  const { data: harnessList } = useQuery(harnessesQueryOptions);
+  const notInstalled = new Set(harnessList?.filter((h) => !h.installed).map((h) => h.id));
   const credentials = data ?? [];
+  // One group per harness, in the harness list's order (spec §17.3).
+  const groups = (Object.keys(HARNESSES) as HarnessId[]).flatMap((h) => {
+    const list = credentials.filter((c) => c.harness === h);
+    return list.length ? [[h, list] as const] : [];
+  });
+  // A harness with no credentials has no group to carry its note, so its note stands alone (the empty state included).
+  const bare = (Object.keys(HARNESSES) as HarnessId[]).filter(
+    (h) => notInstalled.has(h) && !groups.some(([g]) => g === h),
+  );
   return (
     <SettingsSection
       id="credentials"
       title="Credentials"
-      description="Claude logins agents use. Each agent picks one."
+      description="Logins and API keys agents run with. Each agent picks one."
     >
       {!data && query.isError && (
         <ErrorLine text="Couldn't load credentials." onRetry={() => void query.refetch()} />
       )}
       {data &&
+        bare.map((h) => (
+          <FieldNote
+            key={h}
+            id={`credentials-${h}-not-installed`}
+            warning={HARNESS_NOT_INSTALLED_NOTE(HARNESSES[h].label)}
+          />
+        ))}
+      {data &&
         (credentials.length === 0 ? (
           <p className="text-sm text-muted-foreground">No credentials yet.</p>
         ) : (
-          <SettingsList>
-            {credentials.map((c) => (
-              <CredentialRow
-                key={c.name}
-                c={c}
-                now={now}
-                busy={verifying.has(c.name)}
-                outcome={rowOutcome[c.name]}
-                replacing={replacing === c.name}
-                arrival={c.name === arrivedName ? arrival : undefined}
-                onArrivedEnd={onArrivedEnd}
-                onVerify={onVerify}
-                onReplace={onReplace}
-                onReplaceDone={onReplaceDone}
-                onReplaceCancel={onReplaceCancel}
-                onDelete={onDelete}
-                menuHandsOff={menuHandsOff}
-              />
+          <div className="grid gap-4">
+            {groups.map(([harness, list]) => (
+              <div key={harness} className="grid gap-2">
+                <h3 className="text-[0.8125rem] font-medium text-muted-foreground">
+                  {HARNESSES[harness].label} · {list.length}
+                </h3>
+                {notInstalled.has(harness) && (
+                  <FieldNote
+                    id={`credentials-${harness}-not-installed`}
+                    warning={HARNESS_NOT_INSTALLED_NOTE(HARNESSES[harness].label)}
+                  />
+                )}
+                <SettingsList>
+                  {list.map((c) => (
+                    <CredentialRow
+                      key={c.name}
+                      c={c}
+                      now={now}
+                      busy={verifying.has(c.name)}
+                      outcome={rowOutcome[c.name]}
+                      replacing={replacing === c.name}
+                      arrival={c.name === arrivedName ? arrival : undefined}
+                      onArrivedEnd={onArrivedEnd}
+                      onVerify={onVerify}
+                      onReplace={onReplace}
+                      onReplaceDone={onReplaceDone}
+                      onReplaceCancel={onReplaceCancel}
+                      onDelete={onDelete}
+                      menuHandsOff={menuHandsOff}
+                    />
+                  ))}
+                </SettingsList>
+              </div>
             ))}
-          </SettingsList>
+          </div>
         ))}
       {/* Empty, it takes no space; it stays mounted so its text is announced. */}
       <div id="credentials-outcome" className="[&:not(:has([tabindex]))]:-mt-3">

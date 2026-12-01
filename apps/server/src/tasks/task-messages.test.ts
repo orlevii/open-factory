@@ -10,7 +10,7 @@ let creatorId: string;
 let taskId: string;
 beforeEach(async () => {
   driver = new FakeDriver();
-  h = await makeTestApp({ harnessDriver: driver });
+  h = await makeTestApp({ harnesses: { claude: { driver } } });
   const { user } = await signUp(h.app, { handle: "or" });
   creatorId = user.id;
   taskId = randomUUID();

@@ -11,6 +11,7 @@ import { EventStore, type PendingRow } from "../event-store.ts";
 import type { PreparedSpec } from "../start.ts";
 import { ownCapabilities } from "./capabilities.ts";
 import { FakeDriver } from "./fake-driver.ts";
+import { testHarnesses } from "./harnesses.ts";
 import { insertAgent } from "./rows.ts";
 import { RecordingSlots } from "./slots.ts";
 
@@ -97,9 +98,9 @@ export const okSpec = (
   ref: a.id,
   cwd: "/w",
   env: { TOKEN_SEEN: "yes" },
-  claudeBin: "claude",
+  bin: "claude",
   runtime: "local",
-  permissionMode: "auto",
+  harness: { id: "claude", permissionMode: "auto" },
   mounts: [],
   effective: testEffective(config),
 });
@@ -214,7 +215,7 @@ export class RuntimeHarness {
       runtime: opts.runtime ?? "local",
       store: this.store,
       bus: this.bus,
-      driver: this.driver,
+      harnesses: testHarnesses(this.driver),
       tokens: {
         mint: (id) => {
           this.minted += 1;

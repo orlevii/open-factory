@@ -17,7 +17,7 @@ const schedulerTimers = {
     (x as { cleared: boolean }).cleared = true;
   },
 };
-const opts = () => ({ harnessDriver: driver, clock: () => clock, schedulerTimers });
+const opts = () => ({ harnesses: { claude: { driver } }, clock: () => clock, schedulerTimers });
 const proc = () => driver.startsOf("ceo").at(-1);
 
 beforeEach(async () => {

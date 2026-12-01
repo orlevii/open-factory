@@ -7,6 +7,7 @@ import { AgentArchivedError, AgentStartError, NoOpenTurnError } from "./errors.t
 import type { EventBus } from "./event-bus.ts";
 import type { EventStore } from "./event-store.ts";
 import { ev, type FakeDriver } from "./testing/fake-driver.ts";
+import { testHarnesses } from "./testing/harnesses.ts";
 import {
   noForward,
   noopTokens,
@@ -190,7 +191,7 @@ test.each([
     await makeRuntime({
       startError: new AgentStartError(message, fix, diagnosis),
       seed: async (id) => {
-        await t.sql`insert into credentials (id, name, kind, value_enc) values (${`cred-lead-${id}`}, ${`lead-${id}`}, 'oauth_token', ${Buffer.from("x")})`;
+        await t.sql`insert into credentials (id, name, kind, harness, value_enc) values (${`cred-lead-${id}`}, ${`lead-${id}`}, 'oauth_token', 'claude', ${Buffer.from("x")})`;
         await t.sql.unsafe(principalSql(`lead-${id}`, "agent", `lead-${id}`));
         await t.sql`insert into agents (id, display_name, started_credential_id, reports_to)
                   select ${`lead-${id}`}, 'Lead', ${`cred-lead-${id}`}, reports_to from agents where id = ${id}`;
@@ -218,7 +219,7 @@ test("a spawned agent keeps other fixes (secrets) unchanged", async () => {
   await makeRuntime({
     startError: new AgentStartError(message, "secrets"),
     seed: async (id) => {
-      await t.sql`insert into credentials (id, name, kind, value_enc) values (${`cred-lead-${id}`}, ${`lead-${id}`}, 'oauth_token', ${Buffer.from("x")})`;
+      await t.sql`insert into credentials (id, name, kind, harness, value_enc) values (${`cred-lead-${id}`}, ${`lead-${id}`}, 'oauth_token', 'claude', ${Buffer.from("x")})`;
       await t.sql.unsafe(principalSql(`lead-${id}`, "agent", `lead-${id}`));
       await t.sql`insert into agents (id, display_name, started_credential_id, reports_to)
                   select ${`lead-${id}`}, 'Lead', ${`cred-lead-${id}`}, reports_to from agents where id = ${id}`;
@@ -281,7 +282,7 @@ test("the runtime does not hold the handle lock around prepareStart (the real on
     agent,
     store,
     bus,
-    driver,
+    harnesses: testHarnesses(driver),
     log: silentLog,
     slots: new RecordingSlots(),
     prepareStart: (a) => lock.run(a.handle, async () => okSpec(a)),
@@ -477,7 +478,7 @@ test("pending after a failed start, then delivered as one turn on the next start
     agent,
     store,
     bus,
-    driver,
+    harnesses: testHarnesses(driver),
     prepareStart: async (a) => okSpec(a),
     log: silentLog,
     slots: new RecordingSlots(),

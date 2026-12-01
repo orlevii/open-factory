@@ -14,7 +14,7 @@ import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest"
 import { browserZone } from "@/features/schedules/format";
 import { json, mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
-import { agentSummary } from "@/test/session-fixtures";
+import { agentSummary, allCapabilities } from "@/test/session-fixtures";
 import { CronsSegment } from "./crons-popover";
 import { CronsStopLayer, useStopCrons } from "./stop-crons";
 
@@ -103,6 +103,13 @@ test("the segment is a button that opens a labelled popover with each cron, the 
     "They stop when the process stops. Stopping them hibernates @dev once its current work is done.",
   );
   expect(within(pop).getByRole("button", { name: "Stop 2 crons" })).toBeInTheDocument();
+});
+
+test("an agent whose harness has no crons shows no crons control", async () => {
+  strip({ harnessCapabilities: { ...allCapabilities, crons: false } });
+  await screen.findByRole("textbox", { name: "composer" });
+  expect(screen.queryByRole("button", { name: /crons?: show and stop/ })).toBeNull();
+  expect(screen.queryByText(/\d+ crons?/)).toBeNull();
 });
 
 test("the zone line only shows when the viewer's zone differs from the agent's", async () => {

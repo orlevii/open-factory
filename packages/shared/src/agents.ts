@@ -6,6 +6,8 @@ import { capabilityViewSchema } from "./capabilities.ts";
 import { CONFIG_LIMITS } from "./config-base.ts";
 import { sessionEventSchema } from "./events.ts";
 import { handleSchema } from "./handle.ts";
+import { harnessCapabilitiesSchema } from "./harnesses/api.ts";
+import { harnessIdSchema } from "./harnesses/index.ts";
 import { MSG } from "./messages.ts";
 import { nameSchema } from "./names.ts";
 import { EFFORTS, profileIssueSchema } from "./profiles.ts";
@@ -80,6 +82,9 @@ export const agentSummarySchema = z.object({
   status: agentStatusSchema,
   turnOpen: z.boolean(),
   runtime: z.enum(["local", "docker"]),
+  /** The agent's harness (agent.yaml, fixed at creation) and what it supports: the UI offers only those controls. Both null when agent.yaml can't be read or names no valid harness. */
+  harness: harnessIdSchema.nullable(),
+  harnessCapabilities: harnessCapabilitiesSchema.nullable(),
   lastError: z.string().optional(),
   kind: z.enum(["persistent", "ephemeral"]),
   reportsTo: reportsToSchema,
@@ -270,6 +275,8 @@ export const terminateAgentToolSchema = z.strictObject({ target: z.string().min(
  */
 export const createAgentBodySchema = z.object({
   profile: nameSchema.optional(),
+  /** Required for a blank agent; with a profile it is the profile's (a different one is refused). */
+  harness: harnessIdSchema.optional(),
   handle: handleSchema,
   displayName: z.string().trim().min(1, "Enter a display name.").max(80).optional(),
   description: z.string().trim().max(500).optional(),

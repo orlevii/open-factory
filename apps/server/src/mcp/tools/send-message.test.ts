@@ -8,7 +8,7 @@ let url: string;
 let tok: string;
 
 beforeEach(async () => {
-  h = await makeTestApp({ harnessDriver: new FakeDriver() });
+  h = await makeTestApp({ harnesses: { claude: { driver: new FakeDriver() } } });
   url = `http://127.0.0.1:${h.app.agentListener.port}`;
   await signUp(h.app, { handle: "or" });
   const ada = await h.seedAgent({ handle: "ada" });

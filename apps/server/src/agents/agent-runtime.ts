@@ -6,7 +6,6 @@ import {
   type ExitInfo,
   type FactoryMessage,
   groupEnvelopes,
-  type HarnessDriver,
   type HarnessProcess,
   type LiveEvent,
   neutraliseEnvelopeTags,
@@ -26,6 +25,7 @@ import {
   factoryZoneDefault,
   formatOffsetIso,
   type HarnessEvent,
+  type HarnessId,
   type LiveCron as LiveCronView,
   type LiveFrame,
   liveKey,
@@ -38,6 +38,7 @@ import {
 } from "@open-factory/shared";
 import { type MentionPrincipal, mentionOf, renderMentions } from "@open-factory/shared/mentions";
 import { LOCAL_RUNTIME_DISABLED } from "../config.ts";
+import type { HarnessRegistry } from "../harnesses/types.ts";
 import type { AgentTokens } from "../mcp/tokens.ts";
 import { type FactDetail, type Forward, factFor } from "../messaging/forwarder.ts";
 import { peerLeftOf } from "../messaging/peer-body.ts";
@@ -78,7 +79,6 @@ import {
   NotSenderError,
 } from "./message-cancel.ts";
 import { type NoticeType, notices } from "./notices.ts";
-import { classifyResumeFailure } from "./resume-failure.ts";
 import { SerialQueue } from "./serial-queue.ts";
 import type { PreparedSpec, StartPreparer } from "./start.ts";
 
@@ -98,7 +98,8 @@ export interface RuntimeDeps {
   runtime?: RuntimeOfRecord;
   store: EventStore;
   bus: EventBus;
-  driver: HarnessDriver;
+  /** The adapters: the driver, the binary paths and the resume check come from `harnesses.get(spec.harness.id)`. */
+  harnesses: HarnessRegistry;
   /** Builds the spec for a process start. It takes the agent's ref lock itself: never call it while holding that lock. */
   prepareStart: StartPreparer;
   /** Per-launch agent tokens (spec §5.2): minted before each start, revoked when that process exits. */
@@ -117,7 +118,7 @@ export interface RuntimeDeps {
    * Local agents only (spec §12): snapshots Claude's process tree (pids with start times) into `runtime_journal`, so
    * the cleanup can reap what a dead process left. Absent with a fake driver: a fake pid is not ours to journal.
    */
-  journal?: { snapshot(claudePid: number): Promise<ProcessPart> };
+  journal?: { snapshot(harnessPid: number): Promise<ProcessPart> };
   /** The local gate (`config.allowLocalRuntime`), read live because it can change; defaults to allowed. */
   localRuntimeAllowed?: () => boolean;
   /** The Docker launcher (spec §10 step 4, §11): the one ContainerManager and the in-container Claude path. */
@@ -142,14 +143,12 @@ export interface RuntimeDeps {
 
 export interface DockerDeps {
   containers: Pick<ContainerManager, "ensure" | "stopIfRunning" | "forceRemove" | "remove">;
-  /** `FACTORY_DOCKER_CLAUDE_BIN`. */
-  claudeBin: string;
   /** `ensure` found the image gone after the pull check: the next wake checks and pulls again. */
   onImageMissing?: (image: string) => void;
 }
 
 /** The local part of `runtime_journal` (spec §12). */
-export type ProcessPart = Required<Pick<RuntimeJournal, "claude" | "descendants">>;
+export type ProcessPart = Required<Pick<RuntimeJournal, "proc" | "descendants">>;
 
 /**
  * Within one process lifetime the journaled descendants are a union (spec §12): a process reparented away from Claude
@@ -157,11 +156,10 @@ export type ProcessPart = Required<Pick<RuntimeJournal, "claude" | "descendants"
  * a new start time for the same pid replaces the old entry. Every signal is still start-time verified.
  */
 export function mergeSnapshot(prev: ProcessPart | undefined, snap: ProcessPart): ProcessPart {
-  if (!prev || prev.claude.pid !== snap.claude.pid || prev.claude.start !== snap.claude.start)
-    return snap;
+  if (!prev || prev.proc.pid !== snap.proc.pid || prev.proc.start !== snap.proc.start) return snap;
   const byPid = new Map(prev.descendants.map((d) => [d.pid, d]));
   for (const d of snap.descendants) byPid.set(d.pid, d);
-  return { claude: snap.claude, descendants: [...byPid.values()] };
+  return { proc: snap.proc, descendants: [...byPid.values()] };
 }
 
 /** The process part with the carried pids added to its descendants (the process's own entry wins on a shared pid). */
@@ -173,7 +171,7 @@ function withCarried(
   if (!proc) return { descendants: carried };
   const own = new Set(proc.descendants.map((d) => d.pid));
   return {
-    claude: proc.claude,
+    proc: proc.proc,
     descendants: [...proc.descendants, ...carried.filter((d) => !own.has(d.pid))],
   };
 }
@@ -543,6 +541,8 @@ export class AgentRuntime {
   agent: AgentRecord;
   private readonly jobs = new SerialQueue();
   private proc: HarnessProcess | undefined;
+  /** The harness of the last launched process: whose adapter reads its events. */
+  private procHarness: HarnessId | undefined;
   private deadProc: HarnessProcess | undefined;
   private sessionStarted = false; // session_started seen for this process
   private starting = false; // a start is between its API job and the spawn (prepare may be waiting on the ref lock)
@@ -1932,7 +1932,7 @@ export class AgentRuntime {
         Boolean(o.containerListed) ||
         this.stopFailed() ||
         row.errorKind === "stop_failed" ||
-        Boolean(j?.claude || j?.descendants?.length);
+        Boolean(j?.proc || j?.descendants?.length);
       if (!stuck && this.cleanupTarget().runtime === "local") return "none";
       // Docker: the removal finds a container still listed for it (running or stopped), or none.
       const r = await this.terminationCleanup({ container: o.containerListed });
@@ -2870,7 +2870,10 @@ export class AgentRuntime {
       container = await this.ensureContainer(spec, dockerLaunch);
       spec = {
         ...spec,
-        docker: { containerId: container.containerId, claudeBin: this.dockerDeps().claudeBin },
+        docker: {
+          containerId: container.containerId,
+          bin: this.d.harnesses.get(spec.harness.id).binary.docker,
+        },
       };
     }
     let resumeSessionId: string | undefined;
@@ -2888,10 +2891,13 @@ export class AgentRuntime {
       if (container) await this.stopUnlaunchedContainer();
       return false;
     }
-    const proc = this.d.driver.start(spec, resumeSessionId ? { resumeSessionId } : {});
+    const proc = this.d.harnesses
+      .get(spec.harness.id)
+      .driver.start(spec, resumeSessionId ? { resumeSessionId } : {});
     this.tokenGens.set(proc, generation);
     onLaunched();
     this.proc = proc;
+    this.procHarness = spec.harness.id;
     this.started = effective;
     this.runningImage = container?.image;
     this.procStartedAt = procStartedAt;
@@ -2922,7 +2928,9 @@ export class AgentRuntime {
         action: container.action,
         image: container.image,
         imageId: container.imageId,
-        ...(container.claudeCodeVersion ? { claudeCodeVersion: container.claudeCodeVersion } : {}),
+        ...(container.harnessVersions.claude
+          ? { claudeCodeVersion: container.harnessVersions.claude }
+          : {}),
       });
     }
     await this.append(null, {
@@ -2946,7 +2954,7 @@ export class AgentRuntime {
       const { dropped } = await this.d.store.saveCommands(
         this.agent.id,
         list,
-        proc.claudeCodeVersion ?? null,
+        proc.harnessVersion ?? null,
       );
       if (dropped)
         this.d.log.warn({ agent: this.agent.handle, dropped }, "dropped malformed command entries");
@@ -2965,7 +2973,7 @@ export class AgentRuntime {
    * (§9.6). Pids it signalled are carried into the new process's journal, so a later reap still covers them.
    */
   private async reapBeforeLocalStart(j: RuntimeJournal | null) {
-    const pids = [...(j?.claude ? [j.claude] : []), ...(j?.descendants ?? [])];
+    const pids = [...(j?.proc ? [j.proc] : []), ...(j?.descendants ?? [])];
     this.carriedPids = [];
     if (!pids.length || !this.d.cleanup) return;
     let done: CleanupResult | undefined;
@@ -2976,7 +2984,7 @@ export class AgentRuntime {
       // The slot and the cleanup target first: a failing DB write below must not free the slot of a running process.
       this.keepSlotAfterFailedStart = true;
       this.procRuntime = "local"; // Restart's cleanup reaps the journal again
-      const message = previousProcessMessage(j?.claude?.pid);
+      const message = previousProcessMessage(j?.proc?.pid);
       const logFailure = (e: unknown) =>
         this.d.log.error({ err: e, agent: this.agent.handle }, "recording stop_failed failed");
       // setErrored sets the in-memory truth first; the DB may be what failed.
@@ -3452,12 +3460,11 @@ export class AgentRuntime {
         await this.append(this.openTurnId, e);
         if (!this.sessionStarted && (e.source === "resume" || e.source === "spawn")) {
           // Spec §9.3: the failed result of whichever attempt started it; never an automatic attempt of its own.
-          const code = e.code !== undefined ? Number(e.code) : Number.NaN;
           const kind: ErrorKind =
             e.source === "spawn"
               ? "start"
-              : classifyResumeFailure(e.message, Number.isInteger(code) ? code : undefined) ===
-                  "unrecoverable"
+              : this.procHarness !== undefined &&
+                  this.d.harnesses.get(this.procHarness).isResumeUnrecoverable(e)
                 ? "resume_unrecoverable"
                 : "resume";
           await this.setErrored(e.message, kind);

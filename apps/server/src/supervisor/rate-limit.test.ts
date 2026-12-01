@@ -7,6 +7,7 @@ import { EventStore } from "../agents/event-store.ts";
 import { liveCredentialId } from "../agents/live-credential.ts";
 import { notices } from "../agents/notices.ts";
 import { ev, FakeDriver, type FakeProcess } from "../agents/testing/fake-driver.ts";
+import { testHarnesses } from "../agents/testing/harnesses.ts";
 import { insertAgent } from "../agents/testing/rows.ts";
 import {
   noForward,
@@ -63,8 +64,8 @@ class World {
     if (known) return known;
     n += 1;
     const id = `rl-cred-${n}`;
-    await t.sql`insert into credentials (id, name, kind, value_enc)
-                values (${id}, ${`${name}-${n}`}, 'oauth_token', ${Buffer.from("dummy")})`;
+    await t.sql`insert into credentials (id, name, kind, harness, value_enc)
+                values (${id}, ${`${name}-${n}`}, 'oauth_token', 'claude', ${Buffer.from("dummy")})`;
     this.creds.set(name, id);
     return id;
   }
@@ -83,7 +84,7 @@ class World {
       agent,
       store,
       bus: this.bus,
-      driver: this.driver,
+      harnesses: testHarnesses(this.driver),
       prepareStart: async (a) => {
         const gate = this.prepareGate;
         this.prepareGate = undefined;

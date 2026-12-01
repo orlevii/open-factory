@@ -1,0 +1,13 @@
+[
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:01.000Z",
+    "event": {
+      "message": "No conversation found with session ID: 00000000-0000-4000-8000-000000000000",
+      "source": "spawn",
+      "type": "error"
+    },
+    "seq": 1,
+    "turnId": null
+  }
+]

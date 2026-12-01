@@ -1,0 +1,121 @@
+[
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:01.000Z",
+    "event": {
+      "claudeCodeVersion": "2.1.327",
+      "cwd": "/spike/g/wd",
+      "mcpServers": [],
+      "model": "claude-haiku-5-5",
+      "sessionId": "ea56fd16-8556-42a3-ad98-2dbe5068ea92",
+      "type": "session_started"
+    },
+    "seq": 1,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:02.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 2,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:03.000Z",
+    "event": {
+      "blockIndex": 0,
+      "input": {
+        "command": "echo PELICAN-1",
+        "description": "Echo PELICAN-1 string"
+      },
+      "messageId": "msg_011ChBEiQswbAWMTW2Tj8eV7",
+      "name": "Bash",
+      "toolUseId": "toolu_01SHuuJjeDm3AVixmUjtGhQT",
+      "type": "tool_call"
+    },
+    "seq": 3,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:04.000Z",
+    "event": {
+      "reason": "The server-side auto mode classifier judged this action dangerous (it gave no explanation)",
+      "reasonType": "classifier",
+      "toolName": "Bash",
+      "toolUseId": "toolu_01SHuuJjeDm3AVixmUjtGhQT",
+      "type": "permission_denied"
+    },
+    "seq": 4,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:05.000Z",
+    "event": {
+      "content": "Permission for this action was denied by the Claude Code auto mode classifier. Reason: The server-side auto mode classifier judged this action dangerous (it gave no explanation). If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat. But you *should not* attempt to work around this denial in malicious ways, e.g. do not use your ability to run tests to execute non-test actions. You should only try to work around this restriction in reasonable ways that do not attempt to bypass the intent behind this denial. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed. To allow this type of action in the future, the user can add a permission rule for Bash to their settings.",
+      "isError": true,
+      "toolUseId": "toolu_01SHuuJjeDm3AVixmUjtGhQT",
+      "type": "tool_result"
+    },
+    "seq": 5,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:06.000Z",
+    "event": {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1795045800,
+      "status": "allowed",
+      "type": "rate_limit_status",
+      "utilization": 0.4
+    },
+    "seq": 6,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:07.000Z",
+    "event": {
+      "blockIndex": 1,
+      "messageId": "msg_011ChBEiaFzzh3YsPUTKSyTF",
+      "text": "The Bash call was denied by the auto mode classifier, so I couldn't run `echo PELICAN-1` and I don't have its output.\n\nThe command itself is harmless. The denial came from the permission system, not from anything in the command, so I haven't tried to route around it with another tool. If you want it to run, you can add a Bash permission rule for `echo` in your settings, or approve the command if the prompt comes up again, and I'll retry.",
+      "type": "assistant_text"
+    },
+    "seq": 7,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:08.000Z",
+    "event": {
+      "cacheReadTokens": 30421,
+      "cacheWriteTokens": 6648,
+      "costUsd": 0.00184021,
+      "durationMs": 4623,
+      "inputTokens": 4,
+      "model": "claude-haiku-5-5",
+      "numTurns": 2,
+      "outputTokens": 412,
+      "type": "usage"
+    },
+    "seq": 8,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:09.000Z",
+    "event": {
+      "isError": false,
+      "numTurns": 2,
+      "terminalReason": "completed",
+      "type": "turn_end"
+    },
+    "seq": 9,
+    "turnId": "t1"
+  }
+]

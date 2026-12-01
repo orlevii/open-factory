@@ -9,6 +9,7 @@ import { EventStore } from "../agents/event-store.ts";
 import { TASKS_STOPPED, TURN_CUT_OFF } from "../agents/notices.ts";
 import { AgentRuntimes } from "../agents/runtimes.ts";
 import { ev, FakeDriver, type FakeProcess } from "../agents/testing/fake-driver.ts";
+import { testHarnesses } from "../agents/testing/harnesses.ts";
 import { insertAgent, insertSchedule, insertScheduledMessage } from "../agents/testing/rows.ts";
 import {
   noForward,
@@ -19,7 +20,7 @@ import {
 } from "../agents/testing/runtime-harness.ts";
 import type { Forward } from "../messaging/forwarder.ts";
 import { ContainerManager, containerName, LABEL_AGENT_ID } from "../runtime/docker/containers.ts";
-import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
+import { FakeDockerClient, testImageLabels } from "../runtime/docker/testing/fake-docker.ts";
 import { ProcessJournal } from "../runtime/local/journal.ts";
 import { ScheduleStore } from "../scheduling/schedule-store.ts";
 import { Reaper } from "../spawning/reaper.ts";
@@ -46,7 +47,7 @@ afterAll(() => t.close());
 /** The journal of a process boot woke: only the runtime it started with (nothing of the previous run's). */
 const woken = { runtime: "local", tasks: [], crons: [], takenAt: expect.any(String) };
 
-/** The agents whose agent.yaml names `runtime: docker` (the runtime of record); every other is local. */
+/** The agents whose agent.yaml names `harness: claude\nruntime: docker` (the runtime of record); every other is local. */
 const dockerIds = new Set<string>();
 
 /** One boot of the factory: real runtimes and Supervisor over the fake driver, and a fake Docker daemon. */
@@ -59,6 +60,7 @@ class Boot {
     log: silentLog,
     uid: 501,
     gid: 20,
+    imageLabels: testImageLabels,
   });
   readonly runtimes: AgentRuntimes;
   readonly logs: { level: string; msg: string }[] = [];
@@ -80,14 +82,13 @@ class Boot {
           [...dockerIds].some((id) => testRef(id) === ref) ? "docker" : "local",
       },
       bus: new EventBus(),
-      driver: this.driver,
+      harnesses: testHarnesses(this.driver),
       prepareStart: async (a) => okSpec(a),
       log: silentLog,
       ...(o.dockerRuntime
         ? {
             docker: {
               containers: this.containers,
-              claudeBin: "claude",
               resolver: {
                 effective: async () => testEffective({ runtime: "docker", image: "img" }),
               },
@@ -212,7 +213,7 @@ test("a journaled live pid with a matching start is reaped; a mismatched one isn
   const claude = sleeper();
   const other = sleeper();
   await setJournal(id, {
-    claude,
+    proc: claude,
     descendants: [{ pid: other.pid, start: "Thu Jan 1 00:00:00 1970" }],
     tasks: [],
     crons: [],
@@ -508,20 +509,20 @@ test("a reap that fails keeps the agent's journal and doesn't wake it", async ()
   const failed = await agent();
   const reaped = await agent();
   const gone = (pid: number) => ({ pid, start: "Thu Jan 1 00:00:00 1970" });
-  await setJournal(failed, { claude: gone(999_998), tasks: [], crons: [] });
-  await setJournal(reaped, { claude: gone(999_999), tasks: [], crons: [] });
+  await setJournal(failed, { proc: gone(999_998), tasks: [], crons: [] });
+  await setJournal(reaped, { proc: gone(999_999), tasks: [], crons: [] });
   await pending(failed, "waiting");
   await pending(reaped, "waiting too");
   boot = new Boot();
   const journal = new ProcessJournal({ sleep: async () => {} });
   const reap = journal.reap.bind(journal);
   journal.reap = async (j) => {
-    if (j.claude?.pid === 999_998) throw new Error("ps failed");
+    if (j.proc?.pid === 999_998) throw new Error("ps failed");
     return reap(j);
   };
   await boot.run(journal);
   await boot.settleAll([failed, reaped]);
-  expect((await row(failed)).runtimeJournal?.claude).toEqual(gone(999_998));
+  expect((await row(failed)).runtimeJournal?.proc).toEqual(gone(999_998));
   expect((await row(reaped)).runtimeJournal).toEqual(woken); // the old one cleared; the woken process records its runtime
   expect(boot.starts(failed)).toHaveLength(0);
   expect(boot.starts(reaped)).toHaveLength(1);
@@ -556,7 +557,7 @@ test("S7 §12: a terminated agent's leftovers are removed and reaped; it is neve
   const claude = sleeper();
   // Everything a crash (or a shutdown racing the termination) can leave behind.
   await setJournal(id, {
-    claude,
+    proc: claude,
     tasks: [{ taskId: "t1", description: "pnpm test" }],
     crons: [],
   });

@@ -23,7 +23,7 @@ const watcher = setInterval(() => {
 }, 5);
 
 beforeAll(async () => {
-  t = await makeTestApp({ harnessDriver: driver });
+  t = await makeTestApp({ harnesses: { claude: { driver } } });
   cookie = (await t.signUpUser({ handle: "or" })).cookie;
 });
 afterAll(async () => {
@@ -48,6 +48,7 @@ test("every route requires a signed-in user", async () => {
 test("create, list, replace, verify, delete; the value never comes back", async () => {
   const created = await call("POST", "/api/credentials", {
     name: "work",
+    harness: "claude",
     kind: "oauth_token",
     value: TOKEN,
   });
@@ -55,6 +56,7 @@ test("create, list, replace, verify, delete; the value never comes back", async 
   expect(created.body).not.toContain(TOKEN);
   expect(created.json().credential).toMatchObject({
     name: "work",
+    harness: "claude",
     kind: "oauth_token",
     usedBy: [],
   });
@@ -78,19 +80,46 @@ test("create, list, replace, verify, delete; the value never comes back", async 
 
 test("validation, duplicate and rejected errors", async () => {
   expect(
-    (await call("POST", "/api/credentials", { name: "Bad Name", kind: "oauth_token", value: "x" }))
-      .statusCode,
+    (
+      await call("POST", "/api/credentials", {
+        name: "Bad Name",
+        harness: "claude",
+        kind: "oauth_token",
+        value: "x",
+      })
+    ).statusCode,
   ).toBe(400);
   expect(
-    (await call("POST", "/api/credentials", { name: "ok", kind: "oauth_token", value: "" }))
-      .statusCode,
+    (
+      await call("POST", "/api/credentials", {
+        name: "ok",
+        harness: "claude",
+        kind: "oauth_token",
+        value: "",
+      })
+    ).statusCode,
   ).toBe(400);
-  await call("POST", "/api/credentials", { name: "dup", kind: "api_key", value: "k" });
-  const dup = await call("POST", "/api/credentials", { name: "dup", kind: "api_key", value: "k" });
+  await call("POST", "/api/credentials", {
+    name: "dup",
+    harness: "claude",
+    kind: "api_key",
+    value: "k",
+  });
+  const dup = await call("POST", "/api/credentials", {
+    name: "dup",
+    harness: "claude",
+    kind: "api_key",
+    value: "k",
+  });
   expect(dup.statusCode).toBe(409);
   expect(dup.json().error.code).toBe("credential_exists");
   answer = "401";
-  const bad = await call("POST", "/api/credentials", { name: "nope", kind: "api_key", value: "k" });
+  const bad = await call("POST", "/api/credentials", {
+    name: "nope",
+    harness: "claude",
+    kind: "api_key",
+    value: "k",
+  });
   expect(bad.statusCode).toBe(422);
   expect(bad.json().error).toMatchObject({
     code: "credential_rejected",
@@ -98,4 +127,39 @@ test("validation, duplicate and rejected errors", async () => {
   });
   answer = "ok";
   expect((await call("DELETE", "/api/credentials/ghost")).statusCode).toBe(404);
+});
+
+test("a credential is created with its harness and listed under it", async () => {
+  answer = "ok";
+  const created = await call("POST", "/api/credentials", {
+    name: "with-harness",
+    harness: "claude",
+    kind: "api_key",
+    value: "k",
+  });
+  expect(created.statusCode).toBe(201);
+  expect(created.json().credential.harness).toBe("claude");
+  const listed = (await call("GET", "/api/credentials")).json().credentials as {
+    name: string;
+    harness: string;
+  }[];
+  expect(listed.find((c) => c.name === "with-harness")?.harness).toBe("claude");
+});
+
+test("an unknown kind is refused with 400 and the error names kind", async () => {
+  const r = await call("POST", "/api/credentials", {
+    name: "wrong-kind",
+    harness: "claude",
+    kind: "chatgpt",
+    value: "k",
+  });
+  expect(r.statusCode).toBe(400);
+  expect(r.json().error).toMatchObject({ code: "validation_error" });
+  expect(Object.keys(r.json().error.fields)).toEqual(["kind"]);
+  const missing = await call("POST", "/api/credentials", {
+    name: "no-harness",
+    kind: "api_key",
+    value: "k",
+  });
+  expect(missing.statusCode).toBe(400);
 });

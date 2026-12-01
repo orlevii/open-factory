@@ -213,16 +213,16 @@ beforeAll(async () => {
       archived: a.archived,
       terminatedAt: a.terminated ? "2026-11-11T00:00:00Z" : null,
     });
-  await t.sql`insert into credentials (id, name, kind, value_enc, rl_status, rl_type, rl_utilization, rl_resets_at, rl_observed_at)
-              values ('c-a', 'alpha', 'oauth_token', ${Buffer.from("x")}, 'allowed_warning', 'five_hour', 0.9,
+  await t.sql`insert into credentials (id, name, kind, harness, value_enc, rl_status, rl_type, rl_utilization, rl_resets_at, rl_observed_at)
+              values ('c-a', 'alpha', 'oauth_token', 'claude', ${Buffer.from("x")}, 'allowed_warning', 'five_hour', 0.9,
                       '2026-11-20T18:00:00Z', '2026-11-20T14:30:00Z')`;
-  await t.sql`insert into credentials (id, name, kind, value_enc, rate_limited_until, rate_limit_exact)
-              values ('c-b', 'beta', 'api_key', ${Buffer.from("x")}, '2026-11-20T16:00:00Z', false)`;
+  await t.sql`insert into credentials (id, name, kind, harness, value_enc, rate_limited_until, rate_limit_exact)
+              values ('c-b', 'beta', 'api_key', 'claude', ${Buffer.from("x")}, '2026-11-20T16:00:00Z', false)`;
   // a pause that has already passed is not reported
   await t.sql`update credentials set rate_limited_until = '2026-11-20T14:00:00Z' where id = 'cred-a-w2'`;
   // an observation without a status (the writer never does this) reads as allowed, as on the credential list
-  await t.sql`insert into credentials (id, name, kind, value_enc, rl_observed_at)
-              values ('c-z', 'zeta', 'oauth_token', ${Buffer.from("x")}, '2026-11-20T14:45:00Z')`;
+  await t.sql`insert into credentials (id, name, kind, harness, value_enc, rl_observed_at)
+              values ('c-z', 'zeta', 'oauth_token', 'claude', ${Buffer.from("x")}, '2026-11-20T14:45:00Z')`;
   for (const k of TASKS) {
     const [row] = await t.sql<{ number: number }[]>`
       insert into tasks (id, title, created_by_id) values (${k.id}, ${k.title}, 'u1') returning number`;

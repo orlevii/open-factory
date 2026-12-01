@@ -13,7 +13,7 @@ let clock = new Date("2026-11-20T10:00:00Z");
 beforeEach(async () => {
   clock = new Date("2026-11-20T10:00:00Z");
   h = await makeTestApp({
-    harnessDriver: new FakeDriver(),
+    harnesses: { claude: { driver: new FakeDriver() } },
     env: { FACTORY_TIMEZONE: "Europe/Berlin" },
     clock: () => clock,
   });

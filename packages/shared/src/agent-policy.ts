@@ -2,6 +2,7 @@ import type { ConfigDoc } from "./config.ts";
 import { CONFIG_MSG } from "./config-base.ts";
 import { canonicalJson } from "./config-merge.ts";
 import { isRefusedEnv, isReservedEnvName } from "./env-names.ts";
+import { HARNESS_POLICIES, type HarnessId } from "./harnesses/index.ts";
 import { MSG } from "./messages.ts";
 import type { ProfileFile, ProfileIssue } from "./profiles.ts";
 
@@ -50,22 +51,6 @@ export const AGENT_EDITABLE = {
   mcp: ["mcpServers.*"],
 } as const satisfies Record<string, readonly string[]>;
 
-/** Settings lists an agent can add to but never remove from (ADR 0025), by dotted path. */
-export const ADD_ONLY: readonly string[] = [
-  "permissions.deny",
-  "permissions.ask",
-  "autoMode.soft_deny",
-  "autoMode.hard_deny",
-];
-
-/** The refusal sentence for a removed restriction, by list. */
-const REMOVED: Record<string, string> = {
-  "permissions.deny": "Deny rules can only be removed by a human.",
-  "permissions.ask": "Ask rules can only be removed by a human.",
-  "autoMode.soft_deny": "Restrictions can only be removed by a human.",
-  "autoMode.hard_deny": "Restrictions can only be removed by a human.",
-};
-
 // A nested default (`${X:-${PATH}}`) is cut at the first `}` on purpose: Claude Code's expander doesn't expand nested defaults either.
 const REFERENCE = /\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-[^}]*)?\}/g;
 
@@ -106,6 +91,8 @@ export type AgentPolicyInput = {
   before: ConfigDoc;
   after: ConfigDoc;
   frozen?: { runtime: string; image: string | null; permission_mode: string };
+  /** The harness whose permission policy judges the loosening (rules 2 and the frozen mode); a kit has none. */
+  harness: HarnessId | null;
   target: "profile" | "agent" | "kit";
 };
 
@@ -151,8 +138,6 @@ const same = (a: unknown, b: unknown): boolean =>
 const own = (o: unknown, k: string): unknown =>
   isRec(o) && Object.hasOwn(o, k) ? o[k] : undefined;
 
-const at = (root: unknown, path: readonly string[]): unknown => path.reduce<unknown>(own, root);
-
 /**
  * Judges what an agent wants to write against what is there (spec §6.2). Pure. Any issue
  * is a refusal. It runs after the human validation, which still refuses what no actor may write.
@@ -174,10 +159,14 @@ export function agentPolicyIssues(i: AgentPolicyInput): ProfileIssue[] {
   // Rule 1 (and 3's byte-equality fallback): off the allowlist, the value is unchanged.
   const yamlPatterns: readonly string[] = AGENT_EDITABLE[`${i.target}Yaml`];
   const settingsPatterns: readonly string[] = AGENT_EDITABLE.settings;
+  // `harness` is fixed for every actor by `validateConfigWrite`, which an agent's create passes through too: not judged here.
   const withoutFrozen = (t: Rec): Rec => {
-    if (!i.frozen) return t;
+    const { harness: _h, ...rest } = t;
+    if (!i.frozen) return rest;
     return Object.fromEntries(
-      Object.entries(t).filter(([k]) => !(AGENT_EDITABLE.frozen as readonly string[]).includes(k)),
+      Object.entries(rest).filter(
+        ([k]) => !(AGENT_EDITABLE.frozen as readonly string[]).includes(k),
+      ),
     );
   };
   const walk = (
@@ -204,16 +193,21 @@ export function agentPolicyIssues(i: AgentPolicyInput): ProfileIssue[] {
   walk("settings", settingsPatterns, before.settings, after.settings, []);
   walk("mcp", AGENT_EDITABLE.mcp, before.mcp, after.mcp, []);
 
-  // Rule 2: restrictions are add-only.
-  for (const list of ADD_ONLY) {
-    const path = segments(list);
-    const was = at(before.settings, path);
-    if (!Array.isArray(was)) continue;
-    const now = at(after.settings, path);
-    const kept = new Set((Array.isArray(now) ? now : []).map(canonicalJson));
-    for (const [n, item] of was.entries())
-      if (!kept.has(canonicalJson(item)))
-        add("settings", ["settings", ...path, String(n)], REMOVED[list] as string);
+  // Rule 2, and rule 3's permission mode: what the harness's policy says loosens. The mode is judged against `frozen`
+  // when it is given; without it rule 1 already holds the mode byte-equal, so the policy sees it unchanged.
+  if (i.harness) {
+    const policy = HARNESS_POLICIES[i.harness];
+    const withMode = (d: ConfigDoc, mode: unknown): ConfigDoc => ({
+      ...d,
+      yaml: { ...d.yaml, permission_mode: mode },
+    });
+    const was = withMode(
+      i.before,
+      i.frozen ? i.frozen.permission_mode : i.after.yaml.permission_mode,
+    );
+    for (const p of policy.loosens(policy.read(was), policy.read(i.after)))
+      if (p.file === "profile.yaml") add("yaml", ["yaml", ...(p.path ?? "").split(".")], p.message);
+      else add("settings", (p.path ?? "").split("."), p.message);
   }
 
   // Rule 3: the frozen boundary fields, after schema defaults.
@@ -222,10 +216,9 @@ export function agentPolicyIssues(i: AgentPolicyInput): ProfileIssue[] {
     const now: Record<string, unknown> = {
       runtime: y.runtime ?? "docker",
       image: y.image ?? null,
-      permission_mode: y.permission_mode ?? "auto",
     };
     for (const field of AGENT_EDITABLE.frozen)
-      if (now[field] !== i.frozen[field])
+      if (field !== "permission_mode" && now[field] !== i.frozen[field])
         add("yaml", ["yaml", field], `${field} can only be changed by a human.`);
   }
 

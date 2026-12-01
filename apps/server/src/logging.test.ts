@@ -21,7 +21,10 @@ const watcher = setInterval(() => {
 }, 5);
 
 beforeAll(async () => {
-  t = await makeTestApp({ harnessDriver: driver, logStream: { write: (s) => void lines.push(s) } });
+  t = await makeTestApp({
+    harnesses: { claude: { driver } },
+    logStream: { write: (s) => void lines.push(s) },
+  });
   cookie = (await t.signUpUser({ handle: "or" })).cookie;
 });
 afterAll(async () => {
@@ -39,7 +42,7 @@ test("POST /api/credentials, POST /api/secrets and PUT /api/secrets/:key/value n
     method: "POST",
     url: "/api/credentials",
     headers: { cookie },
-    payload: { name: "work", kind: "oauth_token", value: CRED },
+    payload: { name: "work", harness: "claude", kind: "oauth_token", value: CRED },
   });
   expect(created.statusCode).toBe(201);
   const put = await t.app.inject({
@@ -61,7 +64,7 @@ test("POST /api/credentials, POST /api/secrets and PUT /api/secrets/:key/value n
     method: "POST",
     url: "/api/credentials",
     headers: { cookie },
-    payload: { name: "work", kind: "oauth_token", value: CRED },
+    payload: { name: "work", harness: "claude", kind: "oauth_token", value: CRED },
   });
   await t.app.inject({
     method: "POST",

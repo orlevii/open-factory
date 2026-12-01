@@ -8,6 +8,7 @@ import { notices, parseConfigNotice } from "./notices.ts";
 import { AgentRuntimes } from "./runtimes.ts";
 import type { PrepareStart, StartedOf } from "./start.ts";
 import { ev, FakeDriver } from "./testing/fake-driver.ts";
+import { testHarnesses } from "./testing/harnesses.ts";
 import { insertAgent } from "./testing/rows.ts";
 import {
   noForward,
@@ -28,7 +29,7 @@ afterEach(async () => {
 });
 
 let n = 0;
-/** The agents whose agent.yaml names `runtime: docker` (the runtime of record); every other is local. */
+/** The agents whose agent.yaml names `harness: claude\nruntime: docker` (the runtime of record); every other is local. */
 const dockerIds = new Set<string>();
 /** The agents whose runtime of record is `unknown` at load (agent.yaml broken then). */
 const unknownIds = new Set<string>();
@@ -80,7 +81,7 @@ function world(
   const runtimes = new AgentRuntimes({
     store: h.store,
     bus: new EventBus(),
-    driver,
+    harnesses: testHarnesses(driver),
     prepareStart,
     tokens: noopTokens,
     log: silentLog,
@@ -98,6 +99,7 @@ function world(
           containerId: "c1",
           action: "created" as const,
           imageId: "sha256:i",
+          harnessVersions: {},
         }),
         ensureImage: async (ref: string) => {
           pulled.push(ref);
@@ -106,7 +108,6 @@ function world(
         forceRemove: async () => true,
         remove: async () => true,
       },
-      claudeBin: "/usr/local/bin/claude",
       resolver: {
         effective: async (a) => {
           if (!o.imageAtLoad) return testEffective({ runtime: runtimeOfId(a.id) });

@@ -29,6 +29,7 @@ function CronRow({ c, now }: { c: LiveCron; now: Date }) {
 
 /** Agent details' "2 crons" (UI design §4.2): a text button that opens a popover listing the live crons with Stop crons. */
 export function CronsSegment({ agent, stop }: { agent: AgentSummary; stop: StopCrons }) {
+  if (!agent.harnessCapabilities?.crons) return null;
   const crons = agent.crons;
   const n = crons.length || agent.background.crons;
   const noun = n === 1 ? "cron" : "crons";

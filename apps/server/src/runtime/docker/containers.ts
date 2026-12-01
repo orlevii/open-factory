@@ -1,4 +1,5 @@
 import type { Mount } from "@open-factory/harness";
+import type { HarnessId } from "@open-factory/shared";
 import type { RuntimeLog } from "../../agents/agent-runtime.ts";
 import { AgentStartError } from "../../agents/errors.ts";
 import { checkMounts, type MountCheckContext } from "../../workspace/mounts.ts";
@@ -12,8 +13,6 @@ export const LABEL_SPEC_HASH = "io.open-factory.spec-hash";
 export const LABEL_IMAGE_ID = "io.open-factory.image-id";
 /** The image reference the agent asked for; the container runs the image by id. */
 export const LABEL_IMAGE = "io.open-factory.image";
-/** Set by the base image (images/base/Dockerfile). */
-export const LABEL_CLAUDE_CODE_VERSION = "io.open-factory.claude-code.version";
 
 /** Spec §5/§11 timings. */
 export const STOP_T_SECONDS = 5;
@@ -88,13 +87,15 @@ export interface EnsureResult {
   containerId: string;
   action: "created" | "recreated" | "started";
   imageId: string;
-  claudeCodeVersion?: string;
+  /** Each harness's version from its adapter's `imageLabel`; absent when the image doesn't carry the label. */
+  harnessVersions: Partial<Record<HarnessId, string>>;
 }
 
 /** One container per agent, found by name and labels (no DB column). Spec §11.1–11.3. */
 export class ContainerManager {
   private readonly docker: DockerClient;
   private readonly log: RuntimeLog;
+  private readonly imageLabels: () => Record<HarnessId, string>;
   private readonly uid: number | undefined;
   private readonly gid: number | undefined;
 
@@ -107,7 +108,10 @@ export class ContainerManager {
     log: RuntimeLog;
     uid?: number;
     gid?: number;
+    /** Every adapter's `binary.imageLabel` by harness id, read per `ensure` (the registry is built after this). */
+    imageLabels: () => Record<HarnessId, string>;
   }) {
+    this.imageLabels = d.imageLabels;
     this.docker = d.docker;
     this.log = d.log;
     this.uid = d.uid ?? process.getuid?.();
@@ -203,13 +207,12 @@ export class ContainerManager {
     }
     await this.waitReady(id, name);
 
-    const claudeCodeVersion = await this.docker.imageLabel(imageId, LABEL_CLAUDE_CODE_VERSION);
-    return {
-      containerId: id,
-      action,
-      imageId,
-      ...(claudeCodeVersion ? { claudeCodeVersion } : {}),
-    };
+    const harnessVersions: Partial<Record<HarnessId, string>> = {};
+    for (const [harness, label] of Object.entries(this.imageLabels()) as [HarnessId, string][]) {
+      const version = await this.docker.imageLabel(imageId, label);
+      if (version) harnessVersions[harness] = version;
+    }
+    return { containerId: id, action, imageId, harnessVersions };
   }
 
   /** Stops (never removes: unarchive must keep working) the agent's container. A missing or stopped one is fine. */

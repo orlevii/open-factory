@@ -10,6 +10,7 @@ import { EventBus } from "./event-bus.ts";
 import { EventStore } from "./event-store.ts";
 import { liveCredentialId } from "./live-credential.ts";
 import { ev, FakeDriver } from "./testing/fake-driver.ts";
+import { testHarnesses } from "./testing/harnesses.ts";
 import { insertAgent } from "./testing/rows.ts";
 import { noForward, noopTokens, sendAs, testEffective } from "./testing/runtime-harness.ts";
 import { RecordingSlots } from "./testing/slots.ts";
@@ -56,7 +57,7 @@ async function makeRuntime(
     agent,
     store,
     bus,
-    driver,
+    harnesses: testHarnesses(driver),
     prepareStart: async (a) => {
       if (opts.startError) throw opts.startError;
       return {
@@ -65,9 +66,9 @@ async function makeRuntime(
         ref: a.id,
         cwd: "/w",
         env: { TOKEN_SEEN: "yes" },
-        claudeBin: "claude",
+        bin: "claude",
         runtime: "local",
-        permissionMode: "auto",
+        harness: { id: "claude", permissionMode: "auto" },
         mounts: [],
         effective: testEffective(),
       };

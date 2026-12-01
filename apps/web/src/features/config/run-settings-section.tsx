@@ -1,8 +1,12 @@
+import { HARNESSES, type HarnessId, harnessIdSchema } from "@open-factory/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { CircleAlert } from "lucide-react";
 import { useState } from "react";
 import { flushSync } from "react-dom";
+import { FieldNote } from "@/components/field-note";
 import { FieldShell } from "@/components/field-shell";
+import { ReadOnlyLine } from "@/components/read-only-line";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -47,20 +51,42 @@ const WARM_KEY = FIELD_PATHS.warmWindow[1] as string;
  * removes the key. Runtime is the agent's own: a human changes it with "Change" (spec §7.1a); read-only for a spawned
  * agent, whose configuration can't be edited.
  */
-export function RunSettingsSection() {
-  return <RunSettings rows={ROWS} fixYaml={RUN_SETTINGS_COPY.fixYaml} />;
+export function RunSettingsSection({ harness }: { harness: HarnessId | null }) {
+  return (
+    <RunSettings
+      rows={ROWS}
+      harness={harness}
+      file="agent.yaml"
+      fixYaml={RUN_SETTINGS_COPY.fixYaml}
+    />
+  );
 }
 
 /** A profile's Run settings (spec §13.5): the same rows over profile.yaml, without the credential. */
 export function ProfileRunSettingsSection() {
-  return <RunSettings rows={PROFILE_ROWS} fixYaml={RUN_SETTINGS_COPY.fixProfileYaml} />;
+  const { yaml } = useConfigScope().state.doc;
+  const parsed = harnessIdSchema.safeParse(isRec(yaml) ? yaml.harness : undefined);
+  return (
+    <RunSettings
+      rows={PROFILE_ROWS}
+      harness={parsed.success ? parsed.data : null}
+      file="profile.yaml"
+      fixYaml={RUN_SETTINGS_COPY.fixProfileYaml}
+    />
+  );
 }
 
 function RunSettings({
   rows,
+  harness,
+  file,
   fixYaml,
 }: {
   rows: readonly Row[];
+  /** The agent's harness; null when it can't be known (an agent.yaml that doesn't parse): shown as Unknown, never guessed. */
+  harness: HarnessId | null;
+  /** The file the harness is read from: named in the note when it can't be read. */
+  file: "agent.yaml" | "profile.yaml";
   /** What the rows say when the yaml file doesn't parse: the file tab to fix it in. */
   fixYaml: string;
 }) {
@@ -146,12 +172,20 @@ function RunSettings({
 
   return (
     <Section id="run-settings" title={RUN_SETTINGS_COPY.title}>
-      {rows.map((k) => (
-        <div key={k} data-run-setting={k}>
-          {renderRow(k)}
-        </div>
-      ))}
+      <div data-run-setting="harness" className="grid gap-0.5">
+        <ReadOnlyLine label="Harness">
+          {harness === null ? RUN_SETTINGS_COPY.unknownHarness : HARNESSES[harness].label}
+        </ReadOnlyLine>
+        {harness === null ? (
+          <UnreadableHarnessNote file={file} />
+        ) : (
+          <p className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground">
+            {RUN_SETTINGS_COPY.fixed}
+          </p>
+        )}
+      </div>
       <div data-run-setting="runtime">
+        {/* The row's own FieldNote is the one reserved note line (18px; an error shows there): no second blank slot. */}
         <RuntimeRow
           value={runtimeValue}
           editable={readable && !readOnly}
@@ -159,8 +193,39 @@ function RunSettings({
           onChange={chooseRuntime}
         />
       </div>
+      {rows.map((k) => (
+        <div key={k} data-run-setting={k}>
+          {renderRow(k)}
+        </div>
+      ))}
       {readable ? null : <p className="text-[0.8125rem] text-muted-foreground">{fixYaml}</p>}
     </Section>
+  );
+}
+
+/** The Harness row's note when the file can't be read: the alert and the words, the file name a link to its tab. */
+function UnreadableHarnessNote({ file }: { file: "agent.yaml" | "profile.yaml" }) {
+  const { onShowRaw } = useConfigScope().meta;
+  const [before, after] = RUN_SETTINGS_COPY.unreadableHarness.split("{file}");
+  return (
+    <p className="flex items-start gap-1.5 text-[0.8125rem] leading-[1.125rem] text-destructive">
+      <CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+      <span className="min-w-0">
+        {before}
+        {onShowRaw ? (
+          <button
+            type="button"
+            className="rounded-sm underline underline-offset-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            onClick={() => onShowRaw({ file })}
+          >
+            {file}
+          </button>
+        ) : (
+          file
+        )}
+        {after}
+      </span>
+    </p>
   );
 }
 
@@ -227,7 +292,7 @@ function SetHere({ onUseDefault }: { onUseDefault: () => void }) {
 /** The agent's own credential: one of the factory's credentials (a name it holds that no longer exists stays shown). */
 function CredentialField() {
   const { scope, own, set } = useScalar("credential");
-  const { effective } = useConfigScope().state;
+  const { effective, doc } = useConfigScope().state;
   const note = useFieldNote("credential");
   const names = useQuery(credentialsQueryOptions).data?.map((c) => c.name) ?? [];
   const r = readString(own);
@@ -265,7 +330,13 @@ function CredentialField() {
             aria-invalid={invalid || undefined}
             className="font-mono"
           >
-            <SelectValue placeholder={RUN_SETTINGS_COPY.credentialPlaceholder} />
+            <SelectValue
+              placeholder={
+                isRec(doc.yaml)
+                  ? RUN_SETTINGS_COPY.credentialPlaceholder
+                  : RUN_SETTINGS_COPY.unknownHarness
+              }
+            />
           </SelectTrigger>
           <SelectContent>
             {options.map((n) => (
@@ -349,50 +420,51 @@ function RuntimeRow({
   const [open, setOpen] = useState(false);
   const note = useFieldNote("runtime");
   const text = RUNTIME_LABEL[value] ?? value;
+  if (!open)
+    return (
+      <div data-field="" className="grid min-w-0 gap-1.5">
+        <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
+          <ReadOnlyLine label="Runtime">{text}</ReadOnlyLine>
+          {editable && (
+            <Button
+              id="run-setting-change-runtime"
+              type="button"
+              variant="ghost"
+              size="xs"
+              aria-label={`${RUN_SETTINGS_COPY.change} runtime`}
+              onClick={() => setOpen(true)}
+            >
+              {RUN_SETTINGS_COPY.change}
+            </Button>
+          )}
+        </div>
+        <FieldNote id="field-runtime" error={note.error} />
+      </div>
+    );
   return (
     <FieldShell
       name="runtime"
       label="Runtime"
       plainLabel
       error={note.error}
-      help={open && localRefused ? RUNTIME_COPY.localDisabled : undefined}
-      action={
-        editable && !open ? (
-          <Button
-            id="run-setting-change-runtime"
-            type="button"
-            variant="ghost"
-            size="xs"
-            aria-label={`${RUN_SETTINGS_COPY.change} runtime`}
-            onClick={() => setOpen(true)}
-          >
-            {RUN_SETTINGS_COPY.change}
-          </Button>
-        ) : undefined
-      }
+      help={localRefused ? RUNTIME_COPY.localDisabled : undefined}
     >
-      {({ id, describedBy, invalid }) =>
-        open ? (
-          <SegmentedControl
-            id={id}
-            invalid={invalid}
-            legend="Runtime"
-            name="runtime"
-            value={value === "local" ? "local" : "docker"}
-            describedBy={describedBy}
-            options={RUNTIME_OPTIONS.map((o) =>
-              o.value === "local" && localRefused
-                ? { ...o, unavailable: true, describedBy: `${id}-help` }
-                : o,
-            )}
-            onChange={onChange}
-          />
-        ) : (
-          <p className="flex flex-wrap items-baseline gap-x-3 text-sm leading-5">
-            <span>{text}</span>
-          </p>
-        )
-      }
+      {({ id, describedBy, invalid }) => (
+        <SegmentedControl
+          id={id}
+          invalid={invalid}
+          legend="Runtime"
+          name="runtime"
+          value={value === "local" ? "local" : "docker"}
+          describedBy={describedBy}
+          options={RUNTIME_OPTIONS.map((o) =>
+            o.value === "local" && localRefused
+              ? { ...o, unavailable: true, describedBy: `${id}-help` }
+              : o,
+          )}
+          onChange={onChange}
+        />
+      )}
     </FieldShell>
   );
 }

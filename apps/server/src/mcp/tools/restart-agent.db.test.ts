@@ -19,7 +19,7 @@ const tok: Record<string, string> = {};
 
 beforeEach(async () => {
   drv = new FakeDriver();
-  h = await makeTestApp({ harnessDriver: drv });
+  h = await makeTestApp({ harnesses: { claude: { driver: drv } } });
   url = `http://127.0.0.1:${h.app.agentListener.port}`;
   cookie = (await signUp(h.app, { handle: "or" })).cookie;
   for (const handle of ["lead", "dev", "qa"]) {

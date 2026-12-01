@@ -155,7 +155,7 @@ const logStream = new Writable({
         }
         if ((o.level ?? 0) >= 40)
           serverWarnings.push(
-            redact(`${o.msg ?? ""} ${o.err ? JSON.stringify(o.err).slice(0, 400) : ""}`),
+            redact(`${o.msg ?? ""} ${o.err ? redact(JSON.stringify(o.err)).slice(0, 400) : ""}`),
           );
       } catch {}
     }
@@ -220,7 +220,7 @@ for (const sig of ["SIGINT", "SIGTERM"] as const)
 
 // ---------- helpers ----------
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const brief = (s: string, n = 300) => redact(s.replace(/\s+/g, " ").slice(0, n));
+const brief = (s: string, n = 300) => redact(s.replace(/\s+/g, " ")).slice(0, n);
 const freePort = () =>
   new Promise<number>((resolve, reject) => {
     const srv = net.createServer();
@@ -485,7 +485,13 @@ try {
     patchFactorySettings(users.or.cookie, { memberUpdateDebounceSeconds: 180 }),
   );
   await step("1. credential created (live verification turn passed)", () =>
-    app.credentials.create({ name: "smoke", kind: "oauth_token", value: token, expiresAt: null }),
+    app.credentials.create({
+      name: "smoke",
+      harness: "claude",
+      kind: "oauth_token",
+      value: token,
+      expiresAt: null,
+    }),
   );
   await step(
     `1. profiles sched and kid (${LOCAL ? "local" : "docker"}, haiku, warm window 1 min) are valid`,

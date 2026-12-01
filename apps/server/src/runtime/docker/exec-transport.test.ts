@@ -1,12 +1,13 @@
 import { PassThrough } from "node:stream";
 import type { AgentRuntimeSpec } from "@open-factory/harness";
+import type { HarnessId } from "@open-factory/shared";
 import { expect, test, vi } from "vitest";
 import type { DockerClient, ExecStream } from "./client.ts";
 import type { ContainerManager } from "./containers.ts";
 import {
-  CLAUDE_PID_FILE,
-  CLAUDE_WRAPPER,
   dockerTransport,
+  HARNESS_PID_FILE,
+  HARNESS_WRAPPER,
   parsePid,
   TERMINATE_BOUND_MS,
 } from "./exec-transport.ts";
@@ -52,7 +53,7 @@ function fakeDocker(o: { pidFile?: string; comm?: string; killCode?: number; exe
   const client: Partial<DockerClient> = {
     async execRun(_id, e) {
       execs.push({ cmd: e.cmd, user: e.user });
-      if (e.cmd[0] === "cat" && e.cmd[1] === CLAUDE_PID_FILE)
+      if (e.cmd[0] === "cat" && e.cmd[1] === HARNESS_PID_FILE)
         return { code: 0, stdout: o.pidFile ?? "" };
       if (e.cmd[0] === "cat" && e.cmd[1]?.startsWith("/proc/"))
         return { code: 0, stdout: o.comm ?? "" };
@@ -79,15 +80,18 @@ const spec: AgentRuntimeSpec = {
   ref: "dev",
   cwd: "/home/agent/workspace",
   env: { CLAUDE_CONFIG_DIR: "/home/agent/workspace/.claude-config", OPEN_FACTORY_URL: "http://x" },
-  claudeBin: "/usr/local/bin/claude",
+  bin: "/usr/local/bin/claude",
   runtime: "docker",
-  permissionMode: "auto",
+  harness: { id: "claude", permissionMode: "auto" },
   mounts: [],
-  docker: { containerId: "c1", claudeBin: "claude" },
+  docker: { containerId: "c1", bin: "claude" },
 };
 
-const transport = (d: ReturnType<typeof fakeDocker>, args: string[] = ["-p"]) =>
-  dockerTransport({ docker: d.client, containers: d.containers })(spec, args);
+const transport = (
+  d: ReturnType<typeof fakeDocker>,
+  args: string[] = ["-p"],
+  commOf: (id: HarnessId) => string = () => "claude",
+) => dockerTransport({ docker: d.client, containers: d.containers, commOf })(spec, args);
 
 test.each(["abc", "0", "-5", "12345678901", "12 34", "", "42; kill 1", "0x2a", "042"])(
   "pid file %j: no kill exec, terminate false",
@@ -107,7 +111,7 @@ test("parsePid accepts 1..10 digits without a leading zero, trimmed", () => {
 });
 
 test.each(["sh\n", "claude-x\n", "", "node\n"])(
-  "comm %j: no kill exec, terminate false",
+  "terminate refuses a pid whose process isn't the harness binary (comm %j)",
   async (comm) => {
     const d = fakeDocker({ pidFile: "42\n", comm });
     expect(await transport(d).terminate()).toBe(false);
@@ -116,11 +120,35 @@ test.each(["sh\n", "claude-x\n", "", "node\n"])(
   },
 );
 
+test("the comm check follows the adapter's binary name", async () => {
+  const d = fakeDocker({ pidFile: "42\n", comm: "claude\n" });
+  expect(await transport(d, ["-p"], () => "codex").terminate()).toBe(false);
+  expect(d.execs.some((e) => e.cmd[0] === "kill")).toBe(false);
+});
+
+test("the comm check asks for the spec's harness id", async () => {
+  const d = fakeDocker({ pidFile: "42\n", comm: "claude\n" });
+  const asked: string[] = [];
+  expect(
+    await transport(d, ["-p"], (id) => {
+      asked.push(id);
+      return "claude";
+    }).terminate(),
+  ).toBe(true);
+  expect(asked).toEqual(["claude"]);
+});
+
+test("an empty expected name never matches an empty comm read", async () => {
+  const d = fakeDocker({ pidFile: "42\n", comm: "" });
+  expect(await transport(d, ["-p"], () => "").terminate()).toBe(false);
+  expect(d.execs.some((e) => e.cmd[0] === "kill")).toBe(false);
+});
+
 test("good pid: kill -TERM as agent, argv only", async () => {
   const d = fakeDocker({ pidFile: "42\n", comm: "claude\n" });
   expect(await transport(d).terminate()).toBe(true);
   expect(d.execs).toEqual([
-    { cmd: ["cat", "/tmp/open-factory-claude.pid"], user: "agent" },
+    { cmd: ["cat", "/tmp/open-factory-harness.pid"], user: "agent" },
     { cmd: ["cat", "/proc/42/comm"], user: "agent" },
     { cmd: ["kill", "-TERM", "42"], user: "agent" },
   ]);
@@ -188,11 +216,11 @@ test("exec Cmd uses the fixed wrapper and argv args; Env is the spec env", async
   const t = transport(d, ["--model", "haiku; rm -rf /", "$(id)"]);
   d.s.finish(0);
   await t.exit;
-  expect(CLAUDE_WRAPPER).toBe('echo $$ > /tmp/open-factory-claude.pid && exec "$0" "$@"');
+  expect(HARNESS_WRAPPER).toBe('echo $$ > /tmp/open-factory-harness.pid && exec "$0" "$@"');
   expect(d.streams).toEqual([
     {
       id: "c1",
-      cmd: ["sh", "-c", CLAUDE_WRAPPER, "claude", "--model", "haiku; rm -rf /", "$(id)"],
+      cmd: ["sh", "-c", HARNESS_WRAPPER, "claude", "--model", "haiku; rm -rf /", "$(id)"],
       user: "agent",
       workdir: "/home/agent/workspace",
       env: ["CLAUDE_CONFIG_DIR=/home/agent/workspace/.claude-config", "OPEN_FACTORY_URL=http://x"],
@@ -260,7 +288,10 @@ test("a failed exec settles exit with a spawn error", async () => {
 test("a spec without a container settles with a spawn error and never execs", async () => {
   const d = fakeDocker({});
   const { docker: _, ...noDocker } = spec;
-  const t = dockerTransport({ docker: d.client, containers: d.containers })(noDocker, []);
+  const t = dockerTransport({ docker: d.client, containers: d.containers, commOf: () => "claude" })(
+    noDocker,
+    [],
+  );
   expect((await t.exit).spawnError?.message).toMatch(/container/);
   expect(d.streams).toEqual([]);
 });

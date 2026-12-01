@@ -1,0 +1,3 @@
+Echo PELICAN-1 string echo PELICAN-1 Denied 10:00 Denied: The server-side auto mode classifier judged this action dangerous (it gave no explanation) [Row actions]
+Dev agent @ … @… 10:00 The Bash call was denied by the auto mode classifier, so I couldn't run echo PELICAN-1 and I don't have its output. The command itself is harmless. The denial came from the permission system, not from anything in the command, so I haven't tried to route around it with another tool. If you want it to run, you can add a Bash permission rule for echo in your settings, or approve the command if the prompt comes up again, and I'll retry. Opens in a new tab [Row actions]
+Worked 4s · 1 tool call [Row actions]

@@ -90,7 +90,7 @@ export class FakeProcess implements HarnessProcess {
   }
   /** What `commands()` resolves with (U3 §13.3): set before the start, or undefined (no list). */
   commandList: Command[] | undefined;
-  claudeCodeVersion: string | undefined = "2.1.327";
+  harnessVersion: string | undefined = "2.1.327";
   async commands() {
     return this.commandList;
   }

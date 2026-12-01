@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@open-factory/db";
-import { type Actor, LOCAL_RUNTIME_REFUSAL } from "@open-factory/shared";
+import { type Actor, HARNESS_FIXED, LOCAL_RUNTIME_REFUSAL } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { ApiError } from "../errors.ts";
@@ -41,7 +41,7 @@ const library = {
   resolveSkill: async () => ({ ok: false as const, reason: "not_added" as const }),
 };
 
-const YAML = "runtime: docker\ncredential: work\n";
+const YAML = "harness: claude\nruntime: docker\ncredential: work\n";
 /** The factory's local-runtime gate (`FACTORY_ALLOW_LOCAL_RUNTIME`). */
 let localAllowed = true;
 const configFile = (f: string) => path.join(agentConfigDir(home, ref), f);
@@ -71,9 +71,13 @@ beforeAll(async () => {
   t = await createTestDb();
   const or = await seedTestUser(t.db, "or");
   const credId = randomUUID();
-  await t.db
-    .insert(schema.credentials)
-    .values({ id: credId, name: "work", kind: "oauth_token", valueEnc: Buffer.from("x") });
+  await t.db.insert(schema.credentials).values({
+    id: credId,
+    name: "work",
+    harness: "claude",
+    kind: "oauth_token",
+    valueEnc: Buffer.from("x"),
+  });
   agentId = randomUUID();
   ref = (await seedTestPrincipal(t.db, "agent", "dev", agentId)).ref;
   await t.db.insert(schema.agents).values({ id: agentId, displayName: "Dev", reportsTo: or.id });
@@ -180,10 +184,37 @@ test("an invalid save is a 400 config_invalid with issues, and nothing is writte
   expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
 });
 
+test("a human's raw agent.yaml with a YAML syntax error gets the parse error, not HARNESS_FIXED; the file is untouched", async () => {
+  const err = await refusal(saveYaml("harness: codex\nruntime: docker\ncredential: [\n", human));
+  expect(err).toMatchObject({ status: 400, code: "config_invalid" });
+  const issues = (err.extra as { issues: { file: string; line?: number; message: string }[] })
+    .issues;
+  expect(issues).toEqual([
+    expect.objectContaining({ file: "agent.yaml", line: expect.any(Number) }),
+  ]);
+  expect(JSON.stringify(err.extra)).not.toContain(HARNESS_FIXED);
+  expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
+});
+
 const agentActor: Actor = { kind: "agent", id: "hr-id", ref: "h7r7h7r7", handle: "hr" };
 const saveYaml = async (content: string, actor: Actor) =>
   cfg.save(ref, { "agent.yaml": { content, baseHash: await hashOf("agent.yaml") } }, actor);
-const LOCAL_YAML = "runtime: local\ncredential: work\n";
+test.each([
+  ["edited", "harness: codex\nruntime: docker\ncredential: work\n"],
+  ["removed", "runtime: docker\ncredential: work\n"],
+])(
+  "a human saving Configure's raw agent.yaml with harness %s is refused with HARNESS_FIXED, and the file is untouched",
+  async (_n, content) => {
+    const err = await refusal(saveYaml(content, human));
+    expect(err).toMatchObject({ status: 400, code: "config_invalid" });
+    expect(err.extra).toMatchObject({
+      issues: [{ file: "agent.yaml", path: "harness", message: HARNESS_FIXED }],
+    });
+    expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
+  },
+);
+
+const LOCAL_YAML = "harness: claude\nruntime: local\ncredential: work\n";
 
 describe("secrets: ENV: key assignments through the one validator", () => {
   beforeAll(async () => {
@@ -267,7 +298,10 @@ test("a human changing the runtime (docker → local) writes it, records the cha
   const before = (await events()).length;
   const r = await saveYaml(LOCAL_YAML, human);
   expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(LOCAL_YAML);
-  expect(r).toMatchObject({ changes: ["runtime: docker → local"], restartChecked: true });
+  expect(r).toMatchObject({
+    changes: ["runtime: docker → local"],
+    restartChecked: true,
+  });
   expect((await events()).at(-1)?.payload).toEqual({
     by: "<@k7x2m9qd>",
     changes: ["runtime: docker → local"],
@@ -289,7 +323,10 @@ test("a human switching to local while the factory doesn't allow it is refused, 
 });
 
 test("an agent actor (manage_org) changing the runtime is refused: Only a human can change the runtime.", async () => {
-  for (const content of [LOCAL_YAML, "runtime: docker\ncredential: work\nmodel: opus\n"]) {
+  for (const content of [
+    LOCAL_YAML,
+    "harness: claude\nruntime: docker\ncredential: work\nmodel: opus\n",
+  ]) {
     const err = await refusal(saveYaml(content.replace("docker", "local"), agentActor));
     expect(err).toMatchObject({ status: 400, code: "config_invalid" });
     expect(JSON.stringify(err.extra)).toContain("Only a human can change the runtime.");
@@ -336,7 +373,7 @@ test("getConfig on a hand-broken agent.yaml returns its issues and effective nul
 });
 
 test("getConfig on a hand-written persistent agent.yaml without a credential shows the credential issue", async () => {
-  writeFileSync(configFile("agent.yaml"), "runtime: docker\n");
+  writeFileSync(configFile("agent.yaml"), "harness: claude\nruntime: docker\n");
   const c = await cfg.getConfig(ref);
   expect(c.issues).toContainEqual({
     severity: "error",
@@ -469,23 +506,29 @@ test("a human may change the runtime while repairing another file that doesn't p
 
 test("a human may change the runtime over a stray key in agent.yaml; an agent can't even save there", async () => {
   writeFileSync(configFile("agent.yaml"), `${YAML}stray: 1\n`);
-  const err = await refusal(saveYaml("runtime: local\ncredential: work\n", agentActor));
+  const err = await refusal(
+    saveYaml("harness: claude\nruntime: local\ncredential: work\n", agentActor),
+  );
   expect(err).toMatchObject({ status: 409, code: "config_needs_human" });
-  await saveYaml("runtime: local\ncredential: work\n", human);
+  await saveYaml("harness: claude\nruntime: local\ncredential: work\n", human);
   expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(LOCAL_YAML);
 });
 
 test("agent.yaml syntactically broken: a human save that sets the runtime is allowed", async () => {
   writeFileSync(configFile("agent.yaml"), "runtime: [docker\n");
-  await saveYaml("runtime: local\ncredential: work\n", human);
-  expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe("runtime: local\ncredential: work\n");
+  await saveYaml("harness: claude\nruntime: local\ncredential: work\n", human);
+  expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(
+    "harness: claude\nruntime: local\ncredential: work\n",
+  );
 });
 
 const HUMAN_ONLY = "The configuration of @dev is invalid. Only a human can repair it.";
 
 test("agent.yaml syntactically broken: an agent's save is refused, only a human can repair it", async () => {
   writeFileSync(configFile("agent.yaml"), "runtime: [docker\n");
-  const err = await refusal(saveYaml("runtime: docker\ncredential: work\n", agentActor));
+  const err = await refusal(
+    saveYaml("harness: claude\nruntime: docker\ncredential: work\n", agentActor),
+  );
   expect(err).toMatchObject({ status: 409, code: "config_needs_human", message: HUMAN_ONLY });
   expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe("runtime: [docker\n");
 });
@@ -547,6 +590,7 @@ test("an agent may not add a local profile to may_spawn; one already there doesn
     config: {
       displayName: name,
       description: "d",
+      harness: "claude" as const,
       ...(runtime ? { runtime } : {}),
       permissionMode: "auto" as const,
       skills: [],
@@ -627,7 +671,10 @@ describe("kits: through the one validator", () => {
 
   test("an agent adding a kit a local-runtime agent carries gets the local copy; a human may", async () => {
     kit("acme");
-    await seedConfigAgent(t.db, home, { handle: "loc", yaml: "runtime: local\nkits: [acme]\n" });
+    await seedConfigAgent(t.db, home, {
+      handle: "loc",
+      yaml: "harness: claude\nruntime: local\nkits: [acme]\n",
+    });
     const err = await refusal(saveYaml(`${YAML}kits: [acme]\n`, agentActor));
     expect(err.extra.issues).toEqual([
       {

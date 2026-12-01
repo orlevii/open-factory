@@ -6,6 +6,7 @@ import { EventBus } from "./event-bus.ts";
 import { EventStore } from "./event-store.ts";
 import { liveCredentialId } from "./live-credential.ts";
 import { ev, FakeDriver } from "./testing/fake-driver.ts";
+import { testHarnesses } from "./testing/harnesses.ts";
 import { insertAgent } from "./testing/rows.ts";
 import { noForward, noopTokens, sendAs, testEffective } from "./testing/runtime-harness.ts";
 import { RecordingSlots } from "./testing/slots.ts";
@@ -36,16 +37,16 @@ async function make(runtime: "local" | "docker" = "local") {
     agent,
     store,
     bus: new EventBus(),
-    driver,
+    harnesses: testHarnesses(driver),
     prepareStart: async (a) => ({
       credentialId: liveCredentialId(a),
       agentId: a.id,
       ref: a.id,
       cwd: "/w",
       env: {},
-      claudeBin: "claude",
+      bin: "claude",
       runtime: "local",
-      permissionMode: "auto",
+      harness: { id: "claude", permissionMode: "auto" },
       mounts: [],
       effective: testEffective(),
     }),

@@ -246,6 +246,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
         const b = {
           name: a.name,
           description: a.description,
+          harness: a.harness,
           ...(a.display_name !== undefined ? { displayName: a.display_name } : {}),
         };
         let issues: Awaited<ReturnType<ProfileIndex["create"]>>["issues"];
@@ -450,6 +451,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
           {
             ...(a.profile !== undefined ? { profile: a.profile.trim() } : {}),
             handle,
+            harness: a.harness,
             ...(a.display_name !== undefined ? { displayName: a.display_name } : {}),
             ...(a.description !== undefined ? { description: a.description } : {}),
             reportsTo: manager.handle,

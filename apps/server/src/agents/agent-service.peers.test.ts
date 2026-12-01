@@ -10,15 +10,22 @@ import { FakeDriver } from "./testing/fake-driver.ts";
 
 let h: Awaited<ReturnType<typeof makeTestApp>>;
 beforeEach(async () => {
-  h = await makeTestApp({ harnessDriver: new FakeDriver(), env: { FACTORY_AGENT_PORT: "0" } });
+  h = await makeTestApp({
+    harnesses: { claude: { driver: new FakeDriver() } },
+    env: { FACTORY_AGENT_PORT: "0" },
+  });
   const d = path.join(h.factoryHome, "profiles", "lead");
   mkdirSync(d, { recursive: true });
-  writeFileSync(path.join(d, "profile.yaml"), "description: Leads.\nruntime: local\n");
+  writeFileSync(
+    path.join(d, "profile.yaml"),
+    "description: Leads.\nharness: claude\nruntime: local\n",
+  );
   writeFileSync(path.join(d, "AGENTS.md"), "# lead\n");
   const credId = randomUUID();
   await h.db.insert(schema.credentials).values({
     id: credId,
     name: "work",
+    harness: "claude",
     kind: "oauth_token",
     valueEnc: h.app.vault.seal("tok", `credentials:${credId}`),
   });

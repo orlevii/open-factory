@@ -53,7 +53,7 @@ test("the database store reads live sources, live agents and indexed profiles; b
   const agent = (handle: string, skills: string[], o: { archived?: boolean } = {}) =>
     seedConfigAgent(db, home, {
       handle,
-      yaml: `runtime: local\nskills: [${skills.join(", ")}]\n`,
+      yaml: `harness: claude\nruntime: local\nskills: [${skills.join(", ")}]\n`,
       ...o,
     });
   await agent("ann", ["tdd"]);
@@ -68,14 +68,14 @@ test("the database store reads live sources, live agents and indexed profiles; b
     writeFileSync(path.join(home, "profiles", name, "profile.yaml"), yaml);
     writeFileSync(path.join(home, "profiles", name, "AGENTS.md"), `# ${name}\n`);
   };
-  profile("designer", "description: Designs.\nskills: [tdd]\n");
+  profile("designer", "harness: claude\ndescription: Designs.\nskills: [tdd]\n");
   mkdirSync(path.join(home, "profiles", "designer", "skills", "x"), { recursive: true });
   writeFileSync(
     path.join(home, "profiles", "designer", "skills", "x", "SKILL.md"),
     "---\nname: x\ndescription: bundled one\n---\n# x\n",
   );
   // A profile whose listed skill resolves nowhere is invalid, but it still lists the name.
-  profile("ops", "description: Operates.\nskills: [other]\n");
+  profile("ops", "harness: claude\ndescription: Operates.\nskills: [other]\n");
   const configs = new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() });
   const idx: LibraryIndex = new LibraryIndex({
     db,

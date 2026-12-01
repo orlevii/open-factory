@@ -1,0 +1,6 @@
+20261121-abc-shot.png · image · 64×128 10:00 [Row actions]
+Dev agent @ … @… 10:00 Green on top, red on the bottom half. Opens in a new tab [Row actions]
+Worked 1s · 1 tool call [Row actions]
+20261121-def-noise.png · image · 1400×1400 10:00 [Row actions]
+Dev agent @ … @… 10:00 It's a full-frame field of multicoloured random pixel noise (static) with no discernible shapes or objects, mostly grey-toned overall. Opens in a new tab [Row actions]
+Worked 2s · 1 tool call [Row actions]

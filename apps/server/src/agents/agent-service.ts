@@ -9,6 +9,8 @@ import {
   agentPolicyIssues,
   type ConfigSnapshot,
   type CreateAgentBody,
+  HARNESS_FIXED,
+  HARNESS_NOT_INSTALLED,
   handleSchema,
   type IdentityChanges,
   kitLocalRefusal,
@@ -22,6 +24,7 @@ import { agentMentionOf, unknownRefError } from "@open-factory/shared/mentions";
 import { and, count, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { ApiError, FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
+import type { HarnessRegistry } from "../harnesses/types.ts";
 import type { KitIndex } from "../kits/kit-index.ts";
 import { liveAgent } from "../messaging/neighborhood.ts";
 import type { PeerChange, Router } from "../messaging/router.ts";
@@ -217,6 +220,8 @@ export class AgentService {
       publishPrincipal: PublishPrincipal;
       /** The factory's local-runtime gate (`config.allowLocalRuntime`), read live. */
       localRuntimeAllowed: () => boolean;
+      /** Create refuses a harness the boot probe didn't find (spec §6.2). */
+      harnesses: Pick<HarnessRegistry, "get" | "installed">;
       /** S9 §10.1: unarchive recomputes every schedule targeting the agent in its transaction (no catch-up). */
       scheduling?: {
         recomputeForTarget(tx: Tx, agentId: string): Promise<void>;
@@ -391,6 +396,8 @@ export class AgentService {
           r.kind === "ephemeral" ? await yamlOf(managers.get(r.reportsTo)?.ref ?? "") : yaml;
         // A file that doesn't parse: the runtime read leniently, else the creation default (display only).
         const runtime = yaml?.runtime ?? (await this.storedRuntimeOf(ref)) ?? "docker";
+        // The harness is the file's alone: an unreadable file, or one naming none, leaves it unknown (never guessed).
+        const harness = yaml?.harness ?? null;
         return {
           ref,
           handle: principalOf(r, managers).handle,
@@ -398,6 +405,9 @@ export class AgentService {
           description: r.description,
           kind: r.kind as "persistent" | "ephemeral",
           runtime,
+          harness,
+          harnessCapabilities:
+            harness === null ? null : this.d.harnesses.get(harness).harnessCapabilities,
           reportsTo: reportsToOf(r, managers),
           model: yaml?.model ?? null,
           effort: yaml?.effort ?? null,
@@ -629,6 +639,18 @@ export class AgentService {
       if (profile?.config.permissionMode === "bypass")
         throw new FieldError("runtime", FIELD_MSG.bypassNeedsDocker);
     }
+    // Spec §16: a profile's harness is the agent's, copied verbatim; a blank agent names its own.
+    const profileHarness = profile?.config.harness;
+    if (b.harness !== undefined && profileHarness !== undefined && b.harness !== profileHarness)
+      throw new FieldError("harness", HARNESS_FIXED);
+    const harness = profileHarness ?? b.harness;
+    if (harness === undefined) throw new FieldError("harness", "Pick a harness.");
+    if (!this.d.harnesses.installed(harness))
+      throw new FieldError(
+        "harness",
+        HARNESS_NOT_INSTALLED(this.d.harnesses.get(harness).label),
+        "harness_not_installed",
+      );
     const credential = await this.createCredential(b.credential);
     const manager = await this.resolveManager(b.reportsTo);
 
@@ -640,6 +662,7 @@ export class AgentService {
     const files = copyFiles(
       copy,
       agentYamlText(profileYaml, {
+        harness,
         runtime,
         ...(b.projects ? { projects: b.projects } : {}),
         credential,
@@ -675,7 +698,7 @@ export class AgentService {
       const baseline = configs.parse(
         contents({
           ...files,
-          "agent.yaml": agentYamlText(profileYaml, { runtime }),
+          "agent.yaml": agentYamlText(profileYaml, { harness, runtime }),
         }),
       );
       if ("issues" in baseline) throw configInvalid(baseline.issues);
@@ -683,6 +706,7 @@ export class AgentService {
       issues.push(
         ...agentPolicyIssues({
           target: "agent",
+          harness,
           before: baseline.doc,
           after: parsed.doc,
           frozen: {
@@ -712,7 +736,7 @@ export class AgentService {
       handle: b.handle,
       displayName,
       description,
-      config: { skills: profile?.config.skills ?? [] },
+      config: { harness, skills: profile?.config.skills ?? [] },
       manager:
         manager.kind === "agent"
           ? {

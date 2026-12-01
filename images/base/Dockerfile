@@ -192,7 +192,7 @@ EOF
 LABEL org.opencontainers.image.source="https://github.com/orlevii/open-factory" \
       org.opencontainers.image.description="Open Factory agent base image: Ubuntu 24.04, developer toolchain and Claude Code" \
       org.opencontainers.image.licenses="MIT" \
-      io.open-factory.claude-code.version="${CLAUDE_CODE_VERSION}"
+      io.open-factory.claude.version="${CLAUDE_CODE_VERSION}"
 
 USER root
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/open-factory-entrypoint"]

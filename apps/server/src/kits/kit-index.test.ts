@@ -191,9 +191,9 @@ test("remove: refused while an archived agent or a profile carries it (409 listi
   await h.agentWith({
     handle: "old-dev",
     archived: true,
-    yaml: "runtime: docker\nkits: [carried]\n",
+    yaml: "harness: claude\nruntime: docker\nkits: [carried]\n",
   });
-  await h.profile("designer", "description: Designs.\nkits: [carried]\n");
+  await h.profile("designer", "harness: claude\ndescription: Designs.\nkits: [carried]\n");
   const err = await idx.remove("carried", human).catch((e) => e);
   expect(err).toMatchObject({
     status: 409,
@@ -262,7 +262,10 @@ test("a display_name edit changes the label and nothing else; name: in kit.yaml 
 test("detail: files with hashes, issues, the parsed config, bundled skills and carriers", async () => {
   h.write("shown", { "kit.yaml": "description: Shown.\n", "mcp.json": '{"mcpServers":{}}\n' });
   h.bundle("shown", "b1");
-  await h.agentWith({ handle: "shower", yaml: "runtime: docker\nkits: [shown]\n" });
+  await h.agentWith({
+    handle: "shower",
+    yaml: "harness: claude\nruntime: docker\nkits: [shown]\n",
+  });
   const d = await idx.detail("shown");
   expect(d).toMatchObject({
     name: "shown",

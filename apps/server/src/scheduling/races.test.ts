@@ -12,7 +12,7 @@ const weekday = { cron: "0 9 * * 1-5", timezone: "Europe/Berlin" };
 beforeEach(async () => {
   clock = new Date("2026-11-20T10:00:00Z");
   h = await makeTestApp({
-    harnessDriver: new FakeDriver(),
+    harnesses: { claude: { driver: new FakeDriver() } },
     clock: () => clock,
     schedulerTimers: timers,
   });

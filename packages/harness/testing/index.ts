@@ -27,7 +27,7 @@ export type FakeLogEntry =
   | { kind: "exit"; code: number };
 
 export interface FakeClaude {
-  /** An executable to pass as claudeBin / FACTORY_CLAUDE_BIN. */
+  /** An executable to pass as the spec's bin / FACTORY_CLAUDE_BIN. */
   bin: string;
   dir: string;
   stateDir: string;

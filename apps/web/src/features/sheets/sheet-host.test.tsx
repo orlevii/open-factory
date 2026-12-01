@@ -331,6 +331,7 @@ test("Add credential opened for a result with no sheet open serves itself: submi
         {
           credential: {
             name: "work",
+            harness: "claude",
             kind: "oauth_token",
             lastVerifiedAt: "2026-11-23T12:00:00Z",
             lastError: null,

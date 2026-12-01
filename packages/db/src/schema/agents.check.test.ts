@@ -7,7 +7,7 @@ let sql: postgres.Sql;
 beforeAll(async () => {
   tdb = await createMigratedTestDatabase();
   sql = postgres(tdb.url, { max: 1, onnotice: () => {} });
-  await sql`insert into credentials (id, name, kind, value_enc) values ('c1','c1','oauth_token',${Buffer.from("x")}), ('c2','c2','oauth_token',${Buffer.from("x")})`;
+  await sql`insert into credentials (id, name, kind, harness, value_enc) values ('c1','c1','oauth_token', 'claude',${Buffer.from("x")}), ('c2','c2','oauth_token','claude',${Buffer.from("x")})`;
   await sql`insert into principals (id, kind, handle, ref) values ('u1', 'human', 'or', substr(md5('u1'::text), 1, 8))`;
   await sql`insert into users (id, name, email) values ('u1','Or','or@x.io')`;
   await sql`insert into principals (id, kind, handle, ref) values ('lead', 'agent', 'lead', substr(md5('lead'::text), 1, 8))`;

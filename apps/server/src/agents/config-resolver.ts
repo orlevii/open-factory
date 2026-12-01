@@ -15,6 +15,8 @@ import { ApiError } from "../errors.ts";
 import type { KitIndex } from "../kits/kit-index.ts";
 import type { LibraryIndex } from "../library/library-index.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
+import { parseYaml } from "../profiles/parse.ts";
+import { redactOutput } from "../redact.ts";
 import type { AgentConfigStore } from "./config-store.ts";
 import { AgentStartError } from "./errors.ts";
 
@@ -42,6 +44,9 @@ export async function viewKitLayers(
   }
   return { layers, kits: out };
 }
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** The agent's yaml with every run setting resolved (spec §7.1). */
 export type AgentRunConfig = AgentYaml & {
@@ -89,6 +94,31 @@ const invalid = (handle: string) =>
     "config",
     `The configuration of @${handle} is invalid.`,
   );
+/** agent.yaml names no harness (a hand edit, or a file from before the key): the start says which key and where. */
+const noHarness = (handle: string) =>
+  new AgentStartError(
+    `@${handle} has no harness. Set harness: claude in Configure.`,
+    "config",
+    `@${handle} has no harness.`,
+  );
+/**
+ * agent.yaml names a harness the schema rejects: a value we don't know (echoed, redacted, since a pasted token could sit
+ * there), or none at all (`noHarness`). Read from the file: the schema issue alone can't tell the two apart.
+ */
+const badHarness = (handle: string, value: unknown) => {
+  if (value === undefined || value === null) return noHarness(handle);
+  if (typeof value !== "string")
+    return new AgentStartError(
+      `@${handle} has an unknown harness. Set harness: claude in Configure.`,
+      "config",
+      `@${handle} has an unknown harness.`,
+    );
+  return new AgentStartError(
+    `@${handle} has an unknown harness "${redactOutput(value)}". Set harness: claude in Configure.`,
+    "config",
+    `@${handle} has an unknown harness.`,
+  );
+};
 const noSpawner = (handle: string) =>
   new AgentStartError(
     `@${handle} is a spawned agent but has no spawner to take its credential and projects from.`,
@@ -144,7 +174,7 @@ export const effectiveHash = (e: Effective): string =>
 export class ConfigResolver {
   constructor(
     private readonly d: {
-      configs: Pick<AgentConfigStore, "parsed" | "bundledSkillDirs">;
+      configs: Pick<AgentConfigStore, "parsed" | "read" | "bundledSkillDirs">;
       library: Pick<LibraryIndex, "resolveSkill">;
       /** The kits as capability layers; `default` is always the first (spec §5.1). */
       kits: Pick<KitIndex, "layerOf">;
@@ -215,7 +245,13 @@ export class ConfigResolver {
   ): Promise<Effective> {
     const kits = o.kits ?? this.d.kits;
     const parsed = await this.d.configs.parsed(agent.ref);
-    if ("issues" in parsed) throw invalid(agent.handle);
+    if ("issues" in parsed) {
+      if (!parsed.issues.some((x) => x.path === "harness")) throw invalid(agent.handle);
+      const text = (await this.d.configs.read(agent.ref))["agent.yaml"].content;
+      const raw = text === null ? undefined : parseYaml(text);
+      const value = raw && !raw.error && isRecord(raw.value) ? raw.value.harness : undefined;
+      throw badHarness(agent.handle, value);
+    }
     // A hand-edited file skips the write-time check (validateConfigWrite): a tier-1 env name (factory-owned or
     // process-critical) under `env:` or `secrets:` fails the start here, so it can never reach a process. Configure
     // shows the issue. A spawned agent's `secrets:` are its own (the profile's copy), read like any agent's.

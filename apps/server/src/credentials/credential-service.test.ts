@@ -11,23 +11,36 @@ import { seedConfigAgent } from "../agents/testing/config-agents.ts";
 import { ev, FakeDriver } from "../agents/testing/fake-driver.ts";
 import { Vault } from "../crypto/vault.ts";
 import { FIELD_MSG } from "../field-messages.ts";
+import { createClaudeAdapter } from "../harnesses/claude/index.ts";
+import { createHarnessRegistry } from "../harnesses/registry.ts";
+import type { VerifyResult } from "../harnesses/types.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { seedTestUser } from "../test/principals.ts";
 import { KeyedMutex } from "../workspace/lock.ts";
 import { CredentialService } from "./credential-service.ts";
-import { CredentialVerifier, type VerifyResult } from "./verify.ts";
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
 let home: string;
 const vault = new Vault("t".repeat(40));
 let result: VerifyResult = { ok: true };
 const seen: string[] = [];
-const verifier = {
-  verify: async (_k: string, v: string) => {
-    seen.push(v);
-    return result;
+const harnesses = createHarnessRegistry(
+  [
+    createClaudeAdapter({
+      bins: { host: "claude", docker: "claude" },
+      driver: new FakeDriver(),
+      verifyDriver: new FakeDriver(),
+    }),
+  ],
+  {
+    claude: {
+      verifyCredential: async (_k, v) => {
+        seen.push(v);
+        return result;
+      },
+    },
   },
-} as unknown as CredentialVerifier;
+);
 let svc: CredentialService;
 const restarts: string[] = [];
 const failRestart = new Set<string>();
@@ -51,7 +64,7 @@ beforeAll(async () => {
   svc = new CredentialService({
     db: t.db,
     vault,
-    verifier,
+    harnesses,
     readModel,
     runtimes: runtimes as never,
     bus: { publishAll: (m) => void published.push(m) },
@@ -65,8 +78,20 @@ const TOKEN = "sk-ant-oat01-SECRET-TOKEN-VALUE";
 
 test("create stores a sealed value; list never contains it", async () => {
   result = { ok: true };
-  const c = await svc.create({ name: "work", kind: "oauth_token", value: TOKEN, expiresAt: null });
-  expect(c).toMatchObject({ name: "work", kind: "oauth_token", lastError: null, usedBy: [] });
+  const c = await svc.create({
+    name: "work",
+    harness: "claude",
+    kind: "oauth_token",
+    value: TOKEN,
+    expiresAt: null,
+  });
+  expect(c).toMatchObject({
+    name: "work",
+    harness: "claude",
+    kind: "oauth_token",
+    lastError: null,
+    usedBy: [],
+  });
   expect(c.lastVerifiedAt).toEqual(expect.any(String));
   const row = await rowOf("work");
   expect(row.valueEnc.includes(Buffer.from(TOKEN))).toBe(false);
@@ -78,7 +103,13 @@ test("create stores a sealed value; list never contains it", async () => {
 test("rejected → 422 credential_rejected and no row; unreachable → credential_unverifiable", async () => {
   result = { ok: false, kind: "rejected", message: "Claude rejected this token." };
   await expect(
-    svc.create({ name: "bad", kind: "oauth_token", value: "x", expiresAt: null }),
+    svc.create({
+      name: "bad",
+      harness: "claude",
+      kind: "oauth_token",
+      value: "x",
+      expiresAt: null,
+    }),
   ).rejects.toMatchObject({
     status: 422,
     code: "credential_rejected",
@@ -90,7 +121,13 @@ test("rejected → 422 credential_rejected and no row; unreachable → credentia
     message: FIELD_MSG.claudeUnreachable,
   };
   await expect(
-    svc.create({ name: "bad", kind: "oauth_token", value: "x", expiresAt: null }),
+    svc.create({
+      name: "bad",
+      harness: "claude",
+      kind: "oauth_token",
+      value: "x",
+      expiresAt: null,
+    }),
   ).rejects.toMatchObject({
     status: 422,
     code: "credential_unverifiable",
@@ -102,7 +139,13 @@ test("rejected → 422 credential_rejected and no row; unreachable → credentia
 test("duplicate name → 409 credential_exists before any paid verification turn", async () => {
   seen.length = 0;
   await expect(
-    svc.create({ name: "work", kind: "oauth_token", value: "y", expiresAt: null }),
+    svc.create({
+      name: "work",
+      harness: "claude",
+      kind: "oauth_token",
+      value: "y",
+      expiresAt: null,
+    }),
   ).rejects.toMatchObject({
     status: 409,
     code: "credential_exists",
@@ -123,7 +166,9 @@ async function rowOf(name: string) {
 async function agentUsing(handle: string, credentialName: string | null, archived = false) {
   const a = await seedConfigAgent(t.db, home, {
     handle,
-    yaml: credentialName ? `runtime: local\ncredential: ${credentialName}\n` : "runtime: local\n",
+    yaml: credentialName
+      ? `harness: claude\nruntime: local\ncredential: ${credentialName}\n`
+      : "harness: claude\nruntime: local\n",
     archived,
   });
   return a.id;
@@ -199,7 +244,13 @@ test("replace: one rejected restart doesn't abort the others and is logged by ha
 
 test("reverify of an undecryptable value → readable 409, not a 500", async () => {
   result = { ok: true };
-  await svc.create({ name: "broken", kind: "api_key", value: "k", expiresAt: null });
+  await svc.create({
+    name: "broken",
+    harness: "claude",
+    kind: "api_key",
+    value: "k",
+    expiresAt: null,
+  });
   await t.db
     .update(schema.credentials)
     .set({ valueEnc: Buffer.alloc(40, 1) })
@@ -225,13 +276,25 @@ test("remove while used → 409 with usedBy, archivedUsedBy and both sentences",
 
 test("remove: only-active and only-archived wording", async () => {
   result = { ok: true };
-  await svc.create({ name: "solo", kind: "api_key", value: "k", expiresAt: null });
+  await svc.create({
+    name: "solo",
+    harness: "claude",
+    kind: "api_key",
+    value: "k",
+    expiresAt: null,
+  });
   await agentUsing("d", "solo");
   await expect(svc.remove("solo")).rejects.toMatchObject({
     message: "Used by @d. Change their credential first.",
     extra: { usedBy: ["d"], archivedUsedBy: [] },
   });
-  await svc.create({ name: "old", kind: "api_key", value: "k", expiresAt: null });
+  await svc.create({
+    name: "old",
+    harness: "claude",
+    kind: "api_key",
+    value: "k",
+    expiresAt: null,
+  });
   await agentUsing("e", "old", true);
   await expect(svc.remove("old")).rejects.toMatchObject({
     message: "Archived agents @e still reference it. Edit them first.",
@@ -245,10 +308,16 @@ async function spawnedBy(handle: string, spawnerId: string, terminated = false) 
 
 test("a terminated agent naming the credential never blocks its delete", async () => {
   result = { ok: true };
-  await svc.create({ name: "gone", kind: "api_key", value: "k", expiresAt: null });
+  await svc.create({
+    name: "gone",
+    harness: "claude",
+    kind: "api_key",
+    value: "k",
+    expiresAt: null,
+  });
   await seedConfigAgent(t.db, home, {
     handle: "gone-t1",
-    yaml: "runtime: local\ncredential: gone\n",
+    yaml: "harness: claude\nruntime: local\ncredential: gone\n",
     terminated: true,
     reportsTo: await agentUsing("gone-lead", "elsewhere"),
   });
@@ -258,7 +327,13 @@ test("a terminated agent naming the credential never blocks its delete", async (
 
 test("#30: a live spawned user is named as its spawner, once, and restarts with it", async () => {
   result = { ok: true };
-  await svc.create({ name: "lent", kind: "api_key", value: "k", expiresAt: null });
+  await svc.create({
+    name: "lent",
+    harness: "claude",
+    kind: "api_key",
+    value: "k",
+    expiresAt: null,
+  });
   const lead = await agentUsing("lead", "lent");
   const kidA = await spawnedBy("kid-a", lead);
   const kidB = await spawnedBy("kid-b", lead);
@@ -276,7 +351,13 @@ test("#30: a live spawned user is named as its spawner, once, and restarts with 
 
 test("a credential used only through a spawner can't be deleted", async () => {
   result = { ok: true };
-  await svc.create({ name: "pooled", kind: "api_key", value: "k", expiresAt: null });
+  await svc.create({
+    name: "pooled",
+    harness: "claude",
+    kind: "api_key",
+    value: "k",
+    expiresAt: null,
+  });
   const boss = await agentUsing("boss", "pooled");
   await spawnedBy("boss-kid", boss);
   await expect(svc.remove("pooled")).rejects.toMatchObject({
@@ -288,14 +369,26 @@ test("a credential used only through a spawner can't be deleted", async () => {
 
 test("a credential nobody names is deleted", async () => {
   result = { ok: true };
-  await svc.create({ name: "nobody", kind: "api_key", value: "k", expiresAt: null });
+  await svc.create({
+    name: "nobody",
+    harness: "claude",
+    kind: "api_key",
+    value: "k",
+    expiresAt: null,
+  });
   await agentUsing("picky-2", "work");
   await svc.remove("nobody");
   expect((await svc.list()).map((c) => c.name)).not.toContain("nobody");
 });
 
 test("remove when unused succeeds", async () => {
-  await svc.create({ name: "spare", kind: "api_key", value: "k", expiresAt: null });
+  await svc.create({
+    name: "spare",
+    harness: "claude",
+    kind: "api_key",
+    value: "k",
+    expiresAt: null,
+  });
   await svc.remove("spare");
   expect((await svc.list()).map((c) => c.name)).not.toContain("spare");
   await expect(svc.remove("spare")).rejects.toMatchObject({ status: 404 });
@@ -304,7 +397,12 @@ test("remove when unused succeeds", async () => {
 test("a failing verification run never logs or returns the value or raw output", async () => {
   const leak = `fatal: https://user:pw@example.com/x ${TOKEN}`;
   const driver = new FakeDriver();
-  const real = new CredentialVerifier({ driver, claudeBin: "/x", timeoutMs: 2000 });
+  const real = createClaudeAdapter({
+    bins: { host: "/x", docker: "/x" },
+    driver,
+    verifyDriver: driver,
+    verifyTimeoutMs: 2000,
+  });
   const logged: string[] = [];
   const spies = [
     vi.spyOn(process.stdout, "write").mockImplementation((c) => {
@@ -319,7 +417,7 @@ test("a failing verification run never logs or returns the value or raw output",
     vi.spyOn(console, "error").mockImplementation((...a) => void logged.push(a.join(" "))),
   ];
   try {
-    const p = real.verify("oauth_token", TOKEN);
+    const p = real.verifyCredential("oauth_token", TOKEN);
     await vi.waitFor(() => expect(driver.starts.length).toBe(1));
     driver.last.emit(
       ev.session(),
@@ -341,6 +439,7 @@ test("create stores expiresAt; paste passes null", async () => {
   result = { ok: true };
   const c = await svc.create({
     name: "w-exp",
+    harness: "claude",
     kind: "oauth_token",
     value: "sk-ant-oat01-SYNTHETICxxxxxxxxxxxxxxxx",
     expiresAt: new Date("2027-11-12T00:00:00Z"),
@@ -349,6 +448,7 @@ test("create stores expiresAt; paste passes null", async () => {
   expect(c.rejected).toBe(false);
   const pasted = await svc.create({
     name: "w-paste",
+    harness: "claude",
     kind: "oauth_token",
     value: "p",
     expiresAt: null,
@@ -360,6 +460,7 @@ test("insertVerified never calls the verifier, seals the value and rejects a dup
   const before = seen.length;
   const summary = await svc.insertVerified({
     name: "w-iv",
+    harness: "claude",
     kind: "oauth_token",
     value: "v",
     expiresAt: null,
@@ -369,14 +470,26 @@ test("insertVerified never calls the verifier, seals the value and rejects a dup
   expect(vault.open(row.valueEnc, `credentials:${row.id}`)).toBe("v");
   expect(JSON.stringify(summary)).not.toContain('"v"');
   await expect(
-    svc.insertVerified({ name: "w-iv", kind: "oauth_token", value: "v2", expiresAt: null }),
+    svc.insertVerified({
+      name: "w-iv",
+      harness: "claude",
+      kind: "oauth_token",
+      value: "v2",
+      expiresAt: null,
+    }),
   ).rejects.toMatchObject({ status: 409, code: "credential_exists" });
   expect(seen.length).toBe(before);
 });
 
 test("replaceVerified keeps the id, sets expiry, clears notified/rejected and publishes inbox_changed", async () => {
   result = { ok: true };
-  const c = await svc.create({ name: "w-rv", kind: "oauth_token", value: "a", expiresAt: null });
+  const c = await svc.create({
+    name: "w-rv",
+    harness: "claude",
+    kind: "oauth_token",
+    value: "a",
+    expiresAt: null,
+  });
   const row = await rowOf("w-rv");
   await t.db
     .update(schema.credentials)
@@ -409,13 +522,22 @@ test("replaceVerified on a deleted id is 404", async () => {
 test("byName and nameTaken", async () => {
   expect(await svc.nameTaken("w-rv")).toBe(true);
   expect(await svc.nameTaken("nope-xyz")).toBe(false);
-  expect(await svc.byName("w-rv")).toMatchObject({ name: "w-rv", kind: "oauth_token" });
+  expect(await svc.byName("w-rv")).toMatchObject({
+    name: "w-rv",
+    kind: "oauth_token",
+  });
   expect(await svc.byName("nope-xyz")).toBeUndefined();
 });
 
 test("reverify sets rejected_at on rejected, clears on ok, leaves it on unreachable", async () => {
   result = { ok: true };
-  await svc.create({ name: "w-rj", kind: "oauth_token", value: "a", expiresAt: null });
+  await svc.create({
+    name: "w-rj",
+    harness: "claude",
+    kind: "oauth_token",
+    value: "a",
+    expiresAt: null,
+  });
   result = { ok: false, kind: "rejected", message: "Claude rejected this token." };
   const bad = await svc.reverify("w-rj");
   expect(bad.rejected).toBe(true);

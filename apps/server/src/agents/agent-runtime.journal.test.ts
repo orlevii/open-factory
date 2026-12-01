@@ -23,7 +23,7 @@ const without = (j: RuntimeJournal | null) => {
 };
 
 const SNAP: ProcessPart = {
-  claude: { pid: 4242, start: "C" },
+  proc: { pid: 4242, start: "C" },
   descendants: [{ pid: 5000, start: "S" }],
 };
 
@@ -74,7 +74,7 @@ test("the tasks/crons write merges with the process part, and background_task_st
   const f = await makeRuntime();
   await idle();
   f.snapshot.mockResolvedValueOnce({
-    claude: SNAP.claude,
+    proc: SNAP.proc,
     descendants: [...SNAP.descendants, { pid: 5001, start: "T" }],
   });
   h.driver.last.emit(
@@ -84,7 +84,7 @@ test("the tasks/crons write merges with the process part, and background_task_st
   await h.rt.settled();
   expect(without(await journalRow())).toEqual({
     runtime: "local",
-    claude: SNAP.claude,
+    proc: SNAP.proc,
     descendants: [...SNAP.descendants, { pid: 5001, start: "T" }],
     tasks: [{ taskId: "t1", description: "pnpm test" }],
     crons: [],
@@ -120,7 +120,7 @@ test("descendants are a union over the process's lifetime: one reparented away i
   const f = fakeJournal();
   await makeRuntime(f);
   await idle(); // snapshot 1: {5000, S}
-  f.snapshot.mockResolvedValueOnce({ claude: SNAP.claude, descendants: [] }); // reparented away
+  f.snapshot.mockResolvedValueOnce({ proc: SNAP.proc, descendants: [] }); // reparented away
   h.driver.last.emit(ev.turn());
   h.driver.last.emit({
     type: "background_task_started",
@@ -137,7 +137,7 @@ test("descendants are a union over the process's lifetime: one reparented away i
 
 test("mergeSnapshot: a new start for a pid replaces it; a new Claude or process starts over", () => {
   const prev = {
-    claude: { pid: 1, start: "C" },
+    proc: { pid: 1, start: "C" },
     descendants: [
       { pid: 2, start: "A" },
       { pid: 3, start: "B" },
@@ -145,21 +145,21 @@ test("mergeSnapshot: a new start for a pid replaces it; a new Claude or process 
   };
   expect(
     mergeSnapshot(prev, {
-      claude: { pid: 1, start: "C" },
+      proc: { pid: 1, start: "C" },
       descendants: [
         { pid: 3, start: "B2" },
         { pid: 4, start: "D" },
       ],
     }),
   ).toEqual({
-    claude: { pid: 1, start: "C" },
+    proc: { pid: 1, start: "C" },
     descendants: [
       { pid: 2, start: "A" },
       { pid: 3, start: "B2" },
       { pid: 4, start: "D" },
     ],
   });
-  const other = { claude: { pid: 1, start: "C2" }, descendants: [] };
+  const other = { proc: { pid: 1, start: "C2" }, descendants: [] };
   expect(mergeSnapshot(prev, other)).toEqual(other);
   expect(mergeSnapshot(undefined, other)).toEqual(other);
 });
@@ -169,7 +169,7 @@ test("a new process's journal doesn't inherit the previous process's descendants
   await idle();
   await h.rt.stop({ graceMs: 0 });
   await h.rt.settled();
-  f.snapshot.mockResolvedValueOnce({ claude: { pid: 4242, start: "C" }, descendants: [] });
+  f.snapshot.mockResolvedValueOnce({ proc: { pid: 4242, start: "C" }, descendants: [] });
   await h.send("again");
   await h.rt.settled();
   expect(without(await journalRow())).toMatchObject({ descendants: [] });
@@ -289,7 +289,7 @@ async function leftoverJournal(f: ReturnType<typeof fakeJournal>) {
   f.alive.set(7000, "O");
   f.alive.set(7001, "P");
   await h.store.setRuntimeJournal(h.agentId, {
-    claude: { pid: 7000, start: "O" },
+    proc: { pid: 7000, start: "O" },
     descendants: [{ pid: 7001, start: "P" }],
     tasks: [],
     crons: [],
@@ -313,7 +313,7 @@ test("a local start first reaps what the journal still names, and keeps those pi
   // Seeded, not replaced: the old pids stay journaled beside the new tree (every later signal is start-verified).
   expect(without(await journalRow())).toEqual({
     runtime: "local",
-    claude: SNAP.claude,
+    proc: SNAP.proc,
     descendants: [...SNAP.descendants, { pid: 7000, start: "O" }, { pid: 7001, start: "P" }],
     tasks: [],
     crons: [],
@@ -339,7 +339,7 @@ test("a local start whose pre-start reap fails is stop_failed: no process, the j
   await h.rt.settled();
   expect(h.driver.starts).toHaveLength(0);
   expect(h.rt.live()).toMatchObject({ status: "errored", errorKind: "stop_failed" });
-  expect(await journalRow()).toMatchObject({ claude: { pid: 7000, start: "O" } });
+  expect(await journalRow()).toMatchObject({ proc: { pid: 7000, start: "O" } });
   // stop_failed: only Restart wakes it, not another message.
   await h.send("again").catch(() => {});
   expect(h.driver.starts).toHaveLength(0);
@@ -414,7 +414,7 @@ test("a failed cleanup at a Restart's exit is stop_failed with no wake, and keep
   expect(h.driver.starts).toHaveLength(1);
   const row = await h.store.agentById(h.agentId);
   expect(row?.attempting).toBe(false);
-  expect(row?.runtimeJournal).toMatchObject({ claude: SNAP.claude });
+  expect(row?.runtimeJournal).toMatchObject({ proc: SNAP.proc });
 });
 
 test("localCleanup does nothing for a Docker agent or an empty journal; an unknown runtime reaps", async () => {

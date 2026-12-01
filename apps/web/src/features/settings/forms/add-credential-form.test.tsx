@@ -23,6 +23,7 @@ const ready = (o: Partial<AttemptView> = {}): AttemptView => ({
 });
 const cred = (o: Partial<CredentialSummary> = {}): CredentialSummary => ({
   name: "work",
+  harness: "claude",
   kind: "oauth_token",
   lastVerifiedAt: "2026-11-23T12:00:00Z",
   lastError: null,
@@ -204,6 +205,7 @@ it("Paste a token shows the token field with the never-warned help; Verify and a
   await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
   expect(bodyOf(CREATE)).toEqual({
     name: "work",
+    harness: "claude",
     kind: "oauth_token",
     value: "sk-ant-oat01-SYNTHETIC",
   });
@@ -229,7 +231,12 @@ it("Paste an API key keeps today's field", async () => {
   expect(within(dialog).getByLabelText("Name")).toHaveValue("work");
   fireEvent.click(primary(dialog));
   await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
-  expect(bodyOf(CREATE)).toEqual({ name: "work", kind: "api_key", value: "sk-ant-api-SYNTHETIC" });
+  expect(bodyOf(CREATE)).toEqual({
+    name: "work",
+    harness: "claude",
+    kind: "api_key",
+    value: "sk-ant-api-SYNTHETIC",
+  });
 });
 
 it("python3 unavailable: default Paste a token, Sign in with Claude disabled with its reason", async () => {

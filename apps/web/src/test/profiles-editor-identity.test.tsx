@@ -26,6 +26,7 @@ const detail = () => ({
     config: {
       displayName: "Designer",
       description: "Reviews designs.",
+      harness: "claude",
       permissionMode: "auto",
       skills: [],
       kits: [],

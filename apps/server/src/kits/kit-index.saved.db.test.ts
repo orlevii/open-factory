@@ -79,9 +79,13 @@ function wire(h: KitHarness) {
 beforeEach(async () => {
   h = await makeKitHarness({ changes: () => w.changes });
   w = wire(h);
-  await h.db
-    .insert(schema.credentials)
-    .values({ id: "c-work", name: "work", kind: "oauth_token", valueEnc: Buffer.from("x") });
+  await h.db.insert(schema.credentials).values({
+    id: "c-work",
+    name: "work",
+    harness: "claude",
+    kind: "oauth_token",
+    valueEnc: Buffer.from("x"),
+  });
   await h.secret("gh");
   await h.secret("vault-key-zq");
   h.write("github", { "kit.yaml": "secrets:\n  GH_TOKEN: gh\n" });
@@ -89,7 +93,7 @@ beforeEach(async () => {
 afterEach(() => h.close());
 
 const carries = (kits: string[]) =>
-  `runtime: docker\ncredential: work\nkits: [${kits.join(", ")}]\n`;
+  `harness: claude\nruntime: docker\ncredential: work\nkits: [${kits.join(", ")}]\n`;
 const edit = (kit: string, content: string) =>
   h.idx.writeFile(kit, "kit.yaml", content, h.hashOf(kit, "kit.yaml"), human);
 

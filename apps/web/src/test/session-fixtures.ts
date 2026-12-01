@@ -4,8 +4,10 @@ import type {
   AnyEvent,
   Envelope,
   EventsPage,
+  HarnessCapabilities,
   SessionEvent,
 } from "@open-factory/shared";
+import { HARNESSES } from "@open-factory/shared";
 import { refFor } from "@/test/refs";
 
 let seq = 0;
@@ -26,6 +28,9 @@ export const resetSeq = () => {
   seq = 0;
 };
 
+/** Claude Code's real capabilities (the shared table), so a change there reaches every golden that shows a control. */
+export const allCapabilities: HarnessCapabilities = HARNESSES.claude.capabilities;
+
 /** A complete AgentSummary: a root, local, active agent. */
 export const agentSummary = (over: Partial<AgentSummary> = {}): AgentSummary => ({
   ref: refFor(over.handle ?? "dev"),
@@ -35,6 +40,8 @@ export const agentSummary = (over: Partial<AgentSummary> = {}): AgentSummary => 
   status: "idle",
   turnOpen: false,
   runtime: "local",
+  harness: "claude",
+  harnessCapabilities: allCapabilities,
   kind: "persistent",
   manageOrg: false,
   reportsTo: { kind: "human", ref: refFor("or"), handle: "or" },

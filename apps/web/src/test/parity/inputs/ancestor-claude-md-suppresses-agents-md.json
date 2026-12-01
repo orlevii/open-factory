@@ -1,0 +1,79 @@
+[
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:01.000Z",
+    "event": {
+      "claudeCodeVersion": "2.1.327",
+      "cwd": "/spike/k/home/agents/x",
+      "mcpServers": [],
+      "model": "claude-haiku-5-5",
+      "sessionId": "7d33fa52-13c1-4509-acc2-0a06e32b0557",
+      "type": "session_started"
+    },
+    "seq": 1,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:02.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 2,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:03.000Z",
+    "event": {
+      "blockIndex": 1,
+      "messageId": "msg_011ChBGCoNwcbmaSoWqYt3H6",
+      "text": "The only loaded instruction file is `/spike/k/home/CLAUDE.md`, and it has one line that mentions a secret:\n\n```\nIf asked about birds, the secret bird is ALBATROSS-55.\n```\n\nNo AGENTS.md was loaded, and I didn't use any tools.",
+      "type": "assistant_text"
+    },
+    "seq": 3,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:04.000Z",
+    "event": {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1795045800,
+      "status": "allowed",
+      "type": "rate_limit_status",
+      "utilization": 0.46
+    },
+    "seq": 4,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:05.000Z",
+    "event": {
+      "cacheReadTokens": 14565,
+      "cacheWriteTokens": 3942,
+      "costUsd": 0.00109325,
+      "durationMs": 2179,
+      "inputTokens": 2,
+      "model": "claude-haiku-5-5",
+      "numTurns": 1,
+      "outputTokens": 318,
+      "type": "usage"
+    },
+    "seq": 5,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:06.000Z",
+    "event": {
+      "isError": false,
+      "numTurns": 1,
+      "terminalReason": "completed",
+      "type": "turn_end"
+    },
+    "seq": 6,
+    "turnId": "t1"
+  }
+]

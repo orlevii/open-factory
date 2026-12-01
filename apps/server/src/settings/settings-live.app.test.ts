@@ -23,7 +23,7 @@ async function setup(factorySettings: {
   memberUpdateDebounceSeconds?: number;
 }) {
   const driver = new FakeDriver();
-  t = await makeTestApp({ harnessDriver: driver, factorySettings });
+  t = await makeTestApp({ harnesses: { claude: { driver } }, factorySettings });
   const app = t;
   const or = await signUp(app.app, { handle: "or" });
   const lead = await app.seedAgent({ handle: "lead" });

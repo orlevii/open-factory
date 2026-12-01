@@ -1,4 +1,4 @@
-import type { CreateAgentBody } from "@open-factory/shared";
+import type { CreateAgentBody, HarnessId } from "@open-factory/shared";
 
 /** What a profile pick fills: its description, kits and runtime (from the profile's config, not its list summary). */
 export type PickableProfile = {
@@ -149,7 +149,7 @@ const sameList = (a: readonly string[], b: readonly string[]) =>
  * `kits` whenever the list isn't the profile's own (`[]` for none), and `runtime: "docker"` when the profile named
  * local and the factory disallows it (else the server would honour the profile's local).
  */
-export function toCreateBody(d: CreateDraft): CreateAgentBody {
+export function toCreateBody(d: CreateDraft, harness: HarnessId | undefined): CreateAgentBody {
   const name = d.displayName?.trim();
   // Limitation: the body can't say "no description" over a profile's (an omitted or empty one is the profile's), so a
   // description the user emptied falls back to the profile's. Any other edit is the user's text and is sent.
@@ -168,7 +168,8 @@ export function toCreateBody(d: CreateDraft): CreateAgentBody {
   return {
     handle: d.handle,
     reportsTo: d.managerRef,
-    ...(d.profile ? { profile: d.profile } : {}),
+    // A blank agent names the harness the form displays; a profile's copy carries its own (never sent beside it).
+    ...(d.profile ? { profile: d.profile } : harness ? { harness } : {}),
     ...(name ? { displayName: name } : {}),
     ...(description ? { description } : {}),
     ...(runtime ? { runtime } : {}),

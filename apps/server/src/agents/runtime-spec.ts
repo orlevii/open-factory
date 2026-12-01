@@ -1,5 +1,6 @@
 import type { AgentRuntimeSpec, Mount } from "@open-factory/harness";
 import { isFactoryEnvName, isReservedEnvName } from "@open-factory/shared";
+import type { CredentialDelivery } from "../harnesses/types.ts";
 import type { AgentRunConfig } from "./config-resolver.ts";
 
 /** Copied from the server env when set. Everything else is withheld from agents (fail closed). */
@@ -19,11 +20,13 @@ export const ENV_ALLOWLIST = [
 export function buildAgentEnv(
   serverEnv: NodeJS.ProcessEnv,
   extra: {
-    configDir: string;
+    /** The env the harness's `prepareWorkspace` named (Claude Code: its config dir, no self-update). */
+    harnessEnv: Record<string, string>;
     /** Its handle at this start (the git author name) and its ref (the git email). */
     handle: string;
     ref: string;
-    credential: { kind: "oauth_token" | "api_key"; value: string };
+    /** What the adapter turns the credential into: env variables to set and names to unset. */
+    credential: CredentialDelivery;
     /** The resolved secret values by env name. Tier-1 names are dropped here too, never passed on. */
     secrets: Record<string, string>;
     /**
@@ -40,6 +43,10 @@ export function buildAgentEnv(
   // factory owns (OPEN_FACTORY_URL on a local start, LD_PRELOAD) from reaching a process if that check is ever bypassed.
   const allowed = (m: Record<string, string>) =>
     Object.fromEntries(Object.entries(m).filter(([k]) => !isReservedEnvName(k)));
+  // Env only here. File delivery belongs to prepareWorkspace (PR 4); dropping files silently would start a harness
+  // without its credential, so a delivery that carries any fails loudly.
+  if (extra.credential.files.length > 0)
+    throw new Error("buildAgentEnv can't deliver credential files: prepareWorkspace writes them.");
   const yamlEnv = allowed(extra.env);
   const secretEnv = allowed(extra.secrets);
   // The yaml env, then secrets, go in first so nothing a user names can override what the factory sets below.
@@ -50,16 +57,11 @@ export function buildAgentEnv(
     if (v) env[k] = v;
     else delete env[k];
   }
-  env.CLAUDE_CONFIG_DIR = extra.configDir;
   // Claude Code never updates itself inside an agent; the image's pinned version is the one that runs.
   delete env.DISABLE_UPDATES;
-  env.DISABLE_AUTOUPDATER = "1";
-  const [credVar, otherVar] =
-    extra.credential.kind === "api_key"
-      ? ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"]
-      : ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"];
-  env[credVar as string] = extra.credential.value;
-  delete env[otherVar as string]; // exactly one credential var, whatever a secret is called
+  Object.assign(env, extra.harnessEnv);
+  for (const k of extra.credential.unset ?? []) delete env[k]; // exactly one credential var, whatever a secret is called
+  Object.assign(env, extra.credential.env);
   env.GIT_AUTHOR_NAME = env.GIT_COMMITTER_NAME = extra.handle;
   env.GIT_AUTHOR_EMAIL = env.GIT_COMMITTER_EMAIL = `${extra.ref}@open-factory.local`;
   if (runtime === "docker") {
@@ -85,8 +87,10 @@ export function buildRuntimeSpec(i: {
   ref: string;
   workdir: string;
   env: Record<string, string>;
-  claudeBin: string;
-  config: Pick<AgentRunConfig, "runtime" | "model" | "effort" | "permissionMode">;
+  bin: string;
+  /** The harness's launch options (its id and what only it takes). */
+  harness: AgentRuntimeSpec["harness"];
+  config: Pick<AgentRunConfig, "runtime" | "model" | "effort">;
   mounts: Mount[];
 }): AgentRuntimeSpec {
   return {
@@ -94,11 +98,11 @@ export function buildRuntimeSpec(i: {
     ref: i.ref,
     cwd: i.workdir,
     env: i.env,
-    claudeBin: i.claudeBin,
+    bin: i.bin,
     runtime: i.config.runtime,
     ...(i.config.model ? { model: i.config.model } : {}),
     ...(i.config.effort ? { effort: i.config.effort } : {}),
-    permissionMode: i.config.permissionMode,
+    harness: i.harness,
     mounts: i.mounts,
   };
 }

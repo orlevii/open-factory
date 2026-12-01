@@ -27,16 +27,16 @@ afterAll(() => t.close());
 test("agentsUsing: own key, archived marked, spawned children follow; terminated and invalid never count", async () => {
   const own = await seedConfigAgent(t.db, home, {
     handle: "own",
-    yaml: "runtime: local\ncredential: team\n",
+    yaml: "harness: claude\nruntime: local\ncredential: team\n",
   });
   await seedConfigAgent(t.db, home, {
     handle: "heir",
-    yaml: "runtime: local\ncredential: team\n",
+    yaml: "harness: claude\nruntime: local\ncredential: team\n",
     archived: true,
   });
   await seedConfigAgent(t.db, home, {
     handle: "other",
-    yaml: "runtime: local\ncredential: else\n",
+    yaml: "harness: claude\nruntime: local\ncredential: else\n",
   });
   await seedConfigAgent(t.db, home, { handle: "broken", yaml: "runtime: [\n" });
   await seedConfigAgent(t.db, home, { handle: "missing", yaml: null });
@@ -54,12 +54,12 @@ test("agentsUsing: own key, archived marked, spawned children follow; terminated
 test("agentsListing reads each agent's own file, spawned ones included", async () => {
   const lead = await seedConfigAgent(t.db, home, {
     handle: "lead",
-    yaml: "runtime: local\nsecrets: {GH_TOKEN: gh}\n",
+    yaml: "harness: claude\nruntime: local\nsecrets: {GH_TOKEN: gh}\n",
   });
   await seedConfigAgent(t.db, home, {
     handle: "lead-kid",
     reportsTo: lead.id,
-    yaml: "runtime: local\nsecrets: {GH_TOKEN: gh}\n",
+    yaml: "harness: claude\nruntime: local\nsecrets: {GH_TOKEN: gh}\n",
   });
   await seedConfigAgent(t.db, home, { handle: "lead-kid2", reportsTo: lead.id });
   expect(

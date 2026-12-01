@@ -1,0 +1,4 @@
+Ping localhost 25 times and show last line ping -c 25 127.0.0.1 | tail -1 10:00 [Row actions]
+Worked 26s · 1 tool call [Row actions]
+Dev agent @ … @… 10:00 URGENTSEEN Opens in a new tab [Row actions]
+Worked 1s [Row actions]

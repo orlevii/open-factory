@@ -34,6 +34,7 @@ import {
   ProfileSummary,
 } from "@/features/agents/profile-field";
 import { ProjectGrantPicker } from "@/features/agents/project-grant-picker";
+import { SoleHarnessLine } from "@/features/agents/sole-harness-line";
 import type { CreateAgentState } from "@/features/agents/use-create-agent-state";
 import { KitPicker } from "@/features/config/kits-section";
 import { KITS_COPY } from "@/features/config/messages";
@@ -69,7 +70,7 @@ const byId = (id: string) => () => document.getElementById(id);
 
 /**
  * The create form as one compound form (composition: explicit parts, no boolean variants): the root owns the <form>
- * and shares the state; `.Handle`, `.Manager`, `.Profile` and `.More` are the pieces a sheet composes, in order.
+ * and shares the state; `.Harness`, `.Handle`, `.Manager`, `.Profile` and `.More` are the pieces a sheet composes, in order.
  */
 function CreateAgentFormRoot({
   state,
@@ -91,7 +92,12 @@ function CreateAgentFormRoot({
   );
 }
 
-/** First field; the sheet focuses it on open (phones focus the drawer instead). */
+/** The harness, first (it scopes every field below it): a read-only line while only one is installed. */
+function Harness() {
+  return <SoleHarnessLine attempted={useCreate().harnessAttempted} />;
+}
+
+/** The first field to type in; the sheet focuses it on open (phones focus the drawer instead). */
 function Handle() {
   const s = useCreate();
   return (
@@ -450,6 +456,7 @@ function More() {
 }
 
 export const CreateAgentForm = Object.assign(CreateAgentFormRoot, {
+  Harness,
   Handle,
   Manager,
   Profile,

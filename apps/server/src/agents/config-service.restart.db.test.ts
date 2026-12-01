@@ -16,6 +16,7 @@ import {
   makeAgentServiceHarness,
 } from "./testing/agent-service-harness.ts";
 import { ev, FakeDriver } from "./testing/fake-driver.ts";
+import { testHarnesses } from "./testing/harnesses.ts";
 import { noForward, noopTokens, okSpec, silentLog } from "./testing/runtime-harness.ts";
 
 /**
@@ -38,7 +39,7 @@ const rowOf = async (handle: string) => {
 beforeAll(async () => {
   h = await makeAgentServiceHarness();
   credentialId = await h.addCredential("work");
-  h.writeProfile("tpl", "description: tpl.\nruntime: docker\n");
+  h.writeProfile("tpl", "description: tpl.\nharness: claude\nruntime: docker\n");
   await h.profiles.scan();
   const resolver = new ConfigResolver({
     configs: h.configs,
@@ -53,7 +54,7 @@ beforeAll(async () => {
   runtimes = new AgentRuntimes({
     store,
     bus: new EventBus(),
-    driver,
+    harnesses: testHarnesses(driver),
     // Each start runs on the agent's real effective config: `started` is what a later save is compared against.
     prepareStart: async (a) => {
       const effective = await agents.currentEffective(a.id);

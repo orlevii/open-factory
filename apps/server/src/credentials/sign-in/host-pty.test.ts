@@ -97,7 +97,7 @@ describe("startHostPty with a spawn spy", () => {
       return fakeChild();
     }) as never;
     const run = await startHostPty({
-      claudeBin: "/opt/claude",
+      bin: "/opt/claude",
       parent,
       serverEnv: {
         PATH: "/usr/bin",
@@ -140,9 +140,9 @@ describe("startHostPty with a spawn spy", () => {
     const tmp = await mkdtemp(path.join(tmpdir(), "of-test-enoent-"));
     const err = Object.assign(new Error("spawn python3 ENOENT"), { code: "ENOENT" });
     const spawnFn = (() => fakeChild({ error: err })) as never;
-    await expect(
-      startHostPty({ claudeBin: "/opt/claude", spawnFn, parent: tmp }),
-    ).rejects.toBeInstanceOf(PtyUnavailable);
+    await expect(startHostPty({ bin: "/opt/claude", spawnFn, parent: tmp })).rejects.toBeInstanceOf(
+      PtyUnavailable,
+    );
     expect(await readdir(tmp)).toEqual([]);
     await rm(tmp, { recursive: true, force: true });
   });
@@ -152,7 +152,7 @@ describe("startHostPty with a spawn spy", () => {
     onTestFinished(() => rm(tmp, { recursive: true, force: true }));
     const seen: { dir: string; present: boolean }[] = [];
     const run = await startHostPty({
-      claudeBin: "/opt/claude",
+      bin: "/opt/claude",
       spawnFn: (() => fakeChild()) as never,
       parent: tmp,
       beforeRemove: (dir) => {
@@ -174,16 +174,14 @@ describe("startHostPty with a spawn spy", () => {
     const spawnFn = (() => {
       throw boom;
     }) as never;
-    await expect(startHostPty({ claudeBin: "/opt/claude", spawnFn, parent: tmp })).rejects.toBe(
-      boom,
-    );
+    await expect(startHostPty({ bin: "/opt/claude", spawnFn, parent: tmp })).rejects.toBe(boom);
     expect(await readdir(tmp)).toEqual([]);
   });
 
   it("streams UTF-8 split across chunks, buffers until onData, and passes writes to stdin", async () => {
     let child!: ReturnType<typeof fakeChild>;
     const run = await startHostPty({
-      claudeBin: "/opt/claude",
+      bin: "/opt/claude",
       parent,
       spawnFn: (() => (child = fakeChild())) as never,
     });
@@ -206,7 +204,7 @@ describe("startHostPty with a spawn spy", () => {
   it("kill escalates: stdin closed, SIGTERM after 1 s, SIGKILL after 2 more; idempotent", async () => {
     let child!: ReturnType<typeof fakeChild>;
     const run = await startHostPty({
-      claudeBin: "/opt/claude",
+      bin: "/opt/claude",
       parent,
       spawnFn: (() => {
         child = fakeChild({ exitOnKill: false });
@@ -243,7 +241,7 @@ describe("startHostPty with a spawn spy", () => {
     let child!: ReturnType<typeof fakeChild>;
     const got: string[] = [];
     const run = await startHostPty({
-      claudeBin: "/opt/claude",
+      bin: "/opt/claude",
       parent,
       spawnFn: (() => (child = fakeChild({ stderr: MARK }))) as never,
     });
@@ -402,7 +400,7 @@ describe.skipIf(!hasPython && !process.env.CI)("real bridge with the fake CLI", 
       return bridge;
     }) as typeof spawn;
     const run = await startHostPty({
-      claudeBin: f.bin,
+      bin: f.bin,
       parent,
       serverEnv: { PATH: process.env.PATH },
       spawnFn,

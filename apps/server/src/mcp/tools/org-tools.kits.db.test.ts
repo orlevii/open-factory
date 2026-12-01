@@ -64,6 +64,7 @@ beforeAll(async () => {
   await t.db.insert(schema.credentials).values({
     id: credId,
     name: "work",
+    harness: "claude",
     kind: "oauth_token",
     valueEnc: t.app.vault.seal(TOKEN, `credentials:${credId}`),
   });
@@ -75,7 +76,10 @@ beforeAll(async () => {
     await t.app.secrets.create({ key, displayName, value });
   const dev = path.join(t.factoryHome, "profiles", "dev");
   mkdirSync(dev, { recursive: true });
-  writeFileSync(path.join(dev, "profile.yaml"), "description: Dev\nruntime: docker\n");
+  writeFileSync(
+    path.join(dev, "profile.yaml"),
+    "description: Dev\nharness: claude\nruntime: docker\n",
+  );
   writeFileSync(path.join(dev, "AGENTS.md"), "# dev\n");
   await t.app.profiles.scan();
   for (const handle of ["hr-bot", "plain"])
@@ -227,7 +231,7 @@ test("delete_kit default is refused; a carried kit names its carriers; a free ki
   mkdirSync(prof, { recursive: true });
   writeFileSync(
     path.join(prof, "profile.yaml"),
-    "description: Designs\nruntime: docker\nkits: [design-2]\n",
+    "description: Designs\nharness: claude\nruntime: docker\nkits: [design-2]\n",
   );
   writeFileSync(path.join(prof, "AGENTS.md"), "# designer\n");
   await t.app.profiles.scan();

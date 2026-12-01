@@ -7,20 +7,27 @@ export interface Mount {
   readOnly: boolean;
 }
 
+/** Claude Code's launch options: the harness id and what only Claude Code reads from the spec. */
+export interface ClaudeLaunch {
+  id: "claude";
+  permissionMode: "auto" | "bypass";
+}
+
 export interface AgentRuntimeSpec {
   agentId: string;
   ref: string;
   cwd: string;
   /** The complete child env. Nothing from process.env is merged in. */
   env: Record<string, string>;
-  claudeBin: string;
+  /** The harness executable: on the host for a local start, in the container for a Docker one. */
+  bin: string;
   runtime: "local" | "docker";
   model?: string;
   effort?: string;
-  permissionMode: "auto" | "bypass";
+  harness: ClaudeLaunch;
   mounts: Mount[];
   /** Set by the server for Docker starts. */
-  docker?: { containerId: string; claudeBin: string };
+  docker?: { containerId: string; bin: string };
 }
 
 export interface FactoryMessage {
@@ -71,8 +78,8 @@ export interface HarnessProcess {
    * send, and never enters the event log.
    */
   commands?(): Promise<Command[] | undefined>;
-  /** The Claude Code version `initialize` reported, once it answered. */
-  readonly claudeCodeVersion?: string | undefined;
+  /** The harness version `initialize` reported, once it answered. */
+  readonly harnessVersion?: string | undefined;
   /** I1 §5.1: writes `text` as one user line, no envelope. The caller classifies and neutralises it. */
   raw?(text: string): Promise<void>;
   stop(opts?: { graceMs?: number; termWaitMs?: number }): Promise<ExitInfo>;

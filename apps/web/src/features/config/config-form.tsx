@@ -1,4 +1,4 @@
-import type { ProfileIssue } from "@open-factory/shared";
+import type { HarnessId, ProfileIssue } from "@open-factory/shared";
 import { memo, type ReactNode, useId, useMemo } from "react";
 import { IssueIcon, sortIssues } from "@/components/code-editor/issue-list";
 import { CodeText } from "@/components/code-text";
@@ -44,12 +44,17 @@ export function ConfigFormShell({ children, ...props }: ConfigFormProps & { chil
  */
 export function AgentConfigForm({
   avatarVersion = null,
+  harness,
   ...props
-}: ConfigFormProps & { avatarVersion?: string | null }) {
+}: ConfigFormProps & {
+  avatarVersion?: string | null;
+  /** The agent's harness (its summary's): null when agent.yaml can't be read. */
+  harness: HarnessId | null;
+}) {
   return (
     <ConfigFormShell {...props}>
       <IdentitySection avatarVersion={avatarVersion} />
-      <RunSettingsSection />
+      <RunSettingsSection harness={harness} />
       <KitsSection />
       <EnvironmentSection />
       <McpSection />

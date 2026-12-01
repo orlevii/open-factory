@@ -11,7 +11,10 @@ const ids: Record<string, string> = {};
 const clock = new Date("2026-11-20T10:00:00Z");
 
 beforeEach(async () => {
-  h = await makeTestApp({ harnessDriver: new FakeDriver(), clock: () => clock });
+  h = await makeTestApp({
+    harnesses: { claude: { driver: new FakeDriver() } },
+    clock: () => clock,
+  });
   or = await signUp(h.app, { handle: "or" });
   for (const handle of ["ceo", "dev"]) ids[handle] = (await h.seedAgent({ handle })).id;
   frames = [];

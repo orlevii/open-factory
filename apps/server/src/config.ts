@@ -1,7 +1,7 @@
 import { isIP } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { factoryZoneDefault, zoneSchema } from "@open-factory/shared";
+import { factoryZoneDefault, type HarnessId, zoneSchema } from "@open-factory/shared";
 import { z } from "zod";
 import { expandHome } from "./host-path.ts";
 
@@ -18,14 +18,14 @@ export interface Config {
   host: string;
   logLevel: string;
   isProduction: boolean;
-  claudeBin: string;
   /** `FACTORY_HOST_CLAUDE_DIR` resolved: the Claude folder; skills are read from `<dir>/skills` (see `hostSkillsDirOf`). */
   hostClaudeDir: string;
   /** `FACTORY_GITHUB_URL`: the GitHub base for Library adds; tests and the evidence pass point it at a fixture. */
   githubUrl: string;
   allowLocalRuntime: boolean;
   defaultImage: string;
-  dockerClaudeBin: string;
+  /** Each harness's binary: on the host (`FACTORY_CLAUDE_BIN`) and in the image (`FACTORY_DOCKER_CLAUDE_BIN`). */
+  harnessBins: Record<HarnessId, { host: string; docker: string }>;
   cliBundle: string;
   agentUrl: string;
   agentPort: number;
@@ -141,12 +141,13 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     host: e.HOST,
     logLevel: e.LOG_LEVEL,
     isProduction: e.NODE_ENV === "production",
-    claudeBin: e.FACTORY_CLAUDE_BIN,
     hostClaudeDir: path.resolve(expandHome(e.FACTORY_HOST_CLAUDE_DIR)),
     githubUrl: e.FACTORY_GITHUB_URL.replace(/\/$/, ""),
     allowLocalRuntime: e.FACTORY_ALLOW_LOCAL_RUNTIME === "true",
     defaultImage: e.FACTORY_DEFAULT_IMAGE,
-    dockerClaudeBin: e.FACTORY_DOCKER_CLAUDE_BIN,
+    harnessBins: {
+      claude: { host: e.FACTORY_CLAUDE_BIN, docker: e.FACTORY_DOCKER_CLAUDE_BIN },
+    },
     cliBundle: path.resolve(e.FACTORY_CLI_BUNDLE),
     agentUrl: (e.FACTORY_AGENT_URL ?? `http://host.docker.internal:${agentPort}`).replace(
       /\/$/,

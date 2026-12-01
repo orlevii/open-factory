@@ -1,3 +1,4 @@
+import { HARNESSES, type HarnessId } from "@open-factory/shared";
 import type { QueryClient } from "@tanstack/react-query";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -5,12 +6,17 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { notify } from "@/components/ui/toaster";
 import { kitsQueryOptions } from "@/features/kits/api";
 import { profileQueryOptions, profilesQueryOptions } from "@/features/profiles/api";
-import { credentialsQueryOptions, factorySettingsQueryOptions } from "@/features/settings/api";
+import {
+  credentialsQueryOptions,
+  factorySettingsQueryOptions,
+  harnessesQueryOptions,
+} from "@/features/settings/api";
 import { clearDraft, clearInlineDrafts, hasDraft, resetDrafts } from "@/features/sheets/drafts";
 import { closeSheet, getSheetState, openSheet } from "@/features/sheets/sheet-store";
 import {
   agentSummary,
   credential,
+  harnessesBody,
   mockWorld,
   profileConfig,
   profileDetail,
@@ -68,6 +74,7 @@ const warm = (qc: QueryClient, profile?: string) =>
     qc.prefetchQuery(profilesQueryOptions),
     qc.prefetchQuery(factorySettingsQueryOptions),
     qc.prefetchQuery(kitsQueryOptions),
+    qc.prefetchQuery(harnessesQueryOptions),
     profile ? qc.prefetchQuery(profileQueryOptions(profile)) : undefined,
   ]);
 
@@ -154,12 +161,199 @@ test("typing a handle makes the submit Create @dev and the Display name placehol
   );
 });
 
-test("a handle and a manager post exactly { handle, reportsTo }", async () => {
+test("Create with one installed harness shows it as a line and sends it", async () => {
+  const { api, dialog } = await open({ extra: createdRoutes() });
+  const line = await within(dialog).findByText("Harness · Claude Code");
+  // First field, ahead of the handle, and not a control.
+  expect(line.compareDocumentPosition(handle()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(within(dialog).queryByRole("radiogroup", { name: "Harness" })).toBeNull();
+  await userEvent.type(handle(), "dev");
+  await userEvent.click(create());
+  await waitFor(() => expect(posts(api)).toHaveLength(1));
+  // The submitted harness is the displayed one (the line's label is Claude Code's, whose id is claude).
+  expect(posts(api)[0]?.body).toMatchObject({ harness: "claude" });
+  expect(HARNESSES[((posts(api)[0]?.body ?? {}) as { harness: HarnessId }).harness].label).toBe(
+    line.textContent?.replace("Harness · ", ""),
+  );
+});
+
+test("Create with no harness installed sends nothing, saying it isn't installed", async () => {
+  const { api, dialog } = await open({
+    extra: {
+      ...createdRoutes(),
+      "GET /api/harnesses": () =>
+        json({ harnesses: [{ ...harnessesBody.harnesses[0], installed: false }] }),
+    },
+  });
+  // On open: the standing condition as a muted warning (the Credentials note's), not the crimson error.
+  const note = (
+    await within(dialog).findByText("Claude Code isn't installed on this server.")
+  ).closest("p");
+  expect(note).toHaveAttribute("id", "harness-line-error");
+  expect(note).toHaveAttribute("data-tone", "warning");
+  expect(note?.className).not.toContain("text-destructive");
+  expect(note?.querySelector("svg")?.getAttribute("class")).toContain("text-warning");
+  // Exposed in the line's live region and described by it.
+  const region = note?.closest("[role=status]");
+  expect(region).not.toBeNull();
+  // The line keeps the harness name, never "None".
+  expect(within(dialog).getByText(/^Harness · Claude Code/)).toHaveAttribute(
+    "aria-describedby",
+    "harness-line-error",
+  );
+  expect(within(dialog).queryByText(/Harness · None/)).toBeNull();
+  expect(within(dialog).queryByText(/Still checking/)).toBeNull();
+  await userEvent.type(handle(), "dev");
+  await userEvent.click(create());
+  // A press escalates the same sentence to the crimson alert, inside the same region (announced again).
+  await waitFor(() =>
+    expect(
+      within(dialog).getByText("Claude Code isn't installed on this server.").closest("p"),
+    ).toHaveAttribute("data-tone", "error"),
+  );
+  const alert = within(dialog)
+    .getByText("Claude Code isn't installed on this server.")
+    .closest("p");
+  expect(alert).toHaveAttribute("id", "harness-line-error");
+  expect(alert?.className).toContain("text-destructive");
+  expect(region).toContainElement(alert);
+  expect(within(dialog).getAllByText("Claude Code isn't installed on this server.")).toHaveLength(
+    1,
+  );
+  expect(posts(api)).toHaveLength(0);
+});
+
+/** Opens New agent with every query warm except the harness list, whose route is the caller's. */
+async function openWithoutHarnesses(harnessesRoute: () => Response | Promise<Response>) {
+  const api = mockWorld({
+    extra: { ...kitsRoute, ...createdRoutes(), "GET /api/harnesses": harnessesRoute },
+  });
+  const utils = renderApp("/agents", alice);
+  await screen.findByRole("heading", { level: 1, name: "Agents" });
+  await Promise.all([
+    utils.queryClient.prefetchQuery(credentialsQueryOptions),
+    utils.queryClient.prefetchQuery(profilesQueryOptions),
+    utils.queryClient.prefetchQuery(factorySettingsQueryOptions),
+    utils.queryClient.prefetchQuery(kitsQueryOptions),
+  ]);
+  act(() => openSheet({ kind: "new-agent" }));
+  const dialog = await sheet();
+  await within(dialog).findByRole("textbox", { name: "Handle" });
+  return { ...utils, api, dialog };
+}
+
+test("while the harness list loads the line is a quiet placeholder, never the unreachable copy, and Create sends nothing", async () => {
+  const { api, dialog } = await openWithoutHarnesses(() => new Promise<Response>(() => {}));
+  const plate = within(dialog).getByRole("status", { name: "Loading the harness" });
+  expect(plate).toHaveAttribute("aria-busy", "true");
+  expect(plate.className).not.toContain("animate-pulse");
+  await userEvent.type(handle(), "dev");
+  await userEvent.click(create());
+  expect(
+    await within(dialog).findByText(/Still checking the installed harnesses/),
+  ).toBeInTheDocument();
+  expect(within(dialog).queryByText(/Couldn't reach the server/)).toBeNull();
+  expect(posts(api)).toHaveLength(0);
+});
+
+test("the refusal while the list loads is the Harness line's inline error, and clears itself when the list lands", async () => {
+  let release: (r: Response) => void = () => {};
+  const { api, dialog } = await openWithoutHarnesses(
+    () => new Promise<Response>((resolve) => (release = resolve)),
+  );
+  const refusal = "Still checking the installed harnesses. Try again in a moment.";
+  // Reserved from the start, empty: nothing jumps when the refusal shows. The live region is mounted before it.
+  expect(within(dialog).queryByText(refusal)).toBeNull();
+  const region = dialog.querySelector("#harness-line-error")?.closest("[role=status]");
+  expect(region).not.toBeNull();
+  expect(region).toHaveTextContent("");
+  await userEvent.type(handle(), "dev");
+  await userEvent.click(create());
+  const note = (await within(dialog).findByText(refusal)).closest("p");
+  expect(note).toHaveAttribute("id", "harness-line-error");
+  // Announced: the text arrived inside the region that was already there.
+  expect(region).toContainElement(note);
+  expect(region).toHaveTextContent(refusal);
+  expect(dialog.querySelector("p[aria-describedby=harness-line-error]")).toHaveTextContent(
+    "Harness ·",
+  );
+  expect(note).toHaveAttribute("data-shown");
+  expect(note).toHaveAttribute("data-tone", "error");
+  expect(note?.querySelector("svg")).not.toBeNull();
+  // Not only the form-level outcome: nothing else carries the sentence.
+  expect(within(dialog).getAllByText(refusal)).toHaveLength(1);
+  expect(posts(api)).toHaveLength(0);
+  release(json(harnessesBody));
+  await within(dialog).findByText("Harness · Claude Code");
+  expect(within(dialog).queryByText(refusal)).toBeNull();
+  expect(region).not.toBeInTheDocument();
+  // Create again without editing anything.
+  await userEvent.click(create());
+  await waitFor(() => expect(posts(api)).toHaveLength(1));
+});
+
+test("the harness list resolved: the placeholder gives way to the line", async () => {
+  const { dialog } = await openWithoutHarnesses(() => json(harnessesBody));
+  expect(await within(dialog).findByText("Harness · Claude Code")).toBeInTheDocument();
+  expect(within(dialog).queryByRole("status", { name: "Loading the harness" })).toBeNull();
+});
+
+test("the harness list failed to reach the server: Create shows the unreachable copy, not the raw fetch error", async () => {
+  const { api, dialog } = await openWithoutHarnesses(() =>
+    Promise.reject(new TypeError("Failed to fetch")),
+  );
+  await waitFor(() =>
+    expect(within(dialog).queryByRole("status", { name: "Loading the harness" })).toBeNull(),
+  );
+  await userEvent.type(handle(), "dev");
+  await userEvent.click(create());
+  expect(
+    await within(dialog).findByText("Couldn't reach the server. Try again."),
+  ).toBeInTheDocument();
+  expect(within(dialog).queryByText(/Failed to fetch/)).toBeNull();
+  expect(posts(api)).toHaveLength(0);
+});
+
+test("the harness list failed: Create shows the request's own error and sends nothing", async () => {
+  const { api, dialog } = await openWithoutHarnesses(() =>
+    json({ error: { code: "internal", message: "The harness probe broke." } }, 500),
+  );
+  await waitFor(() =>
+    expect(within(dialog).queryByRole("status", { name: "Loading the harness" })).toBeNull(),
+  );
+  await userEvent.type(handle(), "dev");
+  await userEvent.click(create());
+  expect(await within(dialog).findByText("The harness probe broke.")).toBeInTheDocument();
+  expect(posts(api)).toHaveLength(0);
+});
+
+test("a server harness field error (not installed) shows on the form's outcome line", async () => {
+  const msg = "Claude Code isn't installed on this server.";
+  const { dialog } = await open({
+    extra: {
+      "POST /api/agents": () =>
+        json(
+          { error: { code: "harness_not_installed", message: msg, fields: { harness: msg } } },
+          409,
+        ),
+    },
+  });
+  await userEvent.type(handle(), "dev");
+  await userEvent.click(create());
+  expect(await within(dialog).findByText(msg)).toBeInTheDocument();
+});
+
+test("a handle and a manager post exactly { harness, handle, reportsTo }", async () => {
   const { api } = await open({ extra: createdRoutes() });
   await userEvent.type(handle(), "dev");
   await userEvent.click(create());
   await waitFor(() => expect(posts(api)).toHaveLength(1));
-  expect(posts(api)[0]?.body).toEqual({ handle: "dev", credential: "work", reportsTo: me });
+  expect(posts(api)[0]?.body).toEqual({
+    harness: "claude",
+    handle: "dev",
+    credential: "work",
+    reportsTo: me,
+  });
   await waitFor(() => expect(getSheetState().parent).toBeUndefined());
 });
 
@@ -173,6 +367,7 @@ test("a typed field the user set is sent: display name, description, the manage-
   await userEvent.click(create());
   await waitFor(() => expect(posts(api)).toHaveLength(1));
   expect(posts(api)[0]?.body).toEqual({
+    harness: "claude",
     handle: "dev",
     credential: "work",
     reportsTo: me,
@@ -208,6 +403,7 @@ test("kits and May spawn picked under More options go in the body, the summary f
   await userEvent.click(create());
   await waitFor(() => expect(posts(api)).toHaveLength(1));
   expect(posts(api)[0]?.body).toEqual({
+    harness: "claude",
     handle: "dev",
     credential: "work",
     reportsTo: me,
@@ -321,7 +517,12 @@ test("a manager passed by the opener is the Manager and is sent", async () => {
   await userEvent.type(handle(), "dev");
   await userEvent.click(create());
   await waitFor(() => expect(posts(api)).toHaveLength(1));
-  expect(posts(api)[0]?.body).toEqual({ handle: "dev", credential: "work", reportsTo: cto.ref });
+  expect(posts(api)[0]?.body).toEqual({
+    harness: "claude",
+    handle: "dev",
+    credential: "work",
+    reportsTo: cto.ref,
+  });
 });
 
 // --- Runtime ---

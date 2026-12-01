@@ -17,6 +17,8 @@ import { Workspace } from "../../workspace/workspace.ts";
 import { AgentService } from "../agent-service.ts";
 import { AgentConfigStore } from "../config-store.ts";
 import { PolicyInputs } from "../policy-inputs.ts";
+import { FakeDriver } from "./fake-driver.ts";
+import { testHarnesses } from "./harnesses.ts";
 
 const silent = { debug() {}, info() {}, warn() {}, error() {} };
 
@@ -41,10 +43,19 @@ export async function makeAgentServiceHarness() {
   const configs = new AgentConfigStore({ factoryHome: home, lock });
   const kits = testKitIndex({ db: t.db, factoryHome: home, library, configs, policy });
   const profiles = new ProfileIndex({ db: t.db, config, library, policy, configs, kits });
-  const workspace = new Workspace({ factoryHome: home, library, cliBundle: home, lock });
+  const claude = testHarnesses(new FakeDriver());
+  const workspace = new Workspace({
+    factoryHome: home,
+    library,
+    harnesses: claude,
+    cliBundle: home,
+    lock,
+  });
   const defaults = {
     /** The factory's local-runtime gate. */
     allowLocal: true,
+    /** Whether the boot probe found Claude Code. */
+    claudeInstalled: true,
   };
   const runtimes = {
     get: vi.fn(async (_id: string) => undefined),
@@ -81,6 +92,10 @@ export async function makeAgentServiceHarness() {
     bus,
     publishPrincipal,
     localRuntimeAllowed: () => defaults.allowLocal,
+    harnesses: {
+      get: (id) => claude.get(id),
+      installed: () => defaults.claudeInstalled,
+    },
   });
   await seedTestUser(t.db, "or");
 
@@ -121,7 +136,7 @@ export async function makeAgentServiceHarness() {
       const id = randomUUID();
       await t.db
         .insert(schema.credentials)
-        .values({ id, name, kind: "oauth_token", valueEnc: Buffer.from("x") });
+        .values({ id, name, harness: "claude", kind: "oauth_token", valueEnc: Buffer.from("x") });
       return id;
     },
     async addProject(name: string) {

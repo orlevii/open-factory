@@ -20,6 +20,8 @@ import { createPrepareStart } from "../src/agents/start.ts";
 import { RecordingSlots } from "../src/agents/testing/slots.ts";
 import { loadConfig } from "../src/config.ts";
 import { Vault } from "../src/crypto/vault.ts";
+import { createClaudeAdapter } from "../src/harnesses/claude/index.ts";
+import { createHarnessRegistry } from "../src/harnesses/registry.ts";
 import { KitIndex } from "../src/kits/kit-index.ts";
 import { LibraryIndex } from "../src/library/library-index.ts";
 import { AgentTokens } from "../src/mcp/tokens.ts";
@@ -30,10 +32,17 @@ import { principalSql } from "../src/test/principals.ts";
 import { KeyedMutex } from "../src/workspace/lock.ts";
 import { Workspace } from "../src/workspace/workspace.ts";
 
-if (!process.env.CLAUDE_CODE_OAUTH_TOKEN) {
+const token = process.env.CLAUDE_CODE_OAUTH_TOKEN;
+if (!token) {
   console.error("Set CLAUDE_CODE_OAUTH_TOKEN (claude setup-token) first.");
   process.exit(1);
 }
+// ---------- output (always redacted, before any truncation) ----------
+const redact = (s: string) =>
+  s
+    .split(token)
+    .join("[redacted]")
+    .replace(/sk-ant-[A-Za-z0-9_-]+/g, "[redacted]");
 const tdb = await createTestDatabase();
 await migrate(tdb.url, MIGRATIONS_DIR);
 const { db, sql, close } = createDb(tdb.url);
@@ -72,12 +81,6 @@ const profiles: ProfileIndex = new ProfileIndex({
   configs,
   kits,
 });
-const workspace = new Workspace({
-  factoryHome: config.factoryHome,
-  library,
-  cliBundle: config.cliBundle,
-  lock,
-});
 const agent = await seedTestAgent(
   { db, config, vault, lock },
   {
@@ -87,9 +90,32 @@ const agent = await seedTestAgent(
       : {}),
   },
 );
+const logLine = (o: unknown) => redact(typeof o === "string" ? o : JSON.stringify(o));
+const log = {
+  debug() {},
+  info: (o: unknown) => console.log(logLine(o)),
+  warn: (o: unknown) => console.warn(logLine(o)),
+  error: (o: unknown) => console.error(logLine(o)),
+};
+const claudeDriver = createClaudeDriver({ log, transports: { local: localTransport } });
+const harnesses = createHarnessRegistry([
+  createClaudeAdapter({
+    bins: config.harnessBins.claude,
+    driver: claudeDriver,
+    verifyDriver: claudeDriver,
+  }),
+]);
+const workspace = new Workspace({
+  factoryHome: config.factoryHome,
+  library,
+  harnesses,
+  cliBundle: config.cliBundle,
+  lock,
+});
 const prepareStart = createPrepareStart({
   db,
   config,
+  harnesses,
   vault,
   workspace,
   resolver: new ConfigResolver({
@@ -105,7 +131,6 @@ const prepareStart = createPrepareStart({
 });
 const store = new EventStore(db);
 const bus = new EventBus();
-const log = { debug() {}, info: console.log, warn: console.warn, error: console.error };
 const all: AnyEvent[] = [];
 bus.subscribe("dev", (m) => {
   if (m.type === "session_event") {
@@ -116,9 +141,9 @@ bus.subscribe("dev", (m) => {
 function print(e: AnyEvent) {
   const brief =
     e.type === "assistant_text"
-      ? e.text.slice(0, 80)
+      ? redact(e.text).slice(0, 80)
       : e.type === "turn_end"
-        ? `${e.terminalReason ?? ""} ${e.originKind ?? ""} ${e.command ?? ""}`
+        ? redact(`${e.terminalReason ?? ""} ${e.originKind ?? ""} ${e.command ?? ""}`)
         : "";
   console.log(`  · ${e.type} ${brief}`);
 }
@@ -127,7 +152,7 @@ const make = () =>
     agent,
     store,
     bus,
-    driver: createClaudeDriver({ log, transports: { local: localTransport } }),
+    harnesses,
     // A lone agent: no spawner, so no running config to read (I2 §6.2).
     prepareStart: (a, extra) => prepareStart(a, { ...extra, loaded: () => undefined }),
     tokens: new AgentTokens(),
@@ -192,7 +217,7 @@ try {
     await new Promise((r) => setTimeout(r, 1500));
     await send("Urgent: stop and reply with just URGENT2.", true);
     const ended = await waitFor((e) => e.type === "turn_end", from);
-    console.log(`  interrupted turn ended with: ${JSON.stringify(ended)}`); // record terminalReason in the PR
+    console.log(redact(`  interrupted turn ended with: ${JSON.stringify(ended)}`)); // record terminalReason in the PR
     await waitFor((e) => e.type === "assistant_text" && e.text.includes("URGENT2"), from);
   });
   await step(

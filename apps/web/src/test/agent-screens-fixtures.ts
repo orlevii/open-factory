@@ -5,12 +5,13 @@ import type {
   SecretSummary,
 } from "@open-factory/shared";
 import { type Handler, json, type MockApi, mockApi } from "@/test/mock-api";
-import { agentSummary } from "@/test/session-fixtures";
+import { agentSummary, allCapabilities } from "@/test/session-fixtures";
 
 export { agentSummary };
 
 export const credential = (name = "work", kind: "oauth_token" | "api_key" = "oauth_token") => ({
   name,
+  harness: "claude" as const,
   kind,
   lastVerifiedAt: "2026-11-19T08:00:00.000Z",
   lastError: null,
@@ -20,6 +21,20 @@ export const credential = (name = "work", kind: "oauth_token" | "api_key" = "oau
   archivedUsedBy: [],
   rateLimit: null,
 });
+
+/** `GET /api/harnesses` with Claude Code installed (the only harness there is). */
+export const harnessesBody = {
+  harnesses: [
+    {
+      id: "claude" as const,
+      label: "Claude Code",
+      installed: true,
+      harnessCapabilities: allCapabilities,
+      credentialKinds: ["oauth_token" as const, "api_key" as const],
+      runtimes: ["docker" as const, "local" as const],
+    },
+  ],
+};
 
 export const project = (name: string, hostPath = `/src/${name}`) => ({
   name,
@@ -42,6 +57,7 @@ export const profileSummary = (name: string, errors = 0) => ({
 export const profileConfig = (over: Partial<ProfileConfig> = {}): ProfileConfig => ({
   displayName: "Team Lead",
   description: "Leads the team",
+  harness: "claude",
   runtime: "local",
   permissionMode: "auto",
   skills: [],
@@ -98,6 +114,7 @@ export function mockWorld(w: World = {}): MockApi {
   const routes: Record<string, Handler> = {
     "GET /api/agents?ended=exclude": () => json({ agents, running: { count: 0 } }),
     "GET /api/agents?ended=only": () => json({ agents: w.archived ?? [], running: { count: 0 } }),
+    "GET /api/harnesses": () => json(harnessesBody),
     "GET /api/credentials": () => json({ credentials: w.credentials ?? [credential()] }),
     "GET /api/profiles": () =>
       json({ dir: "/h/of/profiles", profiles: w.profiles ?? [profileSummary("lead")] }),

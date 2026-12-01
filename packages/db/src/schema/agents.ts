@@ -28,7 +28,7 @@ export type RuntimeJournal = {
    * runtime only drives the next start). Absent: unknown, so a cleanup tries both the reap and the container.
    */
   runtime?: "docker" | "local";
-  claude?: { pid: number; start: string };
+  proc?: { pid: number; start: string };
   descendants?: { pid: number; start: string }[];
   tasks: { taskId: string; description: string }[];
   crons: { cronId: string; humanSchedule: string }[];
@@ -123,7 +123,7 @@ export const agentCommands = pgTable("agent_commands", {
     .primaryKey()
     .references(() => agents.id, { onDelete: "cascade" }),
   commands: jsonb("commands").$type<Command[]>().notNull(),
-  claudeCodeVersion: text("claude_code_version"),
+  harnessVersion: text("harness_version"),
   at: timestamp("at", { withTimezone: true }).notNull(),
 });
 

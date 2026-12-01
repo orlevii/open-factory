@@ -1,0 +1,150 @@
+[
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:01.000Z",
+    "event": {
+      "claudeCodeVersion": "2.1.327",
+      "cwd": "/spike/work/a",
+      "mcpServers": [],
+      "model": "claude-haiku-5-5",
+      "sessionId": "c93e0a71-cf67-4472-9193-c927b3fb617a",
+      "type": "session_started"
+    },
+    "seq": 1,
+    "turnId": null
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:02.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 2,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:03.000Z",
+    "event": {
+      "blockIndex": 0,
+      "input": {
+        "command": "ping -c 25 127.0.0.1 | tail -1",
+        "description": "Ping localhost 25 times and show last line"
+      },
+      "messageId": "msg_011ChAmcC3Dp66WhHRaMzLZn",
+      "name": "Bash",
+      "toolUseId": "toolu_0147iLydg54Euqq3YYxwXZgh",
+      "type": "tool_call"
+    },
+    "seq": 3,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:04.000Z",
+    "event": {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1795027800,
+      "status": "allowed",
+      "type": "rate_limit_status",
+      "utilization": 0.12
+    },
+    "seq": 4,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:05.000Z",
+    "event": {
+      "content": "round-trip min/avg/max/stddev = 0.047/0.076/0.108/0.020 ms",
+      "isError": false,
+      "meta": {
+        "interrupted": false,
+        "tool": "Bash"
+      },
+      "toolUseId": "toolu_0147iLydg54Euqq3YYxwXZgh",
+      "type": "tool_result"
+    },
+    "seq": 5,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:06.000Z",
+    "event": {
+      "cacheReadTokens": 22670,
+      "cacheWriteTokens": 0,
+      "costUsd": 0.0002769,
+      "durationMs": 26404,
+      "inputTokens": 2,
+      "model": "claude-haiku-5-5",
+      "numTurns": 2,
+      "outputTokens": 100,
+      "type": "usage"
+    },
+    "seq": 6,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:07.000Z",
+    "event": {
+      "isError": false,
+      "numTurns": 2,
+      "terminalReason": "aborted_tools",
+      "type": "turn_end"
+    },
+    "seq": 7,
+    "turnId": "t1"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:08.000Z",
+    "event": {
+      "type": "turn_started"
+    },
+    "seq": 8,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:09.000Z",
+    "event": {
+      "blockIndex": 1,
+      "messageId": "msg_011ChAme8buZkdTrJ8ftxMU3",
+      "text": "URGENTSEEN",
+      "type": "assistant_text"
+    },
+    "seq": 9,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:10.000Z",
+    "event": {
+      "cacheReadTokens": 22670,
+      "cacheWriteTokens": 7892,
+      "costUsd": 0.0018882999999999999,
+      "durationMs": 1294,
+      "inputTokens": 2,
+      "model": "claude-haiku-5-5",
+      "numTurns": 1,
+      "outputTokens": 166,
+      "type": "usage"
+    },
+    "seq": 10,
+    "turnId": "t2"
+  },
+  {
+    "agentRef": "dev-ref",
+    "at": "2026-11-18T10:00:11.000Z",
+    "event": {
+      "isError": false,
+      "numTurns": 1,
+      "terminalReason": "completed",
+      "type": "turn_end"
+    },
+    "seq": 11,
+    "turnId": "t2"
+  }
+]

@@ -99,7 +99,7 @@ export class ClaudeProcess implements HarnessProcess {
   /** Our control requests awaiting their `control_response`, by request id. */
   private readonly pending = new Map<string, (response: Json | undefined) => void>();
   private commandList: Promise<Command[] | undefined>;
-  claudeCodeVersion: string | undefined;
+  harnessVersion: string | undefined;
 
   constructor(
     spec: AgentRuntimeSpec,
@@ -179,7 +179,7 @@ export class ClaudeProcess implements HarnessProcess {
     });
     // Sent first, as the Agent SDK does (spike §2). Re-sending it later in a process is unverified.
     this.commandList = this.request({ subtype: "initialize" }, COMMANDS_TIMEOUT_MS).then((r) => {
-      this.claudeCodeVersion = boundVersion(r?.claude_code_version);
+      this.harnessVersion = boundVersion(r?.claude_code_version);
       return commandsOf(r, this.log);
     });
   }

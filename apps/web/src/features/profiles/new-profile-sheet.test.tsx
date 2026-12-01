@@ -4,9 +4,14 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { notify } from "@/components/ui/toaster";
 import { clearDraft, hasDraft, resetDrafts } from "@/features/sheets/drafts";
 import { closeSheet, openSheet } from "@/features/sheets/sheet-store";
+import { harnessesBody } from "@/test/agent-screens-fixtures";
 import { fakeMatchMedia } from "@/test/fake-match-media";
-import { json, mockApi } from "@/test/mock-api";
+import { json, mockApi as mockRoutes } from "@/test/mock-api";
 import { alice, renderApp } from "@/test/render-app";
+
+/** Claude Code is installed on every server these forms run against: a blank profile names it. */
+const mockApi: typeof mockRoutes = (routes, ...rest) =>
+  mockRoutes({ "GET /api/harnesses": () => json(harnessesBody), ...routes }, ...rest);
 
 vi.mock("@/lib/auth-client", () => ({ authClient: { getSession: vi.fn() } }));
 vi.mock("@/lib/ws", () => ({

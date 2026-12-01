@@ -195,7 +195,7 @@ The layers, in order, are `kits/default`, then each kit in the agent's `kits:` l
 `settings.json` (Claude Code's `permissions`, `autoMode`, hooks, …) and `permission_mode` live only on the profile and agent (ADR 0039). They're never in a kit and never in a chain.
 
 - `settings.json` may not set `env`. Env has one home, `env:`/`secrets:` in the yaml. It may not set `permissions.defaultMode` either (as today).
-- For a spawned agent, deny rules are unioned with the spawner's at each start, and the permission mode is the stricter of the two (§9).
+- A spawned agent's permissions are exactly its profile's: no deny union and no stricter mode (T-8 §9.3).
 - Deny and ask rules, `soft_deny` and `hard_deny` entries can be removed only by a human (ADR 0025). That's enforced at the shared validator by diffing old against new (§10.2), so a raw `settings.json` write can't bypass it.
 
 ### 7.4 Env names
@@ -209,7 +209,7 @@ One module owns the env-name rules, with two tiers:
 
 ### 7.5 What a start does
 
-`ConfigResolver.effective(agent)` reads `config/`, the kits and the factory defaults, and returns the run settings, the capabilities with their sources, the settings document and the persona. Any error (an invalid file, a missing kit, secret or Library skill) fails the start with a message naming where to fix it ("Kit github has errors. Fix it in Kits.", "The configuration of @dev is invalid. Fix it in Configure."). `Workspace.prepare` then writes, under `workspace/.claude-config/`, the generated `settings.json` (the agent's `settings.json`, the factory's deny rules and the spawner's deny rules), the generated context (`CLAUDE.md`, with the persona rendered from `config/AGENTS.md`), `.mcp.json` from the effective MCP servers, and the `.claude/skills/` links. Secrets and env go to the process env only. Everything generated is rewritten at every start, as today.
+`ConfigResolver.effective(agent)` reads `config/`, the kits and the factory defaults, and returns the run settings, the capabilities with their sources, the settings document and the persona. Any error (an invalid file, a missing kit, secret or Library skill) fails the start with a message naming where to fix it ("Kit github has errors. Fix it in Kits.", "The configuration of @dev is invalid. Fix it in Configure."). `Workspace.prepare` then writes, under `workspace/.claude-config/`, the generated `settings.json` (the agent's `settings.json`, exactly), the generated context (`CLAUDE.md`, with the persona rendered from `config/AGENTS.md`), `.mcp.json` from the effective MCP servers, and the `.claude/skills/` links. Secrets and env go to the process env only. Everything generated is rewritten at every start, as today.
 
 ## 8. Agent config lifecycle
 
@@ -262,11 +262,11 @@ Unchanged in behaviour. `config/` and `workspace/` stay with an archived agent, 
 | projects | **exactly the spawner's effective projects**. The profile's kit projects are not applied, and the spawn result notes them ("Not passed on: projects acme-web."). Only secrets cross the spawn boundary |
 | credential | the spawner's effective credential |
 | runtime | the profile's (default: the factory default). Refusals as today: a local profile from a Docker spawner, local when the factory doesn't allow it |
-| permission mode | the stricter of the profile's and the spawner's. Bypass from an auto spawner is refused, as today |
-| deny rules | the profile's ∪ the spawner's current ones, recomputed at each start |
+| permission mode | the profile's, exactly (T-8 §9.3) |
+| deny rules | the profile's, exactly (T-8 §9.3) |
 
 - The spawned agent's projects and credential follow its spawner live at each start (today's behaviour), so `agent.yaml` for a spawned agent holds no `projects` or `credential`. The resolver reads them from the spawner.
-- `inheritFrom` loses its secret intersection and its `dropped.secrets`. It keeps the runtime and mode refusals, deny union and project note.
+- `inheritFrom` loses its secret intersection and its `dropped.secrets`. It keeps the runtime and mode refusals and the project note (no deny union, T-8 §9.3).
 
 ## 10. Who can edit what: security boundaries
 
@@ -573,7 +573,7 @@ The "Edit profile" sheet in the sidebar user menu is renamed **"Your account"** 
 
 ## 15. Testing
 
-- **Unit**: `resolveCapabilities` (last wins per key, in-layer duplicates, cross-source overrides, source and collision lists, `default` first), the run-settings chain (live defaults, runtime fixed), `validateConfigWrite` (each refusal, deny-diff for agent actors, frozen fields, env tiers), a secret key, kit name or profile name being refused as an edit, `inheritFrom` (profile secrets granted, projects from spawner, stricter mode, deny union), `spawnProfilesBlock` (sorted, one line, skills incl. bundled, kits, no default kit).
+- **Unit**: `resolveCapabilities` (last wins per key, in-layer duplicates, cross-source overrides, source and collision lists, `default` first), the run-settings chain (live defaults, runtime fixed), `validateConfigWrite` (each refusal, deny-diff for agent actors, frozen fields, env tiers), a secret key, kit name or profile name being refused as an edit, `inheritFrom` (profile secrets granted, projects from spawner, runtime and mode refusals), `spawnProfilesBlock` (sorted, one line, skills incl. bundled, kits, no default kit).
 - **DB tests**: secret delete/rotate restart sets, display-name edits restarting nobody, the default credential in use, kit and profile delete refusals, the org tool shapes, no tool result containing a secret or credential value (I7's scan, kept).
 - **Assembled system** (V4): one test per done-when in §17, through REST/MCP and a real start: two GitHub tokens as two env vars; a kit secret added → carrier restarts and has it; the CTO-without-`FIGMA_TOKEN` spawns a designer that has it; a new agent has no `spawn_agent`; editing a profile leaves agents unchanged; fast create → start → answer; save as profile → recreate.
 - **Docker** (`start.docker.test.ts`): from inside a real container, `ls agents/<ref>/config` fails and the persona file isn't readable. The test doesn't just assert on the mount list.

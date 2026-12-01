@@ -1,0 +1,5 @@
+Ran 1 command, 2 other calls · 10s [Row actions]
+Dev agent @ … @… 10:00 Both are running: the background sleep-and-marker job (task b6vuddyn7) and the 20-second tick monitor (task bova3oq0l, which expires in 5 minutes). Opens in a new tab [Row actions]
+Worked 5s · 3 tool calls [Row actions]
+Dev agent @ … @… 10:00 The heartbeat monitor (bova3oq0l) is still ticking, and the background sleep job (b6vuddyn7) is still running. Nothing needs action yet. Opens in a new tab [Row actions]
+Woke for a background task · 1s [Row actions]

@@ -1,5 +1,5 @@
 import { ChevronRight, TriangleAlert } from "lucide-react";
-import { UntrustedCode, UntrustedProse, visibleControls } from "@/components/untrusted-text";
+import { UntrustedCode, UntrustedProse } from "@/components/untrusted-text";
 import { runInstant } from "@/lib/run-instant";
 import { formatDuration, formatLastAt } from "./format";
 import { QuietLine } from "./quiet-line";
@@ -33,7 +33,7 @@ export function RetryingRowView({
   rowProps?: Record<string, unknown>;
 }) {
   return (
-    <QuietLine rowProps={rowProps} detail={row.message ? visibleControls(row.message) : undefined}>
+    <QuietLine rowProps={rowProps} detail={row.message || undefined} plain>
       {retryingText(row)}
     </QuietLine>
   );

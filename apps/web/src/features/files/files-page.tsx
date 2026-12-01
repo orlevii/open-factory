@@ -18,6 +18,7 @@ import { FileTree } from "@/features/files/file-tree";
 import { FolderListing } from "@/features/files/folder-listing";
 import { OpenFile } from "@/features/files/open-file";
 import {
+  CredentialProtected,
   NothingHere,
   OpenError,
   PaneSkeleton,
@@ -178,6 +179,8 @@ function QueryPane({
           <WorkspaceDeleted agentRef={agentRef} name={name} />
         ) : errorCode(file.error) === "path_not_found" ? (
           <Missing agentRef={agentRef} path={path} />
+        ) : errorCode(file.error) === "credential_protected" ? (
+          <CredentialProtected name={nameOf(path)} message={file.error.message} />
         ) : (
           <OpenError
             name={nameOf(path)}

@@ -412,6 +412,28 @@ test("a refused open names the file that failed", async () => {
   expect(line.parentElement?.parentElement).toHaveTextContent("secret.txt");
 });
 
+test("a credential-protected file says so, plainly, with no retry", async () => {
+  mockApi({
+    ...agentRoutes(),
+    ...filesApi({ "": listing("", []) }, {}),
+    [`GET /api/agents/${ref}/files/file?`]: () =>
+      json(
+        {
+          error: {
+            code: "credential_protected",
+            message: "This file holds a credential and is never shown.",
+          },
+        },
+        403,
+      ),
+  });
+  renderApp(`/agents/${ref}/files/key.json`, alice);
+  const line = await screen.findByText("This file holds a credential and is never shown.");
+  expect(line.parentElement).toHaveTextContent("key.json");
+  expect(screen.queryByText(/Couldn't open it/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+});
+
 test("a refused read shows the reason and Retry refetches", async () => {
   let calls = 0;
   let refused = true;

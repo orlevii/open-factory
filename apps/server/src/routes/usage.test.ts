@@ -62,7 +62,7 @@ const totals = (costUsd: number, turns: number, i: number, o: number, w: number,
   inputTokens: i,
   outputTokens: o,
   cacheWriteTokens: w,
-  cacheReadTokens: r,
+  cachedInputTokens: r,
 });
 
 test("GET /api/usage/daily returns the zero-filled calendar days", async () => {

@@ -56,7 +56,7 @@ function world(extra: Record<string, Handler> = {}, initial = settings()) {
           inputTokens: 0,
           outputTokens: 0,
           cacheWriteTokens: 0,
-          cacheReadTokens: 0,
+          cachedInputTokens: 0,
           turns: 0,
         },
       }),

@@ -12,7 +12,7 @@ export function tokensLine(t: Totals): string {
     `${tokens(t.inputTokens)} in`,
     `${tokens(t.outputTokens)} out`,
     `${tokens(t.cacheWriteTokens)} cache write`,
-    `${tokens(t.cacheReadTokens)} cache read`,
+    `${tokens(t.cachedInputTokens)} cache read`,
   ].join(" · ");
 }
 
@@ -32,10 +32,13 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 export function UsageTotals({
   total,
   own,
+  spawned,
   persistent,
 }: {
   total: Totals;
   own: Totals;
+  /** The per-child totals; the spawned part is complete only when every child is. */
+  spawned: Totals[];
   persistent: boolean;
 }) {
   const spawnedTurns = total.turns - own.turns;
@@ -48,12 +51,12 @@ export function UsageTotals({
         <dd className="text-base leading-5 font-semibold tabular-nums">{formatCostTotal(total)}</dd>
         {persistent && spawnedTurns > 0 && (
           <dd className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground tabular-nums">
-            {`Own ${formatCostTotal(own)} · spawned ${formatCostTotal({
+            {`Own ${formatCostTotal({ ...own, turns: Math.max(own.turns, 1) })} · spawned ${formatCostTotal({
               costUsd:
                 total.costUsd === null && own.costUsd === null
                   ? null
                   : (total.costUsd ?? 0) - (own.costUsd ?? 0),
-              costComplete: total.costComplete,
+              costComplete: spawned.every((s) => s.costComplete),
               turns: spawnedTurns,
             })}`}
           </dd>

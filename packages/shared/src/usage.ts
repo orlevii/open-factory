@@ -14,7 +14,7 @@ export const totalsSchema = z.object({
   inputTokens: z.number().int(),
   outputTokens: z.number().int(),
   cacheWriteTokens: z.number().int(),
-  cacheReadTokens: z.number().int(),
+  cachedInputTokens: z.number().int(),
   turns: z.number().int(),
 });
 export type Totals = z.infer<typeof totalsSchema>;

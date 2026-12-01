@@ -37,7 +37,7 @@ const SUMS = sql`case when count(*) = 0 then 0 else sum(cost_usd) end as "costUs
   coalesce(sum(coalesce(input_tokens, 0)), 0) as "inputTokens",
   coalesce(sum(coalesce(output_tokens, 0)), 0) as "outputTokens",
   coalesce(sum(coalesce(cache_write_tokens, 0)), 0) as "cacheWriteTokens",
-  coalesce(sum(coalesce(cached_input_tokens, 0)), 0) as "cacheReadTokens",
+  coalesce(sum(coalesce(cached_input_tokens, 0)), 0) as "cachedInputTokens",
   count(*) as "turns"`;
 
 /** Re-sums rows that already carry the `SUMS` columns. */
@@ -46,7 +46,7 @@ const RESUM = sql`case when coalesce(sum("turns"), 0) = 0 then 0 else sum("costU
   coalesce(sum("inputTokens"), 0) as "inputTokens",
   coalesce(sum("outputTokens"), 0) as "outputTokens",
   coalesce(sum("cacheWriteTokens"), 0) as "cacheWriteTokens",
-  coalesce(sum("cacheReadTokens"), 0) as "cacheReadTokens",
+  coalesce(sum("cachedInputTokens"), 0) as "cachedInputTokens",
   coalesce(sum("turns"), 0) as "turns"`;
 
 const FIELDS = [
@@ -55,7 +55,7 @@ const FIELDS = [
   "inputTokens",
   "outputTokens",
   "cacheWriteTokens",
-  "cacheReadTokens",
+  "cachedInputTokens",
   "turns",
 ] as const;
 
@@ -88,7 +88,7 @@ function totals(r: Raw | null | undefined, prefix = ""): Totals {
     inputTokens: f("inputTokens"),
     outputTokens: f("outputTokens"),
     cacheWriteTokens: f("cacheWriteTokens"),
-    cacheReadTokens: f("cacheReadTokens"),
+    cachedInputTokens: f("cachedInputTokens"),
     turns,
   };
 }
@@ -108,7 +108,7 @@ function add(a: Totals, b: Totals): Totals {
     inputTokens: a.inputTokens + b.inputTokens,
     outputTokens: a.outputTokens + b.outputTokens,
     cacheWriteTokens: a.cacheWriteTokens + b.cacheWriteTokens,
-    cacheReadTokens: a.cacheReadTokens + b.cacheReadTokens,
+    cachedInputTokens: a.cachedInputTokens + b.cachedInputTokens,
     turns: a.turns + b.turns,
   };
 }
@@ -157,7 +157,7 @@ export class UsageService {
         case when b.d is null then 0 else b."costUsd" end as "costUsd", coalesce(b."costComplete", true) as "costComplete",
         coalesce(b."inputTokens", 0) as "inputTokens",
         coalesce(b."outputTokens", 0) as "outputTokens", coalesce(b."cacheWriteTokens", 0) as "cacheWriteTokens",
-        coalesce(b."cacheReadTokens", 0) as "cacheReadTokens", coalesce(b."turns", 0) as "turns"
+        coalesce(b."cachedInputTokens", 0) as "cachedInputTokens", coalesce(b."turns", 0) as "turns"
       from (select generate_series((${this.today(p)} - ${days - 1}::int)::timestamp, ${this.today(p)}::timestamp,
                                    interval '1 day')::date as d) s
       left join (select (started_at at time zone ${p.tz}::text)::date as d, ${SUMS} from t group by 1) b

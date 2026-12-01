@@ -117,7 +117,7 @@ export function conversation(): EventsPage {
         model: "m",
         inputTokens: 1,
         outputTokens: 1,
-        cacheReadTokens: 0,
+        cachedInputTokens: 0,
         cacheWriteTokens: 0,
         costUsd: 0,
         durationMs: 1,

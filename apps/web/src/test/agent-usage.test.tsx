@@ -19,7 +19,7 @@ const totals = (o: Partial<Totals> = {}): Totals => ({
   inputTokens: 0,
   outputTokens: 0,
   cacheWriteTokens: 0,
-  cacheReadTokens: 0,
+  cachedInputTokens: 0,
   turns: 0,
   ...o,
 });
@@ -40,7 +40,7 @@ const usage = (o: Partial<AgentUsage> = {}): AgentUsage => ({
     inputTokens: 1_200_000,
     outputTokens: 340_000,
     cacheWriteTokens: 2_100_000,
-    cacheReadTokens: 18_000_000,
+    cachedInputTokens: 18_000_000,
   }),
   own: totals({ costUsd: 1.2, turns: 12 }),
   daily: daily(30),

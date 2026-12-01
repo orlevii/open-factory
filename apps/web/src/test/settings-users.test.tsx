@@ -64,7 +64,7 @@ function world(w: World = {}) {
           inputTokens: 0,
           outputTokens: 0,
           cacheWriteTokens: 0,
-          cacheReadTokens: 0,
+          cachedInputTokens: 0,
           turns: 0,
         },
       }),

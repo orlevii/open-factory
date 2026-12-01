@@ -2,6 +2,7 @@ import {
   ApiError,
   type CreateAgentBody,
   createAgentBodySchema,
+  type HarnessId,
   handleSchema,
   MSG,
   type ProfileConfig,
@@ -16,21 +17,25 @@ import {
   type PickableProfile,
   pickProfile,
   setDescription,
+  setHarness,
   setKits,
   setRuntime,
   submitLabel,
   toCreateBody,
 } from "@/features/agents/agent-form-state";
 import { agentsListQueryOptions } from "@/features/agents/api";
+import { localRiskCopy } from "@/features/agents/local-risk";
 import type { MissingSecret } from "@/features/agents/profile-field";
 import { useSoleHarness } from "@/features/agents/sole-harness-line";
 import { fieldForPath } from "@/features/config/fields";
+import { useModelRows } from "@/features/config/run-settings-section";
 import { kitsQueryOptions } from "@/features/kits/api";
 import { useHandleTaken } from "@/features/principals/use-handle-taken";
-import { profileQueryOptions } from "@/features/profiles/api";
+import { profileQueryOptions, profilesQueryOptions } from "@/features/profiles/api";
 import {
   credentialsQueryOptions,
   factorySettingsQueryOptions,
+  harnessesQueryOptions,
   projectsQueryOptions,
   secretsQueryOptions,
   usersQueryOptions,
@@ -43,8 +48,9 @@ import { sessionQueryOptions } from "@/lib/session";
 /** The New agent copy that is this form's own. */
 export const CREATE_MSG = {
   addHandle: "Add a handle.",
-  addCredential: "Add a credential to continue.",
 } as const;
+
+export const HARNESS_RESET = "Credential, model and effort were reset.";
 
 export const FIELDS = [
   "handle",
@@ -137,8 +143,6 @@ export function useCreateAgentState({
   };
 
   const [restored, setRestored] = useState(draft.restored);
-  /** Create found no credential at all: the reason shows above the New credential expansion until one exists. */
-  const [credentialMissing, setCredentialMissing] = useState(false);
   const o = useOutcome();
   const [pending, setPending] = useState(false);
   const inFlight = useRef(false);
@@ -159,6 +163,8 @@ export function useCreateAgentState({
   const secrets = useQuery(secretsQueryOptions);
   const kits = useQuery(kitsQueryOptions);
   const harness = useSoleHarness();
+  const harnessList = useQuery(harnessesQueryOptions).data;
+  const profileList = useQuery(profilesQueryOptions).data?.profiles;
   const [harnessAttempted, setHarnessAttempted] = useState(false);
   const handleTaken = useHandleTaken(undefined);
   const allowLocal = factory?.allowLocalRuntime === true;
@@ -170,6 +176,18 @@ export function useCreateAgentState({
     retry: false,
   });
   const config: ProfileConfig | undefined = d.profile ? detail.data?.config : undefined;
+  // The harness scopes every field below it: a picked profile's own, else the user's pick, else the first installed.
+  const installed = (harnessList ?? []).filter((h) => h.installed);
+  const profileHarness = profileList?.find((p) => p.name === d.profile)?.harness ?? config?.harness;
+  const pickedId = [profileHarness, d.harness, harness.id].find((id) =>
+    installed.some((h) => h.id === id),
+  );
+  const harnessId: HarnessId | undefined = pickedId ?? installed[0]?.id;
+  const current = harnessList?.find((h) => h.id === harnessId);
+  const localRisk = current?.localRisk;
+  const [announced, setAnnounced] = useState({ reset: "", runtime: "" });
+  /** How many times the reset was said: the same words are announced again only when the text differs. */
+  const resets = useRef(0);
   const applied = useRef(draft.start.profile);
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the named profile or its detail changes
   useEffect(() => {
@@ -197,6 +215,9 @@ export function useCreateAgentState({
     o.clear();
   };
 
+  // The credentials this harness can use: another harness's are never offered.
+  const harnessCredentials = credentials?.filter((c) => !harnessId || c.harness === harnessId);
+
   // References a restored draft holds that no longer point at anything read as empty, with the reason under the field.
   const notes: Partial<Record<"reportsTo" | "credential" | "projects", string>> = {};
   if (
@@ -210,7 +231,11 @@ export function useCreateAgentState({
     !users.data.some((u) => u.ref === d.managerRef && !u.disabledAt)
   )
     notes.reportsTo = FORM_MSG.agentEnded;
-  if (d.credential && credentials && !credentials.some((c) => c.name === d.credential))
+  if (
+    d.credential &&
+    harnessCredentials &&
+    !harnessCredentials.some((c) => c.name === d.credential)
+  )
     notes.credential = MSG.credentialDeleted;
   const goneProjects = projects.data
     ? d.projects.filter((p) => !projects.data?.some((x) => x.name === p))
@@ -224,13 +249,15 @@ export function useCreateAgentState({
     ...(notes.credential ? { credential: undefined } : {}),
     projects: d.projects.filter((p) => !goneProjects.includes(p)),
   };
-  const credentialNames = (credentials ?? []).map((c) => c.name);
+  const credentialNames = (harnessCredentials ?? []).map((c) => c.name);
   // The only credential is preselected: shown and sent without being stored in the draft (it is not an edit).
   if (!eff.credential && credentialNames.length === 1) eff.credential = credentialNames[0];
-  const noCredentials = credentials !== undefined && credentials.length === 0;
+  const noCredentials = harnessCredentials !== undefined && harnessCredentials.length === 0;
   // Unpicked, the only credential stands in; none or several need a pick.
   const credentialUsable = Boolean(eff.credential) || credentialNames.length === 1;
-  const summary = moreSummary(eff, { credentials: credentialNames });
+  const riskOpen = Boolean(localRisk) && eff.runtime === "local";
+  const summary = moreSummary(eff, { localRisk: Boolean(localRisk) });
+  const modelRows = useModelRows(harnessId ?? null, eff.model);
 
   function check(f: Field, v: CreateDraft): string | undefined {
     switch (f) {
@@ -255,6 +282,10 @@ export function useCreateAgentState({
         return credentialUsable || noCredentials
           ? undefined
           : `Pick a credential: there are ${credentialNames.length} (${[...credentialNames].sort().join(", ")}).`;
+      case "runtime":
+        return localRisk && v.runtime === "local" && !v.acknowledged
+          ? localRiskCopy(current?.label ?? "").createError
+          : undefined;
       default:
         return undefined;
     }
@@ -271,13 +302,63 @@ export function useCreateAgentState({
     // The line describes the last submit; an edit makes it stale.
     o.clear();
   };
+  /**
+   * Picking another harness: what it scopes clears here, in the handler, and is announced every time. A harness with no
+   * credential opens Add credential (nothing takes focus); one that has some closes a form opened for the other.
+   */
+  const pickHarness = (id: HarnessId) => {
+    if (id === harnessId) return;
+    applied.current = undefined;
+    const next = setHarness(latest.current, id, { allowLocal });
+    update(next);
+    f.change("runtime");
+    o.clear();
+    resets.current += 1;
+    // An alternating no-break space: the same words read as a new announcement.
+    setAnnounced({
+      reset: HARNESS_RESET + (resets.current % 2 === 0 ? "\u00a0" : ""),
+      runtime:
+        harnessList?.find((h) => h.id === id)?.localRisk && next.runtime === "local"
+          ? localRiskCopy(harnessList.find((h) => h.id === id)?.label ?? "").announce
+          : "",
+    });
+    autoOpened.current = id;
+    if (!credentials) return;
+    if (credentials.some((c) => c.harness === id)) credentialAdd.close();
+    else credentialAdd.show();
+  };
+  const pickRuntime = (v: CreateDraft["runtime"]) => {
+    patch("runtime", setRuntime(latest.current, v));
+    const opens = v === "local" && Boolean(localRisk);
+    setAnnounced((a) => ({
+      ...a,
+      runtime: opens ? localRiskCopy(current?.label ?? "").announce : "",
+    }));
+  };
   const set = {
     handle: (v: string) => patch("handle", { ...latest.current, handle: v }),
     manager: (v: string | null) => patch("reportsTo", { ...latest.current, managerRef: v ?? "" }),
     displayName: (v: string) =>
       patch("displayName", { ...latest.current, displayName: v === "" ? undefined : v }),
     description: (v: string) => patch("description", setDescription(latest.current, v)),
-    runtime: (v: CreateDraft["runtime"]) => patch("runtime", setRuntime(latest.current, v)),
+    runtime: pickRuntime,
+    acknowledged: (v: boolean) => patch("runtime", { ...latest.current, acknowledged: v }),
+    model: (v: string | undefined) => {
+      const efforts =
+        v === undefined ? undefined : modelRows.models?.find((m) => m.id === v)?.efforts;
+      // An effort the new model doesn't have goes with the old model.
+      const effort = latest.current.effort;
+      update({
+        ...latest.current,
+        model: v,
+        ...(effort && efforts && !efforts.includes(effort) ? { effort: undefined } : {}),
+      });
+      o.clear();
+    },
+    effort: (v: string | undefined) => {
+      update({ ...latest.current, effort: v });
+      o.clear();
+    },
     credential: (v: string) => {
       patch("credential", { ...latest.current, credential: v === "" ? undefined : v });
     },
@@ -294,6 +375,13 @@ export function useCreateAgentState({
     guards,
     noun: "credential",
   });
+  // The harness first resolved to has no credential: Add credential opens (a switch does it in `pickHarness`).
+  const autoOpened = useRef<HarnessId>(undefined);
+  useEffect(() => {
+    if (!noCredentials || !harnessId || autoOpened.current === harnessId) return;
+    autoOpened.current = harnessId;
+    credentialAdd.show();
+  });
   const projectAdd = useInlineAdd({
     draftKey: inlineKey("new-agent", "project"),
     guards,
@@ -308,12 +396,13 @@ export function useCreateAgentState({
   // More options opens itself when a field inside needs the user, and the user can fold it again (§6.5). A new reason
   // opens it once; an error inside reopens it on every failing submit.
   const inner = (
-    ["description", "displayName", "runtime", "credential", "kits", "maySpawn", "projects"] as const
+    ["description", "displayName", "runtime", "kits", "maySpawn", "projects"] as const
   ).filter((x) => f.errors[x]);
-  const inlineOpen = credentialAdd.open || projectAdd.open;
   const autoKey = [
-    inlineOpen ? "inline" : "",
-    notes.credential || notes.projects ? "stale" : "",
+    projectAdd.open ? "inline" : "",
+    // The risk block sits under Runtime: it opens More options with it (§17.1a).
+    riskOpen ? "risk" : "",
+    notes.projects ? "stale" : "",
     inner.length > 0 ? `errors:${inner.join(",")}` : "",
     inner.length > 0 ? `attempt:${f.attempt}` : "",
   ]
@@ -342,13 +431,12 @@ export function useCreateAgentState({
     if (guards.block()) return "nothing";
     if (!f.submit()) return "invalid";
     if (noCredentials) {
-      // Nothing to create with: the credential expansion opens itself, the reason above it (`credentialError`).
-      setCredentialMissing(true);
-      credentialAdd.prompt();
+      // Nothing to create with (Create is disabled, so only a stray submit gets here): Add credential is the way on.
+      credentialAdd.show();
       return "nothing";
     }
     // A blank agent names the displayed harness: with none to name there is nothing to send (never a guessed one).
-    if (!eff.profile && !harness.id) {
+    if (!eff.profile && !harnessId) {
       // Still checking, or none installed: the Harness line carries the reason inline; the rest is the form's outcome.
       if (harness.loading || harness.none) setHarnessAttempted(true);
       else o.fail(harness.refusal);
@@ -357,7 +445,7 @@ export function useCreateAgentState({
     inFlight.current = true;
     setPending(true);
     try {
-      await send(toCreateBody(eff, harness.id));
+      await send(toCreateBody(eff, harnessId, localRisk));
     } catch (err) {
       inFlight.current = false;
       // Re-enabled in the commit that focuses the field.
@@ -386,11 +474,23 @@ export function useCreateAgentState({
     f.reset();
     o.clear();
     setRestored(false);
-    setCredentialMissing(false);
   }
 
   return {
     harnessAttempted,
+    /** The harness every field below is scoped to, and every installed one (the radiogroup's options). */
+    harnessId,
+    harnesses: installed,
+    /** The model and effort rows' options and unset labels for the harness (its own model list). */
+    modelRows,
+    harness: current,
+    harnessLabel: current?.label,
+    /** Whether the Local runtime of this harness needs the acknowledgement (the server's `localRisk`). */
+    localRisk,
+    riskOpen,
+    pickHarness,
+    announced,
+    credentials: harnessCredentials,
     d: eff,
     summary,
     label: submitLabel(eff),
@@ -402,12 +502,9 @@ export function useCreateAgentState({
     config,
     profileIssues: detail.data?.issues ?? [],
     missingSecrets,
-    credentials,
     credentialNames,
     credentialUsable,
     noCredentials,
-    /** Zero credentials and Create was pressed: the error under the Credential label row, above the expansion. */
-    credentialError: noCredentials && credentialMissing ? CREATE_MSG.addCredential : undefined,
     allowLocal,
     projects: projects.data,
     secrets: secrets.data,

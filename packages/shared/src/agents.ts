@@ -9,6 +9,7 @@ import { handleSchema } from "./handle.ts";
 import { harnessCapabilitiesSchema } from "./harnesses/api.ts";
 import { harnessIdSchema } from "./harnesses/index.ts";
 import { MSG } from "./messages.ts";
+import { modelSchema } from "./models.ts";
 import { nameSchema } from "./names.ts";
 import { acknowledgedRiskSchema, effortSchema, profileIssueSchema } from "./profiles.ts";
 import { normaliseRef } from "./ref.ts";
@@ -282,6 +283,9 @@ export const createAgentBodySchema = z.object({
   description: z.string().trim().max(500).optional(),
   reportsTo: managerRefSchema,
   credential: nameSchema.optional(),
+  /** Written to agent.yaml when given; unset is the harness's default (the profile's, with a profile). */
+  model: modelSchema.optional(),
+  effort: effortSchema.optional(),
   projects: z.array(nameSchema).optional(),
   kits: z.array(nameSchema).optional(),
   maySpawn: z.array(nameSchema).optional(),

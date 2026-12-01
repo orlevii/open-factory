@@ -18,7 +18,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { StaticValue } from "@/features/agents/identity";
-import { credentialsQueryOptions, factorySettingsQueryOptions } from "@/features/settings/api";
+import {
+  credentialsQueryOptions,
+  factorySettingsQueryOptions,
+  harnessModelsQueryOptions,
+} from "@/features/settings/api";
 import { EffortField } from "./effort-field";
 import { FIELD_PATHS } from "./fields";
 import { RUN_SETTINGS_COPY, RUNTIME_COPY } from "./messages";
@@ -34,6 +38,46 @@ type Row = "model" | "effort" | "credential" | "image" | "warmWindowMinutes";
 /** The rows in the spec's order (§13.3); Runtime follows them. */
 const ROWS: readonly Row[] = ["model", "effort", "credential", "image", "warmWindowMinutes"];
 const PROFILE_ROWS = ROWS.filter((k) => k !== "credential");
+
+/**
+ * How a harness words its unset model and where its model list comes from (spec §13.6, §17.1): Claude Code's is the
+ * static aliases; a harness that `listed`s its models offers its own list, its default's label in the unset item.
+ */
+const HARNESS_MODELS: Record<HarnessId, { unset: string; listed: boolean }> = {
+  claude: { unset: RUN_SETTINGS_COPY.claudeDefault, listed: false },
+  codex: { unset: RUN_SETTINGS_COPY.codexDefault, listed: true },
+};
+
+/**
+ * The model and effort rows' labels and options for a harness: `models` and `efforts` only for a harness with a list.
+ * A slow or failed list reads as no list: "Codex default", no spinner, nothing shifts when it lands.
+ */
+export function useModelRows(harness: HarnessId | null, model: string | undefined) {
+  const meta = harness ? HARNESS_MODELS[harness] : undefined;
+  const listed = Boolean(harness && meta?.listed);
+  const query = useQuery({
+    ...harnessModelsQueryOptions(harness ?? "claude"),
+    enabled: listed,
+  });
+  if (!meta)
+    return {
+      unsetModel: RUN_SETTINGS_COPY.claudeDefault,
+      unsetEffort: RUN_SETTINGS_COPY.claudeDefault,
+    };
+  if (!listed) return { unsetModel: meta.unset, unsetEffort: RUN_SETTINGS_COPY.claudeDefault };
+  const models = query.data ?? [];
+  // The list is on its way: a model that is set may well be in it, so nothing reads it as custom yet.
+  const pending = query.isPending;
+  const def = models.find((m) => m.default);
+  const chosen = model === undefined ? def : models.find((m) => m.id === model);
+  return {
+    models,
+    pending,
+    efforts: chosen?.efforts,
+    unsetModel: def ? `${meta.unset} (${def.id})` : meta.unset,
+    unsetEffort: RUN_SETTINGS_COPY.modelDefault,
+  };
+}
 
 const WARM_LABEL = "Warm window";
 const RUNTIME_LABEL: Record<string, string> = { docker: "Docker", local: "Local" };
@@ -100,6 +144,10 @@ function RunSettings({
   const { readOnly, fieldErrors } = s.meta;
   // agent.yaml that doesn't parse (a hand edit): nothing to write into, so the rows show what applies, no actions.
   const readable = isRec(yaml);
+  const modelRows = useModelRows(
+    harness,
+    readable && typeof yaml.model === "string" ? yaml.model : undefined,
+  );
 
   // The factory's warm window follows the draft; `effective` stands in while the settings haven't loaded.
   const inheritedWarm = factory
@@ -141,9 +189,20 @@ function RunSettings({
   function renderRow(k: Row) {
     switch (k) {
       case "model":
-        return <ModelField unsetLabel={RUN_SETTINGS_COPY.claudeDefault} />;
+        return (
+          <ModelField
+            unsetLabel={modelRows.unsetModel}
+            models={modelRows.models}
+            pending={modelRows.pending}
+          />
+        );
       case "effort":
-        return <EffortField unsetLabel={RUN_SETTINGS_COPY.claudeDefault} />;
+        return (
+          <EffortField
+            unsetLabel={modelRows.unsetEffort}
+            {...(modelRows.efforts?.length ? { efforts: modelRows.efforts } : {})}
+          />
+        );
       case "credential":
         return <CredentialField harness={harness} />;
       case "image":

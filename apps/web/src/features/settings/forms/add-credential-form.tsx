@@ -3,6 +3,7 @@ import {
   type AttemptView,
   type CredentialKind,
   type CredentialSummary,
+  type HarnessId,
   MSG,
   nameSchema,
 } from "@open-factory/shared";
@@ -44,6 +45,12 @@ const KIND_OF: Record<PasteMethod, CredentialKind> = {
   paste_token: "oauth_token",
   api_key: "api_key",
 };
+/** The kind each Method stores: a harness offers only the Methods of the kinds it has (Codex: API keys). */
+const KIND_OF_METHOD: Record<Method, CredentialKind> = { sign_in: "oauth_token", ...KIND_OF };
+const CLAUDE: { id: HarnessId; credentialKinds: readonly CredentialKind[] } = {
+  id: "claude",
+  credentialKinds: ["oauth_token", "api_key"],
+};
 /** Module-level, so the `select` is stable and its result structurally shared. */
 const formView = (d: { available: boolean; attempt: AttemptView | null }) => ({
   restoring: isLiveCreate(d),
@@ -54,6 +61,7 @@ export function AddCredentialForm({
   frame,
   existing,
   embed,
+  harness = CLAUDE,
   onDone,
   onCancel,
 }: {
@@ -61,6 +69,8 @@ export function AddCredentialForm({
   existing: string[];
   /** The frame `embedded` only: what its host gives an inline prerequisite. */
   embed?: EmbedProps;
+  /** The harness the credential is for (default Claude Code): its kinds decide the Methods offered. */
+  harness?: { id: HarnessId; credentialKinds: readonly CredentialKind[] };
   onDone(c: CredentialSummary): void;
   onCancel(): void;
 }) {
@@ -85,12 +95,13 @@ export function AddCredentialForm({
   const restoring = view?.restoring ?? false;
   const available = view?.available ?? true;
   // Derived in render: unavailable sign-in falls back to Paste a token, so no footer shows a dead primary (R1).
+  const methods = METHODS.filter((m) => harness.credentialKinds.includes(KIND_OF_METHOD[m.value]));
+  const usable = (m: Method) =>
+    methods.some((x) => x.value === m) && (m !== "sign_in" || available);
   const method: Method =
-    chosen === undefined || (chosen === "sign_in" && !available)
-      ? available
-        ? "sign_in"
-        : "paste_token"
-      : chosen;
+    chosen !== undefined && usable(chosen)
+      ? chosen
+      : (methods.find((m) => usable(m.value))?.value ?? methods[0]?.value ?? "api_key");
 
   const f = useFieldErrors<Field>({
     form: formRef,
@@ -126,7 +137,7 @@ export function AddCredentialForm({
     try {
       const c = await createCredential({
         name,
-        harness: "claude",
+        harness: harness.id,
         kind: KIND_OF[m],
         value: values[m],
       });
@@ -207,40 +218,43 @@ export function AddCredentialForm({
         spellCheck={false}
         className="font-mono"
       />
-      <FieldShell
-        name="credential-method"
-        label="Method"
-        legend
-        help={available ? undefined : MSG.signInUnavailable}
-      >
-        {() => (
-          <RadioGroup
-            name="credential-method"
-            value={method}
-            onValueChange={(v) => {
-              setChosen(v as Method);
-              setWarning(undefined);
-              f.change("value");
-            }}
-            className="gap-1.5"
-          >
-            {METHODS.map((m) => (
-              <label
-                key={m.value}
-                htmlFor={`credential-method-${m.value}`}
-                className="flex items-center gap-2 text-sm has-disabled:text-muted-foreground"
-              >
-                <RadioGroupItem
-                  id={`credential-method-${m.value}`}
-                  value={m.value}
-                  disabled={methodLocked || (m.value === "sign_in" && !available)}
-                />
-                {m.label}
-              </label>
-            ))}
-          </RadioGroup>
-        )}
-      </FieldShell>
+      {/* One Method is no choice (Codex has API keys only): no control. */}
+      {methods.length > 1 ? (
+        <FieldShell
+          name="credential-method"
+          label="Method"
+          legend
+          help={available ? undefined : MSG.signInUnavailable}
+        >
+          {() => (
+            <RadioGroup
+              name="credential-method"
+              value={method}
+              onValueChange={(v) => {
+                setChosen(v as Method);
+                setWarning(undefined);
+                f.change("value");
+              }}
+              className="gap-1.5"
+            >
+              {methods.map((m) => (
+                <label
+                  key={m.value}
+                  htmlFor={`credential-method-${m.value}`}
+                  className="flex items-center gap-2 text-sm has-disabled:text-muted-foreground"
+                >
+                  <RadioGroupItem
+                    id={`credential-method-${m.value}`}
+                    value={m.value}
+                    disabled={methodLocked || (m.value === "sign_in" && !available)}
+                  />
+                  {m.label}
+                </label>
+              ))}
+            </RadioGroup>
+          )}
+        </FieldShell>
+      ) : null}
       {method === "sign_in" ? (
         <SignInPanel s={s} frame={frame === "inline" ? "inline" : "sheet"} codeRef={codeRef} />
       ) : (

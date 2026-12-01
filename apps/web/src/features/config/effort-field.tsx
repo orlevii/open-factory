@@ -14,15 +14,20 @@ import { WrongType } from "./section";
 import { readString } from "./tolerant";
 import { INHERIT, useScalar } from "./use-scalar";
 
-const KNOWN: ReadonlySet<string> = new Set<string>(EFFORTS);
-
 /** Effort (spec §12.3): the unset item when there is one (a profile's "Claude Code default"), then today's efforts. */
-export function EffortField({ unsetLabel }: { unsetLabel?: string }) {
+export function EffortField({
+  unsetLabel,
+  efforts = EFFORTS,
+}: {
+  unsetLabel?: string;
+  /** What the harness's model accepts (its own model list, spec §13.6); today's efforts when it names none. */
+  efforts?: readonly string[];
+}) {
   const { scope, own, set } = useScalar("effort");
   const note = useFieldNote("effort");
   const r = readString(own);
   // An effort the picker can't show (a typo in Raw JSON) is edited there.
-  if (!r.ok || (r.value !== undefined && !KNOWN.has(r.value)))
+  if (!r.ok || (r.value !== undefined && !efforts.includes(r.value)))
     return <WrongType field="effort" label="Effort" />;
   const { readOnly, disabledReason: help } = scope.meta;
   if (scope.meta.asText)
@@ -51,7 +56,7 @@ export function EffortField({ unsetLabel }: { unsetLabel?: string }) {
           </SelectTrigger>
           <SelectContent>
             {unsetLabel ? <SelectItem value={INHERIT}>{unsetLabel}</SelectItem> : null}
-            {EFFORTS.map((e) => (
+            {efforts.map((e) => (
               <SelectItem key={e} value={e}>
                 {e}
               </SelectItem>

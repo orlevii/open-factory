@@ -16,6 +16,7 @@ export function SheetFormFooter({
   submitClassName,
   outcome,
   hideSubmit,
+  submitDisabled,
   restoredLabel = "Draft restored",
 }: {
   submitLabel: string;
@@ -30,6 +31,8 @@ export function SheetFormFooter({
   outcome: Outcome;
   /** No primary at all, for a step the user can't take (DESIGN.md: never a dead primary). */
   hideSubmit?: boolean;
+  /** The step can't be taken yet and the form says why (an inline prerequisite is open): a real `disabled`. */
+  submitDisabled?: boolean;
   /** What the quiet note says of a draft the sheet reopened with. */
   restoredLabel?: string;
 }) {
@@ -75,6 +78,7 @@ export function SheetFormFooter({
   const submit = hideSubmit ? null : (
     <Button
       type="submit"
+      disabled={submitDisabled}
       aria-disabled={pending || undefined}
       aria-describedby={showsNotice(outcome) ? noticeId : undefined}
       className={submitClassName}

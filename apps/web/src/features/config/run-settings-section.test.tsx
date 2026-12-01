@@ -1,5 +1,5 @@
 import type { AgentConfigResponse, HarnessId } from "@open-factory/shared";
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { installInputModality } from "@/lib/input-modality";
@@ -338,4 +338,69 @@ test("read-only page: set rows are text (credential, image, warm window), with n
   expect(screen.queryAllByRole("combobox")).toEqual([]);
   expect(screen.queryAllByRole("textbox")).toEqual([]);
   expect(screen.queryAllByRole("button")).toEqual([]);
+});
+
+const codexModels = {
+  models: [
+    {
+      id: "gpt-6.2-sol",
+      label: "GPT-6.2 Sol",
+      default: true,
+      efforts: ["low", "medium", "high"],
+      defaultEffort: "medium",
+    },
+    { id: "gpt-6-luna", label: "GPT-6 Luna", efforts: ["low", "ultra"] },
+  ],
+};
+const withCodexModels = (route: () => Response | Promise<Response>) =>
+  mockApi({
+    "GET /api/settings/factory": () => json(factory),
+    "GET /api/credentials": () => json({ credentials: [] }),
+    "GET /api/harnesses/codex/models": route,
+  });
+
+test("a Codex agent's Model reads the default model's name, and lists the harness's own models", async () => {
+  withCodexModels(() => json(codexModels));
+  show({ harness: "codex", yaml: { runtime: "docker" } });
+  const model = await screen.findByRole("combobox", { name: "Model" });
+  await waitFor(() => expect(model).toHaveTextContent("Codex default (gpt-6.2-sol)"));
+  await userEvent.click(model);
+  expect(await screen.findByRole("option", { name: "GPT-6 Luna" })).toBeInTheDocument();
+  expect(screen.queryByRole("option", { name: "opus" })).toBeNull();
+});
+
+test("a Codex agent's Effort lists the efforts of its model (the default model's when unset)", async () => {
+  withCodexModels(() => json(codexModels));
+  show({ harness: "codex", yaml: { runtime: "docker" } });
+  const effort = await screen.findByRole("combobox", { name: "Effort" });
+  await userEvent.click(effort);
+  const names = (await screen.findAllByRole("option")).map((o) => o.textContent);
+  expect(names).toEqual(["Model default", "low", "medium", "high"]);
+});
+
+test("when the model list fails the Codex model reads Codex default, with no spinner", async () => {
+  withCodexModels(() => json({ error: { code: "boom", message: "boom" } }, 500));
+  show({ harness: "codex", yaml: { runtime: "docker" } });
+  const model = await screen.findByRole("combobox", { name: "Model" });
+  expect(model).toHaveTextContent("Codex default");
+  expect(screen.queryByRole("progressbar")).toBeNull();
+  await waitFor(() => expect(model).toHaveTextContent(/^Codex default$/));
+});
+
+test("a set Codex model isn't Custom while the list loads, and isn't once it has", async () => {
+  let land: () => void = () => {};
+  const gate = new Promise<void>((r) => {
+    land = r;
+  });
+  withCodexModels(async () => {
+    await gate;
+    return json(codexModels);
+  });
+  show({ harness: "codex", yaml: { runtime: "docker", model: "gpt-6-luna" } });
+  const model = await screen.findByRole("combobox", { name: "Model" });
+  expect(model).not.toHaveTextContent("Custom");
+  expect(screen.queryByRole("textbox", { name: "Custom model" })).toBeNull();
+  land();
+  await waitFor(() => expect(model).toHaveTextContent("GPT-6 Luna"));
+  expect(screen.queryByRole("textbox", { name: "Custom model" })).toBeNull();
 });

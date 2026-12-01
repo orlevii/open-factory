@@ -1,4 +1,9 @@
-import { HARNESSES, harnessIdSchema, harnessListSchema } from "@open-factory/shared";
+import {
+  HARNESSES,
+  harnessIdSchema,
+  harnessListSchema,
+  harnessModelsSchema,
+} from "@open-factory/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { requireUser } from "../auth/require-user.ts";
@@ -29,17 +34,7 @@ export const harnessRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }
       schema: {
         params: z.object({ id: z.string() }),
         response: {
-          200: z.object({
-            models: z.array(
-              z.object({
-                id: z.string(),
-                label: z.string().optional(),
-                default: z.boolean().optional(),
-                efforts: z.array(z.string()).optional(),
-                defaultEffort: z.string().optional(),
-              }),
-            ),
-          }),
+          200: harnessModelsSchema,
         },
       },
     },

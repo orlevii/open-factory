@@ -72,6 +72,9 @@ export function agentYamlText(
     runtime: string;
     projects?: string[];
     credential?: string;
+    /** Written when given; unset keeps the profile's own. */
+    model?: string;
+    effort?: string;
     kits?: string[];
     maySpawn?: string[];
   },
@@ -84,6 +87,8 @@ export function agentYamlText(
   doc.set("runtime", set.runtime);
   if (set.projects) doc.set("projects", [...new Set(set.projects)]);
   if (set.credential) doc.set("credential", set.credential);
+  if (set.model) doc.set("model", set.model);
+  if (set.effort) doc.set("effort", set.effort);
   if (set.kits) doc.set("kits", [...new Set(set.kits)]);
   if (set.maySpawn) doc.set("may_spawn", [...new Set(set.maySpawn)]);
   return doc.toString({ lineWidth: 0 });

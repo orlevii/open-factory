@@ -2,6 +2,7 @@ import type { EditorState } from "@codemirror/state";
 import {
   ApiError,
   CONFIG_FILES,
+  HARNESSES,
   PROFILE_FILES,
   type ProfileDetail,
   type ProfileFile,
@@ -64,6 +65,12 @@ import { useProfileConfigDraft } from "./use-profile-config-draft";
 
 /** The Configuration tab, then one tab per file. */
 type Tab = "config" | ProfileFile;
+/** The file tabs a profile shows: a harness-owned file (codex.toml) only for a profile of a harness that has it. */
+const shownFilesOf = (profile: ProfileDetail): readonly ProfileFile[] => {
+  const harness = profile.config?.harness;
+  const owns = (f: ProfileFile) => (harness ? HARNESSES[harness].configFiles.includes(f) : false);
+  return PROFILE_FILES.filter((f) => f !== "codex.toml" || owns(f));
+};
 const isConfigFile = (f: ProfileFile) => (CONFIG_FILES as readonly string[]).includes(f);
 
 type FileState = {
@@ -131,6 +138,7 @@ export function ProfileEditor({ profile }: { profile: ProfileDetail }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [files, setFiles] = useState(() => initial(profile));
+  const shownFiles = shownFilesOf(profile);
   const [issues, setIssues] = useState<ProfileIssue[]>(profile.issues);
   // Configuration first when the profile is valid; a broken one opens on profile.yaml, the way to fix it.
   const [tab, setTab] = useState<Tab>(() =>
@@ -171,7 +179,7 @@ export function ProfileEditor({ profile }: { profile: ProfileDetail }) {
   // R2, one draft per file: a dirty config file locks the form, and a dirty form locks the config files.
   const lockedBy = CONFIG_FILES.find((f) => isDirty(files[f]));
   const formDirty = d.state.dirty.size > 0;
-  const dirty = PROFILE_FILES.some((f) => isDirty(files[f])) || formDirty;
+  const dirty = shownFiles.some((f) => isDirty(files[f])) || formDirty;
   useBlocker({
     shouldBlockFn: () => {
       if (leaving.current || !dirty) return false;
@@ -511,6 +519,7 @@ export function ProfileEditor({ profile }: { profile: ProfileDetail }) {
           >
             {/* Below 40rem of its own width (a container query) the strip is the same tabs as a Select. Both render; CSS hides one. */}
             <TabSelect
+              files={shownFiles}
               tab={tab}
               onTab={setTab}
               formDirty={formDirty}
@@ -532,7 +541,7 @@ export function ProfileEditor({ profile }: { profile: ProfileDetail }) {
               </TabsTrigger>
               {/* The form's label is Geist; the file tabs are filenames, mono. A 1px rule sets them apart. */}
               <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 self-center bg-border" />
-              {PROFILE_FILES.map((f) => (
+              {shownFiles.map((f) => (
                 <TabsTrigger
                   key={f}
                   value={f}
@@ -568,7 +577,7 @@ export function ProfileEditor({ profile }: { profile: ProfileDetail }) {
                 onFilesChanged={onFilesChanged}
               />
             </TabsContent>
-            {PROFILE_FILES.map((f) => {
+            {shownFiles.map((f) => {
               const s = files[f];
               const mine = issuesByFile.get(f) ?? [];
               // The form holds a draft of this file: read-only until it is saved or discarded (R2).
@@ -874,12 +883,14 @@ function fileOutcome(o: Outcome | undefined, outcomeKey: number): FormOutcomeVal
 
 /** Below 40rem the tab strip is this Select: every tab, with its unsaved and error marks in the item's text. */
 function TabSelect({
+  files: shownFiles,
   tab,
   onTab,
   formDirty,
   isDirty,
   hasErrors,
 }: {
+  files: readonly ProfileFile[];
   tab: Tab;
   onTab(t: Tab): void;
   formDirty: boolean;
@@ -901,7 +912,7 @@ function TabSelect({
           <SelectItem value="config">
             {label(PROFILE_TAB_COPY.tab, marks(formDirty, false))}
           </SelectItem>
-          {PROFILE_FILES.map((f) => (
+          {shownFiles.map((f) => (
             <SelectItem key={f} value={f} className="font-mono">
               {label(f, marks(isDirty(f), hasErrors(f)))}
             </SelectItem>

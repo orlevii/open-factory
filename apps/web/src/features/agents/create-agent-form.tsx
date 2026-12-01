@@ -1,5 +1,6 @@
+import { EFFORTS, MODEL_ALIASES, MODEL_IDS } from "@open-factory/shared";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { CircleAlert, X } from "lucide-react";
+import { X } from "lucide-react";
 import {
   createContext,
   type FormEvent,
@@ -20,6 +21,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { HarnessField } from "@/features/agents/harness-field";
 import {
   DescriptionField,
   DisplayNameField,
@@ -27,6 +29,7 @@ import {
   ManageOrgField,
   ManagerField,
 } from "@/features/agents/identity";
+import { LocalRiskBlock } from "@/features/agents/local-risk";
 import {
   MissingSecretLine,
   ProfileField,
@@ -37,7 +40,7 @@ import { ProjectGrantPicker } from "@/features/agents/project-grant-picker";
 import { SoleHarnessLine } from "@/features/agents/sole-harness-line";
 import type { CreateAgentState } from "@/features/agents/use-create-agent-state";
 import { KitPicker } from "@/features/config/kits-section";
-import { KITS_COPY } from "@/features/config/messages";
+import { KITS_COPY, RUNTIME_COPY } from "@/features/config/messages";
 import { SpawnPicker, validOf } from "@/features/config/spawning-section";
 import { profilesQueryOptions } from "@/features/profiles/api";
 import {
@@ -53,6 +56,15 @@ import { InlineAddTrigger } from "@/features/sheets/inline-add";
 import { MoreOptions } from "@/features/sheets/more-options";
 
 const KIND_LABEL = { oauth_token: "OAuth token", api_key: "API key" } as const;
+/** An option's second line: the kind, then any state that matters (spec §17.1). */
+const credentialLine = (c: {
+  kind: keyof typeof KIND_LABEL;
+  rejected: boolean;
+  rateLimit: unknown;
+}) =>
+  [KIND_LABEL[c.kind], c.rejected ? "Rejected" : c.rateLimit ? "Rate limited" : undefined]
+    .filter(Boolean)
+    .join(" · ");
 /** The zero-credential state: its own action, which opens the inline New credential form. */
 const ZERO_CREDENTIALS = "Add a credential";
 const RUNTIMES = [
@@ -92,9 +104,24 @@ function CreateAgentFormRoot({
   );
 }
 
-/** The harness, first (it scopes every field below it): a read-only line while only one is installed. */
+/**
+ * The harness, first (it scopes every field below it): a radiogroup of the installed harnesses, or the read-only line
+ * while only one is (or none can be shown). A polite region says when a change cleared what it scopes.
+ */
 function Harness() {
-  return <SoleHarnessLine attempted={useCreate().harnessAttempted} />;
+  const s = useCreate();
+  return (
+    <div className="grid gap-1.5">
+      {s.harnesses.length > 1 ? (
+        <HarnessField value={s.harnessId} onChange={s.pickHarness} harnesses={s.harnesses} />
+      ) : (
+        <SoleHarnessLine attempted={s.harnessAttempted} />
+      )}
+      <span role="status" aria-label="Harness changes" aria-live="polite" className="sr-only">
+        {s.announced.reset}
+      </span>
+    </div>
+  );
 }
 
 /** The first field to type in; the sheet focuses it on open (phones focus the drawer instead). */
@@ -127,7 +154,10 @@ function Manager() {
 /** From profile: not rendered when no profile exists. The chosen profile's summary, and its missing secrets, sit below. */
 function Profile() {
   const s = useCreate();
-  const profiles: ProfileOption[] = useSuspenseQuery(profilesQueryOptions).data.profiles;
+  // This harness's profiles only; one that doesn't parse (no harness) still lists, with its errors.
+  const profiles: ProfileOption[] = useSuspenseQuery(profilesQueryOptions).data.profiles.filter(
+    (p) => !p.harness || !s.harnessId || p.harness === s.harnessId,
+  );
   const secretForm = s.secretAdd.open && (
     <AddSecretForm
       key={s.secretAdd.round}
@@ -273,8 +303,9 @@ function Credential() {
   const trigger = <InlineAddTrigger add={s.credentialAdd}>New credential</InlineAddTrigger>;
   const form = s.credentialAdd.open && (
     <AddCredentialForm
-      key={s.credentialAdd.round}
+      key={`${s.credentialAdd.round}-${s.harnessId}`}
       frame="embedded"
+      harness={s.harness}
       embed={s.credentialAdd.embed}
       existing={s.credentialNames}
       onCancel={s.credentialAdd.cancel}
@@ -292,14 +323,13 @@ function Credential() {
     />
   );
   if (s.noCredentials)
-    // Nothing to pick: the field is the action that adds one, and Create opens it for you, saying why (D3).
+    // Nothing to pick: the field is the action that adds one; it opens itself, and Create stays off until one exists.
     return (
       <div data-field="" className="grid min-w-0 gap-1.5">
         <p className="text-[0.8125rem] leading-none font-medium">Credential</p>
         <div>
           <InlineAddTrigger add={s.credentialAdd}>{ZERO_CREDENTIALS}</InlineAddTrigger>
         </div>
-        <FieldNote id="field-credential" error={s.credentialError} />
         {form}
       </div>
     );
@@ -330,8 +360,15 @@ function Credential() {
           </SelectTrigger>
           <SelectContent>
             {s.credentials?.map((c) => (
-              <SelectItem key={c.name} value={c.name}>
-                {`${c.name}: ${KIND_LABEL[c.kind]}${c.rejected ? " (rejected)" : ""}`}
+              // A rejected credential isn't pickable: it stays listed, said on its second line.
+              <SelectItem
+                key={c.name}
+                value={c.name}
+                disabled={c.rejected}
+                textValue={c.name}
+                description={credentialLine(c)}
+              >
+                {c.name}
               </SelectItem>
             ))}
           </SelectContent>
@@ -379,6 +416,111 @@ function Projects() {
   );
 }
 
+/** Runtime, and the risk block of a Local run the harness gates (§17.1a), under the control. */
+function RuntimeRow() {
+  const s = useCreate();
+  // A harness that runs nowhere but Docker has no runtime to choose.
+  if (s.harness && !s.harness.runtimes.includes("local")) return null;
+  const note = s.errors.runtime;
+  const refused = !s.allowLocal;
+  return (
+    <FieldShell
+      name="runtime"
+      label="Runtime"
+      plainLabel
+      help={refused ? RUNTIME_COPY.localDisabled : "You can change this later in Configure."}
+      error={note}
+    >
+      {(a) => (
+        <>
+          <SegmentedControl
+            legend="Runtime"
+            id={a.id}
+            invalid={a.invalid}
+            name="runtime"
+            value={s.d.runtime ?? "docker"}
+            describedBy={a.describedBy}
+            options={RUNTIMES.map((o) =>
+              o.value === "local" && refused
+                ? { ...o, unavailable: true, describedBy: `${a.id}-help` }
+                : o,
+            )}
+            onChange={(v) => s.set.runtime(v === "local" ? "local" : "docker")}
+          />
+          {s.riskOpen && (
+            <LocalRiskBlock
+              label={s.harnessLabel ?? ""}
+              checked={s.d.acknowledged === true}
+              onChange={s.set.acknowledged}
+              invalid={Boolean(note)}
+              describedBy={note ? "field-runtime-error" : undefined}
+            />
+          )}
+        </>
+      )}
+    </FieldShell>
+  );
+}
+
+const UNSET = "__unset";
+
+/** Model and Effort (spec §17.1): the harness's own model list, the effort list of the chosen (else default) model. */
+function ModelEffort() {
+  const s = useCreate();
+  const { models, efforts, unsetModel, unsetEffort } = s.modelRows;
+  const claudeModels = [...MODEL_ALIASES, ...MODEL_IDS];
+  return (
+    <>
+      <FieldShell name="model" label="Model">
+        {(a) => (
+          <Select
+            value={s.d.model ?? UNSET}
+            onValueChange={(v) => s.set.model(v === UNSET ? undefined : v)}
+          >
+            <SelectTrigger id={a.id} aria-describedby={a.describedBy}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={UNSET}>{unsetModel}</SelectItem>
+              {models
+                ? models.map((m) => (
+                    <SelectItem key={m.id} value={m.id} textValue={m.label ?? m.id}>
+                      {m.label ?? m.id}
+                    </SelectItem>
+                  ))
+                : claudeModels.map((m) => (
+                    <SelectItem key={m} value={m}>
+                      {m}
+                    </SelectItem>
+                  ))}
+            </SelectContent>
+          </Select>
+        )}
+      </FieldShell>
+      <FieldShell name="effort" label="Effort">
+        {(a) => (
+          <Select
+            value={s.d.effort ?? UNSET}
+            onValueChange={(v) => s.set.effort(v === UNSET ? undefined : v)}
+          >
+            <SelectTrigger id={a.id} aria-describedby={a.describedBy}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={UNSET}>{unsetEffort}</SelectItem>
+              {(efforts ?? EFFORTS).map((e) => (
+                <SelectItem key={e} value={e}>
+                  {e}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+      </FieldShell>
+    </>
+  );
+}
+
 /**
  * More options: the toggle, then one muted line summarising the defaults it hides (derived, never stored), then
  * Display name, Description, Runtime, Credential, Kits, May spawn, Projects and Can manage the org.
@@ -386,14 +528,9 @@ function Projects() {
 function More() {
   const s = useCreate();
   const missing = s.missingSecrets;
-  // Opened because of a credential error: the line under the toggle says so (D3).
+  // Opened because a secret is missing: the line under the toggle says so (D3).
   const reason: ReactNode =
-    s.credentialError || s.errors.credential ? (
-      <span className="inline-flex items-start gap-1 text-destructive">
-        <CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-        Needs a credential
-      </span>
-    ) : missing.length === 1 ? (
+    missing.length === 1 ? (
       <MissingSecretLine env={missing[0]?.env ?? ""} />
     ) : missing.length > 1 ? (
       `${missing.length} secrets aren't set.`
@@ -405,7 +542,6 @@ function More() {
       reason={reason}
       summary={s.summary}
     >
-      <Credential />
       <DisplayNameField
         value={s.d.displayName ?? ""}
         onChange={s.set.displayName}
@@ -420,29 +556,11 @@ function More() {
         error={s.errors.description}
         title={s.d.description || undefined}
       />
-      {s.allowLocal ? (
-        // Humans only (the web is a human's): an agent can't create a local agent. Changeable later in Configure.
-        <FieldShell
-          name="runtime"
-          label="Runtime"
-          plainLabel
-          help="You can change this later in Configure."
-          error={s.errors.runtime}
-        >
-          {(a) => (
-            <SegmentedControl
-              legend="Runtime"
-              id={a.id}
-              invalid={a.invalid}
-              name="runtime"
-              value={s.d.runtime ?? "docker"}
-              describedBy={a.describedBy}
-              options={RUNTIMES}
-              onChange={(v) => s.set.runtime(v === "local" ? "local" : "docker")}
-            />
-          )}
-        </FieldShell>
-      ) : null}
+      <RuntimeRow />
+      <span role="status" aria-label="Runtime changes" aria-live="polite" className="sr-only">
+        {s.announced.runtime}
+      </span>
+      <ModelEffort />
       <Kits />
       <Spawning />
       <Projects />
@@ -457,6 +575,7 @@ function More() {
 
 export const CreateAgentForm = Object.assign(CreateAgentFormRoot, {
   Harness,
+  Credential,
   Handle,
   Manager,
   Profile,

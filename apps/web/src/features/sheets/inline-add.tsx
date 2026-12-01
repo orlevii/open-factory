@@ -186,6 +186,16 @@ export function useInlineAdd({
     embed,
     expand,
     cancel: () => collapse(true),
+    /** The host's own change opens it (a harness with no credential): nothing takes focus, the user stays where they are. */
+    show() {
+      // Idempotent, and never reads `open`: a handler that closed it in the same event still sees the render's value.
+      prompted.current = false;
+      setNote(undefined);
+      setFresh(false);
+      setOpen(true);
+    },
+    /** The host's own change closes it (what it was for no longer applies): the draft goes, focus stays put. */
+    close: () => collapse(false),
     /**
      * The host opens it itself (a create that can't go ahead without one): the form takes focus. `message` is a note
      * inside it; a host that shows the reason itself, above the form, passes none.

@@ -1,4 +1,4 @@
-import { MODEL_ALIASES, MODEL_IDS, MODEL_MSG } from "@open-factory/shared";
+import { type HarnessModel, MODEL_ALIASES, MODEL_IDS, MODEL_MSG } from "@open-factory/shared";
 import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { FieldShell } from "@/components/field-shell";
@@ -28,7 +28,17 @@ const KNOWN: ReadonlySet<string> = new Set<string>([...MODEL_ALIASES, ...MODEL_I
  * The model picker (spec §12.3): the unset item when there is one (a profile's "Claude Code default"), the aliases,
  * the model ids, then Custom… with a checked mono input.
  */
-export function ModelField({ unsetLabel }: { unsetLabel?: string }) {
+export function ModelField({
+  unsetLabel,
+  models,
+  pending,
+}: {
+  unsetLabel?: string;
+  /** The harness's own model list (a harness that has one, spec §13.6): listed in place of the aliases and ids. */
+  models?: readonly HarnessModel[];
+  /** The harness's list hasn't landed: a set model isn't Custom yet (nothing shifts when it does). */
+  pending?: boolean;
+}) {
   const { scope, own, set } = useScalar("model");
   const note = useFieldNote("model");
   // Where Custom… was opened: the model then (or as last typed), and, until something is typed, the draft itself.
@@ -45,8 +55,9 @@ export function ModelField({ unsetLabel }: { unsetLabel?: string }) {
   const r = readString(own);
   if (!r.ok) return <WrongType field="model" label="Model" />;
   const model = r.value;
+  const known = models ? new Set(models.map((m) => m.id)) : KNOWN;
   const showCustom =
-    (model !== undefined && !KNOWN.has(model)) ||
+    (model !== undefined && !pending && !known.has(model)) ||
     (customAt !== null &&
       customAt.model === model &&
       (customAt.draft === TYPED || customAt.draft === scope.state.doc));
@@ -106,22 +117,32 @@ export function ModelField({ unsetLabel }: { unsetLabel?: string }) {
               }}
             >
               {unsetLabel ? <SelectItem value={INHERIT}>{unsetLabel}</SelectItem> : null}
-              <SelectGroup>
-                <SelectLabel>{CONFIG_COPY.aliases}</SelectLabel>
-                {MODEL_ALIASES.map((m) => (
-                  <SelectItem key={m} value={m}>
-                    {m}
+              {models ? (
+                models.map((m) => (
+                  <SelectItem key={m.id} value={m.id} textValue={m.label ?? m.id}>
+                    {m.label ?? m.id}
                   </SelectItem>
-                ))}
-              </SelectGroup>
-              <SelectGroup>
-                <SelectLabel>{CONFIG_COPY.modelIds}</SelectLabel>
-                {MODEL_IDS.map((m) => (
-                  <SelectItem key={m} value={m}>
-                    {m}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
+                ))
+              ) : (
+                <>
+                  <SelectGroup>
+                    <SelectLabel>{CONFIG_COPY.aliases}</SelectLabel>
+                    {MODEL_ALIASES.map((m) => (
+                      <SelectItem key={m} value={m}>
+                        {m}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                  <SelectGroup>
+                    <SelectLabel>{CONFIG_COPY.modelIds}</SelectLabel>
+                    {MODEL_IDS.map((m) => (
+                      <SelectItem key={m} value={m}>
+                        {m}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </>
+              )}
               <SelectItem value={CUSTOM}>{CONFIG_COPY.custom}</SelectItem>
             </SelectContent>
           </Select>

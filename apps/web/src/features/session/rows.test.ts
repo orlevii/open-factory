@@ -63,8 +63,7 @@ test("hidden types are dropped (a finished turn leaves its footer); text and mes
       model: "m",
       inputTokens: 0,
       outputTokens: 0,
-      cacheReadTokens: 0,
-      cacheWriteTokens: 0,
+      cachedInputTokens: 0,
       costUsd: 0,
       durationMs: 0,
       numTurns: 1,
@@ -514,8 +513,7 @@ const usageEv = (durationMs: number, costUsd: number) =>
     model: "m",
     inputTokens: 1,
     outputTokens: 1,
-    cacheReadTokens: 0,
-    cacheWriteTokens: 0,
+    cachedInputTokens: 0,
     costUsd,
     durationMs,
     numTurns: 1,
@@ -530,6 +528,7 @@ test("a non-error turn_end with its usage makes one footer row", () => {
     durationMs: 133_000,
     toolCalls: 1,
     costUsd: 0.42,
+    tokens: 2,
   });
   expect(rows.filter((r) => r.kind === "turn_footer")).toHaveLength(1);
 });

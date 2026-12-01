@@ -1077,7 +1077,7 @@ test("agent text is inert: scripts, image handlers and javascript: links never r
 });
 
 test("the usage line and its lower-bound hint show when the task has usage", async () => {
-  world(() => detail({ usage: { costUsd: 1.23, turns: 14 } }));
+  world(() => detail({ usage: { costUsd: 1.23, costComplete: true, turns: 14 } }));
   renderApp("/tasks/T-42", alice);
   expect(await screen.findByText("Usage: $1.23 est. · 14 turns")).toBeInTheDocument();
   expect(

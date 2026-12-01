@@ -53,7 +53,7 @@ export async function insertTurn(
     inputTokens?: number | null;
     outputTokens?: number | null;
     cacheWriteTokens?: number | null;
-    cacheReadTokens?: number | null;
+    cachedInputTokens?: number | null;
     model?: string | null;
     taskId?: string | null;
     credentialId?: string | null;
@@ -61,10 +61,10 @@ export async function insertTurn(
 ): Promise<void> {
   const ended = t.endedAt === undefined ? new Date(t.startedAt.getTime() + 60_000) : t.endedAt;
   await sql`insert into turns (id, agent_id, started_at, ended_at, cost_usd, input_tokens, output_tokens, cache_write_tokens,
-                               cache_read_tokens, model, task_id, credential_id)
+                               cached_input_tokens, model, task_id, credential_id)
             values (${t.id}, ${t.agentId}, ${iso(t.startedAt)}, ${iso(ended)},
                     ${t.costUsd == null ? null : t.costUsd.toFixed(6)}, ${t.inputTokens ?? null}, ${t.outputTokens ?? null},
-                    ${t.cacheWriteTokens ?? null}, ${t.cacheReadTokens ?? null}, ${t.model ?? null}, ${t.taskId ?? null},
+                    ${t.cacheWriteTokens ?? null}, ${t.cachedInputTokens ?? null}, ${t.model ?? null}, ${t.taskId ?? null},
                     ${t.credentialId ?? null})`;
 }
 

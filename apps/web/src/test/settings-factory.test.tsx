@@ -52,6 +52,7 @@ function world(extra: Record<string, Handler> = {}, initial = settings()) {
         credentials: [],
         unattributed: {
           costUsd: 0,
+          costComplete: true,
           inputTokens: 0,
           outputTokens: 0,
           cacheWriteTokens: 0,

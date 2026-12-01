@@ -845,8 +845,9 @@ export class EventStore {
               model: u.model,
               inputTokens: u.inputTokens,
               outputTokens: u.outputTokens,
-              cacheReadTokens: u.cachedInputTokens,
-              cacheWriteTokens: u.cacheWriteTokens,
+              cachedInputTokens: u.cachedInputTokens,
+              cacheWriteTokens: u.cacheWriteTokens ?? null,
+              reasoningTokens: u.reasoningTokens ?? null,
               costUsd: u.costUsd,
             }
           : {}),

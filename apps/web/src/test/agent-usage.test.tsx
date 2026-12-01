@@ -15,6 +15,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 const totals = (o: Partial<Totals> = {}): Totals => ({
   costUsd: 0,
+  costComplete: true,
   inputTokens: 0,
   outputTokens: 0,
   cacheWriteTokens: 0,

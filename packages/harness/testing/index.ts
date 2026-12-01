@@ -139,4 +139,12 @@ function readLog(dir: string): FakeLogEntry[] {
   }
 }
 
+export {
+  createFakeCodex,
+  type FakeCodex,
+  type FakeCodexLogEntry,
+  type FakeCodexScenario,
+  type FakeCodexSlice,
+  type FakeCodexStep,
+} from "./codex.ts";
 export { FakeTransport } from "./fake-transport.ts";

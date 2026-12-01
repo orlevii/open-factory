@@ -143,23 +143,43 @@ function createHunks(content: string): Hunk[] {
   if (content === "") return [];
   const lines = content.replace(/\r\n/g, "\n").split("\n");
   if (lines.at(-1) === "") lines.pop();
-  return [
-    {
-      oldStart: 0,
-      oldLines: 0,
-      newStart: 1,
-      newLines: lines.length,
-      lines: lines.map((l) => `+${l}`),
-    },
-  ];
+  const hunk: Hunk = {
+    oldStart: 0,
+    oldLines: 0,
+    newStart: 1,
+    newLines: lines.length,
+    lines: lines.map((l) => `+${l}`),
+  };
+  return [hunk];
+}
+
+/** A create's one hunk, its lines cut to fit the cap (newLines stays the full count). */
+function boundedCreate(content: string): { hunks: Hunk[]; partial?: true } {
+  const [hunk] = createHunks(content);
+  if (!hunk) return { hunks: [] };
+  const fits = (h: Hunk) => enc.encode(JSON.stringify([h])).length <= HUNKS_CAP_BYTES;
+  if (fits(hunk)) return { hunks: [hunk] };
+  let lo = 0;
+  let hi = hunk.lines.length;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (fits({ ...hunk, lines: hunk.lines.slice(0, mid) })) lo = mid;
+    else hi = mid - 1;
+  }
+  return { hunks: [{ ...hunk, lines: hunk.lines.slice(0, lo) }], partial: true };
+}
+
+/** The stderr `detail.stderr` keeps: its capped tail. */
+function bashStderr(toolUseResult: unknown): string | undefined {
+  const stderr = obj(toolUseResult).stderr;
+  return typeof stderr === "string" && stderr ? tailBytes(stderr, STDERR_CAP_BYTES) : undefined;
 }
 
 /** A Bash result's display text: its stdout. Claude Code appends stderr to the content, so the
  *  same stderr is cut off the end (it is `detail.stderr`). */
 export function bashStdout(content: string, toolUseResult: unknown): string {
-  const stderr = obj(toolUseResult).stderr;
-  if (typeof stderr === "string" && stderr && content.endsWith(stderr))
-    return content.slice(0, content.length - stderr.length);
+  const stderr = bashStderr(toolUseResult);
+  if (stderr && content.endsWith(stderr)) return content.slice(0, content.length - stderr.length);
   return content;
 }
 
@@ -194,7 +214,7 @@ export function claudeDetail(
       if (j.type === "create")
         detail = {
           op: "edit",
-          files: [{ path, change: "create", ...boundedHunks(createHunks(str(i.content) ?? "")) }],
+          files: [{ path, change: "create", ...boundedCreate(str(i.content) ?? "") }],
         };
       else if (patched)
         detail = {
@@ -207,7 +227,7 @@ export function claudeDetail(
         op: "shell",
         interrupted: j.interrupted === true,
         backgroundTaskId: str(j.backgroundTaskId),
-        stderr: str(j.stderr) ? tailBytes(j.stderr, STDERR_CAP_BYTES) : undefined,
+        stderr: bashStderr(j),
       });
       break;
     case "Read": {

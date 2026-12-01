@@ -464,7 +464,11 @@ function user(e: Json, s: MapperState): HarnessEvent[] {
       : undefined;
     const shown = name === "Bash" && single ? bashStdout(raw, e.tool_use_result) : raw;
     const text = isError ? stripToolUseError(shown) : shown;
-    if (!TRACKED_TOOLS.has(name)) s.toolInputs.delete(id);
+    if (
+      !TRACKED_TOOLS.has(name) ||
+      (name === "Bash" && !field(e.tool_use_result, "backgroundTaskId"))
+    )
+      s.toolInputs.delete(id);
     out.push({
       type: "tool_result",
       callId: id,
@@ -659,8 +663,10 @@ export function mapLine(line: unknown, s: MapperState, lineNo?: number): MappedL
     case "stream_event":
       s.live.push(...mapStreamEvent(e, s.stream));
       break;
-    default:
-      if (!isIgnored(String(e.type))) out.push(...unmapped(String(e.type), e, s));
+    default: {
+      const kind = typeof e.type === "string" ? e.type : "unknown";
+      if (!isIgnored(kind)) out.push(...unmapped(kind, e, s));
+    }
   }
   return { events: out, live: stamped() };
 }

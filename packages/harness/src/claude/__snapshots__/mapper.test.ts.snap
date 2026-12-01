@@ -76,19 +76,19 @@ exports[`persisted events stay the same > resume-after-sigkill-orphans 1`] = `"1
 
 exports[`persisted events stay the same > session-state-changed-background 1`] = `"16 9bf0d2c41c94b04b031b315a8ee51a1859d6edb27314e9cc5072d92fd9aa441a"`;
 
-exports[`persisted events stay the same > u3/attach-file-path 1`] = `"15 53b11987042549f230858460e0dfdce22e5bc25ab6c56431537c8e66aa20bdd5"`;
+exports[`persisted events stay the same > u3/attach-file-path 1`] = `"15 2bea6b8350fe004d29276d1ca4fa79a2a297fce15d1b4bb8e62a22d1a01c5961"`;
 
 exports[`persisted events stay the same > u3/control-initialize-2.1.331-internal 1`] = `"0 4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"`;
 
 exports[`persisted events stay the same > u3/control-initialize-commands 1`] = `"1 207d0bf5185bb8091c39cc16ca646f78556e42c08198ea8d268660ac4d6a0eb3"`;
 
-exports[`persisted events stay the same > u3/partial-interrupt-mid-text 1`] = `"12 5287b9657d98a845ab727fadd44538904c13269b372e0be773c9338edf381970"`;
+exports[`persisted events stay the same > u3/partial-interrupt-mid-text 1`] = `"12 738fd514052b8d62aadafa01486b9c2224edb222b3813e5db576a25d32261ef9"`;
 
-exports[`persisted events stay the same > u3/partial-subagent 1`] = `"18 208a99953dfdbb1389af4b42fd96d868c628b4e6e35efb5fb85b70a1fc1cee9e"`;
+exports[`persisted events stay the same > u3/partial-subagent 1`] = `"18 b42bd653fd4d22f9e6dd2f3f19ed47bd2a0f7bab5d1e0b3b9b90ec372c971c0c"`;
 
-exports[`persisted events stay the same > u3/partial-text-and-write 1`] = `"11 b721d4d134452b9c48590942aa9eeb4e889d19a253d947076ac726e06b389133"`;
+exports[`persisted events stay the same > u3/partial-text-and-write 1`] = `"11 ab07ffa8d059e9bf69d48de6c30f96ab7bee39d5c36f018ea1a5ce8b541bd75d"`;
 
-exports[`persisted events stay the same > u3/partial-thinking-summaries-forward-subagent 1`] = `"14 6e488545267ebc51d2f0dd9019b7cc5bb4c8edf7042e7d9d63676198d8f4d5c8"`;
+exports[`persisted events stay the same > u3/partial-thinking-summaries-forward-subagent 1`] = `"14 4c9813a3991cc3825754e525daf75e11029c9b0e64097e8b44aa6f4a57a65fb3"`;
 
 exports[`persisted events stay the same > u3/slash-local-commands 1`] = `"13 e46c505abbe7a5ee6ad0518e92daf2555c69a8cec586c9ccbdab4455d5d5ad26"`;
 

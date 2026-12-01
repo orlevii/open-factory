@@ -188,11 +188,38 @@ install -m 0755 "$tmp/claude" /usr/local/bin/claude
 rm -rf "$tmp"
 EOF
 
-# 12. metadata
+# 12. Codex: pinned release tarball, verified against the committed codex.sha256
+ARG CODEX_VERSION
+COPY codex.sha256 /tmp/codex.sha256
+RUN <<'EOF'
+set -euo pipefail
+if [[ ! "${CODEX_VERSION:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "build-arg CODEX_VERSION is required (e.g. 0.172.0), got '${CODEX_VERSION:-}'" >&2
+  exit 1
+fi
+arch="$(uname -m)"
+case "$arch" in
+  x86_64|aarch64) triple="${arch}-unknown-linux-musl" ;;
+  *) echo "unsupported arch $arch" >&2; exit 1 ;;
+esac
+tmp="$(mktemp -d)"
+cd "$tmp"
+curl -fsSL "https://github.com/openai/codex/releases/download/rust-v${CODEX_VERSION}/codex-${triple}.tar.gz" -o "codex-${triple}.tar.gz"
+want="$(awk -v a="$arch" '$2 == a { print $1 }' /tmp/codex.sha256)"
+[[ "$want" =~ ^[0-9a-f]{64}$ ]] || { echo "no sha256 for $arch in codex.sha256" >&2; exit 1; }
+echo "${want}  codex-${triple}.tar.gz" | sha256sum -c -
+tar -xzf "codex-${triple}.tar.gz"
+install -m 0755 "codex-${triple}" /usr/local/bin/codex
+cd /
+rm -rf "$tmp" /tmp/codex.sha256
+EOF
+
+# 13. metadata
 LABEL org.opencontainers.image.source="https://github.com/orlevii/open-factory" \
-      org.opencontainers.image.description="Open Factory agent base image: Ubuntu 24.04, developer toolchain and Claude Code" \
+      org.opencontainers.image.description="Open Factory agent base image: Ubuntu 24.04, developer toolchain, Claude Code and Codex" \
       org.opencontainers.image.licenses="MIT" \
-      io.open-factory.claude.version="${CLAUDE_CODE_VERSION}"
+      io.open-factory.claude.version="${CLAUDE_CODE_VERSION}" \
+      io.open-factory.codex.version="${CODEX_VERSION}"
 
 USER root
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/open-factory-entrypoint"]

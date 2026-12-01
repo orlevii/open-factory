@@ -25,7 +25,10 @@ beforeEach(() => {
 });
 
 const base = () => ({
-  bins: { claude: { host: "claude", docker: "/usr/local/bin/claude" } },
+  bins: {
+    claude: { host: "claude", docker: "/usr/local/bin/claude" },
+    codex: { host: "codex", docker: "/usr/local/bin/codex" },
+  },
   dockerTransport: harness.localTransport,
   image: { docker: { imageLabels: async () => ({}) } as never, ref: "img" },
 });
@@ -71,5 +74,5 @@ test("with a driver override the one overridden driver is the adapter's verifyDr
 
 test("get of an unregistered id throws", () => {
   const registry = buildHarnessRegistry(base());
-  expect(() => registry.get("codex" as never)).toThrow("No harness adapter for codex.");
+  expect(() => registry.get("gemini" as never)).toThrow("No harness adapter for gemini.");
 });

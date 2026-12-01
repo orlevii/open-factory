@@ -46,7 +46,7 @@ test("create_agent: credential is optional and may_spawn is a list of profile na
 test("create_agent without harness is refused", () => {
   const { harness: _h, ...without } = create;
   expect(createAgentToolSchema.safeParse(without).success).toBe(false);
-  expect(createAgentToolSchema.safeParse({ ...create, harness: "codex" }).success).toBe(false);
+  expect(createAgentToolSchema.safeParse({ ...create, harness: "gemini" }).success).toBe(false);
 });
 
 test("create_agent: runtime accepts only docker", () => {

@@ -106,7 +106,7 @@ describe("agentYamlSchema", () => {
     ]);
   });
   it("requires a known harness, in agent.yaml and profile.yaml alike", () => {
-    for (const harness of [undefined, "codex", 1]) {
+    for (const harness of [undefined, "gemini", 1]) {
       const a = agentYamlSchema.safeParse({ runtime: "docker", harness });
       expect(a.error?.issues.map((i) => i.path.join("."))).toEqual(["harness"]);
       const p = parseProfileYaml("x1", { description: "d", harness });

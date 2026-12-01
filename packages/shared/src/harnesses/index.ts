@@ -1,6 +1,7 @@
 import type { ConfigDoc } from "../config.ts";
 import type { ProfileIssue } from "../profiles.ts";
 import { CLAUDE_HARNESS, claudePermissions } from "./claude.ts";
+import { CODEX, codexPermissions } from "./codex.ts";
 import type { CredentialKind } from "./credential-kind.ts";
 
 import { type HarnessId, harnessIdSchema } from "./id.ts";
@@ -54,10 +55,14 @@ export type PermissionPolicy<C> = {
   loosens(before: C, after: C): ProfileIssue[];
 };
 
-export const HARNESSES: Record<HarnessId, HarnessMeta> = { claude: CLAUDE_HARNESS };
+export const HARNESSES: Record<HarnessId, HarnessMeta> = {
+  claude: CLAUDE_HARNESS,
+  codex: CODEX,
+};
 
 export const HARNESS_POLICIES: Record<HarnessId, PermissionPolicy<unknown>> = {
   claude: claudePermissions,
+  codex: codexPermissions,
 };
 
 /** The refusal of any write that changes an agent's or a profile's `harness`, for every actor (spec §16). */

@@ -1,9 +1,10 @@
 import { expect, test } from "vitest";
 import { HARNESS_FIXED, HARNESS_POLICIES, HARNESSES, harnessIdSchema } from "./index.ts";
 
-test("harnessIdSchema accepts claude only", () => {
+test("harnessIdSchema accepts claude and codex only", () => {
   expect(harnessIdSchema.safeParse("claude").success).toBe(true);
-  expect(harnessIdSchema.safeParse("codex").success).toBe(false);
+  expect(harnessIdSchema.safeParse("codex").success).toBe(true);
+  expect(harnessIdSchema.safeParse("gemini").success).toBe(false);
   expect(harnessIdSchema.safeParse(undefined).success).toBe(false);
 });
 

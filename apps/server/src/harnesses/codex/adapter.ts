@@ -7,7 +7,7 @@ import {
 } from "@open-factory/harness";
 import { CODEX } from "@open-factory/shared";
 import type { HarnessAdapter } from "../types.ts";
-import { deliverCodexKey, releaseCodexKey } from "./credential.ts";
+import { deliverCodexAccount, deliverCodexKey, releaseCodexKey } from "./credential.ts";
 import { toCodexMcp } from "./mcp.ts";
 import { codexEffortsOf, codexModels } from "./models.ts";
 import { verifyCodexKey } from "./verify.ts";
@@ -58,6 +58,12 @@ export function codexCredentialHooks(o: {
 > {
   return {
     deliverCredential: (c, where) => {
+      if (c.kind === "chatgpt" && c.accountKey !== undefined)
+        return deliverCodexAccount({
+          stateDir: o.stateDir,
+          codexHome: codexHome(where.workdir),
+          accountKey: c.accountKey,
+        });
       if (c.kind !== "api_key" || c.value === undefined)
         throw new Error(`Codex has no ${c.kind} credentials.`);
       return deliverCodexKey({

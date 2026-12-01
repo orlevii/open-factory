@@ -17,7 +17,8 @@ export type VerifyResult =
 
 /** A credential as the factory stores it: its kind (per harness) and its decrypted value. */
 /** `value` is absent for a ChatGPT sign-in: its tokens live in the account's auth.json, not the database. */
-export type ResolvedCredential = { kind: string; value?: string };
+/** `accountKey` names a ChatGPT account (`state/credentials/codex/<key>/auth.json`); such a credential has no `value`. */
+export type ResolvedCredential = { kind: string; value?: string; accountKey?: string };
 
 /** A credential file the adapter wrote on the host (outside the workspace) and where the harness expects to read it. */
 export type CredentialFile = {
@@ -25,6 +26,9 @@ export type CredentialFile = {
   mountTarget: string;
   /** Whether the Docker bind mount is read-only (an API key is; a login the harness refreshes would not be). */
   readOnly: boolean;
+  /** True for a host-owned ChatGPT account file shared by every agent on that credential (not written per agent):
+   *  `checkMounts` allows it only at exactly `state/credentials/codex/<account id>/auth.json`. */
+  account?: boolean;
 };
 
 /** What a credential becomes in a harness process: env variables and/or files (spec §8). Claude Code: env only. */

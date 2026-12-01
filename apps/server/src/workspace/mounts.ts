@@ -1,6 +1,7 @@
 import { lstat, realpath } from "node:fs/promises";
 import path from "node:path";
 import type { Mount } from "@open-factory/harness";
+import { isAccountId } from "../harnesses/codex/sign-in/accounts.ts";
 import { canon, forbiddenSet, isUnder } from "../library/forbidden.ts";
 import { WorkspaceError } from "./safe-fs.ts";
 
@@ -66,7 +67,12 @@ export interface MountCheckContext {
   home: string;
   dockerSockets: string[];
   /** Spec §8.1: the files a harness's credential lives in (`state/agents/<ref>/…`), each mounted onto its target. */
-  credentialFiles?: { hostPath: string; mountTarget: string; readOnly: boolean }[];
+  credentialFiles?: {
+    hostPath: string;
+    mountTarget: string;
+    readOnly: boolean;
+    account?: boolean;
+  }[];
 }
 
 const isRealDir = async (p: string) => (await lstat(p).catch(() => undefined))?.isDirectory();
@@ -180,6 +186,24 @@ async function validCredentialFile(
   return Boolean((await lstat(m.source).catch(() => undefined))?.isFile());
 }
 
+/** A ChatGPT account's one `auth.json`: a real file (`lstat`, so a link fails) at exactly
+ *  `realpath(FACTORY_HOME)/state/credentials/codex/<account id>/auth.json`, the id a valid account id, and its target a
+ *  path inside the agent's workdir. The account directory, or anything else beside it, never counts. */
+async function validAccountFile(
+  factoryHome: string,
+  workdir: string,
+  m: Mount,
+  real: string,
+): Promise<boolean> {
+  if (m.source.split(path.sep).includes("..")) return false;
+  const id = path.basename(path.dirname(real));
+  if (!isAccountId(id) || path.basename(real) !== "auth.json") return false;
+  if (real !== path.join(factoryHome, "state", "credentials", "codex", id, "auth.json"))
+    return false;
+  if (!isUnder(await canon(m.target), workdir)) return false;
+  return Boolean((await lstat(m.source).catch(() => undefined))?.isFile());
+}
+
 /**
  * Spec §11.4 and §10.3 (defence in depth): `realpath`s each source and refuses `/`, the host home,
  * FACTORY_HOME, FACTORY_HOME/state, a Docker socket, or an ancestor of any of them; anything under
@@ -254,8 +278,10 @@ export async function checkMounts(mounts: Mount[], ctx: MountCheckContext): Prom
     if (declared) {
       if (m.readOnly !== declared.readOnly)
         throw refuse(`it must be ${declared.readOnly ? "read-only" : "writable"}`);
-      if (!(await validCredentialFile(ctx, factoryHome, workdir, m, real)))
-        throw refuse("it isn't this agent's credential file");
+      const ok = declared.account
+        ? await validAccountFile(factoryHome, workdir, m, real)
+        : await validCredentialFile(ctx, factoryHome, workdir, m, real);
+      if (!ok) throw refuse("it isn't this agent's credential file");
       checked.push({ source: real, target: m.target, readOnly: declared.readOnly });
       continue;
     }

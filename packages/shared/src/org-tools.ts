@@ -33,7 +33,7 @@ export const createAgentToolSchema = z.strictObject({
     "Who it reports to: an agent or a person, as their mention <@ref|handle>, ref, or @handle",
   ),
   harness: harnessIdSchema.describe(
-    "The agent's harness: claude. Fixed for good; with profile it must be the profile's.",
+    "The agent's harness: claude (Claude Code) or codex (Codex). Fixed for good; with profile it must be the profile's.",
   ),
   profile: ref.optional().describe("A profile's name to copy in (default: none, a blank agent)"),
   display_name: z.string().trim().min(1).max(80).optional().describe("Default: the handle"),
@@ -141,7 +141,7 @@ export const createProfileToolSchema = z
       "One line on what the profile is for",
     ),
     harness: harnessIdSchema.describe(
-      "The profile's harness: claude. Fixed for good; with from or from_agent it must be the source's.",
+      "The profile's harness: claude (Claude Code) or codex (Codex). Fixed for good; with from or from_agent it must be the source's.",
     ),
     credential: nameSchema
       .optional()

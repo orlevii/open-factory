@@ -74,15 +74,26 @@ export class ConfigReadModel {
 
   /**
    * The persistent agents whose agent.yaml satisfies `pred`, plus their live spawned children: a spawned agent's
-   * credential and projects follow its spawner (spec §9), so its own file is never asked. Sorted by handle.
+   * projects follow its spawner (spec §9), so its own file is never asked. With `ownCredential`, a spawned agent
+   * whose own agent.yaml satisfies `pred` is a user in its own right (its profile's copied credential), and a child
+   * is listed under its spawner only when its file names no credential of its own (the follower rule of
+   * config-changes `liveChildren`; a file that can't be read counts as following). Sorted by handle.
    */
-  async agentsUsing(pred: (yaml: AgentYaml) => boolean): Promise<ConfigUser[]> {
+  async agentsUsing(
+    pred: (yaml: AgentYaml) => boolean,
+    opts?: { ownCredential?: boolean },
+  ): Promise<ConfigUser[]> {
     const all = await this.agents();
+    const own = opts?.ownCredential === true;
     const users = all.filter((a) => a.kind !== "ephemeral" && a.yaml && pred(a.yaml));
     const byId = new Map(users.map((u) => [u.id, u.handle]));
-    const children = all.filter((a) => a.kind === "ephemeral" && byId.has(a.reportsTo));
+    const children = all.filter(
+      (a) => a.kind === "ephemeral" && byId.has(a.reportsTo) && !(own && a.yaml?.credential),
+    );
+    const ownKids = own ? all.filter((a) => a.kind === "ephemeral" && a.yaml && pred(a.yaml)) : [];
     return [
       ...users.map((u) => ({ id: u.id, handle: u.handle, archived: u.archived })),
+      ...ownKids.map((u) => ({ id: u.id, handle: u.handle, archived: u.archived })),
       ...children.map((c) => ({
         id: c.id,
         handle: c.handle,
@@ -111,10 +122,10 @@ export class ConfigReadModel {
     return out.sort((a, b) => a.localeCompare(b));
   }
 
-  /** Who uses credential `name`: the agents (spawned ones through their spawner) and the profiles. */
+  /** Who uses credential `name`: the agents (a spawned one by its own credential, else through its spawner) and the profiles. */
   async credentialUsers(name: string): Promise<{ agents: ConfigUser[]; profiles: string[] }> {
     const [agents, profiles] = await Promise.all([
-      this.agentsUsing(usesCredential(name)),
+      this.agentsUsing(usesCredential(name), { ownCredential: true }),
       this.profilesUsing(name),
     ]);
     return { agents, profiles };

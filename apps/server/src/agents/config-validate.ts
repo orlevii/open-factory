@@ -273,7 +273,7 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
         i.target === "profile" ? `profile ${i.name ?? ""}`.trim() : `@${i.handle ?? ""}`,
         parsed.data.harness,
       );
-      if (mismatch) issue(yamlFile, redactOutput(mismatch), "credential");
+      if (mismatch) issue(yamlFile, mismatch, "credential");
     }
   }
   for (const [n, t] of strs(yaml.may_spawn).entries())

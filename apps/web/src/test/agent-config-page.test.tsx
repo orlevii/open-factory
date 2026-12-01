@@ -515,7 +515,7 @@ async function expectReadOnly() {
     ?.parentElement as HTMLElement;
   await waitFor(() => expect(staticValue("Credential")).toHaveTextContent("work"));
   expect(staticValue("Model")).toHaveTextContent("sonnet");
-  expect(staticValue("Effort")).toHaveTextContent("high");
+  expect(staticValue("Effort")).toHaveTextContent("High");
   expect(staticValue("Image")).toHaveTextContent("ghcr.io/acme/own:1");
   expect(staticValue("Warm window")).toHaveTextContent("30 minutes");
   expect(staticValue("Permission mode")).toHaveTextContent("Auto");

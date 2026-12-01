@@ -1,11 +1,11 @@
 import { z } from "zod";
 import { strict } from "./config-base.ts";
+import { credentialKindSchema } from "./harnesses/credential-kind.ts";
 import { HARNESSES, harnessIdSchema } from "./harnesses/index.ts";
 import { nameSchema, secretKeySchema } from "./names.ts";
 import { rateLimitStateSchema } from "./usage.ts";
 
-export const credentialKindSchema = z.enum(["oauth_token", "api_key"]);
-export type CredentialKind = z.infer<typeof credentialKindSchema>;
+export { type CredentialKind, credentialKindSchema } from "./harnesses/credential-kind.ts";
 const secretValue = (max: number) => z.string().trim().min(1, "Enter a value.").max(max);
 
 export const credentialSummarySchema = z.object({

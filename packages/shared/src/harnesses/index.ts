@@ -1,4 +1,4 @@
-import type { CredentialKind } from "../settings.ts";
+import type { CredentialKind } from "./credential-kind.ts";
 import { CLAUDE_HARNESS } from "./claude.ts";
 
 import { type HarnessId, harnessIdSchema } from "./id.ts";

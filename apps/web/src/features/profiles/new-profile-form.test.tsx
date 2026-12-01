@@ -181,6 +181,7 @@ test("Create while the harness list loads refuses inline under the Harness line,
   const refusal = "Still checking the installed harnesses. Try again in a moment.";
   const note = (await within(d).findByText(refusal)).closest("p");
   expect(note).toHaveAttribute("id", "harness-line-error");
+  expect(note?.closest("[role=status]")).toHaveTextContent(refusal);
   expect(note?.querySelector("svg")).not.toBeNull();
   expect(within(d).getAllByText(refusal)).toHaveLength(1);
   expect(api.calls.some((c) => c.method === "POST")).toBe(false);

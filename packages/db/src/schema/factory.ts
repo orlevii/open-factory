@@ -95,6 +95,11 @@ export const credentials = pgTable(
       sql`(${t.harness} = 'claude' AND ${t.kind} IN ('oauth_token','api_key')) OR (${t.harness} = 'codex' AND ${t.kind} IN ('api_key','chatgpt'))`,
     ),
     check("credentials_value_enc", sql`${t.valueEnc} IS NOT NULL OR ${t.kind} = 'chatgpt'`),
+    // A ChatGPT sign-in is its account's file: it has an account key and never a stored value.
+    check(
+      "credentials_chatgpt_shape",
+      sql`${t.kind} <> 'chatgpt' OR (${t.accountKey} IS NOT NULL AND ${t.valueEnc} IS NULL)`,
+    ),
     unique("credentials_harness_account_key").on(t.harness, t.accountKey),
   ],
 );

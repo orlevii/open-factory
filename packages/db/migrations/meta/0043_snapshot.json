@@ -1,5 +1,5 @@
 {
-  "id": "1f69e045-05a7-4874-9c24-330ded9dcca3",
+  "id": "67930f7c-1977-4d49-bff7-d8f66ab4573f",
   "prevId": "ab895267-0ec4-47b8-b46c-24ce44194be6",
   "version": "7",
   "dialect": "postgresql",
@@ -2179,6 +2179,10 @@
         "credentials_value_enc": {
           "name": "credentials_value_enc",
           "value": "\"credentials\".\"value_enc\" IS NOT NULL OR \"credentials\".\"kind\" = 'chatgpt'"
+        },
+        "credentials_chatgpt_shape": {
+          "name": "credentials_chatgpt_shape",
+          "value": "\"credentials\".\"kind\" <> 'chatgpt' OR (\"credentials\".\"account_key\" IS NOT NULL AND \"credentials\".\"value_enc\" IS NULL)"
         }
       },
       "isRLSEnabled": false

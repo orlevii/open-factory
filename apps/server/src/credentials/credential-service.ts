@@ -292,8 +292,12 @@ export class CredentialService {
         );
       return r;
     };
+    const update = async (id: string) => {
+      await this.d.accounts.save(b.accountId, b.bytes);
+      const credential = await this.writeFresh(id, { expiresAt: null });
+      return { outcome: "updated" as const, credential };
+    };
     const own = await byAccount();
-    let target = own;
     if (b.replace !== undefined) {
       const row = await this.rowByName(b.replace);
       if (row.harness !== "codex" || row.kind !== "chatgpt")
@@ -302,46 +306,47 @@ export class CredentialService {
           "credential_not_chatgpt",
           `${row.name} isn't a ChatGPT sign-in credential.`,
         );
-      // The login is another account than the one this credential holds, and that account has its own.
-      if (own && own.id !== row.id) throw credentialExists(own.name);
-      target = row;
-    } else if (!own && b.name !== undefined && (await this.nameTaken(b.name))) {
-      throw credentialExists(b.name);
+      // A credential is one account's: signing in as another account never re-keys it.
+      if (row.accountKey !== b.accountId)
+        throw new ApiError(
+          409,
+          "credential_account_mismatch",
+          "Sign in with the same ChatGPT account to replace this credential.",
+        );
+      return update(row.id);
     }
-    if (target) {
-      // Replacing with a different account: the old account's file goes once the row points away.
-      const oldKey = target.accountKey;
-      await this.d.accounts.save(b.accountId, b.bytes);
-      const credential = await this.writeFresh(target.id, {
-        accountKey: b.accountId,
-        expiresAt: null,
-      });
-      if (oldKey && oldKey !== b.accountId) await this.d.accounts.remove(oldKey);
-      return { outcome: "updated", credential };
-    }
-    const name = b.name ?? (await this.freeName("ChatGPT"));
+    if (own) return update(own.id);
+    if (b.name !== undefined && (await this.nameTaken(b.name))) throw credentialExists(b.name);
     await this.d.accounts.save(b.accountId, b.bytes);
-    const id = randomUUID();
-    try {
-      const [row] = await this.d.db
-        .insert(schema.credentials)
-        .values({
-          id,
-          name,
-          harness: "codex",
-          kind: "chatgpt",
-          valueEnc: null,
-          accountKey: b.accountId,
-          lastVerifiedAt: this.d.now(),
-        })
-        .returning();
-      if (!row) throw new Error("credential insert returned no row");
-      return { outcome: "added", credential: await this.summarize(row) };
-    } catch (err) {
-      // Nothing else holds this account's file: a row would have been found above.
-      if (!(await byAccount())) await this.d.accounts.remove(b.accountId);
-      if (pgCode(err, "23505")) throw credentialExists(name);
-      throw err;
+    for (let attempt = 0; ; attempt++) {
+      const name = b.name ?? (await this.freeName("ChatGPT"));
+      try {
+        const [row] = await this.d.db
+          .insert(schema.credentials)
+          .values({
+            id: randomUUID(),
+            name,
+            harness: "codex",
+            kind: "chatgpt",
+            valueEnc: null,
+            accountKey: b.accountId,
+            lastVerifiedAt: this.d.now(),
+          })
+          .returning();
+        if (!row) throw new Error("credential insert returned no row");
+        return { outcome: "added", credential: await this.summarize(row) };
+      } catch (err) {
+        if (!pgCode(err, "23505")) {
+          if (!(await byAccount())) await this.d.accounts.remove(b.accountId);
+          throw err;
+        }
+        // A concurrent sign-in of this same account got there first: take the update path.
+        const raced = await byAccount();
+        if (raced) return update(raced.id);
+        if (b.name === undefined && attempt < 5) continue; // the default name was taken meanwhile
+        await this.d.accounts.remove(b.accountId);
+        throw credentialExists(name);
+      }
     }
   }
 

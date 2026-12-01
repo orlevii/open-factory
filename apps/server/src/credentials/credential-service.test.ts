@@ -822,3 +822,63 @@ test("deleting an unused ChatGPT credential removes its account folder; one in u
   expect(existsSync(acctDir("acct-c"))).toBe(false);
   expect(await svc.nameTaken("ChatGPT")).toBe(false);
 });
+
+test("replacing with a different account is refused and re-keys nothing", async () => {
+  await svc.fromChatgptSignIn({
+    userId: "or",
+    name: "chat-r",
+    accountId: "acct-r",
+    bytes: authBytes("r"),
+  });
+  await expect(
+    svc.fromChatgptSignIn({
+      userId: "or",
+      replace: "chat-r",
+      accountId: "acct-other",
+      bytes: authBytes("o"),
+    }),
+  ).rejects.toMatchObject({
+    status: 409,
+    code: "credential_account_mismatch",
+    message: "Sign in with the same ChatGPT account to replace this credential.",
+  });
+  expect((await rowOf("chat-r"))?.accountKey).toBe("acct-r");
+  expect(existsSync(acctDir("acct-other"))).toBe(false);
+  expect(existsSync(acctDir("acct-r"))).toBe(true);
+});
+
+test("replacing with the same account updates that credential", async () => {
+  const r = await svc.fromChatgptSignIn({
+    userId: "or",
+    replace: "chat-r",
+    accountId: "acct-r",
+    bytes: authBytes("r2"),
+  });
+  expect(r).toMatchObject({ outcome: "updated", credential: { name: "chat-r" } });
+});
+
+test("replacing a credential that is not a ChatGPT sign-in is refused", async () => {
+  await mkCred("plain-key");
+  await expect(
+    svc.fromChatgptSignIn({
+      userId: "or",
+      replace: "plain-key",
+      accountId: "acct-p",
+      bytes: authBytes("p"),
+    }),
+  ).rejects.toMatchObject({ status: 409, code: "credential_not_chatgpt" });
+  expect(existsSync(acctDir("acct-p"))).toBe(false);
+});
+
+test("two concurrent sign-ins of the same account make one row", async () => {
+  const [x, y] = await Promise.all([
+    svc.fromChatgptSignIn({ userId: "or", accountId: "acct-race", bytes: authBytes("x") }),
+    svc.fromChatgptSignIn({ userId: "or", accountId: "acct-race", bytes: authBytes("y") }),
+  ]);
+  expect([x.outcome, y.outcome].sort()).toEqual(["added", "updated"]);
+  const rows = await t.db
+    .select()
+    .from(schema.credentials)
+    .where(eq(schema.credentials.accountKey, "acct-race"));
+  expect(rows).toHaveLength(1);
+});

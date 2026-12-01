@@ -11,7 +11,13 @@ import {
   type HarnessProcess,
   ProcessNotRunningError,
 } from "../types.ts";
-import { createMapperState, flushMapper, type MapperState, mapLine } from "./mapper.ts";
+import {
+  createMapperState,
+  flushMapper,
+  type MapperState,
+  mapLine,
+  markInputPending,
+} from "./mapper.ts";
 
 export interface DriverLog {
   debug(obj: object, msg: string): void;
@@ -252,6 +258,7 @@ export class ClaudeProcess implements HarnessProcess {
   }
 
   send(messages: FactoryMessage[]): Promise<void> {
+    markInputPending(this.mapper);
     return this.write({
       type: "user",
       message: { role: "user", content: renderEnvelopes(messages) },

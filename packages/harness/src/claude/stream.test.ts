@@ -33,9 +33,9 @@ const texts = (events: HarnessEvent[]) =>
   events.filter((e): e is Extract<HarnessEvent, { type: "assistant_text" }> => {
     return e.type === "assistant_text";
   });
-const joinedDeltas = (live: LiveEvent[], messageId?: string, index?: number) =>
+const joinedDeltas = (live: LiveEvent[], itemKey?: string) =>
   ofType(live, "text_delta")
-    .filter((l) => l.itemKey === `${messageId}:${index}`)
+    .filter((l) => l.itemKey === itemKey)
     .map((l) => l.text)
     .join("");
 
@@ -45,29 +45,27 @@ describe("stream_event mapping (U3 §11.1)", () => {
     const all = texts(events);
     expect(all).toHaveLength(2);
     for (const text of all) {
-      expect(text.messageId).toMatch(/^msg_/);
-      expect(joinedDeltas(live, text.messageId, text.blockIndex)).toBe(text.text);
+      expect(text.itemKey).toMatch(/^msg_/);
+      expect(joinedDeltas(live, text.itemKey)).toBe(text.text);
     }
     // a text_start precedes the deltas of each block
     const first = all[0] as (typeof all)[number];
-    const starts = ofType(live, "text_start").filter((l) =>
-      l.itemKey.startsWith(`${first.messageId}:`),
-    );
-    expect(starts).toEqual([
-      expect.objectContaining({ itemKey: `${first.messageId}:${first.blockIndex}` }),
-    ]);
+    const prefix = (first.itemKey ?? "").split(":")[0];
+    const starts = ofType(live, "text_start").filter((l) => l.itemKey.startsWith(`${prefix}:`));
+    expect(starts).toEqual([expect.objectContaining({ itemKey: first.itemKey })]);
   });
 
   test("thinking at index 0 shifts text to 1 (blockIndex counts dropped thinking)", () => {
     const { events, live } = mapAll("u3/partial-text-and-write");
     const [text] = texts(events);
-    expect(text?.blockIndex).toBe(1);
+    const messageId = (text?.itemKey ?? "").split(":")[0];
+    expect(text?.itemKey).toBe(`${messageId}:1`);
     const call = events.find((e) => e.type === "tool_call");
-    expect(call).toMatchObject({ name: "Write", messageId: text?.messageId, blockIndex: 2 });
+    expect(call).toMatchObject({ name: "Write", itemKey: `${messageId}:2` });
     const start = ofType(live, "tool_start")[0];
     expect(start).toMatchObject({
-      itemKey: `${text?.messageId}:2`,
-      callId: (call as { toolUseId: string }).toolUseId,
+      itemKey: `${messageId}:2`,
+      callId: (call as { callId: string }).callId,
       op: "edit",
       name: "Write",
     });
@@ -76,12 +74,12 @@ describe("stream_event mapping (U3 §11.1)", () => {
   test("blockIndex counts blocks across assistant lines of one message (non-streamed trace)", () => {
     const { events } = mapAll("background-subagent-stdin-closed");
     // msg_011ChAkyjxZbKmoQA4wWNQbo: thinking, text, tool_use on three lines
-    const keyed = events.filter(
-      (e) => (e as { messageId?: string }).messageId === "msg_011ChAkyjxZbKmoQA4wWNQbo",
+    const keyed = events.filter((e) =>
+      ((e as { itemKey?: string }).itemKey ?? "").startsWith("msg_011ChAkyjxZbKmoQA4wWNQbo:"),
     );
-    expect(keyed.map((e) => [e.type, (e as { blockIndex?: number }).blockIndex])).toEqual([
-      ["assistant_text", 1],
-      ["tool_call", 2],
+    expect(keyed.map((e) => [e.type, (e as { itemKey?: string }).itemKey])).toEqual([
+      ["assistant_text", "msg_011ChAkyjxZbKmoQA4wWNQbo:1"],
+      ["tool_call", "msg_011ChAkyjxZbKmoQA4wWNQbo:2"],
     ]);
   });
 
@@ -159,8 +157,8 @@ describe("stream_event mapping (U3 §11.1)", () => {
 
   test("async Agent launch → meta async:true (partial-subagent)", () => {
     const { events } = mapAll("u3/partial-subagent");
-    const result = events.find((e) => e.type === "tool_result" && !e.parentToolUseId);
-    expect(result).toMatchObject({ meta: { tool: "Agent", async: true } });
+    const result = events.find((e) => e.type === "tool_result" && !e.parentCallId);
+    expect(result).toMatchObject({ detail: { op: "subagent", async: true } });
     expect(events.find((e) => e.type === "background_task_finished")).toMatchObject({
       usage: { toolUses: 0, tokens: 10645, durationMs: 966 },
     });
@@ -168,19 +166,21 @@ describe("stream_event mapping (U3 §11.1)", () => {
 
   test("foreground Agent totals → meta toolUses/tokens/durationMs (partial-thinking-summaries-forward-subagent)", () => {
     const { events } = mapAll("u3/partial-thinking-summaries-forward-subagent");
-    const result = events.find((e) => e.type === "tool_result" && !e.parentToolUseId);
+    const result = events.find((e) => e.type === "tool_result" && !e.parentCallId);
     expect(result).toMatchObject({
-      meta: { tool: "Agent", toolUses: 0, tokens: 12512, durationMs: 1082 },
+      detail: { op: "subagent", toolUses: 0, tokens: 12512, durationMs: 1082 },
     });
   });
 
   test("interrupt mid-text: one persisted assistant_text equal to the deltas", () => {
     const { events, live } = mapAll("u3/partial-interrupt-mid-text");
-    const interrupted = texts(events).filter((t) => t.messageId === "msg_011ChGefbsiqnKFNSNNagpEe");
+    const interrupted = texts(events).filter((t) =>
+      t.itemKey?.startsWith("msg_011ChGefbsiqnKFNSNNagpEe:"),
+    );
     expect(interrupted).toHaveLength(1);
     const [t] = interrupted;
-    expect(t?.blockIndex).toBe(0);
-    expect(joinedDeltas(live, t?.messageId, t?.blockIndex)).toBe(t?.text);
+    expect(t?.itemKey).toBe("msg_011ChGefbsiqnKFNSNNagpEe:0");
+    expect(joinedDeltas(live, t?.itemKey)).toBe(t?.text);
   });
 
   test("every live event carries its stdout line; subagent stream lines are ignored", () => {
@@ -232,11 +232,8 @@ describe("BlockIndexer keeps subagent messages across a main turn_end", () => {
     const keys = all
       .flatMap((m) => m.events)
       .filter((e) => e.type === "assistant_text")
-      .map((e) => [e.messageId, e.blockIndex]);
-    expect(keys).toEqual([
-      ["msg_sub", 0],
-      ["msg_sub", 1],
-    ]);
+      .map((e) => e.itemKey);
+    expect(keys).toEqual(["msg_sub:0", "msg_sub:1"]);
   });
 
   test("main-session messages still reset at turn_end; a finished subagent is forgotten", () => {

@@ -1,5 +1,6 @@
-import { type HarnessEvent, type ToolMeta, toolMetaSchema } from "@open-factory/shared";
+import { type HarnessEvent, redactWsUrl } from "@open-factory/shared";
 import type { LiveEvent, LiveEventBody } from "../live.ts";
+import { bashStdout, claudeArgs, claudeDetail, taskKind, taskOutcome } from "./ops.ts";
 import {
   BlockIndexer,
   createStreamState,
@@ -39,6 +40,10 @@ export interface MapperState {
   reported: Set<string>;
   /** tool_use id to tool name, per process, never reset. */
   toolNames: Map<string, string>;
+  /** Inputs by tool_use id: a result's detail reads them (then drops them), and Bash, Monitor, Agent and Task keep theirs until the background task starts or the turn ends. */
+  toolInputs: Map<string, unknown>;
+  /** The adapter wrote input that no tool result has accepted yet (see `markInputPending`). */
+  inputPending: boolean;
   /** tool_use ids already reported as denied, per process, never reset. */
   deniedIds: Set<string>;
   /** The stdout line being mapped (1-based), stamped on every live event (U3 §11.2). */
@@ -72,6 +77,8 @@ export function createMapperState(opts: {
     reported: new Set(),
     toolNames: new Map(),
     deniedIds: new Set(),
+    toolInputs: new Map(),
+    inputPending: false,
     line: 0,
     blocks: new BlockIndexer(),
     stream: createStreamState(),
@@ -79,17 +86,28 @@ export function createMapperState(opts: {
   };
 }
 
-/** Drops on purpose (spec §6.2). Anything else unknown is reported once via onUnmapped. */
-const DROPPED_SYSTEM = new Set([
-  "commands_changed",
-  "task_updated",
-  "informational",
-  "api_retry",
-  "session_state_changed",
+/** Lines dropped on purpose, each with its reason. A key ending in `*` is a prefix. Anything else
+ *  unknown becomes a `notice` (every time) and is reported once via onUnmapped. */
+export const IGNORED: ReadonlyMap<string, string> = new Map([
+  ["system/commands_changed", "the command list is re-read via initialize"],
+  ["system/task_updated", "superseded by task_notification"],
+  ["system/informational", "CLI chatter with no session content"],
+  ["system/session_state_changed", "status comes from turns"],
+  ["system/hook_*", "the factory installs no hooks"],
+  ["control_response", "answers to our own requests"],
+  ["command_lifecycle", "only its wakeup flag is read"],
 ]);
-/** Spec §6.2 drops every `hook_*` subtype, not just the ones seen so far. */
-const isDroppedSystem = (subtype: unknown) =>
-  typeof subtype === "string" && (DROPPED_SYSTEM.has(subtype) || subtype.startsWith("hook_"));
+const isIgnored = (key: string) => {
+  if (IGNORED.has(key)) return true;
+  for (const k of IGNORED.keys())
+    if (k.endsWith("*") && key.startsWith(k.slice(0, -1))) return true;
+  return false;
+};
+
+/** The adapter wrote user input: the next top-level tool result accepts it (see `input_accepted`). */
+export function markInputPending(s: MapperState): void {
+  s.inputPending = true;
+}
 
 const textOf = (content: unknown): string => {
   if (typeof content === "string") return content;
@@ -106,15 +124,29 @@ const textOf = (content: unknown): string => {
     .join("\n");
 };
 
-const parentOf = (e: Json) =>
-  e.parent_tool_use_id ? { parentToolUseId: String(e.parent_tool_use_id) } : {};
+const TRACKED_TOOLS = new Set(["Bash", "Monitor", "Agent", "Task"]);
+/** Tools whose result detail needs their input (a path, the written content, a search mode). */
+const DETAIL_TOOLS = new Set(["Edit", "MultiEdit", "Write", "Grep", "Glob"]);
+const MAX_TOOL_INPUTS = 200;
 
-function unmapped(kind: string, s: MapperState): HarnessEvent[] {
+const parentOf = (e: Json) =>
+  e.parent_tool_use_id ? { parentCallId: String(e.parent_tool_use_id) } : {};
+
+function unmapped(kind: string, line: unknown, s: MapperState): HarnessEvent[] {
   if (!s.reported.has(kind)) {
     s.reported.add(kind);
     s.onUnmapped(kind);
   }
-  return [];
+  return [
+    {
+      type: "notice",
+      harness: "claude",
+      nativeType: kind,
+      text: `Claude Code sent an event this view doesn't show \u00b7 ${kind}`,
+      level: "info",
+      payload: line,
+    },
+  ];
 }
 
 function errorOnce(
@@ -131,6 +163,58 @@ function errorOnce(
   ];
 }
 
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+const field = (o: unknown, k: string): unknown =>
+  o && typeof o === "object" ? (o as Json)[k] : undefined;
+
+/** A background task's start, with what its tool call said about it (command, monitor, subagent type). */
+function backgroundStarted(e: Json, s: MapperState): HarnessEvent {
+  const callId = e.tool_use_id ? String(e.tool_use_id) : undefined;
+  const name = callId ? s.toolNames.get(callId) : undefined;
+  const input = callId ? s.toolInputs.get(callId) : undefined;
+  if (callId) s.toolInputs.delete(callId);
+  const taskType = String(e.task_type ?? "unknown");
+  let command: string | undefined;
+  let commandRedacted: true | undefined;
+  let monitor: { persistent?: boolean; timeoutMs?: number } | undefined;
+  let subagentType = typeof e.subagent_type === "string" ? e.subagent_type : undefined;
+  if (name === "Bash" || name === "Monitor") {
+    const c = field(input, "command");
+    if (typeof c === "string") command = c;
+    else if (name === "Monitor") {
+      const url = field(field(input, "ws"), "url");
+      if (typeof url === "string") {
+        const redacted = redactWsUrl(url);
+        if (redacted.url !== "") command = redacted.url;
+        if (redacted.redacted) commandRedacted = true;
+      }
+    }
+  }
+  if (name === "Monitor") {
+    const persistent = field(input, "persistent");
+    const timeout = field(input, "timeout_ms");
+    monitor = {
+      ...(typeof persistent === "boolean" ? { persistent } : {}),
+      ...(typeof timeout === "number" ? { timeoutMs: timeout } : {}),
+    };
+  }
+  if (name === "Agent" || name === "Task") {
+    const t = field(input, "subagent_type");
+    if (typeof t === "string") subagentType ??= t;
+  }
+  return {
+    type: "background_task_started",
+    taskId: String(e.task_id),
+    ...(callId ? { callId } : {}),
+    kind: taskKind(taskType, name),
+    ...(e.description ? { description: String(e.description) } : {}),
+    ...(subagentType ? { subagentType } : {}),
+    ...(command !== undefined ? { command } : {}),
+    ...(commandRedacted ? { commandRedacted } : {}),
+    ...(monitor ? { monitor } : {}),
+  };
+}
+
 function system(e: Json, s: MapperState): HarnessEvent[] {
   switch (e.subtype) {
     case "init": {
@@ -138,6 +222,7 @@ function system(e: Json, s: MapperState): HarnessEvent[] {
       s.sawInit = true;
       s.lastModel = e.model;
       s.errorThisTurn = false;
+      s.inputPending = false; // the runtime counts turn-start inputs itself
       if (!s.sessionStarted) {
         s.sessionStarted = true;
         out.push({
@@ -185,7 +270,7 @@ function system(e: Json, s: MapperState): HarnessEvent[] {
         {
           type: "permission_denied",
           toolName: String(e.tool_name ?? ""),
-          toolUseId: String(e.tool_use_id ?? ""),
+          callId: String(e.tool_use_id ?? ""),
           reasonType: String(e.decision_reason_type ?? ""),
           reason: String(e.decision_reason ?? e.message ?? ""),
         },
@@ -195,16 +280,7 @@ function system(e: Json, s: MapperState): HarnessEvent[] {
         s.foregroundTasks.add(String(e.task_id));
         return [];
       }
-      return [
-        {
-          type: "background_task_started",
-          taskId: String(e.task_id),
-          ...(e.tool_use_id ? { toolUseId: String(e.tool_use_id) } : {}),
-          taskType: String(e.task_type ?? "unknown"),
-          ...(e.description ? { description: String(e.description) } : {}),
-          ...(typeof e.subagent_type === "string" ? { subagentType: e.subagent_type } : {}),
-        },
-      ];
+      return [backgroundStarted(e, s)];
     case "task_notification": {
       const id = String(e.task_id);
       if (e.tool_use_id) s.blocks.forgetParent(String(e.tool_use_id));
@@ -222,7 +298,7 @@ function system(e: Json, s: MapperState): HarnessEvent[] {
         {
           type: "background_task_finished",
           taskId: id,
-          status: String(e.status ?? "unknown"),
+          outcome: taskOutcome(String(e.status ?? "unknown")),
           summary: String(e.summary ?? ""),
           // U3 §9.1: a subagent's totals; all three or none.
           ...(usage &&
@@ -252,7 +328,7 @@ function system(e: Json, s: MapperState): HarnessEvent[] {
           type: "background_tasks",
           tasks: (Array.isArray(e.tasks) ? e.tasks : []).map((t: Json) => ({
             taskId: String(t.task_id),
-            taskType: String(t.task_type ?? "unknown"),
+            kind: taskKind(String(t.task_type ?? "unknown"), undefined),
             ...(t.description ? { description: String(t.description) } : {}),
             ...(typeof t.ambient === "boolean" ? { ambient: t.ambient } : {}),
             ...(typeof t.awaited === "boolean" ? { awaited: t.awaited } : {}),
@@ -275,9 +351,18 @@ function system(e: Json, s: MapperState): HarnessEvent[] {
           message: String(e.message ?? e.fallback_model ?? "A fallback model took over"),
         },
       ];
+    case "api_retry":
+      return [
+        {
+          type: "retrying",
+          attempt: Number(e.attempt ?? 0),
+          ...(typeof e.max_retries === "number" ? { max: e.max_retries } : {}),
+          message: String(e.error ?? "Retrying"),
+        },
+      ];
     default:
-      if (isDroppedSystem(e.subtype)) return [];
-      return unmapped(`system/${e.subtype}`, s);
+      if (isIgnored(`system/${e.subtype}`)) return [];
+      return unmapped(`system/${e.subtype}`, e, s);
   }
 }
 
@@ -300,7 +385,7 @@ function assistant(e: Json, s: MapperState): HarnessEvent[] {
   // U3 §11.1: the reconcile key, counting every block of the message, dropped ones included.
   const id = typeof msg.id === "string" && msg.id ? msg.id : undefined;
   const keyOf = (position: number) =>
-    id ? { messageId: id, blockIndex: s.blocks.indexFor(id, position) } : {};
+    id ? { itemKey: `${id}:${s.blocks.indexFor(id, position)}` } : {};
   content.forEach((b, position) => {
     if (b?.type === "text" && b.text)
       out.push({
@@ -313,12 +398,22 @@ function assistant(e: Json, s: MapperState): HarnessEvent[] {
       s.toolNames.set(String(b.id), String(b.name));
       out.push({
         type: "tool_call",
-        toolUseId: String(b.id),
+        callId: String(b.id),
         name: String(b.name),
         input: b.input ?? {},
+        args: claudeArgs(String(b.name), b.input),
         ...keyOf(position),
         ...parentOf(e),
       });
+      if (TRACKED_TOOLS.has(String(b.name)) || DETAIL_TOOLS.has(String(b.name))) {
+        s.toolInputs.delete(String(b.id)); // re-inserting moves it to the newest end
+        s.toolInputs.set(String(b.id), b.input ?? {});
+        while (s.toolInputs.size > MAX_TOOL_INPUTS) {
+          const oldest = s.toolInputs.keys().next().value;
+          if (oldest === undefined) break;
+          s.toolInputs.delete(oldest);
+        }
+      }
       if (b.name === "CronCreate") s.cronCreateCalls.add(String(b.id));
       if (b.name === "CronDelete" && b.input?.id)
         out.push({ type: "cron_deleted", cronId: String(b.input.id) });
@@ -334,104 +429,6 @@ function assistant(e: Json, s: MapperState): HarnessEvent[] {
   if (msg.stop_reason === "refusal")
     out.push(...errorOnce(s, "refusal", "The model refused this request."));
   return out;
-}
-
-/** Spec §9.1: meta stays small whatever the tool printed. */
-const HUNKS_CAP_BYTES = 32 * 1024;
-const STDERR_CAP_BYTES = 16 * 1024;
-const enc = new TextEncoder();
-const dec = new TextDecoder();
-
-/** The last `cap` bytes of UTF-8 at most, never splitting a code point: a failing command's
- *  stderr ends with the error that matters. */
-function tailBytes(s: string, cap: number): string {
-  const bytes = enc.encode(s);
-  if (bytes.length <= cap) return s;
-  let start = bytes.length - cap;
-  while (start < bytes.length && ((bytes[start] ?? 0) & 0xc0) === 0x80) start++; // skip continuation bytes
-  return dec.decode(bytes.subarray(start));
-}
-
-/** Hunks in order until the array would pass 32 KiB serialized; the rest is dropped and marked. */
-function boundedHunks(patch: unknown[]): { hunks: unknown[]; partial?: true } {
-  const hunks: unknown[] = [];
-  let size = 2; // "[]"
-  for (const h of patch) {
-    const add = enc.encode(JSON.stringify(h)).length + (hunks.length ? 1 : 0); // "," between
-    if (size + add > HUNKS_CAP_BYTES) return { hunks, partial: true };
-    size += add;
-    hunks.push(h);
-  }
-  return { hunks };
-}
-
-const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
-const defined = <T extends object>(o: T) =>
-  Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
-
-/**
- * Per-tool meta from a result's `tool_use_result` (spec §9.1). Picks named fields only, so
- * `originalFile`, `file.base64` and `file.content` are never copied; anything that does not
- * fit the shared schema (an error string, a renamed field) yields no meta.
- */
-export function toolMetaOf(name: string, r: unknown): ToolMeta | undefined {
-  if (!r || typeof r !== "object" || Array.isArray(r)) return undefined;
-  const j = r as Json;
-  let meta: unknown;
-  const patched = Array.isArray(j.structuredPatch);
-  switch (name) {
-    case "Edit":
-    case "MultiEdit":
-      if (patched) meta = { tool: name, ...boundedHunks(j.structuredPatch) };
-      break;
-    case "Write":
-      if (patched) meta = { tool: "Write", type: j.type, ...boundedHunks(j.structuredPatch) };
-      break;
-    case "Bash":
-      meta = defined({
-        tool: "Bash",
-        interrupted: j.interrupted === true,
-        backgroundTaskId: typeof j.backgroundTaskId === "string" ? j.backgroundTaskId : undefined,
-        stderr:
-          typeof j.stderr === "string" && j.stderr
-            ? tailBytes(j.stderr, STDERR_CAP_BYTES)
-            : undefined,
-      });
-      break;
-    case "Read": {
-      const f = j.file ?? {};
-      if (j.type === "text")
-        meta = {
-          tool: "Read",
-          kind: "text",
-          startLine: f.startLine,
-          numLines: f.numLines,
-          totalLines: f.totalLines,
-        };
-      else if (j.type === "image")
-        meta = defined({
-          tool: "ReadImage",
-          bytes: f.originalSize,
-          width: num(f.dimensions?.originalWidth ?? f.dimensions?.displayWidth),
-          height: num(f.dimensions?.originalHeight ?? f.dimensions?.displayHeight),
-        });
-      break;
-    }
-    case "Agent": {
-      const agent = defined({
-        tool: "Agent" as const,
-        async: j.isAsync === true || j.status === "async_launched" ? true : undefined,
-        toolUses: num(j.totalToolUseCount),
-        tokens: num(j.totalTokens),
-        durationMs: num(j.totalDurationMs),
-      });
-      if (Object.keys(agent).length > 1) meta = agent;
-      break;
-    }
-  }
-  if (meta === undefined) return undefined;
-  const parsed = toolMetaSchema.safeParse(meta);
-  return parsed.success ? parsed.data : undefined;
 }
 
 const stripToolUseError = (t: string) => t.replace(/<\/?tool_use_error>/g, "").trim();
@@ -454,20 +451,32 @@ function user(e: Json, s: MapperState): HarnessEvent[] {
       out.push({
         type: "permission_denied",
         toolName: s.toolNames.get(id) ?? "",
-        toolUseId: id,
+        callId: id,
         reasonType: String(meta.permission_decision.reason_type ?? "rule"),
         reason: stripToolUseError(textOf(b.content)) || "Denied by a permission rule",
       });
     }
-    const toolMeta = single ? toolMetaOf(s.toolNames.get(id) ?? "", e.tool_use_result) : undefined;
+    const name = s.toolNames.get(id) ?? "";
+    const raw = textOf(b.content);
+    const isError = b.is_error === true;
+    const detail = single
+      ? claudeDetail(name, s.toolInputs.get(id), e.tool_use_result, raw)
+      : undefined;
+    const shown = name === "Bash" && single ? bashStdout(raw, e.tool_use_result) : raw;
+    const text = isError ? stripToolUseError(shown) : shown;
+    if (!TRACKED_TOOLS.has(name)) s.toolInputs.delete(id);
     out.push({
       type: "tool_result",
-      toolUseId: String(b.tool_use_id),
-      content: textOf(b.content),
-      isError: b.is_error === true,
-      ...(toolMeta ? { meta: toolMeta } : {}),
+      callId: id,
+      isError,
+      text,
+      ...(detail ? { detail } : {}),
       ...parentOf(e),
     });
+    if (s.inputPending && !e.parent_tool_use_id) {
+      s.inputPending = false;
+      out.push({ type: "input_accepted" });
+    }
     const r = e.tool_use_result;
     if (s.cronCreateCalls.has(String(b.tool_use_id)) && r?.id) {
       s.cronCreateCalls.delete(String(b.tool_use_id));
@@ -515,7 +524,7 @@ function usageOf(e: Json, s: MapperState): HarnessEvent {
     model: top?.[0] ?? s.lastModel ?? "unknown",
     inputTokens: sum("inputTokens"),
     outputTokens: sum("outputTokens"),
-    cacheReadTokens: sum("cacheReadInputTokens"),
+    cachedInputTokens: sum("cacheReadInputTokens"),
     cacheWriteTokens: sum("cacheCreationInputTokens"),
     costUsd: Math.max(0, cost),
     durationMs: Number(e.duration_ms ?? 0),
@@ -542,7 +551,7 @@ function result(e: Json, s: MapperState): HarnessEvent[] {
     out.push({
       type: "permission_denied",
       toolName: String(d.tool_name ?? s.toolNames.get(id) ?? ""),
-      toolUseId: id,
+      callId: id,
       reasonType: "rule",
       reason: "Denied by a permission rule",
     });
@@ -571,6 +580,7 @@ function result(e: Json, s: MapperState): HarnessEvent[] {
     ...(typeof e.num_turns === "number" ? { numTurns: e.num_turns } : {}),
   });
   s.cronWakeupPending = false;
+  s.toolInputs.clear();
   if (e.local_command === "compact") s.manualCompactPending = false;
   s.blocks.reset();
   s.stream = createStreamState();
@@ -646,13 +656,11 @@ export function mapLine(line: unknown, s: MapperState, lineNo?: number): MappedL
     case "command_lifecycle":
       if (e.state === "started" && e.wakeup_source) s.cronWakeupPending = true;
       break;
-    case "control_response":
-      break;
     case "stream_event":
       s.live.push(...mapStreamEvent(e, s.stream));
       break;
     default:
-      out.push(...unmapped(String(e.type), s));
+      if (!isIgnored(String(e.type))) out.push(...unmapped(String(e.type), e, s));
   }
   return { events: out, live: stamped() };
 }

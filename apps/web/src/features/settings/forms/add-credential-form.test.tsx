@@ -361,6 +361,19 @@ it("with two harnesses a Harness radiogroup comes first and the kind list follow
   expect(within(dialog).getByText("Recommended for large fleets")).toBeInTheDocument();
 });
 
+it("changing the harness clears a typed key, so one provider's key is never submitted to the other", async () => {
+  const { dialog } = renderSheet({ harnesses: BOTH });
+  await userEvent.click(within(dialog).getByRole("radio", { name: "Paste an API key" }));
+  fireEvent.change(within(dialog).getByLabelText("Key"), {
+    target: { value: "sk-ant-api03-typed" },
+  });
+  await userEvent.click(within(dialog).getByRole("radio", { name: "Codex" }));
+  expect(within(dialog).getByLabelText("Key")).toHaveValue("");
+  await userEvent.click(within(dialog).getByRole("radio", { name: "Claude Code" }));
+  await userEvent.click(within(dialog).getByRole("radio", { name: "Paste an API key" }));
+  expect(within(dialog).getByLabelText("Key")).toHaveValue("");
+});
+
 it("saving a Codex key posts harness codex and kind api_key", async () => {
   routes[CREATE] = () =>
     ok({ credential: cred({ name: "oai", harness: "codex", kind: "api_key" }) }, 201);

@@ -1,4 +1,4 @@
-import { harnessIdSchema, harnessListSchema } from "@open-factory/shared";
+import { HARNESSES, harnessIdSchema, harnessListSchema } from "@open-factory/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { requireUser } from "../auth/require-user.ts";
@@ -19,6 +19,7 @@ export const harnessRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }
       harnessCapabilities: a.harnessCapabilities,
       credentialKinds: [...a.credentialKinds],
       runtimes: [...a.runtimes],
+      ...(HARNESSES[a.id].localRisk ? { localRisk: HARNESSES[a.id].localRisk } : {}),
     })),
   }));
   /** The models a harness offers, with each one's efforts where it has them (spec §13.6); Configure's suggestions. */

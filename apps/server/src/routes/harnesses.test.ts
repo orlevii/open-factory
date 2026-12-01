@@ -42,6 +42,8 @@ test("an installed harness is listed with its label, capabilities, credential ki
     runtimes: ["docker", "local"],
   });
   expect(codex.harnessCapabilities.slashCommands).toBe(false);
+  expect(codex.localRisk).toBe("codex-local");
+  expect(claude).not.toHaveProperty("localRisk");
 });
 
 test("a harness whose binary doesn't run is reported not installed", async () => {

@@ -91,6 +91,40 @@ describe("prepareCodexWorkspace", () => {
     expect(readFileSync(path.join(workdir, "AGENTS.md"), "utf8")).toBe("my notes");
   });
 
+  it("local and Docker get the same config.toml and rules (spec §13.1: the same settings in both)", async () => {
+    const settings = { web_search: "disabled", forbidden_commands: [["rm", "-rf"], ["sudo"]] };
+    const read = () => ({
+      toml: readFileSync(path.join(home(), "config.toml"), "utf8"),
+      rules: readFileSync(path.join(home(), "rules", "factory.rules"), "utf8"),
+    });
+    await prepareCodexWorkspace(ctx({ settings, runtime: "docker" }));
+    const docker = read();
+    await prepareCodexWorkspace(ctx({ settings, runtime: "local" }));
+    expect(read()).toEqual(docker);
+    expect(docker.toml).toContain('sandbox_mode = "danger-full-access"');
+    expect(docker.toml).toContain('approval_policy = "never"');
+    expect(docker.rules).toBe(
+      'prefix_rule(pattern=["rm", "-rf"], decision="forbidden")\nprefix_rule(pattern=["sudo"], decision="forbidden")\n',
+    );
+  });
+
+  it("a local start never touches the host user's home (no $HOME/.agents/skills scrub)", async () => {
+    const fakeHome = path.join(root, "host-home");
+    const planted = path.join(fakeHome, ".agents", "skills", "mine");
+    mkdirSync(planted, { recursive: true });
+    writeFileSync(path.join(planted, "SKILL.md"), "keep");
+    const was = process.env.HOME;
+    process.env.HOME = fakeHome;
+    try {
+      await prepareCodexWorkspace(ctx({ runtime: "local" }));
+    } finally {
+      if (was === undefined) delete process.env.HOME;
+      else process.env.HOME = was;
+    }
+    expect(readFileSync(path.join(planted, "SKILL.md"), "utf8")).toBe("keep");
+    expect(readdirSync(path.join(fakeHome, ".agents", "skills"))).toEqual(["mine"]);
+  });
+
   it("links skills at .agents/skills and empties .codex-home/skills except .system", async () => {
     mkdirSync(path.join(home(), "skills", ".system"), { recursive: true });
     mkdirSync(path.join(home(), "skills", "planted"), { recursive: true });

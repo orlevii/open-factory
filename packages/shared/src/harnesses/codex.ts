@@ -21,6 +21,7 @@ export const CODEX: HarnessMeta = {
     selfStartedTurns: false,
   },
   runtimes: ["docker", "local"],
+  localRisk: "codex-local",
   credentialKinds: ["api_key"],
   // The model decides (`codexEfforts`); this is the superset a config may name before a model is known.
   efforts: [],

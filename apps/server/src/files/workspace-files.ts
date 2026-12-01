@@ -28,6 +28,8 @@ import { resolveWalked } from "./walked-path.ts";
 
 export const MAX_LIST_ENTRIES = 1000;
 
+const CREDENTIAL_MESSAGE = "This file holds a credential and is never shown.";
+
 const byName = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
@@ -73,6 +75,23 @@ export class WorkspaceFiles {
   private readonly locks = new KeyLock();
 
   constructor(private readonly factoryHome: string) {}
+
+  /**
+   * Refuses a path whose real location is under `<factory home>/state`, where the factory keeps credentials (a local
+   * Codex agent's `.codex-home/auth.json` links there). Links are followed on purpose, so this is checked on the
+   * resolved path.
+   */
+  private async refuseCredential(file: string): Promise<void> {
+    // A file that isn't there yet (a save creating one) is judged by its folder.
+    const real =
+      (await realpath(file).catch(() => undefined)) ??
+      (await realpath(path.dirname(file)).catch(() => undefined));
+    if (real === undefined) return;
+    const state = await realpath(path.join(this.factoryHome, "state")).catch(() => undefined);
+    if (state === undefined) return;
+    if (real === state || real.startsWith(state + path.sep))
+      throw new ApiError(403, "credential_protected", CREDENTIAL_MESSAGE);
+  }
 
   /** Throws 404 workspace_deleted when agents/<ref>/workspace isn't a folder. */
   async root(ref: string): Promise<string> {
@@ -156,6 +175,7 @@ export class WorkspaceFiles {
     try {
       const own = segments.length > 0 ? await lstat(file) : undefined;
       const linkTarget = own?.isSymbolicLink() ? await readlink(file) : undefined;
+      await this.refuseCredential(file);
       const info = await stat(file);
       const base = {
         path: segments.join("/"),
@@ -199,6 +219,7 @@ export class WorkspaceFiles {
     const notRegular = () =>
       new ApiError(422, "not_a_regular_file", "Only regular files can be downloaded.");
     try {
+      await this.refuseCredential(file);
       const info = await stat(file);
       if (info.isDirectory()) throw notFile();
       if (!info.isFile()) throw notRegular();
@@ -250,6 +271,7 @@ export class WorkspaceFiles {
             }),
             path.basename(walked),
           );
+      await this.refuseCredential(real);
       return await this.locks.run(real, async () => {
         const existing = await stat(real).catch(missingAsUndefined);
         if (existing && !existing.isFile()) throw notRegularFile();

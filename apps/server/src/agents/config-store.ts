@@ -10,6 +10,7 @@ import {
   foreignConfigFile,
   HARNESS_CONFIG_FILES,
   HARNESSES,
+  type HarnessId,
   harnessIdSchema,
   type ProfileIssue,
   schemaIssueMessage,
@@ -111,6 +112,17 @@ export class AgentConfigStore {
       out[f] = { content, hash: content === null ? null : sha256(content) };
     }
     return out;
+  }
+
+  /** The harness agent.yaml names (read leniently from that file alone); undefined when unknown. */
+  async harnessOf(ref: string): Promise<HarnessId | undefined> {
+    try {
+      const y = parseYaml((await readOne(new SafeFs(this.root(ref)), "agent.yaml")) ?? "");
+      const h = harnessIdSchema.safeParse(isObj(y.value) ? y.value.harness : undefined);
+      return h.success ? h.data : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   /**

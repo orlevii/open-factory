@@ -1,5 +1,6 @@
 import { type Actor, type ConfigDoc, HARNESS_FIXED, type HarnessId } from "@open-factory/shared";
 import { describe, expect, test } from "vitest";
+import { FIELD_MSG } from "../field-messages.ts";
 import { harnessChangeIssue, validateConfigWrite } from "./config-validate.ts";
 
 const human: Actor = { kind: "human", ref: "k7x2m9qd", handle: "or" };
@@ -33,6 +34,7 @@ const check = (
     local?: boolean;
     localKits?: string[];
     localRuntimeAllowed?: boolean;
+    acknowledgedRisk?: string;
     persistent?: boolean;
     persona?: string;
     handle?: string;
@@ -53,6 +55,7 @@ const check = (
     local: o.local ?? false,
     localKits: new Set(o.localKits ?? []),
     localRuntimeAllowed: o.localRuntimeAllowed ?? true,
+    ...(o.acknowledgedRisk !== undefined ? { acknowledgedRisk: o.acknowledgedRisk } : {}),
   });
 const messages = (...a: Parameters<typeof check>) => check(...a).map((i) => i.message);
 
@@ -656,5 +659,63 @@ describe("effort per model (spec §13.6)", () => {
     expect(messages(doc({ effort: "max" }), { efforts: claude })).toEqual([
       "Claude Code doesn't support effort max.",
     ]);
+  });
+});
+
+describe("local Codex (spec §13.1)", () => {
+  const codex = (yaml: Record<string, unknown> = {}) =>
+    doc({ harness: "codex", credential: "openai-key", ...yaml });
+  const ACK = "Running Codex locally needs your explicit acknowledgement.";
+
+  test("a human's create or change to local needs the acknowledgement", () => {
+    expect(messages(codex({ runtime: "local" }), { before: null })).toEqual([ACK]);
+    expect(messages(codex({ runtime: "local" }), { before: codex() })).toEqual([ACK]);
+    expect(
+      messages(codex({ runtime: "local" }), { before: codex(), acknowledgedRisk: "claude-local" }),
+    ).toEqual([ACK]);
+  });
+  test("with the acknowledgement it is accepted", () => {
+    expect(
+      messages(codex({ runtime: "local" }), { before: null, acknowledgedRisk: "codex-local" }),
+    ).toEqual([]);
+    expect(
+      messages(codex({ runtime: "local" }), { before: codex(), acknowledgedRisk: "codex-local" }),
+    ).toEqual([]);
+  });
+  test("later edits that keep local don't ask again; docker never asks", () => {
+    expect(
+      messages(codex({ runtime: "local", model: "x" }), { before: codex({ runtime: "local" }) }),
+    ).toEqual([]);
+    expect(messages(codex({ runtime: "docker" }), { before: codex({ runtime: "local" }) })).toEqual(
+      [],
+    );
+    expect(messages(codex(), { before: null })).toEqual([]);
+  });
+  test("a stored local file naming no harness fails closed: writing harness codex needs the acknowledgement", () => {
+    const noHarness = { ...doc({}), yaml: { runtime: "local" } };
+    expect(messages(codex({ runtime: "local" }), { before: noHarness })).toContain(ACK);
+    expect(
+      messages(codex({ runtime: "local" }), {
+        before: noHarness,
+        acknowledgedRisk: "codex-local",
+      }),
+    ).not.toContain(ACK);
+  });
+  test("Claude Code asks for nothing", () => {
+    expect(messages(doc({ runtime: "local" }), { before: null })).toEqual([]);
+  });
+  test("an agent actor's local write is a human-only refusal", () => {
+    expect(
+      messages(codex({ runtime: "local" }), {
+        actor: agent,
+        before: codex({ runtime: "local" }),
+        beforeRuntime: "local",
+      }),
+    ).toContain("Only a human can run Codex locally.");
+  });
+  test("local turned off by the factory is refused as today, with no second sentence", () => {
+    expect(
+      messages(codex({ runtime: "local" }), { before: codex(), localRuntimeAllowed: false }),
+    ).toEqual([FIELD_MSG.localDisabled]);
   });
 });

@@ -79,6 +79,7 @@ export function FormFrame({
   pending,
   submitDisabled = false,
   hideSubmit = false,
+  hideCancel = false,
   submitClassName,
   pendingExtra,
   outcome,
@@ -104,6 +105,8 @@ export function FormFrame({
   reveal?: boolean;
   /** No primary: the body has its own action (ChatGPT's Start sign-in), so none here would be dead. */
   hideSubmit?: boolean;
+  /** Inline and embedded: no Cancel, while the body has its own (a live ChatGPT sign-in's). The sheet's Close stays. */
+  hideCancel?: boolean;
   /** Sheet frame only: a quiet note at the footer's left ("Draft restored · Discard"). */
   left?: ReactNode;
   /** Embedded frame only. */
@@ -224,16 +227,18 @@ export function FormFrame({
               {pending ? pendingLabel : submitLabel}
             </Button>
           )}
-          <Button
-            type="button"
-            variant="ghost"
-            inForm
-            data-skip-validate
-            aria-disabled={pending || undefined}
-            onClick={() => !pending && onCancel()}
-          >
-            Cancel
-          </Button>
+          {hideCancel ? null : (
+            <Button
+              type="button"
+              variant="ghost"
+              inForm
+              data-skip-validate
+              aria-disabled={pending || undefined}
+              onClick={() => !pending && onCancel()}
+            >
+              Cancel
+            </Button>
+          )}
         </div>
       </div>
     );
@@ -248,6 +253,7 @@ export function FormFrame({
         pendingLabel={pendingLabel}
         pending={pending}
         hideSubmit={hideSubmit}
+        hideCancel={hideCancel}
         outcome={outcome}
         ref={setForm as (el: HTMLFormElement | null) => void}
         autoFocusId={autoFocusId}

@@ -447,3 +447,49 @@ it("while a ChatGPT sign-in is live Name, Harness and Method are locked, with th
     note.id,
   );
 });
+
+it("while a ChatGPT sign-in is waiting the embedded form has exactly one Cancel, the panel's; the footer's returns after cancelling", async () => {
+  routes["GET /api/codex-sign-in"] = () => ok({ available: true, attempt: null });
+  routes["POST /api/codex-sign-in"] = () =>
+    ok({
+      attempt: {
+        attemptId: "c1",
+        state: "awaiting_approval",
+        verificationUrl: "https://auth.openai.com/codex/device",
+        userCode: "ABCD-EFGH5",
+        purpose: "create",
+        name: "gpt",
+      },
+    });
+  routes["POST /api/codex-sign-in/wait"] = () => new Promise<Response>(() => {});
+  routes["DELETE /api/codex-sign-in/c1"] = () => ok(null, 204);
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <SetupProbe />
+      <AddCredentialForm
+        frame="embedded"
+        existing={[]}
+        embed={{
+          id: "e1",
+          focusOnOpen: false,
+          onDirty: () => {},
+          start: { name: "gpt", method: "chatgpt" },
+          save: () => {},
+        }}
+        harness={{ id: "codex", credentialKinds: ["api_key"] }}
+        onDone={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  const group = await screen.findByRole("group");
+  expect(within(group).getAllByRole("button", { name: "Cancel" })).toHaveLength(1);
+  await userEvent.click(await within(group).findByRole("button", { name: "Start sign-in" }));
+  await within(group).findByText("Locked while a sign-in is in progress");
+  expect(within(group).getAllByRole("button", { name: "Cancel" })).toHaveLength(1);
+  await userEvent.click(within(group).getByRole("button", { name: "Cancel" }));
+  await within(group).findByRole("button", { name: "Start sign-in" });
+  expect(within(group).getAllByRole("button", { name: "Cancel" })).toHaveLength(1);
+  expect(within(group).queryByText("Locked while a sign-in is in progress")).toBeNull();
+});

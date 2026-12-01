@@ -78,6 +78,16 @@ export function OpenError({
   );
 }
 
+/** The server never shows a file that holds a credential: a plain statement under the name, nothing to retry. */
+export function CredentialProtected({ name, message }: { name: string; message: string }) {
+  return (
+    <div className="grid gap-1">
+      {name !== "" && <p className={`${muted} break-words`}>{visibleControls(name)}</p>}
+      <p className="text-sm">{message}</p>
+    </div>
+  );
+}
+
 /** Static plates at the real heights: eight tree rows, then the pane's strip and body. */
 export function TreeSkeleton() {
   return (

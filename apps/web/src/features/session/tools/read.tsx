@@ -17,32 +17,6 @@ const filePath = (row: ToolRow) => {
 };
 const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1) || path;
 
-// `     1→text` (current CLI) or `1\ttext` (older): the file's line number, then the line.
-const NUMBERED = /^\s*(\d+)(?:→|\t)(.*)$/;
-
-/** A Read result's lines with the `N→` prefixes taken off into numbers. A `<system-reminder>` block
- *  the CLI appends is dropped; any other unnumbered line is kept without a number. */
-export function parseNumbered(content: string): Line[] {
-  const out: Line[] = [];
-  let reminder = false;
-  for (const raw of content.replace(/\r\n/g, "\n").split("\n")) {
-    const m = NUMBERED.exec(raw);
-    if (m && !reminder) {
-      out.push({ n: Number(m[1]), text: m[2] ?? "" });
-      continue;
-    }
-    const t = raw.trim();
-    if (t.startsWith("<system-reminder>")) reminder = true;
-    if (reminder) {
-      if (t.endsWith("</system-reminder>")) reminder = false;
-      continue;
-    }
-    out.push({ n: null, text: raw });
-  }
-  while (out.length > 0 && out.at(-1)?.n === null && !out.at(-1)?.text.trim()) out.pop();
-  return out;
-}
-
 /** How many lines show before "Show all": 12 lines or 2,000 characters, at least one line. */
 function shownCount(lines: Line[]): number {
   let chars = 0;
@@ -149,7 +123,15 @@ function ShowContent({ content, path }: { content: string; path: string }) {
   const [open, setOpen] = useState(false);
   // Bidi and control characters dropped, as in diffs, so the text reads as it runs (Trojan source).
   const lines = useMemo(
-    () => (open ? parseNumbered(content).map((l) => ({ ...l, text: cleanCode(l.text) })) : []),
+    // TEMP (T-8 Task 4): parseNumbered moved to packages/harness/src/claude/read-result.ts; until
+    // Task 9 feeds the lines from the row's op detail, the gutter shows no numbers.
+    () =>
+      open
+        ? content
+            .replace(/\r\n/g, "\n")
+            .split("\n")
+            .map((text) => ({ n: null as number | null, text: cleanCode(text) }))
+        : [],
     [open, content],
   );
   if (!open) return <ExpandButton onExpand={() => setOpen(true)}>Show content</ExpandButton>;

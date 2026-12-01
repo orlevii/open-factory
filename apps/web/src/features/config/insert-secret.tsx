@@ -1,10 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
+import { isStrictEnvDisplayName } from "@open-factory/shared";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { secretsQueryOptions } from "@/features/settings/api";
 import { CONFIG_COPY } from "./messages";
+import { isRec } from "./tolerant";
 
 /** Where a value's caret was when it was left: saved on blur (which also covers touch), in a ref, never in state. */
 export type Caret = { start: number; end: number };
@@ -25,22 +24,29 @@ export function insertReference(
 }
 
 /**
- * "Insert secret" (spec §12.2), the ghost action in a value's label row. It opens a popover from its trigger with the
- * factory's secrets and "Add secret", which the caller answers by expanding Add secret inline (`onAddSecret`, with the
- * trigger to return focus to). The caller inserts (`onPick`) and moves focus into its value, so the popover doesn't
- * return focus to this trigger then.
+ * The env names a `${NAME}` reference may use for a secret: the file's own `secrets:` map's names, sorted. Only names
+ * plain enough to show (spec §6): a token pasted as a name is never offered.
+ */
+export function secretEnvNames(secrets: unknown): string[] {
+  return isRec(secrets) ? Object.keys(secrets).filter(isStrictEnvDisplayName).sort() : [];
+}
+
+/**
+ * "Insert secret" (spec §13.0), the ghost action in a value's label row. It opens a popover from its trigger with the
+ * secret-backed env names this agent or profile sets (`${GH_TOKEN}` reads the env var, never a secret's key). The caller
+ * inserts (`onPick`) and moves focus into its value, so the popover doesn't return focus to this trigger then.
  */
 export function InsertSecret({
   label,
+  names,
   onPick,
-  onAddSecret,
 }: {
   /** "Insert secret into header value 2": rows repeat, so each trigger names its value. */
   label: string;
+  /** From `secretEnvNames`. */
+  names: readonly string[];
   onPick: (name: string) => void;
-  onAddSecret: (trigger: HTMLElement | null) => void;
 }) {
-  const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const picked = useRef(false);
   const pick = (name: string) => {
@@ -48,15 +54,10 @@ export function InsertSecret({
     setOpen(false);
     onPick(name);
   };
-  const addSecret = () => {
-    picked.current = true;
-    setOpen(false);
-    onAddSecret(trigger.current);
-  };
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button ref={trigger} type="button" variant="ghost" size="xs" aria-label={label}>
+        <Button type="button" variant="ghost" size="xs" aria-label={label}>
           {CONFIG_COPY.insertSecret}
         </Button>
       </PopoverTrigger>
@@ -65,51 +66,31 @@ export function InsertSecret({
         aria-label={CONFIG_COPY.insertSecret}
         className="w-[min(18rem,calc(100vw-2rem))] gap-1 p-1"
         onCloseAutoFocus={(e) => {
-          // A pick moves focus into the value (or the sheet takes it): don't pull it back to the trigger.
+          // A pick moves focus into the value: don't pull it back to the trigger.
           if (picked.current) e.preventDefault();
           picked.current = false;
         }}
       >
-        <SecretChoices onPick={pick} />
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="justify-start"
-          onClick={addSecret}
-        >
-          <Plus aria-hidden="true" />
-          {CONFIG_COPY.addSecret}
-        </Button>
+        {names.length === 0 ? (
+          <p className="px-2 py-1.5 text-sm text-muted-foreground">{CONFIG_COPY.noSecretEnv}</p>
+        ) : (
+          <ul aria-label="Secrets" className="grid max-h-60 overflow-y-auto overscroll-contain">
+            {names.map((n) => (
+              <li key={n}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="w-full justify-start font-mono text-[0.8125rem] [overflow-wrap:anywhere]"
+                  onClick={() => pick(n)}
+                >
+                  {n}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
       </PopoverContent>
     </Popover>
-  );
-}
-
-/** Mounted only while the popover is open: the secrets list is fetched on the first look, through the shared query. */
-function SecretChoices({ onPick }: { onPick: (name: string) => void }) {
-  const q = useQuery(secretsQueryOptions);
-  const line = (text: string) => (
-    <p className="px-2 py-1.5 text-sm text-muted-foreground">{text}</p>
-  );
-  if (q.isPending) return line(CONFIG_COPY.secretsLoading);
-  if (q.isError) return line(CONFIG_COPY.secretsLoadError);
-  if (q.data.length === 0) return line(CONFIG_COPY.noSecrets);
-  return (
-    <ul aria-label="Secrets" className="grid max-h-60 overflow-y-auto overscroll-contain">
-      {q.data.map((s) => (
-        <li key={s.name}>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="w-full justify-start font-mono text-[0.8125rem]"
-            onClick={() => onPick(s.name)}
-          >
-            {s.name}
-          </Button>
-        </li>
-      ))}
-    </ul>
   );
 }

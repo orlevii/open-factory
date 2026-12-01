@@ -163,7 +163,8 @@ test("a hand-off that throws for one recipient is that recipient's start_failed,
 test("start_failed keeps that recipient's row pending", async () => {
   const t2 = await makeTestApp({ harnessDriver: new FakeDriver() });
   try {
-    await t2.seedAgent({ handle: "bad", yaml: { secrets: ["GH_TOKEN"] } });
+    // A missing secret: the key it names has no row, so the start fails.
+    await t2.seedAgent({ handle: "bad", yaml: { secrets: { GH_TOKEN: "no-such-key" } } });
     await t2.seedAgent({ handle: "fine" });
     const cookie = (await t2.signUpUser({ handle: "or2" })).cookie;
     const res = await t2.app.inject({
@@ -174,7 +175,7 @@ test("start_failed keeps that recipient's row pending", async () => {
     });
     expect(res.statusCode).toBe(202);
     const [bad, fine] = res.json().results;
-    const reason = "Secret GH_TOKEN isn't set. Add it in Settings → Secrets.";
+    const reason = "Secret for GH_TOKEN isn't set. Add it in Settings → Secrets.";
     expect(bad).toEqual({
       to: expect.stringMatching(/^<@[0-9a-z]{8}\|bad>$/),
       status: "start_failed",

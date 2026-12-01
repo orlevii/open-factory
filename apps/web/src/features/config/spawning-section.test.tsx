@@ -7,13 +7,14 @@ import { type HarnessProps, ScopeHarness } from "@/test/config-harness";
 import { json, mockApi } from "@/test/mock-api";
 import { SpawningSection } from "./spawning-section";
 
-const profile = (name: string, description: string, errors = 0) => ({
+const profile = (name: string, description: string, errors = 0, secretEnvNames: string[] = []) => ({
   name,
   displayName: name,
   description,
   errors,
   warnings: 0,
   spawnableBy: 0,
+  secretEnvNames,
 });
 
 let off = () => {};
@@ -24,8 +25,9 @@ beforeEach(() => {
       json({
         dir: "/p",
         profiles: [
-          profile("designer", "Reviews UI against DESIGN.md."),
+          profile("designer", "Reviews UI against DESIGN.md.", 0, ["FIGMA_TOKEN", "bad-name"]),
           profile("dev", "Implements tasks."),
+          profile("bot", "Uses lowercase names.", 0, ["gh_token", "x-y"]),
           profile("broken", "Has errors.", 2),
         ],
       }),
@@ -94,4 +96,22 @@ test("a failed background refetch keeps the red missing rows", async () => {
   mockApi({ "GET /api/profiles": () => json({ error: { code: "x", message: "x" } }, 500) });
   await client.refetchQueries({ queryKey: ["profiles"] });
   expect(within(section()).getByText("Profile gone is missing")).toBeInTheDocument();
+});
+
+test("picking a profile with secrets shows the consent note in the picker footer; one without shows none", async () => {
+  show();
+  await userEvent.click(screen.getByRole("button", { name: "Allow profiles…" }));
+  const list = await screen.findByRole("listbox");
+  await userEvent.click(within(list).getByRole("option", { name: /dev/ }));
+  expect(screen.queryByText(/Spawned agents get/)).toBeNull();
+  await userEvent.click(within(list).getByRole("option", { name: /designer/ }));
+  // A name that isn't a strict env name is counted, never echoed: the grant is never under-reported.
+  expect(
+    await screen.findByText("Spawned agents get designer's secrets: FIGMA_TOKEN and 1 more."),
+  ).toBeInTheDocument();
+  await userEvent.click(within(list).getByRole("option", { name: /bot/ }));
+  expect(
+    await screen.findByText("Spawned agents get bot's secrets: 2 entries."),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/bad-name|gh_token|x-y/)).toBeNull();
 });

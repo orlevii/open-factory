@@ -1,5 +1,5 @@
 import { ApiError, apiFetch, type Me, meSchema } from "@open-factory/shared";
-import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import { type QueryClient, queryOptions, useQuery } from "@tanstack/react-query";
 
 /** The signed-in user, as `GET /api/me` answers (handle and ref come from the user's principal). */
 export type Session = { user: Me };
@@ -33,4 +33,13 @@ export const SESSION_GUARD_RETRIES = 4;
 export async function refreshSession(qc: QueryClient) {
   await qc.invalidateQueries({ queryKey: ["session"] });
   return qc.fetchQuery(sessionQueryOptions);
+}
+
+/**
+ * Whether the viewer is a person: `/api/me` answers only a signed-in user (agents act through the org tools and hold
+ * no session here). Humans-only affordances (the inline "New secret", spec §13.0) read this; while the session is
+ * unknown they stay hidden.
+ */
+export function useViewerIsHuman(): boolean {
+  return useQuery(sessionQueryOptions).data?.user !== undefined;
 }

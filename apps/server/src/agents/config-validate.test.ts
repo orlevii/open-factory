@@ -15,7 +15,7 @@ const refs = () => ({
   projects: new Set(["acme"]),
   credentials: new Set(["work"]),
   profiles: new Set(["designer"]),
-  secrets: new Set(["GH_TOKEN"]),
+  secrets: new Set(["github-token"]),
 });
 const check = (
   after: ConfigDoc,
@@ -50,7 +50,7 @@ describe("validateConfigWrite", () => {
           credential: "work",
           projects: ["acme"],
           may_spawn: ["designer"],
-          secrets: ["GH_TOKEN"],
+          secrets: { GH_TOKEN: "github-token" },
           env: { LOG_LEVEL: "debug" },
         }),
       ),
@@ -119,12 +119,182 @@ describe("validateConfigWrite", () => {
 
   test("references: an unregistered project, a missing credential and a missing secret", () => {
     expect(
-      messages(doc({ projects: ["nope"], credential: "gone", secrets: ["NOPE_TOKEN"] })),
+      messages(doc({ projects: ["nope"], credential: "gone", secrets: { NOPE_TOKEN: "nope" } })),
     ).toEqual([
       "Project nope isn't registered.",
       "Credential gone doesn't exist.",
-      "Secret NOPE_TOKEN isn't set. Add it in Settings → Secrets.",
+      "No such secret.",
     ]);
+  });
+
+  describe("a token pasted as a secrets env name reaches no issue", () => {
+    const GH36 = `ghp_${"abc123XYZ".repeat(4)}`.slice(0, 36);
+    test.each(["sk-ant-x", "glpat-abcDEF123"])(
+      "%s fails ENV_NAME: path is secrets, constant message",
+      (token) => {
+        for (const target of ["agent", "profile"] as const) {
+          const issues = validateConfigWrite({
+            target,
+            before: doc({}),
+            after: doc({
+              ...(target === "profile" ? { description: "d" } : {}),
+              secrets: { [token]: "github-token" },
+            }),
+            actor: human,
+            refs: refs(),
+            local: false,
+            localRuntimeAllowed: true,
+          });
+          expect(issues.map((i) => [i.path, i.message])).toEqual([
+            ["secrets", "Use A–Z, 0–9 and _."],
+          ]);
+          expect(JSON.stringify(issues)).not.toContain(token);
+        }
+      },
+    );
+    test("a token-shaped name that passes ENV_NAME is redacted in the path", () => {
+      for (const secrets of [{ [GH36]: "nope" }]) {
+        const issues = check(doc({ secrets }), { actor: agent });
+        expect(issues.length).toBeGreaterThan(0);
+        expect(JSON.stringify(issues)).not.toContain(GH36);
+        expect(JSON.stringify(issues)).not.toContain("ghp_abc");
+      }
+    });
+  });
+
+  // Matches none of the redaction shapes: only the issue's shape keeps it out.
+  test.each([
+    ["env", { env: { "sk-proj-AbCdEf123": "x" } }],
+    ["secrets", { secrets: { "sk-proj-AbCdEf123": "GH" } }],
+    ["secrets", { secrets: { "sk-proj-AbCdEf123": "github-token" } }],
+  ])("a token as a name in %s: reaches no path or message", (map, yaml) => {
+    for (const target of ["agent", "profile"] as const) {
+      const issues = validateConfigWrite({
+        target,
+        before: doc({}),
+        after: doc({ ...(target === "profile" ? { description: "d" } : {}), ...yaml }),
+        actor: human,
+        refs: refs(),
+        local: false,
+        localRuntimeAllowed: true,
+      });
+      expect(issues.length).toBeGreaterThan(0);
+      expect(issues.every((i) => i.path === map)).toBe(true);
+      expect(JSON.stringify(issues)).not.toContain("sk-proj");
+      expect(JSON.stringify(issues)).not.toContain("AbCdEf123");
+    }
+  });
+
+  describe("secrets: ENV: key assignments", () => {
+    test.each(["CLAUDE_CONFIG_DIR", "PATH", "HOME", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES"])(
+      "a human mapping %s is refused with the constant tier-1 copy",
+      (name) => {
+        expect(check(doc({ secrets: { [name]: "github-token" } }))).toEqual([
+          {
+            severity: "error",
+            file: "agent.yaml",
+            path: `secrets.${name}`,
+            message: "Reserved by the factory.",
+          },
+        ]);
+      },
+    );
+
+    test("an agent mapping a tier-1 name gets the tier-1 copy once, not the tier-2 one too", () => {
+      expect(check(doc({ secrets: { PATH: "github-token" } }), { actor: agent })).toEqual([
+        {
+          severity: "error",
+          file: "agent.yaml",
+          path: "secrets.PATH",
+          message: "Reserved by the factory.",
+        },
+      ]);
+    });
+
+    test("HTTPS_PROXY: valid for a human, refused for an agent with a constant message", () => {
+      const after = doc({ secrets: { HTTPS_PROXY: "github-token" } });
+      expect(check(after)).toEqual([]);
+      const issues = check(after, { actor: agent });
+      expect(issues).toEqual([
+        {
+          severity: "error",
+          file: "agent.yaml",
+          path: "agent.secrets.HTTPS_PROXY",
+          message: "Only a human can set this.",
+        },
+      ]);
+    });
+
+    test("an agent re-pointing a refused name a human set is refused; leaving it is not", () => {
+      const human_ = doc({ secrets: { HTTPS_PROXY: "github-token" } });
+      expect(check(human_, { actor: agent, before: human_ })).toEqual([]);
+      expect(
+        messages(doc({ secrets: { HTTPS_PROXY: "other" } }), { actor: agent, before: human_ }),
+      ).toContain("Only a human can set this.");
+    });
+
+    test("a missing key is No such secret. at the entry's path", () => {
+      expect(check(doc({ secrets: { NPM_TOKEN: "npm-token" } }))).toEqual([
+        {
+          severity: "error",
+          file: "agent.yaml",
+          path: "secrets.NPM_TOKEN",
+          message: "No such secret.",
+        },
+      ]);
+    });
+
+    // Review Focus 2: a value pasted where a key goes never reaches a message.
+    test.each(["ghpabc123", "ghp_abc123"])(
+      "a pasted token as a key (%s) is refused and never echoed",
+      (token) => {
+        const issues = check(doc({ secrets: { GH_TOKEN: token } }));
+        expect(issues).toHaveLength(1);
+        expect(issues[0]).toMatchObject({ severity: "error", path: "secrets.GH_TOKEN" });
+        expect(JSON.stringify(issues)).not.toContain(token);
+        // Every secrets message is a constant: no env name in it either.
+        expect(issues[0]?.message).not.toContain("GH_TOKEN");
+      },
+    );
+
+    test("a syntactically valid pasted token is No such secret.", () => {
+      expect(messages(doc({ secrets: { GH_TOKEN: "ghpabc123" } }))).toEqual(["No such secret."]);
+    });
+
+    test("the same name in env and secrets is the in-layer constant, without the name", () => {
+      expect(check(doc({ env: { GH_TOKEN: "x" }, secrets: { GH_TOKEN: "github-token" } }))).toEqual(
+        [
+          {
+            severity: "error",
+            file: "agent.yaml",
+            path: "secrets.GH_TOKEN",
+            message: "Already set here: pick one.",
+          },
+        ],
+      );
+    });
+
+    test("profile target: the same rules", () => {
+      const p = (secrets: Record<string, string>, actor: Actor = human) =>
+        validateConfigWrite({
+          target: "profile",
+          before: null,
+          after: { yaml: { description: "D.", secrets }, settings: {}, mcp: { mcpServers: {} } },
+          actor,
+          refs: refs(),
+          local: false,
+          localRuntimeAllowed: true,
+        }).map((i) => [i.path, i.message]);
+      expect(p({ CLAUDE_CONFIG_DIR: "github-token" })).toEqual([
+        ["secrets.CLAUDE_CONFIG_DIR", "Reserved by the factory."],
+      ]);
+      expect(p({ HTTPS_PROXY: "github-token" })).toEqual([]);
+      expect(p({ HTTPS_PROXY: "github-token" }, agent)).toContainEqual([
+        "profile.secrets.HTTPS_PROXY",
+        "Only a human can set this.",
+      ]);
+      expect(p({ GH_TOKEN: "ghpabc123" })).toEqual([["secrets.GH_TOKEN", "No such secret."]]);
+    });
   });
 
   test("a human may change the runtime (Task 27), to docker or to local while the factory allows it", () => {

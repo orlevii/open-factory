@@ -3,17 +3,23 @@ import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { emptyDoc, FACTORY_ENV_NAMES } from "@open-factory/shared";
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import { hostOnlyLibrary, writeHostSkill } from "../test/library.ts";
-import { type ValidationContext, validateEffective, validateProfile } from "./validate.ts";
+import {
+  type SecretCheck,
+  type ValidationContext,
+  validateEffective,
+  validateProfile,
+} from "./validate.ts";
 
 const claude = mkdtempSync(path.join(tmpdir(), "claude-"));
 writeHostSkill(claude, "grilling");
 
-const ctx: ValidationContext = {
-  secrets: new Set(["GH_TOKEN"]),
+const ctx: ValidationContext & { mode: SecretCheck } = {
+  secrets: new Set(["github-token"]),
   library: hostOnlyLibrary(claude, claude),
   localRuntimeAllowed: true,
+  mode: "write",
 };
 
 function dirWith(files: Record<string, string>, name = "tech-lead") {
@@ -96,8 +102,16 @@ test.each([
   ],
   [
     "factory env in secrets",
-    { "profile.yaml": "description: Leads.\ndisplay_name: X\nsecrets: [OPEN_FACTORY_X]\n" },
-    /reserved/,
+    {
+      "profile.yaml":
+        "description: Leads.\ndisplay_name: X\nsecrets:\n  OPEN_FACTORY_X: github-token\n",
+    },
+    /^Reserved by the factory\.$/,
+  ],
+  [
+    "a missing secret key, at write",
+    { "profile.yaml": "description: Leads.\ndisplay_name: X\nsecrets:\n  NPM_TOKEN: npm\n" },
+    /^No such secret\.$/,
   ],
   ["mcp without mcpServers", { "mcp.json": "{}" }, /mcpServers/],
   ["reserved mcp server", { "mcp.json": '{"mcpServers":{"factory":{}}}' }, /factory/],
@@ -116,9 +130,9 @@ test.each([
 
 test.each([
   [
-    "undefined secret",
-    { "profile.yaml": "description: Leads.\ndisplay_name: X\nsecrets: [NPM_TOKEN]\n" },
-    /Secret NPM_TOKEN isn't set/,
+    "a missing secret key, at scan",
+    { "profile.yaml": "description: Leads.\ndisplay_name: X\nsecrets:\n  NPM_TOKEN: npm\n" },
+    /^No such secret\.$/,
   ],
   [
     "unresolved MCP reference",
@@ -126,7 +140,9 @@ test.each([
     /^NOPE isn't a secret or env var here\.$/,
   ],
 ])("warning: %s", async (_n, files, re) => {
-  const issues = (await validateProfile(dirWith({ ...base, ...files }), "tech-lead", ctx)).issues;
+  const issues = (
+    await validateProfile(dirWith({ ...base, ...files }), "tech-lead", { ...ctx, mode: "scan" })
+  ).issues;
   expect(issues.filter((i) => i.severity === "warning").map((i) => i.message)).toContainEqual(
     expect.stringMatching(re),
   );
@@ -237,7 +253,7 @@ test("an MCP reference to a secret or env var raises nothing", async () => {
   const files = {
     ...base,
     "profile.yaml":
-      "description: Leads.\ndisplay_name: X\nsecrets: [GH_TOKEN]\nenv:\n  REGION: eu\n",
+      "description: Leads.\ndisplay_name: X\nsecrets:\n  GH_TOKEN: github-token\nenv:\n  REGION: eu\n",
     "mcp.json":
       '{"mcpServers":{"gh":{"url":"u","headers":{"A":"Bearer ${GH_TOKEN}"},"env":{"R":"${REGION}"}}}}',
   };
@@ -384,4 +400,104 @@ test("schema issues are rooted like the semantic ones; a name key is an unknown 
     ctx,
   );
   expect(z.issues[0]?.path).toBe("profile.modle");
+});
+
+describe("secrets: ENV: key assignments on profile.yaml", () => {
+  const withSecrets = (secrets: string) =>
+    dirWith({
+      ...base,
+      "profile.yaml": `description: Leads.\ndisplay_name: X\nsecrets:\n${secrets}`,
+    });
+
+  test.each(["CLAUDE_CONFIG_DIR", "PATH", "HOME", "LD_PRELOAD"])(
+    "%s is Reserved by the factory. at its path, in both modes",
+    async (name) => {
+      for (const mode of ["write", "scan"] as const) {
+        const r = await validateProfile(withSecrets(`  ${name}: github-token\n`), "tech-lead", {
+          ...ctx,
+          mode,
+        });
+        expect(r.issues).toEqual([
+          expect.objectContaining({
+            severity: "error",
+            file: "profile.yaml",
+            path: `profile.secrets.${name}`,
+            message: "Reserved by the factory.",
+          }),
+        ]);
+      }
+    },
+  );
+
+  test("HTTPS_PROXY is fine in the profile itself (tier 2 is the agent policy's)", async () => {
+    const r = await validateProfile(withSecrets("  HTTPS_PROXY: github-token\n"), "tech-lead", ctx);
+    expect(r.issues).toEqual([]);
+  });
+
+  test.each(["ghpabc123", "ghp_abc123"])(
+    "a pasted token (%s) is refused at write and never echoed",
+    async (token) => {
+      const r = await validateProfile(withSecrets(`  GH_TOKEN: ${token}\n`), "tech-lead", ctx);
+      const errors = r.issues.filter((i) => i.severity === "error");
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toMatchObject({ path: "profile.secrets.GH_TOKEN" });
+      expect(errors[0]?.message).not.toContain("GH_TOKEN");
+      expect(JSON.stringify(r.issues)).not.toContain(token);
+    },
+  );
+
+  test.each(["sk-ant-x", "glpat-abcDEF123", `ghp_${"abc123XYZ".repeat(4)}`.slice(0, 36)])(
+    "a token as an env name (%s) reaches no issue, in both modes",
+    async (token) => {
+      for (const mode of ["write", "scan"] as const) {
+        const r = await validateProfile(withSecrets(`  ${token}: nope\n`), "tech-lead", {
+          ...ctx,
+          mode,
+        });
+        expect(r.issues.length).toBeGreaterThan(0);
+        expect(JSON.stringify(r.issues)).not.toContain(token);
+      }
+    },
+  );
+
+  // Matches none of the redaction shapes: only the issue's shape keeps it out.
+  test.each([
+    ["secrets", "secrets:\n  sk-proj-AbCdEf123: GH\n"],
+    ["secrets", "secrets:\n  sk-proj-AbCdEf123: github-token\n"],
+    ["env", "env:\n  sk-proj-AbCdEf123: x\n"],
+  ])("a token as a name in %s reaches no path or message", async (map, yaml) => {
+    const dir = dirWith({ ...base, "profile.yaml": `description: Leads.\n${yaml}` });
+    for (const mode of ["write", "scan"] as const) {
+      const r = await validateProfile(dir, "tech-lead", { ...ctx, mode });
+      expect(r.issues.length).toBeGreaterThan(0);
+      expect(r.issues.every((i) => i.path === `profile.${map}`)).toBe(true);
+      expect(JSON.stringify(r.issues)).not.toContain("sk-proj");
+      expect(JSON.stringify(r.issues)).not.toContain("AbCdEf123");
+    }
+  });
+
+  test("write: a missing key is an error; scan: the same constant as a warning", async () => {
+    const dir = withSecrets("  NPM_TOKEN: npm\n");
+    const at = (mode: SecretCheck) =>
+      validateProfile(dir, "tech-lead", { ...ctx, mode }).then((r) =>
+        r.issues.map((i) => [i.severity, i.path, i.message]),
+      );
+    expect(await at("write")).toEqual([["error", "profile.secrets.NPM_TOKEN", "No such secret."]]);
+    expect(await at("scan")).toEqual([["warning", "profile.secrets.NPM_TOKEN", "No such secret."]]);
+  });
+
+  test("the same name in env and secrets is the in-layer constant", async () => {
+    const r = await validateProfile(
+      dirWith({
+        ...base,
+        "profile.yaml":
+          "description: Leads.\ndisplay_name: X\nenv:\n  GH_TOKEN: x\nsecrets:\n  GH_TOKEN: github-token\n",
+      }),
+      "tech-lead",
+      ctx,
+    );
+    expect(r.issues.map((i) => [i.path, i.message])).toEqual([
+      ["profile.secrets.GH_TOKEN", "Already set here: pick one."],
+    ]);
+  });
 });

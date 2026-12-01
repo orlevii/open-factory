@@ -24,6 +24,7 @@ export function buildAgentEnv(
     handle: string;
     ref: string;
     credential: { kind: "oauth_token" | "api_key"; value: string };
+    /** The resolved secret values by env name. Tier-1 names are dropped here too, never passed on. */
     secrets: Record<string, string>;
     /**
      * The agent.yaml `env:` (effective config). Lowest precedence: a secret of the same name wins over it, and what the
@@ -35,13 +36,14 @@ export function buildAgentEnv(
   },
   runtime: "local" | "docker",
 ): Record<string, string> {
-  // The resolver already refuses a yaml env with a tier-1 name; dropping them here too keeps a name the factory owns
-  // (OPEN_FACTORY_URL on a local start, LD_PRELOAD) from reaching a process if that check is ever bypassed.
-  const yamlEnv = Object.fromEntries(
-    Object.entries(extra.env).filter(([k]) => !isReservedEnvName(k)),
-  );
+  // The resolver already refuses a yaml env or secrets entry with a tier-1 name; dropping them here too keeps a name the
+  // factory owns (OPEN_FACTORY_URL on a local start, LD_PRELOAD) from reaching a process if that check is ever bypassed.
+  const allowed = (m: Record<string, string>) =>
+    Object.fromEntries(Object.entries(m).filter(([k]) => !isReservedEnvName(k)));
+  const yamlEnv = allowed(extra.env);
+  const secretEnv = allowed(extra.secrets);
   // The yaml env, then secrets, go in first so nothing a user names can override what the factory sets below.
-  const env: Record<string, string> = { ...yamlEnv, ...extra.secrets };
+  const env: Record<string, string> = { ...yamlEnv, ...secretEnv };
   // A container gets none of the host's env: the image supplies its own PATH and HOME.
   for (const k of ENV_ALLOWLIST) {
     const v = runtime === "local" ? serverEnv[k] : undefined;
@@ -69,7 +71,7 @@ export function buildAgentEnv(
   // The list in shared is what agent configs and profiles may never set; it must name everything set here.
   for (const k of Object.keys(env))
     if (
-      !(k in extra.secrets) &&
+      !(k in secretEnv) &&
       !(k in yamlEnv) &&
       !(ENV_ALLOWLIST as readonly string[]).includes(k) &&
       !isFactoryEnvName(k)

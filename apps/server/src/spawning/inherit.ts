@@ -8,19 +8,20 @@ export type SpawnerState = {
   runtime: "local" | "docker";
   permissionMode: "auto" | "bypass";
   grants: ProjectRef[];
-  secrets: string[];
   deny: DenyRules;
 };
-/** The child as agent.yaml gives it: the profile copy at a spawn, the child's own effective config at its start. */
-export type ChildConfig = Pick<AgentYaml, "runtime" | "permissionMode" | "projects" | "secrets">;
+/**
+ * The child as agent.yaml gives it: the profile copy at a spawn, the child's own effective config at its start. Its
+ * `secrets:` aren't here: a spawn grants the profile's own secrets, whatever the spawner holds (spec §9).
+ */
+export type ChildConfig = Pick<AgentYaml, "runtime" | "permissionMode" | "projects">;
 export type Inherited =
   | { ok: false; refusal: string }
   | {
       ok: true;
       grants: ProjectRef[];
-      secrets: string[];
       deny: DenyRules;
-      dropped: { secrets: string[]; projects: string[] };
+      dropped: { projects: string[] };
     };
 
 const strs = (v: unknown): string[] =>
@@ -68,18 +69,15 @@ export function inheritFrom(
   // A child works on its spawner's projects: it gets all of them, whatever its own config lists.
   const held = new Set(spawner.grants.map((g) => g.name));
   const grants = spawner.grants;
-  const secrets = child.secrets.filter((s) => spawner.secrets.includes(s));
   return {
     ok: true,
     grants,
-    secrets,
     deny: {
       permissionsDeny: union(childDeny.permissionsDeny, spawner.deny.permissionsDeny),
       softDeny: union(childDeny.softDeny, spawner.deny.softDeny),
       hardDeny: union(childDeny.hardDeny, spawner.deny.hardDeny),
     },
     dropped: {
-      secrets: child.secrets.filter((s) => !spawner.secrets.includes(s)),
       projects: child.projects.filter((n) => !held.has(n)),
     },
   };
@@ -91,11 +89,10 @@ const stricterMode = (a: "auto" | "bypass", b: "auto" | "bypass") =>
 /** The stricter of two runtimes: a spawner counts as local (outside the sandbox) only when both say so. */
 const stricterRuntime = (a: "local" | "docker", b: "local" | "docker") =>
   a === "local" && b === "local" ? "local" : "docker";
-const both = (a: string[], b: string[]) => a.filter((x) => b.includes(x));
 
 /**
  * I2 §6.2: what a spawner passes on, the stricter of what its running process started with and its current effective
- * config: the stricter runtime and permission mode, secrets intersected, deny rules unioned. With no running process
+ * config: the stricter runtime and permission mode, deny rules unioned. With no running process
  * (`started` undefined) it is the current config alone. A child never holds more than either.
  */
 export function spawnerHolds(
@@ -107,14 +104,12 @@ export function spawnerHolds(
     return {
       runtime: current.config.runtime,
       permissionMode: current.config.permissionMode,
-      secrets: current.config.secrets,
       deny: currentDeny,
     };
   const startedDeny = readDenyRules(started.doc.settings);
   return {
     runtime: stricterRuntime(current.config.runtime, started.config.runtime),
     permissionMode: stricterMode(current.config.permissionMode, started.config.permissionMode),
-    secrets: both(current.config.secrets, started.config.secrets),
     deny: {
       permissionsDeny: union(currentDeny.permissionsDeny, startedDeny.permissionsDeny),
       softDeny: union(currentDeny.softDeny, startedDeny.softDeny),
@@ -123,12 +118,8 @@ export function spawnerHolds(
   };
 }
 
-export function droppedNote(d: { secrets: string[]; projects: string[] }): string | undefined {
-  const parts = [
-    ...(d.secrets.length ? [`secrets ${d.secrets.join(", ")}`] : []),
-    ...(d.projects.length ? [`projects ${d.projects.join(", ")}`] : []),
-  ];
-  return parts.length
-    ? `Not passed on, because you don't hold them: ${parts.join("; ")}.`
+export function droppedNote(d: { projects: string[] }): string | undefined {
+  return d.projects.length
+    ? `Not passed on, because you don't hold them: projects ${d.projects.join(", ")}.`
     : undefined;
 }

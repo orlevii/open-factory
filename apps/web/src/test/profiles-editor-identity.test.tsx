@@ -28,7 +28,7 @@ const detail = () => ({
       description: "Reviews designs.",
       permissionMode: "auto",
       skills: [],
-      secrets: [],
+      secrets: {},
       env: {},
     },
     files: [

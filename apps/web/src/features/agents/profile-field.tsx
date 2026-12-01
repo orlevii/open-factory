@@ -1,4 +1,8 @@
-import type { ProfileConfig, ProfileIssue } from "@open-factory/shared";
+import {
+  isStrictEnvDisplayName,
+  type ProfileConfig,
+  type ProfileIssue,
+} from "@open-factory/shared";
 import { Link } from "@tanstack/react-router";
 import { Plus, TriangleAlert } from "lucide-react";
 import { type FocusEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -6,6 +10,8 @@ import { FieldShell } from "@/components/field-shell";
 import { Button } from "@/components/ui/button";
 import { Combobox, type ComboOption } from "@/components/ui/combobox";
 import { UntrustedProse } from "@/components/untrusted-text";
+import type { MissingSecret } from "@/features/agents/agent-form-state";
+import { secretNotSet } from "@/features/config/messages";
 import { renderProfileOption } from "@/features/profiles/profile-name";
 import { type InlineAdd, InlineAddTrigger } from "@/features/sheets/inline-add";
 
@@ -164,7 +170,7 @@ export function ProfileSummary({
 }: {
   config: ProfileConfig;
   issues: ProfileIssue[];
-  missingSecrets: string[];
+  missingSecrets: MissingSecret[];
   /** The inline Add secret: each missing secret opens it with its name; `secretForm` is the open form. */
   addSecret?: InlineAdd;
   secretForm?: ReactNode;
@@ -172,11 +178,13 @@ export function ProfileSummary({
   const runtimeWarnings = issues
     .filter((i) => i.severity === "warning" && i.path === "runtime")
     .map((i) => i.message);
+  // Only names plain enough to echo (spec §6): a token pasted as a name is never shown.
+  const shownSecretEnvs = Object.keys(config.secrets).filter(isStrictEnvDisplayName).sort();
   const parts = [
     config.runtime === "docker" ? "Docker" : config.runtime === "local" ? "Unsandboxed" : "",
     config.model && `model ${config.model}`,
     config.skills.length > 0 && `skills: ${config.skills.join(", ")}`,
-    config.secrets.length > 0 && `secrets: ${config.secrets.join(", ")}`,
+    shownSecretEnvs.length > 0 && `secrets: ${shownSecretEnvs.join(", ")}`,
   ].filter(Boolean);
   return (
     <div id="profile-summary" className="grid gap-1 text-[0.8125rem] leading-[1.125rem]">
@@ -191,23 +199,28 @@ export function ProfileSummary({
       ))}
       {missingSecrets.map((s) => (
         <Warning
-          key={s}
+          key={s.env}
           action={
             addSecret && (
-              <InlineAddTrigger add={addSecret} seed={{ name: s }}>
+              // Seeds the display name with the key, so the derived key is the one the profile names.
+              <InlineAddTrigger add={addSecret} seed={{ name: s.key }}>
                 Add secret
               </InlineAddTrigger>
             )
           }
         >
-          {/* Secret names have no break points. */}
-          Secret <span className="font-mono [overflow-wrap:anywhere]">{s}</span> isn't set. The
-          agent won't start until you add it.
+          <MissingSecretLine env={s.env} /> The agent won't start until you add it.
         </Warning>
       ))}
       {secretForm}
     </div>
   );
+}
+
+/** "Secret for GH_TOKEN isn't set." through the shared line, which echoes only a strictly plain env name (spec §6). */
+export function MissingSecretLine({ env }: { env: string }) {
+  const line = secretNotSet(env);
+  return <>{line.endsWith(".") ? line : `${line}.`}</>;
 }
 
 function Warning({ children, action }: { children: ReactNode; action?: ReactNode }) {

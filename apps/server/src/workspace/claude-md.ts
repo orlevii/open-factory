@@ -1,3 +1,4 @@
+import { isStrictEnvDisplayName } from "@open-factory/shared";
 import { agentMentionOf } from "@open-factory/shared/mentions";
 import { inline } from "../messaging/inline.ts";
 
@@ -132,6 +133,7 @@ function managingOrgSection(): string[] {
     "- A human gave you manage_org. With `mcp__factory__get_agent`, `create_agent`, `update_agent`, `write_agent_file`, `archive_agent`, `unarchive_agent`, `list_profiles`, `get_profile`, `list_library` and `list_org_resources` you can create persistent agents, set managers, edit their configuration, archive and unarchive.",
     "- Every change is recorded and shown to the humans and to the affected agents' managers.",
     "- An agent's configuration is its files: agent.yaml, settings.json, mcp.json and AGENTS.md (its role). `write_agent_file` replaces one file whole; `update_agent` changes only the display name, description and manager.",
+    "- In agent.yaml and profile.yaml, `secrets` is an `ENV: key` map (e.g. `secrets: { GH_TOKEN: acme-bot-token }`), and assigning a secret grants its value to that agent.",
     "- You can add deny and ask rules but never remove them. The local runtime, image and permission mode, user accounts, secret values and manage_org itself are for humans, and an agent's runtime is fixed when it is created.",
     "- Read before you write: `get_agent` returns each file's hash, which `write_agent_file` needs as base_hash.",
     "- With `mcp__factory__create_profile`, `write_profile_file` and `delete_profile` you can create, edit and delete profiles; `get_profile` returns the hash `write_profile_file` needs. `create_profile` with from_agent saves an agent's config as a profile. `create_agent` copies a profile into the new agent, so editing a profile changes no existing agent. A profile can't be deleted while an agent may spawn it.",
@@ -263,6 +265,7 @@ const NOTES_LINE =
   "Keep notes you want to carry forward in AGENTS.md in your working directory; your role above is set by your managers.";
 
 export function buildClaudeMd(i: ClaudeMdInput): string {
+  const secretNames = i.secretNames.filter(isStrictEnvDisplayName);
   const spawner = i.kind === "ephemeral" ? i.spawner : null;
   const persona = i.persona?.trim() ? i.persona.trimEnd() : null;
   const role = persona ? ' Your role and working style are under "Your role" below.' : "";
@@ -324,9 +327,9 @@ export function buildClaudeMd(i: ClaudeMdInput): string {
         ]
       : ["- No projects are granted to you."]),
     "- To change code in a project, create your own git worktree under `<repo>/.worktrees/<ref>-<branch>` instead of editing the main checkout, so you never disturb the humans' or other agents' work.",
-    ...(i.secretNames.length
+    ...(secretNames.length
       ? [
-          `- Environment variables provided to you: ${i.secretNames.join(", ")}. Use them; never print their values.`,
+          `- Environment variables provided to you: ${secretNames.join(", ")}. Use them; never print their values.`,
         ]
       : []),
   ];

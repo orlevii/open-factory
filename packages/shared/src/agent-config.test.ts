@@ -6,6 +6,7 @@ import {
   settingsEnvRefused,
 } from "./agent-config.ts";
 import { CONFIG_MSG } from "./config-base.ts";
+import { MSG } from "./messages.ts";
 import { parseProfileYaml } from "./profiles.ts";
 
 describe("agentYamlSchema", () => {
@@ -17,7 +18,7 @@ describe("agentYamlSchema", () => {
       projects: [],
       maySpawn: [],
       env: {},
-      secrets: [],
+      secrets: {},
     });
   });
   it("keeps the optional keys when set", () => {
@@ -38,6 +39,46 @@ describe("agentYamlSchema", () => {
       maySpawn: ["dev"],
       env: { LOG_LEVEL: "debug" },
     });
+  });
+  it("parses secrets as an ENV: key map", () => {
+    const y = agentYamlSchema.parse({
+      runtime: "docker",
+      secrets: { GH_TOKEN: "acme-bot-token", GH_TOKEN_PERSONAL: "personal-github-token" },
+    });
+    expect(y.secrets).toEqual({
+      GH_TOKEN: "acme-bot-token",
+      GH_TOKEN_PERSONAL: "personal-github-token",
+    });
+  });
+  it("refuses the old list shape at secrets, in both files", () => {
+    const a = agentYamlSchema.safeParse({ runtime: "docker", secrets: ["GH_TOKEN"] });
+    expect(a.error?.issues.map((i) => i.path.join("."))).toEqual(["secrets"]);
+    const p = parseProfileYaml("x1", { description: "d", secrets: ["GH_TOKEN"] });
+    expect(p.error?.issues.map((i) => i.path.join("."))).toEqual(["secrets"]);
+  });
+  it("refuses a bad env name or key, never echoing them", () => {
+    // A bad name is reported at the map only (it may be a pasted token); a good name's bad key at its entry.
+    const r = agentYamlSchema.safeParse({
+      runtime: "docker",
+      secrets: { "BAD-NAME": "Bad Key", GOOD: "Bad Key" },
+    });
+    expect(r.error?.issues.map((i) => [i.path.join("."), i.message])).toEqual([
+      ["secrets.GOOD", MSG.secretKeySyntax],
+      ["secrets", MSG.secretEnvName],
+    ]);
+  });
+  it("refuses more than 200 secrets", () => {
+    const secrets = Object.fromEntries(Array.from({ length: 201 }, (_, i) => [`S${i}`, "ci-key"]));
+    expect(agentYamlSchema.safeParse({ runtime: "docker", secrets }).success).toBe(false);
+  });
+  it.each([
+    ["agent.yaml", (y: object) => agentYamlSchema.safeParse({ runtime: "docker", ...y })],
+    ["profile.yaml", (y: object) => parseProfileYaml("x1", { description: "d", ...y })],
+  ])("%s: a name in env and secrets is refused at secrets.<NAME>", (_f, parse) => {
+    const r = parse({ env: { GH_TOKEN: "x" }, secrets: { GH_TOKEN: "ci-key" } });
+    expect(r.error?.issues.map((i) => [i.path.join("."), i.message])).toEqual([
+      ["secrets.GH_TOKEN", "Already set here: pick one."],
+    ]);
   });
   it("requires runtime", () => {
     expect(agentYamlSchema.safeParse({}).success).toBe(false);

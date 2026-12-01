@@ -18,6 +18,7 @@ import { arrive, useArrivalTint } from "@/lib/use-arrival";
 import { cn } from "@/lib/utils";
 import type { RowNote } from "./config-list";
 import { FIELD_PATHS } from "./fields";
+import { secretEnvNames } from "./insert-secret";
 import { McpDialog } from "./mcp-dialog";
 import {
   fromDraft,
@@ -32,10 +33,9 @@ import { CONFIG_COPY, CONFIG_FIELD_MSG } from "./messages";
 import { entryFor, placeNotes, withRest } from "./row-notes";
 import { useConfigScope, useFieldNote } from "./scope";
 import { Section, WrongType } from "./section";
-import { isRec, readAt, readList } from "./tolerant";
+import { isRec, readAt } from "./tolerant";
 
 const PATH = FIELD_PATHS.mcp;
-const NONE: readonly string[] = [];
 
 /** What a row may show of a server: its name, kind and summary. Built once per entry; never a value. */
 type RowView = {
@@ -98,10 +98,10 @@ function McpField() {
   const ownViews = useMemo(() => ownEntries.map(([n, e]) => view(n, e)), [ownEntries]);
   const ownNames = useMemo(() => new Set(ownEntries.map(([n]) => n)), [ownEntries]);
 
-  // Secrets already listed, so an Insert secret of one of them adds nothing.
-  const ownSecrets = readList(readAt(s.state.doc, FIELD_PATHS.envSecrets));
-  const ownSecretItems = ownSecrets.ok ? ownSecrets.items : NONE;
-  const knownSecrets = useMemo(() => new Set(ownSecretItems), [ownSecretItems]);
+  // Insert secret offers this file's secret-backed env names (`${GH_TOKEN}`), never secret keys.
+  const ownSecrets = readAt(s.state.doc, FIELD_PATHS.envSecrets);
+  const ownSecretsMap = ownSecrets.ok ? ownSecrets.value : undefined;
+  const secretNames = useMemo(() => secretEnvNames(ownSecretsMap), [ownSecretsMap]);
 
   const items = s.state.byField.get("mcp")?.items;
   // Issue paths run below the server name (`gh.env.T`), and a name may hold dots (`ctx.io`): each goes to the longest
@@ -143,14 +143,6 @@ function McpField() {
       const row = rows?.[index] ?? rows?.[index - 1];
       (row?.querySelector<HTMLElement>("button[data-remove]") ?? addEl.current)?.focus();
     },
-    [update],
-  );
-
-  const addSecret = useCallback(
-    (name: string) =>
-      update(FIELD_PATHS.envSecrets, (prev) =>
-        Array.isArray(prev) ? (prev.includes(name) ? prev : [...prev, name]) : [name],
-      ),
     [update],
   );
 
@@ -286,8 +278,7 @@ function McpField() {
           initial={editing.initial}
           original={editing.name}
           taken={taken}
-          knownSecrets={knownSecrets}
-          onAddSecret={addSecret}
+          secretEnvNames={secretNames}
           onApply={apply}
           onDismiss={dismiss}
           onCloseAutoFocus={land}

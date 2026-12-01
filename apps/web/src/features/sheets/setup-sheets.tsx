@@ -4,13 +4,13 @@ import { useState } from "react";
 import { credentialsQueryOptions, secretsQueryOptions } from "@/features/settings/api";
 import { AddCredentialForm } from "@/features/settings/forms/add-credential-form";
 import { AddSecretForm } from "@/features/settings/forms/add-secret-form";
-import { refreshList, withItem, writeToList } from "./add-to-list";
+import { refreshList, withItem, withSecret, writeToList } from "./add-to-list";
 import { draftGeneration } from "./drafts";
 import type { BodyProps } from "./sheet-bodies";
 import { completeChild } from "./sheet-store";
 
 /**
- * The top-level Add credential and Add secret sheets (a page opens them for a result): Settings' forms in the sheet frame.
+ * The top-level Add credential and Add secret sheets (a page opens them for a result; a secret's name is its key): Settings' forms in the sheet frame.
  * On success the item joins its list's cache, then the parent gets the name (`completeChild` drops it when that
  * parent instance has closed, and closes this child when it is still the open one), then the list refetches.
  * Nothing at all happens after a sign-out (the draft generation moved): the item belongs to the old session.
@@ -19,11 +19,11 @@ function useFinish(sheetId: number) {
   const qc = useQueryClient();
   // This child's session: a sign-out closes every sheet and bumps the generation.
   const [generation] = useState(draftGeneration);
-  return async <I extends { name: string }>(queryKey: QueryKey, item: I) => {
+  return async <T,>(queryKey: QueryKey, add: (old: T) => T, name: string) => {
     if (draftGeneration() !== generation) return;
-    await writeToList(qc, queryKey, withItem(item));
+    await writeToList(qc, queryKey, add);
     if (draftGeneration() !== generation) return;
-    completeChild(sheetId, item.name);
+    completeChild(sheetId, name);
     refreshList(qc, queryKey);
   };
 }
@@ -38,7 +38,7 @@ export function AddCredentialSheet({ sheetId, close }: BodyProps<{ kind: "add-cr
       frame="sheet"
       existing={names(credentials.data)}
       onCancel={close}
-      onDone={(c) => void finish(credentialsQueryOptions.queryKey, c)}
+      onDone={(c) => void finish(credentialsQueryOptions.queryKey, withItem(c), c.name)}
     />
   );
 }
@@ -54,9 +54,9 @@ export function AddSecretSheet({
     <AddSecretForm
       frame="sheet"
       initialName={spec.name}
-      existing={names(secrets.data)}
+      existing={secrets.data?.map((s) => s.key) ?? []}
       onCancel={close}
-      onDone={(s) => void finish(secretsQueryOptions.queryKey, s)}
+      onDone={(s) => void finish(secretsQueryOptions.queryKey, withSecret(s), s.key)}
     />
   );
 }

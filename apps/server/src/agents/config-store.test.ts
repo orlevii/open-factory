@@ -156,6 +156,18 @@ test("an unknown key in agent.yaml: a constant message, its path and line point 
   });
 });
 
+test.each([
+  ["env", "env:\n  sk-proj-AbCdEf123: x\n"],
+  ["secrets", "secrets:\n  sk-proj-AbCdEf123: GH\n"],
+])("a token as a name in %s: the issue is at the map, never echoing it", async (map, yaml) => {
+  await store.create("t", { "agent.yaml": `runtime: docker\n${yaml}` });
+  const r = await store.parsed("t");
+  const issues = "issues" in r ? r.issues : [];
+  expect(issues.length).toBeGreaterThan(0);
+  expect(issues.every((i) => i.path === map)).toBe(true);
+  expect(JSON.stringify(issues)).not.toContain("AbCdEf123");
+});
+
 test("storedRuntime reads agent.yaml alone, leniently: absent is docker; unreadable is null", () => {
   expect(storedRuntime("runtime: local\nbogus: 1\nmodel: 7\n")).toBe("local");
   expect(storedRuntime("credential: work\n")).toBe("docker");

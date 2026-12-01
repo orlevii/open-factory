@@ -4,7 +4,7 @@ import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useStat
 import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/button";
 import type { EmbedProps } from "@/features/settings/forms/form-frame";
-import { refreshList, withItem } from "./add-to-list";
+import { refreshList } from "./add-to-list";
 import { type DraftKey, draftGeneration, useSheetDraft } from "./drafts";
 
 type Guard = { dirty(): boolean; attend(): void };
@@ -137,10 +137,13 @@ export function useInlineAdd({
     save,
   };
 
-  /** A new item: in its list's cache and selected in one commit, the panel gone, focus on the field it served. */
-  async function finish<I extends { name: string }>(
+  /**
+   * A new item: in its list's cache (`add`, e.g. `withItem(c)`) and selected in one commit, the panel gone, focus on
+   * the field it served.
+   */
+  async function finish<I>(
     queryKey: QueryKey,
-    item: I,
+    add: (old: I[]) => I[],
     select: () => void,
     find: () => HTMLElement | null | undefined,
   ) {
@@ -149,12 +152,12 @@ export function useInlineAdd({
     if (draftGeneration() !== generation) return;
     // A sheet that has closed meanwhile still gets the item in its list; there is nothing to select.
     if (!alive.current) {
-      qc.setQueryData<I[]>(queryKey, (old) => (old === undefined ? old : withItem(item)(old)));
+      qc.setQueryData<I[]>(queryKey, (old) => (old === undefined ? old : add(old)));
       refreshList(qc, queryKey);
       return;
     }
     flushSync(() => {
-      qc.setQueryData<I[]>(queryKey, (old) => (old === undefined ? old : withItem(item)(old)));
+      qc.setQueryData<I[]>(queryKey, (old) => (old === undefined ? old : add(old)));
       select();
       if (keep) draft.clear();
       dirty.current = false;

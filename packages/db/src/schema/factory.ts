@@ -72,7 +72,8 @@ export const credentials = pgTable(
 
 export const secrets = pgTable("secrets", {
   id: text("id").primaryKey(),
-  name: text("name").notNull().unique(),
+  key: text("key").notNull().unique(),
+  displayName: text("display_name").notNull(),
   valueEnc: bytea("value_enc").notNull(),
   createdAt: ts("created_at").notNull().defaultNow(),
   updatedAt: ts("updated_at")

@@ -1,6 +1,8 @@
 import {
-  putSecretBodySchema,
-  secretParamsSchema,
+  createSecretBodySchema,
+  patchSecretBodySchema,
+  replaceSecretValueBodySchema,
+  secretKeyParamsSchema,
   secretSummarySchema,
   secretsListSchema,
 } from "@open-factory/shared";
@@ -8,6 +10,9 @@ import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { requireUser } from "../auth/require-user.ts";
 
+const one = z.object({ secret: secretSummarySchema });
+
+/** Secrets by permanent key (spec §11). Values are write-only: no response carries one. */
 export const secretsRoutes: FastifyPluginAsyncZod = async (app) => {
   // onRequest, not preHandler: auth must come before validation (401 before 400).
   app.addHook("onRequest", requireUser);
@@ -16,23 +21,45 @@ export const secretsRoutes: FastifyPluginAsyncZod = async (app) => {
     secrets: await app.secrets.list(),
   }));
 
-  app.put(
-    "/api/secrets/:name",
+  app.post(
+    "/api/secrets",
+    { schema: { body: createSecretBodySchema, response: { 201: one } } },
+    async (req, reply) => reply.code(201).send({ secret: await app.secrets.create(req.body) }),
+  );
+
+  app.patch(
+    "/api/secrets/:key",
     {
       schema: {
-        params: secretParamsSchema,
-        body: putSecretBodySchema,
-        response: { 200: z.object({ secret: secretSummarySchema }) },
+        params: secretKeyParamsSchema,
+        body: patchSecretBodySchema,
+        response: { 200: one },
       },
     },
-    async (req) => ({ secret: await app.secrets.put(req.params.name, req.body.value) }),
+    async (req) => ({
+      secret: await app.secrets.setDisplayName(req.params.key, req.body.displayName),
+    }),
+  );
+
+  app.put(
+    "/api/secrets/:key/value",
+    {
+      schema: {
+        params: secretKeyParamsSchema,
+        body: replaceSecretValueBodySchema,
+        response: { 200: one },
+      },
+    },
+    async (req) => ({
+      secret: await app.secrets.replaceValue(req.params.key, req.body.value),
+    }),
   );
 
   app.delete(
-    "/api/secrets/:name",
-    { schema: { params: secretParamsSchema } },
+    "/api/secrets/:key",
+    { schema: { params: secretKeyParamsSchema } },
     async (req, reply) => {
-      await app.secrets.remove(req.params.name);
+      await app.secrets.remove(req.params.key);
       return reply.code(204).send();
     },
   );

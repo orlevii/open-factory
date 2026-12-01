@@ -47,6 +47,7 @@ const summary = (
   errors: 0,
   warnings: 0,
   spawnableBy: 0,
+  secretEnvNames: [],
   ...p,
 });
 const file = (
@@ -71,7 +72,7 @@ const detail = (issues: unknown[] = []) => ({
       runtime: "local",
       permissionMode: "auto",
       skills: [],
-      secrets: [],
+      secrets: {},
       env: {},
     },
     files: [

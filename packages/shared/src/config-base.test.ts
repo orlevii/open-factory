@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { CONFIG_LIMITS, CONFIG_MSG, envMapSchema, strict } from "./config-base.ts";
+import {
+  CONFIG_LIMITS,
+  CONFIG_MSG,
+  envMapSchema,
+  schemaIssueMessage,
+  secretsMapSchema,
+  strict,
+} from "./config-base.ts";
 import { isFactoryEnvName } from "./env-names.ts";
+import { MSG } from "./messages.ts";
 import { MODEL_MSG } from "./models.ts";
 
 describe("config-base", () => {
@@ -53,6 +61,49 @@ describe("config-base", () => {
       const r = envMapSchema.safeParse({ "bad name": secret });
       expect(r.success).toBe(false);
       expect(JSON.stringify(r.error?.issues)).not.toContain(secret);
+    });
+  });
+  // A pasted token that matches none of the redaction shapes: only the issue's shape can keep it out.
+  describe("a token in an env-name position reaches no path or message", () => {
+    const TOKEN = "sk-proj-AbCdEf123";
+    const shown = (r: { error?: { issues: { path: PropertyKey[]; message: string }[] } }) =>
+      JSON.stringify(
+        r.error?.issues.map((i) => {
+          const path = i.path.map(String).join(".");
+          return [path, schemaIssueMessage(path, i.message)];
+        }),
+      );
+    it("env: a bad name is reported at the map, with a constant message", () => {
+      for (const value of ["x", 5]) {
+        const r = envMapSchema.safeParse({ [TOKEN]: value });
+        expect(r.success).toBe(false);
+        expect(r.error?.issues.map((i) => i.path)).toEqual([[]]);
+        expect(shown(r)).not.toContain(TOKEN);
+      }
+    });
+    it("env: a good name keeps its path; its messages stay constant", () => {
+      const r = envMapSchema.safeParse({ GOOD: 5 });
+      expect(r.error?.issues.map((i) => [i.path, i.message])).toEqual([
+        [["GOOD"], CONFIG_MSG.envValue],
+      ]);
+      expect(schemaIssueMessage("env.GOOD", CONFIG_MSG.envValue)).toBe(CONFIG_MSG.envValue);
+      expect(schemaIssueMessage("env.GOOD", CONFIG_MSG.valueTooLong)).toBe(CONFIG_MSG.valueTooLong);
+    });
+    it("secrets: a bad name with a bad key is reported at the map only", () => {
+      for (const key of ["GH", 5, "github-token"]) {
+        const r = secretsMapSchema.safeParse({ [TOKEN]: key });
+        expect(r.success).toBe(false);
+        for (const i of r.error?.issues ?? []) expect(i.path).toEqual([]);
+        expect(shown(r)).not.toContain(TOKEN);
+      }
+    });
+    it("secrets: a good name with a bad key keeps its path and a constant message", () => {
+      const r = secretsMapSchema.safeParse({ GH_TOKEN: "GH" });
+      expect(r.error?.issues.map((i) => [i.path, i.message])).toEqual([
+        [["GH_TOKEN"], MSG.secretKeySyntax],
+      ]);
+      expect(schemaIssueMessage("secrets.GH_TOKEN", MSG.secretKeySyntax)).toBe(MSG.secretKeySyntax);
+      expect(secretsMapSchema.safeParse({ GH_TOKEN: "github-token" }).success).toBe(true);
     });
   });
 });

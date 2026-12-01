@@ -13,7 +13,7 @@ import {
   secretsListSchema,
   usersAdminListSchema,
 } from "@open-factory/shared";
-import { queryOptions } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 
 const none = z.undefined();
@@ -51,14 +51,54 @@ export const secretsQueryOptions = queryOptions({
   staleTime: 0,
   queryFn: () => apiFetch("/api/secrets", { schema: secretsListSchema }).then((r) => r.secrets),
 });
-export const putSecret = (name: string, value: string) =>
-  apiFetch(`/api/secrets/${enc(name)}`, {
+const secretResponse = z.object({ secret: secretSummarySchema });
+export const createSecret = (body: { key: string; displayName: string; value: string }) =>
+  apiFetch("/api/secrets", { method: "POST", body, schema: secretResponse }).then((r) => r.secret);
+export const patchSecret = (key: string, displayName: string) =>
+  apiFetch(`/api/secrets/${enc(key)}`, {
+    method: "PATCH",
+    body: { displayName },
+    schema: secretResponse,
+  }).then((r) => r.secret);
+export const replaceSecretValue = (key: string, value: string) =>
+  apiFetch(`/api/secrets/${enc(key)}/value`, {
     method: "PUT",
     body: { value },
-    schema: z.object({ secret: secretSummarySchema }),
+    schema: secretResponse,
   }).then((r) => r.secret);
-export const deleteSecret = (name: string) =>
-  apiFetch(`/api/secrets/${enc(name)}`, { method: "DELETE", schema: none });
+export const deleteSecret = (key: string) =>
+  apiFetch(`/api/secrets/${enc(key)}`, { method: "DELETE", schema: none });
+
+/** The mutations refetch the list; a value is never written to the query cache (the responses carry none). A mutation
+ *  that carries a value (`variables`) is dropped from the MutationCache the moment it settles (`gcTime: 0`), or the
+ *  plaintext would sit there for the default five minutes. */
+function useRefreshSecrets() {
+  const qc = useQueryClient();
+  return () => qc.invalidateQueries({ queryKey: secretsQueryOptions.queryKey, exact: true });
+}
+export function useCreateSecret() {
+  const refresh = useRefreshSecrets();
+  return useMutation({ mutationFn: createSecret, gcTime: 0, onSuccess: () => void refresh() });
+}
+export function usePatchSecret() {
+  const refresh = useRefreshSecrets();
+  return useMutation({
+    mutationFn: (v: { key: string; displayName: string }) => patchSecret(v.key, v.displayName),
+    onSuccess: () => void refresh(),
+  });
+}
+export function useReplaceSecretValue() {
+  const refresh = useRefreshSecrets();
+  return useMutation({
+    mutationFn: (v: { key: string; value: string }) => replaceSecretValue(v.key, v.value),
+    gcTime: 0,
+    onSuccess: () => void refresh(),
+  });
+}
+export function useDeleteSecret() {
+  const refresh = useRefreshSecrets();
+  return useMutation({ mutationFn: deleteSecret, onSuccess: () => void refresh() });
+}
 
 export const projectsQueryOptions = queryOptions({
   queryKey: ["projects"],

@@ -65,7 +65,7 @@ test("an agent may edit the description and skills of a docker profile", async (
 });
 
 test("an agent write that leaves an existing issue in place is not refused for it", async () => {
-  h.write("pre", { "profile.yaml": yamlOf("pre", "secrets: [NOT_SET]\n") });
+  h.write("pre", { "profile.yaml": yamlOf("pre", "secrets:\n  NOT_SET: not-set\n") });
   await idx.scan();
   await idx.writeFile("pre", "AGENTS.md", "# changed\n", h.hashOf("pre", "AGENTS.md"), agent);
   expect(h.read("pre", "AGENTS.md")).toBe("# changed\n");

@@ -34,7 +34,7 @@ test("the capture is live: an unredacted field does show up", () => {
   expect(out()).toContain("visible-marker");
 });
 
-test("POST /api/credentials and PUT /api/secrets/:name never log their values", async () => {
+test("POST /api/credentials, POST /api/secrets and PUT /api/secrets/:key/value never log their values", async () => {
   const created = await t.app.inject({
     method: "POST",
     url: "/api/credentials",
@@ -43,12 +43,19 @@ test("POST /api/credentials and PUT /api/secrets/:name never log their values", 
   });
   expect(created.statusCode).toBe(201);
   const put = await t.app.inject({
+    method: "POST",
+    url: "/api/secrets",
+    headers: { cookie },
+    payload: { key: "my-secret", displayName: "My secret", value: SECRET },
+  });
+  expect(put.statusCode).toBe(201);
+  const rotated = await t.app.inject({
     method: "PUT",
-    url: "/api/secrets/MY_SECRET",
+    url: "/api/secrets/my-secret/value",
     headers: { cookie },
     payload: { value: SECRET },
   });
-  expect(put.statusCode).toBe(200);
+  expect(rotated.statusCode).toBe(200);
   // Failure paths log too (validation error, duplicate).
   await t.app.inject({
     method: "POST",
@@ -57,10 +64,16 @@ test("POST /api/credentials and PUT /api/secrets/:name never log their values", 
     payload: { name: "work", kind: "oauth_token", value: CRED },
   });
   await t.app.inject({
-    method: "PUT",
-    url: "/api/secrets/bad name",
+    method: "POST",
+    url: "/api/secrets",
     headers: { cookie },
-    payload: { value: SECRET },
+    payload: { key: "my-secret", displayName: "Again", value: SECRET },
+  });
+  await t.app.inject({
+    method: "POST",
+    url: "/api/secrets",
+    headers: { cookie },
+    payload: { key: "Bad Key", displayName: "Bad", value: SECRET },
   });
   await t.app.close();
   expect(out()).toContain('"msg":"incoming request"');

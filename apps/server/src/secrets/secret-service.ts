@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { type Db, schema } from "@open-factory/db";
 import type { SecretSummary } from "@open-factory/shared";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { ConfigReadModel, ConfigUser } from "../agents/config-read-model.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
 import type { Vault } from "../crypto/vault.ts";
 import { pgCode } from "../db-errors.ts";
-import { ApiError } from "../errors.ts";
+import { ApiError, FieldError } from "../errors.ts";
+import type { ProfileIndex } from "../profiles/profile-index.ts";
 
 const aad = (id: string) => `secrets:${id}`;
 
@@ -16,7 +17,8 @@ export class SecretService {
     private readonly d: {
       db: Db;
       vault: Vault;
-      readModel: Pick<ConfigReadModel, "agentsListing">;
+      readModel: Pick<ConfigReadModel, "agents" | "agentsListing">;
+      profiles: Pick<ProfileIndex, "usingSecret" | "secretUsers">;
       runtimes: AgentRuntimes;
       log?: { warn: (obj: object, msg: string) => void };
     },
@@ -33,79 +35,121 @@ export class SecretService {
     });
   }
 
-  /**
-   * The agents whose agent.yaml lists `name` (a spawned agent's file holds the secrets it was given), archived ones
-   * included and marked (spec §14). Rotate and delete restart the live ones; the Secrets page lists them all.
-   */
-  private usedBy(name: string): Promise<ConfigUser[]> {
-    return this.d.readModel.agentsListing((y) => y.secrets.includes(name));
+  /** The agents whose agent.yaml maps any env name to `key`, archived ones included and marked; one entry per agent. */
+  private usersOf(key: string): Promise<ConfigUser[]> {
+    return this.d.readModel.agentsListing((y) => Object.values(y.secrets).includes(key));
   }
 
   private live(users: ConfigUser[]) {
     return users.filter((u) => !u.archived);
   }
 
-  private summary(row: typeof schema.secrets.$inferSelect, users: ConfigUser[]) {
+  async usedBy(key: string): Promise<SecretSummary["usedBy"]> {
+    const [profiles, users] = await Promise.all([
+      this.d.profiles.usingSecret(key),
+      this.usersOf(key),
+    ]);
     return {
-      name: row.name,
+      profiles,
+      agents: users.map((u) => ({ handle: u.handle, archived: u.archived })),
+    };
+  }
+
+  private async summary(row: typeof schema.secrets.$inferSelect): Promise<SecretSummary> {
+    return {
+      key: row.key,
+      displayName: row.displayName,
       updatedAt: row.updatedAt.toISOString(),
-      usedBy: this.live(users).map((u) => u.handle),
-      archivedUsedBy: users.filter((u) => u.archived).map((u) => u.handle),
-    } satisfies SecretSummary;
+      usedBy: await this.usedBy(row.key),
+    };
   }
 
-  async list(): Promise<SecretSummary[]> {
-    const rows = await this.d.db.select().from(schema.secrets);
-    rows.sort((a, b) => a.name.localeCompare(b.name));
-    return Promise.all(rows.map(async (r) => this.summary(r, await this.usedBy(r.name))));
-  }
-
-  private async update(id: string, value: string) {
-    const [row] = await this.d.db
-      .update(schema.secrets)
-      .set({ valueEnc: this.d.vault.seal(value, aad(id)), updatedAt: new Date() })
-      .where(eq(schema.secrets.id, id))
-      .returning();
+  private async find(key: string) {
+    const [row] = await this.d.db.select().from(schema.secrets).where(eq(schema.secrets.key, key));
+    if (!row) throw notFound();
     return row;
   }
 
-  async put(name: string, value: string): Promise<SecretSummary> {
-    const [existing] = await this.d.db
-      .select()
-      .from(schema.secrets)
-      .where(eq(schema.secrets.name, name));
-    let row = existing ? await this.update(existing.id, value) : undefined;
-    if (!row) {
-      const id = randomUUID();
-      try {
-        [row] = await this.d.db
-          .insert(schema.secrets)
-          .values({ id, name, valueEnc: this.d.vault.seal(value, aad(id)) })
-          .returning();
-      } catch (err) {
-        // A concurrent put created it first: update that row instead.
-        if (!pgCode(err, "23505")) throw err;
-        const [raced] = await this.d.db
-          .select()
-          .from(schema.secrets)
-          .where(eq(schema.secrets.name, name));
-        row = raced ? await this.update(raced.id, value) : undefined;
-      }
-    }
-    if (!row) throw new Error("secret upsert returned no row");
-    const users = await this.usedBy(name);
-    await this.restartAll(this.live(users));
-    return this.summary(row, users);
+  async list(): Promise<SecretSummary[]> {
+    const [rows, agents, profiles] = await Promise.all([
+      this.d.db.select().from(schema.secrets),
+      this.d.readModel.agents(),
+      this.d.profiles.secretUsers(),
+    ]);
+    rows.sort((a, b) => a.displayName.localeCompare(b.displayName) || a.key.localeCompare(b.key));
+    const byKey = new Map<string, ConfigUser[]>();
+    for (const a of agents)
+      for (const key of new Set(Object.values(a.yaml?.secrets ?? {})))
+        byKey.set(key, [...(byKey.get(key) ?? []), a]);
+    return rows.map((r) => ({
+      key: r.key,
+      displayName: r.displayName,
+      updatedAt: r.updatedAt.toISOString(),
+      usedBy: {
+        profiles: profiles.get(r.key) ?? [],
+        agents: (byKey.get(r.key) ?? [])
+          .map((u) => ({ handle: u.handle, archived: u.archived }))
+          .sort((x, y) => x.handle.localeCompare(y.handle)),
+      },
+    }));
   }
 
-  async remove(name: string): Promise<void> {
-    const users = await this.usedBy(name);
+  async create(b: { key: string; displayName: string; value: string }): Promise<SecretSummary> {
+    const id = randomUUID();
+    let row: typeof schema.secrets.$inferSelect | undefined;
+    try {
+      [row] = await this.d.db
+        .insert(schema.secrets)
+        .values({
+          id,
+          key: b.key,
+          displayName: b.displayName,
+          valueEnc: this.d.vault.seal(b.value, aad(id)),
+        })
+        .onConflictDoNothing({ target: schema.secrets.key })
+        .returning();
+    } catch (err) {
+      if (!pgCode(err, "23505")) throw err;
+    }
+    if (!row) throw new FieldError("key", "Key already in use.");
+    // Agents may already reference a key that did not exist yet: they get the value now.
+    await this.restartAll(this.live(await this.usersOf(b.key)));
+    return this.summary(row);
+  }
+
+  /** The label changes; the value does not, so nobody restarts and `updatedAt` (the value's age) stays. */
+  async setDisplayName(key: string, displayName: string): Promise<SecretSummary> {
+    const [row] = await this.d.db
+      .update(schema.secrets)
+      .set({ displayName, updatedAt: sql`${schema.secrets.updatedAt}` })
+      .where(eq(schema.secrets.key, key))
+      .returning();
+    if (!row) throw notFound();
+    return this.summary(row);
+  }
+
+  async replaceValue(key: string, value: string): Promise<SecretSummary> {
+    const existing = await this.find(key);
+    const [row] = await this.d.db
+      .update(schema.secrets)
+      .set({ valueEnc: this.d.vault.seal(value, aad(existing.id)), updatedAt: new Date() })
+      .where(eq(schema.secrets.id, existing.id))
+      .returning();
+    if (!row) throw notFound();
+    await this.restartAll(this.live(await this.usersOf(key)));
+    return this.summary(row);
+  }
+
+  async remove(key: string): Promise<void> {
+    const users = await this.usersOf(key);
     const deleted = await this.d.db
       .delete(schema.secrets)
-      .where(eq(schema.secrets.name, name))
+      .where(eq(schema.secrets.key, key))
       .returning({ id: schema.secrets.id });
-    if (!deleted.length) throw new ApiError(404, "secret_not_found", `No secret named ${name}.`);
+    if (!deleted.length) throw notFound();
     // A revoked (maybe leaked) value must leave live processes.
     await this.restartAll(this.live(users));
   }
 }
+
+const notFound = () => new ApiError(404, "secret_not_found", "No such secret.");

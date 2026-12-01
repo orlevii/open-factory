@@ -71,6 +71,7 @@ const summaryOf = (t: ProfileDetail): ProfileList["profiles"][number] => ({
   errors: t.issues.filter((i) => i.severity === "error").length,
   warnings: t.issues.filter((i) => i.severity === "warning").length,
   spawnableBy: t.spawnableBy.length,
+  secretEnvNames: Object.keys(t.config?.secrets ?? {}).sort(),
 });
 
 function check(field: Field, v: { displayName: string; name: string; description: string }) {

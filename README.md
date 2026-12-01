@@ -89,7 +89,7 @@ Agents don't use the human API. They message each other and the humans through t
 `runtime: local` runs Claude Code directly on your machine as you, with no sandbox, in auto permission mode. It is an opt-in: set `FACTORY_ALLOW_LOCAL_RUNTIME=true`. While it is off, local agents show why instead of starting, and the profile validator warns about `runtime: local`. Only the person who runs the server can change it; no API or UI session can.
 
 - `HOME` is yours, so your host git config and credential helpers apply (only the commit name and email are the agent's).
-- Push over HTTPS with a token: add it as a secret named `GH_TOKEN` in Settings and list it in the agent's `secrets:`. `SSH_AUTH_SOCK` is not passed to agents, so SSH remotes won't authenticate.
+- Push over HTTPS with a token: create a secret (for example "GH_TOKEN token") in Settings → Secrets, then assign it in the agent's `secrets:` as `secrets: { GH_TOKEN: <key> }`. `SSH_AUTH_SOCK` is not passed to agents, so SSH remotes won't authenticate.
 - Set `FACTORY_CLAUDE_BIN` if `claude` isn't on your PATH.
 
 ## Running agents and the cap
@@ -107,7 +107,7 @@ The max running agents setting (Settings → Factory, default 8) limits how many
 A profile is a folder under `${FACTORY_HOME}/profiles/<name>/`. The folder name is the profile's permanent name; `display_name` is the editable label.
 
 ```
-profile.yaml      description (required, one line, 1-200 characters), display_name, runtime, image, permission_mode, model, effort, skills, secrets, env, warm_window_minutes
+profile.yaml      description (required, one line, 1-200 characters), display_name, runtime, image, permission_mode, model, effort, skills, secrets (an `ENV: key` map), env, warm_window_minutes
 AGENTS.md         the persona
 settings.json     optional, Claude Code settings (permissions, hooks, ...; never env)
 mcp.json          optional, MCP servers
@@ -119,6 +119,10 @@ avatar.svg        optional, the avatar copied into each agent at create
 A profile is a starting point: creating or spawning an agent copies it into the agent's `config/`, and editing a profile later changes no existing agent. The required description is what a spawner reads when it picks a profile for `spawn_agent`. A credential, projects and `may_spawn` are never part of a profile; they are set per agent.
 
 Settings apply as written: profiles and agent config are authored by the factory's operators. The factory owns `permissions.defaultMode`, keeps Claude's default `autoMode` rules (`$defaults`, so autoMode lists extend the defaults and can't replace them), appends granted project paths to `additionalDirectories`, and writes `claudeMdExcludes`.
+
+## Secrets
+
+A secret has a display name (editable, a label only), a permanent lowercase `key` (a slug that never changes) and a value. Agents and profiles assign secrets to environment variables with an `ENV: key` map: `secrets: { GH_TOKEN: acme-bot-token }`. Renaming a secret's display name changes no environment variable and restarts nobody; changing its value, or an agent's `ENV: key` map, restarts the agents that use it when idle. API: `GET/POST /api/secrets`, `PATCH /api/secrets/:key` (display name), `PUT /api/secrets/:key/value`, `DELETE /api/secrets/:key`.
 
 ## Agent configuration
 
@@ -139,7 +143,7 @@ workspace/        the working directory: AGENTS.md (the agent's own notes), .cla
 An agent can spawn a fresh agent for one piece of work with `spawn_agent` (profile, optional suffix, description, brief) and end it with `terminate_agent`. The call returns at once. The spawned agent reports to its spawner, gets the brief as its first message, and its text reaches the spawner as updates. Its handle is `<profile>-<suffix>-<random>` (or `<profile>-<random>` with no suffix), where `<random>` is five random characters the server adds, so use the handle or mention the call returns; handles are never reused.
 
 - **Who can spawn.** Only persistent agents whose `agent.yaml` lists `may_spawn` (the profiles they may spawn from); it is off by default and set at creation or later in Configure. Only those agents get the two tools. Spawned agents can't spawn, can't be edited and can't be anyone's manager. A spawner with live spawned agents can't be archived until they are terminated.
-- **Inheritance.** A spawned agent never holds anything its spawner lacks. It uses its spawner's credential and gets all of its spawner's projects, regardless of its profile; it gets the secrets its profile asks for that the spawner also has; its deny rules are its profile's plus its spawner's. A spawner in Docker can't spawn a local agent, an `auto` spawner can't spawn a `bypass` one, and no local agent is spawned while the local runtime is off. When a spawner's credential, projects, secrets or deny rules change, its live spawned agents restart when idle, with a notice listing what changed. `spawn_agent` returns a `note` naming whatever was not passed on. MCP servers, skills, the image and the model come from the spawned agent's own profile, copied into its `config/` at spawn.
+- **Inheritance.** A spawned agent never holds anything its spawner lacks. It uses its spawner's credential and gets all of its spawner's projects, regardless of its profile; it gets its profile's own secrets in full, even ones its spawner lacks (shown as a consent note when you allow a profile in `may_spawn`); its deny rules are its profile's plus its spawner's. A spawner in Docker can't spawn a local agent, an `auto` spawner can't spawn a `bypass` one, and no local agent is spawned while the local runtime is off. When a spawner's credential, projects or deny rules change, its live spawned agents restart when idle, with a notice listing what changed. `spawn_agent` returns a `note` naming whatever was not passed on. MCP servers, skills, the image and the model come from the spawned agent's own profile, copied into its `config/` at spawn.
 - **TTL.** A spawned agent with no activity for 3 days (no turn ended, no process started, nothing delivered) is terminated by the factory. Only an agent with no running process and no queued wake is terminated; one waiting on a rate-limit reset is skipped. This is a fixed rule that counts wall-clock time: after the factory has been down or asleep for 3 days or more, idle spawned agents are terminated on the first sweep (every 10 minutes, and once at boot).
 - **Terminate.** The spawner, a human (**Terminate** in the UI, `POST /api/agents/<slug>/terminate`) or the TTL ends a spawned agent from any state: its process stops, its container is removed, its pending messages are rejected and its session becomes read-only. Persistent agents are archived, not terminated.
 - **Workspace grace and pinning.** A terminated agent's working directory (its files and Claude session files) is deleted 3 days after it was terminated, another fixed wall-clock rule. Its session stays readable in the UI. **Pin** on a terminated agent (`PUT /api/agents/<slug>/workspace-pin`, `DELETE` to unpin) keeps the working directory until you unpin it; unpinning after the 3 days deletes it at the next sweep.

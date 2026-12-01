@@ -175,7 +175,7 @@ export interface SeedAgentOptions {
   handle?: string;
   /**
    * More agent.yaml keys (snake_case, as written), over `runtime: local` and its own credential; e.g.
-   * `{ secrets: ["GH_TOKEN"] }`.
+   * `{ secrets: { GH_TOKEN: "gh-key" } }`.
    */
   yaml?: Record<string, unknown>;
   credentialValue?: string;

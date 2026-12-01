@@ -4,6 +4,15 @@
  */
 export const MSG = {
   startLetter: "Start with a letter.",
+  secretEnvName: "Use A–Z, 0–9 and _.",
+  inLayerEnv: "Already set here: pick one.",
+  secretKeySyntax: "Use lowercase letters, digits, -.",
+  /** Env tier 1 under `secrets:` (spec §7.4): a constant, never the name. */
+  reservedEnv: "Reserved by the factory.",
+  /** Env tier 2 under `secrets:`, for an agent actor: a constant, never the name. */
+  envHumanOnly: "Only a human can set this.",
+  /** A `secrets:` value that names no secret (spec §6): a constant, never the key. */
+  noSuchSecret: "No such secret.",
   nameLength: "Use 2 to 40 characters.",
   nameChars: "Use only a–z, 0–9 and hyphens.",
   noTrailingHyphen: "Don't end with a hyphen.",
@@ -14,7 +23,6 @@ export const MSG = {
   /** 42 characters: the spec §4.5 copy, the one message over the usual 40. */
   handleChars: "Use lowercase letters, numbers and hyphens",
   handleEnds: "Start and end with a letter or number",
-  secretChars: "Use A–Z, 0–9 and underscores.",
   nameReserved: "That name is reserved.",
   cronFields: "Use 5 fields, like 0 9 * * 1-5.",
   cronTokens: "Use numbers, *, -, / and commas.",

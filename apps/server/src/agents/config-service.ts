@@ -58,13 +58,13 @@ export async function configRefs(db: Db): Promise<ConfigWrite["refs"]> {
       .select({ name: schema.profiles.name })
       .from(schema.profiles)
       .where(eq(schema.profiles.valid, true)),
-    db.select({ name: schema.secrets.name }).from(schema.secrets),
+    db.select({ key: schema.secrets.key }).from(schema.secrets),
   ]);
   return {
     projects: names(projects),
     credentials: names(credentials),
     profiles: names(profiles),
-    secrets: names(secrets),
+    secrets: new Set(secrets.map((s) => s.key)),
   };
 }
 
@@ -116,17 +116,27 @@ export class ConfigService {
    * change lines behind it (secret-safe `describeChanges` lines).
    */
   async getConfig(ref: string): Promise<AgentConfigResponse> {
+    return (await this.getConfigAndSecrets(ref)).config;
+  }
+
+  /** `getConfig` plus the effective `secrets` map (ENV name -> key) from the same resolution: one read, one effective config. */
+  async getConfigAndSecrets(
+    ref: string,
+  ): Promise<{ config: AgentConfigResponse; secrets: Record<string, string> }> {
     const row = await this.rowByRef(ref);
     const files = await this.d.store.read(ref);
     const bundledSkills = await this.d.store.bundledSkills(ref);
     const parsed = this.d.store.parse(files);
     if ("issues" in parsed)
       return {
-        files,
-        issues: parsed.issues,
-        effective: null,
-        ...(await this.status(row, null)),
-        bundledSkills,
+        config: {
+          files,
+          issues: parsed.issues,
+          effective: null,
+          ...(await this.status(row, null)),
+          bundledSkills,
+        },
+        secrets: {},
       };
     // Hand edits aren't validated at write: they show here as issues (spec §10.2).
     const issues = validateConfigWrite({
@@ -139,7 +149,7 @@ export class ConfigService {
       localRuntimeAllowed: this.d.localRuntimeAllowed(),
     });
     const current = await this.effectiveOrNull(row);
-    return {
+    const config: AgentConfigResponse = {
       files,
       issues,
       effective: current
@@ -158,6 +168,7 @@ export class ConfigService {
       ...(await this.status(row, current)),
       bundledSkills,
     };
+    return { config, secrets: current?.config.secrets ?? {} };
   }
 
   /**

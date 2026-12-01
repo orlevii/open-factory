@@ -24,7 +24,7 @@ import type { KeyedMutex } from "../workspace/lock.ts";
 import type { MountCheckContext } from "../workspace/mounts.ts";
 import type { Workspace } from "../workspace/workspace.ts";
 import { type ConfigResolver, type Effective, spawnerUnreadable } from "./config-resolver.ts";
-import { AgentArchivedError, AgentStartError } from "./errors.ts";
+import { AgentArchivedError, AgentStartError, secretStartError } from "./errors.ts";
 import { buildAgentEnv, buildRuntimeSpec } from "./runtime-spec.ts";
 
 /**
@@ -128,7 +128,7 @@ export async function activeSpawnerOf(db: Db, agent: AgentRecord): Promise<Agent
 /**
  * S7 §6.3 and I2 §6.2: a spawned agent's inheritance, derived from its spawner at every start (no snapshot). The
  * spawner counts as the stricter of what its running process started with (`loaded`) and its current effective config:
- * secrets intersected, deny rules unioned. A spawner with no running process (no `started`) counts as its current
+ * deny rules unioned. Secrets aren't inherited: a child's are its own config's (the profile's copy). A spawner with no running process (no `started`) counts as its current
  * config alone.
  * Grants = the spawner's current projects (all of them), and the §6.2 refusals are re-checked. Anything about
  * the spawner that can't be read fails the start closed: a child never runs with more than its spawner holds.
@@ -230,26 +230,16 @@ export function createPrepareStart(d: {
         throw err;
       }
 
-      // A spawned agent's secrets are its own config's ∩ its spawner's: a dropped name is never looked up (§6.3).
-      const secretNames = spawned ? spawned.inherited.secrets : config.secrets;
+      // Spec §5.5, §9: each `ENV: key` of this agent's own config, a spawned agent's included (its copied profile map;
+      // the spawner's secrets are never read). Two names may share a key. A failure names the env var, never the key.
       const secrets: Record<string, string> = {};
-      for (const name of secretNames) {
-        const [row] = await d.db.select().from(schema.secrets).where(eq(schema.secrets.name, name));
-        if (!row) {
-          throw new AgentStartError(
-            `Secret ${name} isn't set. Add it in Settings → Secrets.`,
-            "secrets",
-          );
-        }
+      for (const [env, key] of Object.entries(config.secrets)) {
+        const [row] = await d.db.select().from(schema.secrets).where(eq(schema.secrets.key, key));
+        if (!row) throw secretStartError("missing", env);
         try {
-          secrets[name] = d.vault.open(row.valueEnc, `secrets:${row.id}`);
+          secrets[env] = d.vault.open(row.valueEnc, `secrets:${row.id}`);
         } catch (err) {
-          if (err instanceof VaultError) {
-            throw new AgentStartError(
-              `Can't decrypt secret ${name}. Was FACTORY_SECRET_KEY changed?`,
-              "secrets",
-            );
-          }
+          if (err instanceof VaultError) throw secretStartError("undecryptable", env);
           throw err;
         }
       }
@@ -360,7 +350,7 @@ export function createPrepareStart(d: {
                 maxSchedules: MAX_AGENT_SCHEDULES,
                 minGapMinutes: MIN_AGENT_GAP_MINUTES,
               },
-          secretNames,
+          secretNames: Object.keys(secrets),
           manageOrg: agent.manageOrg,
           descriptionWrittenBy: writtenBy(agent) ?? null,
           memberUpdateSeconds: Math.round(d.memberUpdateDebounceMs() / 1000),

@@ -22,8 +22,10 @@ const call = (method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", url: string, 
 test("every route requires a signed-in user (401 before validation)", async () => {
   for (const [method, url] of [
     ["GET", "/api/secrets"],
-    ["PUT", "/api/secrets/GH_TOKEN"],
-    ["DELETE", "/api/secrets/GH_TOKEN"],
+    ["POST", "/api/secrets"],
+    ["PATCH", "/api/secrets/gh-token"],
+    ["PUT", "/api/secrets/gh-token/value"],
+    ["DELETE", "/api/secrets/gh-token"],
     ["GET", "/api/projects"],
     ["POST", "/api/projects"],
     ["PATCH", "/api/projects/app"],
@@ -32,33 +34,97 @@ test("every route requires a signed-in user (401 before validation)", async () =
     expect((await t.app.inject({ method, url, payload: {} })).statusCode).toBe(401);
 });
 
-test("secrets: put, list, delete; the value never comes back", async () => {
-  const put = await call("PUT", "/api/secrets/GH_TOKEN", { value: VALUE });
-  expect(put.statusCode).toBe(200);
-  expect(put.body).not.toContain(VALUE);
-  expect(put.json().secret).toMatchObject({ name: "GH_TOKEN", usedBy: [] });
-  const list = await call("GET", "/api/secrets");
-  expect(list.body).not.toContain(VALUE);
-  expect(list.json().secrets.map((s: { name: string }) => s.name)).toEqual(["GH_TOKEN"]);
-  expect((await call("DELETE", "/api/secrets/GH_TOKEN")).statusCode).toBe(204);
-  expect((await call("DELETE", "/api/secrets/GH_TOKEN")).statusCode).toBe(404);
+test("the route table has exactly the five secrets routes; the old PUT by name is 404", async () => {
+  // printRoutes draws a tree: the /api/secrets node and the indented nodes under it, as "METHOD path" pairs.
+  const lines = t.app.printRoutes({ commonPrefix: false }).split("\n");
+  const start = lines.findIndex((l) => l.includes("/api/secrets"));
+  expect(start).toBeGreaterThanOrEqual(0);
+  const subtree = [lines[start] as string];
+  for (const l of lines.slice(start + 1)) {
+    if (!l.startsWith("│ ")) break;
+    subtree.push(l);
+  }
+  const pairs: string[] = [];
+  const stack: string[] = [];
+  for (const l of subtree) {
+    const m = l.match(/^((?:│ {3}| {4})*)[├└]── (\S+) \(([^)]*)\)/);
+    if (!m) throw new Error(`unparsed route line: ${l}`);
+    const depth = (m[1] as string).length / 4;
+    stack.length = depth;
+    stack[depth] = (m[2] as string).replace(/^\/api\/secrets/, "/api/secrets");
+    const full = stack.join("").replace(/\/\//g, "/");
+    for (const method of (m[3] as string).split(", "))
+      if (method !== "HEAD") pairs.push(`${method} ${full}`);
+  }
+  expect(pairs.sort()).toEqual(
+    [
+      "GET /api/secrets",
+      "POST /api/secrets",
+      "PATCH /api/secrets/:key",
+      "PUT /api/secrets/:key/value",
+      "DELETE /api/secrets/:key",
+    ].sort(),
+  );
+  const old = await call("PUT", "/api/secrets/GH_TOKEN", { value: VALUE });
+  expect(old.statusCode).toBe(404);
+  const wrong = await call("PUT", "/api/secrets/gh-token", { value: VALUE });
+  expect(wrong.statusCode).toBe(404);
 });
 
-test("secrets: reserved or malformed name and bad value are 400 validation_error", async () => {
-  for (const name of [
-    "PATH",
-    "CLAUDE_CODE_OAUTH_TOKEN",
-    "ANTHROPIC_API_KEY",
-    "LD_PRELOAD",
-    "lower",
-  ]) {
-    const r = await call("PUT", `/api/secrets/${name}`, { value: "x" });
+test("secrets: create, list, rename, replace value, delete; the value never comes back", async () => {
+  const bodies: string[] = [];
+  const create = await call("POST", "/api/secrets", {
+    key: "gh-token",
+    displayName: "GitHub",
+    value: VALUE,
+  });
+  bodies.push(create.body);
+  expect(create.statusCode).toBe(201);
+  expect(create.json().secret).toMatchObject({
+    key: "gh-token",
+    displayName: "GitHub",
+    usedBy: { profiles: [], agents: [] },
+  });
+  const dup = await call("POST", "/api/secrets", { key: "gh-token", displayName: "x", value: "v" });
+  bodies.push(dup.body);
+  expect(dup.statusCode).toBe(400);
+  expect(dup.json().error.fields.key).toEqual(expect.any(String));
+  const list = await call("GET", "/api/secrets");
+  bodies.push(list.body);
+  expect(list.json().secrets.map((s: { key: string }) => s.key)).toEqual(["gh-token"]);
+  const patch = await call("PATCH", "/api/secrets/gh-token", { displayName: "GH bot" });
+  bodies.push(patch.body);
+  expect(patch.statusCode).toBe(200);
+  expect(patch.json().secret).toMatchObject({ key: "gh-token", displayName: "GH bot" });
+  const rekey = await call("PATCH", "/api/secrets/gh-token", { key: "other", displayName: "x" });
+  bodies.push(rekey.body);
+  expect(rekey.statusCode).toBe(400);
+  expect(rekey.json().error.fields.key).toBe("Unknown field.");
+  const put = await call("PUT", "/api/secrets/gh-token/value", { value: `${VALUE}-2` });
+  bodies.push(put.body);
+  expect(put.statusCode).toBe(200);
+  const putMissing = await call("PUT", "/api/secrets/nope-key/value", { value: "v" });
+  bodies.push(putMissing.body);
+  expect(putMissing.statusCode).toBe(404);
+  const putEmpty = await call("PUT", "/api/secrets/gh-token/value", { value: "" });
+  bodies.push(putEmpty.body);
+  expect(putEmpty.statusCode).toBe(400);
+  expect((await call("DELETE", "/api/secrets/gh-token")).statusCode).toBe(204);
+  expect((await call("DELETE", "/api/secrets/gh-token")).statusCode).toBe(404);
+  for (const b of bodies) expect(b).not.toContain("ROUTE-SECRET-VALUE");
+});
+
+test("secrets: a malformed key or empty value or display name is 400 validation_error", async () => {
+  for (const key of ["PATH", "Lower_Case", "x"]) {
+    const r = await call("POST", "/api/secrets", { key, displayName: "x", value: "v" });
     expect(r.statusCode).toBe(400);
     expect(r.json().error.code).toBe("validation_error");
   }
-  const empty = await call("PUT", "/api/secrets/OK_NAME", { value: "" });
+  const empty = await call("POST", "/api/secrets", { key: "ok-key", displayName: "x", value: "" });
   expect(empty.statusCode).toBe(400);
   expect(empty.json().error.fields.value).toEqual(expect.any(String));
+  const noName = await call("POST", "/api/secrets", { key: "ok-key", displayName: "", value: "v" });
+  expect(noName.statusCode).toBe(400);
 });
 
 test("projects: create 201, list, patch, conflicts, delete 204 or 409", async () => {

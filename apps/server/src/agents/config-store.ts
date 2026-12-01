@@ -15,6 +15,7 @@ import { ApiError, FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
 import { avatarStat, readAvatar } from "../profiles/avatar.ts";
 import { parseJson, parseYaml } from "../profiles/parse.ts";
+import { redactOutput } from "../redact.ts";
 import { resolveBundledSkills } from "../workspace/links.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
 import { agentConfigDir, agentDir } from "../workspace/paths.ts";
@@ -237,9 +238,9 @@ export class AgentConfigStore {
         } else {
           for (const issue of r.error.issues) {
             const p = issue.path.map((s) => (typeof s === "symbol" ? String(s) : s));
-            err("agent.yaml", schemaIssueMessage(p.join("."), issue.message), {
+            err("agent.yaml", redactOutput(schemaIssueMessage(p.join("."), issue.message)), {
               line: y.lineOf(p),
-              path: p.join("."),
+              path: redactOutput(p.join(".")),
             });
           }
         }

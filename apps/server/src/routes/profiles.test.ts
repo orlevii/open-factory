@@ -40,6 +40,25 @@ test("list rescans; summaries carry counts and optional fields for unparseable p
   });
 });
 
+test("summaries carry secretEnvNames: the sorted env names of the profile's own secrets map", async () => {
+  const dir = path.join(h.factoryHome, "profiles/designer");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    path.join(dir, "profile.yaml"),
+    "description: Designs.\nruntime: docker\nsecrets:\n  FIGMA_TOKEN: figma-bot-token\n  ABC_KEY: abc-key\n",
+  );
+  writeFileSync(path.join(dir, "AGENTS.md"), "# designer\n");
+  const rows = (await get("/api/profiles")).json().profiles as {
+    name: string;
+    secretEnvNames: string[];
+  }[];
+  expect(rows.find((p) => p.name === "designer")?.secretEnvNames).toEqual([
+    "ABC_KEY",
+    "FIGMA_TOKEN",
+  ]);
+  expect(rows.find((p) => p.name === "broken")?.secretEnvNames).toEqual([]);
+});
+
 test("traversal and bad names never reach the filesystem", async () => {
   for (const url of ["/api/profiles/..%2F..%2Fetc", "/api/profiles/%2Ftmp"])
     expect((await del(url)).statusCode).toBe(400);

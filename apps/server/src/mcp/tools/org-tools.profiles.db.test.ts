@@ -68,7 +68,7 @@ beforeAll(async () => {
     kind: "oauth_token",
     valueEnc: t.app.vault.seal(TOKEN, `credentials:${credId}`),
   });
-  await t.app.secrets.put("S", SECRET);
+  await t.app.secrets.create({ key: "gh-key", displayName: "GitHub bot", value: SECRET });
   repo = mkdtempSync(path.join(tmpdir(), "repo-"));
   await t.app.projects.create({ name: "site", hostPath: repo });
   // A valid source profile with a skill and a files/ folder (which a copy leaves behind).

@@ -4,7 +4,7 @@ import {
   isFactoryEnvName,
   isRefusedEnv,
   isReservedEnvName,
-  isReservedSecretName,
+  isStrictEnvDisplayName,
 } from "./env-names.ts";
 
 describe("env names (spec §7.4)", () => {
@@ -47,11 +47,37 @@ describe("env names (spec §7.4)", () => {
     for (const n of ["LOG_LEVEL", "GH_TOKEN", "HELPER_X"]) expect(isRefusedEnv(n), n).toBe(false);
   });
 
-  test("the factory names, the syntax and the secret-name rule live here", () => {
+  test("the factory names and the syntax live here; the secret-name rule is gone", async () => {
     expect(isFactoryEnvName("GIT_COMMITTER_EMAIL")).toBe(true);
     expect(isFactoryEnvName("GH_TOKEN")).toBe(false);
     expect(ENV_NAME.test("A_1")).toBe(true);
-    expect(isReservedSecretName("TMPDIR")).toBe(true);
-    expect(isReservedSecretName("GH_TOKEN")).toBe(false);
+    expect("isReservedSecretName" in (await import("./env-names.ts"))).toBe(false);
   });
+
+  // What isReservedSecretName protected for everyone is tier 1 now (spec §7.4).
+  test("tier 1 covers the factory-owned and process-critical names the secret-name rule held", () => {
+    for (const n of [
+      "PATH",
+      "HOME",
+      "USER",
+      "SHELL",
+      "TMPDIR",
+      "LD_PRELOAD",
+      "DYLD_LIBRARY_PATH",
+      "OPEN_FACTORY_AGENT_TOKEN",
+      "CLAUDE_CONFIG_DIR",
+      "CLAUDE_CODE_OAUTH_TOKEN",
+      "ANTHROPIC_API_KEY",
+      "GIT_AUTHOR_NAME",
+      "GIT_COMMITTER_EMAIL",
+    ])
+      expect(isReservedEnvName(n), n).toBe(true);
+  });
+});
+
+test("isStrictEnvDisplayName: upper-case names of at most 64 characters", () => {
+  for (const n of ["GH_TOKEN", "_X", "A1"]) expect(isStrictEnvDisplayName(n)).toBe(true);
+  for (const n of ["gh_token", "1A", "A-B", "", "A".repeat(65), "A B"])
+    expect(isStrictEnvDisplayName(n)).toBe(false);
+  expect(isStrictEnvDisplayName("A".repeat(64))).toBe(true);
 });

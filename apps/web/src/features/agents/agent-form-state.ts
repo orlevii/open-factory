@@ -63,6 +63,8 @@ type Stored = Values & { touched: Touched };
 /** An edit draft also keeps the server copy it was edited against, so untouched fields follow the server later. */
 type EditDraft = { values: Stored; base: Stored };
 export type SubmitResult = "ok" | "invalid" | "failed" | "nothing";
+/** A profile `secrets:` entry whose key names no secret: the env name it sets, and the key to create. */
+export type MissingSecret = { env: string; key: string };
 
 /** The fields an edit can send (identity only; configuration is Configure's), in the order a sentence names them. */
 export const PATCH_FIELDS = [
@@ -390,9 +392,12 @@ export function useAgentFormState({
     : [];
 
   const noCredentials = credentials !== undefined && credentials.length === 0;
-  const missingSecrets =
+  // The profile's `secrets:` entries (ENV: key) whose key names no secret.
+  const missingSecrets: MissingSecret[] =
     create && config && secrets.data
-      ? config.secrets.filter((s) => !secrets.data.some((x) => x.name === s))
+      ? Object.entries(config.secrets)
+          .filter(([, key]) => !secrets.data.some((x) => x.key === key))
+          .map(([env, key]) => ({ env, key }))
       : [];
 
   /** `onSubmit` resolves to the saved agent on Edit (it becomes the new base); New agent's resolves to nothing. */

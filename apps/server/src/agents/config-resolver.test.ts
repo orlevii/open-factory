@@ -89,6 +89,39 @@ describe("ConfigResolver.effective", () => {
     expect(e.config.projects).toEqual(["p1"]);
   });
 
+  test.each(["LD_PRELOAD", "OPEN_FACTORY_URL", "ANTHROPIC_API_KEY", "PATH"])(
+    "a hand-edited secrets: entry naming %s throws the invalid-config message",
+    async (name) => {
+      await store.create("ana", { "agent.yaml": `runtime: local\nsecrets:\n  ${name}: gh-work\n` });
+      const err = await resolver()
+        .effective(rec("ana"))
+        .catch((e) => e);
+      expect(err).toBeInstanceOf(AgentStartError);
+      expect(err.message).toBe("The configuration of @ana is invalid. Fix it in Configure.");
+      expect(err.fix).toBe("config");
+    },
+  );
+
+  test("a hand-kept secrets: list (the old shape) throws the invalid-config message", async () => {
+    await store.create("ana", { "agent.yaml": "runtime: local\nsecrets: [GH_TOKEN]\n" });
+    const err = await resolver()
+      .effective(rec("ana"))
+      .catch((e) => e);
+    expect(err).toBeInstanceOf(AgentStartError);
+    expect(err.message).toBe("The configuration of @ana is invalid. Fix it in Configure.");
+  });
+
+  test("a spawned agent's secrets are its own map, never its spawner's", async () => {
+    await store.create("boss", {
+      "agent.yaml": "runtime: docker\ncredential: boss-cred\nsecrets:\n  BOSS_ONLY: boss-key\n",
+    });
+    await store.create("kid", {
+      "agent.yaml": "runtime: docker\nsecrets:\n  GH_TOKEN: gh-work\n  GITHUB_TOKEN: gh-work\n",
+    });
+    const e = await resolver().effective(rec("kid", { kind: "ephemeral" }), rec("boss"));
+    expect(e.config.secrets).toEqual({ GH_TOKEN: "gh-work", GITHUB_TOKEN: "gh-work" });
+  });
+
   test("an ephemeral agent without a spawner throws and never uses its own yaml", async () => {
     await store.create("kid", {
       "agent.yaml": "runtime: docker\ncredential: own\nprojects: [p2]\n",

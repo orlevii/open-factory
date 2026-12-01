@@ -53,17 +53,19 @@ test("agentsUsing: own key, the inherited default, archived marked, spawned chil
 test("agentsListing reads each agent's own file, spawned ones included", async () => {
   const lead = await seedConfigAgent(t.db, home, {
     handle: "lead",
-    yaml: "runtime: local\nsecrets: [GH]\n",
+    yaml: "runtime: local\nsecrets: {GH_TOKEN: gh}\n",
   });
   await seedConfigAgent(t.db, home, {
     handle: "lead-kid",
     reportsTo: lead.id,
-    yaml: "runtime: local\nsecrets: [GH]\n",
+    yaml: "runtime: local\nsecrets: {GH_TOKEN: gh}\n",
   });
   await seedConfigAgent(t.db, home, { handle: "lead-kid2", reportsTo: lead.id });
-  expect((await model.agentsListing((y) => y.secrets.includes("GH"))).map((u) => u.handle)).toEqual(
-    ["lead", "lead-kid"],
-  );
+  expect(
+    (await model.agentsListing((y) => Object.values(y.secrets).includes("gh"))).map(
+      (u) => u.handle,
+    ),
+  ).toEqual(["lead", "lead-kid"]);
 });
 
 test("inheritors: per default, the agents whose own file sets none; a spawned child's credential follows its spawner; terminated and invalid never count", async () => {

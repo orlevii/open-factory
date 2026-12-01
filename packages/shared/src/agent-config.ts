@@ -1,6 +1,12 @@
 import { z } from "zod";
-import { CONFIG_LIMITS, envMapSchema, isRecord, strict } from "./config-base.ts";
-import { hostSkillSchema, nameSchema, secretNameSchema } from "./names.ts";
+import {
+  addInLayerEnvIssues,
+  CONFIG_LIMITS,
+  envMapSchema,
+  isRecord,
+  strict,
+} from "./config-base.ts";
+import { hostSkillSchema, nameSchema } from "./names.ts";
 import { profileYamlShape } from "./profiles.ts";
 
 /** The files an agent's configuration lives in, under `FACTORY_HOME/agents/<ref>/` (spec §5). */
@@ -25,22 +31,23 @@ export const agentYamlSchema = strict({
   may_spawn: list(nameSchema).default([]),
   skills: list(hostSkillSchema).default([]),
   env: envMapSchema.default({}),
-  // Today's shape (a list of names) until PR 3.
-  secrets: list(secretNameSchema).default([]),
-}).transform((y) => ({
-  runtime: y.runtime,
-  ...(y.model ? { model: y.model } : {}),
-  ...(y.effort ? { effort: y.effort } : {}),
-  ...(y.image ? { image: y.image } : {}),
-  ...(y.warm_window_minutes !== undefined ? { warmWindowMinutes: y.warm_window_minutes } : {}),
-  permissionMode: y.permission_mode,
-  ...(y.credential ? { credential: y.credential } : {}),
-  projects: y.projects,
-  maySpawn: y.may_spawn,
-  skills: y.skills,
-  env: y.env,
-  secrets: y.secrets,
-}));
+  secrets: profileYamlShape.secrets.default({}),
+})
+  .superRefine(addInLayerEnvIssues)
+  .transform((y) => ({
+    runtime: y.runtime,
+    ...(y.model ? { model: y.model } : {}),
+    ...(y.effort ? { effort: y.effort } : {}),
+    ...(y.image ? { image: y.image } : {}),
+    ...(y.warm_window_minutes !== undefined ? { warmWindowMinutes: y.warm_window_minutes } : {}),
+    permissionMode: y.permission_mode,
+    ...(y.credential ? { credential: y.credential } : {}),
+    projects: y.projects,
+    maySpawn: y.may_spawn,
+    skills: y.skills,
+    env: y.env,
+    secrets: y.secrets,
+  }));
 export type AgentYaml = z.output<typeof agentYamlSchema>;
 
 /** `settings.json` may not hold `env`: environment lives in agent.yaml / profile.yaml `env:` (spec §7.3). */

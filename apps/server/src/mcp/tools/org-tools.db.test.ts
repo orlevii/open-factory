@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@open-factory/db";
@@ -7,7 +7,7 @@ import { createFakeClaude } from "@open-factory/harness/testing";
 import type { Actor } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
-import { parse } from "yaml";
+import { parse, stringify } from "yaml";
 import { CONFIG_STALE } from "../../agents/config-store.ts";
 import { insertAgent } from "../../agents/testing/rows.ts";
 import { agentRecords } from "../../principals/principal-store.ts";
@@ -87,10 +87,10 @@ beforeAll(async () => {
     kind: "oauth_token",
     valueEnc: t.app.vault.seal(TOKEN, `credentials:${credId}`),
   });
-  await t.app.secrets.put("S", SECRET);
+  await t.app.secrets.create({ key: "gh-key", displayName: "GitHub bot", value: SECRET });
   const repo = mkdtempSync(path.join(tmpdir(), "repo-"));
   await t.app.projects.create({ name: "site", hostPath: repo });
-  writeProfile("dev", `secrets:\n  - S\n`);
+  writeProfile("dev", `secrets:\n  GH_TOKEN: gh-key\n`);
   writeProfile("lead");
   await t.app.profiles.scan();
   await t.app.agents.create(body("hr-bot"), human);
@@ -106,6 +106,17 @@ test("only a manage_org caller lists the org tools", async () => {
   for (const n of ORG_TOOLS) expect(plain).not.toContain(n);
   const hr = await names("hr-bot");
   for (const n of ORG_TOOLS) expect(hr).toContain(n);
+});
+
+test("the config-writing tools say secrets is an ENV: key map that grants the value; get_agent names it", async () => {
+  const tools = (await mcpCall(url, tok["hr-bot"] as string, "tools/list", {})).json.result
+    .tools as { name: string; description: string }[];
+  const of = (n: string) => tools.find((x) => x.name === n)?.description ?? "";
+  for (const n of ["write_agent_file", "write_profile_file"])
+    expect(of(n), n).toContain(
+      "`secrets` is an `ENV: key` map (e.g. `secrets: { GH_TOKEN: acme-bot-token }`), and assigning a secret grants its value to that agent.",
+    );
+  expect(of("get_agent")).toContain("its secrets");
 });
 
 test("a flag turned off after tools/list makes the call an unknown-tool error", async () => {
@@ -506,13 +517,40 @@ test("list_library: sources are kinds, host paths are not, 201 skills set more",
 
 test("list_org_resources has names only, marks the default credential, and no host paths", async () => {
   const r = await call("hr-bot", "list_org_resources", {});
+  // Expected from the fixture: the profiles naming the key plus every agent whose effective config uses it.
+  let agentUsers = 0;
+  for (const a of await agentRecords(t.db))
+    if (Object.values((await t.app.configs.getConfigAndSecrets(a.ref)).secrets).includes("gh-key"))
+      agentUsers++;
+  const usedBy = (await t.app.profiles.usingSecret("gh-key")).length + agentUsers;
+  expect(usedBy).toBeGreaterThan(1);
   expect(r.json).toEqual({
     credentials: [{ name: "work", kind: "oauth_token", default: true }],
-    secrets: [{ name: "S", used_by: expect.any(Number) }],
+    secrets: [{ display_name: "GitHub bot", key: "gh-key", used_by: usedBy }],
     projects: [{ name: "site" }],
   });
   expect(r.text).not.toContain("hostPath");
   expect(r.text).not.toContain(tmpdir());
+  expect(r.text).not.toContain(SECRET);
+});
+
+test("get_agent shows effective secrets as env, key and display name, never a value", async () => {
+  const r = await call("hr-bot", "get_agent", { target: "dev-1" });
+  expect(r.json.secrets).toEqual([{ env: "GH_TOKEN", key: "gh-key", display_name: "GitHub bot" }]);
+  expect(r.text).not.toContain(SECRET);
+});
+
+test("get_agent shows a null display name when no secret row exists (the key is never echoed as a label)", async () => {
+  const file = path.join(t.factoryHome, "agents", await t.refOf("plain"), "config", "agent.yaml");
+  const doc = parse(readFileSync(file, "utf8"));
+  writeFileSync(file, stringify({ ...doc, secrets: { ...doc.secrets, OTHER_VAR: "no-row-key" } }));
+  const r = await call("hr-bot", "get_agent", { target: "plain" });
+  expect(r.json.secrets).toContainEqual({
+    env: "OTHER_VAR",
+    key: "no-row-key",
+    display_name: null,
+  });
+  expect(r.text).not.toContain(SECRET);
 });
 
 test("no tool result holds a secret value, a credential token or a host path (AC 6)", async () => {

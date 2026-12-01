@@ -1,4 +1,4 @@
-import { CONFIG_MSG, MODEL_MSG } from "@open-factory/shared";
+import { CONFIG_MSG, isStrictEnvDisplayName, MODEL_MSG } from "@open-factory/shared";
 
 /** Field notes of the Configuration form (I4 rules: at most 40 characters, no interpolated value). */
 export const CONFIG_FIELD_MSG = {
@@ -14,6 +14,7 @@ export const CONFIG_FIELD_MSG = {
   reservedEnv: "Reserved by the factory.",
   envSyntax: "Use A–Z, 0–9 and _.",
   alreadySetHere: "Already set here: pick one.",
+  pickSecret: "Pick a secret.",
   factoryServer: CONFIG_MSG.factoryServer,
   tooManyServers: CONFIG_MSG.tooManyServers,
   enterName: "Enter a name.",
@@ -37,12 +38,15 @@ export const CONFIG_COPY = {
   allSkillsAdded: "Every skill is already added.",
   noSkills: "No skills in Skills yet.",
   insertSecret: "Insert secret",
-  secretsLoading: "Loading…",
-  secretsLoadError: "Couldn't load secrets.",
+  openSecrets: "Open Settings → Secrets",
+  /** Insert secret offers this file's secret-backed env names: none yet. */
+  noSecretEnv: "No secrets set here yet.",
   noSecrets: "No secrets yet.",
   addSecret: "Add secret",
   newSecret: "New secret",
   secret: "Secret",
+  envName: "Env name",
+  addIt: "Add it",
   addServer: "Add server",
   addProject: "Add project",
   applyChanges: "Apply changes",
@@ -65,8 +69,15 @@ export const CONFIG_COPY = {
 /** A spawnable profile that no longer exists or has errors (spec §13.3): a red row, never removed by itself. */
 export const profileMissing = (name: string) => `Profile ${name} is missing`;
 
-/** "Adds GH_TOKEN to this agent's secrets." (spec §12.2), shown under the value an Insert secret filled. */
-export const secretAddedNote = (name: string) => `Adds ${name} to this agent's secrets.`;
+/** A `secrets:` entry whose name isn't plain enough to echo (spec §6): a constant, never the name. */
+export const INVALID_SECRET_ENTRY = "A secret entry in this agent's config is invalid.";
+
+/**
+ * "Secret for GH_TOKEN isn't set" (spec §13.0, a missing reference). The env name is echoed only when it passes the
+ * strict display check, so a token pasted where a name belongs is never shown; otherwise the constant.
+ */
+export const secretNotSet = (env: string): string =>
+  isStrictEnvDisplayName(env) ? `Secret for ${env} isn't set` : INVALID_SECRET_ENTRY;
 
 /** The Configuration page's own lines (spec §12.4; I4 rules: at most 40 characters, no interpolated value). */
 export const CONFIG_PAGE_MSG = {

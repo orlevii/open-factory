@@ -338,3 +338,66 @@ test("assembled: a listen that fails after the boot woke an agent closes the app
     await w.close();
   }
 }, 20_000);
+
+// ---------- secrets by key (spec §6, §11): REST → agent.yaml → start env ----------
+
+const GH_ACME = "fake-acme-bot-value";
+const GH_PERSONAL = "fake-personal-value";
+
+test("assembled secrets: two GitHub tokens reach the process under their own env names; a display-name edit restarts nothing and changes no env", async () => {
+  const f = createFakeClaude({ scenario: "reply" });
+  const env = { FACTORY_CLAUDE_BIN: f.bin };
+  const w = await makeTestApp({ env });
+  try {
+    await w.seedAgent({
+      yaml: { secrets: { GH_TOKEN: "acme-bot-token", GH_TOKEN_PERSONAL: "personal-github-token" } },
+    });
+    const c = (await w.signUpUser({ handle: "or" })).cookie;
+    for (const [key, displayName, value] of [
+      ["acme-bot-token", "Acme bot", GH_ACME],
+      ["personal-github-token", "Personal", GH_PERSONAL],
+    ]) {
+      const res = await w.app.inject({
+        method: "POST",
+        url: "/api/secrets",
+        headers: { cookie: c },
+        payload: { key, displayName, value },
+      });
+      expect(res.statusCode).toBe(201);
+    }
+
+    expect((await post(w.app, c, "hello")).statusCode).toBe(202);
+    await until(async () => (await statusOf(w.app, c)) === "idle");
+    const first = startsOf(f);
+    expect(first).toHaveLength(1);
+    const e1 = first[0]?.env ?? {};
+    expect(e1.GH_TOKEN).toBe(GH_ACME);
+    expect(e1.GH_TOKEN_PERSONAL).toBe(GH_PERSONAL);
+    const pid = first[0]?.pid ?? 0;
+
+    // A display-name edit: the value is the same, so nothing is restarted.
+    const patch = await w.app.inject({
+      method: "PATCH",
+      url: "/api/secrets/acme-bot-token",
+      headers: { cookie: c },
+      payload: { displayName: "Acme CI bot" },
+    });
+    expect(patch.statusCode).toBe(200);
+    expect(patch.json().secret.displayName).toBe("Acme CI bot");
+    await new Promise((r) => setTimeout(r, 300));
+    expect(startsOf(f)).toHaveLength(1);
+    expect(alive(pid)).toBe(true);
+    expect(await statusOf(w.app, c)).toBe("idle");
+
+    // The next start (after a server restart) sees the same env.
+    await w.app.close();
+    const next = await w.reopen({ env });
+    expect((await post(next.app, c, "again")).statusCode).toBe(202);
+    await until(async () => startsOf(f).length === 2);
+    const e2 = startsOf(f)[1]?.env ?? {};
+    expect(e2.GH_TOKEN).toBe(GH_ACME);
+    expect(e2.GH_TOKEN_PERSONAL).toBe(GH_PERSONAL);
+  } finally {
+    await w.close();
+  }
+}, 30_000);

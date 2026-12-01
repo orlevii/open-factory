@@ -1,3 +1,4 @@
+import { isStrictEnvDisplayName } from "@open-factory/shared";
 import { ApiError } from "../errors.ts";
 
 export type StartFix = "credentials" | "secrets" | "projects" | "edit_agent" | "runtime" | "config";
@@ -17,6 +18,23 @@ export class AgentStartError extends Error {
     this.diagnosis = diagnosis ?? message;
   }
 }
+/** A `secrets:` entry whose env name isn't plain enough to echo (spec §6): one constant for every failure kind. */
+export const SECRET_ENTRY_INVALID = "A secret entry in this agent's config is invalid.";
+
+/**
+ * Spec §6: the start failure for one `secrets:` entry. It names the env var, and only when it passes the strict display
+ * check (a hand edit can put a pasted token there); never the key or a value. A bad name's fix is the config.
+ */
+export function secretStartError(kind: "missing" | "undecryptable", env: string): AgentStartError {
+  if (!isStrictEnvDisplayName(env)) return new AgentStartError(SECRET_ENTRY_INVALID, "config");
+  return new AgentStartError(
+    kind === "missing"
+      ? `Secret for ${env} isn't set. Add it in Settings → Secrets.`
+      : `Can't decrypt the secret for ${env}. Was FACTORY_SECRET_KEY changed?`,
+    "secrets",
+  );
+}
+
 /**
  * S7 §8: a spawned agent can't be edited or configured, so a start error whose fix is one of those drops
  * the fix and its advice: the diagnosis ends with "Terminate it and spawn a new one." instead. Other errors are

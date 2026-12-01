@@ -171,23 +171,33 @@ test("leaving an unchosen Credential for its own Add credential button doesn't f
 
 test("a profile secret that isn't set opens More options and says so", async () => {
   const { dialog } = await open(
-    { details: { lead: profileDetail(profileConfig({ secrets: ["GH_TOKEN"] })) }, secrets: [] },
+    {
+      details: {
+        lead: profileDetail(profileConfig({ secrets: { GH_TOKEN: "acme-bot-token" } })),
+      },
+      secrets: [],
+    },
     { profile: "lead" },
   );
   await vi.waitFor(() =>
     expect(
       within(dialog).getByText(
-        (_c, el) => el?.tagName === "SPAN" && el.textContent === "Secret GH_TOKEN isn't set.",
+        (_c, el) => el?.tagName === "SPAN" && el.textContent === "Secret for GH_TOKEN isn't set.",
       ),
     ).toBeInTheDocument(),
   );
+  expect(within(dialog).queryByText(/acme-bot-token/)).toBeNull();
   expect(more()).toHaveAttribute("aria-expanded", "true");
 });
 
 test("several missing secrets are counted", async () => {
   const { dialog } = await open(
     {
-      details: { lead: profileDetail(profileConfig({ secrets: ["A_KEY", "B_KEY", "C_KEY"] })) },
+      details: {
+        lead: profileDetail(
+          profileConfig({ secrets: { A_KEY: "a-key", B_KEY: "b-key", C_KEY: "c-key" } }),
+        ),
+      },
       secrets: [],
     },
     { profile: "lead" },
@@ -1184,20 +1194,25 @@ function storing() {
   };
 }
 function storingSecrets() {
-  const secrets: { name: string; updatedAt: string; usedBy: string[]; archivedUsedBy: string[] }[] =
-    [];
+  const secrets: {
+    key: string;
+    displayName: string;
+    updatedAt: string;
+    usedBy: { profiles: string[]; agents: { handle: string; archived: boolean }[] };
+  }[] = [];
   return {
     secrets,
     extra: {
-      "PUT /api/secrets/GH_TOKEN": () => {
+      "POST /api/secrets": (body: unknown) => {
+        const { key, displayName } = body as { key: string; displayName: string };
         const secret = {
-          name: "GH_TOKEN",
+          key,
+          displayName,
           updatedAt: "2026-11-22T08:00:00.000Z",
-          usedBy: [],
-          archivedUsedBy: [],
+          usedBy: { profiles: [], agents: [] },
         };
         secrets.push(secret);
-        return json({ secret });
+        return json({ secret }, 201);
       },
     },
   };
@@ -1475,19 +1490,22 @@ test("Add project expands inline, adds it to the grants as an override and focus
 
 test("Add secret expands inline prefilled with Value focused; success removes the warning and focuses Profile", async () => {
   const { dialog } = await openLead({
-    details: { lead: profileDetail(profileConfig({ secrets: ["GH_TOKEN"] })) },
+    details: {
+      lead: profileDetail(profileConfig({ secrets: { GH_TOKEN: "acme-bot-token" } })),
+    },
     ...storingSecrets(),
   });
   const warning = await within(dialog).findByText(
     (_c, el) =>
       el?.tagName === "SPAN" &&
-      el.textContent === "Secret GH_TOKEN isn't set. The agent won't start until you add it.",
+      el.textContent === "Secret for GH_TOKEN isn't set. The agent won't start until you add it.",
   );
   const add = within(dialog).getByRole("button", { name: "Add secret" });
   expect(add).toHaveAttribute("aria-expanded", "false");
   await userEvent.click(add);
   const g = await inline("Add secret");
-  expect(within(g).getByLabelText("Name")).toHaveValue("GH_TOKEN");
+  // The display name is seeded with the missing key, so the derived key is the one the profile names.
+  expect(within(g).getByLabelText("Display name")).toHaveValue("acme-bot-token");
   await waitFor(() => expect(within(g).getByLabelText("Value")).toHaveFocus());
   await userEvent.type(within(g).getByLabelText("Value"), "ghp_1");
   await userEvent.click(within(g).getByRole("button", { name: "Add secret" }));
@@ -1534,7 +1552,9 @@ test("New profile (stacked) selects the new profile", async () => {
 test("on a phone, Escape in an open Add secret collapses only it and the drawer stays", async () => {
   fakeMatchMedia.install(true);
   const { dialog } = await openLead({
-    details: { lead: profileDetail(profileConfig({ secrets: ["GH_TOKEN"] })) },
+    details: {
+      lead: profileDetail(profileConfig({ secrets: { GH_TOKEN: "acme-bot-token" } })),
+    },
     ...storingSecrets(),
   });
   const trigger = await within(dialog).findByRole("button", { name: "Add secret" });

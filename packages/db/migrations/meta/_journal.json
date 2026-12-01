@@ -253,6 +253,13 @@
       "when": 1795938116070,
       "tag": "0035_nostalgic_nova",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1795949286502,
+      "tag": "0036_absent_iron_monger",
+      "breakpoints": true
     }
   ]
 }

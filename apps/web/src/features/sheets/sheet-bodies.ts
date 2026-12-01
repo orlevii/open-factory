@@ -112,6 +112,22 @@ export const sheetBodies: { [K in SheetKind]?: Entry } = {
     },
     title: "Add secret",
   },
+  "edit-secret": {
+    load: () =>
+      import("@/features/settings/secret-sheets").then((m) => ({ default: m.EditSecretSheet })),
+    prefetch(qc) {
+      warm(qc, secretsQueryOptions);
+    },
+    title: "Edit secret",
+  },
+  "replace-secret": {
+    load: () =>
+      import("@/features/settings/secret-sheets").then((m) => ({ default: m.ReplaceSecretSheet })),
+    prefetch(qc) {
+      warm(qc, secretsQueryOptions);
+    },
+    title: "Replace value",
+  },
   "sign-in-again": {
     load: () => import("./sign-in-again-sheet"),
     // Together, so every entry point's intent preloads both in parallel; a restored attempt never flashes Idle.

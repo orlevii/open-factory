@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { envMapSchema, strict } from "./config-base.ts";
+import { addInLayerEnvIssues, envMapSchema, secretsMapSchema, strict } from "./config-base.ts";
 import { MSG } from "./messages.ts";
 import { modelSchema } from "./models.ts";
-import { hostSkillSchema, nameSchema, secretNameSchema } from "./names.ts";
+import { hostSkillSchema, nameSchema } from "./names.ts";
 import { REF_PATTERN } from "./ref.ts";
 
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
@@ -50,7 +50,7 @@ export const profileConfigSchema = z.object({
   model: modelSchema.optional(),
   effort: z.enum(EFFORTS).optional(),
   skills: z.array(hostSkillSchema),
-  secrets: z.array(secretNameSchema),
+  secrets: z.record(z.string(), z.string()),
   env: z.record(z.string(), z.string()),
   warmWindowMinutes: z.number().int().min(1).max(1440).optional(),
 });
@@ -68,7 +68,7 @@ export const profileYamlShape = {
   model: modelSchema.optional(),
   effort: z.enum(EFFORTS).optional(),
   skills: z.array(hostSkillSchema).max(200).optional(),
-  secrets: z.array(secretNameSchema).max(200).optional(),
+  secrets: secretsMapSchema.optional(),
   env: envMapSchema.optional(),
   warm_window_minutes: z.number().int().min(1).max(1440).optional(),
 };
@@ -83,23 +83,27 @@ export const profileYamlSchema = (name: string) =>
     display_name: profileYamlShape.display_name.optional(),
     permission_mode: profileYamlShape.permission_mode.default("auto"),
     skills: profileYamlShape.skills.default([]),
-    secrets: profileYamlShape.secrets.default([]),
+    secrets: profileYamlShape.secrets.default({}),
     env: envMapSchema.default({}),
-  }).transform(
-    (y): ProfileConfig => ({
-      displayName: y.display_name ?? name,
-      description: y.description,
-      ...(y.runtime ? { runtime: y.runtime } : {}),
-      ...(y.image ? { image: y.image } : {}),
-      permissionMode: y.permission_mode,
-      ...(y.model ? { model: y.model } : {}),
-      ...(y.effort ? { effort: y.effort } : {}),
-      skills: y.skills,
-      secrets: y.secrets,
-      env: y.env,
-      ...(y.warm_window_minutes !== undefined ? { warmWindowMinutes: y.warm_window_minutes } : {}),
-    }),
-  );
+  })
+    .superRefine(addInLayerEnvIssues)
+    .transform(
+      (y): ProfileConfig => ({
+        displayName: y.display_name ?? name,
+        description: y.description,
+        ...(y.runtime ? { runtime: y.runtime } : {}),
+        ...(y.image ? { image: y.image } : {}),
+        permissionMode: y.permission_mode,
+        ...(y.model ? { model: y.model } : {}),
+        ...(y.effort ? { effort: y.effort } : {}),
+        skills: y.skills,
+        secrets: y.secrets,
+        env: y.env,
+        ...(y.warm_window_minutes !== undefined
+          ? { warmWindowMinutes: y.warm_window_minutes }
+          : {}),
+      }),
+    );
 export const parseProfileYaml = (name: string, y: unknown) => profileYamlSchema(name).safeParse(y);
 
 export const profileIssueSchema = z.object({
@@ -121,6 +125,8 @@ export const profileSummarySchema = z.object({
   warnings: z.number().int(),
   /** How many agents list it in `may_spawn`. */
   spawnableBy: z.number().int().nonnegative(),
+  /** The sorted env names of the profile's own `secrets` map (the consent note when spawning from it). */
+  secretEnvNames: z.array(z.string()),
 });
 export const profilesListSchema = z.object({
   dir: z.string(),

@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { parse as parseYaml } from "yaml";
-import { getSheetState, resetSheets } from "@/features/sheets/sheet-store";
+import { resetSheets } from "@/features/sheets/sheet-store";
 import { installInputModality } from "@/lib/input-modality";
 import { ScopeHarness, yamlText } from "@/test/config-harness";
 import { json, mockApi } from "@/test/mock-api";
@@ -23,7 +23,12 @@ beforeEach(() => {
     "GET /api/secrets": () =>
       json({
         secrets: [
-          { name: "GH_TOKEN", updatedAt: "2026-11-01T00:00:00Z", usedBy: [], archivedUsedBy: [] },
+          {
+            key: "acme-bot-token",
+            displayName: "Acme bot token",
+            updatedAt: "2026-11-01T00:00:00Z",
+            usedBy: { profiles: [], agents: [] },
+          },
         ],
       }),
   });
@@ -223,10 +228,16 @@ test("the editor refuses a missing command, the reserved name and a bad env name
   expect(onValue).not.toHaveBeenCalled();
 });
 
-test(`Insert secret puts \${GH_TOKEN} at the caret, adds the secret with its note, and keeps it when the reference goes`, async () => {
+test(`Insert secret offers this agent's secret env names (GH_TOKEN, not its key) and puts \${GH_TOKEN} at the caret; the yaml is untouched`, async () => {
   const onValue = vi.fn();
   render(
-    <Form start={{ mcp: { mcpServers: { gh: { url: "https://x.dev" } } } }} onValue={onValue} />,
+    <Form
+      start={{
+        yaml: { secrets: { GH_TOKEN: "acme-bot-token" } },
+        mcp: { mcpServers: { gh: { url: "https://x.dev" } } },
+      }}
+      onValue={onValue}
+    />,
   );
   await userEvent.click(screen.getByRole("button", { name: "gh" }));
   await userEvent.click(screen.getByRole("button", { name: "Add header" }));
@@ -235,32 +246,33 @@ test(`Insert secret puts \${GH_TOKEN} at the caret, adds the secret with its not
   await userEvent.type(value, "Bearer !");
   value.setSelectionRange(7, 7); // after "Bearer "
   await userEvent.click(screen.getByRole("button", { name: "Insert secret, header 1" }));
-  await userEvent.click(await screen.findByRole("button", { name: "GH_TOKEN" }));
+  const pop = await screen.findByRole("dialog", { name: CONFIG_COPY.insertSecret });
+  expect(within(pop).queryByText(/acme-bot-token/)).toBeNull();
+  await userEvent.click(within(pop).getByRole("button", { name: "GH_TOKEN" }));
   expect(value).toHaveValue(`Bearer \${GH_TOKEN}!`);
   expect(value).toHaveFocus();
   expect(value.selectionStart).toBe(`Bearer \${GH_TOKEN}`.length);
-  expect(last(onValue)).toMatchObject({ yaml: { secrets: ["GH_TOKEN"] } });
-  expect(screen.getByText("Adds GH_TOKEN to this agent's secrets.")).toBeInTheDocument();
-  // Removing the reference keeps the secret.
-  await userEvent.clear(value);
-  await userEvent.type(value, "none");
   await userEvent.click(screen.getByRole("button", { name: CONFIG_COPY.applyChanges }));
   expect(last(onValue)).toEqual({
-    yaml: { secrets: ["GH_TOKEN"] },
+    yaml: { secrets: { GH_TOKEN: "acme-bot-token" } },
     mcp: {
       mcpServers: {
-        gh: { type: "http", url: "https://x.dev", headers: { Authorization: "none" } },
+        gh: {
+          type: "http",
+          url: "https://x.dev",
+          headers: { Authorization: `Bearer \${GH_TOKEN}!` },
+        },
       },
     },
   });
 });
 
-test("Insert secret with no saved caret appends; a secret agent.yaml already lists adds nothing", async () => {
+test("Insert secret with no saved caret appends", async () => {
   const onValue = vi.fn();
   render(
     <Form
       start={{
-        yaml: { secrets: ["GH_TOKEN"] },
+        yaml: { secrets: { GH_TOKEN: "acme-bot-token" } },
         mcp: { mcpServers: { gh: { command: "npx", env: { T: "x" } } } },
       }}
       onValue={onValue}
@@ -273,89 +285,15 @@ test("Insert secret with no saved caret appends; a secret agent.yaml already lis
     `x\${GH_TOKEN}`,
   );
   expect(onValue).not.toHaveBeenCalled();
-  expect(screen.queryByText(/Adds GH_TOKEN/)).toBeNull();
 });
 
-const SECRET_ROUTES = {
-  "GET /api/secrets": () =>
-    json({
-      secrets: [
-        { name: "GH_TOKEN", updatedAt: "2026-11-01T00:00:00Z", usedBy: [], archivedUsedBy: [] },
-      ],
-    }),
-  "PUT /api/secrets/NEW_TOKEN": () =>
-    json({
-      secret: {
-        name: "NEW_TOKEN",
-        updatedAt: "2026-11-25T00:00:00Z",
-        usedBy: [],
-        archivedUsedBy: [],
-      },
-    }),
-};
-async function openAddSecret() {
-  render(<Form start={{ mcp: { mcpServers: { gh: { command: "npx" } } } }} />);
+test("with no secrets set here, Insert secret says so and offers no keys", async () => {
+  render(<Form start={{ mcp: { mcpServers: { gh: { command: "npx", env: { T: "x" } } } } }} />);
   await userEvent.click(screen.getByRole("button", { name: "gh" }));
-  await userEvent.click(screen.getByRole("button", { name: "Add variable" }));
-  await userEvent.type(screen.getByRole("textbox", { name: "Name, env variable 1" }), "TOKEN");
-  const trigger = screen.getByRole("button", { name: "Insert secret, env variable 1" });
-  await userEvent.click(trigger);
-  const pop = await screen.findByRole("dialog", { name: CONFIG_COPY.insertSecret });
-  await userEvent.click(within(pop).getByRole("button", { name: CONFIG_COPY.addSecret }));
-  return { trigger, group: await screen.findByRole("group", { name: "Add secret" }) };
-}
-
-test("Add secret expands inline in the dialog and inserts the new name on return", async () => {
-  mockApi(SECRET_ROUTES);
-  const onValue = vi.fn();
-  render(<Form start={{ mcp: { mcpServers: { gh: { command: "npx" } } } }} onValue={onValue} />);
-  await userEvent.click(screen.getByRole("button", { name: "gh" }));
-  await userEvent.click(screen.getByRole("button", { name: "Add variable" }));
-  await userEvent.type(screen.getByRole("textbox", { name: "Name, env variable 1" }), "TOKEN");
   await userEvent.click(screen.getByRole("button", { name: "Insert secret, env variable 1" }));
   const pop = await screen.findByRole("dialog", { name: CONFIG_COPY.insertSecret });
-  await userEvent.click(within(pop).getByRole("button", { name: CONFIG_COPY.addSecret }));
-  const g = await screen.findByRole("group", { name: "Add secret" });
-  // In the dialog, not a stacked sheet.
-  expect(getSheetState()).toEqual({});
-  await userEvent.type(within(g).getByLabelText("Name"), "NEW_TOKEN");
-  await userEvent.type(within(g).getByLabelText("Value"), "ghp_1");
-  await userEvent.click(within(g).getByRole("button", { name: "Add secret" }));
-  await waitFor(() => expect(screen.queryByRole("group", { name: "Add secret" })).toBeNull());
-  const value = screen.getByRole("textbox", { name: "Value, env variable 1" });
-  expect(value).toHaveValue(`\${NEW_TOKEN}`);
-  await waitFor(() => expect(value).toHaveFocus());
-  expect(last(onValue)).toMatchObject({ yaml: { secrets: ["NEW_TOKEN"] } });
-  expect(screen.getByText("Adds NEW_TOKEN to this agent's secrets.")).toBeInTheDocument();
-});
-
-test("Escape in the dialog's Add secret collapses only it: the dialog stays", async () => {
-  mockApi(SECRET_ROUTES);
-  const { trigger } = await openAddSecret();
-  await waitFor(() =>
-    expect(screen.getByLabelText("Name", { selector: "#field-secret-name" })).toHaveFocus(),
-  );
-  await userEvent.keyboard("{Escape}");
-  await waitFor(() => expect(screen.queryByRole("group", { name: "Add secret" })).toBeNull());
-  expect(screen.getByRole("dialog", { name: "Edit gh" })).toBeInTheDocument();
-  await waitFor(() => expect(trigger).toHaveFocus());
-});
-
-test("Apply changes while Add secret holds input focuses it and applies nothing", async () => {
-  mockApi(SECRET_ROUTES);
-  const onValue = vi.fn();
-  render(<Form start={{ mcp: { mcpServers: { gh: { command: "npx" } } } }} onValue={onValue} />);
-  await userEvent.click(screen.getByRole("button", { name: "gh" }));
-  await userEvent.click(screen.getByRole("button", { name: "Add variable" }));
-  await userEvent.click(screen.getByRole("button", { name: "Insert secret, env variable 1" }));
-  const pop = await screen.findByRole("dialog", { name: CONFIG_COPY.insertSecret });
-  await userEvent.click(within(pop).getByRole("button", { name: CONFIG_COPY.addSecret }));
-  const g = await screen.findByRole("group", { name: "Add secret" });
-  await userEvent.type(within(g).getByLabelText("Value"), "ghp_1");
-  await userEvent.click(screen.getByRole("button", { name: CONFIG_COPY.applyChanges }));
-  expect(onValue).not.toHaveBeenCalled();
-  expect(g).toHaveFocus();
-  expect(within(g).getByText("Add the secret or cancel it first.")).toBeInTheDocument();
+  expect(within(pop).getByText(CONFIG_COPY.noSecretEnv)).toBeInTheDocument();
+  expect(within(pop).queryByRole("button")).toBeNull();
 });
 
 test("removing a server moves focus to the next row's remove button", async () => {

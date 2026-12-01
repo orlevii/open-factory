@@ -39,7 +39,9 @@ function plainContext(line: string, known: ReadonlySet<string>) {
 /** Content mode: matches read `path:12:text`, context lines `path-12-text` with `--` between
  *  blocks. A numbered context line of a file seen on a match comes first (its text may hold a
  *  colon); then a match, so `a.ts-old.ts:3:x` stays a match; then an unnumbered context line.
- *  A line that is none of these means the output is not a content result: undefined. */
+ *  A line that is none of these (a multiline match's continuation, a path with spaces, `Makefile:3:x`)
+ *  lands in the unnamed group, file "", as a match. Only when no line at all is a hit or context
+ *  is the output not a content result: undefined. */
 function parseContent(lines: string[], found: number | undefined): SearchResult | undefined {
   const known = new Set<string>();
   for (const line of lines) {
@@ -48,12 +50,13 @@ function parseContent(lines: string[], found: number | undefined): SearchResult 
   }
   const groups: { file: string; lines: { text: string; match: boolean }[] }[] = [];
   let count = 0;
+  let recognised = 0;
   for (const line of lines) {
     if (line === "--") continue; // the separator between context blocks
     const numbered = numberedContext(line, known);
     const hit = numbered ? undefined : HIT.exec(line);
     const ctx = numbered ?? (hit ? undefined : plainContext(line, known));
-    if (!ctx && !hit) return undefined;
+    if (ctx || hit) recognised++;
     const m = ctx ? undefined : hit;
     const file = ctx?.file ?? m?.[1] ?? "";
     const entry = { text: ctx?.text ?? (m ? (m[2] ?? "") : line), match: !ctx };
@@ -62,6 +65,8 @@ function parseContent(lines: string[], found: number | undefined): SearchResult 
     if (last && last.file === file) last.lines.push(entry);
     else groups.push({ file, lines: [entry] });
   }
+  // Nothing recognised as a hit or context: the output is not a content result (an error, say).
+  if (lines.length > 0 && recognised === 0) return undefined;
   return { kind: "content", count: found ?? count, groups };
 }
 
@@ -89,8 +94,8 @@ function parseCounts(lines: string[]): SearchResult {
 /** Grep and Glob results carry no meta: their count and file list come from `content` (spec §9.1).
  *  The count is "Found N files" when the first line says so, else the line count. Files and count
  *  output always parse (unexpected count lines become plain lines); content output that is not
- *  `path:line` or context shaped (an error, say) parses to undefined, so the caller shows the raw
- *  text instead. */
+ *  no line of it is `path:line` or context shaped (an error, say) parses to undefined, so the caller
+ *  shows the raw text instead; a stray line among hits keeps its groups. */
 export function parseSearch(content: string, mode: SearchMode): SearchResult | undefined {
   let lines = content
     .replace(/\r\n/g, "\n")

@@ -34,7 +34,12 @@ afterAll(() => t.close());
 
 /** Prepare without a real workspace: this file is about the credential a start resolves and records. */
 const stubWorkspace = {
-  prepare: async () => ({ workdir: "/w", configDir: "/w/.claude-config", mounts: [] }),
+  prepare: async () => ({
+    workdir: "/w",
+    configDir: "/w/.claude-config",
+    mounts: [],
+    env: { CLAUDE_CONFIG_DIR: "/w/.claude-config", DISABLE_AUTOUPDATER: "1" },
+  }),
 } as unknown as Workspace;
 
 beforeEach(async () => {

@@ -6,10 +6,10 @@ import type { ProfileConfig } from "@open-factory/shared";
 import type { Effective } from "../agents/config-resolver.ts";
 import { FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
+import type { HarnessRegistry } from "../harnesses/types.ts";
 import { canon } from "../library/forbidden.ts";
 import type { LibraryIndex } from "../library/library-index.ts";
 import type { DenyRules } from "../spawning/inherit.ts";
-import { checkAgentFrontmatter, checkProjectSettings, scrubAgentFolders } from "./agent-folders.ts";
 import {
   buildClaudeMd,
   type ManagerRef,
@@ -20,18 +20,15 @@ import {
 import { profileTargets, writeTargets } from "./files.ts";
 import {
   linkProjects,
-  linkSkills,
   refuseOwnClash,
   resolveBundledSkills,
   resolveSkills,
   scanBundledSkills,
 } from "./links.ts";
 import type { KeyedMutex } from "./lock.ts";
-import { buildMcpJson } from "./mcp.ts";
 import { buildMounts, checkMounts, dockerSocketPaths, type MountCheckContext } from "./mounts.ts";
 import { agentConfigDir, agentStateDir, agentWorkdir, claudeConfigDir, kitsDir } from "./paths.ts";
 import { SafeFs } from "./safe-fs.ts";
-import { buildSettings } from "./settings.ts";
 
 export interface PrepareInput {
   /** The directory key: the workdir, the state dir and the lock are named by it, so a rename keeps them. */
@@ -89,7 +86,7 @@ export type SeedCheck = Omit<
   | "manageOrg"
   | "descriptionWrittenBy"
   | "memberUpdateSeconds"
-> & { config: Pick<ProfileConfig, "skills"> };
+> & { config: Pick<ProfileConfig, "harness" | "skills"> };
 
 /** The profile an agent is created from: its folder (`files/` goes into the workspace). */
 export interface ProfileSource {
@@ -107,6 +104,8 @@ export class Workspace {
       factoryHome: string;
       /** Every listed skill resolves through the Library at a start (spec §6.4). */
       library: Pick<LibraryIndex, "resolveSkill" | "linkPrefixes">;
+      /** The adapters: each writes its harness's part of a workspace. */
+      harnesses: HarnessRegistry;
       /** The CLI bundle mounted read-only into Docker agents (spec §11.6). */
       cliBundle: string;
       serverEnv?: NodeJS.ProcessEnv;
@@ -167,14 +166,14 @@ export class Workspace {
     const agentConfig = agentConfigDir(this.d.factoryHome, ref);
     const bundled = await scanBundledSkills(agentConfig);
     refuseOwnClash(check.config.skills, bundled);
-    await linkSkills(
+    await this.d.harnesses.get(check.config.harness).prepareWorkspace({
       workdir,
-      [
-        ...skills.map((s) => ({ ...s, kind: "library" as const })),
-        ...bundled.map((s) => ({ name: s.name, kind: "bundled" as const, dir: s.realDir })),
-      ],
-      { checkOnly: true, prefixes: await this.skillPrefixes(agentConfig) },
-    );
+      safe,
+      skills,
+      bundled,
+      skillPrefixes: await this.skillPrefixes(agentConfig),
+      checkOnly: true,
+    });
     await linkProjects(workdir, check.grants, { checkOnly: true });
   }
 
@@ -213,14 +212,14 @@ export class Workspace {
     workdir: string;
     configDir: string;
     mounts: Mount[];
+    /** The env the harness's adapter names for the process (Claude Code: its config dir). */
+    env: Record<string, string>;
     /** Docker only: the context `mounts` passed `checkMounts` with, for the pre-start re-check. */
     mountCheck?: MountCheckContext;
   }> {
     const workdir = this.workdir(i.ref);
-    const configDir = claudeConfigDir(workdir);
-    const configRel = path.relative(workdir, configDir);
     const safe = new SafeFs(workdir);
-    const { config, doc } = i.effective;
+    const { config } = i.effective;
     // Spec 7.3 step 3, in this order: link the skills, then check and scrub the agent's own folders.
     // The skills are the effective map's winners (spec §7.2: default kit, kits as listed, own; the last layer wins
     // per name), so a bundled skill that lost to a later layer's Library skill is neither linked nor mounted.
@@ -242,47 +241,26 @@ export class Workspace {
           : [],
       ),
     );
-    await linkSkills(
+    // The harness writes its part (skills, scrub and checks, settings, MCP) and names its env; the project links
+    // follow it (they used to sit between the checks and the settings: a start that fails either way writes nothing
+    // the next start doesn't rewrite).
+    const adapter = this.d.harnesses.get(config.harness);
+    const prepared = await adapter.prepareWorkspace({
       workdir,
-      [
-        ...skills.map((s) => ({ ...s, kind: "library" as const })),
-        ...bundled.map((s) => ({ name: s.name, kind: "bundled" as const, dir: s.realDir })),
-      ],
-      { prefixes: await this.skillPrefixes(agentConfig) },
-    );
-    await scrubAgentFolders(workdir);
-    await checkProjectSettings(workdir);
-    await checkAgentFrontmatter(workdir, new Set([...skills, ...bundled].map((s) => s.name)));
+      safe,
+      skills,
+      bundled,
+      skillPrefixes: await this.skillPrefixes(agentConfig),
+      handle: i.handle,
+      effective: i.effective,
+      grants: i.grants,
+      mcpUrl: i.mcpUrl,
+      ...(i.inheritedDeny ? { inheritedDeny: i.inheritedDeny } : {}),
+    });
     await linkProjects(workdir, i.grants);
     const grantedPaths = i.grants.map((g) => g.hostPath);
-    const settings = buildSettings({
-      tpl: doc.settings,
-      handle: i.handle,
-      workdir,
-      permissionMode: config.permissionMode,
-      grantedPaths,
-      mcpUrl: i.mcpUrl,
-      ...(i.inheritedDeny ? { inherited: i.inheritedDeny } : {}),
-    });
-    await safe.writeFile(path.join(configRel, "settings.json"), JSON.stringify(settings, null, 2));
     await safe.writeFile(
-      ".mcp.json",
-      // The effective MCP servers (spec §7.2): the default kit's, the kits', the agent's own; the last wins per name.
-      JSON.stringify(
-        buildMcpJson(
-          {
-            mcpServers: Object.fromEntries(
-              i.effective.capabilities.mcpServers.map((e) => [e.key, e.value]),
-            ),
-          },
-          { url: i.mcpUrl },
-        ),
-        null,
-        2,
-      ),
-    );
-    await safe.writeFile(
-      path.join(configRel, "CLAUDE.md"),
+      path.relative(workdir, adapter.contextFile(workdir)),
       buildClaudeMd({
         self: i.self,
         displayName: i.displayName,
@@ -329,11 +307,12 @@ export class Workspace {
       };
       return {
         workdir,
-        configDir,
+        configDir: prepared.configDir,
         mounts: await checkMounts(mounts, mountCheck),
+        env: prepared.env,
         mountCheck,
       };
     }
-    return { workdir, configDir, mounts };
+    return { workdir, configDir: prepared.configDir, mounts, env: prepared.env };
   }
 }

@@ -26,7 +26,7 @@ test("env is the allowlist plus config dir, credential, secrets and git identity
   const env = buildAgentEnv(
     serverEnv,
     {
-      configDir: "/w/.claude-config",
+      harnessEnv: { CLAUDE_CONFIG_DIR: "/w/.claude-config", DISABLE_AUTOUPDATER: "1" },
       handle: "lead",
       ref: "p3dh8vcn",
       credential: cred("oauth_token", "agent-token"),
@@ -71,7 +71,7 @@ test.each([
     const env = buildAgentEnv(
       serverEnv,
       {
-        configDir: "/c",
+        harnessEnv: { CLAUDE_CONFIG_DIR: "/c", DISABLE_AUTOUPDATER: "1" },
         handle: "a1",
         ref: "p3dh8vcn",
         credential: cred("oauth_token", "factory-token"),
@@ -97,7 +97,7 @@ test("api_key credentials set ANTHROPIC_API_KEY and never the OAuth var", () => 
   const env = buildAgentEnv(
     serverEnv,
     {
-      configDir: "/c",
+      harnessEnv: { CLAUDE_CONFIG_DIR: "/c", DISABLE_AUTOUPDATER: "1" },
       handle: "a1",
       ref: "p3dh8vcn",
       credential: cred("api_key", "k"),
@@ -118,7 +118,7 @@ test("the server's own ANTHROPIC_*/CLAUDE_* never leak; exactly one credential v
     const env = buildAgentEnv(
       serverEnv,
       {
-        configDir: "/c",
+        harnessEnv: { CLAUDE_CONFIG_DIR: "/c", DISABLE_AUTOUPDATER: "1" },
         handle: "a1",
         ref: "p3dh8vcn",
         credential: cred(kind, "agent"),
@@ -141,7 +141,7 @@ test("two agents with different credentials get their own values", () => {
   const a = buildAgentEnv(
     {},
     {
-      configDir: "/a",
+      harnessEnv: { CLAUDE_CONFIG_DIR: "/a", DISABLE_AUTOUPDATER: "1" },
       handle: "aa",
       ref: "p3dh8vcn",
       credential: cred("oauth_token", "A"),
@@ -154,7 +154,7 @@ test("two agents with different credentials get their own values", () => {
   const b = buildAgentEnv(
     {},
     {
-      configDir: "/b",
+      harnessEnv: { CLAUDE_CONFIG_DIR: "/b", DISABLE_AUTOUPDATER: "1" },
       handle: "bb",
       ref: "p3dh8vcn",
       credential: cred("oauth_token", "B"),
@@ -168,7 +168,7 @@ test("two agents with different credentials get their own values", () => {
 });
 
 const extra = {
-  configDir: "/w/.claude-config",
+  harnessEnv: { CLAUDE_CONFIG_DIR: "/w/.claude-config", DISABLE_AUTOUPDATER: "1" },
   handle: "lead",
   ref: "p3dh8vcn",
   credential: cred("oauth_token", "agent-token"),
@@ -209,7 +209,7 @@ test("docker: no host PATH/HOME/USER/SHELL; OPEN_FACTORY_URL set", () => {
   for (const k of ["PATH", "HOME", "USER", "SHELL", "TMPDIR", "LANG", "TERM"])
     expect(env).not.toHaveProperty(k);
   expect(env.OPEN_FACTORY_URL).toBe("http://host.docker.internal:3000");
-  expect(env.CLAUDE_CONFIG_DIR).toBe(extra.configDir);
+  expect(env.CLAUDE_CONFIG_DIR).toBe(extra.harnessEnv.CLAUDE_CONFIG_DIR);
   expect(Object.keys(env).sort()).toEqual(
     [
       "CLAUDE_CODE_OAUTH_TOKEN",
@@ -340,7 +340,7 @@ test.each([
   const env = buildAgentEnv(
     serverEnv,
     {
-      configDir: "/w/.claude-config",
+      harnessEnv: { CLAUDE_CONFIG_DIR: "/w/.claude-config", DISABLE_AUTOUPDATER: "1" },
       handle: "lead",
       ref: "p3dh8vcn",
       credential: cred(kind, "v"),

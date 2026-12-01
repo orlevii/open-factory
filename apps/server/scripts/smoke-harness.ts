@@ -74,12 +74,6 @@ const profiles: ProfileIndex = new ProfileIndex({
   configs,
   kits,
 });
-const workspace = new Workspace({
-  factoryHome: config.factoryHome,
-  library,
-  cliBundle: config.cliBundle,
-  lock,
-});
 const agent = await seedTestAgent(
   { db, config, vault, lock },
   {
@@ -98,6 +92,13 @@ const harnesses = createHarnessRegistry([
     verifyDriver: claudeDriver,
   }),
 ]);
+const workspace = new Workspace({
+  factoryHome: config.factoryHome,
+  library,
+  harnesses,
+  cliBundle: config.cliBundle,
+  lock,
+});
 const prepareStart = createPrepareStart({
   db,
   config,

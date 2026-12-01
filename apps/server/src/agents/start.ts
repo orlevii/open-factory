@@ -403,7 +403,7 @@ export function createPrepareStart(d: {
         env: buildAgentEnv(
           serverEnv,
           {
-            configDir: prepared.configDir,
+            harnessEnv: prepared.env,
             handle: self.handle,
             ref,
             credential: adapter.deliverCredential({ kind: cred.kind, value: credentialValue }),

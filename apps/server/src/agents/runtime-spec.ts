@@ -20,7 +20,8 @@ export const ENV_ALLOWLIST = [
 export function buildAgentEnv(
   serverEnv: NodeJS.ProcessEnv,
   extra: {
-    configDir: string;
+    /** The env the harness's `prepareWorkspace` named (Claude Code: its config dir, no self-update). */
+    harnessEnv: Record<string, string>;
     /** Its handle at this start (the git author name) and its ref (the git email). */
     handle: string;
     ref: string;
@@ -52,10 +53,9 @@ export function buildAgentEnv(
     if (v) env[k] = v;
     else delete env[k];
   }
-  env.CLAUDE_CONFIG_DIR = extra.configDir;
   // Claude Code never updates itself inside an agent; the image's pinned version is the one that runs.
   delete env.DISABLE_UPDATES;
-  env.DISABLE_AUTOUPDATER = "1";
+  Object.assign(env, extra.harnessEnv);
   for (const k of extra.credential.unset ?? []) delete env[k]; // exactly one credential var, whatever a secret is called
   Object.assign(env, extra.credential.env);
   env.GIT_AUTHOR_NAME = env.GIT_COMMITTER_NAME = extra.handle;

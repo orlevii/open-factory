@@ -46,6 +46,8 @@ import { EventBus } from "./event-bus.ts";
 import { EventStore } from "./event-store.ts";
 import { AgentRuntimes } from "./runtimes.ts";
 import { createPrepareStart, type PrepareStart } from "./start.ts";
+import { FakeDriver } from "./testing/fake-driver.ts";
+import { testHarnesses } from "./testing/harnesses.ts";
 import { noForward, noopTokens, sendAs, silentLog } from "./testing/runtime-harness.ts";
 
 /**
@@ -144,6 +146,7 @@ async function setup(
   const workspace = new Workspace({
     factoryHome: home,
     library,
+    harnesses: testHarnesses(new FakeDriver()),
     cliBundle,
     lock,
   });

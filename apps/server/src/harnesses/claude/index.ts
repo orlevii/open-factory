@@ -4,6 +4,7 @@ import { HARNESSES, MODEL_ALIASES, MODEL_IDS } from "@open-factory/shared";
 import type { HarnessAdapter } from "../types.ts";
 import { deliverClaudeCredential } from "./credentials.ts";
 import { verifyCredential } from "./verify.ts";
+import { prepareClaudeWorkspace } from "./workspace.ts";
 
 /**
  * Spec §9.3: whether a `--resume` failure can ever succeed on retry. "No conversation found" is the S0 fixture
@@ -62,6 +63,7 @@ export function createClaudeAdapter(o: {
         value,
       ),
     driver: o.driver,
+    prepareWorkspace: prepareClaudeWorkspace,
     contextFile: (workdir) => path.join(workdir, ".claude-config", "CLAUDE.md"),
     isResumeUnrecoverable,
   };

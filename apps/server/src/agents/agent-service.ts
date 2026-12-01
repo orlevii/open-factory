@@ -730,7 +730,7 @@ export class AgentService {
       handle: b.handle,
       displayName,
       description,
-      config: { skills: profile?.config.skills ?? [] },
+      config: { harness, skills: profile?.config.skills ?? [] },
       manager:
         manager.kind === "agent"
           ? {

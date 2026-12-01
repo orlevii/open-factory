@@ -19,6 +19,8 @@ import { type Layer, profileYamlSchema, resolveCapabilities } from "@open-factor
 import { expect, test } from "vitest";
 import type { AgentRunConfig, Effective } from "../agents/config-resolver.ts";
 import { ownCapabilities } from "../agents/testing/capabilities.ts";
+import { FakeDriver } from "../agents/testing/fake-driver.ts";
+import { testHarnesses } from "../agents/testing/harnesses.ts";
 import { FieldError } from "../errors.ts";
 import { hostOnlyLibrary, writeHostSkill } from "../test/library.ts";
 import { KeyedMutex } from "./lock.ts";
@@ -69,6 +71,7 @@ function setup(fakeEnv: Record<string, string> = {}) {
   const ws = new Workspace({
     factoryHome: home,
     library: hostOnlyLibrary(claude, home),
+    harnesses: testHarnesses(new FakeDriver()),
     cliBundle,
     lock: new KeyedMutex(),
   });

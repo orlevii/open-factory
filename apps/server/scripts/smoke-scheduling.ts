@@ -246,7 +246,7 @@ const toolTrace = (es: SessionEvent[]) =>
       e.type === "tool_call"
         ? [`${e.name}(${brief(JSON.stringify(e.input), 160)})`]
         : e.type === "tool_result"
-          ? [`→${e.isError ? " ERROR" : ""} ${brief(e.content, 160)}`]
+          ? [`→${e.isError ? " ERROR" : ""} ${brief(e.text, 160)}`]
           : [],
     )
     .join(" | ");
@@ -258,9 +258,7 @@ const calls = (es: SessionEvent[], name: string) =>
 /** Tool calls that got a non-error result (a call made before the tool was available fails and doesn't count). */
 const okCalls = (es: SessionEvent[], name: string) =>
   calls(es, name).filter((c) => {
-    const r = es.find(
-      (e) => e.event.type === "tool_result" && e.event.toolUseId === c.event.toolUseId,
-    );
+    const r = es.find((e) => e.event.type === "tool_result" && e.event.callId === c.event.callId);
     return r?.event.type === "tool_result" && !r.event.isError;
   });
 const envelopes = (es: SessionEvent[]) =>
@@ -700,10 +698,8 @@ try {
     if (r.statusCode !== 202) throw new Error(`${r.statusCode} ${brief(r.body)}`);
     return (r.json() as { results: { id: string }[] }).results[0]?.id as string;
   };
-  const resultOf = (es: SessionEvent[], c: { event: { toolUseId: string } }) => {
-    const r = es.find(
-      (e) => e.event.type === "tool_result" && e.event.toolUseId === c.event.toolUseId,
-    );
+  const resultOf = (es: SessionEvent[], c: { event: { callId: string } }) => {
+    const r = es.find((e) => e.event.type === "tool_result" && e.event.callId === c.event.callId);
     return r?.event.type === "tool_result" ? r.event : undefined;
   };
 
@@ -754,8 +750,8 @@ try {
     check(
       "4. the */5 call got the 15-minute sentence as a tool error",
       floorRes?.isError === true &&
-        floorRes.content.includes("Schedules can't fire more often than every 15 minutes"),
-      brief(floorRes?.content ?? "no result"),
+        floorRes.text.includes("Schedules can't fire more often than every 15 minutes"),
+      brief(floorRes?.text ?? "no result"),
     );
     check(
       "4. cancel_schedule succeeded",

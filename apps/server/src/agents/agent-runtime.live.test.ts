@@ -24,14 +24,13 @@ beforeEach(async () => {
 
 const at = (line: number, e: LiveEventBody): LiveEvent => ({ ...e, line }) as LiveEvent;
 const textStart = (line: number, messageId: string, index: number) =>
-  at(line, { type: "text_start", messageId, index });
+  at(line, { type: "text_start", itemKey: `${messageId}:${index}` });
 const textDelta = (line: number, messageId: string, index: number, text: string) =>
-  at(line, { type: "text_delta", messageId, index, text });
+  at(line, { type: "text_delta", itemKey: `${messageId}:${index}`, text });
 const keyed = (text: string, messageId: string, blockIndex: number): HarnessEvent => ({
   type: "assistant_text",
   text,
-  messageId,
-  blockIndex,
+  itemKey: `${messageId}:${blockIndex}`,
 });
 const liveFrames = () => h.frames.filter((f): f is LiveFrame => f.type === "live");
 const liveTexts = () => rt.liveSnapshot().texts?.map((t) => t.append);
@@ -53,14 +52,14 @@ test("live text from the process is published and held for a snapshot", async ()
     {
       type: "live",
       agent: testRef(rt.agent.id),
-      texts: [{ messageId: "m1", index: 0, offset: 0, append: "Hello" }],
+      texts: [{ itemKey: "m1:0", offset: 0, append: "Hello" }],
     },
   ]);
   expect(rt.liveSnapshot()).toEqual({
     type: "live",
     agent: testRef(rt.agent.id),
     reset: true,
-    texts: [{ messageId: "m1", index: 0, offset: 0, append: "Hello" }],
+    texts: [{ itemKey: "m1:0", offset: 0, append: "Hello" }],
     toolInput: null,
     thinking: null,
     subagents: [],
@@ -103,7 +102,7 @@ test("turn_end clears blocks from before its line and publishes a reset after th
   expect(order).toEqual(["usage", "turn_end", "live"]);
   expect(liveFrames()[0]).toMatchObject({
     reset: true,
-    texts: [{ messageId: "m2", index: 0, offset: 0, append: "next" }],
+    texts: [{ itemKey: "m2:0", offset: 0, append: "next" }],
     thinking: null,
     retire: ["m1:0"],
   });
@@ -115,7 +114,7 @@ test("exited clears everything, subagents included", async () => {
   driver.last.emitLive(
     at(2, {
       type: "subagent_progress",
-      toolUseId: "toolu_a",
+      callId: "toolu_a",
       description: "Look around",
       subagentType: "Explore",
       toolUses: 2,
@@ -135,10 +134,10 @@ test("exited clears everything, subagents included", async () => {
 
 test("a subagent's live line goes when its call's result arrives, unless the call is async", async () => {
   await openTurn();
-  const progress = (toolUseId: string) =>
+  const progress = (callId: string) =>
     at(2, {
       type: "subagent_progress",
-      toolUseId,
+      callId,
       description: "d",
       subagentType: "Explore",
       toolUses: 1,
@@ -149,23 +148,18 @@ test("a subagent's live line goes when its call's result arrives, unless the cal
   await tick(80);
   driver.last.emitAt(
     3,
-    { type: "tool_result", toolUseId: "toolu_sync", content: "done", isError: false },
+    ev.toolResult("toolu_sync", "done"),
     {
       type: "tool_result",
-      toolUseId: "toolu_async",
-      content: "Async agent launched",
+      callId: "toolu_async",
+      text: "Async agent launched",
       isError: false,
-      meta: { tool: "Agent", async: true },
+      detail: { op: "subagent", async: true },
     },
-    {
-      type: "background_task_started",
-      taskId: "task1",
-      toolUseId: "toolu_async",
-      taskType: "local_agent",
-    },
+    ev.taskStarted("task1", { callId: "toolu_async", kind: "agent" }),
   );
   await rt.settled();
-  expect(rt.liveSnapshot().subagents?.map((p) => p.toolUseId)).toEqual(["toolu_async"]);
+  expect(rt.liveSnapshot().subagents?.map((p) => p.callId)).toEqual(["toolu_async"]);
   driver.last.emitAt(4, ev.taskFinished("task1"));
   await rt.settled();
   expect(rt.liveSnapshot().subagents).toEqual([]);
@@ -216,10 +210,10 @@ test("background subagent progress re-publishes agent_status at most twice a sec
     await openTurn();
     driver.last.emitAt(
       2,
-      ev.toolCall("toolu_a", "Agent", { subagent_type: "Explore" }),
+      ev.toolCall("toolu_a", { op: "subagent", subagentType: "Explore" }, "Agent"),
       ev.taskStarted("task_a", {
-        toolUseId: "toolu_a",
-        taskType: "local_agent",
+        callId: "toolu_a",
+        kind: "agent",
         subagentType: "Explore",
       }),
     );
@@ -232,7 +226,7 @@ test("background subagent progress re-publishes agent_status at most twice a sec
       driver.last.emitLive(
         at(3 + i, {
           type: "subagent_progress",
-          toolUseId: "toolu_a",
+          callId: "toolu_a",
           description: "look",
           subagentType: "Explore",
           toolUses: i,
@@ -252,7 +246,7 @@ test("background subagent progress re-publishes agent_status at most twice a sec
     driver.last.emitLive(
       at(20, {
         type: "subagent_progress",
-        toolUseId: "toolu_a",
+        callId: "toolu_a",
         description: "look",
         subagentType: "Explore",
         toolUses: 10,

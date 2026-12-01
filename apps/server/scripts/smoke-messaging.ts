@@ -241,7 +241,7 @@ const toolTrace = (es: SessionEvent[]) =>
       e.type === "tool_call"
         ? [`${e.name}(${brief(JSON.stringify(e.input), 160)})`]
         : e.type === "tool_result"
-          ? [`→${e.isError ? " ERROR" : ""} ${brief(e.content, 160)}`]
+          ? [`→${e.isError ? " ERROR" : ""} ${brief(e.text, 160)}`]
           : [],
     )
     .join(" | ");
@@ -253,13 +253,11 @@ const calls = (es: SessionEvent[], name: string) =>
 /** Tool calls that got a non-error result (a call made before the tool was available fails and doesn't count). */
 const okCalls = (es: SessionEvent[], name: string) =>
   calls(es, name).filter((c) => {
-    const r = es.find(
-      (e) => e.event.type === "tool_result" && e.event.toolUseId === c.event.toolUseId,
-    );
+    const r = es.find((e) => e.event.type === "tool_result" && e.event.callId === c.event.callId);
     return r?.event.type === "tool_result" && !r.event.isError;
   });
-const resultOf = (es: SessionEvent[], toolUseId: string) => {
-  const r = es.find((e) => e.event.type === "tool_result" && e.event.toolUseId === toolUseId);
+const resultOf = (es: SessionEvent[], callId: string) => {
+  const r = es.find((e) => e.event.type === "tool_result" && e.event.callId === callId);
   return r?.event.type === "tool_result" ? r.event : undefined;
 };
 const envelopes = (es: SessionEvent[]) =>
@@ -360,8 +358,8 @@ async function longBash(handle: Handle, from: number, secs: number) {
     240_000,
   );
   await sleep(3000);
-  const r = resultOf(await since(handle, from), call.event.toolUseId);
-  if (r) throw new Error(`the Bash call already returned: ${brief(r.content)}`);
+  const r = resultOf(await since(handle, from), call.event.callId);
+  if (r) throw new Error(`the Bash call already returned: ${brief(r.text)}`);
   return call;
 }
 /** No open turn and nothing queued for 10 s in a row (the agents may still be talking to each other). */
@@ -424,11 +422,11 @@ async function finalChecks() {
     });
     const missing = calls(es, "mcp__factory__send_message")
       .concat(calls(es, "mcp__factory__list_peers"))
-      .filter((c) => /No such tool available/.test(resultOf(es, c.event.toolUseId)?.content ?? ""));
+      .filter((c) => /No such tool available/.test(resultOf(es, c.event.callId)?.text ?? ""));
     const searching = es.filter(
       (e) =>
         e.event.type === "tool_result" &&
-        /MCP servers are still connecting: factory/.test(e.event.content),
+        /MCP servers are still connecting: factory/.test(e.event.text),
     );
     check(
       `7. ${handle}: the factory tools were there when the agent first needed them (no "No such tool available", no "still connecting"), no mcp_unavailable`,
@@ -629,11 +627,11 @@ try {
     ),
   );
   const aCall = t2.got;
-  const aResult = resultOf(t2.turn, aCall.event.toolUseId);
+  const aResult = resultOf(t2.turn, aCall.event.callId);
   check(
     "2. ada's send_message call succeeded",
     aResult !== undefined && !aResult.isError,
-    `${aCall.event.name}(${brief(JSON.stringify(aCall.event.input))}) → ${brief(aResult?.content ?? "no result")}`,
+    `${aCall.event.name}(${brief(JSON.stringify(aCall.event.input))}) → ${brief(aResult?.text ?? "no result")}`,
   );
   // Not a required step: when bob gives up, the rest of the run still exercises ACs 2–5 (and step 7 says why).
   const bobDone = await soft(
@@ -836,7 +834,7 @@ try {
       (es) => okCalls(es, "mcp__factory__list_peers")[0],
     ),
   );
-  const peersRaw = resultOf(t5.turn, t5.got.event.toolUseId)?.content ?? "";
+  const peersRaw = resultOf(t5.turn, t5.got.event.callId)?.text ?? "";
   let peers: { peers?: { handle: string; kind: string; relation?: string }[] } = {};
   try {
     peers = JSON.parse(peersRaw);

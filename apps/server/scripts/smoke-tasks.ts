@@ -246,7 +246,7 @@ const toolTrace = (es: SessionEvent[]) =>
       e.type === "tool_call"
         ? [`${e.name}(${brief(JSON.stringify(e.input), 160)})`]
         : e.type === "tool_result"
-          ? [`→${e.isError ? " ERROR" : ""} ${brief(e.content, 160)}`]
+          ? [`→${e.isError ? " ERROR" : ""} ${brief(e.text, 160)}`]
           : [],
     )
     .join(" | ");
@@ -258,9 +258,7 @@ const calls = (es: SessionEvent[], name: string) =>
 /** Tool calls that got a non-error result (a call made before the tool was available fails and doesn't count). */
 const okCalls = (es: SessionEvent[], name: string) =>
   calls(es, name).filter((c) => {
-    const r = es.find(
-      (e) => e.event.type === "tool_result" && e.event.toolUseId === c.event.toolUseId,
-    );
+    const r = es.find((e) => e.event.type === "tool_result" && e.event.callId === c.event.callId);
     return r?.event.type === "tool_result" && !r.event.isError;
   });
 const envelopes = (es: SessionEvent[]) =>

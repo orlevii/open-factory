@@ -227,22 +227,22 @@ const toolTrace = (es: SessionEvent[]) =>
       e.type === "tool_call"
         ? [`${e.name}(${brief(JSON.stringify(e.input), 160)})`]
         : e.type === "tool_result"
-          ? [`→${e.isError ? " ERROR" : ""} ${brief(e.content, 160)}`]
+          ? [`→${e.isError ? " ERROR" : ""} ${brief(e.text, 160)}`]
           : [],
     )
     .join(" | ");
 type ToolCall = SessionEvent & { event: Extract<AnyEvent, { type: "tool_call" }> };
 const calls = (es: SessionEvent[], name: string) =>
   es.filter((e): e is ToolCall => e.event.type === "tool_call" && e.event.name === name);
-const resultEventOf = (es: SessionEvent[], toolUseId: string) =>
-  es.find((e) => e.event.type === "tool_result" && e.event.toolUseId === toolUseId);
-const resultOf = (es: SessionEvent[], toolUseId: string) => {
-  const r = resultEventOf(es, toolUseId);
+const resultEventOf = (es: SessionEvent[], callId: string) =>
+  es.find((e) => e.event.type === "tool_result" && e.event.callId === callId);
+const resultOf = (es: SessionEvent[], callId: string) => {
+  const r = resultEventOf(es, callId);
   return r?.event.type === "tool_result" ? r.event : undefined;
 };
 const okCalls = (es: SessionEvent[], name: string) =>
   calls(es, name).filter((c) => {
-    const r = resultOf(es, c.event.toolUseId);
+    const r = resultOf(es, c.event.callId);
     return r !== undefined && !r.isError;
   });
 const envelopes = (es: SessionEvent[]) =>
@@ -590,8 +590,8 @@ try {
     ),
   );
   const spawnCall = t1.got;
-  const spawnRes = resultEventOf(t1.turn, spawnCall.event.toolUseId);
-  const spawnResult = resultOf(t1.turn, spawnCall.event.toolUseId);
+  const spawnRes = resultEventOf(t1.turn, spawnCall.event.callId);
+  const spawnResult = resultOf(t1.turn, spawnCall.event.callId);
   say(`    lead: ${toolTrace(t1.turn)}`);
 
   // 2. The lead's system/init lists spawn_agent.
@@ -607,7 +607,7 @@ try {
   check(
     "3. lead's spawn_agent tool_result arrived within 60 s of the tool_call, without an error",
     spawnResult !== undefined && !spawnResult.isError && gap <= 60,
-    `gap ${gap.toFixed(1)} s (${spawnCall.at} → ${spawnRes?.at}); input ${brief(JSON.stringify(spawnCall.event.input), 200)} → ${brief(spawnResult?.content ?? "no result", 200)}`,
+    `gap ${gap.toFixed(1)} s (${spawnCall.at} → ${spawnRes?.at}); input ${brief(JSON.stringify(spawnCall.event.input), 200)} → ${brief(spawnResult?.text ?? "no result", 200)}`,
   );
 
   // 4. The helper exists, is ephemeral, its container starts, its init has no spawn tools.
@@ -617,7 +617,7 @@ try {
       const h = await spawnedHandle("helper", "one");
       if (!h)
         throw new Error(
-          `no agent helper-one-*; spawn result: ${brief(spawnResult?.content ?? "none")}`,
+          `no agent helper-one-*; spawn result: ${brief(spawnResult?.text ?? "none")}`,
         );
       return h;
     },

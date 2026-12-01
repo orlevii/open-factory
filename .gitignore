@@ -159,3 +159,6 @@ vite.config.ts.timestamp-*
 
 # Git worktrees
 .worktrees/
+
+# pnpm shots output
+.shots/

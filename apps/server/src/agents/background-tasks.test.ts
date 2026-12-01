@@ -290,3 +290,12 @@ test("clear forgets tasks, tool calls and the queue", () => {
   bt.started(started({ taskId: "t3", callId: "u9" }), T);
   expect(bt.view(none, true)[0]).not.toHaveProperty("eventSeq");
 });
+
+test("calls that cannot start a task are not remembered, so many of them never evict a subagent's call", () => {
+  const bt = new BackgroundTasks();
+  bt.toolCall(agentCall("agent1"), 1);
+  for (let i = 0; i < 500; i++)
+    bt.toolCall({ callId: `r${i}`, args: { op: "read" as const } }, 2 + i);
+  expect(bt.isAgentCall("agent1")).toBe(true);
+  expect(bt.isAgentCall("r0")).toBe(false);
+});

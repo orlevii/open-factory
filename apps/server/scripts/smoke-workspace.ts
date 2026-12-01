@@ -34,12 +34,17 @@ if (!token) {
   process.exit(1);
 }
 
-// ---------- output ----------
+// ---------- output (always redacted, before any truncation) ----------
+const redact = (s: string) =>
+  s
+    .split(token)
+    .join("[redacted]")
+    .replace(/sk-ant-[A-Za-z0-9_-]+/g, "[redacted]");
 let failures = 0;
-const ok = (name: string) => console.log(`✔ ${name}`);
+const ok = (name: string) => console.log(redact(`✔ ${name}`));
 const fail = (name: string, detail?: string) => {
   failures++;
-  console.log(`✘ ${name}${detail ? `\n    ${detail}` : ""}`);
+  console.log(redact(`✘ ${name}${detail ? `\n    ${detail}` : ""}`));
 };
 const check = (name: string, cond: boolean, detail?: string) =>
   cond ? ok(name) : fail(name, detail);
@@ -131,17 +136,17 @@ function cleanup(): Promise<void> {
     try {
       await closeDb?.();
     } catch (e) {
-      console.error(`cleanup: closing the db pool failed: ${e}`);
+      console.error(redact(`cleanup: closing the db pool failed: ${e}`));
     }
     try {
       await tdb?.drop();
     } catch (e) {
-      console.error(`cleanup: dropping the throwaway database failed: ${e}`);
+      console.error(redact(`cleanup: dropping the throwaway database failed: ${e}`));
     }
     try {
       rmSync(root, { recursive: true, force: true });
     } catch (e) {
-      console.error(`cleanup: removing ${root} failed: ${e}`);
+      console.error(redact(`cleanup: removing ${root} failed: ${e}`));
     }
   })();
   return cleaned;
@@ -197,7 +202,7 @@ const toolTrace = (es: AnyEvent[]) =>
           : [],
     )
     .join(" | ");
-const brief = (s: string) => s.replace(/\s+/g, " ").slice(0, 300);
+const brief = (s: string) => redact(s).replace(/\s+/g, " ").slice(0, 300);
 
 function writeProfile(name: string, files: Record<string, string>) {
   const dir = path.join(factoryHome, "profiles", name);
@@ -482,8 +487,8 @@ try {
     claudeConfigDir(agentWorkdir(factoryHome, refFor(s))),
   );
   const [aDir = "", bDir = ""] = dirs;
-  console.log(`  CLAUDE_CONFIG_DIR smoke-alpha: ${aDir}`);
-  console.log(`  CLAUDE_CONFIG_DIR smoke-beta:  ${bDir}`);
+  console.log(redact(`  CLAUDE_CONFIG_DIR smoke-alpha: ${aDir}`));
+  console.log(redact(`  CLAUDE_CONFIG_DIR smoke-beta:  ${bDir}`));
   const aSettings = JSON.parse(readFileSync(path.join(aDir, "settings.json"), "utf8"));
   const bSettings = JSON.parse(readFileSync(path.join(bDir, "settings.json"), "utf8"));
   const aDeny: string[] = aSettings.permissions?.deny ?? [];

@@ -215,7 +215,9 @@ async function openWithoutHarnesses(harnessesRoute: () => Response | Promise<Res
 
 test("while the harness list loads the line is a quiet placeholder, never the unreachable copy, and Create sends nothing", async () => {
   const { api, dialog } = await openWithoutHarnesses(() => new Promise<Response>(() => {}));
-  expect(within(dialog).getByRole("status", { name: "Loading the harness" })).toBeInTheDocument();
+  const plate = within(dialog).getByRole("status", { name: "Loading the harness" });
+  expect(plate).toHaveAttribute("aria-busy", "true");
+  expect(plate.className).not.toContain("animate-pulse");
   await userEvent.type(handle(), "dev");
   await userEvent.click(create());
   expect(
@@ -229,6 +231,22 @@ test("the harness list resolved: the placeholder gives way to the line", async (
   const { dialog } = await openWithoutHarnesses(() => json(harnessesBody));
   expect(await within(dialog).findByText("Harness · Claude Code")).toBeInTheDocument();
   expect(within(dialog).queryByRole("status", { name: "Loading the harness" })).toBeNull();
+});
+
+test("the harness list failed to reach the server: Create shows the unreachable copy, not the raw fetch error", async () => {
+  const { api, dialog } = await openWithoutHarnesses(() =>
+    Promise.reject(new TypeError("Failed to fetch")),
+  );
+  await waitFor(() =>
+    expect(within(dialog).queryByRole("status", { name: "Loading the harness" })).toBeNull(),
+  );
+  await userEvent.type(handle(), "dev");
+  await userEvent.click(create());
+  expect(
+    await within(dialog).findByText("Couldn't reach the server. Try again."),
+  ).toBeInTheDocument();
+  expect(within(dialog).queryByText(/Failed to fetch/)).toBeNull();
+  expect(posts(api)).toHaveLength(0);
 });
 
 test("the harness list failed: Create shows the request's own error and sends nothing", async () => {

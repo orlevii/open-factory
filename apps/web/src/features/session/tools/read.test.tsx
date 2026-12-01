@@ -109,6 +109,24 @@ test("expanded text read: nothing until Show content, which shows the parsed lin
   expect(container).not.toHaveTextContent("→");
 });
 
+test("a partial detail (lines cut to the cap) falls back to the plain text", async () => {
+  const row = toolRow(
+    "Read",
+    { file_path: "/work/notes.txt" },
+    {
+      text: "one\ntwo\nthree",
+      detail: { op: "read", lines: numbered(["one"]), partial: true },
+    },
+  );
+  const { container } = render(<RowHarness open row={row} />);
+  await userEvent.click(screen.getByRole("button", { name: "Show content" }));
+  expect([...container.querySelectorAll("[data-code]")].map((c) => c.textContent)).toEqual([
+    "one",
+    "two",
+    "three",
+  ]);
+});
+
 test("a Read row numbers lines from detail", async () => {
   const row = toolRow(
     "Read",

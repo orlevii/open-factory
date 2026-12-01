@@ -150,7 +150,7 @@ function ReadBody({ row }: { row: ToolRow }) {
   if (row.state === "failed") return <OutputTail text={result.text} />;
   const d = readDetail(row);
   if (d?.image) return null;
-  return <ShowContent lines={d?.lines} text={result.text} path={filePath(row)} />;
+  return <ShowContent lines={d?.partial ? undefined : d?.lines} text={result.text} path={filePath(row)} />;
 }
 
 /** An image read's body is empty (the image is never stored), so its row doesn't expand. */

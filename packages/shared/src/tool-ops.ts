@@ -124,6 +124,8 @@ export const toolDetailSchema = z.discriminatedUnion("op", [
   z.object({
     op: z.literal("read"),
     lines: z.array(z.object({ n: z.number().nullable(), text: z.string() })).optional(),
+    /** `lines` holds only the first lines of a long file (the cap); show the plain text instead. */
+    partial: z.literal(true).optional(),
     startLine: z.number().optional(),
     numLines: z.number().optional(),
     totalLines: z.number().optional(),

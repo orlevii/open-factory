@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { agentLiveShape, agentStatusSchema, queueItemSchema, waitingOnSchema } from "./agents.ts";
+import { agentLiveShape, agentStatusSchema, queueItemSchema } from "./agents.ts";
+import { backgroundSchema, taskEndedSchema } from "./background.ts";
 import { sessionEventSchema } from "./events.ts";
 import { principalItemSchema } from "./principals.ts";
 import { liveCronSchema } from "./schedules.ts";
@@ -26,7 +27,8 @@ export const agentStatusFrameSchema = z.object({
   lastError: z.string().optional(),
   restartPending: z.boolean(),
   restartWaitingOn: z.number().int().nonnegative(),
-  waitingOn: waitingOnSchema.optional(),
+  background: backgroundSchema.optional(),
+  ended: z.array(taskEndedSchema).optional(),
   crons: z.array(liveCronSchema).optional(),
   stopCronsPending: z.boolean().optional(),
   ...agentLiveShape,

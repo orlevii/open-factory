@@ -386,9 +386,9 @@ test("an agent mid-turn at crash gets turn_cut_off and one boot_resume wake (att
   expect(boot.starts(id)).toHaveLength(1);
 });
 
-test("Task 15b: a journaled cut turn (its row already closed by the interrupt) gets one turn_cut_off at boot, with the monitors line", async () => {
+test("Task 15b: a journaled cut turn (its row already closed by the interrupt) gets one turn_cut_off at boot, with the tasks-stopped line", async () => {
   const id = await agent();
-  await setJournal(id, { tasks: [], crons: [], turnWasOpen: true, monitors: true });
+  await setJournal(id, { tasks: [], crons: [], turnWasOpen: true, ambient: true });
   // The exit was being recorded when the factory died: its nudge is already pending, so boot refreshes it.
   await store.createNotice({ toAgentId: id, notice: "turn_cut_off", body: TURN_CUT_OFF });
   boot = new Boot();

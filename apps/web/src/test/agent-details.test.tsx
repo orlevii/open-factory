@@ -163,9 +163,10 @@ test("no Now section when nothing applies", async () => {
 test("Now lists every waiting task with its start, and the crons with Stop crons", async () => {
   setup({
     agent: agentSummary({
-      waitingOn: {
+      background: {
         tasks: ["pnpm test", "pnpm build", "vite"].map((d, i) => ({
           taskId: `t${i}`,
+          kind: "shell",
           description: d,
           startedAt: minutesAgo(3),
         })),

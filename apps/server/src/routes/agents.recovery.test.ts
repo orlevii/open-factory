@@ -385,7 +385,7 @@ async function runningWithBackgroundTask() {
     ev.background([{ taskId: "t1", description: "pnpm test" }]),
   );
   await a.rt.settled();
-  expect(a.rt.live().status).toBe("idle");
+  expect(a.rt.live().status).toBe("waiting");
   return a;
 }
 

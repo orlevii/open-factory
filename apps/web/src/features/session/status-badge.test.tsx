@@ -16,6 +16,12 @@ test("working renders the tooth, never a dot; others render a dot + label", () =
   expect(container.querySelector("[data-status-dot]")).toBeNull();
 });
 
+test("waiting draws the half ring and reads Waiting", () => {
+  const { container } = render(<StatusBadge status="waiting" size="long" />);
+  expect(container.querySelector('[data-status-mark="waiting"]')).not.toBeNull();
+  expect(screen.getByText("Waiting")).toBeInTheDocument();
+});
+
 test("errored renders the alert mark and still its label", () => {
   const { container } = render(<StatusBadge status="errored" size="long" />);
   expect(container.querySelector('[data-status-mark="errored"]')).not.toBeNull();
@@ -74,6 +80,7 @@ describe("announcements", () => {
     expect(statusAnnouncement("Team Lead", "idle")).toBe("Team Lead is idle");
     expect(statusAnnouncement("Team Lead", "errored")).toBe("Team Lead is errored");
     expect(statusAnnouncement("Team Lead", "hibernated")).toBe("Team Lead is hibernated");
+    expect(statusAnnouncement("dev", "waiting")).toBe("dev is waiting");
     expect(statusAnnouncement("Tech Lead · ab12", "terminated")).toBe(
       "Tech Lead · ab12 was terminated",
     );

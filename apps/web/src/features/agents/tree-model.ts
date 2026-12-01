@@ -78,7 +78,13 @@ export function workingCounts(
   return out;
 }
 
-const BADGE_STATUSES = new Set<AgentStatus>(["working", "queued", "rate_limited", "errored"]);
+const BADGE_STATUSES = new Set<AgentStatus>([
+  "working",
+  "waiting",
+  "queued",
+  "rate_limited",
+  "errored",
+]);
 
 /** The collapsed rail: the active agent, anyone with unread messages, anyone whose status earns a badge; tree order. */
 export function railRefs(

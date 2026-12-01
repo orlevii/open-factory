@@ -61,7 +61,7 @@ function strip(over: Record<string, unknown> = {}) {
   const agent = agentSummary({
     handle: "dev",
     crons,
-    waitingOn: { tasks: [], crons: 2 },
+    background: { tasks: [], crons: 2 },
     cronZone: "Mars/Zone",
     ...over,
   } as never);
@@ -231,7 +231,7 @@ function Live() {
   const agent = agentSummary({
     handle: "dev",
     crons: list,
-    waitingOn: { tasks: [], crons: list.length },
+    background: { tasks: [], crons: list.length },
   } as never);
   // As in the session view: the state and the confirmation outlive the segment.
   const stop = useStopCrons(agent);

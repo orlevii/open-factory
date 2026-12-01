@@ -1,4 +1,4 @@
-import type { AgentSummary, AgentUsageRow } from "@open-factory/shared";
+import { type AgentSummary, type AgentUsageRow, backgroundNoun } from "@open-factory/shared";
 import { Link } from "@tanstack/react-router";
 import { MoreHorizontal, RotateCw } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -46,9 +46,11 @@ function agentNote(a: AgentSummary): string | null {
     const reset = resetPhrase(a);
     if (reset) return reset.bare;
   }
-  const tasks = a.waitingOn.tasks.length;
-  if (tasks > 0) return `Waiting on ${tasks} ${tasks === 1 ? "task" : "tasks"}`;
-  const crons = a.waitingOn.crons;
+  const { tasks, crons } = a.background;
+  if (tasks.length > 0 && !a.turnOpen) {
+    if (a.status === "waiting") return `Waiting on ${backgroundNoun(tasks)}`;
+    if (a.status === "working") return `${backgroundNoun(tasks)} in background`;
+  }
   if (crons > 0) return crons === 1 ? "1 cron" : `${crons} crons`;
   return null;
 }

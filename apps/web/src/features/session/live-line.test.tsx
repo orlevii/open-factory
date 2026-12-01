@@ -35,6 +35,13 @@ function agent(over: Partial<AgentSummary> = {}): AgentSummary {
 }
 
 const ctx = { now };
+const bgTask = (
+  id: string,
+  kind: "agent" | "shell" | "monitor" | "other",
+  h: number,
+  m: number,
+  dayOffset = 0,
+) => ({ taskId: id, kind, description: "x", startedAt: at(h, m, dayOffset) });
 const terminated = {
   status: "terminated" as const,
   terminatedAt: at(14, 32),
@@ -95,46 +102,83 @@ describe("liveFact priority", () => {
     });
   });
 
-  test("waiting on tasks: the first one, with +N for the rest", () => {
-    const task = (id: string, d: string, h: number, m: number) => ({
-      taskId: id,
-      description: d,
-      startedAt: at(h, m),
-    });
+  test("a waiting agent's fact counts its tasks with the oldest start", () => {
     const f = liveFact(
       agent({
-        status: "working",
-        waitingOn: {
-          tasks: [task("1", "pnpm test", 14, 2), task("2", "pnpm build", 14, 5)],
+        status: "waiting",
+        background: {
+          tasks: [
+            bgTask("1", "shell", 14, 2),
+            bgTask("2", "shell", 14, 5),
+            bgTask("3", "monitor", 14, 9),
+          ],
           crons: 0,
         },
       }),
       ctx,
     );
-    expect(f).toMatchObject({ kind: "waiting", text: "pnpm test · since 14:02 +1" });
+    expect(f).toMatchObject({
+      kind: "tasks",
+      text: "Waiting on 2 shells, 1 monitor · since 14:02",
+      counts: "2 shells, 1 monitor",
+      since: "since 14:02",
+    });
+  });
+
+  test("an agent working on background tasks after the turn", () => {
     expect(
-      liveFact(agent({ waitingOn: { tasks: [task("1", "pnpm test", 14, 2)], crons: 0 } }), ctx)
-        ?.text,
-    ).toBe("pnpm test · since 14:02");
+      liveFact(
+        agent({
+          status: "working",
+          turnOpen: false,
+          background: {
+            tasks: [bgTask("1", "agent", 14, 2), bgTask("2", "agent", 14, 5)],
+            crons: 0,
+          },
+        }),
+        ctx,
+      )?.text,
+    ).toBe("2 subagents in background · since 14:02");
+  });
+
+  test("during a turn there's no tasks fact", () => {
+    const background = { tasks: [bgTask("1", "shell", 14, 2)], crons: 0 };
+    expect(liveFact(agent({ status: "working", turnOpen: true, background }), ctx)).toBeNull();
+  });
+
+  test("since past midnight uses the inbox format", () => {
+    expect(
+      liveFact(
+        agent({
+          status: "waiting",
+          background: { tasks: [bgTask("1", "shell", 23, 10, -1)], crons: 0 },
+        }),
+        ctx,
+      )?.text,
+    ).toBe("Waiting on 1 shell · since yesterday 23:10");
+  });
+
+  test("crons show only with no tasks", () => {
+    const background = { tasks: [bgTask("1", "shell", 14, 2)], crons: 2 };
+    expect(liveFact(agent({ status: "waiting", background }), ctx)?.kind).toBe("tasks");
   });
 
   test("crons keep it awake", () => {
-    expect(liveFact(agent({ waitingOn: { tasks: [], crons: 2 } }), ctx)).toMatchObject({
+    expect(liveFact(agent({ background: { tasks: [], crons: 2 } }), ctx)).toMatchObject({
       kind: "crons",
       text: "Kept awake by 2 crons",
     });
-    expect(liveFact(agent({ waitingOn: { tasks: [], crons: 1 } }), ctx)?.text).toBe(
+    expect(liveFact(agent({ background: { tasks: [], crons: 1 } }), ctx)?.text).toBe(
       "Kept awake by 1 cron",
     );
   });
 
   test("tasks come before crons; restart before tasks", () => {
-    const waitingOn = {
-      tasks: [{ taskId: "1", description: "x", startedAt: at(14, 2) }],
-      crons: 2,
-    };
-    expect(liveFact(agent({ waitingOn }), ctx)?.kind).toBe("waiting");
-    expect(liveFact(agent({ waitingOn, restartPending: true }), ctx)?.kind).toBe("restart");
+    const background = { tasks: [bgTask("1", "shell", 14, 2)], crons: 2 };
+    expect(liveFact(agent({ status: "waiting", background }), ctx)?.kind).toBe("tasks");
+    expect(
+      liveFact(agent({ status: "waiting", background, restartPending: true }), ctx)?.kind,
+    ).toBe("restart");
   });
 
   test("idle has no fact", () => {
@@ -166,9 +210,7 @@ test("times are absolute: never 'ago' or seconds", () => {
   const facts = [
     liveFact(agent({ ...terminated, workspaceGraceEndsAt: at(21, 53, 2) }), ctx),
     liveFact(
-      agent({
-        waitingOn: { tasks: [{ taskId: "1", description: "x", startedAt: at(14, 2) }], crons: 0 },
-      }),
+      agent({ status: "waiting", background: { tasks: [bgTask("1", "shell", 14, 2)], crons: 0 } }),
       ctx,
     ),
   ];

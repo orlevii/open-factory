@@ -170,6 +170,47 @@ test("a frame without lastError clears it, in the list and the detail", () => {
   ).toBeUndefined();
 });
 
+test("a frame with background patches the agent's background", () => {
+  const background = {
+    tasks: [
+      {
+        taskId: "t1",
+        kind: "shell" as const,
+        description: "build",
+        startedAt: "2026-11-30T10:00:00Z",
+      },
+    ],
+    crons: 2,
+  };
+  applyStatusFrames(qc, [frame("ada", "working", { background })]);
+  expect(list()[0]?.background).toEqual(background);
+});
+
+test("a frame without background clears the agent's background", () => {
+  qc.setQueryData(
+    ["agents", "exclude"],
+    [
+      agentSummary({
+        handle: "ada",
+        status: "working",
+        background: {
+          tasks: [
+            {
+              taskId: "t1",
+              kind: "shell",
+              description: "build",
+              startedAt: "2026-11-30T10:00:00Z",
+            },
+          ],
+          crons: 2,
+        },
+      }),
+    ],
+  );
+  applyStatusFrames(qc, [frame("ada", "working")]);
+  expect(list()[0]?.background).toEqual({ tasks: [], crons: 0 });
+});
+
 test("restartPending and restartWaitingOn fold into the list and the detail", () => {
   qc.setQueryData(["agent", refFor("ada")], { agent: agentSummary({ handle: "ada" }) });
   applyStatusFrames(qc, [frame("ada", "idle", { restartPending: true, restartWaitingOn: 2 })]);

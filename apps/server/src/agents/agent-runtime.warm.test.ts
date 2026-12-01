@@ -90,11 +90,11 @@ test("the notification turn pays the owed counter", async () => {
   expect(h.rt.hibernatable()).toBe(true);
 });
 
-test("an ambient task doesn't block; waitingOn excludes it", async () => {
+test("an ambient task doesn't block; background excludes it", async () => {
   await idle();
   h.driver.last.emit(ev.background([{ taskId: "mon", ambient: true }]));
   await h.rt.settled();
-  expect(h.rt.waitingOn()).toEqual({ tasks: [], crons: 0 });
+  expect(h.rt.live().background).toEqual({ tasks: [], crons: 0 });
   expect(h.rt.busy()).toBe(false);
   await vi.advanceTimersByTimeAsync(60_000);
   await h.rt.settled();
@@ -130,7 +130,7 @@ test("cron_deleted unpins; a recurring cron expires 7 days after it was created"
   await h.rt.settled();
   h.driver.last.emit({ type: "cron_deleted", cronId: "c1" });
   await h.rt.settled();
-  expect(h.rt.waitingOn().crons).toBe(1);
+  expect(h.rt.background().crons).toBe(1);
   await vi.advanceTimersByTimeAsync(7 * 24 * 3_600_000);
   await h.rt.settled();
   expect(h.rt.pinned()).toBe(false);
@@ -139,7 +139,7 @@ test("cron_deleted unpins; a recurring cron expires 7 days after it was created"
   expect(h.driver.last.stopped).toBe(true);
 });
 
-test("waitingOn reports tasks with startedAt and the cron count; the journal follows", async () => {
+test("background() reports tasks with startedAt and the cron count; the journal follows", async () => {
   await idle();
   const t0 = Date.now();
   h.driver.last.emit(ev.background([{ taskId: "t", description: "build" }]));
@@ -154,14 +154,19 @@ test("waitingOn reports tasks with startedAt and the cron count; the journal fol
     ev.cron("c1"),
   );
   await h.rt.settled();
-  expect(h.rt.waitingOn()).toEqual({
+  expect(h.rt.background()).toMatchObject({
     tasks: [
-      { taskId: "t", description: "build", startedAt: new Date(t0).toISOString() },
-      { taskId: "u", description: "tests", startedAt: new Date(t0 + 5_000).toISOString() },
+      { taskId: "t", kind: "shell", description: "build", startedAt: new Date(t0).toISOString() },
+      {
+        taskId: "u",
+        kind: "shell",
+        description: "tests",
+        startedAt: new Date(t0 + 5_000).toISOString(),
+      },
     ],
     crons: 1,
   });
-  expect(h.rt.live().waitingOn).toEqual(h.rt.waitingOn());
+  expect(h.rt.live().background).toEqual(h.rt.background());
   const row = await h.store.agentById(h.agentId);
   expect(row?.runtimeJournal).toMatchObject({
     tasks: [
@@ -172,13 +177,47 @@ test("waitingOn reports tasks with startedAt and the cron count; the journal fol
   });
 });
 
+test("a background shell after the turn makes the agent waiting and live().background lists it", async () => {
+  await idle();
+  h.driver.last.emit(ev.background([{ taskId: "t", description: "build" }]));
+  await h.rt.settled();
+  expect(h.rt.live().status).toBe("waiting");
+  expect(h.rt.live().background.tasks[0]).toMatchObject({
+    taskId: "t",
+    kind: "shell",
+    description: "build",
+  });
+});
+
+test("a background subagent after the turn keeps the agent working", async () => {
+  await idle();
+  h.driver.last.emit(ev.background([{ taskId: "s", taskType: "local_agent" }]));
+  await h.rt.settled();
+  expect(h.rt.live().status).toBe("working");
+  expect(h.rt.busy()).toBe(true);
+});
+
+test("an awaited subagent is listed only after its turn ends", async () => {
+  await h.send("hi");
+  h.driver.last.emit(ev.session(), ev.turn());
+  await h.rt.settled();
+  h.driver.last.emit(ev.background([{ taskId: "s", taskType: "local_agent", awaited: true }]));
+  await h.rt.settled();
+  expect(h.rt.background().tasks).toEqual([]);
+  expect(h.rt.live().status).toBe("working");
+  h.driver.last.emit(ev.usage(), ev.end());
+  await h.rt.settled();
+  expect(h.rt.background().tasks).toMatchObject([{ taskId: "s", kind: "agent" }]);
+  expect(h.rt.live().status).toBe("working");
+});
+
 test("a clean exit clears the live sets and the journal", async () => {
   await idle();
   h.driver.last.emit(ev.background([{ taskId: "t" }]), ev.cron("c1"));
   await h.rt.settled();
   await h.rt.hibernate("shutdown");
   await h.rt.settled();
-  expect(h.rt.waitingOn()).toEqual({ tasks: [], crons: 0 });
+  expect(h.rt.background()).toEqual({ tasks: [], crons: 0 });
   expect((await h.store.agentById(h.agentId))?.runtimeJournal).toBeNull();
 });
 

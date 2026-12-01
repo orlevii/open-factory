@@ -587,7 +587,7 @@ try {
   const rt5 = await byHandle(app, HANDLE);
   const live5 = rt5?.live();
   const hib5 = evs(await since(waitFrom)).filter((e) => e.type === "hibernated");
-  const sleepTasks = (live5?.waitingOn.tasks ?? []).filter((t) =>
+  const sleepTasks = (live5?.background.tasks ?? []).filter((t) =>
     /sleep/i.test(t.description ?? ""),
   );
   const running5 = (await inspect()).State.Running;
@@ -597,7 +597,7 @@ try {
       live5?.status !== "hibernated" &&
       running5 === true &&
       sleepTasks.length === 1,
-    `status: ${live5?.status}; container running: ${running5}; hibernated events: ${hib5.length}; waitingOn: ${brief(JSON.stringify(live5?.waitingOn))}`,
+    `status: ${live5?.status}; container running: ${running5}; hibernated events: ${hib5.length}; background: ${brief(JSON.stringify(live5?.background))}`,
   );
   const sleepProc = (await procs()).find((p) => p.cmd === "sleep 600");
   must(

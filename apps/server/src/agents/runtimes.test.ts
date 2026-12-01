@@ -1,6 +1,6 @@
-import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { makeTestApp, runtimeOf } from "../test/helpers.ts";
-import { FakeDriver } from "./testing/fake-driver.ts";
+import { ev, FakeDriver } from "./testing/fake-driver.ts";
 import { insertAgent } from "./testing/rows.ts";
 import { sendAs } from "./testing/runtime-harness.ts";
 
@@ -23,7 +23,7 @@ test("get never creates a runtime; byRef caches one per agent; liveFields has de
     restartPending: false,
     restartWaitingOn: 0,
     restartChanges: [],
-    waitingOn: { tasks: [], crons: 0 },
+    background: { tasks: [], crons: 0 },
     crons: [],
     cronZone: expect.any(String),
     stopCronsPending: false,
@@ -128,4 +128,97 @@ test("stopAll still stops healthy runtimes when another init fails", async () =>
   } finally {
     spy.mockRestore();
   }
+});
+
+describe("backgroundOf", () => {
+  const idOf = async (handle: string) => {
+    const row = (await t.sql`select id from principals where handle = ${handle}`)[0];
+    if (!row) throw new Error(`no principal ${handle}`);
+    return String(row.id);
+  };
+  const started = async (handle: string) => {
+    await t.seedAgent({ handle });
+    const id = await idOf(handle);
+    const u = await t.signUpUser();
+    const rt = await runtimeOf(t.app, handle);
+    if (!rt) throw new Error("no runtime");
+    await sendAs(t.app.store, rt, {
+      fromUserId: u.user.id,
+      fromHandle: u.user.handle,
+      body: "hi",
+      urgent: false,
+    });
+    const proc = driver.startsOf(handle).at(-1);
+    if (!proc) throw new Error("not started");
+    return { rt, proc, id };
+  };
+  const shell = [
+    ev.toolCall("u1", "Bash", { command: "sleep 9", run_in_background: true }),
+    ev.taskStarted("t1", { toolUseId: "u1" }),
+  ];
+  const monitor = [
+    ev.toolCall("u2", "Monitor", { command: "tail -f x", persistent: true }),
+    ev.taskStarted("t2", { toolUseId: "u2" }),
+  ];
+
+  test("working with an open turn and tasks is undefined", async () => {
+    const { proc, rt, id } = await started("bgopen");
+    proc.emit(ev.session(), ev.turn(), ...shell);
+    await rt.settled();
+    expect(rt.live()).toMatchObject({ status: "working", turnOpen: true });
+    expect(t.app.runtimes.backgroundOf({ id })).toBeUndefined();
+  });
+
+  test("working with no open turn and listed tasks gives the counts", async () => {
+    const { proc, rt, id } = await started("bgnoturn");
+    proc.emit(ev.session(), ev.turn(), ...shell, ev.usage(), ev.end());
+    await rt.settled();
+    // a message to the waiting agent: it is working before its next turn opens
+    const u = await t.signUpUser();
+    await sendAs(t.app.store, rt, {
+      fromUserId: u.user.id,
+      fromHandle: u.user.handle,
+      body: "again",
+      urgent: false,
+    });
+    expect(rt.live()).toMatchObject({ status: "working", turnOpen: false });
+    expect(t.app.runtimes.backgroundOf({ id })).toBe("1 shell");
+  });
+
+  test("crons only is undefined", async () => {
+    const { proc, rt, id } = await started("bgcron");
+    proc.emit(...ev.fullTurn(), ev.cron("c1"));
+    await rt.settled();
+    expect(rt.live().crons).toHaveLength(1);
+    expect(t.app.runtimes.backgroundOf({ id })).toBeUndefined();
+  });
+
+  test("ambient tasks only is undefined", async () => {
+    const { proc, rt, id } = await started("bgambient");
+    proc.emit(...ev.fullTurn(), ev.background([{ taskId: "a1", ambient: true }]));
+    await rt.settled();
+    expect(rt.live().status).toBe("idle");
+    expect(t.app.runtimes.backgroundOf({ id })).toBeUndefined();
+  });
+
+  test("idle with nothing live is undefined", async () => {
+    const { proc, rt, id } = await started("bgidle");
+    proc.emit(...ev.fullTurn());
+    await rt.settled();
+    expect(rt.live().status).toBe("idle");
+    expect(t.app.runtimes.backgroundOf({ id })).toBeUndefined();
+  });
+
+  test("an unloaded runtime is undefined", async () => {
+    await t.seedAgent({ handle: "bgunloaded" });
+    expect(t.app.runtimes.backgroundOf({ id: await idOf("bgunloaded") })).toBeUndefined();
+  });
+
+  test("waiting on a shell and a monitor gives both counts", async () => {
+    const { proc, rt, id } = await started("bgwait");
+    proc.emit(ev.session(), ev.turn(), ...shell, ...monitor, ev.usage(), ev.end());
+    await rt.settled();
+    expect(rt.live().status).toBe("waiting");
+    expect(t.app.runtimes.backgroundOf({ id })).toBe("1 shell, 1 monitor");
+  });
 });

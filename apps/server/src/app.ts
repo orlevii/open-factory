@@ -848,7 +848,11 @@ async function listenForAgents(
               }),
             ]
           : []),
-        listPeersTool({ neighborhood: d.neighborhood, statusOf: (a) => d.runtimes.statusOf(a) }),
+        listPeersTool({
+          neighborhood: d.neighborhood,
+          statusOf: (a) => d.runtimes.statusOf(a),
+          backgroundOf: (a) => d.runtimes.backgroundOf(a),
+        }),
         ...(caller.manageOrg
           ? orgTools({
               ...d.org,

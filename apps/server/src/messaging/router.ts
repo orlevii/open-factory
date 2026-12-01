@@ -45,6 +45,7 @@ export type RecipientResult =
       kind: "agent";
       status: "queued";
       recipient_status: AgentStatus;
+      recipient_background?: string;
       id: string;
       item?: QueueItem;
     }
@@ -534,6 +535,7 @@ export class Router {
           kind: "agent",
           status: "queued",
           recipient_status: status,
+          ...this.backgroundField(agent),
           id: row.id,
           ...(item ? { item } : {}),
         };
@@ -551,6 +553,7 @@ export class Router {
         kind: "agent",
         status: "queued",
         recipient_status: this.d.runtimes.statusOf(agent),
+        ...this.backgroundField(agent),
         id: row.id,
       };
     // The recipient's status at send time (spec §6.1): read before the hand-off enqueues its wake. The row is
@@ -572,7 +575,14 @@ export class Router {
         id: row.id,
         note: `${to} is errored; your message will be delivered after it is restarted (restart_agent, or a human).`,
       };
-    return { to, kind: "agent", status: "queued", recipient_status: status, id: row.id };
+    return {
+      to,
+      kind: "agent",
+      status: "queued",
+      recipient_status: status,
+      ...this.backgroundField(agent),
+      id: row.id,
+    };
   }
 
   /** U3 §13.2: one earlier row's original result; nothing is queued or delivered again. */
@@ -586,6 +596,7 @@ export class Router {
       kind: "agent",
       status: "queued",
       recipient_status: this.d.runtimes.statusOf(agent),
+      ...this.backgroundField(agent),
       id: row.id,
       ...(rt ? { item: rt.itemFor(row) } : {}),
     };
@@ -887,6 +898,12 @@ export class Router {
 
   private async statusOf(agentId: string): Promise<AgentStatus> {
     return (await this.d.runtimes.load(agentId))?.statusFrame().status ?? "hibernated";
+  }
+
+  /** The recipient's background counts, present only when it is waiting on background work (see `backgroundOf`). */
+  private backgroundField(agent: AgentRecord): { recipient_background?: string } {
+    const recipient_background = this.d.runtimes.backgroundOf(agent);
+    return recipient_background ? { recipient_background } : {};
   }
 }
 

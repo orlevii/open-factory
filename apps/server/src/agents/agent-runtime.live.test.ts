@@ -1,6 +1,11 @@
 import type { LiveEvent, LiveEventBody } from "@open-factory/harness";
-import type { HarnessEvent, LiveFrame, ServerMessage } from "@open-factory/shared";
-import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
+import type {
+  AgentStatusFrame,
+  HarnessEvent,
+  LiveFrame,
+  ServerMessage,
+} from "@open-factory/shared";
+import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { testRef } from "../test/principals.ts";
 import type { AgentRuntime } from "./agent-runtime.ts";
 import { ev, type FakeDriver } from "./testing/fake-driver.ts";
@@ -203,4 +208,81 @@ test("the turn_end reset is published right after the turn_end row, before any l
   await rt.settled();
   off();
   expect(resetRightAfter).toBe(true);
+});
+
+test("background subagent progress re-publishes agent_status at most twice a second", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  try {
+    await openTurn();
+    driver.last.emitAt(
+      2,
+      ev.toolCall("toolu_a", "Agent", { subagent_type: "Explore" }),
+      ev.taskStarted("task_a", {
+        toolUseId: "toolu_a",
+        taskType: "local_agent",
+        subagentType: "Explore",
+      }),
+    );
+    driver.last.emitAt(3, ev.usage(), ev.end());
+    await rt.settled();
+    const statusFrames = () =>
+      h.frames.filter((f): f is AgentStatusFrame => f.type === "agent_status");
+    h.frames.length = 0;
+    for (let i = 1; i <= 10; i++) {
+      driver.last.emitLive(
+        at(3 + i, {
+          type: "subagent_progress",
+          toolUseId: "toolu_a",
+          description: "look",
+          subagentType: "Explore",
+          toolUses: i,
+          tokens: 100 * i,
+          durationMs: 1000,
+        }),
+      );
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    await vi.advanceTimersByTimeAsync(500);
+    const progressFrames = statusFrames();
+    expect(progressFrames.length).toBeGreaterThanOrEqual(1);
+    expect(progressFrames.length).toBeLessThanOrEqual(2);
+    expect(progressFrames.at(-1)?.background?.tasks[0]?.progress).toMatchObject({ toolUses: 10 });
+
+    h.frames.length = 0;
+    driver.last.emitLive(
+      at(20, {
+        type: "subagent_progress",
+        toolUseId: "toolu_a",
+        description: "look",
+        subagentType: "Explore",
+        toolUses: 10,
+        tokens: 1000,
+        durationMs: 1000,
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(statusFrames()).toHaveLength(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a finished background task's outcome rides once on the next agent_status", async () => {
+  await openTurn();
+  driver.last.emitAt(2, ev.background([{ taskId: "t" }]));
+  await rt.settled();
+  h.frames.length = 0;
+  driver.last.emitAt(3, ev.taskFinished("t", "failed"));
+  await rt.settled();
+  const withEnded = h.frames.filter(
+    (f): f is AgentStatusFrame => f.type === "agent_status" && f.ended !== undefined,
+  );
+  expect(withEnded).toHaveLength(1);
+  expect(withEnded[0]?.ended).toEqual([{ taskId: "t", outcome: "failed", at: expect.any(String) }]);
+  h.frames.length = 0;
+  driver.last.emitAt(4, ev.background([{ taskId: "u" }]));
+  await rt.settled();
+  const next = h.frames.filter((f): f is AgentStatusFrame => f.type === "agent_status");
+  expect(next.at(-1)?.ended).toBeUndefined();
+  expect(next.at(-1)?.background?.tasks.map((t) => t.taskId)).toEqual(["u"]);
 });

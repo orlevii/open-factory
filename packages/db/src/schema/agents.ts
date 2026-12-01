@@ -37,8 +37,8 @@ export type RuntimeJournal = {
    * boot after a factory crash still sends the one `turn_cut_off` nudge. Cleared by the exit that sends it.
    */
   turnWasOpen?: true;
-  /** Task 15b: an ambient task (a monitor) was live; the restart's notice says it stopped. */
-  monitors?: true;
+  /** Task 15b: an ambient task was live; the restart's notice says it stopped. */
+  ambient?: true;
   takenAt: string;
 };
 

@@ -1,6 +1,7 @@
 import type { HarnessDriver } from "@open-factory/harness";
 import {
   type AgentStatus,
+  backgroundCounts,
   type ConfigSnapshot,
   errorKindSchema,
   type QueueItem,
@@ -388,6 +389,21 @@ export class AgentRuntimes {
   }
 
   /**
+   * The background counts (`"1 shell, 1 monitor"`) of a loaded runtime that is waiting, or working with no open turn and
+   * listed tasks. Counts only, never a command. Undefined otherwise, and when it is kept only by crons or ambient tasks.
+   */
+  backgroundOf(agent: Pick<AgentRecord, "id">): string | undefined {
+    const rt = this.loaded.get(agent.id);
+    if (!rt) return undefined;
+    const live = rt.live();
+    const { tasks } = live.background;
+    const shown =
+      live.status === "waiting" ||
+      (live.status === "working" && !live.turnOpen && tasks.length > 0);
+    return shown ? backgroundCounts(tasks) || undefined : undefined;
+  }
+
+  /**
    * One cleanup port for both runtimes: the local journal reap and the Docker container stop, by the runtime the
    * process started with; an unknown runtime gets both (each idempotent).
    */
@@ -552,7 +568,7 @@ export class AgentRuntimes {
       restartPending: false,
       restartWaitingOn: 0,
       restartChanges: [],
-      waitingOn: { tasks: [], crons: 0 },
+      background: { tasks: [], crons: 0 },
       crons: [],
       cronZone: cronZoneOf(row.runtime === "docker" ? "docker" : "local"),
       stopCronsPending: false,

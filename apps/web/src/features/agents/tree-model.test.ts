@@ -59,6 +59,22 @@ test("working count reaches through a collapsed ancestor's collapsed child at an
   expect(m).toEqual({ a: 1, b: 1 });
 });
 
+test("working count ignores waiting children of a collapsed manager", () => {
+  const n = buildTree(rows);
+  const status = (s: string) =>
+    (s === "c" ? "working" : s === "s" ? "waiting" : "idle") as AgentStatus;
+  const m = workingCounts(n, status, () => false);
+  expect(m.b).toBe(1);
+});
+
+test("a collapsed manager whose only child is waiting has no working count", () => {
+  const n = buildTree([row("a", "A"), row("b", "B", "a"), row("w", "W · cd34", "b")]);
+  const status = (s: string) => (s === "w" ? "waiting" : "idle") as AgentStatus;
+  const m = workingCounts(n, status, () => false);
+  expect("b" in m).toBe(false);
+  expect(m).toEqual({});
+});
+
 test("indent stops at level 4", () => expect([0, 4, 9].map(indentOf)).toEqual([0, 32, 32]));
 
 test("rail keeps active, unread and badge-worthy agents in tree order", () => {
@@ -69,6 +85,9 @@ test("rail keeps active, unread and badge-worthy agents in tree order", () => {
     railRefs(n, { active: "c", unread: (s) => (s === "b" ? 2 : 0), statusOf: status }),
   ).toEqual(["b", "c", "s"]);
   expect(railRefs(n, { active: null, unread: () => 0, statusOf: () => "idle" })).toEqual([]);
+  expect(railRefs(n, { active: null, unread: () => 0, statusOf: () => "waiting" })).toEqual(
+    n.map((x) => x.ref),
+  );
 });
 
 test("ancestorsOf", () => expect(ancestorsOf(buildTree(rows), "c")).toEqual(["a", "b"]));

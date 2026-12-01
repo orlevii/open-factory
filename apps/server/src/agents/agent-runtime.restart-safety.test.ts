@@ -1,5 +1,5 @@
 // Spec §8.3 and the PR 1 done-when: a config-change restart never interrupts a turn or background work, and the agent
-// resumes its session. Ambient tasks (monitors) don't keep the agent busy; a crash mid-turn recovers on the same session.
+// resumes its session. Ambient tasks don't keep the agent busy; a crash mid-turn recovers on the same session.
 // Task 15b (CTO spike, 2026-11-29): a resumed session doesn't continue a cut-off turn by itself, so every stop that cut
 // a turn short is followed by one fixed `turn_cut_off` nudge; a restart never leaves the agent believing a watch runs.
 import { type ConfigSnapshot, describeChanges } from "@open-factory/shared";
@@ -87,7 +87,7 @@ test("a background task blocks the restart until it clears; then the restart res
   await expectResumedWithNotice(changes);
 });
 
-test("an ambient task (a monitor) doesn't block the restart", async () => {
+test("an ambient task doesn't block the restart", async () => {
   await h.send("hi");
   h.driver.last.emit(...ev.fullTurn("sess-1"), ev.background([{ taskId: "m1", ambient: true }]));
   await h.rt.settled();
@@ -96,12 +96,12 @@ test("an ambient task (a monitor) doesn't block the restart", async () => {
   expect(
     (await events()).find((e) => e.type === "hibernated" && e.reason === "apply_changes"),
   ).toBeDefined();
-  // The monitor died with the process: the agent is woken on the same session and told so (Task 15b).
+  // The ambient task died with the process: the agent is woken on the same session and told so (Task 15b).
   expect(h.driver.starts).toHaveLength(2);
   expect(h.driver.last.opts.resumeSessionId).toBe("sess-1");
   expect(batches(h.driver.last)[0]).toEqual([
     notices.configChanged(changes),
-    notices.restartCrons({ crons: [], monitors: true }),
+    notices.restartCrons({ crons: [], ambient: true }),
   ]);
 });
 
@@ -270,7 +270,7 @@ test("stop uses SIGTERM first: the fake process records SIGTERM before any SIGKI
   expect(p.signals).toEqual(["SIGTERM", "SIGKILL"]);
 });
 
-test("restart notice says monitors stopped: shutdown with a live monitor", async () => {
+test("restart notice says the ambient tasks stopped: shutdown with a live ambient task", async () => {
   await idle();
   h.driver.last.emit(ev.background([{ taskId: "m1", ambient: true }]));
   await h.rt.settled();
@@ -280,7 +280,7 @@ test("restart notice says monitors stopped: shutdown with a live monitor", async
   expect(queued[0]).toContain(TASKS_STOPPED);
 });
 
-test("a shutdown mid-turn with a live monitor: one turn_cut_off carrying the monitors line, no factory_restarted", async () => {
+test("a shutdown mid-turn with a live ambient task: one turn_cut_off carrying the tasks-stopped line, no factory_restarted", async () => {
   await midTurn();
   h.driver.last.emit(ev.background([{ taskId: "m1", ambient: true }]));
   await h.rt.settled();

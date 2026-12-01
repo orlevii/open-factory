@@ -620,9 +620,14 @@ test("header: avatar without badge, name, StatusBadge, one live fact, no Stop (i
         status: "working",
         turnOpen: true,
         restartPending: true,
-        waitingOn: {
+        background: {
           tasks: [
-            { taskId: "t1", description: "pnpm test", startedAt: "2026-11-18T10:00:00.000Z" },
+            {
+              taskId: "t1",
+              kind: "shell",
+              description: "pnpm test",
+              startedAt: "2026-11-18T10:00:00.000Z",
+            },
           ],
           crons: 0,
         },

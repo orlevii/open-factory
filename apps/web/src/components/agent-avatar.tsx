@@ -152,17 +152,51 @@ export function StatusMark({
           className="rounded-full border-[1.5px] border-solid transition-[border-color] duration-150"
         />
       );
+    case "waiting": {
+      // A ring with its left half filled: the half-disc reads as "waiting" without colour alone.
+      const c = size / 2;
+      const r = (size - 1.5) / 2;
+      return (
+        <svg
+          data-status-mark={status}
+          viewBox={`0 0 ${size} ${size}`}
+          aria-hidden="true"
+          style={box}
+          className="block"
+        >
+          <circle
+            cx={c}
+            cy={c}
+            r={r}
+            fill="none"
+            stroke="var(--status-waiting)"
+            strokeWidth={1.5}
+          />
+          <path
+            d={`M${c} ${c - r} A${r} ${r} 0 0 0 ${c} ${c + r} Z`}
+            fill="var(--status-waiting)"
+          />
+        </svg>
+      );
+    }
     default:
       return null;
   }
 }
 
 /** Statuses that draw a badge; the rest (idle, hibernated, terminated) draw nothing and cut no hole. */
-const MARKED: ReadonlySet<AgentStatus> = new Set(["working", "errored", "rate_limited", "queued"]);
+const MARKED: ReadonlySet<AgentStatus> = new Set([
+  "working",
+  "errored",
+  "rate_limited",
+  "queued",
+  "waiting",
+]);
 
 /** Badge geometry per avatar size (spec §5.1): the badge's box (its longest side) and the shape's sizes. */
 function badgeFor(status: AgentStatus, avatar: 16 | 20 | 24) {
-  const dot = avatar === 16 ? 4 : 6;
+  // Waiting and queued are always 6px: their shape is too fine to read at 4px.
+  const dot = status === "waiting" || status === "queued" || avatar !== 16 ? 6 : 4;
   const tooth = avatar < 24 ? TOOTH_SM : TOOTH_LG;
   const box = status === "working" ? tooth[1] : dot;
   return { dot, tooth, box };

@@ -46,6 +46,7 @@ export const harnessEventSchema = z.discriminatedUnion("type", [
     toolUseId: z.string().optional(),
     taskType: z.string(),
     description: z.string().optional(),
+    subagentType: z.string().optional(),
   }),
   z.object({
     type: z.literal("background_task_finished"),
@@ -65,6 +66,7 @@ export const harnessEventSchema = z.discriminatedUnion("type", [
         taskType: z.string(),
         description: z.string().optional(),
         ambient: z.boolean().optional(),
+        awaited: z.boolean().optional(),
       }),
     ),
   }),

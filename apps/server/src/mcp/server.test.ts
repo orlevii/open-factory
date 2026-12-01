@@ -1,3 +1,4 @@
+import { type BackgroundTask, backgroundCounts } from "@open-factory/shared";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { EventStore } from "../agents/event-store.ts";
 import { insertAgent } from "../agents/testing/rows.ts";
@@ -37,7 +38,13 @@ test("list_peers returns each peer's mention, relation and status for the authen
     version: "0.0.0",
     onerror: (e) => errors.push(e),
     loadCaller: (id) => new EventStore(t.db).agentById(id),
-    tools: () => [listPeersTool({ neighborhood: new Neighborhood(t.db), statusOf: () => "idle" })],
+    tools: () => [
+      listPeersTool({
+        neighborhood: new Neighborhood(t.db),
+        statusOf: () => "idle",
+        backgroundOf: () => undefined,
+      }),
+    ],
   });
   const call = async (agentId: string, scope?: string) => {
     const res = await mcp(
@@ -86,6 +93,74 @@ test("list_peers returns each peer's mention, relation and status for the authen
   expect(errors).toEqual([]);
 });
 
+test("a peer waiting on a shell and a monitor shows its counts, never the command", async () => {
+  const tasks: BackgroundTask[] = [
+    {
+      taskId: "b1",
+      kind: "shell",
+      description: "clear",
+      startedAt: "2026-11-30T00:00:00.000Z",
+      command: "rm -rf /tmp/secret",
+    },
+    {
+      taskId: "m1",
+      kind: "monitor",
+      description: "watch",
+      startedAt: "2026-11-30T00:00:00.000Z",
+      command: "tail -f /tmp/log",
+    },
+  ];
+  const mcp = createFactoryMcp({
+    version: "0.0.0",
+    onerror: () => {},
+    loadCaller: (id) => new EventStore(t.db).agentById(id),
+    tools: () => [
+      listPeersTool({
+        neighborhood: new Neighborhood(t.db),
+        statusOf: (a) => (a.id === "lead" ? "waiting" : "idle"),
+        backgroundOf: (a) => (a.id === "lead" ? backgroundCounts(tasks) : undefined),
+      }),
+    ],
+  });
+  const res = await mcp(rpc("tools/call", { name: "list_peers", arguments: {} }), "dev");
+  const raw = await res.text();
+  const data = raw.startsWith("event:")
+    ? (raw.split("\n").find((l) => l.startsWith("data:")) ?? "").slice(5)
+    : raw;
+  const json = JSON.parse(data) as { result: { content: { text: string }[] } };
+  const text = json.result.content[0]?.text ?? "";
+  expect(text).not.toContain("rm -rf");
+  expect(text).not.toContain("tail -f");
+  const lead = (JSON.parse(text).peers as { handle: string }[]).find((p) => p.handle === "@lead");
+  expect(lead).toMatchObject({ status: "waiting", background: "1 shell, 1 monitor" });
+});
+
+test("an idle peer kept only by crons has no background field", async () => {
+  const mcp = createFactoryMcp({
+    version: "0.0.0",
+    onerror: () => {},
+    loadCaller: (id) => new EventStore(t.db).agentById(id),
+    tools: () => [
+      listPeersTool({
+        neighborhood: new Neighborhood(t.db),
+        statusOf: () => "idle",
+        backgroundOf: () => undefined,
+      }),
+    ],
+  });
+  const res = await mcp(rpc("tools/call", { name: "list_peers", arguments: {} }), "dev");
+  const raw = await res.text();
+  const data = raw.startsWith("event:")
+    ? (raw.split("\n").find((l) => l.startsWith("data:")) ?? "").slice(5)
+    : raw;
+  const json = JSON.parse(data) as { result: { content: { text: string }[] } };
+  const lead = (
+    JSON.parse(json.result.content[0]?.text ?? "null").peers as Record<string, unknown>[]
+  ).find((p) => p.handle === "@lead");
+  expect(lead).toMatchObject({ status: "idle" });
+  expect(lead).not.toHaveProperty("background");
+});
+
 test("callerOf refuses a call without an authenticated agent", () => {
   expect(() => callerOf({})).toThrow("factory MCP called without an authenticated agent");
   expect(() => callerOf({ http: {} })).toThrow();
@@ -108,7 +183,13 @@ test("an agent id smuggled in the arguments is ignored: list_peers answers for t
     version: "0.0.0",
     onerror: () => {},
     loadCaller: (id) => new EventStore(t.db).agentById(id),
-    tools: () => [listPeersTool({ neighborhood: new Neighborhood(t.db), statusOf: () => "idle" })],
+    tools: () => [
+      listPeersTool({
+        neighborhood: new Neighborhood(t.db),
+        statusOf: () => "idle",
+        backgroundOf: () => undefined,
+      }),
+    ],
   });
   const res = await mcp(
     rpc("tools/call", {
@@ -142,7 +223,13 @@ test("an unknown caller gets no server: the request fails and no tools are built
     loadCaller: (id) => new EventStore(t.db).agentById(id),
     tools: () => {
       built += 1;
-      return [listPeersTool({ neighborhood: new Neighborhood(t.db), statusOf: () => "idle" })];
+      return [
+        listPeersTool({
+          neighborhood: new Neighborhood(t.db),
+          statusOf: () => "idle",
+          backgroundOf: () => undefined,
+        }),
+      ];
     },
   });
   const res = await mcp(rpc("tools/list", {}), "nobody");

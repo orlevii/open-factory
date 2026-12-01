@@ -17,6 +17,8 @@ export function listPeersTool(d: {
   neighborhood: Neighborhood;
   /** The live status (a loaded runtime) or what the row says. */
   statusOf(agent: AgentRecord): AgentStatus;
+  /** The background counts, present only while it waits on background work (never a command). */
+  backgroundOf(agent: AgentRecord): string | undefined;
 }): ToolRegistration {
   return {
     register(server: McpServer) {
@@ -51,15 +53,19 @@ export function listPeersTool(d: {
           const lookup = await d.neighborhood.mentionLookup(listed.map(({ a }) => a.description));
           return textResult({
             peers: [
-              ...listed.map(({ relation, a, p }) => ({
-                handle: `@${p.handle}`,
-                mention: agentMentionOf(p),
-                kind: "agent" as const,
-                displayName: inline(a.displayName),
-                description: inline(renderMentions(a.description, lookup, "agent")),
-                relation,
-                status: d.statusOf(a),
-              })),
+              ...listed.map(({ relation, a, p }) => {
+                const background = d.backgroundOf(a);
+                return {
+                  handle: `@${p.handle}`,
+                  mention: agentMentionOf(p),
+                  kind: "agent" as const,
+                  displayName: inline(a.displayName),
+                  description: inline(renderMentions(a.description, lookup, "agent")),
+                  relation,
+                  status: d.statusOf(a),
+                  ...(background ? { background } : {}),
+                };
+              }),
               ...humans.map((h) => ({
                 handle: `@${h.handle}`,
                 mention: agentMentionOf(h),

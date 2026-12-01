@@ -16,6 +16,7 @@ import {
   type AgentStatus,
   type AgentStatusFrame,
   type AnyEvent,
+  type Background,
   type ConfigSnapshot,
   describeChanges,
   type Envelope,
@@ -34,7 +35,6 @@ import {
   type RequestRef,
   statusOf,
   taskKey,
-  type WaitingOn,
 } from "@open-factory/shared";
 import { type MentionPrincipal, mentionOf, renderMentions } from "@open-factory/shared/mentions";
 import { LOCAL_RUNTIME_DISABLED } from "../config.ts";
@@ -50,6 +50,7 @@ import {
 import { dockerStartError } from "../runtime/docker/errors.ts";
 import type { SlotPort, WakeReason } from "../supervisor/slots.ts";
 import { WorkspaceError } from "../workspace/links.ts";
+import { BackgroundTasks } from "./background-tasks.ts";
 import { capText } from "./cap.ts";
 import type { Effective } from "./config-resolver.ts";
 import type { RuntimeOfRecord } from "./config-store.ts";
@@ -462,6 +463,8 @@ const OWED_BOUND_MS = 30_000;
 const JOURNAL_SNAPSHOT_MS = 10_000;
 /** The pause when a `rejected` rate limit reports no usable reset time (spec §7.2). */
 const RATE_LIMIT_FALLBACK_MS = 30 * 60_000;
+/** A background subagent's progress re-publishes the status at most this often (spec §3.2). */
+const PROGRESS_INTERVAL_MS = 500;
 /** Claude expires an in-session cron 7 days after it was created (spec §6.2). */
 const CRON_EXPIRY_MS = 7 * 24 * 3_600_000;
 const DEFAULT_WARM_WINDOW_MINUTES = 70;
@@ -473,7 +476,6 @@ const DEFAULT_WARM_WINDOW_MINUTES = 70;
 export const cronZoneOf = (runtime: "local" | "docker") =>
   runtime === "docker" ? "UTC" : factoryZoneDefault();
 
-type LiveTask = { ambient: boolean; description: string; startedAt: number };
 type LiveCron = {
   recurring: boolean;
   humanSchedule: string;
@@ -688,11 +690,16 @@ export class AgentRuntime {
   private keepSlotAfterFailedStart = false;
   private readonly slots: SlotPort;
   private failingProc: HarnessProcess | undefined; // a start that failed (spawn/resume error) and is being stopped
-  private liveTasks = new Map<string, LiveTask>(); // startedAt = first seen in a `background_tasks` set
+  /** The background tasks of the current process, each joined to the tool call that started it (T-6 §5). */
+  private readonly bg = new BackgroundTasks();
   /** U3 §11.2: partial messages of the current process, in memory only; published as coalesced `live` frames. */
-  private readonly liveState = new LiveState((body) => this.publishLive(body));
-  /** A background task's tool call (`background_task_started`), so its finish clears that subagent's live line. */
-  private taskToolUse = new Map<string, string>();
+  private readonly liveState = new LiveState(
+    (body) => this.publishLive(body),
+    undefined,
+    (toolUseId) => this.onSubagentProgress(toolUseId),
+  );
+  /** A trailing status publish for a background subagent's progress (at most one per PROGRESS_INTERVAL_MS). */
+  private progressTimer: ReturnType<typeof setTimeout> | undefined;
   private crons = new Map<string, LiveCron>(); // the live in-session crons (spec §6.2): pin the agent
   /** S9 §10.3: a Stop crons waiting for the first moment the agent isn't busy; `by` is the human's `@handle`. */
   private stopCronsPending: { by: string } | undefined;
@@ -709,8 +716,8 @@ export class AgentRuntime {
   // Pids a pre-start reap signalled (spec §12): kept in the journal until a later reap, in case one survived.
   private carriedPids: ProcessPart["descendants"] = [];
   private journalJson = "null"; // what was last written, without takenAt
-  // Task 15b: a live ambient task (a monitor), journaled so a boot after a factory crash can say it stopped.
-  private journalMonitors = false;
+  // Task 15b: a live ambient task, journaled so a boot after a factory crash can say it stopped.
+  private journalAmbient = false;
   /**
    * Task 15b: the stop under way cut (or is cutting) a turn short. Set before the stop and journaled (`turnWasOpen`);
    * the exit (or, after a factory crash, the boot) turns it into the one `turn_cut_off` notice and clears it.
@@ -1633,7 +1640,7 @@ export class AgentRuntime {
     }
     // Task 15b: the nudge leads the restart's notice; the exit refreshes this row, never adds a second.
     if (this.turnCut)
-      await this.addNotice("turn_cut_off", notices.turnCutOff({ monitors: this.monitorsLive() }));
+      await this.addNotice("turn_cut_off", notices.turnCutOff({ ambient: this.bg.ambientLive() }));
     await this.addNotice(
       "restart_applied",
       notices.restartApplied({
@@ -1642,7 +1649,7 @@ export class AgentRuntime {
         tasks: lost.tasks.map((t) => t.description || t.taskId),
         crons: lost.crons.map((c) => c.humanSchedule),
         cutOff: this.turnCut,
-        monitors: this.monitorsLive(),
+        ambient: this.bg.ambientLive(),
       }),
     );
     this.beginForceStop({ kind: "restart", by: pending.by }, { graceMs: 3000, termWaitMs: 10_000 });
@@ -1661,7 +1668,7 @@ export class AgentRuntime {
     if (cut) {
       await this.markTurnCut();
       // Task 15b: the nudge leads the restart notice; the exit refreshes this row, never adds a second.
-      await this.addNotice("turn_cut_off", notices.turnCutOff({ monitors: this.monitorsLive() }));
+      await this.addNotice("turn_cut_off", notices.turnCutOff({ ambient: this.bg.ambientLive() }));
     }
     await this.addNotice(
       "restart",
@@ -1669,7 +1676,7 @@ export class AgentRuntime {
         by,
         tasks: lost.tasks.map((t) => t.description || t.taskId),
         crons: lost.crons.map((c) => c.humanSchedule),
-        monitors: !cut && Boolean(this.proc) && this.monitorsLive(), // else turn_cut_off says it
+        ambient: !cut && Boolean(this.proc) && this.bg.ambientLive(), // else turn_cut_off says it
       }),
     );
     await this.append(null, { type: "control", cmd: "restart", by });
@@ -2201,7 +2208,8 @@ export class AgentRuntime {
     restartWaitingOn: number;
     /** I2 §7.3: what the pending restart applies, sorted; empty when none is pending. */
     restartChanges: string[];
-    waitingOn: WaitingOn;
+    /** The open background work: tasks (not ambient, and not awaited while the turn is open) and crons. */
+    background: Background;
     /** S9 §10.2: the live in-session crons, the zone their text is written in, and a pending Stop crons. */
     crons: LiveCronView[];
     cronZone: string;
@@ -2242,7 +2250,7 @@ export class AgentRuntime {
       restartChanges: this.restartPending
         ? [...new Set([...this.pendingChanges, ...this.configChanges])].sort()
         : [],
-      waitingOn: this.waitingOn(),
+      background: this.background(),
       crons: this.cronsList(),
       cronZone: cronZoneOf(this.runtime === "docker" ? "docker" : "local"),
       stopCronsPending: Boolean(this.stopCronsPending),
@@ -2265,16 +2273,31 @@ export class AgentRuntime {
     }));
   }
 
-  /** What keeps the agent warm: live non-ambient tasks (oldest first) and the live cron count. */
-  waitingOn(): WaitingOn {
-    const live = [...this.liveTasks].filter(([, t]) => !t.ambient);
-    live.sort(([, a], [, b]) => a.startedAt - b.startedAt); // stable: same-ms tasks keep the event's order
-    const tasks: WaitingOn["tasks"] = live.map(([taskId, t]) => ({
-      taskId,
-      description: t.description,
-      startedAt: new Date(t.startedAt).toISOString(),
-    }));
-    return { tasks, crons: this.crons.size };
+  /** The background work shown on the agent: its live tasks (oldest first) and the live cron count. */
+  background(): Background {
+    return {
+      tasks: this.bg.view(
+        (toolUseId) => this.liveState.progressOf(toolUseId),
+        Boolean(this.openTurnId),
+      ),
+      crons: this.crons.size,
+    };
+  }
+
+  /** A subagent's progress line arrived: publish its status at most once per PROGRESS_INTERVAL_MS (a trailing edge). */
+  private onSubagentProgress(toolUseId: string) {
+    if (!this.bg.isAgentToolUse(toolUseId) || this.progressTimer) return;
+    this.progressTimer = setTimeout(() => {
+      this.progressTimer = undefined;
+      // Through the job queue so it never publishes a mid-job snapshot; JSON dedup drops it when nothing changed.
+      void this.run(async () => this.publishStatus());
+    }, PROGRESS_INTERVAL_MS);
+    this.progressTimer.unref?.();
+  }
+
+  private clearProgressTimer() {
+    if (this.progressTimer) clearTimeout(this.progressTimer);
+    this.progressTimer = undefined;
   }
 
   /** Spec §6.1: a stop now would lose work. */
@@ -2429,6 +2452,7 @@ export class AgentRuntime {
   // ---------- internals ----------
 
   private status(): AgentStatus {
+    const turnOpen = Boolean(this.openTurnId);
     return statusOf({
       terminated: this.terminated && this.terminationCommitted, // a provisional latch doesn't show (S7 §8 step 1)
       errored: this.errored,
@@ -2444,6 +2468,8 @@ export class AgentRuntime {
       hasPendingWork: this.hasDeliverable(),
       queuedWake: this.slots.isQueued(this.agent.id),
       processRunning: Boolean(this.proc),
+      agentTasks: this.bg.agentTasks(turnOpen),
+      otherTasks: this.bg.otherTasks(turnOpen),
     });
   }
 
@@ -2504,7 +2530,7 @@ export class AgentRuntime {
         agent: this.agentRef,
         event: dto,
       });
-      this.endSubagentLive(event);
+      this.endSubagentLive(event, dto.seq);
       afterPublish?.();
     }
     await this.forwardEvent(event);
@@ -2565,9 +2591,10 @@ export class AgentRuntime {
   publishStatus() {
     const frame = this.statusFrame();
     const json = JSON.stringify(frame);
-    if (json === this.lastStatusJson) return;
+    const ended = this.bg.takeEnded(); // a finished task's outcome goes out once, on the first frame after it
+    if (json === this.lastStatusJson && ended.length === 0) return;
     this.lastStatusJson = json;
-    this.d.bus.publishAll(frame);
+    this.d.bus.publishAll({ ...frame, ...(ended.length ? { ended } : {}) });
   }
 
   private publishQueue() {
@@ -2878,14 +2905,14 @@ export class AgentRuntime {
     this.sessionStarted = false;
     this.stopping = false; // only reached with no stop() in progress: this is a fresh start after it completed
     this.afterExit = undefined;
-    this.liveTasks = new Map();
+    this.bg.clear();
+    this.clearProgressTimer();
     this.crons = new Map();
     this.owedNotifications = 0;
     this.clearOwedBound();
     this.lastActivityAt = Date.now();
     // Pump first: its jobs queue behind this one, and if the append below fails the stop's `exited` is still consumed.
     this.liveState.newProcess();
-    this.taskToolUse = new Map();
     void this.pump(proc);
     void this.storeCommands(proc);
     void this.drainLive(proc); // every process, restarts and resumes included: the queue is unbounded
@@ -3172,13 +3199,14 @@ export class AgentRuntime {
     else if (e.type === "tool_call") this.liveState.retireTool(e.toolUseId);
   }
 
-  /** After a persisted row is published: a finished subagent's live line goes (U3 §11.2, §12). */
-  private endSubagentLive(e: AnyEvent) {
-    if (e.type === "background_task_started" && e.toolUseId)
-      this.taskToolUse.set(e.taskId, e.toolUseId);
+  /**
+   * After a persisted row is published: the background tasks learn of a tool call or a finish, and a finished
+   * subagent's live line goes (U3 §11.2, §12).
+   */
+  private endSubagentLive(e: AnyEvent, seq: number) {
+    if (e.type === "tool_call") this.bg.toolCall(e, seq);
     else if (e.type === "background_task_finished") {
-      const toolUseId = this.taskToolUse.get(e.taskId);
-      this.taskToolUse.delete(e.taskId);
+      const toolUseId = this.bg.finished(e, Date.now());
       if (toolUseId) this.liveState.finishSubagent(toolUseId, { agent: true });
     } else if (e.type === "tool_result" && !e.parentToolUseId) {
       // An async (auto-backgrounded) call's result is the launch notice: it keeps running (§12).
@@ -3290,6 +3318,7 @@ export class AgentRuntime {
         await this.append(this.openTurnId, e);
         break;
       case "turn_end": {
+        this.bg.endTurn(); // a tool call that never started a task won't get one now
         const turnId = this.openTurnId;
         // I9 §4.8: whether this turn end settles the batches written before it began (see the close below).
         const settles = !e.originKind || e.numTurns !== 0;
@@ -3360,17 +3389,7 @@ export class AgentRuntime {
         break;
       }
       case "background_tasks": {
-        const now = Date.now();
-        this.liveTasks = new Map(
-          e.tasks.map((t) => [
-            t.taskId,
-            {
-              ambient: Boolean(t.ambient),
-              description: t.description ?? "",
-              startedAt: this.liveTasks.get(t.taskId)?.startedAt ?? now,
-            },
-          ]),
-        );
+        this.bg.set(e.tasks, Date.now());
         await this.append(this.openTurnId, e);
         await this.writeJournal();
         // Safe despite the empty set arriving before the notification turn: owedNotifications covers that turn.
@@ -3403,6 +3422,7 @@ export class AgentRuntime {
         await this.pauseCredential(e);
         break;
       case "background_task_started":
+        this.bg.started(e, Date.now());
         await this.append(this.openTurnId, e);
         await this.snapshotJournal(proc); // its process may detach from Claude's tree later
         break;
@@ -3457,7 +3477,8 @@ export class AgentRuntime {
         } finally {
           // A crash restart inside onExited already started the next process, which cleared the live state.
           if (!this.proc || this.proc === proc) {
-            this.taskToolUse = new Map();
+            this.bg.clear();
+            this.clearProgressTimer();
             this.liveState.endBefore(this.lineOf(proc, e), { subagents: true });
           }
         }
@@ -3524,9 +3545,10 @@ export class AgentRuntime {
     // Docker: every exit stops the container before the slot goes back (spec §5.2, §6.4, §11.3): Claude's exit
     // leaves `sleep infinity` and any background process running in it.
     const docker = this.cleanupTarget().runtime === "docker";
-    // Task 15b: a monitor (an ambient task, never named in a notice) died with the process; the restart's notice says so.
-    const monitors = this.monitorsLive();
-    this.liveTasks = new Map(); // tasks and crons die with the process
+    // Task 15b: an ambient task (never named in a notice) died with the process; the restart's notice says so.
+    const ambient = this.bg.ambientLive();
+    this.bg.clear(); // tasks and crons die with the process
+    this.clearProgressTimer();
     this.crons = new Map();
     this.owedNotifications = 0;
     this.clearOwedBound();
@@ -3615,10 +3637,10 @@ export class AgentRuntime {
       // `createNotice` keeps one pending row per kind: a Restart now's (queued before its stop) or a boot's after a
       // factory crash is refreshed, never doubled. Not for an archive or a termination.
       if (cut && !terminating && !(intent?.kind === "hibernate" && intent.reason === "archived"))
-        await this.addNotice("turn_cut_off", notices.turnCutOff({ monitors }));
+        await this.addNotice("turn_cut_off", notices.turnCutOff({ ambient }));
       if (terminating) await this.reportLostWork("terminated", lost);
       else if (intent?.kind === "hibernate") {
-        await this.recordLostWork(intent, cut, wake, monitors);
+        await this.recordLostWork(intent, cut, wake, ambient);
         await this.append(null, {
           type: "hibernated",
           reason: intent.reason,
@@ -3630,11 +3652,11 @@ export class AgentRuntime {
       }
       if (intent?.kind === "restart" && !terminating) await this.reportLostWork("restart", lost);
       if (policy !== "none" && policy !== "hibernated")
-        await this.recordCrash(e, policy, live, keepSlot, monitors);
+        await this.recordCrash(e, policy, live, keepSlot, ambient);
       // A crash keeps the journal's tasks and crons (the lost work is reported from them); a reap drops its pids.
       if (!crash) await this.writeJournal();
       else {
-        this.journalMonitors = false; // the monitors died with the process; its notices said so
+        this.journalAmbient = false; // the ambient died with the process; its notices said so
         await this.persistJournal();
       }
     } finally {
@@ -3685,19 +3707,19 @@ export class AgentRuntime {
     intent: Extract<AfterExit, { kind: "hibernate" }>,
     turnWasOpen: boolean,
     wake: boolean,
-    monitors: boolean,
+    ambient: boolean,
   ) {
     const { reason, lost } = intent;
     const anyLost = lost.tasks.length > 0 || lost.crons.length > 0;
     if (reason !== "warm_window") await this.reportLostWork(reason, lost, intent.by);
-    // Task 15b: a cut turn's nudge (and monitors line) is `turn_cut_off`'s; this notice then only names stopped tasks.
-    if (reason === "shutdown" && (turnWasOpen ? lost.tasks.length > 0 : anyLost || monitors))
+    // Task 15b: a cut turn's nudge (and ambient line) is `turn_cut_off`'s; this notice then only names stopped tasks.
+    if (reason === "shutdown" && (turnWasOpen ? lost.tasks.length > 0 : anyLost || ambient))
       await this.addNotice(
         "factory_restarted",
         notices.factoryRestarted({
           tasks: lost.tasks.map((t) => t.description || t.taskId),
           cutOff: turnWasOpen,
-          monitors,
+          ambient,
         }),
       );
     else if (wake && (reason === "apply_changes" || reason === "crons_stopped"))
@@ -3707,14 +3729,14 @@ export class AgentRuntime {
         "config_continue",
         notices.configContinue({
           crons: reason === "apply_changes" ? lost.crons.map((c) => c.humanSchedule) : [],
-          monitors,
+          ambient,
         }),
       );
-    // Task 15b: a monitor never holds an apply-restart, so its death is said (and wakes the agent to restart it).
-    else if (reason === "apply_changes" && (lost.crons.length || monitors))
+    // Task 15b: an ambient task never holds an apply-restart, so its death is said (and wakes the agent to restart it).
+    else if (reason === "apply_changes" && (lost.crons.length || ambient))
       await this.addNotice(
         "restart_crons",
-        notices.restartCrons({ crons: lost.crons.map((c) => c.humanSchedule), monitors }),
+        notices.restartCrons({ crons: lost.crons.map((c) => c.humanSchedule), ambient }),
       );
   }
 
@@ -3871,7 +3893,7 @@ export class AgentRuntime {
     policy: "attempt_failed" | "recover",
     live: CrashLive,
     cleanupFailed: boolean,
-    monitors: boolean,
+    ambient: boolean,
   ) {
     if (!cleanupFailed)
       await this.d.store.setErrored(
@@ -3896,7 +3918,7 @@ export class AgentRuntime {
         tasks: tasks.map((t) => t.description || t.taskId),
         crons: crons.map((c) => c.humanSchedule),
         cutOff: live.turnOpen,
-        monitors,
+        ambient,
       }),
     );
   }
@@ -3950,7 +3972,7 @@ export class AgentRuntime {
       if (!this.hibernatable()) return false;
     } else if (reason === "apply_changes" && this.busy()) return false; // crons don't block it (spec §6.5)
     // Documented limit (Task 15b): a long-running non-ambient task (a dev server) holds an apply-restart indefinitely;
-    // the way out is Configure's status line plus Restart now, which nudges with `turn_cut_off`. Monitors never hold it.
+    // the way out is Configure's status line plus Restart now, which nudges with `turn_cut_off`. Ambient tasks never hold it.
     const intent: AfterExit = { kind: "hibernate", reason, lost: this.lostSnapshot() };
     this.stopping = true;
     this.afterExit = intent;
@@ -4057,21 +4079,16 @@ export class AgentRuntime {
   /** What a stop now would kill (spec §6.4 step 3). */
   private lostSnapshot(): LostWork {
     return {
-      tasks: this.waitingOn().tasks.map(({ taskId, description }) => ({ taskId, description })),
+      // Every live non-ambient task dies with the process, awaited ones included (not only what the view shows).
+      tasks: this.bg
+        .view(() => undefined, false)
+        .map(({ taskId, description }) => ({ taskId, description })),
       crons: [...this.crons].map(([cronId, c]) => ({ cronId, humanSchedule: c.humanSchedule })),
     };
   }
 
-  /** Task 15b: a live ambient task (a monitor). Non-ambient tasks are named in the notices; monitors only get the line. */
-  private monitorsLive(): boolean {
-    for (const t of this.liveTasks.values()) if (t.ambient) return true;
-    return false;
-  }
-
-  private nonAmbient() {
-    let n = 0;
-    for (const t of this.liveTasks.values()) if (!t.ambient) n += 1;
-    return n;
+  private nonAmbient(): number {
+    return this.bg.nonAmbient();
   }
 
   /**
@@ -4206,7 +4223,7 @@ export class AgentRuntime {
   /** Writes runtime_journal's tasks and crons (spec §12) from the live state, merged with the process part. */
   private async writeJournal() {
     this.journalWork = this.lostSnapshot();
-    this.journalMonitors = this.monitorsLive();
+    this.journalAmbient = this.bg.ambientLive();
     await this.persistJournal();
   }
 
@@ -4242,7 +4259,7 @@ export class AgentRuntime {
     const runtime = this.procRuntime ? { runtime: this.procRuntime } : {};
     const flags = {
       ...(this.turnCut ? { turnWasOpen: true as const } : {}),
-      ...(this.journalMonitors ? { monitors: true as const } : {}),
+      ...(this.journalAmbient ? { ambient: true as const } : {}),
     };
     const body =
       proc || tasks.length || crons.length || this.proc
@@ -4279,7 +4296,7 @@ export class AgentRuntime {
 
   /** Every 10 s while a turn is open or a background task is live: the only ways a descendant outlives Claude. */
   private updateSnapshotTimer() {
-    const busy = Boolean(this.openTurnId) || this.liveTasks.size > 0;
+    const busy = Boolean(this.openTurnId) || this.bg.size > 0;
     if (!this.d.journal || this.runningRuntime() !== "local" || !this.proc || !busy) {
       if (this.snapshotTimer) clearTimeout(this.snapshotTimer);
       this.snapshotTimer = undefined;

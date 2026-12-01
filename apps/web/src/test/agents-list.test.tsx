@@ -143,9 +143,10 @@ test("Agents list: inline note priority, '3 running' before the radio pair, hidd
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 10, 19, 10, 0));
   const until = new Date(2026, 10, 19, 14, 30).toISOString();
-  const tasks = (n: number) =>
+  const tasks = (n: number, kind: "shell" | "agent" | "monitor" = "shell") =>
     Array.from({ length: n }, (_, i) => ({
       taskId: `t${i}`,
+      kind,
       description: "x",
       startedAt: until,
     }));
@@ -156,7 +157,7 @@ test("Agents list: inline note priority, '3 running' before the radio pair, hidd
       runtimeDisabled: "The local runtime is disabled on this factory.",
       status: "rate_limited",
       rateLimitedUntil: until,
-      waitingOn: { tasks: tasks(2), crons: 2 },
+      background: { tasks: tasks(2), crons: 2 },
     }),
     agentSummary({
       handle: "b",
@@ -164,7 +165,7 @@ test("Agents list: inline note priority, '3 running' before the radio pair, hidd
       status: "rate_limited",
       rateLimitedUntil: until,
       rateLimitExact: false,
-      waitingOn: { tasks: tasks(2), crons: 2 },
+      background: { tasks: tasks(2), crons: 2 },
     }),
     agentSummary({
       handle: "c",
@@ -173,9 +174,27 @@ test("Agents list: inline note priority, '3 running' before the radio pair, hidd
       rateLimitedUntil: until,
       rateLimitExact: true,
     }),
-    agentSummary({ handle: "d", displayName: "Busy", waitingOn: { tasks: tasks(2), crons: 2 } }),
-    agentSummary({ handle: "e", displayName: "One", waitingOn: { tasks: tasks(1), crons: 0 } }),
-    agentSummary({ handle: "f", displayName: "Pinned", waitingOn: { tasks: [], crons: 1 } }),
+    agentSummary({
+      handle: "d",
+      displayName: "Busy",
+      status: "waiting",
+      background: { tasks: [...tasks(1), ...tasks(1, "agent"), ...tasks(1, "monitor")], crons: 2 },
+    }),
+    agentSummary({
+      handle: "e",
+      displayName: "One",
+      status: "working",
+      turnOpen: false,
+      background: { tasks: tasks(2, "agent"), crons: 0 },
+    }),
+    agentSummary({
+      handle: "h",
+      displayName: "Engaged",
+      status: "working",
+      turnOpen: true,
+      background: { tasks: tasks(2), crons: 0 },
+    }),
+    agentSummary({ handle: "f", displayName: "Pinned", background: { tasks: [], crons: 1 } }),
     agentSummary({ handle: "g", displayName: "Plain" }),
   ]);
   const { router } = renderApp("/agents", alice);
@@ -186,8 +205,9 @@ test("Agents list: inline note priority, '3 running' before the radio pair, hidd
   expect(await note("Disabled")).toBe("Local runtime disabled");
   expect(await note("Paused")).toBe("retrying at 14:30");
   expect(await note("Exact")).toBe("until 14:30");
-  expect(await note("Busy")).toBe("Waiting on 2 tasks");
-  expect(await note("One")).toBe("Waiting on 1 task");
+  expect(await note("Busy")).toBe("Waiting on 3 tasks");
+  expect(await note("One")).toBe("2 subagents in background");
+  expect(await note("Engaged")).toBeNull();
   expect(await note("Pinned")).toBe("1 cron");
   expect(await note("Plain")).toBeNull();
   // Plain text only: nothing interactive inside the row link.

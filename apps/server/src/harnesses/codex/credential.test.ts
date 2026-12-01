@@ -133,9 +133,20 @@ test("release never follows a symlinked .codex-home or workspace into another di
   expect(readFileSync(path.join(other, ".codex-home", "auth.json"), "utf8")).toBe("sk-test-FAKE");
 });
 
+/** An account file under `<factoryHome>/state/credentials/codex/<id>/auth.json`, the state dir at `<factoryHome>/state`. */
+function accountFixture(id = "acct-1") {
+  const factoryHome = path.join(state, "fh");
+  const stateDir = path.join(factoryHome, "state");
+  const account = path.join(stateDir, "credentials", "codex", id, "auth.json");
+  mkdirSync(path.dirname(account), { recursive: true });
+  writeFileSync(account, '{"tokens":{"account_id":"acct-1"}}');
+  return { factoryHome, stateDir, account };
+}
+
 test("a chatgpt credential mounts its one account file read-write onto the agent's auth.json", () => {
+  const { stateDir, account } = accountFixture();
   const d = deliverCodexAccount({
-    stateDir: state,
+    stateDir,
     codexHome: "/ws/.codex-home",
     accountKey: "acct-1",
   });
@@ -143,13 +154,45 @@ test("a chatgpt credential mounts its one account file read-write onto the agent
   expect(d.unset).toContain("OPENAI_API_KEY");
   expect(d.files).toEqual([
     {
-      hostPath: path.join(state, "..", "state", "credentials", "codex", "acct-1", "auth.json"),
+      hostPath: account,
       mountTarget: "/ws/.codex-home/auth.json",
       readOnly: false,
       account: true,
     },
   ]);
-  expect(existsSync(path.join(state, "agents"))).toBe(false);
+  expect(existsSync(path.join(stateDir, "agents"))).toBe(false);
+});
+
+test("a chatgpt delivery whose account file is missing fails with the fixed message and the credentials fix, no id", () => {
+  const stateDir = path.join(state, "fh", "state");
+  mkdirSync(stateDir, { recursive: true });
+  let err: unknown;
+  try {
+    deliverCodexAccount({ stateDir, codexHome: "/ws/.codex-home", accountKey: "acct-secret-id" });
+  } catch (e) {
+    err = e;
+  }
+  expect(err).toBeInstanceOf(Error);
+  expect((err as Error).message).toBe(
+    "The ChatGPT sign-in for this credential is missing. Sign in again.",
+  );
+  expect((err as { fix?: string }).fix).toBe("credentials");
+  expect((err as Error).message).not.toContain("acct-secret-id");
+});
+
+test("release leaves the shared account file untouched when the workspace auth.json links to it (local runtime), for stop and remove", async () => {
+  const { factoryHome, stateDir, account } = accountFixture();
+  const ws = path.join(factoryHome, "agents", "r1", "workspace", ".codex-home");
+  mkdirSync(ws, { recursive: true });
+  symlinkSync(account, path.join(ws, "auth.json"));
+  const before = readFileSync(account);
+  const ino = statSync(account).ino;
+  for (const how of ["stop", "remove"] as const) {
+    await releaseCodexKey(stateDir, "r1", how);
+    expect(readFileSync(account).equals(before)).toBe(true);
+    expect(statSync(account).size).toBeGreaterThan(0);
+    expect(statSync(account).ino).toBe(ino);
+  }
 });
 
 test("a chatgpt delivery refuses an account key that is not a path segment", () => {

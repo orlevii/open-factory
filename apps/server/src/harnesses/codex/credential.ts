@@ -12,8 +12,9 @@ import {
   writeSync,
 } from "node:fs";
 import path from "node:path";
+import { WorkspaceError } from "../../workspace/safe-fs.ts";
 import type { CredentialDelivery } from "../types.ts";
-import { ChatgptAccounts } from "./sign-in/accounts.ts";
+import { ACCOUNT_FILE_MISSING, ChatgptAccounts } from "./sign-in/accounts.ts";
 
 /** The per-agent key file under `state/` (spec §8.1): outside the workspace, mode 0600, never mounted but as this one file. */
 export const codexKeyFile = (stateDir: string, ref: string) => {
@@ -72,11 +73,20 @@ export function deliverCodexAccount(i: {
   accountKey: string;
 }): CredentialDelivery {
   const accounts = new ChatgptAccounts({ factoryHome: path.dirname(i.stateDir) });
+  const hostPath = accounts.pathOf(i.accountKey);
+  // Missing now (the credential's sign-in was removed or never stored): fail early with the fixed, id-free message.
+  try {
+    lstatSync(hostPath);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT")
+      throw new WorkspaceError(ACCOUNT_FILE_MISSING, "credentials");
+    throw err;
+  }
   return {
     env: {},
     files: [
       {
-        hostPath: accounts.pathOf(i.accountKey),
+        hostPath,
         mountTarget: path.join(i.codexHome, "auth.json"),
         readOnly: false,
         account: true,

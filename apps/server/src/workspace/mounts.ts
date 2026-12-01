@@ -1,7 +1,7 @@
 import { lstat, realpath } from "node:fs/promises";
 import path from "node:path";
 import type { Mount } from "@open-factory/harness";
-import { isAccountId } from "../harnesses/codex/sign-in/accounts.ts";
+import { ACCOUNT_FILE_MISSING, isAccountId } from "../harnesses/codex/sign-in/accounts.ts";
 import { canon, forbiddenSet, isUnder } from "../library/forbidden.ts";
 import { WorkspaceError } from "./safe-fs.ts";
 
@@ -44,11 +44,17 @@ export function dockerSocketPaths(env: NodeJS.ProcessEnv, home: string): string[
 }
 
 export class MountRefusedError extends WorkspaceError {
+  /** `account`: a ChatGPT account file. The source path carries the account id, so the message is fixed
+   *  (ACCOUNT_FILE_MISSING) and the fix is the credential's sign-in. */
   constructor(
     readonly mountSource: string,
     readonly reason: string,
+    account = false,
   ) {
-    super(`Mount ${mountSource} isn't allowed: ${reason}.`);
+    super(
+      account ? ACCOUNT_FILE_MISSING : `Mount ${mountSource} isn't allowed: ${reason}.`,
+      account ? "credentials" : undefined,
+    );
     this.name = "MountRefusedError";
   }
 }
@@ -194,9 +200,11 @@ async function validAccountFile(
   workdir: string,
   m: Mount,
   real: string,
+  hostPath: string,
 ): Promise<boolean> {
   if (m.source.split(path.sep).includes("..")) return false;
-  const id = path.basename(path.dirname(real));
+  // Pinned to the declared hostPath's id: another account's file is never this credential's.
+  const id = path.basename(path.dirname(hostPath));
   if (!isAccountId(id) || path.basename(real) !== "auth.json") return false;
   if (real !== path.join(factoryHome, "state", "credentials", "codex", id, "auth.json"))
     return false;
@@ -264,24 +272,27 @@ export async function checkMounts(mounts: Mount[], ctx: MountCheckContext): Prom
     const refuse = (reason: string) => new MountRefusedError(m.source, reason);
     if (!path.isAbsolute(m.source) || !path.isAbsolute(m.target))
       throw refuse("its source and target must be absolute paths");
+    const declared = credentialFiles.find(
+      (f) => f.sources.includes(m.source) && f.mountTarget === m.target,
+    );
     let real: string;
     try {
       real = await realpath(m.source);
     } catch (err) {
+      if (declared?.account) throw new MountRefusedError(m.source, "it can't be resolved", true);
       throw refuse(`it can't be resolved (${(err as NodeJS.ErrnoException).code ?? "error"})`);
     }
     if (real === path.parse(real).root) throw refuse("it is the filesystem root");
     // A declared credential file is checked by its exact location and nothing else about it is relaxed.
-    const declared = credentialFiles.find(
-      (f) => f.sources.includes(m.source) && f.mountTarget === m.target,
-    );
     if (declared) {
+      const refuseDeclared = (reason: string) =>
+        new MountRefusedError(m.source, reason, Boolean(declared.account));
       if (m.readOnly !== declared.readOnly)
-        throw refuse(`it must be ${declared.readOnly ? "read-only" : "writable"}`);
+        throw refuseDeclared(`it must be ${declared.readOnly ? "read-only" : "writable"}`);
       const ok = declared.account
-        ? await validAccountFile(factoryHome, workdir, m, real)
+        ? await validAccountFile(factoryHome, workdir, m, real, declared.hostPath)
         : await validCredentialFile(ctx, factoryHome, workdir, m, real);
-      if (!ok) throw refuse("it isn't this agent's credential file");
+      if (!ok) throw refuseDeclared("it isn't this agent's credential file");
       checked.push({ source: real, target: m.target, readOnly: declared.readOnly });
       continue;
     }

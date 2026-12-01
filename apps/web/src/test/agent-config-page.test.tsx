@@ -1,9 +1,10 @@
-import type { AgentConfigResponse, AgentSummary } from "@open-factory/shared";
+import { type AgentConfigResponse, type AgentSummary, HARNESSES } from "@open-factory/shared";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { resetRestartLatch } from "@/features/agents/lifecycle";
 import { CONFIG_PAGE_COPY, CONFIG_PAGE_MSG } from "@/features/config/messages";
+import { harnessesBothBody } from "@/test/agent-screens-fixtures";
 import { principal } from "@/test/chat-fixtures";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { type Handler, json, type MockApi, mockApi } from "@/test/mock-api";
@@ -761,4 +762,169 @@ test("phone: the header's ⋯ is a bottom drawer titled with the agent, its item
   } finally {
     fakeMatchMedia.install(false);
   }
+});
+
+// --- A Codex agent (spec §17.1a, §17.2) ---
+
+const CODEX_YAML = "harness: codex\nruntime: docker\n";
+const CODEX_ACK =
+  "I understand this agent can read and change anything on this machine that the factory's user can.";
+
+/** A Codex agent's page: its harness-owned file is codex.toml, and the registry says Local needs an acknowledgement. */
+function codexPage(yaml = CODEX_YAML, toml: string | null = 'web_search = "live"\n') {
+  agent = { ...agent, harness: "codex", harnessCapabilities: HARNESSES.codex.capabilities };
+  config = cfg({
+    files: {
+      ...cfg().files,
+      "agent.yaml": file(yaml, "h-yaml"),
+      "settings.json": file(null, null),
+      "codex.toml": file(toml, toml === null ? null : "h-toml"),
+    },
+    effective: {
+      values: {
+        image: "ghcr.io/acme/base:latest",
+        warmWindowMinutes: 70,
+        credential: "key",
+        runtime: yaml.includes("local") ? "local" : "docker",
+      },
+      sources: { warmWindowMinutes: "factory" },
+    },
+  });
+  api.on("GET /api/harnesses", () => json(harnessesBothBody));
+  api.on("GET /api/harnesses/codex/models", () => json({ models: [] }));
+}
+const runtimeLocal = async () => {
+  await userEvent.click(await screen.findByRole("button", { name: "Change runtime" }));
+  await userEvent.click(screen.getByRole("radio", { name: "Local" }));
+};
+const bodyOf = (c: { body: unknown } | undefined) => c?.body as Record<string, unknown>;
+
+test("a Codex agent: Permissions is its form, the raw tabs are codex.toml (never settings.json); a form edit sends only codex.toml", async () => {
+  codexPage();
+  await open();
+  expect(
+    within(screen.getByRole("tablist"))
+      .getAllByRole("tab")
+      .map((t) => t.textContent),
+  ).toEqual(["Configuration", "agent.yaml", "AGENTS.md", "mcp.json", "codex.toml"]);
+  expect(screen.queryByText("Permission mode")).toBeNull();
+  await userEvent.click(screen.getByRole("radio", { name: "Off" }));
+  await userEvent.click(save());
+  await waitFor(() => expect(puts()).toHaveLength(1));
+  const files = bodyOf(puts()[0]).files as Record<string, { content: string }>;
+  expect(Object.keys(files)).toEqual(["codex.toml"]);
+  expect(files["codex.toml"]?.content).toContain('web_search = "disabled"');
+});
+
+test("Docker to Local on a Codex agent: Save without the box is refused in the Runtime note and sends nothing; checked, it sends acknowledgedRisk", async () => {
+  codexPage();
+  await open();
+  await runtimeLocal();
+  expect(
+    screen.getByText(
+      /^Codex runs without approval prompts\. Here its only limit is the forbidden commands below\./,
+    ),
+  ).toBeInTheDocument();
+  await userEvent.click(save());
+  expect(
+    await screen.findByText(
+      "Confirm that you understand before switching @ana to the local runtime.",
+    ),
+  ).toBeInTheDocument();
+  expect(save()).not.toHaveAttribute("aria-disabled", "true");
+  expect(puts()).toHaveLength(0);
+  await userEvent.click(screen.getByRole("checkbox", { name: CODEX_ACK }));
+  await userEvent.click(save());
+  await waitFor(() => expect(puts()).toHaveLength(1));
+  expect(bodyOf(puts()[0]).acknowledgedRisk).toBe("codex-local");
+  expect(Object.keys(bodyOf(puts()[0]).files as object)).toEqual(["agent.yaml"]);
+});
+
+test("Save waits for the harness list before judging the acknowledgement: a switch to Local is never sent unacknowledged", async () => {
+  codexPage();
+  let release: () => void = () => {};
+  const gate = new Promise<void>((r) => {
+    release = r;
+  });
+  api.on("GET /api/harnesses", async () => {
+    await gate;
+    return json(harnessesBothBody);
+  });
+  await open();
+  await runtimeLocal();
+  await userEvent.click(save());
+  expect(puts()).toHaveLength(0);
+  release();
+  expect(
+    await screen.findByText(
+      "Confirm that you understand before switching @ana to the local runtime.",
+    ),
+  ).toBeInTheDocument();
+  expect(puts()).toHaveLength(0);
+});
+
+test("Discard removes the risk block; an unrelated save on a Docker Codex agent sends no acknowledgement", async () => {
+  codexPage();
+  await open();
+  await runtimeLocal();
+  expect(document.querySelector("[data-local-risk]")).not.toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+  expect(document.querySelector("[data-local-risk]")).toBeNull();
+  await userEvent.click(screen.getByRole("radio", { name: "Off" }));
+  await userEvent.click(save());
+  await waitFor(() => expect(puts()).toHaveLength(1));
+  expect(bodyOf(puts()[0])).not.toHaveProperty("acknowledgedRisk");
+});
+
+test("a Codex agent saved as Local: no block, the badge, and an unrelated save never re-asks", async () => {
+  codexPage("harness: codex\nruntime: local\n");
+  await open();
+  expect(await screen.findByText("Local · full access")).toBeInTheDocument();
+  expect(document.querySelector("[data-local-risk]")).toBeNull();
+  await userEvent.click(screen.getByRole("radio", { name: "Off" }));
+  await userEvent.click(save());
+  await waitFor(() => expect(puts()).toHaveLength(1));
+  expect(bodyOf(puts()[0])).not.toHaveProperty("acknowledgedRisk");
+});
+
+test("Local to Docker needs no acknowledgement", async () => {
+  codexPage("harness: codex\nruntime: local\n");
+  await open();
+  await userEvent.click(await screen.findByRole("button", { name: "Change runtime" }));
+  await userEvent.click(screen.getByRole("radio", { name: "Docker" }));
+  await userEvent.click(save());
+  await waitFor(() => expect(puts()).toHaveLength(1));
+  expect(bodyOf(puts()[0])).not.toHaveProperty("acknowledgedRisk");
+});
+
+test("a refused change to codex.toml shows the validator's message under the field, with no toast", async () => {
+  codexPage(CODEX_YAML, 'web_search = "disabled"\n');
+  put = () =>
+    json(
+      {
+        error: {
+          code: "config_invalid",
+          message: "Invalid configuration.",
+          issues: [
+            {
+              severity: "error",
+              file: "codex.toml",
+              path: "web_search",
+              message: "Web search can only be turned on by a human.",
+            },
+          ],
+        },
+      },
+      400,
+    );
+  await open();
+  await userEvent.click(screen.getByRole("radio", { name: "On" }));
+  await userEvent.click(save());
+  expect(
+    await screen.findByText("Web search can only be turned on by a human."),
+  ).toBeInTheDocument();
+  // Inline under the field: the one place the message is shown, and not in a toast.
+  const shown = screen.getAllByText("Web search can only be turned on by a human.");
+  expect(shown).toHaveLength(1);
+  expect(shown[0]?.closest("[data-sonner-toast]")).toBeNull();
 });

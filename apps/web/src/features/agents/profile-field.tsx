@@ -43,6 +43,7 @@ export function ProfileField({
   error,
   onBlur,
   describedBy,
+  fullAccess,
   children,
 }: {
   value: string;
@@ -52,6 +53,8 @@ export function ProfileField({
   onBlur?(e?: FocusEvent): void;
   /** Extra ids describing the trigger (the summary below it). */
   describedBy?: string;
+  /** The profiles that run locally on a harness whose Local runtime widens access: their option carries the badge. */
+  fullAccess?: ReadonlySet<string>;
   /** Below the field: the chosen profile's summary. */
   children?: ReactNode;
 }) {
@@ -134,7 +137,7 @@ export function ProfileField({
             options={options}
             placeholder="None"
             emptyText="No profile matches."
-            renderOption={renderProfileOption}
+            renderOption={(o) => renderProfileOption(o, fullAccess?.has(o.value))}
             onOpen={() => {
               opened.current = true;
               setListOpen(true);

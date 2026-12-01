@@ -1,4 +1,11 @@
-import type { ProfileConfigResponse, ProfileFile, ProfileIssue } from "@open-factory/shared";
+import {
+  type HarnessId,
+  harnessIdSchema,
+  type ProfileConfigResponse,
+  type ProfileFile,
+  type ProfileIssue,
+} from "@open-factory/shared";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ClipboardEvent, memo, useCallback, useId, useMemo, useState } from "react";
 import { ErrorLine } from "@/components/error-line";
 import { FieldShell } from "@/components/field-shell";
@@ -29,13 +36,26 @@ import {
 } from "@/features/config/page-outcome";
 import { PermissionsSection } from "@/features/config/permissions-section";
 import { ProfileRunSettingsSection } from "@/features/config/run-settings-section";
+import {
+  RuntimeRiskContext,
+  runtimeNeedsAck,
+  useRuntimeRiskState,
+} from "@/features/config/runtime-risk";
 import { useFieldNote } from "@/features/config/scope";
 import { Section, WrongType } from "@/features/config/section";
 import { SkillsSection } from "@/features/config/skills-section";
 import { readString } from "@/features/config/tolerant";
 import { useScalar } from "@/features/config/use-scalar";
+import { readYamlRecord } from "@/features/config/yaml-record";
+import { harnessesQueryOptions } from "@/features/settings/api";
 import { PermanentName } from "./profile-name";
 import type { ProfileConfigDraft } from "./use-profile-config-draft";
+
+/** The profile's harness, read from its parsed doc; null while it has errors (its harness is then not guessed). */
+function harnessOf(data: ProfileConfigResponse): HarnessId | null {
+  const parsed = harnessIdSchema.safeParse(data.doc?.yaml.harness);
+  return parsed.success ? parsed.data : null;
+}
 
 /** profile.yaml's limits (shared `profileYamlShape`): the counter shows from 160 characters (spec §13.5). */
 const DISPLAY_NAME_MAX = 80;
@@ -53,7 +73,11 @@ export const PROFILE_IDENTITY_COPY = {
  * profile's identity. Run settings read "Claude Code default" for an unset model and effort; there's no credential, projects, persona
  * (AGENTS.md is its own tab) or spawning. The profile's own `skills/` folders are its bundled skills.
  */
-export function ProfileConfigForm({ name, ...props }: ConfigFormProps & { name: string }) {
+export function ProfileConfigForm({
+  name,
+  harness,
+  ...props
+}: ConfigFormProps & { name: string; harness: HarnessId | null }) {
   return (
     <ConfigFormShell {...props}>
       <IdentitySection name={name} />
@@ -62,7 +86,7 @@ export function ProfileConfigForm({ name, ...props }: ConfigFormProps & { name: 
       <EnvironmentSection />
       <McpSection />
       <SkillsSection />
-      <PermissionsSection />
+      <PermissionsSection harness={harness} />
     </ConfigFormShell>
   );
 }
@@ -188,6 +212,7 @@ const FILE_OF_PART: Record<string, ProfileFile> = {
   yaml: "profile.yaml",
   settings: "settings.json",
   mcp: "mcp.json",
+  codex: "codex.toml",
 };
 
 /**
@@ -219,6 +244,10 @@ export const ProfileConfigTab = memo(function ProfileConfigTab({
 }) {
   const { state, actions, meta } = draft;
   const { outcome, outcomeKey, setOutcome } = usePageOutcome();
+  // Saving a local Codex profile needs the human's acknowledgement (spec §17.1a, the profile editor's variant).
+  const risk = useRuntimeRiskState();
+  const qc = useQueryClient();
+  const harnesses = useQuery(harnessesQueryOptions);
   // Discard and Reload remount the form, so an MCP dialog's kept draft doesn't bring dropped edits back on Apply.
   const [formEpoch, setFormEpoch] = useState(0);
   const saveId = useId();
@@ -260,6 +289,7 @@ export const ProfileConfigTab = memo(function ProfileConfigTab({
 
   function onDiscard() {
     setFormEpoch((n) => n + 1);
+    risk.reset();
     // Only an MCP editor open, nothing edited: close it (the remount), with no "Discarded.".
     if (!dirty) return;
     actions.discard();
@@ -269,9 +299,27 @@ export const ProfileConfigTab = memo(function ProfileConfigTab({
   async function onSave() {
     if (meta.saving || lockedBy || !valid || !dirty) return;
     setOutcome(NO_PAGE_OUTCOME);
+    // The harness's `localRisk` is the server's: a save is not judged until the list is in (an unloaded list reads as no
+    // risk). A list that can't be had leaves the judgement to the server, which refuses an unacknowledged switch.
+    const list =
+      harnesses.data ?? (await qc.fetchQuery(harnessesQueryOptions).catch(() => undefined));
+    const localRisk = list?.find((h) => h.id === (data ? harnessOf(data) : null))?.localRisk;
+    const needsAck = runtimeNeedsAck(
+      localRisk,
+      readYamlRecord(state.saved?.["agent.yaml"] ?? "")?.runtime,
+      readYamlRecord(state.files["agent.yaml"])?.runtime,
+    );
+    if (needsAck && !risk.checked) {
+      risk.refuse();
+      return setOutcome({ kind: "error", text: CONFIG_PAGE_MSG.hasErrors });
+    }
     let saved: boolean;
     try {
-      saved = (await actions.save()) !== null;
+      saved =
+        (await actions.save(
+          needsAck && localRisk ? { acknowledgedRisk: localRisk } : undefined,
+        )) !== null;
+      if (saved) risk.reset();
     } catch {
       return setOutcome({ kind: "error", text: CONFIG_PAGE_MSG.couldntSave });
     }
@@ -292,6 +340,7 @@ export const ProfileConfigTab = memo(function ProfileConfigTab({
     } catch {
       return setOutcome({ kind: "error", text: CONFIG_PAGE_MSG.couldntReload });
     }
+    risk.reset();
     setFormEpoch((n) => n + 1);
     setOutcome(NO_PAGE_OUTCOME);
     document.getElementById(saveId)?.focus();
@@ -320,15 +369,18 @@ export const ProfileConfigTab = memo(function ProfileConfigTab({
           ) : null}
         </div>
       ) : null}
-      <ProfileConfigForm
-        key={formEpoch}
-        name={name}
-        state={state}
-        actions={formActions}
-        meta={meta}
-        readOnly={!valid || lockedBy !== undefined}
-        onShowRaw={onShowRaw}
-      />
+      <RuntimeRiskContext value={risk}>
+        <ProfileConfigForm
+          key={formEpoch}
+          name={name}
+          harness={harnessOf(data)}
+          state={state}
+          actions={formActions}
+          meta={meta}
+          readOnly={!valid || lockedBy !== undefined}
+          onShowRaw={onShowRaw}
+        />
+      </RuntimeRiskContext>
       <PageFooter
         outcome={footerOutcome}
         sticky={dirty || shown}

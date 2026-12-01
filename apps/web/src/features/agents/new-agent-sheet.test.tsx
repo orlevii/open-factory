@@ -1229,3 +1229,28 @@ test("Claude Code Model reads Claude Code default and sends the pick", async () 
   await waitFor(() => expect(posts(api)).toHaveLength(1));
   expect(posts(api)[0]?.body).toMatchObject({ harness: "claude", model: "opus" });
 });
+
+test("a local Codex profile's option carries the Local · full access badge on its second line; a Docker one does not", async () => {
+  await open(
+    bothWorld({
+      profiles: [
+        { ...codexProfile, runtime: "local" },
+        { ...profileSummary("dockerish"), harness: "codex" as const, runtime: "docker" },
+      ],
+    }),
+  );
+  await userEvent.click(radio("Codex"));
+  await userEvent.click(screen.getByRole("combobox", { name: "From profile" }));
+  const local = await screen.findByRole("option", { name: /codexer/ });
+  expect(within(local).getByText("Local · full access")).toBeInTheDocument();
+  expect(within(local).getByRole("img", { name: "Warning" })).toBeInTheDocument();
+  const docker = screen.getByRole("option", { name: /dockerish/ });
+  expect(within(docker).queryByText("Local · full access")).toBeNull();
+});
+
+test("a local profile of a harness with no localRisk has no badge on its option", async () => {
+  await open(bothWorld({ profiles: [profileSummary("lead")] }));
+  await userEvent.click(screen.getByRole("combobox", { name: "From profile" }));
+  const lead = await screen.findByRole("option", { name: /lead/ });
+  expect(within(lead).queryByText("Local · full access")).toBeNull();
+});

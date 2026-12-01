@@ -26,6 +26,7 @@ export const CODEX: HarnessMeta = {
   // The model decides (`codexEfforts`); this is the superset a config may name before a model is known.
   efforts: [],
   configFiles: ["codex.toml"],
+  permissionsFile: "codex.toml",
   yamlKeys: [],
   // A removed entry, or web search turned on, is the policy's (`loosens`).
   agentEditable: ["web_search", "forbidden_commands"],

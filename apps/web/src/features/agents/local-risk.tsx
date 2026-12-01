@@ -1,5 +1,8 @@
+import { useQuery } from "@tanstack/react-query";
+import { TriangleAlert } from "lucide-react";
 import { useId } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
+import { harnessesQueryOptions } from "@/features/settings/api";
 
 /**
  * What choosing Local says when the harness has a `localRisk` (spec §17.1a), by the harness label. The paragraph and
@@ -10,6 +13,14 @@ export const localRiskCopy = (label: string) => ({
   /** Create and Configure. */
   checkbox:
     "I understand this agent can read and change anything on this machine that the factory's user can.",
+  /** The profile editor: the profile's agents, not this one. */
+  profileCheckbox:
+    "I understand agents from this profile can read and change anything on this machine that the factory's user can.",
+  /** Configure: saving the switch on an agent. */
+  switchError: (handle: string) =>
+    `Confirm that you understand before switching @${handle} to the local runtime.`,
+  /** The profile editor's save. */
+  profileError: `Confirm that you understand before saving a local ${label} profile.`,
   /** Create. */
   createError: `Confirm that you understand before creating a local ${label} agent.`,
   announce: "Local runtime needs your confirmation below.",
@@ -26,8 +37,11 @@ export function LocalRiskBlock({
   onChange,
   invalid,
   describedBy,
+  variant = "agent",
 }: {
   label: string;
+  /** The profile editor's checkbox names the profile's agents. */
+  variant?: "agent" | "profile";
   checked: boolean;
   onChange(v: boolean): void;
   invalid?: boolean;
@@ -50,9 +64,42 @@ export function LocalRiskBlock({
           className="mt-0.5 pointer-coarse:mt-0"
         />
         <label htmlFor={id} className="text-[0.8125rem] leading-[1.125rem]">
-          {copy.checkbox}
+          {variant === "profile" ? copy.profileCheckbox : copy.checkbox}
         </label>
       </div>
     </div>
   );
+}
+
+/**
+ * The persistent badge of a local run that widens what an agent can touch (spec §17.1a): plain Geist, a warning icon
+ * (accessible name "Warning") and words, never colour alone and not crimson: it is a standing fact, not an error.
+ */
+export function LocalFullAccessBadge({ inline }: { inline?: boolean } = {}) {
+  const icon = (
+    <TriangleAlert role="img" aria-label="Warning" className="size-3.5 shrink-0 text-warning" />
+  );
+  // In a subtitle that already names the harness, the runtime reads first: "Codex · Local ⚠ full access".
+  if (inline)
+    return <span className="inline-flex items-center gap-1">Local {icon} full access</span>;
+  return (
+    <span className="inline-flex items-center gap-1 text-[0.8125rem]">
+      {icon}
+      Local · full access
+    </span>
+  );
+}
+
+/**
+ * The harness a local run widens access for (spec §17.1a): its label when the server says this harness's Local runtime
+ * carries a `localRisk` and the runtime is local, else undefined. Read from the harness list, never from an id.
+ */
+export function useLocalRiskLabel(
+  harness: string | null | undefined,
+  runtime: string | null | undefined,
+): string | undefined {
+  const list = useQuery(harnessesQueryOptions).data;
+  if (runtime !== "local") return undefined;
+  const meta = list?.find((h) => h.id === harness);
+  return meta?.localRisk ? meta.label : undefined;
 }

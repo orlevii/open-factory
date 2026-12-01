@@ -54,6 +54,8 @@ export type HarnessMeta = {
   efforts: readonly string[];
   /** The harness-owned files in `config/`. */
   configFiles: readonly string[];
+  /** The one of them a config's `settings` part (its permissions) is read from and written to. */
+  permissionsFile: "settings.json" | "codex.toml";
   /** The agent.yaml / profile.yaml keys only this harness takes, beyond the neutral set. */
   yamlKeys: readonly string[];
   /** The dotted paths of its config file an agent actor may change (spec §6.3 rule 1); `loosens` judges the rest. */

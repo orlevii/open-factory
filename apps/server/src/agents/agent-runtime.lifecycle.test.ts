@@ -190,7 +190,7 @@ test.each([
     await makeRuntime({
       startError: new AgentStartError(message, fix, diagnosis),
       seed: async (id) => {
-        await t.sql`insert into credentials (id, name, kind, value_enc) values (${`cred-lead-${id}`}, ${`lead-${id}`}, 'oauth_token', ${Buffer.from("x")})`;
+        await t.sql`insert into credentials (id, name, kind, harness, value_enc) values (${`cred-lead-${id}`}, ${`lead-${id}`}, 'oauth_token', 'claude', ${Buffer.from("x")})`;
         await t.sql.unsafe(principalSql(`lead-${id}`, "agent", `lead-${id}`));
         await t.sql`insert into agents (id, display_name, started_credential_id, reports_to)
                   select ${`lead-${id}`}, 'Lead', ${`cred-lead-${id}`}, reports_to from agents where id = ${id}`;
@@ -218,7 +218,7 @@ test("a spawned agent keeps other fixes (secrets) unchanged", async () => {
   await makeRuntime({
     startError: new AgentStartError(message, "secrets"),
     seed: async (id) => {
-      await t.sql`insert into credentials (id, name, kind, value_enc) values (${`cred-lead-${id}`}, ${`lead-${id}`}, 'oauth_token', ${Buffer.from("x")})`;
+      await t.sql`insert into credentials (id, name, kind, harness, value_enc) values (${`cred-lead-${id}`}, ${`lead-${id}`}, 'oauth_token', 'claude', ${Buffer.from("x")})`;
       await t.sql.unsafe(principalSql(`lead-${id}`, "agent", `lead-${id}`));
       await t.sql`insert into agents (id, display_name, started_credential_id, reports_to)
                   select ${`lead-${id}`}, 'Lead', ${`cred-lead-${id}`}, reports_to from agents where id = ${id}`;

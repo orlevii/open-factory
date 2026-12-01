@@ -28,8 +28,8 @@ export async function insertAgent(
   },
 ): Promise<void> {
   const credId = `cred-${a.id}`;
-  await sql`insert into credentials (id, name, kind, value_enc)
-            values (${credId}, ${`cred-${a.id}`}, 'oauth_token', ${Buffer.from("dummy")})`;
+  await sql`insert into credentials (id, name, kind, harness, value_enc)
+            values (${credId}, ${`cred-${a.id}`}, 'oauth_token', 'claude', ${Buffer.from("dummy")})`;
   await sql.unsafe(principalSql(a.id, "agent", a.handle));
   const kind = a.kind ?? (a.terminatedAt ? "ephemeral" : "persistent");
   const reportsTo = a.reportsTo ?? (await testManagerUserIdSql(sql));

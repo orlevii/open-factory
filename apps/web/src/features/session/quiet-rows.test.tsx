@@ -69,7 +69,7 @@ test("three retries then text show one row: Retried 3 times", () => {
   ]);
   expect(rows.map((r) => r.kind)).toEqual(["retrying", "text"]);
   expect(screen.getAllByText(/Retried/)).toHaveLength(1);
-  expect(screen.getByText("Retried 3 times · 19:32")).toBeInTheDocument();
+  expect(screen.getByText("Retried 3 times · last 19:32")).toBeInTheDocument();
 });
 
 test("retrying shows the live count while retrying", () => {
@@ -109,7 +109,9 @@ test("identical notices merge with a count", () => {
     notice("Rate limit near", { level: "warning" }),
   ]);
   expect(rows).toHaveLength(1);
-  expect(screen.getByRole("button")).toHaveTextContent("Rate limit near · 2 times · last 19:30");
+  expect(document.querySelector("[data-row]")).toHaveTextContent(
+    "Rate limit near · 2 times · last 19:30",
+  );
 });
 
 test("different notices stay apart", () => {
@@ -121,15 +123,15 @@ test("a warning notice pairs the icon with the word Warning; an info notice has 
   const { unmount } = render(
     <Rows rows={buildRows([notice("careful", { level: "warning" })]).rows} />,
   );
-  expect(screen.getByRole("button")).toHaveTextContent("Warningcareful");
+  expect(document.querySelector("[data-row]")).toHaveTextContent("Warningcareful");
   unmount();
   render(<Rows rows={buildRows([notice("fyi")]).rows} />);
-  expect(screen.getByRole("button")).not.toHaveTextContent("Warning");
+  expect(document.querySelector("[data-row]")).not.toHaveTextContent("Warning");
 });
 
 test("a notice wraps and is at least 32px high: it never truncates", () => {
   show([notice("a long notice ".repeat(30))]);
-  const b = screen.getByRole("button");
+  const b = document.querySelector("[data-row]") as HTMLElement;
   expect(b.className).toContain("min-h-8");
   expect(b.className).not.toContain("truncate");
   expect(b.querySelector(".truncate")).toBeNull();
@@ -195,4 +197,19 @@ test("a plan update reads Updated plan and lists its steps when opened", async (
 
 test("input_accepted shows nothing", () => {
   expect(buildRows([ev({ type: "input_accepted" })]).rows).toEqual([]);
+});
+
+test("a notice without a payload has no disclosure button", () => {
+  show([notice("fyi")]);
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(document.querySelector("[aria-expanded]")).toBeNull();
+  expect(screen.getByText("fyi")).toBeInTheDocument();
+});
+
+test("a notice with a payload discloses only the payload, never the envelope", async () => {
+  show([notice("hi", { payload: { a: 1 } })]);
+  await userEvent.click(screen.getByRole("button"));
+  const body = document.querySelector("[data-row-body] pre")?.textContent ?? "";
+  expect(body).toContain('"a": 1');
+  for (const key of ["harness", "nativeType", "level"]) expect(body).not.toContain(key);
 });

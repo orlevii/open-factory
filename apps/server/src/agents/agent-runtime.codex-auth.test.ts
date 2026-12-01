@@ -151,3 +151,29 @@ test("an API-key agent's auth failure errors at once", async () => {
   expect(starts).toBe(1);
   expect(await started()).toEqual(["message"]);
 });
+
+test("an auth failure arriving while a stop is in flight neither overrides it nor errors the agent", async () => {
+  await runWith("chatgpt", [REPLY]);
+  await vi.waitFor(async () => expect(await turnEnds()).toBe(1), { timeout: 20_000 });
+  type Internals = {
+    proc: unknown;
+    stopping: boolean;
+    afterExit: { kind: string } | undefined;
+    authRestarted: boolean;
+    credentialFailure(proc: unknown, e: unknown): Promise<boolean>;
+  };
+  const rt = h.rt as unknown as Internals;
+  const before = { stopping: rt.stopping, afterExit: rt.afterExit };
+  rt.stopping = true;
+  rt.afterExit = { kind: "hibernate" };
+  const e = { type: "error", source: "turn", message: "401", code: "auth", fix: "credentials" };
+  const startsBefore = starts;
+  // The runtime's job queue serializes this in production; calling it directly is enough to see the guard.
+  expect(await rt.credentialFailure(rt.proc, e)).toBe(true);
+  expect(rt.afterExit).toEqual({ kind: "hibernate" });
+  expect(rt.authRestarted).toBe(false);
+  expect((await agentRow())?.status).not.toBe("errored");
+  expect(starts).toBe(startsBefore);
+  rt.stopping = before.stopping;
+  rt.afterExit = before.afterExit;
+});

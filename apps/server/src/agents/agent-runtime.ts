@@ -2617,6 +2617,7 @@ export class AgentRuntime {
     this.errorKind = kind;
     this.attempting = false;
     this.attemptReason = undefined;
+    this.authRestarted = false; // each episode gets its own single restart
     await this.d.store.setErrored(this.agent.id, message, kind);
     // Every caller (start, resume, resume_unrecoverable, stop_failed, internal) leaves no attempt pending (S6 §9.1).
     await this.forwardErrored();
@@ -3545,15 +3546,17 @@ export class AgentRuntime {
   ): Promise<boolean> {
     if (this.procHarness === undefined || e.fix !== "credentials") return false;
     const credential = this.procCredentialId
-      ? await this.d.store.credentialIdentity(this.procCredentialId)
+      ? await this.d.store.credentialIdentity(this.procCredentialId).catch(() => undefined)
       : undefined;
-    const bad = this.d.harnesses
-      .get(this.procHarness)
-      .classifyCredentialError?.(e, {
-        handle: this.agent.handle,
-        ...(credential ? { credential } : {}),
-      });
+    const bad = this.d.harnesses.get(this.procHarness).classifyCredentialError?.(e, {
+      handle: this.agent.handle,
+      ...(credential ? { credential } : {}),
+    });
     if (!bad) return false;
+    // A stop already in flight (a hibernate, a stop, a shutdown, or this episode's own retry) keeps its intent: the
+    // error is dropped, never acted on, so beginForceStop cannot overwrite afterExit and a second error from the
+    // dying process cannot error the agent without a real retry.
+    if (bad.retryOnce && this.stopping) return true;
     if (bad.retryOnce && !this.authRestarted) {
       // Review Focus 5: one silent restart per episode (the exit redelivers what was cut and resumes the thread).
       this.authRestarted = true;

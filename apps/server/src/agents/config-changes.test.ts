@@ -178,6 +178,25 @@ test("the SQL reads: live agents, never archived or terminated; live children", 
   expect(await q.liveChildren(lead)).toEqual([kid]);
 });
 
+test("liveChildren followingCredential keeps the children without their own credential, and those that can't be read", async () => {
+  const lead = await agent();
+  const own = await agent({ kind: "ephemeral", reportsTo: lead });
+  const follower = await agent({ kind: "ephemeral", reportsTo: lead });
+  const unreadable = await agent({ kind: "ephemeral", reportsTo: lead });
+  const byRef = new Map([
+    [(await rowOf(own)).ref, { yaml: { runtime: "local", credential: "mine" } }],
+    [(await rowOf(follower)).ref, { yaml: { runtime: "local" } }],
+  ]);
+  const configs = {
+    parsed: async (ref: string) => byRef.get(ref) ?? { issues: [] },
+  } as never;
+  const q = dbConfigChangeAgents(h.t.db, echoResolver, configs);
+  expect(await q.liveChildren(lead)).toEqual([own, follower, unreadable].sort());
+  expect(await q.liveChildren(lead, { followingCredential: true })).toEqual(
+    [follower, unreadable].sort(),
+  );
+});
+
 test("currentEffective resolves the row as it is now; undefined for a gone agent or a config that can't be resolved", async () => {
   const id = await agent();
   const q = dbConfigChangeAgents(h.t.db, echoResolver, noConfigs);

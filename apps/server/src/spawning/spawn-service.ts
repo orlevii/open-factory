@@ -2,10 +2,11 @@ import { randomUUID } from "node:crypto";
 import { type Db, schema } from "@open-factory/db";
 import {
   type AgentConfigFile,
-  HARNESSES,
+  agentText,
   harnessIdSchema,
   refOf,
   sendMessagesBodySchema,
+  spawnCheck,
 } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import type { RuntimeLog } from "../agents/agent-runtime.ts";
@@ -56,8 +57,8 @@ import { maySpawn } from "./may-spawn.ts";
 
 type Profile = Awaited<ReturnType<ProfileIndex["loadValid"]>>;
 /**
- * What a spawn copies (spec §8.1): the profile's files, with agent.yaml lacking `projects` and `credential` (both
- * follow the spawner live, spec §9), and the child as the inheritance rule judges it.
+ * What a spawn copies (spec §8.1): the profile's files, with agent.yaml lacking `projects` (they follow the spawner
+ * live, spec §9) and keeping the profile's own `credential` (§9.4), and the child as the inheritance rule judges it.
  */
 type Copy = {
   profileName: string;
@@ -84,7 +85,8 @@ const notRunning = (handle: string) => fail(`@${handle} isn't running.`);
 /**
  * `spawn_agent` (S7 §5.2): pre-checks without a lock, materialize outside any lock, then one locked transaction that
  * re-checks everything and writes the child, its brief, its `spawned` event and the peer rows. The child's `config/` is a
- * profile copy without `projects` or `credential`, which it takes from its spawner at each start. A spawned agent
+ * profile copy without `projects`, which it takes from its spawner at each start, as it does the credential when the
+ * profile names none. A spawned agent
  * never holds anything its spawner lacks (§6, `inheritFrom`).
  */
 export class SpawnService {
@@ -184,10 +186,7 @@ export class SpawnService {
       const runtime = resolveProfileRuntime(profile.doc.yaml.runtime);
       if (!runtime) return null;
       const copy = await readProfileCopy(profile, name, this.d.profiles.dir);
-      const files = copyFiles(
-        copy,
-        agentYamlText(copy.profileYaml, { runtime }, ["projects", "credential"]),
-      );
+      const files = copyFiles(copy, agentYamlText(copy.profileYaml, { runtime }, ["projects"]));
       const parsed = this.d.configs.parse(
         Object.fromEntries(Object.entries(files).map(([k, content]) => [k, { content }])) as Record<
           AgentConfigFile,
@@ -221,18 +220,35 @@ export class SpawnService {
     copy: Copy,
     db: Exec,
   ): Promise<{ ok: true; inherited: Granted } | Refused> {
-    // A spawned agent runs on its spawner's credential, which is for the spawner's harness only (spec §9.4 rule 3):
-    // until a profile can carry its own credential (PR 5), a child of another harness is refused.
     const harness = harnessIdSchema.safeParse(copy.profile.doc.yaml.harness);
     if (!harness.success) return fail(missingOrInvalid(copy.profileName));
-    if (harness.data !== started.config.harness)
-      return fail(
-        `Profile ${copy.profileName} has no credential for ${HARNESSES[harness.data].label}. Set one on the profile.`,
-      );
+    const holds = spawnerHolds(current, started);
+    // One check for the web and the server (spec §17.6): the runtime refusals, then the credential (§9.4).
+    const refused = spawnCheck({
+      spawner: { harness: started.config.harness, runtime: holds.runtime },
+      profile: {
+        name: copy.profileName,
+        harness: harness.data,
+        runtime: copy.child.runtime,
+        ...(copy.child.credential ? { credential: copy.child.credential } : {}),
+      },
+      localRuntimeAllowed: this.d.config.allowLocalRuntime,
+    });
+    if (refused) return fail(agentText(refused));
+    // The profile's credential must still exist, for the profile's harness: a scan only warns about a deleted one,
+    // and the child would fail at its start. Judged again under the lock with the rest, after the runtime refusals.
+    const named = copy.child.credential;
+    if (named !== undefined) {
+      const [cred] = await db
+        .select({ harness: schema.credentials.harness })
+        .from(schema.credentials)
+        .where(eq(schema.credentials.name, named));
+      if (cred?.harness !== harness.data) return fail(missingOrInvalid(copy.profileName));
+    }
     const inherited = inheritFrom(
       {
         grants: await projectsNamed(db, effectiveProjects(current)),
-        ...spawnerHolds(current, started),
+        ...holds,
       },
       { ...copy.child, projects: [...copy.child.projects, ...copy.kitProjects] },
       { localRuntimeAllowed: this.d.config.allowLocalRuntime },

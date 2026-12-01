@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   type AgentYaml,
+  agentText,
   type Capabilities,
   type CapabilityViewKit,
   type ConfigDoc,
@@ -280,7 +281,20 @@ export class ConfigResolver {
         if (err instanceof AgentStartError) throw spawnerUnreadable(spawner, agent);
         throw err;
       }
-      credential = s.config.credential;
+      // Spec §9.4: the profile's credential (copied into the child's yaml) is kept; else the spawner's, only for the
+      // same harness. Another harness with none can't start: a hand edit could reach this.
+      if (!credential) {
+        if (s.config.harness !== parsed.yaml.harness)
+          throw new AgentStartError(
+            // The profile's name isn't kept on the child: it is named by its mention.
+            agentText(
+              { kind: "no_credential", profile: agent.handle, harness: parsed.yaml.harness },
+              `@${agent.handle}`,
+            ),
+            "config",
+          );
+        credential = s.config.credential;
+      }
       projects = effectiveProjects(s);
       spawned = true;
     }

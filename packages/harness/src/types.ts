@@ -1,5 +1,5 @@
 import type { Command, Envelope, HarnessEvent, MessageKind } from "@open-factory/shared";
-import type { LiveEvent } from "./claude/live.ts";
+import type { LiveEvent } from "./live.ts";
 
 export interface Mount {
   source: string;

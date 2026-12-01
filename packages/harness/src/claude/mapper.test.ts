@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { anyEventSchema, type HarnessEvent, toolMetaSchema } from "@open-factory/shared";
 import { describe, expect, test } from "vitest";
+import type { LiveEvent } from "../live.ts";
 import { FIXTURES_DIR, fixtureNames, readFixture } from "../test-fixtures.ts";
-import type { LiveEvent } from "./live.ts";
 import { createMapperState, flushMapper, type MapperState, mapLine, toolMetaOf } from "./mapper.ts";
 
 /** Maps a whole fixture. `manualCompactAt` lists 1-based line numbers before which the driver would

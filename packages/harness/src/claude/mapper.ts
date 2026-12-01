@@ -1,14 +1,13 @@
 import { type HarnessEvent, type ToolMeta, toolMetaSchema } from "@open-factory/shared";
+import type { LiveEvent, LiveEventBody } from "../live.ts";
 import {
   BlockIndexer,
   createStreamState,
-  type LiveEvent,
-  type LiveEventBody,
   mapStreamEvent,
   mapTaskProgress,
   mapThinkingTokens,
   type StreamState,
-} from "./live.ts";
+} from "./stream.ts";
 
 // Stream-json is untyped JSON from another program; read it defensively.
 // biome-ignore lint/suspicious/noExplicitAny: stream-json lines are parsed JSON

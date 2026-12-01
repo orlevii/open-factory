@@ -33,6 +33,8 @@ export type AuthReadResult = { ok: true; accountId: string; bytes: Buffer } | { 
 /**
  * Reads a Codex `auth.json` back without following links. Every failure is
  * `{ ok: false }`; no error text or file content ever leaves this function.
+ * `file` must already be realpath-resolved (config.factoryHome is realpath'd
+ * at startup, apps/server/src/app.ts:242).
  */
 export async function readAuthFile(file: string, owner: { uid: number }): Promise<AuthReadResult> {
   try {
@@ -44,13 +46,20 @@ export async function readAuthFile(file: string, owner: { uid: number }): Promis
       cur = path.join(cur, part);
       if ((await lstat(cur)).isSymbolicLink()) return { ok: false };
     }
-    const fh = await open(abs, constants.O_RDONLY | constants.O_NOFOLLOW);
+    const fh = await open(abs, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
       const st = await fh.stat();
-      if (!st.isFile() || st.uid !== owner.uid) return { ok: false };
+      if (!st.isFile() || st.nlink !== 1 || st.uid !== owner.uid) return { ok: false };
       if ((st.mode & 0o777) !== 0o600 || st.size > MAX_BYTES) return { ok: false };
-      const bytes = await fh.readFile();
-      if (bytes.length > MAX_BYTES) return { ok: false };
+      const buf = Buffer.alloc(MAX_BYTES + 1);
+      let len = 0;
+      while (len < buf.length) {
+        const { bytesRead } = await fh.read(buf, len, buf.length - len, len);
+        if (bytesRead === 0) break;
+        len += bytesRead;
+      }
+      if (len > MAX_BYTES) return { ok: false };
+      const bytes = Buffer.from(buf.subarray(0, len));
       const parsed = authSchema.safeParse(JSON.parse(bytes.toString("utf8")));
       if (!parsed.success) return { ok: false };
       return { ok: true, accountId: parsed.data.tokens.account_id, bytes };

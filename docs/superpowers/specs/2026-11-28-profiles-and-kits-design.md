@@ -99,7 +99,7 @@ env: { LOG_LEVEL: debug }       # literal values
 secrets: { FIGMA_TOKEN: figma-bot-token }   # ENV_NAME: secret key
 ```
 
-A profile never holds a credential, projects, `may_spawn` or manage_org. Those keys are "Unknown field." errors, which states ADR 0025's "manage_org can't be minted by hiring" and ADR 0036's "spawning is a deliberate grant" in the schema. `name` and `local_skills` are gone: the folder is the name, and bundled `skills/` are always on. **The folder name (slug) is permanent; `display_name` is the editable label** the UI shows (Or, §18a). An agent created from a profile gets its handle as its display name unless one is given.
+A profile never holds projects, `may_spawn` or manage_org (it may hold an optional `credential`, T-8 §9.4). Those keys are "Unknown field." errors, which states ADR 0025's "manage_org can't be minted by hiring" and ADR 0036's "spawning is a deliberate grant" in the schema. `name` and `local_skills` are gone: the folder is the name, and bundled `skills/` are always on. **The folder name (slug) is permanent; `display_name` is the editable label** the UI shows (Or, §18a). An agent created from a profile gets its handle as its display name unless one is given.
 
 ### 5.3 `kit.yaml`
 
@@ -260,12 +260,12 @@ Unchanged in behaviour. `config/` and `workspace/` stay with an archived agent, 
 | kits | the profile's `kits:`, copied; **live**, like any agent's |
 | secrets | **the profile's, in full**: its own `secrets:` and its kits' (and the `default` kit's), even when the spawner lacks them. The spawn permission is the grant (ADR 0037, widened to the profile's own secrets) |
 | projects | **exactly the spawner's effective projects**. The profile's kit projects are not applied, and the spawn result notes them ("Not passed on: projects acme-web."). Only secrets cross the spawn boundary |
-| credential | the spawner's effective credential |
+| credential | the profile's, else a same-harness spawner's (live), else refused (T-8 §9.4) |
 | runtime | the profile's (default: the factory default). Refusals as today: a local profile from a Docker spawner, local when the factory doesn't allow it |
 | permission mode | the profile's, exactly (T-8 §9.3) |
 | deny rules | the profile's, exactly (T-8 §9.3) |
 
-- The spawned agent's projects and credential follow its spawner live at each start (today's behaviour), so `agent.yaml` for a spawned agent holds no `projects` or `credential`. The resolver reads them from the spawner.
+- The spawned agent's projects and credential follow its spawner live at each start (today's behaviour), so `agent.yaml` for a spawned agent holds no `projects`. It holds a `credential` only when its profile names one (copied at spawn); otherwise the resolver reads the credential from a same-harness spawner (T-8 §9.4).
 - `inheritFrom` loses its secret intersection and its `dropped.secrets`. It keeps the runtime and mode refusals and the project note (no deny union, T-8 §9.3).
 
 ## 10. Who can edit what: security boundaries

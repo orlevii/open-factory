@@ -58,7 +58,8 @@ export function codexCredentialHooks(o: {
 > {
   return {
     deliverCredential: (c, where) => {
-      if (c.kind !== "api_key") throw new Error(`Codex has no ${c.kind} credentials.`);
+      if (c.kind !== "api_key" || c.value === undefined)
+        throw new Error(`Codex has no ${c.kind} credentials.`);
       return deliverCodexKey({
         stateDir: o.stateDir,
         ref: where.ref,

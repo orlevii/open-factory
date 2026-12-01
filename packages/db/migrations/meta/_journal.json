@@ -302,6 +302,13 @@
       "when": 1796117306016,
       "tag": "0042_goofy_anthem",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796159363183,
+      "tag": "0043_slim_wrecker",
+      "breakpoints": true
     }
   ]
 }

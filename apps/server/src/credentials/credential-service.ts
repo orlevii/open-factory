@@ -6,13 +6,14 @@ import {
   type HarnessId,
   MSG,
 } from "@open-factory/shared";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { ConfigReadModel } from "../agents/config-read-model.ts";
 import type { EventBus } from "../agents/event-bus.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
 import { type Vault, VaultError } from "../crypto/vault.ts";
 import { mentions, pgCode } from "../db-errors.ts";
 import { ApiError } from "../errors.ts";
+import type { ChatgptAccounts } from "../harnesses/codex/sign-in/accounts.ts";
 import type { HarnessRegistry, VerifyResult } from "../harnesses/types.ts";
 import { toRateLimitState } from "./rate-limit-state.ts";
 
@@ -39,6 +40,7 @@ export class CredentialService {
     private readonly d: {
       db: Db;
       vault: Vault;
+      accounts: ChatgptAccounts;
       harnesses: HarnessRegistry;
       readModel: Pick<ConfigReadModel, "credentialUsers">;
       runtimes: AgentRuntimes;
@@ -220,7 +222,17 @@ export class CredentialService {
     value: string,
     opts: { expiresAt: Date | null },
   ): Promise<CredentialSummary> {
-    const sealed = this.d.vault.seal(value, aad(id));
+    return this.writeFresh(id, {
+      valueEnc: this.d.vault.seal(value, aad(id)),
+      expiresAt: opts.expiresAt,
+    });
+  }
+
+  /** Marks the credential fresh and good, then restarts its idle users so they pick the change up. */
+  private async writeFresh(
+    id: string,
+    set: Partial<typeof schema.credentials.$inferInsert>,
+  ): Promise<CredentialSummary> {
     // Lock the row so the prior expiry_notified_at we publish on is the one this write cleared.
     const { updated, wasNotified } = await this.d.db.transaction(async (tx) => {
       const [before] = await tx
@@ -231,9 +243,8 @@ export class CredentialService {
       const [row] = await tx
         .update(schema.credentials)
         .set({
-          valueEnc: sealed,
+          ...set,
           lastVerifiedAt: this.d.now(),
-          expiresAt: opts.expiresAt,
           expiryNotifiedAt: null,
           rejectedAt: null,
           lastError: null,
@@ -256,12 +267,99 @@ export class CredentialService {
     return this.summarize(updated);
   }
 
+  /**
+   * A finished ChatGPT device sign-in (it proves itself, so nothing is verified here). The account's
+   * file is written first (atomic the first time, in place after: running containers mount it), then
+   * the row: the account's own row is updated, `replace` names the row to update, otherwise a new
+   * credential is added under `name`.
+   */
+  async fromChatgptSignIn(b: {
+    userId: string;
+    name?: string;
+    replace?: string;
+    accountId: string;
+    bytes: Buffer;
+  }): Promise<{ outcome: "added" | "updated"; credential: CredentialSummary }> {
+    const byAccount = async () => {
+      const [r] = await this.d.db
+        .select()
+        .from(schema.credentials)
+        .where(
+          and(
+            eq(schema.credentials.harness, "codex"),
+            eq(schema.credentials.accountKey, b.accountId),
+          ),
+        );
+      return r;
+    };
+    const own = await byAccount();
+    let target = own;
+    if (b.replace !== undefined) {
+      const row = await this.rowByName(b.replace);
+      if (row.harness !== "codex" || row.kind !== "chatgpt")
+        throw new ApiError(
+          409,
+          "credential_not_chatgpt",
+          `${row.name} isn't a ChatGPT sign-in credential.`,
+        );
+      // The login is another account than the one this credential holds, and that account has its own.
+      if (own && own.id !== row.id) throw credentialExists(own.name);
+      target = row;
+    } else if (!own && b.name !== undefined && (await this.nameTaken(b.name))) {
+      throw credentialExists(b.name);
+    }
+    if (target) {
+      // Replacing with a different account: the old account's file goes once the row points away.
+      const oldKey = target.accountKey;
+      await this.d.accounts.save(b.accountId, b.bytes);
+      const credential = await this.writeFresh(target.id, {
+        accountKey: b.accountId,
+        expiresAt: null,
+      });
+      if (oldKey && oldKey !== b.accountId) await this.d.accounts.remove(oldKey);
+      return { outcome: "updated", credential };
+    }
+    const name = b.name ?? (await this.freeName("ChatGPT"));
+    await this.d.accounts.save(b.accountId, b.bytes);
+    const id = randomUUID();
+    try {
+      const [row] = await this.d.db
+        .insert(schema.credentials)
+        .values({
+          id,
+          name,
+          harness: "codex",
+          kind: "chatgpt",
+          valueEnc: null,
+          accountKey: b.accountId,
+          lastVerifiedAt: this.d.now(),
+        })
+        .returning();
+      if (!row) throw new Error("credential insert returned no row");
+      return { outcome: "added", credential: await this.summarize(row) };
+    } catch (err) {
+      // Nothing else holds this account's file: a row would have been found above.
+      if (!(await byAccount())) await this.d.accounts.remove(b.accountId);
+      if (pgCode(err, "23505")) throw credentialExists(name);
+      throw err;
+    }
+  }
+
+  private async freeName(base: string): Promise<string> {
+    for (let n = 1; ; n++) {
+      const name = n === 1 ? base : `${base} ${n}`;
+      if (!(await this.nameTaken(name))) return name;
+    }
+  }
+
   private notFoundById() {
     return new ApiError(404, "credential_not_found", MSG.credentialDeleted);
   }
 
   async reverify(name: string): Promise<CredentialSummary> {
     const row = await this.rowByName(name);
+    // A ChatGPT sign-in has no stored value to check; Codex refreshes its own file.
+    if (row.valueEnc === null) return this.summarize(row);
     let value: string;
     try {
       value = this.d.vault.open(row.valueEnc, aad(row.id));
@@ -294,5 +392,6 @@ export class CredentialService {
     const busy = await this.inUse(row.name);
     if (busy) throw busy;
     await this.d.db.delete(schema.credentials).where(eq(schema.credentials.id, row.id));
+    if (row.harness === "codex" && row.accountKey) await this.d.accounts.remove(row.accountKey);
   }
 }

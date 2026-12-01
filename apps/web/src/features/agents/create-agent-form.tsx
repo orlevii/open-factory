@@ -57,7 +57,11 @@ import { withItem, withSecret } from "@/features/sheets/add-to-list";
 import { InlineAddTrigger } from "@/features/sheets/inline-add";
 import { MoreOptions } from "@/features/sheets/more-options";
 
-const KIND_LABEL = { oauth_token: "OAuth token", api_key: "API key" } as const;
+const KIND_LABEL = {
+  oauth_token: "OAuth token",
+  api_key: "API key",
+  chatgpt: "ChatGPT sign-in",
+} as const;
 /** An option's second line: the kind, then any state that matters (spec §17.1). */
 const credentialLine = (c: {
   kind: keyof typeof KIND_LABEL;

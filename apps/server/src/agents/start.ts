@@ -230,9 +230,12 @@ export function createPrepareStart(d: {
       const mismatch = credentialHarnessIssue(cred, `@${agent.handle}`, config.harness);
       if (mismatch) throw new AgentStartError(mismatch, "credentials");
       const credentialId = cred.id;
-      let credentialValue: string;
+      let credentialValue: string | undefined;
       try {
-        credentialValue = d.vault.open(cred.valueEnc, `credentials:${cred.id}`);
+        credentialValue =
+          cred.valueEnc === null
+            ? undefined
+            : d.vault.open(cred.valueEnc, `credentials:${cred.id}`);
       } catch (err) {
         if (err instanceof VaultError) {
           throw new AgentStartError(

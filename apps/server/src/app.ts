@@ -34,6 +34,7 @@ import { probePython, startHostPty, sweepStaleDirs } from "./credentials/sign-in
 import { runSetupToken } from "./credentials/sign-in/setup-token.ts";
 import { Vault } from "./crypto/vault.ts";
 import { registerErrorHandlers } from "./errors.ts";
+import { ChatgptAccounts } from "./harnesses/codex/sign-in/accounts.ts";
 import { buildHarnessRegistry } from "./harnesses/index.ts";
 import type { HarnessOverrides, HarnessRegistry, ImageLabels } from "./harnesses/types.ts";
 import { KitIndex } from "./kits/kit-index.ts";
@@ -473,6 +474,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   const credentials = new CredentialService({
     db: deps.db,
     vault,
+    accounts: new ChatgptAccounts({ factoryHome: config.factoryHome }),
     harnesses,
     readModel,
     runtimes,

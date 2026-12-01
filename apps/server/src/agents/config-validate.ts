@@ -86,13 +86,17 @@ const harnessOfText = (text: string | Buffer | null): string | undefined => {
 
 /**
  * The fixed-harness refusal (spec §16) read from the raw texts, for a save whose files fail the schema before the
- * validator runs (a removed `harness:` is merely missing to it). Null when the harness is kept, or none was known.
+ * validator runs (a removed `harness:` is merely missing to it). Null when the harness is kept, none was known, or the
+ * new text has a YAML syntax error: then its harness can't be read, and the parse error is what the human must see
+ * (the schema step, or ConfigService's parse, reports it). A text that parses but names no harness (removed, or not a
+ * mapping) is still refused.
  */
 export function harnessChangeIssue(
   file: "agent.yaml" | "profile.yaml",
   was: string | Buffer | null,
   now: string | Buffer,
 ): ProfileIssue | null {
+  if (parseYaml(now.toString()).error) return null;
   const before = harnessOfText(was);
   return before !== undefined && harnessOfText(now) !== before
     ? { severity: "error", file, path: "harness", message: HARNESS_FIXED }

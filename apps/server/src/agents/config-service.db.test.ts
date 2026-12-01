@@ -180,6 +180,18 @@ test("an invalid save is a 400 config_invalid with issues, and nothing is writte
   expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
 });
 
+test("a human's raw agent.yaml with a YAML syntax error gets the parse error, not HARNESS_FIXED; the file is untouched", async () => {
+  const err = await refusal(saveYaml("harness: codex\nruntime: docker\ncredential: [\n", human));
+  expect(err).toMatchObject({ status: 400, code: "config_invalid" });
+  const issues = (err.extra as { issues: { file: string; line?: number; message: string }[] })
+    .issues;
+  expect(issues).toEqual([
+    expect.objectContaining({ file: "agent.yaml", line: expect.any(Number) }),
+  ]);
+  expect(JSON.stringify(err.extra)).not.toContain(HARNESS_FIXED);
+  expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
+});
+
 const agentActor: Actor = { kind: "agent", id: "hr-id", ref: "h7r7h7r7", handle: "hr" };
 const saveYaml = async (content: string, actor: Actor) =>
   cfg.save(ref, { "agent.yaml": { content, baseHash: await hashOf("agent.yaml") } }, actor);

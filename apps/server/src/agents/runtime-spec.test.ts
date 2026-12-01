@@ -357,20 +357,24 @@ test.each([
     expect(isFactoryEnvName(k), k).toBe(true);
 });
 
-test("a credential delivery with files is refused: env is all this builder carries", () => {
-  expect(() =>
-    buildAgentEnv(
-      serverEnv,
-      {
-        harnessEnv: {},
-        handle: "lead",
-        ref: "p3dh8vcn",
-        credential: { env: {}, files: [{ path: "auth.json", content: "x", mode: 0o600 }] },
-        secrets: {},
+test("a credential delivery's files never reach the env: the workspace prepare mounts or links them", () => {
+  const env = buildAgentEnv(
+    serverEnv,
+    {
+      harnessEnv: {},
+      handle: "lead",
+      ref: "p3dh8vcn",
+      credential: {
         env: {},
-        agentToken: "t",
+        files: [
+          { hostPath: "/fh/state/agents/x/k.json", mountTarget: "/w/.h/auth.json", readOnly: true },
+        ],
       },
-      "local",
-    ),
-  ).toThrow(/prepareWorkspace/);
+      secrets: {},
+      env: {},
+      agentToken: "t",
+    },
+    "local",
+  );
+  expect(JSON.stringify(env)).not.toContain("k.json");
 });

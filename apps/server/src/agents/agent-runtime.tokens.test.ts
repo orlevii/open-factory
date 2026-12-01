@@ -11,7 +11,8 @@ const session = (mcpServers: { name: string; status: string }[]): HarnessEvent =
   sessionId: "sess-1",
   model: "m",
   cwd: "/w",
-  claudeCodeVersion: "2.1.327",
+  harness: "claude",
+  harnessVersion: "2.1.327",
   mcpServers,
 });
 const types = async () => (await h.store.after(h.agentId, 0, 1000)).map((e) => e.event.type);

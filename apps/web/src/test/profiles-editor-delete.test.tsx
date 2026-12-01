@@ -62,7 +62,7 @@ const inUse = (agents: Agent[]) =>
 
 const configBody = {
   doc: { yaml: { description: "Reviews designs." }, settings: {}, mcp: { mcpServers: {} } },
-  hashes: { "profile.yaml": "h-y1", "settings.json": "h-s1", "mcp.json": null },
+  hashes: { "profile.yaml": "h-y1", "settings.json": "h-s1", "codex.toml": null, "mcp.json": null },
   issues: [],
   bundledSkills: [],
 };

@@ -17,7 +17,7 @@ export function UnpinDialog({
       open={open}
       onOpenChange={onOpenChange}
       title={`Unpin and delete @${handle}'s workspace?`}
-      body="Its files and Claude config are removed within 10 minutes; its session history stays."
+      body="Its files and agent config are removed within 10 minutes; its session history stays."
       confirmLabel="Delete workspace"
       pendingLabel="Unpinning…"
       onConfirm={onConfirm}

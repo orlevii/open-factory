@@ -39,7 +39,8 @@ const redact = (s: string) =>
   s
     .split(token)
     .join("[redacted]")
-    .replace(/sk-ant-[A-Za-z0-9_-]+/g, "[redacted]");
+    .replace(/sk-ant-[A-Za-z0-9_-]+/g, "[redacted]")
+    .replace(/\bsk-(?:proj-)?[A-Za-z0-9_*-]{16,}/g, "[redacted]");
 let failures = 0;
 const ok = (name: string) => console.log(redact(`✔ ${name}`));
 const fail = (name: string, detail?: string) => {

@@ -279,7 +279,14 @@ const NOTES_LINE =
 
 export function buildInstructions(
   i: InstructionsInput,
-  h: { label: string; caps: HarnessCapabilities },
+  h: {
+    label: string;
+    caps: HarnessCapabilities;
+    /** Lines the harness adds to "Your workspace" (a Codex agent's policy and `request_user_input` notes). */
+    notes?: readonly string[];
+    /** The harness's sentence after the working-directory line (Claude Code: a CLAUDE.md there isn't loaded). */
+    workdirNote?: string;
+  },
 ): string {
   const secretNames = i.secretNames.filter(isStrictEnvDisplayName);
   const spawner = i.kind === "ephemeral" ? i.spawner : null;
@@ -335,7 +342,7 @@ export function buildInstructions(
     ...(i.kind === "persistent" && i.reports.length ? restartingReportsSection(h.caps) : []),
     ...(i.manageOrg ? managingOrgSection(h.caps) : []),
     "## Your workspace",
-    `- Your working directory is ${i.workdir}. It is yours; files you create there persist. ${NOTES_LINE} A CLAUDE.md you create there is not loaded.`,
+    `- Your working directory is ${i.workdir}. It is yours; files you create there persist. ${NOTES_LINE}${h.workdirNote ? ` ${h.workdirNote}` : ""}`,
     ...(i.projects.length
       ? [
           "- Granted projects (read and write):",
@@ -348,6 +355,7 @@ export function buildInstructions(
           `- Environment variables provided to you: ${secretNames.join(", ")}. Use them; never print their values.`,
         ]
       : []),
+    ...(h.notes ?? []),
   ];
   return `${lines.join("\n")}\n`;
 }

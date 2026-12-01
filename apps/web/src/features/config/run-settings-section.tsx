@@ -18,12 +18,24 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { StaticValue } from "@/features/agents/identity";
-import { credentialsQueryOptions, factorySettingsQueryOptions } from "@/features/settings/api";
+import { LocalFullAccessBadge, LocalRiskBlock, localRiskCopy } from "@/features/agents/local-risk";
+import {
+  credentialsQueryOptions,
+  factorySettingsQueryOptions,
+  harnessesQueryOptions,
+  harnessModelsQueryOptions,
+} from "@/features/settings/api";
 import { EffortField } from "./effort-field";
 import { FIELD_PATHS } from "./fields";
 import { RUN_SETTINGS_COPY, RUNTIME_COPY } from "./messages";
 import { ModelField } from "./model-field";
 import { NumberField } from "./number-field";
+import {
+  type RuntimeRisk,
+  runtimeNeedsAck,
+  useRuntimeRiskContext,
+  useRuntimeRiskState,
+} from "./runtime-risk";
 import { useConfigScope, useFieldNote } from "./scope";
 import { Section, WrongType } from "./section";
 import { isRec, readString } from "./tolerant";
@@ -34,6 +46,46 @@ type Row = "model" | "effort" | "credential" | "image" | "warmWindowMinutes";
 /** The rows in the spec's order (§13.3); Runtime follows them. */
 const ROWS: readonly Row[] = ["model", "effort", "credential", "image", "warmWindowMinutes"];
 const PROFILE_ROWS = ROWS.filter((k) => k !== "credential");
+
+/**
+ * How a harness words its unset model and where its model list comes from (spec §13.6, §17.1): Claude Code's is the
+ * static aliases; a harness that `listed`s its models offers its own list, its default's label in the unset item.
+ */
+const HARNESS_MODELS: Record<HarnessId, { unset: string; listed: boolean }> = {
+  claude: { unset: RUN_SETTINGS_COPY.claudeDefault, listed: false },
+  codex: { unset: RUN_SETTINGS_COPY.codexDefault, listed: true },
+};
+
+/**
+ * The model and effort rows' labels and options for a harness: `models` and `efforts` only for a harness with a list.
+ * A slow or failed list reads as no list: "Codex default", no spinner, nothing shifts when it lands.
+ */
+export function useModelRows(harness: HarnessId | null, model: string | undefined) {
+  const meta = harness ? HARNESS_MODELS[harness] : undefined;
+  const listed = Boolean(harness && meta?.listed);
+  const query = useQuery({
+    ...harnessModelsQueryOptions(harness ?? "claude"),
+    enabled: listed,
+  });
+  if (!meta)
+    return {
+      unsetModel: RUN_SETTINGS_COPY.claudeDefault,
+      unsetEffort: RUN_SETTINGS_COPY.claudeDefault,
+    };
+  if (!listed) return { unsetModel: meta.unset, unsetEffort: RUN_SETTINGS_COPY.claudeDefault };
+  const models = query.data ?? [];
+  // The list is on its way: a model that is set may well be in it, so nothing reads it as custom yet.
+  const pending = query.isPending;
+  const def = models.find((m) => m.default);
+  const chosen = model === undefined ? def : models.find((m) => m.id === model);
+  return {
+    models,
+    pending,
+    efforts: chosen?.efforts,
+    unsetModel: def ? `${meta.unset} (${def.id})` : meta.unset,
+    unsetEffort: RUN_SETTINGS_COPY.modelDefault,
+  };
+}
 
 const WARM_LABEL = "Warm window";
 const RUNTIME_LABEL: Record<string, string> = { docker: "Docker", local: "Local" };
@@ -100,6 +152,15 @@ function RunSettings({
   const { readOnly, fieldErrors } = s.meta;
   // agent.yaml that doesn't parse (a hand edit): nothing to write into, so the rows show what applies, no actions.
   const readable = isRec(yaml);
+  // The page's acknowledgement of a switch to Local (a harness with a `localRisk`); a form on its own keeps its own.
+  const ownRisk = useRuntimeRiskState();
+  const risk = useRuntimeRiskContext() ?? ownRisk;
+  const harnessMeta = useQuery(harnessesQueryOptions).data?.find((h) => h.id === harness);
+  const [announce, setAnnounce] = useState("");
+  const modelRows = useModelRows(
+    harness,
+    readable && typeof yaml.model === "string" ? yaml.model : undefined,
+  );
 
   // The factory's warm window follows the draft; `effective` stands in while the settings haven't loaded.
   const inheritedWarm = factory
@@ -131,21 +192,46 @@ function RunSettings({
     effective?.values.runtime ??
     "docker";
 
-  /** A human's runtime change (spec §7.1a). Bypass needs Docker, so a switch to Local takes it back to Auto. */
+  const savedRuntime = s.state.savedYaml?.runtime;
+  const needsAck = runtimeNeedsAck(harnessMeta?.localRisk, savedRuntime, runtimeValue);
+
+  /**
+   * A human's runtime change (spec §7.1a). Bypass needs Docker, so a switch to Local takes it back to Auto. Choosing
+   * Docker puts the acknowledgement back (choosing Local again asks again); a switch that needs it is announced.
+   */
   function chooseRuntime(v: "docker" | "local") {
     update(FIELD_PATHS.runtime, () => v);
     if (v === "local" && readable && yaml.permission_mode === "bypass")
       update(FIELD_PATHS.permissionMode, () => "auto");
+    if (v === "docker") {
+      risk.reset();
+      setAnnounce("");
+    } else if (runtimeNeedsAck(harnessMeta?.localRisk, savedRuntime, v))
+      setAnnounce(localRiskCopy(harnessMeta?.label ?? "").announce);
   }
 
   function renderRow(k: Row) {
+    // The harness can't be read, so what its model and effort default to isn't known either: never guessed.
+    if (harness === null && (k === "model" || k === "effort"))
+      return <UnknownRow name={k} label={k === "model" ? "Model" : "Effort"} />;
     switch (k) {
       case "model":
-        return <ModelField unsetLabel={RUN_SETTINGS_COPY.claudeDefault} />;
+        return (
+          <ModelField
+            unsetLabel={modelRows.unsetModel}
+            models={modelRows.models}
+            pending={modelRows.pending}
+          />
+        );
       case "effort":
-        return <EffortField unsetLabel={RUN_SETTINGS_COPY.claudeDefault} />;
+        return (
+          <EffortField
+            unsetLabel={modelRows.unsetEffort}
+            {...(modelRows.efforts?.length ? { efforts: modelRows.efforts } : {})}
+          />
+        );
       case "credential":
-        return <CredentialField />;
+        return <CredentialField harness={harness} />;
       case "image":
         return (
           <ImageField placeholder={effective?.values.image ?? RUN_SETTINGS_COPY.serverImage} />
@@ -191,6 +277,11 @@ function RunSettings({
           editable={readable && !readOnly}
           localRefused={factory?.allowLocalRuntime === false}
           onChange={chooseRuntime}
+          riskLabel={harnessMeta?.localRisk ? harnessMeta.label : undefined}
+          askRisk={needsAck}
+          risk={risk}
+          forProfile={file === "profile.yaml"}
+          announce={announce}
         />
       </div>
       {rows.map((k) => (
@@ -200,6 +291,22 @@ function RunSettings({
       ))}
       {readable ? null : <p className="text-[0.8125rem] text-muted-foreground">{fixYaml}</p>}
     </Section>
+  );
+}
+
+/** A row whose value can't be known (agent.yaml unreadable): a disabled select reading a muted Unknown, as Credential does. */
+function UnknownRow({ name, label }: { name: string; label: string }) {
+  return (
+    <FieldShell name={name} label={label}>
+      {({ id, describedBy }) => (
+        <Select disabled>
+          <SelectTrigger id={id} aria-describedby={describedBy}>
+            <SelectValue placeholder={RUN_SETTINGS_COPY.unknownHarness} />
+          </SelectTrigger>
+          <SelectContent />
+        </Select>
+      )}
+    </FieldShell>
   );
 }
 
@@ -289,12 +396,18 @@ function SetHere({ onUseDefault }: { onUseDefault: () => void }) {
   );
 }
 
-/** The agent's own credential: one of the factory's credentials (a name it holds that no longer exists stays shown). */
-function CredentialField() {
+/**
+ * The agent's own credential: one of the factory's credentials for its harness (a name it holds that no longer exists,
+ * or is for another harness, stays shown; the server refuses saving it). An unknown harness offers none.
+ */
+function CredentialField({ harness }: { harness: HarnessId | null }) {
   const { scope, own, set } = useScalar("credential");
   const { effective, doc } = useConfigScope().state;
   const note = useFieldNote("credential");
-  const names = useQuery(credentialsQueryOptions).data?.map((c) => c.name) ?? [];
+  const names =
+    useQuery(credentialsQueryOptions)
+      .data?.filter((c) => c.harness === harness)
+      .map((c) => c.name) ?? [];
   const r = readString(own);
   if (!r.ok) return <WrongType field="credential" label="Credential" />;
   const value = r.value ?? "";
@@ -405,26 +518,57 @@ function ImageField({ placeholder }: { placeholder: string }) {
  * The Runtime row: the agent's runtime, with a ghost "Change" for a human that opens Docker | Local. Local is
  * `aria-disabled` (focusable, described) while the factory refuses it. The change is saved with the rest: the footer
  * says the agent restarts when idle, on the same session.
+ *
+ * A harness with a local risk (spec §17.1a): a saved Local reads with the "Local · full access" badge and its note; a
+ * pending switch to Local from something else opens the risk block under the control, validated by Save in this row's
+ * note line. The block is derived from the saved and pending runtimes: Docker or Discard removes it, with no effect.
  */
 function RuntimeRow({
   value,
   editable,
   localRefused,
   onChange,
+  riskLabel,
+  askRisk,
+  risk,
+  forProfile,
+  announce,
 }: {
   value: string;
   editable: boolean;
   localRefused: boolean;
   onChange: (v: "docker" | "local") => void;
+  /** The harness's label when running it locally widens what an agent can touch; undefined otherwise. */
+  riskLabel: string | undefined;
+  /** The pending runtime is a switch to Local that needs the acknowledgement. */
+  askRisk: boolean;
+  risk: RuntimeRisk;
+  /** The profile editor's wording (a profile's agents, not this agent). */
+  forProfile: boolean;
+  announce: string;
 }) {
   const [open, setOpen] = useState(false);
+  const { identity } = useConfigScope();
   const note = useFieldNote("runtime");
   const text = RUNTIME_LABEL[value] ?? value;
-  if (!open)
+  const copy = localRiskCopy(riskLabel ?? "");
+  const refused =
+    askRisk && risk.refused && !risk.checked
+      ? forProfile
+        ? copy.profileError
+        : copy.switchError(identity?.saved.handle ?? "")
+      : undefined;
+  const error = refused ?? note.error;
+  const standing = riskLabel !== undefined && value === "local";
+  // A switch to Local that needs the acknowledgement (here or from the raw tab) always shows its block.
+  if (!open && !askRisk)
     return (
       <div data-field="" className="grid min-w-0 gap-1.5">
         <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
-          <ReadOnlyLine label="Runtime">{text}</ReadOnlyLine>
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3">
+            <ReadOnlyLine label="Runtime">{text}</ReadOnlyLine>
+            {standing ? <LocalFullAccessBadge /> : null}
+          </div>
           {editable && (
             <Button
               id="run-setting-change-runtime"
@@ -438,7 +582,11 @@ function RuntimeRow({
             </Button>
           )}
         </div>
-        <FieldNote id="field-runtime" error={note.error} />
+        <FieldNote
+          id="field-runtime"
+          error={error}
+          help={standing ? RUN_SETTINGS_COPY.runsLocally : undefined}
+        />
       </div>
     );
   return (
@@ -446,24 +594,39 @@ function RuntimeRow({
       name="runtime"
       label="Runtime"
       plainLabel
-      error={note.error}
+      error={error}
       help={localRefused ? RUNTIME_COPY.localDisabled : undefined}
     >
       {({ id, describedBy, invalid }) => (
-        <SegmentedControl
-          id={id}
-          invalid={invalid}
-          legend="Runtime"
-          name="runtime"
-          value={value === "local" ? "local" : "docker"}
-          describedBy={describedBy}
-          options={RUNTIME_OPTIONS.map((o) =>
-            o.value === "local" && localRefused
-              ? { ...o, unavailable: true, describedBy: `${id}-help` }
-              : o,
-          )}
-          onChange={onChange}
-        />
+        <>
+          <SegmentedControl
+            id={id}
+            invalid={invalid}
+            legend="Runtime"
+            name="runtime"
+            value={value === "local" ? "local" : "docker"}
+            describedBy={describedBy}
+            options={RUNTIME_OPTIONS.map((o) =>
+              o.value === "local" && localRefused
+                ? { ...o, unavailable: true, describedBy: `${id}-help` }
+                : o,
+            )}
+            onChange={onChange}
+          />
+          {askRisk ? (
+            <LocalRiskBlock
+              label={riskLabel ?? ""}
+              variant={forProfile ? "profile" : "agent"}
+              checked={risk.checked}
+              onChange={risk.setChecked}
+              invalid={Boolean(refused)}
+              describedBy={refused ? `${id}-error` : undefined}
+            />
+          ) : null}
+          <p role="status" aria-live="polite" className="sr-only">
+            {askRisk ? announce : ""}
+          </p>
+        </>
       )}
     </FieldShell>
   );

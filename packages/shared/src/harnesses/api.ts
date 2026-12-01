@@ -35,6 +35,8 @@ export const harnessListSchema = z.object({
       harnessCapabilities: harnessCapabilitiesSchema,
       credentialKinds: z.array(credentialKindSchema),
       runtimes: z.array(z.enum(["docker", "local"])),
+      /** Present when Local needs the human's acknowledgement; the id goes back as `acknowledgedRisk`. */
+      localRisk: z.string().optional(),
     }),
   ),
 });
@@ -45,3 +47,15 @@ export const HARNESS_NOT_INSTALLED = (label: string) => `${label} isn't installe
 /** Settings' longer note: the server's sentence plus what it costs (agents can't run on that harness). */
 export const HARNESS_NOT_INSTALLED_NOTE = (label: string) =>
   `${label} isn't installed on this server, so agents can't run on it.`;
+
+/** One model a harness offers (spec §13.6): `label` and `default` where the harness names them, `efforts` where it has them. */
+export const modelInfoSchema = z.object({
+  id: z.string(),
+  label: z.string().optional(),
+  default: z.boolean().optional(),
+  efforts: z.array(z.string()).optional(),
+  defaultEffort: z.string().optional(),
+});
+/** `GET /api/harnesses/:id/models`. */
+export const harnessModelsSchema = z.object({ models: z.array(modelInfoSchema) });
+export type HarnessModel = z.infer<typeof modelInfoSchema>;

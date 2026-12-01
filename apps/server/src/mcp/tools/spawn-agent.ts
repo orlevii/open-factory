@@ -1,4 +1,4 @@
-import { type AgentStatus, spawnAgentToolSchema } from "@open-factory/shared";
+import { type AgentStatus, type HarnessId, spawnAgentToolSchema } from "@open-factory/shared";
 import {
   callerOf,
   callIdOf,
@@ -63,6 +63,8 @@ export interface SpawnPort {
 export function spawnAgentTool(d: {
   spawn: SpawnPort;
   profiles: [SpawnableProfile, ...SpawnableProfile[]];
+  /** The caller's harness: how its MCP client names the calling tool row (see `callIdOf`). */
+  harness: HarnessId | undefined;
 }): ToolRegistration {
   const names = d.profiles.map((p) => p.name) as [string, ...string[]];
   return {
@@ -76,7 +78,7 @@ export function spawnAgentTool(d: {
           inputSchema: spawnAgentToolSchema(names),
         },
         async (args: SpawnArgs, tctx: ToolContext) => {
-          const r = await d.spawn.spawn(callerOf(tctx), args, callIdOf(tctx));
+          const r = await d.spawn.spawn(callerOf(tctx), args, callIdOf(tctx, d.harness));
           if (!r.ok) return toolError(r.message);
           return textResult({
             handle: r.handle,

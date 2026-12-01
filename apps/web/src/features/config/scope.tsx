@@ -12,6 +12,7 @@ import { CONFIG_FIELDS, type ConfigField, FIELD_PATHS, fieldForPath } from "./fi
 import type { IdentityDraft } from "./identity";
 import { CONFIG_COPY, CONFIG_FIELD_MSG } from "./messages";
 import { isRec, readAt, readNumber, readString, setAt } from "./tolerant";
+import { readTomlRecord, writeTomlRecord } from "./toml-record";
 import type { ConfigDraft } from "./use-config-draft";
 import { readYamlRecord } from "./yaml-record";
 
@@ -39,12 +40,14 @@ type FieldIssues = { error?: string; warning?: string; items: Map<string, RowNot
  * The config files as one tolerant doc for the fields: agent.yaml's mapping, settings.json and mcp.json parsed. A file
  * that doesn't parse reads as undefined (its fields read nothing; Raw is where it gets fixed).
  */
-export type ConfigDocView = { yaml: unknown; settings: unknown; mcp: unknown };
+export type ConfigDocView = { yaml: unknown; settings: unknown; mcp: unknown; codex: unknown };
 type DocPart = keyof ConfigDocView;
 
 export type ConfigScope = {
   state: ConfigDraft["state"] & {
     doc: ConfigDocView;
+    /** agent.yaml as saved (the draft's own while the draft doesn't say): a pending change is judged against it. */
+    savedYaml: Record<string, unknown> | undefined;
     /** Issues grouped by the field their file and path belong to. */
     byField: ReadonlyMap<ConfigField, FieldIssues>;
   };
@@ -81,6 +84,7 @@ const PART_OF: Partial<Record<ProfileIssue["file"], DocPart>> = {
   "kit.yaml": "yaml",
   "settings.json": "settings",
   "mcp.json": "mcp",
+  "codex.toml": "codex",
 };
 
 /** The field an issue lands on (by its file and path) and the item under it; null when no field owns it. */
@@ -88,6 +92,11 @@ export function issueOwner(i: ProfileIssue): ReturnType<typeof fieldForPath> {
   const part = PART_OF[i.file];
   return part && i.path ? fieldForPath(`${part}.${i.path}`) : null;
 }
+
+const readValue = (root: unknown, path: readonly string[]): unknown => {
+  const at = readAt(root, path);
+  return at.ok ? at.value : undefined;
+};
 
 /** A JSON file's value, `{}` for an empty file, undefined when it doesn't parse. */
 function readJson(text: string): unknown {
@@ -174,11 +183,15 @@ export function ConfigFormScope({
   const yamlText = files["agent.yaml"];
   const settingsText = files["settings.json"];
   const mcpText = files["mcp.json"];
+  const codexText = files["codex.toml"];
   // Parsed per file, so a keystroke in one file never re-parses the others.
   const yaml = useMemo(() => readYamlRecord(yamlText) ?? undefined, [yamlText]);
   const settings = useMemo(() => readJson(settingsText), [settingsText]);
   const mcp = useMemo(() => readJson(mcpText), [mcpText]);
-  const doc = useMemo(() => ({ yaml, settings, mcp }), [yaml, settings, mcp]);
+  const codex = useMemo(() => readTomlRecord(codexText) ?? undefined, [codexText]);
+  const doc = useMemo(() => ({ yaml, settings, mcp, codex }), [yaml, settings, mcp, codex]);
+  const savedYamlText = state.saved?.["agent.yaml"] ?? yamlText;
+  const savedYaml = useMemo(() => readYamlRecord(savedYamlText) ?? undefined, [savedYamlText]);
 
   const fieldErrors = useFieldErrors<ConfigField>({
     form: root,
@@ -201,6 +214,10 @@ export function ConfigFormScope({
           const at = readAt(prev, rest);
           return setAt(prev, rest, next(at.ok ? at.value : undefined));
         });
+      else if (part === "codex")
+        setFile("codex.toml", (text) =>
+          writeTomlRecord(text, (prev) => setAt(prev, rest, next(readValue(prev, rest)))),
+        );
       else if (part === "settings" || part === "mcp")
         setFile(JSON_FILE[part], (text) =>
           writeJsonAt(text, rest, next, part === "mcp" ? keepMcpServers : keepNothing),
@@ -229,7 +246,7 @@ export function ConfigFormScope({
   }, [issues]);
 
   const scope: ConfigScope = {
-    state: { ...state, doc, byField },
+    state: { ...state, doc, savedYaml, byField },
     actions: { ...actions, update },
     meta: {
       ...meta,

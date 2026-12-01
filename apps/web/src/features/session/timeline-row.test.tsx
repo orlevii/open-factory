@@ -71,7 +71,7 @@ test("timeline: rate_limited renders nothing; rate_limit_paused follows the fall
   ]);
 });
 
-test("timeline: hibernated, process_started reasons (nothing after session_reset), cleanup, stop_escalated, background_work_lost, reconciled, unexpected exited as 'Stopped unexpectedly'", () => {
+test("timeline: hibernated, process_started reasons (nothing after session_reset), cleanup, stop_escalated, background_work_lost, reconciled, unexpected exited as 'The process stopped unexpectedly'", () => {
   const { texts, els } = lines([
     { type: "hibernated", reason: "warm_window", idleMinutes: 70 },
     { type: "hibernated", reason: "apply_changes" },
@@ -128,8 +128,8 @@ test("timeline: hibernated, process_started reasons (nothing after session_reset
     "Cleaned up after the server restarted",
     "Restarted by @or",
     // The exit code and stderr tail stay in the collapsed detail.
-    "Stopped unexpectedly",
-    "Stopped",
+    "The process stopped unexpectedly",
+    "The process stopped",
   ]);
   const crash = els[19] as HTMLElement;
   expect(crash.querySelector("details")).not.toBeNull();

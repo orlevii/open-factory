@@ -63,6 +63,7 @@ export const profilesRoutes: FastifyPluginAsyncZod = async (app) => {
         displayName: r.config?.displayName ?? r.name,
         description: r.config?.description ?? "",
         ...(r.config?.runtime ? { runtime: r.config.runtime } : {}),
+        ...(r.config?.harness ? { harness: r.config.harness } : {}),
         errors: r.issues.filter((i) => i.severity === "error").length,
         warnings: r.issues.filter((i) => i.severity === "warning").length,
         spawnableBy: counts.get(r.name) ?? 0,
@@ -126,6 +127,7 @@ export const profilesRoutes: FastifyPluginAsyncZod = async (app) => {
         req.body.content,
         req.body.baseHash,
         humanOf(req),
+        req.body.acknowledgedRisk,
       ),
   );
 
@@ -150,6 +152,7 @@ export const profilesRoutes: FastifyPluginAsyncZod = async (app) => {
         req.body.doc,
         req.body.baseHashes,
         humanOf(req),
+        req.body.acknowledgedRisk,
       );
       return saved;
     },

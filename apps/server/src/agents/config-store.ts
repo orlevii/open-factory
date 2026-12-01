@@ -7,6 +7,11 @@ import {
   type AgentYaml,
   agentYamlSchema,
   type ConfigDoc,
+  foreignConfigFile,
+  HARNESS_CONFIG_FILES,
+  HARNESSES,
+  type HarnessId,
+  harnessIdSchema,
   type ProfileIssue,
   schemaIssueMessage,
   settingsEnvRefused,
@@ -14,7 +19,7 @@ import {
 import { ApiError, FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
 import { avatarStat, readAvatar } from "../profiles/avatar.ts";
-import { parseJson, parseYaml } from "../profiles/parse.ts";
+import { parseCodexToml, parseJson, parseYaml } from "../profiles/parse.ts";
 import { redactOutput } from "../redact.ts";
 import { scanBundledSkills } from "../workspace/links.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
@@ -107,6 +112,17 @@ export class AgentConfigStore {
       out[f] = { content, hash: content === null ? null : sha256(content) };
     }
     return out;
+  }
+
+  /** The harness agent.yaml names (read leniently from that file alone); undefined when unknown. */
+  async harnessOf(ref: string): Promise<HarnessId | undefined> {
+    try {
+      const y = parseYaml((await readOne(new SafeFs(this.root(ref)), "agent.yaml")) ?? "");
+      const h = harnessIdSchema.safeParse(isObj(y.value) ? y.value.harness : undefined);
+      return h.success ? h.data : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   /**
@@ -229,6 +245,8 @@ export class AgentConfigStore {
 
     let yaml: AgentYaml | undefined;
     let yamlDoc: Record<string, unknown> = {};
+    // The mapping as written, schema or not: which harness-owned file to read is known from it alone.
+    let rawYaml: Record<string, unknown> | undefined;
     const yamlText = files["agent.yaml"].content;
     if (yamlText === null) err("agent.yaml", "agent.yaml is missing.");
     else {
@@ -236,6 +254,7 @@ export class AgentConfigStore {
       if (y.error)
         err("agent.yaml", y.error.message, { line: y.error.line, column: y.error.column });
       else {
+        if (isObj(y.value)) rawYaml = y.value;
         const r = agentYamlSchema.safeParse(y.value ?? {});
         if (r.success) {
           yaml = r.data;
@@ -252,9 +271,17 @@ export class AgentConfigStore {
       }
     }
 
+    // The harness-owned file (spec §9.1): the harness's own is the doc's `settings`; another harness's is refused.
+    const harness = harnessIdSchema.safeParse(rawYaml?.harness);
+    const own = harness.success ? HARNESSES[harness.data].configFiles[0] : "settings.json";
+    if (harness.success)
+      for (const f of HARNESS_CONFIG_FILES)
+        if (f !== own && files[f as AgentConfigFile]?.content != null)
+          err(f as ProfileIssue["file"], foreignConfigFile(harness.data, f));
     let settings: Record<string, unknown> = {};
-    const settingsText = files["settings.json"].content;
-    if (settingsText !== null) {
+    const settingsText = files[own as AgentConfigFile]?.content ?? null;
+    if (settingsText !== null && own === "codex.toml") settings = parseCodexToml(settingsText, err);
+    else if (settingsText !== null) {
       const s = parseJson(settingsText);
       if (s.error)
         err("settings.json", s.error.message, { line: s.error.line, column: s.error.column });

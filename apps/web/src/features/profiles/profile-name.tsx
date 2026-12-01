@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { ComboOption } from "@/components/ui/combobox";
 import { UntrustedProse } from "@/components/untrusted-text";
+import { LocalFullAccessBadge } from "@/features/agents/local-risk";
 
 /** The help under a profile's folder name: names are permanent (spec §18a), only the display name is edited. */
 export const FOLDER_NAME_HELP = "Can't be changed later.";
@@ -33,7 +34,7 @@ export function PermanentName({ name, id }: { name: string; id?: string }) {
 
 /** A profile picker's option (New agent's Profile, New profile's Copy from): the display name, then the description
  *  (the option's first keyword), muted (spec §13.1). A stable renderer, not a closure per option. */
-export const renderProfileOption = (o: ComboOption) => (
+export const renderProfileOption = (o: ComboOption, fullAccess = false) => (
   <span className="grid min-w-0">
     <span className="whitespace-normal [overflow-wrap:anywhere]">{o.label}</span>
     {o.keywords?.[0] ? (
@@ -41,5 +42,6 @@ export const renderProfileOption = (o: ComboOption) => (
         <UntrustedProse text={o.keywords[0]} />
       </span>
     ) : null}
+    {fullAccess ? <LocalFullAccessBadge /> : null}
   </span>
 );

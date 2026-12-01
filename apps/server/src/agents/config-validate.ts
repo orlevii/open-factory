@@ -4,8 +4,10 @@ import {
   agentYamlSchema,
   CONFIG_LIMITS,
   type ConfigDoc,
+  credentialHarnessMismatch,
   emptyDoc,
   HARNESS_FIXED,
+  HARNESSES,
   type HarnessId,
   harnessIdSchema,
   isFactoryEnvName,
@@ -13,6 +15,8 @@ import {
   KIT_MSG,
   kitLocalRefusal,
   LOCAL_RUNTIME_REFUSAL,
+  localRiskHumanOnly,
+  localRiskUnacknowledged,
   MSG,
   type ProfileIssue,
   profileYamlSchema,
@@ -40,10 +44,13 @@ export type ConfigWrite = {
   /** The AGENTS.md being written, when it is. */
   afterPersona?: string;
   actor: Actor;
+  /** The agent's handle, for its refusals (an agent target); a profile's wording doesn't use it. */
+  handle?: string;
   /** What the references must name: registered projects, credentials, valid profiles, secret keys and valid kits. */
   refs: {
     projects: Set<string>;
-    credentials: Set<string>;
+    /** Each credential's name with the harness it is for. */
+    credentials: Map<string, HarnessId>;
     profiles: Set<string>;
     secrets: Set<string>;
     kits: Set<string>;
@@ -60,7 +67,16 @@ export type ConfigWrite = {
   localKits: Set<string>;
   /** The factory's local-runtime gate (`config.allowLocalRuntime`), read live: a human may not switch an agent to local while it is off. */
   localRuntimeAllowed: boolean;
+  /** The `acknowledgedRisk` the write carries (spec §13.1); never stored. */
+  acknowledgedRisk?: string | undefined;
+  /**
+   * The efforts the harness's model accepts (`HarnessAdapter.efforts`; no model: the default model's), already loaded.
+   * Empty means unknown, and an effort is not judged. Omitted: no effort check.
+   */
+  efforts?: EffortLookup;
 };
+
+export type EffortLookup = (harness: HarnessId, model: string | undefined) => readonly string[];
 
 type Rec = Record<string, unknown>;
 const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -103,6 +119,39 @@ export function harnessChangeIssue(
     ? { severity: "error", file, path: "harness", message: HARNESS_FIXED }
     : null;
 }
+
+/**
+ * Spec §13.1: a human's write that creates a harness's agent or profile as `local`, or switches one to it, must carry
+ * the harness's `localRisk` (read from the registry, never a harness name). Null when it does, when the runtime is
+ * unchanged, or when the harness has no such risk.
+ */
+export function localRiskIssue(i: {
+  file: "agent.yaml" | "profile.yaml";
+  harness: HarnessId | undefined;
+  /** The harness the stored file named (undefined when none or unknown: fails closed). */
+  beforeHarness: HarnessId | undefined;
+  beforeRuntime: string | undefined;
+  afterRuntime: string | undefined;
+  acknowledgedRisk: string | undefined;
+}): ProfileIssue | null {
+  const risk = i.harness ? HARNESSES[i.harness].localRisk : undefined;
+  if (!i.harness || !risk || i.afterRuntime !== "local") return null;
+  // Already local under this very harness: nothing new. A stored file naming no (or another) harness doesn't count.
+  if (i.beforeRuntime === "local" && i.beforeHarness === i.harness) return null;
+  if (i.acknowledgedRisk === risk) return null;
+  return {
+    severity: "error",
+    file: i.file,
+    path: "runtime",
+    message: localRiskUnacknowledged(HARNESSES[i.harness].label),
+  };
+}
+
+/** The refusal of an agent actor's local write: the harness's own sentence when it has a `localRisk`. */
+export const localRefusalFor = (harness: HarnessId | undefined): string =>
+  harness && HARNESSES[harness].localRisk
+    ? localRiskHumanOnly(HARNESSES[harness].label)
+    : LOCAL_RUNTIME_REFUSAL;
 
 /**
  * The one validator of a config write (spec §10.2), for every actor and every path (web form, raw editor, REST, org
@@ -160,6 +209,20 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
       "permissions.defaultMode",
     );
 
+  // 2b. An effort the model doesn't support (spec §13.6).
+  if (parsed.data.effort !== undefined && i.efforts) {
+    const model = typeof yaml.model === "string" ? yaml.model : undefined;
+    const known = i.efforts(parsed.data.harness, model);
+    if (known.length > 0 && !known.includes(parsed.data.effort))
+      issue(
+        yamlFile,
+        redactOutput(
+          `${model ?? HARNESSES[parsed.data.harness].label} doesn't support effort ${parsed.data.effort}.`,
+        ),
+        "effort",
+      );
+  }
+
   // 3. Env tier 1, whoever writes.
   const tier1 = (file: ProfileIssue["file"], name: string, path: string) => {
     if (!isReservedEnvName(name)) return;
@@ -187,8 +250,22 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
     if (!i.refs.projects.has(p)) issue(yamlFile, `Project ${p} isn't registered.`, `projects.${n}`);
   if (i.target === "agent" && i.persistent && yaml.credential === undefined)
     issue(yamlFile, "Pick a credential.", "credential");
-  if (typeof yaml.credential === "string" && !i.refs.credentials.has(yaml.credential))
-    issue(yamlFile, `Credential ${yaml.credential} doesn't exist.`, "credential");
+  if (typeof yaml.credential === "string") {
+    const credentialHarness = i.refs.credentials.get(yaml.credential);
+    if (credentialHarness === undefined)
+      issue(yamlFile, `Credential ${yaml.credential} doesn't exist.`, "credential");
+    else if (credentialHarness !== parsed.data.harness)
+      issue(
+        yamlFile,
+        credentialHarnessMismatch(
+          yaml.credential,
+          credentialHarness,
+          parsed.data.harness,
+          i.target === "profile" ? "this profile" : `@${i.handle ?? ""}`,
+        ),
+        "credential",
+      );
+  }
   for (const [n, t] of strs(yaml.may_spawn).entries())
     if (!i.refs.profiles.has(t))
       issue(yamlFile, `Profile ${t} is missing or has errors.`, `may_spawn.${n}`);
@@ -234,6 +311,18 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
     !i.localRuntimeAllowed
   )
     issue(yamlFile, FIELD_MSG.localDisabled, "runtime");
+  // A human's local Codex create or switch needs the acknowledgement (spec §13.1). Off on this factory is refused above.
+  else if (i.actor.kind === "human") {
+    const risk = localRiskIssue({
+      file: yamlFile,
+      harness: harnessIdOf(i.after),
+      beforeHarness: harnessIdOf(i.before),
+      beforeRuntime,
+      afterRuntime,
+      acknowledgedRisk: i.acknowledgedRisk,
+    });
+    if (risk) out.push(risk);
+  }
 
   // 6. An agent actor: the I7 policy over before and after, kept whole, and the local-runtime rule.
   if (i.actor.kind === "agent") {
@@ -258,7 +347,8 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
     const touches = [runtimes.before, runtimes.after].some((r) =>
       touchesLocalRuntime(i.target === "agent" ? { agentRuntime: r } : { profileRuntime: r }),
     );
-    if (touches || i.local) issue(yamlFile, LOCAL_RUNTIME_REFUSAL);
+    if (touches) issue(yamlFile, localRefusalFor(harnessIdOf(i.after)));
+    else if (i.local) issue(yamlFile, LOCAL_RUNTIME_REFUSAL);
     // Or §18a item 3: an agent may not add a kit a local-runtime agent or profile carries. The schema passed, so each
     // entry is a kit name (never a value).
     const had = new Set(strs(i.before?.yaml.kits));

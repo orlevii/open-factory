@@ -1,5 +1,7 @@
 import { z } from "zod";
-import { profileIssueSchema } from "./profiles.ts";
+import type { HarnessId } from "./harnesses/id.ts";
+import { HARNESSES } from "./harnesses/index.ts";
+import { acknowledgedRiskSchema, profileIssueSchema } from "./profiles.ts";
 
 export const configDocSchema = z.object({
   yaml: z.record(z.string(), z.unknown()),
@@ -15,14 +17,29 @@ export type ConfigDoc = {
   mcp: { mcpServers: Record<string, unknown> };
 };
 
-/** The three files a profile's configuration lives in, and the hashes the editor sends back (`null`: absent). */
-export const CONFIG_FILES = ["profile.yaml", "settings.json", "mcp.json"] as const;
+/**
+ * The files a profile's configuration can live in, and the hashes the editor sends back, keyed by the real file name
+ * (`null`: absent, or not this profile's harness's file).
+ */
+export const CONFIG_FILES = ["profile.yaml", "settings.json", "codex.toml", "mcp.json"] as const;
+export type ConfigFile = (typeof CONFIG_FILES)[number];
 export const configHashesSchema = z.object({
   "profile.yaml": z.string().nullable(),
   "settings.json": z.string().nullable(),
+  "codex.toml": z.string().nullable(),
   "mcp.json": z.string().nullable(),
 });
 export type ConfigHashes = z.infer<typeof configHashesSchema>;
+
+/**
+ * The config files a profile of this harness holds: profile.yaml, mcp.json and the harness's own file(s). While the
+ * harness is unknown (a hand-broken profile.yaml) it is settings.json, as the validator and the server's reads treat it.
+ */
+export const configFilesFor = (harness: HarnessId | null | undefined): readonly ConfigFile[] => [
+  "profile.yaml",
+  ...((harness ? HARNESSES[harness].configFiles : ["settings.json"]) as readonly ConfigFile[]),
+  "mcp.json",
+];
 
 /**
  * `GET /api/profiles/:name/config` (I2 §12.1). `doc` is null while the profile has errors. `bundledSkills` is the
@@ -39,6 +56,7 @@ export type ProfileConfigResponse = z.infer<typeof profileConfigResponseSchema>;
 export const putProfileConfigBodySchema = z.object({
   doc: configDocSchema,
   baseHashes: configHashesSchema,
+  acknowledgedRisk: acknowledgedRiskSchema.optional(),
 });
 export type PutProfileConfigBody = z.infer<typeof putProfileConfigBodySchema>;
 

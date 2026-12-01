@@ -12,6 +12,7 @@ const FILES: Files = {
   "AGENTS.md": "",
   "settings.json": "",
   "mcp.json": '{\n  "mcpServers": {}\n}\n',
+  "codex.toml": "",
 };
 
 /** A draft over local state, shaped as a config draft (the files; no identity). */
@@ -59,7 +60,18 @@ test("the scope reads the files as one doc: agent.yaml's mapping, settings.json 
     yaml: { runtime: "docker", model: "opus" },
     settings: {},
     mcp: { mcpServers: {} },
+    codex: {},
   });
+});
+
+test("update writes a codex.toml path into codex.toml, and leaves settings.json alone", () => {
+  const { result } = setup();
+  act(() =>
+    result.current.scope.actions.update(["codex", "forbidden_commands"], () => [["git", "push"]]),
+  );
+  expect(result.current.scope.state.files["codex.toml"]).toContain("forbidden_commands");
+  expect(result.current.scope.state.doc.codex).toEqual({ forbidden_commands: [["git", "push"]] });
+  expect(result.current.scope.state.files["settings.json"]).toBe("");
 });
 
 test("update writes a doc path into its file", () => {

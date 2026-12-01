@@ -1,10 +1,19 @@
 import type { ConfigDoc } from "../config.ts";
 import type { ProfileIssue } from "../profiles.ts";
 import { CLAUDE_HARNESS, claudePermissions } from "./claude.ts";
+import { CODEX, codexPermissions } from "./codex.ts";
 import type { CredentialKind } from "./credential-kind.ts";
 
 import { type HarnessId, harnessIdSchema } from "./id.ts";
 
+export {
+  CODEX,
+  CODEX_IGNORED,
+  type CodexPerms,
+  codexEfforts,
+  codexPermissions,
+  codexTomlSchema,
+} from "./codex.ts";
 export { type HarnessId, harnessIdSchema };
 
 /** What a harness supports (spec §6.2): the UI, the tools and the instructions offer only these. */
@@ -36,12 +45,23 @@ export type HarnessMeta = {
   label: string;
   capabilities: HarnessCapabilities;
   runtimes: readonly ("docker" | "local")[];
+  /**
+   * Set when running this harness locally widens what an agent can touch (spec §13.1): a human's write that creates or
+   * switches an agent or profile to `local` must carry this id as `acknowledgedRisk`, and no agent may write it.
+   */
+  localRisk?: string;
   credentialKinds: readonly CredentialKind[];
+  /** A one-line note beside a kind in the Add credential form (spec §17.3). */
+  credentialHints?: Partial<Record<CredentialKind, string>>;
   efforts: readonly string[];
   /** The harness-owned files in `config/`. */
   configFiles: readonly string[];
+  /** The one of them a config's `settings` part (its permissions) is read from and written to. */
+  permissionsFile: "settings.json" | "codex.toml";
   /** The agent.yaml / profile.yaml keys only this harness takes, beyond the neutral set. */
   yamlKeys: readonly string[];
+  /** The dotted paths of its config file an agent actor may change (spec §6.3 rule 1); `loosens` judges the rest. */
+  agentEditable: readonly string[];
 };
 
 /**
@@ -54,12 +74,61 @@ export type PermissionPolicy<C> = {
   loosens(before: C, after: C): ProfileIssue[];
 };
 
-export const HARNESSES: Record<HarnessId, HarnessMeta> = { claude: CLAUDE_HARNESS };
+export const HARNESSES: Record<HarnessId, HarnessMeta> = {
+  claude: CLAUDE_HARNESS,
+  codex: CODEX,
+};
+
+/**
+ * Spec §9.1: a yaml key only another harness takes is "Unknown field." on this one (`permission_mode` on Codex). A
+ * value naming no known harness is judged by the schema's own `harness` issue.
+ */
+export const isForeignYamlKey = (key: string, yaml: Record<string, unknown>): boolean => {
+  const h = harnessIdSchema.safeParse(yaml.harness);
+  if (!h.success || HARNESSES[h.data].yamlKeys.includes(key)) return false;
+  return Object.values(HARNESSES).some((m) => m.yamlKeys.includes(key));
+};
+
+/**
+ * The refusal of a harness-owned file in another harness's config folder (spec §9.1), worded from the registry:
+ * "Codex agents don't use settings.json. Their permissions are in codex.toml."
+ */
+export const foreignConfigFile = (harness: HarnessId, file: string): string =>
+  `${HARNESSES[harness].label} agents don't use ${file}. Their permissions are in ${HARNESSES[harness].configFiles[0]}.`;
+
+/** Every harness-owned config file name: an agent's folder holds its own harness's and none of the others'. */
+export const HARNESS_CONFIG_FILES: readonly string[] = [
+  ...new Set(Object.values(HARNESSES).flatMap((m) => m.configFiles)),
+];
 
 export const HARNESS_POLICIES: Record<HarnessId, PermissionPolicy<unknown>> = {
   claude: claudePermissions,
+  codex: codexPermissions,
 };
+
+/** The refusal of a human's `local` write without the acknowledgement (spec §13.1): "Running Codex locally needs …". */
+export const localRiskUnacknowledged = (label: string): string =>
+  `Running ${label} locally needs your explicit acknowledgement.`;
+/** The refusal of an agent actor's `local` write for a harness with a `localRisk`. */
+export const localRiskHumanOnly = (label: string): string =>
+  `Only a human can run ${label} locally.`;
+
+/** `send_command` to an agent whose harness has no slash commands (spec §15): only its capability commands run. */
+export const noSlashCommands = (label: string): string =>
+  `${label} has no slash commands; send a message instead.`;
 
 /** The refusal of any write that changes an agent's or a profile's `harness`, for every actor (spec §16). */
 export const HARNESS_FIXED = "An agent's harness can't change.";
 export * from "./api.ts";
+
+/**
+ * The refusal of a credential that isn't for the agent's harness (spec §8): `who` is `@<handle>` for an agent, or
+ * "this profile". Labels come from the registry, never a harness name written out.
+ */
+export const credentialHarnessMismatch = (
+  credential: string,
+  credentialHarness: HarnessId,
+  agentHarness: HarnessId,
+  who: string,
+): string =>
+  `${credential} is a ${HARNESSES[credentialHarness].label} credential, but ${who} runs ${HARNESSES[agentHarness].label}.`;

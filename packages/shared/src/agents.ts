@@ -9,8 +9,9 @@ import { handleSchema } from "./handle.ts";
 import { harnessCapabilitiesSchema } from "./harnesses/api.ts";
 import { harnessIdSchema } from "./harnesses/index.ts";
 import { MSG } from "./messages.ts";
+import { modelSchema } from "./models.ts";
 import { nameSchema } from "./names.ts";
-import { EFFORTS, profileIssueSchema } from "./profiles.ts";
+import { acknowledgedRiskSchema, effortSchema, profileIssueSchema } from "./profiles.ts";
 import { normaliseRef } from "./ref.ts";
 import { liveCronSchema } from "./schedules.ts";
 
@@ -282,10 +283,14 @@ export const createAgentBodySchema = z.object({
   description: z.string().trim().max(500).optional(),
   reportsTo: managerRefSchema,
   credential: nameSchema.optional(),
+  /** Written to agent.yaml when given; unset is the harness's default (the profile's, with a profile). */
+  model: modelSchema.optional(),
+  effort: effortSchema.optional(),
   projects: z.array(nameSchema).optional(),
   kits: z.array(nameSchema).optional(),
   maySpawn: z.array(nameSchema).optional(),
   runtime: z.enum(["docker", "local"]).optional(),
+  acknowledgedRisk: acknowledgedRiskSchema.optional(),
   manageOrg: z.boolean().optional(),
 });
 export type CreateAgentBody = z.infer<typeof createAgentBodySchema>;
@@ -316,6 +321,7 @@ export const agentConfigFilesSchema = z.object({
   "AGENTS.md": configFileStateSchema,
   "settings.json": configFileStateSchema,
   "mcp.json": configFileStateSchema,
+  "codex.toml": configFileStateSchema,
 });
 
 /**
@@ -330,7 +336,7 @@ export const agentConfigResponseSchema = z.object({
     .object({
       values: z.object({
         model: z.string().optional(),
-        effort: z.enum(EFFORTS).optional(),
+        effort: effortSchema.optional(),
         image: z.string(),
         warmWindowMinutes: z.number().int(),
         credential: z.string(),
@@ -387,6 +393,8 @@ export const configureAgentBodySchema = z
       .strictObject({ ...identityChangesSchema.shape, version: z.string().min(1) })
       .optional(),
     files: agentConfigChangesSchema.optional(),
+    /** Required with a human's `runtime: local` change of an agent whose harness has a `localRisk` (spec §13.1). */
+    acknowledgedRisk: acknowledgedRiskSchema.optional(),
   })
   .refine((b) => b.identity !== undefined || (b.files && Object.keys(b.files).length > 0), {
     message: "Change the identity or a file.",

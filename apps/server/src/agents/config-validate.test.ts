@@ -1,5 +1,6 @@
-import { type Actor, type ConfigDoc, HARNESS_FIXED } from "@open-factory/shared";
+import { type Actor, type ConfigDoc, HARNESS_FIXED, type HarnessId } from "@open-factory/shared";
 import { describe, expect, test } from "vitest";
+import { FIELD_MSG } from "../field-messages.ts";
 import { harnessChangeIssue, validateConfigWrite } from "./config-validate.ts";
 
 const human: Actor = { kind: "human", ref: "k7x2m9qd", handle: "or" };
@@ -13,7 +14,10 @@ const doc = (yaml: Record<string, unknown>, over: Partial<ConfigDoc> = {}): Conf
 });
 const refs = () => ({
   projects: new Set(["acme"]),
-  credentials: new Set(["work"]),
+  credentials: new Map<string, HarnessId>([
+    ["work", "claude"],
+    ["openai-key", "codex"],
+  ]),
   profiles: new Set(["designer"]),
   secrets: new Set(["github-token"]),
   kits: new Set(["github", "acme"]),
@@ -30,11 +34,15 @@ const check = (
     local?: boolean;
     localKits?: string[];
     localRuntimeAllowed?: boolean;
+    acknowledgedRisk?: string;
     persistent?: boolean;
     persona?: string;
+    handle?: string;
+    efforts?: (harness: HarnessId, model: string | undefined) => readonly string[];
   } = {},
 ) =>
   validateConfigWrite({
+    ...(o.efforts ? { efforts: o.efforts } : {}),
     target: "agent",
     persistent: o.persistent ?? true,
     before: o.before === undefined ? doc({}) : o.before,
@@ -42,10 +50,12 @@ const check = (
     ...(o.persona !== undefined ? { afterPersona: o.persona } : {}),
     ...(o.beforeRuntime !== undefined ? { beforeRuntime: o.beforeRuntime } : {}),
     actor: o.actor ?? human,
+    handle: o.handle ?? "dev",
     refs: refs(),
     local: o.local ?? false,
     localKits: new Set(o.localKits ?? []),
     localRuntimeAllowed: o.localRuntimeAllowed ?? true,
+    ...(o.acknowledgedRisk !== undefined ? { acknowledgedRisk: o.acknowledgedRisk } : {}),
   });
 const messages = (...a: Parameters<typeof check>) => check(...a).map((i) => i.message);
 
@@ -466,6 +476,41 @@ describe("validateConfigWrite", () => {
     ]);
   });
 
+  test("Codex (spec §9.1): permission_mode is an unknown field, for a human too", () => {
+    const codex = (yaml: Record<string, unknown> = {}) =>
+      doc({ harness: "codex", credential: "openai-key", ...yaml });
+    expect(check(codex({ permission_mode: "auto" }), { before: codex() })).toEqual([
+      expect.objectContaining({
+        file: "agent.yaml",
+        path: "permission_mode",
+        message: "Unknown field.",
+      }),
+    ]);
+    expect(messages(codex(), { before: codex() })).toEqual([]);
+  });
+
+  test("Codex: an agent removing a forbidden command gets the loosens issue on codex.toml; adding one passes", () => {
+    const codex = (forbidden: string[][]) =>
+      doc(
+        { harness: "codex", credential: "openai-key" },
+        { settings: { forbidden_commands: forbidden } },
+      );
+    const two = codex([
+      ["git", "push"],
+      ["rm", "-rf"],
+    ]);
+    expect(check(codex([["git", "push"]]), { actor: agent, before: two })).toEqual([
+      expect.objectContaining({
+        file: "codex.toml",
+        message: "Forbidden commands can only be removed by a human.",
+      }),
+    ]);
+    expect(
+      messages(codex([["git", "push"], ["rm", "-rf"], ["curl"]]), { actor: agent, before: two }),
+    ).toEqual([]);
+    expect(messages(codex([["git", "push"]]), { before: two })).toEqual([]);
+  });
+
   test("an agent removing a deny rule is refused", () => {
     const before = doc({}, { settings: { permissions: { deny: ["Bash(rm:*)"] } } });
     expect(messages(doc({}), { actor: agent, before })).toEqual([
@@ -558,5 +603,119 @@ describe("harnessChangeIssue (raw text)", () => {
   test("nothing known before means nothing to keep", () => {
     expect(harnessChangeIssue("agent.yaml", null, "harness: codex\n")).toBeNull();
     expect(harnessChangeIssue("agent.yaml", "harness: codex\n", "x: [\n")).toBeNull();
+  });
+});
+
+describe("the credential is for the agent's harness", () => {
+  test("a credential of another harness is refused with both labels", () => {
+    expect(messages(doc({ credential: "openai-key" }))).toEqual([
+      "openai-key is a Codex credential, but @dev runs Claude Code.",
+    ]);
+    expect(
+      messages(doc({ harness: "codex", credential: "work" }), {
+        before: doc({ harness: "codex", credential: "openai-key" }),
+      }),
+    ).toEqual(["work is a Claude Code credential, but @dev runs Codex."]);
+  });
+  test("a credential of the agent's harness passes, for a human and an agent actor", () => {
+    expect(
+      check(doc({ harness: "codex", credential: "openai-key" }), {
+        before: doc({ harness: "codex" }),
+      }),
+    ).toEqual([]);
+    expect(check(doc({ credential: "work" }), { actor: agent })).toEqual([]);
+  });
+});
+
+describe("effort per model (spec §13.6)", () => {
+  const codex = (yaml: Record<string, unknown>) =>
+    doc({ harness: "codex", credential: "openai-key", ...yaml });
+  const efforts = (_h: HarnessId, model: string | undefined) =>
+    model === "gpt-6-luna" ? ["low", "medium"] : model === undefined ? ["low", "ultra"] : [];
+
+  test("an effort the model lacks is refused with the model's name", () => {
+    expect(
+      messages(codex({ model: "gpt-6-luna", effort: "ultra" }), { efforts, before: null }),
+    ).toEqual(["gpt-6-luna doesn't support effort ultra."]);
+  });
+  test("an effort the model has passes", () => {
+    expect(
+      messages(codex({ model: "gpt-6-luna", effort: "low" }), { efforts, before: null }),
+    ).toEqual([]);
+  });
+  test("with no model the default model's efforts decide", () => {
+    expect(messages(codex({ effort: "ultra" }), { efforts, before: null })).toEqual([]);
+    expect(messages(codex({ effort: "medium" }), { efforts, before: null })).toEqual([
+      "Codex doesn't support effort medium.",
+    ]);
+  });
+  test("a model whose efforts are unknown is not judged", () => {
+    expect(
+      messages(codex({ model: "mystery", effort: "ultra" }), { efforts, before: null }),
+    ).toEqual([]);
+  });
+  test("Claude's efforts are judged the same way", () => {
+    const claude = (_h: HarnessId) => ["low", "high"];
+    expect(messages(doc({ effort: "max" }), { efforts: claude })).toEqual([
+      "Claude Code doesn't support effort max.",
+    ]);
+  });
+});
+
+describe("local Codex (spec §13.1)", () => {
+  const codex = (yaml: Record<string, unknown> = {}) =>
+    doc({ harness: "codex", credential: "openai-key", ...yaml });
+  const ACK = "Running Codex locally needs your explicit acknowledgement.";
+
+  test("a human's create or change to local needs the acknowledgement", () => {
+    expect(messages(codex({ runtime: "local" }), { before: null })).toEqual([ACK]);
+    expect(messages(codex({ runtime: "local" }), { before: codex() })).toEqual([ACK]);
+    expect(
+      messages(codex({ runtime: "local" }), { before: codex(), acknowledgedRisk: "claude-local" }),
+    ).toEqual([ACK]);
+  });
+  test("with the acknowledgement it is accepted", () => {
+    expect(
+      messages(codex({ runtime: "local" }), { before: null, acknowledgedRisk: "codex-local" }),
+    ).toEqual([]);
+    expect(
+      messages(codex({ runtime: "local" }), { before: codex(), acknowledgedRisk: "codex-local" }),
+    ).toEqual([]);
+  });
+  test("later edits that keep local don't ask again; docker never asks", () => {
+    expect(
+      messages(codex({ runtime: "local", model: "x" }), { before: codex({ runtime: "local" }) }),
+    ).toEqual([]);
+    expect(messages(codex({ runtime: "docker" }), { before: codex({ runtime: "local" }) })).toEqual(
+      [],
+    );
+    expect(messages(codex(), { before: null })).toEqual([]);
+  });
+  test("a stored local file naming no harness fails closed: writing harness codex needs the acknowledgement", () => {
+    const noHarness = { ...doc({}), yaml: { runtime: "local" } };
+    expect(messages(codex({ runtime: "local" }), { before: noHarness })).toContain(ACK);
+    expect(
+      messages(codex({ runtime: "local" }), {
+        before: noHarness,
+        acknowledgedRisk: "codex-local",
+      }),
+    ).not.toContain(ACK);
+  });
+  test("Claude Code asks for nothing", () => {
+    expect(messages(doc({ runtime: "local" }), { before: null })).toEqual([]);
+  });
+  test("an agent actor's local write is a human-only refusal", () => {
+    expect(
+      messages(codex({ runtime: "local" }), {
+        actor: agent,
+        before: codex({ runtime: "local" }),
+        beforeRuntime: "local",
+      }),
+    ).toContain("Only a human can run Codex locally.");
+  });
+  test("local turned off by the factory is refused as today, with no second sentence", () => {
+    expect(
+      messages(codex({ runtime: "local" }), { before: codex(), localRuntimeAllowed: false }),
+    ).toEqual([FIELD_MSG.localDisabled]);
   });
 });

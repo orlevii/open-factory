@@ -1,9 +1,11 @@
 import type { HarnessDriver } from "@open-factory/harness";
 import type {
+  Capabilities,
   CredentialKind,
   HarnessCapabilities,
   HarnessEvent,
   HarnessId,
+  ProfileIssue,
 } from "@open-factory/shared";
 import type { Effective } from "../agents/config-resolver.ts";
 import type { BundledSkill } from "../workspace/links.ts";
@@ -16,15 +18,31 @@ export type VerifyResult =
 /** A credential as the factory stores it: its kind (per harness) and its decrypted value. */
 export type ResolvedCredential = { kind: string; value: string };
 
+/** A credential file the adapter wrote on the host (outside the workspace) and where the harness expects to read it. */
+export type CredentialFile = {
+  hostPath: string;
+  mountTarget: string;
+  /** Whether the Docker bind mount is read-only (an API key is; a login the harness refreshes would not be). */
+  readOnly: boolean;
+};
+
 /** What a credential becomes in a harness process: env variables and/or files (spec §8). Claude Code: env only. */
 export type CredentialDelivery = {
   env: Record<string, string>;
-  files: { path: string; content: string; mode: number }[];
+  /** Files already written by the adapter, each bind-mounted (Docker) or symlinked (local) at `mountTarget`. */
+  files: CredentialFile[];
   /** Env names the harness must not see, whatever a secret or the yaml `env:` calls them (the other credential's variable). */
   unset?: string[];
 };
 
-export type ModelInfo = { id: string; label?: string; default?: boolean };
+/** A model a harness offers. `efforts` and `defaultEffort` are the model's own (Codex's `model/list`); Claude lists none. */
+export type ModelInfo = {
+  id: string;
+  label?: string;
+  default?: boolean;
+  efforts?: string[];
+  defaultEffort?: string;
+};
 
 /** What a harness needs to write its part of a workspace; the neutral steps have already run or run after. */
 export type WorkspaceContext = {
@@ -47,6 +65,8 @@ export type WorkspaceContext = {
       effective: Effective;
       grants: { name: string; hostPath: string }[];
       mcpUrl: string;
+      /** What `deliverCredential` wrote for this start: a Docker start mounts each, a local one links each. */
+      credentialFiles: CredentialFile[];
     }
 );
 
@@ -57,19 +77,28 @@ export type PreparedWorkspace = {
   configDir: string;
 };
 
+/** The harness's own lines in the generated instructions: no builder branch names a harness. */
+export type InstructionLines = {
+  /** Appended to the working-directory line (Claude Code: a workdir CLAUDE.md isn't loaded). */
+  workdirNote?: string;
+  /** Lines added at the end of "Your workspace" (Codex: the policy and `request_user_input` notes). */
+  notes?: readonly string[];
+};
+
 /** One harness (spec §6.2): everything the factory does differently per harness lives behind this. */
 export interface HarnessAdapter {
   id: HarnessId;
   /** "Claude Code": plain muted text in the UI. */
   label: string;
   binary: {
-    name: "claude";
-    /** The path on the host (`FACTORY_CLAUDE_BIN`). */
+    /** The executable's name: what `/proc/<pid>/comm` must read before terminate signals a pid. */
+    name: "claude" | "codex";
+    /** The path on the host (`FACTORY_CLAUDE_BIN`, `FACTORY_CODEX_BIN`). */
     host: string;
-    /** The path in the image (`FACTORY_DOCKER_CLAUDE_BIN`). */
+    /** The path in the image (`FACTORY_DOCKER_CLAUDE_BIN`, `FACTORY_DOCKER_CODEX_BIN`). */
     docker: string;
     /** The image label that carries the harness's version. */
-    imageLabel: "io.open-factory.claude.version";
+    imageLabel: "io.open-factory.claude.version" | "io.open-factory.codex.version";
   };
   harnessCapabilities: HarnessCapabilities;
   runtimes: readonly ("docker" | "local")[];
@@ -78,13 +107,39 @@ export interface HarnessAdapter {
   configFiles: readonly string[];
   models(): Promise<ModelInfo[]>;
   efforts(model?: string): readonly string[];
-  deliverCredential(c: ResolvedCredential): CredentialDelivery;
+  /** `where` is what a file-delivering harness needs (Codex writes `state/agents/<ref>/…`); env-only adapters ignore it. */
+  deliverCredential(
+    c: ResolvedCredential,
+    where: { ref: string; workdir: string },
+  ): CredentialDelivery;
+  /** Takes back what `deliverCredential` wrote: `stop` empties it, `remove` (terminate, archive) deletes it. */
+  releaseCredential?(i: { ref: string; how: "stop" | "remove" }): Promise<void>;
+  /**
+   * Whether a final `error` event is the credential's fault, in the words the agent's Errored state shows (spec §8.3).
+   * Undefined: an ordinary error. `rejected`: the credential is marked rejected.
+   */
+  classifyCredentialError?(
+    e: Extract<HarnessEvent, { type: "error" }>,
+    who: { handle: string },
+  ): { message: string; rejected: boolean } | undefined;
   verifyCredential(kind: string, value: string): Promise<VerifyResult>;
   driver: HarnessDriver;
   /** Writes the harness's files into the workspace (skills, settings, MCP) and names the env it needs. */
   prepareWorkspace(ctx: WorkspaceContext): Promise<PreparedWorkspace>;
+  /**
+   * What this harness can't run in the effective config, shown as issues in Configure (Codex: an MCP server whose header
+   * it can't express). Undefined: nothing to add. The start refuses the same things.
+   */
+  configIssues?(effective: { mcpServers: Capabilities["mcpServers"] }): ProfileIssue[];
   /** Where the generated instructions go. */
   contextFile(workdir: string): string;
+  /**
+   * Folders under the container user's home the harness reads by itself, emptied before each Docker start (Codex's
+   * user-scope `.agents/skills`, spec §13.2). The host user's home (local runtime) is never touched.
+   */
+  dockerHomeScrub?: readonly string[];
+  /** What the harness adds to the generated instructions' "Your workspace" (spec §15). */
+  instructions: InstructionLines;
   /** Whether a failed `--resume` can never succeed on retry (the session is gone, or its history is unusable). */
   isResumeUnrecoverable(e: Extract<HarnessEvent, { type: "error" }>): boolean;
 }

@@ -22,7 +22,7 @@ function show(
       readOnly={readOnly}
       {...draft}
     >
-      <PermissionsSection />
+      <PermissionsSection harness="claude" />
     </ScopeHarness>,
   );
 }

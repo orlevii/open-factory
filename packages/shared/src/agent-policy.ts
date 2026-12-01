@@ -2,7 +2,7 @@ import type { ConfigDoc } from "./config.ts";
 import { CONFIG_MSG } from "./config-base.ts";
 import { canonicalJson } from "./config-merge.ts";
 import { isRefusedEnv, isReservedEnvName } from "./env-names.ts";
-import { HARNESS_POLICIES, type HarnessId } from "./harnesses/index.ts";
+import { HARNESS_POLICIES, HARNESSES, type HarnessId } from "./harnesses/index.ts";
 import { MSG } from "./messages.ts";
 import type { ProfileFile, ProfileIssue } from "./profiles.ts";
 
@@ -40,14 +40,7 @@ export const AGENT_EDITABLE = {
   kitYaml: ["display_name", "description", "skills", "env", "secrets", "projects"],
   /** Judged against `frozen` (rule 3), not byte-equality. */
   frozen: ["runtime", "image", "permission_mode"],
-  settings: [
-    "permissions.allow",
-    "permissions.ask",
-    "permissions.deny",
-    "autoMode.environment",
-    "autoMode.soft_deny",
-    "autoMode.hard_deny",
-  ],
+  // The harness-owned file's editable paths are the harness's own (`HarnessMeta.agentEditable`).
   mcp: ["mcpServers.*"],
 } as const satisfies Record<string, readonly string[]>;
 
@@ -144,12 +137,18 @@ const own = (o: unknown, k: string): unknown =>
  */
 export function agentPolicyIssues(i: AgentPolicyInput): ProfileIssue[] {
   const out: ProfileIssue[] = [];
-  const files = { ...FILES, yaml: `${i.target}.yaml` } as const;
+  // The harness-owned file is the harness's (Codex: codex.toml); a kit has none, so its name is never used.
+  const files = {
+    ...FILES,
+    yaml: `${i.target}.yaml`,
+    settings: (i.harness ? HARNESSES[i.harness].configFiles[0] : undefined) ?? FILES.settings,
+  } as const;
   const label = (part: keyof typeof FILES) => (part === "yaml" ? i.target : part);
+  const file = (part: keyof typeof FILES) => files[part] as ProfileIssue["file"];
   const add = (part: keyof typeof FILES, path: string[], message: string) =>
     out.push({
       severity: "error",
-      file: files[part],
+      file: file(part),
       message,
       path: [label(part), ...path.slice(1)].join("."),
     });
@@ -158,7 +157,7 @@ export function agentPolicyIssues(i: AgentPolicyInput): ProfileIssue[] {
 
   // Rule 1 (and 3's byte-equality fallback): off the allowlist, the value is unchanged.
   const yamlPatterns: readonly string[] = AGENT_EDITABLE[`${i.target}Yaml`];
-  const settingsPatterns: readonly string[] = AGENT_EDITABLE.settings;
+  const settingsPatterns: readonly string[] = i.harness ? HARNESSES[i.harness].agentEditable : [];
   // `harness` is fixed for every actor by `validateConfigWrite`, which an agent's create passes through too: not judged here.
   const withoutFrozen = (t: Rec): Rec => {
     const { harness: _h, ...rest } = t;

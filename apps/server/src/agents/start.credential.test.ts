@@ -6,11 +6,14 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import { loadConfig } from "../config.ts";
 import { Vault } from "../crypto/vault.ts";
+import { createHarnessRegistry } from "../harnesses/registry.ts";
+import type { HarnessAdapter } from "../harnesses/types.ts";
 import { fakeKits } from "../kits/testing/fake-kits.ts";
 import { Neighborhood } from "../messaging/neighborhood.ts";
 import { type AgentRecord, agentRecords } from "../principals/principal-store.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { seedTestPrincipal, testManagerUserId, testRef } from "../test/principals.ts";
+import { WorkspaceError } from "../workspace/links.ts";
 import { KeyedMutex } from "../workspace/lock.ts";
 import type { Workspace } from "../workspace/workspace.ts";
 import { ConfigResolver } from "./config-resolver.ts";
@@ -33,16 +36,55 @@ beforeAll(async () => {
 afterAll(() => t.close());
 
 /** Prepare without a real workspace: this file is about the credential a start resolves and records. */
+const prepared: Record<string, unknown>[] = [];
+let prepareError: Error | undefined;
 const stubWorkspace = {
-  prepare: async () => ({
-    workdir: "/w",
-    configDir: "/w/.claude-config",
-    mounts: [],
-    env: { CLAUDE_CONFIG_DIR: "/w/.claude-config", DISABLE_AUTOUPDATER: "1" },
-  }),
+  prepare: async (i: Record<string, unknown>) => {
+    prepared.push(i);
+    if (prepareError) throw prepareError;
+    return {
+      workdir: "/w",
+      configDir: "/w/.claude-config",
+      mounts: [],
+      env: { CLAUDE_CONFIG_DIR: "/w/.claude-config", DISABLE_AUTOUPDATER: "1" },
+    };
+  },
 } as unknown as Workspace;
 
+/** What the registry's adapter does for a credential, when a test replaces it (Claude's by default). */
+let deliverHook: HarnessAdapter["deliverCredential"] | undefined;
+const released: { ref: string; how: string }[] = [];
+const baseAdapter = testHarnesses(new FakeDriver()).get("claude");
+/** Every credential either adapter was asked to deliver: a credential for the other harness must never be. */
+const delivered: { harness: string; name: string }[] = [];
+const codexStub: HarnessAdapter = {
+  ...baseAdapter,
+  id: "codex",
+  deliverCredential: (c) => {
+    delivered.push({ harness: "codex", name: c.value });
+    return { env: {}, files: [] };
+  },
+};
+const registry = createHarnessRegistry([
+  codexStub,
+  {
+    ...baseAdapter,
+    deliverCredential: (c, where) => {
+      delivered.push({ harness: "claude", name: c.value });
+      return (deliverHook ?? baseAdapter.deliverCredential)(c, where);
+    },
+    releaseCredential: async (i) => {
+      released.push(i);
+    },
+  },
+]);
+
 beforeEach(async () => {
+  prepared.length = 0;
+  released.length = 0;
+  delivered.length = 0;
+  prepareError = undefined;
+  deliverHook = undefined;
   await t.sql`delete from agents`;
   await t.sql`delete from credentials`;
   for (const [id, name] of [
@@ -56,6 +98,13 @@ beforeEach(async () => {
       kind: "oauth_token",
       valueEnc: vault.seal(`tok-${id}`, `credentials:${id}`),
     });
+  await t.db.insert(schema.credentials).values({
+    id: "c-openai",
+    name: "openai",
+    harness: "codex",
+    kind: "api_key",
+    valueEnc: vault.seal("sk-openai-secret", "credentials:c-openai"),
+  });
   const home = realpathSync(mkdtempSync(path.join(tmpdir(), "of-start-cred-")));
   const lock = new KeyedMutex();
   configs = new AgentConfigStore({ factoryHome: home, lock });
@@ -69,7 +118,7 @@ beforeEach(async () => {
   const prepare = createPrepareStart({
     db: t.db,
     config,
-    harnesses: testHarnesses(new FakeDriver()),
+    harnesses: registry,
     vault,
     workspace: stubWorkspace,
     resolver: new ConfigResolver({
@@ -146,11 +195,11 @@ test("an agent.yaml without harness fails the start with a config error naming h
 });
 
 test("an agent.yaml naming an unknown harness fails the start, naming the value; nothing crashes", async () => {
-  const a = await seedAgent("harness: codex\nruntime: local\ncredential: work\n");
+  const a = await seedAgent("harness: gemini\nruntime: local\ncredential: work\n");
   const err = await prepareStart(a, { agentToken: "tok" }).catch((e) => e);
   expect(err).toBeInstanceOf(AgentStartError);
   expect(err).toMatchObject({
-    message: `@${a.handle} has an unknown harness "codex". Set harness: claude in Configure.`,
+    message: `@${a.handle} has an unknown harness "gemini". Set harness: claude in Configure.`,
     fix: "config",
   });
   expect((await reload(a.id)).startedCredentialId).toBeNull();
@@ -189,4 +238,62 @@ test("a start whose credential is gone fails and records nothing", async () => {
     "Credential gone no longer exists.",
   );
   expect((await reload(a.id)).startedCredentialId).toBeNull();
+});
+
+test("a credential's files go to the workspace prepare, not the env, with the agent's ref and workdir", async () => {
+  const files = [
+    { hostPath: "/fh/state/agents/r/key.json", mountTarget: "/w/.home/auth.json", readOnly: true },
+  ];
+  const seen: { ref: string; workdir: string }[] = [];
+  deliverHook = (_c, where) => {
+    seen.push(where);
+    return { env: {}, files };
+  };
+  const a = await seedAgent("harness: claude\nruntime: local\ncredential: work\n");
+  const spec = await prepareStart(a, { agentToken: "tok" });
+  expect(prepared[0]?.credentialFiles).toEqual(files);
+  expect(seen[0]?.ref).toBe(testRef(a.id));
+  expect(seen[0]?.workdir).toMatch(new RegExp(`/agents/${testRef(a.id)}/workspace$`));
+  expect(JSON.stringify(spec.env)).not.toContain("key.json");
+  expect(spec.env.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
+});
+
+test("a prepare that fails empties what the credential delivery just wrote", async () => {
+  prepareError = new WorkspaceError("no", "config");
+  const a = await seedAgent("harness: claude\nruntime: local\ncredential: work\n");
+  await expect(prepareStart(a, { agentToken: "tok" })).rejects.toThrow();
+  expect(released).toEqual([{ ref: testRef(a.id), how: "stop" }]);
+});
+
+test("a spawned agent of the other harness is refused its spawner's credential: nothing is delivered or marked rejected", async () => {
+  const spawner = await seedAgent("harness: claude\nruntime: local\ncredential: work\n");
+  const child = await seedAgent("harness: codex\nruntime: local\n", {
+    kind: "ephemeral",
+    reportsTo: spawner.id,
+  });
+  const err = await prepareStart(child, { agentToken: "tok" }).catch((e) => e);
+  expect(err).toBeInstanceOf(AgentStartError);
+  expect(err).toMatchObject({
+    message: `work is a Claude Code credential, but @${child.handle} runs Codex.`,
+    fix: "credentials",
+  });
+  expect(delivered).toEqual([]);
+  expect(prepared).toEqual([]);
+  expect((await reload(child.id)).startedCredentialId).toBeNull();
+  const [row] = await t.sql`select rejected_at from credentials where id = 'c-work'`;
+  expect(row?.rejected_at).toBeNull();
+});
+
+test("a Claude agent whose credential is an OpenAI one is refused before delivery", async () => {
+  const spawner = await seedAgent("harness: codex\nruntime: local\ncredential: openai\n");
+  const child = await seedAgent("harness: claude\nruntime: local\n", {
+    kind: "ephemeral",
+    reportsTo: spawner.id,
+  });
+  const err = await prepareStart(child, { agentToken: "tok" }).catch((e) => e);
+  expect(err).toBeInstanceOf(AgentStartError);
+  expect(err.message).toMatch(/^openai is a Codex credential, but @.+ runs Claude Code\.$/);
+  expect(delivered).toEqual([]);
+  const [row] = await t.sql`select rejected_at from credentials where id = 'c-openai'`;
+  expect(row?.rejected_at).toBeNull();
 });

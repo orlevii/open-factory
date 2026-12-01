@@ -1,0 +1,7 @@
+{
+  "onTurn": [
+    { "emit": { "fixture": "synthetic/user-input", "lines": [1, 4] } },
+    { "emit": { "fixture": "synthetic/user-input", "lines": [5, 5] } },
+    { "emit": { "fixture": "synthetic/user-input", "lines": [6, 10] } }
+  ]
+}

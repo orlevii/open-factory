@@ -79,7 +79,8 @@ test("rate-limit-event-allowed: one plain turn; the allowed rate limit is a stat
     sessionId: "9b0f104d-91be-45f5-9c3f-e762d832993b",
     model: "claude-haiku-5-5",
     cwd: "/spike/work/a",
-    claudeCodeVersion: "2.1.327",
+    harness: "claude",
+    harnessVersion: "2.1.327",
     mcpServers: [],
   });
   expect(events[2]).toEqual({

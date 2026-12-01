@@ -47,3 +47,11 @@ test("redactOutput on 10 MB of one token finishes quickly", () => {
   }
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("redaction hides an OpenAI key, project-scoped or not, and a masked one", () => {
+  const out = redactOutput(
+    "Incorrect API key provided: sk-proj-AbC123_dEf456GhI789. sk-abcdefghijklmnop1234 sk-proj-********abcd",
+  );
+  expect(out).not.toMatch(/AbC123|abcdefghijklmnop|abcd$/);
+  expect(redactOutput("a sk-short word")).toBe("a sk-short word");
+});

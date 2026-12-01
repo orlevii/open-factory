@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { type Db, schema } from "@open-factory/db";
-import { type AgentConfigFile, refOf, sendMessagesBodySchema } from "@open-factory/shared";
+import {
+  type AgentConfigFile,
+  HARNESSES,
+  harnessIdSchema,
+  refOf,
+  sendMessagesBodySchema,
+} from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import type { RuntimeLog } from "../agents/agent-runtime.ts";
 import {
@@ -215,6 +221,14 @@ export class SpawnService {
     copy: Copy,
     db: Exec,
   ): Promise<{ ok: true; inherited: Granted } | Refused> {
+    // A spawned agent runs on its spawner's credential, which is for the spawner's harness only (spec §9.4 rule 3):
+    // until a profile can carry its own credential (PR 5), a child of another harness is refused.
+    const harness = harnessIdSchema.safeParse(copy.profile.doc.yaml.harness);
+    if (!harness.success) return fail(missingOrInvalid(copy.profileName));
+    if (harness.data !== started.config.harness)
+      return fail(
+        `Profile ${copy.profileName} has no credential for ${HARNESSES[harness.data].label}. Set one on the profile.`,
+      );
     const inherited = inheritFrom(
       {
         grants: await projectsNamed(db, effectiveProjects(current)),

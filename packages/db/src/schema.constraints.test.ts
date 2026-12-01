@@ -82,3 +82,13 @@ test("secrets.key is unique and display_name is required", async () => {
     sql`insert into secrets (id, key, value_enc) values ('s3','k3','\\x00')`,
   ).rejects.toMatchObject({ code: "23502" });
 });
+
+test("credentials.kind is checked per harness: Codex takes api_key only", async () => {
+  await sql`insert into credentials (id,name,kind,harness,value_enc) values ('cx1','codex-key','api_key','codex','\\x00')`;
+  await expect(
+    sql`insert into credentials (id,name,kind,harness,value_enc) values ('cx2','codex-oauth','oauth_token','codex','\\x00')`,
+  ).rejects.toMatchObject({ code: "23514" });
+  await expect(
+    sql`insert into credentials (id,name,kind,harness,value_enc) values ('cx3','x','api_key','other','\\x00')`,
+  ).rejects.toMatchObject({ code: "23514" });
+});

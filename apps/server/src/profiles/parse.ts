@@ -1,4 +1,7 @@
+import { codexTomlSchema, type ProfileIssue, schemaIssueMessage } from "@open-factory/shared";
+import { parse as parseToml, TomlError } from "smol-toml";
 import { isMap, isSeq, LineCounter, parseDocument } from "yaml";
+import { redactOutput } from "../redact.ts";
 
 export interface ParseError {
   message: string;
@@ -80,4 +83,32 @@ export function parseJson(text: string): { value?: unknown; error?: ParseError }
     }
     return { error: { message: `JSON: ${msg}` } };
   }
+}
+
+/** `codex.toml` (spec §9.1): TOML, then the strict Codex settings schema; issues name the file and the key. */
+export function parseCodexToml(
+  text: string,
+  err: (file: ProfileIssue["file"], message: string, extra?: Partial<ProfileIssue>) => void,
+): Record<string, unknown> {
+  let value: unknown;
+  try {
+    value = parseToml(text);
+  } catch (e) {
+    if (!(e instanceof TomlError)) throw e;
+    // The first line only: smol-toml appends a code excerpt, which could echo a pasted secret.
+    err("codex.toml", `TOML: ${redactOutput(e.message.split("\n")[0] ?? "")}`, {
+      line: e.line,
+      column: e.column,
+    });
+    return {};
+  }
+  const r = codexTomlSchema.safeParse(value);
+  if (r.success) return value as Record<string, unknown>;
+  for (const issue of r.error.issues) {
+    const p = issue.path.map(String).join(".");
+    err("codex.toml", redactOutput(schemaIssueMessage(p, issue.message)), {
+      ...(p ? { path: redactOutput(p) } : {}),
+    });
+  }
+  return {};
 }

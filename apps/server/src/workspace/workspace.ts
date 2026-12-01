@@ -6,7 +6,7 @@ import type { ProfileConfig } from "@open-factory/shared";
 import type { Effective } from "../agents/config-resolver.ts";
 import { FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
-import type { HarnessRegistry } from "../harnesses/types.ts";
+import type { CredentialFile, HarnessRegistry } from "../harnesses/types.ts";
 import { canon } from "../library/forbidden.ts";
 import type { LibraryIndex } from "../library/library-index.ts";
 import { profileTargets, writeTargets } from "./files.ts";
@@ -62,12 +62,15 @@ export interface PrepareInput {
   descriptionWrittenBy: Mentioned | null;
   /** The member-update debounce in seconds at this start (I9 §4.8). */
   memberUpdateSeconds: number;
+  /** What the adapter wrote for the credential (Codex: its key file): mounted into a Docker agent, linked for a local one. */
+  credentialFiles?: CredentialFile[];
 }
 
 /** What `seedWorkspace` checks: the prepare input minus what only a start knows, plus the profile's config. */
 export type SeedCheck = Omit<
   PrepareInput,
   | "ref"
+  | "credentialFiles"
   | "effective"
   | "self"
   | "mcpUrl"
@@ -251,6 +254,7 @@ export class Workspace {
       effective: i.effective,
       grants: i.grants,
       mcpUrl: i.mcpUrl,
+      credentialFiles: i.credentialFiles ?? [],
     });
     await linkProjects(workdir, i.grants);
     const grantedPaths = i.grants.map((g) => g.hostPath);
@@ -277,7 +281,7 @@ export class Workspace {
           descriptionWrittenBy: i.descriptionWrittenBy,
           memberUpdateSeconds: i.memberUpdateSeconds,
         },
-        { label: adapter.label, caps: adapter.harnessCapabilities },
+        { label: adapter.label, caps: adapter.harnessCapabilities, ...adapter.instructions },
       ),
     );
     // Spec §11.4, §10.3: mounts come only from factory-owned inputs (the agent's config/, its carried kits' skill
@@ -289,7 +293,16 @@ export class Workspace {
       bundledSkillPaths: bundled.map((s) => s.realDir),
       cliBundle: this.d.cliBundle,
     };
-    const mounts = buildMounts(mountInputs);
+    const credentialFiles = i.credentialFiles ?? [];
+    const mounts = [
+      ...buildMounts(mountInputs),
+      // The one file of `state/` an agent's container sees (spec §8.1): checked by exact path in `checkMounts`.
+      ...credentialFiles.map((f) => ({
+        source: f.hostPath,
+        target: f.mountTarget,
+        readOnly: f.readOnly,
+      })),
+    ];
     // Local agents ignore mounts. A Docker start fails closed on any refused mount and gets the
     // checked (realpath) mounts plus the context, so the launcher re-checks right before each
     // container create/start (checkMounts' doc comment).
@@ -297,6 +310,7 @@ export class Workspace {
       const home = os.homedir();
       const mountCheck: MountCheckContext = {
         ...mountInputs,
+        credentialFiles,
         configDir: agentConfig,
         kits: ["default", ...config.kits],
         factoryHome: this.d.factoryHome,

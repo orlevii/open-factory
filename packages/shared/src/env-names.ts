@@ -15,6 +15,7 @@ export const isStrictEnvDisplayName = (name: string): boolean =>
 /** Env names the factory sets itself: no config file can override them (spec §5.1). */
 export const FACTORY_ENV_NAMES: readonly string[] = [
   "CLAUDE_CONFIG_DIR",
+  "CODEX_HOME",
   "CLAUDE_CODE_OAUTH_TOKEN",
   "ANTHROPIC_API_KEY",
   "GIT_AUTHOR_NAME",
@@ -66,8 +67,8 @@ export const AGENT_REFUSED_ENV = {
     "BASH_ENV",
     "PATH",
   ],
-  // Claude Code and the credential path (`ANTHROPIC_BASE_URL` would send the credential to any host), and the factory's own.
-  prefixes: ["ANTHROPIC_", "CLAUDE_CODE_", "OPEN_FACTORY_"],
+  // Claude Code, Codex and the credential paths (`ANTHROPIC_BASE_URL` or `OPENAI_BASE_URL` would send the credential to any host), and the factory's own.
+  prefixes: ["ANTHROPIC_", "CLAUDE_CODE_", "OPEN_FACTORY_", "CODEX_", "OPENAI_"],
   suffixes: ["_HELPER"],
 } as const satisfies {
   names: readonly string[];

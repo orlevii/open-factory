@@ -4,6 +4,7 @@ import {
   type AgentConfigFile,
   type AgentSummary,
   ApiError,
+  agentConfigFilesFor,
   IDENTITY_NOT_SAVED,
   type ProfileIssue,
 } from "@open-factory/shared";
@@ -37,6 +38,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { isTerminated } from "@/features/agents/is-terminated";
 import { isRunning, useHandle, useRunningReports } from "@/features/agents/use-agent-index";
 import { agentDetailQueryOptions } from "@/features/session/api";
+import { harnessesQueryOptions } from "@/features/settings/api";
 import { agentConfigQueryOptions, cacheConfigured, configureAgent } from "./api";
 import { AgentConfigForm } from "./config-form";
 import { HeaderMenu, SaveAsProfileButton, ViewLinks } from "./config-header-actions";
@@ -55,11 +57,13 @@ import {
   useReorderLine,
 } from "./page-outcome";
 import { issueLine, RawFileTab } from "./raw-file-tab";
+import { RuntimeRiskContext, runtimeNeedsAck, useRuntimeRiskState } from "./runtime-risk";
 import type { RawTarget } from "./scope";
 import { SectionArrivalContext } from "./section";
 import { SectionNav, useSectionJump } from "./section-nav";
 import { type SectionId, sectionMarks } from "./sections";
 import { type AgentConfigDraft, identityFields, useAgentConfigDraft } from "./use-config-draft";
+import { readYamlRecord } from "./yaml-record";
 
 type Tab = "config" | AgentConfigFile;
 const isFile = (v: unknown): v is AgentConfigFile =>
@@ -69,6 +73,7 @@ const FILE_OF_PART: Record<string, AgentConfigFile> = {
   yaml: "agent.yaml",
   settings: "settings.json",
   mcp: "mcp.json",
+  codex: "codex.toml",
 };
 
 /** Where a "Show in file" lands: the issue's file, else the field path's; its line, else where its path is. */
@@ -190,6 +195,9 @@ function AgentConfigEditor({
   const agentRef = agent.ref;
   const qc = useQueryClient();
   const draft = useAgentConfigDraft(agentRef);
+  // A switch to Local on a harness with a local risk needs the human's acknowledgement with the save (spec §17.1a).
+  const risk = useRuntimeRiskState();
+  const harnesses = useQuery(harnessesQueryOptions);
   const runningReports = useRunningReports(agentRef);
   // After a save that renamed the agent: "@dev is now @builder · Undo", until the next edit or until you leave.
   const [rename, setRename] = useState<RenameStatus | null>(null);
@@ -232,6 +240,8 @@ function AgentConfigEditor({
   const tabsId = useId();
   const saveId = useId();
   const labelId = (f: AgentConfigFile) => `${tabsId}-${f}`;
+  // The raw tabs: the neutral files and the agent's own harness-owned file (Codex: codex.toml, not settings.json).
+  const shownFiles = agentConfigFilesFor(agent.harness);
 
   // One draft: the files and the identity (spec §13.3a).
   const dirty = state.dirty.size > 0 || draft.identity.changed.length > 0;
@@ -346,8 +356,27 @@ function AgentConfigEditor({
     setOutcome(NO_PAGE_OUTCOME);
     const before = draft.identity.saved.handle;
     setRestored(null);
+    // The harness's `localRisk` is the server's: a save is not judged until the list is in (an unloaded list reads as no
+    // risk). A list that can't be had leaves the judgement to the server, which refuses an unacknowledged switch.
+    const list =
+      harnesses.data ?? (await qc.fetchQuery(harnessesQueryOptions).catch(() => undefined));
+    const localRisk = list?.find((h) => h.id === agent.harness)?.localRisk;
+    // Judged on the draft against what is saved, so an agent already Local, or an unrelated save, never asks.
+    const needsAck = runtimeNeedsAck(
+      localRisk,
+      readYamlRecord(state.saved?.["agent.yaml"] ?? "")?.runtime,
+      readYamlRecord(files["agent.yaml"])?.runtime,
+    );
+    if (needsAck && !risk.checked) {
+      risk.refuse();
+      setOutcome({ kind: "error", text: CONFIG_PAGE_MSG.hasErrors });
+      return;
+    }
     try {
-      const r = await actions.save();
+      const r = await actions.save(
+        needsAck && localRisk ? { acknowledgedRisk: localRisk } : undefined,
+      );
+      if (r) risk.reset();
       // A rename says so in the status region (no toast: the page is still here), with its Undo.
       if (r?.saved.identity && r.agent.handle !== before)
         setRename({ from: before, to: r.agent.handle, pending: false });
@@ -389,6 +418,7 @@ function AgentConfigEditor({
 
   function onDiscard() {
     setFormEpoch((n) => n + 1);
+    risk.reset();
     if (!dirty) return;
     actions.discard();
     setOutcome({ kind: "discarded", text: CONFIG_PAGE_MSG.discarded });
@@ -398,6 +428,7 @@ function AgentConfigEditor({
   async function onReload() {
     try {
       await actions.reload();
+      risk.reset();
       setFormEpoch((n) => n + 1);
       setOutcome(NO_PAGE_OUTCOME);
       // The Reload button went with the stale line: focus moves to Save, the next step.
@@ -449,14 +480,20 @@ function AgentConfigEditor({
         // A container: the strip turns into the Select by its own width, so 200% text gets it too.
         className="@container min-w-0 gap-4"
       >
-        <TabSelect tab={tab} onTab={setTab} dirty={state.dirty} errorFiles={errorFiles} />
+        <TabSelect
+          tab={tab}
+          onTab={setTab}
+          files={shownFiles}
+          dirty={state.dirty}
+          errorFiles={errorFiles}
+        />
         <TabsList className="h-9! w-full justify-start gap-1 overflow-x-auto rounded-none border-b p-0 @max-[40rem]:hidden">
           <TabsTrigger value="config" className={TAB}>
             {CONFIG_PAGE_COPY.tabForm}
           </TabsTrigger>
           {/* The form's label is Geist; the file tabs are filenames, mono. A 1px rule sets them apart. */}
           <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 self-center bg-border" />
-          {AGENT_CONFIG_FILES.map((f) => (
+          {shownFiles.map((f) => (
             <TabsTrigger key={f} value={f} className={`${TAB} font-mono`}>
               {errorFiles.has(f) ? (
                 <>
@@ -482,22 +519,24 @@ function AgentConfigEditor({
             {/* No max width of its own: the form ends where the tab strip does, at the page column's edge. */}
             <div data-slot="config-form-column" className="min-w-0">
               <SectionArrivalContext value={jump.arrival}>
-                <AgentConfigForm
-                  key={formEpoch}
-                  state={state}
-                  actions={formActions}
-                  identity={identity}
-                  avatarVersion={agent.avatarVersion}
-                  harness={agent.harness}
-                  meta={meta}
-                  readOnly={readOnly}
-                  onShowRaw={onShowRaw}
-                />
+                <RuntimeRiskContext value={risk}>
+                  <AgentConfigForm
+                    key={formEpoch}
+                    state={state}
+                    actions={formActions}
+                    identity={identity}
+                    avatarVersion={agent.avatarVersion}
+                    harness={agent.harness}
+                    meta={meta}
+                    readOnly={readOnly}
+                    onShowRaw={onShowRaw}
+                  />
+                </RuntimeRiskContext>
               </SectionArrivalContext>
             </div>
           </div>
         </TabsContent>
-        {AGENT_CONFIG_FILES.map((f) => (
+        {shownFiles.map((f) => (
           <TabsContent key={f} value={f} className="min-w-0 max-w-[44rem]">
             <RawFileTab
               agentRef={agentRef}
@@ -553,11 +592,13 @@ const TAB =
 function TabSelect({
   tab,
   onTab,
+  files,
   dirty,
   errorFiles,
 }: {
   tab: Tab;
   onTab(t: Tab): void;
+  files: readonly AgentConfigFile[];
   dirty: ReadonlySet<AgentConfigFile>;
   errorFiles: ReadonlySet<string>;
 }) {
@@ -578,7 +619,7 @@ function TabSelect({
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="config">{CONFIG_PAGE_COPY.tabForm}</SelectItem>
-          {AGENT_CONFIG_FILES.map((f) => (
+          {files.map((f) => (
             <SelectItem key={f} value={f} className="font-mono">
               {label(f)}
             </SelectItem>

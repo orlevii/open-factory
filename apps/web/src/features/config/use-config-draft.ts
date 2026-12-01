@@ -53,6 +53,8 @@ export type ConfigDraft<R = unknown> = {
   state: {
     /** Every file's text as edited: the loaded text where unedited, "" for an absent file. */
     files: Record<AgentConfigFile, string>;
+    /** The files as saved (what the edits are against): the form compares a pending change with them. */
+    saved?: Readonly<Record<AgentConfigFile, string>>;
     dirty: ReadonlySet<AgentConfigFile>;
     /** The last refused save's issues while there is one, else the loaded files' issues. */
     issues: readonly ProfileIssue[];
@@ -78,7 +80,7 @@ export type ConfigDraft<R = unknown> = {
      * sent, the files changed since they were read (`meta.stale`) or the server refused them (`state.issues`).
      * Throws any other error.
      */
-    save: () => Promise<R | null>;
+    save: (opts?: SaveOptions) => Promise<R | null>;
     /**
      * After a stale save: fetches the files as they are now and drops the edits (nothing is merged, spec §8.3). A
      * failed fetch rejects and keeps the edits.
@@ -87,6 +89,8 @@ export type ConfigDraft<R = unknown> = {
   };
   meta: { saving: boolean; stale: boolean };
 };
+/** What a save sends beside the files: the id of the risk the human acknowledged (spec §17.1a). */
+export type SaveOptions = { acknowledgedRisk?: string };
 /** The agent's draft: its files, and its identity beside them (spec §13.3a), saved by one request. */
 export type AgentConfigDraft = ConfigDraft<ConfigureAgentResponse> & { identity: IdentityDraft };
 
@@ -118,6 +122,14 @@ export function useAgentConfigDraft(ref: string): AgentConfigDraft {
         AGENT_CONFIG_FILES.map((f) => [f, edits[f]?.content ?? read(loaded, f).content]),
       ) as Record<AgentConfigFile, string>,
     [edits, loaded],
+  );
+  const savedFiles = useMemo(
+    () =>
+      Object.fromEntries(AGENT_CONFIG_FILES.map((f) => [f, read(loaded, f).content])) as Record<
+        AgentConfigFile,
+        string
+      >,
+    [loaded],
   );
   // An edit back to the text it started from is dropped (setFile), so every kept edit is a change.
   const dirty = useMemo(
@@ -165,91 +177,97 @@ export function useAgentConfigDraft(ref: string): AgentConfigDraft {
     setRefused(null);
   }, []);
 
-  const save = useCallback(async () => {
-    const changes: NonNullable<ConfigureAgentBody["files"]> = {};
-    for (const f of AGENT_CONFIG_FILES) {
-      const e = edits[f];
-      if (e) changes[f] = { content: e.content, baseHash: e.base.hash };
-    }
-    const sendFiles = Object.keys(changes).length > 0;
-    const sent = idEdit && idChanged.length > 0 ? idEdit : null;
-    if (!sendFiles && !sent) return null;
-    if (sent) {
-      // The server's rules, checked before sending so the message lands on the field (the server stays the backstop).
-      const fields: NonNullable<Refused>["fields"] = {};
-      for (const k of idChanged) {
-        const m = identityCheck(k, sent.values);
-        if (m) fields[k] = m;
+  const save = useCallback(
+    async (opts?: SaveOptions) => {
+      const changes: NonNullable<ConfigureAgentBody["files"]> = {};
+      for (const f of AGENT_CONFIG_FILES) {
+        const e = edits[f];
+        if (e) changes[f] = { content: e.content, baseHash: e.base.hash };
       }
-      if (Object.keys(fields).length > 0) {
-        setIdRefused({ fields });
-        return null;
+      const sendFiles = Object.keys(changes).length > 0;
+      const sent = idEdit && idChanged.length > 0 ? idEdit : null;
+      if (!sendFiles && !sent) return null;
+      if (sent) {
+        // The server's rules, checked before sending so the message lands on the field (the server stays the backstop).
+        const fields: NonNullable<Refused>["fields"] = {};
+        for (const k of idChanged) {
+          const m = identityCheck(k, sent.values);
+          if (m) fields[k] = m;
+        }
+        if (Object.keys(fields).length > 0) {
+          setIdRefused({ fields });
+          return null;
+        }
       }
-    }
-    const body: ConfigureAgentBody = {
-      ...(sent ? { identity: identityBody(sent.values, idChanged, sent.version) } : {}),
-      ...(sendFiles ? { files: changes } : {}),
-    };
-    try {
-      const r = await mutateAsync(body);
-      // Same tick: what saved lands in the cache as the edits that were sent leave the draft. An edit made while the
-      // save was in flight stays: on a sent file it is based on the file as saved (its new hash), so the next save
-      // isn't stale; on a file the save didn't send it keeps the base it was edited against.
-      cacheConfigured(qc, ref, r);
-      const savedFiles = r.files;
-      if (savedFiles)
-        setEdits((prev) => {
-          const out: FileEdits = {};
-          for (const f of AGENT_CONFIG_FILES) {
-            const e = prev[f];
-            if (!e) continue;
-            const was = changes[f];
-            // A file this save didn't send keeps its base: a host change to it since must still refuse as stale.
-            if (!was) {
-              out[f] = e;
-              continue;
+      const body: ConfigureAgentBody = {
+        ...(sent ? { identity: identityBody(sent.values, idChanged, sent.version) } : {}),
+        ...(sendFiles ? { files: changes } : {}),
+        ...(opts?.acknowledgedRisk ? { acknowledgedRisk: opts.acknowledgedRisk } : {}),
+      };
+      try {
+        const r = await mutateAsync(body);
+        // Same tick: what saved lands in the cache as the edits that were sent leave the draft. An edit made while the
+        // save was in flight stays: on a sent file it is based on the file as saved (its new hash), so the next save
+        // isn't stale; on a file the save didn't send it keeps the base it was edited against.
+        cacheConfigured(qc, ref, r);
+        const savedFiles = r.files;
+        if (savedFiles)
+          setEdits((prev) => {
+            const out: FileEdits = {};
+            for (const f of AGENT_CONFIG_FILES) {
+              const e = prev[f];
+              if (!e) continue;
+              const was = changes[f];
+              // A file this save didn't send keeps its base: a host change to it since must still refuse as stale.
+              if (!was) {
+                out[f] = e;
+                continue;
+              }
+              if (e.content === was.content) continue;
+              const base = read(savedFiles, f);
+              if (e.content !== base.content) out[f] = { content: e.content, base };
             }
-            if (e.content === was.content) continue;
-            const base = read(savedFiles, f);
-            if (e.content !== base.content) out[f] = { content: e.content, base };
-          }
-          return out;
-        });
-      // A partial save (`failed: "identity"`) keeps the identity edit as it was: the files are the new baseline and
-      // only the identity stays dirty, to try again.
-      const savedIdentity = r.identity;
-      if (sent && r.saved.identity)
-        setIdEdit((prev) => {
-          if (!prev || changedKeys(prev.values, sent.values).length === 0) return null;
-          // Edited while saving: the edit stays, now against the server's values at their new version.
-          if (!savedIdentity) return prev;
-          const base = identityValues(savedIdentity.values);
-          if (changedKeys(prev.values, base).length === 0) return null;
-          return { values: prev.values, base, version: savedIdentity.version };
-        });
-      setIdRefused(null);
-      setStale(false);
-      setRefused(null);
-      return r;
-    } catch (e) {
-      if (e instanceof ApiError && e.code === "config_stale") {
-        setStale(true);
-        return null;
+            return out;
+          });
+        // A partial save (`failed: "identity"`) keeps the identity edit as it was: the files are the new baseline and
+        // only the identity stays dirty, to try again.
+        const savedIdentity = r.identity;
+        if (sent && r.saved.identity)
+          setIdEdit((prev) => {
+            if (!prev || changedKeys(prev.values, sent.values).length === 0) return null;
+            // Edited while saving: the edit stays, now against the server's values at their new version.
+            if (!savedIdentity) return prev;
+            const base = identityValues(savedIdentity.values);
+            if (changedKeys(prev.values, base).length === 0) return null;
+            return { values: prev.values, base, version: savedIdentity.version };
+          });
+        setIdRefused(null);
+        setStale(false);
+        setRefused(null);
+        return r;
+      } catch (e) {
+        if (e instanceof ApiError && e.code === "config_stale") {
+          setStale(true);
+          return null;
+        }
+        const body =
+          e instanceof ApiError && e.code === "config_invalid"
+            ? issuesBody.safeParse(e.body)
+            : null;
+        if (body?.success) {
+          setRefused(body.data.issues);
+          return null;
+        }
+        const fields = sent && e instanceof ApiError ? identityFields(e.body) : null;
+        if (fields) {
+          setIdRefused({ fields });
+          return null;
+        }
+        throw e;
       }
-      const body =
-        e instanceof ApiError && e.code === "config_invalid" ? issuesBody.safeParse(e.body) : null;
-      if (body?.success) {
-        setRefused(body.data.issues);
-        return null;
-      }
-      const fields = sent && e instanceof ApiError ? identityFields(e.body) : null;
-      if (fields) {
-        setIdRefused({ fields });
-        return null;
-      }
-      throw e;
-    }
-  }, [edits, idEdit, idChanged, mutateAsync, qc, ref]);
+    },
+    [edits, idEdit, idChanged, mutateAsync, qc, ref],
+  );
 
   const reload = useCallback(async () => {
     // A failed fetch keeps the edits: dropping them against stale files would lose them for nothing.
@@ -278,6 +296,7 @@ export function useAgentConfigDraft(ref: string): AgentConfigDraft {
     identity,
     state: {
       files,
+      saved: savedFiles,
       dirty,
       issues: refused ?? data.issues,
       effective: data.effective,

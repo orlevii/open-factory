@@ -432,6 +432,8 @@ export function buildRows(events: SessionEvent[]): {
     } else if (e.type === "tool_call") calls++;
     else if (e.type === "usage") usage = e;
     // A stop asked in this turn: an error result after it is the call being cut short.
+    // The turn_end of that turn says the same as the "@x interrupted" row: one row, not two.
+    const endsInterrupted = e.type === "turn_end" && e.isError && stopAsked;
     if (e.type === "turn_started" || e.type === "turn_end") stopAsked = false;
     else if (e.type === "control" && e.cmd === "interrupt") stopAsked = true;
     if (e.type === "exited") {
@@ -684,8 +686,10 @@ export function buildRows(events: SessionEvent[]): {
         break;
       }
       case "turn_end":
-        if (e.isError) top.push({ kind: "quiet", seq: se.seq, event: e, key: `${se.seq}` });
-        else if (!e.command && usage) {
+        if (e.isError) {
+          if (!endsInterrupted)
+            top.push({ kind: "quiet", seq: se.seq, event: e, key: `${se.seq}` });
+        } else if (!e.command && usage) {
           top.push({
             kind: "turn_footer",
             seq: se.seq,

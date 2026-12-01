@@ -25,10 +25,10 @@ import { MiddleTruncate } from "@/components/middle-truncate";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { closeInstantly, Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
-import { CONFIG_PAGE_COPY } from "@/features/config/messages";
+import { CONFIG_PAGE_COPY, RUN_SETTINGS_COPY } from "@/features/config/messages";
 import { schedulesListOptions } from "@/features/schedules/api";
 import { ScheduleTime } from "@/features/schedules/schedule-time";
-import { usersQueryOptions } from "@/features/settings/api";
+import { harnessesQueryOptions, usersQueryOptions } from "@/features/settings/api";
 import { preloadSheet } from "@/features/sheets/sheet-bodies";
 import { openSheet } from "@/features/sheets/sheet-store";
 import { agentTasksOptions } from "@/features/tasks/api";
@@ -39,10 +39,11 @@ import { MOBILE, useMedia, WIDE, XWIDE } from "@/lib/breakpoints";
 import { usePref } from "@/lib/prefs";
 import { useShortcut } from "@/lib/shortcuts";
 import { isTerminated } from "../agents/is-terminated";
+import { LocalFullAccessBadge, useLocalRiskLabel } from "../agents/local-risk";
 import { agentsListQueryOptions } from "./api";
 import { BackgroundTaskRow } from "./background-task-row";
 import { CronsSegment } from "./crons-popover";
-import { atPhrase } from "./format";
+import { atPhrase, formatTokens } from "./format";
 import { canPin, PinButton } from "./live-line";
 import { LINK_CLASS } from "./message-block";
 import { RestartNowButton } from "./restart-now-button";
@@ -60,7 +61,7 @@ const MAX_WORK = 5;
 const CLAMP_CHARS = 140;
 
 export const WHATS_KEPT =
-  "The session history stays here for good. The workspace (its files and Claude config) is deleted 3 days after it was terminated, unless you pin it. Worktrees and branches it made in projects are never deleted.";
+  "The session history stays here for good. The workspace (its files and agent config) is deleted 3 days after it was terminated, unless you pin it. Worktrees and branches it made in projects are never deleted.";
 
 /** "Terminated by @lead today at 14:32." or, for the inactivity TTL, "Terminated on … after 3 days
  *  without activity." */
@@ -461,11 +462,18 @@ function Usage({ agent }: { agent: AgentSummary }) {
   const usage = useQuery({ ...agentsUsageQuery("rolling7"), select }).data;
   const t = usage && (usage.kind === "ephemeral" ? usage.own : usage.total);
   const cost = t && t.turns > 0 ? formatCostTotal(t) : null;
+  // No known dollars (a Codex agent): the tokens say what it used; a bare dash says nothing (spec §8.4).
+  const line =
+    t && cost === "—"
+      ? `${formatTokens(t.inputTokens + t.outputTokens)} tokens · 7d`
+      : cost
+        ? `${cost} est. · 7d`
+        : null;
   return (
     <Section title="Usage">
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-muted-foreground tabular-nums">
-          {cost ? `${cost} est. · 7d` : usage === undefined ? "" : "No turns in the last 7 days"}
+          {line ?? (usage === undefined ? "" : "No turns in the last 7 days")}
         </span>
         <Link
           to="/agents/$ref/usage"
@@ -481,14 +489,28 @@ function Usage({ agent }: { agent: AgentSummary }) {
 }
 
 /**
- * A model or effort, as stored (an alias or an id), or "Claude Code default" when the agent sets none.
+ * A model or effort, as stored (an alias or an id), or "<Harness> default" (the harness list's label; "Unknown" when it names none) when the agent sets none.
  * "· after this turn" while a restart that applies it is pending: the running process still has the old one.
  */
-function ConfigValue({ resolved, pending }: { resolved: AgentSummary["model"]; pending: boolean }) {
+function ConfigValue({
+  resolved,
+  pending,
+  harness,
+}: {
+  resolved: AgentSummary["model"];
+  pending: boolean;
+  harness: string | null | undefined;
+}) {
+  const list = useQuery(harnessesQueryOptions).data;
+  const label = list?.find((h) => h.id === harness)?.label;
   return (
     <>
       {resolved === null ? (
-        "Claude Code default"
+        label ? (
+          `${label} default`
+        ) : list ? (
+          <span className="text-muted-foreground">{RUN_SETTINGS_COPY.unknownHarness}</span>
+        ) : null
       ) : (
         <span className="font-mono [overflow-wrap:anywhere]">{resolved}</span>
       )}
@@ -524,6 +546,7 @@ function ImageRef({ reference }: { reference: string }) {
 }
 
 function Runtime({ agent }: { agent: AgentSummary }) {
+  const riskLabel = useLocalRiskLabel(agent.harness, agent.runtime);
   // The restart that is pending applies these lines ("model: sonnet → opus"); a row says so only for its own.
   const pendingFor = (field: "model" | "effort") =>
     agent.restartPending && agent.restartChanges.some((l) => l.startsWith(field));
@@ -549,11 +572,19 @@ function Runtime({ agent }: { agent: AgentSummary }) {
         )}
         <dt className="text-muted-foreground">Model</dt>
         <dd className="min-w-0">
-          <ConfigValue resolved={agent.model} pending={pendingFor("model")} />
+          <ConfigValue
+            resolved={agent.model}
+            pending={pendingFor("model")}
+            harness={agent.harness}
+          />
         </dd>
         <dt className="text-muted-foreground">Effort</dt>
         <dd className="min-w-0">
-          <ConfigValue resolved={agent.effort} pending={pendingFor("effort")} />
+          <ConfigValue
+            resolved={agent.effort}
+            pending={pendingFor("effort")}
+            harness={agent.harness}
+          />
         </dd>
         {agent.runtime === "docker" && agent.image && (
           <>
@@ -590,7 +621,8 @@ function Runtime({ agent }: { agent: AgentSummary }) {
         )}
       </dl>
       {agent.runtime === "local" && (
-        <p className="flex flex-wrap items-center gap-x-1.5">
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          {riskLabel ? <LocalFullAccessBadge /> : null}
           <span>
             Unsandboxed
             {agent.runtimeDisabled && (

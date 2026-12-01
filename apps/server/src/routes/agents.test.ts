@@ -264,6 +264,44 @@ test("an archived agent refuses messages (as a result), compact and interrupt (4
   }
 });
 
+test("create takes a model and an effort into agent.yaml, and refuses an effort the harness lacks", async () => {
+  const credId = randomUUID();
+  await t.db.insert(schema.credentials).values({
+    id: credId,
+    name: "model-key",
+    harness: "claude",
+    kind: "oauth_token",
+    valueEnc: t.app.vault.seal("tok", `credentials:${credId}`),
+  });
+  const body = {
+    harness: "claude",
+    runtime: "local",
+    credential: "model-key",
+    reportsTo: await t.refOf("or"),
+  };
+  const bad = await req("POST", "/api/agents", {
+    ...body,
+    handle: "tuned0",
+    model: "opus",
+    effort: "ultra",
+  });
+  expect(bad.statusCode).toBe(400);
+  expect(JSON.stringify(bad.json())).toContain("doesn't support effort ultra");
+  const ok = await req("POST", "/api/agents", {
+    ...body,
+    handle: "tuned",
+    model: "opus",
+    effort: "high",
+  });
+  expect(ok.statusCode).toBe(201);
+  const yaml = readFileSync(
+    path.join(agentConfigDir(t.factoryHome, ok.json().agent.ref), "agent.yaml"),
+    "utf8",
+  );
+  expect(yaml).toMatch(/^model: opus$/m);
+  expect(yaml).toMatch(/^effort: high$/m);
+});
+
 test("agent management routes: create, patch, archive, unarchive, list filter, bad handles", async () => {
   const t2 = await makeTestApp({ harnesses: { claude: { driver: new FakeDriver() } } });
   try {

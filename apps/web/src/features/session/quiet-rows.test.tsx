@@ -83,6 +83,15 @@ test("the retrying message shows control characters as tokens", async () => {
   expect(screen.getByText("bad⟨ESC⟩[31mred")).toBeInTheDocument();
 });
 
+test("the expanded retry payload is unboxed mono, like a notice payload", async () => {
+  show([ev({ type: "retrying", attempt: 1, max: 5, message: "overloaded" })]);
+  await userEvent.click(screen.getByText("Retrying (1/5)…"));
+  const payload = screen.getByText("overloaded");
+  expect(payload.tagName).toBe("PRE");
+  expect(payload.className).toContain("font-mono");
+  expect(payload.className).not.toMatch(/border|bg-code/);
+});
+
 test("retries in different turns are separate rows", () => {
   const rows = buildRows([
     retry(1),

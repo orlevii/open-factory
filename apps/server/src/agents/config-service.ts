@@ -17,6 +17,8 @@ import {
 } from "@open-factory/shared";
 import { and, asc, eq } from "drizzle-orm";
 import { ApiError } from "../errors.ts";
+import { effortLookupFor } from "../harnesses/efforts.ts";
+import type { HarnessRegistry } from "../harnesses/types.ts";
 import type { KitIndex } from "../kits/kit-index.ts";
 import {
   type AgentRecord,
@@ -102,7 +104,9 @@ export async function configRefs(
   const names = (rows: { name: string }[]) => new Set(rows.map((r) => r.name));
   const [projects, credentials, profiles, secrets, validKits] = await Promise.all([
     db.select({ name: schema.projects.name }).from(schema.projects),
-    db.select({ name: schema.credentials.name }).from(schema.credentials),
+    db
+      .select({ name: schema.credentials.name, harness: schema.credentials.harness })
+      .from(schema.credentials),
     db
       .select({ name: schema.profiles.name })
       .from(schema.profiles)
@@ -112,7 +116,7 @@ export async function configRefs(
   ]);
   return {
     projects: names(projects),
-    credentials: names(credentials),
+    credentials: new Map(credentials.map((c) => [c.name, c.harness])),
     profiles: names(profiles),
     secrets: new Set(secrets.map((s) => s.key)),
     kits: validKits,
@@ -137,6 +141,8 @@ export class ConfigService {
       /** The identity half of a configure: its checks and restart set are `AgentService.planUpdate`'s. */
       agents: Pick<AgentService, "planUpdate" | "writePlan" | "summary">;
       log: Pick<RuntimeLog, "error">;
+      /** Judges an effort against the model (spec §13.6); without it no effort is checked. */
+      harnesses?: Pick<HarnessRegistry, "get">;
     },
   ) {}
 
@@ -200,21 +206,30 @@ export class ConfigService {
         secrets: {},
       };
     // Hand edits aren't validated at write: they show here as issues (spec §10.2).
+    const efforts = await effortLookupFor(this.d.harnesses, parsed.doc);
     const issues = validateConfigWrite({
+      ...(efforts ? { efforts } : {}),
       target: "agent",
       persistent: row.kind === "persistent",
       before: parsed.doc,
       after: parsed.doc,
       actor: VIEWER,
+      handle: row.handle,
       refs: await this.refs(),
       local: false,
       localKits: new Set(),
       localRuntimeAllowed: this.d.localRuntimeAllowed(),
     });
     const current = await this.effectiveOrNull(row);
+    // What the agent's harness can't run in the effective config (Codex's MCP headers): errors, like the start's.
+    const harnessIssues = current
+      ? (this.d.harnesses?.get(current.config.harness).configIssues?.({
+          mcpServers: current.capabilities.mcpServers,
+        }) ?? [])
+      : [];
     const config: AgentConfigResponse = {
       files,
-      issues,
+      issues: [...issues, ...harnessIssues],
       effective: current
         ? {
             values: {
@@ -343,7 +358,7 @@ export class ConfigService {
     const identity = body.identity
       ? (({ version, ...fields }) => ({ fields, version }))(body.identity)
       : undefined;
-    return this.configureAt(ref, identity, body.files, actor, warnings);
+    return this.configureAt(ref, identity, body.files, actor, warnings, body.acknowledgedRisk);
   }
 
   /**
@@ -366,6 +381,7 @@ export class ConfigService {
     files: ConfigChangesInput | undefined,
     actor: Actor,
     warnings: string[],
+    acknowledgedRisk?: string,
   ): Promise<ConfigureAgentResponse> {
     this.assertConfigurable(await this.rowByRef(ref));
     const done = await this.d.lock.run(ref, async () => {
@@ -378,7 +394,9 @@ export class ConfigService {
         ? await this.d.agents.planUpdate(ref, identity.fields, actor, warnings)
         : undefined;
       const filePlan =
-        files && Object.keys(files).length ? await this.checkFiles(row, files, actor) : undefined;
+        files && Object.keys(files).length
+          ? await this.checkFiles(row, files, actor, acknowledgedRisk)
+          : undefined;
 
       // With an identity write the file's restart check is deferred until after it (below): a restart begun here could
       // start the agent again before the identity row is written.
@@ -446,6 +464,7 @@ export class ConfigService {
     row: AgentRecord,
     changes: ConfigChangesInput,
     actor: Actor,
+    acknowledgedRisk?: string,
   ): Promise<FilePlan> {
     const ref = row.ref;
     const current = await this.d.store.read(ref);
@@ -492,7 +511,9 @@ export class ConfigService {
         ? await this.d.kits.locallyCarried(strs(after.doc.yaml.kits).filter((k) => !hadKits.has(k)))
         : new Set<string>();
     const persona = changes["AGENTS.md"]?.content;
+    const efforts = await effortLookupFor(this.d.harnesses, after.doc);
     const issues = validateConfigWrite({
+      ...(efforts ? { efforts } : {}),
       target: "agent",
       persistent: true,
       before: beforeDoc,
@@ -501,10 +522,12 @@ export class ConfigService {
       after: after.doc,
       ...(persona !== undefined ? { afterPersona: persona } : {}),
       actor,
+      handle: row.handle,
       refs: await this.refs(),
       local,
       localKits,
       localRuntimeAllowed: this.d.localRuntimeAllowed(),
+      acknowledgedRisk,
     });
     if (issues.length) throw invalid(issues);
     return { row, changes };

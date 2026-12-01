@@ -187,5 +187,8 @@ export class FakeDockerClient implements DockerClient {
   }
 }
 
-/** The adapters' image labels a `ContainerManager` under test reads (Claude's, as in the real registry). */
-export const testImageLabels = () => ({ claude: "io.open-factory.claude.version" });
+/** The adapters' image labels a `ContainerManager` under test reads (as in the real registry). */
+export const testImageLabels = () => ({
+  claude: "io.open-factory.claude.version",
+  codex: "io.open-factory.codex.version",
+});

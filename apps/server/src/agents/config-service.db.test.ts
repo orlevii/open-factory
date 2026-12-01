@@ -3,10 +3,14 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@open-factory/db";
+import { localTransport } from "@open-factory/harness";
 import { type Actor, HARNESS_FIXED, LOCAL_RUNTIME_REFUSAL } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { ApiError } from "../errors.ts";
+import { createClaudeAdapter } from "../harnesses/claude/index.ts";
+import { createCodexAdapter } from "../harnesses/codex/adapter.ts";
+import { createHarnessRegistry } from "../harnesses/registry.ts";
 import type { KitIndex } from "../kits/kit-index.ts";
 import { testKitIndex } from "../kits/testing/fake-kits.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
@@ -21,6 +25,7 @@ import { AgentConfigStore, CONFIG_STALE } from "./config-store.ts";
 import { EventStore } from "./event-store.ts";
 import { PolicyInputs } from "./policy-inputs.ts";
 import { seedConfigAgent } from "./testing/config-agents.ts";
+import { FakeDriver } from "./testing/fake-driver.ts";
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
 let home: string;
@@ -28,6 +33,7 @@ let store: AgentConfigStore;
 let resolver: ConfigResolver;
 let kits: KitIndex;
 let cfg: ConfigService;
+let svcDeps: ConstructorParameters<typeof ConfigService>[0];
 let ref: string;
 let agentId: string;
 const human: Actor = { kind: "human", ref: "k7x2m9qd", handle: "or" };
@@ -78,6 +84,13 @@ beforeAll(async () => {
     kind: "oauth_token",
     valueEnc: Buffer.from("x"),
   });
+  await t.db.insert(schema.credentials).values({
+    id: randomUUID(),
+    name: "openai",
+    harness: "codex",
+    kind: "api_key",
+    valueEnc: Buffer.from("x"),
+  });
   agentId = randomUUID();
   ref = (await seedTestPrincipal(t.db, "agent", "dev", agentId)).ref;
   await t.db.insert(schema.agents).values({ id: agentId, displayName: "Dev", reportsTo: or.id });
@@ -124,7 +137,7 @@ beforeAll(async () => {
     kits,
     profiles: { scan: async () => {} },
   });
-  cfg = new ConfigService({
+  svcDeps = {
     db: t.db,
     store,
     resolver,
@@ -138,7 +151,8 @@ beforeAll(async () => {
     // Identity is configure's (config-service.configure.db.test.ts); these tests save files only.
     agents: {} as never,
     log: { error: () => {} },
-  });
+  };
+  cfg = new ConfigService(svcDeps);
   await store.create(ref, { "agent.yaml": YAML, "AGENTS.md": "You review UI.\n" });
 });
 afterAll(async () => {
@@ -687,5 +701,84 @@ describe("kits: through the one validator", () => {
     expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
     await saveYaml(`${YAML}kits: [acme]\n`, human);
     expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(`${YAML}kits: [acme]\n`);
+  });
+});
+
+test.each([
+  ["a human", human],
+  ["an agent", agentActor],
+])(
+  "%s changing the credential to another harness's is refused, naming both; the file is untouched",
+  async (_n, actor) => {
+    const err = await refusal(saveYaml(YAML.replace("work", "openai"), actor));
+    expect(err).toMatchObject({ status: 400, code: "config_invalid" });
+    expect(err.extra).toMatchObject({
+      issues: [
+        {
+          file: "agent.yaml",
+          path: "credential",
+          message: "openai is a Codex credential, but @dev runs Claude Code.",
+        },
+      ],
+    });
+    expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
+  },
+);
+
+test("changing the credential to another one of the agent's harness is saved", async () => {
+  await t.db.insert(schema.credentials).values({
+    id: randomUUID(),
+    name: "personal",
+    harness: "claude",
+    kind: "oauth_token",
+    valueEnc: Buffer.from("x"),
+  });
+  await saveYaml(YAML.replace("work", "personal"), human);
+  expect(readFileSync(configFile("agent.yaml"), "utf8")).toContain("credential: personal");
+  await saveYaml(YAML, human);
+});
+
+describe("the harness's own config issues (spec §13.4)", () => {
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: intentional ${VAR} literal in a test fixture, not a template
+  const MCP = '{ "mcpServers": { "s": { "command": "x", "args": ["${TOKEN}"] } } }\n';
+  const withHarnesses = () =>
+    new ConfigService({
+      ...svcDeps,
+      harnesses: createHarnessRegistry([
+        createCodexAdapter({
+          bins: { host: "codex", docker: "codex" },
+          stateDir: home,
+          dockerTransport: localTransport,
+        }),
+        createClaudeAdapter({
+          bins: { host: "claude", docker: "claude" },
+          driver: new FakeDriver(),
+          verifyDriver: new FakeDriver(),
+        }),
+      ]),
+    });
+  const asHarness = (harness: string) => {
+    writeFileSync(
+      configFile("agent.yaml"),
+      `harness: ${harness}\nruntime: docker\ncredential: work\n`,
+    );
+    writeFileSync(configFile("mcp.json"), MCP);
+  };
+  afterAll(() => rmSync(configFile("mcp.json"), { force: true }));
+
+  test("a Codex agent's Configure shows an MCP server Codex can't express", async () => {
+    asHarness("codex");
+    const c = await withHarnesses().getConfig(ref);
+    expect(c.issues).toContainEqual({
+      severity: "error",
+      file: "mcp.json",
+      message: "MCP server s in the agent's own mcp.json uses a header Codex can't express.",
+    });
+  });
+
+  test("a Claude agent with the same mcp.json shows no such issue", async () => {
+    asHarness("claude");
+    const c = await withHarnesses().getConfig(ref);
+    expect(c.issues.filter((i) => i.file === "mcp.json")).toEqual([]);
   });
 });

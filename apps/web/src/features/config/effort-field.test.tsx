@@ -36,9 +36,9 @@ test("picking an effort writes it into agent.yaml, and the unset item removes it
       <EffortField unsetLabel="Claude Code default" />
     </ScopeHarness>,
   );
-  expect(trigger()).toHaveTextContent("high");
+  expect(trigger()).toHaveTextContent("High");
   await userEvent.click(trigger());
-  await userEvent.click(await screen.findByRole("option", { name: "low" }));
+  await userEvent.click(await screen.findByRole("option", { name: "Low" }));
   expect(onYaml).toHaveBeenLastCalledWith({ effort: "low" });
   await userEvent.click(trigger());
   await userEvent.click(await screen.findByRole("option", { name: "Claude Code default" }));
@@ -55,6 +55,6 @@ test("read-only page: the effort is text, with no select", () => {
       <EffortField />
     </ScopeHarness>,
   );
-  expect(staticValue("Effort")).toHaveTextContent("high");
+  expect(staticValue("Effort")).toHaveTextContent("High");
   expect(screen.queryByRole("combobox")).toBeNull();
 });

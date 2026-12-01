@@ -35,7 +35,7 @@ import { runSetupToken } from "./credentials/sign-in/setup-token.ts";
 import { Vault } from "./crypto/vault.ts";
 import { registerErrorHandlers } from "./errors.ts";
 import { buildHarnessRegistry } from "./harnesses/index.ts";
-import type { HarnessOverrides, ImageLabels } from "./harnesses/types.ts";
+import type { HarnessOverrides, HarnessRegistry, ImageLabels } from "./harnesses/types.ts";
 import { KitIndex } from "./kits/kit-index.ts";
 import { LibraryIndex } from "./library/library-index.ts";
 import { LibrarySweep, skillDirsInUse } from "./library/library-sweep.ts";
@@ -292,6 +292,21 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     changes: () => configChanges,
   });
   await kits.ensureDefault();
+  const harnesses = buildHarnessRegistry({
+    bins: config.harnessBins,
+    image: { docker: deps.imageProbe ?? docker, ref: config.defaultImage },
+    log: app.log,
+    stateDir: path.join(config.factoryHome, "state"),
+    dockerTransport: dockerTransport({
+      docker,
+      containers,
+      commOf: (id) => harnesses.get(id).binary.name,
+      homeScrubOf: (id) => harnesses.get(id).dockerHomeScrub ?? [],
+    }),
+    ...(deps.harnesses ? { overrides: deps.harnesses } : {}),
+  });
+  // Once, at boot: a harness whose binary doesn't run is reported not installed, and the server still starts.
+  await harnesses.probe();
   const profiles: ProfileIndex = new ProfileIndex({
     db: deps.db,
     config,
@@ -300,6 +315,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     configs: configStore,
     kits,
     log: app.log,
+    harnesses,
   });
   const resolver = new ConfigResolver({
     configs: configStore,
@@ -308,19 +324,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     serverImage: config.defaultImage,
     warmWindowMinutes: () => settings.get().warmWindowMinutes,
   });
-  const harnesses = buildHarnessRegistry({
-    bins: config.harnessBins,
-    image: { docker: deps.imageProbe ?? docker, ref: config.defaultImage },
-    log: app.log,
-    dockerTransport: dockerTransport({
-      docker,
-      containers,
-      commOf: (id) => harnesses.get(id).binary.name,
-    }),
-    ...(deps.harnesses ? { overrides: deps.harnesses } : {}),
-  });
-  // Once, at boot: a harness whose binary doesn't run is reported not installed, and the server still starts.
-  await harnesses.probe();
   const workspace = new Workspace({
     factoryHome: config.factoryHome,
     library,
@@ -463,6 +466,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     configChanges,
     agents,
     log: app.log,
+    harnesses,
   });
   app.decorate("configs", configs);
   app.decorate("configStore", configStore);
@@ -720,6 +724,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
       neighborhood,
       runtimes,
       resolver,
+      harnesses,
       spawner,
       terminator,
       profiles,
@@ -798,6 +803,7 @@ async function listenForAgents(
     neighborhood: Neighborhood;
     runtimes: AgentRuntimes;
     resolver: ConfigResolver;
+    harnesses: HarnessRegistry;
     spawner: SpawnPort;
     terminator: TerminatePort;
     profiles: Pick<ProfileIndex, "spawnable">;
@@ -830,12 +836,13 @@ async function listenForAgents(
       // descriptions and skills are the profiles' current ones. With none left, only terminate_agent stays.
       const spawnable = spawns ? await d.profiles.spawnable(started.maySpawn) : [];
       return [
-        sendMessageTool(d.router),
+        sendMessageTool(d.router, started?.harness),
         sendCommandTool({
           caller,
           runtimes: d.runtimes,
           store: d.store,
           resolver: d.resolver,
+          harnesses: d.harnesses,
           spawned: caller.kind === "ephemeral",
         }),
         ...taskTools({
@@ -885,6 +892,7 @@ async function listenForAgents(
                     spawnAgentTool({
                       spawn: d.spawner,
                       profiles: spawnable as [SpawnableProfile, ...SpawnableProfile[]],
+                      harness: started?.harness,
                     }),
                   ]
                 : []),

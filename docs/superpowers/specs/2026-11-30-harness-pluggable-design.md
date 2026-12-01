@@ -191,7 +191,7 @@ The web reads the same flags from `AgentSummary.capabilities`.
 
 - Names stay unique across harnesses. `account_key` (nullable, unique per harness) holds the ChatGPT `account_id` for `chatgpt` credentials, so signing in again with the same account updates the same credential.
 - An agent's credential must be of the agent's harness. That's checked in one place, `validateConfigWrite`, for agents and profiles alike: "team-max is a Claude Code credential; @dev runs on Codex."
-- The Codex `auth.json` is mounted only into that agent's container (above). It's never logged or returned. The env-name module reserves `CODEX_HOME`, `OPENAI_API_KEY`, `CODEX_API_KEY` and the `CODEX_*` / `OPENAI_*` prefixes in tier 2 (agent actors), alongside `ANTHROPIC_*`/`CLAUDE_CODE_*`.
+- The Codex `auth.json` is mounted only into that agent's container (above). It's never logged or returned. The env-name module makes `CODEX_HOME` factory-owned (tier 1: refused for everyone in `env`, `secrets` and MCP server `env`, and dropped by `buildAgentEnv`). `OPENAI_API_KEY`, `CODEX_API_KEY` and the `CODEX_*` / `OPENAI_*` prefixes are in tier 2 (agent actors), alongside `ANTHROPIC_*`/`CLAUDE_CODE_*`.
 
 ### 8.2 Verification
 
@@ -449,7 +449,7 @@ Docker or local (`runtimes: ["docker", "local"]`), **Or decided 2026-11-30**, re
   - `[mcp_servers.*]` from the effective MCP servers (§13.4), including `factory`.
 - **`AGENTS.md`** in `CODEX_HOME`: the generated instructions (§15) with the persona. Codex's global instruction file is the analogue of `.claude-config/CLAUDE.md`.
 - **`workspace/AGENTS.md`**: the agent's notes, read natively as the project-level file (F17), exactly as for Claude.
-- **`rules/factory.rules`**: from the effective `forbidden_commands` (own ∪ spawner's).
+- **`rules/factory.rules`**: from the agent's own `forbidden_commands` in its `codex.toml` only (§9.3).
 - **`auth.json`**: §8.1.
 - **Skills:** linked into `workspace/.agents/skills/<name>` (repo scope, F17). It's scrubbed and relinked every start, like `.claude/skills`. `$CODEX_HOME/skills/` except `.system`, and, in Docker, the container user's `$HOME/.agents/skills/` (Codex's user scope, which persists in the container), are emptied every start, like `scrubAgentFolders`, so an agent can't plant a skill the factory never sees.
 - **Refused project config:** a `workspace/.codex/` folder with `config.toml`, `hooks.json` or `rules/` fails the start, like `checkProjectSettings`: "Remove .codex/config.toml from the workspace. Codex settings come from Configure."
@@ -464,6 +464,9 @@ Docker or local (`runtimes: ["docker", "local"]`), **Or decided 2026-11-30**, re
   - `remoteControl/status/changed`, `skills/changed`, `app/list/updated`, `account/updated`, `account/login/completed` (not session content);
   - `turn/diff/updated` (the per-item diffs carry it);
   - `item/commandExecution/outputDelta` (the final output arrives with the item);
+  - `serverRequest/resolved` (the host already answered the request and shows its own notice);
+  - `deprecationNotice` (appears on every resume);
+  - `item/commandExecution/terminalInteraction` (a stdin poll of a running command; no user-visible event);
   - `configWarning` and `warning` → **not** ignored: they map to `notice`.
 - `stop`: close stdin, grace, SIGTERM, as today.
 

@@ -5,6 +5,7 @@ import {
   type PickableProfile,
   pickProfile,
   setDescription,
+  setHarness,
   setKits,
   setRuntime,
   submitLabel,
@@ -27,7 +28,6 @@ const designer: PickableProfile = {
   runtime: "docker",
 };
 const dev: PickableProfile = { name: "dev", description: "Writes code", kits: ["github", "lint"] };
-const ctx = { credentials: ["main", "alt"] } as const;
 
 test("swapping profiles keeps a description the user typed, and changes the kits", () => {
   let d = pickProfile(base, designer, { allowLocal: true });
@@ -86,33 +86,26 @@ test("submitLabel names a handle of 24 characters, and falls back to Create agen
   expect(submitLabel({ ...base, handle: "a".repeat(25) })).toBe("Create agent");
 });
 
-test.each([
-  ["a picked credential is named", { ...base, credential: "alt" }, ["a", "b"], "Credential alt"],
-  ["none exist", base, [], "No credential yet"],
-  ["exactly one stands in", base, ["solo"], "Credential solo"],
-  ["several, none picked", base, ["a", "b"], "Pick a credential"],
-])("moreSummary credential: %s", (_n, d, credentials, text) => {
-  expect(moreSummary(d, { credentials })).toContain(`· ${text} ·`);
+test("moreSummary never lists the credential: it sits outside More options", () => {
+  expect(moreSummary({ ...base, credential: "alt" })).not.toMatch(/redential/);
 });
 
 test("moreSummary: runtime reads Docker when unset", () => {
-  expect(moreSummary(base, ctx)).toBe("Docker · Pick a credential · default kit · spawning off");
+  expect(moreSummary(base)).toBe("Docker · default kit · spawning off");
 });
 
 test("moreSummary: kits, at most three then + N more; spawning singular and plural; grants", () => {
-  expect(moreSummary(pickProfile(base, dev, { allowLocal: true }), ctx)).toContain(
+  expect(moreSummary(pickProfile(base, dev, { allowLocal: true }))).toContain(
     "default kit + github, lint",
   );
-  expect(moreSummary({ ...base, kits: ["a", "b", "c", "d", "e"] }, ctx)).toContain(
+  expect(moreSummary({ ...base, kits: ["a", "b", "c", "d", "e"] })).toContain(
     "default kit + a, b, c + 2 more",
   );
-  expect(moreSummary({ ...base, maySpawn: ["x", "y"] }, ctx)).toContain("may spawn 2 profiles");
-  expect(moreSummary({ ...base, maySpawn: ["x"] }, ctx)).toContain("may spawn 1 profile");
-  const s = moreSummary({ ...base, projects: ["p"], manageOrg: true, runtime: "local" }, ctx);
-  expect(s).toBe(
-    "Local · Pick a credential · default kit · spawning off · 1 project · manages the org",
-  );
-  expect(moreSummary({ ...base, projects: ["p", "q"] }, ctx)).toContain("2 projects");
+  expect(moreSummary({ ...base, maySpawn: ["x", "y"] })).toContain("may spawn 2 profiles");
+  expect(moreSummary({ ...base, maySpawn: ["x"] })).toContain("may spawn 1 profile");
+  const s = moreSummary({ ...base, projects: ["p"], manageOrg: true, runtime: "local" });
+  expect(s).toBe("Local · default kit · spawning off · 1 project · manages the org");
+  expect(moreSummary({ ...base, projects: ["p", "q"] })).toContain("2 projects");
 });
 
 test("toCreateBody: a blank agent is a harness, a handle and a manager", () => {
@@ -200,4 +193,19 @@ test("toCreateBody: an edit to a profile's description is sent", () => {
     allowLocal: true,
   });
   expect(toCreateBody(typed, "claude").description).toBe("Mine");
+});
+
+test("toCreateBody sends the model and effort the user picked", () => {
+  const d = { ...base, handle: "dev", model: "gpt-6-luna", effort: "low" };
+  expect(toCreateBody(d, "codex")).toMatchObject({ model: "gpt-6-luna", effort: "low" });
+  expect(toCreateBody({ ...base, handle: "dev" }, "codex")).not.toHaveProperty("model");
+});
+
+test("setHarness clears the credential, model and effort", () => {
+  const d = { ...base, credential: "alt", model: "opus", effort: "high" };
+  const next = setHarness(d, "codex", { allowLocal: true });
+  expect(next).toMatchObject({ harness: "codex" });
+  expect(next.credential).toBeUndefined();
+  expect(next.model).toBeUndefined();
+  expect(next.effort).toBeUndefined();
 });

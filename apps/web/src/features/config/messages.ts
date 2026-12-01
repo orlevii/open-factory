@@ -199,12 +199,16 @@ export const RUN_SETTINGS_COPY = {
   change: "Change",
   /** The note under the Harness row (DESIGN "Forms"): never "can't change". */
   fixed: "Fixed at creation.",
+  /** The Runtime row's note for a harness whose Local runs with full access (spec §17.2). */
+  runsLocally: "Runs directly on this machine.",
   /** The Harness row's value when agent.yaml can't be read: the harness is not guessed. */
   unknownHarness: "Unknown",
   /** The Harness row's note when the file can't be read: the file name is a link to its tab (`{file}` stands for it). */
   unreadableHarness: "Couldn't read {file}. Fix the file to see the harness.",
   /** A model or effort the agent doesn't set: Claude Code picks. */
   claudeDefault: "Claude Code default",
+  codexDefault: "Codex default",
+  modelDefault: "Model default",
   /** An image the agent doesn't set, before the server's image is known. */
   serverImage: "Server image",
   none: "None",
@@ -254,3 +258,17 @@ export const sectionTotals = (total: number, overridden: number) =>
 /** The polite announcement after a move: "github is now 3 of 3" (`default` counts as row 1). */
 export const kitPlace = (name: string, row: number, rows: number) =>
   `${name} is now ${row} of ${rows}`;
+
+/** Codex's permissions form (spec §17.2): its note follows the runtime the page is about to save. */
+export const CODEX_PERMISSIONS_COPY = {
+  note: "Codex runs without approval prompts. Its limits are its container and the rules below.",
+  localNote:
+    "Codex runs without approval prompts. Here its only limit is the forbidden commands below.",
+  webSearch: "Web search",
+  forbidden: "Forbidden commands",
+  empty: "No forbidden commands.",
+  help: "Blocks any command that starts with an entry. A guard against mistakes, not a security boundary.",
+  unreadable: "Couldn't read codex.toml. Fix the file to change these.",
+  unclosedQuote: "Close the quote.",
+  badQuote: "Use a valid escape inside the quotes.",
+} as const;

@@ -81,7 +81,9 @@ const agentsMdFits = (v: { file: string; content: string }, ctx: z.RefinementCtx
 export const writeAgentFileToolSchema = z
   .strictObject({
     target: principalRef,
-    file: z.enum(AGENT_CONFIG_FILES).describe("Which of the four config files"),
+    file: z
+      .enum(AGENT_CONFIG_FILES)
+      .describe("Which config file (settings.json for Claude Code, codex.toml for Codex)"),
     content: z.string().max(CONFIG_LIMITS.bytes).describe("The whole new content of the file"),
     base_hash: z
       .string()

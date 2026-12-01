@@ -167,6 +167,12 @@ const toItem = ({ command: c, alias, prefix, exact }: RankedCommand): Completion
   ...(alias ? { alias: `alias: ${alias}` } : {}),
 });
 
+/** Accepting a row inserts `/name ` and puts the caret after it; nothing else. */
+const acceptCommand: CompletionSource["accept"] = (item, text, from, caret) => {
+  const insert = `/${item.id} `;
+  return { text: text.slice(0, from) + insert + text.slice(caret), caret: from + insert.length };
+};
+
 /**
  * The `/` source over the query cache (review notes M3, m11): `items(query)` reads the commands list
  * already cached (prefetched when the session opened) and runs only while the menu is open. The list
@@ -185,13 +191,7 @@ export function commandSource(qc: QueryClient, agentRef: string): CompletionSour
       return query === "" ? grouped(rows) : rows;
     },
     allRows: true,
-    accept: (item, text, from, caret) => {
-      const insert = `/${item.id} `;
-      return {
-        text: text.slice(0, from) + insert + text.slice(caret),
-        caret: from + insert.length,
-      };
-    },
+    accept: acceptCommand,
     menuNote(rows) {
       const data = read();
       if (!data) return qc.getQueryState(key)?.status === "error" ? COMMANDS_FAILED : undefined;
@@ -235,8 +235,38 @@ export function commandSource(qc: QueryClient, agentRef: string): CompletionSour
   };
 }
 
+/** What a harness with compaction but no command list of its own offers after `/` (spec §17.5). */
+export const noCommandsFor = (label: string) => `No commands for ${label}. Send a message instead.`;
+const COMPACT: Command = {
+  name: "compact",
+  description: "Compact the conversation",
+  argumentHint: "",
+  builtin: true,
+};
+
+/**
+ * The `/` source for a harness whose only command is Compact (spec §17.5): a fixed list, nothing fetched, and a
+ * name that matches nothing says so. Chosen by the harness's capabilities (compaction without `slashCommands`).
+ */
+export function compactOnlySource(label: string): CompletionSource {
+  return {
+    trigger: "/",
+    label: SLASH_LABEL,
+    opensAt: slashOpensAt,
+    items: (query) => rankCommands(query, [COMPACT]).map(toItem),
+    allRows: true,
+    accept: acceptCommand,
+    menuNote: (rows) => (rows === 0 ? noCommandsFor(label) : undefined),
+  };
+}
+
 /** One `/` source per agent: identity-stable, so it never breaks the composer's `memo` (M3). */
 export function useCommandSource(agentRef: string): CompletionSource {
   const qc = useQueryClient();
   return useMemo(() => commandSource(qc, agentRef), [qc, agentRef]);
+}
+
+/** The compact-only source for a harness label, identity-stable per label. */
+export function useCompactOnlySource(label: string): CompletionSource {
+  return useMemo(() => compactOnlySource(label), [label]);
 }

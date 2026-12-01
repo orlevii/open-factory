@@ -358,7 +358,7 @@ test("container event carries image id and claude version label", async () => {
     action: "created",
     image: IMAGE,
     imageId: "sha256:img1",
-    claudeCodeVersion: "2.1.327",
+    harnessVersion: "2.1.327",
   });
   expect(evs[at + 1]).toMatchObject({ type: "process_started", reason: "message" });
   expect(w.rt.live().image).toEqual({ running: IMAGE, next: IMAGE });

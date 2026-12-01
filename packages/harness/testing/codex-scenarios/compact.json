@@ -1,0 +1,4 @@
+{
+  "onTurn": [{ "emit": { "fixture": "main", "lines": [40, 51] } }],
+  "onCompact": [{ "emit": { "fixture": "synthetic/compact", "lines": [1, 8] } }]
+}

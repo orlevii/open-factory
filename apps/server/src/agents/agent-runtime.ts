@@ -42,6 +42,7 @@ import type { AgentTokens } from "../mcp/tokens.ts";
 import { type FactDetail, type Forward, factFor } from "../messaging/forwarder.ts";
 import { peerLeftOf } from "../messaging/peer-body.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
+import { redactOutput } from "../redact.ts";
 import {
   type ContainerManager,
   type EnsureResult,
@@ -1985,6 +1986,7 @@ export class AgentRuntime {
       await this.setErrored(stopFailedMessage(undefined), "stop_failed");
       return false;
     }
+    await this.releaseCredential("remove");
     this.journalProc = undefined;
     this.carriedPids = [];
     this.journalWork = { tasks: [], crons: [] };
@@ -2375,6 +2377,9 @@ export class AgentRuntime {
         if (this.proc && this.openTurnId && !this.archived) await this.markTurnCut();
         // After the stop begins, so no write slips in between: `stopping` holds them from here.
         this.beginHibernate(this.archived ? "archived" : "shutdown", opts);
+        // No process (never started since a server restart, a paused start): no exit will remove the key an earlier
+        // run left, so an archive removes it here.
+        if (!this.proc && this.archived) await this.releaseCredential("remove");
         this.clearRestartNow();
         this.publishStatus();
         // The stop under way is the one to wait for: this one, or a Restart's or a failed start's (each with its own
@@ -2839,10 +2844,10 @@ export class AgentRuntime {
     try {
       prepared = await this.d.prepareStart(this.agent, { agentToken });
     } catch (err) {
-      if (err instanceof AgentArchivedError) {
-        this.archived = true;
-        throw err;
-      }
+      if (err instanceof AgentArchivedError) this.archived = true;
+      // The prepare may have written the key before it failed: nothing launches, so nothing else releases it.
+      await this.releaseUnlaunchedCredential();
+      if (err instanceof AgentArchivedError) throw err;
       // Terminated during prepare: not a start failure to record (and nothing to forward).
       if (this.terminated) throw new AgentStartError(TERMINATED_START);
       return this.failStart(err, "prepareStart failed");
@@ -2856,13 +2861,19 @@ export class AgentRuntime {
     // disk edit no scan has seen yet) updates it and goes back through the pull, as an image found missing does.
     if (dockerLaunch && dockerLaunch.image !== this.nextImage) {
       this.nextImage = dockerLaunch.image;
+      await this.releaseUnlaunchedCredential();
       return false;
     }
     let spec: AgentRuntimeSpec = prepSpec;
     // Docker (spec §10 step 4): the container, outside the workspace lock; any throw from here to the launch stops it.
     let container: (EnsureResult & { image: string }) | undefined;
     if (spec.runtime === "docker") {
-      container = await this.ensureContainer(spec, dockerLaunch);
+      try {
+        container = await this.ensureContainer(spec, dockerLaunch);
+      } catch (err) {
+        await this.releaseUnlaunchedCredential();
+        throw err;
+      }
       spec = {
         ...spec,
         docker: {
@@ -2880,10 +2891,12 @@ export class AgentRuntime {
       this.refuseBeforeLaunch();
     } catch (err) {
       if (container) await this.stopUnlaunchedContainer();
+      await this.releaseUnlaunchedCredential();
       throw err;
     }
     if (this.credentialPaused()) {
       if (container) await this.stopUnlaunchedContainer();
+      await this.releaseUnlaunchedCredential();
       return false;
     }
     const proc = this.d.harnesses
@@ -2923,8 +2936,8 @@ export class AgentRuntime {
         action: container.action,
         image: container.image,
         imageId: container.imageId,
-        ...(container.harnessVersions.claude
-          ? { claudeCodeVersion: container.harnessVersions.claude }
+        ...(container.harnessVersions[spec.harness.id]
+          ? { harnessVersion: container.harnessVersions[spec.harness.id] }
           : {}),
       });
     }
@@ -3262,7 +3275,19 @@ export class AgentRuntime {
     this.publishStatus();
   }
 
-  private async onEvent(proc: HarnessProcess, e: HarnessEvent) {
+  private async onEvent(proc: HarnessProcess, raw: HarnessEvent) {
+    // A harness's error text may echo a key (an OpenAI 401 names the key's prefix): it never reaches an event, the
+    // Errored state or a forward as it is.
+    const e: HarnessEvent =
+      raw.type === "error"
+        ? {
+            ...raw,
+            message: redactOutput(raw.message),
+            ...(raw.detail !== undefined ? { detail: redactOutput(raw.detail) } : {}),
+          }
+        : raw.type === "exited"
+          ? { ...raw, stderrTail: redactOutput(raw.stderrTail) }
+          : raw;
     if (this.deadProc === proc && e.type !== "exited") return;
     if (proc !== this.proc && this.deadProc !== proc) return;
     switch (e.type) {
@@ -3460,6 +3485,7 @@ export class AgentRuntime {
         break;
       case "error":
         await this.append(this.openTurnId, e);
+        if (await this.credentialFailure(proc, e)) break;
         if (!this.sessionStarted && (e.source === "resume" || e.source === "spawn")) {
           // Spec §9.3: the failed result of whichever attempt started it; never an automatic attempt of its own.
           const kind: ErrorKind =
@@ -3470,14 +3496,7 @@ export class AgentRuntime {
                 ? "resume_unrecoverable"
                 : "resume";
           await this.setErrored(e.message, kind);
-          this.failingProc = proc;
-          // A hibernate under way (stop(), a shutdown) keeps its intent: its exit still does what it must. Any other
-          // intent (a restart's) becomes failed_start, so the exit of the failed start never wakes the errored agent.
-          if (this.afterExit?.kind !== "hibernate") {
-            this.stopping = true;
-            this.afterExit = { kind: "failed_start" };
-            this.watchStop(proc, proc.stop({ graceMs: 1000 }), "failed start stop failed");
-          }
+          this.stopFailing(proc);
         }
         break;
       case "exited":
@@ -3497,6 +3516,64 @@ export class AgentRuntime {
         await this.append(this.openTurnId, e);
     }
     this.publishStatus();
+  }
+
+  /**
+   * The process failed in a way that errors the agent: it stops, and its exit never wakes the errored agent. A hibernate
+   * under way (stop(), a shutdown) keeps its intent: its exit still does what it must. Any other intent (a restart's)
+   * becomes failed_start.
+   */
+  private stopFailing(proc: HarnessProcess) {
+    this.failingProc = proc;
+    if (this.afterExit?.kind === "hibernate") return;
+    this.stopping = true;
+    this.afterExit = { kind: "failed_start" };
+    this.watchStop(proc, proc.stop({ graceMs: 1000 }), "failed start stop failed");
+  }
+
+  /**
+   * Spec §8.3: an error the adapter calls the credential's fault (a spend limit, a rejected key) errors the agent with
+   * the adapter's words and stops its process; nothing retries it, since a retry burns nothing but time. A rejected
+   * key also marks the credential the process launched with. False for any other error.
+   */
+  private async credentialFailure(
+    proc: HarnessProcess,
+    e: Extract<HarnessEvent, { type: "error" }>,
+  ): Promise<boolean> {
+    if (this.procHarness === undefined || e.fix !== "credentials") return false;
+    const bad = this.d.harnesses
+      .get(this.procHarness)
+      .classifyCredentialError?.(e, { handle: this.agent.handle });
+    if (!bad) return false;
+    await this.setErrored(bad.message, "start");
+    if (bad.rejected && this.procCredentialId)
+      await this.d.store
+        .markCredentialRejected(this.procCredentialId, bad.message)
+        .catch((err: unknown) =>
+          this.d.log.error(
+            { err, agent: this.agent.handle },
+            "could not mark the credential rejected",
+          ),
+        );
+    this.stopFailing(proc);
+    return true;
+  }
+
+  /** Spec §8.1: what the adapter wrote for the credential is emptied at stop and removed at terminate and archive. */
+  private async releaseCredential(how: "stop" | "remove") {
+    // Every adapter's hook, not just the last process's: the hooks are idempotent and touch only this agent's own
+    // file, and after a server restart (or a start that never launched) no process says which harness wrote it.
+    try {
+      const ref = await this.ref();
+      for (const adapter of this.d.harnesses.all()) await adapter.releaseCredential?.({ ref, how });
+    } catch (err) {
+      this.d.log.error({ err, agent: this.agent.handle }, "releasing the credential file failed");
+    }
+  }
+
+  /** A start whose prepare wrote the key but launched no process: nothing will exit to release it later. */
+  private releaseUnlaunchedCredential() {
+    return this.releaseCredential(this.archived ? "remove" : "stop");
   }
 
   /**
@@ -3626,6 +3703,10 @@ export class AgentRuntime {
       if (terminating) keepSlot = !(await this.terminationCleanup());
       else if (reap || docker) keepSlot = !(await this.cleanUpLeftovers(crash, forced));
       else this.journalProc = undefined; // a clean exit: nothing of it is left to reap
+      // The process is gone and its container stopped: its credential file is emptied (removed for a terminated or
+      // archived agent). A failed cleanup keeps it (the container may still run).
+      if (!keepSlot && !terminating)
+        await this.releaseCredential(this.archived ? "remove" : "stop");
       if (!terminating) await this.oweNoticeIfCutOff(); // the exit ended a turn the rate limit cut off
       for (const batch of rolledBack) {
         const ids = batch.map((m) => m.row.id);

@@ -9,9 +9,13 @@ import { agentSummary, allCapabilities } from "@/test/session-fixtures";
 
 export { agentSummary };
 
-export const credential = (name = "work", kind: "oauth_token" | "api_key" = "oauth_token") => ({
+export const credential = (
+  name = "work",
+  kind: "oauth_token" | "api_key" = "oauth_token",
+  harness: "claude" | "codex" = "claude",
+) => ({
   name,
-  harness: "claude" as const,
+  harness,
   kind,
   lastVerifiedAt: "2026-11-19T08:00:00.000Z",
   lastError: null,
@@ -36,6 +40,22 @@ export const harnessesBody = {
   ],
 };
 
+/** `GET /api/harnesses` with Claude Code and Codex installed (Codex runs locally only after the acknowledgement). */
+export const harnessesBothBody = {
+  harnesses: [
+    ...harnessesBody.harnesses,
+    {
+      id: "codex" as const,
+      label: "Codex",
+      installed: true,
+      harnessCapabilities: { ...allCapabilities, slashCommands: false },
+      credentialKinds: ["api_key" as const],
+      runtimes: ["docker" as const, "local" as const],
+      localRisk: "codex-local",
+    },
+  ],
+};
+
 export const project = (name: string, hostPath = `/src/${name}`) => ({
   name,
   hostPath,
@@ -48,6 +68,7 @@ export const profileSummary = (name: string, errors = 0) => ({
   displayName: name,
   description: `The ${name} role.`,
   runtime: "local",
+  harness: "claude" as "claude" | "codex",
   errors,
   warnings: 0,
   spawnableBy: 0,

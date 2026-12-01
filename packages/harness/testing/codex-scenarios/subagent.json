@@ -1,0 +1,6 @@
+{
+  "onTurn": [
+    { "emit": { "fixture": "main", "lines": [178, 200] } },
+    { "emit": { "fixture": "synthetic/subagent-tail", "lines": [1, 5] } }
+  ]
+}

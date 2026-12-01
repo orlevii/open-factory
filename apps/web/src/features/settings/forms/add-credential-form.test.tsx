@@ -81,7 +81,15 @@ afterEach(() => {
 
 /** The sheet frame, as the Add credential sheet renders it. `seed` puts a GET answer in the cache before mount. */
 function renderSheet(
-  opts: { seed?: { available: boolean; attempt: AttemptView | null } } = {},
+  opts: {
+    seed?: { available: boolean; attempt: AttemptView | null };
+    harness?: { id: "claude" | "codex"; credentialKinds: readonly ("oauth_token" | "api_key")[] };
+    harnesses?: readonly {
+      id: "claude" | "codex";
+      label: string;
+      credentialKinds: readonly ("oauth_token" | "api_key")[];
+    }[];
+  } = {},
   onDone = vi.fn(),
   onCancel = vi.fn(),
 ) {
@@ -95,7 +103,14 @@ function renderSheet(
           <SheetHeader>
             <SheetTitle>Add credential</SheetTitle>
           </SheetHeader>
-          <AddCredentialForm frame="sheet" existing={[]} onDone={onDone} onCancel={onCancel} />
+          <AddCredentialForm
+            frame="sheet"
+            existing={[]}
+            {...(opts.harness ? { harness: opts.harness } : {})}
+            {...(opts.harnesses ? { harnesses: opts.harnesses } : {})}
+            onDone={onDone}
+            onCancel={onCancel}
+          />
         </SheetContent>
       </Sheet>
     </QueryClientProvider>,
@@ -306,4 +321,81 @@ it("a credential added by sign-in leaves the setup answer stale: a mounted reade
   fireEvent.click(primary(dialog));
   await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
   await waitFor(() => expect(setup).toHaveTextContent('"hasCredential":true'));
+});
+
+it("for a harness with API keys only there is no Method to choose: a Key field, created for that harness", async () => {
+  routes[CREATE] = () =>
+    ok({ credential: cred({ name: "oai", harness: "codex", kind: "api_key" }) }, 201);
+  const { dialog, onDone } = renderSheet({
+    harness: { id: "codex", credentialKinds: ["api_key"] },
+  });
+  expect(within(dialog).queryByRole("radio")).toBeNull();
+  expect(within(dialog).queryByText("Method")).toBeNull();
+  await userEvent.type(within(dialog).getByLabelText("Name"), "oai");
+  await userEvent.type(within(dialog).getByLabelText("Key"), "synthetic-value{Enter}");
+  await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+  expect(bodyOf(CREATE)).toEqual({
+    name: "oai",
+    harness: "codex",
+    kind: "api_key",
+    value: "synthetic-value",
+  });
+  expect(count(START)).toBe(0);
+});
+
+const BOTH = [
+  { id: "claude", label: "Claude Code", credentialKinds: ["oauth_token", "api_key"] },
+  { id: "codex", label: "Codex", credentialKinds: ["api_key"] },
+] as const;
+
+it("with two harnesses a Harness radiogroup comes first and the kind list follows the choice", async () => {
+  const { dialog } = renderSheet({ harnesses: BOTH });
+  const group = within(dialog).getByRole("radiogroup", { name: "Harness" });
+  expect(within(group).getByRole("radio", { name: "Claude Code" })).toBeChecked();
+  expect(within(dialog).getByRole("radio", { name: "Paste a token" })).toBeInTheDocument();
+  await userEvent.click(within(group).getByRole("radio", { name: "Codex" }));
+  expect(within(dialog).queryByRole("radio", { name: "Paste a token" })).toBeNull();
+  const kinds = within(dialog).getByRole("group", { name: "Method" });
+  expect(within(kinds).getAllByRole("radio")).toHaveLength(1);
+  expect(within(kinds).getByRole("radio", { name: /^API key/ })).toBeChecked();
+  expect(within(dialog).getByText("Recommended for large fleets")).toBeInTheDocument();
+});
+
+it("changing the harness clears a typed key, so one provider's key is never submitted to the other", async () => {
+  const { dialog } = renderSheet({ harnesses: BOTH });
+  await userEvent.click(within(dialog).getByRole("radio", { name: "Paste an API key" }));
+  fireEvent.change(within(dialog).getByLabelText("Key"), {
+    target: { value: "sk-ant-api03-typed" },
+  });
+  await userEvent.click(within(dialog).getByRole("radio", { name: "Codex" }));
+  expect(within(dialog).getByLabelText("Key")).toHaveValue("");
+  await userEvent.click(within(dialog).getByRole("radio", { name: "Claude Code" }));
+  await userEvent.click(within(dialog).getByRole("radio", { name: "Paste an API key" }));
+  expect(within(dialog).getByLabelText("Key")).toHaveValue("");
+});
+
+it("saving a Codex key posts harness codex and kind api_key", async () => {
+  routes[CREATE] = () =>
+    ok({ credential: cred({ name: "oai", harness: "codex", kind: "api_key" }) }, 201);
+  const { dialog, onDone } = renderSheet({ harnesses: BOTH });
+  await userEvent.click(within(dialog).getByRole("radio", { name: "Codex" }));
+  await userEvent.type(within(dialog).getByRole("textbox", { name: "Name" }), "oai");
+  fireEvent.change(within(dialog).getByLabelText("Key"), {
+    target: { value: "sk-test-FAKE-0000" },
+  });
+  await userEvent.click(primary(dialog));
+  await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+  expect(bodyOf(CREATE)).toEqual({
+    name: "oai",
+    harness: "codex",
+    kind: "api_key",
+    value: "sk-test-FAKE-0000",
+  });
+});
+
+it("with one installed harness the harness is a read-only line, not a radiogroup", () => {
+  const { dialog } = renderSheet({ harnesses: [BOTH[1]] });
+  expect(within(dialog).queryByRole("radiogroup", { name: "Harness" })).toBeNull();
+  expect(within(dialog).getByText("Codex")).toBeInTheDocument();
+  expect(within(dialog).getByText("Recommended for large fleets")).toBeInTheDocument();
 });

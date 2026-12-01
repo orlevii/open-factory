@@ -1,5 +1,6 @@
 import { ChevronRight } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
+import { UntrustedCode } from "@/components/untrusted-text";
 import { runInstant } from "@/lib/run-instant";
 
 const LINE =
@@ -10,11 +11,14 @@ export function QuietLine({
   icon,
   children,
   detail,
+  plain = false,
   rowProps,
 }: {
   icon?: ReactNode;
   children: ReactNode;
   detail?: string;
+  /** The detail as unboxed mono text (a notice payload's look), not a bordered plate. */
+  plain?: boolean;
   rowProps?: Record<string, unknown>;
 }) {
   const content = (
@@ -43,7 +47,13 @@ export function QuietLine({
         />
         {content}
       </summary>
-      <CodePlate>{detail}</CodePlate>
+      {plain ? (
+        <div className="mt-1 pl-6">
+          <UntrustedCode text={detail} />
+        </div>
+      ) : (
+        <CodePlate>{detail}</CodePlate>
+      )}
     </details>
   );
 }

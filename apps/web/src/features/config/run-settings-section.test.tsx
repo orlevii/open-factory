@@ -1,13 +1,15 @@
-import type { AgentConfigResponse, HarnessId } from "@open-factory/shared";
-import { screen, within } from "@testing-library/react";
+import { type AgentConfigResponse, HARNESSES, type HarnessId } from "@open-factory/shared";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { installInputModality } from "@/lib/input-modality";
 import { type HarnessProps, ScopeHarness } from "@/test/config-harness";
 import { json, mockApi } from "@/test/mock-api";
 import { renderInRouter } from "@/test/render-in-router";
+import type { IdentityDraft } from "./identity";
 import { RUN_SETTINGS_COPY } from "./messages";
-import { RunSettingsSection } from "./run-settings-section";
+import { ProfileRunSettingsSection, RunSettingsSection } from "./run-settings-section";
+import { RuntimeRiskContext } from "./runtime-risk";
 import type { RawTarget } from "./scope";
 
 let off = () => {};
@@ -27,15 +29,19 @@ beforeEach(() => {
     "GET /api/settings/factory": () => json(factory),
     "GET /api/credentials": () =>
       json({
-        credentials: [credential("team-max"), credential("personal")],
+        credentials: [
+          credential("team-max"),
+          credential("personal"),
+          credential("openai-key", "codex"),
+        ],
       }),
   });
 });
 afterEach(() => off());
 
-const credential = (name: string) => ({
+const credential = (name: string, harness = "claude") => ({
   name,
-  harness: "claude",
+  harness,
   kind: "oauth_token",
   lastVerifiedAt: null,
   lastError: null,
@@ -144,6 +150,16 @@ test("the credential is always its picker", async () => {
     effort: "low",
     credential: "personal",
   });
+});
+
+test("the credential picker lists only the agent's harness's credentials", async () => {
+  show();
+  await screen.findByRole("heading", { level: 2, name: "Run settings" });
+  await userEvent.click(screen.getByRole("combobox", { name: "Credential" }));
+  expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual([
+    "team-max",
+    "personal",
+  ]);
 });
 
 test("an inherited warm window shows the factory's value, 'Factory setting' linked to Settings, and Override", async () => {
@@ -300,6 +316,23 @@ test("an unreadable agent.yaml shows the Credential as a muted Unknown, not Pick
   expect(screen.getAllByText("Fix agent.yaml to change these.").length).toBeGreaterThan(0);
 });
 
+test("an unreadable agent.yaml shows Model and Effort as a muted Unknown, not Claude Code default", async () => {
+  show({
+    files: { "agent.yaml": "model: [\n" },
+    effective: null,
+    harness: null,
+    disabledReason: "Unreadable.",
+  });
+  await screen.findByRole("heading", { level: 2, name: "Run settings" });
+  for (const name of ["Model", "Effort"]) {
+    const select = screen.getByRole("combobox", { name });
+    expect(select).toHaveTextContent("Unknown");
+    expect(select).toBeDisabled();
+    expect(select).toHaveAttribute("data-placeholder");
+  }
+  expect(screen.queryByText(RUN_SETTINGS_COPY.claudeDefault)).toBeNull();
+});
+
 test("read-only page: set rows are text (credential, image, warm window), with no input or select", async () => {
   show({
     yaml: {
@@ -317,7 +350,7 @@ test("read-only page: set rows are text (credential, image, warm window), with n
   const value = (label: string) =>
     within(row(label)).getByText(label, { selector: "dt" }).nextElementSibling;
   expect(value("Model")).toHaveTextContent("sonnet");
-  expect(value("Effort")).toHaveTextContent("low");
+  expect(value("Effort")).toHaveTextContent("Low");
   expect(value("Credential")).toHaveTextContent("work");
   expect(value("Image")).toHaveTextContent("ghcr.io/acme/own:1");
   expect(value("Warm window")).toHaveTextContent("30 minutes");
@@ -325,3 +358,211 @@ test("read-only page: set rows are text (credential, image, warm window), with n
   expect(screen.queryAllByRole("textbox")).toEqual([]);
   expect(screen.queryAllByRole("button")).toEqual([]);
 });
+
+const codexModels = {
+  models: [
+    {
+      id: "gpt-6.2-sol",
+      label: "GPT-6.2 Sol",
+      default: true,
+      efforts: ["low", "medium", "high"],
+      defaultEffort: "medium",
+    },
+    { id: "gpt-6-luna", label: "GPT-6 Luna", efforts: ["low", "ultra"] },
+  ],
+};
+const withCodexModels = (route: () => Response | Promise<Response>) =>
+  mockApi({
+    "GET /api/settings/factory": () => json(factory),
+    "GET /api/credentials": () => json({ credentials: [] }),
+    "GET /api/harnesses/codex/models": route,
+  });
+
+test("a Codex agent's Model reads the default model's name, and lists the harness's own models", async () => {
+  withCodexModels(() => json(codexModels));
+  show({ harness: "codex", yaml: { runtime: "docker" } });
+  const model = await screen.findByRole("combobox", { name: "Model" });
+  await waitFor(() => expect(model).toHaveTextContent("Codex default (gpt-6.2-sol)"));
+  await userEvent.click(model);
+  expect(await screen.findByRole("option", { name: "GPT-6 Luna" })).toBeInTheDocument();
+  expect(screen.queryByRole("option", { name: "opus" })).toBeNull();
+});
+
+test("a Codex agent's Effort lists the efforts of its model (the default model's when unset)", async () => {
+  withCodexModels(() => json(codexModels));
+  show({ harness: "codex", yaml: { runtime: "docker" } });
+  const effort = await screen.findByRole("combobox", { name: "Effort" });
+  await userEvent.click(effort);
+  const names = (await screen.findAllByRole("option")).map((o) => o.textContent);
+  expect(names).toEqual(["Model default", "Low", "Medium", "High"]);
+});
+
+test("when the model list fails the Codex model reads Codex default, with no spinner", async () => {
+  withCodexModels(() => json({ error: { code: "boom", message: "boom" } }, 500));
+  show({ harness: "codex", yaml: { runtime: "docker" } });
+  const model = await screen.findByRole("combobox", { name: "Model" });
+  expect(model).toHaveTextContent("Codex default");
+  expect(screen.queryByRole("progressbar")).toBeNull();
+  await waitFor(() => expect(model).toHaveTextContent(/^Codex default$/));
+});
+
+test("a set Codex model isn't Custom while the list loads, and isn't once it has", async () => {
+  let land: () => void = () => {};
+  const gate = new Promise<void>((r) => {
+    land = r;
+  });
+  withCodexModels(async () => {
+    await gate;
+    return json(codexModels);
+  });
+  show({ harness: "codex", yaml: { runtime: "docker", model: "gpt-6-luna" } });
+  const model = await screen.findByRole("combobox", { name: "Model" });
+  expect(model).not.toHaveTextContent("Custom");
+  expect(screen.queryByRole("textbox", { name: "Custom model" })).toBeNull();
+  land();
+  await waitFor(() => expect(model).toHaveTextContent("GPT-6 Luna"));
+  expect(screen.queryByRole("textbox", { name: "Custom model" })).toBeNull();
+});
+
+// --- Local Codex: the risk acknowledgement of a runtime change (spec §17.1a, §17.2) ---
+
+const HARNESS_LIST = {
+  harnesses: [
+    {
+      id: "claude",
+      label: "Claude Code",
+      installed: true,
+      harnessCapabilities: HARNESSES.claude.capabilities,
+      credentialKinds: ["oauth_token"],
+      runtimes: ["docker", "local"],
+    },
+    {
+      id: "codex",
+      label: "Codex",
+      installed: true,
+      harnessCapabilities: HARNESSES.codex.capabilities,
+      credentialKinds: ["api_key"],
+      runtimes: ["docker", "local"],
+      localRisk: "codex-local",
+    },
+  ],
+};
+const withHarnesses = () =>
+  mockApi({
+    "GET /api/settings/factory": () => json(factory),
+    "GET /api/credentials": () => json({ credentials: [] }),
+    "GET /api/harnesses": () => json(HARNESS_LIST),
+    "GET /api/harnesses/codex/models": () => json({ models: [] }),
+  });
+const block = () => document.querySelector("[data-local-risk]");
+const ACK =
+  "I understand this agent can read and change anything on this machine that the factory's user can.";
+
+async function pickLocal() {
+  await userEvent.click(await screen.findByRole("button", { name: "Change runtime" }));
+  await userEvent.click(screen.getByRole("radio", { name: "Local" }));
+}
+
+test("a Codex agent saved as Docker: picking Local opens the risk block under the row; Docker removes it and resets the box", async () => {
+  withHarnesses();
+  show({ harness: "codex", yaml: { harness: "codex", runtime: "docker" } });
+  await screen.findByRole("heading", { level: 2, name: "Run settings" });
+  await screen.findByRole("button", { name: "Change runtime" });
+  await pickLocal();
+  await waitFor(() => expect(block()).not.toBeNull());
+  expect(runtimeRowAny()).toContainElement(block() as HTMLElement);
+  expect(
+    screen.getByText(/^Codex will run directly on this machine with full access\./),
+  ).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("checkbox", { name: ACK }));
+  expect(screen.getByRole("checkbox", { name: ACK })).toBeChecked();
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "Local runtime needs your confirmation below.",
+  );
+  await userEvent.click(screen.getByRole("radio", { name: "Docker" }));
+  expect(block()).toBeNull();
+  await userEvent.click(screen.getByRole("radio", { name: "Local" }));
+  expect(screen.getByRole("checkbox", { name: ACK })).not.toBeChecked();
+});
+
+test("an unchecked box refused by Save shows its error in the Runtime row's note line", async () => {
+  withHarnesses();
+  const risk = { checked: false, refused: true, setChecked() {}, refuse() {}, reset() {} };
+  renderInRouter(
+    <RuntimeRiskContext value={risk}>
+      <ScopeHarness yaml={{ harness: "codex", runtime: "docker" }} identity={identity}>
+        <RunSettingsSection harness="codex" />
+      </ScopeHarness>
+    </RuntimeRiskContext>,
+  );
+  await pickLocal();
+  expect(screen.getByRole("checkbox", { name: ACK })).toHaveAttribute("aria-invalid", "true");
+  expect(
+    screen.getByText("Confirm that you understand before switching @ana to the local runtime."),
+  ).toBeInTheDocument();
+});
+
+test("a Codex agent already saved as Local shows the badge and its note, and picking Local asks nothing", async () => {
+  withHarnesses();
+  show({ harness: "codex", yaml: { harness: "codex", runtime: "local" } });
+  await screen.findByRole("heading", { level: 2, name: "Run settings" });
+  await screen.findByText("Local · full access");
+  const runtime = screen.getByText("Runtime · Local").closest("[data-run-setting]") as HTMLElement;
+  await waitFor(() => expect(within(runtime).getByText("Local · full access")).toBeInTheDocument());
+  expect(within(runtime).getByRole("img", { name: "Warning" })).toBeInTheDocument();
+  expect(runtime).toHaveTextContent("Runs directly on this machine.");
+  expect(block()).toBeNull();
+  await userEvent.click(within(runtime).getByRole("button", { name: "Change runtime" }));
+  await userEvent.click(screen.getByRole("radio", { name: "Docker" }));
+  await userEvent.click(screen.getByRole("radio", { name: "Local" }));
+  expect(block()).toBeNull();
+});
+
+test("a harness with no local risk (Claude Code) asks nothing for Local", async () => {
+  const api = withHarnesses();
+  show({ harness: "claude", yaml: { harness: "claude", runtime: "docker" } });
+  await screen.findByRole("heading", { level: 2, name: "Run settings" });
+  await waitFor(() => expect(api.calls.some((c) => c.url === "/api/harnesses")).toBe(true));
+  await act(async () => {});
+  await pickLocal();
+  expect(block()).toBeNull();
+});
+
+test("the profile editor's block names the profile's agents", async () => {
+  withHarnesses();
+  renderInRouter(
+    <ScopeHarness yaml={{ harness: "codex", runtime: "docker" }}>
+      <ProfileRunSettingsSection />
+    </ScopeHarness>,
+  );
+  await pickLocal();
+  expect(
+    screen.getByRole("checkbox", {
+      name: "I understand agents from this profile can read and change anything on this machine that the factory's user can.",
+    }),
+  ).toBeInTheDocument();
+});
+
+const identity: IdentityDraft = {
+  agentRef: "a1b2c3d4",
+  values: {
+    displayName: "Ana",
+    handle: "ana",
+    description: "",
+    reportsTo: "k7x2m9qd",
+    color: null,
+    manageOrg: false,
+  },
+  saved: {
+    displayName: "Ana",
+    handle: "ana",
+    description: "",
+    reportsTo: "k7x2m9qd",
+    color: null,
+    manageOrg: false,
+  },
+  set() {},
+  changed: [],
+  refused: null,
+};
+const runtimeRowAny = () => document.querySelector("[data-run-setting=runtime]") as HTMLElement;

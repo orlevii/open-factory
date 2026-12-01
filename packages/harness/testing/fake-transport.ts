@@ -17,11 +17,19 @@ export class FakeTransport implements Transport {
     this.resolveExit = r;
   });
 
-  constructor(private readonly o: { terminateResult?: boolean; exitOnEndInput?: number } = {}) {}
+  constructor(
+    private readonly o: {
+      terminateResult?: boolean;
+      exitOnEndInput?: number;
+      /** Hears each accepted line as it is written: a scripted peer answers from here. */
+      onWrite?: (line: string) => void;
+    } = {},
+  ) {}
 
   async write(line: string) {
     if (this.done || this.endInputCalls > 0) throw new ProcessNotRunningError();
     this.writes.push(line);
+    this.o.onWrite?.(line);
   }
   endInput() {
     this.endInputCalls++;

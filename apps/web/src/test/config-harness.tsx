@@ -64,6 +64,7 @@ function useLocalDraft({
     "AGENTS.md": "",
     "settings.json": "",
     "mcp.json": "",
+    "codex.toml": "",
     ...start,
   }));
   const [files, setFiles] = useState(initial);
@@ -78,7 +79,17 @@ function useLocalDraft({
     (Object.keys(files) as AgentConfigFile[]).filter((f) => files[f] !== initial[f]),
   );
   return {
-    state: { files, dirty, issues, effective, status, changes: [], bundledSkills, capabilities },
+    state: {
+      files,
+      saved: initial,
+      dirty,
+      issues,
+      effective,
+      status,
+      changes: [],
+      bundledSkills,
+      capabilities,
+    },
     actions: {
       setFile,
       setYaml: (u) => setFile("agent.yaml", (t) => writeYamlRecord(t, u)),

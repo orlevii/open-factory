@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { capabilityViewSchema } from "./capabilities.ts";
 import { addInLayerEnvIssues, envMapSchema, secretsMapSchema, strict } from "./config-base.ts";
-import { harnessIdSchema } from "./harnesses/index.ts";
+import { harnessIdSchema, isForeignYamlKey } from "./harnesses/index.ts";
 import { kitsListSchema } from "./kits.ts";
 import { MSG } from "./messages.ts";
 import { modelSchema } from "./models.ts";
@@ -9,7 +9,18 @@ import { hostSkillSchema, nameSchema } from "./names.ts";
 import { REF_PATTERN } from "./ref.ts";
 
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
-export const PROFILE_FILES = ["profile.yaml", "AGENTS.md", "settings.json", "mcp.json"] as const;
+/** An effort's shape only: which ones a harness and model accept is the validator's (`validateConfigWrite`, spec §13.6). */
+export const effortSchema = z
+  .string()
+  .regex(/^[a-z][a-z0-9_-]{0,31}$/, "Use a lowercase effort name.");
+/** The files a profile folder holds; the harness-owned ones (`HARNESS_CONFIG_FILES`) are checked against this list in tests. */
+export const PROFILE_FILES = [
+  "profile.yaml",
+  "AGENTS.md",
+  "settings.json",
+  "codex.toml",
+  "mcp.json",
+] as const;
 export type ProfileFile = (typeof PROFILE_FILES)[number];
 export const profileFileSchema = z.enum(PROFILE_FILES);
 
@@ -42,6 +53,11 @@ export const profileDescriptionSchema = z
   .max(200, PROFILE_DESCRIPTION_MSG.tooLong)
   .refine((s) => !/[\r\n]/.test(s), PROFILE_DESCRIPTION_MSG.oneLine);
 
+/**
+ * A human's explicit acknowledgement of a harness's local-runtime risk (spec §13.1): the harness's `localRisk` id
+ * ("codex-local"), carried by the write that creates or switches an agent or profile to `local`. Never stored.
+ */
+export const acknowledgedRiskSchema = z.string().min(1).max(64);
 const displayNameSchema = z.string().trim().min(1).max(80);
 
 export const profileConfigSchema = z.object({
@@ -52,7 +68,7 @@ export const profileConfigSchema = z.object({
   image: imageRefSchema.optional(),
   permissionMode: z.enum(["auto", "bypass"]),
   model: modelSchema.optional(),
-  effort: z.enum(EFFORTS).optional(),
+  effort: effortSchema.optional(),
   skills: z.array(hostSkillSchema),
   kits: z.array(nameSchema),
   secrets: z.record(z.string(), z.string()),
@@ -72,7 +88,7 @@ export const profileYamlShape = {
   image: imageRefSchema.optional(),
   permission_mode: z.enum(["auto", "bypass"]).optional(),
   model: modelSchema.optional(),
-  effort: z.enum(EFFORTS).optional(),
+  effort: effortSchema.optional(),
   skills: z.array(hostSkillSchema).max(200).optional(),
   kits: kitsListSchema.optional(),
   secrets: secretsMapSchema.optional(),
@@ -85,15 +101,18 @@ export const profileYamlShape = {
  * a key: it is the default display name.
  */
 export const profileYamlSchema = (name: string) =>
-  strict({
-    ...profileYamlShape,
-    display_name: profileYamlShape.display_name.optional(),
-    permission_mode: profileYamlShape.permission_mode.default("auto"),
-    skills: profileYamlShape.skills.default([]),
-    kits: kitsListSchema.default([]),
-    secrets: profileYamlShape.secrets.default({}),
-    env: envMapSchema.default({}),
-  })
+  strict(
+    {
+      ...profileYamlShape,
+      display_name: profileYamlShape.display_name.optional(),
+      permission_mode: profileYamlShape.permission_mode.default("auto"),
+      skills: profileYamlShape.skills.default([]),
+      kits: kitsListSchema.default([]),
+      secrets: profileYamlShape.secrets.default({}),
+      env: envMapSchema.default({}),
+    },
+    isForeignYamlKey,
+  )
     .superRefine(addInLayerEnvIssues)
     .transform(
       (y): ProfileConfig => ({
@@ -131,6 +150,8 @@ export const profileSummarySchema = z.object({
   displayName: z.string(),
   description: z.string(),
   runtime: z.enum(["docker", "local"]).optional(),
+  /** Absent only when profile.yaml doesn't parse: the Create form lists a harness's own profiles. */
+  harness: harnessIdSchema.optional(),
   errors: z.number().int(),
   warnings: z.number().int(),
   /** How many agents list it in `may_spawn`. */
@@ -179,6 +200,8 @@ export const createProfileBodySchema = z
     harness: harnessIdSchema.optional(),
     from: nameSchema.optional(),
     fromAgent: z.string().regex(REF_PATTERN).optional(),
+    /** Required to copy a profile or agent that runs a harness's `localRisk` runtime locally (spec §13.1). */
+    acknowledgedRisk: acknowledgedRiskSchema.optional(),
   })
   .refine((b) => b.from === undefined || b.fromAgent === undefined, {
     message: "Pick a profile or an agent to copy, not both.",
@@ -191,6 +214,7 @@ export const createProfileBodySchema = z
 export const putProfileFileBodySchema = z.object({
   content: z.string().max(512 * 1024),
   baseHash: z.string().nullable(),
+  acknowledgedRisk: acknowledgedRiskSchema.optional(),
 });
 export const putProfileFileResponseSchema = z.object({
   hash: z.string(),

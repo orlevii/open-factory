@@ -23,8 +23,8 @@ test("an installed harness is listed with its label, capabilities, credential ki
   h = await makeTestApp();
   const { res } = await harnessesOf(h.app);
   expect(res.statusCode).toBe(200);
-  const [claude] = res.json().harnesses;
-  expect(res.json().harnesses).toHaveLength(1);
+  const [claude, codex] = res.json().harnesses;
+  expect(res.json().harnesses).toHaveLength(2);
   expect(claude).toMatchObject({
     id: "claude",
     label: "Claude Code",
@@ -33,6 +33,17 @@ test("an installed harness is listed with its label, capabilities, credential ki
     runtimes: ["docker", "local"],
   });
   expect(claude.harnessCapabilities.crons).toBe(true);
+  // The test app's FACTORY_CODEX_BIN names a missing file: Codex is listed, not installed.
+  expect(codex).toMatchObject({
+    id: "codex",
+    label: "Codex",
+    installed: false,
+    credentialKinds: ["api_key"],
+    runtimes: ["docker", "local"],
+  });
+  expect(codex.harnessCapabilities.slashCommands).toBe(false);
+  expect(codex.localRisk).toBe("codex-local");
+  expect(claude).not.toHaveProperty("localRisk");
 });
 
 test("a harness whose binary doesn't run is reported not installed", async () => {
@@ -48,4 +59,22 @@ test("a harness whose binary doesn't run is reported not installed", async () =>
   });
   expect(created.statusCode).toBe(409);
   expect(created.json().error.message).toBe("Claude Code isn't installed on this server.");
+});
+
+test("GET /api/harnesses/:id/models needs a session, 404s an unknown harness, and lists a harness's models", async () => {
+  h = await makeTestApp();
+  expect(
+    (await h.app.inject({ method: "GET", url: "/api/harnesses/claude/models" })).statusCode,
+  ).toBe(401);
+  const or = await signUp(h.app, { handle: "or" });
+  const get = (id: string) =>
+    h?.app.inject({
+      method: "GET",
+      url: `/api/harnesses/${id}/models`,
+      headers: { cookie: or.cookie },
+    });
+  expect((await get("nope"))?.statusCode).toBe(404);
+  const ok = await get("claude");
+  expect(ok?.statusCode).toBe(200);
+  expect(ok?.json().models.map((m: { id: string }) => m.id)).toContain("sonnet");
 });

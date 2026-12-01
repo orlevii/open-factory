@@ -12,6 +12,8 @@ const LANGUAGE: Record<AgentConfigFile, Lang> = {
   "AGENTS.md": "markdown",
   "settings.json": "json",
   "mcp.json": "json",
+  // TOML has no grammar in the editor yet: plain text, checked by the server on save.
+  "codex.toml": "plain",
 };
 const NO_DIAGS: Diag[] = [];
 

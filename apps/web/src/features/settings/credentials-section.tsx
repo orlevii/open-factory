@@ -189,6 +189,15 @@ function ReplaceForm({
 function VerificationState({ c, muted }: { c: CredentialSummary; muted: boolean }) {
   if (c.lastError) {
     if (muted) return null;
+    // A rejected API key: the server's sentence stands alone (it names the owner of the key).
+    if (c.rejected && c.kind === "api_key") {
+      return (
+        <span className={`flex items-start gap-1.5 ${smallClass} text-destructive`}>
+          <CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+          <CodeText text={c.lastError} />
+        </span>
+      );
+    }
     return (
       <span className={`flex items-start gap-1.5 ${smallClass} text-destructive`}>
         <CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
@@ -259,6 +268,21 @@ const CredentialRow = memo(function CredentialRow(p: CredentialRowProps) {
   const intent = useMemo(
     () => sheetIntent("sign-in-again", { kind: "sign-in-again", name: c.name }),
     [c.name],
+  );
+  // A rejected API key (no sign-in to redo) names its failure and offers the replace form beside it.
+  const keyRejected = c.rejected && !oauth;
+  const replaceKey = (
+    <Button
+      type="button"
+      variant="ghost"
+      size="xs"
+      onClick={() => {
+        p.menuHandsOff.current = "";
+        p.onReplace(c.name);
+      }}
+    >
+      {`Replace ${noun}`}
+    </Button>
   );
   const signInAgain = () => openSheet({ kind: "sign-in-again", name: c.name });
   const signInButton = (
@@ -360,6 +384,7 @@ const CredentialRow = memo(function CredentialRow(p: CredentialRowProps) {
         <RowName>{c.name}</RowName>
         <span className="text-[0.8125rem] md:w-24 md:shrink-0">{KIND_LABEL[c.kind]}</span>
         <VerificationState c={c} muted={expired} />
+        {keyRejected && replaceKey}
         {needsSignIn && buttonAfterFailure && signInButton}
         {ex.tone !== "none" && <ExpiryLine ex={ex} />}
         {needsSignIn && !buttonAfterFailure && signInButton}
@@ -562,11 +587,12 @@ export function CredentialsSection(p: { arriveAt?: string }) {
 
   const { data: harnessList } = useQuery(harnessesQueryOptions);
   const notInstalled = new Set(harnessList?.filter((h) => !h.installed).map((h) => h.id));
+  const installed = harnessList?.filter((h) => h.installed) ?? [];
   const credentials = data ?? [];
-  // One group per harness, in the harness list's order (spec §17.3).
+  // One group per harness, in the harness list's order (spec §17.3): one with credentials, or installed (empty).
   const groups = (Object.keys(HARNESSES) as HarnessId[]).flatMap((h) => {
     const list = credentials.filter((c) => c.harness === h);
-    return list.length ? [[h, list] as const] : [];
+    return list.length || installed.some((i) => i.id === h) ? [[h, list] as const] : [];
   });
   // A harness with no credentials has no group to carry its note, so its note stands alone (the empty state included).
   const bare = (Object.keys(HARNESSES) as HarnessId[]).filter(
@@ -590,7 +616,7 @@ export function CredentialsSection(p: { arriveAt?: string }) {
           />
         ))}
       {data &&
-        (credentials.length === 0 ? (
+        (groups.length === 0 ? (
           <p className="text-sm text-muted-foreground">No credentials yet.</p>
         ) : (
           <div className="grid gap-4">
@@ -604,6 +630,11 @@ export function CredentialsSection(p: { arriveAt?: string }) {
                     id={`credentials-${harness}-not-installed`}
                     warning={HARNESS_NOT_INSTALLED_NOTE(HARNESSES[harness].label)}
                   />
+                )}
+                {list.length === 0 && (
+                  <p className="text-sm text-muted-foreground">
+                    No {HARNESSES[harness].label} credentials.
+                  </p>
                 )}
                 <SettingsList>
                   {list.map((c) => (
@@ -639,6 +670,7 @@ export function CredentialsSection(p: { arriveAt?: string }) {
         <AddCredentialForm
           frame="inline"
           existing={credentials.map((c) => c.name)}
+          {...(installed.length ? { harnesses: installed } : {})}
           onCancel={() => {
             // Inline Cancel ends the attempt (D13); the sheet's Close keeps it.
             void cancelCreateAttempt(qc);

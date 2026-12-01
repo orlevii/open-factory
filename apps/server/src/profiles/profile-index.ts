@@ -21,8 +21,12 @@ import {
   type ConfigDoc,
   type ConfigHashes,
   canonicalJson,
+  configFilesFor,
+  HARNESS_CONFIG_FILES,
   HARNESS_FIXED,
+  HARNESSES,
   type HarnessId,
+  harnessIdSchema,
   isReservedProfileName,
   type KitYaml,
   type Layer,
@@ -42,14 +46,22 @@ import {
 } from "@open-factory/shared";
 import { and, eq, inArray, isNull, notInArray } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
+import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
 import { stringify } from "yaml";
 import type { AgentConfigStore } from "../agents/config-store.ts";
-import { harnessChangeIssue, validateConfigWrite } from "../agents/config-validate.ts";
+import {
+  harnessChangeIssue,
+  localRefusalFor,
+  localRiskIssue,
+  validateConfigWrite,
+} from "../agents/config-validate.ts";
 import { OrgRefusedError } from "../agents/errors.ts";
 import type { PolicyInputs } from "../agents/policy-inputs.ts";
 import type { Config } from "../config.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
+import { effortLookupFor } from "../harnesses/efforts.ts";
+import type { HarnessRegistry } from "../harnesses/types.ts";
 import { carriesAny } from "../kits/carries.ts";
 import type { KitIndex } from "../kits/kit-index.ts";
 import type { LibraryIndex } from "../library/library-index.ts";
@@ -169,6 +181,7 @@ export class ProfileIndex {
    * never take a second profile's lock.
    */
   private readonly locks = new KeyLock();
+  private readonly harnesses: Pick<HarnessRegistry, "get"> | undefined;
 
   constructor(d: {
     db: Db;
@@ -182,7 +195,10 @@ export class ProfileIndex {
     /** The kits a `kits:` entry may name, and the local-runtime rule for an agent adding one (Or §18a item 3). */
     kits: Pick<KitIndex, "validNames" | "locallyCarried" | "indexed" | "bundledSkillsOf">;
     log?: Pick<FastifyBaseLogger, "error">;
+    /** Judges an effort against the model (spec §13.6); without it no effort is checked. */
+    harnesses?: Pick<HarnessRegistry, "get">;
   }) {
+    this.harnesses = d.harnesses;
     this.db = d.db;
     this.configs = d.configs;
     this.kits = d.kits;
@@ -420,6 +436,11 @@ export class ProfileIndex {
     });
   }
 
+  /** The harness a valid profile names (undefined when it is missing or invalid). */
+  async harnessOf(name: string): Promise<HarnessId | undefined> {
+    return (await this.scanOne(name))?.config?.harness;
+  }
+
   async scanOne(name: string): Promise<ProfileRow | undefined> {
     return (await this.scanOneFull(name))?.row;
   }
@@ -534,6 +555,7 @@ export class ProfileIndex {
     content: string,
     baseHash: string | null,
     actor: Actor,
+    acknowledgedRisk?: string,
   ): Promise<{ hash: string; issues: ProfileIssue[] }> {
     const dir = this.folder(name);
     return this.locks.run(name, async () => {
@@ -555,12 +577,47 @@ export class ProfileIndex {
         file === "profile.yaml" ? harnessChangeIssue("profile.yaml", current, content) : null;
       if (fixed) throw invalidConfig([fixed]);
       if (actor.kind === "agent") await this.refuseAgentWrite(dir, name, ctx, file, content, actor);
+      else if (file === "profile.yaml") {
+        const was = parseYaml((current ?? "").toString("utf8")).value;
+        const now = parseYaml(content).value;
+        if (isRecord(now))
+          this.refuseUnacknowledgedLocal({
+            harness: now.harness,
+            beforeHarness: isRecord(was) ? was.harness : undefined,
+            before: isRecord(was) ? was.runtime : undefined,
+            after: now.runtime,
+            acknowledgedRisk,
+          });
+      }
       const tmp = `${target}.${randomBytes(4).toString("hex")}.tmp`;
       await writeFile(tmp, content);
       await rename(tmp, target);
       const full = await this.indexLocked(name, ctx);
       return { hash: fileHash(Buffer.from(content)), issues: full.row.issues };
     });
+  }
+
+  /**
+   * Spec §13.1: a human's write that makes a profile run a harness's `localRisk` runtime locally (a create by copy, or a
+   * switch to local) must carry the acknowledgement. The runtimes are the yaml's `runtime:` values (none is docker).
+   */
+  private refuseUnacknowledgedLocal(i: {
+    harness: unknown;
+    beforeHarness?: unknown;
+    before: unknown;
+    after: unknown;
+    acknowledgedRisk: string | undefined;
+  }) {
+    const harness = harnessIdSchema.safeParse(i.harness);
+    const issue = localRiskIssue({
+      file: "profile.yaml",
+      harness: harness.success ? harness.data : undefined,
+      beforeHarness: harnessIdSchema.safeParse(i.beforeHarness).data,
+      beforeRuntime: this.policy.runtimeOf(i.before),
+      afterRuntime: this.policy.runtimeOf(i.after),
+      acknowledgedRisk: i.acknowledgedRisk,
+    });
+    if (issue) throw invalidConfig([issue]);
   }
 
   /** An agent never writes through a link (matching `orgView`'s `lstat` rule). */
@@ -611,14 +668,18 @@ export class ProfileIndex {
     actor: Extract<Actor, { kind: "agent" }>,
   ) {
     const runtime = this.policy.runtimeOf(before.yaml.runtime);
-    if (touchesLocalRuntime({ profileRuntime: runtime }))
-      throw new OrgRefusedError(LOCAL_RUNTIME_REFUSAL);
+    if (touchesLocalRuntime({ profileRuntime: runtime })) {
+      const harness = harnessIdSchema.safeParse(before.yaml.harness);
+      throw new OrgRefusedError(localRefusalFor(harness.success ? harness.data : undefined));
+    }
     const afterRuntime = this.policy.runtimeOf(after.yaml.runtime);
     const had = new Set(strs(before.yaml.kits));
     const localKits = await this.kits.locallyCarried(
       strs(after.yaml.kits).filter((k) => !had.has(k)),
     );
+    const efforts = await effortLookupFor(this.harnesses, after);
     return validateConfigWrite({
+      ...(efforts ? { efforts } : {}),
       target: "profile",
       persistent: false,
       before: { ...before, yaml: { ...before.yaml, runtime } },
@@ -626,7 +687,7 @@ export class ProfileIndex {
       actor,
       refs: {
         projects: new Set(),
-        credentials: new Set(),
+        credentials: new Map(),
         profiles: new Set(),
         secrets: ctx.secrets,
         kits: ctx.kits,
@@ -664,14 +725,39 @@ export class ProfileIndex {
     };
   }
 
+  /** A profile's harness, read from its own profile.yaml (the harness can't change); undefined when unreadable. */
+  private async harnessInDir(dir: string) {
+    const buf = await readOrNull(path.join(dir, "profile.yaml"));
+    const y = buf ? parseYaml(buf.toString("utf8")).value : undefined;
+    const h = harnessIdSchema.safeParse(isRecord(y) ? y.harness : undefined);
+    return h.success ? h.data : undefined;
+  }
+
+  /**
+   * The harness-owned file the form's `settings` part is read from and written to (spec §9.1): the harness's
+   * registered permissions file (settings.json while the harness is unreadable, as the validator does).
+   */
+  private async settingsFileOf(dir: string): Promise<"settings.json" | "codex.toml"> {
+    const h = await this.harnessInDir(dir);
+    return h ? HARNESSES[h].permissionsFile : "settings.json";
+  }
+
+  /** The hashes of the files the editor sends back, by file name; a file the profile's harness doesn't own is null. */
   private async configHashes(dir: string): Promise<ConfigHashes> {
-    const [y, s, m] = await Promise.all(
-      CONFIG_FILES.map(async (f) => {
+    const files = configFilesFor(await this.harnessInDir(dir));
+    const out: ConfigHashes = {
+      "profile.yaml": null,
+      "settings.json": null,
+      "codex.toml": null,
+      "mcp.json": null,
+    };
+    await Promise.all(
+      files.map(async (f) => {
         const buf = await readOrNull(path.join(dir, f));
-        return buf ? fileHash(buf) : null;
+        out[f] = buf ? fileHash(buf) : null;
       }),
     );
-    return { "profile.yaml": y ?? null, "settings.json": s ?? null, "mcp.json": m ?? null };
+    return out;
   }
 
   /**
@@ -687,21 +773,19 @@ export class ProfileIndex {
     doc: ConfigDoc,
     baseHashes: ConfigHashes,
     _actor: Extract<Actor, { kind: "human" }>,
+    acknowledgedRisk?: string,
   ): Promise<{ hashes: ConfigHashes; issues: ProfileIssue[]; changed: boolean }> {
     const dir = this.folder(name);
     if (!(await isDir(dir))) throw notFound(name);
     return this.locks.run(name, async () => {
+      const own = await this.settingsFileOf(dir);
       const current = {
         "profile.yaml": await readOrNull(path.join(dir, "profile.yaml")),
-        "settings.json": await readOrNull(path.join(dir, "settings.json")),
+        settings: await readOrNull(path.join(dir, own)),
         "mcp.json": await readOrNull(path.join(dir, "mcp.json")),
       };
       if (!current["profile.yaml"]) throw notFound(name);
-      const hashes: ConfigHashes = {
-        "profile.yaml": fileHash(current["profile.yaml"]),
-        "settings.json": current["settings.json"] ? fileHash(current["settings.json"]) : null,
-        "mcp.json": current["mcp.json"] ? fileHash(current["mcp.json"]) : null,
-      };
+      const hashes = await this.configHashes(dir);
       if (CONFIG_FILES.some((f) => hashes[f] !== baseHashes[f]))
         throw new ApiError(
           409,
@@ -738,11 +822,30 @@ export class ProfileIndex {
         stringify({ harness: doc.yaml.harness }),
       );
       if (fixed) throw invalidConfig([fixed]);
+      this.refuseUnacknowledgedLocal({
+        harness: doc.yaml.harness,
+        beforeHarness: isRecord(parsed.value) ? parsed.value.harness : undefined,
+        before: isRecord(parsed.value) ? parsed.value.runtime : undefined,
+        after: doc.yaml.runtime,
+        acknowledgedRisk,
+      });
       const next: Partial<Record<ProfileFile, string>> = {};
       const yamlOut = applyConfigToYaml(yamlText, doc.yaml);
       if (yamlOut !== yamlText) next["profile.yaml"] = yamlOut;
+      // codex.toml is TOML: the form's part is serialized from the doc (comments in it don't survive a form edit).
+      const toml = (want: Record<string, unknown>) => {
+        const buf = current.settings;
+        let have: unknown = {};
+        try {
+          have = buf ? parseToml(buf.toString("utf8")) : {};
+        } catch {
+          have = undefined;
+        }
+        if (have !== undefined && canonicalJson(have) === canonicalJson(want)) return;
+        next["codex.toml"] = stringifyToml(want);
+      };
       const json = (file: "settings.json" | "mcp.json", want: unknown, empty: unknown) => {
-        const buf = current[file];
+        const buf = file === "mcp.json" ? current["mcp.json"] : current.settings;
         const have = buf ? parseJson(buf.toString("utf8")) : { value: empty };
         // Top-level keys the form doesn't know (mcp.json's) are the file's own: they stay.
         const merged =
@@ -752,7 +855,8 @@ export class ProfileIndex {
         if (!have.error && canonicalJson(have.value) === canonicalJson(merged)) return;
         next[file] = `${JSON.stringify(merged, null, 2)}\n`;
       };
-      json("settings.json", doc.settings, {});
+      if (own === "codex.toml") toml(doc.settings);
+      else json("settings.json", doc.settings, {});
       json("mcp.json", doc.mcp, { mcpServers: {} });
 
       const v = await validateProfile(
@@ -878,6 +982,7 @@ export class ProfileIndex {
       description: string;
       from: string;
       harness?: HarnessId;
+      acknowledgedRisk?: string;
     },
     actor: Actor,
   ): Promise<{ issues: ProfileIssue[] }> {
@@ -899,6 +1004,14 @@ export class ProfileIndex {
     if (actor.kind === "agent") {
       const issues = await this.agentRules(src.doc, src.doc, await this.context(), actor);
       if (issues.length) throw invalidConfig(issues);
+    } else {
+      // A copy of a local profile is a new local profile: its own acknowledgement (spec §13.1).
+      this.refuseUnacknowledgedLocal({
+        harness: src.row.config.harness,
+        before: undefined,
+        after: src.row.config.runtime,
+        acknowledgedRisk: b.acknowledgedRisk,
+      });
     }
     return this.locks.run(b.name, async () => {
       await this.mkdirNew(dir);
@@ -923,7 +1036,8 @@ export class ProfileIndex {
     const notLink = (rel: string, what: "file" | "folder") =>
       new ApiError(400, "invalid_profile", `${rel} must be a ${what}, not a link.`);
     const out: string[] = [];
-    for (const f of ["profile.yaml", "settings.json", "mcp.json", "AGENTS.md"]) {
+    // The harness-owned files come from the registry: a Codex profile's codex.toml travels with the copy.
+    for (const f of ["profile.yaml", "mcp.json", "AGENTS.md", ...HARNESS_CONFIG_FILES]) {
       const st = await lstat(path.join(srcDir, f)).catch(() => null);
       if (st && !st.isFile()) throw notLink(f, "file");
       if (st) out.push(f);
@@ -1027,6 +1141,7 @@ export class ProfileIndex {
       description: string;
       agentRef: string;
       harness?: HarnessId;
+      acknowledgedRisk?: string;
     },
     actor: Actor,
   ): Promise<{ issues: ProfileIssue[] }> {
@@ -1055,8 +1170,17 @@ export class ProfileIndex {
     if (
       actor.kind === "agent" &&
       touchesLocalRuntime({ profileRuntime: this.policy.runtimeOf(value.runtime) })
-    )
-      throw new OrgRefusedError(LOCAL_RUNTIME_REFUSAL);
+    ) {
+      const harness = harnessIdSchema.safeParse(value.harness);
+      throw new OrgRefusedError(localRefusalFor(harness.success ? harness.data : undefined));
+    }
+    if (actor.kind === "human")
+      this.refuseUnacknowledgedLocal({
+        harness: value.harness,
+        before: undefined,
+        after: value.runtime,
+        acknowledgedRisk: b.acknowledgedRisk,
+      });
     const profileYaml = agentYamlToProfile(
       yamlText,
       b.displayName ?? agentRow.displayName,

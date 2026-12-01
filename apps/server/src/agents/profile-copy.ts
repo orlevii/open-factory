@@ -21,6 +21,8 @@ export type ProfileCopy = {
   persona: string | null;
   settings: string | null;
   mcp: string | null;
+  /** A Codex profile's permissions (spec §9.3: copied as they are). */
+  codexToml: string | null;
   /** The profile's `skills/` folder, when it has one: bundled skills are always on. */
   skillsFrom?: string;
   avatar?: Buffer;
@@ -51,6 +53,7 @@ export async function readProfileCopy(
     persona: await read("AGENTS.md"),
     settings: await read("settings.json"),
     mcp: await read("mcp.json"),
+    codexToml: await read("codex.toml"),
     ...(skillsFrom ? { skillsFrom } : {}),
     ...(avatar ? { avatar } : {}),
   };
@@ -69,6 +72,9 @@ export function agentYamlText(
     runtime: string;
     projects?: string[];
     credential?: string;
+    /** Written when given; unset keeps the profile's own. */
+    model?: string;
+    effort?: string;
     kits?: string[];
     maySpawn?: string[];
   },
@@ -81,6 +87,8 @@ export function agentYamlText(
   doc.set("runtime", set.runtime);
   if (set.projects) doc.set("projects", [...new Set(set.projects)]);
   if (set.credential) doc.set("credential", set.credential);
+  if (set.model) doc.set("model", set.model);
+  if (set.effort) doc.set("effort", set.effort);
   if (set.kits) doc.set("kits", [...new Set(set.kits)]);
   if (set.maySpawn) doc.set("may_spawn", [...new Set(set.maySpawn)]);
   return doc.toString({ lineWidth: 0 });
@@ -92,9 +100,10 @@ export const NO_PROFILE_COPY: ProfileCopy = {
   persona: null,
   settings: null,
   mcp: null,
+  codexToml: null,
 };
 
-/** The four config files of a copy, `agent.yaml` given. */
+/** The config files of a copy, `agent.yaml` given. */
 export const copyFiles = (
   copy: ProfileCopy,
   agentYaml: string,
@@ -103,4 +112,5 @@ export const copyFiles = (
   "AGENTS.md": copy.persona,
   "settings.json": copy.settings,
   "mcp.json": copy.mcp,
+  "codex.toml": copy.codexToml,
 });

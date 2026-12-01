@@ -17,6 +17,7 @@ import {
   agentSummary,
   credential,
   harnessesBody,
+  harnessesBothBody,
   mockWorld,
   profileConfig,
   profileDetail,
@@ -27,7 +28,7 @@ import { fakeMatchMedia } from "@/test/fake-match-media";
 import { json } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
 import { alice, renderApp } from "@/test/render-app";
-import { pickOption } from "@/test/select-helpers";
+import { pickComboOption, pickOption } from "@/test/select-helpers";
 import { arrivalsSettled } from "./new-agent-sheet";
 
 vi.mock("@/lib/auth-client", () => ({ authClient: { getSession: vi.fn() } }));
@@ -126,10 +127,8 @@ test("empty: Handle is focused, Create agent names no handle yet, Manager is you
 
 test("empty: the More options summary reads one muted line of the defaults, and describes the toggle", async () => {
   await open();
-  const line = screen.getByText("Docker · Credential work · default kit · spawning off");
-  expect(more()).toHaveAccessibleDescription(
-    "Docker · Credential work · default kit · spawning off",
-  );
+  const line = screen.getByText("Docker · default kit · spawning off");
+  expect(more()).toHaveAccessibleDescription("Docker · default kit · spawning off");
   expect(line.className).not.toMatch(/truncate|line-clamp/);
 });
 
@@ -393,9 +392,7 @@ test("kits and May spawn picked under More options go in the body, the summary f
   await userEvent.click(screen.getByRole("button", { name: "Add kit" }));
   await userEvent.click(await screen.findByRole("option", { name: /^github/ }));
   await userEvent.keyboard("{Escape}");
-  expect(
-    screen.getByText("Docker · Credential work · default kit + github · spawning off"),
-  ).toBeInTheDocument();
+  expect(screen.getByText("Docker · default kit + github · spawning off")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Allow profiles…" }));
   await userEvent.click(await screen.findByRole("option", { name: /^lead/ }));
   await userEvent.keyboard("{Escape}");
@@ -527,16 +524,16 @@ test("a manager passed by the opener is the Manager and is sent", async () => {
 
 // --- Runtime ---
 
-test("Local isn't offered when the factory disallows it, and is when it allows it", async () => {
+test("Local is aria-disabled when the factory disallows it, and pickable when it allows it", async () => {
   const first = await open({ factory: { allowLocalRuntime: false } });
   await openMore();
-  expect(screen.queryByRole("radio", { name: "Local" })).toBeNull();
+  expect(screen.getByRole("radio", { name: "Local" })).toHaveAttribute("aria-disabled", "true");
   act(() => closeSheet());
   first.unmount();
   clearDraft("new-agent");
   await open({ factory: { allowLocalRuntime: true } });
   await openMore();
-  expect(screen.getByRole("radio", { name: "Local" })).toBeInTheDocument();
+  expect(screen.getByRole("radio", { name: "Local" })).not.toHaveAttribute("aria-disabled");
 });
 
 // --- Errors ---
@@ -611,11 +608,10 @@ test("error: a description over the limit uses the agent description's copy", as
 
 // --- Credentials (DR3, Review Focus 3) ---
 
-test("with two credentials Create needs a pick: Create opens More, focuses Credential with Pick a credential. and the long form, and creates nothing", async () => {
+test("with two credentials Create needs a pick: Create focuses Credential (under Harness) with Pick a credential. and the long form, and creates nothing", async () => {
   const { api } = await open({ credentials: [credential("work"), credential("prod")] });
   await userEvent.type(handle(), "dev");
   await userEvent.click(create());
-  expect(more()).toHaveAttribute("aria-expanded", "true");
   const trigger = screen.getByRole("combobox", { name: "Credential" });
   expect(trigger).toHaveFocus();
   expect(
@@ -625,51 +621,42 @@ test("with two credentials Create needs a pick: Create opens More, focuses Crede
   expect(err).toHaveClass("text-destructive");
   expect(err.querySelector("svg")).not.toBeNull();
   expect(trigger).toHaveAttribute("aria-invalid", "true");
-  // Credential is the first field inside More options.
-  const fields = [...document.querySelectorAll("[data-field]")].filter(
-    (e) =>
-      e.closest("form")?.contains(more()) &&
-      e.compareDocumentPosition(more()) & Node.DOCUMENT_POSITION_PRECEDING,
-  );
-  expect(fields[0]).toContainElement(trigger);
-  expect(more().parentElement).toHaveTextContent(/Needs a credential/);
+  // Credential sits directly under Harness, outside More options.
+  expect(more()).toHaveAttribute("aria-expanded", "false");
+  expect(
+    screen.getByText(/^Harness · /).compareDocumentPosition(trigger) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(trigger.compareDocumentPosition(handle()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(posts(api)).toHaveLength(0);
 });
 
-test("zero credentials: the Credential area is an inline action that opens the New credential form", async () => {
-  await open({ credentials: [] });
-  await openMore();
-  const action = screen.getByRole("button", {
-    name: "Add a credential",
-  });
-  expect(screen.queryByRole("group", { name: "Add credential" })).toBeNull();
-  await userEvent.click(action);
-  expect(await screen.findByRole("group", { name: "Add credential" })).toBeInTheDocument();
-});
-
-test("zero credentials: More opens, the New credential disclosure opens itself, the error sits above it, nothing is created (D3)", async () => {
+test("zero credentials: Add credential opens itself and Create is disabled; Cancel keeps Create disabled and Add a credential is the way back", async () => {
   const { api } = await open({ credentials: [] });
   await userEvent.type(handle(), "dev");
-  await userEvent.click(create());
-  expect(more()).toHaveAttribute("aria-expanded", "true");
   const group = await screen.findByRole("group", { name: "Add credential" });
-  // The error is under the Credential label row, above the expansion: an alert, crimson, with the alert icon.
-  const alert = document.getElementById("field-credential-error") as HTMLElement;
-  expect(alert).toHaveTextContent("Add a credential to continue.");
-  expect(screen.getAllByText("Add a credential to continue.")).toHaveLength(1);
-  expect(alert).toHaveClass("text-destructive");
-  expect(alert.querySelector("svg")).not.toBeNull();
-  expect(group.contains(alert)).toBe(false);
-  expect(alert.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  // The More line says why it opened.
-  expect(more().parentElement).toHaveTextContent(/Needs a credential/);
-  // The expansion's own buttons are in the sheet's scrolling body, so a scroll reaches them.
+  // Opened for the user: nothing took focus.
+  expect(group.contains(document.activeElement)).toBe(false);
+  expect(create()).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Add a credential" })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+  await userEvent.click(within(group).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("group", { name: "Add credential" })).toBeNull());
+  expect(create()).toBeDisabled();
+  await userEvent.click(screen.getByRole("button", { name: "Add a credential" }));
+  expect(await screen.findByRole("group", { name: "Add credential" })).toBeInTheDocument();
+  expect(posts(api)).toHaveLength(0);
+});
+
+test("zero credentials: the group sits in the sheet's scrolling body with its own Cancel", async () => {
+  await open({ credentials: [] });
+  const group = await screen.findByRole("group", { name: "Add credential" });
   const body = group.closest("[data-slot=sheet-body]");
   expect(body).toHaveClass("overflow-y-auto");
   expect(within(group).getByRole("button", { name: "Cancel" })).toBeInTheDocument();
-  await waitFor(() => expect(group.contains(document.activeElement)).toBe(true));
-  expect(screen.getByText(/No credential yet/)).toBeInTheDocument();
-  expect(posts(api)).toHaveLength(0);
+  expect(screen.queryByText("Add a credential to continue.")).toBeNull();
 });
 
 test("Create over a credential expansion that holds input focuses it and says to add or cancel it first", async () => {
@@ -909,4 +896,361 @@ test("a profile prefill then typing is a draft, and keeps the profile (R4)", asy
   expect(screen.getByText("Draft kept")).toBeInTheDocument();
   expect(handle()).toHaveValue("dev");
   expect(screen.getByRole("combobox", { name: "From profile" })).toHaveTextContent(/lead/i);
+});
+
+// --- Harness first (spec §17.0, §17.1, §17.1a) ---
+
+const RISK = /^Codex will run directly on this machine with full access\./;
+const ACK_LABEL =
+  "I understand this agent can read and change anything on this machine that the factory's user can.";
+const ACK_ERROR = "Confirm that you understand before creating a local Codex agent.";
+const ackBox = () => screen.getByRole("checkbox", { name: ACK_LABEL });
+const harnessGroup = () => screen.getByRole("radiogroup", { name: "Harness" });
+const radio = (name: string) => screen.getByRole("radio", { name });
+const codexKey = () => credential("oai", "api_key", "codex");
+const codexProfile = { ...profileSummary("codexer"), harness: "codex" as const };
+const bothHarnesses = { "GET /api/harnesses": () => json(harnessesBothBody) };
+
+/** Both harnesses installed, local allowed, a Claude credential and a Codex key. */
+const bothWorld = (over: World = {}): World => ({
+  credentials: [credential("work"), codexKey()],
+  factory: { allowLocalRuntime: true },
+  ...over,
+  extra: { ...bothHarnesses, ...createdRoutes(), ...over.extra },
+});
+
+test("with two harnesses installed, Harness is a radiogroup, the first field, and arrows move the selection", async () => {
+  const { dialog } = await open(bothWorld());
+  const group = harnessGroup();
+  expect(group.compareDocumentPosition(handle()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(within(dialog).queryByText(/^Harness · /)).toBeNull();
+  expect(radio("Claude Code")).toBeChecked();
+  act(() => radio("Claude Code").focus());
+  // Roving tabindex: the selected one is the tab stop.
+  expect(radio("Claude Code")).toHaveAttribute("tabindex", "0");
+  expect(radio("Codex")).toHaveAttribute("tabindex", "-1");
+  // Radix moves focus on a timer, so the key is held until it has: selection follows focus while an arrow is down.
+  await userEvent.keyboard("{ArrowRight>}");
+  await waitFor(() => expect(radio("Codex")).toHaveFocus());
+  await userEvent.keyboard("{/ArrowRight}");
+  expect(radio("Codex")).toBeChecked();
+});
+
+test("selecting Codex with no Codex credential opens Add credential for Codex, Create is disabled until it exists, then it is preselected", async () => {
+  const added = credential("fresh-key", "api_key", "codex");
+  let have = false;
+  const { api } = await open(
+    bothWorld({
+      credentials: [credential("work")],
+      extra: {
+        "GET /api/credentials": () =>
+          json({ credentials: [credential("work"), ...(have ? [added] : [])] }),
+        "POST /api/credentials": () => {
+          have = true;
+          return json({ credential: added }, 201);
+        },
+      },
+    }),
+  );
+  await userEvent.type(handle(), "dev");
+  await userEvent.click(radio("Codex"));
+  const form = await screen.findByRole("group", { name: "Add credential" });
+  // Codex has API keys only: no sign-in, no method to choose.
+  expect(within(form).queryByRole("radio")).toBeNull();
+  expect(create()).toBeDisabled();
+  await userEvent.type(within(form).getByRole("textbox", { name: "Name" }), "fresh-key");
+  await userEvent.type(within(form).getByLabelText("Key"), "synthetic-value");
+  await userEvent.click(within(form).getByRole("button", { name: "Verify and add" }));
+  await waitFor(() => expect(create()).toBeEnabled());
+  expect(
+    api.calls.find((c) => c.method === "POST" && c.url === "/api/credentials")?.body,
+  ).toMatchObject({ name: "fresh-key", harness: "codex", kind: "api_key" });
+  expect(screen.getByRole("combobox", { name: "Credential" })).toHaveTextContent("fresh-key");
+  await userEvent.click(create());
+  await waitFor(() => expect(posts(api)).toHaveLength(1));
+  expect(posts(api)[0]?.body).toMatchObject({ harness: "codex", credential: "fresh-key" });
+});
+
+test("switching the harness clears From profile and Credential, and says so politely", async () => {
+  await open(
+    bothWorld({
+      credentials: [credential("work"), credential("other"), codexKey()],
+      profiles: [profileSummary("lead"), codexProfile],
+    }),
+  );
+  await pickOption(screen.getByRole("combobox", { name: "Credential" }), /^other/);
+  await pickComboOption(screen.getByRole("combobox", { name: "From profile" }), /^lead/);
+  await userEvent.click(radio("Codex"));
+  const status = screen.getByRole("status", { name: "Harness changes" });
+  expect(status).toHaveAttribute("aria-live", "polite");
+  expect(status).toHaveTextContent("Credential, model and effort were reset.");
+  // Codex has one key, so it stands in; the Claude pick is gone; only Codex profiles are listed.
+  expect(screen.getByRole("combobox", { name: "Credential" })).toHaveTextContent("oai");
+  expect(screen.getByRole("combobox", { name: "From profile" })).toHaveTextContent("None");
+  await userEvent.click(screen.getByRole("combobox", { name: "From profile" }));
+  expect(screen.queryByRole("option", { name: /^lead/ })).toBeNull();
+  expect(screen.getByRole("option", { name: /^codexer/ })).toBeInTheDocument();
+});
+
+test("local Codex opens the risk block (announced, focus stays), submit asks for the box, then sends the acknowledgement", async () => {
+  const { api } = await open(bothWorld());
+  await userEvent.type(handle(), "dev");
+  await userEvent.click(radio("Codex"));
+  await openMore();
+  expect(screen.queryByText(RISK)).toBeNull();
+  await userEvent.click(radio("Local"));
+  expect(screen.getByText(RISK)).toBeInTheDocument();
+  expect(radio("Local")).toHaveFocus();
+  expect(screen.getByRole("status", { name: "Runtime changes" })).toHaveTextContent(
+    "Local runtime needs your confirmation below.",
+  );
+  expect(ackBox()).not.toBeChecked();
+  await userEvent.click(create());
+  const note = document.getElementById("field-runtime-error") as HTMLElement;
+  expect(note).toHaveTextContent(ACK_ERROR);
+  expect(note).toHaveClass("text-destructive");
+  expect(create()).not.toHaveAttribute("aria-disabled");
+  expect(posts(api)).toHaveLength(0);
+  await userEvent.click(ackBox());
+  await userEvent.click(create());
+  await waitFor(() => expect(posts(api)).toHaveLength(1));
+  expect(posts(api)[0]?.body).toMatchObject({
+    harness: "codex",
+    runtime: "local",
+    acknowledgedRisk: "codex-local",
+  });
+});
+
+test("choosing Docker again removes the block and resets the box; Local asks again", async () => {
+  const { api } = await open(bothWorld());
+  await userEvent.click(radio("Codex"));
+  await openMore();
+  await userEvent.click(radio("Local"));
+  await userEvent.click(ackBox());
+  await userEvent.click(radio("Docker"));
+  expect(screen.queryByText(RISK)).toBeNull();
+  await userEvent.click(radio("Local"));
+  expect(ackBox()).not.toBeChecked();
+  await userEvent.click(radio("Docker"));
+  await userEvent.type(handle(), "dev");
+  await userEvent.click(create());
+  await waitFor(() => expect(posts(api)).toHaveLength(1));
+  expect(posts(api)[0]?.body).not.toHaveProperty("acknowledgedRisk");
+});
+
+test("Local for Claude Code has no risk block", async () => {
+  await open(bothWorld());
+  await openMore();
+  await userEvent.click(radio("Local"));
+  expect(screen.queryByText(RISK)).toBeNull();
+  expect(screen.queryByRole("checkbox", { name: ACK_LABEL })).toBeNull();
+});
+
+test("creating from a local Codex profile preselects Local with the block open and unchecked", async () => {
+  const { api } = await open(
+    bothWorld({
+      profiles: [codexProfile],
+      details: {
+        codexer: profileDetail(
+          profileConfig({ harness: "codex", runtime: "local" }),
+          [],
+          "codexer",
+        ),
+      },
+    }),
+    { profile: "codexer" },
+  );
+  await waitFor(() => expect(radio("Local")).toBeChecked());
+  expect(radio("Codex")).toBeChecked();
+  expect(screen.getByText(RISK)).toBeInTheDocument();
+  expect(ackBox()).not.toBeChecked();
+  await userEvent.type(handle(), "dev");
+  await userEvent.click(create());
+  expect(document.getElementById("field-runtime-error")).toHaveTextContent(ACK_ERROR);
+  expect(posts(api)).toHaveLength(0);
+});
+
+test("with local turned off, Local stays visible, aria-disabled, focusable and described", async () => {
+  await open(bothWorld({ factory: { allowLocalRuntime: false } }));
+  await userEvent.click(radio("Codex"));
+  await openMore();
+  const local = radio("Local");
+  expect(local).toHaveAttribute("aria-disabled", "true");
+  expect(local).toHaveAccessibleDescription(/Disabled on this factory/);
+  local.focus();
+  expect(local).toHaveFocus();
+  await userEvent.click(local);
+  expect(radio("Docker")).toBeChecked();
+  expect(screen.queryByText(RISK)).toBeNull();
+});
+
+test("credential options carry the kind on a second line, and a rejected credential can't be picked", async () => {
+  await open(
+    bothWorld({
+      credentials: [
+        credential("work"),
+        codexKey(),
+        { ...credential("bad", "api_key", "codex"), rejected: true },
+      ],
+    }),
+  );
+  await userEvent.click(radio("Codex"));
+  await userEvent.click(screen.getByRole("combobox", { name: "Credential" }));
+  const good = await screen.findByRole("option", { name: /^oai/ });
+  expect(good).toHaveTextContent("API key");
+  expect(screen.getByRole("option", { name: /^bad/ })).toHaveAttribute("aria-disabled", "true");
+  expect(screen.queryByRole("option", { name: /^work/ })).toBeNull();
+});
+
+test("the More options summary doesn't list the credential, which sits outside More", async () => {
+  await open(bothWorld({ credentials: [credential("work"), codexKey()] }));
+  expect(screen.getByText(/^Docker · default kit/).textContent).not.toMatch(/redential/);
+});
+
+test("switching to a harness with no credential opens Add credential even when the form was already open for another", async () => {
+  await open(bothWorld({ credentials: [credential("work")] }));
+  await userEvent.click(screen.getByRole("button", { name: "New credential" }));
+  expect(await screen.findByRole("group", { name: "Add credential" })).toBeInTheDocument();
+  await userEvent.click(radio("Codex"));
+  expect(await screen.findByRole("group", { name: "Add credential" })).toBeInTheDocument();
+  expect(create()).toBeDisabled();
+  // And back to a harness that has one: the form goes and Create is enabled.
+  await userEvent.click(radio("Claude Code"));
+  await waitFor(() => expect(screen.queryByRole("group", { name: "Add credential" })).toBeNull());
+  expect(create()).toBeEnabled();
+});
+
+test("every harness change announces the reset, again on a repeat, and one with no profile or credential picked too", async () => {
+  await open(bothWorld({ credentials: [credential("work"), codexKey()] }));
+  const status = () => screen.getByRole("status", { name: "Harness changes" });
+  await userEvent.click(radio("Codex"));
+  expect(status()).toHaveTextContent("Credential, model and effort were reset.");
+  const first = status().textContent;
+  await userEvent.click(radio("Claude Code"));
+  // The same words again must read as a new announcement: the text itself differs.
+  expect(status()).toHaveTextContent("Credential, model and effort were reset.");
+  expect(status().textContent).not.toBe(first);
+});
+
+test("switching to a harness that gates Local, with Local already chosen, announces the risk block", async () => {
+  await open(bothWorld());
+  await openMore();
+  await userEvent.click(radio("Local"));
+  expect(screen.queryByText(RISK)).toBeNull();
+  await userEvent.click(radio("Codex"));
+  expect(screen.getByText(RISK)).toBeInTheDocument();
+  expect(screen.getByRole("status", { name: "Runtime changes" })).toHaveTextContent(
+    "Local runtime needs your confirmation below.",
+  );
+});
+
+test("the risk block sits directly under the Runtime control, before its help note", async () => {
+  await open(bothWorld());
+  await userEvent.click(radio("Codex"));
+  await openMore();
+  await userEvent.click(radio("Local"));
+  const block = document.querySelector("[data-local-risk]") as HTMLElement;
+  const control = radio("Docker");
+  const help = document.getElementById("field-runtime-help") as HTMLElement;
+  expect(control.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(block.compareDocumentPosition(help) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+const modelsRoute = {
+  "GET /api/harnesses/codex/models": () =>
+    json({
+      models: [
+        {
+          id: "gpt-6.2-sol",
+          label: "GPT-6.2 Sol",
+          default: true,
+          efforts: ["low", "medium", "high"],
+        },
+        { id: "gpt-6-luna", label: "GPT-6 Luna", efforts: ["low", "ultra"] },
+      ],
+    }),
+};
+
+test("Codex Model and Effort under More options: the default's id in the placeholder, the model's efforts, both sent", async () => {
+  const { api } = await open(bothWorld({ extra: modelsRoute }));
+  await userEvent.type(handle(), "dev");
+  await userEvent.click(radio("Codex"));
+  await openMore();
+  const model = screen.getByRole("combobox", { name: "Model" });
+  await waitFor(() => expect(model).toHaveTextContent("Codex default (gpt-6.2-sol)"));
+  const effort = screen.getByRole("combobox", { name: "Effort" });
+  await userEvent.click(effort);
+  expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual([
+    "Model default",
+    "Low",
+    "Medium",
+    "High",
+  ]);
+  await userEvent.keyboard("{Escape}");
+  await pickOption(model, "GPT-6 Luna");
+  await userEvent.click(effort);
+  expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual([
+    "Model default",
+    "Low",
+    "Ultra",
+  ]);
+  await userEvent.click(screen.getByRole("option", { name: "Low" }));
+  await userEvent.click(create());
+  await waitFor(() => expect(posts(api)).toHaveLength(1));
+  expect(posts(api)[0]?.body).toMatchObject({
+    harness: "codex",
+    model: "gpt-6-luna",
+    effort: "low",
+  });
+});
+
+test("switching the harness clears the model and effort", async () => {
+  const { api } = await open(bothWorld({ extra: modelsRoute }));
+  await userEvent.type(handle(), "dev");
+  await userEvent.click(radio("Codex"));
+  await openMore();
+  await pickOption(screen.getByRole("combobox", { name: "Model" }), "GPT-6 Luna");
+  await userEvent.click(radio("Claude Code"));
+  await userEvent.click(radio("Codex"));
+  expect(screen.getByRole("combobox", { name: "Model" })).toHaveTextContent(/^Codex default/);
+  await userEvent.click(create());
+  await waitFor(() => expect(posts(api)).toHaveLength(1));
+  expect(posts(api)[0]?.body).not.toHaveProperty("model");
+});
+
+test("Claude Code Model reads Claude Code default and sends the pick", async () => {
+  const { api } = await open(bothWorld());
+  await userEvent.type(handle(), "dev");
+  await openMore();
+  const model = screen.getByRole("combobox", { name: "Model" });
+  expect(model).toHaveTextContent("Claude Code default");
+  await pickOption(model, "opus");
+  await userEvent.click(create());
+  await waitFor(() => expect(posts(api)).toHaveLength(1));
+  expect(posts(api)[0]?.body).toMatchObject({ harness: "claude", model: "opus" });
+});
+
+test("a local Codex profile's option carries the Local · full access badge on its second line; a Docker one does not", async () => {
+  await open(
+    bothWorld({
+      profiles: [
+        { ...codexProfile, runtime: "local" },
+        { ...profileSummary("dockerish"), harness: "codex" as const, runtime: "docker" },
+      ],
+    }),
+  );
+  await userEvent.click(radio("Codex"));
+  await userEvent.click(screen.getByRole("combobox", { name: "From profile" }));
+  const local = await screen.findByRole("option", { name: /codexer/ });
+  expect(within(local).getByText("Local · full access")).toBeInTheDocument();
+  expect(within(local).getByRole("img", { name: "Warning" })).toBeInTheDocument();
+  const docker = screen.getByRole("option", { name: /dockerish/ });
+  expect(within(docker).queryByText("Local · full access")).toBeNull();
+});
+
+test("a local profile of a harness with no localRisk has no badge on its option", async () => {
+  await open(bothWorld({ profiles: [profileSummary("lead")] }));
+  await userEvent.click(screen.getByRole("combobox", { name: "From profile" }));
+  const lead = await screen.findByRole("option", { name: /lead/ });
+  expect(within(lead).queryByText("Local · full access")).toBeNull();
 });

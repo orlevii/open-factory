@@ -23,7 +23,16 @@ export const CLAUDE_HARNESS: HarnessMeta = {
   credentialKinds: ["oauth_token", "api_key"],
   efforts: ["low", "medium", "high", "xhigh", "max"],
   configFiles: ["settings.json"],
+  permissionsFile: "settings.json",
   yamlKeys: ["permission_mode"],
+  agentEditable: [
+    "permissions.allow",
+    "permissions.ask",
+    "permissions.deny",
+    "autoMode.environment",
+    "autoMode.soft_deny",
+    "autoMode.hard_deny",
+  ],
 };
 
 /** Settings lists an agent can add to but never remove from (ADR 0025), by dotted path. */

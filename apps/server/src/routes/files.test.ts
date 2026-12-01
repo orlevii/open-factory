@@ -17,8 +17,12 @@ import { schema } from "@open-factory/db";
 import { type FolderListing, MAX_TEXT_BYTES, type OpenFile } from "@open-factory/shared";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import type { Effective } from "../agents/config-resolver.ts";
+import { deliverCodexKey } from "../harnesses/codex/credential.ts";
+import { prepareCodexWorkspace } from "../harnesses/codex/workspace.ts";
 import { makeTestApp } from "../test/helpers.ts";
 import { UNKNOWN_REF } from "../test/principals.ts";
+import { SafeFs } from "../workspace/safe-fs.ts";
 import { seedWorkspace } from "./files.fixtures.ts";
 
 /** Every route of the file browser, as [method, url tail]; each task appends its rows. */
@@ -478,5 +482,156 @@ describe("the route boundary", () => {
     const res = await call(method, url("bo", tail));
     expect(res.statusCode).toBe(404);
     expect(res.json().error.code).toBe("workspace_deleted");
+  });
+});
+
+describe("credentials under the factory's state folder", () => {
+  const FAKE = "sk-test-FAKE-credential-do-not-leak";
+  const plant = () => {
+    const ref = t.seededRef("ada");
+    const real = path.join(t.factoryHome, "state", "agents", ref, "codex-auth.json");
+    mkdirSync(path.dirname(real), { recursive: true });
+    writeFileSync(real, JSON.stringify({ OPENAI_API_KEY: FAKE }));
+    const home = path.join(t.seededWorkdir("ada"), ".codex-home");
+    mkdirSync(home, { recursive: true });
+    rmSync(path.join(home, "auth.json"), { force: true });
+    symlinkSync(real, path.join(home, "auth.json"));
+    rmSync(path.join(home, "state-dir"), { force: true });
+    symlinkSync(path.dirname(real), path.join(home, "state-dir"));
+    return real;
+  };
+  const refused = (res: { statusCode: number; body: string }) => {
+    expect(res.statusCode).toBe(403);
+    expect(res.body).not.toContain(FAKE);
+    expect(res.body).toContain("This file holds a credential and is never shown.");
+  };
+
+  test("open, raw and save refuse a link into state, and the file is untouched", async () => {
+    const real = plant();
+    for (const p of [".codex-home/auth.json", ".codex-home/state-dir/codex-auth.json"]) {
+      refused(await open(p));
+      refused(await call("GET", url("ada", `raw?path=${encodeURIComponent(p)}`)));
+      refused(await call("GET", url("ada", `raw?download=1&path=${encodeURIComponent(p)}`)));
+      refused(await call("PUT", url("ada", `file?baseHash=none&path=${encodeURIComponent(p)}`)));
+    }
+    expect(readFileSync(real, "utf8")).toContain(FAKE);
+  });
+
+  test("list shows the link without leaking its content", async () => {
+    plant();
+    const res = await list(".codex-home");
+    expect(res.statusCode).toBe(200);
+    expect(res.body).not.toContain(FAKE);
+    expect(res.json<FolderListing>().entries.map((e) => e.name)).toContain("auth.json");
+  });
+
+  test("a link inside the workspace still opens", async () => {
+    plant();
+    const inlink = path.join(t.seededWorkdir("ada"), "notes", "inlink.md");
+    rmSync(inlink, { force: true });
+    symlinkSync("todo.md", inlink);
+    const res = await open("notes/inlink.md");
+    expect(res.statusCode).toBe(200);
+    expect(res.json<OpenFile>().view).toMatchObject({ kind: "text" });
+  });
+});
+
+describe("a Docker Codex agent's key and the file browser", () => {
+  const FAKE = "sk-test-FAKE-docker-key-do-not-leak";
+  const GONE = "This file holds a credential and is never shown.";
+  let seeded: Promise<unknown> | undefined;
+
+  /** The Docker start's workspace step, as the runtime runs it: the key written under state/, the empty mount target made. */
+  async function dockerWorkspace() {
+    seeded ??= t.seedAgent({ handle: "dcx", harness: "codex" });
+    await seeded;
+    const ref = t.seededRef("dcx");
+    const workdir = t.seededWorkdir("dcx");
+    const home = path.join(workdir, ".codex-home");
+    const delivery = deliverCodexKey({
+      stateDir: path.join(t.factoryHome, "state"),
+      ref,
+      codexHome: home,
+      key: FAKE,
+    });
+    await prepareCodexWorkspace({
+      workdir,
+      safe: new SafeFs(workdir),
+      skills: [],
+      bundled: [],
+      skillPrefixes: [],
+      handle: "dcx",
+      grants: [],
+      mcpUrl: "http://host/mcp",
+      credentialFiles: delivery.files,
+      effective: {
+        doc: { settings: {}, mcp: {} },
+        config: { harness: "codex", runtime: "docker" },
+        capabilities: { mcpServers: [] },
+      } as unknown as Effective,
+    });
+    return { workdir, home, key: delivery.files[0]?.hostPath ?? "" };
+  }
+  const every = (p: string) =>
+    [
+      ["open", () => call("GET", url("dcx", `file?path=${encodeURIComponent(p)}`))],
+      ["raw", () => call("GET", url("dcx", `raw?path=${encodeURIComponent(p)}`))],
+      ["download", () => call("GET", url("dcx", `raw?download=1&path=${encodeURIComponent(p)}`))],
+      ["save", () => call("PUT", url("dcx", `file?baseHash=none&path=${encodeURIComponent(p)}`))],
+    ] as const;
+
+  test("the mount target is an empty regular file in the workspace; the key is outside it", async () => {
+    const { workdir, home, key } = await dockerWorkspace();
+    const target = path.join(home, "auth.json");
+    expect(lstatSync(target).isFile()).toBe(true);
+    expect(lstatSync(target).isSymbolicLink()).toBe(false);
+    expect(readFileSync(target, "utf8")).toBe("");
+    expect(readFileSync(key, "utf8")).toContain(FAKE);
+    expect(path.relative(workdir, key).startsWith("..")).toBe(true);
+    expect(key).toBe(
+      path.join(t.factoryHome, "state", "agents", t.seededRef("dcx"), "codex-auth.json"),
+    );
+  });
+
+  test("every operation on .codex-home/auth.json returns nothing of the key", async () => {
+    const { key } = await dockerWorkspace();
+    for (const [, run] of every(".codex-home/auth.json")) {
+      const res = await run();
+      expect(res.body).not.toContain(FAKE);
+    }
+    const opened = await call("GET", url("dcx", "file?path=.codex-home%2Fauth.json"));
+    expect(opened.statusCode).toBe(200);
+    expect(JSON.stringify(opened.json())).not.toContain("OPENAI_API_KEY");
+    // A save over the empty mount target stays in the workspace: the key file is untouched.
+    expect(readFileSync(key, "utf8")).toContain(FAKE);
+  });
+
+  test("links the agent plants in its workspace to the key file are refused, every way", async () => {
+    const { workdir, key } = await dockerWorkspace();
+    const links: [string, string][] = [
+      ["planted-key", key],
+      ["planted-dir", path.dirname(key)],
+      ["planted-home", t.factoryHome],
+      ["planted-rel", path.relative(workdir, key)],
+    ];
+    for (const [name, target] of links) {
+      rmSync(path.join(workdir, name), { force: true });
+      symlinkSync(target, path.join(workdir, name));
+    }
+    const paths = [
+      "planted-key",
+      "planted-dir/codex-auth.json",
+      `planted-home/state/agents/${t.seededRef("dcx")}/codex-auth.json`,
+      "planted-rel",
+    ];
+    for (const p of paths) {
+      for (const [op, run] of every(p)) {
+        const res = await run();
+        expect(res.body, `${op} ${p}`).not.toContain(FAKE);
+        expect(res.statusCode, `${op} ${p}`).toBe(403);
+        expect(res.body, `${op} ${p}`).toContain(GONE);
+      }
+    }
+    expect(readFileSync(key, "utf8")).toContain(FAKE);
   });
 });

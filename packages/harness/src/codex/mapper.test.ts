@@ -845,6 +845,34 @@ describe("compaction", () => {
     expect(ofType(second.events, "compacted")).toMatchObject([{ trigger: "auto" }]);
   });
 
+  test("the turn a requested compact runs in ends as the compact's (command: compact); an auto one doesn't", () => {
+    const { m } = mapper();
+    m.markCompactPending();
+    const manual = run(m, slice("synthetic/compact", 1, 8));
+    expect(ofType(manual.events, "turn_end")).toEqual([
+      { type: "turn_end", isError: false, command: "compact" },
+    ]);
+    const auto = run(mapper().m, slice("synthetic/compact", 1, 8));
+    expect(ofType(auto.events, "turn_end")).toEqual([{ type: "turn_end", isError: false }]);
+  });
+
+  test("a flag whose turn ended with no compaction doesn't make a later automatic one manual", () => {
+    const { m } = mapper();
+    m.markCompactPending();
+    run(m, slice("synthetic/compact", 2, 2), slice("synthetic/compact", 8, 8)); // a turn, no compaction
+    const later = run(m, slice("synthetic/compact", 1, 8));
+    expect(ofType(later.events, "compacted")).toMatchObject([{ trigger: "auto" }]);
+  });
+
+  test("clearCompactPending (a failed request) makes the next compaction automatic", () => {
+    const { m } = mapper();
+    m.markCompactPending();
+    m.clearCompactPending();
+    const got = run(m, slice("synthetic/compact", 1, 8));
+    expect(ofType(got.events, "compacted")).toMatchObject([{ trigger: "auto" }]);
+    expect(ofType(got.events, "turn_end")).toEqual([{ type: "turn_end", isError: false }]);
+  });
+
   test("its token counts come from the reports around it", () => {
     const { m } = mapper();
     const { events } = run(

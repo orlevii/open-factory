@@ -65,6 +65,7 @@ export function createClaudeAdapter(o: {
     driver: o.driver,
     prepareWorkspace: prepareClaudeWorkspace,
     contextFile: (workdir) => path.join(workdir, ".claude-config", "CLAUDE.md"),
+    instructions: { workdirNote: "A CLAUDE.md you create there is not loaded." },
     isResumeUnrecoverable,
   };
 }

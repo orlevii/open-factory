@@ -4,6 +4,10 @@ import {
   CONFIG_MSG,
   type ConfigDoc,
   ENV_NAME,
+  foreignConfigFile,
+  HARNESS_CONFIG_FILES,
+  HARNESSES,
+  harnessIdSchema,
   isFactoryEnvName,
   isReservedEnvName,
   KIT_MSG,
@@ -19,7 +23,7 @@ import { LOCAL_RUNTIME_DISABLED } from "../config.ts";
 import { FIELD_MSG } from "../field-messages.ts";
 import { type LibraryIndex, skillProblem } from "../library/library-index.ts";
 import { redactOutput } from "../redact.ts";
-import { parseJson, parseYaml } from "./parse.ts";
+import { parseCodexToml, parseJson, parseYaml } from "./parse.ts";
 
 export interface ValidationContext {
   secrets: Set<string>;
@@ -108,6 +112,10 @@ export async function validateEffective(
   ctx: EffectiveContext,
 ): Promise<ProfileIssue[]> {
   const issues: ProfileIssue[] = [];
+  // The document's settings are the harness's own file's (Codex: codex.toml): issues name that file.
+  const harnessId = harnessIdSchema.safeParse(doc.yaml.harness);
+  const settingsFile =
+    (harnessId.success ? HARNESSES[harnessId.data].configFiles[0] : undefined) ?? "settings.json";
   const add = (
     severity: ProfileIssue["severity"],
     root: Root,
@@ -118,7 +126,7 @@ export async function validateEffective(
     // rule, so a pasted token can pass as one: redact token shapes rather than echo them.
     issues.push({
       severity,
-      file: FILE_OF[root],
+      file: (root === "settings" ? settingsFile : FILE_OF[root]) as ProfileIssue["file"],
       message: redactOutput(message),
       path: redactOutput([root, ...at].join(".")),
     });
@@ -232,7 +240,9 @@ export async function validateProfile(
 
   const yamlText = await read(dir, "profile.yaml", overrides);
   const agentsText = await read(dir, "AGENTS.md", overrides);
-  const settingsText = await read(dir, "settings.json", overrides);
+  const fileTexts = new Map<string, string | undefined>();
+  for (const f of HARNESS_CONFIG_FILES)
+    fileTexts.set(f, await read(dir, f as ProfileFile, overrides));
   const mcpText = await read(dir, "mcp.json", overrides);
 
   // profile.yaml
@@ -261,13 +271,19 @@ export async function validateProfile(
   // AGENTS.md
   if (agentsText === undefined) err("AGENTS.md", "AGENTS.md is missing.");
 
-  // settings.json
-  if (settingsText !== undefined) {
-    const s = parseJson(settingsText);
-    if (s.error)
-      err("settings.json", s.error.message, { line: s.error.line, column: s.error.column });
-    else if (!isObj(s.value)) err("settings.json", "JSON: settings.json must be an object.");
-    else settings = s.value;
+  // The harness-owned file (spec §9.1): the harness's own is the doc's `settings`; another harness's is refused.
+  const harness = harnessIdSchema.safeParse(yaml.harness);
+  if (harness.success) {
+    const own = HARNESSES[harness.data].configFiles[0];
+    for (const f of HARNESS_CONFIG_FILES)
+      if (f !== own && fileTexts.get(f) !== undefined)
+        err(f as ProfileIssue["file"], foreignConfigFile(harness.data, f));
+    const text = own ? fileTexts.get(own) : undefined;
+    if (text !== undefined && own === "codex.toml") settings = parseCodexToml(text, err);
+    else if (text !== undefined) settings = parseSettingsJson(text, err);
+  } else {
+    const text = fileTexts.get("settings.json");
+    if (text !== undefined) settings = parseSettingsJson(text, err);
   }
 
   // mcp.json
@@ -299,4 +315,17 @@ export async function validateProfile(
   // Link and non-folder entries are reported by validateEffective above; here only the names.
   const bundledSkills = [...(await bundledSkillNames(dir, []))].sort();
   return { ...(config ? { config } : {}), issues, yaml, settings, mcp, bundledSkills };
+}
+
+/** settings.json: a JSON object that can't hold "env". */
+function parseSettingsJson(
+  text: string,
+  err: (file: ProfileIssue["file"], message: string, extra?: Partial<ProfileIssue>) => void,
+): Record<string, unknown> {
+  const s = parseJson(text);
+  if (s.error)
+    err("settings.json", s.error.message, { line: s.error.line, column: s.error.column });
+  else if (!isObj(s.value)) err("settings.json", "JSON: settings.json must be an object.");
+  else return s.value;
+  return {};
 }

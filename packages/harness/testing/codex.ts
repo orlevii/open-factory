@@ -18,6 +18,8 @@ export type FakeCodexStep =
   | { sleep: number }
   /** A server request the fake waits on the client to answer. `$THREAD` / `$TURN` in the params become the issued ids. */
   | { serverRequest: { method: string; params: unknown } }
+  /** A notification written as given (`$THREAD` / `$TURN` in the params become the issued ids). */
+  | { notify: { method: string; params: unknown } }
   /** Stops here until the turn is interrupted. */
   | { hang: true };
 export interface FakeCodexScenario {

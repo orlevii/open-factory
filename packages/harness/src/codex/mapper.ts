@@ -43,6 +43,8 @@ export interface CodexMapper {
   setThread(threadId: string, model?: string): void;
   /** The driver asked for a compaction: the next one is `manual`. */
   markCompactPending(): void;
+  /** The compaction request failed: nothing was started, so the flag must not leak onto a later, automatic one. */
+  clearCompactPending(): void;
   /** MCP server startup statuses so far (`mcpServer/startupStatus/updated`), for `session_started`. */
   mcpServers(): { name: string; status: string }[];
   readonly state: Readonly<CodexMapperState>;
@@ -355,6 +357,8 @@ export function createCodexMapper(opts: { onUnmapped?: (type: string) => void } 
   let retryAttempt = 0;
   let errorThisTurn = false;
   let compactPending = false;
+  /** The turn `thread/compact/start` runs in: its end is the compact's (`command: "compact"`), as Claude's is. */
+  let compactTurnId: string | undefined;
   const compactedTurns = new Set<string>();
   /** A compaction waits for the next usage report, which gives its token count after. */
   let heldCompacted: Extract<HarnessEvent, { type: "compacted" }> | undefined;
@@ -499,12 +503,19 @@ export function createCodexMapper(opts: { onUnmapped?: (type: string) => void } 
     const out = closeOpen(reason);
     out.push(...flushCompacted(0));
     if (durationMs !== undefined) out.push(usageEvent(durationMs));
+    const command =
+      compactTurnId !== undefined && compactTurnId === state.activeTurnId
+        ? { command: "compact" }
+        : {};
+    // The requested compaction's turn is over: a flag still set (it reported no compaction) can't leak onward.
+    if (compactTurnId !== undefined) compactPending = false;
+    compactTurnId = undefined;
     out.push(
       reason === "completed"
-        ? { type: "turn_end", isError: false }
+        ? { type: "turn_end", isError: false, ...command }
         : reason === "interrupted"
-          ? { type: "turn_end", isError: true, terminalReason: "aborted" }
-          : { type: "turn_end", isError: true },
+          ? { type: "turn_end", isError: true, terminalReason: "aborted", ...command }
+          : { type: "turn_end", isError: true, ...command },
     );
     lastClosedTurnId = state.activeTurnId;
     state.activeTurnId = undefined;
@@ -518,6 +529,8 @@ export function createCodexMapper(opts: { onUnmapped?: (type: string) => void } 
     // A turn that never reported its end is closed first, so its open calls don't dangle.
     const out = state.activeTurnId !== undefined ? finish("failed") : [];
     state.activeTurnId = turnId;
+    // The driver flags the compact just before `thread/compact/start`, so the next own turn is the compaction's.
+    if (compactPending) compactTurnId = turnId;
     state.usageAtTurnStart = lastTotal;
     childUsage = ZERO;
     retryAttempt = 0;
@@ -857,6 +870,9 @@ export function createCodexMapper(opts: { onUnmapped?: (type: string) => void } 
     },
     markCompactPending() {
       compactPending = true;
+    },
+    clearCompactPending() {
+      compactPending = false;
     },
     mcpServers: () => [...mcp].map(([name, status]) => ({ name, status })),
   };

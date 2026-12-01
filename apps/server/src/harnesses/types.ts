@@ -75,19 +75,28 @@ export type PreparedWorkspace = {
   configDir: string;
 };
 
+/** The harness's own lines in the generated instructions: no builder branch names a harness. */
+export type InstructionLines = {
+  /** Appended to the working-directory line (Claude Code: a workdir CLAUDE.md isn't loaded). */
+  workdirNote?: string;
+  /** Lines added at the end of "Your workspace" (Codex: the policy and `request_user_input` notes). */
+  notes?: readonly string[];
+};
+
 /** One harness (spec §6.2): everything the factory does differently per harness lives behind this. */
 export interface HarnessAdapter {
   id: HarnessId;
   /** "Claude Code": plain muted text in the UI. */
   label: string;
   binary: {
-    name: "claude";
-    /** The path on the host (`FACTORY_CLAUDE_BIN`). */
+    /** The executable's name: what `/proc/<pid>/comm` must read before terminate signals a pid. */
+    name: "claude" | "codex";
+    /** The path on the host (`FACTORY_CLAUDE_BIN`, `FACTORY_CODEX_BIN`). */
     host: string;
-    /** The path in the image (`FACTORY_DOCKER_CLAUDE_BIN`). */
+    /** The path in the image (`FACTORY_DOCKER_CLAUDE_BIN`, `FACTORY_DOCKER_CODEX_BIN`). */
     docker: string;
     /** The image label that carries the harness's version. */
-    imageLabel: "io.open-factory.claude.version";
+    imageLabel: "io.open-factory.claude.version" | "io.open-factory.codex.version";
   };
   harnessCapabilities: HarnessCapabilities;
   runtimes: readonly ("docker" | "local")[];
@@ -117,6 +126,13 @@ export interface HarnessAdapter {
   prepareWorkspace(ctx: WorkspaceContext): Promise<PreparedWorkspace>;
   /** Where the generated instructions go. */
   contextFile(workdir: string): string;
+  /**
+   * Folders under the container user's home the harness reads by itself, emptied before each Docker start (Codex's
+   * user-scope `.agents/skills`, spec §13.2). The host user's home (local runtime) is never touched.
+   */
+  dockerHomeScrub?: readonly string[];
+  /** What the harness adds to the generated instructions' "Your workspace" (spec §15). */
+  instructions: InstructionLines;
   /** Whether a failed `--resume` can never succeed on retry (the session is gone, or its history is unusable). */
   isResumeUnrecoverable(e: Extract<HarnessEvent, { type: "error" }>): boolean;
 }

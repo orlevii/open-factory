@@ -30,6 +30,7 @@ const base = () => ({
     codex: { host: "codex", docker: "/usr/local/bin/codex" },
   },
   dockerTransport: harness.localTransport,
+  stateDir: "/nonexistent/state",
   image: { docker: { imageLabels: async () => ({}) } as never, ref: "img" },
 });
 

@@ -15,6 +15,7 @@ export const isStrictEnvDisplayName = (name: string): boolean =>
 /** Env names the factory sets itself: no config file can override them (spec §5.1). */
 export const FACTORY_ENV_NAMES: readonly string[] = [
   "CLAUDE_CONFIG_DIR",
+  "CODEX_HOME",
   "CLAUDE_CODE_OAUTH_TOKEN",
   "ANTHROPIC_API_KEY",
   "GIT_AUTHOR_NAME",

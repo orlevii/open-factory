@@ -2,6 +2,7 @@ import { PassThrough } from "node:stream";
 import type { AgentRuntimeSpec } from "@open-factory/harness";
 import type { HarnessId } from "@open-factory/shared";
 import { expect, test, vi } from "vitest";
+import { buildHarnessRegistry } from "../../harnesses/index.ts";
 import type { DockerClient, ExecStream } from "./client.ts";
 import type { ContainerManager } from "./containers.ts";
 import {
@@ -46,7 +47,13 @@ function fakeStream() {
   };
 }
 
-function fakeDocker(o: { pidFile?: string; comm?: string; killCode?: number; execError?: Error }) {
+function fakeDocker(o: {
+  pidFile?: string;
+  comm?: string;
+  killCode?: number;
+  execError?: Error;
+  scrubCode?: number;
+}) {
   const execs: Exec[] = [];
   const streams: StreamCall[] = [];
   const s = fakeStream();
@@ -58,6 +65,7 @@ function fakeDocker(o: { pidFile?: string; comm?: string; killCode?: number; exe
       if (e.cmd[0] === "cat" && e.cmd[1]?.startsWith("/proc/"))
         return { code: 0, stdout: o.comm ?? "" };
       if (e.cmd[0] === "kill") return { code: o.killCode ?? 0, stdout: "" };
+      if (e.cmd[0] === "sh") return { code: o.scrubCode ?? 0, stdout: "" };
       return { code: 1, stdout: "" };
     },
     async execStream(id, e) {
@@ -124,6 +132,75 @@ test("the comm check follows the adapter's binary name", async () => {
   const d = fakeDocker({ pidFile: "42\n", comm: "claude\n" });
   expect(await transport(d, ["-p"], () => "codex").terminate()).toBe(false);
   expect(d.execs.some((e) => e.cmd[0] === "kill")).toBe(false);
+});
+
+test("a Codex agent: terminate signals a `codex` pid and refuses any other, by the registered adapter's binary name", async () => {
+  const registry = buildHarnessRegistry({
+    bins: {
+      claude: { host: "claude", docker: "claude" },
+      codex: { host: "codex", docker: "codex" },
+    },
+    stateDir: "/nonexistent/state",
+    dockerTransport: () => {
+      throw new Error("unused");
+    },
+    image: {
+      docker: { imageId: async () => undefined, imageLabel: async () => undefined },
+      ref: "i",
+    },
+  });
+  const commOf = (id: HarnessId) => registry.get(id).binary.name;
+  const codexSpec = { ...spec, harness: { id: "codex" as const, permissionMode: "auto" as const } };
+  const run = (d: ReturnType<typeof fakeDocker>) =>
+    dockerTransport({ docker: d.client, containers: d.containers, commOf })(codexSpec, [
+      "app-server",
+    ]).terminate();
+  for (const comm of ["claude\n", "node\n"]) {
+    const d = fakeDocker({ pidFile: "42\n", comm });
+    expect(await run(d), comm).toBe(false);
+    expect(d.execs.some((e) => e.cmd[0] === "kill")).toBe(false);
+  }
+  const d = fakeDocker({ pidFile: "42\n", comm: "codex\n" });
+  expect(await run(d)).toBe(true);
+  expect(d.execs.some((e) => e.cmd[0] === "kill")).toBe(true);
+});
+
+test("spec §13.2: a harness's user-scope folders in the container home are emptied before each start, as agent", async () => {
+  const d = fakeDocker({});
+  const t = dockerTransport({
+    docker: d.client,
+    containers: d.containers,
+    commOf: () => "codex",
+    homeScrubOf: (id) => (id === "codex" ? [".agents/skills"] : []),
+  })({ ...spec, harness: { id: "codex", permissionMode: "auto" } }, ["app-server"]);
+  await vi.waitFor(() => expect(d.streams).toHaveLength(1));
+  expect(d.execs).toEqual([
+    {
+      cmd: ["sh", "-c", 'for p in "$@"; do rm -rf -- "$HOME/$p"; done', "sh", ".agents/skills"],
+      user: "agent",
+    },
+  ]);
+  d.s.finish(0);
+  await t.exit;
+  // Claude Code has none: no exec before its stream.
+  const c = fakeDocker({});
+  transport(c);
+  await vi.waitFor(() => expect(c.streams).toHaveLength(1));
+  expect(c.execs).toEqual([]);
+});
+
+test("a scrub that fails refuses the start (fails closed): no harness exec", async () => {
+  const d = fakeDocker({ scrubCode: 1 });
+  const t = dockerTransport({
+    docker: d.client,
+    containers: d.containers,
+    commOf: () => "codex",
+    homeScrubOf: () => [".agents/skills"],
+  })({ ...spec, harness: { id: "codex", permissionMode: "auto" } }, ["app-server"]);
+  expect((await t.exit).spawnError?.message).toBe(
+    "Could not clear the harness's user folders in the container.",
+  );
+  expect(d.streams).toEqual([]);
 });
 
 test("the comm check asks for the spec's harness id", async () => {

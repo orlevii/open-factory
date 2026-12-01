@@ -276,3 +276,68 @@ test("create claims the folder (folder_exists) and copies skills without followi
   expect(err).toBeInstanceOf(FieldError);
   expect(err).toMatchObject({ status: 409, code: "folder_exists" });
 });
+
+const files = (over: Partial<Record<string, string>>) =>
+  Object.fromEntries(
+    ["agent.yaml", "AGENTS.md", "settings.json", "mcp.json", "codex.toml"].map((f) => [
+      f,
+      { content: over[f] ?? null },
+    ]),
+  ) as Parameters<AgentConfigStore["parse"]>[0];
+const CODEX_YAML = "harness: codex\nruntime: docker\n";
+
+test("a Codex config: codex.toml is the harness-owned file, read into the doc's settings", () => {
+  const r = store.parse(
+    files({
+      "agent.yaml": CODEX_YAML,
+      "codex.toml": 'web_search = "disabled"\nforbidden_commands = [["git", "push"]]\n',
+    }),
+  );
+  expect("doc" in r && r.doc.settings).toEqual({
+    web_search: "disabled",
+    forbidden_commands: [["git", "push"]],
+  });
+});
+
+test("a Codex config refuses settings.json; a Claude config refuses codex.toml", () => {
+  expect(store.parse(files({ "agent.yaml": CODEX_YAML, "settings.json": "{}" }))).toEqual({
+    issues: [
+      {
+        severity: "error",
+        file: "settings.json",
+        message: "Codex agents don't use settings.json. Their permissions are in codex.toml.",
+      },
+    ],
+  });
+  expect(
+    store.parse(files({ "agent.yaml": "harness: claude\nruntime: docker\n", "codex.toml": "" })),
+  ).toEqual({
+    issues: [
+      {
+        severity: "error",
+        file: "codex.toml",
+        message: "Claude Code agents don't use codex.toml. Their permissions are in settings.json.",
+      },
+    ],
+  });
+});
+
+test("codex.toml: a TOML error, and a key Codex settings don't take, are issues on codex.toml", () => {
+  const bad = store.parse(files({ "agent.yaml": CODEX_YAML, "codex.toml": "web_search = " }));
+  expect("issues" in bad && bad.issues.map((i) => i.file)).toEqual(["codex.toml"]);
+  const unknown = store.parse(
+    files({ "agent.yaml": CODEX_YAML, "codex.toml": 'sandbox_mode = "read-only"\n' }),
+  );
+  expect("issues" in unknown && unknown.issues).toEqual([
+    expect.objectContaining({
+      file: "codex.toml",
+      path: "sandbox_mode",
+      message: "Unknown field.",
+    }),
+  ]);
+});
+
+test("the config files include codex.toml", async () => {
+  await store.create("a", { "codex.toml": 'web_search = "live"\n' });
+  expect((await store.read("a"))["codex.toml"]?.content).toBe('web_search = "live"\n');
+});

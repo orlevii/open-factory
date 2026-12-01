@@ -4,6 +4,7 @@ import {
   type AgentConfigFile,
   type AgentSummary,
   ApiError,
+  agentConfigFilesFor,
   IDENTITY_NOT_SAVED,
   type ProfileIssue,
 } from "@open-factory/shared";
@@ -232,6 +233,8 @@ function AgentConfigEditor({
   const tabsId = useId();
   const saveId = useId();
   const labelId = (f: AgentConfigFile) => `${tabsId}-${f}`;
+  // The raw tabs: the neutral files and the agent's own harness-owned file (Codex: codex.toml, not settings.json).
+  const shownFiles = agentConfigFilesFor(agent.harness);
 
   // One draft: the files and the identity (spec §13.3a).
   const dirty = state.dirty.size > 0 || draft.identity.changed.length > 0;
@@ -449,14 +452,20 @@ function AgentConfigEditor({
         // A container: the strip turns into the Select by its own width, so 200% text gets it too.
         className="@container min-w-0 gap-4"
       >
-        <TabSelect tab={tab} onTab={setTab} dirty={state.dirty} errorFiles={errorFiles} />
+        <TabSelect
+          tab={tab}
+          onTab={setTab}
+          files={shownFiles}
+          dirty={state.dirty}
+          errorFiles={errorFiles}
+        />
         <TabsList className="h-9! w-full justify-start gap-1 overflow-x-auto rounded-none border-b p-0 @max-[40rem]:hidden">
           <TabsTrigger value="config" className={TAB}>
             {CONFIG_PAGE_COPY.tabForm}
           </TabsTrigger>
           {/* The form's label is Geist; the file tabs are filenames, mono. A 1px rule sets them apart. */}
           <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 self-center bg-border" />
-          {AGENT_CONFIG_FILES.map((f) => (
+          {shownFiles.map((f) => (
             <TabsTrigger key={f} value={f} className={`${TAB} font-mono`}>
               {errorFiles.has(f) ? (
                 <>
@@ -497,7 +506,7 @@ function AgentConfigEditor({
             </div>
           </div>
         </TabsContent>
-        {AGENT_CONFIG_FILES.map((f) => (
+        {shownFiles.map((f) => (
           <TabsContent key={f} value={f} className="min-w-0 max-w-[44rem]">
             <RawFileTab
               agentRef={agentRef}
@@ -553,11 +562,13 @@ const TAB =
 function TabSelect({
   tab,
   onTab,
+  files,
   dirty,
   errorFiles,
 }: {
   tab: Tab;
   onTab(t: Tab): void;
+  files: readonly AgentConfigFile[];
   dirty: ReadonlySet<AgentConfigFile>;
   errorFiles: ReadonlySet<string>;
 }) {
@@ -578,7 +589,7 @@ function TabSelect({
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="config">{CONFIG_PAGE_COPY.tabForm}</SelectItem>
-          {AGENT_CONFIG_FILES.map((f) => (
+          {files.map((f) => (
             <SelectItem key={f} value={f} className="font-mono">
               {label(f)}
             </SelectItem>

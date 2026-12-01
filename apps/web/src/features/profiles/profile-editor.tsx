@@ -114,6 +114,8 @@ const LANGUAGE: Record<ProfileFile, Lang> = {
   "profile.yaml": "yaml",
   "AGENTS.md": "markdown",
   "settings.json": "json",
+  // The profile editor's codex.toml tab is Task 13's; the type only needs a language.
+  "codex.toml": "plain",
   "mcp.json": "json",
 };
 

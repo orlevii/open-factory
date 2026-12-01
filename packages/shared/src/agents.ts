@@ -316,6 +316,7 @@ export const agentConfigFilesSchema = z.object({
   "AGENTS.md": configFileStateSchema,
   "settings.json": configFileStateSchema,
   "mcp.json": configFileStateSchema,
+  "codex.toml": configFileStateSchema,
 });
 
 /**

@@ -21,6 +21,7 @@ import {
   type ConfigDoc,
   type ConfigHashes,
   canonicalJson,
+  HARNESS_CONFIG_FILES,
   HARNESS_FIXED,
   type HarnessId,
   isReservedProfileName,
@@ -931,7 +932,8 @@ export class ProfileIndex {
     const notLink = (rel: string, what: "file" | "folder") =>
       new ApiError(400, "invalid_profile", `${rel} must be a ${what}, not a link.`);
     const out: string[] = [];
-    for (const f of ["profile.yaml", "settings.json", "mcp.json", "AGENTS.md"]) {
+    // The harness-owned files come from the registry: a Codex profile's codex.toml travels with the copy.
+    for (const f of ["profile.yaml", "mcp.json", "AGENTS.md", ...HARNESS_CONFIG_FILES]) {
       const st = await lstat(path.join(srcDir, f)).catch(() => null);
       if (st && !st.isFile()) throw notLink(f, "file");
       if (st) out.push(f);

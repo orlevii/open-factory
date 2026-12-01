@@ -1,20 +1,17 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createCodexDriver, localTransport } from "@open-factory/harness";
+import { localTransport } from "@open-factory/harness";
 import { createFakeCodex, type FakeCodexScenario } from "@open-factory/harness/testing";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
-import { createClaudeAdapter } from "../harnesses/claude/index.ts";
-import { codexCredentialHooks } from "../harnesses/codex/adapter.ts";
+import { createCodexAdapter } from "../harnesses/codex/adapter.ts";
 import { createHarnessRegistry } from "../harnesses/registry.ts";
 import type { HarnessAdapter } from "../harnesses/types.ts";
-import { FakeDriver } from "./testing/fake-driver.ts";
 import { okSpec, RuntimeHarness } from "./testing/runtime-harness.ts";
 
 /**
- * Spec §8.3: the Codex API-key failures, through the real Codex driver and mapper over the fake app-server. The
- * adapter isn't registered in the factory yet (Task 10), so the registry here is a Claude-shaped adapter carrying the
- * Codex driver and the Codex credential hooks: the seam under test is the runtime's handling of what the mapper emits.
+ * Spec §8.3: the Codex API-key failures, end to end through the Codex adapter the factory registers (its driver, mapper
+ * and credential hooks) over the fake app-server. Only the start count and the release calls are observed.
  */
 const h = new RuntimeHarness();
 const released: { ref: string; how: string }[] = [];
@@ -30,28 +27,22 @@ afterAll(() => h.close());
 async function runWith(scenario: string | FakeCodexScenario) {
   const fake = createFakeCodex({ scenario });
   const cwd = mkdtempSync(path.join(tmpdir(), "codex-rt-"));
-  const real = createCodexDriver({
-    log: { debug() {}, info() {}, warn() {}, error() {} } as never,
-    transports: { docker: localTransport, local: localTransport },
-  });
-  const hooks = codexCredentialHooks({ stateDir });
-  const claude = createClaudeAdapter({
-    bins: { host: "x", docker: "x" },
-    driver: new FakeDriver(),
-    verifyDriver: new FakeDriver(),
+  const real = createCodexAdapter({
+    bins: { host: fake.bin, docker: fake.bin },
+    stateDir,
+    dockerTransport: localTransport,
   });
   const codex: HarnessAdapter = {
-    ...claude,
-    ...hooks,
-    id: "codex",
+    ...real,
     driver: {
       start: (spec, opts) => {
         starts += 1;
-        return real.start(spec, opts);
+        return real.driver.start(spec, opts);
       },
     },
     releaseCredential: async (i) => {
       released.push(i);
+      await real.releaseCredential?.(i);
     },
   };
   await h.makeRuntime({

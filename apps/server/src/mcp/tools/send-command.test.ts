@@ -21,7 +21,7 @@ const tok: Record<string, string> = {};
 
 beforeEach(async () => {
   drv = new FakeDriver();
-  h = await makeTestApp({ harnesses: { claude: { driver: drv } } });
+  h = await makeTestApp({ harnesses: { claude: { driver: drv }, codex: { driver: drv } } });
   url = `http://127.0.0.1:${h.app.agentListener.port}`;
   cookie = (await signUp(h.app, { handle: "or" })).cookie;
   for (const handle of ["lead", "dev", "qa", "kid"]) {
@@ -288,6 +288,23 @@ test("a denied command says why and writes nothing", async () => {
     text: "/Clear isn't available: each agent keeps one session.",
   });
   expect(rawWrites("dev")).toEqual([]);
+});
+
+test("a Codex report: /compact is accepted, any other command is refused in Codex's words", async () => {
+  ids.cx = (await h.seedAgent({ handle: "cx", harness: "codex", reportsTo: ids.lead })).id;
+  tok.cx = h.app.agentTokens.mint(ids.cx as string).token;
+  for (const [who, target] of [
+    ["lead", "cx"],
+    ["cx", "me"],
+  ] as const)
+    expect(await call(who, "/model x", target)).toMatchObject({
+      err: true,
+      text: "Codex has no slash commands; send a message instead.",
+    });
+  expect(await rawQueue("cx")).toEqual([]);
+  const r = await call("lead", "/compact", "cx");
+  expect(r.err).toBe(false);
+  expect(r.json.status).toBe("queued");
 });
 
 test("the command is one line that starts with /", async () => {

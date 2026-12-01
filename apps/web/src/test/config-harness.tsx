@@ -64,6 +64,7 @@ function useLocalDraft({
     "AGENTS.md": "",
     "settings.json": "",
     "mcp.json": "",
+    "codex.toml": "",
     ...start,
   }));
   const [files, setFiles] = useState(initial);

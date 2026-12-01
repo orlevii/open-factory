@@ -12,6 +12,7 @@ const FILES: Files = {
   "AGENTS.md": "",
   "settings.json": "",
   "mcp.json": '{\n  "mcpServers": {}\n}\n',
+  "codex.toml": "",
 };
 
 /** A draft over local state, shaped as a config draft (the files; no identity). */

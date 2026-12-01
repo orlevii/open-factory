@@ -5,7 +5,7 @@ import path from "node:path";
 import { createDb, type Db, schema } from "@open-factory/db";
 import { createMigratedTestDatabase } from "@open-factory/db/testing";
 import { createFakeClaude } from "@open-factory/harness/testing";
-import type { Me, SignUpInput } from "@open-factory/shared";
+import { HARNESSES, type HarnessId, type Me, type SignUpInput } from "@open-factory/shared";
 import type { FastifyInstance } from "fastify";
 import { AgentConfigStore } from "../agents/config-store.ts";
 import { type AppDeps, buildApp, loggerOptions } from "../app.ts";
@@ -89,6 +89,8 @@ export async function makeTestApp(opts: TestAppOptions = {}) {
       // Every app binds a real agent listener: let the OS pick the port so test files can run in parallel.
       FACTORY_AGENT_PORT: "0",
       FACTORY_CLAUDE_BIN: versionOnlyClaude(),
+      // Never the host's own `codex`: Codex is not installed unless a test points this at a fake.
+      FACTORY_CODEX_BIN: path.join(factoryHome, "no-codex", "codex"),
       ...o.env,
     });
     const { db, sql, close: closeDb } = createDb(tdb.url);
@@ -176,6 +178,8 @@ export async function makeTestApp(opts: TestAppOptions = {}) {
 
 export interface SeedAgentOptions {
   handle?: string;
+  /** The agent's harness (default claude), and its credential's, of the harness's first kind. */
+  harness?: HarnessId;
   /**
    * More agent.yaml keys (snake_case, as written), over `harness: claude\nruntime: local` and its own credential; e.g.
    * `{ secrets: { GH_TOKEN: "gh-key" } }`.
@@ -201,11 +205,12 @@ export async function seedTestAgent(
   const handle = opts.handle ?? "dev";
   const credentialId = randomUUID();
   const credentialName = `test-cred-${credentialId.slice(0, 8)}`;
+  const harness = opts.harness ?? "claude";
   await app.db.insert(schema.credentials).values({
     id: credentialId,
     name: credentialName,
-    harness: "claude",
-    kind: "oauth_token",
+    harness,
+    kind: HARNESSES[harness].credentialKinds[0] ?? "api_key",
     valueEnc: app.vault.seal(opts.credentialValue ?? "test-token", `credentials:${credentialId}`),
   });
   const principal = await seedTestPrincipal(app.db, "agent", handle);
@@ -221,7 +226,7 @@ export async function seedTestAgent(
   if (!row) throw new Error("seed failed");
   // JSON is valid YAML.
   const yaml = JSON.stringify({
-    harness: "claude",
+    harness,
     runtime: "local",
     credential: credentialName,
     ...opts.yaml,

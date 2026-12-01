@@ -4,6 +4,7 @@ import {
   hasLineBreak,
   MAX_BODY_BYTES,
   MAX_FOCUS_CHARS,
+  noSlashCommands,
   sendCommandToolSchema,
   typedCommandName,
 } from "@open-factory/shared";
@@ -19,6 +20,7 @@ import {
 } from "../../agents/errors.ts";
 import type { EventStore } from "../../agents/event-store.ts";
 import type { AgentRuntimes } from "../../agents/runtimes.ts";
+import type { HarnessRegistry } from "../../harnesses/types.ts";
 import type { AgentRecord } from "../../principals/principal-store.ts";
 import {
   callerOf,
@@ -40,8 +42,9 @@ export function sendCommandTool(d: {
   caller: AgentRecord;
   runtimes: AgentRuntimes;
   store: Pick<EventStore, "agentByArg" | "agentCommands" | "principalMention" | "agentMention">;
-  /** The skill list: the running process's (`started`), else the resolver's (I2 §6.2). */
-  resolver: Pick<ConfigResolver, "skillsOf">;
+  /** The skill list and the harness: the running process's (`started`), else the resolver's (I2 §6.2). */
+  resolver: Pick<ConfigResolver, "skillsOf" | "harnessOf">;
+  harnesses: Pick<HarnessRegistry, "get">;
   spawned: boolean;
 }): ToolRegistration {
   return {
@@ -94,9 +97,21 @@ export function sendCommandTool(d: {
           const self = target?.id === d.caller.id;
           if (!target) return toolError(`${label} isn't you or one of your direct reports.`);
 
+          const started = d.runtimes.startedOf(target.id);
+          // Spec §15: a harness with no slash commands runs only what its capabilities offer (compact).
+          const harness = await d.resolver.harnessOf(target, started);
+          if (harness) {
+            const a = d.harnesses.get(harness);
+            const caps = a.harnessCapabilities;
+            if (
+              !caps.slashCommands &&
+              !(caps.compaction && typedCommandName(command).toLowerCase() === "compact")
+            )
+              return toolError(noSlashCommands(a.label));
+          }
           const known = knownCommandNames(
             (await d.store.agentCommands(target.id))?.commands,
-            await d.resolver.skillsOf(target, d.runtimes.startedOf(target.id)),
+            await d.resolver.skillsOf(target, started),
           );
           const cls = classifyInput(command, known);
           if (cls.kind === "command" && cls.denied) return toolError(cls.denied);

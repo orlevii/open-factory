@@ -1,8 +1,16 @@
+import {
+  createCodexDriver,
+  type DriverLog,
+  isCodexResumeUnrecoverable,
+  localTransport,
+  type TransportFactory,
+} from "@open-factory/harness";
+import { CODEX } from "@open-factory/shared";
 import type { HarnessAdapter } from "../types.ts";
 import { deliverCodexKey, releaseCodexKey } from "./credential.ts";
 import { codexEffortsOf, codexModels } from "./models.ts";
 import { verifyCodexKey } from "./verify.ts";
-import { codexHome } from "./workspace.ts";
+import { codexContextFile, codexHome, prepareCodexWorkspace } from "./workspace.ts";
 
 export { codexContextFile, prepareCodexWorkspace } from "./workspace.ts";
 
@@ -75,5 +83,51 @@ export function codexModelHooks(o: { bin: string }): Pick<HarnessAdapter, "model
   return {
     models: () => codexModels(o.bin),
     efforts: (model) => codexEffortsOf(o.bin, model),
+  };
+}
+
+/**
+ * Spec §12.3: a resume that can never succeed is Codex's `-32600` "no rollout found" (the thread was never persisted,
+ * or its rollout is gone). Anything else is ordinary (when unsure, don't wipe the session).
+ */
+export const isResumeUnrecoverable: HarnessAdapter["isResumeUnrecoverable"] = (e) =>
+  e.code === "-32600" && isCodexResumeUnrecoverable(e);
+
+const quiet: DriverLog = { debug() {}, info() {}, warn() {}, error() {} } as unknown as DriverLog;
+
+/** Codex behind the adapter (spec §13): `codex app-server` over the agent's transport, an API key as a mounted file. */
+export function createCodexAdapter(o: {
+  bins: { host: string; docker: string };
+  /** `<FACTORY_HOME>/state`: where the key file lives (spec §8.1). */
+  stateDir: string;
+  dockerTransport: TransportFactory;
+  log?: DriverLog;
+  fetch?: typeof fetch;
+}): HarnessAdapter {
+  return {
+    id: "codex",
+    label: CODEX.label,
+    binary: {
+      name: "codex",
+      host: o.bins.host,
+      docker: o.bins.docker,
+      imageLabel: "io.open-factory.codex.version",
+    },
+    harnessCapabilities: CODEX.capabilities,
+    runtimes: CODEX.runtimes,
+    credentialKinds: CODEX.credentialKinds,
+    configFiles: CODEX.configFiles,
+    ...codexModelHooks({ bin: o.bins.host }),
+    ...codexCredentialHooks({ stateDir: o.stateDir, ...(o.fetch ? { fetch: o.fetch } : {}) }),
+    driver: createCodexDriver({
+      log: o.log ?? quiet,
+      transports: { docker: o.dockerTransport, local: localTransport },
+    }),
+    prepareWorkspace: prepareCodexWorkspace,
+    contextFile: codexContextFile,
+    instructions: { notes: codexInstructionNotes },
+    // Codex's user-scope skills: the container's writable layer outlives a process (spec §13.2).
+    dockerHomeScrub: [".agents/skills"],
+    isResumeUnrecoverable,
   };
 }

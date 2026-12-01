@@ -404,6 +404,22 @@ test("a userMessage that echoes an unknown clientId is still matched to its inpu
   expect(types(events).filter((t) => t === "input_accepted")).toHaveLength(1);
 });
 
+test("a failed thread/compact/start leaves no manual flag: Codex's own compaction is automatic", async () => {
+  const server = new Server({
+    "thread/compact/start": () => ({ error: { code: -32600, message: "no" } }),
+  });
+  const { p, events } = start(server, { resumeSessionId: OWN });
+  await until(() => events.length);
+  await expect(p.control("compact")).rejects.toThrow();
+  server.emit(
+    ...lines("synthetic/compact", [1, 8], {
+      sub: { [SYNTH_THREAD]: OWN, [SYNTH_TURN]: COMPACT_TURN },
+    }),
+  );
+  await until(() => types(events).includes("compacted"));
+  expect(events.find((e) => e.type === "compacted")).toMatchObject({ trigger: "auto" });
+});
+
 // Review focus: a message that arrives while compaction runs is held, not dropped.
 test("a steer refused with activeTurnNotSteerable holds the input; it starts a turn when the compaction ends", async () => {
   // Only the compaction's turn refuses a steer; a normal turn takes one.

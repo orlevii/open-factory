@@ -84,6 +84,20 @@ test("the persisted assistant_text retires its block before its session_event is
   expect(liveTexts()).toEqual([]);
 });
 
+test("a message_stop runs after the rows already queued: the persisted text is published, no retire frame goes first", async () => {
+  await openTurn();
+  driver.last.emitLive(textStart(2, "m1", 0), textDelta(3, "m1", 0, "Hello"));
+  await tick();
+  h.frames.length = 0;
+  driver.last.emitAt(4, keyed("Hello", "m1", 0));
+  driver.last.emitLive(at(5, { type: "message_stop", itemKeyPrefix: "m1:" }));
+  await rt.settled();
+  await tick();
+  expect(liveFrames().filter((f) => f.retire?.length)).toEqual([]);
+  expect(h.frames.some((f) => f.type === "session_event")).toBe(true);
+  expect(liveTexts()).toEqual([]);
+});
+
 test("turn_end clears blocks from before its line and publishes a reset after the turn_end row", async () => {
   await openTurn();
   driver.last.emitLive(

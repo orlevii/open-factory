@@ -182,6 +182,21 @@ describe("tool input, thinking and subagents", () => {
     expect(s.snapshot().texts?.map((t) => t.itemKey)).toEqual(["m2:0"]);
   });
 
+  test("a late delta or tool input after message_stop does not bring the block back", () => {
+    s.apply(start(1, "m1", 0));
+    s.apply(delta(2, "m1", 0, "a"));
+    s.apply(at(3, { type: "tool_start", itemKey: "m1:1", callId: "t1", op: "edit", name: "Write" }));
+    out();
+    s.apply(at(4, { type: "message_stop", itemKeyPrefix: "m1:" }));
+    out();
+    s.apply(delta(5, "m1", 0, "late"));
+    s.apply(start(6, "m1", 0));
+    s.apply(at(7, { type: "tool_start", itemKey: "m1:1", callId: "t1", op: "edit", name: "Write" }));
+    expect(out()).toEqual([]);
+    expect(s.snapshot().texts).toEqual([]);
+    expect(s.snapshot().toolInput).toBeNull();
+  });
+
   test("thinking_stop clears thinking with a null patch", () => {
     s.apply(at(1, { type: "thinking_start", estimatedTokens: 12 }));
     expect(out()).toEqual([{ thinking: { tokens: 12 } }]);

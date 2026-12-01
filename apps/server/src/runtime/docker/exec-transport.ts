@@ -37,7 +37,7 @@ const lines = (input: Readable, queue: AsyncQueue<string>) =>
 
 /**
  * Claude in the agent's container through one hijacked `docker exec -i -u agent -w <workdir>` (spec §11.3).
- * Uses `spec.docker.containerId`, `spec.docker.claudeBin`, `spec.cwd` and `spec.env` (the complete exec env).
+ * Uses `spec.docker.containerId`, `spec.docker.bin`, `spec.cwd` and `spec.env` (the complete exec env).
  */
 export function dockerTransport(d: {
   docker: DockerClient;
@@ -64,7 +64,7 @@ export function dockerTransport(d: {
     const started: Promise<ExecStream | undefined> = container
       ? d.docker
           .execStream(container.containerId, {
-            cmd: ["sh", "-c", CLAUDE_WRAPPER, container.claudeBin, ...args],
+            cmd: ["sh", "-c", CLAUDE_WRAPPER, container.bin, ...args],
             user: AGENT_USER,
             workdir: spec.cwd,
             env: Object.entries(spec.env).map(([k, v]) => `${k}=${v}`),

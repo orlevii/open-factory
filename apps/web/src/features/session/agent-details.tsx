@@ -43,7 +43,7 @@ import { LocalFullAccessBadge, useLocalRiskLabel } from "../agents/local-risk";
 import { agentsListQueryOptions } from "./api";
 import { BackgroundTaskRow } from "./background-task-row";
 import { CronsSegment } from "./crons-popover";
-import { atPhrase } from "./format";
+import { atPhrase, formatTokens } from "./format";
 import { canPin, PinButton } from "./live-line";
 import { LINK_CLASS } from "./message-block";
 import { RestartNowButton } from "./restart-now-button";
@@ -462,11 +462,18 @@ function Usage({ agent }: { agent: AgentSummary }) {
   const usage = useQuery({ ...agentsUsageQuery("rolling7"), select }).data;
   const t = usage && (usage.kind === "ephemeral" ? usage.own : usage.total);
   const cost = t && t.turns > 0 ? formatCostTotal(t) : null;
+  // No known dollars (a Codex agent): the tokens say what it used; a bare dash says nothing (spec §8.4).
+  const line =
+    t && cost === "—"
+      ? `${formatTokens(t.inputTokens + t.outputTokens)} tokens · 7d`
+      : cost
+        ? `${cost} est. · 7d`
+        : null;
   return (
     <Section title="Usage">
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-muted-foreground tabular-nums">
-          {cost ? `${cost} est. · 7d` : usage === undefined ? "" : "No turns in the last 7 days"}
+          {line ?? (usage === undefined ? "" : "No turns in the last 7 days")}
         </span>
         <Link
           to="/agents/$ref/usage"

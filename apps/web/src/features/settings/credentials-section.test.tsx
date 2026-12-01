@@ -398,3 +398,41 @@ test("a harness that isn't installed is noted even with no credentials at all", 
     ),
   ).toBeInTheDocument();
 });
+
+const meta = (id: "claude" | "codex") => ({
+  id,
+  label: HARNESSES[id].label,
+  installed: true,
+  harnessCapabilities: HARNESSES[id].capabilities,
+  credentialKinds: [...HARNESSES[id].credentialKinds],
+  runtimes: [...HARNESSES[id].runtimes],
+});
+
+test("an empty harness group says so, named by the harness label", async () => {
+  mockApi({
+    "GET /api/harnesses": () => json({ harnesses: [meta("claude"), meta("codex")] }),
+  });
+  renderSection([cred()]);
+  expect(await screen.findByText("No Codex credentials.")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Codex · 0" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Claude Code · 1" })).toBeInTheDocument();
+  expect(screen.queryByText("No Claude Code credentials.")).toBeNull();
+});
+
+test("a rejected Codex key says so and offers Replace key, which opens the replace form", async () => {
+  renderSection([
+    cred({
+      name: "oai",
+      harness: "codex",
+      kind: "api_key",
+      rejected: true,
+      lastError: "OpenAI rejected this key.",
+    }),
+  ]);
+  const failure = screen.getByText("OpenAI rejected this key.");
+  const button = screen.getByRole("button", { name: "Replace key" });
+  expect(failure.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(signIn()).toBeNull();
+  await userEvent.click(button);
+  expect(await screen.findByRole("form", { name: "Replace key for oai" })).toBeInTheDocument();
+});

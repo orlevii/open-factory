@@ -84,6 +84,11 @@ function renderSheet(
   opts: {
     seed?: { available: boolean; attempt: AttemptView | null };
     harness?: { id: "claude" | "codex"; credentialKinds: readonly ("oauth_token" | "api_key")[] };
+    harnesses?: readonly {
+      id: "claude" | "codex";
+      label: string;
+      credentialKinds: readonly ("oauth_token" | "api_key")[];
+    }[];
   } = {},
   onDone = vi.fn(),
   onCancel = vi.fn(),
@@ -102,6 +107,7 @@ function renderSheet(
             frame="sheet"
             existing={[]}
             {...(opts.harness ? { harness: opts.harness } : {})}
+            {...(opts.harnesses ? { harnesses: opts.harnesses } : {})}
             onDone={onDone}
             onCancel={onCancel}
           />
@@ -335,4 +341,48 @@ it("for a harness with API keys only there is no Method to choose: a Key field, 
     value: "synthetic-value",
   });
   expect(count(START)).toBe(0);
+});
+
+const BOTH = [
+  { id: "claude", label: "Claude Code", credentialKinds: ["oauth_token", "api_key"] },
+  { id: "codex", label: "Codex", credentialKinds: ["api_key"] },
+] as const;
+
+it("with two harnesses a Harness radiogroup comes first and the kind list follows the choice", async () => {
+  const { dialog } = renderSheet({ harnesses: BOTH });
+  const group = within(dialog).getByRole("radiogroup", { name: "Harness" });
+  expect(within(group).getByRole("radio", { name: "Claude Code" })).toBeChecked();
+  expect(within(dialog).getByRole("radio", { name: "Paste a token" })).toBeInTheDocument();
+  await userEvent.click(within(group).getByRole("radio", { name: "Codex" }));
+  expect(within(dialog).queryByRole("radio", { name: "Paste a token" })).toBeNull();
+  const kinds = within(dialog).getByRole("group", { name: "Method" });
+  expect(within(kinds).getAllByRole("radio")).toHaveLength(1);
+  expect(within(kinds).getByRole("radio", { name: /^API key/ })).toBeChecked();
+  expect(within(dialog).getByText("Recommended for large fleets")).toBeInTheDocument();
+});
+
+it("saving a Codex key posts harness codex and kind api_key", async () => {
+  routes[CREATE] = () =>
+    ok({ credential: cred({ name: "oai", harness: "codex", kind: "api_key" }) }, 201);
+  const { dialog, onDone } = renderSheet({ harnesses: BOTH });
+  await userEvent.click(within(dialog).getByRole("radio", { name: "Codex" }));
+  await userEvent.type(within(dialog).getByRole("textbox", { name: "Name" }), "oai");
+  fireEvent.change(within(dialog).getByLabelText("Key"), {
+    target: { value: "sk-test-FAKE-0000" },
+  });
+  await userEvent.click(primary(dialog));
+  await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+  expect(bodyOf(CREATE)).toEqual({
+    name: "oai",
+    harness: "codex",
+    kind: "api_key",
+    value: "sk-test-FAKE-0000",
+  });
+});
+
+it("with one installed harness the harness is a read-only line, not a radiogroup", () => {
+  const { dialog } = renderSheet({ harnesses: [BOTH[1]] });
+  expect(within(dialog).queryByRole("radiogroup", { name: "Harness" })).toBeNull();
+  expect(within(dialog).getByText("Codex")).toBeInTheDocument();
+  expect(within(dialog).getByText("Recommended for large fleets")).toBeInTheDocument();
 });

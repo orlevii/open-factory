@@ -51,6 +51,8 @@ export type HarnessMeta = {
    */
   localRisk?: string;
   credentialKinds: readonly CredentialKind[];
+  /** A one-line note beside a kind in the Add credential form (spec §17.3). */
+  credentialHints?: Partial<Record<CredentialKind, string>>;
   efforts: readonly string[];
   /** The harness-owned files in `config/`. */
   configFiles: readonly string[];

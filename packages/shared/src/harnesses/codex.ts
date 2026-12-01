@@ -23,6 +23,7 @@ export const CODEX: HarnessMeta = {
   runtimes: ["docker", "local"],
   localRisk: "codex-local",
   credentialKinds: ["api_key"],
+  credentialHints: { api_key: "Recommended for large fleets" },
   // The model decides (`codexEfforts`); this is the superset a config may name before a model is known.
   efforts: [],
   configFiles: ["codex.toml"],

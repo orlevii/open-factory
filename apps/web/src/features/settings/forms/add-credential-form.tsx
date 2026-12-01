@@ -3,6 +3,7 @@ import {
   type AttemptView,
   type CredentialKind,
   type CredentialSummary,
+  HARNESSES,
   type HarnessId,
   MSG,
   nameSchema,
@@ -51,6 +52,11 @@ const CLAUDE: { id: HarnessId; credentialKinds: readonly CredentialKind[] } = {
   id: "claude",
   credentialKinds: ["oauth_token", "api_key"],
 };
+type OfferedHarness = {
+  id: HarnessId;
+  label: string;
+  credentialKinds: readonly CredentialKind[];
+};
 /** Module-level, so the `select` is stable and its result structurally shared. */
 const formView = (d: { available: boolean; attempt: AttemptView | null }) => ({
   restoring: isLiveCreate(d),
@@ -61,7 +67,8 @@ export function AddCredentialForm({
   frame,
   existing,
   embed,
-  harness = CLAUDE,
+  harness: fixed = CLAUDE,
+  harnesses,
   onDone,
   onCancel,
 }: {
@@ -71,6 +78,8 @@ export function AddCredentialForm({
   embed?: EmbedProps;
   /** The harness the credential is for (default Claude Code): its kinds decide the Methods offered. */
   harness?: { id: HarnessId; credentialKinds: readonly CredentialKind[] };
+  /** Settings: the harnesses to choose from (a Harness choice, or a read-only line for one); it overrides `harness`. */
+  harnesses?: readonly OfferedHarness[];
   onDone(c: CredentialSummary): void;
   onCancel(): void;
 }) {
@@ -94,8 +103,14 @@ export function AddCredentialForm({
   const { data: view } = useQuery({ ...signInQueryOptions, select: formView });
   const restoring = view?.restoring ?? false;
   const available = view?.available ?? true;
+  const [pickedHarness, setPickedHarness] = useState<HarnessId>();
+  const harness = harnesses?.find((h) => h.id === pickedHarness) ?? harnesses?.[0] ?? fixed;
   // Derived in render: unavailable sign-in falls back to Paste a token, so no footer shows a dead primary (R1).
   const methods = METHODS.filter((m) => harness.credentialKinds.includes(KIND_OF_METHOD[m.value]));
+  // One kind reads "API key" where the harness has no other; the harness's note sits under its kind.
+  const labelOf = (m: { value: Method; label: string }) =>
+    m.value === "api_key" && methods.length === 1 ? "API key" : m.label;
+  const hintOf = (m: Method) => HARNESSES[harness.id].credentialHints?.[KIND_OF_METHOD[m]];
   const usable = (m: Method) =>
     methods.some((x) => x.value === m) && (m !== "sign_in" || available);
   const method: Method =
@@ -218,8 +233,42 @@ export function AddCredentialForm({
         spellCheck={false}
         className="font-mono"
       />
-      {/* One Method is no choice (Codex has API keys only): no control. */}
-      {methods.length > 1 ? (
+      {harnesses && harnesses.length > 1 ? (
+        <FieldShell name="credential-harness" label="Harness" legend>
+          {() => (
+            <RadioGroup
+              name="credential-harness"
+              aria-label="Harness"
+              value={harness.id}
+              onValueChange={(v) => {
+                setPickedHarness(v as HarnessId);
+                setWarning(undefined);
+                f.change("value");
+              }}
+              disabled={methodLocked}
+              className="gap-1.5"
+            >
+              {harnesses.map((h) => (
+                <label
+                  key={h.id}
+                  htmlFor={`credential-harness-${h.id}`}
+                  className="flex items-center gap-2 text-sm has-disabled:text-muted-foreground"
+                >
+                  <RadioGroupItem id={`credential-harness-${h.id}`} value={h.id} />
+                  {h.label}
+                </label>
+              ))}
+            </RadioGroup>
+          )}
+        </FieldShell>
+      ) : harnesses?.[0] ? (
+        <p className="text-sm">
+          <span className="text-muted-foreground">Harness · </span>
+          {harnesses[0].label}
+        </p>
+      ) : null}
+      {/* Embedded, one Method is no choice: no control. Settings always lists the kinds of the harness. */}
+      {methods.length > 1 || (harnesses && methods.length === 1) ? (
         <FieldShell
           name="credential-method"
           label="Method"
@@ -248,7 +297,12 @@ export function AddCredentialForm({
                     value={m.value}
                     disabled={methodLocked || (m.value === "sign_in" && !available)}
                   />
-                  {m.label}
+                  <span className="grid">
+                    {labelOf(m)}
+                    {hintOf(m.value) && (
+                      <span className="text-xs text-muted-foreground">{hintOf(m.value)}</span>
+                    )}
+                  </span>
                 </label>
               ))}
             </RadioGroup>

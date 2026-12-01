@@ -22,7 +22,9 @@ describe("module entry order", () => {
       expect(kinds.credentialKindSchema).toBeDefined();
       expect(kinds.credentialKindSchema.safeParse("api_key").success).toBe(true);
       if (name === "../settings.ts") {
-        expect((mod as typeof import("../settings.ts")).credentialKindSchema).toBe(kinds.credentialKindSchema);
+        expect((mod as typeof import("../settings.ts")).credentialKindSchema).toBe(
+          kinds.credentialKindSchema,
+        );
       }
     });
   }

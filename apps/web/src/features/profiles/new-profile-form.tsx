@@ -18,7 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Combobox, type ComboOption } from "@/components/ui/combobox";
 import { notify } from "@/components/ui/toaster";
 import { deriveHandle } from "@/features/agents/derive-handle";
-import { SoleHarnessLine } from "@/features/agents/sole-harness-line";
+import { SoleHarnessLine, useSoleHarness } from "@/features/agents/sole-harness-line";
 import { FormFrame, type FormFrameKind } from "@/features/settings/forms/form-frame";
 import { setupQueryOptions } from "@/features/setup/api";
 import { refreshList, withItem, writeToList } from "@/features/sheets/add-to-list";
@@ -109,6 +109,7 @@ export function NewProfileForm({
   const [v, setV] = useState<Values>(() => draft.start);
   const [restored, setRestored] = useState(draft.restored);
   const o = useOutcome();
+  const harness = useSoleHarness();
   const [pending, setPending] = useState(false);
   const inFlight = useRef(false);
   const form = useRef<HTMLFormElement>(null);
@@ -178,6 +179,11 @@ export function NewProfileForm({
       // Name only exists once revealed; the reveal and f.submit share a commit, so focus finds it.
       if (checks.name() && !v.revealed) reveal();
       if (!f.submit()) return;
+      // A blank profile names the displayed harness: with none to name there is nothing to send (never a guessed one).
+      if (!from && !harness.id) {
+        o.fail(harness.refusal);
+        return;
+      }
       setPending(true);
       // A sign-out while creating drops the result: it belongs to the old session.
       const generation = draftGeneration();
@@ -187,8 +193,8 @@ export function NewProfileForm({
           name,
           displayName: v.displayName.trim(),
           description: v.description.trim(),
-          // Claude Code is the only harness: a copy carries its source's.
-          ...(from ? { from } : { harness: "claude" as const }),
+          // A copy carries its source's harness; a blank profile names the one displayed.
+          ...(from ? { from } : harness.id ? { harness: harness.id } : {}),
         });
         if (draftGeneration() !== generation) return;
         void qc.invalidateQueries({ queryKey: setupQueryOptions.queryKey });

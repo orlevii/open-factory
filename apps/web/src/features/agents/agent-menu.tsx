@@ -92,14 +92,14 @@ export function AgentMenu({
   // On the Agents page a terminated agent, or an ended spawned one, has only Usage, Files and Open tasks.
   const endedInList = context === "list" && (terminated || (spawned && !live));
   const canCompact =
-    session && live && agent.status !== "errored" && agent.harnessCapabilities.compaction;
+    session && live && agent.status !== "errored" && agent.harnessCapabilities?.compaction;
   // Configure is the one way to change an agent. Archived and spawned agents open it read-only;
   // a terminated agent has no entry point (its configuration is gone).
   const canConfigure = !terminated && !endedInList;
   // A live session to restart: not hibernated, queued or errored (an errored agent has the header's Restart).
   const canRestart = isRunning(agent) && !archived;
   const canStopCrons =
-    session && stop !== undefined && agent.harnessCapabilities.crons && agent.crons.length > 0;
+    session && stop !== undefined && agent.harnessCapabilities?.crons && agent.crons.length > 0;
   const canTerminate = session && spawned && live;
   const canArchive = !spawned && live;
   const canRestore = archived && !terminated && !endedInList;

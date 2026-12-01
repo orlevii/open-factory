@@ -40,7 +40,7 @@ function showAgent(
   const { readOnly, onShowRaw, ...draft } = props;
   return renderInRouter(
     <DraftHarness yaml={{ runtime: "docker" }} {...draft}>
-      {(d) => <AgentConfigForm {...d} readOnly={readOnly} onShowRaw={onShowRaw} />}
+      {(d) => <AgentConfigForm {...d} harness="claude" readOnly={readOnly} onShowRaw={onShowRaw} />}
     </DraftHarness>,
   );
 }

@@ -1,3 +1,4 @@
+import { HARNESSES, type HarnessId } from "@open-factory/shared";
 import type { QueryClient } from "@tanstack/react-query";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -5,12 +6,17 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { notify } from "@/components/ui/toaster";
 import { kitsQueryOptions } from "@/features/kits/api";
 import { profileQueryOptions, profilesQueryOptions } from "@/features/profiles/api";
-import { credentialsQueryOptions, factorySettingsQueryOptions } from "@/features/settings/api";
+import {
+  credentialsQueryOptions,
+  factorySettingsQueryOptions,
+  harnessesQueryOptions,
+} from "@/features/settings/api";
 import { clearDraft, clearInlineDrafts, hasDraft, resetDrafts } from "@/features/sheets/drafts";
 import { closeSheet, getSheetState, openSheet } from "@/features/sheets/sheet-store";
 import {
   agentSummary,
   credential,
+  harnessesBody,
   mockWorld,
   profileConfig,
   profileDetail,
@@ -68,6 +74,7 @@ const warm = (qc: QueryClient, profile?: string) =>
     qc.prefetchQuery(profilesQueryOptions),
     qc.prefetchQuery(factorySettingsQueryOptions),
     qc.prefetchQuery(kitsQueryOptions),
+    qc.prefetchQuery(harnessesQueryOptions),
     profile ? qc.prefetchQuery(profileQueryOptions(profile)) : undefined,
   ]);
 
@@ -163,7 +170,28 @@ test("Create with one installed harness shows it as a line and sends it", async 
   await userEvent.type(handle(), "dev");
   await userEvent.click(create());
   await waitFor(() => expect(posts(api)).toHaveLength(1));
+  // The submitted harness is the displayed one (the line's label is Claude Code's, whose id is claude).
   expect(posts(api)[0]?.body).toMatchObject({ harness: "claude" });
+  expect(HARNESSES[(posts(api)[0]?.body as { harness: HarnessId }).harness].label).toBe(
+    line.textContent?.replace("Harness · ", ""),
+  );
+});
+
+test("Create with no harness installed sends nothing, saying it isn't installed", async () => {
+  const { api, dialog } = await open({
+    extra: {
+      ...createdRoutes(),
+      "GET /api/harnesses": () =>
+        json({ harnesses: [{ ...harnessesBody.harnesses[0], installed: false }] }),
+    },
+  });
+  await userEvent.type(handle(), "dev");
+  await userEvent.click(create());
+  expect(
+    await within(dialog).findByText("Claude Code isn't installed on this server."),
+  ).toBeInTheDocument();
+  expect(within(dialog).queryByText("Harness · Claude Code")).toBeNull();
+  expect(posts(api)).toHaveLength(0);
 });
 
 test("a handle and a manager post exactly { harness, handle, reportsTo }", async () => {

@@ -488,6 +488,7 @@ function AgentConfigEditor({
                   actions={formActions}
                   identity={identity}
                   avatarVersion={agent.avatarVersion}
+                  harness={agent.harness}
                   meta={meta}
                   readOnly={readOnly}
                   onShowRaw={onShowRaw}

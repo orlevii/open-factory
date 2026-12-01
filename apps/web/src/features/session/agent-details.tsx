@@ -253,7 +253,7 @@ function Now({
         key: t.taskId,
         node: <BackgroundTaskRow task={t} agentRef={agent.ref} />,
       });
-    if (agent.harnessCapabilities.crons && agent.background.crons > 0)
+    if (agent.harnessCapabilities?.crons && agent.background.crons > 0)
       rows.push({
         key: "crons",
         node: (

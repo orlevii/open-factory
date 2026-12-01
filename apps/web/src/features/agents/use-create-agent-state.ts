@@ -23,6 +23,7 @@ import {
 } from "@/features/agents/agent-form-state";
 import { agentsListQueryOptions } from "@/features/agents/api";
 import type { MissingSecret } from "@/features/agents/profile-field";
+import { useSoleHarness } from "@/features/agents/sole-harness-line";
 import { fieldForPath } from "@/features/config/fields";
 import { kitsQueryOptions } from "@/features/kits/api";
 import { useHandleTaken } from "@/features/principals/use-handle-taken";
@@ -157,6 +158,7 @@ export function useCreateAgentState({
   const projects = useQuery(projectsQueryOptions);
   const secrets = useQuery(secretsQueryOptions);
   const kits = useQuery(kitsQueryOptions);
+  const harness = useSoleHarness();
   const handleTaken = useHandleTaken(undefined);
   const allowLocal = factory?.allowLocalRuntime === true;
 
@@ -344,10 +346,15 @@ export function useCreateAgentState({
       credentialAdd.prompt();
       return "nothing";
     }
+    // A blank agent names the displayed harness: with none to name there is nothing to send (never a guessed one).
+    if (!eff.profile && !harness.id) {
+      o.fail(harness.refusal);
+      return "nothing";
+    }
     inFlight.current = true;
     setPending(true);
     try {
-      await send(toCreateBody(eff));
+      await send(toCreateBody(eff, harness.id));
     } catch (err) {
       inFlight.current = false;
       // Re-enabled in the commit that focuses the field.

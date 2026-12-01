@@ -6,10 +6,7 @@ import type { ReactNode } from "react";
  */
 export function ReadOnlyLine({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <p
-      data-field=""
-      className="min-h-7 text-sm leading-7 text-muted-foreground [overflow-wrap:anywhere]"
-    >
+    <p className="min-h-7 text-sm leading-7 text-muted-foreground [overflow-wrap:anywhere]">
       {label} · {children}
     </p>
   );

@@ -130,6 +130,15 @@ test("an agent's summary names its harness and what the harness supports", async
   expect(s.harnessCapabilities).toEqual(HARNESSES.claude.capabilities);
 });
 
+test("an agent whose agent.yaml can't be parsed summarizes with no harness (never a guessed one)", async () => {
+  await h.svc.create(body("cap-2", { profile: "dev" }), human);
+  const ref = await refFor("cap-2");
+  writeFileSync(path.join(h.configDir(ref), "agent.yaml"), "harness: [unclosed\n  : :\n");
+  const s = await h.svc.summary(ref);
+  expect(s.harness).toBeNull();
+  expect(s.harnessCapabilities).toBeNull();
+});
+
 test("create from profile designer: the description is the profile's; editing its AGENTS.md afterwards changes nothing", async () => {
   h.writeProfile("designer", "harness: claude\ndescription: Reviews UI.\n");
   await h.profiles.scan();

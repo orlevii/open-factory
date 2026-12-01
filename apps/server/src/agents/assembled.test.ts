@@ -211,7 +211,7 @@ test("assembled: a server that died mid-turn: the next boot reaps the leftover c
       .toString()
       .trim()
       .replace(/\s+/g, " ");
-    const journal = { claude: { pid, start }, tasks: [], crons: [], takenAt: "" };
+    const journal = { proc: { pid, start }, tasks: [], crons: [], takenAt: "" };
     await w.sql`update agents set runtime_journal = ${JSON.stringify(journal)}::jsonb where id = ${agent.id}`;
     await w.sql`insert into turns (id, agent_id, started_at) values (${randomUUID()}, ${agent.id}, now())`;
 

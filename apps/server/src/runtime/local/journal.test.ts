@@ -23,18 +23,25 @@ test("descendants survives a ppid cycle", () => {
   expect(descendants(rows, 10).map((r) => r.pid)).toEqual([13]);
 });
 
-test("snapshot records Claude and its tree with start times", async () => {
+test("the journal records and reaps the harness process under proc", async () => {
+  const kills: [number, string][] = [];
   const j = new ProcessJournal({
     parentPid: 5,
+    startOf: async (p) => (p === 10 ? "Wed Nov 19 10:00:00 2026" : "Wed Nov 19 10:00:01 2026"),
+    kill: (p, sig) => kills.push([p, sig]),
+    sleep: async () => {},
     ps: async () =>
       " 10 5 Wed Nov 19 10:00:00 2026\n 11 10 Wed Nov 19 10:00:01 2026\n 20 1 X\n 30 1 Y\n 31 30 Z\n",
   });
-  expect(await j.snapshot(10)).toEqual({
-    claude: { pid: 10, start: "Wed Nov 19 10:00:00 2026" },
+  const snap = await j.snapshot(10);
+  expect(snap).toEqual({
+    proc: { pid: 10, start: "Wed Nov 19 10:00:00 2026" },
     descendants: [{ pid: 11, start: "Wed Nov 19 10:00:01 2026" }],
   });
+  expect(await j.reap(snap)).toBe(2);
+  expect(kills.map((k) => k[0])).toContain(10);
   await expect(j.snapshot(99)).rejects.toThrow("not running");
-  // Claude's pid reused by a process that isn't the server's child: never journaled.
+  // The harness's pid reused by a process that isn't the server's child: never journaled.
   await expect(j.snapshot(30)).rejects.toThrow("not the server's child");
 });
 
@@ -45,7 +52,7 @@ test("reap never signals a pid whose start time changed", async () => {
     kill: (p, s) => kills.push([p, s]),
     sleep: async () => {},
   });
-  await j.reap({ claude: { pid: 10, start: "S" }, descendants: [{ pid: 11, start: "S" }] });
+  await j.reap({ proc: { pid: 10, start: "S" }, descendants: [{ pid: 11, start: "S" }] });
   expect(kills.map((k) => k[0])).not.toContain(11);
 });
 
@@ -93,7 +100,7 @@ test("reap fails closed: no start time, an unknown pid, init or the server itsel
     },
   });
   const n = await j.reap({
-    claude: { pid: 50, start: "S" },
+    proc: { pid: 50, start: "S" },
     descendants: [
       { pid: 1, start: "S" },
       { pid: 0, start: "S" },

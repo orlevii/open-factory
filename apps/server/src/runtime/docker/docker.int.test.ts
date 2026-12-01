@@ -27,7 +27,7 @@ import { asRunning } from "../../test/running.ts";
 import { agentWorkdir } from "../../workspace/paths.ts";
 import { dockerodeClient } from "./client.ts";
 import { containerName, LABEL_AGENT_ID, READY_MARKER } from "./containers.ts";
-import { CLAUDE_PID_FILE } from "./exec-transport.ts";
+import { HARNESS_PID_FILE } from "./exec-transport.ts";
 
 /**
  * The Docker runtime against a real daemon and the local `open-factory-base:dev` image (spec §17), through the
@@ -400,7 +400,8 @@ async function procs(w: World): Promise<{ pid: number; comm: string; cmd: string
     });
 }
 const claudes = async (w: World) => (await procs(w)).filter((p) => p.comm === "claude");
-const pidFile = async (w: World) => Number((await exec(w, ["cat", CLAUDE_PID_FILE])).stdout.trim());
+const pidFile = async (w: World) =>
+  Number((await exec(w, ["cat", HARNESS_PID_FILE])).stdout.trim());
 
 async function idle(w: World, body = "hi") {
   await post(w, body);
@@ -528,7 +529,7 @@ docker("Docker runtime (open-factory-base:dev, fake claude)", { timeout: 120_000
       decoy = (await procs(w)).find((p) => p.cmd.startsWith("sleep 300"))?.pid;
       expect(decoy).toBeDefined();
     });
-    expect((await exec(w, ["sh", "-c", `echo ${decoy} > ${CLAUDE_PID_FILE}`])).code).toBe(0);
+    expect((await exec(w, ["sh", "-c", `echo ${decoy} > ${HARNESS_PID_FILE}`])).code).toBe(0);
 
     const stopping = (await runtime(w)).stop({ graceMs: 200, termWaitMs: 3_000 });
     // Past the grace and terminate, before the escalation: the decoy wasn't signalled, Claude still runs.

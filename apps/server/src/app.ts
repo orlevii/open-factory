@@ -267,9 +267,15 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   });
   // dockerode connects lazily: constructing these makes no Docker call.
   const docker = deps.docker ?? dockerodeClient();
+  // The registry below needs the Docker transport, which needs this manager: the adapters are read when used.
   const containers = new ContainerManager({
     docker,
     log: app.log,
+    imageLabels: () =>
+      Object.fromEntries(harnesses.all().map((a) => [a.id, a.binary.imageLabel])) as Record<
+        HarnessId,
+        string
+      >,
   });
   const journal = new ProcessJournal();
   const tokens = new AgentTokens();
@@ -306,7 +312,11 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     bins: config.harnessBins,
     image: { docker: deps.imageProbe ?? docker, ref: config.defaultImage },
     log: app.log,
-    dockerTransport: dockerTransport({ docker, containers }),
+    dockerTransport: dockerTransport({
+      docker,
+      containers,
+      commOf: () => harnesses.get("claude").binary.name,
+    }),
     ...(deps.harnesses ? { overrides: deps.harnesses } : {}),
   });
   // Once, at boot: a harness whose binary doesn't run is reported not installed, and the server still starts.

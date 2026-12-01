@@ -88,7 +88,7 @@ async function defaultStartOf(pid: number): Promise<string | undefined> {
 }
 
 /**
- * The local runtime's process journal (spec §12): snapshots Claude's process tree with start times, and reaps
+ * The local runtime's process journal (spec §12): snapshots the harness's process tree with start times, and reaps
  * it, signalling a journaled pid only while its start time still matches (a reused pid is never ours).
  */
 export class ProcessJournal {
@@ -104,7 +104,7 @@ export class ProcessJournal {
       startOf?: (pid: number) => Promise<string | undefined>;
       kill?: (pid: number, sig: NodeJS.Signals) => void;
       sleep?: (ms: number) => Promise<void>;
-      /** Claude's expected parent: the server, which spawns it directly (the local transport). */
+      /** The harness's expected parent: the server, which spawns it directly (the local transport). */
       parentPid?: number;
     } = {},
   ) {
@@ -116,28 +116,28 @@ export class ProcessJournal {
   }
 
   /**
-   * Claude and its descendants now. Throws when Claude's pid isn't running, or isn't the server's child: once the
-   * server reaped Claude its pid may be reused, and a stranger's tree must never be journaled (so never reaped).
+   * The harness process and its descendants now. Throws when its pid isn't running, or isn't the server's child: once the
+   * server reaped it its pid may be reused, and a stranger's tree must never be journaled (so never reaped).
    */
-  async snapshot(claudePid: number): Promise<{
-    claude: { pid: number; start: string };
+  async snapshot(harnessPid: number): Promise<{
+    proc: { pid: number; start: string };
     descendants: { pid: number; start: string }[];
   }> {
     const rows = parsePs(await this.ps());
-    const claude = rows.find((r) => r.pid === claudePid);
-    if (!claude) throw new Error(`process ${claudePid} is not running`);
-    if (claude.ppid !== this.parentPid)
-      throw new Error(`process ${claudePid} is not the server's child (parent ${claude.ppid})`);
+    const proc = rows.find((r) => r.pid === harnessPid);
+    if (!proc) throw new Error(`process ${harnessPid} is not running`);
+    if (proc.ppid !== this.parentPid)
+      throw new Error(`process ${harnessPid} is not the server's child (parent ${proc.ppid})`);
     return {
-      claude: { pid: claude.pid, start: claude.start },
-      descendants: descendants(rows, claudePid).map(({ pid, start }) => ({ pid, start })),
+      proc: { pid: proc.pid, start: proc.start },
+      descendants: descendants(rows, harnessPid).map(({ pid, start }) => ({ pid, start })),
     };
   }
 
   /** SIGTERM every journaled pid whose start time still matches; 3 s; SIGKILL survivors that still match. Returns how many were signalled. */
-  async reap(j: Pick<RuntimeJournal, "claude" | "descendants">): Promise<number> {
+  async reap(j: Pick<RuntimeJournal, "proc" | "descendants">): Promise<number> {
     const seen = new Set<number>();
-    const journaled = [...(j.claude ? [j.claude] : []), ...(j.descendants ?? [])].filter((p) => {
+    const journaled = [...(j.proc ? [j.proc] : []), ...(j.descendants ?? [])].filter((p) => {
       if (!signallable(p) || seen.has(p.pid)) return false;
       seen.add(p.pid);
       return true;

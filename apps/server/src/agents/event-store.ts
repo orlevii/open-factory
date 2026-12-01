@@ -252,13 +252,13 @@ export class EventStore {
   async saveCommands(
     agentId: string,
     list: Command[],
-    claudeCodeVersion: string | null,
+    harnessVersion: string | null,
   ): Promise<{ dropped: number }> {
     const commands = parseCommands(list);
     const dropped = list.length - commands.length; // malformed, or past the cap
     const values = {
       commands,
-      claudeCodeVersion: boundVersion(claudeCodeVersion) ?? null,
+      harnessVersion: boundVersion(harnessVersion) ?? null,
       at: this.clock(),
     };
     await this.db

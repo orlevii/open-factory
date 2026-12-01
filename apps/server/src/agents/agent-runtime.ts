@@ -118,7 +118,7 @@ export interface RuntimeDeps {
    * Local agents only (spec §12): snapshots Claude's process tree (pids with start times) into `runtime_journal`, so
    * the cleanup can reap what a dead process left. Absent with a fake driver: a fake pid is not ours to journal.
    */
-  journal?: { snapshot(claudePid: number): Promise<ProcessPart> };
+  journal?: { snapshot(harnessPid: number): Promise<ProcessPart> };
   /** The local gate (`config.allowLocalRuntime`), read live because it can change; defaults to allowed. */
   localRuntimeAllowed?: () => boolean;
   /** The Docker launcher (spec §10 step 4, §11): the one ContainerManager and the in-container Claude path. */
@@ -148,7 +148,7 @@ export interface DockerDeps {
 }
 
 /** The local part of `runtime_journal` (spec §12). */
-export type ProcessPart = Required<Pick<RuntimeJournal, "claude" | "descendants">>;
+export type ProcessPart = Required<Pick<RuntimeJournal, "proc" | "descendants">>;
 
 /**
  * Within one process lifetime the journaled descendants are a union (spec §12): a process reparented away from Claude
@@ -156,11 +156,10 @@ export type ProcessPart = Required<Pick<RuntimeJournal, "claude" | "descendants"
  * a new start time for the same pid replaces the old entry. Every signal is still start-time verified.
  */
 export function mergeSnapshot(prev: ProcessPart | undefined, snap: ProcessPart): ProcessPart {
-  if (!prev || prev.claude.pid !== snap.claude.pid || prev.claude.start !== snap.claude.start)
-    return snap;
+  if (!prev || prev.proc.pid !== snap.proc.pid || prev.proc.start !== snap.proc.start) return snap;
   const byPid = new Map(prev.descendants.map((d) => [d.pid, d]));
   for (const d of snap.descendants) byPid.set(d.pid, d);
-  return { claude: snap.claude, descendants: [...byPid.values()] };
+  return { proc: snap.proc, descendants: [...byPid.values()] };
 }
 
 /** The process part with the carried pids added to its descendants (the process's own entry wins on a shared pid). */
@@ -172,7 +171,7 @@ function withCarried(
   if (!proc) return { descendants: carried };
   const own = new Set(proc.descendants.map((d) => d.pid));
   return {
-    claude: proc.claude,
+    proc: proc.proc,
     descendants: [...proc.descendants, ...carried.filter((d) => !own.has(d.pid))],
   };
 }
@@ -1933,7 +1932,7 @@ export class AgentRuntime {
         Boolean(o.containerListed) ||
         this.stopFailed() ||
         row.errorKind === "stop_failed" ||
-        Boolean(j?.claude || j?.descendants?.length);
+        Boolean(j?.proc || j?.descendants?.length);
       if (!stuck && this.cleanupTarget().runtime === "local") return "none";
       // Docker: the removal finds a container still listed for it (running or stopped), or none.
       const r = await this.terminationCleanup({ container: o.containerListed });
@@ -2929,7 +2928,9 @@ export class AgentRuntime {
         action: container.action,
         image: container.image,
         imageId: container.imageId,
-        ...(container.claudeCodeVersion ? { claudeCodeVersion: container.claudeCodeVersion } : {}),
+        ...(container.harnessVersions.claude
+          ? { claudeCodeVersion: container.harnessVersions.claude }
+          : {}),
       });
     }
     await this.append(null, {
@@ -2972,7 +2973,7 @@ export class AgentRuntime {
    * (§9.6). Pids it signalled are carried into the new process's journal, so a later reap still covers them.
    */
   private async reapBeforeLocalStart(j: RuntimeJournal | null) {
-    const pids = [...(j?.claude ? [j.claude] : []), ...(j?.descendants ?? [])];
+    const pids = [...(j?.proc ? [j.proc] : []), ...(j?.descendants ?? [])];
     this.carriedPids = [];
     if (!pids.length || !this.d.cleanup) return;
     let done: CleanupResult | undefined;
@@ -2983,7 +2984,7 @@ export class AgentRuntime {
       // The slot and the cleanup target first: a failing DB write below must not free the slot of a running process.
       this.keepSlotAfterFailedStart = true;
       this.procRuntime = "local"; // Restart's cleanup reaps the journal again
-      const message = previousProcessMessage(j?.claude?.pid);
+      const message = previousProcessMessage(j?.proc?.pid);
       const logFailure = (e: unknown) =>
         this.d.log.error({ err: e, agent: this.agent.handle }, "recording stop_failed failed");
       // setErrored sets the in-memory truth first; the DB may be what failed.

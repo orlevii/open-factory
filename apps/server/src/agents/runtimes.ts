@@ -93,7 +93,7 @@ export function localCleanup(
         cause: err,
       });
     }
-    if (!j?.claude && !j?.descendants?.length) return undefined;
+    if (!j?.proc && !j?.descendants?.length) return undefined;
     const killedProcesses = await journal.reap(j);
     return killedProcesses ? { killedProcesses } : undefined;
   };
@@ -138,7 +138,7 @@ function terminationStuck(
   const j = row.runtimeJournal;
   return (
     row.errorKind === "stop_failed" ||
-    Boolean(j?.claude || j?.descendants?.length) ||
+    Boolean(j?.proc || j?.descendants?.length) ||
     Boolean(rt?.containerLeftListed())
   );
 }

@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import type { ContainerCreateOptions, ContainerInfo, DockerClient, ExecStream } from "../client.ts";
-import { CLAUDE_PID_FILE } from "../exec-transport.ts";
+import { HARNESS_PID_FILE } from "../exec-transport.ts";
 
 export type Call = { op: string; args: unknown[] };
 
@@ -138,7 +138,7 @@ export class FakeDockerClient implements DockerClient {
     if (!c.running) throw Object.assign(new Error("container is not running"), { statusCode: 409 });
     const [bin, arg, arg2] = o.cmd;
     const claude = this.live(id)[0];
-    if (bin === "cat" && arg === CLAUDE_PID_FILE)
+    if (bin === "cat" && arg === HARNESS_PID_FILE)
       return { code: 0, stdout: this.pidFile ?? `${claude?.pid ?? ""}\n` };
     if (bin === "cat" && arg?.startsWith("/proc/")) {
       const pid = Number(arg.split("/")[2]);
@@ -186,3 +186,6 @@ export class FakeDockerClient implements DockerClient {
     return this.bridge;
   }
 }
+
+/** The adapters' image labels a `ContainerManager` under test reads (Claude's, as in the real registry). */
+export const testImageLabels = () => ({ claude: "io.open-factory.claude.version" });

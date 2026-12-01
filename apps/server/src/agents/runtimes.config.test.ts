@@ -99,6 +99,7 @@ function world(
           containerId: "c1",
           action: "created" as const,
           imageId: "sha256:i",
+          harnessVersions: {},
         }),
         ensureImage: async (ref: string) => {
           pulled.push(ref);

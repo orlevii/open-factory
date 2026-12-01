@@ -121,12 +121,13 @@ export interface HarnessAdapter {
   releaseCredential?(i: { ref: string; how: "stop" | "remove" }): Promise<void>;
   /**
    * Whether a final `error` event is the credential's fault, in the words the agent's Errored state shows (spec §8.3).
-   * Undefined: an ordinary error. `rejected`: the credential is marked rejected.
+   * Undefined: an ordinary error. `rejected`: the credential is marked rejected. `retryOnce`: the first such failure
+   * restarts the agent silently (a sign-in whose tokens Codex refreshes); the second shows the message.
    */
   classifyCredentialError?(
     e: Extract<HarnessEvent, { type: "error" }>,
-    who: { handle: string },
-  ): { message: string; rejected: boolean } | undefined;
+    who: { handle: string; credential?: { kind: string; name: string } },
+  ): { message: string; rejected: boolean; retryOnce?: boolean } | undefined;
   verifyCredential(kind: string, value: string): Promise<VerifyResult>;
   driver: HarnessDriver;
   /** Writes the harness's files into the workspace (skills, settings, MCP) and names the env it needs. */

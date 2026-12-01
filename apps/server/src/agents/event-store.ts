@@ -287,6 +287,13 @@ export class EventStore {
       .set({ status: "errored", lastError: message, errorKind: kind, attempting: false })
       .where(eq(agents.id, agentId));
   }
+  /** The harness rejected the credential's value (spec §8.3): the same marks a failed verification leaves. */
+  async markCredentialRejected(credentialId: string, message: string) {
+    await this.db
+      .update(credentials)
+      .set({ rejectedAt: new Date(), lastError: message, updatedAt: sql`${credentials.updatedAt}` })
+      .where(eq(credentials.id, credentialId));
+  }
   /** An attempt succeeded (spec §9.2): the error and the attempt clear together. */
   async clearErrored(agentId: string) {
     await this.db

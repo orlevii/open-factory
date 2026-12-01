@@ -591,3 +591,110 @@ describe("GitHub skills", () => {
     }
   });
 });
+
+describe("a harness credential file (spec §8.1)", () => {
+  const target = () => path.join(inputs.workdir, ".codex-home/auth.json");
+  const keyFile = () => path.join(home, "state/agents/lead/codex-auth.json");
+  const declared = () => ({
+    ...ctx,
+    credentialFiles: [{ hostPath: keyFile(), mountTarget: target(), readOnly: true }],
+  });
+  const mount = (over: Partial<{ source: string; target: string; readOnly: boolean }> = {}) => ({
+    source: keyFile(),
+    target: target(),
+    readOnly: true,
+    ...over,
+  });
+  beforeEach(() => writeFileSync(keyFile(), ""));
+
+  test("exactly that one file under state/ is allowed, at its declared target", async () => {
+    await expect(checkMounts([mount()], declared())).resolves.toEqual([mount()]);
+  });
+
+  test("checkMounts accepts its own output with a symlinked FACTORY_HOME (the launcher re-checks the real paths)", async () => {
+    const link = path.join(tmp("of-link-"), "fh");
+    symlinkSync(home, link);
+    const via = (p: string) => path.join(link, path.relative(home, p));
+    const linked: MountCheckContext = {
+      ...ctx,
+      factoryHome: link,
+      configDir: via(ctx.configDir),
+      workdir: via(inputs.workdir),
+      credentialFiles: [{ hostPath: via(keyFile()), mountTarget: via(target()), readOnly: true }],
+    };
+    const first = await checkMounts(
+      [{ source: via(keyFile()), target: via(target()), readOnly: true }],
+      linked,
+    );
+    expect(first[0]?.source).toBe(realpathSync(keyFile()));
+    expect(first[0]?.source).not.toBe(via(keyFile()));
+    await expect(checkMounts(first, linked)).resolves.toEqual(first);
+  });
+
+  test("a mount whose read-only flag differs from the declared one is refused", async () => {
+    await expect(checkMounts([mount({ readOnly: false })], declared())).rejects.toThrow(
+      MountRefusedError,
+    );
+  });
+
+  test("a writable declaration is accepted writable and refused read-only", async () => {
+    const writable = {
+      ...ctx,
+      credentialFiles: [{ hostPath: keyFile(), mountTarget: target(), readOnly: false }],
+    };
+    await expect(checkMounts([mount({ readOnly: false })], writable)).resolves.toEqual([
+      mount({ readOnly: false }),
+    ]);
+    await expect(checkMounts([mount()], writable)).rejects.toThrow(MountRefusedError);
+  });
+
+  test("state/ and the agent's state directory are still refused as directories, even with the file declared", async () => {
+    for (const dir of [path.join(home, "state"), path.join(home, "state/agents/lead")])
+      await expect(
+        checkMounts([{ source: dir, target: dir, readOnly: false }], {
+          ...declared(),
+          grantedPaths: [dir],
+        }),
+      ).rejects.toThrow(MountRefusedError);
+  });
+
+  test("an undeclared file under state/, another agent's key and a different target are refused", async () => {
+    mkdirSync(path.join(home, "state/agents/bob"), { recursive: true });
+    const bob = path.join(home, "state/agents/bob/codex-auth.json");
+    writeFileSync(bob, "");
+    await expect(checkMounts([mount({ source: bob })], declared())).rejects.toThrow(
+      MountRefusedError,
+    );
+    await expect(checkMounts([mount()], ctx)).rejects.toThrow(MountRefusedError);
+    await expect(
+      checkMounts([mount({ target: path.join(inputs.workdir, "elsewhere") })], declared()),
+    ).rejects.toThrow(MountRefusedError);
+  });
+
+  test("a link in place of the file, or a declared key file of another agent, is refused", async () => {
+    const real = path.join(home, "state/agents/lead/real.json");
+    writeFileSync(real, "");
+    rmSync(keyFile());
+    symlinkSync(real, keyFile());
+    await expect(checkMounts([mount()], declared())).rejects.toThrow(MountRefusedError);
+    mkdirSync(path.join(home, "state/agents/bob"), { recursive: true });
+    const bob = path.join(home, "state/agents/bob/codex-auth.json");
+    writeFileSync(bob, "");
+    await expect(
+      checkMounts([mount({ source: bob })], {
+        ...ctx,
+        credentialFiles: [{ hostPath: bob, mountTarget: target(), readOnly: true }],
+      }),
+    ).rejects.toThrow(MountRefusedError);
+  });
+
+  test("a target outside the workdir is refused even when declared", async () => {
+    const out = "/etc/passwd";
+    await expect(
+      checkMounts([mount({ target: out })], {
+        ...ctx,
+        credentialFiles: [{ hostPath: keyFile(), mountTarget: out, readOnly: true }],
+      }),
+    ).rejects.toThrow(MountRefusedError);
+  });
+});

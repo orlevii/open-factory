@@ -40,7 +40,13 @@ const entry = (key: string, value: unknown) =>
   ({ key, value, source: { kind: "own" }, overridden: [] }) as Entry<unknown>;
 
 function ctx(
-  o: { settings?: Record<string, unknown>; mcp?: Entry<unknown>[]; checkOnly?: boolean } = {},
+  o: {
+    settings?: Record<string, unknown>;
+    mcp?: Entry<unknown>[];
+    checkOnly?: boolean;
+    runtime?: "docker" | "local";
+    credentialFiles?: { hostPath: string; mountTarget: string; readOnly: boolean }[];
+  } = {},
 ): WorkspaceContext {
   const base = {
     workdir,
@@ -55,9 +61,10 @@ function ctx(
     handle: "dev",
     grants: [],
     mcpUrl: "http://host/mcp",
+    credentialFiles: o.credentialFiles ?? [],
     effective: {
       doc: { settings: o.settings ?? {}, mcp: {} },
-      config: { harness: "codex" },
+      config: { harness: "codex", runtime: o.runtime ?? "docker" },
       capabilities: { mcpServers: o.mcp ?? [] },
     } as unknown as Effective,
   };
@@ -142,5 +149,59 @@ describe("prepareCodexWorkspace", () => {
     await prepareCodexWorkspace(ctx({ checkOnly: true }));
     expect(existsSync(home())).toBe(false);
     expect(existsSync(path.join(workdir, ".agents", "skills", "review"))).toBe(false);
+  });
+
+  describe("the credential file (spec §8.1)", () => {
+    let keyFile: string;
+    beforeEach(() => {
+      keyFile = path.join(root, "state", "codex-auth.json");
+      mkdirSync(path.dirname(keyFile), { recursive: true });
+      writeFileSync(keyFile, "");
+    });
+    const files = () => [
+      { hostPath: keyFile, mountTarget: path.join(home(), "auth.json"), readOnly: true },
+    ];
+
+    it("Docker: leaves an empty regular file at the mount target, never the key", async () => {
+      writeFileSync(keyFile, "sk-test-FAKE");
+      await prepareCodexWorkspace(ctx({ credentialFiles: files() }));
+      const target = path.join(home(), "auth.json");
+      expect(lstatSync(target).isFile()).toBe(true);
+      expect(readFileSync(target, "utf8")).toBe("");
+    });
+
+    it("Docker: a regular file with content at the mount target is emptied on every start", async () => {
+      mkdirSync(home(), { recursive: true });
+      const target = path.join(home(), "auth.json");
+      for (const left of ["sk-test-FAKE-left", "x"]) {
+        writeFileSync(target, left);
+        await prepareCodexWorkspace(ctx({ credentialFiles: files() }));
+        expect(readFileSync(target, "utf8")).toBe("");
+      }
+    });
+
+    it("Docker: a link left at the target by a local run is replaced by the empty file", async () => {
+      mkdirSync(home(), { recursive: true });
+      symlinkSync(keyFile, path.join(home(), "auth.json"));
+      await prepareCodexWorkspace(ctx({ credentialFiles: files() }));
+      expect(lstatSync(path.join(home(), "auth.json")).isSymbolicLink()).toBe(false);
+    });
+
+    it("local: auth.json is a symlink to the key file", async () => {
+      await prepareCodexWorkspace(ctx({ runtime: "local", credentialFiles: files() }));
+      expect(readlinkSync(path.join(home(), "auth.json"))).toBe(keyFile);
+    });
+
+    it("local: a regular file a Docker run left is replaced by the link", async () => {
+      mkdirSync(home(), { recursive: true });
+      writeFileSync(path.join(home(), "auth.json"), "");
+      await prepareCodexWorkspace(ctx({ runtime: "local", credentialFiles: files() }));
+      expect(readlinkSync(path.join(home(), "auth.json"))).toBe(keyFile);
+    });
+
+    it("no credential files: no auth.json at all", async () => {
+      await prepareCodexWorkspace(ctx());
+      expect(existsSync(path.join(home(), "auth.json"))).toBe(false);
+    });
   });
 });

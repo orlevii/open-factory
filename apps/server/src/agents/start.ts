@@ -23,6 +23,7 @@ import type { ManagerRef, Mentioned } from "../workspace/instructions.ts";
 import { WorkspaceError } from "../workspace/links.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
 import type { MountCheckContext } from "../workspace/mounts.ts";
+import { agentWorkdir } from "../workspace/paths.ts";
 import type { Workspace } from "../workspace/workspace.ts";
 import {
   type ConfigResolver,
@@ -342,9 +343,16 @@ export function createPrepareStart(d: {
         if (docker || !dockerUnreachable(err)) throw dockerStartError(err);
       }
 
+      // The credential's files are written before the workspace is prepared: a Docker start mounts them, a local one
+      // links them (spec §8.1). Env-only adapters (Claude Code) return none.
+      const credential = adapter.deliverCredential(
+        { kind: cred.kind, value: credentialValue },
+        { ref, workdir: agentWorkdir(d.config.factoryHome, ref) },
+      );
       let prepared: Awaited<ReturnType<Workspace["prepare"]>>;
       try {
         prepared = await d.workspace.prepare({
+          credentialFiles: credential.files,
           ref,
           handle: self.handle,
           displayName: agent.displayName,
@@ -377,6 +385,8 @@ export function createPrepareStart(d: {
               : `http://127.0.0.1:${d.config.agentPort}/mcp`,
         });
       } catch (err) {
+        // A start that fails here never runs, so the key it just wrote doesn't wait for a stop to be emptied.
+        await adapter.releaseCredential?.({ ref, how: "stop" }).catch(() => {});
         if (err instanceof WorkspaceError)
           throw new AgentStartError(err.message, err.fix, err.diagnosis);
         throw err;
@@ -404,7 +414,7 @@ export function createPrepareStart(d: {
             harnessEnv: prepared.env,
             handle: self.handle,
             ref,
-            credential: adapter.deliverCredential({ kind: cred.kind, value: credentialValue }),
+            credential,
             secrets,
             env: literals,
             agentUrl: d.config.agentUrl,

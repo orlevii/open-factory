@@ -16,10 +16,19 @@ export type VerifyResult =
 /** A credential as the factory stores it: its kind (per harness) and its decrypted value. */
 export type ResolvedCredential = { kind: string; value: string };
 
+/** A credential file the adapter wrote on the host (outside the workspace) and where the harness expects to read it. */
+export type CredentialFile = {
+  hostPath: string;
+  mountTarget: string;
+  /** Whether the Docker bind mount is read-only (an API key is; a login the harness refreshes would not be). */
+  readOnly: boolean;
+};
+
 /** What a credential becomes in a harness process: env variables and/or files (spec §8). Claude Code: env only. */
 export type CredentialDelivery = {
   env: Record<string, string>;
-  files: { path: string; content: string; mode: number }[];
+  /** Files already written by the adapter, each bind-mounted (Docker) or symlinked (local) at `mountTarget`. */
+  files: CredentialFile[];
   /** Env names the harness must not see, whatever a secret or the yaml `env:` calls them (the other credential's variable). */
   unset?: string[];
 };
@@ -47,6 +56,8 @@ export type WorkspaceContext = {
       effective: Effective;
       grants: { name: string; hostPath: string }[];
       mcpUrl: string;
+      /** What `deliverCredential` wrote for this start: a Docker start mounts each, a local one links each. */
+      credentialFiles: CredentialFile[];
     }
 );
 
@@ -78,7 +89,21 @@ export interface HarnessAdapter {
   configFiles: readonly string[];
   models(): Promise<ModelInfo[]>;
   efforts(model?: string): readonly string[];
-  deliverCredential(c: ResolvedCredential): CredentialDelivery;
+  /** `where` is what a file-delivering harness needs (Codex writes `state/agents/<ref>/…`); env-only adapters ignore it. */
+  deliverCredential(
+    c: ResolvedCredential,
+    where: { ref: string; workdir: string },
+  ): CredentialDelivery;
+  /** Takes back what `deliverCredential` wrote: `stop` empties it, `remove` (terminate, archive) deletes it. */
+  releaseCredential?(i: { ref: string; how: "stop" | "remove" }): Promise<void>;
+  /**
+   * Whether a final `error` event is the credential's fault, in the words the agent's Errored state shows (spec §8.3).
+   * Undefined: an ordinary error. `rejected`: the credential is marked rejected.
+   */
+  classifyCredentialError?(
+    e: Extract<HarnessEvent, { type: "error" }>,
+    who: { handle: string },
+  ): { message: string; rejected: boolean } | undefined;
   verifyCredential(kind: string, value: string): Promise<VerifyResult>;
   driver: HarnessDriver;
   /** Writes the harness's files into the workspace (skills, settings, MCP) and names the env it needs. */

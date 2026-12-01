@@ -180,6 +180,8 @@ export class RuntimeHarness {
       nextImage?: string;
       /** The runtime of record at load (agent.yaml's `runtime`); local by default, as the default spec. */
       runtime?: RuntimeOfRecord;
+      /** The registry the runtime reads its adapters from (default: Claude Code over the fake driver). */
+      harnesses?: RuntimeDeps["harnesses"];
     } = {},
   ) {
     // The previous test's runtime stops first: a timer it left (an interrupt hold, a retry) must not write into the
@@ -215,7 +217,7 @@ export class RuntimeHarness {
       runtime: opts.runtime ?? "local",
       store: this.store,
       bus: this.bus,
-      harnesses: testHarnesses(this.driver),
+      harnesses: opts.harnesses ?? testHarnesses(this.driver),
       tokens: {
         mint: (id) => {
           this.minted += 1;

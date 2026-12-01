@@ -65,6 +65,8 @@ export interface MountCheckContext {
   factoryHome: string;
   home: string;
   dockerSockets: string[];
+  /** Spec §8.1: the files a harness's credential lives in (`state/agents/<ref>/…`), each mounted onto its target. */
+  credentialFiles?: { hostPath: string; mountTarget: string; readOnly: boolean }[];
 }
 
 const isRealDir = async (p: string) => (await lstat(p).catch(() => undefined))?.isDirectory();
@@ -161,6 +163,23 @@ async function isGithubSkill(factoryHome: string, real: string): Promise<boolean
   }
 }
 
+/** Spec §8.1: the one exemption in `state/`. The file must be a real file (`lstat`, so a link fails) at exactly
+ *  `realpath(FACTORY_HOME)/state/agents/<this agent's ref>/<name>`, and its target a path inside the agent's workdir. */
+async function validCredentialFile(
+  ctx: MountCheckContext,
+  factoryHome: string,
+  workdir: string,
+  m: Mount,
+  real: string,
+): Promise<boolean> {
+  const ref = path.basename(path.dirname(ctx.configDir));
+  const name = path.basename(m.source);
+  if (!ref || !name || name.startsWith(".")) return false;
+  if (!isUnder(await canon(m.target), workdir)) return false;
+  if (real !== path.join(factoryHome, "state", "agents", ref, name)) return false;
+  return Boolean((await lstat(m.source).catch(() => undefined))?.isFile());
+}
+
 /**
  * Spec §11.4 and §10.3 (defence in depth): `realpath`s each source and refuses `/`, the host home,
  * FACTORY_HOME, FACTORY_HOME/state, a Docker socket, or an ancestor of any of them; anything under
@@ -208,6 +227,14 @@ export async function checkMounts(mounts: Mount[], ctx: MountCheckContext): Prom
     ...(await kind([ctx.cliBundle], true, false)),
   ];
 
+  // A declared credential file is named by the path it was written at; `checkMounts` run again on its own output
+  // names it by its real path (a FACTORY_HOME behind a link), so both spellings count.
+  const credentialFiles = await Promise.all(
+    (ctx.credentialFiles ?? []).map(async (f) => ({
+      ...f,
+      sources: [...new Set([f.hostPath, await canon(f.hostPath)])],
+    })),
+  );
   const checked: Mount[] = [];
   for (const m of mounts) {
     const refuse = (reason: string) => new MountRefusedError(m.source, reason);
@@ -220,6 +247,18 @@ export async function checkMounts(mounts: Mount[], ctx: MountCheckContext): Prom
       throw refuse(`it can't be resolved (${(err as NodeJS.ErrnoException).code ?? "error"})`);
     }
     if (real === path.parse(real).root) throw refuse("it is the filesystem root");
+    // A declared credential file is checked by its exact location and nothing else about it is relaxed.
+    const declared = credentialFiles.find(
+      (f) => f.sources.includes(m.source) && f.mountTarget === m.target,
+    );
+    if (declared) {
+      if (m.readOnly !== declared.readOnly)
+        throw refuse(`it must be ${declared.readOnly ? "read-only" : "writable"}`);
+      if (!(await validCredentialFile(ctx, factoryHome, workdir, m, real)))
+        throw refuse("it isn't this agent's credential file");
+      checked.push({ source: real, target: m.target, readOnly: declared.readOnly });
+      continue;
+    }
     // A source named inside the GitHub store must still be a checkout there once resolved: a link
     // swapped in for the store, an id or a sha resolves elsewhere and a declared path alone can't excuse it.
     const isGithub = m.readOnly && (await isGithubSkill(factoryHome, real));

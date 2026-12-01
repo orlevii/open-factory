@@ -11,7 +11,7 @@ beforeEach(() => resetSeq());
 
 // Agent calls are subagent cards now (U3 §12); any other call row still carries its task.
 const agentWith = (task: NonNullable<ToolRow["backgroundTask"]>): ToolRow => ({
-  ...toolRow("Monitor", { description: "watch the build" }, { content: "Watching" }),
+  ...toolRow("Monitor", { description: "watch the build" }, { text: "Watching" }),
   backgroundTask: task,
 });
 
@@ -31,7 +31,7 @@ test("a finished task on an MCP call: 'Finished' with the summary on the detail 
   render(
     <RowHarness
       row={{
-        ...toolRow("mcp__srv__watch", { path: "src" }, { content: "watching" }),
+        ...toolRow("mcp__srv__watch", { path: "src" }, { text: "watching" }),
         backgroundTask: { taskId: "b", state: "finished", summary: "No changes" },
       }}
     />,
@@ -59,7 +59,7 @@ const longOutput = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).join("\
 
 test("in the timeline, Tab from an open tool row reaches 'Show all', and activating it keeps focus on the row", async () => {
   const user = userEvent.setup();
-  const row = toolRow("Bash", { command: "seq 30" }, { content: longOutput });
+  const row = toolRow("Bash", { command: "seq 30" }, { text: longOutput });
   render(<TimelineOf rows={[row]} />);
   const rowButton = document.querySelector<HTMLElement>(`[data-row="${row.key}"]`) as HTMLElement;
   await user.click(rowButton);
@@ -76,9 +76,9 @@ test("in the timeline, Tab from an open tool row reaches 'Show all', and activat
 test("Esc on a control inside a tool body returns focus to its row; another row's body stays out of the tab order", async () => {
   const user = userEvent.setup();
   resetSeq();
-  const a = toolRow("Bash", { command: "seq 30" }, { content: longOutput });
+  const a = toolRow("Bash", { command: "seq 30" }, { text: longOutput });
   const b = {
-    ...toolRow("Bash", { command: "seq 30" }, { content: longOutput }),
+    ...toolRow("Bash", { command: "seq 30" }, { text: longOutput }),
     seq: 9,
     key: "9",
   };
@@ -102,7 +102,7 @@ test("Esc on a control inside a tool body returns focus to its row; another row'
 test("Show all in a tool body keeps the view still: the row takes focus without scrolling to it", async () => {
   const user = userEvent.setup();
   resetSeq();
-  const row = toolRow("Bash", { command: "seq 30" }, { content: longOutput });
+  const row = toolRow("Bash", { command: "seq 30" }, { text: longOutput });
   render(<TimelineOf rows={[row]} />);
   const rowButton = document.querySelector<HTMLElement>(`[data-row="${row.key}"]`) as HTMLElement;
   await user.click(rowButton);
@@ -122,7 +122,7 @@ test("Show all in a tool body keeps the view still: the row takes focus without 
 test("Esc on a row's ⋯ returns focus to its row, a call's in a folded run included", async () => {
   const user = userEvent.setup();
   resetSeq();
-  const row = toolRow("Bash", { command: "ls" }, { content: "a" });
+  const row = toolRow("Bash", { command: "ls" }, { text: "a" });
   render(<TimelineOf rows={[row]} />);
   const rowButton = document.querySelector<HTMLElement>(`[data-row="${row.key}"]`) as HTMLElement;
   await user.click(rowButton);

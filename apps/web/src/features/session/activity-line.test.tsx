@@ -124,8 +124,10 @@ test("an MCP label truncates its server first, as the tool row does", () => {
     <ActivityLine
       activity={{
         kind: "tool",
+        op: "mcp",
         tool: "mcp__github-cloud-connector__create_pr",
         target: "github-cloud-connector · create_pr",
+        mcp: { server: "github-cloud-connector", tool: "create_pr" },
       }}
     />,
   );

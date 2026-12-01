@@ -1,8 +1,9 @@
+import type { Op, ToolArgs } from "@open-factory/shared";
 import type { ComponentType } from "react";
 import type { ToolRow } from "../rows";
 import { bashRenderer } from "./bash";
 import { diffRenderer } from "./diff";
-import { FACTORY_TOOL_NAMES, factoryRenderer } from "./factory";
+import { factoryRenderer, isListedFactoryTool } from "./factory";
 import { genericRenderer } from "./generic";
 import { mcpRenderer } from "./mcp";
 import { readRenderer } from "./read";
@@ -19,24 +20,24 @@ export type ToolRenderer = {
   hasBody?(row: ToolRow): boolean;
 };
 
-/** Renderers by tool name; a module constant, so a row's renderer never changes identity. */
-export const toolRenderers: Record<string, ToolRenderer> = {
-  Bash: bashRenderer,
-  Edit: diffRenderer,
-  MultiEdit: diffRenderer,
-  Write: diffRenderer,
-  Read: readRenderer,
-  Grep: searchRenderer,
-  Glob: searchRenderer,
-  WebFetch: webRenderer,
-  WebSearch: webRenderer,
-  TodoWrite: todoRenderer,
-  ...Object.fromEntries(FACTORY_TOOL_NAMES.map((n) => [n, factoryRenderer])),
+/** Renderers by operation; a module constant, so a row's renderer never changes identity. A
+ *  subagent call has its own card, so it never reaches a tool row; it reads as `other` if it does. */
+const renderers: Record<Op, ToolRenderer> = {
+  shell: bashRenderer,
+  edit: diffRenderer,
+  read: readRenderer,
+  search: searchRenderer,
+  web: webRenderer,
+  plan: todoRenderer,
+  mcp: mcpRenderer,
+  subagent: genericRenderer,
+  other: genericRenderer,
 };
 
-/** The renderer for a tool name: any other MCP tool gets the MCP renderer; unknown names keep
- *  today's row. */
-export function rendererFor(name: string): ToolRenderer {
-  if (Object.hasOwn(toolRenderers, name)) return toolRenderers[name] as ToolRenderer;
-  return name.startsWith("mcp__") ? mcpRenderer : genericRenderer;
+/** The renderer for a call's arguments: the factory's task and schedule tools get the factory
+ *  renderer, any other MCP tool the MCP renderer. */
+export function rendererFor(args: ToolArgs): ToolRenderer {
+  if (args.op === "mcp" && args.server === "factory" && isListedFactoryTool(args.tool))
+    return factoryRenderer;
+  return renderers[args.op];
 }

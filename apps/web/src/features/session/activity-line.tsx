@@ -10,7 +10,6 @@ import {
   deriveActivity,
   formatTarget,
   isCreate,
-  mcpParts,
   WORKING,
 } from "./activity";
 import { formatBytes } from "./format";
@@ -53,8 +52,8 @@ function labelParts(a: Activity): {
   target?: string;
   code?: boolean;
   path?: boolean;
-  /** An MCP tool's full name: the target renders as `McpName` (the tool row's truncation). */
-  mcp?: string;
+  /** A landed MCP call: the target renders as `McpName` (the tool row's truncation). */
+  mcp?: { server: string; tool: string };
   suffix?: string;
 } {
   const plain = PLAIN[a.kind];
@@ -73,8 +72,8 @@ function labelParts(a: Activity): {
       code: true,
       path: a.op !== undefined && PATH_OPS.has(a.op),
     };
-  // An MCP tool reads "server · tool", the server truncating first; any other tool its name.
-  if (mcpParts(tool)) return { target: a.target ?? tool, code: true, mcp: tool };
+  // An MCP call reads "server · tool", the server truncating first when landed; any other tool its name.
+  if (a.mcp) return { target: a.target ?? tool, code: true, mcp: a.mcp };
   return { target: a.target ?? tool, code: true };
 }
 
@@ -118,7 +117,7 @@ export const ActivityLine = memo(function ActivityLine({
         {prefix !== undefined && <span className="shrink-0 whitespace-pre">{prefix}</span>}
         {target !== undefined &&
           (mcp !== undefined ? (
-            <McpName name={mcp} className="font-mono" />
+            <McpName server={mcp.server} tool={mcp.tool} className="font-mono" />
           ) : path ? (
             <span className={`flex min-w-0 ${code ? "font-mono" : ""}`}>
               <MiddleTruncate text={target} />

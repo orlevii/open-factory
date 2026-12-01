@@ -15,7 +15,7 @@ const fetchRow = (url: unknown, content?: string, isError = false) =>
   toolRow(
     "WebFetch",
     { url, prompt: "Summarize the retry policy" },
-    content === undefined ? undefined : { content, isError },
+    content === undefined ? undefined : { text: content, isError },
   );
 
 test("collapsed: host and path, no scheme or query", () => {
@@ -60,7 +60,7 @@ test("a failed fetch shows its error output", () => {
 test("WebSearch: the query", () => {
   render(
     <RowHarness
-      row={toolRow("WebSearch", { query: "pg-boss retry backoff" }, { content: "results" })}
+      row={toolRow("WebSearch", { query: "pg-boss retry backoff" }, { text: "results" })}
     />,
   );
   expect(rowToggle()).toHaveTextContent(/^pg-boss retry backoff$/);

@@ -9,12 +9,14 @@ const parts = (container: HTMLElement) => {
 };
 
 test("server · tool reads in full", () => {
-  const { container } = render(<McpName name="mcp__claude_ai_Google_Drive__search_files" />);
+  const { container } = render(<McpName server="claude_ai_Google_Drive" tool="search_files" />);
   expect(container).toHaveTextContent(/^claude_ai_Google_Drive · search_files$/);
 });
 
 test("the server splits into a head and its last 6 characters, never narrower than 4 of the head plus the tail", () => {
-  const { container } = render(<McpName name="mcp__github-cloud-connector__create_pull_request" />);
+  const { container } = render(
+    <McpName server="github-cloud-connector" tool="create_pull_request" />,
+  );
   const { server } = parts(container);
   expect(server).toHaveTextContent(/^github-cloud-connector$/);
   const [head, tail] = [...server.children] as HTMLElement[];
@@ -23,7 +25,9 @@ test("the server splits into a head and its last 6 characters, never narrower th
 });
 
 test("' · ' sits between the server and the tool", () => {
-  const { container } = render(<McpName name="mcp__github-cloud-connector__create_pull_request" />);
+  const { container } = render(
+    <McpName server="github-cloud-connector" tool="create_pull_request" />,
+  );
   const { server, tool } = parts(container);
   const sep = container.querySelector("[data-mcp-sep]") as HTMLElement;
   expect(sep.textContent).toBe(" · ");
@@ -33,7 +37,7 @@ test("' · ' sits between the server and the tool", () => {
 });
 
 test("the tool cuts from its start: a right-to-left box around left-to-right text", () => {
-  const { container } = render(<McpName name="mcp__github__create_pull_request_review" />);
+  const { container } = render(<McpName server="github" tool="create_pull_request_review" />);
   const { tool } = parts(container);
   expect(tool).toHaveAttribute("dir", "rtl");
   // The text itself stays left-to-right inside the right-to-left box.
@@ -42,18 +46,12 @@ test("the tool cuts from its start: a right-to-left box around left-to-right tex
 });
 
 test("a short server never shrinks", () => {
-  const { container } = render(<McpName name="mcp__gh__create_pull_request" />);
+  const { container } = render(<McpName server="gh" tool="create_pull_request" />);
   const { server } = parts(container);
   expect(server).toHaveTextContent(/^gh$/);
 });
 
-test("a one-letter server and a server-only name do not break", () => {
-  const { container } = render(<McpName name="mcp__x" />);
-  expect(container).toHaveTextContent(/^x$/);
-  expect(parts(container).tool).toBeNull();
-});
-
-test("a non-MCP name renders as itself", () => {
-  const { container } = render(<McpName name="Bash" />);
-  expect(container).toHaveTextContent(/^Bash$/);
+test("a one-letter server does not break", () => {
+  const { container } = render(<McpName server="x" tool="y" />);
+  expect(container).toHaveTextContent(/^x · y$/);
 });

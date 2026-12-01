@@ -294,6 +294,33 @@ describe("tool_input buffering", () => {
   });
 });
 
+describe("an MCP tool's live input", () => {
+  test("carries the formatted target from the first frame and holds no input", () => {
+    const st = createStreamState();
+    const ev = (event: Line): Line => ({ type: "stream_event", api_message_id: "m1", event });
+    mapStreamEvent(
+      ev({
+        type: "content_block_start",
+        index: 1,
+        content_block: { type: "tool_use", id: "t", name: "mcp__github__create_pr" },
+      }),
+      st,
+    );
+    const out = mapStreamEvent(
+      ev({
+        type: "content_block_delta",
+        index: 1,
+        delta: { type: "input_json_delta", partial_json: '{"title":"x"' },
+      }),
+      st,
+    );
+    expect(out).toEqual([
+      { type: "tool_input", itemKey: "m1:1", bytes: 12, target: "github · create_pr" },
+    ]);
+    expect(st.tools.get(1)?.json).toBe("");
+  });
+});
+
 describe("tool_start op", () => {
   test("a Bash tool_start carries op shell", () => {
     const st = createStreamState();

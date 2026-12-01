@@ -126,7 +126,7 @@ test("a spawn renders as a block: GitFork sender line with the child's link and 
   expect(within(block).getByText("Spawned")).toBeInTheDocument();
   // Never an id.
   expect(block.textContent).not.toContain("0f9e-secret-id");
-  expect(screen.queryByTitle("mcp__factory__spawn_agent")).toBeNull();
+  expect(screen.queryByTitle("factory · spawn_agent")).toBeNull();
   // The raw call is in the row menu (U3 §7.5), not a footer button.
   expect(within(block).queryByRole("button", { name: "Show tool call" })).toBeNull();
   const wrap = block.closest("[data-row-wrap]") as HTMLElement;
@@ -135,7 +135,7 @@ test("a spawn renders as a block: GitFork sender line with the child's link and 
     pointerType: "mouse",
   });
   await userEvent.click(await screen.findByRole("menuitem", { name: "View tool call" }));
-  expect(screen.getByTitle("mcp__factory__spawn_agent")).toBeInTheDocument();
+  expect(screen.getByTitle("factory · spawn_agent")).toBeInTheDocument();
 });
 
 test("a description holding markup stays literal text", async () => {

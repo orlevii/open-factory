@@ -53,14 +53,19 @@ export const toolCallEv = (c: Omit<CallEv, "args"> & { args?: CallEv["args"] }):
   else if (n === "Grep" || n === "Glob")
     args = {
       op: "search",
-      mode: "files",
+      mode:
+        n === "Grep" && (i.output_mode === "content" || i.output_mode === "count")
+          ? i.output_mode
+          : "files",
       ...(strOf(i.pattern) !== undefined ? { pattern: strOf(i.pattern) } : {}),
+      ...(strOf(i.path) !== undefined ? { path: strOf(i.path) } : {}),
     };
   else if (n === "WebFetch" || n === "WebSearch")
     args = {
       op: "web",
       ...(strOf(i.url) ? { url: strOf(i.url) } : {}),
       ...(strOf(i.query) ? { query: strOf(i.query) } : {}),
+      ...(strOf(i.prompt) ? { prompt: strOf(i.prompt) } : {}),
     };
   else if (n === "Agent")
     args = {

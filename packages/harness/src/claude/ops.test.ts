@@ -41,6 +41,11 @@ test("claudeArgs reads the neutral fields of each op", () => {
     pattern: "x",
     mode: "count",
   });
+  expect(claudeArgs("WebFetch", { url: "https://a.b/c", prompt: "Summarize" })).toEqual({
+    op: "web",
+    url: "https://a.b/c",
+    prompt: "Summarize",
+  });
   expect(claudeArgs("Glob", { pattern: "*.ts" })).toMatchObject({ op: "search", mode: "files" });
   expect(claudeArgs("mcp__factory__send_message", { a: 1 })).toEqual({
     op: "mcp",

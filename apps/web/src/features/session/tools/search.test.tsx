@@ -1,3 +1,4 @@
+import type { SearchResult, ToolDetail } from "@open-factory/shared";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test } from "vitest";
@@ -8,22 +9,36 @@ beforeEach(() => resetSeq());
 
 const files = (n: number) => Array.from({ length: n }, (_, i) => `/work/app/src/f${i + 1}.ts`);
 
-test("collapsed Grep: pattern in path · 6 files, from Found N files", () => {
+/** The search detail the adapter parsed out of a result's text. */
+const found = (result: SearchResult): ToolDetail => ({ op: "search", result });
+const fileResult = (list: string[], count = list.length): SearchResult => ({
+  kind: "files",
+  count,
+  files: list,
+});
+
+test("collapsed Grep: pattern in path · 6 files, from the parsed result", () => {
   render(
     <RowHarness
       row={toolRow(
         "Grep",
         { pattern: "retryCount", path: "apps/web" },
-        { content: `Found 6 files\n${files(6).join("\n")}` },
+        { text: "Found 6 files", detail: found(fileResult(files(6))) },
       )}
     />,
   );
   expect(rowToggle()).toHaveTextContent(/^retryCount in apps\/web · 6 files$/);
 });
 
-test("collapsed Glob without a path: pattern · N files, from the line count", () => {
+test("collapsed Glob without a path: pattern · N files", () => {
   render(
-    <RowHarness row={toolRow("Glob", { pattern: "**/*.tsx" }, { content: files(3).join("\n") })} />,
+    <RowHarness
+      row={toolRow(
+        "Glob",
+        { pattern: "**/*.tsx" },
+        { text: files(3).join("\n"), detail: found(fileResult(files(3))) },
+      )}
+    />,
   );
   expect(rowToggle()).toHaveTextContent(/^\*\*\/\*\.tsx · 3 files$/);
 });
@@ -34,8 +49,16 @@ test("collapsed while running: the pattern alone", () => {
 });
 
 test("expanded: the first 20 files as rows, then Show all N files in place", async () => {
-  const content = `Found 26 files\n${files(26).join("\n")}`;
-  render(<RowHarness open row={toolRow("Grep", { pattern: "x" }, { content })} />);
+  render(
+    <RowHarness
+      open
+      row={toolRow(
+        "Grep",
+        { pattern: "x" },
+        { text: "Found 26 files", detail: found(fileResult(files(26))) },
+      )}
+    />,
+  );
   const items = screen.getAllByRole("listitem");
   expect(items).toHaveLength(20);
   expect(items[0]).toHaveTextContent("/work/app/src/f1.ts");
@@ -47,19 +70,46 @@ test("expanded: the first 20 files as rows, then Show all N files in place", asy
 });
 
 test("expanded past the 200-file bound: says how many more there are", async () => {
-  const content = `Found 250 files\n${files(250).join("\n")}`;
-  render(<RowHarness open row={toolRow("Glob", { pattern: "**" }, { content })} />);
+  render(
+    <RowHarness
+      open
+      row={toolRow(
+        "Glob",
+        { pattern: "**" },
+        { text: "Found 250 files", detail: found(fileResult(files(200), 250)) },
+      )}
+    />,
+  );
   await userEvent.click(screen.getByRole("button", { name: "Show all 250 files" }));
   expect(screen.getAllByRole("listitem")).toHaveLength(200);
   expect(screen.getByText("and 50 more")).toBeInTheDocument();
 });
 
 test("expanded content search: hits grouped under their file", () => {
-  const content = "/a.ts:3:const x = 1\n/a.ts:9:x++\n/b.ts:1:import x";
   render(
     <RowHarness
       open
-      row={toolRow("Grep", { pattern: "x", output_mode: "content", "-n": true }, { content })}
+      row={toolRow(
+        "Grep",
+        { pattern: "x", output_mode: "content", "-n": true },
+        {
+          text: "/a.ts:3:const x = 1\n/a.ts:9:x++\n/b.ts:1:import x",
+          detail: found({
+            kind: "content",
+            count: 3,
+            groups: [
+              {
+                file: "/a.ts",
+                lines: [
+                  { text: "3:const x = 1", match: true },
+                  { text: "9:x++", match: true },
+                ],
+              },
+              { file: "/b.ts", lines: [{ text: "1:import x", match: true }] },
+            ],
+          }),
+        },
+      )}
     />,
   );
   expect(rowToggle()).toHaveTextContent("x · 3 matches");
@@ -69,11 +119,25 @@ test("expanded content search: hits grouped under their file", () => {
 });
 
 test("collapsed count search: matches in files; expanded: each file with its count", () => {
-  const content = "src/a.ts:3\nsrc/b.ts:9\nFound 12 total occurrences across 2 files.";
   render(
     <RowHarness
       open
-      row={toolRow("Grep", { pattern: "retry", output_mode: "count" }, { content })}
+      row={toolRow(
+        "Grep",
+        { pattern: "retry", output_mode: "count" },
+        {
+          text: "src/a.ts:3\nsrc/b.ts:9\nFound 12 total occurrences across 2 files.",
+          detail: found({
+            kind: "counts",
+            count: 12,
+            fileCount: 2,
+            files: [
+              { file: "src/a.ts", n: 3 },
+              { file: "src/b.ts", n: 9 },
+            ],
+          }),
+        },
+      )}
     />,
   );
   expect(rowToggle()).toHaveTextContent(/^retry · 12 matches in 2 files$/);
@@ -83,11 +147,31 @@ test("collapsed count search: matches in files; expanded: each file with its cou
 });
 
 test("expanded content search with context: context lines are marked, matches counted", () => {
-  const content = "/a.ts-2-before\n/a.ts:3:const x = 1\n/a.ts-4-after\n--\n/b.ts:1:import x";
   const { container } = render(
     <RowHarness
       open
-      row={toolRow("Grep", { pattern: "x", output_mode: "content", "-C": 1 }, { content })}
+      row={toolRow(
+        "Grep",
+        { pattern: "x", output_mode: "content", "-C": 1 },
+        {
+          text: "",
+          detail: found({
+            kind: "content",
+            count: 2,
+            groups: [
+              {
+                file: "/a.ts",
+                lines: [
+                  { text: "2-before", match: false },
+                  { text: "3:const x = 1", match: true },
+                  { text: "4-after", match: false },
+                ],
+              },
+              { file: "/b.ts", lines: [{ text: "1:import x", match: true }] },
+            ],
+          }),
+        },
+      )}
     />,
   );
   expect(rowToggle()).toHaveTextContent("x · 2 matches");
@@ -100,10 +184,28 @@ test("expanded content search with context: context lines are marked, matches co
 
 test("no results read as such", () => {
   render(
-    <RowHarness open row={toolRow("Grep", { pattern: "zzz" }, { content: "No files found" })} />,
+    <RowHarness
+      open
+      row={toolRow(
+        "Grep",
+        { pattern: "zzz" },
+        { text: "No files found", detail: found(fileResult([])) },
+      )}
+    />,
   );
   expect(rowToggle()).toHaveTextContent(/^zzz · no files$/);
   expect(screen.queryAllByRole("listitem")).toHaveLength(0);
+});
+
+test("a Grep row with no parsed result shows the raw text", () => {
+  render(
+    <RowHarness
+      open
+      row={toolRow("Grep", { pattern: "x" }, { text: "some output nobody could parse" })}
+    />,
+  );
+  expect(rowToggle()).toHaveTextContent(/^x$/);
+  expect(screen.getByText("some output nobody could parse")).toBeInTheDocument();
 });
 
 test("a failed search shows its error output", () => {
@@ -113,7 +215,7 @@ test("a failed search shows its error output", () => {
       row={toolRow(
         "Grep",
         { pattern: "(" },
-        { content: "regex parse error: unclosed group", isError: true },
+        { text: "regex parse error: unclosed group", isError: true },
       )}
     />,
   );
@@ -122,6 +224,6 @@ test("a failed search shows its error output", () => {
 });
 
 test("an unexpected input shape never throws", () => {
-  render(<RowHarness open row={toolRow("Glob", null, { content: "weird" })} />);
+  render(<RowHarness open row={toolRow("Glob", null, { text: "weird" })} />);
   expect(rowToggle()).toBeInTheDocument();
 });

@@ -2,17 +2,18 @@ import { useId } from "react";
 import type { ToolRow } from "../rows";
 import { OutputPlate, OutputTail, ShowInput, TruncatedNote } from "./parts";
 
-const str = (v: unknown) => (typeof v === "string" ? v : "");
-
-function bashInput(input: unknown) {
-  const i = (input ?? {}) as Record<string, unknown>;
-  return { command: str(i.command), description: str(i.description).trim() };
+/** The shell call's command and the agent's own description of it. */
+function shellArgs(row: ToolRow) {
+  const a = row.call.args;
+  return a.op === "shell"
+    ? { command: a.command, description: (a.description ?? "").trim() }
+    : { command: "", description: "" };
 }
 
 /** Collapsed: the description, then the command muted and truncating on the same line; with no
  *  description, `$ command` (spec §9.2). */
 function BashSummary({ row }: { row: ToolRow }) {
-  const { command, description } = bashInput(row.call.input);
+  const { command, description } = shellArgs(row);
   if (!description)
     return <span className="min-w-0 flex-1 truncate font-mono text-[0.8125rem]">$ {command}</span>;
   return (
@@ -25,15 +26,6 @@ function BashSummary({ row }: { row: ToolRow }) {
   );
 }
 
-/** stdout and stderr apart, when the result's `meta.stderr` ends its content (the CLI appends it). */
-function splitStderr(row: ToolRow): { output: string; stderr?: string } {
-  const content = row.result?.content ?? "";
-  const meta = row.result?.meta;
-  const stderr = meta?.tool === "Bash" ? meta.stderr : undefined;
-  if (!stderr || !content.endsWith(stderr)) return { output: content };
-  return { output: content.slice(0, content.length - stderr.length), stderr };
-}
-
 /** The command adds to the collapsed line when it is multi-line, longer than the row shows at the
  *  usual width (80 characters, the description beside it or not), or was capped. */
 const commandAdds = (row: ToolRow, command: string) =>
@@ -44,8 +36,10 @@ const commandAdds = (row: ToolRow, command: string) =>
 /** Expanded: the output's tail first, stderr in its own plate, then the command behind "Show input"
  *  when it adds something (spec §9.2). Before the result lands, the command itself. */
 function BashBody({ row }: { row: ToolRow }) {
-  const { command } = bashInput(row.call.input);
-  const { output, stderr } = splitStderr(row);
+  const { command } = shellArgs(row);
+  // The adapter keeps the two apart: `text` is stdout, `detail.stderr` its own plate.
+  const output = row.result?.text ?? "";
+  const stderr = row.result?.detail?.op === "shell" ? row.result.detail.stderr : undefined;
   const stderrId = useId();
   const input = (
     <>

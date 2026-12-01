@@ -1,5 +1,5 @@
 import type { LiveEventBody } from "../live.ts";
-import { claudeOp } from "./ops.ts";
+import { claudeOp, mcpParts } from "./ops.ts";
 
 /**
  * The reconcile key's index (U3 §11.1): a block's index in its API message is the content blocks
@@ -130,13 +130,23 @@ export function mapStreamEvent(line: Json, st: StreamState): LiveEventBody[] {
       const b: Json = ev.content_block ?? {};
       if (b.type === "text") return [{ type: "text_start", itemKey }];
       if (b.type === "tool_use") {
-        st.tools.set(index, { json: "", bytes: 0, keyFrom: 0, scanned: 0, escaped: false });
+        const op = claudeOp(String(b.name));
+        // An MCP call's target is known from its name: "server · tool", so no input is scanned.
+        const mcp = op === "mcp" ? mcpParts(String(b.name)) : undefined;
+        st.tools.set(index, {
+          json: "",
+          bytes: 0,
+          keyFrom: 0,
+          scanned: 0,
+          escaped: false,
+          ...(mcp?.tool !== undefined ? { target: `${mcp.server} · ${mcp.tool}` } : {}),
+        });
         return [
           {
             type: "tool_start",
             itemKey,
             callId: String(b.id),
-            op: claudeOp(String(b.name)),
+            op,
             name: String(b.name),
           },
         ];

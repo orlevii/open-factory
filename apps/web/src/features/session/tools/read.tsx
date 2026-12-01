@@ -1,4 +1,3 @@
-import type { ToolMeta } from "@open-factory/shared";
 import { useEffect, useMemo, useState } from "react";
 import { type HighlightToken, highlightFile } from "@/components/markdown/highlight";
 import type { ToolRow } from "../rows";
@@ -11,10 +10,7 @@ const SHOW_CHARS = 2000;
 
 type Line = { n: number | null; text: string };
 
-const filePath = (row: ToolRow) => {
-  const v = (row.call.input as Record<string, unknown> | null)?.file_path;
-  return typeof v === "string" ? v : "";
-};
+const filePath = (row: ToolRow) => (row.call.args.op === "read" ? row.call.args.path : "");
 const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1) || path;
 
 /** How many lines show before "Show all": 12 lines or 2,000 characters, at least one line. */
@@ -29,26 +25,25 @@ function shownCount(lines: Line[]): number {
 
 const plural = (n: number) => `${n} ${n === 1 ? "line" : "lines"}`;
 
-type ReadMeta = Extract<ToolMeta, { tool: "Read" | "ReadImage" }>;
-function readMeta(row: ToolRow): ReadMeta | undefined {
-  const m = row.result?.meta;
-  return m && (m.tool === "Read" || m.tool === "ReadImage") ? m : undefined;
-}
+type ReadDetail = Extract<NonNullable<ToolRow["result"]>["detail"], { op: "read" }>;
+const readDetail = (row: ToolRow): ReadDetail | undefined =>
+  row.result?.detail?.op === "read" ? row.result.detail : undefined;
 
 /** "retry.ts · lines 1–120 of 340", or "screenshot.png · image · 1280×720"; the full path in the
- *  name's title. Without meta (an older row, or still running), the name alone. */
+ *  name's title. Without detail (an older row, or still running), the name alone. */
 function ReadSummary({ row }: { row: ToolRow }) {
   const path = filePath(row);
-  const meta = readMeta(row);
+  const d = readDetail(row);
   let detail = "";
-  if (meta?.tool === "Read") {
-    const end = meta.startLine + Math.max(meta.numLines, 1) - 1;
-    detail = `lines ${meta.startLine}–${end} of ${meta.totalLines}`;
-  } else if (meta?.tool === "ReadImage")
+  if (d?.image)
     detail =
-      meta.width !== undefined && meta.height !== undefined
-        ? `image · ${meta.width}×${meta.height}`
+      d.image.width !== undefined && d.image.height !== undefined
+        ? `image · ${d.image.width}×${d.image.height}`
         : "image";
+  else if (d?.startLine !== undefined && d.numLines !== undefined && d.totalLines !== undefined) {
+    const end = d.startLine + Math.max(d.numLines, 1) - 1;
+    detail = `lines ${d.startLine}–${end} of ${d.totalLines}`;
+  }
   return (
     <span className="flex min-w-0 flex-1 items-baseline">
       <span title={path} className="min-w-0 truncate font-mono text-[0.8125rem]">
@@ -119,20 +114,28 @@ function FileLines({ lines, path }: { lines: Line[]; path: string }) {
   );
 }
 
-function ShowContent({ content, path }: { content: string; path: string }) {
+/** The result's text as unnumbered lines: when the adapter parsed no numbered lines out of it. */
+const plainLines = (text: string): Line[] =>
+  text
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((t) => ({ n: null, text: t }));
+
+function ShowContent({
+  lines: parsed,
+  text,
+  path,
+}: {
+  lines?: Line[];
+  text: string;
+  path: string;
+}) {
   const [open, setOpen] = useState(false);
   // Bidi and control characters dropped, as in diffs, so the text reads as it runs (Trojan source).
   const lines = useMemo(
-    // TEMP (T-8 Task 4): parseNumbered moved to packages/harness/src/claude/read-result.ts; until
-    // Task 9 feeds the lines from the row's op detail, the gutter shows no numbers.
     () =>
-      open
-        ? content
-            .replace(/\r\n/g, "\n")
-            .split("\n")
-            .map((text) => ({ n: null as number | null, text: cleanCode(text) }))
-        : [],
-    [open, content],
+      open ? (parsed ?? plainLines(text)).map((l) => ({ n: l.n, text: cleanCode(l.text) })) : [],
+    [open, parsed, text],
   );
   if (!open) return <ExpandButton onExpand={() => setOpen(true)}>Show content</ExpandButton>;
   if (lines.length === 0) return <p className="text-[0.8125rem] text-muted-foreground">Empty</p>;
@@ -144,13 +147,14 @@ function ShowContent({ content, path }: { content: string; path: string }) {
 function ReadBody({ row }: { row: ToolRow }) {
   const result = row.result;
   if (!result) return null;
-  if (row.state === "failed") return <OutputTail text={result.content} />;
-  if (readMeta(row)?.tool === "ReadImage") return null;
-  return <ShowContent content={result.content} path={filePath(row)} />;
+  if (row.state === "failed") return <OutputTail text={result.text} />;
+  const d = readDetail(row);
+  if (d?.image) return null;
+  return <ShowContent lines={d?.lines} text={result.text} path={filePath(row)} />;
 }
 
 /** An image read's body is empty (the image is never stored), so its row doesn't expand. */
 const readHasBody = (row: ToolRow) =>
-  !(row.result && row.state !== "failed" && readMeta(row)?.tool === "ReadImage");
+  !(row.result && row.state !== "failed" && readDetail(row)?.image);
 
 export const readRenderer = { Summary: ReadSummary, Body: ReadBody, hasBody: readHasBody };

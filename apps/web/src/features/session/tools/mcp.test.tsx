@@ -16,23 +16,23 @@ const NAME = "mcp__linear__create_issue";
 test("collapsed: server · tool, then the first string argument", () => {
   render(
     <RowHarness
-      row={toolRow(NAME, { team: 3, title: "Fix the retry loop", body: "Long" }, { content: "ok" })}
+      row={toolRow(NAME, { team: 3, title: "Fix the retry loop", body: "Long" }, { text: "ok" })}
     />,
   );
   const row = rowToggle();
   expect(row).toHaveTextContent(/^linear · create_issueFix the retry loop$/);
-  expect(within(row).getByTitle(NAME)).toBeInTheDocument();
+  expect(within(row).getByTitle("linear · create_issue")).toBeInTheDocument();
 });
 
 test("the summary's argument prefers title, name, query, description, path, url over key order (D4)", () => {
   // As stored: jsonb orders keys by length, so `base` comes before `title`.
   const input = { base: "main", head: "fix/retry", title: "Fix the retry loop", url: "https://x" };
-  const { unmount } = render(<RowHarness row={toolRow(NAME, input, { content: "ok" })} />);
+  const { unmount } = render(<RowHarness row={toolRow(NAME, input, { text: "ok" })} />);
   expect(rowToggle()).toHaveTextContent(/Fix the retry loop$/);
   unmount();
   render(
     <RowHarness
-      row={toolRow(NAME, { base: "main", path: "src/a.ts", query: "retry" }, { content: "ok" })}
+      row={toolRow(NAME, { base: "main", path: "src/a.ts", query: "retry" }, { text: "ok" })}
     />,
   );
   expect(rowToggle()).toHaveTextContent(/retry$/);
@@ -42,7 +42,7 @@ test("expanded: the preferred keys lead the input list, the rest keep their orde
   const { container } = render(
     <RowHarness
       open
-      row={toolRow(NAME, { base: "main", head: "x", title: "T", body: "B" }, { content: "ok" })}
+      row={toolRow(NAME, { base: "main", head: "x", title: "T", body: "B" }, { text: "ok" })}
     />,
   );
   const terms = within(container.querySelector("dl") as HTMLElement)
@@ -55,7 +55,7 @@ test("expanded: the input as a key/value list", () => {
   const { container } = render(
     <RowHarness
       open
-      row={toolRow(NAME, { title: "Fix it", priority: 2, labels: ["bug"] }, { content: "Done" })}
+      row={toolRow(NAME, { title: "Fix it", priority: 2, labels: ["bug"] }, { text: "Done" })}
     />,
   );
   const list = container.querySelector("dl") as HTMLElement;
@@ -71,29 +71,26 @@ test("expanded: the input as a key/value list", () => {
 
 test("expanded: a text result renders as tool-output markdown", () => {
   const { container } = render(
-    <RowHarness
-      open
-      row={toolRow(NAME, { title: "x" }, { content: "Created **ENG-12**: Fix it" })}
-    />,
+    <RowHarness open row={toolRow(NAME, { title: "x" }, { text: "Created **ENG-12**: Fix it" })} />,
   );
   expect(container.querySelector(".prose-of-work strong")).toHaveTextContent("ENG-12");
 });
 
 test("expanded: a JSON result stays text in a plate", () => {
   const { container } = render(
-    <RowHarness open row={toolRow(NAME, { title: "x" }, { content: '{"id":"ENG-12","n":1}' })} />,
+    <RowHarness open row={toolRow(NAME, { title: "x" }, { text: '{"id":"ENG-12","n":1}' })} />,
   );
   expect(container.querySelector(".prose-of-work")).toBeNull();
   expect(container.querySelector("pre")).toHaveTextContent('"id": "ENG-12"');
 });
 
 test("an input that is not an object still renders", () => {
-  render(<RowHarness open row={toolRow(NAME, "raw", { content: "ok" })} />);
+  render(<RowHarness open row={toolRow(NAME, "raw", { text: "ok" })} />);
   expect(rowToggle()).toHaveTextContent(/^linear · create_issue/);
 });
 
 test("other factory tools (not task or schedule) render as MCP tools", () => {
-  render(<RowHarness row={toolRow("mcp__factory__list_peers", {}, { content: "[]" })} />);
+  render(<RowHarness row={toolRow("mcp__factory__list_peers", {}, { text: "[]" })} />);
   expect(rowToggle()).toHaveTextContent(/^factory · list_peers$/);
 });
 
@@ -101,7 +98,7 @@ test("expanded: a text result is outside content: a mermaid fence stays code", a
   const { container } = render(
     <RowHarness
       open
-      row={toolRow(NAME, { title: "x" }, { content: "```mermaid\ngraph TD; A-->B\n```" })}
+      row={toolRow(NAME, { title: "x" }, { text: "```mermaid\ngraph TD; A-->B\n```" })}
     />,
   );
   expect(container.querySelector("pre > code")).toHaveTextContent("graph TD; A-->B");

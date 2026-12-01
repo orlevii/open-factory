@@ -1,4 +1,4 @@
-import type { ToolMeta, ToolMetaHunk } from "@open-factory/shared";
+import type { Hunk, ToolDetail } from "@open-factory/shared";
 import { Fragment, useMemo, useState } from "react";
 import { MiddleTruncate } from "@/components/middle-truncate";
 import { CodePlate } from "../quiet-line";
@@ -7,7 +7,8 @@ import { genericRenderer } from "./generic";
 import { cleanCode } from "./output";
 import { ExpandButton, TruncatedNote } from "./parts";
 
-type DiffMeta = Extract<ToolMeta, { tool: "Edit" | "MultiEdit" | "Write" }>;
+type DiffFile = Extract<ToolDetail, { op: "edit" }>["files"][number];
+
 type LineKind = "add" | "remove" | "context";
 /** One rendered diff line: its gutter number (new; old on − lines), and whether a hunk starts here. */
 type DiffLine = { kind: LineKind; n: number; text: string; hunkStart: boolean };
@@ -28,25 +29,14 @@ const FILL: Record<LineKind, string> = {
   context: "bg-code",
 };
 
-function diffMeta(row: ToolRow): DiffMeta | undefined {
-  const m = row.result?.meta;
-  return m && (m.tool === "Edit" || m.tool === "MultiEdit" || m.tool === "Write") ? m : undefined;
+/** The files an edit changed, with their hunks, once the result has landed; none before, or when
+ *  the adapter sent no detail (an older row): the row then reads as the generic one. */
+function diffFiles(row: ToolRow): DiffFile[] | undefined {
+  const d = row.result?.detail;
+  return d?.op === "edit" ? d.files : undefined;
 }
 
-const inputStr = (row: ToolRow, key: string) => {
-  const v = (row.call.input as Record<string, unknown> | null)?.[key];
-  return typeof v === "string" ? v : "";
-};
-
-const isCreate = (m: DiffMeta) => m.tool === "Write" && m.type === "create";
-
-/** A create's lines come from the call's `content` (its `structuredPatch` is empty, spec §9.1). */
-function contentLines(content: string): string[] {
-  const body = content.replace(/\n$/, "");
-  return body ? body.split("\n") : [];
-}
-
-function hunkLines(hunks: ToolMetaHunk[]): DiffLine[] {
+function hunkLines(hunks: Hunk[]): DiffLine[] {
   const out: DiffLine[] = [];
   for (const h of hunks) {
     let oldN = h.oldStart;
@@ -81,41 +71,55 @@ function collapsedCount(lines: DiffLine[]): number {
 }
 
 /** "Changes to retry.ts": the diff plate's accessible name. */
-const changesLabel = (row: ToolRow) => {
-  const path = inputStr(row, "file_path");
-  return `Changes to ${path.slice(path.lastIndexOf("/") + 1) || "the file"}`;
-};
+const changesLabel = (path: string) =>
+  `Changes to ${path.slice(path.lastIndexOf("/") + 1) || "the file"}`;
 
 const plural = (n: number) => `${n} ${n === 1 ? "line" : "lines"}`;
 
-/** Collapsed: the path (middle-truncated, the file name kept) · +4 −2, or "created · 120 lines";
- *  the stat never shrinks. Without meta, today's row. */
-function DiffSummary({ row }: { row: ToolRow }) {
-  const meta = diffMeta(row);
-  const content = inputStr(row, "content");
-  const capped = row.truncated?.["input.content"] !== undefined;
-  const stat = useMemo(() => {
-    if (!meta) return "";
-    if (isCreate(meta)) {
-      // A capped input holds only the start of the file: its count is a floor.
-      const n = contentLines(content).length;
-      return capped ? `created · ${n}+ lines` : `created · ${plural(n)}`;
+/** Lines a hunk list adds and removes. */
+function countLines(hunks: Hunk[]): { add: number; remove: number } {
+  let add = 0;
+  let remove = 0;
+  for (const h of hunks)
+    for (const l of h.lines) {
+      if (l[0] === "+") add++;
+      else if (l[0] === "-") remove++;
     }
-    let add = 0;
-    let remove = 0;
-    for (const h of meta.hunks)
-      for (const l of h.lines) {
-        if (l[0] === "+") add++;
-        else if (l[0] === "-") remove++;
-      }
-    return `+${add} −${remove}`;
-  }, [meta, content, capped]);
-  if (!meta) return <genericRenderer.Summary row={row} />;
+  return { add, remove };
+}
+
+/** The stat after the path: "created · 120 lines" for files that are all new (the count a floor
+ *  when a hunk was cut), else "+4 −2". */
+function statOf(files: DiffFile[]): string {
+  let add = 0;
+  let remove = 0;
+  for (const f of files) {
+    const c = countLines(f.hunks);
+    add += c.add;
+    remove += c.remove;
+  }
+  if (files.length > 0 && files.every((f) => f.change === "create"))
+    return files.some((f) => f.partial) ? `created · ${add}+ lines` : `created · ${plural(add)}`;
+  return `+${add} −${remove}`;
+}
+
+/** Collapsed: the path (middle-truncated, the file name kept) · +4 −2, or "created · 120 lines";
+ *  the stat never shrinks. Without detail, today's row. */
+function DiffSummary({ row }: { row: ToolRow }) {
+  const files = diffFiles(row);
+  const stat = useMemo(() => (files ? statOf(files) : ""), [files]);
+  if (!files?.[0]) return <genericRenderer.Summary row={row} />;
   return (
     <span className="flex min-w-0 flex-1 items-baseline">
       <span className="flex min-w-0 font-mono text-[0.8125rem]">
-        <MiddleTruncate keepEnd text={inputStr(row, "file_path")} />
+        <MiddleTruncate keepEnd text={files[0].path} />
       </span>
+      {files.length > 1 && (
+        <span className="shrink-0 whitespace-pre text-muted-foreground">
+          {" "}
+          +{files.length - 1} more
+        </span>
+      )}
       <span className="shrink-0 whitespace-pre text-muted-foreground"> · </span>
       <span className="shrink-0 font-medium tabular-nums">{stat}</span>
     </span>
@@ -210,36 +214,49 @@ function Truncated({ input }: { input: unknown }) {
   );
 }
 
-function DiffView({ row, meta }: { row: ToolRow; meta: DiffMeta }) {
-  const create = isCreate(meta);
-  const content = create ? inputStr(row, "content") : "";
+/** One file's diff; a file that is created shows its first lines only. */
+function FileDiff({ file, caption }: { file: DiffFile; caption: boolean }) {
   const view = useMemo(() => {
-    if (!create) {
-      const lines = hunkLines(meta.hunks);
-      return { lines, collapsed: collapsedCount(lines) };
-    }
-    const lines = contentLines(content).map(
-      (text, i): DiffLine => ({ kind: "add", n: i + 1, text: cleanCode(text), hunkStart: false }),
-    );
-    return { lines, collapsed: CREATE_LINES };
-  }, [create, content, meta]);
+    const lines = hunkLines(file.hunks);
+    return {
+      lines,
+      collapsed: file.change === "create" ? CREATE_LINES : collapsedCount(lines),
+    };
+  }, [file]);
   return (
     <>
-      {view.lines.length > 0 && (
-        <DiffLines lines={view.lines} collapsed={view.collapsed} label={changesLabel(row)} />
+      {caption && (
+        <p className="mt-1 font-mono text-[0.8125rem] leading-[1.125rem] text-muted-foreground [overflow-wrap:anywhere]">
+          {file.path}
+        </p>
       )}
-      {meta.partial && <Truncated input={row.call.input} />}
+      {view.lines.length > 0 && (
+        <DiffLines lines={view.lines} collapsed={view.collapsed} label={changesLabel(file.path)} />
+      )}
+    </>
+  );
+}
+
+function DiffView({ row, files }: { row: ToolRow; files: DiffFile[] }) {
+  return (
+    <>
+      {files.map((f, i) => (
+        // A static list: a path may repeat (an edit of one file twice).
+        // biome-ignore lint/suspicious/noArrayIndexKey: the files never reorder
+        <FileDiff key={i} file={f} caption={files.length > 1} />
+      ))}
+      {files.some((f) => f.partial) && <Truncated input={row.call.input} />}
       <TruncatedNote row={row} prefix="input." />
       <TruncatedNote row={row} prefix="result." />
     </>
   );
 }
 
-/** Expanded: the diff from the result's hunks, or a create's first lines. Without meta (an older
- *  row, or no result yet), today's body. */
+/** Expanded: the diff from the result's hunks. Without detail (an older row, or no result yet),
+ *  today's body. */
 function DiffBody({ row }: { row: ToolRow }) {
-  const meta = diffMeta(row);
-  return meta ? <DiffView row={row} meta={meta} /> : <genericRenderer.Body row={row} />;
+  const files = diffFiles(row);
+  return files ? <DiffView row={row} files={files} /> : <genericRenderer.Body row={row} />;
 }
 
 export const diffRenderer = { Summary: DiffSummary, Body: DiffBody };

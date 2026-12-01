@@ -6,18 +6,12 @@ import { ExpandButton, OutputTail } from "./parts";
 /** Shown before "Show all": the first 20 files, or 20 content hits. */
 const SHOW = 20;
 
-type SearchMode = "files" | "content" | "count";
-
-const str = (v: unknown) => (typeof v === "string" ? v : "");
-function searchInput(row: ToolRow) {
-  const i = (row.call.input ?? {}) as Record<string, unknown>;
-  return {
-    pattern: str(i.pattern),
-    path: str(i.path),
-    mode: (row.call.name === "Grep" && (i.output_mode === "content" || i.output_mode === "count")
-      ? i.output_mode
-      : "files") as SearchMode,
-  };
+/** The search call's pattern and directory, as the agent wrote them. */
+function searchArgs(row: ToolRow) {
+  const a = row.call.args;
+  return a.op === "search"
+    ? { pattern: a.pattern ?? "", path: a.path ?? "" }
+    : { pattern: "", path: "" };
 }
 
 const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -29,16 +23,14 @@ function countLabel(r: SearchResult): string {
   return r.kind === "counts" ? `${matches} in ${counted(r.fileCount, "file", "files")}` : matches;
 }
 
-// TEMP (T-8 Task 4): the parser moved to packages/harness/src/claude/search-result.ts. Until Task 9
-// feeds the parsed result from the row's op detail, the web shows no count and no hit list.
-function useParsed(_row: ToolRow): SearchResult | undefined {
-  return undefined;
-}
+/** The parsed result the adapter attached; none while running, or when it could not be parsed. */
+const parsedOf = (row: ToolRow): SearchResult | undefined =>
+  row.result?.detail?.op === "search" ? row.result.detail.result : undefined;
 
 /** "pattern in path · 6 files" (spec §9.2); the pattern alone while running. */
 function SearchSummary({ row }: { row: ToolRow }) {
-  const { pattern, path } = searchInput(row);
-  const parsed = useParsed(row);
+  const { pattern, path } = searchArgs(row);
+  const parsed = parsedOf(row);
   return (
     <span className="flex min-w-0 flex-1 items-baseline whitespace-pre">
       <span className="min-w-0 truncate font-mono text-[0.8125rem]">{pattern}</span>
@@ -146,12 +138,14 @@ function HitList({ result }: { result: Extract<SearchResult, { kind: "content" }
   );
 }
 
-/** The first 20 files (mono rows), "Show all N files"; content hits grouped by file. A failure shows
- *  its output. */
+/** The first 20 files (mono rows), "Show all N files"; content hits grouped by file. A failure, or a
+ *  result nothing parsed, shows its output. */
 function SearchBody({ row }: { row: ToolRow }) {
-  const parsed = useParsed(row);
-  if (row.state === "failed" && row.result) return <OutputTail text={row.result.content} />;
-  if (!parsed || parsed.count === 0) return null;
+  const parsed = parsedOf(row);
+  if (row.state === "failed" && row.result) return <OutputTail text={row.result.text} />;
+  // Nothing parsed (a format the adapter did not recognise): the output as it came, never nothing.
+  if (!parsed) return row.result?.text.trim() ? <OutputTail text={row.result.text} /> : null;
+  if (parsed.count === 0) return null;
   if (parsed.kind === "files") return <FileList result={parsed} />;
   if (parsed.kind === "counts") return <CountList result={parsed} />;
   return <HitList result={parsed} />;

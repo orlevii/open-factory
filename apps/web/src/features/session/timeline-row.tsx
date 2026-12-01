@@ -14,6 +14,7 @@ import { formatDuration, formatLastAt, formatTokens } from "./format";
 import { MessageBlock } from "./message-block";
 import { OutgoingMessage } from "./outgoing-message";
 import { QuietLine } from "./quiet-line";
+import { NoticeRowView, PlanRowView, RetryingRowView, WaitingRowView } from "./quiet-rows";
 import { NestedRow } from "./row-chrome";
 import { isNoticeKind, type Row } from "./rows";
 import { Actor, SpawnBlock, TerminateLine, terminatedPhrase } from "./spawn-block";
@@ -532,6 +533,28 @@ export function TimelineRow(props: TimelineRowProps) {
       );
     case "turn_footer":
       return <QuietLine rowProps={rp}>{footerText(row)}</QuietLine>;
+    case "notice":
+      return (
+        <NoticeRowView
+          row={row}
+          expanded={expanded.has(row.key)}
+          onToggle={() => toggle(row.key)}
+          rowProps={rp}
+        />
+      );
+    case "retrying":
+      return <RetryingRowView row={row} rowProps={rp} />;
+    case "waiting":
+      return <WaitingRowView row={row} rowProps={rp} />;
+    case "plan":
+      return (
+        <PlanRowView
+          row={row}
+          expanded={expanded.has(row.key)}
+          onToggle={() => toggle(row.key)}
+          rowProps={rp}
+        />
+      );
     case "command":
       return (
         <div {...rp}>

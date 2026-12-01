@@ -1,7 +1,7 @@
 import type { Op } from "@open-factory/shared";
 import { expect, test } from "vitest";
 import { toolCallEv } from "@/test/session-fixtures";
-import { activityKey, deriveActivity, formatTarget, mcpParts } from "./activity";
+import { activityKey, deriveActivity, formatTarget } from "./activity";
 import type { SubagentRow, ToolRow } from "./rows";
 
 let n = 0;
@@ -93,14 +93,26 @@ test("activityKey is a primitive per distinct activity", () => {
   );
 });
 
-test("mcpParts: server and tool, shared by the activity line and the tool row", () => {
-  expect(mcpParts("mcp__github__create_pull_request")).toEqual({
-    server: "github",
-    tool: "create_pull_request",
+test("a landed MCP call carries its server and tool; a live one only the formatted target", () => {
+  const landed = deriveActivity(
+    { openSubagents: [], newestOpenTool: tool("mcp__github__create_pr", {}) },
+    undefined,
+  );
+  expect(landed).toMatchObject({
+    op: "mcp",
+    target: "github · create_pr",
+    mcp: { server: "github", tool: "create_pr" },
   });
-  expect(mcpParts("mcp__srv__a__b")).toEqual({ server: "srv", tool: "a__b" });
-  expect(mcpParts("mcp__solo")).toEqual({ server: "solo" });
-  expect(mcpParts("Bash")).toBeUndefined();
+  const live = deriveActivity(undefined, {
+    toolInput: { op: "mcp", name: "mcp__github__create_pr", target: "github · create_pr" },
+    texts: [],
+  });
+  expect(live).toEqual({
+    kind: "tool_input",
+    op: "mcp",
+    tool: "mcp__github__create_pr",
+    target: "github · create_pr",
+  });
 });
 
 test("live tool input reads through the same short form, so the label doesn't change when the call lands", () => {

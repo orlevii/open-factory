@@ -1,4 +1,4 @@
-import type { MessageAttachment } from "@open-factory/shared";
+import { MAX_TEXT_BYTES, type MessageAttachment } from "@open-factory/shared";
 import { useState } from "react";
 import {
   FileChipLead,
@@ -11,10 +11,6 @@ import { displayName } from "@/components/composer/attachments";
 /** The upload's same-origin, authenticated URL (the session cookie; never an external host). */
 export const uploadUrl = (agentRef: string, uploadId: string) =>
   `/api/agents/${encodeURIComponent(agentRef)}/uploads/${encodeURIComponent(uploadId)}`;
-
-/** Images up to this size preview automatically; a larger one (or one whose size the envelope doesn't carry)
- *  waits for "Show preview", so a timeline never downloads and decodes a 20 MB image to show 28px. */
-export const AUTO_PREVIEW_BYTES = 1024 * 1024;
 
 const LINK_CLASS =
   "relative hit-40 flex min-h-9 max-w-[12rem] min-w-0 items-center gap-1.5 rounded-sm border border-border bg-background py-0.5 pr-2 pl-1 text-[0.8125rem] leading-4 text-foreground hover:border-ring";
@@ -51,7 +47,9 @@ function ImageAttachmentChip({
 }) {
   const name = displayName(a.name);
   const [asked, setAsked] = useState(false);
-  const preview = a.bytes <= AUTO_PREVIEW_BYTES || asked;
+  // Images up to MAX_TEXT_BYTES preview automatically; a larger one (or one whose size the envelope doesn't carry)
+  // waits for "Show preview", so a timeline never downloads and decodes a 20 MB image to show 28px.
+  const preview = a.bytes <= MAX_TEXT_BYTES || asked;
   return (
     <li className="flex min-w-0 items-center gap-1">
       <a

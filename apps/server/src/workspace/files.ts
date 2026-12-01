@@ -15,13 +15,18 @@ import {
 import path from "node:path";
 import { SafeFs, WorkspaceError } from "./safe-fs.ts";
 
-/** Atomic write for factory-owned paths outside agent workdirs (`FACTORY_HOME/state`). Anything
- *  under a workdir goes through `SafeFs` instead. */
-export async function writeAtomic(file: string, data: string | Buffer): Promise<void> {
+/** Atomic write of one file: a temp file beside it, then a rename. It follows whatever `file` names; callers
+ *  decide whether that may be a link (agent workdirs go through `SafeFs`). */
+export async function writeAtomic(
+  file: string,
+  data: string | Buffer,
+  mode?: number,
+): Promise<void> {
   const tmp = `${file}.tmp-${randomUUID()}`;
   await mkdir(path.dirname(file), { recursive: true });
   try {
     await writeFile(tmp, data);
+    if (mode !== undefined) await chmod(tmp, mode);
     await rename(tmp, file);
   } catch (err) {
     await rm(tmp, { force: true }).catch(() => {});

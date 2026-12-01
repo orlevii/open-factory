@@ -12,6 +12,15 @@ export interface MockApi {
   on(key: string, h: Handler): void;
 }
 
+/** The JSON body as parsed; a non-JSON body is recorded as its string. (A text/plain body never gets here.) */
+function parseBody(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return raw;
+  }
+}
+
 /** Keys are "METHOD /path" (exact) or "METHOD /path?" (prefix, longest wins). Unknown → 404. */
 export function mockApi(routes: Record<string, Handler>): MockApi {
   const table = { ...routes };
@@ -25,7 +34,15 @@ export function mockApi(routes: Record<string, Handler>): MockApi {
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
       const method = (init?.method ?? "GET").toUpperCase();
-      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      const contentType = new Headers(init?.headers).get("content-type") ?? "";
+      const body =
+        init?.body === undefined || init.body === null
+          ? undefined
+          : contentType.startsWith("text/plain")
+            ? String(init.body)
+            : init.body === ""
+              ? undefined
+              : parseBody(String(init.body));
       api.calls.push({ method, url, body });
       const key = Object.keys(table)
         .filter((k) => {

@@ -10,7 +10,7 @@ import { harnessCapabilitiesSchema } from "./harnesses/api.ts";
 import { harnessIdSchema } from "./harnesses/index.ts";
 import { MSG } from "./messages.ts";
 import { nameSchema } from "./names.ts";
-import { EFFORTS, profileIssueSchema } from "./profiles.ts";
+import { effortSchema, profileIssueSchema } from "./profiles.ts";
 import { normaliseRef } from "./ref.ts";
 import { liveCronSchema } from "./schedules.ts";
 
@@ -330,7 +330,7 @@ export const agentConfigResponseSchema = z.object({
     .object({
       values: z.object({
         model: z.string().optional(),
-        effort: z.enum(EFFORTS).optional(),
+        effort: effortSchema.optional(),
         image: z.string(),
         warmWindowMinutes: z.number().int(),
         credential: z.string(),

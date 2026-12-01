@@ -50,6 +50,8 @@ import type { PolicyInputs } from "../agents/policy-inputs.ts";
 import type { Config } from "../config.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
+import { effortLookupFor } from "../harnesses/efforts.ts";
+import type { HarnessRegistry } from "../harnesses/types.ts";
 import { carriesAny } from "../kits/carries.ts";
 import type { KitIndex } from "../kits/kit-index.ts";
 import type { LibraryIndex } from "../library/library-index.ts";
@@ -169,6 +171,7 @@ export class ProfileIndex {
    * never take a second profile's lock.
    */
   private readonly locks = new KeyLock();
+  private readonly harnesses: Pick<HarnessRegistry, "get"> | undefined;
 
   constructor(d: {
     db: Db;
@@ -182,7 +185,10 @@ export class ProfileIndex {
     /** The kits a `kits:` entry may name, and the local-runtime rule for an agent adding one (Or §18a item 3). */
     kits: Pick<KitIndex, "validNames" | "locallyCarried" | "indexed" | "bundledSkillsOf">;
     log?: Pick<FastifyBaseLogger, "error">;
+    /** Judges an effort against the model (spec §13.6); without it no effort is checked. */
+    harnesses?: Pick<HarnessRegistry, "get">;
   }) {
+    this.harnesses = d.harnesses;
     this.db = d.db;
     this.configs = d.configs;
     this.kits = d.kits;
@@ -618,7 +624,9 @@ export class ProfileIndex {
     const localKits = await this.kits.locallyCarried(
       strs(after.yaml.kits).filter((k) => !had.has(k)),
     );
+    const efforts = await effortLookupFor(this.harnesses, after);
     return validateConfigWrite({
+      ...(efforts ? { efforts } : {}),
       target: "profile",
       persistent: false,
       before: { ...before, yaml: { ...before.yaml, runtime } },

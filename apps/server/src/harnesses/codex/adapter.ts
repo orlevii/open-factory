@@ -1,5 +1,6 @@
 import type { HarnessAdapter } from "../types.ts";
 import { deliverCodexKey, releaseCodexKey } from "./credential.ts";
+import { codexEffortsOf, codexModels } from "./models.ts";
 import { verifyCodexKey } from "./verify.ts";
 import { codexHome } from "./workspace.ts";
 
@@ -66,5 +67,13 @@ export function codexCredentialHooks(o: {
             message: `Codex has no ${kind} credentials.`,
           }),
     classifyCredentialError: classifyCodexCredentialError,
+  };
+}
+
+/** The model half of the Codex adapter (Task 10 assembles the rest around it): `model/list`, cached per binary version. */
+export function codexModelHooks(o: { bin: string }): Pick<HarnessAdapter, "models" | "efforts"> {
+  return {
+    models: () => codexModels(o.bin),
+    efforts: (model) => codexEffortsOf(o.bin, model),
   };
 }

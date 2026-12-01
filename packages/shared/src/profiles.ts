@@ -9,6 +9,10 @@ import { hostSkillSchema, nameSchema } from "./names.ts";
 import { REF_PATTERN } from "./ref.ts";
 
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+/** An effort's shape only: which ones a harness and model accept is the validator's (`validateConfigWrite`, spec §13.6). */
+export const effortSchema = z
+  .string()
+  .regex(/^[a-z][a-z0-9_-]{0,31}$/, "Use a lowercase effort name.");
 export const PROFILE_FILES = ["profile.yaml", "AGENTS.md", "settings.json", "mcp.json"] as const;
 export type ProfileFile = (typeof PROFILE_FILES)[number];
 export const profileFileSchema = z.enum(PROFILE_FILES);
@@ -52,7 +56,7 @@ export const profileConfigSchema = z.object({
   image: imageRefSchema.optional(),
   permissionMode: z.enum(["auto", "bypass"]),
   model: modelSchema.optional(),
-  effort: z.enum(EFFORTS).optional(),
+  effort: effortSchema.optional(),
   skills: z.array(hostSkillSchema),
   kits: z.array(nameSchema),
   secrets: z.record(z.string(), z.string()),
@@ -72,7 +76,7 @@ export const profileYamlShape = {
   image: imageRefSchema.optional(),
   permission_mode: z.enum(["auto", "bypass"]).optional(),
   model: modelSchema.optional(),
-  effort: z.enum(EFFORTS).optional(),
+  effort: effortSchema.optional(),
   skills: z.array(hostSkillSchema).max(200).optional(),
   kits: kitsListSchema.optional(),
   secrets: secretsMapSchema.optional(),

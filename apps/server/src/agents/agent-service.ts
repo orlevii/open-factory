@@ -25,6 +25,7 @@ import { agentMentionOf, unknownRefError } from "@open-factory/shared/mentions";
 import { and, count, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { ApiError, FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
+import { effortLookupFor } from "../harnesses/efforts.ts";
 import type { HarnessRegistry } from "../harnesses/types.ts";
 import type { KitIndex } from "../kits/kit-index.ts";
 import { liveAgent } from "../messaging/neighborhood.ts";
@@ -683,7 +684,9 @@ export class AgentService {
     const parsed = configs.parse(contents(files));
     if ("issues" in parsed) throw configInvalid(parsed.issues);
     // Spec §10.2: the one validator, with nothing before (a create).
+    const efforts = await effortLookupFor(this.d.harnesses, parsed.doc);
     const issues = validateConfigWrite({
+      ...(efforts ? { efforts } : {}),
       target: "agent",
       persistent: true,
       before: null,

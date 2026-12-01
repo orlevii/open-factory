@@ -7,6 +7,7 @@ import {
   credentialHarnessMismatch,
   emptyDoc,
   HARNESS_FIXED,
+  HARNESSES,
   type HarnessId,
   harnessIdSchema,
   isFactoryEnvName,
@@ -64,7 +65,14 @@ export type ConfigWrite = {
   localKits: Set<string>;
   /** The factory's local-runtime gate (`config.allowLocalRuntime`), read live: a human may not switch an agent to local while it is off. */
   localRuntimeAllowed: boolean;
+  /**
+   * The efforts the harness's model accepts (`HarnessAdapter.efforts`; no model: the default model's), already loaded.
+   * Empty means unknown, and an effort is not judged. Omitted: no effort check.
+   */
+  efforts?: EffortLookup;
 };
+
+export type EffortLookup = (harness: HarnessId, model: string | undefined) => readonly string[];
 
 type Rec = Record<string, unknown>;
 const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -163,6 +171,20 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
       "permissions.defaultMode is set by the factory.",
       "permissions.defaultMode",
     );
+
+  // 2b. An effort the model doesn't support (spec §13.6).
+  if (parsed.data.effort !== undefined && i.efforts) {
+    const model = typeof yaml.model === "string" ? yaml.model : undefined;
+    const known = i.efforts(parsed.data.harness, model);
+    if (known.length > 0 && !known.includes(parsed.data.effort))
+      issue(
+        yamlFile,
+        redactOutput(
+          `${model ?? HARNESSES[parsed.data.harness].label} doesn't support effort ${parsed.data.effort}.`,
+        ),
+        "effort",
+      );
+  }
 
   // 3. Env tier 1, whoever writes.
   const tier1 = (file: ProfileIssue["file"], name: string, path: string) => {

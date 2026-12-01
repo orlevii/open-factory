@@ -33,7 +33,14 @@ export type CredentialDelivery = {
   unset?: string[];
 };
 
-export type ModelInfo = { id: string; label?: string; default?: boolean };
+/** A model a harness offers. `efforts` and `defaultEffort` are the model's own (Codex's `model/list`); Claude lists none. */
+export type ModelInfo = {
+  id: string;
+  label?: string;
+  default?: boolean;
+  efforts?: string[];
+  defaultEffort?: string;
+};
 
 /** What a harness needs to write its part of a workspace; the neutral steps have already run or run after. */
 export type WorkspaceContext = {

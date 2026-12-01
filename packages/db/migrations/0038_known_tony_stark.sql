@@ -1,0 +1,2 @@
+ALTER TABLE "credentials" ADD COLUMN "harness" text NOT NULL;--> statement-breakpoint
+ALTER TABLE "credentials" ADD CONSTRAINT "credentials_harness_kind" CHECK (("credentials"."harness" = 'claude' AND "credentials"."kind" IN ('oauth_token','api_key')));

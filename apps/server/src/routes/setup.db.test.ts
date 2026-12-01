@@ -25,6 +25,7 @@ test("GET /api/setup: a saved credential shows as hasCredential", async () => {
   await h.db.insert(schema.credentials).values({
     id: "cred-1",
     name: "claude",
+    harness: "claude",
     kind: "oauth_token",
     valueEnc: Buffer.from("sealed"),
   });

@@ -76,6 +76,7 @@ describe.skipIf(!hasPython)("claude sign-in routes (fake CLI)", () => {
     expect(c.statusCode).toBe(201);
     expect(c.json().credential).toMatchObject({
       name: "work",
+      harness: "claude",
       kind: "oauth_token",
       rejected: false,
     });
@@ -259,6 +260,7 @@ describe.skipIf(!hasPython)("claude sign-in routes (fake CLI)", () => {
     const h = await setup();
     const created = await call(h, h.cookie, "POST", "/api/credentials", {
       name: "sign-in",
+      harness: "claude",
       kind: "oauth_token",
       value: "synthetic-value",
     });
@@ -274,6 +276,7 @@ describe.skipIf(!hasPython)("claude sign-in routes (fake CLI)", () => {
       (
         await call(h, cookie, "POST", "/api/credentials", {
           name: "work",
+          harness: "claude",
           kind: "oauth_token",
           value: "synthetic-old",
         })
@@ -319,6 +322,7 @@ describe.skipIf(!hasPython)("claude sign-in routes (fake CLI)", () => {
       (
         await call(h, cookie, "POST", "/api/credentials", {
           name: "key",
+          harness: "claude",
           kind: "api_key",
           value: "synthetic-key",
         })
@@ -338,6 +342,7 @@ describe.skipIf(!hasPython)("claude sign-in routes (fake CLI)", () => {
       (
         await call(h, h.cookie, "POST", "/api/credentials", {
           name: "pasted",
+          harness: "claude",
           kind: "oauth_token",
           value: "synthetic-pasted",
         })
@@ -368,6 +373,7 @@ describe("python3 missing (AC10)", () => {
     expect(s.json().error).toEqual({ code: "sign_in_unavailable", message: MSG.signInUnavailable });
     const paste = await call(h, h.cookie, "POST", "/api/credentials", {
       name: "pasted",
+      harness: "claude",
       kind: "oauth_token",
       value: "synthetic-pasted",
     });

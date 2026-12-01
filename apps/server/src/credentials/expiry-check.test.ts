@@ -43,6 +43,7 @@ async function addCredential(name: string, expiresAt: Date | null) {
   await t.db.insert(schema.credentials).values({
     id: `c-${name}`,
     name,
+    harness: "claude",
     kind: "oauth_token",
     valueEnc: Buffer.from([0]),
     expiresAt,

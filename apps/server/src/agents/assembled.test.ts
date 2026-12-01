@@ -564,7 +564,12 @@ test("fast create answers: a handle and a manager make an agent that starts with
       method: "POST",
       url: "/api/credentials",
       headers: { cookie: c },
-      payload: { name: "work", kind: "oauth_token", value: "fake-work-token-f5a1" },
+      payload: {
+        name: "work",
+        harness: "claude",
+        kind: "oauth_token",
+        value: "fake-work-token-f5a1",
+      },
     });
     expect(cred.statusCode).toBe(201);
     expect(

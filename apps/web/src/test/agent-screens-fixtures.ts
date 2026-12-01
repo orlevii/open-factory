@@ -11,6 +11,7 @@ export { agentSummary };
 
 export const credential = (name = "work", kind: "oauth_token" | "api_key" = "oauth_token") => ({
   name,
+  harness: "claude" as const,
   kind,
   lastVerifiedAt: "2026-11-19T08:00:00.000Z",
   lastError: null,

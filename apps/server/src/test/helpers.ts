@@ -201,6 +201,7 @@ export async function seedTestAgent(
   await app.db.insert(schema.credentials).values({
     id: credentialId,
     name: credentialName,
+    harness: "claude",
     kind: "oauth_token",
     valueEnc: app.vault.seal(opts.credentialValue ?? "test-token", `credentials:${credentialId}`),
   });

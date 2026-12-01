@@ -554,7 +554,13 @@ try {
     patchFactorySettings(users.or.cookie, { memberUpdateDebounceSeconds: 20 }),
   );
   await step("1. credential created (live verification turn passed)", () =>
-    app.credentials.create({ name: "smoke", kind: "oauth_token", value: token, expiresAt: null }),
+    app.credentials.create({
+      name: "smoke",
+      harness: "claude",
+      kind: "oauth_token",
+      value: token,
+      expiresAt: null,
+    }),
   );
   await step(`1. profile msg (${LOCAL ? "local" : "docker"}, haiku) is valid`, async () => {
     writeProfile("msg", {

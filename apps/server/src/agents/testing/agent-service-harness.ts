@@ -121,7 +121,7 @@ export async function makeAgentServiceHarness() {
       const id = randomUUID();
       await t.db
         .insert(schema.credentials)
-        .values({ id, name, kind: "oauth_token", valueEnc: Buffer.from("x") });
+        .values({ id, name, harness: "claude", kind: "oauth_token", valueEnc: Buffer.from("x") });
       return id;
     },
     async addProject(name: string) {

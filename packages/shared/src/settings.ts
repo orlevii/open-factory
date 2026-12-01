@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { strict } from "./config-base.ts";
+import { HARNESSES, harnessIdSchema } from "./harnesses/index.ts";
 import { nameSchema, secretKeySchema } from "./names.ts";
 import { rateLimitStateSchema } from "./usage.ts";
 
@@ -9,6 +10,7 @@ const secretValue = (max: number) => z.string().trim().min(1, "Enter a value.").
 
 export const credentialSummarySchema = z.object({
   name: z.string(),
+  harness: harnessIdSchema,
   kind: credentialKindSchema,
   lastVerifiedAt: z.string().nullable(),
   lastError: z.string().nullable(),
@@ -22,11 +24,21 @@ export const credentialSummarySchema = z.object({
 });
 export type CredentialSummary = z.infer<typeof credentialSummarySchema>;
 export const credentialsListSchema = z.object({ credentials: z.array(credentialSummarySchema) });
-export const createCredentialBodySchema = z.object({
-  name: nameSchema,
-  kind: credentialKindSchema,
-  value: secretValue(4096),
-});
+export const createCredentialBodySchema = z
+  .object({
+    name: nameSchema,
+    harness: harnessIdSchema,
+    kind: credentialKindSchema,
+    value: secretValue(4096),
+  })
+  .superRefine((b, ctx) => {
+    if (!HARNESSES[b.harness].credentialKinds.includes(b.kind))
+      ctx.addIssue({
+        code: "custom",
+        path: ["kind"],
+        message: `${HARNESSES[b.harness].label} has no ${b.kind} credentials.`,
+      });
+  });
 export const replaceCredentialValueBodySchema = z.object({ value: secretValue(4096) });
 export const credentialResponseSchema = z.object({ credential: credentialSummarySchema });
 

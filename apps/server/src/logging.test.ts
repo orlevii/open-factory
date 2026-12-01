@@ -39,7 +39,7 @@ test("POST /api/credentials, POST /api/secrets and PUT /api/secrets/:key/value n
     method: "POST",
     url: "/api/credentials",
     headers: { cookie },
-    payload: { name: "work", kind: "oauth_token", value: CRED },
+    payload: { name: "work", harness: "claude", kind: "oauth_token", value: CRED },
   });
   expect(created.statusCode).toBe(201);
   const put = await t.app.inject({
@@ -61,7 +61,7 @@ test("POST /api/credentials, POST /api/secrets and PUT /api/secrets/:key/value n
     method: "POST",
     url: "/api/credentials",
     headers: { cookie },
-    payload: { name: "work", kind: "oauth_token", value: CRED },
+    payload: { name: "work", harness: "claude", kind: "oauth_token", value: CRED },
   });
   await t.app.inject({
     method: "POST",

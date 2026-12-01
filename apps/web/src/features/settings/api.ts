@@ -5,6 +5,7 @@ import {
   credentialResponseSchema,
   credentialsListSchema,
   factorySettingsSchema,
+  type HarnessId,
   inviteItemSchema,
   type PatchFactorySettings,
   projectResponseSchema,
@@ -26,7 +27,12 @@ export const credentialsQueryOptions = queryOptions({
   queryFn: () =>
     apiFetch("/api/credentials", { schema: credentialsListSchema }).then((r) => r.credentials),
 });
-export const createCredential = (body: { name: string; kind: CredentialKind; value: string }) =>
+export const createCredential = (body: {
+  name: string;
+  harness: HarnessId;
+  kind: CredentialKind;
+  value: string;
+}) =>
   apiFetch("/api/credentials", { method: "POST", body, schema: credentialResponseSchema }).then(
     (r) => r.credential,
   );

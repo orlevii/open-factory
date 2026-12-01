@@ -474,7 +474,13 @@ describe("SignInAttempts", () => {
     c.runs[0]?.token.resolve(TOKEN);
     await expect(sub).resolves.toEqual({ status: 201, credential: { name: "work" } });
     expect(c.inserts).toEqual([
-      { name: "work", kind: "oauth_token", value: TOKEN, expiresAt: new Date(tokenAt + 365 * DAY) },
+      {
+        name: "work",
+        harness: "claude",
+        kind: "oauth_token",
+        value: TOKEN,
+        expiresAt: new Date(tokenAt + 365 * DAY),
+      },
     ]);
 
     const r = store();

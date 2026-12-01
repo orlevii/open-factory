@@ -122,6 +122,7 @@ async function setup(
   await t.db.insert(schema.credentials).values({
     id: "c1",
     name: "work",
+    harness: "claude",
     kind: "oauth_token",
     valueEnc: vault.seal("tok-1", "credentials:c1"),
   });

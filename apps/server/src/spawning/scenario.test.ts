@@ -70,6 +70,7 @@ test("S7 scenario: a lead spawns a pair, they collaborate, it terminates them an
   await h.db.insert(schema.credentials).values({
     id: credentialId,
     name: "scn-cred",
+    harness: "claude",
     kind: "oauth_token",
     valueEnc: h.app.vault.seal("test-token", `credentials:${credentialId}`),
   });
@@ -328,6 +329,7 @@ test("spawn grants kit and default secrets and lists the profile's kits: the chi
   await h.db.insert(schema.credentials).values({
     id: credentialId,
     name: "fig-cred",
+    harness: "claude",
     kind: "oauth_token",
     valueEnc: h.app.vault.seal("test-token", `credentials:${credentialId}`),
   });
@@ -409,6 +411,7 @@ const startCto = async (h: NonNullable<typeof t>, driver: FakeDriver, projects: 
   await h.db.insert(schema.credentials).values({
     id: credentialId,
     name: "cto-cred",
+    harness: "claude",
     kind: "oauth_token",
     valueEnc: h.app.vault.seal("test-token", `credentials:${credentialId}`),
   });

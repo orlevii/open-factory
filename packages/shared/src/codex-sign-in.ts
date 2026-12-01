@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { nameSchema } from "./names.ts";
 
 export const CODEX_SIGN_IN_STATES = [
   "starting",
@@ -22,5 +23,17 @@ export const codexAttemptViewSchema = z.strictObject({
   purpose: z.enum(["create", "replace"]),
   name: z.string().optional(),
   outcome: z.enum(["added", "updated"]).optional(),
+  /** Why a failed attempt failed, when the web can say more than "try again": a fixed code, never free text. */
+  failure: z.enum(["name_taken", "account_mismatch"]).optional(),
 });
 export type CodexAttemptView = z.infer<typeof codexAttemptViewSchema>;
+
+export const codexSignInStatusSchema = z.object({
+  available: z.boolean(),
+  attempt: codexAttemptViewSchema.nullable(),
+});
+export const codexAttemptResponseSchema = z.object({ attempt: codexAttemptViewSchema });
+export const startCodexSignInBodySchema = z.strictObject({
+  name: nameSchema.optional(),
+  replace: nameSchema.optional(),
+});

@@ -8,6 +8,7 @@ import {
 } from "@open-factory/harness/testing";
 import { MSG } from "@open-factory/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../../../errors.ts";
 import { CODEX_LOGIN_TTL_MS, CodexDeviceLogin } from "./device-login.ts";
 
 // Synthetic values only; the fake Codex needs no network and no key.
@@ -152,7 +153,12 @@ describe("CodexDeviceLogin", () => {
     expect(readAuthFile).toHaveBeenCalledWith(path.join(loginDir, v.attemptId, "auth.json"), {
       uid: process.getuid?.(),
     });
-    expect(save).toHaveBeenCalledWith({ accountId: "acct-1", bytes: BYTES, name: "Work" });
+    expect(save).toHaveBeenCalledWith({
+      userId: "u1",
+      accountId: "acct-1",
+      bytes: BYTES,
+      name: "Work",
+    });
     await vi.waitFor(() => expect(existsSync(path.join(loginDir, v.attemptId))).toBe(false));
   });
 
@@ -176,6 +182,34 @@ describe("CodexDeviceLogin", () => {
     const v = await login.start("u1", {});
     expect((await login.wait("u1", v.attemptId)).state).toBe("failed");
     expect(save).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["credential_exists", "name_taken"],
+    ["credential_account_mismatch", "account_mismatch"],
+  ])("the service's %s refusal fails the attempt with the fixed code %s", async (code, failure) => {
+    const { login } = make("codex-login-ok", {
+      store: async () => {
+        throw new ApiError(409, code, "free text that must never reach the view");
+      },
+    });
+    const v = await login.start("u1", {});
+    const done = await login.wait("u1", v.attemptId);
+    expect(done).toEqual({ attemptId: v.attemptId, state: "failed", purpose: "create", failure });
+  });
+
+  it("any other store error is the generic failure", async () => {
+    const { login } = make("codex-login-ok", {
+      store: async () => {
+        throw new Error("boom");
+      },
+    });
+    const v = await login.start("u1", {});
+    expect(await login.wait("u1", v.attemptId)).toEqual({
+      attemptId: v.attemptId,
+      state: "failed",
+      purpose: "create",
+    });
   });
 
   it("five minutes without completion expires the attempt, cancels the login and deletes the home", async () => {
@@ -212,6 +246,15 @@ describe("CodexDeviceLogin", () => {
     expect(fake.log().some((e) => e.kind === "exit")).toBe(true);
     expect(sentCancel(fake)).toBe(true);
     await login.cancel("u1", v.attemptId); // idempotent
+  });
+
+  it("cancelling an id that was never this user's attempt is a 404", async () => {
+    const { login } = make("codex-login-silent");
+    await expect(login.cancel("u1", "nope")).rejects.toMatchObject({ code: "sign_in_not_found" });
+    const v = await login.start("u2", {});
+    await expect(login.cancel("u1", v.attemptId)).rejects.toMatchObject({
+      code: "sign_in_not_found",
+    });
   });
 
   it("close() ends every live attempt", async () => {

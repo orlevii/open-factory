@@ -118,7 +118,7 @@ async function cleanup() {
   if (server?.pid && server.exitCode === null) {
     const exited = new Promise<void>((r) => server?.once("exit", () => r()));
     server.kill("SIGTERM");
-    const killer = setTimeout(() => server?.kill("SIGKILL"), 8000);
+    const killer = setTimeout(() => server?.kill("SIGKILL"), 25_000); // the server's own shutdown budget is 20 s;
     await exited;
     clearTimeout(killer);
   }
@@ -128,8 +128,18 @@ async function cleanup() {
   }
   rmSync(home, { recursive: true, force: true });
 }
-for (const sig of ["SIGINT", "SIGTERM"] as const) {
-  process.on(sig, () => void cleanup().finally(() => process.exit(130)));
+for (const [sig, code] of [
+  ["SIGINT", 130],
+  ["SIGTERM", 143],
+  ["SIGHUP", 129],
+] as const) {
+  process.on(sig, () => void cleanup().finally(() => process.exit(code)));
+}
+for (const ev of ["unhandledRejection", "uncaughtException"] as const) {
+  process.on(ev, (e) => {
+    console.error(`shots crashed: ${(e as Error)?.message ?? e}`);
+    void cleanup().finally(() => process.exit(1));
+  });
 }
 
 async function main() {
@@ -244,7 +254,12 @@ async function main() {
     return c.epoch + (Date.now() - c.realStart) * c.scale;
   };
 
-  browser = await chromium.launch();
+  // Our own handlers (below) own SIGINT/SIGTERM/SIGHUP, so cleanup always runs.
+  browser = await chromium.launch({
+    handleSIGINT: false,
+    handleSIGTERM: false,
+    handleSIGHUP: false,
+  });
   const failures: string[] = [];
   const written: { name: string; variant: string; file: string; size: string }[] = [];
   const cookieObjs = cookies.map((c) => {
@@ -276,9 +291,9 @@ async function main() {
         document.addEventListener("DOMContentLoaded", () => document.head.appendChild(css));
       }, theme);
       await ctx.clock.install({ time: virtualNow() });
-      let clockOffset = 0; // browser clock moved by { clock } steps
       for (const shot of capture.shots) {
         const tag = `${shot.name} [${variant}]`;
+        let clockOffset = 0; // browser clock moved by this shot's { clock } steps
         const page = await ctx.newPage();
         const problems: string[] = [];
         page.on("console", (m) => {
@@ -310,6 +325,8 @@ async function main() {
             else if ("clock" in step) {
               await ctx.clock.fastForward(step.clock);
               clockOffset += step.clock;
+              await ctx.clock.setFixedTime(virtualNow() + clockOffset); // fastForward alone leaves a pinned Date where it was
+              await page.waitForTimeout(100);
             }
           }
           await page.waitForLoadState("networkidle", { timeout: 2000 }).catch(() => {});

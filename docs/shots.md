@@ -20,7 +20,7 @@ Needs Chromium: `pnpm exec playwright-core install chromium` (and `install-deps`
 - On any exit or error it stops only its own server PID (SIGTERM, then SIGKILL), drops its database and deletes its home. It never uses `pkill`/`killall`.
 - Fails (exit 1, listed in the output and on the contact sheet) when a shot has horizontal overflow, a console or page error, or an HTTP 4xx/5xx response, or when a step fails.
 
-Determinism: animations and transitions are off, reduced motion is on, the caret is hidden, the browser clock is pinned (Playwright `clock`) to the server's virtual time at each load and at each screenshot (so "Verified just now" reads the same every run), the pointer is parked at 0,0, the zone is UTC and the locale en-US, the viewport is 1280×900 / 375×800 unless a shot sets `height`, and data comes only from your seed.
+Determinism: absolute times vary between runs unless the capture sets `epoch` (Postgres `now()` defaults stay real); within a run, animations and transitions are off, reduced motion is on, the caret is hidden, the browser clock is pinned (Playwright `clock`) to the server's virtual time at each load and at each screenshot (so "Verified just now" reads the same every run), the pointer is parked at 0,0, the zone is UTC and the locale en-US, the viewport is 1280×900 / 375×800 unless a shot sets `height`, and data comes only from your seed.
 
 ## Capture file
 
@@ -45,7 +45,7 @@ export default {
 };
 ```
 
-A shot has a `name` (file name), a `route` (path, or a function of the seed), an optional `waitFor` selector, an optional `height`, and `setup` steps run in order after the page loads: `{click: sel}`, `{fill: [sel, text]}`, `{press: key}`, `{waitFor: sel}`, `{wait: ms}`, `{clock: ms}` (move the browser clock), or `async (page, s) => {}` for anything else.
+A shot has a `name` (file name), a `route` (path, or a function of the seed), an optional `waitFor` selector, an optional `height`, and `setup` steps run in order after the page loads: `{click: sel}`, `{fill: [sel, text]}`, `{press: key}`, `{waitFor: sel}`, `{wait: ms}`, `{clock: ms}` (move this shot's browser clock forward and fire its timers), or `async (page, s) => {}` for anything else.
 
 Seed through the API so a schema change elsewhere doesn't break your file. Use only fake values. Shots run one after another on one signed-in user, so a state that is per-user (a sign-in attempt) is safe to capture.
 

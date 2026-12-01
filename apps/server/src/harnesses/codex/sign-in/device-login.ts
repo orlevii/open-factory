@@ -65,6 +65,10 @@ interface Attempt {
   /** Set once the attempt's process and home are being torn down. */
   cleanup?: Promise<void>;
   waiters: Set<() => void>;
+  /** Set when the attempt is ended from outside (cancel, replace, close): waiters stop waiting. */
+  ended?: boolean;
+  /** The home's creation, so teardown never removes it before it exists. */
+  setup?: Promise<void>;
   /** Rejects when the attempt is ended from outside, so a pending start step never outlives it. */
   halted: Promise<never>;
   halt: () => void;
@@ -90,7 +94,7 @@ export class CodexDeviceLogin {
       /** `<factoryHome>/state/codex-login`: each attempt gets a 0700 home under it. */
       loginDir: string;
       /** Task 2: reads and checks the file Codex wrote. */
-      readAuthFile(file: string): Promise<AuthRead>;
+      readAuthFile(file: string, owner: { uid: number }): Promise<AuthRead>;
       /** Task 3: keeps the login (adds or updates the credential row and the account file). */
       store(r: {
         accountId: string;
@@ -148,10 +152,14 @@ export class CodexDeviceLogin {
     this.attempts.set(userId, a);
     this.log(a, "sign-in started", "started");
 
-    try {
+    a.setup = (async () => {
       await mkdir(a.home, { recursive: true, mode: 0o700 });
       await chmod(a.home, 0o700);
       await writeFile(path.join(a.home, "config.toml"), CONFIG_TOML, { mode: 0o600 });
+    })();
+    a.setup.catch(() => {});
+    try {
+      await a.setup;
       if (a.cleanup) throw err.notFound();
       const env = { PATH: process.env.PATH ?? "", HOME: a.home, CODEX_HOME: a.home };
       const transport = (this.d.transport ?? this.spawn)(ARGS, { cwd: a.home, env });
@@ -192,11 +200,12 @@ export class CodexDeviceLogin {
     const a = this.lookup(userId, attemptId);
     if (a.state === "starting") throw err.state();
     if (isTerminal(a.state)) return this.toView(a);
+    if (a.ended) throw this.endedErr(a);
     let timer: ReturnType<typeof setTimeout> | undefined;
     let wake!: () => void;
     await new Promise<void>((resolve) => {
       wake = () => {
-        if (isTerminal(a.state)) resolve();
+        if (isTerminal(a.state) || a.ended) resolve();
         else a.waiters.add(wake);
       };
       a.waiters.add(wake);
@@ -204,6 +213,7 @@ export class CodexDeviceLogin {
     });
     a.waiters.delete(wake);
     if (timer) this.clearTimer(timer);
+    if (a.ended) throw this.endedErr(a);
     return this.toView(a);
   }
 
@@ -215,6 +225,7 @@ export class CodexDeviceLogin {
     await this.end(a, isLiveCodex(a.state) ? "cancelled" : "dropped");
   }
 
+  /** Ends every attempt. One in `storing` may still save a credential after this starts; acceptable. */
   async close(): Promise<void> {
     await Promise.all([...this.attempts.values()].map((a) => this.end(a, "closed")));
   }
@@ -223,6 +234,11 @@ export class CodexDeviceLogin {
 
   private readonly spawn = (args: string[], o: { cwd: string; env: Record<string, string> }) =>
     localTransport({ bin: this.d.bin, cwd: o.cwd, env: o.env } as AgentRuntimeSpec, args);
+
+  private endedErr(a: Attempt) {
+    const cur = this.attempts.get(a.userId);
+    return cur && cur !== a ? err.replaced() : err.notFound();
+  }
 
   private lookup(userId: string, attemptId: string): Attempt {
     const a = this.attempts.get(userId);
@@ -273,7 +289,9 @@ export class CodexDeviceLogin {
 
   private async store(a: Attempt) {
     try {
-      const read = await this.d.readAuthFile(path.join(a.home, "auth.json"));
+      const read = await this.d.readAuthFile(path.join(a.home, "auth.json"), {
+        uid: process.getuid?.() ?? -1,
+      });
       if (!read.ok) return void (await this.fail(a, "unusable_login"));
       const saved = await this.d.store({
         accountId: read.accountId,
@@ -324,6 +342,7 @@ export class CodexDeviceLogin {
   /** Ends the attempt now and forgets it. */
   private async end(a: Attempt, reason: string) {
     if (a.cleanup) return a.cleanup;
+    a.ended = true;
     if (a.ttl) this.clearTimer(a.ttl);
     if (a.drop) this.clearTimer(a.drop);
     a.url = undefined;
@@ -353,9 +372,17 @@ export class CodexDeviceLogin {
         if (grace) clearTimeout(grace);
         if (!gone) {
           await transport.forceKill().catch(() => {});
-          await transport.exit;
+          let bound: ReturnType<typeof setTimeout> | undefined;
+          await Promise.race([
+            transport.exit,
+            new Promise<void>((r) => {
+              bound = setTimeout(r, KILL_GRACE_MS * 2);
+            }),
+          ]);
+          if (bound) clearTimeout(bound);
         }
       }
+      await a.setup?.catch(() => {});
       await rm(a.home, { recursive: true, force: true });
     })();
     return a.cleanup;

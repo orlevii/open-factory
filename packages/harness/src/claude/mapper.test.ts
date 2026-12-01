@@ -235,6 +235,55 @@ test("background-bash-start-finish: background task lifecycle and a self-started
   ]);
 });
 
+test("a foreground Bash result drops its stored input; one with a backgroundTaskId keeps it until the task starts", () => {
+  const s = createMapperState({ resumed: false });
+  const call = (id: string, command: string) =>
+    mapEvents(
+      {
+        type: "assistant",
+        message: {
+          id: `m-${id}`,
+          role: "assistant",
+          content: [{ type: "tool_use", id, name: "Bash", input: { command } }],
+        },
+      },
+      s,
+    );
+  const result = (id: string, toolUseResult: unknown) =>
+    mapEvents(
+      {
+        type: "user",
+        message: {
+          role: "user",
+          content: [{ type: "tool_result", tool_use_id: id, content: "ok" }],
+        },
+        tool_use_result: toolUseResult,
+      },
+      s,
+    );
+  call("toolu_fg", "ls");
+  expect(s.toolInputs.has("toolu_fg")).toBe(true);
+  result("toolu_fg", { stdout: "ok", stderr: "", interrupted: false });
+  expect(s.toolInputs.has("toolu_fg")).toBe(false);
+  call("toolu_bg", "sleep 99");
+  result("toolu_bg", { stdout: "", stderr: "", backgroundTaskId: "bt1" });
+  expect(s.toolInputs.has("toolu_bg")).toBe(true);
+  const out = mapEvents(
+    {
+      type: "system",
+      subtype: "task_started",
+      task_id: "bt1",
+      tool_use_id: "toolu_bg",
+      task_type: "local_bash",
+      is_backgrounded: true,
+      description: "d",
+    },
+    s,
+  );
+  expect(ofType(out, "background_task_started")[0]).toMatchObject({ command: "sleep 99" });
+  expect(s.toolInputs.has("toolu_bg")).toBe(false);
+});
+
 test("a backgrounded subagent keeps its subagent type on the started event", () => {
   const s = createMapperState({ resumed: false });
   const out = mapEvents(
@@ -447,7 +496,9 @@ test("unknown types are logged once but are a notice every time", () => {
     payload,
   });
   expect(mapEvents({ type: "brand_new" }, s)).toEqual([notice("brand_new", { type: "brand_new" })]);
-  expect(mapEvents({ type: "brand_new" }, s)).toEqual([notice("brand_new", { type: "brand_new" })]);
+  // a repeat in the same turn keeps the text but drops the raw payload
+  const { payload: _p, ...bare } = notice("brand_new", undefined);
+  expect(mapEvents({ type: "brand_new" }, s)).toEqual([bare]);
   expect(mapEvents({ type: "system", subtype: "brand_new" }, s)).toEqual([
     notice("system/brand_new", { type: "system", subtype: "brand_new" }),
   ]);
@@ -515,6 +566,9 @@ const dropped: [string, unknown][] = [
       ...SID,
     },
   ],
+  ["tool_progress", { type: "tool_progress", tool_use_id: "toolu_1", elapsed_time_seconds: 3 }],
+  ["keep_alive", { type: "keep_alive" }],
+  ["auth_status", { type: "auth_status", isAuthenticating: false, output: [] }],
   [
     "system/informational",
     {
@@ -784,6 +838,35 @@ test("system/model_refusal_fallback maps to a quiet model_fallback, not an error
       s,
     ),
   ).toEqual([{ type: "model_fallback", message: "m-2" }]);
+});
+
+test("a notice's payload is kept for the first of its type each turn, then again after the next init", () => {
+  const s = createMapperState({ resumed: false });
+  const first = ofType(mapEvents({ type: "brand_new", a: 1 }, s), "notice")[0];
+  const second = ofType(mapEvents({ type: "brand_new", a: 2 }, s), "notice")[0];
+  expect(first).toHaveProperty("payload", { type: "brand_new", a: 1 });
+  expect(second).not.toHaveProperty("payload");
+  mapEvents({ type: "system", subtype: "init", session_id: "s", model: "m" }, s);
+  expect(ofType(mapEvents({ type: "brand_new", a: 3 }, s), "notice")[0]).toHaveProperty("payload");
+});
+
+test("a line without a string type is a notice with nativeType unknown", () => {
+  const s = createMapperState({ resumed: false });
+  expect(ofType(mapEvents({ type: 5, x: 1 }, s), "notice")).toEqual([
+    expect.objectContaining({ nativeType: "unknown", harness: "claude" }),
+  ]);
+});
+
+test("api_retry with a non-finite attempt or max stays finite", () => {
+  const s = createMapperState({ resumed: false });
+  const line = {
+    type: "system",
+    subtype: "api_retry",
+    attempt: Number.NaN,
+    max_retries: Number.NaN,
+    error: "x",
+  };
+  expect(mapEvents(line, s)).toEqual([{ type: "retrying", attempt: 0, message: "x" }]);
 });
 
 test("api_retry becomes retrying", () => {
@@ -1223,6 +1306,7 @@ describe("background Monitor", () => {
         task_id: "m1",
         tool_use_id: "toolu_m",
         task_type: "local_bash",
+        is_backgrounded: true,
         is_backgrounded: true,
       },
       s,

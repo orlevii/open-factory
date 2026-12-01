@@ -18,6 +18,7 @@ export const AGENT_EDITABLE = {
     "model",
     "effort",
     "warm_window_minutes",
+    "credential",
     "skills",
     "kits",
     "secrets",

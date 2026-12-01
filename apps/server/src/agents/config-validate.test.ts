@@ -17,6 +17,8 @@ const refs = () => ({
   credentials: new Map<string, HarnessId>([
     ["work", "claude"],
     ["openai-key", "codex"],
+    ["team-key", "codex"],
+    ["team-max", "claude"],
   ]),
   profiles: new Set(["designer"]),
   secrets: new Set(["github-token"]),
@@ -214,11 +216,7 @@ describe("validateConfigWrite", () => {
   test("references: an unregistered project, a missing credential and a missing secret", () => {
     expect(
       messages(doc({ projects: ["nope"], credential: "gone", secrets: { NOPE_TOKEN: "nope" } })),
-    ).toEqual([
-      "Project nope isn't registered.",
-      "Credential gone doesn't exist.",
-      "No such secret.",
-    ]);
+    ).toEqual(["Project nope isn't registered.", "No such credential.", "No such secret."]);
   });
 
   describe("a token pasted as a secrets env name reaches no issue", () => {
@@ -609,13 +607,13 @@ describe("harnessChangeIssue (raw text)", () => {
 describe("the credential is for the agent's harness", () => {
   test("a credential of another harness is refused with both labels", () => {
     expect(messages(doc({ credential: "openai-key" }))).toEqual([
-      "openai-key is a Codex credential, but @dev runs Claude Code.",
+      "openai-key is a Codex credential; @dev runs on Claude Code.",
     ]);
     expect(
       messages(doc({ harness: "codex", credential: "work" }), {
         before: doc({ harness: "codex", credential: "openai-key" }),
       }),
-    ).toEqual(["work is a Claude Code credential, but @dev runs Codex."]);
+    ).toEqual(["work is a Claude Code credential; @dev runs on Codex."]);
   });
   test("a credential of the agent's harness passes, for a human and an agent actor", () => {
     expect(
@@ -717,5 +715,53 @@ describe("local Codex (spec §13.1)", () => {
     expect(
       messages(codex({ runtime: "local" }), { before: codex(), localRuntimeAllowed: false }),
     ).toEqual([FIELD_MSG.localDisabled]);
+  });
+});
+
+describe("a profile's credential", () => {
+  const profile = (yaml: Record<string, unknown>, actor: Actor) =>
+    validateConfigWrite({
+      target: "profile",
+      name: "designer",
+      persistent: false,
+      before: null,
+      after: doc({ description: "Designs.", harness: "codex", ...yaml }),
+      actor,
+      refs: refs(),
+      local: false,
+      localKits: new Set(),
+      localRuntimeAllowed: true,
+    });
+  test.each([
+    ["human", human],
+    ["manage_org", agent],
+  ])("a profile naming a credential of its own harness is accepted (%s)", (_w, actor) => {
+    expect(profile({ credential: "team-key" }, actor)).toEqual([]);
+  });
+  test.each([
+    ["human", human],
+    ["manage_org", agent],
+  ])(
+    "a profile naming a credential of another harness is refused at credential (%s)",
+    (_w, actor) => {
+      expect(profile({ credential: "team-max" }, actor)).toEqual([
+        {
+          severity: "error",
+          file: "profile.yaml",
+          path: "credential",
+          message: "team-max is a Claude Code credential; profile designer runs on Codex.",
+        },
+      ]);
+    },
+  );
+  test("a profile naming a missing credential is refused without echoing it", () => {
+    expect(profile({ credential: "gone" }, human)).toEqual([
+      {
+        severity: "error",
+        file: "profile.yaml",
+        path: "credential",
+        message: "No such credential.",
+      },
+    ]);
   });
 });

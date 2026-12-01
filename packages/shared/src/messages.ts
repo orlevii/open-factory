@@ -13,6 +13,7 @@ export const MSG = {
   envHumanOnly: "Only a human can set this.",
   /** A `secrets:` value that names no secret (spec §6): a constant, never the key. */
   noSuchSecret: "No such secret.",
+  noSuchCredential: "No such credential.",
   nameLength: "Use 2 to 40 characters.",
   nameChars: "Use only a–z, 0–9 and hyphens.",
   noTrailingHyphen: "Don't end with a hyphen.",

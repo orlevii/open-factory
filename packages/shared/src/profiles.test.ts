@@ -53,25 +53,20 @@ test("description: required, one line, 200 characters at most", () => {
   );
 });
 
-test.each([
-  "name",
-  "local_skills",
-  "can_spawn",
-  "credential",
-  "projects",
-  "may_spawn",
-  "manage_org",
-])("%s is an unknown field, and its key stays out of the message", (key) => {
-  const r = parseProfileYaml("x1", {
-    harness: "claude",
-    description: "d",
-    [key]: "v",
-  });
-  expect(r.success).toBe(false);
-  const issues = r.error?.issues ?? [];
-  expect(issues.map((i) => i.message)).toEqual(["Unknown field."]);
-  expect(issues[0]?.path).toEqual([key]);
-});
+test.each(["name", "local_skills", "can_spawn", "projects", "may_spawn", "manage_org"])(
+  "%s is an unknown field, and its key stays out of the message",
+  (key) => {
+    const r = parseProfileYaml("x1", {
+      harness: "claude",
+      description: "d",
+      [key]: "v",
+    });
+    expect(r.success).toBe(false);
+    const issues = r.error?.issues ?? [];
+    expect(issues.map((i) => i.message)).toEqual(["Unknown field."]);
+    expect(issues[0]?.path).toEqual([key]);
+  },
+);
 
 test("strict: bad values are errors", () => {
   const bad = [{ effort: "Huge!" }, { skills: [".."] }, { secrets: ["PATH"] }, { modle: "opus" }];
@@ -173,4 +168,9 @@ test("warm_window_minutes has no default and is kept when set", () => {
   expect(parseProfileYaml("x1", { ...base, warm_window_minutes: 30 }).data?.warmWindowMinutes).toBe(
     30,
   );
+});
+
+test("a profile may name a credential", () => {
+  const r = parseProfileYaml("x1", { harness: "codex", description: "d", credential: "team-key" });
+  expect(r.success && r.data.credential).toBe("team-key");
 });

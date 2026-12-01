@@ -17,6 +17,10 @@ writeHostSkill(claude, "grilling");
 
 const ctx: ValidationContext & { mode: SecretCheck } = {
   secrets: new Set(["github-token"]),
+  credentials: new Map([
+    ["team-key", "codex"],
+    ["team-max", "claude"],
+  ]),
   kits: new Set(["github"]),
   library: hostOnlyLibrary(claude, claude),
   localRuntimeAllowed: true,
@@ -43,6 +47,23 @@ test("a clean profile", async () => {
   expect(r.config?.runtime).toBe("local");
   expect(r.settings).toEqual({});
   expect(r.mcp).toEqual({ mcpServers: {} });
+});
+
+test.each([
+  ["team-key", "codex", []],
+  ["team-max", "codex", ["team-max is a Claude Code credential; profile tech-lead runs on Codex."]],
+  ["gone", "codex", ["No such credential."]],
+])("a profile naming credential %s on %s: %j", async (credential, harness, messages) => {
+  const r = await validateProfile(
+    dirWith({
+      ...base,
+      "profile.yaml": `description: Leads.\nharness: ${harness}\ncredential: ${credential}\n`,
+    }),
+    "tech-lead",
+    ctx,
+  );
+  expect(r.issues.map((i) => i.message)).toEqual(messages);
+  expect(r.config?.credential).toBe(credential);
 });
 
 test.each([

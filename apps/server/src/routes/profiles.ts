@@ -64,6 +64,9 @@ export const profilesRoutes: FastifyPluginAsyncZod = async (app) => {
         description: r.config?.description ?? "",
         ...(r.config?.runtime ? { runtime: r.config.runtime } : {}),
         ...(r.config?.harness ? { harness: r.config.harness } : {}),
+        ...(r.config?.credential ? { credential: r.config.credential } : {}),
+        // Codex has no permission mode.
+        ...(r.config?.harness === "claude" ? { permissionMode: r.config.permissionMode } : {}),
         errors: r.issues.filter((i) => i.severity === "error").length,
         warnings: r.issues.filter((i) => i.severity === "warning").length,
         spawnableBy: counts.get(r.name) ?? 0,

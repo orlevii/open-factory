@@ -19,7 +19,14 @@ export type CreateDraft = {
   managerRef: string;
   profile?: string;
   runtime?: "docker" | "local";
+  /** The harness the user picked; unset it is the profile's, else the first installed. */
+  harness?: HarnessId;
+  /** The risk box of a local run on a harness with a `localRisk`: a separate act each time, never kept. */
+  acknowledged?: boolean;
   credential?: string;
+  /** The harness's model and effort; unset is the harness's default. Both are scoped to the harness. */
+  model?: string;
+  effort?: string;
   kits: string[];
   maySpawn: string[];
   projects: string[];
@@ -45,10 +52,23 @@ export function setDescription(d: CreateDraft, description: string | undefined):
   return { ...d, description, filledBy };
 }
 
-/** The user picks a runtime: it is theirs now. */
+/** The user picks a runtime: it is theirs now. Choosing Local asks for the risk box again (§17.1a). */
 export function setRuntime(d: CreateDraft, runtime: CreateDraft["runtime"]): CreateDraft {
   const { runtime: _, localRefused: __, ...filledBy } = d.filledBy;
-  return { ...d, runtime, filledBy };
+  return { ...d, runtime, acknowledged: false, filledBy };
+}
+
+/**
+ * The user picks the harness (§17.1): it scopes the profile, the credential, the model and the effort, so those clear
+ * with no confirm (nothing is saved). What the profile filled goes with it; the risk box resets.
+ */
+export function setHarness(
+  d: CreateDraft,
+  harness: HarnessId,
+  opts: { allowLocal: boolean },
+): CreateDraft {
+  const { credential: _, model: __, effort: ___, ...rest } = pickProfile(d, undefined, opts);
+  return { ...rest, harness, acknowledged: false };
 }
 
 /**
@@ -109,20 +129,12 @@ export function submitLabel(d: Pick<CreateDraft, "handle">): string {
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /**
- * The muted line under More options: the defaults it hides, and never a grant (DR2). Derived, never stored.
- * `credentials` are the names that exist: none reads "No credential yet", exactly one stands in, and several
- * with none picked read "Pick a credential" (plain, never an error).
+ * The muted line under More options: the defaults it hides, and never a grant (DR2). Derived, never stored. The
+ * credential is not here: it sits above More options.
  */
-export function moreSummary(d: CreateDraft, ctx: { credentials: readonly string[] }): string {
-  const runtime = d.runtime === "local" ? "Local" : "Docker";
-  const only = ctx.credentials.length === 1 ? ctx.credentials[0] : undefined;
-  const credential = d.credential
-    ? `Credential ${d.credential}`
-    : ctx.credentials.length === 0
-      ? "No credential yet"
-      : only
-        ? `Credential ${only}`
-        : "Pick a credential";
+export function moreSummary(d: CreateDraft, ctx: { localRisk?: boolean } = {}): string {
+  const runtime =
+    d.runtime === "local" ? (ctx.localRisk ? "Local · full access" : "Local") : "Docker";
   const shownKits = d.kits.slice(0, 3).join(", ");
   const more = d.kits.length > 3 ? ` + ${d.kits.length - 3} more` : "";
   const kits = d.kits.length === 0 ? "default kit" : `default kit + ${shownKits}${more}`;
@@ -132,7 +144,6 @@ export function moreSummary(d: CreateDraft, ctx: { credentials: readonly string[
       : `may spawn ${plural(d.maySpawn.length, "profile", "profiles")}`;
   return [
     runtime,
-    credential,
     kits,
     spawning,
     ...(d.projects.length > 0 ? [plural(d.projects.length, "project", "projects")] : []),
@@ -149,7 +160,12 @@ const sameList = (a: readonly string[], b: readonly string[]) =>
  * `kits` whenever the list isn't the profile's own (`[]` for none), and `runtime: "docker"` when the profile named
  * local and the factory disallows it (else the server would honour the profile's local).
  */
-export function toCreateBody(d: CreateDraft, harness: HarnessId | undefined): CreateAgentBody {
+export function toCreateBody(
+  d: CreateDraft,
+  harness: HarnessId | undefined,
+  /** The harness's `localRisk` id, when its Local runtime needs the acknowledgement. */
+  localRisk?: string,
+): CreateAgentBody {
   const name = d.displayName?.trim();
   // Limitation: the body can't say "no description" over a profile's (an omitted or empty one is the profile's), so a
   // description the user emptied falls back to the profile's. Any other edit is the user's text and is sent.
@@ -173,7 +189,12 @@ export function toCreateBody(d: CreateDraft, harness: HarnessId | undefined): Cr
     ...(name ? { displayName: name } : {}),
     ...(description ? { description } : {}),
     ...(runtime ? { runtime } : {}),
+    ...(localRisk && d.runtime === "local" && d.acknowledged
+      ? { acknowledgedRisk: localRisk }
+      : {}),
     ...(d.credential ? { credential: d.credential } : {}),
+    ...(d.model ? { model: d.model } : {}),
+    ...(d.effort ? { effort: d.effort } : {}),
     ...(kitsDiffer ? { kits: d.kits } : {}),
     ...(d.maySpawn.length > 0 ? { maySpawn: d.maySpawn } : {}),
     ...(d.projects.length > 0 ? { projects: d.projects } : {}),

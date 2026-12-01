@@ -59,6 +59,15 @@ test("summaries carry secretEnvNames: the sorted env names of the profile's own 
   expect(rows.find((p) => p.name === "broken")?.secretEnvNames).toEqual([]);
 });
 
+test("summaries carry the profile's harness (absent for one that doesn't parse)", async () => {
+  const dir = path.join(h.factoryHome, "profiles/hsummary");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, "profile.yaml"), "description: H.\nharness: claude\n");
+  const rows = (await get("/api/profiles")).json().profiles as { name: string; harness?: string }[];
+  expect(rows.find((p) => p.name === "hsummary")?.harness).toBe("claude");
+  expect(rows.find((p) => p.name === "broken")?.harness).toBeUndefined();
+});
+
 test("secretEnvNames adds the env names of the profile's kits; the default kit's aren't among them (its kits: can't list default)", async () => {
   const kitDir = (n: string) => path.join(h.factoryHome, "kits", n);
   for (const [n, yaml] of [

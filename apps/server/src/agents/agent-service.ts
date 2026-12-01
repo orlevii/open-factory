@@ -704,6 +704,8 @@ export class AgentService {
         runtime,
         ...(b.projects ? { projects: b.projects } : {}),
         credential,
+        ...(b.model ? { model: b.model } : {}),
+        ...(b.effort ? { effort: b.effort } : {}),
         ...(b.kits ? { kits: b.kits } : {}),
         ...(b.maySpawn ? { maySpawn: b.maySpawn } : {}),
       }),

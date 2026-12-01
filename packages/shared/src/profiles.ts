@@ -150,6 +150,8 @@ export const profileSummarySchema = z.object({
   displayName: z.string(),
   description: z.string(),
   runtime: z.enum(["docker", "local"]).optional(),
+  /** Absent only when profile.yaml doesn't parse: the Create form lists a harness's own profiles. */
+  harness: harnessIdSchema.optional(),
   errors: z.number().int(),
   warnings: z.number().int(),
   /** How many agents list it in `may_spawn`. */

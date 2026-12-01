@@ -205,6 +205,8 @@ export const RUN_SETTINGS_COPY = {
   unreadableHarness: "Couldn't read {file}. Fix the file to see the harness.",
   /** A model or effort the agent doesn't set: Claude Code picks. */
   claudeDefault: "Claude Code default",
+  codexDefault: "Codex default",
+  modelDefault: "Model default",
   /** An image the agent doesn't set, before the server's image is known. */
   serverImage: "Server image",
   none: "None",

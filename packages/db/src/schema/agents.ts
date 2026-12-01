@@ -182,6 +182,10 @@ export const sessionEvents = pgTable(
     index("session_events_operator_input_idx")
       .on(t.agentId, t.at)
       .where(sql`${t.type} = 'operator_input'`),
+    // A tool_call row found by its call id (the sender-event lookup), without scanning the agent's log.
+    index("session_events_call_idx")
+      .on(t.agentId, sql`(payload->>'callId')`)
+      .where(sql`${t.type} = 'tool_call'`),
   ],
 );
 

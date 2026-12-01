@@ -1,6 +1,6 @@
 import type { CodexAttemptView } from "@open-factory/shared";
 import { CircleAlert, Copy, TriangleAlert } from "lucide-react";
-import { createContext, type ReactNode, use, useId } from "react";
+import { createContext, type ReactNode, use, useEffect, useId } from "react";
 import { CopyFailed, CopyIcon, useCopy } from "@/components/copy-feedback";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -57,10 +57,13 @@ export function ChatgptSignIn({
   name,
   beforeStart,
   onDone,
+  onLive,
 }: {
   purpose: "create" | "replace";
   name?: string;
   beforeStart?: () => boolean;
+  /** True while an attempt is in flight, so the host can lock its Name field. */
+  onLive?(live: boolean): void;
   onDone?(r: { name: string; outcome: "added" | "updated" }): void;
 }) {
   const s = useCodexSignIn({
@@ -75,6 +78,11 @@ export function ChatgptSignIn({
     },
   });
   const part = partOf(s.attempt);
+  const live = part === "waiting";
+  useEffect(() => {
+    onLive?.(live);
+    return () => onLive?.(false);
+  }, [live, onLive]);
   return (
     <Ctx value={s}>
       <div data-chatgpt-sign-in="" className="field-stack min-w-0">

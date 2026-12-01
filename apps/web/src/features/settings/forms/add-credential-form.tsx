@@ -94,6 +94,7 @@ export function AddCredentialForm({
 }) {
   const qc = useQueryClient();
   const [name, setName] = useState(embed?.start.name ?? "");
+  const [chatgptLive, setChatgptLive] = useState(false);
   const [chosen, setChosen] = useState<Method | undefined>(
     METHODS.find((m) => m.value === embed?.start.method)?.value,
   );
@@ -256,8 +257,8 @@ export function AddCredentialForm({
         }}
         onBlur={(e) => f.blur("name", e)}
         // readOnly, not disabled, so focus stays while the code is exchanged (spec §8.2).
-        readOnly={busy}
-        aria-disabled={busy || undefined}
+        readOnly={busy || chatgptLive}
+        aria-disabled={busy || chatgptLive || undefined}
         autoComplete="off"
         autoCapitalize="none"
         spellCheck={false}
@@ -348,6 +349,7 @@ export function AddCredentialForm({
           purpose="create"
           name={name}
           beforeStart={() => f.submit(["name"])}
+          onLive={setChatgptLive}
           onDone={({ name: n }) => void finishChatgpt(n)}
         />
       ) : method === "sign_in" ? (

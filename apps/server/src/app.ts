@@ -527,6 +527,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
       log: app.log,
     }),
   );
+  void app.codexSignIn.sweep().catch(() => {});
   app.decorate(
     "usage",
     new UsageService({ db: deps.db, now: clock, timezone: () => config.factoryTimezone }),

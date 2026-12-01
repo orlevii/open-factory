@@ -117,6 +117,20 @@ export function useCodexSignIn({
     return () => ctl.abort();
   }, [attemptId, live, apply]);
 
+  // Closing the panel ends a live attempt on the server too (not only its wait): fire and forget.
+  const cancelOnClose = useRef<string | undefined>(undefined);
+  cancelOnClose.current =
+    attempt && (attempt.state === "starting" || attempt.state === "awaiting_approval")
+      ? attempt.attemptId
+      : undefined;
+  useEffect(
+    () => () => {
+      const id = cancelOnClose.current;
+      if (id) void cancelCodexSignIn(id).catch(() => {});
+    },
+    [],
+  );
+
   const start = useCallback(async () => {
     if (before.current && !before.current()) return;
     setError(undefined);

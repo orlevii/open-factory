@@ -264,13 +264,15 @@ const CredentialRow = memo(function CredentialRow(p: CredentialRowProps) {
   const expired = ex.tone === "crimson";
   // A rejected (not expired) OAuth credential gets the button after its failure line, an expired or
   // expiring one after its expiry line.
-  const needsSignIn = oauth && (("needsSignIn" in ex && ex.needsSignIn) || c.rejected);
+  const chatgpt = c.kind === "chatgpt";
+  const needsSignIn =
+    (oauth && (("needsSignIn" in ex && ex.needsSignIn) || c.rejected)) || (chatgpt && c.rejected);
   const intent = useMemo(
     () => sheetIntent("sign-in-again", { kind: "sign-in-again", name: c.name }),
     [c.name],
   );
   // A rejected API key (no sign-in to redo) names its failure and offers the replace form beside it.
-  const keyRejected = c.rejected && !oauth;
+  const keyRejected = c.rejected && !oauth && !chatgpt;
   const replaceKey = (
     <Button
       type="button"
@@ -344,7 +346,7 @@ const CredentialRow = memo(function CredentialRow(p: CredentialRowProps) {
                   if (target) document.getElementById(target)?.focus();
                 }}
               >
-                {oauth && (
+                {(oauth || chatgpt) && (
                   <AdaptiveMenuItem
                     opensOverlay
                     {...intent}
@@ -356,14 +358,16 @@ const CredentialRow = memo(function CredentialRow(p: CredentialRowProps) {
                     Sign in again
                   </AdaptiveMenuItem>
                 )}
-                <AdaptiveMenuItem
-                  onSelect={() => {
-                    p.menuHandsOff.current = `field-credential-replace-${c.name}`;
-                    p.onReplace(c.name);
-                  }}
-                >
-                  {`Replace ${noun}`}
-                </AdaptiveMenuItem>
+                {!chatgpt && (
+                  <AdaptiveMenuItem
+                    onSelect={() => {
+                      p.menuHandsOff.current = `field-credential-replace-${c.name}`;
+                      p.onReplace(c.name);
+                    }}
+                  >
+                    {`Replace ${noun}`}
+                  </AdaptiveMenuItem>
+                )}
                 <AdaptiveMenuSeparator />
                 <AdaptiveMenuItem
                   variant="destructive"

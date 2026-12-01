@@ -437,3 +437,22 @@ test("a rejected Codex key says so and offers Replace key, which opens the repla
   await userEvent.click(button);
   expect(await screen.findByRole("form", { name: "Replace key for oai" })).toBeInTheDocument();
 });
+
+test("a rejected ChatGPT credential offers Sign in again (opening the sheet), not Replace key", async () => {
+  renderSection([
+    cred({
+      name: "gpt",
+      harness: "codex",
+      kind: "chatgpt",
+      rejected: true,
+      lastError: "ChatGPT rejected this login.",
+    }),
+  ]);
+  const failure = screen.getByText(/ChatGPT rejected this login/);
+  const button = screen.getByRole("button", { name: "Sign in again" });
+  expect(failure.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^Replace/ })).toBeNull();
+  await userEvent.click(button);
+  expect(openSheet).toHaveBeenCalledWith({ kind: "sign-in-again", name: "gpt" });
+  expect(screen.queryByRole("form", { name: /^Replace/ })).toBeNull();
+});

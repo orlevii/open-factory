@@ -286,6 +286,7 @@ export function InlineForm({
   autoFocusId,
   autoFocus = true,
   reveal = false,
+  hideSubmit = false,
   ref,
 }: {
   label: string;
@@ -303,6 +304,8 @@ export function InlineForm({
   autoFocus?: boolean;
   /** Opened by a link (?addSecret): bring the whole form into view, wherever it sits on the page. */
   reveal?: boolean;
+  /** No primary: the body has its own action. */
+  hideSubmit?: boolean;
 }) {
   const form = useRef<HTMLFormElement | null>(null);
   const setForm = useCallback(
@@ -357,10 +360,12 @@ export function InlineForm({
         className="-mt-2"
       />
       <div className="mt-1 flex items-center gap-2">
-        <Button type="submit" size="lg" aria-disabled={pending || undefined}>
-          {pending && <Spinner />}
-          {pending ? pendingLabel : submitLabel}
-        </Button>
+        {hideSubmit ? null : (
+          <Button type="submit" size="lg" aria-disabled={pending || undefined}>
+            {pending && <Spinner />}
+            {pending ? pendingLabel : submitLabel}
+          </Button>
+        )}
         <Button
           type="button"
           variant="ghost"

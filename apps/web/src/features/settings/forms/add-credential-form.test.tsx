@@ -400,3 +400,18 @@ it("with one installed harness the harness is a read-only line, not a radiogroup
   expect(within(dialog).getByText("Codex")).toBeInTheDocument();
   expect(within(dialog).getByText("Recommended for large fleets")).toBeInTheDocument();
 });
+
+it("Codex offers Sign in with ChatGPT after API key, with the Untested · beta badge and no footer primary", async () => {
+  routes["GET /api/codex-sign-in"] = () => ok({ available: true, attempt: null });
+  const { dialog } = renderSheet({ harnesses: [BOTH[1]] });
+  const method = await within(dialog).findByRole("radio", { name: /Sign in with ChatGPT/ });
+  expect(
+    within(dialog)
+      .getAllByRole("radio")
+      .map((r) => r.id),
+  ).toEqual(["credential-method-api_key", "credential-method-chatgpt"]);
+  expect(within(dialog).getByText("Untested · beta")).toBeVisible();
+  await userEvent.click(method);
+  expect(await within(dialog).findByRole("button", { name: "Start sign-in" })).toBeVisible();
+  expect(primary(dialog)).toBeNull();
+});

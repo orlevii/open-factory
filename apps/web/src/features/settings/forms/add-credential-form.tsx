@@ -15,7 +15,9 @@ import { FormField } from "@/components/form-field";
 import { useOutcome } from "@/components/forms/form-outcome";
 import { useFieldErrors } from "@/components/forms/use-field-errors";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { createCredential } from "@/features/settings/api";
+import { createCredential, credentialsQueryOptions } from "@/features/settings/api";
+import { codexSignInQueryOptions } from "@/features/settings/codex-sign-in/api";
+import { ChatgptSignIn, UntestedBadge } from "@/features/settings/codex-sign-in/chatgpt-sign-in";
 import { isLiveCreate, signInQueryOptions } from "@/features/settings/sign-in/api";
 import { SignInPanel } from "@/features/settings/sign-in/sign-in-panel";
 import { useSignIn } from "@/features/settings/sign-in/use-sign-in";
@@ -30,24 +32,31 @@ import {
 } from "./form-frame";
 import { enterValueMessage, TokenField, valueNoun, verdictOf } from "./shared";
 
+const isPaste = (m: Method): m is PasteMethod => m === "paste_token" || m === "api_key";
 const cap = (s: string) => s[0]?.toUpperCase() + s.slice(1);
 type Field = "name" | "value" | "code";
 const FIELDS: readonly Field[] = ["name", "value", "code"];
 
 /** How the credential is added (spec §8.1): UI state only; the first two store an `oauth_token`. */
-type Method = "sign_in" | "paste_token" | "api_key";
-type PasteMethod = Exclude<Method, "sign_in">;
+type Method = "sign_in" | "paste_token" | "api_key" | "chatgpt";
+type PasteMethod = "paste_token" | "api_key";
 const METHODS: readonly { value: Method; label: string }[] = [
   { value: "sign_in", label: "Sign in with Claude" },
   { value: "paste_token", label: "Paste a token" },
   { value: "api_key", label: "Paste an API key" },
+  // Codex only, offered while the server says device sign-in is available (not a harness credential kind of its own list).
+  { value: "chatgpt", label: "Sign in with ChatGPT" },
 ];
 const KIND_OF: Record<PasteMethod, CredentialKind> = {
   paste_token: "oauth_token",
   api_key: "api_key",
 };
 /** The kind each Method stores: a harness offers only the Methods of the kinds it has (Codex: API keys). */
-const KIND_OF_METHOD: Record<Method, CredentialKind> = { sign_in: "oauth_token", ...KIND_OF };
+const KIND_OF_METHOD: Record<Method, CredentialKind> = {
+  sign_in: "oauth_token",
+  chatgpt: "chatgpt",
+  ...KIND_OF,
+};
 const CLAUDE: { id: HarnessId; credentialKinds: readonly CredentialKind[] } = {
   id: "claude",
   credentialKinds: ["oauth_token", "api_key"],
@@ -106,7 +115,17 @@ export function AddCredentialForm({
   const [pickedHarness, setPickedHarness] = useState<HarnessId>();
   const harness = harnesses?.find((h) => h.id === pickedHarness) ?? harnesses?.[0] ?? fixed;
   // Derived in render: unavailable sign-in falls back to Paste a token, so no footer shows a dead primary (R1).
-  const methods = METHODS.filter((m) => harness.credentialKinds.includes(KIND_OF_METHOD[m.value]));
+  // Codex's ChatGPT sign-in is offered by the sign-in route's own answer; a failed or pending GET offers nothing.
+  const { data: codexStatus } = useQuery({
+    ...codexSignInQueryOptions,
+    enabled: harness.id === "codex",
+  });
+  const chatgptOffered = harness.id === "codex" && codexStatus?.available === true;
+  const methods = METHODS.filter((m) =>
+    m.value === "chatgpt"
+      ? chatgptOffered
+      : harness.credentialKinds.includes(KIND_OF_METHOD[m.value]),
+  );
   // One kind reads "API key" where the harness has no other; the harness's note sits under its kind.
   const labelOf = (m: { value: Method; label: string }) =>
     m.value === "api_key" && methods.length === 1 ? "API key" : m.label;
@@ -128,7 +147,7 @@ export function AddCredentialForm({
         return existing.includes(name) ? FORM_MSG.nameTaken : undefined;
       },
       value: () =>
-        method !== "sign_in" && values[method].trim() === ""
+        isPaste(method) && values[method].trim() === ""
           ? enterValueMessage(KIND_OF[method])
           : undefined,
     },
@@ -138,6 +157,13 @@ export function AddCredentialForm({
     void qc.invalidateQueries({ queryKey: setupQueryOptions.queryKey });
     onDone(c);
   };
+  // The panel has settled the credential on the server: the list has it, the form hands it to its host.
+  async function finishChatgpt(n: string) {
+    const list = await qc.fetchQuery({ ...credentialsQueryOptions, staleTime: 0 });
+    const c = list.find((x) => x.name === n);
+    if (c) done(c);
+    else onCancel();
+  }
   const s = useSignIn({ purpose: "create", fields: f, outcome: o, onDone: done });
   const signingIn = method === "sign_in";
   const busy = signingIn && (s.phase === "exchanging" || s.phase === "verifying");
@@ -176,12 +202,15 @@ export function AddCredentialForm({
   }
 
   function submit() {
-    if (method !== "sign_in") return void paste(method);
+    if (isPaste(method)) return void paste(method);
+    // ChatGPT has its own Start sign-in inside the panel.
+    if (method === "chatgpt") return;
     // R8: Start runs no field checks; Name is checked only at the code submit.
     if (s.phase !== "ready") return void s.start();
     if (f.submit(["name"])) void s.submit(name);
   }
 
+  const chatgpt = method === "chatgpt";
   const submitLabel = !signingIn
     ? "Verify and add"
     : s.phase === "ready"
@@ -212,6 +241,7 @@ export function AddCredentialForm({
       outcome={o.outcome}
       // A restored attempt moves focus itself (to Open sign-in page), so the frame's mount focus stays off.
       autoFocus={!restoring}
+      hideSubmit={chatgpt}
       embed={embed}
       ref={formRef}
     >
@@ -301,6 +331,7 @@ export function AddCredentialForm({
                   />
                   <span className="grid">
                     {labelOf(m)}
+                    {m.value === "chatgpt" && <UntestedBadge />}
                     {hintOf(m.value) && (
                       <span className="text-xs text-muted-foreground">{hintOf(m.value)}</span>
                     )}
@@ -311,9 +342,17 @@ export function AddCredentialForm({
           )}
         </FieldShell>
       ) : null}
-      {method === "sign_in" ? (
+      {method === "chatgpt" ? (
+        <ChatgptSignIn
+          key={harness.id}
+          purpose="create"
+          name={name}
+          beforeStart={() => f.submit(["name"])}
+          onDone={({ name: n }) => void finishChatgpt(n)}
+        />
+      ) : method === "sign_in" ? (
         <SignInPanel s={s} frame={frame === "inline" ? "inline" : "sheet"} codeRef={codeRef} />
-      ) : (
+      ) : isPaste(method) ? (
         <TokenField
           key={method}
           name="credential-value"
@@ -328,7 +367,7 @@ export function AddCredentialForm({
           verdict={{ error: f.errors.value, warning }}
           kind={KIND_OF[method]}
         />
-      )}
+      ) : null}
     </FormFrame>
   );
 }

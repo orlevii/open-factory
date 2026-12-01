@@ -1,0 +1,253 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import {
+  createFakeCodex,
+  type FakeCodex,
+  type FakeCodexScenario,
+} from "@open-factory/harness/testing";
+import { MSG } from "@open-factory/shared";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CODEX_LOGIN_TTL_MS, CodexDeviceLogin } from "./device-login.ts";
+
+// Synthetic values only; the fake Codex needs no network and no key.
+const CODE = "ABCD-EFGH5";
+const URL_ = "https://auth.openai.com/codex/device";
+const BYTES = Buffer.from("SYNTHETIC-AUTH-JSON");
+
+let root: string;
+let loginDir: string;
+const fakes: FakeCodex[] = [];
+let logins: CodexDeviceLogin[] = [];
+
+beforeEach(() => {
+  root = mkdtempSync(path.join(tmpdir(), "of-codex-login-"));
+  loginDir = path.join(root, "state", "codex-login");
+});
+afterEach(async () => {
+  await Promise.all(logins.map((l) => l.close()));
+  logins = [];
+  for (const f of fakes.splice(0)) rmSync(f.dir, { recursive: true, force: true });
+  rmSync(root, { recursive: true, force: true });
+});
+
+/** A manual clock: timers fire only when the test advances it. */
+function clock() {
+  let now = 0;
+  let next = 0;
+  const timers = new Map<number, { at: number; fn: () => void }>();
+  const setTimer = ((fn: () => void, ms: number) => {
+    const id = ++next;
+    timers.set(id, { at: now + ms, fn });
+    return id;
+  }) as unknown as typeof setTimeout;
+  const clearTimer = ((id: number) => void timers.delete(id)) as unknown as typeof clearTimeout;
+  const advance = (ms: number) => {
+    now += ms;
+    for (const [id, t] of [...timers]) {
+      if (t.at <= now) {
+        timers.delete(id);
+        t.fn();
+      }
+    }
+  };
+  return { setTimer, clearTimer, advance };
+}
+
+function make(
+  scenario: string | FakeCodexScenario,
+  o: { ids?: string[]; store?: Parameters<typeof build>[1] } = {},
+) {
+  const fake = createFakeCodex({ scenario });
+  fakes.push(fake);
+  return { fake, ...build(fake, o.store, o.ids) };
+}
+
+function build(
+  fake: FakeCodex,
+  store?: (r: {
+    name?: string;
+    replace?: string;
+  }) => Promise<{ outcome: "added" | "updated"; name: string }>,
+  ids?: string[],
+) {
+  const clk = clock();
+  const info = vi.fn();
+  let n = 0;
+  const readAuthFile = vi.fn(async (_file: string) => ({
+    ok: true as const,
+    accountId: "acct-1",
+    bytes: BYTES,
+  }));
+  const save = vi.fn(
+    store ?? (async (r) => ({ outcome: "added" as const, name: r.name ?? "chatgpt" })),
+  );
+  const login = new CodexDeviceLogin({
+    bin: fake.bin,
+    loginDir,
+    readAuthFile,
+    store: save,
+    setTimer: clk.setTimer,
+    clearTimer: clk.clearTimer,
+    newId: () => ids?.[n++] ?? `attempt-${++n}`,
+    log: { info },
+  });
+  logins.push(login);
+  return { login, clk, info, readAuthFile, save };
+}
+
+describe("CodexDeviceLogin", () => {
+  it("starting a sign-in shows the verification URL and the code", async () => {
+    const { login } = make("codex-login-silent");
+    const v = await login.start("u1", { name: "Work" });
+    expect(v).toMatchObject({
+      state: "awaiting_approval",
+      verificationUrl: URL_,
+      userCode: CODE,
+      purpose: "create",
+      name: "Work",
+    });
+    expect(login.view("u1")).toEqual(v);
+  });
+
+  it("the throwaway home holds only the file-store config, and app-server gets a minimal env", async () => {
+    const { login, fake } = make("codex-login-silent");
+    const v = await login.start("u1", {});
+    const home = path.join(loginDir, v.attemptId);
+    expect(readFileSync(path.join(home, "config.toml"), "utf8")).toBe(
+      'cli_auth_credentials_store = "file"\n',
+    );
+    expect(statSync(home).mode & 0o777).toBe(0o700);
+    const start = fake.log().find((e) => e.kind === "start");
+    expect(start).toMatchObject({
+      argv: [
+        "app-server",
+        "--disable",
+        "plugins",
+        "--disable",
+        "remote_plugin",
+        "--disable",
+        "apps",
+      ],
+    });
+    // The wrapper adds FAKE_CODEX_* and the shell adds PWD; nothing else from the factory's env gets through.
+    const env = (start as { env: Record<string, string> }).env;
+    expect(
+      Object.keys(env)
+        .filter((k) => !/^(FAKE_CODEX_|PWD$|SHLVL$|_$)/.test(k))
+        .sort(),
+    ).toEqual(["CODEX_HOME", "HOME", "PATH"]);
+    expect((start as { env: Record<string, string> }).env.CODEX_HOME).toBe(home);
+  });
+
+  it("login/completed with success moves to storing and settles via the store", async () => {
+    const { login, readAuthFile, save } = make("codex-login-ok");
+    const v = await login.start("u1", { name: "Work" });
+    const done = await login.wait("u1", v.attemptId);
+    expect(done).toMatchObject({ state: "settled", outcome: "added", name: "Work" });
+    expect(done.userCode).toBeUndefined();
+    expect(readAuthFile).toHaveBeenCalledWith(path.join(loginDir, v.attemptId, "auth.json"));
+    expect(save).toHaveBeenCalledWith({ accountId: "acct-1", bytes: BYTES, name: "Work" });
+    await vi.waitFor(() => expect(existsSync(path.join(loginDir, v.attemptId))).toBe(false));
+  });
+
+  it("login/completed with success:false fails with no detail", async () => {
+    const { login, save, info } = make("codex-login-fail");
+    const v = await login.start("u1", {});
+    const done = await login.wait("u1", v.attemptId);
+    expect(done).toEqual({ attemptId: v.attemptId, state: "failed", purpose: "create" });
+    expect(save).not.toHaveBeenCalled();
+    expect(JSON.stringify(info.mock.calls)).not.toContain(CODE);
+    expect(info).toHaveBeenLastCalledWith(
+      { userId: "u1", attemptId: v.attemptId, reason: "login_failed" },
+      "sign-in ended",
+    );
+    await vi.waitFor(() => expect(existsSync(path.join(loginDir, v.attemptId))).toBe(false));
+  });
+
+  it("an unusable auth file fails the attempt and stores nothing", async () => {
+    const { login, readAuthFile, save } = make("codex-login-ok");
+    readAuthFile.mockResolvedValueOnce({ ok: false } as never);
+    const v = await login.start("u1", {});
+    expect((await login.wait("u1", v.attemptId)).state).toBe("failed");
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("five minutes without completion expires the attempt, cancels the login and deletes the home", async () => {
+    const { login, clk, fake } = make("codex-login-silent");
+    const v = await login.start("u1", {});
+    const home = path.join(loginDir, v.attemptId);
+    const waiting = login.wait("u1", v.attemptId);
+    clk.advance(CODEX_LOGIN_TTL_MS);
+    expect((await waiting).state).toBe("expired");
+    await vi.waitFor(() => expect(existsSync(home)).toBe(false));
+    expect(
+      fake
+        .log()
+        .some(
+          (e) =>
+            e.kind === "rpc" &&
+            e.method === "account/login/cancel" &&
+            (e.params as { loginId: string }).loginId === "login-1",
+        ),
+    ).toBe(true);
+    expect(login.view("u1")).toEqual({
+      attemptId: v.attemptId,
+      state: "expired",
+      purpose: "create",
+    });
+  });
+
+  it("cancel kills app-server and deletes the home", async () => {
+    const { login, fake } = make("codex-login-silent");
+    const v = await login.start("u1", {});
+    await login.cancel("u1", v.attemptId);
+    expect(existsSync(path.join(loginDir, v.attemptId))).toBe(false);
+    expect(login.view("u1")).toBeNull();
+    expect(fake.log().some((e) => e.kind === "exit")).toBe(true);
+    await login.cancel("u1", v.attemptId); // idempotent
+  });
+
+  it("close() ends every live attempt", async () => {
+    const { login, fake } = make("codex-login-silent");
+    const a = await login.start("u1", {});
+    const b = await login.start("u2", {});
+    await login.close();
+    for (const v of [a, b]) expect(existsSync(path.join(loginDir, v.attemptId))).toBe(false);
+    expect(fake.log().filter((e) => e.kind === "exit")).toHaveLength(2);
+    expect(login.view("u1")).toBeNull();
+  });
+
+  it("a new start replaces the same user's attempt", async () => {
+    const { login } = make("codex-login-silent");
+    const a = await login.start("u1", {});
+    const b = await login.start("u1", {});
+    expect(b.attemptId).not.toBe(a.attemptId);
+    await expect(login.wait("u1", a.attemptId)).rejects.toMatchObject({ code: "sign_in_replaced" });
+    await vi.waitFor(() => expect(existsSync(path.join(loginDir, a.attemptId))).toBe(false));
+  });
+
+  it.each([
+    ["URL", { verificationUrl: "https://evil.example/codex/device", userCode: CODE }],
+    ["code", { verificationUrl: URL_, userCode: "ab cd" }],
+  ])("an unexpected verification %s fails the attempt", async (_n, bad) => {
+    const { login, fake } = make({
+      onTurn: [],
+      login: { start: { type: "chatgptDeviceCode", loginId: "login-1", ...bad } },
+    });
+    const v = await login.start("u1", {});
+    expect(v).toEqual({ attemptId: v.attemptId, state: "failed", purpose: "create" });
+    await vi.waitFor(() => expect(existsSync(path.join(loginDir, v.attemptId))).toBe(false));
+    expect(fake.log().some((e) => e.kind === "exit")).toBe(true);
+  });
+
+  it("a fourth live attempt is refused", async () => {
+    const { login } = make("codex-login-silent");
+    for (const u of ["u1", "u2", "u3"]) await login.start(u, {});
+    await expect(login.start("u4", {})).rejects.toMatchObject({
+      status: 429,
+      code: "sign_in_busy",
+      message: MSG.signInBusy,
+    });
+  });
+});

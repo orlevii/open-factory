@@ -366,6 +366,15 @@ test("the selected rail row has no tooth and the selected fill", async () => {
   expect(charlie.querySelector(".of-tooth")).toBeNull();
 });
 
+test("every agent row's name carries a tooltip with its facts, truncated or not", async () => {
+  setup({ list: agents({ a: { status: "working" } }) });
+  await screen.findByRole("tree");
+  await userEvent.hover(
+    within(row("Alpha")).getByText("Alpha", { selector: "span:not(.sr-only)" }),
+  );
+  expect(await screen.findByRole("tooltip")).toHaveTextContent(/Alpha · /);
+});
+
 test("collapsed rail: the whole link is the tooltip's trigger, mounted only on hover", async () => {
   setup({ list: agents({ a: { status: "working" } }), collapsedRail: true });
   const rail = await screen.findByRole("navigation", { name: "Agents" });
@@ -374,6 +383,44 @@ test("collapsed rail: the whole link is the tooltip's trigger, mounted only on h
   // A pointer entering the link anywhere, its corner included, not only over the 20px avatar.
   fireEvent.pointerEnter(link);
   expect(await screen.findByRole("tooltip")).toHaveTextContent(/Alpha · @a · /);
+});
+
+test("collapsed rail: the tooltip and the accessible name read @handle · Codex · local", async () => {
+  setup({
+    list: agents({ a: { harness: "codex", runtime: "local", status: "working" } }),
+    collapsedRail: true,
+  });
+  const rail = await screen.findByRole("navigation", { name: "Agents" });
+  const link = within(rail).getByRole("link", { name: /Alpha/ });
+  expect(link).toHaveAccessibleName(/@a · Codex · local/);
+  fireEvent.pointerEnter(link);
+  expect(await screen.findByRole("tooltip")).toHaveTextContent("@a · Codex · local");
+  // No mark: nothing visible beyond the avatar.
+  expect(link.querySelector("svg[aria-label=Warning]")).toBeNull();
+});
+
+test("a row's accessible name carries its harness, and local only when it is", async () => {
+  setup({
+    list: agents({
+      a: { harness: "codex", runtime: "local" },
+      b: { harness: "claude", runtime: "docker" },
+      c: {
+        harness: "claude",
+        runtime: "local",
+        reportsTo: { kind: "agent", ref: refFor("a"), handle: "a" },
+      },
+    }),
+  });
+  const tree = await screen.findByRole("tree");
+  expect(within(tree).getByRole("treeitem", { name: /Alpha/ })).toHaveAccessibleName(
+    /@a · Codex · local/,
+  );
+  const bravo = within(tree).getByRole("treeitem", { name: /Bravo/ });
+  expect(bravo).toHaveAccessibleName(/@b · Claude Code/);
+  expect(bravo).not.toHaveAccessibleName(/local/);
+  const charlie = within(tree).getByRole("treeitem", { name: /Charlie/ });
+  expect(charlie).toHaveAccessibleName(/@c · Claude Code/);
+  expect(charlie).not.toHaveAccessibleName(/local/);
 });
 
 test("a click through the rail's open tooltip still follows the link", async () => {

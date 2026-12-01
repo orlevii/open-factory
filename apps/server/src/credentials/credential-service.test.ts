@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@open-factory/db";
@@ -370,6 +370,56 @@ test("a credential used only through a spawner can't be deleted", async () => {
   });
 });
 
+/** A live spawned agent whose own agent.yaml names `credentialName` (copied from its profile at spawn). */
+async function spawnedOwning(handle: string, spawnerId: string, credentialName: string) {
+  const a = await seedConfigAgent(t.db, home, {
+    handle,
+    reportsTo: spawnerId,
+    yaml: `harness: claude\nruntime: local\ncredential: ${credentialName}\n`,
+  });
+  return a.id;
+}
+
+async function makeCredential(name: string) {
+  result = { ok: true };
+  await svc.create({ name, harness: "claude", kind: "api_key", value: "k", expiresAt: null });
+}
+
+test("a credential only a live spawned agent's own copy names can't be deleted", async () => {
+  await makeCredential("own-copy");
+  const lead = await agentUsing("own-lead", "own-lead-cred");
+  await spawnedOwning("own-kid", lead, "own-copy");
+  await expect(svc.remove("own-copy")).rejects.toMatchObject({
+    status: 409,
+    code: "credential_in_use",
+    extra: { usedBy: ["own-kid"], archivedUsedBy: [] },
+  });
+});
+
+test("rotating restarts a child on its own credential, and not when only its spawner's rotates", async () => {
+  await makeCredential("kid-own");
+  await makeCredential("lead-own");
+  const lead = await agentUsing("rot-lead", "lead-own");
+  const kid = await spawnedOwning("rot-kid", lead, "kid-own");
+  const follower = await spawnedBy("rot-follower", lead);
+  restarts.length = 0;
+  await svc.replace("kid-own", "k2");
+  expect(restarts).toEqual([kid]);
+  restarts.length = 0;
+  await svc.replace("lead-own", "k3");
+  expect(restarts.sort()).toEqual([lead, follower].sort());
+});
+
+test("usedBy of a spawner's credential doesn't list the lead for a child with its own", async () => {
+  await makeCredential("lead-only");
+  await makeCredential("kid-only");
+  const lead = await agentUsing("ub-lead", "lead-only");
+  await spawnedOwning("ub-kid", lead, "kid-only");
+  const named = async (n: string) => (await svc.list()).find((c) => c.name === n)?.usedBy;
+  expect(await named("lead-only")).toEqual(["ub-lead"]);
+  expect(await named("kid-only")).toEqual(["ub-kid"]);
+});
+
 test("a credential nobody names is deleted", async () => {
   result = { ok: true };
   await svc.create({
@@ -625,4 +675,68 @@ test("the create body refuses a Codex oauth_token (400 by schema)", () => {
     value: "sk-test-FAKE",
   });
   expect(r.success).toBe(false);
+});
+
+async function mkCred(name: string) {
+  result = { ok: true };
+  await svc.create({ name, harness: "claude", kind: "api_key", value: "k", expiresAt: null });
+}
+
+async function profileNaming(name: string, credential: string, opts: { unparsed?: boolean } = {}) {
+  const dir = path.join(home, "profiles", name);
+  mkdirSync(dir, { recursive: true });
+  const raw = `harness: claude\ncredential: ${credential}\n`;
+  writeFileSync(path.join(dir, "profile.yaml"), raw);
+  await t.db.insert(schema.profiles).values({
+    name,
+    path: dir,
+    config: opts.unparsed
+      ? null
+      : ({ harness: "claude", credential, bundledSkills: [] } as unknown as never),
+    issues: [],
+    contentHash: "h",
+    valid: !opts.unparsed,
+    scannedAt: new Date(),
+  });
+}
+
+test("deleting a credential only a profile names is refused with 409 and lists the profile", async () => {
+  await mkCred("prof-only");
+  await profileNaming("designer", "prof-only");
+  await expect(svc.remove("prof-only")).rejects.toMatchObject({
+    status: 409,
+    code: "credential_in_use",
+    message: "Used by 1 profile. Switch them first.",
+    extra: { usedBy: [], archivedUsedBy: [], profiles: ["designer"] },
+  });
+  expect(await rowOf("prof-only")).toBeTruthy();
+});
+
+test("a profile whose yaml is invalid still blocks the delete through its raw yaml", async () => {
+  await mkCred("raw-named");
+  await profileNaming("broken-prof", "raw-named", { unparsed: true });
+  await expect(svc.remove("raw-named")).rejects.toMatchObject({
+    code: "credential_in_use",
+    extra: { profiles: ["broken-prof"] },
+  });
+});
+
+test("the in-use message names agents and counts profiles", async () => {
+  await mkCred("shared");
+  await agentUsing("dev", "shared");
+  await agentUsing("lead2", "shared");
+  await profileNaming("p-one", "shared");
+  await profileNaming("p-two", "shared");
+  await expect(svc.remove("shared")).rejects.toMatchObject({
+    message: "Used by @dev, @lead2 and 2 profiles. Switch them first.",
+    extra: { usedBy: ["dev", "lead2"], profiles: ["p-one", "p-two"] },
+  });
+});
+
+test("a credential's summary counts the profiles that name it", async () => {
+  await mkCred("counted");
+  await profileNaming("p-counted", "counted");
+  const s = (await svc.list()).find((c) => c.name === "counted");
+  expect(s?.profilesUsing).toBe(1);
+  expect((await svc.list()).find((c) => c.name === "prof-only")?.profilesUsing).toBe(1);
 });

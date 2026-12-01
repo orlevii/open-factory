@@ -45,6 +45,7 @@ const cred = (o: Partial<CredentialSummary> = {}): CredentialSummary => ({
   rejected: false,
   usedBy: [],
   archivedUsedBy: [],
+  profilesUsing: 0,
   rateLimit: null,
   ...o,
 });
@@ -336,6 +337,7 @@ test("a credential taken while the dialog was open shows a crimson row line link
               message: "Used by @lead. Change their credential first.",
               usedBy: ["lead"],
               archivedUsedBy: [],
+              profiles: [],
             },
           },
           409,

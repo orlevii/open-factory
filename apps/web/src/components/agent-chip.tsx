@@ -24,12 +24,14 @@ function isTruncated(root: HTMLElement): boolean {
 }
 
 /** Wraps a truncating element. At rest it is a plain span; the Radix tooltip mounts only while a
- *  pointer or focus that found the content cut off stays, so a list of chips carries no tooltip roots. */
+ *  pointer or focus that found the content cut off stays, so a list of chips carries no tooltip roots. With `always`
+ *  (the sidebar rows, whose tooltip states the harness and runtime) it mounts one Radix tooltip root per row. */
 export function TruncTooltip({
   text,
   className,
   dir,
   alsoWhen,
+  always,
   children,
 }: {
   text: string;
@@ -38,6 +40,9 @@ export function TruncTooltip({
   dir?: "auto";
   /** Another reason to show the tooltip, checked on hover or focus (a chip's hidden handle). */
   alsoWhen?(el: HTMLElement): boolean;
+  /** Tooltip whether or not the content is cut off (a sidebar row's facts): it waits the provider's delay, then
+   *  neighbours open at once (DESIGN.md → Popovers), unlike the armed tooltip, which opens as it mounts. */
+  always?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLSpanElement>(null);
@@ -60,11 +65,11 @@ export function TruncTooltip({
       {children}
     </span>
   );
-  if (!armed) return span;
+  if (!armed && !always) return span;
   return (
     // Unmounted on leave or blur, not on close: Radix closes on pointer down, and dropping the
     // trigger then would swallow the click meant for an enclosing link.
-    <Tooltip defaultOpen>
+    <Tooltip defaultOpen={!always}>
       <TooltipTrigger asChild>{span}</TooltipTrigger>
       <TooltipContent>{text}</TooltipContent>
     </Tooltip>

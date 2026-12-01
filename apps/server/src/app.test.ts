@@ -221,8 +221,8 @@ test("a spawner's spawn_agent lists exactly its allowed profiles that exist and 
     expect(spawn?.inputSchema.properties.profile?.enum).toEqual(["reviewer", "designer"]);
     expect(spawn?.description.split("\n\nYour profiles:\n")[1]).toBe(
       [
-        "- designer: Designs UI flows and reviews visual changes. Skills: frontend-design, impeccable",
-        "- reviewer: Reviews PRs.",
+        "- designer (Claude Code): Designs UI flows and reviews visual changes. Skills: frontend-design, impeccable",
+        "- reviewer (Claude Code): Reviews PRs.",
       ].join("\n"),
     );
     // Nothing it may spawn exists: no spawn_agent, but it can still end children it has.

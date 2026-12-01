@@ -236,8 +236,12 @@ export class ProfileIndex {
 
   async context(): Promise<ValidationContext> {
     const secrets = await this.db.select({ key: schema.secrets.key }).from(schema.secrets);
+    const credentials = await this.db
+      .select({ name: schema.credentials.name, harness: schema.credentials.harness })
+      .from(schema.credentials);
     return {
       secrets: new Set(secrets.map((s) => s.key)),
+      credentials: new Map(credentials.map((c) => [c.name, c.harness])),
       kits: await this.kits.validNames(),
       library: this.library,
       localRuntimeAllowed: this.serverConfig.allowLocalRuntime,
@@ -253,7 +257,9 @@ export class ProfileIndex {
    */
   async spawnable(
     maySpawn: string[],
-  ): Promise<{ name: string; description: string; skills: string[]; kits: string[] }[]> {
+  ): Promise<
+    { name: string; description: string; harness: HarnessId; skills: string[]; kits: string[] }[]
+  > {
     const names = [...new Set(maySpawn)];
     if (!names.length) return [];
     const rows = await this.db
@@ -266,7 +272,13 @@ export class ProfileIndex {
       .where(inArray(schema.profiles.name, names));
     const configs = new Map<string, ProfileIndexed>();
     for (const r of rows) if (r.valid && r.config) configs.set(r.name, r.config);
-    const out: { name: string; description: string; skills: string[]; kits: string[] }[] = [];
+    const out: {
+      name: string;
+      description: string;
+      harness: HarnessId;
+      skills: string[];
+      kits: string[];
+    }[] = [];
     const kitRows = [...configs.values()].some((c) => c.kits.length)
       ? new Map(
           (await this.kits.indexed()).flatMap((k) =>
@@ -317,6 +329,7 @@ export class ProfileIndex {
       out.push({
         name,
         description: c.description,
+        harness: c.harness,
         skills: resolveCapabilities(layers)
           .skills.map((e) => e.key)
           .sort(),
@@ -646,11 +659,13 @@ export class ProfileIndex {
     const was = await validateProfile(dir, name, { ...ctx, mode: "write" });
     const now = await validateProfile(dir, name, { ...ctx, mode: "write" }, { [file]: content });
     const had = new Set(
-      [...was.issues, ...(await this.agentRules(docOf(was), docOf(was), ctx, actor))].map(issueKey),
+      [...was.issues, ...(await this.agentRules(docOf(was), docOf(was), ctx, actor, name))].map(
+        issueKey,
+      ),
     );
     const caused = dedupe([
       ...now.issues.filter((i) => i.severity === "error"),
-      ...(await this.agentRules(docOf(was), docOf(now), ctx, actor)),
+      ...(await this.agentRules(docOf(was), docOf(now), ctx, actor, name)),
     ]).filter((i) => !had.has(issueKey(i)));
     if (caused.length) throw invalidConfig(caused);
   }
@@ -666,6 +681,7 @@ export class ProfileIndex {
     after: ConfigDoc,
     ctx: ValidationContext,
     actor: Extract<Actor, { kind: "agent" }>,
+    name: string,
   ) {
     const runtime = this.policy.runtimeOf(before.yaml.runtime);
     if (touchesLocalRuntime({ profileRuntime: runtime })) {
@@ -681,13 +697,14 @@ export class ProfileIndex {
     return validateConfigWrite({
       ...(efforts ? { efforts } : {}),
       target: "profile",
+      name,
       persistent: false,
       before: { ...before, yaml: { ...before.yaml, runtime } },
       after: { ...after, yaml: { ...after.yaml, runtime: afterRuntime } },
       actor,
       refs: {
         projects: new Set(),
-        credentials: new Map(),
+        credentials: ctx.credentials,
         profiles: new Set(),
         secrets: ctx.secrets,
         kits: ctx.kits,
@@ -920,7 +937,13 @@ export class ProfileIndex {
    * agent can't create a profile that would run locally (rule 7): with no `runtime:` it runs on docker.
    */
   async create(
-    b: { name: string; displayName?: string; description: string; harness?: HarnessId },
+    b: {
+      name: string;
+      displayName?: string;
+      description: string;
+      harness?: HarnessId;
+      credential?: string;
+    },
     actor: Actor,
   ): Promise<{ issues: ProfileIssue[] }> {
     const description = checkNew(b);
@@ -942,11 +965,21 @@ export class ProfileIndex {
             ...(displayName !== undefined ? { display_name: displayName } : {}),
             description,
             harness,
+            ...(b.credential !== undefined ? { credential: b.credential } : {}),
           },
           { lineWidth: 0 },
         );
         await writeFile(path.join(dir, "profile.yaml"), yaml);
         await writeFile(path.join(dir, "AGENTS.md"), `# ${displayName ?? b.name}\n`);
+        // A credential is judged at the write, like a secret key: a refusal leaves nothing behind.
+        if (b.credential !== undefined) {
+          const v = await validateProfile(dir, b.name, {
+            ...(await this.context()),
+            mode: "write",
+          });
+          const issues = v.issues.filter((i) => i.severity === "error");
+          if (issues.length) throw invalidConfig(issues);
+        }
       } catch (e) {
         await rm(dir, { recursive: true, force: true });
         throw e;
@@ -1002,7 +1035,7 @@ export class ProfileIndex {
     if (b.harness !== undefined && b.harness !== src.row.config.harness)
       throw new FieldError("harness", HARNESS_FIXED);
     if (actor.kind === "agent") {
-      const issues = await this.agentRules(src.doc, src.doc, await this.context(), actor);
+      const issues = await this.agentRules(src.doc, src.doc, await this.context(), actor, b.name);
       if (issues.length) throw invalidConfig(issues);
     } else {
       // A copy of a local profile is a new local profile: its own acknowledgement (spec §13.1).
@@ -1073,7 +1106,7 @@ export class ProfileIndex {
     const v = await validateProfile(dir, name, { ...ctx, mode: "write" });
     const issues = dedupe([
       ...v.issues.filter((i) => i.severity === "error"),
-      ...(await this.agentRules(before, docOf(v), ctx, actor)),
+      ...(await this.agentRules(before, docOf(v), ctx, actor, name)),
     ]);
     if (issues.length) throw invalidConfig(issues);
   }
@@ -1209,7 +1242,9 @@ export class ProfileIndex {
         const v = await validateProfile(staging, b.name, { ...ctx, mode: "write" });
         const issues = dedupe([
           ...v.issues.filter((i) => i.severity === "error"),
-          ...(actor.kind === "agent" ? await this.agentRules(docOf(v), docOf(v), ctx, actor) : []),
+          ...(actor.kind === "agent"
+            ? await this.agentRules(docOf(v), docOf(v), ctx, actor, b.name)
+            : []),
         ]);
         if (issues.length) throw invalidConfig(issues);
         try {

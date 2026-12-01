@@ -25,6 +25,7 @@ export function PickAddMany({
   trigger,
   onPick,
   refusalExtra,
+  onHighlight,
 }: {
   slot: AddSlot;
   label: string;
@@ -45,6 +46,8 @@ export function PickAddMany({
    * itself: it clears the refusal and marks the value as the one to reveal on close.
    */
   refusalExtra?: (value: string, accept: () => void) => ReactNode;
+  /** The option under the highlight (hover or arrow keys) while open; "" when none or right after a pick. */
+  onHighlight?: (value: string) => void;
 }) {
   // `picked` may be a fresh array each render (the draft is read tolerantly): its joined names are the key.
   const key = picked.join("\0");
@@ -97,6 +100,7 @@ export function PickAddMany({
           )
         }
         multiple={multiple}
+        onHighlight={onHighlight}
         trigger={trigger}
         onOpen={() => {
           setSaid("");

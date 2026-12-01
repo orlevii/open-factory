@@ -7,23 +7,35 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@open-factory/db";
+import { createFakeCodex } from "@open-factory/harness/testing";
 import { eq } from "drizzle-orm";
 import { afterEach, expect, test } from "vitest";
+import { parse } from "yaml";
 import { ev, FakeDriver, type FakeProcess } from "../agents/testing/fake-driver.ts";
 import { callTool, mcpCall } from "../mcp/testing/mcp-client.ts";
+import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
 import { agentRefOf, agentRowOf, makeTestApp, runtimeOf } from "../test/helpers.ts";
 import { seedTestUser } from "../test/principals.ts";
 import { agentConfigDir, agentWorkdir } from "../workspace/paths.ts";
 
 let t: Awaited<ReturnType<typeof makeTestApp>> | undefined;
+/** Temp dirs the cross-harness helpers make; removed after each test. */
+const tmpDirs: string[] = [];
+const tmpDir = (prefix: string) => {
+  const d = mkdtempSync(path.join(tmpdir(), prefix));
+  tmpDirs.push(d);
+  return d;
+};
 afterEach(async () => {
   await t?.close();
   t = undefined;
+  for (const d of tmpDirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
 /** An envelope sender is a mention; the scenario reads its handle. */
@@ -364,7 +376,9 @@ test("spawn grants kit and default secrets and lists the profile's kits: the chi
   const spawnTool = (listed.json.result.tools as { name: string; description: string }[]).find(
     (x) => x.name === "spawn_agent",
   );
-  expect(spawnTool?.description).toContain("- designer: The designer. Skills: figma. Kits: design");
+  expect(spawnTool?.description).toContain(
+    "- designer (Claude Code): The designer. Skills: figma. Kits: design",
+  );
   expect(spawnTool?.description).not.toContain("KIT_TOKEN");
   const r = await callTool(
     url,
@@ -514,4 +528,230 @@ test("kit projects stay with the spawner: kit design lists acme-web; the CTO hol
   expect(
     readdirSync(path.join(agentWorkdir(h.factoryHome, ctoRow?.ref ?? ""), "projects")),
   ).toEqual(["acme-api"]);
+});
+
+const cliBundle = () => {
+  const file = path.join(tmpDir("of-cli-"), "cli.js");
+  writeFileSync(file, "");
+  return file;
+};
+
+/**
+ * A lead on `leadHarness` (running, credentialed, holding project `app`) that may spawn `cross`, a profile of the other
+ * harness with its own credential; both harnesses run on fake drivers. `spawn` is the lead's own `spawn_agent` call.
+ */
+async function crossSetup(
+  leadHarness: "claude" | "codex",
+  profileYaml: string,
+  runtime: "local" | "docker" = "local",
+) {
+  const childHarness = leadHarness === "claude" ? "codex" : "claude";
+  const drivers = { claude: new FakeDriver(), codex: new FakeDriver() };
+  const docker = new FakeDockerClient();
+  t = await makeTestApp({
+    // The binary only has to answer the install probe: the drivers are fakes.
+    env: {
+      FACTORY_CODEX_BIN: createFakeCodex({ scenario: { onTurn: [] }, dir: tmpDir("fake-codex-") })
+        .bin,
+      // A Docker child mounts the CLI bundle: a file is enough for the start's check.
+      FACTORY_CLI_BUNDLE: cliBundle(),
+    },
+    harnesses: { claude: { driver: drivers.claude }, codex: { driver: drivers.codex } },
+    // A Docker child must not reach the host's daemon.
+    docker,
+    factorySettings: { memberUpdateDebounceSeconds: 0 },
+  });
+  const h = t;
+  await seedTestUser(h.db, "or");
+  const url = `http://127.0.0.1:${h.app.agentListener.port}`;
+  const repo = realpathSync(tmpDir("of-xh-"));
+  await h.app.projects.create({ name: "app", hostPath: repo });
+  const seedCredential = async (name: string, harness: "claude" | "codex") => {
+    const id = randomUUID();
+    await h.db.insert(schema.credentials).values({
+      id,
+      name,
+      harness,
+      kind: harness === "claude" ? "oauth_token" : "api_key",
+      valueEnc: h.app.vault.seal("test-value", `credentials:${id}`),
+    });
+  };
+  await seedCredential("lead-cred", leadHarness);
+  await seedCredential("child-cred", childHarness);
+  const leadDir = path.join(h.factoryHome, "profiles", "lead");
+  mkdirSync(leadDir, { recursive: true });
+  writeFileSync(
+    path.join(leadDir, "profile.yaml"),
+    `description: The lead.\nharness: ${leadHarness}\nruntime: local\n`,
+  );
+  writeFileSync(path.join(leadDir, "AGENTS.md"), "# lead\n");
+  const dir = path.join(h.factoryHome, "profiles", "cross");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    path.join(dir, "profile.yaml"),
+    `description: The cross.\nharness: ${childHarness}\nruntime: ${runtime}\ncredential: child-cred\n${profileYaml}`,
+  );
+  writeFileSync(path.join(dir, "AGENTS.md"), "# cross\n");
+  return { h, url, drivers, childHarness, dir };
+}
+
+async function startLead(
+  s: Awaited<ReturnType<typeof crossSetup>>,
+  leadHarness: "claude" | "codex",
+) {
+  const { h, url, drivers } = s;
+  await h.app.profiles.scan();
+  await h.app.agents.create(
+    {
+      profile: "lead",
+      handle: "lead",
+      displayName: "Lead",
+      description: "",
+      reportsTo: "or",
+      credential: "lead-cred",
+      projects: ["app"],
+      maySpawn: ["cross"],
+      // A local Codex lead is the human's risk to take (spec §13.1).
+      ...(leadHarness === "codex" ? { acknowledgedRisk: "codex-local" } : {}),
+    },
+    { kind: "human", ref: "k7x2m9qd", handle: "or" },
+  );
+  const { cookie } = await h.signUpUser();
+  const sent = await h.app.inject({
+    method: "POST",
+    url: "/api/messages",
+    headers: { cookie },
+    payload: { to: [await agentRefOf(h.app, "lead")], body: "start" },
+  });
+  expect(sent.statusCode).toBeLessThan(300);
+  const proc = drivers[leadHarness].startsOf("lead").at(-1);
+  if (!proc) throw new Error("lead not started");
+  proc.emit(ev.session("sess-lead"), ev.turn());
+  const token = proc.spec.env.OPEN_FACTORY_AGENT_TOKEN as string;
+  const spawn = async () => {
+    const r = await callTool(url, token, "spawn_agent", {
+      profile: "cross",
+      suffix: "x",
+      description: "Crosses",
+      prompt: "Say hello.",
+    });
+    return { isError: r.isError ?? false, out: JSON.parse(r.content[0]?.text ?? "null") };
+  };
+  return { proc, spawn };
+}
+
+const listTree = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true, recursive: true })
+    .filter((e) => e.isFile())
+    .map((e) => path.join(e.parentPath, e.name));
+
+test("a Claude Code lead spawns a Codex profile and the child runs on Codex with its profile's permissions", async () => {
+  const s = await crossSetup("claude", "");
+  const { h, drivers, dir } = s;
+  writeFileSync(
+    path.join(dir, "codex.toml"),
+    'forbidden_commands = [["git", "push"], ["rm", "-rf"]]\n',
+  );
+  const { spawn } = await startLead(s, "claude");
+  const LEAD_DENY = "Bash(lead-only-deny:*)";
+  const leadRow = await agentRowOf(h.app, "lead");
+  writeFileSync(
+    path.join(agentConfigDir(h.factoryHome, leadRow?.ref ?? ""), "settings.json"),
+    JSON.stringify({ permissions: { deny: [LEAD_DENY] } }),
+  );
+
+  const r = await spawn();
+  expect(r).toMatchObject({ isError: false, out: { handle: expect.stringMatching(/^cross-x-/) } });
+  const child: string = r.out.handle;
+  const childRow = await agentRowOf(h.app, child);
+  const childRuntime = await runtimeOf(h.app, child);
+  await childRuntime?.settled();
+
+  // The child was started by the Codex driver, not the Claude one.
+  const childProc = drivers.codex.startsOf(child).at(-1);
+  if (!childProc) throw new Error("child not started by the codex driver");
+  expect(drivers.claude.startsOf(child)).toEqual([]);
+  const workdir = agentWorkdir(h.factoryHome, childRow?.ref ?? "");
+  expect(childProc.spec.env.CODEX_HOME).toBe(path.join(workdir, ".codex-home"));
+  expect(existsSync(path.join(workdir, ".codex-home", "config.toml"))).toBe(true);
+  expect(readFileSync(path.join(workdir, ".codex-home", "rules", "factory.rules"), "utf8")).toBe(
+    'prefix_rule(pattern=["git", "push"], decision="forbidden")\n' +
+      'prefix_rule(pattern=["rm", "-rf"], decision="forbidden")\n',
+  );
+  // The lead's deny rule is nowhere in the child's workspace or config.
+  for (const root of [workdir, agentConfigDir(h.factoryHome, childRow?.ref ?? "")])
+    for (const f of listTree(root))
+      expect(readFileSync(f).toString("latin1"), f).not.toContain("lead-only-deny");
+  // The child's grants are the lead's.
+  expect(readdirSync(path.join(workdir, "projects"))).toEqual(["app"]);
+
+  // The child answers its brief; the answer reaches the lead.
+  childProc.emit(ev.session("sess-child"), ev.turn(), ev.text("Hello from Codex."));
+  childProc.emit(ev.usage(), ev.end());
+  await childRuntime?.settled();
+  await (await runtimeOf(h.app, "lead"))?.settled();
+  const leadRowNow = await agentRowOf(h.app, "lead");
+  const updates = (await h.app.store.after(leadRowNow?.id ?? "", 0, 1000))
+    .flatMap((e) => (e.event.type === "message_in" ? e.event.messages : []))
+    .filter((m) => m.kind === "member_update");
+  expect(updates.map((m) => handleOf(m.from))).toContain(`@${child}`);
+});
+
+test("a Codex lead spawns a Claude Code profile in bypass and the child runs bypass", async () => {
+  const s = await crossSetup("codex", "permission_mode: bypass\n", "docker");
+  const { h, drivers, dir } = s;
+  writeFileSync(
+    path.join(dir, "settings.json"),
+    JSON.stringify({ permissions: { deny: ["WebFetch"] } }),
+  );
+  const { spawn } = await startLead(s, "codex");
+  // A deny-style rule on the lead's Codex side: it must not reach the Claude child.
+  const leadRow = await agentRowOf(h.app, "lead");
+  const leadWorkdir = agentWorkdir(h.factoryHome, leadRow?.ref ?? "");
+  mkdirSync(path.join(leadWorkdir, ".codex-home", "rules"), { recursive: true });
+  writeFileSync(
+    path.join(leadWorkdir, ".codex-home", "rules", "factory.rules"),
+    'prefix_rule(pattern=["lead-only-deny"], decision="forbidden")\n',
+  );
+  const r = await spawn();
+  expect(r).toMatchObject({ isError: false, out: { handle: expect.stringMatching(/^cross-x-/) } });
+  const child: string = r.out.handle;
+  const childRow = await agentRowOf(h.app, child);
+  await (await runtimeOf(h.app, child))?.settled();
+  // The Docker child started on the Claude driver, not the Codex one.
+  expect(drivers.claude.startsOf(child)).not.toEqual([]);
+  expect(drivers.codex.startsOf(child)).toEqual([]);
+  expect(
+    parse(
+      readFileSync(
+        path.join(agentConfigDir(h.factoryHome, childRow?.ref ?? ""), "agent.yaml"),
+        "utf8",
+      ),
+    ),
+  ).toMatchObject({ harness: "claude", runtime: "docker", credential: "child-cred" });
+  const childWorkdir = agentWorkdir(h.factoryHome, childRow?.ref ?? "");
+  const settings = JSON.parse(
+    readFileSync(path.join(childWorkdir, ".claude-config", "settings.json"), "utf8"),
+  );
+  expect(settings.permissions.defaultMode).toBe("bypassPermissions");
+  // The profile's rule, then the factory's own built-in tool denies: nothing from the lead.
+  expect(settings.permissions.deny).toEqual(["WebFetch", "SendMessage", "ListAgents"]);
+  for (const root of [childWorkdir, agentConfigDir(h.factoryHome, childRow?.ref ?? "")])
+    for (const f of listTree(root))
+      expect(readFileSync(f).toString("latin1"), f).not.toContain("lead-only-deny");
+});
+
+test("a cross-harness child gets its spawner's projects, not its profile's kit's", async () => {
+  const s = await crossSetup("claude", "kits: [extra]\n");
+  const { h } = s;
+  await h.app.projects.create({ name: "other", hostPath: realpathSync(tmpDir("of-xh-")) });
+  writeKit(h.factoryHome, "extra", "description: Extra.\nprojects: [other]\n");
+  const { spawn } = await startLead(s, "claude");
+  const r = await spawn();
+  expect(r.isError).toBe(false);
+  const childRow = await agentRowOf(h.app, r.out.handle);
+  await (await runtimeOf(h.app, r.out.handle))?.settled();
+  expect(
+    readdirSync(path.join(agentWorkdir(h.factoryHome, childRow?.ref ?? ""), "projects")),
+  ).toEqual(["app"]);
 });

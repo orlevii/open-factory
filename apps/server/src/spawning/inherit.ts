@@ -1,4 +1,4 @@
-import type { AgentYaml } from "@open-factory/shared";
+import { type AgentYaml, agentText, runtimeRefusal } from "@open-factory/shared";
 import type { Effective } from "../agents/config-resolver.ts";
 
 export type ProjectRef = { id: string; name: string; hostPath: string };
@@ -11,7 +11,7 @@ export type SpawnerState = {
  * The child as agent.yaml gives it: the profile copy at a spawn, the child's own effective config at its start. Its
  * `secrets:` aren't here: a spawn grants the profile's own secrets, whatever the spawner holds (spec §9).
  */
-export type ChildConfig = Pick<AgentYaml, "runtime" | "projects">;
+export type ChildConfig = Pick<AgentYaml, "runtime" | "projects" | "credential">;
 export type Inherited =
   | { ok: false; refusal: string }
   | {
@@ -22,7 +22,7 @@ export type Inherited =
 
 /**
  * What a child may not run on, and what it takes from its spawner. The refusals: a local child of a Docker spawner, and
- * a local child when the factory disallows it. It takes the spawner's projects. Permissions aren't inherited: a child
+ * a local child when the factory disallows it (`runtimeRefusal`, which `spawnCheck` runs first). It takes the spawner's projects. Permissions aren't inherited: a child
  * has exactly its profile's (spec §9.3). The one owner of the rule. `name` names the child in a refusal: "Profile
  * <name>" at a spawn, its mention at its start.
  */
@@ -32,16 +32,15 @@ export function inheritFrom(
   env: { localRuntimeAllowed: boolean },
   name: string,
 ): Inherited {
-  if (child.runtime === "local" && spawner.runtime === "docker")
-    return {
-      ok: false,
-      refusal: `${name} runs locally, outside the sandbox you run in, so you can't spawn it.`,
-    };
-  if (child.runtime === "local" && !env.localRuntimeAllowed)
-    return {
-      ok: false,
-      refusal: `${name} needs the local runtime, which this factory doesn't allow.`,
-    };
+  // The runtime refusals have one owner, `runtimeRefusal` in the shared spawn check. `inheritFrom` is their owner at a
+  // start; a spawn's check runs `spawnCheck` first (runtime refusals, then the credential rule, a spawn's alone: a
+  // started agent's credential is resolved by `ConfigResolver.effective`).
+  const refused = runtimeRefusal({
+    spawnerRuntime: spawner.runtime,
+    profile: { name, runtime: child.runtime },
+    localRuntimeAllowed: env.localRuntimeAllowed,
+  });
+  if (refused) return { ok: false, refusal: agentText(refused, name) };
   // A child works on its spawner's projects: it gets all of them, whatever its own config lists.
   const held = new Set(spawner.grants.map((g) => g.name));
   const grants = spawner.grants;

@@ -1,6 +1,9 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { type Db, schema } from "@open-factory/db";
 import type { AgentYaml } from "@open-factory/shared";
 import { eq, isNull } from "drizzle-orm";
+import { parse as parseYaml } from "yaml";
 import type { AgentConfigStore } from "./config-store.ts";
 
 /** A non-terminated agent with its parsed agent.yaml; `yaml` is null when the file is missing or invalid. */
@@ -21,6 +24,20 @@ export const usesCredential =
   (name: string) =>
   (y: AgentYaml): boolean =>
     y.credential === name;
+
+/** Whether the raw profile.yaml under `dir` names credential `name`; an unreadable or unparseable file names none. */
+async function rawNames(dir: string, name: string): Promise<boolean> {
+  try {
+    const doc = parseYaml(await readFile(path.join(dir, "profile.yaml"), "utf8"));
+    return (
+      typeof doc === "object" &&
+      doc !== null &&
+      (doc as { credential?: unknown }).credential === name
+    );
+  } catch {
+    return false;
+  }
+}
 
 const byHandle = (a: { handle: string }, b: { handle: string }) => a.handle.localeCompare(b.handle);
 
@@ -57,15 +74,26 @@ export class ConfigReadModel {
 
   /**
    * The persistent agents whose agent.yaml satisfies `pred`, plus their live spawned children: a spawned agent's
-   * credential and projects follow its spawner (spec §9), so its own file is never asked. Sorted by handle.
+   * projects follow its spawner (spec §9), so its own file is never asked. With `ownCredential`, a spawned agent
+   * whose own agent.yaml satisfies `pred` is a user in its own right (its profile's copied credential), and a child
+   * is listed under its spawner only when its file names no credential of its own (the follower rule of
+   * config-changes `liveChildren`; a file that can't be read counts as following). Sorted by handle.
    */
-  async agentsUsing(pred: (yaml: AgentYaml) => boolean): Promise<ConfigUser[]> {
+  async agentsUsing(
+    pred: (yaml: AgentYaml) => boolean,
+    opts?: { ownCredential?: boolean },
+  ): Promise<ConfigUser[]> {
     const all = await this.agents();
+    const own = opts?.ownCredential === true;
     const users = all.filter((a) => a.kind !== "ephemeral" && a.yaml && pred(a.yaml));
     const byId = new Map(users.map((u) => [u.id, u.handle]));
-    const children = all.filter((a) => a.kind === "ephemeral" && byId.has(a.reportsTo));
+    const children = all.filter(
+      (a) => a.kind === "ephemeral" && byId.has(a.reportsTo) && !(own && a.yaml?.credential),
+    );
+    const ownKids = own ? all.filter((a) => a.kind === "ephemeral" && a.yaml && pred(a.yaml)) : [];
     return [
       ...users.map((u) => ({ id: u.id, handle: u.handle, archived: u.archived })),
+      ...ownKids.map((u) => ({ id: u.id, handle: u.handle, archived: u.archived })),
       ...children.map((c) => ({
         id: c.id,
         handle: c.handle,
@@ -73,6 +101,34 @@ export class ConfigReadModel {
         spawnedBy: byId.get(c.reportsTo) as string,
       })),
     ].sort(byHandle);
+  }
+
+  /**
+   * The sorted names of the profiles that name credential `name`: valid or not, by the indexed config, and for a
+   * profile.yaml that did not parse by its raw file, so deleting the credential never leaves a dangling reference.
+   */
+  async profilesUsing(name: string): Promise<string[]> {
+    const rows = await this.d.db
+      .select({
+        name: schema.profiles.name,
+        path: schema.profiles.path,
+        config: schema.profiles.config,
+      })
+      .from(schema.profiles);
+    const out: string[] = [];
+    for (const r of rows) {
+      if (r.config ? r.config.credential === name : await rawNames(r.path, name)) out.push(r.name);
+    }
+    return out.sort((a, b) => a.localeCompare(b));
+  }
+
+  /** Who uses credential `name`: the agents (a spawned one by its own credential, else through its spawner) and the profiles. */
+  async credentialUsers(name: string): Promise<{ agents: ConfigUser[]; profiles: string[] }> {
+    const [agents, profiles] = await Promise.all([
+      this.agentsUsing(usesCredential(name), { ownCredential: true }),
+      this.profilesUsing(name),
+    ]);
+    return { agents, profiles };
   }
 
   /** Every agent whose own agent.yaml satisfies `pred`, spawned ones included (a spawned agent's secrets are its file's). */

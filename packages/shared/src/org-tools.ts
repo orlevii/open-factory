@@ -4,6 +4,7 @@ import { MAX_BODY_BYTES } from "./agents.ts";
 import { CONFIG_LIMITS } from "./config-base.ts";
 import { harnessIdSchema } from "./harnesses/index.ts";
 import { KIT_FILES } from "./kits.ts";
+import { nameSchema } from "./names.ts";
 import { createProfileBodySchema, profileFileSchema } from "./profiles.ts";
 
 /**
@@ -32,7 +33,7 @@ export const createAgentToolSchema = z.strictObject({
     "Who it reports to: an agent or a person, as their mention <@ref|handle>, ref, or @handle",
   ),
   harness: harnessIdSchema.describe(
-    "The agent's harness: claude. Fixed for good; with profile it must be the profile's.",
+    "The agent's harness: claude (Claude Code) or codex (Codex). Fixed for good; with profile it must be the profile's.",
   ),
   profile: ref.optional().describe("A profile's name to copy in (default: none, a blank agent)"),
   display_name: z.string().trim().min(1).max(80).optional().describe("Default: the handle"),
@@ -140,8 +141,13 @@ export const createProfileToolSchema = z
       "One line on what the profile is for",
     ),
     harness: harnessIdSchema.describe(
-      "The profile's harness: claude. Fixed for good; with from or from_agent it must be the source's.",
+      "The profile's harness: claude (Claude Code) or codex (Codex). Fixed for good; with from or from_agent it must be the source's.",
     ),
+    credential: nameSchema
+      .optional()
+      .describe(
+        "A credential of the profile's harness for a child spawned from it to run on (a new scaffold only)",
+      ),
     from: ref
       .optional()
       .describe("A profile to copy its files and skills from (default: a new scaffold)"),
@@ -154,7 +160,14 @@ export const createProfileToolSchema = z
   .refine((b) => b.from === undefined || b.from_agent === undefined, {
     message: "Pick a profile or an agent to copy, not both.",
     path: ["from_agent"],
-  });
+  })
+  .refine(
+    (b) => b.credential === undefined || (b.from === undefined && b.from_agent === undefined),
+    {
+      message: "A copy keeps its source's credential: set it in profile.yaml.",
+      path: ["credential"],
+    },
+  );
 
 export const writeProfileFileToolSchema = z
   .strictObject({

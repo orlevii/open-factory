@@ -1,4 +1,4 @@
-import type { AgentSummary, TreeRow } from "@open-factory/shared";
+import { type AgentSummary, HARNESSES, type TreeRow } from "@open-factory/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight, MoreHorizontal } from "lucide-react";
@@ -72,6 +72,20 @@ const parseShape = (key: string): TreeRow[] =>
 /** The shape key, or undefined while the live list loads. */
 function useShapeKey(): string | undefined {
   return useQuery({ ...agentsListQueryOptions("exclude"), select: shapeKeyOf }).data;
+}
+
+/**
+ * What a row says of the agent beyond its name (spec §17.1a): "@dev · Codex · local". No mark: it is the tooltip and
+ * the accessible name only. The harness is its label, and "local" is said only of a local Codex agent (a local Claude agent is the ordinary case).
+ */
+function rowFacts(a: Pick<AgentSummary, "handle" | "harness" | "runtime">): string {
+  return [
+    `@${a.handle}`,
+    a.harness ? HARNESSES[a.harness].label : null,
+    a.harness === "codex" && a.runtime === "local" ? "local" : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 /** Mounts its Radix tooltip only while a pointer is over it, so rows carry no tooltip root at rest.
@@ -215,12 +229,19 @@ export const SidebarAgentRow = memo(function SidebarAgentRow({
           className="flex h-5 min-w-0 flex-1 flex-wrap content-start items-center gap-x-2 overflow-hidden"
         >
           <TruncTooltip
-            text={managerName ? `${name} · reports to ${managerName}` : name}
+            text={
+              managerName
+                ? `${name} · ${rowFacts(agent)} · reports to ${managerName}`
+                : `${name} · ${rowFacts(agent)}`
+            }
             className="min-w-16 grow basis-16"
+            always
           >
             <AgentName agent={agent} />
           </TruncTooltip>
-          <span className="sr-only">, {statusLabel(agent.status, "short")}</span>
+          <span className="sr-only">
+            , {rowFacts(agent)}, {statusLabel(agent.status, "short")}
+          </span>
           {working > 0 ? (
             <HoverTip
               text={`${working} working`}
@@ -305,7 +326,7 @@ const RailRow = memo(function RailRow({ agentRef, active }: { agentRef: string; 
           ) : null}
         </span>
         <span className="sr-only">
-          {agent.displayName}, {status}
+          {agent.displayName}, {rowFacts(agent)}, {status}
           {unread > 0 ? `, ${unread} unread` : ""}
         </span>
         {tip ? (
@@ -314,7 +335,7 @@ const RailRow = memo(function RailRow({ agentRef, active }: { agentRef: string; 
             <TooltipTrigger asChild>
               <span aria-hidden="true" className="absolute inset-0" />
             </TooltipTrigger>
-            <TooltipContent side="right">{`${agent.displayName} · @${agent.handle} · ${status}`}</TooltipContent>
+            <TooltipContent side="right">{`${agent.displayName} · ${rowFacts(agent)} · ${status}`}</TooltipContent>
           </Tooltip>
         ) : null}
       </Link>

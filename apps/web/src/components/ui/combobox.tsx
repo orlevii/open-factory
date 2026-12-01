@@ -15,6 +15,8 @@ export type ComboOption = {
   disabled?: boolean
   /** Kept first and shown whatever the filter ("None", "Anyone"). */
   fixed?: boolean
+  /** The id of a note inside the rendered option that describes it. */
+  describedBy?: string
 }
 
 type Side = "top" | "right" | "bottom" | "left"
@@ -120,6 +122,7 @@ function ComboItem({
         value={itemKey(option)}
         keywords={[option.label, ...(option.keywords ?? [])]}
         disabled={option.disabled || (added && !onUncommit)}
+        aria-describedby={option.describedBy}
         onSelect={() => (added && onUncommit ? onUncommit(option.value) : onCommit(option.value))}
         className={cn(itemClass, "pr-2")}
       >
@@ -133,6 +136,7 @@ function ComboItem({
       value={itemKey(option)}
       keywords={[option.label, ...(option.keywords ?? [])]}
       disabled={option.disabled || added}
+      aria-describedby={option.describedBy}
       onSelect={() => onCommit(option.value)}
       className={itemClass}
     >
@@ -204,6 +208,7 @@ function ComboList({
   renderOption,
   renderGroup,
   footer,
+  onHighlight,
 }: {
   /** The combobox's name, given to the listbox. */
   label: string
@@ -223,6 +228,8 @@ function ComboList({
   renderOption?: ((option: ComboOption) => React.ReactNode) | undefined
   renderGroup?: ((group: string) => React.ReactNode) | undefined
   footer?: React.ReactNode
+  /** The option the highlight is on, as the user or cmdk moved it ("" for none or a pick: the caller's note falls back). */
+  onHighlight?: ((value: string) => void) | undefined
 }) {
   const { loose, groups } = React.useMemo(() => arrange(options, value), [options, value])
   const current = options.find((o) => o.value === value)
@@ -250,8 +257,13 @@ function ComboList({
   }, [highlight, search, options])
   // A pick in multi mode keeps the popover open, so the highlight (on the row just disabled) moves on
   // to the next enabled row that still matches the filter.
+  // Unmounting (the popover closed) leaves no highlight.
+  const told = React.useRef(onHighlight)
+  told.current = onHighlight
+  React.useEffect(() => () => told.current?.(""), [])
   const commit = (picked: string) => {
     if (added) {
+      onHighlight?.("")
       const flat = [...loose, ...groups.flatMap(([, members]) => members)]
       const from = flat.findIndex((o) => o.value === picked)
       const next = flat
@@ -295,7 +307,10 @@ function ComboList({
       label="Search"
       filter={filter}
       value={highlight}
-      onValueChange={setHighlight}
+      onValueChange={(key) => {
+        setHighlight(key)
+        onHighlight?.(pinned(key) ? "" : key.slice(2))
+      }}
       onKeyDown={(e) => {
         if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End") moved.current = true
       }}
@@ -382,6 +397,7 @@ function Combobox({
   trigger,
   renderGroup,
   footer,
+  onHighlight,
 }: {
   value: string
   onValueChange: (value: string) => void
@@ -423,6 +439,8 @@ function Combobox({
   renderGroup?: (group: string) => React.ReactNode
   /** A muted line under the list (what was left out and why). */
   footer?: React.ReactNode
+  /** The option under the highlight while open (hover or arrow keys), "" when none or just after a pick. */
+  onHighlight?: (value: string) => void
 }) {
   const [open, setOpen] = React.useState(false)
   // Multi-pick: what was already added when the popover opened, left out of its options.
@@ -430,7 +448,7 @@ function Combobox({
   // Once the filter is used, the popover's placement is frozen so it never flips while open: the side
   // it landed on, plus how far collision shift had moved it along the trigger (as an alignment offset,
   // since locking turns collision handling, flip and shift alike, off).
-  const [lock, setLock] = React.useState<{ side: Side; offset: number }>()
+  const [lock, setLock] = React.useState<{ side: Side; offset: number; at: number }>()
   const triggerRef = React.useRef<HTMLButtonElement>(null)
   const contentRef = React.useRef<HTMLDivElement>(null)
 
@@ -457,8 +475,17 @@ function Combobox({
     const c = content.getBoundingClientRect()
     const t = triggerRef.current?.getBoundingClientRect()
     const along = side === "top" || side === "bottom" ? "left" : "top"
-    setLock({ side, offset: t ? c[along] - t[along] : 0 })
+    setLock({ side, offset: t ? c[along] - t[along] : 0, at: t ? t[along] : 0 })
   }
+  // The offset is relative to the trigger: if the trigger moves while locked (the empty "Allow profiles…" ghost
+  // becomes the "Add profile" row after a pick), the frozen offset would carry the content off the viewport, so
+  // collision handling comes back on.
+  React.useLayoutEffect(() => {
+    const t = triggerRef.current?.getBoundingClientRect()
+    if (!lock || !t) return
+    const along = lock.side === "top" || lock.side === "bottom" ? "left" : "top"
+    if (Math.abs(t[along] - lock.at) > 1) setLock(undefined)
+  })
   // A key that closes an overlay closes it at once (DESIGN.md → Motion).
   const stampInstant = () => contentRef.current?.setAttribute("data-instant", "")
   // Primitives, not the inline `multiple` object, so the list is only filtered again when the options or
@@ -546,9 +573,10 @@ function Combobox({
         side={lock?.side}
         alignOffset={lock?.offset ?? 0}
         avoidCollisions={!lock}
+        collisionPadding={8}
         onEscapeKeyDown={stampInstant}
         aria-label={ariaLabel}
-        className="max-h-(--radix-popover-content-available-height) w-[max(var(--radix-popover-trigger-width),min(24rem,calc(100vw-2rem)))] gap-0 p-0"
+        className="max-h-(--radix-popover-content-available-height) w-[max(var(--radix-popover-trigger-width),min(24rem,calc(100vw-2rem)))] max-w-[calc(100vw-1rem)] gap-0 p-0"
       >
         <ComboList
           label={ariaLabel}
@@ -566,6 +594,7 @@ function Combobox({
           renderOption={renderOption}
           renderGroup={renderGroup}
           footer={footer}
+          onHighlight={onHighlight}
         />
       </PopoverContent>
     </Popover>

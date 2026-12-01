@@ -461,13 +461,13 @@ function Usage({ agent }: { agent: AgentSummary }) {
   );
   const usage = useQuery({ ...agentsUsageQuery("rolling7"), select }).data;
   const t = usage && (usage.kind === "ephemeral" ? usage.own : usage.total);
-  const cost = t && t.turns > 0 ? formatCostTotal(t) : null;
+  const cost = t && t.turns > 0 ? formatCostTotal(t, true) : null;
   // No known dollars (a Codex agent): the tokens say what it used; a bare dash says nothing (spec §8.4).
   const line =
     t && cost === "—"
       ? `${formatTokens(t.inputTokens + t.outputTokens)} tokens · 7d`
       : cost
-        ? `${cost} est. · 7d`
+        ? `${cost} · 7d`
         : null;
   return (
     <Section title="Usage">
@@ -603,6 +603,21 @@ function Runtime({ agent }: { agent: AgentSummary }) {
             </dd>
           </>
         )}
+        {agent.runtime === "local" && (
+          <>
+            <dt className="text-muted-foreground">Sandbox</dt>
+            <dd className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+              {riskLabel ? <LocalFullAccessBadge /> : null}
+              <span>
+                Unsandboxed
+                {agent.runtimeDisabled && (
+                  <span className="text-muted-foreground"> · disabled on this factory</span>
+                )}
+              </span>
+              {agent.runtimeDisabled && <LocalRuntimeWhy />}
+            </dd>
+          </>
+        )}
         {agent.manageOrg && (
           <>
             <dt className="text-muted-foreground">Manages the org</dt>
@@ -620,18 +635,6 @@ function Runtime({ agent }: { agent: AgentSummary }) {
           </>
         )}
       </dl>
-      {agent.runtime === "local" && (
-        <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          {riskLabel ? <LocalFullAccessBadge /> : null}
-          <span>
-            Unsandboxed
-            {agent.runtimeDisabled && (
-              <span className="text-muted-foreground"> · disabled on this factory</span>
-            )}
-          </span>
-          {agent.runtimeDisabled && <LocalRuntimeWhy />}
-        </p>
-      )}
     </Section>
   );
 }

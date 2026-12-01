@@ -115,17 +115,39 @@ describe("ConfigResolver.effective", () => {
     },
   );
 
-  test("a spawned agent takes its spawner's credential and projects", async () => {
+  test("a spawned agent without a credential of its own takes its spawner's, and its spawner's projects", async () => {
     await store.create("boss", {
       "agent.yaml": "harness: claude\nruntime: docker\ncredential: boss-cred\nprojects: [p1]\n",
     });
     await store.create("kid", {
-      "agent.yaml": "harness: claude\nruntime: docker\ncredential: own\nprojects: [p2]\n",
+      "agent.yaml": "harness: claude\nruntime: docker\nprojects: [p2]\n",
     });
     const boss = rec("boss");
     const e = await resolver().effective(rec("kid", { kind: "ephemeral" }), boss);
     expect(e.config.credential).toBe("boss-cred");
     expect(e.config.projects).toEqual(["p1"]);
+  });
+
+  test("a spawned agent whose yaml names a credential keeps it (spec §9.4), and still takes its spawner's projects", async () => {
+    await store.create("boss", {
+      "agent.yaml": "harness: claude\nruntime: docker\ncredential: boss-cred\nprojects: [p1]\n",
+    });
+    await store.create("kid", {
+      "agent.yaml": "harness: codex\nruntime: docker\ncredential: own\nprojects: [p2]\n",
+    });
+    const e = await resolver().effective(rec("kid", { kind: "ephemeral" }), rec("boss"));
+    expect(e.config.credential).toBe("own");
+    expect(e.config.projects).toEqual(["p1"]);
+  });
+
+  test("a spawned agent of another harness with no credential of its own fails with the no-credential copy", async () => {
+    await store.create("boss", {
+      "agent.yaml": "harness: claude\nruntime: docker\ncredential: boss-cred\n",
+    });
+    await store.create("kid", { "agent.yaml": "harness: codex\nruntime: docker\n" });
+    await expect(
+      resolver().effective(rec("kid", { kind: "ephemeral" }), rec("boss")),
+    ).rejects.toThrow("@kid has no credential for Codex. Set one on the profile.");
   });
 
   test.each(["LD_PRELOAD", "OPEN_FACTORY_URL", "ANTHROPIC_API_KEY", "PATH"])(

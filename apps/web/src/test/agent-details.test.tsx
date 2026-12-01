@@ -438,6 +438,13 @@ test("Usage: the 7-day estimate with a link to the usage page", async () => {
   );
 });
 
+test('Usage: an incomplete dollar total reads "$ est. (Claude Code only) · 7d", the qualifier after est.', async () => {
+  const mixed = { ...totals, costUsd: 0.004, costComplete: false, turns: 3 };
+  setup({ usage: usageRow({ own: mixed, total: mixed }) });
+  const usage = within(await section("Usage"));
+  expect(usage.getByText("<$0.01 est. (Claude Code only) · 7d")).toBeInTheDocument();
+});
+
 test("Usage: unknown cost shows tokens, not a dash", async () => {
   const codex = {
     ...totals,
@@ -493,6 +500,13 @@ test("Runtime: credential and projects, no template; Unsandboxed only for a loca
   const docker = within(await section("Runtime"));
   expect(docker.getByText("node:22")).toBeInTheDocument();
   expect(docker.queryByText("Unsandboxed")).toBeNull();
+});
+
+test("Runtime: a local agent's Unsandboxed line is labelled by a Sandbox row", async () => {
+  setup({ agent: agentSummary({ runtime: "local", credential: null }) });
+  const rt = within(await section("Runtime"));
+  const dt = rt.getByText("Sandbox", { selector: "dt" });
+  expect(dt.nextElementSibling).toHaveTextContent("Unsandboxed");
 });
 
 test("Org: a human manager shows their initials avatar, name and handle, not a link", async () => {

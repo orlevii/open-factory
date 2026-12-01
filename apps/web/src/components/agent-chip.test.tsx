@@ -118,6 +118,26 @@ test("tooltip only when truncated", async () => {
   expect(await screen.findByRole("tooltip")).toHaveTextContent("Team Lead");
 });
 
+test("with always, the tooltip shows on a name that is not cut off, after the provider's delay", async () => {
+  wrap(
+    <TruncTooltip text="Team Lead" always>
+      <span>Team Lead</span>
+    </TruncTooltip>,
+  );
+  await userEvent.hover(screen.getByText("Team Lead"));
+  expect(await screen.findByRole("tooltip")).toHaveTextContent("Team Lead");
+});
+
+test("without always, a name that is not cut off gets no tooltip", async () => {
+  wrap(
+    <TruncTooltip text="Team Lead">
+      <span>Team Lead</span>
+    </TruncTooltip>,
+  );
+  await userEvent.hover(screen.getByText("Team Lead"));
+  expect(screen.queryByRole("tooltip")).toBeNull();
+});
+
 test("a click on a truncated name inside a link still follows the link", async () => {
   const follow = vi.fn((e: { preventDefault: () => void }) => e.preventDefault());
   wrap(

@@ -456,6 +456,20 @@ test("picking a profile adds its kits to the summary and fills the description, 
   });
 });
 
+test("a credential preselected from the profile says so, and the note goes when the user changes it", async () => {
+  await open({
+    credentials: [credential("work"), credential("prod")],
+    details: { lead: profileDetail(profileConfig({ credential: "prod" })) },
+  });
+  expect(screen.queryByText("From profile lead.")).toBeNull();
+  await userEvent.click(screen.getByRole("combobox", { name: "From profile" }));
+  await userEvent.click(await screen.findByRole("option", { name: /Lead|lead/ }));
+  expect(await screen.findByText("From profile lead.")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("combobox", { name: "Credential" }));
+  await userEvent.click(await screen.findByRole("option", { name: /work/ }));
+  await waitFor(() => expect(screen.queryByText("From profile lead.")).toBeNull());
+});
+
 test("a profile picked, then cleared: what it filled goes, what was typed stays (Review Focus 1)", async () => {
   await open({
     details: {
@@ -707,6 +721,38 @@ test("a credential the user picked is sent; the server's 400 on credential opens
   await userEvent.click(create());
   expect(await screen.findByText("That credential was deleted.")).toBeInTheDocument();
   expect(screen.getByRole("combobox", { name: "Credential" })).toHaveFocus();
+});
+
+test("picking a profile preselects its credential, which stays changeable", async () => {
+  const { api } = await open({
+    credentials: [credential("team-key"), credential("ci-key")],
+    profiles: [{ ...profileSummary("lead"), credential: "team-key" }],
+    details: { lead: profileDetail(profileConfig({ credential: "team-key" })) },
+    extra: createdRoutes(),
+  });
+  await userEvent.type(handle(), "dev");
+  await userEvent.click(screen.getByRole("combobox", { name: "From profile" }));
+  await userEvent.click(await screen.findByRole("option", { name: /Lead|lead/ }));
+  await waitFor(() =>
+    expect(screen.getByRole("combobox", { name: "Credential" })).toHaveTextContent("team-key"),
+  );
+  await pickOption(screen.getByRole("combobox", { name: "Credential" }), /^ci-key/);
+  expect(screen.getByRole("combobox", { name: "Credential" })).toHaveTextContent("ci-key");
+  await userEvent.click(create());
+  await waitFor(() => expect(posts(api)).toHaveLength(1));
+  expect(posts(api)[0]?.body).toMatchObject({ credential: "ci-key" });
+});
+
+test("a profile credential of another harness is never preselected (Review Focus 5)", async () => {
+  await open({
+    credentials: [credential("team-key", "api_key", "codex"), credential("work"), credential("ci")],
+    profiles: [{ ...profileSummary("lead"), credential: "team-key" }],
+    details: { lead: profileDetail(profileConfig({ credential: "team-key" })) },
+  });
+  await userEvent.click(screen.getByRole("combobox", { name: "From profile" }));
+  await userEvent.click(await screen.findByRole("option", { name: /Lead|lead/ }));
+  await screen.findByText(/Team Lead|Leads the team/);
+  expect(screen.getByRole("combobox", { name: "Credential" })).not.toHaveTextContent("team-key");
 });
 
 const refuse = (error: Record<string, unknown>) => ({

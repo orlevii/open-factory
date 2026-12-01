@@ -257,7 +257,11 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
           const agent = await d.agents.agentOf(a.from_agent);
           warning = agent.warning;
           ({ issues } = await d.profiles.fromAgent({ ...b, agentRef: agent.ref }, actor));
-        } else ({ issues } = await d.profiles.create(b, actor));
+        } else
+          ({ issues } = await d.profiles.create(
+            { ...b, ...(a.credential !== undefined ? { credential: a.credential } : {}) },
+            actor,
+          ));
         d.bus.publishAll({
           type: "org_action",
           action: "profile_created",

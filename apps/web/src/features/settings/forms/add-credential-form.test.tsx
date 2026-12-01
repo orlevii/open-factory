@@ -31,6 +31,7 @@ const cred = (o: Partial<CredentialSummary> = {}): CredentialSummary => ({
   rejected: false,
   usedBy: [],
   archivedUsedBy: [],
+  profilesUsing: 0,
   rateLimit: null,
   ...o,
 });

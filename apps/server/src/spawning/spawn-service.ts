@@ -41,11 +41,9 @@ import type { Workspace } from "../workspace/workspace.ts";
 import { spawnHandle } from "./handle.ts";
 import {
   type ChildConfig,
-  type DenyRules,
   droppedNote,
   type Inherited,
   inheritFrom,
-  readDenyRules,
   spawnerHolds,
 } from "./inherit.ts";
 import { maySpawn } from "./may-spawn.ts";
@@ -64,7 +62,6 @@ type Copy = {
   child: ChildConfig;
   /** The projects the child's kits list: a spawned agent's are its spawner's, so these only show in the note. */
   kitProjects: string[];
-  childDeny: DenyRules;
 };
 type Granted = Extract<Inherited, { ok: true }>;
 type Refused = { ok: false; message: string };
@@ -208,7 +205,6 @@ export class SpawnService {
         files: Object.fromEntries(Object.entries(files).filter(([, c]) => c !== null)),
         child: parsed.yaml,
         kitProjects: await this.kitProjects(parsed.yaml.kits),
-        childDeny: readDenyRules(parsed.doc.settings),
       };
     } catch (err) {
       this.d.log.warn({ err, profile: name }, "reading a profile for a spawn failed");
@@ -234,7 +230,6 @@ export class SpawnService {
         ...spawnerHolds(current, started),
       },
       { ...copy.child, projects: [...copy.child.projects, ...copy.kitProjects] },
-      copy.childDeny,
       { localRuntimeAllowed: this.d.config.allowLocalRuntime },
       `Profile ${copy.profileName}`,
     );

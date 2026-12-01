@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { RESERVED_SETTINGS_KEYS, reservedKeysIn } from "./settings-keys.ts";
+import { RESERVED_SETTINGS_KEYS, reservedKeysIn } from "./claude-settings-keys.ts";
 
 /** Builds `{ a: { b: value } }` for the dotted path `a.b`. */
 const nest = (dotted: string): Record<string, unknown> =>

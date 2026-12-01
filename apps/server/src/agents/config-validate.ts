@@ -6,6 +6,7 @@ import {
   type ConfigDoc,
   emptyDoc,
   HARNESS_FIXED,
+  type HarnessId,
   harnessIdSchema,
   isFactoryEnvName,
   isReservedEnvName,
@@ -73,7 +74,7 @@ const runtimeOf = (d: ConfigDoc | null): string | undefined => {
 };
 
 /** The harness a doc names; undefined when it names none we know (a hand-broken file). */
-const harnessIdOf = (d: ConfigDoc | null): string | undefined => {
+const harnessIdOf = (d: ConfigDoc | null): HarnessId | undefined => {
   const h = harnessIdSchema.safeParse(d?.yaml.harness);
   return h.success ? h.data : undefined;
 };
@@ -240,6 +241,8 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
     out.push(
       ...agentPolicyIssues({
         target: i.target,
+        // The schema passed (step 1), so the harness is a known one; an agent's is fixed (step 0).
+        harness: harnessIdOf(i.after) ?? null,
         before: i.before ?? emptyDoc(),
         after: i.after,
         frozen: {

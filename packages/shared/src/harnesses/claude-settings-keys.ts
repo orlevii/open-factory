@@ -1,7 +1,7 @@
-import { isFactoryEnvName } from "./env-names.ts";
+import { isFactoryEnvName } from "../env-names.ts";
 
 /**
- * Settings keys that are factory-owned or that run a command (spec §7.10). The start check refuses them in
+ * Claude Code's `settings.json` keys that are factory-owned or that run a command (spec §7.10). The start check refuses them in
  * agent-writable project and local settings. I2 hands this same constant to I7 as the `agent` policy's
  * default-deny list, so the two can't drift; any change here changes I7's policy too. The plugin keys stay here: plugins
  * bring hooks and MCP servers, so an agent must not switch them on in its own settings. A human-written profile

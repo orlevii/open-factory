@@ -856,15 +856,15 @@ async function seedChild(yaml = CHILD_YAML) {
   });
 }
 
-test("a child's start: its own secrets (the spawner holds only GH_TOKEN), deny ∪ in settings.json, projects = spawner's current", async () => {
+test("a child's start: its own secrets (the spawner holds only GH_TOKEN), only its own rules in settings.json, projects = spawner's current", async () => {
   const child = await seedChild();
   const spec = await prepareStart(child, { agentToken: "tok" });
   expect(spec.env.GH_TOKEN).toBe("gh-1");
   expect(spec.env.NPM_TOKEN).toBe("npm-1");
   const settings = settingsOf(child);
-  expect(settings.permissions.deny).toContain("Bash(rm:*)");
+  expect(settings.permissions.deny).not.toContain("Bash(rm:*)");
   expect(settings.permissions.deny).toContain("Bash(curl:*)");
-  expect(settings.autoMode.hard_deny).toEqual(["$defaults", "Never push to main"]);
+  expect(JSON.stringify(settings.autoMode)).not.toContain("Never push to main");
   expect(md(child)).toContain("Environment variables provided to you: GH_TOKEN, NPM_TOKEN.");
   expect(projectLink(child)).not.toBeNull();
   // The spawner's agent.yaml drops the project: the child's next start drops it too.
@@ -908,17 +908,6 @@ test("a child's start uses its spawner's current credential, never its own", asy
   expect(spec.credentialId).toBe("c2"); // the runtime records turns and rate limits on it (S10 §5.2)
 });
 
-test("the spawner's current deny rules reach the child at its next start (no snapshot)", async () => {
-  const child = await seedChild();
-  await prepareStart(child, { agentToken: "tok" });
-  writeConfig(agent, "settings.json", deny(["WebFetch"]));
-  await prepareStart(child, { agentToken: "tok" });
-  const rules = settingsOf(child).permissions.deny;
-  expect(rules).toContain("WebFetch");
-  expect(rules).not.toContain("Bash(rm:*)");
-  expect(rules).toContain("Bash(curl:*)");
-});
-
 test("a refusal that became true fails the start closed with the refusal sentence and no fix", async () => {
   const child = await seedChild();
   // Hand-edited: the spawner now runs in Docker, so a local child would run outside its sandbox.
@@ -936,13 +925,15 @@ test("a refusal that became true fails the start closed with the refusal sentenc
   }
 });
 
-test("a bypass child of an auto spawner is refused at start", async () => {
+test("an auto lead with deny rules spawns a bypass profile and the child runs bypass with only its profile's rules", async () => {
   // permission_mode: bypass needs runtime: docker.
   const child = await seedChild("harness: claude\nruntime: docker\npermission_mode: bypass\n");
-  await expect(prepareStart(child, { agentToken: "tok" })).rejects.toMatchObject({
-    message: `@${child.handle} runs without permission checks, which you don't have, so you can't spawn it.`,
-    fix: undefined,
-  });
+  await expect(prepareDockerStart(child, { agentToken: "tok" })).resolves.toBeDefined();
+  const settings = settingsOf(child);
+  expect(settings.permissions.defaultMode).toBe("bypassPermissions");
+  expect(settings.permissions.deny).toContain("Bash(curl:*)");
+  expect(settings.permissions.deny).not.toContain("Bash(rm:*)");
+  expect(JSON.stringify(settings.autoMode)).not.toContain("Never push to main");
 });
 
 test.each([
@@ -1041,31 +1032,16 @@ test("a spawner's CLAUDE.md has the Spawning section; its spawned report is quot
   expect(own).not.toContain("## Spawning");
 });
 
-// ---------- I2 §6.2: the stricter of the spawner's started and current config ----------
+// ---------- I2 §6.2: the stricter runtime of the spawner's started and current config ----------
 
-test("a loaded spawner counts as started ∪ current for deny rules; its secrets never narrow the child's", async () => {
+test("a loaded spawner's config moving on never narrows the child's secrets", async () => {
   const child = await seedChild();
-  loaded.set(agent.id, await resolver.effective(agent)); // secrets { GH_TOKEN }, deny Bash(rm:*)
-  // The spawner's config moved on: it dropped its secrets and swapped its deny rule.
+  loaded.set(agent.id, await resolver.effective(agent)); // secrets { GH_TOKEN }
+  // The spawner's config moved on: it dropped its secrets.
   writeConfig(agent, "agent.yaml", "harness: claude\nruntime: local\n");
-  writeConfig(agent, "settings.json", deny(["WebFetch"]));
   const spec = await prepareStart(child, { agentToken: "tok" });
   expect(spec.env.GH_TOKEN).toBe("gh-1");
   expect(spec.env.NPM_TOKEN).toBe("npm-1");
-  expect(settingsOf(child).permissions.deny).toEqual(
-    expect.arrayContaining(["Bash(rm:*)", "WebFetch", "Bash(curl:*)"]),
-  );
-});
-
-test("a spawner that isn't loaded counts as its current config alone", async () => {
-  const child = await seedChild();
-  writeConfig(agent, "settings.json", deny(["WebFetch"]));
-  const spec = await prepareStart(child, { agentToken: "tok" });
-  expect(spec.env.GH_TOKEN).toBe("gh-1");
-  expect(spec.env.NPM_TOKEN).toBe("npm-1");
-  const rules = settingsOf(child).permissions.deny;
-  expect(rules).toContain("WebFetch");
-  expect(rules).not.toContain("Bash(rm:*)");
 });
 
 test("spawning is computed from the effective config being prepared, not from started", async () => {
@@ -1102,15 +1078,6 @@ test("a spawned agent whose own secret is missing fails closed with the copy", a
   });
 });
 
-test("a spawner that dropped a deny rule since it started: the child keeps the deny rule", async () => {
-  const child = await seedChild();
-  loaded.set(agent.id, await resolver.effective(agent)); // started with Bash(rm:*)
-  writeConfig(agent, "agent.yaml", "harness: claude\nruntime: local\nprojects: [app]\n");
-  writeConfig(agent, "settings.json", "{}");
-  await prepareStart(child, { agentToken: "tok" });
-  expect(settingsOf(child).permissions.deny).toContain("Bash(rm:*)");
-});
-
 test("the stricter runtime of started and current counts: a spawner started in Docker, hand-flipped to local, still refuses a local child", async () => {
   const spawner = await seedAgent({ yaml: "harness: claude\nruntime: docker\n" });
   const child = await seedAgent({
@@ -1126,23 +1093,4 @@ test("the stricter runtime of started and current counts: a spawner started in D
   });
   loaded.clear(); // not loaded: its current local runtime alone counts
   await expect(prepareStart(child, { agentToken: "tok" })).resolves.toBeDefined();
-});
-
-test("the stricter permission mode of started and current counts: a spawner that was auto at start still refuses a bypass child", async () => {
-  const spawner = await seedAgent({ yaml: "harness: claude\nruntime: docker\n" });
-  const child = await seedAgent({
-    yaml: "harness: claude\nruntime: docker\npermission_mode: bypass\n",
-    kind: "ephemeral",
-    reportsTo: spawner.id,
-  });
-  loaded.set(spawner.id, await resolver.effective(spawner)); // started in auto
-  writeConfig(spawner, "agent.yaml", "harness: claude\nruntime: docker\npermission_mode: bypass\n");
-  await expect(prepareStart(child, { agentToken: "tok" })).rejects.toMatchObject({
-    message: expect.stringMatching(/runs without permission checks, which you don't have/),
-  });
-  loaded.clear(); // not loaded: its current bypass mode alone counts
-  // The refusal is checked before the runtime: this start has no ContainerManager, so getting that far means it passed.
-  await expect(prepareStart(child, { agentToken: "tok" })).rejects.toMatchObject({
-    message: "The Docker runtime isn't configured on this factory.",
-  });
 });

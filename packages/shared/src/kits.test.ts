@@ -102,6 +102,7 @@ test("an agent may edit every kit.yaml key; the policy judges kit.yaml and mcp.j
   expect(
     agentPolicyIssues({
       target: "kit",
+      harness: null,
       before: doc({ description: "a" }, 1),
       after: doc({ description: "b", model: "x", env: { HTTPS_PROXY: "p" } }, 2),
     }),

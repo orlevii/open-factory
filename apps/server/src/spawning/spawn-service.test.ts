@@ -328,6 +328,44 @@ test("refusals spend nothing: profile not allowed, bad suffix, inheritance, shut
   expect(await agentCount(t)).toBe(n.agents);
 });
 
+test("an auto lead with deny rules spawns a bypass profile; the child's copy keeps the profile's permission mode and rules", async () => {
+  const { t, lead } = await setup();
+  writeFileSync(
+    path.join(agentConfigDir(t.factoryHome, lead.ref), "settings.json"),
+    JSON.stringify({ permissions: { deny: ["Bash(rm:*)"] } }),
+  );
+  writeProfile(
+    t.factoryHome,
+    "dev",
+    "display_name: Dev\ndescription: Runs free.\nharness: claude\nruntime: docker\npermission_mode: bypass\n",
+  );
+  writeFileSync(
+    path.join(t.factoryHome, "profiles", "dev", "settings.json"),
+    JSON.stringify({ permissions: { deny: ["WebFetch"] } }),
+  );
+  const r = await fixed(t).spawn(lead.id, args({ profile: "dev" }), null);
+  expect(r).toMatchObject({ ok: true, handle: "dev-abcde" });
+  const child = await agentRowOf(t.app, "dev-abcde");
+  if (!child) throw new Error("no child");
+  expect(childYaml(t, child.ref)).toMatchObject({ permission_mode: "bypass" });
+  const settings = readFileSync(
+    path.join(agentConfigDir(t.factoryHome, child.ref), "settings.json"),
+    "utf8",
+  );
+  expect(settings).toContain("WebFetch");
+  expect(settings).not.toContain("Bash(rm:*)");
+});
+
+test("a Docker spawner still can't spawn a local profile", async () => {
+  const { t, lead } = await setup();
+  writeLead(t, lead, { ...LEAD, runtime: "docker" });
+  expect(await fixed(t).spawn(lead.id, args(), null)).toEqual({
+    ok: false,
+    message:
+      "Profile tech-lead runs locally, outside the sandbox you run in, so you can't spawn it.",
+  });
+});
+
 test("a spawner is never refused for its live children: a spawn past five live children succeeds", async () => {
   const { t, lead } = await setup();
   for (const handle of ["dev-a", "dev-b", "dev-c", "dev-d", "dev-e", "dev-f"])

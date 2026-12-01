@@ -20,27 +20,20 @@ import type { EventBus } from "./event-bus.ts";
 import type { EventStore } from "./event-store.ts";
 import type { AgentRuntimes } from "./runtimes.ts";
 
-const rec = (v: unknown): Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
-
 /** A config to compare, with the capabilities it resolved to (its kits' projects are among them). */
 type Compared = ConfigSnapshot & Pick<Effective, "capabilities">;
 
 /**
- * What a spawner passes on to its children at their start (spec §9, S7 §6.3): its effective credential, its effective
- * projects (its own and its kits', `effectiveProjects`, never `doc.yaml.projects`) and its deny rules. A change to any
- * of them restarts its live children (spec §8.3), so a kit dropped or edited restarts them too. Secrets aren't
- * inherited: a spawned child's secrets are its own, from its profile.
+ * What a spawner passes on to its children at their start (spec §9): its effective credential and its effective
+ * projects (its own and its kits', `effectiveProjects`, never `doc.yaml.projects`). A change to either restarts its
+ * live children (spec §8.3), so a kit dropped or edited restarts them too. Secrets and permissions aren't inherited: a
+ * spawned child's are its own, from its profile (spec §9.3).
  */
 function inheritedPart(s: Compared): ConfigDoc {
   const d = s.doc;
-  const auto = rec(d.settings.autoMode);
   return {
     yaml: { credential: d.yaml.credential, projects: [...effectiveProjects(s)].sort() },
-    settings: {
-      permissions: { deny: rec(d.settings.permissions).deny },
-      autoMode: { soft_deny: auto.soft_deny, hard_deny: auto.hard_deny },
-    },
+    settings: {},
     mcp: { mcpServers: {} },
   };
 }

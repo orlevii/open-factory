@@ -6,7 +6,6 @@ import type {
   HarnessId,
 } from "@open-factory/shared";
 import type { Effective } from "../agents/config-resolver.ts";
-import type { DenyRules } from "../spawning/inherit.ts";
 import type { BundledSkill } from "../workspace/links.ts";
 import type { SafeFs } from "../workspace/safe-fs.ts";
 
@@ -48,7 +47,6 @@ export type WorkspaceContext = {
       effective: Effective;
       grants: { name: string; hostPath: string }[];
       mcpUrl: string;
-      inheritedDeny?: DenyRules;
     }
 );
 

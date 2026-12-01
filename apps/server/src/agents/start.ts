@@ -17,7 +17,7 @@ import { mentionLookupFor } from "../principals/principal-text.ts";
 import type { ContainerManager } from "../runtime/docker/containers.ts";
 import { dockerStartError, dockerUnreachable } from "../runtime/docker/errors.ts";
 import { MAX_AGENT_SCHEDULES, MIN_AGENT_GAP_MINUTES } from "../scheduling/limits.ts";
-import { type Inherited, inheritFrom, readDenyRules, spawnerHolds } from "../spawning/inherit.ts";
+import { type Inherited, inheritFrom, spawnerHolds } from "../spawning/inherit.ts";
 import { maySpawn } from "../spawning/may-spawn.ts";
 import type { ManagerRef, Mentioned } from "../workspace/instructions.ts";
 import { WorkspaceError } from "../workspace/links.ts";
@@ -133,9 +133,9 @@ export async function activeSpawnerOf(db: Db, agent: AgentRecord): Promise<Agent
 
 /**
  * S7 §6.3 and I2 §6.2: a spawned agent's inheritance, derived from its spawner at every start (no snapshot). The
- * spawner counts as the stricter of what its running process started with (`loaded`) and its current effective config:
- * deny rules unioned. Secrets aren't inherited: a child's are its own config's (the profile's copy). A spawner with no running process (no `started`) counts as its current
- * config alone.
+ * spawner counts as the stricter runtime of what its running process started with (`loaded`) and its current effective
+ * config. Permissions and secrets aren't inherited: a child's are its own config's (the profile's copy, spec §9.3). A
+ * spawner with no running process (no `started`) counts as its current config alone.
  * Grants = the spawner's current projects (all of them), and the §6.2 refusals are re-checked. Anything about
  * the spawner that can't be read fails the start closed: a child never runs with more than its spawner holds.
  */
@@ -164,7 +164,6 @@ export async function deriveInheritance(
       ...spawnerHolds(current, d.loaded(spawner.id)),
     },
     effective.config,
-    readDenyRules(effective.doc.settings),
     { localRuntimeAllowed: d.config.allowLocalRuntime },
     child,
   );
@@ -372,7 +371,6 @@ export function createPrepareStart(d: {
           manageOrg: agent.manageOrg,
           descriptionWrittenBy: writtenBy(agent) ?? null,
           memberUpdateSeconds: Math.round(d.memberUpdateDebounceMs() / 1000),
-          ...(spawned ? { inheritedDeny: spawned.inherited.deny } : {}),
           mcpUrl:
             config.runtime === "docker"
               ? `${d.config.agentUrl}/mcp`

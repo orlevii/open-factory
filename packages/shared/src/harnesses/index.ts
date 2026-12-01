@@ -1,5 +1,7 @@
+import type { ConfigDoc } from "../config.ts";
+import type { ProfileIssue } from "../profiles.ts";
+import { CLAUDE_HARNESS, claudePermissions } from "./claude.ts";
 import type { CredentialKind } from "./credential-kind.ts";
-import { CLAUDE_HARNESS } from "./claude.ts";
 
 import { type HarnessId, harnessIdSchema } from "./id.ts";
 
@@ -42,7 +44,21 @@ export type HarnessMeta = {
   yamlKeys: readonly string[];
 };
 
+/**
+ * What a harness's permissions are and when an edit loosens them (spec §9.1-9.2). `read` takes the permission-bearing
+ * parts of a config; `loosens` names every restriction `after` lacks that `before` had, as issues against the
+ * config files: a `profile.yaml` issue is written for whichever yaml the target is (the caller relabels it).
+ */
+export type PermissionPolicy<C> = {
+  read(files: ConfigDoc): C;
+  loosens(before: C, after: C): ProfileIssue[];
+};
+
 export const HARNESSES: Record<HarnessId, HarnessMeta> = { claude: CLAUDE_HARNESS };
+
+export const HARNESS_POLICIES: Record<HarnessId, PermissionPolicy<unknown>> = {
+  claude: claudePermissions,
+};
 
 /** The refusal of any write that changes an agent's or a profile's `harness`, for every actor (spec §16). */
 export const HARNESS_FIXED = "An agent's harness can't change.";

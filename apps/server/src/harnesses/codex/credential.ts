@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import type { CredentialDelivery } from "../types.ts";
+import { ChatgptAccounts } from "./sign-in/accounts.ts";
 
 /** The per-agent key file under `state/` (spec §8.1): outside the workspace, mode 0600, never mounted but as this one file. */
 export const codexKeyFile = (stateDir: string, ref: string) => {
@@ -57,6 +58,31 @@ export function deliverCodexKey(i: {
   return {
     env: {},
     files: [{ hostPath, mountTarget: path.join(i.codexHome, "auth.json"), readOnly: true }],
+  };
+}
+
+/**
+ * A ChatGPT credential: the account's one host-owned `auth.json` is mounted read-write onto the agent's own
+ * `<codexHome>/auth.json` (Codex refreshes its tokens through it, so every agent on the account shares them). Nothing is
+ * written per agent, no env carries a key, and `OPENAI_API_KEY` is hidden from Codex.
+ */
+export function deliverCodexAccount(i: {
+  stateDir: string;
+  codexHome: string;
+  accountKey: string;
+}): CredentialDelivery {
+  const accounts = new ChatgptAccounts({ factoryHome: path.dirname(i.stateDir) });
+  return {
+    env: {},
+    files: [
+      {
+        hostPath: accounts.pathOf(i.accountKey),
+        mountTarget: path.join(i.codexHome, "auth.json"),
+        readOnly: false,
+        account: true,
+      },
+    ],
+    unset: ["OPENAI_API_KEY"],
   };
 }
 

@@ -13,7 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { deliverCodexKey, releaseCodexKey } from "./credential.ts";
+import { deliverCodexAccount, deliverCodexKey, releaseCodexKey } from "./credential.ts";
 
 let state: string;
 beforeEach(() => {
@@ -131,4 +131,29 @@ test("release never follows a symlinked .codex-home or workspace into another di
   symlinkSync(other, wsDir);
   await releaseCodexKey(stateDir, "r1", "remove");
   expect(readFileSync(path.join(other, ".codex-home", "auth.json"), "utf8")).toBe("sk-test-FAKE");
+});
+
+test("a chatgpt credential mounts its one account file read-write onto the agent's auth.json", () => {
+  const d = deliverCodexAccount({
+    stateDir: state,
+    codexHome: "/ws/.codex-home",
+    accountKey: "acct-1",
+  });
+  expect(d.env).toEqual({});
+  expect(d.unset).toContain("OPENAI_API_KEY");
+  expect(d.files).toEqual([
+    {
+      hostPath: path.join(state, "..", "state", "credentials", "codex", "acct-1", "auth.json"),
+      mountTarget: "/ws/.codex-home/auth.json",
+      readOnly: false,
+      account: true,
+    },
+  ]);
+  expect(existsSync(path.join(state, "agents"))).toBe(false);
+});
+
+test("a chatgpt delivery refuses an account key that is not a path segment", () => {
+  expect(() =>
+    deliverCodexAccount({ stateDir: state, codexHome: "/ws/.codex-home", accountKey: "../x" }),
+  ).toThrow();
 });

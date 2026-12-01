@@ -354,7 +354,7 @@ export function createPrepareStart(d: {
       // The credential's files are written before the workspace is prepared: a Docker start mounts them, a local one
       // links them (spec §8.1). Env-only adapters (Claude Code) return none.
       const credential = adapter.deliverCredential(
-        { kind: cred.kind, value: credentialValue },
+        { kind: cred.kind, value: credentialValue, accountKey: cred.accountKey ?? undefined },
         { ref, workdir: agentWorkdir(d.config.factoryHome, ref) },
       );
       let prepared: Awaited<ReturnType<Workspace["prepare"]>>;

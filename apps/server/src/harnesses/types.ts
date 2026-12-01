@@ -16,7 +16,8 @@ export type VerifyResult =
   | { ok: false; kind: "rejected" | "unreachable"; message: string };
 
 /** A credential as the factory stores it: its kind (per harness) and its decrypted value. */
-export type ResolvedCredential = { kind: string; value: string };
+/** `value` is absent for a ChatGPT sign-in: its tokens live in the account's auth.json, not the database. */
+export type ResolvedCredential = { kind: string; value?: string };
 
 /** A credential file the adapter wrote on the host (outside the workspace) and where the harness expects to read it. */
 export type CredentialFile = {

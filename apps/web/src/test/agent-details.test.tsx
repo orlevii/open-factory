@@ -436,6 +436,21 @@ test("Usage: the 7-day estimate with a link to the usage page", async () => {
   );
 });
 
+test("Usage: unknown cost shows tokens, not a dash", async () => {
+  const codex = {
+    ...totals,
+    costUsd: null,
+    costComplete: false,
+    turns: 3,
+    inputTokens: 1000,
+    outputTokens: 200,
+  };
+  setup({ usage: usageRow({ own: codex, total: codex }) });
+  const usage = within(await section("Usage"));
+  expect(usage.getByText("1.2k tokens · 7d")).toBeInTheDocument();
+  expect(usage.queryByText(/—/)).toBeNull();
+});
+
 test("Usage: still links while loading or with no turns, and shows no estimate", async () => {
   const loading = setup({ usage: undefined });
   const whileLoading = within(await section("Usage"));

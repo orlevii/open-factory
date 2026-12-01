@@ -275,6 +275,26 @@ describe("fake codex app-server", () => {
     expect(log.some((e) => e.kind === "rpc" && e.method === "account/login/start")).toBe(true);
   });
 
+  it("answers a device sign-in with the scenario's code, then completes it", async () => {
+    const { c } = open("codex-login-ok");
+    await c.init();
+    const r = await c.request("account/login/start", { type: "chatgptDeviceCode" });
+    expect(r.result).toMatchObject({ type: "chatgptDeviceCode", loginId: "login-1" });
+    const done = await c.until((m) => m.method === "account/login/completed");
+    expect(done.params).toMatchObject({ loginId: "login-1", success: true });
+    expect((await c.request("account/login/cancel", { loginId: "login-1" })).result).toEqual({
+      status: "canceled",
+    });
+  });
+
+  it("never completes a silent device sign-in", async () => {
+    const { c } = open("codex-login-silent");
+    await c.init();
+    await c.request("account/login/start", { type: "chatgptDeviceCode" });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(c.seen.some((m) => m.method === "account/login/completed")).toBe(false);
+  });
+
   it("answers the scenario's models", async () => {
     const { c } = open({ ...hello, models: [{ id: "gpt-x" }] });
     await c.init();

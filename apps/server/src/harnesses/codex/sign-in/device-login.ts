@@ -1,0 +1,392 @@
+import { randomUUID } from "node:crypto";
+import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
+import {
+  type AgentRuntimeSpec,
+  localTransport,
+  RpcClient,
+  type Transport,
+} from "@open-factory/harness";
+import {
+  CODEX_USER_CODE,
+  CODEX_VERIFICATION_URL,
+  type CodexAttemptView,
+  type CodexSignInState,
+  MSG,
+} from "@open-factory/shared";
+import { ApiError } from "../../../errors.ts";
+
+// Spec §14. Nothing here logs or returns the user code or any auth content (the code goes only to the owner's view):
+// log lines are `{ userId, attemptId, reason }` with a fixed reason, and every refusal is a fixed constant.
+
+export const CODEX_LOGIN_TTL_MS = 5 * 60_000;
+const CAP = 3;
+const WAIT_MS = 50_000;
+const KEEP_MS = 60_000;
+const REQUEST_MS = 30_000;
+const CANCEL_MS = 2_000;
+const KILL_GRACE_MS = 2_000;
+const CONFIG_TOML = 'cli_auth_credentials_store = "file"\n';
+const ARGS = [
+  "app-server",
+  "--disable",
+  "plugins",
+  "--disable",
+  "remote_plugin",
+  "--disable",
+  "apps",
+];
+
+/** Live attempts hold a slot against the global cap. */
+export const isLiveCodex = (s: CodexSignInState) =>
+  s === "starting" || s === "awaiting_approval" || s === "storing";
+
+const isTerminal = (s: CodexSignInState) => s === "settled" || s === "expired" || s === "failed";
+
+export type AuthRead = { ok: true; accountId: string; bytes: Buffer } | { ok: false };
+export type StoreResult = { outcome: "added" | "updated"; name: string };
+
+interface Attempt {
+  attemptId: string;
+  userId: string;
+  state: CodexSignInState;
+  purpose: "create" | "replace";
+  name?: string;
+  want: { name?: string; replace?: string };
+  home: string;
+  url?: string;
+  code?: string;
+  loginId?: string;
+  outcome?: "added" | "updated";
+  transport?: Transport;
+  rpc?: RpcClient;
+  ttl?: ReturnType<typeof setTimeout>;
+  drop?: ReturnType<typeof setTimeout>;
+  /** Set once the attempt's process and home are being torn down. */
+  cleanup?: Promise<void>;
+  waiters: Set<() => void>;
+  /** Rejects when the attempt is ended from outside, so a pending start step never outlives it. */
+  halted: Promise<never>;
+  halt: () => void;
+}
+
+const err = {
+  state: () => new ApiError(409, "sign_in_state", MSG.signInState),
+  notFound: () => new ApiError(404, "sign_in_not_found", MSG.signInNotFound),
+  replaced: () => new ApiError(409, "sign_in_replaced", MSG.signInReplaced),
+  busy: () => new ApiError(429, "sign_in_busy", MSG.signInBusy),
+  startFailed: () => new ApiError(502, "sign_in_start_failed", MSG.signInStartFailed),
+};
+
+export class CodexDeviceLogin {
+  private readonly attempts = new Map<string, Attempt>();
+  private readonly setTimer: typeof setTimeout;
+  private readonly clearTimer: typeof clearTimeout;
+
+  constructor(
+    private readonly d: {
+      /** `config.harnessBins.codex.host`. */
+      bin: string;
+      /** `<factoryHome>/state/codex-login`: each attempt gets a 0700 home under it. */
+      loginDir: string;
+      /** Task 2: reads and checks the file Codex wrote. */
+      readAuthFile(file: string): Promise<AuthRead>;
+      /** Task 3: keeps the login (adds or updates the credential row and the account file). */
+      store(r: {
+        accountId: string;
+        bytes: Buffer;
+        name?: string;
+        replace?: string;
+      }): Promise<StoreResult>;
+      transport?(args: string[], opts: { cwd: string; env: Record<string, string> }): Transport;
+      setTimer?: typeof setTimeout;
+      clearTimer?: typeof clearTimeout;
+      ttlMs?: number;
+      cap?: number;
+      waitMs?: number;
+      keepMs?: number;
+      newId?(): string;
+      log: { info(o: object, m: string): void };
+    },
+  ) {
+    this.setTimer = d.setTimer ?? setTimeout;
+    this.clearTimer = d.clearTimer ?? clearTimeout;
+  }
+
+  view(userId: string): CodexAttemptView | null {
+    const a = this.attempts.get(userId);
+    return a ? this.toView(a) : null;
+  }
+
+  async start(userId: string, p: { name?: string; replace?: string }): Promise<CodexAttemptView> {
+    // Everything up to the reservation is synchronous: a second Start sees `starting`.
+    const old = this.attempts.get(userId);
+    if (old && (old.state === "starting" || old.state === "storing")) throw err.state();
+    let live = 0;
+    for (const a of this.attempts.values()) if (a !== old && isLiveCodex(a.state)) live++;
+    if (live >= (this.d.cap ?? CAP)) throw err.busy();
+
+    const attemptId = (this.d.newId ?? randomUUID)();
+    let halt!: () => void;
+    const halted = new Promise<never>((_, reject) => {
+      halt = () => reject(err.notFound());
+    });
+    halted.catch(() => {});
+    const a: Attempt = {
+      attemptId,
+      userId,
+      state: "starting",
+      purpose: p.replace !== undefined ? "replace" : "create",
+      ...(p.replace !== undefined || p.name !== undefined ? { name: p.replace ?? p.name } : {}),
+      want: p,
+      home: path.join(this.d.loginDir, attemptId),
+      waiters: new Set(),
+      halted,
+      halt,
+    };
+    if (old) void this.end(old, "restarted");
+    this.attempts.set(userId, a);
+    this.log(a, "sign-in started", "started");
+
+    try {
+      await mkdir(a.home, { recursive: true, mode: 0o700 });
+      await chmod(a.home, 0o700);
+      await writeFile(path.join(a.home, "config.toml"), CONFIG_TOML, { mode: 0o600 });
+      if (a.cleanup) throw err.notFound();
+      const env = { PATH: process.env.PATH ?? "", HOME: a.home, CODEX_HOME: a.home };
+      const transport = (this.d.transport ?? this.spawn)(ARGS, { cwd: a.home, env });
+      a.transport = transport;
+      const rpc = new RpcClient(transport);
+      a.rpc = rpc;
+      void transport.exit.then(() => {
+        rpc.close();
+        this.onExit(a);
+      });
+      await Promise.race([
+        rpc.request(
+          "initialize",
+          {
+            clientInfo: { name: "open-factory", title: "Open Factory", version: "1" },
+            capabilities: { experimentalApi: false },
+          },
+          REQUEST_MS,
+        ),
+        a.halted,
+      ]);
+      await rpc.notify("initialized", {});
+      rpc.onNotification((method, params) => this.onNotification(a, method, params));
+      const res = await Promise.race([
+        rpc.request("account/login/start", { type: "chatgptDeviceCode" }, REQUEST_MS),
+        a.halted,
+      ]);
+      return this.presented(a, res);
+    } catch (e) {
+      if (a.cleanup) throw err.notFound();
+      await this.end(a, "start_failed");
+      throw err.startFailed();
+    }
+  }
+
+  /** The attempt once it ends, or as it stands after waitMs (the route answers 202). */
+  async wait(userId: string, attemptId: string): Promise<CodexAttemptView> {
+    const a = this.lookup(userId, attemptId);
+    if (a.state === "starting") throw err.state();
+    if (isTerminal(a.state)) return this.toView(a);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let wake!: () => void;
+    await new Promise<void>((resolve) => {
+      wake = () => {
+        if (isTerminal(a.state)) resolve();
+        else a.waiters.add(wake);
+      };
+      a.waiters.add(wake);
+      timer = this.setTimer(resolve, this.d.waitMs ?? WAIT_MS);
+    });
+    a.waiters.delete(wake);
+    if (timer) this.clearTimer(timer);
+    return this.toView(a);
+  }
+
+  async cancel(userId: string, attemptId: string): Promise<void> {
+    const a = this.attempts.get(userId);
+    if (!a) return; // already gone (expired and dropped, or cancelled): idempotent
+    if (a.attemptId !== attemptId) throw err.replaced();
+    if (a.state === "storing") throw err.state();
+    await this.end(a, isLiveCodex(a.state) ? "cancelled" : "dropped");
+  }
+
+  async close(): Promise<void> {
+    await Promise.all([...this.attempts.values()].map((a) => this.end(a, "closed")));
+  }
+
+  // --- internals ---
+
+  private readonly spawn = (args: string[], o: { cwd: string; env: Record<string, string> }) =>
+    localTransport({ bin: this.d.bin, cwd: o.cwd, env: o.env } as AgentRuntimeSpec, args);
+
+  private lookup(userId: string, attemptId: string): Attempt {
+    const a = this.attempts.get(userId);
+    if (!a) throw err.notFound();
+    if (a.attemptId !== attemptId) throw err.replaced();
+    return a;
+  }
+
+  /** The answer to `account/login/start`: checked, then shown. Anything unexpected fails the attempt. */
+  private async presented(a: Attempt, res: unknown): Promise<CodexAttemptView> {
+    const r = (typeof res === "object" && res !== null ? res : {}) as Record<string, unknown>;
+    const ok =
+      r.type === "chatgptDeviceCode" &&
+      typeof r.loginId === "string" &&
+      r.loginId !== "" &&
+      r.verificationUrl === CODEX_VERIFICATION_URL &&
+      typeof r.userCode === "string" &&
+      CODEX_USER_CODE.test(r.userCode);
+    if (!ok) {
+      // Cancel the login only if the answer gave us an id to cancel.
+      if (typeof r.loginId === "string") a.loginId = r.loginId;
+      return this.fail(a, "unexpected_response");
+    }
+    a.loginId = r.loginId as string;
+    a.url = CODEX_VERIFICATION_URL;
+    a.code = r.userCode as string;
+    this.setState(a, "awaiting_approval");
+    a.ttl = this.setTimer(() => void this.expire(a), this.d.ttlMs ?? CODEX_LOGIN_TTL_MS);
+    return this.toView(a);
+  }
+
+  private onNotification(a: Attempt, method: string, params: unknown) {
+    if (method !== "account/login/completed" || a.state !== "awaiting_approval") return;
+    const p = (typeof params === "object" && params !== null ? params : {}) as Record<
+      string,
+      unknown
+    >;
+    if (p.loginId !== null && p.loginId !== a.loginId) return;
+    if (a.ttl) this.clearTimer(a.ttl);
+    a.ttl = undefined;
+    if (p.success !== true) {
+      void this.fail(a, "login_failed");
+      return;
+    }
+    this.setState(a, "storing");
+    void this.store(a);
+  }
+
+  private async store(a: Attempt) {
+    try {
+      const read = await this.d.readAuthFile(path.join(a.home, "auth.json"));
+      if (!read.ok) return void (await this.fail(a, "unusable_login"));
+      const saved = await this.d.store({
+        accountId: read.accountId,
+        bytes: read.bytes,
+        ...(a.want.name !== undefined ? { name: a.want.name } : {}),
+        ...(a.want.replace !== undefined ? { replace: a.want.replace } : {}),
+      });
+      if (a.cleanup) return;
+      a.name = saved.name;
+      a.outcome = saved.outcome;
+      await this.settle(a, "settled", "saved");
+    } catch {
+      await this.fail(a, "unusable_login");
+    }
+  }
+
+  private onExit(a: Attempt) {
+    // Our own kill sets `cleanup` first; anything else before the end of the login is a failure.
+    // While `starting`, start()'s own catch reports it.
+    if (a.cleanup || a.state !== "awaiting_approval") return;
+    void this.fail(a, "exited");
+  }
+
+  private async expire(a: Attempt) {
+    if (a.state !== "awaiting_approval") return;
+    await this.settle(a, "expired", "expired");
+  }
+
+  private fail(a: Attempt, reason: string): Promise<CodexAttemptView> {
+    return this.settle(a, "failed", reason).then(() => this.toView(a));
+  }
+
+  /** Ends the login in a terminal state the owner can still read for a minute. */
+  private async settle(a: Attempt, state: CodexSignInState, reason: string) {
+    if (a.cleanup) return;
+    if (a.ttl) this.clearTimer(a.ttl);
+    a.ttl = undefined;
+    this.setState(a, state);
+    this.log(a, "sign-in ended", reason);
+    a.url = undefined;
+    a.code = undefined;
+    a.drop = this.setTimer(() => {
+      if (this.attempts.get(a.userId) === a) this.attempts.delete(a.userId);
+    }, this.d.keepMs ?? KEEP_MS);
+    await this.teardown(a, state !== "settled");
+  }
+
+  /** Ends the attempt now and forgets it. */
+  private async end(a: Attempt, reason: string) {
+    if (a.cleanup) return a.cleanup;
+    if (a.ttl) this.clearTimer(a.ttl);
+    if (a.drop) this.clearTimer(a.drop);
+    a.url = undefined;
+    a.code = undefined;
+    if (this.attempts.get(a.userId) === a) this.attempts.delete(a.userId);
+    if (reason !== "dropped") this.log(a, "sign-in ended", reason);
+    a.halt();
+    this.wake(a);
+    return this.teardown(a, true);
+  }
+
+  /** Cancels the login (best effort), kills app-server, and deletes the throwaway home. Runs once. */
+  private teardown(a: Attempt, cancelLogin: boolean): Promise<void> {
+    a.cleanup ??= (async () => {
+      const { rpc, transport, loginId } = a;
+      if (cancelLogin && rpc && loginId)
+        await rpc.request("account/login/cancel", { loginId }, CANCEL_MS).catch(() => {});
+      if (transport) {
+        await transport.terminate().catch(() => false);
+        let grace: ReturnType<typeof setTimeout> | undefined;
+        const gone = await Promise.race([
+          transport.exit.then(() => true),
+          new Promise<boolean>((r) => {
+            grace = setTimeout(() => r(false), KILL_GRACE_MS);
+          }),
+        ]);
+        if (grace) clearTimeout(grace);
+        if (!gone) {
+          await transport.forceKill().catch(() => {});
+          await transport.exit;
+        }
+      }
+      await rm(a.home, { recursive: true, force: true });
+    })();
+    return a.cleanup;
+  }
+
+  private setState(a: Attempt, state: CodexSignInState) {
+    a.state = state;
+    this.wake(a);
+  }
+
+  private wake(a: Attempt) {
+    for (const w of [...a.waiters]) {
+      a.waiters.delete(w);
+      w();
+    }
+  }
+
+  private toView(a: Attempt): CodexAttemptView {
+    const shown = a.state === "awaiting_approval";
+    return {
+      attemptId: a.attemptId,
+      state: a.state,
+      ...(shown && a.url ? { verificationUrl: a.url } : {}),
+      ...(shown && a.code ? { userCode: a.code } : {}),
+      purpose: a.purpose,
+      ...(a.name !== undefined ? { name: a.name } : {}),
+      ...(a.outcome ? { outcome: a.outcome } : {}),
+    };
+  }
+
+  private log(a: Attempt, message: "sign-in started" | "sign-in ended", reason: string) {
+    this.d.log.info({ userId: a.userId, attemptId: a.attemptId, reason }, message);
+  }
+}

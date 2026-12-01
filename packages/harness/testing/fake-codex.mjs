@@ -236,6 +236,20 @@ function handle(msg) {
   if (!initialized) return fail(id, -32600, "Not initialized");
   switch (method) {
     case "account/login/start":
+      if (params.type === "chatgptDeviceCode" && scenario.login) {
+        respond(id, scenario.login.start);
+        if (scenario.login.completed)
+          setTimeout(
+            () =>
+              notify("account/login/completed", {
+                loginId: scenario.login.start.loginId,
+                onboardingEntrypoint: null,
+                ...scenario.login.completed,
+              }),
+            scenario.login.completedAfterMs ?? 20,
+          );
+        return;
+      }
       respond(id, { type: "apiKey" });
       notify("account/login/completed", {
         loginId: null,
@@ -245,6 +259,8 @@ function handle(msg) {
       });
       notify("account/updated", { authMode: "apikey", planType: null, reason: null });
       return;
+    case "account/login/cancel":
+      return respond(id, { status: "canceled" });
     case "account/rateLimits/read":
       return fail(id, -32600, "chatgpt authentication required to read rate limits");
     case "model/list":

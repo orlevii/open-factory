@@ -20,7 +20,7 @@ Needs Chromium: `pnpm exec playwright-core install chromium` (and `install-deps`
 - On any exit or error it stops only its own server PID (SIGTERM, then SIGKILL), drops its database and deletes its home. It never uses `pkill`/`killall`.
 - Fails (exit 1, listed in the output and on the contact sheet) when a shot has horizontal overflow, a console or page error, or an HTTP 4xx/5xx response, or when a step fails.
 
-Determinism: animations and transitions are off, reduced motion is on, the caret is hidden, the browser clock is pinned (Playwright `clock`) to the server's virtual time at each load and at each screenshot, and data comes only from your seed.
+Determinism: animations and transitions are off, reduced motion is on, the caret is hidden, the browser clock is pinned (Playwright `clock`) to the server's virtual time at each load and at each screenshot (so "Verified just now" reads the same every run), the pointer is parked at 0,0, the zone is UTC and the locale en-US, the viewport is 1280×900 / 375×800 unless a shot sets `height`, and data comes only from your seed.
 
 ## Capture file
 
@@ -29,7 +29,7 @@ An ES module whose default export is:
 ```js
 export default {
   timeScale: 60,                       // optional, default 1; see "Fake time"
-  epoch: "2026-03-02T10:00:00Z",       // optional start of the server clock
+  epoch: "2026-03-02T10:00:00Z",       // optional start of the server clock (default: now)
   fakes: { claude: "reply", codex: "codex-login-ok" }, // optional fake scenarios
   async seed(s) {                      // optional; runs once, signed in as the first user
     await s.credential({ name: "claude-main", harness: "claude", kind: "api_key" }); // fake value
@@ -51,4 +51,4 @@ Seed through the API so a schema change elsewhere doesn't break your file. Use o
 
 ## Fake time
 
-`time-shim.mjs` is a Node preload loaded only by the shots runner (`node --import`), never by `pnpm start`. With `timeScale: N` the server clock runs N times faster and every timer of 5 s or more is N times shorter, so a 5-minute sign-in code expires after 5 s of wall time and the screen shows "expired" without waiting. Short timers are untouched. The shim also answers credential checks to api.openai.com and api.anthropic.com itself, so nothing real is called. Leave `timeScale` at 1 unless a shot needs it: relative times ("3 minutes ago") drift faster when it is on.
+`time-shim.mjs` is a Node preload loaded only by the shots runner (`node --import`), never by `pnpm start`. With `timeScale: N` the server clock runs N times faster and every timer of 30 s or more is N times shorter, so a 5-minute sign-in code expires after 5 s of wall time and the screen shows "expired" without waiting. Short timers are untouched. The shim also answers credential checks to api.openai.com and api.anthropic.com itself, so nothing real is called. Leave `timeScale` at 1 unless a shot needs it: relative times ("3 minutes ago") drift faster when it is on.

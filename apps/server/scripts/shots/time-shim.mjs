@@ -2,7 +2,7 @@
 // Loaded as `node --import time-shim.mjs dist/index.js` by the shots runner only, so child processes (fake agents) don't inherit it.
 //
 // It makes the server's clock run SHOTS_TIME_SCALE times faster than real time, starting at SHOTS_TIME_EPOCH (ms),
-// and shortens every timer of 5 s or more by the same factor. A 5-minute code expiry then happens after 5 s of wall
+// and shortens every timer of 30 s or more by the same factor. A 5-minute code expiry then happens after 5 s of wall
 // time and the server's Date.now() agrees (it has moved 5 minutes). Short timers (I/O, retries) are left alone.
 // It also answers the credential checks to OpenAI/Anthropic itself (200), so nothing real is called.
 // The runner reads SHOTS_CLOCK_FILE to learn the current virtual time, so the browser can be set to match.
@@ -11,7 +11,7 @@ import { writeFileSync } from "node:fs";
 const scale = Number(process.env.SHOTS_TIME_SCALE ?? "1");
 const epoch = Number(process.env.SHOTS_TIME_EPOCH ?? Date.now());
 const file = process.env.SHOTS_CLOCK_FILE;
-const MIN_SCALED_MS = 5000;
+const MIN_SCALED_MS = 30_000;
 if (!(scale >= 1)) throw new Error("SHOTS_TIME_SCALE must be a number >= 1");
 
 const realNow = Date.now.bind(Date);
@@ -20,16 +20,15 @@ const virtualNow = () => epoch + (realNow() - realStart) * scale;
 if (file) writeFileSync(file, JSON.stringify({ realStart, epoch, scale }));
 
 const RealDate = Date;
-class ShotsDate extends RealDate {
-  constructor(...args) {
-    if (args.length === 0) super(Math.floor(virtualNow()));
-    else super(...args);
-  }
-  static now() {
-    return Math.floor(virtualNow());
-  }
-}
-globalThis.Date = ShotsDate;
+// A Proxy keeps `Date()`, `instanceof Date` and every static working; only `new Date()` and `Date.now()` move.
+globalThis.Date = new Proxy(RealDate, {
+  construct: (target, args, newTarget) =>
+    args.length === 0
+      ? new target(Math.floor(virtualNow()))
+      : Reflect.construct(target, args, newTarget),
+  get: (target, prop, receiver) =>
+    prop === "now" ? () => Math.floor(virtualNow()) : Reflect.get(target, prop, receiver),
+});
 
 const shorten = (ms) => {
   const n = Number(ms);

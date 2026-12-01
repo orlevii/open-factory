@@ -1,6 +1,6 @@
 // Example capture file for `pnpm shots` (see docs/shots.md). Copy it, change the seed and the shots.
 export default {
-  // Off by default. With `timeScale: 60`, server timers of 5 s or more run 60x faster, so a 5-minute sign-in code
+  // Off by default. With `timeScale: 60`, server timers of 30 s or more run 60x faster, so a 5-minute sign-in code
   // expires in 5 s (and the server clock moves 60x faster: keep it for captures that need it).
   // timeScale: 60,
 

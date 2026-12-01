@@ -4,7 +4,15 @@
 // in light/dark x 1280/375. See docs/shots.md. Never touches :5432, :3000/:3001 or the real FACTORY_HOME.
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -28,16 +36,16 @@ interface Shot {
   route: string | ((s: Seed) => string);
   setup?: Step[];
   waitFor?: string;
-  /** Viewport height; default 900 (1280) / 800 (375). */
+  /** Viewport height; default 900 (1280) / 800 (375), the same for every shot. */
   height?: number;
 }
 interface Capture {
   /** The seed: runs once after sign-up, before any shot. */
   seed?: (s: Seed) => Promise<void>;
   shots: Shot[];
-  /** Server clock speed-up (default 1 = off): timers of 5 s or more run this many times faster. 1 turns it off. */
+  /** Server clock speed-up (default 1 = off): timers of 30 s or more run this many times faster. 1 turns it off. */
   timeScale?: number;
-  /** Virtual start of the server clock; default 2026-03-02T10:00:00Z. */
+  /** Virtual start of the server clock; default is the real time at launch (Postgres now() keeps the real clock). */
   epoch?: string;
   /** Scenarios for the fakes (names in packages/harness/testing/{scenarios,codex-scenarios}); default reply / codex-login-ok. */
   fakes?: { claude?: string; codex?: string };
@@ -45,6 +53,7 @@ interface Capture {
 
 const REPO = fileURLToPath(new URL("../../../../", import.meta.url));
 const SHIM = fileURLToPath(new URL("./time-shim.mjs", import.meta.url));
+const defaultHeight = (w: number) => (w < 500 ? 800 : 900);
 const THEMES = ["light", "dark"] as const;
 const WIDTHS = [1280, 375] as const;
 
@@ -151,13 +160,15 @@ async function main() {
   const port = await freePort();
   const agentPort = await freePort();
   const base = `http://127.0.0.1:${port}`;
-  const epoch = Date.parse(capture.epoch ?? "2026-03-02T10:00:00Z");
+  const epoch = capture.epoch ? Date.parse(capture.epoch) : Date.now();
   const scale = capture.timeScale ?? 1;
   const clockFile = path.join(home, "clock.json");
 
   const env: Record<string, string> = {
     PATH: process.env.PATH ?? "",
-    HOME: home,
+    // The real HOME stays: shims like pyenv (the sign-in needs python3) resolve through it. State is isolated by FACTORY_HOME and the dirs below.
+    HOME: process.env.HOME ?? home,
+    TZ: "UTC",
     NODE_ENV: "production",
     DATABASE_URL: dbUrl,
     FACTORY_SECRET_KEY: randomBytes(32).toString("base64"),
@@ -178,7 +189,7 @@ async function main() {
   };
   const serverLog = path.join(outDir, "server.log");
   writeFileSync(serverLog, "");
-  const logFd = (await import("node:fs")).openSync(serverLog, "a");
+  const logFd = openSync(serverLog, "a");
   server = spawn(
     process.execPath,
     ["--import", SHIM, path.join(REPO, "apps/server/dist/index.js")],
@@ -188,6 +199,7 @@ async function main() {
       stdio: ["ignore", logFd, logFd],
     },
   );
+  closeSync(logFd); // the child has its own copy
   writeFileSync(path.join(home, "server.pid"), String(server.pid));
   log(`server pid ${server.pid} on ${base}, db ${dbName}, time x${scale}`);
 
@@ -234,7 +246,7 @@ async function main() {
 
   browser = await chromium.launch();
   const failures: string[] = [];
-  const written: { name: string; variant: string; file: string }[] = [];
+  const written: { name: string; variant: string; file: string; size: string }[] = [];
   const cookieObjs = cookies.map((c) => {
     const i = c.indexOf("=");
     return { name: c.slice(0, i), value: c.slice(i + 1), url: base };
@@ -244,7 +256,9 @@ async function main() {
     for (const width of WIDTHS) {
       const variant = `${theme}-${width}`;
       const ctx = await browser.newContext({
-        viewport: { width, height: 900 },
+        viewport: { width, height: defaultHeight(width) },
+        timezoneId: "UTC",
+        locale: "en-US",
         colorScheme: theme,
         reducedMotion: "reduce",
         deviceScaleFactor: 1,
@@ -262,6 +276,7 @@ async function main() {
         document.addEventListener("DOMContentLoaded", () => document.head.appendChild(css));
       }, theme);
       await ctx.clock.install({ time: virtualNow() });
+      let clockOffset = 0; // browser clock moved by { clock } steps
       for (const shot of capture.shots) {
         const tag = `${shot.name} [${variant}]`;
         const page = await ctx.newPage();
@@ -276,7 +291,8 @@ async function main() {
         });
         page.on("pageerror", (e) => problems.push(`page error: ${e.message.slice(0, 200)}`));
         try {
-          if (shot.height) await page.setViewportSize({ width, height: shot.height });
+          const height = shot.height ?? defaultHeight(width);
+          if (shot.height) await page.setViewportSize({ width, height });
           await ctx.clock.setFixedTime(virtualNow());
           const route =
             typeof shot.route === "function" ? shot.route(seed as unknown as Seed) : shot.route;
@@ -291,10 +307,14 @@ async function main() {
             else if ("waitFor" in step)
               await page.locator(step.waitFor).first().waitFor({ timeout: 15_000 });
             else if ("wait" in step) await page.waitForTimeout(step.wait);
-            else if ("clock" in step) await ctx.clock.fastForward(step.clock);
+            else if ("clock" in step) {
+              await ctx.clock.fastForward(step.clock);
+              clockOffset += step.clock;
+            }
           }
-          await page.waitForLoadState("networkidle").catch(() => {});
-          await ctx.clock.setFixedTime(virtualNow());
+          await page.waitForLoadState("networkidle", { timeout: 2000 }).catch(() => {});
+          await ctx.clock.setFixedTime(virtualNow() + clockOffset);
+          await page.mouse.move(0, 0); // no hover state in a shot
           const overflow = await page.evaluate(() => {
             const d = document.documentElement;
             return d.scrollWidth - d.clientWidth;
@@ -302,7 +322,7 @@ async function main() {
           if (overflow > 0) problems.push(`horizontal overflow: ${overflow}px`);
           const file = `${shot.name}.${variant}.png`;
           await page.screenshot({ path: path.join(outDir, file) });
-          written.push({ name: shot.name, variant, file });
+          written.push({ name: shot.name, variant, file, size: `${width}×${height}` });
         } catch (e) {
           problems.push(`failed: ${(e as Error).message.split("\n")[0]}`);
         }
@@ -332,7 +352,7 @@ async function main() {
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 function contactSheet(
   names: string[],
-  shots: { name: string; variant: string; file: string }[],
+  shots: { name: string; variant: string; file: string; size: string }[],
   failures: string[],
 ) {
   const variants = THEMES.flatMap((t) => WIDTHS.map((w) => `${t}-${w}`));
@@ -341,7 +361,7 @@ function contactSheet(
       const cells = variants
         .map((v) => {
           const s = shots.find((x) => x.name === n && x.variant === v);
-          return `<td>${s ? `<a href="${esc(s.file)}"><img src="${esc(s.file)}" alt="${esc(n)} ${v}" loading="lazy"></a>` : "<em>missing</em>"}<small>${v}</small></td>`;
+          return `<td>${s ? `<a href="${esc(s.file)}"><img src="${esc(s.file)}" alt="${esc(n)} ${v}" loading="lazy"></a>` : "<em>missing</em>"}<small>${v}${s ? ` · ${s.size}` : ""}</small></td>`;
         })
         .join("");
       return `<tr><th>${esc(n)}</th>${cells}</tr>`;

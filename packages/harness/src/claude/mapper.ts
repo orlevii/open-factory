@@ -32,6 +32,8 @@ export interface MapperState {
   foregroundTasks: Set<string>;
   cronCreateCalls: Set<string>;
   errorThisTurn: boolean;
+  /** Unmapped native types whose raw payload this turn's notice already kept (later ones keep the text only). */
+  noticePayloadKinds: Set<string>;
   cronWakeupPending: boolean;
   /** Set by ClaudeProcess when it writes `/compact`; cleared by the compact `result`. */
   manualCompactPending: boolean;
@@ -70,6 +72,7 @@ export function createMapperState(opts: {
     foregroundTasks: new Set(),
     cronCreateCalls: new Set(),
     errorThisTurn: false,
+    noticePayloadKinds: new Set(),
     cronWakeupPending: false,
     manualCompactPending: false,
     prevCost: 0,
@@ -95,6 +98,9 @@ export const IGNORED: ReadonlyMap<string, string> = new Map([
   ["system/session_state_changed", "status comes from turns"],
   ["system/hook_*", "the factory installs no hooks"],
   ["control_response", "answers to our own requests"],
+  ["tool_progress", "progress ticks of a running tool: no session content"],
+  ["keep_alive", "a heartbeat: no session content"],
+  ["auth_status", "authentication is handled at launch"],
   ["command_lifecycle", "only its wakeup flag is read"],
 ]);
 const isIgnored = (key: string) => {
@@ -137,6 +143,9 @@ function unmapped(kind: string, line: unknown, s: MapperState): HarnessEvent[] {
     s.reported.add(kind);
     s.onUnmapped(kind);
   }
+  // The raw payload is kept for the first notice of a type per turn; repeats keep the text only.
+  const first = !s.noticePayloadKinds.has(kind);
+  s.noticePayloadKinds.add(kind);
   return [
     {
       type: "notice",
@@ -144,7 +153,7 @@ function unmapped(kind: string, line: unknown, s: MapperState): HarnessEvent[] {
       nativeType: kind,
       text: `Claude Code sent an event this view doesn't show \u00b7 ${kind}`,
       level: "info",
-      payload: line,
+      ...(first ? { payload: line } : {}),
     },
   ];
 }
@@ -222,6 +231,7 @@ function system(e: Json, s: MapperState): HarnessEvent[] {
       s.sawInit = true;
       s.lastModel = e.model;
       s.errorThisTurn = false;
+      s.noticePayloadKinds.clear();
       s.inputPending = false; // the runtime counts turn-start inputs itself
       if (!s.sessionStarted) {
         s.sessionStarted = true;
@@ -355,8 +365,8 @@ function system(e: Json, s: MapperState): HarnessEvent[] {
       return [
         {
           type: "retrying",
-          attempt: Number(e.attempt ?? 0),
-          ...(typeof e.max_retries === "number" ? { max: e.max_retries } : {}),
+          attempt: num(e.attempt) ?? 0,
+          ...(num(e.max_retries) !== undefined ? { max: num(e.max_retries) } : {}),
           message: String(e.error ?? "Retrying"),
         },
       ];

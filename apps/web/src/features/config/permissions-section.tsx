@@ -2,7 +2,7 @@ import type { HarnessId } from "@open-factory/shared";
 import { type ComponentType, useId } from "react";
 import { Button } from "@/components/ui/button";
 import { ManageOrgField } from "@/features/agents/identity";
-import { CodexPermissionsForm } from "./codex-permissions-form";
+import { CodexPermissionsForm, CodexPermissionsNote } from "./codex-permissions-form";
 import { CONFIG_COPY } from "./messages";
 import { PermissionModeField } from "./permission-mode-field";
 import { useConfigScope } from "./scope";
@@ -46,6 +46,11 @@ const PERMISSIONS_FORMS: Record<HarnessId, ComponentType> = {
   codex: CodexPermissionsForm,
 };
 
+/** What a harness says about its permissions, first under the heading (before "Can manage the org"). */
+const PERMISSIONS_NOTES: Partial<Record<HarnessId, ComponentType>> = {
+  codex: CodexPermissionsNote,
+};
+
 /**
  * Spec §7.3, §13.3, §13.3a "Permissions and harness settings": the agent's own, never inherited. An agent's form opens
  * with "Can manage the org" (a DB flag in the identity draft, human-only: the web is a human's), its value as text on a
@@ -57,9 +62,11 @@ export function PermissionsSection({ harness }: { harness: HarnessId | null }) {
   const { readOnly } = s.meta;
   const { identity } = s;
   const HarnessForm = harness ? PERMISSIONS_FORMS[harness] : null;
+  const HarnessNote = harness ? PERMISSIONS_NOTES[harness] : null;
 
   return (
     <Section id="permissions" title={CONFIG_COPY.permissionsTitle}>
+      {HarnessNote ? <HarnessNote /> : null}
       {identity ? (
         <ManageOrgField
           variant={{ kind: "configure", handle: identity.saved.handle }}

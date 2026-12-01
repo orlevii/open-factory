@@ -325,7 +325,7 @@ test("Agent details: What's kept? explains in a popover", async () => {
   await userEvent.click(screen.getByRole("button", { name: "What's kept?" }));
   expect(
     await screen.findByText(
-      "The session history stays here for good. The workspace (its files and Claude config) is deleted 3 days after it was terminated, unless you pin it. Worktrees and branches it made in projects are never deleted.",
+      "The session history stays here for good. The workspace (its files and agent config) is deleted 3 days after it was terminated, unless you pin it. Worktrees and branches it made in projects are never deleted.",
     ),
   ).toBeInTheDocument();
 });
@@ -372,7 +372,7 @@ test("Unpin after the grace confirms: the workspace is deleted", async () => {
   ).toBeInTheDocument();
   expect(
     within(dialog).getByText(
-      "Its files and Claude config are removed within 10 minutes; its session history stays.",
+      "Its files and agent config are removed within 10 minutes; its session history stays.",
     ),
   ).toBeInTheDocument();
   expect(api.calls.some((c) => c.method === "DELETE")).toBe(false);

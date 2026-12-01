@@ -13,7 +13,9 @@ import { afterEach, expect, test, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AgentDetails } from "@/features/session/agent-details";
 import { type StopCrons, useStopCrons } from "@/features/session/stop-crons";
+import { harnessesQueryOptions } from "@/features/settings/api";
 import { closeSheet, getSheetState } from "@/features/sheets/sheet-store";
+import { harnessesBothBody } from "@/test/agent-screens-fixtures";
 import { json, mockApi, validQuery } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
 import { agentSummary } from "@/test/session-fixtures";
@@ -531,18 +533,42 @@ const rowValue = (rt: HTMLElement, label: string) =>
     .nextElementSibling?.textContent?.replace(/\s+/g, " ")
     .trim();
 
+const seedHarnesses = (qc: QueryClient) =>
+  qc.setQueryData(harnessesQueryOptions.queryKey, harnessesBothBody.harnesses as never);
+
 test.each([
   ["opus", "opus"],
   [null, "Claude Code default"],
 ])("Runtime: the Model row shows %j as %s", async (model, text) => {
-  setup({ agent: agentSummary({ model }) });
+  setup({ agent: agentSummary({ model }), seed: seedHarnesses });
   expect(rowValue(await section("Runtime"), "Model")).toBe(text);
 });
 
-test("agent details read Claude Code default for an unset model", async () => {
-  setup({ agent: agentSummary({ model: null, effort: "high" }) });
+test("agent details read Claude Code default for an unset model and effort of a Claude agent", async () => {
+  setup({ agent: agentSummary({ model: null, effort: null }), seed: seedHarnesses });
   const rt = await section("Runtime");
   expect(rowValue(rt, "Model")).toBe("Claude Code default");
+  expect(rowValue(rt, "Effort")).toBe("Claude Code default");
+});
+
+test("agent details name a Codex agent's harness for an unset model and effort", async () => {
+  setup({
+    agent: agentSummary({ harness: "codex", model: null, effort: null }),
+    seed: seedHarnesses,
+  });
+  const rt = await section("Runtime");
+  expect(rowValue(rt, "Model")).toBe("Codex default");
+  expect(rowValue(rt, "Effort")).toBe("Codex default");
+});
+
+test("agent details read Unknown, muted, when the harness is not in the list", async () => {
+  setup({
+    agent: agentSummary({ model: null, effort: "high" }),
+    seed: (qc) => qc.setQueryData(harnessesQueryOptions.queryKey, []),
+  });
+  const rt = await section("Runtime");
+  expect(rowValue(rt, "Model")).toBe("Unknown");
+  expect(within(rt).getByText("Unknown")).toHaveClass("text-muted-foreground");
   expect(rowValue(rt, "Effort")).toBe("high");
 });
 

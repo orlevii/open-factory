@@ -1,6 +1,6 @@
 import { type Actor, type ConfigDoc, HARNESS_FIXED } from "@open-factory/shared";
 import { describe, expect, test } from "vitest";
-import { validateConfigWrite } from "./config-validate.ts";
+import { harnessChangeIssue, validateConfigWrite } from "./config-validate.ts";
 
 const human: Actor = { kind: "human", ref: "k7x2m9qd", handle: "or" };
 const agent: Actor = { kind: "agent", id: "a1", ref: "a1a1a1a1", handle: "hr" };
@@ -535,5 +535,28 @@ describe("validateConfigWrite", () => {
     expect(messages(doc({}), { persona: "x".repeat(256 * 1024 + 1) })).toEqual([
       "AGENTS.md is over 256 KB.",
     ]);
+  });
+});
+
+describe("harnessChangeIssue (raw text)", () => {
+  const was = "harness: claude\nruntime: docker\n";
+  test("a kept, edited or removed harness is judged on the mapping", () => {
+    expect(harnessChangeIssue("agent.yaml", was, "harness: claude\nmodel: opus\n")).toBeNull();
+    expect(harnessChangeIssue("agent.yaml", was, "harness: codex\n")).toMatchObject({
+      path: "harness",
+      message: HARNESS_FIXED,
+    });
+    expect(harnessChangeIssue("agent.yaml", was, "runtime: docker\n")).toMatchObject({
+      message: HARNESS_FIXED,
+    });
+    expect(harnessChangeIssue("agent.yaml", was, "")).toMatchObject({ message: HARNESS_FIXED });
+  });
+  test("a text with a YAML syntax error is not a harness change: the parse error surfaces", () => {
+    expect(harnessChangeIssue("agent.yaml", was, "harness: codex\ncredential: [\n")).toBeNull();
+    expect(harnessChangeIssue("profile.yaml", was, "harness: claude\ndescription: [\n")).toBeNull();
+  });
+  test("nothing known before means nothing to keep", () => {
+    expect(harnessChangeIssue("agent.yaml", null, "harness: codex\n")).toBeNull();
+    expect(harnessChangeIssue("agent.yaml", "harness: codex\n", "x: [\n")).toBeNull();
   });
 });

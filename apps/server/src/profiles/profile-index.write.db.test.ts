@@ -106,6 +106,23 @@ test.each([
   },
 );
 
+test("a human's raw profile.yaml with a YAML syntax error is saved with the parse error, not HARNESS_FIXED", async () => {
+  h.write("broken-h");
+  await idx.scan();
+  const res = await idx.writeFile(
+    "broken-h",
+    "profile.yaml",
+    "harness: codex\ndescription: [\n",
+    h.hashOf("broken-h", "profile.yaml"),
+    human,
+  );
+  expect(res.issues).toEqual([
+    expect.objectContaining({ file: "profile.yaml", severity: "error", line: expect.any(Number) }),
+  ]);
+  expect(JSON.stringify(res.issues)).not.toContain(HARNESS_FIXED);
+  expect(h.read("broken-h", "profile.yaml")).toBe("harness: codex\ndescription: [\n");
+});
+
 test("two concurrent writes with the same baseHash give one success and one 409", async () => {
   h.write("race");
   await idx.scan();

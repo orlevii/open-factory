@@ -136,6 +136,17 @@ test("an agent.yaml without harness fails the start with a config error naming h
   expect((await reload(a.id)).startedCredentialId).toBeNull();
 });
 
+test("an agent.yaml naming an unknown harness fails the start, naming the value; nothing crashes", async () => {
+  const a = await seedAgent("harness: codex\nruntime: local\ncredential: work\n");
+  const err = await prepareStart(a, { agentToken: "tok" }).catch((e) => e);
+  expect(err).toBeInstanceOf(AgentStartError);
+  expect(err).toMatchObject({
+    message: `@${a.handle} has an unknown harness "codex". Set harness: claude in Configure.`,
+    fix: "config",
+  });
+  expect((await reload(a.id)).startedCredentialId).toBeNull();
+});
+
 test("a spawned agent starts on its spawner's credential and records it", async () => {
   const spawner = await seedAgent("harness: claude\nruntime: local\ncredential: other\n");
   const child = await seedAgent("harness: claude\nruntime: local\n", {

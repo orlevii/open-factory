@@ -446,6 +446,7 @@ function RuntimeRow() {
         <>
           <SegmentedControl
             legend="Runtime"
+            wrap
             id={a.id}
             invalid={a.invalid}
             name="runtime"

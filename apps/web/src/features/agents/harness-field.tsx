@@ -3,6 +3,7 @@ import { cn } from "cn";
 import { RadioGroup } from "radix-ui";
 import { useId } from "react";
 import { ReadOnlyLine } from "@/components/read-only-line";
+import { SEGMENT_TRACK_WRAP, SEGMENT_WRAP } from "@/components/ui/segmented-control";
 
 type Option = { id: HarnessId; label: string };
 
@@ -38,16 +39,15 @@ export function HarnessField({
           const next = harnesses.find((h) => h.id === v);
           if (next) onChange(next.id);
         }}
-        className="inline-flex max-w-full flex-wrap gap-0.5 rounded-lg bg-muted p-0.5 dark:bg-background"
+        className={SEGMENT_TRACK_WRAP}
       >
         {harnesses.map((h) => (
           <RadioGroup.Item
             key={h.id}
             value={h.id}
             className={cn(
-              "flex min-h-8 min-w-0 items-center justify-center rounded-md border border-transparent px-2.5 py-1 text-sm text-muted-foreground transition-[background-color,color,border-color] duration-150 ease-(--ease-out) [overflow-wrap:anywhere] hover:text-foreground pointer-coarse:min-h-10",
+              SEGMENT_WRAP,
               "data-[state=checked]:border-border data-[state=checked]:bg-card data-[state=checked]:text-foreground dark:data-[state=checked]:bg-accent",
-              "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
             )}
           >
             {h.label}

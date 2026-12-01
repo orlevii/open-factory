@@ -50,6 +50,8 @@ export interface TestAppOptions {
   logLevel?: string;
   /** Spawns the sign-in bridge and python3 probe (I3); the real `spawn` when absent. */
   signInSpawn?: AppDeps["signInSpawn"];
+  /** Tests only: stands in for reading the auth file a Codex sign-in wrote. */
+  codexReadAuth?: AppDeps["codexReadAuth"];
   /** Written to the `factory_settings` row before the first boot only, not on `reopen()` (S10 §8.1: no longer env vars). */
   factorySettings?: Partial<FactorySettingsValues>;
 }
@@ -114,6 +116,7 @@ export async function makeTestApp(opts: TestAppOptions = {}) {
       imageProbe: noImageInfo,
       ...(o.docker ? { docker: o.docker } : {}),
       ...(o.signInSpawn ? { signInSpawn: o.signInSpawn } : {}),
+      ...(o.codexReadAuth ? { codexReadAuth: o.codexReadAuth } : {}),
       ...(o.clock ? { clock: o.clock } : {}),
       ...(o.schedulerTimers ? { schedulerTimers: o.schedulerTimers } : {}),
     });

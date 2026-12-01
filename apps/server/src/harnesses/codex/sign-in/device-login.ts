@@ -58,6 +58,7 @@ interface Attempt {
   code?: string;
   loginId?: string;
   outcome?: "added" | "updated";
+  failure?: "name_taken" | "account_mismatch";
   transport?: Transport;
   rpc?: RpcClient;
   ttl?: ReturnType<typeof setTimeout>;
@@ -84,6 +85,8 @@ const err = {
 
 export class CodexDeviceLogin {
   private readonly attempts = new Map<string, Attempt>();
+  /** The id of each user's last attempt that ended, so cancelling it again is idempotent but a stranger's id is not. */
+  private readonly gone = new Map<string, string>();
   private readonly setTimer: typeof setTimeout;
   private readonly clearTimer: typeof clearTimeout;
 
@@ -97,6 +100,7 @@ export class CodexDeviceLogin {
       readAuthFile(file: string, owner: { uid: number }): Promise<AuthRead>;
       /** Task 3: keeps the login (adds or updates the credential row and the account file). */
       store(r: {
+        userId: string;
         accountId: string;
         bytes: Buffer;
         name?: string;
@@ -219,7 +223,10 @@ export class CodexDeviceLogin {
 
   async cancel(userId: string, attemptId: string): Promise<void> {
     const a = this.attempts.get(userId);
-    if (!a) return; // already gone (expired and dropped, or cancelled): idempotent
+    if (!a) {
+      if (this.gone.get(userId) === attemptId) return; // already gone (dropped, or cancelled): idempotent
+      throw err.notFound();
+    }
     if (a.attemptId !== attemptId) throw err.replaced();
     if (a.state === "storing") throw err.state();
     await this.end(a, isLiveCodex(a.state) ? "cancelled" : "dropped");
@@ -294,6 +301,7 @@ export class CodexDeviceLogin {
       });
       if (!read.ok) return void (await this.fail(a, "unusable_login"));
       const saved = await this.d.store({
+        userId: a.userId,
         accountId: read.accountId,
         bytes: read.bytes,
         ...(a.want.name !== undefined ? { name: a.want.name } : {}),
@@ -303,7 +311,12 @@ export class CodexDeviceLogin {
       a.name = saved.name;
       a.outcome = saved.outcome;
       await this.settle(a, "settled", "saved");
-    } catch {
+    } catch (e) {
+      // Only the service's two fixed refusals get their own code; anything else is the generic failure.
+      if (e instanceof ApiError) {
+        if (e.code === "credential_exists") a.failure = "name_taken";
+        else if (e.code === "credential_account_mismatch") a.failure = "account_mismatch";
+      }
       await this.fail(a, "unusable_login");
     }
   }
@@ -334,7 +347,7 @@ export class CodexDeviceLogin {
     a.url = undefined;
     a.code = undefined;
     a.drop = this.setTimer(() => {
-      if (this.attempts.get(a.userId) === a) this.attempts.delete(a.userId);
+      if (this.attempts.get(a.userId) === a) this.forget(a);
     }, this.d.keepMs ?? KEEP_MS);
     await this.teardown(a, state !== "settled");
   }
@@ -347,7 +360,7 @@ export class CodexDeviceLogin {
     if (a.drop) this.clearTimer(a.drop);
     a.url = undefined;
     a.code = undefined;
-    if (this.attempts.get(a.userId) === a) this.attempts.delete(a.userId);
+    if (this.attempts.get(a.userId) === a) this.forget(a);
     if (reason !== "dropped") this.log(a, "sign-in ended", reason);
     a.halt();
     this.wake(a);
@@ -388,6 +401,11 @@ export class CodexDeviceLogin {
     return a.cleanup;
   }
 
+  private forget(a: Attempt) {
+    this.attempts.delete(a.userId);
+    this.gone.set(a.userId, a.attemptId);
+  }
+
   private setState(a: Attempt, state: CodexSignInState) {
     a.state = state;
     this.wake(a);
@@ -410,6 +428,7 @@ export class CodexDeviceLogin {
       purpose: a.purpose,
       ...(a.name !== undefined ? { name: a.name } : {}),
       ...(a.outcome ? { outcome: a.outcome } : {}),
+      ...(a.failure ? { failure: a.failure } : {}),
     };
   }
 

@@ -35,6 +35,8 @@ import { runSetupToken } from "./credentials/sign-in/setup-token.ts";
 import { Vault } from "./crypto/vault.ts";
 import { registerErrorHandlers } from "./errors.ts";
 import { ChatgptAccounts } from "./harnesses/codex/sign-in/accounts.ts";
+import { CodexDeviceLogin } from "./harnesses/codex/sign-in/device-login.ts";
+import { readAuthFile } from "./harnesses/codex/sign-in/read-auth.ts";
 import { buildHarnessRegistry } from "./harnesses/index.ts";
 import type { HarnessOverrides, HarnessRegistry, ImageLabels } from "./harnesses/types.ts";
 import { KitIndex } from "./kits/kit-index.ts";
@@ -65,6 +67,7 @@ import { ProjectService } from "./projects/project-service.ts";
 import { agentsRoutes } from "./routes/agents.ts";
 import { authRoutes } from "./routes/auth.ts";
 import { claudeSignInRoutes } from "./routes/claude-sign-in.ts";
+import { codexSignInRoutes } from "./routes/codex-sign-in.ts";
 import { credentialsRoutes } from "./routes/credentials.ts";
 import { filesRoutes } from "./routes/files.ts";
 import { harnessRoutes } from "./routes/harnesses.ts";
@@ -144,6 +147,8 @@ declare module "fastify" {
     signIn: SignInAttempts;
     /** I3 §5.5: whether a working python3 (with `pty`) is on the host; probed once, then cached. */
     signInAvailable(): Promise<boolean>;
+    /** Spec §14: the in-memory "Sign in with ChatGPT" device attempts, one per user. */
+    codexSignIn: CodexDeviceLogin;
     secrets: SecretService;
     projects: ProjectService;
     router: Router;
@@ -197,6 +202,8 @@ export interface AppDeps {
   };
   /** Spawns the sign-in PTY bridge and the python3 probe (I3); the real `spawn` unless a test injects one. */
   signInSpawn?: typeof spawn;
+  /** Tests only: stands in for reading the auth file Codex wrote (the fake Codex writes none). */
+  codexReadAuth?: typeof readAuthFile;
   /** better-auth's scrypt when absent; tests inject a cheap one. */
   passwordHasher?: PasswordHasher;
 }
@@ -508,6 +515,19 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     return pythonProbe;
   });
   app.decorate(
+    "codexSignIn",
+    new CodexDeviceLogin({
+      bin: config.harnessBins.codex.host,
+      loginDir: path.join(config.factoryHome, "state", "codex-login"),
+      readAuthFile: deps.codexReadAuth ?? readAuthFile,
+      store: async (r) => {
+        const saved = await credentials.fromChatgptSignIn(r);
+        return { outcome: saved.outcome, name: saved.credential.name };
+      },
+      log: app.log,
+    }),
+  );
+  app.decorate(
     "usage",
     new UsageService({ db: deps.db, now: clock, timezone: () => config.factoryTimezone }),
   );
@@ -669,6 +689,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     await runtimes.close();
     // Sign-in attempts hold a host process (I3 §5.4): ended before the DB closes.
     await app.signIn.closeAll();
+    await app.codexSignIn.close();
     // Every process has exited: no token may outlive it (spec §5.2). Then the agent listener (§5.3).
     tokens.revokeAll();
     await agentListener?.close();
@@ -695,6 +716,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   await app.register(agentsRoutes);
   await app.register(credentialsRoutes);
   await app.register(claudeSignInRoutes);
+  await app.register(codexSignInRoutes, { harnesses });
   await app.register(usageRoutes);
   await app.register(signUpStateRoutes, { db: deps.db });
   await app.register(usersRoutes);

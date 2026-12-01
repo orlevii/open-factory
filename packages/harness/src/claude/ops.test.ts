@@ -116,3 +116,51 @@ test("stderr at the end of the content is split into detail.stderr", () => {
   expect(bashStdout(content, r)).toBe("out\n");
   expect(claudeDetail("Bash", { command: "x" }, r, content)).toMatchObject({ stderr: "boom" });
 });
+
+test("a Read of a very long file keeps only the first lines that fit, marked partial", () => {
+  const content = Array.from({ length: 5000 }, (_, i) => `${i + 1}\u2192${"x".repeat(40)}`).join(
+    "\n",
+  );
+  const d = claudeDetail(
+    "Read",
+    { file_path: "/a" },
+    { type: "text", file: { totalLines: 5000 } },
+    content,
+  );
+  if (d?.op !== "read") throw new Error("no read detail");
+  expect(d.partial).toBe(true);
+  expect(d.lines?.length).toBeGreaterThan(100);
+  expect(d.lines?.length).toBeLessThan(5000);
+  expect(d.lines?.[0]).toEqual({ n: 1, text: "x".repeat(40) });
+  expect(JSON.stringify(d.lines).length).toBeLessThanOrEqual(32 * 1024);
+  const short = claudeDetail(
+    "Read",
+    { file_path: "/a" },
+    { type: "text", file: {} },
+    "1\u2192a\n2\u2192b",
+  );
+  expect(short).toEqual({
+    op: "read",
+    lines: [
+      { n: 1, text: "a" },
+      { n: 2, text: "b" },
+    ],
+  });
+});
+
+test("a content search over the cap keeps the first lines that fit and the true count", () => {
+  const content = Array.from(
+    { length: 3000 },
+    (_, i) => `src/f${i % 7}.ts:${i + 1}:${"y".repeat(40)}`,
+  ).join("\n");
+  const d = claudeDetail(
+    "Grep",
+    { pattern: "y", output_mode: "content" },
+    { numFiles: 1 },
+    content,
+  );
+  if (d?.op !== "search" || d.result.kind !== "content") throw new Error("no content result");
+  expect(d.result.count).toBe(3000);
+  expect(JSON.stringify(d.result.groups).length).toBeLessThanOrEqual(32 * 1024);
+  expect(d.result.groups.reduce((n, g) => n + g.lines.length, 0)).toBeLessThan(3000);
+});

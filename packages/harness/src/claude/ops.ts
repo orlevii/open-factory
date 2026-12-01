@@ -1,4 +1,12 @@
-import type { Hunk, Op, PlanStep, TaskKind, ToolArgs, ToolDetail } from "@open-factory/shared";
+import type {
+  Hunk,
+  Op,
+  PlanStep,
+  SearchResult,
+  TaskKind,
+  ToolArgs,
+  ToolDetail,
+} from "@open-factory/shared";
 import { toolDetailSchema } from "@open-factory/shared";
 import { parseNumbered } from "./read-result.ts";
 import { parseSearch, type SearchMode } from "./search-result.ts";
@@ -169,6 +177,41 @@ function boundedCreate(content: string): { hunks: Hunk[]; partial?: true } {
   return { hunks: [{ ...hunk, lines: hunk.lines.slice(0, lo) }], partial: true };
 }
 
+const jsonBytes = (v: unknown) => enc.encode(JSON.stringify(v)).length;
+
+/** A Read's parsed lines cut to the cap (as hunks are): the first lines that fit, `partial` when some were dropped. */
+function boundedLines<T>(lines: T[] | undefined): { lines?: T[]; partial?: true } {
+  if (!lines) return {};
+  if (jsonBytes(lines) <= HUNKS_CAP_BYTES) return { lines };
+  let size = 2;
+  let n = 0;
+  for (const l of lines) {
+    size += jsonBytes(l) + 1;
+    if (size > HUNKS_CAP_BYTES) break;
+    n++;
+  }
+  return { lines: lines.slice(0, n), partial: true };
+}
+
+/** A content search's groups cut to the cap: the first lines that fit (the count stays the true one). */
+function boundedSearch(result: SearchResult): SearchResult {
+  if (result.kind !== "content" || jsonBytes(result.groups) <= HUNKS_CAP_BYTES) return result;
+  const groups: typeof result.groups = [];
+  let size = 2;
+  for (const g of result.groups) {
+    const lines: typeof g.lines = [];
+    size += jsonBytes({ file: g.file, lines: [] }) + 1;
+    for (const l of g.lines) {
+      size += jsonBytes(l) + 1;
+      if (size > HUNKS_CAP_BYTES)
+        return { ...result, groups: lines.length ? [...groups, { ...g, lines }] : groups };
+      lines.push(l);
+    }
+    groups.push({ ...g, lines });
+  }
+  return { ...result, groups };
+}
+
 /** The stderr `detail.stderr` keeps: its capped tail, and only when it really ends the content
  *  (so it was split off `text`); otherwise it is part of the output and not shown twice. */
 function bashStderr(content: string, toolUseResult: unknown): string | undefined {
@@ -237,7 +280,7 @@ export function claudeDetail(
       if (j.type === "text")
         detail = defined({
           op: "read",
-          lines: parseNumbered(content),
+          ...boundedLines(parseNumbered(content)),
           startLine: num(f.startLine),
           numLines: num(f.numLines),
           totalLines: num(f.totalLines),
@@ -257,7 +300,7 @@ export function claudeDetail(
     case "Glob": {
       const args = claudeArgs(name, input);
       const result = args.op === "search" ? parseSearch(content, args.mode) : undefined;
-      if (result) detail = { op: "search", result };
+      if (result) detail = { op: "search", result: boundedSearch(result) };
       break;
     }
     case "Agent": {

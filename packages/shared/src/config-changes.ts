@@ -277,6 +277,9 @@ const KINDS: readonly Kind[] = [
   { test: /^settings key /, label: "settings key", plural: "settings keys" },
 ];
 
+/** The pending-restart line a credential replace adds: the agent restarts to run on the new value. */
+export const CREDENTIAL_CHANGED = "credential changed";
+
 const kindOf = (line: string): string =>
   KINDS.find((k) => k.test.test(line))?.label ?? line.split(": ", 1)[0] ?? line;
 

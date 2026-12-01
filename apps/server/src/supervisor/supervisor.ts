@@ -220,6 +220,18 @@ export class Supervisor implements SlotPort {
     for (const rt of this.onCredential(credentialId)) rt.resumeAfterReset();
   }
 
+  /**
+   * The credential's value was replaced (the row's pause is already cleared): the pause is over at once. Its owed
+   * agents get the continue notice first, as at a reset, then the agents resume. Nothing to do for an unpaused one.
+   */
+  credentialReplaced(credentialId: string): void {
+    const p = this.pauses.get(credentialId);
+    if (!p) return;
+    // The window is not the real one any more: no reset time in the notice.
+    p.exact = false;
+    void this.reset(credentialId, p);
+  }
+
   // ---------- internals ----------
 
   private *onCredential(credentialId: string): Iterable<AgentRuntime> {

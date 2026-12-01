@@ -52,6 +52,8 @@ export interface DockerLaunch {
 export type PreparedSpec = AgentRuntimeSpec & {
   launch?: DockerLaunch;
   credentialId: string;
+  /** The credential's `generation` when its value was read: events from this process are void once a replace bumps it. */
+  credentialGeneration: number;
   /** The config this start prepared; the runtime keeps it as `started` (spec §6.2). It holds env values: never log it. */
   effective: Effective;
 };
@@ -439,13 +441,14 @@ export function createPrepareStart(d: {
         ? {
             ...spec,
             credentialId,
+            credentialGeneration: cred.generation,
             effective,
             launch: {
               image: config.image,
               mountCheck: prepared.mountCheck,
             },
           }
-        : { ...spec, credentialId, effective };
+        : { ...spec, credentialId, credentialGeneration: cred.generation, effective };
     });
   };
 }

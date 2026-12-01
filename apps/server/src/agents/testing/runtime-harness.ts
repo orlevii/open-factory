@@ -94,6 +94,7 @@ export const okSpec = (
   config: Partial<AgentRunConfig> = {},
 ): PreparedSpec => ({
   credentialId: `cred-${a.id}`,
+  credentialGeneration: 0,
   agentId: a.id,
   ref: a.id,
   cwd: "/w",

@@ -551,6 +551,8 @@ export class AgentRuntime {
   private turnStartedAt: string | undefined;
   /** The credential the live process was launched with (`reload()` may move the agent since); cleared on exit. */
   private procCredentialId: string | undefined;
+  /** That credential's generation when the process read its value: a replace since makes the process's rate-limit events stale. */
+  private procCredentialGeneration: number | undefined;
   /** A ChatGPT credential's auth failure already restarted this agent; reset by any successful turn (spec §8.3). */
   private authRestarted = false;
   private lastUsage: Extract<HarnessEvent, { type: "usage" }> | undefined;
@@ -2856,7 +2858,13 @@ export class AgentRuntime {
       return this.failStart(err, "prepareStart failed");
     }
     // `effective` holds env values: it is kept out of the spec the driver sees, and kept as `started` at the launch.
-    const { launch: dockerLaunch, credentialId, effective, ...prepSpec } = prepared;
+    const {
+      launch: dockerLaunch,
+      credentialId,
+      credentialGeneration,
+      effective,
+      ...prepSpec
+    } = prepared;
     // prepareStart recorded the credential it resolved as the row's run state; the pause checks below and the
     // Supervisor's `credentialOf` read this copy.
     this.agent = { ...this.agent, startedCredentialId: credentialId };
@@ -2916,6 +2924,7 @@ export class AgentRuntime {
     this.pendingChanges.clear();
     this.configChanges = [];
     this.otherRestartCause = false;
+    this.procCredentialGeneration = credentialGeneration;
     this.procCredentialId = credentialId; // what prepareStart launched on, not the row (a spawned agent's differs)
     this.procRuntime = spec.runtime;
     this.runtime = spec.runtime;
@@ -3440,7 +3449,12 @@ export class AgentRuntime {
         try {
           // The launch credential: the status is about the one the process runs on, even after an edit.
           if (this.procCredentialId)
-            await this.d.store.recordRateLimit(this.procCredentialId, e, new Date());
+            await this.d.store.recordRateLimit(
+              this.procCredentialId,
+              e,
+              new Date(),
+              this.procCredentialGeneration,
+            );
         } catch (err) {
           this.d.log.error(
             { err, agent: this.agent.handle },
@@ -3457,8 +3471,8 @@ export class AgentRuntime {
         break;
       case "rate_limited":
         await this.append(this.openTurnId, e);
-        this.rateLimitedTurn = true;
-        await this.pauseCredential(e);
+        // A late event from a process that started before a replace is about the old value's account: no pause.
+        if (await this.pauseCredential(e)) this.rateLimitedTurn = true;
         break;
       case "background_task_started":
         this.bg.started(e, Date.now());
@@ -3693,6 +3707,7 @@ export class AgentRuntime {
     if (this.proc === proc) {
       this.proc = undefined;
       this.procCredentialId = undefined;
+      this.procCredentialGeneration = undefined;
       this.started = undefined;
       this.runningImage = undefined;
       this.procStartedAt = undefined;
@@ -3905,7 +3920,9 @@ export class AgentRuntime {
    * Spec §7.2: `resetsAt` (epoch seconds) is the window's end; missing, unparseable or past → 30 minutes, inexact.
    * The stored window may be longer (a later event extends, never shortens): the event reports the one in force.
    */
-  private async pauseCredential(e: Extract<HarnessEvent, { type: "rate_limited" }>) {
+  private async pauseCredential(
+    e: Extract<HarnessEvent, { type: "rate_limited" }>,
+  ): Promise<boolean> {
     const now = Date.now();
     const reported = Number.isFinite(e.resetsAt) ? e.resetsAt * 1000 : Number.NaN;
     const exact = reported > now;
@@ -3914,18 +3931,23 @@ export class AgentRuntime {
         { agent: this.agent.handle, resetsAt: e.resetsAt },
         "rate limit reached but no reset time was reported; retrying in 30 minutes",
       );
+    const credentialId = liveCredentialId(this.agent);
     const p = await this.d.store.pauseCredential(
-      liveCredentialId(this.agent),
+      credentialId,
       new Date(exact ? reported : now + RATE_LIMIT_FALLBACK_MS),
       exact,
+      // The generation is the launch credential's: it only applies when that is the one being paused.
+      credentialId === this.procCredentialId ? this.procCredentialGeneration : undefined,
     );
+    if (!p) return false; // the credential was replaced since this process started
     await this.append(this.openTurnId, {
       type: "rate_limit_paused",
       credential: p.name,
       until: p.until.toISOString(),
       exact: p.exact,
     });
-    this.slots.pause(liveCredentialId(this.agent), p.until, p.exact);
+    this.slots.pause(credentialId, p.until, p.exact);
+    return true;
   }
 
   /** Spec §7.3: a turn that saw a `rate_limited` event ended; owe one continue notice unless one is owed already. */

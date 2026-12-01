@@ -29,10 +29,13 @@ type Compared = ConfigSnapshot & Pick<Effective, "capabilities">;
  * live children (spec §8.3), so a kit dropped or edited restarts them too. Secrets and permissions aren't inherited: a
  * spawned child's are its own, from its profile (spec §9.3).
  */
-function inheritedPart(s: Compared): ConfigDoc {
+function inheritedPart(s: Compared, withCredential = true): ConfigDoc {
   const d = s.doc;
   return {
-    yaml: { credential: d.yaml.credential, projects: [...effectiveProjects(s)].sort() },
+    yaml: {
+      ...(withCredential ? { credential: d.yaml.credential } : {}),
+      projects: [...effectiveProjects(s)].sort(),
+    },
     settings: {},
     mcp: { mcpServers: {} },
   };
@@ -42,8 +45,11 @@ type Applied = { changes: string[]; restartChecked: boolean; done: Promise<void>
 
 /** The agent reads the change path needs (a port, so the flow is testable without a database). */
 export interface ConfigChangeAgents {
-  /** A spawner's live spawned children's ids. */
-  liveChildren(spawnerId: string): Promise<string[]>;
+  /**
+   * A spawner's live spawned children's ids. `followingCredential` keeps only those whose own agent.yaml names no
+   * `credential`: the ones that run on the spawner's (spec §9.4).
+   */
+  liveChildren(spawnerId: string, only?: { followingCredential?: boolean }): Promise<string[]>;
   /** Every agent that is neither archived nor terminated (persistent or spawned), by handle: what a library change checks. */
   allLive(): Promise<AgentRecord[]>;
   /**
@@ -65,20 +71,26 @@ export function dbConfigChangeAgents(
   configs: Pick<AgentConfigStore, "parsed">,
 ): ConfigChangeAgents {
   return {
-    liveChildren: async (spawnerId) =>
-      (
-        await db
-          .select({ id: schema.agents.id })
-          .from(schema.agents)
-          .where(
-            and(
-              eq(schema.agents.reportsTo, spawnerId),
-              eq(schema.agents.kind, "ephemeral"),
-              isNull(schema.agents.terminatedAt),
-            ),
-          )
-          .orderBy(asc(schema.agents.id))
-      ).map((r) => r.id),
+    liveChildren: async (spawnerId, only) => {
+      const kids = await agentRecords(db)
+        .where(
+          and(
+            eq(schema.agents.reportsTo, spawnerId),
+            eq(schema.agents.kind, "ephemeral"),
+            isNull(schema.agents.terminatedAt),
+          ),
+        )
+        .orderBy(asc(schema.agents.id));
+      if (!only?.followingCredential) return kids.map((k) => k.id);
+      // A config that can't be read counts as following: a restart of a child that can't start anyway is harmless.
+      const follows = await Promise.all(
+        kids.map(async (k) => {
+          const parsed = await configs.parsed(k.ref);
+          return "issues" in parsed || !parsed.yaml.credential;
+        }),
+      );
+      return kids.filter((_, i) => follows[i]).map((k) => k.id);
+    },
     allLive: () =>
       agentRecords(db)
         .where(and(isNull(schema.agents.archivedAt), isNull(schema.agents.terminatedAt)))
@@ -318,9 +330,17 @@ export class ConfigChanges {
     // What a spawner's children inherit, against the previous config or what its process started with. A kit edit can
     // change it while the spawner's own files (and so `changes`) stay the same.
     let inherited: string[] = [];
+    // The same without the credential: what reaches a child that has its own (a profile's credential, spec §9.4).
+    let inheritedProjects: string[] = [];
     if (agent.kind === "persistent") {
       const was = before ?? runtimes.startedOf(agent.id);
-      inherited = was ? describeDocChanges(inheritedPart(was), inheritedPart(after)) : [];
+      if (was) {
+        inherited = describeDocChanges(inheritedPart(was), inheritedPart(after));
+        inheritedProjects = describeDocChanges(
+          inheritedPart(was, false),
+          inheritedPart(after, false),
+        );
+      }
     }
     if (before && !changes.length && !inherited.length)
       return { changes, restartChecked: false, done: Promise.resolve() };
@@ -363,19 +383,29 @@ export class ConfigChanges {
           ...(wake ? { wake } : {}),
         }),
       );
-    if (inherited.length) work.push(this.restartChildren(agent.id, inherited));
+    if (inherited.length) work.push(this.restartChildren(agent.id, inherited, inheritedProjects));
     return { changes, restartChecked, done: this.settle(agent, work) };
   }
 
   /**
-   * A child derives its credential and projects from its spawner at each start (spec §9), so live
-   * children are told what changed and restart when idle.
+   * A child derives its projects from its spawner at each start, and its credential too unless its own agent.yaml
+   * names one (spec §9, §9.4), so live children are told what changed and restart when idle: every child for a
+   * projects change, only the followers for a credential change.
    */
-  private async restartChildren(spawnerId: string, changes: string[]): Promise<void> {
-    const kids = await this.d.agents.liveChildren(spawnerId);
+  private async restartChildren(
+    spawnerId: string,
+    changes: string[],
+    projectChanges: string[],
+  ): Promise<void> {
+    const followers = new Set(
+      await this.d.agents.liveChildren(spawnerId, { followingCredential: true }),
+    );
+    const kids = projectChanges.length
+      ? await this.d.agents.liveChildren(spawnerId)
+      : [...followers];
     await Promise.all(
       kids.map(async (id) => {
-        await this.d.runtimes.recordConfigNotice(id, changes);
+        await this.d.runtimes.recordConfigNotice(id, followers.has(id) ? changes : projectChanges);
         await this.d.runtimes.requestRestart(id);
       }),
     );

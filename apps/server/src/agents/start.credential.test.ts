@@ -216,6 +216,30 @@ test("a spawned agent starts on its spawner's credential and records it", async 
   expect((await reload(child.id)).startedCredentialId).toBe("c-other");
 });
 
+test("a spawned agent whose yaml names a credential starts on it, not its spawner's", async () => {
+  const spawner = await seedAgent("harness: claude\nruntime: local\ncredential: other\n");
+  const child = await seedAgent("harness: codex\nruntime: local\ncredential: openai\n", {
+    kind: "ephemeral",
+    reportsTo: spawner.id,
+  });
+  const spec = await prepareStart(child, { agentToken: "tok" });
+  expect(spec.credentialId).toBe("c-openai");
+  expect((await reload(child.id)).startedCredentialId).toBe("c-openai");
+});
+
+test("a spawned agent of another harness than its spawner with no credential of its own fails the start with the no-credential copy", async () => {
+  const spawner = await seedAgent("harness: claude\nruntime: local\ncredential: work\n");
+  const child = await seedAgent("harness: codex\nruntime: local\n", {
+    kind: "ephemeral",
+    reportsTo: spawner.id,
+  });
+  const err = await prepareStart(child, { agentToken: "tok" }).catch((e) => e);
+  expect(err).toBeInstanceOf(AgentStartError);
+  expect(err.message).toBe(`@${child.handle} has no credential for Codex. Set one on the profile.`);
+  expect(delivered).toEqual([]);
+  expect((await reload(child.id)).startedCredentialId).toBeNull();
+});
+
 test("a start whose runtime is unknown (absent or not one) fails closed with the invalid-config copy", async () => {
   for (const yaml of [
     "harness: claude\ncredential: work\n",
@@ -265,9 +289,9 @@ test("a prepare that fails empties what the credential delivery just wrote", asy
   expect(released).toEqual([{ ref: testRef(a.id), how: "stop" }]);
 });
 
-test("a spawned agent of the other harness is refused its spawner's credential: nothing is delivered or marked rejected", async () => {
+test("a spawned agent never starts on a credential of another harness (a hand edit): nothing is delivered or marked rejected", async () => {
   const spawner = await seedAgent("harness: claude\nruntime: local\ncredential: work\n");
-  const child = await seedAgent("harness: codex\nruntime: local\n", {
+  const child = await seedAgent("harness: codex\nruntime: local\ncredential: work\n", {
     kind: "ephemeral",
     reportsTo: spawner.id,
   });
@@ -286,7 +310,7 @@ test("a spawned agent of the other harness is refused its spawner's credential: 
 
 test("a Claude agent whose credential is an OpenAI one is refused before delivery", async () => {
   const spawner = await seedAgent("harness: codex\nruntime: local\ncredential: openai\n");
-  const child = await seedAgent("harness: claude\nruntime: local\n", {
+  const child = await seedAgent("harness: claude\nruntime: local\ncredential: openai\n", {
     kind: "ephemeral",
     reportsTo: spawner.id,
   });

@@ -417,6 +417,82 @@ test("a spawn of a profile for the other harness is refused: the child would run
   });
 });
 
+/** A credential row of `harness`, named `name`, for a profile to list. */
+async function seedCredential(app: T, name: string, harness: "claude" | "codex") {
+  const id = randomUUID();
+  await app.db.insert(schema.credentials).values({
+    id,
+    name,
+    harness,
+    kind: "api_key",
+    valueEnc: app.app.vault.seal("v", `credentials:${id}`),
+  });
+  return id;
+}
+const CODEX_PROFILE = "display_name: Cx\ndescription: Codes.\nharness: codex\nruntime: local\n";
+
+test("a Claude Code lead spawning a Codex profile with no credential is refused and nothing is materialized", async () => {
+  const { t, lead } = await setup();
+  writeProfile(t.factoryHome, "cx-local", CODEX_PROFILE);
+  await t.app.profiles.scanOne("cx-local");
+  writeLead(t, lead, { ...LEAD, may_spawn: ["cx-local"], runtime: "local" });
+  await asRunning(t.app, lead);
+  const foldersBefore = folders(t);
+  const agentsBefore = await agentCount(t);
+  expect(await fixed(t).spawn(lead.id, args({ profile: "cx-local" }), null)).toEqual({
+    ok: false,
+    message: "Profile cx-local has no credential for Codex. Set one on the profile.",
+  });
+  expect(folders(t)).toEqual(foldersBefore);
+  expect(await agentCount(t)).toBe(agentsBefore);
+});
+
+test("a profile's credential is copied into the child's agent.yaml, and the child runs on it, not its spawner's", async () => {
+  const { t, lead } = await setup();
+  await seedCredential(t, "team-key", "codex");
+  writeProfile(t.factoryHome, "cx-local", `${CODEX_PROFILE}credential: team-key\n`);
+  await t.app.profiles.scanOne("cx-local");
+  writeLead(t, lead, { ...LEAD, may_spawn: ["cx-local"], runtime: "local" });
+  await asRunning(t.app, lead);
+  const r = await fixed(t).spawn(lead.id, args({ profile: "cx-local" }), null);
+  expect(r).toMatchObject({ ok: true });
+  const child = await agentRowOf(t.app, (r as { handle: string }).handle);
+  if (!child) throw new Error("no child");
+  expect(childYaml(t, child.ref)).toMatchObject({ harness: "codex", credential: "team-key" });
+  expect((await t.app.resolver.effective(child, lead)).config.credential).toBe("team-key");
+});
+
+test("a same-harness profile without a credential leaves the child's yaml without one, and the child follows the spawner's credential", async () => {
+  const { t, lead } = await setup();
+  const r = await fixed(t).spawn(lead.id, args({ profile: "dev" }), null);
+  expect(r).toMatchObject({ ok: true });
+  const child = await agentRowOf(t.app, (r as { handle: string }).handle);
+  if (!child) throw new Error("no child");
+  expect(childYaml(t, child.ref)).not.toHaveProperty("credential");
+  const leadNow = await t.app.resolver.effective(lead);
+  expect((await t.app.resolver.effective(child, lead)).config.credential).toBe(
+    leadNow.config.credential,
+  );
+});
+
+test("Review Focus 1: a profile credential deleted by hand after the spawn list was set fails the spawn as missing or invalid; nothing is materialized", async () => {
+  const { t, lead } = await setup();
+  await seedCredential(t, "team-key", "codex");
+  writeProfile(t.factoryHome, "cx-local", `${CODEX_PROFILE}credential: team-key\n`);
+  await t.app.profiles.scanOne("cx-local");
+  writeLead(t, lead, { ...LEAD, may_spawn: ["cx-local"], runtime: "local" });
+  await asRunning(t.app, lead);
+  await t.db.delete(schema.credentials).where(eq(schema.credentials.name, "team-key"));
+  const foldersBefore = folders(t);
+  const agentsBefore = await agentCount(t);
+  expect(await fixed(t).spawn(lead.id, args({ profile: "cx-local" }), null)).toEqual({
+    ok: false,
+    message: "Profile cx-local is missing or invalid; ask your manager to fix it.",
+  });
+  expect(folders(t)).toEqual(foldersBefore);
+  expect(await agentCount(t)).toBe(agentsBefore);
+});
+
 test("a spawner is never refused for its live children: a spawn past five live children succeeds", async () => {
   const { t, lead } = await setup();
   for (const handle of ["dev-a", "dev-b", "dev-c", "dev-d", "dev-e", "dev-f"])

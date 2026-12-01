@@ -891,8 +891,8 @@ test("a child's own projects list never counts: it works on its spawner's", asyn
   expect(readlinkOrNull(path.join(workdir, "projects/other"))).toBeNull();
 });
 
-test("a child's start uses its spawner's current credential, never its own", async () => {
-  const child = await seedChild("harness: claude\nruntime: local\ncredential: work\n");
+test("a child without a credential of its own starts on its spawner's current one", async () => {
+  const child = await seedChild("harness: claude\nruntime: local\n");
   await t.db.insert(schema.credentials).values({
     id: "c2",
     name: "other",

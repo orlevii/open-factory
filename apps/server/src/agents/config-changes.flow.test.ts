@@ -105,6 +105,8 @@ function world(
   o: {
     agents?: AgentRecord[];
     children?: Record<string, string[]>;
+    /** The children whose own agent.yaml names a `credential` (they don't follow their spawner's). */
+    ownCredential?: string[];
     /** Each agent's own agent.yaml `kits:` (none when absent; undefined: its yaml can't be read). */
     kits?: Record<string, string[] | undefined>;
   } = {},
@@ -136,7 +138,10 @@ function world(
   };
   const changes = new ConfigChanges({
     agents: {
-      liveChildren: async (id) => o.children?.[id] ?? [],
+      liveChildren: async (id, only) =>
+        (o.children?.[id] ?? []).filter(
+          (kid) => !only?.followingCredential || !o.ownCredential?.includes(kid),
+        ),
       allLive: async () => o.agents ?? [],
       currentEffective: async (id, kits) => {
         // A read through `kits` must reach the index's lock-free `peekLayer`.
@@ -385,6 +390,41 @@ test("a spawner whose credential or projects changed restarts its live children,
   await new Promise((r) => setImmediate(r));
   expect(w.restarts).toEqual([]);
   expect(kidNotices()).toEqual([]);
+});
+
+test("a spawner's credential change restarts only the children that follow it", async () => {
+  const lead = row();
+  const w = world({
+    agents: [lead],
+    children: { [lead.id]: ["follows", "own-key"] },
+    ownCredential: ["own-key"],
+  });
+  const cfg = (y: Record<string, unknown>) =>
+    eff(doc({ may_spawn: ["dev"], credential: "work", projects: ["site"], ...y }));
+  const kids = () => w.restarts.filter((r) => ["follows", "own-key"].includes(r.id));
+  const kidNotices = () => w.notices.filter((n) => ["follows", "own-key"].includes(n.id));
+
+  await w.changes.configSaved(lead, human, cfg({}), cfg({ credential: "home" }));
+  await new Promise((r) => setImmediate(r));
+  expect(kids().map((r) => r.id)).toEqual(["follows"]);
+  expect(kidNotices()).toEqual([{ id: "follows", lines: ["credential: work → home"] }]);
+
+  // Projects are the spawner's for every child: both restart, and the credential line only reaches the follower.
+  w.restarts.length = 0;
+  w.notices.length = 0;
+  await w.changes.configSaved(
+    lead,
+    human,
+    cfg({}),
+    cfg({ credential: "home", projects: ["site", "docs"] }),
+  );
+  await new Promise((r) => setImmediate(r));
+  expect(
+    kids()
+      .map((r) => r.id)
+      .sort(),
+  ).toEqual(["follows", "own-key"]);
+  expect(kidNotices().find((n) => n.id === "own-key")?.lines).toEqual(["added project docs"]);
 });
 
 /** Capabilities with a kit layer (`kitProjects`) before the agent's own projects. */

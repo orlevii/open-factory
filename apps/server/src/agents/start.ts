@@ -19,7 +19,7 @@ import { dockerStartError, dockerUnreachable } from "../runtime/docker/errors.ts
 import { MAX_AGENT_SCHEDULES, MIN_AGENT_GAP_MINUTES } from "../scheduling/limits.ts";
 import { type Inherited, inheritFrom, readDenyRules, spawnerHolds } from "../spawning/inherit.ts";
 import { maySpawn } from "../spawning/may-spawn.ts";
-import type { ManagerRef, Mentioned } from "../workspace/claude-md.ts";
+import type { ManagerRef, Mentioned } from "../workspace/instructions.ts";
 import { WorkspaceError } from "../workspace/links.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
 import type { MountCheckContext } from "../workspace/mounts.ts";

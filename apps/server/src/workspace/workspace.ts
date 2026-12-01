@@ -11,12 +11,12 @@ import { canon } from "../library/forbidden.ts";
 import type { LibraryIndex } from "../library/library-index.ts";
 import type { DenyRules } from "../spawning/inherit.ts";
 import {
-  buildClaudeMd,
+  buildInstructions,
   type ManagerRef,
   type Mentioned,
   type OrgEntry,
   type OrgHuman,
-} from "./claude-md.ts";
+} from "./instructions.ts";
 import { profileTargets, writeTargets } from "./files.ts";
 import {
   linkProjects,
@@ -261,26 +261,29 @@ export class Workspace {
     const grantedPaths = i.grants.map((g) => g.hostPath);
     await safe.writeFile(
       path.relative(workdir, adapter.contextFile(workdir)),
-      buildClaudeMd({
-        self: i.self,
-        displayName: i.displayName,
-        description: i.description,
-        persona: i.effective.persona,
-        manager: i.manager,
-        workdir,
-        projects: i.grants,
-        secretNames: i.secretNames,
-        peers: i.peers,
-        reports: i.reports,
-        humans: i.humans,
-        kind: i.kind,
-        spawner: i.spawner,
-        spawning: i.spawning,
-        scheduling: i.scheduling ?? null,
-        manageOrg: i.manageOrg,
-        descriptionWrittenBy: i.descriptionWrittenBy,
-        memberUpdateSeconds: i.memberUpdateSeconds,
-      }),
+      buildInstructions(
+        {
+          self: i.self,
+          displayName: i.displayName,
+          description: i.description,
+          persona: i.effective.persona,
+          manager: i.manager,
+          workdir,
+          projects: i.grants,
+          secretNames: i.secretNames,
+          peers: i.peers,
+          reports: i.reports,
+          humans: i.humans,
+          kind: i.kind,
+          spawner: i.spawner,
+          spawning: i.spawning,
+          scheduling: i.scheduling ?? null,
+          manageOrg: i.manageOrg,
+          descriptionWrittenBy: i.descriptionWrittenBy,
+          memberUpdateSeconds: i.memberUpdateSeconds,
+        },
+        { label: adapter.label, caps: adapter.harnessCapabilities },
+      ),
     );
     // Spec §11.4, §10.3: mounts come only from factory-owned inputs (the agent's config/, its carried kits' skill
     // folders and the Library), and only workspace/ is writable: config/ and kits/ themselves are never mounted.

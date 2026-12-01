@@ -1,4 +1,4 @@
-import { isStrictEnvDisplayName } from "@open-factory/shared";
+import { type HarnessCapabilities, isStrictEnvDisplayName } from "@open-factory/shared";
 import { agentMentionOf } from "@open-factory/shared/mentions";
 import { inline } from "../messaging/inline.ts";
 
@@ -76,7 +76,7 @@ export type ManagerRef =
   | ({ kind: "agent"; displayName: string } & Mentioned)
   | ({ kind: "human"; name: string } & Mentioned);
 
-export interface ClaudeMdInput {
+export interface InstructionsInput {
   self: Mentioned;
   displayName: string;
   description: string;
@@ -118,7 +118,7 @@ const updatesCadence = (s: number) =>
     ? "delivered as they come; they may arrive mid-turn"
     : `batched every ${s} second${s === 1 ? "" : "s"}; they may arrive mid-turn`;
 
-function orgSection(i: ClaudeMdInput): string[] {
+function orgSection(i: InstructionsInput): string[] {
   const peers = orgList("Peers (same manager)", i.peers);
   const reports = orgList("Your reports", i.reports);
   const humans = humansLine(i.humans);
@@ -127,7 +127,11 @@ function orgSection(i: ClaudeMdInput): string[] {
   return ["## Your org", ...(written ? [WRITTEN_INTRO] : []), ...peers, ...reports, ...humans];
 }
 
-function managingOrgSection(): string[] {
+function managingOrgSection(caps: HarnessCapabilities): string[] {
+  const idle = [
+    ...(caps.backgroundTasks ? ["background tasks finished"] : []),
+    ...(caps.crons ? ["crons are stopped"] : []),
+  ];
   return [
     "## Managing the org",
     "- A human gave you manage_org. With `mcp__factory__get_agent`, `create_agent`, `update_agent`, `write_agent_file`, `archive_agent`, `unarchive_agent`, `list_profiles`, `get_profile`, `list_library` and `list_org_resources` you can create persistent agents, set managers, edit their configuration, archive and unarchive.",
@@ -138,16 +142,16 @@ function managingOrgSection(): string[] {
     "- Read before you write: `get_agent` returns each file's hash, which `write_agent_file` needs as base_hash.",
     "- With `mcp__factory__create_profile`, `write_profile_file` and `delete_profile` you can create, edit and delete profiles; `get_profile` returns the hash `write_profile_file` needs. `create_profile` with from_agent saves an agent's config as a profile. `create_agent` needs a handle, a manager and a harness (claude; an agent's harness never changes), and `create_profile` a harness too; with profile it copies that profile into the new agent, so editing a profile changes no existing agent. A profile can't be deleted while an agent may spawn it.",
     "- With `mcp__factory__list_kits`, `get_kit`, `create_kit`, `write_kit_file` and `delete_kit` you can list, create, edit and delete kits; `get_kit` returns the hash `write_kit_file` needs. Every agent carries the default kit first, then the kits listed under kits in its agent.yaml (or its profile's profile.yaml). In kit.yaml, `secrets` is an `ENV: key` map, and assigning a secret in a kit grants its value to every agent that carries the kit. A kit a local-runtime agent or profile carries is for humans; the default kit can't be deleted, and no kit can while an agent or profile carries it.",
-    "- Your own changes restart you when you're idle (background tasks finished; crons are stopped), and you continue on your own.",
+    `- Your own changes restart you when you're idle${idle.length ? ` (${idle.join("; ")})` : ""}, and you continue on your own.`,
     "- Changes reach an agent when it restarts: when idle by default, now with `mcp__factory__restart_agent`.",
     "",
   ];
 }
 
-function restartingReportsSection(): string[] {
+function restartingReportsSection(caps: HarnessCapabilities): string[] {
   return [
     "## Restarting reports",
-    "- `mcp__factory__restart_agent` restarts a direct report: it recovers an errored one, or applies its new configuration now. It's refused when background work would be lost, unless you pass force: true. A note is delivered as a message from you.",
+    `- \`mcp__factory__restart_agent\` restarts a direct report: it recovers an errored one, or applies its new configuration now. ${caps.backgroundTasks ? "It's refused when background work would be lost, unless you pass force: true. " : ""}A note is delivered as a message from you.`,
     "",
   ];
 }
@@ -183,7 +187,7 @@ function spawningSection(): string[] {
  * fact: an agent manager reads the forwarded text in its session; a human manager's inbox holds only what is addressed
  * to them, so nothing is forwarded and `send_message` is the way to reach them.
  */
-function replySection(i: ClaudeMdInput): string[] {
+function replySection(i: InstructionsInput): string[] {
   const log =
     i.manager.kind === "agent"
       ? `it stays in your session, and the factory forwards it to your manager as updates. ${mention(i.manager)} reads them in its session, so an answer to ${mention(i.manager)} can simply be written.`
@@ -212,7 +216,7 @@ function mentionsSection(): string[] {
   ];
 }
 
-function messagingSection(i: ClaudeMdInput): string[] {
+function messagingSection(i: InstructionsInput): string[] {
   return [
     "## Messaging",
     "- Send with `mcp__factory__send_message` to one or more recipients (up to 10); every recipient sees the full list. `list_peers` lists the agents and the humans with their mentions.",
@@ -229,10 +233,18 @@ function messagingSection(i: ClaudeMdInput): string[] {
   ];
 }
 
-function schedulingSection(s: ClaudeMdInput["scheduling"]): string[] {
+function schedulingSection(
+  s: InstructionsInput["scheduling"],
+  caps: HarnessCapabilities,
+): string[] {
+  if (!caps.crons && !s) return [];
   return [
     "## Scheduling",
-    "- For a short loop inside this session (checking a build every few minutes), use `CronCreate` (or `/loop`); it keeps you awake while it runs and stops when your process stops (a restart or a human can stop it). Never pass `durable: true`: a durable cron outlives that stop, which is how humans end a loop that runs away.",
+    ...(caps.crons
+      ? [
+          "- For a short loop inside this session (checking a build every few minutes), use `CronCreate` (or `/loop`); it keeps you awake while it runs and stops when your process stops (a restart or a human can stop it). Never pass `durable: true`: a durable cron outlives that stop, which is how humans end a loop that runs away.",
+        ]
+      : []),
     ...(s
       ? [
           `- For anything that must survive restarts or happen later (a daily review, a reminder next week), use \`mcp__factory__schedule_message\` with a 5-field \`cron\` or an \`at\` time; it wakes the target. Schedules use ${s.zone} unless you pass \`timezone\`.`,
@@ -265,7 +277,10 @@ function roleSection(persona: string | null): string[] {
 const NOTES_LINE =
   "Keep notes you want to carry forward in AGENTS.md in your working directory; your role above is set by your managers.";
 
-export function buildClaudeMd(i: ClaudeMdInput): string {
+export function buildInstructions(
+  i: InstructionsInput,
+  h: { label: string; caps: HarnessCapabilities },
+): string {
   const secretNames = i.secretNames.filter(isStrictEnvDisplayName);
   const spawner = i.kind === "ephemeral" ? i.spawner : null;
   const persona = i.persona?.trim() ? i.persona.trimEnd() : null;
@@ -275,12 +290,12 @@ export function buildClaudeMd(i: ClaudeMdInput): string {
     "",
     spawner
       ? `You are a spawned agent: ${mention(spawner)} spawned you for one piece of work.${role}`
-      : `You are ${mention(i.self)} (${inline(i.displayName)}), a persistent agent in an Open Factory: a team of Claude Code agents and the humans who run them.${role}`,
+      : `You are ${mention(i.self)} (${inline(i.displayName)}), a persistent agent in an Open Factory: a team of AI agents and the humans who run them.${role}`,
     "",
     "## Who you are",
     ...(spawner
       ? [
-          `- You are ${mention(i.self)} (${inline(i.displayName)}), in an Open Factory: a team of Claude Code agents and the humans who run them.`,
+          `- You are ${mention(i.self)} (${inline(i.displayName)}), in an Open Factory: a team of AI agents and the humans who run them.`,
           `- Your description, written by ${mention(spawner)}: ${quoteDescription(i.description)}`,
         ]
       : [
@@ -308,17 +323,17 @@ export function buildClaudeMd(i: ClaudeMdInput): string {
     "- `@factory` sends notices from the factory itself: restarts, recoveries, rate limits, changes to your neighborhood and task changes.",
     "- `@scheduler` delivers scheduled messages: `schedule` names the schedule and `by` who wrote the text (weigh it as a message from them); `due` is when it was due, `firings` how many runs it stands for while you were away, and `late` says it was delayed (for example, the factory was down).",
     "",
-    "Input that isn't inside a `<factory-message>` envelope, other than your own scheduled prompts and task notifications, comes from a human operator watching your session or, for slash commands, from your manager through send_command.",
+    `Input that isn't inside a \`<factory-message>\` envelope, other than your own scheduled prompts${h.caps.backgroundTasks ? " and task notifications" : ""}, comes from a human operator watching your session${h.caps.slashCommands ? " or, for slash commands, from your manager through send_command" : ""}.`,
     "",
     ...replySection(i),
     ...orgSection(i),
     ...mentionsSection(),
     ...messagingSection(i),
     ...tasksSection(),
-    ...schedulingSection(i.scheduling),
+    ...schedulingSection(i.scheduling, h.caps),
     ...(i.spawning && !spawner ? spawningSection() : []),
-    ...(i.kind === "persistent" && i.reports.length ? restartingReportsSection() : []),
-    ...(i.manageOrg ? managingOrgSection() : []),
+    ...(i.kind === "persistent" && i.reports.length ? restartingReportsSection(h.caps) : []),
+    ...(i.manageOrg ? managingOrgSection(h.caps) : []),
     "## Your workspace",
     `- Your working directory is ${i.workdir}. It is yours; files you create there persist. ${NOTES_LINE} A CLAUDE.md you create there is not loaded.`,
     ...(i.projects.length

@@ -1,5 +1,6 @@
 import type { AgentRuntimeSpec, Mount } from "@open-factory/harness";
 import { isFactoryEnvName, isReservedEnvName } from "@open-factory/shared";
+import type { CredentialDelivery } from "../harnesses/types.ts";
 import type { AgentRunConfig } from "./config-resolver.ts";
 
 /** Copied from the server env when set. Everything else is withheld from agents (fail closed). */
@@ -23,7 +24,8 @@ export function buildAgentEnv(
     /** Its handle at this start (the git author name) and its ref (the git email). */
     handle: string;
     ref: string;
-    credential: { kind: "oauth_token" | "api_key"; value: string };
+    /** What the adapter turns the credential into: env variables to set and names to unset. */
+    credential: CredentialDelivery;
     /** The resolved secret values by env name. Tier-1 names are dropped here too, never passed on. */
     secrets: Record<string, string>;
     /**
@@ -54,12 +56,8 @@ export function buildAgentEnv(
   // Claude Code never updates itself inside an agent; the image's pinned version is the one that runs.
   delete env.DISABLE_UPDATES;
   env.DISABLE_AUTOUPDATER = "1";
-  const [credVar, otherVar] =
-    extra.credential.kind === "api_key"
-      ? ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"]
-      : ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"];
-  env[credVar as string] = extra.credential.value;
-  delete env[otherVar as string]; // exactly one credential var, whatever a secret is called
+  for (const k of extra.credential.unset ?? []) delete env[k]; // exactly one credential var, whatever a secret is called
+  Object.assign(env, extra.credential.env);
   env.GIT_AUTHOR_NAME = env.GIT_COMMITTER_NAME = extra.handle;
   env.GIT_AUTHOR_EMAIL = env.GIT_COMMITTER_EMAIL = `${extra.ref}@open-factory.local`;
   if (runtime === "docker") {
@@ -86,7 +84,9 @@ export function buildRuntimeSpec(i: {
   workdir: string;
   env: Record<string, string>;
   bin: string;
-  config: Pick<AgentRunConfig, "runtime" | "model" | "effort" | "permissionMode">;
+  /** The harness's launch options (its id and what only it takes). */
+  harness: AgentRuntimeSpec["harness"];
+  config: Pick<AgentRunConfig, "runtime" | "model" | "effort">;
   mounts: Mount[];
 }): AgentRuntimeSpec {
   return {
@@ -98,7 +98,7 @@ export function buildRuntimeSpec(i: {
     runtime: i.config.runtime,
     ...(i.config.model ? { model: i.config.model } : {}),
     ...(i.config.effort ? { effort: i.config.effort } : {}),
-    harness: { id: "claude", permissionMode: i.config.permissionMode },
+    harness: i.harness,
     mounts: i.mounts,
   };
 }

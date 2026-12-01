@@ -16,7 +16,7 @@ let t: Awaited<ReturnType<typeof makeTestApp>>;
 let cookie: string;
 const driver = new FakeDriver();
 beforeAll(async () => {
-  t = await makeTestApp({ harnessDriver: driver });
+  t = await makeTestApp({ harnesses: { claude: { driver } } });
   await t.seedAgent();
   cookie = (await t.signUpUser({ handle: "or" })).cookie;
 });

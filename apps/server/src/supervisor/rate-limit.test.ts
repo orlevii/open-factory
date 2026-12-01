@@ -7,6 +7,7 @@ import { EventStore } from "../agents/event-store.ts";
 import { liveCredentialId } from "../agents/live-credential.ts";
 import { notices } from "../agents/notices.ts";
 import { ev, FakeDriver, type FakeProcess } from "../agents/testing/fake-driver.ts";
+import { testHarnesses } from "../agents/testing/harnesses.ts";
 import { insertAgent } from "../agents/testing/rows.ts";
 import {
   noForward,
@@ -83,7 +84,7 @@ class World {
       agent,
       store,
       bus: this.bus,
-      driver: this.driver,
+      harnesses: testHarnesses(this.driver),
       prepareStart: async (a) => {
         const gate = this.prepareGate;
         this.prepareGate = undefined;

@@ -6,7 +6,6 @@ import {
   type ExitInfo,
   type FactoryMessage,
   groupEnvelopes,
-  type HarnessDriver,
   type HarnessProcess,
   type LiveEvent,
   neutraliseEnvelopeTags,
@@ -26,6 +25,7 @@ import {
   factoryZoneDefault,
   formatOffsetIso,
   type HarnessEvent,
+  type HarnessId,
   type LiveCron as LiveCronView,
   type LiveFrame,
   liveKey,
@@ -38,6 +38,7 @@ import {
 } from "@open-factory/shared";
 import { type MentionPrincipal, mentionOf, renderMentions } from "@open-factory/shared/mentions";
 import { LOCAL_RUNTIME_DISABLED } from "../config.ts";
+import type { HarnessRegistry } from "../harnesses/types.ts";
 import type { AgentTokens } from "../mcp/tokens.ts";
 import { type FactDetail, type Forward, factFor } from "../messaging/forwarder.ts";
 import { peerLeftOf } from "../messaging/peer-body.ts";
@@ -78,7 +79,6 @@ import {
   NotSenderError,
 } from "./message-cancel.ts";
 import { type NoticeType, notices } from "./notices.ts";
-import { classifyResumeFailure } from "./resume-failure.ts";
 import { SerialQueue } from "./serial-queue.ts";
 import type { PreparedSpec, StartPreparer } from "./start.ts";
 
@@ -98,7 +98,8 @@ export interface RuntimeDeps {
   runtime?: RuntimeOfRecord;
   store: EventStore;
   bus: EventBus;
-  driver: HarnessDriver;
+  /** The adapters: the driver, the binary paths and the resume check come from `harnesses.get(spec.harness.id)`. */
+  harnesses: HarnessRegistry;
   /** Builds the spec for a process start. It takes the agent's ref lock itself: never call it while holding that lock. */
   prepareStart: StartPreparer;
   /** Per-launch agent tokens (spec §5.2): minted before each start, revoked when that process exits. */
@@ -142,8 +143,6 @@ export interface RuntimeDeps {
 
 export interface DockerDeps {
   containers: Pick<ContainerManager, "ensure" | "stopIfRunning" | "forceRemove" | "remove">;
-  /** `FACTORY_DOCKER_CLAUDE_BIN`. */
-  claudeBin: string;
   /** `ensure` found the image gone after the pull check: the next wake checks and pulls again. */
   onImageMissing?: (image: string) => void;
 }
@@ -543,6 +542,8 @@ export class AgentRuntime {
   agent: AgentRecord;
   private readonly jobs = new SerialQueue();
   private proc: HarnessProcess | undefined;
+  /** The harness of the last launched process: whose adapter reads its events. */
+  private procHarness: HarnessId | undefined;
   private deadProc: HarnessProcess | undefined;
   private sessionStarted = false; // session_started seen for this process
   private starting = false; // a start is between its API job and the spawn (prepare may be waiting on the ref lock)
@@ -2870,7 +2871,10 @@ export class AgentRuntime {
       container = await this.ensureContainer(spec, dockerLaunch);
       spec = {
         ...spec,
-        docker: { containerId: container.containerId, bin: this.dockerDeps().claudeBin },
+        docker: {
+          containerId: container.containerId,
+          bin: this.d.harnesses.get(spec.harness.id).binary.docker,
+        },
       };
     }
     let resumeSessionId: string | undefined;
@@ -2888,10 +2892,13 @@ export class AgentRuntime {
       if (container) await this.stopUnlaunchedContainer();
       return false;
     }
-    const proc = this.d.driver.start(spec, resumeSessionId ? { resumeSessionId } : {});
+    const proc = this.d.harnesses
+      .get(spec.harness.id)
+      .driver.start(spec, resumeSessionId ? { resumeSessionId } : {});
     this.tokenGens.set(proc, generation);
     onLaunched();
     this.proc = proc;
+    this.procHarness = spec.harness.id;
     this.started = effective;
     this.runningImage = container?.image;
     this.procStartedAt = procStartedAt;
@@ -3452,12 +3459,11 @@ export class AgentRuntime {
         await this.append(this.openTurnId, e);
         if (!this.sessionStarted && (e.source === "resume" || e.source === "spawn")) {
           // Spec §9.3: the failed result of whichever attempt started it; never an automatic attempt of its own.
-          const code = e.code !== undefined ? Number(e.code) : Number.NaN;
           const kind: ErrorKind =
             e.source === "spawn"
               ? "start"
-              : classifyResumeFailure(e.message, Number.isInteger(code) ? code : undefined) ===
-                  "unrecoverable"
+              : this.procHarness !== undefined &&
+                  this.d.harnesses.get(this.procHarness).isResumeUnrecoverable(e)
                 ? "resume_unrecoverable"
                 : "resume";
           await this.setErrored(e.message, kind);

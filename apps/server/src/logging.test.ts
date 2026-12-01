@@ -21,7 +21,10 @@ const watcher = setInterval(() => {
 }, 5);
 
 beforeAll(async () => {
-  t = await makeTestApp({ harnessDriver: driver, logStream: { write: (s) => void lines.push(s) } });
+  t = await makeTestApp({
+    harnesses: { claude: { driver } },
+    logStream: { write: (s) => void lines.push(s) },
+  });
   cookie = (await t.signUpUser({ handle: "or" })).cookie;
 });
 afterAll(async () => {

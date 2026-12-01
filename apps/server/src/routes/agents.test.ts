@@ -22,7 +22,7 @@ let t: Awaited<ReturnType<typeof makeTestApp>>;
 let cookie: string;
 const driver = new FakeDriver();
 beforeAll(async () => {
-  t = await makeTestApp({ harnessDriver: driver });
+  t = await makeTestApp({ harnesses: { claude: { driver } } });
   await t.seedAgent();
   cookie = (await t.signUpUser({ handle: "or" })).cookie;
 });
@@ -110,7 +110,7 @@ test("an uppercase ref resolves to the same agent", async () => {
 });
 
 test("POST /api/messages takes refs", async () => {
-  const t2 = await makeTestApp({ harnessDriver: new FakeDriver() });
+  const t2 = await makeTestApp({ harnesses: { claude: { driver: new FakeDriver() } } });
   try {
     await t2.seedAgent();
     const { cookie: c2 } = await t2.signUpUser({ handle: "or-ref" });
@@ -225,7 +225,7 @@ test("compact is accepted and queued; a focus over the limit is 400 and queues n
 });
 
 test("an archived agent refuses messages (as a result), compact and interrupt (409 agent_archived)", async () => {
-  const t2 = await makeTestApp({ harnessDriver: new FakeDriver() });
+  const t2 = await makeTestApp({ harnesses: { claude: { driver: new FakeDriver() } } });
   try {
     await t2.seedAgent();
     await t2.sql`update agents set archived_at = now() where id = (select id from principals where handle = 'dev')`;
@@ -265,7 +265,7 @@ test("an archived agent refuses messages (as a result), compact and interrupt (4
 });
 
 test("agent management routes: create, patch, archive, unarchive, list filter, bad handles", async () => {
-  const t2 = await makeTestApp({ harnessDriver: new FakeDriver() });
+  const t2 = await makeTestApp({ harnesses: { claude: { driver: new FakeDriver() } } });
   try {
     const c2 = (await t2.signUpUser({ handle: "or4" })).cookie;
     const call = (method: "GET" | "POST" | "PUT" | "PATCH", url: string, payload?: object) =>
@@ -411,7 +411,7 @@ describe("S7: terminate, workspace pin, the ended list, summary fields", () => {
   let c: string;
   let bossId: string;
   beforeAll(async () => {
-    s = await makeTestApp({ harnessDriver: new FakeDriver() });
+    s = await makeTestApp({ harnesses: { claude: { driver: new FakeDriver() } } });
     bossId = (await s.seedAgent({ handle: "boss" })).id;
     c = (await s.signUpUser({ handle: "or7" })).cookie;
   });
@@ -633,7 +633,7 @@ describe("S7: the ended list is bounded", () => {
   let s: Awaited<ReturnType<typeof makeTestApp>>;
   let c: string;
   beforeAll(async () => {
-    s = await makeTestApp({ harnessDriver: new FakeDriver() });
+    s = await makeTestApp({ harnesses: { claude: { driver: new FakeDriver() } } });
     await s.seedAgent({ handle: "boss" });
     c = (await s.signUpUser({ handle: "or8" })).cookie;
   });
@@ -726,7 +726,7 @@ describe("U3 §6.4: cancel and restore a held message", () => {
   let or: { cookie: string; id: string };
   let sam: { cookie: string; id: string };
   beforeAll(async () => {
-    s = await makeTestApp({ harnessDriver: drv });
+    s = await makeTestApp({ harnesses: { claude: { driver: drv } } });
     await s.seedAgent();
     const a = await s.signUpUser({ handle: "or6" });
     const b = await s.signUpUser({ handle: "sam6" });
@@ -857,7 +857,7 @@ describe("U3 §13.2: clientMessageId dedupe on POST /messages", () => {
   let or: string;
   let sam: string;
   beforeAll(async () => {
-    s = await makeTestApp({ harnessDriver: drv });
+    s = await makeTestApp({ harnesses: { claude: { driver: drv } } });
     await s.seedAgent();
     or = (await s.signUpUser({ handle: "or8" })).cookie;
     sam = (await s.signUpUser({ handle: "sam8" })).cookie;
@@ -891,7 +891,7 @@ describe("U3 §13.2: clientMessageId dedupe on POST /messages", () => {
 
   test("the same id twice to two recipients: one row each, the same 202 body, nothing written twice", async () => {
     // Its own app: a second agent's process would become the driver's last one.
-    const t2 = await makeTestApp({ harnessDriver: new FakeDriver() });
+    const t2 = await makeTestApp({ harnesses: { claude: { driver: new FakeDriver() } } });
     try {
       await t2.seedAgent();
       await t2.seedAgent({ handle: "ops" });
@@ -980,7 +980,7 @@ describe("U3 §13.3: stored commands and GET /api/agents/:ref/commands", () => {
   const drv = new FakeDriver();
   let cookie: string;
   beforeAll(async () => {
-    s = await makeTestApp({ harnessDriver: drv });
+    s = await makeTestApp({ harnesses: { claude: { driver: drv } } });
     // A Library skill is a host skill folder, which a start links into the workdir.
     const skill = path.join(s.hostSkillsDir, "research");
     mkdirSync(skill, { recursive: true });
@@ -1109,7 +1109,7 @@ describe("U3 §13.5: attachments on POST /messages", () => {
   let or: string;
   let sam: string;
   beforeAll(async () => {
-    s = await makeTestApp({ harnessDriver: drv });
+    s = await makeTestApp({ harnesses: { claude: { driver: drv } } });
     await s.seedAgent({ handle: "dev" });
     await s.seedAgent({ handle: "ops" });
     or = (await s.signUpUser({ handle: "or9" })).cookie;

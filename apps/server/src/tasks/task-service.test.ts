@@ -24,7 +24,7 @@ const agent = (handle: string): Actor => ({
 
 beforeEach(async () => {
   driver = new FakeDriver();
-  h = await makeTestApp({ harnessDriver: driver });
+  h = await makeTestApp({ harnesses: { claude: { driver } } });
   frames.length = 0;
   h.app.bus.subscribeAll((m) => frames.push(m));
   const u1 = await signUp(h.app, { handle: "or" });

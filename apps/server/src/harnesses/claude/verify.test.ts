@@ -10,14 +10,18 @@ import {
 import { createFakeClaude } from "@open-factory/harness/testing";
 import type { HarnessEvent } from "@open-factory/shared";
 import { expect, test } from "vitest";
-import { FIELD_MSG } from "../field-messages.ts";
-import { CredentialVerifier } from "./verify.ts";
+import { FIELD_MSG } from "../../field-messages.ts";
+import { verifyCredential } from "./verify.ts";
+
+const verifier = (d: Parameters<typeof verifyCredential>[0]) => ({
+  verify: (kind: string, value: string) => verifyCredential(d, kind, value),
+});
 
 test("success: env is minimal, haiku, temp dir removed", async () => {
   const fake = createFakeClaude({ scenario: "reply" });
-  const v = new CredentialVerifier({
+  const v = verifier({
     driver: createClaudeDriver({ transports: { local: localTransport } }),
-    claudeBin: fake.bin,
+    bin: fake.bin,
     serverEnv: {
       PATH: process.env.PATH,
       HOME: "/h",
@@ -49,9 +53,9 @@ test("success: env is minimal, haiku, temp dir removed", async () => {
 
 test("api key goes in ANTHROPIC_API_KEY, not the oauth variable", async () => {
   const fake = createFakeClaude({ scenario: "reply" });
-  const v = new CredentialVerifier({
+  const v = verifier({
     driver: createClaudeDriver({ transports: { local: localTransport } }),
-    claudeBin: fake.bin,
+    bin: fake.bin,
   });
   expect(await v.verify("api_key", "sk-x")).toEqual({ ok: true });
   const start = fake.log().find((e) => e.kind === "start");
@@ -62,9 +66,9 @@ test("api key goes in ANTHROPIC_API_KEY, not the oauth variable", async () => {
 
 test("401 → rejected; api_key wording", async () => {
   const fake = createFakeClaude({ scenario: "invalid-token" });
-  const v = new CredentialVerifier({
+  const v = verifier({
     driver: createClaudeDriver({ transports: { local: localTransport } }),
-    claudeBin: fake.bin,
+    bin: fake.bin,
   });
   expect(await v.verify("oauth_token", "bad")).toEqual({
     ok: false,
@@ -78,9 +82,9 @@ test("401 → rejected; api_key wording", async () => {
 });
 
 test("a missing claude binary → unreachable", async () => {
-  const v = new CredentialVerifier({
+  const v = verifier({
     driver: createClaudeDriver({ transports: { local: localTransport } }),
-    claudeBin: "/nonexistent/claude",
+    bin: "/nonexistent/claude",
   });
   expect(await v.verify("oauth_token", "x")).toEqual({
     ok: false,
@@ -91,9 +95,9 @@ test("a missing claude binary → unreachable", async () => {
 
 test("a process that never answers times out as unreachable", async () => {
   const fake = createFakeClaude({ scenario: { onUser: [{ sleep: 60_000 }] } });
-  const v = new CredentialVerifier({
+  const v = verifier({
     driver: createClaudeDriver({ transports: { local: localTransport } }),
-    claudeBin: fake.bin,
+    bin: fake.bin,
     timeoutMs: 300,
   });
   const started = Date.now();
@@ -126,7 +130,7 @@ test("the verification process's live queue is drained", async () => {
     },
   } as unknown as HarnessProcess;
   const driver = { start: () => proc } as unknown as HarnessDriver;
-  const v = new CredentialVerifier({ driver, claudeBin: "claude" });
+  const v = verifier({ driver, bin: "claude" });
   expect(await v.verify("api_key", "sk-x")).toEqual({ ok: true });
   await new Promise((r) => setTimeout(r, 0));
   expect(live.pending).toBe(0);

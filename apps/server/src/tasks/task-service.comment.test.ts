@@ -18,7 +18,7 @@ const agent = (handle: string): Actor => ({
 
 beforeEach(async () => {
   driver = new FakeDriver();
-  h = await makeTestApp({ harnessDriver: driver });
+  h = await makeTestApp({ harnesses: { claude: { driver } } });
   const u1 = await signUp(h.app, { handle: "or" });
   const u2 = await signUp(h.app, { handle: "sam" });
   or = { kind: "human", id: u1.user.id, ref: testRef(u1.user.id), handle: "or" };

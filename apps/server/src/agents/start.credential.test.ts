@@ -17,6 +17,8 @@ import { ConfigResolver } from "./config-resolver.ts";
 import { AgentConfigStore } from "./config-store.ts";
 import { AgentStartError } from "./errors.ts";
 import { createPrepareStart, type StartPreparer } from "./start.ts";
+import { FakeDriver } from "./testing/fake-driver.ts";
+import { testHarnesses } from "./testing/harnesses.ts";
 
 const KEY = "k".repeat(40);
 const vault = new Vault(KEY);
@@ -62,6 +64,7 @@ beforeEach(async () => {
   const prepare = createPrepareStart({
     db: t.db,
     config,
+    harnesses: testHarnesses(new FakeDriver()),
     vault,
     workspace: stubWorkspace,
     resolver: new ConfigResolver({

@@ -22,8 +22,8 @@ const DIR_PREFIX = "of-sign-in-";
 const STALE_MS = 15 * 60_000;
 const PROBE_MS = 5_000;
 
-export function bridgeSpawnArgs(claudeBin: string): string[] {
-  return ["-I", "-S", "-c", PTY_BRIDGE, claudeBin, "setup-token"];
+export function bridgeSpawnArgs(bin: string): string[] {
+  return ["-I", "-S", "-c", PTY_BRIDGE, bin, "setup-token"];
 }
 
 /** An allow-list, never the server env: no factory secret or Claude credential reaches the CLI. */
@@ -51,7 +51,7 @@ const killGroup = (pid: number | undefined) => {
 };
 
 export async function startHostPty(d: {
-  claudeBin: string;
+  bin: string;
   serverEnv?: NodeJS.ProcessEnv;
   spawnFn?: typeof spawn;
   /** Where the attempt's temp dir is made: the server's own folder, never the shared OS temp dir. */
@@ -68,8 +68,8 @@ export async function startHostPty(d: {
 
   let child: ReturnType<typeof spawn>;
   try {
-    // inside the try: spawn throws synchronously on bad arguments (e.g. a NUL in claudeBin)
-    child = (d.spawnFn ?? spawn)("python3", bridgeSpawnArgs(d.claudeBin), {
+    // inside the try: spawn throws synchronously on bad arguments (e.g. a NUL in bin)
+    child = (d.spawnFn ?? spawn)("python3", bridgeSpawnArgs(d.bin), {
       env: bridgeEnv(d.serverEnv ?? process.env, dir),
       detached: true,
       stdio: ["pipe", "pipe", "pipe", "pipe"],

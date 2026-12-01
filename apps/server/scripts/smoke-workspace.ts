@@ -229,7 +229,11 @@ try {
     db: conn.db,
     sql: conn.sql,
     logger: false,
-    harnessDriver: createClaudeDriver({ log: captureLog, transports: { local: localTransport } }),
+    harnesses: {
+      claude: {
+        driver: createClaudeDriver({ log: captureLog, transports: { local: localTransport } }),
+      },
+    },
   });
   appBuilt = true;
   await conn.sql.unsafe(principalSql("smoke", "human", "smoke"));

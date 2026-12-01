@@ -15,7 +15,7 @@ let tokA: string;
 let url: string;
 beforeEach(async () => {
   driver = new FakeDriver();
-  h = await makeTestApp({ harnessDriver: driver });
+  h = await makeTestApp({ harnesses: { claude: { driver } } });
   url = `http://127.0.0.1:${h.app.agentListener.port}`;
   await h.seedAgent({ handle: "ada" });
   await h.seedAgent({ handle: "bob" });

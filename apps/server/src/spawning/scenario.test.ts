@@ -47,7 +47,7 @@ const git = (cwd: string, ...args: string[]) =>
 test("S7 scenario: a lead spawns a pair, they collaborate, it terminates them and spawns a developer", async () => {
   const driver = new FakeDriver();
   t = await makeTestApp({
-    harnessDriver: driver,
+    harnesses: { claude: { driver } },
     // A debounce of 0: member updates go out at once, without waiting on a clock.
     factorySettings: { memberUpdateDebounceSeconds: 0 },
   });
@@ -288,7 +288,7 @@ test("S7 scenario: a lead spawns a pair, they collaborate, it terminates them an
 
 test("spawn grants kit and default secrets and lists the profile's kits: the child has them, the spawner none", async () => {
   const driver = new FakeDriver();
-  t = await makeTestApp({ harnessDriver: driver });
+  t = await makeTestApp({ harnesses: { claude: { driver } } });
   const h = t;
   await seedTestUser(h.db, "or");
   const url = `http://127.0.0.1:${h.app.agentListener.port}`;
@@ -456,7 +456,7 @@ const spawnDesigner = async (h: NonNullable<typeof t>, driver: FakeDriver, cto: 
 
 test("designer gets FIGMA_TOKEN: the kit design maps it, the CTO has none in its chain; a default kit secret reaches both", async () => {
   const driver = new FakeDriver();
-  t = await makeTestApp({ harnessDriver: driver });
+  t = await makeTestApp({ harnesses: { claude: { driver } } });
   const h = t;
   await seedTestUser(h.db, "or");
   const FIGMA = "fake-figma-kit-value-d3w";
@@ -487,7 +487,7 @@ test("designer gets FIGMA_TOKEN: the kit design maps it, the CTO has none in its
 
 test("kit projects stay with the spawner: kit design lists acme-web; the CTO holds acme-api only; the child gets acme-api, and the note names acme-web", async () => {
   const driver = new FakeDriver();
-  t = await makeTestApp({ harnessDriver: driver });
+  t = await makeTestApp({ harnesses: { claude: { driver } } });
   const h = t;
   await seedTestUser(h.db, "or");
   // A kit may list only projects that exist.

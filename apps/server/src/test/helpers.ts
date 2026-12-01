@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createDb, type Db, schema } from "@open-factory/db";
 import { createMigratedTestDatabase } from "@open-factory/db/testing";
-import type { HarnessDriver } from "@open-factory/harness";
 import { createFakeClaude } from "@open-factory/harness/testing";
 import type { Me, SignUpInput } from "@open-factory/shared";
 import type { FastifyInstance } from "fastify";
@@ -36,7 +35,7 @@ const appDbs = new WeakMap<FastifyInstance, Db>();
 export interface TestAppOptions {
   webRoot?: string;
   env?: Record<string, string>;
-  harnessDriver?: HarnessDriver;
+  harnesses?: AppDeps["harnesses"];
   /** A fake Docker client for the whole app (images, containers); the real one when absent. */
   docker?: AppDeps["docker"];
   /** The scheduling clock and timer functions (S9); real ones when absent. */
@@ -105,7 +104,7 @@ export async function makeTestApp(opts: TestAppOptions = {}) {
             return { ...rest, level: o.logLevel ?? "info", stream: o.logStream };
           })()
         : false,
-      harnessDriver: o.harnessDriver,
+      ...(o.harnesses ? { harnesses: o.harnesses } : {}),
       passwordHasher: testPasswordHasher,
       ...(o.docker ? { docker: o.docker } : {}),
       ...(o.signInSpawn ? { signInSpawn: o.signInSpawn } : {}),

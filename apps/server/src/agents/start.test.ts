@@ -32,6 +32,8 @@ import { AgentConfigStore } from "./config-store.ts";
 import { AgentStartError } from "./errors.ts";
 import { PolicyInputs } from "./policy-inputs.ts";
 import { createPrepareStart, deriveInheritance, type StartPreparer } from "./start.ts";
+import { FakeDriver } from "./testing/fake-driver.ts";
+import { testHarnesses } from "./testing/harnesses.ts";
 
 const KEY = "k".repeat(40);
 const vault = new Vault(KEY);
@@ -168,6 +170,7 @@ beforeEach(async () => {
   const deps = {
     db: t.db,
     config: factoryConfig,
+    harnesses: testHarnesses(new FakeDriver()),
     vault,
     workspace,
     resolver,

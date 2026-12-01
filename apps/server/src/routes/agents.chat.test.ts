@@ -16,7 +16,7 @@ describe("I1 §6.3: the chat thread", () => {
   let base = Date.parse("2026-03-01T10:00:00.000Z");
 
   beforeAll(async () => {
-    s = await makeTestApp({ harnessDriver: drv });
+    s = await makeTestApp({ harnesses: { claude: { driver: drv } } });
     agentId = (await s.seedAgent({ handle: "dev" })).id;
     opsId = (await s.seedAgent({ handle: "ops" })).id;
     const o = await s.signUpUser({ handle: "orc" });

@@ -20,6 +20,8 @@ import { createPrepareStart } from "../src/agents/start.ts";
 import { RecordingSlots } from "../src/agents/testing/slots.ts";
 import { loadConfig } from "../src/config.ts";
 import { Vault } from "../src/crypto/vault.ts";
+import { createClaudeAdapter } from "../src/harnesses/claude/index.ts";
+import { createHarnessRegistry } from "../src/harnesses/registry.ts";
 import { KitIndex } from "../src/kits/kit-index.ts";
 import { LibraryIndex } from "../src/library/library-index.ts";
 import { AgentTokens } from "../src/mcp/tokens.ts";
@@ -87,9 +89,19 @@ const agent = await seedTestAgent(
       : {}),
   },
 );
+const log = { debug() {}, info: console.log, warn: console.warn, error: console.error };
+const claudeDriver = createClaudeDriver({ log, transports: { local: localTransport } });
+const harnesses = createHarnessRegistry([
+  createClaudeAdapter({
+    bins: config.harnessBins.claude,
+    driver: claudeDriver,
+    verifyDriver: claudeDriver,
+  }),
+]);
 const prepareStart = createPrepareStart({
   db,
   config,
+  harnesses,
   vault,
   workspace,
   resolver: new ConfigResolver({
@@ -105,7 +117,6 @@ const prepareStart = createPrepareStart({
 });
 const store = new EventStore(db);
 const bus = new EventBus();
-const log = { debug() {}, info: console.log, warn: console.warn, error: console.error };
 const all: AnyEvent[] = [];
 bus.subscribe("dev", (m) => {
   if (m.type === "session_event") {
@@ -127,7 +138,7 @@ const make = () =>
     agent,
     store,
     bus,
-    driver: createClaudeDriver({ log, transports: { local: localTransport } }),
+    harnesses,
     // A lone agent: no spawner, so no running config to read (I2 §6.2).
     prepareStart: (a, extra) => prepareStart(a, { ...extra, loaded: () => undefined }),
     tokens: new AgentTokens(),

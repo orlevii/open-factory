@@ -246,9 +246,8 @@ test("Docker: the stored file is under the workdir mount the container sees and 
     workdir: wd,
     env: {},
     bin: "/usr/local/bin/claude",
-    config: { runtime: "docker", permissionMode: "auto" } as Parameters<
-      typeof buildRuntimeSpec
-    >[0]["config"],
+    harness: { id: "claude", permissionMode: "auto" },
+    config: { runtime: "docker" } as Parameters<typeof buildRuntimeSpec>[0]["config"],
     mounts,
   });
   expect(spec.runtime).toBe("docker");

@@ -8,7 +8,7 @@ let h: Awaited<ReturnType<typeof makeTestApp>>;
 let or: Awaited<ReturnType<typeof signUp>>;
 
 beforeEach(async () => {
-  h = await makeTestApp({ harnessDriver: new FakeDriver() });
+  h = await makeTestApp({ harnesses: { claude: { driver: new FakeDriver() } } });
   or = await signUp(h.app, { handle: "or" });
 });
 afterEach(() => h.close());

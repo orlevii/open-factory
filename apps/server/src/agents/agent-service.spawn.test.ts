@@ -42,7 +42,7 @@ const writeProfile = (
 /** Projects app and docs, credentials `work` and `spare`, profiles lead, dev, designer (bundles frontend-design) and ghost. */
 async function setup() {
   const driver = new FakeDriver();
-  t = await makeTestApp({ harnessDriver: driver });
+  t = await makeTestApp({ harnesses: { claude: { driver } } });
   await seedTestUser(t.db, "or");
   const app = t;
   for (const name of ["app", "docs"])

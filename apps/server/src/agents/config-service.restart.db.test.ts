@@ -16,6 +16,7 @@ import {
   makeAgentServiceHarness,
 } from "./testing/agent-service-harness.ts";
 import { ev, FakeDriver } from "./testing/fake-driver.ts";
+import { testHarnesses } from "./testing/harnesses.ts";
 import { noForward, noopTokens, okSpec, silentLog } from "./testing/runtime-harness.ts";
 
 /**
@@ -53,7 +54,7 @@ beforeAll(async () => {
   runtimes = new AgentRuntimes({
     store,
     bus: new EventBus(),
-    driver,
+    harnesses: testHarnesses(driver),
     // Each start runs on the agent's real effective config: `started` is what a later save is compared against.
     prepareStart: async (a) => {
       const effective = await agents.currentEffective(a.id);

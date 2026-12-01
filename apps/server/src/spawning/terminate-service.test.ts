@@ -33,7 +33,7 @@ const writeProfile = (home: string, name: string, y: string) => {
 /** A spawner `lead` (project app, may spawn `dev`, which asks for app) and `pm`, which reports to lead. */
 async function setup() {
   const driver = new FakeDriver();
-  t = await makeTestApp({ harnessDriver: driver });
+  t = await makeTestApp({ harnesses: { claude: { driver } } });
   const app = t;
   await app.db.insert(schema.projects).values({
     id: randomUUID(),

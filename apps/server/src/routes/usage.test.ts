@@ -21,7 +21,7 @@ const clock = new Date("2026-11-20T10:00:00Z");
 
 beforeEach(async () => {
   h = await makeTestApp({
-    harnessDriver: new FakeDriver(),
+    harnesses: { claude: { driver: new FakeDriver() } },
     clock: () => clock,
     env: { FACTORY_TIMEZONE: "UTC" },
   });
@@ -142,7 +142,7 @@ test("the days follow FACTORY_TIMEZONE, not UTC", async () => {
   });
   await h.app.close();
   const tokyo = await h.reopen({
-    harnessDriver: new FakeDriver(),
+    harnesses: { claude: { driver: new FakeDriver() } },
     clock: () => clock,
     env: { FACTORY_TIMEZONE: "Asia/Tokyo" },
   });

@@ -199,8 +199,10 @@ export function useCreateAgentState({
       description: config.description,
       kits: config.kits,
       ...(config.runtime ? { runtime: config.runtime } : {}),
+      harness: config.harness,
+      ...(config.credential ? { credential: config.credential } : {}),
     };
-    const next = pickProfile(latest.current, p, { allowLocal });
+    const next = pickProfile(latest.current, p, { allowLocal, credentials: credentials ?? [] });
     // Untouched since the open, the filled form is the new baseline, so closing it now leaves no draft.
     if (prefill.current && JSON.stringify(latest.current) === JSON.stringify(prefill.current))
       rebase(next);
@@ -491,6 +493,8 @@ export function useCreateAgentState({
     pickHarness,
     announced,
     credentials: harnessCredentials,
+    /** Every credential, of any harness: a profile naming one that is gone is missing. */
+    credentialsAll: credentials,
     d: eff,
     summary,
     label: submitLabel(eff),

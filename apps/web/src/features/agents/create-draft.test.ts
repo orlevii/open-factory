@@ -209,3 +209,19 @@ test("setHarness clears the credential, model and effort", () => {
   expect(next.model).toBeUndefined();
   expect(next.effort).toBeUndefined();
 });
+
+test("pickProfile preselects the profile's credential only when it belongs to the picked harness (Review Focus 5)", () => {
+  const p: PickableProfile = { ...dev, harness: "codex", credential: "team-key" };
+  const mine = [{ name: "team-key", harness: "codex" }];
+  const other = [{ name: "team-key", harness: "claude" }];
+  expect(pickProfile(base, p, { allowLocal: true, credentials: mine }).credential).toBe("team-key");
+  expect(pickProfile(base, p, { allowLocal: true, credentials: other }).credential).toBeUndefined();
+  expect(pickProfile(base, p, { allowLocal: true, credentials: [] }).credential).toBeUndefined();
+  // Clearing the profile takes back what it filled; one the user chose stays.
+  const picked = pickProfile(base, p, { allowLocal: true, credentials: mine });
+  expect(pickProfile(picked, undefined, { allowLocal: true }).credential).toBeUndefined();
+  expect(
+    pickProfile({ ...base, credential: "mine" }, p, { allowLocal: true, credentials: mine })
+      .credential,
+  ).toBe("mine");
+});

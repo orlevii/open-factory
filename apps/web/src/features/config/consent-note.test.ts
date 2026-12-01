@@ -1,0 +1,75 @@
+import type { profileSummarySchema } from "@open-factory/shared";
+import { expect, test } from "vitest";
+import type { z } from "zod";
+import { consentNote } from "./consent-note";
+
+type Summary = z.infer<typeof profileSummarySchema>;
+const p = (over: Partial<Summary> = {}): Summary => ({
+  name: "designer",
+  displayName: "Designer",
+  description: "",
+  harness: "claude",
+  runtime: "docker",
+  permissionMode: "auto",
+  errors: 0,
+  warnings: 0,
+  spawnableBy: 0,
+  secretEnvNames: [],
+  ...over,
+});
+const SECRETS = "Spawned agents get designer's secrets: FIGMA_TOKEN.";
+const CODEX =
+  "They run on Codex, with no approval prompts. Its limits are its container and the profile's forbidden commands.";
+const LOCAL =
+  "They run on Codex directly on this machine, with full access and no approval prompts.";
+
+test.each<[string, Summary, string | undefined, string | null]>([
+  ["secrets only", p({ secretEnvNames: ["FIGMA_TOKEN"] }), undefined, SECRETS],
+  [
+    "secrets and a credential",
+    p({ secretEnvNames: ["FIGMA_TOKEN"], credential: "team-key" }),
+    undefined,
+    `${SECRETS} They use credential team-key.`,
+  ],
+  [
+    "a Codex profile",
+    p({
+      harness: "codex",
+      permissionMode: undefined,
+      secretEnvNames: ["FIGMA_TOKEN"],
+      credential: "team-key",
+    }),
+    undefined,
+    `${SECRETS} They use credential team-key. ${CODEX}`,
+  ],
+  [
+    "a local Codex profile replaces the container sentence",
+    p({ harness: "codex", permissionMode: undefined, runtime: "local" }),
+    undefined,
+    LOCAL,
+  ],
+  [
+    "a Claude Code bypass profile",
+    p({ permissionMode: "bypass", secretEnvNames: ["FIGMA_TOKEN"] }),
+    undefined,
+    `${SECRETS} They run without permission checks (bypass mode).`,
+  ],
+  [
+    "a Claude Code bypass profile, spawner on another harness",
+    p({ permissionMode: "bypass" }),
+    "codex",
+    "They run on Claude Code without permission checks (bypass mode).",
+  ],
+  ["an auto Claude Code profile with nothing else", p(), undefined, null],
+])("consentNote: %s", (_n, profile, spawner, want) => {
+  expect(consentNote(profile, spawner as "codex" | undefined)).toBe(want);
+});
+
+test("every sentence starts Spawned agents or They (the container sentence's second half is Its limits), one paragraph with no bullets", () => {
+  const note = consentNote(
+    p({ harness: "codex", permissionMode: undefined, credential: "k", secretEnvNames: ["A_B"] }),
+  ) as string;
+  expect(note).not.toMatch(/\n|•/);
+  for (const s of note.split(/(?<=\.) /))
+    expect(s).toMatch(/^(Spawned agents|They|Its limits are) /);
+});

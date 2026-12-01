@@ -15,6 +15,8 @@ export type ComboOption = {
   disabled?: boolean
   /** Kept first and shown whatever the filter ("None", "Anyone"). */
   fixed?: boolean
+  /** The id of a note inside the rendered option that describes it. */
+  describedBy?: string
 }
 
 type Side = "top" | "right" | "bottom" | "left"
@@ -120,6 +122,7 @@ function ComboItem({
         value={itemKey(option)}
         keywords={[option.label, ...(option.keywords ?? [])]}
         disabled={option.disabled || (added && !onUncommit)}
+        aria-describedby={option.describedBy}
         onSelect={() => (added && onUncommit ? onUncommit(option.value) : onCommit(option.value))}
         className={cn(itemClass, "pr-2")}
       >
@@ -133,6 +136,7 @@ function ComboItem({
       value={itemKey(option)}
       keywords={[option.label, ...(option.keywords ?? [])]}
       disabled={option.disabled || added}
+      aria-describedby={option.describedBy}
       onSelect={() => onCommit(option.value)}
       className={itemClass}
     >

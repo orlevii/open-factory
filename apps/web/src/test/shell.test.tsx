@@ -355,7 +355,7 @@ test("Agents row: label links /agents, chevron collapses the whole tree (of-tree
   expect(await screen.findByRole("tree", { name: "Agents" })).toBeInTheDocument();
 });
 
-test("collapsed rail: nav icons, a rule, Agents icon, then only active/unread/badge-worthy avatars; tooltip 'Name · @handle · Status'", async () => {
+test("collapsed rail: nav icons, a rule, Agents icon, then only active/unread/badge-worthy avatars; tooltip 'Name · @handle · Harness · Status'", async () => {
   mockApi({
     "GET /api/agents?": () =>
       json({
@@ -386,7 +386,9 @@ test("collapsed rail: nav icons, a rule, Agents icon, then only active/unread/ba
   expect(screen.queryByRole("button", { name: /agents$/ })).toBeNull();
   const avatar = within(rail).getByRole("link").querySelector("span.relative");
   await userEvent.hover(avatar as Element);
-  expect(await screen.findByRole("tooltip")).toHaveTextContent("Dev agent · @dev · Working");
+  expect(await screen.findByRole("tooltip")).toHaveTextContent(
+    "Dev agent · @dev · Claude Code · Working",
+  );
 });
 
 test("mobile drawer: tapping an agent closes the drawer", async () => {

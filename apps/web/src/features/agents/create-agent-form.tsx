@@ -29,7 +29,7 @@ import {
   ManageOrgField,
   ManagerField,
 } from "@/features/agents/identity";
-import { LocalRiskBlock } from "@/features/agents/local-risk";
+import { LocalRiskBlock, useFullAccess } from "@/features/agents/local-risk";
 import {
   MissingSecretLine,
   ProfileField,
@@ -42,7 +42,7 @@ import type { CreateAgentState } from "@/features/agents/use-create-agent-state"
 import { effortLabel } from "@/features/config/effort-field";
 import { KitPicker } from "@/features/config/kits-section";
 import { KITS_COPY, RUNTIME_COPY } from "@/features/config/messages";
-import { SpawnPicker, validOf } from "@/features/config/spawning-section";
+import { RefusalNote, refusalOf, SpawnPicker, validOf } from "@/features/config/spawning-section";
 import { profilesQueryOptions } from "@/features/profiles/api";
 import {
   credentialsQueryOptions,
@@ -265,7 +265,15 @@ function Kits() {
 function Spawning() {
   const s = useCreate();
   const profiles = useSuspenseQuery(profilesQueryOptions);
-  const valid = useMemo(() => validOf(profiles.data.profiles), [profiles.data]);
+  const valid = useMemo(
+    () => validOf(profiles.data.profiles, s.credentialsAll),
+    [profiles.data, s.credentialsAll],
+  );
+  const fullAccess = useFullAccess();
+  // The agent being created is the spawner: its harness (once known) and its runtime, docker unless it says local.
+  const spawner = s.harnessId
+    ? { harness: s.harnessId, runtime: s.d.runtime ?? "docker", allowLocal: s.allowLocal }
+    : undefined;
   const picked = s.d.maySpawn;
   const error = s.errors.maySpawn;
   const slot = {
@@ -280,7 +288,15 @@ function Spawning() {
     <div data-field="" className="grid min-w-0 gap-1.5">
       <div className="flex min-h-7 items-center justify-between gap-2">
         <p className="text-[0.8125rem] font-medium">May spawn</p>
-        <SpawnPicker slot={slot} valid={valid} picked={picked} isPending={false} isError={false} />
+        <SpawnPicker
+          slot={slot}
+          valid={valid}
+          spawner={spawner}
+          fullAccess={fullAccess}
+          picked={picked}
+          isPending={false}
+          isError={false}
+        />
       </div>
       {picked.length === 0 ? (
         <p className="px-2 text-sm text-muted-foreground">Off</p>
@@ -288,8 +304,13 @@ function Spawning() {
         <ul aria-label="May spawn" className="grid">
           {picked.map((name) => (
             <li key={name} className="flex min-h-9 items-center gap-2 px-2">
-              <span className="min-w-0 flex-1 font-mono text-[0.8125rem] [overflow-wrap:anywhere]">
-                {name}
+              <span className="grid min-w-0 flex-1 gap-0.5">
+                <span className="font-mono text-[0.8125rem] [overflow-wrap:anywhere]">{name}</span>
+                {(() => {
+                  const p = valid.get(name);
+                  const refusal = p && refusalOf(p, spawner);
+                  return refusal ? <RefusalNote refusal={refusal} /> : null;
+                })()}
               </span>
               <Button
                 type="button"

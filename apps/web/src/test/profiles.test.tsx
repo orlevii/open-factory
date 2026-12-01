@@ -7,7 +7,12 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { CodeTextarea } from "@/components/code-editor/code-textarea";
 import { clearDraft } from "@/features/sheets/drafts";
 import { closeSheet, getSheetState } from "@/features/sheets/sheet-store";
-import { factorySettings, harnessesBody, mockWorld } from "@/test/agent-screens-fixtures";
+import {
+  factorySettings,
+  harnessesBody,
+  harnessesBothBody,
+  mockWorld,
+} from "@/test/agent-screens-fixtures";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { json, mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
@@ -168,6 +173,32 @@ test("rows: the display name links the row, the folder name in mono beneath, the
       Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
   expect(within(row).getByText("Plans")).toHaveClass("line-clamp-2");
+});
+
+test("rows: a local Codex profile carries the persistent Local · full access badge; a Docker one does not", async () => {
+  mockApi({
+    "GET /api/harnesses": () => json(harnessesBothBody),
+    "GET /api/profiles": () =>
+      json({
+        dir: "/d",
+        profiles: [
+          { ...summary({ name: "dev", displayName: "Dev" }), harness: "codex", runtime: "local" },
+          {
+            ...summary({ name: "safe", displayName: "Safe" }),
+            harness: "codex",
+            runtime: "docker",
+          },
+          { ...summary({ name: "cc", displayName: "Cc" }), harness: "claude", runtime: "local" },
+        ],
+      }),
+  });
+  renderApp("/profiles", alice);
+  const row = (await screen.findByRole("link", { name: "Dev" })).closest("li") as HTMLElement;
+  expect(await within(row).findByText("Local · full access")).toBeInTheDocument();
+  expect(within(row).getByRole("img", { name: "Warning" })).toBeInTheDocument();
+  const rowOf = (n: string) => screen.getByRole("link", { name: n }).closest("li") as HTMLElement;
+  expect(within(rowOf("Safe")).queryByText("Local · full access")).toBeNull();
+  expect(within(rowOf("Cc")).queryByText("Local · full access")).toBeNull();
 });
 
 test("rows: ⋯ offers Create agent from this profile, which opens New agent with it (DR6); a profile with errors has none", async () => {

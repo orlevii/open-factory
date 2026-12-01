@@ -709,6 +709,38 @@ test("a credential the user picked is sent; the server's 400 on credential opens
   expect(screen.getByRole("combobox", { name: "Credential" })).toHaveFocus();
 });
 
+test("picking a profile preselects its credential, which stays changeable", async () => {
+  const { api } = await open({
+    credentials: [credential("team-key"), credential("ci-key")],
+    profiles: [{ ...profileSummary("lead"), credential: "team-key" }],
+    details: { lead: profileDetail(profileConfig({ credential: "team-key" })) },
+    extra: createdRoutes(),
+  });
+  await userEvent.type(handle(), "dev");
+  await userEvent.click(screen.getByRole("combobox", { name: "From profile" }));
+  await userEvent.click(await screen.findByRole("option", { name: /Lead|lead/ }));
+  await waitFor(() =>
+    expect(screen.getByRole("combobox", { name: "Credential" })).toHaveTextContent("team-key"),
+  );
+  await pickOption(screen.getByRole("combobox", { name: "Credential" }), /^ci-key/);
+  expect(screen.getByRole("combobox", { name: "Credential" })).toHaveTextContent("ci-key");
+  await userEvent.click(create());
+  await waitFor(() => expect(posts(api)).toHaveLength(1));
+  expect(posts(api)[0]?.body).toMatchObject({ credential: "ci-key" });
+});
+
+test("a profile credential of another harness is never preselected (Review Focus 5)", async () => {
+  await open({
+    credentials: [credential("team-key", "api_key", "codex"), credential("work"), credential("ci")],
+    profiles: [{ ...profileSummary("lead"), credential: "team-key" }],
+    details: { lead: profileDetail(profileConfig({ credential: "team-key" })) },
+  });
+  await userEvent.click(screen.getByRole("combobox", { name: "From profile" }));
+  await userEvent.click(await screen.findByRole("option", { name: /Lead|lead/ }));
+  await screen.findByText(/Team Lead|Leads the team/);
+  expect(screen.getByRole("combobox", { name: "Credential" })).not.toHaveTextContent("team-key");
+});
+
 const refuse = (error: Record<string, unknown>) => ({
   "POST /api/agents": () => json({ error: { message: "Bad.", ...error } }, 400),
 });

@@ -74,6 +74,7 @@ export const profileSummary = (name: string, errors = 0) => ({
   warnings: 0,
   spawnableBy: 0,
   secretEnvNames: [] as string[],
+  credential: undefined as string | undefined,
 });
 
 export const profileConfig = (over: Partial<ProfileConfig> = {}): ProfileConfig => ({

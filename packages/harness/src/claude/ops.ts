@@ -169,18 +169,20 @@ function boundedCreate(content: string): { hunks: Hunk[]; partial?: true } {
   return { hunks: [{ ...hunk, lines: hunk.lines.slice(0, lo) }], partial: true };
 }
 
-/** The stderr `detail.stderr` keeps: its capped tail. */
-function bashStderr(toolUseResult: unknown): string | undefined {
+/** The stderr `detail.stderr` keeps: its capped tail, and only when it really ends the content
+ *  (so it was split off `text`); otherwise it is part of the output and not shown twice. */
+function bashStderr(content: string, toolUseResult: unknown): string | undefined {
   const stderr = obj(toolUseResult).stderr;
-  return typeof stderr === "string" && stderr ? tailBytes(stderr, STDERR_CAP_BYTES) : undefined;
+  if (typeof stderr !== "string" || !stderr) return undefined;
+  const tail = tailBytes(stderr, STDERR_CAP_BYTES);
+  return content.endsWith(tail) ? tail : undefined;
 }
 
 /** A Bash result's display text: its stdout. Claude Code appends stderr to the content, so the
  *  same stderr is cut off the end (it is `detail.stderr`). */
 export function bashStdout(content: string, toolUseResult: unknown): string {
-  const stderr = bashStderr(toolUseResult);
-  if (stderr && content.endsWith(stderr)) return content.slice(0, content.length - stderr.length);
-  return content;
+  const stderr = bashStderr(content, toolUseResult);
+  return stderr ? content.slice(0, content.length - stderr.length) : content;
 }
 
 /**
@@ -227,7 +229,7 @@ export function claudeDetail(
         op: "shell",
         interrupted: j.interrupted === true,
         backgroundTaskId: str(j.backgroundTaskId),
-        stderr: bashStderr(j),
+        stderr: bashStderr(content, j),
       });
       break;
     case "Read": {

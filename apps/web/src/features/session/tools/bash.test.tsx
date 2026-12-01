@@ -128,20 +128,15 @@ test("expanded: stderr has its own plate with a label, apart from a multi-line o
   expect(screen.getByRole("group", { name: "stderr" })).toHaveTextContent("warning: deprecated");
 });
 
-test("expanded: an output that ends like the stderr is not cut: the adapter has already split them", () => {
+test("expanded: an output that ends like some stderr text, with no detail.stderr, renders once", () => {
   render(
     <Harness
       open
-      row={bashRow(
-        { command: "make" },
-        { text: "a\nboom", detail: { op: "shell", stderr: "boom" } },
-      )}
+      row={bashRow({ command: "make" }, { text: "a\nboom", detail: { op: "shell" } })}
     />,
   );
-  expect([...document.querySelectorAll("pre")].map((p) => p.textContent)).toEqual([
-    "a\nboom",
-    "boom",
-  ]);
+  expect([...document.querySelectorAll("pre")].map((p) => p.textContent)).toEqual(["a\nboom"]);
+  expect(screen.queryByRole("group", { name: "stderr" })).not.toBeInTheDocument();
 });
 
 test("expanded: stderr alone shows its plate and no 'No output' line", () => {

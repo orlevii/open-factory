@@ -77,6 +77,12 @@ test("retrying shows the live count while retrying", () => {
   expect(screen.getByText("Retrying (2/5)…")).toBeInTheDocument();
 });
 
+test("the retrying message shows control characters as tokens", async () => {
+  show([ev({ type: "retrying", attempt: 1, max: 5, message: "bad\u001b[31mred" })]);
+  await userEvent.click(screen.getByText("Retrying (1/5)…"));
+  expect(screen.getByText("bad⟨ESC⟩[31mred")).toBeInTheDocument();
+});
+
 test("retries in different turns are separate rows", () => {
   const rows = buildRows([
     retry(1),

@@ -27,6 +27,25 @@ describe("stripTerminal", () => {
 
 describe("parsePrompt", () => {
   it.each([COM, AI])("accepts %s", (u) => expect(parsePrompt(out(u))?.url).toBe(u));
+  it("accepts the short link of Claude Code 2.1.331: origin, path and one opaque id", () => {
+    const short = "https://claude.ai/oauth/authorize?IA50VVtDx_sA1tenvSI6A1pR1wOfMZOdRweXpDMLCP8o";
+    expect(parsePrompt(out(short))?.url).toBe(short);
+  });
+  it.each([
+    [
+      "a short id on a look-alike host",
+      "https://claude.ai.evil.io/oauth/authorize?IA50VVtDx_sA1tenvSI6A1pR1wOfMZOdRweXpDMLCP8o",
+    ],
+    ["a too-short id", "https://claude.ai/oauth/authorize?abc"],
+    [
+      "an API key as the id",
+      "https://claude.ai/oauth/authorize?sk-ant-oat01-AAAAAAAAAAAAAAAAAAAAAAAA",
+    ],
+    [
+      "an id with a fragment",
+      "https://claude.ai/oauth/authorize?IA50VVtDx_sA1tenvSI6A1pR1wOfMZOdRweXpDMLCP8o#x",
+    ],
+  ])("refuses %s", (_n, u) => expect(parsePrompt(out(u))).toBeNull());
   it("reads the URI of an OSC 8 link, not its wrapped text", () => {
     const link = `\x1b]8;;${COM}\x1b\\${COM.slice(0, 50)}\n${COM.slice(50, 90)}\x1b]8;;\x1b\\`;
     expect(parsePrompt([PRE, link, PROMPT].join("\n"))?.url).toBe(COM);

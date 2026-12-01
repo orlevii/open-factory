@@ -17,6 +17,7 @@ import {
   type AnyEvent,
   type Background,
   type ConfigSnapshot,
+  CREDENTIAL_CHANGED,
   describeChanges,
   type Envelope,
   type ErrorKind,
@@ -551,6 +552,8 @@ export class AgentRuntime {
   private turnStartedAt: string | undefined;
   /** The credential the live process was launched with (`reload()` may move the agent since); cleared on exit. */
   private procCredentialId: string | undefined;
+  /** That credential's generation when the process read its value: a replace since makes the process's rate-limit events stale. */
+  private procCredentialGeneration: number | undefined;
   /** A ChatGPT credential's auth failure already restarted this agent; reset by any successful turn (spec §8.3). */
   private authRestarted = false;
   private lastUsage: Extract<HarnessEvent, { type: "usage" }> | undefined;
@@ -1417,9 +1420,19 @@ export class AgentRuntime {
         this.restartPending = true;
         if (opts.wake) this.pendingWake = true;
         this.maybeRestart();
+        // Still waiting (busy): leave a timeline row, once per pending restart, so the wait is visible everywhere.
+        if (this.restartPending && this.pendingChanges.has(CREDENTIAL_CHANGED) && !this.stopping)
+          await this.noteCredentialPending();
       }
       this.publishStatus();
     });
+  }
+
+  private credentialPendingNoted = false;
+  private async noteCredentialPending() {
+    if (this.credentialPendingNoted) return;
+    this.credentialPendingNoted = true;
+    await this.append(null, { type: "restart_pending", cause: "credential" });
   }
 
   /** A cleared restart (stop, exit, takeover) leaves nothing of its causes behind. */
@@ -2171,6 +2184,7 @@ export class AgentRuntime {
   ): Promise<void> {
     return this.run(async () => {
       if (!current() || this.terminated) return; // no continue notice for a terminated agent (S7 §12)
+      if (!this.agent.rateLimitNoticeOwed) return; // already sent (a replace and the timed reset can coincide)
       await this.append(null, { type: "rate_limit_reset", credential: n.credential });
       await this.addNotice("rate_limit_reset", notices.rateLimitReset(n));
       await this.d.store.setNoticeOwed(this.agent.id, false);
@@ -2856,7 +2870,13 @@ export class AgentRuntime {
       return this.failStart(err, "prepareStart failed");
     }
     // `effective` holds env values: it is kept out of the spec the driver sees, and kept as `started` at the launch.
-    const { launch: dockerLaunch, credentialId, effective, ...prepSpec } = prepared;
+    const {
+      launch: dockerLaunch,
+      credentialId,
+      credentialGeneration,
+      effective,
+      ...prepSpec
+    } = prepared;
     // prepareStart recorded the credential it resolved as the row's run state; the pause checks below and the
     // Supervisor's `credentialOf` read this copy.
     this.agent = { ...this.agent, startedCredentialId: credentialId };
@@ -2916,6 +2936,7 @@ export class AgentRuntime {
     this.pendingChanges.clear();
     this.configChanges = [];
     this.otherRestartCause = false;
+    this.procCredentialGeneration = credentialGeneration;
     this.procCredentialId = credentialId; // what prepareStart launched on, not the row (a spawned agent's differs)
     this.procRuntime = spec.runtime;
     this.runtime = spec.runtime;
@@ -3440,7 +3461,12 @@ export class AgentRuntime {
         try {
           // The launch credential: the status is about the one the process runs on, even after an edit.
           if (this.procCredentialId)
-            await this.d.store.recordRateLimit(this.procCredentialId, e, new Date());
+            await this.d.store.recordRateLimit(
+              this.procCredentialId,
+              e,
+              new Date(),
+              this.procCredentialGeneration,
+            );
         } catch (err) {
           this.d.log.error(
             { err, agent: this.agent.handle },
@@ -3457,6 +3483,8 @@ export class AgentRuntime {
         break;
       case "rate_limited":
         await this.append(this.openTurnId, e);
+        // A late event from a process that started before a replace is about the old value's account: no pause
+        // (the turn is still cut off, so the turn end sends the continue notice at once).
         this.rateLimitedTurn = true;
         await this.pauseCredential(e);
         break;
@@ -3628,6 +3656,8 @@ export class AgentRuntime {
     this.clearRestartNow();
     const wake = this.pendingWake; // honoured by a hibernate exit below; every other exit drops it
     this.pendingWake = false;
+    const credentialApplied = this.pendingChanges.has(CREDENTIAL_CHANGED);
+    this.credentialPendingNoted = false;
     this.pendingChanges.clear();
     this.configChanges = [];
     this.otherRestartCause = false;
@@ -3693,6 +3723,7 @@ export class AgentRuntime {
     if (this.proc === proc) {
       this.proc = undefined;
       this.procCredentialId = undefined;
+      this.procCredentialGeneration = undefined;
       this.started = undefined;
       this.runningImage = undefined;
       this.procStartedAt = undefined;
@@ -3760,6 +3791,13 @@ export class AgentRuntime {
         });
       }
       if (intent?.kind === "restart" && !terminating) await this.reportLostWork("restart", lost);
+      if (
+        credentialApplied &&
+        !terminating &&
+        (intent?.kind === "restart" ||
+          (intent?.kind === "hibernate" && intent.reason === "apply_changes"))
+      )
+        await this.append(null, { type: "restart_applied", cause: "credential" });
       if (policy !== "none" && policy !== "hibernated")
         await this.recordCrash(e, policy, live, keepSlot, ambient);
       // A crash keeps the journal's tasks and crons (the lost work is reported from them); a reap drops its pids.
@@ -3905,7 +3943,9 @@ export class AgentRuntime {
    * Spec §7.2: `resetsAt` (epoch seconds) is the window's end; missing, unparseable or past → 30 minutes, inexact.
    * The stored window may be longer (a later event extends, never shortens): the event reports the one in force.
    */
-  private async pauseCredential(e: Extract<HarnessEvent, { type: "rate_limited" }>) {
+  private async pauseCredential(
+    e: Extract<HarnessEvent, { type: "rate_limited" }>,
+  ): Promise<boolean> {
     const now = Date.now();
     const reported = Number.isFinite(e.resetsAt) ? e.resetsAt * 1000 : Number.NaN;
     const exact = reported > now;
@@ -3914,18 +3954,23 @@ export class AgentRuntime {
         { agent: this.agent.handle, resetsAt: e.resetsAt },
         "rate limit reached but no reset time was reported; retrying in 30 minutes",
       );
+    // The limit is the launch credential's account's, even if the agent was moved to another credential since.
+    const credentialId = this.procCredentialId ?? liveCredentialId(this.agent);
     const p = await this.d.store.pauseCredential(
-      liveCredentialId(this.agent),
+      credentialId,
       new Date(exact ? reported : now + RATE_LIMIT_FALLBACK_MS),
       exact,
+      this.procCredentialGeneration,
     );
+    if (!p) return false; // the credential was replaced since this process started
     await this.append(this.openTurnId, {
       type: "rate_limit_paused",
       credential: p.name,
       until: p.until.toISOString(),
       exact: p.exact,
     });
-    this.slots.pause(liveCredentialId(this.agent), p.until, p.exact);
+    this.slots.pause(credentialId, p.until, p.exact);
+    return true;
   }
 
   /** Spec §7.3: a turn that saw a `rate_limited` event ended; owe one continue notice unless one is owed already. */
@@ -3933,6 +3978,15 @@ export class AgentRuntime {
     if (!this.rateLimitedTurn) return;
     this.rateLimitedTurn = false;
     if (this.agent.rateLimitNoticeOwed) return;
+    if (!this.credentialPaused()) {
+      // No pause is left to end and deliver it (the credential was replaced meanwhile, or the event was stale): the
+      // turn was cut off, so tell the agent to continue now.
+      const id = this.procCredentialId ?? this.agent.startedCredentialId ?? undefined;
+      const name = (id && (await this.d.store.credentialName(id))) || "credential";
+      await this.append(null, { type: "rate_limit_reset", credential: name });
+      await this.addNotice("rate_limit_reset", notices.rateLimitReset({ credential: name }));
+      return;
+    }
     await this.d.store.setNoticeOwed(this.agent.id, true);
     this.agent = { ...this.agent, rateLimitNoticeOwed: true };
   }

@@ -459,6 +459,11 @@ export class AgentRuntimes {
     );
   }
 
+  /** A credential's value was replaced: its rate-limit pause (if any) is over, and its paused agents resume. */
+  credentialReplaced(credentialId: string): void {
+    this.supervisor.credentialReplaced(credentialId);
+  }
+
   /**
    * Applies config changes at the next safe moment (spec §13); a no-op when no runtime is loaded. `changes` (I2 §7.3)
    * are shown as `restartChanges` while it is pending; `wake` is I7's and ignored in I2. `current` re-reads the

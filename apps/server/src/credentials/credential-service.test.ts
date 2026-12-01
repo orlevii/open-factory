@@ -46,6 +46,8 @@ const harnesses = createHarnessRegistry(
 let svc: CredentialService;
 let baseDeps: ConstructorParameters<typeof CredentialService>[0];
 const restarts: string[] = [];
+const resets: string[] = [];
+const restartChanges: string[][] = [];
 const failRestart = new Set<string>();
 const warns: { obj: object; msg: string }[] = [];
 const published: ServerMessage[] = [];
@@ -59,8 +61,10 @@ beforeAll(async () => {
     configs: new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() }),
   });
   const runtimes = {
-    requestRestart: async (id: string) => {
+    credentialReplaced: (id: string) => void resets.push(id),
+    requestRestart: async (id: string, o?: { changes?: string[] }) => {
       if (failRestart.has(id)) throw new Error("boom");
+      restartChanges.push(o?.changes ?? []);
       restarts.push(id);
     },
   };
@@ -184,11 +188,13 @@ test("replace re-verifies, reseals and restarts each active user (not archived)"
   const b = await agentUsing("b", "work");
   await agentUsing("c", "work", true);
   restarts.length = 0;
+  restartChanges.length = 0;
   seen.length = 0;
   const r = await svc.replace("work", "new-token-value");
   expect(seen).toEqual(["new-token-value"]);
   expect(r.lastError).toBeNull();
   expect(restarts.sort()).toEqual([a, b].sort());
+  expect(restartChanges).toEqual([["credential changed"], ["credential changed"]]);
   const row = await rowOf("work");
   expect(vault.open(row.valueEnc as Buffer, `credentials:${row.id}`)).toBe("new-token-value");
 });
@@ -904,4 +910,58 @@ test("two concurrent sign-ins of the same account make one row", async () => {
     .from(schema.credentials)
     .where(eq(schema.credentials.accountKey, "acct-race"));
   expect(rows).toHaveLength(1);
+});
+
+test("replace clears the old value's rate-limit pause and usage, bumps the generation, and resumes its agents", async () => {
+  result = { ok: true };
+  await svc.create({
+    name: "paused",
+    harness: "claude",
+    kind: "oauth_token",
+    value: "old",
+    expiresAt: null,
+  });
+  const before = await rowOf("paused");
+  await t.db
+    .update(schema.credentials)
+    .set({
+      rateLimitedUntil: new Date(Date.now() + 3_600_000),
+      rateLimitExact: false,
+      rlStatus: "rejected",
+      rlType: "five_hour",
+      rlUtilization: 1,
+      rlResetsAt: new Date(Date.now() + 3_600_000),
+      rlObservedAt: new Date(),
+    })
+    .where(eq(schema.credentials.id, before.id));
+  resets.length = 0;
+  const r = await svc.replace("paused", "new-value");
+  const after = await rowOf("paused");
+  expect(after).toMatchObject({
+    rateLimitedUntil: null,
+    rateLimitExact: true,
+    rlStatus: null,
+    rlType: null,
+    rlUtilization: null,
+    rlResetsAt: null,
+    rlObservedAt: null,
+    generation: before.generation + 1,
+  });
+  expect(r.pausedUntil).toBeUndefined();
+  expect(r.rateLimit).toBeNull();
+  expect(resets).toEqual([before.id]);
+});
+
+test("a rejected replace leaves the pause alone", async () => {
+  const before = await rowOf("paused");
+  await t.db
+    .update(schema.credentials)
+    .set({ rateLimitedUntil: new Date(Date.now() + 3_600_000) })
+    .where(eq(schema.credentials.id, before.id));
+  result = { ok: false, kind: "rejected", message: "no" };
+  resets.length = 0;
+  await expect(svc.replace("paused", "bad")).rejects.toBeDefined();
+  expect((await rowOf("paused")).rateLimitedUntil).not.toBeNull();
+  expect(resets).toEqual([]);
+  result = { ok: true };
 });

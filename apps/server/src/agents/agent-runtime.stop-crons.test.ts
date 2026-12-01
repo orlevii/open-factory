@@ -59,6 +59,7 @@ async function make(o: { spawned?: boolean; archived?: boolean; terminated?: boo
     harnesses: testHarnesses(driver),
     prepareStart: async (a) => ({
       credentialId: liveCredentialId(a),
+      credentialGeneration: 0,
       agentId: a.id,
       ref: a.id,
       cwd: "/w",

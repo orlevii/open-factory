@@ -71,6 +71,17 @@ test("timeline: rate_limited renders nothing; rate_limit_paused follows the fall
   ]);
 });
 
+test("timeline: a credential restart shows when it is pending and when it applied", () => {
+  const { texts } = lines([
+    { type: "restart_pending", cause: "credential" },
+    { type: "restart_applied", cause: "credential" },
+  ]);
+  expect(texts).toEqual([
+    "Restart pending: credential changed",
+    "Restarted to apply the new credential",
+  ]);
+});
+
 test("timeline: hibernated, process_started reasons (nothing after session_reset), cleanup, stop_escalated, background_work_lost, reconciled, unexpected exited as 'The process stopped unexpectedly'", () => {
   const { texts, els } = lines([
     { type: "hibernated", reason: "warm_window", idleMinutes: 70 },

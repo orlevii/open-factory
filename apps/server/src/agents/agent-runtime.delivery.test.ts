@@ -62,6 +62,7 @@ async function makeRuntime(
       if (opts.startError) throw opts.startError;
       return {
         credentialId: liveCredentialId(a),
+        credentialGeneration: 0,
         agentId: a.id,
         ref: a.id,
         cwd: "/w",

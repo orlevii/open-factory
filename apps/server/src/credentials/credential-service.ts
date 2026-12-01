@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { type Db, schema } from "@open-factory/db";
 import {
+  CREDENTIAL_CHANGED,
   type CredentialKind,
   type CredentialSummary,
   type HarnessId,
   MSG,
 } from "@open-factory/shared";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { ConfigReadModel } from "../agents/config-read-model.ts";
 import type { EventBus } from "../agents/event-bus.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
@@ -222,16 +223,38 @@ export class CredentialService {
     value: string,
     opts: { expiresAt: Date | null },
   ): Promise<CredentialSummary> {
-    return this.writeFresh(id, {
-      valueEnc: this.d.vault.seal(value, aad(id)),
-      expiresAt: opts.expiresAt,
-    });
+    return this.writeFresh(
+      id,
+      {
+        valueEnc: this.d.vault.seal(value, aad(id)),
+        expiresAt: opts.expiresAt,
+        // Everything observed about the old value (its account's limit window and usage) no longer applies.
+        // The generation tells a late event from a process that started on the old value from a new one's.
+        generation: sql`${schema.credentials.generation} + 1`,
+        rateLimitedUntil: null,
+        rateLimitExact: true,
+        rlStatus: null,
+        rlType: null,
+        rlUtilization: null,
+        rlResetsAt: null,
+        rlObservedAt: null,
+      },
+      { newValue: true },
+    );
   }
 
-  /** Marks the credential fresh and good, then restarts its idle users so they pick the change up. */
+  /**
+   * Marks the credential fresh and good, then restarts its users so they pick the change up. `newValue` is a
+   * replaced value: its paused agents resume at once. A refreshed sign-in of the same account keeps its pause.
+   */
   private async writeFresh(
     id: string,
-    set: Partial<typeof schema.credentials.$inferInsert>,
+    set: {
+      [K in keyof typeof schema.credentials.$inferInsert]?:
+        | (typeof schema.credentials.$inferInsert)[K]
+        | ReturnType<typeof sql>;
+    },
+    opts: { newValue?: boolean } = {},
   ): Promise<CredentialSummary> {
     // Lock the row so the prior expiry_notified_at we publish on is the one this write cleared.
     const { updated, wasNotified } = await this.d.db.transaction(async (tx) => {
@@ -257,12 +280,14 @@ export class CredentialService {
     // One failed restart is logged by handle and never aborts the rest or the write.
     const active = (await this.users(updated.name)).active;
     const results = await Promise.allSettled(
-      active.map((a) => this.d.runtimes.requestRestart(a.id)),
+      active.map((a) => this.d.runtimes.requestRestart(a.id, { changes: [CREDENTIAL_CHANGED] })),
     );
     results.forEach((r, i) => {
       if (r.status === "rejected")
         this.d.log?.warn({ handle: active[i]?.handle }, "restart after credential change failed");
     });
+    // After the restarts are queued: a resumed agent must not flush held messages into the old process first.
+    if (opts.newValue) this.d.runtimes.credentialReplaced(id);
     if (wasNotified) this.d.bus.publishAll({ type: "inbox_changed" });
     return this.summarize(updated);
   }

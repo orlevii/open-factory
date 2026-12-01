@@ -10,6 +10,7 @@ import {
   boolean,
   check,
   customType,
+  integer,
   jsonb,
   pgTable,
   real,
@@ -73,6 +74,9 @@ export const credentials = pgTable(
     expiryNotifiedAt: ts("expiry_notified_at"),
     rejectedAt: ts("rejected_at"),
     lastError: text("last_error"),
+    // Bumped by every replace: a process stamps the value it launched with, and a rate-limit event from a process
+    // on an older generation is ignored (it is about the old value's account).
+    generation: integer("generation").notNull().default(0),
     rateLimitedUntil: ts("rate_limited_until"),
     rateLimitExact: boolean("rate_limit_exact").notNull().default(true),
     // Latest rate-limit status Claude reported for this credential; overwritten on each event (no history).

@@ -652,7 +652,9 @@ export class EventStore {
     id: string,
     until: Date,
     exact: boolean,
-  ): Promise<{ name: string; until: Date; exact: boolean }> {
+    /** The generation the reporting process launched with; a replace since then makes it stale (undefined: no check). */
+    generation?: number,
+  ): Promise<{ name: string; until: Date; exact: boolean } | undefined> {
     const at = sql`${until.toISOString()}::timestamptz`;
     const longer = sql`(${credentials.rateLimitedUntil} is null or ${credentials.rateLimitedUntil} < ${at})`;
     const [row] = await this.db
@@ -661,13 +663,22 @@ export class EventStore {
         rateLimitedUntil: sql`case when ${longer} then ${at} else ${credentials.rateLimitedUntil} end`,
         rateLimitExact: sql`case when ${longer} then ${exact} else ${credentials.rateLimitExact} end`,
       })
-      .where(eq(credentials.id, id))
+      .where(
+        and(
+          eq(credentials.id, id),
+          ...(generation === undefined ? [] : [eq(credentials.generation, generation)]),
+        ),
+      )
       .returning({
         name: credentials.name,
         until: credentials.rateLimitedUntil,
         exact: credentials.rateLimitExact,
       });
-    if (!row?.until) throw new Error(`credential ${id} not found`);
+    if (!row) {
+      if (generation === undefined) throw new Error(`credential ${id} not found`);
+      return undefined; // replaced since (or deleted)
+    }
+    if (!row.until) throw new Error(`credential ${id} not found`);
     return { name: row.name, until: row.until, exact: row.exact };
   }
   /** Latest rate-limit status the CLI reported for a credential; an older observation never overwrites a newer one. */
@@ -680,6 +691,8 @@ export class EventStore {
       resetsAt?: number;
     },
     at: Date,
+    /** The generation the reporting process launched with: a replaced credential ignores an older one's status. */
+    generation?: number,
   ): Promise<void> {
     await this.db
       .update(credentials)
@@ -696,6 +709,7 @@ export class EventStore {
         and(
           eq(credentials.id, credentialId),
           or(isNull(credentials.rlObservedAt), lte(credentials.rlObservedAt, at)),
+          ...(generation === undefined ? [] : [eq(credentials.generation, generation)]),
         ),
       );
   }

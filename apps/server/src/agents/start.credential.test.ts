@@ -321,3 +321,17 @@ test("a Claude agent whose credential is an OpenAI one is refused before deliver
   const [row] = await t.sql`select rejected_at from credentials where id = 'c-openai'`;
   expect(row?.rejected_at).toBeNull();
 });
+
+test("a start carries the generation of the credential row it read (the stale-event gate must never fail open)", async () => {
+  const a = await seedAgent("harness: claude\nruntime: local\ncredential: work\n");
+  expect((await prepareStart(a, { agentToken: "tok" })).credentialGeneration).toBe(0);
+  await t.db
+    .update(schema.credentials)
+    .set({ generation: 7 })
+    .where(eq(schema.credentials.id, "c-work"));
+  expect((await prepareStart(a, { agentToken: "tok" })).credentialGeneration).toBe(7);
+  await t.db
+    .update(schema.credentials)
+    .set({ generation: 0 })
+    .where(eq(schema.credentials.id, "c-work"));
+});

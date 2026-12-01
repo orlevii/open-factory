@@ -1,6 +1,7 @@
 import {
   type AgentSummary,
   type AgentsUsage,
+  CREDENTIAL_CHANGED,
   summarizeChanges,
   type UserAdminItem,
 } from "@open-factory/shared";
@@ -53,7 +54,7 @@ import type { StopCrons } from "./stop-crons";
 import type { TimelineHandle } from "./timeline";
 
 export const RESTART_WHY =
-  "The agent finishes its current turn and background tasks, then restarts with the new settings. Its session is kept. Its crons from this session stop, and it's told which, so it can recreate them.";
+  "The agent finishes its current turn and background tasks, then restarts with the new settings. Its session is kept. Its crons from this session stop, and it's told which, so it can recreate them. Restart now stops background tasks too (it asks first); otherwise it restarts on its own once they end.";
 
 const MAX_REPORTS = 8;
 const MAX_WORK = 5;
@@ -230,13 +231,15 @@ function Now({
         node: (
           <span className="inline-flex flex-wrap items-center gap-x-1.5">
             <RotateCw aria-hidden="true" className="size-3.5 shrink-0" />
-            {changes.length > 0
-              ? `Restarts when idle to apply: ${summarizeChanges(changes)}`
-              : "Restarts when idle to apply changes"}
+            {changes.length === 1 && changes[0] === CREDENTIAL_CHANGED
+              ? `Restart pending: ${CREDENTIAL_CHANGED}`
+              : changes.length > 0
+                ? `Restarts when idle to apply: ${summarizeChanges(changes)}`
+                : "Restarts when idle to apply changes"}
             {waitingText(agent.restartWaitingOn)}
             <Why label="Why does it restart?">{RESTART_WHY}</Why>
             <RestartNowButton agent={agent} />
-            {changes.length > 0 && (
+            {changes.length > 0 && !(changes.length === 1 && changes[0] === CREDENTIAL_CHANGED) && (
               <span className="block basis-full pl-5 [overflow-wrap:anywhere]">
                 {changes.map((c) => (
                   <span key={c} className="block">

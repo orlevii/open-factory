@@ -1,0 +1,1 @@
+ALTER TABLE "credentials" ADD COLUMN "generation" integer DEFAULT 0 NOT NULL;

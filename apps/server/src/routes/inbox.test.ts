@@ -42,15 +42,16 @@ const procOf = (handle: string) => {
   return p;
 };
 /** `ada` opens a turn and records the `send_message` tool call Claude would make before calling the tool. */
-async function aCalls(toolUseId: string, input: object) {
+async function aCalls(callId: string, input: object) {
   procOf("ada").emit(ev.turn(), {
     type: "tool_call",
-    toolUseId,
+    callId,
     name: "mcp__factory__send_message",
     input,
+    args: { op: "mcp", server: "factory", tool: "send_message", arguments: input },
   });
   await (await runtimeOf(h.app, "ada"))?.settled();
-  return callTool(url, tokA, "send_message", input, toolUseId);
+  return callTool(url, tokA, "send_message", input, callId);
 }
 
 test("GET /api/inbox: agent messages are chats, not items; the preview is plain text capped at 280; human session only", async () => {

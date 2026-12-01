@@ -1472,7 +1472,7 @@ export class EventStore {
         and(
           eq(sessionEvents.agentId, m.fromId),
           eq(sessionEvents.type, "tool_call"),
-          sql`${sessionEvents.payload}->>'toolUseId' = ${m.fromToolUseId}`,
+          sql`${sessionEvents.payload}->>'callId' = ${m.fromToolUseId}`,
         ),
       )
       .limit(1);
@@ -1493,7 +1493,7 @@ export class EventStore {
     const found = await this.db
       .select({
         agentId: sessionEvents.agentId,
-        toolUseId: sql<string>`${sessionEvents.payload}->>'toolUseId'`,
+        callId: sql<string>`${sessionEvents.payload}->>'callId'`,
         seq: sessionEvents.seq,
         ref: principals.ref,
       })
@@ -1502,12 +1502,12 @@ export class EventStore {
       .where(
         and(
           eq(sessionEvents.type, "tool_call"),
-          sql`(${sessionEvents.agentId}, ${sessionEvents.payload}->>'toolUseId') in (${pairs})`,
+          sql`(${sessionEvents.agentId}, ${sessionEvents.payload}->>'callId') in (${pairs})`,
         ),
       )
       .orderBy(asc(sessionEvents.seq));
     for (const m of withCall) {
-      const f = found.find((x) => x.agentId === m.fromId && x.toolUseId === m.fromToolUseId);
+      const f = found.find((x) => x.agentId === m.fromId && x.callId === m.fromToolUseId);
       if (f) out.set(m.id, { agentRef: f.ref, seq: f.seq });
     }
     return out;

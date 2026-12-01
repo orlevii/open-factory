@@ -30,12 +30,12 @@ export async function callTool(
   token: string,
   name: string,
   args: object,
-  toolUseId?: string,
+  callId?: string,
 ) {
   const r = await mcpCall(url, token, "tools/call", {
     name,
     arguments: args,
-    ...(toolUseId ? { _meta: { "claudecode/toolUseId": toolUseId } } : {}),
+    ...(callId ? { _meta: { "claudecode/toolUseId": callId } } : {}),
   });
   if (r.status !== 200) throw new Error(`tools/call ${name} → ${r.status}`);
   return r.json.result as { content: { type: string; text: string }[]; isError?: boolean };

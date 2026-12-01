@@ -16,10 +16,15 @@ export function HarnessField({
   value,
   onChange,
   harnesses,
+  disabled,
+  describedBy,
 }: {
   value: HarnessId | undefined;
   onChange(id: HarnessId): void;
   harnesses: readonly Option[];
+  /** Locked (e.g. while a sign-in is in progress); `describedBy` names the note that says why. */
+  disabled?: boolean;
+  describedBy?: string;
 }) {
   const legend = useId();
   const [only] = harnesses;
@@ -34,6 +39,8 @@ export function HarnessField({
       <RadioGroup.Root
         id="field-harness"
         aria-labelledby={legend}
+        aria-describedby={describedBy}
+        disabled={disabled}
         value={value ?? ""}
         onValueChange={(v) => {
           const next = harnesses.find((h) => h.id === v);
@@ -47,6 +54,7 @@ export function HarnessField({
             value={h.id}
             className={cn(
               SEGMENT_WRAP,
+              "disabled:cursor-not-allowed",
               "data-[state=checked]:border-border data-[state=checked]:bg-card data-[state=checked]:text-foreground dark:data-[state=checked]:bg-accent",
             )}
           >

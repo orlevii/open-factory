@@ -4,25 +4,29 @@ import { createContext, type ReactNode, use, useEffect, useId } from "react";
 import { CopyFailed, CopyIcon, useCopy } from "@/components/copy-feedback";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { notify } from "@/components/ui/toaster";
 import { type CodexSignIn, LIVE_STATES, type Shown, useCodexSignIn } from "./use-codex-sign-in";
 
 export const CHATGPT_MSG = {
   beta: "Device sign-in is beta: turn it on in ChatGPT → Settings → Security first.",
-  apiKeys: "API keys are recommended for large fleets.",
+  openIt: "Open this link, sign in to ChatGPT and enter this code.",
   pending: "Waiting for you to approve in ChatGPT…",
   expiry: "Code expires in 5 minutes.",
   newTab: "Opens ChatGPT in a new tab",
   expired: "The code expired. Start sign-in again.",
+  startAgain: "Start sign-in again",
   failed: "The sign-in didn't produce a usable login. Try again.",
   nameTaken: "That name is already in use. Pick another name and try again.",
-  accountMismatch: "Sign in with the same ChatGPT account to replace this credential.",
 } as const;
 
-const FAILURE_TEXT: Record<NonNullable<CodexAttemptView["failure"]>, string> = {
-  name_taken: CHATGPT_MSG.nameTaken,
-  account_mismatch: CHATGPT_MSG.accountMismatch,
-};
+/** `name` is the credential being replaced. */
+const accountMismatch = (name: string | undefined) =>
+  `That's a different ChatGPT account from ${name ?? "this credential"}. Sign in with the same account, or add a new credential.`;
+const failureText = (f: CodexAttemptView["failure"], name: string | undefined) =>
+  f === "name_taken"
+    ? CHATGPT_MSG.nameTaken
+    : f === "account_mismatch"
+      ? accountMismatch(name)
+      : CHATGPT_MSG.failed;
 
 const Ctx = createContext<CodexSignIn | null>(null);
 function useSignInCtx(): CodexSignIn {
@@ -50,7 +54,7 @@ function partOf(a: CodexAttemptView | null): Part {
 
 /**
  * ChatGPT device sign-in for Codex (spec §17.4): `.Before`, `.Waiting` or `.Done`, chosen by the attempt's state.
- * Success toasts and calls `onDone` (the host closes its sheet or form).
+ * Success calls `onDone` (the host closes its sheet or form and toasts as it closes).
  */
 export function ChatgptSignIn({
   purpose,
@@ -71,10 +75,7 @@ export function ChatgptSignIn({
     ...(name !== undefined ? { name } : {}),
     ...(beforeStart ? { beforeStart } : {}),
     onSettled(a) {
-      const n = a.name ?? name ?? "";
-      const outcome = a.outcome ?? "added";
-      notify({ text: `${outcome === "updated" ? "Updated" : "Added"} ${n}` });
-      onDone?.({ name: n, outcome });
+      onDone?.({ name: a.name ?? name ?? "", outcome: a.outcome ?? "added" });
     },
   });
   const part = partOf(s.attempt);
@@ -88,7 +89,7 @@ export function ChatgptSignIn({
       <div data-chatgpt-sign-in="" className="field-stack min-w-0">
         {part === "before" ? <ChatgptSignIn.Before /> : null}
         {part === "waiting" ? <ChatgptSignIn.Waiting /> : null}
-        {part === "done" ? <ChatgptSignIn.Done /> : null}
+        {part === "done" ? <ChatgptSignIn.Done name={name} /> : null}
       </div>
     </Ctx>
   );
@@ -110,10 +111,8 @@ function Before() {
       {s.error ? <ErrorLine>{s.error}</ErrorLine> : null}
       <div className="grid gap-1 text-[0.8125rem] leading-[1.125rem] text-muted-foreground">
         <p>{CHATGPT_MSG.beta}</p>
-        <p>{CHATGPT_MSG.apiKeys}</p>
       </div>
-      <UntestedBadge />
-      <div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <Button
           type="button"
           variant="outline"
@@ -124,6 +123,7 @@ function Before() {
         >
           Start sign-in
         </Button>
+        <UntestedBadge />
       </div>
     </>
   );
@@ -200,6 +200,9 @@ function Waiting() {
   return (
     <>
       <div className="grid min-w-0 gap-2">
+        <p className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground">
+          {CHATGPT_MSG.openIt}
+        </p>
         <VerificationLink shown={s.shown} />
         {s.shown.userCode ? (
           <>
@@ -221,6 +224,7 @@ function Waiting() {
           variant="ghost"
           inForm
           data-skip-validate
+          className="-ml-[11px]"
           onClick={() => void s.cancel()}
         >
           Cancel
@@ -230,7 +234,7 @@ function Waiting() {
   );
 }
 
-function Done() {
+function Done({ name }: { name?: string | undefined }) {
   const s = useSignInCtx();
   const a = s.attempt;
   // Settled: the host closes; nothing to show.
@@ -238,12 +242,11 @@ function Done() {
   const expired = a.state === "expired";
   return (
     <>
-      {/* The code stays on screen until a new start replaces it. */}
-      {s.shown.userCode ? <Code code={s.shown.userCode} /> : null}
+      {/* A stale code and link are not shown: the attempt that made them is over. */}
       {expired ? (
         <p className="text-sm">{CHATGPT_MSG.expired}</p>
       ) : (
-        <ErrorLine>{a.failure ? FAILURE_TEXT[a.failure] : CHATGPT_MSG.failed}</ErrorLine>
+        <ErrorLine>{failureText(a.failure, name)}</ErrorLine>
       )}
       <div>
         <Button
@@ -254,7 +257,7 @@ function Done() {
           aria-disabled={s.starting || undefined}
           onClick={() => !s.starting && void s.start()}
         >
-          {expired ? "Start sign-in" : "Retry"}
+          {expired ? CHATGPT_MSG.startAgain : "Retry"}
         </Button>
       </div>
     </>

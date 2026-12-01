@@ -448,8 +448,12 @@ test("a rejected ChatGPT credential offers Sign in again (opening the sheet), no
       lastError: "ChatGPT rejected this login.",
     }),
   ]);
-  const failure = screen.getByText(/ChatGPT rejected this login/);
+  // Icon and words, in place of "Verified …" and "Last check failed".
+  const failure = screen.getByText("Rejected · sign in again");
+  expect(screen.queryByText(/Verified/)).toBeNull();
+  expect(screen.queryByText(/Last check failed/)).toBeNull();
   const button = screen.getByRole("button", { name: "Sign in again" });
+  expect(button).toHaveAttribute("data-variant", "outline");
   expect(failure.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(screen.queryByRole("button", { name: /^Replace/ })).toBeNull();
   await userEvent.click(button);

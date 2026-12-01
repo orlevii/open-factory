@@ -9,15 +9,17 @@ import {
   nameSchema,
 } from "@open-factory/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { FieldShell } from "@/components/field-shell";
 import { FormField } from "@/components/form-field";
 import { useOutcome } from "@/components/forms/form-outcome";
 import { useFieldErrors } from "@/components/forms/use-field-errors";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { notify } from "@/components/ui/toaster";
+import { HarnessField } from "@/features/agents/harness-field";
 import { createCredential, credentialsQueryOptions } from "@/features/settings/api";
 import { codexSignInQueryOptions } from "@/features/settings/codex-sign-in/api";
-import { ChatgptSignIn, UntestedBadge } from "@/features/settings/codex-sign-in/chatgpt-sign-in";
+import { ChatgptSignIn } from "@/features/settings/codex-sign-in/chatgpt-sign-in";
 import { isLiveCreate, signInQueryOptions } from "@/features/settings/sign-in/api";
 import { SignInPanel } from "@/features/settings/sign-in/sign-in-panel";
 import { useSignIn } from "@/features/settings/sign-in/use-sign-in";
@@ -93,6 +95,7 @@ export function AddCredentialForm({
   onCancel(): void;
 }) {
   const qc = useQueryClient();
+  const lockId = useId();
   const [name, setName] = useState(embed?.start.name ?? "");
   const [chatgptLive, setChatgptLive] = useState(false);
   const [chosen, setChosen] = useState<Method | undefined>(
@@ -162,8 +165,10 @@ export function AddCredentialForm({
   async function finishChatgpt(n: string) {
     const list = await qc.fetchQuery({ ...credentialsQueryOptions, staleTime: 0 });
     const c = list.find((x) => x.name === n);
-    if (c) done(c);
-    else onCancel();
+    if (c) {
+      done(c);
+      notify({ text: `Added ${c.name}` });
+    } else onCancel();
   }
   const s = useSignIn({ purpose: "create", fields: f, outcome: o, onDone: done });
   const signingIn = method === "sign_in";
@@ -246,6 +251,11 @@ export function AddCredentialForm({
       embed={embed}
       ref={formRef}
     >
+      {chatgptLive ? (
+        <p id={lockId} className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground">
+          Locked while a sign-in is in progress
+        </p>
+      ) : null}
       <FormField
         name="credential-name"
         label="Name"
@@ -259,46 +269,26 @@ export function AddCredentialForm({
         // readOnly, not disabled, so focus stays while the code is exchanged (spec §8.2).
         readOnly={busy || chatgptLive}
         aria-disabled={busy || chatgptLive || undefined}
+        aria-describedby={chatgptLive ? lockId : undefined}
         autoComplete="off"
         autoCapitalize="none"
         spellCheck={false}
         className="font-mono"
       />
-      {harnesses && harnesses.length > 1 ? (
-        <FieldShell name="credential-harness" label="Harness" legend>
-          {() => (
-            <RadioGroup
-              name="credential-harness"
-              aria-label="Harness"
-              value={harness.id}
-              onValueChange={(v) => {
-                setPickedHarness(v as HarnessId);
-                // A key typed for one provider must never be submitted to the other's verify.
-                setValues({ paste_token: "", api_key: "" });
-                setWarning(undefined);
-                f.change("value");
-              }}
-              disabled={methodLocked}
-              className="gap-1.5"
-            >
-              {harnesses.map((h) => (
-                <label
-                  key={h.id}
-                  htmlFor={`credential-harness-${h.id}`}
-                  className="flex items-center gap-2 text-sm has-disabled:text-muted-foreground"
-                >
-                  <RadioGroupItem id={`credential-harness-${h.id}`} value={h.id} />
-                  {h.label}
-                </label>
-              ))}
-            </RadioGroup>
-          )}
-        </FieldShell>
-      ) : harnesses?.[0] ? (
-        <p className="text-sm">
-          <span className="text-muted-foreground">Harness · </span>
-          {harnesses[0].label}
-        </p>
+      {harnesses && harnesses.length > 0 ? (
+        <HarnessField
+          value={harness.id}
+          onChange={(id) => {
+            setPickedHarness(id);
+            // A key typed for one provider must never be submitted to the other's verify.
+            setValues({ paste_token: "", api_key: "" });
+            setWarning(undefined);
+            f.change("value");
+          }}
+          harnesses={harnesses}
+          disabled={methodLocked || chatgptLive}
+          describedBy={chatgptLive ? lockId : undefined}
+        />
       ) : null}
       {/* Embedded, one Method is no choice: no control. Settings always lists the kinds of the harness. */}
       {methods.length > 1 || (harnesses && methods.length === 1) ? (
@@ -312,6 +302,8 @@ export function AddCredentialForm({
             <RadioGroup
               name="credential-method"
               value={method}
+              disabled={chatgptLive}
+              aria-describedby={chatgptLive ? lockId : undefined}
               onValueChange={(v) => {
                 setChosen(v as Method);
                 setWarning(undefined);
@@ -328,11 +320,10 @@ export function AddCredentialForm({
                   <RadioGroupItem
                     id={`credential-method-${m.value}`}
                     value={m.value}
-                    disabled={methodLocked || (m.value === "sign_in" && !available)}
+                    disabled={methodLocked || chatgptLive || (m.value === "sign_in" && !available)}
                   />
                   <span className="grid">
                     {labelOf(m)}
-                    {m.value === "chatgpt" && <UntestedBadge />}
                     {hintOf(m.value) && (
                       <span className="text-xs text-muted-foreground">{hintOf(m.value)}</span>
                     )}

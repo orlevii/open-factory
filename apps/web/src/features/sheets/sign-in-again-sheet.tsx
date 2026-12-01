@@ -71,7 +71,14 @@ function ChatgptReplaceBody({ spec, close }: BodyProps<{ kind: "sign-in-again"; 
       className="flex min-h-0 flex-1 flex-col"
     >
       <SheetBody className="field-stack content-start">
-        <ChatgptSignIn purpose="replace" name={spec.name} onDone={() => close()} />
+        <ChatgptSignIn
+          purpose="replace"
+          name={spec.name}
+          onDone={(r) => {
+            notify({ text: `Updated ${r.name}` });
+            close();
+          }}
+        />
       </SheetBody>
       <SheetFooter className="pt-2">
         <SheetClose asChild>

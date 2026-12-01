@@ -123,13 +123,16 @@ export function useCodexSignIn({
     attempt && (attempt.state === "starting" || attempt.state === "awaiting_approval")
       ? attempt.attemptId
       : undefined;
-  useEffect(
-    () => () => {
+  // A start still in flight at close is cancelled once its response names the attempt (see `start`).
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
       const id = cancelOnClose.current;
       if (id) void cancelCodexSignIn(id).catch(() => {});
-    },
-    [],
-  );
+    };
+  }, []);
 
   const start = useCallback(async () => {
     if (before.current && !before.current()) return;
@@ -137,12 +140,13 @@ export function useCodexSignIn({
     setShown({});
     setStarting(true);
     try {
-      apply(
-        await startCodexSignIn({
-          ...(purpose === "create" && name ? { name } : {}),
-          ...(purpose === "replace" && name ? { replace: name } : {}),
-        }),
-      );
+      const a = await startCodexSignIn({
+        ...(purpose === "create" && name ? { name } : {}),
+        ...(purpose === "replace" && name ? { replace: name } : {}),
+      });
+      // Closed while the start was in flight: nobody is left to wait for it.
+      if (closed.current) void cancelCodexSignIn(a.attemptId).catch(() => {});
+      else apply(a);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : START_FAILED);
     } finally {

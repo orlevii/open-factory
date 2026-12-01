@@ -28,7 +28,7 @@ export const smallClass = "text-[0.8125rem] leading-[1.125rem]";
 export const KIND_LABEL: Record<CredentialKind, string> = {
   oauth_token: "OAuth token",
   api_key: "API key",
-  chatgpt: "ChatGPT sign-in",
+  chatgpt: "ChatGPT account",
 };
 
 /** "@a", "@a and @b", "@a, @b and @c". */

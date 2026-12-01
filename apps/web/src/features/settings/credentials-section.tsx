@@ -187,6 +187,15 @@ function ReplaceForm({
 /** `muted`: the credential expired, so its crimson expiry line already says it: a failed check then shows
  *  nothing, a verified or unverified state its muted form (no second crimson line, spec §8.4). */
 function VerificationState({ c, muted }: { c: CredentialSummary; muted: boolean }) {
+  // A rejected ChatGPT login: icon and words (never colour alone), instead of "Verified …" or "Last check failed".
+  if (c.kind === "chatgpt" && c.rejected) {
+    return (
+      <span className={`flex items-start gap-1.5 ${smallClass} text-destructive`}>
+        <CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+        <span>Rejected · sign in again</span>
+      </span>
+    );
+  }
   if (c.lastError) {
     if (muted) return null;
     // A rejected API key: the server's sentence stands alone (it names the owner of the key).
@@ -290,8 +299,8 @@ const CredentialRow = memo(function CredentialRow(p: CredentialRowProps) {
   const signInButton = (
     <Button
       type="button"
-      variant="ghost"
-      size="xs"
+      variant={chatgpt ? "outline" : "ghost"}
+      size={chatgpt ? "sm" : "xs"}
       data-sign-in-again=""
       {...intent}
       onClick={signInAgain}
@@ -684,7 +693,9 @@ export function CredentialsSection(p: { arriveAt?: string }) {
           onDone={(c) => {
             upsert(c);
             setAdding(false);
-            setOutcome({ tone: "success", content: `Added ${c.name}.`, focusKey: Date.now() });
+            // A ChatGPT sign-in toasts "Added <name>" itself as the form closes: no second line.
+            if (c.kind !== "chatgpt")
+              setOutcome({ tone: "success", content: `Added ${c.name}.`, focusKey: Date.now() });
             void refresh();
           }}
         />

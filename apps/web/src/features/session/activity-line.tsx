@@ -9,6 +9,7 @@ import {
   COMPACTING,
   deriveActivity,
   formatTarget,
+  isCreate,
   mcpParts,
   WORKING,
 } from "./activity";
@@ -64,7 +65,7 @@ function labelParts(a: Activity): {
   // "Run the tests", not "Running Run the tests" in code.
   if (a.prose && a.target) return { target: a.target };
   const tool = a.tool ?? "";
-  const verb = a.op && VERB[a.op];
+  const verb = a.create ? "Writing" : a.op && VERB[a.op];
   if (verb && a.target)
     return {
       prefix: `${verb} `,
@@ -141,6 +142,7 @@ export function useActivity(
   const tool = open?.newestOpenTool;
   const toolKey = tool?.key;
   const toolTarget = tool ? formatTarget(tool.call.args) : undefined;
+  const toolCreate = tool ? isCreate(tool.call.args) : false;
   const subagentKeys = open?.openSubagents.map((r) => r.key).join(",") ?? "";
   const inputName = live?.toolInput?.name;
   const inputOp = live?.toolInput?.op;
@@ -150,7 +152,17 @@ export function useActivity(
   // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the primitives that decide the result; the objects behind an unchanged key give the same activity
   const next = useMemo(
     () => deriveActivity(open, live),
-    [toolKey, toolTarget, subagentKeys, inputName, inputOp, inputTarget, thinking, texts],
+    [
+      toolKey,
+      toolTarget,
+      toolCreate,
+      subagentKeys,
+      inputName,
+      inputOp,
+      inputTarget,
+      thinking,
+      texts,
+    ],
   );
   const prev = useRef(next);
   // Safe in render: the ref only holds the last committed value, and the choice is pure.

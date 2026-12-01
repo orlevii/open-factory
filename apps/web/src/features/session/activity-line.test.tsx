@@ -55,6 +55,7 @@ test("labels: verbs per tool, subagents, MCP, the PR4 kinds and the fallback", (
     [{ kind: "tool", op: "read", tool: "Read", target: "retry.ts" }, "Reading retry.ts"],
     [{ kind: "tool", op: "edit", tool: "Edit", target: "retry.ts" }, "Editing retry.ts"],
     [{ kind: "tool", op: "edit", tool: "Write", target: "retry.ts" }, "Editing retry.ts"],
+    [{ kind: "tool", op: "edit", tool: "Write", target: "new.ts", create: true }, "Writing new.ts"],
     [{ kind: "tool", op: "search", tool: "Grep", target: "TODO" }, "Searching TODO"],
     [{ kind: "tool_input", op: "edit", tool: "Write", target: "src/app.ts" }, "Editing src/app.ts"],
     [

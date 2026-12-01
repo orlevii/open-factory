@@ -12,7 +12,9 @@ const parent = { parentCallId: z.string().optional() };
  */
 const itemKey = { itemKey: z.string().optional() };
 /** A harness's own record of the event, kept as it arrived. */
-const native = { native: z.unknown().optional() };
+const native = {
+  native: z.object({ type: z.string(), payload: z.unknown().optional() }).optional(),
+};
 
 export const harnessEventSchema = z.discriminatedUnion("type", [
   z.object({

@@ -158,6 +158,9 @@ describe("I1 §6.3: the chat thread", () => {
     await msg("user", "f", 16, { turnId: t6 });
     const t7 = await turn(20, 21, { reason: "completed", isError: true });
     await msg("user", "g", 19, { turnId: t7 });
+    // Codex's interrupt (its mapper's own reason): a stop, as the Session view's marker reads it.
+    const t8 = await turn(23, 24, { reason: "aborted", isError: true });
+    await msg("user", "h", 22, { turnId: t8 });
     const p = await page();
     const outcomes = p.entries.filter((e) => e.kind === "turn_outcome");
     expect(outcomes.map((o) => o.outcome)).toEqual([
@@ -168,6 +171,7 @@ describe("I1 §6.3: the chat thread", () => {
       "error",
       "error",
       "error",
+      "stopped",
     ]);
     const first = outcomes[0] as unknown as { key: string; turnId: string; eventSeq: number };
     expect(first).toMatchObject({ turnId: t1, eventSeq: 11 });

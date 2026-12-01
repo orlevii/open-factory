@@ -74,7 +74,7 @@ function build(
   const clk = clock();
   const info = vi.fn();
   let n = 0;
-  const readAuthFile = vi.fn(async (_file: string) => ({
+  const readAuthFile = vi.fn(async (_file: string, _owner: { uid: number }) => ({
     ok: true as const,
     accountId: "acct-1",
     bytes: BYTES,
@@ -95,6 +95,9 @@ function build(
   logins.push(login);
   return { login, clk, info, readAuthFile, save };
 }
+
+const sentCancel = (fake: FakeCodex) =>
+  fake.log().some((e) => e.kind === "rpc" && e.method === "account/login/cancel");
 
 describe("CodexDeviceLogin", () => {
   it("starting a sign-in shows the verification URL and the code", async () => {
@@ -146,7 +149,9 @@ describe("CodexDeviceLogin", () => {
     const done = await login.wait("u1", v.attemptId);
     expect(done).toMatchObject({ state: "settled", outcome: "added", name: "Work" });
     expect(done.userCode).toBeUndefined();
-    expect(readAuthFile).toHaveBeenCalledWith(path.join(loginDir, v.attemptId, "auth.json"));
+    expect(readAuthFile).toHaveBeenCalledWith(path.join(loginDir, v.attemptId, "auth.json"), {
+      uid: process.getuid?.(),
+    });
     expect(save).toHaveBeenCalledWith({ accountId: "acct-1", bytes: BYTES, name: "Work" });
     await vi.waitFor(() => expect(existsSync(path.join(loginDir, v.attemptId))).toBe(false));
   });
@@ -205,6 +210,7 @@ describe("CodexDeviceLogin", () => {
     expect(existsSync(path.join(loginDir, v.attemptId))).toBe(false);
     expect(login.view("u1")).toBeNull();
     expect(fake.log().some((e) => e.kind === "exit")).toBe(true);
+    expect(sentCancel(fake)).toBe(true);
     await login.cancel("u1", v.attemptId); // idempotent
   });
 
@@ -216,6 +222,50 @@ describe("CodexDeviceLogin", () => {
     for (const v of [a, b]) expect(existsSync(path.join(loginDir, v.attemptId))).toBe(false);
     expect(fake.log().filter((e) => e.kind === "exit")).toHaveLength(2);
     expect(login.view("u1")).toBeNull();
+    expect(sentCancel(fake)).toBe(true);
+  });
+
+  it("cancel during starting leaves no home behind", async () => {
+    const { login } = make("codex-login-silent", { ids: ["att-x"] });
+    const home = path.join(loginDir, "att-x");
+    const starting = login.start("u1", {}).catch((e) => e);
+    await login.cancel("u1", "att-x");
+    expect(await starting).toMatchObject({ code: "sign_in_not_found" });
+    expect(existsSync(home)).toBe(false);
+  });
+
+  it("close during starting leaves no home behind", async () => {
+    const { login } = make("codex-login-silent", { ids: ["att-y"] });
+    const starting = login.start("u1", {}).catch((e) => e);
+    await login.close();
+    await starting;
+    expect(existsSync(path.join(loginDir, "att-y"))).toBe(false);
+  });
+
+  it("a pending wait ends promptly on cancel and on close", async () => {
+    const { login } = make("codex-login-silent");
+    const a = await login.start("u1", {});
+    const w1 = login.wait("u1", a.attemptId).catch((e) => e);
+    await login.cancel("u1", a.attemptId);
+    expect(await w1).toMatchObject({ code: "sign_in_not_found" });
+    const b = await login.start("u1", {});
+    const w2 = login.wait("u1", b.attemptId).catch((e) => e);
+    await login.close();
+    expect(await w2).toMatchObject({ code: "sign_in_not_found" });
+  });
+
+  it("a failed spawn removes the home", async () => {
+    const bad = new CodexDeviceLogin({
+      bin: "/nonexistent/codex-bin",
+      loginDir,
+      readAuthFile: async () => ({ ok: false }),
+      store: async () => ({ outcome: "added", name: "x" }),
+      newId: () => "att-z",
+      log: { info: () => {} },
+    });
+    logins.push(bad);
+    await expect(bad.start("u1", {})).rejects.toMatchObject({ code: "sign_in_start_failed" });
+    expect(existsSync(path.join(loginDir, "att-z"))).toBe(false);
   });
 
   it("a new start replaces the same user's attempt", async () => {

@@ -836,7 +836,7 @@ async function listenForAgents(
       // descriptions and skills are the profiles' current ones. With none left, only terminate_agent stays.
       const spawnable = spawns ? await d.profiles.spawnable(started.maySpawn) : [];
       return [
-        sendMessageTool(d.router),
+        sendMessageTool(d.router, started?.harness),
         sendCommandTool({
           caller,
           runtimes: d.runtimes,
@@ -892,6 +892,7 @@ async function listenForAgents(
                     spawnAgentTool({
                       spawn: d.spawner,
                       profiles: spawnable as [SpawnableProfile, ...SpawnableProfile[]],
+                      harness: started?.harness,
                     }),
                   ]
                 : []),

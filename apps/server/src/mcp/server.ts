@@ -1,4 +1,5 @@
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
+import type { HarnessId } from "@open-factory/shared";
 import type { AgentRecord } from "../principals/principal-store.ts";
 
 export type { McpServer };
@@ -20,9 +21,23 @@ export function callerOf(tctx: ToolContext): string {
   return id;
 }
 
-export function callIdOf(tctx: ToolContext): string | null {
-  const v = tctx.mcpReq?._meta?.["claudecode/toolUseId"];
-  return typeof v === "string" && /^toolu_[A-Za-z0-9]{1,120}$/.test(v) ? v : null;
+/**
+ * Where each harness's MCP client puts its per-call id in a `tools/call` `_meta`: the id its session events give the
+ * tool row, so a message the call sends links to that row. Claude Code: `claudecode/toolUseId` (its `toolu_…` id).
+ * Codex 0.172.0: `callId`, equal to the `mcpToolCall` item id (seen in the T-8 end-to-end run). Never matched by text
+ * or timing: a call without a well-formed id has no link.
+ */
+const CALL_ID_META: Record<HarnessId, { key: string; valid: RegExp }> = {
+  claude: { key: "claudecode/toolUseId", valid: /^toolu_[A-Za-z0-9]{1,120}$/ },
+  codex: { key: "callId", valid: /^[A-Za-z0-9_-]{1,120}$/ },
+};
+
+/** The calling tool row's id, read the caller's harness's way; null for an unknown harness or a malformed id. */
+export function callIdOf(tctx: ToolContext, harness: HarnessId | undefined): string | null {
+  if (!harness) return null;
+  const { key, valid } = CALL_ID_META[harness];
+  const v = tctx.mcpReq?._meta?.[key];
+  return typeof v === "string" && valid.test(v) ? v : null;
 }
 
 export function textResult(value: unknown) {

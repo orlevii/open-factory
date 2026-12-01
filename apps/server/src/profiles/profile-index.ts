@@ -257,7 +257,9 @@ export class ProfileIndex {
    */
   async spawnable(
     maySpawn: string[],
-  ): Promise<{ name: string; description: string; skills: string[]; kits: string[] }[]> {
+  ): Promise<
+    { name: string; description: string; harness: HarnessId; skills: string[]; kits: string[] }[]
+  > {
     const names = [...new Set(maySpawn)];
     if (!names.length) return [];
     const rows = await this.db
@@ -270,7 +272,13 @@ export class ProfileIndex {
       .where(inArray(schema.profiles.name, names));
     const configs = new Map<string, ProfileIndexed>();
     for (const r of rows) if (r.valid && r.config) configs.set(r.name, r.config);
-    const out: { name: string; description: string; skills: string[]; kits: string[] }[] = [];
+    const out: {
+      name: string;
+      description: string;
+      harness: HarnessId;
+      skills: string[];
+      kits: string[];
+    }[] = [];
     const kitRows = [...configs.values()].some((c) => c.kits.length)
       ? new Map(
           (await this.kits.indexed()).flatMap((k) =>
@@ -321,6 +329,7 @@ export class ProfileIndex {
       out.push({
         name,
         description: c.description,
+        harness: c.harness,
         skills: resolveCapabilities(layers)
           .skills.map((e) => e.key)
           .sort(),

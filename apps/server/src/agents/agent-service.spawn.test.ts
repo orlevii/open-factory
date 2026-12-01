@@ -186,7 +186,7 @@ test("Review Focus 4: may_spawn names a profile that is deleted by hand: the enu
   expect(spawn?.inputSchema.properties.profile?.enum).toEqual(["designer"]);
   // The description lists the profile on one line, with its bundled skill.
   expect(spawn?.description).toContain(
-    "Your profiles:\n- designer: Reviews UI. Skills: frontend-design",
+    "Your profiles:\n- designer (Claude Code): Reviews UI. Skills: frontend-design",
   );
   expect(spawn?.description).not.toContain("ghost");
   const lead = await row(t, "lead");

@@ -1,4 +1,9 @@
-import { type AgentStatus, type HarnessId, spawnAgentToolSchema } from "@open-factory/shared";
+import {
+  type AgentStatus,
+  HARNESSES,
+  type HarnessId,
+  spawnAgentToolSchema,
+} from "@open-factory/shared";
 import {
   callerOf,
   callIdOf,
@@ -30,13 +35,14 @@ export type SpawnResult =
 export type SpawnableProfile = {
   name: string;
   description: string;
+  harness: HarnessId;
   skills: string[];
   kits: string[];
 };
 
 /**
  * The "Your profiles:" block of `spawn_agent`'s description (spec §9): one line per allowed profile, sorted by name,
- * `- <name>: <description>.[ Skills: a, b.][ Kits: x, y]` with the skills sorted and the kits as listed. A description's whitespace collapses to single
+ * `- <name> (<Harness label>): <description>.[ Skills: a, b.][ Kits: x, y]` with the skills sorted and the kits as listed. A description's whitespace collapses to single
  * spaces, so a hand-edited one can't break out of its line or pose as another entry.
  */
 export function spawnProfilesBlock(profiles: SpawnableProfile[]): string {
@@ -47,7 +53,7 @@ export function spawnProfilesBlock(profiles: SpawnableProfile[]): string {
       const end = /[.!?]$/.test(description) ? "" : ".";
       const skills = p.skills.length ? ` Skills: ${[...p.skills].sort().join(", ")}` : "";
       const kits = p.kits.length ? `${skills ? ". " : " "}Kits: ${p.kits.join(", ")}` : "";
-      return `- ${p.name}: ${description}${end}${skills}${kits}`;
+      return `- ${p.name} (${HARNESSES[p.harness].label}): ${description}${end}${skills}${kits}`;
     });
   return ["Your profiles:", ...lines].join("\n");
 }

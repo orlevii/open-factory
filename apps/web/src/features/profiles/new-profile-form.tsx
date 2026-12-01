@@ -110,6 +110,7 @@ export function NewProfileForm({
   const [restored, setRestored] = useState(draft.restored);
   const o = useOutcome();
   const harness = useSoleHarness();
+  const [harnessAttempted, setHarnessAttempted] = useState(false);
   const [pending, setPending] = useState(false);
   const inFlight = useRef(false);
   const form = useRef<HTMLFormElement>(null);
@@ -181,7 +182,9 @@ export function NewProfileForm({
       if (!f.submit()) return;
       // A blank profile names the displayed harness: with none to name there is nothing to send (never a guessed one).
       if (!from && !harness.id) {
-        o.fail(harness.refusal);
+        // Still checking, or none installed: the Harness line carries the reason inline.
+        if (harness.loading || harness.none) setHarnessAttempted(true);
+        else o.fail(harness.refusal);
         return;
       }
       setPending(true);
@@ -267,7 +270,7 @@ export function NewProfileForm({
         )
       }
     >
-      <SoleHarnessLine />
+      <SoleHarnessLine attempted={harnessAttempted} />
       <FormField
         name="profile-displayName"
         label="Display name"

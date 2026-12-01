@@ -166,6 +166,31 @@ test("submit sends the derived name once and reports it", async () => {
   });
 });
 
+test("Create while the harness list loads refuses inline under the Harness line, and clears when it lands", async () => {
+  let release: (r: Response) => void = () => {};
+  const api = mockApi({
+    "GET /api/profiles": list(),
+    "GET /api/harnesses": () => new Promise<Response>((resolve) => (release = resolve)),
+    "POST /api/profiles": created("priya-nair"),
+  });
+  mount();
+  const d = await dialog();
+  await userEvent.type(within(d).getByLabelText("Display name"), "Priya Nair");
+  await userEvent.type(within(d).getByLabelText("Description"), "Reviews");
+  await userEvent.click(within(d).getByRole("button", { name: "Create profile" }));
+  const refusal = "Still checking the installed harnesses. Try again in a moment.";
+  const note = (await within(d).findByText(refusal)).closest("p");
+  expect(note).toHaveAttribute("id", "harness-line-error");
+  expect(note?.querySelector("svg")).not.toBeNull();
+  expect(within(d).getAllByText(refusal)).toHaveLength(1);
+  expect(api.calls.some((c) => c.method === "POST")).toBe(false);
+  release(json(harnessesBody));
+  await within(d).findByText("Harness · Claude Code");
+  expect(within(d).queryByText(refusal)).toBeNull();
+  await userEvent.click(within(d).getByRole("button", { name: "Create profile" }));
+  await waitFor(() => expect(api.calls.some((c) => c.method === "POST")).toBe(true));
+});
+
 test("submit without a description focuses it with Add a one-line description., nothing sent", async () => {
   const api = mockApi({ "GET /api/profiles": list() });
   mount();

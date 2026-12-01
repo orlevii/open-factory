@@ -94,7 +94,7 @@ function CreateAgentFormRoot({
 
 /** The harness, first (it scopes every field below it): a read-only line while only one is installed. */
 function Harness() {
-  return <SoleHarnessLine />;
+  return <SoleHarnessLine attempted={useCreate().harnessAttempted} />;
 }
 
 /** The first field to type in; the sheet focuses it on open (phones focus the drawer instead). */

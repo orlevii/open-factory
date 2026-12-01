@@ -8,6 +8,7 @@ import { json, mockApi } from "@/test/mock-api";
 import { renderInRouter } from "@/test/render-in-router";
 import { RUN_SETTINGS_COPY } from "./messages";
 import { RunSettingsSection } from "./run-settings-section";
+import type { RawTarget } from "./scope";
 
 let off = () => {};
 let factory: Record<string, unknown>;
@@ -57,7 +58,13 @@ const EFFECTIVE: NonNullable<AgentConfigResponse["effective"]> = {
   sources: { warmWindowMinutes: "factory" },
 };
 
-function show(props: HarnessProps & { readOnly?: boolean; harness?: HarnessId | null } = {}) {
+function show(
+  props: HarnessProps & {
+    readOnly?: boolean;
+    harness?: HarnessId | null;
+    onShowRaw?: (at: RawTarget) => void;
+  } = {},
+) {
   const { harness = "claude", ...rest } = props;
   return renderInRouter(
     <ScopeHarness yaml={{ runtime: "docker", effort: "low" }} effective={EFFECTIVE} {...rest}>
@@ -250,8 +257,29 @@ test("an unparseable agent.yaml shows the harness as Unknown (never a guessed on
   show({ files: { "agent.yaml": "model: [\n" }, effective: null, harness: null });
   await screen.findByRole("heading", { level: 2, name: "Run settings" });
   expect(harnessRow()).toHaveTextContent("Harness · Unknown");
-  expect(harnessRow()).toHaveTextContent("Fixed at creation.");
+  expect(harnessRow()).toHaveTextContent(
+    "Couldn't read agent.yaml. Fix the file to see the harness.",
+  );
+  expect(harnessRow()).not.toHaveTextContent("Fixed at creation.");
+  expect(harnessRow().querySelector("svg")).not.toBeNull();
   expect(screen.queryByText(/Claude Code$/)).toBeNull();
+});
+
+test("the unreadable-file note links agent.yaml to its tab", async () => {
+  const onShowRaw = vi.fn();
+  show({ files: { "agent.yaml": "model: [\n" }, effective: null, harness: null, onShowRaw });
+  await screen.findByRole("heading", { level: 2, name: "Run settings" });
+  await userEvent.click(within(harnessRow()).getByRole("button", { name: "agent.yaml" }));
+  expect(onShowRaw).toHaveBeenCalledWith({ file: "agent.yaml" });
+});
+
+test("Fixed at creation. sits under Harness only; Runtime keeps a blank, text-free note slot", async () => {
+  show();
+  await screen.findByRole("heading", { level: 2, name: "Run settings" });
+  expect(screen.getAllByText("Fixed at creation.")).toHaveLength(1);
+  const slot = runtimeRow().querySelector("p[aria-hidden='true']");
+  expect(slot).not.toBeNull();
+  expect(slot).toBeEmptyDOMElement();
 });
 
 test("read-only page: set rows are text (credential, image, warm window), with no input or select", async () => {

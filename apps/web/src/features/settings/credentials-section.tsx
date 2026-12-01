@@ -1,7 +1,7 @@
 import {
   ApiError,
   type CredentialSummary,
-  HARNESS_NOT_INSTALLED,
+  HARNESS_NOT_INSTALLED_NOTE,
   HARNESSES,
   type HarnessId,
 } from "@open-factory/shared";
@@ -22,6 +22,7 @@ import {
 import { CodeText } from "@/components/code-text";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { ErrorLine } from "@/components/error-line";
+import { FieldNote } from "@/components/field-note";
 import { useOutcome } from "@/components/forms/form-outcome";
 import { useFieldErrors } from "@/components/forms/use-field-errors";
 import { InlineOutcome } from "@/components/inline-outcome";
@@ -575,16 +576,18 @@ export function CredentialsSection(p: { arriveAt?: string }) {
     <SettingsSection
       id="credentials"
       title="Credentials"
-      description="Claude logins agents use. Each agent picks one."
+      description="Logins and API keys agents run with. Each agent picks one."
     >
       {!data && query.isError && (
         <ErrorLine text="Couldn't load credentials." onRetry={() => void query.refetch()} />
       )}
       {data &&
         bare.map((h) => (
-          <p key={h} className="text-sm text-muted-foreground">
-            {HARNESS_NOT_INSTALLED(HARNESSES[h].label)}
-          </p>
+          <FieldNote
+            key={h}
+            id={`credentials-${h}-not-installed`}
+            warning={HARNESS_NOT_INSTALLED_NOTE(HARNESSES[h].label)}
+          />
         ))}
       {data &&
         (credentials.length === 0 ? (
@@ -597,9 +600,10 @@ export function CredentialsSection(p: { arriveAt?: string }) {
                   {HARNESSES[harness].label} · {list.length}
                 </h3>
                 {notInstalled.has(harness) && (
-                  <p className="text-sm text-muted-foreground">
-                    {HARNESS_NOT_INSTALLED(HARNESSES[harness].label)}
-                  </p>
+                  <FieldNote
+                    id={`credentials-${harness}-not-installed`}
+                    warning={HARNESS_NOT_INSTALLED_NOTE(HARNESSES[harness].label)}
+                  />
                 )}
                 <SettingsList>
                   {list.map((c) => (

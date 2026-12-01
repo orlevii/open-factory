@@ -201,6 +201,8 @@ export const RUN_SETTINGS_COPY = {
   fixed: "Fixed at creation.",
   /** The Harness row's value when agent.yaml can't be read: the harness is not guessed. */
   unknownHarness: "Unknown",
+  /** The Harness row's note when the file can't be read: the file name is a link to its tab (`{file}` stands for it). */
+  unreadableHarness: "Couldn't read {file}. Fix the file to see the harness.",
   /** A model or effort the agent doesn't set: Claude Code picks. */
   claudeDefault: "Claude Code default",
   /** An image the agent doesn't set, before the server's image is known. */

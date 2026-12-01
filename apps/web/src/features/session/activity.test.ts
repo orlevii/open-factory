@@ -123,3 +123,27 @@ test("live tool input reads through the same short form, so the label doesn't ch
     deriveActivity(undefined, { toolInput: { op: "edit", name: "Write" }, texts: [] }),
   ).toEqual({ kind: "tool_input", op: "edit", tool: "Write" });
 });
+
+test("a landed create keeps the Writing verb (flagged create); a landed update and a live edit stay Editing", () => {
+  const landed = (name: string) =>
+    deriveActivity(
+      { openSubagents: [], newestOpenTool: tool(name, { file_path: "/w/new.ts" }) },
+      undefined,
+    );
+  expect(landed("Write")).toEqual({
+    kind: "tool",
+    op: "edit",
+    tool: "Write",
+    target: "new.ts",
+    create: true,
+  });
+  expect(landed("Edit")).toEqual({ kind: "tool", op: "edit", tool: "Edit", target: "new.ts" });
+  // Live input has no change kind, so a live Write reads Editing until the call lands.
+  expect(
+    deriveActivity(undefined, {
+      toolInput: { op: "edit", name: "Write", target: "/w/new.ts" },
+      texts: [],
+    }),
+  ).toEqual({ kind: "tool_input", op: "edit", tool: "Write", target: "new.ts" });
+  expect(activityKey(landed("Write"))).not.toBe(activityKey(landed("Edit")));
+});

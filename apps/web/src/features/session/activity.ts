@@ -21,6 +21,9 @@ export type Activity = {
   more?: number;
   /** The target is the agent's own words (a shell `description`): it reads as prose, with no verb. */
   prose?: true;
+  /** A landed edit that creates its first file: the verb is "Writing", as the Write tool's was. Live
+   *  input carries no change kind, so a live edit always reads "Editing". */
+  create?: true;
 };
 
 /** The live state's parts the activity reads (PR4's `LiveState` satisfies it; PR1 passes nothing). */
@@ -80,6 +83,10 @@ export function formatLiveTarget(op: Op, raw: string): string | undefined {
       : raw || undefined;
 }
 
+/** A landed edit whose first file is new (`change: "create"`): the Write tool's call, as the edit op. */
+export const isCreate = (args: ToolArgs) =>
+  args.op === "edit" && args.files[0]?.change === "create";
+
 /** A shell call the agent described: its description already says what it does ("Run the tests"). */
 const described = (r: ToolRow) => r.call.args.op === "shell" && !!r.call.args.description?.trim();
 
@@ -118,10 +125,11 @@ export function deriveActivity(
     const { name } = tool.call;
     const op = tool.call.args.op;
     const target = formatTarget(tool.call.args);
-    if (target === undefined) return { kind: "tool", op, tool: name };
+    const create = isCreate(tool.call.args) ? { create: true as const } : {};
+    if (target === undefined) return { kind: "tool", op, tool: name, ...create };
     return described(tool)
-      ? { kind: "tool", op, tool: name, target, prose: true }
-      : { kind: "tool", op, tool: name, target };
+      ? { kind: "tool", op, tool: name, target, prose: true, ...create }
+      : { kind: "tool", op, tool: name, target, ...create };
   }
   if (live?.thinking) return { kind: "thinking" };
   if (live && live.texts.length > 0) return { kind: "text" };
@@ -130,4 +138,4 @@ export function deriveActivity(
 
 /** A primitive per distinct activity, for memo and hold keys. */
 export const activityKey = (a: Activity) =>
-  `${a.kind}:${a.op ?? ""}:${a.tool ?? ""}:${a.target ?? ""}:${a.more ?? ""}:${a.prose ? "p" : ""}`;
+  `${a.kind}:${a.op ?? ""}:${a.tool ?? ""}:${a.target ?? ""}:${a.more ?? ""}:${a.prose ? "p" : ""}:${a.create ? "c" : ""}`;

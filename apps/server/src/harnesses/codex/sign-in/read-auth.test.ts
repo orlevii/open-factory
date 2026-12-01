@@ -1,4 +1,14 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  chmodSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -9,7 +19,7 @@ const me = { uid: process.getuid?.() ?? -1 };
 let root: string;
 
 beforeEach(() => {
-  root = mkdtempSync(path.join(tmpdir(), "read-auth-"));
+  root = realpathSync(mkdtempSync(path.join(tmpdir(), "read-auth-")));
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
@@ -87,6 +97,19 @@ describe("readAuthFile", () => {
     ["account_id too long", () => put(good({}, { account_id: "a".repeat(129) }))],
   ])("rejects %s", async (_n, make) => {
     expect(await readAuthFile(make(), me)).toEqual({ ok: false });
+  });
+
+  it("rejects a FIFO without hanging", async () => {
+    const p = path.join(root, "auth.json");
+    execFileSync("mkfifo", [p]);
+    expect(await readAuthFile(p, me)).toEqual({ ok: false });
+  });
+
+  it("rejects a hard-linked file", async () => {
+    const real = put(good(), 0o600, "real.json");
+    const p = path.join(root, "auth.json");
+    linkSync(real, p);
+    expect(await readAuthFile(p, me)).toEqual({ ok: false });
   });
 
   it("rejects a file owned by another uid", async () => {

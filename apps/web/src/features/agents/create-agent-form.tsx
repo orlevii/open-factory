@@ -39,6 +39,7 @@ import {
 import { ProjectGrantPicker } from "@/features/agents/project-grant-picker";
 import { SoleHarnessLine } from "@/features/agents/sole-harness-line";
 import type { CreateAgentState } from "@/features/agents/use-create-agent-state";
+import { effortLabel } from "@/features/config/effort-field";
 import { KitPicker } from "@/features/config/kits-section";
 import { KITS_COPY, RUNTIME_COPY } from "@/features/config/messages";
 import { SpawnPicker, validOf } from "@/features/config/spawning-section";
@@ -522,7 +523,7 @@ function ModelEffort() {
               <SelectItem value={UNSET}>{unsetEffort}</SelectItem>
               {(efforts ?? EFFORTS).map((e) => (
                 <SelectItem key={e} value={e}>
-                  {e}
+                  {effortLabel(e)}
                 </SelectItem>
               ))}
             </SelectContent>

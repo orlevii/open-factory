@@ -350,7 +350,7 @@ test("read-only page: set rows are text (credential, image, warm window), with n
   const value = (label: string) =>
     within(row(label)).getByText(label, { selector: "dt" }).nextElementSibling;
   expect(value("Model")).toHaveTextContent("sonnet");
-  expect(value("Effort")).toHaveTextContent("low");
+  expect(value("Effort")).toHaveTextContent("Low");
   expect(value("Credential")).toHaveTextContent("work");
   expect(value("Image")).toHaveTextContent("ghcr.io/acme/own:1");
   expect(value("Warm window")).toHaveTextContent("30 minutes");
@@ -394,7 +394,7 @@ test("a Codex agent's Effort lists the efforts of its model (the default model's
   const effort = await screen.findByRole("combobox", { name: "Effort" });
   await userEvent.click(effort);
   const names = (await screen.findAllByRole("option")).map((o) => o.textContent);
-  expect(names).toEqual(["Model default", "low", "medium", "high"]);
+  expect(names).toEqual(["Model default", "Low", "Medium", "High"]);
 });
 
 test("when the model list fails the Codex model reads Codex default, with no spinner", async () => {

@@ -14,6 +14,9 @@ import { WrongType } from "./section";
 import { readString } from "./tolerant";
 import { INHERIT, useScalar } from "./use-scalar";
 
+/** An effort as shown ("Low"): the value sent stays as stored. */
+export const effortLabel = (e: string) => e.charAt(0).toUpperCase() + e.slice(1);
+
 /** Effort (spec §12.3): the unset item when there is one (a profile's "Claude Code default"), then today's efforts. */
 export function EffortField({
   unsetLabel,
@@ -39,7 +42,7 @@ export function EffortField({
         error={note.error}
         warning={note.warning}
       >
-        {r.value ?? unsetLabel ?? RUN_SETTINGS_COPY.none}
+        {r.value === undefined ? (unsetLabel ?? RUN_SETTINGS_COPY.none) : effortLabel(r.value)}
       </StaticValue>
     );
 
@@ -58,7 +61,7 @@ export function EffortField({
             {unsetLabel ? <SelectItem value={INHERIT}>{unsetLabel}</SelectItem> : null}
             {efforts.map((e) => (
               <SelectItem key={e} value={e}>
-                {e}
+                {effortLabel(e)}
               </SelectItem>
             ))}
           </SelectContent>

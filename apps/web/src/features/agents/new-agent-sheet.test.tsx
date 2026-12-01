@@ -1182,19 +1182,19 @@ test("Codex Model and Effort under More options: the default's id in the placeho
   await userEvent.click(effort);
   expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual([
     "Model default",
-    "low",
-    "medium",
-    "high",
+    "Low",
+    "Medium",
+    "High",
   ]);
   await userEvent.keyboard("{Escape}");
   await pickOption(model, "GPT-6 Luna");
   await userEvent.click(effort);
   expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual([
     "Model default",
-    "low",
-    "ultra",
+    "Low",
+    "Ultra",
   ]);
-  await userEvent.click(screen.getByRole("option", { name: "low" }));
+  await userEvent.click(screen.getByRole("option", { name: "Low" }));
   await userEvent.click(create());
   await waitFor(() => expect(posts(api)).toHaveLength(1));
   expect(posts(api)[0]?.body).toMatchObject({

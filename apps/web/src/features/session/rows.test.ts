@@ -53,7 +53,14 @@ test("hidden types are dropped (a finished turn leaves its footer); text and mes
       null,
     ),
     e(
-      { type: "session_started", sessionId: "s", model: "m", cwd: "/", claudeCodeVersion: "x" },
+      {
+        type: "session_started",
+        sessionId: "s",
+        model: "m",
+        cwd: "/",
+        harness: "claude",
+        harnessVersion: "x",
+      },
       null,
     ),
     e({ type: "turn_started" }),

@@ -2923,8 +2923,8 @@ export class AgentRuntime {
         action: container.action,
         image: container.image,
         imageId: container.imageId,
-        ...(container.harnessVersions.claude
-          ? { claudeCodeVersion: container.harnessVersions.claude }
+        ...(container.harnessVersions[spec.harness.id]
+          ? { harnessVersion: container.harnessVersions[spec.harness.id] }
           : {}),
       });
     }

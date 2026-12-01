@@ -1,95 +1,95 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`persisted events stay the same > ancestor-agents-md-loads 1`] = `"6 c1abd6577c5786f77249e573fa336867f5f16ca04fbf4cf3c7a619f77c5eeaa5"`;
+exports[`persisted events stay the same > ancestor-agents-md-loads 1`] = `"6 68e725d6228702be7c7032ee262f7fb70d2d029b6add9db69784fbf71b0419f0"`;
 
-exports[`persisted events stay the same > ancestor-claude-md-suppresses-agents-md 1`] = `"6 9eee41067f44f1e739d039707bd2ef9f95d13846371871f91bceade1f6bbadc2"`;
+exports[`persisted events stay the same > ancestor-claude-md-suppresses-agents-md 1`] = `"6 1ffd42cccd4514802c47476064451afd0e7ebc430e9109314efeade73e783e05"`;
 
-exports[`persisted events stay the same > auto-compaction 1`] = `"32 efedb83f568b26347c7810983ddef2f3299bf437e30be0ca8f41a0c8c18e0774"`;
+exports[`persisted events stay the same > auto-compaction 1`] = `"32 8bffd757a5f6d5c4198b45416fa7aec3670b44d7ed66b614219315cd7a827b0e"`;
 
-exports[`persisted events stay the same > auto-mode-hard-deny-custom 1`] = `"9 6d578896487df42e87a4812f61dbd5bac0efd99f549c28e6dbc34962db88faa7"`;
+exports[`persisted events stay the same > auto-mode-hard-deny-custom 1`] = `"9 68597aeadb6d1a672deeddf9e8d04f343f87c3260c688488cac2fcc640a3d56a"`;
 
-exports[`persisted events stay the same > background-bash-start-finish 1`] = `"16 1f634e130962d05cd820273a17605ed9226a4d1b9cf196c07a76b69eb2ade54d"`;
+exports[`persisted events stay the same > background-bash-start-finish 1`] = `"16 dfcc61f54396c761f92baf7047f6d7193601c75221bf4eb92a05e75726a95f98"`;
 
-exports[`persisted events stay the same > background-monitor-keeps-process-alive 1`] = `"36 75efb0d1168a13cd07fb49938cb6aceb99339181be33235fd22290ee0ea0d745"`;
+exports[`persisted events stay the same > background-monitor-keeps-process-alive 1`] = `"36 ac4f0ada6a5c53c5cb701edc4c3fdc19684b772bc8236f6e6b07d9631a949a38"`;
 
-exports[`persisted events stay the same > background-sigkill 1`] = `"20 e4654f018db428ced57c65cafe317a496eecf44190ba91d8d5785e264b08b89f"`;
+exports[`persisted events stay the same > background-sigkill 1`] = `"20 c17e066da24bdab4e4779ee388e9db8b4253df37e73dbbe7ae46601b32f852a0"`;
 
-exports[`persisted events stay the same > background-sigterm 1`] = `"24 f4af9fd54080c9fe845ab3a3ac2b398f14e71c2b89a6a68c9645c32e9d2406dc"`;
+exports[`persisted events stay the same > background-sigterm 1`] = `"24 ec4e38843e18ae8f211a2d19d68e39289f87c2e9929d0a792673edc3e6a82385"`;
 
-exports[`persisted events stay the same > background-stdin-closed-drains 1`] = `"16 5f0345ca9a06b00d8bfae11237b83e14fe5f962d0f60a93aaed51f09fd4b33cc"`;
+exports[`persisted events stay the same > background-stdin-closed-drains 1`] = `"16 b31552d8cedcc1c67d968aff07936b8b3d670c92a4f7866eafa326d3de460e9a"`;
 
-exports[`persisted events stay the same > background-subagent-stdin-closed 1`] = `"31 0de3d9475512e707e9f388efad44d97fba5bacd5096318dc51b1cebac329d30c"`;
+exports[`persisted events stay the same > background-subagent-stdin-closed 1`] = `"31 551a41b5aee017a6585f8c41decfe20c4045888a9c86fa9040e0e3ede6c8e949"`;
 
-exports[`persisted events stay the same > claude-md-excludes-ancestors 1`] = `"8 eef525bb5b64e7d83eba1193fc3440e7e99f7a4112ce50c69bf3132ce831250b"`;
+exports[`persisted events stay the same > claude-md-excludes-ancestors 1`] = `"8 9da201fd86b3416a5ebe70767fee4346c2f83a151735ae38e901257a3786c853"`;
 
-exports[`persisted events stay the same > config-dir-pickup 1`] = `"17 445f9cc5849efc905e784161286ab0385a7dc2c57170d9c3e5100bee4d250f6b"`;
+exports[`persisted events stay the same > config-dir-pickup 1`] = `"17 dba816711cc55d0696636523c588c2462a820b5bd840bb5f676a29ab0555e855"`;
 
-exports[`persisted events stay the same > cron-create-fire-delete 1`] = `"24 4f4aedd94c8dd006cd5bc138156ca34d6b3592252a29eb583a93f4aa056a032b"`;
+exports[`persisted events stay the same > cron-create-fire-delete 1`] = `"24 3a1d4d5c26b06b7399341e83d62d37c731168c2d8faa2bebdbb9d2bcbaa6436b"`;
 
-exports[`persisted events stay the same > cron-oneshot 1`] = `"23 45fbc98cb65879b6f8ffb270917863ac89c849f525dc5d2cdd3c761943d28114"`;
+exports[`persisted events stay the same > cron-oneshot 1`] = `"23 dda311030af845e713965688d111db5fda18f10fcf8288b7e73b7717b72950ab"`;
 
-exports[`persisted events stay the same > docker-exec-resume-orphans 1`] = `"13 1b798fb1a7f16a36c6f744511a953fb3d57e3ea7514d94df29f92a71af77cb80"`;
+exports[`persisted events stay the same > docker-exec-resume-orphans 1`] = `"13 f85d5400ecd3b4bc3936dde6c99dc60a9273795b9f873b0daf644d46776f0be3"`;
 
-exports[`persisted events stay the same > docker-exec-sigkill 1`] = `"20 63f21b4d9549fb12e6af700f79209cdd69f30d85f4432f027e1d83b6cc85aa94"`;
+exports[`persisted events stay the same > docker-exec-sigkill 1`] = `"20 536d5f27cd865af3a5eba43d5b551758aa5b1ddf33091898503909deef5a560d"`;
 
-exports[`persisted events stay the same > docker-stop-sigterm 1`] = `"24 f09e19fcbc2e0d7d328d99606e3d6c91c1c9b8c3204785a36e9acadfe1ee6692"`;
+exports[`persisted events stay the same > docker-stop-sigterm 1`] = `"24 0201060f1465e5d59ffde053346361b1798295b4b403f1eeac8bfc279b00d510"`;
 
-exports[`persisted events stay the same > error-invalid-oauth-token 1`] = `"7 52e544e6e341f0dc499c698b1b35062e28f1dee9264bb8fb0ec0d90b8ed9d952"`;
+exports[`persisted events stay the same > error-invalid-oauth-token 1`] = `"7 56b29643bdb2fc72c716545e666a309371067f77c0fe921606c67d28f6bdd068"`;
 
-exports[`persisted events stay the same > error-model-not-found 1`] = `"5 835453abc5fc25bfa5bd2cb61006103e878024dc7a9cbf397e6a157d8772a0bb"`;
+exports[`persisted events stay the same > error-model-not-found 1`] = `"5 0c1bbe189570af8c9b98d16bed77f3921c51ee15c12f6f94b99cb7ced4c444ba"`;
 
-exports[`persisted events stay the same > error-refusal-and-failed-compaction 1`] = `"26 84fd4e8b24cbbba8b1d4256688b9fbdaaa72ff971c9e708526cab63ab99ca7fc"`;
+exports[`persisted events stay the same > error-refusal-and-failed-compaction 1`] = `"26 428c22756800230ccf443ea36a940780ea7cad24d51e992b8843a245a272c003"`;
 
 exports[`persisted events stay the same > error-resume-missing-session 1`] = `"1 72e5481c2d5a82d059e252d7918e6a13c53eff50e8572b8c1c13f348de6c605a"`;
 
-exports[`persisted events stay the same > factory-mcp-and-project-symlink-edits 1`] = `"27 788d77b555a5ebf1d47c5632e57f891257e4ce40708c36cd453139cbde3152f2"`;
+exports[`persisted events stay the same > factory-mcp-and-project-symlink-edits 1`] = `"27 1cdc3f25d07e7a44ff7bd8515823a505ab19c8c63ccbec874bf719a98ec60b75"`;
 
-exports[`persisted events stay the same > interrupt-then-message 1`] = `"11 ed3c5f060d8a1ab014824d83f8edd2bd304576801e2b69f5c419c80093078353"`;
+exports[`persisted events stay the same > interrupt-then-message 1`] = `"11 dd367949ea733b6e40a87e6a059ba26a56d52ac9ce9cbae21861954360e4ef98"`;
 
-exports[`persisted events stay the same > interrupt-while-idle 1`] = `"10 5996d92a10a8842d1a887f49bb0dfae480c7d6cbc2e06663d6a21815ce00a26b"`;
+exports[`persisted events stay the same > interrupt-while-idle 1`] = `"10 e15836135145597512e72210f96f66c9c90da1140c2f15fd5000c0b21ff48337"`;
 
-exports[`persisted events stay the same > interrupt-with-queued-message 1`] = `"11 2be07f40a06920dc70fcf959e80464a38240ab8271d3bbf231f40c8c5c083315"`;
+exports[`persisted events stay the same > interrupt-with-queued-message 1`] = `"11 536e8ba2b72186b29fd74346394a6b9d36f2d345ad5b8c5d936865ee5b33b2e4"`;
 
-exports[`persisted events stay the same > manual-compact 1`] = `"14 b4cd2e535c67f58358fa51008c70473a0dad4149de1bd818d3b65f306707b3ea"`;
+exports[`persisted events stay the same > manual-compact 1`] = `"14 6df19e03fc76814ab9a2455ea07d766fd024e7d0613dcb0c55dcad43d53fc722"`;
 
-exports[`persisted events stay the same > mcp-http-env-header 1`] = `"10 4339d8705374a091f1af8d6b076333326f22364e233b9c33704aa32db7db28ab"`;
+exports[`persisted events stay the same > mcp-http-env-header 1`] = `"10 02ad258398961f64df74d3cbbf1f175e34a63f3607987a6e7ef5d6b433b9c276"`;
 
-exports[`persisted events stay the same > mcp-project-without-enable-all 1`] = `"10 b91bff1ba7b6aa63115eb28b91b01298fe239845d9efb79cd9fde9adabb3600b"`;
+exports[`persisted events stay the same > mcp-project-without-enable-all 1`] = `"10 504ddad90cf7f864e35159eb818c0de2fed0a1605a8b824c93552b38b581e2b9"`;
 
-exports[`persisted events stay the same > midturn-messages-absorbed 1`] = `"8 553bb539ef203b45b1bf52940f86136d145afd1513dd6c449d2172ba51bf88a0"`;
+exports[`persisted events stay the same > midturn-messages-absorbed 1`] = `"8 61fef33909a3d6ac9dd9ebfe85de5a7f298d4723e37e3b7b8266468fa91c80f5"`;
 
-exports[`persisted events stay the same > permission-denied 1`] = `"9 aa319e02014b82da4c5f2d99d5d11708afc465e8195c21cb0bd4f60a56f7d99d"`;
+exports[`persisted events stay the same > permission-denied 1`] = `"9 892fb0b800970d24bfe6ba6b7bea61d50b676fe18ad8e8300138686903300abe"`;
 
-exports[`persisted events stay the same > permission-denied-oauth-token 1`] = `"9 a0743c85261ca14012f495d571bab98c7f10a19348784f6960a66ee3eb320684"`;
+exports[`persisted events stay the same > permission-denied-oauth-token 1`] = `"9 1b5abf32ba81b7486d8fe9331e92c5caf4dc1012d7fb0397b056c85e4b827b4b"`;
 
-exports[`persisted events stay the same > permission-deny-rules 1`] = `"12 3d7c21655dbd5f02a2cbb4d5867a841a8da0a088f225d5d915a9fa1fea9ef8a1"`;
+exports[`persisted events stay the same > permission-deny-rules 1`] = `"12 58042d66e70d9150dd6ce882ca0b075794a3b9a59ac17b29e6771655a973560f"`;
 
-exports[`persisted events stay the same > permission-mode-flag-overrides-dontask 1`] = `"8 ec7276f12feee382d38d22b745ee11810c387ebac89b18368081df0f8efccc6e"`;
+exports[`persisted events stay the same > permission-mode-flag-overrides-dontask 1`] = `"8 aa6c6d743eb2a3895bd909cb37b5f838d62463fe7cf5b3d815f1e61ee5052991"`;
 
-exports[`persisted events stay the same > project-edits-with-additional-directories 1`] = `"12 8522ea6dea46efb5775d4005fdb22ccb1e3267f3a56081c3a05f1fe87f0aa4c2"`;
+exports[`persisted events stay the same > project-edits-with-additional-directories 1`] = `"12 448ec061c4b28410f3b6c61f501ba2251e2dd687424a415ffeaab3839f111841"`;
 
-exports[`persisted events stay the same > rate-limit-event-allowed 1`] = `"6 38fc7718c14e46fa4e67af5ab56343387e2d6439ab5843e9fa7d4b8ebb2629f0"`;
+exports[`persisted events stay the same > rate-limit-event-allowed 1`] = `"6 a9412e5e9e56e288ba43dbd5026bc8e9b77e26213913ddcc7fda6f6229e37121"`;
 
-exports[`persisted events stay the same > rate-limit-event-rejected 1`] = `"8 15cc14ade66867903162e5bbf2cd2c56c9edbc299764a99e54fba3cb73c2f94a"`;
+exports[`persisted events stay the same > rate-limit-event-rejected 1`] = `"8 cd12578abe7359b982f7c044a9e2c7efcea141eb344a1b32e2d0d17282785828"`;
 
-exports[`persisted events stay the same > resume-after-sigkill-orphans 1`] = `"13 8820b340b521184c74b7f9f3b4293226567f751ad8f832eb2877b71795f08306"`;
+exports[`persisted events stay the same > resume-after-sigkill-orphans 1`] = `"13 2d6756e84a22c38b1c3b7db98dc4baed916c225e210805c59d340eaeb9c56214"`;
 
-exports[`persisted events stay the same > session-state-changed-background 1`] = `"16 9bf0d2c41c94b04b031b315a8ee51a1859d6edb27314e9cc5072d92fd9aa441a"`;
+exports[`persisted events stay the same > session-state-changed-background 1`] = `"16 80417c089665ff7c490fe90ae862bfef1608f9302eaa4d09e8ee593224ffc1bc"`;
 
-exports[`persisted events stay the same > u3/attach-file-path 1`] = `"15 2bea6b8350fe004d29276d1ca4fa79a2a297fce15d1b4bb8e62a22d1a01c5961"`;
+exports[`persisted events stay the same > u3/attach-file-path 1`] = `"15 2c2869372a0caea5d9c0b22a0d40b3f5d4e22730766650da17fdd4d7b531b120"`;
 
 exports[`persisted events stay the same > u3/control-initialize-2.1.331-internal 1`] = `"0 4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"`;
 
 exports[`persisted events stay the same > u3/control-initialize-commands 1`] = `"1 207d0bf5185bb8091c39cc16ca646f78556e42c08198ea8d268660ac4d6a0eb3"`;
 
-exports[`persisted events stay the same > u3/partial-interrupt-mid-text 1`] = `"12 738fd514052b8d62aadafa01486b9c2224edb222b3813e5db576a25d32261ef9"`;
+exports[`persisted events stay the same > u3/partial-interrupt-mid-text 1`] = `"12 c175e42103c9883887e1c09dd7b96def027067c0b21b0a38cb09b7f3a5780e36"`;
 
-exports[`persisted events stay the same > u3/partial-subagent 1`] = `"18 b42bd653fd4d22f9e6dd2f3f19ed47bd2a0f7bab5d1e0b3b9b90ec372c971c0c"`;
+exports[`persisted events stay the same > u3/partial-subagent 1`] = `"18 e300f0df006f5655dc1ca59c3fbee616bc60cbf334ebd11ce736a30cdb947a6a"`;
 
-exports[`persisted events stay the same > u3/partial-text-and-write 1`] = `"11 ab07ffa8d059e9bf69d48de6c30f96ab7bee39d5c36f018ea1a5ce8b541bd75d"`;
+exports[`persisted events stay the same > u3/partial-text-and-write 1`] = `"11 cea6514136c44d7fc6c498d40386a2ecfb5c2d3cacaecea836ce0cd32c6fd66d"`;
 
-exports[`persisted events stay the same > u3/partial-thinking-summaries-forward-subagent 1`] = `"14 4c9813a3991cc3825754e525daf75e11029c9b0e64097e8b44aa6f4a57a65fb3"`;
+exports[`persisted events stay the same > u3/partial-thinking-summaries-forward-subagent 1`] = `"14 c59b5e6247fdf913d762506116af272461ac59dda7738685c9a6d5b8c51098cc"`;
 
-exports[`persisted events stay the same > u3/slash-local-commands 1`] = `"13 e46c505abbe7a5ee6ad0518e92daf2555c69a8cec586c9ccbdab4455d5d5ad26"`;
+exports[`persisted events stay the same > u3/slash-local-commands 1`] = `"13 53a016a80aa7bc9b961328f1f305844b02d5d873b456670073757b53ef66441f"`;
 
-exports[`persisted events stay the same > user-message-priority-now 1`] = `"11 e7fe3b1cee7413dcbf564656d51d4d7cfe5b1c82f13634f89bcfb73117ea302e"`;
+exports[`persisted events stay the same > user-message-priority-now 1`] = `"11 2d4dbe8ff24cc413ba4c264d5cb14c3088b9860b6391f18567e32f65eefcb270"`;

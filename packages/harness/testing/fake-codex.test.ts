@@ -176,6 +176,35 @@ describe("fake codex app-server", () => {
     expect(done.params.turn.status).toBe("interrupted");
   });
 
+  it("echoes clientUserMessageId on the userMessage of the input that started or steered the run", async () => {
+    const { c } = open("interrupt");
+    await c.init();
+    const { result } = await c.request("thread/start", {});
+    const threadId = result.thread.id;
+    const turn = await c.request("turn/start", { threadId, input: [], clientUserMessageId: "c-1" });
+    const turnId = turn.result.turn.id;
+    await c.until((m) => m.method === "item/started" && m.params.item.type === "commandExecution");
+    const from = c.seen.length;
+    await c.request("turn/steer", {
+      threadId,
+      expectedTurnId: turnId,
+      input: [],
+      clientUserMessageId: "c-2",
+    });
+    await c.until(
+      (m) => m.method === "item/completed" && m.params.item.type === "userMessage",
+      from,
+    );
+    const users = c.seen.filter((m) => m.params?.item?.type === "userMessage");
+    expect(users.map((m) => [m.method, m.params.item.clientId])).toEqual([
+      ["item/started", "c-1"],
+      ["item/completed", "c-1"],
+      ["item/started", "c-2"],
+      ["item/completed", "c-2"],
+    ]);
+    await c.request("turn/interrupt", { threadId, turnId });
+  });
+
   it("waits for the client's answer to a server request", async () => {
     const { fake, c } = open("user-input");
     await c.init();

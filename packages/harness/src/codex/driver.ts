@@ -1,0 +1,44 @@
+import type { HarnessEvent } from "@open-factory/shared";
+import type { DriverLog } from "../claude/process.ts";
+import type { TransportFactory } from "../transport/types.ts";
+import type { HarnessDriver } from "../types.ts";
+import { CodexProcess } from "./process.ts";
+
+/**
+ * `codex app-server` with every feature the factory doesn't use turned off. `config.toml` turns them off too; the flags
+ * hold even if that file is wrong (belt and braces, spec §13.2).
+ */
+export const CODEX_APP_SERVER_ARGS: readonly string[] = [
+  "app-server",
+  ...[
+    "plugins",
+    "remote_plugin",
+    "apps",
+    "goals",
+    "image_generation",
+    "browser_use",
+    "computer_use",
+    "memories",
+  ].flatMap((feature) => ["--disable", feature]),
+];
+
+/**
+ * Spec §12.3: a thread with no rollout (F5: it never had a turn, or its files are gone) can never be resumed. Codex
+ * answers `thread/resume` with -32600 "no rollout found for thread id …".
+ */
+export function isCodexResumeUnrecoverable(e: Extract<HarnessEvent, { type: "error" }>): boolean {
+  return e.source === "resume" && /no rollout found/i.test(e.message);
+}
+
+export function createCodexDriver(d: {
+  log: DriverLog;
+  transports: { docker: TransportFactory; local?: TransportFactory };
+}): HarnessDriver {
+  return {
+    start(spec, opts) {
+      const factory = d.transports[spec.runtime];
+      if (!factory) throw new Error(`No ${spec.runtime} transport configured`);
+      return new CodexProcess(spec, opts, factory(spec, [...CODEX_APP_SERVER_ARGS]), d.log);
+    },
+  };
+}

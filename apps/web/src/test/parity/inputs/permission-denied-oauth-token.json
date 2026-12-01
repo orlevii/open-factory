@@ -3,7 +3,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:01.000Z",
     "event": {
-      "claudeCodeVersion": "2.1.327",
+      "harness": "claude",
+      "harnessVersion": "2.1.327",
       "cwd": "/spike/work/oauth",
       "mcpServers": [],
       "model": "claude-haiku-5-5",

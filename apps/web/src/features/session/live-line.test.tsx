@@ -105,10 +105,10 @@ describe("liveFact priority", () => {
     });
   });
 
-  test("a credential-only restart reads Restart pending: credential changed", () => {
+  test("a credential-only restart reads Restart pending, the cause in the title", () => {
     expect(
       liveFact(agent({ restartPending: true, restartChanges: ["credential changed"] }), ctx),
-    ).toMatchObject({ kind: "restart", text: "Restart pending: credential changed" });
+    ).toMatchObject({ kind: "restart", text: "Restart pending", title: "credential changed" });
   });
 
   test("a waiting agent's fact counts its tasks with the oldest start", () => {

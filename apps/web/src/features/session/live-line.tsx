@@ -79,9 +79,9 @@ function restartFact(changes: string[]): LiveFact {
   return {
     kind: "restart",
     text: credentialOnly
-      ? `Restart pending: ${CREDENTIAL_CHANGED}`
+      ? "Restart pending" // the cause is in the details panel and the timeline
       : `Restarts when idle to apply: ${summarizeChanges(changes)}`,
-    title: changes.join("\n"),
+    title: credentialOnly ? CREDENTIAL_CHANGED : changes.join("\n"),
   };
 }
 
@@ -169,7 +169,7 @@ export function LiveLine({ fact, sessionOf }: { fact: LiveFact | null; sessionOf
       <span
         role="status"
         title={fact.title}
-        className="hidden min-w-[8rem] grow basis-0 truncate text-[0.8125rem] text-muted-foreground sm:block"
+        className="hidden min-w-0 grow basis-0 truncate text-[0.8125rem] text-muted-foreground sm:block"
       >
         {fact.text}
       </span>

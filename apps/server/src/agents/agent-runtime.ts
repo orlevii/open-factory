@@ -17,6 +17,7 @@ import {
   type AnyEvent,
   type Background,
   type ConfigSnapshot,
+  CREDENTIAL_CHANGED,
   describeChanges,
   type Envelope,
   type ErrorKind,
@@ -1419,9 +1420,19 @@ export class AgentRuntime {
         this.restartPending = true;
         if (opts.wake) this.pendingWake = true;
         this.maybeRestart();
+        // Still waiting (busy): leave a timeline row, once per pending restart, so the wait is visible everywhere.
+        if (this.restartPending && this.pendingChanges.has(CREDENTIAL_CHANGED) && !this.stopping)
+          await this.noteCredentialPending();
       }
       this.publishStatus();
     });
+  }
+
+  private credentialPendingNoted = false;
+  private async noteCredentialPending() {
+    if (this.credentialPendingNoted) return;
+    this.credentialPendingNoted = true;
+    await this.append(null, { type: "restart_pending", cause: "credential" });
   }
 
   /** A cleared restart (stop, exit, takeover) leaves nothing of its causes behind. */
@@ -3645,6 +3656,8 @@ export class AgentRuntime {
     this.clearRestartNow();
     const wake = this.pendingWake; // honoured by a hibernate exit below; every other exit drops it
     this.pendingWake = false;
+    const credentialApplied = this.pendingChanges.has(CREDENTIAL_CHANGED);
+    this.credentialPendingNoted = false;
     this.pendingChanges.clear();
     this.configChanges = [];
     this.otherRestartCause = false;
@@ -3778,6 +3791,13 @@ export class AgentRuntime {
         });
       }
       if (intent?.kind === "restart" && !terminating) await this.reportLostWork("restart", lost);
+      if (
+        credentialApplied &&
+        !terminating &&
+        (intent?.kind === "restart" ||
+          (intent?.kind === "hibernate" && intent.reason === "apply_changes"))
+      )
+        await this.append(null, { type: "restart_applied", cause: "credential" });
       if (policy !== "none" && policy !== "hibernated")
         await this.recordCrash(e, policy, live, keepSlot, ambient);
       // A crash keeps the journal's tasks and crons (the lost work is reported from them); a reap drops its pids.

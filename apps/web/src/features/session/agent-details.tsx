@@ -54,7 +54,7 @@ import type { StopCrons } from "./stop-crons";
 import type { TimelineHandle } from "./timeline";
 
 export const RESTART_WHY =
-  "The agent finishes its current turn and background tasks, then restarts with the new settings. Its session is kept. Its crons from this session stop, and it's told which, so it can recreate them.";
+  "The agent finishes its current turn and background tasks, then restarts with the new settings. Its session is kept. Its crons from this session stop, and it's told which, so it can recreate them. Restart now stops background tasks too (it asks first); otherwise it restarts on its own once they end.";
 
 const MAX_REPORTS = 8;
 const MAX_WORK = 5;

@@ -743,4 +743,15 @@ test("credential change, live background task: the agent is not killed, stays pe
   await rt.settled();
   expect(driver.starts[0]?.stopped).toBe(true);
   expect(rt.live().restartPending).toBe(false);
+  // The wait and the apply are on the timeline, once each.
+  const kinds = (await types()).filter((t) => t === "restart_pending" || t === "restart_applied");
+  expect(kinds).toEqual(["restart_pending", "restart_applied"]);
+});
+
+test("credential change, idle: restarts at once, with the applied row only", async () => {
+  await idle();
+  await credentialRestart();
+  await rt.settled();
+  const kinds = (await types()).filter((t) => t === "restart_pending" || t === "restart_applied");
+  expect(kinds).toEqual(["restart_applied"]);
 });

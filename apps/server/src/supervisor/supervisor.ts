@@ -228,8 +228,7 @@ export class Supervisor implements SlotPort {
     const p = this.pauses.get(credentialId);
     if (!p) return;
     // The window is not the real one any more: no reset time in the notice.
-    p.exact = false;
-    void this.reset(credentialId, p);
+    void this.reset(credentialId, p, true);
   }
 
   // ---------- internals ----------
@@ -254,7 +253,7 @@ export class Supervisor implements SlotPort {
    * The reset (spec §7.2, §7.3): owed agents get `rate_limit_reset` and the continue notice while the credential is
    * still paused (so the notice leads the first batch), then the columns are cleared and the pause lifted.
    */
-  private async reset(credentialId: string, p: Pause) {
+  private async reset(credentialId: string, p: Pause, replaced = false) {
     try {
       const owed = await this.d.rateLimits.owedAgents(credentialId);
       if (owed.length) {
@@ -266,7 +265,7 @@ export class Supervisor implements SlotPort {
           try {
             const rt = this.d.runtimes.get(a.id) ?? (await this.d.load(a.id));
             await rt?.rateLimitReset(
-              { credential: name, ...(p.exact ? { at: new Date(p.until) } : {}) },
+              { credential: name, ...(p.exact && !replaced ? { at: new Date(p.until) } : {}) },
               () => !this.closed && this.pauses.get(credentialId) === p,
             );
           } catch (err) {

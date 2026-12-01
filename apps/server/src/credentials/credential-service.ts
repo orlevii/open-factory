@@ -277,7 +277,6 @@ export class CredentialService {
       return { updated: row, wasNotified: before?.expiryNotifiedAt != null };
     });
     if (!updated) throw this.notFoundById();
-    if (opts.newValue) this.d.runtimes.credentialReplaced(id);
     // One failed restart is logged by handle and never aborts the rest or the write.
     const active = (await this.users(updated.name)).active;
     const results = await Promise.allSettled(
@@ -287,6 +286,8 @@ export class CredentialService {
       if (r.status === "rejected")
         this.d.log?.warn({ handle: active[i]?.handle }, "restart after credential change failed");
     });
+    // After the restarts are queued: a resumed agent must not flush held messages into the old process first.
+    if (opts.newValue) this.d.runtimes.credentialReplaced(id);
     if (wasNotified) this.d.bus.publishAll({ type: "inbox_changed" });
     return this.summarize(updated);
   }

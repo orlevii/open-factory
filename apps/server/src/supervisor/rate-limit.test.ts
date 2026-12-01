@@ -504,10 +504,28 @@ test("after a replace, a late rate-limit event from a process started before it 
     expect.objectContaining({ type: "rate_limit_paused" }),
   );
   expect(await owed(a)).toBe(false);
+  // The cut-off turn ends: nothing will reset, so the continue notice is sent at once rather than owed.
+  w.proc(a).emit(ev.usage(), ev.end());
+  await w.settleAll();
+  expect(await owed(a)).toBe(false);
+  expect(await events(a)).toContainEqual(expect.objectContaining({ type: "rate_limit_reset" }));
 
   // A process started on the new value is believed: restart a on it, and its limit pauses.
   const b = await w.agentOn("work");
   await busy(b);
   await emitRejected(b, { resetsAt: nowSec() + 3600 });
   expect(w.sup.paused(id)).toBe(true);
+});
+
+test("a replace while the rate-limited turn is still open: the turn end sends the continue notice, none is left owed", async () => {
+  useFakeTimers();
+  const [a] = (await agentsOnCredentials("work")) as [AgentRuntime];
+  await busy(a);
+  await emitRejected(a, { resetsAt: nowSec() + 3600 }); // current generation: pauses
+  expect(w.sup.paused(await w.credential("work"))).toBe(true);
+  await w.replace("work");
+  w.proc(a).emit(ev.usage(), ev.end());
+  await w.settleAll();
+  expect(await owed(a)).toBe(false);
+  expect(await events(a)).toContainEqual(expect.objectContaining({ type: "rate_limit_reset" }));
 });

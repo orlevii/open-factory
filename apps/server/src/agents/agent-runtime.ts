@@ -2173,6 +2173,7 @@ export class AgentRuntime {
   ): Promise<void> {
     return this.run(async () => {
       if (!current() || this.terminated) return; // no continue notice for a terminated agent (S7 §12)
+      if (!this.agent.rateLimitNoticeOwed) return; // already sent (a replace and the timed reset can coincide)
       await this.append(null, { type: "rate_limit_reset", credential: n.credential });
       await this.addNotice("rate_limit_reset", notices.rateLimitReset(n));
       await this.d.store.setNoticeOwed(this.agent.id, false);
@@ -3471,8 +3472,10 @@ export class AgentRuntime {
         break;
       case "rate_limited":
         await this.append(this.openTurnId, e);
-        // A late event from a process that started before a replace is about the old value's account: no pause.
-        if (await this.pauseCredential(e)) this.rateLimitedTurn = true;
+        // A late event from a process that started before a replace is about the old value's account: no pause
+        // (the turn is still cut off, so the turn end sends the continue notice at once).
+        this.rateLimitedTurn = true;
+        await this.pauseCredential(e);
         break;
       case "background_task_started":
         this.bg.started(e, Date.now());
@@ -3955,6 +3958,15 @@ export class AgentRuntime {
     if (!this.rateLimitedTurn) return;
     this.rateLimitedTurn = false;
     if (this.agent.rateLimitNoticeOwed) return;
+    if (!this.credentialPaused()) {
+      // No pause is left to end and deliver it (the credential was replaced meanwhile, or the event was stale): the
+      // turn was cut off, so tell the agent to continue now.
+      const id = this.procCredentialId ?? this.agent.startedCredentialId ?? undefined;
+      const name = (id && (await this.d.store.credentialName(id))) || "credential";
+      await this.append(null, { type: "rate_limit_reset", credential: name });
+      await this.addNotice("rate_limit_reset", notices.rateLimitReset({ credential: name }));
+      return;
+    }
     await this.d.store.setNoticeOwed(this.agent.id, true);
     this.agent = { ...this.agent, rateLimitNoticeOwed: true };
   }

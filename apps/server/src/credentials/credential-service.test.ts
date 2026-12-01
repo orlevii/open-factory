@@ -47,6 +47,7 @@ let svc: CredentialService;
 let baseDeps: ConstructorParameters<typeof CredentialService>[0];
 const restarts: string[] = [];
 const resets: string[] = [];
+const restartChanges: string[][] = [];
 const failRestart = new Set<string>();
 const warns: { obj: object; msg: string }[] = [];
 const published: ServerMessage[] = [];
@@ -61,8 +62,9 @@ beforeAll(async () => {
   });
   const runtimes = {
     credentialReplaced: (id: string) => void resets.push(id),
-    requestRestart: async (id: string) => {
+    requestRestart: async (id: string, o?: { changes?: string[] }) => {
       if (failRestart.has(id)) throw new Error("boom");
+      restartChanges.push(o?.changes ?? []);
       restarts.push(id);
     },
   };
@@ -186,11 +188,13 @@ test("replace re-verifies, reseals and restarts each active user (not archived)"
   const b = await agentUsing("b", "work");
   await agentUsing("c", "work", true);
   restarts.length = 0;
+  restartChanges.length = 0;
   seen.length = 0;
   const r = await svc.replace("work", "new-token-value");
   expect(seen).toEqual(["new-token-value"]);
   expect(r.lastError).toBeNull();
   expect(restarts.sort()).toEqual([a, b].sort());
+  expect(restartChanges).toEqual([["credential changed"], ["credential changed"]]);
   const row = await rowOf("work");
   expect(vault.open(row.valueEnc as Buffer, `credentials:${row.id}`)).toBe("new-token-value");
 });

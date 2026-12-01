@@ -101,7 +101,11 @@ export function quietText(e: AnyEvent, interrupted = false): ReactNode {
     case "process_started":
       return startedText(e);
     case "exited":
-      return e.expected ? "Stopped" : <span className="text-foreground">Stopped unexpectedly</span>;
+      return e.expected ? (
+        "The process stopped"
+      ) : (
+        <span className="text-foreground">The process stopped unexpectedly</span>
+      );
     case "session_reset":
       return (
         <>

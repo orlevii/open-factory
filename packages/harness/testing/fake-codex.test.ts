@@ -347,6 +347,7 @@ describe("codex fixtures scrub", () => {
       const text = readFileSync(f, "utf8");
       expect(text, f).not.toMatch(/sk-[A-Za-z0-9_-]{8,}/);
       expect(text, f).not.toContain("/home/ubuntu");
+      expect(text, f).not.toContain("/tmp/t8-e2e"); // the end-to-end run's throwaway factory home
       // .jsonl lines are JSON strings, so keys arrive escaped (\"email\"); match the bare name.
       if (f.endsWith(".jsonl")) expect(text, f).not.toMatch(/userId|account_id|email/i);
     }

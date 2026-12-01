@@ -1,5 +1,5 @@
 import { EFFORTS, MODEL_ALIASES, MODEL_IDS } from "@open-factory/shared";
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import {
   createContext,
@@ -45,6 +45,7 @@ import { SpawnPicker, validOf } from "@/features/config/spawning-section";
 import { profilesQueryOptions } from "@/features/profiles/api";
 import {
   credentialsQueryOptions,
+  harnessesQueryOptions,
   projectsQueryOptions,
   secretsQueryOptions,
 } from "@/features/settings/api";
@@ -158,6 +159,15 @@ function Profile() {
   const profiles: ProfileOption[] = useSuspenseQuery(profilesQueryOptions).data.profiles.filter(
     (p) => !p.harness || !s.harnessId || p.harness === s.harnessId,
   );
+  // A local run on a harness with a `localRisk` (the server's list) is marked on its option (spec §17.1a).
+  const harnessList = useQuery(harnessesQueryOptions).data;
+  const fullAccess = new Set(
+    useSuspenseQuery(profilesQueryOptions)
+      .data.profiles.filter(
+        (p) => p.runtime === "local" && harnessList?.some((h) => h.id === p.harness && h.localRisk),
+      )
+      .map((p) => p.name),
+  );
   const secretForm = s.secretAdd.open && (
     <AddSecretForm
       key={s.secretAdd.round}
@@ -183,6 +193,7 @@ function Profile() {
       onChange={s.setProfile}
       profiles={profiles}
       describedBy={s.config ? "profile-summary" : undefined}
+      fullAccess={fullAccess}
     >
       {s.config && (
         <ProfileSummary

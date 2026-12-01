@@ -60,7 +60,7 @@ export function AgentConfigForm({
       <McpSection />
       <SkillsSection />
       <ProjectsSection />
-      <PermissionsSection />
+      <PermissionsSection harness={harness} />
       <PersonaSection />
       <SpawningSection />
     </ConfigFormShell>

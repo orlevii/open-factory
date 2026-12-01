@@ -3,6 +3,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { CONFIG_PAGE_COPY, CONFIG_PAGE_MSG, PROFILE_TAB_COPY } from "@/features/config/messages";
+import { harnessesBothBody } from "@/test/agent-screens-fixtures";
 import { type Handler, json, type MockApi, mockApi } from "@/test/mock-api";
 import { alice, renderApp } from "@/test/render-app";
 
@@ -25,6 +26,7 @@ const detail = (issues: unknown[] = [], settings = SETTINGS, hash = "h-s1") => (
     issues,
     spawnableBy: [],
     avatar: { version: null, tooLarge: false },
+    config: undefined as unknown,
     files: [
       { file: "profile.yaml", content: "description: Builds.\n", hash: "h-y1" },
       { file: "AGENTS.md", content: "# Dev\n", hash: "h-a1" },
@@ -42,7 +44,7 @@ const DOC: ConfigDoc = {
 };
 const tcfg = (over: Partial<ProfileConfigResponse> = {}): ProfileConfigResponse => ({
   doc: DOC,
-  hashes: { "profile.yaml": "h-y1", "settings.json": "h-s1", "mcp.json": null },
+  hashes: { "profile.yaml": "h-y1", "settings.json": "h-s1", "codex.toml": null, "mcp.json": null },
   issues: [],
   bundledSkills: [],
   ...over,
@@ -58,7 +60,12 @@ beforeEach(() => {
   config = tcfg();
   putConfig = () =>
     json({
-      hashes: { "profile.yaml": "h-y1", "settings.json": "h-s2", "mcp.json": null },
+      hashes: {
+        "profile.yaml": "h-y1",
+        "settings.json": "h-s2",
+        "codex.toml": null,
+        "mcp.json": null,
+      },
       issues: [],
     });
   api = mockApi({
@@ -190,7 +197,12 @@ test("after a file-tab save with the form clean, the form reloads silently", asy
       yaml: { description: "Builds.", env: { FROM_FILE: "1" } },
       settings: { futureKey: { x: [1, 2, 3] } },
     },
-    hashes: { "profile.yaml": "h-y1", "settings.json": "h-s2", "mcp.json": null },
+    hashes: {
+      "profile.yaml": "h-y1",
+      "settings.json": "h-s2",
+      "codex.toml": null,
+      "mcp.json": null,
+    },
   });
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() =>
@@ -217,7 +229,12 @@ test("a Configuration save sends the doc with the base hashes, then the file tab
   expect(await within(footer()).findByText(CONFIG_PAGE_MSG.saved)).toBeInTheDocument();
   expect(calls("PUT", "/api/profiles/dev/config")[0]?.body).toEqual({
     doc: { ...DOC, yaml: { ...DOC.yaml, warm_window_minutes: 30 } },
-    baseHashes: { "profile.yaml": "h-y1", "settings.json": "h-s1", "mcp.json": null },
+    baseHashes: {
+      "profile.yaml": "h-y1",
+      "settings.json": "h-s1",
+      "codex.toml": null,
+      "mcp.json": null,
+    },
   });
   const yaml = await toFile("profile.yaml");
   expect(yaml.value).toContain("warm_window_minutes: 30");
@@ -230,7 +247,12 @@ test("a second Configuration save sends the hashes the first one returned", asyn
   // The server as the first save leaves it (the refetch after it reads this).
   config = tcfg({
     doc: { ...DOC, yaml: { ...DOC.yaml, warm_window_minutes: 30 } },
-    hashes: { "profile.yaml": "h-y1", "settings.json": "h-s2", "mcp.json": null },
+    hashes: {
+      "profile.yaml": "h-y1",
+      "settings.json": "h-s2",
+      "codex.toml": null,
+      "mcp.json": null,
+    },
   });
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
   expect(await within(footer()).findByText(CONFIG_PAGE_MSG.saved)).toBeInTheDocument();
@@ -239,7 +261,12 @@ test("a second Configuration save sends the hashes the first one returned", asyn
   await waitFor(() => expect(calls("PUT", "/api/profiles/dev/config")).toHaveLength(2));
   expect(calls("PUT", "/api/profiles/dev/config")[1]?.body).toMatchObject({
     doc: { yaml: { warm_window_minutes: 45 } },
-    baseHashes: { "profile.yaml": "h-y1", "settings.json": "h-s2", "mcp.json": null },
+    baseHashes: {
+      "profile.yaml": "h-y1",
+      "settings.json": "h-s2",
+      "codex.toml": null,
+      "mcp.json": null,
+    },
   });
 });
 
@@ -251,11 +278,21 @@ test("changed on disk: the stale line with Reload, which drops the edits and sho
   expect(await within(footer()).findByText(CONFIG_PAGE_COPY.stale)).toBeInTheDocument();
   config = tcfg({
     doc: { ...DOC, yaml: { description: "Builds.", model: "opus", warm_window_minutes: 45 } },
-    hashes: { "profile.yaml": "h-y2", "settings.json": "h-s1", "mcp.json": null },
+    hashes: {
+      "profile.yaml": "h-y2",
+      "settings.json": "h-s1",
+      "codex.toml": null,
+      "mcp.json": null,
+    },
   });
   putConfig = () =>
     json({
-      hashes: { "profile.yaml": "h-y3", "settings.json": "h-s1", "mcp.json": null },
+      hashes: {
+        "profile.yaml": "h-y3",
+        "settings.json": "h-s1",
+        "codex.toml": null,
+        "mcp.json": null,
+      },
       issues: [],
     });
   await userEvent.click(within(footer()).getByRole("button", { name: "Reload" }));
@@ -270,7 +307,12 @@ test("changed on disk: the stale line with Reload, which drops the edits and sho
       settings: { futureKey: { x: [1, 2] } },
       mcp: { mcpServers: {} },
     },
-    baseHashes: { "profile.yaml": "h-y2", "settings.json": "h-s1", "mcp.json": null },
+    baseHashes: {
+      "profile.yaml": "h-y2",
+      "settings.json": "h-s1",
+      "codex.toml": null,
+      "mcp.json": null,
+    },
   });
 });
 
@@ -334,4 +376,161 @@ test("the File select lists every tab with its marks, and choosing one selects t
   ]);
   await userEvent.click(screen.getByRole("option", { name: "AGENTS.md" }));
   expect(tab(/AGENTS\.md/)).toHaveAttribute("aria-selected", "true");
+});
+
+// --- A Codex profile (spec §17.1a profile editor variant, §17.2) ---
+
+const TOML = 'web_search = "live"\n';
+function codexProfile() {
+  tpl = {
+    profile: {
+      ...tpl.profile,
+      config: {
+        displayName: "Dev",
+        description: "Builds.",
+        harness: "codex",
+        runtime: "docker",
+        permissionMode: "auto",
+        skills: [],
+        kits: [],
+        secrets: {},
+        env: {},
+      },
+      files: [
+        {
+          file: "profile.yaml",
+          content: "harness: codex\nruntime: docker\ndescription: Builds.\n",
+          hash: "h-y1",
+        },
+        { file: "AGENTS.md", content: "# Dev\n", hash: "h-a1" },
+        { file: "mcp.json", content: null, hash: null },
+        { file: "codex.toml", content: TOML, hash: "h-t1" },
+      ],
+    },
+  };
+  config = tcfg({
+    doc: {
+      yaml: { harness: "codex", runtime: "docker", description: "Builds." },
+      settings: { web_search: "live" },
+      mcp: { mcpServers: {} },
+    },
+    hashes: {
+      "profile.yaml": "h-y1",
+      "settings.json": null,
+      "codex.toml": "h-t1",
+      "mcp.json": null,
+    },
+  });
+  api.on("GET /api/harnesses", () => json(harnessesBothBody));
+  api.on("GET /api/harnesses/codex/models", () => json({ models: [] }));
+}
+const PROFILE_ACK =
+  "I understand agents from this profile can read and change anything on this machine that the factory's user can.";
+
+test("a Codex profile's form edit sends the codex.toml table as the doc's settings, with the codex.toml hash", async () => {
+  codexProfile();
+  await open();
+  expect(screen.queryByText("Permission mode")).toBeNull();
+  await userEvent.click(screen.getByRole("radio", { name: "Off" }));
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() => expect(calls("PUT", "/api/profiles/dev/config")).toHaveLength(1));
+  const body = calls("PUT", "/api/profiles/dev/config")[0]?.body as ConfigDoc & {
+    doc: ConfigDoc;
+    baseHashes: unknown;
+  };
+  expect(body.doc.settings).toEqual({ web_search: "disabled" });
+  expect(body.baseHashes).toMatchObject({ "settings.json": null, "codex.toml": "h-t1" });
+});
+
+test("a Codex profile's tabs are its own: profile.yaml, AGENTS.md, mcp.json and codex.toml, no settings.json", async () => {
+  codexProfile();
+  await open();
+  const names = screen.getAllByRole("tab").map((t) => t.textContent ?? "");
+  expect(names.some((n) => /settings\.json/.test(n))).toBe(false);
+  expect(names.some((n) => /codex\.toml/.test(n))).toBe(true);
+  expect(names.some((n) => /mcp\.json/.test(n))).toBe(true);
+});
+
+test("saving the codex.toml tab refreshes the form, whose next edit saves with no 409 and the new hash", async () => {
+  codexProfile();
+  api.on("PUT /api/profiles/dev/files/codex.toml", () => json({ hash: "h-t2", issues: [] }));
+  await open();
+  const toml = await toFile("codex.toml");
+  fireEvent.change(toml, { target: { value: 'web_search = "disabled"\n' } });
+  // What the files now hold, as the form reads them after the refetch.
+  config = {
+    ...config,
+    doc: config.doc && { ...config.doc, settings: { web_search: "disabled" } },
+    hashes: { ...config.hashes, "codex.toml": "h-t2" },
+  };
+  const before = calls("GET", "/api/profiles/dev/config").length;
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() =>
+    expect(calls("GET", "/api/profiles/dev/config").length).toBeGreaterThan(before),
+  );
+  await userEvent.click(tab(/^Configuration/));
+  await waitFor(() => expect(screen.getByRole("radio", { name: "Off" })).toBeChecked());
+  await userEvent.click(screen.getByRole("radio", { name: "On" }));
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() => expect(calls("PUT", "/api/profiles/dev/config")).toHaveLength(1));
+  expect(calls("PUT", "/api/profiles/dev/config")[0]?.body).toMatchObject({
+    baseHashes: { "codex.toml": "h-t2" },
+  });
+});
+
+test("a Codex profile: a dirty codex.toml tab locks the form, and a dirty form locks the codex.toml tab", async () => {
+  codexProfile();
+  await open();
+  const toml = await toFile("codex.toml");
+  fireEvent.change(toml, { target: { value: 'web_search = "disabled"\n' } });
+  await userEvent.click(tab(/^Configuration/));
+  expect(
+    await within(footer()).findByText("codex.toml has unsaved edits. Save or discard them first."),
+  ).toBeInTheDocument();
+  // Discard the file edit, then dirty the form: the tab is read-only.
+  await userEvent.click(tab(/codex\.toml/));
+  await userEvent.click(screen.getByRole("button", { name: /Discard/ }));
+  await userEvent.click(tab(/^Configuration/));
+  await userEvent.click(screen.getByRole("radio", { name: "Off" }));
+  expect(await toFile("codex.toml")).toHaveAttribute("readonly");
+});
+
+test("a local Codex profile needs the box before saving: refused in the Runtime note, then sent with acknowledgedRisk", async () => {
+  codexProfile();
+  await open();
+  await userEvent.click(await screen.findByRole("button", { name: "Change runtime" }));
+  await userEvent.click(screen.getByRole("radio", { name: "Local" }));
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  expect(
+    await screen.findByText("Confirm that you understand before saving a local Codex profile."),
+  ).toBeInTheDocument();
+  expect(calls("PUT", "/api/profiles/dev/config")).toHaveLength(0);
+  await userEvent.click(screen.getByRole("checkbox", { name: PROFILE_ACK }));
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() => expect(calls("PUT", "/api/profiles/dev/config")).toHaveLength(1));
+  expect(calls("PUT", "/api/profiles/dev/config")[0]?.body).toMatchObject({
+    acknowledgedRisk: "codex-local",
+  });
+});
+
+test("Save waits for the harness list before judging the acknowledgement on a profile", async () => {
+  codexProfile();
+  let release: () => void = () => {};
+  const gate = new Promise<void>((r) => {
+    release = r;
+  });
+  api.on("GET /api/harnesses", async () => {
+    await gate;
+    return json(harnessesBothBody);
+  });
+  await open();
+  await userEvent.click(await screen.findByRole("button", { name: "Change runtime" }));
+  await userEvent.click(screen.getByRole("radio", { name: "Local" }));
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  expect(calls("PUT", "/api/profiles/dev/config")).toHaveLength(0);
+  release();
+  expect(
+    await screen.findByText("Confirm that you understand before saving a local Codex profile."),
+  ).toBeInTheDocument();
+  expect(calls("PUT", "/api/profiles/dev/config")).toHaveLength(0);
 });

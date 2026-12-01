@@ -23,6 +23,7 @@ export const CLAUDE_HARNESS: HarnessMeta = {
   credentialKinds: ["oauth_token", "api_key"],
   efforts: ["low", "medium", "high", "xhigh", "max"],
   configFiles: ["settings.json"],
+  permissionsFile: "settings.json",
   yamlKeys: ["permission_mode"],
   agentEditable: [
     "permissions.allow",

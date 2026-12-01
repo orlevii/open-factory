@@ -1,4 +1,9 @@
-import type { AgentSummary, QueueItem, SessionEvent } from "@open-factory/shared";
+import {
+  type AgentSummary,
+  HARNESSES,
+  type QueueItem,
+  type SessionEvent,
+} from "@open-factory/shared";
 import { mentionOf } from "@open-factory/shared/mentions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -627,12 +632,32 @@ const without = (caps: Partial<typeof allCapabilities>) =>
   agentSummary({ harnessCapabilities: { ...allCapabilities, ...caps } });
 
 test("without slash commands no slash list opens, and the placeholder names the harness", async () => {
-  const { box } = raw(without({ slashCommands: false }));
+  const { box } = raw(without({ slashCommands: false, compaction: false }));
   expect(box).toHaveAttribute("placeholder", "Raw input to Claude Code");
   expect(screen.queryByRole("button", { name: "Run a command" })).toBeNull();
   await userEvent.type(box, "/");
   expect(screen.queryByRole("listbox")).toBeNull();
   expect(screen.queryByRole("option")).toBeNull();
+});
+
+const codex = () =>
+  agentSummary({ harness: "codex", harnessCapabilities: HARNESSES.codex.capabilities });
+
+test("a harness with only compaction: its placeholder, the hint, and `/` lists only compact", async () => {
+  const { box } = raw(codex());
+  expect(box).toHaveAttribute("placeholder", "Raw input to Codex · / for compact");
+  expect(hintLine()).toHaveTextContent("Goes to Codex as typed");
+  await userEvent.type(box, "/");
+  expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
+    expect.stringContaining("/compact"),
+  ]);
+});
+
+test("a harness with only compaction: a name that matches nothing says so", async () => {
+  const { box } = raw(codex());
+  await userEvent.type(box, "/x");
+  expect(screen.queryByRole("option")).toBeNull();
+  expect(screen.getByText("No commands for Codex. Send a message instead.")).toBeInTheDocument();
 });
 
 test("without interrupt a working turn shows no Stop, and Esc interrupts nothing", async () => {

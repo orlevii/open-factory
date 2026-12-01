@@ -5,6 +5,8 @@ import {
   type ConfigDoc,
   type ConfigHashes,
   emptyDoc,
+  HARNESSES,
+  harnessIdSchema,
   type ProfileConfigResponse,
   type ProfileIssue,
   type PutProfileConfigBody,
@@ -12,11 +14,13 @@ import {
 } from "@open-factory/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
+import { stringify as stringifyToml } from "smol-toml";
 import { stringify } from "yaml";
 import { z } from "zod";
 import { profileConfigQueryOptions, putProfileConfig } from "@/features/config/api";
 import { isRec } from "@/features/config/tolerant";
-import type { ConfigDraft } from "@/features/config/use-config-draft";
+import { readTomlRecord } from "@/features/config/toml-record";
+import type { ConfigDraft, SaveOptions } from "@/features/config/use-config-draft";
 import { readYamlRecord, writeYamlRecord } from "@/features/config/yaml-record";
 
 type Rec = Record<string, unknown>;
@@ -30,8 +34,19 @@ type Draft = { edits: Edits; baseHashes: ConfigHashes };
 
 export type ProfileConfigDraft = ConfigDraft<PutProfileConfigResponse>;
 
-const FILES: readonly AgentConfigFile[] = ["agent.yaml", "AGENTS.md", "settings.json", "mcp.json"];
-const NO_HASHES: ConfigHashes = { "profile.yaml": null, "settings.json": null, "mcp.json": null };
+const FILES: readonly AgentConfigFile[] = [
+  "agent.yaml",
+  "AGENTS.md",
+  "settings.json",
+  "mcp.json",
+  "codex.toml",
+];
+const NO_HASHES: ConfigHashes = {
+  "profile.yaml": null,
+  "settings.json": null,
+  "codex.toml": null,
+  "mcp.json": null,
+};
 const NO_ISSUES: readonly ProfileIssue[] = [];
 const NO_NAMES: readonly string[] = [];
 const issuesBody = z.object({ issues: z.array(profileIssueSchema) });
@@ -43,14 +58,24 @@ const jsonText = (v: unknown) => `${JSON.stringify(v, null, 2)}\n`;
  * profile.yaml's mapping (env, skills, model and the rest live there; spec §7.3). There is no persona here.
  */
 export function docFiles(doc: ConfigDoc): Files {
+  // The doc's `settings` is the harness-owned file's: codex.toml for a harness that has one, else settings.json.
+  const own = ownFileOf(doc);
   return {
     "agent.yaml": Object.keys(doc.yaml).length === 0 ? "" : stringify(doc.yaml, { lineWidth: 0 }),
     "AGENTS.md": "",
-    "settings.json": jsonText(doc.settings),
+    "settings.json": own === "settings.json" ? jsonText(doc.settings) : "",
     "mcp.json": jsonText(doc.mcp),
-    "codex.toml": "",
+    "codex.toml": own === "codex.toml" ? tomlText(doc.settings) : "",
   };
 }
+
+/** The harness-owned file a profile's `settings` part lives in (spec §9.1): its harness's registered permissions file. */
+function ownFileOf(doc: Pick<ConfigDoc, "yaml">): "settings.json" | "codex.toml" {
+  const h = harnessIdSchema.safeParse(doc.yaml.harness);
+  return h.success ? HARNESSES[h.data].permissionsFile : "settings.json";
+}
+
+const tomlText = (v: Rec) => (Object.keys(v).length === 0 ? "" : stringifyToml(v));
 
 const readJsonRecord = (text: string): Rec | null => {
   if (text.trim() === "") return {};
@@ -65,7 +90,12 @@ const readJsonRecord = (text: string): Rec | null => {
 /** The files back as the doc a save sends; null when one doesn't parse (the form only writes parsable text). */
 function filesDoc(files: Files): ConfigDoc | null {
   const yaml = readYamlRecord(files["agent.yaml"]);
-  const settings = readJsonRecord(files["settings.json"]);
+  // Never the other harness's file: a Codex profile sends codex.toml's table, never settings.json.
+  const settings = yaml
+    ? ownFileOf({ yaml }) === "codex.toml"
+      ? readTomlRecord(files["codex.toml"])
+      : readJsonRecord(files["settings.json"])
+    : null;
   const mcp = readJsonRecord(files["mcp.json"]);
   if (!yaml || !settings || !mcp || !isRec(mcp.mcpServers)) return null;
   return { yaml, settings, mcp: { ...mcp, mcpServers: mcp.mcpServers } };
@@ -127,49 +157,56 @@ export function useProfileConfigDraft(
     setRefused(null);
   }, []);
 
-  const save = useCallback(async () => {
-    if (!draft) return null;
-    const sent = filesDoc(files);
-    if (!sent) return null;
-    let r: PutProfileConfigResponse;
-    try {
-      r = await mutateAsync({ doc: sent, baseHashes: draft.baseHashes });
-    } catch (e) {
-      if (e instanceof ApiError && e.code === "changed_on_disk") {
-        setStale(true);
-        return null;
+  const save = useCallback(
+    async (opts?: SaveOptions) => {
+      if (!draft) return null;
+      const sent = filesDoc(files);
+      if (!sent) return null;
+      let r: PutProfileConfigResponse;
+      try {
+        r = await mutateAsync({
+          doc: sent,
+          baseHashes: draft.baseHashes,
+          ...(opts?.acknowledgedRisk ? { acknowledgedRisk: opts.acknowledgedRisk } : {}),
+        });
+      } catch (e) {
+        if (e instanceof ApiError && e.code === "changed_on_disk") {
+          setStale(true);
+          return null;
+        }
+        const body = e instanceof ApiError ? issuesBody.safeParse(e.body) : null;
+        if (body?.success) {
+          setRefused(body.data.issues);
+          return null;
+        }
+        throw e;
       }
-      const body = e instanceof ApiError ? issuesBody.safeParse(e.body) : null;
-      if (body?.success) {
-        setRefused(body.data.issues);
-        return null;
-      }
-      throw e;
-    }
-    // Same tick: the saved doc lands in the cache as the edits that were sent leave the draft. An edit made while
-    // the save was in flight stays, based on the saved files and their new hashes.
-    const { queryKey } = profileConfigQueryOptions(name);
-    qc.setQueryData(queryKey, (old) =>
-      old ? { ...old, doc: sent, hashes: r.hashes, issues: r.issues } : old,
-    );
-    const now = docFiles(sent);
-    setDraft((prev) => {
-      if (!prev) return null;
-      const edits: Edits = {};
-      for (const f of FILES) {
-        const e = prev.edits[f];
-        if (e && e.content !== files[f] && e.content !== now[f])
-          edits[f] = { content: e.content, base: now[f] };
-      }
-      return Object.keys(edits).length === 0 ? null : { edits, baseHashes: r.hashes };
-    });
-    setStale(false);
-    setRefused(null);
-    // What the server wrote (only the keys the form owns), and the list's summary of it.
-    void qc.invalidateQueries({ queryKey, exact: true });
-    void qc.invalidateQueries({ queryKey: ["profiles"], exact: true });
-    return r;
-  }, [draft, files, mutateAsync, name, qc]);
+      // Same tick: the saved doc lands in the cache as the edits that were sent leave the draft. An edit made while
+      // the save was in flight stays, based on the saved files and their new hashes.
+      const { queryKey } = profileConfigQueryOptions(name);
+      qc.setQueryData(queryKey, (old) =>
+        old ? { ...old, doc: sent, hashes: r.hashes, issues: r.issues } : old,
+      );
+      const now = docFiles(sent);
+      setDraft((prev) => {
+        if (!prev) return null;
+        const edits: Edits = {};
+        for (const f of FILES) {
+          const e = prev.edits[f];
+          if (e && e.content !== files[f] && e.content !== now[f])
+            edits[f] = { content: e.content, base: now[f] };
+        }
+        return Object.keys(edits).length === 0 ? null : { edits, baseHashes: r.hashes };
+      });
+      setStale(false);
+      setRefused(null);
+      // What the server wrote (only the keys the form owns), and the list's summary of it.
+      void qc.invalidateQueries({ queryKey, exact: true });
+      void qc.invalidateQueries({ queryKey: ["profiles"], exact: true });
+      return r;
+    },
+    [draft, files, mutateAsync, name, qc],
+  );
 
   const reload = useCallback(async () => {
     // Throws when the files can't be read now: the edits stay.
@@ -186,6 +223,7 @@ export function useProfileConfigDraft(
   const state = useMemo(
     () => ({
       files,
+      saved: loaded,
       dirty,
       issues,
       effective: null,
@@ -194,7 +232,7 @@ export function useProfileConfigDraft(
       bundledSkills: bundledSkills as string[],
       capabilities,
     }),
-    [files, dirty, issues, bundledSkills, capabilities],
+    [files, loaded, dirty, issues, bundledSkills, capabilities],
   );
   const meta = useMemo(() => ({ saving: isPending, stale }), [isPending, stale]);
   return useMemo(() => ({ state, actions, meta }), [state, actions, meta]);

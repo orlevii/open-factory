@@ -30,7 +30,7 @@ import { Button } from "@/components/ui/button";
 import { useHandle } from "@/features/agents/use-agent-index";
 import { readDraft, sessionDraftKey, writeDraft } from "@/lib/drafts";
 import { postInput, postInterrupt } from "./api";
-import { useCommandSource } from "./commands";
+import { useCommandSource, useCompactOnlySource } from "./commands";
 import { LINK_CLASS } from "./message-block";
 import { registerComposerFocus, repinTimeline } from "./session-commands";
 import type { SendingBlock } from "./session-state";
@@ -179,6 +179,7 @@ function sameProps(a: SessionComposerProps, b: SessionComposerProps): boolean {
     x.compacting === y.compacting &&
     x.harness === y.harness &&
     x.harnessCapabilities?.slashCommands === y.harnessCapabilities?.slashCommands &&
+    x.harnessCapabilities?.compaction === y.harnessCapabilities?.compaction &&
     x.harnessCapabilities?.interrupt === y.harnessCapabilities?.interrupt &&
     x.status === y.status &&
     x.errorKind === y.errorKind
@@ -279,9 +280,15 @@ export const Composer = memo(function SessionComposer({
   // The session view prefetches the list; an opening menu fetches it if that hasn't (`watch`).
   // A null harness (unreadable agent.yaml) offers neither: the controls are absent, never guessed.
   const slashCommands = agent.harnessCapabilities?.slashCommands === true;
+  // A harness with Compact but no list of its own: `/` offers only compact (spec §17.5).
+  const compactOnly = !slashCommands && agent.harnessCapabilities?.compaction === true;
   const interrupt = agent.harnessCapabilities?.interrupt === true;
   const target = agent.harness === null ? "the agent" : HARNESSES[agent.harness].label;
-  const completions = useMemo(() => (slashCommands ? { slash } : {}), [slash, slashCommands]);
+  const compactSource = useCompactOnlySource(target);
+  const completions = useMemo(
+    () => (slashCommands ? { slash } : compactOnly ? { slash: compactSource } : {}),
+    [slash, slashCommands, compactOnly, compactSource],
+  );
 
   // Messages still queue; only a new session delivers them (UI design §3.6).
   const waitsForNewSession =
@@ -313,7 +320,11 @@ export const Composer = memo(function SessionComposer({
       draftKey={sessionDraftKey(agentRef)}
       label={`Message to ${agent.displayName}`}
       placeholder={
-        slashCommands ? `Raw input to ${target} · / for commands` : `Raw input to ${target}`
+        slashCommands
+          ? `Raw input to ${target} · / for commands`
+          : compactOnly
+            ? `Raw input to ${target} · / for compact`
+            : `Raw input to ${target}`
       }
       onSubmit={onSubmit}
       validate={checkBody}

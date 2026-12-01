@@ -65,8 +65,8 @@ test("the agent's form: Run settings first, then its sections; no Runtime or Mod
 
 test("the profile's form: its identity, then Run settings without a credential (an unset model reads Claude Code default); no projects, persona or spawning", async () => {
   renderInRouter(
-    <DraftHarness yaml={{ description: "Reviews designs." }}>
-      {(d) => <ProfileConfigForm {...d} name="designer" />}
+    <DraftHarness yaml={{ harness: "claude", description: "Reviews designs." }}>
+      {(d) => <ProfileConfigForm {...d} name="designer" harness="claude" />}
     </DraftHarness>,
   );
   await screen.findByRole("heading", { level: 2, name: "Run settings" });

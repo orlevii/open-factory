@@ -21,8 +21,10 @@ import {
   type ConfigDoc,
   type ConfigHashes,
   canonicalJson,
+  configFilesFor,
   HARNESS_CONFIG_FILES,
   HARNESS_FIXED,
+  HARNESSES,
   type HarnessId,
   harnessIdSchema,
   isReservedProfileName,
@@ -44,6 +46,7 @@ import {
 } from "@open-factory/shared";
 import { and, eq, inArray, isNull, notInArray } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
+import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
 import { stringify } from "yaml";
 import type { AgentConfigStore } from "../agents/config-store.ts";
 import {
@@ -722,14 +725,39 @@ export class ProfileIndex {
     };
   }
 
+  /** A profile's harness, read from its own profile.yaml (the harness can't change); undefined when unreadable. */
+  private async harnessInDir(dir: string) {
+    const buf = await readOrNull(path.join(dir, "profile.yaml"));
+    const y = buf ? parseYaml(buf.toString("utf8")).value : undefined;
+    const h = harnessIdSchema.safeParse(isRecord(y) ? y.harness : undefined);
+    return h.success ? h.data : undefined;
+  }
+
+  /**
+   * The harness-owned file the form's `settings` part is read from and written to (spec §9.1): the harness's
+   * registered permissions file (settings.json while the harness is unreadable, as the validator does).
+   */
+  private async settingsFileOf(dir: string): Promise<"settings.json" | "codex.toml"> {
+    const h = await this.harnessInDir(dir);
+    return h ? HARNESSES[h].permissionsFile : "settings.json";
+  }
+
+  /** The hashes of the files the editor sends back, by file name; a file the profile's harness doesn't own is null. */
   private async configHashes(dir: string): Promise<ConfigHashes> {
-    const [y, s, m] = await Promise.all(
-      CONFIG_FILES.map(async (f) => {
+    const files = configFilesFor(await this.harnessInDir(dir));
+    const out: ConfigHashes = {
+      "profile.yaml": null,
+      "settings.json": null,
+      "codex.toml": null,
+      "mcp.json": null,
+    };
+    await Promise.all(
+      files.map(async (f) => {
         const buf = await readOrNull(path.join(dir, f));
-        return buf ? fileHash(buf) : null;
+        out[f] = buf ? fileHash(buf) : null;
       }),
     );
-    return { "profile.yaml": y ?? null, "settings.json": s ?? null, "mcp.json": m ?? null };
+    return out;
   }
 
   /**
@@ -750,17 +778,14 @@ export class ProfileIndex {
     const dir = this.folder(name);
     if (!(await isDir(dir))) throw notFound(name);
     return this.locks.run(name, async () => {
+      const own = await this.settingsFileOf(dir);
       const current = {
         "profile.yaml": await readOrNull(path.join(dir, "profile.yaml")),
-        "settings.json": await readOrNull(path.join(dir, "settings.json")),
+        settings: await readOrNull(path.join(dir, own)),
         "mcp.json": await readOrNull(path.join(dir, "mcp.json")),
       };
       if (!current["profile.yaml"]) throw notFound(name);
-      const hashes: ConfigHashes = {
-        "profile.yaml": fileHash(current["profile.yaml"]),
-        "settings.json": current["settings.json"] ? fileHash(current["settings.json"]) : null,
-        "mcp.json": current["mcp.json"] ? fileHash(current["mcp.json"]) : null,
-      };
+      const hashes = await this.configHashes(dir);
       if (CONFIG_FILES.some((f) => hashes[f] !== baseHashes[f]))
         throw new ApiError(
           409,
@@ -807,8 +832,20 @@ export class ProfileIndex {
       const next: Partial<Record<ProfileFile, string>> = {};
       const yamlOut = applyConfigToYaml(yamlText, doc.yaml);
       if (yamlOut !== yamlText) next["profile.yaml"] = yamlOut;
+      // codex.toml is TOML: the form's part is serialized from the doc (comments in it don't survive a form edit).
+      const toml = (want: Record<string, unknown>) => {
+        const buf = current.settings;
+        let have: unknown = {};
+        try {
+          have = buf ? parseToml(buf.toString("utf8")) : {};
+        } catch {
+          have = undefined;
+        }
+        if (have !== undefined && canonicalJson(have) === canonicalJson(want)) return;
+        next["codex.toml"] = stringifyToml(want);
+      };
       const json = (file: "settings.json" | "mcp.json", want: unknown, empty: unknown) => {
-        const buf = current[file];
+        const buf = file === "mcp.json" ? current["mcp.json"] : current.settings;
         const have = buf ? parseJson(buf.toString("utf8")) : { value: empty };
         // Top-level keys the form doesn't know (mcp.json's) are the file's own: they stay.
         const merged =
@@ -818,7 +855,8 @@ export class ProfileIndex {
         if (!have.error && canonicalJson(have.value) === canonicalJson(merged)) return;
         next[file] = `${JSON.stringify(merged, null, 2)}\n`;
       };
-      json("settings.json", doc.settings, {});
+      if (own === "codex.toml") toml(doc.settings);
+      else json("settings.json", doc.settings, {});
       json("mcp.json", doc.mcp, { mcpServers: {} });
 
       const v = await validateProfile(

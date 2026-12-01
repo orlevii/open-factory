@@ -43,11 +43,11 @@ const detail = () => ({
 });
 const config = (): ProfileConfigResponse => ({
   doc: {
-    yaml: { display_name: "Designer", description: "Reviews designs." },
+    yaml: { harness: "claude", display_name: "Designer", description: "Reviews designs." },
     settings: {},
     mcp: { mcpServers: {} },
   },
-  hashes: { "profile.yaml": "h-y1", "settings.json": "h-s1", "mcp.json": null },
+  hashes: { "profile.yaml": "h-y1", "settings.json": "h-s1", "codex.toml": null, "mcp.json": null },
   issues: [],
   bundledSkills: [],
 });
@@ -59,7 +59,12 @@ beforeEach(() => {
     "GET /api/profiles/designer/config": () => json(config()),
     "PUT /api/profiles/designer/config": () =>
       json({
-        hashes: { "profile.yaml": "h-y2", "settings.json": "h-s1", "mcp.json": null },
+        hashes: {
+          "profile.yaml": "h-y2",
+          "settings.json": "h-s1",
+          "codex.toml": null,
+          "mcp.json": null,
+        },
         issues: [],
       }),
     "GET /api/library/skills": () => json({ hostDir: "/s", groups: [] }),

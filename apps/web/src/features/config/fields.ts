@@ -20,6 +20,8 @@ export const CONFIG_FIELDS = [
   "maySpawn",
   "projects",
   "mcp",
+  "codexWebSearch",
+  "forbiddenCommands",
 ] as const;
 export type ConfigField = (typeof CONFIG_FIELDS)[number];
 
@@ -40,6 +42,8 @@ export const FIELD_PATHS: Readonly<Record<ConfigField, readonly string[]>> = {
   maySpawn: ["yaml", "may_spawn"],
   projects: ["yaml", "projects"],
   mcp: ["mcp", "mcpServers"],
+  codexWebSearch: ["codex", "web_search"],
+  forbiddenCommands: ["codex", "forbidden_commands"],
 };
 
 const BY_PATH = new Map<string, ConfigField>(

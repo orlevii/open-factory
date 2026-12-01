@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { AgentMenu } from "@/features/agents/agent-menu";
 import { AgentName } from "@/features/agents/agent-tree";
+import { LocalFullAccessBadge, useLocalRiskLabel } from "@/features/agents/local-risk";
 import { CONFIG_PAGE_COPY } from "@/features/config/messages";
 import {
   AGENT_DETAILS_ID,
@@ -136,6 +137,7 @@ export const AgentHeader = memo(function AgentHeader({
           ) : (
             <span className="shrink-0">{badges}</span>
           )}
+          <LocalRiskSubtitle agent={agent} />
           <LiveLine fact={fact} sessionOf={view === "chat" ? agent.ref : undefined} />
           <BackgroundTasks
             key={agent.ref}
@@ -178,6 +180,17 @@ export const AgentHeader = memo(function AgentHeader({
     />
   );
 });
+
+/** "Codex · Local ⚠ full access" for a local run that widens access (spec §17.1a): plain Geist, a standing fact. */
+function LocalRiskSubtitle({ agent }: { agent: AgentSummary }) {
+  const label = useLocalRiskLabel(agent.harness, agent.runtime);
+  if (!label) return null;
+  return (
+    <span className="min-w-0 truncate text-[0.8125rem] text-muted-foreground">
+      {label} · <LocalFullAccessBadge inline />
+    </span>
+  );
+}
 
 function AgentActions({
   agent,

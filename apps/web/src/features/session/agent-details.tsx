@@ -39,6 +39,7 @@ import { MOBILE, useMedia, WIDE, XWIDE } from "@/lib/breakpoints";
 import { usePref } from "@/lib/prefs";
 import { useShortcut } from "@/lib/shortcuts";
 import { isTerminated } from "../agents/is-terminated";
+import { LocalFullAccessBadge, useLocalRiskLabel } from "../agents/local-risk";
 import { agentsListQueryOptions } from "./api";
 import { BackgroundTaskRow } from "./background-task-row";
 import { CronsSegment } from "./crons-popover";
@@ -524,6 +525,7 @@ function ImageRef({ reference }: { reference: string }) {
 }
 
 function Runtime({ agent }: { agent: AgentSummary }) {
+  const riskLabel = useLocalRiskLabel(agent.harness, agent.runtime);
   // The restart that is pending applies these lines ("model: sonnet → opus"); a row says so only for its own.
   const pendingFor = (field: "model" | "effort") =>
     agent.restartPending && agent.restartChanges.some((l) => l.startsWith(field));
@@ -590,7 +592,8 @@ function Runtime({ agent }: { agent: AgentSummary }) {
         )}
       </dl>
       {agent.runtime === "local" && (
-        <p className="flex flex-wrap items-center gap-x-1.5">
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          {riskLabel ? <LocalFullAccessBadge /> : null}
           <span>
             Unsandboxed
             {agent.runtimeDisabled && (

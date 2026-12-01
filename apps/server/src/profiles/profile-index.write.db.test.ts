@@ -1,8 +1,17 @@
-import { mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { schema } from "@open-factory/db";
 import { HARNESS_FIXED, LOCAL_RUNTIME_REFUSAL } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
+import { parse as parseToml } from "smol-toml";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { OrgRefusedError } from "../agents/errors.ts";
 import { seedConfigAgent } from "../agents/testing/config-agents.ts";
@@ -338,6 +347,38 @@ test("the form writes display_name and description through writeConfig", async (
     "# mine\nharness: claude\ndescription: New. # note\neffort: high\ndisplay_name: Form\n",
   );
   expect((await idx.scanOne("form"))?.config?.displayName).toBe("Form");
+});
+
+test("a Codex profile's form writes codex.toml (never settings.json), and its hash is keyed codex.toml", async () => {
+  h.write("cx", {
+    "profile.yaml": "harness: codex\ndescription: The cx profile.\n",
+    "codex.toml": 'web_search = "live"\n',
+  });
+  await idx.scan();
+  const cfg = await idx.readConfig("cx");
+  if (!cfg.doc) throw new Error("cx should be valid");
+  expect(cfg.doc.settings).toEqual({ web_search: "live" });
+  expect(cfg.hashes["codex.toml"]).toBe(h.hashOf("cx", "codex.toml"));
+  expect(cfg.hashes["settings.json"]).toBeNull();
+  const res = await idx.writeConfig(
+    "cx",
+    { ...cfg.doc, settings: { web_search: "disabled", forbidden_commands: [["git", "push"]] } },
+    cfg.hashes,
+    human as Extract<typeof human, { kind: "human" }>,
+  );
+  expect(res.changed).toBe(true);
+  expect(existsSync(h.fileOf("cx", "settings.json"))).toBe(false);
+  expect(parseToml(h.read("cx", "codex.toml"))).toEqual({
+    web_search: "disabled",
+    forbidden_commands: [["git", "push"]],
+  });
+  expect(res.hashes["codex.toml"]).toBe(h.hashOf("cx", "codex.toml"));
+  expect(res.hashes["settings.json"]).toBeNull();
+  // A stale hash is refused against codex.toml.
+  writeFileSync(h.fileOf("cx", "codex.toml"), 'web_search = "live"\n');
+  await expect(
+    idx.writeConfig("cx", cfg.doc, res.hashes, human as Extract<typeof human, { kind: "human" }>),
+  ).rejects.toMatchObject({ code: "changed_on_disk" });
 });
 
 test("the lock holds a write: a loadValid started mid-write waits and sees the written file", async () => {

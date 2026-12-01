@@ -1,8 +1,7 @@
 import type { EditorState } from "@codemirror/state";
 import {
   ApiError,
-  CONFIG_FILES,
-  HARNESSES,
+  configFilesFor,
   PROFILE_FILES,
   type ProfileDetail,
   type ProfileFile,
@@ -65,13 +64,18 @@ import { useProfileConfigDraft } from "./use-profile-config-draft";
 
 /** The Configuration tab, then one tab per file. */
 type Tab = "config" | ProfileFile;
-/** The file tabs a profile shows: a harness-owned file (codex.toml) only for a profile of a harness that has it. */
+/**
+ * The config files a profile holds (the form's): profile.yaml, mcp.json and its harness's own file. The one-draft-per-file
+ * lock, the form's refresh and the file tabs follow this list, so a Codex profile's codex.toml is a config file and its
+ * settings.json is not.
+ */
+const configFilesOf = (profile: ProfileDetail): readonly ProfileFile[] =>
+  configFilesFor(profile.config?.harness);
+/** The file tabs a profile shows: its config files and AGENTS.md, never another harness's file. */
 const shownFilesOf = (profile: ProfileDetail): readonly ProfileFile[] => {
-  const harness = profile.config?.harness;
-  const owns = (f: ProfileFile) => (harness ? HARNESSES[harness].configFiles.includes(f) : false);
-  return PROFILE_FILES.filter((f) => f !== "codex.toml" || owns(f));
+  const mine = configFilesOf(profile);
+  return PROFILE_FILES.filter((f) => f === "AGENTS.md" || (mine as readonly string[]).includes(f));
 };
-const isConfigFile = (f: ProfileFile) => (CONFIG_FILES as readonly string[]).includes(f);
 
 type FileState = {
   content: string;
@@ -121,7 +125,7 @@ const LANGUAGE: Record<ProfileFile, Lang> = {
   "profile.yaml": "yaml",
   "AGENTS.md": "markdown",
   "settings.json": "json",
-  // The profile editor's codex.toml tab is Task 13's; the type only needs a language.
+  // TOML has no grammar in the editor yet: plain text, with the Configuration tab's form as the checked way to edit it.
   "codex.toml": "plain",
   "mcp.json": "json",
 };
@@ -139,6 +143,9 @@ export function ProfileEditor({ profile }: { profile: ProfileDetail }) {
   const navigate = useNavigate();
   const [files, setFiles] = useState(() => initial(profile));
   const shownFiles = shownFilesOf(profile);
+  const harness = profile.config?.harness;
+  const configFiles = useMemo(() => configFilesFor(harness), [harness]);
+  const isConfigFile = (f: ProfileFile) => (configFiles as readonly string[]).includes(f);
   const [issues, setIssues] = useState<ProfileIssue[]>(profile.issues);
   // Configuration first when the profile is valid; a broken one opens on profile.yaml, the way to fix it.
   const [tab, setTab] = useState<Tab>(() =>
@@ -177,7 +184,7 @@ export function ProfileEditor({ profile }: { profile: ProfileDetail }) {
   }, [undone]);
 
   // R2, one draft per file: a dirty config file locks the form, and a dirty form locks the config files.
-  const lockedBy = CONFIG_FILES.find((f) => isDirty(files[f]));
+  const lockedBy = configFiles.find((f) => isDirty(files[f]));
   const formDirty = d.state.dirty.size > 0;
   const dirty = shownFiles.some((f) => isDirty(files[f])) || formDirty;
   useBlocker({
@@ -304,7 +311,7 @@ export function ProfileEditor({ profile }: { profile: ProfileDetail }) {
     const fresh = await qc.fetchQuery({ ...profileQueryOptions(name), staleTime: 0 });
     const next = initial(fresh);
     const now = latestFiles.current;
-    const moved = CONFIG_FILES.filter(
+    const moved = configFiles.filter(
       (f) => !isDirty(now[f]) && next[f].baseHash !== now[f].baseHash,
     );
     for (const f of moved) {
@@ -325,7 +332,7 @@ export function ProfileEditor({ profile }: { profile: ProfileDetail }) {
     }
     seq.current++;
     setIssues(fresh.issues);
-  }, [qc, name, states]);
+  }, [qc, name, states, configFiles]);
 
   function failed(f: ProfileFile, e: unknown, fallback: string) {
     if (e instanceof ApiError && e.status === 404) return setGone(true);

@@ -45,6 +45,7 @@ const YAML_KEYS: Partial<Record<SectionId, readonly string[]>> = {
 const FILE_SECTION: Partial<Record<AgentConfigFile, SectionId>> = {
   "mcp.json": "mcp",
   "settings.json": "permissions",
+  "codex.toml": "permissions",
   "AGENTS.md": "persona",
 };
 

@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@open-factory/db";
@@ -625,4 +625,68 @@ test("the create body refuses a Codex oauth_token (400 by schema)", () => {
     value: "sk-test-FAKE",
   });
   expect(r.success).toBe(false);
+});
+
+async function mkCred(name: string) {
+  result = { ok: true };
+  await svc.create({ name, harness: "claude", kind: "api_key", value: "k", expiresAt: null });
+}
+
+async function profileNaming(name: string, credential: string, opts: { unparsed?: boolean } = {}) {
+  const dir = path.join(home, "profiles", name);
+  mkdirSync(dir, { recursive: true });
+  const raw = `harness: claude\ncredential: ${credential}\n`;
+  writeFileSync(path.join(dir, "profile.yaml"), raw);
+  await t.db.insert(schema.profiles).values({
+    name,
+    path: dir,
+    config: opts.unparsed
+      ? null
+      : ({ harness: "claude", credential, bundledSkills: [] } as unknown as never),
+    issues: [],
+    contentHash: "h",
+    valid: !opts.unparsed,
+    scannedAt: new Date(),
+  });
+}
+
+test("deleting a credential only a profile names is refused with 409 and lists the profile", async () => {
+  await mkCred("prof-only");
+  await profileNaming("designer", "prof-only");
+  await expect(svc.remove("prof-only")).rejects.toMatchObject({
+    status: 409,
+    code: "credential_in_use",
+    message: "Used by 1 profile. Switch them first.",
+    extra: { usedBy: [], archivedUsedBy: [], profiles: ["designer"] },
+  });
+  expect(await rowOf("prof-only")).toBeTruthy();
+});
+
+test("a profile whose yaml is invalid still blocks the delete through its raw yaml", async () => {
+  await mkCred("raw-named");
+  await profileNaming("broken-prof", "raw-named", { unparsed: true });
+  await expect(svc.remove("raw-named")).rejects.toMatchObject({
+    code: "credential_in_use",
+    extra: { profiles: ["broken-prof"] },
+  });
+});
+
+test("the in-use message names agents and counts profiles", async () => {
+  await mkCred("shared");
+  await agentUsing("dev", "shared");
+  await agentUsing("lead2", "shared");
+  await profileNaming("p-one", "shared");
+  await profileNaming("p-two", "shared");
+  await expect(svc.remove("shared")).rejects.toMatchObject({
+    message: "Used by @dev, @lead2 and 2 profiles. Switch them first.",
+    extra: { usedBy: ["dev", "lead2"], profiles: ["p-one", "p-two"] },
+  });
+});
+
+test("a credential's summary counts the profiles that name it", async () => {
+  await mkCred("counted");
+  await profileNaming("p-counted", "counted");
+  const s = (await svc.list()).find((c) => c.name === "counted");
+  expect(s?.profilesUsing).toBe(1);
+  expect((await svc.list()).find((c) => c.name === "prof-only")?.profilesUsing).toBe(1);
 });

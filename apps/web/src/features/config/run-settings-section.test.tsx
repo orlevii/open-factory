@@ -49,6 +49,7 @@ const credential = (name: string, harness = "claude") => ({
   rejected: false,
   usedBy: [],
   archivedUsedBy: [],
+  profilesUsing: 0,
   rateLimit: null,
 });
 

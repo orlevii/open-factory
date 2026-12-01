@@ -35,7 +35,7 @@ type Raw = Record<string, unknown>;
  * when turns with usage were summed and none has a cost; 0 for no usage at all), `costComplete` is false when any
  * summed turn with usage has no cost.
  */
-const SUMS = sql`case when count(input_tokens) = 0 then 0 else sum(cost_usd) end as "costUsd",
+const SUMS = sql`coalesce(sum(cost_usd), case when count(input_tokens) = 0 then 0 end) as "costUsd",
   coalesce(bool_and(cost_usd is not null or input_tokens is null), true) as "costComplete",
   coalesce(sum(coalesce(input_tokens, 0)), 0) as "inputTokens",
   coalesce(sum(coalesce(output_tokens, 0)), 0) as "outputTokens",

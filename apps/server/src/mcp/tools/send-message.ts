@@ -1,4 +1,4 @@
-import { sendMessageToolSchema } from "@open-factory/shared";
+import { type HarnessId, sendMessageToolSchema } from "@open-factory/shared";
 import type { Router } from "../../messaging/router.ts";
 import { UnknownMentionsError } from "../../principals/principal-text.ts";
 import {
@@ -15,7 +15,11 @@ import {
  * `send_message(to[], body, urgent?)` (spec §6.1, I1 §4.4). The sender is always the token's agent; returns once the row is
  * committed and handed to the recipient, never waiting for a wake or a start.
  */
-export function sendMessageTool(router: Pick<Router, "send">): ToolRegistration {
+export function sendMessageTool(
+  router: Pick<Router, "send">,
+  /** The caller's harness: how its MCP client names the calling tool row (see `callIdOf`). */
+  harness: HarnessId | undefined,
+): ToolRegistration {
   return {
     register(server: McpServer) {
       server.registerTool(
@@ -29,7 +33,7 @@ export function sendMessageTool(router: Pick<Router, "send">): ToolRegistration 
           let sent: Awaited<ReturnType<typeof router.send>>;
           try {
             sent = await router.send(
-              { agentId: callerOf(tctx), callId: callIdOf(tctx) },
+              { agentId: callerOf(tctx), callId: callIdOf(tctx, harness) },
               args.to,
               args.body,
               args.urgent ?? false,

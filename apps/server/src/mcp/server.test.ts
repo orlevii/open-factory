@@ -169,13 +169,41 @@ test("callerOf refuses a call without an authenticated agent", () => {
 });
 
 test("callIdOf keeps only a well-formed Claude tool-use id", () => {
-  const of = (v: unknown) => callIdOf({ mcpReq: { _meta: { "claudecode/toolUseId": v } } });
+  const of = (v: unknown) =>
+    callIdOf({ mcpReq: { _meta: { "claudecode/toolUseId": v } } }, "claude");
   expect(of("toolu_01ABCxyz")).toBe("toolu_01ABCxyz");
   expect(of(undefined)).toBeNull();
   expect(of(42)).toBeNull();
   expect(of("toolu_")).toBeNull();
   expect(of("x<script>")).toBeNull();
   expect(of(`toolu_${"a".repeat(200)}`)).toBeNull();
+});
+
+test("callIdOf reads a Codex caller's _meta.callId (its mcpToolCall item id), and only for Codex", () => {
+  // The `_meta` Codex 0.172.0 sent with a send_message call in the T-8 end-to-end run (ids kept, values scrubbed).
+  const meta = {
+    progressToken: 0,
+    callId: "exec-a966a6e2-2d1b-4a12-9ac0-186fdeb0fda8",
+    "x-codex-turn-metadata": {},
+    threadId: "01a23233-3155-74a2-b152-974d51fc353c",
+    sessionId: "01a23233-3155-74a2-b152-974d51fc353c",
+    windowId: "01a23233-3155-74a2-b152-974d51fc353c:0",
+    itemId: "ctc_0aa7d6771f02e7ec016b0ee8bd2a7087d284f2cd195433c9a4",
+  };
+  expect(callIdOf({ mcpReq: { _meta: meta } }, "codex")).toBe(meta.callId);
+  // Each harness reads only its own key: a Claude caller never links by Codex's, nor the reverse.
+  expect(callIdOf({ mcpReq: { _meta: meta } }, "claude")).toBeNull();
+  expect(
+    callIdOf({ mcpReq: { _meta: { "claudecode/toolUseId": "toolu_01ABC" } } }, "codex"),
+  ).toBeNull();
+  const of = (v: unknown) => callIdOf({ mcpReq: { _meta: { callId: v } } }, "codex");
+  expect(of(undefined)).toBeNull();
+  expect(of(7)).toBeNull();
+  expect(of("")).toBeNull();
+  expect(of("x<script>")).toBeNull();
+  expect(of("a".repeat(121))).toBeNull();
+  // No process, no harness: no link.
+  expect(callIdOf({ mcpReq: { _meta: meta } }, undefined)).toBeNull();
 });
 
 test("an agent id smuggled in the arguments is ignored: list_peers answers for the authenticated caller", async () => {

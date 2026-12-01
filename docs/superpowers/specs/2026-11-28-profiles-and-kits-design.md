@@ -265,7 +265,7 @@ Unchanged in behaviour. `config/` and `workspace/` stay with an archived agent, 
 | permission mode | the profile's, exactly (T-8 §9.3) |
 | deny rules | the profile's, exactly (T-8 §9.3) |
 
-- The spawned agent's projects and credential follow its spawner live at each start (today's behaviour), so `agent.yaml` for a spawned agent holds no `projects`. It holds a `credential` only when its profile names one (copied at spawn); otherwise the resolver reads the credential from a same-harness spawner (T-8 §9.4).
+- The spawned agent's projects follow its spawner live at each start (today's behaviour), so its `agent.yaml` holds no `projects`. Its credential is the profile's, copied into its `agent.yaml` at spawn; when the profile names none, the resolver reads a same-harness spawner's credential live (T-8 §9.4). A child with its own credential counts as a user of it (delete is refused, rotation restarts the child); one without follows its spawner's.
 - `inheritFrom` loses its secret intersection and its `dropped.secrets`. It keeps the runtime and mode refusals and the project note (no deny union, T-8 §9.3).
 
 ## 10. Who can edit what: security boundaries

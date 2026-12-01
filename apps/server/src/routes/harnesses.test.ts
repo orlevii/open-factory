@@ -49,3 +49,21 @@ test("a harness whose binary doesn't run is reported not installed", async () =>
   expect(created.statusCode).toBe(409);
   expect(created.json().error.message).toBe("Claude Code isn't installed on this server.");
 });
+
+test("GET /api/harnesses/:id/models needs a session, 404s an unknown harness, and lists a harness's models", async () => {
+  h = await makeTestApp();
+  expect(
+    (await h.app.inject({ method: "GET", url: "/api/harnesses/claude/models" })).statusCode,
+  ).toBe(401);
+  const or = await signUp(h.app, { handle: "or" });
+  const get = (id: string) =>
+    h?.app.inject({
+      method: "GET",
+      url: `/api/harnesses/${id}/models`,
+      headers: { cookie: or.cookie },
+    });
+  expect((await get("nope"))?.statusCode).toBe(404);
+  const ok = await get("claude");
+  expect(ok?.statusCode).toBe(200);
+  expect(ok?.json().models.map((m: { id: string }) => m.id)).toContain("sonnet");
+});

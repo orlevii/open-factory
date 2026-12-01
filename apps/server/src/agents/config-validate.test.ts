@@ -36,9 +36,11 @@ const check = (
     persistent?: boolean;
     persona?: string;
     handle?: string;
+    efforts?: (harness: HarnessId, model: string | undefined) => readonly string[];
   } = {},
 ) =>
   validateConfigWrite({
+    ...(o.efforts ? { efforts: o.efforts } : {}),
     target: "agent",
     persistent: o.persistent ?? true,
     before: o.before === undefined ? doc({}) : o.before,
@@ -584,5 +586,40 @@ describe("the credential is for the agent's harness", () => {
       }),
     ).toEqual([]);
     expect(check(doc({ credential: "work" }), { actor: agent })).toEqual([]);
+  });
+});
+
+describe("effort per model (spec §13.6)", () => {
+  const codex = (yaml: Record<string, unknown>) =>
+    doc({ harness: "codex", credential: "openai-key", ...yaml });
+  const efforts = (_h: HarnessId, model: string | undefined) =>
+    model === "gpt-6-luna" ? ["low", "medium"] : model === undefined ? ["low", "ultra"] : [];
+
+  test("an effort the model lacks is refused with the model's name", () => {
+    expect(
+      messages(codex({ model: "gpt-6-luna", effort: "ultra" }), { efforts, before: null }),
+    ).toEqual(["gpt-6-luna doesn't support effort ultra."]);
+  });
+  test("an effort the model has passes", () => {
+    expect(
+      messages(codex({ model: "gpt-6-luna", effort: "low" }), { efforts, before: null }),
+    ).toEqual([]);
+  });
+  test("with no model the default model's efforts decide", () => {
+    expect(messages(codex({ effort: "ultra" }), { efforts, before: null })).toEqual([]);
+    expect(messages(codex({ effort: "medium" }), { efforts, before: null })).toEqual([
+      "Codex doesn't support effort medium.",
+    ]);
+  });
+  test("a model whose efforts are unknown is not judged", () => {
+    expect(
+      messages(codex({ model: "mystery", effort: "ultra" }), { efforts, before: null }),
+    ).toEqual([]);
+  });
+  test("Claude's efforts are judged the same way", () => {
+    const claude = (_h: HarnessId) => ["low", "high"];
+    expect(messages(doc({ effort: "max" }), { efforts: claude })).toEqual([
+      "Claude Code doesn't support effort max.",
+    ]);
   });
 });

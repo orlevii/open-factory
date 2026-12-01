@@ -17,6 +17,8 @@ import {
 } from "@open-factory/shared";
 import { and, asc, eq } from "drizzle-orm";
 import { ApiError } from "../errors.ts";
+import { effortLookupFor } from "../harnesses/efforts.ts";
+import type { HarnessRegistry } from "../harnesses/types.ts";
 import type { KitIndex } from "../kits/kit-index.ts";
 import {
   type AgentRecord,
@@ -139,6 +141,8 @@ export class ConfigService {
       /** The identity half of a configure: its checks and restart set are `AgentService.planUpdate`'s. */
       agents: Pick<AgentService, "planUpdate" | "writePlan" | "summary">;
       log: Pick<RuntimeLog, "error">;
+      /** Judges an effort against the model (spec §13.6); without it no effort is checked. */
+      harnesses?: Pick<HarnessRegistry, "get">;
     },
   ) {}
 
@@ -202,7 +206,9 @@ export class ConfigService {
         secrets: {},
       };
     // Hand edits aren't validated at write: they show here as issues (spec §10.2).
+    const efforts = await effortLookupFor(this.d.harnesses, parsed.doc);
     const issues = validateConfigWrite({
+      ...(efforts ? { efforts } : {}),
       target: "agent",
       persistent: row.kind === "persistent",
       before: parsed.doc,
@@ -495,7 +501,9 @@ export class ConfigService {
         ? await this.d.kits.locallyCarried(strs(after.doc.yaml.kits).filter((k) => !hadKits.has(k)))
         : new Set<string>();
     const persona = changes["AGENTS.md"]?.content;
+    const efforts = await effortLookupFor(this.d.harnesses, after.doc);
     const issues = validateConfigWrite({
+      ...(efforts ? { efforts } : {}),
       target: "agent",
       persistent: true,
       before: beforeDoc,

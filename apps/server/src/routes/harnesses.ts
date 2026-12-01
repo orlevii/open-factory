@@ -1,6 +1,8 @@
-import { harnessListSchema } from "@open-factory/shared";
+import { harnessIdSchema, harnessListSchema } from "@open-factory/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
+import { z } from "zod";
 import { requireUser } from "../auth/require-user.ts";
+import { ApiError } from "../errors.ts";
 import type { HarnessRegistry } from "../harnesses/types.ts";
 
 /** The harnesses and whether the boot probe found each installed (spec §6.2). */
@@ -19,4 +21,31 @@ export const harnessRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }
       runtimes: [...a.runtimes],
     })),
   }));
+  /** The models a harness offers, with each one's efforts where it has them (spec §13.6); Configure's suggestions. */
+  app.get(
+    "/api/harnesses/:id/models",
+    {
+      schema: {
+        params: z.object({ id: z.string() }),
+        response: {
+          200: z.object({
+            models: z.array(
+              z.object({
+                id: z.string(),
+                label: z.string().optional(),
+                default: z.boolean().optional(),
+                efforts: z.array(z.string()).optional(),
+                defaultEffort: z.string().optional(),
+              }),
+            ),
+          }),
+        },
+      },
+    },
+    async (req) => {
+      const id = harnessIdSchema.safeParse(req.params.id);
+      if (!id.success) throw new ApiError(404, "harness_not_found", "No such harness");
+      return { models: await harnesses.get(id.data).models() };
+    },
+  );
 };

@@ -74,7 +74,7 @@ test.each([
 });
 
 test("strict: bad values are errors", () => {
-  const bad = [{ effort: "huge" }, { skills: [".."] }, { secrets: ["PATH"] }, { modle: "opus" }];
+  const bad = [{ effort: "Huge!" }, { skills: [".."] }, { secrets: ["PATH"] }, { modle: "opus" }];
   for (const b of bad)
     expect(parseProfileYaml("x1", { harness: "claude", description: "d", ...b }).success).toBe(
       false,

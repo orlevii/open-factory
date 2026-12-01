@@ -292,22 +292,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     changes: () => configChanges,
   });
   await kits.ensureDefault();
-  const profiles: ProfileIndex = new ProfileIndex({
-    db: deps.db,
-    config,
-    library,
-    policy,
-    configs: configStore,
-    kits,
-    log: app.log,
-  });
-  const resolver = new ConfigResolver({
-    configs: configStore,
-    library,
-    kits,
-    serverImage: config.defaultImage,
-    warmWindowMinutes: () => settings.get().warmWindowMinutes,
-  });
   const harnesses = buildHarnessRegistry({
     bins: config.harnessBins,
     image: { docker: deps.imageProbe ?? docker, ref: config.defaultImage },
@@ -321,6 +305,23 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   });
   // Once, at boot: a harness whose binary doesn't run is reported not installed, and the server still starts.
   await harnesses.probe();
+  const profiles: ProfileIndex = new ProfileIndex({
+    db: deps.db,
+    config,
+    library,
+    policy,
+    configs: configStore,
+    kits,
+    log: app.log,
+    harnesses,
+  });
+  const resolver = new ConfigResolver({
+    configs: configStore,
+    library,
+    kits,
+    serverImage: config.defaultImage,
+    warmWindowMinutes: () => settings.get().warmWindowMinutes,
+  });
   const workspace = new Workspace({
     factoryHome: config.factoryHome,
     library,
@@ -463,6 +464,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     configChanges,
     agents,
     log: app.log,
+    harnesses,
   });
   app.decorate("configs", configs);
   app.decorate("configStore", configStore);

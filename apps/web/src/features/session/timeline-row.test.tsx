@@ -80,6 +80,7 @@ test("timeline: hibernated, process_started reasons (nothing after session_reset
     { type: "process_started", resumed: true, reason: "message" },
     { type: "process_started", resumed: true, reason: "crash_recovery" },
     { type: "process_started", resumed: true, reason: "restart" },
+    { type: "process_started", resumed: true, reason: "auth_retry" },
     { type: "process_started", resumed: true, reason: "boot_resume" },
     { type: "process_started", resumed: false, reason: "message" },
     { type: "session_reset", by: "@or" },
@@ -115,6 +116,7 @@ test("timeline: hibernated, process_started reasons (nothing after session_reset
     "Woke up",
     "Resumed after a crash",
     "Restarted",
+    "Restarted",
     "Resumed after the server restarted",
     "Started a new session",
     "New session started by @or. Earlier history stays above; the agent no longer remembers it.",
@@ -131,7 +133,7 @@ test("timeline: hibernated, process_started reasons (nothing after session_reset
     "The process stopped unexpectedly",
     "The process stopped",
   ]);
-  const crash = els[19] as HTMLElement;
+  const crash = els[20] as HTMLElement;
   expect(crash.querySelector("details")).not.toBeNull();
   expect(crash.querySelector("details")?.open).toBe(false);
 });

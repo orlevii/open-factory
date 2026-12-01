@@ -551,6 +551,8 @@ export class AgentRuntime {
   private turnStartedAt: string | undefined;
   /** The credential the live process was launched with (`reload()` may move the agent since); cleared on exit. */
   private procCredentialId: string | undefined;
+  /** A ChatGPT credential's auth failure already restarted this agent; reset by any successful turn (spec §8.3). */
+  private authRestarted = false;
   private lastUsage: Extract<HarnessEvent, { type: "usage" }> | undefined;
   private queue: Entry[] = [];
   /**
@@ -3354,6 +3356,7 @@ export class AgentRuntime {
         break;
       case "turn_end": {
         this.bg.endTurn(); // a tool call that never started a task won't get one now
+        if (!e.isError) this.authRestarted = false;
         const turnId = this.openTurnId;
         // I9 §4.8: whether this turn end settles the batches written before it began (see the close below).
         const settles = !e.originKind || e.numTurns !== 0;
@@ -3541,10 +3544,23 @@ export class AgentRuntime {
     e: Extract<HarnessEvent, { type: "error" }>,
   ): Promise<boolean> {
     if (this.procHarness === undefined || e.fix !== "credentials") return false;
+    const credential = this.procCredentialId
+      ? await this.d.store.credentialIdentity(this.procCredentialId)
+      : undefined;
     const bad = this.d.harnesses
       .get(this.procHarness)
-      .classifyCredentialError?.(e, { handle: this.agent.handle });
+      .classifyCredentialError?.(e, {
+        handle: this.agent.handle,
+        ...(credential ? { credential } : {}),
+      });
     if (!bad) return false;
+    if (bad.retryOnce && !this.authRestarted) {
+      // Review Focus 5: one silent restart per episode (the exit redelivers what was cut and resumes the thread).
+      this.authRestarted = true;
+      await this.markAttempting("auth_retry");
+      this.beginForceStop({ kind: "restart", by: "@factory" }, { graceMs: 0, termWaitMs: 3000 });
+      return true;
+    }
     await this.setErrored(bad.message, "start");
     if (bad.rejected && this.procCredentialId)
       await this.d.store

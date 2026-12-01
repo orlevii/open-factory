@@ -7,6 +7,7 @@ export type WakeReason =
   | "raw" // a human's raw session input (I1 §5.1)
   | "crash_recovery"
   | "restart"
+  | "auth_retry" // the one silent restart after a ChatGPT credential's auth failure (spec §8.3)
   | "reset"
   | "boot"
   | "boot_resume"

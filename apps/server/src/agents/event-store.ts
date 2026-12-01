@@ -294,6 +294,14 @@ export class EventStore {
       .set({ rejectedAt: new Date(), lastError: message, updatedAt: sql`${credentials.updatedAt}` })
       .where(eq(credentials.id, credentialId));
   }
+  /** The kind and name of a credential, for the harness to word its failure. */
+  async credentialIdentity(credentialId: string) {
+    const [r] = await this.db
+      .select({ kind: credentials.kind, name: credentials.name })
+      .from(credentials)
+      .where(eq(credentials.id, credentialId));
+    return r;
+  }
   /** An attempt succeeded (spec §9.2): the error and the attempt clear together. */
   async clearErrored(agentId: string) {
     await this.db

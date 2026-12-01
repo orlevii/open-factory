@@ -20,7 +20,7 @@ export function callerOf(tctx: ToolContext): string {
   return id;
 }
 
-export function toolUseIdOf(tctx: ToolContext): string | null {
+export function callIdOf(tctx: ToolContext): string | null {
   const v = tctx.mcpReq?._meta?.["claudecode/toolUseId"];
   return typeof v === "string" && /^toolu_[A-Za-z0-9]{1,120}$/.test(v) ? v : null;
 }

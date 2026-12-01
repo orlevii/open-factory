@@ -5,7 +5,7 @@ import { insertAgent } from "../agents/testing/rows.ts";
 import { Neighborhood } from "../messaging/neighborhood.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { principalSql, testRef } from "../test/principals.ts";
-import { callerOf, createFactoryMcp, toolUseIdOf } from "./server.ts";
+import { callerOf, callIdOf, createFactoryMcp } from "./server.ts";
 import { listPeersTool } from "./tools/list-peers.ts";
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
@@ -168,8 +168,8 @@ test("callerOf refuses a call without an authenticated agent", () => {
   expect(callerOf({ http: { authInfo: { clientId: "dev" } } })).toBe("dev");
 });
 
-test("toolUseIdOf keeps only a well-formed Claude tool-use id", () => {
-  const of = (v: unknown) => toolUseIdOf({ mcpReq: { _meta: { "claudecode/toolUseId": v } } });
+test("callIdOf keeps only a well-formed Claude tool-use id", () => {
+  const of = (v: unknown) => callIdOf({ mcpReq: { _meta: { "claudecode/toolUseId": v } } });
   expect(of("toolu_01ABCxyz")).toBe("toolu_01ABCxyz");
   expect(of(undefined)).toBeNull();
   expect(of(42)).toBeNull();

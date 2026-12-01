@@ -3,12 +3,12 @@ import type { Router } from "../../messaging/router.ts";
 import { UnknownMentionsError } from "../../principals/principal-text.ts";
 import {
   callerOf,
+  callIdOf,
   type McpServer,
   type ToolContext,
   type ToolRegistration,
   textResult,
   toolError,
-  toolUseIdOf,
 } from "../server.ts";
 
 /**
@@ -29,7 +29,7 @@ export function sendMessageTool(router: Pick<Router, "send">): ToolRegistration 
           let sent: Awaited<ReturnType<typeof router.send>>;
           try {
             sent = await router.send(
-              { agentId: callerOf(tctx), toolUseId: toolUseIdOf(tctx) },
+              { agentId: callerOf(tctx), callId: callIdOf(tctx) },
               args.to,
               args.body,
               args.urgent ?? false,

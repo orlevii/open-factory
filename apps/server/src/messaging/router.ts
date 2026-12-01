@@ -34,7 +34,7 @@ import type { Neighborhood } from "./neighborhood.ts";
 import { type PeerLeft, peerBody } from "./peer-body.ts";
 
 export type Sender =
-  | { agentId: string; toolUseId?: string | null }
+  | { agentId: string; callId?: string | null }
   | { userId: string; handle: string };
 
 /** One recipient's outcome (spec §4.4): each succeeds or fails alone. */
@@ -251,7 +251,7 @@ export class Router {
                 recipientIds,
                 body: fullBody,
                 urgent,
-                fromToolUseId: (from as { toolUseId?: string | null }).toolUseId ?? null,
+                fromToolUseId: (from as { callId?: string | null }).callId ?? null,
               },
               tx,
             );
@@ -303,7 +303,7 @@ export class Router {
                 recipientIds,
                 body: fullBody,
                 urgent,
-                fromToolUseId: from.toolUseId ?? null,
+                fromToolUseId: from.callId ?? null,
                 ...(verdict.held ? { state: "loop_held", loopHoldId: verdict.holdId } : {}),
               },
               tx,

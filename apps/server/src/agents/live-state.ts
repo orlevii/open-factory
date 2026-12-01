@@ -1,5 +1,5 @@
 import type { LiveEvent } from "@open-factory/harness";
-import { type LiveFrame, liveKey, type SubagentProgress } from "@open-factory/shared";
+import type { LiveFrame, SubagentProgress } from "@open-factory/shared";
 import { CAP_BYTES, cut } from "./cap.ts";
 
 /** A `live` frame without its envelope (U3 §11.3). */
@@ -12,8 +12,7 @@ export const LIVE_INTERVAL_MS = 50;
 const enc = new TextEncoder();
 
 interface Block {
-  messageId: string;
-  index: number;
+  itemKey: string;
   text: string;
   /** UTF-8 bytes of `text`, for the cap. */
   bytes: number;
@@ -43,6 +42,8 @@ export class LiveState {
   /** Events from lines before this are from a turn already ended. */
   private endedBefore = 0;
   private subagentsEndedBefore = 0;
+  /** Keys retired by a `message_stop` with no persisted row; they go out with the next frame. */
+  private pendingRetire: string[] = [];
   private toolDirty = false;
   private thinkingDirty = false;
   private subagentsDirty = false;
@@ -52,31 +53,31 @@ export class LiveState {
     private readonly publish: (body: LiveFrameBody) => void,
     private readonly intervalMs = LIVE_INTERVAL_MS,
     /** Called for each accepted `subagent_progress` line (the runtime's status depends on the counters). */
-    private readonly onProgress?: (toolUseId: string) => void,
+    private readonly onProgress?: (callId: string) => void,
   ) {}
 
   /** A running subagent's latest progress line, if it has one. */
-  progressOf(toolUseId: string): SubagentProgress | undefined {
-    return this.subagents.get(toolUseId);
+  progressOf(callId: string): SubagentProgress | undefined {
+    return this.subagents.get(callId);
   }
 
   apply(e: LiveEvent): void {
     if (e.type === "subagent_progress") {
-      if (e.line < this.subagentsEndedBefore || this.finishedSubagents.has(e.toolUseId)) return;
+      if (e.line < this.subagentsEndedBefore || this.finishedSubagents.has(e.callId)) return;
       const { type: _t, line: _l, ...p } = e;
-      this.subagents.set(e.toolUseId, p);
+      this.subagents.set(e.callId, p);
       this.subagentsDirty = true;
       this.schedule(false);
-      this.onProgress?.(e.toolUseId);
+      this.onProgress?.(e.callId);
       return;
     }
     if (e.line < this.endedBefore) return;
     switch (e.type) {
       case "text_start":
-        if (!this.retiredKeys.has(liveKey(e.messageId, e.index))) this.block(e);
+        if (!this.retiredKeys.has(e.itemKey)) this.block(e);
         return;
       case "text_delta": {
-        if (this.retiredKeys.has(liveKey(e.messageId, e.index))) return;
+        if (this.retiredKeys.has(e.itemKey)) return;
         const b = this.block(e);
         if (b.capped) return;
         const first = b.text.length === 0;
@@ -93,16 +94,23 @@ export class LiveState {
         return;
       }
       case "tool_start": {
-        const key = liveKey(e.messageId, e.index);
+        const key = e.itemKey;
         if (this.retiredKeys.has(key)) return;
-        this.toolInput = { toolUseId: e.toolUseId, name: e.name, bytes: 0, key, startLine: e.line };
+        this.toolInput = {
+          callId: e.callId,
+          op: e.op,
+          name: e.name,
+          bytes: 0,
+          key,
+          startLine: e.line,
+        };
         this.toolDirty = true;
         this.schedule(false);
         return;
       }
       case "tool_input": {
         const t = this.toolInput;
-        if (!t || t.key !== liveKey(e.messageId, e.index)) return;
+        if (!t || t.key !== e.itemKey) return;
         t.bytes = e.bytes;
         if (e.target !== undefined) t.target = e.target;
         this.toolDirty = true;
@@ -123,9 +131,26 @@ export class LiveState {
         this.thinkingDirty = true;
         this.schedule(false);
         return;
+      case "message_stop":
+        this.stopMessage(e.itemKeyPrefix);
+        return;
       default:
         return;
     }
+  }
+
+  /** A message ended without persisted rows for its items: whatever is live under its prefix is retired. */
+  private stopMessage(prefix: string): void {
+    const gone = this.texts.filter((b) => b.itemKey.startsWith(prefix));
+    if (gone.length === 0 && !this.toolInput?.key.startsWith(prefix)) return;
+    this.texts = this.texts.filter((b) => !b.itemKey.startsWith(prefix));
+    for (const b of gone) this.pendingRetire.push(b.itemKey);
+    if (this.toolInput?.key.startsWith(prefix)) {
+      this.pendingRetire.push(this.toolInput.key);
+      this.toolInput = undefined;
+      this.toolDirty = true;
+    }
+    this.schedule(false);
   }
 
   /**
@@ -134,18 +159,11 @@ export class LiveState {
    */
   retire(key: string): void {
     this.retiredKeys.add(key);
-    this.texts = this.texts.filter((b) => liveKey(b.messageId, b.index) !== key);
+    this.texts = this.texts.filter((b) => b.itemKey !== key);
     if (this.toolInput?.key === key) {
       this.toolInput = undefined;
       this.toolDirty = false;
     }
-  }
-
-  /** A persisted `tool_call` without a key (an older row): clears the tool input if it is that call's. */
-  retireTool(toolUseId: string): void {
-    if (this.toolInput?.toolUseId !== toolUseId) return;
-    this.toolInput = undefined;
-    this.toolDirty = false;
   }
 
   /**
@@ -155,9 +173,7 @@ export class LiveState {
    */
   endBefore(line: number, opts: { subagents: boolean }): void {
     const before = (startLine: number) => startLine < line;
-    const retire = this.texts
-      .filter((b) => before(b.startLine))
-      .map((b) => liveKey(b.messageId, b.index));
+    const retire = this.texts.filter((b) => before(b.startLine)).map((b) => b.itemKey);
     let changed = retire.length > 0;
     this.texts = this.texts.filter((b) => !before(b.startLine));
     if (this.toolInput && before(this.toolInput.startLine)) {
@@ -186,9 +202,9 @@ export class LiveState {
    * Only an Agent call (or one that had an entry) is remembered against late progress lines, so the set doesn't grow
    * with every tool call of a long-lived process.
    */
-  finishSubagent(toolUseId: string, opts: { agent: boolean }): void {
-    const had = this.subagents.delete(toolUseId);
-    if (opts.agent || had) this.finishedSubagents.add(toolUseId);
+  finishSubagent(callId: string, opts: { agent: boolean }): void {
+    const had = this.subagents.delete(callId);
+    if (opts.agent || had) this.finishedSubagents.add(callId);
     if (had) this.publishReset([]);
   }
 
@@ -217,8 +233,7 @@ export class LiveState {
       const length = full ? b.text.length : b.sent;
       if (!full && length === 0) continue;
       texts.push({
-        messageId: b.messageId,
-        index: b.index,
+        itemKey: b.itemKey,
         offset: 0,
         append: b.text.slice(0, length),
         ...((full ? b.capped : b.cappedSent) ? { capped: true } : {}),
@@ -241,8 +256,7 @@ export class LiveState {
       const capNews = b.capped && !b.cappedSent;
       if (b.text.length === b.sent && !capNews) continue;
       texts.push({
-        messageId: b.messageId,
-        index: b.index,
+        itemKey: b.itemKey,
         offset: b.sent,
         append: b.text.slice(b.sent),
         ...(b.capped ? { capped: true } : {}),
@@ -254,16 +268,16 @@ export class LiveState {
     if (this.toolDirty) body.toolInput = this.toolInput ? this.publicTool(this.toolInput) : null;
     if (this.thinkingDirty) body.thinking = this.thinking ? { tokens: this.thinking.tokens } : null;
     if (this.subagentsDirty) body.subagents = [...this.subagents.values()];
+    if (this.pendingRetire.length) body.retire = this.pendingRetire.splice(0);
     this.toolDirty = this.thinkingDirty = this.subagentsDirty = false;
     return Object.keys(body).length ? body : undefined;
   }
 
-  private block(e: { messageId: string; index: number; line: number }): Block {
-    const found = this.texts.find((b) => b.messageId === e.messageId && b.index === e.index);
+  private block(e: { itemKey: string; line: number }): Block {
+    const found = this.texts.find((b) => b.itemKey === e.itemKey);
     if (found) return found;
     const b: Block = {
-      messageId: e.messageId,
-      index: e.index,
+      itemKey: e.itemKey,
       text: "",
       bytes: 0,
       capped: false,
@@ -277,7 +291,8 @@ export class LiveState {
 
   private publicTool(t: ToolInput & { key: string; startLine: number }): ToolInput {
     return {
-      toolUseId: t.toolUseId,
+      callId: t.callId,
+      op: t.op,
       name: t.name,
       bytes: t.bytes,
       ...(t.target !== undefined ? { target: t.target } : {}),
@@ -291,12 +306,13 @@ export class LiveState {
   /** A broadcast reset carries everything and brings every block's published length up to date. */
   private publishReset(retire: string[]): void {
     const body = this.state(true);
+    const keys = [...this.pendingRetire.splice(0), ...retire];
     for (const b of this.texts) {
       b.sent = b.text.length;
       b.cappedSent = b.capped;
     }
     this.toolDirty = this.thinkingDirty = this.subagentsDirty = false;
-    this.publish(retire.length ? { ...body, retire } : body);
+    this.publish(keys.length ? { ...body, retire: keys } : body);
   }
 
   /** Leading edge for a block's first delta when the window is free; otherwise at most one patch per window. */

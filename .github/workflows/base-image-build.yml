@@ -12,6 +12,9 @@ on:
       claude_version:
         type: string
         required: true
+      codex_version:
+        type: string
+        required: true
       write_cache:
         type: boolean
         required: true
@@ -59,7 +62,9 @@ jobs:
         with:
           context: images/base
           platforms: ${{ matrix.platform }}
-          build-args: CLAUDE_CODE_VERSION=${{ inputs.claude_version }}
+          build-args: |
+            CLAUDE_CODE_VERSION=${{ inputs.claude_version }}
+            CODEX_VERSION=${{ inputs.codex_version }}
           load: true
           tags: open-factory-base:test
           provenance: false
@@ -75,7 +80,9 @@ jobs:
         with:
           context: images/base
           platforms: ${{ matrix.platform }}
-          build-args: CLAUDE_CODE_VERSION=${{ inputs.claude_version }}
+          build-args: |
+            CLAUDE_CODE_VERSION=${{ inputs.claude_version }}
+            CODEX_VERSION=${{ inputs.codex_version }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           provenance: false
           sbom: false
@@ -96,6 +103,7 @@ jobs:
             ref=open-factory-base:test
           fi
           images/base/test/smoke.sh "$ref" "$CLAUDE_VERSION"
+          images/base/check-binaries.sh "$ref"
 
       - name: Export digest
         if: ${{ inputs.push }}

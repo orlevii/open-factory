@@ -42,6 +42,7 @@ import type { AgentTokens } from "../mcp/tokens.ts";
 import { type FactDetail, type Forward, factFor } from "../messaging/forwarder.ts";
 import { peerLeftOf } from "../messaging/peer-body.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
+import { redactOutput } from "../redact.ts";
 import {
   type ContainerManager,
   type EnsureResult,
@@ -3274,7 +3275,17 @@ export class AgentRuntime {
     this.publishStatus();
   }
 
-  private async onEvent(proc: HarnessProcess, e: HarnessEvent) {
+  private async onEvent(proc: HarnessProcess, raw: HarnessEvent) {
+    // A harness's error text may echo a key (an OpenAI 401 names the key's prefix): it never reaches an event, the
+    // Errored state or a forward as it is.
+    const e: HarnessEvent =
+      raw.type === "error"
+        ? {
+            ...raw,
+            message: redactOutput(raw.message),
+            ...(raw.detail !== undefined ? { detail: redactOutput(raw.detail) } : {}),
+          }
+        : raw;
     if (this.deadProc === proc && e.type !== "exited") return;
     if (proc !== this.proc && this.deadProc !== proc) return;
     switch (e.type) {

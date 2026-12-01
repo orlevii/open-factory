@@ -3,6 +3,7 @@ import {
   ApiError,
   backgroundCounts,
   backgroundNoun,
+  CREDENTIAL_CHANGED,
   summarizeChanges,
 } from "@open-factory/shared";
 import { Link } from "@tanstack/react-router";
@@ -74,9 +75,12 @@ function terminatedText(agent: AgentSummary, now: Date): string {
 /** I2 §7.3: what the pending restart applies, as at most three kinds; the full list is the title. */
 function restartFact(changes: string[]): LiveFact {
   if (changes.length === 0) return { kind: "restart", text: "Restarts when idle" };
+  const credentialOnly = changes.length === 1 && changes[0] === CREDENTIAL_CHANGED;
   return {
     kind: "restart",
-    text: `Restarts when idle to apply: ${summarizeChanges(changes)}`,
+    text: credentialOnly
+      ? `Restart pending: ${CREDENTIAL_CHANGED}`
+      : `Restarts when idle to apply: ${summarizeChanges(changes)}`,
     title: changes.join("\n"),
   };
 }

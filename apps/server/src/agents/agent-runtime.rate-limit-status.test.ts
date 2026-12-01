@@ -129,3 +129,35 @@ test("a failed status write never fails the turn", async () => {
   expect(h.driver.starts).toHaveLength(1);
   expect(proc.stopped).toBe(false); // the live process was never stopped
 });
+
+const limited = (): HarnessEvent => ({
+  type: "rate_limited",
+  status: "rejected",
+  resetsAt: Math.floor(Date.now() / 1000) + 3600,
+  rateLimitType: "five_hour",
+});
+
+test("a rate_limited event pauses the credential the process launched with, not the one the agent moved to", async () => {
+  await busy();
+  await insertAgent(h.t.sql, { id: `${h.agentId}-other`, handle: `${h.agentId}-other` });
+  await h.t
+    .sql`update agents set started_credential_id = ${`cred-${h.agentId}-other`} where id = ${h.agentId}`;
+  await h.rt.reload();
+  h.driver.last.emit(limited());
+  await h.rt.settled();
+  expect(slots.pauses.map((p) => p[0])).toEqual([`cred-${h.agentId}`]);
+  expect((await cred())?.rate_limited_until).not.toBeNull();
+  expect((await cred(`cred-${h.agentId}-other`))?.rate_limited_until).toBeNull();
+});
+
+test("a status or limit from a process launched before a replace (older generation) is ignored", async () => {
+  await busy();
+  await h.t
+    .sql`update credentials set generation = generation + 1 where id = ${`cred-${h.agentId}`}`;
+  h.driver.last.emit(status({}), limited());
+  await h.rt.settled();
+  const r = await cred();
+  expect(r?.rl_status).toBeNull();
+  expect(r?.rate_limited_until).toBeNull();
+  expect(slots.pauses).toEqual([]);
+});

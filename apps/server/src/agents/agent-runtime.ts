@@ -3931,13 +3931,13 @@ export class AgentRuntime {
         { agent: this.agent.handle, resetsAt: e.resetsAt },
         "rate limit reached but no reset time was reported; retrying in 30 minutes",
       );
-    const credentialId = liveCredentialId(this.agent);
+    // The limit is the launch credential's account's, even if the agent was moved to another credential since.
+    const credentialId = this.procCredentialId ?? liveCredentialId(this.agent);
     const p = await this.d.store.pauseCredential(
       credentialId,
       new Date(exact ? reported : now + RATE_LIMIT_FALLBACK_MS),
       exact,
-      // The generation is the launch credential's: it only applies when that is the one being paused.
-      credentialId === this.procCredentialId ? this.procCredentialGeneration : undefined,
+      this.procCredentialGeneration,
     );
     if (!p) return false; // the credential was replaced since this process started
     await this.append(this.openTurnId, {

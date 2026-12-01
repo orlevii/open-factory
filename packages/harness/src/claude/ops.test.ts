@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { claudeArgs, claudeOp, taskKind, taskOutcome } from "./ops.ts";
+import { bashStdout, claudeArgs, claudeDetail, claudeOp, taskKind, taskOutcome } from "./ops.ts";
 
 test.each([
   ["Bash", "shell"],
@@ -67,4 +67,31 @@ test("taskKind and taskOutcome", () => {
   expect(taskOutcome("killed")).toBe("stopped");
   expect(taskOutcome("failed")).toBe("failed");
   expect(taskOutcome("whatever")).toBe("completed");
+});
+
+test("a Write create over 32 KiB keeps its hunk, lines cut, newLines full, partial", () => {
+  const content = Array.from({ length: 2000 }, (_, i) => `line ${i} ${"x".repeat(40)}`).join("\n");
+  const d = claudeDetail("Write", { file_path: "/a", content }, { type: "create" }, "");
+  const file = d?.op === "edit" ? d.files[0] : undefined;
+  expect(file?.partial).toBe(true);
+  expect(file?.hunks).toHaveLength(1);
+  const h = file?.hunks?.[0];
+  expect(h?.newLines).toBe(2000);
+  expect(h?.lines.length).toBeGreaterThan(0);
+  expect(h?.lines.length).toBeLessThan(2000);
+  expect(new TextEncoder().encode(JSON.stringify(file?.hunks)).length).toBeLessThanOrEqual(
+    32 * 1024,
+  );
+});
+
+test("stdout/stderr split cuts the capped stderr tail, the head stays in the text", () => {
+  const stderr = `HEAD${"e".repeat(20 * 1024)}TAIL`;
+  const content = `out\n${stderr}`;
+  const r = { stderr };
+  const out = bashStdout(content, r);
+  const kept = claudeDetail("Bash", { command: "x" }, r, content);
+  const tail = kept?.op === "shell" ? (kept.stderr ?? "") : "";
+  expect(tail.length).toBe(16 * 1024);
+  expect(out.startsWith("out\nHEAD")).toBe(true);
+  expect(out + tail).toBe(content);
 });

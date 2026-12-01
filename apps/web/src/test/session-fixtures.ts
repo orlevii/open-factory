@@ -24,6 +24,57 @@ export const se = (event: AnyEvent, turnId: string | null = "t1"): SessionEvent 
   at,
   event,
 });
+type CallEv = Extract<AnyEvent, { type: "tool_call" }>;
+const strOf = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
+/** A `tool_call` event from a Claude-shaped name and input, its `args` derived the way the Claude
+ *  adapter does (a test builder only: the web reads `args`, never the name). `args` overrides. */
+export const toolCallEv = (c: Omit<CallEv, "args"> & { args?: CallEv["args"] }): CallEv => {
+  const { args: given, ...rest } = c;
+  const i = (c.input ?? {}) as Record<string, unknown>;
+  let args: CallEv["args"] = { op: "other" };
+  const n = c.name;
+  if (n === "Bash")
+    args = {
+      op: "shell",
+      command: strOf(i.command) ?? "",
+      ...(strOf(i.description) !== undefined ? { description: strOf(i.description) } : {}),
+    };
+  else if (n === "Read") args = { op: "read", path: strOf(i.file_path) ?? "" };
+  else if (n === "Edit" || n === "MultiEdit" || n === "Write" || n === "NotebookEdit")
+    args = {
+      op: "edit",
+      files: [
+        {
+          path: strOf(i.file_path) ?? strOf(i.notebook_path) ?? "",
+          change: n === "Write" ? "create" : "update",
+        },
+      ],
+    };
+  else if (n === "Grep" || n === "Glob")
+    args = {
+      op: "search",
+      mode: "files",
+      ...(strOf(i.pattern) !== undefined ? { pattern: strOf(i.pattern) } : {}),
+    };
+  else if (n === "WebFetch" || n === "WebSearch")
+    args = {
+      op: "web",
+      ...(strOf(i.url) ? { url: strOf(i.url) } : {}),
+      ...(strOf(i.query) ? { query: strOf(i.query) } : {}),
+    };
+  else if (n === "Agent")
+    args = {
+      op: "subagent",
+      ...(strOf(i.description) !== undefined ? { description: strOf(i.description) } : {}),
+      ...(strOf(i.prompt) !== undefined ? { prompt: strOf(i.prompt) } : {}),
+      ...(strOf(i.subagent_type) !== undefined ? { subagentType: strOf(i.subagent_type) } : {}),
+    };
+  else if (n.startsWith("mcp__")) {
+    const [server = "", ...tool] = n.slice(5).split("__");
+    args = { op: "mcp", server, tool: tool.join("__"), arguments: c.input };
+  }
+  return { ...rest, args: given ?? args };
+};
 export const resetSeq = () => {
   seq = 0;
 };
@@ -109,8 +160,14 @@ export function conversation(): EventsPage {
         null,
       ),
       se({ type: "turn_started" }),
-      se({ type: "tool_call", toolUseId: "tu1", name: "Bash", input: { command: "ls -la" } }),
-      se({ type: "tool_result", toolUseId: "tu1", content: "README.md\nsrc", isError: false }),
+      se({
+        type: "tool_call",
+        callId: "tu1",
+        name: "Bash",
+        input: { command: "ls -la" },
+        args: { op: "shell", command: "ls -la" },
+      }),
+      se({ type: "tool_result", callId: "tu1", text: "README.md\nsrc", isError: false }),
       se({ type: "assistant_text", text: "Two entries." }),
       se({
         type: "usage",

@@ -239,7 +239,7 @@ test("a visibility change commits pending frames at once", async () => {
 const livePatch = (offset: number, append: string): ServerMessage => ({
   type: "live",
   agent: refFor("dev"),
-  texts: [{ messageId: "m1", index: 1, offset, append }],
+  texts: [{ itemKey: "m1:1", offset, append }],
 });
 const snapshots = (sent: ClientMessage[]) => sent.filter((m) => m.type === "live_snapshot");
 
@@ -283,7 +283,7 @@ test("an offset gap sends exactly one live_snapshot, under StrictMode", async ()
     type: "live",
     agent: refFor("dev"),
     reset: true,
-    texts: [{ messageId: "m1", index: 1, offset: 0, append: "Hello gapmore" }],
+    texts: [{ itemKey: "m1:1", offset: 0, append: "Hello gapmore" }],
   });
   act(() => {
     vi.advanceTimersToNextFrame();
@@ -308,7 +308,7 @@ test("live state survives a socket drop; the resubscribe's reset replaces it in 
     type: "live",
     agent: refFor("dev"),
     reset: true,
-    texts: [{ messageId: "m1", index: 1, offset: 0, append: "Hello world" }],
+    texts: [{ itemKey: "m1:1", offset: 0, append: "Hello world" }],
   });
   act(() => {
     vi.advanceTimersToNextFrame();

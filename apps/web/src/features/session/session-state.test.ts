@@ -1,13 +1,7 @@
-import {
-  type AgentDetail,
-  type EventsPage,
-  liveKey,
-  type ServerMessage,
-  type SessionEvent,
-} from "@open-factory/shared";
+import type { AgentDetail, EventsPage, ServerMessage, SessionEvent } from "@open-factory/shared";
 import { expect, test, vi } from "vitest";
 import { refFor } from "@/test/refs";
-import { agentSummary, envelope } from "@/test/session-fixtures";
+import { agentSummary, envelope, toolCallEv } from "@/test/session-fixtures";
 import {
   eventsInOrder,
   highestSeq,
@@ -615,18 +609,24 @@ test("a windowed view counts speech in newSpeech: messages, agent text and sends
     frames([
       sessionEvent(20, { type: "assistant_text", text: "hi" }),
       sessionEvent(21, msgIn(["message", "member_update"])),
-      sessionEvent(22, {
-        type: "tool_call",
-        toolUseId: "t1",
-        name: "mcp__factory__send_message",
-        input: { to: ["@or"], body: "done" },
-      } as SessionEvent["event"]),
-      sessionEvent(23, {
-        type: "tool_call",
-        toolUseId: "t2",
-        name: "Bash",
-        input: {},
-      } as SessionEvent["event"]),
+      sessionEvent(
+        22,
+        toolCallEv({
+          type: "tool_call",
+          callId: "t1",
+          name: "mcp__factory__send_message",
+          input: { to: ["@or"], body: "done" },
+        }) as SessionEvent["event"],
+      ),
+      sessionEvent(
+        23,
+        toolCallEv({
+          type: "tool_call",
+          callId: "t2",
+          name: "Bash",
+          input: {},
+        }) as SessionEvent["event"],
+      ),
       sessionEvent(24, turnEnd()),
     ]),
   );
@@ -909,19 +909,18 @@ const live = (f: Omit<LiveMsg, "type" | "agent">): ServerMessage => ({
   ...f,
 });
 const patch = (messageId: string, index: number, offset: number, append: string) =>
-  live({ texts: [{ messageId, index, offset, append }] });
+  live({ texts: [{ itemKey: `${messageId}:${index}`, offset, append }] });
 const liveIn = (s: SessionState, m: ServerMessage) =>
   sessionReducer(s, { type: "frames", messages: [m] });
 const said = (seq: number, text: string, messageId?: string, blockIndex?: number) =>
   sessionEvent(seq, {
     type: "assistant_text",
     text,
-    ...(messageId === undefined ? {} : { messageId, blockIndex }),
+    ...(messageId === undefined ? {} : { itemKey: `${messageId}:${blockIndex}` }),
   });
-const textsOf = (s: SessionState) =>
-  s.live.texts.map((t) => [liveKey(t.messageId, t.index), t.text]);
-const progress = (toolUseId: string, toolUses = 1) => ({
-  toolUseId,
+const textsOf = (s: SessionState) => s.live.texts.map((t) => [t.itemKey, t.text]);
+const progress = (callId: string, toolUses = 1) => ({
+  callId,
   description: "Look",
   subagentType: "Explore",
   toolUses,
@@ -977,8 +976,8 @@ test("a late frame or a reset entry for a retired key is ignored", () => {
     live({
       reset: true,
       texts: [
-        { messageId: "m1", index: 1, offset: 0, append: "Hello world" },
-        { messageId: "m1", index: 2, offset: 0, append: "More" },
+        { itemKey: "m1:1", offset: 0, append: "Hello world" },
+        { itemKey: "m1:2", offset: 0, append: "More" },
       ],
     }),
   );
@@ -1002,7 +1001,7 @@ test("retired is seeded from loaded rows: a reset holding a block whose row is l
   expect([...s0.retired]).toEqual(["m1:1"]);
   const s = liveIn(
     s0,
-    live({ reset: true, texts: [{ messageId: "m1", index: 1, offset: 0, append: "Hello world" }] }),
+    live({ reset: true, texts: [{ itemKey: "m1:1", offset: 0, append: "Hello world" }] }),
   );
   expect(s.live.texts).toEqual([]);
   // The rows hold the block once; live holds nothing.
@@ -1017,13 +1016,13 @@ test("a reset replaces live, marks its blocks fromReset, and catches up", () => 
     s,
     live({
       reset: true,
-      texts: [{ messageId: "m2", index: 0, offset: 0, append: "so far", capped: true }],
+      texts: [{ itemKey: "m2:0", offset: 0, append: "so far", capped: true }],
       thinking: { tokens: 12 },
       subagents: [progress("tu1")],
     }),
   );
   expect(s.live.texts).toEqual([
-    { messageId: "m2", index: 0, text: "so far", capped: true, fromReset: true },
+    { itemKey: "m2:0", text: "so far", capped: true, fromReset: true },
   ]);
   expect(s.live.thinking).toEqual({ tokens: 12 });
   expect(s.live.subagents).toEqual([progress("tu1")]);
@@ -1054,7 +1053,7 @@ test("a patch that would take a block past twice the server cap is ignored and a
   expect(s.live.texts[0]?.text.length).toBe(max);
   expect(s.snapshotWanted).toBe(1);
   s = liveIn(s, patch("m2", 0, 0, "x".repeat(max + 1))); // a new block too
-  expect(s.live.texts.map((t) => t.messageId)).toEqual(["m1"]);
+  expect(s.live.texts.map((t) => t.itemKey)).toEqual(["m1:1"]);
   expect(s.snapshotWanted).toBe(1); // still waiting for the one reset
 });
 
@@ -1069,7 +1068,7 @@ test("an offset gap bumps snapshotWanted once until a reset answers it", () => {
   expect(textsOf(s)).toEqual([["m1:1", "Hel"]]);
   s = liveIn(
     s,
-    live({ reset: true, texts: [{ messageId: "m1", index: 1, offset: 0, append: "Hello xxyy" }] }),
+    live({ reset: true, texts: [{ itemKey: "m1:1", offset: 0, append: "Hello xxyy" }] }),
   );
   s = liveIn(s, patch("m1", 1, 20, "!"));
   expect(s.snapshotWanted).toBe(2);
@@ -1086,8 +1085,8 @@ test("a live turn_end clears live except subagents, and empties retired", () => 
   s = liveIn(
     s,
     live({
-      texts: [{ messageId: "m1", index: 0, offset: 0, append: "orphan" }],
-      toolInput: { toolUseId: "tu9", name: "Write", bytes: 10 },
+      texts: [{ itemKey: "m1:0", offset: 0, append: "orphan" }],
+      toolInput: { callId: "tu9", op: "edit", name: "Write", bytes: 10 },
       thinking: { tokens: 3 },
       subagents: [progress("tu1")],
     }),
@@ -1113,17 +1112,21 @@ test("a live turn_end clears live except subagents, and empties retired", () => 
 test("a persisted tool_call clears the live tool input it matches", () => {
   let s = liveIn(
     loaded(),
-    live({ toolInput: { toolUseId: "tu1", name: "Write", bytes: 40, target: "a.ts" } }),
+    live({ toolInput: { callId: "tu1", op: "edit", name: "Write", bytes: 40, target: "a.ts" } }),
   );
   expect(s.live.toolInput?.target).toBe("a.ts");
   const other = sessionReducer(
     s,
-    frames([sessionEvent(10, { type: "tool_call", toolUseId: "tu0", name: "Read", input: {} })]),
+    frames([
+      sessionEvent(10, toolCallEv({ type: "tool_call", callId: "tu0", name: "Read", input: {} })),
+    ]),
   );
-  expect(other.live.toolInput?.toolUseId).toBe("tu1");
+  expect(other.live.toolInput?.callId).toBe("tu1");
   s = sessionReducer(
     s,
-    frames([sessionEvent(10, { type: "tool_call", toolUseId: "tu1", name: "Write", input: {} })]),
+    frames([
+      sessionEvent(10, toolCallEv({ type: "tool_call", callId: "tu1", name: "Write", input: {} })),
+    ]),
   );
   expect(s.live.toolInput).toBeUndefined();
   // null clears; absent keeps.

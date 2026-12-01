@@ -24,7 +24,7 @@ export const SubagentProgressLine = memo(function SubagentProgressLine({
   const phrase =
     name === undefined
       ? undefined
-      : toolPhrase(name, tool ? formatTarget(tool.call.name, tool.call.input) : undefined);
+      : toolPhrase(tool?.call.args.op, name, tool ? formatTarget(tool.call.args) : undefined);
   const text = useSampled(
     phrase
       ? `${counters}\u0000${phrase.verb ?? ""}\u0000${visibleControls(phrase.code)}`

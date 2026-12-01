@@ -1,3 +1,4 @@
+import type { Op, ToolArgs } from "@open-factory/shared";
 import type { OpenTurnRows, SubagentRow, ToolRow } from "./rows";
 
 /** What the agent is doing now (U3 §5.1): data only; `ActivityLine` formats it. */
@@ -12,17 +13,20 @@ export type ActivityKind =
   | "compacting";
 export type Activity = {
   kind: ActivityKind;
+  /** What the tool did; the verb and the path styling follow it. */
+  op?: Op;
+  /** The harness's own name for the tool: the label's fallback when there is no target. */
   tool?: string;
   target?: string;
   more?: number;
-  /** The target is the agent's own words (a Bash `description`): it reads as prose, with no verb. */
+  /** The target is the agent's own words (a shell `description`): it reads as prose, with no verb. */
   prose?: true;
 };
 
 /** The live state's parts the activity reads (PR4's `LiveState` satisfies it; PR1 passes nothing). */
 export type ActivityLive = {
-  /** `target` is the raw file path, command or pattern the harness parsed early (U3 §11.1). */
-  toolInput?: { toolUseId?: string; name: string; target?: string; bytes?: number };
+  /** `target` is the raw file path, command or pattern the adapter parsed early (U3 §11.1). */
+  toolInput?: { callId?: string; op: Op; name: string; target?: string; bytes?: number };
   thinking?: { tokens: number };
   texts: readonly unknown[];
 };
@@ -30,9 +34,6 @@ export type ActivityLive = {
 export const WORKING: Activity = { kind: "working" };
 /** A compaction is running: it isn't a tool call or a reply, and it can't be interrupted (D5). */
 export const COMPACTING: Activity = { kind: "compacting" };
-
-const FILE_TOOLS = new Set(["Read", "Edit", "MultiEdit", "Write", "NotebookEdit"]);
-const SEARCH_TOOLS = new Set(["Grep", "Glob"]);
 
 const firstLine = (s: string) => s.split("\n", 1)[0]?.trim() || undefined;
 const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1) || undefined;
@@ -45,35 +46,46 @@ export function mcpParts(tool: string): { server: string; tool?: string } | unde
   return rest.length > 0 ? { server, tool: rest.join("__") } : { server };
 }
 
-/** The short target of a tool call, shared by the open tool and PR4's live tool input: Bash's
- *  `description` else the command's first line, a file tool's file name, a search's pattern, and an
- *  MCP tool's "server · tool". Undefined when the tool has none of these. */
-export function formatTarget(tool: string, input: unknown): string | undefined {
-  const mcp = mcpParts(tool);
-  if (mcp) return mcp.tool === undefined ? mcp.server : `${mcp.server} · ${mcp.tool}`;
-  const i = (input ?? {}) as Record<string, unknown>;
-  const str = (k: string) => (typeof i[k] === "string" ? (i[k] as string) : undefined);
-  if (tool === "Bash") {
-    const d = str("description");
-    return (d && firstLine(d)) ?? firstLine(str("command") ?? "");
+/** The short target of a tool call, shared by the open tool and the subagent's live line: a shell
+ *  call's `description` else the command's first line, a file's name, a search's pattern, a web
+ *  query or URL, and an MCP tool's "server · tool". Undefined when the call has none of these. */
+export function formatTarget(args: ToolArgs): string | undefined {
+  switch (args.op) {
+    case "shell":
+      return (args.description && firstLine(args.description)) ?? firstLine(args.command);
+    case "read":
+      return baseName(args.path);
+    case "edit": {
+      const p = args.files[0]?.path;
+      return p ? baseName(p) : undefined;
+    }
+    case "search":
+      return firstLine(args.pattern ?? "");
+    case "web":
+      return firstLine(args.query ?? args.url ?? "");
+    case "mcp":
+      return `${args.server} · ${args.tool}`;
+    default:
+      return undefined;
   }
-  if (FILE_TOOLS.has(tool)) {
-    const p = str("file_path") ?? str("notebook_path") ?? str("path");
-    return p ? baseName(p) : undefined;
-  }
-  if (SEARCH_TOOLS.has(tool)) return firstLine(str("pattern") ?? "");
-  return undefined;
 }
 
-/** A Bash call the agent described: its description already says what it does ("Run the tests"). */
-const described = (r: ToolRow) => {
-  const d = (r.call.input as Record<string, unknown> | null)?.description;
-  return r.call.name === "Bash" && typeof d === "string" && !!d.trim();
-};
+/** A live tool input's raw target (a path, a command, a pattern, as the adapter scanned it) in the
+ *  same short form a landed call gets, so the label doesn't change when the call lands. */
+export function formatLiveTarget(op: Op, raw: string): string | undefined {
+  return op === "read" || op === "edit"
+    ? baseName(raw)
+    : op === "shell" || op === "search"
+      ? firstLine(raw)
+      : raw || undefined;
+}
+
+/** A shell call the agent described: its description already says what it does ("Run the tests"). */
+const described = (r: ToolRow) => r.call.args.op === "shell" && !!r.call.args.description?.trim();
 
 const subagentName = (r: SubagentRow) => {
-  const d = (r.call.input as Record<string, unknown> | null)?.description;
-  return typeof d === "string" && d.trim() ? firstLine(d) : r.call.name;
+  const d = r.call.args.op === "subagent" ? r.call.args.description : undefined;
+  return d?.trim() ? firstLine(d) : r.call.name;
 };
 
 /** The first that applies: live tool input, open subagents, the newest open tool, thinking, live
@@ -83,18 +95,15 @@ export function deriveActivity(
   live: ActivityLive | undefined,
 ): Activity {
   if (live?.toolInput) {
-    const { name, target: raw } = live.toolInput;
-    // The raw target through the open tool's formatter: the label stays put when the call lands for
-    // file and search tools. Bash is the accepted exception (review m3): live input carries only the
-    // command, and the landed call's `description`, when it has one, takes over ("Running `pnpm test`"
-    // becomes "Running the tests").
-    const target =
-      raw === undefined
-        ? undefined
-        : formatTarget(name, { file_path: raw, command: raw, pattern: raw });
+    const { op, name, target: raw } = live.toolInput;
+    // The raw target through the same short form: the label stays put when the call lands for file
+    // and search tools. A shell call is the accepted exception (review m3): live input carries only
+    // the command, and the landed call's `description`, when it has one, takes over ("Running
+    // `pnpm test`" becomes "Running the tests").
+    const target = raw === undefined ? undefined : formatLiveTarget(op, raw);
     return target === undefined
-      ? { kind: "tool_input", tool: name }
-      : { kind: "tool_input", tool: name, target };
+      ? { kind: "tool_input", op, tool: name }
+      : { kind: "tool_input", op, tool: name, target };
   }
   const subs = open?.openSubagents ?? [];
   const newest = subs.at(-1);
@@ -106,11 +115,13 @@ export function deriveActivity(
   }
   const tool = open?.newestOpenTool;
   if (tool) {
-    const target = formatTarget(tool.call.name, tool.call.input);
-    if (target === undefined) return { kind: "tool", tool: tool.call.name };
+    const { name } = tool.call;
+    const op = tool.call.args.op;
+    const target = formatTarget(tool.call.args);
+    if (target === undefined) return { kind: "tool", op, tool: name };
     return described(tool)
-      ? { kind: "tool", tool: tool.call.name, target, prose: true }
-      : { kind: "tool", tool: tool.call.name, target };
+      ? { kind: "tool", op, tool: name, target, prose: true }
+      : { kind: "tool", op, tool: name, target };
   }
   if (live?.thinking) return { kind: "thinking" };
   if (live && live.texts.length > 0) return { kind: "text" };
@@ -119,4 +130,4 @@ export function deriveActivity(
 
 /** A primitive per distinct activity, for memo and hold keys. */
 export const activityKey = (a: Activity) =>
-  `${a.kind}:${a.tool ?? ""}:${a.target ?? ""}:${a.more ?? ""}:${a.prose ? "p" : ""}`;
+  `${a.kind}:${a.op ?? ""}:${a.tool ?? ""}:${a.target ?? ""}:${a.more ?? ""}:${a.prose ? "p" : ""}`;

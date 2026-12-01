@@ -2,6 +2,7 @@ import type { AnyEvent, SessionEvent, SubagentProgress } from "@open-factory/sha
 import { act, fireEvent, render, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { refFor } from "@/test/refs";
+import { toolCallEv } from "@/test/session-fixtures";
 import { runDisplayPasses } from "./display-passes";
 import { buildRows, type Row } from "./rows";
 import { Timeline } from "./timeline";
@@ -13,26 +14,28 @@ const e = (event: AnyEvent): SessionEvent => {
   return { seq, agentRef: refFor("dev"), turnId: "t1", at: at(seq), event };
 };
 const call = (id: string, description = "Draft the request", subagentType?: string) =>
-  e({
-    type: "tool_call",
-    toolUseId: id,
-    name: "Agent",
-    input: {
-      description,
-      prompt: "Write **the** request",
-      ...(subagentType ? { subagent_type: subagentType } : {}),
-    },
-  });
-const result = (id: string, content: string, meta?: Record<string, unknown>) =>
+  e(
+    toolCallEv({
+      type: "tool_call",
+      callId: id,
+      name: "Agent",
+      input: {
+        description,
+        prompt: "Write **the** request",
+        ...(subagentType ? { subagent_type: subagentType } : {}),
+      },
+    }),
+  );
+const result = (id: string, content: string, detail?: Record<string, unknown>) =>
   e({
     type: "tool_result",
-    toolUseId: id,
-    content,
+    callId: id,
+    text: content,
     isError: false,
-    ...(meta ? { meta } : {}),
+    ...(detail ? { detail } : {}),
   } as AnyEvent);
 const inside = (id: string, event: Record<string, unknown>) =>
-  e({ ...event, parentToolUseId: id } as AnyEvent);
+  e({ ...event, parentCallId: id } as AnyEvent);
 
 const rowsOf = (events: SessionEvent[]): Row[] => runDisplayPasses(buildRows(events).rows);
 
@@ -57,7 +60,7 @@ const header = (key: string) => document.querySelector<HTMLElement>(`[data-row="
 const card = (key: string) => header(key)?.closest("[data-subagent]") as HTMLElement;
 const chip = (key: string) => card(key).querySelector("[data-subagent-chip]")?.textContent;
 const progress = (over: Partial<SubagentProgress> = {}): SubagentProgress => ({
-  toolUseId: "ag",
+  callId: "ag",
   description: "Draft the request",
   subagentType: "general-purpose",
   toolUses: 4,
@@ -89,12 +92,15 @@ test("running: one live line from progress, counters first, updated at most twic
   const events = [
     e({ type: "turn_started" }),
     call("ag"),
-    inside("ag", {
-      type: "tool_call",
-      toolUseId: "r1",
-      name: "Read",
-      input: { file_path: "/w/docs/purchase.md" },
-    }),
+    inside(
+      "ag",
+      toolCallEv({
+        type: "tool_call",
+        callId: "r1",
+        name: "Read",
+        input: { file_path: "/w/docs/purchase.md" },
+      }),
+    ),
   ];
   const rows = rowsOf(events);
   const view = show(rows, [progress()]);
@@ -126,10 +132,16 @@ test("collapsed by default; expanded the body reads prompt, then the folded tran
   const rows = rowsOf([
     e({ type: "turn_started" }),
     call("ag"),
-    inside("ag", { type: "tool_call", toolUseId: "b1", name: "Bash", input: { command: "ls" } }),
-    inside("ag", { type: "tool_result", toolUseId: "b1", content: "x", isError: false }),
-    inside("ag", { type: "tool_call", toolUseId: "b2", name: "Bash", input: { command: "pwd" } }),
-    inside("ag", { type: "tool_result", toolUseId: "b2", content: "y", isError: false }),
+    inside(
+      "ag",
+      toolCallEv({ type: "tool_call", callId: "b1", name: "Bash", input: { command: "ls" } }),
+    ),
+    inside("ag", { type: "tool_result", callId: "b1", text: "x", isError: false }),
+    inside(
+      "ag",
+      toolCallEv({ type: "tool_call", callId: "b2", name: "Bash", input: { command: "pwd" } }),
+    ),
+    inside("ag", { type: "tool_result", callId: "b2", text: "y", isError: false }),
     result("ag", "The **result**"),
   ]);
   show(rows);
@@ -149,12 +161,12 @@ test("collapsed by default; expanded the body reads prompt, then the folded tran
   expect(body.querySelector("strong")?.textContent).toBe("the");
 });
 
-test("done: Done, the result's first 3 lines without expanding, and figures from Agent meta", () => {
+test("done: Done, the result's first 3 lines without expanding, and figures from subagent detail", () => {
   const rows = rowsOf([
     e({ type: "turn_started" }),
     call("ag"),
     result("ag", "one\ntwo\nthree\nfour", {
-      tool: "Agent",
+      op: "subagent",
       toolUses: 12,
       tokens: 23_456,
       durationMs: 41_000,
@@ -170,7 +182,7 @@ test("done: Done, the result's first 3 lines without expanding, and figures from
   expect(card("2").querySelector("[data-subagent-live]")).toBeNull();
 });
 
-test("no footer without meta or usage", () => {
+test("no footer without detail or usage", () => {
   show(rowsOf([e({ type: "turn_started" }), call("ag"), result("ag", "fine")]));
   expect(card("2").querySelector("[data-subagent-footer]")).toBeNull();
 });
@@ -179,12 +191,12 @@ test("async: In background with its live line until background_task_finished; th
   const launch = [
     e({ type: "turn_started" }),
     call("ag"),
-    result("ag", "Async agent launched successfully", { tool: "Agent", async: true }),
+    result("ag", "Async agent launched successfully", { op: "subagent", async: true }),
     e({
       type: "background_task_started",
       taskId: "k1",
-      toolUseId: "ag",
-      taskType: "local_agent",
+      callId: "ag",
+      kind: "agent",
     } as AnyEvent),
   ];
   const view = show(rowsOf(launch), [progress()]);
@@ -198,7 +210,7 @@ test("async: In background with its live line until background_task_finished; th
     e({
       type: "background_task_finished",
       taskId: "k1",
-      status: "completed",
+      outcome: "completed",
       summary: "Found 3 files",
       usage: { toolUses: 2, tokens: 500, durationMs: 3000 },
     } as AnyEvent),
@@ -216,7 +228,7 @@ test("an async subagent with a later exit and no finish reads Stopped, its live 
   const rows = rowsOf([
     e({ type: "turn_started" }),
     call("ag"),
-    result("ag", "Async agent launched", { tool: "Agent", async: true }),
+    result("ag", "Async agent launched", { op: "subagent", async: true }),
     e({ type: "exited", expected: true, code: 0, signal: null } as AnyEvent),
   ]);
   show(rows, []);

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { json, mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
 import { alice, renderApp } from "@/test/render-app";
-import { agentSummary, detail, envelope, resetSeq, se } from "@/test/session-fixtures";
+import { agentSummary, detail, envelope, resetSeq, se, toolCallEv } from "@/test/session-fixtures";
 
 vi.mock("@/lib/auth-client", () => ({ authClient: { getSession: vi.fn() } }));
 vi.mock("@/lib/ws", () => ({
@@ -69,22 +69,24 @@ async function open(events: AnyEvent[], firstText: string | RegExp) {
 }
 
 const BRIEF = "Write the **spec** for S8.\n\nWork with `@proxy-r1`.";
-const spawn = (over: Record<string, unknown> = {}, toolUseId = "toolu_s"): AnyEvent => ({
-  type: "tool_call",
-  toolUseId,
-  name: "mcp__factory__spawn_agent",
-  input: { profile: "tech-lead", description: "Writes the S8 spec", prompt: BRIEF, ...over },
-});
-const terminate = (handle: string, toolUseId = "toolu_t"): AnyEvent => ({
-  type: "tool_call",
-  toolUseId,
-  name: "mcp__factory__terminate_agent",
-  input: { target: handle },
-});
-const result = (content: string, isError = false, toolUseId = "toolu_s"): AnyEvent => ({
+const spawn = (over: Record<string, unknown> = {}, callId = "toolu_s"): AnyEvent =>
+  toolCallEv({
+    type: "tool_call",
+    callId,
+    name: "mcp__factory__spawn_agent",
+    input: { profile: "tech-lead", description: "Writes the S8 spec", prompt: BRIEF, ...over },
+  });
+const terminate = (handle: string, callId = "toolu_t"): AnyEvent =>
+  toolCallEv({
+    type: "tool_call",
+    callId,
+    name: "mcp__factory__terminate_agent",
+    input: { target: handle },
+  });
+const result = (content: string, isError = false, callId = "toolu_s"): AnyEvent => ({
   type: "tool_result",
-  toolUseId,
-  content,
+  callId,
+  text: content,
   isError,
 });
 const ok = (o: Record<string, unknown> = {}) =>
@@ -210,9 +212,9 @@ test("a failed spawn shows the tool's sentence", async () => {
   expect(senderOf(block)).toBe("@lead spawn from profile tech-lead");
 });
 
-const denied = (toolUseId: string): AnyEvent => ({
+const denied = (callId: string): AnyEvent => ({
   type: "permission_denied",
-  toolUseId,
+  callId,
   toolName: "x",
   reasonType: "rule",
   reason: "Spawning isn't allowed here",

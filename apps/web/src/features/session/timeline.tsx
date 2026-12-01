@@ -44,7 +44,7 @@ function useLiveRows(texts: readonly LiveText[], head: boolean, off: boolean): r
   const rows = useMemo(() => {
     if (off || texts.length === 0) return NO_LIVE_ROWS;
     return texts.map((t, i): TextRow => {
-      const key = textRowKey(t.messageId, t.index);
+      const key = textRowKey(t.itemKey);
       // Only the first block can open a speaker line: a later one follows a text block.
       const h = i === 0 && head;
       const old = prev.current.get(key);
@@ -544,12 +544,12 @@ function useProgressOf(subagents: readonly SubagentProgress[]): (row: Row) => Ro
   const kept = useRef<ReadonlyMap<string, ProgressList>>(new Map());
   const memo = useMemo(() => {
     if (subagents.length === 0) return NO_ROW_PROGRESS;
-    const byId = new Map(subagents.map((p) => [p.toolUseId, p]));
+    const byId = new Map(subagents.map((p) => [p.callId, p]));
     const lists = new Map<string, ProgressList>();
     const of = (row: Row): RowProgress => {
-      if (row.kind === "subagent") return byId.get(row.call.toolUseId);
+      if (row.kind === "subagent") return byId.get(row.call.callId);
       if (row.kind !== "subagent_overflow") return undefined;
-      const next = row.children.map((c) => byId.get(c.call.toolUseId));
+      const next = row.children.map((c) => byId.get(c.call.callId));
       if (next.every((p) => p === undefined)) return undefined;
       const prev = kept.current.get(row.key);
       const list =

@@ -1,3 +1,4 @@
+import type { Op } from "@open-factory/shared";
 import { memo, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Elapsed } from "@/components/elapsed";
 import { MiddleTruncate } from "@/components/middle-truncate";
@@ -17,23 +18,20 @@ import { ROW_GUTTER } from "./timeline-item";
 import { McpName } from "./tools/mcp-name";
 import { useSampled } from "./use-sampled";
 
-const VERB: Partial<Record<string, string>> = {
-  Bash: "Running",
-  Read: "Reading",
-  Edit: "Editing",
-  MultiEdit: "Editing",
-  NotebookEdit: "Editing",
-  Write: "Writing",
-  Grep: "Searching",
-  Glob: "Searching",
+const VERB: Partial<Record<Op, string>> = {
+  shell: "Running",
+  read: "Reading",
+  edit: "Editing",
+  search: "Searching",
 };
 /** "Reading `retry.ts`": a tool's verb and its formatted target, else the target or the tool's name
  *  (shared with the subagent card's live line, U3 §12). `code` is the part shown as code. */
 export function toolPhrase(
+  op: Op | undefined,
   tool: string,
   target: string | undefined,
 ): { verb?: string; code: string } {
-  const verb = VERB[tool];
+  const verb = op && VERB[op];
   return verb && target ? { verb, code: target } : { code: target ?? tool };
 }
 
@@ -44,8 +42,8 @@ const PLAIN: Partial<Record<Activity["kind"], string>> = {
   compacting: "Compacting",
 };
 
-/** Tools whose target is a file path: only these middle-truncate (keeping the file name). */
-const PATH_TOOLS = new Set(["Read", "Edit", "MultiEdit", "NotebookEdit", "Write"]);
+/** Operations whose target is a file path: only these middle-truncate (keeping the file name). */
+const PATH_OPS = new Set<Op>(["read", "edit"]);
 
 /** The label in parts: a fixed prefix, a truncating target (code for tools; a path middle-truncates,
  *  anything else, a command or a description, end-truncates) and a fixed suffix. */
@@ -66,9 +64,14 @@ function labelParts(a: Activity): {
   // "Run the tests", not "Running Run the tests" in code.
   if (a.prose && a.target) return { target: a.target };
   const tool = a.tool ?? "";
-  const verb = VERB[tool];
+  const verb = a.op && VERB[a.op];
   if (verb && a.target)
-    return { prefix: `${verb} `, target: a.target, code: true, path: PATH_TOOLS.has(tool) };
+    return {
+      prefix: `${verb} `,
+      target: a.target,
+      code: true,
+      path: a.op !== undefined && PATH_OPS.has(a.op),
+    };
   // An MCP tool reads "server · tool", the server truncating first; any other tool its name.
   if (mcpParts(tool)) return { target: a.target ?? tool, code: true, mcp: tool };
   return { target: a.target ?? tool, code: true };
@@ -137,16 +140,17 @@ export function useActivity(
 ): Activity {
   const tool = open?.newestOpenTool;
   const toolKey = tool?.key;
-  const toolTarget = tool ? formatTarget(tool.call.name, tool.call.input) : undefined;
+  const toolTarget = tool ? formatTarget(tool.call.args) : undefined;
   const subagentKeys = open?.openSubagents.map((r) => r.key).join(",") ?? "";
   const inputName = live?.toolInput?.name;
+  const inputOp = live?.toolInput?.op;
   const inputTarget = live?.toolInput?.target;
   const thinking = !!live?.thinking;
   const texts = live?.texts.length ?? 0;
   // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the primitives that decide the result; the objects behind an unchanged key give the same activity
   const next = useMemo(
     () => deriveActivity(open, live),
-    [toolKey, toolTarget, subagentKeys, inputName, inputTarget, thinking, texts],
+    [toolKey, toolTarget, subagentKeys, inputName, inputOp, inputTarget, thinking, texts],
   );
   const prev = useRef(next);
   // Safe in render: the ref only holds the last committed value, and the choice is pure.
@@ -214,7 +218,7 @@ export const TurnActivity = memo(function TurnActivity({
       count={
         bytes === undefined ? undefined : (
           // Keyed by the call: a new tool's input starts its own counter at once.
-          <InputCount key={input?.toolUseId ?? input?.name} text={formatBytes(bytes)} />
+          <InputCount key={input?.callId ?? input?.name} text={formatBytes(bytes)} />
         )
       }
     />

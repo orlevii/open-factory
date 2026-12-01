@@ -1,12 +1,13 @@
 import { PassThrough } from "node:stream";
 import type { AgentRuntimeSpec } from "@open-factory/harness";
+import type { HarnessId } from "@open-factory/shared";
 import { expect, test, vi } from "vitest";
 import type { DockerClient, ExecStream } from "./client.ts";
 import type { ContainerManager } from "./containers.ts";
 import {
+  dockerTransport,
   HARNESS_PID_FILE,
   HARNESS_WRAPPER,
-  dockerTransport,
   parsePid,
   TERMINATE_BOUND_MS,
 } from "./exec-transport.ts";
@@ -89,7 +90,7 @@ const spec: AgentRuntimeSpec = {
 const transport = (
   d: ReturnType<typeof fakeDocker>,
   args: string[] = ["-p"],
-  commOf: () => string = () => "claude",
+  commOf: (id: HarnessId) => string = () => "claude",
 ) => dockerTransport({ docker: d.client, containers: d.containers, commOf })(spec, args);
 
 test.each(["abc", "0", "-5", "12345678901", "12 34", "", "42; kill 1", "0x2a", "042"])(
@@ -122,6 +123,24 @@ test.each(["sh\n", "claude-x\n", "", "node\n"])(
 test("the comm check follows the adapter's binary name", async () => {
   const d = fakeDocker({ pidFile: "42\n", comm: "claude\n" });
   expect(await transport(d, ["-p"], () => "codex").terminate()).toBe(false);
+  expect(d.execs.some((e) => e.cmd[0] === "kill")).toBe(false);
+});
+
+test("the comm check asks for the spec's harness id", async () => {
+  const d = fakeDocker({ pidFile: "42\n", comm: "claude\n" });
+  const asked: string[] = [];
+  expect(
+    await transport(d, ["-p"], (id) => {
+      asked.push(id);
+      return "claude";
+    }).terminate(),
+  ).toBe(true);
+  expect(asked).toEqual(["claude"]);
+});
+
+test("an empty expected name never matches an empty comm read", async () => {
+  const d = fakeDocker({ pidFile: "42\n", comm: "" });
+  expect(await transport(d, ["-p"], () => "").terminate()).toBe(false);
   expect(d.execs.some((e) => e.cmd[0] === "kill")).toBe(false);
 });
 

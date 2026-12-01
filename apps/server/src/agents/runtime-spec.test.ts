@@ -356,3 +356,21 @@ test.each([
   for (const k of Object.keys(env).filter((k) => k !== "GH_TOKEN" && !(k in serverEnv)))
     expect(isFactoryEnvName(k), k).toBe(true);
 });
+
+test("a credential delivery with files is refused: env is all this builder carries", () => {
+  expect(() =>
+    buildAgentEnv(
+      serverEnv,
+      {
+        harnessEnv: {},
+        handle: "lead",
+        ref: "p3dh8vcn",
+        credential: { env: {}, files: [{ path: "auth.json", content: "x", mode: 0o600 }] },
+        secrets: {},
+        env: {},
+        agentToken: "t",
+      },
+      "local",
+    ),
+  ).toThrow(/prepareWorkspace/);
+});

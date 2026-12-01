@@ -7,13 +7,14 @@ import {
   type TransportExit,
   type TransportFactory,
 } from "@open-factory/harness";
+import type { HarnessId } from "@open-factory/shared";
 import type { DockerClient, ExecStream } from "./client.ts";
 import type { ContainerManager } from "./containers.ts";
 
 /** Lives in the container's own `/tmp`: `/run/open-factory` is root-owned and not writable by `agent` (V4). */
 export const HARNESS_PID_FILE = "/tmp/open-factory-harness.pid";
 /** A fixed script (spec §11.3): the harness path and its arguments are argv entries (`$0`, `$@`), never interpolated. */
-export const HARNESS_WRAPPER = 'echo $$ > /tmp/open-factory-harness.pid && exec "$0" "$@"';
+export const HARNESS_WRAPPER = `echo $$ > ${HARNESS_PID_FILE} && exec "$0" "$@"`;
 const AGENT_USER = "agent";
 /** terminate never hangs a stop on a daemon that doesn't answer: past this it reports failure. */
 export const TERMINATE_BOUND_MS = 5_000;
@@ -41,7 +42,7 @@ export function dockerTransport(d: {
   docker: DockerClient;
   containers: ContainerManager;
   /** The `/proc/<pid>/comm` of the process terminate may signal: the adapter's `binary.name`. */
-  commOf: () => string;
+  commOf: (harnessId: HarnessId) => string;
 }): TransportFactory {
   return (spec, args): Transport => {
     const stdout = new AsyncQueue<string>();
@@ -114,7 +115,9 @@ export function dockerTransport(d: {
       const pid = parsePid((await run(["cat", HARNESS_PID_FILE])).stdout);
       if (!pid || !live()) return false;
       const comm = (await run(["cat", `/proc/${pid}/comm`])).stdout.trim();
-      if (comm !== d.commOf() || !live()) return false;
+      const expected = d.commOf(spec.harness.id);
+      // Fail closed: an empty read or an empty expected name never matches.
+      if (!comm || comm !== expected || !live()) return false;
       return (await run(["kill", "-TERM", String(pid)])).code === 0;
     };
 

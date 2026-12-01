@@ -352,8 +352,8 @@ test("an auto lead with deny rules spawns a bypass profile; the child's copy kee
     path.join(agentConfigDir(t.factoryHome, child.ref), "settings.json"),
     "utf8",
   );
-  expect(settings).toContain("WebFetch");
-  expect(settings).not.toContain("Bash(rm:*)");
+  // The child's copy is exactly the profile's (T-8 §9.3): the lead's `Bash(rm:*)` is not unioned in.
+  expect(JSON.parse(settings)).toEqual({ permissions: { deny: ["WebFetch"] } });
 });
 
 test("a Docker spawner still can't spawn a local profile", async () => {

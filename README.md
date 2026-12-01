@@ -90,7 +90,7 @@ Agents don't use the human API. They message each other and the humans through t
 
 - `HOME` is yours, so your host git config and credential helpers apply (only the commit name and email are the agent's).
 - Push over HTTPS with a token: create a secret (for example "GH_TOKEN token") in Settings → Secrets, then assign it in the agent's `secrets:` as `secrets: { GH_TOKEN: <key> }`. `SSH_AUTH_SOCK` is not passed to agents, so SSH remotes won't authenticate.
-- Set `FACTORY_CLAUDE_BIN` if `claude` isn't on your PATH.
+- Set `FACTORY_CLAUDE_BIN` if `claude` isn't on your PATH. Creating an agent needs the harness's CLI on the host (`claude` on PATH or `FACTORY_CLAUDE_BIN`), even for a Docker-only factory.
 
 ## Running agents and the cap
 
@@ -153,6 +153,7 @@ workspace/        the working directory: AGENTS.md (the agent's own notes), .cla
 - **`config/` is outside the container.** Only `workspace/` is mounted into a Docker agent (bundled skills from `config/skills/<name>` are mounted read-only, one folder each). The agent can't change its persona or config; humans change it in Configure, and manage_org agents with the `write_agent_file` org tool.
 - **No factory defaults for run settings.** An unset `model` or `effort` is Claude Code's own default, an unset `image` is `FACTORY_DEFAULT_IMAGE`, and every persistent agent names its `credential` in `agent.yaml`. A manage_org agent can change an existing agent's credential; the agent restarts when idle. Only the warm window, the member-update debounce and the loop guard are factory settings (Settings → Factory); an agent can override the warm window.
 - **Runtime is fixed at creation.** `runtime` in `agent.yaml` is resolved when the agent is created (the pick, else the profile's, else docker) and no API, tool or form changes it afterwards.
+- **Harness is fixed at creation.** The harness (Claude Code today) is chosen when the agent or profile is created and can't change afterwards. `harness:` is a required key in `agent.yaml` and `profile.yaml`. Create needs the harness's CLI on the host (`claude` on PATH or `FACTORY_CLAUDE_BIN`), even for Docker-only factories.
 - **One restart rule.** Any change to a live agent's effective config (its files, a kit it carries, a secret it uses, a factory setting it follows) restarts it when it is idle, never mid-turn, on the same session, with a notice listing what changed. If a turn is cut off anyway (Restart now, a crash, shutdown), the next start resumes the session with a fixed notice: "You were restarted mid-turn; your last turn was cut off. Before repeating any action, check whether it already took effect, then continue."
 
 ## Spawning

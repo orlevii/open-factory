@@ -57,7 +57,7 @@ export function createClaudeAdapter(o: {
           driver: o.verifyDriver,
           bin: o.bins.host,
           ...(o.serverEnv ? { serverEnv: o.serverEnv } : {}),
-          ...(o.verifyTimeoutMs ? { timeoutMs: o.verifyTimeoutMs } : {}),
+          ...(o.verifyTimeoutMs !== undefined ? { timeoutMs: o.verifyTimeoutMs } : {}),
         },
         kind,
         value,

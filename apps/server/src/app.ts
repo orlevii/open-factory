@@ -315,7 +315,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     dockerTransport: dockerTransport({
       docker,
       containers,
-      commOf: () => harnesses.get("claude").binary.name,
+      commOf: (id) => harnesses.get(id).binary.name,
     }),
     ...(deps.harnesses ? { overrides: deps.harnesses } : {}),
   });

@@ -218,7 +218,6 @@ const WARN = new Set([
   "background_work_lost",
   "rate_limit_paused",
   "restart_pending",
-  "restart_applied",
   "mcp_unavailable",
   "interrupt_unconfirmed",
 ]);

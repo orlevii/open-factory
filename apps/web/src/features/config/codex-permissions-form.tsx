@@ -33,20 +33,27 @@ function entriesOf(codex: unknown): { index: number; argv: string[] }[] {
 }
 
 /**
- * Codex's Permissions (spec §17.2, §9.1): its two settings in codex.toml, with no mode field. The note follows the
+ * Codex's Permissions (spec §17.2, §9.1): its two settings in codex.toml, with no mode field. The note (first in the
+ * section, above "Can manage the org") follows the
  * runtime the page is about to save (a pending Local reads the local sentence). Web search is On unless the file
  * says `disabled`. Forbidden commands follow the Configuration-lists pattern: the count in the group label, a ghost
  * Add in that row, a ⋯ menu per entry. The raw tab edits the file itself.
  */
+export function CodexPermissionsNote() {
+  const s = useConfigScope();
+  const runtime = readString(readAt(s.state.doc, FIELD_PATHS.runtime));
+  const local = runtime.ok && runtime.value === "local";
+  return (
+    <p className="text-[0.8125rem] text-muted-foreground">{local ? COPY.localNote : COPY.note}</p>
+  );
+}
+
 export function CodexPermissionsForm() {
   const s = useConfigScope();
   const { doc } = s.state;
-  const runtime = readString(readAt(doc, FIELD_PATHS.runtime));
-  const local = runtime.ok && runtime.value === "local";
   const { onShowRaw } = s.meta;
   return (
     <>
-      <p className="text-[0.8125rem] text-muted-foreground">{local ? COPY.localNote : COPY.note}</p>
       {doc.codex === undefined ? (
         <div className="grid gap-1">
           <p className="flex items-start gap-1.5 text-[0.8125rem] leading-[1.125rem] text-destructive">

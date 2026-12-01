@@ -626,7 +626,7 @@ export class ProfileIndex {
       actor,
       refs: {
         projects: new Set(),
-        credentials: new Set(),
+        credentials: new Map(),
         profiles: new Set(),
         secrets: ctx.secrets,
         kits: ctx.kits,

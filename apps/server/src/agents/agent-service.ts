@@ -11,6 +11,7 @@ import {
   type CreateAgentBody,
   HARNESS_FIXED,
   HARNESS_NOT_INSTALLED,
+  type HarnessId,
   handleSchema,
   type IdentityChanges,
   kitLocalRefusal,
@@ -481,14 +482,18 @@ export class AgentService {
    * Spec §7.1, at create: the pick (which must exist), else the only credential, else refused. What it returns is
    * written into agent.yaml.
    */
-  private async createCredential(picked: string | undefined): Promise<string> {
-    const names = (
-      await this.d.db.select({ name: schema.credentials.name }).from(schema.credentials)
-    ).map((c) => c.name);
+  private async createCredential(picked: string | undefined, harness: HarnessId): Promise<string> {
+    const rows = await this.d.db
+      .select({ name: schema.credentials.name, harness: schema.credentials.harness })
+      .from(schema.credentials);
     if (picked !== undefined) {
-      if (!names.includes(picked)) throw new FieldError("credential", FIELD_MSG.chooseCredential);
+      // A pick for another harness is refused by `validateConfigWrite` below, with both labels.
+      if (!rows.some((c) => c.name === picked))
+        throw new FieldError("credential", FIELD_MSG.chooseCredential);
       return picked;
     }
+    // Only the agent's harness's credentials can be picked for it.
+    const names = rows.filter((c) => c.harness === harness).map((c) => c.name);
     const [only] = names;
     if (names.length === 1 && only) return only;
     throw new FieldError("credential", NO_CREDENTIAL(names));
@@ -651,7 +656,7 @@ export class AgentService {
         HARNESS_NOT_INSTALLED(this.d.harnesses.get(harness).label),
         "harness_not_installed",
       );
-    const credential = await this.createCredential(b.credential);
+    const credential = await this.createCredential(b.credential, harness);
     const manager = await this.resolveManager(b.reportsTo);
 
     // Spec §8.1: the profile is copied into the new agent's `config/`, plus the body's projects, credential, may_spawn.
@@ -685,6 +690,7 @@ export class AgentService {
       after: parsed.doc,
       ...(persona !== null ? { afterPersona: persona } : {}),
       actor: PROFILE_AUTHOR,
+      handle: b.handle,
       refs: await configRefs(db, this.d.kits),
       local: false,
       // Read only for an agent actor: an agent's create is judged on its additions below.

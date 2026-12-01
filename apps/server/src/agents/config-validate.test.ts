@@ -1,4 +1,4 @@
-import { type Actor, type ConfigDoc, HARNESS_FIXED } from "@open-factory/shared";
+import { type Actor, type ConfigDoc, HARNESS_FIXED, type HarnessId } from "@open-factory/shared";
 import { describe, expect, test } from "vitest";
 import { harnessChangeIssue, validateConfigWrite } from "./config-validate.ts";
 
@@ -13,7 +13,10 @@ const doc = (yaml: Record<string, unknown>, over: Partial<ConfigDoc> = {}): Conf
 });
 const refs = () => ({
   projects: new Set(["acme"]),
-  credentials: new Set(["work"]),
+  credentials: new Map<string, HarnessId>([
+    ["work", "claude"],
+    ["openai-key", "codex"],
+  ]),
   profiles: new Set(["designer"]),
   secrets: new Set(["github-token"]),
   kits: new Set(["github", "acme"]),
@@ -32,6 +35,7 @@ const check = (
     localRuntimeAllowed?: boolean;
     persistent?: boolean;
     persona?: string;
+    handle?: string;
   } = {},
 ) =>
   validateConfigWrite({
@@ -42,6 +46,7 @@ const check = (
     ...(o.persona !== undefined ? { afterPersona: o.persona } : {}),
     ...(o.beforeRuntime !== undefined ? { beforeRuntime: o.beforeRuntime } : {}),
     actor: o.actor ?? human,
+    handle: o.handle ?? "dev",
     refs: refs(),
     local: o.local ?? false,
     localKits: new Set(o.localKits ?? []),
@@ -558,5 +563,26 @@ describe("harnessChangeIssue (raw text)", () => {
   test("nothing known before means nothing to keep", () => {
     expect(harnessChangeIssue("agent.yaml", null, "harness: codex\n")).toBeNull();
     expect(harnessChangeIssue("agent.yaml", "harness: codex\n", "x: [\n")).toBeNull();
+  });
+});
+
+describe("the credential is for the agent's harness", () => {
+  test("a credential of another harness is refused with both labels", () => {
+    expect(messages(doc({ credential: "openai-key" }))).toEqual([
+      "openai-key is a Codex credential, but @dev runs Claude Code.",
+    ]);
+    expect(
+      messages(doc({ harness: "codex", credential: "work" }), {
+        before: doc({ harness: "codex", credential: "openai-key" }),
+      }),
+    ).toEqual(["work is a Claude Code credential, but @dev runs Codex."]);
+  });
+  test("a credential of the agent's harness passes, for a human and an agent actor", () => {
+    expect(
+      check(doc({ harness: "codex", credential: "openai-key" }), {
+        before: doc({ harness: "codex" }),
+      }),
+    ).toEqual([]);
+    expect(check(doc({ credential: "work" }), { actor: agent })).toEqual([]);
   });
 });

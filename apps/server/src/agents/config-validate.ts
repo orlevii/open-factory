@@ -4,6 +4,7 @@ import {
   agentYamlSchema,
   CONFIG_LIMITS,
   type ConfigDoc,
+  credentialHarnessMismatch,
   emptyDoc,
   HARNESS_FIXED,
   type HarnessId,
@@ -40,10 +41,13 @@ export type ConfigWrite = {
   /** The AGENTS.md being written, when it is. */
   afterPersona?: string;
   actor: Actor;
+  /** The agent's handle, for its refusals (an agent target); a profile's wording doesn't use it. */
+  handle?: string;
   /** What the references must name: registered projects, credentials, valid profiles, secret keys and valid kits. */
   refs: {
     projects: Set<string>;
-    credentials: Set<string>;
+    /** Each credential's name with the harness it is for. */
+    credentials: Map<string, HarnessId>;
     profiles: Set<string>;
     secrets: Set<string>;
     kits: Set<string>;
@@ -187,8 +191,22 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
     if (!i.refs.projects.has(p)) issue(yamlFile, `Project ${p} isn't registered.`, `projects.${n}`);
   if (i.target === "agent" && i.persistent && yaml.credential === undefined)
     issue(yamlFile, "Pick a credential.", "credential");
-  if (typeof yaml.credential === "string" && !i.refs.credentials.has(yaml.credential))
-    issue(yamlFile, `Credential ${yaml.credential} doesn't exist.`, "credential");
+  if (typeof yaml.credential === "string") {
+    const credentialHarness = i.refs.credentials.get(yaml.credential);
+    if (credentialHarness === undefined)
+      issue(yamlFile, `Credential ${yaml.credential} doesn't exist.`, "credential");
+    else if (credentialHarness !== parsed.data.harness)
+      issue(
+        yamlFile,
+        credentialHarnessMismatch(
+          yaml.credential,
+          credentialHarness,
+          parsed.data.harness,
+          i.target === "profile" ? "this profile" : `@${i.handle ?? ""}`,
+        ),
+        "credential",
+      );
+  }
   for (const [n, t] of strs(yaml.may_spawn).entries())
     if (!i.refs.profiles.has(t))
       issue(yamlFile, `Profile ${t} is missing or has errors.`, `may_spawn.${n}`);

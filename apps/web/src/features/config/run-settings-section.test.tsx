@@ -27,15 +27,19 @@ beforeEach(() => {
     "GET /api/settings/factory": () => json(factory),
     "GET /api/credentials": () =>
       json({
-        credentials: [credential("team-max"), credential("personal")],
+        credentials: [
+          credential("team-max"),
+          credential("personal"),
+          credential("openai-key", "codex"),
+        ],
       }),
   });
 });
 afterEach(() => off());
 
-const credential = (name: string) => ({
+const credential = (name: string, harness = "claude") => ({
   name,
-  harness: "claude",
+  harness,
   kind: "oauth_token",
   lastVerifiedAt: null,
   lastError: null,
@@ -144,6 +148,16 @@ test("the credential is always its picker", async () => {
     effort: "low",
     credential: "personal",
   });
+});
+
+test("the credential picker lists only the agent's harness's credentials", async () => {
+  show();
+  await screen.findByRole("heading", { level: 2, name: "Run settings" });
+  await userEvent.click(screen.getByRole("combobox", { name: "Credential" }));
+  expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual([
+    "team-max",
+    "personal",
+  ]);
 });
 
 test("an inherited warm window shows the factory's value, 'Factory setting' linked to Settings, and Override", async () => {

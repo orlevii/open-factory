@@ -145,7 +145,7 @@ function RunSettings({
       case "effort":
         return <EffortField unsetLabel={RUN_SETTINGS_COPY.claudeDefault} />;
       case "credential":
-        return <CredentialField />;
+        return <CredentialField harness={harness} />;
       case "image":
         return (
           <ImageField placeholder={effective?.values.image ?? RUN_SETTINGS_COPY.serverImage} />
@@ -289,12 +289,18 @@ function SetHere({ onUseDefault }: { onUseDefault: () => void }) {
   );
 }
 
-/** The agent's own credential: one of the factory's credentials (a name it holds that no longer exists stays shown). */
-function CredentialField() {
+/**
+ * The agent's own credential: one of the factory's credentials for its harness (a name it holds that no longer exists,
+ * or is for another harness, stays shown; the server refuses saving it). An unknown harness offers none.
+ */
+function CredentialField({ harness }: { harness: HarnessId | null }) {
   const { scope, own, set } = useScalar("credential");
   const { effective, doc } = useConfigScope().state;
   const note = useFieldNote("credential");
-  const names = useQuery(credentialsQueryOptions).data?.map((c) => c.name) ?? [];
+  const names =
+    useQuery(credentialsQueryOptions)
+      .data?.filter((c) => c.harness === harness)
+      .map((c) => c.name) ?? [];
   const r = readString(own);
   if (!r.ok) return <WrongType field="credential" label="Credential" />;
   const value = r.value ?? "";

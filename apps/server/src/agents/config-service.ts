@@ -102,7 +102,9 @@ export async function configRefs(
   const names = (rows: { name: string }[]) => new Set(rows.map((r) => r.name));
   const [projects, credentials, profiles, secrets, validKits] = await Promise.all([
     db.select({ name: schema.projects.name }).from(schema.projects),
-    db.select({ name: schema.credentials.name }).from(schema.credentials),
+    db
+      .select({ name: schema.credentials.name, harness: schema.credentials.harness })
+      .from(schema.credentials),
     db
       .select({ name: schema.profiles.name })
       .from(schema.profiles)
@@ -112,7 +114,7 @@ export async function configRefs(
   ]);
   return {
     projects: names(projects),
-    credentials: names(credentials),
+    credentials: new Map(credentials.map((c) => [c.name, c.harness])),
     profiles: names(profiles),
     secrets: new Set(secrets.map((s) => s.key)),
     kits: validKits,
@@ -206,6 +208,7 @@ export class ConfigService {
       before: parsed.doc,
       after: parsed.doc,
       actor: VIEWER,
+      handle: row.handle,
       refs: await this.refs(),
       local: false,
       localKits: new Set(),
@@ -501,6 +504,7 @@ export class ConfigService {
       after: after.doc,
       ...(persona !== undefined ? { afterPersona: persona } : {}),
       actor,
+      handle: row.handle,
       refs: await this.refs(),
       local,
       localKits,

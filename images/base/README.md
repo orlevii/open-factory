@@ -9,7 +9,7 @@
 - **Node:** nvm + Node 24 (`/opt/nvm/current/bin` on `PATH`, so non-interactive shells find `node`), pnpm via corepack
 - **Rust:** rustup stable (minimal profile + rustfmt, clippy)
 - **Claude Code:** `/usr/local/bin/claude`, auto-updater disabled. The version is the `io.open-factory.claude.version` label
-- **Codex:** `/usr/local/bin/codex`, a pinned release tarball verified against `codex.sha256`. The version is the `io.open-factory.codex.version` label
+- **Codex:** `/usr/local/bin/codex` and its code-mode host `/usr/local/bin/codex-code-mode-host` (Codex runs every tool through it), pinned release tarballs verified against `codex.sha256` and `codex-code-mode-host.sha256`. The version is the `io.open-factory.codex.version` label
 - **User:** non-root `agent` (zsh). Toolchains live in world-writable `/opt` dirs, so `agent` can `npm i -g`, `cargo install`, `uv tool install` and `rustup component add`. `agent` has passwordless `sudo` for apt
 
 ## Runtime contract

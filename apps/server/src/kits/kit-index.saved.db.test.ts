@@ -21,7 +21,8 @@ function wire(h: KitHarness) {
     configs: h.configs,
     library: h.library,
     kits: h.idx,
-    runDefaults: () => ({ image: "img:1", warmWindowMinutes: 70, credential: "cred" }),
+    serverImage: "img:1",
+    warmWindowMinutes: () => 70,
   });
   const running = new Set<string>();
   const restarts: { id: string; current: ConfigSnapshot | undefined }[] = [];
@@ -67,7 +68,6 @@ function wire(h: KitHarness) {
     resolver,
     kits: h.idx,
     profiles: { scan: async () => {} },
-    runDefaults: () => ({ image: "img:1", warmWindowMinutes: 70 }),
   });
   const settled = async () => {
     await new Promise((r) => setImmediate(r));
@@ -79,13 +79,17 @@ function wire(h: KitHarness) {
 beforeEach(async () => {
   h = await makeKitHarness({ changes: () => w.changes });
   w = wire(h);
+  await h.db
+    .insert(schema.credentials)
+    .values({ id: "c-work", name: "work", kind: "oauth_token", valueEnc: Buffer.from("x") });
   await h.secret("gh");
   await h.secret("vault-key-zq");
   h.write("github", { "kit.yaml": "secrets:\n  GH_TOKEN: gh\n" });
 });
 afterEach(() => h.close());
 
-const carries = (kits: string[]) => `runtime: docker\nkits: [${kits.join(", ")}]\n`;
+const carries = (kits: string[]) =>
+  `runtime: docker\ncredential: work\nkits: [${kits.join(", ")}]\n`;
 const edit = (kit: string, content: string) =>
   h.idx.writeFile(kit, "kit.yaml", content, h.hashOf(kit, "kit.yaml"), human);
 

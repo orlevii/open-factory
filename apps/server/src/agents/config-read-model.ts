@@ -1,5 +1,5 @@
 import { type Db, schema } from "@open-factory/db";
-import type { AgentYaml, InheritedDefault } from "@open-factory/shared";
+import type { AgentYaml } from "@open-factory/shared";
 import { eq, isNull } from "drizzle-orm";
 import type { AgentConfigStore } from "./config-store.ts";
 
@@ -16,14 +16,11 @@ export type ConfigAgent = {
 /** One user of a value. A spawned agent carries its spawner's handle: the human fixes the persistent agent. */
 export type ConfigUser = { id: string; handle: string; archived: boolean; spawnedBy?: string };
 
-/**
- * "Uses credential `name`": the agent's own `credential:` is it, or it sets none and the factory default is it (spec
- * §7.1; the default counts as in use, ADR 0010).
- */
+/** "Uses credential `name`": the agent's own `credential:` is it (a spawned agent's counts through its spawner). */
 export const usesCredential =
-  (name: string, defaultCredential: string | undefined) =>
+  (name: string) =>
   (y: AgentYaml): boolean =>
-    y.credential === name || (!y.credential && defaultCredential === name);
+    y.credential === name;
 
 const byHandle = (a: { handle: string }, b: { handle: string }) => a.handle.localeCompare(b.handle);
 
@@ -76,31 +73,6 @@ export class ConfigReadModel {
         spawnedBy: byId.get(c.reportsTo) as string,
       })),
     ].sort(byHandle);
-  }
-
-  /**
-   * Who inherits each restarting factory default (spec §13.2): the agents whose own agent.yaml sets none, as
-   * `ConfigChanges.defaultsChanged` resolves them (source "factory"). A spawned agent's model, effort and image are its
-   * own file's; its credential follows its spawner (`agentsUsing`). A spawned agent whose spawner is unreadable can't
-   * resolve, so it inherits nothing. Archived agents are listed and marked; the restart count leaves them out.
-   */
-  async inheritors(): Promise<Record<InheritedDefault, ConfigUser[]>> {
-    const all = await this.agents();
-    const readable = new Set(all.filter((a) => a.kind !== "ephemeral" && a.yaml).map((a) => a.id));
-    const resolvable = all.filter(
-      (a) => a.yaml && (a.kind !== "ephemeral" || readable.has(a.reportsTo)),
-    );
-    const own = (k: Exclude<InheritedDefault, "credential">) =>
-      resolvable
-        .filter((a) => a.yaml?.[k] === undefined)
-        .map((a) => ({ id: a.id, handle: a.handle, archived: a.archived }))
-        .sort(byHandle);
-    return {
-      model: own("model"),
-      effort: own("effort"),
-      image: own("image"),
-      credential: await this.agentsUsing((y) => !y.credential),
-    };
   }
 
   /** Every agent whose own agent.yaml satisfies `pred`, spawned ones included (a spawned agent's secrets are its file's). */

@@ -28,8 +28,6 @@ export class CredentialService {
       vault: Vault;
       verifier: CredentialVerifier;
       readModel: Pick<ConfigReadModel, "agentsUsing">;
-      /** The factory default credential's name, read at each check: agents that set none use it. */
-      defaultCredential: () => string | undefined;
       runtimes: AgentRuntimes;
       bus: Pick<EventBus, "publishAll">;
       now: () => Date;
@@ -38,13 +36,12 @@ export class CredentialService {
   ) {}
 
   /**
-   * Who uses the credential: agent.yaml names it, or names none while it is the factory default, plus those agents'
-   * live spawned children (spec §14). A spawned agent shows as its spawner: the human fixes the persistent agent.
+   * Who uses the credential: agent.yaml names it, plus those agents' live spawned
+   * children (spec §14). A spawned agent shows as its spawner: the human fixes the
+   * persistent agent.
    */
   private async users(name: string) {
-    const users = await this.d.readModel.agentsUsing(
-      usesCredential(name, this.d.defaultCredential()),
-    );
+    const users = await this.d.readModel.agentsUsing(usesCredential(name));
     const named = users.map((u) => ({
       id: u.id,
       handle: u.spawnedBy ?? u.handle,
@@ -273,13 +270,6 @@ export class CredentialService {
     const row = await this.rowByName(name);
     const busy = await this.inUse(row.name);
     if (busy) throw busy;
-    // Nobody inherits it yet; deleting it would still leave the factory default naming nothing.
-    if (this.d.defaultCredential() === row.name)
-      throw new ApiError(
-        409,
-        "credential_default",
-        "It's the default credential. Change or clear the default first.",
-      );
     await this.d.db.delete(schema.credentials).where(eq(schema.credentials.id, row.id));
   }
 }

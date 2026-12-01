@@ -61,7 +61,7 @@ export interface RuntimesDeps {
   localRuntimeAllowed?: () => boolean;
   /**
    * The Docker runtime (spec §11): the one ContainerManager built in buildApp (never a second one), the in-container
-   * Claude path and the default image.
+   * Claude path and the image used when an agent sets none.
    */
   docker?: {
     containers: Pick<

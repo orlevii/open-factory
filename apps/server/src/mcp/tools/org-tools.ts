@@ -59,8 +59,6 @@ export type OrgToolDeps = {
   projects: ProjectService;
   /** Profile creation publishes its `org_action` toast here, after the commit (spec §8.3). */
   bus: Pick<EventBus, "publishAll">;
-  /** The factory default credential's name, read at each call: `list_org_resources` marks it. */
-  defaultCredential: () => string | undefined;
 };
 
 type AgentActor = Extract<Actor, { kind: "agent" }>;
@@ -442,7 +440,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "create_agent",
-      "Create a persistent agent. Only handle and reports_to are required; everything else comes from the factory defaults. Pass profile to copy one in. Creating an agent that runs locally is for humans only.",
+      "Create a persistent agent. Only handle and reports_to are required; the credential is optional when the factory has exactly one. Pass profile to copy one in. Creating an agent that runs locally is for humans only.",
       createAgentToolSchema,
       async (a, actor) => {
         const handle = a.handle.trim().replace(/^@/, "");
@@ -598,7 +596,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "list_org_resources",
-      "List the credentials (name, kind, and default: true on the factory default), secrets (display_name, key, and used_by: how many kits, profiles and agents use it) and projects you can give an agent, by name. Never values or paths.",
+      "List the credentials (name and kind), secrets (display_name, key, and used_by: how many kits, profiles and agents use it) and projects you can give an agent, by name. Never values or paths.",
       noArgs,
       async () => {
         const [credentials, secrets, projects] = await Promise.all([
@@ -606,13 +604,8 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
           d.secrets.list(),
           d.projects.list(),
         ]);
-        const byDefault = d.defaultCredential();
         return {
-          credentials: credentials.map((c) => ({
-            name: c.name,
-            kind: c.kind,
-            ...(c.name === byDefault ? { default: true } : {}),
-          })),
+          credentials: credentials.map((c) => ({ name: c.name, kind: c.kind })),
           secrets: secrets.map((s) => ({
             display_name: s.displayName,
             key: s.key,

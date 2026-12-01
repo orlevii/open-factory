@@ -7,7 +7,6 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import { parse } from "yaml";
 import { agentRecords } from "../principals/principal-store.ts";
 import { seedTestUser, testRef } from "../test/principals.ts";
-import { FACTORY_DEFAULT_LOCAL_REFUSAL } from "./agent-service.ts";
 import { OrgRefusedError } from "./errors.ts";
 import {
   type AgentServiceHarness,
@@ -139,34 +138,15 @@ test("an agent can't create a local agent: from a local profile, or by picking r
   expect(agentFolders()).toEqual(before);
 });
 
-test("an agent can't create from a profile with no runtime when the factory default is local (it resolves local)", async () => {
-  h.writeProfile("bare", "description: Bare.\n");
-  await h.profiles.scan();
-  h.defaults.runtime = "local";
-  try {
-    await expect(h.svc.create(body("bare-1", "bare"), hr)).rejects.toThrow(
-      new OrgRefusedError(FACTORY_DEFAULT_LOCAL_REFUSAL),
-    );
-  } finally {
-    h.defaults.runtime = "docker";
-  }
-  expect(await rowOf("bare-1")).toBeUndefined();
-});
-
-test("an agent may pick runtime docker at creation over a local profile or a local factory default", async () => {
+test("an agent may pick runtime docker at creation over a local profile", async () => {
   h.writeProfile("bare", "description: Bare.\n");
   await h.profiles.scan();
   expect(
     await h.svc.create({ ...body("dock-1", "localtpl"), runtime: "docker" }, hr),
   ).toMatchObject({ runtime: "docker" });
-  h.defaults.runtime = "local";
-  try {
-    expect(await h.svc.create({ ...body("dock-2", "bare"), runtime: "docker" }, hr)).toMatchObject({
-      runtime: "docker",
-    });
-  } finally {
-    h.defaults.runtime = "docker";
-  }
+  expect(await h.svc.create({ ...body("dock-2", "bare"), runtime: "docker" }, hr)).toMatchObject({
+    runtime: "docker",
+  });
 });
 
 test("an agent can't create with a may_spawn that names a local profile", async () => {
@@ -267,7 +247,7 @@ test("an agent can't report to itself, and a write that finds its human manager 
   expect((await rowOf("self-mgr"))?.reportsTo).toBe("u-or");
 });
 
-test("model and effort come from agent.yaml, else the factory default, else neither", async () => {
+test("model and effort come from agent.yaml, else null", async () => {
   h.writeProfile("modeled", "description: Modeled.\nmodel: claude-sonnet-4-5\neffort: high\n");
   await h.profiles.scan();
   await h.svc.create(body("mdl-own", "modeled"), human);
@@ -276,24 +256,8 @@ test("model and effort come from agent.yaml, else the factory default, else neit
     const a = await h.svc.summary(await refOf(handle));
     return { model: a.model, effort: a.effort };
   };
-  expect(await shown("mdl-own")).toEqual({
-    model: { value: "claude-sonnet-4-5", source: "agent" },
-    effort: { value: "high", source: "agent" },
-  });
-  expect(await shown("mdl-none")).toEqual({
-    model: { value: null, source: null },
-    effort: { value: null, source: null },
-  });
-  h.defaults.model = "claude-opus-4-1";
-  try {
-    expect(await shown("mdl-none")).toEqual({
-      model: { value: "claude-opus-4-1", source: "factory" },
-      effort: { value: null, source: null },
-    });
-    expect((await shown("mdl-own")).model).toEqual({ value: "claude-sonnet-4-5", source: "agent" });
-  } finally {
-    delete h.defaults.model;
-  }
+  expect(await shown("mdl-own")).toEqual({ model: "claude-sonnet-4-5", effort: "high" });
+  expect(await shown("mdl-none")).toEqual({ model: null, effort: null });
 });
 
 test("description_by names the agent that last wrote the description; a human edit clears it", async () => {

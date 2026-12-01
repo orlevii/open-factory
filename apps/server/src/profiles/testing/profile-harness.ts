@@ -16,8 +16,7 @@ export const human: Actor = { kind: "human", ref: "k7x2m9qd", handle: "or" };
 export const agent: Actor = { kind: "agent", id: "id-hr", ref: "h4r7b0tq", handle: "hr-bot" };
 
 /**
- * A `ProfileIndex` over a fresh test database and a tmp `FACTORY_HOME`, with host skills `tdd` and `release`, and a
- * mutable factory default runtime.
+ * A `ProfileIndex` over a fresh test database and a tmp `FACTORY_HOME`, with host skills `tdd` and `release`.
  */
 export async function makeProfileHarness() {
   const t = await createTestDb();
@@ -30,8 +29,7 @@ export async function makeProfileHarness() {
     FACTORY_HOME: home,
     FACTORY_HOST_CLAUDE_DIR: hostClaude,
   });
-  const defaults: { runtime: "docker" | "local" } = { runtime: "docker" };
-  const policy = new PolicyInputs({ db: t.db, defaultRuntime: () => defaults.runtime });
+  const policy = new PolicyInputs({ db: t.db });
   const configs = new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() });
   const library = hostOnlyLibrary(hostClaude, home);
   const kits = testKitIndex({ db: t.db, factoryHome: home, library, configs, policy });
@@ -45,7 +43,6 @@ export async function makeProfileHarness() {
     idx,
     kits,
     configs,
-    defaults,
     dirOf,
     fileOf,
     read: (n: string, f: string) => readFileSync(fileOf(n, f), "utf8"),

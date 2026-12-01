@@ -4,30 +4,21 @@ import { inArray } from "drizzle-orm";
 export type RuntimeName = "docker" | "local";
 
 /**
- * A profile's runtime: the one it names, else the factory default (spec §7.1). Null when it names something that
- * isn't a runtime. The one rule spawn, create and the agent policy share, so the policy judges the runtime a spawn gets.
+ * A profile's runtime: the one it names, else docker (spec §7.1). Null when it names something that isn't a runtime.
+ * The one rule spawn, create and the agent policy share, so the policy judges the runtime a spawn gets.
  */
-export function resolveProfileRuntime(
-  named: unknown,
-  factoryDefault: RuntimeName,
-): RuntimeName | null {
-  if (named === undefined || named === null) return factoryDefault;
+export function resolveProfileRuntime(named: unknown): RuntimeName | null {
+  if (named === undefined || named === null) return "docker";
   return named === "docker" || named === "local" ? named : null;
 }
 
 /** What the agent policy and the local-runtime rule read from the database (spec §6.1, §6.2 rule 7). */
 export class PolicyInputs {
-  constructor(
-    private readonly d: {
-      db: Db;
-      /** The factory default runtime: a profile that names none runs on it (spec §7.1). */
-      defaultRuntime: () => RuntimeName;
-    },
-  ) {}
+  constructor(private readonly d: { db: Db }) {}
 
   /** The runtime a profile naming `named` spawns on (`resolveProfileRuntime`); local when unresolvable (fails closed). */
   runtimeOf(named: unknown): RuntimeName {
-    return resolveProfileRuntime(named, this.d.defaultRuntime()) ?? "local";
+    return resolveProfileRuntime(named) ?? "local";
   }
 
   /**
@@ -45,11 +36,10 @@ export class PolicyInputs {
       })
       .from(schema.profiles)
       .where(inArray(schema.profiles.name, names));
-    const factoryDefault = this.d.defaultRuntime();
     const runtimeOf = new Map(
       found.map((r) => [
         r.name,
-        (r.valid && r.config && resolveProfileRuntime(r.config.runtime, factoryDefault)) || "local",
+        (r.valid && r.config && resolveProfileRuntime(r.config.runtime)) || "local",
       ]),
     );
     return names.map((n) => runtimeOf.get(n) ?? "local");

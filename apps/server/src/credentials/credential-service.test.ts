@@ -20,8 +20,6 @@ import { CredentialVerifier, type VerifyResult } from "./verify.ts";
 let t: Awaited<ReturnType<typeof createTestDb>>;
 let home: string;
 const vault = new Vault("t".repeat(40));
-/** The factory default credential the service reads on every check. */
-let defaultCredential: string | undefined;
 let result: VerifyResult = { ok: true };
 const seen: string[] = [];
 const verifier = {
@@ -55,7 +53,6 @@ beforeAll(async () => {
     vault,
     verifier,
     readModel,
-    defaultCredential: () => defaultCredential,
     runtimes: runtimes as never,
     bus: { publishAll: (m) => void published.push(m) },
     now: () => new Date(),
@@ -277,50 +274,24 @@ test("#30: a live spawned user is named as its spawner, once, and restarts with 
   expect(restarts.sort()).toEqual([lead, kidA, kidB].sort());
 });
 
-test("deleting the factory default that no agent inherits is refused until the default changes", async () => {
+test("a credential used only through a spawner can't be deleted", async () => {
   result = { ok: true };
-  await svc.create({ name: "lonely", kind: "api_key", value: "k", expiresAt: null });
-  defaultCredential = "lonely";
-  try {
-    await expect(svc.remove("lonely")).rejects.toMatchObject({
-      status: 409,
-      code: "credential_default",
-      message: "It's the default credential. Change or clear the default first.",
-    });
-    expect((await svc.list()).map((c) => c.name)).toContain("lonely");
-    defaultCredential = undefined;
-    await svc.remove("lonely");
-  } finally {
-    defaultCredential = undefined;
-  }
+  await svc.create({ name: "pooled", kind: "api_key", value: "k", expiresAt: null });
+  const boss = await agentUsing("boss", "pooled");
+  await spawnedBy("boss-kid", boss);
+  await expect(svc.remove("pooled")).rejects.toMatchObject({
+    status: 409,
+    code: "credential_in_use",
+    extra: { usedBy: ["boss"], archivedUsedBy: [] },
+  });
 });
 
-test("Review Focus 2: deleting the factory default while agents inherit it is refused, listing them (archived marked)", async () => {
+test("a credential nobody names is deleted", async () => {
   result = { ok: true };
-  await svc.create({ name: "house", kind: "api_key", value: "k", expiresAt: null });
-  defaultCredential = "house";
-  try {
-    const heir = await agentUsing("heir", null);
-    await agentUsing("old-heir", null, true);
-    await spawnedBy("heir-kid", heir);
-    // An agent naming another credential doesn't inherit the default.
-    await agentUsing("picky", "work");
-    await expect(svc.remove("house")).rejects.toMatchObject({
-      status: 409,
-      code: "credential_in_use",
-      extra: { usedBy: ["heir"], archivedUsedBy: ["old-heir"] },
-    });
-    const summary = (await svc.list()).find((c) => c.name === "house");
-    expect(summary?.usedBy).toContain("heir");
-    expect(summary?.usedBy).not.toContain("picky");
-    expect(summary?.usedBy).not.toContain("heir-kid");
-    expect(summary?.archivedUsedBy).toEqual(["old-heir"]);
-    // Once it isn't the default, nobody relies on it.
-    defaultCredential = undefined;
-    await svc.remove("house");
-  } finally {
-    defaultCredential = undefined;
-  }
+  await svc.create({ name: "nobody", kind: "api_key", value: "k", expiresAt: null });
+  await agentUsing("picky-2", "work");
+  await svc.remove("nobody");
+  expect((await svc.list()).map((c) => c.name)).not.toContain("nobody");
 });
 
 test("remove when unused succeeds", async () => {

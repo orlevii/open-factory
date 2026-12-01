@@ -22,7 +22,6 @@ import { AgentConfigStore } from "./agents/config-store.ts";
 import { EventBus } from "./agents/event-bus.ts";
 import { EventStore } from "./agents/event-store.ts";
 import { PolicyInputs } from "./agents/policy-inputs.ts";
-import { runDefaultsFrom, runDefaultsOf } from "./agents/run-settings.ts";
 import { AgentRuntimes } from "./agents/runtimes.ts";
 import { createPrepareStart } from "./agents/start.ts";
 import { type Auth, createAuth } from "./auth/auth.ts";
@@ -129,7 +128,7 @@ declare module "fastify" {
     profiles: ProfileIndex;
     /** The `kits/<name>/` folders and their index; `default` is ensured at boot and on every scan. */
     kits: KitIndex;
-    /** An agent's effective config: its config files plus the factory defaults (spec §6.1). */
+    /** An agent's effective config: its config files resolved for a start (spec §6.1). */
     resolver: ConfigResolver;
     /** The one change path for agent config changes: notice, image refresh, restart when idle. */
     configChanges: ConfigChanges;
@@ -241,7 +240,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   // Who uses a credential, secret, project or skill: read from the agents' config files.
   const readModel = new ConfigReadModel({ db: deps.db, configs: configStore });
   // S10 §8.2: the settings row loads before anything that reads it (the runtimes, boot reconciliation).
-  const settings = await FactorySettings.load(deps.db, readModel, app.log);
+  const settings = await FactorySettings.load(deps.db, app.log);
   app.decorate("factorySettings", settings);
 
   const store = new EventStore(deps.db);
@@ -274,10 +273,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   const journal = new ProcessJournal();
   const tokens = new AgentTokens();
   const neighborhood = new Neighborhood(deps.db);
-  const policy = new PolicyInputs({
-    db: deps.db,
-    defaultRuntime: () => settings.get().defaultRuntime,
-  });
+  const policy = new PolicyInputs({ db: deps.db });
   // Spec §5.1: `kits/default/` exists from the first boot; a missing one is re-created, an invalid one left as is.
   const kits = new KitIndex({
     db: deps.db,
@@ -302,7 +298,8 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     configs: configStore,
     library,
     kits,
-    runDefaults: runDefaultsFrom(settings, config.defaultImage),
+    serverImage: config.defaultImage,
+    warmWindowMinutes: () => settings.get().warmWindowMinutes,
   });
   const prepareStart = createPrepareStart({
     db: deps.db,
@@ -377,7 +374,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     kits,
     resolver,
     profiles,
-    runDefaults: (s) => runDefaultsOf(s, config.defaultImage),
   });
   // S9: schedules (a `next_run_at` column and one in-process timer), started after boot reconciliation, stopped first.
   const clock = deps.clock ?? (() => new Date());
@@ -428,8 +424,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     router,
     bus,
     localRuntimeAllowed: () => config.allowLocalRuntime,
-    runDefaults: runDefaultsFrom(settings, config.defaultImage),
-    defaultRuntime: () => settings.get().defaultRuntime,
     policy,
     scheduling: schedules,
   });
@@ -458,7 +452,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     vault,
     verifier,
     readModel,
-    defaultCredential: () => settings.get().defaultCredential,
     runtimes,
     bus,
     now: clock,
@@ -533,7 +526,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     kits,
     workspace,
     configs: configStore,
-    defaultRuntime: () => settings.get().defaultRuntime,
     router,
     runtimes,
     resolver,
@@ -719,7 +711,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
         secrets: app.secrets,
         projects: app.projects,
         bus,
-        defaultCredential: () => settings.get().defaultCredential,
       },
       log: app.log,
     });

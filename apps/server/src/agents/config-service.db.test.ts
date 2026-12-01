@@ -42,8 +42,6 @@ const library = {
 };
 
 const YAML = "runtime: docker\ncredential: work\n";
-/** The factory default runtime the policy resolves a runtime-less config to. */
-let factoryDefault: "docker" | "local" = "docker";
 /** The factory's local-runtime gate (`FACTORY_ALLOW_LOCAL_RUNTIME`). */
 let localAllowed = true;
 const configFile = (f: string) => path.join(agentConfigDir(home, ref), f);
@@ -88,7 +86,8 @@ beforeAll(async () => {
     configs: store,
     library,
     kits,
-    runDefaults: () => ({ image: "img:1", warmWindowMinutes: 70 }),
+    serverImage: "img:1",
+    warmWindowMinutes: () => 70,
   });
   const eventStore = new EventStore(t.db);
   const runtimes = {
@@ -120,14 +119,13 @@ beforeAll(async () => {
     resolver,
     kits,
     profiles: { scan: async () => {} },
-    runDefaults: () => ({ image: "img:1", warmWindowMinutes: 70 }),
   });
   cfg = new ConfigService({
     db: t.db,
     store,
     resolver,
     lock,
-    policy: new PolicyInputs({ db: t.db, defaultRuntime: () => factoryDefault }),
+    policy: new PolicyInputs({ db: t.db }),
     kits,
     localRuntimeAllowed: () => localAllowed,
     // biome-ignore lint/suspicious/noExplicitAny: the same fake
@@ -337,6 +335,17 @@ test("getConfig on a hand-broken agent.yaml returns its issues and effective nul
   expect(c.status).toBeNull();
 });
 
+test("getConfig on a hand-written persistent agent.yaml without a credential shows the credential issue", async () => {
+  writeFileSync(configFile("agent.yaml"), "runtime: docker\n");
+  const c = await cfg.getConfig(ref);
+  expect(c.issues).toContainEqual({
+    severity: "error",
+    file: "agent.yaml",
+    path: "credential",
+    message: "Pick a credential.",
+  });
+});
+
 test("getConfig on a hand-edited yaml env with a factory-owned name shows the issue and effective null", async () => {
   writeFileSync(configFile("agent.yaml"), `${YAML}env:\n  OPEN_FACTORY_URL: http://evil\n`);
   const c = await cfg.getConfig(ref);
@@ -369,13 +378,7 @@ test("getConfig resolves the run settings with their sources", async () => {
   expect(c.issues).toEqual([]);
   expect(c.effective).toEqual({
     values: { image: "img:1", warmWindowMinutes: 70, credential: "work", runtime: "docker" },
-    sources: {
-      model: "factory",
-      effort: "factory",
-      image: "factory",
-      warmWindowMinutes: "factory",
-      credential: "agent",
-    },
+    sources: { warmWindowMinutes: "factory" },
   });
 });
 
@@ -567,38 +570,6 @@ test("an agent may not add a local profile to may_spawn; one already there doesn
       `${YAML}may_spawn: [loctpl, dock]\n`,
     );
   } finally {
-    await t.db.delete(schema.profiles);
-  }
-});
-
-test("a profile naming no runtime resolves to the factory default: local refuses an agent adding it", async () => {
-  await t.db.insert(schema.profiles).values({
-    name: "plain",
-    path: "/t/plain",
-    contentHash: "h",
-    valid: true,
-    config: {
-      displayName: "plain",
-      description: "d",
-      permissionMode: "auto",
-      skills: [],
-      kits: [],
-      secrets: {},
-      env: {},
-      bundledSkills: [],
-    },
-    scannedAt: new Date(),
-  });
-  try {
-    factoryDefault = "local";
-    const err = await refusal(saveYaml(`${YAML}may_spawn: [plain]\n`, agentActor));
-    expect(JSON.stringify(err.extra)).toContain(LOCAL_RUNTIME_REFUSAL);
-    expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
-    factoryDefault = "docker";
-    await saveYaml(`${YAML}may_spawn: [plain]\n`, agentActor);
-    expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(`${YAML}may_spawn: [plain]\n`);
-  } finally {
-    factoryDefault = "docker";
     await t.db.delete(schema.profiles);
   }
 });

@@ -20,12 +20,8 @@ beforeEach(() => {
         memberUpdateDebounceSeconds: 30,
         loopGuardMessages: 10,
         loopGuardWindowMinutes: 10,
-        defaultRuntime: "docker",
-        defaultModel: "opus",
         allowLocalRuntime: true,
-        defaultImage: "ghcr.io/acme/base:latest",
         updatedAt: null,
-        inheritors: { model: [], effort: [], image: [], credential: [] },
         updatedBy: null,
       }),
   });
@@ -67,7 +63,7 @@ test("the agent's form: Run settings first, then its sections; no Runtime or Mod
   ]);
 });
 
-test("the profile's form: its identity, then Run settings without a credential (unset reads Factory default); no projects, persona or spawning", async () => {
+test("the profile's form: its identity, then Run settings without a credential (an unset model reads Claude Code default); no projects, persona or spawning", async () => {
   renderInRouter(
     <DraftHarness yaml={{ description: "Reviews designs." }}>
       {(d) => <ProfileConfigForm {...d} name="designer" />}
@@ -90,9 +86,10 @@ test("the profile's form: its identity, then Run settings without a credential (
   );
   expect(screen.getByText("Can't be changed later.")).toBeInTheDocument();
   expect(screen.queryByText("Credential")).toBeNull();
-  expect(
-    await screen.findByRole("link", { name: "Factory default for model" }),
-  ).toBeInTheDocument();
+  expect(await screen.findByRole("combobox", { name: "Model" })).toHaveTextContent(
+    "Claude Code default",
+  );
+  expect(screen.queryByRole("link", { name: "Factory default for model" })).toBeNull();
 });
 
 test("issues no field owns are listed at the top with 'Show in file' to their file and line; owned ones land on their field", async () => {

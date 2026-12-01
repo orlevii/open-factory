@@ -159,7 +159,6 @@ export function useCreateAgentState({
   const kits = useQuery(kitsQueryOptions);
   const handleTaken = useHandleTaken(undefined);
   const allowLocal = factory?.allowLocalRuntime === true;
-  const defaultCredential = factory?.defaultCredential;
 
   // A profile named in the draft fills its fields once its detail lands (the opener's prefill, or a pick).
   const detail = useQuery({
@@ -223,15 +222,12 @@ export function useCreateAgentState({
     projects: d.projects.filter((p) => !goneProjects.includes(p)),
   };
   const credentialNames = (credentials ?? []).map((c) => c.name);
+  // The only credential is preselected: shown and sent without being stored in the draft (it is not an edit).
+  if (!eff.credential && credentialNames.length === 1) eff.credential = credentialNames[0];
   const noCredentials = credentials !== undefined && credentials.length === 0;
-  // Unpicked, the credential is the factory default or the only one; several with no default need a pick.
-  const credentialUsable =
-    Boolean(eff.credential) || Boolean(defaultCredential) || credentialNames.length <= 1;
-  const summary = moreSummary(eff, {
-    ...(defaultCredential ? { defaultCredential } : {}),
-    credentials: credentialNames,
-    defaultRuntime: factory?.defaultRuntime ?? "docker",
-  });
+  // Unpicked, the only credential stands in; none or several need a pick.
+  const credentialUsable = Boolean(eff.credential) || credentialNames.length === 1;
+  const summary = moreSummary(eff, { credentials: credentialNames });
 
   function check(f: Field, v: CreateDraft): string | undefined {
     switch (f) {
@@ -253,7 +249,9 @@ export function useCreateAgentState({
           ? undefined
           : FORM_MSG.descriptionLength;
       case "credential":
-        return credentialUsable || noCredentials ? undefined : FORM_MSG.pickCredential;
+        return credentialUsable || noCredentials
+          ? undefined
+          : `Pick a credential: there are ${credentialNames.length} (${[...credentialNames].sort().join(", ")}).`;
       default:
         return undefined;
     }
@@ -395,13 +393,11 @@ export function useCreateAgentState({
     missingSecrets,
     credentials,
     credentialNames,
-    defaultCredential,
     credentialUsable,
     noCredentials,
     /** Zero credentials and Create was pressed: the error under the Credential label row, above the expansion. */
     credentialError: noCredentials && credentialMissing ? CREATE_MSG.addCredential : undefined,
     allowLocal,
-    defaultRuntime: factory?.defaultRuntime ?? "docker",
     projects: projects.data,
     secrets: secrets.data,
     kits,

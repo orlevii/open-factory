@@ -18,14 +18,8 @@ beforeEach(() => {
     memberUpdateDebounceSeconds: 30,
     loopGuardMessages: 10,
     loopGuardWindowMinutes: 10,
-    defaultRuntime: "docker",
-    defaultModel: "opus",
-    defaultEffort: "high",
-    defaultCredential: "team-max",
     allowLocalRuntime: true,
-    defaultImage: "ghcr.io/acme/base:latest",
     updatedAt: null,
-    inheritors: { model: [], effort: [], image: [], credential: [] },
     updatedBy: null,
   };
   mockApi({
@@ -59,13 +53,7 @@ const EFFECTIVE: NonNullable<AgentConfigResponse["effective"]> = {
     credential: "team-max",
     runtime: "docker",
   },
-  sources: {
-    model: "factory",
-    effort: "agent",
-    image: "factory",
-    warmWindowMinutes: "factory",
-    credential: "factory",
-  },
+  sources: { warmWindowMinutes: "factory" },
 };
 
 function show(props: HarnessProps & { readOnly?: boolean } = {}) {
@@ -76,63 +64,100 @@ function show(props: HarnessProps & { readOnly?: boolean } = {}) {
   );
 }
 
+const LABELS: Record<"model" | "effort" | "credential" | "image", string> = {
+  model: "Model",
+  effort: "Effort",
+  credential: "Credential",
+  image: "Image",
+};
+
 /** A run setting's row, found by its label. */
 const row = (label: string) =>
   screen
     .getByText(label, { selector: "[data-run-setting] *" })
     .closest("[data-run-setting]") as HTMLElement;
 
-test("an inherited model shows the factory default's value, 'Factory default' linked to Settings, and Override", async () => {
-  show();
+test("an unset model reads Claude Code default, with no default link or Override", async () => {
+  show({ yaml: { runtime: "docker" } });
   await screen.findByRole("heading", { level: 2, name: "Run settings" });
   const model = row("Model");
-  expect(within(model).getByText("opus")).toBeInTheDocument();
-  expect(within(model).getByRole("link", { name: "Factory default for model" })).toHaveAttribute(
-    "href",
-    "/settings/factory?default=model",
+  expect(within(model).getByRole("combobox", { name: "Model" })).toHaveTextContent(
+    RUN_SETTINGS_COPY.claudeDefault,
   );
-  expect(within(model).getByRole("button", { name: "Override model" })).toBeInTheDocument();
-  expect(within(model).queryByText(RUN_SETTINGS_COPY.setHere)).toBeNull();
+  expect(screen.queryByRole("link", { name: "Factory default for model" })).toBeNull();
+  for (const k of ["model", "effort", "credential", "image"] as const)
+    expect(
+      within(row(LABELS[k])).queryByRole("button", { name: /Override|Use default/ }),
+    ).toBeNull();
 });
 
-test("a set row reads 'Set here', and 'Use default' removes the key from agent.yaml", async () => {
+test("clearing the model removes the key from agent.yaml", async () => {
   const onYaml = vi.fn();
-  show({ yaml: { runtime: "docker", model: "sonnet", effort: "low" }, onYaml });
+  show({ yaml: { runtime: "docker", model: "my-model" }, onYaml });
   await screen.findByRole("heading", { level: 2, name: "Run settings" });
-  const model = row("Model");
-  expect(within(model).getByText(RUN_SETTINGS_COPY.setHere)).toBeInTheDocument();
-  expect(within(model).getByRole("combobox", { name: "Model" })).toHaveTextContent("sonnet");
-  await userEvent.click(within(model).getByRole("button", { name: "Use default model" }));
-  expect(onYaml).toHaveBeenLastCalledWith({ runtime: "docker", effort: "low" });
-  // The row is inherited again, with focus on its Override.
-  const again = row("Model");
-  expect(await within(again).findByText(RUN_SETTINGS_COPY.factoryDefault)).toBeInTheDocument();
-  expect(within(again).getByRole("button", { name: "Override model" })).toHaveFocus();
+  await userEvent.clear(screen.getByRole("textbox", { name: "Custom model" }));
+  expect(onYaml).toHaveBeenLastCalledWith({ runtime: "docker" });
 });
 
-test("Override writes the current default into agent.yaml and focuses its editor", async () => {
+test("the image is always an input: the server's image is its placeholder, and clearing removes the key", async () => {
+  const onYaml = vi.fn();
+  show({ yaml: { runtime: "docker", image: "ghcr.io/acme/own:1" }, onYaml });
+  await screen.findByRole("heading", { level: 2, name: "Run settings" });
+  const image = screen.getByRole("textbox", { name: "Image" });
+  expect(image).toHaveAttribute("placeholder", "ghcr.io/acme/base:latest");
+  await userEvent.clear(image);
+  expect(onYaml).toHaveBeenLastCalledWith({ runtime: "docker" });
+});
+
+test("with no effective image the placeholder reads Server image", async () => {
+  show({ effective: null });
+  await screen.findByRole("heading", { level: 2, name: "Run settings" });
+  expect(screen.getByRole("textbox", { name: "Image" })).toHaveAttribute(
+    "placeholder",
+    RUN_SETTINGS_COPY.serverImage,
+  );
+});
+
+test("the credential is always its picker", async () => {
   const onYaml = vi.fn();
   show({ onYaml });
   await screen.findByRole("heading", { level: 2, name: "Run settings" });
-  await userEvent.click(await screen.findByRole("button", { name: "Override model" }));
-  expect(onYaml).toHaveBeenLastCalledWith({ runtime: "docker", effort: "low", model: "opus" });
-  expect(screen.getByRole("combobox", { name: "Model" })).toHaveFocus();
-  expect(within(row("Model")).getByText(RUN_SETTINGS_COPY.setHere)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("combobox", { name: "Credential" }));
+  await userEvent.click(await screen.findByRole("option", { name: "personal" }));
+  expect(onYaml).toHaveBeenLastCalledWith({
+    runtime: "docker",
+    effort: "low",
+    credential: "personal",
+  });
 });
 
-test("Override with no factory default opens the editor and writes nothing until a pick", async () => {
-  delete factory.defaultModel;
-  const onYaml = vi.fn();
-  show({ onYaml, effective: null });
+test("an inherited warm window shows the factory's value, 'Factory setting' linked to Settings, and Override", async () => {
+  show();
   await screen.findByRole("heading", { level: 2, name: "Run settings" });
-  expect(
-    await within(row("Model")).findByText(RUN_SETTINGS_COPY.claudeDefault),
-  ).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "Override model" }));
-  expect(onYaml).not.toHaveBeenCalled();
-  await userEvent.click(screen.getByRole("combobox", { name: "Model" }));
-  await userEvent.click(await screen.findByRole("option", { name: "haiku" }));
-  expect(onYaml).toHaveBeenLastCalledWith({ runtime: "docker", effort: "low", model: "haiku" });
+  const warm = row("Warm window");
+  expect(await within(warm).findByText("70 minutes")).toBeInTheDocument();
+  expect(within(warm).getByRole("link", { name: "Factory setting" })).toHaveAttribute(
+    "href",
+    "/settings/factory",
+  );
+  expect(within(warm).getByRole("button", { name: "Override warm window" })).toBeInTheDocument();
+});
+
+test("Override writes the factory's warm window into agent.yaml; 'Use default' removes the key and refocuses Override", async () => {
+  const onYaml = vi.fn();
+  show({ onYaml });
+  await screen.findByRole("heading", { level: 2, name: "Run settings" });
+  await userEvent.click(await screen.findByRole("button", { name: "Override warm window" }));
+  expect(onYaml).toHaveBeenLastCalledWith({
+    runtime: "docker",
+    effort: "low",
+    warm_window_minutes: 70,
+  });
+  expect(screen.getByRole("textbox", { name: "Warm window" })).toHaveFocus();
+  expect(within(row("Warm window")).getByText(RUN_SETTINGS_COPY.setHere)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Use default warm window" }));
+  expect(onYaml).toHaveBeenLastCalledWith({ runtime: "docker", effort: "low" });
+  expect(await screen.findByRole("button", { name: "Override warm window" })).toHaveFocus();
 });
 
 test("rows: Model, Effort, Credential, Image, Warm window, then Runtime with a ghost Change", async () => {
@@ -199,23 +224,11 @@ test("a read-only config (a spawned agent) shows the runtime and no Change", asy
   expect(within(row("Runtime")).queryByRole("button")).toBeNull();
 });
 
-test("inherited values come from the factory's defaults, as the draft stands", async () => {
-  show();
-  await screen.findByRole("heading", { level: 2, name: "Run settings" });
-  expect(await within(row("Credential")).findByText("team-max")).toBeInTheDocument();
-  expect(within(row("Image")).getByText("ghcr.io/acme/base:latest")).toBeInTheDocument();
-  expect(within(row("Warm window")).getByText("70 minutes")).toBeInTheDocument();
-  expect(within(row("Credential")).getByRole("link")).toHaveAttribute(
-    "href",
-    "/settings/factory?default=credential",
-  );
-});
-
-test("an unparseable agent.yaml (a hand edit) shows the defaults with no actions, and never throws", async () => {
+test("an unparseable agent.yaml (a hand edit) shows the warm window with no Override, and never throws", async () => {
   show({ files: { "agent.yaml": "model: [\n" }, effective: null });
   await screen.findByRole("heading", { level: 2, name: "Run settings" });
-  expect(await within(row("Model")).findByText("opus")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Override model" })).toBeNull();
+  expect(await within(row("Warm window")).findByText("70 minutes")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Override warm window" })).toBeNull();
 });
 
 test("read-only page: set rows are text (credential, image, warm window), with no input or select", async () => {
@@ -228,6 +241,7 @@ test("read-only page: set rows are text (credential, image, warm window), with n
       image: "ghcr.io/acme/own:1",
       warm_window_minutes: 30,
     },
+    effective: { ...EFFECTIVE, values: { ...EFFECTIVE.values, credential: "work" } },
     readOnly: true,
   });
   await screen.findByRole("heading", { level: 2, name: "Run settings" });

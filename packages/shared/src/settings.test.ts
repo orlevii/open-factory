@@ -40,14 +40,12 @@ test("stored values read with a default for every missing key", () => {
     memberUpdateDebounceSeconds: 30,
     loopGuardMessages: 10,
     loopGuardWindowMinutes: 10,
-    defaultRuntime: "docker",
   });
   expect(factorySettingsValuesSchema.parse({ warmWindowMinutes: 90 })).toEqual({
     warmWindowMinutes: 90,
     memberUpdateDebounceSeconds: 30,
     loopGuardMessages: 10,
     loopGuardWindowMinutes: 10,
-    defaultRuntime: "docker",
   });
 });
 
@@ -72,19 +70,30 @@ test("patchFactorySettingsSchema bounds the loop guard fields", () => {
   }
 });
 
-test("factory defaults: runtime is docker, no credential, a bogus runtime reads as docker", () => {
-  const v = readFactorySettingsValues({});
-  expect(v.defaultRuntime).toBe("docker");
-  expect(v).not.toHaveProperty("defaultCredential");
-  expect(readFactorySettingsValues({ defaultRuntime: "bogus" }).defaultRuntime).toBe("docker");
-  expect(readFactorySettingsValues({ defaultRuntime: "local" }).defaultRuntime).toBe("local");
+test("patching a removed default is refused", () => {
+  for (const k of [
+    "defaultModel",
+    "defaultEffort",
+    "defaultRuntime",
+    "defaultImage",
+    "defaultCredential",
+  ])
+    expect(patchFactorySettingsSchema.safeParse({ [k]: "x" }).success).toBe(false);
+});
+
+test("a stored row with old default keys reads as the four operating settings", () => {
   expect(
     readFactorySettingsValues({
+      warmWindowMinutes: 90,
       defaultModel: "opus",
-      defaultEffort: "high",
-      defaultCredential: "team",
+      defaultCredential: "k",
     }),
-  ).toMatchObject({ defaultModel: "opus", defaultEffort: "high", defaultCredential: "team" });
+  ).toEqual({
+    warmWindowMinutes: 90,
+    memberUpdateDebounceSeconds: 30,
+    loopGuardMessages: 10,
+    loopGuardWindowMinutes: 10,
+  });
 });
 
 test("a secret patch takes only a display name; a key in the body is an unknown field", () => {

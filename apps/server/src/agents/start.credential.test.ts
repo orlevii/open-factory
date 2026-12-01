@@ -16,7 +16,6 @@ import type { Workspace } from "../workspace/workspace.ts";
 import { ConfigResolver } from "./config-resolver.ts";
 import { AgentConfigStore } from "./config-store.ts";
 import { AgentStartError } from "./errors.ts";
-import type { RunDefaults } from "./run-settings.ts";
 import { createPrepareStart, type StartPreparer } from "./start.ts";
 
 const KEY = "k".repeat(40);
@@ -24,7 +23,6 @@ const vault = new Vault(KEY);
 let t: Awaited<ReturnType<typeof createTestDb>>;
 let configs: AgentConfigStore;
 let prepareStart: StartPreparer;
-let defaults: RunDefaults;
 let seq = 0;
 
 beforeAll(async () => {
@@ -53,7 +51,6 @@ beforeEach(async () => {
   const home = realpathSync(mkdtempSync(path.join(tmpdir(), "of-start-cred-")));
   const lock = new KeyedMutex();
   configs = new AgentConfigStore({ factoryHome: home, lock });
-  defaults = { image: "img", warmWindowMinutes: 70, credential: "work" };
   const config = loadConfig({
     DATABASE_URL: t.url,
     FACTORY_SECRET_KEY: KEY,
@@ -70,7 +67,8 @@ beforeEach(async () => {
       configs,
       library: { resolveSkill: async () => ({ ok: false }) } as never,
       kits: fakeKits(),
-      runDefaults: () => defaults,
+      serverImage: "img",
+      warmWindowMinutes: () => 70,
     }),
     lock,
     neighborhood: new Neighborhood(t.db),
@@ -104,26 +102,23 @@ async function reload(id: string): Promise<AgentRecord> {
 }
 
 test("an agent that never started has no started credential", async () => {
-  const a = await seedAgent("runtime: local\n");
+  const a = await seedAgent("runtime: local\ncredential: work\n");
   expect(a.startedCredentialId).toBeNull();
 });
 
-test("a start on the factory-default credential records it; after the default changes, the next start moves it", async () => {
-  const a = await seedAgent("runtime: local\n");
+test("a start records the agent's credential; after the agent switches, the next start moves it", async () => {
+  const a = await seedAgent("runtime: local\ncredential: work\n");
   const first = await prepareStart(a, { agentToken: "tok" });
   expect(first.credentialId).toBe("c-work");
   expect(first.env.CLAUDE_CODE_OAUTH_TOKEN).toBe("tok-c-work");
   expect((await reload(a.id)).startedCredentialId).toBe("c-work");
 
-  defaults = { ...defaults, credential: "other" };
+  const hash = (await configs.read(testRef(a.id)))["agent.yaml"]?.hash ?? null;
+  await configs.write(testRef(a.id), {
+    "agent.yaml": { content: "runtime: local\ncredential: other\n", baseHash: hash },
+  });
   const second = await prepareStart(await reload(a.id), { agentToken: "tok" });
   expect(second.credentialId).toBe("c-other");
-  expect((await reload(a.id)).startedCredentialId).toBe("c-other");
-});
-
-test("an agent's own credential wins over the default", async () => {
-  const a = await seedAgent("runtime: local\ncredential: other\n");
-  await prepareStart(a, { agentToken: "tok" });
   expect((await reload(a.id)).startedCredentialId).toBe("c-other");
 });
 

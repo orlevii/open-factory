@@ -61,7 +61,7 @@ export const noopTokens = {
 /**
  * An effective config for a fake start (I2 §6.2): a local agent with nothing in it; `config` overrides fields. The run
  * settings a real resolve always fills (image, warm window, credential) are left out unless given, so a runtime reads
- * its factory defaults live.
+ * the factory settings live.
  */
 export const testEffective = (config: Partial<AgentRunConfig> = {}): Effective => ({
   doc: { yaml: {}, settings: {}, mcp: { mcpServers: {} } },
@@ -76,12 +76,8 @@ export const testEffective = (config: Partial<AgentRunConfig> = {}): Effective =
     ...config,
   } as AgentRunConfig,
   sources: {
-    model: "factory",
-    effort: "factory",
-    image: "factory",
     // A window in `config` is the agent's own; without one the runtime reads the factory default live.
     warmWindowMinutes: config.warmWindowMinutes === undefined ? "factory" : "agent",
-    credential: "factory",
   },
   persona: null,
   library: { skills: {} },

@@ -548,11 +548,6 @@ export function CredentialsSection(p: { arriveAt?: string }) {
         void refresh();
         return;
       }
-      if (err instanceof ApiError && err.code === "credential_default") {
-        setRow(c.name, { tone: "error", content: err.message });
-        afterDialog.current = `credential-outcome-${c.name}`;
-        return;
-      }
       throw err;
     }
   }

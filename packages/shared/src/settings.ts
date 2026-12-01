@@ -1,8 +1,6 @@
 import { z } from "zod";
 import { strict } from "./config-base.ts";
-import { modelSchema } from "./models.ts";
 import { nameSchema, secretKeySchema } from "./names.ts";
-import { EFFORTS } from "./profiles.ts";
 import { rateLimitStateSchema } from "./usage.ts";
 
 export const credentialKindSchema = z.enum(["oauth_token", "api_key"]);
@@ -96,21 +94,12 @@ export const factorySettingsValuesSchema = z.object({
   memberUpdateDebounceSeconds: bounded(FACTORY_BOUNDS.memberUpdateDebounceSeconds).default(30),
   loopGuardMessages: bounded(FACTORY_BOUNDS.loopGuardMessages).default(10),
   loopGuardWindowMinutes: bounded(FACTORY_BOUNDS.loopGuardWindowMinutes).default(10),
-  /** What an agent that sets none of its own follows (spec §7.1). Unset = no default. */
-  defaultModel: modelSchema.optional(),
-  defaultEffort: z.enum(EFFORTS).optional(),
-  /** Applies to new agents only: an agent's runtime is fixed at creation. */
-  defaultRuntime: z.enum(["docker", "local"]).default("docker"),
-  /** Unset = `FACTORY_DEFAULT_IMAGE`. */
-  defaultImage: z.string().min(1).optional(),
-  /** A credential name. */
-  defaultCredential: nameSchema.optional(),
 });
 export type FactorySettingsValues = z.infer<typeof factorySettingsValuesSchema>;
 
 /**
  * Reads the stored object key by key: a missing, hand-edited or out-of-range key reads as its default, so one bad
- * key never stops the factory from booting. (PATCH stays strict.)
+ * key never stops the factory from booting. Keys that are no longer settings are ignored. (PATCH stays strict.)
  */
 export function readFactorySettingsValues(raw: unknown): FactorySettingsValues {
   const stored: Record<string, unknown> =
@@ -122,65 +111,27 @@ export function readFactorySettingsValues(raw: unknown): FactorySettingsValues {
     const r = factorySettingsValuesSchema.shape[k].safeParse(stored[k]);
     return (r.success ? r.data : defaults[k]) as FactorySettingsValues[K];
   };
-  const optional = <
-    K extends "defaultModel" | "defaultEffort" | "defaultImage" | "defaultCredential",
-  >(
-    k: K,
-  ): Pick<FactorySettingsValues, K> => {
-    const v = read(k);
-    return (v === undefined ? {} : { [k]: v }) as Pick<FactorySettingsValues, K>;
-  };
   return {
     warmWindowMinutes: read("warmWindowMinutes"),
     memberUpdateDebounceSeconds: read("memberUpdateDebounceSeconds"),
     loopGuardMessages: read("loopGuardMessages"),
     loopGuardWindowMinutes: read("loopGuardWindowMinutes"),
-    defaultRuntime: read("defaultRuntime"),
-    ...optional("defaultModel"),
-    ...optional("defaultEffort"),
-    ...optional("defaultImage"),
-    ...optional("defaultCredential"),
   };
 }
 
-/** An agent that inherits a factory default: its handle, never a value. Archived ones don't restart. */
-export const defaultInheritorSchema = z.object({ handle: z.string(), archived: z.boolean() });
-export type DefaultInheritor = z.infer<typeof defaultInheritorSchema>;
-/** The factory defaults whose change restarts the agents inheriting them (runtime applies to new agents only). */
-export const INHERITED_DEFAULTS = ["model", "effort", "image", "credential"] as const;
-export type InheritedDefault = (typeof INHERITED_DEFAULTS)[number];
-
 export const factorySettingsSchema = factorySettingsValuesSchema.extend({
   allowLocalRuntime: z.boolean(),
-  /** The effective default image: the stored `defaultImage`, else `FACTORY_DEFAULT_IMAGE`. */
-  defaultImage: z.string(),
   updatedAt: z.string().nullable(),
   /** The @handle of the last editor. */
   updatedBy: z.string().nullable(),
-  /** Per default, the non-terminated agents that inherit it (spec §13.2), sorted by handle, archived ones marked. */
-  inheritors: z.object({
-    model: z.array(defaultInheritorSchema),
-    effort: z.array(defaultInheritorSchema),
-    image: z.array(defaultInheritorSchema),
-    credential: z.array(defaultInheritorSchema),
-  }),
 });
 export type FactorySettingsDto = z.infer<typeof factorySettingsSchema>;
 
-const defaults = factorySettingsValuesSchema.shape;
-/**
- * Strict. `null` clears an optional default (the image then reads `FACTORY_DEFAULT_IMAGE`); the runtime default always
- * has a value. That a default credential names one that exists is checked by the route.
- */
+/** Strict: a removed default (model, effort, runtime, image, credential) is an unknown field. */
 export const patchFactorySettingsSchema = z.strictObject({
   warmWindowMinutes: bounded(FACTORY_BOUNDS.warmWindowMinutes).optional(),
   memberUpdateDebounceSeconds: bounded(FACTORY_BOUNDS.memberUpdateDebounceSeconds).optional(),
   loopGuardMessages: bounded(FACTORY_BOUNDS.loopGuardMessages).optional(),
   loopGuardWindowMinutes: bounded(FACTORY_BOUNDS.loopGuardWindowMinutes).optional(),
-  defaultModel: defaults.defaultModel.unwrap().nullable().optional(),
-  defaultEffort: defaults.defaultEffort.unwrap().nullable().optional(),
-  defaultRuntime: defaults.defaultRuntime.unwrap().optional(),
-  defaultImage: defaults.defaultImage.unwrap().nullable().optional(),
-  defaultCredential: defaults.defaultCredential.unwrap().nullable().optional(),
 });
 export type PatchFactorySettings = z.infer<typeof patchFactorySettingsSchema>;

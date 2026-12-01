@@ -24,30 +24,31 @@ beforeAll(async () => {
 });
 afterAll(() => t.close());
 
-test("agentsUsing: own key, the inherited default, archived marked, spawned children follow; terminated and invalid never count", async () => {
+test("agentsUsing: own key, archived marked, spawned children follow; terminated and invalid never count", async () => {
   const own = await seedConfigAgent(t.db, home, {
     handle: "own",
     yaml: "runtime: local\ncredential: team\n",
   });
-  await seedConfigAgent(t.db, home, { handle: "heir", archived: true });
+  await seedConfigAgent(t.db, home, {
+    handle: "heir",
+    yaml: "runtime: local\ncredential: team\n",
+    archived: true,
+  });
   await seedConfigAgent(t.db, home, {
     handle: "other",
     yaml: "runtime: local\ncredential: else\n",
   });
   await seedConfigAgent(t.db, home, { handle: "broken", yaml: "runtime: [\n" });
   await seedConfigAgent(t.db, home, { handle: "missing", yaml: null });
-  // A spawned agent's file holds no credential: it follows its spawner, never the default itself.
+  // A spawned agent's file holds no credential: it follows its spawner.
   const kid = await seedConfigAgent(t.db, home, { handle: "kid", reportsTo: own.id });
   await seedConfigAgent(t.db, home, { handle: "dead", reportsTo: own.id, terminated: true });
 
-  expect(await model.agentsUsing(usesCredential("team", "team"))).toEqual([
+  expect(await model.agentsUsing(usesCredential("team"))).toEqual([
     { id: expect.any(String), handle: "heir", archived: true },
     { id: kid.id, handle: "kid", archived: false, spawnedBy: "own" },
     { id: own.id, handle: "own", archived: false },
   ]);
-  expect((await model.agentsUsing(usesCredential("team", undefined))).map((u) => u.handle)).toEqual(
-    ["kid", "own"],
-  );
 });
 
 test("agentsListing reads each agent's own file, spawned ones included", async () => {
@@ -66,46 +67,4 @@ test("agentsListing reads each agent's own file, spawned ones included", async (
       (u) => u.handle,
     ),
   ).toEqual(["lead", "lead-kid"]);
-});
-
-test("inheritors: per default, the agents whose own file sets none; a spawned child's credential follows its spawner; terminated and invalid never count", async () => {
-  const lead = await seedConfigAgent(t.db, home, {
-    handle: "inh-lead",
-    yaml: "runtime: local\nmodel: opus\n",
-  });
-  await seedConfigAgent(t.db, home, {
-    handle: "inh-own",
-    yaml: "runtime: local\nmodel: opus\neffort: high\nimage: x/y:1\ncredential: mine\n",
-  });
-  await seedConfigAgent(t.db, home, { handle: "inh-old", archived: true });
-  await seedConfigAgent(t.db, home, { handle: "inh-broken", yaml: "runtime: [\n" });
-  // The child's own file sets an effort; its credential is its spawner's, which inherits.
-  await seedConfigAgent(t.db, home, {
-    handle: "inh-kid",
-    reportsTo: lead.id,
-    yaml: "runtime: local\neffort: low\ncredential: ignored\n",
-  });
-  await seedConfigAgent(t.db, home, { handle: "inh-dead", reportsTo: lead.id, terminated: true });
-
-  const got = await model.inheritors();
-  const pick = (us: { handle: string; archived: boolean }[]) =>
-    us.filter((u) => u.handle.startsWith("inh-")).map((u) => [u.handle, u.archived]);
-  expect(pick(got.model)).toEqual([
-    ["inh-kid", false],
-    ["inh-old", true],
-  ]);
-  expect(pick(got.effort)).toEqual([
-    ["inh-lead", false],
-    ["inh-old", true],
-  ]);
-  expect(pick(got.image)).toEqual([
-    ["inh-kid", false],
-    ["inh-lead", false],
-    ["inh-old", true],
-  ]);
-  expect(pick(got.credential)).toEqual([
-    ["inh-kid", false],
-    ["inh-lead", false],
-    ["inh-old", true],
-  ]);
 });

@@ -123,7 +123,6 @@ function world(
     log: silentLog,
     resolver: { libraryOf: async (names) => libraryOf(names) },
     kits: noKitSaves,
-    runDefaults: () => ({ image: "img:1", warmWindowMinutes: 70 }),
     profiles: { scan: async () => [] },
   });
   /** Starts the agent and leaves a turn open, so a requested restart stays pending. */
@@ -380,7 +379,7 @@ test("a profile whose skill became missing shows the issue after libraryChanged,
     db: h.t.db,
     config: cfg,
     library,
-    policy: new PolicyInputs({ db: h.t.db, defaultRuntime: () => "docker" }),
+    policy: new PolicyInputs({ db: h.t.db }),
     configs: new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() }),
     kits: fakeKitRefs(),
   });
@@ -404,7 +403,6 @@ test("a profile whose skill became missing shows the issue after libraryChanged,
     log: silentLog,
     resolver: { libraryOf: async () => NO_LIBRARY },
     kits: noKitSaves,
-    runDefaults: () => ({ image: "img:1", warmWindowMinutes: 70 }),
     profiles,
   });
   await changes.libraryChanged({ skills: ["tdd"], by: "orlevi" });

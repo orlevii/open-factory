@@ -50,7 +50,7 @@ export const PROFILE_IDENTITY_COPY = {
 
 /**
  * A profile's Configuration form (spec §13.5): the same sections as an agent's Configure in profile mode, under the
- * profile's identity. Run settings read "Factory default" for unset keys; there's no credential, projects, persona
+ * profile's identity. Run settings read "Claude Code default" for an unset model and effort; there's no credential, projects, persona
  * (AGENTS.md is its own tab) or spawning. The profile's own `skills/` folders are its bundled skills.
  */
 export function ProfileConfigForm({ name, ...props }: ConfigFormProps & { name: string }) {

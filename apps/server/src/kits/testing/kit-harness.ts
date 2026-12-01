@@ -38,8 +38,7 @@ export async function makeKitHarness(o: { changes?: () => Pick<ConfigChanges, "k
     FACTORY_HOME: home,
     FACTORY_HOST_CLAUDE_DIR: hostClaude,
   });
-  const defaults: { runtime: "docker" | "local" } = { runtime: "docker" };
-  const policy = new PolicyInputs({ db: t.db, defaultRuntime: () => defaults.runtime });
+  const policy = new PolicyInputs({ db: t.db });
   const configs = new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() });
   const library = hostOnlyLibrary(hostClaude, home);
   const readModel = new ConfigReadModel({ db: t.db, configs });
@@ -63,7 +62,6 @@ export async function makeKitHarness(o: { changes?: () => Pick<ConfigChanges, "k
     configs,
     library,
     profiles,
-    defaults,
     dirOf,
     fileOf,
     read: (n: string, f: string) => readFileSync(fileOf(n, f), "utf8"),

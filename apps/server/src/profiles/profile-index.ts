@@ -596,7 +596,7 @@ export class ProfileIndex {
    * The agent rules over a change from `before` to `after` of a profile, through the one validator
    * (`validateConfigWrite`, target `"profile"`). A local runtime is refused outright (`OrgRefusedError`) when `before` is
    * local (rule 7); anything else is returned. Both runtimes are the ones a spawn would get (`runtimeOf`), so dropping
-   * `runtime:` on a local factory default is a change. Reads only.
+   * `runtime:` on a local agent is a change (an unset runtime is docker). Reads only.
    */
   private async agentRules(
     before: ConfigDoc,
@@ -614,6 +614,7 @@ export class ProfileIndex {
     );
     return validateConfigWrite({
       target: "profile",
+      persistent: false,
       before: { ...before, yaml: { ...before.yaml, runtime } },
       after: { ...after, yaml: { ...after.yaml, runtime: afterRuntime } },
       actor,
@@ -799,7 +800,7 @@ export class ProfileIndex {
   /**
    * A blank profile: `profile.yaml` (the description, and `display_name` when given) and an `AGENTS.md`. A reserved
    * name or a bad description is a 400 on its field, an existing folder a 409 on `name`; nothing is written then. An
-   * agent can't create a profile that would run locally (rule 7): with no `runtime:` it runs on the factory default.
+   * agent can't create a profile that would run locally (rule 7): with no `runtime:` it runs on docker.
    */
   async create(
     b: { name: string; displayName?: string; description: string },

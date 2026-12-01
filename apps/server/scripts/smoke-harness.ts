@@ -55,7 +55,7 @@ const library = new LibraryIndex({
   factoryHome: config.factoryHome,
   profiles: () => profiles,
 });
-const policy = new PolicyInputs({ db, defaultRuntime: () => "docker" });
+const policy = new PolicyInputs({ db });
 const kits = new KitIndex({
   db,
   factoryHome: config.factoryHome,
@@ -96,7 +96,8 @@ const prepareStart = createPrepareStart({
     configs,
     library,
     kits,
-    runDefaults: () => ({ image: config.defaultImage, warmWindowMinutes: 70 }),
+    serverImage: config.defaultImage,
+    warmWindowMinutes: () => 70,
   }),
   lock,
   neighborhood: new Neighborhood(db),

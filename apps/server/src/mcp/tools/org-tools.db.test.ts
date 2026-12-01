@@ -1,13 +1,5 @@
 import { randomUUID } from "node:crypto";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@open-factory/db";
@@ -89,7 +81,6 @@ const names = async (who: string) =>
 beforeAll(async () => {
   t = await makeTestApp({
     env: { FACTORY_CLAUDE_BIN: createFakeClaude({ scenario: "reply" }).bin },
-    factorySettings: { defaultCredential: "work" },
   });
   url = `http://127.0.0.1:${t.app.agentListener.port}`;
   await seedTestUser(t.db, "or");
@@ -164,7 +155,6 @@ test("a handler reached with a revoked caller row refuses with the sentence", as
     secrets: t.app.secrets,
     projects: t.app.projects,
     bus: t.app.bus,
-    defaultCredential: () => undefined,
   });
   let handler:
     | ((a: object, c: object) => Promise<{ isError?: boolean; content: { text: string }[] }>)
@@ -332,7 +322,6 @@ test("write_agent_file writes one file through the config save and returns its h
   expect(r.json.hash).toBe(after.files["agent.yaml"].hash);
   expect((await call("hr-bot", "get_agent", { target: "dev-1" })).json.effective).toMatchObject({
     values: { model: "opus" },
-    sources: { model: "agent" },
   });
 });
 
@@ -474,13 +463,13 @@ test("get_agent: identity, the files with hashes, the effective values with sour
     archived: false,
     files: cfg.files,
     issues: cfg.issues,
-    effective: { values: { credential: "work" }, sources: { credential: "agent" } },
+    effective: { values: { credential: "work" } },
   });
   for (const gone of ["overlay", "overlay_hash", "template"])
     expect(r.json).not.toHaveProperty(gone);
 });
 
-test("create_agent without a credential follows the factory default and takes may_spawn", async () => {
+test("create_agent without a credential takes the only credential and may_spawn", async () => {
   const { credential: _, ...args } = createArgs("no-cred", {
     reports_to: "@or",
     may_spawn: ["lead"],
@@ -489,14 +478,43 @@ test("create_agent without a credential follows the factory default and takes ma
   expect(r.err, r.text).toBe(false);
   const cfg = await filesOf("no-cred");
   expect(parse(cfg.files["agent.yaml"].content ?? "").may_spawn).toEqual(["lead"]);
-  expect(cfg.files["agent.yaml"].content).not.toContain("credential:");
-  expect(cfg.effective).toMatchObject({
-    values: { credential: "work" },
-    sources: { credential: "factory" },
-  });
+  expect(parse(cfg.files["agent.yaml"].content ?? "").credential).toBe("work");
+  expect(cfg.effective).toMatchObject({ values: { credential: "work" } });
 });
 
-test("create_agent with only handle and reports_to creates a blank agent from the factory defaults", async () => {
+test.each([
+  ["no credential", [], "Add a credential in Settings → Credentials first."],
+  ["two credentials", ["b", "a"], "Pick a credential: there are 2 (a, b)."],
+])(
+  "create_agent without a credential is refused with %s and creates nothing",
+  async (_n, extra, msg) => {
+    const saved = await t.db.select().from(schema.credentials);
+    await t.db.delete(schema.credentials);
+    try {
+      for (const name of extra) {
+        const id = randomUUID();
+        await t.db.insert(schema.credentials).values({
+          id,
+          name,
+          kind: "oauth_token",
+          valueEnc: t.app.vault.seal(TOKEN, `credentials:${id}`),
+        });
+      }
+      const r = await call("hr-bot", "create_agent", {
+        handle: "@refused",
+        reports_to: "@or",
+      });
+      expect(r.err).toBe(true);
+      expect(r.text).toContain(`credential: ${msg}`);
+      expect(await t.sql`select 1 from principals where handle = 'refused'`).toHaveLength(0);
+    } finally {
+      await t.db.delete(schema.credentials);
+      await t.db.insert(schema.credentials).values(saved);
+    }
+  },
+);
+
+test("create_agent with only handle and reports_to creates a blank agent on docker with the only credential", async () => {
   const r = await call("hr-bot", "create_agent", { handle: "@bare", reports_to: "@or" });
   expect(r.err, r.text).toBe(false);
   for (const bad of [SECRET, TOKEN, t.factoryHome, homedir])
@@ -504,7 +522,10 @@ test("create_agent with only handle and reports_to creates a blank agent from th
   const created = await row("bare");
   expect(created.displayName).toBe("bare");
   const cfg = await filesOf("bare");
-  expect(parse(cfg.files["agent.yaml"].content ?? "")).toEqual({ runtime: "docker" });
+  expect(parse(cfg.files["agent.yaml"].content ?? "")).toEqual({
+    runtime: "docker",
+    credential: "work",
+  });
   expect(cfg.files["AGENTS.md"].content).toBeNull();
   const withKit = await call("hr-bot", "create_agent", {
     handle: "bare-kit",
@@ -512,37 +533,6 @@ test("create_agent with only handle and reports_to creates a blank agent from th
     kits: ["nope"],
   });
   expect(withKit.err).toBe(true);
-});
-
-test("create_agent with the factory default runtime local is refused for an agent and writes nothing", async () => {
-  await t.app.factorySettings.update({ defaultRuntime: "local" }, "u-or");
-  try {
-    const r = await call("hr-bot", "create_agent", { handle: "no-local", reports_to: "@or" });
-    expect(r.err).toBe(true);
-    expect(r.text).toBe(
-      "The factory default runtime is local, which only humans can create. Pass runtime: docker.",
-    );
-    expect(await t.sql`select 1 from principals where handle = 'no-local'`).toHaveLength(0);
-    expect(existsSync(path.join(t.factoryHome, "agents", "no-local"))).toBe(false);
-  } finally {
-    await t.app.factorySettings.update({ defaultRuntime: "docker" }, "u-or");
-  }
-});
-
-test("create_agent with runtime docker works under a local factory default", async () => {
-  await t.app.factorySettings.update({ defaultRuntime: "local" }, "u-or");
-  try {
-    const r = await call("hr-bot", "create_agent", {
-      handle: "pass-docker",
-      reports_to: "@or",
-      runtime: "docker",
-    });
-    expect(r.err).toBeFalsy();
-    const cfg = await filesOf("pass-docker");
-    expect(parse(cfg.files["agent.yaml"].content ?? "")).toMatchObject({ runtime: "docker" });
-  } finally {
-    await t.app.factorySettings.update({ defaultRuntime: "docker" }, "u-or");
-  }
 });
 
 test("an agent editing its own description gets its restart with wake; another agent's edit does not", async () => {
@@ -620,7 +610,7 @@ test("list_library: sources are kinds, host paths are not, 201 skills set more",
   expect(many.text).not.toContain(t.hostSkillsDir);
 });
 
-test("list_org_resources has names only, marks the default credential, and no host paths", async () => {
+test("list_org_resources lists credentials by name and kind only, with secrets, projects and no host paths", async () => {
   const r = await call("hr-bot", "list_org_resources", {});
   // Expected from the fixture: the profiles naming the key plus every agent whose effective config uses it.
   let agentUsers = 0;
@@ -633,7 +623,7 @@ test("list_org_resources has names only, marks the default credential, and no ho
     agentUsers;
   expect(usedBy).toBeGreaterThan(1);
   expect(r.json).toEqual({
-    credentials: [{ name: "work", kind: "oauth_token", default: true }],
+    credentials: [{ name: "work", kind: "oauth_token" }],
     secrets: [{ display_name: "GitHub bot", key: "gh-key", used_by: usedBy }],
     projects: [{ name: "site" }],
   });

@@ -75,10 +75,9 @@ test("picking a model writes it into agent.yaml; the unset item removes it", asy
 
 test("Custom reveals a focused input checked by the model schema", async () => {
   const onYaml = vi.fn();
-  const onClear = vi.fn();
   render(
     <ScopeHarness onYaml={onYaml}>
-      <ModelField onClear={onClear} />
+      <ModelField />
     </ScopeHarness>,
   );
   await pick("Custom…");
@@ -91,7 +90,7 @@ test("Custom reveals a focused input checked by the model schema", async () => {
   expect(input).toHaveAttribute("aria-invalid", "true");
   expect(document.getElementById("field-model-custom-error")).toHaveAttribute("data-shown");
   await userEvent.clear(input);
-  expect(onClear).toHaveBeenCalled();
+  expect(onYaml).toHaveBeenLastCalledWith({});
 });
 
 test("a stored model that isn't listed shows as Custom with its value", () => {

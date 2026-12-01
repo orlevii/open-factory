@@ -44,7 +44,8 @@ beforeAll(async () => {
     configs: h.configs,
     library: h.library,
     kits: h.kits,
-    runDefaults: () => ({ image: "img:1", warmWindowMinutes: 60 }),
+    serverImage: "img:1",
+    warmWindowMinutes: () => 60,
   });
   const agents = dbConfigChangeAgents(h.db, resolver, h.configs);
   const store = new EventStore(h.db);
@@ -79,7 +80,6 @@ beforeAll(async () => {
     resolver,
     kits: h.kits,
     profiles: { scan: async () => {} },
-    runDefaults: () => ({ image: "img:1", warmWindowMinutes: 60 }),
   });
   cfg = new ConfigService({
     db: h.db,
@@ -198,4 +198,107 @@ test("a rename and a model change on an idle running agent: one restart, and its
   expect(rt.live().restartPending).toBe(false);
   // Exactly one restart: the hibernate that applies the changes, never a second start.
   expect(driver.starts.length).toBe(startsBefore);
+});
+
+test("a human's credential change restarts the agent when idle with the change line", async () => {
+  await h.addCredential("home");
+  await h.svc.create({ profile: "tpl", handle: "cy", reportsTo: "or", credential: "work" }, human);
+  const rt = await busy("cy");
+  const { id, ref } = await rowOf("cy");
+  const startsBefore = driver.starts.length;
+  const proc = driver.last;
+  const yaml = readFileSync(path.join(h.configDir(ref), "agent.yaml"), "utf8");
+  expect(yaml).toMatch(/credential: work/);
+  await cfg.configure(
+    ref,
+    {
+      files: {
+        "agent.yaml": {
+          content: yaml.replace("credential: work", "credential: home"),
+          baseHash: (await h.configs.read(ref))["agent.yaml"].hash,
+        },
+      },
+    },
+    human,
+  );
+  await rt.settled();
+  // A turn is open: the process isn't restarted until it ends.
+  expect(rt.live().restartPending).toBe(true);
+  expect(proc.stopped).toBe(false);
+  expect(driver.starts.length).toBe(startsBefore);
+  proc.emit(ev.end());
+  await rt.settled();
+  expect(rt.live().restartPending).toBe(false);
+  expect(proc.stopped).toBe(true);
+  // Woken again, it starts once more on the same session, and its notice names the credential change.
+  const row = await new EventStore(h.db).createMessage({
+    from: { userId: "u-or" },
+    toAgentId: id,
+    recipientIds: [id],
+    body: "again",
+    urgent: false,
+  });
+  await runtimes.deliver(row, "human");
+  await rt.settled();
+  expect(driver.starts.length).toBe(startsBefore + 1);
+  expect(driver.last.opts.resumeSessionId).toBe("sess-1");
+  const events = await new EventStore(h.db).after(id, 0, 1000);
+  const lines = events.flatMap((e) => (e.event.type === "config_changed" ? [e.event.changes] : []));
+  expect(lines).toEqual([["credential: work → home"]]);
+});
+
+test("a manage_org agent's credential change (an agent actor through the config service) is accepted and restarts the agent when idle", async () => {
+  await h.addCredential("away");
+  await h.svc.create({ profile: "tpl", handle: "dot", reportsTo: "or", credential: "work" }, human);
+  await h.svc.create(
+    { profile: "tpl", handle: "boss", reportsTo: "or", credential: "work" },
+    human,
+  );
+  const rt = await busy("dot");
+  const { id, ref } = await rowOf("dot");
+  const boss = await rowOf("boss");
+  const actor: Actor = { kind: "agent", id: boss.id, ref: boss.ref, handle: "boss" };
+  const startsBefore = driver.starts.length;
+  const proc = driver.last;
+  const yaml = readFileSync(path.join(h.configDir(ref), "agent.yaml"), "utf8");
+  const r = await cfg.configure(
+    ref,
+    {
+      files: {
+        "agent.yaml": {
+          content: yaml.replace("credential: work", "credential: away"),
+          baseHash: (await h.configs.read(ref))["agent.yaml"].hash,
+        },
+      },
+    },
+    actor,
+  );
+  expect(r.saved).toEqual({ identity: false, files: true });
+  await rt.settled();
+  // A turn is open: the process isn't restarted until it ends.
+  expect(rt.live().restartPending).toBe(true);
+  expect(proc.stopped).toBe(false);
+  expect(driver.starts.length).toBe(startsBefore);
+  expect(readFileSync(path.join(h.configDir(ref), "agent.yaml"), "utf8")).toMatch(
+    /credential: away/,
+  );
+  proc.emit(ev.end());
+  await rt.settled();
+  expect(rt.live().restartPending).toBe(false);
+  expect(proc.stopped).toBe(true);
+  // Woken again, it starts once more on the same session, and its notice names the credential change.
+  const row = await new EventStore(h.db).createMessage({
+    from: { userId: "u-or" },
+    toAgentId: id,
+    recipientIds: [id],
+    body: "again",
+    urgent: false,
+  });
+  await runtimes.deliver(row, "human");
+  await rt.settled();
+  expect(driver.starts.length).toBe(startsBefore + 1);
+  expect(driver.last.opts.resumeSessionId).toBe("sess-1");
+  const events = await new EventStore(h.db).after(id, 0, 1000);
+  const lines = events.flatMap((e) => (e.event.type === "config_changed" ? [e.event.changes] : []));
+  expect(lines).toEqual([["credential: work → away"]]);
 });

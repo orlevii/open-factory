@@ -198,57 +198,6 @@ test("rule 7: an agent writing runtime: local into a docker profile is refused w
   expect(h.read("tolocal", "profile.yaml")).toBe(before);
 });
 
-test("a runtime-less profile follows the factory default: refused to an agent on local, allowed on docker", async () => {
-  h.write("nort");
-  await idx.scan();
-  h.defaults.runtime = "local";
-  try {
-    await expect(
-      idx.writeFile("nort", "AGENTS.md", "# x\n", h.hashOf("nort", "AGENTS.md"), agent),
-    ).rejects.toThrow(new OrgRefusedError(LOCAL_RUNTIME_REFUSAL));
-    expect(h.read("nort", "AGENTS.md")).toBe("# nort\n");
-  } finally {
-    h.defaults.runtime = "docker";
-  }
-  await idx.writeFile("nort", "AGENTS.md", "# x\n", h.hashOf("nort", "AGENTS.md"), agent);
-  expect(h.read("nort", "AGENTS.md")).toBe("# x\n");
-});
-
-test("on a local factory default, an agent can't drop a profile's runtime: docker (it would spawn local)", async () => {
-  h.write("namesdocker", { "profile.yaml": yamlOf("namesdocker", "runtime: docker\n") });
-  await idx.scan();
-  h.defaults.runtime = "local";
-  try {
-    const p = idx.writeFile(
-      "namesdocker",
-      "profile.yaml",
-      yamlOf("namesdocker"),
-      h.hashOf("namesdocker", "profile.yaml"),
-      agent,
-    );
-    await expect(p).rejects.toMatchObject({ code: "invalid_config" });
-    expect(h.read("namesdocker", "profile.yaml")).toContain("runtime");
-  } finally {
-    h.defaults.runtime = "docker";
-  }
-});
-
-test("an agent create follows rule 7: refused while the factory default is local; a human's isn't", async () => {
-  h.defaults.runtime = "local";
-  try {
-    await expect(idx.create({ name: "agent-new", description: "A." }, agent)).rejects.toThrow(
-      new OrgRefusedError(LOCAL_RUNTIME_REFUSAL),
-    );
-    expect(await idx.scanOne("agent-new")).toBeUndefined();
-    await idx.create({ name: "human-new", description: "H." }, human);
-    expect((await idx.scanOne("human-new"))?.valid).toBe(true);
-  } finally {
-    h.defaults.runtime = "docker";
-  }
-  await idx.create({ name: "agent-new", description: "A." }, agent);
-  expect((await idx.scanOne("agent-new"))?.valid).toBe(true);
-});
-
 test("the display name can be edited and the name can't", async () => {
   h.write("designer", { "profile.yaml": "display_name: Designer\ndescription: Reviews UI.\n" });
   await idx.scan();

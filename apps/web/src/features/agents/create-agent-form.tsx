@@ -50,11 +50,10 @@ import { AddSecretForm } from "@/features/settings/forms/add-secret-form";
 import { withItem, withSecret } from "@/features/sheets/add-to-list";
 import { InlineAddTrigger } from "@/features/sheets/inline-add";
 import { MoreOptions } from "@/features/sheets/more-options";
-import { NO_CREDENTIAL_HELP } from "@/lib/form-messages.ts";
 
 const KIND_LABEL = { oauth_token: "OAuth token", api_key: "API key" } as const;
-/** The Credential select's item for "no credential sent": never a credential name (names have no colon). */
-const FACTORY_DEFAULT = ":factory-default";
+/** The zero-credential state: its own action, which opens the inline New credential form. */
+const ZERO_CREDENTIALS = "Add a credential";
 const RUNTIMES = [
   { value: "docker", label: "Docker" },
   { value: "local", label: "Local" },
@@ -287,57 +286,31 @@ function Credential() {
     />
   );
   if (s.noCredentials)
-    // Nothing to pick: the field offers to add one, and Create opens it for you, saying why above it (D3).
+    // Nothing to pick: the field is the action that adds one, and Create opens it for you, saying why (D3).
     return (
-      <div data-field="">
-        <div className="flex min-h-7 items-center justify-between gap-2">
-          <p className="text-[0.8125rem] font-medium">Credential</p>
-          {trigger}
+      <div data-field="" className="grid min-w-0 gap-1.5">
+        <p className="text-[0.8125rem] leading-none font-medium">Credential</p>
+        <div>
+          <InlineAddTrigger add={s.credentialAdd}>{ZERO_CREDENTIALS}</InlineAddTrigger>
         </div>
-        {s.credentialError ? (
-          <p
-            id="field-credential-error"
-            role="alert"
-            className="mt-1 flex items-start gap-1.5 text-[0.8125rem] leading-[1.125rem] text-destructive"
-          >
-            <CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-            <span className="min-w-0">{s.credentialError}</span>
-          </p>
-        ) : null}
+        <FieldNote id="field-credential" error={s.credentialError} />
         {form}
       </div>
     );
-  // §13.1: none picked, no factory default, several to choose from. The long form is the help; once Create flags the
-  // field, the short error takes the note line and the long form stays beneath it.
-  const longHelp = !s.credentialUsable;
-  const longBelow = Boolean(s.errors.credential && longHelp);
   return (
     <FieldShell
       name="credential"
       label="Credential"
       error={s.errors.credential}
-      help={s.notes.credential ?? added ?? (longHelp ? NO_CREDENTIAL_HELP : undefined)}
+      help={s.notes.credential ?? added}
       action={trigger}
-      describedBy={longBelow ? "field-credential-more" : undefined}
-      below={
-        <>
-          {longBelow ? (
-            <p
-              id="field-credential-more"
-              className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground"
-            >
-              {NO_CREDENTIAL_HELP}
-            </p>
-          ) : null}
-          {form}
-        </>
-      }
+      below={form}
     >
       {(a) => (
         <Select
-          value={s.d.credential || (s.defaultCredential ? FACTORY_DEFAULT : "")}
+          value={s.d.credential ?? ""}
           onValueChange={(v) => {
-            s.set.credential(v === FACTORY_DEFAULT ? "" : v);
+            s.set.credential(v);
             setAdded(undefined);
           }}
         >
@@ -350,14 +323,9 @@ function Credential() {
             <SelectValue placeholder="Choose a credential" />
           </SelectTrigger>
           <SelectContent>
-            {s.defaultCredential ? (
-              <SelectItem value={FACTORY_DEFAULT}>
-                {`Factory default (${s.defaultCredential})`}
-              </SelectItem>
-            ) : null}
             {s.credentials?.map((c) => (
               <SelectItem key={c.name} value={c.name}>
-                {`${c.name}: ${KIND_LABEL[c.kind]}`}
+                {`${c.name}: ${KIND_LABEL[c.kind]}${c.rejected ? " (rejected)" : ""}`}
               </SelectItem>
             ))}
           </SelectContent>
@@ -431,6 +399,7 @@ function More() {
       reason={reason}
       summary={s.summary}
     >
+      <Credential />
       <DisplayNameField
         value={s.d.displayName ?? ""}
         onChange={s.set.displayName}
@@ -446,12 +415,12 @@ function More() {
         title={s.d.description || undefined}
       />
       {s.allowLocal ? (
-        // Humans only (the web is a human's): an agent can't create a local agent. Fixed from then on.
+        // Humans only (the web is a human's): an agent can't create a local agent. Changeable later in Configure.
         <FieldShell
           name="runtime"
           label="Runtime"
           plainLabel
-          help="Can't be changed later."
+          help="You can change this later in Configure."
           error={s.errors.runtime}
         >
           {(a) => (
@@ -460,7 +429,7 @@ function More() {
               id={a.id}
               invalid={a.invalid}
               name="runtime"
-              value={s.d.runtime ?? s.defaultRuntime}
+              value={s.d.runtime ?? "docker"}
               describedBy={a.describedBy}
               options={RUNTIMES}
               onChange={(v) => s.set.runtime(v === "local" ? "local" : "docker")}
@@ -468,7 +437,6 @@ function More() {
           )}
         </FieldShell>
       ) : null}
-      <Credential />
       <Kits />
       <Spawning />
       <Projects />

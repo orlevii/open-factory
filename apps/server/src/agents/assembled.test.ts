@@ -551,13 +551,12 @@ test("assembled kits: sources and collisions: kits github then acme both set GH_
   }
 }, 30_000);
 
-// ---------- fast create (T-4 PR 5 done-whens): REST → agent.yaml → start with the credential and the default model ----------
+// ---------- fast create (T-4 PR 5 done-whens): REST → agent.yaml → start with the only credential and no model ----------
 
-test("fast create answers: a handle and a manager make an agent that starts with the credential and the factory's model, and its reply reaches the human", async () => {
+test("fast create answers: a handle and a manager make an agent that starts with the only credential and passes no model, and its reply reaches the human", async () => {
   const f = createFakeClaude({ scenario: "reply" });
   const w = await makeTestApp({
     env: { FACTORY_CLAUDE_BIN: f.bin },
-    factorySettings: { defaultRuntime: "local", defaultModel: "opus" },
   });
   try {
     const c = (await w.signUpUser({ handle: "or" })).cookie;
@@ -577,7 +576,7 @@ test("fast create answers: a handle and a manager make an agent that starts with
       method: "POST",
       url: "/api/agents",
       headers: { cookie: c },
-      payload: { handle: "dev", reportsTo: await w.refOf("or") },
+      payload: { handle: "dev", reportsTo: await w.refOf("or"), runtime: "local" },
     });
     expect(created.statusCode).toBe(201);
     const ref = created.json().agent.ref as string;
@@ -595,9 +594,7 @@ test("fast create answers: a handle and a manager make an agent that starts with
     await until(async () => sessionStart() !== undefined);
     const start = sessionStart();
     expect(start?.env.CLAUDE_CODE_OAUTH_TOKEN).toBe("fake-work-token-f5a1");
-    const i = start?.argv.indexOf("--model") ?? -1;
-    expect(i).toBeGreaterThan(-1);
-    expect(start?.argv[i + 1]).toBe("opus");
+    expect(start?.argv).not.toContain("--model");
 
     // The reply reaches the human: the agent went idle after a turn and its events carry the assistant text.
     await until(
@@ -623,7 +620,6 @@ test("save as profile and re-create: the copy keeps persona, settings, kits and 
   const f = createFakeClaude({ scenario: "reply" });
   const w = await makeTestApp({
     env: { FACTORY_CLAUDE_BIN: f.bin },
-    factorySettings: { defaultRuntime: "local" },
   });
   try {
     const c = (await w.signUpUser({ handle: "or" })).cookie;

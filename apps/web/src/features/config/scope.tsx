@@ -135,7 +135,7 @@ function modelCheck(value: unknown): string | undefined {
   return p.success ? undefined : p.error.issues[0]?.message;
 }
 
-/** The image field's client check: a Docker reference, or empty (the factory default). */
+/** The image field's client check: a Docker reference, or empty (the server's default image). */
 function imageCheck(value: unknown): string | undefined {
   const r = readString(readAt(value, FIELD_PATHS.image));
   if (!r.ok || r.value === undefined || r.value === "") return undefined;

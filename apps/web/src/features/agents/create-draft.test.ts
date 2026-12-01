@@ -27,11 +27,7 @@ const designer: PickableProfile = {
   runtime: "docker",
 };
 const dev: PickableProfile = { name: "dev", description: "Writes code", kits: ["github", "lint"] };
-const ctx = {
-  defaultCredential: "main",
-  credentials: ["main", "alt"],
-  defaultRuntime: "docker",
-} as const;
+const ctx = { credentials: ["main", "alt"] } as const;
 
 test("swapping profiles keeps a description the user typed, and changes the kits", () => {
   let d = pickProfile(base, designer, { allowLocal: true });
@@ -90,33 +86,17 @@ test("submitLabel names a handle of 24 characters, and falls back to Create agen
   expect(submitLabel({ ...base, handle: "a".repeat(25) })).toBe("Create agent");
 });
 
-test("moreSummary: defaults", () => {
-  expect(moreSummary(base, ctx)).toBe(
-    "Docker · Factory default credential · default kit · spawning off",
-  );
+test.each([
+  ["a picked credential is named", { ...base, credential: "alt" }, ["a", "b"], "Credential alt"],
+  ["none exist", base, [], "No credential yet"],
+  ["exactly one stands in", base, ["solo"], "Credential solo"],
+  ["several, none picked", base, ["a", "b"], "Pick a credential"],
+])("moreSummary credential: %s", (_n, d, credentials, text) => {
+  expect(moreSummary(d, { credentials })).toContain(`· ${text} ·`);
 });
 
-test("moreSummary: a picked credential is named", () => {
-  expect(moreSummary({ ...base, credential: "alt" }, ctx)).toContain("· Credential alt ·");
-});
-
-test("moreSummary: a factory default credential", () => {
-  expect(moreSummary(base, ctx)).toContain("· Factory default credential ·");
-});
-
-test("moreSummary: no credentials at all is no credential yet", () => {
-  const zero = { credentials: [], defaultRuntime: "docker" } as const;
-  expect(moreSummary(base, zero)).toContain("· No credential yet ·");
-});
-
-test("moreSummary: several credentials and none the default", () => {
-  const several = { credentials: ["a", "b"], defaultRuntime: "docker" } as const;
-  expect(moreSummary(base, several)).toContain("· No default credential ·");
-});
-
-test("moreSummary: exactly one credential stands in for the default (§7.1)", () => {
-  const one = { credentials: ["solo"], defaultRuntime: "docker" } as const;
-  expect(moreSummary(base, one)).toContain("· Credential solo ·");
+test("moreSummary: runtime reads Docker when unset", () => {
+  expect(moreSummary(base, ctx)).toBe("Docker · Pick a credential · default kit · spawning off");
 });
 
 test("moreSummary: kits, at most three then + N more; spawning singular and plural; grants", () => {
@@ -130,7 +110,7 @@ test("moreSummary: kits, at most three then + N more; spawning singular and plur
   expect(moreSummary({ ...base, maySpawn: ["x"] }, ctx)).toContain("may spawn 1 profile");
   const s = moreSummary({ ...base, projects: ["p"], manageOrg: true, runtime: "local" }, ctx);
   expect(s).toBe(
-    "Local · Factory default credential · default kit · spawning off · 1 project · manages the org",
+    "Local · Pick a credential · default kit · spawning off · 1 project · manages the org",
   );
   expect(moreSummary({ ...base, projects: ["p", "q"] }, ctx)).toContain("2 projects");
 });

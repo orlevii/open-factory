@@ -29,8 +29,8 @@ test("a persistent agent's turn records its credential", async () => {
 });
 
 test("a turn records the credential the start resolved, whatever the row's last one was", async () => {
-  // A spawned agent's start resolves its spawner's credential; any start resolves its effective one (agent.yaml or
-  // the factory default), which need not be the one it last started on.
+  // A spawned agent's start resolves its spawner's credential; any start resolves its effective one (its
+  // agent.yaml's), which need not be the one it last started on.
   await insertAgent(h.t.sql, { id: "spawner2", handle: "spawner2" });
   await h.makeRuntime({ spec: (a) => ({ ...okSpec(a), credentialId: "cred-spawner2" }) });
   await oneTurn();

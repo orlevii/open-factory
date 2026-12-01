@@ -7,7 +7,7 @@ import {
   MSG,
 } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
-import { type ConfigReadModel, usesCredential } from "../agents/config-read-model.ts";
+import type { ConfigReadModel } from "../agents/config-read-model.ts";
 import type { EventBus } from "../agents/event-bus.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
 import { type Vault, VaultError } from "../crypto/vault.ts";
@@ -21,6 +21,14 @@ const aad = (id: string) => `credentials:${id}`;
 /** Display handles, deduped: a spawned agent shows as its spawner. */
 const handles = (list: { handle: string }[]) => [...new Set(list.map((a) => a.handle))];
 
+/** The "Used by" sentence: agents by handle, profiles by count; agents alone keep the old wording. */
+function usedByMessage(usedBy: string[], profiles: number): string {
+  if (!profiles)
+    return usedBy.length ? `Used by ${mentions(usedBy)}. Change their credential first.` : "";
+  const n = `${profiles} ${profiles === 1 ? "profile" : "profiles"}`;
+  return `Used by ${usedBy.length ? `${mentions(usedBy)} and ` : ""}${n}. Switch them first.`;
+}
+
 /** The 409 for a taken credential name (also raised by the sign-in attempts). */
 export function credentialExists(name: string) {
   return new ApiError(409, "credential_exists", `A credential named ${name} already exists.`);
@@ -32,7 +40,7 @@ export class CredentialService {
       db: Db;
       vault: Vault;
       harnesses: HarnessRegistry;
-      readModel: Pick<ConfigReadModel, "agentsUsing">;
+      readModel: Pick<ConfigReadModel, "credentialUsers">;
       runtimes: AgentRuntimes;
       bus: Pick<EventBus, "publishAll">;
       now: () => Date;
@@ -46,8 +54,8 @@ export class CredentialService {
    * persistent agent.
    */
   private async users(name: string) {
-    const users = await this.d.readModel.agentsUsing(usesCredential(name));
-    const named = users.map((u) => ({
+    const { agents, profiles } = await this.d.readModel.credentialUsers(name);
+    const named = agents.map((u) => ({
       id: u.id,
       handle: u.spawnedBy ?? u.handle,
       archived: u.archived,
@@ -57,6 +65,7 @@ export class CredentialService {
     return {
       active: named.filter((r) => !r.archived).sort(byHandle),
       archived: named.filter((r) => r.archived).sort(byHandle),
+      profiles,
     };
   }
 
@@ -72,6 +81,7 @@ export class CredentialService {
       rejected: row.rejectedAt !== null,
       usedBy: handles(u.active),
       archivedUsedBy: handles(u.archived),
+      profilesUsing: u.profiles.length,
       ...toRateLimitState(row, this.d.now()),
     };
   }
@@ -87,18 +97,22 @@ export class CredentialService {
 
   private async inUse(name: string) {
     const u = await this.users(name);
-    if (!u.active.length && !u.archived.length) return undefined;
+    if (!u.active.length && !u.archived.length && !u.profiles.length) return undefined;
     const usedBy = handles(u.active);
     const archivedUsedBy = handles(u.archived);
     const message = [
-      usedBy.length ? `Used by ${mentions(usedBy)}. Change their credential first.` : "",
+      usedByMessage(usedBy, u.profiles.length),
       archivedUsedBy.length
         ? `Archived agents ${mentions(archivedUsedBy)} still reference it. Edit them first.`
         : "",
     ]
       .filter(Boolean)
       .join(" ");
-    return new ApiError(409, "credential_in_use", message, { usedBy, archivedUsedBy });
+    return new ApiError(409, "credential_in_use", message, {
+      usedBy,
+      archivedUsedBy,
+      profiles: u.profiles,
+    });
   }
 
   private assertVerified(r: VerifyResult) {

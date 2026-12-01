@@ -19,6 +19,8 @@ export const credentialSummarySchema = z.object({
   rejected: z.boolean(),
   usedBy: z.array(z.string()),
   archivedUsedBy: z.array(z.string()),
+  /** How many profiles name it (a delete is refused while any does). */
+  profilesUsing: z.number().int().nonnegative(),
   rateLimit: rateLimitStateSchema.nullable(),
   pausedUntil: z.string().optional(),
   pauseExact: z.boolean().optional(),

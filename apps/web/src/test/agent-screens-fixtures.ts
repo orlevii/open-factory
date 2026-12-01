@@ -23,6 +23,7 @@ export const credential = (
   rejected: false,
   usedBy: [],
   archivedUsedBy: [],
+  profilesUsing: 0,
   rateLimit: null,
 });
 

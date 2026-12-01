@@ -120,6 +120,7 @@ const credential = (name: string) => ({
   rejected: false,
   usedBy: [],
   archivedUsedBy: [],
+  profilesUsing: 0,
   rateLimit: null,
 });
 

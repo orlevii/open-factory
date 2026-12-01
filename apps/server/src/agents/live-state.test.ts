@@ -158,6 +158,30 @@ describe("ends", () => {
 });
 
 describe("tool input, thinking and subagents", () => {
+  test("a tool_start's target (an MCP call's server and tool) is on the first frame", () => {
+    s.apply(
+      at(1, {
+        type: "tool_start",
+        itemKey: "m:0",
+        callId: "t1",
+        op: "mcp",
+        name: "mcp__github__create_pr",
+        target: "github \u00b7 create_pr",
+      }),
+    );
+    expect(out()).toEqual([
+      {
+        toolInput: {
+          callId: "t1",
+          op: "mcp",
+          name: "mcp__github__create_pr",
+          bytes: 0,
+          target: "github \u00b7 create_pr",
+        },
+      },
+    ]);
+  });
+
   test("tool input follows bytes and target; retiring its key clears it and drops late input", () => {
     s.apply(at(1, { type: "tool_start", itemKey: "m:2", callId: "t1", op: "edit", name: "Write" }));
     s.apply(at(2, { type: "tool_input", itemKey: "m:2", bytes: 40, target: "/a.md" }));
@@ -185,13 +209,17 @@ describe("tool input, thinking and subagents", () => {
   test("a late delta or tool input after message_stop does not bring the block back", () => {
     s.apply(start(1, "m1", 0));
     s.apply(delta(2, "m1", 0, "a"));
-    s.apply(at(3, { type: "tool_start", itemKey: "m1:1", callId: "t1", op: "edit", name: "Write" }));
+    s.apply(
+      at(3, { type: "tool_start", itemKey: "m1:1", callId: "t1", op: "edit", name: "Write" }),
+    );
     out();
     s.apply(at(4, { type: "message_stop", itemKeyPrefix: "m1:" }));
     out();
     s.apply(delta(5, "m1", 0, "late"));
     s.apply(start(6, "m1", 0));
-    s.apply(at(7, { type: "tool_start", itemKey: "m1:1", callId: "t1", op: "edit", name: "Write" }));
+    s.apply(
+      at(7, { type: "tool_start", itemKey: "m1:1", callId: "t1", op: "edit", name: "Write" }),
+    );
     expect(out()).toEqual([]);
     expect(s.snapshot().texts).toEqual([]);
     expect(s.snapshot().toolInput).toBeNull();

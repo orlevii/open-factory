@@ -10,7 +10,7 @@ import type { Op } from "@open-factory/shared";
 export type LiveEventBody =
   | { type: "text_start"; itemKey: string }
   | { type: "text_delta"; itemKey: string; text: string }
-  | { type: "tool_start"; itemKey: string; callId: string; op: Op; name: string }
+  | { type: "tool_start"; itemKey: string; callId: string; op: Op; name: string; target?: string }
   | { type: "tool_input"; itemKey: string; bytes: number; target?: string }
   | { type: "thinking_start"; estimatedTokens?: number }
   | { type: "thinking_stop" }

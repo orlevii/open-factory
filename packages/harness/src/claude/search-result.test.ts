@@ -148,6 +148,24 @@ describe("parseSearch", () => {
       ],
     });
   });
+  test("a one-file search (no file prefix): `12:text` hits and `12-text` context keep their count", () => {
+    const r = parseSearch("12:const a = 1\n13-  // note\n--\n40:const b = 2", "content");
+    expect(r).toEqual({
+      kind: "content",
+      count: 2,
+      groups: [
+        {
+          file: "",
+          lines: [
+            { text: "12:const a = 1", match: true },
+            { text: "13-  // note", match: false },
+            { text: "40:const b = 2", match: true },
+          ],
+        },
+      ],
+    });
+    expect(parseSearch("Found 1 line\n7:x", "content")).toMatchObject({ count: 1 });
+  });
   test("a content result with no recognised line at all is not a search result: undefined", () => {
     expect(parseSearch("just a line\nanother", "content")).toBeUndefined();
   });

@@ -38,6 +38,7 @@ import { Route as AppAgentsRefChatRouteImport } from './routes/_app/agents.$ref.
 import { Route as AppAgentsRefSessionRouteImport } from './routes/_app/agents.$ref.session'
 import { Route as AppAgentsRefConfigRouteImport } from './routes/_app/agents.$ref_.config'
 import { Route as AppAgentsRefUsageRouteImport } from './routes/_app/agents.$ref_.usage'
+import { Route as AppAgentsRefFilesSplatRouteImport } from './routes/_app/agents.$ref_.files.$'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -183,6 +184,11 @@ const AppAgentsRefUsageRoute = AppAgentsRefUsageRouteImport.update({
   path: '/agents/$ref/usage',
   getParentRoute: () => AppRoute,
 } as any)
+const AppAgentsRefFilesSplatRoute = AppAgentsRefFilesSplatRouteImport.update({
+  id: '/agents/$ref_/files/$',
+  path: '/agents/$ref/files/$',
+  getParentRoute: () => AppRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
@@ -213,6 +219,7 @@ export interface FileRoutesByFullPath {
   '/agents/$ref/config': typeof AppAgentsRefConfigRoute
   '/agents/$ref/usage': typeof AppAgentsRefUsageRoute
   '/agents/$ref/': typeof AppAgentsRefIndexRoute
+  '/agents/$ref/files/$': typeof AppAgentsRefFilesSplatRoute
 }
 export interface FileRoutesByTo {
   '/sign-in': typeof SignInRoute
@@ -240,6 +247,7 @@ export interface FileRoutesByTo {
   '/agents/$ref/config': typeof AppAgentsRefConfigRoute
   '/agents/$ref/usage': typeof AppAgentsRefUsageRoute
   '/agents/$ref': typeof AppAgentsRefIndexRoute
+  '/agents/$ref/files/$': typeof AppAgentsRefFilesSplatRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -272,6 +280,7 @@ export interface FileRoutesById {
   '/_app/agents/$ref_/config': typeof AppAgentsRefConfigRoute
   '/_app/agents/$ref_/usage': typeof AppAgentsRefUsageRoute
   '/_app/agents/$ref/': typeof AppAgentsRefIndexRoute
+  '/_app/agents/$ref_/files/$': typeof AppAgentsRefFilesSplatRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -304,6 +313,7 @@ export interface FileRouteTypes {
     | '/agents/$ref/config'
     | '/agents/$ref/usage'
     | '/agents/$ref/'
+    | '/agents/$ref/files/$'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/sign-in'
@@ -331,6 +341,7 @@ export interface FileRouteTypes {
     | '/agents/$ref/config'
     | '/agents/$ref/usage'
     | '/agents/$ref'
+    | '/agents/$ref/files/$'
   id:
     | '__root__'
     | '/_app'
@@ -362,6 +373,7 @@ export interface FileRouteTypes {
     | '/_app/agents/$ref_/config'
     | '/_app/agents/$ref_/usage'
     | '/_app/agents/$ref/'
+    | '/_app/agents/$ref_/files/$'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -575,6 +587,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAgentsRefUsageRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/agents/$ref_/files/$': {
+      id: '/_app/agents/$ref_/files/$'
+      path: '/agents/$ref/files/$'
+      fullPath: '/agents/$ref/files/$'
+      preLoaderRoute: typeof AppAgentsRefFilesSplatRouteImport
+      parentRoute: typeof AppRoute
+    }
   }
 }
 
@@ -645,6 +664,7 @@ interface AppRouteChildren {
   AppTasksIndexRoute: typeof AppTasksIndexRoute
   AppAgentsRefConfigRoute: typeof AppAgentsRefConfigRoute
   AppAgentsRefUsageRoute: typeof AppAgentsRefUsageRoute
+  AppAgentsRefFilesSplatRoute: typeof AppAgentsRefFilesSplatRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -664,6 +684,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppTasksIndexRoute: AppTasksIndexRoute,
   AppAgentsRefConfigRoute: AppAgentsRefConfigRoute,
   AppAgentsRefUsageRoute: AppAgentsRefUsageRoute,
+  AppAgentsRefFilesSplatRoute: AppAgentsRefFilesSplatRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

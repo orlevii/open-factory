@@ -28,13 +28,14 @@ import {
   drawSelection,
   EditorView,
   GutterMarker,
+  highlightSpecialChars,
   keymap,
   lineNumberMarkers,
   lineNumbers,
 } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 
-export type Lang = "yaml" | "json" | "markdown";
+export type Lang = "yaml" | "json" | "markdown" | "plain";
 export type Diag = {
   line: number;
   column?: number;
@@ -62,6 +63,13 @@ export const markerSlot = new Compartment();
 export const attrsSlot = new Compartment();
 export const readOnlySlot = new Compartment();
 export const marginSlot = new Compartment();
+export const wrapSlot = new Compartment();
+export const lineSeparatorSlot = new Compartment();
+
+/** The facet for a file's line ending: with one set, the doc is split on it and `sliceDoc` joins with it. */
+export function lineSeparatorFor(sep: string | undefined): Extension {
+  return sep === undefined ? [] : EditorState.lineSeparator.of(sep);
+}
 
 /** A read-only view (the Configuration page's Combined JSON): no edits, still focusable, selectable and announced as
  *  read-only. Reconfigured in place, never a remount, so the view keeps its scroll and selection. */
@@ -91,6 +99,7 @@ export function attrsFor(ids: EditorIds): Extension {
 }
 
 export function languageFor(lang: Lang): Extension {
+  if (lang === "plain") return [];
   if (lang === "yaml") return yaml();
   if (lang === "json") return json();
   // Not markdown(): it embeds HTML, CSS and JavaScript (≈65 kB gzip more, spec §12.1).
@@ -153,7 +162,7 @@ const highlight = HighlightStyle.define([
     color: "var(--syntax-punctuation)",
   },
   { tag: t.heading, color: "var(--syntax-heading)", fontWeight: "600" },
-  { tag: [t.link, t.url], color: "var(--syntax-link)", textDecoration: "underline" },
+  { tag: [t.link, t.url], color: "var(--syntax-link)" },
   { tag: t.emphasis, fontStyle: "italic" },
   { tag: t.strong, fontWeight: "600" },
   { tag: t.monospace, color: "var(--syntax-string)" },
@@ -172,11 +181,13 @@ const theme = EditorView.theme({
   "&": { backgroundColor: "var(--code-bg)", color: "var(--foreground)", minHeight: "20rem" },
   "&.cm-focused": { outline: "none" },
   ".cm-scroller": { fontFamily: "var(--font-mono)" },
+  // Type in rem, lines 1.55 times the size (DESIGN.md → Typography): the gutter's numbers and the code's lines
+  // grow together at any text size, so a number always sits on its line.
   ".cm-content": {
     fontFamily: "var(--font-mono)",
-    fontSize: "13px",
-    lineHeight: "20px",
-    padding: "12px 0",
+    fontSize: "0.8125rem",
+    lineHeight: "1.55",
+    padding: "0.75rem 0",
     caretColor: "var(--signal)",
   },
   ".cm-line": { padding: "0 12px 0 8px" },
@@ -192,6 +203,8 @@ const theme = EditorView.theme({
     border: "none",
     borderRight: "1px solid var(--code-border)",
     fontFamily: "var(--font-mono)",
+    fontSize: "0.8125rem",
+    lineHeight: "1.55",
   },
   ".cm-lineNumbers .cm-gutterElement": { padding: "0 6px 0 10px" },
   ".cm-matchingBracket, &.cm-focused .cm-matchingBracket": {
@@ -283,18 +296,24 @@ type Options = {
   mobile: boolean;
   readOnly: boolean;
   scrollMarginBottom: number;
+  wrap: boolean;
+  /** The file's line ending, kept as it is on disk; unset, CodeMirror accepts any and writes `\n`. */
+  lineSeparator?: string;
 };
 
 /** The whole editor configuration. The handlers are called as given, so callers pass stable functions
  *  that read their latest props (the view is never rebuilt for a new callback). */
-export function extensionsFor(lang: Lang, o: Options): Extension[] {
+export function extensionsFor(language: Extension, o: Options): Extension[] {
   return [
     lineNumbers(),
     history(),
     drawSelection(),
     bracketMatching(),
     indentOnInput(),
-    languageSlot.of(languageFor(lang)),
+    // CodeMirror's defaults cover the other bidi controls, zero-width space and BOM; these add the
+    // embeddings and isolates, so no direction control in a file is shown as plain text.
+    highlightSpecialChars({ addSpecialChars: /[\u202A-\u202E\u2066-\u2069]/ }),
+    languageSlot.of(language),
     syntaxHighlighting(highlight),
     keymap.of([
       ...defaultKeymap,
@@ -315,8 +334,10 @@ export function extensionsFor(lang: Lang, o: Options): Extension[] {
     attrsSlot.of(attrsFor(o.ids)),
     readOnlySlot.of(readOnlyFor(o.readOnly)),
     marginSlot.of(marginsFor(o.scrollMarginBottom)),
+    wrapSlot.of(o.wrap ? EditorView.lineWrapping : []),
+    lineSeparatorSlot.of(lineSeparatorFor(o.lineSeparator)),
     EditorView.updateListener.of((u) => {
-      if (u.docChanged) o.onChange(u.state.doc.toString());
+      if (u.docChanged) o.onChange(u.state.sliceDoc());
     }),
     EditorView.domEventHandlers({
       blur: () => {

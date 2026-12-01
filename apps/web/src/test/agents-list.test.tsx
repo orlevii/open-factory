@@ -323,7 +323,7 @@ test("each Agents row has a ⋯ beside its link that opens the agent's menu", as
   );
 });
 
-test("Ended view: an archived row's menu restores it and toasts; a terminated row offers only Usage and Open tasks", async () => {
+test("Ended view: an archived row's menu restores it and toasts; a terminated row offers only Usage, Files and Open tasks", async () => {
   const api = mockWorld({
     agents: [],
     archived: [
@@ -346,12 +346,12 @@ test("Ended view: an archived row's menu restores it and toasts; a terminated ro
   const main = await screen.findByRole("main");
   const u = userEvent.setup();
   await u.click(await within(main).findByRole("button", { name: "Actions for Gone one" }));
-  expect(menuLayout(await screen.findByRole("menu"))).toEqual(["Usage", "Open tasks"]);
+  expect(menuLayout(await screen.findByRole("menu"))).toEqual(["Usage", "Files", "Open tasks"]);
   await u.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
   await u.click(within(main).getByRole("button", { name: "Actions for Old one" }));
   const menu = await screen.findByRole("menu");
-  expect(menuLayout(menu)).toEqual(["Configure", "Usage", "Open tasks", "—", "Restore"]);
+  expect(menuLayout(menu)).toEqual(["Configure", "Usage", "Files", "Open tasks", "—", "Restore"]);
   await u.click(within(menu).getByRole("menuitem", { name: "Restore" }));
   expect(await screen.findByText("Restored @old.")).toBeInTheDocument();
   expect(

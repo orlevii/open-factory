@@ -75,24 +75,26 @@ function isPaletteKey(e: KeyboardEvent) {
 const NOTHING = () => {};
 const SEARCH_DEBOUNCE_MS = 150;
 const MIN_SEARCH = 2;
-const AGENT_PAGE = /^\/agents\/(?!new\/)([^/]+)\/(chat|session|config)\/?$/;
-type PageView = "chat" | "session" | "config";
+const AGENT_PAGE = /^\/agents\/(?!new\/)([^/]+)\/(chat|session|config|usage|files)(?:\/.*)?$/;
+type PageView = "chat" | "session" | "config" | "usage" | "files";
 
-/** The agent and the view of an agent page's path (the Chat, the Session or the Configure page), else undefined. */
+/** The agent and the view of an agent page's path (the Chat, Session, Configure, Usage or Files page), else undefined. */
 export function agentPageOf(pathname: string): { agentRef: string; view: PageView } | undefined {
   const m = AGENT_PAGE.exec(pathname);
   return m ? { agentRef: safeDecode(m[1] as string), view: m[2] as PageView } : undefined;
 }
 
 /** An action with no `on` is offered everywhere; `agent` on the Chat or the Session; `chat` or `session` on that one;
- *  `agent-page` on those two and the Configure page. */
+ *  `agent-page` on those two and the Configure page; `not-files` on every agent page but the Files page. */
 const offeredOn = (a: ActionItem, view: PageView | undefined) =>
   a.on === undefined ||
   (a.on === "agent-page"
-    ? view !== undefined
-    : a.on === "agent"
-      ? view === "chat" || view === "session"
-      : a.on === view);
+    ? view === "chat" || view === "session" || view === "config"
+    : a.on === "not-files"
+      ? view !== undefined && view !== "files"
+      : a.on === "agent"
+        ? view === "chat" || view === "session"
+        : a.on === view);
 
 const isLive = (a: AgentSummary) => !a.archivedAt && !a.terminatedAt;
 
@@ -316,6 +318,11 @@ function PaletteBody({ afterClose }: { afterClose: RefObject<(() => void) | null
       case "configure":
         if (!pageRef) return;
         return leave(() => void navigate({ to: "/agents/$ref/config", params: { ref: pageRef } }));
+      case "files":
+        if (!pageRef) return;
+        return leave(
+          () => void navigate({ to: "/agents/$ref/files/$", params: { ref: pageRef, _splat: "" } }),
+        );
       case "save-as-profile":
         if (!pageRef) return;
         // Opened after the close hand-off, like the other sheets: the palette dialog traps focus until then.

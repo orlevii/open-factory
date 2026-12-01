@@ -89,7 +89,7 @@ export function AgentMenu({
   const terminated = isTerminated(agent);
   const live = !archived && !terminated;
   const spawned = agent.kind === "ephemeral";
-  // On the Agents page a terminated agent, or an ended spawned one, has only Usage and Open tasks.
+  // On the Agents page a terminated agent, or an ended spawned one, has only Usage, Files and Open tasks.
   const endedInList = context === "list" && (terminated || (spawned && !live));
   const canCompact = session && live && agent.status !== "errored";
   // Configure is the one way to change an agent. Archived and spawned agents open it read-only;
@@ -170,6 +170,11 @@ export function AgentMenu({
     <AdaptiveMenuItem key="usage" asChild>
       <Link to="/agents/$ref/usage" params={{ ref: agentRef }}>
         Usage
+      </Link>
+    </AdaptiveMenuItem>,
+    <AdaptiveMenuItem key="files" asChild>
+      <Link to="/agents/$ref/files/$" params={{ ref: agentRef, _splat: "" }}>
+        Files
       </Link>
     </AdaptiveMenuItem>,
     <AdaptiveMenuItem key="tasks" asChild>

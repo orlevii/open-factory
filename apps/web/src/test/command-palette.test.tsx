@@ -2,6 +2,7 @@ import { type TaskSummary, taskListQuerySchema } from "@open-factory/shared";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { agentPageOf } from "@/features/palette/command-palette";
 import { closeSheet, getSheetState } from "@/features/sheets/sheet-store";
 import { useShortcut } from "@/lib/shortcuts";
 import type { WsOptions } from "@/lib/ws";
@@ -259,6 +260,51 @@ test.each(["chat", "session"] as const)(
       }),
     );
     act(() => closeSheet());
+  },
+);
+
+async function openOnPage(path: string) {
+  renderApp(path, alice);
+  await waitFor(() => expect(document.body.textContent).not.toBe(""));
+  fireEvent.keyDown(document.body, { key: "k", ctrlKey: true });
+  const dialog = await screen.findByRole("dialog", { name: "Search" });
+  return within(dialog).getByRole("group", { name: "Actions" });
+}
+
+test.each(["chat", "session", "config", "usage"] as const)(
+  "Files is offered on the %s page",
+  async (view) => {
+    const actions = await openOnPage(`/agents/${refFor("dev")}/${view}`);
+    expect(within(actions).getByRole("option", { name: "Files" })).toBeInTheDocument();
+  },
+);
+
+test("Files isn't offered on the Files page", async () => {
+  const actions = await openOnPage(`/agents/${refFor("dev")}/files/`);
+  expect(within(actions).queryByRole("option", { name: "Files" })).toBeNull();
+});
+
+test("a path below the Files page is still the Files page of its agent", () => {
+  expect(agentPageOf("/agents/dev/files/notes/a.md")).toEqual({ agentRef: "dev", view: "files" });
+});
+
+test("Files goes to the agent's Files page", async () => {
+  const app = renderApp(`/agents/${refFor("dev")}/usage`, alice);
+  await waitFor(() => expect(document.body.textContent).not.toBe(""));
+  fireEvent.keyDown(document.body, { key: "k", ctrlKey: true });
+  const dialog = await screen.findByRole("dialog", { name: "Search" });
+  const actions = within(dialog).getByRole("group", { name: "Actions" });
+  await userEvent.click(within(actions).getByRole("option", { name: "Files" }));
+  await waitFor(() =>
+    expect(app.router.state.location.pathname).toBe(`/agents/${refFor("dev")}/files`),
+  );
+});
+
+test.each(["usage", "files"] as const)(
+  "the %s page doesn't offer Save as profile",
+  async (view) => {
+    const actions = await openOnPage(`/agents/${refFor("dev")}/${view}`);
+    expect(within(actions).queryByRole("option", { name: /Save .* as profile/ })).toBeNull();
   },
 );
 

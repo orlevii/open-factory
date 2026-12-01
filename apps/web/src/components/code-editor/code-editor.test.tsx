@@ -1,8 +1,9 @@
 import { redo, undo, undoDepth } from "@codemirror/commands";
+import { LanguageDescription, language as languageFacet } from "@codemirror/language";
 import { forEachDiagnostic } from "@codemirror/lint";
 import type { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { act, fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
 import { describe, expect, test, vi } from "vitest";
 import CodeEditor, { type CodeEditorHandle } from "./code-editor";
@@ -330,5 +331,67 @@ describe("CodeEditor", () => {
     expect(view()).toBe(before);
     expect(margins()).toContain(120);
     expect(margins()).not.toContain(88);
+  });
+
+  test("a bidi override is shown as a visible token", () => {
+    setup({ value: "a‮b" });
+    expect(screen.getByTitle(/right-to-left override/i)).toBeInTheDocument();
+  });
+
+  test("a bidi embedding is shown as a visible token too", () => {
+    setup({ value: "a‪b" });
+    expect(screen.getByTitle(/0x202a/i)).toBeInTheDocument();
+  });
+});
+
+describe("CodeEditor by file name", () => {
+  const languageOf = (v: EditorView) => v.state.facet(languageFacet)?.name ?? null;
+
+  test("a file's language is applied once its grammar loads", async () => {
+    const { container } = setup({ language: { fileName: "main.py" }, value: "print(1)\n" });
+    const v = EditorView.findFromDOM(container.querySelector(".cm-content") as HTMLElement);
+    if (!v) throw new Error("no view");
+    expect(languageOf(v)).toBeNull();
+    await waitFor(() => expect(languageOf(v)).toBe("python"));
+  });
+
+  test("a file name with no language stays plain", async () => {
+    const { container } = setup({ language: { fileName: "notes.zzz" }, value: "hi\n" });
+    const v = EditorView.findFromDOM(container.querySelector(".cm-content") as HTMLElement);
+    if (!v) throw new Error("no view");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(languageOf(v)).toBeNull();
+  });
+
+  test("a load for a name that changed meanwhile is dropped", async () => {
+    // Python's grammar is held back until JSON has been applied, so its late arrival is the stale one.
+    const real = LanguageDescription.prototype.load;
+    const held: Array<() => void> = [];
+    const spy = vi.spyOn(LanguageDescription.prototype, "load").mockImplementation(function (
+      this: LanguageDescription,
+    ) {
+      if (this.name !== "Python") return real.call(this);
+      const grammar = real.call(this);
+      return new Promise((resolve, reject) => {
+        held.push(() => grammar.then(resolve, reject));
+      });
+    });
+    try {
+      const { container, rerender, props, ref } = setup({
+        language: { fileName: "main.py" },
+        value: "x\n",
+      });
+      const v = EditorView.findFromDOM(container.querySelector(".cm-content") as HTMLElement);
+      if (!v) throw new Error("no view");
+      rerender(<CodeEditor ref={ref} {...props} language={{ fileName: "app.json" }} />);
+      await waitFor(() => expect(languageOf(v)).toBe("json"));
+      await act(async () => {
+        for (const release of held) release();
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      expect(languageOf(v)).toBe("json");
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

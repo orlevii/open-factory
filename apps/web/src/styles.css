@@ -843,8 +843,8 @@
     }
   }
   /* The current row keeps its selected surface under hover (hover would otherwise lighten it). */
-  .of-row[aria-current="true"],
-  .of-row[aria-current="true"]:hover {
+  .of-row:is([aria-current="true"], [aria-current="page"]),
+  .of-row:is([aria-current="true"], [aria-current="page"]):hover {
     background-color: var(--selected);
   }
   .of-row:active {

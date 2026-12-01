@@ -268,6 +268,22 @@ test("changed on disk: the stale line with Reload, which drops the edits and sho
   });
 });
 
+test("Undo after Reload is not offered once the form has edits (one draft per file)", async () => {
+  await open();
+  const settings = await toFile("settings.json");
+  fireEvent.change(settings, { target: { value: `${SETTINGS} ` } });
+  api.on("PUT /api/profiles/dev/files/settings.json", () =>
+    json({ error: { code: "changed_on_disk", message: "x", currentHash: "h-s9" } }, 409),
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Reload" }));
+  expect(await screen.findByRole("button", { name: "Undo" })).toBeInTheDocument();
+  await userEvent.click(tab(/^Configuration/));
+  await setWarmWindow("30");
+  await toFile("settings.json");
+  expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+});
+
 test("Discard drops the edits", async () => {
   await open();
   await setWarmWindow("30");

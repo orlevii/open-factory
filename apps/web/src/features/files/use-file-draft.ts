@@ -1,0 +1,277 @@
+import { ApiError } from "@open-factory/shared";
+import { useQueryClient } from "@tanstack/react-query";
+import { createElement, Fragment, type ReactNode, useEffect, useRef, useState } from "react";
+import { reloadedOutcome } from "@/components/forms/conflict-block";
+import type { Outcome } from "@/components/forms/form-outcome";
+import { Button } from "@/components/ui/button";
+import { filesKey, openFileQuery, saveFile } from "@/features/files/api";
+import { WORKSPACE_GONE } from "@/features/files/messages";
+
+type Draft = { content: string; saved: string; baseHash: string | null };
+/** `id` is new for every conflict, so one that repeats is announced and focused again. */
+type Conflict = { currentHash: string | null; id: number };
+/** What the footer's line says. `undo` is the text Discard or Reload replaced. */
+type Status =
+  | { kind: "idle" }
+  | { kind: "saving"; since: number }
+  | { kind: "reloading" }
+  | { kind: "saved" }
+  | { kind: "discarded" }
+  | { kind: "reloaded" }
+  | { kind: "error"; text: string };
+
+type State = {
+  /** The path this state is for: another path starts it afresh. */
+  path: string;
+  /** Counts the starts of this state: a request that began under another one is stale when it ends. */
+  generation: number;
+  /** False until a text has been seen to seed the draft with. */
+  seeded: boolean;
+  draft: Draft;
+  conflict: Conflict | undefined;
+  undo: string | undefined;
+  /** Counts the Undos done, for a page that moves focus when the text comes back. */
+  undone: number;
+  status: Status;
+  /** Bumped by every status change, so the same line set again is announced again. */
+  key: number;
+};
+
+const SLOW_MS = 10_000;
+
+/** The opened text, its edits and its save. The draft is seeded once per path, from the first `file` it gets
+ *  (undefined while there is none): refetches of the open file are "the disk" and never replace it. */
+export function useFileDraft(
+  ref: string,
+  path: string,
+  file: { content: string; hash: string } | undefined,
+) {
+  const qc = useQueryClient();
+  const seed = (generation: number): State => ({
+    path,
+    generation,
+    seeded: file !== undefined,
+    draft: {
+      content: file?.content ?? "",
+      saved: file?.content ?? "",
+      baseHash: file?.hash ?? null,
+    },
+    conflict: undefined,
+    undo: undefined,
+    undone: 0,
+    status: { kind: "idle" },
+    key: 0,
+  });
+  const [kept, setS] = useState<State>(() => seed(0));
+  // Another path, or the first text of this one: the state starts from it.
+  const restart = kept.path !== path || (!kept.seeded && file !== undefined);
+  const s = restart ? seed(kept.generation + 1) : kept;
+  if (restart) setS(s);
+  // The latest state, for handlers that run after a request. Written in render (not in an effect) on purpose:
+  // a handler can fire before any effect of the commit that restarted the state, and must see the new one.
+  const latest = useRef(s);
+  latest.current = s;
+  const saving = s.status.kind === "saving";
+  /** A save or a reload is in flight: nothing else that replaces or writes the text can start. */
+  const busy = saving || s.status.kind === "reloading";
+  const [now, setNow] = useState(() => Date.now());
+  const since = s.status.kind === "saving" ? s.status.since : undefined;
+  useEffect(() => {
+    if (since === undefined) return;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [since]);
+
+  const set = (p: Partial<State>) => {
+    const next = { ...latest.current, ...p, key: latest.current.key + 1 };
+    latest.current = next;
+    setS(next);
+  };
+
+  const edit = (content: string) => {
+    const cur = latest.current;
+    latest.current = { ...cur, draft: { ...cur.draft, content }, undo: undefined };
+    // A typed character retires "Saved", "Discarded" and "Reloaded"; an error or a save in flight stays.
+    const k = cur.status.kind;
+    const stale = k === "saved" || k === "discarded" || k === "reloaded";
+    if (stale) latest.current.status = { kind: "idle" };
+    setS(latest.current);
+  };
+
+  async function write(baseHash: string | null) {
+    const sent = latest.current.draft.content;
+    const { generation } = latest.current;
+    set({ status: { kind: "saving", since: Date.now() }, undo: undefined });
+    setNow(Date.now());
+    try {
+      const res = await saveFile(ref, path, sent, baseHash);
+      // A focus check that began before this save may still answer with the old text: it must not become the disk.
+      await qc.cancelQueries({ queryKey: openFileQuery(ref, path).queryKey });
+      const cur = latest.current;
+      // Typing during the save moved the text on: it is dirty again, so "Saved" would be wrong.
+      // Another start (a path change, a re-seed) has the state now: the save only reached the disk.
+      if (cur.generation === generation) {
+        set({
+          draft: { ...cur.draft, saved: sent, baseHash: res.hash },
+          conflict: undefined,
+          status: cur.draft.content === sent ? { kind: "saved" } : { kind: "idle" },
+        });
+      }
+      // The cache is the disk: it now holds what this save wrote, so a later focus check finds nothing new.
+      // Also when the query held an error (the file was gone): it leaves that state with the file back.
+      qc.setQueryData(openFileQuery(ref, path).queryKey, (old) => ({
+        ...old,
+        path,
+        size: res.size,
+        modifiedAt: res.modifiedAt,
+        view: { kind: "text" as const, content: sent, hash: res.hash },
+      }));
+      void qc.invalidateQueries({ queryKey: [...filesKey(ref), "list"] });
+    } catch (e) {
+      if (latest.current.generation !== generation) return;
+      if (e instanceof ApiError && e.status === 409) {
+        const h = e.body.currentHash;
+        set({
+          conflict: {
+            currentHash: typeof h === "string" ? h : null,
+            id: latest.current.key + 1,
+          },
+          status: { kind: "idle" },
+        });
+      } else if (e instanceof ApiError && e.code === "workspace_deleted") {
+        set({ status: { kind: "error", text: WORKSPACE_GONE } });
+        // The disk check now finds it too: the page shows its line.
+        void qc.invalidateQueries({ queryKey: openFileQuery(ref, path).queryKey });
+      } else {
+        set({
+          status: { kind: "error", text: e instanceof Error ? e.message : "Couldn't save." },
+        });
+      }
+    }
+  }
+
+  const isBusy = () => {
+    const k = latest.current.status.kind;
+    return k === "saving" || k === "reloading";
+  };
+
+  async function save() {
+    if (isBusy()) return;
+    const { draft } = latest.current;
+    if (draft.content === draft.saved) return;
+    await write(draft.baseHash);
+  }
+
+  async function overwrite() {
+    const { conflict: c, draft } = latest.current;
+    if (!c || isBusy()) return;
+    // The text on disk is newer than the draft's base: with nothing edited, the draft would write the old text over it.
+    // (A deleted file has nothing newer: Recreate writes whatever the editor holds.)
+    if (c.currentHash !== null && draft.content === draft.saved) return;
+    await write(c.currentHash);
+  }
+
+  function discard() {
+    const { draft } = latest.current;
+    if (isBusy() || draft.content === draft.saved) return;
+    // The conflict was about the edits that are gone: nothing is left to overwrite the disk's text with.
+    set({
+      draft: { ...draft, content: draft.saved },
+      conflict: undefined,
+      undo: draft.content,
+      status: { kind: "discarded" },
+    });
+  }
+
+  function undo() {
+    const { undo: replaced, draft } = latest.current;
+    if (replaced === undefined || isBusy()) return;
+    set({
+      draft: { ...draft, content: replaced },
+      undo: undefined,
+      undone: latest.current.undone + 1,
+      status: { kind: "idle" },
+    });
+  }
+
+  async function reload() {
+    if (isBusy()) return;
+    const { generation } = latest.current;
+    set({ status: { kind: "reloading" } });
+    try {
+      const fresh = await qc.fetchQuery({ ...openFileQuery(ref, path), staleTime: 0 });
+      if (latest.current.generation !== generation) return;
+      if (fresh.view.kind !== "text") {
+        set({ status: { kind: "error", text: "This file can't be shown as text any more." } });
+        return;
+      }
+      const { content, hash } = fresh.view;
+      const { draft } = latest.current;
+      set({
+        draft: { content, saved: content, baseHash: hash },
+        conflict: undefined,
+        undo: draft.content === content ? undefined : draft.content,
+        status: { kind: "reloaded" },
+      });
+    } catch (e) {
+      if (latest.current.generation !== generation) return;
+      set({ status: { kind: "error", text: e instanceof Error ? e.message : "Couldn't reload." } });
+    }
+  }
+
+  const elapsed = since === undefined ? 0 : Math.floor((now - since) / 1000);
+  const outcome = outcomeOf(s, elapsed, undo);
+  return {
+    draft: s.draft,
+    dirty: s.draft.content !== s.draft.saved,
+    /** Discard or Reload replaced text that Undo can still bring back. */
+    hasUndo: s.undo !== undefined,
+    /** Changes with every Undo that restored text. */
+    undone: s.undone,
+    saving,
+    busy,
+    edit,
+    save,
+    discard,
+    undo,
+    reload,
+    overwrite,
+    conflict: s.conflict,
+    outcome,
+  };
+}
+
+function outcomeOf(s: State, elapsed: number, onUndo: () => void): Outcome {
+  const outcomeKey = s.key;
+  const undoButton: ReactNode = createElement(
+    Button,
+    { type: "button", variant: "ghost", size: "xs", onClick: onUndo },
+    "Undo",
+  );
+  switch (s.status.kind) {
+    case "saving":
+      return elapsed * 1000 >= SLOW_MS
+        ? { outcomeKey, notice: `Saving… ${elapsed} s` }
+        : { outcomeKey };
+    case "reloading":
+      return { outcomeKey };
+    case "saved":
+      return { outcomeKey, success: "Saved" };
+    case "discarded":
+      return {
+        outcomeKey,
+        success:
+          s.undo === undefined
+            ? "Discarded"
+            : createElement(Fragment, null, "Discarded · ", undoButton),
+      };
+    case "reloaded":
+      return s.undo === undefined
+        ? { outcomeKey, success: "Reloaded from disk" }
+        : reloadedOutcome(onUndo, outcomeKey);
+    case "error":
+      return { outcomeKey, error: s.status.text };
+    case "idle":
+      return { outcomeKey };
+  }
+}

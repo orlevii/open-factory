@@ -24,3 +24,8 @@ test("the sidebar reads a typed ref (any case, i for 1) as the canonical ref of 
   expect(matchSession("/agents/k7x2m9qd/config")).toBe("k7x2m9qd");
   expect(matchSession("/agents/k7x2m9qd/usage")).toBeUndefined();
 });
+
+test("the agent's sidebar row is active on its Files page", () => {
+  expect(matchSession("/agents/k7x2m9qd/files/notes/a.md")).toBe("k7x2m9qd");
+  expect(matchSession("/agents/k7x2m9qd/files")).toBe("k7x2m9qd");
+});

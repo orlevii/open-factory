@@ -113,6 +113,7 @@ test.each([
       "—",
       "Configure",
       "Usage",
+      "Files",
       "Open tasks",
       "Agent details",
       "Compact…",
@@ -131,6 +132,7 @@ test.each([
       "Open session",
       "Configure",
       "Usage",
+      "Files",
       "Open tasks",
       "Restart now",
       "—",
@@ -146,6 +148,7 @@ test.each([
       "—",
       "Configure",
       "Usage",
+      "Files",
       "Open tasks",
       "Restart now",
       "—",
@@ -322,17 +325,17 @@ test.each([
   [
     "an archived persistent agent",
     archived(),
-    ["Configure", "Usage", "Open tasks", "—", "Restore"],
+    ["Configure", "Usage", "Files", "Open tasks", "—", "Restore"],
   ],
   [
     "a terminated persistent agent",
     agentSummary({ status: "terminated", terminatedAt: "2026-11-19T10:00:00.000Z" }),
-    ["Usage", "Open tasks"],
+    ["Usage", "Files", "Open tasks"],
   ],
   [
     "an ended spawned agent",
     agentSummary({ kind: "ephemeral", status: "terminated" }),
-    ["Usage", "Open tasks"],
+    ["Usage", "Files", "Open tasks"],
   ],
 ] as const)("list: %s", async (_n, agent, items) => {
   setup({ agent, context: "list" });
@@ -777,4 +780,13 @@ test("a 409 lost_work that arrives after the menu moved to another agent still t
     ).toBe(true),
   );
   expect(api.calls.some((c) => c.url === `/api/agents/${refFor("ops")}/restart`)).toBe(false);
+});
+
+test("the menu's Files item opens the agent's Files page", async () => {
+  setup({ agent: agentSummary(), context: "list" });
+  const menu = await openMenu(userEvent.setup());
+  expect(within(menu).getByRole("menuitem", { name: "Files" })).toHaveAttribute(
+    "href",
+    `/agents/${refFor("dev")}/files`,
+  );
 });

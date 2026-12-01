@@ -1,0 +1,47 @@
+import { Download } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { visibleControls } from "@/components/untrusted-text";
+import { formatModified, formatSize } from "@/features/files/format";
+
+/** The open file's name, facts and (for files with a preview) its Download. */
+export function FileStrip({
+  name,
+  size,
+  modifiedAt,
+  download,
+  dims,
+  nameId,
+}: {
+  name: string;
+  size: number;
+  modifiedAt: string;
+  download?: string;
+  dims?: string;
+  /** The id of the name, for an editor it labels. */
+  nameId?: string;
+}) {
+  const facts = [formatSize(size), formatModified(modifiedAt, new Date())].join(" · ");
+  return (
+    <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-4 gap-y-1 py-1">
+      <h2
+        id={nameId}
+        tabIndex={-1}
+        className="min-w-0 break-words font-heading text-base leading-5 font-semibold tracking-[-0.01em] outline-none"
+      >
+        {visibleControls(name)}
+      </h2>
+      {dims !== undefined && (
+        <span className="text-[0.8125rem] text-muted-foreground tabular-nums">{dims}</span>
+      )}
+      <span className="text-[0.8125rem] text-muted-foreground tabular-nums">{facts}</span>
+      {download !== undefined && (
+        <Button asChild variant="outline" size="sm" className="ml-auto">
+          <a href={download} download>
+            <Download aria-hidden="true" />
+            Download {visibleControls(name)}
+          </a>
+        </Button>
+      )}
+    </div>
+  );
+}

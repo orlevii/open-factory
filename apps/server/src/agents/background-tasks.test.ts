@@ -295,7 +295,7 @@ test("calls that cannot start a task are not remembered, so many of them never e
   const bt = new BackgroundTasks();
   bt.toolCall(agentCall("agent1"), 1);
   for (let i = 0; i < 500; i++)
-    bt.toolCall({ callId: `r${i}`, args: { op: "read" as const } }, 2 + i);
+    bt.toolCall({ callId: `r${i}`, args: { op: "read" as const, path: "/a" } }, 2 + i);
   expect(bt.isAgentCall("agent1")).toBe(true);
   expect(bt.isAgentCall("r0")).toBe(false);
 });

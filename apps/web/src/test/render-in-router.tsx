@@ -28,6 +28,7 @@ export function renderInRouter(ui: ReactNode) {
       stub("/agents/new"),
       stub("/settings/factory"),
       stub("/settings/secrets"),
+      stub("/profiles/$name"),
     ]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });

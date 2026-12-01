@@ -10,6 +10,7 @@ import {
   AdaptiveMenuTrigger,
 } from "@/components/ui/adaptive-menu";
 import { Button } from "@/components/ui/button";
+import { LocalFullAccessBadge, useFullAccess } from "@/features/agents/local-risk";
 import { preloadSheet, sheetIntent } from "@/features/sheets/sheet-bodies";
 import { openSheet } from "@/features/sheets/sheet-store";
 import { ProfileName } from "./profile-name";
@@ -70,6 +71,7 @@ function EmptyProfiles() {
 /** A row (spec §13.5): the display name (the row's link) over the folder name, the description clamped to two lines,
  *  the issue count and "may spawn it". From md (of the list's width) they are columns; below, the row stacks. */
 function ProfileRow({ profile: p }: { profile: Summary }) {
+  const fullAccess = useFullAccess();
   return (
     <div className="grid pr-10 gap-x-4 gap-y-1 px-2 py-2 text-sm @min-[48rem]:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_6rem_6rem] @min-[48rem]:items-baseline">
       <ProfileName
@@ -84,9 +86,13 @@ function ProfileRow({ profile: p }: { profile: Summary }) {
           </Link>
         }
       />
-      <p className="line-clamp-2 min-w-0 text-muted-foreground [overflow-wrap:anywhere]">
-        {p.description}
-      </p>
+      <div className="grid min-w-0 gap-0.5">
+        <p className="line-clamp-2 min-w-0 text-muted-foreground [overflow-wrap:anywhere]">
+          {p.description}
+        </p>
+        {/* A local run that widens access is a standing fact of the profile (spec §17.1a). */}
+        {fullAccess(p) ? <LocalFullAccessBadge /> : null}
+      </div>
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 @min-[48rem]:contents">
         <span className="@min-[48rem]:justify-self-start">
           <IssueCount errors={p.errors} warnings={p.warnings} />

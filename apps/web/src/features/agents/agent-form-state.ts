@@ -6,6 +6,9 @@ export type PickableProfile = {
   description: string;
   kits: string[];
   runtime?: "docker" | "local";
+  /** The harness the profile runs on and the credential it names (which must be of that harness to be preselected). */
+  harness?: HarnessId;
+  credential?: string;
 };
 
 /**
@@ -41,6 +44,8 @@ export type CreateDraft = {
     runtime?: string;
     /** The kits the profile added, per item. */
     kits?: string[];
+    /** The profile's name when it filled the credential. */
+    credential?: string;
     /** The profile's name when it named `local` and the factory disallows it: the body says docker explicitly. */
     localRefused?: string;
   };
@@ -87,7 +92,7 @@ export function setKits(d: CreateDraft, kits: string[]): CreateDraft {
 export function pickProfile(
   d: CreateDraft,
   p: PickableProfile | undefined,
-  opts: { allowLocal: boolean },
+  opts: { allowLocal: boolean; credentials?: readonly { name: string; harness: string }[] },
 ): CreateDraft {
   const filledKits = d.filledBy.kits ?? [];
   const kept = d.kits.filter((k) => !filledKits.includes(k));
@@ -114,6 +119,14 @@ export function pickProfile(
     next.runtime = r;
     if (r && p) next.filledBy.runtime = p.name;
     if (refused && p) next.filledBy.localRefused = p.name;
+  }
+  // Its credential is preselected (and stays changeable) only when it is one of the picked harness's own (spec §9.4).
+  if (d.credential === undefined || d.filledBy.credential !== undefined) {
+    const own =
+      p?.credential !== undefined &&
+      (opts.credentials ?? []).some((c) => c.name === p.credential && c.harness === p.harness);
+    next.credential = own ? p?.credential : undefined;
+    if (own && p) next.filledBy.credential = p.name;
   }
   return next;
 }

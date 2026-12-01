@@ -103,3 +103,16 @@ export function useLocalRiskLabel(
   const meta = list?.find((h) => h.id === harness);
   return meta?.localRisk ? meta.label : undefined;
 }
+
+/**
+ * Whether a profile runs locally on a harness whose Local runtime widens access (spec §17.1a): read from the harness
+ * list, like `useLocalRiskLabel`, so the Profiles list and the pickers mark the same profiles.
+ */
+export function useFullAccess(): (p: {
+  harness?: string | undefined;
+  runtime?: string | undefined;
+}) => boolean {
+  const list = useQuery(harnessesQueryOptions).data;
+  return (p) =>
+    p.runtime === "local" && Boolean(list?.some((h) => h.id === p.harness && h.localRisk));
+}

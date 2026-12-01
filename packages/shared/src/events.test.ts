@@ -102,6 +102,20 @@ describe("neutral harness events", () => {
     ).toBe(false);
   });
 
+  test("native is a typed {type, payload} record", () => {
+    const call = {
+      type: "tool_call",
+      callId: "c",
+      name: "Bash",
+      input: {},
+      args: { op: "shell", command: "ls" },
+    };
+    expect(harnessEventSchema.safeParse({ ...call, native: "x" }).success).toBe(false);
+    expect(
+      harnessEventSchema.safeParse({ ...call, native: { type: "x", payload: 1 } }).success,
+    ).toBe(true);
+  });
+
   test("assistant_text and tool_call keep itemKey and parentCallId", () => {
     const text = anyEventSchema.parse({
       type: "assistant_text",

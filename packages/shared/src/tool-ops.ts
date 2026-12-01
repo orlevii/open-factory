@@ -18,7 +18,7 @@ export const OPS = [
 export const opSchema = z.enum(OPS);
 export type Op = z.infer<typeof opSchema>;
 
-/** One unified-diff hunk, as Claude Code's `structuredPatch` holds it. */
+/** One unified-diff hunk. */
 export const hunkSchema = z.object({
   oldStart: z.number(),
   oldLines: z.number(),

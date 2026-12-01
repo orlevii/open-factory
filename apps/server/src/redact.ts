@@ -16,6 +16,7 @@ export function redactOutput(s: string): string {
   return s
     .replace(/(?<![a-z])([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/]*@/gi, "$1[redacted]@")
     .replace(/sk-ant-[A-Za-z0-9_-]+/g, "[redacted]")
+    .replace(/\bsk-(?:proj-)?[A-Za-z0-9_*-]{16,}/g, "[redacted]")
     .replace(/\bgh[pousr]_[A-Za-z0-9]+/g, "[redacted]")
     .replace(/\bgithub_pat_[A-Za-z0-9_]+/g, "[redacted]")
     .replace(/\bglpat-[A-Za-z0-9_-]+/g, "[redacted]")

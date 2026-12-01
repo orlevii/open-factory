@@ -156,6 +156,22 @@ test("errors and denials are factory facts about the report", async () => {
   );
 });
 
+test("an error that echoes an API key is stored and forwarded without it", async () => {
+  await idle();
+  const KEY = "sk-proj-AbC123dEf456GhI789jKl";
+  h.driver.last.emit(
+    ev.turn(),
+    { type: "error", source: "api", message: `Incorrect API key ${KEY}`, detail: `key ${KEY}` },
+    ev.usage(),
+    ev.end({ isError: true }),
+  );
+  await h.rt.settled();
+  expect(JSON.stringify(h.forwarded)).not.toContain("AbC123");
+  const rows = await h.t.sql`select payload from session_events where type = 'error'`;
+  expect(JSON.stringify(rows)).not.toContain("AbC123");
+  expect(JSON.stringify(rows)).toContain("[redacted]");
+});
+
 test("a recoverable crash is crashed, never errored; errored is forwarded once per episode, not per failed attempt", async () => {
   await idle();
   h.driver.last.emit(ev.turn());

@@ -42,7 +42,8 @@ const redact = (s: string) =>
   s
     .split(token)
     .join("[redacted]")
-    .replace(/sk-ant-[A-Za-z0-9_-]+/g, "[redacted]");
+    .replace(/sk-ant-[A-Za-z0-9_-]+/g, "[redacted]")
+    .replace(/\bsk-(?:proj-)?[A-Za-z0-9_*-]{16,}/g, "[redacted]");
 const tdb = await createTestDatabase();
 await migrate(tdb.url, MIGRATIONS_DIR);
 const { db, sql, close } = createDb(tdb.url);

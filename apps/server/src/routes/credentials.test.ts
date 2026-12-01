@@ -146,7 +146,7 @@ test("a credential is created with its harness and listed under it", async () =>
   expect(listed.find((c) => c.name === "with-harness")?.harness).toBe("claude");
 });
 
-test("a kind the harness doesn't have is refused with 400", async () => {
+test("an unknown kind is refused with 400 and the error names kind", async () => {
   const r = await call("POST", "/api/credentials", {
     name: "wrong-kind",
     harness: "claude",
@@ -154,7 +154,8 @@ test("a kind the harness doesn't have is refused with 400", async () => {
     value: "k",
   });
   expect(r.statusCode).toBe(400);
-  expect(JSON.stringify(r.json())).toContain("kind");
+  expect(r.json().error).toMatchObject({ code: "validation_error" });
+  expect(Object.keys(r.json().error.fields)).toEqual(["kind"]);
   const missing = await call("POST", "/api/credentials", {
     name: "no-harness",
     kind: "api_key",

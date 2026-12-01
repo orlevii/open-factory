@@ -1,5 +1,7 @@
-import { expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { HARNESSES } from "./harnesses/index.ts";
 import {
+  createCredentialBodySchema,
   createSecretBodySchema,
   factorySettingsValuesSchema,
   patchFactorySettingsSchema,
@@ -139,4 +141,42 @@ test("a secret summary carries its key, display name and who uses it", () => {
       usedBy: { kits: [], profiles: ["dev"], agents: [{ handle: "a1", archived: false }] },
     }).success,
   ).toBe(true);
+});
+
+describe("a credential kind is checked against its harness", () => {
+  const claude = HARNESSES.claude;
+  // Narrow the harness for these tests only; restored even when an assertion fails.
+  beforeEach(() => {
+    HARNESSES.claude = { ...claude, credentialKinds: ["api_key"] };
+  });
+  afterEach(() => {
+    HARNESSES.claude = claude;
+  });
+
+  test("a kind the harness lacks is refused as an issue on kind, with the refine's message", () => {
+    const r = createCredentialBodySchema.safeParse({
+      name: "work",
+      harness: "claude",
+      kind: "oauth_token",
+      value: "x",
+    });
+    expect(r.success).toBe(false);
+    expect(r.error?.issues).toEqual([
+      expect.objectContaining({
+        path: ["kind"],
+        message: "Claude Code has no oauth_token credentials.",
+      }),
+    ]);
+  });
+
+  test("a kind the harness has still parses", () => {
+    expect(
+      createCredentialBodySchema.safeParse({
+        name: "work",
+        harness: "claude",
+        kind: "api_key",
+        value: "x",
+      }).success,
+    ).toBe(true);
+  });
 });

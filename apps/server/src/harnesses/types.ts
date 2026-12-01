@@ -56,7 +56,17 @@ export type HarnessOverrides = Partial<
   >
 >;
 
+/** What the boot probe reads: the Docker image's labels, when Docker answers. */
+export interface ImageLabels {
+  imageId(ref: string): Promise<string | undefined>;
+  imageLabel(ref: string, label: string): Promise<string | undefined>;
+}
+
 export interface HarnessRegistry {
   get(id: HarnessId): HarnessAdapter;
   all(): HarnessAdapter[];
+  /** Whether the harness answered the boot probe (false before `probe()` has run). */
+  installed(id: HarnessId): boolean;
+  /** Runs once at boot; the result lives for the process. Never throws. */
+  probe(): Promise<void>;
 }

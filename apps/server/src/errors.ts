@@ -13,7 +13,11 @@ export class ApiError extends Error {
   }
 }
 
-const FIELD_STATUS: Record<string, number> = { handle_taken: 409, folder_exists: 409 };
+const FIELD_STATUS: Record<string, number> = {
+  handle_taken: 409,
+  folder_exists: 409,
+  harness_not_installed: 409,
+};
 export class FieldError extends ApiError {
   constructor(field: string, message: string, code = "validation_error") {
     super(FIELD_STATUS[code] ?? 400, code, message, { fields: { [field]: message } });

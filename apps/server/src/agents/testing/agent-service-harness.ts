@@ -45,6 +45,8 @@ export async function makeAgentServiceHarness() {
   const defaults = {
     /** The factory's local-runtime gate. */
     allowLocal: true,
+    /** Whether the boot probe found Claude Code. */
+    claudeInstalled: true,
   };
   const runtimes = {
     get: vi.fn(async (_id: string) => undefined),
@@ -81,6 +83,10 @@ export async function makeAgentServiceHarness() {
     bus,
     publishPrincipal,
     localRuntimeAllowed: () => defaults.allowLocal,
+    harnesses: {
+      get: () => ({ label: "Claude Code" }) as never,
+      installed: () => defaults.claudeInstalled,
+    },
   });
   await seedTestUser(t.db, "or");
 

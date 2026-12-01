@@ -778,3 +778,13 @@ test("create from a profile is unchanged by an optional profile (regression)", a
   const ref = await refFor("from-reg");
   expect(readFileSync(path.join(h.configDir(ref), "AGENTS.md"), "utf8")).toBe("# reg\n");
 });
+
+test("creating an agent on a harness that isn't installed is refused", async () => {
+  h.defaults.claudeInstalled = false;
+  await expect(h.svc.create(body("nope"), human)).rejects.toMatchObject({
+    status: 409,
+    code: "harness_not_installed",
+    message: "Claude Code isn't installed on this server.",
+  });
+  h.defaults.claudeInstalled = true;
+});

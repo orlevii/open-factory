@@ -35,7 +35,7 @@ import { runSetupToken } from "./credentials/sign-in/setup-token.ts";
 import { Vault } from "./crypto/vault.ts";
 import { registerErrorHandlers } from "./errors.ts";
 import { buildHarnessRegistry } from "./harnesses/index.ts";
-import type { HarnessOverrides } from "./harnesses/types.ts";
+import type { HarnessOverrides, ImageLabels } from "./harnesses/types.ts";
 import { KitIndex } from "./kits/kit-index.ts";
 import { LibraryIndex } from "./library/library-index.ts";
 import { LibrarySweep, skillDirsInUse } from "./library/library-sweep.ts";
@@ -66,6 +66,7 @@ import { authRoutes } from "./routes/auth.ts";
 import { claudeSignInRoutes } from "./routes/claude-sign-in.ts";
 import { credentialsRoutes } from "./routes/credentials.ts";
 import { filesRoutes } from "./routes/files.ts";
+import { harnessRoutes } from "./routes/harnesses.ts";
 import { hostRoutes } from "./routes/host.ts";
 import { inboxRoutes } from "./routes/inbox.ts";
 import { kitsRoutes } from "./routes/kits.ts";
@@ -182,6 +183,8 @@ export interface AppDeps {
   logger?: boolean | object;
   /** Test fakes per harness, merged over the real adapters (a replaced `driver` also turns the journal off). */
   harnesses?: HarnessOverrides;
+  /** What the boot probe reads the image's labels with; the Docker client unless a test says otherwise. */
+  imageProbe?: ImageLabels;
   /** The Docker client; the real (lazily connecting) dockerode client unless a test injects a fake. */
   docker?: DockerClient;
   /** The clock of the scheduling timer and service; real time unless a test injects one. */
@@ -308,10 +311,13 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   });
   const harnesses = buildHarnessRegistry({
     bins: config.harnessBins,
+    image: { docker: deps.imageProbe ?? docker, ref: config.defaultImage },
     log: app.log,
     dockerTransport: dockerTransport({ docker, containers }),
     ...(deps.harnesses ? { overrides: deps.harnesses } : {}),
   });
+  // Once, at boot: a harness whose binary doesn't run is reported not installed, and the server still starts.
+  await harnesses.probe();
   const prepareStart = createPrepareStart({
     db: deps.db,
     config,
@@ -430,6 +436,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     router,
     bus,
     localRuntimeAllowed: () => config.allowLocalRuntime,
+    harnesses,
     policy,
     scheduling: schedules,
   });
@@ -665,6 +672,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   await app.register(meRoutes);
   await app.register(principalsRoutes);
   await app.register(hostRoutes);
+  await app.register(harnessRoutes, { harnesses });
   await app.register(libraryRoutes);
   await app.register(wsRoutes);
   await app.register(agentsRoutes);

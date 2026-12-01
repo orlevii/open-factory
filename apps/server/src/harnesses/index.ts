@@ -8,7 +8,7 @@ import {
 import type { HarnessId } from "@open-factory/shared";
 import { createClaudeAdapter } from "./claude/index.ts";
 import { createHarnessRegistry } from "./registry.ts";
-import type { HarnessOverrides, HarnessRegistry } from "./types.ts";
+import type { HarnessOverrides, HarnessRegistry, ImageLabels } from "./types.ts";
 
 /**
  * The registry of every harness the factory knows, built once in `app.ts`. `overrides` are a test's fakes, merged over
@@ -20,6 +20,8 @@ export function buildHarnessRegistry(o: {
   /** The Docker transport (the exec transport over the one ContainerManager). */
   dockerTransport: TransportFactory;
   serverEnv?: NodeJS.ProcessEnv;
+  /** What the boot probe checks the image with. */
+  image: { docker: ImageLabels; ref: string };
   overrides?: HarnessOverrides;
 }): HarnessRegistry {
   const claudeDriver: HarnessDriver = createClaudeDriver({
@@ -33,5 +35,8 @@ export function buildHarnessRegistry(o: {
       o.overrides?.claude?.driver ?? createClaudeDriver({ transports: { local: localTransport } }),
     ...(o.serverEnv ? { serverEnv: o.serverEnv } : {}),
   });
-  return createHarnessRegistry([claude], o.overrides);
+  return createHarnessRegistry([claude], o.overrides, {
+    docker: o.image.docker,
+    image: o.image.ref,
+  });
 }

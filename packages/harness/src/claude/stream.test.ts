@@ -1,8 +1,9 @@
 import type { HarnessEvent } from "@open-factory/shared";
 import { describe, expect, test } from "vitest";
+import type { LiveEvent } from "../live.ts";
 import { readFixture } from "../test-fixtures.ts";
-import { BlockIndexer, createStreamState, type LiveEvent, mapStreamEvent } from "./live.ts";
 import { createMapperState, flushMapper, mapLine } from "./mapper.ts";
+import { BlockIndexer, createStreamState, mapStreamEvent } from "./stream.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: fixture lines are parsed JSON
 type Line = Record<string, any>;
@@ -34,7 +35,7 @@ const texts = (events: HarnessEvent[]) =>
   });
 const joinedDeltas = (live: LiveEvent[], messageId?: string, index?: number) =>
   ofType(live, "text_delta")
-    .filter((l) => l.messageId === messageId && l.index === index)
+    .filter((l) => l.itemKey === `${messageId}:${index}`)
     .map((l) => l.text)
     .join("");
 
@@ -49,9 +50,11 @@ describe("stream_event mapping (U3 §11.1)", () => {
     }
     // a text_start precedes the deltas of each block
     const first = all[0] as (typeof all)[number];
-    const starts = ofType(live, "text_start").filter((l) => l.messageId === first.messageId);
+    const starts = ofType(live, "text_start").filter((l) =>
+      l.itemKey.startsWith(`${first.messageId}:`),
+    );
     expect(starts).toEqual([
-      expect.objectContaining({ messageId: first.messageId, index: first.blockIndex }),
+      expect.objectContaining({ itemKey: `${first.messageId}:${first.blockIndex}` }),
     ]);
   });
 
@@ -63,9 +66,9 @@ describe("stream_event mapping (U3 §11.1)", () => {
     expect(call).toMatchObject({ name: "Write", messageId: text?.messageId, blockIndex: 2 });
     const start = ofType(live, "tool_start")[0];
     expect(start).toMatchObject({
-      messageId: text?.messageId,
-      index: 2,
-      toolUseId: (call as { toolUseId: string }).toolUseId,
+      itemKey: `${text?.messageId}:2`,
+      callId: (call as { toolUseId: string }).toolUseId,
+      op: "edit",
       name: "Write",
     });
   });
@@ -97,7 +100,7 @@ describe("stream_event mapping (U3 §11.1)", () => {
     // never a half path before it, and it stays once known
     for (const l of inputs.slice(0, firstWithTarget)) expect(l.target).toBeUndefined();
     for (const l of inputs.slice(firstWithTarget)) expect(l.target).toBe("/spike/work/notes.txt");
-    expect(inputs.at(-1)?.index).toBe(2);
+    expect(inputs.at(-1)?.itemKey).toMatch(/:2$/);
   });
 
   test("thinking_start/thinking_stop bracket a thinking block", () => {
@@ -115,8 +118,8 @@ describe("stream_event mapping (U3 §11.1)", () => {
       .map((l) => l.estimatedTokens);
     expect(estimates).toContain(288);
     // message_stop ends any thinking too, and every message streamed stops
-    const stops = ofType(live, "message_stop").map((l) => l.messageId);
-    expect(stops).toEqual(["msg_011ChGebLNTQqwjNGtYXGYja", "msg_011ChGebcmvpSvA5a4n5goXg"]);
+    const stops = ofType(live, "message_stop").map((l) => l.itemKeyPrefix);
+    expect(stops).toEqual(["msg_011ChGebLNTQqwjNGtYXGYja:", "msg_011ChGebcmvpSvA5a4n5goXg:"]);
     const stopAt = kinds.indexOf("message_stop");
     expect(kinds[stopAt - 1]).toBe("thinking_stop");
   });
@@ -127,7 +130,7 @@ describe("stream_event mapping (U3 §11.1)", () => {
     expect(progress).toHaveLength(3);
     expect(progress[0]).toEqual({
       type: "subagent_progress",
-      toolUseId: "toolu_01PCsnpNhfTd3zTDN5UiWJEG",
+      callId: "toolu_01PCsnpNhfTd3zTDN5UiWJEG",
       description: "Running Sleep for 25 seconds",
       subagentType: "general-purpose",
       toolUses: 1,
@@ -289,9 +292,28 @@ describe("tool_input buffering", () => {
       );
     delta('{"file_path":"/a.md",');
     const out = delta('"content":"hello"}');
-    expect(out).toEqual([
-      { type: "tool_input", messageId: "m1", index: 1, bytes: 39, target: "/a.md" },
-    ]);
+    expect(out).toEqual([{ type: "tool_input", itemKey: "m1:1", bytes: 39, target: "/a.md" }]);
     expect(st.tools.get(1)?.json).toBe("");
+  });
+});
+
+describe("tool_start op", () => {
+  test("a Bash tool_start carries op shell", () => {
+    const st = createStreamState();
+    const out = mapStreamEvent(
+      {
+        type: "stream_event",
+        api_message_id: "m1",
+        event: {
+          type: "content_block_start",
+          index: 0,
+          content_block: { type: "tool_use", id: "t", name: "Bash" },
+        },
+      },
+      st,
+    );
+    expect(out).toEqual([
+      { type: "tool_start", itemKey: "m1:0", callId: "t", op: "shell", name: "Bash" },
+    ]);
   });
 });

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { boundVersion, type Command, type HarnessEvent, parseCommands } from "@open-factory/shared";
 import { AsyncQueue } from "../async-queue.ts";
 import { renderEnvelopes } from "../envelope.ts";
+import type { LiveEvent } from "../live.ts";
 import type { Transport } from "../transport/types.ts";
 import {
   type AgentRuntimeSpec,
@@ -10,7 +11,6 @@ import {
   type HarnessProcess,
   ProcessNotRunningError,
 } from "../types.ts";
-import type { LiveEvent } from "./live.ts";
 import { createMapperState, flushMapper, type MapperState, mapLine } from "./mapper.ts";
 
 export interface DriverLog {

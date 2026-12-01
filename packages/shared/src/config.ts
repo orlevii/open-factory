@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { profileIssueSchema } from "./profiles.ts";
+import { acknowledgedRiskSchema, profileIssueSchema } from "./profiles.ts";
 
 export const configDocSchema = z.object({
   yaml: z.record(z.string(), z.unknown()),
@@ -39,6 +39,7 @@ export type ProfileConfigResponse = z.infer<typeof profileConfigResponseSchema>;
 export const putProfileConfigBodySchema = z.object({
   doc: configDocSchema,
   baseHashes: configHashesSchema,
+  acknowledgedRisk: acknowledgedRiskSchema.optional(),
 });
 export type PutProfileConfigBody = z.infer<typeof putProfileConfigBodySchema>;
 

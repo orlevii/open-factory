@@ -352,7 +352,7 @@ export class ConfigService {
     const identity = body.identity
       ? (({ version, ...fields }) => ({ fields, version }))(body.identity)
       : undefined;
-    return this.configureAt(ref, identity, body.files, actor, warnings);
+    return this.configureAt(ref, identity, body.files, actor, warnings, body.acknowledgedRisk);
   }
 
   /**
@@ -375,6 +375,7 @@ export class ConfigService {
     files: ConfigChangesInput | undefined,
     actor: Actor,
     warnings: string[],
+    acknowledgedRisk?: string,
   ): Promise<ConfigureAgentResponse> {
     this.assertConfigurable(await this.rowByRef(ref));
     const done = await this.d.lock.run(ref, async () => {
@@ -387,7 +388,9 @@ export class ConfigService {
         ? await this.d.agents.planUpdate(ref, identity.fields, actor, warnings)
         : undefined;
       const filePlan =
-        files && Object.keys(files).length ? await this.checkFiles(row, files, actor) : undefined;
+        files && Object.keys(files).length
+          ? await this.checkFiles(row, files, actor, acknowledgedRisk)
+          : undefined;
 
       // With an identity write the file's restart check is deferred until after it (below): a restart begun here could
       // start the agent again before the identity row is written.
@@ -455,6 +458,7 @@ export class ConfigService {
     row: AgentRecord,
     changes: ConfigChangesInput,
     actor: Actor,
+    acknowledgedRisk?: string,
   ): Promise<FilePlan> {
     const ref = row.ref;
     const current = await this.d.store.read(ref);
@@ -517,6 +521,7 @@ export class ConfigService {
       local,
       localKits,
       localRuntimeAllowed: this.d.localRuntimeAllowed(),
+      acknowledgedRisk,
     });
     if (issues.length) throw invalid(issues);
     return { row, changes };

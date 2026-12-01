@@ -52,7 +52,7 @@ import type { SeedCheck, Workspace } from "../workspace/workspace.ts";
 import type { RuntimeLog } from "./agent-runtime.ts";
 import { configRefs } from "./config-service.ts";
 import type { AgentConfigStore } from "./config-store.ts";
-import { validateConfigWrite } from "./config-validate.ts";
+import { localRefusalFor, validateConfigWrite } from "./config-validate.ts";
 import { OrgRefusedError } from "./errors.ts";
 import type { EventBus } from "./event-bus.ts";
 import type { Exec, Tx } from "./event-store.ts";
@@ -210,6 +210,7 @@ export class AgentService {
         | "avatarVersion"
         | "avatar"
         | "runtimeOf"
+        | "harnessOf"
       >;
       runtimes: AgentRuntimes;
       log: RuntimeLog;
@@ -579,23 +580,47 @@ export class AgentService {
   }
 
   /** Rule 8 for an agent actor: it never reaches a local runtime. A human is never judged by it. */
-  private assertNotLocal(actor: Actor, touched: Parameters<typeof touchesLocalRuntime>[0]) {
+  private assertNotLocal(
+    actor: Actor,
+    touched: Parameters<typeof touchesLocalRuntime>[0],
+    harness?: HarnessId,
+  ) {
     if (actor.kind === "agent" && touchesLocalRuntime(touched))
-      throw new OrgRefusedError(LOCAL_RUNTIME_REFUSAL);
+      throw new OrgRefusedError(
+        // A harness with a `localRisk` has its own sentence (spec §13.1); other writes keep today's.
+        touched.maySpawnRuntimes?.includes("local") &&
+          touched.agentRuntime !== "local" &&
+          touched.profileRuntime !== "local"
+          ? LOCAL_RUNTIME_REFUSAL
+          : localRefusalFor(harness),
+      );
   }
 
   /** Rule 8 for an existing agent: its runtime from agent.yaml; one that can't be read counts as local (fail closed). */
   private async assertAgentNotLocal(actor: Actor, ref: string) {
     if (actor.kind !== "agent") return;
-    this.assertNotLocal(actor, { agentRuntime: (await this.storedRuntimeOf(ref)) ?? "local" });
+    this.assertNotLocal(
+      actor,
+      { agentRuntime: (await this.storedRuntimeOf(ref)) ?? "local" },
+      await this.d.configs.harnessOf(ref),
+    );
   }
 
   /** Rule 8 for create: the runtime it resolves to (when known yet) and every may_spawn name. */
-  private async assertCreateNotLocal(b: CreateAgentBody, actor: Actor, runtime?: string) {
-    this.assertNotLocal(actor, {
-      agentRuntime: runtime ?? b.runtime,
-      maySpawnRuntimes: await this.d.policy.profileRuntimes(unique(b.maySpawn ?? [])),
-    });
+  private async assertCreateNotLocal(
+    b: CreateAgentBody,
+    actor: Actor,
+    runtime?: string,
+    harness: HarnessId | undefined = b.harness,
+  ) {
+    this.assertNotLocal(
+      actor,
+      {
+        agentRuntime: runtime ?? b.runtime,
+        maySpawnRuntimes: await this.d.policy.profileRuntimes(unique(b.maySpawn ?? [])),
+      },
+      harness,
+    );
   }
 
   async create(b: CreateAgentBody, actor: Actor, warnings: string[] = []): Promise<AgentSummary> {
@@ -604,7 +629,13 @@ export class AgentService {
       throw new FieldError("handle", handleOk.error.issues[0]?.message ?? FIELD_MSG.handleInvalid);
     if (b.manageOrg !== undefined && actor.kind === "agent")
       throw new OrgRefusedError("Only a human can grant manage_org.");
-    if (actor.kind === "agent") await this.assertCreateNotLocal(b, actor);
+    if (actor.kind === "agent")
+      await this.assertCreateNotLocal(
+        b,
+        actor,
+        undefined,
+        b.harness ?? (b.profile ? await this.d.profiles.harnessOf(b.profile) : undefined),
+      );
     return this.d.lock.run(`create:${b.handle}`, () => this.createLocked(b, actor, warnings));
   }
 
@@ -635,7 +666,8 @@ export class AgentService {
     if (!profileRuntime) throw new Error(`profile ${b.profile} names an unknown runtime`);
     const runtime = b.runtime ?? profileRuntime;
     // Re-check under the lock against the profile as just parsed: the index may have moved since the pre-check.
-    if (actor.kind === "agent") await this.assertCreateNotLocal(b, actor, runtime);
+    if (actor.kind === "agent")
+      await this.assertCreateNotLocal(b, actor, runtime, profile?.config.harness ?? b.harness);
     // Judged on the runtime written, however it resolved. A profile that itself names local is exempt from the gate
     // (it warns instead) unless the body picked local; bypass needs Docker always.
     if (runtime === "local") {
@@ -699,6 +731,7 @@ export class AgentService {
       // Read only for an agent actor: an agent's create is judged on its additions below.
       localKits: new Set(),
       localRuntimeAllowed: this.d.localRuntimeAllowed(),
+      acknowledgedRisk: b.acknowledgedRisk,
     });
     if (actor.kind === "agent") {
       // The agent is judged on what it changed from the profile's copy (the human-written baseline): its own

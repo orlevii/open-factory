@@ -53,6 +53,11 @@ export const profileDescriptionSchema = z
   .max(200, PROFILE_DESCRIPTION_MSG.tooLong)
   .refine((s) => !/[\r\n]/.test(s), PROFILE_DESCRIPTION_MSG.oneLine);
 
+/**
+ * A human's explicit acknowledgement of a harness's local-runtime risk (spec §13.1): the harness's `localRisk` id
+ * ("codex-local"), carried by the write that creates or switches an agent or profile to `local`. Never stored.
+ */
+export const acknowledgedRiskSchema = z.string().min(1).max(64);
 const displayNameSchema = z.string().trim().min(1).max(80);
 
 export const profileConfigSchema = z.object({
@@ -193,6 +198,8 @@ export const createProfileBodySchema = z
     harness: harnessIdSchema.optional(),
     from: nameSchema.optional(),
     fromAgent: z.string().regex(REF_PATTERN).optional(),
+    /** Required to copy a profile or agent that runs a harness's `localRisk` runtime locally (spec §13.1). */
+    acknowledgedRisk: acknowledgedRiskSchema.optional(),
   })
   .refine((b) => b.from === undefined || b.fromAgent === undefined, {
     message: "Pick a profile or an agent to copy, not both.",
@@ -205,6 +212,7 @@ export const createProfileBodySchema = z
 export const putProfileFileBodySchema = z.object({
   content: z.string().max(512 * 1024),
   baseHash: z.string().nullable(),
+  acknowledgedRisk: acknowledgedRiskSchema.optional(),
 });
 export const putProfileFileResponseSchema = z.object({
   hash: z.string(),

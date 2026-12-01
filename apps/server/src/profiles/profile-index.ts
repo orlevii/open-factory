@@ -24,6 +24,7 @@ import {
   HARNESS_CONFIG_FILES,
   HARNESS_FIXED,
   type HarnessId,
+  harnessIdSchema,
   isReservedProfileName,
   type KitYaml,
   type Layer,
@@ -45,7 +46,12 @@ import { and, eq, inArray, isNull, notInArray } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import { stringify } from "yaml";
 import type { AgentConfigStore } from "../agents/config-store.ts";
-import { harnessChangeIssue, validateConfigWrite } from "../agents/config-validate.ts";
+import {
+  harnessChangeIssue,
+  localRefusalFor,
+  localRiskIssue,
+  validateConfigWrite,
+} from "../agents/config-validate.ts";
 import { OrgRefusedError } from "../agents/errors.ts";
 import type { PolicyInputs } from "../agents/policy-inputs.ts";
 import type { Config } from "../config.ts";
@@ -427,6 +433,11 @@ export class ProfileIndex {
     });
   }
 
+  /** The harness a valid profile names (undefined when it is missing or invalid). */
+  async harnessOf(name: string): Promise<HarnessId | undefined> {
+    return (await this.scanOne(name))?.config?.harness;
+  }
+
   async scanOne(name: string): Promise<ProfileRow | undefined> {
     return (await this.scanOneFull(name))?.row;
   }
@@ -541,6 +552,7 @@ export class ProfileIndex {
     content: string,
     baseHash: string | null,
     actor: Actor,
+    acknowledgedRisk?: string,
   ): Promise<{ hash: string; issues: ProfileIssue[] }> {
     const dir = this.folder(name);
     return this.locks.run(name, async () => {
@@ -562,12 +574,47 @@ export class ProfileIndex {
         file === "profile.yaml" ? harnessChangeIssue("profile.yaml", current, content) : null;
       if (fixed) throw invalidConfig([fixed]);
       if (actor.kind === "agent") await this.refuseAgentWrite(dir, name, ctx, file, content, actor);
+      else if (file === "profile.yaml") {
+        const was = parseYaml((current ?? "").toString("utf8")).value;
+        const now = parseYaml(content).value;
+        if (isRecord(now))
+          this.refuseUnacknowledgedLocal({
+            harness: now.harness,
+            beforeHarness: isRecord(was) ? was.harness : undefined,
+            before: isRecord(was) ? was.runtime : undefined,
+            after: now.runtime,
+            acknowledgedRisk,
+          });
+      }
       const tmp = `${target}.${randomBytes(4).toString("hex")}.tmp`;
       await writeFile(tmp, content);
       await rename(tmp, target);
       const full = await this.indexLocked(name, ctx);
       return { hash: fileHash(Buffer.from(content)), issues: full.row.issues };
     });
+  }
+
+  /**
+   * Spec §13.1: a human's write that makes a profile run a harness's `localRisk` runtime locally (a create by copy, or a
+   * switch to local) must carry the acknowledgement. The runtimes are the yaml's `runtime:` values (none is docker).
+   */
+  private refuseUnacknowledgedLocal(i: {
+    harness: unknown;
+    beforeHarness?: unknown;
+    before: unknown;
+    after: unknown;
+    acknowledgedRisk: string | undefined;
+  }) {
+    const harness = harnessIdSchema.safeParse(i.harness);
+    const issue = localRiskIssue({
+      file: "profile.yaml",
+      harness: harness.success ? harness.data : undefined,
+      beforeHarness: harnessIdSchema.safeParse(i.beforeHarness).data,
+      beforeRuntime: this.policy.runtimeOf(i.before),
+      afterRuntime: this.policy.runtimeOf(i.after),
+      acknowledgedRisk: i.acknowledgedRisk,
+    });
+    if (issue) throw invalidConfig([issue]);
   }
 
   /** An agent never writes through a link (matching `orgView`'s `lstat` rule). */
@@ -618,8 +665,10 @@ export class ProfileIndex {
     actor: Extract<Actor, { kind: "agent" }>,
   ) {
     const runtime = this.policy.runtimeOf(before.yaml.runtime);
-    if (touchesLocalRuntime({ profileRuntime: runtime }))
-      throw new OrgRefusedError(LOCAL_RUNTIME_REFUSAL);
+    if (touchesLocalRuntime({ profileRuntime: runtime })) {
+      const harness = harnessIdSchema.safeParse(before.yaml.harness);
+      throw new OrgRefusedError(localRefusalFor(harness.success ? harness.data : undefined));
+    }
     const afterRuntime = this.policy.runtimeOf(after.yaml.runtime);
     const had = new Set(strs(before.yaml.kits));
     const localKits = await this.kits.locallyCarried(
@@ -696,6 +745,7 @@ export class ProfileIndex {
     doc: ConfigDoc,
     baseHashes: ConfigHashes,
     _actor: Extract<Actor, { kind: "human" }>,
+    acknowledgedRisk?: string,
   ): Promise<{ hashes: ConfigHashes; issues: ProfileIssue[]; changed: boolean }> {
     const dir = this.folder(name);
     if (!(await isDir(dir))) throw notFound(name);
@@ -747,6 +797,13 @@ export class ProfileIndex {
         stringify({ harness: doc.yaml.harness }),
       );
       if (fixed) throw invalidConfig([fixed]);
+      this.refuseUnacknowledgedLocal({
+        harness: doc.yaml.harness,
+        beforeHarness: isRecord(parsed.value) ? parsed.value.harness : undefined,
+        before: isRecord(parsed.value) ? parsed.value.runtime : undefined,
+        after: doc.yaml.runtime,
+        acknowledgedRisk,
+      });
       const next: Partial<Record<ProfileFile, string>> = {};
       const yamlOut = applyConfigToYaml(yamlText, doc.yaml);
       if (yamlOut !== yamlText) next["profile.yaml"] = yamlOut;
@@ -887,6 +944,7 @@ export class ProfileIndex {
       description: string;
       from: string;
       harness?: HarnessId;
+      acknowledgedRisk?: string;
     },
     actor: Actor,
   ): Promise<{ issues: ProfileIssue[] }> {
@@ -908,6 +966,14 @@ export class ProfileIndex {
     if (actor.kind === "agent") {
       const issues = await this.agentRules(src.doc, src.doc, await this.context(), actor);
       if (issues.length) throw invalidConfig(issues);
+    } else {
+      // A copy of a local profile is a new local profile: its own acknowledgement (spec §13.1).
+      this.refuseUnacknowledgedLocal({
+        harness: src.row.config.harness,
+        before: undefined,
+        after: src.row.config.runtime,
+        acknowledgedRisk: b.acknowledgedRisk,
+      });
     }
     return this.locks.run(b.name, async () => {
       await this.mkdirNew(dir);
@@ -1037,6 +1103,7 @@ export class ProfileIndex {
       description: string;
       agentRef: string;
       harness?: HarnessId;
+      acknowledgedRisk?: string;
     },
     actor: Actor,
   ): Promise<{ issues: ProfileIssue[] }> {
@@ -1065,8 +1132,17 @@ export class ProfileIndex {
     if (
       actor.kind === "agent" &&
       touchesLocalRuntime({ profileRuntime: this.policy.runtimeOf(value.runtime) })
-    )
-      throw new OrgRefusedError(LOCAL_RUNTIME_REFUSAL);
+    ) {
+      const harness = harnessIdSchema.safeParse(value.harness);
+      throw new OrgRefusedError(localRefusalFor(harness.success ? harness.data : undefined));
+    }
+    if (actor.kind === "human")
+      this.refuseUnacknowledgedLocal({
+        harness: value.harness,
+        before: undefined,
+        after: value.runtime,
+        acknowledgedRisk: b.acknowledgedRisk,
+      });
     const profileYaml = agentYamlToProfile(
       yamlText,
       b.displayName ?? agentRow.displayName,

@@ -366,6 +366,41 @@ test("a Docker spawner still can't spawn a local profile", async () => {
   });
 });
 
+test("a Docker spawner can't spawn a local Codex profile either (spec §13.1: today's runtime refusal)", async () => {
+  const { t, lead } = await setup();
+  writeProfile(
+    t.factoryHome,
+    "cx-local",
+    "display_name: Cx\ndescription: Codes.\nharness: codex\nruntime: local\n",
+  );
+  await t.app.profiles.scanOne("cx-local");
+  writeLead(t, lead, { ...LEAD, may_spawn: ["cx-local"], runtime: "docker" });
+  // The running process spawns by what it started with.
+  await asRunning(t.app, lead);
+  expect(await fixed(t).spawn(lead.id, args({ profile: "cx-local" }), null)).toEqual({
+    ok: false,
+    message:
+      "Profile cx-local runs locally, outside the sandbox you run in, so you can't spawn it.",
+  });
+});
+
+test("a local spawner may spawn a local Codex profile with no new acknowledgement (spec §13.1)", async () => {
+  const { t, lead } = await setup();
+  writeProfile(
+    t.factoryHome,
+    "cx-local",
+    "display_name: Cx\ndescription: Codes.\nharness: codex\nruntime: local\n",
+  );
+  await t.app.profiles.scanOne("cx-local");
+  writeLead(t, lead, { ...LEAD, may_spawn: ["cx-local"], runtime: "local" });
+  await asRunning(t.app, lead);
+  const r = await fixed(t).spawn(lead.id, args({ profile: "cx-local" }), null);
+  expect(r).toMatchObject({ ok: true });
+  const child = await agentRowOf(t.app, (r as { handle: string }).handle);
+  if (!child) throw new Error("no child");
+  expect(childYaml(t, child.ref)).toMatchObject({ harness: "codex", runtime: "local" });
+});
+
 test("a spawner is never refused for its live children: a spawn past five live children succeeds", async () => {
   const { t, lead } = await setup();
   for (const handle of ["dev-a", "dev-b", "dev-c", "dev-d", "dev-e", "dev-f"])

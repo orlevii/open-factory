@@ -126,6 +126,7 @@ export const profilesRoutes: FastifyPluginAsyncZod = async (app) => {
         req.body.content,
         req.body.baseHash,
         humanOf(req),
+        req.body.acknowledgedRisk,
       ),
   );
 
@@ -150,6 +151,7 @@ export const profilesRoutes: FastifyPluginAsyncZod = async (app) => {
         req.body.doc,
         req.body.baseHashes,
         humanOf(req),
+        req.body.acknowledgedRisk,
       );
       return saved;
     },

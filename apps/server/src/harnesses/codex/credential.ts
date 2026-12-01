@@ -59,28 +59,42 @@ export function deliverCodexKey(i: {
   };
 }
 
-/** Stop empties the file in place (a container may still hold the mount); terminate and archive remove it. */
+/** Empties a regular file in place (never through a link); a missing file or a link is left alone. */
+function emptyInPlace(file: string): void {
+  let fd: number;
+  try {
+    fd = openSync(file, constants.O_WRONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ELOOP" || code === "ENXIO") return;
+    throw err;
+  }
+  try {
+    if (!fstatSync(fd).isFile()) return;
+    ftruncateSync(fd, 0);
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * Stop empties the key file in place (a container may still hold the mount); terminate and archive remove it. Either
+ * way a regular file at the workspace's `auth.json` is emptied too: real Codex may replace the link there by a file
+ * that holds the key (the workspace sits next to `state/`, under the factory home).
+ */
 export async function releaseCodexKey(
   stateDir: string,
   ref: string,
   how: "stop" | "remove",
 ): Promise<void> {
   const file = codexKeyFile(stateDir, ref);
+  emptyInPlace(
+    path.join(path.dirname(stateDir), "agents", ref, "workspace", ".codex-home", "auth.json"),
+  );
   if (how === "remove") {
     rmSync(file, { force: true });
     return;
   }
-  let fd: number;
-  try {
-    fd = openSync(file, constants.O_WRONLY | constants.O_NOFOLLOW);
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
-    throw err;
-  }
-  try {
-    ftruncateSync(fd, 0);
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
+  emptyInPlace(file);
 }

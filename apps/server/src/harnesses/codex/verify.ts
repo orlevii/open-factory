@@ -1,7 +1,7 @@
 import type { VerifyResult } from "../types.ts";
 
 const MODELS_URL = "https://api.openai.com/v1/models";
-const UNVERIFIED = "couldn't verify, try again";
+const UNVERIFIED = "Couldn't reach OpenAI. Try again.";
 
 /**
  * Spec §8.2: a free `GET /v1/models` with the key. 200 verified, 401/403 rejected, anything else (or a network error)

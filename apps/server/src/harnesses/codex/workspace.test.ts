@@ -141,6 +141,15 @@ describe("prepareCodexWorkspace", () => {
     expect(readdirSync(path.join(workdir, ".agents", "skills"))).toEqual(["review"]);
   });
 
+  it("empties .codex-home/rules but for factory.rules, and removes a planted hooks.json, at every start", async () => {
+    mkdirSync(path.join(home(), "rules"), { recursive: true });
+    writeFileSync(path.join(home(), "rules", "planted.rules"), "x");
+    writeFileSync(path.join(home(), "hooks.json"), "{}");
+    await prepareCodexWorkspace(ctx());
+    expect(readdirSync(path.join(home(), "rules"))).toEqual(["factory.rules"]);
+    expect(existsSync(path.join(home(), "hooks.json"))).toBe(false);
+  });
+
   it.each([
     ["config.toml", (d: string) => writeFileSync(path.join(d, "config.toml"), "")],
     ["hooks.json", (d: string) => writeFileSync(path.join(d, "hooks.json"), "{}")],

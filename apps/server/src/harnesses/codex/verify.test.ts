@@ -29,11 +29,19 @@ test.each([401, 403])("%i is rejected", async (status) => {
 
 test.each([500, 429, 404])("%i is couldn't verify", async (status) => {
   const r = await verifyCodexKey(KEY, stub(new Response("x", { status })).fn);
-  expect(r).toEqual({ ok: false, kind: "unreachable", message: "couldn't verify, try again" });
+  expect(r).toEqual({
+    ok: false,
+    kind: "unreachable",
+    message: "Couldn't reach OpenAI. Try again.",
+  });
 });
 
 test("a network error is couldn't verify and never carries the key", async () => {
   const r = await verifyCodexKey(KEY, stub(new Error(`connect failed for ${KEY}`)).fn);
-  expect(r).toEqual({ ok: false, kind: "unreachable", message: "couldn't verify, try again" });
+  expect(r).toEqual({
+    ok: false,
+    kind: "unreachable",
+    message: "Couldn't reach OpenAI. Try again.",
+  });
   expect(JSON.stringify(r)).not.toContain(KEY);
 });

@@ -1,3 +1,6 @@
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { HARNESSES } from "@open-factory/shared";
 import { expect, test } from "vitest";
 import { FakeDriver } from "../agents/testing/fake-driver.ts";
@@ -79,3 +82,29 @@ test("a missing Docker daemon or an unpulled image leaves the image check unknow
   expect(await probed(true, dockerWith({}))).toBe(true);
   expect(await probed(false, dockerWith({ down: true }))).toBe(false);
 });
+
+test("a host --version that ignores SIGTERM and sleeps can't hang the boot probe", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "harness-probe-"));
+  try {
+    const bin = join(dir, "claude-stub");
+    // exec so the sleep is the process the probe SIGKILLs; nothing is left behind.
+    writeFileSync(bin, "#!/bin/sh\ntrap '' TERM\nexec sleep 60\n");
+    chmodSync(bin, 0o755);
+    const stub = createClaudeAdapter({
+      bins: { host: bin, docker: "/usr/local/bin/claude" },
+      driver: new FakeDriver(),
+      verifyDriver: new FakeDriver(),
+    });
+    const registry = createHarnessRegistry(
+      [stub],
+      {},
+      { docker: dockerWith({ id: "sha", label: "2.1.0" }), image: "img", hostTimeoutMs: 200 },
+    );
+    const started = Date.now();
+    await expect(registry.probe()).resolves.toBeUndefined();
+    expect(Date.now() - started).toBeLessThan(3_000);
+    expect(registry.installed("claude")).toBe(false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 10_000);

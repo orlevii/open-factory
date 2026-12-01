@@ -1,3 +1,4 @@
+import type { CredentialKind } from "../settings.ts";
 import { CLAUDE_HARNESS } from "./claude.ts";
 
 import { type HarnessId, harnessIdSchema } from "./id.ts";
@@ -33,7 +34,7 @@ export type HarnessMeta = {
   label: string;
   capabilities: HarnessCapabilities;
   runtimes: readonly ("docker" | "local")[];
-  credentialKinds: readonly string[];
+  credentialKinds: readonly CredentialKind[];
   efforts: readonly string[];
   /** The harness-owned files in `config/`. */
   configFiles: readonly string[];

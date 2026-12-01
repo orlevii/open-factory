@@ -1,0 +1,386 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`edit > main 94-135: a create then an update, with hunks 1`] = `
+[
+  {
+    "type": "turn_started",
+  },
+  {
+    "itemKey": "msg_0d9dcaea55a14f4a016b0db00b731887d2b026c20b0ecbc4fe",
+    "text": "I’ll create \`notes.txt\` with \`alpha\`, then patch that line to \`beta\`.",
+    "type": "assistant_text",
+  },
+  {
+    "args": {
+      "files": [
+        {
+          "change": "create",
+          "path": "/workspace/notes.txt",
+        },
+      ],
+      "op": "edit",
+    },
+    "callId": "exec-81881762-e228-4442-948f-d6961bde8025",
+    "input": {
+      "changes": [
+        {
+          "diff": "alpha
+",
+          "kind": {
+            "type": "add",
+          },
+          "path": "/workspace/notes.txt",
+        },
+      ],
+      "completedAtMs": null,
+      "id": "exec-81881762-e228-4442-948f-d6961bde8025",
+      "startedAtMs": 1796059147999,
+      "status": "inProgress",
+      "type": "fileChange",
+    },
+    "itemKey": "exec-81881762-e228-4442-948f-d6961bde8025",
+    "name": "fileChange",
+    "type": "tool_call",
+  },
+  {
+    "callId": "exec-81881762-e228-4442-948f-d6961bde8025",
+    "detail": {
+      "files": [
+        {
+          "change": "create",
+          "hunks": [
+            {
+              "lines": [
+                "+alpha",
+              ],
+              "newLines": 1,
+              "newStart": 1,
+              "oldLines": 0,
+              "oldStart": 0,
+            },
+          ],
+          "path": "/workspace/notes.txt",
+        },
+      ],
+      "op": "edit",
+    },
+    "isError": false,
+    "text": "",
+    "type": "tool_result",
+  },
+  {
+    "args": {
+      "files": [
+        {
+          "change": "update",
+          "path": "/workspace/notes.txt",
+        },
+      ],
+      "op": "edit",
+    },
+    "callId": "exec-13a48c65-b4d4-4564-8113-5425912f226c",
+    "input": {
+      "changes": [
+        {
+          "diff": "@@ -1 +1 @@
+-alpha
++beta
+",
+          "kind": {
+            "move_path": null,
+            "type": "update",
+          },
+          "path": "/workspace/notes.txt",
+        },
+      ],
+      "completedAtMs": null,
+      "id": "exec-13a48c65-b4d4-4564-8113-5425912f226c",
+      "startedAtMs": 1796059148005,
+      "status": "inProgress",
+      "type": "fileChange",
+    },
+    "itemKey": "exec-13a48c65-b4d4-4564-8113-5425912f226c",
+    "name": "fileChange",
+    "type": "tool_call",
+  },
+  {
+    "callId": "exec-13a48c65-b4d4-4564-8113-5425912f226c",
+    "detail": {
+      "files": [
+        {
+          "change": "update",
+          "hunks": [
+            {
+              "lines": [
+                "-alpha",
+                "+beta",
+              ],
+              "newLines": 1,
+              "newStart": 1,
+              "oldLines": 1,
+              "oldStart": 1,
+            },
+          ],
+          "path": "/workspace/notes.txt",
+        },
+      ],
+      "op": "edit",
+    },
+    "isError": false,
+    "text": "",
+    "type": "tool_result",
+  },
+  {
+    "itemKey": "msg_0d9dcaea55a14f4a016b0db00c7ecc87d28ff67caa26d06b2e",
+    "text": "done",
+    "type": "assistant_text",
+  },
+  {
+    "cacheWriteTokens": 12339,
+    "cachedInputTokens": 48231,
+    "costUsd": null,
+    "durationMs": 2166,
+    "inputTokens": 15,
+    "model": "unknown",
+    "outputTokens": 261,
+    "reasoningTokens": 68,
+    "type": "usage",
+  },
+  {
+    "isError": false,
+    "type": "turn_end",
+  },
+]
+`;
+
+exports[`shell > main 54-91: an unwrapped command and its output 1`] = `
+[
+  {
+    "type": "turn_started",
+  },
+  {
+    "itemKey": "msg_0d9dcaea55a14f4a016b0db009205487d28ae943d43ab2903f",
+    "text": "I’ll run the command as written and report its output on one line.",
+    "type": "assistant_text",
+  },
+  {
+    "args": {
+      "command": "echo spike-ok && ls -a",
+      "op": "shell",
+    },
+    "callId": "exec-9f47809c-784a-41c5-9d62-f391f469edf3",
+    "input": {
+      "aggregatedOutput": null,
+      "command": "/bin/bash -lc 'echo spike-ok && ls -a'",
+      "commandActions": [
+        {
+          "command": "ls -a",
+          "path": null,
+          "type": "listFiles",
+        },
+      ],
+      "completedAtMs": null,
+      "cwd": "/workspace",
+      "durationMs": null,
+      "exitCode": null,
+      "id": "exec-9f47809c-784a-41c5-9d62-f391f469edf3",
+      "pluginId": null,
+      "processId": "98993",
+      "scriptPath": null,
+      "source": "unifiedExecStartup",
+      "startedAtMs": 1796059145577,
+      "status": "inProgress",
+      "type": "commandExecution",
+    },
+    "itemKey": "exec-9f47809c-784a-41c5-9d62-f391f469edf3",
+    "name": "commandExecution",
+    "type": "tool_call",
+  },
+  {
+    "callId": "exec-9f47809c-784a-41c5-9d62-f391f469edf3",
+    "detail": {
+      "exitCode": 0,
+      "op": "shell",
+    },
+    "isError": false,
+    "text": "spike-ok
+.
+..
+",
+    "type": "tool_result",
+  },
+  {
+    "itemKey": "msg_0d9dcaea55a14f4a016b0db00a4b1887d2a5e816780ad0f479",
+    "text": "spike-ok; . ..",
+    "type": "assistant_text",
+  },
+  {
+    "cacheWriteTokens": 12114,
+    "cachedInputTokens": 23950,
+    "costUsd": null,
+    "durationMs": 2360,
+    "inputTokens": 9,
+    "model": "unknown",
+    "outputTokens": 109,
+    "reasoningTokens": 20,
+    "type": "usage",
+  },
+  {
+    "isError": false,
+    "type": "turn_end",
+  },
+]
+`;
+
+exports[`steer and interrupt (F7, F8) > an open command is closed as interrupted before the aborted turn end 1`] = `
+[
+  {
+    "type": "turn_started",
+  },
+  {
+    "itemKey": "msg_0d9dcaea55a14f4a016b0db0125d8087d290001f277cce2034",
+    "text": "I’ll run \`sleep 25\` now.",
+    "type": "assistant_text",
+  },
+  {
+    "args": {
+      "command": "sleep 25",
+      "op": "shell",
+    },
+    "callId": "exec-c5d92a7b-76fc-4386-b7f2-5f77c5279b64",
+    "input": {
+      "aggregatedOutput": null,
+      "command": "/bin/bash -lc 'sleep 25'",
+      "commandActions": [
+        {
+          "command": "sleep 25",
+          "type": "unknown",
+        },
+      ],
+      "completedAtMs": null,
+      "cwd": "/workspace",
+      "durationMs": null,
+      "exitCode": null,
+      "id": "exec-c5d92a7b-76fc-4386-b7f2-5f77c5279b64",
+      "pluginId": null,
+      "processId": "41683",
+      "scriptPath": null,
+      "source": "unifiedExecStartup",
+      "startedAtMs": 1796059154945,
+      "status": "inProgress",
+      "type": "commandExecution",
+    },
+    "itemKey": "exec-c5d92a7b-76fc-4386-b7f2-5f77c5279b64",
+    "name": "commandExecution",
+    "type": "tool_call",
+  },
+  {
+    "callId": "exec-c5d92a7b-76fc-4386-b7f2-5f77c5279b64",
+    "detail": {
+      "interrupted": true,
+      "op": "shell",
+    },
+    "isError": true,
+    "text": "",
+    "type": "tool_result",
+  },
+  {
+    "cacheWriteTokens": 13048,
+    "cachedInputTokens": 123692,
+    "costUsd": null,
+    "durationMs": 7158,
+    "inputTokens": 73,
+    "model": "unknown",
+    "outputTokens": 709,
+    "reasoningTokens": 239,
+    "type": "usage",
+  },
+  {
+    "isError": true,
+    "terminalReason": "aborted",
+    "type": "turn_end",
+  },
+]
+`;
+
+exports[`subagents (spec §12.4, F10) > main 178-200 + subagent-tail: one card, the child's text nested, one turn end 1`] = `
+[
+  {
+    "type": "turn_started",
+  },
+  {
+    "args": {
+      "description": "two_plus_two",
+      "model": "gpt-6-luna",
+      "op": "subagent",
+    },
+    "callId": "call_dc516cb228d74d4b8a10289cfaf93b68",
+    "input": {
+      "agentPath": "/root/two_plus_two",
+      "agentThreadId": "01a22d77-be7f-7681-badd-3ec75784d8d4",
+      "completedAtMs": null,
+      "id": "call_dc516cb228d74d4b8a10289cfaf93b68",
+      "kind": "started",
+      "model": "gpt-6-luna",
+      "reasoningEffort": "low",
+      "startedAtMs": 1796059152002,
+      "type": "subAgentActivity",
+    },
+    "itemKey": "call_dc516cb228d74d4b8a10289cfaf93b68",
+    "name": "subAgentActivity",
+    "type": "tool_call",
+  },
+  {
+    "harness": "codex",
+    "level": "warning",
+    "nativeType": "warning",
+    "payload": {
+      "message": "Codex is ignoring 1 unrecognized configuration setting. Check for typos or deprecated settings.
+  session-flags: \`memories.enabled\` is ignored.",
+      "threadId": "01a22d77-be7f-7681-badd-3ec75784d8d4",
+    },
+    "text": "Codex is ignoring 1 unrecognized configuration setting. Check for typos or deprecated settings.
+  session-flags: \`memories.enabled\` is ignored.",
+    "type": "notice",
+  },
+  {
+    "reason": "subagents",
+    "type": "waiting",
+  },
+  {
+    "itemKey": "msg_05da7fbd97a0b2b1016b0db010da4887d291c4e78fb51f9b9a",
+    "parentCallId": "call_dc516cb228d74d4b8a10289cfaf93b68",
+    "text": "4",
+    "type": "assistant_text",
+  },
+  {
+    "callId": "call_dc516cb228d74d4b8a10289cfaf93b68",
+    "detail": {
+      "op": "subagent",
+    },
+    "isError": false,
+    "text": "4",
+    "type": "tool_result",
+  },
+  {
+    "itemKey": "synthetic-msg-9",
+    "text": "4",
+    "type": "assistant_text",
+  },
+  {
+    "cacheWriteTokens": 11721,
+    "cachedInputTokens": 0,
+    "costUsd": null,
+    "durationMs": 2000,
+    "inputTokens": 141,
+    "model": "unknown",
+    "outputTokens": 15,
+    "reasoningTokens": 0,
+    "type": "usage",
+  },
+  {
+    "isError": false,
+    "type": "turn_end",
+  },
+]
+`;

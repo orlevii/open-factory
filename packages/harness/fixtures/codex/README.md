@@ -65,7 +65,7 @@ They have not been seen from a real binary, so replace them with recordings when
 | `compact.jsonl` | 1-8 | `turn/started`, `item/started` + `item/completed` `contextCompaction`, the deprecated `thread/compacted`, `tokenUsage`, `turn/completed completed` |
 | `user-input.jsonl` | 1-10 | 1-4 turn start with the user message; 5 the `item/tool/requestUserInput` server request (one question, two options, `isBlocking: true`); 6-10 `agentMessage` and `turn/completed` |
 | `spend-limit.jsonl` | 1-9 | two `error {willRetry: true}` (`responseStreamDisconnected`), then `error {willRetry: false, codexErrorInfo: "apiKeySpendLimitExceeded"}`, `turn/completed failed` with the same `error` |
-| `auth-failure.jsonl` | 1-7 | `error {willRetry: false, codexErrorInfo: "unauthorized"}`, `turn/completed failed` |
+| `auth-failure.jsonl` | 1-9 | the observed bad-key sequence: two `error {willRetry: true}` (`responseStreamDisconnected` 401), `error {willRetry: false, codexErrorInfo: {httpConnectionFailed: {httpStatusCode: 401}}}`, `turn/completed failed` |
 | `rate-limit.jsonl` | 1-7 | the same with `codexErrorInfo: "rateLimitExceeded"` (no scenario uses it yet) |
 | `unknown-notification.jsonl` | 1-12 | `mcpServer/startupStatus/updated` for `factory` (`starting`, `ready`), a turn with `thread/goal/updated` between the user message and the reply |
 | `subagent-tail.jsonl` | 1-5 | the parent's final `agentMessage` "4" and `turn/completed completed`, appended after `main` 178-200 |
@@ -82,7 +82,7 @@ They have not been seen from a real binary, so replace them with recordings when
 | `compact` | `main` 40-51 | `onCompact` `synthetic/compact` 1-8 |
 | `user-input` | `synthetic/user-input` 1-4, 5, 6-10 | |
 | `spend-limit` | `synthetic/spend-limit` 1-9 | |
-| `auth-failure` | `synthetic/auth-failure` 1-7 | |
+| `auth-failure` | `synthetic/auth-failure` 1-9 | |
 | `unknown-notification` | `synthetic/unknown-notification` 1-12 | |
 
 The fake persists a thread only after its first `turn/start` (as Codex does), so `thread/resume` of a thread that

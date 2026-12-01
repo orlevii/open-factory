@@ -91,6 +91,10 @@ export const CODEX_IGNORED: Record<string, string> = {
   "account/login/completed": "not session content",
   "turn/diff/updated": "the per-item diffs carry it",
   "item/commandExecution/outputDelta": "the final output arrives with the item",
+  "serverRequest/resolved": "the driver already knows it answered the request",
+  deprecationNotice: "Codex's own advice to its developers, not session content",
+  "item/commandExecution/terminalInteraction":
+    "keystrokes sent to a running command, shown with its output",
 };
 
 /** The efforts a Codex model supports (spec §13.6); none while the model is unknown. */

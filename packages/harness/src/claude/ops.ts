@@ -35,6 +35,9 @@ export function claudeOp(name: string): Op {
   return Object.hasOwn(BY_NAME, name) ? (BY_NAME[name] as Op) : "other";
 }
 
+/** A Claude Code tool that writes a whole file (creating it), so a live call reads "Writing". */
+export const claudeCreates = (name: string): boolean => name === "Write";
+
 /** An MCP tool's name in parts (`mcp__server__tool`); undefined for any other name. */
 export function mcpParts(tool: string): { server: string; tool?: string } | undefined {
   if (!tool.startsWith("mcp__")) return undefined;

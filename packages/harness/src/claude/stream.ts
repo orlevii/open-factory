@@ -1,5 +1,5 @@
 import type { LiveEventBody } from "../live.ts";
-import { claudeOp, mcpParts } from "./ops.ts";
+import { claudeCreates, claudeOp, mcpParts } from "./ops.ts";
 
 /**
  * The reconcile key's index (U3 §11.1): a block's index in its API message is the content blocks
@@ -150,6 +150,7 @@ export function mapStreamEvent(line: Json, st: StreamState): LiveEventBody[] {
             op,
             name: String(b.name),
             ...(target !== undefined ? { target } : {}),
+            ...(claudeCreates(String(b.name)) ? { create: true as const } : {}),
           },
         ];
       }

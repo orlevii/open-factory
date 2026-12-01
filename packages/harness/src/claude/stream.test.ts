@@ -359,4 +359,24 @@ describe("tool_start op", () => {
       { type: "tool_start", itemKey: "m1:0", callId: "t", op: "shell", name: "Bash" },
     ]);
   });
+
+  test("only a Write tool_start carries create; Bash and Edit do not", () => {
+    const start = (name: string) =>
+      mapStreamEvent(
+        {
+          type: "stream_event",
+          api_message_id: "m1",
+          event: {
+            type: "content_block_start",
+            index: 0,
+            content_block: { type: "tool_use", id: "t", name },
+          },
+        },
+        createStreamState(),
+      );
+    expect(start("Write")).toEqual([
+      { type: "tool_start", itemKey: "m1:0", callId: "t", op: "edit", name: "Write", create: true },
+    ]);
+    for (const name of ["Bash", "Edit"]) expect(start(name)[0]).not.toHaveProperty("create");
+  });
 });

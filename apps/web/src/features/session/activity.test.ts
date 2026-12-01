@@ -143,6 +143,23 @@ test("live tool input reads through the same short form, so the label doesn't ch
   ).toEqual({ kind: "tool_input", op: "edit", tool: "Write" });
 });
 
+test("a live edit with the adapter's create hint reads as a create; without it, an update", () => {
+  const live = (create?: true) =>
+    deriveActivity(undefined, {
+      toolInput: { op: "edit", name: "Write", target: "/w/new.ts", ...(create ? { create } : {}) },
+      texts: [],
+    });
+  expect(live(true)).toEqual({
+    kind: "tool_input",
+    op: "edit",
+    tool: "Write",
+    target: "new.ts",
+    create: true,
+  });
+  expect(live()).toEqual({ kind: "tool_input", op: "edit", tool: "Write", target: "new.ts" });
+  expect(activityKey(live(true))).not.toBe(activityKey(live()));
+});
+
 test("a landed create keeps the Writing verb (flagged create); a landed update and a live edit stay Editing", () => {
   const landed = (name: string) =>
     deriveActivity(

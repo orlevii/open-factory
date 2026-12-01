@@ -73,6 +73,7 @@ export const liveFrameSchema = z.object({
       name: z.string(),
       bytes: z.number(),
       target: z.string().optional(),
+      create: z.literal(true).optional(),
     })
     .nullable()
     .optional(),

@@ -144,9 +144,13 @@ export class LiveState {
     const gone = this.texts.filter((b) => b.itemKey.startsWith(prefix));
     if (gone.length === 0 && !this.toolInput?.key.startsWith(prefix)) return;
     this.texts = this.texts.filter((b) => !b.itemKey.startsWith(prefix));
-    for (const b of gone) this.pendingRetire.push(b.itemKey);
+    for (const b of gone) {
+      this.pendingRetire.push(b.itemKey);
+      this.retiredKeys.add(b.itemKey);
+    }
     if (this.toolInput?.key.startsWith(prefix)) {
       this.pendingRetire.push(this.toolInput.key);
+      this.retiredKeys.add(this.toolInput.key);
       this.toolInput = undefined;
       this.toolDirty = true;
     }

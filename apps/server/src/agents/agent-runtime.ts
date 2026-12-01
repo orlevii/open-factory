@@ -3161,7 +3161,16 @@ export class AgentRuntime {
   private async drainLive(proc: HarnessProcess) {
     if (!proc.live) return;
     try {
-      for await (const e of proc.live) if (proc === this.proc) this.applyLive(e);
+      for await (const e of proc.live) {
+        if (proc !== this.proc) continue;
+        // A message's end retires what is still live under it: queued behind the rows already waiting for it, so the
+        // retirement never reaches a client before the persisted text.
+        if (e.type === "message_stop") {
+          void this.run(async () => {
+            if (proc === this.proc) this.applyLive(e);
+          });
+        } else this.applyLive(e);
+      }
     } catch (err) {
       this.d.log.error({ err, agent: this.agent.handle }, "live event handling failed");
     }

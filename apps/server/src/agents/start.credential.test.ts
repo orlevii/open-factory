@@ -55,10 +55,24 @@ const stubWorkspace = {
 let deliverHook: HarnessAdapter["deliverCredential"] | undefined;
 const released: { ref: string; how: string }[] = [];
 const baseAdapter = testHarnesses(new FakeDriver()).get("claude");
+/** Every credential either adapter was asked to deliver: a credential for the other harness must never be. */
+const delivered: { harness: string; name: string }[] = [];
+const codexStub: HarnessAdapter = {
+  ...baseAdapter,
+  id: "codex",
+  deliverCredential: (c) => {
+    delivered.push({ harness: "codex", name: c.value });
+    return { env: {}, files: [] };
+  },
+};
 const registry = createHarnessRegistry([
+  codexStub,
   {
     ...baseAdapter,
-    deliverCredential: (c, where) => (deliverHook ?? baseAdapter.deliverCredential)(c, where),
+    deliverCredential: (c, where) => {
+      delivered.push({ harness: "claude", name: c.value });
+      return (deliverHook ?? baseAdapter.deliverCredential)(c, where);
+    },
     releaseCredential: async (i) => {
       released.push(i);
     },
@@ -68,6 +82,7 @@ const registry = createHarnessRegistry([
 beforeEach(async () => {
   prepared.length = 0;
   released.length = 0;
+  delivered.length = 0;
   prepareError = undefined;
   deliverHook = undefined;
   await t.sql`delete from agents`;
@@ -83,6 +98,13 @@ beforeEach(async () => {
       kind: "oauth_token",
       valueEnc: vault.seal(`tok-${id}`, `credentials:${id}`),
     });
+  await t.db.insert(schema.credentials).values({
+    id: "c-openai",
+    name: "openai",
+    harness: "codex",
+    kind: "api_key",
+    valueEnc: vault.seal("sk-openai-secret", "credentials:c-openai"),
+  });
   const home = realpathSync(mkdtempSync(path.join(tmpdir(), "of-start-cred-")));
   const lock = new KeyedMutex();
   configs = new AgentConfigStore({ factoryHome: home, lock });
@@ -241,4 +263,37 @@ test("a prepare that fails empties what the credential delivery just wrote", asy
   const a = await seedAgent("harness: claude\nruntime: local\ncredential: work\n");
   await expect(prepareStart(a, { agentToken: "tok" })).rejects.toThrow();
   expect(released).toEqual([{ ref: testRef(a.id), how: "stop" }]);
+});
+
+test("a spawned agent of the other harness is refused its spawner's credential: nothing is delivered or marked rejected", async () => {
+  const spawner = await seedAgent("harness: claude\nruntime: local\ncredential: work\n");
+  const child = await seedAgent("harness: codex\nruntime: local\n", {
+    kind: "ephemeral",
+    reportsTo: spawner.id,
+  });
+  const err = await prepareStart(child, { agentToken: "tok" }).catch((e) => e);
+  expect(err).toBeInstanceOf(AgentStartError);
+  expect(err).toMatchObject({
+    message: `work is a Claude Code credential, but @${child.handle} runs Codex.`,
+    fix: "credentials",
+  });
+  expect(delivered).toEqual([]);
+  expect(prepared).toEqual([]);
+  expect((await reload(child.id)).startedCredentialId).toBeNull();
+  const [row] = await t.sql`select rejected_at from credentials where id = 'c-work'`;
+  expect(row?.rejected_at).toBeNull();
+});
+
+test("a Claude agent whose credential is an OpenAI one is refused before delivery", async () => {
+  const spawner = await seedAgent("harness: codex\nruntime: local\ncredential: openai\n");
+  const child = await seedAgent("harness: claude\nruntime: local\n", {
+    kind: "ephemeral",
+    reportsTo: spawner.id,
+  });
+  const err = await prepareStart(child, { agentToken: "tok" }).catch((e) => e);
+  expect(err).toBeInstanceOf(AgentStartError);
+  expect(err.message).toMatch(/^openai is a Codex credential, but @.+ runs Claude Code\.$/);
+  expect(delivered).toEqual([]);
+  const [row] = await t.sql`select rejected_at from credentials where id = 'c-openai'`;
+  expect(row?.rejected_at).toBeNull();
 });

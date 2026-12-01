@@ -1,6 +1,7 @@
 import { stat } from "node:fs/promises";
 import { type Db, schema } from "@open-factory/db";
 import type { AgentRuntimeSpec } from "@open-factory/harness";
+import { credentialHarnessMismatch } from "@open-factory/shared";
 import { renderMentions } from "@open-factory/shared/mentions";
 import { asc, eq, inArray } from "drizzle-orm";
 import { type Config, LOCAL_RUNTIME_START_MESSAGE } from "../config.ts";
@@ -224,6 +225,13 @@ export function createPrepareStart(d: {
       // The effective credential: the agent's own; a spawned agent's is its spawner's (§9).
       const adapter = d.harnesses.get(config.harness);
       const cred = await credentialNamed(d.db, config.credential);
+      // A credential is for one harness (spec §8): a spawned agent takes its spawner's, which may be the other
+      // harness's. Refuse before the vault opens it: it must never reach the other provider.
+      if (cred.harness !== config.harness)
+        throw new AgentStartError(
+          credentialHarnessMismatch(cred.name, cred.harness, config.harness, `@${agent.handle}`),
+          "credentials",
+        );
       const credentialId = cred.id;
       let credentialValue: string;
       try {

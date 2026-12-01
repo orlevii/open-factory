@@ -96,10 +96,10 @@ Agents don't use the human API. They message each other and the humans through t
 
 ## Codex
 
-Codex is the second harness, chosen when an agent or profile is created. Install `codex` on the host (needed for local Codex agents, the model list and sign-in) and set `FACTORY_CODEX_BIN` if it isn't on your PATH. Docker agents run the Codex pinned in the base image, with its code-mode host binary beside it.
+Codex is the second harness, chosen when an agent or profile is created. Install `codex` on the host (needed for local Codex agents and the model list) and set `FACTORY_CODEX_BIN` if it isn't on your PATH. Docker agents run the Codex pinned in the base image, with its code-mode host binary beside it.
 
 - **Docker or local.** Docker is the default. A local Codex agent runs directly on your machine with full access: no approval prompts, no sandbox. Forbidden commands are a guard against mistakes, not a boundary. Only a human can choose it, after ticking an acknowledgement, and it still needs `FACTORY_ALLOW_LOCAL_RUNTIME=true`. Local agents may also see the host user's `~/.agents/skills` and `/etc/codex/skills`; no config key excludes them.
-- **Credentials.** An API key is recommended. Sign in with ChatGPT is untested (beta).
+- **Credentials.** Codex agents use an OpenAI API key.
 
 ## Running agents and the cap
 
@@ -160,7 +160,7 @@ workspace/        the working directory: AGENTS.md (the agent's own notes), .cla
 ```
 
 - **`config/` is outside the container.** Only `workspace/` is mounted into a Docker agent (bundled skills from `config/skills/<name>` are mounted read-only, one folder each). The agent can't change its persona or config; humans change it in Configure, and manage_org agents with the `write_agent_file` org tool.
-- **No factory defaults for run settings.** An unset `model` or `effort` is Claude Code's own default, an unset `image` is `FACTORY_DEFAULT_IMAGE`, and every persistent agent names its `credential` in `agent.yaml`. A manage_org agent can change an existing agent's credential; the agent restarts when idle. Only the warm window, the member-update debounce and the loop guard are factory settings (Settings → Factory); an agent can override the warm window.
+- **No factory defaults for run settings.** An unset `model` or `effort` is the harness's own default, an unset `image` is `FACTORY_DEFAULT_IMAGE`, and every persistent agent names its `credential` in `agent.yaml`. A manage_org agent can change an existing agent's credential; the agent restarts when idle. Only the warm window, the member-update debounce and the loop guard are factory settings (Settings → Factory); an agent can override the warm window.
 - **Runtime is fixed at creation.** `runtime` in `agent.yaml` is resolved when the agent is created (the pick, else the profile's, else docker) and no API, tool or form changes it afterwards.
 - **Harness is fixed at creation.** The harness (Claude Code or Codex) is chosen when the agent or profile is created and can't change afterwards. `harness:` is a required key in `agent.yaml` and `profile.yaml`. Create needs the harness's CLI on the host (`claude` on PATH or `FACTORY_CLAUDE_BIN`, `codex` on PATH or `FACTORY_CODEX_BIN`), even for Docker-only factories.
 - **One restart rule.** Any change to a live agent's effective config (its files, a kit it carries, a secret it uses, a factory setting it follows) restarts it when it is idle, never mid-turn, on the same session, with a notice listing what changed. If a turn is cut off anyway (Restart now, a crash, shutdown), the next start resumes the session with a fixed notice: "You were restarted mid-turn; your last turn was cut off. Before repeating any action, check whether it already took effect, then continue."

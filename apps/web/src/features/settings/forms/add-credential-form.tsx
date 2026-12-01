@@ -242,6 +242,8 @@ export function AddCredentialForm({
               value={harness.id}
               onValueChange={(v) => {
                 setPickedHarness(v as HarnessId);
+                // A key typed for one provider must never be submitted to the other's verify.
+                setValues({ paste_token: "", api_key: "" });
                 setWarning(undefined);
                 f.change("value");
               }}

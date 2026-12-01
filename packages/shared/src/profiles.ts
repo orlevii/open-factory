@@ -137,7 +137,7 @@ export const parseProfileYaml = (name: string, y: unknown) => profileYamlSchema(
 
 export const profileIssueSchema = z.object({
   severity: z.enum(["error", "warning"]),
-  file: z.enum([...PROFILE_FILES, "agent.yaml", "codex.toml", "kit.yaml", "skills", "files"]),
+  file: z.enum([...PROFILE_FILES, "agent.yaml", "kit.yaml", "skills", "files"]),
   message: z.string(),
   line: z.number().int().positive().optional(),
   column: z.number().int().positive().optional(),

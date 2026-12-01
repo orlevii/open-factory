@@ -1,8 +1,11 @@
+import { HARNESSES } from "@open-factory/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { flushSync } from "react-dom";
+import { FieldNote } from "@/components/field-note";
 import { FieldShell } from "@/components/field-shell";
+import { ReadOnlyLine } from "@/components/read-only-line";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -104,6 +107,7 @@ function RunSettings({
     (readable && typeof yaml.runtime === "string" ? yaml.runtime : undefined) ??
     effective?.values.runtime ??
     "docker";
+  const harnessId = readable && typeof yaml.harness === "string" ? yaml.harness : undefined;
 
   /** A human's runtime change (spec §7.1a). Bypass needs Docker, so a switch to Local takes it back to Auto. */
   function chooseRuntime(v: "docker" | "local") {
@@ -146,11 +150,17 @@ function RunSettings({
 
   return (
     <Section id="run-settings" title={RUN_SETTINGS_COPY.title}>
-      {rows.map((k) => (
-        <div key={k} data-run-setting={k}>
-          {renderRow(k)}
+      {harnessId && (
+        <div data-run-setting="harness" className="grid gap-0.5">
+          <ReadOnlyLine label="Harness">
+            {(HARNESSES as Record<string, { label: string } | undefined>)[harnessId]?.label ??
+              harnessId}
+          </ReadOnlyLine>
+          <p className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground">
+            {RUN_SETTINGS_COPY.fixed}
+          </p>
         </div>
-      ))}
+      )}
       <div data-run-setting="runtime">
         <RuntimeRow
           value={runtimeValue}
@@ -159,6 +169,11 @@ function RunSettings({
           onChange={chooseRuntime}
         />
       </div>
+      {rows.map((k) => (
+        <div key={k} data-run-setting={k}>
+          {renderRow(k)}
+        </div>
+      ))}
       {readable ? null : <p className="text-[0.8125rem] text-muted-foreground">{fixYaml}</p>}
     </Section>
   );
@@ -349,50 +364,51 @@ function RuntimeRow({
   const [open, setOpen] = useState(false);
   const note = useFieldNote("runtime");
   const text = RUNTIME_LABEL[value] ?? value;
+  if (!open)
+    return (
+      <div data-field="" className="grid min-w-0 gap-1.5">
+        <div className="flex min-h-7 items-center justify-between gap-2">
+          <ReadOnlyLine label="Runtime">{text}</ReadOnlyLine>
+          {editable && (
+            <Button
+              id="run-setting-change-runtime"
+              type="button"
+              variant="ghost"
+              size="xs"
+              aria-label={`${RUN_SETTINGS_COPY.change} runtime`}
+              onClick={() => setOpen(true)}
+            >
+              {RUN_SETTINGS_COPY.change}
+            </Button>
+          )}
+        </div>
+        <FieldNote id="field-runtime" error={note.error} />
+      </div>
+    );
   return (
     <FieldShell
       name="runtime"
       label="Runtime"
       plainLabel
       error={note.error}
-      help={open && localRefused ? RUNTIME_COPY.localDisabled : undefined}
-      action={
-        editable && !open ? (
-          <Button
-            id="run-setting-change-runtime"
-            type="button"
-            variant="ghost"
-            size="xs"
-            aria-label={`${RUN_SETTINGS_COPY.change} runtime`}
-            onClick={() => setOpen(true)}
-          >
-            {RUN_SETTINGS_COPY.change}
-          </Button>
-        ) : undefined
-      }
+      help={localRefused ? RUNTIME_COPY.localDisabled : undefined}
     >
-      {({ id, describedBy, invalid }) =>
-        open ? (
-          <SegmentedControl
-            id={id}
-            invalid={invalid}
-            legend="Runtime"
-            name="runtime"
-            value={value === "local" ? "local" : "docker"}
-            describedBy={describedBy}
-            options={RUNTIME_OPTIONS.map((o) =>
-              o.value === "local" && localRefused
-                ? { ...o, unavailable: true, describedBy: `${id}-help` }
-                : o,
-            )}
-            onChange={onChange}
-          />
-        ) : (
-          <p className="flex flex-wrap items-baseline gap-x-3 text-sm leading-5">
-            <span>{text}</span>
-          </p>
-        )
-      }
+      {({ id, describedBy, invalid }) => (
+        <SegmentedControl
+          id={id}
+          invalid={invalid}
+          legend="Runtime"
+          name="runtime"
+          value={value === "local" ? "local" : "docker"}
+          describedBy={describedBy}
+          options={RUNTIME_OPTIONS.map((o) =>
+            o.value === "local" && localRefused
+              ? { ...o, unavailable: true, describedBy: `${id}-help` }
+              : o,
+          )}
+          onChange={onChange}
+        />
+      )}
     </FieldShell>
   );
 }

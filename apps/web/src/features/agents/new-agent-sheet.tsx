@@ -173,6 +173,7 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
       <SheetBody className="field-stack">
         <fieldset disabled={s.pending} className="field-stack">
           <legend className="sr-only">New agent</legend>
+          <CreateAgentForm.Harness />
           <CreateAgentForm.Handle />
           <CreateAgentForm.Manager />
           <CreateAgentForm.Profile />

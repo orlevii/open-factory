@@ -3,7 +3,7 @@ import { credentialKindSchema } from "./credential-kind.ts";
 import { harnessIdSchema } from "./id.ts";
 import type { HarnessCapabilities } from "./index.ts";
 
-const harnessCapabilitiesSchema = z.object({
+export const harnessCapabilitiesSchema = z.object({
   backgroundTasks: z.boolean(),
   monitors: z.boolean(),
   subagents: z.boolean(),
@@ -19,7 +19,10 @@ const harnessCapabilitiesSchema = z.object({
 
 // Compile-time only: the schema's output and HarnessCapabilities are mutually assignable.
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
-const capabilitiesMatch: Same<z.infer<typeof harnessCapabilitiesSchema>, HarnessCapabilities> = true;
+const capabilitiesMatch: Same<
+  z.infer<typeof harnessCapabilitiesSchema>,
+  HarnessCapabilities
+> = true;
 void capabilitiesMatch;
 
 /** `GET /api/harnesses`: the harnesses the factory knows and whether each is installed on this server (spec §6.2). */

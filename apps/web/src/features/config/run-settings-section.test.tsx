@@ -78,6 +78,9 @@ const row = (label: string) =>
     .getByText(label, { selector: "[data-run-setting] *" })
     .closest("[data-run-setting]") as HTMLElement;
 
+const runtimeRow = () =>
+  screen.getByText("Runtime · Docker").closest("[data-run-setting]") as HTMLElement;
+
 test("an unset model reads Claude Code default, with no default link or Override", async () => {
   show({ yaml: { runtime: "docker" } });
   await screen.findByRole("heading", { level: 2, name: "Run settings" });
@@ -161,22 +164,22 @@ test("Override writes the factory's warm window into agent.yaml; 'Use default' r
   expect(await screen.findByRole("button", { name: "Override warm window" })).toHaveFocus();
 });
 
-test("rows: Model, Effort, Credential, Image, Warm window, then Runtime with a ghost Change", async () => {
+test("rows: Runtime with a ghost Change, then Model, Effort, Credential, Image, Warm window", async () => {
   show();
   await screen.findByRole("heading", { level: 2, name: "Run settings" });
   const labels = [...document.querySelectorAll("[data-run-setting]")].map((r) =>
     r.getAttribute("data-run-setting"),
   );
   expect(labels).toEqual([
+    "runtime",
     "model",
     "effort",
     "credential",
     "image",
     "warmWindowMinutes",
-    "runtime",
   ]);
-  const runtime = row("Runtime");
-  expect(runtime).toHaveTextContent("Docker");
+  const runtime = runtimeRow();
+  expect(runtime).toHaveTextContent("Runtime · Docker");
   expect(within(runtime).getByRole("button", { name: "Change runtime" })).toBeInTheDocument();
   expect(within(runtime).queryByRole("link")).toBeNull();
 });
@@ -221,8 +224,8 @@ test("Local is unavailable, with the reason, while the factory refuses it", asyn
 test("a read-only config (a spawned agent) shows the runtime and no Change", async () => {
   show({ readOnly: true });
   await screen.findByRole("heading", { level: 2, name: "Run settings" });
-  expect(row("Runtime")).toHaveTextContent("Docker");
-  expect(within(row("Runtime")).queryByRole("button")).toBeNull();
+  expect(runtimeRow()).toHaveTextContent("Runtime · Docker");
+  expect(within(runtimeRow()).queryByRole("button")).toBeNull();
 });
 
 test("an unparseable agent.yaml (a hand edit) shows the warm window with no Override, and never throws", async () => {

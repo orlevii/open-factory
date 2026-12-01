@@ -4,6 +4,7 @@ import type {
   AnyEvent,
   Envelope,
   EventsPage,
+  HarnessCapabilities,
   SessionEvent,
 } from "@open-factory/shared";
 import { refFor } from "@/test/refs";
@@ -26,6 +27,21 @@ export const resetSeq = () => {
   seq = 0;
 };
 
+/** Every capability on: what the fixtures' agents run on, so a screen shows all its controls. */
+export const allCapabilities: HarnessCapabilities = {
+  backgroundTasks: true,
+  monitors: true,
+  subagents: true,
+  crons: true,
+  compaction: true,
+  slashCommands: true,
+  interrupt: true,
+  rateLimitSignals: true,
+  permissionDenials: true,
+  midTurnInput: "tool-boundary",
+  selfStartedTurns: true,
+};
+
 /** A complete AgentSummary: a root, local, active agent. */
 export const agentSummary = (over: Partial<AgentSummary> = {}): AgentSummary => ({
   ref: refFor(over.handle ?? "dev"),
@@ -35,6 +51,8 @@ export const agentSummary = (over: Partial<AgentSummary> = {}): AgentSummary => 
   status: "idle",
   turnOpen: false,
   runtime: "local",
+  harness: "claude",
+  harnessCapabilities: allCapabilities,
   kind: "persistent",
   manageOrg: false,
   reportsTo: { kind: "human", ref: refFor("or"), handle: "or" },

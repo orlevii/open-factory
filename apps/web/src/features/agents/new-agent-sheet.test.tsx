@@ -154,6 +154,18 @@ test("typing a handle makes the submit Create @dev and the Display name placehol
   );
 });
 
+test("Create with one installed harness shows it as a line and sends it", async () => {
+  const { api, dialog } = await open({ extra: createdRoutes() });
+  const line = await within(dialog).findByText("Harness · Claude Code");
+  // First field, ahead of the handle, and not a control.
+  expect(line.compareDocumentPosition(handle()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(within(dialog).queryByRole("radiogroup", { name: "Harness" })).toBeNull();
+  await userEvent.type(handle(), "dev");
+  await userEvent.click(create());
+  await waitFor(() => expect(posts(api)).toHaveLength(1));
+  expect(posts(api)[0]?.body).toMatchObject({ harness: "claude" });
+});
+
 test("a handle and a manager post exactly { harness, handle, reportsTo }", async () => {
   const { api } = await open({ extra: createdRoutes() });
   await userEvent.type(handle(), "dev");

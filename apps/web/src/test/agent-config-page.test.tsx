@@ -146,6 +146,23 @@ async function open() {
   return r;
 }
 
+test("Configure shows the harness and runtime as fixed rows", async () => {
+  config = cfg({
+    files: { ...cfg().files, "agent.yaml": file("harness: claude\nruntime: docker\n", "h-yaml") },
+  });
+  await open();
+  const harness = screen.getByText("Harness · Claude Code");
+  const runtime = screen.getByText("Runtime · Docker");
+  expect(screen.getByText("Fixed at creation.")).toBeInTheDocument();
+  expect(harness.closest("[data-run-setting]")).toHaveAttribute("data-run-setting", "harness");
+  // Adjacent rows: the runtime row follows the harness row.
+  expect(harness.closest("[data-run-setting]")?.nextElementSibling).toBe(
+    runtime.closest("[data-run-setting]"),
+  );
+  // Claude keeps the human-only runtime Change.
+  expect(screen.getByRole("button", { name: "Change runtime" })).toBeInTheDocument();
+});
+
 test("the page: Configuration first, then the mono file tabs; a footer in the flow while clean", async () => {
   await open();
   expect(screen.getByRole("heading", { level: 1, name: "Configuration" })).toBeInTheDocument();

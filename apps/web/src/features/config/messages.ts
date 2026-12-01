@@ -197,6 +197,8 @@ export const RUN_SETTINGS_COPY = {
   useDefault: "Use default",
   /** The Runtime row's ghost action (spec §7.1a): a human may change the runtime. */
   change: "Change",
+  /** The note under the Harness row (DESIGN "Forms"): never "can't change". */
+  fixed: "Fixed at creation.",
   /** A model or effort the agent doesn't set: Claude Code picks. */
   claudeDefault: "Claude Code default",
   /** An image the agent doesn't set, before the server's image is known. */

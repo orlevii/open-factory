@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Combobox, type ComboOption } from "@/components/ui/combobox";
 import { notify } from "@/components/ui/toaster";
 import { deriveHandle } from "@/features/agents/derive-handle";
+import { SoleHarnessLine } from "@/features/agents/sole-harness-line";
 import { FormFrame, type FormFrameKind } from "@/features/settings/forms/form-frame";
 import { setupQueryOptions } from "@/features/setup/api";
 import { refreshList, withItem, writeToList } from "@/features/sheets/add-to-list";
@@ -260,6 +261,7 @@ export function NewProfileForm({
         )
       }
     >
+      <SoleHarnessLine />
       <FormField
         name="profile-displayName"
         label="Display name"

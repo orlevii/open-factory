@@ -61,6 +61,7 @@ const EFFECTIVE: NonNullable<AgentConfigResponse["effective"]> = {
 function show(
   props: HarnessProps & {
     readOnly?: boolean;
+    disabledReason?: string;
     harness?: HarnessId | null;
     onShowRaw?: (at: RawTarget) => void;
   } = {},
@@ -273,13 +274,30 @@ test("the unreadable-file note links agent.yaml to its tab", async () => {
   expect(onShowRaw).toHaveBeenCalledWith({ file: "agent.yaml" });
 });
 
-test("Fixed at creation. sits under Harness only; Runtime keeps a blank, text-free note slot", async () => {
+test("Fixed at creation. sits under Harness only; Runtime has exactly its one reserved note line, no extra slot", async () => {
   show();
   await screen.findByRole("heading", { level: 2, name: "Run settings" });
   expect(screen.getAllByText("Fixed at creation.")).toHaveLength(1);
-  const slot = runtimeRow().querySelector("p[aria-hidden='true']");
-  expect(slot).not.toBeNull();
-  expect(slot).toBeEmptyDOMElement();
+  expect(runtimeRow().querySelectorAll(".field-note")).toHaveLength(1);
+  expect(runtimeRow().querySelector("p[aria-hidden='true']")).toBeNull();
+  // The row sits in the field-stack's own gap: no wrapper margin or gap of its own.
+  expect(runtimeRow().className).not.toMatch(/\b(gap|mb|pb)-/);
+});
+
+test("an unreadable agent.yaml shows the Credential as a muted Unknown, not Pick a credential", async () => {
+  show({
+    files: { "agent.yaml": "model: [\n" },
+    effective: null,
+    harness: null,
+    disabledReason: "Unreadable.",
+  });
+  await screen.findByRole("heading", { level: 2, name: "Run settings" });
+  const select = screen.getByRole("combobox", { name: "Credential" });
+  expect(select).toHaveTextContent("Unknown");
+  expect(select).toBeDisabled();
+  expect(select).toHaveAttribute("data-placeholder");
+  expect(screen.queryByText("Pick a credential")).toBeNull();
+  expect(screen.getAllByText("Fix agent.yaml to change these.").length).toBeGreaterThan(0);
 });
 
 test("read-only page: set rows are text (credential, image, warm window), with no input or select", async () => {

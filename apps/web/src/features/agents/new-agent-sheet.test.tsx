@@ -185,22 +185,41 @@ test("Create with no harness installed sends nothing, saying it isn't installed"
         json({ harnesses: [{ ...harnessesBody.harnesses[0], installed: false }] }),
     },
   });
-  // The Harness line's own inline error, there before any Create: not "Still checking...".
+  // On open: the standing condition as a muted warning (the Credentials note's), not the crimson error.
   const note = (
     await within(dialog).findByText("Claude Code isn't installed on this server.")
   ).closest("p");
   expect(note).toHaveAttribute("id", "harness-line-error");
-  expect(note?.querySelector("svg")).not.toBeNull();
+  expect(note).toHaveAttribute("data-tone", "warning");
+  expect(note?.className).not.toContain("text-destructive");
+  expect(note?.querySelector("svg")?.getAttribute("class")).toContain("text-warning");
   // Exposed in the line's live region and described by it.
-  expect(note?.closest("[role=status]")).not.toBeNull();
-  expect(within(dialog).getByText(/^Harness · None/)).toHaveAttribute(
+  const region = note?.closest("[role=status]");
+  expect(region).not.toBeNull();
+  // The line keeps the harness name, never "None".
+  expect(within(dialog).getByText(/^Harness · Claude Code/)).toHaveAttribute(
     "aria-describedby",
     "harness-line-error",
   );
+  expect(within(dialog).queryByText(/Harness · None/)).toBeNull();
   expect(within(dialog).queryByText(/Still checking/)).toBeNull();
   await userEvent.type(handle(), "dev");
   await userEvent.click(create());
-  expect(within(dialog).queryByText("Harness · Claude Code")).toBeNull();
+  // A press escalates the same sentence to the crimson alert, inside the same region (announced again).
+  await waitFor(() =>
+    expect(
+      within(dialog).getByText("Claude Code isn't installed on this server.").closest("p"),
+    ).toHaveAttribute("data-tone", "error"),
+  );
+  const alert = within(dialog)
+    .getByText("Claude Code isn't installed on this server.")
+    .closest("p");
+  expect(alert).toHaveAttribute("id", "harness-line-error");
+  expect(alert?.className).toContain("text-destructive");
+  expect(region).toContainElement(alert);
+  expect(within(dialog).getAllByText("Claude Code isn't installed on this server.")).toHaveLength(
+    1,
+  );
   expect(posts(api)).toHaveLength(0);
 });
 

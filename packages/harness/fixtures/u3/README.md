@@ -20,3 +20,4 @@ became `/spike/work` and the home dir `/home/user` (also inside streamed `text_d
 | `partial-thinking-summaries-forward-subagent` | Thinking summaries, and a foreground Agent result with `totalToolUseCount`, `totalTokens`, `totalDurationMs` |
 | `control-initialize-commands` | Lines 1-2 of the spike trace: the `initialize` `control_request` and its `control_response` with 56 `commands` (`builtin`, `aliases`) and `claude_code_version` (U3 §13.3) |
 | `slash-local-commands` | Lines 28-39 of `slash-raw-skills-and-builtins`: raw `/context`, `/cost` and `/usage`, each a `<synthetic>` assistant line and a `result` with `local_command` and the printed `result` text |
+| `control-initialize-2.1.331-internal` | Claude Code 2.1.331's `initialize` answer, cut to the one entry the smoke logged as malformed (`__remote-workflow`, a `builtin` for server-launched sessions) plus a skill; the entry text is as the smoke printed it |

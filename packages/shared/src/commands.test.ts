@@ -104,3 +104,28 @@ test("an unknown /path is text, even on several lines", () =>
   expect(classifyInput("/Users/or/log.txt shows:\nError", new Set())).toEqual({ kind: "text" }));
 test("aliases count as known", () =>
   expect(classifyInput("/cost", new Set(["cost"]))).toMatchObject({ kind: "command" }));
+
+test("an internal built-in (a `_` name, builtin) is left out without a warning", () => {
+  const dropped: unknown[] = [];
+  const kept = parseCommands(
+    [
+      ok("__remote-workflow", {
+        description:
+          "Run the workflow script delivered in this session environment (server-launched sessions only)",
+        builtin: true,
+      }),
+      ok("fine"),
+    ],
+    (e) => dropped.push(e),
+  );
+  expect(kept.map((c) => c.name)).toEqual(["fine"]);
+  expect(dropped).toEqual([]);
+});
+
+test("a `_` name that is not a builtin is still a warned drop", () => {
+  const dropped: unknown[] = [];
+  expect(
+    parseCommands([ok("_skill"), ok("_b", { builtin: false })], (e) => dropped.push(e)),
+  ).toEqual([]);
+  expect(dropped).toHaveLength(2);
+});

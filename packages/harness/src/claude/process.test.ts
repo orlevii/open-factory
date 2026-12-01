@@ -358,7 +358,7 @@ describe("commands", () => {
     expect(typeof init.request_id).toBe("string");
     t.emitStdout(initAnswer(init.request_id));
     const list = await p.commands();
-    // 56 in the trace; `__remote-workflow` (a refused built-in) fails the name format and is dropped.
+    // 56 in the trace; `__remote-workflow` (an internal built-in) is left out.
     expect(list).toHaveLength(55);
     expect(list?.find((c) => c.name === "__remote-workflow")).toBeUndefined();
     expect(list?.find((c) => c.name === "spike-echo")).toEqual({
@@ -512,6 +512,34 @@ test("malformed command entries are dropped with a warning; a bad version is ign
   expect((await p.commands())?.map((c) => c.name)).toEqual(["ok"]);
   expect(p.harnessVersion).toBeUndefined();
   expect(warns.filter((m) => m === "dropped a malformed command entry")).toHaveLength(2);
+});
+
+test("Claude Code 2.1.331's command list (with __remote-workflow) logs no drop", async () => {
+  const trace = readFixture("u3/control-initialize-2.1.331-internal") as {
+    response: { response: object };
+  }[];
+  const warns: string[] = [];
+  const t = new FakeTransport();
+  const p = new ClaudeProcess(spec("c"), {}, t, {
+    debug() {},
+    error() {},
+    warn: (_o, msg) => void warns.push(msg),
+  });
+  await tick();
+  const [init] = written(t);
+  t.emitStdout(
+    JSON.stringify({
+      type: "control_response",
+      response: {
+        subtype: "success",
+        request_id: init.request_id,
+        response: trace[0]?.response.response,
+      },
+    }),
+  );
+  expect((await p.commands())?.map((c) => c.name)).toEqual(["heron-fact"]);
+  expect(p.harnessVersion).toBe("2.1.331");
+  expect(warns).toEqual([]);
 });
 
 // U3 §11.2: every event carries its stdout line number beside it, never inside it.

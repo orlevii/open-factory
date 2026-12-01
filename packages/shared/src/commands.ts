@@ -24,6 +24,18 @@ export const commandSchema = z.object({
 export type Command = z.infer<typeof commandSchema>;
 
 /**
+ * Claude Code's own plumbing commands: a built-in whose name starts with `_` (2.1.331's `__remote-workflow`, "server-
+ * launched sessions only"). Not something a human types, and the name format refuses a leading `_` anyway, so they
+ * are left out on purpose, without a warning. A skill or a non-builtin with a `_` name is still a malformed entry.
+ */
+const isInternalCommand = (c: unknown): boolean =>
+  typeof c === "object" &&
+  c !== null &&
+  (c as { builtin?: unknown }).builtin === true &&
+  typeof (c as { name?: unknown }).name === "string" &&
+  (c as { name: string }).name.startsWith("_");
+
+/**
  * The well-formed entries of a raw list, at most MAX_COMMANDS. Applied where the list is parsed (the harness) and
  * again where it is stored (the server). `onDrop` hears each malformed entry, so a dropped `builtin` mark is visible.
  */
@@ -31,6 +43,7 @@ export function parseCommands(raw: unknown[], onDrop?: (entry: unknown) => void)
   const out: Command[] = [];
   for (const c of raw) {
     if (out.length >= MAX_COMMANDS) break;
+    if (isInternalCommand(c)) continue;
     const r = commandSchema.safeParse(c);
     if (r.success) out.push(r.data);
     else onDrop?.(c);

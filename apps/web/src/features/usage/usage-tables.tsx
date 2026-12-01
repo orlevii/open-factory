@@ -14,7 +14,7 @@ export const td = "py-1.5 pr-4 align-top last:pr-0";
 export const tdNum = `${td} text-right tabular-nums`;
 
 const allTokens = (t: Totals) =>
-  t.inputTokens + t.outputTokens + t.cacheWriteTokens + t.cacheReadTokens;
+  t.inputTokens + t.outputTokens + t.cacheWriteTokens + t.cachedInputTokens;
 
 /** An h2 and its real `<table>`, named by the heading; `note` sits between them. */
 function Section({

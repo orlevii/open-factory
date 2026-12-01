@@ -12,7 +12,7 @@ function day(date: string, costUsd: number, turns: number): DayUsage {
     inputTokens: 0,
     outputTokens: 0,
     cacheWriteTokens: 0,
-    cacheReadTokens: 0,
+    cachedInputTokens: 0,
   };
 }
 

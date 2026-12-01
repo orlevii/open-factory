@@ -251,7 +251,7 @@ describe("usage in the tree (S10 §12.1)", () => {
     inputTokens: 0,
     outputTokens: 0,
     cacheWriteTokens: 0,
-    cacheReadTokens: 0,
+    cachedInputTokens: 0,
     turns,
   });
   const usageRow = (

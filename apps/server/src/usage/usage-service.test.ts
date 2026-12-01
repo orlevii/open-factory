@@ -31,7 +31,7 @@ type Seed = {
   inputTokens: number | null;
   outputTokens: number | null;
   cacheWriteTokens: number | null;
-  cacheReadTokens: number | null;
+  cachedInputTokens: number | null;
   model: string | null;
   taskId: string | null;
   credentialId: string | null;
@@ -92,7 +92,7 @@ function turn(
     inputTokens: micros === null ? null : 100 + n,
     outputTokens: micros === null ? null : 10 + n,
     cacheWriteTokens: micros === null ? null : n,
-    cacheReadTokens: micros === null ? null : 2 * n,
+    cachedInputTokens: micros === null ? null : 2 * n,
     model: o.model === undefined ? "claude-opus" : o.model,
     taskId: o.task ?? null,
     credentialId: o.cred === undefined ? "c-a" : o.cred,
@@ -141,7 +141,7 @@ const zero = (): Totals => ({
   inputTokens: 0,
   outputTokens: 0,
   cacheWriteTokens: 0,
-  cacheReadTokens: 0,
+  cachedInputTokens: 0,
   turns: 0,
 });
 /** Sums the seeded objects (closed turns only, NULLs as 0); cost is summed in exact micro-dollars. */
@@ -157,7 +157,7 @@ function reference(pred: (s: Seed) => boolean): Totals {
     r.inputTokens += s.inputTokens ?? 0;
     r.outputTokens += s.outputTokens ?? 0;
     r.cacheWriteTokens += s.cacheWriteTokens ?? 0;
-    r.cacheReadTokens += s.cacheReadTokens ?? 0;
+    r.cachedInputTokens += s.cachedInputTokens ?? 0;
     r.turns++;
   }
   r.costUsd = r.turns > 0 && costed === 0 ? null : micros / 1e6;
@@ -172,7 +172,7 @@ const add = (a: Totals, b: Totals): Totals => ({
   inputTokens: a.inputTokens + b.inputTokens,
   outputTokens: a.outputTokens + b.outputTokens,
   cacheWriteTokens: a.cacheWriteTokens + b.cacheWriteTokens,
-  cacheReadTokens: a.cacheReadTokens + b.cacheReadTokens,
+  cachedInputTokens: a.cachedInputTokens + b.cachedInputTokens,
   turns: a.turns + b.turns,
 });
 const sumOf = (xs: Totals[]) => xs.reduce(add, zero());
@@ -182,7 +182,7 @@ const strip = <T extends Totals>(x: T): Totals => ({
   inputTokens: x.inputTokens,
   outputTokens: x.outputTokens,
   cacheWriteTokens: x.cacheWriteTokens,
-  cacheReadTokens: x.cacheReadTokens,
+  cachedInputTokens: x.cachedInputTokens,
   turns: x.turns,
 });
 
@@ -247,7 +247,7 @@ beforeAll(async () => {
       inputTokens: s.inputTokens,
       outputTokens: s.outputTokens,
       cacheWriteTokens: s.cacheWriteTokens,
-      cachedInputTokens: s.cacheReadTokens,
+      cachedInputTokens: s.cachedInputTokens,
       model: s.model,
       taskId: s.taskId,
       credentialId: s.credentialId,
@@ -547,7 +547,7 @@ test("the open turn is excluded everywhere and the NULL-cost turn counts with un
     costUsd: null,
     costComplete: false,
     inputTokens: 0,
-    cacheReadTokens: 0,
+    cachedInputTokens: 0,
   });
   const page = await usage.agent(await refOfHandle(t.db, "lead"), 7);
   expect(page?.byTask.map((k) => k.key)).not.toContain(taskKey.get("task3"));

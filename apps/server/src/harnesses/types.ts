@@ -1,5 +1,5 @@
 import type { HarnessDriver } from "@open-factory/harness";
-import type { HarnessCapabilities, HarnessEvent, HarnessId } from "@open-factory/shared";
+import type { CredentialKind, HarnessCapabilities, HarnessEvent, HarnessId } from "@open-factory/shared";
 
 export type VerifyResult =
   | { ok: true }
@@ -34,7 +34,7 @@ export interface HarnessAdapter {
   };
   harnessCapabilities: HarnessCapabilities;
   runtimes: readonly ("docker" | "local")[];
-  credentialKinds: readonly string[];
+  credentialKinds: readonly CredentialKind[];
   /** The harness-owned files in `config/`. */
   configFiles: readonly string[];
   models(): Promise<ModelInfo[]>;

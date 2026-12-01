@@ -11,12 +11,10 @@ import type { DockerClient, ExecStream } from "./client.ts";
 import type { ContainerManager } from "./containers.ts";
 
 /** Lives in the container's own `/tmp`: `/run/open-factory` is root-owned and not writable by `agent` (V4). */
-export const CLAUDE_PID_FILE = "/tmp/open-factory-claude.pid";
-/** A fixed script (spec §11.3): the Claude path and its arguments are argv entries (`$0`, `$@`), never interpolated. */
-export const CLAUDE_WRAPPER = 'echo $$ > /tmp/open-factory-claude.pid && exec "$0" "$@"';
+export const HARNESS_PID_FILE = "/tmp/open-factory-harness.pid";
+/** A fixed script (spec §11.3): the harness path and its arguments are argv entries (`$0`, `$@`), never interpolated. */
+export const HARNESS_WRAPPER = 'echo $$ > /tmp/open-factory-harness.pid && exec "$0" "$@"';
 const AGENT_USER = "agent";
-/** `/proc/<pid>/comm` of the process terminate may signal (the fake claude sets `process.title` to match). */
-const CLAUDE_COMM = "claude";
 /** terminate never hangs a stop on a daemon that doesn't answer: past this it reports failure. */
 export const TERMINATE_BOUND_MS = 5_000;
 
@@ -36,12 +34,14 @@ const lines = (input: Readable, queue: AsyncQueue<string>) =>
   });
 
 /**
- * Claude in the agent's container through one hijacked `docker exec -i -u agent -w <workdir>` (spec §11.3).
+ * The harness in the agent's container through one hijacked `docker exec -i -u agent -w <workdir>` (spec §11.3).
  * Uses `spec.docker.containerId`, `spec.docker.bin`, `spec.cwd` and `spec.env` (the complete exec env).
  */
 export function dockerTransport(d: {
   docker: DockerClient;
   containers: ContainerManager;
+  /** The `/proc/<pid>/comm` of the process terminate may signal: the adapter's `binary.name`. */
+  commOf: () => string;
 }): TransportFactory {
   return (spec, args): Transport => {
     const stdout = new AsyncQueue<string>();
@@ -64,7 +64,7 @@ export function dockerTransport(d: {
     const started: Promise<ExecStream | undefined> = container
       ? d.docker
           .execStream(container.containerId, {
-            cmd: ["sh", "-c", CLAUDE_WRAPPER, container.bin, ...args],
+            cmd: ["sh", "-c", HARNESS_WRAPPER, container.bin, ...args],
             user: AGENT_USER,
             workdir: spec.cwd,
             env: Object.entries(spec.env).map(([k, v]) => `${k}=${v}`),
@@ -102,19 +102,19 @@ export function dockerTransport(d: {
     };
 
     /**
-     * cat the pid file, parse it strictly, require comm == claude, then `kill -TERM` as agent. Argv only.
+     * cat the pid file, parse it strictly, require comm == the harness binary, then `kill -TERM` as agent. Argv only.
      * Trust boundary: the pid file and comm are agent-controlled. A forged value can only make the factory SIGTERM
      * another `agent`-owned process in this same container (own pid namespace, no root); the stop then times out
      * and falls back to the container stop.
      * `live()` turns false once terminate's bound has passed, so a late-answering daemon gets no further exec.
      */
-    const signalClaude = async (live: () => boolean): Promise<boolean> => {
+    const signalHarness = async (live: () => boolean): Promise<boolean> => {
       const s = await started;
       if (!s || settled || !live()) return false;
-      const pid = parsePid((await run(["cat", CLAUDE_PID_FILE])).stdout);
+      const pid = parsePid((await run(["cat", HARNESS_PID_FILE])).stdout);
       if (!pid || !live()) return false;
       const comm = (await run(["cat", `/proc/${pid}/comm`])).stdout.trim();
-      if (comm !== CLAUDE_COMM || !live()) return false;
+      if (comm !== d.commOf() || !live()) return false;
       return (await run(["kill", "-TERM", String(pid)])).code === 0;
     };
 
@@ -150,7 +150,7 @@ export function dockerTransport(d: {
           }, TERMINATE_BOUND_MS);
         });
         try {
-          return await Promise.race([signalClaude(() => !expired), timeout]);
+          return await Promise.race([signalHarness(() => !expired), timeout]);
         } catch {
           return false;
         } finally {

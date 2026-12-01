@@ -113,7 +113,12 @@ test("a runtime change (local → docker) waits for idle; the old process is cle
   const containers: DockerDeps["containers"] = {
     ensure: async () => {
       ops.push("ensure");
-      return { containerId: "c1", action: "created" as const, imageId: "sha256:img" };
+      return {
+        containerId: "c1",
+        action: "created" as const,
+        imageId: "sha256:img",
+        harnessVersions: {},
+      };
     },
     stopIfRunning: async () => true,
     forceRemove: async () => true,

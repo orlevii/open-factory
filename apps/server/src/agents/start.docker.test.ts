@@ -15,18 +15,13 @@ import { createHarnessRegistry } from "../harnesses/registry.ts";
 import { fakeKits } from "../kits/testing/fake-kits.ts";
 import { Neighborhood } from "../messaging/neighborhood.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
+import { ContainerManager, containerName, LABEL_AGENT_ID } from "../runtime/docker/containers.ts";
 import {
-  ContainerManager,
-  containerName,
-  LABEL_AGENT_ID,
-  LABEL_CLAUDE_CODE_VERSION,
-} from "../runtime/docker/containers.ts";
-import {
-  CLAUDE_PID_FILE,
-  CLAUDE_WRAPPER,
+  HARNESS_PID_FILE,
+  HARNESS_WRAPPER,
   dockerTransport,
 } from "../runtime/docker/exec-transport.ts";
-import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
+import { FakeDockerClient, testImageLabels } from "../runtime/docker/testing/fake-docker.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { hostOnlyLibrary } from "../test/library.ts";
 import {
@@ -171,7 +166,7 @@ async function setup(
   const docker = new FakeDockerClient();
   docker.images.set(IMAGE, {
     id: "sha256:img1",
-    labels: { [LABEL_CLAUDE_CODE_VERSION]: "2.1.327" },
+    labels: { "io.open-factory.claude.version": "2.1.327" },
   });
   // A non-root host user whatever runs the tests.
   const containers = new ContainerManager({
@@ -179,6 +174,7 @@ async function setup(
     log: silentLog,
     uid: 501,
     gid: 20,
+    imageLabels: testImageLabels,
   });
   const realPrepare = workspace.prepare.bind(workspace);
   vi.spyOn(workspace, "prepare").mockImplementation(async (i) => {
@@ -193,7 +189,10 @@ async function setup(
     warmWindowMinutes: () => 70,
   });
   const driver = createClaudeDriver({
-    transports: { local: localTransport, docker: dockerTransport({ docker, containers }) },
+    transports: {
+      local: localTransport,
+      docker: dockerTransport({ docker, containers, commOf: () => "claude" }),
+    },
   });
   const harnesses = createHarnessRegistry([
     createClaudeAdapter({
@@ -304,7 +303,7 @@ test("a Docker wake stops a running container, prepares, ensures, then execs", a
   expect(exec?.args[0]).toBe(container(w)?.id);
   expect(o.user).toBe("agent");
   expect(o.workdir).toBe(w.workdir);
-  expect(o.cmd.slice(0, 4)).toEqual(["sh", "-c", CLAUDE_WRAPPER, w.fakeBin]);
+  expect(o.cmd.slice(0, 4)).toEqual(["sh", "-c", HARNESS_WRAPPER, w.fakeBin]);
   const env = Object.fromEntries(o.env.map((kv) => kv.split(/=(.*)/s).slice(0, 2)));
   expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe("tok-1");
   expect(env.CLAUDE_CONFIG_DIR).toBe(path.join(w.workdir, ".claude-config"));
@@ -733,7 +732,7 @@ test.each(["abc", "0", "-5", "12345678901"])(
     // `exited` is appended mid-job and the slot is released further down that same job: let the job finish.
     await w.rt.settled();
 
-    expect(execRuns(w)).toContainEqual(["cat", CLAUDE_PID_FILE]);
+    expect(execRuns(w)).toContainEqual(["cat", HARNESS_PID_FILE]);
     expect(execRuns(w).some((cmd) => cmd[0] === "kill")).toBe(false);
     const evs = await events(w);
     expect(evs).toContainEqual({ type: "stop_escalated", how: "container_stop" });

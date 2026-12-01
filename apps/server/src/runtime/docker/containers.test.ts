@@ -18,7 +18,7 @@ import {
 } from "../../workspace/mounts.ts";
 import type { ContainerCreateOptions } from "./client.ts";
 import { ContainerManager, containerName, createOptions, specHash } from "./containers.ts";
-import { FakeDockerClient } from "./testing/fake-docker.ts";
+import { FakeDockerClient, testImageLabels } from "./testing/fake-docker.ts";
 
 const log = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
 const tmp = (p: string) => realpathSync(mkdtempSync(path.join(os.tmpdir(), p)));
@@ -55,9 +55,9 @@ beforeEach(() => {
   docker = new FakeDockerClient();
   docker.images.set(IMAGE, {
     id: "sha256:img1",
-    labels: { "io.open-factory.claude-code.version": "2.1.327" },
+    labels: { "io.open-factory.claude.version": "2.1.327" },
   });
-  mgr = new ContainerManager({ docker, log, uid: 501, gid: 20 });
+  mgr = new ContainerManager({ docker, log, uid: 501, gid: 20, imageLabels: testImageLabels });
 });
 
 afterEach(() => {
@@ -150,6 +150,17 @@ test("pull only when missing", async () => {
   );
 });
 
+test("a container reports the harness version from the image label", async () => {
+  const r = await mgr.ensure({
+    agentId: AGENT,
+    ref: "p3dh8vcn",
+    image: IMAGE,
+    mounts,
+    mountCheck: ctx,
+  });
+  expect(r.harnessVersions).toEqual({ claude: "2.1.327" });
+});
+
 test("first ensure creates with the checked mounts, starts and waits for the ready marker as root", async () => {
   const r = await mgr.ensure({
     agentId: AGENT,
@@ -162,7 +173,7 @@ test("first ensure creates with the checked mounts, starts and waits for the rea
     containerId: "c1",
     action: "created",
     imageId: "sha256:img1",
-    claudeCodeVersion: "2.1.327",
+    harnessVersions: { claude: "2.1.327" },
   });
   const create = docker.calls.find((c) => c.op === "create")?.args[0] as ContainerCreateOptions;
   expect(create.name).toBe("open-factory-p3dh8vcn");
@@ -213,7 +224,12 @@ test("re-creates on hash change, starts on match", async () => {
     mounts,
     mountCheck: ctx,
   });
-  expect(re).toEqual({ containerId: "c2", action: "recreated", imageId: "sha256:img2" });
+  expect(re).toEqual({
+    containerId: "c2",
+    action: "recreated",
+    imageId: "sha256:img2",
+    harnessVersions: {},
+  });
   const ops = docker.ops();
   expect(ops.indexOf("stop")).toBeLessThan(ops.indexOf("remove"));
   expect(ops.indexOf("remove")).toBeLessThan(ops.indexOf("create"));
@@ -327,7 +343,7 @@ test("root host user is refused, even when non-root ids are injected", async () 
         mgr.ensure({ agentId: AGENT, ref: "p3dh8vcn", image: IMAGE, mounts, mountCheck: ctx }),
       ).rejects.toThrow("The factory runs as root; Docker agents need a non-root host user.");
       await expect(
-        new ContainerManager({ docker, log }).ensure({
+        new ContainerManager({ docker, log, imageLabels: testImageLabels }).ensure({
           agentId: AGENT,
           ref: "p3dh8vcn",
           image: IMAGE,

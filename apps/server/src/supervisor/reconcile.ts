@@ -43,7 +43,7 @@ export interface ReconcileDeps {
 export const ATTEMPT_CUT_SHORT = "The factory restarted during a recovery attempt.";
 
 const hasProcess = (j: AgentRecord["runtimeJournal"]) =>
-  Boolean(j?.claude) || Boolean(j?.descendants?.length);
+  Boolean(j?.proc) || Boolean(j?.descendants?.length);
 
 /**
  * Boot reconciliation (spec §5.7), in `buildApp` after the migrations and before the server listens, before any runtime

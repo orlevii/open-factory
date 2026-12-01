@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { Neighborhood } from "../messaging/neighborhood.ts";
 import { Router } from "../messaging/router.ts";
 import { ContainerManager, LABEL_AGENT_ID } from "../runtime/docker/containers.ts";
-import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
+import { FakeDockerClient, testImageLabels } from "../runtime/docker/testing/fake-docker.ts";
 import { TerminateService } from "../spawning/terminate-service.ts";
 import { seedTestUser, testRef } from "../test/principals.ts";
 import type { MountCheckContext } from "../workspace/mounts.ts";
@@ -52,7 +52,12 @@ function fakeContainers() {
     port: {
       ensure: async () => {
         ops.push("ensure");
-        return { containerId: "c1", action: "created" as const, imageId: "sha256:img" };
+        return {
+          containerId: "c1",
+          action: "created" as const,
+          imageId: "sha256:img",
+          harnessVersions: {},
+        };
       },
       stopIfRunning: async () => {
         ops.push("stop");
@@ -510,6 +515,7 @@ async function world(o: { memberUpdateDebounceMs?: number } = {}) {
     log: silentLog,
     uid: 501,
     gid: 20,
+    imageLabels: testImageLabels,
   });
   const prepareEntered = deferred();
   const gates = {

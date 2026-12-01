@@ -1054,7 +1054,7 @@ describe("U3 §13.3: stored commands and GET /api/agents/:ref/commands", () => {
     expect(body.stale).toBe(false);
     expect(Number.isNaN(Date.parse(body.at))).toBe(false);
     const [row] = await s.db.select().from(schema.agentCommands);
-    expect(row).toMatchObject({ commands: list, claudeCodeVersion: "2.1.327" });
+    expect(row).toMatchObject({ commands: list, harnessVersion: "2.1.327" });
     // Never on agent reads: not a column of agents, never in a summary.
     expect(Object.keys(schema.agents)).not.toContain("commands");
     const detail = await s.app.inject({
@@ -1082,7 +1082,7 @@ describe("U3 §13.3: stored commands and GET /api/agents/:ref/commands", () => {
     const row = await s.app.store.agentCommands(agent.id);
     expect(row?.commands).toHaveLength(500);
     expect(row?.commands[0]?.name).toBe("s0");
-    expect(row?.claudeCodeVersion).toBeNull();
+    expect(row?.harnessVersion).toBeNull();
     // Put the session's list back for the next test.
     await s.app.store.saveCommands(agent.id, list, "2.1.327");
   });

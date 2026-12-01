@@ -1,6 +1,14 @@
 import type { ReactNode } from "react";
 import { cn } from "cn";
 
+/** The track and segment looks, shared by the wrapping variant and by Radix radiogroups (Harness) that need the same
+ *  content-width track: segments wrap their text at 200% zoom or 375px and keep a 40px touch target. */
+export const SEGMENT_TRACK_WRAP = "inline-flex max-w-full flex-wrap justify-self-start gap-0.5 rounded-lg bg-muted p-0.5 dark:bg-background";
+export const SEGMENT_WRAP = cn(
+  "flex min-h-8 min-w-0 items-center justify-center rounded-md border border-transparent px-2.5 py-1 text-sm text-muted-foreground transition-[background-color,color,border-color] duration-150 ease-(--ease-out) [overflow-wrap:anywhere] hover:text-foreground pointer-coarse:min-h-10",
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+);
+
 /** 2–4 short fixed choices as native radios (arrow keys and form semantics for free). Options from data,
  *  or more than four, belong in a Select (DESIGN.md → Form controls). */
 export function SegmentedControl<V extends string | number>(p: {
@@ -12,7 +20,9 @@ export function SegmentedControl<V extends string | number>(p: {
     unavailable?: boolean; describedBy?: string;
   }[];
   onChange(value: V): void;
-  size?: "sm" | "default"; block?: boolean; className?: string;
+  size?: "sm" | "default"; block?: boolean;
+  /** Segments may wrap their text and the track grow, for long or translated labels. */
+  wrap?: boolean; className?: string;
   /** Ids of the notes that describe the whole group. */
   describedBy?: string;
   /** The field's id, and whether its value is flagged: the group is what an error focuses (its first radio). */
@@ -24,8 +34,8 @@ export function SegmentedControl<V extends string | number>(p: {
       <div
         data-slot="segmented-track"
         className={cn(
-          "inline-flex max-w-full rounded-lg bg-muted p-0.5 dark:bg-background pointer-coarse:h-9",
-          p.size === "sm" ? "h-7" : "h-8",
+          "inline-flex max-w-full rounded-lg bg-muted p-0.5 dark:bg-background",
+          p.wrap ? SEGMENT_TRACK_WRAP : cn("pointer-coarse:h-9", p.size === "sm" ? "h-7" : "h-8"),
           p.block && "flex w-full",
         )}
       >
@@ -33,7 +43,9 @@ export function SegmentedControl<V extends string | number>(p: {
           <label
             key={String(o.value)}
             className={cn(
-              "flex h-full min-w-0 cursor-pointer items-center justify-center rounded-md border border-transparent px-2.5 text-sm whitespace-nowrap text-muted-foreground transition-[background-color,color,border-color] duration-150 ease-(--ease-out) hover:text-foreground",
+              p.wrap
+                ? cn(SEGMENT_WRAP, "cursor-pointer")
+                : "flex h-full min-w-0 cursor-pointer items-center justify-center rounded-md border border-transparent px-2.5 text-sm whitespace-nowrap text-muted-foreground transition-[background-color,color,border-color] duration-150 ease-(--ease-out) hover:text-foreground",
               "has-checked:border-border has-checked:bg-card has-checked:text-foreground dark:has-checked:bg-accent",
               "has-aria-disabled:cursor-not-allowed has-aria-disabled:text-muted-foreground has-aria-disabled:hover:text-muted-foreground",
               "has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring",

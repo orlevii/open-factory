@@ -28,7 +28,7 @@ import {
 let h: AgentServiceHarness;
 const human: Actor = { kind: "human", ref: "k7x2m9qd", handle: "or" };
 
-const leadYaml = "description: Leads the team.\nruntime: local\n";
+const leadYaml = "description: Leads the team.\nharness: claude\nruntime: local\n";
 const idOf = async (handle: string) => {
   const [r] = await agentRecords(h.db).where(eq(schema.principals.handle, handle));
   if (!r) throw new Error(`no agent ${handle}`);
@@ -54,11 +54,11 @@ beforeAll(async () => {
   await h.addProject("app");
   await h.addCredential("work");
   h.writeProfile("lead", leadYaml);
-  h.writeProfile("broken", "description: Broken.\nruntime: nonsense\n");
+  h.writeProfile("broken", "harness: claude\ndescription: Broken.\nruntime: nonsense\n");
   h.writeProfile(
     "dev",
     [
-      "display_name: Developer",
+      "harness: claude\ndisplay_name: Developer",
       "description: Builds things.",
       "# the model is the team's pick",
       "effort: high",
@@ -88,6 +88,7 @@ test("create copies the profile into config/: the four files, skills/ and avatar
   const text = readFileSync(path.join(config, "agent.yaml"), "utf8");
   expect(text).toContain("# the model is the team's pick");
   expect(parse(text)).toEqual({
+    harness: "claude",
     effort: "high",
     env: { LOG_LEVEL: "debug" },
     runtime: "docker",
@@ -121,7 +122,7 @@ test("the body's display name and description win over the defaults", async () =
 });
 
 test("create from profile designer: the description is the profile's; editing its AGENTS.md afterwards changes nothing", async () => {
-  h.writeProfile("designer", "description: Reviews UI.\n");
+  h.writeProfile("designer", "harness: claude\ndescription: Reviews UI.\n");
   await h.profiles.scan();
   const a = await h.svc.create(body("des-1", { profile: "designer" }), human);
   expect(a.description).toBe("Reviews UI.");
@@ -146,7 +147,7 @@ test("the agent's avatar is its own config/avatar.svg, still served after the pr
 
 test("create from an invalid profile is refused with the Profiles fix", async () => {
   // No description: profile.yaml has errors.
-  h.writeProfile("xy", "runtime: docker\n");
+  h.writeProfile("xy", "harness: claude\nruntime: docker\n");
   await h.profiles.scan();
   await expect(h.svc.create(body("from-x", { profile: "xy" }), human)).rejects.toMatchObject({
     code: "profile_invalid",
@@ -168,7 +169,7 @@ test("editing the profile afterwards changes nothing in the agent's config/ and 
   writeFileSync(path.join(tpl, "AGENTS.md"), "# a new persona\n");
   writeFileSync(
     path.join(tpl, "profile.yaml"),
-    "display_name: Developer\ndescription: Builds things.\neffort: low\n",
+    "harness: claude\ndisplay_name: Developer\ndescription: Builds things.\neffort: low\n",
   );
   writeFileSync(path.join(tpl, "avatar.svg"), "<svg id='new'/>");
   await h.profiles.scan();
@@ -181,14 +182,14 @@ test("editing the profile afterwards changes nothing in the agent's config/ and 
 });
 
 test("create from a profile that names no runtime writes docker", async () => {
-  h.writeProfile("plain", "description: Plain.\n");
+  h.writeProfile("plain", "harness: claude\ndescription: Plain.\n");
   await h.profiles.scan();
   await h.svc.create(body("rt-default", { profile: "plain" }), human);
   expect(await agentYamlOf("rt-default")).toMatchObject({ runtime: "docker" });
 });
 
 test("the runtime: the body's, else the profile's; projects and may_spawn from the body", async () => {
-  h.writeProfile("helper", "description: Helps.\n");
+  h.writeProfile("helper", "harness: claude\ndescription: Helps.\n");
   await h.profiles.scan();
   await h.svc.create(body("rt-body", { profile: "lead", runtime: "docker" }), human);
   expect(await agentYamlOf("rt-body")).toMatchObject({ runtime: "docker" });
@@ -197,6 +198,7 @@ test("the runtime: the body's, else the profile's; projects and may_spawn from t
     human,
   );
   expect(await agentYamlOf("rt-tpl")).toEqual({
+    harness: "claude",
     runtime: "local",
     projects: [],
     credential: "work",
@@ -205,7 +207,7 @@ test("the runtime: the body's, else the profile's; projects and may_spawn from t
 });
 
 test("picking runtime local needs the factory's gate, and Docker for a bypass profile", async () => {
-  h.writeProfile("bypass", "description: Bypass.\npermission_mode: bypass\n");
+  h.writeProfile("bypass", "harness: claude\ndescription: Bypass.\npermission_mode: bypass\n");
   await h.profiles.scan();
   await expect(
     h.svc.create(body("byp-1", { profile: "bypass", runtime: "local" }), human),
@@ -242,6 +244,7 @@ test("create: layout on disk, rows, projects from the body; then summary in tree
     archivedAt: null,
   });
   expect(await agentYamlOf("lead")).toEqual({
+    harness: "claude",
     runtime: "local",
     projects: ["app"],
     credential: "work",
@@ -628,7 +631,11 @@ test.each([
       },
     },
   ],
-  ["one credential", ["solo"], { yaml: { runtime: "docker", credential: "solo" } }],
+  [
+    "one credential",
+    ["solo"],
+    { yaml: { harness: "claude", runtime: "docker", credential: "solo" } },
+  ],
   [
     "two credentials",
     ["b", "a"],
@@ -642,7 +649,7 @@ test.each([
 ] as const)("create without a credential: %s", async (_n, names, want) => {
   const c = await makeAgentServiceHarness();
   try {
-    c.writeProfile("lead", "description: Leads.\n");
+    c.writeProfile("lead", "harness: claude\ndescription: Leads.\n");
     for (const n of names) await c.addCredential(n);
     const make = c.svc.create({ profile: "lead", handle: "newbie", reportsTo: "or" }, human);
     if ("error" in want) {
@@ -673,6 +680,7 @@ test.each([
 // ---------- Create without a profile (spec §8.1, PR 5 Task 1) ----------
 
 const noProfile = (handle: string, extra: Record<string, unknown> = {}) => ({
+  harness: "claude" as const,
   handle,
   reportsTo: "or",
   ...extra,
@@ -687,10 +695,29 @@ test("create without a profile: agent.yaml is the runtime and credential, an emp
   const a = await h.svc.create(noProfile("blank-1", { credential: "work" }), human);
   expect(a).toMatchObject({ handle: "blank-1", displayName: "blank-1", runtime: "docker" });
   const ref = await refFor("blank-1");
-  expect(await agentYamlOf("blank-1")).toEqual({ runtime: "docker", credential: "work" });
+  expect(await agentYamlOf("blank-1")).toEqual({
+    harness: "claude",
+    runtime: "docker",
+    credential: "work",
+  });
   expect(readFileSync(path.join(h.workdir(ref), "AGENTS.md"), "utf8")).toBe("");
   expect(readdirSync(h.configDir(ref)).sort()).toEqual(["agent.yaml"]);
   expect(h.runtimes.requestRestart).not.toHaveBeenCalled();
+});
+
+test("create writes harness: claude into agent.yaml; one that contradicts the profile's is refused", async () => {
+  await h.svc.create(body("harness-from-profile", { profile: "lead" }), human);
+  expect((await agentYamlOf("harness-from-profile")).harness).toBe("claude");
+  await h.svc.create(noProfile("harness-blank"), human);
+  expect((await agentYamlOf("harness-blank")).harness).toBe("claude");
+  await expect(
+    h.svc.create(body("harness-mismatch", { profile: "lead", harness: "codex" }) as never, human),
+  ).rejects.toMatchObject({ status: 400 });
+  const { harness: _h, ...none } = noProfile("harness-none");
+  await expect(h.svc.create(none, human)).rejects.toMatchObject({
+    extra: { fields: { harness: "Pick a harness." } },
+  });
+  expect(await agentRows("harness-none")).toEqual([]);
 });
 
 test("create without a profile writes the given kits and may_spawn; an unknown kit is refused and leaves nothing", async () => {
@@ -701,6 +728,7 @@ test("create without a profile writes the given kits and may_spawn; an unknown k
     human,
   );
   expect(await agentYamlOf("blank-2")).toEqual({
+    harness: "claude",
     runtime: "docker",
     credential: "work",
     kits: ["github"],
@@ -719,7 +747,11 @@ test("create without a profile writes the given kits and may_spawn; an unknown k
 
 test("create without a profile: the only credential is written into agent.yaml", async () => {
   await h.svc.create(noProfile("blank-4"), human);
-  expect(await agentYamlOf("blank-4")).toEqual({ runtime: "docker", credential: "work" });
+  expect(await agentYamlOf("blank-4")).toEqual({
+    harness: "claude",
+    runtime: "docker",
+    credential: "work",
+  });
 });
 
 test("create without a profile: a local runtime still needs the factory's gate", async () => {
@@ -735,9 +767,10 @@ test("create without a profile: a local runtime still needs the factory's gate",
 });
 
 test("create from a profile is unchanged by an optional profile (regression)", async () => {
-  h.writeProfile("reg", "description: Reg.\neffort: high\n");
+  h.writeProfile("reg", "harness: claude\ndescription: Reg.\neffort: high\n");
   await h.svc.create(body("from-reg", { profile: "reg" }), human);
   expect(await agentYamlOf("from-reg")).toEqual({
+    harness: "claude",
     effort: "high",
     runtime: "docker",
     credential: "work",

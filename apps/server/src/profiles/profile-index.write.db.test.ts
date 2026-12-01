@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { schema } from "@open-factory/db";
-import { LOCAL_RUNTIME_REFUSAL } from "@open-factory/shared";
+import { HARNESS_FIXED, LOCAL_RUNTIME_REFUSAL } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { OrgRefusedError } from "../agents/errors.ts";
@@ -16,7 +16,8 @@ import {
 
 let h: ProfileHarness;
 let idx: ProfileIndex;
-const yamlOf = (n: string, extra = "") => `description: The ${n} profile.\n${extra}`;
+const yamlOf = (n: string, extra = "") =>
+  `harness: claude\ndescription: The ${n} profile.\n${extra}`;
 
 beforeAll(async () => {
   h = await makeProfileHarness();
@@ -54,7 +55,7 @@ test("an agent may edit the description and skills of a docker profile", async (
   const res = await idx.writeFile(
     "edit",
     "profile.yaml",
-    "description: Edited.\nruntime: docker\nskills: [tdd]\n",
+    "description: Edited.\nharness: claude\nruntime: docker\nskills: [tdd]\n",
     h.hashOf("edit", "profile.yaml"),
     agent,
   );
@@ -85,6 +86,25 @@ test("a human write keeps today's behaviour: saved with errors", async () => {
   expect(res.issues.some((i) => i.severity === "error")).toBe(true);
   expect(h.read("hum", "profile.yaml")).toContain("modle");
 });
+
+test.each([
+  ["edited", "harness: codex\ndescription: x\n"],
+  ["removed", "description: x\n"],
+])(
+  "a human's raw profile.yaml write with harness %s is refused with HARNESS_FIXED and the file is untouched",
+  async (_n, content) => {
+    h.write("fixed-h");
+    await idx.scan();
+    const before = h.read("fixed-h", "profile.yaml");
+    await expect(
+      idx.writeFile("fixed-h", "profile.yaml", content, h.hashOf("fixed-h", "profile.yaml"), human),
+    ).rejects.toMatchObject({
+      code: "invalid_config",
+      extra: { issues: [{ file: "profile.yaml", path: "harness", message: HARNESS_FIXED }] },
+    });
+    expect(h.read("fixed-h", "profile.yaml")).toBe(before);
+  },
+);
 
 test("two concurrent writes with the same baseHash give one success and one 409", async () => {
   h.write("race");
@@ -118,7 +138,7 @@ test("a broken mcp.json: an agent edit of settings.json passes, and the fix of m
 });
 
 test("an unparseable current profile.yaml refuses every agent write", async () => {
-  h.write("badyaml", { "profile.yaml": "description: [\n" });
+  h.write("badyaml", { "profile.yaml": "harness: claude\ndescription: [\n" });
   await idx.scan();
   const expected = new OrgRefusedError("profile.yaml has errors; ask a human to fix it.");
   await expect(
@@ -199,17 +219,19 @@ test("rule 7: an agent writing runtime: local into a docker profile is refused w
 });
 
 test("the display name can be edited and the name can't", async () => {
-  h.write("designer", { "profile.yaml": "display_name: Designer\ndescription: Reviews UI.\n" });
+  h.write("designer", {
+    "profile.yaml": "harness: claude\ndisplay_name: Designer\ndescription: Reviews UI.\n",
+  });
   await idx.scan();
   // An agent whose may_spawn names the profile.
   const agentYaml = path.join(h.home, "agents", "a1b2c3d4", "config", "agent.yaml");
   mkdirSync(path.dirname(agentYaml), { recursive: true });
-  writeFileSync(agentYaml, "runtime: docker\nmay_spawn: [designer]\n");
+  writeFileSync(agentYaml, "harness: claude\nruntime: docker\nmay_spawn: [designer]\n");
 
   await idx.writeFile(
     "designer",
     "profile.yaml",
-    "display_name: UI Reviewer\ndescription: Reviews UI.\n",
+    "harness: claude\ndisplay_name: UI Reviewer\ndescription: Reviews UI.\n",
     h.hashOf("designer", "profile.yaml"),
     agent,
   );
@@ -221,13 +243,15 @@ test("the display name can be edited and the name can't", async () => {
   expect(rows[0]?.config?.displayName).toBe("UI Reviewer");
   expect(rows[0]?.path).toBe(h.dirOf("designer"));
   expect((await idx.names()).filter((n) => n === "designer")).toEqual(["designer"]);
-  expect(readFileSync(agentYaml, "utf8")).toBe("runtime: docker\nmay_spawn: [designer]\n");
+  expect(readFileSync(agentYaml, "utf8")).toBe(
+    "harness: claude\nruntime: docker\nmay_spawn: [designer]\n",
+  );
 
   // profile.yaml with name: is an unknown field, for a human's save (shown) and an agent's (refused).
   const human1 = await idx.writeFile(
     "designer",
     "profile.yaml",
-    "name: renamed\ndisplay_name: UI Reviewer\ndescription: Reviews UI.\n",
+    "harness: claude\nname: renamed\ndisplay_name: UI Reviewer\ndescription: Reviews UI.\n",
     h.hashOf("designer", "profile.yaml"),
     human,
   );
@@ -238,7 +262,7 @@ test("the display name can be edited and the name can't", async () => {
   await idx.writeFile(
     "designer",
     "profile.yaml",
-    "display_name: UI Reviewer\ndescription: Reviews UI.\n",
+    "harness: claude\ndisplay_name: UI Reviewer\ndescription: Reviews UI.\n",
     h.hashOf("designer", "profile.yaml"),
     human,
   );
@@ -246,7 +270,7 @@ test("the display name can be edited and the name can't", async () => {
     idx.writeFile(
       "designer",
       "profile.yaml",
-      "name: renamed\ndescription: Reviews UI.\n",
+      "harness: claude\nname: renamed\ndescription: Reviews UI.\n",
       h.hashOf("designer", "profile.yaml"),
       agent,
     ),
@@ -279,7 +303,9 @@ test("the display name can be edited and the name can't", async () => {
 });
 
 test("the form writes display_name and description through writeConfig", async () => {
-  h.write("form", { "profile.yaml": "# mine\ndescription: Old. # note\neffort: high\n" });
+  h.write("form", {
+    "profile.yaml": "# mine\nharness: claude\ndescription: Old. # note\neffort: high\n",
+  });
   await idx.scan();
   const cfg = await idx.readConfig("form");
   expect(cfg.bundledSkills).toEqual([]);
@@ -292,7 +318,7 @@ test("the form writes display_name and description through writeConfig", async (
   );
   expect(res.changed).toBe(true);
   expect(h.read("form", "profile.yaml")).toBe(
-    "# mine\ndescription: New. # note\neffort: high\ndisplay_name: Form\n",
+    "# mine\nharness: claude\ndescription: New. # note\neffort: high\ndisplay_name: Form\n",
   );
   expect((await idx.scanOne("form"))?.config?.displayName).toBe("Form");
 });
@@ -341,7 +367,10 @@ test("the lock holds a write: a loadValid started mid-write waits and sees the w
 });
 
 test("create and remove hold the lock and both return; a readConfig started during create sees the finished profile", async () => {
-  const created = idx.create({ name: "fresh", displayName: "Fresh", description: "F." }, human);
+  const created = idx.create(
+    { harness: "claude", name: "fresh", displayName: "Fresh", description: "F." },
+    human,
+  );
   const read = idx.readConfig("fresh").catch((e) => e);
   await created;
   expect(await read).toMatchObject({ doc: expect.anything() });
@@ -378,7 +407,7 @@ test("kits: a missing kit refuses an agent's write; adding a kit a local-runtime
   kit("acme");
   await seedConfigAgent(h.db, h.home, {
     handle: "loc-kit",
-    yaml: "runtime: local\nkits: [acme]\n",
+    yaml: "harness: claude\nruntime: local\nkits: [acme]\n",
   });
   await expect(write("kits: [acme]\n")).rejects.toMatchObject({
     code: "invalid_config",

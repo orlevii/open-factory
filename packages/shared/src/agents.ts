@@ -6,6 +6,7 @@ import { capabilityViewSchema } from "./capabilities.ts";
 import { CONFIG_LIMITS } from "./config-base.ts";
 import { sessionEventSchema } from "./events.ts";
 import { handleSchema } from "./handle.ts";
+import { harnessIdSchema } from "./harnesses/index.ts";
 import { MSG } from "./messages.ts";
 import { nameSchema } from "./names.ts";
 import { EFFORTS, profileIssueSchema } from "./profiles.ts";
@@ -270,6 +271,8 @@ export const terminateAgentToolSchema = z.strictObject({ target: z.string().min(
  */
 export const createAgentBodySchema = z.object({
   profile: nameSchema.optional(),
+  /** Required for a blank agent; with a profile it is the profile's (a different one is refused). */
+  harness: harnessIdSchema.optional(),
   handle: handleSchema,
   displayName: z.string().trim().min(1, "Enter a display name.").max(80).optional(),
   description: z.string().trim().max(500).optional(),

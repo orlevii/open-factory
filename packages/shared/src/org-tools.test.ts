@@ -28,6 +28,7 @@ test("update_agent: identity fields pass; credential, projects, config and base_
 });
 
 const create = {
+  harness: "claude",
   profile: "dev",
   handle: "dev-1",
   display_name: "Dev",
@@ -42,24 +43,40 @@ test("create_agent: credential is optional and may_spawn is a list of profile na
   ).toBe(true);
 });
 
+test("create_agent without harness is refused", () => {
+  const { harness: _h, ...without } = create;
+  expect(createAgentToolSchema.safeParse(without).success).toBe(false);
+  expect(createAgentToolSchema.safeParse({ ...create, harness: "codex" }).success).toBe(false);
+});
+
 test("create_agent: runtime accepts only docker", () => {
   expect(
-    createAgentToolSchema.safeParse({ handle: "dev-1", reports_to: "@or", runtime: "docker" })
-      .success,
+    createAgentToolSchema.safeParse({
+      handle: "dev-1",
+      harness: "claude",
+      reports_to: "@or",
+      runtime: "docker",
+    }).success,
   ).toBe(true);
   expect(
-    createAgentToolSchema.safeParse({ handle: "dev-1", reports_to: "@or", runtime: "local" })
-      .success,
+    createAgentToolSchema.safeParse({
+      handle: "dev-1",
+      harness: "claude",
+      reports_to: "@or",
+      runtime: "local",
+    }).success,
   ).toBe(false);
 });
 
 test("create_agent: only handle and reports_to are required; kits and profile are optional", () => {
-  expect(createAgentToolSchema.safeParse({ handle: "dev-1", reports_to: "@or" }).success).toBe(
-    true,
-  );
+  expect(
+    createAgentToolSchema.safeParse({ handle: "dev-1", harness: "claude", reports_to: "@or" })
+      .success,
+  ).toBe(true);
   expect(
     createAgentToolSchema.safeParse({
       handle: "dev-1",
+      harness: "claude",
       reports_to: "@or",
       profile: "dev",
       kits: ["github"],
@@ -115,7 +132,7 @@ test("create_profile and write_profile_file refuse can_spawn", () => {
 });
 
 test("create_profile needs a one-line description and copies from a profile or an agent, not both", () => {
-  const ok = { name: "tt", description: "Does things" };
+  const ok = { name: "tt", description: "Does things", harness: "claude" };
   expect(createProfileToolSchema.safeParse(ok).success).toBe(true);
   expect(createProfileToolSchema.safeParse({ ...ok, from: "dev" }).success).toBe(true);
   expect(createProfileToolSchema.safeParse({ ...ok, from_agent: "<@k7x2m9qd|dev>" }).success).toBe(
@@ -126,6 +143,12 @@ test("create_profile needs a one-line description and copies from a profile or a
   const both = createProfileToolSchema.safeParse({ ...ok, from: "dev", from_agent: "dev-1" });
   expect(both.success).toBe(false);
   expect(both.error?.issues[0]?.message).toBe("Pick a profile or an agent to copy, not both.");
+});
+
+test("create_profile without harness is refused", () => {
+  expect(
+    createProfileToolSchema.safeParse({ name: "tt", description: "Does things" }).success,
+  ).toBe(false);
 });
 
 test("delete_profile takes only a name", () => {

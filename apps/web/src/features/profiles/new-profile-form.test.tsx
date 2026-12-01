@@ -155,6 +155,7 @@ test("submit sends the derived name once and reports it", async () => {
   expect(posts).toBe(1);
   expect(api.calls.find((c) => c.method === "POST")?.body).toEqual({
     name: "priya-nair",
+    harness: "claude",
     displayName: "Priya Nair",
     description: "Reviews",
   });

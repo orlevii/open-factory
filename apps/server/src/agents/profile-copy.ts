@@ -64,6 +64,8 @@ export async function readProfileCopy(
 export function agentYamlText(
   profileYaml: string,
   set: {
+    /** Written when given (a blank agent); a profile's copy already carries its own, which is never replaced. */
+    harness?: string;
     runtime: string;
     projects?: string[];
     credential?: string;
@@ -75,6 +77,7 @@ export function agentYamlText(
   const doc = parseDocument(profileYaml);
   // No profile (or an empty file) parses to no document: nothing to delete, and `set` starts a mapping.
   if (doc.contents) for (const key of [...NOT_COPIED, ...drop]) doc.delete(key);
+  if (set.harness) doc.set("harness", set.harness);
   doc.set("runtime", set.runtime);
   if (set.projects) doc.set("projects", [...new Set(set.projects)]);
   if (set.credential) doc.set("credential", set.credential);

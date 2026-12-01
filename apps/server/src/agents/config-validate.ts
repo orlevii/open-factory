@@ -5,6 +5,8 @@ import {
   CONFIG_LIMITS,
   type ConfigDoc,
   emptyDoc,
+  HARNESS_FIXED,
+  harnessIdSchema,
   isFactoryEnvName,
   isReservedEnvName,
   KIT_MSG,
@@ -19,6 +21,7 @@ import {
   touchesLocalRuntime,
 } from "@open-factory/shared";
 import { FIELD_MSG } from "../field-messages.ts";
+import { parseYaml } from "../profiles/parse.ts";
 import { redactOutput } from "../redact.ts";
 
 export type ConfigWrite = {
@@ -69,9 +72,36 @@ const runtimeOf = (d: ConfigDoc | null): string | undefined => {
   return typeof r === "string" && RUNTIMES.includes(r) ? r : undefined;
 };
 
+/** The harness a doc names; undefined when it names none we know (a hand-broken file). */
+const harnessIdOf = (d: ConfigDoc | null): string | undefined => {
+  const h = harnessIdSchema.safeParse(d?.yaml.harness);
+  return h.success ? h.data : undefined;
+};
+/** The `harness` a yaml text names, read leniently from that text alone; undefined when it names none we know. */
+const harnessOfText = (text: string | Buffer | null): string | undefined => {
+  if (text === null) return undefined;
+  const y = parseYaml(text.toString());
+  return y.error || !isRec(y.value) ? undefined : harnessIdOf({ yaml: y.value } as ConfigDoc);
+};
+
+/**
+ * The fixed-harness refusal (spec §16) read from the raw texts, for a save whose files fail the schema before the
+ * validator runs (a removed `harness:` is merely missing to it). Null when the harness is kept, or none was known.
+ */
+export function harnessChangeIssue(
+  file: "agent.yaml" | "profile.yaml",
+  was: string | Buffer | null,
+  now: string | Buffer,
+): ProfileIssue | null {
+  const before = harnessOfText(was);
+  return before !== undefined && harnessOfText(now) !== before
+    ? { severity: "error", file, path: "harness", message: HARNESS_FIXED }
+    : null;
+}
+
 /**
  * The one validator of a config write (spec §10.2), for every actor and every path (web form, raw editor, REST, org
- * tool, create). In order: the schema, `settings.json` without `env`, env tier 1 (§7.4), references, the fixed runtime
+ * tool, create). In order: the fixed harness, the schema, `settings.json` without `env`, env tier 1 (§7.4), references, the fixed runtime
  * (an agent actor can't change it; a human can, to local only while the factory allows it), then for an agent actor the I7 policy and the local-runtime rule. Any issue refuses
  * the whole write. Pure; messages carry names, never values.
  */
@@ -87,6 +117,13 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
       message,
     });
 
+  // 0. The harness is fixed at creation, for every actor, a human included (spec §16): a changed or removed value is
+  // refused whole, ahead of the schema (which would call a removed one merely missing). The yaml keys only another
+  // harness takes are unknown to the strict schema, so the neutral set plus this harness's own is already enforced.
+  const was = harnessIdOf(i.before);
+  const fixed = i.before !== null && was !== undefined && i.after.yaml.harness !== was;
+  if (fixed) issue(yamlFile, HARNESS_FIXED, "harness");
+
   // 1. The schema. Nothing below can read a doc that fails it.
   // A profile's folder name only defaults its display name, which nothing here reads.
   const schema = i.target === "agent" ? agentYamlSchema : profileYamlSchema("");
@@ -94,10 +131,12 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
   if (!parsed.success) {
     for (const z of parsed.error.issues) {
       const path = z.path.map(String).join(".");
+      if (fixed && path === "harness") continue;
       issue(yamlFile, redactOutput(schemaIssueMessage(path, z.message)), path || undefined);
     }
     return out;
   }
+  if (fixed) return out;
   const yaml = i.after.yaml;
 
   // 2. settings.json may not hold env: env has one home, the yaml (§7.3). Nor an agent's permissions.defaultMode: the

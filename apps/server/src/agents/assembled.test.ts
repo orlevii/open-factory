@@ -576,7 +576,12 @@ test("fast create answers: a handle and a manager make an agent that starts with
       method: "POST",
       url: "/api/agents",
       headers: { cookie: c },
-      payload: { handle: "dev", reportsTo: await w.refOf("or"), runtime: "local" },
+      payload: {
+        harness: "claude",
+        handle: "dev",
+        reportsTo: await w.refOf("or"),
+        runtime: "local",
+      },
     });
     expect(created.statusCode).toBe(201);
     const ref = created.json().agent.ref as string;

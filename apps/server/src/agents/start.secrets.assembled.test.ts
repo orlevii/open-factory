@@ -66,7 +66,10 @@ async function failedStart(handle: string, secretsYaml: string) {
   const agent = await t.seedAgent({ handle });
   const file = path.join(agentConfigDir(t.factoryHome, agent.ref), "agent.yaml");
   const own = JSON.parse(readFileSync(file, "utf8")) as { credential: string };
-  writeFileSync(file, `runtime: local\ncredential: ${own.credential}\n${secretsYaml}`);
+  writeFileSync(
+    file,
+    `harness: claude\nruntime: local\ncredential: ${own.credential}\n${secretsYaml}`,
+  );
   const res = await t.app.inject({
     method: "POST",
     url: "/api/messages",

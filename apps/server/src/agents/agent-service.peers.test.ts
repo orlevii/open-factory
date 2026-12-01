@@ -13,7 +13,10 @@ beforeEach(async () => {
   h = await makeTestApp({ harnessDriver: new FakeDriver(), env: { FACTORY_AGENT_PORT: "0" } });
   const d = path.join(h.factoryHome, "profiles", "lead");
   mkdirSync(d, { recursive: true });
-  writeFileSync(path.join(d, "profile.yaml"), "description: Leads.\nruntime: local\n");
+  writeFileSync(
+    path.join(d, "profile.yaml"),
+    "description: Leads.\nharness: claude\nruntime: local\n",
+  );
   writeFileSync(path.join(d, "AGENTS.md"), "# lead\n");
   const credId = randomUUID();
   await h.db.insert(schema.credentials).values({

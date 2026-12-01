@@ -154,12 +154,17 @@ test("typing a handle makes the submit Create @dev and the Display name placehol
   );
 });
 
-test("a handle and a manager post exactly { handle, reportsTo }", async () => {
+test("a handle and a manager post exactly { harness, handle, reportsTo }", async () => {
   const { api } = await open({ extra: createdRoutes() });
   await userEvent.type(handle(), "dev");
   await userEvent.click(create());
   await waitFor(() => expect(posts(api)).toHaveLength(1));
-  expect(posts(api)[0]?.body).toEqual({ handle: "dev", credential: "work", reportsTo: me });
+  expect(posts(api)[0]?.body).toEqual({
+    harness: "claude",
+    handle: "dev",
+    credential: "work",
+    reportsTo: me,
+  });
   await waitFor(() => expect(getSheetState().parent).toBeUndefined());
 });
 
@@ -173,6 +178,7 @@ test("a typed field the user set is sent: display name, description, the manage-
   await userEvent.click(create());
   await waitFor(() => expect(posts(api)).toHaveLength(1));
   expect(posts(api)[0]?.body).toEqual({
+    harness: "claude",
     handle: "dev",
     credential: "work",
     reportsTo: me,
@@ -208,6 +214,7 @@ test("kits and May spawn picked under More options go in the body, the summary f
   await userEvent.click(create());
   await waitFor(() => expect(posts(api)).toHaveLength(1));
   expect(posts(api)[0]?.body).toEqual({
+    harness: "claude",
     handle: "dev",
     credential: "work",
     reportsTo: me,
@@ -321,7 +328,12 @@ test("a manager passed by the opener is the Manager and is sent", async () => {
   await userEvent.type(handle(), "dev");
   await userEvent.click(create());
   await waitFor(() => expect(posts(api)).toHaveLength(1));
-  expect(posts(api)[0]?.body).toEqual({ handle: "dev", credential: "work", reportsTo: cto.ref });
+  expect(posts(api)[0]?.body).toEqual({
+    harness: "claude",
+    handle: "dev",
+    credential: "work",
+    reportsTo: cto.ref,
+  });
 });
 
 // --- Runtime ---

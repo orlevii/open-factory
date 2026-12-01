@@ -28,7 +28,7 @@ afterEach(async () => {
 });
 
 let n = 0;
-/** The agents whose agent.yaml names `runtime: docker` (the runtime of record); every other is local. */
+/** The agents whose agent.yaml names `harness: claude\nruntime: docker` (the runtime of record); every other is local. */
 const dockerIds = new Set<string>();
 /** The agents whose runtime of record is `unknown` at load (agent.yaml broken then). */
 const unknownIds = new Set<string>();

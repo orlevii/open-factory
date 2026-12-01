@@ -186,7 +186,8 @@ export function NewProfileForm({
           name,
           displayName: v.displayName.trim(),
           description: v.description.trim(),
-          ...(from ? { from } : {}),
+          // Claude Code is the only harness: a copy carries its source's.
+          ...(from ? { from } : { harness: "claude" as const }),
         });
         if (draftGeneration() !== generation) return;
         void qc.invalidateQueries({ queryKey: setupQueryOptions.queryKey });

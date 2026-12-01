@@ -45,7 +45,7 @@ test("summaries carry secretEnvNames: the sorted env names of the profile's own 
   mkdirSync(dir, { recursive: true });
   writeFileSync(
     path.join(dir, "profile.yaml"),
-    "description: Designs.\nruntime: docker\nsecrets:\n  FIGMA_TOKEN: figma-bot-token\n  ABC_KEY: abc-key\n",
+    "description: Designs.\nharness: claude\nruntime: docker\nsecrets:\n  FIGMA_TOKEN: figma-bot-token\n  ABC_KEY: abc-key\n",
   );
   writeFileSync(path.join(dir, "AGENTS.md"), "# designer\n");
   const rows = (await get("/api/profiles")).json().profiles as {
@@ -73,7 +73,7 @@ test("secretEnvNames adds the env names of the profile's kits; the default kit's
   mkdirSync(dir, { recursive: true });
   writeFileSync(
     path.join(dir, "profile.yaml"),
-    "description: Kitted.\nruntime: docker\nkits:\n  - design\nsecrets:\n  ABC_KEY: abc-key\n  FIGMA_TOKEN: figma-bot-token\n",
+    "description: Kitted.\nharness: claude\nruntime: docker\nkits:\n  - design\nsecrets:\n  ABC_KEY: abc-key\n  FIGMA_TOKEN: figma-bot-token\n",
   );
   writeFileSync(path.join(dir, "AGENTS.md"), "# kitted\n");
   const rows = (await get("/api/profiles")).json().profiles as {
@@ -83,7 +83,7 @@ test("secretEnvNames adds the env names of the profile's kits; the default kit's
   expect(rows.find((p) => p.name === "kitted")?.secretEnvNames).toEqual(["ABC_KEY", "FIGMA_TOKEN"]);
   writeFileSync(
     path.join(dir, "profile.yaml"),
-    "description: Kitted.\nruntime: docker\nkits:\n  - design\n",
+    "description: Kitted.\nharness: claude\nruntime: docker\nkits:\n  - design\n",
   );
   const again = (await get("/api/profiles")).json().profiles as typeof rows;
   expect(again.find((p) => p.name === "kitted")?.secretEnvNames).toEqual(["FIGMA_TOKEN"]);
@@ -111,8 +111,14 @@ test("404 on a deleted folder for detail, save and validate", async () => {
 
 test("save conflict returns currentHash; create conflict 409", async () => {
   expect(
-    (await post("/api/profiles", { name: "lead", displayName: "Lead", description: "Leads." }))
-      .statusCode,
+    (
+      await post("/api/profiles", {
+        harness: "claude",
+        name: "lead",
+        displayName: "Lead",
+        description: "Leads.",
+      })
+    ).statusCode,
   ).toBe(201);
   const d = (await get("/api/profiles/lead")).json().profile;
   const agentsMd = d.files.find((f: { file: string }) => f.file === "AGENTS.md");
@@ -134,15 +140,26 @@ test("save conflict returns currentHash; create conflict 409", async () => {
   expect(again.json()).toMatchObject({ hash: expect.any(String), issues: expect.any(Array) });
   expect(
     (
-      await post("/api/profiles", { name: "lead", displayName: "Lead", description: "Leads." })
+      await post("/api/profiles", {
+        harness: "claude",
+        name: "lead",
+        displayName: "Lead",
+        description: "Leads.",
+      })
     ).json().error.code,
   ).toBe("folder_exists");
 });
 
 test("validate reports a YAML syntax error with its file and line and writes nothing; delete removes the folder", async () => {
   expect(
-    (await post("/api/profiles", { name: "vdel", displayName: "Vdel", description: "Vdel." }))
-      .statusCode,
+    (
+      await post("/api/profiles", {
+        harness: "claude",
+        name: "vdel",
+        displayName: "Vdel",
+        description: "Vdel.",
+      })
+    ).statusCode,
   ).toBe(201);
   const dir = path.join(h.factoryHome, "profiles/vdel");
   const before = readFileSync(path.join(dir, "profile.yaml"), "utf8");
@@ -168,7 +185,12 @@ test("validate reports a YAML syntax error with its file and line and writes not
 
 test("the names the web routes use are reserved: POST rejects them; a folder on disk with one still lists", async () => {
   for (const name of ["new"]) {
-    const r = await post("/api/profiles", { name, displayName: "X", description: "X." });
+    const r = await post("/api/profiles", {
+      harness: "claude",
+      name,
+      displayName: "X",
+      description: "X.",
+    });
     expect(r.statusCode).toBe(400);
     expect(r.json().error).toMatchObject({
       code: "validation_error",
@@ -181,7 +203,7 @@ test("the names the web routes use are reserved: POST rejects them; a folder on 
     mkdirSync(path.join(h.factoryHome, `profiles/${name}`), { recursive: true });
     writeFileSync(
       path.join(h.factoryHome, `profiles/${name}/profile.yaml`),
-      "display_name: X\ndescription: X.\n",
+      "harness: claude\ndisplay_name: X\ndescription: X.\n",
     );
   }
   const list = await get("/api/profiles");
@@ -204,8 +226,14 @@ test.each([
 
 test("avatar route: headers, 404 when absent, 400 invalid name, 404 unknown", async () => {
   expect(
-    (await post("/api/profiles", { name: "test", displayName: "Test", description: "Test." }))
-      .statusCode,
+    (
+      await post("/api/profiles", {
+        harness: "claude",
+        name: "test",
+        displayName: "Test",
+        description: "Test.",
+      })
+    ).statusCode,
   ).toBe(201);
   const profileDir = path.join(h.factoryHome, "profiles/test");
   expect((await get("/api/profiles/test/avatar.svg")).statusCode).toBe(404);
@@ -264,12 +292,19 @@ test("avatar route: headers, 404 when absent, 400 invalid name, 404 unknown", as
 
 test("the list shows each profile's display name and how many agents may spawn it", async () => {
   expect(
-    (await post("/api/profiles", { name: "scout", displayName: "Scout", description: "Scouts." }))
+    (
+      await post("/api/profiles", {
+        harness: "claude",
+        name: "scout",
+        displayName: "Scout",
+        description: "Scouts.",
+      })
+    ).statusCode,
+  ).toBe(201);
+  expect(
+    (await post("/api/profiles", { harness: "claude", name: "plain", description: "Plain." }))
       .statusCode,
   ).toBe(201);
-  expect((await post("/api/profiles", { name: "plain", description: "Plain." })).statusCode).toBe(
-    201,
-  );
   await h.seedAgent({ handle: "boss", yaml: { runtime: "docker", may_spawn: ["scout"] } });
   await h.seedAgent({ handle: "boss2", yaml: { runtime: "docker", may_spawn: ["scout"] } });
   const list = (await get("/api/profiles")).json().profiles as {
@@ -293,9 +328,10 @@ test("the list shows each profile's display name and how many agents may spawn i
 });
 
 test("DELETE of a profile an agent may spawn is 409 profile_in_use with the agents; nothing is deleted", async () => {
-  expect((await post("/api/profiles", { name: "held", description: "Held." })).statusCode).toBe(
-    201,
-  );
+  expect(
+    (await post("/api/profiles", { harness: "claude", name: "held", description: "Held." }))
+      .statusCode,
+  ).toBe(201);
   const lead = await h.seedAgent({
     handle: "holder",
     yaml: { runtime: "docker", may_spawn: ["held"] },
@@ -311,9 +347,10 @@ test("DELETE of a profile an agent may spawn is 409 profile_in_use with the agen
 });
 
 test("POST with from copies a profile; with fromAgent saves an agent as a profile", async () => {
-  expect((await post("/api/profiles", { name: "origin", description: "Origin." })).statusCode).toBe(
-    201,
-  );
+  expect(
+    (await post("/api/profiles", { harness: "claude", name: "origin", description: "Origin." }))
+      .statusCode,
+  ).toBe(201);
   const copy = await post("/api/profiles", {
     name: "copy",
     description: "A copy.",

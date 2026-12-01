@@ -70,6 +70,7 @@ const detail = (issues: unknown[] = []) => ({
       displayName: "Lead",
       description: "Leads",
       runtime: "local",
+      harness: "claude",
       permissionMode: "auto",
       skills: [],
       kits: [],

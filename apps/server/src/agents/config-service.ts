@@ -35,7 +35,7 @@ import {
   CONFIG_STALE,
   storedRuntime,
 } from "./config-store.ts";
-import { type ConfigWrite, validateConfigWrite } from "./config-validate.ts";
+import { type ConfigWrite, harnessChangeIssue, validateConfigWrite } from "./config-validate.ts";
 import { AgentStartError } from "./errors.ts";
 import type { PolicyInputs } from "./policy-inputs.ts";
 
@@ -467,6 +467,15 @@ export class ConfigService {
       );
     const next = { ...current };
     for (const [f, c] of entries) next[f] = { content: c.content, hash: null };
+    // The harness is fixed for every actor, ahead of the schema: a removed key would only read as missing.
+    const fixed = changes["agent.yaml"]
+      ? harnessChangeIssue(
+          "agent.yaml",
+          current["agent.yaml"].content,
+          changes["agent.yaml"].content,
+        )
+      : null;
+    if (fixed) throw invalid([fixed]);
     const after = this.d.store.parse(next);
     if ("issues" in after) throw invalid(after.issues);
     const beforeDoc = "issues" in before ? null : before.doc;

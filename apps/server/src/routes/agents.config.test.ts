@@ -38,7 +38,12 @@ const edit = async (file: string, content: string, handle = "dev") => {
 };
 const yamlOf = async (more: Record<string, unknown> = {}) => {
   const y = JSON.parse((await files())["agent.yaml"]?.content ?? "{}");
-  return JSON.stringify({ runtime: y.runtime, credential: y.credential, ...more });
+  return JSON.stringify({
+    harness: y.harness,
+    runtime: y.runtime,
+    credential: y.credential,
+    ...more,
+  });
 };
 
 const SECRET = "sk-ant-SECRET0123456789";

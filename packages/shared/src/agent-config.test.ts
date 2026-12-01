@@ -6,7 +6,8 @@ import { parseProfileYaml } from "./profiles.ts";
 
 describe("agentYamlSchema", () => {
   it("fills the defaults and camelCases", () => {
-    expect(agentYamlSchema.parse({ runtime: "docker" })).toEqual({
+    expect(agentYamlSchema.parse({ harness: "claude", runtime: "docker" })).toEqual({
+      harness: "claude",
       runtime: "docker",
       permissionMode: "auto",
       skills: [],
@@ -19,6 +20,7 @@ describe("agentYamlSchema", () => {
   });
   it("keeps the optional keys when set", () => {
     const y = agentYamlSchema.parse({
+      harness: "claude",
       runtime: "local",
       model: "opus",
       effort: "high",
@@ -38,6 +40,7 @@ describe("agentYamlSchema", () => {
   });
   it("parses secrets as an ENV: key map", () => {
     const y = agentYamlSchema.parse({
+      harness: "claude",
       runtime: "docker",
       secrets: { GH_TOKEN: "acme-bot-token", GH_TOKEN_PERSONAL: "personal-github-token" },
     });
@@ -47,14 +50,23 @@ describe("agentYamlSchema", () => {
     });
   });
   it("refuses the old list shape at secrets, in both files", () => {
-    const a = agentYamlSchema.safeParse({ runtime: "docker", secrets: ["GH_TOKEN"] });
+    const a = agentYamlSchema.safeParse({
+      harness: "claude",
+      runtime: "docker",
+      secrets: ["GH_TOKEN"],
+    });
     expect(a.error?.issues.map((i) => i.path.join("."))).toEqual(["secrets"]);
-    const p = parseProfileYaml("x1", { description: "d", secrets: ["GH_TOKEN"] });
+    const p = parseProfileYaml("x1", {
+      harness: "claude",
+      description: "d",
+      secrets: ["GH_TOKEN"],
+    });
     expect(p.error?.issues.map((i) => i.path.join("."))).toEqual(["secrets"]);
   });
   it("refuses a bad env name or key, never echoing them", () => {
     // A bad name is reported at the map only (it may be a pasted token); a good name's bad key at its entry.
     const r = agentYamlSchema.safeParse({
+      harness: "claude",
       runtime: "docker",
       secrets: { "BAD-NAME": "Bad Key", GOOD: "Bad Key" },
     });
@@ -65,22 +77,51 @@ describe("agentYamlSchema", () => {
   });
   it("refuses more than 200 secrets", () => {
     const secrets = Object.fromEntries(Array.from({ length: 201 }, (_, i) => [`S${i}`, "ci-key"]));
-    expect(agentYamlSchema.safeParse({ runtime: "docker", secrets }).success).toBe(false);
+    expect(
+      agentYamlSchema.safeParse({
+        harness: "claude",
+        runtime: "docker",
+        secrets,
+      }).success,
+    ).toBe(false);
   });
   it.each([
-    ["agent.yaml", (y: object) => agentYamlSchema.safeParse({ runtime: "docker", ...y })],
-    ["profile.yaml", (y: object) => parseProfileYaml("x1", { description: "d", ...y })],
+    [
+      "agent.yaml",
+      (y: object) =>
+        agentYamlSchema.safeParse({
+          harness: "claude",
+          runtime: "docker",
+          ...y,
+        }),
+    ],
+    [
+      "profile.yaml",
+      (y: object) => parseProfileYaml("x1", { harness: "claude", description: "d", ...y }),
+    ],
   ])("%s: a name in env and secrets is refused at secrets.<NAME>", (_f, parse) => {
     const r = parse({ env: { GH_TOKEN: "x" }, secrets: { GH_TOKEN: "ci-key" } });
     expect(r.error?.issues.map((i) => [i.path.join("."), i.message])).toEqual([
       ["secrets.GH_TOKEN", "Already set here: pick one."],
     ]);
   });
+  it("requires a known harness, in agent.yaml and profile.yaml alike", () => {
+    for (const harness of [undefined, "codex", 1]) {
+      const a = agentYamlSchema.safeParse({ runtime: "docker", harness });
+      expect(a.error?.issues.map((i) => i.path.join("."))).toEqual(["harness"]);
+      const p = parseProfileYaml("x1", { description: "d", harness });
+      expect(p.error?.issues.map((i) => i.path.join("."))).toEqual(["harness"]);
+    }
+  });
   it("requires runtime", () => {
     expect(agentYamlSchema.safeParse({}).success).toBe(false);
   });
   it.each(["can_spawn", "manage_org", "description"])("refuses %s as an unknown field", (k) => {
-    const r = agentYamlSchema.safeParse({ runtime: "docker", [k]: k === "manage_org" ? true : [] });
+    const r = agentYamlSchema.safeParse({
+      harness: "claude",
+      runtime: "docker",
+      [k]: k === "manage_org" ? true : [],
+    });
     // One issue per unknown key: the key is its path, never part of the message (a key can be a pasted secret).
     expect(r.error?.issues.map((i) => [i.path, i.message])).toEqual([
       [[k], CONFIG_MSG.unknownField],
@@ -88,13 +129,17 @@ describe("agentYamlSchema", () => {
     expect(r.error?.issues.map((i) => i.message).join(" ")).not.toContain(k);
   });
   it("refuses a bad env name", () => {
-    const r = agentYamlSchema.safeParse({ runtime: "docker", env: { "1BAD": "x" } });
+    const r = agentYamlSchema.safeParse({
+      harness: "claude",
+      runtime: "docker",
+      env: { "1BAD": "x" },
+    });
     expect(r.error?.issues.map((i) => i.message)).toEqual([CONFIG_MSG.envName]);
   });
 });
 
 describe("profile.yaml", () => {
-  const base = { description: "Develops." };
+  const base = { harness: "claude", description: "Develops." };
   it("refuses can_spawn, accepts env", () => {
     const r = parseProfileYaml("dev", { ...base, can_spawn: [] });
     expect(r.error?.issues.map((i) => i.message)).toEqual([CONFIG_MSG.unknownField]);

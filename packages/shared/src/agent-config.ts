@@ -20,6 +20,7 @@ const list = <T extends z.ZodType>(item: T) => z.array(item).max(CONFIG_LIMITS.l
  * and `can_spawn` (identity and authority live in the database, ADR 0025).
  */
 export const agentYamlSchema = strict({
+  harness: profileYamlShape.harness,
   runtime: z.enum(["docker", "local"]),
   model: profileYamlShape.model,
   effort: profileYamlShape.effort,
@@ -36,6 +37,7 @@ export const agentYamlSchema = strict({
 })
   .superRefine(addInLayerEnvIssues)
   .transform((y) => ({
+    harness: y.harness,
     runtime: y.runtime,
     ...(y.model ? { model: y.model } : {}),
     ...(y.effort ? { effort: y.effort } : {}),

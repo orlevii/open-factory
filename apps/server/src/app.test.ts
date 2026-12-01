@@ -120,7 +120,7 @@ test("tools per caller: spawner sees two more with the enum, others the messagin
       mkdirSync(dir, { recursive: true });
       writeFileSync(
         path.join(dir, "profile.yaml"),
-        `display_name: ${display}\ndescription: ${display}.\nruntime: local\n`,
+        `display_name: ${display}\ndescription: ${display}.\nharness: claude\nruntime: local\n`,
       );
       writeFileSync(path.join(dir, "AGENTS.md"), `# ${display}\n`);
     }
@@ -183,18 +183,24 @@ test("a spawner's spawn_agent lists exactly its allowed profiles that exist and 
     };
     profile(
       "designer",
-      "display_name: Designer\nruntime: local\ndescription: Designs UI flows and reviews visual changes.\nskills:\n  - frontend-design\n  - impeccable\n",
+      "display_name: Designer\nharness: claude\nruntime: local\ndescription: Designs UI flows and reviews visual changes.\nskills:\n  - frontend-design\n  - impeccable\n",
     );
-    profile("reviewer", "display_name: Reviewer\nruntime: local\ndescription: Reviews PRs.\n");
+    profile(
+      "reviewer",
+      "display_name: Reviewer\nharness: claude\nruntime: local\ndescription: Reviews PRs.\n",
+    );
     // The designer's skills are installed host skills: a profile naming a missing one is invalid.
     for (const name of ["frontend-design", "impeccable"]) {
       const skill = path.join(t.hostSkillsDir, name);
       mkdirSync(skill, { recursive: true });
       writeFileSync(path.join(skill, "SKILL.md"), `---\nname: ${name}\ndescription: x\n---\n`);
     }
-    profile("broken", "display_name: [unclosed\n");
+    profile("broken", "harness: claude\ndisplay_name: [unclosed\n");
     // Not in anyone's allowlist: it must not appear.
-    profile("other", "display_name: Other\nruntime: local\ndescription: Secret.\n");
+    profile(
+      "other",
+      "display_name: Other\nharness: claude\nruntime: local\ndescription: Secret.\n",
+    );
     await t.app.profiles.scan();
     await t.seedAgent({
       handle: "lead",

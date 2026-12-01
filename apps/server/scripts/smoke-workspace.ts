@@ -285,7 +285,7 @@ try {
   await step("3. profiles alpha and beta are valid", async () => {
     writeProfile("alpha", {
       "profile.yaml":
-        "display_name: Alpha\ndescription: Smoke profile alpha\nruntime: local\nmodel: haiku\nskills: [smoke-skill]\n",
+        "display_name: Alpha\ndescription: Smoke profile alpha\nharness: claude\nruntime: local\nmodel: haiku\nskills: [smoke-skill]\n",
       "AGENTS.md": "# Alpha\n\nYou are a smoke-test agent. Follow instructions literally.\n",
       "settings.json": JSON.stringify(
         { permissions: { deny: ["Bash(curl:*)", "Read(./secret.txt)"] } },
@@ -298,7 +298,7 @@ try {
     });
     writeProfile("beta", {
       "profile.yaml":
-        'display_name: Beta\ndescription: Smoke profile beta\nruntime: local\nmodel: haiku\nenv:\n  BETA_MARK: "1"\n',
+        'display_name: Beta\ndescription: Smoke profile beta\nharness: claude\nruntime: local\nmodel: haiku\nenv:\n  BETA_MARK: "1"\n',
       "AGENTS.md": "# Beta\n\nYou are a smoke-test agent.\n",
     });
     const rows = await app.profiles.scan();

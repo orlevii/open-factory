@@ -355,7 +355,7 @@ try {
       "profile.yaml": [
         "display_name: Dock",
         "description: Smoke Docker profile",
-        "runtime: docker",
+        "harness: claude\nruntime: docker",
         "model: haiku",
         "warm_window_minutes: 1",
         "skills: [heron-fact]",

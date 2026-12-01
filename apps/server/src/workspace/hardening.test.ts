@@ -52,6 +52,7 @@ beforeEach(async () => {
   writeFileSync(path.join(configDir, "AGENTS.md"), "# Lead\n");
   writeFileSync(path.join(configDir, "skills/local/SKILL.md"), "s");
   const tplConfig = profileYamlSchema("lead").parse({
+    harness: "claude",
     display_name: "Lead",
     description: "Leads.",
     runtime: "local",
@@ -68,6 +69,7 @@ beforeEach(async () => {
   });
   tpl = { dir: tdir };
   const config = {
+    harness: "claude",
     runtime: "local",
     permissionMode: "auto",
     projects: ["app"],

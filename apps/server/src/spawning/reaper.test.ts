@@ -56,7 +56,11 @@ async function setup() {
   const driver = new FakeDriver();
   t = await makeTestApp({ harnessDriver: driver });
   const app = t;
-  writeProfile(app.factoryHome, "dev", "display_name: Dev\ndescription: Builds.\nruntime: local\n");
+  writeProfile(
+    app.factoryHome,
+    "dev",
+    "display_name: Dev\ndescription: Builds.\nharness: claude\nruntime: local\n",
+  );
   const lead = await app.seedAgent({ handle: "lead", yaml: { may_spawn: ["dev"] } });
   // I2 §6.2: spawning follows the spawner's running process.
   await asRunning(app.app, lead);

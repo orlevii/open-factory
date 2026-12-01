@@ -53,7 +53,7 @@ export async function makeProfileHarness() {
     /** `profiles/<name>/` with the given files; profile.yaml and AGENTS.md default to a valid minimal pair. */
     write(name: string, files: Record<string, string> = {}) {
       const all = {
-        "profile.yaml": `description: The ${name} profile.\n`,
+        "profile.yaml": `harness: claude\ndescription: The ${name} profile.\n`,
         "AGENTS.md": `# ${name}\n`,
         ...files,
       };

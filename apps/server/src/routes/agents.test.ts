@@ -280,7 +280,7 @@ test("agent management routes: create, patch, archive, unarchive, list filter, b
     mkdirSync(tdir, { recursive: true });
     writeFileSync(
       path.join(tdir, "profile.yaml"),
-      "display_name: Lead\ndescription: Leads.\nruntime: local\n",
+      "display_name: Lead\ndescription: Leads.\nharness: claude\nruntime: local\n",
     );
     writeFileSync(path.join(tdir, "AGENTS.md"), "# Lead\n");
     const credId = randomUUID();

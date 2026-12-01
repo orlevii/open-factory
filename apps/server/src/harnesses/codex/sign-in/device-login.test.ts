@@ -191,6 +191,7 @@ describe("CodexDeviceLogin", () => {
     const v = await login.start("u1", {});
     expect((await login.wait("u1", v.attemptId)).state).toBe("failed");
     expect(save).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(existsSync(path.join(loginDir, v.attemptId))).toBe(false));
   });
 
   it.each([

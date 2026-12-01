@@ -397,6 +397,13 @@ export class CredentialService {
     const busy = await this.inUse(row.name);
     if (busy) throw busy;
     await this.d.db.delete(schema.credentials).where(eq(schema.credentials.id, row.id));
-    if (row.harness === "codex" && row.accountKey) await this.d.accounts.remove(row.accountKey);
+    if (row.harness === "codex" && row.accountKey) {
+      // The row is gone either way: a folder that can't be removed is logged (no ids) and left for the next sweep.
+      try {
+        await this.d.accounts.remove(row.accountKey);
+      } catch {
+        this.d.log?.warn({}, "removing a deleted credential's ChatGPT sign-in files failed");
+      }
+    }
   }
 }

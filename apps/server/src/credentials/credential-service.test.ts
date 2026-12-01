@@ -823,6 +823,29 @@ test("deleting an unused ChatGPT credential removes its account folder; one in u
   expect(await svc.nameTaken("ChatGPT")).toBe(false);
 });
 
+test("deleting a ChatGPT credential whose account folder can't be removed still succeeds and logs a fixed line", async () => {
+  await svc.fromChatgptSignIn({
+    userId: "or",
+    name: "chat-stuck",
+    accountId: "acct-stuck",
+    bytes: authBytes("s"),
+  });
+  const warn = vi.fn();
+  const failing = new CredentialService({
+    ...baseDeps,
+    accounts: {
+      remove: async () => {
+        throw new Error("EACCES acct-stuck");
+      },
+    } as unknown as ChatgptAccounts,
+    log: { warn },
+  });
+  await failing.remove("chat-stuck");
+  expect(await svc.nameTaken("chat-stuck")).toBe(false);
+  expect(warn).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(warn.mock.calls)).not.toContain("acct-stuck");
+});
+
 test("replacing with a different account is refused and re-keys nothing", async () => {
   await svc.fromChatgptSignIn({
     userId: "or",

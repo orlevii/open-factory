@@ -20,7 +20,7 @@ export class WorkspaceError extends Error {
   readonly diagnosis: string;
   constructor(
     message: string,
-    readonly fix?: "projects" | "credential" | "config",
+    readonly fix?: "projects" | "credential" | "credentials" | "config",
     diagnosis?: string,
   ) {
     super(message);

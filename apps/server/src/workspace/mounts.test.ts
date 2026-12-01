@@ -751,6 +751,37 @@ describe("a ChatGPT account file (spec §8.1)", () => {
     await expect(checkMounts([mount(bad)], declare(bad))).rejects.toThrow(MountRefusedError);
   });
 
+  test("a missing or refused account file reads with a fixed message that never names the account id, fix credentials", async () => {
+    const id = "acct-secret-id";
+    const p = acct(id);
+    const expectFixed = async (promise: Promise<unknown>) => {
+      const err = await promise.then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      expect(err).toBeInstanceOf(MountRefusedError);
+      expect((err as Error).message).toBe(
+        "The ChatGPT sign-in for this credential is missing. Sign in again.",
+      );
+      expect((err as Error).message).not.toContain(id);
+      expect((err as { fix?: string }).fix).toBe("credentials");
+    };
+    // Missing file.
+    await expectFixed(checkMounts([mount(p)], declare(p)));
+    // Present, but the mount's flag differs from the declaration.
+    mkdirSync(path.dirname(p), { recursive: true });
+    writeFileSync(p, "{}");
+    await expectFixed(checkMounts([{ ...mount(p), readOnly: true }], declare(p)));
+  });
+
+  test("the file must be the declared account's: a folder link to another account's file is refused", async () => {
+    mkdirSync(path.dirname(acct("acct-2")), { recursive: true });
+    writeFileSync(acct("acct-2"), "{}");
+    rmSync(path.dirname(acct()), { recursive: true });
+    symlinkSync(path.dirname(acct("acct-2")), path.dirname(acct()));
+    await expect(checkMounts([mount(acct())], declare(acct()))).rejects.toThrow(MountRefusedError);
+  });
+
   test("a target outside the workdir is refused", async () => {
     const out = "/etc/passwd";
     await expect(

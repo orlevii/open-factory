@@ -6,6 +6,10 @@ import path from "node:path";
 const STORE_FAILED = "Could not store the ChatGPT sign-in.";
 const ACCOUNT_ID = /^[A-Za-z0-9._-]{1,128}$/;
 
+/** What a missing or refused account file says: fixed, never the account id or its path. */
+export const ACCOUNT_FILE_MISSING =
+  "The ChatGPT sign-in for this credential is missing. Sign in again.";
+
 /** The one account-id rule: it is a path segment, so nothing that could leave its folder gets through. */
 export function isAccountId(id: string): boolean {
   return ACCOUNT_ID.test(id) && id !== "." && id !== "..";
@@ -50,12 +54,14 @@ export class ChatgptAccounts {
     let existing: Awaited<ReturnType<typeof open>> | undefined;
     try {
       // The host-owned file is never a link: O_NOFOLLOW refuses one instead of writing through it.
-      existing = await open(file, constants.O_RDWR | constants.O_NOFOLLOW);
+      // O_NONBLOCK: a FIFO in its place must not hang the open.
+      existing = await open(file, constants.O_RDWR | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
     }
     if (existing) {
       try {
+        if (!(await existing.stat()).isFile()) throw new Error("not a regular file");
         // Bytes first, then cut the tail: the file is never empty, so a reader never sees a blank auth.json.
         await writeAll(existing, bytes);
         await existing.truncate(bytes.length);

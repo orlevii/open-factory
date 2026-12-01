@@ -2,6 +2,7 @@ import { constants } from "node:fs";
 import { lstat, open } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
+import { isAccountId } from "./accounts";
 
 export const UNUSABLE_LOGIN = "The sign-in didn't produce a usable login. Try again.";
 
@@ -16,10 +17,7 @@ const authSchema = z
     OPENAI_API_KEY: z.null().optional(),
     tokens: z
       .object({
-        account_id: z
-          .string()
-          .regex(/^[A-Za-z0-9._-]{1,128}$/)
-          .refine((s) => s !== "." && s !== ".."),
+        account_id: z.string().refine(isAccountId),
         id_token: token.optional(),
         access_token: token.optional(),
         refresh_token: token.optional(),
@@ -34,7 +32,7 @@ export type AuthReadResult = { ok: true; accountId: string; bytes: Buffer } | { 
  * Reads a Codex `auth.json` back without following links. Every failure is
  * `{ ok: false }`; no error text or file content ever leaves this function.
  * `file` must already be realpath-resolved (config.factoryHome is realpath'd
- * at startup, apps/server/src/app.ts:242).
+ * at startup, apps/server/src/app.ts, `config.factoryHome = await realpath(...)`).
  */
 export async function readAuthFile(file: string, owner: { uid: number }): Promise<AuthReadResult> {
   try {

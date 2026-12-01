@@ -54,7 +54,7 @@ export type RateLimitState = z.infer<typeof rateLimitStateSchema>;
 
 export const credentialUsageRowSchema = z.object({
   name: z.string(),
-  kind: z.enum(["oauth_token", "api_key"]),
+  kind: z.enum(["oauth_token", "api_key", "chatgpt"]),
   totals: totalsSchema,
   agents: z.array(
     z.object({ ref: z.string(), handle: z.string(), costUsd: z.number().nullable() }),

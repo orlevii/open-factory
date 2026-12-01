@@ -26,15 +26,20 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:03.000Z",
     "event": {
-      "blockIndex": 0,
+      "args": {
+        "background": true,
+        "command": "sleep 8; echo BG-FINISHED-7731",
+        "description": "Run delayed echo in background",
+        "op": "shell"
+      },
+      "callId": "toolu_01ViTJiVrY6mY7vPRGMwccxG",
       "input": {
         "command": "sleep 8; echo BG-FINISHED-7731",
         "description": "Run delayed echo in background",
         "run_in_background": true
       },
-      "messageId": "msg_011ChAjgCKiNdNocK89XtcUC",
+      "itemKey": "msg_011ChAjgCKiNdNocK89XtcUC:0",
       "name": "Bash",
-      "toolUseId": "toolu_01ViTJiVrY6mY7vPRGMwccxG",
       "type": "tool_call"
     },
     "seq": 3,
@@ -60,8 +65,8 @@
       "tasks": [
         {
           "description": "Run delayed echo in background",
-          "taskId": "bu2glf4ey",
-          "taskType": "local_bash"
+          "kind": "shell",
+          "taskId": "bu2glf4ey"
         }
       ],
       "type": "background_tasks"
@@ -73,10 +78,11 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:06.000Z",
     "event": {
+      "callId": "toolu_01ViTJiVrY6mY7vPRGMwccxG",
+      "command": "sleep 8; echo BG-FINISHED-7731",
       "description": "Run delayed echo in background",
+      "kind": "shell",
       "taskId": "bu2glf4ey",
-      "taskType": "local_bash",
-      "toolUseId": "toolu_01ViTJiVrY6mY7vPRGMwccxG",
       "type": "background_task_started"
     },
     "seq": 6,
@@ -86,14 +92,14 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:07.000Z",
     "event": {
-      "content": "Command running in background with ID: bu2glf4ey. Output is being written to: /tmp/claude-uid/-spike-work-a/fd773583-9091-4d34-bbc2-f398857e5103/tasks/bu2glf4ey.output. You will be notified when it completes. To check interim output, use Read on that file path.",
-      "isError": false,
-      "meta": {
+      "callId": "toolu_01ViTJiVrY6mY7vPRGMwccxG",
+      "detail": {
         "backgroundTaskId": "bu2glf4ey",
         "interrupted": false,
-        "tool": "Bash"
+        "op": "shell"
       },
-      "toolUseId": "toolu_01ViTJiVrY6mY7vPRGMwccxG",
+      "isError": false,
+      "text": "Command running in background with ID: bu2glf4ey. Output is being written to: /tmp/claude-uid/-spike-work-a/fd773583-9091-4d34-bbc2-f398857e5103/tasks/bu2glf4ey.output. You will be notified when it completes. To check interim output, use Read on that file path.",
       "type": "tool_result"
     },
     "seq": 7,
@@ -103,8 +109,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:08.000Z",
     "event": {
-      "blockIndex": 1,
-      "messageId": "msg_011ChAjgLrBMiXYNXALMNgas",
+      "itemKey": "msg_011ChAjgLrBMiXYNXALMNgas:1",
       "text": "Started the background command (`sleep 8; echo BG-FINISHED-7731`) and am not waiting on it.",
       "type": "assistant_text"
     },
@@ -115,8 +120,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:09.000Z",
     "event": {
-      "cacheReadTokens": 37542,
       "cacheWriteTokens": 12390,
+      "cachedInputTokens": 37542,
       "costUsd": 0.0029498199999999997,
       "durationMs": 3190,
       "inputTokens": 4,
@@ -144,7 +149,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:11.000Z",
     "event": {
-      "status": "completed",
+      "outcome": "completed",
       "summary": "Background command \"Run delayed echo in background\" completed (exit code 0)",
       "taskId": "bu2glf4ey",
       "type": "background_task_finished"
@@ -175,8 +180,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:14.000Z",
     "event": {
-      "blockIndex": 1,
-      "messageId": "msg_011ChAjgw7SdJ9SPLmy4oAZb",
+      "itemKey": "msg_011ChAjgw7SdJ9SPLmy4oAZb:1",
       "text": "The background command finished with exit code 0. I didn't read its output file, since you asked me not to check on it.",
       "type": "assistant_text"
     },
@@ -187,8 +191,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:15.000Z",
     "event": {
-      "cacheReadTokens": 27243,
       "cacheWriteTokens": 4762,
+      "cachedInputTokens": 27243,
       "costUsd": 0.00129003,
       "durationMs": 1286,
       "inputTokens": 2,

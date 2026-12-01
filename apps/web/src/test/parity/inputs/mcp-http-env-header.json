@@ -31,14 +31,16 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:03.000Z",
     "event": {
-      "blockIndex": 0,
+      "args": {
+        "op": "other"
+      },
+      "callId": "toolu_01TY6ZyNdUc8acTfZKw5b1ot",
       "input": {
         "max_results": 5,
         "query": "select:mcp__factory__whoami"
       },
-      "messageId": "msg_011ChCNJp5UG9NUtHbbfLXXY",
+      "itemKey": "msg_011ChCNJp5UG9NUtHbbfLXXY:0",
       "name": "ToolSearch",
-      "toolUseId": "toolu_01TY6ZyNdUc8acTfZKw5b1ot",
       "type": "tool_call"
     },
     "seq": 3,
@@ -48,9 +50,9 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:04.000Z",
     "event": {
-      "content": "[tool_reference mcp__factory__whoami]",
+      "callId": "toolu_01TY6ZyNdUc8acTfZKw5b1ot",
       "isError": false,
-      "toolUseId": "toolu_01TY6ZyNdUc8acTfZKw5b1ot",
+      "text": "[tool_reference mcp__factory__whoami]",
       "type": "tool_result"
     },
     "seq": 4,
@@ -73,11 +75,16 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:06.000Z",
     "event": {
-      "blockIndex": 0,
+      "args": {
+        "arguments": {},
+        "op": "mcp",
+        "server": "factory",
+        "tool": "whoami"
+      },
+      "callId": "toolu_011URUsDvshcXJpkwA5ADcxy",
       "input": {},
-      "messageId": "msg_011ChCNJt7K7xEzDEcS4Km9W",
+      "itemKey": "msg_011ChCNJt7K7xEzDEcS4Km9W:0",
       "name": "mcp__factory__whoami",
-      "toolUseId": "toolu_011URUsDvshcXJpkwA5ADcxy",
       "type": "tool_call"
     },
     "seq": 6,
@@ -87,9 +94,9 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:07.000Z",
     "event": {
-      "content": "auth=Bearer tok-abc123",
+      "callId": "toolu_011URUsDvshcXJpkwA5ADcxy",
       "isError": false,
-      "toolUseId": "toolu_011URUsDvshcXJpkwA5ADcxy",
+      "text": "auth=Bearer tok-abc123",
       "type": "tool_result"
     },
     "seq": 7,
@@ -99,8 +106,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:08.000Z",
     "event": {
-      "blockIndex": 1,
-      "messageId": "msg_011ChCNJyHNQPofpWkzhMDRX",
+      "itemKey": "msg_011ChCNJyHNQPofpWkzhMDRX:1",
       "text": "auth=Bearer tok-abc123",
       "type": "assistant_text"
     },
@@ -111,8 +117,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:09.000Z",
     "event": {
-      "cacheReadTokens": 56661,
       "cacheWriteTokens": 0,
+      "cachedInputTokens": 56661,
       "costUsd": 0.00070671,
       "durationMs": 3681,
       "inputTokens": 6,

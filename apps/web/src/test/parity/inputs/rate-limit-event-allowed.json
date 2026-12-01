@@ -26,8 +26,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:03.000Z",
     "event": {
-      "blockIndex": 0,
-      "messageId": "msg_011ChAjWUKMsmW9B5w8jhEev",
+      "itemKey": "msg_011ChAjWUKMsmW9B5w8jhEev:0",
       "text": "pong",
       "type": "assistant_text"
     },
@@ -51,8 +50,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:05.000Z",
     "event": {
-      "cacheReadTokens": 12333,
       "cacheWriteTokens": 7141,
+      "cachedInputTokens": 12333,
       "costUsd": 0.0015537300000000001,
       "durationMs": 1016,
       "inputTokens": 2,

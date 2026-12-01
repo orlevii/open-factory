@@ -26,14 +26,18 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:03.000Z",
     "event": {
-      "blockIndex": 0,
+      "args": {
+        "command": "echo RAN-$((40+2))",
+        "description": "Print RAN-42 using arithmetic expansion",
+        "op": "shell"
+      },
+      "callId": "toolu_01XvRDnbyG1X4tZwNzrhuknk",
       "input": {
         "command": "echo RAN-$((40+2))",
         "description": "Print RAN-42 using arithmetic expansion"
       },
-      "messageId": "msg_011ChBEFW9hrZkQ1ErCNU2Gm",
+      "itemKey": "msg_011ChBEFW9hrZkQ1ErCNU2Gm:0",
       "name": "Bash",
-      "toolUseId": "toolu_01XvRDnbyG1X4tZwNzrhuknk",
       "type": "tool_call"
     },
     "seq": 3,
@@ -56,13 +60,13 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:05.000Z",
     "event": {
-      "content": "RAN-42",
-      "isError": false,
-      "meta": {
+      "callId": "toolu_01XvRDnbyG1X4tZwNzrhuknk",
+      "detail": {
         "interrupted": false,
-        "tool": "Bash"
+        "op": "shell"
       },
-      "toolUseId": "toolu_01XvRDnbyG1X4tZwNzrhuknk",
+      "isError": false,
+      "text": "RAN-42",
       "type": "tool_result"
     },
     "seq": 5,
@@ -72,8 +76,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:06.000Z",
     "event": {
-      "blockIndex": 0,
-      "messageId": "msg_011ChBEFgJPNTSLdkKCo69u5",
+      "itemKey": "msg_011ChBEFgJPNTSLdkKCo69u5:0",
       "text": "RAN-42",
       "type": "assistant_text"
     },
@@ -84,8 +87,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:07.000Z",
     "event": {
-      "cacheReadTokens": 30407,
       "cacheWriteTokens": 6320,
+      "cachedInputTokens": 30407,
       "costUsd": 0.0016194700000000002,
       "durationMs": 3145,
       "inputTokens": 4,

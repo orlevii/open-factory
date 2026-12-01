@@ -26,14 +26,16 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:03.000Z",
     "event": {
-      "blockIndex": 0,
+      "args": {
+        "op": "other"
+      },
+      "callId": "toolu_011Mcgybv1YGeKXUn9vhWHM3",
       "input": {
         "max_results": 1,
         "query": "select:CronCreate"
       },
-      "messageId": "msg_011ChAnvcpbVuP5CaMXdf5ub",
+      "itemKey": "msg_011ChAnvcpbVuP5CaMXdf5ub:0",
       "name": "ToolSearch",
-      "toolUseId": "toolu_011Mcgybv1YGeKXUn9vhWHM3",
       "type": "tool_call"
     },
     "seq": 3,
@@ -43,9 +45,9 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:04.000Z",
     "event": {
-      "content": "[tool_reference CronCreate]",
+      "callId": "toolu_011Mcgybv1YGeKXUn9vhWHM3",
       "isError": false,
-      "toolUseId": "toolu_011Mcgybv1YGeKXUn9vhWHM3",
+      "text": "[tool_reference CronCreate]",
       "type": "tool_result"
     },
     "seq": 4,
@@ -68,15 +70,17 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:06.000Z",
     "event": {
-      "blockIndex": 1,
+      "args": {
+        "op": "other"
+      },
+      "callId": "toolu_019DLUPUm63DWL9u4BwX975h",
       "input": {
         "cron": "* * * * *",
         "prompt": "Reply with the word CRONTICK.",
         "recurring": true
       },
-      "messageId": "msg_011ChAnvhvgUMAP5qr3b1ZPE",
+      "itemKey": "msg_011ChAnvhvgUMAP5qr3b1ZPE:1",
       "name": "CronCreate",
-      "toolUseId": "toolu_019DLUPUm63DWL9u4BwX975h",
       "type": "tool_call"
     },
     "seq": 6,
@@ -86,9 +90,9 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:07.000Z",
     "event": {
-      "content": "Scheduled recurring job 046617ac (Every minute). Next run: Nov 18 6:32pm. Session-only (not written to disk, dies when Claude exits). Auto-expires after 7 days. Use CronDelete to cancel sooner.",
+      "callId": "toolu_019DLUPUm63DWL9u4BwX975h",
       "isError": false,
-      "toolUseId": "toolu_019DLUPUm63DWL9u4BwX975h",
+      "text": "Scheduled recurring job 046617ac (Every minute). Next run: Nov 18 6:32pm. Session-only (not written to disk, dies when Claude exits). Auto-expires after 7 days. Use CronDelete to cancel sooner.",
       "type": "tool_result"
     },
     "seq": 7,
@@ -112,8 +116,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:09.000Z",
     "event": {
-      "blockIndex": 0,
-      "messageId": "msg_011ChAnvqU72bq6froCCS6Ee",
+      "itemKey": "msg_011ChAnvqU72bq6froCCS6Ee:0",
       "text": "Job ID: **046617ac**\n\nIt runs every minute with the prompt \"Reply with the word CRONTICK.\" The next run is at 6:32pm. The job lives only in this session and is gone when Claude exits. It also auto-expires after 7 days. Cancel it earlier with CronDelete if needed.",
       "type": "assistant_text"
     },
@@ -124,8 +127,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:10.000Z",
     "event": {
-      "cacheReadTokens": 79984,
       "cacheWriteTokens": 4607,
+      "cachedInputTokens": 79984,
       "costUsd": 0.00190484,
       "durationMs": 4109,
       "inputTokens": 6,
@@ -162,8 +165,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:13.000Z",
     "event": {
-      "blockIndex": 0,
-      "messageId": "msg_011ChAnvzAzJn8d3jSApjwea",
+      "itemKey": "msg_011ChAnvzAzJn8d3jSApjwea:0",
       "text": "CRONTICK",
       "type": "assistant_text"
     },
@@ -174,8 +176,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:14.000Z",
     "event": {
-      "cacheReadTokens": 33258,
       "cacheWriteTokens": 116,
+      "cachedInputTokens": 33258,
       "costUsd": 0.00036018000000000004,
       "durationMs": 786,
       "inputTokens": 4,
@@ -213,14 +215,16 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:17.000Z",
     "event": {
-      "blockIndex": 0,
+      "args": {
+        "op": "other"
+      },
+      "callId": "toolu_01Ud2khn42VrqJQbknG2ND7w",
       "input": {
         "max_results": 1,
         "query": "select:CronDelete"
       },
-      "messageId": "msg_011ChAnw3SvuTVMuhB9hhspM",
+      "itemKey": "msg_011ChAnw3SvuTVMuhB9hhspM:0",
       "name": "ToolSearch",
-      "toolUseId": "toolu_01Ud2khn42VrqJQbknG2ND7w",
       "type": "tool_call"
     },
     "seq": 17,
@@ -230,9 +234,9 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:18.000Z",
     "event": {
-      "content": "[tool_reference CronDelete]",
+      "callId": "toolu_01Ud2khn42VrqJQbknG2ND7w",
       "isError": false,
-      "toolUseId": "toolu_01Ud2khn42VrqJQbknG2ND7w",
+      "text": "[tool_reference CronDelete]",
       "type": "tool_result"
     },
     "seq": 18,
@@ -242,13 +246,15 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:19.000Z",
     "event": {
-      "blockIndex": 0,
+      "args": {
+        "op": "other"
+      },
+      "callId": "toolu_017zjoWahZ9m2u6EtNxzJ6R9",
       "input": {
         "id": "046617ac"
       },
-      "messageId": "msg_011ChAnw7G8jp6sFzaLTEmj9",
+      "itemKey": "msg_011ChAnw7G8jp6sFzaLTEmj9:0",
       "name": "CronDelete",
-      "toolUseId": "toolu_017zjoWahZ9m2u6EtNxzJ6R9",
       "type": "tool_call"
     },
     "seq": 19,
@@ -268,9 +274,9 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:21.000Z",
     "event": {
-      "content": "Cancelled job 046617ac.",
+      "callId": "toolu_017zjoWahZ9m2u6EtNxzJ6R9",
       "isError": false,
-      "toolUseId": "toolu_017zjoWahZ9m2u6EtNxzJ6R9",
+      "text": "Cancelled job 046617ac.",
       "type": "tool_result"
     },
     "seq": 21,
@@ -280,8 +286,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:22.000Z",
     "event": {
-      "blockIndex": 0,
-      "messageId": "msg_011ChAnwE7PEapVt6TfJuLRG",
+      "itemKey": "msg_011ChAnwE7PEapVt6TfJuLRG:0",
       "text": "Cron job 046617ac is cancelled.",
       "type": "assistant_text"
     },
@@ -292,8 +297,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:23.000Z",
     "event": {
-      "cacheReadTokens": 100522,
       "cacheWriteTokens": 433,
+      "cachedInputTokens": 100522,
       "costUsd": 0.00116642,
       "durationMs": 3059,
       "inputTokens": 6,

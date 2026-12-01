@@ -26,8 +26,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:03.000Z",
     "event": {
-      "blockIndex": 0,
-      "messageId": "msg_011ChAvBUQZWmwr9L56xZcJJ",
+      "itemKey": "msg_011ChAvBUQZWmwr9L56xZcJJ:0",
       "text": "OK",
       "type": "assistant_text"
     },
@@ -51,8 +50,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:05.000Z",
     "event": {
-      "cacheReadTokens": 27539,
       "cacheWriteTokens": 0,
+      "cachedInputTokens": 27539,
       "costUsd": 0.00027759000000000003,
       "durationMs": 833,
       "inputTokens": 2,
@@ -89,8 +88,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:08.000Z",
     "event": {
-      "blockIndex": 0,
-      "messageId": "msg_011ChAvBuAarnjCAcTkpTUQg",
+      "itemKey": "msg_011ChAvBuAarnjCAcTkpTUQg:0",
       "text": "HERON",
       "type": "assistant_text"
     },
@@ -101,8 +99,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:09.000Z",
     "event": {
-      "cacheReadTokens": 15308,
       "cacheWriteTokens": 24744,
+      "cachedInputTokens": 15308,
       "costUsd": 0.00510458,
       "durationMs": 865,
       "inputTokens": 2,

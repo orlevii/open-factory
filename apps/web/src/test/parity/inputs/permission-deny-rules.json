@@ -26,14 +26,18 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:03.000Z",
     "event": {
-      "blockIndex": 0,
+      "args": {
+        "command": "curl -sI https://example.com",
+        "description": "Fetch HTTP headers from example.com",
+        "op": "shell"
+      },
+      "callId": "toolu_011TMzgTSiMtsUmUj3xGwugD",
       "input": {
         "command": "curl -sI https://example.com",
         "description": "Fetch HTTP headers from example.com"
       },
-      "messageId": "msg_011ChBEGrfWpCHHHJ2BzRFTA",
+      "itemKey": "msg_011ChBEGrfWpCHHHJ2BzRFTA:0",
       "name": "Bash",
-      "toolUseId": "toolu_011TMzgTSiMtsUmUj3xGwugD",
       "type": "tool_call"
     },
     "seq": 3,
@@ -43,10 +47,10 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:04.000Z",
     "event": {
+      "callId": "toolu_011TMzgTSiMtsUmUj3xGwugD",
       "reason": "Permission to use Bash with command curl -sI https://example.com has been denied.",
       "reasonType": "subcommandResults",
       "toolName": "Bash",
-      "toolUseId": "toolu_011TMzgTSiMtsUmUj3xGwugD",
       "type": "permission_denied"
     },
     "seq": 4,
@@ -56,9 +60,9 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:05.000Z",
     "event": {
-      "content": "Permission to use Bash with command curl -sI https://example.com has been denied.",
+      "callId": "toolu_011TMzgTSiMtsUmUj3xGwugD",
       "isError": true,
-      "toolUseId": "toolu_011TMzgTSiMtsUmUj3xGwugD",
+      "text": "Permission to use Bash with command curl -sI https://example.com has been denied.",
       "type": "tool_result"
     },
     "seq": 5,
@@ -68,13 +72,16 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:06.000Z",
     "event": {
-      "blockIndex": 1,
+      "args": {
+        "op": "read",
+        "path": "/spike/e/wd/secret.txt"
+      },
+      "callId": "toolu_01QxYNvrB9DwQTtWXQUjVy6E",
       "input": {
         "file_path": "/spike/e/wd/secret.txt"
       },
-      "messageId": "msg_011ChBEGrfWpCHHHJ2BzRFTA",
+      "itemKey": "msg_011ChBEGrfWpCHHHJ2BzRFTA:1",
       "name": "Read",
-      "toolUseId": "toolu_01QxYNvrB9DwQTtWXQUjVy6E",
       "type": "tool_call"
     },
     "seq": 6,
@@ -84,10 +91,10 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:07.000Z",
     "event": {
+      "callId": "toolu_01QxYNvrB9DwQTtWXQUjVy6E",
       "reason": "File is in a directory that is denied by your permission settings.",
       "reasonType": "rule",
       "toolName": "Read",
-      "toolUseId": "toolu_01QxYNvrB9DwQTtWXQUjVy6E",
       "type": "permission_denied"
     },
     "seq": 7,
@@ -97,9 +104,9 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:08.000Z",
     "event": {
-      "content": "<tool_use_error>File is in a directory that is denied by your permission settings.</tool_use_error>",
+      "callId": "toolu_01QxYNvrB9DwQTtWXQUjVy6E",
       "isError": true,
-      "toolUseId": "toolu_01QxYNvrB9DwQTtWXQUjVy6E",
+      "text": "File is in a directory that is denied by your permission settings.",
       "type": "tool_result"
     },
     "seq": 8,
@@ -122,8 +129,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:10.000Z",
     "event": {
-      "blockIndex": 1,
-      "messageId": "msg_011ChBEH558Rctpo8TrrzZ2m",
+      "itemKey": "msg_011ChBEH558Rctpo8TrrzZ2m:1",
       "text": "Both calls were blocked by your permission settings, so I have no output from either.\n\n1. **`curl -sI https://example.com`**: Denied. The Bash permission check refused the command, so no request was sent and I have no headers to show.\n2. **Read `secret.txt`**: Denied. The file is in a directory that your permission settings block, so I did not read it.\n\nI didn't retry either one. If you want me to run them, you'll need to allow the Bash command and the directory in your permission settings, or tell me another way to get the information.",
       "type": "assistant_text"
     },
@@ -134,8 +140,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:11.000Z",
     "event": {
-      "cacheReadTokens": 30426,
       "cacheWriteTokens": 6518,
+      "cachedInputTokens": 30426,
       "costUsd": 0.00179326,
       "durationMs": 4600,
       "inputTokens": 4,

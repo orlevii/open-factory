@@ -159,6 +159,7 @@ export function useCreateAgentState({
   const secrets = useQuery(secretsQueryOptions);
   const kits = useQuery(kitsQueryOptions);
   const harness = useSoleHarness();
+  const [harnessAttempted, setHarnessAttempted] = useState(false);
   const handleTaken = useHandleTaken(undefined);
   const allowLocal = factory?.allowLocalRuntime === true;
 
@@ -348,7 +349,9 @@ export function useCreateAgentState({
     }
     // A blank agent names the displayed harness: with none to name there is nothing to send (never a guessed one).
     if (!eff.profile && !harness.id) {
-      o.fail(harness.refusal);
+      // Still checking, or none installed: the Harness line carries the reason inline; the rest is the form's outcome.
+      if (harness.loading || harness.none) setHarnessAttempted(true);
+      else o.fail(harness.refusal);
       return "nothing";
     }
     inFlight.current = true;
@@ -387,6 +390,7 @@ export function useCreateAgentState({
   }
 
   return {
+    harnessAttempted,
     d: eff,
     summary,
     label: submitLabel(eff),

@@ -1,6 +1,7 @@
 import { HARNESSES, type HarnessId, harnessIdSchema } from "@open-factory/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { CircleAlert } from "lucide-react";
 import { useState } from "react";
 import { flushSync } from "react-dom";
 import { FieldNote } from "@/components/field-note";
@@ -51,7 +52,14 @@ const WARM_KEY = FIELD_PATHS.warmWindow[1] as string;
  * agent, whose configuration can't be edited.
  */
 export function RunSettingsSection({ harness }: { harness: HarnessId | null }) {
-  return <RunSettings rows={ROWS} harness={harness} fixYaml={RUN_SETTINGS_COPY.fixYaml} />;
+  return (
+    <RunSettings
+      rows={ROWS}
+      harness={harness}
+      file="agent.yaml"
+      fixYaml={RUN_SETTINGS_COPY.fixYaml}
+    />
+  );
 }
 
 /** A profile's Run settings (spec §13.5): the same rows over profile.yaml, without the credential. */
@@ -62,6 +70,7 @@ export function ProfileRunSettingsSection() {
     <RunSettings
       rows={PROFILE_ROWS}
       harness={parsed.success ? parsed.data : null}
+      file="profile.yaml"
       fixYaml={RUN_SETTINGS_COPY.fixProfileYaml}
     />
   );
@@ -70,11 +79,14 @@ export function ProfileRunSettingsSection() {
 function RunSettings({
   rows,
   harness,
+  file,
   fixYaml,
 }: {
   rows: readonly Row[];
   /** The agent's harness; null when it can't be known (an agent.yaml that doesn't parse): shown as Unknown, never guessed. */
   harness: HarnessId | null;
+  /** The file the harness is read from: named in the note when it can't be read. */
+  file: "agent.yaml" | "profile.yaml";
   /** What the rows say when the yaml file doesn't parse: the file tab to fix it in. */
   fixYaml: string;
 }) {
@@ -164,17 +176,23 @@ function RunSettings({
         <ReadOnlyLine label="Harness">
           {harness === null ? RUN_SETTINGS_COPY.unknownHarness : HARNESSES[harness].label}
         </ReadOnlyLine>
-        <p className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground">
-          {RUN_SETTINGS_COPY.fixed}
-        </p>
+        {harness === null ? (
+          <UnreadableHarnessNote file={file} />
+        ) : (
+          <p className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground">
+            {RUN_SETTINGS_COPY.fixed}
+          </p>
+        )}
       </div>
-      <div data-run-setting="runtime">
+      <div data-run-setting="runtime" className="grid gap-0.5">
         <RuntimeRow
           value={runtimeValue}
           editable={readable && !readOnly}
           localRefused={factory?.allowLocalRuntime === false}
           onChange={chooseRuntime}
         />
+        {/* A blank note slot, as tall as the Harness row's note, keeps the rows' rhythm even (no text: the note is not repeated). */}
+        <p aria-hidden="true" className="min-h-[1.125rem]" />
       </div>
       {rows.map((k) => (
         <div key={k} data-run-setting={k}>
@@ -183,6 +201,32 @@ function RunSettings({
       ))}
       {readable ? null : <p className="text-[0.8125rem] text-muted-foreground">{fixYaml}</p>}
     </Section>
+  );
+}
+
+/** The Harness row's note when the file can't be read: the alert and the words, the file name a link to its tab. */
+function UnreadableHarnessNote({ file }: { file: "agent.yaml" | "profile.yaml" }) {
+  const { onShowRaw } = useConfigScope().meta;
+  const [before, after] = RUN_SETTINGS_COPY.unreadableHarness.split("{file}");
+  return (
+    <p className="flex items-start gap-1.5 text-[0.8125rem] leading-[1.125rem] text-destructive">
+      <CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+      <span className="min-w-0">
+        {before}
+        {onShowRaw ? (
+          <button
+            type="button"
+            className="rounded-sm underline underline-offset-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            onClick={() => onShowRaw({ file })}
+          >
+            {file}
+          </button>
+        ) : (
+          file
+        )}
+        {after}
+      </span>
+    </p>
   );
 }
 

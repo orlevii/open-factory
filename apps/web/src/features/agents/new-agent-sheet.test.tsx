@@ -185,11 +185,15 @@ test("Create with no harness installed sends nothing, saying it isn't installed"
         json({ harnesses: [{ ...harnessesBody.harnesses[0], installed: false }] }),
     },
   });
+  // The Harness line's own inline error, there before any Create: not "Still checking...".
+  const note = (
+    await within(dialog).findByText("Claude Code isn't installed on this server.")
+  ).closest("p");
+  expect(note).toHaveAttribute("id", "harness-line-error");
+  expect(note?.querySelector("svg")).not.toBeNull();
+  expect(within(dialog).queryByText(/Still checking/)).toBeNull();
   await userEvent.type(handle(), "dev");
   await userEvent.click(create());
-  expect(
-    await within(dialog).findByText("Claude Code isn't installed on this server."),
-  ).toBeInTheDocument();
   expect(within(dialog).queryByText("Harness · Claude Code")).toBeNull();
   expect(posts(api)).toHaveLength(0);
 });
@@ -225,6 +229,32 @@ test("while the harness list loads the line is a quiet placeholder, never the un
   ).toBeInTheDocument();
   expect(within(dialog).queryByText(/Couldn't reach the server/)).toBeNull();
   expect(posts(api)).toHaveLength(0);
+});
+
+test("the refusal while the list loads is the Harness line's inline error, and clears itself when the list lands", async () => {
+  let release: (r: Response) => void = () => {};
+  const { api, dialog } = await openWithoutHarnesses(
+    () => new Promise<Response>((resolve) => (release = resolve)),
+  );
+  const refusal = "Still checking the installed harnesses. Try again in a moment.";
+  // Reserved from the start, empty: nothing jumps when the refusal shows.
+  expect(within(dialog).queryByText(refusal)).toBeNull();
+  await userEvent.type(handle(), "dev");
+  await userEvent.click(create());
+  const note = (await within(dialog).findByText(refusal)).closest("p");
+  expect(note).toHaveAttribute("id", "harness-line-error");
+  expect(note).toHaveAttribute("data-shown");
+  expect(note).toHaveAttribute("data-tone", "error");
+  expect(note?.querySelector("svg")).not.toBeNull();
+  // Not only the form-level outcome: nothing else carries the sentence.
+  expect(within(dialog).getAllByText(refusal)).toHaveLength(1);
+  expect(posts(api)).toHaveLength(0);
+  release(json(harnessesBody));
+  await within(dialog).findByText("Harness · Claude Code");
+  expect(within(dialog).queryByText(refusal)).toBeNull();
+  // Create again without editing anything.
+  await userEvent.click(create());
+  await waitFor(() => expect(posts(api)).toHaveLength(1));
 });
 
 test("the harness list resolved: the placeholder gives way to the line", async () => {

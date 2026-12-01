@@ -350,7 +350,7 @@ test("a harness that isn't installed gets a muted note under its group header", 
     credentialKinds: [...HARNESSES.claude.credentialKinds],
     runtimes: [...HARNESSES.claude.runtimes],
   });
-  const note = "Claude Code isn't installed on this server.";
+  const note = "Claude Code isn't installed on this server, so agents can't run on it.";
   mockApi({ "GET /api/harnesses": () => json({ harnesses: [harness(true)] }) });
   const first = renderSection([cred()]);
   await waitFor(() => expect(first.qc.getQueryData(harnessesQueryOptions.queryKey)).toBeDefined());
@@ -362,6 +362,16 @@ test("a harness that isn't installed gets a muted note under its group header", 
   const found = await screen.findByText(note);
   const header = screen.getByRole("heading", { name: /Claude Code · 1/ });
   expect(header.compareDocumentPosition(found) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  // A warning icon plus the words, once for the group (not per row).
+  expect(found.closest("p")).toHaveAttribute("data-tone", "warning");
+  expect(found.closest("p")?.querySelector("svg")).not.toBeNull();
+});
+
+test("the section intro is harness-neutral", () => {
+  renderSection([cred()]);
+  expect(
+    screen.getByText("Logins and API keys agents run with. Each agent picks one."),
+  ).toBeInTheDocument();
 });
 
 test("a harness that isn't installed is noted even with no credentials at all", async () => {
@@ -383,6 +393,8 @@ test("a harness that isn't installed is noted even with no credentials at all", 
   renderSection([]);
   expect(await screen.findByText("No credentials yet.")).toBeInTheDocument();
   expect(
-    await screen.findByText("Claude Code isn't installed on this server."),
+    await screen.findByText(
+      "Claude Code isn't installed on this server, so agents can't run on it.",
+    ),
   ).toBeInTheDocument();
 });

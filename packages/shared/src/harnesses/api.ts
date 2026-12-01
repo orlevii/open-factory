@@ -42,3 +42,6 @@ export type HarnessList = z.infer<typeof harnessListSchema>;
 
 /** The refusal and the Settings note for a harness the server can't run (spec §6.2). */
 export const HARNESS_NOT_INSTALLED = (label: string) => `${label} isn't installed on this server.`;
+/** Settings' longer note: the server's sentence plus what it costs (agents can't run on that harness). */
+export const HARNESS_NOT_INSTALLED_NOTE = (label: string) =>
+  `${label} isn't installed on this server, so agents can't run on it.`;

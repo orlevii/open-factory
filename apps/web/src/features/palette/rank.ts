@@ -133,6 +133,7 @@ export type ActionKind =
   | "open-sheet"
   | "agent-details"
   | "configure"
+  | "save-as-profile"
   | "switch-view"
   | "theme-system"
   | "theme-light"
@@ -147,8 +148,8 @@ export interface ActionItem {
   to?: string;
   /** The sheet an `open-sheet` action opens. */
   sheet?: SheetSpec["kind"];
-  /** Only offered on this agent page: `agent` is either view, `chat` and `session` that one. */
-  on?: "agent" | "chat" | "session";
+  /** Only offered on this agent page: `agent` is the Chat or the Session, `chat` and `session` that one, `agent-page` also the Configure page. */
+  on?: "agent" | "chat" | "session" | "agent-page";
 }
 
 /** §10.2 "Actions". There is deliberately no "Mark all read" (Q28). */
@@ -159,10 +160,14 @@ export const ACTIONS: readonly ActionItem[] = [
   { id: "agent-details", label: "Agent details", kind: "agent-details", on: "agent" },
   // Shown as "Configure @dev" (the page's agent); never for a terminated agent (its configuration is gone).
   { id: "configure", label: "Configure", kind: "configure", on: "agent" },
+  // Shown as "Save @dev as profile"; on the Chat, the Session and the Configure page, never for a terminated agent.
+  { id: "save-as-profile", label: "Save as profile", kind: "save-as-profile", on: "agent-page" },
   { id: "open-session", label: "Open session", kind: "switch-view", on: "chat" },
   { id: "open-chat", label: "Open chat", kind: "switch-view", on: "session" },
   { id: "theme-system", label: "Theme: System", kind: "theme-system" },
   { id: "theme-light", label: "Theme: Light", kind: "theme-light" },
   { id: "theme-dark", label: "Theme: Dark", kind: "theme-dark" },
   { id: "shortcuts", label: "Keyboard shortcuts", kind: "shortcuts" },
+  // The signed-in human's own account (name, password); "profile" is the agent kind, so it isn't a keyword here.
+  { id: "your-account", label: "Your account", kind: "open-sheet", sheet: "your-account" },
 ];

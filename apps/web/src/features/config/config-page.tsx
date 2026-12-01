@@ -8,8 +8,7 @@ import {
   type ProfileIssue,
 } from "@open-factory/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useBlocker } from "@tanstack/react-router";
-import { MessageSquare, SquareTerminal } from "lucide-react";
+import { useBlocker } from "@tanstack/react-router";
 import {
   memo,
   type ReactNode,
@@ -26,7 +25,6 @@ import { focusTextareaLine } from "@/components/code-editor/code-surface";
 import { IssueIcon } from "@/components/code-editor/issue-list";
 import { ErrorLine } from "@/components/error-line";
 import { PageBody, PageHeader } from "@/components/page-header";
-import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -41,7 +39,9 @@ import { isRunning, useHandle, useRunningReports } from "@/features/agents/use-a
 import { agentDetailQueryOptions } from "@/features/session/api";
 import { agentConfigQueryOptions, cacheConfigured, configureAgent } from "./api";
 import { AgentConfigForm } from "./config-form";
+import { HeaderMenu, SaveAsProfileButton, ViewLinks } from "./config-header-actions";
 import { ConfigStatusLine, type RenameStatus, SpawnedNote, TerminatedNote } from "./config-states";
+import { setConfigDirty } from "./dirty-store";
 import type { IdentityDraft } from "./identity";
 import { CONFIG_PAGE_COPY, CONFIG_PAGE_MSG, IDENTITY_COPY } from "./messages";
 import { outcomeLine } from "./outcome";
@@ -127,8 +127,9 @@ export function AgentConfigPage({
 }
 
 /**
- * The page's header: the agent's avatar, "Configuration", the agent's name and "@ana", and the way back (DA6): ghost
- * links to its Chat and its Session.
+ * The page's header: the agent's avatar, "Configuration", the agent's name and "@ana", Save as profile (an outline
+ * button) and the way back (DA6): ghost links to its Chat and its Session. Below a 40rem header all three are items
+ * of one ⋯, the row's last item (D1).
  */
 const ConfigHeader = memo(function ConfigHeader({
   agentRef,
@@ -138,6 +139,8 @@ const ConfigHeader = memo(function ConfigHeader({
   agent: AgentSummary | undefined;
 }) {
   const handle = useHandle(agentRef);
+  // A terminated agent's configuration is gone: nothing to save.
+  const canSave = agent !== undefined && !isTerminated(agent);
   return (
     <PageHeader
       wrap
@@ -165,18 +168,12 @@ const ConfigHeader = memo(function ConfigHeader({
       }
       actions={
         <>
-          <Button asChild variant="ghost" size="default">
-            <Link to="/agents/$ref/chat" params={{ ref: agentRef }}>
-              <MessageSquare aria-hidden="true" />
-              Chat
-            </Link>
-          </Button>
-          <Button asChild variant="ghost" size="default">
-            <Link to="/agents/$ref/session" params={{ ref: agentRef }}>
-              <SquareTerminal aria-hidden="true" />
-              Session
-            </Link>
-          </Button>
+          {canSave && <SaveAsProfileButton agentRef={agentRef} />}
+          <ViewLinks agentRef={agentRef} />
+          <HeaderMenu name={agent?.displayName ?? `@${agent?.handle ?? handle}`}>
+            <HeaderMenu.ViewItems agentRef={agentRef} />
+            {canSave && <HeaderMenu.SaveAsProfileItem agentRef={agentRef} />}
+          </HeaderMenu>
         </>
       }
     />
@@ -239,6 +236,11 @@ function AgentConfigEditor({
   // One draft: the files and the identity (spec §13.3a).
   const dirty = state.dirty.size > 0 || draft.identity.changed.length > 0;
   const running = isRunning(agent);
+  // Save as profile (a sheet over this page) says so when the page holds more than the saved files.
+  useEffect(() => {
+    setConfigDirty(agentRef, dirty);
+    return () => setConfigDirty(agentRef, false);
+  }, [agentRef, dirty]);
   // The saved files the marks compare against: what the config query holds.
   const saved = useQuery(agentConfigQueryOptions(agentRef)).data;
   const savedFiles = saved?.files;

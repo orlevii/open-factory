@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import net, { type AddressInfo } from "node:net";
 import path from "node:path";
 import { createFakeClaude, type FakeClaude } from "@open-factory/harness/testing";
@@ -8,6 +9,7 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import WebSocket from "ws";
 import { listenOrClose } from "../shutdown.ts";
 import { agentRefOf, makeTestApp, TEST_ORIGIN } from "../test/helpers.ts";
+import { agentConfigDir, agentWorkdir } from "../workspace/paths.ts";
 import { TURN_CUT_OFF } from "./notices.ts";
 
 const fake = createFakeClaude({ scenario: "reply" });
@@ -544,6 +546,155 @@ test("assembled kits: sources and collisions: kits github then acme both set GH_
     });
     expect(r.body).not.toContain("fake-personal-kit-value");
     expect(r.body).not.toContain("fake-acme-kit-value");
+  } finally {
+    await w.close();
+  }
+}, 30_000);
+
+// ---------- fast create (T-4 PR 5 done-whens): REST → agent.yaml → start with the credential and the default model ----------
+
+test("fast create answers: a handle and a manager make an agent that starts with the credential and the factory's model, and its reply reaches the human", async () => {
+  const f = createFakeClaude({ scenario: "reply" });
+  const w = await makeTestApp({
+    env: { FACTORY_CLAUDE_BIN: f.bin },
+    factorySettings: { defaultRuntime: "local", defaultModel: "opus" },
+  });
+  try {
+    const c = (await w.signUpUser({ handle: "or" })).cookie;
+    const cred = await w.app.inject({
+      method: "POST",
+      url: "/api/credentials",
+      headers: { cookie: c },
+      payload: { name: "work", kind: "oauth_token", value: "fake-work-token-f5a1" },
+    });
+    expect(cred.statusCode).toBe(201);
+    expect(
+      (await w.app.inject({ method: "GET", url: "/api/profiles", headers: { cookie: c } })).json()
+        .profiles,
+    ).toEqual([]);
+
+    const created = await w.app.inject({
+      method: "POST",
+      url: "/api/agents",
+      headers: { cookie: c },
+      payload: { handle: "dev", reportsTo: await w.refOf("or") },
+    });
+    expect(created.statusCode).toBe(201);
+    const ref = created.json().agent.ref as string;
+
+    const sent = await w.app.inject({
+      method: "POST",
+      url: "/api/messages",
+      headers: { cookie: c },
+      payload: { to: [ref], body: "hello", urgent: false },
+    });
+    expect(sent.statusCode).toBe(202);
+    // The credential's own verification also ran the fake (`--model haiku`): pick the agent's session by its config dir.
+    const dir = path.join(agentWorkdir(w.factoryHome, ref), ".claude-config");
+    const sessionStart = () => startsOf(f).find((s) => s.env.CLAUDE_CONFIG_DIR === dir);
+    await until(async () => sessionStart() !== undefined);
+    const start = sessionStart();
+    expect(start?.env.CLAUDE_CODE_OAUTH_TOKEN).toBe("fake-work-token-f5a1");
+    const i = start?.argv.indexOf("--model") ?? -1;
+    expect(i).toBeGreaterThan(-1);
+    expect(start?.argv[i + 1]).toBe("opus");
+
+    // The reply reaches the human: the agent went idle after a turn and its events carry the assistant text.
+    await until(
+      async () =>
+        (
+          await w.app.inject({ method: "GET", url: `/api/agents/${ref}`, headers: { cookie: c } })
+        ).json().agent.status === "idle",
+    );
+    const events = (
+      await w.app.inject({
+        method: "GET",
+        url: `/api/agents/${ref}/events`,
+        headers: { cookie: c },
+      })
+    ).json().events as { event: { type: string } }[];
+    expect(events.map((e) => e.event.type)).toContain("assistant_text");
+  } finally {
+    await w.close();
+  }
+}, 30_000);
+
+test("save as profile and re-create: the copy keeps persona, settings, kits and secrets, and drops credential, projects, may_spawn and workspace files; it starts", async () => {
+  const f = createFakeClaude({ scenario: "reply" });
+  const w = await makeTestApp({
+    env: { FACTORY_CLAUDE_BIN: f.bin },
+    factorySettings: { defaultRuntime: "local" },
+  });
+  try {
+    const c = (await w.signUpUser({ handle: "or" })).cookie;
+    await createSecret(w.app, c, "bot", "fake-bot-token-value-q9");
+    await createKit(w.app, c, "github", "description: GitHub.\n");
+    const lead = await w.seedAgent({
+      handle: "lead",
+      yaml: {
+        kits: ["github"],
+        secrets: { GH_TOKEN: "bot" },
+        projects: ["site"],
+        may_spawn: ["helper"],
+        model: "opus",
+      },
+    });
+    const leadCfg = agentConfigDir(w.factoryHome, lead.ref);
+    writeFileSync(path.join(leadCfg, "AGENTS.md"), "# Lead\nYou lead a team.\n");
+    writeFileSync(path.join(leadCfg, "settings.json"), '{"permissions":{"allow":["Read"]}}\n');
+    const leadWork = w.seededWorkdir("lead");
+    mkdirSync(leadWork, { recursive: true });
+    writeFileSync(path.join(leadWork, "notes.txt"), "lead's private notes");
+
+    const saved = await w.app.inject({
+      method: "POST",
+      url: "/api/profiles",
+      headers: { cookie: c },
+      payload: { name: "lead-copy", fromAgent: lead.ref, description: "Leads a team." },
+    });
+    expect(saved.statusCode).toBe(201);
+
+    const created = await w.app.inject({
+      method: "POST",
+      url: "/api/agents",
+      headers: { cookie: c },
+      payload: { handle: "lead2", reportsTo: await w.refOf("or"), profile: "lead-copy" },
+    });
+    expect(created.statusCode).toBe(201);
+    const ref2 = created.json().agent.ref as string;
+    const cfg2 = agentConfigDir(w.factoryHome, ref2);
+
+    expect(readdirSync(cfg2).sort()).toEqual(readdirSync(leadCfg).sort());
+    for (const file of ["AGENTS.md", "settings.json"])
+      expect(readFileSync(path.join(cfg2, file), "utf8")).toBe(
+        readFileSync(path.join(leadCfg, file), "utf8"),
+      );
+    const yamlOf = async (dir: string) =>
+      (await import("yaml")).parse(readFileSync(path.join(dir, "agent.yaml"), "utf8")) as Record<
+        string,
+        unknown
+      >;
+    const { credential, projects, may_spawn, ...kept } = await yamlOf(leadCfg);
+    expect([credential, projects, may_spawn].every((v) => v !== undefined)).toBe(true);
+    const { credential: cred2, ...copy } = await yamlOf(cfg2);
+    expect(cred2).toBeTruthy();
+    expect(copy).toEqual(kept);
+    expect(copy).toMatchObject({ kits: ["github"], secrets: { GH_TOKEN: "bot" } });
+
+    const work2 = agentWorkdir(w.factoryHome, ref2);
+    expect(readdirSync(work2)).not.toContain("notes.txt");
+
+    const sent = await w.app.inject({
+      method: "POST",
+      url: "/api/messages",
+      headers: { cookie: c },
+      payload: { to: [ref2], body: "hello", urgent: false },
+    });
+    expect(sent.statusCode).toBe(202);
+    const dir2 = path.join(agentWorkdir(w.factoryHome, ref2), ".claude-config");
+    const start2 = () => startsOf(f).find((s) => s.env.CLAUDE_CONFIG_DIR === dir2);
+    await until(async () => start2() !== undefined);
+    expect(start2()?.env.GH_TOKEN).toBe("fake-bot-token-value-q9");
   } finally {
     await w.close();
   }

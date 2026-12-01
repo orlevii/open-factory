@@ -23,7 +23,7 @@ export function PermissionsSection() {
     <Section id="permissions" title={CONFIG_COPY.permissionsTitle}>
       {identity ? (
         <ManageOrgField
-          handle={identity.saved.handle}
+          variant={{ kind: "configure", handle: identity.saved.handle }}
           value={identity.values.manageOrg}
           onChange={(v) => identity.set("manageOrg", v)}
           readOnly={readOnly}

@@ -137,3 +137,10 @@ describe("configureAgentBodySchema", () => {
     ).toBe(true);
   });
 });
+
+test("create body: profile is optional, kits are names", () => {
+  const base = { handle: "boss", reportsTo: "k7x2m9qd" };
+  expect(createAgentBodySchema.safeParse(base).success).toBe(true);
+  expect(createAgentBodySchema.safeParse({ ...base, kits: ["github"] }).success).toBe(true);
+  expect(createAgentBodySchema.safeParse({ ...base, kits: ["Bad Name"] }).success).toBe(false);
+});

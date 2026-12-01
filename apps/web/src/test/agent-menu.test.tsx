@@ -109,6 +109,7 @@ test.each([
     [
       "New task",
       "New schedule",
+      "New report",
       "—",
       "Configure",
       "Usage",
@@ -125,6 +126,7 @@ test.each([
     [
       "New task",
       "New schedule",
+      "New report",
       "—",
       "Open session",
       "Configure",
@@ -140,6 +142,7 @@ test.each([
     [
       "New task",
       "New schedule",
+      "New report",
       "—",
       "Configure",
       "Usage",
@@ -367,6 +370,22 @@ test("New task and New schedule open their sheets prefilled with the agent", asy
   await vi.waitFor(() =>
     expect(getSheetState().parent).toMatchObject({ kind: "new-schedule", target: refFor("dev") }),
   );
+});
+
+test("New report opens New agent with this agent as the manager", async () => {
+  setup({ agent: agentSummary(), context: "list" });
+  const u = userEvent.setup();
+  await openMenu(u);
+  await u.click(screen.getByRole("menuitem", { name: "New report" }));
+  await vi.waitFor(() =>
+    expect(getSheetState().parent).toMatchObject({ kind: "new-agent", manager: refFor("dev") }),
+  );
+});
+
+test("a spawned agent's menu has no New report: it can't manage", async () => {
+  setup({ agent: agentSummary({ kind: "ephemeral" }), context: "list" });
+  const names = itemNames(await openMenu(userEvent.setup()));
+  expect(names).not.toContain("New report");
 });
 
 test.each(["session", "sidebar", "list"] as const)(

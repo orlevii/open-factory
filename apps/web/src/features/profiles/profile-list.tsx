@@ -1,9 +1,16 @@
 import { isReservedProfileName, type profileSummarySchema } from "@open-factory/shared";
 import { Link } from "@tanstack/react-router";
-import { CircleAlert, TriangleAlert } from "lucide-react";
+import { CircleAlert, MoreHorizontal, TriangleAlert } from "lucide-react";
+import { useRef } from "react";
 import type { z } from "zod";
+import {
+  AdaptiveMenu,
+  AdaptiveMenuContent,
+  AdaptiveMenuItem,
+  AdaptiveMenuTrigger,
+} from "@/components/ui/adaptive-menu";
 import { Button } from "@/components/ui/button";
-import { preloadSheet } from "@/features/sheets/sheet-bodies";
+import { preloadSheet, sheetIntent } from "@/features/sheets/sheet-bodies";
 import { openSheet } from "@/features/sheets/sheet-store";
 import { ProfileName } from "./profile-name";
 import { SpawnableByPeek } from "./spawnable-by-peek";
@@ -42,8 +49,7 @@ function ReservedRow({ name }: { name: string }) {
   );
 }
 
-// biome-ignore lint/suspicious/noThenProperty: SheetSpec's field, not a thenable
-const NEW_PROFILE = { kind: "new-profile", then: "open-editor" } as const;
+const NEW_PROFILE = { kind: "new-profile" } as const;
 
 /** One muted line plus the primary action (spec §13.0). */
 function EmptyProfiles() {
@@ -65,7 +71,7 @@ function EmptyProfiles() {
  *  the issue count and "may spawn it". From md (of the list's width) they are columns; below, the row stacks. */
 function ProfileRow({ profile: p }: { profile: Summary }) {
   return (
-    <div className="grid gap-x-4 gap-y-1 px-2 py-2 text-sm @min-[48rem]:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_6rem_6rem] @min-[48rem]:items-baseline">
+    <div className="grid pr-10 gap-x-4 gap-y-1 px-2 py-2 text-sm @min-[48rem]:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_6rem_6rem] @min-[48rem]:items-baseline">
       <ProfileName
         name={p.name}
         label={
@@ -89,6 +95,52 @@ function ProfileRow({ profile: p }: { profile: Summary }) {
           {p.spawnableBy > 0 && <SpawnableByPeek name={p.name} count={p.spawnableBy} />}
         </span>
       </div>
+      {p.errors === 0 && <ProfileMenu profile={p} />}
+    </div>
+  );
+}
+
+/** The row's ⋯ (above the row's link): one agent from this profile. A profile with errors has none (it can't be picked). */
+function ProfileMenu({ profile: p }: { profile: Summary }) {
+  const intent = sheetIntent("new-agent", { kind: "new-agent", profile: p.name });
+  const trigger = useRef<HTMLButtonElement>(null);
+  // The sheet opens once the menu has gone and focus is back on ⋯, so the sheet returns it there when it closes.
+  const handoff = useRef(false);
+  return (
+    <div className="absolute top-1 right-1 z-10">
+      <AdaptiveMenu title={p.displayName}>
+        <AdaptiveMenuTrigger asChild>
+          <Button
+            ref={trigger}
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Actions for ${p.displayName}`}
+            {...intent}
+          >
+            <MoreHorizontal aria-hidden="true" />
+          </Button>
+        </AdaptiveMenuTrigger>
+        <AdaptiveMenuContent
+          align="end"
+          onCloseAutoFocus={(e) => {
+            if (!handoff.current) return;
+            handoff.current = false;
+            e.preventDefault();
+            trigger.current?.focus();
+            openSheet({ kind: "new-agent", profile: p.name });
+          }}
+        >
+          <AdaptiveMenuItem
+            opensOverlay
+            {...intent}
+            onSelect={() => {
+              handoff.current = true;
+            }}
+          >
+            Create agent from this profile
+          </AdaptiveMenuItem>
+        </AdaptiveMenuContent>
+      </AdaptiveMenu>
     </div>
   );
 }

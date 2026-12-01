@@ -63,17 +63,33 @@ export async function readProfileCopy(
  */
 export function agentYamlText(
   profileYaml: string,
-  set: { runtime: string; projects?: string[]; credential?: string; maySpawn?: string[] },
+  set: {
+    runtime: string;
+    projects?: string[];
+    credential?: string;
+    kits?: string[];
+    maySpawn?: string[];
+  },
   drop: string[] = [],
 ): string {
   const doc = parseDocument(profileYaml);
-  for (const key of [...NOT_COPIED, ...drop]) doc.delete(key);
+  // No profile (or an empty file) parses to no document: nothing to delete, and `set` starts a mapping.
+  if (doc.contents) for (const key of [...NOT_COPIED, ...drop]) doc.delete(key);
   doc.set("runtime", set.runtime);
   if (set.projects) doc.set("projects", [...new Set(set.projects)]);
   if (set.credential) doc.set("credential", set.credential);
+  if (set.kits) doc.set("kits", [...new Set(set.kits)]);
   if (set.maySpawn) doc.set("may_spawn", [...new Set(set.maySpawn)]);
   return doc.toString({ lineWidth: 0 });
 }
+
+/** A create with no profile copies nothing: an empty profile.yaml and no persona, settings or MCP file. */
+export const NO_PROFILE_COPY: ProfileCopy = {
+  profileYaml: "",
+  persona: null,
+  settings: null,
+  mcp: null,
+};
 
 /** The four config files of a copy, `agent.yaml` given. */
 export const copyFiles = (

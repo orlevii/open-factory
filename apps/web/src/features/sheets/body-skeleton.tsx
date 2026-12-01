@@ -19,7 +19,7 @@ const ROWS: Partial<Record<SheetKind, number>> = {
   "edit-secret": 1,
   "replace-secret": 1,
   "sign-in-again": 2,
-  "edit-profile": 2,
+  "your-account": 2,
 };
 
 /** Static stand-in while a body's chunk loads: field rows and a footer at the form's real heights. */

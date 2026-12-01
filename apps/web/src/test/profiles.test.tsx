@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { CodeTextarea } from "@/components/code-editor/code-textarea";
 import { clearDraft } from "@/features/sheets/drafts";
 import { closeSheet, getSheetState } from "@/features/sheets/sheet-store";
-import { factorySettings } from "@/test/agent-screens-fixtures";
+import { factorySettings, mockWorld } from "@/test/agent-screens-fixtures";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { json, mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
@@ -169,6 +169,54 @@ test("rows: the display name links the row, the folder name in mono beneath, the
   expect(within(row).getByText("Plans")).toHaveClass("line-clamp-2");
 });
 
+test("rows: ⋯ offers Create agent from this profile, which opens New agent with it (DR6); a profile with errors has none", async () => {
+  mockApi({
+    "GET /api/profiles": () =>
+      json({
+        dir: "/d",
+        profiles: [
+          summary({ name: "lead" }),
+          summary({ name: "broken", displayName: "Broken", errors: 1 }),
+        ],
+      }),
+  });
+  renderApp("/profiles", alice);
+  await screen.findByRole("link", { name: "Lead" });
+  expect(screen.queryByRole("button", { name: "Actions for Broken" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Actions for Lead" }));
+  await userEvent.click(
+    await screen.findByRole("menuitem", { name: "Create agent from this profile" }),
+  );
+  await vi.waitFor(() =>
+    expect(getSheetState().parent).toMatchObject({ kind: "new-agent", profile: "lead" }),
+  );
+});
+
+test("rows: the ⋯ hands focus back to itself before New agent opens, so closing the sheet returns there (R8)", async () => {
+  mockWorld({
+    extra: {
+      "GET /api/profiles": () => json({ dir: "/d", profiles: [summary({ name: "lead" })] }),
+      "GET /api/kits": () => json({ kits: [] }),
+    },
+  });
+  renderApp("/profiles", alice);
+  await screen.findByRole("link", { name: "Lead" });
+  const trigger = screen.getByRole("button", { name: "Actions for Lead" });
+  await userEvent.click(trigger);
+  await userEvent.click(
+    await screen.findByRole("menuitem", { name: "Create agent from this profile" }),
+  );
+  await vi.waitFor(() =>
+    expect(getSheetState().parent).toMatchObject({ kind: "new-agent", profile: "lead" }),
+  );
+  // The sheet opened from ⋯ (not from the menu item that is gone), so closing it returns focus there.
+  await screen.findByRole("dialog", { name: "New agent" });
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "New agent" })).toBeNull());
+  await waitFor(() => expect(trigger).toHaveFocus());
+  clearDraft("new-agent");
+});
+
 test("rows: issues as text, never colour alone; none says nothing", async () => {
   mockApi({
     "GET /api/profiles": () =>
@@ -212,7 +260,7 @@ test("rows: may spawn it is a count that opens a peek of the agents, archived on
   });
   renderApp("/profiles", alice);
   const devRow = (await screen.findByRole("link", { name: "Dev" })).closest("li") as HTMLElement;
-  expect(within(devRow).queryByRole("button")).toBeNull(); // nobody may spawn it: no count
+  expect(within(devRow).queryByRole("button", { name: /may spawn/ })).toBeNull(); // nobody may spawn it: no count
   expect(api.calls.some((c) => c.url.endsWith("/api/profiles/lead"))).toBe(false); // fetched on open only
   const count = screen.getByRole("button", { name: "2 agents may spawn lead" });
   expect(count).toHaveTextContent("2 agents");

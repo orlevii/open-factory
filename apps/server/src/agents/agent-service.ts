@@ -11,6 +11,7 @@ import {
   type CreateAgentBody,
   handleSchema,
   type IdentityChanges,
+  kitLocalRefusal,
   LOCAL_RUNTIME_REFUSAL,
   type ProfileIssue,
   type ReportsTo,
@@ -52,7 +53,7 @@ import { OrgRefusedError } from "./errors.ts";
 import type { EventBus } from "./event-bus.ts";
 import type { Exec, Tx } from "./event-store.ts";
 import { type PolicyInputs, resolveProfileRuntime } from "./policy-inputs.ts";
-import { agentYamlText, copyFiles, readProfileCopy } from "./profile-copy.ts";
+import { agentYamlText, copyFiles, NO_PROFILE_COPY, readProfileCopy } from "./profile-copy.ts";
 import type { RunDefaults } from "./run-settings.ts";
 import type { AgentRuntimes } from "./runtimes.ts";
 
@@ -103,6 +104,8 @@ type Manager =
 const handleTaken = () => new FieldError("handle", FIELD_MSG.handleTaken, "handle_taken");
 
 /** Spec §7.1: create found no credential to pick, inherit or fall back to (exact copy). */
+export const FACTORY_DEFAULT_LOCAL_REFUSAL =
+  "The factory default runtime is local, which only humans can create. Pass runtime: docker.";
 export const NO_CREDENTIAL = "Set a default credential in Settings → Factory, or pick one.";
 
 const unique = (xs: string[]) => [...new Set(xs)];
@@ -115,6 +118,9 @@ const configInvalid = (issues: ProfileIssue[]) =>
  * agent actor is then judged by the policy on what it changed from that copy (`createLocked`).
  */
 const PROFILE_AUTHOR: Actor = { kind: "human", ref: "", handle: "" };
+
+const strs = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 
 /** A materialize failure as the API's: the profile's folders didn't pass the workspace checks. */
 function materializeFailure(err: unknown, actor: Actor): unknown {
@@ -184,7 +190,7 @@ export class AgentService {
       db: Db;
       profiles: ProfileIndex;
       /** The kits a create's copied `kits:` must name (spec §10.2). */
-      kits: Pick<KitIndex, "validNames">;
+      kits: Pick<KitIndex, "validNames" | "locallyCarried">;
       workspace: Workspace;
       lock: KeyedMutex;
       /** The agents' `config/` folders: create writes them, the summaries read them. */
@@ -611,17 +617,28 @@ export class AgentService {
     const given = b.description
       ? (await resolveField(db, b.description, actor.kind, "description", warnings)).text
       : undefined;
-    const profile = await this.d.profiles.loadValid(b.profile);
+    // Spec §8.1: no profile is a blank agent; nothing below reads one then.
+    const profile = b.profile
+      ? { name: b.profile, ...(await this.d.profiles.loadValid(b.profile)) }
+      : null;
     // Spec §5.2, §8.1: the body's description, else the profile's (a human wrote it); the body's display name, else the
     // handle (a profile's display name labels the profile, not each agent made from it).
-    const description = given ?? profile.config.description;
+    const description = given ?? profile?.config.description ?? "";
     const displayName = b.displayName ?? b.handle;
     // Spec §7.1: the body's, else the profile's, else the factory default; fixed from here on.
-    const named = profile.doc.yaml.runtime;
+    const named = profile?.doc.yaml.runtime;
     // The rule the policy reads too. A valid profile names docker, local or nothing, so this resolves.
     const profileRuntime = resolveProfileRuntime(named, this.d.defaultRuntime());
     if (!profileRuntime) throw new Error(`profile ${b.profile} names an unknown runtime`);
     const runtime = b.runtime ?? profileRuntime;
+    // An agent never creates a local agent. When nothing but the factory default made it local, say so by name.
+    if (
+      actor.kind === "agent" &&
+      runtime === "local" &&
+      b.runtime === undefined &&
+      named === undefined
+    )
+      throw new OrgRefusedError(FACTORY_DEFAULT_LOCAL_REFUSAL);
     // Re-check under the lock against the profile as just parsed: the index may have moved since the pre-check.
     if (actor.kind === "agent") await this.assertCreateNotLocal(b, actor, runtime);
     // Judged on the runtime written, however it resolved. A profile that itself names local is exempt from the gate
@@ -630,14 +647,16 @@ export class AgentService {
       const profileNamedLocal = named === "local" && b.runtime === undefined;
       if (!profileNamedLocal && !this.d.localRuntimeAllowed())
         throw new FieldError("runtime", FIELD_MSG.localDisabled);
-      if (profile.config.permissionMode === "bypass")
+      if (profile?.config.permissionMode === "bypass")
         throw new FieldError("runtime", FIELD_MSG.bypassNeedsDocker);
     }
     const credential = await this.createCredential(b.credential);
     const manager = await this.resolveManager(b.reportsTo);
 
     // Spec §8.1: the profile is copied into the new agent's `config/`, plus the body's projects, credential, may_spawn.
-    const copy = await readProfileCopy(profile, b.profile, this.d.profiles.dir);
+    const copy = profile
+      ? await readProfileCopy(profile, profile.name, this.d.profiles.dir)
+      : NO_PROFILE_COPY;
     const { profileYaml, persona } = copy;
     const files = copyFiles(
       copy,
@@ -645,6 +664,7 @@ export class AgentService {
         runtime,
         ...(b.projects ? { projects: b.projects } : {}),
         ...(credential ? { credential } : {}),
+        ...(b.kits ? { kits: b.kits } : {}),
         ...(b.maySpawn ? { maySpawn: b.maySpawn } : {}),
       }),
     );
@@ -664,7 +684,7 @@ export class AgentService {
       actor: PROFILE_AUTHOR,
       refs: await configRefs(db, this.d.kits),
       local: false,
-      // The kits are the profile's (a human wrote them): nothing here is an agent's addition.
+      // Read only for an agent actor: an agent's create is judged on its additions below.
       localKits: new Set(),
       localRuntimeAllowed: this.d.localRuntimeAllowed(),
     });
@@ -692,13 +712,27 @@ export class AgentService {
           },
         }),
       );
+      // Nor a kit a local-runtime agent or profile carries (Or §18a item 3, as in Configure): the profile's kits are a
+      // human's, so only a kit the body adds beyond them counts. The schema passed, so each entry is a kit name.
+      const kits = strs(parsed.doc.yaml.kits);
+      const had = new Set(strs(was.kits));
+      const local = await this.d.kits.locallyCarried(kits.filter((k) => !had.has(k)));
+      kits.forEach((k, n) => {
+        if (local.has(k))
+          issues.push({
+            severity: "error",
+            file: "agent.yaml",
+            path: `kits.${n}`,
+            message: kitLocalRefusal(k),
+          });
+      });
     }
     if (issues.length) throw configInvalid(issues);
     const prep: SeedCheck = {
       handle: b.handle,
       displayName,
       description,
-      config: profile.config,
+      config: { skills: profile?.config.skills ?? [] },
       manager:
         manager.kind === "agent"
           ? {

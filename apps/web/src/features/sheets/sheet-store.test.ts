@@ -24,6 +24,22 @@ test("openSheet records the pathname it belongs to", () => {
   expect(getSheetState().parent).toMatchObject({ kind: "new-agent", at: "/agents", instant: true });
 });
 
+test("New profile is never a child sheet", () => {
+  openSheet({ kind: "new-agent" });
+  // @ts-expect-error new-profile is a top-level sheet only
+  openChildSheet({ kind: "new-profile" }, () => {});
+});
+
+test("Save as profile is a top-level sheet that names its agent, never a child", () => {
+  setPathnameSource(() => "/agents/x/config");
+  openSheet({ kind: "save-as-profile", agentRef: "x" });
+  expect(getSheetState().parent).toMatchObject({ kind: "save-as-profile", agentRef: "x" });
+  // @ts-expect-error save-as-profile is a top-level sheet only
+  openChildSheet({ kind: "save-as-profile", agentRef: "x" }, () => {});
+  // @ts-expect-error it needs the agent it saves
+  openSheet({ kind: "save-as-profile" });
+});
+
 test("opening while open swaps in place and keeps one parent; each open gets a fresh id", () => {
   openSheet({ kind: "new-task" });
   const a = getSheetState().parent?.id;
@@ -129,4 +145,13 @@ test("a result sheet closed without a name never delivers", () => {
   closeSheet();
   completeChild(id, "late");
   expect(done).not.toHaveBeenCalled();
+});
+
+test("New agent opens with the profile or the manager it was asked for", () => {
+  openSheet({ kind: "new-agent", profile: "lead", manager: "cto-ref" });
+  expect(getSheetState().parent).toMatchObject({
+    kind: "new-agent",
+    profile: "lead",
+    manager: "cto-ref",
+  });
 });

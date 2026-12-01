@@ -2,24 +2,24 @@ import { useSyncExternalStore } from "react";
 
 /** What a top-level create/edit sheet can show. */
 export type SheetSpec =
-  | { kind: "new-agent"; profile?: string }
+  | { kind: "new-agent"; profile?: string; manager?: string }
   | { kind: "new-task"; assignee?: string }
   | { kind: "new-schedule"; target?: string }
   | { kind: "edit-schedule"; key: string }
   | { kind: "edit-secret"; key: string }
   | { kind: "replace-secret"; key: string }
-  | { kind: "new-profile"; then: "open-editor" }
+  | { kind: "new-profile" }
   | { kind: "new-kit" }
+  | { kind: "save-as-profile"; agentRef: string }
   | { kind: "sign-in-again"; name: string }
-  | { kind: "edit-profile" }
+  | { kind: "your-account" }
   | { kind: "add-skills" };
 
 /** A sheet stacked on top of a parent sheet, returning a name to it. */
 export type ChildSpec =
   | { kind: "add-credential" }
   /** `name` is the display name the form opens with (the key follows it); the result it returns is the key. */
-  | { kind: "add-secret"; name: string }
-  | { kind: "new-profile"; then: "return" };
+  | { kind: "add-secret"; name: string };
 
 /** A parent layer: a top-level sheet, or a setup sheet a page opened for a result (`openSheetForResult`). */
 export type OpenParent = (SheetSpec | ChildSpec) & { id: number; at: string; instant: boolean };

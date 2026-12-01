@@ -42,9 +42,37 @@ test("create_agent: credential is optional and may_spawn is a list of profile na
   ).toBe(true);
 });
 
-test("create_agent: has no way to set manage_org, a config or a runtime", () => {
+test("create_agent: runtime accepts only docker", () => {
+  expect(
+    createAgentToolSchema.safeParse({ handle: "dev-1", reports_to: "@or", runtime: "docker" })
+      .success,
+  ).toBe(true);
+  expect(
+    createAgentToolSchema.safeParse({ handle: "dev-1", reports_to: "@or", runtime: "local" })
+      .success,
+  ).toBe(false);
+});
+
+test("create_agent: only handle and reports_to are required; kits and profile are optional", () => {
+  expect(createAgentToolSchema.safeParse({ handle: "dev-1", reports_to: "@or" }).success).toBe(
+    true,
+  );
+  expect(
+    createAgentToolSchema.safeParse({
+      handle: "dev-1",
+      reports_to: "@or",
+      profile: "dev",
+      kits: ["github"],
+    }).success,
+  ).toBe(true);
+  expect(createAgentToolSchema.safeParse({ reports_to: "@or" }).success).toBe(false);
+  expect(createAgentToolSchema.safeParse({ handle: "dev-1" }).success).toBe(false);
+});
+
+test("create_agent: has no way to set manage_org or a config, and accepts only the docker runtime", () => {
   for (const extra of [{ manage_org: true }, { config: {} }, { runtime: "local" }])
     expect(createAgentToolSchema.safeParse({ ...create, ...extra }).success).toBe(false);
+  expect(createAgentToolSchema.safeParse({ ...create, runtime: "docker" }).success).toBe(true);
 });
 
 test("write_agent_file: one of the four config files, the whole content and the base hash it was read at", () => {

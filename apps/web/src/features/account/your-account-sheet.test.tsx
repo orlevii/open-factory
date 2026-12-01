@@ -55,8 +55,8 @@ async function open(extra: Record<string, () => Response> = {}) {
   });
   renderApp("/agents", alice);
   await screen.findByRole("heading", { level: 1, name: "Agents" });
-  act(() => openSheet({ kind: "edit-profile" }));
-  await screen.findByRole("dialog", { name: "Edit profile" });
+  act(() => openSheet({ kind: "your-account" }));
+  await screen.findByRole("dialog", { name: "Your account" });
   await vi.waitFor(() => expect(field("Name")).toBeEnabled());
   return api;
 }
@@ -66,7 +66,7 @@ const type = async (label: string, value: string) => {
 };
 const save = () => userEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
-test("Edit profile saves a new name and handle, closes, and toasts the rename", async () => {
+test("Your account saves a new name and handle, closes, and toasts the rename", async () => {
   const api = await open();
   expect(field("Name")).toHaveValue("Alice");
   expect(field("Handle")).toHaveValue("alice");
@@ -85,6 +85,7 @@ test("a name-only save sends only the name and toasts no rename", async () => {
   await waitFor(() => expect(getSheetState().parent).toBeUndefined());
   expect(patchesMe(api)).toEqual([{ name: "Alice L" }]);
   expect(vi.mocked(notify).mock.calls.at(-1)?.[0].undo).toBeUndefined();
+  expect(vi.mocked(notify).mock.calls.at(-1)?.[0].text).toBe("Saved your account.");
 });
 
 test("a taken handle shows 'Handle taken.' on blur, and sends nothing", async () => {
@@ -130,10 +131,10 @@ test("a handle the server finds taken on save shows the field error and keeps th
   await save();
   expect(await screen.findByText("Handle taken.")).toBeInTheDocument();
   expect(field("Handle")).toHaveAccessibleDescription("Handle taken.");
-  expect(screen.getByRole("dialog", { name: "Edit profile" })).toBeInTheDocument();
+  expect(screen.getByRole("dialog", { name: "Your account" })).toBeInTheDocument();
 });
 
-test("the user menu's Edit profile item opens the sheet", async () => {
+test("the user menu's Your account item opens the sheet", async () => {
   mockWorld({
     agents: [agentSummary({ handle: "dev" })],
     extra: { "GET /api/principals": () => json({ principals: [principal("alice", "human")] }) },
@@ -141,6 +142,6 @@ test("the user menu's Edit profile item opens the sheet", async () => {
   renderApp("/agents", alice);
   await screen.findByRole("heading", { level: 1, name: "Agents" });
   await userEvent.click(await screen.findByRole("button", { name: /Alice/ }));
-  await userEvent.click(await screen.findByRole("menuitem", { name: "Edit profile" }));
-  expect(await screen.findByRole("dialog", { name: "Edit profile" })).toBeInTheDocument();
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Your account" }));
+  expect(await screen.findByRole("dialog", { name: "Your account" })).toBeInTheDocument();
 });

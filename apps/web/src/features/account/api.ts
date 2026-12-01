@@ -6,7 +6,7 @@ import { type Session, sessionQueryOptions } from "@/lib/session";
 export const patchMe = (body: PatchMeBody): Promise<Me> =>
   apiFetch("/api/me", { method: "PATCH", body, schema: meSchema });
 
-/** Shows a saved profile at once; the `principal_updated` frame refreshes everything else that names the person. */
+/** Shows the saved account at once; the `principal_updated` frame refreshes everything else that names the person. */
 export function applyMe(qc: QueryClient, me: Me): void {
   const next: Session = { user: me };
   qc.setQueryData(sessionQueryOptions.queryKey, next);

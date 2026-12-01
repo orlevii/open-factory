@@ -373,7 +373,7 @@ New agent
   Handle        [ dev            ]              ← focus here; "Handle taken." on blur
   Manager       [ You (Or · @orlevi) ▾ ]        ← or the agent whose row's + was pressed
   From profile  [ none ▾ ]   None: a blank agent. Add its role in Configure.
-  ▸ More   Docker · Factory default credential · default kit · spawning off
+  ▸ More options   Docker · Factory default credential · default kit · spawning off
       Display name  [ dev ]                     (derived from the handle)
       Description   [                    ]
       Runtime       Docker | Local              (only when the factory allows local; humans only)
@@ -390,7 +390,7 @@ New agent
 - From profile is a Combobox, with each profile's description as the option's second line. It's hidden entirely when no profiles exist.
 - Picking a profile fills More (description, kits) and updates the collapsed summary ("+ github, design"). Every field stays editable.
 - **More opens itself** when a field inside it needs attention. The fast path's one real failure, no usable credential, appears on the Credential field ("Pick a credential.", with the long form beneath). The field offers inline credential creation for humans.
-- After Create, the new row arrives in the sidebar with the arrival tint. There's no toast.
+- After Create, the new row arrives in the sidebar with the arrival tint, with no toast when the row is visible. When it isn't (a closed drawer below md, a collapsed manager, the icon rail), a toast "Created @dev" with Open.
 - Persona, MCP, skills and settings are edited on Configure.
 
 ### 13.2 Settings → Factory: defaults
@@ -512,7 +512,7 @@ Or approved this on 2026-11-29: **one page configures an agent, and the Edit age
 
 ### 13.4 Save as profile
 
-A ghost "Save as profile" in the Configure header opens a right sheet:
+An outline "Save as profile" in the Configure header (below a 40rem header it moves, with the Chat and Session links, into one ⋯, the row's last item: Chat, Session, Save as profile) opens a right sheet:
 
 - Name: typed as a display name, with the derived folder name shown beneath as a mono line with Change and the help "Can't be changed later."
 - Description: prefilled from the agent, one line, required.
@@ -531,7 +531,7 @@ On success a toast offers "View profile".
   Below md each row stacks. The empty state is "No profiles yet." plus New profile.
 - **New profile** is a normal sheet (no longer stacked, because a profile isn't a prerequisite for an agent): a display name with the derived folder-name line (Change; "Can't be changed later."), required description, and Copy from (a profile or nothing).
 - **The editor** is a page, with the same form as Configure in **profile mode**:
-  - The **description** comes first: a single-line input, 1–200 characters, validated on blur ("Add a one-line description." / "Keep it under 200 characters." / "One line only.", the last for a pasted line break). A counter shows from 160 characters.
+  - The **description** comes first: a single-line input, 1–200 characters, validated on blur ("Add a one-line description." / "200 characters at most." / "One line only.", the last for a pasted line break). A counter shows from 160 characters.
   - Run settings show "Factory default" for unset keys. There's no credential, projects or spawning.
   - Kit rows show their source.
 - **Delete**: a refusal Dialog when the profile is named in a `may_spawn` ("Can't delete designer: @cto, @dev may spawn it. Remove it from their Spawning first."). Otherwise a destructive confirm, "Delete profile designer", that names the profile's files and says agents already created from it are unaffected.

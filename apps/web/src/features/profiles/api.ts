@@ -2,6 +2,7 @@ import {
   apiFetch,
   type createProfileBodySchema,
   issuesResponseSchema,
+  type ProfileDetail,
   type ProfileFile,
   type ProfileIssue,
   profileDetailResponseSchema,
@@ -73,14 +74,31 @@ export const useProfiles = () => useQuery(profilesQueryOptions);
 
 export const useProfileConfig = (name: string) => useQuery(profileConfigQueryOptions(name));
 
+/** A created profile: its detail is cached and the list refetches. */
+function cacheCreated(qc: QueryClient, profile: ProfileDetail) {
+  qc.setQueryData(profileQueryOptions(profile.name).queryKey, profile);
+  void qc.invalidateQueries({ queryKey: profilesQueryOptions.queryKey, exact: true });
+}
+
 export function useCreateProfile() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: createProfile,
-    onSuccess: (profile) => {
-      qc.setQueryData(profileQueryOptions(profile.name).queryKey, profile);
-      void qc.invalidateQueries({ queryKey: profilesQueryOptions.queryKey, exact: true });
-    },
+    onSuccess: (profile) => cacheCreated(qc, profile),
+  });
+}
+
+/** Save as profile (spec §8.2): `POST /api/profiles` with `fromAgent`. The server copies the agent's saved files. */
+export function useSaveAsProfile() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (b: {
+      name: string;
+      displayName: string;
+      description: string;
+      fromAgent: string;
+    }) => createProfile(b),
+    onSuccess: (profile) => cacheCreated(qc, profile),
   });
 }
 

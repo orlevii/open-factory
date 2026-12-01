@@ -26,21 +26,31 @@ export const getAgentToolSchema = z.object({ target: principalRef });
 
 /** Create copies the profile into the new agent's config files (spec §8.1); config is changed with write_agent_file. */
 export const createAgentToolSchema = z.strictObject({
-  profile: ref.describe("The profile's name"),
   handle: ref.describe("The new agent's handle"),
-  display_name: z.string().trim().min(1).max(80),
-  description: z.string().trim().max(500),
   reports_to: ref.describe(
     "Who it reports to: an agent or a person, as their mention <@ref|handle>, ref, or @handle",
   ),
+  profile: ref.optional().describe("A profile's name to copy in (default: none, a blank agent)"),
+  display_name: z.string().trim().min(1).max(80).optional().describe("Default: the handle"),
+  description: z.string().trim().max(500).optional(),
   credential: ref
     .optional()
     .describe("A credential's name (default: none set, so it follows the factory default)"),
   projects: z.array(ref).optional().describe("Project names (default: the profile's)"),
+  kits: z
+    .array(ref)
+    .optional()
+    .describe("Kit names, after the default kit (default: the profile's)"),
   may_spawn: z
     .array(ref)
     .optional()
     .describe("Profile names it may spawn (default: none, so it gets no spawn tools)"),
+  runtime: z
+    .literal("docker")
+    .optional()
+    .describe(
+      "Optional; agents can only create docker agents. Needed when the factory default runtime is local.",
+    ),
 });
 
 /** Identity only: configuration is the agent's files, changed with write_agent_file (spec §11). */

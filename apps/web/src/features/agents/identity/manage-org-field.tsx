@@ -4,9 +4,12 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { StaticValue } from "./static-value";
 import type { FieldProps } from "./types";
 
+/** Which agent the note speaks of: Create has no handle to track, Configure names the agent. */
+export type ManageOrgVariant = { kind: "create" } | { kind: "configure"; handle: string };
+
 /** The one note: what it grants, then the caution, as one paragraph. */
-export const manageOrgNote = (handle: string) =>
-  `Gives @${handle} the org tools: create and configure agents, kits and profiles. Grant it like admin access.`;
+export const manageOrgNote = (v: ManageOrgVariant) =>
+  `Gives ${v.kind === "create" ? "this agent" : `@${v.handle}`} the org tools: create and configure agents, kits and profiles. Grant it like admin access.`;
 
 /**
  * "Can manage the org": a checkbox (a choice, graphite when checked) with its label beside it and one note under it.
@@ -18,11 +21,13 @@ export function ManageOrgField({
   onChange,
   readOnly,
   busy,
-  handle,
-}: Pick<FieldProps<boolean>, "value" | "onChange" | "readOnly" | "busy"> & { handle: string }) {
+  variant,
+}: Pick<FieldProps<boolean>, "value" | "onChange" | "readOnly" | "busy"> & {
+  variant: ManageOrgVariant;
+}) {
   const id = `field-manageOrg-${useId()}`;
   if (readOnly) return <StaticValue label="Can manage the org">{value ? "On" : "Off"}</StaticValue>;
-  const help = manageOrgNote(handle);
+  const help = manageOrgNote(variant);
   return (
     <div data-field="" className="grid min-w-0 gap-1.5">
       <div className="flex min-h-7 items-center gap-2">

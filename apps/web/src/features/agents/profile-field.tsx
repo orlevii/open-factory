@@ -4,16 +4,17 @@ import {
   type ProfileIssue,
 } from "@open-factory/shared";
 import { Link } from "@tanstack/react-router";
-import { Plus, TriangleAlert } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
 import { type FocusEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { FieldShell } from "@/components/field-shell";
-import { Button } from "@/components/ui/button";
 import { Combobox, type ComboOption } from "@/components/ui/combobox";
 import { UntrustedProse } from "@/components/untrusted-text";
-import type { MissingSecret } from "@/features/agents/agent-form-state";
 import { secretNotSet } from "@/features/config/messages";
 import { renderProfileOption } from "@/features/profiles/profile-name";
 import { type InlineAdd, InlineAddTrigger } from "@/features/sheets/inline-add";
+
+/** A profile `secrets:` entry whose key names no secret: the env name it sets, and the key to create. */
+export type MissingSecret = { env: string; key: string };
 
 export type ProfileOption = {
   name: string;
@@ -25,18 +26,20 @@ export type ProfileOption = {
 const linkClass =
   "text-foreground underline underline-offset-4 decoration-muted-foreground hover:decoration-ring";
 
+const NONE: ComboOption = { value: "", label: "None", fixed: true };
+const NO_PROFILE_HELP = "None: a blank agent. Add its role in Configure.";
+
 /**
- * New agent's Profile (§6.2, spec §13.1) on `FieldShell`: a Combobox whose options show the display name (the
- * trigger's text) with the description as the second line; profiles with errors are listed disabled. "New profile" is
- * the field's action. With no profile the picker is hidden and "No profiles yet." stands in; with every profile broken,
- * a link to fix them. `onBlur` runs when the trigger loses focus with the list closed (with its event), and when the
- * list closes (after the pick has rendered, with none).
+ * New agent's From profile (spec §13.1) on `FieldShell`: a Combobox whose options show the display name with the
+ * description as the second line, and a fixed `None` option (a blank agent); profiles with errors are listed
+ * disabled. It is not rendered when no profile exists, so there is never an empty picker. With every profile broken,
+ * a link to fix them stands in. `onBlur` runs when the trigger loses focus with the list closed (with its event), and
+ * when the list closes (after the pick has rendered, with none).
  */
 export function ProfileField({
   value,
   onChange,
   profiles,
-  onNewProfile,
   error,
   onBlur,
   describedBy,
@@ -45,7 +48,6 @@ export function ProfileField({
   value: string;
   onChange(name: string): void;
   profiles: ProfileOption[];
-  onNewProfile(): void;
   error?: string;
   onBlur?(e?: FocusEvent): void;
   /** Extra ids describing the trigger (the summary below it). */
@@ -68,8 +70,9 @@ export function ProfileField({
   const ready = profiles.filter((p) => p.errors === 0);
   const broken = profiles.filter((p) => p.errors > 0);
   const options = useMemo(
-    () =>
-      profiles.map(
+    () => [
+      NONE,
+      ...profiles.map(
         (p): ComboOption =>
           p.errors > 0
             ? { value: p.name, label: `${p.name} (has errors)`, disabled: true }
@@ -79,43 +82,30 @@ export function ProfileField({
                 keywords: [p.description, p.name],
               },
       ),
+    ],
     [profiles],
   );
-  // No picker to label: the empty state's text stands in for it, so a failing submit focuses it and it carries the note.
-  const empty = (a: { id: string; describedBy?: string; invalid: boolean }) => ({
-    id: a.id,
-    tabIndex: -1,
-    "aria-describedby": a.describedBy,
-    "aria-invalid": a.invalid || undefined,
-    className: "text-[0.8125rem] text-muted-foreground",
-  });
+  if (profiles.length === 0) return null;
+  const picked = ready.some((p) => p.name === value);
   return (
     <FieldShell
       name="profile"
-      label="Profile"
+      label="From profile"
       plainLabel={ready.length === 0}
       error={error}
+      help={picked ? undefined : NO_PROFILE_HELP}
       describedBy={describedBy}
-      action={
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          inForm
-          data-skip-validate
-          onClick={onNewProfile}
-        >
-          <Plus aria-hidden="true" data-icon="inline-start" />
-          New profile
-        </Button>
-      }
       below={children}
     >
       {(a) =>
-        profiles.length === 0 ? (
-          <p {...empty(a)}>No profiles yet.</p>
-        ) : ready.length === 0 ? (
-          <p {...empty(a)}>
+        ready.length === 0 ? (
+          <p
+            id={a.id}
+            tabIndex={-1}
+            aria-describedby={a.describedBy}
+            aria-invalid={a.invalid || undefined}
+            className="text-[0.8125rem] text-muted-foreground"
+          >
             No profile is ready: fix the errors in{" "}
             {broken.length === 1 ? (
               <Link
@@ -135,14 +125,14 @@ export function ProfileField({
         ) : (
           <Combobox
             id={a.id}
-            aria-label="Profile"
+            aria-label="From profile"
             aria-invalid={a.invalid || undefined}
             aria-describedby={a.describedBy}
-            // A name no ready profile has (an unknown or broken `profile`) shows unchosen: the placeholder.
-            value={ready.some((p) => p.name === value) ? value : ""}
+            // A name no ready profile has (an unknown or broken `profile`) shows as None.
+            value={picked ? value : ""}
             onValueChange={onChange}
             options={options}
-            placeholder="Choose a profile"
+            placeholder="None"
             emptyText="No profile matches."
             renderOption={renderProfileOption}
             onOpen={() => {

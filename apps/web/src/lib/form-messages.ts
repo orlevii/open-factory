@@ -1,6 +1,9 @@
 /** Form-level and web-only check messages. Spec §8: at most 40 characters, no interpolated user value, one rule each. */
 export const FORM_MSG = {
   nameTaken: "That name is taken.",
+  nameInUse: "Name already in use.",
+  addName: "Add a name.",
+  addFolderName: "Add a folder name.",
   agentEnded: "That agent has ended; pick another.",
   agentMissing: "No such agent; pick another.",
   profileErrors: "That profile has errors; fix it first.",

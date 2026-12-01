@@ -27,6 +27,7 @@ import { isRunning } from "./use-agent-index";
 
 const newTaskIntent = sheetIntent("new-task");
 const newScheduleIntent = sheetIntent("new-schedule");
+const newAgentIntent = sheetIntent("new-agent");
 
 /**
  * The one actions menu for an agent (U2 §8.4, U4 §6.5), in the session header, on a sidebar row and
@@ -131,6 +132,21 @@ export function AgentMenu({
         >
           New schedule
         </AdaptiveMenuItem>,
+        // Only a persistent agent can manage (a spawned one reports to nobody).
+        ...(spawned
+          ? []
+          : [
+              <AdaptiveMenuItem
+                key="new-report"
+                opensOverlay
+                {...newAgentIntent}
+                onSelect={() =>
+                  openAfterClose(() => openSheet({ kind: "new-agent", manager: agentRef }))
+                }
+              >
+                New report
+              </AdaptiveMenuItem>,
+            ]),
       ]
     : [];
   const views: ReactElement[] = [];

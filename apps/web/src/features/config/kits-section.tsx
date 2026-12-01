@@ -351,7 +351,7 @@ const renderKit = (o: ComboOption) => (
  * Add (spec §13.3): the Multi-pick Combobox over every kit but `default`. Kits already carried stay listed, disabled
  * and marked Added; the footer says `default` is always included. With no kits besides `default`, a link to Kits.
  */
-function KitPicker({
+export function KitPicker({
   kits,
   data,
   isPending,

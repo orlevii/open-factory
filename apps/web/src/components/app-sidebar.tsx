@@ -395,11 +395,11 @@ export function AppSidebar() {
                 )}
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
-                  onSelect={() => openSheet({ kind: "edit-profile" })}
-                  {...sheetIntent("edit-profile")}
+                  onSelect={() => openSheet({ kind: "your-account" })}
+                  {...sheetIntent("your-account")}
                 >
                   <UserPen aria-hidden="true" />
-                  Edit profile
+                  Your account
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => void signOut()}>
                   <LogOut aria-hidden="true" />

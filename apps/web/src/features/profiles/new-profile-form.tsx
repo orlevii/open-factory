@@ -29,13 +29,7 @@ import {
   useSheetDraft,
 } from "@/features/sheets/drafts";
 import type { BodyProps } from "@/features/sheets/sheet-bodies";
-import {
-  closeChildSheet,
-  closeSheet,
-  completeChild,
-  getSheetState,
-  openSheet,
-} from "@/features/sheets/sheet-store";
+import { closeSheet, getSheetState, openSheet } from "@/features/sheets/sheet-store";
 import { FORM_MSG } from "@/lib/form-messages.ts";
 import { createProfile, profilesQueryOptions } from "./api";
 import { FOLDER_NAME_HELP, renderProfileOption } from "./profile-name";
@@ -91,31 +85,28 @@ function check(field: Field, v: { displayName: string; name: string; description
 /**
  * The New profile form (§7.4, spec §13.5), identity first: Display name, the folder line (derived from it; Change makes
  * it editable; names are permanent, §18a), the required one-line Description, then Copy from (a profile or none).
- * `then: "open-editor"` keeps a draft for the tab; the stacked `return` keeps none. `onDone` gets the created name.
+ * It keeps a draft for the tab. `onDone` gets the created name.
  * A result that arrives when `stillOpen()` is false goes to `onDone` on success and `onLateError` on
  * failure, never to the form.
  */
 export function NewProfileForm({
   frame,
-  then,
   onDone,
   onCancel,
   stillOpen = () => true,
   onLateError,
 }: {
   frame: FormFrameKind;
-  then: "open-editor" | "return";
   /** `snapshot` is the draft as it was at submit (`peekDraft`), for judging a late success. */
   onDone(name: string, snapshot: unknown): void;
   onCancel(): void;
   stillOpen?(): boolean;
   onLateError?(message: string): void;
 }) {
-  const stacked = then === "return";
   const draft = useSheetDraft<Values>("new-profile", blank);
   // A draft from before Copy from existed has no `from`.
-  const [v, setV] = useState<Values>(() => (stacked ? blank() : draft.start));
-  const [restored, setRestored] = useState(!stacked && draft.restored);
+  const [v, setV] = useState<Values>(() => draft.start);
+  const [restored, setRestored] = useState(draft.restored);
   const o = useOutcome();
   const [pending, setPending] = useState(false);
   const inFlight = useRef(false);
@@ -158,7 +149,7 @@ export function NewProfileForm({
     const next = { ...latest.current, ...patch };
     latest.current = next;
     setV(next);
-    if (!stacked) draft.save(next);
+    draft.save(next);
   };
   const reveal = () => {
     if (!latest.current.revealed) update({ revealed: true, name });
@@ -189,7 +180,7 @@ export function NewProfileForm({
       setPending(true);
       // A sign-out while creating drops the result: it belongs to the old session.
       const generation = draftGeneration();
-      const snapshot = stacked ? undefined : peekDraft("new-profile");
+      const snapshot = peekDraft("new-profile");
       try {
         const t = await createProfile({
           name,
@@ -343,40 +334,27 @@ export function NewProfileForm({
   );
 }
 
-type Spec = { kind: "new-profile"; then: "open-editor" | "return" };
+type Spec = { kind: "new-profile" };
 
 /** The New profile sheet body (§7.4). Dismissed before the result: a toast, never a navigation (D19). */
-export default function NewProfileSheet({ spec, sheetId, close }: BodyProps<Spec>) {
+export default function NewProfileSheet({ sheetId, close }: BodyProps<Spec>) {
   const router = useRouter();
-  const stacked = spec.then === "return";
-  const stillOpen = () =>
-    stacked ? getSheetState().child?.id === sheetId : getSheetState().parent?.id === sheetId;
+  const stillOpen = () => getSheetState().parent?.id === sheetId;
   return (
     <NewProfileForm
       frame="sheet"
-      then={spec.then}
       onCancel={close}
       stillOpen={stillOpen}
       onLateError={(text) =>
         notify({
           text,
-          action: stacked
-            ? undefined
-            : {
-                label: "Open form",
-                // biome-ignore lint/suspicious/noThenProperty: SheetSpec's field, not a thenable
-                run: () => openSheet({ kind: "new-profile", then: "open-editor" }),
-              },
+          action: {
+            label: "Open form",
+            run: () => openSheet({ kind: "new-profile" }),
+          },
         })
       }
       onDone={(name, snapshot) => {
-        if (stacked) {
-          if (stillOpen()) {
-            completeChild(sheetId, name);
-            closeChildSheet();
-          } else notify({ text: `Created ${name}.` });
-          return;
-        }
         const open = stillOpen();
         // A late success clears the draft only if it still holds the submitted values; a New profile reopened on
         // those untouched values closes, so the same profile can't be created twice. Edits made since are kept.

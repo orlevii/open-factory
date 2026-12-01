@@ -40,13 +40,17 @@ export const HumanAvatar = memo(function HumanAvatar({
     <span
       data-human-avatar
       aria-hidden="true"
-      style={{ width: size, height: size }}
+      style={{ width: `${size / 16}rem`, height: `${size / 16}rem` }}
       className="inline-flex shrink-0 select-none items-center justify-center rounded-full border border-border bg-secondary font-medium leading-none text-secondary-foreground"
     >
       {initials ? (
         <span className={size === 16 ? "text-[0.5rem]" : "text-[0.5625rem]"}>{initials}</span>
       ) : (
-        <User width={size * 0.6} height={size * 0.6} strokeWidth={2} />
+        <User
+          width={`${(size * 0.6) / 16}rem`}
+          height={`${(size * 0.6) / 16}rem`}
+          strokeWidth={2}
+        />
       )}
     </span>
   );

@@ -1,5 +1,6 @@
 import type { FetchQueryOptions, QueryClient, QueryKey } from "@tanstack/react-query";
 import type { ComponentType } from "react";
+import { agentConfigQueryOptions } from "@/features/config/api";
 import { kitsQueryOptions } from "@/features/kits/api";
 import { principalsQueryOptions } from "@/features/principals/api";
 import { profileQueryOptions, profilesQueryOptions } from "@/features/profiles/api";
@@ -51,6 +52,7 @@ export const sheetBodies: { [K in SheetKind]?: Entry } = {
     // Every list the body reads, together: it suspends on credentials and profiles only, the rest fill in.
     prefetch(qc, spec: { profile?: string }) {
       warm(qc, profilesQueryOptions);
+      warm(qc, kitsQueryOptions);
       warm(qc, credentialsQueryOptions);
       warm(qc, projectsQueryOptions);
       warm(qc, secretsQueryOptions);
@@ -86,6 +88,16 @@ export const sheetBodies: { [K in SheetKind]?: Entry } = {
       warm(qc, profilesQueryOptions);
     },
     title: "New profile",
+  },
+  "save-as-profile": {
+    load: () => import("@/features/profiles/save-as-profile-form"),
+    // The body reads the agent's saved config (its identity and effective secrets and kits) and the profile names it
+    // must not collide with.
+    prefetch(qc, spec: { agentRef: string }) {
+      warm(qc, agentConfigQueryOptions(spec.agentRef));
+      warm(qc, profilesQueryOptions);
+    },
+    title: "Save as profile",
   },
   "new-kit": {
     load: () => import("@/features/kits/new-kit-sheet"),
@@ -138,12 +150,12 @@ export const sheetBodies: { [K in SheetKind]?: Entry } = {
     description: (spec: { name: string }) => spec.name,
     descriptionClass: "font-mono",
   },
-  "edit-profile": {
-    load: () => import("@/features/profile/edit-profile-sheet"),
+  "your-account": {
+    load: () => import("@/features/account/your-account-sheet"),
     prefetch(qc) {
       void qc.prefetchQuery(principalsQueryOptions);
     },
-    title: "Edit profile",
+    title: "Your account",
   },
   "add-skills": {
     load: () => import("@/features/skills/add-skills-sheet"),

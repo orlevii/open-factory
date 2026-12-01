@@ -72,6 +72,9 @@ test("the ignore list is spec 13.3's, and warnings are not on it", () => {
       "account/login/completed",
       "turn/diff/updated",
       "item/commandExecution/outputDelta",
+      "serverRequest/resolved",
+      "deprecationNotice",
+      "item/commandExecution/terminalInteraction",
     ].sort(),
   );
   expect(CODEX_IGNORED).not.toHaveProperty("warning");

@@ -11,6 +11,7 @@
     "codex:protocol": "node scripts/codex-protocol.mjs"
   },
   "dependencies": {
-    "@open-factory/shared": "workspace:*"
+    "@open-factory/shared": "workspace:*",
+    "zod": "^4.6.7"
   }
 }

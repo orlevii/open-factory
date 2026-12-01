@@ -1,1 +1,1 @@
-{ "onTurn": [{ "emit": { "fixture": "synthetic/auth-failure", "lines": [1, 7] } }] }
+{ "onTurn": [{ "emit": { "fixture": "synthetic/auth-failure", "lines": [1, 9] } }] }

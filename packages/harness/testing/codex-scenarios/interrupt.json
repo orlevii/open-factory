@@ -1,0 +1,9 @@
+{
+  "onTurn": [
+    { "emit": { "fixture": "main", "lines": [177, 178] } },
+    { "emit": { "fixture": "main", "lines": [203, 219] } },
+    { "hang": true }
+  ],
+  "onSteer": [{ "emit": { "fixture": "main", "lines": [222, 226] } }],
+  "onInterrupt": [{ "emit": { "fixture": "main", "lines": [228, 231] } }]
+}

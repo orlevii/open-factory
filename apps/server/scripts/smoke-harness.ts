@@ -32,10 +32,17 @@ import { principalSql } from "../src/test/principals.ts";
 import { KeyedMutex } from "../src/workspace/lock.ts";
 import { Workspace } from "../src/workspace/workspace.ts";
 
-if (!process.env.CLAUDE_CODE_OAUTH_TOKEN) {
+const token = process.env.CLAUDE_CODE_OAUTH_TOKEN;
+if (!token) {
   console.error("Set CLAUDE_CODE_OAUTH_TOKEN (claude setup-token) first.");
   process.exit(1);
 }
+// ---------- output (always redacted, before any truncation) ----------
+const redact = (s: string) =>
+  s
+    .split(token)
+    .join("[redacted]")
+    .replace(/sk-ant-[A-Za-z0-9_-]+/g, "[redacted]");
 const tdb = await createTestDatabase();
 await migrate(tdb.url, MIGRATIONS_DIR);
 const { db, sql, close } = createDb(tdb.url);
@@ -83,7 +90,13 @@ const agent = await seedTestAgent(
       : {}),
   },
 );
-const log = { debug() {}, info: console.log, warn: console.warn, error: console.error };
+const logLine = (o: unknown) => redact(typeof o === "string" ? o : JSON.stringify(o));
+const log = {
+  debug() {},
+  info: (o: unknown) => console.log(logLine(o)),
+  warn: (o: unknown) => console.warn(logLine(o)),
+  error: (o: unknown) => console.error(logLine(o)),
+};
 const claudeDriver = createClaudeDriver({ log, transports: { local: localTransport } });
 const harnesses = createHarnessRegistry([
   createClaudeAdapter({
@@ -128,9 +141,9 @@ bus.subscribe("dev", (m) => {
 function print(e: AnyEvent) {
   const brief =
     e.type === "assistant_text"
-      ? e.text.slice(0, 80)
+      ? redact(e.text).slice(0, 80)
       : e.type === "turn_end"
-        ? `${e.terminalReason ?? ""} ${e.originKind ?? ""} ${e.command ?? ""}`
+        ? redact(`${e.terminalReason ?? ""} ${e.originKind ?? ""} ${e.command ?? ""}`)
         : "";
   console.log(`  · ${e.type} ${brief}`);
 }
@@ -204,7 +217,7 @@ try {
     await new Promise((r) => setTimeout(r, 1500));
     await send("Urgent: stop and reply with just URGENT2.", true);
     const ended = await waitFor((e) => e.type === "turn_end", from);
-    console.log(`  interrupted turn ended with: ${JSON.stringify(ended)}`); // record terminalReason in the PR
+    console.log(redact(`  interrupted turn ended with: ${JSON.stringify(ended)}`)); // record terminalReason in the PR
     await waitFor((e) => e.type === "assistant_text" && e.text.includes("URGENT2"), from);
   });
   await step(

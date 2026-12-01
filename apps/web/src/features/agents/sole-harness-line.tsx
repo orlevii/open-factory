@@ -1,13 +1,14 @@
-import { HARNESS_NOT_INSTALLED, HARNESSES, type HarnessId } from "@open-factory/shared";
+import { ApiError, HARNESS_NOT_INSTALLED, HARNESSES, type HarnessId } from "@open-factory/shared";
 import { useQuery } from "@tanstack/react-query";
 import { ReadOnlyLine } from "@/components/read-only-line";
+import { Skeleton } from "@/components/ui/skeleton";
 import { harnessesQueryOptions } from "@/features/settings/api";
 import { FORM_MSG } from "@/lib/form-messages.ts";
 
 /**
  * The harness a blank create names: the one installed on this server, or undefined (not loaded, none installed, or
  * several: a choice no form offers yet). `loading` is the request still in flight; `refusal` says why there is none,
- * for the submit that can't name one (the real error only when the request failed).
+ * for the submit that can't name one (the server's own message when it answered with an error, else "unreachable").
  */
 export function useSoleHarness(): { id: HarnessId | undefined; refusal: string; loading: boolean } {
   const query = useQuery(harnessesQueryOptions);
@@ -28,10 +29,7 @@ export function useSoleHarness(): { id: HarnessId | undefined; refusal: string; 
   if (query.isError)
     return {
       id: undefined,
-      refusal:
-        query.error instanceof Error && query.error.message
-          ? query.error.message
-          : FORM_MSG.unreachable,
+      refusal: query.error instanceof ApiError ? query.error.message : FORM_MSG.unreachable,
       loading: false,
     };
   return {
@@ -48,10 +46,11 @@ export function SoleHarnessLine() {
   if (loading)
     return (
       <ReadOnlyLine label="Harness">
-        <span
+        <Skeleton
           role="status"
+          aria-busy="true"
           aria-label="Loading the harness"
-          className="inline-block h-3 w-24 animate-pulse rounded-sm bg-muted align-middle"
+          className="inline-block h-3 w-24 rounded-sm align-middle"
         />
       </ReadOnlyLine>
     );

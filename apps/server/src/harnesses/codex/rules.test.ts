@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -32,7 +32,8 @@ describe("renderRules", () => {
   it.skipIf(!bin)("is accepted by codex execpolicy", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "rules-"));
     try {
-      const file = path.join(dir, "default.rules");
+      const file = path.join(dir, "rules", "factory.rules");
+      mkdirSync(path.dirname(file));
       writeFileSync(file, renderRules([["git", "push", "--force"]]));
       const r = spawnSync(
         bin as string,

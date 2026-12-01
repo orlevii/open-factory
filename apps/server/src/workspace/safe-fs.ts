@@ -195,9 +195,9 @@ export class SafeFs {
 
   /**
    * Empties the folder at `rel`: a link in its place is removed as a link, every link inside is unlinked (never followed)
-   * and every real entry is removed with its contents (`rm` never follows links). Missing is fine; a file there fails.
+   * and every real entry is removed with its contents (`rm` never follows links). Missing is fine; a file there fails. Names in `keep` stay.
    */
-  async emptyDir(rel: string): Promise<void> {
+  async emptyDir(rel: string, opts: { keep?: readonly string[] } = {}): Promise<void> {
     const st = await this.entry(rel);
     if (!st) return;
     const abs = this.abs(rel);
@@ -209,6 +209,7 @@ export class SafeFs {
     // One entry that can't go doesn't stop the rest: the folder is left as empty as it can be, then the first failure surfaces.
     let failure: unknown;
     for (const name of await readdir(abs)) {
+      if (opts.keep?.includes(name)) continue;
       try {
         const cst = await this.entry(path.join(rel, name));
         if (!cst) continue;

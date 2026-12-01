@@ -279,7 +279,12 @@ const NOTES_LINE =
 
 export function buildInstructions(
   i: InstructionsInput,
-  h: { label: string; caps: HarnessCapabilities },
+  h: {
+    label: string;
+    caps: HarnessCapabilities;
+    /** Lines the harness adds to "Your workspace" (a Codex agent's policy and `request_user_input` notes). */
+    notes?: readonly string[];
+  },
 ): string {
   const secretNames = i.secretNames.filter(isStrictEnvDisplayName);
   const spawner = i.kind === "ephemeral" ? i.spawner : null;
@@ -348,6 +353,7 @@ export function buildInstructions(
           `- Environment variables provided to you: ${secretNames.join(", ")}. Use them; never print their values.`,
         ]
       : []),
+    ...(h.notes ?? []),
   ];
   return `${lines.join("\n")}\n`;
 }

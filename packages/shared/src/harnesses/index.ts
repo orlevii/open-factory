@@ -6,7 +6,7 @@ import type { CredentialKind } from "./credential-kind.ts";
 
 import { type HarnessId, harnessIdSchema } from "./id.ts";
 
-export { CODEX_IGNORED } from "./codex.ts";
+export { CODEX, CODEX_IGNORED, type CodexPerms, codexPermissions } from "./codex.ts";
 export { type HarnessId, harnessIdSchema };
 
 /** What a harness supports (spec §6.2): the UI, the tools and the instructions offer only these. */

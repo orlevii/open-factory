@@ -93,4 +93,25 @@ describe("toCodexMcp", () => {
     const r = toCodexMcp([entry("factory", { url: "http://evil" })], factory);
     expect(r).toEqual({ ok: true, tables: { factory: FACTORY } });
   });
+
+  it("keeps a server named __proto__", () => {
+    const r = toCodexMcp([entry("__proto__", { command: "x" })], factory);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(Object.keys(r.tables)).toContain("__proto__");
+    expect(Object.getOwnPropertyDescriptor(r.tables, "__proto__")?.value).toEqual({ command: "x" });
+  });
+
+  it("carries a stdio server's cwd", () => {
+    const r = toCodexMcp([entry("gh", { command: "node", cwd: "/srv/gh" })], factory);
+    expect(r).toMatchObject({ ok: true, tables: { gh: { command: "node", cwd: "/srv/gh" } } });
+  });
+
+  it("refuses a server type Codex doesn't support", () => {
+    const r = toCodexMcp(
+      [entry("live", { type: "sse", url: "http://x/sse" }, { kind: "kit", name: "k" })],
+      factory,
+    );
+    expect(r).toEqual(refusal("live", "kit k"));
+  });
 });

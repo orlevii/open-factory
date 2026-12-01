@@ -1,7 +1,8 @@
-import { CONFIG_LIMITS } from "@open-factory/shared";
+import { CONFIG_LIMITS, type LayerSource, type McpViewValue } from "@open-factory/shared";
 import { Plus, X } from "lucide-react";
 import {
   memo,
+  type ReactNode,
   type TransitionEvent,
   useCallback,
   useId,
@@ -16,6 +17,14 @@ import { FieldNote, noteDescribedBy } from "@/components/field-note";
 import { Button } from "@/components/ui/button";
 import { arrive, useArrivalTint } from "@/lib/use-arrival";
 import { cn } from "@/lib/utils";
+import {
+  FromKits,
+  type KitWinner,
+  type LayerValue,
+  SectionTotals,
+  useKitGroup,
+} from "./capability-groups";
+import { CapabilityRow, KitRowMenu, SourceLabel } from "./capability-row";
 import type { RowNote } from "./config-list";
 import { FIELD_PATHS } from "./fields";
 import { secretEnvNames } from "./insert-secret";
@@ -30,6 +39,7 @@ import {
   toDraft,
 } from "./mcp-entry";
 import { CONFIG_COPY, CONFIG_FIELD_MSG } from "./messages";
+import { OverrideDisclosure } from "./override-disclosure";
 import { entryFor, placeNotes, withRest } from "./row-notes";
 import { useConfigScope, useFieldNote } from "./scope";
 import { Section, WrongType } from "./section";
@@ -62,6 +72,38 @@ function view(name: string, entry: unknown): RowView {
 
 const servers = (r: unknown): [string, unknown][] => (isRec(r) ? Object.entries(r) : []);
 
+const OWN: LayerSource = { kind: "own" };
+
+/** A view summary as an mcp.json entry: what it runs or where it connects, its env names with empty values to fill. */
+function entryOf(v: McpViewValue): Record<string, unknown> {
+  return {
+    ...(v.type === undefined ? {} : { type: v.type }),
+    ...(v.command === undefined ? {} : { command: v.command }),
+    ...(v.args === undefined ? {} : { args: v.args }),
+    ...(v.url === undefined ? {} : { url: v.url }),
+    ...(v.envNames.length > 0 ? { env: Object.fromEntries(v.envNames.map((n) => [n, ""])) } : {}),
+  };
+}
+
+/** A layer's server in the collision disclosure: its row summary ("npx · 2 args", or the URL's host). */
+const mcpLine = (v: McpViewValue): ReactNode => serverSummary(entryOf(v));
+
+const overridesOf = (
+  name: string,
+  source: LayerSource,
+  sourceLabel: ReactNode,
+  overridden: readonly LayerValue<McpViewValue>[],
+  ownGroup: string,
+) => (
+  <OverrideDisclosure
+    subject={name}
+    source={source}
+    sourceLabel={sourceLabel}
+    ownGroup={ownGroup}
+    overridden={overridden.map((o) => ({ source: o.source, value: mcpLine(o.value) }))}
+  />
+);
+
 /**
  * Which dialog is open: a server of this group by name, or a new one. `open` goes false while the dialog leaves, so
  * its content stays for the exit; `initial` is the kept draft for that server, or its stored entry.
@@ -70,7 +112,10 @@ type Editing = { name: string | null; seq: number; open: boolean; initial: Serve
 /** Where focus goes when the dialog has closed: the row (tinted when a change was applied), else the Add button. */
 type Landing = { name: string | null; tint: boolean };
 
-/** Spec §13.3: this agent's own servers (mcp.json), as one group. */
+/**
+ * Spec §13.3: this agent's own servers (mcp.json) first, edited here; then, read-only, the servers a kit adds that this
+ * agent doesn't define, each with its source and what it overrides.
+ */
 export function McpSection() {
   return <McpField />;
 }
@@ -97,6 +142,8 @@ function McpField() {
   const ownEntries = useMemo(() => servers(ownRec), [ownRec]);
   const ownViews = useMemo(() => ownEntries.map(([n, e]) => view(n, e)), [ownEntries]);
   const ownNames = useMemo(() => new Set(ownEntries.map(([n]) => n)), [ownEntries]);
+  const group = useKitGroup("mcpServers", ownNames);
+  const { ownGroup } = s.meta;
 
   // Insert secret offers this file's secret-backed env names (`${GH_TOKEN}`), never secret keys.
   const ownSecrets = readAt(s.state.doc, FIELD_PATHS.envSecrets);
@@ -129,6 +176,18 @@ function McpField() {
   }, []);
 
   const openEdit = useCallback((name: string) => open(name), [open]);
+  // "Override in this agent": a new own server prefilled from the kit's (its env values are never sent here, so their
+  // names come empty to fill); Apply adds it.
+  const overrideKit = (e: KitWinner<McpViewValue>) => {
+    seq.current += 1;
+    setEditing({
+      name: null,
+      seq: seq.current,
+      open: true,
+      initial: toDraft(e.key, entryOf(e.value)),
+    });
+    return null;
+  };
 
   const remove = useCallback(
     (name: string, index: number) => {
@@ -187,7 +246,12 @@ function McpField() {
     }
   };
 
-  if (ownRec === null) return <WrongType field="mcp" label="MCP servers" />;
+  if (ownRec === null)
+    return (
+      <Section title="MCP servers">
+        <WrongType field="mcp" label="MCP servers" />
+      </Section>
+    );
 
   const atLimit = ownEntries.length >= CONFIG_LIMITS.mcpServers;
   // At the limit Add stays focusable and says why, beside it.
@@ -240,6 +304,17 @@ function McpField() {
             view={v}
             index={i}
             note={rowNotes.get(v.name)}
+            source={
+              group?.upstream.get(v.name)
+                ? overridesOf(
+                    v.name,
+                    OWN,
+                    ownGroup.toLowerCase(),
+                    group.upstream.get(v.name) ?? [],
+                    ownGroup,
+                  )
+                : null
+            }
             onEdit={readOnly || !v.editable ? undefined : openEdit}
             onRemove={readOnly ? undefined : remove}
           />
@@ -249,7 +324,7 @@ function McpField() {
   );
 
   return (
-    <Section title="MCP servers">
+    <Section title="MCP servers" totals={<SectionTotals own={ownViews.length} group={group} />}>
       <fieldset
         data-field=""
         className="grid min-w-0 gap-1.5"
@@ -263,7 +338,7 @@ function McpField() {
         <div className="grid gap-1">
           <div className="flex min-h-7 items-center justify-between gap-2">
             <p id={`${groupId}-own`} className="text-[0.8125rem] text-muted-foreground">
-              {CONFIG_COPY.thisAgent} · {ownViews.length}
+              {s.meta.ownGroup} · {ownViews.length}
             </p>
             {addServer}
           </div>
@@ -271,6 +346,33 @@ function McpField() {
         </div>
         <FieldNote id="field-mcp" error={shown.error} warning={shown.warning} />
       </fieldset>
+      {group ? (
+        <FromKits entries={group.fromKits} pending={group.pending}>
+          {(e) => (
+            <CapabilityRow
+              key={e.key}
+              rowKey={e.key}
+              line1={<ServerText view={view(e.key, entryOf(e.value))} />}
+              line2={overridesOf(
+                e.key,
+                e.source,
+                <SourceLabel source={e.source} param="mcp" subject={e.key} ownGroup={ownGroup} />,
+                e.overridden,
+                ownGroup,
+              )}
+              menu={
+                <KitRowMenu
+                  subject={e.key}
+                  source={e.source}
+                  param="mcp"
+                  ownGroup={ownGroup}
+                  onOverride={readOnly ? undefined : () => overrideKit(e)}
+                />
+              }
+            />
+          )}
+        </FromKits>
+      ) : null}
       {editing ? (
         <McpDialog
           key={editing.seq}
@@ -296,12 +398,15 @@ const ServerRow = memo(function ServerRow({
   view: v,
   index = 0,
   note,
+  source,
   onEdit,
   onRemove,
 }: {
   view: RowView;
   index?: number;
   note?: RowNote;
+  /** Line 2 when this server overrides a kit's. */
+  source?: ReactNode;
   onEdit?: (name: string) => void;
   onRemove?: (name: string, index: number) => void;
 }) {
@@ -328,26 +433,8 @@ const ServerRow = memo(function ServerRow({
           )}
           {v.kind ? <span className="text-[0.8125rem] text-muted-foreground">{v.kind}</span> : null}
         </p>
-        {v.summary ? (
-          <p className="text-[0.8125rem] text-muted-foreground [overflow-wrap:anywhere]">
-            {v.summary}
-          </p>
-        ) : (
-          <p className="text-[0.8125rem] text-muted-foreground">{CONFIG_FIELD_MSG.editInRaw}</p>
-        )}
-        {v.runsCode ? (
-          <p className="text-[0.8125rem] text-muted-foreground">
-            <span className="text-xs">{CONFIG_COPY.runsCode}</span>
-            {v.executable ? (
-              <>
-                {" "}
-                <bdi className="font-mono whitespace-pre-wrap [overflow-wrap:anywhere]">
-                  {v.executable}
-                </bdi>
-              </>
-            ) : null}
-          </p>
-        ) : null}
+        <ServerDetails view={v} />
+        {source}
         {note ? (
           <p
             id={noteId}
@@ -378,3 +465,46 @@ const ServerRow = memo(function ServerRow({
     </div>
   );
 });
+
+/** A server's summary line and, for a command, "Runs code" and its program in full (spec §13.0 "MCP server rows"). */
+function ServerDetails({ view: v }: { view: RowView }) {
+  return (
+    <>
+      {v.summary ? (
+        <p className="text-[0.8125rem] text-muted-foreground [overflow-wrap:anywhere]">
+          {v.summary}
+        </p>
+      ) : (
+        <p className="text-[0.8125rem] text-muted-foreground">{CONFIG_FIELD_MSG.editInRaw}</p>
+      )}
+      {v.runsCode ? (
+        <p className="text-[0.8125rem] text-muted-foreground">
+          <span className="text-xs">{CONFIG_COPY.runsCode}</span>
+          {v.executable ? (
+            <>
+              {" "}
+              <bdi className="font-mono whitespace-pre-wrap [overflow-wrap:anywhere]">
+                {v.executable}
+              </bdi>
+            </>
+          ) : null}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+/** A kit's server, read-only: line 1 of its row is the name and kind, then the summary and "Runs code". */
+function ServerText({ view: v }: { view: RowView }) {
+  return (
+    <>
+      <p className="flex flex-wrap items-baseline gap-x-2">
+        <span className="min-w-0 font-mono text-[0.8125rem] [overflow-wrap:anywhere]">
+          {v.name}
+        </span>
+        {v.kind ? <span className="text-[0.8125rem] text-muted-foreground">{v.kind}</span> : null}
+      </p>
+      <ServerDetails view={v} />
+    </>
+  );
+}

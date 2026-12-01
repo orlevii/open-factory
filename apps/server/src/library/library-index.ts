@@ -1,6 +1,6 @@
 /**
  * The Library's skills, discovered live on every call (spec §5.2, §5.3): host, registered sources,
- * profiles' bundled skill folders, and names that resolve nowhere. No cache, no watcher.
+ * profiles' and kits' bundled skill folders, and names that resolve nowhere. No cache, no watcher.
  */
 import { lstat, readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
@@ -49,6 +49,22 @@ export interface ProfilesPort {
    */
   config(name: string): Promise<{ skills: string[] } | null>;
 }
+
+/**
+ * What the Library reads from the kit side: lock-free reads of the kit index (`KitIndex` validates through the Library,
+ * so this is a lazy port too; no kit lock is taken from here).
+ */
+export interface KitsPort {
+  /** Every indexed kit whose kit.yaml parsed, valid or not, sorted: a kit listing a missing skill still lists it. */
+  indexed(): Promise<{ name: string; config: { skills?: string[] } }[]>;
+  /** The real folder names under a valid kit's `skills/` (empty for an invalid kit). */
+  bundledSkillsOf(name: string): Promise<string[]>;
+}
+
+const noKits: KitsPort = { indexed: async () => [], bundledSkillsOf: async () => [] };
+
+type Usage = { kits: Set<string>; profiles: Set<string>; agents: Set<string> };
+type UsedBy = { kits: string[]; profiles: string[]; agents: string[] };
 
 /** An agent and the skills its agent.yaml lists: its whole skill list (spec §6.1). */
 export interface AgentUse {
@@ -109,6 +125,7 @@ export class LibraryIndex {
   private readonly hostSkillsDir: string;
   private readonly factoryHome: string;
   private readonly profiles: () => ProfilesPort;
+  private readonly kits: () => KitsPort;
   private readonly checkingSince: (id: string) => string | undefined;
 
   constructor(d: {
@@ -120,6 +137,8 @@ export class LibraryIndex {
     hostClaudeDir: string;
     factoryHome: string;
     profiles: () => ProfilesPort;
+    /** The kits that list or bundle skills; none when absent (tests of the Library alone). */
+    kits?: () => KitsPort;
     /** When a check was queued for a source, while one is queued or running (the sources service's). */
     checkingSince?: (id: string) => string | undefined;
   }) {
@@ -127,12 +146,18 @@ export class LibraryIndex {
     this.hostSkillsDir = hostSkillsDirOf(d);
     this.factoryHome = d.factoryHome;
     this.profiles = d.profiles;
+    this.kits = d.kits ?? (() => noKits);
     this.checkingSince = d.checkingSince ?? (() => undefined);
   }
 
   /** Where profile `profile` bundles skill `name`. */
   private bundledDir(profile: string, name: string): string {
     return path.join(this.factoryHome, "profiles", profile, "skills", name);
+  }
+
+  /** Where kit `kit` bundles skill `name`. */
+  private kitBundledDir(kit: string, name: string): string {
+    return path.join(this.factoryHome, "kits", kit, "skills", name);
   }
 
   /** The host skills: directories (links followed) with a SKILL.md and a valid name, sorted. */
@@ -222,17 +247,22 @@ export class LibraryIndex {
     return [...out];
   }
 
-  /** Who lists each name: profile names by their profile.yaml's skills, and agent handles by their agent.yaml's. */
-  private async usage(): Promise<Map<string, { profiles: Set<string>; agents: Set<string> }>> {
+  /**
+   * Who lists each name: kit names by their kit.yaml's skills, profile names by their profile.yaml's, and agent
+   * handles by their agent.yaml's.
+   */
+  private async usage(): Promise<Map<string, Usage>> {
     const port = this.profiles();
-    const out = new Map<string, { profiles: Set<string>; agents: Set<string> }>();
+    const out = new Map<string, Usage>();
     const of = (n: string) => {
       const have = out.get(n);
       if (have) return have;
-      const fresh = { profiles: new Set<string>(), agents: new Set<string>() };
+      const fresh: Usage = { kits: new Set(), profiles: new Set(), agents: new Set() };
       out.set(n, fresh);
       return fresh;
     };
+    for (const k of await this.kits().indexed())
+      for (const n of k.config.skills ?? []) of(n).kits.add(k.name);
     for (const p of await port.names()) {
       for (const n of (await port.config(p))?.skills ?? []) of(n).profiles.add(p);
     }
@@ -240,30 +270,35 @@ export class LibraryIndex {
     return out;
   }
 
-  async usedBy(name: string): Promise<{ profiles: string[]; agents: string[] }> {
-    const u = (await this.usage()).get(name);
-    return { profiles: [...(u?.profiles ?? [])].sort(), agents: [...(u?.agents ?? [])].sort() };
+  async usedBy(name: string): Promise<UsedBy> {
+    return this.usedByAny([name]);
   }
 
-  /** Who lists any of `names` (one usage pass): sorted profile names and agent handles, each once. */
-  async usedByAny(names: string[]): Promise<{ profiles: string[]; agents: string[] }> {
+  /** Who lists any of `names` (one usage pass): sorted kit and profile names and agent handles, each once. */
+  async usedByAny(names: string[]): Promise<UsedBy> {
     const usage = await this.usage();
-    const profiles = new Set<string>();
-    const agents = new Set<string>();
+    const out: Usage = { kits: new Set(), profiles: new Set(), agents: new Set() };
     for (const n of names) {
-      for (const p of usage.get(n)?.profiles ?? []) profiles.add(p);
-      for (const a of usage.get(n)?.agents ?? []) agents.add(a);
+      const u = usage.get(n);
+      for (const k of u?.kits ?? []) out.kits.add(k);
+      for (const p of u?.profiles ?? []) out.profiles.add(p);
+      for (const a of u?.agents ?? []) out.agents.add(a);
     }
-    return { profiles: [...profiles].sort(), agents: [...agents].sort() };
+    return {
+      kits: [...out.kits].sort(),
+      profiles: [...out.profiles].sort(),
+      agents: [...out.agents].sort(),
+    };
   }
 
   async skills(): Promise<SkillGroup[]> {
     const usage = await this.usage();
     const usedBy = (n: string) => ({
+      kits: usage.get(n)?.kits.size ?? 0,
       profiles: usage.get(n)?.profiles.size ?? 0,
       agents: usage.get(n)?.agents.size ?? 0,
     });
-    const none = { profiles: 0, agents: 0 };
+    const none = { kits: 0, profiles: 0, agents: 0 };
     const row = (name: string, f: Found, hidden?: string, bundled = false): SkillRow => ({
       name,
       description: f.description,
@@ -331,6 +366,16 @@ export class LibraryIndex {
       }
     }
 
+    // A kit's bundled skills, grouped as a profile's are: outside the Library namespace.
+    const kits = this.kits();
+    for (const { name: k } of await kits.indexed()) {
+      const rows: SkillRow[] = [];
+      for (const n of await kits.bundledSkillsOf(k)) {
+        rows.push(row(n, await inspect(n, this.kitBundledDir(k, n)), undefined, true));
+      }
+      if (rows.length > 0) groups.push({ group: `kit:${k}`, kind: "kit", kit: k, skills: rows });
+    }
+
     const unknown = [...usage.keys()]
       .filter((n) => !known.has(n))
       .sort()
@@ -340,7 +385,7 @@ export class LibraryIndex {
   }
 
   /**
-   * The real folder of skill `name` in `group` (`host`, `source:<id>`, `profile:<name>`), only when it is
+   * The real folder of skill `name` in `group` (`host`, `source:<id>`, `profile:<name>`, `kit:<name>`), only when it is
    * usable: a missing, unusable or linked skill has none, so its files are never read.
    */
   private async dirOf(group: string, name: string): Promise<string | undefined> {
@@ -355,6 +400,11 @@ export class LibraryIndex {
       if ((await this.profiles().bundledSkillsOf(p)).includes(name)) {
         f = await inspect(name, this.bundledDir(p, name));
       }
+    } else if (group.startsWith("kit:")) {
+      const k = group.slice("kit:".length);
+      if ((await this.kits().bundledSkillsOf(k)).includes(name)) {
+        f = await inspect(name, this.kitBundledDir(k, name));
+      }
     }
     if (f?.state !== "ok") return undefined;
     return realpath(f.dir).catch(() => undefined);
@@ -368,7 +418,8 @@ export class LibraryIndex {
     if (!row) throw new ApiError(404, "not_found", "Not found");
     const dir = await this.dirOf(group, name);
     // A bundled skill is outside the Library namespace: nobody "uses" it by name.
-    const use = group.startsWith("profile:") ? undefined : (await this.usage()).get(name);
+    const bundled = group.startsWith("profile:") || group.startsWith("kit:");
+    const use = bundled ? undefined : (await this.usage()).get(name);
     const md = dir ? await readSkillMdText(dir) : { text: "", cut: false };
     return {
       ...row,

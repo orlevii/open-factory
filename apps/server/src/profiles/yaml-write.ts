@@ -89,14 +89,14 @@ function replaceValue(doc: Document, map: YAMLMap, key: string, old: unknown, wa
 }
 
 /**
- * `text` (a profile.yaml that parses) with `description` set and `display_name` set, or removed when none is given (the
+ * `text` (a profile.yaml or kit.yaml that parses) with `description` and `display_name` each set, or removed when none is given (the
  * copy's label then defaults to its own folder name), through the YAML Document so comments, key order and every other
  * key survive. A scalar replaced by a scalar keeps its trailing comment.
  */
 export function copyIdentityToYaml(
   text: string,
   displayName: string | undefined,
-  description: string,
+  description: string | undefined,
 ): string {
   const doc = parseDocument(text) as unknown as Document;
   if (doc.contents === null) doc.contents = doc.createNode({});

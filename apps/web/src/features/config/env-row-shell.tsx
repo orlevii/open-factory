@@ -14,6 +14,8 @@ export function EnvRowShell({
   ref,
   children,
   note,
+  source,
+  envName,
 }: {
   ref?: Ref<HTMLLIElement & HTMLDivElement>;
   /** The add row is not a list item. */
@@ -21,13 +23,20 @@ export function EnvRowShell({
   children: ReactNode;
   /** Under the row, across every column. */
   note?: ReactNode;
+  /** Line 2 of an own row that overrides a kit ("this agent · overrides kit github ▸"), above the note. */
+  source?: ReactNode;
+  /** A listed entry's env name: the row a `?env=NAME` arrival focuses and tints (DESIGN.md → Rows). */
+  envName?: string;
 }) {
   return (
     <Tag
       ref={ref}
-      className="grid gap-1 px-2 py-1 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto] md:items-start md:gap-2"
+      data-env-row={envName}
+      tabIndex={envName === undefined ? undefined : -1}
+      className="grid gap-1 rounded-md px-2 py-1 outline-none md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto] md:items-start md:gap-2"
     >
       {children}
+      {source ? <div className="md:col-span-3">{source}</div> : null}
       {note ? <div className="md:col-span-3">{note}</div> : null}
     </Tag>
   );

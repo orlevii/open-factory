@@ -59,6 +59,36 @@ test("summaries carry secretEnvNames: the sorted env names of the profile's own 
   expect(rows.find((p) => p.name === "broken")?.secretEnvNames).toEqual([]);
 });
 
+test("secretEnvNames adds the env names of the profile's kits; the default kit's aren't among them (its kits: can't list default)", async () => {
+  const kitDir = (n: string) => path.join(h.factoryHome, "kits", n);
+  for (const [n, yaml] of [
+    ["design", "description: Design.\nsecrets:\n  FIGMA_TOKEN: figma-bot-token\n"],
+    ["default", "secrets:\n  DEFAULT_ONLY: default-key\n"],
+  ] as const) {
+    mkdirSync(kitDir(n), { recursive: true });
+    writeFileSync(path.join(kitDir(n), "kit.yaml"), yaml);
+  }
+  expect((await get("/api/kits")).statusCode).toBe(200);
+  const dir = path.join(h.factoryHome, "profiles/kitted");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    path.join(dir, "profile.yaml"),
+    "description: Kitted.\nruntime: docker\nkits:\n  - design\nsecrets:\n  ABC_KEY: abc-key\n  FIGMA_TOKEN: figma-bot-token\n",
+  );
+  writeFileSync(path.join(dir, "AGENTS.md"), "# kitted\n");
+  const rows = (await get("/api/profiles")).json().profiles as {
+    name: string;
+    secretEnvNames: string[];
+  }[];
+  expect(rows.find((p) => p.name === "kitted")?.secretEnvNames).toEqual(["ABC_KEY", "FIGMA_TOKEN"]);
+  writeFileSync(
+    path.join(dir, "profile.yaml"),
+    "description: Kitted.\nruntime: docker\nkits:\n  - design\n",
+  );
+  const again = (await get("/api/profiles")).json().profiles as typeof rows;
+  expect(again.find((p) => p.name === "kitted")?.secretEnvNames).toEqual(["FIGMA_TOKEN"]);
+});
+
 test("traversal and bad names never reach the filesystem", async () => {
   for (const url of ["/api/profiles/..%2F..%2Fetc", "/api/profiles/%2Ftmp"])
     expect((await del(url)).statusCode).toBe(400);

@@ -3,6 +3,7 @@ import {
   type AgentConfigFile,
   type AgentConfigResponse,
   ApiError,
+  type CapabilityView,
   type ProfileIssue,
   type PutAgentConfigBody,
   type PutAgentConfigResponse,
@@ -44,6 +45,11 @@ export type ConfigDraft<R = unknown> = {
     changes: AgentConfigResponse["changes"];
     /** The bundled skills' names (`config/skills/`): read-only rows, edited on the host, never here. */
     bundledSkills: AgentConfigResponse["bundledSkills"];
+    /**
+     * The saved effective capabilities with their sources (spec §7.2): the kits in layer order, and per key the winner
+     * and what it overrides. Null where there is none (a kit's own form, files that don't parse).
+     */
+    capabilities: CapabilityView | null;
   };
   actions: {
     setFile: (file: AgentConfigFile, next: (prev: string) => string) => void;
@@ -183,6 +189,7 @@ export function useAgentConfigDraft(ref: string): AgentConfigDraft {
       status: data.status,
       changes: data.changes,
       bundledSkills: data.bundledSkills,
+      capabilities: data.capabilities,
     },
     actions,
     meta: { saving: isPending, stale },

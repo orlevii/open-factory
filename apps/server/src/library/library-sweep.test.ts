@@ -37,7 +37,7 @@ beforeEach(() => {
   store = memorySourcesStore();
   svc = new SourcesService({
     store,
-    usedByAny: async () => ({ profiles: [], agents: [] }),
+    usedByAny: async () => ({ kits: [], profiles: [], agents: [] }),
     factoryHome: fh,
     hostClaudeDir: path.join(tmp, "claude"),
     forbidden: { home: tmp, factoryHome: fh, dockerSockets: [] },

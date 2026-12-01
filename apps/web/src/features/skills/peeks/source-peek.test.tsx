@@ -48,7 +48,7 @@ const detail = (id: string, o: Record<string, unknown> = {}) => ({
   updateSubject: null,
   checkedAt: null,
   checkError: null,
-  usedBy: { profiles: 0, agents: 0 },
+  usedBy: { kits: 0, profiles: 0, agents: 0 },
   update: null,
   ...o,
 });
@@ -308,7 +308,7 @@ test("a refused update shows in the outcome line with its users as links", async
 
 test("Remove source is aria-disabled while the source is used, pointing at the reason, and stays focusable", async () => {
   const { mocks, user } = await open(
-    detail("skills", { skills: names(40), usedBy: { profiles: 1, agents: 2 } }),
+    detail("skills", { skills: names(40), usedBy: { kits: 0, profiles: 1, agents: 2 } }),
     undefined,
     library([
       hostGroup(),
@@ -328,6 +328,24 @@ test("Remove source is aria-disabled while the source is used, pointing at the r
   expect(button).toHaveFocus();
   await user.click(button);
   expect(mocks.calls.some((c) => c.method === "DELETE")).toBe(false);
+});
+
+test("Remove source is also disabled and explained when only kits use the source's skills", async () => {
+  await open(
+    detail("skills", { skills: names(3), usedBy: { kits: 2, profiles: 0, agents: 0 } }),
+    undefined,
+    library([
+      hostGroup(),
+      sourceGroup(
+        source("skills", { skillCount: 3 }),
+        names(3).map((n) => skill(n)),
+      ),
+    ]),
+  );
+  const button = await screen.findByRole("button", { name: /Remove source/ });
+  expect(button).toHaveAttribute("aria-disabled", "true");
+  const reason = document.getElementById(button.getAttribute("aria-describedby") ?? "");
+  expect(reason?.textContent).toMatch(/Used by 2\s+kits\. Remove it from them first\./);
 });
 
 test("removing a source moves focus to the next source header and offers Undo for the server's window", async () => {
@@ -369,6 +387,33 @@ test("a refused removal shows its users as links, and nothing is removed", async
   );
   await user.click(await screen.findByRole("button", { name: /^Remove source/ }));
   expect(await screen.findByRole("link", { name: "dev" })).toHaveAttribute("href", "/profiles/dev");
+  expect(notify).not.toHaveBeenCalled();
+});
+
+test("a removal refused for a kit names the kit first, as a link to it", async () => {
+  const { user } = await open(detail("skills"), (m) =>
+    m.on("DELETE /api/library/sources/skills", () =>
+      json(
+        {
+          error: {
+            code: "in_use",
+            message: "Used by kit github, profile dev.",
+            kits: ["github"],
+            profiles: ["dev"],
+            agents: [],
+          },
+        },
+        409,
+      ),
+    ),
+  );
+  await user.click(await screen.findByRole("button", { name: /^Remove source/ }));
+  expect(await screen.findByRole("link", { name: "github" })).toHaveAttribute(
+    "href",
+    "/kits/github",
+  );
+  const line = screen.getByRole("link", { name: "github" }).closest("[role=alert]");
+  expect(line?.textContent).toMatch(/^Used by kit github, profile dev\.$/);
   expect(notify).not.toHaveBeenCalled();
 });
 

@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { capabilityViewSchema } from "./capabilities.ts";
 import { addInLayerEnvIssues, envMapSchema, secretsMapSchema, strict } from "./config-base.ts";
+import { kitsListSchema } from "./kits.ts";
 import { MSG } from "./messages.ts";
 import { modelSchema } from "./models.ts";
 import { hostSkillSchema, nameSchema } from "./names.ts";
@@ -50,6 +52,7 @@ export const profileConfigSchema = z.object({
   model: modelSchema.optional(),
   effort: z.enum(EFFORTS).optional(),
   skills: z.array(hostSkillSchema),
+  kits: z.array(nameSchema),
   secrets: z.record(z.string(), z.string()),
   env: z.record(z.string(), z.string()),
   warmWindowMinutes: z.number().int().min(1).max(1440).optional(),
@@ -68,6 +71,7 @@ export const profileYamlShape = {
   model: modelSchema.optional(),
   effort: z.enum(EFFORTS).optional(),
   skills: z.array(hostSkillSchema).max(200).optional(),
+  kits: kitsListSchema.optional(),
   secrets: secretsMapSchema.optional(),
   env: envMapSchema.optional(),
   warm_window_minutes: z.number().int().min(1).max(1440).optional(),
@@ -83,6 +87,7 @@ export const profileYamlSchema = (name: string) =>
     display_name: profileYamlShape.display_name.optional(),
     permission_mode: profileYamlShape.permission_mode.default("auto"),
     skills: profileYamlShape.skills.default([]),
+    kits: kitsListSchema.default([]),
     secrets: profileYamlShape.secrets.default({}),
     env: envMapSchema.default({}),
   })
@@ -97,6 +102,7 @@ export const profileYamlSchema = (name: string) =>
         ...(y.model ? { model: y.model } : {}),
         ...(y.effort ? { effort: y.effort } : {}),
         skills: y.skills,
+        kits: y.kits,
         secrets: y.secrets,
         env: y.env,
         ...(y.warm_window_minutes !== undefined
@@ -108,7 +114,7 @@ export const parseProfileYaml = (name: string, y: unknown) => profileYamlSchema(
 
 export const profileIssueSchema = z.object({
   severity: z.enum(["error", "warning"]),
-  file: z.enum([...PROFILE_FILES, "agent.yaml", "skills", "files"]),
+  file: z.enum([...PROFILE_FILES, "agent.yaml", "kit.yaml", "skills", "files"]),
   message: z.string(),
   line: z.number().int().positive().optional(),
   column: z.number().int().positive().optional(),
@@ -147,6 +153,11 @@ export const profileDetailSchema = z.object({
   spawnableBy: z.array(z.object({ ref: z.string(), handle: z.string(), archived: z.boolean() })),
   /** The folder's `avatar.svg` version (null when absent or rejected) and whether it is over 256 KB. */
   avatar: z.object({ version: z.string().nullable(), tooLarge: z.boolean() }),
+  /**
+   * What a child spawned from it carries (spec §7.2): `default`, its kits in order, its own. Kit projects are left
+   * out (a child's projects are its spawner's). Absent while profile.yaml doesn't parse.
+   */
+  capabilities: capabilityViewSchema.optional(),
 });
 export type ProfileDetail = z.infer<typeof profileDetailSchema>;
 export const profileDetailResponseSchema = z.object({ profile: profileDetailSchema });

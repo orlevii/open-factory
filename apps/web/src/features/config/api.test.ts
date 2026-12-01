@@ -38,6 +38,7 @@ test("a saved config writes the files into the cached GET and marks it for a ref
     status: null,
     changes: [],
     bundledSkills: [],
+    capabilities: null,
   };
   qc.setQueryData(key, before);
   const r: PutAgentConfigResponse = {

@@ -14,7 +14,8 @@ export function buildMounts(i: {
   grantedPaths: string[];
   /** Real paths of every registered skill folder, mounted read-only. */
   skillPaths: string[];
-  /** Real paths of the agent's bundled skill folders (`resolveBundledSkills`), mounted read-only. */
+  /** Real paths of the effective bundled skill folders, the agent's own and its kits' (`resolveBundledSkills`),
+   *  mounted read-only. */
   bundledSkillPaths: string[];
   cliBundle: string;
 }): Mount[] {
@@ -58,24 +59,27 @@ export interface MountCheckContext {
   bundledSkillPaths: string[];
   /** `<FACTORY_HOME>/agents/<ref>/config`: never mounted; only its exact `skills/<name>` folders may be (spec §10.3). */
   configDir: string;
+  /** The kits the agent carries (`default` first): only their exact `kits/<kit>/skills/<name>` folders may be mounted. */
+  kits: string[];
   cliBundle: string;
   factoryHome: string;
   home: string;
   dockerSockets: string[];
 }
 
+const isRealDir = async (p: string) => (await lstat(p).catch(() => undefined))?.isDirectory();
+
 /** Spec §10.3: the bundled-skill exemption, by exact location. A declared path counts only when `config/`, `skills/`
  *  and the entry are real folders (`lstat`, so a link fails), `realpath(config)` is exactly
  *  `realpath(FACTORY_HOME)/agents/<ref>/config` (no link on the way down either) and the path equals
  *  `realpath(config)/skills/<name>`. Anything else is not allowed. */
-async function validBundledSkills(
+async function validOwnSkills(
   factoryHome: string,
   configDir: string,
   declared: string[],
 ): Promise<string[]> {
-  const isDir = async (p: string) => (await lstat(p).catch(() => undefined))?.isDirectory();
   const skills = path.join(configDir, "skills");
-  if (!declared.length || !(await isDir(configDir)) || !(await isDir(skills))) return [];
+  if (!declared.length || !(await isRealDir(configDir)) || !(await isRealDir(skills))) return [];
   const ref = path.basename(path.dirname(configDir));
   let realSkills: string;
   try {
@@ -88,7 +92,45 @@ async function validBundledSkills(
   }
   const out: string[] = [];
   for (const p of declared) {
-    if (p !== path.join(realSkills, path.basename(p)) || !(await isDir(p))) continue;
+    if (p !== path.join(realSkills, path.basename(p)) || !(await isRealDir(p))) continue;
+    out.push(p);
+  }
+  return out;
+}
+
+/** The kit side of the exemption: a declared path counts only when it is exactly
+ *  `realpath(FACTORY_HOME)/kits/<kit>/skills/<name>` for a carried kit, with `kits/<kit>`, its `skills/` and the entry
+ *  real folders (`lstat`) whose realpaths are those same paths (no link anywhere on the way). `kits/<kit>` itself,
+ *  its `skills/`, a deeper path or another kit's skill never count. `factoryHome` is canonical. */
+async function validKitSkills(
+  factoryHome: string,
+  kits: string[],
+  declared: string[],
+): Promise<string[]> {
+  if (!declared.length) return [];
+  const roots: string[] = [];
+  for (const k of new Set(kits)) {
+    if (!k || k !== path.basename(k) || k.startsWith(".")) continue;
+    const dir = path.join(factoryHome, "kits", k);
+    const skills = path.join(dir, "skills");
+    if (!(await isRealDir(dir)) || !(await isRealDir(skills))) continue;
+    try {
+      if ((await realpath(dir)) !== dir || (await realpath(skills)) !== skills) continue;
+    } catch {
+      continue;
+    }
+    roots.push(skills);
+  }
+  const out: string[] = [];
+  for (const p of declared) {
+    const name = path.basename(p);
+    if (name.startsWith(".") || !roots.includes(path.dirname(p))) continue;
+    if (!(await isRealDir(p))) continue;
+    try {
+      if ((await realpath(p)) !== p) continue;
+    } catch {
+      continue;
+    }
     out.push(p);
   }
   return out;
@@ -123,7 +165,8 @@ async function isGithubSkill(factoryHome: string, real: string): Promise<boolean
  * Spec §11.4 and §10.3 (defence in depth): `realpath`s each source and refuses `/`, the host home,
  * FACTORY_HOME, FACTORY_HOME/state, a Docker socket, or an ancestor of any of them; anything under
  * FACTORY_HOME/state (except a GitHub skill checkout, read-only, at exactly
- * `<FH>/state/library/github/<id>/<sha>[/<name>]`) or FACTORY_HOME/profiles; this agent's `config/`,
+ * `<FH>/state/library/github/<id>/<sha>[/<name>]`) or FACTORY_HOME/profiles; anything under FACTORY_HOME/kits
+ * except (read-only) a carried kit's real skill folder at exactly `realpath(kits/<kit>/skills)/<name>`; this agent's `config/`,
  * anything that contains it, and anything in it except (read-only) a real bundled skill folder at exactly `<config>/skills/<name>`;
  * anything else under FACTORY_HOME except this agent's workdir; and anything that isn't exactly one
  * of the allowed kinds with the expected read-only flag and target.
@@ -147,11 +190,15 @@ export async function checkMounts(mounts: Mount[], ctx: MountCheckContext): Prom
   const workdir = await canon(ctx.workdir);
   const kind = async (paths: string[], readOnly: boolean, parity = true) =>
     (await Promise.all(paths.map(canon))).map((p) => ({ path: p, readOnly, parity }));
-  const bundledSkills = await validBundledSkills(factoryHome, ctx.configDir, ctx.bundledSkillPaths);
+  const bundledSkills = [
+    ...(await validOwnSkills(factoryHome, ctx.configDir, ctx.bundledSkillPaths)),
+    ...(await validKitSkills(factoryHome, ctx.kits, ctx.bundledSkillPaths)),
+  ];
   // Forbidden roots (spec §10.3), both spellings like `forbiddenSet`: a linked config/ makes its target count too.
   const rootsOf = async (p: string) => [...new Set([path.resolve(p), await canon(p)])];
   const stateRoots = await rootsOf(path.join(ctx.factoryHome, "state"));
   const profileRoots = await rootsOf(path.join(ctx.factoryHome, "profiles"));
+  const kitRoots = await rootsOf(path.join(ctx.factoryHome, "kits"));
   const configRoots = await rootsOf(ctx.configDir);
   const allowed = [
     ...(await kind([ctx.workdir], false)),
@@ -187,6 +234,9 @@ export async function checkMounts(mounts: Mount[], ctx: MountCheckContext): Prom
     if (profileRoots.some((r) => real === r || isUnder(real, r)))
       throw refuse("it is inside FACTORY_HOME/profiles");
     const bundled = m.readOnly && bundledSkills.includes(real);
+    // Spec §5.1, §10.3: kits/ is never mounted; only a carried kit's exact skill folder, read-only.
+    if (!bundled && kitRoots.some((r) => real === r || isUnder(real, r)))
+      throw refuse("it is inside FACTORY_HOME/kits");
     if (configRoots.includes(real)) throw refuse("it is this agent's configuration");
     if (configRoots.some((r) => isUnder(r, real)))
       throw refuse("it contains this agent's configuration");

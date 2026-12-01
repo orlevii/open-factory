@@ -22,6 +22,8 @@ import {
   type ConfigHashes,
   canonicalJson,
   isReservedProfileName,
+  type KitYaml,
+  type Layer,
   LOCAL_RUNTIME_REFUSAL,
   MSG,
   NAME_PATTERN,
@@ -33,6 +35,7 @@ import {
   type ProfileIssue,
   profileDescriptionSchema,
   profileYamlShape,
+  resolveCapabilities,
   touchesLocalRuntime,
 } from "@open-factory/shared";
 import { and, eq, inArray, isNull, notInArray } from "drizzle-orm";
@@ -45,6 +48,8 @@ import type { PolicyInputs } from "../agents/policy-inputs.ts";
 import type { Config } from "../config.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
+import { carriesAny } from "../kits/carries.ts";
+import type { KitIndex } from "../kits/kit-index.ts";
 import type { LibraryIndex } from "../library/library-index.ts";
 import { NO_AGENT_AT_REF } from "../routes/ref-params.ts";
 import { agentConfigDir } from "../workspace/paths.ts";
@@ -66,6 +71,9 @@ const notFound = (name: string) =>
 
 const invalidConfig = (issues: ProfileIssue[]) =>
   new ApiError(400, "invalid_config", "The configuration has errors.", { issues });
+
+const strs = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 
 /** A validation as a ConfigDoc (the three file-shaped parts). */
 const docOf = (v: {
@@ -102,7 +110,7 @@ async function isDir(p: string) {
 }
 
 /** Reads a file through a handle opened with `O_NOFOLLOW`: a link swapped in after the check fails (ELOOP). */
-async function readNoFollow(p: string): Promise<Buffer> {
+export async function readNoFollow(p: string): Promise<Buffer> {
   const h = await open(p, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
     return await h.readFile();
@@ -130,7 +138,7 @@ async function listFiles(dir: string, rel = ""): Promise<string[]> {
   return out.sort();
 }
 
-async function contentHash(dir: string) {
+export async function contentHash(dir: string) {
   const h = createHash("sha256");
   for (const rel of await listFiles(dir)) {
     h.update(rel);
@@ -147,6 +155,10 @@ export class ProfileIndex {
   private readonly library: Pick<LibraryIndex, "resolveSkill">;
   private readonly policy: Pick<PolicyInputs, "runtimeOf">;
   private readonly configs: Pick<AgentConfigStore, "maySpawns" | "read">;
+  private readonly kits: Pick<
+    KitIndex,
+    "validNames" | "locallyCarried" | "indexed" | "bundledSkillsOf"
+  >;
   private readonly log: Pick<FastifyBaseLogger, "error"> | undefined;
   /**
    * One parse-upsert (and one row delete) at a time per profile, so the row always matches the last parse. Every
@@ -165,10 +177,13 @@ export class ProfileIndex {
     policy: Pick<PolicyInputs, "runtimeOf">;
     /** The agents' config files: who may spawn a profile (delete, `spawnableBy`) and Save as profile's source. */
     configs: Pick<AgentConfigStore, "maySpawns" | "read">;
+    /** The kits a `kits:` entry may name, and the local-runtime rule for an agent adding one (Or §18a item 3). */
+    kits: Pick<KitIndex, "validNames" | "locallyCarried" | "indexed" | "bundledSkillsOf">;
     log?: Pick<FastifyBaseLogger, "error">;
   }) {
     this.db = d.db;
     this.configs = d.configs;
+    this.kits = d.kits;
     this.policy = d.policy;
     this.library = d.library;
     this.serverConfig = d.config;
@@ -205,20 +220,22 @@ export class ProfileIndex {
     const secrets = await this.db.select({ key: schema.secrets.key }).from(schema.secrets);
     return {
       secrets: new Set(secrets.map((s) => s.key)),
+      kits: await this.kits.validNames(),
       library: this.library,
       localRuntimeAllowed: this.serverConfig.allowLocalRuntime,
     };
   }
 
   /**
-   * What `spawn_agent` tells a spawner about each profile it may spawn, in `names` order: a DB read of the indexed
-   * config only. A profile that is missing or invalid is left out: it can't be spawned. A repeated name (a hand-edited
-   * `may_spawn`) is listed once, at its first place. `skills` is the sorted union of the Library skills it lists and the
-   * ones it bundles.
+   * What `spawn_agent` tells a spawner about each profile it may spawn, in `names` order (every MCP tools/list reads
+   * it): the indexed profile rows, and its kits read lock-free (`KitIndex.indexed` rows and `bundledSkillsOf`, never a
+   * kit's lock or a re-index). A profile that is missing or invalid is left out: it can't be spawned. A repeated name
+   * (a hand-edited `may_spawn`) is listed once, at its first place. `skills` is the sorted union of the Library skills
+   * it and its kits list and the ones they bundle.
    */
   async spawnable(
     maySpawn: string[],
-  ): Promise<{ name: string; description: string; skills: string[] }[]> {
+  ): Promise<{ name: string; description: string; skills: string[]; kits: string[] }[]> {
     const names = [...new Set(maySpawn)];
     if (!names.length) return [];
     const rows = await this.db
@@ -231,18 +248,64 @@ export class ProfileIndex {
       .where(inArray(schema.profiles.name, names));
     const configs = new Map<string, ProfileIndexed>();
     for (const r of rows) if (r.valid && r.config) configs.set(r.name, r.config);
-    return names.flatMap((name) => {
+    const out: { name: string; description: string; skills: string[]; kits: string[] }[] = [];
+    const kitRows = [...configs.values()].some((c) => c.kits.length)
+      ? new Map(
+          (await this.kits.indexed()).flatMap((k) =>
+            k.valid ? [[k.name, k.config] as const] : [],
+          ),
+        )
+      : new Map<string, KitYaml>();
+    for (const name of names) {
       const c = configs.get(name);
-      return c
-        ? [
-            {
-              name,
-              description: c.description,
-              skills: [...new Set([...c.skills, ...c.bundledSkills])].sort(),
-            },
-          ]
-        : [];
-    });
+      if (!c) continue;
+      // Kits in order, then the profile's own layer; `default` is left out (every agent has it). A kit that is
+      // missing or invalid in the index, or whose folder can't be read, adds no skills: the profile stays listed
+      // (spec §6), and one kit never fails the spawner's tool list.
+      const layers: Layer[] = [];
+      for (const k of c.kits) {
+        const kit = kitRows.get(k);
+        if (!kit) continue;
+        let bundled: string[];
+        try {
+          bundled = await this.kits.bundledSkillsOf(k);
+        } catch (err) {
+          this.log?.error({ err, kit: k }, "reading a kit's bundled skills failed");
+          continue;
+        }
+        layers.push({
+          source: { kind: "kit", name: k },
+          env: {},
+          secrets: {},
+          mcpServers: {},
+          skills: [
+            ...(kit.skills ?? []).map((s) => ({ name: s, kind: "library" as const })),
+            ...bundled.map((s) => ({ name: s, kind: "bundled" as const })),
+          ],
+          projects: [],
+        });
+      }
+      layers.push({
+        source: { kind: "own" },
+        env: {},
+        secrets: {},
+        mcpServers: {},
+        skills: [
+          ...c.bundledSkills.map((s) => ({ name: s, kind: "bundled" as const })),
+          ...c.skills.map((s) => ({ name: s, kind: "library" as const })),
+        ],
+        projects: [],
+      });
+      out.push({
+        name,
+        description: c.description,
+        skills: resolveCapabilities(layers)
+          .skills.map((e) => e.key)
+          .sort(),
+        kits: [...c.kits],
+      });
+    }
+    return out;
   }
 
   /** The real folder names under a valid profile's `skills/` (empty for an invalid or unknown profile). */
@@ -266,22 +329,30 @@ export class ProfileIndex {
     return row?.config ?? null;
   }
 
-  /** Secret key -> the sorted names of the profiles whose indexed `secrets` map names it (invalid ones with a parsed config too). */
-  async secretUsers(): Promise<Map<string, string[]>> {
+  /**
+   * Secret key -> the sorted names of the profiles whose indexed `secrets` map names it (invalid ones with a parsed
+   * config too), or that carry a kit `viaKits` says maps it (key -> kit names; `default` reaches every profile). A
+   * spawn from such a profile is granted the key through the kit. Each profile once per key.
+   */
+  async secretUsers(viaKits: Map<string, string[]> = new Map()): Promise<Map<string, string[]>> {
     const rows = await this.db
       .select({ name: schema.profiles.name, config: schema.profiles.config })
       .from(schema.profiles);
+    const carriers = [...viaKits].map(([key, kits]) => [key, carriesAny(kits)] as const);
     const out = new Map<string, string[]>();
-    for (const r of rows)
-      for (const key of new Set(Object.values(r.config?.secrets ?? {})))
-        out.set(key, [...(out.get(key) ?? []), r.name]);
+    for (const r of rows) {
+      if (!r.config) continue;
+      const keys = new Set(Object.values(r.config.secrets ?? {}));
+      for (const [key, carries] of carriers) if (carries(r.config.kits)) keys.add(key);
+      for (const key of keys) out.set(key, [...(out.get(key) ?? []), r.name]);
+    }
     for (const names of out.values()) names.sort();
     return out;
   }
 
-  /** The sorted names of the profiles whose indexed `secrets` map names `key`. */
-  async usingSecret(key: string): Promise<string[]> {
-    return (await this.secretUsers()).get(key) ?? [];
+  /** The sorted names of the profiles whose indexed `secrets` map names `key`, or that carry one of `viaKits`. */
+  async usingSecret(key: string, viaKits: string[] = []): Promise<string[]> {
+    return (await this.secretUsers(new Map([[key, viaKits]]))).get(key) ?? [];
   }
 
   private index(name: string, ctx: ValidationContext) {
@@ -537,6 +608,10 @@ export class ProfileIndex {
     if (touchesLocalRuntime({ profileRuntime: runtime }))
       throw new OrgRefusedError(LOCAL_RUNTIME_REFUSAL);
     const afterRuntime = this.policy.runtimeOf(after.yaml.runtime);
+    const had = new Set(strs(before.yaml.kits));
+    const localKits = await this.kits.locallyCarried(
+      strs(after.yaml.kits).filter((k) => !had.has(k)),
+    );
     return validateConfigWrite({
       target: "profile",
       before: { ...before, yaml: { ...before.yaml, runtime } },
@@ -547,8 +622,10 @@ export class ProfileIndex {
         credentials: new Set(),
         profiles: new Set(),
         secrets: ctx.secrets,
+        kits: ctx.kits,
       },
       local: false,
+      localKits,
       localRuntimeAllowed: ctx.localRuntimeAllowed,
     });
   }

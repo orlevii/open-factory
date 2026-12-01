@@ -13,9 +13,10 @@ import { rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createFakeClaude, type FakeClaude } from "@open-factory/harness/testing";
-import { profileYamlSchema } from "@open-factory/shared";
+import { profileYamlSchema, resolveCapabilities } from "@open-factory/shared";
 import { beforeEach, expect, test } from "vitest";
 import type { AgentRunConfig } from "../agents/config-resolver.ts";
+import { ownCapabilities } from "../agents/testing/capabilities.ts";
 import { hostOnlyLibrary, writeHostSkill } from "../test/library.ts";
 import { KeyedMutex } from "./lock.ts";
 import { checkMounts, MountRefusedError } from "./mounts.ts";
@@ -72,6 +73,7 @@ beforeEach(async () => {
     projects: ["app"],
     maySpawn: [],
     skills: ["grilling"],
+    kits: [],
     env: {},
     secrets: {},
     image: "img",
@@ -96,6 +98,12 @@ beforeEach(async () => {
       },
       persona: "# Lead\n",
       library: { skills: {} },
+      capabilities: ownCapabilities({
+        skills: [
+          { name: "local", kind: "bundled", dir: path.join(configDir, "skills/local") },
+          { name: "grilling", kind: "library" },
+        ],
+      }),
     },
     manager: { kind: "human" as const, ref: "k7x2m9qd", handle: "or", name: "Or" },
     grants: [{ name: "app", hostPath: repo }],
@@ -256,4 +264,55 @@ test("a mount of config/ or the persona, even via a granted link, fails the Dock
   await expect(prepareAgent()).rejects.toThrow(
     `Mount ${configDir} isn't allowed: it is this agent's configuration.`,
   );
+});
+
+// Kits (spec §5.1, §10.3): a carried kit's bundled skill is the only thing under kits/ a Docker start may mount.
+const carryGithubKit = () => {
+  const gh = path.join(home, "kits/github/skills/gh");
+  mkdirSync(gh, { recursive: true });
+  writeFileSync(path.join(gh, "SKILL.md"), "gh");
+  const empty = { env: {}, secrets: {}, mcpServers: {}, projects: [] };
+  prep = {
+    ...prep,
+    effective: {
+      ...prep.effective,
+      config: { ...prep.effective.config, kits: ["github"] },
+      capabilities: resolveCapabilities([
+        { source: { kind: "default" }, ...empty, skills: [] },
+        {
+          source: { kind: "kit", name: "github" },
+          ...empty,
+          skills: [{ name: "gh", kind: "bundled", dir: gh }],
+        },
+        { source: { kind: "own" }, ...empty, skills: [] },
+      ]),
+    },
+  };
+  return gh;
+};
+
+test("a Docker start mounts a carried kit's bundled skill read-only, and the pre-start re-check refuses a link swapped in", async () => {
+  asDocker();
+  const gh = carryGithubKit();
+  const { mounts, mountCheck } = await prepareAgent();
+  if (!mountCheck) throw new Error("no mount check");
+  expect(mounts).toContainEqual({ source: gh, target: gh, readOnly: true });
+  // The launcher's re-check right before the container starts: the skill folder is now a link to the host home.
+  await rm(gh, { recursive: true });
+  await symlink(hostDir, gh);
+  await expect(checkMounts(mounts, mountCheck)).rejects.toThrow(MountRefusedError);
+  await expect(prepareAgent()).rejects.toThrow(
+    "A kit this agent carries has errors. Fix it in Kits.",
+  );
+});
+
+test("kits/, a kit folder or its skills/, granted or declared, fail the Docker start", async () => {
+  asDocker();
+  const gh = carryGithubKit();
+  for (const p of [path.join(home, "kits"), path.join(home, "kits/github"), path.dirname(gh)]) {
+    prep = { ...prep, grants: [{ name: "app", hostPath: p }] };
+    await expect(prepareAgent()).rejects.toThrow(
+      `Mount ${p} isn't allowed: it is inside FACTORY_HOME/kits.`,
+    );
+  }
 });

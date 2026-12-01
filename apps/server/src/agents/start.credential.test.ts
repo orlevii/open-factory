@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import { loadConfig } from "../config.ts";
 import { Vault } from "../crypto/vault.ts";
+import { fakeKits } from "../kits/testing/fake-kits.ts";
 import { Neighborhood } from "../messaging/neighborhood.ts";
 import { type AgentRecord, agentRecords } from "../principals/principal-store.ts";
 import { createTestDb } from "../test/helpers.ts";
@@ -68,6 +69,7 @@ beforeEach(async () => {
     resolver: new ConfigResolver({
       configs,
       library: { resolveSkill: async () => ({ ok: false }) } as never,
+      kits: fakeKits(),
       runDefaults: () => defaults,
     }),
     lock,

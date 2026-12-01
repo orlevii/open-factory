@@ -5,6 +5,7 @@ import type { Actor } from "@open-factory/shared";
 import { AgentConfigStore } from "../../agents/config-store.ts";
 import { PolicyInputs } from "../../agents/policy-inputs.ts";
 import { loadConfig } from "../../config.ts";
+import { testKitIndex } from "../../kits/testing/fake-kits.ts";
 import { createTestDb } from "../../test/helpers.ts";
 import { hostOnlyLibrary, writeHostSkill } from "../../test/library.ts";
 import { KeyedMutex } from "../../workspace/lock.ts";
@@ -32,13 +33,9 @@ export async function makeProfileHarness() {
   const defaults: { runtime: "docker" | "local" } = { runtime: "docker" };
   const policy = new PolicyInputs({ db: t.db, defaultRuntime: () => defaults.runtime });
   const configs = new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() });
-  const idx = new ProfileIndex({
-    db: t.db,
-    config,
-    library: hostOnlyLibrary(hostClaude, home),
-    policy,
-    configs,
-  });
+  const library = hostOnlyLibrary(hostClaude, home);
+  const kits = testKitIndex({ db: t.db, factoryHome: home, library, configs, policy });
+  const idx = new ProfileIndex({ db: t.db, config, library, policy, configs, kits });
   const dirOf = (n: string) => path.join(home, "profiles", n);
   const fileOf = (n: string, f: string) => path.join(dirOf(n), f);
   return {
@@ -46,6 +43,7 @@ export async function makeProfileHarness() {
     db: t.db,
     home,
     idx,
+    kits,
     configs,
     defaults,
     dirOf,

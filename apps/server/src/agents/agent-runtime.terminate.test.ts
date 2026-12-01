@@ -459,6 +459,7 @@ const MOUNT_CHECK: MountCheckContext = {
   skillPaths: [],
   bundledSkillPaths: [],
   configDir: "/nonexistent/of-test/home/agents/a/config",
+  kits: [],
   cliBundle: "/nonexistent/of-test/cli.mjs",
   factoryHome: "/nonexistent/of-test/home",
   home: "/nonexistent/of-test/user",

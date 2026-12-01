@@ -1,4 +1,11 @@
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test, vi } from "vitest";
@@ -310,6 +317,20 @@ test("a report's text reaches its manager naming the request it answers", async 
           ?.re,
       ).toEqual([{ id: asked?.id, from: `<@${asker?.ref}|asker>` }]),
     );
+  } finally {
+    await t.close();
+  }
+});
+
+test("boot creates kits/default/kit.yaml, and leaves an existing default as it is", async () => {
+  const t = await makeTestApp();
+  try {
+    const file = path.join(t.factoryHome, "kits", "default", "kit.yaml");
+    expect(readFileSync(file, "utf8")).toBe("description: Every agent carries this kit first.\n");
+    writeFileSync(file, "description: [\n");
+    const next = await t.reopen();
+    expect(readFileSync(file, "utf8")).toBe("description: [\n");
+    expect(next.app.kits).toBeDefined();
   } finally {
     await t.close();
   }

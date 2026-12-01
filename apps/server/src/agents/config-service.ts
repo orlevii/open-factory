@@ -3,12 +3,15 @@ import {
   type Actor,
   type AgentConfigFile,
   type AgentConfigResponse,
+  type CapabilityView,
+  capabilityView,
   describeChanges,
   type ProfileIssue,
   touchesLocalRuntime,
 } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { ApiError } from "../errors.ts";
+import type { KitIndex } from "../kits/kit-index.ts";
 import { type AgentRecord, agentRecords, agentRowByRef } from "../principals/principal-store.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
 import type { ConfigChanges } from "./config-changes.ts";
@@ -48,10 +51,21 @@ const VIEWER: Actor = { kind: "human", ref: "", handle: "" };
 const strs = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 
-/** What references in a config must name (spec §10.2 step 3): read fresh for every check. */
-export async function configRefs(db: Db): Promise<ConfigWrite["refs"]> {
+/** The vault's secret keys with their display names (never values): what the effective view names secrets by. */
+export async function secretDisplayNames(db: Db): Promise<Map<string, string>> {
+  const rows = await db
+    .select({ key: schema.secrets.key, displayName: schema.secrets.displayName })
+    .from(schema.secrets);
+  return new Map(rows.map((r) => [r.key, r.displayName]));
+}
+
+/** What references in a config must name (spec §10.2 step 3): read fresh for every check, the kits rescanned. */
+export async function configRefs(
+  db: Db,
+  kits: Pick<KitIndex, "validNames">,
+): Promise<ConfigWrite["refs"]> {
   const names = (rows: { name: string }[]) => new Set(rows.map((r) => r.name));
-  const [projects, credentials, profiles, secrets] = await Promise.all([
+  const [projects, credentials, profiles, secrets, validKits] = await Promise.all([
     db.select({ name: schema.projects.name }).from(schema.projects),
     db.select({ name: schema.credentials.name }).from(schema.credentials),
     db
@@ -59,12 +73,14 @@ export async function configRefs(db: Db): Promise<ConfigWrite["refs"]> {
       .from(schema.profiles)
       .where(eq(schema.profiles.valid, true)),
     db.select({ key: schema.secrets.key }).from(schema.secrets),
+    kits.validNames(),
   ]);
   return {
     projects: names(projects),
     credentials: names(credentials),
     profiles: names(profiles),
     secrets: new Set(secrets.map((s) => s.key)),
+    kits: validKits,
   };
 }
 
@@ -74,9 +90,11 @@ export class ConfigService {
     private readonly d: {
       db: Db;
       store: Pick<AgentConfigStore, "read" | "write" | "parse" | "bundledSkills">;
-      resolver: Pick<ConfigResolver, "effective">;
+      resolver: Pick<ConfigResolver, "effective" | "viewOf">;
       lock: KeyedMutex;
       policy: Pick<PolicyInputs, "profileRuntimes">;
+      /** Valid kits (references) and the local-runtime rule for an agent adding a kit (Or §18a item 3). */
+      kits: Pick<KitIndex, "validNames" | "locallyCarried">;
       /** The factory's local-runtime gate, read live: a human may not switch an agent to local while it is off. */
       localRuntimeAllowed: () => boolean;
       runtimes: ConfigRuntimes;
@@ -108,7 +126,7 @@ export class ConfigService {
   }
 
   private refs() {
-    return configRefs(this.d.db);
+    return configRefs(this.d.db, this.d.kits);
   }
 
   /**
@@ -135,6 +153,7 @@ export class ConfigService {
           effective: null,
           ...(await this.status(row, null)),
           bundledSkills,
+          capabilities: null,
         },
         secrets: {},
       };
@@ -146,6 +165,7 @@ export class ConfigService {
       actor: VIEWER,
       refs: await this.refs(),
       local: false,
+      localKits: new Set(),
       localRuntimeAllowed: this.d.localRuntimeAllowed(),
     });
     const current = await this.effectiveOrNull(row);
@@ -167,8 +187,18 @@ export class ConfigService {
         : null,
       ...(await this.status(row, current)),
       bundledSkills,
+      capabilities: await this.view(row),
     };
     return { config, secrets: current?.config.secrets ?? {} };
+  }
+
+  /**
+   * The effective view with sources (spec §7.2, §13.3). Built apart from `effective`, so a missing or invalid kit is
+   * marked rather than failing it (Review Focus 3). Secrets by key and display name, never values.
+   */
+  private async view(row: AgentRecord): Promise<CapabilityView | null> {
+    const v = await this.d.resolver.viewOf(row, await this.spawnerOf(row));
+    return v ? capabilityView(v.capabilities, v.kits, await secretDisplayNames(this.d.db)) : null;
   }
 
   /**
@@ -238,6 +268,14 @@ export class ConfigService {
       const local =
         actor.kind === "agent" &&
         touchesLocalRuntime({ maySpawnRuntimes: await this.d.policy.profileRuntimes(added) });
+      // Nor a kit a local-runtime agent or profile carries (Or §18a item 3); kits already listed don't count.
+      const hadKits = new Set(strs(beforeDoc?.yaml.kits));
+      const localKits =
+        actor.kind === "agent"
+          ? await this.d.kits.locallyCarried(
+              strs(after.doc.yaml.kits).filter((k) => !hadKits.has(k)),
+            )
+          : new Set<string>();
       const persona = changes["AGENTS.md"]?.content;
       const issues = validateConfigWrite({
         target: "agent",
@@ -249,6 +287,7 @@ export class ConfigService {
         actor,
         refs: await this.refs(),
         local,
+        localKits,
         localRuntimeAllowed: this.d.localRuntimeAllowed(),
       });
       if (issues.length) throw invalid(issues);

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { type Layer, resolveCapabilities } from "./capabilities.ts";
 import type { ConfigDoc } from "./config.ts";
 import { describeChanges, describeDocChanges, summarizeChanges } from "./config-changes.ts";
 
@@ -345,5 +346,85 @@ describe("describeChanges with the Library", () => {
     expect(summarizeChanges(["skill x updated aaaaaaa → bbbbbbb", "skill y now from GitHub"])).toBe(
       "2 skills",
     );
+  });
+});
+
+describe("describeChanges with capabilities (what kits add)", () => {
+  const kit = (o: Partial<Omit<Layer, "source">> = {}, name = "github"): Layer => ({
+    source: name === "default" ? { kind: "default" } : { kind: "kit", name },
+    env: {},
+    secrets: {},
+    mcpServers: {},
+    skills: [],
+    projects: [],
+    ...o,
+  });
+  const own = (o: Partial<Omit<Layer, "source">> = {}): Layer => ({
+    ...kit(o),
+    source: { kind: "own" },
+  });
+  const side = (...layers: Layer[]) => ({
+    doc: doc(),
+    library: { skills: {} },
+    capabilities: resolveCapabilities(layers),
+  });
+  const VALUE = "lit-VALUE-never-shown";
+
+  it("names a kit's added, removed and re-keyed secrets, its env, MCP servers, skills and projects by name only", () => {
+    const before = side(
+      kit({
+        env: { KEEP: "a", GONE: VALUE, FLIP: VALUE },
+        secrets: { OLD: "k1", MOVED: "k1" },
+        mcpServers: { gh: { url: VALUE } },
+        skills: [{ name: "tdd", kind: "library" }],
+        projects: ["app"],
+      }),
+    );
+    const after = side(
+      kit({
+        env: { KEEP: VALUE, ADDED: VALUE },
+        secrets: { NEW: "k2", MOVED: "k2", FLIP: "k3" },
+        mcpServers: { gh: { url: "zq-url" }, jira: { url: VALUE } },
+        skills: [
+          { name: "tdd", kind: "bundled", dir: "/x" },
+          { name: "gh", kind: "library" },
+        ],
+        projects: ["web"],
+      }),
+    );
+    const lines = describeChanges(before, after);
+    expect(lines).toEqual(
+      [
+        "added secret NEW",
+        "removed secret OLD",
+        "secret MOVED now uses another key",
+        "env FLIP changed",
+        "env KEEP changed",
+        "env ADDED added",
+        "env GONE removed",
+        "MCP server gh changed",
+        "MCP server jira added",
+        "added skill gh",
+        "skill tdd now from another source",
+        "added project web",
+        "removed project app",
+      ].sort(),
+    );
+    const text = lines.join("\n");
+    for (const v of [VALUE, "k1", "k2", "k3", "zq-url", "/x"]) expect(text).not.toContain(v);
+    expect(summarizeChanges(["added secret NEW"])).toBe("1 secret");
+  });
+
+  it("leaves a key the agent's own config wins on either side to the doc's lines", () => {
+    const before = side(kit({ env: { X: "a" }, secrets: { S: "k" } }), own({ env: { X: "o" } }));
+    const after = side(kit({ env: { X: "b" } }), own({ env: { X: "o" }, secrets: { S: "k" } }));
+    expect(describeChanges(before, after)).toEqual([]);
+  });
+
+  it("a change of winning source alone is no line; one side without capabilities compares none", () => {
+    const a = side(kit({ env: { X: "a" } }, "default"));
+    const b = side(kit({ env: { X: "a" } }));
+    expect(describeChanges(a, b)).toEqual([]);
+    expect(describeChanges({ doc: doc(), library: { skills: {} } }, b)).toEqual([]);
   });
 });

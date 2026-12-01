@@ -117,6 +117,7 @@ describe("GO_TO", () => {
       agents: "/agents",
       tasks: "/tasks",
       profiles: "/profiles",
+      kits: "/kits",
       skills: "/skills",
       schedules: "/schedules",
       usage: "/usage",

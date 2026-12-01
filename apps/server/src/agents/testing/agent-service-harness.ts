@@ -5,6 +5,7 @@ import path from "node:path";
 import { schema } from "@open-factory/db";
 import { vi } from "vitest";
 import { loadConfig } from "../../config.ts";
+import { testKitIndex } from "../../kits/testing/fake-kits.ts";
 import type { PeerChange } from "../../messaging/router.ts";
 import { ProfileIndex } from "../../profiles/profile-index.ts";
 import { createTestDb } from "../../test/helpers.ts";
@@ -37,7 +38,8 @@ export async function makeAgentServiceHarness() {
   const lock = new KeyedMutex();
   const policy = new PolicyInputs({ db: t.db, defaultRuntime: () => defaults.runtime });
   const configs = new AgentConfigStore({ factoryHome: home, lock });
-  const profiles = new ProfileIndex({ db: t.db, config, library, policy, configs });
+  const kits = testKitIndex({ db: t.db, factoryHome: home, library, configs, policy });
+  const profiles = new ProfileIndex({ db: t.db, config, library, policy, configs, kits });
   const workspace = new Workspace({ factoryHome: home, library, cliBundle: home, lock });
   const defaults: {
     /** The factory's local-runtime gate. */
@@ -71,6 +73,7 @@ export async function makeAgentServiceHarness() {
   const svc = new AgentService({
     db: t.db,
     profiles,
+    kits,
     workspace,
     lock,
     configs,

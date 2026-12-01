@@ -127,7 +127,7 @@ test("a secret summary carries its key, display name and who uses it", () => {
       key: "gh-token",
       displayName: "GitHub token",
       updatedAt: "t",
-      usedBy: { profiles: ["dev"], agents: [{ handle: "a1", archived: false }] },
+      usedBy: { kits: [], profiles: ["dev"], agents: [{ handle: "a1", archived: false }] },
     }).success,
   ).toBe(true);
 });

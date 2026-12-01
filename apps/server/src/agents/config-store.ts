@@ -16,7 +16,7 @@ import { FIELD_MSG } from "../field-messages.ts";
 import { avatarStat, readAvatar } from "../profiles/avatar.ts";
 import { parseJson, parseYaml } from "../profiles/parse.ts";
 import { redactOutput } from "../redact.ts";
-import { resolveBundledSkills } from "../workspace/links.ts";
+import { scanBundledSkills } from "../workspace/links.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
 import { agentConfigDir, agentDir } from "../workspace/paths.ts";
 import { SafeFs, UnsafePathError, WorkspaceError } from "../workspace/safe-fs.ts";
@@ -127,8 +127,13 @@ export class AgentConfigStore {
    * would refuse (a link, a file) lists none here: the start's own error names it.
    */
   async bundledSkills(ref: string): Promise<string[]> {
+    return (await this.bundledSkillDirs(ref)).map((s) => s.name);
+  }
+
+  /** The bundled skills with their real folders (the own capability layer); none for a layout the start refuses. */
+  async bundledSkillDirs(ref: string): Promise<{ name: string; realDir: string }[]> {
     try {
-      return (await resolveBundledSkills(this.root(ref))).map((s) => s.name);
+      return await scanBundledSkills(this.root(ref));
     } catch {
       return [];
     }

@@ -148,8 +148,8 @@ export function dbSourcesStore(db: Db): SourcesStore {
 
 export interface SourcesDeps {
   store: SourcesStore;
-  /** Who lists any of the skills: profile names and agent handles (`LibraryIndex.usedByAny`). */
-  usedByAny(names: string[]): Promise<{ profiles: string[]; agents: string[] }>;
+  /** Who lists any of the skills: kit and profile names and agent handles (`LibraryIndex.usedByAny`). */
+  usedByAny(names: string[]): Promise<{ kits: string[]; profiles: string[]; agents: string[] }>;
   factoryHome: string;
   hostClaudeDir: string;
   /** For `resolveHostFolder`; defaults to `os.homedir()`. */
@@ -391,7 +391,11 @@ export class SourcesService {
       updateSubject: row.updateSubject,
       checkedAt: iso(row.checkedAt),
       checkError: row.checkError,
-      usedBy: { profiles: users.profiles.length, agents: users.agents.length },
+      usedBy: {
+        kits: users.kits.length,
+        profiles: users.profiles.length,
+        agents: users.agents.length,
+      },
     };
   }
 
@@ -999,15 +1003,15 @@ export class SourcesService {
       const usedDropped: string[] = [];
       for (const n of dropped) {
         const u = await this.d.usedByAny([n]);
-        if (u.profiles.length + u.agents.length > 0) usedDropped.push(n);
+        if (u.kits.length + u.profiles.length + u.agents.length > 0) usedDropped.push(n);
       }
       if (usedDropped.length > 0) {
         const users = await this.d.usedByAny(usedDropped);
         throw new ApiError(
           409,
           "update_drops_used",
-          `Update would remove ${usedDropped.length === 1 ? "skill" : "skills"} ${usedDropped.join(", ")}, used by ${usersLine(users.profiles, users.agents)}.`,
-          { skills: usedDropped, profiles: users.profiles, agents: users.agents },
+          `Update would remove ${usedDropped.length === 1 ? "skill" : "skills"} ${usedDropped.join(", ")}, used by ${usersLine(users.kits, users.profiles, users.agents)}.`,
+          { skills: usedDropped, kits: users.kits, profiles: users.profiles, agents: users.agents },
         );
       }
       if (keep.length === 0) throw new ApiError(409, "empties_source", SOURCE_MSG.emptiesSource);
@@ -1069,8 +1073,10 @@ export class SourcesService {
     const undoUntil = await libraryLock.run(LIBRARY_KEY, async () => {
       const row = await this.get(id);
       const users = await this.d.usedByAny(row.skills);
-      if (users.profiles.length + users.agents.length > 0) {
-        throw new ApiError(409, "in_use", `Used by ${usersLine(users.profiles, users.agents)}.`, {
+      if (users.kits.length + users.profiles.length + users.agents.length > 0) {
+        const line = usersLine(users.kits, users.profiles, users.agents);
+        throw new ApiError(409, "in_use", `Used by ${line}.`, {
+          kits: users.kits,
           profiles: users.profiles,
           agents: users.agents,
         });

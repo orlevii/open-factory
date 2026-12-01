@@ -10,6 +10,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { loadConfig } from "../config.ts";
 import { Vault } from "../crypto/vault.ts";
+import { fakeKits } from "../kits/testing/fake-kits.ts";
 import { Neighborhood } from "../messaging/neighborhood.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
 import {
@@ -181,6 +182,7 @@ async function setup(
   const resolver = new ConfigResolver({
     configs,
     library,
+    kits: fakeKits(),
     runDefaults: () => ({ image: IMAGE, warmWindowMinutes: 70 }),
   });
   const prepareStart = createPrepareStart({

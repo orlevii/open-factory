@@ -15,6 +15,7 @@ describe("agentYamlSchema", () => {
       runtime: "docker",
       permissionMode: "auto",
       skills: [],
+      kits: [],
       projects: [],
       maySpawn: [],
       env: {},

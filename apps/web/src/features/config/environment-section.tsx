@@ -1,14 +1,36 @@
-import { ENV_NAME, isReservedEnvName } from "@open-factory/shared";
-import { type KeyboardEvent, memo, useCallback, useId, useMemo, useRef, useState } from "react";
+import { ENV_NAME, isReservedEnvName, type LayerSource } from "@open-factory/shared";
+import { Link } from "@tanstack/react-router";
+import {
+  type KeyboardEvent,
+  memo,
+  type ReactNode,
+  useCallback,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { flushSync } from "react-dom";
+import { IssueIcon } from "@/components/code-editor/issue-list";
 import { FieldShell } from "@/components/field-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { linkClass } from "@/features/settings/shared";
 import { AddSecretRow } from "./add-secret-row";
+import {
+  FromKits,
+  type KitWinner,
+  type LayerValue,
+  SectionTotals,
+  useKitGroup,
+  type ValueOf,
+} from "./capability-groups";
+import { CapabilityRow, KitRowMenu, SourceLabel } from "./capability-row";
 import type { RowNote } from "./config-list";
 import { EnvName, EnvRowShell, ItemNote, RemoveButton } from "./env-row-shell";
 import { FIELD_PATHS } from "./fields";
-import { CONFIG_COPY, CONFIG_FIELD_MSG } from "./messages";
+import { CAPABILITY_COPY, CONFIG_COPY, CONFIG_FIELD_MSG, secretNotSet } from "./messages";
+import { OverrideDisclosure, overridesNote } from "./override-disclosure";
 import { entryFor, placeNotes, withRest } from "./row-notes";
 import { useConfigScope, useFieldNote } from "./scope";
 import { SecretRow } from "./secret-row";
@@ -34,17 +56,48 @@ const withEntry = (prev: unknown, name: string, value: string | undefined): Rec 
     ...(value === undefined ? [] : [[name, value] as const]),
   ]);
 
+type EnvValue = ValueOf<"env">;
+const OWN: LayerSource = { kind: "own" };
+
+/** A layer's value in the collision disclosure: a literal as is, a secret by its key (never its value). A literal that
+ *  replaced a secret says so ("was a secret", spec §13.0). */
+function envLine(v: EnvValue, winnerIsLiteral: boolean): ReactNode {
+  if (v.kind === "literal") return <span className="font-mono">{v.value}</span>;
+  return (
+    <>
+      secret <span className="font-mono">{v.key}</span>
+      {winnerIsLiteral ? <> · {CAPABILITY_COPY.wasSecret}</> : null}
+    </>
+  );
+}
+
+/** An own row's line 2 when it overrides kits: "this agent · overrides kit github ▸". */
+function ownOverrides(
+  name: string,
+  layers: readonly LayerValue<EnvValue>[] | undefined,
+  literal: boolean,
+  ownGroup: string,
+): ReactNode {
+  if (!layers?.length) return null;
+  return (
+    <OverrideDisclosure
+      subject={name}
+      source={OWN}
+      sourceLabel={ownGroup.toLowerCase()}
+      ownGroup={ownGroup}
+      overridden={layers.map((l) => ({ source: l.source, value: envLine(l.value, literal) }))}
+    />
+  );
+}
+
 /**
- * Spec §13.3 "Environment and secrets": one namespace of env names, this agent's own as one group. Literals are the
- * yaml's `env` (the value shown only inside its own input); secrets its `secrets` map, `ENV: key` (spec §7.2). A name
- * is set once here: as a literal or as a secret.
+ * Spec §13.3 "Environment and secrets": one namespace of env names, in two groups. This agent's own come first and are
+ * edited here: literals are the yaml's `env` (the value shown only inside its own input); secrets its `secrets` map,
+ * `ENV: key` (spec §7.2). A name is set once here: as a literal or as a secret. Then, read-only, the names a kit sets
+ * and this agent doesn't, each with its source and what it overrides.
  */
 export function EnvironmentSection() {
-  return (
-    <Section title="Environment and secrets">
-      <EnvField />
-    </Section>
-  );
+  return <EnvField />;
 }
 
 function EnvField() {
@@ -69,6 +122,15 @@ function EnvField() {
   const taken = useMemo(
     () => new Set([...envEntries.map(([n]) => n), ...secretEntries.map(([n]) => n)]),
     [envEntries, secretEntries],
+  );
+  const group = useKitGroup("env", taken);
+  const { ownGroup } = s.meta;
+  const upstreamNote = useCallback(
+    (n: string) => {
+      const layers = group?.upstream.get(n);
+      return layers ? overridesNote(layers.map((l) => l.source)) : undefined;
+    },
+    [group],
   );
 
   const envItems = s.state.byField.get("env")?.items;
@@ -133,9 +195,27 @@ function EnvField() {
     (n: string, key: string) => update(SECRETS, (prev) => withEntry(prev, n, key)),
     [update],
   );
+  // "Override in this agent": the kit's value as an own row (last wins), which then takes focus.
+  const override = (e: KitWinner<EnvValue>) => {
+    flushSync(() =>
+      e.value.kind === "literal" ? setOne(e.key, e.value.value) : addSecret(e.key, e.value.key),
+    );
+    return listEl.current?.querySelector<HTMLElement>(`[data-env-row="${CSS.escape(e.key)}"]`);
+  };
 
-  if (envRec === null) return <WrongType field="env" label="Env" />;
-  if (secretsMap === null) return <WrongType field="envSecrets" label="Secrets" />;
+  const totals = <SectionTotals own={envEntries.length + secretEntries.length} group={group} />;
+  if (envRec === null)
+    return (
+      <Section title="Environment and secrets">
+        <WrongType field="env" label="Env" />
+      </Section>
+    );
+  if (secretsMap === null)
+    return (
+      <Section title="Environment and secrets">
+        <WrongType field="envSecrets" label="Secrets" />
+      </Section>
+    );
 
   const add = () => {
     const n = name.trim();
@@ -158,92 +238,192 @@ function EnvField() {
     add();
   };
 
+  const nameNote = upstreamNote(name.trim());
   return (
-    <FieldShell
-      name="env"
-      label="Env and secrets"
-      legend
-      error={shown.error}
-      warning={shown.warning}
-    >
-      {({ id, describedBy, invalid }) => (
-        <div className="grid gap-2">
-          <div className="grid gap-1">
-            <p id={`${groupId}-own`} className="text-[0.8125rem] text-muted-foreground">
-              {CONFIG_COPY.thisAgent} · {envEntries.length + secretEntries.length}
-            </p>
-            <ul ref={listEl} aria-labelledby={`${groupId}-own`} className="grid">
-              {envEntries.map(([n, v], i) => (
-                <EnvRow
-                  key={`e:${n}`}
-                  name={n}
-                  value={v}
-                  index={i}
-                  note={envNotes.get(n)}
-                  readOnly={readOnly}
-                  onValue={setOne}
-                  onRemove={removeEnv}
+    <Section title="Environment and secrets" totals={totals}>
+      <FieldShell
+        name="env"
+        label="Env and secrets"
+        legend
+        error={shown.error}
+        warning={shown.warning}
+      >
+        {({ id, describedBy, invalid }) => (
+          <div className="grid gap-2">
+            <div className="grid gap-1">
+              <p id={`${groupId}-own`} className="text-[0.8125rem] text-muted-foreground">
+                {s.meta.ownGroup} · {envEntries.length + secretEntries.length}
+              </p>
+              <ul ref={listEl} aria-labelledby={`${groupId}-own`} className="grid">
+                {envEntries.map(([n, v], i) => (
+                  <EnvRow
+                    key={`e:${n}`}
+                    name={n}
+                    value={v}
+                    index={i}
+                    note={envNotes.get(n)}
+                    source={ownOverrides(n, group?.upstream.get(n), true, ownGroup)}
+                    readOnly={readOnly}
+                    onValue={setOne}
+                    onRemove={removeEnv}
+                  />
+                ))}
+                {secretEntries.map(([n, key], i) => (
+                  <SecretRow
+                    key={`s:${n}`}
+                    env={n}
+                    secretKey={key}
+                    index={envEntries.length + i}
+                    note={secretNotes.get(n)}
+                    source={ownOverrides(n, group?.upstream.get(n), false, ownGroup)}
+                    readOnly={readOnly}
+                    onRemove={removeSecret}
+                    onAssign={assignSecret}
+                  />
+                ))}
+              </ul>
+            </div>
+            {readOnly ? null : (
+              <>
+                <div className="grid gap-2 px-2 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto] md:items-center">
+                  <Input
+                    ref={nameEl}
+                    id={id}
+                    value={name}
+                    placeholder="NAME"
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="font-mono"
+                    aria-label="Add variable name"
+                    aria-describedby={
+                      [describedBy, nameNote ? `${groupId}-upstream` : undefined]
+                        .filter(Boolean)
+                        .join(" ") || undefined
+                    }
+                    aria-invalid={invalid || undefined}
+                    onChange={(e) => {
+                      setName(e.target.value);
+                      fieldErrors.change("env");
+                    }}
+                    onKeyDown={onEnter}
+                  />
+                  <Input
+                    value={value}
+                    placeholder="value"
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="font-mono"
+                    aria-label="Add variable value"
+                    onChange={(e) => setValue(e.target.value)}
+                    onKeyDown={onEnter}
+                  />
+                  <Button type="button" variant="ghost" inForm onClick={add}>
+                    Add
+                  </Button>
+                  {nameNote ? (
+                    <p
+                      id={`${groupId}-upstream`}
+                      className="text-[0.8125rem] text-muted-foreground md:col-span-3"
+                    >
+                      {nameNote}
+                    </p>
+                  ) : null}
+                </div>
+                <AddSecretRow
+                  inputId={SECRET_INPUT_ID}
+                  taken={taken}
+                  check={envNameError}
+                  upstreamNote={upstreamNote}
+                  onAdd={addSecret}
                 />
-              ))}
-              {secretEntries.map(([n, key], i) => (
-                <SecretRow
-                  key={`s:${n}`}
-                  env={n}
-                  secretKey={key}
-                  index={envEntries.length + i}
-                  note={secretNotes.get(n)}
-                  readOnly={readOnly}
-                  onRemove={removeSecret}
-                  onAssign={assignSecret}
-                />
-              ))}
-            </ul>
+              </>
+            )}
           </div>
-          {readOnly ? null : (
-            <>
-              <div className="grid gap-2 px-2 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto] md:items-center">
-                <Input
-                  ref={nameEl}
-                  id={id}
-                  value={name}
-                  placeholder="NAME"
-                  autoComplete="off"
-                  spellCheck={false}
-                  className="font-mono"
-                  aria-label="Add variable name"
-                  aria-describedby={describedBy}
-                  aria-invalid={invalid || undefined}
-                  onChange={(e) => {
-                    setName(e.target.value);
-                    fieldErrors.change("env");
-                  }}
-                  onKeyDown={onEnter}
-                />
-                <Input
-                  value={value}
-                  placeholder="value"
-                  autoComplete="off"
-                  spellCheck={false}
-                  className="font-mono"
-                  aria-label="Add variable value"
-                  onChange={(e) => setValue(e.target.value)}
-                  onKeyDown={onEnter}
-                />
-                <Button type="button" variant="ghost" inForm onClick={add}>
-                  Add
-                </Button>
-              </div>
-              <AddSecretRow
-                inputId={SECRET_INPUT_ID}
-                taken={taken}
-                check={envNameError}
-                onAdd={addSecret}
-              />
-            </>
+        )}
+      </FieldShell>
+      {group ? (
+        <FromKits entries={group.fromKits} pending={group.pending}>
+          {(e) => (
+            <EnvKitRow
+              key={e.key}
+              entry={e}
+              ownGroup={ownGroup}
+              onOverride={readOnly ? undefined : () => override(e)}
+            />
           )}
-        </div>
-      )}
-    </FieldShell>
+        </FromKits>
+      ) : null}
+    </Section>
+  );
+}
+
+/**
+ * A name a kit sets (spec §13.0): the name, then a literal's value or a secret's display name and key; line 2 its source
+ * and what it overrides. A secret the vault lacks is the crimson missing-reference row.
+ */
+function EnvKitRow({
+  entry: e,
+  ownGroup,
+  onOverride,
+}: {
+  entry: KitWinner<EnvValue>;
+  ownGroup: string;
+  onOverride?: () => HTMLElement | null | undefined;
+}) {
+  const literal = e.value.kind === "literal";
+  return (
+    <CapabilityRow
+      rowKey={e.key}
+      line1={
+        <span className="flex flex-wrap items-baseline gap-x-3">
+          <span className="font-mono text-[0.8125rem]">{e.key}</span>
+          {e.value.kind === "literal" ? (
+            <span>{e.value.value}</span>
+          ) : e.value.displayName === null ? (
+            <span className="flex min-w-0 items-start gap-1.5 text-[0.8125rem] text-destructive">
+              <IssueIcon severity="error" />
+              <span className="min-w-0">
+                {secretNotSet(e.key)}
+                {" · "}
+                <Link to="/settings/secrets" className={linkClass}>
+                  {CONFIG_COPY.openSecrets}
+                </Link>
+              </span>
+            </span>
+          ) : (
+            <span>
+              {e.value.displayName}{" "}
+              <span className="font-mono text-[0.8125rem] text-muted-foreground">
+                {e.value.key}
+              </span>
+            </span>
+          )}
+        </span>
+      }
+      line2={
+        <OverrideDisclosure
+          subject={e.key}
+          source={e.source}
+          sourceLabel={
+            <SourceLabel source={e.source} param="env" subject={e.key} ownGroup={ownGroup} />
+          }
+          ownGroup={ownGroup}
+          overridden={e.overridden.map((o) => ({
+            source: o.source,
+            value: envLine(o.value, literal),
+          }))}
+        />
+      }
+      menu={
+        <KitRowMenu
+          subject={e.key}
+          source={e.source}
+          param="env"
+          ownGroup={ownGroup}
+          onOverride={onOverride}
+        />
+      }
+    />
   );
 }
 
@@ -253,6 +433,7 @@ const EnvRow = memo(function EnvRow({
   value,
   index,
   note,
+  source,
   readOnly,
   onValue,
   onRemove,
@@ -261,13 +442,19 @@ const EnvRow = memo(function EnvRow({
   value: unknown;
   index: number;
   note?: RowNote | undefined;
+  /** Line 2 when this value overrides a kit's. */
+  source?: ReactNode;
   readOnly: boolean;
   onValue: (name: string, value: string) => void;
   onRemove: (name: string, index: number) => void;
 }) {
   const noteId = useId();
   return (
-    <EnvRowShell note={note ? <ItemNote id={noteId} note={note} /> : null}>
+    <EnvRowShell
+      envName={name}
+      source={source}
+      note={note ? <ItemNote id={noteId} note={note} /> : null}
+    >
       <EnvName>{name}</EnvName>
       {typeof value === "string" ? (
         <Input

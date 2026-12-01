@@ -14,6 +14,7 @@ let home: string;
 let readModel: ConfigReadModel;
 let svc: SecretService;
 let profiles: typeof h.idx;
+let kits: typeof h.kits;
 const vault = new Vault("t".repeat(40));
 const restarts: string[] = [];
 const VALUE = "ghp_SUPER-SECRET-VALUE-123";
@@ -26,31 +27,61 @@ beforeAll(async () => {
   home = h.home;
   readModel = new ConfigReadModel({ db: t.db, configs: h.configs });
   const runtimes = { requestRestart: async (id: string) => void restarts.push(id) };
-  svc = new SecretService({ db: t.db, vault, readModel, profiles, runtimes: runtimes as never });
+  kits = h.kits;
+  svc = new SecretService({
+    db: t.db,
+    vault,
+    readModel,
+    profiles,
+    kits,
+    runtimes: runtimes as never,
+  });
 });
 afterAll(() => h.close());
 afterEach(async () => {
   await t.db.delete(schema.secrets);
+  await t.db.delete(schema.kits);
 });
 
 const agent = (
   handle: string,
-  o: { secrets?: Record<string, string>; archived?: boolean; reportsTo?: string } = {},
+  o: {
+    secrets?: Record<string, string>;
+    kits?: string[];
+    archived?: boolean;
+    reportsTo?: string;
+  } = {},
 ) =>
   seedConfigAgent(t.db, home, {
     handle,
     yaml: `runtime: local\nsecrets: {${Object.entries(o.secrets ?? {})
       .map(([e, k]) => `${e}: ${k}`)
-      .join(", ")}}\n`,
+      .join(", ")}}\nkits: [${(o.kits ?? []).join(", ")}]\n`,
     ...(o.archived ? { archived: true } : {}),
     ...(o.reportsTo ? { reportsTo: o.reportsTo } : {}),
   });
 
-const profile = (name: string, secrets: Record<string, string>, valid = true) =>
+const profile = (
+  name: string,
+  secrets: Record<string, string>,
+  valid = true,
+  kitNames: string[] = [],
+) =>
   t.db.insert(schema.profiles).values({
     name,
     path: `/p/${name}`,
-    config: { secrets, bundledSkills: [] } as never,
+    config: { secrets, kits: kitNames, bundledSkills: [] } as never,
+    contentHash: name,
+    valid,
+    scannedAt: new Date(),
+  });
+
+/** An indexed kit row (the table is what the used-by read sees), valid unless said. */
+const kit = (name: string, secrets: Record<string, string>, valid = true) =>
+  t.db.insert(schema.kits).values({
+    name,
+    path: `/k/${name}`,
+    config: { secrets } as never,
     contentHash: name,
     valid,
     scannedAt: new Date(),
@@ -67,7 +98,7 @@ test("create seals the value, lists by display name then key; a taken key is a f
   expect(s).toMatchObject({
     key: "gh",
     displayName: "GitHub",
-    usedBy: { profiles: [], agents: [] },
+    usedBy: { kits: [], profiles: [], agents: [] },
   });
   const r = await rowOf("gh");
   expect(r.valueEnc.includes(Buffer.from(VALUE))).toBe(false);
@@ -103,6 +134,7 @@ test("Review Focus 3: remove restarts only live users; usedBy shows the archived
   await profile("broken", { GH: "kk" }, false);
   await profile("elsewhere", { GH: "other" });
   expect((await svc.list()).find((s) => s.key === "kk")?.usedBy).toEqual({
+    kits: [],
     profiles: ["broken", "designer"],
     agents: [
       { handle: "alpha", archived: false },
@@ -192,6 +224,7 @@ test("one failed restart does not abort the others or the write, and is logged b
     vault,
     readModel,
     profiles,
+    kits,
     log: { warn: (obj, msg) => void warns.push({ obj, msg }) },
     runtimes: {
       requestRestart: async (id: string) => {
@@ -208,4 +241,54 @@ test("one failed restart does not abort the others or the write, and is logged b
   expect(warns[0]?.obj).toEqual({ handle: "sec-fail-a" });
   expect(JSON.stringify(warns)).not.toContain("boom");
   expect(JSON.stringify(warns)).not.toContain("fails");
+});
+
+test("a key mapped only in kit github: the kit, its carriers (once) and carrying profiles use it; remove restarts live carriers only", async () => {
+  await svc.create({ key: "ghk", displayName: "GH", value: VALUE });
+  await kit("github", { GH_TOKEN: "ghk" });
+  await kit("unrelated", { X: "nope" });
+  // dev reaches the key twice (its own map and the kit): listed and restarted once.
+  const dev = await agent("kdev", { kits: ["github"], secrets: { T: "ghk" } });
+  await agent("kold", { kits: ["github"], archived: true });
+  const kid = await agent("kkid", { kits: ["github"], reportsTo: dev.id });
+  await agent("knone", { kits: ["unrelated"] });
+  await profile("kreviewer", {}, true, ["github"]);
+  await profile("kplain", {}, true, ["unrelated"]);
+  const want = {
+    kits: ["github"],
+    profiles: ["kreviewer"],
+    agents: [
+      { handle: "kdev", archived: false },
+      { handle: "kkid", archived: false },
+      { handle: "kold", archived: true },
+    ],
+  };
+  expect(await svc.usedBy("ghk")).toEqual(want);
+  expect((await svc.list()).find((s) => s.key === "ghk")?.usedBy).toEqual(want);
+  restarts.length = 0;
+  await svc.replaceValue("ghk", "ghp_REPLACED-VALUE-456");
+  expect(restarts.sort()).toEqual([dev.id, kid.id].sort());
+  // What the used-by reads return never carries a value, the first or the replaced one.
+  const shown = JSON.stringify([await svc.usedBy("ghk"), await svc.list()]);
+  expect(shown).toContain("ghk");
+  expect(shown).not.toContain(VALUE);
+  expect(shown).not.toContain("ghp_REPLACED-VALUE-456");
+  restarts.length = 0;
+  await svc.remove("ghk");
+  expect(restarts.sort()).toEqual([dev.id, kid.id].sort());
+});
+
+test("a key the default kit maps is used by every agent and profile; an invalid-but-parsed kit still counts", async () => {
+  await svc.create({ key: "dk", displayName: "D", value: "v" });
+  await kit("default", { T: "dk" }, false);
+  const a = await agent("dflt-a");
+  await profile("dflt-p", {});
+  const u = await svc.usedBy("dk");
+  expect(u.kits).toEqual(["default"]);
+  expect(u.profiles).toContain("dflt-p");
+  expect(u.agents).toContainEqual({ handle: "dflt-a", archived: false });
+  restarts.length = 0;
+  await svc.replaceValue("dk", "v2");
+  expect(restarts).toContain(a.id);
+  await t.db.delete(schema.profiles);
 });

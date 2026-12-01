@@ -9,6 +9,7 @@ import type { RuntimeOfRecord } from "../config-store.ts";
 import { EventBus } from "../event-bus.ts";
 import { EventStore, type PendingRow } from "../event-store.ts";
 import type { PreparedSpec } from "../start.ts";
+import { ownCapabilities } from "./capabilities.ts";
 import { FakeDriver } from "./fake-driver.ts";
 import { insertAgent } from "./rows.ts";
 import { RecordingSlots } from "./slots.ts";
@@ -84,6 +85,7 @@ export const testEffective = (config: Partial<AgentRunConfig> = {}): Effective =
   },
   persona: null,
   library: { skills: {} },
+  capabilities: ownCapabilities(),
 });
 
 /**

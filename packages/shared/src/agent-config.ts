@@ -30,6 +30,7 @@ export const agentYamlSchema = strict({
   projects: list(nameSchema).default([]),
   may_spawn: list(nameSchema).default([]),
   skills: list(hostSkillSchema).default([]),
+  kits: profileYamlShape.kits.default([]),
   env: envMapSchema.default({}),
   secrets: profileYamlShape.secrets.default({}),
 })
@@ -45,6 +46,7 @@ export const agentYamlSchema = strict({
     projects: y.projects,
     maySpawn: y.may_spawn,
     skills: y.skills,
+    kits: y.kits,
     env: y.env,
     secrets: y.secrets,
   }));

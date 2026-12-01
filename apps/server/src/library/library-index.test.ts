@@ -244,11 +244,11 @@ test("a bundled skill has no users of its own and does not take a same-named ent
   expect(groups.map((g) => g.group)).toEqual(["host", "profile:dev"]);
   expect(groups[0]?.skills[0]).toMatchObject({
     name: "shared",
-    usedBy: { profiles: 1, agents: 1 },
+    usedBy: { kits: 0, profiles: 1, agents: 1 },
   });
   expect(groups[1]?.skills[0]).toMatchObject({
     name: "shared",
-    usedBy: { profiles: 0, agents: 0 },
+    usedBy: { kits: 0, profiles: 0, agents: 0 },
   });
 });
 
@@ -266,10 +266,23 @@ test("a name a profile lists that resolves nowhere is in the unknown group with 
   expect(groups.map((g) => g.group)).toEqual(["host", "unknown"]);
   const unknown = groups[1];
   expect(unknown?.skills).toEqual([
-    { name: "gone", description: "", state: "missing", usedBy: { profiles: 2, agents: 2 } },
-    { name: "other", description: "", state: "missing", usedBy: { profiles: 0, agents: 1 } },
+    {
+      name: "gone",
+      description: "",
+      state: "missing",
+      usedBy: { kits: 0, profiles: 2, agents: 2 },
+    },
+    {
+      name: "other",
+      description: "",
+      state: "missing",
+      usedBy: { kits: 0, profiles: 0, agents: 1 },
+    },
   ]);
-  expect(groups[0]?.skills[0]).toMatchObject({ name: "here", usedBy: { profiles: 1, agents: 1 } });
+  expect(groups[0]?.skills[0]).toMatchObject({
+    name: "here",
+    usedBy: { kits: 0, profiles: 1, agents: 1 },
+  });
 });
 
 test("usedBy lists the profiles that list a name and the agents whose agent.yaml lists it", async () => {
@@ -282,8 +295,8 @@ test("usedBy lists the profiles that list a name and the agents whose agent.yaml
       { handle: "cy", skills: [] },
     ],
   });
-  expect(await idx.usedBy("x")).toEqual({ profiles: ["dev"], agents: ["ann", "bob"] });
-  expect(await idx.usedBy("y")).toEqual({ profiles: ["ops"], agents: ["bob"] });
+  expect(await idx.usedBy("x")).toEqual({ kits: [], profiles: ["dev"], agents: ["ann", "bob"] });
+  expect(await idx.usedBy("y")).toEqual({ kits: [], profiles: ["ops"], agents: ["bob"] });
 });
 
 test("a host skill is Hidden only by a ready source, the same rule the resolver uses", async () => {

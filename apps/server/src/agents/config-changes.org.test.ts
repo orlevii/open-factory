@@ -1,9 +1,11 @@
 import type { Actor, AnyEvent, ConfigDoc } from "@open-factory/shared";
 import { expect, test } from "vitest";
+import { noKitSaves } from "../kits/testing/fake-kits.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
 import { testRef } from "../test/principals.ts";
 import { ConfigChanges } from "./config-changes.ts";
 import type { Effective } from "./config-resolver.ts";
+import { ownCapabilities } from "./testing/capabilities.ts";
 
 /** I7 §8.2: who is told when an agent actor changes an agent's config (fake ports, no database). */
 
@@ -13,7 +15,13 @@ const doc = (yaml: Record<string, unknown> = {}): ConfigDoc => ({
   mcp: { mcpServers: {} },
 });
 const eff = (d: ConfigDoc): Effective =>
-  ({ doc: d, config: { runtime: "local" }, library: { skills: {} }, persona: null }) as never;
+  ({
+    doc: d,
+    config: { runtime: "local" },
+    library: { skills: {} },
+    persona: null,
+    capabilities: ownCapabilities(),
+  }) as never;
 
 const row = (id: string, handle: string, reportsTo: string | null): AgentRecord =>
   ({
@@ -47,7 +55,9 @@ function world() {
       liveChildren: async () => [],
       allLive: async () => [],
       currentEffective: async () => undefined,
+      kitsOf: async () => [],
     },
+    kits: noKitSaves,
     resolver: { libraryOf: async () => ({ skills: {} }) },
     runDefaults: () => ({ image: "img:1", warmWindowMinutes: 70 }),
     profiles: { scan: async () => {} },

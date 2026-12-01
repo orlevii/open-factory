@@ -401,3 +401,150 @@ test("assembled secrets: two GitHub tokens reach the process under their own env
     await w.close();
   }
 }, 30_000);
+
+// ---------- kits (T-4 PR 4 done-whens 1 and 2): REST → kit.yaml → ConfigChanges → runtime → start env ----------
+
+const NEW_TOKEN_VALUE = "fake-new-kit-token-value-k4q7";
+
+const kitHashes = async (app: FastifyInstance, c: string, name: string) =>
+  Object.fromEntries(
+    (await app.inject({ method: "GET", url: `/api/kits/${name}`, headers: { cookie: c } }))
+      .json()
+      .kit.files.map((f: { file: string; hash: string | null }) => [f.file, f.hash]),
+  ) as Record<string, string | null>;
+/** A human's kit.yaml write through `PUT /api/kits/:name/files`, over the current hash. */
+const putKitYaml = async (app: FastifyInstance, c: string, name: string, content: string) => {
+  const h = await kitHashes(app, c, name);
+  const r = await app.inject({
+    method: "PUT",
+    url: `/api/kits/${name}/files`,
+    headers: { cookie: c },
+    payload: { files: { "kit.yaml": { content, baseHash: h["kit.yaml"] } } },
+  });
+  expect(r.statusCode).toBe(200);
+};
+const createKit = async (app: FastifyInstance, c: string, name: string, yaml: string) => {
+  const r = await app.inject({
+    method: "POST",
+    url: "/api/kits",
+    headers: { cookie: c },
+    payload: { name },
+  });
+  expect(r.statusCode).toBe(201);
+  await putKitYaml(app, c, name, yaml);
+};
+const createSecret = async (app: FastifyInstance, c: string, key: string, value: string) => {
+  const r = await app.inject({
+    method: "POST",
+    url: "/api/secrets",
+    headers: { cookie: c },
+    payload: { key, displayName: key, value },
+  });
+  expect(r.statusCode).toBe(201);
+};
+
+test("assembled kits: kit secret reaches carriers: a human adds NEW_TOKEN to kit github; the live carriers restart when idle and start with it, the archived one never starts", async () => {
+  const f = createFakeClaude({ scenario: "reply" });
+  const env = { FACTORY_CLAUDE_BIN: f.bin };
+  const w = await makeTestApp({ env });
+  try {
+    const c = (await w.signUpUser({ handle: "or" })).cookie;
+    await createSecret(w.app, c, "new-token", NEW_TOKEN_VALUE);
+    await createKit(w.app, c, "github", "description: GitHub.\n");
+    for (const handle of ["dev", "ops", "old"])
+      await w.seedAgent({ handle, yaml: { kits: ["github"] } });
+    const archived = await w.app.inject({
+      method: "POST",
+      url: `/api/agents/${w.seededRef("old")}/archive`,
+      headers: { cookie: c },
+    });
+    expect(archived.statusCode).toBe(200);
+
+    const startsFor = (handle: string) => {
+      const dir = path.join(w.seededWorkdir(handle), ".claude-config");
+      return startsOf(f).filter((s) => s.env.CLAUDE_CONFIG_DIR === dir);
+    };
+    const statusFor = async (handle: string) =>
+      (
+        await w.app.inject({
+          method: "GET",
+          url: `/api/agents/${w.seededRef(handle)}`,
+          headers: { cookie: c },
+        })
+      ).json().agent.status;
+    const message = async (handle: string, body: string) => {
+      const r = await w.app.inject({
+        method: "POST",
+        url: "/api/messages",
+        headers: { cookie: c },
+        payload: { to: [w.seededRef(handle)], body, urgent: false },
+      });
+      expect(r.statusCode).toBe(202);
+    };
+
+    for (const handle of ["dev", "ops"]) await message(handle, "hello");
+    await until(
+      async () => (await statusFor("dev")) === "idle" && (await statusFor("ops")) === "idle",
+    );
+    for (const handle of ["dev", "ops"]) {
+      expect(startsFor(handle)).toHaveLength(1);
+      expect(startsFor(handle)[0]?.env.NEW_TOKEN).toBeUndefined();
+    }
+
+    // The human's edit: the carriers are idle, so each restarts (hibernates to apply) without a message.
+    await putKitYaml(
+      w.app,
+      c,
+      "github",
+      "description: GitHub.\nsecrets:\n  NEW_TOKEN: new-token\n",
+    );
+    await until(
+      async () =>
+        (await statusFor("dev")) === "hibernated" && (await statusFor("ops")) === "hibernated",
+    );
+    for (const handle of ["dev", "ops"]) await message(handle, "again");
+    await until(() => startsFor("dev").length === 2 && startsFor("ops").length === 2);
+    for (const handle of ["dev", "ops"])
+      expect(startsFor(handle)[1]?.env.NEW_TOKEN === NEW_TOKEN_VALUE).toBe(true);
+    // The archived carrier is never started.
+    expect(startsFor("old")).toEqual([]);
+    expect(await statusFor("old")).not.toBe("idle");
+  } finally {
+    await w.close();
+  }
+}, 30_000);
+
+test("assembled kits: sources and collisions: kits github then acme both set GH_TOKEN; the agent's config marks kit acme the source and kit github overridden", async () => {
+  const w = await makeTestApp();
+  try {
+    const c = (await w.signUpUser({ handle: "or" })).cookie;
+    await createSecret(w.app, c, "personal-token", "fake-personal-kit-value");
+    await createSecret(w.app, c, "acme-bot-token", "fake-acme-kit-value");
+    await createKit(w.app, c, "github", "secrets:\n  GH_TOKEN: personal-token\n");
+    await createKit(w.app, c, "acme", "secrets:\n  GH_TOKEN: acme-bot-token\n");
+    await w.seedAgent({ handle: "dev", yaml: { kits: ["github", "acme"] } });
+    const r = await w.app.inject({
+      method: "GET",
+      url: `/api/agents/${w.seededRef("dev")}/config`,
+      headers: { cookie: c },
+    });
+    expect(r.statusCode).toBe(200);
+    const caps = r.json().capabilities;
+    expect(caps.kits.map((k: { name: string }) => k.name)).toEqual(["default", "github", "acme"]);
+    expect(caps.env.find((e: { key: string }) => e.key === "GH_TOKEN")).toEqual({
+      key: "GH_TOKEN",
+      value: { kind: "secret", key: "acme-bot-token", displayName: "acme-bot-token" },
+      source: { kind: "kit", name: "acme" },
+      overridden: [
+        {
+          source: { kind: "kit", name: "github" },
+          value: { kind: "secret", key: "personal-token", displayName: "personal-token" },
+        },
+      ],
+    });
+    expect(r.body).not.toContain("fake-personal-kit-value");
+    expect(r.body).not.toContain("fake-acme-kit-value");
+  } finally {
+    await w.close();
+  }
+}, 30_000);

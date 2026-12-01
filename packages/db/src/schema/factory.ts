@@ -1,4 +1,9 @@
-import type { FactorySettingsValues, ProfileIndexed, ProfileIssue } from "@open-factory/shared";
+import type {
+  FactorySettingsValues,
+  KitYaml,
+  ProfileIndexed,
+  ProfileIssue,
+} from "@open-factory/shared";
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -21,6 +26,17 @@ export const profiles = pgTable("profiles", {
   path: text("path").notNull(),
   /** The parsed profile.yaml plus `bundledSkills`: the real folder names under `skills/`. Null when it did not parse. */
   config: jsonb("config").$type<ProfileIndexed>(),
+  issues: jsonb("issues").$type<ProfileIssue[]>().notNull().default([]),
+  contentHash: text("content_hash").notNull(),
+  valid: boolean("valid").notNull().default(false),
+  scannedAt: ts("scanned_at").notNull(),
+});
+
+export const kits = pgTable("kits", {
+  name: text("name").primaryKey(),
+  path: text("path").notNull(),
+  /** The parsed kit.yaml. Null when it did not parse. */
+  config: jsonb("config").$type<KitYaml>(),
   issues: jsonb("issues").$type<ProfileIssue[]>().notNull().default([]),
   contentHash: text("content_hash").notNull(),
   valid: boolean("valid").notNull().default(false),
@@ -83,6 +99,7 @@ export const secrets = pgTable("secrets", {
 });
 
 export type ProfileRow = typeof profiles.$inferSelect;
+export type KitRow = typeof kits.$inferSelect;
 export type ProjectRow = typeof projects.$inferSelect;
 export type CredentialRow = typeof credentials.$inferSelect;
 export type SecretRow = typeof secrets.$inferSelect;

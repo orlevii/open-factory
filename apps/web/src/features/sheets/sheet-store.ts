@@ -10,6 +10,7 @@ export type SheetSpec =
   | { kind: "edit-secret"; key: string }
   | { kind: "replace-secret"; key: string }
   | { kind: "new-profile"; then: "open-editor" }
+  | { kind: "new-kit" }
   | { kind: "sign-in-again"; name: string }
   | { kind: "edit-profile" }
   | { kind: "add-skills" };

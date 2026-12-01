@@ -6,6 +6,7 @@ import {
   ENV_NAME,
   isFactoryEnvName,
   isReservedEnvName,
+  KIT_MSG,
   MSG,
   type ProfileConfig,
   type ProfileFile,
@@ -22,6 +23,8 @@ import { parseJson, parseYaml } from "./parse.ts";
 
 export interface ValidationContext {
   secrets: Set<string>;
+  /** The valid kits a `kits:` entry may name (`KitIndex.validNames`). */
+  kits: Set<string>;
   /** Where every listed skill is resolved (spec §6.6). */
   library: Pick<LibraryIndex, "resolveSkill">;
   /** `config.allowLocalRuntime`: the one gate rule. */
@@ -29,9 +32,9 @@ export interface ValidationContext {
 }
 
 /**
- * How a missing secret key is judged: refused at a write (every write path), a warning at the index scan, so a profile
- * stays valid and spawnable when a secret it uses is deleted, and nothing needs a rescan when one is re-created. A
- * spawned child's start fails closed on it like any agent's.
+ * How a missing secret key or kit is judged: refused at a write (every write path), a warning at the index scan, so a
+ * profile stays valid and spawnable when a secret or kit it uses is deleted, and nothing needs a rescan when one is
+ * re-created. A spawned child's start fails closed on it like any agent's.
  */
 export type SecretCheck = "write" | "scan";
 
@@ -154,6 +157,10 @@ export async function validateEffective(
       else if (!ctx.secrets.has(key))
         t(ctx.mode === "write" ? "error" : "warning", ["secrets", name], MSG.noSuchSecret);
     }
+    // A missing or invalid kit: the same rule as a missing secret. The message names no kit.
+    for (const [i, k] of config.kits.entries())
+      if (!ctx.kits.has(k))
+        t(ctx.mode === "write" ? "error" : "warning", ["kits", i], KIT_MSG.noSuchKit);
   }
 
   const s = (message: string, at: (string | number)[], severity: ProfileIssue["severity"]) =>

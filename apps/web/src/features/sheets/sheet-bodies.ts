@@ -1,5 +1,6 @@
 import type { FetchQueryOptions, QueryClient, QueryKey } from "@tanstack/react-query";
 import type { ComponentType } from "react";
+import { kitsQueryOptions } from "@/features/kits/api";
 import { principalsQueryOptions } from "@/features/principals/api";
 import { profileQueryOptions, profilesQueryOptions } from "@/features/profiles/api";
 import { scheduleDetailOptions } from "@/features/schedules/api";
@@ -94,6 +95,13 @@ export const sheetBodies: { [K in SheetKind]?: Entry } = {
       warm(qc, profilesQueryOptions);
     },
     title: "New profile",
+  },
+  "new-kit": {
+    load: () => import("@/features/kits/new-kit-sheet"),
+    prefetch(qc) {
+      warm(qc, kitsQueryOptions);
+    },
+    title: "New kit",
   },
   "add-credential": {
     load: () => import("./setup-sheets").then((m) => ({ default: m.AddCredentialSheet })),

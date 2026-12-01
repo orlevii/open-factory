@@ -31,6 +31,11 @@ const ORG_TOOLS = [
   "create_profile",
   "write_profile_file",
   "delete_profile",
+  "list_kits",
+  "get_kit",
+  "create_kit",
+  "write_kit_file",
+  "delete_kit",
   "list_library",
   "list_org_resources",
 ];
@@ -116,7 +121,9 @@ test("the config-writing tools say secrets is an ENV: key map that grants the va
     expect(of(n), n).toContain(
       "`secrets` is an `ENV: key` map (e.g. `secrets: { GH_TOKEN: acme-bot-token }`), and assigning a secret grants its value to that agent.",
     );
-  expect(of("get_agent")).toContain("its secrets");
+  expect(of("get_agent")).toContain(
+    "its own secrets (the `secrets:` of its own agent.yaml: each env name with its secret key and that secret's display name, null when no such secret exists yet; a kit's secrets are under effective.sources.secrets)",
+  );
 });
 
 test("a flag turned off after tools/list makes the call an unknown-tool error", async () => {
@@ -143,6 +150,7 @@ test("a handler reached with a revoked caller row refuses with the sentence", as
     agents: t.app.agents,
     config: t.app.configs,
     profiles: t.app.profiles,
+    kits: t.app.kits,
     library: t.app.library,
     credentials: t.app.credentials,
     secrets: t.app.secrets,
@@ -522,7 +530,10 @@ test("list_org_resources has names only, marks the default credential, and no ho
   for (const a of await agentRecords(t.db))
     if (Object.values((await t.app.configs.getConfigAndSecrets(a.ref)).secrets).includes("gh-key"))
       agentUsers++;
-  const usedBy = (await t.app.profiles.usingSecret("gh-key")).length + agentUsers;
+  const usedBy =
+    (await t.app.secrets.usedBy("gh-key")).kits.length +
+    (await t.app.profiles.usingSecret("gh-key")).length +
+    agentUsers;
   expect(usedBy).toBeGreaterThan(1);
   expect(r.json).toEqual({
     credentials: [{ name: "work", kind: "oauth_token", default: true }],
@@ -534,7 +545,7 @@ test("list_org_resources has names only, marks the default credential, and no ho
   expect(r.text).not.toContain(SECRET);
 });
 
-test("get_agent shows effective secrets as env, key and display name, never a value", async () => {
+test("get_agent shows its own agent.yaml secrets as env, key and display name, never a value", async () => {
   const r = await call("hr-bot", "get_agent", { target: "dev-1" });
   expect(r.json.secrets).toEqual([{ env: "GH_TOKEN", key: "gh-key", display_name: "GitHub bot" }]);
   expect(r.text).not.toContain(SECRET);

@@ -9,6 +9,7 @@ import { AgentConfigStore } from "../agents/config-store.ts";
 import { PolicyInputs } from "../agents/policy-inputs.ts";
 import { seedConfigAgent } from "../agents/testing/config-agents.ts";
 import { loadConfig } from "../config.ts";
+import { KitIndex } from "../kits/kit-index.ts";
 import { ProfileIndex } from "../profiles/profile-index.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { seedTestUser } from "../test/principals.ts";
@@ -82,6 +83,15 @@ test("the database store reads live sources, live agents and indexed profiles; b
     hostClaudeDir: "/nonexistent",
     factoryHome: home,
     profiles: () => profiles,
+    kits: () => kits,
+  });
+  const policy = new PolicyInputs({ db, defaultRuntime: () => "docker" });
+  const kits = new KitIndex({
+    db,
+    factoryHome: home,
+    library: idx,
+    readModel: new ConfigReadModel({ db, configs }),
+    policy,
   });
   const profiles = new ProfileIndex({
     db,
@@ -91,30 +101,80 @@ test("the database store reads live sources, live agents and indexed profiles; b
       FACTORY_HOME: home,
     }),
     library: idx,
-    policy: new PolicyInputs({ db, defaultRuntime: () => "docker" }),
+    policy,
     configs,
+    kits,
   });
+  // Kit github lists tdd and bundles gh-helper; indexed by the real KitIndex.
+  const kitDir = path.join(home, "kits", "github");
+  mkdirSync(path.join(kitDir, "skills", "gh-helper"), { recursive: true });
+  writeFileSync(path.join(kitDir, "kit.yaml"), "description: GitHub.\nskills: [tdd]\n");
+  writeFileSync(
+    path.join(kitDir, "skills", "gh-helper", "SKILL.md"),
+    "---\nname: gh-helper\ndescription: kit bundled\n---\n# gh\n",
+  );
+  expect((await kits.scan()).map((r) => [r.name, r.valid])).toEqual([
+    ["default", true],
+    ["github", true],
+  ]);
   expect((await profiles.scan()).map((r) => [r.name, r.valid])).toEqual([
     ["designer", true],
     ["ops", false],
   ]);
   // Each live agent's skills are its agent.yaml's: archived bob and invalid dee count for nothing.
-  expect(await idx.usedBy("tdd")).toEqual({ profiles: ["designer"], agents: ["ann", "cy"] });
-  expect(await idx.usedBy("other")).toEqual({ profiles: ["ops"], agents: ["cy"] });
+  expect(await idx.usedBy("tdd")).toEqual({
+    kits: ["github"],
+    profiles: ["designer"],
+    agents: ["ann", "cy"],
+  });
+  expect(await idx.usedBy("other")).toEqual({ kits: [], profiles: ["ops"], agents: ["cy"] });
+  expect(await idx.usedByAny(["tdd", "other"])).toEqual({
+    kits: ["github"],
+    profiles: ["designer", "ops"],
+    agents: ["ann", "cy"],
+  });
   const groups = await idx.skills();
   expect(groups.map((g) => g.group)).toEqual([
     "host",
     expect.stringMatching(/^source:/),
     "profile:designer",
+    "kit:github",
     "unknown",
   ]);
+  expect(groups[1]?.skills.find((s) => s.name === "tdd")?.usedBy).toEqual({
+    kits: 1,
+    profiles: 1,
+    agents: 2,
+  });
   expect(groups[2]).toMatchObject({
     kind: "profile",
     profile: "designer",
     skills: [
-      { name: "x", description: "bundled one", state: "ok", usedBy: { profiles: 0, agents: 0 } },
+      {
+        name: "x",
+        description: "bundled one",
+        state: "ok",
+        usedBy: { kits: 0, profiles: 0, agents: 0 },
+      },
     ],
   });
-  expect(groups[3]?.skills.map((s) => s.name)).toEqual(["other"]);
+  expect(groups[3]).toMatchObject({
+    kind: "kit",
+    kit: "github",
+    skills: [
+      {
+        name: "gh-helper",
+        description: "kit bundled",
+        state: "ok",
+        usedBy: { kits: 0, profiles: 0, agents: 0 },
+      },
+    ],
+  });
+  expect(groups[4]?.skills.map((s) => s.name)).toEqual(["other"]);
   expect(await idx.fileText("profile:designer", "x", "SKILL.md")).toContain("bundled one");
+  expect(await idx.fileText("kit:github", "gh-helper", "SKILL.md")).toContain("kit bundled");
+  expect(await idx.detail("kit:github", "gh-helper")).toMatchObject({
+    group: "kit:github",
+    usedByProfiles: [],
+  });
 });

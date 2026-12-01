@@ -31,7 +31,7 @@ const api = (data: unknown) =>
   });
 
 const full = library([
-  hostGroup([skill("lint", { usedBy: { profiles: 1, agents: 190 } })]),
+  hostGroup([skill("lint", { usedBy: { kits: 0, profiles: 1, agents: 190 } })]),
   sourceGroup(source("skills"), [skill("review"), skill("deploy")]),
   { group: "profile:dev", kind: "profile", profile: "dev", skills: [skill("local")] },
   { group: "unknown", kind: "unknown", skills: [skill("ghost", { state: "missing" })] },
@@ -126,13 +126,17 @@ test("a row says what uses it: zero kinds are left out, 'Not used' when none, an
   await open(
     library([
       hostGroup([
-        skill("both", { usedBy: { profiles: 3, agents: 2 } }),
-        skill("agents-only", { usedBy: { profiles: 0, agents: 2 } }),
-        skill("many", { usedBy: { profiles: 0, agents: 190 } }),
+        skill("both", { usedBy: { kits: 0, profiles: 3, agents: 2 } }),
+        skill("agents-only", { usedBy: { kits: 0, profiles: 0, agents: 2 } }),
+        skill("many", { usedBy: { kits: 0, profiles: 0, agents: 190 } }),
+        skill("kit-only", { usedBy: { kits: 2, profiles: 0, agents: 0 } }),
+        skill("all-three", { usedBy: { kits: 1, profiles: 2, agents: 4 } }),
         skill("idle"),
       ]),
     ]),
   );
+  expect((await screen.findByText("Used by 2 kits")).textContent).toBe("Used by 2\u00a0kits");
+  expect(screen.getByText("Used by 1 kit · 2 profiles · 4 agents")).toBeInTheDocument();
   // getByText collapses a non-breaking space to a plain one, so the exact text is read from the node.
   expect((await screen.findByText("Used by 3 profiles · 2 agents")).textContent).toBe(
     "Used by 3\u00a0profiles · 2\u00a0agents",

@@ -24,13 +24,19 @@ export type SpawnResult =
   | { ok: false; message: string };
 /**
  * What a spawner is told about one profile it may spawn. `skills` is already the union of the Library skills it lists
- * and the ones bundled in its `skills/` folder (`ProfileIndex.spawnable`).
+ * and the ones bundled in its `skills/` folder, plus its kits' skills; `kits` are the names it lists, in order
+ * (`ProfileIndex.spawnable`).
  */
-export type SpawnableProfile = { name: string; description: string; skills: string[] };
+export type SpawnableProfile = {
+  name: string;
+  description: string;
+  skills: string[];
+  kits: string[];
+};
 
 /**
  * The "Your profiles:" block of `spawn_agent`'s description (spec §9): one line per allowed profile, sorted by name,
- * `- <name>: <description>.[ Skills: a, b]` with the skills sorted. A description's whitespace collapses to single
+ * `- <name>: <description>.[ Skills: a, b.][ Kits: x, y]` with the skills sorted and the kits as listed. A description's whitespace collapses to single
  * spaces, so a hand-edited one can't break out of its line or pose as another entry.
  */
 export function spawnProfilesBlock(profiles: SpawnableProfile[]): string {
@@ -40,7 +46,8 @@ export function spawnProfilesBlock(profiles: SpawnableProfile[]): string {
       const description = p.description.replace(/\s+/g, " ").trim();
       const end = /[.!?]$/.test(description) ? "" : ".";
       const skills = p.skills.length ? ` Skills: ${[...p.skills].sort().join(", ")}` : "";
-      return `- ${p.name}: ${description}${end}${skills}`;
+      const kits = p.kits.length ? `${skills ? ". " : " "}Kits: ${p.kits.join(", ")}` : "";
+      return `- ${p.name}: ${description}${end}${skills}${kits}`;
     });
   return ["Your profiles:", ...lines].join("\n");
 }

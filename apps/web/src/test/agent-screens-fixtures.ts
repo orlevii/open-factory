@@ -45,6 +45,7 @@ export const profileConfig = (over: Partial<ProfileConfig> = {}): ProfileConfig 
   runtime: "local",
   permissionMode: "auto",
   skills: [],
+  kits: [],
   secrets: {},
   env: {},
   ...over,

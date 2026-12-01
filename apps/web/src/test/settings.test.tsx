@@ -51,7 +51,7 @@ const secret = (o: Partial<SecretSummary> = {}): SecretSummary => ({
   key: "github-token",
   displayName: "GitHub token",
   updatedAt: hoursAgo(3),
-  usedBy: { profiles: [], agents: [] },
+  usedBy: { kits: [], profiles: [], agents: [] },
   ...o,
 });
 const project = (o: Partial<ProjectSummary> = {}): ProjectSummary => ({

@@ -6,6 +6,7 @@ import type { ProfileConfig } from "@open-factory/shared";
 import type { Effective } from "../agents/config-resolver.ts";
 import { FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
+import { canon } from "../library/forbidden.ts";
 import type { LibraryIndex } from "../library/library-index.ts";
 import type { DenyRules } from "../spawning/inherit.ts";
 import { checkAgentFrontmatter, checkProjectSettings, scrubAgentFolders } from "./agent-folders.ts";
@@ -17,11 +18,18 @@ import {
   type OrgHuman,
 } from "./claude-md.ts";
 import { profileTargets, writeTargets } from "./files.ts";
-import { linkProjects, linkSkills, resolveBundledSkills, resolveSkills } from "./links.ts";
+import {
+  linkProjects,
+  linkSkills,
+  refuseOwnClash,
+  resolveBundledSkills,
+  resolveSkills,
+  scanBundledSkills,
+} from "./links.ts";
 import type { KeyedMutex } from "./lock.ts";
 import { buildMcpJson } from "./mcp.ts";
 import { buildMounts, checkMounts, dockerSocketPaths, type MountCheckContext } from "./mounts.ts";
-import { agentConfigDir, agentStateDir, agentWorkdir, claudeConfigDir } from "./paths.ts";
+import { agentConfigDir, agentStateDir, agentWorkdir, claudeConfigDir, kitsDir } from "./paths.ts";
 import { SafeFs } from "./safe-fs.ts";
 import { buildSettings } from "./settings.ts";
 
@@ -111,6 +119,15 @@ export class Workspace {
     this.log = d.log ?? { warn: () => {} };
   }
 
+  /** Where a skill link may point for the drop-unlisted pass: the Library's prefixes, `<config>/skills`, `kits/`. */
+  private async skillPrefixes(agentConfig: string): Promise<string[]> {
+    return [
+      ...(await this.d.library.linkPrefixes()),
+      path.join(await canon(agentConfig), "skills"),
+      await canon(kitsDir(this.d.factoryHome)),
+    ];
+  }
+
   workdir(ref: string): string {
     return agentWorkdir(this.d.factoryHome, ref);
   }
@@ -143,13 +160,18 @@ export class Workspace {
     );
     await safe.writeFile("AGENTS.md", "");
     await safe.mkdirp(path.relative(workdir, configDir));
+    // The agent's own skills; its kits' are resolved and linked at each start (spec §7.2).
     const skills = await resolveSkills(this.d.library, check.config.skills);
     const agentConfig = agentConfigDir(this.d.factoryHome, ref);
+    const bundled = await scanBundledSkills(agentConfig);
+    refuseOwnClash(check.config.skills, bundled);
     await linkSkills(
       workdir,
-      skills,
-      { configDir: agentConfig, skills: await resolveBundledSkills(agentConfig) },
-      { checkOnly: true, prefixes: await this.d.library.linkPrefixes() },
+      [
+        ...skills.map((s) => ({ ...s, kind: "library" as const })),
+        ...bundled.map((s) => ({ name: s.name, kind: "bundled" as const, dir: s.realDir })),
+      ],
+      { checkOnly: true, prefixes: await this.skillPrefixes(agentConfig) },
     );
     await linkProjects(workdir, check.grants, { checkOnly: true });
   }
@@ -198,15 +220,33 @@ export class Workspace {
     const safe = new SafeFs(workdir);
     const { config, doc } = i.effective;
     // Spec 7.3 step 3, in this order: link the skills, then check and scrub the agent's own folders.
-    // Every listed skill is the agent's own config now: a missing one is fixed in Configure.
-    const skills = await resolveSkills(this.d.library, config.skills);
+    // The skills are the effective map's winners (spec §7.2: default kit, kits as listed, own; the last layer wins
+    // per name), so a bundled skill that lost to a later layer's Library skill is neither linked nor mounted.
     const agentConfig = agentConfigDir(this.d.factoryHome, i.ref);
-    const bundled = await resolveBundledSkills(agentConfig);
+    // The agent's own config/ layout is checked first (a link in it names its own error), as is a clash inside it.
+    refuseOwnClash(config.skills, await scanBundledSkills(agentConfig));
+    const winners = i.effective.capabilities.skills;
+    const skills = await resolveSkills(
+      this.d.library,
+      winners.filter((e) => e.value.kind === "library").map((e) => e.key),
+    );
+    // Review Focus 4: every bundled winner is re-checked now (lstat + realpath), not trusted from the scan.
+    const bundled = await resolveBundledSkills(
+      this.d.factoryHome,
+      i.ref,
+      winners.flatMap((e) =>
+        e.value.kind === "bundled" && e.value.dir !== undefined
+          ? [{ name: e.key, dir: e.value.dir, source: e.source }]
+          : [],
+      ),
+    );
     await linkSkills(
       workdir,
-      skills,
-      { configDir: agentConfig, skills: bundled },
-      { prefixes: await this.d.library.linkPrefixes() },
+      [
+        ...skills.map((s) => ({ ...s, kind: "library" as const })),
+        ...bundled.map((s) => ({ name: s.name, kind: "bundled" as const, dir: s.realDir })),
+      ],
+      { prefixes: await this.skillPrefixes(agentConfig) },
     );
     await scrubAgentFolders(workdir);
     await checkProjectSettings(workdir);
@@ -225,7 +265,19 @@ export class Workspace {
     await safe.writeFile(path.join(configRel, "settings.json"), JSON.stringify(settings, null, 2));
     await safe.writeFile(
       ".mcp.json",
-      JSON.stringify(buildMcpJson(doc.mcp, { url: i.mcpUrl }), null, 2),
+      // The effective MCP servers (spec §7.2): the default kit's, the kits', the agent's own; the last wins per name.
+      JSON.stringify(
+        buildMcpJson(
+          {
+            mcpServers: Object.fromEntries(
+              i.effective.capabilities.mcpServers.map((e) => [e.key, e.value]),
+            ),
+          },
+          { url: i.mcpUrl },
+        ),
+        null,
+        2,
+      ),
     );
     await safe.writeFile(
       path.join(configRel, "CLAUDE.md"),
@@ -250,8 +302,8 @@ export class Workspace {
         memberUpdateSeconds: i.memberUpdateSeconds,
       }),
     );
-    // Spec §11.4, §10.3: mounts come only from factory-owned inputs (the agent's config/ and the Library), and only
-    // workspace/ is writable: config/ itself is never mounted.
+    // Spec §11.4, §10.3: mounts come only from factory-owned inputs (the agent's config/, its carried kits' skill
+    // folders and the Library), and only workspace/ is writable: config/ and kits/ themselves are never mounted.
     const mountInputs = {
       workdir,
       grantedPaths,
@@ -268,6 +320,7 @@ export class Workspace {
       const mountCheck: MountCheckContext = {
         ...mountInputs,
         configDir: agentConfig,
+        kits: ["default", ...config.kits],
         factoryHome: this.d.factoryHome,
         home,
         dockerSockets: dockerSocketPaths(this.serverEnv, home),

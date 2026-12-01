@@ -36,6 +36,7 @@ import { runSetupToken } from "./credentials/sign-in/setup-token.ts";
 import { CredentialVerifier } from "./credentials/verify.ts";
 import { Vault } from "./crypto/vault.ts";
 import { registerErrorHandlers } from "./errors.ts";
+import { KitIndex } from "./kits/kit-index.ts";
 import { LibraryIndex } from "./library/library-index.ts";
 import { LibrarySweep, skillDirsInUse } from "./library/library-sweep.ts";
 import { dbSourcesStore, SourcesService } from "./library/sources-service.ts";
@@ -66,6 +67,7 @@ import { claudeSignInRoutes } from "./routes/claude-sign-in.ts";
 import { credentialsRoutes } from "./routes/credentials.ts";
 import { hostRoutes } from "./routes/host.ts";
 import { inboxRoutes } from "./routes/inbox.ts";
+import { kitsRoutes } from "./routes/kits.ts";
 import { libraryRoutes } from "./routes/library.ts";
 import { loopHoldsRoutes } from "./routes/loop-holds.ts";
 import { meRoutes } from "./routes/me.ts";
@@ -124,6 +126,8 @@ declare module "fastify" {
     /** Named workspaceLock because `lock` is a Fastify (websocket plugin) route method. */
     workspaceLock: KeyedMutex;
     profiles: ProfileIndex;
+    /** The `kits/<name>/` folders and their index; `default` is ensured at boot and on every scan. */
+    kits: KitIndex;
     /** An agent's effective config: its config files plus the factory defaults (spec §6.1). */
     resolver: ConfigResolver;
     /** The one change path for agent config changes: notice, image refresh, restart when idle. */
@@ -250,6 +254,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     hostClaudeDir: config.hostClaudeDir,
     factoryHome: config.factoryHome,
     profiles: () => profiles,
+    kits: () => kits,
     checkingSince: (id) => skillSources.checkingSince(id),
   });
   const workspace = new Workspace({
@@ -272,17 +277,30 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     db: deps.db,
     defaultRuntime: () => settings.get().defaultRuntime,
   });
+  // Spec §5.1: `kits/default/` exists from the first boot; a missing one is re-created, an invalid one left as is.
+  const kits = new KitIndex({
+    db: deps.db,
+    factoryHome: config.factoryHome,
+    library,
+    readModel,
+    policy,
+    log: app.log,
+    changes: () => configChanges,
+  });
+  await kits.ensureDefault();
   const profiles: ProfileIndex = new ProfileIndex({
     db: deps.db,
     config,
     library,
     policy,
     configs: configStore,
+    kits,
     log: app.log,
   });
   const resolver = new ConfigResolver({
     configs: configStore,
     library,
+    kits,
     runDefaults: runDefaultsFrom(settings, config.defaultImage),
   });
   const prepareStart = createPrepareStart({
@@ -350,11 +368,12 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     loopGuard,
   });
   const configChanges = new ConfigChanges({
-    agents: dbConfigChangeAgents(deps.db, resolver),
+    agents: dbConfigChangeAgents(deps.db, resolver, configStore),
     store,
     runtimes,
     bus,
     log: app.log,
+    kits,
     resolver,
     profiles,
     runDefaults: (s) => runDefaultsOf(s, config.defaultImage),
@@ -399,6 +418,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     publishPrincipal: publishPrincipalFrame,
     db: deps.db,
     profiles,
+    kits,
     workspace,
     lock,
     configs: configStore,
@@ -418,6 +438,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     resolver,
     lock,
     policy,
+    kits,
     localRuntimeAllowed: () => config.allowLocalRuntime,
     runtimes,
     configChanges,
@@ -481,11 +502,15 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   );
   app.decorate(
     "secrets",
-    new SecretService({ db: deps.db, vault, readModel, profiles, runtimes, log: app.log }),
+    new SecretService({ db: deps.db, vault, readModel, profiles, kits, runtimes, log: app.log }),
   );
-  app.decorate("projects", new ProjectService({ db: deps.db, runtimes, readModel, log: app.log }));
+  app.decorate(
+    "projects",
+    new ProjectService({ db: deps.db, runtimes, readModel, kits, log: app.log }),
+  );
   app.decorate("vault", vault);
   app.decorate("profiles", profiles);
+  app.decorate("kits", kits);
   app.decorate("resolver", resolver);
   app.decorate("configChanges", configChanges);
   app.decorate("agents", agents);
@@ -502,6 +527,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     db: deps.db,
     store,
     profiles,
+    kits,
     workspace,
     configs: configStore,
     defaultRuntime: () => settings.get().defaultRuntime,
@@ -553,6 +579,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     lock,
     log: app.log,
     configs: configStore,
+    resolver,
     now: clock,
   });
   app.decorate("uploads", uploads);
@@ -650,6 +677,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   await app.register(secretsRoutes);
   await app.register(projectsRoutes);
   await app.register(profilesRoutes);
+  await app.register(kitsRoutes);
   await app.register(inboxRoutes);
   await app.register(setupRoutes, { db: deps.db });
   await app.register(loopHoldsRoutes, {
@@ -681,6 +709,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
         agents,
         config: configs,
         profiles,
+        kits,
         library,
         credentials,
         secrets: app.secrets,

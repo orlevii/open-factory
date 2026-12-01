@@ -262,6 +262,7 @@ test("Go to includes Skills, Usage and each Settings page", async () => {
       "Agents",
       "Tasks",
       "Profiles",
+      "Kits",
       "Skills",
       "Schedules",
       "Usage",

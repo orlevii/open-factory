@@ -1,0 +1,71 @@
+import type { Db } from "@open-factory/db";
+import type { Layer } from "@open-factory/shared";
+import { ConfigReadModel } from "../../agents/config-read-model.ts";
+import type { AgentConfigStore } from "../../agents/config-store.ts";
+import { PolicyInputs } from "../../agents/policy-inputs.ts";
+import { ApiError } from "../../errors.ts";
+import type { LibraryIndex } from "../../library/library-index.ts";
+import { KitIndex } from "../kit-index.ts";
+
+type KitSpec = Partial<Omit<Layer, "source">> | "invalid";
+
+/**
+ * A stand-in for `KitIndex.layerOf` (the resolver's one kit read): `default` is an empty valid kit unless given, any
+ * other kit must be given. A missing kit and an `"invalid"` one throw the real index's 409s.
+ */
+export function fakeKits(kits: Record<string, KitSpec> = {}): Pick<KitIndex, "layerOf"> {
+  return {
+    layerOf: async (name) => {
+      const spec = name === "default" ? (kits.default ?? {}) : kits[name];
+      if (spec === undefined)
+        throw new ApiError(409, "kit_missing", `Kit ${name} no longer exists.`);
+      if (spec === "invalid")
+        throw new ApiError(409, "kit_invalid", `Kit ${name} has errors. Fix it in Kits.`);
+      return {
+        source: name === "default" ? { kind: "default" } : { kind: "kit", name },
+        env: {},
+        secrets: {},
+        mcpServers: {},
+        skills: [],
+        projects: [],
+        ...spec,
+      };
+    },
+  };
+}
+
+/** For a `ConfigChanges` whose tests never save a kit: the lock runs `fn`, and kit reads are `fakeKits()`'s. */
+export const noKitSaves: Pick<KitIndex, "withLock" | "peekLayer"> = {
+  withLock: (_name, fn) => fn(),
+  peekLayer: fakeKits().layerOf,
+};
+
+/** A stand-in for what a write validation reads of the kits: the valid ones and those a local-runtime agent carries. */
+export function fakeKitRefs(
+  o: { valid?: string[]; local?: string[] } = {},
+): Pick<KitIndex, "validNames" | "locallyCarried" | "indexed" | "bundledSkillsOf"> {
+  return {
+    // Every valid name is an empty kit; any other is missing (the profile index lists a missing kit's skills as none).
+    indexed: async () => (o.valid ?? []).map((name) => ({ name, valid: true, config: {} })),
+    bundledSkillsOf: async () => [],
+    validNames: async () => new Set(o.valid ?? []),
+    locallyCarried: async (names) => new Set(names.filter((n) => (o.local ?? []).includes(n))),
+  };
+}
+
+/** A real `KitIndex` over a test database and `FACTORY_HOME` (no kits but `default`, created on its first read). */
+export function testKitIndex(d: {
+  db: Db;
+  factoryHome: string;
+  library: Pick<LibraryIndex, "resolveSkill">;
+  configs: Pick<AgentConfigStore, "all">;
+  policy?: Pick<PolicyInputs, "runtimeOf">;
+}): KitIndex {
+  return new KitIndex({
+    db: d.db,
+    factoryHome: d.factoryHome,
+    library: d.library,
+    readModel: new ConfigReadModel({ db: d.db, configs: d.configs }),
+    policy: d.policy ?? new PolicyInputs({ db: d.db, defaultRuntime: () => "docker" }),
+  });
+}

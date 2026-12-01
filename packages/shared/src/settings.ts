@@ -43,7 +43,11 @@ export const secretSummarySchema = z.object({
   displayName: secretDisplayNameSchema,
   updatedAt: z.string(),
   usedBy: z.object({
+    /** The kits whose `secrets:` map names the key. */
+    kits: z.array(z.string()),
+    /** The profiles that map it themselves or carry one of those kits. */
     profiles: z.array(z.string()),
+    /** Every non-terminated agent (archived marked) mapping it or carrying one of those kits. */
     agents: z.array(z.object({ handle: z.string(), archived: z.boolean() })),
   }),
 });

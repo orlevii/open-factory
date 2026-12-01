@@ -1,7 +1,10 @@
-import { useCallback, useState } from "react";
+import type { CapabilityView } from "@open-factory/shared";
+import { useCallback, useMemo, useState } from "react";
 import type { Outcome } from "@/components/forms/form-outcome";
 import { Button } from "@/components/ui/button";
+import { kitNames, kitReorderChanges, reorderSentence } from "./kit-order";
 import { CONFIG_PAGE_COPY } from "./messages";
+import { readYamlRecord } from "./yaml-record";
 
 /** The outcome line of a page with one save (DESIGN.md → Page forms), shared by the agent page and the profile tab. */
 export type PageOutcome =
@@ -55,3 +58,23 @@ export function toFormOutcome(
   if (o.kind === "error") outcome.error = o.text;
   return { outcome, shown: o.kind !== "none" };
 }
+
+/**
+ * The outcome line's reorder sentence (spec §13.3): "Reordering changes N values: A, B." from `capabilityChanges`
+ * over the saved view and the same layers in the draft's kit order (agent.yaml's or profile.yaml's `kits:`), computed
+ * here, client-side. Key names only; undefined when the draft's order changes nothing.
+ */
+export function useReorderLine(
+  yamlText: string,
+  capabilities: CapabilityView | null,
+): string | undefined {
+  return useMemo(() => {
+    if (!capabilities) return undefined;
+    const kits = kitNames(readYamlRecord(yamlText)?.kits);
+    return reorderSentence(kitReorderChanges(capabilities, kits));
+  }, [yamlText, capabilities]);
+}
+
+/** The notices of one outcome line, as one sentence run; undefined when there are none. */
+export const joinNotices = (...parts: (string | undefined)[]): string | undefined =>
+  parts.filter(Boolean).join(" ") || undefined;

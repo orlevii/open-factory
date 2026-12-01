@@ -12,7 +12,7 @@ const secret = {
   key: "k",
   displayName: "K",
   updatedAt: new Date().toISOString(),
-  usedBy: { profiles: [], agents: [] },
+  usedBy: { kits: [], profiles: [], agents: [] },
 };
 const failure = () => json({ error: { code: "internal", message: "boom" } }, 500);
 

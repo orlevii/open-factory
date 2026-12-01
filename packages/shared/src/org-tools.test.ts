@@ -1,10 +1,14 @@
 import { expect, test } from "vitest";
 import {
   createAgentToolSchema,
+  createKitToolSchema,
   createProfileToolSchema,
+  deleteKitToolSchema,
   deleteProfileToolSchema,
+  getKitToolSchema,
   updateAgentToolSchema,
   writeAgentFileToolSchema,
+  writeKitFileToolSchema,
   writeProfileFileToolSchema,
 } from "./org-tools.ts";
 
@@ -99,4 +103,29 @@ test("create_profile needs a one-line description and copies from a profile or a
 test("delete_profile takes only a name", () => {
   expect(deleteProfileToolSchema.safeParse({ name: "dev" }).success).toBe(true);
   expect(deleteProfileToolSchema.safeParse({ name: "dev", force: true }).success).toBe(false);
+});
+
+test("kit tools: create_kit takes a name and optional identity and source; there is no rename", () => {
+  expect(createKitToolSchema.safeParse({ name: "design" }).success).toBe(true);
+  expect(
+    createKitToolSchema.safeParse({
+      name: "design",
+      display_name: "Design",
+      description: "Figma access",
+      from: "github",
+    }).success,
+  ).toBe(true);
+  expect(createKitToolSchema.safeParse({ name: "design", rename: "x" }).success).toBe(false);
+  expect(deleteKitToolSchema.safeParse({ name: "design", force: true }).success).toBe(false);
+  expect(getKitToolSchema.safeParse({ name: "design" }).success).toBe(true);
+});
+
+test("write_kit_file takes kit.yaml or mcp.json, the whole content and a base hash", () => {
+  const ok = { name: "design", file: "kit.yaml", content: "{}\n", base_hash: null };
+  expect(writeKitFileToolSchema.safeParse(ok).success).toBe(true);
+  expect(writeKitFileToolSchema.safeParse({ ...ok, file: "mcp.json" }).success).toBe(true);
+  for (const file of ["settings.json", "AGENTS.md", "profile.yaml"])
+    expect(writeKitFileToolSchema.safeParse({ ...ok, file }).success, file).toBe(false);
+  expect(writeKitFileToolSchema.safeParse({ ...ok, base_hash: undefined }).success).toBe(false);
+  expect(writeKitFileToolSchema.safeParse({ ...ok, new_name: "x" }).success).toBe(false);
 });

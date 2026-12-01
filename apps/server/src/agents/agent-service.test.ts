@@ -15,6 +15,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { parse } from "yaml";
 import { FIELD_MSG } from "../field-messages.ts";
+import { fakeKits } from "../kits/testing/fake-kits.ts";
 import { agentRecords, principalById, principalsByHandles } from "../principals/principal-store.ts";
 import { principalSql, seedTestPrincipal } from "../test/principals.ts";
 import { ConfigResolver } from "./config-resolver.ts";
@@ -656,6 +657,7 @@ test("credential at create: zero credentials, several without a default, exactly
     const resolver = new ConfigResolver({
       configs: c.configs,
       library: { resolveSkill: async () => ({ ok: false, reason: "not_added" }) as never },
+      kits: fakeKits(),
       runDefaults: () => ({ image: "img:1", warmWindowMinutes: 60 }),
     });
     expect((await resolver.effective(row)).config.credential).toBe("only");

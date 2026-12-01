@@ -27,7 +27,7 @@ beforeEach(() => {
             key: "acme-bot-token",
             displayName: "Acme bot token",
             updatedAt: "2026-11-01T00:00:00Z",
-            usedBy: { profiles: [], agents: [] },
+            usedBy: { kits: [], profiles: [], agents: [] },
           },
         ],
       }),

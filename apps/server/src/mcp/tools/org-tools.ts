@@ -1,16 +1,22 @@
 import {
   type Actor,
+  type AgentConfigResponse,
   actorBy,
+  type CapabilityView,
   createAgentToolSchema,
+  createKitToolSchema,
   createProfileToolSchema,
+  deleteKitToolSchema,
   deleteProfileToolSchema,
   getAgentToolSchema,
+  getKitToolSchema,
   getProfileToolSchema,
   LIBRARY_LIST_MAX,
   listLibraryToolSchema,
   type PatchAgentBody,
   updateAgentToolSchema,
   writeAgentFileToolSchema,
+  writeKitFileToolSchema,
   writeProfileFileToolSchema,
 } from "@open-factory/shared";
 import { agentMentionOf } from "@open-factory/shared/mentions";
@@ -21,6 +27,7 @@ import { OrgRefusedError } from "../../agents/errors.ts";
 import type { EventBus } from "../../agents/event-bus.ts";
 import type { CredentialService } from "../../credentials/credential-service.ts";
 import { ApiError } from "../../errors.ts";
+import { DEFAULT_KIT, type KitIndex } from "../../kits/kit-index.ts";
 import type { LibraryIndex } from "../../library/library-index.ts";
 import type { AgentRecord } from "../../principals/principal-store.ts";
 import type { AgentFacing } from "../../principals/principal-text.ts";
@@ -45,6 +52,7 @@ export type OrgToolDeps = {
   agents: AgentService;
   config: ConfigService;
   profiles: ProfileIndex;
+  kits: KitIndex;
   library: LibraryIndex;
   credentials: CredentialService;
   secrets: SecretService;
@@ -67,6 +75,99 @@ const matches = (query: string | undefined, ...texts: (string | undefined)[]) =>
   return !q || texts.some((t) => t?.toLowerCase().includes(q));
 };
 const shortPin = (commit: string | null | undefined) => (commit ? commit.slice(0, 7) : null);
+
+/** A capability layer as an agent reads it: `kit:<name>` (the default kit is `kit:default`) or `agent` (its own files). */
+type ViewSource = CapabilityView["kits"][number]["source"];
+const sourceLabel = (s: ViewSource) =>
+  s.kind === "own" ? "agent" : s.kind === "default" ? `kit:${DEFAULT_KIT}` : `kit:${s.name}`;
+type EnvView = CapabilityView["env"][number]["value"];
+const secretOf = (v: EnvView) =>
+  v.kind === "secret" ? { key: v.key, display_name: v.displayName } : undefined;
+
+/**
+ * `get_agent`'s capability sources and collisions (plan Task 11), from the effective view: the kits in layer order,
+ * then per effective env name, secret, MCP server, skill and project the layer it comes from. A collision is an entry
+ * an earlier layer also set, with those layers oldest first. Names only: a literal env value or an MCP server's
+ * command never appears, and a secret is its env name, key and display name, never its value.
+ */
+function capabilitySources(view: CapabilityView) {
+  const byName = (entries: { key: string; source: ViewSource }[]) =>
+    Object.fromEntries(entries.map((e) => [e.key, sourceLabel(e.source)]));
+  const collided = (
+    entries: { key: string; source: ViewSource; overridden: { source: ViewSource }[] }[],
+  ) =>
+    entries
+      .filter((e) => e.overridden.length)
+      .map((e) => ({
+        name: e.key,
+        source: sourceLabel(e.source),
+        overridden: e.overridden.map((o) => ({ source: sourceLabel(o.source) })),
+      }));
+  const literal = view.env.filter((e) => e.value.kind === "literal");
+  const secret = view.env.flatMap((e) => {
+    const s = secretOf(e.value);
+    return s
+      ? [
+          {
+            entry: e,
+            row: {
+              env: e.key,
+              ...s,
+              source: sourceLabel(e.source),
+              ...(e.missing ? { missing: e.missing } : {}),
+            },
+          },
+        ]
+      : [];
+  });
+  const overriddenEnv = (o: { source: ViewSource; value: EnvView }) => ({
+    source: sourceLabel(o.source),
+    ...secretOf(o.value),
+  });
+  return {
+    sources: {
+      kits: view.kits.map((k) => ({ name: k.name, ...(k.missing ? { missing: k.missing } : {}) })),
+      env: byName(literal),
+      secrets: secret.map((s) => s.row),
+      mcp_servers: byName(view.mcpServers),
+      skills: byName(view.skills),
+      projects: byName(view.projects),
+    },
+    collisions: {
+      env: literal
+        .filter((e) => e.overridden.length)
+        .map((e) => ({
+          name: e.key,
+          source: sourceLabel(e.source),
+          overridden: e.overridden.map(overriddenEnv),
+        })),
+      secrets: secret
+        .filter((s) => s.entry.overridden.length)
+        .map((s) => ({ ...s.row, overridden: s.entry.overridden.map(overriddenEnv) })),
+      mcp_servers: collided(view.mcpServers),
+      skills: collided(view.skills),
+      projects: collided(view.projects),
+    },
+  };
+}
+
+/**
+ * `get_agent`'s `effective`: the run settings (`values`, null when a kit is missing or invalid) and their `sources`,
+ * joined by the capability sources and `collisions`. Null only while the files don't parse.
+ */
+function effectiveOf(cfg: Pick<AgentConfigResponse, "effective" | "capabilities">) {
+  if (!cfg.capabilities) return cfg.effective;
+  const caps = capabilitySources(cfg.capabilities);
+  return {
+    values: cfg.effective?.values ?? null,
+    sources: { ...cfg.effective?.sources, ...caps.sources },
+    collisions: caps.collisions,
+  };
+}
+
+/** Said by every kit tool that can assign a secret. */
+const KIT_SECRET_GRANT =
+  "In kit.yaml, `secrets` is an `ENV: key` map (e.g. `secrets: { FIGMA_TOKEN: figma-bot-token }`), and assigning a secret in a kit grants its value to every agent that carries the kit (and every agent spawned from a profile that carries it).";
 
 /**
  * The org tools (I7 §7.1), registered only for a `manage_org` caller (§5.2). Results are one text block of compact
@@ -194,8 +295,118 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
       },
     ),
     tool(
+      "list_kits",
+      "List the kits: name, display name, description, whether it is valid, and how many agents (archived ones too) and profiles carry it. Every agent carries the default kit first.",
+      noArgs,
+      async () => {
+        const rows = (await d.kits.scan()).sort(
+          (x, y) =>
+            Number(y.name === DEFAULT_KIT) - Number(x.name === DEFAULT_KIT) ||
+            x.name.localeCompare(y.name),
+        );
+        return Promise.all(
+          rows.map(async (r) => {
+            const c = await d.kits.carriedBy(r.name);
+            return {
+              name: r.name,
+              display_name: r.config?.display_name ?? r.name,
+              description: r.config?.description ?? "",
+              valid: r.valid,
+              carried_by: { agents: c.agents.length, profiles: c.profiles.length },
+            };
+          }),
+        );
+      },
+    ),
+    tool(
+      "get_kit",
+      "Read a kit: its two files (kit.yaml, mcp.json) with their hashes (pass one back as base_hash to write_kit_file; null for a file that doesn't exist), its issues, its config (null while kit.yaml has errors; secrets are ENV: key, never values), its bundled skills and who carries it.",
+      getKitToolSchema,
+      async ({ name }) => {
+        const k = await d.kits.detail(name.trim());
+        const facing = await d.facing({ handles: k.carriers.agents.map((a) => a.handle) });
+        return {
+          name: k.name,
+          display_name: k.displayName,
+          description: k.description,
+          valid: k.valid,
+          files: Object.fromEntries(
+            k.files.map((f) => [
+              f.file,
+              f.content !== null && f.hash !== null ? { content: f.content, hash: f.hash } : null,
+            ]),
+          ),
+          issues: k.issues,
+          config: k.config,
+          bundled_skills: k.bundledSkills,
+          carried_by: {
+            agents: k.carriers.agents.map((a) => ({
+              mention: facing.mention(a.handle),
+              ...(a.archived ? { archived: true } : {}),
+            })),
+            profiles: k.carriers.profiles,
+          },
+        };
+      },
+    ),
+    tool(
+      "create_kit",
+      `Create a kit: an empty kit.yaml with the display name and description given, or a copy of a kit (from) with its kit.yaml, mcp.json and skills. The name can't be changed later and there is no rename; the description is one line. An agent carries a kit once its agent.yaml (or its profile's profile.yaml) lists it under kits. ${KIT_SECRET_GRANT} Returns its name and issues.`,
+      createKitToolSchema,
+      async (a, actor) => {
+        const { issues } = await d.kits.create(
+          {
+            name: a.name.trim(),
+            ...(a.display_name !== undefined ? { displayName: a.display_name } : {}),
+            ...(a.description !== undefined ? { description: a.description } : {}),
+            ...(a.from !== undefined ? { from: a.from.trim() } : {}),
+          },
+          actor,
+        );
+        return { name: a.name.trim(), issues };
+      },
+    ),
+    tool(
+      "write_kit_file",
+      `Replace one of a kit's two files (kit.yaml, mcp.json) with the whole new content. base_hash is the hash get_kit gave you for it; null only for a file that doesn't exist yet. A write that causes an error is refused whole. A kit carried by a local-runtime agent or profile (every agent carries default) is for humans. The change reaches every agent carrying the kit: they restart when idle. ${KIT_SECRET_GRANT} Returns the new hash and the kit's issues.`,
+      writeKitFileToolSchema,
+      async (a, actor) => {
+        try {
+          return await d.kits.writeFile(a.name.trim(), a.file, a.content, a.base_hash, actor);
+        } catch (err) {
+          // A stale hash is a 409 for humans; the agent is told which file to re-read.
+          if (err instanceof ApiError && err.code === "changed_on_disk")
+            throw new OrgRefusedError(`${a.file} changed since you read it; call get_kit again.`);
+          throw err;
+        }
+      },
+    ),
+    tool(
+      "delete_kit",
+      "Delete a kit: its folder and everything in it. The default kit can't be deleted. Refused while any agent (archived ones too) or profile carries it; the refusal names them.",
+      deleteKitToolSchema,
+      async ({ name }, actor) => {
+        try {
+          await d.kits.remove(name.trim(), actor);
+        } catch (err) {
+          if (err instanceof ApiError && err.code === "kit_in_use") {
+            const agents = (err.extra.agents ?? []) as { handle: string; archived: boolean }[];
+            const profiles = (err.extra.profiles ?? []) as string[];
+            const facing = await d.facing({ handles: agents.map((x) => x.handle) });
+            const who = [
+              ...agents.map((x) => `${facing.mention(x.handle)}${x.archived ? " (archived)" : ""}`),
+              ...profiles.map((p) => `profile ${p}`),
+            ];
+            throw new OrgRefusedError(`${err.message} Carried by: ${who.join(", ")}.`);
+          }
+          throw err;
+        }
+        return { name: name.trim(), deleted: true };
+      },
+    ),
+    tool(
       "get_agent",
-      "Read an agent: its identity and manager, its four config files (agent.yaml, settings.json, mcp.json, AGENTS.md) each with its hash (pass it back as base_hash to write_agent_file), its effective run settings with where each comes from (agent or factory), its secrets (each env name with its secret key and that secret's display name, null when no such secret exists yet), and the issues in its files. References, never secret or credential values.",
+      "Read an agent: its identity and manager, its four config files (agent.yaml, settings.json, mcp.json, AGENTS.md) each with its hash (pass it back as base_hash to write_agent_file), its effective run settings with where each comes from (agent or factory), where each effective capability comes from (sources: the kits in order, then each env name, secret, MCP server, skill and project with its layer, kit:<name> or agent) and its collisions (a capability an earlier layer also set, with the layers it overrides; names only), its own secrets (the `secrets:` of its own agent.yaml: each env name with its secret key and that secret's display name, null when no such secret exists yet; a kit's secrets are under effective.sources.secrets), and the issues in its files. References, never secret or credential values.",
       getAgentToolSchema,
       async ({ target }) => {
         const { ref, mention, warning } = await d.agents.agentOf(target);
@@ -204,6 +415,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
           d.config.getConfigAndSecrets(ref),
           d.secrets.list(),
         ]);
+        // The agent's own agent.yaml `secrets:` only; the effective ones, kits' included, are `effective.sources.secrets`.
         // A key with no row (not created yet) has a null display name: the key is never echoed as a label.
         const labels = new Map(known.map((s) => [s.key, s.displayName]));
         const secrets = Object.entries(secretMap)
@@ -221,7 +433,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
           status: a.status,
           archived: a.archivedAt !== null,
           files: cfg.files,
-          effective: cfg.effective,
+          effective: effectiveOf(cfg),
           secrets,
           issues: cfg.issues,
           ...warned(warning),
@@ -354,7 +566,9 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
                 ? g.source.kind
                 : g.kind === "profile"
                   ? `profile:${g.profile}`
-                  : "unknown";
+                  : g.kind === "kit"
+                    ? `kit:${g.kit}`
+                    : "unknown";
           const pin = g.kind === "source" ? shortPin(g.source.pin) : null;
           return g.skills
             .filter((s) => matches(query, s.name, s.description))
@@ -380,7 +594,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "list_org_resources",
-      "List the credentials (name, kind, and default: true on the factory default), secrets (display_name, key, and used_by: how many profiles and agents use it) and projects you can give an agent, by name. Never values or paths.",
+      "List the credentials (name, kind, and default: true on the factory default), secrets (display_name, key, and used_by: how many kits, profiles and agents use it) and projects you can give an agent, by name. Never values or paths.",
       noArgs,
       async () => {
         const [credentials, secrets, projects] = await Promise.all([
@@ -398,7 +612,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
           secrets: secrets.map((s) => ({
             display_name: s.displayName,
             key: s.key,
-            used_by: s.usedBy.profiles.length + s.usedBy.agents.length,
+            used_by: s.usedBy.kits.length + s.usedBy.profiles.length + s.usedBy.agents.length,
           })),
           projects: projects.map((p) => ({ name: p.name })),
         };

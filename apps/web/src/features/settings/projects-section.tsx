@@ -73,7 +73,16 @@ function removeBlocker(p: ProjectSummary, spawners: Map<string, string>): string
   return undefined;
 }
 
-function InUseMessage({ grantedTo, archived }: { grantedTo: string[]; archived: string[] }) {
+function InUseMessage({
+  grantedTo,
+  archived,
+  kits,
+}: {
+  grantedTo: string[];
+  archived: string[];
+  kits: string[];
+}) {
+  const noun = kits.length === 1 ? "kit" : "kits";
   return (
     <>
       {grantedTo.length > 0 && (
@@ -87,6 +96,8 @@ function InUseMessage({ grantedTo, archived }: { grantedTo: string[]; archived: 
           Archived agents <AgentLinks handles={archived} edit /> still hold a grant.
         </>
       )}
+      {(grantedTo.length > 0 || archived.length > 0) && kits.length > 0 && " "}
+      {kits.length > 0 && `Named in ${noun} ${kits.join(", ")}. Remove it from the ${noun} first.`}
     </>
   );
 }
@@ -229,7 +240,11 @@ export function ProjectsSection() {
         tone: "error",
         content:
           err instanceof ApiError && err.code === "project_in_use" ? (
-            <InUseMessage grantedTo={list("grantedTo")} archived={list("archivedGrantedTo")} />
+            <InUseMessage
+              grantedTo={list("grantedTo")}
+              archived={list("archivedGrantedTo")}
+              kits={list("kits")}
+            />
           ) : err instanceof ApiError ? (
             err.message
           ) : (

@@ -1,10 +1,11 @@
-import { mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { schema } from "@open-factory/db";
 import { LOCAL_RUNTIME_REFUSAL } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { OrgRefusedError } from "../agents/errors.ts";
+import { seedConfigAgent } from "../agents/testing/config-agents.ts";
 import { ProfileIndex } from "./profile-index.ts";
 import {
   agent,
@@ -398,4 +399,50 @@ test("create and remove hold the lock and both return; a readConfig started duri
   await idx.remove("fresh", human);
   const [row] = await h.db.select().from(schema.profiles).where(eq(schema.profiles.name, "fresh"));
   expect(row).toBeUndefined();
+});
+
+test("kits: a missing kit refuses an agent's write; adding a kit a local-runtime agent carries is the local copy", async () => {
+  const kit = (name: string) => {
+    mkdirSync(path.join(h.home, "kits", name), { recursive: true });
+    writeFileSync(path.join(h.home, "kits", name, "kit.yaml"), `description: The ${name} kit.\n`);
+  };
+  // An earlier test's profile whose yaml doesn't parse would count as a local carrier of every kit (the rule fails
+  // closed, kit-index.write.db.test.ts): remove those so this test sees only its own carriers.
+  for (const r of await h.db.select().from(schema.profiles))
+    if (!r.config) rmSync(h.dirOf(r.name), { recursive: true, force: true });
+  h.write("kitted", { "profile.yaml": yamlOf("kitted", "runtime: docker\n") });
+  await idx.scan();
+  const write = (extra: string) =>
+    idx.writeFile(
+      "kitted",
+      "profile.yaml",
+      yamlOf("kitted", `runtime: docker\n${extra}`),
+      h.hashOf("kitted", "profile.yaml"),
+      agent,
+    );
+  await expect(write("kits: [ghost]\n")).rejects.toMatchObject({
+    code: "invalid_config",
+    extra: {
+      issues: [expect.objectContaining({ path: "profile.kits.0", message: "No such kit." })],
+    },
+  });
+  kit("acme");
+  await seedConfigAgent(h.db, h.home, {
+    handle: "loc-kit",
+    yaml: "runtime: local\nkits: [acme]\n",
+  });
+  await expect(write("kits: [acme]\n")).rejects.toMatchObject({
+    code: "invalid_config",
+    extra: {
+      issues: [
+        expect.objectContaining({
+          path: "kits.0",
+          message: "Kit acme is carried by a local-runtime agent; only a human can change it.",
+        }),
+      ],
+    },
+  });
+  kit("plain");
+  await write("kits: [plain]\n");
+  expect(h.read("kitted", "profile.yaml")).toContain("kits: [plain]");
 });

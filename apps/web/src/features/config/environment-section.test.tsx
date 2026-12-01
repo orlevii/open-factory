@@ -15,7 +15,7 @@ const secret = (key: string, displayName: string): SecretSummary => ({
   key,
   displayName,
   updatedAt: "2026-11-01T00:00:00Z",
-  usedBy: { profiles: [], agents: [] },
+  usedBy: { kits: [], profiles: [], agents: [] },
 });
 
 let off = () => {};

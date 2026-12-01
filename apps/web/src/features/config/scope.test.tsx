@@ -28,6 +28,7 @@ function useLocalDraft(issues: ProfileIssue[]): AgentConfigDraft {
       status: null,
       changes: [],
       bundledSkills: [],
+      capabilities: null,
     },
     actions: {
       setFile,

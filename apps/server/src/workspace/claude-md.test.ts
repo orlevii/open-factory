@@ -253,11 +253,12 @@ const manageOrgLines = [
   "- You can add deny and ask rules but never remove them. The local runtime, image and permission mode, user accounts, secret values and manage_org itself are for humans, and an agent's runtime is fixed when it is created.",
   "- Read before you write: `get_agent` returns each file's hash, which `write_agent_file` needs as base_hash.",
   "- With `mcp__factory__create_profile`, `write_profile_file` and `delete_profile` you can create, edit and delete profiles; `get_profile` returns the hash `write_profile_file` needs. `create_profile` with from_agent saves an agent's config as a profile. `create_agent` copies a profile into the new agent, so editing a profile changes no existing agent. A profile can't be deleted while an agent may spawn it.",
+  "- With `mcp__factory__list_kits`, `get_kit`, `create_kit`, `write_kit_file` and `delete_kit` you can list, create, edit and delete kits; `get_kit` returns the hash `write_kit_file` needs. Every agent carries the default kit first, then the kits listed under kits in its agent.yaml (or its profile's profile.yaml). In kit.yaml, `secrets` is an `ENV: key` map, and assigning a secret in a kit grants its value to every agent that carries the kit. A kit a local-runtime agent or profile carries is for humans; the default kit can't be deleted, and no kit can while an agent or profile carries it.",
   "- Your own changes restart you when you're idle (background tasks finished; crons are stopped), and you continue on your own.",
   "- Changes reach an agent when it restarts: when idle by default, now with `mcp__factory__restart_agent`.",
 ];
 
-test("manage_org: the Managing the org section holds exactly the PR 1, PR 2 and PR 3 lines", () => {
+test("manage_org: the Managing the org section holds exactly the PR 1 to PR 4 lines", () => {
   const md = buildClaudeMd({ ...input, manageOrg: true });
   const at = md.indexOf("## Managing the org\n");
   expect(at).toBeGreaterThan(-1);

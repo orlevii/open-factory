@@ -21,7 +21,7 @@ export function DeleteSecretDialog({
   onCloseAutoFocus?: (e: Event) => void;
 }) {
   const live = secret.usedBy.agents.filter((a) => !a.archived).length;
-  const { profiles, agents } = secret.usedBy;
+  const { kits, profiles, agents } = secret.usedBy;
   const body =
     live === 0
       ? "Its value is erased. No running agent uses it."
@@ -33,7 +33,7 @@ export function DeleteSecretDialog({
       title={`Delete ${secret.displayName}?`}
       body={body}
       detail={
-        profiles.length + agents.length > 0 ? (
+        kits.length + profiles.length + agents.length > 0 ? (
           <div className="grid gap-1.5 text-[0.8125rem] leading-[1.125rem]">
             <SecretUsersList users={secret.usedBy} limit={CAP} />
           </div>

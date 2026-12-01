@@ -8,7 +8,7 @@ export const skill = (name: string, o: Partial<Skill> = {}): Skill => ({
   name,
   description: `${name} description`,
   state: "ok",
-  usedBy: { profiles: 0, agents: 0 },
+  usedBy: { kits: 0, profiles: 0, agents: 0 },
   ...o,
 });
 

@@ -42,6 +42,7 @@ beforeEach(() => {
     skillPaths: [],
     bundledSkillPaths: [],
     configDir: path.join(factoryHome, "agents/a/config"),
+    kits: [],
     cliBundle,
     factoryHome,
     home: tmp("of-t23-userhome-"),

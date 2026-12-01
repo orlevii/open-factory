@@ -1,9 +1,11 @@
 import type { HarnessDriver } from "@open-factory/harness";
 import type {
+  Capabilities,
   CredentialKind,
   HarnessCapabilities,
   HarnessEvent,
   HarnessId,
+  ProfileIssue,
 } from "@open-factory/shared";
 import type { Effective } from "../agents/config-resolver.ts";
 import type { BundledSkill } from "../workspace/links.ts";
@@ -124,6 +126,11 @@ export interface HarnessAdapter {
   driver: HarnessDriver;
   /** Writes the harness's files into the workspace (skills, settings, MCP) and names the env it needs. */
   prepareWorkspace(ctx: WorkspaceContext): Promise<PreparedWorkspace>;
+  /**
+   * What this harness can't run in the effective config, shown as issues in Configure (Codex: an MCP server whose header
+   * it can't express). Undefined: nothing to add. The start refuses the same things.
+   */
+  configIssues?(effective: { mcpServers: Capabilities["mcpServers"] }): ProfileIssue[];
   /** Where the generated instructions go. */
   contextFile(workdir: string): string;
   /**

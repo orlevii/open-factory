@@ -42,6 +42,9 @@ describe("toCodexMcp", () => {
     ["a renamed env var", { command: "x", env: { FOO: "${BAR}" } }],
     ["an arg", { command: "x", args: ["--t", "${T}"] }],
     ["a partial env value", { command: "x", env: { A: "x${B}" } }],
+    ["a command", { command: "${HOME}/bin/x" }],
+    ["a cwd", { command: "x", cwd: "${WORK}/dir" }],
+    ["a url", { type: "http", url: "http://h/${PATH_PART}" }],
   ])("refuses %s, naming the server and layer", (_n, value) => {
     expect(
       toCodexMcp([entry("sentry", value, { kind: "kit", name: "monitoring" })], factory),

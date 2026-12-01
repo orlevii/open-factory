@@ -376,7 +376,9 @@ test("spawn grants kit and default secrets and lists the profile's kits: the chi
   const spawnTool = (listed.json.result.tools as { name: string; description: string }[]).find(
     (x) => x.name === "spawn_agent",
   );
-  expect(spawnTool?.description).toContain("- designer: The designer. Skills: figma. Kits: design");
+  expect(spawnTool?.description).toContain(
+    "- designer (Claude Code): The designer. Skills: figma. Kits: design",
+  );
   expect(spawnTool?.description).not.toContain("KIT_TOKEN");
   const r = await callTool(
     url,

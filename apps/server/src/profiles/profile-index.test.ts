@@ -192,7 +192,13 @@ test("spawnable lists valid profiles in the given order, with description and sk
   h.write("sp-b", { "profile.yaml": "harness: claude\ndisplay_name: no description\n" });
   await idx.scan();
   expect(await idx.spawnable(["sp-b", "ghost", "sp-a"])).toEqual([
-    { name: "sp-a", description: "Reviews UI.", skills: ["frontend-design", "tdd"], kits: [] },
+    {
+      name: "sp-a",
+      description: "Reviews UI.",
+      harness: "claude",
+      skills: ["frontend-design", "tdd"],
+      kits: [],
+    },
   ]);
 });
 
@@ -405,13 +411,20 @@ test("spawnable reads the kits lock-free (no layerOf), and a kit that can't be r
     .mockRejectedValue(Object.assign(new Error("EACCES"), { code: "EACCES" }));
   try {
     expect(await idx.spawnable(["sp-readerr"])).toEqual([
-      { name: "sp-readerr", description: "R.", skills: ["release"], kits: ["readerr"] },
+      {
+        name: "sp-readerr",
+        description: "R.",
+        harness: "claude",
+        skills: ["release"],
+        kits: ["readerr"],
+      },
     ]);
     bundled.mockRestore();
     expect(await idx.spawnable(["sp-readerr"])).toEqual([
       {
         name: "sp-readerr",
         description: "R.",
+        harness: "claude",
         skills: ["mine", "release", "tdd"],
         kits: ["readerr"],
       },
@@ -434,6 +447,12 @@ test("spawnable: a kit's skills join the profile's; the default kit's skill isn'
   });
   await idx.scan();
   expect(await idx.spawnable(["sp-kit"])).toEqual([
-    { name: "sp-kit", description: "Kitted.", skills: ["tdd"], kits: ["design", "ghost-kit"] },
+    {
+      name: "sp-kit",
+      description: "Kitted.",
+      harness: "claude",
+      skills: ["tdd"],
+      kits: ["design", "ghost-kit"],
+    },
   ]);
 });

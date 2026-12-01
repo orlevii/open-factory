@@ -210,6 +210,7 @@ export const RUN_SETTINGS_COPY = {
   none: "None",
   minutes: "minutes",
   credentialPlaceholder: "Pick a credential",
+  /** The Credential select's placeholder when agent.yaml can't be read: nothing to pick, nothing known. */
   credentialNote: "Applies at the next start. Same restart as other run settings.",
   imageNote: "Empty uses the server's image.",
   /** agent.yaml doesn't parse (a hand edit): the rows show what applies, and the file tab is where it gets fixed. */

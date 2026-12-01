@@ -184,15 +184,14 @@ function RunSettings({
           </p>
         )}
       </div>
-      <div data-run-setting="runtime" className="grid gap-0.5">
+      <div data-run-setting="runtime">
+        {/* The row's own FieldNote is the one reserved note line (18px; an error shows there): no second blank slot. */}
         <RuntimeRow
           value={runtimeValue}
           editable={readable && !readOnly}
           localRefused={factory?.allowLocalRuntime === false}
           onChange={chooseRuntime}
         />
-        {/* A blank note slot, as tall as the Harness row's note, keeps the rows' rhythm even (no text: the note is not repeated). */}
-        <p aria-hidden="true" className="min-h-[1.125rem]" />
       </div>
       {rows.map((k) => (
         <div key={k} data-run-setting={k}>
@@ -293,7 +292,7 @@ function SetHere({ onUseDefault }: { onUseDefault: () => void }) {
 /** The agent's own credential: one of the factory's credentials (a name it holds that no longer exists stays shown). */
 function CredentialField() {
   const { scope, own, set } = useScalar("credential");
-  const { effective } = useConfigScope().state;
+  const { effective, doc } = useConfigScope().state;
   const note = useFieldNote("credential");
   const names = useQuery(credentialsQueryOptions).data?.map((c) => c.name) ?? [];
   const r = readString(own);
@@ -331,7 +330,13 @@ function CredentialField() {
             aria-invalid={invalid || undefined}
             className="font-mono"
           >
-            <SelectValue placeholder={RUN_SETTINGS_COPY.credentialPlaceholder} />
+            <SelectValue
+              placeholder={
+                isRec(doc.yaml)
+                  ? RUN_SETTINGS_COPY.credentialPlaceholder
+                  : RUN_SETTINGS_COPY.unknownHarness
+              }
+            />
           </SelectTrigger>
           <SelectContent>
             {options.map((n) => (

@@ -65,6 +65,13 @@ test("live inputs outrank rows (PR4 shape); thinking, then live text, then worki
   expect(deriveActivity(undefined, { texts: [] })).toEqual({ kind: "working" });
 });
 
+test("formatTarget: an empty or blank shell description falls through to the command", () => {
+  expect(formatTarget({ op: "shell", command: "pnpm test", description: "" })).toBe("pnpm test");
+  expect(formatTarget({ op: "shell", command: "pnpm test", description: "  \n" })).toBe(
+    "pnpm test",
+  );
+});
+
 test("formatTarget: a shell description else the command's first line; files by name; patterns; web; MCP", () => {
   expect(formatTarget({ op: "shell", command: "pnpm test\n--watch" })).toBe("pnpm test");
   expect(formatTarget({ op: "shell", command: "ls", description: "List files" })).toBe(

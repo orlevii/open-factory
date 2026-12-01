@@ -58,6 +58,8 @@ export class BackgroundTasks {
 
   /** Remembers a call's position and operation until its background task starts (or the turn ends). */
   toolCall(e: { callId: string; args: ToolArgs }, seq: number): void {
+    // Only the calls that can start a task: a subagent's many nested reads and edits must not evict its own call.
+    if (e.args.op !== "shell" && e.args.op !== "subagent" && e.args.op !== "other") return;
     this.toolCalls.delete(e.callId); // re-inserting moves it to the newest end
     this.toolCalls.set(e.callId, { seq, op: e.args.op });
     while (this.toolCalls.size > MAX_TOOL_CALLS) {

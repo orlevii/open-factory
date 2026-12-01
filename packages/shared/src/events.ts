@@ -11,7 +11,7 @@ const parent = { parentCallId: z.string().optional() };
  * builds it from its own ids, so the event model never names a harness's message layout.
  */
 const itemKey = { itemKey: z.string().optional() };
-/** A harness's own record of the event, kept as it arrived. */
+/** A harness's own record of the event, kept as it arrived. Adapters may set it (reserved: the Claude adapter keeps `name` and `input` for now). */
 const native = {
   native: z.object({ type: z.string(), payload: z.unknown().optional() }).optional(),
 };

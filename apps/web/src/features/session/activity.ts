@@ -50,7 +50,7 @@ const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1) || unde
 export function formatTarget(args: ToolArgs): string | undefined {
   switch (args.op) {
     case "shell":
-      return (args.description && firstLine(args.description)) ?? firstLine(args.command);
+      return (args.description && firstLine(args.description)) || firstLine(args.command);
     case "read":
       return baseName(args.path);
     case "edit": {

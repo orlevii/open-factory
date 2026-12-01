@@ -1,4 +1,4 @@
-import { chmod } from "node:fs/promises";
+import { chmod, rm } from "node:fs/promises";
 import path from "node:path";
 import { codexPermissions } from "@open-factory/shared";
 import { linkSkills } from "../../workspace/links.ts";
@@ -13,6 +13,9 @@ const SKILLS = path.join(".agents", "skills");
 /** What a workspace's `.codex/` may not hold: Codex would load it over the factory's config (spec §13.2). */
 const PROJECT_CONFIG = ["config.toml", "hooks.json", "rules"];
 
+/** `<workdir>/.codex-home`: `CODEX_HOME`. */
+export const codexHome = (workdir: string) => path.join(workdir, HOME);
+
 /** `<workdir>/.codex-home/AGENTS.md`: Codex's global instruction file, the analogue of `.claude-config/CLAUDE.md`. */
 export const codexContextFile = (workdir: string) => path.join(workdir, HOME, "AGENTS.md");
 
@@ -23,6 +26,35 @@ async function checkProjectConfig(ctx: WorkspaceContext): Promise<void> {
         `Remove .codex/${name} from the workspace. Codex settings come from Configure.`,
         "config",
       );
+  }
+}
+
+/**
+ * Spec §8.1: the key never sits in the workspace. Docker: `auth.json` is only the empty file the bind mount lands on
+ * (made here, owned by the agent's user rather than by Docker). Local: `auth.json` is a link to the key file, which
+ * Codex writes through. Anything else the agent left at that path is replaced.
+ */
+async function placeCredentialFiles(
+  ctx: Extract<WorkspaceContext, { checkOnly?: false }>,
+  local: boolean,
+): Promise<void> {
+  for (const f of ctx.credentialFiles) {
+    const rel = path.relative(ctx.workdir, f.mountTarget);
+    if (rel.startsWith("..") || path.isAbsolute(rel))
+      throw new WorkspaceError("A credential file belongs inside the workspace.", "config");
+    const st = await ctx.safe.entry(rel);
+    if (local) {
+      if (st && !st.isSymbolicLink()) await rm(f.mountTarget, { recursive: true, force: true });
+      await ctx.safe.link(rel, f.hostPath);
+    } else if (st?.isSymbolicLink()) {
+      await ctx.safe.removeLink(rel);
+    } else if (st && !st.isFile()) {
+      await rm(f.mountTarget, { recursive: true, force: true });
+    } else if (st && st.size > 0) {
+      // A file the agent left with content is only ever the empty mount point (the key is mounted over it).
+      await ctx.safe.writeFile(rel, "", 0o600);
+    }
+    if (!local && !(await ctx.safe.entry(rel))) await ctx.safe.writeFile(rel, "", 0o600);
   }
 }
 
@@ -66,5 +98,6 @@ export async function prepareCodexWorkspace(ctx: WorkspaceContext): Promise<Prep
     renderConfigToml({ webSearch: perms.webSearch, mcp: mcp.tables }),
   );
   await safe.writeFile(path.join(HOME, "rules", "factory.rules"), renderRules(perms.forbidden));
+  await placeCredentialFiles(ctx, ctx.effective.config.runtime === "local");
   return prepared;
 }

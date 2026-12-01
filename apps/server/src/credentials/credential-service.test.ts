@@ -2,7 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@open-factory/db";
-import type { ServerMessage } from "@open-factory/shared";
+import { createCredentialBodySchema, type ServerMessage } from "@open-factory/shared";
 import { eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { ConfigReadModel } from "../agents/config-read-model.ts";
@@ -12,6 +12,7 @@ import { ev, FakeDriver } from "../agents/testing/fake-driver.ts";
 import { Vault } from "../crypto/vault.ts";
 import { FIELD_MSG } from "../field-messages.ts";
 import { createClaudeAdapter } from "../harnesses/claude/index.ts";
+import { codexCredentialHooks } from "../harnesses/codex/adapter.ts";
 import { createHarnessRegistry } from "../harnesses/registry.ts";
 import type { VerifyResult } from "../harnesses/types.ts";
 import { createTestDb } from "../test/helpers.ts";
@@ -42,6 +43,7 @@ const harnesses = createHarnessRegistry(
   },
 );
 let svc: CredentialService;
+let baseDeps: ConstructorParameters<typeof CredentialService>[0];
 const restarts: string[] = [];
 const failRestart = new Set<string>();
 const warns: { obj: object; msg: string }[] = [];
@@ -61,7 +63,7 @@ beforeAll(async () => {
       restarts.push(id);
     },
   };
-  svc = new CredentialService({
+  baseDeps = {
     db: t.db,
     vault,
     harnesses,
@@ -70,7 +72,8 @@ beforeAll(async () => {
     bus: { publishAll: (m) => void published.push(m) },
     now: () => new Date(),
     log: { warn: (obj, msg) => void warns.push({ obj, msg }) },
-  });
+  } as ConstructorParameters<typeof CredentialService>[0];
+  svc = new CredentialService(baseDeps);
 });
 afterAll(() => t.close());
 
@@ -551,4 +554,75 @@ test("reverify sets rejected_at on rejected, clears on ok, leaves it on unreacha
   const good = await svc.reverify("w-rj");
   expect(good.rejected).toBe(false);
   expect((await rowOf("w-rj")).rejectedAt).toBeNull();
+});
+
+test("a Codex api_key is verified with GET /v1/models and stored in the vault; its value is never returned", async () => {
+  const KEY = "sk-test-FAKE-service";
+  const calls: { url: string; auth: string | null }[] = [];
+  const codexFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    calls.push({ url: String(url), auth: new Headers(init?.headers).get("authorization") });
+    return new Response("{}", { status: 200 });
+  }) as typeof fetch;
+  const claude = harnesses.get("claude");
+  const reg = createHarnessRegistry([
+    claude,
+    {
+      ...claude,
+      id: "codex",
+      credentialKinds: ["api_key"],
+      ...codexCredentialHooks({ stateDir: home, fetch: codexFetch }),
+    },
+  ]);
+  const codexSvc = new CredentialService({ ...baseDeps, harnesses: reg });
+  const made = await codexSvc.create({
+    name: "codex-key",
+    harness: "codex",
+    kind: "api_key",
+    value: KEY,
+    expiresAt: null,
+  });
+  expect(JSON.stringify(made)).not.toContain(KEY);
+  expect(calls).toEqual([{ url: "https://api.openai.com/v1/models", auth: `Bearer ${KEY}` }]);
+  const row = await rowOf("codex-key");
+  expect(row).toMatchObject({ harness: "codex", kind: "api_key" });
+  expect(row.valueEnc.includes(Buffer.from(KEY))).toBe(false);
+  expect(vault.open(row.valueEnc, `credentials:${row.id}`)).toBe(KEY);
+});
+
+test("a Codex key OpenAI rejects is refused and nothing is stored", async () => {
+  const claude = harnesses.get("claude");
+  const reg = createHarnessRegistry([
+    claude,
+    {
+      ...claude,
+      id: "codex",
+      ...codexCredentialHooks({
+        stateDir: home,
+        fetch: (async () => new Response("no", { status: 401 })) as typeof fetch,
+      }),
+    },
+  ]);
+  const codexSvc = new CredentialService({ ...baseDeps, harnesses: reg });
+  await expect(
+    codexSvc.create({
+      name: "bad-key",
+      harness: "codex",
+      kind: "api_key",
+      value: "sk-test-FAKE-bad",
+      expiresAt: null,
+    }),
+  ).rejects.toMatchObject({ status: 422 });
+  expect(
+    await t.db.select().from(schema.credentials).where(eq(schema.credentials.name, "bad-key")),
+  ).toEqual([]);
+});
+
+test("the create body refuses a Codex oauth_token (400 by schema)", () => {
+  const r = createCredentialBodySchema.safeParse({
+    name: "x",
+    harness: "codex",
+    kind: "oauth_token",
+    value: "sk-test-FAKE",
+  });
+  expect(r.success).toBe(false);
 });

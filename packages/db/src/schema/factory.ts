@@ -88,7 +88,7 @@ export const credentials = pgTable(
     // One clause per harness (spec §17.3): the kinds each harness takes.
     check(
       "credentials_harness_kind",
-      sql`(${t.harness} = 'claude' AND ${t.kind} IN ('oauth_token','api_key'))`,
+      sql`(${t.harness} = 'claude' AND ${t.kind} IN ('oauth_token','api_key')) OR (${t.harness} = 'codex' AND ${t.kind} = 'api_key')`,
     ),
   ],
 );

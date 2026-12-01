@@ -43,10 +43,8 @@ export function buildAgentEnv(
   // factory owns (OPEN_FACTORY_URL on a local start, LD_PRELOAD) from reaching a process if that check is ever bypassed.
   const allowed = (m: Record<string, string>) =>
     Object.fromEntries(Object.entries(m).filter(([k]) => !isReservedEnvName(k)));
-  // Env only here. File delivery belongs to prepareWorkspace (PR 4); dropping files silently would start a harness
-  // without its credential, so a delivery that carries any fails loudly.
-  if (extra.credential.files.length > 0)
-    throw new Error("buildAgentEnv can't deliver credential files: prepareWorkspace writes them.");
+  // Env only here: a credential's files were written by its adapter and are mounted (Docker) or linked (local) by
+  // the workspace prepare, so they never reach the process env.
   const yamlEnv = allowed(extra.env);
   const secretEnv = allowed(extra.secrets);
   // The yaml env, then secrets, go in first so nothing a user names can override what the factory sets below.

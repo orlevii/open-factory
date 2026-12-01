@@ -172,6 +172,27 @@ const writing = (bytes: number): Live => ({
   toolInput: { callId: "tu1", op: "edit", name: "Write", target: "/w/src/app.ts", bytes },
   texts: [],
 });
+test("a live input with the create hint reads Writing; without it, Editing", () => {
+  const view = render(
+    <TurnActivity
+      open={undefined}
+      live={{
+        toolInput: { op: "edit", name: "Write", target: "/w/a.ts", create: true },
+        texts: [],
+      }}
+      turnKey="1"
+    />,
+  );
+  expect(label()).toBe("Writing a.ts");
+  view.rerender(
+    <TurnActivity
+      open={undefined}
+      live={{ toolInput: { op: "edit", name: "Write", target: "/w/a.ts" }, texts: [] }}
+      turnKey="1"
+    />,
+  );
+  expect(label()).toBe("Editing a.ts");
+});
 const counter = () => document.querySelector("[data-activity-count]")?.textContent;
 
 test("live tool input: the open tool's label, with a KB counter that updates at most twice a second", () => {

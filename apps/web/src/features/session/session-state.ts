@@ -60,7 +60,14 @@ export interface LiveText {
  *  `subagents` keep their identity independently, and a `Progress` entry its own when unchanged. */
 export interface LiveState {
   texts: readonly LiveText[];
-  toolInput?: { callId: string; op: Op; name: string; bytes: number; target?: string };
+  toolInput?: {
+    callId: string;
+    op: Op;
+    name: string;
+    bytes: number;
+    target?: string;
+    create?: true;
+  };
   thinking?: { tokens: number };
   subagents: readonly SubagentProgress[];
 }
@@ -495,7 +502,8 @@ const sameToolInput = (a: ToolInput | undefined, b: ToolInput | undefined) =>
     a.op === b.op &&
     a.name === b.name &&
     a.bytes === b.bytes &&
-    a.target === b.target);
+    a.target === b.target &&
+    a.create === b.create);
 
 /** `live` with the frame's tool input and thinking (`null` clears, absent keeps, equal reuses). */
 function withParts(live: LiveState, m: LiveFrame, reset: boolean): LiveState {

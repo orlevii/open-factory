@@ -146,6 +146,7 @@ export function useActivity(
   const inputName = live?.toolInput?.name;
   const inputOp = live?.toolInput?.op;
   const inputTarget = live?.toolInput?.target;
+  const inputCreate = !!live?.toolInput?.create;
   const thinking = !!live?.thinking;
   const texts = live?.texts.length ?? 0;
   // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the primitives that decide the result; the objects behind an unchanged key give the same activity
@@ -159,6 +160,7 @@ export function useActivity(
       inputName,
       inputOp,
       inputTarget,
+      inputCreate,
       thinking,
       texts,
     ],

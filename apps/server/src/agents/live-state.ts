@@ -102,6 +102,7 @@ export class LiveState {
           name: e.name,
           bytes: 0,
           ...(e.target !== undefined ? { target: e.target } : {}),
+          ...(e.create ? { create: true as const } : {}),
           key,
           startLine: e.line,
         };
@@ -301,6 +302,7 @@ export class LiveState {
       name: t.name,
       bytes: t.bytes,
       ...(t.target !== undefined ? { target: t.target } : {}),
+      ...(t.create ? { create: true as const } : {}),
     };
   }
 

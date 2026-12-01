@@ -182,6 +182,26 @@ describe("tool input, thinking and subagents", () => {
     ]);
   });
 
+  test("a tool_start's create hint passes into the toolInput frame", () => {
+    s.apply(
+      at(1, {
+        type: "tool_start",
+        itemKey: "m:2",
+        callId: "t1",
+        op: "edit",
+        name: "Write",
+        create: true,
+      }),
+    );
+    expect(out()).toEqual([
+      { toolInput: { callId: "t1", op: "edit", name: "Write", bytes: 0, create: true } },
+    ]);
+    s.apply(at(2, { type: "tool_input", itemKey: "m:2", bytes: 40 }));
+    expect(out()).toEqual([
+      { toolInput: { callId: "t1", op: "edit", name: "Write", bytes: 40, create: true } },
+    ]);
+  });
+
   test("tool input follows bytes and target; retiring its key clears it and drops late input", () => {
     s.apply(at(1, { type: "tool_start", itemKey: "m:2", callId: "t1", op: "edit", name: "Write" }));
     s.apply(at(2, { type: "tool_input", itemKey: "m:2", bytes: 40, target: "/a.md" }));

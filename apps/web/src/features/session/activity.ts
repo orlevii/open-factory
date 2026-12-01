@@ -21,8 +21,8 @@ export type Activity = {
   more?: number;
   /** The target is the agent's own words (a shell `description`): it reads as prose, with no verb. */
   prose?: true;
-  /** A landed edit that creates its first file: the verb is "Writing", as the Write tool's was. Live
-   *  input carries no change kind, so a live edit always reads "Editing". */
+  /** An edit that creates its first file: the verb is "Writing", as the Write tool's was. A landed
+   *  call knows it from its change kind, a live one from the adapter's create hint. */
   create?: true;
   /** A landed MCP call's server and tool: the row reads them as `McpName`, the server truncating
    *  first. A live call has only its formatted `target`, which reads as it is. */
@@ -32,7 +32,14 @@ export type Activity = {
 /** The live state's parts the activity reads (PR4's `LiveState` satisfies it; PR1 passes nothing). */
 export type ActivityLive = {
   /** `target` is the raw file path, command or pattern the adapter parsed early (U3 §11.1). */
-  toolInput?: { callId?: string; op: Op; name: string; target?: string; bytes?: number };
+  toolInput?: {
+    callId?: string;
+    op: Op;
+    name: string;
+    target?: string;
+    bytes?: number;
+    create?: true;
+  };
   thinking?: { tokens: number };
   texts: readonly unknown[];
 };
@@ -97,15 +104,16 @@ export function deriveActivity(
   live: ActivityLive | undefined,
 ): Activity {
   if (live?.toolInput) {
-    const { op, name, target: raw } = live.toolInput;
+    const { op, name, target: raw, create } = live.toolInput;
     // The raw target through the same short form: the label stays put when the call lands for file
     // and search tools. A shell call is the accepted exception (review m3): live input carries only
     // the command, and the landed call's `description`, when it has one, takes over ("Running
     // `pnpm test`" becomes "Running the tests").
     const target = raw === undefined ? undefined : formatLiveTarget(op, raw);
+    const extra = create ? { create: true as const } : {};
     return target === undefined
-      ? { kind: "tool_input", op, tool: name }
-      : { kind: "tool_input", op, tool: name, target };
+      ? { kind: "tool_input", op, tool: name, ...extra }
+      : { kind: "tool_input", op, tool: name, target, ...extra };
   }
   const subs = open?.openSubagents ?? [];
   const newest = subs.at(-1);

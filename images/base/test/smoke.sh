@@ -68,6 +68,7 @@ check_tools() {
     uv --version; poetry --version
     rustc -V; cargo -V; rustup -V 2>/dev/null
     claude --dangerously-skip-permissions --version
+    test -x /usr/local/bin/codex-code-mode-host && echo codex-code-mode-host=ok
     gh --version; git --version; rg --version; fd --version; jq --version; yq --version
     zsh --version; tmux -V; setpriv --version
     echo "uid=$(id -u)"
@@ -77,6 +78,7 @@ check_tools() {
   want "python3 is uv-managed" '^prefix=/opt/uv/' "$out"
   want "python3.12" '^Python 3\.12\.' "$out"
   want "claude version" "$claude_version" "$out"
+  want "codex code-mode host next to codex" '^codex-code-mode-host=ok$' "$out"
   want "yq is mikefarah's" 'mikefarah' "$out"
   want "runs as host uid" "^uid=${host_uid}\$" "$out"
   reject "not root" '^uid=0$' "$out"

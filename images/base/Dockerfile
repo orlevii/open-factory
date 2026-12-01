@@ -190,7 +190,7 @@ EOF
 
 # 12. Codex: pinned release tarball, verified against the committed codex.sha256
 ARG CODEX_VERSION
-COPY codex.sha256 /tmp/codex.sha256
+COPY codex.sha256 codex-code-mode-host.sha256 /tmp/
 RUN <<'EOF'
 set -euo pipefail
 if [[ ! "${CODEX_VERSION:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -210,8 +210,16 @@ want="$(awk -v a="$arch" '$2 == a { print $1 }' /tmp/codex.sha256)"
 echo "${want}  codex-${triple}.tar.gz" | sha256sum -c -
 tar -xzf "codex-${triple}.tar.gz"
 install -m 0755 "codex-${triple}" /usr/local/bin/codex
+# Codex runs every tool (shell, apply_patch, MCP) through its code-mode host, looked up next to its own binary:
+# without it, code mode fails closed and the agent can only talk.
+curl -fsSL "https://github.com/openai/codex/releases/download/rust-v${CODEX_VERSION}/codex-code-mode-host-${triple}.tar.gz" -o "codex-code-mode-host-${triple}.tar.gz"
+want="$(awk -v a="$arch" '$2 == a { print $1 }' /tmp/codex-code-mode-host.sha256)"
+[[ "$want" =~ ^[0-9a-f]{64}$ ]] || { echo "no code-mode host sha256 for $arch in codex-code-mode-host.sha256" >&2; exit 1; }
+echo "${want}  codex-code-mode-host-${triple}.tar.gz" | sha256sum -c -
+tar -xzf "codex-code-mode-host-${triple}.tar.gz"
+install -m 0755 "codex-code-mode-host-${triple}" /usr/local/bin/codex-code-mode-host
 cd /
-rm -rf "$tmp" /tmp/codex.sha256
+rm -rf "$tmp" /tmp/codex.sha256 /tmp/codex-code-mode-host.sha256
 EOF
 
 # 13. metadata

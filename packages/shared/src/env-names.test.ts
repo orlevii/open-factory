@@ -47,6 +47,13 @@ describe("env names (spec §7.4)", () => {
     for (const n of ["LOG_LEVEL", "GH_TOKEN", "HELPER_X"]) expect(isRefusedEnv(n), n).toBe(false);
   });
 
+  test("tier 2 refuses Codex and OpenAI names for agents; tier 1 leaves them to humans", () => {
+    for (const n of ["CODEX_HOME", "OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_FOO", "OPENAI_ORG"]) {
+      expect(isRefusedEnv(n), n).toBe(true);
+      expect(isReservedEnvName(n), n).toBe(false);
+    }
+  });
+
   test("the factory names and the syntax live here; the secret-name rule is gone", async () => {
     expect(isFactoryEnvName("GIT_COMMITTER_EMAIL")).toBe(true);
     expect(isFactoryEnvName("GH_TOKEN")).toBe(false);

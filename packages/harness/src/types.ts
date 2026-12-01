@@ -1,4 +1,4 @@
-import type { Command, Envelope, HarnessEvent, MessageKind } from "@open-factory/shared";
+import type { Command, Envelope, HarnessEvent, HarnessId, MessageKind } from "@open-factory/shared";
 import type { LiveEvent } from "./live.ts";
 
 export interface Mount {
@@ -7,9 +7,9 @@ export interface Mount {
   readOnly: boolean;
 }
 
-/** Claude Code's launch options: the harness id and what only Claude Code reads from the spec. */
+/** The launch options: the harness id and what only some harnesses read from the spec. */
 export interface ClaudeLaunch {
-  id: "claude";
+  id: HarnessId;
   permissionMode: "auto" | "bypass";
 }
 

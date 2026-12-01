@@ -1,5 +1,6 @@
 import type {
   FactorySettingsValues,
+  HarnessId,
   KitYaml,
   ProfileIndexed,
   ProfileIssue,
@@ -59,7 +60,7 @@ export const credentials = pgTable(
   {
     id: text("id").primaryKey(),
     name: text("name").notNull().unique(),
-    harness: text("harness").notNull().$type<"claude">(),
+    harness: text("harness").notNull().$type<HarnessId>(),
     kind: text("kind").notNull().$type<"oauth_token" | "api_key">(),
     valueEnc: bytea("value_enc").notNull(),
     lastVerifiedAt: ts("last_verified_at"),

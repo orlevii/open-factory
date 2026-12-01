@@ -146,11 +146,11 @@ test("an agent.yaml without harness fails the start with a config error naming h
 });
 
 test("an agent.yaml naming an unknown harness fails the start, naming the value; nothing crashes", async () => {
-  const a = await seedAgent("harness: codex\nruntime: local\ncredential: work\n");
+  const a = await seedAgent("harness: gemini\nruntime: local\ncredential: work\n");
   const err = await prepareStart(a, { agentToken: "tok" }).catch((e) => e);
   expect(err).toBeInstanceOf(AgentStartError);
   expect(err).toMatchObject({
-    message: `@${a.handle} has an unknown harness "codex". Set harness: claude in Configure.`,
+    message: `@${a.handle} has an unknown harness "gemini". Set harness: claude in Configure.`,
     fix: "config",
   });
   expect((await reload(a.id)).startedCredentialId).toBeNull();

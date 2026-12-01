@@ -228,6 +228,21 @@ test("interruptedTurnEnds: an errored turn_end after a control interrupt in the 
   expect([...interruptedTurnEnds(events)]).toEqual([3]);
 });
 
+test("an interrupt and the errored turn_end it causes make one quiet row; an unrelated error keeps its row", () => {
+  seq = 0;
+  const rows = rowsOf([
+    e({ type: "turn_started" }),
+    e({ type: "control", cmd: "interrupt", by: "@or" }),
+    e({ type: "turn_end", isError: true, terminalReason: "aborted_streaming", numTurns: 1 }),
+    e({ type: "turn_started" }, "t2"),
+    e({ type: "turn_end", isError: true, terminalReason: "error", numTurns: 1 }, "t2"),
+  ]);
+  const quiet = rows
+    .filter((r) => r.kind === "quiet")
+    .map((r) => (r as { event: { type: string } }).event.type);
+  expect(quiet).toEqual(["control", "turn_end"]);
+});
+
 test("a denial whose callId matches a loaded call attaches to it; an unpaired one keeps its row", () => {
   seq = 0;
   const denial = {

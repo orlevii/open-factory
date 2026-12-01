@@ -11,6 +11,7 @@
       "!**/routeTree.gen.ts",
       "!packages/db/migrations/meta",
       "!apps/web/src/components/ui",
+      "!packages/harness/src/codex/protocol",
       "!apps/web/src/test/fixtures/stream",
       "!apps/web/src/test/parity/inputs"
     ]

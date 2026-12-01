@@ -150,12 +150,23 @@ async function emit(slice, run, ctx) {
     if (oldThread) line = line.replaceAll(oldThread, ctx.threadId);
     if (oldTurn) line = line.replaceAll(oldTurn, ctx.turnId);
     const msg = JSON.parse(line);
+    echoClientId(msg, ctx);
     if ("id" in msg) {
       if (await sendServerRequest(msg.method, msg.params, run)) return;
     } else out(msg);
     if (msg.method === "turn/completed" && msg.params.threadId === ctx.threadId)
       endTurn(ctx.turnId);
   }
+}
+
+// The input's `userMessage` names the client's `clientUserMessageId`. Codex echoing it is assumed, not verified: the first one a run replays
+// (both its started and completed) gets the id of the request that started or steered the run.
+function echoClientId(msg, ctx) {
+  const item = msg.params?.item;
+  if (!ctx.clientId || item?.type !== "userMessage" || item.clientId !== null) return;
+  if (!/^item\/(started|completed)$/.test(msg.method)) return;
+  ctx.userItem ??= item.id;
+  if (item.id === ctx.userItem) item.clientId = ctx.clientId;
 }
 
 // Returns true when the run was aborted while waiting for the client's answer.
@@ -194,11 +205,11 @@ const rewrite = (params, ctx) =>
       .replaceAll("$TURN", ctx.turnId),
   );
 
-function startTurn(threadId, steps) {
+function startTurn(threadId, steps, clientId) {
   const turnId = randomUUID();
   const run = newRun();
   active = { threadId, turnId, run };
-  setImmediate(() => void runSteps(steps, run, { threadId, turnId }));
+  setImmediate(() => void runSteps(steps, run, { threadId, turnId, clientId }));
   return turnId;
 }
 
@@ -257,7 +268,7 @@ function handle(msg) {
         return fail(id, -32600, `thread not found: ${params.threadId}`);
       persist(params.threadId);
       if (active) return respond(id, { turn: turnObject(active.turnId, "inProgress") }); // adds input to the active turn
-      const turnId = startTurn(params.threadId, scenario.onTurn);
+      const turnId = startTurn(params.threadId, scenario.onTurn, params.clientUserMessageId);
       return respond(id, { turn: turnObject(turnId, "inProgress") });
     }
     case "turn/steer": {
@@ -272,7 +283,11 @@ function handle(msg) {
       }
       respond(id, { turnId: active.turnId });
       const { run, threadId, turnId } = active;
-      void runSteps(scenario.onSteer, run, { threadId, turnId });
+      void runSteps(scenario.onSteer, run, {
+        threadId,
+        turnId,
+        clientId: params.clientUserMessageId,
+      });
       return;
     }
     case "turn/interrupt": {

@@ -22,7 +22,8 @@ export const harnessEventSchema = z.discriminatedUnion("type", [
     sessionId: z.string(),
     model: z.string(),
     cwd: z.string(),
-    claudeCodeVersion: z.string(),
+    harness: harnessIdSchema,
+    harnessVersion: z.string(),
     mcpServers: z.array(z.object({ name: z.string(), status: z.string() })).optional(),
   }),
   z.object({ type: z.literal("turn_started") }),
@@ -264,7 +265,7 @@ export const factoryEventSchema = z.discriminatedUnion("type", [
     action: z.enum(["created", "recreated", "started"]),
     image: z.string(),
     imageId: z.string(),
-    claudeCodeVersion: z.string().optional(),
+    harnessVersion: z.string().optional(),
   }),
   z.object({
     type: z.literal("cleanup"),

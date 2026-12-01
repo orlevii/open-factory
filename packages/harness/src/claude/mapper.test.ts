@@ -1307,7 +1307,6 @@ describe("background Monitor", () => {
         tool_use_id: "toolu_m",
         task_type: "local_bash",
         is_backgrounded: true,
-        is_backgrounded: true,
       },
       s,
     );

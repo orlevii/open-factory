@@ -456,6 +456,20 @@ test("picking a profile adds its kits to the summary and fills the description, 
   });
 });
 
+test("a credential preselected from the profile says so, and the note goes when the user changes it", async () => {
+  await open({
+    credentials: [credential("work"), credential("prod")],
+    details: { lead: profileDetail(profileConfig({ credential: "prod" })) },
+  });
+  expect(screen.queryByText("From profile lead.")).toBeNull();
+  await userEvent.click(screen.getByRole("combobox", { name: "From profile" }));
+  await userEvent.click(await screen.findByRole("option", { name: /Lead|lead/ }));
+  expect(await screen.findByText("From profile lead.")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("combobox", { name: "Credential" }));
+  await userEvent.click(await screen.findByRole("option", { name: /work/ }));
+  await waitFor(() => expect(screen.queryByText("From profile lead.")).toBeNull());
+});
+
 test("a profile picked, then cleared: what it filled goes, what was typed stays (Review Focus 1)", async () => {
   await open({
     details: {

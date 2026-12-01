@@ -309,7 +309,7 @@ function Spawning() {
                 {(() => {
                   const p = valid.get(name);
                   const refusal = p && refusalOf(p, spawner);
-                  return refusal ? <RefusalNote refusal={refusal} /> : null;
+                  return refusal ? <RefusalNote refusal={refusal} link /> : null;
                 })()}
               </span>
               <Button
@@ -371,7 +371,11 @@ function Credential() {
       name="credential"
       label="Credential"
       error={s.errors.credential}
-      help={s.notes.credential ?? added}
+      help={
+        s.notes.credential ??
+        added ??
+        (s.credentialFromProfile ? `From profile ${s.credentialFromProfile}.` : undefined)
+      }
       action={trigger}
       below={form}
     >

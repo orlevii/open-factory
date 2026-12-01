@@ -201,6 +201,28 @@ test("rows: a local Codex profile carries the persistent Local · full access ba
   expect(within(rowOf("Cc")).queryByText("Local · full access")).toBeNull();
 });
 
+test("rows: the harness reads under the description, then the Local badge when present", async () => {
+  mockApi({
+    "GET /api/harnesses": () => json(harnessesBothBody),
+    "GET /api/profiles": () =>
+      json({
+        dir: "/d",
+        profiles: [
+          { ...summary({ name: "dev", displayName: "Dev" }), harness: "codex", runtime: "local" },
+          { ...summary({ name: "cc", displayName: "Cc" }), harness: "claude", runtime: "docker" },
+        ],
+      }),
+  });
+  renderApp("/profiles", alice);
+  await screen.findByRole("link", { name: "Dev" });
+  const rowOf = (n: string) => screen.getByRole("link", { name: n }).closest("li") as HTMLElement;
+  await within(rowOf("Dev")).findByText("Local · full access");
+  expect(within(rowOf("Dev")).getByText("Local · full access").closest("p")).toHaveTextContent(
+    "Codex · Local · full access",
+  );
+  expect(within(rowOf("Cc")).getByText("Claude Code")).toBeInTheDocument();
+});
+
 test("rows: ⋯ offers Create agent from this profile, which opens New agent with it (DR6); a profile with errors has none", async () => {
   mockApi({
     "GET /api/profiles": () =>

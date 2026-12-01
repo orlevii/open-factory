@@ -85,7 +85,7 @@ describe("ChatgptSignIn", () => {
         "Device sign-in is beta: turn it on in ChatGPT → Settings → Security first.",
       ),
     ).toBeVisible();
-    expect(screen.getByText("API keys are recommended for large fleets.")).toBeVisible();
+    expect(screen.queryByText(/API keys are recommended/)).toBeNull();
     const badge = screen.getByText("Untested · beta");
     // The icon rides with the words: the badge is never colour alone.
     expect(badge.querySelector("svg")).not.toBeNull();
@@ -101,6 +101,8 @@ describe("ChatgptSignIn", () => {
     renderPanel();
     start();
     const link = await screen.findByRole("link", { name: URL_ });
+    const line = screen.getByText("Open this link, sign in to ChatGPT and enter this code.");
+    expect(line.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(link).toHaveAttribute("href", URL_);
     expect(link).toHaveAttribute("target", "_blank");
     expect(link).toHaveAccessibleDescription("Opens ChatGPT in a new tab");
@@ -136,37 +138,39 @@ describe("ChatgptSignIn", () => {
     expect(screen.queryByText(SPACED)).toBeNull();
   });
 
-  it("expired shows The code expired. Start sign-in again. and keeps the last code visible until a new start", async () => {
+  it("expired shows the message and Start sign-in again, with the stale code and link hidden", async () => {
     routes[START] = () => ok({ attempt: view() });
     routes[WAIT] = () => ok({ attempt: later({ state: "expired" }) });
     renderPanel();
     start();
     expect(await screen.findByText("The code expired. Start sign-in again.")).toBeVisible();
-    expect(screen.getByText(SPACED)).toBeInTheDocument();
-    // A new start clears it.
-    routes[START] = () => new Promise<Response>(() => {});
-    start();
-    await waitFor(() => expect(screen.queryByText(SPACED)).toBeNull());
+    expect(screen.queryByText(SPACED)).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
+    // A new start goes again.
+    fireEvent.click(screen.getByRole("button", { name: "Start sign-in again" }));
+    await waitFor(() => expect(count(START)).toBe(2));
   });
 
-  it.each([
-    ["added", "Added team-chatgpt"],
-    ["updated", "Updated team-chatgpt"],
-  ] as const)("success (%s) toasts and hands the result to the host", async (outcome, text) => {
-    routes[START] = () => ok({ attempt: view() });
-    routes[WAIT] = () => ok({ attempt: later({ state: "settled", outcome }) });
-    const { onDone } = renderPanel();
-    start();
-    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
-    expect(onDone).toHaveBeenCalledWith({ name: "team-chatgpt", outcome });
-    expect(notify).toHaveBeenCalledTimes(1);
-    expect(notify).toHaveBeenCalledWith({ text });
-  });
+  it.each(["added", "updated"] as const)(
+    "success (%s) hands the result to the host and toasts nothing itself",
+    async (outcome) => {
+      routes[START] = () => ok({ attempt: view() });
+      routes[WAIT] = () => ok({ attempt: later({ state: "settled", outcome }) });
+      const { onDone } = renderPanel();
+      start();
+      await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+      expect(onDone).toHaveBeenCalledWith({ name: "team-chatgpt", outcome });
+      expect(notify).not.toHaveBeenCalled();
+    },
+  );
 
   it.each([
     [undefined, "The sign-in didn't produce a usable login. Try again."],
     ["name_taken", "That name is already in use. Pick another name and try again."],
-    ["account_mismatch", "Sign in with the same ChatGPT account to replace this credential."],
+    [
+      "account_mismatch",
+      "That's a different ChatGPT account from team-chatgpt. Sign in with the same account, or add a new credential.",
+    ],
   ] as const)("failure (%s) shows the fixed message inline with Retry", async (failure, text) => {
     routes[START] = () => ok({ attempt: view() });
     routes[WAIT] = () =>
@@ -174,6 +178,8 @@ describe("ChatgptSignIn", () => {
     renderPanel();
     start();
     const alert = await screen.findByRole("alert");
+    expect(screen.queryByText(SPACED)).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
     expect(alert).toHaveTextContent(text);
     expect(alert.querySelector("svg")).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
@@ -205,6 +211,24 @@ describe("ChatgptSignIn", () => {
     await screen.findByText(SPACED);
     expect(count(CANCEL)).toBe(0);
     r.unmount();
+    await waitFor(() => expect(count(CANCEL)).toBe(1));
+  });
+
+  it("closing while the start is in flight cancels the attempt once the response arrives", async () => {
+    let answer: (r: Response) => void = () => {};
+    routes[START] = () => new Promise<Response>((r) => (answer = r));
+    routes[CANCEL] = () => ok(null, 204);
+    const qc = new QueryClient();
+    const r = render(
+      <QueryClientProvider client={qc}>
+        <ChatgptSignIn purpose="create" name="team-chatgpt" />
+      </QueryClientProvider>,
+    );
+    start();
+    await waitFor(() => expect(count(START)).toBe(1));
+    r.unmount();
+    expect(count(CANCEL)).toBe(0);
+    answer(ok({ attempt: view() }));
     await waitFor(() => expect(count(CANCEL)).toBe(1));
   });
 

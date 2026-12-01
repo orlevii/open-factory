@@ -85,7 +85,7 @@ export function buildRuntimeSpec(i: {
   ref: string;
   workdir: string;
   env: Record<string, string>;
-  claudeBin: string;
+  bin: string;
   config: Pick<AgentRunConfig, "runtime" | "model" | "effort" | "permissionMode">;
   mounts: Mount[];
 }): AgentRuntimeSpec {
@@ -94,11 +94,11 @@ export function buildRuntimeSpec(i: {
     ref: i.ref,
     cwd: i.workdir,
     env: i.env,
-    claudeBin: i.claudeBin,
+    bin: i.bin,
     runtime: i.config.runtime,
     ...(i.config.model ? { model: i.config.model } : {}),
     ...(i.config.effort ? { effort: i.config.effort } : {}),
-    permissionMode: i.config.permissionMode,
+    harness: { id: "claude", permissionMode: i.config.permissionMode },
     mounts: i.mounts,
   };
 }

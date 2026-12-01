@@ -295,7 +295,7 @@ test("runtime spec from the snapshot", () => {
       ref: "p3dh8vcn",
       workdir: "/w",
       env: {},
-      claudeBin: "claude",
+      bin: "claude",
       config,
       mounts: [],
     }),
@@ -304,11 +304,11 @@ test("runtime spec from the snapshot", () => {
     ref: "p3dh8vcn",
     cwd: "/w",
     env: {},
-    claudeBin: "claude",
+    bin: "claude",
     runtime: "local",
     model: "haiku",
     effort: "high",
-    permissionMode: "auto",
+    harness: { id: "claude", permissionMode: "auto" },
     mounts: [],
   });
 });
@@ -320,7 +320,7 @@ test("model and effort are omitted when the snapshot sets none", () => {
     ref: "p3dh8vcn",
     workdir: "/w",
     env: {},
-    claudeBin: "claude",
+    bin: "claude",
     config,
     mounts: [],
   });

@@ -10,9 +10,9 @@ const spec: AgentRuntimeSpec = {
   ref: "dev",
   cwd: mkdtempSync(path.join(tmpdir(), "agent-")),
   env: { PATH: process.env.PATH ?? "" },
-  claudeBin: "/bin/sh",
+  bin: "/bin/sh",
   runtime: "local",
-  permissionMode: "auto",
+  harness: { id: "claude", permissionMode: "auto" },
   mounts: [],
 };
 

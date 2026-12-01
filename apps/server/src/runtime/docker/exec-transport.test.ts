@@ -79,11 +79,11 @@ const spec: AgentRuntimeSpec = {
   ref: "dev",
   cwd: "/home/agent/workspace",
   env: { CLAUDE_CONFIG_DIR: "/home/agent/workspace/.claude-config", OPEN_FACTORY_URL: "http://x" },
-  claudeBin: "/usr/local/bin/claude",
+  bin: "/usr/local/bin/claude",
   runtime: "docker",
-  permissionMode: "auto",
+  harness: { id: "claude", permissionMode: "auto" },
   mounts: [],
-  docker: { containerId: "c1", claudeBin: "claude" },
+  docker: { containerId: "c1", bin: "claude" },
 };
 
 const transport = (d: ReturnType<typeof fakeDocker>, args: string[] = ["-p"]) =>

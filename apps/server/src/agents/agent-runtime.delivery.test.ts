@@ -65,9 +65,9 @@ async function makeRuntime(
         ref: a.id,
         cwd: "/w",
         env: { TOKEN_SEEN: "yes" },
-        claudeBin: "claude",
+        bin: "claude",
         runtime: "local",
-        permissionMode: "auto",
+        harness: { id: "claude", permissionMode: "auto" },
         mounts: [],
         effective: testEffective(),
       };

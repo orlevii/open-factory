@@ -245,7 +245,7 @@ test("Docker: the stored file is under the workdir mount the container sees and 
     ref: "dev",
     workdir: wd,
     env: {},
-    claudeBin: "/usr/local/bin/claude",
+    bin: "/usr/local/bin/claude",
     config: { runtime: "docker", permissionMode: "auto" } as Parameters<
       typeof buildRuntimeSpec
     >[0]["config"],

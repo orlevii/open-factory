@@ -7,9 +7,9 @@ const spec = (p: Partial<AgentRuntimeSpec> = {}): AgentRuntimeSpec => ({
   ref: "a",
   cwd: "/w",
   env: {},
-  claudeBin: "claude",
+  bin: "claude",
   runtime: "local",
-  permissionMode: "auto",
+  harness: { id: "claude", permissionMode: "auto" },
   mounts: [],
   ...p,
 });
@@ -49,7 +49,7 @@ test("auto mode", () => {
 });
 
 test("bypass uses --dangerously-skip-permissions and no --permission-mode", () => {
-  const a = buildClaudeArgs(spec({ permissionMode: "bypass" }), {});
+  const a = buildClaudeArgs(spec({ harness: { id: "claude", permissionMode: "bypass" } }), {});
   expect(a).toContain("--dangerously-skip-permissions");
   expect(a).not.toContain("--permission-mode");
   expect(a).toContain("--include-partial-messages");

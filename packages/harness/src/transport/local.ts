@@ -7,7 +7,7 @@ import type { Transport, TransportExit } from "./types.ts";
 /** Spawns the claude binary on the host: detached (own process group, so a terminal Ctrl+C reaches only
  *  the server, which stops us gracefully), env = spec.env. */
 export function localTransport(spec: AgentRuntimeSpec, args: string[]): Transport {
-  const child = spawn(spec.claudeBin, args, {
+  const child = spawn(spec.bin, args, {
     cwd: spec.cwd,
     env: spec.env,
     stdio: ["pipe", "pipe", "pipe"],

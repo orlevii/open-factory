@@ -2870,7 +2870,7 @@ export class AgentRuntime {
       container = await this.ensureContainer(spec, dockerLaunch);
       spec = {
         ...spec,
-        docker: { containerId: container.containerId, claudeBin: this.dockerDeps().claudeBin },
+        docker: { containerId: container.containerId, bin: this.dockerDeps().claudeBin },
       };
     }
     let resumeSessionId: string | undefined;
@@ -2946,7 +2946,7 @@ export class AgentRuntime {
       const { dropped } = await this.d.store.saveCommands(
         this.agent.id,
         list,
-        proc.claudeCodeVersion ?? null,
+        proc.harnessVersion ?? null,
       );
       if (dropped)
         this.d.log.warn({ agent: this.agent.handle, dropped }, "dropped malformed command entries");

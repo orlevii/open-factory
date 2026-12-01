@@ -411,7 +411,7 @@ export function createPrepareStart(d: {
           },
           config.runtime,
         ),
-        claudeBin: d.config.claudeBin,
+        bin: d.config.claudeBin,
         config,
         mounts: prepared.mounts,
       });

@@ -1,5 +1,6 @@
 import { ApiError } from "@open-factory/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { CircleAlert } from "lucide-react";
 import { useRef, useState } from "react";
 import { useOutcome } from "@/components/forms/form-outcome";
 import { useFieldErrors } from "@/components/forms/use-field-errors";
@@ -31,12 +32,31 @@ const LINK = "[data-sign-in-link]";
 export default function SignInAgainSheet(
   props: BodyProps<{ kind: "sign-in-again"; name: string }>,
 ) {
-  const { data: credentials } = useQuery(credentialsQueryOptions);
+  const { data: credentials, isError } = useQuery(credentialsQueryOptions);
+  if (credentials === undefined && isError) return <LoadFailed close={props.close} />;
   if (credentials === undefined) return <BodySkeleton kind="sign-in-again" />;
   const kind = credentials.find((c) => c.name === props.spec.name)?.kind;
   if (kind === "chatgpt") return <ChatgptReplaceBody {...props} />;
   if (kind === "api_key") return <ReplaceKeyBody {...props} />;
   return <ClaudeSignInBody {...props} />;
+}
+
+function LoadFailed({ close }: { close(): void }) {
+  return (
+    <>
+      <SheetBody className="field-stack content-start">
+        <p role="alert" className="flex items-start gap-1.5 text-sm text-destructive">
+          <CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+          Couldn't load this credential.
+        </p>
+      </SheetBody>
+      <SheetFooter className="pt-2">
+        <Button type="button" variant="ghost" onClick={close}>
+          Close
+        </Button>
+      </SheetFooter>
+    </>
+  );
 }
 
 function ChatgptReplaceBody({ spec, close }: BodyProps<{ kind: "sign-in-again"; name: string }>) {

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
   type AgentRuntimeSpec,
@@ -119,6 +119,31 @@ export class CodexDeviceLogin {
   ) {
     this.setTimer = d.setTimer ?? setTimeout;
     this.clearTimer = d.clearTimer ?? clearTimeout;
+  }
+
+  /**
+   * Removes throwaway homes a crash left under the login dir (one may hold a finished auth.json). Run once at boot.
+   * Only direct child directories are removed, never followed through a symlink, never outside the login dir.
+   */
+  async sweep(): Promise<void> {
+    const live = new Set([...this.attempts.values()].map((a) => path.basename(a.home)));
+    let names: string[];
+    try {
+      names = await readdir(this.d.loginDir);
+    } catch {
+      return;
+    }
+    for (const n of names) {
+      if (live.has(n)) continue;
+      const p = path.join(this.d.loginDir, n);
+      try {
+        const st = await lstat(p);
+        if (st.isSymbolicLink()) await rm(p, { force: true });
+        else if (st.isDirectory()) await rm(p, { recursive: true, force: true });
+      } catch {
+        // Best effort: a leftover that can't be removed stays for the next boot.
+      }
+    }
   }
 
   view(userId: string): CodexAttemptView | null {

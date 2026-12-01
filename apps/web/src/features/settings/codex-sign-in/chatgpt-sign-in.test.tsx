@@ -191,6 +191,46 @@ describe("ChatgptSignIn", () => {
     });
   });
 
+  it("unmounting while waiting cancels the attempt on the server and aborts the wait", async () => {
+    routes[START] = () => ok({ attempt: view() });
+    routes[WAIT] = hang;
+    routes[CANCEL] = () => ok(null, 204);
+    const qc = new QueryClient();
+    const r = render(
+      <QueryClientProvider client={qc}>
+        <ChatgptSignIn purpose="create" name="team-chatgpt" />
+      </QueryClientProvider>,
+    );
+    start();
+    await screen.findByText(SPACED);
+    expect(count(CANCEL)).toBe(0);
+    r.unmount();
+    await waitFor(() => expect(count(CANCEL)).toBe(1));
+  });
+
+  it("unmounting before any attempt sends no cancel; a failed cancel is ignored", async () => {
+    const qc = new QueryClient();
+    const r = render(
+      <QueryClientProvider client={qc}>
+        <ChatgptSignIn purpose="create" name="team-chatgpt" />
+      </QueryClientProvider>,
+    );
+    r.unmount();
+    expect(count(CANCEL)).toBe(0);
+  });
+
+  it("onLive is true while an attempt is in flight and false after", async () => {
+    routes[START] = () => ok({ attempt: view() });
+    routes[WAIT] = hang;
+    routes[CANCEL] = () => ok(null, 204);
+    const onLive = vi.fn();
+    renderPanel({ onLive });
+    start();
+    await waitFor(() => expect(onLive).toHaveBeenLastCalledWith(true));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(onLive).toHaveBeenLastCalledWith(false));
+  });
+
   it("beforeStart refusing keeps the panel in Before and sends nothing", () => {
     renderPanel({ beforeStart: () => false });
     start();

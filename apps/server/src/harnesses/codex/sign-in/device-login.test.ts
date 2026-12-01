@@ -1,4 +1,13 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -342,5 +351,26 @@ describe("CodexDeviceLogin", () => {
       code: "sign_in_busy",
       message: MSG.signInBusy,
     });
+  });
+
+  it("sweep removes stale homes (with their auth.json), keeps the base dir, never follows symlinks", async () => {
+    const stale = path.join(loginDir, "stale-1");
+    mkdirSync(stale, { recursive: true });
+    writeFileSync(path.join(stale, "auth.json"), "FAKE");
+    const outside = path.join(root, "outside");
+    mkdirSync(outside);
+    writeFileSync(path.join(outside, "keep.txt"), "keep");
+    symlinkSync(outside, path.join(loginDir, "link"));
+    const { login } = make("codex-login-silent");
+    await login.sweep();
+    expect(existsSync(stale)).toBe(false);
+    expect(existsSync(path.join(loginDir, "link"))).toBe(false);
+    expect(existsSync(path.join(outside, "keep.txt"))).toBe(true);
+    expect(existsSync(loginDir)).toBe(true);
+  });
+
+  it("sweep with no login dir is a no-op", async () => {
+    const { login } = make("codex-login-silent");
+    await expect(login.sweep()).resolves.toBeUndefined();
   });
 });

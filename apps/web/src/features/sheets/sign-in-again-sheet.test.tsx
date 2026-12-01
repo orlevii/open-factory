@@ -269,3 +269,28 @@ it("an api_key credential opens a key field labelled Replace key and saves it", 
   await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
   expect(bodyOf("PUT /api/credentials/work/value")).toEqual({ value: "sk-test-FAKE-0000" });
 });
+
+it("a failed credentials read shows a fixed message and Close, not the skeleton", async () => {
+  routes["GET /api/credentials"] = () => ok({ error: { code: "boom", message: "x" } }, 500);
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const close = vi.fn();
+  render(
+    <QueryClientProvider client={qc}>
+      <Sheet open onOpenChange={() => {}}>
+        <SheetContent>
+          <SheetHeader>
+            <SheetTitle>Sign in again</SheetTitle>
+          </SheetHeader>
+          <SignInAgainSheet
+            spec={{ kind: "sign-in-again", name: "work" }}
+            sheetId={1}
+            close={close}
+          />
+        </SheetContent>
+      </Sheet>
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("Couldn't load this credential.")).toBeVisible();
+  fireEvent.click(screen.getAllByRole("button", { name: "Close" }).at(-1) as HTMLElement);
+  expect(close).toHaveBeenCalledTimes(1);
+});

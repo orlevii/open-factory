@@ -26,15 +26,20 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:03.000Z",
     "event": {
-      "blockIndex": 1,
+      "args": {
+        "background": true,
+        "command": "sleep 600; echo BGDONE-dstop > bg-dstop.marker",
+        "description": "Sleep 600s then write done marker",
+        "op": "shell"
+      },
+      "callId": "toolu_01QcWbxfGpZ6kX1ho9mFKQjr",
       "input": {
         "command": "sleep 600; echo BGDONE-dstop > bg-dstop.marker",
         "description": "Sleep 600s then write done marker",
         "run_in_background": true
       },
-      "messageId": "msg_011ChArgKGyxY1xPxSfHxD5F",
+      "itemKey": "msg_011ChArgKGyxY1xPxSfHxD5F:1",
       "name": "Bash",
-      "toolUseId": "toolu_01QcWbxfGpZ6kX1ho9mFKQjr",
       "type": "tool_call"
     },
     "seq": 3,
@@ -44,14 +49,16 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:04.000Z",
     "event": {
-      "blockIndex": 2,
+      "args": {
+        "op": "other"
+      },
+      "callId": "toolu_01HHXQPrFJa223jKM4PR2BhG",
       "input": {
         "max_results": 1,
         "query": "select:Monitor"
       },
-      "messageId": "msg_011ChArgKGyxY1xPxSfHxD5F",
+      "itemKey": "msg_011ChArgKGyxY1xPxSfHxD5F:2",
       "name": "ToolSearch",
-      "toolUseId": "toolu_01HHXQPrFJa223jKM4PR2BhG",
       "type": "tool_call"
     },
     "seq": 4,
@@ -77,8 +84,8 @@
       "tasks": [
         {
           "description": "Sleep 600s then write done marker",
-          "taskId": "bpupbge3t",
-          "taskType": "local_bash"
+          "kind": "shell",
+          "taskId": "bpupbge3t"
         }
       ],
       "type": "background_tasks"
@@ -90,10 +97,11 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:07.000Z",
     "event": {
+      "callId": "toolu_01QcWbxfGpZ6kX1ho9mFKQjr",
+      "command": "sleep 600; echo BGDONE-dstop > bg-dstop.marker",
       "description": "Sleep 600s then write done marker",
+      "kind": "shell",
       "taskId": "bpupbge3t",
-      "taskType": "local_bash",
-      "toolUseId": "toolu_01QcWbxfGpZ6kX1ho9mFKQjr",
       "type": "background_task_started"
     },
     "seq": 7,
@@ -103,14 +111,14 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:08.000Z",
     "event": {
-      "content": "Command running in background with ID: bpupbge3t. Output is being written to: /tmp/claude-uid/-spike-work-dock/c12c4541-31e7-4e15-a671-1e83a4ea02eb/tasks/bpupbge3t.output. You will be notified when it completes. To check interim output, use Read on that file path.",
-      "isError": false,
-      "meta": {
+      "callId": "toolu_01QcWbxfGpZ6kX1ho9mFKQjr",
+      "detail": {
         "backgroundTaskId": "bpupbge3t",
         "interrupted": false,
-        "tool": "Bash"
+        "op": "shell"
       },
-      "toolUseId": "toolu_01QcWbxfGpZ6kX1ho9mFKQjr",
+      "isError": false,
+      "text": "Command running in background with ID: bpupbge3t. Output is being written to: /tmp/claude-uid/-spike-work-dock/c12c4541-31e7-4e15-a671-1e83a4ea02eb/tasks/bpupbge3t.output. You will be notified when it completes. To check interim output, use Read on that file path.",
       "type": "tool_result"
     },
     "seq": 8,
@@ -120,9 +128,9 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:09.000Z",
     "event": {
-      "content": "[tool_reference Monitor]",
+      "callId": "toolu_01HHXQPrFJa223jKM4PR2BhG",
       "isError": false,
-      "toolUseId": "toolu_01HHXQPrFJa223jKM4PR2BhG",
+      "text": "[tool_reference Monitor]",
       "type": "tool_result"
     },
     "seq": 9,
@@ -132,15 +140,17 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:10.000Z",
     "event": {
-      "blockIndex": 1,
+      "args": {
+        "op": "other"
+      },
+      "callId": "toolu_01FiWor9zUnvZeENS3gdzCQ8",
       "input": {
         "command": "while true; do echo tick-dstop-$(date +%s); sleep 20; done",
         "description": "Heartbeat tick every 20 seconds",
         "timeout_ms": 300000
       },
-      "messageId": "msg_011ChArgVpVrYnMGdBj8ySCt",
+      "itemKey": "msg_011ChArgVpVrYnMGdBj8ySCt:1",
       "name": "Monitor",
-      "toolUseId": "toolu_01FiWor9zUnvZeENS3gdzCQ8",
       "type": "tool_call"
     },
     "seq": 10,
@@ -153,13 +163,13 @@
       "tasks": [
         {
           "description": "Sleep 600s then write done marker",
-          "taskId": "bpupbge3t",
-          "taskType": "local_bash"
+          "kind": "shell",
+          "taskId": "bpupbge3t"
         },
         {
           "description": "Heartbeat tick every 20 seconds",
-          "taskId": "bk755qtvc",
-          "taskType": "local_bash"
+          "kind": "shell",
+          "taskId": "bk755qtvc"
         }
       ],
       "type": "background_tasks"
@@ -171,10 +181,14 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:12.000Z",
     "event": {
+      "callId": "toolu_01FiWor9zUnvZeENS3gdzCQ8",
+      "command": "while true; do echo tick-dstop-$(date +%s); sleep 20; done",
       "description": "Heartbeat tick every 20 seconds",
+      "kind": "monitor",
+      "monitor": {
+        "timeoutMs": 300000
+      },
       "taskId": "bk755qtvc",
-      "taskType": "local_bash",
-      "toolUseId": "toolu_01FiWor9zUnvZeENS3gdzCQ8",
       "type": "background_task_started"
     },
     "seq": 12,
@@ -184,9 +198,9 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:13.000Z",
     "event": {
-      "content": "Monitor started (task bk755qtvc, expires in 5m unless the source ends first; you get one notice at expiry — re-arm if you still need the watch). You will be notified on each event. Keep working — do not poll or sleep. Events may arrive while you are waiting for the user — an event is not their reply.",
+      "callId": "toolu_01FiWor9zUnvZeENS3gdzCQ8",
       "isError": false,
-      "toolUseId": "toolu_01FiWor9zUnvZeENS3gdzCQ8",
+      "text": "Monitor started (task bk755qtvc, expires in 5m unless the source ends first; you get one notice at expiry — re-arm if you still need the watch). You will be notified on each event. Keep working — do not poll or sleep. Events may arrive while you are waiting for the user — an event is not their reply.",
       "type": "tool_result"
     },
     "seq": 13,
@@ -196,8 +210,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:14.000Z",
     "event": {
-      "blockIndex": 0,
-      "messageId": "msg_011ChArgevSBEFCzMkQzWCfM",
+      "itemKey": "msg_011ChArgevSBEFCzMkQzWCfM:0",
       "text": "Both are running: the 600s background sleep that writes `bg-dstop.marker`, and the 20-second tick Monitor.",
       "type": "assistant_text"
     },
@@ -208,8 +221,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:15.000Z",
     "event": {
-      "cacheReadTokens": 71204,
       "cacheWriteTokens": 19667,
+      "cachedInputTokens": 71204,
       "costUsd": 0.0049790400000000005,
       "durationMs": 5464,
       "inputTokens": 6,
@@ -246,8 +259,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:18.000Z",
     "event": {
-      "blockIndex": 1,
-      "messageId": "msg_011ChArgi5SPyWMDCAwJSLPn",
+      "itemKey": "msg_011ChArgi5SPyWMDCAwJSLPn:1",
       "text": "Heartbeat tick received; the monitor is still running. The 600s background sleep hasn't finished yet, so `bg-dstop.marker` isn't written.",
       "type": "assistant_text"
     },
@@ -258,8 +270,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:19.000Z",
     "event": {
-      "cacheReadTokens": 34298,
       "cacheWriteTokens": 295,
+      "cachedInputTokens": 34298,
       "costUsd": 0.00046138000000000006,
       "durationMs": 1097,
       "inputTokens": 4,
@@ -288,7 +300,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:21.000Z",
     "event": {
-      "status": "stopped",
+      "outcome": "stopped",
       "summary": "Sleep 600s then write done marker",
       "taskId": "bpupbge3t",
       "type": "background_task_finished"
@@ -300,7 +312,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:22.000Z",
     "event": {
-      "status": "stopped",
+      "outcome": "stopped",
       "summary": "Heartbeat tick every 20 seconds",
       "taskId": "bk755qtvc",
       "type": "background_task_finished"
@@ -315,8 +327,8 @@
       "tasks": [
         {
           "description": "Sleep 600s then write done marker",
-          "taskId": "bpupbge3t",
-          "taskType": "local_bash"
+          "kind": "shell",
+          "taskId": "bpupbge3t"
         }
       ],
       "type": "background_tasks"

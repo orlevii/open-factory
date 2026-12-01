@@ -26,8 +26,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:03.000Z",
     "event": {
-      "blockIndex": 0,
-      "messageId": "msg_011ChAoxd2fyVHSsbeNdFCHv",
+      "itemKey": "msg_011ChAoxd2fyVHSsbeNdFCHv:0",
       "text": "ACK1",
       "type": "assistant_text"
     },
@@ -51,8 +50,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:05.000Z",
     "event": {
-      "cacheReadTokens": 14853,
       "cacheWriteTokens": 46997,
+      "cachedInputTokens": 14853,
       "costUsd": 0.00955113,
       "durationMs": 1175,
       "inputTokens": 2,
@@ -100,8 +99,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:09.000Z",
     "event": {
-      "blockIndex": 0,
-      "messageId": "msg_011ChAoxh9EL8nW1D3NkCTez",
+      "itemKey": "msg_011ChAoxh9EL8nW1D3NkCTez:0",
       "text": "ACK2",
       "type": "assistant_text"
     },
@@ -112,8 +110,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:10.000Z",
     "event": {
-      "cacheReadTokens": 54640,
       "cacheWriteTokens": 50051,
+      "cachedInputTokens": 54640,
       "costUsd": 0.052799,
       "durationMs": 899,
       "inputTokens": 2,
@@ -163,8 +161,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:14.000Z",
     "event": {
-      "blockIndex": 1,
-      "messageId": "msg_011ChAoyNGC7izjwjYkRJZCm",
+      "itemKey": "msg_011ChAoyNGC7izjwjYkRJZCm:1",
       "text": "ACK3",
       "type": "assistant_text"
     },
@@ -175,8 +172,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:15.000Z",
     "event": {
-      "cacheReadTokens": 115243,
       "cacheWriteTokens": 59552,
+      "cachedInputTokens": 115243,
       "costUsd": 0.024354180000000003,
       "durationMs": 10881,
       "inputTokens": 2162,
@@ -226,8 +223,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:19.000Z",
     "event": {
-      "blockIndex": 1,
-      "messageId": "msg_011ChAoz3LgUK9hTFLT8n4S6",
+      "itemKey": "msg_011ChAoz3LgUK9hTFLT8n4S6:1",
       "text": "ACK4",
       "type": "assistant_text"
     },
@@ -251,8 +247,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:21.000Z",
     "event": {
-      "cacheReadTokens": 84952,
       "cacheWriteTokens": 55700,
+      "cachedInputTokens": 84952,
       "costUsd": 0.01306827,
       "durationMs": 7602,
       "inputTokens": 2162,
@@ -302,8 +298,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:25.000Z",
     "event": {
-      "blockIndex": 1,
-      "messageId": "msg_011ChAozhydPWEHLLKDCE64j",
+      "itemKey": "msg_011ChAozhydPWEHLLKDCE64j:1",
       "text": "ACK5",
       "type": "assistant_text"
     },
@@ -314,8 +309,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:26.000Z",
     "event": {
-      "cacheReadTokens": 85300,
       "cacheWriteTokens": 54147,
+      "cachedInputTokens": 85300,
       "costUsd": 0.012985350000000001,
       "durationMs": 9432,
       "inputTokens": 2162,
@@ -365,8 +360,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:30.000Z",
     "event": {
-      "blockIndex": 1,
-      "messageId": "msg_011ChAp1PiovshTbVX4FY6Zd",
+      "itemKey": "msg_011ChAp1PiovshTbVX4FY6Zd:1",
       "text": "FINAL",
       "type": "assistant_text"
     },
@@ -377,8 +371,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:31.000Z",
     "event": {
-      "cacheReadTokens": 83783,
       "cacheWriteTokens": 17495,
+      "cachedInputTokens": 83783,
       "costUsd": 0.005549455,
       "durationMs": 8762,
       "inputTokens": 2162,

@@ -26,8 +26,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:03.000Z",
     "event": {
-      "blockIndex": 0,
-      "messageId": "msg_011ChGefbsiqnKFNSNNagpEe",
+      "itemKey": "msg_011ChGefbsiqnKFNSNNagpEe:0",
       "text": "# The History of Lighthouses\n\nFor as long as people have travelled by sea, they have needed ways to find their way home. The lighthouse is one of humanity's oldest answers to that problem: a fixed beacon, built on a headland, reef, or harbour, that tells a sailor where land lies and where danger waits.\n\nThe most famous early example was the Pharos of Alexandria, built around 280 BCE during the reign of Ptolemy II on the small island of Pharos. Its tower rose several hundred feet, and at night a fire burned at its top, its light reflected by polished metal. Ancient writers praised it as one of the wonders of the world. Its design influenced the word itself: in many languages, \"pharos\" or a variant of it still means l",
       "type": "assistant_text"
     },
@@ -38,8 +37,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:04.000Z",
     "event": {
-      "cacheReadTokens": 14941,
       "cacheWriteTokens": 4211,
+      "cachedInputTokens": 14941,
       "costUsd": 0.00111281,
       "durationMs": 2194,
       "inputTokens": 2,
@@ -76,8 +75,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:07.000Z",
     "event": {
-      "blockIndex": 0,
-      "messageId": "msg_011ChGefkabzeDsqiUjcWSfM",
+      "itemKey": "msg_011ChGefkabzeDsqiUjcWSfM:0",
       "text": "PONG",
       "type": "assistant_text"
     },
@@ -101,8 +99,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:09.000Z",
     "event": {
-      "cacheReadTokens": 15520,
       "cacheWriteTokens": 3917,
+      "cachedInputTokens": 15520,
       "costUsd": 0.0009413000000000001,
       "durationMs": 605,
       "inputTokens": 2,

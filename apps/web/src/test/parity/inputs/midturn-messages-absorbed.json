@@ -26,14 +26,18 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:03.000Z",
     "event": {
-      "blockIndex": 0,
+      "args": {
+        "command": "ping -c 15 127.0.0.1 | tail -1",
+        "description": "Ping localhost 15 times and show summary line",
+        "op": "shell"
+      },
+      "callId": "toolu_01FiN3gkJ7ZFMBKbZKggk8mz",
       "input": {
         "command": "ping -c 15 127.0.0.1 | tail -1",
         "description": "Ping localhost 15 times and show summary line"
       },
-      "messageId": "msg_011ChAmMyTHd6jn5yB4FoxQu",
+      "itemKey": "msg_011ChAmMyTHd6jn5yB4FoxQu:0",
       "name": "Bash",
-      "toolUseId": "toolu_01FiN3gkJ7ZFMBKbZKggk8mz",
       "type": "tool_call"
     },
     "seq": 3,
@@ -56,13 +60,13 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:05.000Z",
     "event": {
-      "content": "round-trip min/avg/max/stddev = 0.050/0.085/0.117/0.021 ms",
-      "isError": false,
-      "meta": {
+      "callId": "toolu_01FiN3gkJ7ZFMBKbZKggk8mz",
+      "detail": {
         "interrupted": false,
-        "tool": "Bash"
+        "op": "shell"
       },
-      "toolUseId": "toolu_01FiN3gkJ7ZFMBKbZKggk8mz",
+      "isError": false,
+      "text": "round-trip min/avg/max/stddev = 0.050/0.085/0.117/0.021 ms",
       "type": "tool_result"
     },
     "seq": 5,
@@ -72,8 +76,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:06.000Z",
     "event": {
-      "blockIndex": 1,
-      "messageId": "msg_011ChAmPApSLuQCMdPvqSRxL",
+      "itemKey": "msg_011ChAmPApSLuQCMdPvqSRxL:1",
       "text": "FIRSTDONE\nBANANA\nCHERRY",
       "type": "assistant_text"
     },
@@ -84,8 +87,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:07.000Z",
     "event": {
-      "cacheReadTokens": 37523,
       "cacheWriteTokens": 15894,
+      "cachedInputTokens": 37523,
       "costUsd": 0.00370193,
       "durationMs": 17967,
       "inputTokens": 4,

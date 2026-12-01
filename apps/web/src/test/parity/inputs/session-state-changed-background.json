@@ -26,15 +26,20 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:03.000Z",
     "event": {
-      "blockIndex": 0,
+      "args": {
+        "background": true,
+        "command": "sleep 8 && echo done",
+        "description": "Sleep 8 seconds then echo done",
+        "op": "shell"
+      },
+      "callId": "toolu_017jST9mX5iW4BSnfUzTiqxW",
       "input": {
         "command": "sleep 8 && echo done",
         "description": "Sleep 8 seconds then echo done",
         "run_in_background": true
       },
-      "messageId": "msg_011ChBexYQpFvmRLetxgaQam",
+      "itemKey": "msg_011ChBexYQpFvmRLetxgaQam:0",
       "name": "Bash",
-      "toolUseId": "toolu_017jST9mX5iW4BSnfUzTiqxW",
       "type": "tool_call"
     },
     "seq": 3,
@@ -60,8 +65,8 @@
       "tasks": [
         {
           "description": "Sleep 8 seconds then echo done",
-          "taskId": "blyobrhnr",
-          "taskType": "local_bash"
+          "kind": "shell",
+          "taskId": "blyobrhnr"
         }
       ],
       "type": "background_tasks"
@@ -73,10 +78,11 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:06.000Z",
     "event": {
+      "callId": "toolu_017jST9mX5iW4BSnfUzTiqxW",
+      "command": "sleep 8 && echo done",
       "description": "Sleep 8 seconds then echo done",
+      "kind": "shell",
       "taskId": "blyobrhnr",
-      "taskType": "local_bash",
-      "toolUseId": "toolu_017jST9mX5iW4BSnfUzTiqxW",
       "type": "background_task_started"
     },
     "seq": 6,
@@ -86,14 +92,14 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:07.000Z",
     "event": {
-      "content": "Command running in background with ID: blyobrhnr. Output is being written to: /tmp/claude-uid/-spike-probe-wd/fe07e3bd-5f19-43d1-abda-63cadc009f30/tasks/blyobrhnr.output. You will be notified when it completes. To check interim output, use Read on that file path.",
-      "isError": false,
-      "meta": {
+      "callId": "toolu_017jST9mX5iW4BSnfUzTiqxW",
+      "detail": {
         "backgroundTaskId": "blyobrhnr",
         "interrupted": false,
-        "tool": "Bash"
+        "op": "shell"
       },
-      "toolUseId": "toolu_017jST9mX5iW4BSnfUzTiqxW",
+      "isError": false,
+      "text": "Command running in background with ID: blyobrhnr. Output is being written to: /tmp/claude-uid/-spike-probe-wd/fe07e3bd-5f19-43d1-abda-63cadc009f30/tasks/blyobrhnr.output. You will be notified when it completes. To check interim output, use Read on that file path.",
       "type": "tool_result"
     },
     "seq": 7,
@@ -103,8 +109,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:08.000Z",
     "event": {
-      "blockIndex": 0,
-      "messageId": "msg_011ChBexgP3atZRmCuYHKZxb",
+      "itemKey": "msg_011ChBexgP3atZRmCuYHKZxb:0",
       "text": "started",
       "type": "assistant_text"
     },
@@ -115,8 +120,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:09.000Z",
     "event": {
-      "cacheReadTokens": 30432,
       "cacheWriteTokens": 6493,
+      "cachedInputTokens": 30432,
       "costUsd": 0.0016623200000000001,
       "durationMs": 2630,
       "inputTokens": 4,
@@ -144,7 +149,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:11.000Z",
     "event": {
-      "status": "completed",
+      "outcome": "completed",
       "summary": "Background command \"Sleep 8 seconds then echo done\" completed (exit code 0)",
       "taskId": "blyobrhnr",
       "type": "background_task_finished"
@@ -175,8 +180,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:14.000Z",
     "event": {
-      "blockIndex": 0,
-      "messageId": "msg_011ChBeyHCo9S4W4c4Se8X1Q",
+      "itemKey": "msg_011ChBeyHCo9S4W4c4Se8X1Q:0",
       "text": "finished",
       "type": "assistant_text"
     },
@@ -187,8 +191,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:15.000Z",
     "event": {
-      "cacheReadTokens": 18601,
       "cacheWriteTokens": 388,
+      "cachedInputTokens": 18601,
       "costUsd": 0.00026601,
       "durationMs": 646,
       "inputTokens": 4,

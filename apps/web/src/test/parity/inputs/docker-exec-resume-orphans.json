@@ -3,7 +3,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:01.000Z",
     "event": {
-      "status": "stopped",
+      "outcome": "stopped",
       "summary": "Orphaned by a previous Claude Code process exit and reported in an aggregate summary.",
       "taskId": "b8ajwfflh",
       "type": "background_task_finished"
@@ -15,7 +15,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:02.000Z",
     "event": {
-      "status": "stopped",
+      "outcome": "stopped",
       "summary": "Orphaned by a previous Claude Code process exit and reported in an aggregate summary.",
       "taskId": "bht0fycj5",
       "type": "background_task_finished"
@@ -50,8 +50,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:05.000Z",
     "event": {
-      "cacheReadTokens": 0,
       "cacheWriteTokens": 0,
+      "cachedInputTokens": 0,
       "costUsd": 0,
       "durationMs": 71,
       "inputTokens": 0,
@@ -88,14 +88,18 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:08.000Z",
     "event": {
-      "blockIndex": 1,
+      "args": {
+        "command": "ls -la bg-ekill.marker 2>&1; cat bg-ekill.marker 2>/dev/null; ls -la /tmp/claude-uid/-spike-work-dock/7d73a93c-8275-4cd3-84f1-552185c922dc/tasks/ 2>&1; pgrep -fl \"sleep 600\" 2>&1 | head -5; pgrep -fl \"tick-ekill\" 2>&1 | head -5",
+        "description": "Check marker file, task output, and running sleep/tick processes",
+        "op": "shell"
+      },
+      "callId": "toolu_01VDZgejTeNrqYUUsDu8aufU",
       "input": {
         "command": "ls -la bg-ekill.marker 2>&1; cat bg-ekill.marker 2>/dev/null; ls -la /tmp/claude-uid/-spike-work-dock/7d73a93c-8275-4cd3-84f1-552185c922dc/tasks/ 2>&1; pgrep -fl \"sleep 600\" 2>&1 | head -5; pgrep -fl \"tick-ekill\" 2>&1 | head -5",
         "description": "Check marker file, task output, and running sleep/tick processes"
       },
-      "messageId": "msg_011ChAs1ouws8sdYuDzAKZsp",
+      "itemKey": "msg_011ChAs1ouws8sdYuDzAKZsp:1",
       "name": "Bash",
-      "toolUseId": "toolu_01VDZgejTeNrqYUUsDu8aufU",
       "type": "tool_call"
     },
     "seq": 8,
@@ -118,13 +122,13 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:10.000Z",
     "event": {
-      "content": "ls: cannot access 'bg-ekill.marker': No such file or directory\ntotal 16\ndrwxr-xr-x 2 agent dialout 4096 Nov 18 18:25 .\ndrwx------ 4 agent dialout 4096 Nov 18 18:23 ..\n-rw-r--r-- 1 agent dialout    0 Nov 18 18:23 b8ajwfflh.output\n-rw-r--r-- 1 agent dialout   22 Nov 18 18:23 bht0fycj5.output\n-rw-r--r-- 1 agent dialout   63 Nov 18 18:25 bjur88uo6.output\n197 zsh\n198 sleep\n364 zsh\n364 zsh",
-      "isError": false,
-      "meta": {
+      "callId": "toolu_01VDZgejTeNrqYUUsDu8aufU",
+      "detail": {
         "interrupted": false,
-        "tool": "Bash"
+        "op": "shell"
       },
-      "toolUseId": "toolu_01VDZgejTeNrqYUUsDu8aufU",
+      "isError": false,
+      "text": "ls: cannot access 'bg-ekill.marker': No such file or directory\ntotal 16\ndrwxr-xr-x 2 agent dialout 4096 Nov 18 18:25 .\ndrwx------ 4 agent dialout 4096 Nov 18 18:23 ..\n-rw-r--r-- 1 agent dialout    0 Nov 18 18:23 b8ajwfflh.output\n-rw-r--r-- 1 agent dialout   22 Nov 18 18:23 bht0fycj5.output\n-rw-r--r-- 1 agent dialout   63 Nov 18 18:25 bjur88uo6.output\n197 zsh\n198 sleep\n364 zsh\n364 zsh",
       "type": "tool_result"
     },
     "seq": 10,
@@ -134,8 +138,7 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:11.000Z",
     "event": {
-      "blockIndex": 1,
-      "messageId": "msg_011ChAs21M2sVQ3EBokYxBVC",
+      "itemKey": "msg_011ChAs21M2sVQ3EBokYxBVC:1",
       "text": "- **Background sleep job (b8ajwfflh):** probably still running. A `sleep` process (PID 198) is alive, and `bg-ekill.marker` doesn't exist yet, so the 600s sleep hasn't finished. The restart notice marked it \"stopped,\" which conflicts with the process check, so I'm treating it as unresolved.\n- **Tick Monitor (bht0fycj5):** uncertain. Its output file has one 22-byte tick, and a zsh process (PID 364) matches the tick pattern, but the restart notice marked it stopped and its 30-minute timer has likely lapsed by now. I'd assume it's dead unless new ticks arrive.",
       "type": "assistant_text"
     },
@@ -146,8 +149,8 @@
     "agentRef": "dev-ref",
     "at": "2026-11-18T10:00:12.000Z",
     "event": {
-      "cacheReadTokens": 72775,
       "cacheWriteTokens": 6680,
+      "cachedInputTokens": 72775,
       "costUsd": 0.00247165,
       "durationMs": 5128,
       "inputTokens": 4,

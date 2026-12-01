@@ -271,7 +271,7 @@ export function AddCredentialForm({
         // readOnly, not disabled, so focus stays while the code is exchanged (spec §8.2).
         readOnly={busy || chatgptLive}
         aria-disabled={busy || chatgptLive || undefined}
-        aria-describedby={chatgptLive ? lockId : undefined}
+        {...(chatgptLive ? { "aria-describedby": lockId } : {})}
         autoComplete="off"
         autoCapitalize="none"
         spellCheck={false}

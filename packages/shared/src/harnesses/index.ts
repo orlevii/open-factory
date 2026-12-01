@@ -120,15 +120,3 @@ export const noSlashCommands = (label: string): string =>
 /** The refusal of any write that changes an agent's or a profile's `harness`, for every actor (spec §16). */
 export const HARNESS_FIXED = "An agent's harness can't change.";
 export * from "./api.ts";
-
-/**
- * The refusal of a credential that isn't for the agent's harness (spec §8): `who` is `@<handle>` for an agent, or
- * "this profile". Labels come from the registry, never a harness name written out.
- */
-export const credentialHarnessMismatch = (
-  credential: string,
-  credentialHarness: HarnessId,
-  agentHarness: HarnessId,
-  who: string,
-): string =>
-  `${credential} is a ${HARNESSES[credentialHarness].label} credential, but ${who} runs ${HARNESSES[agentHarness].label}.`;

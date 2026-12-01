@@ -69,6 +69,13 @@ beforeAll(async () => {
     kind: "oauth_token",
     valueEnc: t.app.vault.seal(TOKEN, `credentials:${credId}`),
   });
+  await t.db.insert(schema.credentials).values({
+    id: randomUUID(),
+    name: "team-key",
+    harness: "codex",
+    kind: "api_key",
+    valueEnc: Buffer.from("x"),
+  });
   await t.app.secrets.create({ key: "gh-key", displayName: "GitHub bot", value: SECRET });
   repo = mkdtempSync(path.join(tmpdir(), "repo-"));
   await t.app.projects.create({ name: "site", hostPath: repo });
@@ -188,6 +195,30 @@ test("create_profile without from writes the scaffold, lists it and publishes pr
   } finally {
     spy.mockRestore();
   }
+});
+
+test("create_profile with a credential writes it to profile.yaml", async () => {
+  const r = await call("hr-bot", "create_profile", {
+    harness: "codex",
+    name: "with-cred",
+    description: "Keyed",
+    credential: "team-key",
+  });
+  expect(r.err, r.text).toBe(false);
+  expect(parse(read("with-cred", "profile.yaml"))).toEqual({
+    description: "Keyed",
+    harness: "codex",
+    credential: "team-key",
+  });
+  const bad = await call("hr-bot", "create_profile", {
+    harness: "codex",
+    name: "bad-cred",
+    description: "Keyed",
+    credential: "work",
+  });
+  expect(bad.err).toBe(true);
+  expect(bad.text).toContain("work is a Claude Code credential; profile bad-cred runs on Codex.");
+  expect(existsSync(dirOf("bad-cred"))).toBe(false);
 });
 
 test("create_profile with from copies the files and skills, rewrites the identity and leaves files/ behind", async () => {

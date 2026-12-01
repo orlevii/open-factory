@@ -69,6 +69,8 @@ export const profileConfigSchema = z.object({
   permissionMode: z.enum(["auto", "bypass"]),
   model: modelSchema.optional(),
   effort: effortSchema.optional(),
+  /** A credential of this profile's harness, which a child spawned from it runs on (spec §8). */
+  credential: nameSchema.optional(),
   skills: z.array(hostSkillSchema),
   kits: z.array(nameSchema),
   secrets: z.record(z.string(), z.string()),
@@ -89,6 +91,7 @@ export const profileYamlShape = {
   permission_mode: z.enum(["auto", "bypass"]).optional(),
   model: modelSchema.optional(),
   effort: effortSchema.optional(),
+  credential: nameSchema.optional(),
   skills: z.array(hostSkillSchema).max(200).optional(),
   kits: kitsListSchema.optional(),
   secrets: secretsMapSchema.optional(),
@@ -124,6 +127,7 @@ export const profileYamlSchema = (name: string) =>
         permissionMode: y.permission_mode,
         ...(y.model ? { model: y.model } : {}),
         ...(y.effort ? { effort: y.effort } : {}),
+        ...(y.credential ? { credential: y.credential } : {}),
         skills: y.skills,
         kits: y.kits,
         secrets: y.secrets,
@@ -152,6 +156,10 @@ export const profileSummarySchema = z.object({
   runtime: z.enum(["docker", "local"]).optional(),
   /** Absent only when profile.yaml doesn't parse: the Create form lists a harness's own profiles. */
   harness: harnessIdSchema.optional(),
+  /** The credential the profile names, when it does. */
+  credential: nameSchema.optional(),
+  /** Claude Code's only: Codex has no permission mode. */
+  permissionMode: z.enum(["auto", "bypass"]).optional(),
   errors: z.number().int(),
   warnings: z.number().int(),
   /** How many agents list it in `may_spawn`. */

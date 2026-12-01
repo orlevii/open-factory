@@ -717,7 +717,7 @@ test.each([
         {
           file: "agent.yaml",
           path: "credential",
-          message: "openai is a Codex credential, but @dev runs Claude Code.",
+          message: "openai is a Codex credential; @dev runs on Claude Code.",
         },
       ],
     });

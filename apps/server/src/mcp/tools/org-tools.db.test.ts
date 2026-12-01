@@ -326,7 +326,7 @@ test("write_agent_file refuses a credential for another harness, and create_agen
     base_hash: yaml.hash,
   });
   expect(r.err).toBe(true);
-  expect(r.text).toContain("openai is a Codex credential, but @dev-1 runs Claude Code.");
+  expect(r.text).toContain("openai is a Codex credential; @dev-1 runs on Claude Code.");
   const c = await call("hr-bot", "create_agent", {
     harness: "claude",
     profile: "dev",
@@ -337,7 +337,7 @@ test("write_agent_file refuses a credential for another harness, and create_agen
     credential: "openai",
   });
   expect(c.err).toBe(true);
-  expect(c.text).toContain("openai is a Codex credential, but @wrong-cred runs Claude Code.");
+  expect(c.text).toContain("openai is a Codex credential; @wrong-cred runs on Claude Code.");
 });
 
 const filesOf = async (handle: string) => t.app.configs.getConfig(await t.refOf(handle));

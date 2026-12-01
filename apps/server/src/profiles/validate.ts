@@ -7,6 +7,7 @@ import {
   foreignConfigFile,
   HARNESS_CONFIG_FILES,
   HARNESSES,
+  type HarnessId,
   harnessIdSchema,
   isFactoryEnvName,
   isReservedEnvName,
@@ -19,6 +20,7 @@ import {
   schemaIssueMessage,
   settingsEnvRefused,
 } from "@open-factory/shared";
+import { credentialHarnessIssue } from "../agents/config-validate.ts";
 import { LOCAL_RUNTIME_DISABLED } from "../config.ts";
 import { FIELD_MSG } from "../field-messages.ts";
 import { type LibraryIndex, skillProblem } from "../library/library-index.ts";
@@ -27,6 +29,8 @@ import { parseCodexToml, parseJson, parseYaml } from "./parse.ts";
 
 export interface ValidationContext {
   secrets: Set<string>;
+  /** Each credential's name with the harness it is for: a profile's `credential` must be one of its own harness. */
+  credentials: Map<string, HarnessId>;
   /** The valid kits a `kits:` entry may name (`KitIndex.validNames`). */
   kits: Set<string>;
   /** Where every listed skill is resolved (spec §6.6). */
@@ -45,6 +49,8 @@ export type SecretCheck = "write" | "scan";
 export interface EffectiveContext extends ValidationContext {
   /** The profile folder, for the `skills/` link checks and the bundled skill names. */
   profileDir?: string;
+  /** The profile's folder name, for the credential refusal. */
+  profileName?: string;
   mode: SecretCheck;
 }
 
@@ -164,6 +170,21 @@ export async function validateEffective(
       if (isReservedEnvName(name)) t("error", ["secrets", name], MSG.reservedEnv);
       else if (!ctx.secrets.has(key))
         t(ctx.mode === "write" ? "error" : "warning", ["secrets", name], MSG.noSuchSecret);
+    }
+    // A credential of the profile's own harness (spec §8); constant messages, like a secret key. A deleted one warns
+    // at the scan, like a deleted secret.
+    if (config.credential !== undefined) {
+      const harness = ctx.credentials.get(config.credential);
+      if (harness === undefined)
+        t(ctx.mode === "write" ? "error" : "warning", ["credential"], MSG.noSuchCredential);
+      else {
+        const mismatch = credentialHarnessIssue(
+          { name: config.credential, harness },
+          `profile ${ctx.profileName ?? ""}`.trim(),
+          config.harness,
+        );
+        if (mismatch) t("error", ["credential"], mismatch);
+      }
     }
     // A missing or invalid kit: the same rule as a missing secret. The message names no kit.
     for (const [i, k] of config.kits.entries())
@@ -298,7 +319,14 @@ export async function validateProfile(
   }
 
   // Semantic rules (validateEffective).
-  const effective = await validateEffective({ yaml, settings, mcp }, { ...ctx, profileDir: dir });
+  const effective = await validateEffective(
+    { yaml, settings, mcp },
+    {
+      ...ctx,
+      profileDir: dir,
+      profileName: folderName,
+    },
+  );
   for (const i of effective)
     add(
       (i.file === "profile.yaml" || i.file === "skills") && i.path?.startsWith("profile.")

@@ -274,7 +274,7 @@ test("a spawned agent of the other harness is refused its spawner's credential: 
   const err = await prepareStart(child, { agentToken: "tok" }).catch((e) => e);
   expect(err).toBeInstanceOf(AgentStartError);
   expect(err).toMatchObject({
-    message: `work is a Claude Code credential, but @${child.handle} runs Codex.`,
+    message: `work is a Claude Code credential; @${child.handle} runs on Codex.`,
     fix: "credentials",
   });
   expect(delivered).toEqual([]);
@@ -292,7 +292,7 @@ test("a Claude agent whose credential is an OpenAI one is refused before deliver
   });
   const err = await prepareStart(child, { agentToken: "tok" }).catch((e) => e);
   expect(err).toBeInstanceOf(AgentStartError);
-  expect(err.message).toMatch(/^openai is a Codex credential, but @.+ runs Claude Code\.$/);
+  expect(err.message).toMatch(/^openai is a Codex credential; @.+ runs on Claude Code\.$/);
   expect(delivered).toEqual([]);
   const [row] = await t.sql`select rejected_at from credentials where id = 'c-openai'`;
   expect(row?.rejected_at).toBeNull();

@@ -4,7 +4,6 @@ import {
   agentYamlSchema,
   CONFIG_LIMITS,
   type ConfigDoc,
-  credentialHarnessMismatch,
   emptyDoc,
   HARNESS_FIXED,
   HARNESSES,
@@ -44,8 +43,10 @@ export type ConfigWrite = {
   /** The AGENTS.md being written, when it is. */
   afterPersona?: string;
   actor: Actor;
-  /** The agent's handle, for its refusals (an agent target); a profile's wording doesn't use it. */
+  /** The agent's handle, for its refusals (an agent target). */
   handle?: string;
+  /** The profile's folder name, for its refusals (a profile target). */
+  name?: string;
   /** What the references must name: registered projects, credentials, valid profiles, secret keys and valid kits. */
   refs: {
     projects: Set<string>;
@@ -154,6 +155,19 @@ export const localRefusalFor = (harness: HarnessId | undefined): string =>
     : LOCAL_RUNTIME_REFUSAL;
 
 /**
+ * The refusal of a credential that isn't for its subject's harness (spec §8): `subject` is `@<handle>` for an agent or
+ * `profile <name>`. Labels come from the registry, never a harness name written out. Null when they match.
+ */
+export const credentialHarnessIssue = (
+  cred: { name: string; harness: HarnessId },
+  subject: string,
+  subjectHarness: HarnessId,
+): string | null =>
+  cred.harness === subjectHarness
+    ? null
+    : `${cred.name} is a ${HARNESSES[cred.harness].label} credential; ${subject} runs on ${HARNESSES[subjectHarness].label}.`;
+
+/**
  * The one validator of a config write (spec §10.2), for every actor and every path (web form, raw editor, REST, org
  * tool, create). In order: the fixed harness, the schema, `settings.json` without `env`, env tier 1 (§7.4), references, the fixed runtime
  * (an agent actor can't change it; a human can, to local only while the factory allows it), then for an agent actor the I7 policy and the local-runtime rule. Any issue refuses
@@ -252,19 +266,15 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
     issue(yamlFile, "Pick a credential.", "credential");
   if (typeof yaml.credential === "string") {
     const credentialHarness = i.refs.credentials.get(yaml.credential);
-    if (credentialHarness === undefined)
-      issue(yamlFile, `Credential ${yaml.credential} doesn't exist.`, "credential");
-    else if (credentialHarness !== parsed.data.harness)
-      issue(
-        yamlFile,
-        credentialHarnessMismatch(
-          yaml.credential,
-          credentialHarness,
-          parsed.data.harness,
-          i.target === "profile" ? "this profile" : `@${i.handle ?? ""}`,
-        ),
-        "credential",
+    if (credentialHarness === undefined) issue(yamlFile, MSG.noSuchCredential, "credential");
+    else {
+      const mismatch = credentialHarnessIssue(
+        { name: yaml.credential, harness: credentialHarness },
+        i.target === "profile" ? `profile ${i.name ?? ""}`.trim() : `@${i.handle ?? ""}`,
+        parsed.data.harness,
       );
+      if (mismatch) issue(yamlFile, redactOutput(mismatch), "credential");
+    }
   }
   for (const [n, t] of strs(yaml.may_spawn).entries())
     if (!i.refs.profiles.has(t))

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { credentialKindSchema } from "../settings.ts";
+import { credentialKindSchema } from "./credential-kind.ts";
 import { harnessIdSchema } from "./id.ts";
 import type { HarnessCapabilities } from "./index.ts";
 

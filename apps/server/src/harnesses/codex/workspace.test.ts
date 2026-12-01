@@ -165,6 +165,7 @@ describe("prepareCodexWorkspace", () => {
 
   it("fails on a kit MCP server Codex can't express, writing no config.toml", async () => {
     const err = await prepareCodexWorkspace(
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: intentional ${VAR} literal in a test fixture, not a template
       ctx({ mcp: [entry("bad", { url: "http://x", headers: { A: "x-${B}" } })] }),
     ).catch((e) => e);
     expect(err).toBeInstanceOf(WorkspaceError);
@@ -177,6 +178,7 @@ describe("prepareCodexWorkspace", () => {
 
   it("writes no secret value into config.toml", async () => {
     await prepareCodexWorkspace(
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: intentional ${VAR} literal in a test fixture, not a template
       ctx({ mcp: [entry("gh", { command: "gh-mcp", env: { GH_TOKEN: "${GH_TOKEN}" } })] }),
     );
     const toml = readFileSync(path.join(home(), "config.toml"), "utf8");

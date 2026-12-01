@@ -245,6 +245,22 @@ test("Now: a pending restart names what it applies, with the full list below", a
   for (const c of restartChanges) expect(now.getByText(c)).toBeInTheDocument();
 });
 
+test('Now: a credential-only pending restart reads "Restart pending: credential changed", waits on tasks, and offers Restart now', async () => {
+  setup({
+    agent: agentSummary({
+      restartPending: true,
+      restartWaitingOn: 1,
+      restartChanges: ["credential changed"],
+    }),
+  });
+  const now = within(await section("Now"));
+  expect(now.getByText(/Restart pending:/).textContent).toContain(
+    "Restart pending: credential changed (waiting on 1 background task)",
+  );
+  expect(now.getByRole("button", { name: /Restart now/ })).toBeInTheDocument();
+  expect(now.queryByText("credential changed")).toBeNull(); // no duplicate detail line
+});
+
 test("Now: restart pending explains itself with Why", async () => {
   const plural = setup({ agent: agentSummary({ restartPending: true, restartWaitingOn: 2 }) });
   expect(within(await section("Now")).getByText(/Restarts when idle/).textContent).toContain(

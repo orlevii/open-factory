@@ -1,3 +1,4 @@
+import { CREDENTIAL_CHANGED } from "@open-factory/shared";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import type { MountCheckContext } from "../workspace/mounts.ts";
 import type { AgentRuntime, DockerDeps } from "./agent-runtime.ts";
@@ -685,4 +686,72 @@ test("a start that resolves an image other than nextImage updates it and goes ba
   await send("again");
   expect(rt.nextImage).toBe("img:v3");
   expect(driver.starts).toHaveLength(1);
+});
+
+// A credential replace asks every user for a restart carrying this line (CredentialService).
+const credentialRestart = () => rt.requestRestart({ changes: [CREDENTIAL_CHANGED] });
+
+test("credential change, idle: restarts now and the next start resumes the session", async () => {
+  await idle();
+  await credentialRestart();
+  await rt.settled();
+  expect(driver.starts[0]?.stopped).toBe(true);
+  expect(rt.live()).toMatchObject({ restartPending: false, restartChanges: [] });
+  await send("again");
+  expect(driver.starts).toHaveLength(2);
+  expect(driver.last.opts.resumeSessionId).toBe("sess-1");
+});
+
+test("credential change, mid-turn: pending with its line, restarts when the turn ends, and a queued message survives", async () => {
+  await idle();
+  driver.last.emit(ev.turn());
+  await rt.settled();
+  await credentialRestart();
+  await rt.settled();
+  expect(driver.last.stopped).toBe(false);
+  expect(rt.live()).toMatchObject({ restartPending: true, restartChanges: [CREDENTIAL_CHANGED] });
+  await send("queued"); // arrives while the restart is pending
+  driver.last.emit(ev.usage(), ev.end());
+  await rt.settled();
+  // the queued message is written into the old process or carried to the new one, never dropped
+  await rt.settled();
+  const delivered = () => driver.starts.flatMap((p) => p.sent.flat().map((m) => m.body));
+  if (driver.starts.length === 1) {
+    driver.last.emit(ev.turn(), ev.usage(), ev.end());
+    await rt.settled();
+  }
+  expect(driver.starts[0]?.stopped).toBe(true);
+  expect(rt.live().restartPending).toBe(false);
+  expect(delivered()).toContain("queued");
+  expect(await types()).not.toContain("delivery_failed");
+});
+
+test("credential change, live background task: the agent is not killed, stays pending, restarts once the task ends", async () => {
+  await idle();
+  driver.last.emit(bg([{ taskId: "sleep" }]));
+  await rt.settled();
+  await credentialRestart();
+  await rt.settled();
+  expect(driver.last.stopped).toBe(false);
+  expect(rt.live()).toMatchObject({
+    restartPending: true,
+    restartWaitingOn: 1,
+    restartChanges: [CREDENTIAL_CHANGED],
+  });
+  expect(rt.statusFrame()).toMatchObject({ restartPending: true, restartWaitingOn: 1 });
+  driver.last.emit(bg([]));
+  await rt.settled();
+  expect(driver.starts[0]?.stopped).toBe(true);
+  expect(rt.live().restartPending).toBe(false);
+  // The wait and the apply are on the timeline, once each.
+  const kinds = (await types()).filter((t) => t === "restart_pending" || t === "restart_applied");
+  expect(kinds).toEqual(["restart_pending", "restart_applied"]);
+});
+
+test("credential change, idle: restarts at once, with the applied row only", async () => {
+  await idle();
+  await credentialRestart();
+  await rt.settled();
+  const kinds = (await types()).filter((t) => t === "restart_pending" || t === "restart_applied");
+  expect(kinds).toEqual(["restart_applied"]);
 });

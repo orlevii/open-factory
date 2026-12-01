@@ -220,6 +220,17 @@ export class Supervisor implements SlotPort {
     for (const rt of this.onCredential(credentialId)) rt.resumeAfterReset();
   }
 
+  /**
+   * The credential's value was replaced (the row's pause is already cleared): the pause is over at once. Its owed
+   * agents get the continue notice first, as at a reset, then the agents resume. Nothing to do for an unpaused one.
+   */
+  credentialReplaced(credentialId: string): void {
+    const p = this.pauses.get(credentialId);
+    if (!p) return;
+    // The window is not the real one any more: no reset time in the notice.
+    void this.reset(credentialId, p, true);
+  }
+
   // ---------- internals ----------
 
   private *onCredential(credentialId: string): Iterable<AgentRuntime> {
@@ -242,7 +253,7 @@ export class Supervisor implements SlotPort {
    * The reset (spec §7.2, §7.3): owed agents get `rate_limit_reset` and the continue notice while the credential is
    * still paused (so the notice leads the first batch), then the columns are cleared and the pause lifted.
    */
-  private async reset(credentialId: string, p: Pause) {
+  private async reset(credentialId: string, p: Pause, replaced = false) {
     try {
       const owed = await this.d.rateLimits.owedAgents(credentialId);
       if (owed.length) {
@@ -254,7 +265,7 @@ export class Supervisor implements SlotPort {
           try {
             const rt = this.d.runtimes.get(a.id) ?? (await this.d.load(a.id));
             await rt?.rateLimitReset(
-              { credential: name, ...(p.exact ? { at: new Date(p.until) } : {}) },
+              { credential: name, ...(p.exact && !replaced ? { at: new Date(p.until) } : {}) },
               () => !this.closed && this.pauses.get(credentialId) === p,
             );
           } catch (err) {

@@ -40,6 +40,7 @@ async function make(runtime: "local" | "docker" = "local") {
     harnesses: testHarnesses(driver),
     prepareStart: async (a) => ({
       credentialId: liveCredentialId(a),
+      credentialGeneration: 0,
       agentId: a.id,
       ref: a.id,
       cwd: "/w",

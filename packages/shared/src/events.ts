@@ -303,6 +303,9 @@ export const factoryEventSchema = z.discriminatedUnion("type", [
     exact: z.boolean(),
   }),
   z.object({ type: z.literal("rate_limit_reset"), credential: z.string() }),
+  // A credential replace asked this agent to restart and it could not yet / the restart has now applied it.
+  z.object({ type: z.literal("restart_pending"), cause: z.literal("credential") }),
+  z.object({ type: z.literal("restart_applied"), cause: z.literal("credential") }),
   z.object({ type: z.literal("mcp_unavailable"), status: z.string() }),
   z.object({ type: z.literal("interrupt_unconfirmed") }),
 ]);

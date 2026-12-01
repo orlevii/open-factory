@@ -70,6 +70,14 @@ class World {
     return id;
   }
 
+  /** What `CredentialService.replaceVerified` does to the row and the Supervisor (its own test covers the service). */
+  async replace(cred: string) {
+    const id = await this.credential(cred);
+    await t.sql`update credentials set generation = generation + 1, rate_limited_until = null,
+                rate_limit_exact = true where id = ${id}`;
+    this.sup.credentialReplaced(id);
+  }
+
   async agentOn(cred: string): Promise<AgentRuntime> {
     const credId = await this.credential(cred);
     n += 1;
@@ -90,7 +98,10 @@ class World {
         this.prepareGate = undefined;
         if (gate) await gate;
         // The fake resolves the credential the row last started on (the test moves it by writing the row).
-        return { ...okSpec(a), credentialId: liveCredentialId(a) };
+        const credentialId = liveCredentialId(a);
+        const [c] = await t.sql<{ generation: number }[]>`
+          select generation from credentials where id = ${credentialId}`;
+        return { ...okSpec(a), credentialId, credentialGeneration: c?.generation ?? 0 };
       },
       log: this.log,
       slots: this.sup,
@@ -453,4 +464,68 @@ test("moving an agent off a paused credential re-pumps its entry, flushes held i
   expect(started(c)).toBe(true);
   expect(sentBodies(c)).toEqual([["queued"]]);
   expect(c.live().rateLimitedUntil).toBeUndefined();
+});
+
+test("replacing a paused credential lifts the pause at once: held wakes start and the owed notice is delivered", async () => {
+  useFakeTimers();
+  const [a] = await agentsOnCredentials("work");
+  await busy(a as AgentRuntime);
+  await emitRejected(a as AgentRuntime, { resetsAt: nowSec() + 3600 });
+  const c = await w.agentOn("work");
+  await send(c, "hi");
+  expect(status(c)).toBe("rate_limited");
+  expect(started(c)).toBe(false);
+  w.proc(a as AgentRuntime).emit(ev.usage(), ev.end()); // the cut-off turn ends: a continue notice is owed
+  await w.settleAll();
+  expect(await owed(a as AgentRuntime)).toBe(true);
+
+  await w.replace("work");
+  await w.until(() => started(c));
+  await w.until(async () => !(await owed(a as AgentRuntime)));
+  expect(await events(a as AgentRuntime)).toContainEqual(
+    expect.objectContaining({ type: "rate_limit_reset" }),
+  );
+  expect(sentBodies(c)).toEqual([["hi"]]);
+  expect(c.live().rateLimitedUntil).toBeUndefined();
+  expect(w.sup.paused(await w.credential("work"))).toBe(false);
+});
+
+test("after a replace, a late rate-limit event from a process started before it does not pause again", async () => {
+  useFakeTimers();
+  const [a] = (await agentsOnCredentials("work")) as [AgentRuntime];
+  await busy(a);
+  await w.replace("work");
+  await emitRejected(a, { resetsAt: nowSec() + 3600 });
+  const id = await w.credential("work");
+  expect(w.sup.paused(id)).toBe(false);
+  expect((await credRow(id)).until).toBeNull();
+  expect(a.live().rateLimitedUntil).toBeUndefined();
+  expect(await events(a)).not.toContainEqual(
+    expect.objectContaining({ type: "rate_limit_paused" }),
+  );
+  expect(await owed(a)).toBe(false);
+  // The cut-off turn ends: nothing will reset, so the continue notice is sent at once rather than owed.
+  w.proc(a).emit(ev.usage(), ev.end());
+  await w.settleAll();
+  expect(await owed(a)).toBe(false);
+  expect(await events(a)).toContainEqual(expect.objectContaining({ type: "rate_limit_reset" }));
+
+  // A process started on the new value is believed: restart a on it, and its limit pauses.
+  const b = await w.agentOn("work");
+  await busy(b);
+  await emitRejected(b, { resetsAt: nowSec() + 3600 });
+  expect(w.sup.paused(id)).toBe(true);
+});
+
+test("a replace while the rate-limited turn is still open: the turn end sends the continue notice, none is left owed", async () => {
+  useFakeTimers();
+  const [a] = (await agentsOnCredentials("work")) as [AgentRuntime];
+  await busy(a);
+  await emitRejected(a, { resetsAt: nowSec() + 3600 }); // current generation: pauses
+  expect(w.sup.paused(await w.credential("work"))).toBe(true);
+  await w.replace("work");
+  w.proc(a).emit(ev.usage(), ev.end());
+  await w.settleAll();
+  expect(await owed(a)).toBe(false);
+  expect(await events(a)).toContainEqual(expect.objectContaining({ type: "rate_limit_reset" }));
 });

@@ -186,6 +186,10 @@ export function quietText(e: AnyEvent, interrupted = false): ReactNode {
           Rate limit on credential <Mono>{e.credential}</Mono> reset
         </>
       );
+    case "restart_pending":
+      return "Restart pending: credential changed";
+    case "restart_applied":
+      return "Restarted to apply the new credential";
     case "mcp_unavailable":
       return "Factory tools didn't connect in this process, so it can't send messages until it restarts. Messages to it still arrive.";
     case "interrupt_unconfirmed":
@@ -213,6 +217,7 @@ const WARN = new Set([
   "stop_escalated",
   "background_work_lost",
   "rate_limit_paused",
+  "restart_pending",
   "mcp_unavailable",
   "interrupt_unconfirmed",
 ]);

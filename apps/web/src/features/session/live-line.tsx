@@ -3,6 +3,7 @@ import {
   ApiError,
   backgroundCounts,
   backgroundNoun,
+  CREDENTIAL_CHANGED,
   summarizeChanges,
 } from "@open-factory/shared";
 import { Link } from "@tanstack/react-router";
@@ -11,6 +12,7 @@ import { useState } from "react";
 import { InlineOutcome } from "@/components/inline-outcome";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 import { setWorkspacePin } from "./api";
 import { NETWORK_ERROR } from "./composer";
 import { formatInboxTime, formatResetTime } from "./format";
@@ -74,10 +76,13 @@ function terminatedText(agent: AgentSummary, now: Date): string {
 /** I2 §7.3: what the pending restart applies, as at most three kinds; the full list is the title. */
 function restartFact(changes: string[]): LiveFact {
   if (changes.length === 0) return { kind: "restart", text: "Restarts when idle" };
+  const credentialOnly = changes.length === 1 && changes[0] === CREDENTIAL_CHANGED;
   return {
     kind: "restart",
-    text: `Restarts when idle to apply: ${summarizeChanges(changes)}`,
-    title: changes.join("\n"),
+    text: credentialOnly
+      ? "Restart pending" // the cause is in the details panel and the timeline
+      : `Restarts when idle to apply: ${summarizeChanges(changes)}`,
+    title: credentialOnly ? CREDENTIAL_CHANGED : changes.join("\n"),
   };
 }
 
@@ -165,7 +170,12 @@ export function LiveLine({ fact, sessionOf }: { fact: LiveFact | null; sessionOf
       <span
         role="status"
         title={fact.title}
-        className="hidden min-w-[8rem] grow basis-0 truncate text-[0.8125rem] text-muted-foreground sm:block"
+        className={cn(
+          "hidden min-w-0 grow basis-0 truncate text-[0.8125rem] text-muted-foreground sm:block",
+          // The pending restart is also in the details and the timeline: below this header width the line
+          // would be cut to a letter or two beside the status badge, so it gives way entirely.
+          fact.kind === "restart" && "@max-[48rem]:hidden",
+        )}
       >
         {fact.text}
       </span>

@@ -567,6 +567,10 @@ export function CredentialsSection(p: { arriveAt?: string }) {
     const list = credentials.filter((c) => c.harness === h);
     return list.length ? [[h, list] as const] : [];
   });
+  // A harness with no credentials has no group to carry its note, so its note stands alone (the empty state included).
+  const bare = (Object.keys(HARNESSES) as HarnessId[]).filter(
+    (h) => notInstalled.has(h) && !groups.some(([g]) => g === h),
+  );
   return (
     <SettingsSection
       id="credentials"
@@ -576,6 +580,12 @@ export function CredentialsSection(p: { arriveAt?: string }) {
       {!data && query.isError && (
         <ErrorLine text="Couldn't load credentials." onRetry={() => void query.refetch()} />
       )}
+      {data &&
+        bare.map((h) => (
+          <p key={h} className="text-sm text-muted-foreground">
+            {HARNESS_NOT_INSTALLED(HARNESSES[h].label)}
+          </p>
+        ))}
       {data &&
         (credentials.length === 0 ? (
           <p className="text-sm text-muted-foreground">No credentials yet.</p>

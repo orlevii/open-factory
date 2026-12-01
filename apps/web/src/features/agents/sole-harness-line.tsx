@@ -6,23 +6,55 @@ import { FORM_MSG } from "@/lib/form-messages.ts";
 
 /**
  * The harness a blank create names: the one installed on this server, or undefined (not loaded, none installed, or
- * several: a choice no form offers yet). `refusal` says why there is none, for the submit that can't name one.
+ * several: a choice no form offers yet). `loading` is the request still in flight; `refusal` says why there is none,
+ * for the submit that can't name one (the real error only when the request failed).
  */
-export function useSoleHarness(): { id: HarnessId | undefined; refusal: string } {
-  const list = useQuery(harnessesQueryOptions).data;
+export function useSoleHarness(): { id: HarnessId | undefined; refusal: string; loading: boolean } {
+  const query = useQuery(harnessesQueryOptions);
+  const list = query.data;
   const installed = list?.filter((h) => h.installed);
   const only = installed?.length === 1 ? installed[0] : undefined;
-  if (only) return { id: only.id, refusal: "" };
+  if (only) return { id: only.id, refusal: "", loading: false };
   if (list && list.length === 1) {
     const [h] = list;
-    if (h) return { id: undefined, refusal: HARNESS_NOT_INSTALLED(HARNESSES[h.id].label) };
+    if (h)
+      return {
+        id: undefined,
+        refusal: HARNESS_NOT_INSTALLED(HARNESSES[h.id].label),
+        loading: false,
+      };
   }
-  return { id: undefined, refusal: list ? "Pick a harness." : FORM_MSG.unreachable };
+  if (list) return { id: undefined, refusal: "Pick a harness.", loading: false };
+  if (query.isError)
+    return {
+      id: undefined,
+      refusal:
+        query.error instanceof Error && query.error.message
+          ? query.error.message
+          : FORM_MSG.unreachable,
+      loading: false,
+    };
+  return {
+    id: undefined,
+    refusal: "Still checking the installed harnesses. Try again in a moment.",
+    loading: true,
+  };
 }
 
 /** With exactly one harness installed there is nothing to choose (spec §17.1): "Harness · Claude Code", read-only. */
 export function SoleHarnessLine() {
-  const { id } = useSoleHarness();
+  const { id, loading } = useSoleHarness();
+  // The line keeps its height while the list loads, so nothing jumps when it lands.
+  if (loading)
+    return (
+      <ReadOnlyLine label="Harness">
+        <span
+          role="status"
+          aria-label="Loading the harness"
+          className="inline-block h-3 w-24 animate-pulse rounded-sm bg-muted align-middle"
+        />
+      </ReadOnlyLine>
+    );
   if (!id) return null;
   return <ReadOnlyLine label="Harness">{HARNESSES[id].label}</ReadOnlyLine>;
 }

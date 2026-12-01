@@ -172,7 +172,7 @@ test("Create with one installed harness shows it as a line and sends it", async 
   await waitFor(() => expect(posts(api)).toHaveLength(1));
   // The submitted harness is the displayed one (the line's label is Claude Code's, whose id is claude).
   expect(posts(api)[0]?.body).toMatchObject({ harness: "claude" });
-  expect(HARNESSES[(posts(api)[0]?.body as { harness: HarnessId }).harness].label).toBe(
+  expect(HARNESSES[((posts(api)[0]?.body ?? {}) as { harness: HarnessId }).harness].label).toBe(
     line.textContent?.replace("Harness · ", ""),
   );
 });
@@ -192,6 +192,72 @@ test("Create with no harness installed sends nothing, saying it isn't installed"
   ).toBeInTheDocument();
   expect(within(dialog).queryByText("Harness · Claude Code")).toBeNull();
   expect(posts(api)).toHaveLength(0);
+});
+
+/** Opens New agent with every query warm except the harness list, whose route is the caller's. */
+async function openWithoutHarnesses(harnessesRoute: () => Response | Promise<Response>) {
+  const api = mockWorld({
+    extra: { ...kitsRoute, ...createdRoutes(), "GET /api/harnesses": harnessesRoute },
+  });
+  const utils = renderApp("/agents", alice);
+  await screen.findByRole("heading", { level: 1, name: "Agents" });
+  await Promise.all([
+    utils.queryClient.prefetchQuery(credentialsQueryOptions),
+    utils.queryClient.prefetchQuery(profilesQueryOptions),
+    utils.queryClient.prefetchQuery(factorySettingsQueryOptions),
+    utils.queryClient.prefetchQuery(kitsQueryOptions),
+  ]);
+  act(() => openSheet({ kind: "new-agent" }));
+  const dialog = await sheet();
+  await within(dialog).findByRole("textbox", { name: "Handle" });
+  return { ...utils, api, dialog };
+}
+
+test("while the harness list loads the line is a quiet placeholder, never the unreachable copy, and Create sends nothing", async () => {
+  const { api, dialog } = await openWithoutHarnesses(() => new Promise<Response>(() => {}));
+  expect(within(dialog).getByRole("status", { name: "Loading the harness" })).toBeInTheDocument();
+  await userEvent.type(handle(), "dev");
+  await userEvent.click(create());
+  expect(
+    await within(dialog).findByText(/Still checking the installed harnesses/),
+  ).toBeInTheDocument();
+  expect(within(dialog).queryByText(/Couldn't reach the server/)).toBeNull();
+  expect(posts(api)).toHaveLength(0);
+});
+
+test("the harness list resolved: the placeholder gives way to the line", async () => {
+  const { dialog } = await openWithoutHarnesses(() => json(harnessesBody));
+  expect(await within(dialog).findByText("Harness · Claude Code")).toBeInTheDocument();
+  expect(within(dialog).queryByRole("status", { name: "Loading the harness" })).toBeNull();
+});
+
+test("the harness list failed: Create shows the request's own error and sends nothing", async () => {
+  const { api, dialog } = await openWithoutHarnesses(() =>
+    json({ error: { code: "internal", message: "The harness probe broke." } }, 500),
+  );
+  await waitFor(() =>
+    expect(within(dialog).queryByRole("status", { name: "Loading the harness" })).toBeNull(),
+  );
+  await userEvent.type(handle(), "dev");
+  await userEvent.click(create());
+  expect(await within(dialog).findByText("The harness probe broke.")).toBeInTheDocument();
+  expect(posts(api)).toHaveLength(0);
+});
+
+test("a server harness field error (not installed) shows on the form's outcome line", async () => {
+  const msg = "Claude Code isn't installed on this server.";
+  const { dialog } = await open({
+    extra: {
+      "POST /api/agents": () =>
+        json(
+          { error: { code: "harness_not_installed", message: msg, fields: { harness: msg } } },
+          409,
+        ),
+    },
+  });
+  await userEvent.type(handle(), "dev");
+  await userEvent.click(create());
+  expect(await within(dialog).findByText(msg)).toBeInTheDocument();
 });
 
 test("a handle and a manager post exactly { harness, handle, reportsTo }", async () => {

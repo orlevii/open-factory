@@ -448,7 +448,7 @@ function Combobox({
   // Once the filter is used, the popover's placement is frozen so it never flips while open: the side
   // it landed on, plus how far collision shift had moved it along the trigger (as an alignment offset,
   // since locking turns collision handling, flip and shift alike, off).
-  const [lock, setLock] = React.useState<{ side: Side; offset: number }>()
+  const [lock, setLock] = React.useState<{ side: Side; offset: number; at: number }>()
   const triggerRef = React.useRef<HTMLButtonElement>(null)
   const contentRef = React.useRef<HTMLDivElement>(null)
 
@@ -475,8 +475,17 @@ function Combobox({
     const c = content.getBoundingClientRect()
     const t = triggerRef.current?.getBoundingClientRect()
     const along = side === "top" || side === "bottom" ? "left" : "top"
-    setLock({ side, offset: t ? c[along] - t[along] : 0 })
+    setLock({ side, offset: t ? c[along] - t[along] : 0, at: t ? t[along] : 0 })
   }
+  // The offset is relative to the trigger: if the trigger moves while locked (the empty "Allow profiles…" ghost
+  // becomes the "Add profile" row after a pick), the frozen offset would carry the content off the viewport, so
+  // collision handling comes back on.
+  React.useLayoutEffect(() => {
+    const t = triggerRef.current?.getBoundingClientRect()
+    if (!lock || !t) return
+    const along = lock.side === "top" || lock.side === "bottom" ? "left" : "top"
+    if (Math.abs(t[along] - lock.at) > 1) setLock(undefined)
+  })
   // A key that closes an overlay closes it at once (DESIGN.md → Motion).
   const stampInstant = () => contentRef.current?.setAttribute("data-instant", "")
   // Primitives, not the inline `multiple` object, so the list is only filtered again when the options or
@@ -567,7 +576,7 @@ function Combobox({
         collisionPadding={8}
         onEscapeKeyDown={stampInstant}
         aria-label={ariaLabel}
-        className="max-h-(--radix-popover-content-available-height) w-[max(var(--radix-popover-trigger-width),min(24rem,calc(100vw-2rem)))] gap-0 p-0"
+        className="max-h-(--radix-popover-content-available-height) w-[max(var(--radix-popover-trigger-width),min(24rem,calc(100vw-2rem)))] max-w-[calc(100vw-1rem)] gap-0 p-0"
       >
         <ComboList
           label={ariaLabel}

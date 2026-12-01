@@ -141,7 +141,13 @@ beforeEach(async () => {
   const cliBundle = path.join(mkdtempSync(path.join(tmpdir(), "cli-")), "open-factory.js");
   writeFileSync(cliBundle, "//");
   const library = hostOnlyLibrary(hs, home);
-  workspace = new Workspace({ factoryHome: home, library, cliBundle, lock });
+  workspace = new Workspace({
+    factoryHome: home,
+    library,
+    harnesses: testHarnesses(new FakeDriver()),
+    cliBundle,
+    lock,
+  });
   configs = new AgentConfigStore({ factoryHome: home, lock });
   factoryConfig = loadConfig({
     DATABASE_URL: t.url,

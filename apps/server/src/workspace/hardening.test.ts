@@ -17,6 +17,8 @@ import { profileYamlSchema, resolveCapabilities } from "@open-factory/shared";
 import { beforeEach, expect, test } from "vitest";
 import type { AgentRunConfig } from "../agents/config-resolver.ts";
 import { ownCapabilities } from "../agents/testing/capabilities.ts";
+import { FakeDriver } from "../agents/testing/fake-driver.ts";
+import { testHarnesses } from "../agents/testing/harnesses.ts";
 import { hostOnlyLibrary, writeHostSkill } from "../test/library.ts";
 import { KeyedMutex } from "./lock.ts";
 import { checkMounts, MountRefusedError } from "./mounts.ts";
@@ -64,6 +66,7 @@ beforeEach(async () => {
   ws = new Workspace({
     factoryHome: home,
     library: hostOnlyLibrary(claude, home),
+    harnesses: testHarnesses(new FakeDriver()),
     cliBundle,
     lock: new KeyedMutex(),
   });

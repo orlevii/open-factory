@@ -1,5 +1,14 @@
 import type { HarnessDriver } from "@open-factory/harness";
-import type { CredentialKind, HarnessCapabilities, HarnessEvent, HarnessId } from "@open-factory/shared";
+import type {
+  CredentialKind,
+  HarnessCapabilities,
+  HarnessEvent,
+  HarnessId,
+} from "@open-factory/shared";
+import type { Effective } from "../agents/config-resolver.ts";
+import type { DenyRules } from "../spawning/inherit.ts";
+import type { BundledSkill } from "../workspace/links.ts";
+import type { SafeFs } from "../workspace/safe-fs.ts";
 
 export type VerifyResult =
   | { ok: true }
@@ -17,6 +26,38 @@ export type CredentialDelivery = {
 };
 
 export type ModelInfo = { id: string; label?: string; default?: boolean };
+
+/** What a harness needs to write its part of a workspace; the neutral steps have already run or run after. */
+export type WorkspaceContext = {
+  workdir: string;
+  /** The workdir's SafeFs: every write goes through it. */
+  safe: SafeFs;
+  /** The effective skills, resolved through the Library (`name`, `dir`) and the bundled ones, re-checked. */
+  skills: { name: string; dir: string }[];
+  bundled: BundledSkill[];
+  /** Where a skill link may point for the drop-unlisted pass. */
+  skillPrefixes: string[];
+} & (
+  | {
+      /** A create's check: verify what a start would link, write nothing. */
+      checkOnly: true;
+    }
+  | {
+      checkOnly?: false;
+      handle: string;
+      effective: Effective;
+      grants: { name: string; hostPath: string }[];
+      mcpUrl: string;
+      inheritedDeny?: DenyRules;
+    }
+);
+
+/** What a harness's `prepareWorkspace` returns: the env it adds to the process, and where its files are. */
+export type PreparedWorkspace = {
+  env: Record<string, string>;
+  skillsDir: string;
+  configDir: string;
+};
 
 /** One harness (spec §6.2): everything the factory does differently per harness lives behind this. */
 export interface HarnessAdapter {
@@ -42,6 +83,8 @@ export interface HarnessAdapter {
   deliverCredential(c: ResolvedCredential): CredentialDelivery;
   verifyCredential(kind: string, value: string): Promise<VerifyResult>;
   driver: HarnessDriver;
+  /** Writes the harness's files into the workspace (skills, settings, MCP) and names the env it needs. */
+  prepareWorkspace(ctx: WorkspaceContext): Promise<PreparedWorkspace>;
   /** Where the generated instructions go. */
   contextFile(workdir: string): string;
   /** Whether a failed `--resume` can never succeed on retry (the session is gone, or its history is unusable). */

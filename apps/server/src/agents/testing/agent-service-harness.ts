@@ -17,6 +17,8 @@ import { Workspace } from "../../workspace/workspace.ts";
 import { AgentService } from "../agent-service.ts";
 import { AgentConfigStore } from "../config-store.ts";
 import { PolicyInputs } from "../policy-inputs.ts";
+import { FakeDriver } from "./fake-driver.ts";
+import { testHarnesses } from "./harnesses.ts";
 
 const silent = { debug() {}, info() {}, warn() {}, error() {} };
 
@@ -41,7 +43,13 @@ export async function makeAgentServiceHarness() {
   const configs = new AgentConfigStore({ factoryHome: home, lock });
   const kits = testKitIndex({ db: t.db, factoryHome: home, library, configs, policy });
   const profiles = new ProfileIndex({ db: t.db, config, library, policy, configs, kits });
-  const workspace = new Workspace({ factoryHome: home, library, cliBundle: home, lock });
+  const workspace = new Workspace({
+    factoryHome: home,
+    library,
+    harnesses: testHarnesses(new FakeDriver()),
+    cliBundle: home,
+    lock,
+  });
   const defaults = {
     /** The factory's local-runtime gate. */
     allowLocal: true,

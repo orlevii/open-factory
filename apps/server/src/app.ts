@@ -265,13 +265,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     kits: () => kits,
     checkingSince: (id) => skillSources.checkingSince(id),
   });
-  const workspace = new Workspace({
-    factoryHome: config.factoryHome,
-    library,
-    cliBundle: config.cliBundle,
-    lock,
-    log: app.log,
-  });
   // dockerode connects lazily: constructing these makes no Docker call.
   const docker = deps.docker ?? dockerodeClient();
   const containers = new ContainerManager({
@@ -318,6 +311,14 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   });
   // Once, at boot: a harness whose binary doesn't run is reported not installed, and the server still starts.
   await harnesses.probe();
+  const workspace = new Workspace({
+    factoryHome: config.factoryHome,
+    library,
+    harnesses,
+    cliBundle: config.cliBundle,
+    lock,
+    log: app.log,
+  });
   const prepareStart = createPrepareStart({
     db: deps.db,
     config,

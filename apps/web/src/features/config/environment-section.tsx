@@ -206,13 +206,13 @@ function EnvField() {
   const totals = <SectionTotals own={envEntries.length + secretEntries.length} group={group} />;
   if (envRec === null)
     return (
-      <Section title="Environment and secrets">
+      <Section id="env" title="Environment and secrets">
         <WrongType field="env" label="Env" />
       </Section>
     );
   if (secretsMap === null)
     return (
-      <Section title="Environment and secrets">
+      <Section id="env" title="Environment and secrets">
         <WrongType field="envSecrets" label="Secrets" />
       </Section>
     );
@@ -240,11 +240,13 @@ function EnvField() {
 
   const nameNote = upstreamNote(name.trim());
   return (
-    <Section title="Environment and secrets" totals={totals}>
+    <Section id="env" title="Environment and secrets" totals={totals}>
       <FieldShell
         name="env"
         label="Env and secrets"
         legend
+        // The heading names the section and the group row counts it: no second visible label.
+        hideLabel
         error={shown.error}
         warning={shown.warning}
       >
@@ -456,7 +458,14 @@ const EnvRow = memo(function EnvRow({
       note={note ? <ItemNote id={noteId} note={note} /> : null}
     >
       <EnvName>{name}</EnvName>
-      {typeof value === "string" ? (
+      {typeof value === "string" && readOnly ? (
+        <span
+          className="min-w-0 py-1.5 font-mono text-[0.8125rem] [overflow-wrap:anywhere]"
+          aria-describedby={note ? noteId : undefined}
+        >
+          {value}
+        </span>
+      ) : typeof value === "string" ? (
         <Input
           value={value}
           readOnly={readOnly}

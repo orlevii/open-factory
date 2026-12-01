@@ -30,6 +30,8 @@ export const CONFIG_COPY = {
   modelIds: "Model ids",
   custom: "Custom…",
   thisAgent: "This agent",
+  /** An empty value on a read-only page. */
+  none: "None",
   thisKit: "This kit",
   showInRaw: "Show in file",
   issuesHeading: "Issues the form can't show",
@@ -61,6 +63,8 @@ export const CONFIG_COPY = {
   spawningOff: "Off",
   allowProfiles: "Allow profiles…",
   addProfile: "Add profile",
+  /** The jump nav's name for the Permissions section (its heading keeps the full title). */
+  permissionsNav: "Permissions",
   permissionsTitle: "Permissions and harness settings",
   settingsFileNote:
     "Permission rules, hooks and other Claude Code settings are edited in settings.json.",
@@ -90,10 +94,21 @@ export const CONFIG_PAGE_MSG = {
   couldntLoad: "Couldn't load the configuration.",
   appliesAtNextStart: "Applies at next start.",
   restartingWhenIdle: "Restarting when idle.",
+  /** The outcome line for a colour-only draft (spec §13.3a): colour never restarts. */
+  savesWithoutRestart: "Saves without a restart.",
+} as const;
+
+/** The Identity section (spec §13.3a). */
+export const IDENTITY_COPY = {
+  title: "Identity",
+  /** The raw agent.yaml tab's muted line: identity has no file. */
+  rawNote: "Identity is edited on the Configuration tab.",
 } as const;
 
 /** Fixed labels of the Configuration page. */
 export const CONFIG_PAGE_COPY = {
+  /** The jump Select's name below 40rem (navigation, not a field). */
+  goToSection: "Go to section",
   title: "Configuration",
   tabForm: "Configuration",
   /** The tab picker below 40rem. */
@@ -112,19 +127,39 @@ export const CONFIG_PAGE_COPY = {
   saving: "Saving…",
   discard: "Discard",
   reload: "Reload",
+  /** The rename line's action. */
+  undo: "Undo",
   /** The link you press to reach the page: the verb (the page itself is the noun, "Configuration"). */
   configure: "Configure",
   leaveConfirm: "You have unsaved changes. Leave this page and discard them?",
-  /** The spawned view's sentence, around the spawner's link: "…can't be edited. @lead's deny rules…". */
-  spawnedLead: "A spawned agent's configuration can't be edited.",
-  spawnedLimits: "'s deny rules and secret limits apply too.",
+  /** The archived page's line in the status region (spec §13.3a), beside its Unarchive. */
+  unarchiveToChange: "Unarchive to change it",
+  unarchive: "Unarchive",
+  unarchiving: "Unarchiving…",
+  /** The terminated page's link to the session, which stays. */
+  openSession: "Open session",
 } as const;
 
-/** "@ana is archived. Changes apply when it's restored." */
-export const archivedLine = (handle: string) =>
-  `@${handle} is archived. Changes apply when it's restored.`;
+/** A spawned agent's read-only line (spec §13.3a), around the spawner's link: "Spawned by @cto from profile designer. …". */
+export const SPAWNED_LINE = {
+  lead: "Spawned by",
+  fixed: "Its settings are fixed.",
+  fromProfile: (profile: string) => ` from profile ${profile}.`,
+} as const;
+/** "@dev was terminated. Its configuration is gone." (spec §13.3a), with a link to the session. */
+export const terminatedLine = (handle: string) =>
+  `@${handle} was terminated. Its configuration is gone.`;
 /** The Configure footer's outcome line, before Save (spec §13.0): what saving will do. */
 export const restartsWhenIdle = (handle: string) => `Restarts @${handle} when idle.`;
+/** The outcome line when the change also restarts the agent's running direct reports (spec §13.3a). */
+export const restartsWithReports = (handle: string, reports: number) =>
+  `Restarts @${handle} and ${reports} running ${reports === 1 ? "report" : "reports"} when idle.`;
+/** The status region after a save that renamed the agent (spec §13.3a), before its Undo. */
+export const renamedLine = (from: string, to: string) => `@${from} is now @${to}`;
+/** The rename line's Undo, named by the rename it undoes (DA7). */
+export const undoRenameLabel = (to: string) => `Undo rename to @${to}`;
+/** The status region after a successful Undo of a rename. */
+export const handleRestoredLine = (handle: string) => `Handle is @${handle} again.`;
 /** An agent route whose ref names no agent. */
 export const NO_AGENT_LINE = "No agent at this link.";
 

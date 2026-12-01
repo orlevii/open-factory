@@ -1,4 +1,4 @@
-import { ApiError, type CreateAgentBody, type PatchAgentBody } from "@open-factory/shared";
+import { ApiError, type CreateAgentBody } from "@open-factory/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { useAgentFormState } from "@/features/agents/agent-form-state";
 import { resetDrafts } from "@/features/sheets/drafts";
 import { sessionQueryOptions } from "@/lib/session";
-import { agentSummary, mockWorld } from "@/test/agent-screens-fixtures";
+import { mockWorld } from "@/test/agent-screens-fixtures";
 import { refFor } from "@/test/refs";
 import { alice } from "@/test/render-app";
 
@@ -28,17 +28,9 @@ const mount = (args: Args) =>
   renderHook((a: Args) => useAgentFormState(a), { initialProps: args, wrapper: wrapper() });
 const form = { current: null };
 const create = (over: Partial<Args> = {}): Args => ({
-  mode: "create",
   draftKey: "new-agent",
   form,
   ...over,
-});
-const lead = agentSummary({ handle: "lead", displayName: "Lead", description: "Leads" });
-const edit = (agent = lead): Args => ({
-  mode: "edit",
-  agent,
-  draftKey: `edit-agent:${agent.handle}`,
-  form,
 });
 
 test("each changed field validates on blur, with the form's messages", async () => {
@@ -89,7 +81,7 @@ test("New agent: the profile fills untouched fields, and the handle is not prefi
   expect(result.current.shown.credential).toBe("work");
   act(() => result.current.set("displayName", "Mine"));
   expect(result.current.shown.displayName).toBe("Mine");
-  const onSubmit = vi.fn(async (_b: CreateAgentBody | PatchAgentBody) => undefined);
+  const onSubmit = vi.fn(async (_b: CreateAgentBody) => undefined);
   act(() => result.current.set("handle", "mine"));
   await act(async () => {
     await result.current.submit(onSubmit);
@@ -103,35 +95,6 @@ test("New agent: the profile fills untouched fields, and the handle is not prefi
     reportsTo: refFor("alice"),
     credential: "work",
   });
-});
-
-test("Edit: the body is the diff from the saved agent, and no change is nothing to save", async () => {
-  const { result } = mount(edit());
-  const onSubmit = vi.fn(async (_b: CreateAgentBody | PatchAgentBody) => ({
-    ...lead,
-    displayName: "Boss",
-  }));
-  let r: string | undefined;
-  await act(async () => {
-    r = await result.current.submit(onSubmit);
-  });
-  expect(r).toBe("nothing");
-  expect(result.current.outcome.success).toBe("Nothing to save: no field changed.");
-  act(() => result.current.set("displayName", " Boss "));
-  await act(async () => {
-    r = await result.current.submit(onSubmit);
-  });
-  expect(r).toBe("ok");
-  expect(onSubmit).toHaveBeenCalledOnce();
-  expect(onSubmit).toHaveBeenCalledWith({ displayName: "Boss" });
-  // The sheet closes and toasts; no inline success line.
-  expect(result.current.outcome.success).toBeUndefined();
-  expect(result.current.outcome.error).toBeUndefined();
-  // The saved copy is the new base: saving again changes nothing.
-  await act(async () => {
-    r = await result.current.submit(onSubmit);
-  });
-  expect(r).toBe("nothing");
 });
 
 test("a server field error lands under its field; any other error is the outcome", async () => {
@@ -236,40 +199,6 @@ test("a draft is restored by the next mount, and a successful submit clears it",
   expect(mount(create()).result.current.restored).toBe(false);
 });
 
-test("an edit draft keeps the touched field and follows the server for the rest (M1)", () => {
-  const first = mount(edit());
-  act(() => first.result.current.set("displayName", "Mine"));
-  first.unmount();
-  // The server changed an untouched field (description) in between.
-  const changed = { ...lead, description: "Changed on the server" };
-  const second = mount(edit(changed));
-  expect(second.result.current.restored).toBe(true);
-  expect(second.result.current.values.displayName).toBe("Mine");
-  expect(second.result.current.values.description).toBe("Changed on the server");
-});
-
-test("a live refetch updates untouched fields and keeps edited ones", () => {
-  const { result, rerender } = mount(edit());
-  act(() => result.current.set("displayName", "Mine"));
-  rerender(edit({ ...lead, displayName: "Server name", description: "Fresh" }));
-  expect(result.current.values.displayName).toBe("Mine");
-  expect(result.current.values.description).toBe("Fresh");
-  // The body is the diff against the refreshed copy.
-  const onSubmit = vi.fn(async () => lead);
-  return act(async () => {
-    await result.current.submit(onSubmit);
-    expect(onSubmit).toHaveBeenCalledWith({ displayName: "Mine" });
-  });
-});
-
-test("an edit with no change holds no draft", () => {
-  const first = mount(edit());
-  act(() => first.result.current.set("displayName", "Changed"));
-  act(() => first.result.current.set("displayName", lead.displayName));
-  first.unmount();
-  expect(mount(edit()).result.current.restored).toBe(false);
-});
-
 test("a restored draft's gone credential reads as empty, with the reason", async () => {
   const first = mount(create());
   act(() => first.result.current.set("credential", "prod"));
@@ -282,30 +211,6 @@ test("a restored draft's gone credential reads as empty, with the reason", async
   expect(second.result.current.shown.credential).toBe("work");
   act(() => second.result.current.set("credential", "work"));
   expect(second.result.current.staleNotes.credential).toBeUndefined();
-});
-
-test("a late edit success after dismiss and reopen keeps the reopened draft", async () => {
-  const first = mount(edit());
-  act(() => first.result.current.set("displayName", "First"));
-  let release = () => {};
-  let late: Promise<string> | undefined;
-  await act(async () => {
-    late = first.result.current.submit(
-      () =>
-        new Promise<typeof lead>((res) => (release = () => res({ ...lead, displayName: "First" }))),
-    );
-  });
-  first.unmount();
-  const reopened = mount(edit());
-  act(() => reopened.result.current.set("displayName", "Reopened"));
-  await act(async () => {
-    release();
-    await late;
-  });
-  reopened.unmount();
-  const again = mount(edit());
-  expect(again.result.current.restored).toBe(true);
-  expect(again.result.current.values.displayName).toBe("Reopened");
 });
 
 test("a late create success after dismiss leaves the draft for the host to clear", async () => {
@@ -340,19 +245,11 @@ test("two prefilled fields set in one event both stay the user's when the profil
   expect(result.current.touched).toEqual({ displayName: true, description: true });
 });
 
-test("no restored banner when the draft equals the server copy", () => {
-  const first = mount(edit());
-  act(() => first.result.current.set("displayName", "Server will catch up"));
-  first.unmount();
-  const caught = mount(edit({ ...lead, displayName: "Server will catch up" }));
-  expect(caught.result.current.restored).toBe(false);
-});
-
 test("New agent: manageOrg is sent when on, and omitted when off", async () => {
   const { result } = mount(create({ prefill: { profile: "lead" } }));
   await waitFor(() => expect(result.current.shown.displayName).toBe("Team Lead"));
   act(() => result.current.set("handle", "mine"));
-  const onSubmit = vi.fn(async (_b: CreateAgentBody | PatchAgentBody) => undefined);
+  const onSubmit = vi.fn(async (_b: CreateAgentBody) => undefined);
   await act(async () => {
     await result.current.submit(onSubmit);
   });
@@ -362,16 +259,4 @@ test("New agent: manageOrg is sent when on, and omitted when off", async () => {
     await result.current.submit(onSubmit);
   });
   expect(onSubmit.mock.lastCall?.[0]).toHaveProperty("manageOrg", true);
-});
-
-test("manageOrg is an edit field: toggling it is the only change sent", async () => {
-  const { result } = mount(edit());
-  expect(result.current.changes).toEqual([]);
-  act(() => result.current.set("manageOrg", true));
-  expect(result.current.changes).toEqual(["manageOrg"]);
-  const send = vi.fn(async (b: CreateAgentBody | PatchAgentBody) => ({ ...lead, ...b }) as never);
-  await act(async () => {
-    await result.current.submit(send);
-  });
-  expect(send).toHaveBeenCalledWith({ manageOrg: true });
 });

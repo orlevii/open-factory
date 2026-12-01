@@ -1,19 +1,32 @@
+import { createHash } from "node:crypto";
 import { type Db, schema } from "@open-factory/db";
 import {
   type Actor,
   type AgentConfigFile,
   type AgentConfigResponse,
   type CapabilityView,
+  type ConfigureAgentBody,
+  type ConfigureAgentResponse,
+  canonicalJson,
   capabilityView,
   describeChanges,
+  IDENTITY_NOT_SAVED,
+  type IdentityChanges,
   type ProfileIssue,
   touchesLocalRuntime,
 } from "@open-factory/shared";
-import { eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { ApiError } from "../errors.ts";
 import type { KitIndex } from "../kits/kit-index.ts";
-import { type AgentRecord, agentRecords, agentRowByRef } from "../principals/principal-store.ts";
+import {
+  type AgentRecord,
+  agentRecords,
+  agentRowByRef,
+  principalById,
+} from "../principals/principal-store.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
+import type { RuntimeLog } from "./agent-runtime.ts";
+import type { AgentService, UpdatePlan } from "./agent-service.ts";
 import type { ConfigChanges } from "./config-changes.ts";
 import { type ConfigResolver, type Effective, effectiveHash } from "./config-resolver.ts";
 import {
@@ -29,6 +42,28 @@ import type { PolicyInputs } from "./policy-inputs.ts";
 export type ConfigChangesInput = Partial<
   Record<AgentConfigFile, { content: string; baseHash: string | null }>
 >;
+
+/**
+ * The identity version (spec §13.3a): a hash of the fields Configure edits, computed on read and checked under the
+ * config lock. Never `updated_at`, which every turn end, status change and start moves.
+ */
+export function identityVersion(
+  row: Pick<
+    AgentRecord,
+    "displayName" | "handle" | "description" | "reportsTo" | "color" | "manageOrg"
+  >,
+): string {
+  const { displayName, handle, description, reportsTo, color, manageOrg } = row;
+  return createHash("sha256")
+    .update(canonicalJson({ displayName, handle, description, reportsTo, color, manageOrg }))
+    .digest("hex");
+}
+
+/** What `checkFiles` validated: the changes, what the files were, and the agent row they belong to. */
+type FilePlan = { row: AgentRecord; changes: ConfigChangesInput };
+
+/** What a file write applied (`ConfigChanges.configSaved`): the change lines, and whether a restart check was scheduled. */
+type FilesSaved = { files: AgentConfigFiles; changes: string[]; restartChecked: boolean };
 
 /** What the service reads of a loaded runtime: whether a process runs, and a pending restart with what it applies. */
 export interface ConfigRuntimes {
@@ -84,7 +119,7 @@ export async function configRefs(
   };
 }
 
-/** An agent's configuration files: read (`GET …/config`) and saved (`PUT …/config`, the org tool), spec §8.3. */
+/** An agent's configuration: read (`GET …/config`) and saved (`PUT …/configure`, the org tools), spec §8.3. */
 export class ConfigService {
   constructor(
     private readonly d: {
@@ -98,7 +133,10 @@ export class ConfigService {
       /** The factory's local-runtime gate, read live: a human may not switch an agent to local while it is off. */
       localRuntimeAllowed: () => boolean;
       runtimes: ConfigRuntimes;
-      configChanges: Pick<ConfigChanges, "configSaved">;
+      configChanges: Pick<ConfigChanges, "configSaved" | "checkRestart" | "currentOf">;
+      /** The identity half of a configure: its checks and restart set are `AgentService.planUpdate`'s. */
+      agents: Pick<AgentService, "planUpdate" | "writePlan" | "summary">;
+      log: Pick<RuntimeLog, "error">;
     },
   ) {}
 
@@ -144,6 +182,8 @@ export class ConfigService {
     const row = await this.rowByRef(ref);
     const files = await this.d.store.read(ref);
     const bundledSkills = await this.d.store.bundledSkills(ref);
+    const identity = await this.identityOf(row);
+    const spawnedFrom = await this.spawnedFrom(row);
     const parsed = this.d.store.parse(files);
     if ("issues" in parsed)
       return {
@@ -154,6 +194,8 @@ export class ConfigService {
           ...(await this.status(row, null)),
           bundledSkills,
           capabilities: null,
+          identity,
+          spawnedFrom,
         },
         secrets: {},
       };
@@ -188,8 +230,43 @@ export class ConfigService {
       ...(await this.status(row, current)),
       bundledSkills,
       capabilities: await this.view(row),
+      identity,
+      spawnedFrom,
     };
     return { config, secrets: current?.config.secrets ?? {} };
+  }
+
+  /** The profile a spawned agent was copied from, as its `spawned` event recorded; null for a persistent agent. */
+  private async spawnedFrom(row: AgentRecord): Promise<string | null> {
+    if (row.kind !== "ephemeral") return null;
+    const [e] = await this.d.db
+      .select({ payload: schema.sessionEvents.payload })
+      .from(schema.sessionEvents)
+      .where(
+        and(eq(schema.sessionEvents.agentId, row.id), eq(schema.sessionEvents.type, "spawned")),
+      )
+      .orderBy(asc(schema.sessionEvents.seq))
+      .limit(1);
+    const profile = (e?.payload as { profile?: unknown } | undefined)?.profile;
+    return typeof profile === "string" ? profile : null;
+  }
+
+  /** The identity fields Configure edits, with their version, from one read of the row. */
+  private async identityOf(row: AgentRecord): Promise<AgentConfigResponse["identity"]> {
+    const manager = await principalById(this.d.db, row.reportsTo);
+    // The FK makes a miss impossible.
+    if (!manager) throw new Error(`agent ${row.id} reports to unknown principal ${row.reportsTo}`);
+    return {
+      values: {
+        displayName: row.displayName,
+        handle: row.handle,
+        description: row.description,
+        reportsTo: { kind: manager.kind, ref: manager.ref, handle: manager.handle },
+        color: row.color,
+        manageOrg: row.manageOrg,
+      },
+      version: identityVersion(row),
+    };
   }
 
   /**
@@ -223,84 +300,222 @@ export class ConfigService {
   }
 
   /**
-   * `PUT /api/agents/:ref/config` and the org tool's file write: under the agent's lock, every base hash is checked,
-   * the files as they would be are parsed and validated (spec §10.2), and only then written, all or none. A change to
-   * the effective config then goes through `ConfigChanges.configSaved` (event, notice, restart when idle).
+   * A spawned agent's settings are fixed (spec §9): it is terminated, never configured. An archived agent is unarchived
+   * first: every write path (Configure, `update_agent`, `write_agent_file`) passes here.
    */
-  async save(
-    ref: string,
-    changes: ConfigChangesInput,
-    actor: Actor,
-  ): Promise<{ files: AgentConfigFiles; changes: string[]; restartChecked: boolean }> {
-    const row = await this.rowByRef(ref);
+  private assertConfigurable(row: AgentRecord) {
     if (row.kind === "ephemeral")
       throw new ApiError(
         409,
         "ephemeral_agent",
         "Spawned agents can't be edited; terminate it instead.",
       );
-    return this.d.lock.run(ref, async () => {
-      const current = await this.d.store.read(ref);
-      const entries = Object.entries(changes) as [
-        AgentConfigFile,
-        { content: string; baseHash: string | null },
-      ][];
-      if (entries.some(([f, c]) => c.baseHash !== current[f].hash))
+    if (row.archivedAt)
+      throw new ApiError(409, "agent_archived", `Unarchive @${row.handle} to change it.`);
+  }
+
+  /**
+   * The org tool's file write: under the agent's lock, `checkFiles` then `writeFiles`, all or none.
+   */
+  async save(ref: string, changes: ConfigChangesInput, actor: Actor): Promise<FilesSaved> {
+    const row = await this.rowByRef(ref);
+    this.assertConfigurable(row);
+    return this.d.lock.run(ref, async () =>
+      this.writeFiles(await this.checkFiles(row, changes, actor), actor),
+    );
+  }
+
+  /**
+   * `PUT /api/agents/:ref/configure` (spec §13.3a): identity and files in one save. Under the agent's config lock,
+   * every check runs before any write: the identity version, the identity rules (`AgentService.planUpdate`: fields,
+   * manage_org human-only, the manager, no cycle, the handle free) and the files (`checkFiles`). Then the files are
+   * written, then the identity row in its transaction. Files first: once they are written only the identity write can
+   * fail, and that is a 200 with `failed: "identity"` (the files are the new baseline). The event, notice and restart
+   * cover exactly what saved.
+   */
+  async configure(
+    ref: string,
+    body: ConfigureAgentBody,
+    actor: Actor,
+    warnings: string[] = [],
+  ): Promise<ConfigureAgentResponse> {
+    const identity = body.identity
+      ? (({ version, ...fields }) => ({ fields, version }))(body.identity)
+      : undefined;
+    return this.configureAt(ref, identity, body.files, actor, warnings);
+  }
+
+  /**
+   * The `update_agent` org tool's identity write: `configure` with identity only, its version read under the lock (an
+   * agent re-reads nothing between its call and the save), so it shares the checks and the restart set.
+   */
+  async configureIdentity(
+    ref: string,
+    fields: IdentityChanges,
+    actor: Actor,
+    warnings: string[] = [],
+  ): Promise<ConfigureAgentResponse> {
+    return this.configureAt(ref, { fields, version: null }, undefined, actor, warnings);
+  }
+
+  /** `version: null`: whatever the row holds under the lock. */
+  private async configureAt(
+    ref: string,
+    identity: { fields: IdentityChanges; version: string | null } | undefined,
+    files: ConfigChangesInput | undefined,
+    actor: Actor,
+    warnings: string[],
+  ): Promise<ConfigureAgentResponse> {
+    this.assertConfigurable(await this.rowByRef(ref));
+    const done = await this.d.lock.run(ref, async () => {
+      // Read under the lock: the version is checked against the row as it is now.
+      const row = await this.rowByRef(ref);
+      this.assertConfigurable(row);
+      if (identity && identity.version !== null && identity.version !== identityVersion(row))
         throw new ApiError(409, "config_stale", CONFIG_STALE);
+      const plan: UpdatePlan | undefined = identity
+        ? await this.d.agents.planUpdate(ref, identity.fields, actor, warnings)
+        : undefined;
+      const filePlan =
+        files && Object.keys(files).length ? await this.checkFiles(row, files, actor) : undefined;
 
-      const before = this.d.store.parse(current);
-      // The agent policy diffs against what is there now: with files that don't parse, a removed deny rule or hook
-      // would be invisible, so only a human repairs them.
-      if (actor.kind === "agent" && "issues" in before)
-        throw new ApiError(
-          409,
-          "config_needs_human",
-          `The configuration of @${row.handle} is invalid. Only a human can repair it.`,
+      // With an identity write the file's restart check is deferred until after it (below): a restart begun here could
+      // start the agent again before the identity row is written.
+      const saved = filePlan ? await this.writeFiles(filePlan, actor, Boolean(plan)) : undefined;
+      if (!plan) return { saved, identitySaved: false, row };
+      try {
+        await this.d.agents.writePlan(plan);
+      } catch (err) {
+        // Nothing was written: the error is the save's. Otherwise the files stand and only identity stays dirty.
+        if (!saved) throw err;
+        this.d.log.error(
+          { err, agent: row.handle },
+          "configure: identity not saved after the files",
         );
-      const next = { ...current };
-      for (const [f, c] of entries) next[f] = { content: c.content, hash: null };
-      const after = this.d.store.parse(next);
-      if ("issues" in after) throw invalid(after.issues);
-      const beforeDoc = "issues" in before ? null : before.doc;
-      // An agent may not add a local profile to may_spawn (rule 7); names already there don't count.
-      const had = new Set(strs(beforeDoc?.yaml.may_spawn));
-      const added = strs(after.doc.yaml.may_spawn).filter((n) => !had.has(n));
-      const local =
-        actor.kind === "agent" &&
-        touchesLocalRuntime({ maySpawnRuntimes: await this.d.policy.profileRuntimes(added) });
-      // Nor a kit a local-runtime agent or profile carries (Or §18a item 3); kits already listed don't count.
-      const hadKits = new Set(strs(beforeDoc?.yaml.kits));
-      const localKits =
-        actor.kind === "agent"
-          ? await this.d.kits.locallyCarried(
-              strs(after.doc.yaml.kits).filter((k) => !hadKits.has(k)),
-            )
-          : new Set<string>();
-      const persona = changes["AGENTS.md"]?.content;
-      const issues = validateConfigWrite({
-        target: "agent",
-        before: beforeDoc,
-        // From agent.yaml alone: the runtime stays fixed while another file (or a stray key) doesn't parse.
-        beforeRuntime: storedRuntime(current["agent.yaml"].content),
-        after: after.doc,
-        ...(persona !== undefined ? { afterPersona: persona } : {}),
-        actor,
-        refs: await this.refs(),
-        local,
-        localKits,
-        localRuntimeAllowed: this.d.localRuntimeAllowed(),
-      });
-      if (issues.length) throw invalid(issues);
-
-      const was = await this.effectiveOrNull(row);
-      const files = await this.d.store.write(ref, changes);
-      const now = await this.effectiveOrNull(row);
-      // A config that doesn't resolve (no credential anywhere) has nothing to restart into: the next start fails closed.
-      const applied = now
-        ? await this.d.configChanges.configSaved(row, actor, was, now)
-        : { changes: [], restartChecked: false };
-      return { files, ...applied };
+        return { saved, identitySaved: false, plan, row };
+      }
+      // Read back under the lock: the version a following configure sends, with no refetch between.
+      return {
+        saved,
+        identitySaved: true,
+        plan,
+        row,
+        identity: await this.identityOf(await this.rowByRef(ref)),
+      };
     });
+    // After the lock: the refresh, peer events and restart requests go through the runtimes. Both writes are
+    // committed, so a failure here is logged and the save still stands (like the identity-failure path).
+    let after: Awaited<ReturnType<UpdatePlan["after"]>> | undefined;
+    if (done.identitySaved && done.plan) {
+      try {
+        after = await done.plan.after(
+          done.saved?.restartChecked ? { files: this.d.configChanges.currentOf(done.row.id) } : {},
+        );
+      } catch (err) {
+        this.d.log.error({ err, agent: done.row.handle }, "configure: after the save failed");
+      }
+    }
+    // The deferred file check runs after the identity write, read against both committed writes. When the identity
+    // asked for the agent's restart it carried the check (above); otherwise (a colour alone, a failed identity write)
+    // it is made here. Either way it joins the one pending restart and gives it the file lines.
+    if (identity && done.saved?.restartChecked && !after?.restart.filesChecked)
+      await this.d.configChanges.checkRestart(done.row, actor);
+    const filesRestart = Boolean(done.saved?.changes.length || done.saved?.restartChecked);
+    return {
+      agent: after?.agent ?? (await this.d.agents.summary(ref)),
+      ...(done.saved ? { files: done.saved.files } : {}),
+      ...(done.identity ? { identity: done.identity } : {}),
+      saved: { identity: done.identitySaved, files: done.saved !== undefined },
+      // Always the spec copy: the cause is logged above, never sent.
+      ...(identity && !done.identitySaved
+        ? { failed: "identity" as const, message: IDENTITY_NOT_SAVED }
+        : {}),
+      restart: {
+        self: Boolean(after?.restart.self) || filesRestart,
+        reports: after?.restart.reports ?? 0,
+      },
+    };
+  }
+
+  /**
+   * The file half of a save, no writes; the caller holds the agent's lock. Every base hash is checked, and the files
+   * as they would be are parsed and validated (spec §10.2).
+   */
+  private async checkFiles(
+    row: AgentRecord,
+    changes: ConfigChangesInput,
+    actor: Actor,
+  ): Promise<FilePlan> {
+    const ref = row.ref;
+    const current = await this.d.store.read(ref);
+    const entries = Object.entries(changes) as [
+      AgentConfigFile,
+      { content: string; baseHash: string | null },
+    ][];
+    if (entries.some(([f, c]) => c.baseHash !== current[f].hash))
+      throw new ApiError(409, "config_stale", CONFIG_STALE);
+
+    const before = this.d.store.parse(current);
+    // The agent policy diffs against what is there now: with files that don't parse, a removed deny rule or hook
+    // would be invisible, so only a human repairs them.
+    if (actor.kind === "agent" && "issues" in before)
+      throw new ApiError(
+        409,
+        "config_needs_human",
+        `The configuration of @${row.handle} is invalid. Only a human can repair it.`,
+      );
+    const next = { ...current };
+    for (const [f, c] of entries) next[f] = { content: c.content, hash: null };
+    const after = this.d.store.parse(next);
+    if ("issues" in after) throw invalid(after.issues);
+    const beforeDoc = "issues" in before ? null : before.doc;
+    // An agent may not add a local profile to may_spawn (rule 7); names already there don't count.
+    const had = new Set(strs(beforeDoc?.yaml.may_spawn));
+    const added = strs(after.doc.yaml.may_spawn).filter((n) => !had.has(n));
+    const local =
+      actor.kind === "agent" &&
+      touchesLocalRuntime({ maySpawnRuntimes: await this.d.policy.profileRuntimes(added) });
+    // Nor a kit a local-runtime agent or profile carries (Or §18a item 3); kits already listed don't count.
+    const hadKits = new Set(strs(beforeDoc?.yaml.kits));
+    const localKits =
+      actor.kind === "agent"
+        ? await this.d.kits.locallyCarried(strs(after.doc.yaml.kits).filter((k) => !hadKits.has(k)))
+        : new Set<string>();
+    const persona = changes["AGENTS.md"]?.content;
+    const issues = validateConfigWrite({
+      target: "agent",
+      before: beforeDoc,
+      // From agent.yaml alone: the runtime stays fixed while another file (or a stray key) doesn't parse.
+      beforeRuntime: storedRuntime(current["agent.yaml"].content),
+      after: after.doc,
+      ...(persona !== undefined ? { afterPersona: persona } : {}),
+      actor,
+      refs: await this.refs(),
+      local,
+      localKits,
+      localRuntimeAllowed: this.d.localRuntimeAllowed(),
+    });
+    if (issues.length) throw invalid(issues);
+    return { row, changes };
+  }
+
+  /**
+   * Writes checked files (the caller holds the lock), all or none. A change to the effective config then goes through
+   * `ConfigChanges.configSaved` (event, notice, restart when idle).
+   */
+  private async writeFiles(
+    { row, changes }: FilePlan,
+    actor: Actor,
+    deferRestart = false,
+  ): Promise<FilesSaved> {
+    const was = await this.effectiveOrNull(row);
+    const files = await this.d.store.write(row.ref, changes);
+    const now = await this.effectiveOrNull(row);
+    // A config that doesn't resolve (no credential anywhere) has nothing to restart into: the next start fails closed.
+    const applied = now
+      ? await this.d.configChanges.configSaved(row, actor, was, now, { deferRestart })
+      : { changes: [], restartChecked: false };
+    return { files, ...applied };
   }
 }
 

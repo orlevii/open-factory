@@ -1,8 +1,11 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { ManagerField } from "@/features/agents/identity";
 import { resetDrafts } from "@/features/sheets/drafts";
 import { closeSheet, openSheet } from "@/features/sheets/sheet-store";
+import { sessionQueryOptions } from "@/lib/session";
 import { agentSummary, mockWorld, type World } from "@/test/agent-screens-fixtures";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { json } from "@/test/mock-api";
@@ -60,13 +63,18 @@ async function openNew(world: World = {}) {
   return manager;
 }
 
-async function openEdit(world: World = {}, handle = "lead") {
+/** Configure's Manager field for `handle` (Identity), its saved manager as the value. */
+async function openSaved(world: World = {}, handle = "lead") {
+  const agents = world.agents ?? AGENTS;
   mockWorld({ agents: AGENTS, users: USERS, ...world });
-  renderApp("/agents", alice);
-  await screen.findByRole("heading", { level: 1, name: "Agents" });
-  act(() => openSheet({ kind: "edit-agent", agentRef: refFor(handle) }));
-  const dialog = await screen.findByRole("dialog", { name: "Edit agent" });
-  await within(dialog).findByRole("button", { name: "Save changes" });
+  const saved = agents.find((a) => a.handle === handle)?.reportsTo.ref ?? null;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(sessionQueryOptions.queryKey, alice);
+  render(
+    <QueryClientProvider client={client}>
+      <ManagerField agentRef={refFor(handle)} value={saved} onChange={() => {}} />
+    </QueryClientProvider>,
+  );
   const manager = await screen.findByLabelText("Manager");
   await waitFor(() => expect(manager).toBeEnabled());
   return manager;
@@ -124,8 +132,8 @@ test("if the users list fails, you and the agents are still pickable", async () 
   expect(await comboOptionNames(manager)).toEqual(["You (Alice · @alice)", "CTO@cto", "Lead@lead"]);
 });
 
-test("Edit leaves the agent and its descendants out, and shows the saved human manager", async () => {
-  const manager = await openEdit({
+test("Configure leaves the agent and its descendants out, and shows the saved human manager", async () => {
+  const manager = await openSaved({
     agents: [
       AGENTS[0] as (typeof AGENTS)[number],
       agentSummary({
@@ -152,7 +160,7 @@ test("Edit leaves the agent and its descendants out, and shows the saved human m
 });
 
 test("a saved human manager shows as a plain handle, not archived, while the users list has failed", async () => {
-  const manager = await openEdit({
+  const manager = await openSaved({
     agents: [
       agentSummary({
         handle: "lead",
@@ -170,7 +178,7 @@ test("a saved human manager shows as a plain handle, not archived, while the use
 });
 
 test("a saved manager who has since been disabled stays shown, named as disabled", async () => {
-  const manager = await openEdit({
+  const manager = await openSaved({
     agents: [
       agentSummary({
         handle: "lead",

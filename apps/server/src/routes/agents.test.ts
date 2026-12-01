@@ -269,8 +269,14 @@ test("agent management routes: create, patch, archive, unarchive, list filter, b
   const t2 = await makeTestApp({ harnessDriver: new FakeDriver() });
   try {
     const c2 = (await t2.signUpUser({ handle: "or4" })).cookie;
-    const call = (method: "GET" | "POST" | "PATCH", url: string, payload?: object) =>
+    const call = (method: "GET" | "POST" | "PUT" | "PATCH", url: string, payload?: object) =>
       t2.app.inject({ method, url, headers: { cookie: c2 }, ...(payload ? { payload } : {}) });
+    /** An identity change through Configure's one save, at the version the page would have read. */
+    const configure = async (handle: string, identity: object) => {
+      const ref = await t2.refOf(handle);
+      const version = (await call("GET", `/api/agents/${ref}/config`)).json().identity.version;
+      return call("PUT", `/api/agents/${ref}/configure`, { identity: { ...identity, version } });
+    };
     const tdir = path.join(t2.factoryHome, "profiles/lead");
     mkdirSync(tdir, { recursive: true });
     writeFileSync(
@@ -321,22 +327,14 @@ test("agent management routes: create, patch, archive, unarchive, list filter, b
       const refused = await call("POST", "/api/agents", { ...body, handle: "nobody", reportsTo });
       expect(refused.statusCode).toBe(400);
       expect(refused.json().error.fields).toHaveProperty("reportsTo");
-      const patch = await call("PATCH", `/api/agents/${await t2.refOf("boss")}`, { reportsTo });
-      expect(patch.statusCode).toBe(400);
-      expect(patch.json().error.fields).toHaveProperty("reportsTo");
+      const changed = await configure("boss", { reportsTo });
+      expect(changed.statusCode).toBe(400);
+      expect(changed.json().error.fields).toHaveProperty("reportsTo");
     }
-    expect(
-      (
-        await call("PATCH", `/api/agents/${await t2.refOf("boss")}`, {
-          reportsTo: await t2.refOf("boss"),
-        })
-      ).statusCode,
-    ).toBe(400);
+    expect((await configure("boss", { reportsTo: await t2.refOf("boss") })).statusCode).toBe(400);
     await t2.sql`delete from agents where id = 'boss-kid1-id'`;
     // An uppercase ref is fine on an edit too.
-    const moved = await call("PATCH", `/api/agents/${await t2.refOf("boss")}`, {
-      reportsTo: or4.toUpperCase(),
-    });
+    const moved = await configure("boss", { reportsTo: or4.toUpperCase() });
     expect(moved.json().agent.reportsTo).toEqual({
       kind: "human",
       ref: expect.any(String),
@@ -347,19 +345,20 @@ test("agent management routes: create, patch, archive, unarchive, list filter, b
     expect(bad.json().error.fields).toHaveProperty("handle");
     expect((await call("POST", "/api/agents", body)).json().error.code).toBe("handle_taken");
 
-    const patched = await call("PATCH", `/api/agents/${await t2.refOf("boss")}`, {
-      description: "the boss",
-    });
-    expect(patched.statusCode).toBe(200);
-    expect(patched.json().agent.description).toBe("the boss");
+    const described = await configure("boss", { description: "the boss" });
+    expect(described.statusCode).toBe(200);
+    expect(described.json().agent.description).toBe("the boss");
     for (const extra of [{ profile: "lead" }, { id: "other" }]) {
-      const rejected = await call("PATCH", `/api/agents/${await t2.refOf("boss")}`, {
-        description: "x",
-        ...extra,
-      });
+      const rejected = await configure("boss", { description: "x", ...extra });
       expect(rejected.statusCode).toBe(400);
       expect(rejected.json().error.code).toBe("validation_error");
     }
+    // There is no PATCH of an agent: identity saves through Configure (ADR 0028, no alias).
+    const gone = await call("PATCH", `/api/agents/${await t2.refOf("boss")}`, { description: "x" });
+    expect(gone.statusCode).toBe(404);
+    expect(
+      (await call("GET", `/api/agents/${await t2.refOf("boss")}`)).json().agent.description,
+    ).toBe("the boss");
     expect((await call("POST", `/api/agents/${await t2.refOf("boss")}/archive`)).statusCode).toBe(
       200,
     );
@@ -379,7 +378,7 @@ test("agent management routes: create, patch, archive, unarchive, list filter, b
     for (const [m, url] of [
       ["GET", "/api/agents/..%2F..%2Fetc"],
       ["GET", "/api/agents/..%2F..%2Fetc/events"],
-      ["PATCH", "/api/agents/..%2F..%2Fetc"],
+      ["PUT", "/api/agents/..%2F..%2Fetc/configure"],
       ["POST", "/api/agents/..%2F..%2Fetc/archive"],
       ["POST", "/api/agents/..%2F..%2Fetc/unarchive"],
       ["POST", "/api/agents/..%2F..%2Fetc/compact"],
@@ -388,7 +387,11 @@ test("agent management routes: create, patch, archive, unarchive, list filter, b
       const res = await call(
         m,
         url,
-        m === "PATCH" ? { description: "x" } : m === "POST" ? {} : undefined,
+        m === "PUT"
+          ? { identity: { description: "x", version: "v" } }
+          : m === "POST"
+            ? {}
+            : undefined,
       );
       expect(res.statusCode, `${m} ${url}`).toBe(404);
       expect(res.json().error.code).toBe("agent_not_found");
@@ -511,10 +514,10 @@ describe("S7: terminate, workspace pin, the ended list, summary fields", () => {
     }
   });
 
-  test("a spawned agent answers 409 ephemeral_agent to PATCH, archive, unarchive", async () => {
+  test("a spawned agent answers 409 ephemeral_agent to a configure, archive, unarchive", async () => {
     await child("boss-cc33");
     for (const [m, url, payload] of [
-      ["PATCH", "", { description: "x" }],
+      ["PUT", "/configure", { identity: { description: "x", version: "v" } }],
       ["POST", "/archive", undefined],
       ["POST", "/unarchive", undefined],
     ] as const) {

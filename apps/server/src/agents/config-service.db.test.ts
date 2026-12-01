@@ -133,6 +133,9 @@ beforeAll(async () => {
     // biome-ignore lint/suspicious/noExplicitAny: the same fake
     runtimes: runtimes as any,
     configChanges,
+    // Identity is configure's (config-service.configure.db.test.ts); these tests save files only.
+    agents: {} as never,
+    log: { error: () => {} },
   });
   await store.create(ref, { "agent.yaml": YAML, "AGENTS.md": "You review UI.\n" });
 });
@@ -409,6 +412,27 @@ test("changes: the lines behind What changed, secret-safe, only while a status s
   expect((await cfg.getConfig(ref)).changes).toEqual([]);
 });
 
+test("getConfig names a spawned agent's profile from its spawned event; a persistent agent has none", async () => {
+  expect((await cfg.getConfig(ref)).spawnedFrom).toBeNull();
+  await t.db.update(schema.agents).set({ kind: "ephemeral" }).where(eq(schema.agents.id, agentId));
+  try {
+    await new EventStore(t.db).append(agentId, null, {
+      type: "spawned",
+      by: "<@h7r7h7r7|lead>",
+      profile: "designer",
+    });
+    expect((await cfg.getConfig(ref)).spawnedFrom).toBe("designer");
+    // The read doesn't hang on the file parse: a hand-broken agent.yaml names it too.
+    writeFileSync(configFile("agent.yaml"), "runtime: [docker\n");
+    expect((await cfg.getConfig(ref)).spawnedFrom).toBe("designer");
+  } finally {
+    await t.db
+      .update(schema.agents)
+      .set({ kind: "persistent" })
+      .where(eq(schema.agents.id, agentId));
+  }
+});
+
 test("an unknown ref is a 404", async () => {
   expect(await refusal(cfg.getConfig("zzzzzzzz"))).toMatchObject({ status: 404 });
 });
@@ -592,6 +616,23 @@ test("a spawned agent's config can't be saved: 409", async () => {
       .update(schema.agents)
       .set({ kind: "persistent" })
       .where(eq(schema.agents.id, agentId));
+  }
+});
+
+test("an archived agent's config can't be saved: 409 agent_archived", async () => {
+  await t.db
+    .update(schema.agents)
+    .set({ archivedAt: new Date() })
+    .where(eq(schema.agents.id, agentId));
+  try {
+    expect(await refusal(saveYaml(`${YAML}model: opus\n`, human))).toMatchObject({
+      status: 409,
+      code: "agent_archived",
+      message: expect.stringMatching(/^Unarchive @\S+ to change it\.$/),
+    });
+    expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
+  } finally {
+    await t.db.update(schema.agents).set({ archivedAt: null }).where(eq(schema.agents.id, agentId));
   }
 });
 

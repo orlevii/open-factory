@@ -193,6 +193,8 @@ export class ConfigChanges {
     actor: Actor,
     before: Effective | null,
     after: Effective,
+    /** The caller asks for the agent's restart itself (`checkRestart`, or its own request): none is scheduled here. */
+    opts: { deferRestart?: boolean } = {},
   ): Promise<{ changes: string[]; restartChecked: boolean }> {
     const { changes, restartChecked } = await this.apply(
       agent,
@@ -200,6 +202,7 @@ export class ConfigChanges {
       before,
       after,
       actor,
+      opts.deferRestart,
     );
     return { changes, restartChecked };
   }
@@ -355,15 +358,20 @@ export class ConfigChanges {
    * A restart check alone, for a running process: decided in the runtime's job against a fresh read. A read that
    * resolves nothing (`current` undefined) leaves the process running as it started; nothing restarts it.
    */
-  private async checkRestart(agent: AgentRecord, actor: Actor): Promise<void> {
+  async checkRestart(agent: AgentRecord, actor: Actor): Promise<void> {
     const wake = actor.kind === "agent" && actor.id === agent.id;
     if (!(await this.d.runtimes.get(agent.id))?.hasProcess()) return;
     void this.settle(agent, [
       this.d.runtimes.requestRestart(agent.id, {
-        current: () => this.d.agents.currentEffective(agent.id),
+        current: this.currentOf(agent.id),
         ...(wake ? { wake } : {}),
       }),
     ]);
+  }
+
+  /** The fresh read a restart check compares against what the process started with (`requestRestart`'s `current`). */
+  currentOf(agentId: string) {
+    return () => this.d.agents.currentEffective(agentId);
   }
 
   private async apply(
@@ -373,6 +381,8 @@ export class ConfigChanges {
     after: Effective,
     /** Who made the change; null for a file change or a Library change. */
     actor: Actor | null,
+    /** Skip the agent's own restart check (the caller schedules it); children and the notice stay. */
+    deferRestart = false,
   ): Promise<Applied> {
     const { runtimes } = this.d;
     // An agent that edits its own configuration is woken by the restart it asked for (spec §9.5).
@@ -419,7 +429,7 @@ export class ConfigChanges {
     // Decided inside the runtime's job, against a fresh `started` and the config re-read there: `after` was computed
     // from rows read earlier, so a request built on it could cancel a restart a newer change needs (I2 §7.2).
     const restartChecked = Boolean(rt?.hasProcess());
-    if (restartChecked)
+    if (restartChecked && !deferRestart)
       work.push(
         runtimes.requestRestart(agent.id, {
           current: () => this.d.agents.currentEffective(agent.id),

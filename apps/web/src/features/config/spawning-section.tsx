@@ -57,7 +57,7 @@ export function SpawningSection() {
     [valid],
   );
   return (
-    <Section title="Spawning">
+    <Section id="spawning" title="Spawning">
       <ListField
         field="maySpawn"
         label="May spawn"

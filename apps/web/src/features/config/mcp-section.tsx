@@ -248,7 +248,7 @@ function McpField() {
 
   if (ownRec === null)
     return (
-      <Section title="MCP servers">
+      <Section id="mcp" title="MCP servers">
         <WrongType field="mcp" label="MCP servers" />
       </Section>
     );
@@ -324,7 +324,11 @@ function McpField() {
   );
 
   return (
-    <Section title="MCP servers" totals={<SectionTotals own={ownViews.length} group={group} />}>
+    <Section
+      id="mcp"
+      title="MCP servers"
+      totals={<SectionTotals own={ownViews.length} group={group} />}
+    >
       <fieldset
         data-field=""
         className="grid min-w-0 gap-1.5"

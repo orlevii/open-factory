@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@open-factory/db";
+import type { Actor, AgentSummary, IdentityChanges } from "@open-factory/shared";
 import { vi } from "vitest";
 import { loadConfig } from "../../config.ts";
 import { testKitIndex } from "../../kits/testing/fake-kits.ts";
@@ -104,6 +105,10 @@ export async function makeAgentServiceHarness() {
     profiles,
     workspace,
     configs,
+    lock,
+    kits,
+    policy,
+    library,
     runtimes,
     router,
     peerEvents,
@@ -140,3 +145,18 @@ export async function makeAgentServiceHarness() {
   };
 }
 export type AgentServiceHarness = Awaited<ReturnType<typeof makeAgentServiceHarness>>;
+
+/**
+ * An identity change straight through the service (no config lock or version check, which `ConfigService.configure`
+ * adds): plan, write, then the refresh, peer events and restarts. The services' own tests use it.
+ */
+export async function updateIdentity(
+  svc: AgentService,
+  ref: string,
+  b: IdentityChanges,
+  actor: Actor,
+): Promise<AgentSummary> {
+  const plan = await svc.planUpdate(ref, b, actor);
+  await svc.writePlan(plan);
+  return (await plan.after()).agent;
+}

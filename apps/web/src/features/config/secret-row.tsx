@@ -87,7 +87,7 @@ export const SecretRow = memo(function SecretRow({
           <IssueIcon severity="error" />
           <span className="min-w-0 [overflow-wrap:anywhere]">
             {secretNotSet(env)}
-            {human ? (
+            {human && !readOnly ? (
               <>
                 {" · "}
                 <button

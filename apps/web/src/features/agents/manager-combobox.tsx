@@ -70,10 +70,10 @@ function AgentRow({ agentRef }: { agentRef: string }) {
 }
 
 /**
- * The Manager pick of New agent and Edit agent: "People" first (you at the top, then the other enabled users), then
+ * The Manager pick of New agent and Configure (Identity): "People" first (you at the top, then the other enabled users), then
  * "Agents" in tree order. Filtering matches a name or a handle, with or without the `@`. A disabled user is left out;
  * a saved manager that is disabled or archived stays shown, named as such. If the users list fails, the agents and
- * you (from the session) are still pickable. `canManage` leaves agents out (Edit: itself and everything under it).
+ * you (from the session) are still pickable. `canManage` leaves agents out (Configure: itself and everything under it).
  */
 export function ManagerCombobox({
   value,

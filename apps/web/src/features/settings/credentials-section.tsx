@@ -85,20 +85,21 @@ function deleteBlocker(c: CredentialSummary): string | undefined {
   return undefined;
 }
 
-/** The 409 credential_in_use race, with each agent linking to its edit page (where it's fixed). */
+/** The 409 credential_in_use race, with each agent linking to its Run settings on Configure (where it's fixed). */
 function InUseMessage({ usedBy, archived }: { usedBy: string[]; archived: string[] }) {
   return (
     <>
       {usedBy.length > 0 && (
         <>
-          Used by <AgentLinks handles={usedBy} edit />. Change their credential first.
+          Used by <AgentLinks handles={usedBy} configure="run-settings" />. Change their credential
+          first.
         </>
       )}
       {usedBy.length > 0 && archived.length > 0 && " "}
       {archived.length > 0 && (
         <>
-          Archived agents <AgentLinks handles={archived} edit /> still reference it. Edit them
-          first.
+          Archived agents <AgentLinks handles={archived} configure="run-settings" /> still reference
+          it. Change them first.
         </>
       )}
     </>

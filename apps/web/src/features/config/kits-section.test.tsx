@@ -148,6 +148,21 @@ function Section({
 const rows = () => within(screen.getByRole("list", { name: "Kits" })).getAllByRole("listitem");
 
 describe("KitsSection", () => {
+  test("kits of the wrong type still render the #kits section, with the edit-in-file note", () => {
+    mockApi({});
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(kitsQueryOptions.queryKey, { kits: [kit("default")] });
+    render(
+      <ScopeHarness client={client} yaml={{ kits: "github" }}>
+        <KitsSection />
+      </ScopeHarness>,
+    );
+    const section = document.getElementById("kits");
+    expect(section?.tagName).toBe("SECTION");
+    expect(within(section as HTMLElement).getByRole("heading", { name: "Kits" })).toBeVisible();
+    expect(within(section as HTMLElement).getByText("Edit this in its file tab.")).toBeVisible();
+  });
+
   test("the help line, then default first with a lock and Always first, and no move or Remove", () => {
     mockApi({});
     render(<Section kits={["github", "acme"]} list={["default", "github", "acme"]} />);
@@ -288,11 +303,23 @@ const cfg = (): AgentConfigResponse => ({
     "mcp.json": file(null, null),
   },
   issues: [],
+  identity: {
+    values: {
+      displayName: "Ana",
+      handle: "ana",
+      description: "",
+      reportsTo: { kind: "human", ref: "k7x2m9qd", handle: "or" },
+      color: null,
+      manageOrg: false,
+    },
+    version: "v1",
+  },
   effective: null,
   status: null,
   changes: [],
   bundledSkills: [],
   capabilities: GH_VIEW,
+  spawnedFrom: null,
 });
 
 test("Review Focus 1: moving acme above github says Reordering changes 1 value: GH_TOKEN.", async () => {
@@ -306,9 +333,9 @@ test("Review Focus 1: moving acme above github says Reordering changes 1 value: 
   const user = userEvent.setup();
   renderApp(`/agents/${refFor("ana")}/config`, alice);
   await screen.findByRole("heading", { level: 2, name: "Kits" });
-  // Kits come right after Run settings.
+  // Kits come right after Identity and Run settings.
   const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-  expect(headings.slice(0, 2)).toEqual(["Run settings", "Kits"]);
+  expect(headings.slice(0, 3)).toEqual(["Identity", "Run settings", "Kits"]);
   const footer = () => document.querySelector("[data-slot=page-footer]") as HTMLElement;
   expect(footer()).not.toHaveTextContent("Reordering");
   await user.click(screen.getByRole("button", { name: "Move acme up" }));

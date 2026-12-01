@@ -34,13 +34,13 @@ test("clear makes the next start come from initial", () => {
 
 test("resetDrafts clears every key and bumps the generation", () => {
   const a = renderHook(() => useSheetDraft("new-task", initial));
-  const b = renderHook(() => useSheetDraft("edit-agent:x", initial));
+  const b = renderHook(() => useSheetDraft("edit-schedule:x", initial));
   act(() => a.result.current.save({ name: "1" }));
   act(() => b.result.current.save({ name: "2" }));
   const g = draftGeneration();
   resetDrafts();
   expect(hasDraft("new-task")).toBe(false);
-  expect(hasDraft("edit-agent:x")).toBe(false);
+  expect(hasDraft("edit-schedule:x")).toBe(false);
   expect(draftGeneration()).toBe(g + 1);
 });
 
@@ -124,11 +124,11 @@ test("edit drafts keep {values, base} so a server change to an untouched field s
   type V = { a: string; b: string };
   const base: V = { a: "1", b: "2" };
   const h = renderHook(() =>
-    useSheetDraft<{ values: V; base: V }>("edit-agent:s", () => ({ values: base, base })),
+    useSheetDraft<{ values: V; base: V }>("edit-schedule:s", () => ({ values: base, base })),
   );
   act(() => h.result.current.save({ values: { ...base, a: "mine" }, base }));
   const re = renderHook(() =>
-    useSheetDraft<{ values: V; base: V }>("edit-agent:s", () => ({ values: base, base })),
+    useSheetDraft<{ values: V; base: V }>("edit-schedule:s", () => ({ values: base, base })),
   );
   const d = re.result.current.start;
   expect(mergeServer(d.values, d.base, { a: "1", b: "S" })).toEqual({ a: "mine", b: "S" });
@@ -138,22 +138,22 @@ type EV = { a: string };
 const editInit = (server: EV) => () => ({ values: server, base: server });
 
 test("an untouched edit form saving against a newer server copy is no draft", () => {
-  const h = renderHook(() => useSheetDraft("edit-agent:u", editInit({ a: "1" })));
+  const h = renderHook(() => useSheetDraft("edit-schedule:u", editInit({ a: "1" })));
   act(() => h.result.current.save({ values: { a: "2" }, base: { a: "2" } }));
-  expect(hasDraft("edit-agent:u")).toBe(false);
+  expect(hasDraft("edit-schedule:u")).toBe(false);
 });
 
 test("a new key restarts from that key's draft or initial", () => {
-  const seed = renderHook(() => useSheetDraft("edit-agent:b", editInit({ a: "1" })));
+  const seed = renderHook(() => useSheetDraft("edit-schedule:b", editInit({ a: "1" })));
   act(() => seed.result.current.save({ values: { a: "mine" }, base: { a: "1" } }));
   const h = renderHook(
-    ({ k }: { k: "edit-agent:a" | "edit-agent:b" }) => useSheetDraft(k, editInit({ a: "1" })),
+    ({ k }: { k: "edit-schedule:a" | "edit-schedule:b" }) => useSheetDraft(k, editInit({ a: "1" })),
     {
-      initialProps: { k: "edit-agent:a" },
+      initialProps: { k: "edit-schedule:a" },
     },
   );
   expect(h.result.current.restored).toBe(false);
-  h.rerender({ k: "edit-agent:b" });
+  h.rerender({ k: "edit-schedule:b" });
   expect(h.result.current.restored).toBe(true);
   expect(h.result.current.start.values.a).toBe("mine");
 });

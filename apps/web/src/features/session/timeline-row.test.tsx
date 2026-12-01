@@ -164,14 +164,14 @@ test("timeline: a runtime error has no fix link but explains the gate in its Why
   );
 });
 
-test("timeline: a spawned agent's error never links to the edit page (it can't be edited)", () => {
-  const err = (fix: "edit_agent" | "config"): AnyEvent => ({
+test("timeline: a spawned agent's error never links to Configure (its configuration is fixed)", () => {
+  const err = (fix: "credential" | "config"): AnyEvent => ({
     type: "error",
     source: "spawn",
     message: `failed (${fix})`,
     fix,
   });
-  const { els } = lines([err("edit_agent"), err("config")], true);
+  const { els } = lines([err("credential"), err("config")], true);
   expect(els).toHaveLength(2);
   for (const el of els) expect(el.querySelector("a, button")).toBeNull();
 });

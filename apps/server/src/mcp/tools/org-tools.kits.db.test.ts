@@ -90,7 +90,7 @@ beforeAll(async () => {
       },
       human,
     );
-  await t.app.agents.update(await t.refOf("hr-bot"), { manageOrg: true }, human);
+  await t.app.configs.configureIdentity(await t.refOf("hr-bot"), { manageOrg: true }, human);
   for (const s of ["hr-bot", "plain"]) tok[s] = t.app.agentTokens.mint((await row(s)).id).token;
 
   // Two kits mapping GH_TOKEN to different secrets, carried in order by a (local) agent: a collision.

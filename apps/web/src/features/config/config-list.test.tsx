@@ -41,6 +41,9 @@ test("with a group, the rows sit under it, labelled once with a count; there is 
   const mine = screen.getByRole("list", { name: "This agent · 2" });
   expect(within(mine).getByRole("button", { name: "Remove allow rule 1" })).toBeInTheDocument();
   expect(screen.getAllByRole("list")).toHaveLength(1);
+  // The section heading names the list: its legend is for assistive tech only, never a second visible label.
+  const legend = screen.getByRole("group").querySelector("legend") as HTMLElement;
+  expect(legend.className).toContain("sr-only");
 });
 
 test("without a group the list is one unlabelled group", () => {

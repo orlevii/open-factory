@@ -4,15 +4,25 @@ import {
   type AgentConfigResponse,
   ApiError,
   type CapabilityView,
+  type ConfigureAgentBody,
+  type ConfigureAgentResponse,
   type ProfileIssue,
-  type PutAgentConfigBody,
-  type PutAgentConfigResponse,
   profileIssueSchema,
 } from "@open-factory/shared";
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import { z } from "zod";
-import { agentConfigQueryOptions, cacheSavedAgentConfig, saveAgentConfigMutation } from "./api";
+import { agentConfigQueryOptions, cacheConfigured, configureAgentMutation } from "./api";
+import {
+  changedKeys,
+  IDENTITY_KEYS,
+  type IdentityDraft,
+  type IdentityKey,
+  type IdentityValues,
+  identityBody,
+  identityCheck,
+  identityValues,
+} from "./identity";
 import { writeYamlRecord } from "./yaml-record";
 
 type Rec = Record<string, unknown>;
@@ -20,6 +30,13 @@ type FileState = { content: string; hash: string | null };
 /** One edited file: its text, and the file as it was read when the edit started (what a save is checked against). */
 type FileEdit = { content: string; base: FileState };
 type FileEdits = Partial<Record<AgentConfigFile, FileEdit>>;
+/**
+ * The edited identity, and what it is compared against and saved at: the identity and version as read when the edit
+ * started (like a file's base hash, a refetch while editing never moves them). An edit that outlives a save of the
+ * identity is rebased onto what the server read back after it.
+ */
+type IdentityEdit = { values: IdentityValues; base: IdentityValues; version: string };
+type Refused = IdentityDraft["refused"];
 
 const NO_EDITS: FileEdits = {};
 const issuesBody = z.object({ issues: z.array(profileIssueSchema) });
@@ -70,21 +87,30 @@ export type ConfigDraft<R = unknown> = {
   };
   meta: { saving: boolean; stale: boolean };
 };
-export type AgentConfigDraft = ConfigDraft<PutAgentConfigResponse>;
+/** The agent's draft: its files, and its identity beside them (spec §13.3a), saved by one request. */
+export type AgentConfigDraft = ConfigDraft<ConfigureAgentResponse> & { identity: IdentityDraft };
 
 /**
- * The Configure page's draft of an agent's config files (spec §8.3, §13.3), shared by the form and the raw tabs. Each
- * edited file keeps the hash it was read at, so a refetch while editing never moves what a save is checked against;
- * display state is derived in render. The page renders it once the GET is in the cache (the route loader puts it there).
+ * The Configure page's draft of an agent's config files and identity (spec §8.3, §13.3, §13.3a), shared by the form and
+ * the raw tabs. Each edited file keeps the hash it was read at, and the identity the version, so a refetch while editing
+ * never moves what a save is checked against; display state is derived in render. One save sends both. The page
+ * renders it once the GET is in the cache (the route loader puts it there).
  */
 export function useAgentConfigDraft(ref: string): AgentConfigDraft {
   const qc = useQueryClient();
   const { data, refetch } = useSuspenseQuery(agentConfigQueryOptions(ref));
-  const { mutateAsync, isPending } = useMutation(saveAgentConfigMutation(ref));
+  const { mutateAsync, isPending } = useMutation(configureAgentMutation(ref));
   const [edits, setEdits] = useState<FileEdits>(NO_EDITS);
+  const [idEdit, setIdEdit] = useState<IdentityEdit | null>(null);
+  const [idRefused, setIdRefused] = useState<Refused>(null);
   const [stale, setStale] = useState(false);
   const [refused, setRefused] = useState<readonly ProfileIssue[] | null>(null);
   const loaded = data.files;
+  const loadedIdentity = useMemo(
+    () => identityValues(data.identity.values),
+    [data.identity.values],
+  );
+  const loadedVersion = data.identity.version;
 
   const files = useMemo(
     () =>
@@ -115,42 +141,93 @@ export function useAgentConfigDraft(ref: string): AgentConfigDraft {
     [setFile],
   );
 
+  // A field put back to the value the edit started from leaves no edit: a draft that changes nothing is clean (DA2).
+  const setIdentity = useCallback(
+    <K extends IdentityKey>(k: K, v: IdentityValues[K]) =>
+      setIdEdit((prev) => {
+        const base = prev?.base ?? loadedIdentity;
+        const values = { ...(prev?.values ?? base), [k]: v };
+        if (changedKeys(values, base).length === 0) return null;
+        return { values, base, version: prev ? prev.version : loadedVersion };
+      }),
+    [loadedIdentity, loadedVersion],
+  );
+  const idChanged = useMemo(
+    () => (idEdit ? changedKeys(idEdit.values, idEdit.base) : []),
+    [idEdit],
+  );
+
   const settle = useCallback(() => {
     setEdits(NO_EDITS);
+    setIdEdit(null);
+    setIdRefused(null);
     setStale(false);
     setRefused(null);
   }, []);
 
   const save = useCallback(async () => {
-    const changes: PutAgentConfigBody["changes"] = {};
+    const changes: NonNullable<ConfigureAgentBody["files"]> = {};
     for (const f of AGENT_CONFIG_FILES) {
       const e = edits[f];
       if (e) changes[f] = { content: e.content, baseHash: e.base.hash };
     }
-    if (Object.keys(changes).length === 0) return null;
+    const sendFiles = Object.keys(changes).length > 0;
+    const sent = idEdit && idChanged.length > 0 ? idEdit : null;
+    if (!sendFiles && !sent) return null;
+    if (sent) {
+      // The server's rules, checked before sending so the message lands on the field (the server stays the backstop).
+      const fields: NonNullable<Refused>["fields"] = {};
+      for (const k of idChanged) {
+        const m = identityCheck(k, sent.values);
+        if (m) fields[k] = m;
+      }
+      if (Object.keys(fields).length > 0) {
+        setIdRefused({ fields });
+        return null;
+      }
+    }
+    const body: ConfigureAgentBody = {
+      ...(sent ? { identity: identityBody(sent.values, idChanged, sent.version) } : {}),
+      ...(sendFiles ? { files: changes } : {}),
+    };
     try {
-      const r = await mutateAsync({ changes });
-      // Same tick: the saved files land in the cache as the edits that were sent leave the draft. An edit made while
-      // the save was in flight stays: on a sent file it is based on the file as saved (its new hash), so the next save
+      const r = await mutateAsync(body);
+      // Same tick: what saved lands in the cache as the edits that were sent leave the draft. An edit made while the
+      // save was in flight stays: on a sent file it is based on the file as saved (its new hash), so the next save
       // isn't stale; on a file the save didn't send it keeps the base it was edited against.
-      cacheSavedAgentConfig(qc, ref, r);
-      setEdits((prev) => {
-        const out: FileEdits = {};
-        for (const f of AGENT_CONFIG_FILES) {
-          const e = prev[f];
-          if (!e) continue;
-          const sent = changes[f];
-          // A file this save didn't send keeps its base: a host change to it since must still refuse as stale.
-          if (!sent) {
-            out[f] = e;
-            continue;
+      cacheConfigured(qc, ref, r);
+      const savedFiles = r.files;
+      if (savedFiles)
+        setEdits((prev) => {
+          const out: FileEdits = {};
+          for (const f of AGENT_CONFIG_FILES) {
+            const e = prev[f];
+            if (!e) continue;
+            const was = changes[f];
+            // A file this save didn't send keeps its base: a host change to it since must still refuse as stale.
+            if (!was) {
+              out[f] = e;
+              continue;
+            }
+            if (e.content === was.content) continue;
+            const base = read(savedFiles, f);
+            if (e.content !== base.content) out[f] = { content: e.content, base };
           }
-          if (e.content === sent.content) continue;
-          const base = read(r.files, f);
-          if (e.content !== base.content) out[f] = { content: e.content, base };
-        }
-        return out;
-      });
+          return out;
+        });
+      // A partial save (`failed: "identity"`) keeps the identity edit as it was: the files are the new baseline and
+      // only the identity stays dirty, to try again.
+      const savedIdentity = r.identity;
+      if (sent && r.saved.identity)
+        setIdEdit((prev) => {
+          if (!prev || changedKeys(prev.values, sent.values).length === 0) return null;
+          // Edited while saving: the edit stays, now against the server's values at their new version.
+          if (!savedIdentity) return prev;
+          const base = identityValues(savedIdentity.values);
+          if (changedKeys(prev.values, base).length === 0) return null;
+          return { values: prev.values, base, version: savedIdentity.version };
+        });
+      setIdRefused(null);
       setStale(false);
       setRefused(null);
       return r;
@@ -165,9 +242,14 @@ export function useAgentConfigDraft(ref: string): AgentConfigDraft {
         setRefused(body.data.issues);
         return null;
       }
+      const fields = sent && e instanceof ApiError ? identityFields(e.body) : null;
+      if (fields) {
+        setIdRefused({ fields });
+        return null;
+      }
       throw e;
     }
-  }, [edits, mutateAsync, qc, ref]);
+  }, [edits, idEdit, idChanged, mutateAsync, qc, ref]);
 
   const reload = useCallback(async () => {
     // A failed fetch keeps the edits: dropping them against stale files would lose them for nothing.
@@ -180,7 +262,20 @@ export function useAgentConfigDraft(ref: string): AgentConfigDraft {
     [setFile, setYaml, settle, save, reload],
   );
 
+  const identity = useMemo(
+    (): IdentityDraft => ({
+      agentRef: ref,
+      values: idEdit?.values ?? loadedIdentity,
+      saved: idEdit?.base ?? loadedIdentity,
+      set: setIdentity,
+      changed: idChanged,
+      refused: idRefused,
+    }),
+    [ref, idEdit, loadedIdentity, setIdentity, idChanged, idRefused],
+  );
+
   return {
+    identity,
     state: {
       files,
       dirty,
@@ -194,4 +289,17 @@ export function useAgentConfigDraft(ref: string): AgentConfigDraft {
     actions,
     meta: { saving: isPending, stale },
   };
+}
+
+const fieldsBody = z.object({ fields: z.record(z.string(), z.string()) });
+/** A refusal's messages for identity fields (`{ fields: { handle: "Handle taken." } }`); null when it names none. */
+export function identityFields(body: unknown): NonNullable<Refused>["fields"] | null {
+  const p = fieldsBody.safeParse(body);
+  if (!p.success) return null;
+  const out: NonNullable<Refused>["fields"] = {};
+  for (const k of IDENTITY_KEYS) {
+    const m = p.data.fields[k];
+    if (m) out[k] = m;
+  }
+  return Object.keys(out).length > 0 ? out : null;
 }

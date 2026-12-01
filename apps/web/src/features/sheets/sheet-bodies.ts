@@ -4,7 +4,7 @@ import { kitsQueryOptions } from "@/features/kits/api";
 import { principalsQueryOptions } from "@/features/principals/api";
 import { profileQueryOptions, profilesQueryOptions } from "@/features/profiles/api";
 import { scheduleDetailOptions } from "@/features/schedules/api";
-import { agentDetailQueryOptions, agentsListQueryOptions } from "@/features/session/api";
+import { agentsListQueryOptions } from "@/features/session/api";
 import {
   credentialsQueryOptions,
   projectsQueryOptions,
@@ -62,15 +62,6 @@ export const sheetBodies: { [K in SheetKind]?: Entry } = {
       if (spec.profile) warm(qc, { ...profileQueryOptions(spec.profile), retry: false });
     },
     title: "New agent",
-  },
-  "edit-agent": {
-    load: () => import("@/features/agents/edit-agent-sheet"),
-    prefetch(qc, spec: { agentRef?: string }) {
-      if (spec.agentRef) warm(qc, agentDetailQueryOptions(spec.agentRef));
-      warm(qc, agentsListQueryOptions("exclude"));
-      void qc.prefetchQuery(hostQueryOptions);
-    },
-    title: "Edit agent",
   },
   "new-task": {
     load: () => import("@/features/tasks/new-task-sheet"),

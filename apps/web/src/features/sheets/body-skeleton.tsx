@@ -8,7 +8,6 @@ const LAYOUT: Partial<Record<SheetKind, Row[]>> = {
   "new-agent": ["field", "field", "line", "field", "line"],
 };
 const ROWS: Partial<Record<SheetKind, number>> = {
-  "edit-agent": 5,
   "new-task": 3,
   "new-schedule": 5,
   "edit-schedule": 5,

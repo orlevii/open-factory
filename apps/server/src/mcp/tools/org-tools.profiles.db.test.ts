@@ -98,7 +98,7 @@ beforeAll(async () => {
       human,
     );
   await create("hr-bot");
-  await t.app.agents.update(await t.refOf("hr-bot"), { manageOrg: true }, human);
+  await t.app.configs.configureIdentity(await t.refOf("hr-bot"), { manageOrg: true }, human);
   await create("plain");
   // The agent Save as profile copies: a credential, a project and a spawn list, none of which a profile keeps.
   await create("seasoned", { displayName: "Seasoned", projects: ["site"], maySpawn: ["lead"] });

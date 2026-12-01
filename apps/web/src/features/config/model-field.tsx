@@ -12,7 +12,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { CONFIG_COPY } from "./messages";
+import { StaticValue } from "@/features/agents/identity";
+import { CONFIG_COPY, RUN_SETTINGS_COPY } from "./messages";
 import { useFieldNote } from "./scope";
 import { WrongType } from "./section";
 import { readString } from "./tolerant";
@@ -61,6 +62,19 @@ export function ModelField({
   // With no unset item, an unset model shows the trigger empty: the row's own line says what applies.
   const selected = showCustom ? CUSTOM : (model ?? (unsetLabel ? INHERIT : ""));
   const { fieldErrors, readOnly, disabledReason: help } = scope.meta;
+  if (scope.meta.asText)
+    return (
+      <StaticValue
+        label="Model"
+        name="model"
+        mono={model !== undefined}
+        muted={model === undefined}
+        error={note.error}
+        warning={note.warning}
+      >
+        {model ?? unsetLabel ?? RUN_SETTINGS_COPY.none}
+      </StaticValue>
+    );
 
   const choose = (v: string) => {
     fieldErrors.change("model");

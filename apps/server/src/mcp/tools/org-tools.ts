@@ -11,9 +11,9 @@ import {
   getAgentToolSchema,
   getKitToolSchema,
   getProfileToolSchema,
+  type IdentityChanges,
   LIBRARY_LIST_MAX,
   listLibraryToolSchema,
-  type PatchAgentBody,
   updateAgentToolSchema,
   writeAgentFileToolSchema,
   writeKitFileToolSchema,
@@ -481,19 +481,21 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
         const manager =
           a.reports_to !== undefined ? await d.agents.managerHandleOf(a.reports_to) : undefined;
         const before = await d.agents.summary(ref);
-        const patch: PatchAgentBody = {
+        const patch: IdentityChanges = {
           ...(a.display_name !== undefined ? { displayName: a.display_name } : {}),
           ...(a.description !== undefined ? { description: a.description } : {}),
           ...(manager ? { reportsTo: manager.handle } : {}),
         };
         const mentionWarnings: string[] = [];
-        const after = await d.agents.update(ref, patch, actor, mentionWarnings);
+        // The one configure save Configure uses: the same checks, the same restart set.
+        const r = await d.config.configureIdentity(ref, patch, actor, mentionWarnings);
+        const after = r.agent;
         const changed: string[] = [
           ...(after.displayName !== before.displayName ? ["display_name"] : []),
           ...(after.description !== before.description ? ["description"] : []),
           ...(after.reportsTo.handle !== before.reportsTo.handle ? ["reports_to"] : []),
         ];
-        const restart = changed.length > 0 && !before.archivedAt && before.status !== "hibernated";
+        const restart = r.restart.self && !before.archivedAt && before.status !== "hibernated";
         return {
           handle,
           mention,

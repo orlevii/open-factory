@@ -12,15 +12,14 @@ import {
   chatQuerySchema,
   classifyInput,
   compactBodySchema,
+  configureAgentBodySchema,
+  configureAgentResponseSchema,
   createAgentBodySchema,
   eventsPageSchema,
   eventsQuerySchema,
   inputBodySchema,
   MAX_BODY_BYTES,
   MAX_FOCUS_CHARS,
-  patchAgentBodySchema,
-  putAgentConfigBodySchema,
-  putAgentConfigResponseSchema,
   queueItemResponseSchema,
   restartAgentBodySchema,
   restartAgentResponseSchema,
@@ -177,18 +176,6 @@ export const agentsRoutes: FastifyPluginAsyncZod = async (app) => {
     },
   );
 
-  app.patch(
-    "/api/agents/:ref",
-    {
-      schema: {
-        params: refParams,
-        body: patchAgentBodySchema,
-        response: { 200: agentResponseSchema },
-      },
-    },
-    async (req) => ({ agent: await app.agents.update(req.params.ref, req.body, human(req)) }),
-  );
-
   // Spec §8.3: the agent's config files with their hashes, issues, resolved run settings and restart status.
   app.get(
     "/api/agents/:ref/config",
@@ -196,17 +183,17 @@ export const agentsRoutes: FastifyPluginAsyncZod = async (app) => {
     async (req) => app.configs.getConfig(req.params.ref),
   );
 
+  // Spec §13.3a: Configure's one save, identity and files, checked together and written files first.
   app.put(
-    "/api/agents/:ref/config",
+    "/api/agents/:ref/configure",
     {
       schema: {
         params: refParams,
-        body: putAgentConfigBodySchema,
-        response: { 200: putAgentConfigResponseSchema },
+        body: configureAgentBodySchema,
+        response: { 200: configureAgentResponseSchema },
       },
     },
-    // One PUT for several files, so a form save touching agent.yaml and settings.json is all or none.
-    async (req) => app.configs.save(req.params.ref, req.body.changes, human(req)),
+    async (req) => app.configs.configure(req.params.ref, req.body, human(req)),
   );
 
   /**

@@ -4,10 +4,12 @@ import { AgentAvatar, partsFor } from "@/components/agent-avatar";
 import { FieldShell } from "@/components/field-shell";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { StaticValue } from "./static-value";
+import type { FieldProps } from "./types";
 
-/** The line that replaces the field when the agent's own `config/avatar.svg` sets the avatar (a muted line, not a field message, so the 40-character rule doesn't apply). */
+/** The line that replaces the field when the agent's own `config/avatar.svg` sets the avatar. */
 export const COLOUR_MSG = {
-  ownAvatar: "Its avatar.svg sets the avatar.",
+  noChoice: "Colour isn't offered",
 } as const;
 
 type Option = { value: number | null; name: string };
@@ -73,18 +75,31 @@ export function ColourField({
   value,
   onChange,
   avatarVersion,
+  spawned,
+  readOnly,
   error,
-}: {
+}: FieldProps<number | null> & {
   agentRef: string;
-  value: number | null;
-  onChange: (value: number | null) => void;
   /** The agent's avatar version: set when its own avatar.svg wins, and then there is no choice to make. */
-  avatarVersion?: string | null;
-  error?: string;
+  avatarVersion: string | null;
+  /** A spawned agent's colour is Auto and fixed. */
+  spawned?: boolean;
 }) {
   const group = useRef<HTMLDivElement>(null);
   if (avatarVersion)
-    return <p className="text-[0.8125rem] text-muted-foreground">{COLOUR_MSG.ownAvatar}</p>;
+    return <p className="text-[0.8125rem] text-muted-foreground">{COLOUR_MSG.noChoice}</p>;
+  if (spawned || readOnly) {
+    const shown = spawned ? null : value;
+    // Like every read-only field: the label over the value, the swatch beside the name.
+    return (
+      <StaticValue label="Colour">
+        <span className="inline-flex items-center gap-2 align-top">
+          <AgentAvatar agentRef={agentRef} color={shown} size={20} />
+          <span>{colourName(shown, agentRef)}</span>
+        </span>
+      </StaticValue>
+    );
+  }
 
   const hueAt = (el: Element | null) => {
     const raw = el?.closest<HTMLElement>("[data-value]")?.dataset.value;

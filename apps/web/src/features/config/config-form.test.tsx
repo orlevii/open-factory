@@ -138,9 +138,12 @@ test("a hand-edited agent.yaml that doesn't parse: the form renders, its issue l
   expect(screen.getByText("Off")).toBeInTheDocument();
 });
 
-test("read-only: a set row's editor is disabled and no row offers an action", async () => {
+test("read-only: a set row's value is text and no row offers an action", async () => {
   showAgent({ yaml: { runtime: "docker", model: "sonnet" }, readOnly: true });
   await screen.findByRole("heading", { level: 2, name: "Run settings" });
-  expect(screen.getByRole("combobox", { name: "Model" })).toBeDisabled();
+  expect(screen.queryByRole("combobox", { name: "Model" })).toBeNull();
+  expect(screen.getByText("Model", { selector: "dt" }).nextElementSibling).toHaveTextContent(
+    "sonnet",
+  );
   expect(screen.queryByRole("button", { name: /^(Override|Use default)/ })).toBeNull();
 });

@@ -1,4 +1,4 @@
-import { type AgentSummary, treeOrder } from "@open-factory/shared";
+import { type AgentDetail, type AgentSummary, treeOrder } from "@open-factory/shared";
 import {
   keepPreviousData,
   type QueryClient,
@@ -12,7 +12,11 @@ import { Dialog } from "radix-ui";
 import { type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AgentChip } from "@/components/agent-chip";
 import { isMac } from "@/components/ui/kbd";
-import { agentsListQueryOptions, endedMoreQueryKey } from "@/features/session/api";
+import {
+  agentDetailQueryOptions,
+  agentsListQueryOptions,
+  endedMoreQueryKey,
+} from "@/features/session/api";
 import { openAgentDetails, requestComposerFocus } from "@/features/session/session-commands";
 import { openSheet, type SheetSpec } from "@/features/sheets/sheet-store";
 import { openShortcutsSheet } from "@/features/shortcuts/sheet-store";
@@ -21,6 +25,7 @@ import { lookupTasks, tasksSearchOptions } from "@/features/tasks/api";
 import { StatusLabel } from "@/features/tasks/status-label";
 import { safeDecode } from "@/lib/safe-decode";
 import { setPreference } from "@/lib/theme";
+import { isTerminated } from "../agents/is-terminated";
 import { ACTIONS, type ActionItem, GO_TO, isTaskKey, type RankedAgent, rankAgents } from "./rank";
 import { readRecentAgents } from "./recent";
 
@@ -187,6 +192,17 @@ function PaletteBody({ afterClose }: { afterClose: RefObject<(() => void) | null
   const router = useRouter();
   // The view of the agent page this opened on, as a string so the selector stays equal until it changes.
   const view = useRouterState({ select: (s) => agentPageOf(s.location.pathname)?.view });
+  const pageRef = useRouterState({ select: (s) => agentPageOf(s.location.pathname)?.agentRef });
+  // The page's agent, from the caches its view filled: "Configure @dev" names it.
+  const pageAgent = pageRef
+    ? (qc.getQueryData<AgentDetail>(agentDetailQueryOptions(pageRef).queryKey)?.agent ??
+      qc
+        .getQueryData<AgentSummary[]>(agentsListQueryOptions("exclude").queryKey)
+        ?.find((a) => a.ref === pageRef))
+    : undefined;
+  const configurable = pageAgent !== undefined && !isTerminated(pageAgent);
+  const labelOf = (a: ActionItem) =>
+    a.kind === "configure" && pageAgent ? `Configure @${pageAgent.handle}` : a.label;
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
   // localStorage is parsed once per opening, not on each keystroke.
@@ -246,7 +262,10 @@ function PaletteBody({ afterClose }: { afterClose: RefObject<(() => void) | null
 
   const endedMore = agents.some((a) => a.ended) && qc.getQueryData<boolean>(endedMoreQueryKey);
   const goTo = GO_TO.filter((g) => matches(g.label, lower));
-  const actions = ACTIONS.filter((a) => offeredOn(a, view) && matches(a.label, lower));
+  const actions = ACTIONS.filter(
+    (a) =>
+      offeredOn(a, view) && (a.kind !== "configure" || configurable) && matches(labelOf(a), lower),
+  );
 
   /** Closes the palette, then runs `go`. `after` runs once the dialog has let go of focus (in its
    *  close hand-off, so nothing it focuses is taken back); null returns focus to where ⌘K was
@@ -283,6 +302,9 @@ function PaletteBody({ afterClose }: { afterClose: RefObject<(() => void) | null
         // Opened after the close hand-off: a peek sheet doesn't trap focus, so the dialog's focus
         // return would otherwise pull focus back out of it.
         return commit(NOTHING, openAgentDetails);
+      case "configure":
+        if (!pageRef) return;
+        return leave(() => void navigate({ to: "/agents/$ref/config", params: { ref: pageRef } }));
       case "switch-view": {
         const page = agentPageOf(router.state.location.pathname);
         if (!page) return;
@@ -385,7 +407,7 @@ function PaletteBody({ afterClose }: { afterClose: RefObject<(() => void) | null
                 onSelect={() => runAction(a)}
                 className={itemClass}
               >
-                {a.label}
+                {labelOf(a)}
               </Command.Item>
             ))}
           </Command.Group>

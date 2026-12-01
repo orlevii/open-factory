@@ -36,6 +36,8 @@ export function RawFileTab(p: {
   file: AgentConfigFile;
   /** The file's name on disk when it isn't the slot's (a kit's kit.yaml is read into the agent.yaml slot). */
   label?: string;
+  /** One muted line above the file (an agent's agent.yaml: where its identity is edited). */
+  note?: string;
   labelledBy: string;
   text: string;
   onTextChange(v: string): void;
@@ -66,6 +68,7 @@ export function RawFileTab(p: {
   );
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
+      {p.note ? <p className="text-[0.8125rem] text-muted-foreground">{p.note}</p> : null}
       <IssueList issues={[...issues]} showFile={false} onJump={(_f, line) => p.onJump(line)} />
       <CodeSurface
         id={`raw-${label}`}

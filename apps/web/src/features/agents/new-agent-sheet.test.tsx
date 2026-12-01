@@ -3,7 +3,6 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { notify } from "@/components/ui/toaster";
-import { MANAGE_ORG_HELP } from "@/features/agents/manage-org-help";
 import { profileQueryOptions, profilesQueryOptions } from "@/features/profiles/api";
 import { credentialsQueryOptions, factorySettingsQueryOptions } from "@/features/settings/api";
 import { clearDraft, clearInlineDrafts, hasDraft, resetDrafts } from "@/features/sheets/drafts";
@@ -1057,16 +1056,18 @@ test("a touched Projects group sends its set", async () => {
   expect(posts(api)[0]?.body).toHaveProperty("projects", expect.arrayContaining(["docs"]));
 });
 
-test("Can manage the org: a switch, off, described by the lead and the spec's help", async () => {
+test("Can manage the org: a checkbox, off, described by its one note (the org tools, then the caution)", async () => {
   const { dialog } = await openLead();
-  const sw = within(dialog).getByRole("switch", { name: "Can manage the org" });
+  const sw = within(dialog).getByRole("checkbox", { name: "Can manage the org" });
   expect(sw).not.toBeChecked();
-  expect(sw).toHaveAccessibleDescription(MANAGE_ORG_HELP);
+  expect(sw).toHaveAccessibleDescription(
+    "Gives @team-lead the org tools: create and configure agents, kits and profiles. Grant it like admin access.",
+  );
 });
 
-test("Can manage the org: switched on, the create posts manageOrg true", async () => {
+test("Can manage the org: checked, the create posts manageOrg true", async () => {
   const { api } = await openLead({ extra: created() });
-  await userEvent.click(screen.getByRole("switch", { name: "Can manage the org" }));
+  await userEvent.click(screen.getByRole("checkbox", { name: "Can manage the org" }));
   await userEvent.click(createButton());
   await vi.waitFor(() => expect(posts(api)).toHaveLength(1));
   expect(posts(api)[0]?.body).toHaveProperty("manageOrg", true);

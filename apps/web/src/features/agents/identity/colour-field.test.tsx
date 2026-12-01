@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { expect, test, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { ColourField, colourName } from "@/features/agents/colour-field";
+import { ColourField, colourName } from "@/features/agents/identity/colour-field";
 import { refFor } from "@/test/refs";
 
 function Harness({
@@ -20,7 +20,7 @@ function Harness({
         agentRef={refFor("lead")}
         value={v}
         onChange={setV}
-        avatarVersion={avatarVersion}
+        avatarVersion={avatarVersion ?? null}
       />
     </TooltipProvider>
   );

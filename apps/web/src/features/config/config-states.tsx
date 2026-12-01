@@ -1,69 +1,129 @@
-import type { AgentConfigResponse, AgentSummary } from "@open-factory/shared";
+import type { AgentConfigResponse, AgentSummary, ReportsTo } from "@open-factory/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Archive, ChevronRight } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { ArchiveRestore, ChevronRight } from "lucide-react";
+import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { restartAgentNow, useRestartPending } from "@/features/agents/lifecycle";
+import { restartAgentNow, restoreAgent, useRestartPending } from "@/features/agents/lifecycle";
+import { usePrincipal } from "@/features/principals/use-principal";
 import { instantOnKeyboard } from "@/features/session/quiet-line";
-import { archivedLine, CONFIG_PAGE_COPY, CONFIG_PAGE_MSG } from "./messages";
+import { cn } from "@/lib/utils";
+import {
+  CONFIG_PAGE_COPY,
+  CONFIG_PAGE_MSG,
+  handleRestoredLine,
+  renamedLine,
+  SPAWNED_LINE,
+  terminatedLine,
+  undoRenameLabel,
+} from "./messages";
 
 const LINK =
   "text-foreground underline underline-offset-4 decoration-muted-foreground hover:decoration-ring";
 
-/** A persistent block above the form: a plate with a rule, its icon, a line and its actions. */
-function Block({ icon, children }: { icon: ReactNode; children: ReactNode }) {
-  return (
-    <div className="flex items-start gap-2 rounded-lg border border-border bg-card p-3 text-sm leading-5 [&>svg]:mt-0.5 [&>svg]:size-4 [&>svg]:shrink-0">
-      {icon}
-      <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-1 [overflow-wrap:anywhere]">
-        {children}
-      </div>
-    </div>
-  );
-}
-
-/** "@ana is archived. Changes apply when it's restored." The form stays editable. */
-export function ArchivedBlock({ handle }: { handle: string }) {
-  return (
-    <Block icon={<Archive aria-hidden="true" className="text-muted-foreground" />}>
-      <p>{archivedLine(handle)}</p>
-    </Block>
-  );
-}
+/** The status region's rename line after a save that renamed the agent (spec §13.3a), with its Undo. */
+export type RenameStatus = {
+  from: string;
+  to: string;
+  /** Undo is in flight. */
+  pending: boolean;
+  /** Undo's failure ("Handle taken."), shown on the line. */
+  error?: string;
+};
 
 /**
- * The status line under the header (spec §13.3), in the note-slot style: "Restarting when idle." after a factory write
- * (passive), "Changes apply at next start" with Restart after a hand edit on the host. The line is always mounted and
- * changes only with the status, so a polite region announces each status once; Restart is its sibling, never inside.
- * Either status carries its change lines behind "What changed", also outside the announced line.
+ * The status region under the header (spec §13.3, §13.3a), in the note-slot style: one polite live region holding the
+ * rename line ("@dev is now @builder · Undo") after a save that renamed the agent, then the restart state:
+ * "Restarting when idle." after a factory write (passive), "Changes apply at next start" with Restart after a hand
+ * edit on the host. After a successful Undo it reads "Handle is @dev again.". An archived agent's page reads "Unarchive
+ * to change it" there, with Unarchive (spec §13.3a). The region is always mounted and changes only with its lines, so
+ * each is announced once. Restart, Unarchive and "What changed" are its siblings, never inside. `reserve` (an editable
+ * page): the row keeps its height while empty, so a line appearing never pushes the form down; a read-only page's row
+ * hides while empty.
  */
 export function ConfigStatusLine({
   agent,
   status,
   changes,
+  rename,
+  restored,
+  onUndo,
+  archived,
+  reserve,
 }: {
   agent: Pick<AgentSummary, "ref" | "handle">;
   status: AgentConfigResponse["status"];
   changes: readonly string[];
+  rename?: RenameStatus | null;
+  /** The handle a successful Undo put back. */
+  restored?: string | null;
+  onUndo?: () => void;
+  archived?: boolean;
+  reserve?: boolean;
 }) {
+  // Unarchive's failure, on its own line in the region.
+  const [unarchiveError, setUnarchiveError] = useState<string>();
+  const restartLine =
+    status === "restarting"
+      ? CONFIG_PAGE_MSG.restartingWhenIdle
+      : status === "next_start"
+        ? CONFIG_PAGE_COPY.nextStart
+        : null;
   return (
-    // The announced line is always a child, so `empty:` never matches: it hides while that line is empty.
-    <div className="flex min-h-7 flex-wrap items-center gap-x-2 has-[[data-slot=config-status]:empty]:hidden">
-      <p
+    // The region is always a child, so `empty:` never matches: unless reserved, the row hides while the region is empty.
+    <div
+      data-slot="config-status-row"
+      data-reserved={reserve || undefined}
+      className={cn(
+        "flex flex-wrap items-center gap-x-2",
+        // One reserved text line (18px); the page's 24px gap becomes 12px below it. Its xs buttons (24px) pull in by
+        // 3px a side, so a line with a button never grows the row.
+        reserve && "-mb-3 min-h-[1.125rem] [&_[data-slot=button]]:-my-[3px]",
+        !reserve && "has-[[data-slot=config-status]:empty]:hidden",
+      )}
+    >
+      <div
         role="status"
         data-slot="config-status"
-        className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground"
+        className="grid gap-1 text-[0.8125rem] leading-[1.125rem] text-muted-foreground"
       >
-        {status === "restarting"
-          ? CONFIG_PAGE_MSG.restartingWhenIdle
-          : status === "next_start"
-            ? CONFIG_PAGE_COPY.nextStart
-            : null}
-      </p>
+        {archived ? <p className="text-foreground">{CONFIG_PAGE_COPY.unarchiveToChange}</p> : null}
+        {archived && unarchiveError ? <p className="text-destructive">{unarchiveError}</p> : null}
+        {rename ? <RenameLine rename={rename} onUndo={onUndo} /> : null}
+        {restored && !rename ? <p>{handleRestoredLine(restored)}</p> : null}
+        {restartLine ? <p>{restartLine}</p> : null}
+      </div>
+      {archived ? <UnarchiveButton agent={agent} onError={setUnarchiveError} /> : null}
       {status === "next_start" ? <RestartButton agent={agent} /> : null}
       {status && changes.length > 0 ? <WhatChanged changes={changes} /> : null}
     </div>
+  );
+}
+
+/** "@dev is now @builder · Undo", and Undo's failure after it. */
+function RenameLine({ rename, onUndo }: { rename: RenameStatus; onUndo?: () => void }) {
+  return (
+    <p
+      data-slot="rename-line"
+      className="flex flex-wrap items-center gap-x-1 [overflow-wrap:anywhere]"
+    >
+      <span className="text-foreground">{renamedLine(rename.from, rename.to)}</span>
+      <span aria-hidden="true">·</span>
+      <Button
+        type="button"
+        variant="ghost"
+        size="xs"
+        className="-my-[3px] text-[0.8125rem] font-normal text-foreground"
+        aria-label={undoRenameLabel(rename.to)}
+        aria-disabled={rename.pending || undefined}
+        onClick={() => {
+          if (!rename.pending) onUndo?.();
+        }}
+      >
+        {CONFIG_PAGE_COPY.undo}
+      </Button>
+      {rename.error ? <span className="text-destructive">{rename.error}</span> : null}
+    </p>
   );
 }
 
@@ -123,21 +183,67 @@ function RestartButton({ agent }: { agent: Pick<AgentSummary, "ref" | "handle"> 
   );
 }
 
-/** A spawned agent's configuration is read-only (spec §13.3): its spawner's limits apply on top. */
-export function SpawnedNote({ agent }: { agent: AgentSummary }) {
-  const spawner = agent.reportsTo.kind === "agent" ? agent.reportsTo : null;
+/**
+ * The status line's Unarchive: the agent's restore, inline (no toast, this page shows the outcome). Success refetches
+ * the agent, and the page turns editable; a failure goes to `onError`.
+ */
+function UnarchiveButton({
+  agent,
+  onError,
+}: {
+  agent: Pick<AgentSummary, "ref" | "handle">;
+  onError: (text: string | undefined) => void;
+}) {
+  const qc = useQueryClient();
+  const [pending, setPending] = useState(false);
   return (
-    <p className="text-sm leading-5">
-      {CONFIG_PAGE_COPY.spawnedLead}
-      {spawner ? (
-        <>
-          {" "}
-          <Link to="/agents/$ref/chat" params={{ ref: spawner.ref }} className={LINK}>
-            @{spawner.handle}
-          </Link>
-          {CONFIG_PAGE_COPY.spawnedLimits}
-        </>
-      ) : null}
+    <Button
+      type="button"
+      variant="ghost"
+      size="xs"
+      data-slot="unarchive"
+      className="text-[0.8125rem] font-normal"
+      aria-disabled={pending || undefined}
+      onClick={async () => {
+        if (pending) return;
+        setPending(true);
+        onError(undefined);
+        const failed = await restoreAgent(agent, qc, { inline: true });
+        setPending(false);
+        onError(failed);
+      }}
+    >
+      <ArchiveRestore aria-hidden="true" />
+      {pending ? CONFIG_PAGE_COPY.unarchiving : CONFIG_PAGE_COPY.unarchive}
+    </Button>
+  );
+}
+
+/**
+ * A spawned agent's read-only line (spec §13.3a): "Spawned by @cto from profile designer. Its settings are fixed." The
+ * spawner is named by its ref through the principals lookup, so a renamed or terminated spawner reads as it is now.
+ */
+export function SpawnedNote({ spawner, profile }: { spawner: ReportsTo; profile: string | null }) {
+  const handle = usePrincipal(spawner.ref).principal?.handle ?? spawner.handle;
+  return (
+    <p className="text-sm leading-5 [overflow-wrap:anywhere]">
+      {SPAWNED_LINE.lead}{" "}
+      <Link to="/agents/$ref/chat" params={{ ref: spawner.ref }} className={LINK}>
+        @{handle}
+      </Link>
+      {profile ? SPAWNED_LINE.fromProfile(profile) : "."} {SPAWNED_LINE.fixed}
+    </p>
+  );
+}
+
+/** A terminated agent's page (spec §13.3a): no form and no tabs, only the line and a link to the session, which stays. */
+export function TerminatedNote({ agentRef, handle }: { agentRef: string; handle: string }) {
+  return (
+    <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm leading-5 [overflow-wrap:anywhere]">
+      <span>{terminatedLine(handle)}</span>
+      <Link to="/agents/$ref/session" params={{ ref: agentRef }} className={LINK}>
+        {CONFIG_PAGE_COPY.openSession}
+      </Link>
     </p>
   );
 }

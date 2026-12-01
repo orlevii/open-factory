@@ -10,6 +10,7 @@ import { OrgRefusedError } from "./errors.ts";
 import {
   type AgentServiceHarness,
   makeAgentServiceHarness,
+  updateIdentity,
 } from "./testing/agent-service-harness.ts";
 
 let h: AgentServiceHarness;
@@ -60,7 +61,7 @@ test.each([
   ["another agent", "target"],
   ["the caller's own row", "hr-bot"],
 ])("an agent can't grant manage_org to %s", async (_n, handle) => {
-  await expect(h.svc.update(await refOf(handle), { manageOrg: true }, hr)).rejects.toThrow(
+  await expect(updateIdentity(h.svc, await refOf(handle), { manageOrg: true }, hr)).rejects.toThrow(
     new OrgRefusedError("Only a human can grant manage_org."),
   );
   expect((await rowOf(handle))?.manageOrg).toBe(false);
@@ -68,14 +69,16 @@ test.each([
 
 test("a human grants manage_org and the agent is asked to restart; the same value asks for nothing", async () => {
   const id = (await rowOf("target"))?.id;
-  expect(await h.svc.update(await refOf("target"), { manageOrg: true }, human)).toMatchObject({
+  expect(
+    await updateIdentity(h.svc, await refOf("target"), { manageOrg: true }, human),
+  ).toMatchObject({
     manageOrg: true,
   });
   expect(h.runtimes.requestRestart).toHaveBeenCalledWith(id);
   h.runtimes.requestRestart.mockClear();
-  await h.svc.update(await refOf("target"), { manageOrg: true }, human);
+  await updateIdentity(h.svc, await refOf("target"), { manageOrg: true }, human);
   expect(h.runtimes.requestRestart).not.toHaveBeenCalled();
-  await h.svc.update(await refOf("target"), { manageOrg: false }, human);
+  await updateIdentity(h.svc, await refOf("target"), { manageOrg: false }, human);
 });
 
 test("an agent can't archive itself", async () => {
@@ -87,7 +90,7 @@ test("an agent can't archive itself", async () => {
 
 test("an agent can't unarchive an agent that can manage the org; a human can", async () => {
   await h.svc.create(body("boss"), human);
-  await h.svc.update(await refOf("boss"), { manageOrg: true }, human);
+  await updateIdentity(h.svc, await refOf("boss"), { manageOrg: true }, human);
   await h.svc.archive(await refOf("boss"), human);
   await expect(h.svc.unarchive(await refOf("boss"), hr)).rejects.toThrow(
     new OrgRefusedError("Only a human can unarchive @boss: it can manage the org."),
@@ -195,9 +198,9 @@ test("an agent creates from a profile the policy wouldn't let it write: the prof
 
 test("an agent can't edit, archive or unarchive a local agent", async () => {
   const refused = new OrgRefusedError(LOCAL_RUNTIME_REFUSAL);
-  await expect(h.svc.update(await refOf("loc"), { displayName: "Other" }, hr)).rejects.toThrow(
-    refused,
-  );
+  await expect(
+    updateIdentity(h.svc, await refOf("loc"), { displayName: "Other" }, hr),
+  ).rejects.toThrow(refused);
   await expect(h.svc.archive(await refOf("loc"), hr)).rejects.toThrow(refused);
   await h.svc.archive(await refOf("loc"), human);
   await expect(h.svc.unarchive(await refOf("loc"), hr)).rejects.toThrow(refused);
@@ -220,7 +223,9 @@ test("an agent actor can make a human the manager of a new agent", async () => {
 test("an agent can be created under, and moved to, a human; an unknown or disabled handle is refused with a field error", async () => {
   await seedTestUser(h.db, "sam");
   await h.svc.create(body("under-sam"), human);
-  expect(await h.svc.update(await refOf("under-sam"), { reportsTo: "sam" }, human)).toMatchObject({
+  expect(
+    await updateIdentity(h.svc, await refOf("under-sam"), { reportsTo: "sam" }, human),
+  ).toMatchObject({
     reportsTo: { kind: "human", ref: expect.any(String), handle: "sam" },
   });
   expect(await rowOf("under-sam")).toMatchObject({ reportsTo: "u-sam" });
@@ -230,10 +235,10 @@ test("an agent can be created under, and moved to, a human; an unknown or disabl
     extra: { fields: { reportsTo: expect.any(String) } },
   };
   await expect(
-    h.svc.update(await refOf("under-sam"), { reportsTo: "ghost" }, human),
+    updateIdentity(h.svc, await refOf("under-sam"), { reportsTo: "ghost" }, human),
   ).rejects.toMatchObject(refused);
   await expect(
-    h.svc.update(await refOf("target"), { reportsTo: "sam" }, human),
+    updateIdentity(h.svc, await refOf("target"), { reportsTo: "sam" }, human),
   ).rejects.toMatchObject(refused);
   await expect(
     h.svc.create({ ...body("never-sam"), reportsTo: "sam" }, human),
@@ -245,7 +250,7 @@ test("an agent can be created under, and moved to, a human; an unknown or disabl
 test("an agent can't report to itself, and a write that finds its human manager disabled refuses", async () => {
   await h.svc.create(body("self-mgr"), human);
   await expect(
-    h.svc.update(await refOf("self-mgr"), { reportsTo: "self-mgr" }, human),
+    updateIdentity(h.svc, await refOf("self-mgr"), { reportsTo: "self-mgr" }, human),
   ).rejects.toMatchObject({
     code: "validation_error",
     extra: { fields: { reportsTo: expect.any(String) } },
@@ -290,10 +295,10 @@ test("model and effort come from agent.yaml, else the factory default, else neit
 });
 
 test("description_by names the agent that last wrote the description; a human edit clears it", async () => {
-  await h.svc.update(await refOf("target"), { description: "by agent" }, hr);
+  await updateIdentity(h.svc, await refOf("target"), { description: "by agent" }, hr);
   if (hr.kind !== "agent") throw new Error("hr is an agent");
   expect((await rowOf("target"))?.descriptionBy).toBe(hr.id);
-  await h.svc.update(await refOf("target"), { description: "by human" }, human);
+  await updateIdentity(h.svc, await refOf("target"), { description: "by human" }, human);
   expect((await rowOf("target"))?.descriptionBy).toBeNull();
 });
 
@@ -337,7 +342,7 @@ test("an agent actor's create, move and archive name it in the peer events; a hu
   await h.svc.create({ ...body("pe-boss"), reportsTo: "or" }, human);
   h.peerEvents.length = 0;
   await h.svc.create({ ...body("pe-pmo"), reportsTo: "pe-lead" }, hr);
-  await h.svc.update(await refOf("pe-dev"), { reportsTo: "pe-boss" }, hr);
+  await updateIdentity(h.svc, await refOf("pe-dev"), { reportsTo: "pe-boss" }, hr);
   await h.svc.archive(await refOf("pe-pmo"), await asAgent("pe-lead"));
   const [pmo, dev] = [(await rowOf("pe-pmo"))?.id, (await rowOf("pe-dev"))?.id];
   const by = `<@${hr.ref}>`;
@@ -373,4 +378,30 @@ test("an agent's create from a missing profile gets the human's refusal, and not
   expect((agent_ as Error).message).toBe((human_ as Error).message);
   expect((agent_ as Error).message).not.toContain("Local-runtime");
   expect(await rowOf("ghost-a")).toBeUndefined();
+});
+
+test("a rename restarts the agent and its live direct reports; a manager change restarts its reports too", async () => {
+  await h.svc.create(body("lead-r"), human);
+  await h.svc.create({ ...body("lead-r-rep"), reportsTo: "lead-r" }, human);
+  const lead = (await rowOf("lead-r"))?.id;
+  const rep = (await rowOf("lead-r-rep"))?.id;
+  await updateIdentity(h.svc, await refOf("lead-r"), { handle: "lead-s" }, human);
+  expect(h.runtimes.requestRestart.mock.calls.map(([id]) => id).sort()).toEqual([lead, rep].sort());
+  h.runtimes.requestRestart.mockClear();
+  await updateIdentity(h.svc, await refOf("lead-s"), { reportsTo: "target" }, human);
+  expect(h.runtimes.requestRestart.mock.calls.map(([id]) => id).sort()).toEqual([lead, rep].sort());
+});
+
+test("a taken handle is refused before any write, with the Configure copy", async () => {
+  await expect(
+    h.svc.planUpdate(await refOf("target"), { handle: "hr-bot" }, human),
+  ).rejects.toMatchObject({ extra: { fields: { handle: "Handle taken." } } });
+});
+
+test("a manager in the agent's own subtree is refused with the cycle copy", async () => {
+  await h.svc.create(body("cyc-top"), human);
+  await h.svc.create({ ...body("cyc-sub"), reportsTo: "cyc-top" }, human);
+  await expect(
+    updateIdentity(h.svc, await refOf("cyc-top"), { reportsTo: "cyc-sub" }, human),
+  ).rejects.toMatchObject({ extra: { fields: { reportsTo: "Can't report to its own report." } } });
 });

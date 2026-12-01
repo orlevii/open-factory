@@ -87,11 +87,11 @@ test("a name-only save sends only the name and toasts no rename", async () => {
   expect(vi.mocked(notify).mock.calls.at(-1)?.[0].undo).toBeUndefined();
 });
 
-test("a taken handle shows 'Another agent or person has this handle' on blur, and sends nothing", async () => {
+test("a taken handle shows 'Handle taken.' on blur, and sends nothing", async () => {
   const api = await open();
   await type("Handle", "dev");
   await userEvent.click(field("Name"));
-  expect(await screen.findByText("Another agent or person has this handle")).toBeInTheDocument();
+  expect(await screen.findByText("Handle taken.")).toBeInTheDocument();
   await save();
   expect(patchesMe(api)).toEqual([]);
 });
@@ -119,8 +119,8 @@ test("a handle the server finds taken on save shows the field error and keeps th
         {
           error: {
             code: "handle_taken",
-            message: "Another agent or person has this handle",
-            fields: { handle: "Another agent or person has this handle" },
+            message: "Handle taken.",
+            fields: { handle: "Handle taken." },
           },
         },
         409,
@@ -128,8 +128,8 @@ test("a handle the server finds taken on save shows the field error and keeps th
   });
   await type("Handle", "ally");
   await save();
-  expect(await screen.findByText("Another agent or person has this handle")).toBeInTheDocument();
-  expect(field("Handle")).toHaveAccessibleDescription("Another agent or person has this handle");
+  expect(await screen.findByText("Handle taken.")).toBeInTheDocument();
+  expect(field("Handle")).toHaveAccessibleDescription("Handle taken.");
   expect(screen.getByRole("dialog", { name: "Edit profile" })).toBeInTheDocument();
 });
 

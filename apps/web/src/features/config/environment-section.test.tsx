@@ -9,7 +9,7 @@ import { json, type MockApi, mockApi } from "@/test/mock-api";
 import { alice } from "@/test/render-app";
 import { renderInRouter } from "@/test/render-in-router";
 import { EnvironmentSection } from "./environment-section";
-import { CONFIG_FIELD_MSG, INVALID_SECRET_ENTRY } from "./messages";
+import { CONFIG_COPY, CONFIG_FIELD_MSG, INVALID_SECRET_ENTRY } from "./messages";
 
 const secret = (key: string, displayName: string): SecretSummary => ({
   key,
@@ -330,10 +330,29 @@ test("secrets in the old list shape can't be edited here: Edit this in its file 
   expect(screen.getByText(CONFIG_FIELD_MSG.editInRaw)).toBeInTheDocument();
 });
 
-test("a value is shown only inside its own input; read-only shows no add row and no remove", () => {
+test("read-only shows each value as text: no input, no add row and no remove", () => {
   show({ yaml: { runtime: "docker", env: { LOG: "debug" } }, readOnly: true });
   expect(screen.queryByRole("textbox", { name: "Add variable name" })).toBeNull();
   expect(screen.queryByRole("textbox", { name: "Env name" })).toBeNull();
   expect(screen.queryByRole("button", { name: /^Remove/ })).toBeNull();
-  expect(screen.getByRole("textbox", { name: "Value of LOG" })).toHaveAttribute("readonly");
+  expect(screen.queryAllByRole("textbox")).toEqual([]);
+  expect(screen.getByText("debug")).toBeInTheDocument();
+});
+
+test("read-only: a secret shows its display name and key, never a value; a missing one offers Open secrets, not Add it", async () => {
+  renderInRouter(
+    <ScopeHarness
+      yaml={{ runtime: "docker", secrets: { GH_TOKEN: "acme-bot-token", NPM: "gone" } }}
+      readOnly
+    >
+      <EnvironmentSection />
+    </ScopeHarness>,
+  );
+  await screen.findByText("GH_TOKEN", { selector: "span" });
+  expect(await within(rowOf("GH_TOKEN")).findByText("acme-bot-token")).toBeInTheDocument();
+  expect(within(rowOf("GH_TOKEN")).getByText(/Acme bot token/)).toBeInTheDocument();
+  const missing = await within(rowOf("NPM")).findByText(/isn't set/);
+  expect(within(missing).queryByRole("button", { name: "Add it" })).toBeNull();
+  expect(within(missing).getByRole("link", { name: CONFIG_COPY.openSecrets })).toBeInTheDocument();
+  expect(screen.queryAllByRole("textbox")).toEqual([]);
 });

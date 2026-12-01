@@ -110,7 +110,6 @@ test.each([
       "New task",
       "New schedule",
       "—",
-      "Edit",
       "Configure",
       "Usage",
       "Open tasks",
@@ -128,7 +127,6 @@ test.each([
       "New schedule",
       "—",
       "Open session",
-      "Edit",
       "Configure",
       "Usage",
       "Open tasks",
@@ -143,7 +141,6 @@ test.each([
       "New task",
       "New schedule",
       "—",
-      "Edit",
       "Configure",
       "Usage",
       "Open tasks",
@@ -162,7 +159,7 @@ test.each([
   );
 });
 
-test("Edit is left out for a spawned agent; Stop crons… is offered with live crons", async () => {
+test("a spawned agent's menu has Configure (read-only there) and no Edit; Stop crons… is offered with live crons", async () => {
   setup({
     agent: agentSummary({ kind: "ephemeral", crons: [cron] }),
     context: "session",
@@ -170,6 +167,11 @@ test("Edit is left out for a spawned agent; Stop crons… is offered with live c
   const menu = await openMenu(userEvent.setup());
   const names = itemNames(menu);
   expect(names).not.toContain("Edit");
+  expect(names).toContain("Configure");
+  expect(within(menu).getByRole("menuitem", { name: "Configure" })).toHaveAttribute(
+    "href",
+    `/agents/${refFor("dev")}/config`,
+  );
   expect(names).toContain("Stop crons…");
 });
 
@@ -368,18 +370,19 @@ test("New task and New schedule open their sheets prefilled with the agent", asy
 });
 
 test.each(["session", "sidebar", "list"] as const)(
-  "Edit (%s) is a plain item that opens Edit agent",
+  "%s: one item, Configure, a link to the Configuration page; no Edit, and no sheet opens",
   async (context) => {
     setup({ agent: agentSummary(), context });
     const u = userEvent.setup();
     const menu = await openMenu(u);
-    const edit = within(menu).getByRole("menuitem", { name: "Edit" });
-    expect(edit.tagName).not.toBe("A");
-    expect(edit).not.toHaveAttribute("href");
-    await u.click(edit);
-    await vi.waitFor(() =>
-      expect(getSheetState().parent).toMatchObject({ kind: "edit-agent", agentRef: refFor("dev") }),
+    const names = itemNames(menu);
+    expect(names).not.toContain("Edit");
+    expect(names.filter((n) => n === "Configure")).toHaveLength(1);
+    expect(within(menu).getByRole("menuitem", { name: "Configure" })).toHaveAttribute(
+      "href",
+      `/agents/${refFor("dev")}/config`,
     );
+    expect(getSheetState().parent).toBeUndefined();
   },
 );
 
@@ -564,9 +567,11 @@ test("phone: the menu is a drawer titled with the agent's name, its groups split
   setup({ agent: agentSummary(), context: "session" });
   const drawer = await openDrawer();
   expect(screen.queryByRole("menu")).toBeNull();
-  for (const name of ["New task", "Edit", "Compact…", "Archive…"])
+  for (const name of ["New task", "Compact…", "Archive…"])
     expect(within(drawer).getByRole("button", { name })).toBeInTheDocument();
   expect(within(drawer).getByRole("link", { name: "Usage" })).toBeInTheDocument();
+  expect(within(drawer).getByRole("link", { name: "Configure" })).toBeInTheDocument();
+  expect(within(drawer).queryByRole("button", { name: "Edit" })).toBeNull();
   expect(within(drawer).getAllByRole("separator").length).toBeGreaterThanOrEqual(2);
   // The ] shortcut means nothing on a phone.
   expect(within(drawer).getByRole("button", { name: "Agent details" })).toHaveTextContent(
@@ -628,7 +633,7 @@ test("desktop: an item that opens an overlay closes the dropdown instantly; a li
   setup({ agent: agentSummary(), context: "list" });
   const u = userEvent.setup();
   let menu = await openMenu(u);
-  await u.click(within(menu).getByRole("menuitem", { name: "Edit" }));
+  await u.click(within(menu).getByRole("menuitem", { name: "New task" }));
   expect(menu).toHaveAttribute("data-instant");
   resetSheets();
   await vi.waitFor(() => expect(screen.queryByRole("menu")).toBeNull());

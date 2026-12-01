@@ -1,6 +1,5 @@
 import { expect, test } from "vitest";
 import {
-  archivedLine,
   CONFIG_FIELD_MSG,
   CONFIG_PAGE_COPY,
   CONFIG_PAGE_MSG,
@@ -9,6 +8,7 @@ import {
   PROFILE_TAB_COPY,
   restartsWhenIdle,
   secretNotSet,
+  terminatedLine,
 } from "./messages";
 
 test.each([
@@ -26,7 +26,7 @@ test("the Configure page's lines (spec §13.0, §13.3)", () => {
   expect(CONFIG_PAGE_COPY.stale).toBe(
     "This configuration changed since you opened it. Reload to see the change.",
   );
-  expect(archivedLine("ana")).toBe("@ana is archived. Changes apply when it's restored.");
+  expect(terminatedLine("dev")).toBe("@dev was terminated. Its configuration is gone.");
 });
 
 test("the profile tab's copy (spec §12.5)", () => {

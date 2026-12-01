@@ -1,9 +1,10 @@
-import { expect, test } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import {
   agentListQuerySchema,
   agentSummarySchema,
+  configureAgentBodySchema,
   createAgentBodySchema,
-  patchAgentBodySchema,
+  identityChangesSchema,
   queueItemSchema,
   sendMessagesBodySchema,
   spawnAgentToolSchema,
@@ -11,11 +12,11 @@ import {
 } from "./agents.ts";
 
 test("PATCH body is strict: an unknown field is rejected, not dropped", () => {
-  expect(patchAgentBodySchema.safeParse({ description: "x" }).success).toBe(true);
-  expect(patchAgentBodySchema.safeParse({}).success).toBe(true);
-  expect(patchAgentBodySchema.safeParse({ template: "lead" }).success).toBe(false);
-  expect(patchAgentBodySchema.safeParse({ handle: "boss", description: "x" }).success).toBe(true);
-  expect(patchAgentBodySchema.safeParse({ handle: "Boss" }).success).toBe(false);
+  expect(identityChangesSchema.safeParse({ description: "x" }).success).toBe(true);
+  expect(identityChangesSchema.safeParse({}).success).toBe(true);
+  expect(identityChangesSchema.safeParse({ template: "lead" }).success).toBe(false);
+  expect(identityChangesSchema.safeParse({ handle: "boss", description: "x" }).success).toBe(true);
+  expect(identityChangesSchema.safeParse({ handle: "Boss" }).success).toBe(false);
 });
 
 test("spawn tool schema: enum from the caller's profiles, suffix pattern, required fields", () => {
@@ -74,14 +75,14 @@ test("send body: clientMessageId is an optional UUID (the idempotency key)", () 
 
 test("PATCH colour is an int 1..12 or null", () => {
   for (const color of [1, 12, null])
-    expect(patchAgentBodySchema.safeParse({ color }).success).toBe(true);
+    expect(identityChangesSchema.safeParse({ color }).success).toBe(true);
   for (const color of [0, 13, 1.5, "3"])
-    expect(patchAgentBodySchema.safeParse({ color }).success).toBe(false);
+    expect(identityChangesSchema.safeParse({ color }).success).toBe(false);
 });
 
 test("PATCH manageOrg must be a boolean", () => {
-  expect(patchAgentBodySchema.safeParse({ manageOrg: "yes" }).success).toBe(false);
-  expect(patchAgentBodySchema.safeParse({ manageOrg: true }).success).toBe(true);
+  expect(identityChangesSchema.safeParse({ manageOrg: "yes" }).success).toBe(false);
+  expect(identityChangesSchema.safeParse({ manageOrg: true }).success).toBe(true);
 });
 
 test("create body accepts manageOrg as a boolean", () => {
@@ -102,13 +103,13 @@ test.each([
   [" K7X2M9QD ", "k7x2m9qd"],
   ["abidef23", "ab1def23"],
 ])("a manager reference %j is read as the ref %j", (given, ref) => {
-  expect(patchAgentBodySchema.parse({ reportsTo: given }).reportsTo).toBe(ref);
+  expect(identityChangesSchema.parse({ reportsTo: given }).reportsTo).toBe(ref);
 });
 
 test.each(["or", "@or", "k7x2m9q", "k7x2m9qdd"])(
   "a manager that is not a ref (%j) is refused",
   (given) => {
-    expect(patchAgentBodySchema.safeParse({ reportsTo: given }).success).toBe(false);
+    expect(identityChangesSchema.safeParse({ reportsTo: given }).success).toBe(false);
   },
 );
 
@@ -122,4 +123,17 @@ test.each([null, "", "  "])("a create body without a manager (%j) is refused", (
     credential: "default",
   };
   expect(createAgentBodySchema.safeParse(body).success).toBe(false);
+});
+
+describe("configureAgentBodySchema", () => {
+  it("needs at least one non-empty part", () => {
+    expect(configureAgentBodySchema.safeParse({}).success).toBe(false);
+    expect(configureAgentBodySchema.safeParse({ files: {} }).success).toBe(false);
+    expect(configureAgentBodySchema.safeParse({ identity: { version: "v" } }).success).toBe(true);
+    expect(
+      configureAgentBodySchema.safeParse({
+        files: { "agent.yaml": { content: "a", baseHash: null } },
+      }).success,
+    ).toBe(true);
+  });
 });

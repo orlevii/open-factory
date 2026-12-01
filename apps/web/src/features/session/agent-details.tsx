@@ -29,7 +29,7 @@ import { CONFIG_PAGE_COPY } from "@/features/config/messages";
 import { schedulesListOptions } from "@/features/schedules/api";
 import { ScheduleTime } from "@/features/schedules/schedule-time";
 import { usersQueryOptions } from "@/features/settings/api";
-import { preloadSheet, sheetIntent } from "@/features/sheets/sheet-bodies";
+import { preloadSheet } from "@/features/sheets/sheet-bodies";
 import { openSheet } from "@/features/sheets/sheet-store";
 import { agentTasksOptions } from "@/features/tasks/api";
 import { STATUS } from "@/features/tasks/status-label";
@@ -38,6 +38,7 @@ import { formatCost } from "@/features/usage/format";
 import { MOBILE, useMedia, WIDE, XWIDE } from "@/lib/breakpoints";
 import { usePref } from "@/lib/prefs";
 import { useShortcut } from "@/lib/shortcuts";
+import { isTerminated } from "../agents/is-terminated";
 import { agentsListQueryOptions } from "./api";
 import { CronsSegment } from "./crons-popover";
 import { atPhrase, formatTime } from "./format";
@@ -189,7 +190,7 @@ function Now({
   stop: StopCrons;
   onAgent?: (a: AgentSummary) => void;
 }) {
-  const terminated = agent.status === "terminated" || !!agent.terminatedAt;
+  const terminated = isTerminated(agent);
   const rows: { key: string; node: ReactNode }[] = [];
   if (terminated) {
     const now = new Date();
@@ -291,7 +292,7 @@ function Human({ handle }: { handle: string }) {
   );
 }
 
-function Org({ agent }: { agent: AgentSummary }) {
+function Org({ agent, canConfigure }: { agent: AgentSummary; canConfigure: boolean }) {
   const agentRef = agent.ref;
   const select = useCallback(
     (l: AgentSummary[]) =>
@@ -308,9 +309,21 @@ function Org({ agent }: { agent: AgentSummary }) {
   return (
     <Section title="Org">
       <div className="flex flex-wrap items-center gap-x-2 @container">
-        <span className="text-muted-foreground">
-          {agent.kind === "ephemeral" ? "Spawned by" : "Reports to"}
-        </span>
+        {/* The manager is set on Configure's Identity: the label goes there (the chip opens the manager). */}
+        {canConfigure ? (
+          <Link
+            to="/agents/$ref/config"
+            params={{ ref: agentRef }}
+            search={{ section: "identity" }}
+            className={`text-muted-foreground ${LINK_CLASS}`}
+          >
+            {agent.kind === "ephemeral" ? "Spawned by" : "Reports to"}
+          </Link>
+        ) : (
+          <span className="text-muted-foreground">
+            {agent.kind === "ephemeral" ? "Spawned by" : "Reports to"}
+          </span>
+        )}
         {agent.reportsTo.kind === "agent" ? (
           <AgentChip agentRef={agent.reportsTo.ref} link size={16} />
         ) : (
@@ -525,7 +538,7 @@ function Runtime({ agent }: { agent: AgentSummary }) {
     <Section title="Runtime">
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
         {/* A terminated agent has nothing to configure (AgentMenu hides Configure for it too). */}
-        {agent.status !== "terminated" && !agent.terminatedAt && (
+        {!isTerminated(agent) && (
           <>
             <dt className="text-muted-foreground">Configuration</dt>
             <dd className="min-w-0">
@@ -615,7 +628,9 @@ export function AgentDetails({
   /** A fresh summary from a pin/unpin response. */
   onAgent?: ((a: AgentSummary) => void) | undefined;
 }) {
-  const canEdit = agent.kind === "persistent" && agent.archivedAt === null;
+  // Configure is the one way to change an agent (spawned and archived ones open it read-only); a terminated agent's
+  // configuration is gone.
+  const canConfigure = !isTerminated(agent);
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
@@ -628,24 +643,34 @@ export function AgentDetails({
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="grid gap-1 border-b border-border px-4 py-3 text-[0.8125rem] leading-[1.125rem]">
-          <p className="font-mono [overflow-wrap:anywhere]">@{agent.handle}</p>
+          <p className="font-mono [overflow-wrap:anywhere]">
+            {canConfigure ? (
+              <Link
+                to="/agents/$ref/config"
+                params={{ ref: agent.ref }}
+                search={{ section: "identity" }}
+                className={LINK_CLASS}
+              >
+                @{agent.handle}
+              </Link>
+            ) : (
+              <>@{agent.handle}</>
+            )}
+          </p>
           {agent.description && <Description text={agent.description} />}
         </div>
         <Now agent={agent} stop={stop} onAgent={onAgent} />
-        <Org agent={agent} />
+        <Org agent={agent} canConfigure={canConfigure} />
         <Work agent={agent} onClose={onClose} />
         <Usage agent={agent} />
         <Runtime agent={agent} />
       </div>
-      {canEdit && (
+      {canConfigure && (
         <div className="flex shrink-0 justify-end border-t border-border px-4 py-3">
-          <Button
-            type="button"
-            variant="outline"
-            {...sheetIntent("edit-agent", { kind: "edit-agent", agentRef: agent.ref })}
-            onClick={() => openSheet({ kind: "edit-agent", agentRef: agent.ref })}
-          >
-            Edit agent
+          <Button variant="outline" asChild>
+            <Link to="/agents/$ref/config" params={{ ref: agent.ref }}>
+              {CONFIG_PAGE_COPY.configure}
+            </Link>
           </Button>
         </div>
       )}

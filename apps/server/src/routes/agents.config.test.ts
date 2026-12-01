@@ -10,7 +10,7 @@ import { makeTestApp, runtimeOf } from "../test/helpers.ts";
 import { UNKNOWN_REF } from "../test/principals.ts";
 import { agentConfigDir } from "../workspace/paths.ts";
 
-/** Spec §8.3: `GET` and `PUT /api/agents/:ref/config` (the agent's files), and its avatar. Needs Postgres. */
+/** Spec §8.3, §13.3a: `GET /api/agents/:ref/config`, `PUT …/configure` and the avatar. Needs Postgres. */
 
 let t: Awaited<ReturnType<typeof makeTestApp>>;
 let cookie: string;
@@ -28,8 +28,9 @@ const call = (method: "GET" | "POST" | "PUT", url: string, payload?: Record<stri
 const url = async (handle = "dev") => `/api/agents/${await t.refOf(handle)}/config`;
 const get = async (handle = "dev") => call("GET", await url(handle));
 const files = async (handle = "dev"): Promise<Files> => (await get(handle)).json().files;
+/** Configure with files only. */
 const put = async (changes: Record<string, unknown>, handle = "dev") =>
-  call("PUT", await url(handle), { changes });
+  call("PUT", `/api/agents/${await t.refOf(handle)}/configure`, { files: changes });
 /** A change to one file from what is on disk now. */
 const edit = async (file: string, content: string, handle = "dev") => {
   const base = (await files(handle))[file]?.hash ?? null;
@@ -68,8 +69,13 @@ describe("GET", () => {
   });
 });
 
-describe("PUT", () => {
-  test("saves several files at once, returns the files, changes and restartChecked; the next GET shows them", async () => {
+describe("PUT configure, files", () => {
+  test("there is no PUT …/config", async () => {
+    const r = await call("PUT", await url(), { changes: {} });
+    expect(r.statusCode).toBe(404);
+  });
+
+  test("saves several files at once and returns the files; the next GET shows them", async () => {
     const changes = {
       ...(await edit("agent.yaml", await yamlOf({ model: "opus" }))),
       ...(await edit("AGENTS.md", "# Dev\nShip it.\n")),
@@ -77,26 +83,26 @@ describe("PUT", () => {
     const r = await put(changes);
     expect(r.statusCode).toBe(200);
     const body = r.json();
-    expect(Object.keys(body).sort()).toEqual(["changes", "files", "restartChecked"]);
+    expect(body.saved).toEqual({ identity: false, files: true });
+    expect(body.identity).toBeUndefined();
     expect(body.files["AGENTS.md"]).toEqual({
       content: "# Dev\nShip it.\n",
       hash: expect.any(String),
     });
-    expect(body.changes).toContain("model: default → opus");
-    // Nothing runs: no restart check was scheduled.
-    expect(body.restartChecked).toBe(false);
+    // An effective change asks for a restart when idle.
+    expect(body.restart).toEqual({ self: true, reports: 0 });
     expect(await files()).toEqual(body.files);
     expect((await get()).json().effective.values.model).toBe("opus");
   });
 
-  test("a running agent: a restart check is scheduled, and the answer doesn't wait for it", async () => {
+  test("a running agent: a restart is asked for, and the answer doesn't wait for it", async () => {
     await call("POST", "/api/messages", { to: [t.seededRef("dev")], body: "hi", urgent: false });
     driver.last.emit(ev.session(), ev.turn(), ev.text("ok"), ev.usage(), ev.end());
     const rt = await runtimeOf(t.app, "dev");
     await rt?.settled();
     const r = await put(await edit("agent.yaml", await yamlOf({ effort: "high" })));
     expect(r.statusCode).toBe(200);
-    expect(r.json()).toMatchObject({ restartChecked: true });
+    expect(r.json()).toMatchObject({ restart: { self: true } });
   });
 
   test("a stale base hash is 409 config_stale with the exact copy, and writes nothing", async () => {
@@ -166,19 +172,18 @@ describe("PUT", () => {
     expect(r.json().error.code).toBe("config_invalid");
   });
 
-  test("a human can change the runtime, and the change line says so (Task 27)", async () => {
+  test("a human can change the runtime (Task 27)", async () => {
     const r = await put(await edit("agent.yaml", await yamlOf({ runtime: "docker" })));
     expect(r.statusCode).toBe(200);
-    expect(r.json().changes).toContain("runtime: local → docker");
+    expect((await get()).json().effective.values.runtime).toBe("docker");
     // Put it back: the other tests share this agent.
     const back = await put(await edit("agent.yaml", await yamlOf({ runtime: "local" })));
     expect(back.statusCode).toBe(200);
   });
 
-  test("the old overlay body and an unknown file are 400", async () => {
-    expect((await call("PUT", await url(), { overlay: {}, baseVersion: "x" })).statusCode).toBe(
-      400,
-    );
+  test("the old changes body and an unknown file are 400", async () => {
+    const configureUrl = `/api/agents/${await t.refOf("dev")}/configure`;
+    expect((await call("PUT", configureUrl, { changes: {} })).statusCode).toBe(400);
     expect((await put({ "secrets.env": { content: "", baseHash: null } })).statusCode).toBe(400);
   });
 
@@ -194,18 +199,41 @@ describe("PUT", () => {
     expect(r.statusCode).toBe(409);
     expect(r.json().error.code).toBe("ephemeral_agent");
   });
+
+  test("an archived agent can't be configured: 409 agent_archived", async () => {
+    await t.seedAgent({ handle: "gone" });
+    const body = await edit("AGENTS.md", "# gone\n", "gone");
+    await t.db
+      .update(schema.agents)
+      .set({ archivedAt: new Date() })
+      .where(eq(schema.agents.id, sql`(select id from principals where handle = ${"gone"})`));
+    const r = await put(body, "gone");
+    expect(r.statusCode).toBe(409);
+    expect(r.json().error).toMatchObject({
+      code: "agent_archived",
+      message: "Unarchive @gone to change it.",
+    });
+  });
 });
 
-test("a PATCH of the agent with runtime, credential or projects is 400: those are config files", async () => {
+test("there is no PATCH of an agent (404); Configure's identity refuses runtime, credential or projects (400)", async () => {
   const before = await files();
-  for (const body of [{ runtime: "docker" }, { credential: "work" }, { projects: ["app"] }]) {
+  const ref = await t.refOf("dev");
+  const patch = await t.app.inject({
+    method: "PATCH",
+    url: `/api/agents/${ref}`,
+    headers: { cookie },
+    payload: { displayName: "X" },
+  });
+  expect(patch.statusCode).toBe(404);
+  for (const extra of [{ runtime: "docker" }, { credential: "work" }, { projects: ["app"] }]) {
     const r = await t.app.inject({
-      method: "PATCH",
-      url: `/api/agents/${await t.refOf("dev")}`,
+      method: "PUT",
+      url: `/api/agents/${ref}/configure`,
       headers: { cookie },
-      payload: body,
+      payload: { identity: { ...extra, version: "v" } },
     });
-    expect(r.statusCode, JSON.stringify(body)).toBe(400);
+    expect(r.statusCode, JSON.stringify(extra)).toBe(400);
   }
   expect(await files()).toEqual(before);
 });
@@ -250,5 +278,43 @@ describe("GET /api/agents/:ref/avatar.svg", () => {
   test("needs a session", async () => {
     const r = await t.app.inject({ method: "GET", url: await avatarUrl() });
     expect(r.statusCode).toBe(401);
+  });
+});
+
+describe("PUT configure", () => {
+  const configureUrl = async () => `/api/agents/${await t.refOf("dev")}/configure`;
+  const configure = async (payload: Record<string, unknown>) =>
+    call("PUT", await configureUrl(), payload);
+
+  test("GET carries the identity values and their version; one PUT saves identity and files", async () => {
+    const { identity } = (await get()).json();
+    expect(identity).toEqual({
+      values: expect.objectContaining({ displayName: expect.any(String), handle: "dev" }),
+      version: expect.stringMatching(/^[0-9a-f]{64}$/),
+    });
+    const r = await configure({
+      identity: { displayName: "Dev Configured", version: identity.version },
+      files: await edit("AGENTS.md", "# Dev\nConfigured.\n"),
+    });
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toMatchObject({
+      agent: { displayName: "Dev Configured" },
+      saved: { identity: true, files: true },
+      restart: { self: true, reports: expect.any(Number) },
+    });
+    const next = (await get()).json().identity;
+    expect(next.version).not.toBe(identity.version);
+    expect(r.json().identity).toEqual(next);
+  });
+
+  test("a stale identity version is 409 config_stale with the stale copy", async () => {
+    const r = await configure({ identity: { displayName: "Nope", version: "0".repeat(64) } });
+    expect(r.statusCode).toBe(409);
+    expect(r.json().error).toMatchObject({ code: "config_stale", message: CONFIG_STALE });
+  });
+
+  test("a body with neither part, or an unknown key, is 400", async () => {
+    expect((await configure({})).statusCode).toBe(400);
+    expect((await configure({ identity: { version: "x" }, extra: 1 })).statusCode).toBe(400);
   });
 });

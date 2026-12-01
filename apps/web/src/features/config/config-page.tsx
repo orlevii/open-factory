@@ -3,17 +3,30 @@ import {
   AGENT_CONFIG_FILES,
   type AgentConfigFile,
   type AgentSummary,
+  ApiError,
+  IDENTITY_NOT_SAVED,
   type ProfileIssue,
 } from "@open-factory/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useBlocker } from "@tanstack/react-router";
-import { memo, type ReactNode, useCallback, useId, useMemo, useRef, useState } from "react";
+import { Link, useBlocker } from "@tanstack/react-router";
+import { MessageSquare, SquareTerminal } from "lucide-react";
+import {
+  memo,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { AgentAvatar } from "@/components/agent-avatar";
 import type { CodeEditorHandle } from "@/components/code-editor/code-editor";
 import { focusTextareaLine } from "@/components/code-editor/code-surface";
 import { IssueIcon } from "@/components/code-editor/issue-list";
 import { ErrorLine } from "@/components/error-line";
 import { PageBody, PageHeader } from "@/components/page-header";
+import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -23,13 +36,15 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { BackToAgent } from "@/features/agents/back-to-agent";
-import { useHandle } from "@/features/agents/use-agent-index";
+import { isTerminated } from "@/features/agents/is-terminated";
+import { isRunning, useHandle, useRunningReports } from "@/features/agents/use-agent-index";
 import { agentDetailQueryOptions } from "@/features/session/api";
-import { agentConfigQueryOptions } from "./api";
+import { agentConfigQueryOptions, cacheConfigured, configureAgent } from "./api";
 import { AgentConfigForm } from "./config-form";
-import { ArchivedBlock, ConfigStatusLine, SpawnedNote } from "./config-states";
-import { CONFIG_PAGE_COPY, CONFIG_PAGE_MSG, restartsWhenIdle } from "./messages";
+import { ConfigStatusLine, type RenameStatus, SpawnedNote, TerminatedNote } from "./config-states";
+import type { IdentityDraft } from "./identity";
+import { CONFIG_PAGE_COPY, CONFIG_PAGE_MSG, IDENTITY_COPY } from "./messages";
+import { outcomeLine } from "./outcome";
 import { PageFooter } from "./page-footer";
 import {
   clearTransient,
@@ -41,10 +56,12 @@ import {
 } from "./page-outcome";
 import { issueLine, RawFileTab } from "./raw-file-tab";
 import type { RawTarget } from "./scope";
-import { type AgentConfigDraft, useAgentConfigDraft } from "./use-config-draft";
+import { SectionArrivalContext } from "./section";
+import { SectionNav, useSectionJump } from "./section-nav";
+import { type SectionId, sectionMarks } from "./sections";
+import { type AgentConfigDraft, identityFields, useAgentConfigDraft } from "./use-config-draft";
 
 type Tab = "config" | AgentConfigFile;
-const isRunning = (a: AgentSummary) => a.status === "working" || a.status === "idle";
 const isFile = (v: unknown): v is AgentConfigFile =>
   (AGENT_CONFIG_FILES as readonly unknown[]).includes(v);
 /** The file a field's doc path (`yaml.model`, `settings.permissions…`, `mcp.mcpServers…`) is written in. */
@@ -66,14 +83,26 @@ function rawTarget(at: RawTarget, files: Record<AgentConfigFile, string>) {
 
 /**
  * The agent Configure page (spec §13.3): the header, the status line, then the Configuration tab and one raw tab per
- * config file over one draft of the files, and the page footer. A spawned agent's is read-only.
+ * config file over one draft of the files, and the page footer. A spawned or archived agent's is read-only, its values
+ * as text and no footer; a terminated agent's has no configuration, only its line and a link to the session.
  */
-export function AgentConfigPage({ agentRef }: { agentRef: string }) {
+export function AgentConfigPage({
+  agentRef,
+  section,
+}: {
+  agentRef: string;
+  /** The `?section=` the page opens at (validated by the route). */
+  section?: SectionId | undefined;
+}) {
   const detail = useQuery(agentDetailQueryOptions(agentRef));
-  const config = useQuery(agentConfigQueryOptions(agentRef));
   const agent = detail.data?.agent;
+  // A terminated agent's configuration is gone: its read would only 404.
+  const terminated = agent ? isTerminated(agent) : false;
+  const config = useQuery({ ...agentConfigQueryOptions(agentRef), enabled: !terminated });
   let body: ReactNode;
-  if (!agent || !config.data)
+  // Its configuration went with it: the config read isn't waited for (it fails), and nothing is shown to edit.
+  if (agent && terminated) body = <TerminatedNote agentRef={agentRef} handle={agent.handle} />;
+  else if (!agent || !config.data)
     body =
       detail.isError || config.isError ? (
         <ErrorLine
@@ -86,21 +115,21 @@ export function AgentConfigPage({ agentRef }: { agentRef: string }) {
       ) : (
         <Skeleton className="h-40" />
       );
-  else body = <AgentConfigEditor key={agentRef} agent={agent} />;
+  else body = <AgentConfigEditor key={agentRef} agent={agent} section={section} />;
   return (
     <>
       <ConfigHeader agentRef={agentRef} agent={agent} />
       <PageBody>
-        <div className="grid max-w-[44rem] min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
-          <BackToAgent agentRef={agentRef} handle={agent?.handle} />
-          {body}
-        </div>
+        <div className="grid max-w-[58rem] min-w-0 grid-cols-[minmax(0,1fr)] gap-3">{body}</div>
       </PageBody>
     </>
   );
 }
 
-/** The Usage page's header: the agent's avatar, "Configuration", and "@ana". */
+/**
+ * The page's header: the agent's avatar, "Configuration", the agent's name and "@ana", and the way back (DA6): ghost
+ * links to its Chat and its Session.
+ */
 const ConfigHeader = memo(function ConfigHeader({
   agentRef,
   agent,
@@ -128,23 +157,70 @@ const ConfigHeader = memo(function ConfigHeader({
         agent ? (
           <span
             data-slot="config-meta"
-            className="min-w-0 font-mono text-[0.8125rem] text-muted-foreground [overflow-wrap:anywhere]"
+            className="min-w-0 text-[0.8125rem] text-muted-foreground [overflow-wrap:anywhere]"
           >
-            @{agent.handle}
+            {agent.displayName} <span className="font-mono">@{agent.handle}</span>
           </span>
         ) : undefined
+      }
+      actions={
+        <>
+          <Button asChild variant="ghost" size="default">
+            <Link to="/agents/$ref/chat" params={{ ref: agentRef }}>
+              <MessageSquare aria-hidden="true" />
+              Chat
+            </Link>
+          </Button>
+          <Button asChild variant="ghost" size="default">
+            <Link to="/agents/$ref/session" params={{ ref: agentRef }}>
+              <SquareTerminal aria-hidden="true" />
+              Session
+            </Link>
+          </Button>
+        </>
       }
     />
   );
 });
 
-function AgentConfigEditor({ agent }: { agent: AgentSummary }) {
+function AgentConfigEditor({
+  agent,
+  section,
+}: {
+  agent: AgentSummary;
+  section: SectionId | undefined;
+}) {
   const agentRef = agent.ref;
   const qc = useQueryClient();
   const draft = useAgentConfigDraft(agentRef);
+  const runningReports = useRunningReports(agentRef);
+  // After a save that renamed the agent: "@dev is now @builder · Undo", until the next edit or until you leave.
+  const [rename, setRename] = useState<RenameStatus | null>(null);
+  // After a successful Undo: "Handle is @dev again.", until the next edit or until you leave.
+  const [restored, setRestored] = useState<string | null>(null);
+  // Undo's write is in flight: the identity is read-only until it settles, so no edit is based on the version it
+  // replaces (a save from it would only be refused as stale).
+  const undoPending = Boolean(rename?.pending);
   const { state, meta } = draft;
-  const readOnly = agent.kind === "ephemeral";
+  // Read-only (spec §13.3a): a spawned agent's settings are fixed, an archived one is unarchived to change it. The
+  // server refuses either's writes (409 `ephemeral_agent`, `agent_archived`); here every value is text (DA7) and
+  // there's no footer.
+  const spawned = agent.kind === "ephemeral";
+  const archived = Boolean(agent.archivedAt);
+  const readOnly = spawned || archived;
   const [tab, setTab] = useState<Tab>("config");
+  // Set by a successful Undo: its button goes away with the rename line, so focus moves to the handle line's Change.
+  const focusChange = useRef(false);
+  const pageRoot = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!focusChange.current) return;
+    const change = pageRoot.current?.querySelector<HTMLElement>("[data-slot=handle-change]");
+    // The line may still show the input for a render (its new original arrives with the cache); a hidden form tab
+    // has nothing to focus, and the request lapses rather than taking focus later.
+    if (!change && tab === "config") return;
+    focusChange.current = false;
+    change?.focus();
+  });
   // Bumped by Discard and Reload: the form remounts, so an open MCP dialog and its kept drafts go with the dropped
   // edits instead of coming back on Apply.
   const [formEpoch, setFormEpoch] = useState(0);
@@ -160,8 +236,25 @@ function AgentConfigEditor({ agent }: { agent: AgentSummary }) {
   const saveId = useId();
   const labelId = (f: AgentConfigFile) => `${tabsId}-${f}`;
 
-  const dirty = state.dirty.size > 0;
+  // One draft: the files and the identity (spec §13.3a).
+  const dirty = state.dirty.size > 0 || draft.identity.changed.length > 0;
   const running = isRunning(agent);
+  // The saved files the marks compare against: what the config query holds.
+  const saved = useQuery(agentConfigQueryOptions(agentRef)).data;
+  const savedFiles = saved?.files;
+  const marks = useMemo(
+    () =>
+      sectionMarks({
+        files: state.files,
+        saved: Object.fromEntries(
+          AGENT_CONFIG_FILES.map((f) => [f, savedFiles?.[f].content ?? state.files[f]]),
+        ) as Record<AgentConfigFile, string>,
+        issues: state.issues,
+        identityChanged: draft.identity.changed,
+      }),
+    [state.files, state.issues, savedFiles, draft.identity.changed],
+  );
+  const jump = useSectionJump(section);
   const errorFiles = useMemo(
     () => new Set(state.issues.filter((i) => i.severity === "error").map((i) => i.file)),
     [state.issues],
@@ -178,17 +271,36 @@ function AgentConfigEditor({ agent }: { agent: AgentSummary }) {
     enableBeforeUnload: () => dirty,
   });
 
-  // Every edit (a field, a raw tab) ends a "Saved." or "Discarded.".
+  // Every edit (a field, a raw tab, an identity field) ends a "Saved." or "Discarded.", and the rename line.
   const { actions } = draft;
+  const draftIdentity = draft.identity;
+  const identity = useMemo(
+    (): IdentityDraft => ({
+      ...draftIdentity,
+      busy: undoPending,
+      set: (k, v) => {
+        if (undoPending) return;
+        setOutcome(clearTransient);
+        setRename(null);
+        setRestored(null);
+        draftIdentity.set(k, v);
+      },
+    }),
+    [draftIdentity, setOutcome, undoPending],
+  );
   const formActions = useMemo(
     (): AgentConfigDraft["actions"] => ({
       ...actions,
       setFile: (f, next) => {
         setOutcome(clearTransient);
+        setRename(null);
+        setRestored(null);
         actions.setFile(f, next);
       },
       setYaml: (update) => {
         setOutcome(clearTransient);
+        setRename(null);
+        setRestored(null);
         actions.setYaml(update);
       },
     }),
@@ -230,22 +342,46 @@ function AgentConfigEditor({ agent }: { agent: AgentSummary }) {
   async function onSave() {
     if (readOnly || meta.saving || !dirty) return;
     setOutcome(NO_PAGE_OUTCOME);
+    const before = draft.identity.saved.handle;
+    setRestored(null);
     try {
       const r = await actions.save();
-      // Null: refused (the issues land on their fields and tabs) or stale (the stale line shows, from `meta`).
+      // A rename says so in the status region (no toast: the page is still here), with its Undo.
+      if (r?.saved.identity && r.agent.handle !== before)
+        setRename({ from: before, to: r.agent.handle, pending: false });
+      // Null: refused (the issues land on their fields and tabs) or stale (the stale line shows, from `meta`). A
+      // partial save (the files saved, the identity didn't) says so in the spec's words; only the identity stays dirty.
       setOutcome(
-        r
-          ? { kind: "saved", text: CONFIG_PAGE_MSG.saved }
-          : { kind: "error", text: CONFIG_PAGE_MSG.hasErrors },
+        !r
+          ? { kind: "error", text: CONFIG_PAGE_MSG.hasErrors }
+          : r.failed
+            ? { kind: "error", text: IDENTITY_NOT_SAVED }
+            : { kind: "saved", text: CONFIG_PAGE_MSG.saved },
       );
-      // Edit agent's model summary reads the agent's detail.
-      if (r)
-        void qc.invalidateQueries({
-          queryKey: agentDetailQueryOptions(agentRef).queryKey,
-          exact: true,
-        });
     } catch {
       setOutcome({ kind: "error", text: CONFIG_PAGE_MSG.couldntSave });
+    }
+  }
+
+  /**
+   * The rename line's Undo (spec §13.3a): only the handle goes back, as its own write at the identity's version now
+   * (the save's response put it in the cache). Its restart request coalesces with the save's on the server. A failure
+   * ("Handle taken." if the old handle went in the meantime) shows on the line, which stays for another try.
+   */
+  async function onUndo() {
+    if (!rename || rename.pending) return;
+    const version = qc.getQueryData(agentConfigQueryOptions(agentRef).queryKey)?.identity.version;
+    if (!version) return;
+    setRename({ ...rename, pending: true, error: undefined });
+    try {
+      const r = await configureAgent(agentRef, { identity: { handle: rename.from, version } });
+      cacheConfigured(qc, agentRef, r);
+      setRename(null);
+      setRestored(r.agent.handle);
+      focusChange.current = true;
+    } catch (e) {
+      // An edit since cleared the line: it stays cleared.
+      setRename((cur) => cur && { ...cur, pending: false, error: undoError(e) });
     }
   }
 
@@ -273,9 +409,16 @@ function AgentConfigEditor({ agent }: { agent: AgentSummary }) {
   const { outcome: footerOutcome, shown: outcomeShown } = toFormOutcome(outcome, outcomeKey, {
     stale: meta.stale,
     // What saving will do, before Save (spec §13.0), and what the draft's kit order changes (§13.3).
+    // Named by the saved handle (DA2): a rename takes effect at the save.
     notice: dirty
       ? joinNotices(
-          running ? restartsWhenIdle(agent.handle) : CONFIG_PAGE_MSG.appliesAtNextStart,
+          outcomeLine({
+            handle: draft.identity.saved.handle,
+            running,
+            changedIdentity: draft.identity.changed,
+            filesChanged: state.dirty.size > 0,
+            runningReports,
+          }),
           reorder,
         )
       : undefined,
@@ -283,10 +426,20 @@ function AgentConfigEditor({ agent }: { agent: AgentSummary }) {
   });
 
   return (
-    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6">
-      <ConfigStatusLine agent={agent} status={state.status} changes={state.changes} />
-      {readOnly ? <SpawnedNote agent={agent} /> : null}
-      {agent.archivedAt ? <ArchivedBlock handle={agent.handle} /> : null}
+    <div ref={pageRoot} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6">
+      <ConfigStatusLine
+        agent={agent}
+        status={state.status}
+        changes={state.changes}
+        rename={rename}
+        restored={restored}
+        onUndo={() => void onUndo()}
+        archived={archived}
+        reserve={!readOnly}
+      />
+      {spawned ? (
+        <SpawnedNote spawner={agent.reportsTo} profile={saved?.spawnedFrom ?? null} />
+      ) : null}
       <Tabs
         value={tab}
         onValueChange={(v) => setTab(v as Tab)}
@@ -322,20 +475,31 @@ function AgentConfigEditor({ agent }: { agent: AgentSummary }) {
         {/* Always mounted, hidden while a file tab shows, so the form's own state (an open MCP editor, Show all)
             survives a visit to a file. Radix lets `hidden` override its own under forceMount. */}
         <TabsContent value="config" forceMount hidden={tab !== "config"} className="min-w-0">
-          <AgentConfigForm
-            key={formEpoch}
-            state={state}
-            actions={formActions}
-            meta={meta}
-            readOnly={readOnly}
-            onShowRaw={onShowRaw}
-          />
+          <div className="grid min-w-0 gap-4 @min-[40rem]:grid-cols-[11.25rem_minmax(0,1fr)] @min-[40rem]:gap-10">
+            <SectionNav marks={marks} selected={jump.selected} onJump={jump.jump} />
+            {/* No max width of its own: the form ends where the tab strip does, at the page column's edge. */}
+            <div data-slot="config-form-column" className="min-w-0">
+              <SectionArrivalContext value={jump.arrival}>
+                <AgentConfigForm
+                  key={formEpoch}
+                  state={state}
+                  actions={formActions}
+                  identity={identity}
+                  avatarVersion={agent.avatarVersion}
+                  meta={meta}
+                  readOnly={readOnly}
+                  onShowRaw={onShowRaw}
+                />
+              </SectionArrivalContext>
+            </div>
+          </div>
         </TabsContent>
         {AGENT_CONFIG_FILES.map((f) => (
-          <TabsContent key={f} value={f} className="min-w-0">
+          <TabsContent key={f} value={f} className="min-w-0 max-w-[44rem]">
             <RawFileTab
               agentRef={agentRef}
               file={f}
+              note={f === "agent.yaml" ? IDENTITY_COPY.rawNote : undefined}
               labelledBy={labelId(f)}
               text={files[f]}
               onTextChange={(text) => formActions.setFile(f, () => text)}
@@ -366,6 +530,17 @@ function AgentConfigEditor({ agent }: { agent: AgentSummary }) {
       )}
     </div>
   );
+}
+
+/** Undo's failure, for the rename line: a field message ("Handle taken."), the stale copy, else Couldn't save. */
+function undoError(e: unknown): string {
+  if (e instanceof ApiError) {
+    if (e.code === "config_stale") return CONFIG_PAGE_COPY.stale;
+    const fields = identityFields(e.body);
+    const m = fields?.handle ?? (fields && Object.values(fields)[0]);
+    if (m) return m;
+  }
+  return CONFIG_PAGE_MSG.couldntSave;
 }
 
 const TAB =

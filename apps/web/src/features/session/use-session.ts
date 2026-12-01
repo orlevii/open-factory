@@ -311,7 +311,7 @@ export function useSession(agentRef: string, eventSeq?: number, message?: string
     [dispatch],
   );
 
-  // Edit agent saves over this session and writes the saved summary into the detail cache: the view takes what a save
+  // A Configure save writes the saved summary into the detail cache: the view takes what a save
   // changes (the name, the reporting line, grants...), so the header shows the new name at once. Status frames write the
   // same cache without a turn's start or a compaction: taking their whole summary would undo the session's live values,
   // so only the edited fields count, and a write that changes none of them (every status batch) dispatches nothing.

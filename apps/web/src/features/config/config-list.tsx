@@ -278,6 +278,8 @@ export function ConfigList({
       name={name}
       label={label}
       legend
+      // With a group the section heading names the list and the group row counts it: no second visible label.
+      hideLabel={Boolean(group)}
       error={error}
       warning={warning}
       legendAction={

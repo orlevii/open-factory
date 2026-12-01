@@ -44,3 +44,17 @@ test("picking an effort writes it into agent.yaml, and the unset item removes it
   await userEvent.click(await screen.findByRole("option", { name: "Claude Code default" }));
   expect(onYaml).toHaveBeenLastCalledWith({});
 });
+
+/** A read-only value: its label (a term) and the text beside it. */
+const staticValue = (label: string) =>
+  screen.getByText(label, { selector: "dt" }).nextElementSibling as HTMLElement;
+
+test("read-only page: the effort is text, with no select", () => {
+  render(
+    <ScopeHarness yaml={{ effort: "high" }} readOnly>
+      <EffortField />
+    </ScopeHarness>,
+  );
+  expect(staticValue("Effort")).toHaveTextContent("high");
+  expect(screen.queryByRole("combobox")).toBeNull();
+});

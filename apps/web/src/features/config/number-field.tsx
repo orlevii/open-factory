@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { FieldShell } from "@/components/field-shell";
 import { Input } from "@/components/ui/input";
+import { StaticValue } from "@/features/agents/identity";
+import { RUN_SETTINGS_COPY } from "./messages";
 import { useFieldNote } from "./scope";
 import { WrongType } from "./section";
 import { readNumber } from "./tolerant";
@@ -16,6 +18,7 @@ export function NumberField({
   field,
   label,
   help,
+  unit,
   fallback,
   action,
   onClear,
@@ -23,6 +26,8 @@ export function NumberField({
   field: "warmWindow";
   label: string;
   help?: string;
+  /** The value's unit ("minutes"), after it when shown as text. */
+  unit?: string;
   /** What applies when nothing sets it, for the placeholder. */
   fallback?: number;
   action?: ReactNode;
@@ -34,6 +39,20 @@ export function NumberField({
   const r = readNumber(own);
   if (!r.ok) return <WrongType field={field} label={label} />;
   const { fieldErrors, readOnly } = scope.meta;
+  if (scope.meta.asText)
+    return (
+      <StaticValue
+        label={label}
+        name={field}
+        muted={r.value === undefined}
+        error={note.error}
+        warning={note.warning}
+      >
+        {r.value === undefined && fallback === undefined
+          ? RUN_SETTINGS_COPY.none
+          : [r.value ?? fallback, unit].filter((x) => x !== undefined).join(" ")}
+      </StaticValue>
+    );
 
   return (
     <FieldShell

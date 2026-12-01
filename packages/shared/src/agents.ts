@@ -290,18 +290,21 @@ export const createAgentBodySchema = z.object({
   manageOrg: z.boolean().optional(),
 });
 export type CreateAgentBody = z.infer<typeof createAgentBodySchema>;
-/** Identity only: configuration is saved as files (`PUT /api/agents/:ref/config`), and the runtime never changes. */
-export const patchAgentBodySchema = z
-  .strictObject({
-    displayName: z.string().trim().min(1, "Enter a display name.").max(80),
-    handle: handleSchema,
-    description: z.string().trim().max(500),
-    reportsTo: managerRefSchema,
-    color: avatarColorSchema.nullable(),
-    manageOrg: z.boolean(),
-  })
-  .partial();
-export type PatchAgentBody = z.infer<typeof patchAgentBodySchema>;
+/** An agent's identity fields as a save names them (the DB row and its principal, never a config file). */
+const identityFields = {
+  displayName: z.string().trim().min(1, "Enter a display name.").max(80),
+  handle: handleSchema,
+  description: z.string().trim().max(500),
+  reportsTo: managerRefSchema,
+  color: avatarColorSchema.nullable(),
+  manageOrg: z.boolean(),
+};
+/**
+ * The identity fields a save changes (Configure's `identity`, the `update_agent` tool), each optional. Identity only:
+ * configuration is saved as files (`PUT /api/agents/:ref/configure`), and the runtime never changes.
+ */
+export const identityChangesSchema = z.strictObject(identityFields).partial();
+export type IdentityChanges = z.infer<typeof identityChangesSchema>;
 export const agentResponseSchema = z.object({ agent: agentSummarySchema });
 
 const configFileStateSchema = z.object({
@@ -351,25 +354,67 @@ export const agentConfigResponseSchema = z.object({
    * only while the files don't parse.
    */
   capabilities: capabilityViewSchema.nullable(),
+  /**
+   * The identity Configure edits (spec §13.3a), read with its `version`: a hash of these fields, never `updated_at`
+   * (which every turn end moves). `PUT …/configure` sends the version back and is refused as stale when it differs.
+   */
+  identity: z.object({
+    values: z.object({
+      displayName: z.string(),
+      handle: z.string(),
+      description: z.string(),
+      reportsTo: reportsToSchema,
+      color: avatarColorSchema.nullable(),
+      manageOrg: z.boolean(),
+    }),
+    version: z.string(),
+  }),
+  /** The profile a spawned agent was copied from (its `spawned` event), for its read-only line; null otherwise. */
+  spawnedFrom: z.string().nullable(),
 });
 export type AgentConfigResponse = z.infer<typeof agentConfigResponseSchema>;
 
-/** `PUT /api/agents/:ref/config`: the changed files, each with the hash it was read at (null: it was absent). */
-export const putAgentConfigBodySchema = z.object({
-  changes: z.partialRecord(
-    z.enum(AGENT_CONFIG_FILES),
-    z.object({ content: z.string().max(CONFIG_LIMITS.bytes), baseHash: z.string().nullable() }),
-  ),
-});
-export type PutAgentConfigBody = z.infer<typeof putAgentConfigBodySchema>;
+/** Configure's changed files, each with the hash it was read at (null: it was absent). */
+export const agentConfigChangesSchema = z.partialRecord(
+  z.enum(AGENT_CONFIG_FILES),
+  z.object({ content: z.string().max(CONFIG_LIMITS.bytes), baseHash: z.string().nullable() }),
+);
 
 /**
- * The files as written, plus the change lines and whether a restart check was scheduled. `restartChecked` is not "will
- * restart": a running process restarts when idle only if what it started with differs.
+ * `PUT /api/agents/:ref/configure` (spec §13.3a): Configure's one save. `identity` carries the changed fields and the
+ * `version` it was read at (`AgentConfigResponse.identity.version`); `files` the changed files with their base hashes.
+ * At least one part is present.
  */
-export const putAgentConfigResponseSchema = z.object({
-  files: agentConfigFilesSchema,
-  changes: z.array(z.string()),
-  restartChecked: z.boolean(),
+export const configureAgentBodySchema = z
+  .strictObject({
+    identity: z
+      .strictObject({ ...identityChangesSchema.shape, version: z.string().min(1) })
+      .optional(),
+    files: agentConfigChangesSchema.optional(),
+  })
+  .refine((b) => b.identity !== undefined || (b.files && Object.keys(b.files).length > 0), {
+    message: "Change the identity or a file.",
+  });
+export type ConfigureAgentBody = z.infer<typeof configureAgentBodySchema>;
+
+/** Spec §13.3a: the files saved and the identity write then failed (files are written first, so never the reverse). */
+export const IDENTITY_NOT_SAVED = "Configuration saved; identity not saved. Try again.";
+
+/**
+ * What a configure saved. `files` when files were part of the save. `identity` when the identity saved: its values and
+ * version read back after the write, so a following edit needs no refetch. `failed: "identity"` (with `message`, always
+ * `IDENTITY_NOT_SAVED`) when the files saved and the identity write failed: the files are the new baseline, the
+ * identity stays dirty. `restart.self`: this save asks the agent to restart when idle (any identity change but the
+ * colour alone, or an effective file change); `restart.reports`: the live direct reports asked to restart (a display
+ * name, description, manager or handle change).
+ */
+export const configureAgentResponseSchema = z.object({
+  agent: agentSummarySchema,
+  files: agentConfigFilesSchema.optional(),
+  identity: agentConfigResponseSchema.shape.identity.optional(),
+  saved: z.object({ identity: z.boolean(), files: z.boolean() }),
+  failed: z.literal("identity").optional(),
+  message: z.literal(IDENTITY_NOT_SAVED).optional(),
+  restart: z.object({ self: z.boolean(), reports: z.number().int().nonnegative() }),
 });
-export type PutAgentConfigResponse = z.infer<typeof putAgentConfigResponseSchema>;
+export type ConfigureAgentResponse = z.infer<typeof configureAgentResponseSchema>;

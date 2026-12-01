@@ -84,9 +84,12 @@ test("a missing or invalid profile stays as a red row and is never removed by it
   expect(onYaml).toHaveBeenLastCalledWith({ runtime: "docker", may_spawn: ["dev", "broken"] });
 });
 
-test("read-only: no picker and no remove", () => {
+test("read-only: the list's rows are text: no picker, no input and no remove", () => {
   show({ yaml: { runtime: "docker", may_spawn: ["dev"] }, readOnly: true });
   expect(within(section()).queryByRole("button")).toBeNull();
+  expect(within(section()).queryByRole("textbox")).toBeNull();
+  expect(within(section()).queryByRole("combobox")).toBeNull();
+  expect(within(section()).getByText("dev")).toBeInTheDocument();
 });
 
 test("a failed background refetch keeps the red missing rows", async () => {

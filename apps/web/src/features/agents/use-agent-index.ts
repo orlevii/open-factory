@@ -43,3 +43,30 @@ export function useHandle(ref: string): string {
   const ended = useEndedAgent(ref);
   return p?.handle ?? (live ?? ended)?.handle ?? "…";
 }
+
+/**
+ * The statuses with a live process the server restarts (its restartable set): working, idle and rate-limited. An
+ * errored agent has the header's Restart instead.
+ */
+const RESTARTABLE: ReadonlySet<AgentSummary["status"]> = new Set([
+  "working",
+  "idle",
+  "rate_limited",
+]);
+
+/** Whether the agent has a live process: a config change restarts it, else applies at next start. */
+export const isRunning = (a: Pick<AgentSummary, "status">) => RESTARTABLE.has(a.status);
+
+/**
+ * How many of the agent's own direct reports are running, from the live agents list (its manager doesn't matter, so
+ * this holds while a draft changes it). 0 until the list has loaded.
+ */
+export function useRunningReports(ref: string): number {
+  const select = useCallback(
+    (l: AgentSummary[]) =>
+      l.filter((a) => a.reportsTo.kind === "agent" && a.reportsTo.ref === ref && isRunning(a))
+        .length,
+    [ref],
+  );
+  return useQuery({ ...agentsListQueryOptions("exclude"), select }).data ?? 0;
+}

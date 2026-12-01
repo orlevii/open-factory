@@ -442,6 +442,8 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     localRuntimeAllowed: () => config.allowLocalRuntime,
     runtimes,
     configChanges,
+    agents,
+    log: app.log,
   });
   app.decorate("configs", configs);
   app.decorate("configStore", configStore);

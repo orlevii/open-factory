@@ -1,9 +1,4 @@
-import {
-  type AgentSummary,
-  ApiError,
-  type CreateAgentBody,
-  type PatchAgentBody,
-} from "@open-factory/shared";
+import { type AgentSummary, ApiError, type CreateAgentBody } from "@open-factory/shared";
 import {
   useQueries,
   useQuery,
@@ -34,14 +29,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { SheetBody } from "@/components/ui/sheet";
-import { Switch } from "@/components/ui/switch";
 import { notify } from "@/components/ui/toaster";
 import { AddressLine } from "@/features/agents/address-line";
 import { useAgentFormState } from "@/features/agents/agent-form-state";
 import { agentsListQueryOptions, createAgent } from "@/features/agents/api";
 import { deriveHandle, useTakenNames } from "@/features/agents/derive-handle";
-import { MANAGE_ORG_HELP } from "@/features/agents/manage-org-help";
-import { ManagerCombobox } from "@/features/agents/manager-combobox";
+import { ManageOrgField, ManagerField } from "@/features/agents/identity";
 import {
   MissingSecretLine,
   ProfileField,
@@ -138,7 +131,6 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
   const handleFor = useCallback((name: string) => deriveHandle(name, taken ?? EMPTY), [taken]);
   const form = useRef<HTMLFormElement>(null);
   const s = useAgentFormState({
-    mode: "create",
     draftKey: "new-agent",
     prefill: spec.profile ? { profile: spec.profile } : undefined,
     handleFor,
@@ -329,7 +321,7 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
   }
 
   const stillOpen = () => getSheetState().parent?.id === sheetId;
-  async function create(body: CreateAgentBody | PatchAgentBody) {
+  async function create(body: CreateAgentBody) {
     // A create body always names its profile; a patch never does.
     if (!("profile" in body)) return;
     // A late result is judged against what was submitted (the draft now) and the session it was sent in.
@@ -452,23 +444,12 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
               onOpened={onHandleOpened}
             />
           </div>
-          <FieldShell
-            name="reportsTo"
-            label="Manager"
+          <ManagerField
+            value={shown.reportsTo}
+            onChange={(v) => set("reportsTo", v ?? "")}
             error={errors.reportsTo}
             help={staleNotes.reportsTo}
-          >
-            {(a) => (
-              <ManagerCombobox
-                id={a.id}
-                aria-label="Manager"
-                value={shown.reportsTo}
-                aria-invalid={a.invalid || undefined}
-                aria-describedby={a.describedBy}
-                onValueChange={(v) => set("reportsTo", v)}
-              />
-            )}
-          </FieldShell>
+          />
           <MoreOptions open={moreOpen} onOpenChange={setMoreOpen} reason={reason}>
             <FieldShell name="description" label="Description" error={errors.description}>
               {(a) => (
@@ -589,17 +570,11 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
               }
             />
           </MoreOptions>
-          <FieldShell name="manageOrg" label="Can manage the org" help={MANAGE_ORG_HELP}>
-            {(a) => (
-              <Switch
-                id={a.id}
-                className="justify-self-start"
-                checked={shown.manageOrg}
-                aria-describedby={a.describedBy}
-                onCheckedChange={(v) => set("manageOrg", v)}
-              />
-            )}
-          </FieldShell>
+          <ManageOrgField
+            handle={values.touched.handle ? values.handle : handleFor(shown.displayName)}
+            value={shown.manageOrg}
+            onChange={(v) => set("manageOrg", v)}
+          />
         </fieldset>
       </SheetBody>
       <SheetFormFooter

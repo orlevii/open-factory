@@ -17,9 +17,9 @@ import { Neighborhood } from "../messaging/neighborhood.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
 import { ContainerManager, containerName, LABEL_AGENT_ID } from "../runtime/docker/containers.ts";
 import {
+  dockerTransport,
   HARNESS_PID_FILE,
   HARNESS_WRAPPER,
-  dockerTransport,
 } from "../runtime/docker/exec-transport.ts";
 import { FakeDockerClient, testImageLabels } from "../runtime/docker/testing/fake-docker.ts";
 import { createTestDb } from "../test/helpers.ts";

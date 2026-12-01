@@ -137,7 +137,7 @@ export async function activeSpawnerOf(db: Db, agent: AgentRecord): Promise<Agent
  * config. Permissions and secrets aren't inherited: a child's are its own config's (the profile's copy, spec §9.3). A
  * spawner with no running process (no `started`) counts as its current config alone.
  * Grants = the spawner's current projects (all of them), and the §6.2 refusals are re-checked. Anything about
- * the spawner that can't be read fails the start closed: a child never runs with more than its spawner holds.
+ * the spawner that can't be read fails the start closed (the runtime refusals fail closed; permissions are exactly the profile's).
  */
 export async function deriveInheritance(
   d: {

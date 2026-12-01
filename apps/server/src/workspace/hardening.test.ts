@@ -178,6 +178,20 @@ test(".mcp.json and CLAUDE.md symlinks are replaced, never followed", async () =
   expect(lstatSync(`${workdir}/.mcp.json`).isFile()).toBe(true);
 });
 
+test("a non-link at projects/<name> fails the start after the harness's writes and before the context file", async () => {
+  await prepareAgent();
+  await rm(`${workdir}/projects/app`, { recursive: true, force: true });
+  mkdirSync(`${workdir}/projects/app`);
+  await rm(`${workdir}/.mcp.json`, { force: true });
+  await rm(`${workdir}/.claude-config/CLAUDE.md`, { force: true });
+  await expect(prepareAgent()).rejects.toThrow(/isn't a link to the project folder/);
+  // The order as implemented: the harness's checks and writes (.mcp.json) come first, linkProjects next, and the
+  // generated context file last, so a failed link leaves no context file behind.
+  expect(existsSync(`${workdir}/.mcp.json`)).toBe(true);
+  expect(existsSync(`${workdir}/.claude-config/CLAUDE.md`)).toBe(false);
+  expect(lstatSync(`${workdir}/projects/app`).isDirectory()).toBe(true);
+});
+
 test("create's rollback never follows a link inside the workdir", async () => {
   writeFileSync(path.join(hostDir, "keep"), "x");
   await symlink(hostDir, `${workdir}/escape`);

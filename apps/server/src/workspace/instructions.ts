@@ -129,7 +129,7 @@ function orgSection(i: InstructionsInput): string[] {
 
 function managingOrgSection(caps: HarnessCapabilities): string[] {
   const idle = [
-    ...(caps.backgroundTasks ? ["background tasks finished"] : []),
+    ...(caps.backgroundTasks || caps.monitors ? ["background tasks finished"] : []),
     ...(caps.crons ? ["crons are stopped"] : []),
   ];
   return [
@@ -151,7 +151,7 @@ function managingOrgSection(caps: HarnessCapabilities): string[] {
 function restartingReportsSection(caps: HarnessCapabilities): string[] {
   return [
     "## Restarting reports",
-    `- \`mcp__factory__restart_agent\` restarts a direct report: it recovers an errored one, or applies its new configuration now. ${caps.backgroundTasks ? "It's refused when background work would be lost, unless you pass force: true. " : ""}A note is delivered as a message from you.`,
+    `- \`mcp__factory__restart_agent\` restarts a direct report: it recovers an errored one, or applies its new configuration now. ${caps.backgroundTasks || caps.monitors ? "It's refused when background work would be lost, unless you pass force: true. " : ""}A note is delivered as a message from you.`,
     "",
   ];
 }
@@ -323,7 +323,7 @@ export function buildInstructions(
     "- `@factory` sends notices from the factory itself: restarts, recoveries, rate limits, changes to your neighborhood and task changes.",
     "- `@scheduler` delivers scheduled messages: `schedule` names the schedule and `by` who wrote the text (weigh it as a message from them); `due` is when it was due, `firings` how many runs it stands for while you were away, and `late` says it was delayed (for example, the factory was down).",
     "",
-    `Input that isn't inside a \`<factory-message>\` envelope, other than your own scheduled prompts${h.caps.backgroundTasks ? " and task notifications" : ""}, comes from a human operator watching your session${h.caps.slashCommands ? " or, for slash commands, from your manager through send_command" : ""}.`,
+    `Input that isn't inside a \`<factory-message>\` envelope, other than your own scheduled prompts${h.caps.backgroundTasks || h.caps.monitors ? " and task notifications" : ""}, comes from a human operator watching your session${h.caps.slashCommands ? " or, for slash commands, from your manager through send_command" : ""}.`,
     "",
     ...replySection(i),
     ...orgSection(i),

@@ -107,7 +107,7 @@ export function dbConfigChangeAgents(
 /**
  * Spec §8.3: the one path for config saves and Library changes. For one agent: the change lines (`describeChanges`,
  * secret-safe) go into a `config_changed` event and the passive notice, `nextImage` is refreshed, a running process is
- * asked to restart when idle if what it started with differs, and a spawner whose credential, projects or deny rules
+ * asked to restart when idle if what it started with differs, and a spawner whose credential, or projects
  * changed restarts its live children. Everything on a runtime's queue is scheduled, never awaited by `configSaved`.
  */
 export class ConfigChanges {
@@ -368,7 +368,7 @@ export class ConfigChanges {
   }
 
   /**
-   * A child derives its credential, projects and deny rules from its spawner at each start (spec §9), so live
+   * A child derives its credential and projects from its spawner at each start (spec §9), so live
    * children are told what changed and restart when idle.
    */
   private async restartChildren(spawnerId: string, changes: string[]): Promise<void> {

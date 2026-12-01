@@ -569,3 +569,14 @@ test("the slash-command and background notes need their capabilities", () => {
   expect(on).toContain("task notifications");
   expect(on).toContain("background tasks finished");
 });
+
+test("the background notes need backgroundTasks or monitors: monitors alone keeps them", () => {
+  const monitorsOnly = { ...harness, caps: { ...caps, backgroundTasks: false, monitors: true } };
+  const md = build(
+    { ...input, manageOrg: true, reports: [{ ...who("r"), displayName: "R", description: "d" }] },
+    monitorsOnly,
+  );
+  expect(md).toContain("task notifications");
+  expect(md).toContain("force: true");
+  expect(md).toContain("background tasks finished");
+});

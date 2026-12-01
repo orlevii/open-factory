@@ -241,8 +241,9 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
     out.push(
       ...agentPolicyIssues({
         target: i.target,
-        // The schema passed (step 1), so the harness is a known one; an agent's is fixed (step 0).
-        harness: harnessIdOf(i.after) ?? null,
+        // From the schema's own output (step 1 passed), so the harness is always a known one: ADD_ONLY and the mode
+        // check can never be skipped for want of a readable `harness`.
+        harness: parsed.data.harness,
         before: i.before ?? emptyDoc(),
         after: i.after,
         frozen: {

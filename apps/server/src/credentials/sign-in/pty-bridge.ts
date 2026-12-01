@@ -1,4 +1,4 @@
-/** Spec §5.1: fixed script, run as `python3 -I -S -c PTY_BRIDGE <claudeBin> setup-token`. Never interpolate into it. */
+/** Spec §5.1: fixed script, run as `python3 -I -S -c PTY_BRIDGE <bin> setup-token`. Never interpolate into it. */
 export const PTY_BRIDGE = String.raw`
 import errno, fcntl, os, pty, select, signal, struct, sys, termios
 pid, master = pty.fork()

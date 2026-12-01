@@ -63,8 +63,8 @@ class World {
     if (known) return known;
     n += 1;
     const id = `rl-cred-${n}`;
-    await t.sql`insert into credentials (id, name, kind, value_enc)
-                values (${id}, ${`${name}-${n}`}, 'oauth_token', ${Buffer.from("dummy")})`;
+    await t.sql`insert into credentials (id, name, kind, harness, value_enc)
+                values (${id}, ${`${name}-${n}`}, 'oauth_token', 'claude', ${Buffer.from("dummy")})`;
     this.creds.set(name, id);
     return id;
   }

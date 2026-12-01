@@ -63,7 +63,7 @@ test("gives up after five ref collisions", async () => {
 });
 
 test("an agent can't exist without its principal", async () => {
-  await t.sql`insert into credentials (id, name, kind, value_enc) values ('c-orphan', 'c', 'oauth_token', ${Buffer.from("x")})`;
+  await t.sql`insert into credentials (id, name, kind, harness, value_enc) values ('c-orphan', 'c', 'oauth_token', 'claude', ${Buffer.from("x")})`;
   const boss = await seedTestUser(t.db, "boss");
   await expect(
     t.sql`insert into agents (id, display_name, started_credential_id, reports_to)

@@ -15,7 +15,7 @@ beforeAll(async () => {
   };
   await sql`insert into principals (id, kind, handle, ref) values ('u1', 'human', 'or', substr(md5('u1'::text), 1, 8))`;
   await sql`insert into users (id, name, email) values ('u1','Or','or@x.io')`;
-  await sql`insert into credentials (id,name,kind,value_enc) values ('c1','w','oauth_token','\\x00')`;
+  await sql`insert into credentials (id,name,kind,harness,value_enc) values ('c1','w','oauth_token','claude','\\x00')`;
   await sql`insert into principals (id, kind, handle, ref) values ('a1', 'agent', 'dev', substr(md5('a1'::text), 1, 8))`;
   await sql`insert into principals (id, kind, handle, ref) values ('a2', 'agent', 'lead', substr(md5('a2'::text), 1, 8))`;
   await sql`insert into agents (id, display_name,started_credential_id,reports_to) values

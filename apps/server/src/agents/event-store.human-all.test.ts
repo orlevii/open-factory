@@ -5,7 +5,7 @@ import { EventStore } from "./event-store.ts";
 let t: Awaited<ReturnType<typeof createTestDb>>;
 beforeAll(async () => {
   t = await createTestDb();
-  await t.sql`insert into credentials (id,name,kind,value_enc) values ('c1','w','oauth_token','\\x00')`;
+  await t.sql`insert into credentials (id,name,kind,harness,value_enc) values ('c1','w','oauth_token','claude','\\x00')`;
 });
 afterAll(() => t.close());
 

@@ -17,7 +17,7 @@ test("seq is unique per agent; deleting an agent cascades", async () => {
   const { sql } = h;
   await sql`insert into principals (id, kind, handle, ref) values ('u1', 'human', 'or', substr(md5('u1'::text), 1, 8))`;
   await sql`insert into users (id, name, email) values ('u1', 'Or', 'or@x.io')`;
-  await sql`insert into credentials (id, name, kind, value_enc) values ('c1', 'main', 'oauth_token', ${Buffer.from("x")})`;
+  await sql`insert into credentials (id, name, kind, harness, value_enc) values ('c1', 'main', 'oauth_token', 'claude', ${Buffer.from("x")})`;
   await sql`insert into principals (id, kind, handle, ref) values ('a1', 'agent', 'dev', substr(md5('a1'::text), 1, 8))`;
   await sql`insert into principals (id, kind, handle, ref) values ('a2', 'agent', 'other', substr(md5('a2'::text), 1, 8))`;
   await sql`insert into agents (id, display_name, started_credential_id, reports_to)
@@ -37,7 +37,7 @@ test("system rows need no user and a notice; user rows need a user and no notice
   const { sql } = h;
   await sql`insert into principals (id, kind, handle, ref) values ('u2', 'human', 'al', substr(md5('u2'::text), 1, 8))`;
   await sql`insert into users (id, name, email) values ('u2', 'Al', 'al@x.io')`;
-  await sql`insert into credentials (id, name, kind, value_enc) values ('c2', 'two', 'oauth_token', ${Buffer.from("x")})`;
+  await sql`insert into credentials (id, name, kind, harness, value_enc) values ('c2', 'two', 'oauth_token', 'claude', ${Buffer.from("x")})`;
   await sql`insert into principals (id, kind, handle, ref) values ('a3', 'agent', 'third', substr(md5('a3'::text), 1, 8))`;
   await sql`insert into agents (id, display_name, started_credential_id, reports_to)
     values ('a3', 'Third', 'c2', 'u1')`;

@@ -16,7 +16,7 @@ beforeAll(async () => {
   await sql`insert into principals (id, kind, handle, ref) values ('u1', 'human', 'or', substr(md5('u1'::text), 1, 8))`;
   await sql`insert into principals (id, kind, handle, ref) values ('u2', 'human', 'two', substr(md5('u2'::text), 1, 8))`;
   await sql`insert into users (id, name, email) values ('u1','Or','or@x.io'),('u2','Two','two@x.io')`;
-  await sql`insert into credentials (id,name,kind,value_enc) values ('c1','w','oauth_token','\\x00')`;
+  await sql`insert into credentials (id,name,kind,harness,value_enc) values ('c1','w','oauth_token','claude','\\x00')`;
   await sql`insert into principals (id, kind, handle, ref) values ('a1', 'agent', 'dev', substr(md5('a1'::text), 1, 8))`;
   await sql`insert into agents (id, display_name, started_credential_id, reports_to) values ('a1','Dev','c1','u1')`;
   await sql`insert into tasks (id,title,created_by_id) values ('t1','One','u1')`;
@@ -41,7 +41,7 @@ test("factory_settings is a seeded singleton", async () => {
 });
 
 test("turns carry task and credential; deleting the credential or task nulls the reference", async () => {
-  await sql`insert into credentials (id,name,kind,value_enc) values ('c3','turn-cred','oauth_token','\\x00')`;
+  await sql`insert into credentials (id,name,kind,harness,value_enc) values ('c3','turn-cred','oauth_token','claude','\\x00')`;
   await sql`insert into turns (id,agent_id,started_at,task_id,credential_id) values ('r1','a1',now(),'t1','c3')`;
   await sql`delete from credentials where id = 'c3'`;
   expect((await sql`select credential_id, task_id from turns where id = 'r1'`)[0]).toEqual({
@@ -53,7 +53,7 @@ test("turns carry task and credential; deleting the credential or task nulls the
 });
 
 test("credentials.rl_status accepts only the reported statuses", async () => {
-  await sql`insert into credentials (id,name,kind,value_enc) values ('c4','rl','api_key','\\x00')`;
+  await sql`insert into credentials (id,name,kind,harness,value_enc) values ('c4','rl','api_key','claude','\\x00')`;
   for (const s of ["allowed", "allowed_warning", "rejected"])
     await sql`update credentials set rl_status = ${s} where id = 'c4'`;
   await expect(

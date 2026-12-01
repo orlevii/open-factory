@@ -1,7 +1,9 @@
 /**
  * Usage rollups over `turns` (S10 spec §6, §7). Each method is ONE SQL statement with `now` and the factory timezone
  * passed as parameters (never Postgres `now()`), and nothing is cached. A turn counts when it has `ended_at`, by
- * `started_at`; NULL tokens count as 0, NULL cost is left out of the sum and marks the total incomplete.
+ * `started_at`; NULL tokens count as 0. A turn with no usage event (closed by a crash or a restart: NULL tokens) counts
+ * as a cost of 0 and keeps the total complete; a turn with usage but NULL cost is left out of the sum and marks the
+ * total incomplete.
  *
  * - Calendar window: the last `days` local days including today,
  *   `started_at >= ((($now AT TIME ZONE $tz)::date - (days-1))::timestamp AT TIME ZONE $tz)` and before local midnight
@@ -30,10 +32,11 @@ type Raw = Record<string, unknown>;
 
 /**
  * The totals as aliased aggregates over `turns` rows (or a CTE of them). `costUsd` is the sum of the known costs (NULL
- * when no summed turn has one), `costComplete` is false when any summed turn has none.
+ * when turns with usage were summed and none has a cost; 0 for no usage at all), `costComplete` is false when any
+ * summed turn with usage has no cost.
  */
-const SUMS = sql`case when count(*) = 0 then 0 else sum(cost_usd) end as "costUsd",
-  coalesce(bool_and(cost_usd is not null), true) as "costComplete",
+const SUMS = sql`case when count(input_tokens) = 0 then 0 else sum(cost_usd) end as "costUsd",
+  coalesce(bool_and(cost_usd is not null or input_tokens is null), true) as "costComplete",
   coalesce(sum(coalesce(input_tokens, 0)), 0) as "inputTokens",
   coalesce(sum(coalesce(output_tokens, 0)), 0) as "outputTokens",
   coalesce(sum(coalesce(cache_write_tokens, 0)), 0) as "cacheWriteTokens",
@@ -41,7 +44,9 @@ const SUMS = sql`case when count(*) = 0 then 0 else sum(cost_usd) end as "costUs
   count(*) as "turns"`;
 
 /** Re-sums rows that already carry the `SUMS` columns. */
-const RESUM = sql`case when coalesce(sum("turns"), 0) = 0 then 0 else sum("costUsd") end as "costUsd",
+const RESUM = sql`case when coalesce(sum("turns"), 0) = 0 then 0
+    when bool_or("costUsd" is null) and coalesce(sum("costUsd"), 0) = 0 then null
+    else sum("costUsd") end as "costUsd",
   coalesce(bool_and("costComplete"), true) as "costComplete",
   coalesce(sum("inputTokens"), 0) as "inputTokens",
   coalesce(sum("outputTokens"), 0) as "outputTokens",

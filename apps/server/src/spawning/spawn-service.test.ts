@@ -374,7 +374,7 @@ test("a Docker spawner can't spawn a local Codex profile either (spec §13.1: to
     "display_name: Cx\ndescription: Codes.\nharness: codex\nruntime: local\n",
   );
   await t.app.profiles.scanOne("cx-local");
-  writeLead(t, lead, { ...LEAD, may_spawn: ["cx-local"], runtime: "docker" });
+  writeLead(t, lead, { ...LEAD, may_spawn: ["cx-local"], runtime: "docker", harness: "codex" });
   // The running process spawns by what it started with.
   await asRunning(t.app, lead);
   expect(await fixed(t).spawn(lead.id, args({ profile: "cx-local" }), null)).toEqual({
@@ -392,13 +392,29 @@ test("a local spawner may spawn a local Codex profile with no new acknowledgemen
     "display_name: Cx\ndescription: Codes.\nharness: codex\nruntime: local\n",
   );
   await t.app.profiles.scanOne("cx-local");
-  writeLead(t, lead, { ...LEAD, may_spawn: ["cx-local"], runtime: "local" });
+  writeLead(t, lead, { ...LEAD, may_spawn: ["cx-local"], runtime: "local", harness: "codex" });
   await asRunning(t.app, lead);
   const r = await fixed(t).spawn(lead.id, args({ profile: "cx-local" }), null);
   expect(r).toMatchObject({ ok: true });
   const child = await agentRowOf(t.app, (r as { handle: string }).handle);
   if (!child) throw new Error("no child");
   expect(childYaml(t, child.ref)).toMatchObject({ harness: "codex", runtime: "local" });
+});
+
+test("a spawn of a profile for the other harness is refused: the child would run on the spawner's credential (spec §9.4)", async () => {
+  const { t, lead } = await setup();
+  writeProfile(
+    t.factoryHome,
+    "cx-local",
+    "display_name: Cx\ndescription: Codes.\nharness: codex\nruntime: local\n",
+  );
+  await t.app.profiles.scanOne("cx-local");
+  writeLead(t, lead, { ...LEAD, may_spawn: ["cx-local"], runtime: "local" });
+  await asRunning(t.app, lead);
+  expect(await fixed(t).spawn(lead.id, args({ profile: "cx-local" }), null)).toEqual({
+    ok: false,
+    message: "Profile cx-local has no credential for Codex. Set one on the profile.",
+  });
 });
 
 test("a spawner is never refused for its live children: a spawn past five live children succeeds", async () => {

@@ -122,7 +122,7 @@ test("the Edit agent sheet has no Credential, Projects or Runtime fields (they l
   expect(within(dialog).queryByRole("group", { name: "Runtime" })).toBeNull();
   expect(within(dialog).queryByLabelText("Model")).toBeNull();
   expect(within(dialog).queryByLabelText("Effort")).toBeNull();
-  expect(within(dialog).queryByLabelText("Template")).toBeNull();
+  expect(within(dialog).queryByLabelText("Profile")).toBeNull();
   expect(within(dialog).queryByRole("button", { name: "More options" })).toBeNull();
 });
 

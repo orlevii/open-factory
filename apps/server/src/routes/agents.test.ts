@@ -271,11 +271,11 @@ test("agent management routes: create, patch, archive, unarchive, list filter, b
     const c2 = (await t2.signUpUser({ handle: "or4" })).cookie;
     const call = (method: "GET" | "POST" | "PATCH", url: string, payload?: object) =>
       t2.app.inject({ method, url, headers: { cookie: c2 }, ...(payload ? { payload } : {}) });
-    const tdir = path.join(t2.factoryHome, "templates/lead");
+    const tdir = path.join(t2.factoryHome, "profiles/lead");
     mkdirSync(tdir, { recursive: true });
     writeFileSync(
-      path.join(tdir, "template.yaml"),
-      "name: lead\ndisplay_name: Lead\nruntime: local\n",
+      path.join(tdir, "profile.yaml"),
+      "display_name: Lead\ndescription: Leads.\nruntime: local\n",
     );
     writeFileSync(path.join(tdir, "AGENTS.md"), "# Lead\n");
     const credId = randomUUID();
@@ -287,7 +287,7 @@ test("agent management routes: create, patch, archive, unarchive, list filter, b
     });
     const or4 = await t2.refOf("or4");
     const body = {
-      template: "lead",
+      profile: "lead",
       handle: "boss",
       displayName: "Boss",
       description: "",
@@ -352,7 +352,7 @@ test("agent management routes: create, patch, archive, unarchive, list filter, b
     });
     expect(patched.statusCode).toBe(200);
     expect(patched.json().agent.description).toBe("the boss");
-    for (const extra of [{ template: "lead" }, { id: "other" }]) {
+    for (const extra of [{ profile: "lead" }, { id: "other" }]) {
       const rejected = await call("PATCH", `/api/agents/${await t2.refOf("boss")}`, {
         description: "x",
         ...extra,
@@ -692,7 +692,7 @@ describe("S7: the ended list is bounded", () => {
     const db = drizzle(s.sql, { schema, logger: { logQuery: (q) => queries.push(q) } });
     const svc = new AgentService({
       db,
-      templates: s.app.templates,
+      profiles: s.app.profiles,
       workspace: s.app.workspace,
       lock: s.app.workspaceLock,
       runtimes: s.app.runtimes,
@@ -979,7 +979,7 @@ describe("U3 §13.3: stored commands and GET /api/agents/:ref/commands", () => {
   let cookie: string;
   beforeAll(async () => {
     s = await makeTestApp({ harnessDriver: drv });
-    // A template skill is a host skill folder, which a start links into the workdir.
+    // A Library skill is a host skill folder, which a start links into the workdir.
     const skill = path.join(s.hostSkillsDir, "research");
     mkdirSync(skill, { recursive: true });
     writeFileSync(path.join(skill, "SKILL.md"), "---\nname: research\ndescription: x\n---\n");
@@ -1017,10 +1017,10 @@ describe("U3 §13.3: stored commands and GET /api/agents/:ref/commands", () => {
     expect(res.json().error.code).toBe("agent_not_found");
   });
 
-  test("before the first start: the template's skills, source template", async () => {
+  test("before the first start: the agent's skills, source profile", async () => {
     const res = await get();
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toMatchObject({ source: "template", at: null, stale: false });
+    expect(res.json()).toMatchObject({ source: "profile", at: null, stale: false });
     const commands = res.json().commands as { name: string; denied?: string }[];
     expect(commands.map((c) => c.name)).toContain("context");
     expect(commands.find((c) => c.name === "research")).toEqual({

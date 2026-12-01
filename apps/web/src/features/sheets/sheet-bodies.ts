@@ -1,6 +1,7 @@
 import type { FetchQueryOptions, QueryClient, QueryKey } from "@tanstack/react-query";
 import type { ComponentType } from "react";
 import { principalsQueryOptions } from "@/features/principals/api";
+import { profileQueryOptions, profilesQueryOptions } from "@/features/profiles/api";
 import { scheduleDetailOptions } from "@/features/schedules/api";
 import { agentDetailQueryOptions, agentsListQueryOptions } from "@/features/session/api";
 import {
@@ -10,7 +11,6 @@ import {
   usersQueryOptions,
 } from "@/features/settings/api";
 import { signInQueryOptions } from "@/features/settings/sign-in/api";
-import { templateQueryOptions, templatesQueryOptions } from "@/features/templates/api";
 import { hostQueryOptions } from "@/lib/host";
 import type { ChildSpec, SheetSpec } from "./sheet-store";
 
@@ -47,9 +47,9 @@ function warm<TData, TError, TKey extends QueryKey>(
 export const sheetBodies: { [K in SheetKind]?: Entry } = {
   "new-agent": {
     load: () => import("@/features/agents/new-agent-sheet"),
-    // Every list the body reads, together: it suspends on credentials and templates only, the rest fill in.
-    prefetch(qc, spec: { template?: string }) {
-      warm(qc, templatesQueryOptions);
+    // Every list the body reads, together: it suspends on credentials and profiles only, the rest fill in.
+    prefetch(qc, spec: { profile?: string }) {
+      warm(qc, profilesQueryOptions);
       warm(qc, credentialsQueryOptions);
       warm(qc, projectsQueryOptions);
       warm(qc, secretsQueryOptions);
@@ -58,7 +58,7 @@ export const sheetBodies: { [K in SheetKind]?: Entry } = {
       warm(qc, usersQueryOptions);
       // The inline Add project reads host info: constant, so direct (`warm` would cap its staleTime at 10s).
       void qc.prefetchQuery(hostQueryOptions);
-      if (spec.template) warm(qc, { ...templateQueryOptions(spec.template), retry: false });
+      if (spec.profile) warm(qc, { ...profileQueryOptions(spec.profile), retry: false });
     },
     title: "New agent",
   },
@@ -88,12 +88,12 @@ export const sheetBodies: { [K in SheetKind]?: Entry } = {
     title: "New schedule",
   },
   // Both the top-level sheet and the one stacked over New agent (same kind, told apart by `then`).
-  "new-template": {
-    load: () => import("@/features/templates/new-template-form"),
+  "new-profile": {
+    load: () => import("@/features/profiles/new-profile-form"),
     prefetch(qc) {
-      warm(qc, templatesQueryOptions);
+      warm(qc, profilesQueryOptions);
     },
-    title: "New template",
+    title: "New profile",
   },
   "add-credential": {
     load: () => import("./setup-sheets").then((m) => ({ default: m.AddCredentialSheet })),

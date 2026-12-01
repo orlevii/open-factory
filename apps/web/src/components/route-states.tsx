@@ -92,7 +92,7 @@ export function NotFound() {
   );
 }
 
-/** A named thing that doesn't exist (an unknown template, agent): says so and offers the way back. */
+/** A named thing that doesn't exist (an unknown profile, agent): says so and offers the way back. */
 export function ResourceNotFound({
   title,
   backTo,
@@ -100,7 +100,7 @@ export function ResourceNotFound({
   detail = "It may have been renamed or deleted.",
 }: {
   title: string;
-  backTo: "/templates" | "/agents" | "/tasks" | "/schedules";
+  backTo: "/profiles" | "/agents" | "/tasks" | "/schedules";
   backLabel: string;
   /** The line under the title: tasks are never deleted, so theirs says which key was asked for. */
   detail?: string;

@@ -114,21 +114,19 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
    */
   z.object({ type: z.literal("library_changed"), addFailed: z.string().optional() }),
   /**
-   * I2 §7.2: an agent's effective config changed (one frame per affected agent), or a template's (one per template
-   * change). Names only: the change lines are in the agent's `config_changed` event.
+   * I2 §7.2: an agent's effective config changed (one frame per affected agent). Names only: the change lines are in the agent's `config_changed` event.
    */
   z.object({
     type: z.literal("config_changed"),
     agent: z.string().optional(),
-    template: z.string().optional(),
   }),
   /**
-   * I7 §8.3: an agent created, archived or unarchived an agent, or created a template. Published only for agent
+   * I7 §8.3: an agent created, archived or unarchived an agent, or created a profile. Published only for agent
    * actors (a human's own action already toasts in their browser); `by` and `subject` are the actor's and the agent's refs.
    */
   z.object({
     type: z.literal("org_action"),
-    action: z.enum(["agent_created", "agent_archived", "agent_unarchived", "template_created"]),
+    action: z.enum(["agent_created", "agent_archived", "agent_unarchived", "profile_created"]),
     by: z.string(),
     subject: z.string(),
   }),

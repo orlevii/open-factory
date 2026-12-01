@@ -19,6 +19,8 @@ import { Route as AppSkillsRouteImport } from './routes/_app/skills'
 import { Route as AppUsageRouteImport } from './routes/_app/usage'
 import { Route as AppAgentsIndexRouteImport } from './routes/_app/agents.index'
 import { Route as AppAgentsRefRouteImport } from './routes/_app/agents.$ref'
+import { Route as AppProfilesIndexRouteImport } from './routes/_app/profiles.index'
+import { Route as AppProfilesNameRouteImport } from './routes/_app/profiles.$name'
 import { Route as AppSchedulesIndexRouteImport } from './routes/_app/schedules.index'
 import { Route as AppSettingsIndexRouteImport } from './routes/_app/settings.index'
 import { Route as AppSettingsCredentialsRouteImport } from './routes/_app/settings.credentials'
@@ -29,8 +31,6 @@ import { Route as AppSettingsUsersRouteImport } from './routes/_app/settings.use
 import { Route as AppSkillsIndexRouteImport } from './routes/_app/skills.index'
 import { Route as AppTasksIndexRouteImport } from './routes/_app/tasks.index'
 import { Route as AppTasksKeyRouteImport } from './routes/_app/tasks.$key'
-import { Route as AppTemplatesIndexRouteImport } from './routes/_app/templates.index'
-import { Route as AppTemplatesNameRouteImport } from './routes/_app/templates.$name'
 import { Route as AppAgentsRefIndexRouteImport } from './routes/_app/agents.$ref.index'
 import { Route as AppAgentsRefChatRouteImport } from './routes/_app/agents.$ref.chat'
 import { Route as AppAgentsRefSessionRouteImport } from './routes/_app/agents.$ref.session'
@@ -86,6 +86,16 @@ const AppAgentsRefRoute = AppAgentsRefRouteImport.update({
   path: '/agents/$ref',
   getParentRoute: () => AppRoute,
 } as any)
+const AppProfilesIndexRoute = AppProfilesIndexRouteImport.update({
+  id: '/profiles/',
+  path: '/profiles/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppProfilesNameRoute = AppProfilesNameRouteImport.update({
+  id: '/profiles/$name',
+  path: '/profiles/$name',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppSchedulesIndexRoute = AppSchedulesIndexRouteImport.update({
   id: '/schedules/',
   path: '/schedules/',
@@ -136,16 +146,6 @@ const AppTasksKeyRoute = AppTasksKeyRouteImport.update({
   path: '/tasks/$key',
   getParentRoute: () => AppRoute,
 } as any)
-const AppTemplatesIndexRoute = AppTemplatesIndexRouteImport.update({
-  id: '/templates/',
-  path: '/templates/',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppTemplatesNameRoute = AppTemplatesNameRouteImport.update({
-  id: '/templates/$name',
-  path: '/templates/$name',
-  getParentRoute: () => AppRoute,
-} as any)
 const AppAgentsRefIndexRoute = AppAgentsRefIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -181,19 +181,19 @@ export interface FileRoutesByFullPath {
   '/skills': typeof AppSkillsRouteWithChildren
   '/usage': typeof AppUsageRoute
   '/agents/$ref': typeof AppAgentsRefRouteWithChildren
+  '/profiles/$name': typeof AppProfilesNameRoute
   '/settings/credentials': typeof AppSettingsCredentialsRoute
   '/settings/factory': typeof AppSettingsFactoryRoute
   '/settings/projects': typeof AppSettingsProjectsRoute
   '/settings/secrets': typeof AppSettingsSecretsRoute
   '/settings/users': typeof AppSettingsUsersRoute
   '/tasks/$key': typeof AppTasksKeyRoute
-  '/templates/$name': typeof AppTemplatesNameRoute
   '/agents/': typeof AppAgentsIndexRoute
+  '/profiles/': typeof AppProfilesIndexRoute
   '/schedules/': typeof AppSchedulesIndexRoute
   '/settings/': typeof AppSettingsIndexRoute
   '/skills/': typeof AppSkillsIndexRoute
   '/tasks/': typeof AppTasksIndexRoute
-  '/templates/': typeof AppTemplatesIndexRoute
   '/agents/$ref/chat': typeof AppAgentsRefChatRoute
   '/agents/$ref/session': typeof AppAgentsRefSessionRoute
   '/agents/$ref/config': typeof AppAgentsRefConfigRoute
@@ -206,19 +206,19 @@ export interface FileRoutesByTo {
   '/inbox': typeof AppInboxRoute
   '/usage': typeof AppUsageRoute
   '/': typeof AppIndexRoute
+  '/profiles/$name': typeof AppProfilesNameRoute
   '/settings/credentials': typeof AppSettingsCredentialsRoute
   '/settings/factory': typeof AppSettingsFactoryRoute
   '/settings/projects': typeof AppSettingsProjectsRoute
   '/settings/secrets': typeof AppSettingsSecretsRoute
   '/settings/users': typeof AppSettingsUsersRoute
   '/tasks/$key': typeof AppTasksKeyRoute
-  '/templates/$name': typeof AppTemplatesNameRoute
   '/agents': typeof AppAgentsIndexRoute
+  '/profiles': typeof AppProfilesIndexRoute
   '/schedules': typeof AppSchedulesIndexRoute
   '/settings': typeof AppSettingsIndexRoute
   '/skills': typeof AppSkillsIndexRoute
   '/tasks': typeof AppTasksIndexRoute
-  '/templates': typeof AppTemplatesIndexRoute
   '/agents/$ref/chat': typeof AppAgentsRefChatRoute
   '/agents/$ref/session': typeof AppAgentsRefSessionRoute
   '/agents/$ref/config': typeof AppAgentsRefConfigRoute
@@ -236,19 +236,19 @@ export interface FileRoutesById {
   '/_app/usage': typeof AppUsageRoute
   '/_app/': typeof AppIndexRoute
   '/_app/agents/$ref': typeof AppAgentsRefRouteWithChildren
+  '/_app/profiles/$name': typeof AppProfilesNameRoute
   '/_app/settings/credentials': typeof AppSettingsCredentialsRoute
   '/_app/settings/factory': typeof AppSettingsFactoryRoute
   '/_app/settings/projects': typeof AppSettingsProjectsRoute
   '/_app/settings/secrets': typeof AppSettingsSecretsRoute
   '/_app/settings/users': typeof AppSettingsUsersRoute
   '/_app/tasks/$key': typeof AppTasksKeyRoute
-  '/_app/templates/$name': typeof AppTemplatesNameRoute
   '/_app/agents/': typeof AppAgentsIndexRoute
+  '/_app/profiles/': typeof AppProfilesIndexRoute
   '/_app/schedules/': typeof AppSchedulesIndexRoute
   '/_app/settings/': typeof AppSettingsIndexRoute
   '/_app/skills/': typeof AppSkillsIndexRoute
   '/_app/tasks/': typeof AppTasksIndexRoute
-  '/_app/templates/': typeof AppTemplatesIndexRoute
   '/_app/agents/$ref/chat': typeof AppAgentsRefChatRoute
   '/_app/agents/$ref/session': typeof AppAgentsRefSessionRoute
   '/_app/agents/$ref_/config': typeof AppAgentsRefConfigRoute
@@ -266,19 +266,19 @@ export interface FileRouteTypes {
     | '/skills'
     | '/usage'
     | '/agents/$ref'
+    | '/profiles/$name'
     | '/settings/credentials'
     | '/settings/factory'
     | '/settings/projects'
     | '/settings/secrets'
     | '/settings/users'
     | '/tasks/$key'
-    | '/templates/$name'
     | '/agents/'
+    | '/profiles/'
     | '/schedules/'
     | '/settings/'
     | '/skills/'
     | '/tasks/'
-    | '/templates/'
     | '/agents/$ref/chat'
     | '/agents/$ref/session'
     | '/agents/$ref/config'
@@ -291,19 +291,19 @@ export interface FileRouteTypes {
     | '/inbox'
     | '/usage'
     | '/'
+    | '/profiles/$name'
     | '/settings/credentials'
     | '/settings/factory'
     | '/settings/projects'
     | '/settings/secrets'
     | '/settings/users'
     | '/tasks/$key'
-    | '/templates/$name'
     | '/agents'
+    | '/profiles'
     | '/schedules'
     | '/settings'
     | '/skills'
     | '/tasks'
-    | '/templates'
     | '/agents/$ref/chat'
     | '/agents/$ref/session'
     | '/agents/$ref/config'
@@ -320,19 +320,19 @@ export interface FileRouteTypes {
     | '/_app/usage'
     | '/_app/'
     | '/_app/agents/$ref'
+    | '/_app/profiles/$name'
     | '/_app/settings/credentials'
     | '/_app/settings/factory'
     | '/_app/settings/projects'
     | '/_app/settings/secrets'
     | '/_app/settings/users'
     | '/_app/tasks/$key'
-    | '/_app/templates/$name'
     | '/_app/agents/'
+    | '/_app/profiles/'
     | '/_app/schedules/'
     | '/_app/settings/'
     | '/_app/skills/'
     | '/_app/tasks/'
-    | '/_app/templates/'
     | '/_app/agents/$ref/chat'
     | '/_app/agents/$ref/session'
     | '/_app/agents/$ref_/config'
@@ -418,6 +418,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAgentsRefRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/profiles/': {
+      id: '/_app/profiles/'
+      path: '/profiles'
+      fullPath: '/profiles/'
+      preLoaderRoute: typeof AppProfilesIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/profiles/$name': {
+      id: '/_app/profiles/$name'
+      path: '/profiles/$name'
+      fullPath: '/profiles/$name'
+      preLoaderRoute: typeof AppProfilesNameRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/schedules/': {
       id: '/_app/schedules/'
       path: '/schedules'
@@ -486,20 +500,6 @@ declare module '@tanstack/react-router' {
       path: '/tasks/$key'
       fullPath: '/tasks/$key'
       preLoaderRoute: typeof AppTasksKeyRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/templates/': {
-      id: '/_app/templates/'
-      path: '/templates'
-      fullPath: '/templates/'
-      preLoaderRoute: typeof AppTemplatesIndexRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/templates/$name': {
-      id: '/_app/templates/$name'
-      path: '/templates/$name'
-      fullPath: '/templates/$name'
-      preLoaderRoute: typeof AppTemplatesNameRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/agents/$ref/': {
@@ -597,12 +597,12 @@ interface AppRouteChildren {
   AppUsageRoute: typeof AppUsageRoute
   AppIndexRoute: typeof AppIndexRoute
   AppAgentsRefRoute: typeof AppAgentsRefRouteWithChildren
+  AppProfilesNameRoute: typeof AppProfilesNameRoute
   AppTasksKeyRoute: typeof AppTasksKeyRoute
-  AppTemplatesNameRoute: typeof AppTemplatesNameRoute
   AppAgentsIndexRoute: typeof AppAgentsIndexRoute
+  AppProfilesIndexRoute: typeof AppProfilesIndexRoute
   AppSchedulesIndexRoute: typeof AppSchedulesIndexRoute
   AppTasksIndexRoute: typeof AppTasksIndexRoute
-  AppTemplatesIndexRoute: typeof AppTemplatesIndexRoute
   AppAgentsRefConfigRoute: typeof AppAgentsRefConfigRoute
   AppAgentsRefUsageRoute: typeof AppAgentsRefUsageRoute
 }
@@ -614,12 +614,12 @@ const AppRouteChildren: AppRouteChildren = {
   AppUsageRoute: AppUsageRoute,
   AppIndexRoute: AppIndexRoute,
   AppAgentsRefRoute: AppAgentsRefRouteWithChildren,
+  AppProfilesNameRoute: AppProfilesNameRoute,
   AppTasksKeyRoute: AppTasksKeyRoute,
-  AppTemplatesNameRoute: AppTemplatesNameRoute,
   AppAgentsIndexRoute: AppAgentsIndexRoute,
+  AppProfilesIndexRoute: AppProfilesIndexRoute,
   AppSchedulesIndexRoute: AppSchedulesIndexRoute,
   AppTasksIndexRoute: AppTasksIndexRoute,
-  AppTemplatesIndexRoute: AppTemplatesIndexRoute,
   AppAgentsRefConfigRoute: AppAgentsRefConfigRoute,
   AppAgentsRefUsageRoute: AppAgentsRefUsageRoute,
 }

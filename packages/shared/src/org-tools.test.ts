@@ -1,10 +1,11 @@
 import { expect, test } from "vitest";
 import {
   createAgentToolSchema,
-  createTemplateToolSchema,
+  createProfileToolSchema,
+  deleteProfileToolSchema,
   updateAgentToolSchema,
   writeAgentFileToolSchema,
-  writeTemplateFileToolSchema,
+  writeProfileFileToolSchema,
 } from "./org-tools.ts";
 
 test("update_agent: identity fields pass; credential, projects, config and base_hash are refused", () => {
@@ -23,14 +24,14 @@ test("update_agent: identity fields pass; credential, projects, config and base_
 });
 
 const create = {
-  template: "dev",
+  profile: "dev",
   handle: "dev-1",
   display_name: "Dev",
   description: "",
   reports_to: "@or",
 };
 
-test("create_agent: credential is optional and may_spawn is a list of template names", () => {
+test("create_agent: credential is optional and may_spawn is a list of profile names", () => {
   expect(createAgentToolSchema.safeParse(create).success).toBe(true);
   expect(
     createAgentToolSchema.safeParse({ ...create, credential: "work", may_spawn: ["lead"] }).success,
@@ -46,7 +47,7 @@ test("write_agent_file: one of the four config files, the whole content and the 
   const ok = { target: "dev", file: "settings.json", content: "{}", base_hash: "abc" };
   expect(writeAgentFileToolSchema.safeParse(ok).success).toBe(true);
   expect(writeAgentFileToolSchema.safeParse({ ...ok, base_hash: null }).success).toBe(true);
-  expect(writeAgentFileToolSchema.safeParse({ ...ok, file: "template.yaml" }).success).toBe(false);
+  expect(writeAgentFileToolSchema.safeParse({ ...ok, file: "profile.yaml" }).success).toBe(false);
   const { base_hash: _, ...noHash } = ok;
   expect(writeAgentFileToolSchema.safeParse(noHash).success).toBe(false);
 });
@@ -61,18 +62,41 @@ test("write_agent_file: AGENTS.md over 256 KiB is refused in the schema", () => 
   expect(r.success).toBe(false);
 });
 
-test("create_template and write_template_file refuse can_spawn", () => {
+test("create_profile and write_profile_file refuse can_spawn", () => {
   expect(
-    createTemplateToolSchema.safeParse({ name: "t", display_name: "T", can_spawn: ["dev"] })
-      .success,
+    createProfileToolSchema.safeParse({
+      name: "tt",
+      display_name: "T",
+      description: "d",
+      can_spawn: ["dev"],
+    }).success,
   ).toBe(false);
   expect(
-    writeTemplateFileToolSchema.safeParse({
+    writeProfileFileToolSchema.safeParse({
       name: "t",
-      file: "template.yaml",
+      file: "profile.yaml",
       content: "name: t\n",
       base_hash: null,
       can_spawn: ["dev"],
     }).success,
   ).toBe(false);
+});
+
+test("create_profile needs a one-line description and copies from a profile or an agent, not both", () => {
+  const ok = { name: "tt", description: "Does things" };
+  expect(createProfileToolSchema.safeParse(ok).success).toBe(true);
+  expect(createProfileToolSchema.safeParse({ ...ok, from: "dev" }).success).toBe(true);
+  expect(createProfileToolSchema.safeParse({ ...ok, from_agent: "<@k7x2m9qd|dev>" }).success).toBe(
+    true,
+  );
+  expect(createProfileToolSchema.safeParse({ name: "tt" }).success).toBe(false);
+  expect(createProfileToolSchema.safeParse({ ...ok, description: "a\nb" }).success).toBe(false);
+  const both = createProfileToolSchema.safeParse({ ...ok, from: "dev", from_agent: "dev-1" });
+  expect(both.success).toBe(false);
+  expect(both.error?.issues[0]?.message).toBe("Pick a profile or an agent to copy, not both.");
+});
+
+test("delete_profile takes only a name", () => {
+  expect(deleteProfileToolSchema.safeParse({ name: "dev" }).success).toBe(true);
+  expect(deleteProfileToolSchema.safeParse({ name: "dev", force: true }).success).toBe(false);
 });

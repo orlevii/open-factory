@@ -661,7 +661,7 @@ export class AgentRuntime {
   private procStartedAt: Date | undefined;
   /**
    * I2 §6.2: the image the next Docker start is expected to use, which the Supervisor's synchronous `refOf` checks and
-   * pulls before the grant. Kept by `AgentRuntimes` for a loaded runtime (undefined when the template was invalid at
+   * pulls before the grant. Kept by `AgentRuntimes` for a loaded runtime (undefined when the config was invalid at
    * load) and refreshed on every config change; a start that resolves another image updates it and goes back through
    * the pull.
    */
@@ -1250,7 +1250,7 @@ export class AgentRuntime {
   }
 
   /**
-   * Refreshes the row (renames, template-driven edits, a credential change) and the archived flag. The caller
+   * Refreshes the row (renames, config edits, a credential change) and the archived flag. The caller
    * (`AgentRuntimes.refresh`) re-pumps the Supervisor's queue afterwards, so a credential change takes effect.
    */
   async reload(): Promise<void> {

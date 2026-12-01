@@ -23,10 +23,10 @@ afterEach(async () => {
   t = undefined;
 });
 
-const writeTemplate = (home: string, name: string, y: string) => {
-  const d = path.join(home, "templates", name);
+const writeProfile = (home: string, name: string, y: string) => {
+  const d = path.join(home, "profiles", name);
   mkdirSync(d, { recursive: true });
-  writeFileSync(path.join(d, "template.yaml"), y);
+  writeFileSync(path.join(d, "profile.yaml"), y);
   writeFileSync(path.join(d, "AGENTS.md"), `# ${name}\n`);
 };
 
@@ -40,11 +40,7 @@ async function setup() {
     name: "app",
     hostPath: mkdtempSync(path.join(tmpdir(), "of-app-")),
   });
-  writeTemplate(
-    app.factoryHome,
-    "dev",
-    "name: dev\ndisplay_name: Dev\nruntime: local\nprojects:\n  - app\n",
-  );
+  writeProfile(app.factoryHome, "dev", "display_name: Dev\ndescription: Builds.\nruntime: local\n");
   const lead = await app.seedAgent({
     handle: "lead",
     yaml: { may_spawn: ["dev"], projects: ["app"] },
@@ -56,11 +52,11 @@ async function setup() {
   return { t: app, driver, lead, pm };
 }
 
-/** Spawns `dev-<suffix>` from `spawner`, lets its brief start it, and ends its first turn: a started, idle child. */
+/** Spawns `dev-<suffix>-<random>` from `spawner`, lets its brief start it, and ends its first turn: a started, idle child. */
 async function spawnIdle(app: T, driver: FakeDriver, spawner: AgentRecord, suffix: string) {
   const r = await app.app.spawner.spawn(
     spawner.id,
-    { template: "dev", description: "Does the work", prompt: "Do it", suffix },
+    { profile: "dev", description: "Does the work", prompt: "Do it", suffix },
     null,
   );
   if (!r.ok) throw new Error(r.message);
@@ -144,7 +140,7 @@ test("terminate: one transaction (row, peer rows), the stop job, and nothing for
     by: mentionOf(or.ref),
   });
   expect(toLead[0]?.body).toBe(
-    `${mentionOf(testRef(child.id))} (Dev · x1) left: terminated by ${mentionOf(or.ref)}.`,
+    `${mentionOf(testRef(child.id))} (${child.handle}) left: terminated by ${mentionOf(or.ref)}.`,
   );
   expect(await rowsTo(t, pm.id, "peer_left")).toEqual([
     expect.objectContaining({ subjectAgentId: child.id, notice: "peer" }),
@@ -197,7 +193,7 @@ test("the spawner gets no peer row about its own terminate; the other reports do
     const rows = await rowsTo(t, id, "peer_left");
     expect(rows).toEqual([expect.objectContaining({ subjectAgentId: a.id, notice: "peer" })]);
     expect(rows[0]?.body).toBe(
-      `${mentionOf(testRef(a.id))} (Dev · aa) left: terminated by ${mentionOf(testRef(lead.id))}.`,
+      `${mentionOf(testRef(a.id))} (${a.handle}) left: terminated by ${mentionOf(testRef(lead.id))}.`,
     );
   }
 });

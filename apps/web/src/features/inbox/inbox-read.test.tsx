@@ -251,7 +251,6 @@ const chatRow = (handle: string, name: string, unread: number, createdAt: string
     ref: refFor(handle),
     handle: handle,
     displayName: name,
-    template: handle,
     avatarVersion: null,
     color: null,
     kind: "persistent",

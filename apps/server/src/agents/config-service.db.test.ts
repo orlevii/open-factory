@@ -38,7 +38,7 @@ const library = {
 };
 
 const YAML = "runtime: docker\ncredential: work\n";
-/** The factory default runtime the policy resolves a runtime-less template to. */
+/** The factory default runtime the policy resolves a runtime-less config to. */
 let factoryDefault: "docker" | "local" = "docker";
 /** The factory's local-runtime gate (`FACTORY_ALLOW_LOCAL_RUNTIME`). */
 let localAllowed = true;
@@ -112,7 +112,7 @@ beforeAll(async () => {
     bus: { publishAll: () => {} },
     log: { error: () => {} },
     resolver,
-    templates: { scan: async () => {} },
+    profiles: { scan: async () => {} },
     runDefaults: () => ({ image: "img:1", warmWindowMinutes: 70 }),
   });
   cfg = new ConfigService({
@@ -426,37 +426,56 @@ test("an agent's save is held to the policy: a frozen field is refused", async (
   expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
 });
 
-test("an agent may not add a local template to may_spawn; one already there doesn't count", async () => {
-  const tpl = (name: string, runtime: string) => ({
+test("an agent may not add a local profile to may_spawn; one already there doesn't count", async () => {
+  const profileRow = (name: string, runtime?: "docker" | "local") => ({
     name,
     path: `/t/${name}`,
     contentHash: "h",
     valid: true,
-    lastValid: { yaml: { runtime }, settings: {}, mcp: { mcpServers: {} } },
+    config: {
+      displayName: name,
+      description: "d",
+      ...(runtime ? { runtime } : {}),
+      permissionMode: "auto" as const,
+      skills: [],
+      secrets: [],
+      env: {},
+      bundledSkills: [],
+    },
     scannedAt: new Date(),
   });
-  await t.db.insert(schema.templates).values([tpl("loctpl", "local"), tpl("dock", "docker")]);
+  await t.db
+    .insert(schema.profiles)
+    .values([profileRow("loctpl", "local"), profileRow("dock", "docker")]);
   try {
     const err = await refusal(saveYaml(`${YAML}may_spawn: [loctpl]\n`, agentActor));
     expect(JSON.stringify(err.extra)).toContain(LOCAL_RUNTIME_REFUSAL);
-    // Already in may_spawn (a human put it there): an agent adding a docker template is fine.
+    // Already in may_spawn (a human put it there): an agent adding a docker profile is fine.
     writeFileSync(configFile("agent.yaml"), `${YAML}may_spawn: [loctpl]\n`);
     await saveYaml(`${YAML}may_spawn: [loctpl, dock]\n`, agentActor);
     expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(
       `${YAML}may_spawn: [loctpl, dock]\n`,
     );
   } finally {
-    await t.db.delete(schema.templates);
+    await t.db.delete(schema.profiles);
   }
 });
 
-test("a template naming no runtime resolves to the factory default: local refuses an agent adding it", async () => {
-  await t.db.insert(schema.templates).values({
+test("a profile naming no runtime resolves to the factory default: local refuses an agent adding it", async () => {
+  await t.db.insert(schema.profiles).values({
     name: "plain",
     path: "/t/plain",
     contentHash: "h",
     valid: true,
-    lastValid: { yaml: {}, settings: {}, mcp: { mcpServers: {} } },
+    config: {
+      displayName: "plain",
+      description: "d",
+      permissionMode: "auto",
+      skills: [],
+      secrets: [],
+      env: {},
+      bundledSkills: [],
+    },
     scannedAt: new Date(),
   });
   try {
@@ -469,7 +488,7 @@ test("a template naming no runtime resolves to the factory default: local refuse
     expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(`${YAML}may_spawn: [plain]\n`);
   } finally {
     factoryDefault = "docker";
-    await t.db.delete(schema.templates);
+    await t.db.delete(schema.profiles);
   }
 });
 

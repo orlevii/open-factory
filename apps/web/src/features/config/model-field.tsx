@@ -24,7 +24,7 @@ const TYPED = Symbol("typed");
 const KNOWN: ReadonlySet<string> = new Set<string>([...MODEL_ALIASES, ...MODEL_IDS]);
 
 /**
- * The model picker (spec §12.3): the unset item when there is one (a template's "Claude Code default"), the aliases,
+ * The model picker (spec §12.3): the unset item when there is one (a profile's "Claude Code default"), the aliases,
  * the model ids, then Custom… with a checked mono input. `action` sits on the label row (a run setting's "Set here").
  */
 export function ModelField({

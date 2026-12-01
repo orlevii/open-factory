@@ -8,17 +8,17 @@ import {
   isFactoryEnvName,
   isReservedEnvName,
   LOCAL_RUNTIME_REFUSAL,
+  type ProfileIssue,
+  profileYamlSchema,
   runtimeChangeIssue,
   schemaIssueMessage,
   settingsEnvRefused,
-  type TemplateIssue,
-  templateYamlSchema,
   touchesLocalRuntime,
 } from "@open-factory/shared";
 import { FIELD_MSG } from "../field-messages.ts";
 
 export type ConfigWrite = {
-  target: "agent" | "template";
+  target: "agent" | "profile";
   /** What is there now; null for a create, or when the current files don't parse (a human's save only). */
   before: ConfigDoc | null;
   /**
@@ -30,16 +30,16 @@ export type ConfigWrite = {
   /** The AGENTS.md being written, when it is. */
   afterPersona?: string;
   actor: Actor;
-  /** What the references must name: registered projects, credentials, valid templates and secrets. */
+  /** What the references must name: registered projects, credentials, valid profiles and secrets. */
   refs: {
     projects: Set<string>;
     credentials: Set<string>;
-    templates: Set<string>;
+    profiles: Set<string>;
     secrets: Set<string>;
   };
   /**
    * Whether the write reaches a local runtime beyond the target's own runtime (which is read from the docs): a
-   * `may_spawn` template that runs locally. The caller computes it from the database.
+   * `may_spawn` profile that runs locally. The caller computes it from the database.
    */
   local: boolean;
   /** The factory's local-runtime gate (`config.allowLocalRuntime`), read live: a human may not switch an agent to local while it is off. */
@@ -63,14 +63,15 @@ const runtimeOf = (d: ConfigDoc | null): string | undefined => {
  * (an agent actor can't change it; a human can, to local only while the factory allows it), then for an agent actor the I7 policy and the local-runtime rule. Any issue refuses
  * the whole write. Pure; messages carry names, never values.
  */
-export function validateConfigWrite(i: ConfigWrite): TemplateIssue[] {
-  const yamlFile = i.target === "agent" ? "agent.yaml" : "template.yaml";
-  const out: TemplateIssue[] = [];
-  const issue = (file: TemplateIssue["file"], message: string, path?: string) =>
+export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
+  const yamlFile = i.target === "agent" ? "agent.yaml" : "profile.yaml";
+  const out: ProfileIssue[] = [];
+  const issue = (file: ProfileIssue["file"], message: string, path?: string) =>
     out.push({ severity: "error", file, ...(path !== undefined ? { path } : {}), message });
 
   // 1. The schema. Nothing below can read a doc that fails it.
-  const schema = i.target === "agent" ? agentYamlSchema : templateYamlSchema;
+  // A profile's folder name only defaults its display name, which nothing here reads.
+  const schema = i.target === "agent" ? agentYamlSchema : profileYamlSchema("");
   const parsed = schema.safeParse(i.after.yaml);
   if (!parsed.success) {
     for (const z of parsed.error.issues) {
@@ -82,7 +83,7 @@ export function validateConfigWrite(i: ConfigWrite): TemplateIssue[] {
   const yaml = i.after.yaml;
 
   // 2. settings.json may not hold env: env has one home, the yaml (§7.3). Nor an agent's permissions.defaultMode: the
-  // factory sets it from permission_mode (templates check it in validateTemplate).
+  // factory sets it from permission_mode (profiles check it in validateProfile).
   if (settingsEnvRefused(i.after.settings))
     issue(
       "settings.json",
@@ -98,7 +99,7 @@ export function validateConfigWrite(i: ConfigWrite): TemplateIssue[] {
     );
 
   // 3. Env tier 1, whoever writes.
-  const tier1 = (file: TemplateIssue["file"], name: string, path: string) => {
+  const tier1 = (file: ProfileIssue["file"], name: string, path: string) => {
     if (!isReservedEnvName(name)) return;
     issue(
       file,
@@ -122,8 +123,8 @@ export function validateConfigWrite(i: ConfigWrite): TemplateIssue[] {
   if (typeof yaml.credential === "string" && !i.refs.credentials.has(yaml.credential))
     issue(yamlFile, `Credential ${yaml.credential} doesn't exist.`, "credential");
   for (const [n, t] of strs(yaml.may_spawn).entries())
-    if (!i.refs.templates.has(t))
-      issue(yamlFile, `Template ${t} is missing or has errors.`, `may_spawn.${n}`);
+    if (!i.refs.profiles.has(t))
+      issue(yamlFile, `Profile ${t} is missing or has errors.`, `may_spawn.${n}`);
   for (const [n, s] of strs(yaml.secrets).entries())
     if (!i.refs.secrets.has(s))
       issue(yamlFile, `Secret ${s} isn't set. Add it in Settings → Secrets.`, `secrets.${n}`);
@@ -152,7 +153,7 @@ export function validateConfigWrite(i: ConfigWrite): TemplateIssue[] {
   if (i.target === "agent" && afterRuntime === "local" && yaml.permission_mode === "bypass")
     issue(yamlFile, FIELD_MSG.bypassNeedsDocker, "permission_mode");
   // A human switching an existing agent to local: only while the factory allows local (a create is judged by its own
-  // path, which exempts a template that itself names local).
+  // path, which exempts a profile that itself names local).
   const existing = i.target === "agent" && (i.beforeRuntime !== undefined || i.before !== null);
   if (
     i.actor.kind === "human" &&
@@ -181,7 +182,7 @@ export function validateConfigWrite(i: ConfigWrite): TemplateIssue[] {
     );
     const runtimes = { before: beforeRuntime, after: afterRuntime };
     const touches = [runtimes.before, runtimes.after].some((r) =>
-      touchesLocalRuntime(i.target === "agent" ? { agentRuntime: r } : { templateRuntime: r }),
+      touchesLocalRuntime(i.target === "agent" ? { agentRuntime: r } : { profileRuntime: r }),
     );
     if (touches || i.local) issue(yamlFile, LOCAL_RUNTIME_REFUSAL);
   }

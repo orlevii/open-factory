@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { useRefOfHandle } from "@/features/principals/use-principal";
 
 /**
- * A link to an agent that a server list names by handle (a template's agents, a skill's users): the route is keyed by
+ * A link to an agent that a server list names by handle (a profile's spawners, a skill's users): the route is keyed by
  * ref, so the handle is resolved through the principals cache. A handle nobody holds (or not loaded yet) is plain text.
  */
 export function AgentHandleLink({

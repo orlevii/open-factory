@@ -60,7 +60,7 @@ beforeEach(() => {
   calls = [];
   routes = {
     [GET]: () => ok({ available: true, attempt: null }),
-    "GET /api/setup": () => ok({ hasCredential: false, hasTemplate: false, hasAgent: false }),
+    "GET /api/setup": () => ok({ hasCredential: false, hasProfile: false, hasAgent: false }),
   };
   vi.stubGlobal(
     "fetch",
@@ -275,7 +275,7 @@ it("a credential added by paste leaves the setup answer stale: a mounted reader 
   const { dialog, onDone } = renderSheet();
   const setup = screen.getByLabelText("Setup");
   await waitFor(() => expect(setup).toHaveTextContent('"hasCredential":false'));
-  routes["GET /api/setup"] = () => ok({ hasCredential: true, hasTemplate: false, hasAgent: false });
+  routes["GET /api/setup"] = () => ok({ hasCredential: true, hasProfile: false, hasAgent: false });
   await userEvent.type(within(dialog).getByLabelText("Name"), "work");
   await userEvent.click(radio(dialog, "Paste a token"));
   await userEvent.type(within(dialog).getByLabelText("Token"), "sk-ant-oat01-SYNTHETIC{Enter}");
@@ -289,7 +289,7 @@ it("a credential added by sign-in leaves the setup answer stale: a mounted reade
   const { dialog, onDone } = renderSheet();
   const setup = screen.getByLabelText("Setup");
   await waitFor(() => expect(setup).toHaveTextContent('"hasCredential":false'));
-  routes["GET /api/setup"] = () => ok({ hasCredential: true, hasTemplate: false, hasAgent: false });
+  routes["GET /api/setup"] = () => ok({ hasCredential: true, hasProfile: false, hasAgent: false });
   await userEvent.type(within(dialog).getByLabelText("Name"), "work");
   fireEvent.click(primary(dialog));
   await within(dialog).findByRole("link", { name: "Open sign-in page" });

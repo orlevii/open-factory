@@ -44,7 +44,7 @@ const notAFolder = (rel: string) => {
 /** The agent's bundled skills, `agents/<ref>/config/skills/<name>` (spec §10.3). `config/`, `skills/` and each entry
  *  must be real folders (`lstat`): a link anywhere in `config/` is refused, never followed. `realDir` is
  *  `realpath(<config>/skills)/<name>`, the exact path `checkMounts` allows. A missing `config/` or `skills/` holds
- *  none. Hidden entries are ignored, like template validation. */
+ *  none. Hidden entries are ignored, like profile validation. */
 export async function resolveBundledSkills(
   configDir: string,
 ): Promise<{ name: string; realDir: string }[]> {

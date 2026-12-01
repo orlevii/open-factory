@@ -12,7 +12,7 @@ const ROWS: Partial<Record<SheetKind, number>> = {
   "new-task": 3,
   "new-schedule": 5,
   "edit-schedule": 5,
-  "new-template": 2,
+  "new-profile": 4,
   "add-credential": 3,
   "add-skills": 3,
   "add-secret": 2,

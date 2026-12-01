@@ -2,31 +2,28 @@ import { randomInt } from "node:crypto";
 import { HANDLE_PATTERN, RESERVED_HANDLES } from "@open-factory/shared";
 
 const MAX = 40;
+const ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
+/** The server's 5 random `[a-z0-9]` characters that end every spawned handle; a caller never picks them. */
 export const randomSuffix = () =>
-  Array.from({ length: 4 }, () => String.fromCharCode(97 + randomInt(26))).join("");
+  Array.from({ length: 5 }, () => ALPHABET[randomInt(ALPHABET.length)]).join("");
 
+/** A spawned agent's handle: `<profile>-<suffix>-<r>` with a suffix, else `<profile>-<r>`; `<r>` is `random()`. */
 export function spawnHandle(
-  template: string,
+  profile: string,
   suffix: string | undefined,
   random: () => string = randomSuffix,
-): { ok: true; handle: string; explicit: boolean } | { ok: false; message: string } {
+): { ok: true; handle: string } | { ok: false; message: string } {
   if (suffix?.endsWith("-")) return { ok: false, message: "A suffix can't end with a hyphen." };
-  if (suffix === undefined) {
-    if (template.length + 2 > MAX)
-      return { ok: false, message: `Template ${template}'s name is too long to spawn from.` };
-    if (template.length + 5 > MAX)
-      return {
-        ok: false,
-        message: `Template ${template}'s name is too long for a 4-character suffix; pass a shorter suffix.`,
-      };
-  }
-  const handle = `${template}-${suffix ?? random()}`;
+  // The profile alone, plus `-` and the 5 random characters, must fit.
+  if (profile.length + 6 > MAX)
+    return { ok: false, message: `Profile ${profile}'s name is too long to spawn from.` };
+  const handle = `${profile}${suffix === undefined ? "" : `-${suffix}`}-${random()}`;
   if (handle.length > MAX)
     return {
       ok: false,
-      message: `${handle} is longer than ${MAX} characters; use a shorter suffix.`,
+      message: `That suffix is too long for profile ${profile}; use a shorter one.`,
     };
   if (!HANDLE_PATTERN.test(handle) || (RESERVED_HANDLES as readonly string[]).includes(handle))
     return { ok: false, message: `@${handle} isn't a valid name; pick another suffix.` };
-  return { ok: true, handle, explicit: suffix !== undefined };
+  return { ok: true, handle };
 }

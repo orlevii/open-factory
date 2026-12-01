@@ -4,6 +4,8 @@
  * file and path into the same shape.
  */
 export const CONFIG_FIELDS = [
+  "displayName",
+  "description",
   "runtime",
   "image",
   "permissionMode",
@@ -21,6 +23,8 @@ export const CONFIG_FIELDS = [
 export type ConfigField = (typeof CONFIG_FIELDS)[number];
 
 export const FIELD_PATHS: Readonly<Record<ConfigField, readonly string[]>> = {
+  displayName: ["yaml", "display_name"],
+  description: ["yaml", "description"],
   runtime: ["yaml", "runtime"],
   image: ["yaml", "image"],
   permissionMode: ["yaml", "permission_mode"],

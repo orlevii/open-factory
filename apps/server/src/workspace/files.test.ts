@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "vitest";
-import { backupDiffering, templateTargets, utcStamp, writeAtomic, writeTargets } from "./files.ts";
+import { backupDiffering, profileTargets, utcStamp, writeAtomic, writeTargets } from "./files.ts";
 
 test("targets: AGENTS.md and files/ contents at the root; skills/ is linked, not copied", async () => {
   const t = mkdtempSync(path.join(tmpdir(), "t-"));
@@ -11,9 +11,9 @@ test("targets: AGENTS.md and files/ contents at the root; skills/ is linked, not
   writeFileSync(path.join(t, "skills/s1/SKILL.md"), "s");
   mkdirSync(path.join(t, "files/docs"), { recursive: true });
   writeFileSync(path.join(t, "files/docs/x.md"), "x");
-  expect((await templateTargets(t)).map((x) => x.to).sort()).toEqual(["AGENTS.md", "docs/x.md"]);
+  expect((await profileTargets(t)).map((x) => x.to).sort()).toEqual(["AGENTS.md", "docs/x.md"]);
   const wd = mkdtempSync(path.join(tmpdir(), "wd-"));
-  await writeTargets(wd, await templateTargets(t));
+  await writeTargets(wd, await profileTargets(t));
   expect(existsSync(path.join(wd, "docs/x.md"))).toBe(true);
 });
 test("backup only differing files; none when nothing differs; stamp has no colons", async () => {
@@ -27,7 +27,7 @@ test("backup only differing files; none when nothing differs; stamp has no colon
     wd,
     root,
     [
-      { to: "AGENTS.md", data: Buffer.from("template") },
+      { to: "AGENTS.md", data: Buffer.from("profile") },
       { to: "same.md", data: Buffer.from("same") },
       { to: "new.md", data: Buffer.from("n") },
     ],
@@ -52,11 +52,11 @@ test("writeTargets never writes through symlinks in the destination", async () =
   const repo = mkdtempSync(path.join(tmpdir(), "repo-"));
   writeFileSync(path.join(host, "SKILL.md"), "host original");
   mkdirSync(path.join(t, "files/.claude/skills/grilling"), { recursive: true });
-  writeFileSync(path.join(t, "files/.claude/skills/grilling/SKILL.md"), "template");
+  writeFileSync(path.join(t, "files/.claude/skills/grilling/SKILL.md"), "profile");
   const wd = mkdtempSync(path.join(tmpdir(), "wd-"));
   mkdirSync(path.join(wd, ".claude/skills"), { recursive: true });
   symlinkSync(host, path.join(wd, ".claude/skills/grilling"));
-  await expect(writeTargets(wd, await templateTargets(t))).rejects.toBeInstanceOf(WorkspaceError);
+  await expect(writeTargets(wd, await profileTargets(t))).rejects.toBeInstanceOf(WorkspaceError);
   expect(readFileSync(path.join(host, "SKILL.md"), "utf8")).toBe("host original");
 
   const t2 = mkdtempSync(path.join(tmpdir(), "t-"));
@@ -64,7 +64,7 @@ test("writeTargets never writes through symlinks in the destination", async () =
   writeFileSync(path.join(t2, "files/projects/app/x"), "x");
   mkdirSync(path.join(wd, "projects"));
   symlinkSync(repo, path.join(wd, "projects/app"));
-  await expect(writeTargets(wd, await templateTargets(t2))).rejects.toThrow(/link/);
+  await expect(writeTargets(wd, await profileTargets(t2))).rejects.toThrow(/link/);
   expect(readdirSync(repo)).toEqual([]);
 });
 
@@ -73,7 +73,7 @@ test("writeTargets: read-only re-copy, mode masked, symlink targets, no real-fil
   writeFileSync(path.join(t, "AGENTS.md"), "v1");
   chmodSync(path.join(t, "AGENTS.md"), 0o4444);
   const wd = mkdtempSync(path.join(tmpdir(), "wd-"));
-  const targets = await templateTargets(t);
+  const targets = await profileTargets(t);
   await writeTargets(wd, targets);
   chmodSync(path.join(t, "AGENTS.md"), 0o644);
   writeFileSync(path.join(t, "AGENTS.md"), "v2");
@@ -86,10 +86,10 @@ test("writeTargets: read-only re-copy, mode masked, symlink targets, no real-fil
   mkdirSync(path.join(t, "files"), { recursive: true });
   symlinkSync("AGENTS.md", path.join(t, "files/link"));
   writeFileSync(path.join(wd, "link"), "precious");
-  await expect(writeTargets(wd, await templateTargets(t))).rejects.toBeInstanceOf(WorkspaceError);
+  await expect(writeTargets(wd, await profileTargets(t))).rejects.toBeInstanceOf(WorkspaceError);
   expect(readFileSync(path.join(wd, "link"), "utf8")).toBe("precious");
   const wd2 = mkdtempSync(path.join(tmpdir(), "wd-"));
-  await writeTargets(wd2, await templateTargets(t));
+  await writeTargets(wd2, await profileTargets(t));
   expect(lstatSync(path.join(wd2, "link")).isSymbolicLink()).toBe(true);
 });
 

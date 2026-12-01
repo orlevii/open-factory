@@ -11,7 +11,6 @@ const project = (name: string, hostPath: string) => ({
   hostPath,
   grantedTo: [],
   archivedGrantedTo: [],
-  templates: [],
 });
 
 let off = () => {};
@@ -42,7 +41,7 @@ test("one This agent group with its count; Add project sits on its row", () => {
   const s = section();
   expect(within(s).getByText("This agent · 1")).toBeInTheDocument();
   expect(within(s).getByText("acme-api")).toBeInTheDocument();
-  expect(within(s).queryByText(/From template/)).toBeNull();
+  expect(within(s).queryByText(/From profile/)).toBeNull();
   expect(within(s).getByRole("button", { name: "Add project" })).toBeInTheDocument();
 });
 

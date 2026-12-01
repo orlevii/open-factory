@@ -4,10 +4,12 @@ import path from "node:path";
 import { type ConfigDoc, describeChanges } from "@open-factory/shared";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { loadConfig } from "../config.ts";
-import { TemplateIndex } from "../templates/template-index.ts";
+import { ProfileIndex } from "../profiles/profile-index.ts";
 import { folderSource, hostOnlyLibrary } from "../test/library.ts";
+import { KeyedMutex } from "../workspace/lock.ts";
 import { ConfigChanges, dbConfigChangeAgents } from "./config-changes.ts";
 import type { ConfigResolver, Effective } from "./config-resolver.ts";
+import { AgentConfigStore } from "./config-store.ts";
 import { AgentStartError } from "./errors.ts";
 import { EventBus } from "./event-bus.ts";
 import { parseConfigNotice } from "./notices.ts";
@@ -117,7 +119,7 @@ function world(
     log: silentLog,
     resolver: { libraryOf: async (d) => libraryOf(d) },
     runDefaults: () => ({ image: "img:1", warmWindowMinutes: 70 }),
-    templates: { scan: async () => [] },
+    profiles: { scan: async () => [] },
   });
   /** Starts the agent and leaves a turn open, so a requested restart stays pending. */
   const runBusy = async (agentId: string) => {
@@ -323,14 +325,14 @@ test("a GitHub update writes config_changed for every agent using the skill and 
   expect((await events(bystander)).length).toBe(1);
 });
 
-test("a template whose skill became missing shows the issue after libraryChanged, not before", async () => {
+test("a profile whose skill became missing shows the issue after libraryChanged, not before", async () => {
   const home = realpathSync(mkdtempSync(path.join(tmpdir(), "of-lib-cc-")));
   const src = path.join(home, "src");
   mkdirSync(path.join(src, "tdd"), { recursive: true });
   writeFileSync(path.join(src, "tdd", "SKILL.md"), "---\nname: tdd\n---\n# tdd\n");
-  const dir = path.join(home, "templates", "lib-t");
+  const dir = path.join(home, "profiles", "lib-t");
   mkdirSync(dir, { recursive: true });
-  writeFileSync(path.join(dir, "template.yaml"), "name: lib-t\ndisplay_name: T\nskills: [tdd]\n");
+  writeFileSync(path.join(dir, "profile.yaml"), "description: T.\nskills: [tdd]\n");
   writeFileSync(path.join(dir, "AGENTS.md"), "# T\n");
   const cfg = loadConfig({
     DATABASE_URL: h.t.url,
@@ -338,18 +340,19 @@ test("a template whose skill became missing shows the issue after libraryChanged
     FACTORY_HOME: home,
   });
   const library = hostOnlyLibrary(path.join(home, "claude"), home, [folderSource(src, ["tdd"])]);
-  const templates = new TemplateIndex({
+  const profiles = new ProfileIndex({
     db: h.t.db,
     config: cfg,
     library,
     policy: new PolicyInputs({ db: h.t.db, defaultRuntime: () => "docker" }),
+    configs: new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() }),
   });
-  await templates.scan();
+  await profiles.scan();
   const problem = "Skill tdd is missing from its folder.";
   const messages = async () =>
     (
       await h.t.sql<{ issues: { message: string }[] }[]>`
-        select issues from templates where name = 'lib-t'`
+        select issues from profiles where name = 'lib-t'`
     ).flatMap((r) => r.issues.map((i) => i.message));
   expect(await messages()).not.toContain(problem);
 
@@ -364,7 +367,7 @@ test("a template whose skill became missing shows the issue after libraryChanged
     log: silentLog,
     resolver: { libraryOf: async () => NO_LIBRARY },
     runDefaults: () => ({ image: "img:1", warmWindowMinutes: 70 }),
-    templates,
+    profiles,
   });
   await changes.libraryChanged({ skills: ["tdd"], by: "orlevi" });
   expect(await messages()).toContain(problem);

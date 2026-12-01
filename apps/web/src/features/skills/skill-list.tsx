@@ -28,7 +28,7 @@ const SkillRow = memo(function SkillRow({
   name,
   description,
   state,
-  templates,
+  profiles,
   agents,
   selected,
   arrival,
@@ -39,7 +39,7 @@ const SkillRow = memo(function SkillRow({
   name: string;
   description: string;
   state: RowStateName | undefined;
-  templates: number;
+  profiles: number;
   agents: number;
 }) {
   const key = skillKey(group, name);
@@ -64,7 +64,7 @@ const SkillRow = memo(function SkillRow({
           <UntrustedProse text={description} />
         </span>
         <span className="text-[0.8125rem] text-muted-foreground">
-          {usedByText(templates, agents)}
+          {usedByText(profiles, agents)}
         </span>
         {state && <RowState state={state} />}
       </button>
@@ -140,7 +140,7 @@ const SourceHeader = memo(function SourceHeader({
   );
 });
 
-/** Host, Template and Unknown headers: plain text, no peek and no actions. */
+/** Host, Profile and Unknown headers: plain text, no peek and no actions. */
 function PlainHeader({
   labelId,
   count,
@@ -238,10 +238,10 @@ const GroupSection = memo(function GroupSection({
       );
       break;
     }
-    case "template":
+    case "profile":
       header = (
         <PlainHeader labelId={labelId} count={skillCount}>
-          Template <span className="font-mono text-[0.8125rem]">{g.template}</span>
+          Profile <span className="font-mono text-[0.8125rem]">{g.profile}</span>
         </PlainHeader>
       );
       break;
@@ -293,7 +293,7 @@ const GroupSection = memo(function GroupSection({
               name={s.name}
               description={s.description}
               state={skillState(s.state)}
-              templates={s.usedBy.templates}
+              profiles={s.usedBy.profiles}
               agents={s.usedBy.agents}
               {...tint(skillKey(g.group, s.name))}
             />
@@ -321,8 +321,8 @@ function groupName(g: Group): string {
       return "Host";
     case "source":
       return visibleControls(sourceLabel(g.source));
-    case "template":
-      return `Template ${g.template}`;
+    case "profile":
+      return `Profile ${g.profile}`;
     case "unknown":
       return "Unknown";
   }
@@ -350,7 +350,7 @@ const isEmpty = (data: SkillGroupsResponse) =>
   data.groups.every((g) => g.kind !== "source" && g.skills.length === 0);
 
 /**
- * The Skills view (spec §10.2): groups in the server's order (Host, each source, Template `x`, Unknown), each its own
+ * The Skills view (spec §10.2): groups in the server's order (Host, each source, Profile `x`, Unknown), each its own
  * `ul` labelled by its header's name. Rows and source headers are buttons that open a peek; `j`/`k` (the shared
  * `onRowKeyDown`, by `data-row`) move between them and retarget an open peek, Space on the shown row closes it, F6 moves
  * into the peek.

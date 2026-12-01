@@ -26,7 +26,7 @@ type Over = Partial<AgentPolicyInput>;
 
 const issues = (after: ConfigDoc, over: Over = {}, before: ConfigDoc = base) =>
   agentPolicyIssues({
-    target: "template",
+    target: "profile",
     before,
     after,
     frozen,
@@ -72,9 +72,6 @@ describe("rule 1: everything off the allowlist is byte-equal", () => {
     expect(messages(edited((d) => ((d.mcp as Record<string, unknown>).other = 1)))).toEqual([
       "mcp.other can only be changed by a human.",
     ]));
-
-  test("the derived local_skill_names key is not judged", () =>
-    expect(messages(edited((d) => (d.yaml.local_skill_names = ["a"])))).toEqual([]));
 
   test.each(["constructor", "toString", "valueOf", "hasOwnProperty"])(
     "an added %s key is not read as an inherited property",
@@ -195,7 +192,7 @@ describe("rule 3: frozen boundary fields", () => {
         edited((d) => (d.yaml.runtime = "local")),
         { frozen: undefined },
       ),
-    ).toEqual(["template.runtime can only be changed by a human."]));
+    ).toEqual(["profile.runtime can only be changed by a human."]));
 });
 
 describe("rule 4: env names and references", () => {
@@ -207,7 +204,7 @@ describe("rule 4: env names and references", () => {
     "NODE_OPTIONS",
     "PATH",
     "OPEN_FACTORY_AGENT_TOKEN",
-  ])("%s is refused in yaml env, template secrets and an MCP server's env", (name) => {
+  ])("%s is refused in yaml env, yaml secrets and an MCP server's env", (name) => {
     const want = [`${name} can only be set by a human.`];
     expect(messages(edited((d) => (d.yaml.env = { [name]: "x" })))).toEqual(want);
     expect(messages(edited((d) => (d.yaml.secrets = [name])))).toEqual(want);
@@ -373,9 +370,9 @@ describe("agent target (agent.yaml)", () => {
       }),
     ).toEqual([]));
 
-  test("may_spawn is not editable on a template", () =>
+  test("may_spawn is not editable on a profile", () =>
     expect(messages(edited((d) => (d.yaml.may_spawn = ["b"])))).toEqual([
-      "template.may_spawn can only be changed by a human.",
+      "profile.may_spawn can only be changed by a human.",
     ]));
 
   test("runtimeChangeIssue is the agent actor's refusal of any change of runtime (Task 27)", () => {
@@ -425,7 +422,7 @@ describe("rule 6: reserved settings keys", () => {
 
 describe("rule 7: no local runtime", () => {
   test.each([
-    { templateRuntime: "local" as const },
+    { profileRuntime: "local" as const },
     { agentRuntime: "local" as const },
     { maySpawnRuntimes: ["docker", "local"] },
   ])("%j touches the local runtime", (input) => expect(touchesLocalRuntime(input)).toBe(true));
@@ -433,7 +430,7 @@ describe("rule 7: no local runtime", () => {
   test("an all-docker input does not", () =>
     expect(
       touchesLocalRuntime({
-        templateRuntime: "docker",
+        profileRuntime: "docker",
         agentRuntime: "docker",
         maySpawnRuntimes: ["docker"],
       }),

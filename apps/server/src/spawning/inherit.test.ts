@@ -10,7 +10,7 @@ import {
   spawnerHolds,
 } from "./inherit.ts";
 
-/** The child as agent.yaml gives it (the template copy at a spawn, the child's own config at its start). */
+/** The child as agent.yaml gives it (the profile copy at a spawn, the child's own config at its start). */
 const child = (o: object = {}): ChildConfig => agentYamlSchema.parse({ runtime: "docker", ...o });
 const none = { permissionsDeny: [], softDeny: [], hardDeny: [] };
 const spawner = (o: Partial<SpawnerState> = {}): SpawnerState => ({
@@ -25,7 +25,7 @@ const spawner = (o: Partial<SpawnerState> = {}): SpawnerState => ({
   ...o,
 });
 const env = { localRuntimeAllowed: true };
-const TL = "Template tech-lead";
+const TL = "Profile tech-lead";
 
 test("every project the spawner holds, secrets ∩, deny ∪; no credential (it follows the spawner live)", () => {
   const r = inheritFrom(
@@ -56,19 +56,19 @@ test.each([
     spawner({ runtime: "docker" }),
     child({ runtime: "local" }),
     env,
-    "Template tech-lead runs locally, outside the sandbox you run in, so you can't spawn it.",
+    "Profile tech-lead runs locally, outside the sandbox you run in, so you can't spawn it.",
   ],
   [
     spawner({ runtime: "local" }),
     child({ runtime: "local" }),
     { localRuntimeAllowed: false },
-    "Template tech-lead needs the local runtime, which this factory doesn't allow.",
+    "Profile tech-lead needs the local runtime, which this factory doesn't allow.",
   ],
   [
     spawner({ permissionMode: "auto" }),
     child({ permission_mode: "bypass" }),
     env,
-    "Template tech-lead runs without permission checks, which you don't have, so you can't spawn it.",
+    "Profile tech-lead runs without permission checks, which you don't have, so you can't spawn it.",
   ],
 ])("refusal %#", (s, c, e, refusal) => {
   expect(inheritFrom(s, c, none, e, TL)).toEqual({ ok: false, refusal });

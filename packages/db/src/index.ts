@@ -9,7 +9,7 @@ export type {
   TurnRow,
   UploadRow,
 } from "./schema/agents.ts";
-export type { CredentialRow, ProjectRow, SecretRow, TemplateRow } from "./schema/factory.ts";
+export type { CredentialRow, ProfileRow, ProjectRow, SecretRow } from "./schema/factory.ts";
 export * as schema from "./schema/index.ts";
 export type { SkillSourceRow } from "./schema/library.ts";
 export type { ScheduleRow } from "./schema/schedules.ts";

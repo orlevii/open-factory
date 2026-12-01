@@ -9,7 +9,7 @@ import { ScopeHarness } from "@/test/config-harness";
 import { json, mockApi } from "@/test/mock-api";
 import { SkillsSection } from "./skills-section";
 
-const NO_USE = { templates: 0, agents: 0 };
+const NO_USE = { profiles: 0, agents: 0 };
 const ok = (name: string, description = "") => ({
   name,
   description,
@@ -93,7 +93,7 @@ const useLibrary = (library: unknown = LIBRARY) =>
   mockApi({
     "GET /api/library/skills": () => json(library),
     "GET /api/secrets": () => json({ secrets: [] }),
-    "GET /api/templates": () => json({ dir: "/t", templates: [] }),
+    "GET /api/profiles": () => json({ dir: "/p", profiles: [] }),
   });
 const last = (fn: ReturnType<typeof vi.fn>) => fn.mock.calls.at(-1)?.[0];
 const skillsGroup = () => screen.getByRole("group", { name: "Skills" });
@@ -109,7 +109,7 @@ test("one This agent group, counting the bundled skills; the ghost Add skill sit
   const label = within(skillsGroup()).getByText("This agent · 1");
   const row = label.parentElement as HTMLElement;
   expect(within(row).getByRole("button", { name: "Add skill" })).toBeInTheDocument();
-  expect(within(skillsGroup()).queryByText(/From template/)).toBeNull();
+  expect(within(skillsGroup()).queryByText(/From profile/)).toBeNull();
 });
 
 test("options are grouped by source, each group opening with a row that adds all of it", async () => {

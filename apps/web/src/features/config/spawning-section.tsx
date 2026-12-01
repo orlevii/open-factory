@@ -1,27 +1,27 @@
-import type { templateSummarySchema } from "@open-factory/shared";
+import type { profileSummarySchema } from "@open-factory/shared";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import type { z } from "zod";
 import { Button } from "@/components/ui/button";
 import type { ComboOption } from "@/components/ui/combobox";
 import { UntrustedProse } from "@/components/untrusted-text";
-import { templatesQueryOptions } from "@/features/templates/api";
+import { profilesQueryOptions } from "@/features/profiles/api";
 import type { AddSlot } from "./config-list";
 import { FIELD_PATHS } from "./fields";
 import { ListField } from "./list-field";
-import { CONFIG_COPY, templateMissing } from "./messages";
+import { CONFIG_COPY, profileMissing } from "./messages";
 import { PickAddMany, pickEmpty } from "./pick-add";
 import { useConfigScope } from "./scope";
 import { Section } from "./section";
 import { readAt, readList } from "./tolerant";
 
-type TemplateSummary = z.infer<typeof templateSummarySchema>;
+type ProfileSummary = z.infer<typeof profileSummarySchema>;
 
 const NONE: readonly string[] = [];
-const NO_TEMPLATES: readonly TemplateSummary[] = [];
+const NO_PROFILES: readonly ProfileSummary[] = [];
 
-/** Two lines: the template's name (mono), then its description, muted. */
-const renderTemplate = (o: ComboOption) => (
+/** Two lines: the profile's name (mono), then its description, muted. */
+const renderProfile = (o: ComboOption) => (
   <span className="grid min-w-0">
     <span className="font-mono text-[0.8125rem] whitespace-normal [overflow-wrap:anywhere]">
       {o.label}
@@ -34,26 +34,26 @@ const renderTemplate = (o: ComboOption) => (
   </span>
 );
 
-/** The templates an agent may spawn: those without errors (spec §9: the names that exist and are valid). */
-const validOf = (templates: readonly TemplateSummary[]) =>
-  new Map(templates.filter((t) => t.errors === 0).map((t) => [t.name, t] as const));
+/** The profiles an agent may spawn: those without errors (spec §9: the names that exist and are valid). */
+const validOf = (profiles: readonly ProfileSummary[]) =>
+  new Map(profiles.filter((t) => t.errors === 0).map((t) => [t.name, t] as const));
 
 /**
- * Spec §9, §13.3 "Spawning": agent.yaml `may_spawn`. Empty reads "Off" with "Allow templates…". A name that no
- * longer names a valid template is a red row, never removed by itself.
+ * Spec §9, §13.3 "Spawning": agent.yaml `may_spawn`. Empty reads "Off" with "Allow profiles…". A name that no
+ * longer names a valid profile is a red row, never removed by itself.
  */
 export function SpawningSection() {
-  const q = useQuery(templatesQueryOptions);
-  const templates = q.data?.templates ?? NO_TEMPLATES;
-  const valid = useMemo(() => validOf(templates), [templates]);
+  const q = useQuery(profilesQueryOptions);
+  const profiles = q.data?.profiles ?? NO_PROFILES;
+  const valid = useMemo(() => validOf(profiles), [profiles]);
   // Only once a list is in (a failed refetch keeps the last one): a row isn't missing while it loads.
   const loaded = q.data !== undefined;
   const rowCheck = useCallback(
-    (name: string) => (loaded && !valid.has(name) ? templateMissing(name) : undefined),
+    (name: string) => (loaded && !valid.has(name) ? profileMissing(name) : undefined),
     [loaded, valid],
   );
   const format = useCallback(
-    (name: string) => <TemplateRowText name={name} description={valid.get(name)?.description} />,
+    (name: string) => <ProfileRowText name={name} description={valid.get(name)?.description} />,
     [valid],
   );
   return (
@@ -61,7 +61,7 @@ export function SpawningSection() {
       <ListField
         field="maySpawn"
         label="May spawn"
-        noun="template"
+        noun="profile"
         format={format}
         rowCheck={rowCheck}
         empty={
@@ -75,7 +75,7 @@ export function SpawningSection() {
   );
 }
 
-function TemplateRowText({ name, description }: { name: string; description?: string }) {
+function ProfileRowText({ name, description }: { name: string; description?: string }) {
   return (
     <span className="grid">
       <span className="font-mono text-[0.8125rem] [overflow-wrap:anywhere]">{name}</span>
@@ -95,7 +95,7 @@ function SpawnPicker({
   isError,
 }: {
   slot: AddSlot;
-  valid: ReadonlyMap<string, TemplateSummary>;
+  valid: ReadonlyMap<string, ProfileSummary>;
   isPending: boolean;
   isError: boolean;
 }) {
@@ -107,19 +107,19 @@ function SpawnPicker({
         (t): ComboOption => ({
           value: t.name,
           label: t.name,
-          keywords: [t.description ?? "", ...(t.displayName ? [t.displayName] : [])],
+          keywords: [t.description, t.displayName],
         }),
       ),
     [valid],
   );
-  const label = picked.length === 0 ? CONFIG_COPY.allowTemplates : CONFIG_COPY.addTemplate;
+  const label = picked.length === 0 ? CONFIG_COPY.allowProfiles : CONFIG_COPY.addProfile;
   return (
     <PickAddMany
       slot={slot}
       label={label}
       options={options}
-      emptyText={pickEmpty({ isPending, isError }, "No templates to allow.")}
-      renderOption={renderTemplate}
+      emptyText={pickEmpty({ isPending, isError }, "No profiles to allow.")}
+      renderOption={renderProfile}
       picked={picked}
       trigger={
         <Button

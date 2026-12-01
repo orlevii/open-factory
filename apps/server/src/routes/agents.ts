@@ -210,8 +210,8 @@ export const agentsRoutes: FastifyPluginAsyncZod = async (app) => {
   );
 
   /**
-   * U2 §15.3: the agent's `config/avatar.svg` (copied from its template at creation, spec §5.1), served from the handle
-   * the link checks ran on. Anything absent, rejected or over 256 KB is 404. The SVG is locked down as the template
+   * U2 §15.3: the agent's `config/avatar.svg` (copied from its profile at creation, spec §5.1), served from the handle
+   * the link checks ran on. Anything absent, rejected or over 256 KB is 404. The SVG is locked down as the profile
    * avatar route's is.
    */
   app.get("/api/agents/:ref/avatar.svg", { schema: { params: refParams } }, async (req, reply) => {

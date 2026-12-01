@@ -1,4 +1,4 @@
-import type { AgentConfigFile, AgentConfigResponse, TemplateIssue } from "@open-factory/shared";
+import type { AgentConfigFile, AgentConfigResponse, ProfileIssue } from "@open-factory/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { stringify } from "yaml";
@@ -9,7 +9,7 @@ import { readYamlRecord, writeYamlRecord } from "@/features/config/yaml-record";
 type Files = Record<AgentConfigFile, string>;
 type Rec = Record<string, unknown>;
 
-/** Test-only: a fresh query client per render (the pickers read host skills, secrets and templates through it). */
+/** Test-only: a fresh query client per render (the pickers read host skills, secrets and profiles through it). */
 export function QueryWrap({
   client: given,
   children,
@@ -30,7 +30,7 @@ export type HarnessProps = {
   /** agent.yaml as a record (the common case), or `files` for any file's text. */
   yaml?: Rec;
   files?: Partial<Files>;
-  issues?: TemplateIssue[];
+  issues?: ProfileIssue[];
   effective?: AgentConfigResponse["effective"];
   status?: AgentConfigResponse["status"];
   stale?: boolean;

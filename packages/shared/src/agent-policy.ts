@@ -1,17 +1,16 @@
 import type { ConfigDoc } from "./config.ts";
 import { CONFIG_MSG } from "./config-base.ts";
-import { canonicalJson, yamlPart } from "./config-merge.ts";
+import { canonicalJson } from "./config-merge.ts";
 import { isRefusedEnv } from "./env-names.ts";
-import type { TemplateFile, TemplateIssue } from "./templates.ts";
+import type { ProfileFile, ProfileIssue } from "./profiles.ts";
 
 /**
  * What an agent may change (spec §6.3): dotted paths, `*` for any one key. Everything else in a file may be there,
  * but its value must be canonical-JSON-equal before and after (rule 1).
  */
 export const AGENT_EDITABLE = {
-  /** `template.yaml`. */
-  templateYaml: [
-    "name",
+  /** `profile.yaml`. Frozen: `runtime`, `image`, `permission_mode`. */
+  profileYaml: [
     "display_name",
     "description",
     "model",
@@ -20,8 +19,6 @@ export const AGENT_EDITABLE = {
     "skills",
     "secrets",
     "env",
-    "projects",
-    "local_skills",
   ],
   /** `agent.yaml`. */
   agentYaml: [
@@ -86,25 +83,25 @@ const LOCAL_RUNTIME = "local";
 
 /** The one local-runtime predicate (rule 7) every write service calls for an agent actor. */
 export function touchesLocalRuntime(i: {
-  templateRuntime?: string;
+  profileRuntime?: string;
   agentRuntime?: string;
   maySpawnRuntimes?: string[];
 }): boolean {
   return (
-    i.templateRuntime === LOCAL_RUNTIME ||
+    i.profileRuntime === LOCAL_RUNTIME ||
     i.agentRuntime === LOCAL_RUNTIME ||
     (i.maySpawnRuntimes?.includes(LOCAL_RUNTIME) ?? false)
   );
 }
 
 export const LOCAL_RUNTIME_REFUSAL =
-  "Local-runtime agents and templates can only be changed by a human.";
+  "Local-runtime agents and profiles can only be changed by a human.";
 
 export type AgentPolicyInput = {
   before: ConfigDoc;
   after: ConfigDoc;
   frozen?: { runtime: string; image: string | null; permission_mode: string };
-  target: "template" | "agent";
+  target: "profile" | "agent";
 };
 
 type Parts = { yaml: Rec; settings: Rec; servers: Rec; mcp: Rec };
@@ -119,8 +116,8 @@ const partsOf = (x: ConfigDoc): Parts => {
   };
 };
 
-const FILES: Record<"yaml" | "settings" | "mcp", TemplateFile | "agent.yaml"> = {
-  yaml: "template.yaml",
+const FILES: Record<"yaml" | "settings" | "mcp", ProfileFile | "agent.yaml"> = {
+  yaml: "profile.yaml",
   settings: "settings.json",
   mcp: "mcp.json",
 };
@@ -155,11 +152,11 @@ const at = (root: unknown, path: readonly string[]): unknown => path.reduce<unkn
  * Judges what an agent wants to write against what is there (spec §6.2). Pure. Any issue
  * is a refusal. It runs after the human validation, which still refuses what no actor may write.
  */
-export function agentPolicyIssues(i: AgentPolicyInput): TemplateIssue[] {
-  const out: TemplateIssue[] = [];
-  const files = { ...FILES, yaml: i.target === "agent" ? "agent.yaml" : "template.yaml" } as const;
+export function agentPolicyIssues(i: AgentPolicyInput): ProfileIssue[] {
+  const out: ProfileIssue[] = [];
+  const files = { ...FILES, yaml: i.target === "agent" ? "agent.yaml" : "profile.yaml" } as const;
   const label = (part: keyof typeof FILES) =>
-    part === "yaml" ? (i.target === "agent" ? "agent" : "template") : part;
+    part === "yaml" ? (i.target === "agent" ? "agent" : "profile") : part;
   const add = (part: keyof typeof FILES, path: string[], message: string) =>
     out.push({
       severity: "error",
@@ -172,13 +169,12 @@ export function agentPolicyIssues(i: AgentPolicyInput): TemplateIssue[] {
 
   // Rule 1 (and 3's byte-equality fallback): off the allowlist, the value is unchanged.
   const yamlPatterns: readonly string[] =
-    i.target === "agent" ? AGENT_EDITABLE.agentYaml : AGENT_EDITABLE.templateYaml;
+    i.target === "agent" ? AGENT_EDITABLE.agentYaml : AGENT_EDITABLE.profileYaml;
   const settingsPatterns: readonly string[] = AGENT_EDITABLE.settings;
   const withoutFrozen = (t: Rec): Rec => {
-    const y = yamlPart(t);
-    if (!i.frozen) return y;
+    if (!i.frozen) return t;
     return Object.fromEntries(
-      Object.entries(y).filter(([k]) => !(AGENT_EDITABLE.frozen as readonly string[]).includes(k)),
+      Object.entries(t).filter(([k]) => !(AGENT_EDITABLE.frozen as readonly string[]).includes(k)),
     );
   };
   const walk = (
@@ -219,7 +215,7 @@ export function agentPolicyIssues(i: AgentPolicyInput): TemplateIssue[] {
 
   // Rule 3: the frozen boundary fields, after schema defaults.
   if (i.frozen) {
-    const y = yamlPart(after.yaml);
+    const y = after.yaml;
     const now: Record<string, unknown> = {
       runtime: y.runtime ?? "docker",
       image: y.image ?? null,
@@ -277,7 +273,7 @@ export function agentPolicyIssues(i: AgentPolicyInput): TemplateIssue[] {
  * An agent actor may never change an agent's runtime (spec §7.1a): it is I7's frozen field, so there is no docker →
  * local escape. A human may (the caller applies this to agent actors only).
  */
-export function runtimeChangeIssue(before: ConfigDoc, after: ConfigDoc): TemplateIssue | undefined {
+export function runtimeChangeIssue(before: ConfigDoc, after: ConfigDoc): ProfileIssue | undefined {
   return same(before.yaml.runtime, after.yaml.runtime)
     ? undefined
     : { severity: "error", file: "agent.yaml", message: "Only a human can change the runtime." };

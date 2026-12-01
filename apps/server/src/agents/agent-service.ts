@@ -11,9 +11,9 @@ import {
   handleSchema,
   LOCAL_RUNTIME_REFUSAL,
   type PatchAgentBody,
+  type ProfileIssue,
   type ReportsTo,
   type ResolvedValue,
-  type TemplateIssue,
   touchesLocalRuntime,
   treeOrder,
 } from "@open-factory/shared";
@@ -37,8 +37,8 @@ import {
   principalsByIds,
 } from "../principals/principal-store.ts";
 import { resolveField } from "../principals/principal-text.ts";
+import type { ProfileIndex } from "../profiles/profile-index.ts";
 import { WORKSPACE_GRACE_MS } from "../spawning/lifecycle.ts";
-import type { TemplateIndex } from "../templates/template-index.ts";
 import { WorkspaceError } from "../workspace/links.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
 import type { SeedCheck, Workspace } from "../workspace/workspace.ts";
@@ -49,10 +49,10 @@ import { validateConfigWrite } from "./config-validate.ts";
 import { OrgRefusedError } from "./errors.ts";
 import type { EventBus } from "./event-bus.ts";
 import type { Exec, Tx } from "./event-store.ts";
-import { type PolicyInputs, resolveTemplateRuntime } from "./policy-inputs.ts";
+import { type PolicyInputs, resolveProfileRuntime } from "./policy-inputs.ts";
+import { agentYamlText, copyFiles, readProfileCopy } from "./profile-copy.ts";
 import type { RunDefaults } from "./run-settings.ts";
 import type { AgentRuntimes } from "./runtimes.ts";
-import { agentYamlText, copyFiles, readTemplateCopy } from "./template-copy.ts";
 
 /** What `planUpdate` validated: `write` runs in the caller's transaction (which holds the row lock), `after` once it commits. */
 export type UpdatePlan = {
@@ -94,24 +94,24 @@ export const NO_CREDENTIAL = "Set a default credential in Settings → Factory, 
 
 const unique = (xs: string[]) => [...new Set(xs)];
 
-const configInvalid = (issues: TemplateIssue[]) =>
+const configInvalid = (issues: ProfileIssue[]) =>
   new ApiError(400, "config_invalid", "The configuration has errors.", { issues });
 
 /**
- * Who a create's files are validated as by `validateConfigWrite`: the files are the template's, which a human wrote. An
+ * Who a create's files are validated as by `validateConfigWrite`: the files are the profile's, which a human wrote. An
  * agent actor is then judged by the policy on what it changed from that copy (`createLocked`).
  */
-const TEMPLATE_AUTHOR: Actor = { kind: "human", ref: "", handle: "" };
+const PROFILE_AUTHOR: Actor = { kind: "human", ref: "", handle: "" };
 
-/** A materialize failure as the API's: the template's folders didn't pass the workspace checks. */
+/** A materialize failure as the API's: the profile's folders didn't pass the workspace checks. */
 function materializeFailure(err: unknown, actor: Actor): unknown {
   if (!(err instanceof WorkspaceError)) return err;
   // The workspace messages name host paths; no org tool result may (spec AC 6), so an agent gets a path-free sentence.
   return new ApiError(
     409,
-    "template_invalid",
+    "profile_invalid",
     actor.kind === "agent"
-      ? "The template's or a project's folder can't be used to set up this agent; ask a human."
+      ? "The profile's or a project's folder can't be used to set up this agent; ask a human."
       : err.message,
   );
 }
@@ -169,7 +169,7 @@ export class AgentService {
   constructor(
     private readonly d: {
       db: Db;
-      templates: TemplateIndex;
+      profiles: ProfileIndex;
       workspace: Workspace;
       lock: KeyedMutex;
       /** The agents' `config/` folders: create writes them, the summaries read them. */
@@ -188,8 +188,8 @@ export class AgentService {
       log: RuntimeLog;
       /** Peer events (spec §10.2): the router snapshots the neighborhood and writes the rows. */
       router: Pick<Router, "peerEvents" | "snapshot">;
-      /** The template-runtime reads the local-runtime rule needs. */
-      policy: Pick<PolicyInputs, "templateRuntimes">;
+      /** The profile-runtime reads the local-runtime rule needs. */
+      policy: Pick<PolicyInputs, "profileRuntimes">;
       bus: Pick<EventBus, "publishAll">;
       /** Tells the browsers a principal was created or changed; called after the change committed. */
       publishPrincipal: PublishPrincipal;
@@ -197,7 +197,7 @@ export class AgentService {
       localRuntimeAllowed: () => boolean;
       /** The factory defaults (spec §7.1), read live: the summaries' inherited values and the credential at create. */
       runDefaults: () => RunDefaults;
-      /** Settings → Factory "Default runtime": what a create resolves to when neither body nor template names one. */
+      /** Settings → Factory "Default runtime": what a create resolves to when neither body nor profile names one. */
       defaultRuntime: () => "docker" | "local";
       /** S9 §10.1: unarchive recomputes every schedule targeting the agent in its transaction (no catch-up). */
       scheduling?: {
@@ -570,7 +570,7 @@ export class AgentService {
   private async assertCreateNotLocal(b: CreateAgentBody, actor: Actor, runtime?: string) {
     this.assertNotLocal(actor, {
       agentRuntime: runtime ?? b.runtime,
-      maySpawnRuntimes: await this.d.policy.templateRuntimes(unique(b.maySpawn ?? [])),
+      maySpawnRuntimes: await this.d.policy.profileRuntimes(unique(b.maySpawn ?? [])),
     });
   }
 
@@ -592,39 +592,41 @@ export class AgentService {
     const { db, workspace, configs } = this.d;
     // The cheap pre-read before materialising; the principal insert in the transaction is the guarantee (spec §4.1).
     if ((await principalsByHandles(db, [b.handle])).size) throw handleTaken();
-    // Spec §4.3: the description's mentions are stored as `<@ref>`; an unknown ref refuses the create.
-    b = {
-      ...b,
-      description: (await resolveField(db, b.description, actor.kind, "description", warnings))
-        .text,
-    };
-    const tpl = await this.d.templates.loadValid(b.template);
-    // Spec §7.1: the body's, else the template's, else the factory default; fixed from here on.
-    const named = tpl.tplYaml.runtime;
-    // The rule the policy reads too. A valid template names docker, local or nothing, so this resolves.
-    const templateRuntime = resolveTemplateRuntime(named, this.d.defaultRuntime());
-    if (!templateRuntime) throw new Error(`template ${b.template} names an unknown runtime`);
-    const runtime = b.runtime ?? templateRuntime;
-    // Re-check under the lock against the template as just parsed: last_valid may have moved since the pre-check.
+    // Spec §4.3: the body's description's mentions are stored as `<@ref>`; an unknown ref refuses the create.
+    const given = b.description
+      ? (await resolveField(db, b.description, actor.kind, "description", warnings)).text
+      : undefined;
+    const profile = await this.d.profiles.loadValid(b.profile);
+    // Spec §5.2, §8.1: the body's description, else the profile's (a human wrote it); the body's display name, else the
+    // handle (a profile's display name labels the profile, not each agent made from it).
+    const description = given ?? profile.config.description;
+    const displayName = b.displayName ?? b.handle;
+    // Spec §7.1: the body's, else the profile's, else the factory default; fixed from here on.
+    const named = profile.doc.yaml.runtime;
+    // The rule the policy reads too. A valid profile names docker, local or nothing, so this resolves.
+    const profileRuntime = resolveProfileRuntime(named, this.d.defaultRuntime());
+    if (!profileRuntime) throw new Error(`profile ${b.profile} names an unknown runtime`);
+    const runtime = b.runtime ?? profileRuntime;
+    // Re-check under the lock against the profile as just parsed: the index may have moved since the pre-check.
     if (actor.kind === "agent") await this.assertCreateNotLocal(b, actor, runtime);
-    // Judged on the runtime written, however it resolved. A template that itself names local is exempt from the gate
+    // Judged on the runtime written, however it resolved. A profile that itself names local is exempt from the gate
     // (it warns instead) unless the body picked local; bypass needs Docker always.
     if (runtime === "local") {
-      const templateNamedLocal = named === "local" && b.runtime === undefined;
-      if (!templateNamedLocal && !this.d.localRuntimeAllowed())
+      const profileNamedLocal = named === "local" && b.runtime === undefined;
+      if (!profileNamedLocal && !this.d.localRuntimeAllowed())
         throw new FieldError("runtime", FIELD_MSG.localDisabled);
-      if (tpl.config.permissionMode === "bypass")
+      if (profile.config.permissionMode === "bypass")
         throw new FieldError("runtime", FIELD_MSG.bypassNeedsDocker);
     }
     const credential = await this.createCredential(b.credential);
     const manager = await this.resolveManager(b.reportsTo);
 
-    // Spec §8.1: the template is copied into the new agent's `config/`, plus the body's projects, credential, may_spawn.
-    const copy = await readTemplateCopy(tpl, b.template, this.d.templates.dir);
-    const { templateYaml, persona } = copy;
+    // Spec §8.1: the profile is copied into the new agent's `config/`, plus the body's projects, credential, may_spawn.
+    const copy = await readProfileCopy(profile, b.profile, this.d.profiles.dir);
+    const { profileYaml, persona } = copy;
     const files = copyFiles(
       copy,
-      agentYamlText(templateYaml, {
+      agentYamlText(profileYaml, {
         runtime,
         ...(b.projects ? { projects: b.projects } : {}),
         ...(credential ? { credential } : {}),
@@ -644,19 +646,19 @@ export class AgentService {
       before: null,
       after: parsed.doc,
       ...(persona !== null ? { afterPersona: persona } : {}),
-      actor: TEMPLATE_AUTHOR,
+      actor: PROFILE_AUTHOR,
       refs: await configRefs(db),
       local: false,
       localRuntimeAllowed: this.d.localRuntimeAllowed(),
     });
     if (actor.kind === "agent") {
-      // The agent is judged on what it changed from the template's copy (the human-written baseline): its own
+      // The agent is judged on what it changed from the profile's copy (the human-written baseline): its own
       // projects, credential and may_spawn are on its allowlist. The runtime is its pick at creation (spec §10.1;
       // local was already refused by assertCreateNotLocal), so the baseline carries the resolved runtime.
       const baseline = configs.parse(
         contents({
           ...files,
-          "agent.yaml": agentYamlText(templateYaml, { runtime }),
+          "agent.yaml": agentYamlText(profileYaml, { runtime }),
         }),
       );
       if ("issues" in baseline) throw configInvalid(baseline.issues);
@@ -677,9 +679,9 @@ export class AgentService {
     if (issues.length) throw configInvalid(issues);
     const prep: SeedCheck = {
       handle: b.handle,
-      displayName: b.displayName,
-      description: b.description,
-      config: tpl.config,
+      displayName,
+      description,
+      config: profile.config,
       manager:
         manager.kind === "agent"
           ? {
@@ -712,15 +714,16 @@ export class AgentService {
           ) as Partial<Record<AgentConfigFile, string>>;
           await configs.create(principal.ref, written, copy.skillsFrom, copy.avatar);
           made.config = true;
-          await workspace.seedWorkspace(principal.ref, tpl, prep);
+          await workspace.seedWorkspace(principal.ref, profile, prep);
         });
         made.stage = "rows";
         await this.assertUserEnabled(tx, manager);
         await tx.insert(schema.agents).values({
           id,
-          displayName: b.displayName,
-          description: b.description,
-          descriptionBy: actor.kind === "agent" ? actor.id : null,
+          displayName,
+          description,
+          // The profile's description is a human's; only a body description is the agent's own.
+          descriptionBy: given !== undefined && actor.kind === "agent" ? actor.id : null,
           reportsTo: manager.kind === "agent" ? manager.row.id : manager.id,
           manageOrg: b.manageOrg ?? false,
         });

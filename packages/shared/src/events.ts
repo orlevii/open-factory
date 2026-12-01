@@ -207,7 +207,7 @@ export const factoryEventSchema = z.discriminatedUnion("type", [
    * lines, which never carry a secret value.
    */
   z.object({ type: z.literal("config_changed"), by: z.string(), changes: z.array(z.string()) }),
-  z.object({ type: z.literal("spawned"), by: z.string(), template: z.string() }),
+  z.object({ type: z.literal("spawned"), by: z.string(), profile: z.string() }),
   z.object({ type: z.literal("terminated"), by: z.string() }),
   z.object({
     type: z.literal("hibernated"),

@@ -15,10 +15,10 @@ afterEach(() => h.close());
 const getSetup = (headers: Record<string, string> = { cookie }) =>
   h.app.inject({ method: "GET", url: "/api/setup", headers });
 
-test("GET /api/setup: an empty factory has no credential, template or agent yet", async () => {
+test("GET /api/setup: an empty factory has no credential, profile or agent yet", async () => {
   const r = await getSetup();
   expect(r.statusCode).toBe(200);
-  expect(r.json()).toEqual({ hasCredential: false, hasTemplate: false, hasAgent: false });
+  expect(r.json()).toEqual({ hasCredential: false, hasProfile: false, hasAgent: false });
 });
 
 test("GET /api/setup: a saved credential shows as hasCredential", async () => {
@@ -29,20 +29,20 @@ test("GET /api/setup: a saved credential shows as hasCredential", async () => {
     valueEnc: Buffer.from("sealed"),
   });
   const r = await getSetup();
-  expect(r.json()).toEqual({ hasCredential: true, hasTemplate: false, hasAgent: false });
+  expect(r.json()).toEqual({ hasCredential: true, hasProfile: false, hasAgent: false });
 });
 
-test("GET /api/setup: a template with issues still counts as hasTemplate", async () => {
-  await h.db.insert(schema.templates).values({
+test("GET /api/setup: a profile with issues still counts as hasProfile", async () => {
+  await h.db.insert(schema.profiles).values({
     name: "broken",
     path: "/tmp/broken",
     contentHash: "hash",
-    issues: [{ severity: "error", file: "template.yaml", message: "bad yaml" }],
+    issues: [{ severity: "error", file: "profile.yaml", message: "bad yaml" }],
     valid: false,
     scannedAt: new Date(),
   });
   const r = await getSetup();
-  expect(r.json()).toEqual({ hasCredential: false, hasTemplate: true, hasAgent: false });
+  expect(r.json()).toEqual({ hasCredential: false, hasProfile: true, hasAgent: false });
 });
 
 test("GET /api/setup: an archived agent still counts as hasAgent", async () => {
@@ -52,7 +52,7 @@ test("GET /api/setup: an archived agent still counts as hasAgent", async () => {
     .set({ archivedAt: new Date() })
     .where(eq(schema.agents.id, sql`(select id from principals where handle = ${"ada"})`));
   const r = await getSetup();
-  expect(r.json()).toEqual({ hasCredential: true, hasTemplate: false, hasAgent: true });
+  expect(r.json()).toEqual({ hasCredential: true, hasProfile: false, hasAgent: true });
 });
 
 test("GET /api/setup: a terminated ephemeral agent still counts as hasAgent", async () => {
@@ -67,7 +67,7 @@ test("GET /api/setup: a terminated ephemeral agent still counts as hasAgent", as
     terminatedAt: new Date(),
   });
   const r = await getSetup();
-  expect(r.json()).toEqual({ hasCredential: true, hasTemplate: false, hasAgent: true });
+  expect(r.json()).toEqual({ hasCredential: true, hasProfile: false, hasAgent: true });
 });
 
 test("GET /api/setup without a human session is refused with 401", async () => {

@@ -48,7 +48,7 @@ export function RepeatsField({
   const [listOpen, setListOpen] = useState(false);
   const opened = useRef(false);
   // Opening a Radix Select moves focus into its list, so the trigger blurs on open: the leave is the list closing,
-  // once the pick has rendered (TemplateField's pattern). Picking Custom isn't a leave: focus returns to the trigger
+  // once the pick has rendered (ProfileField's pattern). Picking Custom isn't a leave: focus returns to the trigger
   // and the cron input appears below it, and that input's own blur is the leave from then on.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the list closes
   useEffect(() => {

@@ -83,7 +83,7 @@ export const HANDLE_QUERY_KEYS = [
   ["secrets"], // rows: usedBy and archivedUsedBy agent handles
   ["session"], // the signed-in person's own handle (`/api/me`)
   ["projects"], // rows: grantedTo agent handles
-  ["templates"], // lists and details: the agents made from each template
+  ["profiles"], // lists and details: the agents that may spawn each profile
   ["library"], // skills and sources: the agents and people that use a skill
 ] as const;
 

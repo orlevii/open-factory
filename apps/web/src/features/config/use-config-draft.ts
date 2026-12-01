@@ -3,10 +3,10 @@ import {
   type AgentConfigFile,
   type AgentConfigResponse,
   ApiError,
+  type ProfileIssue,
   type PutAgentConfigBody,
   type PutAgentConfigResponse,
-  type TemplateIssue,
-  templateIssueSchema,
+  profileIssueSchema,
 } from "@open-factory/shared";
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
@@ -21,7 +21,7 @@ type FileEdit = { content: string; base: FileState };
 type FileEdits = Partial<Record<AgentConfigFile, FileEdit>>;
 
 const NO_EDITS: FileEdits = {};
-const issuesBody = z.object({ issues: z.array(templateIssueSchema) });
+const issuesBody = z.object({ issues: z.array(profileIssueSchema) });
 const read = (files: AgentConfigResponse["files"], f: AgentConfigFile): FileState => ({
   content: files[f].content ?? "",
   hash: files[f].hash,
@@ -29,7 +29,7 @@ const read = (files: AgentConfigResponse["files"], f: AgentConfigFile): FileStat
 
 /**
  * A config draft as the form reads it (spec §13.3): the files as edited, what the page shows beside them, the edits,
- * and the save. `R` is what a save resolves to: the agent's PUT response, or a template's.
+ * and the save. `R` is what a save resolves to: the agent's PUT response, or a profile's.
  */
 export type ConfigDraft<R = unknown> = {
   state: {
@@ -37,7 +37,7 @@ export type ConfigDraft<R = unknown> = {
     files: Record<AgentConfigFile, string>;
     dirty: ReadonlySet<AgentConfigFile>;
     /** The last refused save's issues while there is one, else the loaded files' issues. */
-    issues: readonly TemplateIssue[];
+    issues: readonly ProfileIssue[];
     effective: AgentConfigResponse["effective"];
     status: AgentConfigResponse["status"];
     /** The change lines behind the status ("What changed"); empty without one. */
@@ -77,7 +77,7 @@ export function useAgentConfigDraft(ref: string): AgentConfigDraft {
   const { mutateAsync, isPending } = useMutation(saveAgentConfigMutation(ref));
   const [edits, setEdits] = useState<FileEdits>(NO_EDITS);
   const [stale, setStale] = useState(false);
-  const [refused, setRefused] = useState<readonly TemplateIssue[] | null>(null);
+  const [refused, setRefused] = useState<readonly ProfileIssue[] | null>(null);
   const loaded = data.files;
 
   const files = useMemo(

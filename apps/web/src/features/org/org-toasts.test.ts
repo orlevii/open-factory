@@ -62,14 +62,14 @@ test("three created frames from one actor in the window give one toast to the li
   expect(navigate).toHaveBeenCalledWith("/agents");
 });
 
-test("a template toast opens the template", () => {
+test("a profile toast opens the profile", () => {
   const t = toasts();
-  t.onOrgAction({ type: "org_action", action: "template_created", by: refFor("hr"), subject: "x" });
+  t.onOrgAction({ type: "org_action", action: "profile_created", by: refFor("hr"), subject: "x" });
   vi.advanceTimersByTime(2000);
   const n = notify.mock.calls[0]?.[0];
-  expect(n.text).toBe("@hr created template x");
+  expect(n.text).toBe("@hr created profile x");
   n.action.run();
-  expect(navigate).toHaveBeenCalledWith("/templates/x");
+  expect(navigate).toHaveBeenCalledWith("/profiles/x");
 });
 
 test("archive and unarchive read as themselves", () => {
@@ -144,13 +144,13 @@ test("dispose before the window ends cancels the pending toast", () => {
   expect(vi.getTimerCount()).toBe(0);
 });
 
-test("several templates toast with the count and Open goes to the templates list", () => {
+test("several profiles toast with the count and Open goes to the Profiles list", () => {
   const t = toasts();
   for (const subject of ["a", "b"])
-    t.onOrgAction({ type: "org_action", action: "template_created", by: refFor("hr"), subject });
+    t.onOrgAction({ type: "org_action", action: "profile_created", by: refFor("hr"), subject });
   vi.advanceTimersByTime(2000);
   const n = notify.mock.calls[0]?.[0];
-  expect(n.text).toBe("@hr created 2 templates");
+  expect(n.text).toBe("@hr created 2 profiles");
   n.action.run();
-  expect(navigate).toHaveBeenCalledWith("/templates");
+  expect(navigate).toHaveBeenCalledWith("/profiles");
 });

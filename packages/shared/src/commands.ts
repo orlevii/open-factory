@@ -45,12 +45,12 @@ export function boundVersion(v: unknown): string | undefined {
     : undefined;
 }
 
-/** `GET /api/agents/:ref/commands`: the allowed set (U3 §13.3). `template` before the first start (`at` null). */
+/** `GET /api/agents/:ref/commands`: the allowed set (U3 §13.3). `profile` before the first start (`at` null). */
 export const agentCommandsResponseSchema = z.object({
   commands: z.array(commandSchema),
-  source: z.enum(["session", "template"]),
+  source: z.enum(["session", "profile"]),
   at: z.string().nullable(),
-  /** The template's skills changed after `at`: the list updates when the agent next starts. */
+  /** The agent's skills changed after `at`: the list updates when the agent next starts. */
   stale: z.boolean(),
 });
 export type AgentCommandsResponse = z.infer<typeof agentCommandsResponseSchema>;
@@ -103,7 +103,7 @@ export const typedCommandName = (text: string): string =>
 /**
  * What a line of session input is. A command when its first token (after `/`, lowercased) is a known name or alias or
  * is on the denylist; anything else, a path included, is text. `text` is already trimEnd'ed; `known` holds lowercase
- * names and aliases (the list, the snapshot and the template's skills).
+ * names and aliases (the list, the snapshot and the agent's skills).
  */
 export function classifyInput(text: string, known: ReadonlySet<string>): InputClass {
   const t = text.trimStart();

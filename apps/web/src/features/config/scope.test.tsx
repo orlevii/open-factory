@@ -1,4 +1,4 @@
-import type { AgentConfigFile, TemplateIssue } from "@open-factory/shared";
+import type { AgentConfigFile, ProfileIssue } from "@open-factory/shared";
 import { act, renderHook } from "@testing-library/react";
 import { type ReactNode, useState } from "react";
 import { expect, test } from "vitest";
@@ -15,7 +15,7 @@ const FILES: Files = {
 };
 
 /** A draft over local state, shaped as `useAgentConfigDraft` returns it. */
-function useLocalDraft(issues: TemplateIssue[]): AgentConfigDraft {
+function useLocalDraft(issues: ProfileIssue[]): AgentConfigDraft {
   const [files, setFiles] = useState(FILES);
   const setFile: AgentConfigDraft["actions"]["setFile"] = (f, next) =>
     setFiles((p) => ({ ...p, [f]: next(p[f]) }));
@@ -40,12 +40,12 @@ function useLocalDraft(issues: TemplateIssue[]): AgentConfigDraft {
   };
 }
 
-function Harness({ issues, children }: { issues: TemplateIssue[]; children: ReactNode }) {
+function Harness({ issues, children }: { issues: ProfileIssue[]; children: ReactNode }) {
   const d = useLocalDraft(issues);
   return <ConfigFormScope {...d}>{children}</ConfigFormScope>;
 }
 
-function setup(issues: TemplateIssue[] = []) {
+function setup(issues: ProfileIssue[] = []) {
   return renderHook(
     () => ({ scope: useConfigScope(), model: useFieldNote("model"), mcp: useFieldNote("mcp") }),
     { wrapper: ({ children }) => <Harness issues={issues}>{children}</Harness> },

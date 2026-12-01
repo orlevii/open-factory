@@ -59,7 +59,7 @@ beforeEach(() => {
     path.join(home, "agents/lead/config/skills/x"),
     path.join(home, "agents/other/workspace"),
     path.join(home, "state/agents/lead"),
-    path.join(home, "templates/t/skills/x"),
+    path.join(home, "profiles/t/skills/x"),
   ])
     mkdirSync(d, { recursive: true });
   const repo = tmp("repo-");
@@ -101,7 +101,7 @@ test.each([
     "an undeclared bundled skill",
     "it is inside this agent's configuration",
   ],
-  ["<home>/templates/t/skills/x", "a template's skill", "it is inside FACTORY_HOME/templates"],
+  ["<home>/profiles/t/skills/x", "a profile's skill", "it is inside FACTORY_HOME/profiles"],
   ["<home>/state/agents/lead", "the agent's state", "it is inside the factory state directory"],
 ])("refuses %s (%s)", async (raw, _kind, reason) => {
   const sock = path.join(tmp("sock-"), "docker.sock");
@@ -363,7 +363,7 @@ describe("bundled skills", () => {
 
   test("agents/<ref> as a link to a folder elsewhere in FACTORY_HOME voids the exemption", async () => {
     const factory = bctx.factoryHome;
-    const real = path.join(factory, "templates/t");
+    const real = path.join(factory, "profiles/t");
     mkdirSync(path.join(real, "config/skills/x"), { recursive: true });
     const agentDir = path.join(factory, "agents/lead");
     rmSync(agentDir, { recursive: true });
@@ -371,7 +371,7 @@ describe("bundled skills", () => {
     const p = path.join(real, "config/skills/x");
     declare(p);
     await expect(checkMounts([mountOf(p)], bctx)).rejects.toThrow(
-      "it is inside FACTORY_HOME/templates",
+      "it is inside FACTORY_HOME/profiles",
     );
   });
 

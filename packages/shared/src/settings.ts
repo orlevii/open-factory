@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { modelSchema } from "./models.ts";
 import { nameSchema, secretNameSchema } from "./names.ts";
-import { EFFORTS } from "./templates.ts";
+import { EFFORTS } from "./profiles.ts";
 import { rateLimitStateSchema } from "./usage.ts";
 
 export const credentialKindSchema = z.enum(["oauth_token", "api_key"]);
@@ -52,7 +52,6 @@ export const projectSummarySchema = z.object({
   hostPath: z.string(),
   grantedTo: z.array(z.string()),
   archivedGrantedTo: z.array(z.string()),
-  templates: z.array(z.string()),
 });
 export type ProjectSummary = z.infer<typeof projectSummarySchema>;
 export const projectsListSchema = z.object({ projects: z.array(projectSummarySchema) });

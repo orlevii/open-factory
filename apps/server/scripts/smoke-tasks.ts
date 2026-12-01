@@ -334,8 +334,8 @@ async function quiet(handles: Handle[]) {
   );
 }
 
-function writeTemplate(name: string, files: Record<string, string>) {
-  const dir = path.join(factoryHome, "templates", name);
+function writeProfile(name: string, files: Record<string, string>) {
+  const dir = path.join(factoryHome, "profiles", name);
   for (const [rel, content] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
     writeFileSync(path.join(dir, rel), content);
@@ -476,12 +476,11 @@ try {
   await step("1. credential created (live verification turn passed)", () =>
     app.credentials.create({ name: "smoke", kind: "oauth_token", value: token, expiresAt: null }),
   );
-  await step(`1. template tasks (${LOCAL ? "local" : "docker"}, haiku) is valid`, async () => {
-    writeTemplate("tasks", {
-      "template.yaml": [
-        "name: tasks",
+  await step(`1. profile tasks (${LOCAL ? "local" : "docker"}, haiku) is valid`, async () => {
+    writeProfile("tasks", {
+      "profile.yaml": [
         "display_name: Tasks",
-        "description: Smoke tasks template",
+        "description: Smoke tasks profile",
         `runtime: ${LOCAL ? "local" : "docker"}`,
         "model: haiku",
         "",
@@ -493,7 +492,7 @@ try {
         "",
       ].join("\n"),
     });
-    const r = (await app.templates.scan()).find((x) => x.name === "tasks");
+    const r = (await app.profiles.scan()).find((x) => x.name === "tasks");
     const errs = r?.issues.filter((i) => i.severity === "error") ?? [];
     if (!r || errs.length) throw new Error(JSON.stringify(errs));
   });
@@ -501,7 +500,7 @@ try {
     await step(`1. agent ${handle} created (top level)`, () =>
       app.agents.create(
         {
-          template: "tasks",
+          profile: "tasks",
           handle,
           displayName: handle[0]?.toUpperCase() + handle.slice(1),
           description: `Smoke tasks agent ${handle}`,

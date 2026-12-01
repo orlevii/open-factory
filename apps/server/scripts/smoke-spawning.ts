@@ -8,10 +8,11 @@
 // Model: haiku. A member update debounce of 10 s (factory settings) so the spawner hears from its child quickly.
 // Org: `lead` (top, may_spawn: [helper, tech-lead, proxy-reviewer, developer], granted the temp
 // git repo `app`).
-// Part 1 (Task 10): one spawn (`helper-one`), the brief, the child's text as a member_update, one terminate.
-// Part 2 (Task 21): spec §17.3 with real models. The lead spawns `proxy-reviewer-r1` and `tech-lead-t1` (each brief
-// names the other); the tech lead writes plan.md into the repo and asks the reviewer, who replies; the lead hears both
-// as member_update groups, terminates both and spawns `developer-d1` with the plan's path; the developer commits on a
+// Part 1 (Task 10): one spawn (`helper-one-<random>`), the brief, the child's text as a member_update, one terminate.
+// Spawned handles end in 5 random characters, so every later brief uses the handle read back from the database.
+// Part 2 (Task 21): spec §17.3 with real models. The lead spawns a proxy-reviewer (suffix r1) and then a tech-lead
+// (suffix t1; its brief names the reviewer by the handle the spawn returned); the tech lead writes plan.md into the repo and asks the reviewer, who replies; the lead hears both
+// as member_update groups, terminates both and spawns a developer (d1) with the plan's path; the developer commits on a
 // branch in its own worktree under `.worktrees/`. Every prompt names the exact tool and text, since models vary.
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -43,10 +44,11 @@ const TOKEN_FILE = path.join(homedir(), ".open-factory-spike", "oauth-token");
 const SPAWN = "mcp__factory__spawn_agent";
 const TERMINATE = "mcp__factory__terminate_agent";
 const SEND = "mcp__factory__send_message";
-const CHILD = "helper-one";
-const TL = "tech-lead-t1";
-const RV = "proxy-reviewer-r1";
-const DEV = "developer-d1";
+// Spawned handles end in a random 5-character suffix, so these are filled in from the database once the agent exists.
+let CHILD = "";
+let TL = "";
+let RV = "";
+let DEV = "";
 
 let token = "";
 try {
@@ -370,8 +372,8 @@ const agentRow = async (handle: string) =>
     >`select a.id, a.kind, a.reports_to, a.terminated_at::text as terminated_at from agents a join principals p on p.id = a.id where p.handle = ${handle}`
   )[0];
 
-function writeTemplate(name: string, files: Record<string, string>) {
-  const dir = path.join(factoryHome, "templates", name);
+function writeProfile(name: string, files: Record<string, string>) {
+  const dir = path.join(factoryHome, "profiles", name);
   for (const [rel, content] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
     writeFileSync(path.join(dir, rel), content);
@@ -415,6 +417,13 @@ async function patchFactorySettings(cookie: string, body: Record<string, number>
 }
 
 const childRow = () => agentRow(CHILD);
+/** The handle of the agent spawned from `profile` with `suffix` (`<profile>-<suffix>-<5 random>`), if it exists. */
+async function spawnedHandle(profile: string, suffix: string): Promise<string | undefined> {
+  const rows = await sql<
+    { handle: string }[]
+  >`select handle from principals where handle like ${`${profile}-${suffix}-%`}`;
+  return rows.map((r) => r.handle).find((h) => h.length === profile.length + suffix.length + 7);
+}
 
 try {
   // 0. Setup (inside the try so a failure here still cleans up).
@@ -474,16 +483,14 @@ try {
   await step("0. temp git repo registered as project app", () =>
     app.projects.create({ name: "app", hostPath: repo }),
   );
-  const TEMPLATES = ["lead", "helper", "tech-lead", "proxy-reviewer", "developer"];
-  await step(`0. templates ${TEMPLATES.join(", ")} (${runtime}, haiku) are valid`, async () => {
-    writeTemplate("lead", {
-      "template.yaml": [
-        "name: lead",
+  const PROFILES = ["lead", "helper", "tech-lead", "proxy-reviewer", "developer"];
+  await step(`0. profiles ${PROFILES.join(", ")} (${runtime}, haiku) are valid`, async () => {
+    writeProfile("lead", {
+      "profile.yaml": [
         "display_name: Lead",
         "description: Smoke spawning lead",
         `runtime: ${runtime}`,
         "model: haiku",
-        "projects: [app]",
         "",
       ].join("\n"),
       "AGENTS.md": [
@@ -494,9 +501,8 @@ try {
         "",
       ].join("\n"),
     });
-    writeTemplate("helper", {
-      "template.yaml": [
-        "name: helper",
+    writeProfile("helper", {
+      "profile.yaml": [
         "display_name: Helper",
         "description: Smoke spawning helper",
         `runtime: ${runtime}`,
@@ -515,14 +521,12 @@ try {
       ["proxy-reviewer", "Proxy Reviewer"],
       ["developer", "Developer"],
     ] as const)
-      writeTemplate(name, {
-        "template.yaml": [
-          `name: ${name}`,
+      writeProfile(name, {
+        "profile.yaml": [
           `display_name: ${display}`,
           `description: Smoke spawning ${name}`,
           `runtime: ${runtime}`,
           "model: haiku",
-          "projects: [app]",
           "",
         ].join("\n"),
         "AGENTS.md": [
@@ -532,22 +536,23 @@ try {
           "",
         ].join("\n"),
       });
-    const scanned = await app.templates.scan();
-    for (const name of TEMPLATES) {
+    const scanned = await app.profiles.scan();
+    for (const name of PROFILES) {
       const r = scanned.find((x) => x.name === name);
       const errs = r?.issues.filter((i) => i.severity === "error") ?? [];
       if (!r || errs.length) throw new Error(`${name}: ${JSON.stringify(errs)}`);
     }
   });
 
-  // 1. Create lead through the REST API and ask it to spawn helper-one.
+  // 1. Create lead through the REST API and ask it to spawn a helper (suffix one).
   await step("1. agent lead created through POST /api/agents (top level)", async () => {
     const res = await app.inject({
       method: "POST",
       url: "/api/agents",
       headers: { cookie: or.cookie, origin: app.config.publicOrigin },
       payload: {
-        template: "lead",
+        profile: "lead",
+        projects: ["app"],
         handle: "lead",
         displayName: "Lead",
         description: "Smoke spawning lead",
@@ -566,14 +571,14 @@ try {
     ids.set("lead", id);
   });
   const PROMPT =
-    "Call mcp__factory__spawn_agent with template helper, suffix one, description 'says hello', prompt 'Reply with the word pineapple and nothing else.' Then stop.";
+    "Call mcp__factory__spawn_agent with profile helper, suffix one, description 'says hello', prompt 'Reply with the word pineapple and nothing else.' Then stop.";
   const t1 = await step("1. lead calls mcp__factory__spawn_agent", () =>
     ask(
       "lead",
       [
         PROMPT,
-        `${PROMPT} Call the tool exactly once with {"template": "helper", "suffix": "one", "description": "says hello", "prompt": "Reply with the word pineapple and nothing else."}.`,
-        `You must call mcp__factory__spawn_agent now, exactly once, with {"template": "helper", "suffix": "one", "description": "says hello", "prompt": "Reply with the word pineapple and nothing else."}. No other tool.`,
+        `${PROMPT} Call the tool exactly once with {"profile": "helper", "suffix": "one", "description": "says hello", "prompt": "Reply with the word pineapple and nothing else."}.`,
+        `You must call mcp__factory__spawn_agent now, exactly once, with {"profile": "helper", "suffix": "one", "description": "says hello", "prompt": "Reply with the word pineapple and nothing else."}. No other tool.`,
       ],
       (es) => calls(es, SPAWN)[0],
     ),
@@ -599,7 +604,18 @@ try {
     `gap ${gap.toFixed(1)} s (${spawnCall.at} → ${spawnRes?.at}); input ${brief(JSON.stringify(spawnCall.event.input), 200)} → ${brief(spawnResult?.content ?? "no result", 200)}`,
   );
 
-  // 4. helper-one exists, is ephemeral, its container starts, its init has no spawn tools.
+  // 4. The helper exists, is ephemeral, its container starts, its init has no spawn tools.
+  CHILD = await step(
+    "4. the helper's handle (helper-one-<random>) is in the database",
+    async () => {
+      const h = await spawnedHandle("helper", "one");
+      if (!h)
+        throw new Error(
+          `no agent helper-one-*; spawn result: ${brief(spawnResult?.content ?? "none")}`,
+        );
+      return h;
+    },
+  );
   const child = await step(`4. ${CHILD} exists and is ephemeral, reporting to lead`, async () => {
     const r = await childRow();
     if (!r) throw new Error(`no agent ${CHILD}`);
@@ -652,7 +668,7 @@ try {
     `text: ${brief(textOf(childTurn), 200)}; tools: ${toolTrace(childTurn) || "none"}`,
   );
 
-  // 6. lead receives a member_update from helper-one with pineapple.
+  // 6. lead receives a member_update from the helper with pineapple.
   const update = await step(`6. lead receives a member_update from ${CHILD} with "pineapple"`, () =>
     until(
       `the member_update in lead's session`,
@@ -669,15 +685,15 @@ try {
   );
   say(`    ${envBrief(update)}`);
 
-  // 7. lead terminates helper-one.
+  // 7. lead terminates the helper.
   await step("7. lead is quiet before the terminate", () => quiet(["lead"]));
   const t7 = await step("7. lead calls mcp__factory__terminate_agent", () =>
     ask(
       "lead",
       [
-        "Call mcp__factory__terminate_agent with target helper-one.",
-        'Call the tool mcp__factory__terminate_agent exactly once with {"target": "helper-one"}. Then stop.',
-        'You must call mcp__factory__terminate_agent now with {"target": "helper-one"}. No other tool.',
+        `Call mcp__factory__terminate_agent with target ${CHILD}.`,
+        `Call the tool mcp__factory__terminate_agent exactly once with {"target": "${CHILD}"}. Then stop.`,
+        `You must call mcp__factory__terminate_agent now with {"target": "${CHILD}"}. No other tool.`,
       ],
       (es) => okCalls(es, TERMINATE)[0],
     ),
@@ -719,39 +735,48 @@ try {
 
   // ---------- Part 2: spec §17.3 with real models ----------
   say("\npart 2: the §17.3 scenario");
-  const WT = path.join(repo, ".worktrees", `${DEV}-impl`);
-  const rvArgs = {
-    template: "proxy-reviewer",
+  // The reviewer is spawned first: its brief can't name the tech lead (not spawned yet), so it answers its sender.
+  const rvArgs = () => ({
+    profile: "proxy-reviewer",
     suffix: "r1",
     description: "Reviews the plan",
-    prompt: `You review the plan that @${TL} writes. Do not call any tool now: reply with the text 'Waiting for ${TL}.' and stop. When a message from ${TL} arrives, call mcp__factory__send_message with {"to": "${TL}", "body": "Approved ${WORD}."}, then reply with the text 'Review done: approved.' and stop.`,
-  };
-  const tlArgs = {
-    template: "tech-lead",
+    prompt: `You review the plan that the tech lead writes. Do not call any tool now: reply with the text 'Waiting for the plan.' and stop. When a message arrives from the tech lead, call mcp__factory__send_message with {"to": "<the handle it came from>", "body": "Approved ${WORD}."}, then reply with the text 'Review done: approved.' and stop.`,
+  });
+  const tlArgs = () => ({
+    profile: "tech-lead",
     suffix: "t1",
     description: "Writes the plan",
     prompt: `You write the plan and get it reviewed by @${RV}. Do these steps now, in order. 1) With the Write tool, create the file ${PLAN} (in the main checkout, not in a worktree) with exactly this content: "# Plan ${WORD}\n\nAdd hello.txt containing the line hello.\n". 2) Call mcp__factory__send_message with {"to": "${RV}", "body": "Please review the plan at ${PLAN}."}. 3) Reply with the text 'Plan written; review requested.' and stop. When ${RV}'s reply arrives, call no tool: reply with the text 'Plan approved by ${RV}.' and stop.`,
-  };
-  const devArgs = {
-    template: "developer",
+  });
+  const devArgs = () => ({
+    profile: "developer",
     suffix: "d1",
     description: "Implements the plan",
-    prompt: `Implement the plan at ${PLAN}. Do these steps now, in order. 1) Read ${PLAN} with the Read tool. 2) Run this one command with the Bash tool: git -C ${repo} worktree add ${WT} -b impl && echo hello > ${WT}/hello.txt && git -C ${WT} add hello.txt && git -C ${WT} commit -q -m 'Implement plan ${WORD}' 3) Reply with the text 'Committed on impl.' and stop.`,
+    prompt: `Implement the plan at ${PLAN}. Do these steps now, in order. 1) Read ${PLAN} with the Read tool. 2) Run this one command with the Bash tool: git -C ${repo} worktree add ${WT()} -b impl && echo hello > ${WT()}/hello.txt && git -C ${WT()} add hello.txt && git -C ${WT()} commit -q -m 'Implement plan ${WORD}' 3) Reply with the text 'Committed on impl.' and stop.`,
+  });
+  const WT = () => path.join(repo, ".worktrees", `${DEV}-impl`);
+  type Spawn = {
+    args: () => { profile: string; suffix: string };
+    set: (h: string) => void;
+    get: () => string;
   };
-  const spawnArgs: Record<string, typeof rvArgs> = { [RV]: rvArgs, [TL]: tlArgs, [DEV]: devArgs };
+  const rv: Spawn = { args: rvArgs, set: (h) => (RV = h), get: () => RV };
+  const tl: Spawn = { args: tlArgs, set: (h) => (TL = h), get: () => TL };
+  const dev: Spawn = { args: devArgs, set: (h) => (DEV = h), get: () => DEV };
 
   /** Asks the lead (once it is quiet) until `missing()` is empty: at most 3 prompts, each retry printed. */
-  async function leadUntil(
-    missing: () => Promise<string[]>,
-    prompt: (left: string[], n: number) => string,
+  async function leadUntil<T extends string | Spawn>(
+    missing: () => Promise<T[]>,
+    prompt: (left: T[], n: number) => string,
   ) {
+    const name = (x: T) => (typeof x === "string" ? x : x.args().profile);
     const turns: SessionEvent[] = [];
     for (let n = 0; n < 3; n++) {
       const left = await missing();
       if (!left.length) break;
       if (n > 0)
         say(
-          `    retry ${n}: lead did not follow the prompt for ${left.join(", ")}; tightened prompt sent`,
+          `    retry ${n}: lead did not follow the prompt for ${left.map(name).join(", ")}; tightened prompt sent`,
         );
       await quiet(["lead"]);
       const s = await send("lead", prompt(left, n));
@@ -760,20 +785,25 @@ try {
     const left = await missing();
     if (left.length)
       throw new Error(
-        `still missing ${left.join(", ")} after retries; tools: ${toolTrace(turns) || "none"}; reply: ${brief(textOf(turns))}`,
+        `still missing ${left.map(name).join(", ")} after retries; tools: ${toolTrace(turns) || "none"}; reply: ${brief(textOf(turns))}`,
       );
     return turns;
   }
-  const spawnPrompt = (left: string[], n: number) =>
+  const spawnPrompt = (left: Spawn[], n: number) =>
     n === 0
-      ? `Call mcp__factory__spawn_agent ${left.length === 1 ? "once" : `${left.length} times, in this order`}, with exactly these arguments: ${left.map((s) => JSON.stringify(spawnArgs[s])).join(" ; then ")}. Then stop.`
-      : `You must call mcp__factory__spawn_agent now, once for each of these argument objects, copied exactly: ${left.map((s) => JSON.stringify(spawnArgs[s])).join(" ; ")}. No other tool.`;
-  const notSpawned = async (handles: string[]) => {
+      ? `Call mcp__factory__spawn_agent ${left.length === 1 ? "once" : `${left.length} times, in this order`}, with exactly these arguments: ${left.map((x) => JSON.stringify(x.args())).join(" ; then ")}. Then stop.`
+      : `You must call mcp__factory__spawn_agent now, once for each of these argument objects, copied exactly: ${left.map((x) => JSON.stringify(x.args())).join(" ; ")}. No other tool.`;
+  /** The spawns that don't exist yet; for the ones that do, records the handle (random suffix included) and id. */
+  const notSpawned = async (spawns: Spawn[]) => {
     const left = [];
-    for (const s of handles) {
-      const r = await agentRow(s);
-      if (r) ids.set(s, r.id);
-      else left.push(s);
+    for (const x of spawns) {
+      const { profile, suffix } = x.args();
+      const h = await spawnedHandle(profile, suffix);
+      const r = h ? await agentRow(h) : undefined;
+      if (h && r) {
+        x.set(h);
+        ids.set(h, r.id);
+      } else left.push(x);
     }
     return left;
   };
@@ -785,9 +815,14 @@ try {
   };
 
   // 8. The lead spawns the pair (the reviewer first, so it exists when the tech lead messages it).
-  const t8 = await step(`8. lead spawns ${RV} and ${TL} (each brief names the other)`, () =>
-    leadUntil(() => notSpawned([RV, TL]), spawnPrompt),
+  // Two prompts: the tech lead's brief needs the reviewer's real handle, which exists only once it is spawned.
+  const t8a = await step("8. lead spawns the proxy-reviewer", () =>
+    leadUntil(() => notSpawned([rv]), spawnPrompt),
   );
+  const t8b = await step(`8. lead spawns the tech-lead (its brief names ${RV})`, () =>
+    leadUntil(() => notSpawned([tl]), spawnPrompt),
+  );
+  const t8 = [...t8a, ...t8b];
   say(`    lead: ${toolTrace(t8)}`);
   for (const s of [RV, TL])
     await step(`8. ${s} is ephemeral, reporting to lead`, () => isEphemeralChild(s));
@@ -896,8 +931,8 @@ try {
   }
 
   // 12. The lead spawns the developer with the plan's path.
-  const t12 = await step(`12. lead spawns ${DEV} with the plan`, () =>
-    leadUntil(() => notSpawned([DEV]), spawnPrompt),
+  const t12 = await step("12. lead spawns the developer with the plan", () =>
+    leadUntil(() => notSpawned([dev]), spawnPrompt),
   );
   say(`    lead: ${toolTrace(t12)}`);
   await step(`12. ${DEV} is ephemeral, reporting to lead`, () => isEphemeralChild(DEV));

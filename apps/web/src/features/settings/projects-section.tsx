@@ -73,16 +73,6 @@ function removeBlocker(p: ProjectSummary, spawners: Map<string, string>): string
   return undefined;
 }
 
-/** "Template x now shows an error…" for the templates that list a removed project. */
-function templatesNote(templates: string[]): string {
-  if (templates.length === 0) return "";
-  if (templates.length === 1) {
-    return ` Template ${templates[0]} now shows an error until you remove the project from it or add it back.`;
-  }
-  const names = `${templates.slice(0, -1).join(", ")} and ${templates.at(-1)}`;
-  return ` Templates ${names} now show an error until you remove the project from them or add it back.`;
-}
-
 function InUseMessage({ grantedTo, archived }: { grantedTo: string[]; archived: string[] }) {
   return (
     <>
@@ -226,7 +216,7 @@ export function ProjectsSection() {
       // Nothing could hold a grant, so re-adding the same name and path loses nothing.
       setOutcome({
         tone: "success",
-        content: `Removed ${p.name}.${templatesNote(p.templates)}`,
+        content: `Removed ${p.name}.`,
         undo: () => void undoRemove(p),
         focusKey: Date.now(),
       });

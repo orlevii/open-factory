@@ -7,7 +7,7 @@ import {
   handleSchema,
   MSG,
   type PatchAgentBody,
-  type TemplateConfig,
+  type ProfileConfig,
 } from "@open-factory/shared";
 import { useQuery } from "@tanstack/react-query";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
@@ -15,6 +15,7 @@ import { useOutcome } from "@/components/forms/form-outcome";
 import { useFieldErrors } from "@/components/forms/use-field-errors";
 import { agentsListQueryOptions } from "@/features/agents/api";
 import { useHandleTaken } from "@/features/principals/use-handle-taken";
+import { profileQueryOptions, profilesQueryOptions } from "@/features/profiles/api";
 import {
   credentialsQueryOptions,
   factorySettingsQueryOptions,
@@ -24,12 +25,11 @@ import {
 } from "@/features/settings/api";
 import { type DraftKey, useSheetDraft } from "@/features/sheets/drafts";
 import { mergeServer } from "@/features/sheets/merge-server";
-import { templateQueryOptions, templatesQueryOptions } from "@/features/templates/api";
 import { FORM_MSG } from "@/lib/form-messages.ts";
 import { sessionQueryOptions } from "@/lib/session";
 
 export const FIELDS = [
-  "template",
+  "profile",
   "handle",
   "displayName",
   "color",
@@ -43,7 +43,7 @@ export const FIELDS = [
 export type Field = (typeof FIELDS)[number];
 export type Touched = Partial<Record<Field, boolean>>;
 export type Values = {
-  template: string;
+  profile: string;
   handle: string;
   displayName: string;
   /** Identity colour 1..12, null is Auto. */
@@ -54,7 +54,7 @@ export type Values = {
   /** New agent: the credential picked, "" for the factory default (or none picked when there is no default). */
   credential: string;
   projects: string[];
-  /** New agent: the runtime picked, "" until one is (the template's, else the factory default). */
+  /** New agent: the runtime picked, "" until one is (the profile's, else the factory default). */
   runtime: "" | "docker" | "local";
   manageOrg: boolean;
 };
@@ -78,7 +78,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 /** An edit's server copy: identity only (the create-only fields stay empty). */
 const storedOf = (a: AgentSummary): Stored => ({
-  template: "",
+  profile: "",
   handle: a.handle,
   displayName: a.displayName,
   color: a.color,
@@ -91,8 +91,8 @@ const storedOf = (a: AgentSummary): Stored => ({
   touched: {},
 });
 
-const blank = (prefill?: { template?: string }): Stored => ({
-  template: prefill?.template ?? "",
+const blank = (prefill?: { profile?: string }): Stored => ({
+  profile: prefill?.profile ?? "",
   handle: "",
   displayName: "",
   color: null,
@@ -107,7 +107,7 @@ const blank = (prefill?: { template?: string }): Stored => ({
 
 /**
  * The agent form's state (§6.1): values live in the sheet draft; validation timing, server field errors and focus
- * belong to `useFieldErrors` over `form`, and the form-level line to `useOutcome`. New agent: the chosen template fills the fields the user hasn't
+ * belong to `useFieldErrors` over `form`, and the form-level line to `useOutcome`. New agent: the chosen profile fills the fields the user hasn't
  * edited, and an unpicked credential is the factory default (spec §13.1): without one, a credential has to be picked
  * unless there is exactly one. Edit agent: an untouched field follows the
  * server (`mergeServer`, in render) and a touched one keeps the user's value; `submit` sends only the diff.
@@ -123,7 +123,7 @@ export function useAgentFormState({
   mode: "create" | "edit";
   agent?: AgentSummary;
   draftKey: DraftKey;
-  prefill?: { template?: string };
+  prefill?: { profile?: string };
   /** New agent: the address derived from the display name, used until the user edits the handle (§6.3). */
   handleFor?: (displayName: string) => string;
   /** The form root: `useFieldErrors` focuses the first invalid field in it. */
@@ -137,7 +137,7 @@ export function useAgentFormState({
     server ? { values: server, base: server } : blank(prefill),
   );
   // The start values are read once. A restored edit draft starts from its values merged onto the server copy as it is
-  // now; a prefill applies to a New agent draft that has no template yet.
+  // now; a prefill applies to a New agent draft that has no profile yet.
   const [start] = useState<{ values: Stored; base: Stored | undefined }>(() => {
     if (server) {
       const d = draft.start as EditDraft;
@@ -145,7 +145,7 @@ export function useAgentFormState({
     }
     const v = draft.start as Stored;
     return {
-      values: !v.template && prefill?.template ? { ...v, template: prefill.template } : v,
+      values: !v.profile && prefill?.profile ? { ...v, profile: prefill.profile } : v,
       base: undefined,
     };
   });
@@ -188,18 +188,18 @@ export function useAgentFormState({
     };
   }, []);
 
-  const templates = useQuery({ ...templatesQueryOptions, enabled: create });
+  const profiles = useQuery({ ...profilesQueryOptions, enabled: create });
   const detail = useQuery({
-    ...templateQueryOptions(values.template),
-    enabled: values.template !== "",
+    ...profileQueryOptions(values.profile),
+    enabled: values.profile !== "",
     retry: false,
   });
-  const config: TemplateConfig | undefined = detail.data?.config;
-  // The last template that landed keeps prefilling while the next one loads, so switching
-  // templates doesn't blank the fields in between.
+  const config: ProfileConfig | undefined = detail.data?.config;
+  // The last profile that landed keeps prefilling while the next one loads, so switching
+  // profiles doesn't blank the fields in between.
   const [landed, setLanded] = useState(config);
   if (config && config !== landed) setLanded(config);
-  const templatePrefill = config ?? landed;
+  const profilePrefill = config ?? landed;
   const activeAgents = useQuery(agentsListQueryOptions("exclude"));
   // New agent only: Edit is identity (name, description, manager), so it reads neither credentials nor projects.
   const credentialsQuery = useQuery({ ...credentialsQueryOptions, enabled: create });
@@ -251,7 +251,7 @@ export function useAgentFormState({
       : [];
   if (goneProjects.length > 0) staleNotes.projects = FORM_MSG.projectsRemoved;
 
-  // What the form shows and submits. New agent: the chosen template fills the fields the user
+  // What the form shows and submits. New agent: the chosen profile fills the fields the user
   // hasn't edited, and the runtime shows what the create would use.
   const base0: Values = {
     ...values,
@@ -267,29 +267,27 @@ export function useAgentFormState({
   const onlyCredential =
     !factoryCredential && credentials?.length === 1 ? (credentials[0]?.name ?? "") : "";
   const displayName =
-    !create || values.touched.displayName || !templatePrefill
+    !create || values.touched.displayName || !profilePrefill
       ? base0.displayName
-      : templatePrefill.displayName;
+      : profilePrefill.displayName;
   const shown: Values = !create
     ? base0
     : {
         ...base0,
         displayName,
         description:
-          values.touched.description || !templatePrefill
+          values.touched.description || !profilePrefill
             ? base0.description
-            : templatePrefill.description,
+            : profilePrefill.description,
         // New agent: the signed-in human manages it unless another manager was picked.
         reportsTo: base0.reportsTo || me || "",
         credential: base0.credential || onlyCredential,
-        runtime: base0.runtime || templatePrefill?.runtime || factory?.defaultRuntime || "docker",
-        projects:
-          values.touched.projects || !templatePrefill ? base0.projects : templatePrefill.projects,
+        runtime: base0.runtime || profilePrefill?.runtime || factory?.defaultRuntime || "docker",
         handle: values.touched.handle || !handleFor ? base0.handle : handleFor(displayName),
       };
   // The detail lands asynchronously, so a field the user enters while it is still on the way is theirs as it stands:
   // filling it would mix the prefill into what they are about to type.
-  const awaitingPrefill = create && values.template !== "" && !config;
+  const awaitingPrefill = create && values.profile !== "" && !config;
   const claim = (f: "displayName" | "description") => {
     if (!awaitingPrefill || latest.current.touched[f]) return;
     update({ touched: { ...latest.current.touched, [f]: true }, [f]: shown[f] });
@@ -297,13 +295,13 @@ export function useAgentFormState({
 
   function check(f: Field, v: Values): string | undefined {
     switch (f) {
-      case "template": {
+      case "profile": {
         if (!create) return undefined;
-        if (v.template === "") return FORM_MSG.chooseTemplate;
-        const t = templates.data?.templates.find((x) => x.name === v.template);
-        // A name that isn't listed (a stale ?template=) shows as unchosen, so it is.
-        if (templates.data && !t) return FORM_MSG.chooseTemplate;
-        if (t && t.errors > 0) return FORM_MSG.templateErrors;
+        if (v.profile === "") return FORM_MSG.chooseProfile;
+        const p = profiles.data?.profiles.find((x) => x.name === v.profile);
+        // A name that isn't listed (a stale prefill) shows as unchosen, so it is.
+        if (profiles.data && !p) return FORM_MSG.chooseProfile;
+        if (p && p.errors > 0) return FORM_MSG.profileErrors;
         return undefined;
       }
       case "handle": {
@@ -363,7 +361,7 @@ export function useAgentFormState({
     const description = shown.description.trim();
     if (create) {
       return {
-        template: shown.template,
+        profile: shown.profile,
         handle: shown.handle,
         displayName,
         description,

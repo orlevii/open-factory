@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@open-factory/db";
@@ -23,14 +23,23 @@ afterEach(async () => {
 });
 
 const HUMAN = { kind: "human", ref: "k7x2m9qd", handle: "or" } as const;
-const writeTemplate = (home: string, name: string, y: string) => {
-  const d = path.join(home, "templates", name);
+const writeProfile = (
+  home: string,
+  name: string,
+  y: string,
+  files: Record<string, string> = {},
+) => {
+  const d = path.join(home, "profiles", name);
   mkdirSync(d, { recursive: true });
-  writeFileSync(path.join(d, "template.yaml"), y);
+  writeFileSync(path.join(d, "profile.yaml"), y);
   writeFileSync(path.join(d, "AGENTS.md"), `# ${name}\n`);
+  for (const [f, c] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(d, f)), { recursive: true });
+    writeFileSync(path.join(d, f), c);
+  }
 };
 
-/** Projects app and docs, credentials `work` and `spare`, templates lead, dev (lists only app) and designer. */
+/** Projects app and docs, credentials `work` and `spare`, profiles lead, dev, designer (bundles frontend-design) and ghost. */
 async function setup() {
   const driver = new FakeDriver();
   t = await makeTestApp({ harnessDriver: driver });
@@ -51,18 +60,20 @@ async function setup() {
       valueEnc: app.app.vault.seal(`${name}-token`, `credentials:${id}`),
     });
   }
-  writeTemplate(app.factoryHome, "lead", "name: lead\ndisplay_name: Lead\nruntime: local\n");
-  writeTemplate(
+  writeProfile(
     app.factoryHome,
-    "dev",
-    "name: dev\ndisplay_name: Dev\nruntime: local\nprojects:\n  - app\n",
+    "lead",
+    "display_name: Lead\ndescription: Leads.\nruntime: local\n",
   );
-  writeTemplate(
+  writeProfile(app.factoryHome, "dev", "display_name: Dev\ndescription: Builds.\nruntime: local\n");
+  writeProfile(
     app.factoryHome,
     "designer",
-    "name: designer\ndisplay_name: Designer\nruntime: local\ndescription: Designs.\n",
+    "display_name: Designer\ndescription: Reviews\n  UI.\nruntime: local\n",
+    { "skills/frontend-design/SKILL.md": "---\nname: frontend-design\ndescription: x\n---\n" },
   );
-  await app.app.templates.scan();
+  writeProfile(app.factoryHome, "ghost", "description: Haunts.\nruntime: local\n");
+  await app.app.profiles.scan();
   return { t: app, driver };
 }
 
@@ -117,7 +128,7 @@ test("done-when 4: a new agent has no spawn_agent; after a human saves may_spawn
   const { t, driver } = await setup();
   await t.app.agents.create(
     {
-      template: "lead",
+      profile: "lead",
       handle: "lead",
       displayName: "Lead",
       description: "",
@@ -143,15 +154,54 @@ test("done-when 4: a new agent has no spawn_agent; after a human saves may_spawn
   const next = await toolsOf(t, driver, "lead", cookie);
   expect(next.proc).not.toBe(first.proc);
   const spawn = next.tools.find((x) => x.name === "spawn_agent");
-  expect(spawn?.inputSchema.properties.template?.enum).toEqual(["designer"]);
+  expect(spawn?.inputSchema.properties.profile?.enum).toEqual(["designer"]);
   expect(next.tools.map((x) => x.name)).toContain("terminate_agent");
 });
 
-test("a spawned child's agent.yaml is a template copy without projects or credential; both follow its spawner live", async () => {
+test("Review Focus 4: may_spawn names a profile that is deleted by hand: the enum skips it, a direct spawn is refused", async () => {
+  const { t, driver } = await setup();
+  await t.app.agents.create(
+    {
+      profile: "lead",
+      handle: "lead",
+      description: "",
+      reportsTo: "or",
+      credential: "work",
+      maySpawn: ["designer", "ghost"],
+    },
+    HUMAN,
+  );
+  rmSync(path.join(t.factoryHome, "profiles", "ghost"), { recursive: true });
+  await t.app.profiles.scan();
+  const { cookie } = await t.signUpUser();
+  const { tools } = await toolsOf(t, driver, "lead", cookie);
+  const spawn = tools.find((x) => x.name === "spawn_agent") as
+    | ((typeof tools)[number] & { description: string })
+    | undefined;
+  expect(spawn?.inputSchema.properties.profile?.enum).toEqual(["designer"]);
+  // The description lists the profile on one line, with its bundled skill.
+  expect(spawn?.description).toContain(
+    "Your profiles:\n- designer: Reviews UI. Skills: frontend-design",
+  );
+  expect(spawn?.description).not.toContain("ghost");
+  const lead = await row(t, "lead");
+  expect(
+    await t.app.spawner.spawn(
+      lead.id,
+      { profile: "ghost", description: "Haunts", prompt: "Boo" },
+      null,
+    ),
+  ).toEqual({
+    ok: false,
+    message: "Profile ghost is missing or invalid; ask your manager to fix it.",
+  });
+});
+
+test("a spawned child's agent.yaml is a profile copy without projects or credential; both follow its spawner live", async () => {
   const { t } = await setup();
   await t.app.agents.create(
     {
-      template: "lead",
+      profile: "lead",
       handle: "lead",
       displayName: "Lead",
       description: "",
@@ -166,7 +216,7 @@ test("a spawned child's agent.yaml is a template copy without projects or creden
   await asRunning(t.app, lead);
   const r = await t.app.spawner.spawn(
     lead.id,
-    { template: "dev", description: "Does the work", prompt: "Do it", suffix: "c1" },
+    { profile: "dev", description: "Does the work", prompt: "Do it", suffix: "c1" },
     null,
   );
   if (!r.ok) throw new Error(r.message);

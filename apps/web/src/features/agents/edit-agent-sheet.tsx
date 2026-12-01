@@ -214,8 +214,8 @@ function EditAgentForm({ spec, sheetId, agent }: BodyProps<Spec> & { agent: Agen
   }, []);
   const stillOpen = () => mounted.current && getSheetState().parent?.id === sheetId;
   async function save(body: CreateAgentBody | PatchAgentBody): Promise<AgentSummary | undefined> {
-    // A patch never names a template; a create body always does.
-    if ("template" in body) return undefined;
+    // A patch never names a profile; a create body always does.
+    if ("profile" in body) return undefined;
     // A late result is judged against what was submitted (the draft now) and the session it was sent in.
     const snapshot = peekDraft(draftKey);
     const generation = draftGeneration();

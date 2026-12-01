@@ -4,7 +4,7 @@ import {
   type AgentConfigFile,
   type AgentConfigResponse,
   describeChanges,
-  type TemplateIssue,
+  type ProfileIssue,
   touchesLocalRuntime,
 } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
@@ -51,19 +51,19 @@ const strs = (v: unknown): string[] =>
 /** What references in a config must name (spec §10.2 step 3): read fresh for every check. */
 export async function configRefs(db: Db): Promise<ConfigWrite["refs"]> {
   const names = (rows: { name: string }[]) => new Set(rows.map((r) => r.name));
-  const [projects, credentials, templates, secrets] = await Promise.all([
+  const [projects, credentials, profiles, secrets] = await Promise.all([
     db.select({ name: schema.projects.name }).from(schema.projects),
     db.select({ name: schema.credentials.name }).from(schema.credentials),
     db
-      .select({ name: schema.templates.name })
-      .from(schema.templates)
-      .where(eq(schema.templates.valid, true)),
+      .select({ name: schema.profiles.name })
+      .from(schema.profiles)
+      .where(eq(schema.profiles.valid, true)),
     db.select({ name: schema.secrets.name }).from(schema.secrets),
   ]);
   return {
     projects: names(projects),
     credentials: names(credentials),
-    templates: names(templates),
+    profiles: names(profiles),
     secrets: names(secrets),
   };
 }
@@ -76,7 +76,7 @@ export class ConfigService {
       store: Pick<AgentConfigStore, "read" | "write" | "parse" | "bundledSkills">;
       resolver: Pick<ConfigResolver, "effective">;
       lock: KeyedMutex;
-      policy: Pick<PolicyInputs, "templateRuntimes">;
+      policy: Pick<PolicyInputs, "profileRuntimes">;
       /** The factory's local-runtime gate, read live: a human may not switch an agent to local while it is off. */
       localRuntimeAllowed: () => boolean;
       runtimes: ConfigRuntimes;
@@ -221,12 +221,12 @@ export class ConfigService {
       const after = this.d.store.parse(next);
       if ("issues" in after) throw invalid(after.issues);
       const beforeDoc = "issues" in before ? null : before.doc;
-      // An agent may not add a local template to may_spawn (rule 7); names already there don't count.
+      // An agent may not add a local profile to may_spawn (rule 7); names already there don't count.
       const had = new Set(strs(beforeDoc?.yaml.may_spawn));
       const added = strs(after.doc.yaml.may_spawn).filter((n) => !had.has(n));
       const local =
         actor.kind === "agent" &&
-        touchesLocalRuntime({ maySpawnRuntimes: await this.d.policy.templateRuntimes(added) });
+        touchesLocalRuntime({ maySpawnRuntimes: await this.d.policy.profileRuntimes(added) });
       const persona = changes["AGENTS.md"]?.content;
       const issues = validateConfigWrite({
         target: "agent",
@@ -254,5 +254,5 @@ export class ConfigService {
   }
 }
 
-const invalid = (issues: TemplateIssue[]) =>
+const invalid = (issues: ProfileIssue[]) =>
   new ApiError(400, "config_invalid", "The configuration has errors.", { issues });

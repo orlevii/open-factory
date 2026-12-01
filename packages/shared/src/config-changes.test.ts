@@ -4,12 +4,12 @@ import { describeChanges, describeDocChanges, summarizeChanges } from "./config-
 
 const doc = (
   p: {
-    template?: Record<string, unknown>;
+    yaml?: Record<string, unknown>;
     settings?: Record<string, unknown>;
     mcp?: Record<string, unknown>;
   } = {},
 ): ConfigDoc => ({
-  yaml: p.template ?? {},
+  yaml: p.yaml ?? {},
   settings: p.settings ?? {},
   mcp: { mcpServers: p.mcp ?? {} },
 });
@@ -18,23 +18,23 @@ const diff = (a: Parameters<typeof doc>[0], b: Parameters<typeof doc>[0]) =>
 
 describe("describeDocChanges", () => {
   it("shows a runtime change (a human's switch, spec §7.1a)", () => {
-    expect(diff({ template: { runtime: "docker" } }, { template: { runtime: "local" } })).toEqual([
+    expect(diff({ yaml: { runtime: "docker" } }, { yaml: { runtime: "local" } })).toEqual([
       "runtime: docker → local",
     ]);
   });
 
   it("shows model and effort values", () => {
-    expect(diff({ template: { model: "sonnet" } }, { template: { model: "opus" } })).toEqual([
+    expect(diff({ yaml: { model: "sonnet" } }, { yaml: { model: "opus" } })).toEqual([
       "model: sonnet → opus",
     ]);
-    expect(diff({ template: { effort: "low" } }, { template: { effort: "high" } })).toEqual([
+    expect(diff({ yaml: { effort: "low" } }, { yaml: { effort: "high" } })).toEqual([
       "effort: low → high",
     ]);
   });
 
   it("shows numbers", () => {
     expect(
-      diff({ template: { warm_window_minutes: 70 } }, { template: { warm_window_minutes: 30 } }),
+      diff({ yaml: { warm_window_minutes: 70 } }, { yaml: { warm_window_minutes: 30 } }),
     ).toEqual(["warm window: 70 → 30 min"]);
   });
 
@@ -42,19 +42,13 @@ describe("describeDocChanges", () => {
     expect(
       diff(
         {
-          template: { skills: ["tdd"], secrets: ["GH_TOKEN"] },
+          yaml: { skills: ["tdd"], secrets: ["GH_TOKEN"] },
         },
         {
-          template: { skills: ["release"], secrets: [] },
+          yaml: { skills: ["release"], secrets: [] },
         },
       ),
     ).toEqual(["added skill release", "removed secret GH_TOKEN", "removed skill tdd"]);
-  });
-
-  it("shows template skill changes", () => {
-    expect(
-      diff({ template: { local_skill_names: ["a"] } }, { template: { local_skill_names: ["b"] } }),
-    ).toEqual(["added template skill b", "removed template skill a"]);
   });
 
   it("shows permission rules in backticks and trust notes without a value", () => {
@@ -91,9 +85,9 @@ describe("describeDocChanges", () => {
 
   it("env changes name the variable and never its value", () => {
     const lines = diff(
-      { template: { env: { LOG_LEVEL: "info", OLD: "ghp_oldSecretToken1234567890abcdef" } } },
+      { yaml: { env: { LOG_LEVEL: "info", OLD: "ghp_oldSecretToken1234567890abcdef" } } },
       {
-        template: {
+        yaml: {
           env: { LOG_LEVEL: "debug", NEW: "sk-ant-api03-newSecretValue0123456789" },
         },
       },
@@ -106,9 +100,9 @@ describe("describeDocChanges", () => {
   it("names the credential, projects, may_spawn and permission mode changes", () => {
     expect(
       diff(
-        { template: { credential: "work", projects: ["a"], may_spawn: ["dev"] } },
+        { yaml: { credential: "work", projects: ["a"], may_spawn: ["dev"] } },
         {
-          template: {
+          yaml: {
             credential: "team",
             projects: ["b"],
             may_spawn: ["designer"],
@@ -181,30 +175,27 @@ describe("describeDocChanges", () => {
     ).toEqual(["settings key autoMode changed", "settings key permissions changed"]);
   });
 
-  it("shows image, permission mode and template skills", () => {
+  it("shows image and permission mode", () => {
     expect(
       diff(
-        { template: { image: "a", permission_mode: "auto", local_skills: true } },
-        { template: { image: "b", permission_mode: "bypass", local_skills: false } },
+        { yaml: { image: "a", permission_mode: "auto" } },
+        { yaml: { image: "b", permission_mode: "bypass" } },
       ),
-    ).toEqual(["image: a → b", "permission mode: auto → bypass", "template skills off"]);
-    expect(diff({ template: { local_skills: false } }, { template: {} })).toEqual([
-      "template skills on",
-    ]);
+    ).toEqual(["image: a → b", "permission mode: auto → bypass"]);
   });
 
   it("ignores keys that never reach a running agent", () => {
     expect(
       diff(
         {
-          template: {
+          yaml: {
             name: "a",
             display_name: "A",
             description: "d",
           },
         },
         {
-          template: {
+          yaml: {
             name: "b",
             display_name: "B",
             description: "e",
@@ -216,7 +207,7 @@ describe("describeDocChanges", () => {
 
   it("gives [] for identical docs", () => {
     const d = doc({
-      template: { model: "a", skills: ["x"] },
+      yaml: { model: "a", skills: ["x"] },
       settings: { env: { A: "1" }, permissions: { allow: ["R"] } },
       mcp: { s: { command: "c" } },
     });
@@ -226,7 +217,7 @@ describe("describeDocChanges", () => {
   it("is sorted and stable", () => {
     const a = doc();
     const b = doc({
-      template: { model: "m", skills: ["z", "a"] },
+      yaml: { model: "m", skills: ["z", "a"] },
       settings: { env: { B: "1", A: "1" } },
     });
     const lines = describeDocChanges(a, b);
@@ -272,7 +263,7 @@ describe("summarizeChanges", () => {
       ]),
     ).toBe("warm window, max live spawns, permission mode"));
 
-  it("names may spawn, project and template skills kinds", () =>
+  it("names may spawn, project and persona kinds", () =>
     expect(summarizeChanges(["may spawn: added x", "added project p", "persona changed"])).toBe(
       "may spawn, 1 project, persona",
     ));
@@ -300,7 +291,7 @@ describe("describeChanges with the Library", () => {
   });
 
   it("a library-only difference is non-empty while the docs are equal", () => {
-    const same = doc({ template: { skills: ["x"] } });
+    const same = doc({ yaml: { skills: ["x"] } });
     expect(describeDocChanges(same, same)).toEqual([]);
     expect(describeChanges(side({ x: sha("a") }, same), side({ x: sha("b") }, same))).not.toEqual(
       [],
@@ -316,8 +307,8 @@ describe("describeChanges with the Library", () => {
 
   it("merges the doc's lines with the library's, sorted", () => {
     const lines = describeChanges(
-      side({ x: sha("a") }, doc({ template: { model: "a" } })),
-      side({ x: sha("b") }, doc({ template: { model: "b" } })),
+      side({ x: sha("a") }, doc({ yaml: { model: "a" } })),
+      side({ x: sha("b") }, doc({ yaml: { model: "b" } })),
     );
     expect(lines).toEqual(["model: a → b", "skill x updated aaaaaaa → bbbbbbb"]);
   });

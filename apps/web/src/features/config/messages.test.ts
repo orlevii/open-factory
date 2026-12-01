@@ -5,8 +5,8 @@ import {
   CONFIG_PAGE_COPY,
   CONFIG_PAGE_MSG,
   fileHasEdits,
+  PROFILE_TAB_COPY,
   restartsWhenIdle,
-  TEMPLATE_TAB_COPY,
 } from "./messages";
 
 test.each([
@@ -27,9 +27,9 @@ test("the Configure page's lines (spec §13.0, §13.3)", () => {
   expect(archivedLine("ana")).toBe("@ana is archived. Changes apply when it's restored.");
 });
 
-test("the template tab's copy (spec §12.5)", () => {
+test("the profile tab's copy (spec §12.5)", () => {
   expect(fileHasEdits("settings.json")).toBe(
     "settings.json has unsaved edits. Save or discard them first.",
   );
-  expect(TEMPLATE_TAB_COPY.formHasEdits).toBe("Unsaved changes in Configuration.");
+  expect(PROFILE_TAB_COPY.formHasEdits).toBe("Unsaved changes in Configuration.");
 });

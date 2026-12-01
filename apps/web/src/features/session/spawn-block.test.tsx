@@ -73,7 +73,7 @@ const spawn = (over: Record<string, unknown> = {}, toolUseId = "toolu_s"): AnyEv
   type: "tool_call",
   toolUseId,
   name: "mcp__factory__spawn_agent",
-  input: { template: "tech-lead", description: "Writes the S8 spec", prompt: BRIEF, ...over },
+  input: { profile: "tech-lead", description: "Writes the S8 spec", prompt: BRIEF, ...over },
 });
 const terminate = (handle: string, toolUseId = "toolu_t"): AnyEvent => ({
   type: "tool_call",
@@ -171,10 +171,10 @@ test("other statuses add nothing to 'Spawned'", async () => {
   expect(screen.queryByText(/was /)).toBeNull();
 });
 
-test("no result while the turn is open: 'Spawning…', the template in the sender line", async () => {
+test("no result while the turn is open: 'Spawning…', the profile in the sender line", async () => {
   await open([{ type: "turn_started" }, spawn()], "Writes the S8 spec");
   const block = screen.getByRole("article", { name: "@lead is spawning from tech-lead" });
-  expect(senderOf(block)).toBe("@lead spawn from template tech-lead");
+  expect(senderOf(block)).toBe("@lead spawn from profile tech-lead");
   expect(within(block).getByText("tech-lead")).toBeInTheDocument();
   expect(within(block).getByText("Spawning…")).toBeInTheDocument();
 });
@@ -207,7 +207,7 @@ test("a failed spawn shows the tool's sentence", async () => {
   );
   expect(sentence).toBeInTheDocument();
   expect(within(block).queryByText("Spawned")).toBeNull();
-  expect(senderOf(block)).toBe("@lead spawn from template tech-lead");
+  expect(senderOf(block)).toBe("@lead spawn from profile tech-lead");
 });
 
 const denied = (toolUseId: string): AnyEvent => ({
@@ -315,7 +315,7 @@ test("terminate_agent is one quiet line with a CircleX: done, running, failed, n
 test("lifecycle lines with an agent `by` link to it: spawned, terminated, peer left", async () => {
   await open(
     [
-      { type: "spawned", by: `<@${TECH_LEAD_REF}>`, template: "tech-lead" },
+      { type: "spawned", by: `<@${TECH_LEAD_REF}>`, profile: "tech-lead" },
       { type: "terminated", by: `<@${TECH_LEAD_REF}>` },
       {
         type: "message_in",
@@ -338,12 +338,12 @@ test("lifecycle lines with an agent `by` link to it: spawned, terminated, peer l
         ],
       },
     ],
-    /from template/,
+    /from profile/,
   );
   const chat = { name: "@tech-lead-ab12, Tech Lead · ab12" };
   const spawned = screen.getByText(
     (_, el) =>
-      el?.tagName === "P" && /^Spawned by .*from template tech-lead$/.test(textOf(el) ?? ""),
+      el?.tagName === "P" && /^Spawned by .*from profile tech-lead$/.test(textOf(el) ?? ""),
   );
   expect(spawned.querySelector("svg.lucide-git-fork")).not.toBeNull();
   expect(await within(spawned).findByRole("link", chat)).toHaveAttribute(

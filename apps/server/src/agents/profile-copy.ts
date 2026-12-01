@@ -1,0 +1,87 @@
+import { lstat, readFile } from "node:fs/promises";
+import path from "node:path";
+import type { AgentConfigFile } from "@open-factory/shared";
+import { parseDocument } from "yaml";
+import { ApiError } from "../errors.ts";
+import { readAvatar } from "../profiles/avatar.ts";
+import type { ProfileIndex } from "../profiles/profile-index.ts";
+
+type Profile = Awaited<ReturnType<ProfileIndex["loadValid"]>>;
+
+/**
+ * The profile.yaml keys an agent.yaml doesn't take (spec §5.2, §8.1): the display name labels the profile and the
+ * description becomes the agent's row, not a config key.
+ */
+const NOT_COPIED = ["display_name", "description"];
+
+/** What a create or a spawn copies from a profile into the agent's `config/` (spec §8.1), read once. */
+export type ProfileCopy = {
+  /** profile.yaml as written (comments kept); `agentYamlText` turns it into agent.yaml. */
+  profileYaml: string;
+  persona: string | null;
+  settings: string | null;
+  mcp: string | null;
+  /** The profile's `skills/` folder, when it has one: bundled skills are always on. */
+  skillsFrom?: string;
+  avatar?: Buffer;
+};
+
+/** A profile file's text, or null when absent; a link (or anything not a regular file) refuses the copy. */
+async function profileFile(dir: string, file: string, profile: string): Promise<string | null> {
+  const abs = path.join(dir, file);
+  const st = await lstat(abs).catch(() => null);
+  if (!st) return null;
+  if (!st.isFile())
+    throw new ApiError(409, "profile_invalid", `Profile ${profile} has a link at ${file}.`);
+  return readFile(abs, "utf8");
+}
+
+/** Reads the profile's files for a copy; `profilesDir` bounds the avatar's link check. */
+export async function readProfileCopy(
+  p: Profile,
+  profile: string,
+  profilesDir: string,
+): Promise<ProfileCopy> {
+  const read = (f: string) => profileFile(p.dir, f, profile);
+  const skills = path.join(p.dir, "skills");
+  const skillsFrom = (await lstat(skills).catch(() => null)) ? skills : undefined;
+  const avatar = (await readAvatar(p.dir, profilesDir))?.body;
+  return {
+    profileYaml: (await read("profile.yaml")) ?? "",
+    persona: await read("AGENTS.md"),
+    settings: await read("settings.json"),
+    mcp: await read("mcp.json"),
+    ...(skillsFrom ? { skillsFrom } : {}),
+    ...(avatar ? { avatar } : {}),
+  };
+}
+
+/**
+ * agent.yaml from profile.yaml (spec §8.1): `display_name` and `description` removed (comments kept), the runtime
+ * resolved now, and the given projects, credential and may_spawn. `drop` removes more keys: a spawned agent's copy has
+ * no `projects` or `credential`, since both follow its spawner live (spec §9).
+ */
+export function agentYamlText(
+  profileYaml: string,
+  set: { runtime: string; projects?: string[]; credential?: string; maySpawn?: string[] },
+  drop: string[] = [],
+): string {
+  const doc = parseDocument(profileYaml);
+  for (const key of [...NOT_COPIED, ...drop]) doc.delete(key);
+  doc.set("runtime", set.runtime);
+  if (set.projects) doc.set("projects", [...new Set(set.projects)]);
+  if (set.credential) doc.set("credential", set.credential);
+  if (set.maySpawn) doc.set("may_spawn", [...new Set(set.maySpawn)]);
+  return doc.toString({ lineWidth: 0 });
+}
+
+/** The four config files of a copy, `agent.yaml` given. */
+export const copyFiles = (
+  copy: ProfileCopy,
+  agentYaml: string,
+): Record<AgentConfigFile, string | null> => ({
+  "agent.yaml": agentYaml,
+  "AGENTS.md": copy.persona,
+  "settings.json": copy.settings,
+  "mcp.json": copy.mcp,
+});

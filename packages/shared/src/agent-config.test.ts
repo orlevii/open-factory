@@ -6,7 +6,7 @@ import {
   settingsEnvRefused,
 } from "./agent-config.ts";
 import { CONFIG_MSG } from "./config-base.ts";
-import { templateYamlSchema } from "./templates.ts";
+import { parseProfileYaml } from "./profiles.ts";
 
 describe("agentYamlSchema", () => {
   it("fills the defaults and camelCases", () => {
@@ -56,12 +56,12 @@ describe("agentYamlSchema", () => {
   });
 });
 
-describe("templateYamlSchema", () => {
-  const base = { name: "dev", display_name: "Dev" };
+describe("profile.yaml", () => {
+  const base = { description: "Develops." };
   it("refuses can_spawn, accepts env", () => {
-    const r = templateYamlSchema.safeParse({ ...base, can_spawn: [] });
+    const r = parseProfileYaml("dev", { ...base, can_spawn: [] });
     expect(r.error?.issues.map((i) => i.message)).toEqual([CONFIG_MSG.unknownField]);
-    expect(templateYamlSchema.parse({ ...base, env: { LOG_LEVEL: "debug" } }).env).toEqual({
+    expect(parseProfileYaml("dev", { ...base, env: { LOG_LEVEL: "debug" } }).data?.env).toEqual({
       LOG_LEVEL: "debug",
     });
   });

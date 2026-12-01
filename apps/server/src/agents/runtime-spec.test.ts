@@ -1,4 +1,4 @@
-import { isFactoryEnvName, templateYamlSchema } from "@open-factory/shared";
+import { isFactoryEnvName } from "@open-factory/shared";
 import { expect, test } from "vitest";
 import { buildAgentEnv, buildRuntimeSpec } from "./runtime-spec.ts";
 
@@ -259,13 +259,12 @@ test("local: no OPEN_FACTORY_URL", () => {
 });
 
 test("runtime spec from the snapshot", () => {
-  const config = templateYamlSchema.parse({
-    name: "lead",
-    display_name: "L",
-    runtime: "local",
+  const config = {
+    runtime: "local" as const,
     model: "haiku",
-    effort: "high",
-  });
+    effort: "high" as const,
+    permissionMode: "auto" as const,
+  };
   expect(
     buildRuntimeSpec({
       agentId: "1",
@@ -291,7 +290,7 @@ test("runtime spec from the snapshot", () => {
 });
 
 test("model and effort are omitted when the snapshot sets none", () => {
-  const config = templateYamlSchema.parse({ name: "lead", display_name: "L", runtime: "local" });
+  const config = { runtime: "local" as const, permissionMode: "auto" as const };
   const spec = buildRuntimeSpec({
     agentId: "1",
     ref: "p3dh8vcn",

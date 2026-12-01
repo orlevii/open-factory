@@ -80,7 +80,7 @@ test("library_changed carries the repo of a failed background add, and nothing e
 });
 
 test("org_action frames parse for the four actions and reject anything else", () => {
-  for (const action of ["agent_created", "agent_archived", "agent_unarchived", "template_created"])
+  for (const action of ["agent_created", "agent_archived", "agent_unarchived", "profile_created"])
     expect(
       serverMessageSchema.parse({ type: "org_action", action, by: "@hr", subject: "dev" }),
     ).toEqual({ type: "org_action", action, by: "@hr", subject: "dev" });

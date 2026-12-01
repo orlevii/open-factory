@@ -1,0 +1,308 @@
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterAll, beforeAll, expect, test } from "vitest";
+import { makeTestApp } from "../test/helpers.ts";
+
+let h: Awaited<ReturnType<typeof makeTestApp>>;
+let cookie: string;
+
+beforeAll(async () => {
+  h = await makeTestApp();
+  cookie = (await h.signUpUser()).cookie;
+});
+afterAll(() => h.close());
+
+const call = (method: "GET" | "POST" | "PUT" | "DELETE", url: string, payload?: object) =>
+  h.app.inject({ method, url, headers: { cookie }, ...(payload ? { payload } : {}) });
+const get = (url: string) => call("GET", url);
+const put = (url: string, payload: object) => call("PUT", url, payload);
+const post = (url: string, payload: object) => call("POST", url, payload);
+const del = (url: string) => call("DELETE", url);
+
+test("list rescans; summaries carry counts and optional fields for unparseable profiles", async () => {
+  mkdirSync(path.join(h.factoryHome, "profiles/broken"), { recursive: true });
+  writeFileSync(path.join(h.factoryHome, "profiles/broken/profile.yaml"), "name: [");
+  const r = await get("/api/profiles");
+  expect(r.statusCode).toBe(200);
+  expect(r.json().dir).toBe(path.join(h.factoryHome, "profiles"));
+  expect(r.json().profiles.find((t: { name: string }) => t.name === "broken")).toMatchObject({
+    errors: 2,
+    warnings: 0,
+  });
+});
+
+test("traversal and bad names never reach the filesystem", async () => {
+  for (const url of ["/api/profiles/..%2F..%2Fetc", "/api/profiles/%2Ftmp"])
+    expect((await del(url)).statusCode).toBe(400);
+  expect(
+    (await put("/api/profiles/lead/files/..%2Fsecret", { content: "", baseHash: null })).statusCode,
+  ).toBe(400);
+  expect(
+    (await put("/api/profiles/lead/files/other.txt", { content: "", baseHash: null })).statusCode,
+  ).toBe(400);
+});
+
+test("404 on a deleted folder for detail, save and validate", async () => {
+  for (const r of [
+    await get("/api/profiles/gone"),
+    await put("/api/profiles/gone/files/AGENTS.md", { content: "", baseHash: null }),
+    await post("/api/profiles/gone/validate", { file: "AGENTS.md", content: "" }),
+  ])
+    expect(r.json().error.code).toBe("profile_not_found");
+});
+
+test("save conflict returns currentHash; create conflict 409", async () => {
+  expect(
+    (await post("/api/profiles", { name: "lead", displayName: "Lead", description: "Leads." }))
+      .statusCode,
+  ).toBe(201);
+  const d = (await get("/api/profiles/lead")).json().profile;
+  const agentsMd = d.files.find((f: { file: string }) => f.file === "AGENTS.md");
+  writeFileSync(path.join(h.factoryHome, "profiles/lead/AGENTS.md"), "# Changed on disk\n");
+  const r = await put("/api/profiles/lead/files/AGENTS.md", {
+    content: "# Mine\n",
+    baseHash: agentsMd.hash,
+  });
+  expect(r.statusCode).toBe(409);
+  expect(r.json().error).toMatchObject({
+    code: "changed_on_disk",
+    currentHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+  });
+  const again = await put("/api/profiles/lead/files/AGENTS.md", {
+    content: "# Mine\n",
+    baseHash: r.json().error.currentHash,
+  });
+  expect(again.statusCode).toBe(200);
+  expect(again.json()).toMatchObject({ hash: expect.any(String), issues: expect.any(Array) });
+  expect(
+    (
+      await post("/api/profiles", { name: "lead", displayName: "Lead", description: "Leads." })
+    ).json().error.code,
+  ).toBe("folder_exists");
+});
+
+test("validate reports a YAML syntax error with its file and line and writes nothing; delete removes the folder", async () => {
+  expect(
+    (await post("/api/profiles", { name: "vdel", displayName: "Vdel", description: "Vdel." }))
+      .statusCode,
+  ).toBe(201);
+  const dir = path.join(h.factoryHome, "profiles/vdel");
+  const before = readFileSync(path.join(dir, "profile.yaml"), "utf8");
+  const v = await post("/api/profiles/vdel/validate", {
+    file: "profile.yaml",
+    content: "name: [",
+  });
+  expect(v.statusCode).toBe(200);
+  expect(v.json().issues).toContainEqual(
+    expect.objectContaining({
+      severity: "error",
+      file: "profile.yaml",
+      message: expect.stringMatching(/YAML/),
+      line: expect.any(Number),
+    }),
+  );
+  // Validation is a dry run on the given content: the file on disk is as it was.
+  expect(readFileSync(path.join(dir, "profile.yaml"), "utf8")).toBe(before);
+  expect((await del("/api/profiles/vdel")).statusCode).toBe(204);
+  expect(existsSync(dir)).toBe(false);
+  expect((await get("/api/profiles/vdel")).statusCode).toBe(404);
+});
+
+test("the names the web routes use are reserved: POST rejects them; a folder on disk with one still lists", async () => {
+  for (const name of ["new"]) {
+    const r = await post("/api/profiles", { name, displayName: "X", description: "X." });
+    expect(r.statusCode).toBe(400);
+    expect(r.json().error).toMatchObject({
+      code: "validation_error",
+      message: "That name is reserved.",
+      fields: { name: "That name is reserved." },
+    });
+  }
+  // Made on disk (an agent, a shell): the list and its detail don't crash on it.
+  for (const name of ["new"]) {
+    mkdirSync(path.join(h.factoryHome, `profiles/${name}`), { recursive: true });
+    writeFileSync(
+      path.join(h.factoryHome, `profiles/${name}/profile.yaml`),
+      "display_name: X\ndescription: X.\n",
+    );
+  }
+  const list = await get("/api/profiles");
+  expect(list.statusCode).toBe(200);
+  const names = list.json().profiles.map((t: { name: string }) => t.name);
+  expect(names).toEqual(expect.arrayContaining(["new"]));
+  expect((await get("/api/profiles/new")).statusCode).toBe(200);
+  for (const name of ["new"])
+    rmSync(path.join(h.factoryHome, `profiles/${name}`), { recursive: true, force: true });
+});
+
+test.each([
+  ["GET", "/api/profiles"],
+  ["GET", "/api/profiles/dev"],
+  ["GET", "/api/profiles/dev/config"],
+  ["PUT", "/api/profiles/dev/config"],
+] as const)("%s %s needs a signed-in user", async (method, url) => {
+  expect((await h.app.inject({ method, url, payload: {} })).statusCode).toBe(401);
+});
+
+test("avatar route: headers, 404 when absent, 400 invalid name, 404 unknown", async () => {
+  expect(
+    (await post("/api/profiles", { name: "test", displayName: "Test", description: "Test." }))
+      .statusCode,
+  ).toBe(201);
+  const profileDir = path.join(h.factoryHome, "profiles/test");
+  expect((await get("/api/profiles/test/avatar.svg")).statusCode).toBe(404);
+  expect((await get("/api/profiles/test")).json().profile.avatar).toEqual({
+    version: null,
+    tooLarge: false,
+  });
+
+  writeFileSync(path.join(profileDir, "avatar.svg"), "<svg xmlns='http://www.w3.org/2000/svg'/>");
+  const r = await get("/api/profiles/test/avatar.svg");
+  expect(r.statusCode).toBe(200);
+  expect(r.headers["content-type"]).toMatch(/^image\/svg\+xml/);
+  expect(r.headers["x-content-type-options"]).toBe("nosniff");
+  expect(r.headers["content-security-policy"]).toBe(
+    "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+  );
+  expect(r.headers["cache-control"]).toBe("private, max-age=31536000, immutable");
+  const version = (await get("/api/profiles/test")).json().profile.avatar.version;
+  expect(version).toMatch(/^\d+-\d+$/);
+  expect(r.headers.etag).toBe(`"${version}"`);
+  expect(r.body).toBe("<svg xmlns='http://www.w3.org/2000/svg'/>");
+
+  expect((await get("/api/profiles/nope/avatar.svg")).statusCode).toBe(404);
+  for (const url of [
+    "/api/profiles/..%2Fx/avatar.svg",
+    "/api/profiles/..%2F..%2Fetc/avatar.svg",
+    "/api/profiles/%2Ftmp/avatar.svg",
+    "/api/profiles/Test/avatar.svg",
+  ])
+    expect((await get(url)).statusCode).toBe(400);
+  expect(
+    (await h.app.inject({ method: "GET", url: "/api/profiles/test/avatar.svg" })).statusCode,
+  ).toBe(401);
+
+  // A symlink, inside or outside the folder, is absent: 404, and the detail's version is null.
+  const outside = mkdtempSync(path.join(tmpdir(), "out-"));
+  writeFileSync(path.join(outside, "secret.svg"), "<svg>secret</svg>");
+  for (const target of [path.join(outside, "secret.svg"), path.join(profileDir, "profile.yaml")]) {
+    rmSync(path.join(profileDir, "avatar.svg"));
+    symlinkSync(target, path.join(profileDir, "avatar.svg"));
+    const s = await get("/api/profiles/test/avatar.svg");
+    expect(s.statusCode).toBe(404);
+    expect(s.body).not.toContain("secret");
+    expect((await get("/api/profiles/test")).json().profile.avatar.version).toBeNull();
+  }
+
+  // Too large: 404, version null, tooLarge on the detail.
+  rmSync(path.join(profileDir, "avatar.svg"));
+  writeFileSync(path.join(profileDir, "avatar.svg"), "x".repeat(256 * 1024 + 1));
+  expect((await get("/api/profiles/test/avatar.svg")).statusCode).toBe(404);
+  expect((await get("/api/profiles/test")).json().profile.avatar).toEqual({
+    version: null,
+    tooLarge: true,
+  });
+});
+
+test("the list shows each profile's display name and how many agents may spawn it", async () => {
+  expect(
+    (await post("/api/profiles", { name: "scout", displayName: "Scout", description: "Scouts." }))
+      .statusCode,
+  ).toBe(201);
+  expect((await post("/api/profiles", { name: "plain", description: "Plain." })).statusCode).toBe(
+    201,
+  );
+  await h.seedAgent({ handle: "boss", yaml: { runtime: "docker", may_spawn: ["scout"] } });
+  await h.seedAgent({ handle: "boss2", yaml: { runtime: "docker", may_spawn: ["scout"] } });
+  const list = (await get("/api/profiles")).json().profiles as {
+    name: string;
+    displayName: string;
+    description: string;
+    spawnableBy: number;
+  }[];
+  expect(list.find((p) => p.name === "scout")).toMatchObject({
+    displayName: "Scout",
+    description: "Scouts.",
+    spawnableBy: 2,
+  });
+  // No display_name: the folder name; nobody names it: zero.
+  expect(list.find((p) => p.name === "plain")).toMatchObject({
+    displayName: "plain",
+    spawnableBy: 0,
+  });
+  const detail = (await get("/api/profiles/scout")).json().profile;
+  expect(detail.spawnableBy.map((a: { handle: string }) => a.handle)).toEqual(["boss", "boss2"]);
+});
+
+test("DELETE of a profile an agent may spawn is 409 profile_in_use with the agents; nothing is deleted", async () => {
+  expect((await post("/api/profiles", { name: "held", description: "Held." })).statusCode).toBe(
+    201,
+  );
+  const lead = await h.seedAgent({
+    handle: "holder",
+    yaml: { runtime: "docker", may_spawn: ["held"] },
+  });
+  const r = await del("/api/profiles/held");
+  expect(r.statusCode).toBe(409);
+  expect(r.json().error).toEqual({
+    code: "profile_in_use",
+    message: `Can't delete held: <@${lead.ref}|holder> may spawn it. Remove it from their Spawning first.`,
+    agents: [{ ref: lead.ref, handle: "holder", archived: false }],
+  });
+  expect(existsSync(path.join(h.factoryHome, "profiles/held"))).toBe(true);
+});
+
+test("POST with from copies a profile; with fromAgent saves an agent as a profile", async () => {
+  expect((await post("/api/profiles", { name: "origin", description: "Origin." })).statusCode).toBe(
+    201,
+  );
+  const copy = await post("/api/profiles", {
+    name: "copy",
+    description: "A copy.",
+    from: "origin",
+  });
+  expect(copy.statusCode).toBe(201);
+  expect(copy.json().profile).toMatchObject({ name: "copy", config: { description: "A copy." } });
+
+  const agent = await h.seedAgent({ handle: "saved", yaml: { runtime: "docker", model: "opus" } });
+  const r = await post("/api/profiles", {
+    name: "from-saved",
+    description: "Saved from an agent.",
+    fromAgent: agent.ref,
+  });
+  expect(r.statusCode).toBe(201);
+  expect(r.json().profile).toMatchObject({
+    name: "from-saved",
+    config: { description: "Saved from an agent.", model: "opus", runtime: "docker" },
+  });
+  const yaml = readFileSync(path.join(h.factoryHome, "profiles/from-saved/profile.yaml"), "utf8");
+  expect(yaml).not.toMatch(/^credential:/m);
+
+  const both = await post("/api/profiles", {
+    name: "both",
+    description: "Both.",
+    from: "origin",
+    fromAgent: agent.ref,
+  });
+  expect(both.statusCode).toBe(400);
+});
+
+test.each([
+  ["GET", "/api/templates"],
+  ["GET", "/api/templates/dev"],
+  ["POST", "/api/templates"],
+  ["DELETE", "/api/templates/dev"],
+] as const)("%s %s is gone (404)", async (method, url) => {
+  expect((await call(method, url, method === "POST" ? { name: "x" } : undefined)).statusCode).toBe(
+    404,
+  );
+});

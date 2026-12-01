@@ -1,23 +1,16 @@
-import type { TemplateIssue } from "@open-factory/shared";
-import { useQuery } from "@tanstack/react-query";
+import type { ProfileIssue } from "@open-factory/shared";
 import { memo, type ReactNode, useId, useMemo } from "react";
+import { IssueIcon, sortIssues } from "@/components/code-editor/issue-list";
 import { CodeText } from "@/components/code-text";
 import { Button } from "@/components/ui/button";
-import { factorySettingsQueryOptions } from "@/features/settings/api";
-import { IssueIcon, sortIssues } from "@/features/templates/issue-list";
-import { EffortField } from "./effort-field";
 import { EnvironmentSection } from "./environment-section";
 import { McpSection } from "./mcp-section";
 import { CONFIG_COPY } from "./messages";
-import { ModelField } from "./model-field";
-import { NumberField } from "./number-field";
 import { PermissionsSection } from "./permissions-section";
 import { PersonaSection } from "./persona-section";
 import { ProjectsSection } from "./projects-section";
 import { RunSettingsSection } from "./run-settings-section";
-import { RuntimeSection } from "./runtime-section";
 import { type ConfigFormProps, ConfigFormScope, issueOwner, type RawTarget } from "./scope";
-import { Section } from "./section";
 import { SkillsSection } from "./skills-section";
 import { SpawningSection } from "./spawning-section";
 
@@ -25,9 +18,10 @@ export type { ConfigFormProps, RawTarget } from "./scope";
 
 /**
  * The provider and the issues no field owns, listed once at the top with a way into the file's raw tab. Every field
- * owns its issues by file and path (the scope maps them), so each issue shows somewhere.
+ * owns its issues by file and path (the scope maps them), so each issue shows somewhere. Each form (the agent's here,
+ * the profile's in `features/profiles`) is this shell around its own sections.
  */
-function FormShell({ children, ...props }: ConfigFormProps & { children: ReactNode }) {
+export function ConfigFormShell({ children, ...props }: ConfigFormProps & { children: ReactNode }) {
   const { issues } = props.state;
   const unmapped = useMemo(
     () => sortIssues(issues.filter((i) => issueOwner(i) === null)),
@@ -48,7 +42,7 @@ function FormShell({ children, ...props }: ConfigFormProps & { children: ReactNo
  */
 export function AgentConfigForm(props: ConfigFormProps) {
   return (
-    <FormShell {...props}>
+    <ConfigFormShell {...props}>
       <RunSettingsSection />
       <EnvironmentSection />
       <McpSection />
@@ -57,43 +51,7 @@ export function AgentConfigForm(props: ConfigFormProps) {
       <PermissionsSection />
       <PersonaSection />
       <SpawningSection />
-    </FormShell>
-  );
-}
-
-/**
- * A template's Configuration form (spec §12.2): where its agents run and their model (nothing is inherited, so unset
- * reads "Claude Code default"), then the same sections as an agent's (env lives in template.yaml), and the warm
- * window. The template's own `skills/` folders are its bundled skills (`state.bundledSkills`).
- */
-export function TemplateConfigForm(props: ConfigFormProps) {
-  return (
-    <FormShell {...props}>
-      <RuntimeSection />
-      <Section title="Model">
-        <ModelField unsetLabel={CONFIG_COPY.claudeCodeDefault} />
-        <EffortField unsetLabel={CONFIG_COPY.claudeCodeDefault} />
-      </Section>
-      <SkillsSection />
-      <McpSection />
-      <EnvironmentSection />
-      <BehaviorSection />
-    </FormShell>
-  );
-}
-
-/** The warm window: empty uses the factory default, which the placeholder shows. */
-function BehaviorSection() {
-  const fallback = useQuery(factorySettingsQueryOptions).data?.warmWindowMinutes;
-  return (
-    <Section title="Behavior">
-      <NumberField
-        field="warmWindow"
-        label="Warm window"
-        help={CONFIG_COPY.warmWindowHelp}
-        fallback={fallback}
-      />
-    </Section>
+    </ConfigFormShell>
   );
 }
 
@@ -101,7 +59,7 @@ const IssuesBlock = memo(function IssuesBlock({
   issues,
   onShowRaw,
 }: {
-  issues: readonly TemplateIssue[];
+  issues: readonly ProfileIssue[];
   onShowRaw?: (at: RawTarget) => void;
 }) {
   const id = useId();

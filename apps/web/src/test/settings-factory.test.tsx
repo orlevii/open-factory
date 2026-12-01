@@ -78,7 +78,7 @@ const field = async (label: string) =>
   within(await factory()).findByLabelText<HTMLInputElement>(label);
 
 const WARM_HINT =
-  "How long an idle agent stays running before it hibernates (1–1440 min). Templates can set their own with warm_window_minutes.";
+  "How long an idle agent stays running before it hibernates (1–1440 min). Agents and profiles can set their own with warm_window_minutes.";
 const LIMIT_HINT =
   "Two agents that each send the other more than this many messages within the window, with no human in between, are held until someone resumes them in the Inbox (2–1000).";
 const WINDOW_HINT =

@@ -7,14 +7,14 @@ import {
   type AgentYaml,
   agentYamlSchema,
   type ConfigDoc,
+  type ProfileIssue,
   schemaIssueMessage,
   settingsEnvRefused,
-  type TemplateIssue,
 } from "@open-factory/shared";
 import { ApiError, FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
-import { avatarStat, readAvatar } from "../templates/avatar.ts";
-import { parseJson, parseYaml } from "../templates/parse.ts";
+import { avatarStat, readAvatar } from "../profiles/avatar.ts";
+import { parseJson, parseYaml } from "../profiles/parse.ts";
 import { resolveBundledSkills } from "../workspace/links.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
 import { agentConfigDir, agentDir } from "../workspace/paths.ts";
@@ -27,9 +27,9 @@ export type AgentConfigFiles = Record<
 
 export type ParsedConfig =
   | { yaml: AgentYaml; doc: ConfigDoc; persona: string | null }
-  | { issues: TemplateIssue[] };
+  | { issues: ProfileIssue[] };
 
-/** The agent's avatar, copied from its template at creation (spec §5.1). */
+/** The agent's avatar, copied from its profile at creation (spec §5.1). */
 const AVATAR_FILE = "avatar.svg";
 
 export const CONFIG_STALE =
@@ -38,6 +38,14 @@ export const CONFIG_STALE =
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** agent.yaml's `may_spawn` strings, read leniently from that text alone (see `maySpawns`). */
+function maySpawnKey(yamlText: string | null): string[] {
+  if (yamlText === null) return [];
+  const y = parseYaml(yamlText);
+  if (y.error || !isObj(y.value) || !Array.isArray(y.value.may_spawn)) return [];
+  return y.value.may_spawn.filter((n): n is string => typeof n === "string");
+}
 
 /** The runtime of record (spec §7.1): agent.yaml's `runtime`, or unknown when it can't be read; never a default. */
 export type RuntimeOfRecord = "docker" | "local" | "unknown";
@@ -209,12 +217,9 @@ export class AgentConfigStore {
    * typed yaml, the document and the persona.
    */
   parse(files: Record<AgentConfigFile, { content: string | null }>): ParsedConfig {
-    const issues: TemplateIssue[] = [];
-    const err = (
-      file: TemplateIssue["file"],
-      message: string,
-      extra: Partial<TemplateIssue> = {},
-    ) => issues.push({ severity: "error", file, message, ...extra });
+    const issues: ProfileIssue[] = [];
+    const err = (file: ProfileIssue["file"], message: string, extra: Partial<ProfileIssue> = {}) =>
+      issues.push({ severity: "error", file, message, ...extra });
 
     let yaml: AgentYaml | undefined;
     let yamlDoc: Record<string, unknown> = {};
@@ -284,8 +289,35 @@ export class AgentConfigStore {
     const out: { ref: string; yaml: AgentYaml | null }[] = [];
     for (const ref of names.sort()) {
       if (ref.startsWith(".")) continue;
-      const r = await this.parsed(ref).catch(() => ({ issues: [] as TemplateIssue[] }));
+      const r = await this.parsed(ref).catch(() => ({ issues: [] as ProfileIssue[] }));
       out.push({ ref, yaml: "yaml" in r ? r.yaml : null });
+    }
+    return out;
+  }
+
+  /**
+   * Every agent folder with the profile names its agent.yaml's `may_spawn` lists, read from that file alone and
+   * leniently (spec §14): a broken settings.json or mcp.json, or a bad key elsewhere in agent.yaml, doesn't matter.
+   * Empty when agent.yaml is missing, unreadable, not YAML, not a mapping or has no `may_spawn` list; entries that aren't
+   * strings are skipped.
+   */
+  async maySpawns(): Promise<{ ref: string; maySpawn: string[] }[]> {
+    let names: string[];
+    try {
+      names = await readdir(path.join(this.d.factoryHome, "agents"));
+    } catch {
+      return [];
+    }
+    const out: { ref: string; maySpawn: string[] }[] = [];
+    for (const ref of names.sort()) {
+      if (ref.startsWith(".")) continue;
+      let text: string | null = null;
+      try {
+        text = await readOne(new SafeFs(this.root(ref)), "agent.yaml");
+      } catch {
+        // Unreadable: names none.
+      }
+      out.push({ ref, maySpawn: maySpawnKey(text) });
     }
     return out;
   }

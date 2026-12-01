@@ -816,12 +816,12 @@ const MANY = Array.from({ length: 43 }, (_, i) => `added skill skill-${i}`);
 test("timeline: config_changed reads 'Configuration changed by x · N changes'; a long list opens with Show all", async () => {
   const { texts, els } = lines([
     { type: "config_changed", by: "@or", changes: MANY },
-    { type: "config_changed", by: "template dev", changes: ["model: sonnet → opus"] },
-    { type: "config_changed", by: "a file change in template dev", changes: ["image: a → b"] },
+    { type: "config_changed", by: "the Library", changes: ["model: sonnet → opus"] },
+    { type: "config_changed", by: "a file change", changes: ["image: a → b"] },
   ]);
   expect(texts[0]).toMatch(/^Configuration changed by @or · 43 changes/);
-  expect(texts[1]).toMatch(/^Configuration changed by template dev · 1 change(?!s)/);
-  expect(texts[2]).toMatch(/^Configuration changed by a file change in template dev · 1 change/);
+  expect(texts[1]).toMatch(/^Configuration changed by the Library · 1 change(?!s)/);
+  expect(texts[2]).toMatch(/^Configuration changed by a file change · 1 change/);
   const first = els[0] as HTMLElement;
   // The shared Show all: the timeline's click capture anchors the row before it expands.
   expect(within(first).getByRole("button", { name: "Show all" })).toHaveAttribute("data-expands");

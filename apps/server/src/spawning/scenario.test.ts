@@ -27,13 +27,10 @@ afterEach(async () => {
 
 /** An envelope sender is a mention; the scenario reads its handle. */
 const handleOf = (from: string) => from.replace(/^<@[0-9a-z]{8}\|(.+)>$/, "@$1");
-const writeTemplate = (home: string, name: string, extra = "") => {
-  const d = path.join(home, "templates", name);
+const writeProfile = (home: string, name: string) => {
+  const d = path.join(home, "profiles", name);
   mkdirSync(d, { recursive: true });
-  writeFileSync(
-    path.join(d, "template.yaml"),
-    `name: ${name}\ndisplay_name: ${name}\nruntime: local\nprojects:\n  - app\n${extra}`,
-  );
+  writeFileSync(path.join(d, "profile.yaml"), `description: The ${name}.\nruntime: local\n`);
   writeFileSync(path.join(d, "AGENTS.md"), `# ${name}\n`);
 };
 const git = (cwd: string, ...args: string[]) =>
@@ -63,8 +60,8 @@ test("S7 scenario: a lead spawns a pair, they collaborate, it terminates them an
   await h.app.projects.create({ name: "app", hostPath: repo });
 
   for (const n of ["lead", "tech-lead", "proxy-reviewer", "developer"])
-    writeTemplate(h.factoryHome, n);
-  await h.app.templates.scan();
+    writeProfile(h.factoryHome, n);
+  await h.app.profiles.scan();
   const credentialId = randomUUID();
   await h.db.insert(schema.credentials).values({
     id: credentialId,
@@ -74,12 +71,13 @@ test("S7 scenario: a lead spawns a pair, they collaborate, it terminates them an
   });
   await h.app.agents.create(
     {
-      template: "lead",
+      profile: "lead",
       handle: "lead",
       displayName: "Lead",
       description: "",
       reportsTo: "or",
       credential: "scn-cred",
+      projects: ["app"],
       maySpawn: ["tech-lead", "proxy-reviewer", "developer"],
     },
     { kind: "human", ref: "k7x2m9qd", handle: "or" },
@@ -138,61 +136,68 @@ test("S7 scenario: a lead spawns a pair, they collaborate, it terminates them an
   open(leadProc, "sess-lead");
 
   const tl = await call("lead", "spawn_agent", {
-    template: "tech-lead",
+    profile: "tech-lead",
     suffix: "t1",
     description: "Plans the work",
     prompt: "Plan the change and agree it with @proxy-reviewer-r1.",
   });
   const rv = await call("lead", "spawn_agent", {
-    template: "proxy-reviewer",
+    profile: "proxy-reviewer",
     suffix: "r1",
     description: "Reviews the plan",
     prompt: "Review @tech-lead-t1's plan.",
   });
-  expect(tl).toMatchObject({ isError: false, out: { handle: "tech-lead-t1" } });
-  expect(rv).toMatchObject({ isError: false, out: { handle: "proxy-reviewer-r1" } });
+  expect(tl).toMatchObject({
+    isError: false,
+    out: { handle: expect.stringMatching(/^tech-lead-t1-/) },
+  });
+  expect(rv).toMatchObject({
+    isError: false,
+    out: { handle: expect.stringMatching(/^proxy-reviewer-r1-/) },
+  });
+  // Spawned handles end in a random suffix: the scenario uses the returned ones.
+  const TL: string = tl.out.handle;
+  const RV: string = rv.out.handle;
   // The first child hears (held) of the second joining; the second finds the first already there.
   const joined = async (handle: string, about: string) => {
     const subject = await agentRowOf(h.app, about);
     return (await rows(handle, "peer_joined")).filter((m) => m.subjectAgentId === subject?.id);
   };
-  expect(await joined("tech-lead-t1", "proxy-reviewer-r1")).toHaveLength(1);
-  expect(await joined("proxy-reviewer-r1", "tech-lead-t1")).toHaveLength(0);
+  expect(await joined(TL, RV)).toHaveLength(1);
+  expect(await joined(RV, TL)).toHaveLength(0);
   await close("lead", leadProc, "Spawned the pair.");
 
   // 2. The tech lead (woken by its brief) messages the reviewer, who wakes and replies; the plan lands in the repo.
-  await settle("tech-lead-t1");
-  await settle("proxy-reviewer-r1");
-  const tlProc = procOf("tech-lead-t1");
-  const rvProc = procOf("proxy-reviewer-r1");
+  await settle(TL);
+  await settle(RV);
+  const tlProc = procOf(TL);
+  const rvProc = procOf(RV);
   expect(tlProc.sent.flat().some((m) => m.kind === "message" && handleOf(m.from) === "@lead")).toBe(
     true,
   );
   open(tlProc, "sess-tl");
   open(rvProc, "sess-rv");
-  const ask = await call("tech-lead-t1", "send_message", {
-    to: ["proxy-reviewer-r1"],
+  const ask = await call(TL, "send_message", {
+    to: [RV],
     body: "Is plan.md the right scope?",
   });
   expect(ask.isError).toBe(false);
-  await close("proxy-reviewer-r1", rvProc); // the message waits for the turn boundary, then wakes it
+  await close(RV, rvProc); // the message waits for the turn boundary, then wakes it
   expect(
-    rvProc.sent.flat().some((m) => m.kind === "message" && handleOf(m.from) === "@tech-lead-t1"),
+    rvProc.sent.flat().some((m) => m.kind === "message" && handleOf(m.from) === `@${TL}`),
   ).toBe(true);
   open(rvProc, "sess-rv");
-  const reply = await call("proxy-reviewer-r1", "send_message", {
-    to: ["tech-lead-t1"],
+  const reply = await call(RV, "send_message", {
+    to: [TL],
     body: "Yes, ship it.",
   });
   expect(reply.isError).toBe(false);
-  await close("proxy-reviewer-r1", rvProc, "Approved the plan.");
+  await close(RV, rvProc, "Approved the plan.");
 
   writeFileSync(path.join(repo, "plan.md"), "# Plan\n");
-  await close("tech-lead-t1", tlProc, "Plan written to plan.md");
+  await close(TL, tlProc, "Plan written to plan.md");
   expect(
-    tlProc.sent
-      .flat()
-      .some((m) => m.kind === "message" && handleOf(m.from) === "@proxy-reviewer-r1"),
+    tlProc.sent.flat().some((m) => m.kind === "message" && handleOf(m.from) === `@${RV}`),
   ).toBe(true);
 
   // 3. The lead's next batches carry member updates from both children. The reviewer's came first and opened a turn;
@@ -204,12 +209,12 @@ test("S7 scenario: a lead spawns a pair, they collaborate, it terminates them an
     .flat()
     .filter((m) => m.kind === "member_update")
     .map((m) => handleOf(m.from));
-  expect(updates).toContain("@tech-lead-t1");
-  expect(updates).toContain("@proxy-reviewer-r1");
+  expect(updates).toContain(`@${TL}`);
+  expect(updates).toContain(`@${RV}`);
 
   // 4. The lead terminates both and spawns the developer.
   leadProc.emit(ev.turn());
-  for (const handle of ["tech-lead-t1", "proxy-reviewer-r1"]) {
+  for (const handle of [TL, RV]) {
     expect(await call("lead", "terminate_agent", { target: handle })).toMatchObject({
       isError: false,
       out: { handle, status: "terminated" },
@@ -224,29 +229,33 @@ test("S7 scenario: a lead spawns a pair, they collaborate, it terminates them an
     expect(procOf(handle).stopped).toBe(true);
   }
   const dev = await call("lead", "spawn_agent", {
-    template: "developer",
+    profile: "developer",
     suffix: "d1",
     description: "Implements the plan",
     prompt: "Implement plan.md",
   });
-  expect(dev).toMatchObject({ isError: false, out: { handle: "developer-d1" } });
+  expect(dev).toMatchObject({
+    isError: false,
+    out: { handle: expect.stringMatching(/^developer-d1-/) },
+  });
+  const DEV: string = dev.out.handle;
   await close("lead", leadProc);
 
   // 5. The developer works on its own worktree of the repo (the test stands in for its Bash tool).
-  await settle("developer-d1");
-  const devProc = procOf("developer-d1");
+  await settle(DEV);
+  const devProc = procOf(DEV);
   expect(
     devProc.sent
       .flat()
       .some((m) => handleOf(m.from) === "@lead" && m.body.includes("Implement plan.md")),
   ).toBe(true);
   open(devProc, "sess-dev");
-  const wt = path.join(repo, ".worktrees", "developer-d1-impl");
+  const wt = path.join(repo, ".worktrees", `${DEV}-impl`);
   git(repo, "worktree", "add", wt, "-b", "impl");
   writeFileSync(path.join(wt, "feature.txt"), "done\n");
   git(wt, "add", "-A");
   git(wt, "commit", "-q", "-m", "implement plan");
-  await close("developer-d1", devProc, "Committed on impl");
+  await close(DEV, devProc, "Committed on impl");
   await settle("lead");
   await turn("lead", leadProc); // the developer's update opened a turn
 
@@ -260,11 +269,11 @@ test("S7 scenario: a lead spawns a pair, they collaborate, it terminates them an
       .filter((m) => m.kind === "member_update")
       .map((m) => handleOf(m.from)),
   );
-  expect([...heard].sort()).toEqual(["@developer-d1", "@proxy-reviewer-r1", "@tech-lead-t1"]);
+  expect([...heard].sort()).toEqual([`@${DEV}`, `@${RV}`, `@${TL}`]);
   expect(await rows("lead", "peer_left")).toEqual([]);
   expect((await batches("lead")).flat().filter((m) => m.kind === "peer_left")).toEqual([]);
 
-  const peers = await call("developer-d1", "list_peers", {});
+  const peers = await call(DEV, "list_peers", {});
   expect(
     peers.out.peers
       .filter((p: { kind: string }) => p.kind === "agent")

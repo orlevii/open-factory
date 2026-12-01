@@ -45,9 +45,9 @@ async function walk(root: string, rel = ""): Promise<string[]> {
   return out;
 }
 
-export async function templateTargets(tplDir: string): Promise<{ from: string; to: string }[]> {
+export async function profileTargets(dir: string): Promise<{ from: string; to: string }[]> {
   const out: { from: string; to: string }[] = [];
-  const agents = path.join(tplDir, "AGENTS.md");
+  const agents = path.join(dir, "AGENTS.md");
   if (
     await lstat(agents).then(
       () => true,
@@ -55,8 +55,8 @@ export async function templateTargets(tplDir: string): Promise<{ from: string; t
     )
   )
     out.push({ from: agents, to: "AGENTS.md" });
-  for (const r of await walk(path.join(tplDir, "files"))) {
-    out.push({ from: path.join(tplDir, "files", r), to: r });
+  for (const r of await walk(path.join(dir, "files"))) {
+    out.push({ from: path.join(dir, "files", r), to: r });
   }
   return out;
 }
@@ -68,14 +68,14 @@ export async function writeTargets(
 ): Promise<void> {
   const safe = new SafeFs(workdir);
   for (const t of targets) {
-    // The source is factory-owned or the human's template dir (trusted); only the workdir side is guarded.
+    // The source is factory-owned or the human's profile dir (trusted); only the workdir side is guarded.
     const st = await lstat(t.from);
     if (st.isSymbolicLink()) await safe.link(t.to, await readlink(t.from));
     else await safe.writeFile(t.to, await readFile(t.from), st.mode & 0o777);
   }
 }
 
-/** Copies the workdir files an incoming template would change into `<backupRoot>/<stamp>/`.
+/** Copies the workdir files an incoming profile would change into `<backupRoot>/<stamp>/`.
  *  A symlink is backed up as a symlink, never its target's bytes. Returns that absolute dir, or
  *  undefined when nothing differed. */
 export async function backupDiffering(

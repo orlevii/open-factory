@@ -5,13 +5,13 @@ import { agentRefParams } from "@/features/agents/ref-params";
 import { agentConfigQueryOptions } from "@/features/config/api";
 import { AgentConfigPage } from "@/features/config/config-page";
 import { NO_AGENT_LINE } from "@/features/config/messages";
+import { profilesQueryOptions } from "@/features/profiles/api";
 import { agentDetailQueryOptions } from "@/features/session/api";
 import {
   credentialsQueryOptions,
   factorySettingsQueryOptions,
   secretsQueryOptions,
 } from "@/features/settings/api";
-import { templatesQueryOptions } from "@/features/templates/api";
 import { libraryQueryOptions } from "@/lib/library";
 
 // `$ref_` keeps this page out of the session view's layout: it's a sibling of Usage, not a child.
@@ -21,7 +21,7 @@ export const Route = createFileRoute("/_app/agents/$ref_/config")({
     const qc = context.queryClient;
     // The file tabs' editor chunk loads with the data on a real visit; a hover elsewhere doesn't fetch it. A failed
     // load is the editor's to handle (it falls back to the textarea).
-    if (!preload) import("@/features/templates/code-editor").catch(() => {});
+    if (!preload) import("@/components/code-editor/code-editor").catch(() => {});
     try {
       // In parallel: the config and the factory defaults its Run settings rows inherit (a prefetch never throws, so
       // the defaults failing to load never stops the page; the rows fall back to the config's `effective`).
@@ -38,7 +38,7 @@ export const Route = createFileRoute("/_app/agents/$ref_/config")({
     void qc.prefetchQuery(libraryQueryOptions);
     void qc.prefetchQuery(secretsQueryOptions);
     void qc.prefetchQuery(credentialsQueryOptions);
-    void qc.prefetchQuery(templatesQueryOptions);
+    void qc.prefetchQuery(profilesQueryOptions);
   },
   notFoundComponent: NotFound,
   component: ConfigRoute,

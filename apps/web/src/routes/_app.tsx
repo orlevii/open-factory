@@ -10,7 +10,7 @@ import { onRestartFrame, resetRestartLatch } from "@/features/agents/lifecycle";
 import { RestartConfirmHost } from "@/features/agents/restart-confirm";
 import { enqueueStatusFrame, installStatusFrameFlush } from "@/features/agents/status-frames";
 import { onChatChanged } from "@/features/chat/use-chat";
-import { agentConfigQueryOptions, templateConfigQueryOptions } from "@/features/config/api";
+import { agentConfigQueryOptions } from "@/features/config/api";
 import { useInboxNotifier } from "@/features/inbox/notifications";
 import { createOrgToasts } from "@/features/org/org-toasts";
 import { CommandPalette } from "@/features/palette/command-palette";
@@ -20,6 +20,7 @@ import {
   principalsQueryOptions,
   requestPrincipal,
 } from "@/features/principals/api";
+import { profilesQueryOptions } from "@/features/profiles/api";
 import { summaryFromAgentsList } from "@/features/session/api";
 import { invalidateCommands } from "@/features/session/commands";
 import { dropUploadsExcept } from "@/features/session/uploads";
@@ -137,38 +138,29 @@ function AppLayout() {
           void qc.invalidateQueries({ queryKey: ["users"] });
           void qc.invalidateQueries({ queryKey: ["invites"] });
         }
-        // I2 §12.4: an open Configuration page (or template tab) refetches; nothing else reads these keys.
+        // I2 §12.4: an open Configuration page refetches; nothing else reads these keys. A profile is copied, never
+        // live under an agent, so a profile save sends no frame.
         if (m.type === "config_changed") {
-          // I5 §9.5: a template or agent change moves the Skills lists and used-by counts.
+          // I5 §9.5: an agent change moves the Skills lists and used-by counts.
           invalidateLibrary(qc);
           if (m.agent)
             void qc.invalidateQueries({
               queryKey: agentConfigQueryOptions(m.agent).queryKey,
               exact: true,
             });
-          if (m.template) {
-            const template = m.template;
-            void qc.invalidateQueries({
-              queryKey: templateConfigQueryOptions(template).queryKey,
-              exact: true,
-            });
-            // An agent's may_spawn names templates, and its issues say which are valid: an open agent page refetches
-            // (no agent config names its template any more). Only mounted queries refetch.
-            void qc.invalidateQueries({ queryKey: ["agent-config"] });
-          }
         }
         // I7: an agent changed the org: one merged toast per actor window; the lists it touched refetch.
         if (m.type === "org_action") {
           // The toast shows up 2 s from now: by then the cache knows who these are.
           requestPrincipal(qc, m.by);
-          if (m.action !== "template_created") requestPrincipal(qc, m.subject);
+          if (m.action !== "profile_created") requestPrincipal(qc, m.subject);
           orgToasts.onOrgAction(m);
           // An org action means an agent exists: only a cache still saying otherwise needs the refetch.
           if (qc.getQueryData(setupQueryOptions.queryKey)?.hasAgent === false)
             void qc.invalidateQueries({ queryKey: setupQueryOptions.queryKey });
-          if (m.action === "template_created")
+          if (m.action === "profile_created")
             void qc.invalidateQueries(
-              { queryKey: ["templates"], exact: true },
+              { queryKey: profilesQueryOptions.queryKey, exact: true },
               { cancelRefetch: false },
             );
           else {

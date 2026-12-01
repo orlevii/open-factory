@@ -251,7 +251,6 @@ const chat = (handle: string, name: string, o: Record<string, unknown> = {}) => 
     ref: refFor(handle),
     handle: handle,
     displayName: name,
-    template: handle,
     avatarVersion: null,
     color: null,
     kind: "persistent",

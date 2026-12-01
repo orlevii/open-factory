@@ -1,0 +1,464 @@
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import path from "node:path";
+import { schema } from "@open-factory/db";
+import type { Actor } from "@open-factory/shared";
+import { eq } from "drizzle-orm";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { parse } from "yaml";
+import { agentRecords } from "../../principals/principal-store.ts";
+import { makeTestApp } from "../../test/helpers.ts";
+import { seedTestUser } from "../../test/principals.ts";
+import { callTool, mcpCall } from "../testing/mcp-client.ts";
+
+const PROFILE_TOOLS = [
+  "list_profiles",
+  "get_profile",
+  "create_profile",
+  "write_profile_file",
+  "delete_profile",
+];
+const TOKEN = "sk-ant-oat01-tpl";
+const SECRET = "sekrit-profile-1";
+
+let t: Awaited<ReturnType<typeof makeTestApp>>;
+let url: string;
+let repo: string;
+const human: Actor = { kind: "human", ref: "k7x2m9qd", handle: "or" };
+const tok: Record<string, string> = {};
+const row = async (handle: string) => {
+  const [r] = await agentRecords(t.db).where(eq(schema.principals.handle, handle));
+  if (!r) throw new Error(`no agent ${handle}`);
+  return r;
+};
+const dirOf = (name: string) => path.join(t.factoryHome, "profiles", name);
+const read = (name: string, file: string) => readFileSync(path.join(dirOf(name), file), "utf8");
+const call = async (who: string, name: string, args: object) => {
+  const r = await callTool(url, tok[who] as string, name, args);
+  const text = r.content[0]?.text ?? "";
+  return { err: r.isError === true, text, json: r.isError ? undefined : JSON.parse(text) };
+};
+const names = async (who: string) =>
+  (
+    (await mcpCall(url, tok[who] as string, "tools/list", {})).json.result.tools as {
+      name: string;
+    }[]
+  ).map((x) => x.name);
+const frames = () => vi.spyOn(t.app.bus, "publishAll");
+const orgFrames = (spy: ReturnType<typeof frames>) =>
+  spy.mock.calls.map(([m]) => m).filter((m) => m.type === "org_action");
+const hashOf = async (who: string, name: string, file: string) =>
+  (await call(who, "get_profile", { name })).json.files[file].hash as string;
+const writeProfile = (name: string, yaml: string) => {
+  mkdirSync(dirOf(name), { recursive: true });
+  writeFileSync(path.join(dirOf(name), "profile.yaml"), yaml);
+  writeFileSync(path.join(dirOf(name), "AGENTS.md"), `# ${name}\n`);
+};
+const leaks = () => [TOKEN, SECRET, t.factoryHome, t.config.hostClaudeDir, homedir(), repo];
+
+beforeAll(async () => {
+  t = await makeTestApp();
+  await seedTestUser(t.db, "or");
+  url = `http://127.0.0.1:${t.app.agentListener.port}`;
+  const credId = randomUUID();
+  await t.db.insert(schema.credentials).values({
+    id: credId,
+    name: "work",
+    kind: "oauth_token",
+    valueEnc: t.app.vault.seal(TOKEN, `credentials:${credId}`),
+  });
+  await t.app.secrets.put("S", SECRET);
+  repo = mkdtempSync(path.join(tmpdir(), "repo-"));
+  await t.app.projects.create({ name: "site", hostPath: repo });
+  // A valid source profile with a skill and a files/ folder (which a copy leaves behind).
+  writeProfile("dev", "display_name: Developer\ndescription: The source\nruntime: docker\n");
+  writeFileSync(path.join(dirOf("dev"), "AGENTS.md"), "# Developer\n\nWrite code.\n");
+  writeFileSync(path.join(dirOf("dev"), "settings.json"), "{}");
+  mkdirSync(path.join(dirOf("dev"), "skills", "helper"), { recursive: true });
+  writeFileSync(
+    path.join(dirOf("dev"), "skills", "helper", "SKILL.md"),
+    "---\nname: helper\ndescription: helps\n---\nBody\n",
+  );
+  mkdirSync(path.join(dirOf("dev"), "files"), { recursive: true });
+  writeFileSync(path.join(dirOf("dev"), "files", "note.txt"), "not copied");
+  writeProfile("lead", "description: Leads\nruntime: docker\n");
+  await t.app.profiles.scan();
+  const create = (handle: string, extra: object = {}) =>
+    t.app.agents.create(
+      {
+        profile: "dev",
+        handle,
+        displayName: handle,
+        description: "",
+        reportsTo: "or",
+        credential: "work",
+        ...extra,
+      },
+      human,
+    );
+  await create("hr-bot");
+  await t.app.agents.update(await t.refOf("hr-bot"), { manageOrg: true }, human);
+  await create("plain");
+  // The agent Save as profile copies: a credential, a project and a spawn list, none of which a profile keeps.
+  await create("seasoned", { displayName: "Seasoned", projects: ["site"], maySpawn: ["lead"] });
+  for (const s of ["hr-bot", "plain"]) tok[s] = t.app.agentTokens.mint((await row(s)).id).token;
+});
+afterAll(() => t.close());
+
+test("only a manage_org caller lists the profile tools; no template tool is registered", async () => {
+  const plain = await names("plain");
+  for (const n of PROFILE_TOOLS) expect(plain).not.toContain(n);
+  const hr = await names("hr-bot");
+  for (const n of PROFILE_TOOLS) expect(hr).toContain(n);
+  for (const n of ["list_templates", "get_template", "create_template", "write_template_file"])
+    expect(hr).not.toContain(n);
+});
+
+test("list_profiles lists name, display name, description and validity", async () => {
+  const r = await call("hr-bot", "list_profiles", {});
+  expect(r.json).toContainEqual({
+    name: "dev",
+    display_name: "Developer",
+    description: "The source",
+    valid: true,
+  });
+  expect(r.json).toContainEqual({
+    name: "lead",
+    display_name: "lead",
+    description: "Leads",
+    valid: true,
+  });
+});
+
+test("get_profile returns the files with hashes, the issues and the config", async () => {
+  const r = await call("hr-bot", "get_profile", { name: "dev" });
+  expect(r.json).toMatchObject({
+    name: "dev",
+    files: {
+      "profile.yaml": { content: expect.stringContaining("The source"), hash: expect.any(String) },
+      "AGENTS.md": { content: "# Developer\n\nWrite code.\n", hash: expect.any(String) },
+      "mcp.json": null,
+    },
+    issues: [],
+    config: {
+      displayName: "Developer",
+      description: "The source",
+      runtime: "docker",
+      bundledSkills: ["helper"],
+    },
+  });
+  expect((await call("hr-bot", "get_profile", { name: "nope" })).text).toBe(
+    "Profile nope not found.",
+  );
+});
+
+test("create_profile without from writes the scaffold, lists it and publishes profile_created", async () => {
+  const spy = frames();
+  try {
+    const r = await call("hr-bot", "create_profile", {
+      name: "scaffold",
+      display_name: "Scaffold",
+      description: "Fresh",
+    });
+    expect(r.err, r.text).toBe(false);
+    expect(r.json).toEqual({ name: "scaffold", issues: [] });
+    expect(parse(read("scaffold", "profile.yaml"))).toEqual({
+      display_name: "Scaffold",
+      description: "Fresh",
+    });
+    expect(read("scaffold", "AGENTS.md")).toBe("# Scaffold\n");
+    expect((await call("hr-bot", "list_profiles", {})).json).toContainEqual(
+      expect.objectContaining({ name: "scaffold", valid: true }),
+    );
+    expect(orgFrames(spy)).toEqual([
+      {
+        type: "org_action",
+        action: "profile_created",
+        by: await t.refOf("hr-bot"),
+        subject: "scaffold",
+      },
+    ]);
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+test("create_profile with from copies the files and skills, rewrites the identity and leaves files/ behind", async () => {
+  const r = await call("hr-bot", "create_profile", {
+    name: "copy-of-dev",
+    display_name: "Copy",
+    description: "A copy",
+    from: "dev",
+  });
+  expect(r.err, r.text).toBe(false);
+  expect(r.json.name).toBe("copy-of-dev");
+  const yaml = parse(read("copy-of-dev", "profile.yaml"));
+  expect(yaml).toMatchObject({ display_name: "Copy", description: "A copy", runtime: "docker" });
+  expect(read("copy-of-dev", "AGENTS.md")).toBe(read("dev", "AGENTS.md"));
+  expect(read("copy-of-dev", "settings.json")).toBe("{}");
+  expect(existsSync(path.join(dirOf("copy-of-dev"), "skills", "helper", "SKILL.md"))).toBe(true);
+  expect(existsSync(path.join(dirOf("copy-of-dev"), "files"))).toBe(false);
+});
+
+test("create_profile from_agent saves the agent as a profile without its credential, projects and may_spawn", async () => {
+  const spy = frames();
+  try {
+    const r = await call("hr-bot", "create_profile", {
+      name: "seasoned-dev",
+      description: "Saved from an agent",
+      from_agent: await t.refOf("seasoned"),
+    });
+    expect(r.err, r.text).toBe(false);
+    expect(r.json.name).toBe("seasoned-dev");
+    const yaml = parse(read("seasoned-dev", "profile.yaml"));
+    expect(yaml).toMatchObject({
+      display_name: "Seasoned",
+      description: "Saved from an agent",
+      runtime: "docker",
+    });
+    for (const gone of ["credential", "projects", "may_spawn"])
+      expect(yaml).not.toHaveProperty(gone);
+    expect(read("seasoned-dev", "AGENTS.md")).toBe(read("dev", "AGENTS.md"));
+    expect((await call("hr-bot", "list_profiles", {})).json).toContainEqual(
+      expect.objectContaining({ name: "seasoned-dev", valid: true }),
+    );
+    expect(orgFrames(spy)).toEqual([
+      {
+        type: "org_action",
+        action: "profile_created",
+        by: await t.refOf("hr-bot"),
+        subject: "seasoned-dev",
+      },
+    ]);
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+test("create_profile from_agent takes a handle and refuses someone who isn't an agent", async () => {
+  const r = await call("hr-bot", "create_profile", {
+    name: "plain-copy",
+    description: "Plain",
+    from_agent: "@plain",
+  });
+  expect(r.err, r.text).toBe(false);
+  expect(existsSync(dirOf("plain-copy"))).toBe(true);
+  const ghost = await call("hr-bot", "create_profile", {
+    name: "ghost-copy",
+    description: "Ghost",
+    from_agent: "@ghost",
+  });
+  expect(ghost.err).toBe(true);
+  expect(existsSync(dirOf("ghost-copy"))).toBe(false);
+});
+
+test("create_profile refuses an existing name, a missing source, a reserved name and both sources, and writes nothing", async () => {
+  expect((await call("hr-bot", "create_profile", { name: "dev", description: "Again" })).text).toBe(
+    "name: A profile with this name exists.",
+  );
+  expect(
+    (await call("hr-bot", "create_profile", { name: "dev", description: "Self", from: "dev" }))
+      .text,
+  ).toBe("name: A profile with this name exists.");
+  expect(
+    (await call("hr-bot", "create_profile", { name: "gone", description: "G", from: "nope" })).text,
+  ).toBe("Profile nope not found.");
+  const reserved = await call("hr-bot", "create_profile", { name: "new", description: "N" });
+  expect(reserved.err).toBe(true);
+  expect(reserved.text).toBe(
+    "Input validation error: Invalid arguments for tool create_profile: name: That name is reserved.",
+  );
+  const noDescription = await call("hr-bot", "create_profile", { name: "undescribed" });
+  expect(noDescription.err).toBe(true);
+  expect(noDescription.text).toContain("description");
+  const both = await call("hr-bot", "create_profile", {
+    name: "both",
+    description: "B",
+    from: "dev",
+    from_agent: "@plain",
+  });
+  expect(both.err).toBe(true);
+  expect(both.text).toContain("Pick a profile or an agent to copy, not both.");
+  for (const n of ["new", "gone", "undescribed", "both"]) expect(existsSync(dirOf(n))).toBe(false);
+});
+
+test("create_profile from an invalid source says so and leaves no folder", async () => {
+  writeProfile("broken", "description: Broken\nruntime: docker\n");
+  writeFileSync(path.join(dirOf("broken"), "settings.json"), "{ not json");
+  const r = await call("hr-bot", "create_profile", {
+    name: "copy-of-broken",
+    description: "Copy",
+    from: "broken",
+  });
+  expect(r).toMatchObject({ err: true, text: "Profile broken has errors; fix it first." });
+  expect(existsSync(dirOf("copy-of-broken"))).toBe(false);
+});
+
+test("write_profile_file writes the file, returns its new hash, and get_profile reads that hash back", async () => {
+  const base = await hashOf("hr-bot", "dev", "AGENTS.md");
+  const r = await call("hr-bot", "write_profile_file", {
+    name: "dev",
+    file: "AGENTS.md",
+    content: "# Developer\n\nWrite tests too.\n",
+    base_hash: base,
+  });
+  expect(r.err, r.text).toBe(false);
+  expect(read("dev", "AGENTS.md")).toBe("# Developer\n\nWrite tests too.\n");
+  expect(r.json.hash).toBe(await hashOf("hr-bot", "dev", "AGENTS.md"));
+  expect(r.json.hash).not.toBe(base);
+});
+
+test("write_profile_file with a stale hash names the file and refuses the write", async () => {
+  const before = read("dev", "profile.yaml");
+  const r = await call("hr-bot", "write_profile_file", {
+    name: "dev",
+    file: "profile.yaml",
+    content: before.replace("The source", "Changed"),
+    base_hash: "stale",
+  });
+  expect(r).toMatchObject({
+    err: true,
+    text: "profile.yaml changed since you read it; call get_profile again.",
+  });
+  expect(read("dev", "profile.yaml")).toBe(before);
+});
+
+test("write_profile_file can't make a profile run locally; the refusal names the field and writes nothing", async () => {
+  const before = read("dev", "profile.yaml");
+  const r = await call("hr-bot", "write_profile_file", {
+    name: "dev",
+    file: "profile.yaml",
+    content: before.replace("runtime: docker", "runtime: local"),
+    base_hash: await hashOf("hr-bot", "dev", "profile.yaml"),
+  });
+  expect(r.err).toBe(true);
+  expect(r.text).toContain("runtime");
+  expect(read("dev", "profile.yaml")).toBe(before);
+});
+
+test("write_profile_file refuses can_spawn, as an argument and in profile.yaml", async () => {
+  const before = read("dev", "profile.yaml");
+  const arg = await call("hr-bot", "write_profile_file", {
+    name: "dev",
+    file: "AGENTS.md",
+    content: "# Developer\n",
+    base_hash: await hashOf("hr-bot", "dev", "AGENTS.md"),
+    can_spawn: ["dev"],
+  });
+  expect(arg.err).toBe(true);
+  expect(arg.text).toContain("can_spawn");
+  const inYaml = await call("hr-bot", "write_profile_file", {
+    name: "dev",
+    file: "profile.yaml",
+    content: `${before}can_spawn:\n  - dev\n`,
+    base_hash: await hashOf("hr-bot", "dev", "profile.yaml"),
+  });
+  expect(inYaml).toMatchObject({ err: true, text: "profile.can_spawn: Unknown field." });
+  expect(read("dev", "profile.yaml")).toBe(before);
+});
+
+test("write_profile_file refuses a settings.json key outside the allowlist and leaves the file untouched", async () => {
+  const before = read("dev", "settings.json");
+  const r = await call("hr-bot", "write_profile_file", {
+    name: "dev",
+    file: "settings.json",
+    content: JSON.stringify({ hooks: { PreToolUse: [] } }),
+    base_hash: await hashOf("hr-bot", "dev", "settings.json"),
+  });
+  expect(r.err).toBe(true);
+  expect(r.text).toMatch(/hooks/);
+  expect(read("dev", "settings.json")).toBe(before);
+});
+
+test("write_profile_file refuses AGENTS.md over 256 KiB in the schema, and publishes no org_action", async () => {
+  const before = read("dev", "AGENTS.md");
+  const big = await call("hr-bot", "write_profile_file", {
+    name: "dev",
+    file: "AGENTS.md",
+    content: "x".repeat(256 * 1024 + 1),
+    base_hash: await hashOf("hr-bot", "dev", "AGENTS.md"),
+  });
+  expect(big.err).toBe(true);
+  expect(big.text).toContain("256 KiB");
+  expect(read("dev", "AGENTS.md")).toBe(before);
+  const spy = frames();
+  try {
+    await call("hr-bot", "write_profile_file", {
+      name: "dev",
+      file: "AGENTS.md",
+      content: "# Developer\n",
+      base_hash: await hashOf("hr-bot", "dev", "AGENTS.md"),
+    });
+    expect(orgFrames(spy)).toEqual([]);
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+test("delete_profile of a profile someone may spawn is refused with the names, and nothing is deleted", async () => {
+  const r = await call("hr-bot", "delete_profile", { name: "lead" });
+  expect(r).toMatchObject({
+    err: true,
+    text: `Can't delete lead: <@${await t.refOf("seasoned")}|seasoned> may spawn it. Remove it from their Spawning first.`,
+  });
+  expect(existsSync(dirOf("lead"))).toBe(true);
+});
+
+test("delete_profile deletes a profile nobody may spawn; a second delete is not found", async () => {
+  const r = await call("hr-bot", "delete_profile", { name: "scaffold" });
+  expect(r.err, r.text).toBe(false);
+  expect(r.json).toEqual({ name: "scaffold", deleted: true });
+  expect(existsSync(dirOf("scaffold"))).toBe(false);
+  expect((await call("hr-bot", "list_profiles", {})).json).not.toContainEqual(
+    expect.objectContaining({ name: "scaffold" }),
+  );
+  expect((await call("hr-bot", "delete_profile", { name: "scaffold" })).text).toBe(
+    "Profile scaffold not found.",
+  );
+});
+
+test("no profile tool result holds a secret value, a credential token or a host path", async () => {
+  writeFileSync(
+    path.join(dirOf("lead"), "mcp.json"),
+    JSON.stringify({ mcpServers: { gh: { command: "gh", env: { T: "$" + "{S}" } } } }),
+  );
+  await t.app.profiles.scan();
+  // [tool, args, expectError]: only the calls marked true are meant to fail; every other call must succeed.
+  const calls: [string, object, boolean][] = [
+    ["list_profiles", {}, false],
+    ["get_profile", { name: "lead" }, false],
+    ["get_profile", { name: "dev" }, false],
+    ["create_profile", { name: "scan-1", description: "S" }, false],
+    ["create_profile", { name: "scan-2", description: "S", from: "lead" }, false],
+    ["create_profile", { name: "scan-3", description: "S", from_agent: "@seasoned" }, false],
+    ["get_profile", { name: "scan-3" }, false],
+    ["delete_profile", { name: "scan-1" }, false],
+    ["delete_profile", { name: "lead" }, true],
+    ["get_profile", { name: "nope" }, true],
+    ["create_profile", { name: "scan-2", description: "S" }, true],
+    [
+      "write_profile_file",
+      { name: "lead", file: "settings.json", content: "{}", base_hash: "stale" },
+      true,
+    ],
+  ];
+  for (const [name, args, expectError] of calls) {
+    const r = await call("hr-bot", name, args);
+    expect(r.err, `${name} ${expectError ? "should have failed" : `failed: ${r.text}`}`).toBe(
+      expectError,
+    );
+    for (const bad of leaks()) expect(r.text, `${name} leaked ${bad}`).not.toContain(bad);
+  }
+  const g = await call("hr-bot", "get_profile", { name: "lead" });
+  const written = await call("hr-bot", "write_profile_file", {
+    name: "lead",
+    file: "AGENTS.md",
+    content: "# Lead\n",
+    base_hash: g.json.files["AGENTS.md"].hash,
+  });
+  expect(written.err, written.text).toBe(false);
+  for (const r of [g, written])
+    for (const bad of leaks()) expect(r.text, `leaked ${bad}`).not.toContain(bad);
+  expect(g.text).toContain("$" + "{S}");
+});

@@ -31,9 +31,9 @@ const api = (data: unknown) =>
   });
 
 const full = library([
-  hostGroup([skill("lint", { usedBy: { templates: 1, agents: 190 } })]),
+  hostGroup([skill("lint", { usedBy: { profiles: 1, agents: 190 } })]),
   sourceGroup(source("skills"), [skill("review"), skill("deploy")]),
-  { group: "template:dev", kind: "template", template: "dev", skills: [skill("local")] },
+  { group: "profile:dev", kind: "profile", profile: "dev", skills: [skill("local")] },
   { group: "unknown", kind: "unknown", skills: [skill("ghost", { state: "missing" })] },
 ]);
 
@@ -44,10 +44,10 @@ async function open(data: unknown = full) {
   return { ...r, mocks };
 }
 
-test("groups render in order: Host, each source, Template dev, Unknown, each a list named by its header", async () => {
+test("groups render in order: Host, each source, Profile dev, Unknown, each a list named by its header", async () => {
   await open();
   await screen.findByRole("button", { name: /^lint/ });
-  const lists = ["Host", "acme/skills", "Template dev", "Unknown"].map((name) =>
+  const lists = ["Host", "acme/skills", "Profile dev", "Unknown"].map((name) =>
     screen.getByRole("list", { name }),
   );
   lists.slice(1).forEach((list, i) => {
@@ -126,16 +126,16 @@ test("a row says what uses it: zero kinds are left out, 'Not used' when none, an
   await open(
     library([
       hostGroup([
-        skill("both", { usedBy: { templates: 3, agents: 2 } }),
-        skill("agents-only", { usedBy: { templates: 0, agents: 2 } }),
-        skill("many", { usedBy: { templates: 0, agents: 190 } }),
+        skill("both", { usedBy: { profiles: 3, agents: 2 } }),
+        skill("agents-only", { usedBy: { profiles: 0, agents: 2 } }),
+        skill("many", { usedBy: { profiles: 0, agents: 190 } }),
         skill("idle"),
       ]),
     ]),
   );
   // getByText collapses a non-breaking space to a plain one, so the exact text is read from the node.
-  expect((await screen.findByText("Used by 3 templates · 2 agents")).textContent).toBe(
-    "Used by 3\u00a0templates · 2\u00a0agents",
+  expect((await screen.findByText("Used by 3 profiles · 2 agents")).textContent).toBe(
+    "Used by 3\u00a0profiles · 2\u00a0agents",
   );
   expect(screen.getByText("Used by 2 agents").textContent).toBe("Used by 2\u00a0agents");
   expect(screen.getByText("Used by 190 agents").textContent).toBe("Used by 190\u00a0agents");
@@ -341,7 +341,7 @@ test("the filter lists skills whose name or description holds it, leaves out gro
   await waitFor(() => expect(screen.getByRole("button", { name: /^review/ })).toBeInTheDocument());
   expect(screen.queryByRole("button", { name: /^deploy/ })).toBeNull();
   expect(screen.queryByRole("list", { name: "Host" })).toBeNull();
-  expect(screen.queryByRole("list", { name: "Template dev" })).toBeNull();
+  expect(screen.queryByRole("list", { name: "Profile dev" })).toBeNull();
   await userEvent.clear(screen.getByRole("searchbox", { name: "Search skills" }));
   await userEvent.type(screen.getByRole("searchbox", { name: "Search skills" }), "lint desc");
   await waitFor(() => expect(screen.getByRole("button", { name: /^lint/ })).toBeInTheDocument());

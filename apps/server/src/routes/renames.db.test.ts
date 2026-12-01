@@ -13,11 +13,11 @@ let frames: ServerMessage[];
 beforeEach(async () => {
   h = await makeTestApp();
   or = await signUp(h.app, { handle: "or" });
-  const dir = path.join(h.factoryHome, "templates/lead");
+  const dir = path.join(h.factoryHome, "profiles/lead");
   mkdirSync(dir, { recursive: true });
   writeFileSync(
-    path.join(dir, "template.yaml"),
-    "name: lead\ndisplay_name: Lead\nruntime: local\n",
+    path.join(dir, "profile.yaml"),
+    "display_name: Lead\ndescription: Leads.\nruntime: local\n",
   );
   writeFileSync(path.join(dir, "AGENTS.md"), "# Lead\n");
   const credId = randomUUID();
@@ -33,7 +33,7 @@ beforeEach(async () => {
 afterEach(() => h.close());
 
 const newAgent = () => ({
-  template: "lead",
+  profile: "lead",
   description: "",
   reportsTo: or.user.ref,
   credential: "work",

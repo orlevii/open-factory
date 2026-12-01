@@ -110,7 +110,7 @@ test("GET /api/library/skills lists the host group with descriptions and the hos
     group: "host",
     kind: "host",
     skills: [
-      { name: "tdd", description: "about tdd", state: "ok", usedBy: { templates: 0, agents: 0 } },
+      { name: "tdd", description: "about tdd", state: "ok", usedBy: { profiles: 0, agents: 0 } },
     ],
   });
 });

@@ -13,7 +13,7 @@ afterEach(() => off());
 
 const trigger = () => screen.getByRole("combobox", { name: "Effort" });
 
-test("with an unset label (a template's) it is the first item; without one an unset effort shows nothing", () => {
+test("with an unset label (a profile's) it is the first item; without one an unset effort shows nothing", () => {
   const { unmount } = render(
     <ScopeHarness>
       <EffortField unsetLabel="Claude Code default" />

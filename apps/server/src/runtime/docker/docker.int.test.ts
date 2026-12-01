@@ -34,7 +34,7 @@ import { CLAUDE_PID_FILE } from "./exec-transport.ts";
  * production wiring: buildApp (or the real server entry), the dockerode adapter, ContainerManager, the exec transport,
  * the Claude driver, AgentRuntimes and the Supervisor. The fake claude reaches the container through the real paths
  * only: it is copied into the agent's workdir (a checked mount at path parity), `FACTORY_DOCKER_CLAUDE_BIN` points at
- * it, and its settings are factory secrets listed in the template. Gated: `FACTORY_DOCKER_TESTS=1`.
+ * it, and its settings are factory secrets listed in the profile. Gated: `FACTORY_DOCKER_TESTS=1`.
  */
 
 const enabled = process.env.FACTORY_DOCKER_TESTS === "1";
@@ -137,10 +137,13 @@ const tmp = (prefix: string) => {
 const until = (check: () => unknown | Promise<unknown>, timeout = 30_000) =>
   vi.waitFor(check, { timeout, interval: 100 });
 
-function writeTemplate(home: string, name: string, yaml: string) {
-  const d = path.join(home, "templates", name);
+function writeProfile(home: string, name: string, yaml: string) {
+  const d = path.join(home, "profiles", name);
   mkdirSync(d, { recursive: true });
-  writeFileSync(path.join(d, "template.yaml"), `name: ${name}\ndisplay_name: ${name}\n${yaml}`);
+  writeFileSync(
+    path.join(d, "profile.yaml"),
+    `display_name: ${name}\ndescription: ${name}.\n${yaml}`,
+  );
   writeFileSync(path.join(d, "AGENTS.md"), `# ${name}\n`);
 }
 
@@ -157,7 +160,7 @@ function gitRepo(): string {
 }
 
 /**
- * A factory (buildApp, the real Claude driver) with one Docker agent `dock` made from a template through the agent
+ * A factory (buildApp, the real Claude driver) with one Docker agent `dock` made from a profile through the agent
  * service. `local` adds the host fake for local agents.
  */
 async function setup(o: {
@@ -180,7 +183,7 @@ async function setup(o: {
   const t = await makeTestApp({ env });
   // Signing up makes the human `or` (principal and user); seeding one as well would take the handle twice.
   const cookie = (await t.signUpUser({ handle: "or" })).cookie;
-  writeTemplate(
+  writeProfile(
     home,
     "dock",
     "runtime: docker\nsecrets:\n  - FAKE_CLAUDE_SCENARIO\n  - FAKE_CLAUDE_DIR\n",
@@ -193,13 +196,13 @@ async function setup(o: {
     valueEnc: t.app.vault.seal("tok-docker", `credentials:${credId}`),
   });
   if (o.grant) await t.app.projects.create({ name: "app", hostPath: gitRepo() });
-  // Creating checks that every secret the template lists is set; the real values name the workdir, known only once the
+  // Creating checks that every secret the profile lists is set; the real values name the workdir, known only once the
   // agent exists, so placeholders hold the names until then.
   await t.app.secrets.put("FAKE_CLAUDE_SCENARIO", "placeholder");
   await t.app.secrets.put("FAKE_CLAUDE_DIR", "placeholder");
   await t.app.agents.create(
     {
-      template: "dock",
+      profile: "dock",
       handle,
       displayName: "Dock",
       description: "",
@@ -229,7 +232,7 @@ async function setup(o: {
  * A factory with a Docker spawner `lead` (may spawn `kid`, granted project `app`) and its spawned Docker agent
  * `kid-<suffix>`, started by its brief and idle. A spawned agent's workdir is created by the spawn and the brief starts
  * it at once, so the fake can't be copied there first: it lives in the project's repo instead, which the child inherits
- * as a checked read-write mount at path parity. Its settings are secrets both templates list (a child holds nothing its
+ * as a checked read-write mount at path parity. Its settings are secrets both profiles list (a child holds nothing its
  * spawner lacks).
  */
 async function setupSpawned(scenario: string | FakeScenario, suffix = "a1") {
@@ -249,8 +252,9 @@ async function setupSpawned(scenario: string | FakeScenario, suffix = "a1") {
   const fake = installFakeClaude({ workdir: repo, scenario });
   expect(fake.bin).toBe(env.FACTORY_DOCKER_CLAUDE_BIN);
   const secrets = "secrets:\n  - FAKE_CLAUDE_SCENARIO\n  - FAKE_CLAUDE_DIR\n";
-  writeTemplate(home, "lead", `runtime: docker\n${secrets}`);
-  writeTemplate(home, "kid", `runtime: docker\nprojects:\n  - app\n${secrets}`);
+  writeProfile(home, "lead", `runtime: docker\n${secrets}`);
+  // The kid lists no projects: a spawned agent takes its spawner's.
+  writeProfile(home, "kid", `runtime: docker\n${secrets}`);
   const credId = crypto.randomUUID();
   await t.db.insert(schema.credentials).values({
     id: credId,
@@ -263,7 +267,7 @@ async function setupSpawned(scenario: string | FakeScenario, suffix = "a1") {
   await t.app.projects.create({ name: "app", hostPath: repo });
   await t.app.agents.create(
     {
-      template: "lead",
+      profile: "lead",
       handle: "lead",
       displayName: "Lead",
       description: "",
@@ -283,7 +287,7 @@ async function setupSpawned(scenario: string | FakeScenario, suffix = "a1") {
 
   const r = await t.app.spawner.spawn(
     leadId,
-    { template: "kid", description: "Does the work", prompt: "Do it", suffix },
+    { profile: "kid", description: "Does the work", prompt: "Do it", suffix },
     null,
   );
   if (!r.ok) throw new Error(r.message);
@@ -746,10 +750,10 @@ docker("Docker runtime (open-factory-base:dev, fake claude)", { timeout: 120_000
     const local = createFakeClaude({ scenario: LONG });
     hostFakes.push(local);
     const w = await setup({ scenario: LONG, local });
-    writeTemplate(w.home, "loc", "runtime: local\n");
+    writeProfile(w.home, "loc", "runtime: local\n");
     await w.app.agents.create(
       {
-        template: "loc",
+        profile: "loc",
         handle: "loc",
         displayName: "Loc",
         description: "",

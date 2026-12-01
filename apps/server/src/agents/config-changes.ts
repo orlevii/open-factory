@@ -147,8 +147,8 @@ export class ConfigChanges {
       log: Pick<RuntimeLog, "error">;
       /** What the Library resolves a merged doc to (spec §8.1), for both sides of a comparison. */
       resolver: Pick<ConfigResolver, "libraryOf">;
-      /** A library change rescans the templates, so their stored issues don't go stale (spec §8.2). */
-      templates: { scan(): Promise<unknown> };
+      /** A library change rescans the profiles, so their stored issues don't go stale (spec §8.2). */
+      profiles: { scan(): Promise<unknown> };
       /** The run defaults a set of factory settings gives (`runDefaultsOf`), for both sides of a defaults change. */
       runDefaults: (s: FactorySettingsValues) => RunDefaults;
     },
@@ -192,7 +192,7 @@ export class ConfigChanges {
 
   /**
    * The Library moved (spec §8.3): a GitHub update, an Undo that restores a name. Called
-   * after the Library lock is released. The templates are rescanned first, so a skill that went missing
+   * after the Library lock is released. The profiles are rescanned first, so a skill that went missing
    * shows as an issue. Then every non-archived, non-terminated agent that uses one of the names gets
    * `apply(agent, by, before, now)`: `before` is what its process started with when it runs, else its effective config
    * now with the changed names' refs replaced by `e.before` (captured by the caller before the mutation); `now` is a
@@ -200,9 +200,9 @@ export class ConfigChanges {
    */
   async libraryChanged(e: { skills?: string[]; by: string; before?: Library }): Promise<void> {
     try {
-      await this.d.templates.scan();
+      await this.d.profiles.scan();
     } catch (err) {
-      this.d.log.error({ err }, "rescanning templates after a library change failed");
+      this.d.log.error({ err }, "rescanning profiles after a library change failed");
     }
     const skills = new Set(e.skills);
     const uses = (l: Library) => Object.keys(l.skills).some((n) => skills.has(n));

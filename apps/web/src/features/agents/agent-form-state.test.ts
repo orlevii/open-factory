@@ -60,8 +60,8 @@ test("each changed field validates on blur, with the form's messages", async () 
   act(() => result.current.set("description", "x".repeat(501)));
   act(() => result.current.blur("description"));
   expect(result.current.errors.description).toBe("Use 500 characters or fewer.");
-  act(() => result.current.blur("template"));
-  expect(result.current.errors.template).toBeUndefined();
+  act(() => result.current.blur("profile"));
+  expect(result.current.errors.profile).toBeUndefined();
   // Typing clears a field's error.
   act(() => result.current.set("handle", "okay"));
   expect(result.current.errors.handle).toBeUndefined();
@@ -77,12 +77,12 @@ test("submit with invalid fields reports them all and sends nothing", async () =
   });
   expect(r).toBe("invalid");
   expect(onSubmit).not.toHaveBeenCalled();
-  expect(Object.keys(result.current.errors).sort()).toEqual(["displayName", "handle", "template"]);
+  expect(Object.keys(result.current.errors).sort()).toEqual(["displayName", "handle", "profile"]);
   expect(result.current.attempt).toBe(1);
 });
 
-test("New agent: the template fills untouched fields, and the handle is not prefilled", async () => {
-  const { result } = mount(create({ prefill: { template: "lead" } }));
+test("New agent: the profile fills untouched fields, and the handle is not prefilled", async () => {
+  const { result } = mount(create({ prefill: { profile: "lead" } }));
   await waitFor(() => expect(result.current.shown.displayName).toBe("Team Lead"));
   expect(result.current.shown.description).toBe("Leads the team");
   expect(result.current.shown.handle).toBe("");
@@ -94,9 +94,9 @@ test("New agent: the template fills untouched fields, and the handle is not pref
   await act(async () => {
     await result.current.submit(onSubmit);
   });
-  // Untouched grants are left to the template.
+  // Untouched grants send no projects.
   expect(onSubmit).toHaveBeenCalledWith({
-    template: "lead",
+    profile: "lead",
     handle: "mine",
     displayName: "Mine",
     description: "Leads the team",
@@ -140,7 +140,7 @@ test("a server field error lands under its field; any other error is the outcome
   act(() => {
     result.current.set("handle", "taken");
     result.current.set("displayName", "T");
-    result.current.set("template", "lead");
+    result.current.set("profile", "lead");
   });
   let r: string | undefined;
   await act(async () => {
@@ -174,7 +174,7 @@ const fill = (s: State) =>
   act(() => {
     s.set("handle", "plug");
     s.set("displayName", "P");
-    s.set("template", "lead");
+    s.set("profile", "lead");
   });
 const failCreate = async () => {
   throw new ApiError(500, "boom", "Creating failed: x.");
@@ -186,7 +186,7 @@ test("Discard clears errors and the outcome", async () => {
   await act(async () => {
     await result.current.submit(vi.fn());
   });
-  expect(result.current.errors.template).toBe("Choose a template.");
+  expect(result.current.errors.profile).toBe("Choose a profile.");
   act(() => result.current.discard());
   expect(result.current.errors).toEqual({});
   fill(result.current);
@@ -204,7 +204,7 @@ test("a second submit while one is in flight is ignored", async () => {
   act(() => {
     result.current.set("handle", "dup");
     result.current.set("displayName", "D");
-    result.current.set("template", "lead");
+    result.current.set("profile", "lead");
   });
   let release = () => {};
   const onSubmit = vi.fn(() => new Promise<void>((res) => (release = res)));
@@ -309,7 +309,7 @@ test("a late edit success after dismiss and reopen keeps the reopened draft", as
 });
 
 test("a late create success after dismiss leaves the draft for the host to clear", async () => {
-  const first = mount(create({ prefill: { template: "lead" } }));
+  const first = mount(create({ prefill: { profile: "lead" } }));
   await waitFor(() => expect(first.result.current.credentials).toBeDefined());
   act(() => {
     first.result.current.set("handle", "late");
@@ -328,8 +328,8 @@ test("a late create success after dismiss leaves the draft for the host to clear
   expect(mount(create()).result.current.restored).toBe(true);
 });
 
-test("two prefilled fields set in one event both stay the user's when the template lands", async () => {
-  const { result } = mount(create({ prefill: { template: "lead" } }));
+test("two prefilled fields set in one event both stay the user's when the profile lands", async () => {
+  const { result } = mount(create({ prefill: { profile: "lead" } }));
   act(() => {
     result.current.set("displayName", "Mine");
     result.current.set("description", "Also mine");
@@ -349,7 +349,7 @@ test("no restored banner when the draft equals the server copy", () => {
 });
 
 test("New agent: manageOrg is sent when on, and omitted when off", async () => {
-  const { result } = mount(create({ prefill: { template: "lead" } }));
+  const { result } = mount(create({ prefill: { profile: "lead" } }));
   await waitFor(() => expect(result.current.shown.displayName).toBe("Team Lead"));
   act(() => result.current.set("handle", "mine"));
   const onSubmit = vi.fn(async (_b: CreateAgentBody | PatchAgentBody) => undefined);

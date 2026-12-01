@@ -49,7 +49,7 @@ import { restartAgentTool } from "./mcp/tools/restart-agent.ts";
 import { scheduleTools } from "./mcp/tools/schedule-tools.ts";
 import { sendCommandTool } from "./mcp/tools/send-command.ts";
 import { sendMessageTool } from "./mcp/tools/send-message.ts";
-import { type SpawnableTemplate, type SpawnPort, spawnAgentTool } from "./mcp/tools/spawn-agent.ts";
+import { type SpawnableProfile, type SpawnPort, spawnAgentTool } from "./mcp/tools/spawn-agent.ts";
 import { taskTools } from "./mcp/tools/task-tools.ts";
 import { type TerminatePort, terminateAgentTool } from "./mcp/tools/terminate-agent.ts";
 import { LoopGuard } from "./messaging/loop-guard.ts";
@@ -58,6 +58,7 @@ import { Neighborhood } from "./messaging/neighborhood.ts";
 import { Router } from "./messaging/router.ts";
 import { type PublishPrincipal, publishPrincipal } from "./principals/principal-events.ts";
 import { principalById } from "./principals/principal-store.ts";
+import { ProfileIndex } from "./profiles/profile-index.ts";
 import { ProjectService } from "./projects/project-service.ts";
 import { agentsRoutes } from "./routes/agents.ts";
 import { authRoutes } from "./routes/auth.ts";
@@ -70,6 +71,7 @@ import { loopHoldsRoutes } from "./routes/loop-holds.ts";
 import { meRoutes } from "./routes/me.ts";
 import { messagesRoutes } from "./routes/messages.ts";
 import { principalsRoutes } from "./routes/principals.ts";
+import { profilesRoutes } from "./routes/profiles.ts";
 import { projectsRoutes } from "./routes/projects.ts";
 import { schedulesRoutes } from "./routes/schedules.ts";
 import { secretsRoutes } from "./routes/secrets.ts";
@@ -77,7 +79,6 @@ import { settingsRoutes } from "./routes/settings.ts";
 import { setupRoutes } from "./routes/setup.ts";
 import { statusRoutes } from "./routes/status.ts";
 import { tasksRoutes } from "./routes/tasks.ts";
-import { templatesRoutes } from "./routes/templates.ts";
 import { uploadsRoutes } from "./routes/uploads.ts";
 import { usageRoutes } from "./routes/usage.ts";
 import { signUpStateRoutes, usersRoutes } from "./routes/users.ts";
@@ -98,7 +99,6 @@ import { registerStatic } from "./static.ts";
 import { reconcile } from "./supervisor/reconcile.ts";
 import { TaskService } from "./tasks/task-service.ts";
 import { TaskStore } from "./tasks/task-store.ts";
-import { TemplateIndex } from "./templates/template-index.ts";
 import { UploadService } from "./uploads/service.ts";
 import { UploadSweep } from "./uploads/sweep.ts";
 import { UsageService } from "./usage/usage-service.ts";
@@ -123,7 +123,7 @@ declare module "fastify" {
     workspace: Workspace;
     /** Named workspaceLock because `lock` is a Fastify (websocket plugin) route method. */
     workspaceLock: KeyedMutex;
-    templates: TemplateIndex;
+    profiles: ProfileIndex;
     /** An agent's effective config: its config files plus the factory defaults (spec §6.1). */
     resolver: ConfigResolver;
     /** The one change path for agent config changes: notice, image refresh, restart when idle. */
@@ -229,7 +229,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   await mkdir(config.factoryHome, { recursive: true });
   config.factoryHome = await realpath(config.factoryHome);
   await mkdir(path.join(config.factoryHome, "agents"), { recursive: true });
-  await mkdir(path.join(config.factoryHome, "templates"), { recursive: true });
+  await mkdir(path.join(config.factoryHome, "profiles"), { recursive: true });
 
   const lock = new KeyedMutex();
   const configStore = new AgentConfigStore({ factoryHome: config.factoryHome, lock });
@@ -242,14 +242,14 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   const store = new EventStore(deps.db);
   const bus = new EventBus();
   const vault = new Vault(config.secretKey);
-  // I5 §5.3: the Library validates templates and resolves every start's skills. It reads the template side through a
-  // lazy port, because `TemplateIndex` is built with the Library.
+  // I5 §5.3: the Library validates profiles and resolves every start's skills. It reads the profile side through a
+  // lazy port, because `ProfileIndex` is built with the Library.
   const library = new LibraryIndex({
     db: deps.db,
     readModel,
     hostClaudeDir: config.hostClaudeDir,
     factoryHome: config.factoryHome,
-    templates: () => templates,
+    profiles: () => profiles,
     checkingSince: (id) => skillSources.checkingSince(id),
   });
   const workspace = new Workspace({
@@ -272,11 +272,12 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     db: deps.db,
     defaultRuntime: () => settings.get().defaultRuntime,
   });
-  const templates: TemplateIndex = new TemplateIndex({
+  const profiles: ProfileIndex = new ProfileIndex({
     db: deps.db,
     config,
     library,
     policy,
+    configs: configStore,
     log: app.log,
   });
   const resolver = new ConfigResolver({
@@ -355,7 +356,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     bus,
     log: app.log,
     resolver,
-    templates,
+    profiles,
     runDefaults: (s) => runDefaultsOf(s, config.defaultImage),
   });
   // S9: schedules (a `next_run_at` column and one in-process timer), started after boot reconciliation, stopped first.
@@ -397,7 +398,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   const agents = new AgentService({
     publishPrincipal: publishPrincipalFrame,
     db: deps.db,
-    templates,
+    profiles,
     workspace,
     lock,
     configs: configStore,
@@ -482,12 +483,9 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     "secrets",
     new SecretService({ db: deps.db, vault, readModel, runtimes, log: app.log }),
   );
-  app.decorate(
-    "projects",
-    new ProjectService({ db: deps.db, runtimes, templates, readModel, log: app.log }),
-  );
+  app.decorate("projects", new ProjectService({ db: deps.db, runtimes, readModel, log: app.log }));
   app.decorate("vault", vault);
-  app.decorate("templates", templates);
+  app.decorate("profiles", profiles);
   app.decorate("resolver", resolver);
   app.decorate("configChanges", configChanges);
   app.decorate("agents", agents);
@@ -503,7 +501,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   const spawner = new SpawnService({
     db: deps.db,
     store,
-    templates,
+    profiles,
     workspace,
     configs: configStore,
     defaultRuntime: () => settings.get().defaultRuntime,
@@ -651,7 +649,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   await app.register(settingsRoutes, { db: deps.db });
   await app.register(secretsRoutes);
   await app.register(projectsRoutes);
-  await app.register(templatesRoutes);
+  await app.register(profilesRoutes);
   await app.register(inboxRoutes);
   await app.register(setupRoutes, { db: deps.db });
   await app.register(loopHoldsRoutes, {
@@ -676,13 +674,13 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
       resolver,
       spawner,
       terminator,
-      templates,
+      profiles,
       tasks,
       schedules,
       org: {
         agents,
         config: configs,
-        templates,
+        profiles,
         library,
         credentials,
         secrets: app.secrets,
@@ -754,7 +752,7 @@ async function listenForAgents(
     resolver: ConfigResolver;
     spawner: SpawnPort;
     terminator: TerminatePort;
-    templates: Pick<TemplateIndex, "spawnable">;
+    profiles: Pick<ProfileIndex, "spawnable">;
     tasks: TaskService;
     schedules: ScheduleService;
     /** The services the org tools call; the caller's own row is `store.agentById`. */
@@ -780,9 +778,9 @@ async function listenForAgents(
       // I2 §6.2: the spawn tools describe the running process, so they follow the config it started with.
       const started = d.runtimes.startedOf(caller.id)?.config;
       const spawns = !!started && maySpawn(caller, started);
-      // The enum is what the process started with, less the templates that are missing or invalid now; the
-      // descriptions and skills are the templates' current ones. With none left, only terminate_agent stays.
-      const spawnable = spawns ? await d.templates.spawnable(started.maySpawn) : [];
+      // The enum is what the process started with, less the profiles that are missing or invalid now; the
+      // descriptions and skills are the profiles' current ones. With none left, only terminate_agent stays.
+      const spawnable = spawns ? await d.profiles.spawnable(started.maySpawn) : [];
       return [
         sendMessageTool(d.router),
         sendCommandTool({
@@ -834,7 +832,7 @@ async function listenForAgents(
                 ? [
                     spawnAgentTool({
                       spawn: d.spawner,
-                      templates: spawnable as [SpawnableTemplate, ...SpawnableTemplate[]],
+                      profiles: spawnable as [SpawnableProfile, ...SpawnableProfile[]],
                     }),
                   ]
                 : []),

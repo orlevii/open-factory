@@ -8,6 +8,7 @@ export const FIELD_MSG = {
   handleInvalid: "Invalid handle.",
   handleTaken: "Another agent or person has this handle",
   handleFolderExists: "This agent's folder already exists.",
+  profileExists: "A profile with this name exists.",
   reportsCycle: "That would create a reporting loop.",
   invalidTime: "Not a valid time.",
   tokenRejected: "Claude rejected this token.",

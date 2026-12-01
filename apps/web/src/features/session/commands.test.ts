@@ -7,7 +7,7 @@ import {
   commandSource,
   commandsQueryOptions,
   EMPTY_COMMANDS,
-  FROM_TEMPLATE,
+  FROM_PROFILE,
   invalidateCommands,
   ONE_LINE,
   rankCommands,
@@ -153,16 +153,16 @@ test("a denied first token is refused with the denylist's reason once it is comp
     expect(src.textNote?.(t, true)).toBeUndefined();
 });
 
-test("menu notes: the empty state, From template, Commands as of …", () => {
+test("menu notes: the empty state, From profile, Commands as of …", () => {
   const src = commandSource(qc, refFor("dev"));
   // Not loaded yet: nothing to say.
   expect(src.menuNote?.(0)).toBeUndefined();
-  respond({ commands: [], source: "template", at: null });
+  respond({ commands: [], source: "profile", at: null });
   expect(src.menuNote?.(0)).toBe(EMPTY_COMMANDS);
   expect(EMPTY_COMMANDS).toBe("No commands loaded yet. They appear after the agent starts.");
-  respond({ source: "template", at: null });
-  expect(src.menuNote?.(3)).toBe(FROM_TEMPLATE);
-  expect(FROM_TEMPLATE).toBe("From template");
+  respond({ source: "profile", at: null });
+  expect(src.menuNote?.(3)).toBe(FROM_PROFILE);
+  expect(FROM_PROFILE).toBe("From profile");
   // No rows match: the menu closes, so there is no note.
   expect(src.menuNote?.(0)).toBeUndefined();
   respond({ stale: true, at: new Date(2026, 10, 21, 9, 5).toISOString() });

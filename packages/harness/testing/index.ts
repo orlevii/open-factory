@@ -94,7 +94,7 @@ export interface WorkdirFakeClaude {
   bin: string;
   /** `FAKE_CLAUDE_DIR`: the fake's log and session state. */
   dir: string;
-  /** The fake's settings, to define as factory secrets and list in the template's `secrets`. */
+  /** The fake's settings, to define as factory secrets and list in the agent's `secrets`. */
   secrets: { FAKE_CLAUDE_SCENARIO: string; FAKE_CLAUDE_DIR: string };
   log(): FakeLogEntry[];
 }

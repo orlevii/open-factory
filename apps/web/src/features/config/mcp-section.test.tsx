@@ -1,4 +1,4 @@
-import { CONFIG_LIMITS, type TemplateIssue } from "@open-factory/shared";
+import { CONFIG_LIMITS, type ProfileIssue } from "@open-factory/shared";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -40,7 +40,7 @@ function Form({
 }: {
   start: View;
   onValue?: (v: View) => void;
-  issues?: TemplateIssue[];
+  issues?: ProfileIssue[];
 }) {
   return (
     <ScopeHarness

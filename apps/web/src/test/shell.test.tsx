@@ -224,7 +224,7 @@ const liveAgents = () =>
       }),
   });
 
-test("nav order: Inbox, Tasks, Templates, Skills, Schedules, Usage, Settings, then the Agents row heading the tree", async () => {
+test("nav order: Inbox, Tasks, Profiles, Skills, Schedules, Usage, Settings, then the Agents row heading the tree", async () => {
   liveAgents();
   localStorage.clear();
   renderApp("/inbox", alice);
@@ -233,7 +233,8 @@ test("nav order: Inbox, Tasks, Templates, Skills, Schedules, Usage, Settings, th
     within(nav)
       .getAllByRole("link")
       .map((l) => l.getAttribute("href")),
-  ).toEqual(["/inbox", "/tasks", "/templates", "/skills", "/schedules", "/usage", "/settings"]);
+  ).toEqual(["/inbox", "/tasks", "/profiles", "/skills", "/schedules", "/usage", "/settings"]);
+  expect(within(nav).getByRole("link", { name: "Profiles" })).toHaveAttribute("href", "/profiles");
   const agents = screen.getByRole("link", { name: "Agents" });
   expect(nav.compareDocumentPosition(agents) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   const tree = await screen.findByRole("tree", { name: "Agents" });

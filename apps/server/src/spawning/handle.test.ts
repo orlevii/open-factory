@@ -1,32 +1,40 @@
 import { expect, test } from "vitest";
-import { spawnHandle } from "./handle.ts";
+import { randomSuffix, spawnHandle } from "./handle.ts";
 
-const r = () => "abcd";
+const r = () => "abcde";
 test.each([
-  ["tech-lead", undefined, { ok: true, handle: "tech-lead-abcd", explicit: false }],
-  ["tech-lead", "issue17", { ok: true, handle: "tech-lead-issue17", explicit: true }],
+  ["designer", undefined, { ok: true, handle: "designer-abcde" }],
+  ["tech-lead", "issue17", { ok: true, handle: "tech-lead-issue17-abcde" }],
   ["tech-lead", "x-", { ok: false, message: "A suffix can't end with a hyphen." }],
   [
     "tech-lead",
     "a".repeat(40),
     {
       ok: false,
-      message: `tech-lead-${"a".repeat(40)} is longer than 40 characters; use a shorter suffix.`,
+      message: "That suffix is too long for profile tech-lead; use a shorter one.",
     },
   ],
+  // 34 + 6 = 40 fits; 35 + 6 = 41 doesn't.
+  ["t".repeat(34), undefined, { ok: true, handle: `${"t".repeat(34)}-abcde` }],
   [
-    "t".repeat(36),
+    "t".repeat(35),
     undefined,
+    { ok: false, message: `Profile ${"t".repeat(35)}'s name is too long to spawn from.` },
+  ],
+  [
+    "t".repeat(34),
+    "x",
     {
       ok: false,
-      message: `Template ${"t".repeat(36)}'s name is too long for a 4-character suffix; pass a shorter suffix.`,
+      message: `That suffix is too long for profile ${"t".repeat(34)}; use a shorter one.`,
     },
   ],
-  [
-    "t".repeat(39),
-    undefined,
-    { ok: false, message: `Template ${"t".repeat(39)}'s name is too long to spawn from.` },
-  ],
-])("%s + %s", (template, suffix, want) => {
-  expect(spawnHandle(template, suffix, r)).toEqual(want);
+])("%s + %s", (profile, suffix, want) => {
+  expect(spawnHandle(profile, suffix, r)).toEqual(want);
+});
+
+test("the random part is 5 characters of [a-z0-9]", () => {
+  for (let i = 0; i < 50; i++) expect(randomSuffix()).toMatch(/^[a-z0-9]{5}$/);
+  const h = spawnHandle("designer", "ux");
+  expect(h.ok && h.handle).toMatch(/^designer-ux-[a-z0-9]{5}$/);
 });

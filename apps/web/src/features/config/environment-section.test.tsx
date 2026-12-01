@@ -1,4 +1,4 @@
-import type { TemplateIssue } from "@open-factory/shared";
+import type { ProfileIssue } from "@open-factory/shared";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -64,7 +64,7 @@ test("one This agent group: env literals and secret names from agent.yaml, count
   expect(within(s).getByRole("textbox", { name: "Value of LOG_LEVEL" })).toHaveValue("debug");
   expect(within(s).getByText("GH_TOKEN")).toBeInTheDocument();
   expect(within(s).queryByText("FROM_SETTINGS")).toBeNull();
-  expect(within(s).queryByText(/From template/)).toBeNull();
+  expect(within(s).queryByText(/From profile/)).toBeNull();
 });
 
 test.each([
@@ -118,7 +118,7 @@ test("a reserved name made in the file shows the error on its row, literal and s
 });
 
 test("server issues land under their rows: env by name, secrets by index", () => {
-  const issue = (path: string, message: string): TemplateIssue => ({
+  const issue = (path: string, message: string): ProfileIssue => ({
     severity: "error",
     file: "agent.yaml",
     path,

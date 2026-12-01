@@ -15,7 +15,7 @@ import { INHERIT, useScalar } from "./use-scalar";
 
 const KNOWN: ReadonlySet<string> = new Set<string>(EFFORTS);
 
-/** Effort (spec §12.3): the unset item when there is one (a template's "Claude Code default"), then today's efforts. */
+/** Effort (spec §12.3): the unset item when there is one (a profile's "Claude Code default"), then today's efforts. */
 export function EffortField({ unsetLabel, action }: { unsetLabel?: string; action?: ReactNode }) {
   const { scope, own, set } = useScalar("effort");
   const note = useFieldNote("effort");

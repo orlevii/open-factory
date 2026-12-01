@@ -64,7 +64,7 @@ const own = (o: Rec, k: string): unknown => (Object.hasOwn(o, k) ? o[k] : undefi
 
 /**
  * An immutable set that keeps every other key, unknown ones included. `undefined` or an empty list removes the key,
- * and a container left empty is removed too, unless `keep(containerPath)` says it stays (a template doc's parts).
+ * and a container left empty is removed too, unless `keep(containerPath)` says it stays (a profile doc's parts).
  */
 export function setAt(
   root: unknown,

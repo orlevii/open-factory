@@ -20,7 +20,7 @@ async function pick(name: string) {
   await userEvent.click(await screen.findByRole("option", { name }));
 }
 
-test("with an unset label (a template's): it comes first, then the groups and Custom", async () => {
+test("with an unset label (a profile's): it comes first, then the groups and Custom", async () => {
   render(
     <ScopeHarness>
       <ModelField unsetLabel="Claude Code default" />
@@ -52,12 +52,12 @@ test("without an unset label (a run-settings row) there is no unset item, and an
 
 test("a disabled reason disables the field and is its help", () => {
   render(
-    <ScopeHarness disabledReason="Choose a template first">
+    <ScopeHarness disabledReason="Choose a profile first">
       <ModelField unsetLabel="Claude Code default" />
     </ScopeHarness>,
   );
   expect(trigger()).toBeDisabled();
-  expect(trigger()).toHaveAccessibleDescription("Choose a template first");
+  expect(trigger()).toHaveAccessibleDescription("Choose a profile first");
 });
 
 test("picking a model writes it into agent.yaml; the unset item removes it", async () => {

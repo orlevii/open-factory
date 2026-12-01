@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ENV_NAME } from "./env-names.ts";
 
-/** Limits on config files (spec §5.1). Templates and agents share them. */
+/** Limits on config files (spec §5.1). Profiles and agents share them. */
 export const CONFIG_LIMITS = {
   bytes: 256 * 1024,
   value: 32 * 1024,
@@ -44,7 +44,7 @@ export const schemaIssueMessage = (path: string, message: string): string =>
 
 const byteLength = (s: string): number => new TextEncoder().encode(s).length;
 
-/** `env:` of agent.yaml and template.yaml: ENV_NAME → string, at most 200 entries, 32 KB per value. */
+/** `env:` of agent.yaml and profile.yaml: ENV_NAME → string, at most 200 entries, 32 KB per value. */
 export const envMapSchema = z.record(z.string(), z.string()).superRefine((m, ctx) => {
   const entries = Object.entries(m);
   if (entries.length > CONFIG_LIMITS.listItems)

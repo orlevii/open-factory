@@ -13,7 +13,7 @@ import { rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createFakeClaude, type FakeClaude } from "@open-factory/harness/testing";
-import { templateYamlSchema } from "@open-factory/shared";
+import { profileYamlSchema } from "@open-factory/shared";
 import { beforeEach, expect, test } from "vitest";
 import type { AgentRunConfig } from "../agents/config-resolver.ts";
 import { hostOnlyLibrary, writeHostSkill } from "../test/library.ts";
@@ -43,19 +43,18 @@ beforeEach(async () => {
   const _hs = path.join(claude, "skills");
   writeHostSkill(claude, "grilling");
   const repo = tmp("repo-");
-  const tdir = path.join(home, "templates/lead");
+  const tdir = path.join(home, "profiles/lead");
   mkdirSync(tdir, { recursive: true });
   writeFileSync(path.join(tdir, "AGENTS.md"), "# Lead\n");
   configDir = path.join(home, "agents/p3dh8vcn/config");
   mkdirSync(path.join(configDir, "skills/local"), { recursive: true });
   writeFileSync(path.join(configDir, "AGENTS.md"), "# Lead\n");
   writeFileSync(path.join(configDir, "skills/local/SKILL.md"), "s");
-  const tplConfig = templateYamlSchema.parse({
-    name: "lead",
+  const tplConfig = profileYamlSchema("lead").parse({
     display_name: "Lead",
+    description: "Leads.",
     runtime: "local",
     skills: ["grilling"],
-    projects: ["app"],
   });
   _fake = createFakeClaude({ scenario: "reply" });
   const cliBundle = path.join(tmp("cli-"), "open-factory.js");
@@ -66,7 +65,7 @@ beforeEach(async () => {
     cliBundle,
     lock: new KeyedMutex(),
   });
-  tpl = { dir: tdir, config: tplConfig, tplSettings: {}, tplMcp: { mcpServers: {} } };
+  tpl = { dir: tdir };
   const config = {
     runtime: "local",
     permissionMode: "auto",

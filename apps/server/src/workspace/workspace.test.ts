@@ -15,7 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createFakeClaude } from "@open-factory/harness/testing";
-import { templateYamlSchema } from "@open-factory/shared";
+import { profileYamlSchema } from "@open-factory/shared";
 import { expect, test } from "vitest";
 import type { AgentRunConfig, Effective } from "../agents/config-resolver.ts";
 import { FieldError } from "../errors.ts";
@@ -29,7 +29,7 @@ function setup(fakeEnv: Record<string, string> = {}) {
   const hs = path.join(claude, "skills");
   writeHostSkill(claude, "grilling");
   const repo = realpathSync(mkdtempSync(path.join(tmpdir(), "repo-")));
-  const tdir = path.join(home, "templates/lead");
+  const tdir = path.join(home, "profiles/lead");
   mkdirSync(path.join(tdir, "files/docs"), { recursive: true });
   writeFileSync(path.join(tdir, "AGENTS.md"), "# Lead\n");
   writeFileSync(path.join(tdir, "files/docs/readme.md"), "hi");
@@ -38,12 +38,11 @@ function setup(fakeEnv: Record<string, string> = {}) {
   mkdirSync(path.join(configDir, "skills/local"), { recursive: true });
   writeFileSync(path.join(configDir, "AGENTS.md"), "# Lead\n");
   writeFileSync(path.join(configDir, "skills/local/SKILL.md"), "s");
-  const tplConfig = templateYamlSchema.parse({
-    name: "lead",
+  const tplConfig = profileYamlSchema("lead").parse({
     display_name: "Lead",
+    description: "Leads.",
     runtime: "local",
     skills: ["grilling"],
-    projects: ["app"],
   });
   const config = {
     runtime: "local",
@@ -70,7 +69,7 @@ function setup(fakeEnv: Record<string, string> = {}) {
     lock: new KeyedMutex(),
   });
   const tplMcp = { mcpServers: { x: { command: "x" } } };
-  const tpl = { dir: tdir, config: tplConfig, tplSettings, tplMcp };
+  const tpl = { dir: tdir };
   const effective: Effective = {
     doc: { yaml: {}, settings: tplSettings, mcp: tplMcp },
     config,
@@ -192,7 +191,7 @@ test("a Docker prepare mounts agents/<ref>/workspace writable and never agents/<
   ]);
 });
 
-test("prepare drops agent-added settings keys and re-asserts template rules", async () => {
+test("prepare drops agent-added settings keys and re-asserts the agent's rules", async () => {
   const { ws, tpl, seed, prep } = setup();
   await ws.seedWorkspace("lead", tpl, seed);
   await ws.prepare(prep);
@@ -356,7 +355,7 @@ test("a skill that doesn't resolve is the agent's config to fix, at a start and 
   rmSync(path.join(claude, "skills/grilling/SKILL.md"));
   await expect(ws.prepare(prep)).rejects.toMatchObject({ fix: "config" });
   await expect(
-    ws.seedWorkspace("lead2", { ...tpl, config: { ...tpl.config, skills: ["grilling"] } }, seed),
+    ws.seedWorkspace("lead2", tpl, { ...seed, config: { ...seed.config, skills: ["grilling"] } }),
   ).rejects.toMatchObject({ fix: "config" });
 });
 

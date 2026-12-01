@@ -4,18 +4,18 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { notify } from "@/components/ui/toaster";
 import { MANAGE_ORG_HELP } from "@/features/agents/manage-org-help";
+import { profileQueryOptions, profilesQueryOptions } from "@/features/profiles/api";
 import { credentialsQueryOptions, factorySettingsQueryOptions } from "@/features/settings/api";
 import { clearDraft, clearInlineDrafts, hasDraft, resetDrafts } from "@/features/sheets/drafts";
 import { closeSheet, getSheetState, openSheet, resetSheets } from "@/features/sheets/sheet-store";
-import { templateQueryOptions, templatesQueryOptions } from "@/features/templates/api";
 import {
   agentSummary,
   credential,
   mockWorld,
+  profileConfig,
+  profileDetail,
+  profileSummary,
   project,
-  templateConfig,
-  templateDetail,
-  templateSummary,
   type World,
 } from "@/test/agent-screens-fixtures";
 import { fakeMatchMedia } from "@/test/fake-match-media";
@@ -45,16 +45,16 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** The sheet suspends on credentials and templates, and React holds a revealed Suspense fallback for
+/** The sheet suspends on credentials and profiles, and React holds a revealed Suspense fallback for
  *  300 ms before showing the content. Fetching them first (the same mocked calls the sheet would make,
  *  fresh for its staleTime) takes that fixed wait out of every test that opens it. */
-const warm = (qc: QueryClient, template?: string) =>
+const warm = (qc: QueryClient, profile?: string) =>
   Promise.all([
     qc.prefetchQuery(credentialsQueryOptions),
-    qc.prefetchQuery(templatesQueryOptions),
+    qc.prefetchQuery(profilesQueryOptions),
     qc.prefetchQuery(factorySettingsQueryOptions),
-    // As the template's own "New agent" button does on intent.
-    template ? qc.prefetchQuery(templateQueryOptions(template)) : undefined,
+    // As the profile's own "New agent" button does on intent.
+    profile ? qc.prefetchQuery(profileQueryOptions(profile)) : undefined,
   ]);
 
 const field = (name: string) => screen.getByLabelText(name) as HTMLInputElement;
@@ -67,19 +67,19 @@ const openMore = async () => {
   if (b.getAttribute("aria-expanded") !== "true") await userEvent.click(b);
 };
 /** Renders /agents and opens New agent over it, once its body has rendered. */
-async function open(world: World = {}, spec: { template?: string } = {}) {
+async function open(world: World = {}, spec: { profile?: string } = {}) {
   const api = mockWorld(world);
   const utils = renderApp("/agents", alice);
   await screen.findByRole("heading", { level: 1, name: "Agents" });
-  await warm(utils.queryClient, spec.template);
+  await warm(utils.queryClient, spec.profile);
   act(() => openSheet({ kind: "new-agent", ...spec }));
   const d = await sheet();
   await within(d).findByRole("button", { name: "Create agent" });
   return { ...utils, api, dialog: d };
 }
-/** Opened with ?template=lead's prefill, once the template detail has filled the fields. */
+/** Opened with ?profile=lead's prefill, once the profile detail has filled the fields. */
 async function openLead(world: World = {}) {
-  const r = await open(world, { template: "lead" });
+  const r = await open(world, { profile: "lead" });
   await vi.waitFor(() => expect(field("Display name").value).toBe("Team Lead"));
   return r;
 }
@@ -110,10 +110,10 @@ function held() {
 
 // --- The body ---
 
-test("opens with no credentials and no templates: no gate page, the setup is in the sheet", async () => {
-  const { dialog } = await open({ credentials: [], templates: [] });
-  expect(within(dialog).getByText("No templates yet.")).toBeInTheDocument();
-  expect(within(dialog).getByRole("button", { name: "New template" })).toHaveAttribute(
+test("opens with no credentials and no profiles: no gate page, the setup is in the sheet", async () => {
+  const { dialog } = await open({ credentials: [], profiles: [] });
+  expect(within(dialog).getByText("No profiles yet.")).toBeInTheDocument();
+  expect(within(dialog).getByRole("button", { name: "New profile" })).toHaveAttribute(
     "type",
     "button",
   );
@@ -169,10 +169,10 @@ test("leaving an unchosen Credential for its own Add credential button doesn't f
   expect(trigger).not.toHaveAttribute("aria-invalid");
 });
 
-test("a template secret that isn't set opens More options and says so", async () => {
+test("a profile secret that isn't set opens More options and says so", async () => {
   const { dialog } = await open(
-    { details: { lead: templateDetail(templateConfig({ secrets: ["GH_TOKEN"] })) }, secrets: [] },
-    { template: "lead" },
+    { details: { lead: profileDetail(profileConfig({ secrets: ["GH_TOKEN"] })) }, secrets: [] },
+    { profile: "lead" },
   );
   await vi.waitFor(() =>
     expect(
@@ -187,43 +187,45 @@ test("a template secret that isn't set opens More options and says so", async ()
 test("several missing secrets are counted", async () => {
   const { dialog } = await open(
     {
-      details: { lead: templateDetail(templateConfig({ secrets: ["A_KEY", "B_KEY", "C_KEY"] })) },
+      details: { lead: profileDetail(profileConfig({ secrets: ["A_KEY", "B_KEY", "C_KEY"] })) },
       secrets: [],
     },
-    { template: "lead" },
+    { profile: "lead" },
   );
   expect(await within(dialog).findByText("3 secrets aren't set.")).toBeInTheDocument();
 });
 
-test("picking a template prefills Display name and Description until touched", async () => {
+test("picking a profile prefills Display name and Description until touched", async () => {
   await open({
-    templates: [templateSummary("lead"), templateSummary("writer")],
+    profiles: [profileSummary("lead"), profileSummary("writer")],
     details: {
-      lead: templateDetail(templateConfig()),
-      writer: templateDetail(
-        templateConfig({ name: "writer", displayName: "Writer", description: "Writes docs" }),
+      lead: profileDetail(profileConfig()),
+      writer: profileDetail(
+        profileConfig({ displayName: "Writer", description: "Writes docs" }),
+        [],
+        "writer",
       ),
     },
   });
-  await pickOption(field("Template"), /^lead/);
+  await pickOption(field("Profile"), /^lead/);
   await vi.waitFor(() => expect(field("Display name").value).toBe("Team Lead"));
   await userEvent.click(more());
   expect(field("Description").value).toBe("Leads the team");
   await userEvent.clear(field("Display name"));
   await userEvent.type(field("Display name"), "Mine");
-  await pickOption(field("Template"), /^writer/);
+  await pickOption(field("Profile"), /^writer/);
   await vi.waitFor(() => expect(field("Description").value).toBe("Writes docs"));
   expect(field("Display name").value).toBe("Mine");
 });
 
-test("template items show the display name, the description outside it, and broken ones disabled", async () => {
+test("profile items show the display name, the description outside it, and broken ones disabled", async () => {
   await open({
-    templates: [
-      { ...templateSummary("lead"), displayName: "Team Lead", description: "Leads the team" },
-      templateSummary("broken", 2),
+    profiles: [
+      { ...profileSummary("lead"), displayName: "Team Lead", description: "Leads the team" },
+      profileSummary("broken", 2),
     ],
   });
-  await userEvent.click(field("Template"));
+  await userEvent.click(field("Profile"));
   const lead = await screen.findByRole("option", { name: /Team Lead/ });
   expect(lead).toHaveTextContent("Leads the team");
   expect(screen.getByRole("option", { name: "broken (has errors)" })).toHaveAttribute(
@@ -232,34 +234,30 @@ test("template items show the display name, the description outside it, and brok
   );
   await userEvent.click(lead);
   // The closed trigger shows only the item text.
-  expect(field("Template")).toHaveTextContent("Team Lead");
-  expect(field("Template")).not.toHaveTextContent("Leads the team");
+  expect(field("Profile")).toHaveTextContent("Team Lead");
+  expect(field("Profile")).not.toHaveTextContent("Leads the team");
 });
 
 test.each([
+  [[profileSummary("solo", 1)], "No profile is ready: fix the errors in solo.", "/profiles/solo"],
   [
-    [templateSummary("solo", 1)],
-    "No template is ready: fix the errors in solo.",
-    "/templates/solo",
+    [profileSummary("one", 1), profileSummary("two", 3)],
+    "No profile is ready: fix the errors in 2 profiles.",
+    "/profiles",
   ],
-  [
-    [templateSummary("one", 1), templateSummary("two", 3)],
-    "No template is ready: fix the errors in 2 templates.",
-    "/templates",
-  ],
-])("all templates broken: a link to fix them (%#)", async (templates, text, href) => {
-  const { dialog } = await open({ templates });
-  const line = within(dialog).getByText(/^No template is ready: fix the errors in/);
+])("all profiles broken: a link to fix them (%#)", async (profiles, text, href) => {
+  const { dialog } = await open({ profiles });
+  const line = within(dialog).getByText(/^No profile is ready: fix the errors in/);
   expect(line).toHaveTextContent(text);
   expect(within(line).getByRole("link")).toHaveAttribute("href", href);
-  expect(within(dialog).getByRole("button", { name: "New template" })).toBeInTheDocument();
+  expect(within(dialog).getByRole("button", { name: "New profile" })).toBeInTheDocument();
 });
 
-test("the template summary shows the template's description in full", async () => {
+test("the profile summary shows the profile's description in full", async () => {
   const long = `${"A very long description ".repeat(8)}end.`;
   const { dialog } = await open(
-    { details: { lead: templateDetail(templateConfig({ description: long })) } },
-    { template: "lead" },
+    { details: { lead: profileDetail(profileConfig({ description: long })) } },
+    { profile: "lead" },
   );
   expect(await within(dialog).findByText(long)).toBeInTheDocument();
 });
@@ -371,7 +369,7 @@ test("Runtime is offered only when the factory allows local; the pick is sent, t
   });
   await userEvent.click(more());
   const runtime = within(dialog).getByRole("group", { name: "Runtime" });
-  // The template's runtime (lead is local) is the starting value.
+  // The profile's runtime (lead is local) is the starting value.
   expect(within(runtime).getByRole("radio", { name: "Local" })).toBeChecked();
   await userEvent.click(within(runtime).getByRole("radio", { name: "Docker" }));
   await userEvent.click(createButton());
@@ -421,7 +419,7 @@ test("success closes the sheet, clears the draft and navigates to the session", 
   expect(hasDraft("new-agent")).toBe(false);
   expect(notify).not.toHaveBeenCalled();
   expect(posts(api)[0]?.body).toEqual({
-    template: "lead",
+    profile: "lead",
     handle: "team-lead",
     displayName: "Team Lead",
     description: "Leads the team",
@@ -445,14 +443,14 @@ test("without a signed-in handle and no manager picked, Create agent refuses wit
 
 test("a created agent sets a cached setup answer's hasAgent without asking the server again", async () => {
   const { api, queryClient, router } = await openLead({ extra: created() });
-  queryClient.setQueryData(["setup"], { hasCredential: true, hasTemplate: true, hasAgent: false });
+  queryClient.setQueryData(["setup"], { hasCredential: true, hasProfile: true, hasAgent: false });
   await userEvent.click(createButton());
   await vi.waitFor(() =>
     expect(router.state.location.pathname).toBe(`/agents/${refFor("team-lead")}/chat`),
   );
   expect(queryClient.getQueryData(["setup"])).toEqual({
     hasCredential: true,
-    hasTemplate: true,
+    hasProfile: true,
     hasAgent: true,
   });
   expect(api.calls.some((c) => c.url === "/api/setup")).toBe(false);
@@ -518,11 +516,11 @@ test("a draft whose manager has ended clears it with the reason", async () => {
   expect(field("Manager")).toHaveTextContent("You (Alice · @alice)");
 });
 
-test("focus on open: Template when none is chosen, Display name when one is", async () => {
+test("focus on open: Profile when none is chosen, Display name when one is", async () => {
   await open();
-  await vi.waitFor(() => expect(field("Template")).toHaveFocus());
+  await vi.waitFor(() => expect(field("Profile")).toHaveFocus());
   act(() => closeSheet());
-  act(() => openSheet({ kind: "new-agent", template: "lead" }));
+  act(() => openSheet({ kind: "new-agent", profile: "lead" }));
   await sheet();
   await vi.waitFor(() => expect(field("Display name")).toHaveFocus());
 });
@@ -538,7 +536,7 @@ test("a failing submit with no credential chosen opens More options every time, 
   const first = renderApp("/agents", alice);
   await screen.findByRole("heading", { level: 1, name: "Agents" });
   await warm(first.queryClient, "lead");
-  act(() => openSheet({ kind: "new-agent", template: "lead" }));
+  act(() => openSheet({ kind: "new-agent", profile: "lead" }));
   await sheet();
   await vi.waitFor(() => expect(field("Display name").value).toBe("Team Lead"));
   await openMore();
@@ -573,57 +571,57 @@ test("Change is a skip control: pressing it doesn't validate the Display name be
 
 test("tabbing through untouched fields shows nothing", async () => {
   const { dialog } = await open();
-  await vi.waitFor(() => expect(field("Template")).toHaveFocus());
+  await vi.waitFor(() => expect(field("Profile")).toHaveFocus());
   for (let i = 0; i < 8; i++) await userEvent.tab();
   expect(dialog.querySelector('[aria-invalid="true"]')).toBeNull();
-  expect(within(dialog).queryByText("Choose a template.")).toBeNull();
+  expect(within(dialog).queryByText("Choose a profile.")).toBeNull();
   expect(within(dialog).queryByText("Enter a display name.")).toBeNull();
 });
 
-test("a template error is the field's note", async () => {
+test("a profile error is the field's note", async () => {
   await open();
   await userEvent.click(createButton());
-  const msg = await screen.findByText("Choose a template.");
+  const msg = await screen.findByText("Choose a profile.");
   expect(msg.closest(".field-note")).not.toBeNull();
-  await vi.waitFor(() => expect(field("Template")).toHaveFocus());
+  await vi.waitFor(() => expect(field("Profile")).toHaveFocus());
 });
 
-test("leaving a changed Template that now fails for its own New template button doesn't flag it", async () => {
-  const templates = [templateSummary("lead"), templateSummary("writer")];
-  const { dialog, queryClient } = await open({ templates });
-  await pickOption(field("Template"), /^lead/);
-  // Broken elsewhere: the chosen template now has errors, so the field's check fails.
-  templates[0] = templateSummary("lead", 2);
-  await act(() => queryClient.invalidateQueries({ queryKey: ["templates"] }));
-  await vi.waitFor(() => expect(field("Template")).toHaveTextContent("Choose a template"));
-  act(() => field("Template").focus());
-  await userEvent.click(within(dialog).getByRole("button", { name: "New template" }));
-  await child("New template");
-  expect(within(dialog).queryByText("That template has errors; fix it first.")).toBeNull();
-  expect(field("Template")).not.toHaveAttribute("aria-invalid");
+test("leaving a changed Profile that now fails for its own New profile button doesn't flag it", async () => {
+  const profiles = [profileSummary("lead"), profileSummary("writer")];
+  const { dialog, queryClient } = await open({ profiles });
+  await pickOption(field("Profile"), /^lead/);
+  // Broken elsewhere: the chosen profile now has errors, so the field's check fails.
+  profiles[0] = profileSummary("lead", 2);
+  await act(() => queryClient.invalidateQueries({ queryKey: ["profiles"] }));
+  await vi.waitFor(() => expect(field("Profile")).toHaveTextContent("Choose a profile"));
+  act(() => field("Profile").focus());
+  await userEvent.click(within(dialog).getByRole("button", { name: "New profile" }));
+  await child("New profile");
+  expect(within(dialog).queryByText("That profile has errors; fix it first.")).toBeNull();
+  expect(field("Profile")).not.toHaveAttribute("aria-invalid");
 });
 
-test("a first click on More options, with Template focused, opens it and flags nothing", async () => {
+test("a first click on More options, with Profile focused, opens it and flags nothing", async () => {
   const { dialog } = await open();
-  await vi.waitFor(() => expect(field("Template")).toHaveFocus());
+  await vi.waitFor(() => expect(field("Profile")).toHaveFocus());
   await userEvent.click(more());
   expect(more()).toHaveAttribute("aria-expanded", "true");
-  expect(field("Template")).not.toHaveAttribute("aria-invalid");
-  expect(within(dialog).queryByText("Choose a template.")).toBeNull();
+  expect(field("Profile")).not.toHaveAttribute("aria-invalid");
+  expect(within(dialog).queryByText("Choose a profile.")).toBeNull();
 });
 
-test("leaving a changed Template that now fails for More options doesn't flag it", async () => {
-  const templates = [templateSummary("lead"), templateSummary("writer")];
-  const { dialog, queryClient } = await open({ templates });
-  await pickOption(field("Template"), /^lead/);
-  templates[0] = templateSummary("lead", 2);
-  await act(() => queryClient.invalidateQueries({ queryKey: ["templates"] }));
-  await vi.waitFor(() => expect(field("Template")).toHaveTextContent("Choose a template"));
-  act(() => field("Template").focus());
+test("leaving a changed Profile that now fails for More options doesn't flag it", async () => {
+  const profiles = [profileSummary("lead"), profileSummary("writer")];
+  const { dialog, queryClient } = await open({ profiles });
+  await pickOption(field("Profile"), /^lead/);
+  profiles[0] = profileSummary("lead", 2);
+  await act(() => queryClient.invalidateQueries({ queryKey: ["profiles"] }));
+  await vi.waitFor(() => expect(field("Profile")).toHaveTextContent("Choose a profile"));
+  act(() => field("Profile").focus());
   await userEvent.click(more());
   expect(more()).toHaveAttribute("aria-expanded", "true");
-  expect(within(dialog).queryByText("That template has errors; fix it first.")).toBeNull();
-  expect(field("Template")).not.toHaveAttribute("aria-invalid");
+  expect(within(dialog).queryByText("That profile has errors; fix it first.")).toBeNull();
+  expect(field("Profile")).not.toHaveAttribute("aria-invalid");
 });
 
 test("leaving a changed Credential that is now gone for Add credential doesn't flag it", async () => {
@@ -654,25 +652,25 @@ test("leaving a changed, invalid Handle flags it", async () => {
   await vi.waitFor(() => expect(field("Handle")).toHaveAttribute("aria-invalid", "true"));
 });
 
-test("no templates: the label is plain text and a failing submit focuses the empty state", async () => {
-  const { dialog } = await open({ templates: [] });
-  expect(dialog.querySelector('label[for="field-template"]')).toBeNull();
-  const empty = within(dialog).getByText("No templates yet.");
+test("no profiles: the label is plain text and a failing submit focuses the empty state", async () => {
+  const { dialog } = await open({ profiles: [] });
+  expect(dialog.querySelector('label[for="field-profile"]')).toBeNull();
+  const empty = within(dialog).getByText("No profiles yet.");
   await userEvent.type(field("Display name"), "Ada");
   await userEvent.click(createButton());
-  const msg = await within(dialog).findByText("Choose a template.");
+  const msg = await within(dialog).findByText("Choose a profile.");
   await vi.waitFor(() => expect(empty).toHaveFocus());
   expect(empty.getAttribute("aria-describedby")?.split(" ")).toContain(msg.closest("[id]")?.id);
 });
 
-test("every template broken: the empty state carries the note too", async () => {
-  const { dialog } = await open({ templates: [templateSummary("lead", 1)] });
-  expect(dialog.querySelector('label[for="field-template"]')).toBeNull();
-  const empty = within(dialog).getByText(/No template is ready/);
-  expect(empty).toHaveAttribute("id", "field-template");
+test("every profile broken: the empty state carries the note too", async () => {
+  const { dialog } = await open({ profiles: [profileSummary("lead", 1)] });
+  expect(dialog.querySelector('label[for="field-profile"]')).toBeNull();
+  const empty = within(dialog).getByText(/No profile is ready/);
+  expect(empty).toHaveAttribute("id", "field-profile");
   await userEvent.type(field("Display name"), "Ada");
   await userEvent.click(createButton());
-  await within(dialog).findByText("Choose a template.");
+  await within(dialog).findByText("Choose a profile.");
   await vi.waitFor(() => expect(empty).toHaveFocus());
 });
 
@@ -701,15 +699,15 @@ test("a server projects error opens More options and focuses the group", async (
   );
 });
 
-test("an unknown ?template= counts as unchosen", async () => {
-  const { api } = await open({}, { template: "nope" });
-  // Shown unchosen: the trigger reads its placeholder and focus opens on Template, as with no template at all.
-  const template = screen.getByRole("combobox", { name: "Template" });
-  expect(template).toHaveTextContent("Choose a template");
-  await waitFor(() => expect(template).toHaveFocus());
+test("an unknown ?profile= counts as unchosen", async () => {
+  const { api } = await open({}, { profile: "nope" });
+  // Shown unchosen: the trigger reads its placeholder and focus opens on Profile, as with no profile at all.
+  const profile = screen.getByRole("combobox", { name: "Profile" });
+  expect(profile).toHaveTextContent("Choose a profile");
+  await waitFor(() => expect(profile).toHaveFocus());
   await userEvent.type(field("Display name"), "Ada");
   await userEvent.click(createButton());
-  expect(await screen.findByText("Choose a template.")).toBeInTheDocument();
+  expect(await screen.findByText("Choose a profile.")).toBeInTheDocument();
   expect(posts(api)).toHaveLength(0);
 });
 
@@ -744,16 +742,15 @@ test("the manager picker leaves out spawned agents", async () => {
   expect(await comboOptionNames(select)).toEqual(["You (Alice · @alice)", "CTO@cto"]);
 });
 
-test("projects: the template's set is checked, and a toggle changes it", async () => {
+test("projects: none checked (a profile grants none), and a toggle changes it", async () => {
   await openLead();
   await userEvent.click(more());
   const group = screen.getByRole("group", { name: /Projects/ });
-  // The lead template grants app, not docs.
-  expect(within(group).getByRole("checkbox", { name: /app/ })).toBeChecked();
+  expect(within(group).getByRole("checkbox", { name: /app/ })).not.toBeChecked();
   expect(within(group).getByRole("checkbox", { name: /docs/ })).not.toBeChecked();
   await userEvent.click(within(group).getByRole("checkbox", { name: /docs/ }));
   expect(within(group).getByRole("checkbox", { name: /docs/ })).toBeChecked();
-  expect(within(group).getByRole("checkbox", { name: /app/ })).toBeChecked();
+  expect(within(group).getByRole("checkbox", { name: /app/ })).not.toBeChecked();
 });
 
 // --- Dismissed while creating (break-ui M2) ---
@@ -841,7 +838,7 @@ test("a late success over a New agent reopened on the sent values clears the dra
   expect(posts(api)).toHaveLength(1);
 });
 
-test("a late success over a reopened, untouched New agent keeps it open while a stacked New template is on it", async () => {
+test("a late success over a reopened, untouched New agent keeps it open while a stacked New profile is on it", async () => {
   const post = held();
   await openLead({ extra: { ...created(), "POST /api/agents": post.route } });
   await userEvent.clear(field("Display name"));
@@ -852,12 +849,12 @@ test("a late success over a reopened, untouched New agent keeps it open while a 
   act(() => openSheet({ kind: "new-agent" }));
   const parent = await sheet();
   expect(await screen.findByLabelText("Display name")).toHaveValue("Team Lead");
-  await userEvent.click(within(parent).getByRole("button", { name: "New template" }));
-  await screen.findByRole("dialog", { name: "New template" });
+  await userEvent.click(within(parent).getByRole("button", { name: "New profile" }));
+  await screen.findByRole("dialog", { name: "New profile" });
   await act(async () => post.answer(json({ agent: agentSummary({ handle: "team-lead" }) }, 201)));
   await waitFor(() => expect(notify).toHaveBeenCalled());
   // The child (and whatever the user is typing in it) stays; the sent draft is still cleared.
-  expect(getSheetState().child?.kind).toBe("new-template");
+  expect(getSheetState().child?.kind).toBe("new-profile");
   expect(getSheetState().parent?.kind).toBe("new-agent");
   expect(hasDraft("new-agent")).toBe(false);
 });
@@ -872,7 +869,7 @@ test("a late success after a sign-out neither toasts nor touches the next user's
   act(() => closeSheet());
   act(() => resetDrafts());
   // The next user types the same values: the late success must not take them for the sent draft.
-  act(() => openSheet({ kind: "new-agent", template: "lead" }));
+  act(() => openSheet({ kind: "new-agent", profile: "lead" }));
   await sheet();
   const name = await screen.findByLabelText("Display name");
   await vi.waitFor(() => expect(name).toHaveValue("Team Lead"));
@@ -928,11 +925,11 @@ test("a late failure toasts the error with Open form, which reopens the kept dra
 
 // --- Entry points ---
 
-test("a sheet opened for a template prefills from it", async () => {
+test("a sheet opened for a profile prefills from it", async () => {
   mockWorld();
   const { queryClient } = renderApp("/agents", alice);
   await warm(queryClient, "lead");
-  act(() => openSheet({ kind: "new-agent", template: "lead" }));
+  act(() => openSheet({ kind: "new-agent", profile: "lead" }));
   await sheet();
   await vi.waitFor(() => expect(field("Display name").value).toBe("Team Lead"));
 });
@@ -945,33 +942,33 @@ function lateDetail() {
   });
   const world: World = {
     extra: {
-      "GET /api/templates/lead": async () => {
+      "GET /api/profiles/lead": async () => {
         await landed;
-        return json(templateDetail(templateConfig()));
+        return json(profileDetail(profileConfig()));
       },
     },
   };
   return { world, land };
 }
 
-test("a template detail that lands after the sheet opened still prefills it", async () => {
+test("a profile detail that lands after the sheet opened still prefills it", async () => {
   const late = lateDetail();
   mockWorld(late.world);
   const { queryClient } = renderApp("/agents", alice);
   await warm(queryClient);
-  act(() => openSheet({ kind: "new-agent", template: "lead" }));
+  act(() => openSheet({ kind: "new-agent", profile: "lead" }));
   await within(await sheet()).findByRole("button", { name: "Create agent" });
   await vi.waitFor(() => expect(field("Display name")).toHaveFocus());
   late.land();
   await vi.waitFor(() => expect(field("Display name").value).toBe("Team Lead"));
 });
 
-test("a field the user enters before the template detail lands stays theirs", async () => {
+test("a field the user enters before the profile detail lands stays theirs", async () => {
   const late = lateDetail();
   mockWorld(late.world);
   const { queryClient } = renderApp("/agents", alice);
   await warm(queryClient);
-  act(() => openSheet({ kind: "new-agent", template: "lead" }));
+  act(() => openSheet({ kind: "new-agent", profile: "lead" }));
   await within(await sheet()).findByRole("button", { name: "Create agent" });
   await userEvent.click(more());
   await userEvent.click(field("Display name"));
@@ -1000,13 +997,13 @@ test("the palette's New agent opens the sheet", async () => {
 
 // --- Carried over from the New agent page ---
 
-test("a docker template shows the summary; a local one says Unsandboxed and the validator's warning", async () => {
+test("a docker profile shows the summary; a local one says Unsandboxed and the validator's warning", async () => {
   const { unmount } = await open(
     {
-      templates: [templateSummary("lead"), templateSummary("writer")],
+      profiles: [profileSummary("lead"), profileSummary("writer")],
       details: {
-        lead: templateDetail(
-          templateConfig({
+        lead: profileDetail(
+          profileConfig({
             runtime: "docker",
             model: "opus",
             skills: ["grilling"],
@@ -1014,7 +1011,7 @@ test("a docker template shows the summary; a local one says Unsandboxed and the 
         ),
       },
     },
-    { template: "lead" },
+    { profile: "lead" },
   );
   expect(await screen.findByText("Docker · model opus · skills: grilling")).toBeInTheDocument();
   act(() => closeSheet());
@@ -1022,17 +1019,17 @@ test("a docker template shows the summary; a local one says Unsandboxed and the 
   await open(
     {
       details: {
-        lead: templateDetail(templateConfig({ runtime: "local" }), [
+        lead: profileDetail(profileConfig({ runtime: "local" }), [
           {
             severity: "warning",
-            file: "template.yaml",
+            file: "profile.yaml",
             message: "The local runtime is disabled on this factory.",
             path: "runtime",
           },
         ]),
       },
     },
-    { template: "lead" },
+    { profile: "lead" },
   );
   expect(await screen.findByText("Unsandboxed")).toBeInTheDocument();
   expect(screen.getByText("The local runtime is disabled on this factory.")).toBeInTheDocument();
@@ -1073,10 +1070,7 @@ test("Can manage the org: left off, the create posts no manageOrg", async () => 
 });
 
 test("no projects registered says so beside Add project", async () => {
-  const { dialog } = await openLead({
-    projects: [],
-    details: { lead: templateDetail(templateConfig({ projects: [] })) },
-  });
+  const { dialog } = await openLead({ projects: [] });
   await userEvent.click(more());
   const group = within(dialog).getByRole("group", { name: /Projects/ });
   expect(within(group).getByText("No projects yet.")).toBeInTheDocument();
@@ -1084,44 +1078,44 @@ test("no projects registered says so beside Add project", async () => {
   expect(within(group).getByRole("button", { name: "Add project" })).toBeInTheDocument();
 });
 
-test("the template error waits for the list to close, and a pick doesn't flash it", async () => {
+test("the profile error waits for the list to close, and a pick doesn't flash it", async () => {
   await open();
   await userEvent.click(createButton());
-  expect(await screen.findByText("Choose a template.")).toBeInTheDocument();
-  await userEvent.click(field("Template"));
+  expect(await screen.findByText("Choose a profile.")).toBeInTheDocument();
+  await userEvent.click(field("Profile"));
   await screen.findByRole("listbox");
   await userEvent.keyboard("{Escape}");
-  expect(field("Template")).toHaveAccessibleDescription("Choose a template.");
-  await pickOption(field("Template"), /^lead/);
+  expect(field("Profile")).toHaveAccessibleDescription("Choose a profile.");
+  await pickOption(field("Profile"), /^lead/);
   // The note keeps its last text hidden (no layout shift); what counts is that it isn't shown.
-  expect(screen.getByText("Choose a template.").closest("p")).not.toHaveAttribute("data-shown");
-  expect(field("Template")).not.toHaveAttribute("aria-invalid");
+  expect(screen.getByText("Choose a profile.").closest("p")).not.toHaveAttribute("data-shown");
+  expect(field("Profile")).not.toHaveAttribute("aria-invalid");
 });
 
-test("opening and closing the template list untouched says nothing", async () => {
+test("opening and closing the profile list untouched says nothing", async () => {
   await open();
-  await userEvent.click(field("Template"));
+  await userEvent.click(field("Profile"));
   await screen.findByRole("listbox");
   await userEvent.keyboard("{Escape}");
   await act(async () => {});
-  expect(screen.queryByText("Choose a template.")).not.toBeInTheDocument();
+  expect(screen.queryByText("Choose a profile.")).not.toBeInTheDocument();
 });
 
-test("the template prefill never overwrites a field the user is in or has typed into", async () => {
+test("the profile prefill never overwrites a field the user is in or has typed into", async () => {
   let land: (r: Response) => void = () => {};
   await open({
     extra: {
-      "GET /api/templates/lead": () =>
+      "GET /api/profiles/lead": () =>
         new Promise<Response>((resolve) => {
           land = resolve;
         }),
     },
   });
-  await pickOption(field("Template"), /^lead/);
+  await pickOption(field("Profile"), /^lead/);
   await userEvent.click(more());
-  // Straight into Description while the template detail is still in flight.
+  // Straight into Description while the profile detail is still in flight.
   await userEvent.type(field("Description"), "Mine");
-  await act(async () => land(json(templateDetail(templateConfig()))));
+  await act(async () => land(json(profileDetail(profileConfig()))));
   await vi.waitFor(() => expect(field("Display name").value).toBe("Team Lead"));
   expect(field("Description").value).toBe("Mine");
 });
@@ -1433,7 +1427,7 @@ test("closing the sheet with Add credential open keeps its name and method, neve
   expect(api.calls.some((c) => c.method === "POST")).toBe(false);
   act(() => closeSheet());
   await waitFor(() => expect(dialog).not.toBeInTheDocument());
-  act(() => openSheet({ kind: "new-agent", template: "lead" }));
+  act(() => openSheet({ kind: "new-agent", profile: "lead" }));
   const again = await inline("Add credential");
   expect(within(again).getByLabelText("Name")).toHaveValue("prod");
   expect(within(again).getByRole("radio", { name: "Paste an API key" })).toBeChecked();
@@ -1475,13 +1469,13 @@ test("Add project expands inline, adds it to the grants as an override and focus
   await waitFor(() => noGroup("Add project"));
   const web = await within(group).findByRole("checkbox", { name: /web/ });
   expect(web).toBeChecked();
-  expect(within(group).getByRole("checkbox", { name: /app/ })).toBeChecked();
+  expect(within(group).getByRole("checkbox", { name: /app/ })).not.toBeChecked();
   await waitFor(() => expect(web).toHaveFocus());
 });
 
-test("Add secret expands inline prefilled with Value focused; success removes the warning and focuses Template", async () => {
+test("Add secret expands inline prefilled with Value focused; success removes the warning and focuses Profile", async () => {
   const { dialog } = await openLead({
-    details: { lead: templateDetail(templateConfig({ secrets: ["GH_TOKEN"] })) },
+    details: { lead: profileDetail(profileConfig({ secrets: ["GH_TOKEN"] })) },
     ...storingSecrets(),
   });
   const warning = await within(dialog).findByText(
@@ -1500,46 +1494,47 @@ test("Add secret expands inline prefilled with Value focused; success removes th
   await waitFor(() => noGroup("Add secret"));
   expect(warning).not.toBeInTheDocument();
   expect(within(dialog).queryByText(/isn't set/)).not.toBeInTheDocument();
-  await waitFor(() => expect(field("Template")).toHaveFocus());
+  await waitFor(() => expect(field("Profile")).toHaveFocus());
 });
 
-test("leaving an unchosen Template for its own New template button doesn't flag it", async () => {
-  const { dialog } = await open({ templates: [templateSummary("lead")] });
-  await waitFor(() => expect(field("Template")).toHaveFocus());
-  await userEvent.click(within(dialog).getByRole("button", { name: "New template" }));
-  await child("New template");
-  expect(within(dialog).queryByText("Choose a template.")).toBeNull();
-  expect(field("Template")).not.toHaveAttribute("aria-invalid");
+test("leaving an unchosen Profile for its own New profile button doesn't flag it", async () => {
+  const { dialog } = await open({ profiles: [profileSummary("lead")] });
+  await waitFor(() => expect(field("Profile")).toHaveFocus());
+  await userEvent.click(within(dialog).getByRole("button", { name: "New profile" }));
+  await child("New profile");
+  expect(within(dialog).queryByText("Choose a profile.")).toBeNull();
+  expect(field("Profile")).not.toHaveAttribute("aria-invalid");
 });
 
-test("New template (stacked) selects the new template", async () => {
-  const writer = templateConfig({ name: "writer", displayName: "Writer", description: "" });
-  const templates = [templateSummary("lead")];
+test("New profile (stacked) selects the new profile", async () => {
+  const writer = profileConfig({ displayName: "Writer", description: "Writes docs" });
+  const profiles = [profileSummary("lead")];
   const { dialog } = await open({
-    templates,
-    details: { lead: templateDetail(templateConfig()), writer: templateDetail(writer) },
+    profiles,
+    details: { lead: profileDetail(profileConfig()), writer: profileDetail(writer, [], "writer") },
     extra: {
-      "POST /api/templates": () => {
-        templates.push({ ...templateSummary("writer"), displayName: "Writer" });
-        return json(templateDetail(writer), 201);
+      "POST /api/profiles": () => {
+        profiles.push({ ...profileSummary("writer"), displayName: "Writer" });
+        return json(profileDetail(writer, [], "writer"), 201);
       },
     },
   });
-  await userEvent.click(within(dialog).getByRole("button", { name: "New template" }));
-  const d = await child("New template");
+  await userEvent.click(within(dialog).getByRole("button", { name: "New profile" }));
+  const d = await child("New profile");
   expect(d).toHaveAccessibleDescription("For New agent.");
   await userEvent.type(await within(d).findByLabelText("Display name"), "Writer");
-  await userEvent.click(within(d).getByRole("button", { name: "Create template" }));
+  await userEvent.type(within(d).getByLabelText("Description"), "Writes docs");
+  await userEvent.click(within(d).getByRole("button", { name: "Create profile" }));
   await waitFor(() => expect(getSheetState().child).toBeUndefined());
-  expect(field("Template")).toHaveTextContent("Writer");
+  expect(field("Profile")).toHaveTextContent("Writer");
   await vi.waitFor(() => expect(field("Display name").value).toBe("Writer"));
-  await waitFor(() => expect(field("Template")).toHaveFocus());
+  await waitFor(() => expect(field("Profile")).toHaveFocus());
 });
 
 test("on a phone, Escape in an open Add secret collapses only it and the drawer stays", async () => {
   fakeMatchMedia.install(true);
   const { dialog } = await openLead({
-    details: { lead: templateDetail(templateConfig({ secrets: ["GH_TOKEN"] })) },
+    details: { lead: profileDetail(profileConfig({ secrets: ["GH_TOKEN"] })) },
     ...storingSecrets(),
   });
   const trigger = await within(dialog).findByRole("button", { name: "Add secret" });
@@ -1554,33 +1549,37 @@ test("on a phone, Escape in an open Add secret collapses only it and the drawer 
 });
 
 test.each([
-  ["one template", [templateSummary("lead")]],
-  ["no templates", []],
+  ["one profile", [profileSummary("lead")]],
+  ["no profiles", []],
 ])(
-  "stacked New template: the Template trigger holds the new name in the commit that sets it (%s)",
+  "stacked New profile: the Profile trigger holds the new name in the commit that sets it (%s)",
   async (_l, start) => {
-    const writer = templateConfig({ name: "writer", displayName: "Writer", description: "" });
-    const templates = [...start];
+    const writer = profileConfig({ displayName: "Writer", description: "Writes docs" });
+    const profiles = [...start];
     // What the served field shows at the moment it scrolls into view (the same commit as the value write).
     const seen: { id: string; text: string }[] = [];
     vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
       seen.push({ id: this.id, text: this.textContent ?? "" });
     });
     const { dialog } = await open({
-      templates,
-      details: { lead: templateDetail(templateConfig()), writer: templateDetail(writer) },
+      profiles,
+      details: {
+        lead: profileDetail(profileConfig()),
+        writer: profileDetail(writer, [], "writer"),
+      },
       extra: {
-        "POST /api/templates": () => {
-          templates.push({ ...templateSummary("writer"), displayName: "Writer" });
-          return json(templateDetail(writer), 201);
+        "POST /api/profiles": () => {
+          profiles.push({ ...profileSummary("writer"), displayName: "Writer" });
+          return json(profileDetail(writer, [], "writer"), 201);
         },
       },
     });
-    await userEvent.click(within(dialog).getByRole("button", { name: "New template" }));
-    const d = await child("New template");
+    await userEvent.click(within(dialog).getByRole("button", { name: "New profile" }));
+    const d = await child("New profile");
     await userEvent.type(await within(d).findByLabelText("Display name"), "Writer");
-    await userEvent.click(within(d).getByRole("button", { name: "Create template" }));
+    await userEvent.type(within(d).getByLabelText("Description"), "Writes docs");
+    await userEvent.click(within(d).getByRole("button", { name: "Create profile" }));
     await waitFor(() => expect(getSheetState().child).toBeUndefined());
-    expect(seen).toContainEqual({ id: "field-template", text: "Writer" });
+    expect(seen).toContainEqual({ id: "field-profile", text: "Writer" });
   },
 );

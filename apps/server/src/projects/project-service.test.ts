@@ -18,9 +18,6 @@ let readModel: ConfigReadModel;
 const restarts: string[] = [];
 let root: string;
 let home: string;
-/** The templates `scan()` returns: name and the projects its template.yaml lists. */
-const tpls: { name: string; config?: { projects: string[] } }[] = [];
-const templates = { scan: async () => tpls } as never;
 
 beforeAll(async () => {
   t = await createTestDb();
@@ -31,7 +28,7 @@ beforeAll(async () => {
     configs: new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() }),
   });
   const runtimes = { requestRestart: async (id: string) => void restarts.push(id) };
-  svc = new ProjectService({ db: t.db, runtimes: runtimes as never, templates, readModel });
+  svc = new ProjectService({ db: t.db, runtimes: runtimes as never, readModel });
   root = mkdtempSync(path.join(tmpdir(), "of-proj-"));
 });
 afterAll(() => t.close());
@@ -57,12 +54,12 @@ test("create stores the realpath of a symlinked folder", async () => {
   const link = path.join(root, "link-app");
   symlinkSync(real, link);
   const p = await svc.create({ name: "app", hostPath: link });
+  // A profile carries no projects (spec §5.1), so the summary lists none.
   expect(p).toEqual({
     name: "app",
     hostPath: realpathSync(real),
     grantedTo: [],
     archivedGrantedTo: [],
-    templates: [],
   });
 });
 
@@ -141,14 +138,14 @@ test("remove while granted is 409 project_in_use; archived holders listed separa
     status: 409,
     code: "project_in_use",
     message: "Archived agents @holder still hold a grant.",
-    extra: { grantedTo: [], archivedGrantedTo: ["holder"], templates: [] },
+    extra: { grantedTo: [], archivedGrantedTo: ["holder"] },
   });
   await grant("h1", "held");
   await grant("h2", "held");
   await expect(svc.remove("held")).rejects.toMatchObject({
     message:
       "Granted to @h1, @h2. Remove the grant first. Archived agents @holder still hold a grant.",
-    extra: { grantedTo: ["h1", "h2"], archivedGrantedTo: ["holder"], templates: [] },
+    extra: { grantedTo: ["h1", "h2"], archivedGrantedTo: ["holder"] },
   });
 });
 
@@ -166,7 +163,7 @@ test("a spawned agent follows its spawner's projects: never blocks by its own fi
     status: 409,
     code: "project_in_use",
     message: "Granted to @boss. Remove the grant first.",
-    extra: { grantedTo: ["boss"], archivedGrantedTo: [], templates: [] },
+    extra: { grantedTo: ["boss"], archivedGrantedTo: [] },
   });
   restarts.length = 0;
   await svc.update("kids", dir("kids-moved"));
@@ -197,20 +194,15 @@ test("remove when unused works; unknown is 404", async () => {
   await expect(svc.remove("spare")).rejects.toMatchObject({ status: 404 });
 });
 
-test("list includes the templates that list the project", async () => {
-  tpls.push({ name: "uses-app", config: { projects: ["app"] } });
-  const list = await svc.list();
-  expect(list.find((p) => p.name === "app")?.templates).toEqual(["uses-app"]);
-  expect(list.find((p) => p.name === "web")?.templates).toEqual([]);
-});
-
-test("remove lists the templates that name the project", async () => {
+test("the list and the in-use refusal carry no templates key", async () => {
+  expect((await svc.list()).find((p) => p.name === "app")).not.toHaveProperty("templates");
   await svc.create({ name: "tpl-held", hostPath: dir("tpl-held") });
   await grant("tpl-holder", "tpl-held");
-  tpls.push({ name: "uses-held", config: { projects: ["tpl-held"] } });
-  await expect(svc.remove("tpl-held")).rejects.toMatchObject({
-    code: "project_in_use",
-    extra: { grantedTo: ["tpl-holder"], archivedGrantedTo: [], templates: ["uses-held"] },
+  const e = await svc.remove("tpl-held").catch((x: unknown) => x);
+  expect(e).toMatchObject({ code: "project_in_use" });
+  expect((e as { extra: object }).extra).toEqual({
+    grantedTo: ["tpl-holder"],
+    archivedGrantedTo: [],
   });
 });
 
@@ -229,7 +221,6 @@ test("update with an unchanged path restarts nobody; one failed restart does not
         restarts.push(id);
       },
     } as never,
-    templates,
     readModel,
   });
   const p = await failing.update("same", dir("same-moved"));

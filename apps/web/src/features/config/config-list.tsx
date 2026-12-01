@@ -11,10 +11,10 @@ import {
   useState,
 } from "react";
 import { flushSync } from "react-dom";
+import { IssueIcon } from "@/components/code-editor/issue-list";
 import { FieldShell } from "@/components/field-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { IssueIcon } from "@/features/templates/issue-list";
 import { cn } from "@/lib/utils";
 import { CONFIG_FIELD_MSG } from "./messages";
 
@@ -47,7 +47,7 @@ type Props = {
   onReject: (message: string) => void;
   /** The add input changed: the caller clears a refused-add note. */
   onInput: () => void;
-  /** A picker in place of the add input (skills, secrets, templates): it calls `add` with the picked value. */
+  /** A picker in place of the add input (skills, secrets, profiles): it calls `add` with the picked value. */
   renderAdd?: (a: AddSlot) => ReactNode;
   /**
    * A ghost action instead of the add input: on the group's line, or beside the legend without a group. Rows append
@@ -156,7 +156,7 @@ const Row = memo(function Row({
   );
 });
 
-/** Every list on the Configuration form (spec §13.3): skills, projects, spawnable templates. */
+/** Every list on the Configuration form (spec §13.3): skills, projects, spawnable profiles. */
 export function ConfigList({
   name,
   label,

@@ -199,8 +199,8 @@ const toolTrace = (es: AnyEvent[]) =>
     .join(" | ");
 const brief = (s: string) => s.replace(/\s+/g, " ").slice(0, 300);
 
-function writeTemplate(name: string, files: Record<string, string>) {
-  const dir = path.join(factoryHome, "templates", name);
+function writeProfile(name: string, files: Record<string, string>) {
+  const dir = path.join(factoryHome, "profiles", name);
   for (const [rel, content] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
     writeFileSync(path.join(dir, rel), content);
@@ -281,11 +281,11 @@ try {
     return app.projects.create({ name: "smoke-repo", hostPath: repoDir });
   });
 
-  // 3. Templates.
-  await step("3. templates alpha and beta are valid", async () => {
-    writeTemplate("alpha", {
-      "template.yaml":
-        "name: alpha\ndisplay_name: Alpha\ndescription: Smoke template alpha\nruntime: local\nmodel: haiku\nskills: [smoke-skill]\nprojects: [smoke-repo]\n",
+  // 3. Profiles.
+  await step("3. profiles alpha and beta are valid", async () => {
+    writeProfile("alpha", {
+      "profile.yaml":
+        "display_name: Alpha\ndescription: Smoke profile alpha\nruntime: local\nmodel: haiku\nskills: [smoke-skill]\n",
       "AGENTS.md": "# Alpha\n\nYou are a smoke-test agent. Follow instructions literally.\n",
       "settings.json": JSON.stringify(
         { permissions: { deny: ["Bash(curl:*)", "Read(./secret.txt)"] } },
@@ -296,12 +296,12 @@ try {
         "---\nname: alpha-only\ndescription: A skill only alpha agents have.\n---\n\nSay ALPHA-ONLY.\n",
       "files/secret.txt": "SECRET-DO-NOT-READ\n",
     });
-    writeTemplate("beta", {
-      "template.yaml":
-        'name: beta\ndisplay_name: Beta\ndescription: Smoke template beta\nruntime: local\nmodel: haiku\nenv:\n  BETA_MARK: "1"\n',
+    writeProfile("beta", {
+      "profile.yaml":
+        'display_name: Beta\ndescription: Smoke profile beta\nruntime: local\nmodel: haiku\nenv:\n  BETA_MARK: "1"\n',
       "AGENTS.md": "# Beta\n\nYou are a smoke-test agent.\n",
     });
-    const rows = await app.templates.scan();
+    const rows = await app.profiles.scan();
     for (const n of ["alpha", "beta"]) {
       const r = rows.find((x) => x.name === n);
       const errs = r?.issues.filter((i) => i.severity === "error") ?? [];
@@ -313,12 +313,13 @@ try {
   const alpha = await step("4. agent smoke-alpha created from alpha with smoke-a", () =>
     app.agents.create(
       {
-        template: "alpha",
+        profile: "alpha",
         handle: "smoke-alpha",
         displayName: "Smoke Alpha",
         description: "Smoke agent alpha",
         reportsTo: "smoke",
         credential: "smoke-a",
+        projects: ["smoke-repo"],
       },
       { kind: "human", ref: testRef("smoke"), handle: "smoke" },
     ),
@@ -326,7 +327,7 @@ try {
   const beta = await step("4. agent smoke-beta created from beta with smoke-b", () =>
     app.agents.create(
       {
-        template: "beta",
+        profile: "beta",
         handle: "smoke-beta",
         displayName: "Smoke Beta",
         description: "Smoke agent beta",
@@ -340,7 +341,7 @@ try {
   const refs: Record<string, string> = { "smoke-alpha": alpha.ref, "smoke-beta": beta.ref };
   const refFor = (handle: string) => refs[handle] ?? handle;
   check(
-    "4. smoke-alpha holds the template default grant smoke-repo",
+    "4. smoke-alpha holds the granted project smoke-repo",
     alpha.projects.join(",") === "smoke-repo",
     `projects: ${alpha.projects.join(",")}`,
   );
@@ -470,7 +471,7 @@ try {
   const bSettings = JSON.parse(readFileSync(path.join(bDir, "settings.json"), "utf8"));
   const aDeny: string[] = aSettings.permissions?.deny ?? [];
   const bDeny: string[] = bSettings.permissions?.deny ?? [];
-  // Env lives in agent.yaml (copied from the template) and reaches the process only, never settings.json (spec §7.5).
+  // Env lives in agent.yaml (copied from the profile) and reaches the process only, never settings.json (spec §7.5).
   const [aYaml = "", bYaml = ""] = ["smoke-alpha", "smoke-beta"].map((s) =>
     readFileSync(path.join(agentConfigDir(factoryHome, refFor(s)), "agent.yaml"), "utf8"),
   );

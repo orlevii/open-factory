@@ -1,0 +1,340 @@
+import type { ProfileConfigResponse, ProfileFile, ProfileIssue } from "@open-factory/shared";
+import { type ClipboardEvent, memo, useCallback, useId, useMemo, useState } from "react";
+import { ErrorLine } from "@/components/error-line";
+import { FieldShell } from "@/components/field-shell";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  type ConfigFormProps,
+  ConfigFormShell,
+  type RawTarget,
+} from "@/features/config/config-form";
+import { EnvironmentSection } from "@/features/config/environment-section";
+import { McpSection } from "@/features/config/mcp-section";
+import {
+  CONFIG_PAGE_MSG,
+  fileHasEdits,
+  openFileLabel,
+  PROFILE_TAB_COPY,
+} from "@/features/config/messages";
+import { PageFooter } from "@/features/config/page-footer";
+import {
+  clearTransient,
+  NO_PAGE_OUTCOME,
+  toFormOutcome,
+  usePageOutcome,
+} from "@/features/config/page-outcome";
+import { PermissionsSection } from "@/features/config/permissions-section";
+import { ProfileRunSettingsSection } from "@/features/config/run-settings-section";
+import { useFieldNote } from "@/features/config/scope";
+import { Section, WrongType } from "@/features/config/section";
+import { SkillsSection } from "@/features/config/skills-section";
+import { readString } from "@/features/config/tolerant";
+import { useScalar } from "@/features/config/use-scalar";
+import { PermanentName } from "./profile-name";
+import type { ProfileConfigDraft } from "./use-profile-config-draft";
+
+/** profile.yaml's limits (shared `profileYamlShape`): the counter shows from 160 characters (spec §13.5). */
+const DISPLAY_NAME_MAX = 80;
+const DESCRIPTION_MAX = 200;
+const COUNTER_FROM = 160;
+
+export const PROFILE_IDENTITY_COPY = {
+  title: "Profile",
+  displayName: "Display name",
+  description: "Description",
+} as const;
+
+/**
+ * A profile's Configuration form (spec §13.5): the same sections as an agent's Configure in profile mode, under the
+ * profile's identity. Run settings read "Factory default" for unset keys; there's no credential, projects, persona
+ * (AGENTS.md is its own tab) or spawning. The profile's own `skills/` folders are its bundled skills.
+ */
+export function ProfileConfigForm({ name, ...props }: ConfigFormProps & { name: string }) {
+  return (
+    <ConfigFormShell {...props}>
+      <IdentitySection name={name} />
+      <ProfileRunSettingsSection />
+      <EnvironmentSection />
+      <McpSection />
+      <SkillsSection />
+      <PermissionsSection />
+    </ConfigFormShell>
+  );
+}
+
+/** The display name (empty falls back to the folder name), the permanent folder line, then the description. */
+function IdentitySection({ name }: { name: string }) {
+  return (
+    <Section title={PROFILE_IDENTITY_COPY.title}>
+      <DisplayNameField name={name} />
+      <DescriptionField />
+    </Section>
+  );
+}
+
+function DisplayNameField({ name }: { name: string }) {
+  const { scope, own, set } = useScalar("displayName");
+  const note = useFieldNote("displayName");
+  const r = readString(own);
+  if (!r.ok) return <WrongType field="displayName" label={PROFILE_IDENTITY_COPY.displayName} />;
+  const folderId = "profile-folder-name";
+  return (
+    <FieldShell
+      name="displayName"
+      label={PROFILE_IDENTITY_COPY.displayName}
+      error={note.error}
+      warning={note.warning}
+      describedBy={folderId}
+      below={<PermanentName id={folderId} name={name} />}
+    >
+      {({ id, describedBy, invalid }) => (
+        <Input
+          id={id}
+          value={r.value ?? ""}
+          // Unset, the display name is the folder name.
+          placeholder={name}
+          maxLength={DISPLAY_NAME_MAX}
+          autoComplete="off"
+          readOnly={scope.meta.readOnly}
+          aria-describedby={describedBy}
+          aria-invalid={invalid || undefined}
+          onChange={(e) => set(e.target.value.trim() === "" ? undefined : e.target.value)}
+        />
+      )}
+    </FieldShell>
+  );
+}
+
+/**
+ * The required one-line description, checked when it is left (`Add a one-line description.` / `200 characters at
+ * most.` / `One line only.`). An input can't hold a line break, so a pasted one is kept in the draft as typed and
+ * refused on blur instead of being silently joined.
+ */
+function DescriptionField() {
+  const { scope, own, set } = useScalar("description");
+  const note = useFieldNote("description");
+  const counterId = "field-description-counter";
+  const r = readString(own);
+  if (!r.ok) return <WrongType field="description" label={PROFILE_IDENTITY_COPY.description} />;
+  const { fieldErrors, readOnly } = scope.meta;
+  const value = r.value ?? "";
+  const counted = value.length >= COUNTER_FROM;
+  const change = (next: string) => {
+    fieldErrors.change("description");
+    set(next);
+  };
+  function onPaste(e: ClipboardEvent<HTMLInputElement>) {
+    const text = e.clipboardData.getData("text");
+    if (readOnly || !/[\r\n]/.test(text)) return;
+    e.preventDefault();
+    const el = e.currentTarget;
+    const start = el.selectionStart ?? value.length;
+    const end = el.selectionEnd ?? start;
+    change(value.slice(0, start) + text + value.slice(end));
+  }
+  return (
+    <FieldShell
+      name="description"
+      label={PROFILE_IDENTITY_COPY.description}
+      error={note.error}
+      warning={note.warning}
+      describedBy={counted ? counterId : undefined}
+      below={
+        counted ? (
+          <p
+            id={counterId}
+            className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground tabular-nums"
+          >
+            {value.length}/{DESCRIPTION_MAX}
+          </p>
+        ) : null
+      }
+    >
+      {({ id, describedBy, invalid }) => (
+        <Input
+          id={id}
+          value={value}
+          autoComplete="off"
+          readOnly={readOnly}
+          aria-required="true"
+          aria-describedby={describedBy}
+          aria-invalid={invalid || undefined}
+          onChange={(e) => {
+            // The input shows a kept line break stripped: the change event a blur sends with only that is no edit.
+            const stripped = value.replace(/[\r\n]/g, "");
+            if (
+              e.nativeEvent.type === "change" &&
+              stripped !== value &&
+              e.target.value === stripped
+            )
+              return;
+            change(e.target.value);
+          }}
+          onPaste={onPaste}
+          onBlur={(e) => fieldErrors.blur("description", e)}
+        />
+      )}
+    </FieldShell>
+  );
+}
+
+/** Where "Show in file" goes for a doc path with no file of its own: the part's file. */
+const FILE_OF_PART: Record<string, ProfileFile> = {
+  yaml: "profile.yaml",
+  settings: "settings.json",
+  mcp: "mcp.json",
+};
+
+/**
+ * The profile editor's Configuration tab (spec §13.5): `ProfileConfigForm` over the editor-owned draft
+ * (`useProfileConfigDraft`), the locks of R2 (one draft per file), and the page footer. Memoized: a keystroke in a
+ * file tab doesn't re-render it (the draft keeps its identity while nothing it holds changes).
+ */
+export const ProfileConfigTab = memo(function ProfileConfigTab({
+  name,
+  data,
+  loadError,
+  onRetry,
+  draft,
+  lockedBy,
+  onJump,
+  onFilesChanged,
+}: {
+  /** The profile's permanent folder name. */
+  name: string;
+  data: ProfileConfigResponse | undefined;
+  loadError: boolean;
+  onRetry(): void;
+  draft: ProfileConfigDraft;
+  /** The config file whose tab holds unsaved edits: the form is read-only until it is saved or discarded. */
+  lockedBy: ProfileFile | undefined;
+  onJump(file: ProfileIssue["file"], line: number): void;
+  /** The files on disk changed under the file tabs (a save or a reload here): they read them again. */
+  onFilesChanged(): Promise<void>;
+}) {
+  const { state, actions, meta } = draft;
+  const { outcome, outcomeKey, setOutcome } = usePageOutcome();
+  // Discard and Reload remount the form, so an MCP dialog's kept draft doesn't bring dropped edits back on Apply.
+  const [formEpoch, setFormEpoch] = useState(0);
+  const saveId = useId();
+  const dirty = state.dirty.size > 0;
+
+  // Every edit ends a "Saved." or "Discarded.".
+  const formActions = useMemo(
+    (): ProfileConfigDraft["actions"] => ({
+      ...actions,
+      setFile: (f, next) => {
+        setOutcome(clearTransient);
+        actions.setFile(f, next);
+      },
+      setYaml: (update) => {
+        setOutcome(clearTransient);
+        actions.setYaml(update);
+      },
+    }),
+    [actions, setOutcome],
+  );
+  const onShowRaw = useCallback(
+    (at: RawTarget) => {
+      const file =
+        at.file && at.file !== "agent.yaml" ? at.file : FILE_OF_PART[at.path?.split(".")[0] ?? ""];
+      if (file) onJump(file, at.line ?? 1);
+    },
+    [onJump],
+  );
+
+  if (!data)
+    return loadError ? (
+      <ErrorLine text={CONFIG_PAGE_MSG.couldntLoad} onRetry={onRetry} />
+    ) : (
+      <Skeleton className="h-40" />
+    );
+
+  const valid = data.doc !== null;
+
+  function onDiscard() {
+    setFormEpoch((n) => n + 1);
+    // Only an MCP editor open, nothing edited: close it (the remount), with no "Discarded.".
+    if (!dirty) return;
+    actions.discard();
+    setOutcome({ kind: "discarded", text: CONFIG_PAGE_MSG.discarded });
+  }
+
+  async function onSave() {
+    if (meta.saving || lockedBy || !valid || !dirty) return;
+    setOutcome(NO_PAGE_OUTCOME);
+    let saved: boolean;
+    try {
+      saved = (await actions.save()) !== null;
+    } catch {
+      return setOutcome({ kind: "error", text: CONFIG_PAGE_MSG.couldntSave });
+    }
+    // Not saved: refused (the issues land on their fields) or stale (the stale line shows, from `meta`).
+    setOutcome(
+      saved
+        ? { kind: "saved", text: CONFIG_PAGE_MSG.saved }
+        : { kind: "error", text: CONFIG_PAGE_MSG.hasErrors },
+    );
+    // The save stands even if the file tabs can't re-read the files now: a later file save's conflict line recovers.
+    if (saved) await onFilesChanged().catch(() => {});
+  }
+
+  /** The stale line's Reload: the files as they are now, my edits dropped (nothing is merged). */
+  async function onReload() {
+    try {
+      await actions.reload();
+    } catch {
+      return setOutcome({ kind: "error", text: CONFIG_PAGE_MSG.couldntReload });
+    }
+    setFormEpoch((n) => n + 1);
+    setOutcome(NO_PAGE_OUTCOME);
+    document.getElementById(saveId)?.focus();
+    // The file tabs catch up when they can.
+    await onFilesChanged().catch(() => {});
+  }
+
+  const { outcome: footerOutcome, shown } = toFormOutcome(outcome, outcomeKey, {
+    stale: meta.stale,
+    notice: lockedBy ? fileHasEdits(lockedBy) : undefined,
+    onReload: () => void onReload(),
+  });
+
+  return (
+    <div className="grid max-w-[44rem] min-w-0 grid-cols-[minmax(0,1fr)] gap-8">
+      {lockedBy || !valid ? (
+        <div className="grid gap-3 text-sm leading-5">
+          {!valid ? <p>{PROFILE_TAB_COPY.broken}</p> : null}
+          {/* The sentence is the footer's notice (it describes the held Save); here, only the way to the file. */}
+          {lockedBy ? (
+            <div>
+              <Button type="button" variant="ghost" size="xs" onClick={() => onJump(lockedBy, 1)}>
+                {openFileLabel(lockedBy)}
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      <ProfileConfigForm
+        key={formEpoch}
+        name={name}
+        state={state}
+        actions={formActions}
+        meta={meta}
+        readOnly={!valid || lockedBy !== undefined}
+        onShowRaw={onShowRaw}
+      />
+      <PageFooter
+        outcome={footerOutcome}
+        sticky={dirty || shown}
+        pending={meta.saving}
+        canSave={dirty && valid && !lockedBy}
+        canDiscard={dirty}
+        onSave={() => void onSave()}
+        onDiscard={onDiscard}
+        saveId={saveId}
+      />
+    </div>
+  );
+});

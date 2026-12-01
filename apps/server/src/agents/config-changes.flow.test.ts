@@ -126,7 +126,7 @@ function world(o: { agents?: AgentRecord[]; children?: Record<string, string[]> 
       warmWindowMinutes: v.warmWindowMinutes,
       ...(v.defaultCredential ? { credential: v.defaultCredential } : {}),
     }),
-    templates: {
+    profiles: {
       scan: async () => {
         scans += 1;
       },
@@ -422,12 +422,11 @@ const startedWith = (d: ConfigDoc, skills: Record<string, string>): Effective =>
   ({
     doc: d,
     config: {},
-    templateSkills: [],
     library: { skills },
   }) as never;
 const GH = (c: string) => `github:${c.repeat(40)}`;
 
-test("a library change rescans the templates, then restarts only a running agent that uses the skill, against started.library", async () => {
+test("a library change rescans the profiles, then restarts only a running agent that uses the skill, against started.library", async () => {
   const d = doc({ skills: ["tdd"] });
   const user = row();
   const other = row();

@@ -96,7 +96,7 @@ const md = (name: string, extra = "") =>
 const hookFm = (cmd: string) =>
   `hooks:\n  PreToolUse:\n    - matcher: Bash\n      hooks:\n        - type: command\n          command: ${cmd}\n`;
 
-type Users = Record<string, { templates: string[]; agents: string[] }>;
+type Users = Record<string, { profiles: string[]; agents: string[] }>;
 interface Setup {
   svc: SourcesService;
   store: SourcesStore;
@@ -127,7 +127,7 @@ function setup(o: { users?: Users; fileWalkCap?: number } = {}): Setup {
   const svc = new SourcesService({
     store,
     usedByAny: async (names) => ({
-      templates: [...new Set(names.flatMap((n) => users[n]?.templates ?? []))].sort(),
+      profiles: [...new Set(names.flatMap((n) => users[n]?.profiles ?? []))].sort(),
       agents: [...new Set(names.flatMap((n) => users[n]?.agents ?? []))].sort(),
     }),
     factoryHome: fh,
@@ -465,7 +465,7 @@ describe("check and update", () => {
   test("an update that would remove a used skill names at most three users", async () => {
     const r = await twoCommitRepo(A, { "tdd/SKILL.md": md("tdd"), "lint/SKILL.md": md("lint") });
     const s = setup({
-      users: { gone: { templates: ["dev"], agents: ["ana", "bob", "cy", "di"] } },
+      users: { gone: { profiles: ["dev"], agents: ["ana", "bob", "cy", "di"] } },
     });
     const src = await addedAtOld(s, ["gone", "tdd"]);
     await s.svc.check(src.id);
@@ -475,11 +475,11 @@ describe("check and update", () => {
       "update_drops_used",
     );
     expect(e.message).toBe(
-      "Update would remove skill gone, used by template dev, @ana, @bob and 2 more.",
+      "Update would remove skill gone, used by profile dev, @ana, @bob and 2 more.",
     );
     expect(e.extra).toEqual({
       skills: ["gone"],
-      templates: ["dev"],
+      profiles: ["dev"],
       agents: ["ana", "bob", "cy", "di"],
     });
     expect((await s.store.all())[0]?.commit).toBe(r.shas[0]);
@@ -584,11 +584,11 @@ describe("remove and restore", () => {
   }
 
   test("remove is refused while the source is used, naming at most three users", async () => {
-    const s = setup({ users: { a: { templates: ["dev", "ops"], agents: ["ana", "bob"] } } });
+    const s = setup({ users: { a: { profiles: ["dev", "ops"], agents: ["ana", "bob"] } } });
     const src = await folderSource(s);
     const e = await expectApi(s.svc.remove(src.id), 409, "in_use");
-    expect(e.message).toBe("Used by template dev, template ops, @ana and 1 more.");
-    expect(e.extra).toEqual({ templates: ["dev", "ops"], agents: ["ana", "bob"] });
+    expect(e.message).toBe("Used by profile dev, profile ops, @ana and 1 more.");
+    expect(e.extra).toEqual({ profiles: ["dev", "ops"], agents: ["ana", "bob"] });
     expect((await s.store.all())[0]?.deletedAt).toBeNull();
   });
 
@@ -716,7 +716,7 @@ describe("update view and update edge cases", () => {
       "tdd/SKILL.md": md("tdd"),
       "gone/SKILL.md": md("gone"),
     });
-    const s = setup({ users: { lint: { templates: ["dev"], agents: [] } } });
+    const s = setup({ users: { lint: { profiles: ["dev"], agents: [] } } });
     const src = await addedAtOld(s, ["lint", "tdd"]);
     await s.svc.check(src.id);
     const e = await expectApi(
@@ -724,7 +724,7 @@ describe("update view and update edge cases", () => {
       409,
       "update_drops_used",
     );
-    expect(e.message).toBe("Update would remove skill lint, used by template dev.");
+    expect(e.message).toBe("Update would remove skill lint, used by profile dev.");
   });
 
   test("an executable whose bit flips with the same content is flagged", async () => {

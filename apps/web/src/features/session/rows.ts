@@ -135,6 +135,47 @@ export type Row =
       seqs?: number[];
     }
   | { kind: "denied"; seq: number; event: Ev<"permission_denied">; key: string }
+  /** Something the harness said that has no neutral event (§17.5): a quiet row. Identical consecutive
+   *  notices (same `nativeType` and `text`) merge into the first's row: `count`, `lastAt`, `seqs`. */
+  | {
+      kind: "notice";
+      seq: number;
+      at: string;
+      event: Ev<"notice">;
+      key: string;
+      count?: number;
+      lastAt?: string;
+      seqs?: number[];
+    }
+  /** The harness retrying after a failure: consecutive retries in a turn are one row, updated in
+   *  place while they go on and settled once anything else follows. */
+  | {
+      kind: "retrying";
+      seq: number;
+      at: string;
+      /** The newest retry's attempt, of at most `max`; `message` says why. */
+      attempt: number;
+      max?: number;
+      message: string;
+      /** How many retries the row holds, and when the last one was. */
+      count: number;
+      lastAt: string;
+      /** A different event followed: the retrying is over. */
+      settled: boolean;
+      seqs: number[];
+      key: string;
+    }
+  /** The agent is idle on purpose: asleep, or waiting for its subagents. */
+  | {
+      kind: "waiting";
+      seq: number;
+      at: string;
+      reason: Ev<"waiting">["reason"];
+      durationMs?: number;
+      key: string;
+    }
+  /** The plan the agent keeps (`plan_updated`): the same checklist a plan call shows. */
+  | { kind: "plan"; seq: number; at: string; steps: Ev<"plan_updated">["steps"]; key: string }
   | { kind: "quiet"; seq: number; event: AnyEvent; key: string }
   /** Raw input a human sent (I1 §5.1, `operator_input`): `text` as typed, `by` `@handle`. `pending`
    *  marks the tail block of a send that has no row yet. */
@@ -193,6 +234,7 @@ const HIDDEN = new Set([
   "background_tasks",
   "rate_limited",
   "rate_limit_status",
+  "input_accepted",
 ]);
 
 /** Events with no line of their own in context (S5 UI design §3.3). */
@@ -361,6 +403,9 @@ export function buildRows(events: SessionEvent[]): {
   const backgrounded = new Set<SubagentRow>();
   const outgoing = new Map<string, FactoryRow>();
   const top: Row[] = [];
+  // The open retrying row and its turn: a retry in the same turn joins it; any other event settles it.
+  let retrying: Extract<Row, { kind: "retrying" }> | undefined;
+  let retryTurn: string | null | undefined;
   const place = (row: Row, parent?: string) => {
     const p = parent ? tools.get(parent) : undefined;
     (p ? p.children : top).push(row);
@@ -399,7 +444,68 @@ export function buildRows(events: SessionEvent[]): {
       tasks.clear();
     }
     if (HIDDEN.has(e.type) || silent(e, top.at(-1))) continue;
+    if (retrying && e.type !== "retrying") {
+      retrying.settled = true;
+      retrying = undefined;
+    }
     switch (e.type) {
+      case "retrying": {
+        if (retrying && se.turnId === retryTurn) {
+          retrying.attempt = e.attempt;
+          if (e.max !== undefined) retrying.max = e.max;
+          else delete retrying.max;
+          retrying.message = e.message;
+          retrying.count++;
+          retrying.lastAt = se.at;
+          retrying.seqs.push(se.seq);
+          break;
+        }
+        if (retrying) retrying.settled = true;
+        retrying = {
+          kind: "retrying",
+          seq: se.seq,
+          at: se.at,
+          attempt: e.attempt,
+          ...(e.max !== undefined ? { max: e.max } : {}),
+          message: e.message,
+          count: 1,
+          lastAt: se.at,
+          settled: false,
+          seqs: [se.seq],
+          key: `${se.seq}`,
+        };
+        retryTurn = se.turnId;
+        top.push(retrying);
+        break;
+      }
+      case "notice": {
+        const prev = top.at(-1);
+        if (
+          prev?.kind === "notice" &&
+          prev.event.nativeType === e.nativeType &&
+          prev.event.text === e.text
+        ) {
+          prev.count = (prev.count ?? 1) + 1;
+          prev.lastAt = se.at;
+          prev.seqs = [...(prev.seqs ?? [prev.seq]), se.seq];
+          break;
+        }
+        top.push({ kind: "notice", seq: se.seq, at: se.at, event: e, key: `${se.seq}` });
+        break;
+      }
+      case "waiting":
+        top.push({
+          kind: "waiting",
+          seq: se.seq,
+          at: se.at,
+          reason: e.reason,
+          ...(e.durationMs !== undefined ? { durationMs: e.durationMs } : {}),
+          key: `${se.seq}`,
+        });
+        break;
+      case "plan_updated":
+        top.push({ kind: "plan", seq: se.seq, at: se.at, steps: e.steps, key: `${se.seq}` });
+        break;
       case "background_task_started": {
         const call = e.callId ? tools.get(e.callId) : undefined;
         if (!call) {

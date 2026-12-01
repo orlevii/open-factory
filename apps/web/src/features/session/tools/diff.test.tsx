@@ -1,32 +1,23 @@
-import type { AnyEvent, ToolMeta, ToolMetaHunk } from "@open-factory/shared";
+import type { Hunk, ToolDetail } from "@open-factory/shared";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef, useState } from "react";
 import { beforeEach, expect, test, vi } from "vitest";
-import { resetSeq, se } from "@/test/session-fixtures";
-import { buildRows, type ToolRow } from "../rows";
+import { resetSeq } from "@/test/session-fixtures";
+import type { ToolRow } from "../rows";
 import { type StickToBottom, useStickToBottom } from "../stick-to-bottom";
 import { ToolCallRow } from "../tool-call-row";
+import { toolRow as baseRow } from "./test-row";
 
 beforeEach(() => resetSeq());
 
+/** An edit call and, when `result` is given, its result: `detail` is what the adapter sends. */
 function toolRow(
   name: string,
   input: Record<string, unknown>,
-  result?: { content: string; meta?: ToolMeta },
+  result?: { text: string; detail?: ToolDetail },
 ): ToolRow {
-  const events: AnyEvent[] = [{ type: "tool_call", toolUseId: "tu1", name, input }];
-  if (result)
-    events.push({
-      type: "tool_result",
-      toolUseId: "tu1",
-      content: result.content,
-      isError: false,
-      ...(result.meta ? { meta: result.meta } : {}),
-    });
-  const row = buildRows(events.map((e) => se(e))).rows[0];
-  if (row?.kind !== "tool") throw new Error("no tool row");
-  return row;
+  return baseRow(name, input, result);
 }
 
 function Harness({ row, open = false }: { row: ToolRow; open?: boolean }) {
@@ -44,7 +35,7 @@ function Harness({ row, open = false }: { row: ToolRow; open?: boolean }) {
   );
 }
 
-const HUNK: ToolMetaHunk = {
+const HUNK: Hunk = {
   oldStart: 10,
   oldLines: 3,
   newStart: 10,
@@ -52,18 +43,33 @@ const HUNK: ToolMetaHunk = {
   lines: [" keep", "-old b", "+new B", "+new C", " tail"],
 };
 const PATH = "/work/repo/src/features/session/retry.ts";
-const edit = (hunks: ToolMetaHunk[], partial?: boolean) =>
+/** The edit detail the adapter sends for one file. */
+const editDetail = (
+  hunks: Hunk[],
+  change: "create" | "update" = "update",
+  partial?: boolean,
+): ToolDetail => ({
+  op: "edit",
+  files: [{ path: PATH, change, hunks, ...(partial ? { partial: true as const } : {}) }],
+});
+const edit = (hunks: Hunk[], partial?: boolean) =>
   toolRow(
     "Edit",
     { file_path: PATH, old_string: "x", new_string: "y" },
-    {
-      content: "The file has been updated.",
-      meta: { tool: "Edit", hunks, ...(partial ? { partial } : {}) },
-    },
+    { text: "The file has been updated.", detail: editDetail(hunks, "update", partial) },
   );
 
+/** A created file's one hunk, as the adapter builds it: from line 1, every line added. */
+const createHunk = (n: number): Hunk => ({
+  oldStart: 0,
+  oldLines: 0,
+  newStart: 1,
+  newLines: n,
+  lines: Array.from({ length: n }, (_, i) => `+row ${i + 1}`),
+});
+
 /** n context lines starting at `start`. */
-const hunkOf = (start: number, n: number): ToolMetaHunk => ({
+const hunkOf = (start: number, n: number): Hunk => ({
   oldStart: start,
   oldLines: n,
   newStart: start,
@@ -173,16 +179,39 @@ test("partial: Diff truncated · show raw output keeps the marker and shows the 
   expect(plates.some((t) => t.includes("new_string"))).toBe(true);
 });
 
-test("a create: 'created · N lines' and the input's first 20 lines as + lines", async () => {
-  const content = `${Array.from({ length: 120 }, (_, i) => `row ${i + 1}`).join("\n")}\n`;
+test("a create diff counts its lines from hunks", () => {
   render(
     <Harness
       row={toolRow(
         "Write",
-        { file_path: "/w/notes.md", content },
+        { file_path: "/w/notes.md", content: "a\nb\nc\n" },
         {
-          content: "File created successfully at: /w/notes.md",
-          meta: { tool: "Write", type: "create", hunks: [] },
+          text: "File created successfully at: /w/notes.md",
+          detail: {
+            op: "edit",
+            files: [{ path: "/w/notes.md", change: "create", hunks: [createHunk(3)] }],
+          },
+        },
+      )}
+    />,
+  );
+  expect(screen.getByRole("button", { expanded: false })).toHaveTextContent(
+    "/w/notes.md · created · 3 lines",
+  );
+});
+
+test("a create: 'created · N lines' and the first 20 lines as + lines", async () => {
+  render(
+    <Harness
+      row={toolRow(
+        "Write",
+        { file_path: "/w/notes.md", content: "x" },
+        {
+          text: "File created successfully at: /w/notes.md",
+          detail: {
+            op: "edit",
+            files: [{ path: "/w/notes.md", change: "create", hunks: [createHunk(120)] }],
+          },
         },
       )}
     />,
@@ -206,7 +235,7 @@ test("MultiEdit and a Write update render their hunks the same way", () => {
         row={toolRow(
           "MultiEdit",
           { file_path: "/a.ts", edits: [] },
-          { content: "ok", meta: { tool: "MultiEdit", hunks: [HUNK] } },
+          { text: "ok", detail: editDetail([HUNK]) },
         )}
       />
       <Harness
@@ -214,7 +243,7 @@ test("MultiEdit and a Write update render their hunks the same way", () => {
         row={toolRow(
           "Write",
           { file_path: "/b.ts", content: "x" },
-          { content: "ok", meta: { tool: "Write", type: "update", hunks: [HUNK] } },
+          { text: "ok", detail: editDetail([HUNK]) },
         )}
       />
     </>,
@@ -223,8 +252,8 @@ test("MultiEdit and a Write update render their hunks the same way", () => {
   expect(screen.getAllByText("+2 −1")).toHaveLength(2);
 });
 
-test("no meta (an older row, or no result yet): today's row", () => {
-  render(<Harness open row={toolRow("Edit", { file_path: "/a.ts" }, { content: "done" })} />);
+test("no detail (an older row, or no result yet): today's row", () => {
+  render(<Harness open row={toolRow("Edit", { file_path: "/a.ts" }, { text: "done" })} />);
   const row = screen.getByRole("button", { expanded: true });
   expect(within(row).getByText("Edit")).toBeInTheDocument();
   expect(document.querySelector("[data-diff]")).toBeNull();
@@ -254,28 +283,49 @@ test("diff code drops control and bidi override characters", () => {
   expect(document.querySelector("[data-code]")?.textContent).toBe("ok;evil");
 });
 
-test("a create whose content was capped says N+ lines", () => {
-  const events: AnyEvent[] = [
-    {
-      type: "tool_call",
-      toolUseId: "tu1",
-      name: "Write",
-      input: { file_path: "/w/big.txt", content: "a\nb\nc" },
-    },
-    {
-      type: "tool_result",
-      toolUseId: "tu1",
-      content: "ok",
-      isError: false,
-      meta: { tool: "Write", type: "create", hunks: [] },
-    },
-  ];
-  const [call, result] = events.map((e) => se(e));
-  if (!call || !result) throw new Error("no events");
-  const row = buildRows([{ ...call, truncated: { "input.content": 2_000_000 } }, result]).rows[0];
-  if (row?.kind !== "tool") throw new Error("no tool row");
-  render(<Harness row={row} />);
+test("a create whose hunk was cut says N+ lines", () => {
+  render(
+    <Harness
+      row={toolRow(
+        "Write",
+        { file_path: "/w/big.txt", content: "a\nb\nc" },
+        {
+          text: "ok",
+          detail: {
+            op: "edit",
+            files: [
+              { path: "/w/big.txt", change: "create", hunks: [createHunk(3)], partial: true },
+            ],
+          },
+        },
+      )}
+    />,
+  );
   expect(screen.getByText("created · 3+ lines")).toBeInTheDocument();
+});
+
+test("an edit of several files names the first and counts the rest", () => {
+  render(
+    <Harness
+      row={toolRow(
+        "Edit",
+        {},
+        {
+          text: "ok",
+          detail: {
+            op: "edit",
+            files: [
+              { path: "/a.ts", change: "update", hunks: [HUNK] },
+              { path: "/b.ts", change: "update", hunks: [HUNK] },
+            ],
+          },
+        },
+      )}
+    />,
+  );
+  expect(screen.getByRole("button", { expanded: false })).toHaveTextContent(
+    "/a.ts +1 more · +4 −2",
+  );
 });
 
 test("collapsed: the path keeps its file name's end (its extension) when even that is too wide", () => {

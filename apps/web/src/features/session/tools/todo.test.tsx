@@ -1,3 +1,4 @@
+import type { PlanStep } from "@open-factory/shared";
 import { render, screen } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 import { resetSeq } from "@/test/session-fixtures";
@@ -5,24 +6,27 @@ import { RowHarness, rowToggle, toolRow } from "./test-row";
 
 beforeEach(() => resetSeq());
 
-const todos = [
-  { content: "Read the spec", status: "completed", activeForm: "Reading the spec" },
-  { content: "Write tests", status: "completed", activeForm: "Writing tests" },
-  { content: "Implement", status: "completed", activeForm: "Implementing" },
-  { content: "Run the suite", status: "in_progress", activeForm: "Running the suite" },
-  { content: "Typecheck", status: "pending", activeForm: "Typechecking" },
-  { content: "Lint", status: "pending", activeForm: "Linting" },
-  { content: "Commit", status: "pending", activeForm: "Committing" },
+const steps: PlanStep[] = [
+  { text: "Read the spec", status: "completed" },
+  { text: "Write tests", status: "completed" },
+  { text: "Implement", status: "completed" },
+  { text: "Run the suite", status: "in_progress" },
+  { text: "Typecheck", status: "pending" },
+  { text: "Lint", status: "pending" },
+  { text: "Commit", status: "pending" },
 ];
 const RESULT = "Todos have been modified successfully.";
+/** A plan call: the checklist is the call's `args.steps`; the result carries nothing. */
+const planRow = (s: PlanStep[]) =>
+  toolRow("TodoWrite", {}, { text: RESULT }, { op: "plan", steps: s });
 
 test("collapsed: Updated plan · 3/7 done", () => {
-  render(<RowHarness row={toolRow("TodoWrite", { todos }, { content: RESULT })} />);
+  render(<RowHarness row={planRow(steps)} />);
   expect(rowToggle()).toHaveTextContent(/^Updated plan · 3\/7 done$/);
 });
 
-test("expanded: the checklist from the input, read-only, each item's state in words", () => {
-  render(<RowHarness open row={toolRow("TodoWrite", { todos }, { content: RESULT })} />);
+test("expanded: the checklist from the call, read-only, each item's state in words", () => {
+  render(<RowHarness open row={planRow(steps)} />);
   const items = screen.getAllByRole("listitem");
   expect(items.map((i) => i.textContent)).toEqual([
     "Done: Read the spec",
@@ -38,21 +42,21 @@ test("expanded: the checklist from the input, read-only, each item's state in wo
   expect(screen.queryByText(RESULT)).not.toBeInTheDocument();
 });
 
-test("an input without todos still reads Updated plan", () => {
-  render(<RowHarness open row={toolRow("TodoWrite", { todos: "nope" }, { content: RESULT })} />);
+test("a plan without steps still reads Updated plan", () => {
+  render(<RowHarness open row={planRow([])} />);
   expect(rowToggle()).toHaveTextContent(/^Updated plan$/);
   expect(screen.queryAllByRole("listitem")).toHaveLength(0);
 });
 
-test("malformed items are skipped", () => {
+test("steps without text are skipped", () => {
   render(
     <RowHarness
       open
-      row={toolRow(
-        "TodoWrite",
-        { todos: [null, { content: "Ok", status: "completed" }, { status: "pending" }] },
-        { content: RESULT },
-      )}
+      row={planRow([
+        { text: "", status: "pending" },
+        { text: "Ok", status: "completed" },
+        { text: "  ", status: "pending" },
+      ])}
     />,
   );
   expect(rowToggle()).toHaveTextContent("Updated plan · 1/1 done");

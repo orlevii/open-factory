@@ -24,6 +24,9 @@ export type Activity = {
   /** A landed edit that creates its first file: the verb is "Writing", as the Write tool's was. Live
    *  input carries no change kind, so a live edit always reads "Editing". */
   create?: true;
+  /** A landed MCP call's server and tool: the row reads them as `McpName`, the server truncating
+   *  first. A live call has only its formatted `target`, which reads as it is. */
+  mcp?: { server: string; tool: string };
 };
 
 /** The live state's parts the activity reads (PR4's `LiveState` satisfies it; PR1 passes nothing). */
@@ -40,14 +43,6 @@ export const COMPACTING: Activity = { kind: "compacting" };
 
 const firstLine = (s: string) => s.split("\n", 1)[0]?.trim() || undefined;
 const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1) || undefined;
-
-/** An MCP tool's name in parts (`mcp__server__tool`), shared by the activity line and the tool row so
- *  both read "server · tool" and truncate the server first (`McpName`). Undefined for other tools. */
-export function mcpParts(tool: string): { server: string; tool?: string } | undefined {
-  if (!tool.startsWith("mcp__")) return undefined;
-  const [server = "", ...rest] = tool.slice(5).split("__");
-  return rest.length > 0 ? { server, tool: rest.join("__") } : { server };
-}
 
 /** The short target of a tool call, shared by the open tool and the subagent's live line: a shell
  *  call's `description` else the command's first line, a file's name, a search's pattern, a web
@@ -125,11 +120,15 @@ export function deriveActivity(
     const { name } = tool.call;
     const op = tool.call.args.op;
     const target = formatTarget(tool.call.args);
-    const create = isCreate(tool.call.args) ? { create: true as const } : {};
-    if (target === undefined) return { kind: "tool", op, tool: name, ...create };
+    const a = tool.call.args;
+    const extra = {
+      ...(isCreate(a) ? { create: true as const } : {}),
+      ...(a.op === "mcp" ? { mcp: { server: a.server, tool: a.tool } } : {}),
+    };
+    if (target === undefined) return { kind: "tool", op, tool: name, ...extra };
     return described(tool)
-      ? { kind: "tool", op, tool: name, target, prose: true, ...create }
-      : { kind: "tool", op, tool: name, target, ...create };
+      ? { kind: "tool", op, tool: name, target, prose: true, ...extra }
+      : { kind: "tool", op, tool: name, target, ...extra };
   }
   if (live?.thinking) return { kind: "thinking" };
   if (live && live.texts.length > 0) return { kind: "text" };

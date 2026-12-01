@@ -23,13 +23,22 @@ const entriesOf = (input: unknown): [string, unknown][] =>
  *  §9.2). The name isn't capped at 60%: the argument shrinking first is what keeps the tool readable
  *  at 320px. */
 function McpSummary({ row }: { row: ToolRow }) {
-  const { name, input } = row.call;
-  const first = entriesOf(input).find(([, v]) => typeof v === "string")?.[1] as string | undefined;
+  const { args } = row.call;
+  const first = entriesOf(args.op === "mcp" ? args.arguments : undefined).find(
+    ([, v]) => typeof v === "string",
+  )?.[1] as string | undefined;
   return (
     <>
       {/* The name keeps its width as long as it can; the argument takes only the room it leaves
           (flex-basis 0), so at narrow widths it gives way first. */}
-      <McpName name={name} title={name} className="font-mono" />
+      {args.op === "mcp" && (
+        <McpName
+          server={args.server}
+          tool={args.tool}
+          title={`${args.server} · ${args.tool}`}
+          className="font-mono"
+        />
+      )}
       {first && (
         <span className="min-w-0 flex-1 basis-0 truncate text-[0.8125rem] text-muted-foreground">
           {first}
@@ -73,12 +82,12 @@ function InputList({ input }: { input: unknown }) {
 
 /** The result: tool-output markdown when it reads as text (outside content, spec §9.3); JSON and
  *  binary output stay text in a plate. */
-function McpResult({ content }: { content: string }) {
-  const json = useMemo(() => asJson(content), [content]);
+function McpResult({ text }: { text: string }) {
+  const json = useMemo(() => asJson(text), [text]);
   if (json !== undefined) return <OutputPlate>{json}</OutputPlate>;
-  if (isBinary(content)) return <OutputTail text={content} />;
-  if (!content.trim()) return null;
-  return <Markdown source={content} variant="work" untrusted mentions={false} />;
+  if (isBinary(text)) return <OutputTail text={text} />;
+  if (!text.trim()) return null;
+  return <Markdown source={text} variant="work" untrusted mentions={false} />;
 }
 
 /** Expanded: the result first, then the input as a key/value list. A failure shows its output. */
@@ -88,12 +97,12 @@ function McpBody({ row }: { row: ToolRow }) {
     <>
       {result &&
         (row.state === "failed" ? (
-          <OutputTail text={result.content} />
+          <OutputTail text={result.text} />
         ) : (
-          <McpResult content={result.content} />
+          <McpResult text={result.text} />
         ))}
       <TruncatedNote row={row} prefix="result." />
-      <InputList input={row.call.input} />
+      <InputList input={row.call.args.op === "mcp" ? row.call.args.arguments : undefined} />
       <TruncatedNote row={row} prefix="input." />
     </>
   );

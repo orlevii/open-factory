@@ -1,5 +1,3 @@
-import { mcpParts } from "../activity";
-
 /** The server's last characters, which always stay (its head shrinks instead). */
 const TAIL_KEEP = 6;
 /** The head's least width in characters: 3 of its own and the ellipsis (below that a lone "g…"
@@ -14,28 +12,22 @@ function split(s: string): [string, string] {
   return [chars.slice(0, chars.length - keep).join(""), chars.slice(chars.length - keep).join("")];
 }
 
-/** "server · tool" for an MCP tool name (spec §9.2). The server middle-truncates: its head shrinks
+/** "server · tool" for an MCP call (spec §9.2). The server middle-truncates: its head shrinks
  *  first (shrink 100 to the tool's 1), down to 3 characters and an ellipsis, while its last 6 stay.
  *  Only then does the tool shrink, from its start, so it keeps its tail. " · " sits between them,
- *  outside both truncations, so it always shows. Any other name renders as itself, end-truncating.
- *  Shared by the tool row and the activity line. */
+ *  outside both truncations, so it always shows. Shared by the tool row and the activity line. */
 export function McpName({
-  name,
+  server,
+  tool,
   className = "",
   title,
 }: {
-  name: string;
+  server: string;
+  tool: string;
   className?: string;
   title?: string;
 }) {
-  const mcp = mcpParts(name);
-  if (!mcp)
-    return (
-      <span title={title} className={`min-w-0 truncate ${className}`}>
-        {name}
-      </span>
-    );
-  const [head, tail] = split(mcp.server);
+  const [head, tail] = split(server);
   const shrinks = Array.from(head).length > HEAD_MIN;
   // An intrinsic minimum would be the whole text (truncation doesn't lower it), so the least widths
   // are explicit: the head's 4 characters (3 and the ellipsis), and the server's that plus the tail.
@@ -55,17 +47,13 @@ export function McpName({
         </span>
         <span className="shrink-0">{tail}</span>
       </span>
-      {mcp.tool !== undefined && (
-        <>
-          <span data-mcp-sep className="shrink-0 whitespace-pre">
-            {" · "}
-          </span>
-          {/* A right-to-left box puts the ellipsis at the start; the text inside stays left-to-right. */}
-          <span data-mcp-tool dir="rtl" className="min-w-0 truncate text-left whitespace-pre">
-            <span dir="ltr">{mcp.tool}</span>
-          </span>
-        </>
-      )}
+      <span data-mcp-sep className="shrink-0 whitespace-pre">
+        {" · "}
+      </span>
+      {/* A right-to-left box puts the ellipsis at the start; the text inside stays left-to-right. */}
+      <span data-mcp-tool dir="rtl" className="min-w-0 truncate text-left whitespace-pre">
+        <span dir="ltr">{tool}</span>
+      </span>
     </span>
   );
 }

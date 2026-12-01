@@ -34,8 +34,8 @@ import { refOfWho, whoHandle, whoName } from "./who";
 /** One row-menu entry (U3 §7.5). Plain data, so a row's list is memoized per row object. */
 export type RowMenuItem =
   | { kind: "copy"; label: string; text: string }
-  /** Shows or hides the raw call (outgoing, spawn). */
-  | { kind: "call"; label: string }
+  /** Shows or hides the row's raw form (the call of outgoing and spawn, a notice's payload). */
+  | { kind: "call"; label: string; hideLabel?: string }
   /** Your inbox item for this send (to a human), by the message's id: shown only once found. */
   | { kind: "inbox"; label: string; messageId: string }
   /** The message in the recipient agent's session. */
@@ -85,6 +85,10 @@ export function rowMenuItems(row: Row, agentRef: string, selfRef?: string): RowM
   }
   if (row.kind === "outgoing" || row.kind === "spawn")
     items.push({ kind: "call", label: "View tool call" });
+  if (row.kind === "notice") {
+    items.push({ kind: "copy", label: "Copy text", text: row.event.text });
+    items.push({ kind: "call", label: "View raw", hideLabel: "Hide raw" });
+  }
   if (row.kind === "outgoing") {
     const to = (factoryArgs(row.call) as { to: string[] }).to.map(whoName);
     if (to.length > 1) items.push({ kind: "recipients", label: "Recipients", text: to.join(", ") });
@@ -169,6 +173,10 @@ const OTHER: Partial<Record<Row["kind"], string>> = {
   compaction: "Compaction",
   denied: "Permission denied",
   orphan_result: "Tool result",
+  notice: "Notice",
+  retrying: "Retrying",
+  waiting: "Waiting",
+  plan: "Plan",
 };
 
 /** Where the trigger sits (U3 §7.5): in an unboxed row's 2rem right column, or inside a card's own
@@ -428,7 +436,7 @@ function RowMenuContent({
           case "call":
             return (
               <AdaptiveMenuItem key={item.label} onSelect={() => onToggleCall?.()}>
-                {callShown ? "Hide tool call" : item.label}
+                {callShown ? (item.hideLabel ?? "Hide tool call") : item.label}
               </AdaptiveMenuItem>
             );
           case "inbox":

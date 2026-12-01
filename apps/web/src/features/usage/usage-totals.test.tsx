@@ -15,7 +15,14 @@ const totals = (o: Partial<Totals> = {}): Totals => ({
 });
 
 test("an incomplete dollar total says Claude Code only", () => {
-  render(<UsageTotals total={totals({ costComplete: false })} own={totals()} spawned={[]} persistent={false} />);
+  render(
+    <UsageTotals
+      total={totals({ costComplete: false })}
+      own={totals()}
+      spawned={[]}
+      persistent={false}
+    />,
+  );
   expect(screen.getByText(/\$1\.20 \(Claude Code only\)/)).toBeTruthy();
 });
 

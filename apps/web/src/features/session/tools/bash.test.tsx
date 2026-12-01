@@ -1,31 +1,21 @@
-import type { AnyEvent, ToolMeta } from "@open-factory/shared";
+import type { AnyEvent, ToolDetail } from "@open-factory/shared";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, expect, test } from "vitest";
-import { resetSeq, se } from "@/test/session-fixtures";
+import { resetSeq, se, toolCallEv } from "@/test/session-fixtures";
 import { buildRows, type ToolRow } from "../rows";
 import { ToolCallRow } from "../tool-call-row";
+import { toolRow } from "./test-row";
 
 beforeEach(() => resetSeq());
 
-/** One Bash call (and its result when `content` is given) as the timeline builds it. */
+/** One Bash call (and its result when given) as the timeline builds it. */
 function bashRow(
   input: Record<string, unknown>,
-  result?: { content: string; isError?: boolean; meta?: ToolMeta },
+  result?: { text: string; isError?: boolean; detail?: ToolDetail },
 ): ToolRow {
-  const events: AnyEvent[] = [{ type: "tool_call", toolUseId: "tu1", name: "Bash", input }];
-  if (result)
-    events.push({
-      type: "tool_result",
-      toolUseId: "tu1",
-      content: result.content,
-      isError: result.isError ?? false,
-      ...(result.meta ? { meta: result.meta } : {}),
-    });
-  const row = buildRows(events.map((e) => se(e))).rows[0];
-  if (row?.kind !== "tool") throw new Error("no tool row");
-  return row;
+  return toolRow("Bash", input, result);
 }
 
 function Harness({ row, open = false }: { row: ToolRow; open?: boolean }) {
@@ -52,7 +42,7 @@ test("collapsed: the description, then the command on the same line; a one-word 
 });
 
 test("collapsed without a description: $ command", () => {
-  render(<Harness row={bashRow({ command: "ls -la" }, { content: "a" })} />);
+  render(<Harness row={bashRow({ command: "ls -la" }, { text: "a" })} />);
   expect(toggle()).toHaveTextContent(/^\$ ls -la$/);
 });
 
@@ -61,7 +51,7 @@ test("interrupted: the chip says so", () => {
     <Harness
       row={bashRow(
         { command: "sleep 99" },
-        { content: "", isError: true, meta: { tool: "Bash", interrupted: true } },
+        { text: "", isError: true, detail: { op: "shell", interrupted: true } },
       )}
     />,
   );
@@ -73,7 +63,7 @@ test("failed: an icon and the first error line on a detail line under the collap
     <Harness
       row={bashRow(
         { command: "pnpm build" },
-        { content: "\nError: cannot find module 'x'\n  at y", isError: true },
+        { text: "\nError: cannot find module 'x'\n  at y", isError: true },
       )}
     />,
   );
@@ -86,7 +76,7 @@ test("failed: an icon and the first error line on a detail line under the collap
 
 test("expanded: the last 12 lines, ANSI stripped, then Show all N lines in place", async () => {
   const out = Array.from({ length: 30 }, (_, i) => `\u001b[32mline ${i}\u001b[0m`).join("\n");
-  render(<Harness open row={bashRow({ command: "seq 30" }, { content: out })} />);
+  render(<Harness open row={bashRow({ command: "seq 30" }, { text: out })} />);
   const plate = screen.getByText(/line 29/);
   expect(plate.textContent).toBe(Array.from({ length: 12 }, (_, i) => `line ${i + 18}`).join("\n"));
   const all = screen.getByRole("button", { name: "Show all 30 lines" });
@@ -98,7 +88,7 @@ test("expanded: the last 12 lines, ANSI stripped, then Show all N lines in place
 
 test("expanded: binary output reads Binary output · 14 KB · show raw", async () => {
   const content = "\u0000".repeat(14_000);
-  render(<Harness open row={bashRow({ command: "cat x.png" }, { content })} />);
+  render(<Harness open row={bashRow({ command: "cat x.png" }, { text: content })} />);
   const line = screen.getByText(/^Binary output/).closest("p");
   // Exact text: the size's no-break space must survive (toHaveTextContent folds it to a space).
   expect(line?.textContent).toBe("Binary output · 14\u00a0KB · show raw");
@@ -107,15 +97,26 @@ test("expanded: binary output reads Binary output · 14 KB · show raw", async (
   expect(document.querySelector("pre")?.textContent).toBe(content);
 });
 
-test("expanded: stderr that ends the content gets its own plate with a label", () => {
+test("a shell row shows stderr in its own plate without splitting the output", () => {
+  render(
+    <Harness
+      open
+      row={bashRow({ command: "make" }, { text: "out", detail: { op: "shell", stderr: "boom" } })}
+    />,
+  );
+  expect([...document.querySelectorAll("pre")].map((p) => p.textContent)).toEqual(["out", "boom"]);
+  expect(screen.getByRole("group", { name: "stderr" })).toHaveTextContent("boom");
+});
+
+test("expanded: stderr has its own plate with a label, apart from a multi-line output", () => {
   render(
     <Harness
       open
       row={bashRow(
         { command: "make" },
         {
-          content: "built a\nbuilt b\nwarning: deprecated",
-          meta: { tool: "Bash", interrupted: false, stderr: "warning: deprecated" },
+          text: "built a\nbuilt b",
+          detail: { op: "shell", stderr: "warning: deprecated" },
         },
       )}
     />,
@@ -127,25 +128,35 @@ test("expanded: stderr that ends the content gets its own plate with a label", (
   expect(screen.getByRole("group", { name: "stderr" })).toHaveTextContent("warning: deprecated");
 });
 
-test("expanded: stderr that does not end the content stays in the output", () => {
+test("expanded: an output that ends like the stderr is not cut: the adapter has already split them", () => {
   render(
     <Harness
       open
       row={bashRow(
         { command: "make" },
-        {
-          content: "a\nb",
-          meta: { tool: "Bash", interrupted: false, stderr: "elsewhere" },
-        },
+        { text: "a\nboom", detail: { op: "shell", stderr: "boom" } },
       )}
     />,
   );
-  expect([...document.querySelectorAll("pre")].map((p) => p.textContent)).toEqual(["a\nb"]);
-  expect(screen.queryByText("stderr")).not.toBeInTheDocument();
+  expect([...document.querySelectorAll("pre")].map((p) => p.textContent)).toEqual([
+    "a\nboom",
+    "boom",
+  ]);
+});
+
+test("expanded: stderr alone shows its plate and no 'No output' line", () => {
+  render(
+    <Harness
+      open
+      row={bashRow({ command: "make" }, { text: "", detail: { op: "shell", stderr: "boom" } })}
+    />,
+  );
+  expect([...document.querySelectorAll("pre")].map((p) => p.textContent)).toEqual(["boom"]);
+  expect(screen.queryByText("No output")).not.toBeInTheDocument();
 });
 
 test("expanded: output is text, never HTML", () => {
-  render(<Harness open row={bashRow({ command: "cat a.html" }, { content: "<b>bold</b>" })} />);
+  render(<Harness open row={bashRow({ command: "cat a.html" }, { text: "<b>bold</b>" })} />);
   expect(screen.getByText("<b>bold</b>")).toBeInTheDocument();
   expect(document.querySelector("b")).toBeNull();
 });
@@ -157,7 +168,7 @@ test("expanded while running: the command, since there is no output yet", () => 
 
 test("expanded: a long or multi-line command is one Show input away", async () => {
   const command = "for f in *.ts; do\n  echo $f\ndone";
-  render(<Harness open row={bashRow({ command }, { content: "a.ts" })} />);
+  render(<Harness open row={bashRow({ command }, { text: "a.ts" })} />);
   const show = screen.getByRole("button", { name: "Show input" });
   await userEvent.click(show);
   expect([...document.querySelectorAll("pre")].map((p) => p.textContent)).toEqual([
@@ -167,14 +178,14 @@ test("expanded: a long or multi-line command is one Show input away", async () =
 });
 
 test("expanded: a short command adds nothing, so there is no Show input", () => {
-  render(<Harness open row={bashRow({ command: "ls" }, { content: "a" })} />);
+  render(<Harness open row={bashRow({ command: "ls" }, { text: "a" })} />);
   expect(screen.queryByRole("button", { name: "Show input" })).not.toBeInTheDocument();
 });
 
 test("a failed call with a 64 KB single-line error renders its detail line without stalling", () => {
   const row = bashRow(
     { command: "node x" },
-    { content: `Error: ${"y".repeat(65536)}\r`, isError: true },
+    { text: `Error: ${"y".repeat(65536)}\r`, isError: true },
   );
   const t = performance.now();
   render(<Harness row={row} />);
@@ -183,7 +194,7 @@ test("a failed call with a 64 KB single-line error renders its detail line witho
 });
 
 test("Show input is a disclosure button: aria-expanded flips when it is clicked", async () => {
-  render(<Harness open row={bashRow({ command: "a\nb" }, { content: "x" })} />);
+  render(<Harness open row={bashRow({ command: "a\nb" }, { text: "x" })} />);
   const button = screen.getByRole("button", { name: "Show input" });
   expect(button).toHaveAttribute("aria-expanded", "false");
   await userEvent.click(button);
@@ -194,7 +205,7 @@ test("Show input is a disclosure button: aria-expanded flips when it is clicked"
 });
 
 const withTask = (task: NonNullable<ToolRow["backgroundTask"]>): ToolRow => ({
-  ...bashRow({ command: "make watch" }, { content: "Running in background" }),
+  ...bashRow({ command: "make watch" }, { text: "Running in background" }),
   backgroundTask: task,
 });
 
@@ -224,7 +235,7 @@ test("a background task the process took down: 'Stopped'", () => {
 
 test("a 64 KB single-line output: 'Show all', never 'Show all 1 line', and the cut tail starts with an ellipsis", async () => {
   const line = `${"x".repeat(64 * 1024 - 3)}END`;
-  render(<Harness open row={bashRow({ command: "cat big" }, { content: line })} />);
+  render(<Harness open row={bashRow({ command: "cat big" }, { text: line })} />);
   expect(screen.queryByRole("button", { name: /1 line/ })).toBeNull();
   const show = screen.getByRole("button", { name: "Show all" });
   expect(document.querySelector("pre")?.textContent?.startsWith("…x")).toBe(true);
@@ -235,9 +246,7 @@ test("a 64 KB single-line output: 'Show all', never 'Show all 1 line', and the c
 test("a one-line command short enough to read on the row needs no Show input, with a description too", () => {
   const command = "pnpm vitest run apps/web/src/features/a.test.ts";
   expect(command.length).toBeGreaterThan(40);
-  render(
-    <Harness open row={bashRow({ command, description: "Run the tests" }, { content: "ok" })} />,
-  );
+  render(<Harness open row={bashRow({ command, description: "Run the tests" }, { text: "ok" })} />);
   expect(screen.queryByRole("button", { name: "Show input" })).not.toBeInTheDocument();
 });
 
@@ -246,12 +255,17 @@ test("a call cut by Stop reads 'Interrupted', not 'Failed', with no error detail
   const rows = buildRows(
     [
       { type: "turn_started" },
-      { type: "tool_call", toolUseId: "tu1", name: "Bash", input: { command: "sleep 60" } },
+      toolCallEv({
+        type: "tool_call",
+        callId: "tu1",
+        name: "Bash",
+        input: { command: "sleep 60" },
+      }),
       { type: "control", cmd: "interrupt", by: "@or" },
       {
         type: "tool_result",
-        toolUseId: "tu1",
-        content: "The user doesn't want to proceed with this tool use.",
+        callId: "tu1",
+        text: "The user doesn't want to proceed with this tool use.",
         isError: true,
       },
     ].map((e) => se(e as AnyEvent)),

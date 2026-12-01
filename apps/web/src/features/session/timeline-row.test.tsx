@@ -449,7 +449,7 @@ test("a 55-character MCP tool name shows server · tool, with the full name in i
   expect(name).toHaveLength(55);
   toolLine(name, { title: "Fix" });
   const row = screen.getByRole("button", { expanded: false });
-  const label = row.querySelector(`[title="${name}"]`);
+  const label = row.querySelector(`[title="a_long_server_name_here · create_pull_request_now_x"]`);
   expect(label).not.toBeNull();
   expect(label).toHaveTextContent("a_long_server_name_here · create_pull_request_now_x");
   expect(row).toHaveTextContent("Fix");

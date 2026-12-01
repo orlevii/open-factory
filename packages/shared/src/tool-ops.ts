@@ -91,6 +91,8 @@ export const toolArgsSchema = z.discriminatedUnion("op", [
     op: z.literal("web"),
     query: z.string().optional(),
     url: z.string().optional(),
+    /** What a fetch was asked to find in the page. */
+    prompt: z.string().optional(),
   }),
   z.object({
     op: z.literal("subagent"),

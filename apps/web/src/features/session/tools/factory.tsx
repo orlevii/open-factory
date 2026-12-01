@@ -1,12 +1,10 @@
 import { useMemo } from "react";
 import { ScheduleBadge } from "@/features/schedules/schedule-badge";
 import { TaskBadge } from "@/features/tasks/task-badge";
-import type { ToolRow } from "../rows";
+import { factoryArgs, type ToolRow } from "../rows";
 import { genericRenderer } from "./generic";
 
-const PREFIX = "mcp__factory__";
-
-/** The factory's task and schedule tools, by name: their quiet line's label, and which badge. */
+/** The factory's task and schedule tools, by their tool name: their quiet line's label, and which badge. */
 const FACTORY_TOOLS = {
   create_task: { label: "Create task", badge: "task" },
   update_task: { label: "Update task", badge: "task" },
@@ -18,14 +16,13 @@ const FACTORY_TOOLS = {
   cancel_schedule: { label: "Cancel schedule", badge: "schedule" },
 } as const satisfies Record<string, { label: string; badge: "task" | "schedule" | null }>;
 
-/** The full tool names (`mcp__factory__create_task`, …) this renderer takes. */
-export const FACTORY_TOOL_NAMES = Object.keys(FACTORY_TOOLS).map((n) => PREFIX + n);
+/** Whether this factory tool has its own quiet line (the others read as any MCP tool). */
+export const isListedFactoryTool = (tool: string) => Object.hasOwn(FACTORY_TOOLS, tool);
 
-function toolOf(name: string): { label: string; badge: "task" | "schedule" | null } {
-  const short = name.slice(PREFIX.length);
-  return Object.hasOwn(FACTORY_TOOLS, short)
-    ? FACTORY_TOOLS[short as keyof typeof FACTORY_TOOLS]
-    : { label: name, badge: null };
+function toolOf(tool: string): { label: string; badge: "task" | "schedule" | null } {
+  return Object.hasOwn(FACTORY_TOOLS, tool)
+    ? FACTORY_TOOLS[tool as keyof typeof FACTORY_TOOLS]
+    : { label: tool, badge: null };
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -48,8 +45,8 @@ const KEY = { task: /^T-\d+$/i, schedule: /^S-\d+$/i } as const;
 /** The key the call is about: the input's `id` (a bare number reads as its T-/S- key), else the
  *  key the result names (a new task's `key`, a new schedule's `id`). */
 function keyOf(row: ToolRow, kind: "task" | "schedule"): string | undefined {
-  const fromInput = str((row.call.input as Record<string, unknown> | null)?.id);
-  const result = row.state === "failed" ? undefined : resultObject(row.result?.content);
+  const fromInput = str(factoryArgs(row.call)?.id);
+  const result = row.state === "failed" ? undefined : resultObject(row.result?.text);
   const raw = fromInput || str(result?.key) || str(result?.id);
   if (/^\d+$/.test(raw)) return `${kind === "task" ? "T" : "S"}-${raw}`;
   return KEY[kind].test(raw) ? raw.toUpperCase() : undefined;
@@ -58,12 +55,10 @@ function keyOf(row: ToolRow, kind: "task" | "schedule"): string | undefined {
 /** A quiet line: the action, muted, then the task's or schedule's badge (plain text: the row is a
  *  button), with a new task's title (spec §9.2). */
 function FactorySummary({ row }: { row: ToolRow }) {
-  const { label, badge } = toolOf(row.call.name);
+  const tool = row.call.args.op === "mcp" ? row.call.args.tool : "";
+  const { label, badge } = toolOf(tool);
   const key = useMemo(() => (badge ? keyOf(row, badge) : undefined), [badge, row]);
-  const title =
-    row.call.name === `${PREFIX}create_task`
-      ? str((row.call.input as Record<string, unknown> | null)?.title)
-      : "";
+  const title = tool === "create_task" ? str(factoryArgs(row.call)?.title) : "";
   return (
     <span className="flex min-w-0 flex-1 items-baseline gap-2">
       <span className="shrink-0 text-muted-foreground">{label}</span>

@@ -84,7 +84,7 @@ export function claudeArgs(name: string, input: unknown): ToolArgs {
       return defined({ op, pattern: str(i.pattern), path: str(i.path), mode });
     }
     case "web":
-      return defined({ op, query: str(i.query), url: str(i.url) });
+      return defined({ op, query: str(i.query), url: str(i.url), prompt: str(i.prompt) });
     case "subagent":
       return defined({
         op,

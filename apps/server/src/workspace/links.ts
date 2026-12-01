@@ -182,16 +182,16 @@ async function syncLinks(
 /** A skill a start links: the effective map's winner, resolved (`dir` is the real folder it points at). */
 export type LinkedSkill = { name: string; kind: "library" | "bundled"; dir: string };
 
-/** Links the effective skills (spec §6.4, §7.2, §10.3) into `.claude/skills/`: one link per name, the winner the
+/** Links the effective skills (spec §6.4, §7.2, §10.3) into `.claude/skills/` (or `opts.dir`, relative to the workdir): one link per name, the winner the
  *  resolver picked, so a Library skill and a bundled skill of another layer never both apply. One sync covers every
  *  prefix (`prefixes`: `LibraryIndex.linkPrefixes`, `<config>/skills` and `kits/`), so a removed skill's link goes
  *  while the agent's own real folders stay. Links point at the real folder. */
 export async function linkSkills(
   workdir: string,
   skills: LinkedSkill[],
-  opts: { checkOnly?: boolean; prefixes: string[] },
+  opts: { checkOnly?: boolean; prefixes: string[]; dir?: string },
 ): Promise<void> {
-  const parentRel = path.join(".claude", "skills");
+  const parentRel = opts.dir ?? path.join(".claude", "skills");
   const parent = path.join(workdir, parentRel);
   if (new Set(skills.map((s) => s.name)).size !== skills.length)
     throw new WorkspaceError("Two skills to link have the same name.");

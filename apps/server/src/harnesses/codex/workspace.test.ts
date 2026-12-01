@@ -1,0 +1,146 @@
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import type { Entry } from "@open-factory/shared";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { Effective } from "../../agents/config-resolver.ts";
+import { SafeFs, WorkspaceError } from "../../workspace/safe-fs.ts";
+import type { WorkspaceContext } from "../types.ts";
+import { prepareCodexWorkspace } from "./workspace.ts";
+
+const REFUSAL = (file: string) =>
+  `Remove .codex/${file} from the workspace. Codex settings come from Configure.`;
+let root: string;
+let workdir: string;
+let skillDir: string;
+
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(path.join(tmpdir(), "codex-ws-")));
+  workdir = path.join(root, "workspace");
+  skillDir = path.join(root, "lib", "review");
+  mkdirSync(workdir, { recursive: true });
+  mkdirSync(skillDir, { recursive: true });
+  writeFileSync(path.join(workdir, "AGENTS.md"), "my notes");
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+const entry = (key: string, value: unknown) =>
+  ({ key, value, source: { kind: "own" }, overridden: [] }) as Entry<unknown>;
+
+function ctx(
+  o: { settings?: Record<string, unknown>; mcp?: Entry<unknown>[]; checkOnly?: boolean } = {},
+): WorkspaceContext {
+  const base = {
+    workdir,
+    safe: new SafeFs(workdir),
+    skills: [{ name: "review", dir: skillDir }],
+    bundled: [],
+    skillPrefixes: [path.join(root, "lib")],
+  };
+  if (o.checkOnly) return { ...base, checkOnly: true };
+  return {
+    ...base,
+    handle: "dev",
+    grants: [],
+    mcpUrl: "http://host/mcp",
+    effective: {
+      doc: { settings: o.settings ?? {}, mcp: {} },
+      config: { harness: "codex" },
+      capabilities: { mcpServers: o.mcp ?? [] },
+    } as unknown as Effective,
+  };
+}
+
+const home = () => path.join(workdir, ".codex-home");
+
+describe("prepareCodexWorkspace", () => {
+  it("writes CODEX_HOME with config.toml and rules, and names it in env", async () => {
+    const p = await prepareCodexWorkspace(
+      ctx({
+        settings: { web_search: "disabled", forbidden_commands: [["git", "push", "--force"]] },
+      }),
+    );
+    expect(p.env).toEqual({ CODEX_HOME: home() });
+    expect(p.configDir).toBe(home());
+    expect(lstatSync(home()).mode & 0o777).toBe(0o700);
+    const toml = readFileSync(path.join(home(), "config.toml"), "utf8");
+    expect(toml).toContain('web_search = "disabled"');
+    expect(toml).toContain("[mcp_servers.factory]");
+    expect(readFileSync(path.join(home(), "rules", "factory.rules"), "utf8")).toBe(
+      'prefix_rule(pattern=["git", "push", "--force"], decision="forbidden")\n',
+    );
+    expect(readFileSync(path.join(workdir, "AGENTS.md"), "utf8")).toBe("my notes");
+  });
+
+  it("links skills at .agents/skills and empties .codex-home/skills except .system", async () => {
+    mkdirSync(path.join(home(), "skills", ".system"), { recursive: true });
+    mkdirSync(path.join(home(), "skills", "planted"), { recursive: true });
+    writeFileSync(path.join(home(), "skills", "planted", "SKILL.md"), "x");
+    writeFileSync(path.join(home(), "skills", ".system", "keep"), "x");
+    const p = await prepareCodexWorkspace(ctx());
+    expect(p.skillsDir).toBe(path.join(workdir, ".agents", "skills"));
+    expect(readlinkSync(path.join(workdir, ".agents", "skills", "review"))).toBe(skillDir);
+    expect(readdirSync(path.join(home(), "skills"))).toEqual([".system"]);
+    expect(existsSync(path.join(home(), "skills", ".system", "keep"))).toBe(true);
+
+    symlinkSync(path.join(root, "lib", "gone"), path.join(workdir, ".agents", "skills", "stale"));
+    await prepareCodexWorkspace(ctx());
+    expect(readdirSync(path.join(workdir, ".agents", "skills"))).toEqual(["review"]);
+  });
+
+  it.each([
+    ["config.toml", (d: string) => writeFileSync(path.join(d, "config.toml"), "")],
+    ["hooks.json", (d: string) => writeFileSync(path.join(d, "hooks.json"), "{}")],
+    ["rules", (d: string) => mkdirSync(path.join(d, "rules"))],
+  ])("refuses a workspace .codex/%s", async (name, make) => {
+    mkdirSync(path.join(workdir, ".codex"));
+    make(path.join(workdir, ".codex"));
+    const err = await prepareCodexWorkspace(ctx()).catch((e) => e);
+    expect(err).toBeInstanceOf(WorkspaceError);
+    expect(err.message).toBe(REFUSAL(name));
+    expect(existsSync(path.join(home(), "config.toml"))).toBe(false);
+  });
+
+  it("fails on a kit MCP server Codex can't express, writing no config.toml", async () => {
+    const err = await prepareCodexWorkspace(
+      ctx({ mcp: [entry("bad", { url: "http://x", headers: { A: "x-${B}" } })] }),
+    ).catch((e) => e);
+    expect(err).toBeInstanceOf(WorkspaceError);
+    expect(err.message).toBe(
+      "MCP server bad in the agent's own mcp.json uses a header Codex can't express.",
+    );
+    expect(err.fix).toBe("config");
+    expect(existsSync(path.join(home(), "config.toml"))).toBe(false);
+  });
+
+  it("writes no secret value into config.toml", async () => {
+    await prepareCodexWorkspace(
+      ctx({ mcp: [entry("gh", { command: "gh-mcp", env: { GH_TOKEN: "${GH_TOKEN}" } })] }),
+    );
+    const toml = readFileSync(path.join(home(), "config.toml"), "utf8");
+    expect(toml).toContain('env_vars = [ "GH_TOKEN" ]');
+    expect(toml).not.toMatch(/sk-/);
+  });
+
+  it("with checkOnly checks the skill links and writes nothing", async () => {
+    mkdirSync(path.join(workdir, ".agents", "skills"), { recursive: true });
+    writeFileSync(path.join(workdir, ".agents", "skills", "review"), "not a link");
+    await expect(prepareCodexWorkspace(ctx({ checkOnly: true }))).rejects.toThrow(/isn't a link/);
+    rmSync(path.join(workdir, ".agents"), { recursive: true });
+    await prepareCodexWorkspace(ctx({ checkOnly: true }));
+    expect(existsSync(home())).toBe(false);
+    expect(existsSync(path.join(workdir, ".agents", "skills", "review"))).toBe(false);
+  });
+});

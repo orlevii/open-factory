@@ -6,6 +6,7 @@ export type EffectiveMcp = Capabilities["mcpServers"];
 /** One `[mcp_servers.<name>]` table of Codex's config.toml (spec §13.4). Values are literals or env var names, never secrets. */
 export type CodexMcpServer = {
   command?: string;
+  cwd?: string;
   args?: string[];
   env?: Record<string, string>;
   env_vars?: string[];
@@ -41,6 +42,7 @@ class Refused extends Error {}
 
 function stdio(v: Record<string, unknown>): CodexMcpServer {
   const out: CodexMcpServer = { command: String(v.command) };
+  if (typeof v.cwd === "string") out.cwd = v.cwd;
   const args = Array.isArray(v.args) ? v.args.map(String) : [];
   // Codex doesn't expand ${VAR} in args; an arg that names one can't be expressed.
   if (args.some((a) => ANY_VAR.test(a))) throw new Refused();
@@ -87,13 +89,17 @@ export function toCodexMcp(
   servers: EffectiveMcp,
   factory: { url: string },
 ): { ok: true; tables: Record<string, CodexMcpServer> } | { ok: false; issues: CodexMcpIssue[] } {
-  const tables: Record<string, CodexMcpServer> = {};
+  // No prototype, so a server named `__proto__` is an ordinary key.
+  const tables: Record<string, CodexMcpServer> = Object.create(null);
   const issues: CodexMcpIssue[] = [];
   for (const e of servers) {
     if (e.key === "factory") continue;
     const layer = layerName(e.source);
     try {
       if (!isObj(e.value)) throw new Refused();
+      // Only stdio and http translate; anything else (`sse`, …) fails the start (spec §13.4).
+      if (e.value.type !== undefined && e.value.type !== "stdio" && e.value.type !== "http")
+        throw new Refused();
       if (typeof e.value.url === "string") tables[e.key] = http(e.value);
       else if (typeof e.value.command === "string") tables[e.key] = stdio(e.value);
       else throw new Refused();

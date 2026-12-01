@@ -437,3 +437,26 @@ test("a rejected Codex key says so and offers Replace key, which opens the repla
   await userEvent.click(button);
   expect(await screen.findByRole("form", { name: "Replace key for oai" })).toBeInTheDocument();
 });
+
+test("a rejected ChatGPT credential offers Sign in again (opening the sheet), not Replace key", async () => {
+  renderSection([
+    cred({
+      name: "gpt",
+      harness: "codex",
+      kind: "chatgpt",
+      rejected: true,
+      lastError: "ChatGPT rejected this login.",
+    }),
+  ]);
+  // Icon and words, in place of "Verified …" and "Last check failed".
+  const failure = screen.getByText("Rejected · sign in again");
+  expect(screen.queryByText(/Verified/)).toBeNull();
+  expect(screen.queryByText(/Last check failed/)).toBeNull();
+  const button = screen.getByRole("button", { name: "Sign in again" });
+  expect(button).toHaveAttribute("data-variant", "outline");
+  expect(failure.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^Replace/ })).toBeNull();
+  await userEvent.click(button);
+  expect(openSheet).toHaveBeenCalledWith({ kind: "sign-in-again", name: "gpt" });
+  expect(screen.queryByRole("form", { name: /^Replace/ })).toBeNull();
+});

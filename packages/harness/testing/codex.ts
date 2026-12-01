@@ -30,6 +30,13 @@ export interface FakeCodexScenario {
   onInterrupt?: FakeCodexStep[];
   /** Replayed on a turn the fake starts for `thread/compact/start`. */
   onCompact?: FakeCodexStep[];
+  /** Device sign-in: what `account/login/start {type:"chatgptDeviceCode"}` answers, and the `account/login/completed`
+   *  params (without `loginId`) sent `completedAfterMs` (default 20) later; none means the fake never completes. */
+  login?: {
+    start: unknown;
+    completed?: { success: boolean; error: string | null };
+    completedAfterMs?: number;
+  };
   /** The `data` of `model/list`. */
   models?: unknown[];
 }

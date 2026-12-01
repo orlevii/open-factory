@@ -698,3 +698,97 @@ describe("a harness credential file (spec §8.1)", () => {
     ).rejects.toThrow(MountRefusedError);
   });
 });
+
+describe("a ChatGPT account file (spec §8.1)", () => {
+  const target = () => path.join(inputs.workdir, ".codex-home/auth.json");
+  const acct = (id = "acct-1") => path.join(home, "state/credentials/codex", id, "auth.json");
+  const declare = (source: string) => ({
+    ...ctx,
+    credentialFiles: [{ hostPath: source, mountTarget: target(), readOnly: false, account: true }],
+  });
+  const mount = (source: string) => ({ source, target: target(), readOnly: false });
+  beforeEach(() => {
+    mkdirSync(path.dirname(acct()), { recursive: true });
+    writeFileSync(acct(), "{}");
+  });
+
+  test("accepts exactly the account file, read-write, at its declared target", async () => {
+    await expect(checkMounts([mount(acct())], declare(acct()))).resolves.toEqual([
+      mount(realpathSync(acct())),
+    ]);
+    await expect(
+      checkMounts([{ ...mount(acct()), readOnly: true }], declare(acct())),
+    ).rejects.toThrow(MountRefusedError);
+  });
+
+  test("refuses the account directory, another agent's key file and a path outside credentials/codex", async () => {
+    mkdirSync(path.join(home, "state/agents/bob"), { recursive: true });
+    const bob = path.join(home, "state/agents/bob/codex-auth.json");
+    writeFileSync(bob, "");
+    const other = path.join(home, "state/credentials/codex/acct-1/other.json");
+    writeFileSync(other, "");
+    const deep = path.join(home, "state/credentials/codex/acct-1/sub/auth.json");
+    mkdirSync(path.dirname(deep), { recursive: true });
+    writeFileSync(deep, "");
+    for (const p of [path.dirname(acct()), bob, other, deep, path.join(home, "state/credentials")])
+      await expect(checkMounts([mount(p)], declare(p))).rejects.toThrow(MountRefusedError);
+    await expect(checkMounts([mount(acct())], ctx)).rejects.toThrow(MountRefusedError);
+  });
+
+  test("refuses a link in place of the file, a `..` spelling and an invalid account id", async () => {
+    const real = path.join(home, "state/agents/lead-real.json");
+    writeFileSync(real, "");
+    rmSync(acct());
+    symlinkSync(real, acct());
+    await expect(checkMounts([mount(acct())], declare(acct()))).rejects.toThrow(MountRefusedError);
+    rmSync(acct());
+    writeFileSync(acct(), "{}");
+    const dotted = `${home}/state/credentials/codex/acct-1/../acct-1/auth.json`;
+    await expect(checkMounts([mount(dotted)], declare(dotted))).rejects.toThrow(MountRefusedError);
+    const bad = path.join(home, "state/credentials/codex/has space/auth.json");
+    mkdirSync(path.dirname(bad), { recursive: true });
+    writeFileSync(bad, "");
+    await expect(checkMounts([mount(bad)], declare(bad))).rejects.toThrow(MountRefusedError);
+  });
+
+  test("a missing or refused account file reads with a fixed message that never names the account id, fix credentials", async () => {
+    const id = "acct-secret-id";
+    const p = acct(id);
+    const expectFixed = async (promise: Promise<unknown>) => {
+      const err = await promise.then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      expect(err).toBeInstanceOf(MountRefusedError);
+      expect((err as Error).message).toBe(
+        "The ChatGPT sign-in for this credential is missing. Sign in again.",
+      );
+      expect((err as Error).message).not.toContain(id);
+      expect((err as { fix?: string }).fix).toBe("credentials");
+    };
+    // Missing file.
+    await expectFixed(checkMounts([mount(p)], declare(p)));
+    // Present, but the mount's flag differs from the declaration.
+    mkdirSync(path.dirname(p), { recursive: true });
+    writeFileSync(p, "{}");
+    await expectFixed(checkMounts([{ ...mount(p), readOnly: true }], declare(p)));
+  });
+
+  test("the file must be the declared account's: a folder link to another account's file is refused", async () => {
+    mkdirSync(path.dirname(acct("acct-2")), { recursive: true });
+    writeFileSync(acct("acct-2"), "{}");
+    rmSync(path.dirname(acct()), { recursive: true });
+    symlinkSync(path.dirname(acct("acct-2")), path.dirname(acct()));
+    await expect(checkMounts([mount(acct())], declare(acct()))).rejects.toThrow(MountRefusedError);
+  });
+
+  test("a target outside the workdir is refused", async () => {
+    const out = "/etc/passwd";
+    await expect(
+      checkMounts([{ ...mount(acct()), target: out }], {
+        ...ctx,
+        credentialFiles: [{ hostPath: acct(), mountTarget: out, readOnly: false, account: true }],
+      }),
+    ).rejects.toThrow(MountRefusedError);
+  });
+});

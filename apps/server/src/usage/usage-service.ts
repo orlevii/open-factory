@@ -260,7 +260,7 @@ export class UsageService {
         .filter((c) => c !== unattributed)
         .map((c) => ({
           name: String(c.name),
-          kind: c.kind === "api_key" ? "api_key" : "oauth_token",
+          kind: c.kind === "api_key" || c.kind === "chatgpt" ? c.kind : "oauth_token",
           totals: totals(c),
           agents: arr(c.agents).map((a) => ({
             ref: String(a.ref),

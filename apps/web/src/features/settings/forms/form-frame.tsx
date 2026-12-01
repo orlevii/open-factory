@@ -78,6 +78,8 @@ export function FormFrame({
   pendingLabel,
   pending,
   submitDisabled = false,
+  hideSubmit = false,
+  hideCancel = false,
   submitClassName,
   pendingExtra,
   outcome,
@@ -101,6 +103,10 @@ export function FormFrame({
   /** False: no focus on mount (a restored sign-in moves focus itself, spec §8.2). */
   autoFocus?: boolean;
   reveal?: boolean;
+  /** No primary: the body has its own action (ChatGPT's Start sign-in), so none here would be dead. */
+  hideSubmit?: boolean;
+  /** Inline and embedded: no Cancel, while the body has its own (a live ChatGPT sign-in's). The sheet's Close stays. */
+  hideCancel?: boolean;
   /** Sheet frame only: a quiet note at the footer's left ("Draft restored · Discard"). */
   left?: ReactNode;
   /** Embedded frame only. */
@@ -209,26 +215,30 @@ export function FormFrame({
           className="-mt-2"
         />
         <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            inForm
-            aria-disabled={pending || undefined}
-            onClick={() => !pending && onSubmit()}
-          >
-            {pending && <Spinner />}
-            {pending ? pendingLabel : submitLabel}
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            inForm
-            data-skip-validate
-            aria-disabled={pending || undefined}
-            onClick={() => !pending && onCancel()}
-          >
-            Cancel
-          </Button>
+          {hideSubmit ? null : (
+            <Button
+              type="button"
+              variant="outline"
+              inForm
+              aria-disabled={pending || undefined}
+              onClick={() => !pending && onSubmit()}
+            >
+              {pending && <Spinner />}
+              {pending ? pendingLabel : submitLabel}
+            </Button>
+          )}
+          {hideCancel ? null : (
+            <Button
+              type="button"
+              variant="ghost"
+              inForm
+              data-skip-validate
+              aria-disabled={pending || undefined}
+              onClick={() => !pending && onCancel()}
+            >
+              Cancel
+            </Button>
+          )}
         </div>
       </div>
     );
@@ -242,6 +252,8 @@ export function FormFrame({
         submitLabel={submitLabel}
         pendingLabel={pendingLabel}
         pending={pending}
+        hideSubmit={hideSubmit}
+        hideCancel={hideCancel}
         outcome={outcome}
         ref={setForm as (el: HTMLFormElement | null) => void}
         autoFocusId={autoFocusId}
@@ -279,16 +291,18 @@ export function FormFrame({
         <Button type="button" variant="ghost" data-skip-validate onClick={onCancel}>
           Close
         </Button>
-        <Button
-          type="submit"
-          aria-disabled={pending || submitDisabled || undefined}
-          aria-describedby={submitDisabled && showsNotice(outcome) ? noticeId : undefined}
-          className={submitClassName}
-        >
-          {pending && <Spinner />}
-          {pending ? pendingLabel : submitLabel}
-          {pending && pendingExtra}
-        </Button>
+        {hideSubmit ? null : (
+          <Button
+            type="submit"
+            aria-disabled={pending || submitDisabled || undefined}
+            aria-describedby={submitDisabled && showsNotice(outcome) ? noticeId : undefined}
+            className={submitClassName}
+          >
+            {pending && <Spinner />}
+            {pending ? pendingLabel : submitLabel}
+            {pending && pendingExtra}
+          </Button>
+        )}
       </SheetFooter>
     </form>
   );

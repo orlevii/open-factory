@@ -230,9 +230,12 @@ export function createPrepareStart(d: {
       const mismatch = credentialHarnessIssue(cred, `@${agent.handle}`, config.harness);
       if (mismatch) throw new AgentStartError(mismatch, "credentials");
       const credentialId = cred.id;
-      let credentialValue: string;
+      let credentialValue: string | undefined;
       try {
-        credentialValue = d.vault.open(cred.valueEnc, `credentials:${cred.id}`);
+        credentialValue =
+          cred.valueEnc === null
+            ? undefined
+            : d.vault.open(cred.valueEnc, `credentials:${cred.id}`);
       } catch (err) {
         if (err instanceof VaultError) {
           throw new AgentStartError(
@@ -351,7 +354,7 @@ export function createPrepareStart(d: {
       // The credential's files are written before the workspace is prepared: a Docker start mounts them, a local one
       // links them (spec §8.1). Env-only adapters (Claude Code) return none.
       const credential = adapter.deliverCredential(
-        { kind: cred.kind, value: credentialValue },
+        { kind: cred.kind, value: credentialValue, accountKey: cred.accountKey ?? undefined },
         { ref, workdir: agentWorkdir(d.config.factoryHome, ref) },
       );
       let prepared: Awaited<ReturnType<Workspace["prepare"]>>;

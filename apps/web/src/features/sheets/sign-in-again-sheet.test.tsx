@@ -78,8 +78,12 @@ afterEach(() => {
   resetSignIn();
 });
 
-function renderSheet(opts: { seed?: AttemptView | null } = {}) {
+function renderSheet(opts: { seed?: AttemptView | null; credential?: CredentialSummary } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // The host prefetches the credentials, so the body picks its kind on mount.
+  const credential = opts.credential ?? cred();
+  qc.setQueryData(credentialsQueryOptions.queryKey, [credential]);
+  routes["GET /api/credentials"] = () => ok({ credentials: [credential] });
   if (opts.seed !== undefined)
     qc.setQueryData(["claude-sign-in"], { available: true, attempt: opts.seed });
   const close = vi.fn();
@@ -224,4 +228,69 @@ it("a refused code keeps the sheet open with the Code error", async () => {
   await waitFor(() => expect(within(dialog).getByText(MSG.signInCode)).toBeInTheDocument());
   expect(close).not.toHaveBeenCalled();
   expect(notify).not.toHaveBeenCalled();
+});
+
+it("a chatgpt credential opens the ChatGPT panel in replace mode and closes with the Updated toast", async () => {
+  const attempt = {
+    attemptId: "c1",
+    state: "awaiting_approval",
+    verificationUrl: "https://auth.openai.com/codex/device",
+    userCode: "ABCD-EFGH5",
+    purpose: "replace",
+    name: "work",
+  };
+  routes["POST /api/codex-sign-in"] = () => ok({ attempt });
+  routes["POST /api/codex-sign-in/wait"] = () =>
+    ok({
+      attempt: {
+        attemptId: "c1",
+        state: "settled",
+        purpose: "replace",
+        name: "work",
+        outcome: "updated",
+      },
+    });
+  const { dialog, close } = renderSheet({
+    credential: cred({ harness: "codex", kind: "chatgpt" }),
+  });
+  fireEvent.click(await within(dialog).findByRole("button", { name: "Start sign-in" }));
+  await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+  expect(bodyOf("POST /api/codex-sign-in")).toEqual({ replace: "work" });
+  expect(notify).toHaveBeenCalledWith({ text: "Updated work" });
+  expect(count(START)).toBe(0);
+});
+
+it("an api_key credential opens a key field labelled Replace key and saves it", async () => {
+  routes["PUT /api/credentials/work/value"] = () => ok({ credential: cred({ kind: "api_key" }) });
+  const { dialog, close } = renderSheet({ credential: cred({ kind: "api_key" }) });
+  const field = await within(dialog).findByLabelText("Replace key");
+  fireEvent.change(field, { target: { value: "sk-test-FAKE-0000" } });
+  fireEvent.click(primary(dialog));
+  await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+  expect(bodyOf("PUT /api/credentials/work/value")).toEqual({ value: "sk-test-FAKE-0000" });
+});
+
+it("a failed credentials read shows a fixed message and Close, not the skeleton", async () => {
+  routes["GET /api/credentials"] = () => ok({ error: { code: "boom", message: "x" } }, 500);
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const close = vi.fn();
+  render(
+    <QueryClientProvider client={qc}>
+      <Sheet open onOpenChange={() => {}}>
+        <SheetContent>
+          <SheetHeader>
+            <SheetTitle>Sign in again</SheetTitle>
+          </SheetHeader>
+          <SignInAgainSheet
+            spec={{ kind: "sign-in-again", name: "work" }}
+            sheetId={1}
+            close={close}
+          />
+        </SheetContent>
+      </Sheet>
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("Couldn't load this credential.")).toBeVisible();
+  fireEvent.click(screen.getAllByRole("button", { name: "Close" }).at(-1) as HTMLElement);
+  expect(close).toHaveBeenCalledTimes(1);
 });

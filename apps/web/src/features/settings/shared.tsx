@@ -28,6 +28,7 @@ export const smallClass = "text-[0.8125rem] leading-[1.125rem]";
 export const KIND_LABEL: Record<CredentialKind, string> = {
   oauth_token: "OAuth token",
   api_key: "API key",
+  chatgpt: "ChatGPT account",
 };
 
 /** "@a", "@a and @b", "@a, @b and @c". */
@@ -285,6 +286,8 @@ export function InlineForm({
   autoFocusId,
   autoFocus = true,
   reveal = false,
+  hideSubmit = false,
+  hideCancel = false,
   ref,
 }: {
   label: string;
@@ -302,6 +305,10 @@ export function InlineForm({
   autoFocus?: boolean;
   /** Opened by a link (?addSecret): bring the whole form into view, wherever it sits on the page. */
   reveal?: boolean;
+  /** No primary: the body has its own action. */
+  hideSubmit?: boolean;
+  /** No Cancel: the body has its own while it is live. */
+  hideCancel?: boolean;
 }) {
   const form = useRef<HTMLFormElement | null>(null);
   const setForm = useCallback(
@@ -356,20 +363,24 @@ export function InlineForm({
         className="-mt-2"
       />
       <div className="mt-1 flex items-center gap-2">
-        <Button type="submit" size="lg" aria-disabled={pending || undefined}>
-          {pending && <Spinner />}
-          {pending ? pendingLabel : submitLabel}
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="lg"
-          data-skip-validate
-          aria-disabled={pending || undefined}
-          onClick={() => !pending && onCancel()}
-        >
-          Cancel
-        </Button>
+        {hideSubmit ? null : (
+          <Button type="submit" size="lg" aria-disabled={pending || undefined}>
+            {pending && <Spinner />}
+            {pending ? pendingLabel : submitLabel}
+          </Button>
+        )}
+        {hideCancel ? null : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="lg"
+            data-skip-validate
+            aria-disabled={pending || undefined}
+            onClick={() => !pending && onCancel()}
+          >
+            Cancel
+          </Button>
+        )}
       </div>
     </form>
   );

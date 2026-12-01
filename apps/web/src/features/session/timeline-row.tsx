@@ -59,7 +59,7 @@ function hibernatedText(e: Extract<AnyEvent, { type: "hibernated" }>): ReactNode
 /** The S3 start line, refined by why the process started. */
 function startedText(e: Extract<AnyEvent, { type: "process_started" }>): string {
   if (e.reason === "crash_recovery") return "Resumed after a crash";
-  if (e.reason === "restart") return "Restarted";
+  if (e.reason === "restart" || e.reason === "auth_retry") return "Restarted";
   if (e.reason === "boot_resume") return "Resumed after the server restarted";
   return e.resumed ? "Woke up" : "Started a new session";
 }

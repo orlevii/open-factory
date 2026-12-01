@@ -1,0 +1,11 @@
+{
+  "onTurn": [],
+  "login": {
+    "start": {
+      "type": "chatgptDeviceCode",
+      "loginId": "login-1",
+      "verificationUrl": "https://auth.openai.com/codex/device",
+      "userCode": "ABCD-EFGH5"
+    }
+  }
+}

@@ -57,7 +57,11 @@ import { withItem, withSecret } from "@/features/sheets/add-to-list";
 import { InlineAddTrigger } from "@/features/sheets/inline-add";
 import { MoreOptions } from "@/features/sheets/more-options";
 
-const KIND_LABEL = { oauth_token: "OAuth token", api_key: "API key" } as const;
+const KIND_LABEL = {
+  oauth_token: "OAuth token",
+  api_key: "API key",
+  chatgpt: "ChatGPT account",
+} as const;
 /** An option's second line: the kind, then any state that matters (spec §17.1). */
 const credentialLine = (c: {
   kind: keyof typeof KIND_LABEL;
@@ -348,7 +352,8 @@ function Credential() {
           withItem(c),
           () => {
             s.set.credential(c.name);
-            setAdded(`Added ${c.name}.`);
+            // A ChatGPT sign-in toasts "Added <name>" itself: no second line.
+            if (c.kind !== "chatgpt") setAdded(`Added ${c.name}.`);
           },
           byId("field-credential"),
         )

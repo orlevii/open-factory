@@ -1,0 +1,179 @@
+import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { localTransport } from "@open-factory/harness";
+import { createFakeCodex, type FakeCodexScenario } from "@open-factory/harness/testing";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { createCodexAdapter } from "../harnesses/codex/adapter.ts";
+import { createHarnessRegistry } from "../harnesses/registry.ts";
+import type { HarnessAdapter } from "../harnesses/types.ts";
+import { okSpec, RuntimeHarness } from "./testing/runtime-harness.ts";
+
+/**
+ * Spec §8.3, Review Focus 5: a ChatGPT credential's auth failure restarts the agent once, silently; a second one before
+ * any successful turn errors it with "sign in again". Over the Codex adapter and the fake app-server, no network. Start
+ * N runs the Nth scenario (the last one repeats), all on one thread store so the restart resumes the same thread.
+ */
+const h = new RuntimeHarness();
+let starts = 0;
+let stateDir: string;
+const tmpDirs: string[] = [];
+
+beforeAll(async () => {
+  await h.setup();
+  stateDir = mkdtempSync(path.join(tmpdir(), "codex-auth-state-"));
+  tmpDirs.push(stateDir);
+});
+afterAll(async () => {
+  await h.close();
+  for (const d of tmpDirs) rmSync(d, { recursive: true, force: true });
+});
+
+const AUTH_FAIL = "auth-failure";
+const REPLY = "reply";
+
+async function runWith(kind: "chatgpt" | "api_key", scenarios: (string | FakeCodexScenario)[]) {
+  const fakes: ReturnType<typeof createFakeCodex>[] = [];
+  for (const scenario of scenarios) {
+    const f = createFakeCodex({ scenario });
+    tmpDirs.push(f.dir);
+    const first = fakes[0];
+    if (first) {
+      rmSync(path.join(f.dir, "threads"), { recursive: true, force: true });
+      symlinkSync(path.join(first.dir, "threads"), path.join(f.dir, "threads"));
+    }
+    fakes.push(f);
+  }
+  const real = createCodexAdapter({
+    bins: { host: fakes[0]?.bin ?? "", docker: fakes[0]?.bin ?? "" },
+    stateDir,
+    dockerTransport: localTransport,
+  });
+  const codex: HarnessAdapter = {
+    ...real,
+    driver: {
+      start: (spec, opts) => {
+        const bin = fakes[Math.min(starts, fakes.length - 1)]?.bin ?? spec.bin;
+        starts += 1;
+        return real.driver.start({ ...spec, bin }, opts);
+      },
+    },
+  };
+  const cwd = mkdtempSync(path.join(tmpdir(), "codex-auth-"));
+  tmpDirs.push(cwd);
+  await h.makeRuntime({
+    harnesses: createHarnessRegistry([codex]),
+    spec: (a) => ({
+      ...okSpec(a),
+      cwd,
+      bin: fakes[0]?.bin ?? "",
+      env: { PATH: process.env.PATH ?? "" },
+      harness: { id: "codex", permissionMode: "bypass" },
+    }),
+  });
+  await h.rt.settled();
+  starts = 0;
+  h.forwarded.length = 0;
+  const id = `cred-${h.agentId}`;
+  if (kind === "chatgpt") {
+    await h.t.sql`update credentials set name = name || id where name = 'team-chatgpt'`;
+    await h.t
+      .sql`update credentials set kind = 'chatgpt', harness = 'codex', name = 'team-chatgpt', value_enc = null, account_key = ${`acct-${h.agentId}`} where id = ${id}`;
+  } else await h.t.sql`update credentials set kind = 'api_key', harness = 'codex' where id = ${id}`;
+  await h.send("Say hello.");
+}
+
+const agentRow = async () => {
+  const [r] = await h.t.sql`select status, last_error from agents where id = ${h.agentId}`;
+  return r;
+};
+const credRow = async () => {
+  const [r] = await h.t.sql`select rejected_at from credentials where id = ${`cred-${h.agentId}`}`;
+  return r;
+};
+const started = async () =>
+  (
+    await h.t
+      .sql`select payload from session_events where agent_id = ${h.agentId} and type = 'process_started' order by seq`
+  ).map((r) => (r.payload as { reason?: string }).reason);
+const turnEnds = async () =>
+  (
+    await h.t
+      .sql`select 1 from session_events where agent_id = ${h.agentId} and type = 'turn_end' and payload->>'isError' = 'false'`
+  ).length;
+const erroredFrames = () =>
+  h.frames.filter((f) => f.type === "agent_status" && JSON.stringify(f).includes('"errored"'));
+
+test("a chatgpt agent's first auth failure restarts it once with no Errored status and no Inbox item", async () => {
+  await runWith("chatgpt", [AUTH_FAIL, REPLY]);
+  await vi.waitFor(async () => expect(await turnEnds()).toBe(1), { timeout: 20_000 });
+  expect(starts).toBe(2);
+  expect(await started()).toEqual(["message", "auth_retry"]);
+  expect(erroredFrames()).toEqual([]);
+  expect((await agentRow())?.status).not.toBe("errored");
+  expect(h.forwarded.filter((f) => f.fact === "errored")).toEqual([]);
+  expect((await credRow())?.rejected_at).toBeNull();
+});
+
+test("a second auth failure before any successful turn errors the agent with Sign in again", async () => {
+  await runWith("chatgpt", [AUTH_FAIL]);
+  await vi.waitFor(async () => expect((await agentRow())?.status).toBe("errored"), {
+    timeout: 20_000,
+  });
+  const msg = "Codex credential team-chatgpt needs you to sign in again.";
+  expect((await agentRow())?.last_error).toBe(msg);
+  expect((await credRow())?.rejected_at).not.toBeNull();
+  await vi.waitFor(() =>
+    expect(h.forwarded.find((f) => f.fact === "errored")?.body).toContain(msg),
+  );
+  expect(starts).toBe(2);
+  expect(await started()).toEqual(["message", "auth_retry"]);
+});
+
+test("a successful turn resets the one-restart allowance", async () => {
+  await runWith("chatgpt", [AUTH_FAIL, REPLY, AUTH_FAIL, REPLY]);
+  await vi.waitFor(async () => expect(await turnEnds()).toBe(1), { timeout: 20_000 });
+  await h.rt.stop();
+  await h.send("again");
+  await vi.waitFor(async () => expect(await turnEnds()).toBe(2), { timeout: 20_000 });
+  expect(starts).toBe(4);
+  expect((await agentRow())?.status).not.toBe("errored");
+  expect(erroredFrames()).toEqual([]);
+  expect(h.forwarded.filter((f) => f.fact === "errored")).toEqual([]);
+});
+
+test("an API-key agent's auth failure errors at once", async () => {
+  await runWith("api_key", [AUTH_FAIL, REPLY]);
+  await vi.waitFor(async () => expect((await agentRow())?.status).toBe("errored"), {
+    timeout: 20_000,
+  });
+  expect((await agentRow())?.last_error).toBe("OpenAI rejected this key.");
+  expect(starts).toBe(1);
+  expect(await started()).toEqual(["message"]);
+});
+
+test("an auth failure arriving while a stop is in flight neither overrides it nor errors the agent", async () => {
+  await runWith("chatgpt", [REPLY]);
+  await vi.waitFor(async () => expect(await turnEnds()).toBe(1), { timeout: 20_000 });
+  type Internals = {
+    proc: unknown;
+    stopping: boolean;
+    afterExit: { kind: string } | undefined;
+    authRestarted: boolean;
+    credentialFailure(proc: unknown, e: unknown): Promise<boolean>;
+  };
+  const rt = h.rt as unknown as Internals;
+  const before = { stopping: rt.stopping, afterExit: rt.afterExit };
+  rt.stopping = true;
+  rt.afterExit = { kind: "hibernate" };
+  const e = { type: "error", source: "turn", message: "401", code: "auth", fix: "credentials" };
+  const startsBefore = starts;
+  // The runtime's job queue serializes this in production; calling it directly is enough to see the guard.
+  expect(await rt.credentialFailure(rt.proc, e)).toBe(true);
+  expect(rt.afterExit).toEqual({ kind: "hibernate" });
+  expect(rt.authRestarted).toBe(false);
+  expect((await agentRow())?.status).not.toBe("errored");
+  expect(starts).toBe(startsBefore);
+  rt.stopping = before.stopping;
+  rt.afterExit = before.afterExit;
+});

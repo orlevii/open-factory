@@ -16,7 +16,9 @@ export type VerifyResult =
   | { ok: false; kind: "rejected" | "unreachable"; message: string };
 
 /** A credential as the factory stores it: its kind (per harness) and its decrypted value. */
-export type ResolvedCredential = { kind: string; value: string };
+/** `value` is absent for a ChatGPT sign-in: its tokens live in the account's auth.json, not the database. */
+/** `accountKey` names a ChatGPT account (`state/credentials/codex/<key>/auth.json`); such a credential has no `value`. */
+export type ResolvedCredential = { kind: string; value?: string; accountKey?: string };
 
 /** A credential file the adapter wrote on the host (outside the workspace) and where the harness expects to read it. */
 export type CredentialFile = {
@@ -24,6 +26,9 @@ export type CredentialFile = {
   mountTarget: string;
   /** Whether the Docker bind mount is read-only (an API key is; a login the harness refreshes would not be). */
   readOnly: boolean;
+  /** True for a host-owned ChatGPT account file shared by every agent on that credential (not written per agent):
+   *  `checkMounts` allows it only at exactly `state/credentials/codex/<account id>/auth.json`. */
+  account?: boolean;
 };
 
 /** What a credential becomes in a harness process: env variables and/or files (spec §8). Claude Code: env only. */
@@ -116,12 +121,13 @@ export interface HarnessAdapter {
   releaseCredential?(i: { ref: string; how: "stop" | "remove" }): Promise<void>;
   /**
    * Whether a final `error` event is the credential's fault, in the words the agent's Errored state shows (spec §8.3).
-   * Undefined: an ordinary error. `rejected`: the credential is marked rejected.
+   * Undefined: an ordinary error. `rejected`: the credential is marked rejected. `retryOnce`: the first such failure
+   * restarts the agent silently (a sign-in whose tokens Codex refreshes); the second shows the message.
    */
   classifyCredentialError?(
     e: Extract<HarnessEvent, { type: "error" }>,
-    who: { handle: string },
-  ): { message: string; rejected: boolean } | undefined;
+    who: { handle: string; credential?: { kind: string; name: string } },
+  ): { message: string; rejected: boolean; retryOnce?: boolean } | undefined;
   verifyCredential(kind: string, value: string): Promise<VerifyResult>;
   driver: HarnessDriver;
   /** Writes the harness's files into the workspace (skills, settings, MCP) and names the env it needs. */

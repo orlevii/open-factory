@@ -397,6 +397,99 @@ it("saving a Codex key posts harness codex and kind api_key", async () => {
 it("with one installed harness the harness is a read-only line, not a radiogroup", () => {
   const { dialog } = renderSheet({ harnesses: [BOTH[1]] });
   expect(within(dialog).queryByRole("radiogroup", { name: "Harness" })).toBeNull();
-  expect(within(dialog).getByText("Codex")).toBeInTheDocument();
+  expect(within(dialog).getByText("Harness · Codex")).toBeInTheDocument();
   expect(within(dialog).getByText("Recommended for large fleets")).toBeInTheDocument();
+});
+
+it("Codex offers Sign in with ChatGPT after API key, with the Untested · beta badge and no footer primary", async () => {
+  routes["GET /api/codex-sign-in"] = () => ok({ available: true, attempt: null });
+  const { dialog } = renderSheet({ harnesses: [BOTH[1]] });
+  const method = await within(dialog).findByRole("radio", { name: /Sign in with ChatGPT/ });
+  expect(
+    within(dialog)
+      .getAllByRole("radio")
+      .map((r) => r.id),
+  ).toEqual(["credential-method-api_key", "credential-method-chatgpt"]);
+  expect(within(dialog).queryByText("Untested · beta")).toBeNull();
+  await userEvent.click(method);
+  expect(await within(dialog).findByRole("button", { name: "Start sign-in" })).toBeVisible();
+  expect(within(dialog).getAllByText("Untested · beta")).toHaveLength(1);
+  expect(primary(dialog)).toBeNull();
+});
+
+it("while a ChatGPT sign-in is live Name, Harness and Method are locked, with the lock described", async () => {
+  routes["GET /api/codex-sign-in"] = () => ok({ available: true, attempt: null });
+  routes["POST /api/codex-sign-in"] = () =>
+    ok({
+      attempt: {
+        attemptId: "c1",
+        state: "awaiting_approval",
+        verificationUrl: "https://auth.openai.com/codex/device",
+        userCode: "ABCD-EFGH5",
+        purpose: "create",
+        name: "gpt",
+      },
+    });
+  routes["POST /api/codex-sign-in/wait"] = () => new Promise<Response>(() => {});
+  routes["DELETE /api/codex-sign-in/c1"] = () => ok(null, 204);
+  const { dialog } = renderSheet({ harnesses: BOTH });
+  await userEvent.click(within(dialog).getByRole("radio", { name: "Codex" }));
+  await userEvent.type(within(dialog).getByRole("textbox", { name: "Name" }), "gpt");
+  await userEvent.click(await within(dialog).findByRole("radio", { name: /Sign in with ChatGPT/ }));
+  await userEvent.click(await within(dialog).findByRole("button", { name: "Start sign-in" }));
+  const note = await within(dialog).findByText("Locked while a sign-in is in progress");
+  const name = within(dialog).getByRole("textbox", { name: "Name" });
+  expect(name).toHaveAttribute("aria-describedby", note.id);
+  expect(name).toHaveAttribute("aria-disabled", "true");
+  for (const r of within(dialog).getAllByRole("radio")) expect(r).toBeDisabled();
+  expect(within(dialog).getByRole("radiogroup", { name: "Harness" })).toHaveAttribute(
+    "aria-describedby",
+    note.id,
+  );
+});
+
+it("while a ChatGPT sign-in is waiting the embedded form has exactly one Cancel, the panel's; the footer's returns after cancelling", async () => {
+  routes["GET /api/codex-sign-in"] = () => ok({ available: true, attempt: null });
+  routes["POST /api/codex-sign-in"] = () =>
+    ok({
+      attempt: {
+        attemptId: "c1",
+        state: "awaiting_approval",
+        verificationUrl: "https://auth.openai.com/codex/device",
+        userCode: "ABCD-EFGH5",
+        purpose: "create",
+        name: "gpt",
+      },
+    });
+  routes["POST /api/codex-sign-in/wait"] = () => new Promise<Response>(() => {});
+  routes["DELETE /api/codex-sign-in/c1"] = () => ok(null, 204);
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <SetupProbe />
+      <AddCredentialForm
+        frame="embedded"
+        existing={[]}
+        embed={{
+          id: "e1",
+          focusOnOpen: false,
+          onDirty: () => {},
+          start: { name: "gpt", method: "chatgpt" },
+          save: () => {},
+        }}
+        harness={{ id: "codex", credentialKinds: ["api_key"] }}
+        onDone={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  const group = await screen.findByRole("group");
+  expect(within(group).getAllByRole("button", { name: "Cancel" })).toHaveLength(1);
+  await userEvent.click(await within(group).findByRole("button", { name: "Start sign-in" }));
+  await within(group).findByText("Locked while a sign-in is in progress");
+  expect(within(group).getAllByRole("button", { name: "Cancel" })).toHaveLength(1);
+  await userEvent.click(within(group).getByRole("button", { name: "Cancel" }));
+  await within(group).findByRole("button", { name: "Start sign-in" });
+  expect(within(group).getAllByRole("button", { name: "Cancel" })).toHaveLength(1);
+  expect(within(group).queryByText("Locked while a sign-in is in progress")).toBeNull();
 });

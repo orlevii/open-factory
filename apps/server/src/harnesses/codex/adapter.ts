@@ -7,7 +7,7 @@ import {
 } from "@open-factory/harness";
 import { CODEX } from "@open-factory/shared";
 import type { HarnessAdapter } from "../types.ts";
-import { deliverCodexKey, releaseCodexKey } from "./credential.ts";
+import { deliverCodexAccount, deliverCodexKey, releaseCodexKey } from "./credential.ts";
 import { toCodexMcp } from "./mcp.ts";
 import { codexEffortsOf, codexModels } from "./models.ts";
 import { verifyCodexKey } from "./verify.ts";
@@ -33,7 +33,6 @@ export const codexSpendLimitMessage = (handle: string) =>
 export const CODEX_KEY_REJECTED = "OpenAI rejected this key.";
 
 /**
- * NOTE for PR 6: the chatgpt kind must branch here (a `auth` error means a login expired, not a rejected key).
  * Spec §8.3, API key: a spend limit or an `auth` error (a 401 after retries) with `fix: "credentials"` errors the agent.
  * A rate limit isn't here: the mapper turns it into `rate_limited`, which pauses the credential. The message is the
  * adapter's own copy, never Codex's text (which could echo a key).
@@ -44,7 +43,17 @@ export const classifyCodexCredentialError: NonNullable<
   if (e.fix !== "credentials") return undefined;
   if (e.code && SPEND_LIMITS.has(e.code))
     return { message: codexSpendLimitMessage(who.handle), rejected: false };
-  if (e.code === "auth") return { message: CODEX_KEY_REJECTED, rejected: true };
+  if (e.code === "auth") {
+    // A ChatGPT login that expired is not a rejected key: Codex may have refreshed the tokens meanwhile, so the first
+    // failure restarts the agent and only the second asks the human to sign in again (spec §8.3).
+    if (who.credential?.kind === "chatgpt")
+      return {
+        message: `Codex credential ${who.credential.name} needs you to sign in again.`,
+        rejected: true,
+        retryOnce: true,
+      };
+    return { message: CODEX_KEY_REJECTED, rejected: true };
+  }
   return undefined;
 };
 
@@ -58,7 +67,14 @@ export function codexCredentialHooks(o: {
 > {
   return {
     deliverCredential: (c, where) => {
-      if (c.kind !== "api_key") throw new Error(`Codex has no ${c.kind} credentials.`);
+      if (c.kind === "chatgpt" && c.accountKey !== undefined)
+        return deliverCodexAccount({
+          stateDir: o.stateDir,
+          codexHome: codexHome(where.workdir),
+          accountKey: c.accountKey,
+        });
+      if (c.kind !== "api_key" || c.value === undefined)
+        throw new Error(`Codex has no ${c.kind} credentials.`);
       return deliverCodexKey({
         stateDir: o.stateDir,
         ref: where.ref,

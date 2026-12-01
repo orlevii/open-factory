@@ -6,13 +6,14 @@ import {
   type HarnessId,
   MSG,
 } from "@open-factory/shared";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { ConfigReadModel } from "../agents/config-read-model.ts";
 import type { EventBus } from "../agents/event-bus.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
 import { type Vault, VaultError } from "../crypto/vault.ts";
 import { mentions, pgCode } from "../db-errors.ts";
 import { ApiError } from "../errors.ts";
+import type { ChatgptAccounts } from "../harnesses/codex/sign-in/accounts.ts";
 import type { HarnessRegistry, VerifyResult } from "../harnesses/types.ts";
 import { toRateLimitState } from "./rate-limit-state.ts";
 
@@ -39,6 +40,7 @@ export class CredentialService {
     private readonly d: {
       db: Db;
       vault: Vault;
+      accounts: ChatgptAccounts;
       harnesses: HarnessRegistry;
       readModel: Pick<ConfigReadModel, "credentialUsers">;
       runtimes: AgentRuntimes;
@@ -220,7 +222,17 @@ export class CredentialService {
     value: string,
     opts: { expiresAt: Date | null },
   ): Promise<CredentialSummary> {
-    const sealed = this.d.vault.seal(value, aad(id));
+    return this.writeFresh(id, {
+      valueEnc: this.d.vault.seal(value, aad(id)),
+      expiresAt: opts.expiresAt,
+    });
+  }
+
+  /** Marks the credential fresh and good, then restarts its idle users so they pick the change up. */
+  private async writeFresh(
+    id: string,
+    set: Partial<typeof schema.credentials.$inferInsert>,
+  ): Promise<CredentialSummary> {
     // Lock the row so the prior expiry_notified_at we publish on is the one this write cleared.
     const { updated, wasNotified } = await this.d.db.transaction(async (tx) => {
       const [before] = await tx
@@ -231,9 +243,8 @@ export class CredentialService {
       const [row] = await tx
         .update(schema.credentials)
         .set({
-          valueEnc: sealed,
+          ...set,
           lastVerifiedAt: this.d.now(),
-          expiresAt: opts.expiresAt,
           expiryNotifiedAt: null,
           rejectedAt: null,
           lastError: null,
@@ -256,12 +267,104 @@ export class CredentialService {
     return this.summarize(updated);
   }
 
+  /**
+   * A finished ChatGPT device sign-in (it proves itself, so nothing is verified here). The account's
+   * file is written first (atomic the first time, in place after: running containers mount it), then
+   * the row: the account's own row is updated, `replace` names the row to update, otherwise a new
+   * credential is added under `name`.
+   */
+  async fromChatgptSignIn(b: {
+    userId: string;
+    name?: string;
+    replace?: string;
+    accountId: string;
+    bytes: Buffer;
+  }): Promise<{ outcome: "added" | "updated"; credential: CredentialSummary }> {
+    const byAccount = async () => {
+      const [r] = await this.d.db
+        .select()
+        .from(schema.credentials)
+        .where(
+          and(
+            eq(schema.credentials.harness, "codex"),
+            eq(schema.credentials.accountKey, b.accountId),
+          ),
+        );
+      return r;
+    };
+    const update = async (id: string) => {
+      await this.d.accounts.save(b.accountId, b.bytes);
+      const credential = await this.writeFresh(id, { expiresAt: null });
+      return { outcome: "updated" as const, credential };
+    };
+    const own = await byAccount();
+    if (b.replace !== undefined) {
+      const row = await this.rowByName(b.replace);
+      if (row.harness !== "codex" || row.kind !== "chatgpt")
+        throw new ApiError(
+          409,
+          "credential_not_chatgpt",
+          `${row.name} isn't a ChatGPT sign-in credential.`,
+        );
+      // A credential is one account's: signing in as another account never re-keys it.
+      if (row.accountKey !== b.accountId)
+        throw new ApiError(
+          409,
+          "credential_account_mismatch",
+          "Sign in with the same ChatGPT account to replace this credential.",
+        );
+      return update(row.id);
+    }
+    if (own) return update(own.id);
+    if (b.name !== undefined && (await this.nameTaken(b.name))) throw credentialExists(b.name);
+    await this.d.accounts.save(b.accountId, b.bytes);
+    for (let attempt = 0; ; attempt++) {
+      const name = b.name ?? (await this.freeName("ChatGPT"));
+      try {
+        const [row] = await this.d.db
+          .insert(schema.credentials)
+          .values({
+            id: randomUUID(),
+            name,
+            harness: "codex",
+            kind: "chatgpt",
+            valueEnc: null,
+            accountKey: b.accountId,
+            lastVerifiedAt: this.d.now(),
+          })
+          .returning();
+        if (!row) throw new Error("credential insert returned no row");
+        return { outcome: "added", credential: await this.summarize(row) };
+      } catch (err) {
+        if (!pgCode(err, "23505")) {
+          if (!(await byAccount())) await this.d.accounts.remove(b.accountId);
+          throw err;
+        }
+        // A concurrent sign-in of this same account got there first: take the update path.
+        const raced = await byAccount();
+        if (raced) return update(raced.id);
+        if (b.name === undefined && attempt < 5) continue; // the default name was taken meanwhile
+        await this.d.accounts.remove(b.accountId);
+        throw credentialExists(name);
+      }
+    }
+  }
+
+  private async freeName(base: string): Promise<string> {
+    for (let n = 1; ; n++) {
+      const name = n === 1 ? base : `${base} ${n}`;
+      if (!(await this.nameTaken(name))) return name;
+    }
+  }
+
   private notFoundById() {
     return new ApiError(404, "credential_not_found", MSG.credentialDeleted);
   }
 
   async reverify(name: string): Promise<CredentialSummary> {
     const row = await this.rowByName(name);
+    // A ChatGPT sign-in has no stored value to check; Codex refreshes its own file.
+    if (row.valueEnc === null) return this.summarize(row);
     let value: string;
     try {
       value = this.d.vault.open(row.valueEnc, aad(row.id));
@@ -294,5 +397,13 @@ export class CredentialService {
     const busy = await this.inUse(row.name);
     if (busy) throw busy;
     await this.d.db.delete(schema.credentials).where(eq(schema.credentials.id, row.id));
+    if (row.harness === "codex" && row.accountKey) {
+      // The row is gone either way: a folder that can't be removed is logged (no ids) and left for the next sweep.
+      try {
+        await this.d.accounts.remove(row.accountKey);
+      } catch {
+        this.d.log?.warn({}, "removing a deleted credential's ChatGPT sign-in files failed");
+      }
+    }
   }
 }

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@open-factory/db";
@@ -13,6 +13,7 @@ import { Vault } from "../crypto/vault.ts";
 import { FIELD_MSG } from "../field-messages.ts";
 import { createClaudeAdapter } from "../harnesses/claude/index.ts";
 import { codexCredentialHooks } from "../harnesses/codex/adapter.ts";
+import { ChatgptAccounts } from "../harnesses/codex/sign-in/accounts.ts";
 import { createHarnessRegistry } from "../harnesses/registry.ts";
 import type { VerifyResult } from "../harnesses/types.ts";
 import { createTestDb } from "../test/helpers.ts";
@@ -66,6 +67,7 @@ beforeAll(async () => {
   baseDeps = {
     db: t.db,
     vault,
+    accounts: new ChatgptAccounts({ factoryHome: home }),
     harnesses,
     readModel,
     runtimes: runtimes as never,
@@ -97,8 +99,8 @@ test("create stores a sealed value; list never contains it", async () => {
   });
   expect(c.lastVerifiedAt).toEqual(expect.any(String));
   const row = await rowOf("work");
-  expect(row.valueEnc.includes(Buffer.from(TOKEN))).toBe(false);
-  expect(vault.open(row.valueEnc, `credentials:${row.id}`)).toBe(TOKEN);
+  expect((row.valueEnc as Buffer).includes(Buffer.from(TOKEN))).toBe(false);
+  expect(vault.open(row.valueEnc as Buffer, `credentials:${row.id}`)).toBe(TOKEN);
   expect(JSON.stringify(await svc.list())).not.toContain(TOKEN);
   expect(JSON.stringify(c)).not.toContain(TOKEN);
 });
@@ -188,7 +190,7 @@ test("replace re-verifies, reseals and restarts each active user (not archived)"
   expect(r.lastError).toBeNull();
   expect(restarts.sort()).toEqual([a, b].sort());
   const row = await rowOf("work");
-  expect(vault.open(row.valueEnc, `credentials:${row.id}`)).toBe("new-token-value");
+  expect(vault.open(row.valueEnc as Buffer, `credentials:${row.id}`)).toBe("new-token-value");
 });
 
 test("replace with a rejected value keeps the old one and restarts nobody", async () => {
@@ -197,7 +199,7 @@ test("replace with a rejected value keeps the old one and restarts nobody", asyn
   await expect(svc.replace("work", "nope")).rejects.toMatchObject({ code: "credential_rejected" });
   expect(restarts).toEqual([]);
   const row = await rowOf("work");
-  expect(vault.open(row.valueEnc, `credentials:${row.id}`)).toBe("new-token-value");
+  expect(vault.open(row.valueEnc as Buffer, `credentials:${row.id}`)).toBe("new-token-value");
   result = { ok: true };
 });
 
@@ -520,7 +522,7 @@ test("insertVerified never calls the verifier, seals the value and rejects a dup
   });
   expect(seen.length).toBe(before);
   const row = await rowOf("w-iv");
-  expect(vault.open(row.valueEnc, `credentials:${row.id}`)).toBe("v");
+  expect(vault.open(row.valueEnc as Buffer, `credentials:${row.id}`)).toBe("v");
   expect(JSON.stringify(summary)).not.toContain('"v"');
   await expect(
     svc.insertVerified({
@@ -635,8 +637,8 @@ test("a Codex api_key is verified with GET /v1/models and stored in the vault; i
   expect(calls).toEqual([{ url: "https://api.openai.com/v1/models", auth: `Bearer ${KEY}` }]);
   const row = await rowOf("codex-key");
   expect(row).toMatchObject({ harness: "codex", kind: "api_key" });
-  expect(row.valueEnc.includes(Buffer.from(KEY))).toBe(false);
-  expect(vault.open(row.valueEnc, `credentials:${row.id}`)).toBe(KEY);
+  expect((row.valueEnc as Buffer).includes(Buffer.from(KEY))).toBe(false);
+  expect(vault.open(row.valueEnc as Buffer, `credentials:${row.id}`)).toBe(KEY);
 });
 
 test("a Codex key OpenAI rejects is refused and nothing is stored", async () => {
@@ -739,4 +741,167 @@ test("a credential's summary counts the profiles that name it", async () => {
   const s = (await svc.list()).find((c) => c.name === "counted");
   expect(s?.profilesUsing).toBe(1);
   expect((await svc.list()).find((c) => c.name === "prof-only")?.profilesUsing).toBe(1);
+});
+
+const authBytes = (n: string) => Buffer.from(JSON.stringify({ tokens: { access_token: n } }));
+const acctDir = (id: string) => path.join(home, "state", "credentials", "codex", id);
+
+test("a first ChatGPT sign-in writes the account file 0600 in a 0700 dir and adds a credential row", async () => {
+  const r = await svc.fromChatgptSignIn({
+    userId: "or",
+    name: "chat-a",
+    accountId: "acct-a",
+    bytes: authBytes("one"),
+  });
+  expect(r.outcome).toBe("added");
+  expect(r.credential).toMatchObject({ name: "chat-a", harness: "codex", kind: "chatgpt" });
+  const row = await rowOf("chat-a");
+  expect(row).toMatchObject({ accountKey: "acct-a", valueEnc: null });
+  expect(statSync(acctDir("acct-a")).mode & 0o777).toBe(0o700);
+  expect(statSync(path.join(acctDir("acct-a"), "auth.json")).mode & 0o777).toBe(0o600);
+});
+
+test("signing in again with the same account rewrites the file in place and updates the one row", async () => {
+  const file = path.join(acctDir("acct-a"), "auth.json");
+  const inode = statSync(file).ino;
+  const a = await agentUsing("chat-user", "chat-a");
+  await t.db
+    .update(schema.credentials)
+    .set({ rejectedAt: new Date(), lastError: "x" })
+    .where(eq(schema.credentials.name, "chat-a"));
+  restarts.length = 0;
+  const r = await svc.fromChatgptSignIn({
+    userId: "or",
+    accountId: "acct-a",
+    bytes: authBytes("two-longer-value"),
+  });
+  expect(r.outcome).toBe("updated");
+  expect(r.credential.rejected).toBe(false);
+  expect(statSync(file).ino).toBe(inode);
+  expect(JSON.parse(readFileSync(file, "utf8")).tokens.access_token).toBe("two-longer-value");
+  const rows = await t.db
+    .select()
+    .from(schema.credentials)
+    .where(eq(schema.credentials.accountKey, "acct-a"));
+  expect(rows).toHaveLength(1);
+  expect(rows[0]?.rejectedAt).toBeNull();
+  expect(restarts).toEqual([a]);
+});
+
+test("a shorter rewrite leaves no tail of the old bytes", async () => {
+  const file = path.join(acctDir("acct-a"), "auth.json");
+  await svc.fromChatgptSignIn({ userId: "or", accountId: "acct-a", bytes: authBytes("s") });
+  expect(readFileSync(file)).toEqual(authBytes("s"));
+});
+
+test("a new ChatGPT name colliding with an existing credential is refused and leaves no folder", async () => {
+  await expect(
+    svc.fromChatgptSignIn({
+      userId: "or",
+      name: "work",
+      accountId: "acct-b",
+      bytes: authBytes("b"),
+    }),
+  ).rejects.toMatchObject({ status: 409, code: "credential_exists" });
+  expect(existsSync(acctDir("acct-b"))).toBe(false);
+});
+
+test("a ChatGPT sign-in with no name gets a free default", async () => {
+  const r = await svc.fromChatgptSignIn({
+    userId: "or",
+    accountId: "acct-c",
+    bytes: authBytes("c"),
+  });
+  expect(r.credential.name).toBe("ChatGPT");
+});
+
+test("deleting an unused ChatGPT credential removes its account folder; one in use is refused", async () => {
+  await expect(svc.remove("chat-a")).rejects.toMatchObject({ code: "credential_in_use" });
+  expect(existsSync(acctDir("acct-a"))).toBe(true);
+  await svc.remove("ChatGPT");
+  expect(existsSync(acctDir("acct-c"))).toBe(false);
+  expect(await svc.nameTaken("ChatGPT")).toBe(false);
+});
+
+test("deleting a ChatGPT credential whose account folder can't be removed still succeeds and logs a fixed line", async () => {
+  await svc.fromChatgptSignIn({
+    userId: "or",
+    name: "chat-stuck",
+    accountId: "acct-stuck",
+    bytes: authBytes("s"),
+  });
+  const warn = vi.fn();
+  const failing = new CredentialService({
+    ...baseDeps,
+    accounts: {
+      remove: async () => {
+        throw new Error("EACCES acct-stuck");
+      },
+    } as unknown as ChatgptAccounts,
+    log: { warn },
+  });
+  await failing.remove("chat-stuck");
+  expect(await svc.nameTaken("chat-stuck")).toBe(false);
+  expect(warn).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(warn.mock.calls)).not.toContain("acct-stuck");
+});
+
+test("replacing with a different account is refused and re-keys nothing", async () => {
+  await svc.fromChatgptSignIn({
+    userId: "or",
+    name: "chat-r",
+    accountId: "acct-r",
+    bytes: authBytes("r"),
+  });
+  await expect(
+    svc.fromChatgptSignIn({
+      userId: "or",
+      replace: "chat-r",
+      accountId: "acct-other",
+      bytes: authBytes("o"),
+    }),
+  ).rejects.toMatchObject({
+    status: 409,
+    code: "credential_account_mismatch",
+    message: "Sign in with the same ChatGPT account to replace this credential.",
+  });
+  expect((await rowOf("chat-r"))?.accountKey).toBe("acct-r");
+  expect(existsSync(acctDir("acct-other"))).toBe(false);
+  expect(existsSync(acctDir("acct-r"))).toBe(true);
+});
+
+test("replacing with the same account updates that credential", async () => {
+  const r = await svc.fromChatgptSignIn({
+    userId: "or",
+    replace: "chat-r",
+    accountId: "acct-r",
+    bytes: authBytes("r2"),
+  });
+  expect(r).toMatchObject({ outcome: "updated", credential: { name: "chat-r" } });
+});
+
+test("replacing a credential that is not a ChatGPT sign-in is refused", async () => {
+  await mkCred("plain-key");
+  await expect(
+    svc.fromChatgptSignIn({
+      userId: "or",
+      replace: "plain-key",
+      accountId: "acct-p",
+      bytes: authBytes("p"),
+    }),
+  ).rejects.toMatchObject({ status: 409, code: "credential_not_chatgpt" });
+  expect(existsSync(acctDir("acct-p"))).toBe(false);
+});
+
+test("two concurrent sign-ins of the same account make one row", async () => {
+  const [x, y] = await Promise.all([
+    svc.fromChatgptSignIn({ userId: "or", accountId: "acct-race", bytes: authBytes("x") }),
+    svc.fromChatgptSignIn({ userId: "or", accountId: "acct-race", bytes: authBytes("y") }),
+  ]);
+  expect([x.outcome, y.outcome].sort()).toEqual(["added", "updated"]);
+  const rows = await t.db
+    .select()
+    .from(schema.credentials)
+    .where(eq(schema.credentials.accountKey, "acct-race"));
+  expect(rows).toHaveLength(1);
 });

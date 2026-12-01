@@ -61,7 +61,7 @@ const codexStub: HarnessAdapter = {
   ...baseAdapter,
   id: "codex",
   deliverCredential: (c) => {
-    delivered.push({ harness: "codex", name: c.value });
+    delivered.push({ harness: "codex", name: c.value ?? "" });
     return { env: {}, files: [] };
   },
 };
@@ -70,7 +70,7 @@ const registry = createHarnessRegistry([
   {
     ...baseAdapter,
     deliverCredential: (c, where) => {
-      delivered.push({ harness: "claude", name: c.value });
+      delivered.push({ harness: "claude", name: c.value ?? "" });
       return (deliverHook ?? baseAdapter.deliverCredential)(c, where);
     },
     releaseCredential: async (i) => {

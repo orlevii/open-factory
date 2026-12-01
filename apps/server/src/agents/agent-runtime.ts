@@ -551,6 +551,8 @@ export class AgentRuntime {
   private turnStartedAt: string | undefined;
   /** The credential the live process was launched with (`reload()` may move the agent since); cleared on exit. */
   private procCredentialId: string | undefined;
+  /** A ChatGPT credential's auth failure already restarted this agent; reset by any successful turn (spec §8.3). */
+  private authRestarted = false;
   private lastUsage: Extract<HarnessEvent, { type: "usage" }> | undefined;
   private queue: Entry[] = [];
   /**
@@ -2615,6 +2617,7 @@ export class AgentRuntime {
     this.errorKind = kind;
     this.attempting = false;
     this.attemptReason = undefined;
+    this.authRestarted = false; // each episode gets its own single restart
     await this.d.store.setErrored(this.agent.id, message, kind);
     // Every caller (start, resume, resume_unrecoverable, stop_failed, internal) leaves no attempt pending (S6 §9.1).
     await this.forwardErrored();
@@ -3354,6 +3357,7 @@ export class AgentRuntime {
         break;
       case "turn_end": {
         this.bg.endTurn(); // a tool call that never started a task won't get one now
+        if (!e.isError) this.authRestarted = false;
         const turnId = this.openTurnId;
         // I9 §4.8: whether this turn end settles the batches written before it began (see the close below).
         const settles = !e.originKind || e.numTurns !== 0;
@@ -3541,10 +3545,25 @@ export class AgentRuntime {
     e: Extract<HarnessEvent, { type: "error" }>,
   ): Promise<boolean> {
     if (this.procHarness === undefined || e.fix !== "credentials") return false;
-    const bad = this.d.harnesses
-      .get(this.procHarness)
-      .classifyCredentialError?.(e, { handle: this.agent.handle });
+    const credential = this.procCredentialId
+      ? await this.d.store.credentialIdentity(this.procCredentialId).catch(() => undefined)
+      : undefined;
+    const bad = this.d.harnesses.get(this.procHarness).classifyCredentialError?.(e, {
+      handle: this.agent.handle,
+      ...(credential ? { credential } : {}),
+    });
     if (!bad) return false;
+    // A stop already in flight (a hibernate, a stop, a shutdown, or this episode's own retry) keeps its intent: the
+    // error is dropped, never acted on, so beginForceStop cannot overwrite afterExit and a second error from the
+    // dying process cannot error the agent without a real retry.
+    if (bad.retryOnce && this.stopping) return true;
+    if (bad.retryOnce && !this.authRestarted) {
+      // Review Focus 5: one silent restart per episode (the exit redelivers what was cut and resumes the thread).
+      this.authRestarted = true;
+      await this.markAttempting("auth_retry");
+      this.beginForceStop({ kind: "restart", by: "@factory" }, { graceMs: 0, termWaitMs: 3000 });
+      return true;
+    }
     await this.setErrored(bad.message, "start");
     if (bad.rejected && this.procCredentialId)
       await this.d.store

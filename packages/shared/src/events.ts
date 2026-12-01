@@ -219,6 +219,7 @@ export const factoryEventSchema = z.discriminatedUnion("type", [
         "compact",
         "crash_recovery",
         "restart",
+        "auth_retry",
         "reset",
         "boot",
         "boot_resume",

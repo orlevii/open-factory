@@ -9,6 +9,7 @@ export * from "./capabilities.ts";
 export * from "./chat.ts";
 export * from "./claude-builtins.ts";
 export * from "./claude-sign-in.ts";
+export * from "./codex-sign-in.ts";
 export * from "./commands.ts";
 export * from "./config.ts";
 export * from "./config-base.ts";

@@ -248,6 +248,8 @@ export function AddCredentialForm({
       // A restored attempt moves focus itself (to Open sign-in page), so the frame's mount focus stays off.
       autoFocus={!restoring}
       hideSubmit={chatgpt}
+      // The live panel has its own Cancel (it ends the attempt); a second one here would close the form under it.
+      hideCancel={chatgpt && chatgptLive}
       embed={embed}
       ref={formRef}
     >

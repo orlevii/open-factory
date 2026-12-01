@@ -287,6 +287,7 @@ export function InlineForm({
   autoFocus = true,
   reveal = false,
   hideSubmit = false,
+  hideCancel = false,
   ref,
 }: {
   label: string;
@@ -306,6 +307,8 @@ export function InlineForm({
   reveal?: boolean;
   /** No primary: the body has its own action. */
   hideSubmit?: boolean;
+  /** No Cancel: the body has its own while it is live. */
+  hideCancel?: boolean;
 }) {
   const form = useRef<HTMLFormElement | null>(null);
   const setForm = useCallback(
@@ -366,16 +369,18 @@ export function InlineForm({
             {pending ? pendingLabel : submitLabel}
           </Button>
         )}
-        <Button
-          type="button"
-          variant="ghost"
-          size="lg"
-          data-skip-validate
-          aria-disabled={pending || undefined}
-          onClick={() => !pending && onCancel()}
-        >
-          Cancel
-        </Button>
+        {hideCancel ? null : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="lg"
+            data-skip-validate
+            aria-disabled={pending || undefined}
+            onClick={() => !pending && onCancel()}
+          >
+            Cancel
+          </Button>
+        )}
       </div>
     </form>
   );

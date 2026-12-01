@@ -221,9 +221,15 @@ export class ConfigService {
       localRuntimeAllowed: this.d.localRuntimeAllowed(),
     });
     const current = await this.effectiveOrNull(row);
+    // What the agent's harness can't run in the effective config (Codex's MCP headers): errors, like the start's.
+    const harnessIssues = current
+      ? (this.d.harnesses?.get(current.config.harness).configIssues?.({
+          mcpServers: current.capabilities.mcpServers,
+        }) ?? [])
+      : [];
     const config: AgentConfigResponse = {
       files,
-      issues,
+      issues: [...issues, ...harnessIssues],
       effective: current
         ? {
             values: {

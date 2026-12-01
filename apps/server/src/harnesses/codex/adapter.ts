@@ -8,6 +8,7 @@ import {
 import { CODEX } from "@open-factory/shared";
 import type { HarnessAdapter } from "../types.ts";
 import { deliverCodexKey, releaseCodexKey } from "./credential.ts";
+import { toCodexMcp } from "./mcp.ts";
 import { codexEffortsOf, codexModels } from "./models.ts";
 import { verifyCodexKey } from "./verify.ts";
 import { codexContextFile, codexHome, prepareCodexWorkspace } from "./workspace.ts";
@@ -124,6 +125,17 @@ export function createCodexAdapter(o: {
       transports: { docker: o.dockerTransport, local: localTransport },
     }),
     prepareWorkspace: prepareCodexWorkspace,
+    // The same refusal the start makes (workspace.ts), shown in Configure (spec §13.4).
+    configIssues: (e) => {
+      const r = toCodexMcp(e.mcpServers, { url: "" });
+      return r.ok
+        ? []
+        : r.issues.map((i) => ({
+            severity: "error" as const,
+            file: "mcp.json" as const,
+            message: i.message,
+          }));
+    },
     contextFile: codexContextFile,
     instructions: { notes: codexInstructionNotes },
     // Codex's user-scope skills: the container's writable layer outlives a process (spec §13.2).

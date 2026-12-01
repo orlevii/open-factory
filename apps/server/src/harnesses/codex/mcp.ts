@@ -42,7 +42,11 @@ class Refused extends Error {}
 
 function stdio(v: Record<string, unknown>): CodexMcpServer {
   const out: CodexMcpServer = { command: String(v.command) };
-  if (typeof v.cwd === "string") out.cwd = v.cwd;
+  if (ANY_VAR.test(out.command ?? "")) throw new Refused();
+  if (typeof v.cwd === "string") {
+    if (ANY_VAR.test(v.cwd)) throw new Refused();
+    out.cwd = v.cwd;
+  }
   const args = Array.isArray(v.args) ? v.args.map(String) : [];
   // Codex doesn't expand ${VAR} in args; an arg that names one can't be expressed.
   if (args.some((a) => ANY_VAR.test(a))) throw new Refused();
@@ -65,6 +69,7 @@ function stdio(v: Record<string, unknown>): CodexMcpServer {
 
 function http(v: Record<string, unknown>): CodexMcpServer {
   const out: CodexMcpServer = { url: String(v.url) };
+  if (ANY_VAR.test(out.url ?? "")) throw new Refused();
   const literal: Record<string, string> = {};
   const fromEnv: Record<string, string> = {};
   for (const [name, value] of Object.entries(strings(v.headers))) {

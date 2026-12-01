@@ -363,3 +363,26 @@ test("a harness that isn't installed gets a muted note under its group header", 
   const header = screen.getByRole("heading", { name: /Claude Code · 1/ });
   expect(header.compareDocumentPosition(found) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
+
+test("a harness that isn't installed is noted even with no credentials at all", async () => {
+  mockApi({
+    "GET /api/harnesses": () =>
+      json({
+        harnesses: [
+          {
+            id: "claude",
+            label: "Claude Code",
+            installed: false,
+            harnessCapabilities: HARNESSES.claude.capabilities,
+            credentialKinds: [...HARNESSES.claude.credentialKinds],
+            runtimes: [...HARNESSES.claude.runtimes],
+          },
+        ],
+      }),
+  });
+  renderSection([]);
+  expect(await screen.findByText("No credentials yet.")).toBeInTheDocument();
+  expect(
+    await screen.findByText("Claude Code isn't installed on this server."),
+  ).toBeInTheDocument();
+});

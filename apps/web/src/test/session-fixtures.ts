@@ -7,6 +7,7 @@ import type {
   HarnessCapabilities,
   SessionEvent,
 } from "@open-factory/shared";
+import { HARNESSES } from "@open-factory/shared";
 import { refFor } from "@/test/refs";
 
 let seq = 0;
@@ -27,20 +28,8 @@ export const resetSeq = () => {
   seq = 0;
 };
 
-/** Every capability on: what the fixtures' agents run on, so a screen shows all its controls. */
-export const allCapabilities: HarnessCapabilities = {
-  backgroundTasks: true,
-  monitors: true,
-  subagents: true,
-  crons: true,
-  compaction: true,
-  slashCommands: true,
-  interrupt: true,
-  rateLimitSignals: true,
-  permissionDenials: true,
-  midTurnInput: "tool-boundary",
-  selfStartedTurns: true,
-};
+/** Claude Code's real capabilities (the shared table), so a change there reaches every golden that shows a control. */
+export const allCapabilities: HarnessCapabilities = HARNESSES.claude.capabilities;
 
 /** A complete AgentSummary: a root, local, active agent. */
 export const agentSummary = (over: Partial<AgentSummary> = {}): AgentSummary => ({

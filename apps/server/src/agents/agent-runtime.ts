@@ -3285,7 +3285,9 @@ export class AgentRuntime {
             message: redactOutput(raw.message),
             ...(raw.detail !== undefined ? { detail: redactOutput(raw.detail) } : {}),
           }
-        : raw;
+        : raw.type === "exited"
+          ? { ...raw, stderrTail: redactOutput(raw.stderrTail) }
+          : raw;
     if (this.deadProc === proc && e.type !== "exited") return;
     if (proc !== this.proc && this.deadProc !== proc) return;
     switch (e.type) {

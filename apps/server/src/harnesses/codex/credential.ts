@@ -5,6 +5,7 @@ import {
   fstatSync,
   fsyncSync,
   ftruncateSync,
+  lstatSync,
   mkdirSync,
   openSync,
   rmSync,
@@ -78,6 +79,20 @@ function emptyInPlace(file: string): void {
   }
 }
 
+/** True when each named directory under `base` exists as a real directory, not a link. */
+function realDirs(base: string, parts: string[]): boolean {
+  let at = base;
+  for (const part of parts) {
+    at = path.join(at, part);
+    try {
+      if (!lstatSync(at).isDirectory()) return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Stop empties the key file in place (a container may still hold the mount); terminate and archive remove it. Either
  * way a regular file at the workspace's `auth.json` is emptied too: real Codex may replace the link there by a file
@@ -89,9 +104,11 @@ export async function releaseCodexKey(
   how: "stop" | "remove",
 ): Promise<void> {
   const file = codexKeyFile(stateDir, ref);
-  emptyInPlace(
-    path.join(path.dirname(stateDir), "agents", ref, "workspace", ".codex-home", "auth.json"),
-  );
+  const agentDir = path.join(path.dirname(stateDir), "agents", ref);
+  const home = path.join(agentDir, "workspace", ".codex-home");
+  // The agent controls its workspace: a link at `workspace` or `.codex-home` would carry the truncation to a file
+  // elsewhere (O_NOFOLLOW guards only the last component), so every directory under the agent's dir must be real.
+  if (realDirs(agentDir, ["workspace", ".codex-home"])) emptyInPlace(path.join(home, "auth.json"));
   if (how === "remove") {
     rmSync(file, { force: true });
     return;

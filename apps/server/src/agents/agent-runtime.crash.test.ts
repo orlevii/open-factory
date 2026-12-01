@@ -339,6 +339,16 @@ test("a failed crash cleanup still records the lost work, with no notice", async
   expect(h.rt.live().errorKind).toBe("stop_failed");
 });
 
+test("an exit's stderr tail never records a key", async () => {
+  await h.makeRuntime();
+  await idle();
+  h.driver.last.exit(1, "401 Incorrect API key provided: sk-test-FAKE1234567890abcdef");
+  await h.rt.settled();
+  const last = (await events()).at(-1);
+  expect(last).toMatchObject({ type: "exited" });
+  expect(JSON.stringify(last)).not.toContain("sk-test-FAKE1234567890abcdef");
+});
+
 test("a signal exit: lastError and the notice both name the signal", async () => {
   await h.makeRuntime();
   await idle();

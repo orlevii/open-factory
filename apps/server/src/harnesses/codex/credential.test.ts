@@ -110,3 +110,25 @@ test("release empties a regular auth.json in the workspace (Codex replaced the l
   await releaseCodexKey(stateDir, "r1", "stop");
   expect(readFileSync(path.join(stateDir, "agents", "r1", "codex-auth.json"), "utf8")).toBe("");
 });
+
+test("release never follows a symlinked .codex-home or workspace into another directory", async () => {
+  const factoryHome = path.join(state, "fh");
+  const stateDir = path.join(factoryHome, "state");
+  mkdirSync(path.join(stateDir, "agents", "r1"), { recursive: true });
+  const victim = path.join(state, "victim");
+  mkdirSync(victim, { recursive: true });
+  writeFileSync(path.join(victim, "auth.json"), "sk-test-FAKE");
+  const wsDir = path.join(factoryHome, "agents", "r1", "workspace");
+  mkdirSync(wsDir, { recursive: true });
+  symlinkSync(victim, path.join(wsDir, ".codex-home"));
+  await releaseCodexKey(stateDir, "r1", "stop");
+  expect(readFileSync(path.join(victim, "auth.json"), "utf8")).toBe("sk-test-FAKE");
+  // The workspace itself a link to a directory that holds a real .codex-home.
+  rmSync(wsDir, { recursive: true });
+  const other = path.join(state, "other");
+  mkdirSync(path.join(other, ".codex-home"), { recursive: true });
+  writeFileSync(path.join(other, ".codex-home", "auth.json"), "sk-test-FAKE");
+  symlinkSync(other, wsDir);
+  await releaseCodexKey(stateDir, "r1", "remove");
+  expect(readFileSync(path.join(other, ".codex-home", "auth.json"), "utf8")).toBe("sk-test-FAKE");
+});

@@ -131,7 +131,24 @@ describe("parseSearch", () => {
       files: [{ file: "src/a.ts", n: 3 }, { file: "something else" }, { file: "src/b.ts", n: 2 }],
     });
   });
-  test("a content line with no file prefix is not a search result: undefined", () => {
+  test("content lines without a file prefix stay in one unnamed group, beside valid hits", () => {
+    const r = parseSearch("/a.ts:3:const x = 1\njust a line\nanother", "content");
+    expect(r).toEqual({
+      kind: "content",
+      count: 3,
+      groups: [
+        { file: "/a.ts", lines: [{ text: "3:const x = 1", match: true }] },
+        {
+          file: "",
+          lines: [
+            { text: "just a line", match: true },
+            { text: "another", match: true },
+          ],
+        },
+      ],
+    });
+  });
+  test("a content result with no recognised line at all is not a search result: undefined", () => {
     expect(parseSearch("just a line\nanother", "content")).toBeUndefined();
   });
   test("a Grep error string parses to nothing", () => {

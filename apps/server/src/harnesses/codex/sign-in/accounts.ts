@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { mkdir, open, rename, rm } from "node:fs/promises";
+import { chmod, lstat, mkdir, open, rename, rm } from "node:fs/promises";
 import path from "node:path";
 
+const STORE_FAILED = "Could not store the ChatGPT sign-in.";
 const ACCOUNT_ID = /^[A-Za-z0-9._-]{1,128}$/;
 
 /** The one account-id rule: it is a path segment, so nothing that could leave its folder gets through. */
@@ -34,7 +35,18 @@ export class ChatgptAccounts {
   async save(accountId: string, bytes: Buffer): Promise<void> {
     const dir = this.dirOf(accountId);
     const file = path.join(dir, "auth.json");
+    try {
+      await this.writeFile(dir, file, bytes);
+    } catch {
+      // The real error names the account's folder; what leaves here never does.
+      throw new Error(STORE_FAILED);
+    }
+  }
+
+  private async writeFile(dir: string, file: string, bytes: Buffer): Promise<void> {
     await mkdir(dir, { recursive: true, mode: 0o700 });
+    if (!(await lstat(dir)).isDirectory()) throw new Error("not a directory");
+    await chmod(dir, 0o700);
     let existing: Awaited<ReturnType<typeof open>> | undefined;
     try {
       // The host-owned file is never a link: O_NOFOLLOW refuses one instead of writing through it.
@@ -44,8 +56,9 @@ export class ChatgptAccounts {
     }
     if (existing) {
       try {
-        await existing.truncate(0);
-        await existing.write(bytes, 0, bytes.length, 0);
+        // Bytes first, then cut the tail: the file is never empty, so a reader never sees a blank auth.json.
+        await writeAll(existing, bytes);
+        await existing.truncate(bytes.length);
         await existing.sync();
       } finally {
         await existing.close();
@@ -57,7 +70,7 @@ export class ChatgptAccounts {
     try {
       const fh = await open(tmp, "wx", 0o600);
       try {
-        await fh.write(bytes, 0, bytes.length, 0);
+        await writeAll(fh, bytes);
         await fh.sync();
       } finally {
         await fh.close();
@@ -70,6 +83,19 @@ export class ChatgptAccounts {
   }
 
   async remove(accountId: string): Promise<void> {
-    await rm(this.dirOf(accountId), { recursive: true, force: true });
+    const dir = this.dirOf(accountId);
+    try {
+      await rm(dir, { recursive: true, force: true });
+    } catch {
+      throw new Error(STORE_FAILED);
+    }
+  }
+}
+
+async function writeAll(fh: Awaited<ReturnType<typeof open>>, bytes: Buffer): Promise<void> {
+  let off = 0;
+  while (off < bytes.length) {
+    const { bytesWritten } = await fh.write(bytes, off, bytes.length - off, off);
+    off += bytesWritten;
   }
 }

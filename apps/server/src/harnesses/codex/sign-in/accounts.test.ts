@@ -1,4 +1,12 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
+import {
+  chmodSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
@@ -56,4 +64,33 @@ test("remove deletes the folder and is quiet when it is gone", async () => {
   await accounts.remove("a");
   await accounts.remove("a");
   expect(readdirSync(path.join(home, "state", "credentials", "codex"))).toEqual([]);
+});
+
+test("a store failure's message carries neither the account id nor the path", async () => {
+  const id = "secret-acct-id";
+  await accounts.save(id, Buffer.from("x"));
+  const file = accounts.pathOf(id);
+  rmSync(file);
+  symlinkSync(path.join(home, "other"), file);
+  const err = await accounts.save(id, Buffer.from("y")).catch((e: Error) => e);
+  expect(err).toBeInstanceOf(Error);
+  const e = err as Error;
+  expect(e.message).not.toContain(id);
+  expect(e.message).not.toContain(home);
+  expect(e.cause).toBeUndefined();
+});
+
+test("a symlinked account dir is refused", async () => {
+  await accounts.save("a", Buffer.from("x"));
+  const dir = path.dirname(accounts.pathOf("a"));
+  rmSync(dir, { recursive: true });
+  symlinkSync(home, dir);
+  await expect(accounts.save("a", Buffer.from("y"))).rejects.toThrow("Could not store");
+});
+
+test("an existing dir is tightened to 0700", async () => {
+  await accounts.save("a", Buffer.from("x"));
+  chmodSync(path.dirname(accounts.pathOf("a")), 0o755);
+  await accounts.save("a", Buffer.from("y"));
+  expect(statSync(path.dirname(accounts.pathOf("a"))).mode & 0o777).toBe(0o700);
 });

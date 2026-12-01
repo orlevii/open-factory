@@ -92,3 +92,19 @@ test("credentials.kind is checked per harness: Codex takes api_key only", async 
     sql`insert into credentials (id,name,kind,harness,value_enc) values ('cx3','x','api_key','other','\\x00')`,
   ).rejects.toMatchObject({ code: "23514" });
 });
+
+test("a chatgpt credential needs an account key and no stored value; others may not lack a value", async () => {
+  await sql`insert into credentials (id,name,kind,harness,account_key) values ('cg1','cg-ok','chatgpt','codex','acct-1')`;
+  await expect(
+    sql`insert into credentials (id,name,kind,harness) values ('cg2','cg-nokey','chatgpt','codex')`,
+  ).rejects.toMatchObject({ code: "23514" });
+  await expect(
+    sql`insert into credentials (id,name,kind,harness,value_enc,account_key) values ('cg3','cg-val','chatgpt','codex','\\x00','acct-3')`,
+  ).rejects.toMatchObject({ code: "23514" });
+  await expect(
+    sql`insert into credentials (id,name,kind,harness) values ('cg4','cg-api','api_key','codex')`,
+  ).rejects.toMatchObject({ code: "23514" });
+  await expect(
+    sql`insert into credentials (id,name,kind,harness,account_key) values ('cg5','cg-dup','chatgpt','codex','acct-1')`,
+  ).rejects.toMatchObject({ code: "23505" });
+});

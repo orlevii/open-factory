@@ -1,4 +1,6 @@
-import { chmodSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { createFakeCodex } from "@open-factory/harness/testing";
 import { expect, test } from "vitest";
 import { codexModelHooks } from "./adapter.ts";
@@ -62,6 +64,21 @@ test("a second call for the same binary version doesn't start Codex again", asyn
   const first = await codexModels(f.bin);
   expect(await codexModels(f.bin)).toEqual(first);
   expect(appServerStarts(f)).toBe(1);
+});
+
+test("the --version probe runs once per binary, not once per call", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "of-codex-ver-"));
+  const bin = path.join(dir, "codex");
+  const count = path.join(dir, "count");
+  writeFileSync(
+    bin,
+    `#!/bin/sh\nif [ "$1" = --version ]; then echo x >> ${count}; echo codex-cli 1.2.3; exit 0; fi\nexit 1\n`,
+  );
+  chmodSync(bin, 0o755);
+  await codexModels(bin);
+  await codexModels(bin);
+  await codexModels(bin);
+  expect(readFileSync(count, "utf8").trim().split("\n")).toHaveLength(1);
 });
 
 test("a binary that fails gives no models and no throw", async () => {

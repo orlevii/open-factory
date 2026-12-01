@@ -91,3 +91,22 @@ test("a ref that is not one path segment is refused", () => {
     deliverCodexKey({ stateDir: state, ref: "../x", codexHome: "/h", key: "sk-test-FAKE" }),
   ).toThrow();
 });
+
+test("release empties a regular auth.json in the workspace (Codex replaced the link), leaves a link alone, for stop and remove", async () => {
+  // The workspace sits at <factoryHome>/agents/<ref>/workspace, the state dir at <factoryHome>/state.
+  const factoryHome = path.join(state, "fh");
+  const stateDir = path.join(factoryHome, "state");
+  mkdirSync(path.join(stateDir, "agents", "r1"), { recursive: true });
+  const ws = path.join(factoryHome, "agents", "r1", "workspace", ".codex-home");
+  mkdirSync(ws, { recursive: true });
+  for (const how of ["stop", "remove"] as const) {
+    writeFileSync(path.join(ws, "auth.json"), '{"OPENAI_API_KEY":"sk-leaked"}');
+    await releaseCodexKey(stateDir, "r1", how);
+    expect(readFileSync(path.join(ws, "auth.json"), "utf8")).toBe("");
+  }
+  rmSync(path.join(ws, "auth.json"));
+  writeFileSync(path.join(stateDir, "agents", "r1", "codex-auth.json"), "keep-until-release");
+  symlinkSync(path.join(stateDir, "agents", "r1", "codex-auth.json"), path.join(ws, "auth.json"));
+  await releaseCodexKey(stateDir, "r1", "stop");
+  expect(readFileSync(path.join(stateDir, "agents", "r1", "codex-auth.json"), "utf8")).toBe("");
+});

@@ -17,12 +17,22 @@ const inFlight = new Map<string, Promise<ModelInfo[]>>();
 const isRec = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
+/** `codex --version` per binary for the process lifetime (a binary changes only with a restart); a failure is asked again. */
+const versions = new Map<string, Promise<string | undefined>>();
+
 function versionOf(bin: string): Promise<string | undefined> {
-  return new Promise((resolve) => {
+  const known = versions.get(bin);
+  if (known) return known;
+  const probe = new Promise<string | undefined>((resolve) => {
     execFile(bin, ["--version"], { timeout: TIMEOUT_MS, windowsHide: true }, (err, out) =>
       resolve(err ? undefined : String(out).trim() || undefined),
     );
+  }).then((v) => {
+    if (v === undefined) versions.delete(bin);
+    return v;
   });
+  versions.set(bin, probe);
+  return probe;
 }
 
 /** One entry of `model/list`'s `data`; undefined when it isn't a model we can offer (malformed, or hidden). */

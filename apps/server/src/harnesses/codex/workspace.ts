@@ -92,6 +92,9 @@ export async function prepareCodexWorkspace(ctx: WorkspaceContext): Promise<Prep
   await chmod(home, 0o700);
   // Skills are scrubbed and relinked every start, so an agent can't plant one the factory never sees.
   await safe.emptyDir(path.join(HOME, "skills"), { keep: [".system"] });
+  // Nor can it plant a rule or a hook Codex would load beside the factory's own.
+  await safe.emptyDir(path.join(HOME, "rules"), { keep: ["factory.rules"] });
+  await rm(path.join(home, "hooks.json"), { recursive: true, force: true });
   await linkSkills(workdir, linked, opts);
   await safe.writeFile(
     path.join(HOME, "config.toml"),

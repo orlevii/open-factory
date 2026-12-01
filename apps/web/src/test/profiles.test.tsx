@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { CodeTextarea } from "@/components/code-editor/code-textarea";
 import { clearDraft } from "@/features/sheets/drafts";
 import { closeSheet, getSheetState } from "@/features/sheets/sheet-store";
-import { factorySettings, mockWorld } from "@/test/agent-screens-fixtures";
+import { factorySettings, harnessesBody, mockWorld } from "@/test/agent-screens-fixtures";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { json, mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
@@ -454,6 +454,7 @@ test("profile page: an oversize avatar.svg is named as ignored", async () => {
 test("new profile: success closes the sheet and opens the editor", async () => {
   mockApi({
     ...oneProfile,
+    "GET /api/harnesses": () => json(harnessesBody),
     "POST /api/profiles": () => json(detail(), 201),
     "GET /api/profiles/lead": () => json(detail()),
   });

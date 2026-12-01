@@ -116,18 +116,30 @@ test("moreSummary: kits, at most three then + N more; spawning singular and plur
 });
 
 test("toCreateBody: a blank agent is a harness, a handle and a manager", () => {
-  expect(toCreateBody({ ...base, handle: "dev" })).toEqual({
+  expect(toCreateBody({ ...base, handle: "dev" }, "claude")).toEqual({
     harness: "claude",
     handle: "dev",
     reportsTo: "u_alice",
   });
 });
 
+test("toCreateBody: a profile supplies the harness, so none is sent beside it; a blank agent with none sends none", () => {
+  const d = pickProfile({ ...base, handle: "dev" }, dev, { allowLocal: true });
+  expect(toCreateBody(d, "claude")).not.toHaveProperty("harness");
+  expect(toCreateBody({ ...base, handle: "dev" }, undefined)).not.toHaveProperty("harness");
+});
+
 test("toCreateBody: sends what the user set, not what a profile filled", () => {
   const d = pickProfile({ ...base, handle: "dev" }, dev, { allowLocal: true });
-  expect(toCreateBody(d)).toEqual({ handle: "dev", reportsTo: "u_alice", profile: "dev" });
+  expect(toCreateBody(d, "claude")).toEqual({
+    handle: "dev",
+    reportsTo: "u_alice",
+    profile: "dev",
+  });
   const e = setKits(setDescription(d, " Mine "), ["github"]);
-  expect(toCreateBody({ ...e, displayName: " Dev ", credential: "alt", manageOrg: true })).toEqual({
+  expect(
+    toCreateBody({ ...e, displayName: " Dev ", credential: "alt", manageOrg: true }, "claude"),
+  ).toEqual({
     handle: "dev",
     reportsTo: "u_alice",
     profile: "dev",
@@ -143,22 +155,26 @@ test("toCreateBody: a profile's local the factory disallows is sent as docker, s
   const local: PickableProfile = { name: "l", description: "x", kits: [], runtime: "local" };
   const d = pickProfile({ ...base, handle: "dev" }, local, { allowLocal: false });
   expect(d.runtime).toBeUndefined();
-  expect(toCreateBody(d).runtime).toBe("docker");
+  expect(toCreateBody(d, "claude").runtime).toBe("docker");
   // Allowed, the profile's local is the profile's: the server copies it.
-  expect(toCreateBody(pickProfile(base, local, { allowLocal: true })).runtime).toBeUndefined();
+  expect(
+    toCreateBody(pickProfile(base, local, { allowLocal: true }), "claude").runtime,
+  ).toBeUndefined();
   // Cleared, nothing is overridden any more.
-  expect(toCreateBody(pickProfile(d, undefined, { allowLocal: false })).runtime).toBeUndefined();
+  expect(
+    toCreateBody(pickProfile(d, undefined, { allowLocal: false }), "claude").runtime,
+  ).toBeUndefined();
   // The user's own pick wins and is sent as theirs.
-  expect(toCreateBody(setRuntime(d, "docker")).runtime).toBe("docker");
+  expect(toCreateBody(setRuntime(d, "docker"), "claude").runtime).toBe("docker");
 });
 
 test("toCreateBody: kits are sent exactly when they differ from the profile's, including none", () => {
   const d = pickProfile({ ...base, handle: "dev" }, dev, { allowLocal: true });
-  expect(toCreateBody(d)).not.toHaveProperty("kits");
-  expect(toCreateBody(setKits(d, [])).kits).toEqual([]);
-  expect(toCreateBody(setKits(d, ["github"])).kits).toEqual(["github"]);
-  expect(toCreateBody(setKits(d, ["lint", "github"])).kits).toEqual(["lint", "github"]);
-  expect(toCreateBody(setKits(d, ["github", "lint", "mine"])).kits).toEqual([
+  expect(toCreateBody(d, "claude")).not.toHaveProperty("kits");
+  expect(toCreateBody(setKits(d, []), "claude").kits).toEqual([]);
+  expect(toCreateBody(setKits(d, ["github"]), "claude").kits).toEqual(["github"]);
+  expect(toCreateBody(setKits(d, ["lint", "github"]), "claude").kits).toEqual(["lint", "github"]);
+  expect(toCreateBody(setKits(d, ["github", "lint", "mine"]), "claude").kits).toEqual([
     "github",
     "lint",
     "mine",
@@ -168,18 +184,20 @@ test("toCreateBody: kits are sent exactly when they differ from the profile's, i
     allowLocal: true,
   });
   expect(had.kits).toEqual(["github", "lint"]);
-  expect(toCreateBody(had)).not.toHaveProperty("kits");
+  expect(toCreateBody(had, "claude")).not.toHaveProperty("kits");
   // No profile: an empty list is the default and is left out.
-  expect(toCreateBody({ ...base, handle: "dev" })).not.toHaveProperty("kits");
-  expect(toCreateBody(setKits({ ...base, handle: "dev" }, ["x"])).kits).toEqual(["x"]);
+  expect(toCreateBody({ ...base, handle: "dev" }, "claude")).not.toHaveProperty("kits");
+  expect(toCreateBody(setKits({ ...base, handle: "dev" }, ["x"]), "claude").kits).toEqual(["x"]);
 });
 
 test("toCreateBody: an edit to a profile's description is sent", () => {
   const d = pickProfile({ ...base, handle: "dev" }, dev, { allowLocal: true });
-  expect(toCreateBody(setDescription(d, "Reviews code")).description).toBe("Reviews code");
+  expect(toCreateBody(setDescription(d, "Reviews code"), "claude").description).toBe(
+    "Reviews code",
+  );
   // Typed before the pick, the user's description stays and is sent.
   const typed = pickProfile(setDescription({ ...base, handle: "dev" }, "Mine"), dev, {
     allowLocal: true,
   });
-  expect(toCreateBody(typed).description).toBe("Mine");
+  expect(toCreateBody(typed, "claude").description).toBe("Mine");
 });

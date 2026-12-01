@@ -1,4 +1,10 @@
-import { type AgentSummary, ApiError, MAX_BODY_BYTES, type QueueItem } from "@open-factory/shared";
+import {
+  type AgentSummary,
+  ApiError,
+  HARNESSES,
+  MAX_BODY_BYTES,
+  type QueueItem,
+} from "@open-factory/shared";
 import { Link } from "@tanstack/react-router";
 import { CircleAlert } from "lucide-react";
 import {
@@ -171,8 +177,9 @@ function sameProps(a: SessionComposerProps, b: SessionComposerProps): boolean {
     x.displayName === y.displayName &&
     x.turnOpen === y.turnOpen &&
     x.compacting === y.compacting &&
-    x.harnessCapabilities.slashCommands === y.harnessCapabilities.slashCommands &&
-    x.harnessCapabilities.interrupt === y.harnessCapabilities.interrupt &&
+    x.harness === y.harness &&
+    x.harnessCapabilities?.slashCommands === y.harnessCapabilities?.slashCommands &&
+    x.harnessCapabilities?.interrupt === y.harnessCapabilities?.interrupt &&
     x.status === y.status &&
     x.errorKind === y.errorKind
   );
@@ -270,7 +277,10 @@ export const Composer = memo(function SessionComposer({
   // The raw session has no `@` or files: what it sends is what Claude reads.
   const slash = useCommandSource(agentRef);
   // The session view prefetches the list; an opening menu fetches it if that hasn't (`watch`).
-  const { slashCommands, interrupt } = agent.harnessCapabilities;
+  // A null harness (unreadable agent.yaml) offers neither: the controls are absent, never guessed.
+  const slashCommands = agent.harnessCapabilities?.slashCommands === true;
+  const interrupt = agent.harnessCapabilities?.interrupt === true;
+  const target = agent.harness === null ? "the agent" : HARNESSES[agent.harness].label;
   const completions = useMemo(() => (slashCommands ? { slash } : {}), [slash, slashCommands]);
 
   // Messages still queue; only a new session delivers them (UI design §3.6).
@@ -284,14 +294,14 @@ export const Composer = memo(function SessionComposer({
       kind: "hint",
       text: (
         <>
-          Goes to Claude as typed ·{" "}
+          Goes to {target} as typed ·{" "}
           <Link to="/agents/$ref/chat" params={{ ref: agentRef }} className={LINK_CLASS}>
             Message {displayName} in Chat
           </Link>
         </>
       ),
     }),
-    [agentRef, displayName],
+    [agentRef, displayName, target],
   );
   const note = waitsForNewSession ? WAITS_NOTE : agent.turnOpen ? RAW_TURN_NOTE : restNote;
   return (
@@ -302,7 +312,9 @@ export const Composer = memo(function SessionComposer({
       className="shrink-0 border-t border-border px-4 py-3 md:px-6"
       draftKey={sessionDraftKey(agentRef)}
       label={`Message to ${agent.displayName}`}
-      placeholder={slashCommands ? "Raw input to Claude · / for commands" : "Raw input to Claude"}
+      placeholder={
+        slashCommands ? `Raw input to ${target} · / for commands` : `Raw input to ${target}`
+      }
       onSubmit={onSubmit}
       validate={checkBody}
       waiting={waiting}

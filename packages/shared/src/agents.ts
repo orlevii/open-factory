@@ -82,9 +82,9 @@ export const agentSummarySchema = z.object({
   status: agentStatusSchema,
   turnOpen: z.boolean(),
   runtime: z.enum(["local", "docker"]),
-  /** The agent's harness (agent.yaml, fixed at creation) and what it supports: the UI offers only those controls. */
-  harness: harnessIdSchema,
-  harnessCapabilities: harnessCapabilitiesSchema,
+  /** The agent's harness (agent.yaml, fixed at creation) and what it supports: the UI offers only those controls. Both null when agent.yaml can't be read or names no valid harness. */
+  harness: harnessIdSchema.nullable(),
+  harnessCapabilities: harnessCapabilitiesSchema.nullable(),
   lastError: z.string().optional(),
   kind: z.enum(["persistent", "ephemeral"]),
   reportsTo: reportsToSchema,

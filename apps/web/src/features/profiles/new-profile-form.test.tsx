@@ -7,11 +7,16 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { clearDraft } from "@/features/sheets/drafts";
 import { FORM_MSG } from "@/lib/form-messages.ts";
 import { createQueryClient } from "@/lib/query-client";
+import { harnessesBody } from "@/test/agent-screens-fixtures";
 import { fakeMatchMedia } from "@/test/fake-match-media";
-import { json, mockApi } from "@/test/mock-api";
+import { json, mockApi as mockRoutes } from "@/test/mock-api";
 import { SetupProbe } from "@/test/setup-probe";
 import { profilesQueryOptions } from "./api";
 import { NewProfileForm } from "./new-profile-form";
+
+/** Claude Code is installed on every server these forms run against: a blank profile names it. */
+const mockApi: typeof mockRoutes = (routes, ...rest) =>
+  mockRoutes({ "GET /api/harnesses": () => json(harnessesBody), ...routes }, ...rest);
 
 beforeEach(() => {
   fakeMatchMedia.install(false);

@@ -199,6 +199,8 @@ export const RUN_SETTINGS_COPY = {
   change: "Change",
   /** The note under the Harness row (DESIGN "Forms"): never "can't change". */
   fixed: "Fixed at creation.",
+  /** The Harness row's value when agent.yaml can't be read: the harness is not guessed. */
+  unknownHarness: "Unknown",
   /** A model or effort the agent doesn't set: Claude Code picks. */
   claudeDefault: "Claude Code default",
   /** An image the agent doesn't set, before the server's image is known. */

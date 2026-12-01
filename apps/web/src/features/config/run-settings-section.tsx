@@ -1,4 +1,4 @@
-import { HARNESSES } from "@open-factory/shared";
+import { HARNESSES, type HarnessId, harnessIdSchema } from "@open-factory/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -50,20 +50,31 @@ const WARM_KEY = FIELD_PATHS.warmWindow[1] as string;
  * removes the key. Runtime is the agent's own: a human changes it with "Change" (spec §7.1a); read-only for a spawned
  * agent, whose configuration can't be edited.
  */
-export function RunSettingsSection() {
-  return <RunSettings rows={ROWS} fixYaml={RUN_SETTINGS_COPY.fixYaml} />;
+export function RunSettingsSection({ harness }: { harness: HarnessId | null }) {
+  return <RunSettings rows={ROWS} harness={harness} fixYaml={RUN_SETTINGS_COPY.fixYaml} />;
 }
 
 /** A profile's Run settings (spec §13.5): the same rows over profile.yaml, without the credential. */
 export function ProfileRunSettingsSection() {
-  return <RunSettings rows={PROFILE_ROWS} fixYaml={RUN_SETTINGS_COPY.fixProfileYaml} />;
+  const { yaml } = useConfigScope().state.doc;
+  const parsed = harnessIdSchema.safeParse(isRec(yaml) ? yaml.harness : undefined);
+  return (
+    <RunSettings
+      rows={PROFILE_ROWS}
+      harness={parsed.success ? parsed.data : null}
+      fixYaml={RUN_SETTINGS_COPY.fixProfileYaml}
+    />
+  );
 }
 
 function RunSettings({
   rows,
+  harness,
   fixYaml,
 }: {
   rows: readonly Row[];
+  /** The agent's harness; null when it can't be known (an agent.yaml that doesn't parse): shown as Unknown, never guessed. */
+  harness: HarnessId | null;
   /** What the rows say when the yaml file doesn't parse: the file tab to fix it in. */
   fixYaml: string;
 }) {
@@ -107,7 +118,6 @@ function RunSettings({
     (readable && typeof yaml.runtime === "string" ? yaml.runtime : undefined) ??
     effective?.values.runtime ??
     "docker";
-  const harnessId = readable && typeof yaml.harness === "string" ? yaml.harness : undefined;
 
   /** A human's runtime change (spec §7.1a). Bypass needs Docker, so a switch to Local takes it back to Auto. */
   function chooseRuntime(v: "docker" | "local") {
@@ -150,17 +160,14 @@ function RunSettings({
 
   return (
     <Section id="run-settings" title={RUN_SETTINGS_COPY.title}>
-      {harnessId && (
-        <div data-run-setting="harness" className="grid gap-0.5">
-          <ReadOnlyLine label="Harness">
-            {(HARNESSES as Record<string, { label: string } | undefined>)[harnessId]?.label ??
-              harnessId}
-          </ReadOnlyLine>
-          <p className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground">
-            {RUN_SETTINGS_COPY.fixed}
-          </p>
-        </div>
-      )}
+      <div data-run-setting="harness" className="grid gap-0.5">
+        <ReadOnlyLine label="Harness">
+          {harness === null ? RUN_SETTINGS_COPY.unknownHarness : HARNESSES[harness].label}
+        </ReadOnlyLine>
+        <p className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground">
+          {RUN_SETTINGS_COPY.fixed}
+        </p>
+      </div>
       <div data-run-setting="runtime">
         <RuntimeRow
           value={runtimeValue}
@@ -367,7 +374,7 @@ function RuntimeRow({
   if (!open)
     return (
       <div data-field="" className="grid min-w-0 gap-1.5">
-        <div className="flex min-h-7 items-center justify-between gap-2">
+        <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
           <ReadOnlyLine label="Runtime">{text}</ReadOnlyLine>
           {editable && (
             <Button

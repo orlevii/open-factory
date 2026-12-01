@@ -15,6 +15,9 @@ const HIT = /^([^\s:]*\/[^\s:]*|[^\s:/]+\.\w+):(.*)$/;
 // A count line: the file, a colon, its number of occurrences.
 const COUNT = /^(.+):(\d+)$/;
 
+// A one-file search prints no file name: a hit `12:text`, a context line `12-text`.
+const BARE_LINE = /^\d+([:-])/;
+
 const NUMBERED_CONTEXT = /-\d+-/g;
 
 /** A context line `<known file>-12-text`: each `-N-` in the line is tried as the end of the file
@@ -55,8 +58,11 @@ function parseContent(lines: string[], found: number | undefined): SearchResult 
     if (line === "--") continue; // the separator between context blocks
     const numbered = numberedContext(line, known);
     const hit = numbered ? undefined : HIT.exec(line);
-    const ctx = numbered ?? (hit ? undefined : plainContext(line, known));
-    if (ctx || hit) recognised++;
+    let ctx = numbered ?? (hit ? undefined : plainContext(line, known));
+    // With no file-prefixed hit anywhere, `12:text` and `12-text` lines are one file's hits and context.
+    const bare = known.size === 0 && !ctx && !hit ? BARE_LINE.exec(line) : null;
+    if (bare?.[1] === "-") ctx = { file: "", text: line };
+    if (ctx || hit || bare) recognised++;
     const m = ctx ? undefined : hit;
     const file = ctx?.file ?? m?.[1] ?? "";
     const entry = { text: ctx?.text ?? (m ? (m[2] ?? "") : line), match: !ctx };

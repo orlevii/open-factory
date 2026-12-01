@@ -133,13 +133,14 @@ export function mapStreamEvent(line: Json, st: StreamState): LiveEventBody[] {
         const op = claudeOp(String(b.name));
         // An MCP call's target is known from its name: "server · tool", so no input is scanned.
         const mcp = op === "mcp" ? mcpParts(String(b.name)) : undefined;
+        const target = mcp?.tool !== undefined ? `${mcp.server} \u00b7 ${mcp.tool}` : undefined;
         st.tools.set(index, {
           json: "",
           bytes: 0,
           keyFrom: 0,
           scanned: 0,
           escaped: false,
-          ...(mcp?.tool !== undefined ? { target: `${mcp.server} · ${mcp.tool}` } : {}),
+          ...(target !== undefined ? { target } : {}),
         });
         return [
           {
@@ -148,6 +149,7 @@ export function mapStreamEvent(line: Json, st: StreamState): LiveEventBody[] {
             callId: String(b.id),
             op,
             name: String(b.name),
+            ...(target !== undefined ? { target } : {}),
           },
         ];
       }

@@ -306,6 +306,25 @@ describe("an MCP tool's live input", () => {
       }),
       st,
     );
+    expect(
+      mapStreamEvent(
+        ev({
+          type: "content_block_start",
+          index: 2,
+          content_block: { type: "tool_use", id: "t2", name: "mcp__github__create_pr" },
+        }),
+        st,
+      ),
+    ).toEqual([
+      {
+        type: "tool_start",
+        itemKey: "m1:2",
+        callId: "t2",
+        op: "mcp",
+        name: "mcp__github__create_pr",
+        target: "github \u00b7 create_pr",
+      },
+    ]);
     const out = mapStreamEvent(
       ev({
         type: "content_block_delta",

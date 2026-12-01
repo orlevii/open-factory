@@ -101,6 +101,7 @@ export class LiveState {
           op: e.op,
           name: e.name,
           bytes: 0,
+          ...(e.target !== undefined ? { target: e.target } : {}),
           key,
           startLine: e.line,
         };

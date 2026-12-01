@@ -92,6 +92,13 @@ beforeAll(async () => {
     kind: "oauth_token",
     valueEnc: t.app.vault.seal(TOKEN, `credentials:${credId}`),
   });
+  await t.db.insert(schema.credentials).values({
+    id: randomUUID(),
+    name: "openai",
+    harness: "codex",
+    kind: "api_key",
+    valueEnc: Buffer.from("x"),
+  });
   await t.app.secrets.create({ key: "gh-key", displayName: "GitHub bot", value: SECRET });
   const repo = mkdtempSync(path.join(tmpdir(), "repo-"));
   await t.app.projects.create({ name: "site", hostPath: repo });
@@ -307,6 +314,30 @@ test("create_agent with a taken name returns the human sentence on the handle fi
     credential: "work",
   });
   expect(r).toMatchObject({ err: true, text: "handle: Handle taken." });
+});
+
+test("write_agent_file refuses a credential for another harness, and create_agent too", async () => {
+  const g = await call("hr-bot", "get_agent", { target: "dev-1" });
+  const yaml = g.json.files["agent.yaml"];
+  const r = await call("hr-bot", "write_agent_file", {
+    target: "dev-1",
+    file: "agent.yaml",
+    content: yaml.content.replace("credential: work", "credential: openai"),
+    base_hash: yaml.hash,
+  });
+  expect(r.err).toBe(true);
+  expect(r.text).toContain("openai is a Codex credential, but @dev-1 runs Claude Code.");
+  const c = await call("hr-bot", "create_agent", {
+    harness: "claude",
+    profile: "dev",
+    handle: "wrong-cred",
+    display_name: "W",
+    description: "",
+    reports_to: "@or",
+    credential: "openai",
+  });
+  expect(c.err).toBe(true);
+  expect(c.text).toContain("openai is a Codex credential, but @wrong-cred runs Claude Code.");
 });
 
 const filesOf = async (handle: string) => t.app.configs.getConfig(await t.refOf(handle));
@@ -644,7 +675,10 @@ test("list_org_resources lists credentials by name and kind only, with secrets, 
     agentUsers;
   expect(usedBy).toBeGreaterThan(1);
   expect(r.json).toEqual({
-    credentials: [{ name: "work", kind: "oauth_token" }],
+    credentials: [
+      { name: "openai", kind: "api_key" },
+      { name: "work", kind: "oauth_token" },
+    ],
     secrets: [{ display_name: "GitHub bot", key: "gh-key", used_by: usedBy }],
     projects: [{ name: "site" }],
   });

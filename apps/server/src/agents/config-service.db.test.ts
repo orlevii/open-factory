@@ -78,6 +78,13 @@ beforeAll(async () => {
     kind: "oauth_token",
     valueEnc: Buffer.from("x"),
   });
+  await t.db.insert(schema.credentials).values({
+    id: randomUUID(),
+    name: "openai",
+    harness: "codex",
+    kind: "api_key",
+    valueEnc: Buffer.from("x"),
+  });
   agentId = randomUUID();
   ref = (await seedTestPrincipal(t.db, "agent", "dev", agentId)).ref;
   await t.db.insert(schema.agents).values({ id: agentId, displayName: "Dev", reportsTo: or.id });
@@ -688,4 +695,38 @@ describe("kits: through the one validator", () => {
     await saveYaml(`${YAML}kits: [acme]\n`, human);
     expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(`${YAML}kits: [acme]\n`);
   });
+});
+
+test.each([
+  ["a human", human],
+  ["an agent", agentActor],
+])(
+  "%s changing the credential to another harness's is refused, naming both; the file is untouched",
+  async (_n, actor) => {
+    const err = await refusal(saveYaml(YAML.replace("work", "openai"), actor));
+    expect(err).toMatchObject({ status: 400, code: "config_invalid" });
+    expect(err.extra).toMatchObject({
+      issues: [
+        {
+          file: "agent.yaml",
+          path: "credential",
+          message: "openai is a Codex credential, but @dev runs Claude Code.",
+        },
+      ],
+    });
+    expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
+  },
+);
+
+test("changing the credential to another one of the agent's harness is saved", async () => {
+  await t.db.insert(schema.credentials).values({
+    id: randomUUID(),
+    name: "personal",
+    harness: "claude",
+    kind: "oauth_token",
+    valueEnc: Buffer.from("x"),
+  });
+  await saveYaml(YAML.replace("work", "personal"), human);
+  expect(readFileSync(configFile("agent.yaml"), "utf8")).toContain("credential: personal");
+  await saveYaml(YAML, human);
 });

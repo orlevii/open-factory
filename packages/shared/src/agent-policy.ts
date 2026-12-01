@@ -138,8 +138,6 @@ const same = (a: unknown, b: unknown): boolean =>
 const own = (o: unknown, k: string): unknown =>
   isRec(o) && Object.hasOwn(o, k) ? o[k] : undefined;
 
-const at = (root: unknown, path: readonly string[]): unknown => path.reduce<unknown>(own, root);
-
 /**
  * Judges what an agent wants to write against what is there (spec §6.2). Pure. Any issue
  * is a refusal. It runs after the human validation, which still refuses what no actor may write.

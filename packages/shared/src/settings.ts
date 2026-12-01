@@ -6,6 +6,7 @@ import { nameSchema, secretKeySchema } from "./names.ts";
 import { rateLimitStateSchema } from "./usage.ts";
 
 export { type CredentialKind, credentialKindSchema } from "./harnesses/credential-kind.ts";
+
 const secretValue = (max: number) => z.string().trim().min(1, "Enter a value.").max(max);
 
 export const credentialSummarySchema = z.object({

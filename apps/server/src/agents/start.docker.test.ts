@@ -10,6 +10,8 @@ import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { loadConfig } from "../config.ts";
 import { Vault } from "../crypto/vault.ts";
+import { createClaudeAdapter } from "../harnesses/claude/index.ts";
+import { createHarnessRegistry } from "../harnesses/registry.ts";
 import { fakeKits } from "../kits/testing/fake-kits.ts";
 import { Neighborhood } from "../messaging/neighborhood.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
@@ -187,9 +189,20 @@ async function setup(
     serverImage: IMAGE,
     warmWindowMinutes: () => 70,
   });
+  const driver = createClaudeDriver({
+    transports: { local: localTransport, docker: dockerTransport({ docker, containers }) },
+  });
+  const harnesses = createHarnessRegistry([
+    createClaudeAdapter({
+      bins: factoryConfig.harnessBins.claude,
+      driver,
+      verifyDriver: driver,
+    }),
+  ]);
   const prepareStart = createPrepareStart({
     db: t.db,
     config: factoryConfig,
+    harnesses,
     vault,
     workspace,
     resolver,
@@ -204,14 +217,11 @@ async function setup(
     forward: noForward,
     store,
     bus: new EventBus(),
-    driver: createClaudeDriver({
-      transports: { local: localTransport, docker: dockerTransport({ docker, containers }) },
-    }),
+    harnesses,
     prepareStart,
     log: silentLog,
     docker: {
       containers,
-      claudeBin: factoryConfig.dockerClaudeBin,
       resolver,
     },
   });

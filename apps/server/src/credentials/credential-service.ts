@@ -13,8 +13,8 @@ import type { AgentRuntimes } from "../agents/runtimes.ts";
 import { type Vault, VaultError } from "../crypto/vault.ts";
 import { mentions, pgCode } from "../db-errors.ts";
 import { ApiError } from "../errors.ts";
+import type { HarnessRegistry, VerifyResult } from "../harnesses/types.ts";
 import { toRateLimitState } from "./rate-limit-state.ts";
-import type { CredentialVerifier, VerifyResult } from "./verify.ts";
 
 const aad = (id: string) => `credentials:${id}`;
 
@@ -31,7 +31,7 @@ export class CredentialService {
     private readonly d: {
       db: Db;
       vault: Vault;
-      verifier: CredentialVerifier;
+      harnesses: HarnessRegistry;
       readModel: Pick<ConfigReadModel, "agentsUsing">;
       runtimes: AgentRuntimes;
       bus: Pick<EventBus, "publishAll">;
@@ -147,7 +147,7 @@ export class CredentialService {
     // Cheap pre-check so a duplicate name doesn't cost a paid verification turn; the unique
     // violation in insertVerified still covers a race.
     if (await this.nameTaken(b.name)) throw credentialExists(b.name);
-    this.assertVerified(await this.d.verifier.verify(b.kind, b.value));
+    this.assertVerified(await this.d.harnesses.get(b.harness).verifyCredential(b.kind, b.value));
     return this.insertVerified(b);
   }
 
@@ -192,11 +192,11 @@ export class CredentialService {
     opts: { expiresAt: Date | null },
   ): Promise<CredentialSummary> {
     const [row] = await this.d.db
-      .select({ kind: schema.credentials.kind })
+      .select({ kind: schema.credentials.kind, harness: schema.credentials.harness })
       .from(schema.credentials)
       .where(eq(schema.credentials.id, id));
     if (!row) throw this.notFoundById();
-    this.assertVerified(await this.d.verifier.verify(row.kind, value));
+    this.assertVerified(await this.d.harnesses.get(row.harness).verifyCredential(row.kind, value));
     return this.replaceVerified(id, value, opts);
   }
 
@@ -260,7 +260,7 @@ export class CredentialService {
         );
       throw err;
     }
-    const r = await this.d.verifier.verify(row.kind, value);
+    const r = await this.d.harnesses.get(row.harness).verifyCredential(row.kind, value);
     const [updated] = await this.d.db
       .update(schema.credentials)
       .set(

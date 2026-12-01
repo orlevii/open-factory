@@ -4,7 +4,7 @@ import { mkdir, realpath } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { Db } from "@open-factory/db";
-import { createClaudeDriver, type HarnessDriver, localTransport } from "@open-factory/harness";
+import type { HarnessId } from "@open-factory/shared";
 import Fastify, { type FastifyInstance } from "fastify";
 import {
   serializerCompiler,
@@ -32,9 +32,10 @@ import { ExpiryCheck } from "./credentials/expiry-check.ts";
 import { SignInAttempts } from "./credentials/sign-in/attempts.ts";
 import { probePython, startHostPty, sweepStaleDirs } from "./credentials/sign-in/host-pty.ts";
 import { runSetupToken } from "./credentials/sign-in/setup-token.ts";
-import { CredentialVerifier } from "./credentials/verify.ts";
 import { Vault } from "./crypto/vault.ts";
 import { registerErrorHandlers } from "./errors.ts";
+import { buildHarnessRegistry } from "./harnesses/index.ts";
+import type { HarnessOverrides } from "./harnesses/types.ts";
 import { KitIndex } from "./kits/kit-index.ts";
 import { LibraryIndex } from "./library/library-index.ts";
 import { LibrarySweep, skillDirsInUse } from "./library/library-sweep.ts";
@@ -171,12 +172,16 @@ declare module "fastify" {
 export const AGENT_URL_ON_HUMAN_PORT_WARNING =
   "FACTORY_AGENT_URL points at the human port; set it to the agent listener's port (FACTORY_AGENT_PORT) or Docker agents can't reach the factory tools.";
 
+/** The harness whose sign-in flow (the `setup-token` bridge) the factory runs; the flow itself is the adapter's. */
+const SIGN_IN_HARNESS: HarnessId = "claude";
+
 export interface AppDeps {
   db: Db;
   sql: postgres.Sql;
   webRoot?: string;
   logger?: boolean | object;
-  harnessDriver?: HarnessDriver;
+  /** Test fakes per harness, merged over the real adapters (a replaced `driver` also turns the journal off). */
+  harnesses?: HarnessOverrides;
   /** The Docker client; the real (lazily connecting) dockerode client unless a test injects a fake. */
   docker?: DockerClient;
   /** The clock of the scheduling timer and service; real time unless a test injects one. */
@@ -301,9 +306,16 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     serverImage: config.defaultImage,
     warmWindowMinutes: () => settings.get().warmWindowMinutes,
   });
+  const harnesses = buildHarnessRegistry({
+    bins: config.harnessBins,
+    log: app.log,
+    dockerTransport: dockerTransport({ docker, containers }),
+    ...(deps.harnesses ? { overrides: deps.harnesses } : {}),
+  });
   const prepareStart = createPrepareStart({
     db: deps.db,
     config,
+    harnesses,
     vault,
     workspace,
     resolver,
@@ -328,17 +340,11 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     // The same ContainerManager the exec transport stops containers with.
     docker: {
       containers,
-      claudeBin: config.dockerClaudeBin,
       resolver,
     },
     // Only the real driver's processes are ours to journal and reap (spec §12).
-    ...(deps.harnessDriver ? {} : { journal }),
-    driver:
-      deps.harnessDriver ??
-      createClaudeDriver({
-        log: app.log,
-        transports: { local: localTransport, docker: dockerTransport({ docker, containers }) },
-      }),
+    ...(Object.values(deps.harnesses ?? {}).some((o) => o?.driver) ? {} : { journal }),
+    harnesses,
   });
   settings.onChange((prev, next) => {
     if (
@@ -442,15 +448,10 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   });
   app.decorate("configs", configs);
   app.decorate("configStore", configStore);
-  // The verifier's driver has no logger: process output can echo the credential under test.
-  const verifier = new CredentialVerifier({
-    driver: deps.harnessDriver ?? createClaudeDriver({ transports: { local: localTransport } }),
-    claudeBin: config.claudeBin,
-  });
   const credentials = new CredentialService({
     db: deps.db,
     vault,
-    verifier,
+    harnesses,
     readModel,
     runtimes,
     bus,
@@ -465,9 +466,13 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     "signIn",
     new SignInAttempts({
       startPty: () =>
-        startHostPty({ claudeBin: config.claudeBin, spawnFn: signInSpawn, parent: signInDirs }),
+        startHostPty({
+          bin: harnesses.get(SIGN_IN_HARNESS).binary.host,
+          spawnFn: signInSpawn,
+          parent: signInDirs,
+        }),
       run: (pty) => runSetupToken(pty),
-      verify: (value) => verifier.verify("oauth_token", value),
+      verify: (value) => harnesses.get(SIGN_IN_HARNESS).verifyCredential("oauth_token", value),
       credentials,
       now: () => clock().getTime(),
       log: app.log,

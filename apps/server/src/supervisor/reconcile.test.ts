@@ -9,6 +9,7 @@ import { EventStore } from "../agents/event-store.ts";
 import { TASKS_STOPPED, TURN_CUT_OFF } from "../agents/notices.ts";
 import { AgentRuntimes } from "../agents/runtimes.ts";
 import { ev, FakeDriver, type FakeProcess } from "../agents/testing/fake-driver.ts";
+import { testHarnesses } from "../agents/testing/harnesses.ts";
 import { insertAgent, insertSchedule, insertScheduledMessage } from "../agents/testing/rows.ts";
 import {
   noForward,
@@ -80,14 +81,13 @@ class Boot {
           [...dockerIds].some((id) => testRef(id) === ref) ? "docker" : "local",
       },
       bus: new EventBus(),
-      driver: this.driver,
+      harnesses: testHarnesses(this.driver),
       prepareStart: async (a) => okSpec(a),
       log: silentLog,
       ...(o.dockerRuntime
         ? {
             docker: {
               containers: this.containers,
-              claudeBin: "claude",
               resolver: {
                 effective: async () => testEffective({ runtime: "docker", image: "img" }),
               },

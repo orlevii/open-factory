@@ -7,6 +7,7 @@ import { AgentArchivedError, AgentStartError, NoOpenTurnError } from "./errors.t
 import type { EventBus } from "./event-bus.ts";
 import type { EventStore } from "./event-store.ts";
 import { ev, type FakeDriver } from "./testing/fake-driver.ts";
+import { testHarnesses } from "./testing/harnesses.ts";
 import {
   noForward,
   noopTokens,
@@ -281,7 +282,7 @@ test("the runtime does not hold the handle lock around prepareStart (the real on
     agent,
     store,
     bus,
-    driver,
+    harnesses: testHarnesses(driver),
     log: silentLog,
     slots: new RecordingSlots(),
     prepareStart: (a) => lock.run(a.handle, async () => okSpec(a)),
@@ -477,7 +478,7 @@ test("pending after a failed start, then delivered as one turn on the next start
     agent,
     store,
     bus,
-    driver,
+    harnesses: testHarnesses(driver),
     prepareStart: async (a) => okSpec(a),
     log: silentLog,
     slots: new RecordingSlots(),

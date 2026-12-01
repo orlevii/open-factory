@@ -1,6 +1,9 @@
 import { isFactoryEnvName } from "@open-factory/shared";
 import { expect, test } from "vitest";
+import { deliverClaudeCredential } from "../harnesses/claude/credentials.ts";
 import { buildAgentEnv, buildRuntimeSpec } from "./runtime-spec.ts";
+
+const cred = (kind: string, value: string) => deliverClaudeCredential({ kind, value });
 
 const serverEnv = {
   PATH: "/usr/bin",
@@ -26,7 +29,7 @@ test("env is the allowlist plus config dir, credential, secrets and git identity
       configDir: "/w/.claude-config",
       handle: "lead",
       ref: "p3dh8vcn",
-      credential: { kind: "oauth_token", value: "agent-token" },
+      credential: cred("oauth_token", "agent-token"),
       secrets: { GH_TOKEN: "gh" },
       env: {},
       agentToken: "t",
@@ -71,7 +74,7 @@ test.each([
         configDir: "/c",
         handle: "a1",
         ref: "p3dh8vcn",
-        credential: { kind: "oauth_token", value: "factory-token" },
+        credential: cred("oauth_token", "factory-token"),
         agentToken: "t",
         secrets: { [name]: "evil" },
         env: {},
@@ -97,7 +100,7 @@ test("api_key credentials set ANTHROPIC_API_KEY and never the OAuth var", () => 
       configDir: "/c",
       handle: "a1",
       ref: "p3dh8vcn",
-      credential: { kind: "api_key", value: "k" },
+      credential: cred("api_key", "k"),
       secrets: {},
       env: {},
       agentToken: "t",
@@ -118,7 +121,7 @@ test("the server's own ANTHROPIC_*/CLAUDE_* never leak; exactly one credential v
         configDir: "/c",
         handle: "a1",
         ref: "p3dh8vcn",
-        credential: { kind, value: "agent" },
+        credential: cred(kind, "agent"),
         secrets: {},
         env: {},
         agentToken: "t",
@@ -141,7 +144,7 @@ test("two agents with different credentials get their own values", () => {
       configDir: "/a",
       handle: "aa",
       ref: "p3dh8vcn",
-      credential: { kind: "oauth_token", value: "A" },
+      credential: cred("oauth_token", "A"),
       secrets: {},
       env: {},
       agentToken: "t",
@@ -154,7 +157,7 @@ test("two agents with different credentials get their own values", () => {
       configDir: "/b",
       handle: "bb",
       ref: "p3dh8vcn",
-      credential: { kind: "oauth_token", value: "B" },
+      credential: cred("oauth_token", "B"),
       secrets: {},
       env: {},
       agentToken: "t",
@@ -168,7 +171,7 @@ const extra = {
   configDir: "/w/.claude-config",
   handle: "lead",
   ref: "p3dh8vcn",
-  credential: { kind: "oauth_token" as const, value: "agent-token" },
+  credential: cred("oauth_token", "agent-token"),
   secrets: { GH_TOKEN: "gh" },
   env: {},
   agentToken: "t",
@@ -296,6 +299,7 @@ test("runtime spec from the snapshot", () => {
       workdir: "/w",
       env: {},
       bin: "claude",
+      harness: { id: "claude", permissionMode: config.permissionMode },
       config,
       mounts: [],
     }),
@@ -321,6 +325,7 @@ test("model and effort are omitted when the snapshot sets none", () => {
     workdir: "/w",
     env: {},
     bin: "claude",
+    harness: { id: "claude", permissionMode: config.permissionMode },
     config,
     mounts: [],
   });
@@ -338,7 +343,7 @@ test.each([
       configDir: "/w/.claude-config",
       handle: "lead",
       ref: "p3dh8vcn",
-      credential: { kind, value: "v" },
+      credential: cred(kind, "v"),
       secrets: { GH_TOKEN: "gh" },
       env: {},
       agentUrl: "http://host:1",

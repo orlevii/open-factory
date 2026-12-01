@@ -28,7 +28,7 @@ describe("loadConfig", () => {
     const c = loadConfig(ok);
     expect(c.allowLocalRuntime).toBe(false);
     expect(c.defaultImage).toBe("ghcr.io/orlevii/open-factory/base:latest");
-    expect(c.dockerClaudeBin).toBe("claude");
+    expect(c.harnessBins.claude).toEqual({ host: "claude", docker: "claude" });
     expect(c.agentUrl).toBe("http://host.docker.internal:3001");
     expect(c.cliBundle).toMatch(/apps\/cli\/dist\/open-factory\.js$/);
     expect(path.isAbsolute(c.cliBundle)).toBe(true);

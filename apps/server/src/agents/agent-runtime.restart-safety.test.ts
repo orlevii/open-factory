@@ -121,7 +121,7 @@ test("a runtime change (local → docker) waits for idle; the old process is cle
   };
   await h.makeRuntime({
     nextImage: "img:1", // what the Supervisor has checked for the Docker start
-    docker: { containers, claudeBin: "/usr/local/bin/claude" },
+    docker: { containers },
     cleanup: async (target) => {
       cleaned.push(target.runtime);
       return { kind: "reaped", pids: [] } as never;

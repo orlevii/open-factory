@@ -20,7 +20,7 @@ async function boot(factorySettings: TestAppOptions["factorySettings"] = {}) {
   clock = new Date("2026-11-20T10:00:00Z");
   driver = new FakeDriver();
   h = await makeTestApp({
-    harnessDriver: driver,
+    harnesses: { claude: { driver } },
     clock: () => clock,
     schedulerTimers: timers,
     factorySettings,

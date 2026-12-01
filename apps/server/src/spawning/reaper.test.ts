@@ -54,7 +54,7 @@ interface Child {
 /** A spawner `lead` that may spawn `dev` (local), and a reaper on the injected clock. */
 async function setup() {
   const driver = new FakeDriver();
-  t = await makeTestApp({ harnessDriver: driver });
+  t = await makeTestApp({ harnesses: { claude: { driver } } });
   const app = t;
   writeProfile(
     app.factoryHome,

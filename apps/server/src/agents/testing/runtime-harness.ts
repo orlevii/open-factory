@@ -11,6 +11,7 @@ import { EventStore, type PendingRow } from "../event-store.ts";
 import type { PreparedSpec } from "../start.ts";
 import { ownCapabilities } from "./capabilities.ts";
 import { FakeDriver } from "./fake-driver.ts";
+import { testHarnesses } from "./harnesses.ts";
 import { insertAgent } from "./rows.ts";
 import { RecordingSlots } from "./slots.ts";
 
@@ -214,7 +215,7 @@ export class RuntimeHarness {
       runtime: opts.runtime ?? "local",
       store: this.store,
       bus: this.bus,
-      driver: this.driver,
+      harnesses: testHarnesses(this.driver),
       tokens: {
         mint: (id) => {
           this.minted += 1;

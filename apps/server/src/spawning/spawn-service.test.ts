@@ -46,7 +46,7 @@ function deferred() {
  */
 async function setup() {
   const driver = new FakeDriver();
-  t = await makeTestApp({ harnessDriver: driver });
+  t = await makeTestApp({ harnesses: { claude: { driver } } });
   const app = t;
   for (const name of ["app", "web", "docs"]) {
     await app.db.insert(schema.projects).values({

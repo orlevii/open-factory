@@ -8,6 +8,7 @@ import { EventStore } from "./event-store.ts";
 import { liveCredentialId } from "./live-credential.ts";
 import { notices } from "./notices.ts";
 import { ev, FakeDriver } from "./testing/fake-driver.ts";
+import { testHarnesses } from "./testing/harnesses.ts";
 import { insertAgent } from "./testing/rows.ts";
 import { noForward, noopTokens, sendAs, testEffective } from "./testing/runtime-harness.ts";
 import { RecordingSlots } from "./testing/slots.ts";
@@ -45,7 +46,7 @@ async function make(o: { spawned?: boolean } = {}) {
     agent,
     store,
     bus: new EventBus(),
-    driver,
+    harnesses: testHarnesses(driver),
     prepareStart: async (a) => ({
       credentialId: liveCredentialId(a),
       agentId: a.id,

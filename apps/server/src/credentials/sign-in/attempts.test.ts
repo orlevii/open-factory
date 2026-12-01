@@ -1,7 +1,7 @@
 import { MSG } from "@open-factory/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIELD_MSG } from "../../field-messages.ts";
-import type { VerifyResult } from "../verify.ts";
+import type { VerifyResult } from "../../harnesses/types.ts";
 import { isLive, SignInAttempts } from "./attempts.ts";
 import { type PtyRun, PtyUnavailable } from "./host-pty.ts";
 import { RunFailed, type SetupTokenRun } from "./setup-token.ts";

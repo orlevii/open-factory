@@ -23,7 +23,7 @@ const watcher = setInterval(() => {
 }, 5);
 
 beforeAll(async () => {
-  t = await makeTestApp({ harnessDriver: driver });
+  t = await makeTestApp({ harnesses: { claude: { driver } } });
   cookie = (await t.signUpUser({ handle: "or" })).cookie;
 });
 afterAll(async () => {

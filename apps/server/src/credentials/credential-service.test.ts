@@ -11,23 +11,36 @@ import { seedConfigAgent } from "../agents/testing/config-agents.ts";
 import { ev, FakeDriver } from "../agents/testing/fake-driver.ts";
 import { Vault } from "../crypto/vault.ts";
 import { FIELD_MSG } from "../field-messages.ts";
+import { createClaudeAdapter } from "../harnesses/claude/index.ts";
+import { createHarnessRegistry } from "../harnesses/registry.ts";
+import type { VerifyResult } from "../harnesses/types.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { seedTestUser } from "../test/principals.ts";
 import { KeyedMutex } from "../workspace/lock.ts";
 import { CredentialService } from "./credential-service.ts";
-import { CredentialVerifier, type VerifyResult } from "./verify.ts";
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
 let home: string;
 const vault = new Vault("t".repeat(40));
 let result: VerifyResult = { ok: true };
 const seen: string[] = [];
-const verifier = {
-  verify: async (_k: string, v: string) => {
-    seen.push(v);
-    return result;
+const harnesses = createHarnessRegistry(
+  [
+    createClaudeAdapter({
+      bins: { host: "claude", docker: "claude" },
+      driver: new FakeDriver(),
+      verifyDriver: new FakeDriver(),
+    }),
+  ],
+  {
+    claude: {
+      verifyCredential: async (_k, v) => {
+        seen.push(v);
+        return result;
+      },
+    },
   },
-} as unknown as CredentialVerifier;
+);
 let svc: CredentialService;
 const restarts: string[] = [];
 const failRestart = new Set<string>();
@@ -51,7 +64,7 @@ beforeAll(async () => {
   svc = new CredentialService({
     db: t.db,
     vault,
-    verifier,
+    harnesses,
     readModel,
     runtimes: runtimes as never,
     bus: { publishAll: (m) => void published.push(m) },
@@ -384,7 +397,12 @@ test("remove when unused succeeds", async () => {
 test("a failing verification run never logs or returns the value or raw output", async () => {
   const leak = `fatal: https://user:pw@example.com/x ${TOKEN}`;
   const driver = new FakeDriver();
-  const real = new CredentialVerifier({ driver, claudeBin: "/x", timeoutMs: 2000 });
+  const real = createClaudeAdapter({
+    bins: { host: "/x", docker: "/x" },
+    driver,
+    verifyDriver: driver,
+    verifyTimeoutMs: 2000,
+  });
   const logged: string[] = [];
   const spies = [
     vi.spyOn(process.stdout, "write").mockImplementation((c) => {
@@ -399,7 +417,7 @@ test("a failing verification run never logs or returns the value or raw output",
     vi.spyOn(console, "error").mockImplementation((...a) => void logged.push(a.join(" "))),
   ];
   try {
-    const p = real.verify("oauth_token", TOKEN);
+    const p = real.verifyCredential("oauth_token", TOKEN);
     await vi.waitFor(() => expect(driver.starts.length).toBe(1));
     driver.last.emit(
       ev.session(),

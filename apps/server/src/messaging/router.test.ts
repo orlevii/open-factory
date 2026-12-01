@@ -18,7 +18,7 @@ let url: string;
 const frames: ServerMessage[] = [];
 beforeEach(async () => {
   driver = new FakeDriver();
-  h = await makeTestApp({ harnessDriver: driver, env: { FACTORY_AGENT_PORT: "0" } });
+  h = await makeTestApp({ harnesses: { claude: { driver } }, env: { FACTORY_AGENT_PORT: "0" } });
   url = `http://127.0.0.1:${h.app.agentListener.port}`;
   frames.length = 0;
   h.app.bus.subscribeAll((m) => frames.push(m));
@@ -583,7 +583,10 @@ test("reconcile forwards factory_restarted lost work to the manager", async () =
     takenAt: new Date().toISOString(),
   });
   await h.app.close();
-  await h.reopen({ harnessDriver: new FakeDriver(), env: { FACTORY_AGENT_PORT: "0" } });
+  await h.reopen({
+    harnesses: { claude: { driver: new FakeDriver() } },
+    env: { FACTORY_AGENT_PORT: "0" },
+  });
   const rows =
     await h.sql`select notice, subject_agent_id, body from messages where to_id = ${lead.id} and kind = 'member_update'`;
   expect(rows).toEqual([
@@ -615,7 +618,10 @@ test("R4 (owner): a restart that cuts short a human retry inside a reported epis
   await h.sql`update agents set attempting = true where id = ${lead.id}`;
   const items = (await h.sql`select 1 from inbox_items`).length;
   await h.app.close();
-  await h.reopen({ harnessDriver: new FakeDriver(), env: { FACTORY_AGENT_PORT: "0" } });
+  await h.reopen({
+    harnesses: { claude: { driver: new FakeDriver() } },
+    env: { FACTORY_AGENT_PORT: "0" },
+  });
   expect(await errored()).toHaveLength(1);
   expect(await h.sql`select 1 from inbox_items`).toHaveLength(items);
 });

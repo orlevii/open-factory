@@ -9,8 +9,8 @@ import {
 } from "@open-factory/shared";
 import { ApiError, FieldError } from "../../errors.ts";
 import { FIELD_MSG } from "../../field-messages.ts";
+import type { VerifyResult } from "../../harnesses/types.ts";
 import { type CredentialService, credentialExists } from "../credential-service.ts";
-import type { VerifyResult } from "../verify.ts";
 import { type PtyRun, PtyUnavailable } from "./host-pty.ts";
 import { RunFailed, type SetupTokenRun } from "./setup-token.ts";
 

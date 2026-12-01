@@ -15,6 +15,7 @@ import { liveCredentialId } from "./live-credential.ts";
 import { AgentRuntimes } from "./runtimes.ts";
 import type { PrepareStart } from "./start.ts";
 import { ev, FakeDriver } from "./testing/fake-driver.ts";
+import { testHarnesses } from "./testing/harnesses.ts";
 import { insertAgent } from "./testing/rows.ts";
 import {
   noopTokens,
@@ -80,7 +81,7 @@ async function dockerRuntime(
     slots,
     runtime: o.runtime ?? "docker",
     ...(o.cleanup ? { cleanup: o.cleanup } : {}),
-    docker: { containers: c.port, claudeBin: "/usr/local/bin/claude" },
+    docker: { containers: c.port },
     nextImage: "open-factory-base:dev",
     spec: (a) => ({
       ...okSpec(a),
@@ -162,7 +163,7 @@ test("a running local agent whose agent.yaml was hand-flipped to docker is clean
   await h.makeRuntime({
     runtime: "docker",
     cleanup: k.cleanup,
-    docker: { containers: c.port, claudeBin: "/usr/local/bin/claude" },
+    docker: { containers: c.port },
   });
   await idle();
   const j = (await h.store.agentById(h.agentId))?.runtimeJournal;
@@ -531,7 +532,7 @@ async function world(o: { memberUpdateDebounceMs?: number } = {}) {
   const runtimes = new AgentRuntimes({
     store: h.store,
     bus,
-    driver,
+    harnesses: testHarnesses(driver),
     prepareStart,
     tokens: noopTokens,
     log: silentLog,
@@ -543,7 +544,6 @@ async function world(o: { memberUpdateDebounceMs?: number } = {}) {
     memberUpdateDebounceMs: () => o.memberUpdateDebounceMs ?? 3_600_000,
     docker: {
       containers,
-      claudeBin: "/usr/local/bin/claude",
       resolver: { effective: async () => testEffective({ runtime: "docker", image: IMAGE }) },
     },
   });

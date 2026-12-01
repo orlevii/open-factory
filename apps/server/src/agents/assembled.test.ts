@@ -16,7 +16,7 @@ const fake = createFakeClaude({ scenario: "reply" });
 let t: Awaited<ReturnType<typeof makeTestApp>>;
 let cookie: string;
 beforeAll(async () => {
-  // no harnessDriver: the real Claude driver, pointed at the fake executable
+  // no harness overrides: the real Claude driver, pointed at the fake executable
   t = await makeTestApp({ env: { FACTORY_CLAUDE_BIN: fake.bin } });
   await t.seedAgent();
   cookie = (await t.signUpUser({ handle: "or" })).cookie;

@@ -16,7 +16,7 @@ const mcpUrlOf = (cwd: string) => {
 };
 
 test("spec §5.3: a boot wake starts the agent with .mcp.json pointing at an agent listener that is already listening", async () => {
-  h = await makeTestApp({ harnessDriver: new FakeDriver() });
+  h = await makeTestApp({ harnesses: { claude: { driver: new FakeDriver() } } });
   const a = await h.seedAgent({ handle: "ada" });
   const u = await signUp(h.app, { handle: "or" });
   // Written behind the first app's back: only the next boot's reconciliation can wake `ada` for it.
@@ -38,7 +38,7 @@ test("spec §5.3: a boot wake starts the agent with .mcp.json pointing at an age
     );
     return start(spec, opts);
   };
-  const next = await h.reopen({ harnessDriver: probe });
+  const next = await h.reopen({ harnesses: { claude: { driver: probe } } });
   await (await runtimeOf(next.app, "ada"))?.settled();
   await Promise.all(pending);
 

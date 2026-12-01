@@ -122,7 +122,7 @@ describe("agent subscriptions", () => {
   let devId: string;
   const driver = new FakeDriver();
   beforeAll(async () => {
-    a = await makeTestApp({ harnessDriver: driver });
+    a = await makeTestApp({ harnesses: { claude: { driver } } });
     devId = (await a.seedAgent()).id;
     s = await signUp(a.app);
     await a.app.listen({ port: 0, host: "127.0.0.1" });

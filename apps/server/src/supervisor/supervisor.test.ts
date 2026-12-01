@@ -5,6 +5,7 @@ import { EventBus } from "../agents/event-bus.ts";
 import { EventStore } from "../agents/event-store.ts";
 import { liveCredentialId } from "../agents/live-credential.ts";
 import { ev, FakeDriver, type FakeProcess } from "../agents/testing/fake-driver.ts";
+import { testHarnesses } from "../agents/testing/harnesses.ts";
 import { insertAgent } from "../agents/testing/rows.ts";
 import {
   deliverHuman,
@@ -76,7 +77,7 @@ class World {
       agent,
       store,
       bus: this.bus,
-      driver: this.driver,
+      harnesses: testHarnesses(this.driver),
       prepareStart: async (a) => okSpec(a),
       log: silentLog,
       slots: this.sup,

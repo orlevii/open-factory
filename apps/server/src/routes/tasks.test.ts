@@ -12,7 +12,7 @@ let sam: Awaited<ReturnType<typeof signUp>>;
 const ids: Record<string, string> = {};
 
 beforeEach(async () => {
-  h = await makeTestApp({ harnessDriver: new FakeDriver() });
+  h = await makeTestApp({ harnesses: { claude: { driver: new FakeDriver() } } });
   or = await signUp(h.app, { handle: "or" });
   sam = await signUp(h.app, { handle: "sam" });
   for (const handle of ["lead", "dev", "qa"]) ids[handle] = (await h.seedAgent({ handle })).id;

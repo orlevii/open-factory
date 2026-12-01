@@ -8,6 +8,7 @@ import { notices, parseConfigNotice } from "./notices.ts";
 import { AgentRuntimes } from "./runtimes.ts";
 import type { PrepareStart, StartedOf } from "./start.ts";
 import { ev, FakeDriver } from "./testing/fake-driver.ts";
+import { testHarnesses } from "./testing/harnesses.ts";
 import { insertAgent } from "./testing/rows.ts";
 import {
   noForward,
@@ -80,7 +81,7 @@ function world(
   const runtimes = new AgentRuntimes({
     store: h.store,
     bus: new EventBus(),
-    driver,
+    harnesses: testHarnesses(driver),
     prepareStart,
     tokens: noopTokens,
     log: silentLog,
@@ -106,7 +107,6 @@ function world(
         forceRemove: async () => true,
         remove: async () => true,
       },
-      claudeBin: "/usr/local/bin/claude",
       resolver: {
         effective: async (a) => {
           if (!o.imageAtLoad) return testEffective({ runtime: runtimeOfId(a.id) });

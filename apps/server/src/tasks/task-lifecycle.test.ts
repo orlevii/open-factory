@@ -17,7 +17,7 @@ const agent = (handle: string): Actor => ({
 
 beforeEach(async () => {
   driver = new FakeDriver();
-  h = await makeTestApp({ harnessDriver: driver });
+  h = await makeTestApp({ harnesses: { claude: { driver } } });
   const u = await signUp(h.app, { handle: "or" });
   or = { kind: "human", id: u.user.id, ref: testRef(u.user.id), handle: "or" };
   for (const handle of ["lead", "dev", "qa"]) ids[handle] = (await h.seedAgent({ handle })).id;

@@ -1,4 +1,3 @@
-import type { HarnessDriver } from "@open-factory/harness";
 import {
   type AgentStatus,
   backgroundCounts,
@@ -8,6 +7,7 @@ import {
 } from "@open-factory/shared";
 import { mentionOf } from "@open-factory/shared/mentions";
 import { LOCAL_RUNTIME_DISABLED } from "../config.ts";
+import type { HarnessRegistry } from "../harnesses/types.ts";
 import type { AgentTokens } from "../mcp/tokens.ts";
 import type { Forward } from "../messaging/forwarder.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
@@ -36,7 +36,7 @@ export interface RuntimesDeps {
   /** The runtime of record (agent.yaml's `runtime`), read when a runtime loads and for the next start's checks. */
   configs: Pick<AgentConfigStore, "runtimeOf">;
   bus: EventBus;
-  driver: HarnessDriver;
+  harnesses: HarnessRegistry;
   prepareStart: PrepareStart;
   tokens: Pick<AgentTokens, "mint" | "revoke">;
   log: RuntimeLog;
@@ -68,7 +68,6 @@ export interface RuntimesDeps {
       ContainerManager,
       "ensure" | "ensureImage" | "stopIfRunning" | "forceRemove" | "remove"
     >;
-    claudeBin: string;
     /** I2 §6.2: a loaded Docker agent's `nextImage` comes from its effective config at load. */
     resolver: Pick<ConfigResolver, "effective">;
   };
@@ -238,7 +237,7 @@ export class AgentRuntimes {
       runtime: recorded,
       store: this.d.store,
       bus: this.d.bus,
-      driver: this.d.driver,
+      harnesses: this.d.harnesses,
       // I2 §6.2: every start reads its spawner's running config through here, so no wiring can leave it out.
       prepareStart: (agent, extra) =>
         this.d.prepareStart(agent, { ...extra, loaded: (id) => this.startedOf(id) }),
@@ -260,7 +259,6 @@ export class AgentRuntimes {
         ? {
             docker: {
               containers: this.d.docker.containers,
-              claudeBin: this.d.docker.claudeBin,
               onImageMissing: (ref: string) => this.supervisor.forgetImage(ref),
             },
           }

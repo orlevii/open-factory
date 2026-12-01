@@ -32,7 +32,7 @@ let kim: string;
 const MiB = 1024 * 1024;
 
 beforeAll(async () => {
-  t = await makeTestApp({ harnessDriver: new FakeDriver() });
+  t = await makeTestApp({ harnesses: { claude: { driver: new FakeDriver() } } });
   await t.seedAgent({ handle: "dev" });
   await t.seedAgent({ handle: "ops" });
   await t.seedAgent({ handle: "gone" });

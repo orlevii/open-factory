@@ -5,6 +5,7 @@ import { renderMentions } from "@open-factory/shared/mentions";
 import { asc, eq, inArray } from "drizzle-orm";
 import { type Config, LOCAL_RUNTIME_START_MESSAGE } from "../config.ts";
 import { type Vault, VaultError } from "../crypto/vault.ts";
+import type { HarnessRegistry } from "../harnesses/types.ts";
 import type { Neighborhood } from "../messaging/neighborhood.ts";
 import {
   type AgentRecord,
@@ -180,6 +181,7 @@ export async function deriveInheritance(
 export function createPrepareStart(d: {
   db: Db;
   config: Config;
+  harnesses: HarnessRegistry;
   vault: Vault;
   workspace: Workspace;
   resolver: ConfigResolver;
@@ -220,6 +222,7 @@ export function createPrepareStart(d: {
       }
 
       // The effective credential: the agent's own; a spawned agent's is its spawner's (§9).
+      const adapter = d.harnesses.get(config.harness);
       const cred = await credentialNamed(d.db, config.credential);
       const credentialId = cred.id;
       let credentialValue: string;
@@ -403,7 +406,7 @@ export function createPrepareStart(d: {
             configDir: prepared.configDir,
             handle: self.handle,
             ref,
-            credential: { kind: cred.kind, value: credentialValue },
+            credential: adapter.deliverCredential({ kind: cred.kind, value: credentialValue }),
             secrets,
             env: literals,
             agentUrl: d.config.agentUrl,
@@ -411,7 +414,8 @@ export function createPrepareStart(d: {
           },
           config.runtime,
         ),
-        bin: d.config.claudeBin,
+        bin: adapter.binary.host,
+        harness: { id: config.harness, permissionMode: config.permissionMode },
         config,
         mounts: prepared.mounts,
       });

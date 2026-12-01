@@ -28,7 +28,7 @@ test("buildApp canonicalizes FACTORY_HOME with realpath", async () => {
 });
 
 test("the agent listener is up after buildApp, its port reaches the config, and close revokes tokens then closes it", async () => {
-  const t = await makeTestApp({ harnessDriver: new FakeDriver() });
+  const t = await makeTestApp({ harnesses: { claude: { driver: new FakeDriver() } } });
   const port = t.app.agentListener.port;
   expect(port).toBeGreaterThan(0);
   expect(t.app.config.agentPort).toBe(port);
@@ -48,7 +48,7 @@ test("a FACTORY_AGENT_URL on the human port logs the upgrade warning", async () 
   const lines: string[] = [];
   // The human port is set here, not taken from the helper's default, and read back from the app's config.
   const t = await makeTestApp({
-    harnessDriver: new FakeDriver(),
+    harnesses: { claude: { driver: new FakeDriver() } },
     env: { PORT: "4719", FACTORY_AGENT_URL: "http://host.docker.internal:4719" },
     logStream: { write: (l) => void lines.push(l) },
   });
@@ -60,7 +60,7 @@ test("a FACTORY_AGENT_URL on the human port logs the upgrade warning", async () 
   }
   const quiet: string[] = [];
   const u = await makeTestApp({
-    harnessDriver: new FakeDriver(),
+    harnesses: { claude: { driver: new FakeDriver() } },
     logStream: { write: (l) => void quiet.push(l) },
   });
   await u.close();
@@ -110,7 +110,7 @@ const PERSISTENT_TOOLS = [
 
 test("tools per caller: spawner sees two more with the enum, others the messaging and task tools (spec §7.1, S8 §9)", async () => {
   const driver = new FakeDriver();
-  const t = await makeTestApp({ harnessDriver: driver });
+  const t = await makeTestApp({ harnesses: { claude: { driver } } });
   try {
     for (const [name, display] of [
       ["tech-lead", "Tech Lead"],
@@ -173,7 +173,7 @@ test("tools per caller: spawner sees two more with the enum, others the messagin
 
 test("a spawner's spawn_agent lists exactly its allowed profiles that exist and are valid; with none left it has only terminate_agent", async () => {
   const driver = new FakeDriver();
-  const t = await makeTestApp({ harnessDriver: driver });
+  const t = await makeTestApp({ harnesses: { claude: { driver } } });
   try {
     const profile = (name: string, yaml: string) => {
       const dir = path.join(t.factoryHome, "profiles", name);
@@ -238,7 +238,7 @@ test("an agent token never reaches the logs, on the agent listener or the REST A
   const lines: string[] = [];
   const driver = new FakeDriver();
   const t = await makeTestApp({
-    harnessDriver: driver,
+    harnesses: { claude: { driver } },
     logStream: { write: (l) => void lines.push(l) },
   });
   try {
@@ -268,7 +268,7 @@ test("an agent token never reaches the logs, on the agent listener or the REST A
 test("the member update debounce setting reaches the runtimes: 0 writes a member update at once", async () => {
   const driver = new FakeDriver();
   const t = await makeTestApp({
-    harnessDriver: driver,
+    harnesses: { claude: { driver } },
     factorySettings: { memberUpdateDebounceSeconds: 0 },
   });
   try {
@@ -293,7 +293,7 @@ test("the member update debounce setting reaches the runtimes: 0 writes a member
 test("a report's text reaches its manager naming the request it answers", async () => {
   const driver = new FakeDriver();
   const t = await makeTestApp({
-    harnessDriver: driver,
+    harnesses: { claude: { driver } },
     factorySettings: { memberUpdateDebounceSeconds: 0 },
   });
   try {

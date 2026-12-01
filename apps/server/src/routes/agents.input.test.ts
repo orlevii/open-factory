@@ -19,7 +19,7 @@ describe("I1 §5.1: raw session input", () => {
     { name: "reset", description: "(project)", argumentHint: "" },
   ];
   beforeAll(async () => {
-    s = await makeTestApp({ harnessDriver: drv });
+    s = await makeTestApp({ harnesses: { claude: { driver: drv } } });
     await s.seedAgent();
     const signedUp = await s.signUpUser({ handle: "orc" });
     or = { cookie: signedUp.cookie };

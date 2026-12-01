@@ -10,7 +10,7 @@ let or: string;
 let agentIds: Record<string, string>;
 const drv = new FakeDriver();
 beforeAll(async () => {
-  s = await makeTestApp({ harnessDriver: drv });
+  s = await makeTestApp({ harnesses: { claude: { driver: drv } } });
   agentIds = {
     dev: (await s.seedAgent({ handle: "dev" })).id,
     ops: (await s.seedAgent({ handle: "ops" })).id,
@@ -161,7 +161,7 @@ test("a hand-off that throws for one recipient is that recipient's start_failed,
 });
 
 test("start_failed keeps that recipient's row pending", async () => {
-  const t2 = await makeTestApp({ harnessDriver: new FakeDriver() });
+  const t2 = await makeTestApp({ harnesses: { claude: { driver: new FakeDriver() } } });
   try {
     // A missing secret: the key it names has no row, so the start fails.
     await t2.seedAgent({ handle: "bad", yaml: { secrets: { GH_TOKEN: "no-such-key" } } });

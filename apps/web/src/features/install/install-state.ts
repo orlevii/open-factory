@@ -113,3 +113,34 @@ export async function promptInstall(): Promise<"accepted" | "dismissed"> {
     refresh();
   }
 }
+
+let addToHomeOpen = false;
+const addToHomeListeners = new Set<() => void>();
+function setAddToHome(next: boolean) {
+  if (addToHomeOpen === next) return;
+  addToHomeOpen = next;
+  for (const fn of addToHomeListeners) fn();
+}
+
+/** Opens the iPhone Add to Home Screen steps (the strip's "Show me", the menu row, the Notifications sheet). */
+export function openAddToHome(): void {
+  setAddToHome(true);
+}
+export function closeAddToHome(): void {
+  setAddToHome(false);
+}
+
+const subscribeAddToHome = (fn: () => void) => {
+  addToHomeListeners.add(fn);
+  return () => {
+    addToHomeListeners.delete(fn);
+  };
+};
+
+export function useAddToHomeOpen(): boolean {
+  return useSyncExternalStore(
+    subscribeAddToHome,
+    () => addToHomeOpen,
+    () => false,
+  );
+}

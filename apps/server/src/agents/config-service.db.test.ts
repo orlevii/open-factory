@@ -41,6 +41,15 @@ const human: Actor = { kind: "human", ref: "k7x2m9qd", handle: "or" };
 /** A loaded runtime the test controls: whether a process runs, a pending restart, what it started with. */
 type FakeRt = { proc: boolean; pending: boolean; started?: Effective; changes?: string[] };
 const loaded = new Map<string, FakeRt>();
+/**
+ * The fake runtime's `config_changed` appends still in flight. `ConfigChanges` hands a loaded runtime's append to the
+ * runtime and never awaits it (the real one orders it on its job queue), so a read drains these first: otherwise a
+ * busy CI runner reads before the insert lands, or a late one lands in the next test.
+ */
+const appends: Promise<unknown>[] = [];
+const drainAppends = async () => {
+  while (appends.length) await Promise.all(appends.splice(0));
+};
 const requestRestart = vi.fn(async () => {});
 
 const library = {
@@ -51,9 +60,11 @@ const YAML = "harness: claude\nruntime: docker\ncredential: work\n";
 /** The factory's local-runtime gate (`FACTORY_ALLOW_LOCAL_RUNTIME`). */
 let localAllowed = true;
 const configFile = (f: string) => path.join(agentConfigDir(home, ref), f);
-const events = () =>
-  t.sql<{ payload: { by: string; changes: string[] } }[]>`
+const events = async () => {
+  await drainAppends();
+  return t.sql<{ payload: { by: string; changes: string[] } }[]>`
     select payload from session_events where agent_id = ${agentId} and type = 'config_changed' order by seq`;
+};
 const rowOf = async (): Promise<AgentRecord> => {
   const [r] = await t.db
     .select()
@@ -114,8 +125,10 @@ beforeAll(async () => {
       return {
         hasProcess: () => rt.proc,
         live: () => ({ restartPending: rt.pending, restartChanges: rt.changes ?? [] }),
-        appendConfigChanged: async (by: string, changes: string[]) => {
-          await eventStore.append(id, null, { type: "config_changed", by, changes });
+        appendConfigChanged: (by: string, changes: string[]) => {
+          const p = eventStore.append(id, null, { type: "config_changed", by, changes });
+          appends.push(p);
+          return p;
         },
       };
     },
@@ -160,6 +173,7 @@ afterAll(async () => {
   rmSync(home, { recursive: true, force: true });
 });
 beforeEach(async () => {
+  await drainAppends();
   loaded.clear();
   requestRestart.mockClear();
   localAllowed = true;
@@ -239,8 +253,12 @@ describe("secrets: ENV: key assignments through the one validator", () => {
       valueEnc: Buffer.from("x"),
     });
   });
-  const allEvents = () =>
-    t.sql<{ payload: unknown }[]>`select payload from session_events where agent_id = ${agentId}`;
+  const allEvents = async () => {
+    await drainAppends();
+    return t.sql<
+      { payload: unknown }[]
+    >`select payload from session_events where agent_id = ${agentId}`;
+  };
 
   test("a human assigning an existing key is saved", async () => {
     await saveYaml(`${YAML}secrets:\n  GH_TOKEN: github-token\n`, human);

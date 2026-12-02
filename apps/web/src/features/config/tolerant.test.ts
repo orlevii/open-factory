@@ -49,9 +49,12 @@ test("setAt keeps an emptied value where keep says so, at the leaf as at a conta
   expect(setAt({ mcpServers: { gh: { command: "x" } } }, ["mcpServers"], {}, keep)).toEqual({
     mcpServers: {},
   });
+  // A container emptied under a kept path stays, as it always did.
   expect(setAt({ mcpServers: { gh: {} } }, ["mcpServers", "gh"], undefined, keep)).toEqual({
     mcpServers: {},
   });
+  // `undefined` still removes the key, kept or not.
+  expect(setAt({ mcpServers: {} }, ["mcpServers"], undefined, keep)).toEqual({});
   // Without keep, an emptied leaf still goes.
   expect(setAt({ mcpServers: { gh: {} } }, ["mcpServers"], {})).toEqual({});
 });

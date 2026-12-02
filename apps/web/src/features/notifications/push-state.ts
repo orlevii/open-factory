@@ -101,6 +101,13 @@ export function bindPushDevices(client: QueryClient): () => void {
     if (devicesClient === client) devicesClient = undefined;
   };
 }
+/** Takes a row out of the cached list at once, so a refetch still in flight never shows a removed device. */
+const dropDeviceRow = (id: string) =>
+  devicesClient?.setQueryData(
+    pushDevicesQueryOptions.queryKey,
+    (old: { devices: PushDevice[] } | undefined) =>
+      old && { ...old, devices: old.devices.filter((d) => d.id !== id) },
+  );
 const devicesChanged = () =>
   void devicesClient?.invalidateQueries({ queryKey: pushDevicesQueryOptions.queryKey });
 
@@ -130,6 +137,8 @@ export function useSyncSettled(): boolean {
 
 // A later call to sync, turn on or reset supersedes one still awaiting the network.
 let epoch = 0;
+// The epoch a turn-off or reset claimed; while it is still current, nothing has asked for push again since.
+let offEpoch = -1;
 // Bumped by a reset: a sync that began before it must not mark the next user's state settled.
 let generation = 0;
 
@@ -276,7 +285,12 @@ async function remake(
   try {
     const id = await resubscribe(pm, publicKey, old, devices);
     devicesChanged();
-    if (mine !== epoch) return;
+    if (mine !== epoch) {
+      // Turned off or signed out meanwhile: what was just made belongs to no one now. (Turning on again
+      // owns the subscription it asks for; leave that one alone.)
+      if (epoch === offEpoch) await discard(pm, id);
+      return;
+    }
     flag.set(true);
     set({ kind: "on", id });
   } catch {
@@ -285,6 +299,19 @@ async function remake(
     devicesChanged();
     if (mine === epoch) set({ kind: "stopped" });
   }
+}
+
+/** Drops a subscription made by a flow that was superseded: the browser's and the server's. */
+async function discard(pm: PushManager, id: string) {
+  await quietly(pm.getSubscription().then((sub) => sub?.unsubscribe()));
+  await quietly(
+    apiFetch(`/api/push/subscriptions/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      schema: z.undefined(),
+    }),
+  );
+  setEndpoint(undefined);
+  devicesChanged();
 }
 
 /** Only from a click: the permission prompt needs one. */
@@ -326,7 +353,7 @@ export async function turnOn(): Promise<void> {
 
 export async function turnOff(): Promise<void> {
   const id = state.kind === "on" ? state.id : undefined;
-  ++epoch;
+  offEpoch = ++epoch;
   if (id !== undefined) {
     await quietly(
       apiFetch(`/api/push/subscriptions/${encodeURIComponent(id)}`, {
@@ -337,6 +364,7 @@ export async function turnOff(): Promise<void> {
   }
   await quietly(manager().then((pm) => pm.getSubscription().then((sub) => sub?.unsubscribe())));
   flag.set(false);
+  if (id !== undefined) dropDeviceRow(id);
   setEndpoint(undefined);
   devicesChanged();
   set(off);
@@ -360,13 +388,15 @@ export async function sendTest(): Promise<"sent" | "gone" | "error"> {
 
 /** Sign-out: forget the switch here and drop the browser subscription. The server row goes with the session. */
 export async function resetPush(): Promise<void> {
-  ++epoch;
+  offEpoch = ++epoch;
   ++generation;
   syncing = undefined;
   syncAgain = false;
   flag.set(false);
   markSettled(false);
   setEndpoint(undefined);
+  // The next person to sign in on this tab must not see this user's devices while theirs load.
+  devicesClient?.removeQueries({ queryKey: pushDevicesQueryOptions.queryKey });
   set(off);
   await quietly(manager().then((pm) => pm.getSubscription().then((sub) => sub?.unsubscribe())));
 }

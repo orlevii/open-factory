@@ -483,6 +483,75 @@ describe("this browser's own endpoint", () => {
   });
 });
 
+describe("the devices list around a change", () => {
+  const KEY_ = ["push-devices"];
+  async function bound() {
+    vi.resetModules();
+    const push = await import("./push-state");
+    const { QueryClient } = await import("@tanstack/react-query");
+    const qc = new QueryClient();
+    push.bindPushDevices(qc);
+    return { push, qc };
+  }
+
+  test("turning off takes this device's row out of the cached list at once", async () => {
+    localStorage.setItem("of-push", "1");
+    browser({ permission: "granted", existing: { endpoint: "https://push.example/e" } });
+    const list = [
+      device("dev1", "https://push.example/e"),
+      device("dev2", "https://push.example/o"),
+    ];
+    server(list);
+    const { push, qc } = await bound();
+    await act(() => push.syncPush());
+    qc.setQueryData(KEY_, { devices: list });
+    await act(() => push.turnOff());
+    expect((qc.getQueryData(KEY_) as { devices: Device[] }).devices.map((d) => d.id)).toEqual([
+      "dev2",
+    ]);
+  });
+
+  test("sign-out drops the cached devices so the next user never sees them", async () => {
+    browser({ permission: "granted" });
+    server();
+    const { push, qc } = await bound();
+    qc.setQueryData(KEY_, { devices: [device("dev1", "https://push.example/e")] });
+    await act(() => push.resetPush());
+    expect(qc.getQueryData(KEY_)).toBeUndefined();
+  });
+
+  test("a re-subscribe overtaken by turning off leaves no subscription and no server row", async () => {
+    localStorage.setItem("of-push", "1");
+    const b = browser({
+      permission: "granted",
+      existing: { endpoint: "https://push.example/e", key: OTHER_KEY },
+    });
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const api = server([device("dev1", "https://push.example/e")], {
+      "POST /api/push/subscriptions": async (body) => {
+        const { endpoint, deviceName } = body as { endpoint: string; deviceName: string };
+        await gate;
+        return json({ id: "dev-new", endpoint, deviceName, lastNotifiedAt: null }, 201);
+      },
+      "DELETE /api/push/subscriptions/dev1": () => json(null, 204),
+      "DELETE /api/push/subscriptions/dev-new": () => json(null, 204),
+    });
+    const { push } = await bound();
+    await act(async () => {
+      const sync = push.syncPush();
+      await vi.waitFor(() => expect(b.pushManager.subscribe).toHaveBeenCalled());
+      await push.turnOff();
+      release();
+      await sync;
+    });
+    expect(b.held()).toBeNull();
+    expect(
+      api.calls.some((c) => c.method === "DELETE" && c.url === "/api/push/subscriptions/dev-new"),
+    ).toBe(true);
+  });
+});
+
 describe("resetPushWithin", () => {
   afterEach(() => vi.useRealTimers());
 

@@ -25,6 +25,8 @@ function parseLast(raw: string): HarnessId | undefined {
  */
 export function useHarnessOptions(): {
   options: HarnessOption[] | undefined;
+  /** Both lists are still on their way (a failed one is not pending: the form then goes on without options). */
+  pending: boolean;
   usable: HarnessOption[];
   preferred: HarnessId | undefined;
   remember(id: HarnessId): void;
@@ -52,5 +54,11 @@ export function useHarnessOptions(): {
     return usable.find((o) => o.credentialCount > 0)?.id ?? usable[0]?.id;
   }, [last, usable]);
 
-  return { options, usable, preferred, remember: setLast };
+  return {
+    options,
+    pending: harnesses.isPending || credentials.isPending,
+    usable,
+    preferred,
+    remember: setLast,
+  };
 }

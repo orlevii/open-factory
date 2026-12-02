@@ -119,7 +119,7 @@ export function AddCredentialForm({
   const { data: view } = useQuery({ ...signInQueryOptions, select: formView });
   const restoring = view?.restoring ?? false;
   const available = view?.available ?? true;
-  const { options, preferred, remember } = useHarnessOptions();
+  const { options, pending: optionsPending, preferred, remember } = useHarnessOptions();
   const [pickedHarness, setPickedHarness] = useState<HarnessId>();
   const pickedId = pickedHarness ?? preferred;
   const harness =
@@ -128,8 +128,8 @@ export function AddCredentialForm({
       : fixed;
   // A value typed for another harness is not this one's: it reads as empty (never POSTed to the wrong provider).
   const values = stored.harness === harness.id ? stored.values : { paste_token: "", api_key: "" };
-  // `pick` waits for the harness list: until then which harness this is isn't known, so nothing is asked for.
-  const harnessPending = pick !== undefined && options === undefined;
+  // `pick` waits for the harness list (a failed one is not waited for): until then which harness this is isn't known, so nothing is asked for.
+  const harnessPending = pick !== undefined && optionsPending;
   // Derived in render: unavailable sign-in falls back to Paste a token, so no footer shows a dead primary (R1).
   // Codex's ChatGPT sign-in is offered by the sign-in route's own answer; a failed or pending GET offers nothing.
   const { data: codexStatus } = useQuery({

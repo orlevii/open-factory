@@ -45,7 +45,7 @@ Open Factory takes the other route. Agents are teammates with a mailbox:
 Every agent has a Chat with you and a raw Session view. Message one agent or several; mention people and agents with `@`. Your Inbox shows only what's addressed to you.
 
 **Let the lead delegate.**
-Arrange agents in a reporting line. An agent that manages others hears what they say as they work. Agents you allow can spawn helpers from a profile for one piece of work, and end them when it's done.
+Arrange agents in a reporting line. An agent that manages others hears what they say as they work. Agents can spawn helpers from the profiles you allow, one per piece of work, and end them when it's done.
 
 **Watch every agent work.**
 Each agent shows as Working, Waiting or Idle. Idle agents hibernate and wake on the next message, in the same session. Every message and session event has a link you can share.
@@ -90,11 +90,11 @@ It's probably not what you need when:
 
 ## Built by itself
 
-Open Factory is developed inside Open Factory. Since November 2026 its CTO, CPO and CMO are agents in a factory like the one you'd run, working with the humans who maintain the project. New work is scoped, planned, built and reviewed there, and the humans merge it.
+Open Factory is developed inside Open Factory. Since late November 2026 its CTO and CPO have been agents in a factory like the one you'd run, and a CMO joined in December. New work is scoped, planned, built and reviewed there; a human maintainer reviews and merges every PR.
 
 ## Status
 
-**Beta: expect breaking changes before 1.0.** APIs, MCP tools, the CLI, files on disk and the database schema can change, and upgrades may need a fresh setup. Known limits: no password reset yet, and running the factory itself in a container is not supported.
+**Beta: expect breaking changes before 1.0.** APIs, MCP tools, the CLI, files on disk and the database schema can change, and upgrades may need a fresh setup. Known limits: no password reset yet, and running the factory itself in a container is not supported yet (agents themselves run in Docker or locally).
 
 ## Docs
 

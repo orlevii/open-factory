@@ -10,6 +10,7 @@ import { useFileRoot } from "@/features/files/root";
 import { useMarkdownView } from "@/features/files/use-markdown-view";
 import { skillQueryOptions } from "@/lib/library";
 import { RunsCode } from "./runs-code";
+import { FrontmatterError } from "./skill-states";
 import { UsersList } from "./users-list";
 
 const H = "mb-2 text-xs font-medium text-muted-foreground";
@@ -57,6 +58,7 @@ export function SkillOverview({ group, name }: { group: string; name: string }) 
   const detail = useQuery(skillQueryOptions(group, name)).data;
   return (
     <div className="max-w-3xl space-y-4 pb-4">
+      {detail?.frontmatterError && <FrontmatterError error={detail.frontmatterError} />}
       {detail?.description && (
         <p className="text-sm">
           <UntrustedProse text={detail.description} />

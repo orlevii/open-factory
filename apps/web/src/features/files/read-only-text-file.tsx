@@ -1,6 +1,7 @@
 import type { EditorState } from "@codemirror/state";
 import type { OpenFile } from "@open-factory/shared";
 import { type ReactNode, useId, useRef } from "react";
+import type { Diag } from "@/components/code-editor/code-editor-setup";
 import { CodeSurface } from "@/components/code-editor/code-surface";
 import type { TextView } from "@/features/files/editable-text-file";
 import { FileStrip } from "@/features/files/file-strip";
@@ -20,11 +21,14 @@ export function ReadOnlyTextFile({
   file,
   view,
   drill,
+  forceSource,
 }: {
   path: string;
   file: OpenFile;
   view: TextView;
   drill: boolean;
+  /** Shows a markdown file as Source only, with these diagnostics (an unusable SKILL.md). */
+  forceSource?: { diagnostics: readonly Diag[] };
 }) {
   const root = useFileRoot();
   const name = nameOf(path);
@@ -53,7 +57,7 @@ export function ReadOnlyTextFile({
         onChange={NOOP}
         fileKey={path}
         states={states}
-        diagnostics={NO_DIAGNOSTICS}
+        diagnostics={forceSource?.diagnostics ?? NO_DIAGNOSTICS}
         readOnly
         wrap
       />
@@ -64,7 +68,13 @@ export function ReadOnlyTextFile({
     <Pane>
       <PathStrip path={path} linkTarget={file.linkTarget} drill={drill} />
       {md ? (
-        <MarkdownFile path={path} text={view.content} strip={strip} source={source} />
+        <MarkdownFile
+          path={path}
+          text={view.content}
+          strip={strip}
+          source={source}
+          forceSource={forceSource}
+        />
       ) : (
         <>
           {strip(null)}

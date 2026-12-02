@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import type { Diag } from "@/components/code-editor/code-editor-setup";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { visibleControls } from "@/components/untrusted-text";
@@ -35,6 +36,9 @@ import { useFileDraft } from "@/features/files/use-file-draft";
 /** The latest text a path showed: while a draft is held, the disk's later answers don't unmount its editor. */
 type Shown = { path: string; file: Opened; view: TextView };
 
+/** A path the viewer shows as Source only (an unusable SKILL.md), with the diagnostics to show on it. */
+type ForceSource = { path: string; diagnostics: readonly Diag[] };
+
 type Gone = { when(error: unknown): boolean; render: ReactNode };
 
 /** The editable pane tells the browser whether it holds edits (or an Undo): a gone root doesn't replace those. */
@@ -49,6 +53,7 @@ export function FileBrowser({
   overview,
   treeFooter,
   gone,
+  forceSource,
 }: {
   path: string;
   /** The page's header row(s) above the body (PageHeader with its actions slot). */
@@ -61,6 +66,8 @@ export function FileBrowser({
   treeFooter?: ReactNode;
   /** Replaces the body when the root itself is gone (WorkspaceDeleted, SkillGone). */
   gone?: Gone;
+  /** Read-only roots: a path shown as Source only, with diagnostics. */
+  forceSource?: ForceSource;
 }) {
   const root = useFileRoot();
   const file = useQuery(openFileQuery(root, path));
@@ -106,7 +113,14 @@ export function FileBrowser({
                   gone={gone}
                 />
               ) : (
-                <ViewerPane path={path} file={file} drill={drill} overview={overview} gone={gone} />
+                <ViewerPane
+                  path={path}
+                  file={file}
+                  drill={drill}
+                  overview={overview}
+                  gone={gone}
+                  forceSource={forceSource}
+                />
               )}
             </HeldDraftContext>
           </div>
@@ -148,10 +162,25 @@ type PaneProps = {
 };
 
 /** A root that can't be saved: a text answer shows straight from the query. */
-function ViewerPane({ path, file, drill, overview, gone }: PaneProps) {
+function ViewerPane({
+  path,
+  file,
+  drill,
+  overview,
+  gone,
+  forceSource,
+}: PaneProps & { forceSource: ForceSource | undefined }) {
   const view = file.data?.view;
   if (file.data && view?.kind === "text") {
-    return <ReadOnlyTextFile path={path} file={file.data} view={view} drill={drill} />;
+    return (
+      <ReadOnlyTextFile
+        path={path}
+        file={file.data}
+        view={view}
+        drill={drill}
+        forceSource={forceSource?.path === path ? forceSource : undefined}
+      />
+    );
   }
   return <QueryPane path={path} file={file} drill={drill} overview={overview} gone={gone} />;
 }

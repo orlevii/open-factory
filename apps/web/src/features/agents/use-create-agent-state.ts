@@ -33,7 +33,7 @@ import {
   toCreateBody,
 } from "@/features/agents/agent-form-state";
 import { agentsListQueryOptions } from "@/features/agents/api";
-import { useTakenNames } from "@/features/agents/derive-handle";
+import { deriveHandle, useTakenNames } from "@/features/agents/derive-handle";
 import { localRiskCopy } from "@/features/agents/local-risk";
 import type { MissingSecret } from "@/features/agents/profile-field";
 import { effortLabel } from "@/features/config/effort-field";
@@ -295,6 +295,9 @@ export function useCreateAgentState({
   const credentialUsable =
     Boolean(choice.credential) || (credentialNames.length === 1 && !profileCredentialMissing);
   const riskOpen = Boolean(localRisk) && eff.runtime === "local";
+  // A typed handle that is taken: the free one the line offers (`Try @…`). Only once the taken names have answered.
+  const handleSuggestion =
+    d.handleTouched && taken && handleTaken(d.handle) ? deriveHandle(d.handle, taken) : undefined;
   const summary = moreSummary(eff);
   const rows = useModelRows(harnessId ?? null, choice.model);
   const modelRows = { ...rows, ...defaultLabels(rows.models, choice.model) };
@@ -313,7 +316,9 @@ export function useCreateAgentState({
   function check(f: Field, v: CreateDraft): string | undefined {
     switch (f) {
       case "handle": {
-        if (v.handle.trim() === "") return CREATE_MSG.addHandle;
+        // The effective handle. A blank display name says so on its own; the empty handle it derives is no second complaint.
+        if (v.handle.trim() === "")
+          return v.displayName.trim() === "" ? undefined : CREATE_MSG.addHandle;
         const r = handleSchema.safeParse(v.handle);
         return r.success ? handleTaken(v.handle) : FORM_MSG.handleSyntax;
       }
@@ -392,15 +397,13 @@ export function useCreateAgentState({
       runtime: opens ? localRiskCopy(current?.label ?? "").announce : "",
     }));
   };
+  /** The handle follows the display name again (Match name, Esc, or an emptied field). */
+  const resumeHandle = () =>
+    patch("handle", { ...edit(latest.current, "handle", ""), handleTouched: false });
   const set = {
     // Emptying the handle gives it back to the display name.
     handle: (v: string) =>
-      patch(
-        "handle",
-        v === ""
-          ? { ...edit(latest.current, "handle", ""), handleTouched: false }
-          : edit(latest.current, "handle", v),
-      ),
+      v === "" ? resumeHandle() : patch("handle", edit(latest.current, "handle", v)),
     manager: (v: string | null) => patch("reportsTo", { ...latest.current, managerRef: v ?? "" }),
     displayName: (v: string) => patch("displayName", edit(latest.current, "displayName", v)),
     description: (v: string) => patch("description", edit(latest.current, "description", v)),
@@ -567,8 +570,11 @@ export function useCreateAgentState({
     d: eff,
     summary,
     label: submitLabel(eff.handle),
-    /** The handle the user typed: the Handle input shows it, so typing never appends to a derived value. */
+    /** The handle the user typed (the address line shows it once touched). */
     handleInput: d.handle,
+    /** A free handle to offer when the typed one is taken. */
+    handleSuggestion,
+    resumeHandle,
     /** The model, effort and credential of the harness the form shows (its own memory). */
     choice,
     set,

@@ -23,12 +23,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  DescriptionField,
-  DisplayNameField,
-  HandleField,
-  ManagerField,
-} from "@/features/agents/identity";
+import { AddressLine } from "@/features/agents/address-line";
+import { DescriptionField, DisplayNameField, ManagerField } from "@/features/agents/identity";
 import { LocalRiskBlock, useFullAccess } from "@/features/agents/local-risk";
 import { MissingSecretLine, ProfileField, ProfileSummary } from "@/features/agents/profile-field";
 import type { CreateAgentState } from "@/features/agents/use-create-agent-state";
@@ -138,7 +134,7 @@ function Harness() {
   );
 }
 
-/** Display name (required), then the handle it derives. The first field to type in; the sheet focuses it on open. */
+/** Display name (required), then the address it derives: the line reads `Handle @backend-dev · Change`. The sheet focuses the name on open. */
 function Identity() {
   const s = useCreate();
   return (
@@ -150,12 +146,15 @@ function Identity() {
         error={s.errors.displayName}
         help={s.fromNote("displayName")}
       />
-      <HandleField
-        mode="create"
-        value={s.handleInput}
-        onChange={s.set.handle}
+      <AddressLine
+        name={s.d.displayName}
+        handle={s.handleInput}
+        handleTouched={s.d.handleTouched}
+        onHandle={s.set.handle}
+        onResume={s.resumeHandle}
         onBlur={() => s.blur("handle")}
         error={s.errors.handle}
+        suggestion={s.handleSuggestion}
       />
     </>
   );

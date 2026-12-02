@@ -83,6 +83,12 @@ const warm = (qc: QueryClient, profile?: string) =>
 const sheet = () => screen.findByRole("dialog", { name: "New agent" });
 const displayName = () => screen.getByRole("textbox", { name: "Display name" }) as HTMLInputElement;
 const handle = () => screen.getByRole("textbox", { name: "Handle" }) as HTMLInputElement;
+/** Opens the address line with Change and replaces its value (the derived one, when it still follows the name). */
+const changeHandle = async (value: string) => {
+  await userEvent.click(screen.getByRole("button", { name: "Change" }));
+  await userEvent.tripleClick(handle());
+  await userEvent.keyboard(value);
+};
 const more = () => screen.getByRole("button", { name: "More options" });
 const create = () => screen.getByRole("button", { name: /^(Create agent|Create @.+|Creating…)$/ });
 const managerTrigger = () => screen.getByRole("combobox", { name: "Manager" });
@@ -122,6 +128,16 @@ test("empty: the More options summary reads a line of the defaults, and describe
   await open();
   expect(screen.getByText("No description · default kit · spawning off")).toBeInTheDocument();
   expect(more()).toHaveAccessibleDescription("No description · default kit · spawning off");
+});
+
+test("More options holds Description, Kits and May spawn, and no Projects or manage-org", async () => {
+  await open();
+  await openMore();
+  expect(screen.getByRole("textbox", { name: "Description" })).toBeInTheDocument();
+  expect(screen.getByText("Kits", { selector: "p" })).toBeInTheDocument();
+  expect(screen.getByText("May spawn", { selector: "p" })).toBeInTheDocument();
+  expect(screen.queryByText("Projects")).toBeNull();
+  expect(screen.queryByRole("checkbox", { name: /manage the org/i })).toBeNull();
 });
 
 test("with exactly one credential it is preselected and Create sends it", async () => {
@@ -168,7 +184,7 @@ test("a handle and a manager post exactly { harness, handle, reportsTo }", async
 test("a typed field the user set is sent: display name, a handle, description", async () => {
   const { api } = await open({ extra: createdRoutes() });
   await userEvent.type(displayName(), "Dev One");
-  await userEvent.type(handle(), "dev");
+  await changeHandle("dev");
   await openMore();
   await userEvent.type(screen.getByRole("textbox", { name: "Description" }), "Writes code");
   await userEvent.click(create());
@@ -364,10 +380,47 @@ test("error: a display name that derives no handle focuses Handle with Add a han
   expect(screen.getByText("Add a handle.")).toBeInTheDocument();
 });
 
+test("typing a display name derives the handle and the submit says Create @backend-dev", async () => {
+  await open();
+  await userEvent.type(displayName(), "Backend dev");
+  expect(screen.getByText("@backend-dev", { selector: "b" })).toBeInTheDocument();
+  expect(create()).toHaveTextContent("Create @backend-dev");
+});
+
+test("a display name whose handle is taken creates as -2 and the line says so", async () => {
+  const { api } = await open({
+    agents: [agentSummary({ handle: "backend-dev" })],
+    extra: createdRoutes(),
+  });
+  await userEvent.type(displayName(), "Backend dev");
+  expect(screen.getByText(/@backend-dev is taken\./)).toBeInTheDocument();
+  await userEvent.click(create());
+  await waitFor(() => expect(posts(api)).toHaveLength(1));
+  expect(posts(api)[0]?.body).toMatchObject({ handle: "backend-dev-2" });
+});
+
+test("Change, then a taken handle offers Try @dev-2 as a button", async () => {
+  await open({ agents: [agentSummary({ handle: "dev" })] });
+  await userEvent.type(displayName(), "Dev One");
+  await changeHandle("dev");
+  await userEvent.tab();
+  expect(await screen.findByText("Handle taken.")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "@dev-2" }));
+  expect(handle()).toHaveValue("dev-2");
+  expect(create()).toHaveTextContent("Create @dev-2");
+});
+
+test("an empty display name focuses Display name with Enter a display name. on Create", async () => {
+  await open();
+  await userEvent.click(create());
+  expect(displayName()).toHaveFocus();
+  expect(screen.getByText("Enter a display name.")).toBeInTheDocument();
+});
+
 test("emptying a typed handle gives it back to the display name", async () => {
   await open();
   await userEvent.type(displayName(), "Dev One");
-  await userEvent.type(handle(), "custom");
+  await changeHandle("custom");
   expect(create()).toHaveTextContent("Create @custom");
   await userEvent.clear(handle());
   expect(create()).toHaveTextContent("Create @dev-one");
@@ -375,14 +428,14 @@ test("emptying a typed handle gives it back to the display name", async () => {
 
 test("error: a malformed handle is refused on blur", async () => {
   await open();
-  await userEvent.type(handle(), "Bad Name");
+  await changeHandle("Bad Name");
   await userEvent.tab();
   expect(await screen.findByText("Use a–z, 0–9 and -.")).toBeInTheDocument();
 });
 
 test("error: a taken handle is refused on blur", async () => {
   await open({ agents: [agentSummary({ handle: "dev" })] });
-  await userEvent.type(handle(), "dev");
+  await changeHandle("dev");
   await userEvent.tab();
   expect(await screen.findByText("Handle taken.")).toBeInTheDocument();
 });
@@ -413,13 +466,13 @@ test("error: a 409 on submit sets Handle taken, focuses Handle and raises no toa
 test("a 24-character handle: the button keeps all of it; at 40 it says Create agent (D4)", async () => {
   await open();
   const fits = "a".repeat(24);
-  await userEvent.type(handle(), fits);
+  await changeHandle(fits);
   expect(create()).toHaveTextContent(`Create @${fits}`);
   await userEvent.type(handle(), "a".repeat(16));
   expect(create()).toHaveTextContent(/^Create agent$/);
 });
 
-test("error: a description over the limit uses the agent description's copy", async () => {
+test("a description over 500 characters is refused with its copy", async () => {
   await open();
   await userEvent.type(displayName(), "dev");
   await openMore();
@@ -645,7 +698,7 @@ test("narrow: the sheet is the bottom drawer and focus goes to it, not the keybo
   await open();
   const content = document.querySelector("[data-slot=drawer-content]");
   expect(content).not.toBeNull();
-  expect(handle()).not.toHaveFocus();
+  expect(screen.queryByRole("textbox", { name: "Handle" })).toBeNull();
   expect(create()).toBeInTheDocument();
 });
 

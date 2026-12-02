@@ -266,9 +266,20 @@ export function useCreateAgentState({
     notes.credential = MSG.credentialDeleted;
 
   const credentialNames = (harnessCredentials ?? []).map((c) => c.name);
+  // The credential the From profile named that doesn't exist, and the user hasn't picked another since: the field stays empty and says why.
+  const wanted = config?.credential;
+  const profileCredentialMissing = Boolean(
+    d.profile &&
+      wanted &&
+      credentials &&
+      !credentials.some((c) => c.name === wanted && c.harness === config?.harness) &&
+      (!stored.credential || stored.credential === wanted),
+  );
   // The only credential is preselected: shown and sent without being stored in the draft (it is not an edit).
+  // Not while a profile's missing credential is unresolved: the user chooses, with the warning showing.
   let credential = notes.credential ? undefined : stored.credential;
-  if (!credential && credentialNames.length === 1) credential = credentialNames[0];
+  if (!credential && !profileCredentialMissing && credentialNames.length === 1)
+    credential = credentialNames[0];
   // The credential the From profile named, still the one picked: the form says where it came from.
   const credentialFromProfile = isFromProfile(d, "credential");
   /** What the form shows and submits: the signed-in human manages it unless another manager was picked. */
@@ -281,7 +292,8 @@ export function useCreateAgentState({
   const choice: Choices = harnessId ? choicesOf(eff, harnessId) : {};
   const noCredentials = harnessCredentials !== undefined && harnessCredentials.length === 0;
   // Unpicked, the only credential stands in; none or several need a pick.
-  const credentialUsable = Boolean(choice.credential) || credentialNames.length === 1;
+  const credentialUsable =
+    Boolean(choice.credential) || (credentialNames.length === 1 && !profileCredentialMissing);
   const riskOpen = Boolean(localRisk) && eff.runtime === "local";
   const summary = moreSummary(eff);
   const rows = useModelRows(harnessId ?? null, choice.model);
@@ -289,16 +301,9 @@ export function useCreateAgentState({
   // The kits the draft names that no longer exist (a profile's kit that was removed): each says so, with Remove.
   const kitNames = kits.data?.kits.map((k) => k.name);
   const missingKits = kitNames ? d.kits.filter((k) => !kitNames.includes(k)) : [];
-  // The credential the From profile named that doesn't exist: the field stays empty and says why.
-  const wanted = config?.credential;
-  const credentialWarning =
-    d.profile &&
-    wanted &&
-    !choice.credential &&
-    credentials &&
-    !credentials.some((c) => c.name === wanted && c.harness === config?.harness)
-      ? `Profile ${d.profile} names the credential ${wanted}, which doesn't exist.`
-      : undefined;
+  const credentialWarning = profileCredentialMissing
+    ? `Profile ${d.profile} names the credential ${wanted}, which doesn't exist.`
+    : undefined;
   /** "From <profile>." under a field the profile filled and the user hasn't edited. */
   const fromNote = (field: Parameters<typeof isFromProfile>[1]): string | undefined => {
     const p = isFromProfile(d, field);
@@ -485,7 +490,7 @@ export function useCreateAgentState({
     if (guards.block()) return "nothing";
     if (!f.submit()) return "invalid";
     if (noCredentials) {
-      // Nothing to create with (Create is disabled, so only a stray submit gets here): Add credential is the way on.
+      // Nothing to create with: Create opens the inline Add credential rather than sending.
       credentialAdd.show();
       return "nothing";
     }

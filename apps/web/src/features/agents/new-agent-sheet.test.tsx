@@ -1124,6 +1124,21 @@ test("a profile naming a missing credential leaves Credential empty with a warni
   expect(screen.getByRole("combobox", { name: "Credential" })).not.toHaveTextContent(/work|prod/);
 });
 
+test("a profile naming a missing credential warns even when the harness has exactly one other credential, and does not preselect it", async () => {
+  const { api } = await open({
+    credentials: [credential("only")],
+    profiles: [profileSummary("lead")],
+    details: { lead: profileDetail(profileConfig({ credential: "gone" })) },
+    extra: createdRoutes(),
+  });
+  await pickProfileByName(/lead/);
+  expect(await screen.findByText(/names the credential gone/)).toBeInTheDocument();
+  expect(screen.getByRole("combobox", { name: "Credential" })).not.toHaveTextContent("only");
+  await userEvent.click(create());
+  expect(await screen.findByText("Pick a credential.")).toBeInTheDocument();
+  expect(posts(api)).toHaveLength(0);
+});
+
 test("a profile naming a missing kit shows Missing · Remove and opens More options", async () => {
   await open({
     profiles: [profileSummary("lead")],
@@ -1136,6 +1151,39 @@ test("a profile naming a missing kit shows Missing · Remove and opens More opti
   expect(document.querySelector("[data-kit=github]")?.textContent).not.toMatch(/Missing/);
   await userEvent.click(within(ghost).getByRole("button", { name: "Remove ghost" }));
   expect(document.querySelector("[data-kit=ghost]")).toBeNull();
+});
+
+test("Create with the only known harness not installed says so, and sends nothing", async () => {
+  const claude = harnessesBothBody.harnesses[0];
+  const { api, dialog } = await open({
+    extra: {
+      "GET /api/harnesses": () => json({ harnesses: [{ ...claude, installed: false }] }),
+      ...createdRoutes(),
+    },
+  });
+  await userEvent.type(displayName(), "dev");
+  await userEvent.click(create());
+  expect(
+    await within(dialog).findByText("Claude Code isn't installed on this server."),
+  ).toBeInTheDocument();
+  expect(posts(api)).toHaveLength(0);
+});
+
+test("Create before the installed harnesses are known says it is still checking, and sends nothing", async () => {
+  const { api, dialog } = await open({
+    extra: {
+      "GET /api/harnesses": () => json({ error: { code: "internal", message: "down" } }, 500),
+      ...createdRoutes(),
+    },
+  });
+  await userEvent.type(displayName(), "dev");
+  await userEvent.click(create());
+  expect(
+    await within(dialog).findByText(
+      "Still checking the installed harnesses. Try again in a moment.",
+    ),
+  ).toBeInTheDocument();
+  expect(posts(api)).toHaveLength(0);
 });
 
 test("Harness cards say each harness's credential state; the last used harness is preselected", async () => {
@@ -1156,13 +1204,16 @@ test("picking a harness with no credential opens the inline Add credential", asy
 test("switching harness says Model, effort and credential now use Codex. until the next edit, and switching back restores Claude's choices", async () => {
   await open(bothWorld({ extra: { ...modelsRoute, ...opusModels } }));
   await pickOption(screen.getByRole("combobox", { name: "Model" }), "Haiku");
+  await userEvent.type(displayName(), "Ada");
   await userEvent.click(radio("Codex"));
+  expect(displayName()).toHaveValue("Ada");
   expect(screen.getByText("Model, effort and credential now use Codex.")).toBeInTheDocument();
   expect(screen.getByRole("combobox", { name: "Model" })).toHaveTextContent(
     "Default (gpt-6.2-sol)",
   );
   await userEvent.click(radio("Claude Code"));
   expect(screen.getByRole("combobox", { name: "Model" })).toHaveTextContent("Haiku");
+  expect(displayName()).toHaveValue("Ada");
   expect(screen.getByText("Model, effort and credential now use Claude Code.")).toBeInTheDocument();
   await userEvent.type(displayName(), "x");
   expect(screen.queryByText(/now use/)).toBeNull();

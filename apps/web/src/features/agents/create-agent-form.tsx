@@ -30,12 +30,7 @@ import {
   ManagerField,
 } from "@/features/agents/identity";
 import { LocalRiskBlock, useFullAccess } from "@/features/agents/local-risk";
-import {
-  MissingSecretLine,
-  ProfileField,
-  type ProfileOption,
-  ProfileSummary,
-} from "@/features/agents/profile-field";
+import { MissingSecretLine, ProfileField, ProfileSummary } from "@/features/agents/profile-field";
 import type { CreateAgentState } from "@/features/agents/use-create-agent-state";
 import { effortLabel } from "@/features/config/effort-field";
 import { KitPicker } from "@/features/config/kits-section";
@@ -182,12 +177,12 @@ function Manager() {
 /** Start from: Blank or any profile of any harness; not rendered when no profile exists. The chosen profile's summary, and its missing secrets, sit below. */
 function StartFrom() {
   const s = useCreate();
-  const profiles: ProfileOption[] = useSuspenseQuery(profilesQueryOptions).data.profiles;
+  const profiles = useSuspenseQuery(profilesQueryOptions).data.profiles;
   // A local run on a harness with a `localRisk` (the server's list) is marked on its option (spec §17.1a).
   const harnessList = useQuery(harnessesQueryOptions).data;
   const fullAccess = new Set(
-    useSuspenseQuery(profilesQueryOptions)
-      .data.profiles.filter(
+    profiles
+      .filter(
         (p) => p.runtime === "local" && harnessList?.some((h) => h.id === p.harness && h.localRisk),
       )
       .map((p) => p.name),
@@ -399,7 +394,7 @@ function Credential() {
     />
   );
   if (s.noCredentials)
-    // Nothing to pick: the field is the action that adds one; it opens itself, and Create stays off until one exists.
+    // Nothing to pick: the field is the action that adds one; it opens itself, and Create opens it again until one exists.
     return (
       <div data-field="" className="grid min-w-0 gap-1.5">
         <p className="text-[0.8125rem] leading-none font-medium">Credential</p>

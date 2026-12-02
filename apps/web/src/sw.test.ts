@@ -132,6 +132,19 @@ describe("service worker", () => {
     expect(await response?.text()).toBe("offline page");
   });
 
+  test("a navigation with the offline page missing from the cache still gets a response", async () => {
+    const worker = loadWorker();
+    expect((await worker.navigate("navigate")).response).toBeInstanceOf(Response);
+  });
+
+  test("a proxy failure with the offline page missing passes the proxy's answer through", async () => {
+    const worker = loadWorker({
+      network: async () => new Response("bad gateway", { status: 502 }),
+    });
+    const { response } = await worker.navigate("navigate");
+    expect(response?.status).toBe(502);
+  });
+
   test.each([502, 503, 504])(
     "a navigation answered %i by a proxy gets the offline page",
     async (status) => {

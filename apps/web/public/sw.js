@@ -24,8 +24,12 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-function offline() {
-  return caches.open(OFFLINE_CACHE).then((cache) => cache.match(OFFLINE_URL));
+// The cached page, or `fallback()` when it isn't there (a cleared cache): respondWith must never get undefined.
+function offline(fallback) {
+  return caches
+    .open(OFFLINE_CACHE)
+    .then((cache) => cache.match(OFFLINE_URL))
+    .then((page) => page || fallback());
 }
 
 // Navigations only. Scripts, API calls and images are never intercepted.
@@ -33,8 +37,8 @@ self.addEventListener("fetch", (event) => {
   if (event.request.mode !== "navigate") return;
   event.respondWith(
     fetch(event.request).then(
-      (response) => (PROXY_FAILURES.includes(response.status) ? offline() : response),
-      offline,
+      (response) => (PROXY_FAILURES.includes(response.status) ? offline(() => response) : response),
+      () => offline(() => Response.error()),
     ),
   );
 });

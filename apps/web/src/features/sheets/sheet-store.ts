@@ -13,7 +13,8 @@ export type SheetSpec =
   | { kind: "save-as-profile"; agentRef: string }
   | { kind: "sign-in-again"; name: string }
   | { kind: "your-account" }
-  | { kind: "add-skills" };
+  | { kind: "add-skills" }
+  | { kind: "notifications" };
 
 /** A sheet stacked on top of a parent sheet, returning a name to it. */
 export type ChildSpec =

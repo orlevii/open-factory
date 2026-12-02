@@ -66,6 +66,30 @@ export function usePushState(): PushState {
   );
 }
 
+let settled = false;
+const settleListeners = new Set<() => void>();
+const markSettled = (next: boolean) => {
+  if (settled === next) return;
+  settled = next;
+  for (const fn of settleListeners) fn();
+};
+/** False until the first sync after load (or sign-in) has read the browser and the server: until then the store's
+ *  "off" is only its starting value, so the switch waits instead of flashing Off and then On. True at once where
+ *  this browser can't take push (nothing will sync). */
+export function useSyncSettled(): boolean {
+  const done = useSyncExternalStore(
+    (fn) => {
+      settleListeners.add(fn);
+      return () => {
+        settleListeners.delete(fn);
+      };
+    },
+    () => settled,
+    () => false,
+  );
+  return done || detectSupport().kind !== "ok";
+}
+
 // A later call to sync, turn on or reset supersedes one still awaiting the network.
 let epoch = 0;
 
@@ -150,6 +174,7 @@ export function syncPush(): Promise<void> {
     } while (syncAgain);
   })().finally(() => {
     syncing = undefined;
+    markSettled(true);
   });
   return syncing;
 }
@@ -274,6 +299,7 @@ export async function sendTest(): Promise<"sent" | "gone" | "error"> {
 export async function resetPush(): Promise<void> {
   ++epoch;
   flag.set(false);
+  markSettled(false);
   set(off);
   await quietly(manager().then((pm) => pm.getSubscription().then((sub) => sub?.unsubscribe())));
 }

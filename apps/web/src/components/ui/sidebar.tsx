@@ -182,7 +182,7 @@ function Sidebar({
         <DrawerContent
           data-sidebar="sidebar"
           data-mobile="true"
-          className="bg-sidebar p-0 text-sidebar-foreground"
+          className="bg-sidebar px-0 text-sidebar-foreground"
           style={
             {
               "--sidebar-width": SIDEBAR_WIDTH_MOBILE,

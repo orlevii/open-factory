@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { PageHeader } from "@/components/page-header";
 import { visibleControls } from "@/components/untrusted-text";
 import { FileBrowser } from "@/features/files/file-browser";
+import { nameOf } from "@/features/files/paths";
 import { FileRootProvider } from "@/features/files/root";
 import { skillRoot } from "@/features/skills/skill-root";
 import { libraryQueryOptions, skillQueryOptions } from "@/lib/library";
@@ -15,6 +16,8 @@ const selectPinned = (group: string) => (data: SkillGroupsResponse) =>
 export function SkillPage({ group, name, path }: { group: string; name: string; path: string }) {
   const pinned = useQuery({ ...libraryQueryOptions, select: selectPinned(group) }).data ?? false;
   const title = visibleControls(name);
+  const documentTitle =
+    path === "" ? `${title} · Skills` : `${visibleControls(nameOf(path))} · ${title} · Skills`;
   return (
     <FileRootProvider root={skillRoot(group, name, pinned)}>
       <FileBrowser
@@ -22,7 +25,7 @@ export function SkillPage({ group, name, path }: { group: string; name: string; 
         header={(refresh) => (
           <PageHeader
             title={title}
-            documentTitle={`${title} · Skills`}
+            documentTitle={documentTitle}
             titleClassName="font-mono"
             actions={refresh ?? undefined}
           />

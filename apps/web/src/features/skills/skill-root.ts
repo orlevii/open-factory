@@ -4,6 +4,7 @@ import type { FileRoot } from "@/features/files/root";
 import { skillHref } from "@/features/skills/skill-link";
 
 const TEXT_CAP = 256 * 1024;
+// Grows by one small object per skill visited in this tab; never evicted (a tab sees a handful).
 const roots = new Map<string, FileRoot>();
 
 /** A skill's folder as a read-only file root. One object per skill and pin state, so the context value is stable.

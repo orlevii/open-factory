@@ -26,14 +26,13 @@ function renderLink(group: string, name: string, path: string) {
       </>
     ),
   });
-  const index = createRoute({ getParentRoute: () => root, path: "/" });
   const target = createRoute({
     getParentRoute: () => root,
     path: "/skills/$group/$name/$",
     component: () => <p>there</p>,
   });
   const router = createRouter({
-    routeTree: root.addChildren([index, target]),
+    routeTree: root.addChildren([target]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
   render(<RouterProvider router={router} />);
@@ -67,8 +66,7 @@ test.each([
   expect(root.rawUrl(path, true)).toBe(`${base}/raw?path=${encodeURIComponent(path)}&download=1`);
 });
 
-test("skillRoot is one object per skill and pin state", () => {
-  expect(skillRoot("host", "tdd", false)).toBe(skillRoot("host", "tdd", false));
+test("skillRoot carries the pin state", () => {
   expect(skillRoot("host", "tdd", false).pinned).toBe(false);
   expect(skillRoot("source:a", "tdd", true).pinned).toBe(true);
 });

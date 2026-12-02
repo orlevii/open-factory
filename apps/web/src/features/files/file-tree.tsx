@@ -60,7 +60,7 @@ export function FileTree({
   const box = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(() => new Set(ancestorsOf(openPath)));
   const [seen, setSeen] = useState(openPath);
-  const [focusedPath, setFocusedPath] = useState("");
+  const [focusedPath, setFocusedPath] = useState<string | null>(null);
   // Every new open path adds its ancestors once; after that the user may collapse them.
   if (seen !== openPath) {
     setSeen(openPath);
@@ -70,12 +70,18 @@ export function FileTree({
   const folders = ["", ...[...expanded].filter((p) => p !== "")];
   const queries = useQueries({ queries: folders.map((f) => folderQuery(root, f)) });
   const results = new Map(folders.map((f, i) => [f, queries[i] as Result]));
-  const rows = visibleRows("", expanded, results);
+  const entryRows = visibleRows("", expanded, results);
+  // The root row (path "") is a real row: in the roving set, reachable by Home and ArrowUp.
+  const rows: VisibleRow[] = leadsWithRoot
+    ? [{ path: "", name: root.label, parent: "", isFolder: false, isOpen: false }, ...entryRows]
+    : entryRows;
   // A focused row that vanished (its parent collapsed) falls back to its nearest visible ancestor.
   const focused =
-    [focusedPath, ...ancestorsOf(focusedPath).reverse()].find((p) =>
-      rows.some((r) => r.path === p),
-    ) ??
+    (focusedPath === null
+      ? undefined
+      : [focusedPath, ...ancestorsOf(focusedPath).reverse()].find((p) =>
+          rows.some((r) => r.path === p),
+        )) ??
     (rows.find((r) => r.path === openPath) ?? rows[0])?.path ??
     "";
 
@@ -122,6 +128,9 @@ export function FileTree({
         <Link
           {...root.href("")}
           role="treeitem"
+          data-path=""
+          tabIndex={focused === "" ? 0 : -1}
+          onFocus={() => tree.onFocus("")}
           aria-level={1}
           aria-current={openPath === "" ? "page" : undefined}
           title={visibleControls(root.label)}

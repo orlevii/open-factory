@@ -416,7 +416,7 @@ describe.skipIf(!hasPython && !process.env.CI)("real bridge with the fake CLI", 
 
   it("the CLI sees a 200-column window, and a code gets the token through", async () => {
     const { run, screen, cliPid } = await begin();
-    // the fake cuts the URL to columns - 1, so a 199-character cut proves the window
+    // the fake pads the visible link to columns - 1, so a 199-character text proves the window
     // OSC 8 link: ESC ]8;; <url> ESC \ <visible text> ESC ]8;; ESC \
     const shown = screen.split("\x1b]8;;")[1]?.split("\x1b\\")[1];
     expect(shown).toHaveLength(199);

@@ -6,10 +6,7 @@ import { SYNTHETIC_URL } from "../../../../../packages/harness/testing/synthetic
 import { parsePrompt, parseToken, stripTerminal } from "./setup-token.ts";
 
 const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "__fixtures__");
-const SYNTHETIC_VALUES = [
-  SYNTHETIC_URL.match(/[?&]code_challenge=([^&]+)/)![1]!,
-  SYNTHETIC_URL.match(/[?&]state=([^&]+)/)![1]!,
-];
+const SYNTHETIC_ID = SYNTHETIC_URL.split("?")[1]!;
 
 const URL_LINE = /^[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+$/;
 
@@ -56,12 +53,12 @@ describe("fixtures", () => {
 
     it("holds no real-looking token", () => expect(raw).not.toMatch(/sk-ant-oat01-(?!SYNTHETIC)/));
 
-    it("uses only synthetic code_challenge and state values", () => {
-      const values = [
-        ...joinedText(raw).matchAll(/\b(?:code_challenge|state)=([A-Za-z0-9_-]*)/g),
-      ].map((m) => m[1]!);
-      expect(values.length).toBeGreaterThan(0);
-      for (const v of values) expect(SYNTHETIC_VALUES).toContain(v);
+    it("uses only the synthetic opaque id", () => {
+      const ids = [...joinedText(raw).matchAll(/oauth\/authorize\?([A-Za-z0-9_-]*)/g)].map(
+        (m) => m[1]!,
+      );
+      expect(ids.length).toBeGreaterThan(0);
+      for (const id of ids) expect(id).toBe(SYNTHETIC_ID);
     });
 
     it("parses every prompt and success section", () => {

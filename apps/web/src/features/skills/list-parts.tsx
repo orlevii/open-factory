@@ -46,8 +46,9 @@ export const SKELETON = (
 
 /**
  * A list's keys (spec §10.2), by `data-row` and `data-peek-key`: `j`/`k` (the shared `onRowKeyDown`) move between rows
- * and retarget an open peek, Space on the shown row closes it (on another it opens or retargets), F6 moves into the
- * peek. Space acts on keydown and its keyup is cancelled, so it never also clicks.
+ * and retarget an open peek when the row is a source header (only headers carry a `data-peek-key`), Space on the
+ * shown header closes it (on another it opens or retargets), F6 moves into the peek. Space acts on keydown and its
+ * keyup is cancelled, so it never also clicks.
  */
 export function useRowKeys(peek: PeekControl) {
   const list = useRef<HTMLDivElement>(null);

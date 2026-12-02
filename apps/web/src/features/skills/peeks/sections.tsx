@@ -1,7 +1,7 @@
 import { ApiError } from "@open-factory/shared";
 import { Link } from "@tanstack/react-router";
 import { Copy } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 import { CopyFailed, CopyIcon, useCopy } from "@/components/copy-feedback";
 import { Elapsed } from "@/components/elapsed";
 import { InlineOutcome } from "@/components/inline-outcome";
@@ -154,36 +154,6 @@ export function failure(err: unknown, fallback: string): ReactNode {
       </>
     );
   return err.message;
-}
-
-/** A "Show all N" control that clamps a list past `limit`. */
-export function Clamped<T>({
-  items,
-  limit,
-  render,
-}: {
-  items: T[];
-  limit: number;
-  render(item: T): React.ReactNode;
-}) {
-  const [all, setAll] = useState(false);
-  const shown = all ? items : items.slice(0, limit);
-  return (
-    <>
-      {shown.map(render)}
-      {!all && items.length > limit && (
-        <li>
-          <button
-            type="button"
-            onClick={() => setAll(true)}
-            className="py-1 text-xs text-muted-foreground underline-offset-2 hover:underline"
-          >
-            Show all {items.length}
-          </button>
-        </li>
-      )}
-    </>
-  );
 }
 
 export type Line = { tone: "success" | "error"; node: React.ReactNode } | undefined;

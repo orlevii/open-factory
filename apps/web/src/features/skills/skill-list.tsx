@@ -347,9 +347,9 @@ const isEmpty = (data: SkillGroupsResponse) =>
 
 /**
  * The Skills view (spec §10.2): groups in the server's order (Host, each source, Profile `x`, Unknown), each its own
- * `ul` labelled by its header's name. Skill rows are links to their pages and source headers are buttons that open a peek; `j`/`k` (the shared
- * `onRowKeyDown`, by `data-row`) move between them and retarget an open peek, Space on the shown row closes it, F6 moves
- * into the peek.
+ * `ul` labelled by its header's name. Skill rows are links to their pages and source headers are buttons that open a
+ * peek. `j`/`k` (the shared `onRowKeyDown`, by `data-row`) move between all rows; on a source header they also retarget
+ * an open peek. Space on the shown header closes it, F6 moves into the peek.
  */
 export function SkillList({
   peek,

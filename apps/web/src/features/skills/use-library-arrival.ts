@@ -32,8 +32,8 @@ export const SKILLS_ARRIVAL: ArrivalView<SkillGroupsResponse> = {
 };
 
 /**
- * A fix link or "Open in Skills" arrives with `{ peek: { kind: "source", id } }` in router state (R6, R-L4). The view opens the item's
- * peek (adjusted while rendering, so a second arrival on the mounted page, a new history entry, opens its peek too),
+ * A fix link or "Open in Skills" arrives with `{ peek: { kind: "source", id } }` in router state (R6, R-L4). The view opens
+ * the source's peek (adjusted while rendering, so a second arrival on the mounted page, a new history entry, opens its peek too),
  * and once its row exists scrolls it to the centre and focuses it with the arrival tint. The scroll happens once per
  * arrival: a later `library_changed` refetch never scrolls again. `setPeek` must be the owning component's own state
  * setter. Returns the tint for the arrived row.

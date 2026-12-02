@@ -55,14 +55,26 @@ test("groups render in order: Host, each source, Profile dev, Unknown, each a li
   });
 });
 
-test("a skill row is a link to its page; a source header is a button that opens a dialog peek", async () => {
+test("a skill row is a link to its page", async () => {
   await open();
   const row = await screen.findByRole("link", { name: /^review/ });
   expect(row).toHaveAttribute("href", "/skills/source%3Askills/review");
-  expect(row).not.toHaveAttribute("aria-expanded");
-  expect(row).toHaveAttribute("data-row");
   expect(screen.getByRole("link", { name: /^lint/ })).toHaveAttribute("href", "/skills/host/lint");
-  const header = screen.getByRole("button", { name: /^acme\/skills/ });
+});
+
+test("a skill row has data-row", async () => {
+  await open();
+  expect(await screen.findByRole("link", { name: /^review/ })).toHaveAttribute("data-row");
+});
+
+test("a skill row has no aria-expanded", async () => {
+  await open();
+  expect(await screen.findByRole("link", { name: /^review/ })).not.toHaveAttribute("aria-expanded");
+});
+
+test("a source header is a button with dialog popup semantics that toggles aria-expanded", async () => {
+  await open();
+  const header = await screen.findByRole("button", { name: /^acme\/skills/ });
   expect(header).toHaveAttribute("aria-haspopup", "dialog");
   expect(header).toHaveAttribute("aria-expanded", "false");
   await userEvent.click(header);

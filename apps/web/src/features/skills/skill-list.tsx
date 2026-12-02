@@ -15,7 +15,8 @@ import { cn } from "@/lib/utils";
 import { count, pinLabel, sourceLabel, usedByText } from "./format";
 import { arrivalProps, POPUP, ROW, type RowProps, SKELETON, useRowKeys } from "./list-parts";
 import { RowState } from "./row-state";
-import { type PeekControl, skillKey, sourceKey } from "./use-peek";
+import { SkillLink } from "./skill-link";
+import { type PeekControl, sourceKey } from "./use-peek";
 
 type Group = SkillGroupsResponse["groups"][number];
 
@@ -31,11 +32,7 @@ const SkillRow = memo(function SkillRow({
   kits,
   profiles,
   agents,
-  selected,
-  arrival,
-  onArrivedEnd,
-  onOpen,
-}: RowProps & {
+}: {
   group: string;
   name: string;
   description: string;
@@ -44,20 +41,9 @@ const SkillRow = memo(function SkillRow({
   profiles: number;
   agents: number;
 }) {
-  const key = skillKey(group, name);
   return (
     <li className="border-b border-border last:border-b-0">
-      <button
-        type="button"
-        data-row=""
-        data-peek-key={key}
-        {...POPUP}
-        aria-expanded={selected}
-        aria-current={selected ? "true" : undefined}
-        onClick={() => onOpen(key)}
-        className={ROW}
-        {...arrivalProps(arrival, onArrivedEnd)}
-      >
+      <SkillLink group={group} name={name} data-row="" className={ROW}>
         <span className="min-w-0 font-mono text-[0.8125rem] [overflow-wrap:anywhere]">
           <UntrustedProse text={name} />
         </span>
@@ -69,7 +55,7 @@ const SkillRow = memo(function SkillRow({
           {usedByText(kits, profiles, agents)}
         </span>
         {state && <RowState state={state} />}
-      </button>
+      </SkillLink>
     </li>
   );
 });
@@ -161,8 +147,7 @@ function PlainHeader({
 }
 
 const inGroup = (g: Group, key: string | null | undefined) =>
-  key != null &&
-  (key.startsWith(`skill:${g.group}/`) || (g.kind === "source" && key === sourceKey(g.source.id)));
+  key != null && g.kind === "source" && key === sourceKey(g.source.id);
 
 type GroupProps = {
   g: Group;
@@ -305,7 +290,6 @@ const GroupSection = memo(function GroupSection({
               kits={s.usedBy.kits}
               profiles={s.usedBy.profiles}
               agents={s.usedBy.agents}
-              {...tint(skillKey(g.group, s.name))}
             />
           ))}
         </ul>
@@ -363,7 +347,7 @@ const isEmpty = (data: SkillGroupsResponse) =>
 
 /**
  * The Skills view (spec §10.2): groups in the server's order (Host, each source, Profile `x`, Unknown), each its own
- * `ul` labelled by its header's name. Rows and source headers are buttons that open a peek; `j`/`k` (the shared
+ * `ul` labelled by its header's name. Skill rows are links to their pages and source headers are buttons that open a peek; `j`/`k` (the shared
  * `onRowKeyDown`, by `data-row`) move between them and retarget an open peek, Space on the shown row closes it, F6 moves
  * into the peek.
  */

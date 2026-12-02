@@ -1,6 +1,6 @@
 import { ApiError } from "@open-factory/shared";
 import { Link } from "@tanstack/react-router";
-import { ArrowLeft, Copy } from "lucide-react";
+import { Copy } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { CopyFailed, CopyIcon, useCopy } from "@/components/copy-feedback";
 import { Elapsed } from "@/components/elapsed";
@@ -59,14 +59,6 @@ export function PinButton({ sha }: { sha: string }) {
       </Tooltip>
       {state === "failed" && <CopyFailed />}
     </span>
-  );
-}
-
-export function BackButton({ onBack }: { onBack(): void }) {
-  return (
-    <Button variant="ghost" size="icon-sm" aria-label="Back" onClick={onBack} className="shrink-0">
-      <ArrowLeft aria-hidden="true" />
-    </Button>
   );
 }
 

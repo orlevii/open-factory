@@ -11,7 +11,7 @@ const arrivalSchema = z.object({
   peek: z.object({ kind: z.enum(PEEK_KINDS), id: z.string() }),
 });
 
-/** The peek key a navigation carries in router state (`{ peek: item }`, spec §10.7), if any. */
+/** The peek key a navigation carries in router state (`{ peek: { kind: "source", id } }`, spec §10.7), if any. */
 function peekKeyFromState(state: unknown): string | undefined {
   const r = arrivalSchema.safeParse(state);
   return r.success ? peekKeyOf(r.data.peek) : undefined;
@@ -27,17 +27,12 @@ export type ArrivalView<T> = {
 export const SKILLS_ARRIVAL: ArrivalView<SkillGroupsResponse> = {
   options: libraryQueryOptions,
   has(data, target) {
-    if (target.kind === "source")
-      return data.groups.some((g) => g.kind === "source" && g.source.id === target.id);
-    const slash = target.id.lastIndexOf("/");
-    const group = target.id.slice(0, slash);
-    const name = target.id.slice(slash + 1);
-    return data.groups.some((g) => g.group === group && g.skills.some((s) => s.name === name));
+    return data.groups.some((g) => g.kind === "source" && g.source.id === target.id);
   },
 };
 
 /**
- * A fix link or "Open in Skills" arrives with `{ peek: item }` in router state (R6, R-L4). The view opens the item's
+ * A fix link or "Open in Skills" arrives with `{ peek: { kind: "source", id } }` in router state (R6, R-L4). The view opens the item's
  * peek (adjusted while rendering, so a second arrival on the mounted page, a new history entry, opens its peek too),
  * and once its row exists scrolls it to the centre and focuses it with the arrival tint. The scroll happens once per
  * arrival: a later `library_changed` refetch never scrolls again. `setPeek` must be the owning component's own state

@@ -45,13 +45,7 @@ function SkillsPage() {
           </div>
         </div>
       </PageBody>
-      <PeekSheet
-        peekKey={key}
-        show={show}
-        onClose={close}
-        contentRef={content}
-        returnFocus={findRow}
-      />
+      <PeekSheet peekKey={key} onClose={close} contentRef={content} returnFocus={findRow} />
     </>
   );
 }

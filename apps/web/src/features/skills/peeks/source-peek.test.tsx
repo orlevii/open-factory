@@ -103,6 +103,13 @@ async function open(
   return { mocks, user };
 }
 
+test("the peek's skill rows are links to the skill pages", async () => {
+  await open();
+  const dialog = screen.getByRole("dialog");
+  const link = await within(dialog).findByRole("link", { name: "review" });
+  expect(link).toHaveAttribute("href", "/skills/source%3Askills/review");
+});
+
 const withUpdate = detail("skills", {
   updateCommit: NEW,
   update: updateView(),

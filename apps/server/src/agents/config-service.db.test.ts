@@ -169,6 +169,7 @@ beforeAll(async () => {
   await store.create(ref, { "agent.yaml": YAML, "AGENTS.md": "You review UI.\n" });
 });
 afterAll(async () => {
+  await drainAppends();
   await t.close();
   rmSync(home, { recursive: true, force: true });
 });

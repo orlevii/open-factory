@@ -1,18 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { hasOAuthError, parsePrompt, parseToken, stripTerminal } from "./setup-token.ts";
 
-const Q = [
-  "client_id=9d1c8f00-1a2b-3c4d-5e6f-708192a3b4c5",
-  "code=true",
-  "code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
-  "code_challenge_method=S256",
-  `redirect_uri=${encodeURIComponent("https://platform.claude.com/oauth/code/callback")}`,
-  "response_type=code",
-  `scope=${encodeURIComponent("user:inference")}`,
-  "state=Xy7Kd2Pq9Rn4Vb8Lf1Mw6Zc3Hj0Tg5Us",
-].join("&");
-const COM = `https://claude.com/cai/oauth/authorize?${Q}`;
-const AI = `https://claude.ai/oauth/authorize?${Q}`;
+const ID = "IA50VVtDx_sA1tenvSI6A1pR1wOfMZOdRweXpDMLCP8o";
+const COM = `https://claude.com/cai/oauth/authorize?${ID}`;
+const AI = `https://claude.ai/oauth/authorize?${ID}`;
 const PRE = "Browser didn't open? Use the url below to sign in (c to copy)";
 const PROMPT = "Paste code here if prompted >";
 const out = (url: string, ...extra: string[]) => [PRE, url, ...extra, PROMPT].join("\n");
@@ -27,31 +18,19 @@ describe("stripTerminal", () => {
 
 describe("parsePrompt", () => {
   it.each([COM, AI])("accepts %s", (u) => expect(parsePrompt(out(u))?.url).toBe(u));
-  it("accepts the short link of Claude Code 2.1.331: origin, path and one opaque id", () => {
-    const short = "https://claude.ai/oauth/authorize?IA50VVtDx_sA1tenvSI6A1pR1wOfMZOdRweXpDMLCP8o";
-    expect(parsePrompt(out(short))?.url).toBe(short);
-  });
   it.each([
-    [
-      "a short id on a look-alike host",
-      "https://claude.ai.evil.io/oauth/authorize?IA50VVtDx_sA1tenvSI6A1pR1wOfMZOdRweXpDMLCP8o",
-    ],
+    ["a look-alike host", `https://claude.ai.evil.io/oauth/authorize?${ID}`],
     ["a too-short id", "https://claude.ai/oauth/authorize?abc"],
     [
       "an API key as the id",
       "https://claude.ai/oauth/authorize?sk-ant-oat01-AAAAAAAAAAAAAAAAAAAAAAAA",
     ],
-    [
-      "an id with a fragment",
-      "https://claude.ai/oauth/authorize?IA50VVtDx_sA1tenvSI6A1pR1wOfMZOdRweXpDMLCP8o#x",
-    ],
+    ["an id with a fragment", `${AI}#x`],
   ])("refuses %s", (_n, u) => expect(parsePrompt(out(u))).toBeNull());
   it("reads the URI of an OSC 8 link, not its wrapped text", () => {
     const link = `\x1b]8;;${COM}\x1b\\${COM.slice(0, 50)}\n${COM.slice(50, 90)}\x1b]8;;\x1b\\`;
     expect(parsePrompt([PRE, link, PROMPT].join("\n"))?.url).toBe(COM);
   });
-  it("joins a hard-wrapped URL", () =>
-    expect(parsePrompt([PRE, ...AI.match(/.{1,64}/g)!, PROMPT].join("\n"))?.url).toBe(AI));
   it("skips repeats and the copy hint", () =>
     expect(
       parsePrompt(out(COM, COM, "Hold Shift while selecting to use your terminal's native copy."))
@@ -64,12 +43,10 @@ describe("parsePrompt", () => {
     ["port", COM.replace("claude.com", "claude.com:443")],
     ["userinfo", COM.replace("https://", "https://a@")],
     ["fragment", `${COM}#x`],
-    ["duplicate key", `${COM}&state=Xy7Kd2Pq9Rn4Vb8Lf1Mw6Zc3Hj0Tg5Us`],
-    ["missing key", COM.replace(/&state=[^&]+/, "")],
-    ["wrong redirect", COM.replace("platform.claude.com", "evil.io")],
-    ["five extra keys", `${COM}&a=1&b=1&c=1&d=1&e=1`],
-    ["sk-ant in a value", `${COM}&x=sk-ant-oops`],
-    ["sk-ant in a decoded key", `${COM}&sk%2Dant%2Dx=1`],
+    ["a query key", `${COM}&state=${ID}`],
+    ["the long query-string form", `${COM.split("?")[0]}?client_id=${ID}&code=true`],
+    ["sk-ant in the id", `${COM}${"sk-ant"}-oops`],
+    ["an id over 256 characters", `${COM}${"a".repeat(260)}`],
   ])("refuses %s", (_n, u) => expect(parsePrompt(out(u))).toBeNull());
   it("refuses a prompt sharing prose or on the wrong line", () => {
     expect(parsePrompt([PRE, COM, "Paste code here if prompted, or not"].join("\n"))).toBeNull();

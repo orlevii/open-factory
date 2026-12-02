@@ -13,7 +13,7 @@ import type { HarnessOverrides, HarnessRegistry, ImageLabels } from "./types.ts"
 
 /**
  * The registry of every harness the factory knows, built once in `app.ts`. `overrides` are a test's fakes, merged over
- * the real adapters. A replaced driver also runs the credential check, as the single injected driver did before.
+ * the real adapters. A replaced driver also runs the credential check.
  */
 export function buildHarnessRegistry(o: {
   bins: Record<HarnessId, { host: string; docker: string }>;

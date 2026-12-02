@@ -8,8 +8,6 @@ import { ev, FakeDriver, type FakeProcess } from "../agents/testing/fake-driver.
 import { testHarnesses } from "../agents/testing/harnesses.ts";
 import { insertAgent } from "../agents/testing/rows.ts";
 import {
-  deliverHuman,
-  humanRow,
   noForward,
   noopTokens,
   okSpec,
@@ -166,7 +164,7 @@ test("dedupe: a second request while a wake waits keeps one entry, and one start
   expect(w.sup.isQueued(a.agent.id)).toBe(false);
 });
 
-test("more agents than the old cap of 8 all start, and none is hibernated to make room", async () => {
+test("ten agents all start, and none is hibernated to make room", async () => {
   w = new World();
   const agents: AgentRuntime[] = [];
   for (let i = 0; i < 10; i++) agents.push(await w.agent());

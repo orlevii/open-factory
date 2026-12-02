@@ -616,6 +616,12 @@ test("a windowed view counts speech in newSpeech: messages, agent text and sends
           callId: "t1",
           name: "mcp__factory__send_message",
           input: { to: ["@or"], body: "done" },
+          args: {
+            op: "mcp",
+            server: "factory",
+            tool: "send_message",
+            arguments: { to: ["@or"], body: "done" },
+          },
         }) as SessionEvent["event"],
       ),
       sessionEvent(
@@ -625,6 +631,7 @@ test("a windowed view counts speech in newSpeech: messages, agent text and sends
           callId: "t2",
           name: "Bash",
           input: {},
+          args: { op: "shell", command: "" },
         }) as SessionEvent["event"],
       ),
       sessionEvent(24, turnEnd()),
@@ -1118,14 +1125,32 @@ test("a persisted tool_call clears the live tool input it matches", () => {
   const other = sessionReducer(
     s,
     frames([
-      sessionEvent(10, toolCallEv({ type: "tool_call", callId: "tu0", name: "Read", input: {} })),
+      sessionEvent(
+        10,
+        toolCallEv({
+          type: "tool_call",
+          callId: "tu0",
+          name: "Read",
+          input: {},
+          args: { op: "read", path: "" },
+        }),
+      ),
     ]),
   );
   expect(other.live.toolInput?.callId).toBe("tu1");
   s = sessionReducer(
     s,
     frames([
-      sessionEvent(10, toolCallEv({ type: "tool_call", callId: "tu1", name: "Write", input: {} })),
+      sessionEvent(
+        10,
+        toolCallEv({
+          type: "tool_call",
+          callId: "tu1",
+          name: "Write",
+          input: {},
+          args: { op: "edit", files: [{ path: "", change: "create" }] },
+        }),
+      ),
     ]),
   );
   expect(s.live.toolInput).toBeUndefined();

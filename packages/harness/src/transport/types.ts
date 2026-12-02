@@ -7,7 +7,7 @@ export interface TransportExit {
   spawnError?: { code?: string; message: string };
 }
 
-/** The byte pipe to one Claude process, wherever it runs. ClaudeProcess owns the protocol on top of it. */
+/** The byte pipe to one harness process, wherever it runs. The harness's process class owns the protocol on top of it. */
 export interface Transport {
   readonly pid: number | undefined;
   /** Writes one line (a newline is appended). Rejects with ProcessNotRunningError after end/exit. */

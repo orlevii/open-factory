@@ -1,6 +1,7 @@
 import type { HarnessDriver } from "@open-factory/harness";
 import type {
   Capabilities,
+  Command,
   CredentialKind,
   HarnessCapabilities,
   HarnessEvent,
@@ -110,6 +111,8 @@ export interface HarnessAdapter {
   credentialKinds: readonly CredentialKind[];
   /** The harness-owned files in `config/`. */
   configFiles: readonly string[];
+  /** The commands the menu lists and input classification knows before the agent's first start; none for a harness with no slash commands. */
+  preStartCommands: readonly Command[];
   models(): Promise<ModelInfo[]>;
   efforts(model?: string): readonly string[];
   /** `where` is what a file-delivering harness needs (Codex writes `state/agents/<ref>/…`); env-only adapters ignore it. */

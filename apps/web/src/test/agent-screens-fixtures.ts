@@ -27,6 +27,9 @@ export const credential = (
   rateLimit: null,
 });
 
+/** `GET /api/harnesses/claude/models`: the Claude adapter's list, shortened. */
+export const claudeModelsBody = { models: ["opus", "sonnet", "haiku"].map((id) => ({ id })) };
+
 /** `GET /api/harnesses` with Claude Code installed (the only harness there is). */
 export const harnessesBody = {
   harnesses: [

@@ -454,11 +454,11 @@ test("Usage: the 7-day estimate with a link to the usage page", async () => {
   );
 });
 
-test('Usage: an incomplete dollar total reads "$ est. (Claude Code only) · 7d", the qualifier after est.', async () => {
+test('Usage: an incomplete dollar total reads "$ est. (partial) · 7d", the qualifier after est.', async () => {
   const mixed = { ...totals, costUsd: 0.004, costComplete: false, turns: 3 };
   setup({ usage: usageRow({ own: mixed, total: mixed }) });
   const usage = within(await section("Usage"));
-  expect(usage.getByText("<$0.01 est. (Claude Code only) · 7d")).toBeInTheDocument();
+  expect(usage.getByText("<$0.01 est. (partial) · 7d")).toBeInTheDocument();
 });
 
 test("Usage: unknown cost shows tokens, not a dash", async () => {
@@ -496,7 +496,7 @@ test("Usage: still links while loading or with no turns, and shows no estimate",
   );
 });
 
-test("Runtime: credential and projects, no template; Unsandboxed only for a local agent", async () => {
+test("Runtime: credential and projects; Unsandboxed only for a local agent", async () => {
   const first = setup({
     agent: agentSummary({
       runtime: "local",
@@ -505,7 +505,6 @@ test("Runtime: credential and projects, no template; Unsandboxed only for a loca
     }),
   });
   const rt = within(await section("Runtime"));
-  expect(rt.queryByText("Template", { selector: "dt" })).toBeNull();
   expect(rt.getByText("work")).toBeInTheDocument();
   expect(rt.getByText("web")).toBeInTheDocument();
   expect(rt.getByText("Unsandboxed")).toBeInTheDocument();
@@ -598,7 +597,6 @@ test("agent details read Unknown, muted, when the harness is not in the list", a
   });
   const rt = await section("Runtime");
   expect(rowValue(rt, "Model")).toBe("Unknown");
-  expect(within(rt).getByText("Unknown")).toHaveClass("text-muted-foreground");
   expect(rowValue(rt, "Effort")).toBe("high");
 });
 

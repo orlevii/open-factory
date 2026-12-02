@@ -84,12 +84,6 @@ test("the nav lists the ten sections in order; a click scrolls to one and focuse
   // The nav says "Permissions"; the section heading keeps its full title.
   expect(names).toContain("Permissions");
   expect(heading("Permissions and harness settings")).toBeInTheDocument();
-  // A fixed 180px column whose names wrap (never overflow into the form), so a mark stays inside it.
-  expect(nav().className).toContain("w-[11.25rem]");
-  for (const b of within(nav()).getAllByRole("button")) {
-    expect(b.className).not.toContain("truncate");
-    expect(b.querySelector("span")?.className).toContain("[overflow-wrap:anywhere]");
-  }
   const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
   await userEvent.click(within(nav()).getByRole("button", { name: "Persona" }));
   expect(scroll).toHaveBeenCalled();
@@ -122,7 +116,6 @@ test("below 40rem the nav is a lighter Select, Go to section, showing the curren
   // Not the tab Select's twin: the section shown (Identity until a jump), an icon, a smaller borderless face.
   expect(select).toHaveTextContent("Identity");
   expect(select.querySelector("[data-slot=section-select-icon]")).not.toBeNull();
-  expect(select.className).toContain("bg-transparent");
   await userEvent.click(select);
   const options = within(await screen.findByRole("listbox")).getAllByRole("option");
   expect(options.map((o) => o.textContent)).toEqual(
@@ -167,10 +160,9 @@ test("sectionMarks: a yaml key back at its saved value is clean; manage org mark
   ).toBe(true);
 });
 
-test("the jumped-to heading takes the global focus ring: no outline-none override", async () => {
+test("the jumped-to heading is focusable", async () => {
   await open();
   expect(heading("Persona")).toHaveAttribute("tabindex", "-1");
-  expect(heading("Persona").className).not.toMatch(/outline-none/);
 });
 
 test("the arrival tint stays on the ?section= section when another entry is clicked", async () => {

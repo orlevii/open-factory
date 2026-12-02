@@ -9,7 +9,7 @@ import { createInterface } from "node:readline";
 process.title = "claude";
 
 const argv0 = process.argv.slice(2);
-const VERSION = process.env.FAKE_CLAUDE_VERSION ?? "2.1.331";
+const VERSION = "2.1.331";
 if (argv0[0] === "--version") {
   process.stdout.write(`${VERSION} (Claude Code)\n`);
   process.exit(0);
@@ -30,7 +30,7 @@ if (argv0[0] === "setup-token") {
     `Welcome to Claude Code v0.0.0-fake\r\n\r\n${cha(["Browser", "didn't", "open?", "Use", "the", "url", "below", "to", "sign", "in", "(c", "to", "copy)"])}\r\n\r\n`,
   );
   process.stdout.write(
-    `${ESC}]8;;${SYNTHETIC_URL}${ESC}\\${SYNTHETIC_URL.slice(0, cols - 1)}${ESC}]8;;${ESC}\\\r\n\r\n`,
+    `${ESC}]8;;${SYNTHETIC_URL}${ESC}\\${SYNTHETIC_URL.padEnd(cols - 1).slice(0, cols - 1)}${ESC}]8;;${ESC}\\\r\n\r\n`,
   );
   process.stdout.write(
     "Hold Shift while selecting to use your terminal's native copy.\r\n\r\nPaste code here if prompted > ",

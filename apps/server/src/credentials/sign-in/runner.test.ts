@@ -1,17 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RunFailed, runSetupToken } from "./setup-token.ts";
 
-const Q = [
-  "client_id=9d1c8f00-1a2b-3c4d-5e6f-708192a3b4c5",
-  "code=true",
-  "code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
-  "code_challenge_method=S256",
-  `redirect_uri=${encodeURIComponent("https://platform.claude.com/oauth/code/callback")}`,
-  "response_type=code",
-  `scope=${encodeURIComponent("user:inference")}`,
-  "state=Xy7Kd2Pq9Rn4Vb8Lf1Mw6Zc3Hj0Tg5Us",
-].join("&");
-const COM = `https://claude.com/cai/oauth/authorize?${Q}`;
+const COM = "https://claude.com/cai/oauth/authorize?Xy7Kd2Pq9Rn4Vb8Lf1Mw6Zc3Hj0Tg5Us";
 const PRE = "Browser didn't open? Use the url below to sign in (c to copy)";
 const PROMPT = "Paste code here if prompted >";
 const SCREEN = [PRE, COM, PROMPT].join("\n");

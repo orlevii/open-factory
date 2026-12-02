@@ -1,6 +1,5 @@
 import {
   type AgentCommandsResponse,
-  CLAUDE_BUILTINS,
   type Command,
   commandSchema,
   deniedReason,
@@ -10,13 +9,16 @@ import {
 const denial = (c: Command): string | undefined => deniedReason(c.name);
 
 /**
- * Every command the menu may show: the stored session list, or before the first start Claude Code's built-in
- * snapshot, then the agent's skills the list doesn't have yet. Nothing is dropped; a name on the denylist carries
+ * Every command the menu may show: the stored session list, or before the first start the harness's built-in
+ * commands (`builtins`), then the agent's skills the list doesn't have yet. Nothing is dropped; a name on the denylist carries
  * its reason in `denied`, so the menu can say why it can't run. Entries outside the schema's bounds are dropped.
  */
-export function commandList(stored: Command[] | undefined, configSkills: string[]): Command[] {
-  const base: Command[] =
-    stored ?? CLAUDE_BUILTINS.map((b) => ({ ...b, builtin: true, aliases: [...b.aliases] }));
+export function commandList(
+  stored: Command[] | undefined,
+  configSkills: string[],
+  builtins: readonly Command[],
+): Command[] {
+  const base = stored ?? builtins;
   const out: Command[] = [];
   const seen = new Set<string>();
   const add = ({ denied: _ignored, ...c }: Command) => {
@@ -42,33 +44,35 @@ export function commandList(stored: Command[] | undefined, configSkills: string[
 export function knownCommandNames(
   stored: Command[] | undefined,
   configSkills: string[],
+  builtins: readonly Command[],
 ): Set<string> {
   return new Set(
-    commandList(stored, configSkills).flatMap((c) =>
+    commandList(stored, configSkills, builtins).flatMap((c) =>
       [c.name, ...(c.aliases ?? [])].map((n) => n.toLowerCase()),
     ),
   );
 }
 
 /**
- * The GET body (U3 §13.3). Before the first start, the built-ins and the agent's skills (`source: "profile"`).
+ * The GET body (U3 §13.3). Before the first start, the harness's built-ins and the agent's skills (`source: "profile"`).
  * After it, the session's list; `stale` when the agent now has a skill that list lacks, which the next start
  * picks up.
  */
 export function commandsResponse(
   stored: { commands: Command[]; at: Date } | undefined,
   configSkills: string[],
+  builtins: readonly Command[],
 ): AgentCommandsResponse {
   if (!stored)
     return {
-      commands: commandList(undefined, configSkills),
+      commands: commandList(undefined, configSkills, builtins),
       source: "profile",
       at: null,
       stale: false,
     };
   const have = new Set(stored.commands.map((c) => c.name));
   return {
-    commands: commandList(stored.commands, []),
+    commands: commandList(stored.commands, [], []),
     source: "session",
     at: stored.at.toISOString(),
     stale: configSkills.some((s) => !have.has(s)),

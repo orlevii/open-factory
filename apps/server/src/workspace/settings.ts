@@ -7,7 +7,7 @@ const strs = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 
 export interface SettingsInput {
-  tpl: Record<string, unknown>;
+  own: Record<string, unknown>;
   handle: string;
   workdir: string;
   permissionMode: "auto" | "bypass";
@@ -48,27 +48,27 @@ export function claudeMdExcludes(workdir: string): string[] {
 }
 
 export function buildSettings(i: SettingsInput): Record<string, unknown> {
-  const tpl = structuredClone(i.tpl);
-  const perms = obj(tpl.permissions);
+  const own = structuredClone(i.own);
+  const perms = obj(own.permissions);
   const permissions = {
     ...perms,
     deny: [...new Set([...strs(perms.deny), ...BUILT_IN_TEAM_TOOLS])],
     defaultMode: i.permissionMode === "bypass" ? "bypassPermissions" : "auto",
     additionalDirectories: [...new Set([...strs(perms.additionalDirectories), ...i.grantedPaths])],
   };
-  const tplAuto = obj(tpl.autoMode);
-  const autoMode: Record<string, unknown> = { ...tplAuto };
+  const ownAuto = obj(own.autoMode);
+  const autoMode: Record<string, unknown> = { ...ownAuto };
   for (const k of LISTS) {
-    const own = [...new Set(strs(tplAuto[k]).filter((x) => x !== "$defaults"))];
+    const own = [...new Set(strs(ownAuto[k]).filter((x) => x !== "$defaults"))];
     const extra =
       k === "environment" ? factoryEnvironment(i.handle, i.workdir, i.grantedPaths, i.mcpUrl) : [];
     if (own.length || extra.length) autoMode[k] = ["$defaults", ...own, ...extra];
     else delete autoMode[k];
   }
   return {
-    ...tpl,
+    ...own,
     permissions,
     autoMode,
-    claudeMdExcludes: [...strs(tpl.claudeMdExcludes), ...claudeMdExcludes(i.workdir)],
+    claudeMdExcludes: [...strs(own.claudeMdExcludes), ...claudeMdExcludes(i.workdir)],
   };
 }

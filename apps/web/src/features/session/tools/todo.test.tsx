@@ -18,7 +18,7 @@ const steps: PlanStep[] = [
 const RESULT = "Todos have been modified successfully.";
 /** A plan call: the checklist is the call's `args.steps`; the result carries nothing. */
 const planRow = (s: PlanStep[]) =>
-  toolRow("TodoWrite", {}, { text: RESULT }, { op: "plan", steps: s });
+  toolRow("TodoWrite", {}, { op: "plan", steps: s }, { text: RESULT });
 
 test("collapsed: Updated plan · 3/7 done", () => {
   render(<RowHarness row={planRow(steps)} />);

@@ -126,24 +126,6 @@ test("removeLink removes only a symlink", async () => {
   expect(existsSync(`${wd}/projects/file`)).toBe(true);
 });
 
-test("copyOut copies a regular file's bytes and a symlink as a symlink", async () => {
-  const wd = tmp("wd-");
-  const out = tmp("out-");
-  const secret = path.join(tmp("secret-"), "id");
-  writeFileSync(secret, "secret");
-  writeFileSync(`${wd}/a.md`, "mine");
-  symlinkSync(secret, `${wd}/b.md`);
-  const fs = new SafeFs(wd);
-  await fs.copyOut("a.md", `${out}/a.md`);
-  await fs.copyOut("b.md", `${out}/b.md`);
-  expect(readFileSync(`${out}/a.md`, "utf8")).toBe("mine");
-  expect(lstatSync(`${out}/b.md`).isSymbolicLink()).toBe(true);
-  expect(readlinkSync(`${out}/b.md`)).toBe(secret);
-  await expect(fs.copyOut("a.md", `${out}/a.md`)).rejects.toMatchObject({ code: "EEXIST" });
-  mkdirSync(`${wd}/dir.md`);
-  await expect(fs.copyOut("dir.md", `${out}/dir.md`)).rejects.toBeInstanceOf(WorkspaceError);
-});
-
 test("readIfRegular: bytes for a file; undefined for missing, a symlink, a folder or a fifo", async () => {
   const wd = tmp("wd-");
   const secret = path.join(tmp("secret-"), "id");

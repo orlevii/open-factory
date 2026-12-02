@@ -12,7 +12,6 @@ import { FIXTURES_DIR, fixtureNames, readFixture } from "../test-fixtures.ts";
 import {
   createMapperState,
   flushMapper,
-  IGNORED,
   type MapperState,
   mapLine,
   markInputPending,
@@ -60,7 +59,7 @@ describe("every fixture", () => {
   });
 
   // Recorded without --include-partial-messages: live events come only from the system lines
-  // that were dropped before U3 (thinking_tokens, task_progress).
+  // that were once dropped (thinking_tokens, task_progress).
   test.each(fixtureNames())("%s: no stream_event lines, live only from system lines", (name) => {
     expect(readFixture(name).some((l) => (l as { type?: string }).type === "stream_event")).toBe(
       false,
@@ -515,10 +514,6 @@ test("an unknown system subtype is a notice every time", () => {
     ]);
 });
 
-test("every ignored type has a reason", () => {
-  for (const [, why] of IGNORED) expect(why.trim()).not.toBe("");
-});
-
 // Spec §6.2: every dropped kind yields nothing (and is not reported as unmapped).
 // Minimal lines, shaped after the fixtures.
 const SID = { session_id: "s-1", uuid: "u-1" };
@@ -721,93 +716,6 @@ describe("spec §6.2 drops", () => {
   });
 });
 
-test("usage falls back to cumulative modelUsage/total_cost_usd deltas without model_usage_since_last_result", () => {
-  const s = createMapperState({ resumed: false });
-  const init = {
-    type: "system",
-    subtype: "init",
-    session_id: "s-1",
-    model: "m-a",
-    cwd: "/w",
-    claude_code_version: "2.1.327",
-  };
-  const result = (modelUsage: Record<string, object>, total: number) => ({
-    type: "result",
-    subtype: "success",
-    is_error: false,
-    terminal_reason: "completed",
-    duration_ms: 100,
-    num_turns: 1,
-    total_cost_usd: total,
-    modelUsage,
-  });
-  mapEvents(init, s);
-  const t1 = ofType(
-    mapEvents(
-      result(
-        {
-          "m-a": {
-            inputTokens: 10,
-            outputTokens: 5,
-            cacheReadInputTokens: 100,
-            cacheCreationInputTokens: 50,
-            costUSD: 0.01,
-          },
-        },
-        0.01,
-      ),
-      s,
-    ),
-    "usage",
-  )[0];
-  expect(t1).toMatchObject({
-    model: "m-a",
-    inputTokens: 10,
-    outputTokens: 5,
-    cachedInputTokens: 100,
-    cacheWriteTokens: 50,
-    durationMs: 100,
-    numTurns: 1,
-  });
-  expect(t1?.costUsd).toBeCloseTo(0.01, 10);
-
-  mapEvents(init, s);
-  const t2 = ofType(
-    mapEvents(
-      result(
-        {
-          "m-a": {
-            inputTokens: 25,
-            outputTokens: 12,
-            cacheReadInputTokens: 300,
-            cacheCreationInputTokens: 50,
-            costUSD: 0.03,
-          },
-          "m-b": {
-            inputTokens: 4,
-            outputTokens: 2,
-            cacheReadInputTokens: 0,
-            cacheCreationInputTokens: 0,
-            costUSD: 0.005,
-          },
-        },
-        0.035,
-      ),
-      s,
-    ),
-    "usage",
-  )[0];
-  // Deltas: m-a +15/+7/+200/+0 at $0.02, m-b (new) +4/+2/0/0 at $0.005; model = largest-cost delta.
-  expect(t2).toMatchObject({
-    model: "m-a",
-    inputTokens: 19,
-    outputTokens: 9,
-    cachedInputTokens: 200,
-    cacheWriteTokens: 0,
-  });
-  expect(t2?.costUsd).toBeCloseTo(0.025, 10);
-});
-
 test("system/model_refusal_fallback maps to a quiet model_fallback, not an error", () => {
   const s = createMapperState({ resumed: false });
   mapEvents(
@@ -827,18 +735,14 @@ test("system/model_refusal_fallback maps to a quiet model_fallback, not an error
         type: "system",
         subtype: "model_refusal_fallback",
         message: "Switched to a fallback model",
-        fallback_model: "m-2",
         ...SID,
       },
       s,
     ),
   ).toEqual([{ type: "model_fallback", message: "Switched to a fallback model" }]);
-  expect(
-    mapEvents(
-      { type: "system", subtype: "model_refusal_fallback", fallback_model: "m-2", ...SID },
-      s,
-    ),
-  ).toEqual([{ type: "model_fallback", message: "m-2" }]);
+  expect(mapEvents({ type: "system", subtype: "model_refusal_fallback", ...SID }, s)).toEqual([
+    { type: "model_fallback", message: "A fallback model took over" },
+  ]);
 });
 
 test("a notice's payload is kept for the first of its type each turn, then again after the next init", () => {

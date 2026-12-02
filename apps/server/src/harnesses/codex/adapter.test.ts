@@ -6,10 +6,10 @@ import { describe, expect, it } from "vitest";
 import { buildInstructions } from "../../workspace/instructions.ts";
 import {
   classifyCodexCredentialError,
-  codexContextFile,
   codexCredentialHooks,
   codexInstructionNotes,
 } from "./adapter.ts";
+import { codexContextFile } from "./workspace.ts";
 
 describe("codex adapter pieces", () => {
   it("puts the instructions in CODEX_HOME/AGENTS.md", () => {

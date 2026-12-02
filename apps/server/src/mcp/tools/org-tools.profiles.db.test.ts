@@ -117,13 +117,11 @@ beforeAll(async () => {
 });
 afterAll(() => t.close());
 
-test("only a manage_org caller lists the profile tools; no template tool is registered", async () => {
+test("only a manage_org caller lists the profile tools", async () => {
   const plain = await names("plain");
   for (const n of PROFILE_TOOLS) expect(plain).not.toContain(n);
   const hr = await names("hr-bot");
   for (const n of PROFILE_TOOLS) expect(hr).toContain(n);
-  for (const n of ["list_templates", "get_template", "create_template", "write_template_file"])
-    expect(hr).not.toContain(n);
 });
 
 test("list_profiles lists name, display name, description and validity", async () => {

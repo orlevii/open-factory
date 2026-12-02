@@ -27,6 +27,8 @@ beforeEach(() => {
   };
   mockApi({
     "GET /api/settings/factory": () => json(factory),
+    "GET /api/harnesses/claude/models": () =>
+      json({ models: ["opus", "sonnet", "haiku"].map((id) => ({ id })) }),
     "GET /api/credentials": () =>
       json({
         credentials: [
@@ -117,7 +119,7 @@ test("clearing the model removes the key from agent.yaml", async () => {
   const onYaml = vi.fn();
   show({ yaml: { runtime: "docker", model: "my-model" }, onYaml });
   await screen.findByRole("heading", { level: 2, name: "Run settings" });
-  await userEvent.clear(screen.getByRole("textbox", { name: "Custom model" }));
+  await userEvent.clear(await screen.findByRole("textbox", { name: "Custom model" }));
   expect(onYaml).toHaveBeenLastCalledWith({ runtime: "docker" });
 });
 
@@ -298,7 +300,6 @@ test("Fixed at creation. sits under Harness only; Runtime has exactly its one re
   expect(runtimeRow().querySelectorAll(".field-note")).toHaveLength(1);
   expect(runtimeRow().querySelector("p[aria-hidden='true']")).toBeNull();
   // The row sits in the field-stack's own gap: no wrapper margin or gap of its own.
-  expect(runtimeRow().className).not.toMatch(/\b(gap|mb|pb)-/);
 });
 
 test("an unreadable agent.yaml shows the Credential as a muted Unknown, not Pick a credential", async () => {

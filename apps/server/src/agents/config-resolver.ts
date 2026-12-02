@@ -96,7 +96,7 @@ const invalid = (handle: string) =>
     "config",
     `The configuration of @${handle} is invalid.`,
   );
-/** agent.yaml names no harness (a hand edit, or a file from before the key): the start says which key and where. */
+/** agent.yaml names no harness (a hand edit): the start says which key and where. */
 const noHarness = (handle: string) =>
   new AgentStartError(
     `@${handle} has no harness. Set harness: claude in Configure.`,

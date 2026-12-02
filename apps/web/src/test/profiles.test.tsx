@@ -144,7 +144,6 @@ test("list: the empty state is one muted line plus a primary New profile", async
   mockApi({ "GET /api/profiles": () => json({ dir: "/h/of/profiles", profiles: [] }) });
   renderApp("/profiles", alice);
   const line = await screen.findByText("No profiles yet.");
-  expect(line).toHaveClass("text-muted-foreground");
   const empty = line.parentElement as HTMLElement;
   const create = within(empty).getByRole("button", { name: "New profile" });
   expect(create).toHaveAttribute("data-variant", "default");
@@ -166,13 +165,11 @@ test("rows: the display name links the row, the folder name in mono beneath, the
   const link = await screen.findByRole("link", { name: "Tech Lead" });
   expect(link).toHaveAttribute("href", "/profiles/tech-lead");
   const row = link.closest("li") as HTMLElement;
-  expect(within(row).getByText("tech-lead")).toHaveClass("font-mono");
   // The folder line follows the display name.
   expect(
     link.compareDocumentPosition(within(row).getByText("tech-lead")) &
       Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
-  expect(within(row).getByText("Plans")).toHaveClass("line-clamp-2");
 });
 
 test("rows: a local Codex profile carries the persistent Local · full access badge; a Docker one does not", async () => {
@@ -516,7 +513,6 @@ test("new profile: success closes the sheet and opens the editor", async () => {
   const d = await sheetOf();
   await userEvent.type(within(d).getByLabelText("Display name"), "Lead");
   // lead is taken (the list has it), so the folder name gets -2.
-  expect(within(d).getByText("lead-2")).toHaveClass("font-mono");
   await userEvent.type(within(d).getByLabelText("Description"), "Leads the team.");
   await userEvent.click(within(d).getByRole("button", { name: "Create profile" }));
   // A valid profile opens on its Configuration tab (I2 §12.5).

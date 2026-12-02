@@ -47,6 +47,12 @@ const row = (to: string[], results?: unknown, extra: Partial<OutgoingRow> = {}):
     callId: "t1",
     name: "mcp__factory__send_message",
     input: { to, body: "hello all" },
+    args: {
+      op: "mcp",
+      server: "factory",
+      tool: "send_message",
+      arguments: { to, body: "hello all" },
+    },
   }),
   ...(results === undefined
     ? {}

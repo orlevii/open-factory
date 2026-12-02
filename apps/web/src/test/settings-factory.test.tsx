@@ -355,11 +355,3 @@ test("a failing load shows Couldn't load factory settings. with Retry", async ()
   ).toBeInTheDocument();
   expect(within(await factory()).getByRole("button", { name: "Retry" })).toBeInTheDocument();
 });
-
-test("an old ?default=model link lands on the Factory settings page", async () => {
-  world();
-  renderApp("/settings/factory?default=model", alice);
-  expect(await screen.findByRole("heading", { name: "Factory" })).toBeInTheDocument();
-  await field("Warm window");
-  await waitFor(() => expect(window.location.search).not.toContain("default"));
-});

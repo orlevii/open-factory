@@ -1,4 +1,5 @@
 import {
+  CODEX_COMMANDS,
   createCodexDriver,
   type DriverLog,
   isCodexResumeUnrecoverable,
@@ -13,9 +14,7 @@ import { codexEffortsOf, codexModels } from "./models.ts";
 import { verifyCodexKey } from "./verify.ts";
 import { codexContextFile, codexHome, prepareCodexWorkspace } from "./workspace.ts";
 
-export { codexContextFile, prepareCodexWorkspace } from "./workspace.ts";
-
-/** What a Codex agent's instructions add to "Your workspace" (spec §15, §12.6). Later tasks build the adapter around these. */
+/** What a Codex agent's instructions add to "Your workspace" (spec §15, §12.6). */
 export const codexInstructionNotes: readonly string[] = [
   "- Some commands are blocked by policy; if you need one, ask your manager.",
   "- No one can answer here. Use send_message to ask your manager, or decide yourself.",
@@ -57,7 +56,7 @@ export const classifyCodexCredentialError: NonNullable<
   return undefined;
 };
 
-/** The credential half of the Codex adapter (Task 10 assembles the rest around it). `stateDir` is `<FACTORY_HOME>/state`. */
+/** The credential half of the Codex adapter. `stateDir` is `<FACTORY_HOME>/state`. */
 export function codexCredentialHooks(o: {
   stateDir: string;
   fetch?: typeof fetch;
@@ -95,7 +94,7 @@ export function codexCredentialHooks(o: {
   };
 }
 
-/** The model half of the Codex adapter (Task 10 assembles the rest around it): `model/list`, cached per binary version. */
+/** The model half of the Codex adapter: `model/list`, cached per binary version. */
 export function codexModelHooks(o: { bin: string }): Pick<HarnessAdapter, "models" | "efforts"> {
   return {
     models: () => codexModels(o.bin),
@@ -131,6 +130,7 @@ export function createCodexAdapter(o: {
       imageLabel: "io.open-factory.codex.version",
     },
     harnessCapabilities: CODEX.capabilities,
+    preStartCommands: CODEX_COMMANDS,
     runtimes: CODEX.runtimes,
     credentialKinds: CODEX.credentialKinds,
     configFiles: CODEX.configFiles,

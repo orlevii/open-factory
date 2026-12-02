@@ -55,8 +55,6 @@ export function buildAgentEnv(
     if (v) env[k] = v;
     else delete env[k];
   }
-  // Claude Code never updates itself inside an agent; the image's pinned version is the one that runs.
-  delete env.DISABLE_UPDATES;
   Object.assign(env, extra.harnessEnv);
   for (const k of extra.credential.unset ?? []) delete env[k]; // exactly one credential var, whatever a secret is called
   Object.assign(env, extra.credential.env);

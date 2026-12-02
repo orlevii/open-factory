@@ -32,8 +32,3 @@ test("the snapshot is the fixture's built-ins", () => {
     }));
   expect(CLAUDE_BUILTINS).toEqual(expected);
 });
-
-test("context and clear are in it, clear with its aliases", () => {
-  expect(CLAUDE_BUILTINS.find((c) => c.name === "context")).toBeDefined();
-  expect(CLAUDE_BUILTINS.find((c) => c.name === "clear")?.aliases).toEqual(["reset", "new"]);
-});

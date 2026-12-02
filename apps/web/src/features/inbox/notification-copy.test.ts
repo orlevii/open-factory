@@ -1,15 +1,11 @@
+import type { ChatRow, InboxItem } from "@open-factory/shared";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { refFor } from "@/test/refs";
-import {
-  burstsOf,
-  capTitle,
-  type LoopHold,
-  type NotifiableChat,
-  type NotifiableItem,
-} from "./notification-copy";
+import { burstsOf, capTitle } from "./notification-copy";
 
-type ChatFixture = NotifiableChat;
-type ItemFixture = NotifiableItem;
+type ChatFixture = ChatRow;
+type ItemFixture = InboxItem;
+type LoopHold = NonNullable<InboxItem["loopHold"]>;
 
 const PREVIEW = "SECRET-PREVIEW-MARKER-7431";
 

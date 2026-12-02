@@ -7,7 +7,6 @@ export const AUTH_URLS = [
   "https://claude.ai/oauth/authorize",
   "https://claude.com/cai/oauth/authorize",
 ] as const;
-export const REDIRECT_URI = "https://platform.claude.com/oauth/code/callback";
 export const TOKEN_BEFORE = "Your OAuth token (valid for 1 year):";
 export const TOKEN_AFTER = "Store this token securely. You won't be able to see it again.";
 
@@ -22,9 +21,7 @@ const TOKEN = /^sk-ant-oat01-[A-Za-z0-9_-]{20,}$/;
 const OPAQUE_ID = /^[A-Za-z0-9_-]{16,256}$/;
 
 const URL_WINDOW = 512;
-const MAX_URL_LINES = 16;
 const MAX_URL_CHARS = 2048;
-const MAX_EXTRA_KEYS = 4;
 
 /** Terminal escape codes out, plain text in. Ink lays words out by column, so cursor moves become one space. */
 export function stripTerminal(text: string): string {
@@ -39,56 +36,13 @@ export function stripTerminal(text: string): string {
     .replace(/\r\n|\r/g, "\n");
 }
 
-const REQUIRED: Record<string, (v: string) => boolean> = {
-  client_id: (v) => /^[A-Za-z0-9._~-]{1,128}$/.test(v),
-  code: (v) => /^[A-Za-z0-9._~-]{1,1024}$/.test(v),
-  code_challenge: (v) => /^[A-Za-z0-9_-]{43,128}$/.test(v),
-  code_challenge_method: (v) => v === "S256",
-  redirect_uri: (v) => v === REDIRECT_URI,
-  response_type: (v) => v === "code",
-  scope: (v) => {
-    if (v.length > 512) return false;
-    const tokens = v.split(" ");
-    return tokens.length <= 8 && tokens.every((t) => /^[A-Za-z0-9:._-]{1,64}$/.test(t));
-  },
-  state: (v) => /^[A-Za-z0-9_-]{16,256}$/.test(v),
-};
-
-function decode(s: string): string | null {
-  try {
-    return decodeURIComponent(s);
-  } catch {
-    return null;
-  }
-}
-
-/** Fail closed: exact origin and path, then an opaque id or each required key once with its value pattern, a few harmless extras. */
+/** Fail closed: no `#`, no `sk-ant-`, the exact origin and path, then one opaque id and nothing else. */
 function validUrl(url: string): boolean {
   if (url.length > MAX_URL_CHARS || url.toLowerCase().includes("sk-ant-") || url.includes("#"))
     return false;
   const base = AUTH_URLS.find((u) => url.startsWith(`${u}?`));
-  if (!base) return false;
   // Claude Code 2.1.331+ prints a short link: the exact origin and path plus one opaque id, no query keys.
-  if (OPAQUE_ID.test(url.slice(base.length + 1))) return true;
-  const seen = new Set<string>();
-  let extra = 0;
-  for (const pair of url.slice(base.length + 1).split("&")) {
-    const eq = pair.indexOf("=");
-    if (eq < 1) return false;
-    const key = decode(pair.slice(0, eq));
-    const value = decode(pair.slice(eq + 1).replace(/\+/g, "%20"));
-    if (key === null || value === null) return false;
-    if ((key + value).toLowerCase().includes("sk-ant-") || seen.has(key)) return false;
-    seen.add(key);
-    const check = Object.hasOwn(REQUIRED, key) ? REQUIRED[key] : undefined;
-    if (check) {
-      if (!check(value)) return false;
-    } else {
-      if (++extra > MAX_EXTRA_KEYS) return false;
-      if (!/^[a-z][a-z0-9_-]{0,63}$/.test(key) || !/^[\x20-\x7E]{0,256}$/.test(value)) return false;
-    }
-  }
-  return Object.keys(REQUIRED).every((k) => seen.has(k));
+  return base !== undefined && OPAQUE_ID.test(url.slice(base.length + 1));
 }
 
 export function parsePrompt(buf: string): { url: string } | null {
@@ -108,24 +62,10 @@ export function parsePrompt(buf: string): { url: string } | null {
   }
   if (start < 0) return null;
 
-  // Join URL-only lines until the string validates. A hard-wrapped URL can validate with its last value cut short, so
-  // while the lines so far are all full-width wraps, keep joining as long as the longer string still validates.
-  const width = lines[start]!.length;
-  let url = "";
-  let joined = "";
-  let end = start;
-  for (let i = start; i < lines.length && i - start < MAX_URL_LINES; i++) {
-    const line = lines[i]!;
-    if (!URL_LINE.test(line) || (i > start && URL_START.test(line))) break;
-    if (url && (i === start + 1 || lines[i - 1]!.length !== width)) break;
-    joined += line;
-    if (joined.length > MAX_URL_CHARS) return null;
-    if (validUrl(joined)) {
-      url = joined;
-      end = i + 1;
-    } else if (url) break;
-  }
-  if (!url) return null;
+  // The link is one line: the CLI runs in a 200-column window and the short link is far narrower.
+  const url = lines[start]!;
+  if (!URL_LINE.test(url) || !validUrl(url)) return null;
+  const end = start + 1;
 
   for (let i = end; i < lines.length; i++) {
     const line = lines[i]!;

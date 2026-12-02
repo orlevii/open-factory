@@ -175,10 +175,6 @@ declare module "fastify" {
   }
 }
 
-/** Spec §5.3's upgrade note: an S5 setup may still point FACTORY_AGENT_URL at the human port. */
-export const AGENT_URL_ON_HUMAN_PORT_WARNING =
-  "FACTORY_AGENT_URL points at the human port; set it to the agent listener's port (FACTORY_AGENT_PORT) or Docker agents can't reach the factory tools.";
-
 /** The harness whose sign-in flow (the `setup-token` bridge) the factory runs; the flow itself is the adapter's. */
 const SIGN_IN_HARNESS: HarnessId = "claude";
 
@@ -702,10 +698,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     await skillSources.idle();
   });
 
-  if (new URL(config.agentUrl).port === String(config.port)) {
-    app.log.warn(AGENT_URL_ON_HUMAN_PORT_WARNING);
-  }
-
   await app.register(statusRoutes, { sql: deps.sql });
   await app.register(authRoutes, { db: deps.db });
   await app.register(meRoutes);
@@ -714,7 +706,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   await app.register(harnessRoutes, { harnesses });
   await app.register(libraryRoutes);
   await app.register(wsRoutes);
-  await app.register(agentsRoutes);
+  await app.register(agentsRoutes, { harnesses });
   await app.register(credentialsRoutes);
   await app.register(claudeSignInRoutes);
   await app.register(codexSignInRoutes, { harnesses });

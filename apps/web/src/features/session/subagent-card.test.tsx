@@ -24,6 +24,12 @@ const call = (id: string, description = "Draft the request", subagentType?: stri
         prompt: "Write **the** request",
         ...(subagentType ? { subagent_type: subagentType } : {}),
       },
+      args: {
+        op: "subagent",
+        description,
+        prompt: "Write **the** request",
+        ...(subagentType ? { subagentType } : {}),
+      },
     }),
   );
 const result = (id: string, content: string, detail?: Record<string, unknown>) =>
@@ -99,6 +105,7 @@ test("running: one live line from progress, counters first, updated at most twic
         callId: "r1",
         name: "Read",
         input: { file_path: "/w/docs/purchase.md" },
+        args: { op: "read", path: "/w/docs/purchase.md" },
       }),
     ),
   ];
@@ -134,12 +141,24 @@ test("collapsed by default; expanded the body reads prompt, then the folded tran
     call("ag"),
     inside(
       "ag",
-      toolCallEv({ type: "tool_call", callId: "b1", name: "Bash", input: { command: "ls" } }),
+      toolCallEv({
+        type: "tool_call",
+        callId: "b1",
+        name: "Bash",
+        input: { command: "ls" },
+        args: { op: "shell", command: "ls" },
+      }),
     ),
     inside("ag", { type: "tool_result", callId: "b1", text: "x", isError: false }),
     inside(
       "ag",
-      toolCallEv({ type: "tool_call", callId: "b2", name: "Bash", input: { command: "pwd" } }),
+      toolCallEv({
+        type: "tool_call",
+        callId: "b2",
+        name: "Bash",
+        input: { command: "pwd" },
+        args: { op: "shell", command: "pwd" },
+      }),
     ),
     inside("ag", { type: "tool_result", callId: "b2", text: "y", isError: false }),
     result("ag", "The **result**"),

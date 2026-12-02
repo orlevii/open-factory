@@ -25,6 +25,7 @@ const tool = (seq: number, children: Row[] = []): Row => ({
     callId: `t${seq}`,
     name: "Agent",
     input: { description: "scan" },
+    args: { op: "subagent", description: "scan" },
   }),
   state: "done",
   children,

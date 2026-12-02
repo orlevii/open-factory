@@ -535,6 +535,7 @@ test("a capped tool input shows its truncation note", async () => {
             callId: "tu1",
             name: "Bash",
             input: { command: "echo" },
+            args: { op: "shell", command: "echo" },
           }),
         ),
         truncated: { "input.command": 1_200_000 },
@@ -564,6 +565,7 @@ test("a live tool_result flips a subagent from Running to Failed; nested work sh
           callId: "tu1",
           name: "Agent",
           input: { description: "scan" },
+          args: { op: "subagent", description: "scan" },
         }),
       ),
       se({ type: "assistant_text", text: "nested voice", parentCallId: "tu1" }),
@@ -845,6 +847,7 @@ test("a paired denial shows inside its call: Denied state and the reason line; n
           callId: "tu1",
           name: "Read",
           input: { file_path: "/etc/x" },
+          args: { op: "read", path: "/etc/x" },
         }),
       ),
       se({
@@ -861,6 +864,7 @@ test("a paired denial shows inside its call: Denied state and the reason line; n
           callId: "tu2",
           name: "Bash",
           input: { command: "rm -rf x" },
+          args: { op: "shell", command: "rm -rf x" },
         }),
       ),
       se({

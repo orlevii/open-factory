@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
   chmod,
-  copyFile,
   lstat,
   mkdir,
   readdir,
@@ -9,11 +8,10 @@ import {
   readlink,
   rename,
   rm,
-  symlink,
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
-import { SafeFs, WorkspaceError } from "./safe-fs.ts";
+import { SafeFs } from "./safe-fs.ts";
 
 /** Atomic write of one file: a temp file beside it, then a rename. It follows whatever `file` names; callers
  *  decide whether that may be a link (agent workdirs go through `SafeFs`). */
@@ -78,47 +76,4 @@ export async function writeTargets(
     if (st.isSymbolicLink()) await safe.link(t.to, await readlink(t.from));
     else await safe.writeFile(t.to, await readFile(t.from), st.mode & 0o777);
   }
-}
-
-/** Copies the workdir files an incoming profile would change into `<backupRoot>/<stamp>/`.
- *  A symlink is backed up as a symlink, never its target's bytes. Returns that absolute dir, or
- *  undefined when nothing differed. */
-export async function backupDiffering(
-  workdir: string,
-  backupRoot: string,
-  incoming: { to: string; data: Buffer }[],
-  stamp: string,
-): Promise<string | undefined> {
-  const safe = new SafeFs(workdir);
-  const dir = path.join(backupRoot, stamp);
-  let copied = false;
-  for (const i of incoming) {
-    const st = await safe.entry(i.to);
-    if (!st) continue;
-    if (st.isSymbolicLink()) {
-      // The incoming side of a link is its link text (see `applyTargets`): an unchanged link needs no backup.
-      const cur = Buffer.from(`\0symlink:${await readlink(path.join(workdir, i.to))}`);
-      if (cur.equals(i.data)) continue;
-    } else {
-      const cur = await safe.readIfRegular(i.to);
-      if (!cur) throw new WorkspaceError(`${path.join(workdir, i.to)} isn't a file; move it away.`);
-      if (cur.equals(i.data)) continue;
-    }
-    const dest = path.join(dir, i.to);
-    await mkdir(path.dirname(dest), { recursive: true });
-    for (let n = 0; ; n++) {
-      try {
-        await safe.copyOut(i.to, n === 0 ? dest : `${dest}.${n}`);
-        break;
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
-      }
-    }
-    copied = true;
-  }
-  return copied ? dir : undefined;
-}
-
-export function utcStamp(d: Date = new Date()): string {
-  return `${d.toISOString().slice(0, 19).replaceAll(":", "-")}Z`;
 }

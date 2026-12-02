@@ -347,7 +347,7 @@ test("projects: duplicate names are deduped (order kept) at create", async () =>
   expect((await agentYamlOf("dupe")).projects).toEqual(["app"]);
 });
 
-test("PATCH is identity only: runtime, credential and projects are unknown keys", () => {
+test("PATCH takes identity fields only: any other key is refused as unknown", () => {
   for (const key of ["runtime", "credential", "projects"]) {
     const r = identityChangesSchema.safeParse({ [key]: key === "projects" ? [] : "local" });
     expect(r.success).toBe(false);

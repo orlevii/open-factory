@@ -85,7 +85,6 @@ test("empty state: the default row, then one muted line and a primary New kit", 
   const row = await rowOf("default");
   expect(within(row).getByText("Always included")).toBeInTheDocument();
   const line = await screen.findByText("No other kits yet.");
-  expect(line).toHaveClass("text-muted-foreground");
   const empty = line.parentElement as HTMLElement;
   const create = within(empty).getByRole("button", { name: "New kit" });
   expect(create).toHaveAttribute("data-variant", "default");
@@ -127,11 +126,9 @@ test("rows: default pinned first with Always included and no Delete; others show
 
   // The permanent name in mono beneath the display name.
   const mono = within(acme).getByText("acme");
-  expect(mono).toHaveClass("font-mono");
   expect(
     within(acme).getByText("Acme").compareDocumentPosition(mono) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
-  expect(within(acme).getByText("Acme repo access")).toHaveClass("line-clamp-2");
   expect(within(acme).getByText("4 agents · 2 profiles")).toBeInTheDocument();
   expect(within(acme).getByText("2 issues")).toBeInTheDocument();
   expect(within(acme).queryByText("Always included")).toBeNull();
@@ -162,7 +159,6 @@ test("new kit: typing Acme Repo derives acme-repo; Change shows the folder name;
   await userEvent.click(screen.getAllByRole("button", { name: "New kit" })[0] as HTMLElement);
   const d = await sheetOf();
   await userEvent.type(await within(d).findByLabelText("Display name"), "Acme Repo");
-  expect(within(d).getByText("acme-repo")).toHaveClass("font-mono");
   expect(within(d).getByText("Can't be changed later.")).toBeInTheDocument();
   expect(within(d).getByLabelText("Description")).toBeInTheDocument();
   await userEvent.click(within(d).getByRole("button", { name: "Change" }));

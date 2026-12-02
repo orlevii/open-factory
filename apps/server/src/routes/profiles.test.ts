@@ -390,14 +390,3 @@ test("POST with from copies a profile; with fromAgent saves an agent as a profil
   });
   expect(both.statusCode).toBe(400);
 });
-
-test.each([
-  ["GET", "/api/templates"],
-  ["GET", "/api/templates/dev"],
-  ["POST", "/api/templates"],
-  ["DELETE", "/api/templates/dev"],
-] as const)("%s %s is gone (404)", async (method, url) => {
-  expect((await call(method, url, method === "POST" ? { name: "x" } : undefined)).statusCode).toBe(
-    404,
-  );
-});

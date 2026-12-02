@@ -72,23 +72,11 @@ test("patchFactorySettingsSchema bounds the loop guard fields", () => {
   }
 });
 
-test("patching a removed default is refused", () => {
-  for (const k of [
-    "defaultModel",
-    "defaultEffort",
-    "defaultRuntime",
-    "defaultImage",
-    "defaultCredential",
-  ])
-    expect(patchFactorySettingsSchema.safeParse({ [k]: "x" }).success).toBe(false);
-});
-
-test("a stored row with old default keys reads as the four operating settings", () => {
+test("an unknown stored key is ignored", () => {
   expect(
     readFactorySettingsValues({
       warmWindowMinutes: 90,
-      defaultModel: "opus",
-      defaultCredential: "k",
+      bogus: "x",
     }),
   ).toEqual({
     warmWindowMinutes: 90,

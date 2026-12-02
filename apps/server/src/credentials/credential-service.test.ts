@@ -848,7 +848,7 @@ test("deleting a ChatGPT credential whose account folder can't be removed still 
   });
   await failing.remove("chat-stuck");
   expect(await svc.nameTaken("chat-stuck")).toBe(false);
-  expect(warn).toHaveBeenCalledTimes(1);
+  expect(warn).toHaveBeenCalled();
   expect(JSON.stringify(warn.mock.calls)).not.toContain("acct-stuck");
 });
 

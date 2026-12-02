@@ -112,6 +112,7 @@ export function sendCommandTool(d: {
           const known = knownCommandNames(
             (await d.store.agentCommands(target.id))?.commands,
             await d.resolver.skillsOf(target, started),
+            harness ? d.harnesses.get(harness).preStartCommands : [],
           );
           const cls = classifyInput(command, known);
           if (cls.kind === "command" && cls.denied) return toolError(cls.denied);

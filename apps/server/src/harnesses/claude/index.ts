@@ -1,6 +1,6 @@
 import path from "node:path";
 import type { HarnessDriver } from "@open-factory/harness";
-import { HARNESSES, MODEL_ALIASES, MODEL_IDS } from "@open-factory/shared";
+import { CLAUDE_BUILTINS, HARNESSES } from "@open-factory/shared";
 import type { HarnessAdapter } from "../types.ts";
 import { deliverClaudeCredential } from "./credentials.ts";
 import { verifyCredential } from "./verify.ts";
@@ -22,6 +22,18 @@ export const isResumeUnrecoverable: HarnessAdapter["isResumeUnrecoverable"] = (e
     (text.includes("diagnostics.previous_message_id") || text.includes("Could not process image"))
   );
 };
+
+/** `claude --model` aliases, then full model ids. */
+const MODELS = [
+  "fable",
+  "opus",
+  "sonnet",
+  "haiku",
+  "claude-fable-5-1",
+  "claude-opus-5-5",
+  "claude-sonnet-5-5",
+  "claude-haiku-5-5",
+] as const;
 
 /**
  * Claude Code behind the adapter. `verifyDriver` runs the credential check: it has no logger, since process output can
@@ -48,7 +60,12 @@ export function createClaudeAdapter(o: {
     runtimes: meta.runtimes,
     credentialKinds: meta.credentialKinds,
     configFiles: meta.configFiles,
-    models: async () => [...MODEL_ALIASES, ...MODEL_IDS].map((id) => ({ id })),
+    preStartCommands: CLAUDE_BUILTINS.map((b) => ({
+      ...b,
+      builtin: true,
+      aliases: [...b.aliases],
+    })),
+    models: async () => MODELS.map((id) => ({ id })),
     efforts: () => meta.efforts,
     deliverCredential: deliverClaudeCredential,
     verifyCredential: (kind, value) =>

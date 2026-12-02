@@ -105,21 +105,27 @@ test("a merged row stays the same object while nothing changes, and a new repeat
 type Tool = Extract<Row, { kind: "tool" }>;
 const t0 = Date.parse("2026-11-19T19:00:00.000Z");
 const iso = (s: number) => new Date(t0 + s * 1000).toISOString();
-const tool = (seq: number, name: string, input: unknown, over: Partial<Tool> = {}): Tool => ({
+const tool = (
+  seq: number,
+  name: string,
+  input: unknown,
+  args: Tool["call"]["args"],
+  over: Partial<Tool> = {},
+): Tool => ({
   kind: "tool",
   seq,
   at: iso(seq),
   resultAt: iso(seq + 1),
-  call: toolCallEv({ type: "tool_call", callId: `tu${seq}`, name, input }),
+  call: toolCallEv({ type: "tool_call", callId: `tu${seq}`, name, input, args }),
   state: "done",
   children: [],
   key: `${seq}`,
   ...over,
 });
 const bash = (seq: number, over: Partial<Tool> = {}) =>
-  tool(seq, "Bash", { command: `cmd ${seq}` }, over);
+  tool(seq, "Bash", { command: `cmd ${seq}` }, { op: "shell", command: `cmd ${seq}` }, over);
 const read = (seq: number, path = `f${seq}.ts`, over: Partial<Tool> = {}) =>
-  tool(seq, "Read", { file_path: path }, over);
+  tool(seq, "Read", { file_path: path }, { op: "read", path }, over);
 const text = (seq: number): Row => ({
   kind: "text",
   seq,
@@ -163,6 +169,7 @@ test("failed, denied, factory, subagent and error rows end a run", () => {
       callId: "tu9",
       name: "mcp__factory__send_message",
       input: {},
+      args: { op: "mcp", server: "factory", tool: "send_message", arguments: {} },
     }),
     turnOpen: false,
     key: "9",
@@ -180,7 +187,7 @@ test("failed, denied, factory, subagent and error rows end a run", () => {
     bash(3),
     bash(4, { denial }),
     bash(5),
-    tool(6, "Agent", { description: "scan" }),
+    tool(6, "Agent", { description: "scan" }, { op: "subagent", description: "scan" }),
     bash(7),
     outgoing,
     bash(10),
@@ -222,8 +229,13 @@ test("the summary: verbs by family in order of appearance, files counted once, d
     read(2, "a.ts"),
     read(3, "b.ts"),
     bash(4),
-    tool(5, "Edit", { file_path: "a.ts" }),
-    tool(6, "Grep", { pattern: "x" }),
+    tool(
+      5,
+      "Edit",
+      { file_path: "a.ts" },
+      { op: "edit", files: [{ path: "a.ts", change: "update" }] },
+    ),
+    tool(6, "Grep", { pattern: "x" }, { op: "search", mode: "files", pattern: "x" }),
     bash(7, { resultAt: iso(101) }),
   ]);
   expect(out[0]).toMatchObject({
@@ -296,6 +308,12 @@ const agentCall = (seq: number, callId = `ag${seq}`) =>
       callId,
       name: "Agent",
       input: { description: `job ${seq}`, prompt: "go", subagent_type: "Explore" },
+      args: {
+        op: "subagent",
+        description: `job ${seq}`,
+        prompt: "go",
+        subagentType: "Explore",
+      },
     }),
   );
 const agentDone = (seq: number, of: number) =>
@@ -333,6 +351,7 @@ test("groupSubagents: only consecutive subagents count; a subagent's transcript 
         callId: `b${seq}`,
         name: "Bash",
         input: { command: "ls" },
+        args: { op: "shell", command: "ls" },
         parentCallId: parent,
       }),
     );
@@ -396,7 +415,7 @@ test("reads and commands fold into one group by family", () => {
   // The family follows the operation, never the tool's name: a harness's own names fold the same.
   const named = (seq: number, name: string, args: Tool["call"]["args"]): Tool =>
     ({
-      ...tool(seq, name, {}),
+      ...tool(seq, name, {}, args),
       call: toolCallEv({ type: "tool_call", callId: `tu${seq}`, name, input: {}, args }),
     }) as Tool;
   const calls = [

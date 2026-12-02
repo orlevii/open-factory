@@ -34,43 +34,6 @@ test("every route requires a signed-in user (401 before validation)", async () =
     expect((await t.app.inject({ method, url, payload: {} })).statusCode).toBe(401);
 });
 
-test("the route table has exactly the five secrets routes; the old PUT by name is 404", async () => {
-  // printRoutes draws a tree: the /api/secrets node and the indented nodes under it, as "METHOD path" pairs.
-  const lines = t.app.printRoutes({ commonPrefix: false }).split("\n");
-  const start = lines.findIndex((l) => l.includes("/api/secrets"));
-  expect(start).toBeGreaterThanOrEqual(0);
-  const subtree = [lines[start] as string];
-  for (const l of lines.slice(start + 1)) {
-    if (!l.startsWith("│ ")) break;
-    subtree.push(l);
-  }
-  const pairs: string[] = [];
-  const stack: string[] = [];
-  for (const l of subtree) {
-    const m = l.match(/^((?:│ {3}| {4})*)[├└]── (\S+) \(([^)]*)\)/);
-    if (!m) throw new Error(`unparsed route line: ${l}`);
-    const depth = (m[1] as string).length / 4;
-    stack.length = depth;
-    stack[depth] = (m[2] as string).replace(/^\/api\/secrets/, "/api/secrets");
-    const full = stack.join("").replace(/\/\//g, "/");
-    for (const method of (m[3] as string).split(", "))
-      if (method !== "HEAD") pairs.push(`${method} ${full}`);
-  }
-  expect(pairs.sort()).toEqual(
-    [
-      "GET /api/secrets",
-      "POST /api/secrets",
-      "PATCH /api/secrets/:key",
-      "PUT /api/secrets/:key/value",
-      "DELETE /api/secrets/:key",
-    ].sort(),
-  );
-  const old = await call("PUT", "/api/secrets/GH_TOKEN", { value: VALUE });
-  expect(old.statusCode).toBe(404);
-  const wrong = await call("PUT", "/api/secrets/gh-token", { value: VALUE });
-  expect(wrong.statusCode).toBe(404);
-});
-
 test("secrets: create, list, rename, replace value, delete; the value never comes back", async () => {
   const bodies: string[] = [];
   const create = await call("POST", "/api/secrets", {
@@ -133,7 +96,6 @@ test("projects: create 201, list, patch, conflicts, delete 204 or 409", async ()
   const created = await call("POST", "/api/projects", { name: "app", hostPath: dirA });
   expect(created.statusCode).toBe(201);
   expect(created.json().project).toMatchObject({ name: "app", grantedTo: [] });
-  expect(created.json().project).not.toHaveProperty("templates");
   expect((await call("GET", "/api/projects")).json().projects).toHaveLength(1);
 
   const dup = await call("POST", "/api/projects", { name: "app", hostPath: dirB });

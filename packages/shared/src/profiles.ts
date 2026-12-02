@@ -8,7 +8,6 @@ import { modelSchema } from "./models.ts";
 import { hostSkillSchema, nameSchema } from "./names.ts";
 import { REF_PATTERN } from "./ref.ts";
 
-export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 /** An effort's shape only: which ones a harness and model accept is the validator's (`validateConfigWrite`, spec §13.6). */
 export const effortSchema = z
   .string()

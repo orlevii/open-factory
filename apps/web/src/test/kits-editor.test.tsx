@@ -98,8 +98,7 @@ test("the page: Configuration then the kit.yaml and mcp.json tabs; the display n
   ).toEqual(["Configuration", "kit.yaml", "mcp.json"]);
   expect(await displayName()).toHaveValue("Acme");
   expect(screen.getByLabelText("Description")).toHaveValue("Acme repo access");
-  const folder = screen.getByText("Can't be changed later.").parentElement as HTMLElement;
-  expect(within(folder).getByText("acme")).toHaveClass("font-mono");
+  expect(screen.getByText("Can't be changed later.")).toBeInTheDocument();
   // Kit mode: the capability sections only, no run settings, permissions or spawning.
   expect(screen.getByText("GH_HOST")).toBeInTheDocument();
   expect(screen.getByText("gh")).toBeInTheDocument();

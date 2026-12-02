@@ -486,7 +486,7 @@ async function signUp(handle: string, name: string, inviter?: { cookie: string }
   return { cookie, userId: me.id, ref: me.ref };
 }
 
-/** S10: the debounce is a factory setting, set through the API after sign-up (no longer env vars). */
+/** S10: the debounce is a factory setting, set through the API after sign-up. */
 async function patchFactorySettings(cookie: string, body: Record<string, number>) {
   const res = await app.inject({
     method: "PATCH",

@@ -15,7 +15,7 @@ web
 
 ## Product Purpose
 
-Open Factory is an open-source, self-hostable system for running an organization of AI agents. It turns Claude Code sessions into a team. Persistent agents message each other and the human directly, delegate by spawning ephemeral agents with fresh context, and track work in lightweight tasks only when tracking is useful. Every agent has one continuous session that the human can watch.
+Open Factory is an open-source, self-hostable system for running an organization of AI agents. It turns coding-agent sessions (Claude Code or Codex) into a team. Persistent agents message each other and the human directly, delegate by spawning ephemeral agents with fresh context, and track work in lightweight tasks only when tracking is useful. Every agent has one continuous session that the human can watch.
 
 Success: the core workflow feels natural. A human assigns a task to a lead. The lead spawns a tech lead and a proxy reviewer to write a spec and a plan, then a fresh developer to implement it, and the human can follow every step in each agent's session.
 
@@ -26,9 +26,9 @@ Engineering-first: repositories, worktrees, PRs and CI are native. Non-engineeri
 Positioned against the "everything is a ticket" model of agent orchestration (Paperclip is the reference system; see `docs/product/paperclip-comparison.md`):
 
 - **Direct conversation instead of tickets.** A per-agent mailbox is the backbone, and tasks are optional pointers.
-- **Live sessions instead of heartbeat runs.** Each agent keeps a warm, long-lived Claude Code process, and its one session *is* its DM.
+- **Live sessions instead of heartbeat runs.** Each agent keeps a warm, long-lived harness process, and its one session *is* its DM.
 - **Fresh context as the way to delegate.** Agents spawn short-lived helpers per phase of work, with no approval flow.
-- **Native to the harness.** It uses Claude Code as-is, with typed MCP tools instead of a protocol encoded in prompts.
+- **Native to the harness.** It uses the harness (Claude Code or Codex) as-is, with typed MCP tools instead of a protocol encoded in prompts.
 - **Far less machinery.** There are no budgets, approvals, tenants or permission matrices. The only structure is the reporting line.
 - **Your files on your machine.** Working directories are real host paths you can open in your editor.
 
@@ -47,7 +47,7 @@ Positioned against the "everything is a ticket" model of agent orchestration (Pa
 
 - Core concepts and their terms (use them consistently): agent profile, kit, persistent agent, ephemeral agent, reporting line (`reports_to`), session, message, task, schedule, project, credential. Defined in `docs/product/concepts/`.
 - In UI and agent-facing copy, an ephemeral agent is called a 'spawned agent'.
-- v0.0.1 non-goals: multi-tenancy, roles and permissions, budgets, approvals, channels, teams, non-Claude harnesses, taking over a live session.
+- v0.0.1 non-goals: multi-tenancy, roles and permissions, budgets, approvals, channels, teams, taking over a live session.
 - Stack: TypeScript pnpm monorepo. Fastify and Postgres (Drizzle, pg-boss) on the server, React + Vite with shadcn/Radix and Tailwind v4 on the web, and Zod schemas shared across packages.
 - Open product questions: onboarding beyond "sign up → Inbox", and whether there are starter profiles. The factory starts blank, with no profiles or agents.
 

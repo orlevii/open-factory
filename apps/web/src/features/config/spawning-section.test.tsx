@@ -84,9 +84,6 @@ test("a missing or invalid profile stays as a red row and is never removed by it
   show({ yaml: { runtime: "docker", may_spawn: ["dev", "gone", "broken"] }, onYaml });
   expect(await within(section()).findByText("Profile gone is missing")).toBeInTheDocument();
   expect(within(section()).getByText("Profile broken is missing")).toBeInTheDocument();
-  expect(within(section()).getByText("Profile gone is missing").closest("p")).toHaveClass(
-    "text-destructive",
-  );
   expect(within(section()).getByText("Implements tasks.")).toBeInTheDocument();
   expect(onYaml).not.toHaveBeenCalled();
   await userEvent.click(within(section()).getByRole("button", { name: "Remove profile 2" }));

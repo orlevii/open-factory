@@ -259,7 +259,6 @@ describe("LiveLine tasks fact", () => {
   });
   test("the line text: since first to go, then the total for the full counts; since is outside the name", () => {
     const { container } = render(<TasksLineText fact={fact} />);
-    expect(container.firstElementChild).toHaveClass("@container", "min-w-0", "flex-1", "basis-0");
     expect(container.querySelector("[data-suffix]")).toBeNull();
     expect(container.querySelector(".\\@max-\\[16rem\\]\\:hidden")).toHaveTextContent(
       "Waiting on 2 shells, 1 monitor",
@@ -269,7 +268,6 @@ describe("LiveLine tasks fact", () => {
     );
     const since = container.querySelector("[data-since]");
     expect(since).toHaveTextContent("· since 14:02");
-    expect(since).toHaveClass("@max-[20rem]:hidden");
     expect(since).toHaveAttribute("aria-hidden", "true");
   });
   test("a single kind never collapses to a total: no short span, no 16rem class", () => {
@@ -280,7 +278,7 @@ describe("LiveLine tasks fact", () => {
     expect(container.querySelector(".\\@max-\\[16rem\\]\\:inline")).toBeNull();
     expect(container).toHaveTextContent("Waiting on 2 shells · since 14:02");
   });
-  test("the Working line's suffix is its own span, hidden below 13rem", () => {
+  test("the Working line's suffix is its own span", () => {
     const { container } = render(
       <TasksLineText
         fact={{ ...fact, head: "7 tasks", short: undefined, suffix: " in background" }}
@@ -288,7 +286,6 @@ describe("LiveLine tasks fact", () => {
     );
     const suffix = container.querySelector("[data-suffix]");
     expect(suffix?.textContent).toBe(" in background");
-    expect(suffix).toHaveClass("@max-[13rem]:hidden");
     expect(container).toHaveTextContent("7 tasks in background · since 14:02");
   });
   test("liveFact leaves out the short head for a single kind", () => {

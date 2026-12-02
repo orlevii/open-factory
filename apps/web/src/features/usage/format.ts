@@ -15,16 +15,16 @@ export function formatCostEst(usd: number | null, turns: number): string {
   return cost === "—" ? cost : `${cost} est.`;
 }
 
-export const CLAUDE_CODE_ONLY = "(Claude Code only)";
+export const PARTIAL_COST = "(partial)";
 
-/** A total's cost, with the visible note when some summed turn has no cost: "$1.20 (Claude Code only)". `—` when none
+/** A total's cost, with the visible note when some summed turn has no cost: "$1.20 (partial)". `—` when none
  *  of its turns has a cost (or there are no turns). */
 export function formatCostTotal(
   t: { costUsd: number | null; costComplete: boolean; turns: number },
   est = false,
 ): string {
   const text = est ? formatCostEst(t.costUsd, t.turns) : formatCost(t.costUsd, t.turns);
-  return text === "—" || t.costComplete ? text : `${text} ${CLAUDE_CODE_ONLY}`;
+  return text === "—" || t.costComplete ? text : `${text} ${PARTIAL_COST}`;
 }
 
 /** A `YYYY-MM-DD` day as numbers, so no zone can shift it. */

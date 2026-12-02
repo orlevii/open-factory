@@ -114,7 +114,7 @@ export type FactorySettingsValues = z.infer<typeof factorySettingsValuesSchema>;
 
 /**
  * Reads the stored object key by key: a missing, hand-edited or out-of-range key reads as its default, so one bad
- * key never stops the factory from booting. Keys that are no longer settings are ignored. (PATCH stays strict.)
+ * key never stops the factory from booting. Unknown keys are ignored. (PATCH stays strict.)
  */
 export function readFactorySettingsValues(raw: unknown): FactorySettingsValues {
   const stored: Record<string, unknown> =
@@ -142,7 +142,7 @@ export const factorySettingsSchema = factorySettingsValuesSchema.extend({
 });
 export type FactorySettingsDto = z.infer<typeof factorySettingsSchema>;
 
-/** Strict: a removed default (model, effort, runtime, image, credential) is an unknown field. */
+/** Strict: an unknown field is refused. */
 export const patchFactorySettingsSchema = z.strictObject({
   warmWindowMinutes: bounded(FACTORY_BOUNDS.warmWindowMinutes).optional(),
   memberUpdateDebounceSeconds: bounded(FACTORY_BOUNDS.memberUpdateDebounceSeconds).optional(),

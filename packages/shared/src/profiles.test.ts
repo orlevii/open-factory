@@ -94,10 +94,9 @@ test("createProfileBodySchema: a blank profile names its harness; a copy takes i
   expect(createProfileBodySchema.safeParse({ ...ok, from: "dev" }).success).toBe(true);
 });
 
-test("spawnAgentToolSchema takes profile, not template", () => {
+test("spawnAgentToolSchema takes a profile that exists", () => {
   const s = spawnAgentToolSchema(["designer"]);
   expect(s.safeParse({ profile: "designer", description: "d", prompt: "p" }).success).toBe(true);
-  expect(s.safeParse({ template: "designer", description: "d", prompt: "p" }).success).toBe(false);
   expect(s.safeParse({ profile: "ghost", description: "d", prompt: "p" }).success).toBe(false);
 });
 

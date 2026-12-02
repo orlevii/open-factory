@@ -75,6 +75,17 @@ const spawn = (over: Record<string, unknown> = {}, callId = "toolu_s"): AnyEvent
     callId,
     name: "mcp__factory__spawn_agent",
     input: { profile: "tech-lead", description: "Writes the S8 spec", prompt: BRIEF, ...over },
+    args: {
+      op: "mcp",
+      server: "factory",
+      tool: "spawn_agent",
+      arguments: {
+        profile: "tech-lead",
+        description: "Writes the S8 spec",
+        prompt: BRIEF,
+        ...over,
+      },
+    },
   });
 const terminate = (handle: string, callId = "toolu_t"): AnyEvent =>
   toolCallEv({
@@ -82,6 +93,7 @@ const terminate = (handle: string, callId = "toolu_t"): AnyEvent =>
     callId,
     name: "mcp__factory__terminate_agent",
     input: { target: handle },
+    args: { op: "mcp", server: "factory", tool: "terminate_agent", arguments: { target: handle } },
   });
 const result = (content: string, isError = false, callId = "toolu_s"): AnyEvent => ({
   type: "tool_result",

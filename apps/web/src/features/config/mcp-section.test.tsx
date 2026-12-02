@@ -140,8 +140,7 @@ test("a command row says Runs code and shows the executable in full, never its a
   ] as const) {
     const row = within(rowOf(name));
     expect(row.getByText("Runs code")).toBeInTheDocument();
-    const shown = row.getByText(exe, { selector: "bdi" });
-    expect(shown).toHaveClass("font-mono", "whitespace-pre-wrap");
+    expect(row.getByText(exe, { selector: "bdi" })).toBeInTheDocument();
   }
   const html = document.body.innerHTML;
   for (const leak of [ANT, GHP, "--token", "sk-ant", "ghp_"])

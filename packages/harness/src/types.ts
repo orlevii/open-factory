@@ -8,7 +8,7 @@ export interface Mount {
 }
 
 /** The launch options: the harness id and what only some harnesses read from the spec. */
-export interface ClaudeLaunch {
+export interface HarnessLaunch {
   id: HarnessId;
   permissionMode: "auto" | "bypass";
 }
@@ -24,7 +24,7 @@ export interface AgentRuntimeSpec {
   runtime: "local" | "docker";
   model?: string;
   effort?: string;
-  harness: ClaudeLaunch;
+  harness: HarnessLaunch;
   mounts: Mount[];
   /** Set by the server for Docker starts. */
   docker?: { containerId: string; bin: string };

@@ -16,8 +16,18 @@ function Root({ children }: { children: ReactNode }) {
   );
 }
 
-function Text({ children }: { children: ReactNode }) {
-  return <p className="min-w-48 flex-1 px-2 text-[0.8125rem] text-muted-foreground">{children}</p>;
+/**
+ * `inset` puts the text on the grid of what sits under the strip: the rows' text (pl-5: dot column and gap)
+ * or a standalone line such as the empty line, which also has the rows' own px-2 (pl-7).
+ */
+function Text({ children, inset = "rows" }: { children: ReactNode; inset?: "rows" | "line" }) {
+  return (
+    <p
+      className={`min-w-48 flex-1 text-[0.8125rem] text-muted-foreground ${inset === "line" ? "pl-7" : "pl-5"}`}
+    >
+      {children}
+    </p>
+  );
 }
 
 function Actions({ children }: { children: ReactNode }) {

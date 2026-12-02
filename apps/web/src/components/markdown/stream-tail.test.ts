@@ -91,8 +91,6 @@ test("a trailing marker line is held until its newline", () => {
   for (const line of [
     "-",
     "--",
-    "=",
-    "==",
     "*",
     "***",
     "_",
@@ -122,6 +120,10 @@ test("a trailing marker line is held until its newline", () => {
   expect(md("# Ti")).toBe("# Ti");
   // Once its newline arrives it shows.
   expect(md("Para\n---\n")).toBe("Para\n---\n");
+});
+
+test("a trailing = line shows: with setext headings off it can only ever be text (T-10)", () => {
+  for (const line of ["=", "==", "===", " = = "]) expect(md(`Para\n${line}`)).toBe(`Para\n${line}`);
 });
 
 test("a trailing table row is held until the delimiter row arrives", () => {

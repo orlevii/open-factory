@@ -205,3 +205,59 @@ test("BlockMarkdown never warms the highlighter itself (the session view does, w
   live.rerender(<BlockMarkdown text="Hello" live />);
   expect(warm.count).toBe(0);
 });
+
+// T-10: single newlines are line breaks and setext headings are off, in the stream as in the saved text.
+const LINE_BREAKS = [
+  "line one\nline two\nline three",
+  "",
+  "- a\n- b",
+  "",
+  "Status so far\n---\nNothing blocked yet.\nSecond line.",
+  "",
+  "Title\n===\nnot a heading",
+  "",
+  "> quoted one\n> quoted two",
+  "",
+  "| a | b |\n|---|---|\n| 1 | 2 |",
+  "",
+  "```sh\npnpm test\npnpm build\n```",
+  "",
+  "# Heading\nDone.",
+].join("\n");
+
+test("line breaks: live and saved renderings are the same DOM", () => {
+  const r = stream(LINE_BREAKS);
+  expect(r.live).toBe(r.saved);
+  const saved = render(<BlockMarkdown text={LINE_BREAKS} />).container;
+  // The one container that holds every block.
+  const prose = saved.firstElementChild as Element;
+  expect([...prose.children].map((c) => c.tagName.toLowerCase())).toEqual([
+    "p", // line one<br>line two<br>line three
+    "ul",
+    "p", // Status so far
+    "hr",
+    "p", // Nothing blocked yet.<br>Second line.
+    "p", // Title<br>===<br>not a heading
+    "blockquote",
+    "div", // the table's scroll box
+    "div", // the code block's plate, holding its <pre>
+    "h1",
+    "p",
+  ]);
+  expect(prose.children[0]?.querySelectorAll("br")).toHaveLength(2);
+  expect(prose.children[8]?.querySelector("pre")).toHaveTextContent("pnpm test pnpm build");
+  expect(prose.querySelector("pre br")).toBeNull();
+  expect(prose.querySelector("ul br")).toBeNull();
+});
+
+test("line breaks: streamed one character at a time, every shown prefix matches its saved text", () => {
+  expect(streamEachChar("Plan:\nfirst\nsecond\n---\nafter\n===\nend")).toBeGreaterThan(10);
+});
+
+test("a growing === line is never held back: it is text, and shows as it arrives", () => {
+  const live = render(<BlockMarkdown text={"Title\n="} live />);
+  expect(live.container.querySelector("p")).toHaveTextContent("Title =");
+  live.rerender(<BlockMarkdown text={"Title\n==="} live />);
+  expect(live.container.querySelector("p")).toHaveTextContent("Title ===");
+  expect(live.container.querySelector("h1, h2")).toBeNull();
+});

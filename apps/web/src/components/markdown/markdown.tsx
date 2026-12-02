@@ -1,6 +1,7 @@
 import { ArrowUpRight } from "lucide-react";
 import { memo, type ReactNode, useId, useMemo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
+import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { onCopyMentions } from "../mention/copy-mentions";
 import { InsideLinkContext, MarkdownMention } from "../mention/mention";
@@ -151,8 +152,19 @@ function makeComponents(newTabNoteId: string, untrusted: boolean): MentionCompon
   };
 }
 
-const REMARK_PLUGINS = [remarkGfm];
-const REMARK_PLUGINS_WITH_MENTIONS = [remarkGfm, remarkMentions];
+/** No setext headings: a line of `---` (or `===`) under text never turns that text into a heading.
+ *  `---` is always a separator and `===` is text; `#` headings are the only kind. */
+function noSetextHeadings(this: unknown) {
+  // The processor (unified isn't a direct dependency, so its type is narrowed here).
+  const data = (this as { data(): { micromarkExtensions?: unknown[] } }).data();
+  const extensions = data.micromarkExtensions ?? [];
+  extensions.push({ disable: { null: ["setextUnderline"] } });
+  data.micromarkExtensions = extensions;
+}
+
+// remark-breaks: a single newline inside a paragraph is a line break, as people mean it in chat.
+const REMARK_PLUGINS = [remarkGfm, remarkBreaks, noSetextHeadings];
+const REMARK_PLUGINS_WITH_MENTIONS = [remarkGfm, remarkBreaks, noSetextHeadings, remarkMentions];
 const REHYPE_PLUGINS = [imagesAsLinks];
 export const PROSE_CLASS = "prose prose-sm prose-of max-w-none";
 export const VARIANT_CLASS = {

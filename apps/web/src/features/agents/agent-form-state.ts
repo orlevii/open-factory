@@ -268,18 +268,30 @@ export function pickProfile(
 }
 
 /**
+ * A display name's derived handle against the taken set. `base` is the unsuffixed derivation when it was taken (the
+ * form says why it has a suffix). A reserved name like "Me" has no free derivation (handleSchema refuses it), so its
+ * base is the name with the suffix cut: "me".
+ */
+export function derivedHandle(
+  displayName: string,
+  taken: ReadonlySet<string>,
+): { handle: string; base?: string } {
+  const handle = deriveHandle(displayName, taken);
+  const free = deriveHandle(displayName, new Set());
+  if (handle === free) return { handle };
+  return { handle, base: free || handle.replace(/-\d+$/, "") };
+}
+
+/**
  * The handle the form shows and sends: the manual one once touched, else derived from the display name against the
- * taken set. `base` is the unsuffixed derivation when it was taken (the form says why it has a suffix).
+ * taken set.
  */
 export function effectiveHandle(
   d: CreateDraft,
   taken: ReadonlySet<string>,
 ): { handle: string; base?: string } {
   if (d.handleTouched) return { handle: d.handle };
-  const handle = deriveHandle(d.displayName, taken);
-  const free = deriveHandle(d.displayName, new Set());
-  if (handle === free) return { handle };
-  return { handle, base: free || handle.replace(/-\d+$/, "") };
+  return derivedHandle(d.displayName, taken);
 }
 
 /** The longest handle the primary names: past it the label would take more than two lines (DESIGN "Buttons"). */

@@ -214,6 +214,11 @@ test("a base taken by another address (Dev -> dev) shows -2 and says the base is
   await waitFor(() => expect(line()).toHaveTextContent("Handle @dev-2 · @dev is taken. · Change"));
 });
 
+test("a reserved base (Me -> me) shows -2 and says the base is taken", async () => {
+  setup({ initialName: "Me" });
+  await waitFor(() => expect(line()).toHaveTextContent("Handle @me-2 · @me is taken. · Change"));
+});
+
 test("forceOpen opens the input focused, with its error, and reports it", async () => {
   setup({ initialName: "", forceOpen: true, error: "Pick an address." });
   const input = await screen.findByLabelText("Handle");

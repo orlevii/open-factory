@@ -3,7 +3,8 @@ import { AgentAvatar } from "@/components/agent-avatar";
 import { FieldShell } from "@/components/field-shell";
 import { Button, IN_FORM } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { deriveHandle, useTakenNames } from "@/features/agents/derive-handle";
+import { derivedHandle } from "@/features/agents/agent-form-state";
+import { useTakenNames } from "@/features/agents/derive-handle";
 
 const EMPTY: ReadonlySet<string> = new Set();
 const HELP =
@@ -77,10 +78,11 @@ export function AddressLine({
   const edit = agentRef !== undefined;
   // Until the taken-sets answer, the derivation shows without a suffix (§6.3).
   const taken = useTakenNames(!edit);
-  const shown = edit || handleTouched ? handle : deriveHandle(name, taken ?? EMPTY);
-  // The unsuffixed derivation, when the taken set pushed the derived handle to -2, -3, … (the line says so).
-  const free = edit || handleTouched ? "" : deriveHandle(name, EMPTY);
-  const base = free && shown !== free ? free : undefined;
+  // Following the name: the same derivation as the form sends (effectiveHandle), base included (the line says it is taken).
+  const following = !(edit || handleTouched);
+  const derived = derivedHandle(name, taken ?? EMPTY);
+  const shown = following ? derived.handle : handle;
+  const base = following ? derived.base : undefined;
   const [open, setOpen] = useState(false);
 
   const inputRef = useRef<HTMLInputElement>(null);

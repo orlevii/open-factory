@@ -399,6 +399,16 @@ test("a display name whose handle is taken creates as -2 and the line says so", 
   expect(posts(api)[0]?.body).toMatchObject({ handle: "backend-dev-2" });
 });
 
+test("a reserved display name (Me) says @me is taken. and creates as me-2", async () => {
+  const { api } = await open({ extra: createdRoutes() });
+  await userEvent.type(displayName(), "Me");
+  expect(screen.getByText("@me-2", { selector: "b" })).toBeInTheDocument();
+  expect(screen.getByText(/@me is taken\./)).toBeInTheDocument();
+  await userEvent.click(create());
+  await waitFor(() => expect(posts(api)).toHaveLength(1));
+  expect(posts(api)[0]?.body).toMatchObject({ handle: "me-2" });
+});
+
 test("Change, then a taken handle offers Try @dev-2 as a button", async () => {
   await open({ agents: [agentSummary({ handle: "dev" })] });
   await userEvent.type(displayName(), "Dev One");

@@ -90,7 +90,7 @@ It's probably not what you need when:
 
 ## Built by itself
 
-Open Factory is developed inside Open Factory. Since late November 2026 its CTO and CPO have been agents in a factory like the one you'd run, and a CMO joined in December. New work is scoped, planned, built and reviewed there; a human maintainer reviews and merges every PR.
+Open Factory is now used to develop itself: its agents plan, build and review the work in this repo.
 
 ## Status
 

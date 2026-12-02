@@ -38,3 +38,77 @@ self.addEventListener("fetch", (event) => {
     ),
   );
 });
+
+// Web Push. A push must always end in a visible notification: iOS revokes subscriptions that don't show one.
+const ICON = "/icons/icon-192.png";
+const BADGE = "/icons/badge-96.png";
+const FALLBACK_TITLE = "Open Factory";
+const FALLBACK_BODY = "New activity";
+
+const text = (value, fallback) => (typeof value === "string" && value ? value : fallback);
+
+function describe(event) {
+  let payload = null;
+  try {
+    payload = event.data ? event.data.json() : null;
+  } catch {}
+  if (typeof payload !== "object" || payload === null) payload = {};
+  const url = typeof payload.url === "string" && payload.url.startsWith("/") ? payload.url : "/";
+  const itemIds = Array.isArray(payload.itemIds)
+    ? payload.itemIds.filter((id) => typeof id === "string")
+    : [];
+  const options = {
+    body: text(payload.body, FALLBACK_BODY),
+    icon: ICON,
+    badge: BADGE,
+    data: { url, key: text(payload.key, ""), itemIds },
+  };
+  if (typeof payload.tag === "string" && payload.tag) options.tag = payload.tag;
+  return { title: text(payload.title, FALLBACK_TITLE), options };
+}
+
+self.addEventListener("push", (event) => {
+  const fallback = () =>
+    self.registration.showNotification(FALLBACK_TITLE, {
+      body: FALLBACK_BODY,
+      icon: ICON,
+      badge: BADGE,
+      data: { url: "/", key: "", itemIds: [] },
+    });
+  let shown;
+  try {
+    const { title, options } = describe(event);
+    shown = Promise.resolve(self.registration.showNotification(title, options)).catch(fallback);
+  } catch {
+    shown = fallback();
+  }
+  event.waitUntil(shown);
+});
+
+function markRead(ids) {
+  return Promise.all(
+    ids.map((id) =>
+      fetch(`/api/inbox/${encodeURIComponent(id)}/read`, {
+        method: "POST",
+        credentials: "same-origin",
+      }).catch(() => {}),
+    ),
+  );
+}
+
+function focusOrOpen(url) {
+  return self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
+    const existing = windows.find((client) => client.url.startsWith(self.location.origin));
+    if (!existing) return self.clients.openWindow(url);
+    existing.postMessage({ type: "open", url });
+    return existing.focus();
+  });
+}
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const data = event.notification.data ?? {};
+  const url = typeof data.url === "string" ? data.url : "/";
+  const ids = Array.isArray(data.itemIds) ? data.itemIds : [];
+  event.waitUntil(Promise.all([markRead(ids), focusOrOpen(url)]));
+});

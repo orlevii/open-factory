@@ -1,6 +1,6 @@
 import type { AgentDetail, ServerMessage } from "@open-factory/shared";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, Outlet, redirect, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Outlet, redirect, useNavigate, useRouter } from "@tanstack/react-router";
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { AppSidebar } from "@/components/app-sidebar";
 import { SaveBarSlot } from "@/components/save-bar";
@@ -33,6 +33,7 @@ import { GlobalShortcuts } from "@/features/shortcuts/global-shortcuts";
 import { useConnectionLost } from "@/lib/connection";
 import { installFileDropGuard } from "@/lib/file-drop";
 import { invalidateLibrary, onLibraryChanged } from "@/lib/library";
+import { onWorkerOpen } from "@/lib/service-worker";
 import { SESSION_GUARD_RETRIES, sessionQueryOptions } from "@/lib/session";
 import { installShortcuts } from "@/lib/shortcuts";
 import { reportVisibility } from "@/lib/visibility-report";
@@ -68,6 +69,9 @@ const sidebarOpenFromCookie = () => !document.cookie.split("; ").includes("sideb
 function AppLayout() {
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const router = useRouter();
+  // A notification click in the installed app: the worker hands over a same-origin path to route.
+  useEffect(() => onWorkerOpen((href) => void router.navigate({ href })), [router]);
   // Uploads belong to the signed-in user (U3 §13.5): composers read their store by user id, and a user
   // change here drops every other user's (aborting what is in flight).
   const userId = useQuery(sessionQueryOptions).data?.user.id;

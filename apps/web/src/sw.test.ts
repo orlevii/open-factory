@@ -7,8 +7,22 @@ const source = readFileSync(resolve(import.meta.dirname, "../public/sw.js"), "ut
 
 type Listener = (event: unknown) => void;
 
+const ORIGIN = "https://f.example";
+
+type FakeClient = { url: string; focus: () => Promise<unknown>; postMessage: (m: unknown) => void };
+
+function fakeClient(url: string): FakeClient {
+  return { url, focus: vi.fn(async () => {}), postMessage: vi.fn() };
+}
+
 /** Loads sw.js into a context whose `self` is a fake worker scope. */
-function loadWorker(opts: { existingCaches?: string[]; network?: () => Promise<Response> } = {}) {
+function loadWorker(
+  opts: {
+    existingCaches?: string[];
+    network?: () => Promise<Response>;
+    windows?: FakeClient[];
+  } = {},
+) {
   const listeners = new Map<string, Listener>();
   const stores = new Map<string, Map<string, Response>>();
   for (const name of opts.existingCaches ?? []) stores.set(name, new Map());
@@ -29,12 +43,16 @@ function loadWorker(opts: { existingCaches?: string[]; network?: () => Promise<R
   };
   const claim = vi.fn(async () => {});
   const skipWaiting = vi.fn(async () => {});
+  const showNotification = vi.fn(async (_title: string, _options?: unknown) => {});
+  const openWindow = vi.fn(async (_url: string) => null);
+  const matchAll = vi.fn(async () => opts.windows ?? []);
   const scope = {
     addEventListener: (type: string, fn: Listener) => listeners.set(type, fn),
     caches,
-    clients: { claim },
+    clients: { claim, matchAll, openWindow },
     skipWaiting,
-    registration: {},
+    location: { origin: ORIGIN },
+    registration: { showNotification },
     fetch: vi.fn(network),
   };
   const context = createContext({ self: scope, caches, fetch: scope.fetch, Response });
@@ -55,7 +73,40 @@ function loadWorker(opts: { existingCaches?: string[]; network?: () => Promise<R
     return { intercepted: true, response: (await respondWith.mock.calls[0]?.[0]) as Response };
   }
 
-  return { lifecycle, navigate, stores, skipWaiting, claim };
+  /** Dispatches a push carrying `data` (a string, or undefined for no payload) and resolves its waitUntil. */
+  async function push(data: string | undefined, text?: () => string) {
+    let pending: Promise<unknown> = Promise.resolve();
+    listeners.get("push")?.({
+      data: data === undefined && !text ? null : { json: () => JSON.parse(data ?? ""), text },
+      waitUntil: (p: Promise<unknown>) => (pending = p),
+    });
+    await pending;
+  }
+
+  /** Dispatches a notification click and resolves its waitUntil. */
+  async function click(data: unknown) {
+    let pending: Promise<unknown> = Promise.resolve();
+    const close = vi.fn();
+    listeners.get("notificationclick")?.({
+      notification: { data, close },
+      waitUntil: (p: Promise<unknown>) => (pending = p),
+    });
+    await pending;
+    return { close };
+  }
+
+  return {
+    lifecycle,
+    navigate,
+    push,
+    click,
+    stores,
+    skipWaiting,
+    claim,
+    showNotification,
+    openWindow,
+    fetch: scope.fetch,
+  };
 }
 
 describe("service worker", () => {
@@ -107,4 +158,104 @@ describe("service worker", () => {
       expect((await worker.navigate(mode)).intercepted).toBe(false);
     },
   );
+
+  describe("push", () => {
+    const payload = {
+      title: "CTO",
+      body: "3 new messages",
+      tag: "chat:cto",
+      key: "chat:cto",
+      url: "/agents/cto/chat?message=m1",
+      itemIds: ["i1", "i2"],
+    };
+
+    test("a push shows the payload's title, body and tag with the brand icon and badge, and no renotify", async () => {
+      const worker = loadWorker();
+      await worker.push(JSON.stringify(payload));
+      expect(worker.showNotification).toHaveBeenCalledTimes(1);
+      const [title, options] = worker.showNotification.mock.calls[0] ?? [];
+      expect(title).toBe("CTO");
+      expect(options).toEqual({
+        body: "3 new messages",
+        tag: "chat:cto",
+        icon: "/icons/icon-192.png",
+        badge: "/icons/badge-96.png",
+        data: { url: payload.url, key: payload.key, itemIds: payload.itemIds },
+      });
+      for (const absent of ["renotify", "requireInteraction", "actions", "image"])
+        expect(Object.keys(options as object)).not.toContain(absent);
+    });
+
+    test.each([
+      ["isn't JSON", "not json"],
+      ["is missing", undefined],
+      ["is JSON null", "null"],
+    ])("a push whose data %s still shows Open Factory / New activity", async (_, data) => {
+      const worker = loadWorker();
+      await worker.push(data);
+      expect(worker.showNotification).toHaveBeenCalledTimes(1);
+      const [title, options] = worker.showNotification.mock.calls[0] ?? [];
+      expect(title).toBe("Open Factory");
+      expect(options).toMatchObject({ body: "New activity" });
+    });
+
+    test("a payload missing fields still shows a notification", async () => {
+      const worker = loadWorker();
+      await worker.push(JSON.stringify({ title: "CTO" }));
+      const [title, options] = worker.showNotification.mock.calls[0] ?? [];
+      expect(title).toBe("CTO");
+      expect(options).toMatchObject({ body: "New activity", data: { url: "/", itemIds: [] } });
+    });
+
+    test("a failing showNotification is retried with the plain fallback", async () => {
+      const worker = loadWorker();
+      worker.showNotification.mockRejectedValueOnce(new Error("bad options"));
+      await worker.push(JSON.stringify(payload));
+      expect(worker.showNotification).toHaveBeenCalledTimes(2);
+      expect(worker.showNotification.mock.calls[1]?.[0]).toBe("Open Factory");
+    });
+  });
+
+  describe("notification click", () => {
+    const data = { url: "/agents/cto/chat?message=m1", key: "chat:cto", itemIds: ["i1", "i2"] };
+    const ok = async () => new Response("{}");
+
+    test("clicking closes the notification, marks its items read, focuses an existing window and routes it", async () => {
+      const win = fakeClient(`${ORIGIN}/inbox`);
+      const worker = loadWorker({
+        network: ok,
+        windows: [fakeClient("https://other.example/"), win],
+      });
+      const { close } = await worker.click(data);
+      expect(close).toHaveBeenCalled();
+      expect(worker.fetch).toHaveBeenCalledTimes(2);
+      for (const id of data.itemIds)
+        expect(worker.fetch).toHaveBeenCalledWith(`/api/inbox/${id}/read`, {
+          method: "POST",
+          credentials: "same-origin",
+        });
+      expect(win.focus).toHaveBeenCalled();
+      expect(win.postMessage).toHaveBeenCalledWith({ type: "open", url: data.url });
+      expect(worker.openWindow).not.toHaveBeenCalled();
+    });
+
+    test("clicking with no window open opens one at the url", async () => {
+      const worker = loadWorker({ network: ok, windows: [] });
+      await worker.click(data);
+      expect(worker.openWindow).toHaveBeenCalledWith(data.url);
+    });
+
+    test("a failed read request does not stop the window from opening", async () => {
+      const worker = loadWorker({ windows: [] });
+      await worker.click(data);
+      expect(worker.openWindow).toHaveBeenCalledWith(data.url);
+    });
+
+    test("a click without data opens the app root", async () => {
+      const worker = loadWorker({ network: ok, windows: [] });
+      await worker.click(undefined);
+      expect(worker.openWindow).toHaveBeenCalledWith("/");
+      expect(worker.fetch).not.toHaveBeenCalled();
+    });
+  });
 });

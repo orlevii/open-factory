@@ -13,3 +13,14 @@ export function serviceWorkerReady(): Promise<ServiceWorkerRegistration | undefi
   if (!supported()) return Promise.resolve(undefined);
   return navigator.serviceWorker.ready;
 }
+
+/** Subscribes to the worker's "open this url" messages (a notification click). Returns the unsubscribe. */
+export function onWorkerOpen(fn: (url: string) => void): () => void {
+  if (!supported()) return () => {};
+  const handler = (event: MessageEvent) => {
+    const data = event.data as { type?: unknown; url?: unknown } | null;
+    if (data?.type === "open" && typeof data.url === "string") fn(data.url);
+  };
+  navigator.serviceWorker.addEventListener("message", handler);
+  return () => navigator.serviceWorker.removeEventListener("message", handler);
+}

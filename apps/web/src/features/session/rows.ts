@@ -287,10 +287,6 @@ function endedTurns(events: SessionEvent[]) {
   return { ended, lastExitSeq, lastTurnStartSeq };
 }
 
-/** A factory MCP tool call (the factory's own tools: `send_message`, `spawn_agent`, ...). */
-export const isFactoryCall = (e: Ev<"tool_call">): boolean =>
-  e.args.op === "mcp" && e.args.server === "factory";
-
 /** The factory tool a call is, or undefined when it isn't a factory call. */
 const factoryTool = (e: Ev<"tool_call">): string | undefined =>
   e.args.op === "mcp" && e.args.server === "factory" ? e.args.tool : undefined;

@@ -13,8 +13,6 @@ import { codexEffortsOf, codexModels } from "./models.ts";
 import { verifyCodexKey } from "./verify.ts";
 import { codexContextFile, codexHome, prepareCodexWorkspace } from "./workspace.ts";
 
-export { codexContextFile, prepareCodexWorkspace } from "./workspace.ts";
-
 /** What a Codex agent's instructions add to "Your workspace" (spec §15, §12.6). */
 export const codexInstructionNotes: readonly string[] = [
   "- Some commands are blocked by policy; if you need one, ask your manager.",

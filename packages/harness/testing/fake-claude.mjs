@@ -9,7 +9,7 @@ import { createInterface } from "node:readline";
 process.title = "claude";
 
 const argv0 = process.argv.slice(2);
-const VERSION = process.env.FAKE_CLAUDE_VERSION ?? "2.1.331";
+const VERSION = "2.1.331";
 if (argv0[0] === "--version") {
   process.stdout.write(`${VERSION} (Claude Code)\n`);
   process.exit(0);

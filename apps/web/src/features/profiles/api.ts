@@ -9,13 +9,7 @@ import {
   profilesListSchema,
   putProfileFileResponseSchema,
 } from "@open-factory/shared";
-import {
-  type QueryClient,
-  queryOptions,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { type QueryClient, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { type z, z as zod } from "zod";
 import { profileConfigQueryOptions } from "@/features/config/api";
 
@@ -70,22 +64,10 @@ export const validateProfileFile = (
 export const deleteProfile = (name: string) =>
   apiFetch(path(name), { method: "DELETE", schema: zod.undefined() });
 
-export const useProfiles = () => useQuery(profilesQueryOptions);
-
-export const useProfileConfig = (name: string) => useQuery(profileConfigQueryOptions(name));
-
 /** A created profile: its detail is cached and the list refetches. */
 function cacheCreated(qc: QueryClient, profile: ProfileDetail) {
   qc.setQueryData(profileQueryOptions(profile.name).queryKey, profile);
   void qc.invalidateQueries({ queryKey: profilesQueryOptions.queryKey, exact: true });
-}
-
-export function useCreateProfile() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: createProfile,
-    onSuccess: (profile) => cacheCreated(qc, profile),
-  });
 }
 
 /** Save as profile (spec §8.2): `POST /api/profiles` with `fromAgent`. The server copies the agent's saved files. */
@@ -99,18 +81,6 @@ export function useSaveAsProfile() {
       fromAgent: string;
     }) => createProfile(b),
     onSuccess: (profile) => cacheCreated(qc, profile),
-  });
-}
-
-export function useWriteProfileFile(name: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (v: { file: ProfileFile; content: string; baseHash: string | null }) =>
-      writeProfileFile(name, v.file, v.content, v.baseHash),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: profileQueryOptions(name).queryKey, exact: true });
-      void qc.invalidateQueries({ queryKey: profileConfigQueryOptions(name).queryKey });
-    },
   });
 }
 

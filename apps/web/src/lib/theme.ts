@@ -81,7 +81,6 @@ export function initTheme() {
     applyTheme();
     for (const notify of listeners) notify();
   });
-  if (typeof window.matchMedia !== "function") return;
   window.matchMedia(DARK_QUERY).addEventListener("change", () => {
     if (readPreference() === "system") applyTheme("system");
   });

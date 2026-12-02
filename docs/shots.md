@@ -45,7 +45,7 @@ export default {
 };
 ```
 
-A shot has a `name` (file name), a `route` (path, or a function of the seed), an optional `waitFor` selector, an optional `height`, and `setup` steps run in order after the page loads: `{click: sel}`, `{fill: [sel, text]}`, `{press: key}`, `{waitFor: sel}`, `{wait: ms}`, `{clock: ms}` (move this shot's browser clock forward and fire its timers), or `async (page, s) => {}` for anything else.
+A shot has a `name` (file name), a `route` (path, or a function of the seed), an optional `waitFor` selector, an optional `height`, and `setup` steps run in order after the page loads: `{click: sel}`, `{fill: [sel, text]}`, `{press: key}`, `{waitFor: sel}`, `{wait: ms}`, `{clock: ms}` (move this shot's browser clock forward and fire its timers), or `async (page, s) => {}` for anything else. Optional per shot: `widths: [375]` (capture only at those widths) and `allowHttp: [401]` (statuses the state is expected to produce; others still fail the shot). A function step can emulate iOS safe-area insets with a CDP session (`Emulation.setSafeAreaInsetsOverride`), as `pwa-1.capture.mjs` does.
 
 Seed through the API so a schema change elsewhere doesn't break your file. Use only fake values. Shots run one after another on one signed-in user, so a state that is per-user (a sign-in attempt) is safe to capture.
 

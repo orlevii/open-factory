@@ -8,11 +8,12 @@ const html = readFileSync(resolve(import.meta.dirname, "../public/offline.html")
 interface Options {
   theme?: string | null;
   prefersDark?: boolean;
+  finePointer?: boolean;
   fetch?: () => Promise<{ status: number }>;
 }
 
 /** Opens offline.html the way a browser would, with the network, storage and reload stubbed. */
-function openPage({ theme = null, prefersDark = false, fetch }: Options = {}) {
+function openPage({ theme = null, prefersDark = false, finePointer = true, fetch }: Options = {}) {
   const fetchStub = vi.fn(fetch ?? (() => Promise.resolve({ status: 200 })));
   // location.reload is unforgeable in jsdom; reloading is observed as the (unimplemented) navigation it starts.
   const reload = vi.fn();
@@ -27,7 +28,11 @@ function openPage({ theme = null, prefersDark = false, fetch }: Options = {}) {
     beforeParse(window) {
       Object.assign(window, {
         fetch: fetchStub,
-        matchMedia: (query: string) => ({ matches: prefersDark && query.includes("dark") }),
+        matchMedia: (query: string) => ({
+          matches: query.includes("pointer: fine")
+            ? finePointer
+            : prefersDark && query.includes("dark"),
+        }),
       });
       Object.defineProperty(window, "localStorage", {
         value: { getItem: (key: string) => (key === "of-theme" ? theme : null) },
@@ -42,7 +47,7 @@ function openPage({ theme = null, prefersDark = false, fetch }: Options = {}) {
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
 describe("offline page", () => {
-  test("it says Can't reach your factory and focuses Retry", () => {
+  test("it says Can't reach your factory and focuses Retry for a fine pointer", () => {
     const { document, retry } = openPage();
     expect(document.querySelector("h1")?.textContent).toBe("Can't reach your factory");
     expect(document.querySelector("main p")?.textContent).toBe(
@@ -50,6 +55,11 @@ describe("offline page", () => {
     );
     expect(retry.textContent?.trim()).toBe("Retry");
     expect(document.activeElement).toBe(retry);
+  });
+
+  test("a coarse pointer leaves focus alone", () => {
+    const { document, retry } = openPage({ finePointer: false });
+    expect(document.activeElement).not.toBe(retry);
   });
 
   test("Retry reloads once the factory answers", async () => {
@@ -67,13 +77,22 @@ describe("offline page", () => {
     });
     retry.click();
     expect(retry.textContent?.trim()).toBe("Retrying…");
-    expect(retry.disabled).toBe(true);
+    expect(retry.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(retry);
     fail(new TypeError("Failed to fetch"));
     await settle();
     expect(document.querySelector('[role="status"]')?.textContent).toBe("Still can't reach it.");
     expect(retry.textContent?.trim()).toBe("Retry");
-    expect(retry.disabled).toBe(false);
+    expect(retry.getAttribute("aria-disabled")).not.toBe("true");
+    expect(document.activeElement).toBe(retry);
     expect(reload).not.toHaveBeenCalled();
+  });
+
+  test("clicks are ignored while a retry is pending", () => {
+    const { retry, fetchStub } = openPage({ fetch: () => new Promise(() => {}) });
+    retry.click();
+    retry.click();
+    expect(fetchStub).toHaveBeenCalledTimes(1);
   });
 
   test("a server error still counts as unreachable", async () => {

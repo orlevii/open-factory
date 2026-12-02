@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { localTransport } from "@open-factory/harness";
 import { createFakeCodex, type FakeCodexScenario } from "@open-factory/harness/testing";
-import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, expect, onTestFinished, test, vi } from "vitest";
 import { createCodexAdapter } from "../harnesses/codex/adapter.ts";
 import { createHarnessRegistry } from "../harnesses/registry.ts";
 import type { HarnessAdapter } from "../harnesses/types.ts";
@@ -26,6 +26,7 @@ afterAll(() => h.close());
 
 async function runWith(scenario: string | FakeCodexScenario) {
   const fake = createFakeCodex({ scenario });
+  onTestFinished(fake.cleanup);
   const cwd = mkdtempSync(path.join(tmpdir(), "codex-rt-"));
   const real = createCodexAdapter({
     bins: { host: fake.bin, docker: fake.bin },

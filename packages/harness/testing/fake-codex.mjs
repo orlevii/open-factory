@@ -25,7 +25,14 @@ const threadsDir = `${dir}/threads`;
 mkdirSync(threadsDir, { recursive: true });
 const codexHome = process.env.CODEX_HOME ?? `${dir}/codex-home`;
 
-const log = (entry) => appendFileSync(`${dir}/log.jsonl`, `${JSON.stringify(entry)}\n`);
+const log = (entry) => {
+  try {
+    appendFileSync(`${dir}/log.jsonl`, `${JSON.stringify(entry)}\n`);
+  } catch (err) {
+    // The test already removed this fake's folder (cleanup(), #249) before a stop's exit line: nothing reads it.
+    if (err?.code !== "ENOENT") throw err;
+  }
+};
 const SECRET_ENV = /KEY|TOKEN|SECRET|PASSWORD/i;
 const logEnv = Object.fromEntries(
   Object.entries(process.env).map(([k, v]) => [

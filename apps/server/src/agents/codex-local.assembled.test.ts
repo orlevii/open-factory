@@ -46,7 +46,10 @@ beforeAll(async () => {
   cookie = user.cookie;
   orRef = (await t.sql`select ref from principals where handle = 'or'`)[0]?.ref as string;
 });
-afterAll(() => t.close());
+afterAll(async () => {
+  await t.close();
+  fake.cleanup();
+});
 
 const until = async (pred: () => boolean | Promise<boolean>, ms = 10_000) => {
   const end = Date.now() + ms;

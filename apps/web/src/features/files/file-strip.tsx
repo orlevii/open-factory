@@ -1,4 +1,5 @@
 import { Download, TriangleAlert } from "lucide-react";
+import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { visibleControls } from "@/components/untrusted-text";
 import { formatModified, formatSize } from "@/features/files/format";
@@ -12,6 +13,7 @@ export function FileStrip({
   dims,
   runsCode,
   nameId,
+  actions,
 }: {
   name: string;
   size: number;
@@ -22,6 +24,8 @@ export function FileStrip({
   runsCode?: boolean;
   /** The id of the name, for an editor it labels. */
   nameId?: string;
+  /** Controls beside the facts (the markdown view toggle). */
+  actions?: ReactNode;
 }) {
   const facts = [formatSize(size), formatModified(modifiedAt, new Date())].join(" · ");
   return (
@@ -43,6 +47,7 @@ export function FileStrip({
         <span className="text-[0.8125rem] text-muted-foreground tabular-nums">{dims}</span>
       )}
       <span className="text-[0.8125rem] text-muted-foreground tabular-nums">{facts}</span>
+      {actions}
       {download !== undefined && (
         <Button asChild variant="outline" size="sm" className="ml-auto">
           <a href={download} download>

@@ -13,6 +13,7 @@ import {
 import { EmptyState } from "@/components/empty-state";
 import { ErrorLine } from "@/components/error-line";
 import { Button } from "@/components/ui/button";
+import { InstallStrip } from "@/features/install/install-strip";
 import { requestComposerFocus } from "@/features/session/session-commands";
 import { SetupBlock } from "@/features/setup/setup-steps";
 import { onRowKeyDown } from "@/lib/row-nav";
@@ -243,6 +244,7 @@ export function InboxList({
     <div className="grid gap-4">
       <div className="grid gap-4">
         {steps}
+        <InstallStrip />
         <ul
           ref={list}
           aria-label="Inbox"

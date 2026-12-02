@@ -579,3 +579,31 @@ test("the row's expiry text follows the now prop, not the wall clock (memo contr
   const second = render(<RouterProvider router={later} />);
   expect(await second.findByText("Expires tomorrow")).toBeInTheDocument();
 });
+
+test("on a phone, a second day of use puts the install suggestion above the rows", async () => {
+  localStorage.setItem(
+    "of-install-hint",
+    JSON.stringify({ days: ["2026-11-18", "2026-11-19"], dismissals: 0 }),
+  );
+  fakeMatchMedia.installWidth(390);
+  const { startInstallWatch, promptInstall } = await import("@/features/install/install-state");
+  startInstallWatch();
+  const e = new Event("beforeinstallprompt", { cancelable: true });
+  Object.assign(e, {
+    prompt: async () => {},
+    userChoice: Promise.resolve({ outcome: "dismissed" }),
+  });
+  window.dispatchEvent(e);
+  mockApi({
+    "GET /api/inbox?": () => json({ chats: [], items: [item(1)], nextCursor: null }),
+  });
+  renderApp("/inbox", alice);
+  try {
+    const region = await screen.findByRole("region", { name: "Suggestion" });
+    const list = await screen.findByRole("list", { name: "Inbox" });
+    expect(region.compareDocumentPosition(list)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  } finally {
+    await act(async () => void (await promptInstall()));
+    localStorage.clear();
+  }
+});

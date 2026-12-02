@@ -1,0 +1,35 @@
+import { type ReactNode, useState } from "react";
+
+/**
+ * The one-line suggestion row shared by the install and notify hints (docs/designs/pwa-ux.md §1, §3).
+ * On the page ground, a hairline under it, no box, no icon, no close, no animation.
+ */
+function Root({ children }: { children: ReactNode }) {
+  return (
+    <section
+      aria-label="Suggestion"
+      className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border py-3"
+    >
+      {children}
+    </section>
+  );
+}
+
+function Text({ children }: { children: ReactNode }) {
+  return <p className="min-w-48 flex-1 text-[0.8125rem] text-muted-foreground">{children}</p>;
+}
+
+function Actions({ children }: { children: ReactNode }) {
+  return <div className="ml-auto flex items-center gap-2">{children}</div>;
+}
+
+export const HintStrip = { Root, Text, Actions };
+
+/**
+ * Whether a hint is due, decided once on the first render and kept for this mount: a strip that
+ * becomes due later never appears under a row the reader is already on.
+ */
+export function useFirstPaintHint(due: () => boolean): boolean {
+  const [latched] = useState(due);
+  return latched;
+}

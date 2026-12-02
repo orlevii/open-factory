@@ -58,6 +58,7 @@ import { sessionQueryOptions } from "@/lib/session";
 /** The New agent copy that is this form's own. */
 export const CREATE_MSG = {
   addHandle: "Add a handle.",
+  addCredential: "Add a credential first.",
 } as const;
 
 /** What a harness switch says, until the next edit: the model, effort and credential are the new harness's own. */
@@ -379,6 +380,7 @@ export function useCreateAgentState({
     const next = setHarness(latest.current, id, { localAllowed: allowLocal, localOn });
     update(next);
     f.change("runtime");
+    f.change("credential");
     o.clear();
     setAnnounced({
       runtime:
@@ -491,11 +493,18 @@ export function useCreateAgentState({
     o.clear();
     // An open expansion holding input takes focus first: the agent isn't created behind it.
     if (guards.block()) return "nothing";
-    if (!f.submit()) return "invalid";
+    // The no-credential error is raised below on every press; the last one's must not block this check.
+    if (!f.submit(undefined, noCredentials ? { credential: undefined } : {})) return "invalid";
     if (noCredentials) {
-      // Nothing to create with: Create opens the inline Add credential rather than sending.
-      credentialAdd.show();
-      return "nothing";
+      // Nothing to create with: Create says so and opens (or takes focus into) the inline Add credential.
+      f.set("credential", CREATE_MSG.addCredential);
+      if (credentialAdd.open)
+        document
+          .getElementById(credentialAdd.embed.id)
+          ?.querySelector<HTMLElement>("input:not([type=hidden]),button,[role=combobox]")
+          ?.focus();
+      else credentialAdd.prompt();
+      return "invalid";
     }
     // The body names the displayed harness (a profile's own, else the pick): with none to name there is nothing to send.
     if (!harnessId) {

@@ -400,6 +400,7 @@ function Credential() {
         <div>
           <InlineAddTrigger add={s.credentialAdd}>{ZERO_CREDENTIALS}</InlineAddTrigger>
         </div>
+        <FieldNote id="field-credential" error={s.errors.credential} />
         {form}
       </div>
     );

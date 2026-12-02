@@ -199,7 +199,7 @@ test("a typed field the user set is sent: display name, a handle, description", 
   });
 });
 
-test("Enter in a text field submits", async () => {
+test("Enter in Display name submits", async () => {
   const { api } = await open({ extra: createdRoutes() });
   await userEvent.type(displayName(), "dev{Enter}");
   await waitFor(() => expect(posts(api)).toHaveLength(1));
@@ -657,11 +657,11 @@ test("the server's runtime field error lands on Runtime when it is shown, and on
 
 // --- Success (DR1) ---
 
-test("success with the new sidebar row visible: tint and focus on it, no toast", async () => {
+test("success closes the sheet, opens the new agent's chat and focuses its composer, and tints the sidebar row", async () => {
   const agents = [agentSummary({ handle: "cto", displayName: "CTO" })];
   const dev = agentSummary({ handle: "dev", displayName: "Dev" });
   let made = false;
-  await open({
+  const { router } = await open({
     agents,
     extra: {
       "GET /api/agents?ended=exclude": () =>
@@ -676,21 +676,38 @@ test("success with the new sidebar row visible: tint and focus on it, no toast",
     },
   });
   await userEvent.type(displayName(), "dev{Enter}");
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/agents/${dev.ref}/chat`));
+  await waitFor(() => expect(document.querySelector("#composer textarea")).toHaveFocus());
   const row = await waitFor(() => {
     const r = document.querySelector<HTMLElement>(`[data-agent-row="${dev.ref}"]`);
     if (!r) throw new Error("no row");
     return r;
   });
   await waitFor(() => expect(row).toHaveAttribute("data-arrived"));
-  expect(row).toHaveFocus();
+  expect(document.querySelector("#composer textarea")).toHaveFocus();
+  expect(screen.queryByRole("dialog", { name: "New agent" })).toBeNull();
   expect(notify).not.toHaveBeenCalled();
 });
 
-test("success with no visible row (a phone, the sidebar is a closed drawer): a toast Created @dev with Open", async () => {
-  fakeMatchMedia.install(true);
-  const { api } = await open({ extra: createdRoutes() });
+test("success after the sheet was dismissed toasts Created @dev with Open", async () => {
+  let release: () => void = () => {};
+  const gate = new Promise<void>((r) => {
+    release = r;
+  });
+  const dev = agentSummary({ handle: "dev" });
+  const { api, router } = await open({
+    extra: {
+      ...createdRoutes(),
+      "POST /api/agents": async () => {
+        await gate;
+        return json({ agent: dev }, 201);
+      },
+    },
+  });
   await userEvent.type(displayName(), "dev{Enter}");
   await waitFor(() => expect(posts(api)).toHaveLength(1));
+  act(() => closeSheet());
+  release();
   await waitFor(() =>
     expect(notify).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -699,6 +716,60 @@ test("success with no visible row (a phone, the sidebar is a closed drawer): a t
       }),
     ),
   );
+  expect(router.state.location.pathname).toBe("/agents");
+});
+
+test("Create with no credential for the harness sends nothing, opens Add credential and says Add a credential first.", async () => {
+  const { api } = await open({ credentials: [], extra: createdRoutes() });
+  await userEvent.type(displayName(), "dev");
+  expect(create()).not.toBeDisabled();
+  await userEvent.click(create());
+  expect(await screen.findByText("Add a credential first.")).toBeInTheDocument();
+  const group = screen.getByRole("group", { name: "Add credential" });
+  expect(group.contains(document.activeElement)).toBe(true);
+  expect(posts(api)).toHaveLength(0);
+  // Again: still says so, still sends nothing.
+  await userEvent.click(create());
+  expect(screen.getByText("Add a credential first.")).toBeInTheDocument();
+  expect(posts(api)).toHaveLength(0);
+});
+
+test("the server's image field error lands on Image", async () => {
+  await open({
+    extra: refuse({ code: "validation_error", fields: { image: "No such image." } }),
+  });
+  await userEvent.type(displayName(), "dev");
+  await userEvent.click(create());
+  expect(await screen.findByText("No such image.")).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Image" })).toHaveFocus());
+  expect(screen.getByRole("textbox", { name: "Image" })).toHaveAttribute("aria-invalid", "true");
+});
+
+test("pending: the button reads Creating… and a second Enter sends nothing", async () => {
+  let release: () => void = () => {};
+  const gate = new Promise<void>((r) => {
+    release = r;
+  });
+  const { api } = await open({
+    extra: {
+      ...createdRoutes(),
+      "POST /api/agents": async () => {
+        await gate;
+        return json({ agent: agentSummary({ handle: "dev" }) }, 201);
+      },
+    },
+  });
+  await userEvent.type(displayName(), "dev{Enter}");
+  expect(await screen.findByRole("button", { name: "Creating…" })).toBeInTheDocument();
+  await userEvent.keyboard("{Enter}");
+  expect(posts(api)).toHaveLength(1);
+  release();
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "New agent" })).toBeNull());
+});
+
+test("open on desktop focuses Display name", async () => {
+  await open();
+  await waitFor(() => expect(displayName()).toHaveFocus());
 });
 
 // --- Narrow ---
@@ -794,7 +865,7 @@ const bothWorld = (over: World = {}): World => ({
   extra: { ...bothHarnesses, ...createdRoutes(), ...over.extra },
 });
 
-test("selecting Codex with no Codex credential opens Add credential for Codex, Create is disabled until it exists, then it is preselected", async () => {
+test("selecting Codex with no Codex credential opens Add credential for Codex, Create stays enabled, then it is preselected", async () => {
   const added = credential("fresh-key", "api_key", "codex");
   let have = false;
   const { api } = await open(

@@ -5,7 +5,11 @@ export type MarkdownView = "rendered" | "source";
 const KEY = "of-markdown-view";
 const listeners = new Set<() => void>();
 
+// Set when storage can't be written: the choice then lasts until reload.
+let fallback: MarkdownView | null = null;
+
 function read(): MarkdownView {
+  if (fallback) return fallback;
   try {
     return localStorage.getItem(KEY) === "source" ? "source" : "rendered";
   } catch {
@@ -17,6 +21,8 @@ function read(): MarkdownView {
 function subscribe(onChange: () => void) {
   listeners.add(onChange);
   const onStorage = (e: StorageEvent) => {
+    // Another tab's write is the newer choice.
+    if (e.key === KEY || e.key === null) fallback = null;
     if (e.key === KEY || e.key === null) onChange();
   };
   window.addEventListener("storage", onStorage);
@@ -29,8 +35,9 @@ function subscribe(onChange: () => void) {
 function write(v: MarkdownView) {
   try {
     localStorage.setItem(KEY, v);
+    fallback = null;
   } catch {
-    // Storage is unavailable: the choice lasts only until reload (the snapshot reads the default).
+    fallback = v;
   }
   for (const l of listeners) l();
 }

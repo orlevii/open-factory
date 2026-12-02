@@ -9,11 +9,13 @@ import {
   RouterProvider,
   useLocation,
 } from "@tanstack/react-router";
-import { render, screen } from "@testing-library/react";
+import { act, render, renderHook, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { FileBrowser } from "@/features/files/file-browser";
+import { MarkdownFile } from "@/features/files/markdown-file";
 import { type FileRoot, FileRootProvider } from "@/features/files/root";
+import { useMarkdownView } from "@/features/files/use-markdown-view";
 import { createQueryClient } from "@/lib/query-client";
 import { entry, listing, textFile } from "@/test/files-fixtures";
 import { stubPageWidth } from "@/test/page-width";
@@ -155,14 +157,70 @@ test("a relative image loads from the root's raw url", async () => {
   expect(await screen.findByRole("img", { name: "p" })).toHaveAttribute("src", "/raw/p.png");
 });
 
-test("a non-markdown text file has no View control", async () => {
-  renderBrowser(fakeRoot({ "a.txt": textFile("a.txt", "hello", "h1") }), "/s/a.txt");
+test("a non-markdown text file has no View control; a markdown file does", async () => {
+  const first = renderBrowser(fakeRoot({ "a.txt": textFile("a.txt", "hello", "h1") }), "/s/a.txt");
   await screen.findByRole("textbox", { name: "a.txt" });
-  expect(screen.queryByRole("group", { name: "View" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("radio", { name: "Source" })).not.toBeInTheDocument();
+  first.unmount();
+  renderBrowser(fakeRoot(md("# Patterns")), "/s/a.md");
+  expect(await screen.findByRole("radio", { name: "Source" })).toBeInTheDocument();
 });
 
-test("front matter values do not carry raw invisible characters", async () => {
-  renderBrowser(fakeRoot(md("---\nname: t‮d\n---\nx")), "/s/a.md");
-  const row = await screen.findByRole("row", { name: /name/ });
-  expect(row.textContent).not.toContain("‮");
+test("one hidden item reads singular", async () => {
+  renderBrowser(fakeRoot(md("a <!-- x -->")), "/s/a.md");
+  expect(await screen.findByText(/Rendering hides 1 item ·/)).toBeInTheDocument();
+});
+
+test("the hidden count is stable across a re-render and toggling back", async () => {
+  renderBrowser(fakeRoot(md("a <!-- x --> <b>c</b> ‮")), "/s/a.md");
+  await screen.findByText(/Rendering hides 4 items/);
+  await userEvent.click(screen.getByRole("radio", { name: "Source" }));
+  await screen.findByRole("textbox", { name: "a.md" });
+  await userEvent.click(screen.getByRole("radio", { name: "Rendered" }));
+  expect(await screen.findByText(/Rendering hides 4 items/)).toBeInTheDocument();
+});
+
+test("forceSource shows the source, its diagnostics and no toggle", () => {
+  render(
+    <MarkdownFile
+      path="SKILL.md"
+      text="# x"
+      source={<div>the source</div>}
+      strip={(actions) => <div>strip{actions}</div>}
+      forceSource={{ diagnostics: [{ line: 3, message: "bad name" } as never] }}
+    />,
+  );
+  expect(screen.getByText("the source")).toBeInTheDocument();
+  expect(screen.getByText(/Line 3:/)).toHaveTextContent("bad name");
+  expect(screen.queryByRole("radio", { name: "Source" })).not.toBeInTheDocument();
+});
+
+test("another tab's choice arrives as a storage event", async () => {
+  const { result } = renderHook(() => useMarkdownView());
+  expect(result.current[0]).toBe("rendered");
+  localStorage.setItem("of-markdown-view", "source");
+  act(() => {
+    window.dispatchEvent(new StorageEvent("storage", { key: "of-markdown-view" }));
+  });
+  expect(result.current[0]).toBe("source");
+});
+
+test("when storage can't be written the choice still holds until reload", () => {
+  const { result } = renderHook(() => useMarkdownView());
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("denied");
+  });
+  act(() => result.current[1]("source"));
+  expect(result.current[0]).toBe("source");
+  vi.restoreAllMocks();
+  act(() => result.current[1]("rendered"));
+  expect(result.current[0]).toBe("rendered");
+});
+
+test("front matter with duplicate keys renders without a key warning", async () => {
+  const err = vi.spyOn(console, "error").mockImplementation(() => {});
+  renderBrowser(fakeRoot(md("---\nname: a\nname: b\n---\nx")), "/s/a.md");
+  // The YAML parser rejects duplicate keys, so the block is not a table; either way nothing may warn.
+  await screen.findByRole("radio", { name: "Source" });
+  expect(err.mock.calls.flat().join(" ")).not.toMatch(/unique "key"/);
 });

@@ -101,7 +101,7 @@ export function MarkdownFile({
       )}
       {view === "rendered" ? (
         <div className="min-h-0 flex-1 overflow-y-auto pb-2">
-          <RenderedMarkdown path={path} text={text} hidden={hidden} />
+          <RenderedMarkdown path={path} text={text} />
         </div>
       ) : (
         source
@@ -112,27 +112,21 @@ export function MarkdownFile({
 
 /** Front matter as a table, then the body. The text is untrusted: keys and values show their invisible
  *  characters, the body is markdown without html, and links stay inside the root. */
-export function RenderedMarkdown({
-  path,
-  text,
-  hidden,
-}: {
-  path: string;
-  text: string;
-  hidden: HiddenCount;
-}) {
+export function RenderedMarkdown({ path, text }: { path: string; text: string }) {
   const root = useFileRoot();
   const links = useMemo(() => rootLinks(root, path), [root, path]);
   const { rows, body } = useMemo(() => splitFrontmatter(text), [text]);
-  // The body's own counter: Markdown writes into it while rendering, the caller's count stays as computed.
-  const counter = useMemo<HiddenCount>(() => ({ ...hidden }), [hidden]);
+  // Markdown needs a sink to strip hidden content; the counts shown come from `countHidden`. The sink is reset
+  // by each pass and never read, so rendering again can't change anything displayed.
+  const sink = useMemo<HiddenCount>(() => ({ comments: 0, html: 0, invisible: 0 }), []);
   return (
     <div className="max-w-3xl">
       {rows !== null && rows.length > 0 && (
         <table className="mb-4 w-full border-collapse text-[0.8125rem]">
           <tbody>
-            {rows.map((r) => (
-              <tr key={r.key} className="border-b align-top">
+            {rows.map((r, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: static rows; the index keeps duplicate keys apart
+              <tr key={`${i}:${r.key}`} className="border-b align-top">
                 <th scope="row" className="py-1.5 pr-4 text-left font-mono font-normal">
                   {visibleControls(r.key)}
                 </th>
@@ -144,7 +138,7 @@ export function RenderedMarkdown({
           </tbody>
         </table>
       )}
-      <Markdown source={body} variant="detail" untrusted links={links} hidden={counter} />
+      <Markdown source={body} variant="detail" untrusted links={links} hidden={sink} />
     </div>
   );
 }

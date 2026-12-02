@@ -34,3 +34,10 @@ test("no block is no rows and no error", () => {
     body: "# Just text\n",
   });
 });
+
+test("the error is one line and does not end with a colon (no YAML code frame)", () => {
+  const r = splitFrontmatter("---\nname: [unclosed\n---\nbody");
+  expect(r.error).toEqual(expect.any(String));
+  expect(r.error).not.toContain("\n");
+  expect(r.error?.endsWith(":")).toBe(false);
+});

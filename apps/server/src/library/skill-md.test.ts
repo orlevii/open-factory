@@ -111,3 +111,9 @@ test("frontmatterRows reports a block that doesn't parse to a map, and none when
   expect(bad.error).toEqual(expect.any(String));
   expect(frontmatterRows("# no frontmatter\n")).toEqual({ rows: [], error: null });
 });
+
+test("frontmatterRows' error message ends cleanly: no trailing colon from the YAML code frame", () => {
+  const bad = frontmatterRows("---\n: bad: [\n---\n");
+  expect(bad.error).toEqual(expect.any(String));
+  expect(bad.error?.endsWith(":")).toBe(false);
+});

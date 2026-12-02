@@ -55,6 +55,10 @@ export function parseFrontmatter(text: string): Record<string, unknown> | undefi
   }
 }
 
+/** A YAML error's first line, without the trailing colon its code frame leaves on it. */
+const firstLine = (message: string): string =>
+  (message.split("\n")[0] ?? "").trimEnd().replace(/:$/, "").trimEnd();
+
 /**
  * The top-level frontmatter keys of a SKILL.md's text, in file order, as display text: a scalar is `String(v)`, a map or
  * list its YAML. `error` is set when there is a `---` block that doesn't parse to a map; no block gives no rows.
@@ -69,7 +73,7 @@ export function frontmatterRows(text: string): {
   try {
     fm = parse(m[1] as string);
   } catch (e) {
-    return { rows: [], error: e instanceof Error ? (e.message.split("\n")[0] ?? "") : "Invalid" };
+    return { rows: [], error: e instanceof Error ? firstLine(e.message) : "Invalid" };
   }
   if (!isRecord(fm)) return { rows: [], error: "The frontmatter isn't a set of keys and values." };
   const rows = Object.entries(fm).map(([key, v]) => ({

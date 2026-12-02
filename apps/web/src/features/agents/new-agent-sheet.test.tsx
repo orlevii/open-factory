@@ -783,6 +783,14 @@ test("narrow: the sheet is the bottom drawer and focus goes to it, not the keybo
   expect(create()).toBeInTheDocument();
 });
 
+test("narrow: New agent is a bottom drawer whose Create button sits in the footer outside the scrolling body", async () => {
+  fakeMatchMedia.install(true);
+  await open();
+  expect(create().closest("[data-slot=drawer-footer]")).not.toBeNull();
+  expect(create().closest("[data-slot=drawer-body]")).toBeNull();
+  expect(create().closest("[data-slot=sheet-body]")).toBeNull();
+});
+
 // --- Draft (DR7) ---
 
 test("a closed sheet keeps its draft and a reopen says Draft kept with Discard", async () => {

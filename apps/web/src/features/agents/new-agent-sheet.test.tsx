@@ -1091,7 +1091,7 @@ test("Codex Model and Effort under More options: the default's id in the placeho
   const effort = screen.getByRole("combobox", { name: "Effort" });
   await userEvent.click(effort);
   expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual([
-    "Model default",
+    "Default",
     "Low",
     "Medium",
     "High",
@@ -1100,7 +1100,7 @@ test("Codex Model and Effort under More options: the default's id in the placeho
   await pickOption(model, "GPT-6 Luna");
   await userEvent.click(effort);
   expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual([
-    "Model default",
+    "Default",
     "Low",
     "Ultra",
   ]);
@@ -1224,7 +1224,8 @@ test("picking a profile locks its harness and prefills its fields, each saying F
   await pickProfileByName(/backend-dev|Backend dev/);
   await waitFor(() => expect(displayName()).toHaveValue("Backend dev"));
   expect(radio("Codex")).toBeDisabled();
-  expect(radio("Claude Code")).toBeDisabled();
+  // The chosen card stays focusable so the lock note is reachable; it is only marked disabled.
+  expect(radio("Claude Code")).toHaveAttribute("aria-disabled", "true");
   expect(
     screen.getByText("Set by profile backend-dev. Choose Blank to change."),
   ).toBeInTheDocument();
@@ -1397,13 +1398,55 @@ test("Effort lists only the chosen model's levels; a model without the effort re
   await pickOption(effort, "High");
   await pickOption(screen.getByRole("combobox", { name: "Model" }), "Haiku");
   await userEvent.click(effort);
+  // Haiku lists no default effort, so the row never borrows Opus's.
   expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual([
-    "Default (high)",
+    "Default",
     "Low",
   ]);
   await userEvent.keyboard("{Escape}");
-  expect(effort).toHaveTextContent("Default (high)");
+  expect(effort).toHaveTextContent(/^Default$/);
   expect(note("effort")).toBe("Effort reset: Haiku has no High effort.");
+});
+
+test("choosing the Default model resets an effort the default model lacks, with the note", async () => {
+  const { api } = await open(bothWorld({ extra: modelsRoute }));
+  await userEvent.type(displayName(), "dev");
+  await userEvent.click(radio("Codex"));
+  await openMore();
+  const model = screen.getByRole("combobox", { name: "Model" });
+  await waitFor(() => expect(model).toHaveTextContent("Default (gpt-6.2-sol)"));
+  await pickOption(model, "GPT-6 Luna");
+  await pickOption(screen.getByRole("combobox", { name: "Effort" }), "Ultra");
+  await pickOption(model, /^Default \(gpt-6\.2-sol\)/);
+  expect(note("effort")).toBe("Effort reset: GPT-6.2 Sol has no Ultra effort.");
+  expect(screen.getByRole("combobox", { name: "Effort" })).toHaveTextContent("Default");
+  await userEvent.click(create());
+  await waitFor(() => expect(posts(api)).toHaveLength(1));
+  expect(posts(api)[0]?.body).not.toHaveProperty("effort");
+});
+
+test("a profile whose harness isn't installed keeps its harness on the locked picker, and Create says so", async () => {
+  const [claude, codex] = harnessesBothBody.harnesses;
+  const { api, dialog } = await open({
+    credentials: [credential("work"), codexKey()],
+    profiles: [codexProfileSummary()],
+    details: {
+      codexer: profileDetail(profileConfig({ harness: "codex", runtime: "docker" }), [], "codexer"),
+    },
+    extra: {
+      "GET /api/harnesses": () => json({ harnesses: [claude, { ...codex, installed: false }] }),
+      ...createdRoutes(),
+    },
+  });
+  await userEvent.type(displayName(), "dev");
+  await pickProfileByName(/codexer/);
+  await waitFor(() => expect(radio("Codex")).toBeChecked());
+  expect(radio("Claude Code")).not.toBeChecked();
+  await userEvent.click(create());
+  expect(
+    await within(dialog).findByText("Codex isn't installed on this server."),
+  ).toBeInTheDocument();
+  expect(posts(api)).toHaveLength(0);
 });
 
 test("Runtime is Docker | Local with Image under Docker, its help, and the runtime note", async () => {

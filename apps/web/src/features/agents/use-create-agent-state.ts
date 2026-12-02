@@ -114,10 +114,11 @@ export function defaultLabels(
 ): { unsetModel: string; unsetEffort: string } {
   const def = models?.find((m) => m.default);
   const chosen = model === undefined ? def : models?.find((m) => m.id === model);
-  const effort = chosen?.defaultEffort ?? def?.defaultEffort;
+  // Only the model in use decides: a model with no default effort never borrows another's.
+  const effort = chosen?.defaultEffort;
   return {
     unsetModel: def ? `Default (${def.id})` : "Model default",
-    unsetEffort: effort ? `Default (${effort})` : "Model default",
+    unsetEffort: effort ? `Default (${effort})` : chosen ? "Default" : "Model default",
   };
 }
 
@@ -199,9 +200,10 @@ export function useCreateAgentState({
   const config: ProfileConfig | undefined = d.profile ? detail.data?.config : undefined;
   // The harness scopes every field below it: a picked profile's own, else the user's pick, else the preselected one.
   const profileHarness = profileList?.find((p) => p.name === d.profile)?.harness ?? config?.harness;
-  const harnessId: HarnessId | undefined = [profileHarness, d.harness, preferred].find((id) =>
-    usable.some((o) => o.id === id),
-  );
+  // A picked profile's harness stays the harness even when it isn't installed (the card says so, Create refuses),
+  // so the form never quietly shows another one under a locked picker.
+  const harnessId: HarnessId | undefined =
+    profileHarness ?? [d.harness, preferred].find((id) => usable.some((o) => o.id === id));
   const current = harnessList?.find((h) => h.id === harnessId);
   const localRisk = current?.localRisk;
   /** The profile that fixes the harness (the picker locks while it is picked). */
@@ -413,7 +415,11 @@ export function useCreateAgentState({
     acknowledged: (v: boolean) => patch("runtime", { ...latest.current, acknowledged: v }),
     model: (v: string | undefined) => {
       if (!harnessId) return;
-      const picked = v === undefined ? undefined : modelRows.models?.find((m) => m.id === v);
+      // Default model picks the harness's default one: its efforts decide what stays.
+      const picked =
+        v === undefined
+          ? modelRows.models?.find((m) => m.default)
+          : modelRows.models?.find((m) => m.id === v);
       // An effort the new model doesn't have goes with the old model, with a note until the next edit.
       const { draft: next, effortReset } = setModel(latest.current, harnessId, v, picked?.efforts);
       update(next);
@@ -516,6 +522,10 @@ export function useCreateAgentState({
             ? "Pick a harness."
             : "Still checking the installed harnesses. Try again in a moment.",
       );
+      return "nothing";
+    }
+    if (!usable.some((o) => o.id === harnessId)) {
+      o.fail(HARNESS_NOT_INSTALLED(HARNESSES[harnessId].label));
       return "nothing";
     }
     inFlight.current = true;

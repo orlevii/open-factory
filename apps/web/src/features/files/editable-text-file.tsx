@@ -8,6 +8,7 @@ import { SaveBar } from "@/components/save-bar";
 import { CONFIG_PAGE_COPY } from "@/features/config/messages";
 import { DiskNote } from "@/features/files/disk-note";
 import { FileStrip } from "@/features/files/file-strip";
+import { isMarkdownPath, MarkdownFile } from "@/features/files/markdown-file";
 import { Pane } from "@/features/files/pane";
 import { PathStrip } from "@/features/files/path-strip";
 import { nameOf } from "@/features/files/paths";
@@ -86,9 +87,9 @@ export function EditableTextFile({
     focusEditor();
     return d.overwrite();
   };
-  return (
-    <Pane>
-      <PathStrip path={path} linkTarget={file.linkTarget} drill={drill} />
+  // The strip and the disk note stay above the body in either view.
+  const strip = (actions: ReactNode) => (
+    <>
       <FileStrip
         name={name}
         nameId={nameId}
@@ -96,6 +97,7 @@ export function EditableTextFile({
         modifiedAt={file.modifiedAt}
         download={root.rawUrl(path, true)}
         runsCode={file.executable === true}
+        actions={actions}
       />
       <DiskNote
         query={query}
@@ -106,24 +108,40 @@ export function EditableTextFile({
         onReload={() => void reload()}
         onOverwrite={() => void overwrite()}
       />
-      {/* The editor fills what the strip, note and footer leave; its own scroller keeps the cursor in view. */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-2">
-        <CodeSurface
-          className="min-h-0 flex-1 [&_.cm-editor]:h-full [&_.cm-editor]:min-h-0"
-          id={editorId}
-          label={name}
-          labelledBy={nameId}
-          language={{ fileName: name }}
-          value={d.draft.content}
-          onChange={d.edit}
-          onSave={() => void save()}
-          fileKey={path}
-          states={states}
-          diagnostics={NO_DIAGNOSTICS}
-          wrap
-          lineSeparator={lineSeparator}
-        />
-      </div>
+    </>
+  );
+  // The editor fills what the strip, note and footer leave; its own scroller keeps the cursor in view. In
+  // Rendered it unmounts: the draft and `states` live here, so Source comes back with the edits and cursor.
+  const source = (
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-2">
+      <CodeSurface
+        className="min-h-0 flex-1 [&_.cm-editor]:h-full [&_.cm-editor]:min-h-0"
+        id={editorId}
+        label={name}
+        labelledBy={nameId}
+        language={{ fileName: name }}
+        value={d.draft.content}
+        onChange={d.edit}
+        onSave={() => void save()}
+        fileKey={path}
+        states={states}
+        diagnostics={NO_DIAGNOSTICS}
+        wrap
+        lineSeparator={lineSeparator}
+      />
+    </div>
+  );
+  return (
+    <Pane>
+      <PathStrip path={path} linkTarget={file.linkTarget} drill={drill} />
+      {isMarkdownPath(path) ? (
+        <MarkdownFile path={path} text={d.draft.content} strip={strip} source={source} />
+      ) : (
+        <>
+          {strip(null)}
+          {source}
+        </>
+      )}
       {/* Pinned to the pane's bottom, shown only with changes or an outcome (DESIGN.md → Page forms). */}
       <SaveBar
         layout="pane"

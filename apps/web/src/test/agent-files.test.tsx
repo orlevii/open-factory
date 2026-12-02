@@ -28,6 +28,7 @@ const agentRoutes = (over = {}) => ({
 beforeEach(() => {
   stubPageWidth(1440);
   Element.prototype.scrollIntoView = vi.fn();
+  localStorage.clear();
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -826,6 +827,8 @@ async function openTodo(content = "hi", over: Record<string, Handler> = {}) {
     ...over,
   });
   const { queryClient, router } = renderApp(`/agents/${ref}/files/notes/todo.md`, alice);
+  // A markdown file opens Rendered; the edits below are made in Source.
+  await userEvent.click(await screen.findByRole("radio", { name: "Source" }));
   // The lazy chunk replaces the textarea fallback; typing waits for the editor.
   const editor = await waitFor(() => {
     const el = screen.getByRole("textbox", { name: "todo.md" });
@@ -886,6 +889,7 @@ test("leaving with unsaved edits asks, and cancelling keeps them", async () => {
   await userEvent.click(
     (await screen.findAllByRole("link", { name: "todo.md, file" }))[0] as HTMLElement,
   );
+  await userEvent.click(await screen.findByRole("radio", { name: "Source" }));
   const editor = await waitFor(() => {
     const el = screen.getByRole("textbox", { name: "todo.md" });
     expect(EditorView.findFromDOM(el)).not.toBeNull();
@@ -912,6 +916,7 @@ test("another agent's file at the same path does not start from this agent's dra
     ...filesApi(nested, { "notes/todo.md": textFile("notes/todo.md", "theirs", "h9") }, other),
   });
   const { router } = renderApp(`/agents/${ref}/files/notes/todo.md`, alice);
+  await userEvent.click(await screen.findByRole("radio", { name: "Source" }));
   const editor = await waitFor(() => {
     const el = screen.getByRole("textbox", { name: "todo.md" });
     expect(EditorView.findFromDOM(el)).not.toBeNull();
@@ -1647,4 +1652,60 @@ test("clicking the open file in the tree doesn't ask to leave", async () => {
   await userEvent.click(screen.getByRole("treeitem", { name: "todo.md" }));
   expect(confirm).not.toHaveBeenCalled();
   expect(screen.getByRole("textbox", { name: "todo.md" })).toHaveTextContent("!!hi");
+});
+
+async function openMarkdown(content: string) {
+  const api = mockApi({
+    ...agentRoutes(),
+    ...filesApi(nested, { "notes/todo.md": textFile("notes/todo.md", content, "h1") }),
+    ...putSaved,
+  });
+  renderApp(`/agents/${ref}/files/notes/todo.md`, alice);
+  return api;
+}
+
+test("a workspace markdown file opens Rendered", async () => {
+  await openMarkdown("# Plan\n\nbody");
+  expect(await screen.findByRole("heading", { name: "Plan" })).toBeInTheDocument();
+  expect(screen.queryByRole("textbox", { name: "todo.md" })).toBeNull();
+});
+
+test("text typed in Source shows rendered, with the save bar", async () => {
+  await openMarkdown("");
+  await userEvent.click(await screen.findByRole("radio", { name: "Source" }));
+  await type(await editorOf("todo.md"), "# New");
+  await userEvent.click(screen.getByRole("radio", { name: "Rendered" }));
+  expect(await screen.findByRole("heading", { name: "New" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Save changes" })).toBeInTheDocument();
+});
+
+test("a markdown file with unsaved edits says so when Rendered, and Source keeps the edit", async () => {
+  await openMarkdown("hi");
+  await userEvent.click(await screen.findByRole("radio", { name: "Source" }));
+  await type(await editorOf("todo.md"), "!!");
+  await userEvent.click(screen.getByRole("radio", { name: "Rendered" }));
+  expect(await screen.findByText("Unsaved changes")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
+  await userEvent.click(screen.getByRole("radio", { name: "Source" }));
+  expect(await editorOf("todo.md")).toHaveTextContent("!!hi");
+});
+
+test("saving from Rendered writes the typed text", async () => {
+  const api = await openMarkdown("");
+  await userEvent.click(await screen.findByRole("radio", { name: "Source" }));
+  await type(await editorOf("todo.md"), "# New");
+  await userEvent.click(screen.getByRole("radio", { name: "Rendered" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Save changes" }));
+  expect(await screen.findByText("Saved.")).toBeInTheDocument();
+  expect(api.calls.find((c) => c.method === "PUT")?.body).toBe("# New");
+});
+
+test("a .txt file has no View control", async () => {
+  mockApi({
+    ...agentRoutes(),
+    ...filesApi(nested, { "notes/b.txt": textFile("notes/b.txt", "bee", "hb") }),
+  });
+  renderApp(`/agents/${ref}/files/notes/b.txt`, alice);
+  await editorOf("b.txt");
+  expect(screen.queryByRole("radio", { name: "Source" })).toBeNull();
 });

@@ -811,6 +811,22 @@ test("narrow: New agent is a bottom drawer whose Create button sits in the foote
 
 // --- Draft (DR7) ---
 
+test("narrow: Draft kept, Discard and Close share one row under a full-width Create; Discard is a 40px-target button", async () => {
+  fakeMatchMedia.install(true);
+  const first = await open();
+  await userEvent.type(displayName(), "dev");
+  act(() => closeSheet());
+  first.unmount();
+  await open();
+  const discard = screen.getByRole("button", { name: "Discard" });
+  expect(discard.className).toContain("pointer-coarse:min-h-10");
+  const row = discard.closest("[data-slot=footer-secondary-row]");
+  expect(row).not.toBeNull();
+  expect(row).toContainElement(screen.getByRole("button", { name: "Close" }));
+  expect(row).not.toContainElement(create());
+  expect(row?.className).toContain("grid-cols-[1fr_auto]");
+});
+
 test("a closed sheet keeps its draft and a reopen says Draft kept with Discard", async () => {
   const first = await open();
   await userEvent.type(displayName(), "dev");

@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { TriangleAlert } from "lucide-react";
 import { UntrustedProse } from "@/components/untrusted-text";
-import { libraryQueryOptions, selectSkillRow, skillQueryOptions } from "@/lib/library";
+import { libraryQueryOptions, selectSkillRow, skillQueryOptions, sourceIdOf } from "@/lib/library";
 import { count, pinLabel, sourceLabel } from "../format";
 import { LINK } from "../helpers";
 import { PinButton } from "../peeks/sections";
@@ -79,7 +79,8 @@ function From({ group, source }: { group: string; source: Source["source"] }) {
       </span>
     );
   }
-  if (group.startsWith("source:")) return <SourceFrom id={group.slice(7)} source={source} />;
+  const id = sourceIdOf(group);
+  if (id !== undefined) return <SourceFrom id={id} source={source} />;
   return <span>Not found anywhere</span>;
 }
 

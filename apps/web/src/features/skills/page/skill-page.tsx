@@ -9,7 +9,7 @@ import { nameOf } from "@/features/files/paths";
 import { FileRootProvider } from "@/features/files/root";
 import { isReadableState } from "@/features/skills/readable";
 import { skillRoot } from "@/features/skills/skill-root";
-import { libraryQueryOptions, skillQueryOptions } from "@/lib/library";
+import { libraryQueryOptions, skillQueryOptions, sourceIdOf } from "@/lib/library";
 import { SkillFacts } from "./skill-facts";
 import { SkillOverview } from "./skill-overview";
 import { SkillGone, SkillUnavailable } from "./skill-states";
@@ -22,7 +22,8 @@ const isGoneError = (e: unknown) => e instanceof ApiError && e.code === "skill_n
 
 export function SkillPage({ group, name, path }: { group: string; name: string; path: string }) {
   const pinned = useQuery({ ...libraryQueryOptions, select: selectPinned(group) }).data ?? false;
-  const detailQuery = useQuery(skillQueryOptions(group, name));
+  // The loader already asked: a mount refetch would clear a gone error to pending and mount the tree for a moment.
+  const detailQuery = useQuery({ ...skillQueryOptions(group, name), retryOnMount: false });
   const detail = detailQuery.data;
   const files = detail?.files;
   const treeFooter =
@@ -36,7 +37,9 @@ export function SkillPage({ group, name, path }: { group: string; name: string; 
         ? undefined
         : {
             path: "SKILL.md",
-            diagnostics: [{ line: 1, message: frontmatterError, severity: "error" as const }],
+            diagnostics: [
+              { line: 1, message: visibleControls(frontmatterError), severity: "error" as const },
+            ],
           },
     [frontmatterError],
   );
@@ -73,9 +76,7 @@ export function SkillPage({ group, name, path }: { group: string; name: string; 
         {lead}
         <SkillUnavailable
           detail={detail.stateDetail}
-          sourceId={
-            detail.fetchAgain === true && group.startsWith("source:") ? group.slice(7) : undefined
-          }
+          sourceId={detail.fetchAgain === true ? sourceIdOf(group) : undefined}
         />
       </>,
     );

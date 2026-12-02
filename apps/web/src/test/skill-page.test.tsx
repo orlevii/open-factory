@@ -292,14 +292,38 @@ test("a skill that is gone says so and links back to Skills", async () => {
   await waitFor(() => expect(router.state.location.pathname).toBe("/skills"));
 });
 
-test("an unreadable skill says why its files can't be read and requests none", async () => {
-  const api = serve("host", "tdd", { state: "unusable", stateDetail: "SKILL.md is missing" });
+const fileCalls = (api: { calls: { url: string }[] }) =>
+  api.calls.filter((c) => /\/(list|file)\?/.test(c.url));
+
+test("a skill that is gone requests no list or file", async () => {
+  const api = serve("host", "tdd");
+  const gone = () => apiError(404, "skill_not_found", "Not found");
+  api.on("GET /api/library/skills/host/tdd", gone);
+  renderApp("/skills/host/tdd", alice);
+  await screen.findByRole("heading", { name: "This skill isn't in the Library anymore" });
+  expect(fileCalls(api)).toEqual([]);
+});
+
+test("an unreadable skill says why its files can't be read", async () => {
+  serve("host", "tdd", { state: "unusable", stateDetail: "SKILL.md is missing" });
   renderApp("/skills/host/tdd", alice);
   expect(
     await screen.findByText("Its files can't be read: SKILL.md is missing"),
   ).toBeInTheDocument();
+});
+
+test("an unreadable skill shows no tree", async () => {
+  serve("host", "tdd", { state: "unusable", stateDetail: "SKILL.md is missing" });
+  renderApp("/skills/host/tdd", alice);
+  await screen.findByText(/Its files can't be read/);
   expect(screen.queryByRole("tree")).toBeNull();
-  expect(api.calls.filter((c) => /\/(list|file)\?/.test(c.url))).toEqual([]);
+});
+
+test("an unreadable skill requests no list or file", async () => {
+  const api = serve("host", "tdd", { state: "unusable", stateDetail: "SKILL.md is missing" });
+  renderApp("/skills/host/tdd", alice);
+  await screen.findByText(/Its files can't be read/);
+  expect(fileCalls(api)).toEqual([]);
 });
 
 test("hostile characters in the state detail are neutralised", async () => {
@@ -315,8 +339,27 @@ const MISSING = {
   stateDetail: "Fetch again",
   fetchAgain: true,
 };
+const REFETCHED = {
+  id: "s1",
+  kind: "github",
+  path: null,
+  repo: "acme/s1",
+  subpath: null,
+  branch: "main",
+  pin: null,
+  committedAt: null,
+  subject: null,
+  state: "ready",
+  skills: ["gh"],
+  updateCommit: null,
+  updateAt: null,
+  updateSubject: null,
+  checkedAt: null,
+  checkError: null,
+  usedBy: { kits: 0, profiles: 0, agents: 0 },
+};
 
-test("Fetch again POSTs the source's fetch, shows Fetching…, then the refetched skill", async () => {
+function serveHeldFetch() {
   const api = serve("source:s1", "gh", MISSING);
   let release: () => void = () => {};
   const held = new Promise<void>((r) => {
@@ -327,37 +370,52 @@ test("Fetch again POSTs the source's fetch, shows Fetching…, then the refetche
     api.on("GET /api/library/skills/source%3As1/gh", () =>
       json(detail("source:s1", "gh", { description: "Reviews code" })),
     );
-    return json({
-      id: "s1",
-      kind: "github",
-      path: null,
-      repo: "acme/s1",
-      subpath: null,
-      branch: "main",
-      pin: null,
-      committedAt: null,
-      subject: null,
-      state: "ready",
-      skills: ["gh"],
-      updateCommit: null,
-      updateAt: null,
-      updateSubject: null,
-      checkedAt: null,
-      checkError: null,
-      usedBy: { kits: 0, profiles: 0, agents: 0 },
-    });
+    return json(REFETCHED);
   });
+  return { api, release };
+}
+
+test("Fetch again POSTs the source's fetch once", async () => {
+  const { api, release } = serveHeldFetch();
+  release();
   renderApp("/skills/source%3As1/gh", alice);
   await userEvent.click(await screen.findByRole("button", { name: "Fetch again" }));
-  expect(await screen.findByText("Fetching…")).toBeInTheDocument();
-  release();
-  expect(await screen.findByText("Reviews code")).toBeInTheDocument();
+  await screen.findByText("Reviews code");
   expect(api.calls.filter((c) => c.method === "POST").map((c) => c.url)).toEqual([
     "/api/library/sources/s1/fetch",
   ]);
 });
 
-test("a failed Fetch again shows the server's message and Retry", async () => {
+test("Fetch again shows Fetching… while it runs", async () => {
+  const { release } = serveHeldFetch();
+  renderApp("/skills/source%3As1/gh", alice);
+  await userEvent.click(await screen.findByRole("button", { name: "Fetch again" }));
+  expect(await screen.findByText("Fetching…")).toBeInTheDocument();
+  release();
+});
+
+test("after Fetch again the refetched skill shows", async () => {
+  const { release } = serveHeldFetch();
+  renderApp("/skills/source%3As1/gh", alice);
+  await userEvent.click(await screen.findByRole("button", { name: "Fetch again" }));
+  release();
+  expect(await screen.findByText("Reviews code")).toBeInTheDocument();
+});
+
+test("Fetch again encodes a source id once", async () => {
+  const id = "a/b c";
+  const api = serve(`source:${id}`, "gh", MISSING);
+  api.on("POST /api/library/sources/a%2Fb%20c/fetch", () => json(REFETCHED));
+  renderApp(`/skills/${encodeURIComponent(`source:${id}`)}/gh`, alice);
+  await userEvent.click(await screen.findByRole("button", { name: "Fetch again" }));
+  await waitFor(() =>
+    expect(api.calls.filter((c) => c.method === "POST").map((c) => c.url)).toEqual([
+      "/api/library/sources/a%2Fb%20c/fetch",
+    ]),
+  );
+});
+
+test("a failed Fetch again shows the server's message", async () => {
   const api = serve("source:s1", "gh", MISSING);
   api.on("POST /api/library/sources/s1/fetch", () =>
     apiError(502, "fetch_failed", "GitHub is unreachable"),
@@ -365,15 +423,49 @@ test("a failed Fetch again shows the server's message and Retry", async () => {
   renderApp("/skills/source%3As1/gh", alice);
   await userEvent.click(await screen.findByRole("button", { name: "Fetch again" }));
   expect(await screen.findByText("GitHub is unreachable")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
 });
 
-test("a frontmatter error shows on the Overview and opens SKILL.md in Source with a line 1 diagnostic", async () => {
+test("a failed Fetch again offers Retry", async () => {
+  const api = serve("source:s1", "gh", MISSING);
+  api.on("POST /api/library/sources/s1/fetch", () =>
+    apiError(502, "fetch_failed", "GitHub is unreachable"),
+  );
+  renderApp("/skills/source%3As1/gh", alice);
+  await userEvent.click(await screen.findByRole("button", { name: "Fetch again" }));
+  expect(await screen.findByRole("button", { name: "Retry" })).toBeInTheDocument();
+});
+
+test("a failed Fetch again neutralises hostile characters in the server's message", async () => {
+  const api = serve("source:s1", "gh", MISSING);
+  api.on("POST /api/library/sources/s1/fetch", () =>
+    apiError(502, "fetch_failed", "bad\u202E<img src=x onerror=alert(1)>\u200B"),
+  );
+  const { container } = renderApp("/skills/source%3As1/gh", alice);
+  await userEvent.click(await screen.findByRole("button", { name: "Fetch again" }));
+  expect(
+    await screen.findByText("bad⟨U+202E⟩<img src=x onerror=alert(1)>⟨U+200B⟩"),
+  ).toBeInTheDocument();
+  expect(container.querySelector("img")).toBeNull();
+});
+
+test("a frontmatter error opens SKILL.md in Source", async () => {
+  serve("host", "tdd", { frontmatterError: "bad indent at line 2" });
+  renderApp("/skills/host/tdd/SKILL.md", alice);
+  await screen.findByText("Line 1:");
+  expect(screen.queryByRole("radio", { name: "Rendered" })).toBeNull();
+});
+
+test("a frontmatter error puts its message on line 1 of SKILL.md", async () => {
   serve("host", "tdd", { frontmatterError: "bad indent at line 2" });
   renderApp("/skills/host/tdd/SKILL.md", alice);
   expect(await screen.findByText("Line 1:")).toBeInTheDocument();
   expect(screen.getByText("bad indent at line 2")).toBeInTheDocument();
-  expect(screen.queryByRole("radio", { name: "Rendered" })).toBeNull();
+});
+
+test("a frontmatter error's diagnostic neutralises hostile characters", async () => {
+  serve("host", "tdd", { frontmatterError: "bad\u202Eindent\u200B" });
+  renderApp("/skills/host/tdd/SKILL.md", alice);
+  expect(await screen.findByText("bad⟨U+202E⟩indent⟨U+200B⟩")).toBeInTheDocument();
 });
 
 test("the Overview names a frontmatter that doesn't parse", async () => {
@@ -382,6 +474,59 @@ test("the Overview names a frontmatter that doesn't parse", async () => {
   expect(
     await screen.findByText("SKILL.md frontmatter doesn't parse: bad indent at line 2"),
   ).toBeInTheDocument();
+});
+
+const EVIL = "\u202E\u200B<img src=x onerror=alert(1)>[x](javascript:alert(1))";
+const SHOWN = "⟨U+202E⟩⟨U+200B⟩<img src=x onerror=alert(1)>[x](javascript:alert(1))";
+
+const BAD = `n${EVIL}`;
+
+function serveHostile(extra: Record<string, unknown>) {
+  const api = serve("host", "tdd");
+  const hostile = source("s1", { kind: "github", repo: `r${EVIL}` });
+  api.on("GET /api/library/skills", () =>
+    json(library([hostGroup([skill("tdd")]), sourceGroup(hostile, [skill(BAD)])])),
+  );
+  const base = `/api/library/skills/${encodeURIComponent("source:s1")}/${encodeURIComponent(BAD)}`;
+  api.on(`GET ${base}`, () => json(detail("source:s1", BAD, extra)));
+  api.on(`GET ${base}/list?`, () => json(listing("", [entry("SKILL.md", "file")])));
+  api.on(`GET ${base}/file?path=SKILL.md`, () => json(textFile("SKILL.md", "# Hi", "h0")));
+  api.on(`GET ${base}/file?path=`, () => folder(""));
+  return renderApp(`/skills/source%3As1/${encodeURIComponent(BAD)}`, alice);
+}
+
+function expectInert(container: HTMLElement) {
+  expect(container.querySelector("img")).toBeNull();
+  const hrefs = [...container.querySelectorAll("a")].map((a) => a.getAttribute("href") ?? "");
+  expect(hrefs.filter((h) => /^javascript:/i.test(h))).toEqual([]);
+  expect(document.body.textContent).not.toMatch(/[\u202E\u200B]/);
+}
+
+test("hostile text in the facts renders as inert text with visible tokens", async () => {
+  const { container } = serveHostile({ state: "unusable", stateDetail: `s${EVIL}` });
+  expect(await screen.findByText(`Its files can't be read: s${SHOWN}`)).toBeInTheDocument();
+  expect(screen.getByText(`r${SHOWN}`)).toBeInTheDocument();
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(`n${SHOWN}`);
+  expectInert(container);
+});
+
+test("hostile text in the Overview and Used by renders as inert text with visible tokens", async () => {
+  const { container } = serveHostile({
+    description: `d${EVIL}`,
+    hooks: [{ event: "Stop", matcher: `m${EVIL}`, command: `c${EVIL}` }],
+    users: {
+      agents: [{ ref: "ada1", handle: `a${EVIL}` }],
+      profiles: [`p${EVIL}`],
+      kits: [`k${EVIL}`],
+    },
+  });
+  for (const t of ["d", "m", "c"]) {
+    expect(await screen.findByText(`${t}${SHOWN}`)).toBeInTheDocument();
+  }
+  for (const t of ["a", "p", "k"]) {
+    expect(screen.getByRole("link", { name: `${t}${SHOWN}` })).toBeInTheDocument();
+  }
+  expectInert(container);
 });
 
 test("a path that isn't in the skill says so and offers the skill's root", async () => {

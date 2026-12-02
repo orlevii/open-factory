@@ -28,6 +28,10 @@ export const libraryQueryOptions = queryOptions({
 });
 
 /** `group` is the URL form: `host`, `source:<id>`, `profile:<name>`, `kit:<name>` or `unknown`. */
+/** The source id inside a `source:<id>` group, raw: the URL builders encode it, once. */
+export const sourceIdOf = (group: string): string | undefined =>
+  group.startsWith("source:") ? group.slice("source:".length) : undefined;
+
 export const skillQueryOptions = (group: string, name: string) =>
   queryOptions({
     queryKey: ["library", "skill", group, name],

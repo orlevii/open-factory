@@ -784,12 +784,17 @@ test("api_retry becomes retrying", () => {
   });
 });
 
-test("error-invalid-oauth-token: error code and apiErrorStatus", () => {
+test("error-invalid-oauth-token: error code, the credential's fault, and apiErrorStatus", () => {
   const { events, unmapped } = mapFixture("error-invalid-oauth-token");
   expect(unmapped).toEqual([]);
   const errors = ofType(events, "error");
   expect(errors).toHaveLength(1);
-  expect(errors[0]).toMatchObject({ source: "api", code: "authentication_failed" });
+  // #148: a rejected token is the credential's fault, so the runtime marks it rejected.
+  expect(errors[0]).toMatchObject({
+    source: "api",
+    code: "authentication_failed",
+    fix: "credentials",
+  });
   expect(ofType(events, "turn_end")[0]).toMatchObject({ isError: true, apiErrorStatus: 401 });
 });
 

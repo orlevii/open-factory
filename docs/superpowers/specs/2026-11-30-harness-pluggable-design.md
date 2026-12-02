@@ -201,7 +201,7 @@ The web reads the same flags from `AgentSummary.capabilities`.
 
 ### 8.3 Rate limits and failures
 
-- **Claude:** unchanged.
+- **Claude:** unchanged, except auth failure (#148): a turn Claude ends with `authentication_failed` (a 401/403 after its own retries) → `error {code:"authentication_failed", fix:"credentials"}`. The agent goes Errored and is not retried, as a Codex API key is (no restart-once: nothing refreshes a Claude credential behind our back), and the credential is marked rejected with Verify's copy ("Claude rejected this token." / "Claude rejected this API key."), so its row offers Sign in again or Replace key.
 - **Codex, ChatGPT login:** `account/rateLimits/updated` → `rate_limit_status`. The utilization is the higher window's `usedPercent / 100`, and `resetsAt` is that window's. `rateLimitReachedType` set, or an error `usageLimitExceeded`/`rateLimitExceeded`, → `rate_limited` and the credential pause, as today.
 - **Codex, API key:** `rateLimitExceeded` → `rate_limited` with no reset time (the 30-minute fallback). The spend limits (`apiKeySpendLimitExceeded`, `projectSpendLimitExceeded`, `organizationSpendLimitExceeded`) → `error {fix:"credentials"}`: "OpenAI spend limit reached for this key. Raise it on platform.openai.com, then restart @x." The agent goes Errored and is not retried, since retrying burns nothing but time.
 - **Auth failure:** `unauthorized` or a 401 after retries → `error {code:"auth"}`. For a `chatgpt` credential, the runtime restarts the agent **once** so it re-reads the shared file (our addition, decision 3). A second auth failure before any successful turn marks the credential rejected and shows "Sign in again". For an API key: "OpenAI rejected this key." with the "Replace key" action beside it (§17.3).

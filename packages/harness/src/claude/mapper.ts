@@ -164,7 +164,15 @@ function errorOnce(
   if (s.errorThisTurn) return [];
   s.errorThisTurn = true;
   return [
-    { type: "error", source, message, ...(detail ? { detail } : {}), ...(code ? { code } : {}) },
+    {
+      type: "error",
+      source,
+      message,
+      ...(detail ? { detail } : {}),
+      ...(code ? { code } : {}),
+      // #148: Claude gave up on a 401/403, so the token or key is bad: the runtime marks the credential rejected.
+      ...(code === "authentication_failed" ? { fix: "credentials" as const } : {}),
+    },
   ];
 }
 

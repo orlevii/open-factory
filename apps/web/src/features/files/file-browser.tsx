@@ -83,7 +83,7 @@ export function FileBrowser({
       {header(isGone || root.pinned ? null : <RefreshButton />)}
       <div
         ref={body}
-        className="@container flex min-h-0 flex-1 flex-col gap-3 px-4 pt-6 pb-4 md:px-6"
+        className="@container flex min-h-0 flex-1 flex-col gap-3 px-4 pt-6 pb-[calc(1rem+env(safe-area-inset-bottom))] md:px-6"
       >
         {isGone && gone?.hideLead ? null : lead}
         {isGone ? (

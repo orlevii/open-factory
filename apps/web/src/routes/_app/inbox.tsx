@@ -103,7 +103,7 @@ function InboxPage() {
       <div className="flex h-svh min-h-0 flex-col">
         {header}
         <div className="flex min-h-0 flex-1">
-          <div className="w-[23.75rem] max-w-[45%] shrink-0 overflow-y-auto border-r border-border">
+          <div className="w-[23.75rem] max-w-[45%] shrink-0 overflow-y-auto border-r border-border pb-[env(safe-area-inset-bottom)]">
             <div className="py-4">
               {outcome}
               <InboxList

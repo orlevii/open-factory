@@ -136,6 +136,7 @@ export function AddressLine({
                   >
                     @{suggestion}
                   </button>
+                  .
                 </p>
               ) : undefined
             }

@@ -202,9 +202,16 @@ test("a taken manual handle offers the suggestion as a button that applies it", 
   });
   expect(screen.getByText("Handle taken.")).toBeInTheDocument();
   const offer = screen.getByRole("button", { name: "@ops-2" });
-  expect(offer.parentElement).toHaveTextContent("Try @ops-2");
+  expect(offer.parentElement).toHaveTextContent("Try @ops-2.");
+  // The period sits outside the button, so the button's own text stays just the handle.
+  expect(offer).toHaveTextContent(/^@ops-2$/);
   await user.click(offer);
   expect(onHandle).toHaveBeenCalledWith("ops-2");
+});
+
+test("a base taken by another address (Dev -> dev) shows -2 and says the base is taken", async () => {
+  setup({ initialName: "Dev" }, ["dev"]);
+  await waitFor(() => expect(line()).toHaveTextContent("Handle @dev-2 · @dev is taken. · Change"));
 });
 
 test("forceOpen opens the input focused, with its error, and reports it", async () => {

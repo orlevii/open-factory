@@ -1,7 +1,6 @@
 import { useQueries } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ErrorLine } from "@/components/error-line";
-import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { visibleControls } from "@/components/untrusted-text";
 import { folderQuery } from "@/features/files/api";
@@ -10,20 +9,6 @@ import { useFileRoot } from "@/features/files/root";
 
 const heading = "font-heading text-base leading-5 font-semibold tracking-[-0.01em]";
 const muted = "text-[0.8125rem] leading-[1.125rem] text-muted-foreground";
-
-export function WorkspaceDeleted({ agentRef, name }: { agentRef: string; name: string }) {
-  return (
-    <div className="grid max-w-xl gap-3 py-2">
-      <h2 className={heading}>This workspace was deleted</h2>
-      <p className={muted}>Its files are no longer on this host.</p>
-      <Button asChild variant="outline" size="sm" className="w-fit">
-        <Link to="/agents/$ref/chat" params={{ ref: agentRef }}>
-          Back to {name}
-        </Link>
-      </Button>
-    </div>
-  );
-}
 
 /**
  * The path isn't there: offers the deepest existing folder above it. The caller already holds the

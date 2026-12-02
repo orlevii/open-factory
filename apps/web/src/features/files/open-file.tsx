@@ -5,7 +5,7 @@ import { ImageFile } from "@/features/files/image-file";
 import { nameOf } from "@/features/files/paths";
 import { useFileRoot } from "@/features/files/root";
 
-/** An image or a file that isn't shown: its strip, then the body for its kind. Text is `TextFile`. */
+/** An image or a file that isn't shown: its strip, then the body for its kind. Text is `EditableTextFile` or `ReadOnlyTextFile`. */
 export function OpenFile({
   path,
   file,

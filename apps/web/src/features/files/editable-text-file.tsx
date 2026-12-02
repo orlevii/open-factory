@@ -24,10 +24,10 @@ function lineEndingOf(text: string): string | undefined {
 
 export type TextView = Extract<OpenFile["view"], { kind: "text" }>;
 
-/** A text file: its path strip, file strip, the disk note, the editor (the text is shown as text, never as markup) and
+/** An editable text file: its path strip, file strip, the disk note, the editor (the text is shown as text, never as markup) and
  *  the save bar, for the draft `d` the page owns (it must know whether edits are held). While the disk's answer is anything but text (gone, another kind, an error) the editor stays if it holds
  *  unsaved edits or an Undo, and `fallback` shows otherwise. */
-export function TextFile({
+export function EditableTextFile({
   path,
   text,
   query,

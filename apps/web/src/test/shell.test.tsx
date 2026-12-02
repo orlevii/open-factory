@@ -474,6 +474,44 @@ test("Install app on iPhone opens the Add to Home Screen steps", async () => {
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Install app" }));
     expect(await screen.findByRole("dialog", { name: "Add to Home Screen" })).toBeInTheDocument();
   } finally {
+    act(() => state.closeAddToHome());
     ua.mockRestore();
+  }
+});
+
+test("on a phone, Install app closes the nav drawer and opens the Add to Home Screen sheet", async () => {
+  liveAgents();
+  const state = await import("@/features/install/install-state");
+  state.startInstallWatch();
+  const ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue(IPHONE_UA);
+  const e = new Event("beforeinstallprompt", { cancelable: true });
+  Object.assign(e, {
+    prompt: async () => {},
+    userChoice: Promise.resolve({ outcome: "dismissed" }),
+  });
+  window.dispatchEvent(e);
+  await forgetInstallPrompt();
+  const original = window.matchMedia;
+  fakeMatchMedia.install(true);
+  const off = installInputModality();
+  try {
+    renderApp("/inbox", alice);
+    await screen.findByRole("heading", { level: 1, name: "Inbox" });
+    await userEvent.click(screen.getByRole("button", { name: "Toggle Sidebar" }));
+    const menu = await openUserMenu();
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Install app" }));
+    expect(await screen.findByRole("dialog", { name: "Add to Home Screen" })).toBeInTheDocument();
+    await vi.waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: /navigation|sidebar/i })).toBeNull(),
+    );
+    const open = [...document.querySelectorAll("[data-slot=drawer-content]")].filter(
+      (n) => n.getAttribute("data-state") === "open",
+    );
+    expect(open).toHaveLength(1);
+  } finally {
+    act(() => state.closeAddToHome());
+    off();
+    ua.mockRestore();
+    window.matchMedia = original;
   }
 });

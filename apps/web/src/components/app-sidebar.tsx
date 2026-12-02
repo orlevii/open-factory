@@ -390,6 +390,7 @@ export function AppSidebar() {
                     {!notifications.supported && <DropdownMenuSeparator />}
                     <DropdownMenuItem
                       onSelect={() => {
+                        closeMobile();
                         if (install.kind === "ios") openAddToHome();
                         else void promptInstall();
                       }}

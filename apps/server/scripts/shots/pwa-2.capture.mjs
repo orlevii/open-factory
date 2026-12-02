@@ -1,5 +1,6 @@
 // Shots for PWA PR 2 (see docs/shots.md): the install strip at the top of the Inbox (phone only), the iPhone
-// "Add to Home Screen" sheet and the "Install app" row in the user menu. Each setup seeds `of-install-hint` with two
+// "Add to Home Screen" sheet, the "Install app" row in the user menu (also inside the phone nav drawer) and the
+// strip above the empty-Inbox line. Each setup seeds `of-install-hint` with two
 // distinct earlier days (so the strip is due) and either dispatches a fake `beforeinstallprompt` (Android) or reports
 // an iPhone Safari 17 user agent. The strip is mobile-only, so its 1280 shots show its absence. Insets are emulated
 // at 375 as in pwa-1.capture.mjs.
@@ -62,6 +63,13 @@ async function iphone(page) {
   }, IPHONE_UA);
 }
 
+/** Setup step: an empty inbox for this page only (the shots share one database and run side by side). */
+const emptyInbox = async (page) => {
+  await page.route("**/api/inbox?*", (route) =>
+    route.fulfill({ json: { chats: [], items: [], nextCursor: null } }),
+  );
+};
+
 /** Setup steps run before the page loads only when they are functions added first; these reload to apply them. */
 const reloaded = async (page) => {
   await page.reload({ waitUntil: "load" });
@@ -122,6 +130,43 @@ export default {
         { click: "[data-sidebar=footer] button" },
         { waitFor: "text=Install app" },
       ],
+    },
+    {
+      name: "menu-install-row-phone",
+      widths: [375],
+      route: "/inbox",
+      waitFor: "main",
+      setup: withInsets(
+        iphone,
+        reloaded,
+        { click: "role=button[name='Toggle Sidebar']" },
+        { waitFor: "[data-sidebar=footer] button" },
+        { click: "[data-sidebar=footer] button" },
+        { waitFor: "text=Install app" },
+        { wait: 300 },
+      ),
+    },
+    {
+      name: "add-to-home-from-menu",
+      widths: [375],
+      route: "/inbox",
+      waitFor: "main",
+      setup: withInsets(
+        iphone,
+        reloaded,
+        { click: "role=button[name='Toggle Sidebar']" },
+        { waitFor: "[data-sidebar=footer] button" },
+        { click: "[data-sidebar=footer] button" },
+        { click: "text=Install app" },
+        { waitFor: "[role=dialog]" },
+        { wait: 600 },
+      ),
+    },
+    {
+      name: "install-strip-empty",
+      route: "/inbox",
+      waitFor: "main",
+      setup: withInsets(android, emptyInbox, reloaded, { waitFor: "text=Nothing in your inbox." }),
     },
   ],
 };

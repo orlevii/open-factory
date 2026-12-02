@@ -11,9 +11,9 @@ const KEY = "of-install-hint";
  * The install suggestion at the top of the Inbox (docs/designs/pwa-ux.md §1): mobile only, after a
  * second day of use, present on first paint or not at all in this visit. After a click the store's
  * `kind` drops to "none" (the browser's prompt event is single-use), so a click settles the hint
- * itself and a local flag removes the strip.
+ * itself and a local flag removes the strip. `above` names what sits under it, for the text's alignment.
  */
-export function InstallStrip() {
+export function InstallStrip({ above = "rows" }: { above?: "rows" | "line" }) {
   const mobile = useIsMobile();
   const { kind, installed } = useInstall();
   const [firstKind] = useState(kind);
@@ -37,7 +37,7 @@ export function InstallStrip() {
 
   return mobile && due && !closed && !installed ? (
     <HintStrip.Root>
-      <HintStrip.Text>
+      <HintStrip.Text inset={above}>
         {firstKind === "ios"
           ? "Add Open Factory to your Home Screen for notifications and one-tap access."
           : "Install Open Factory for one-tap access and notifications."}

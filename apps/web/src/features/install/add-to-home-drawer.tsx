@@ -56,7 +56,7 @@ const STEPS = [
 ];
 
 const LIST = (
-  <ol className="border-y border-border">
+  <ol>
     {STEPS.map(({ key, body }, i) => (
       <li
         key={key}

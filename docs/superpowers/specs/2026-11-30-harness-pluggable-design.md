@@ -312,7 +312,7 @@ Fields shown are the neutral ones. Every adapter-produced event may also carry `
 | `command_output` | command, text | `/context`, `/usage` | — |
 | `operator_input` | as today | server | server |
 | `notice` | harness, nativeType, text, payload | unmapped lines | unmapped notifications, the `request_user_input` auto-answer, refused approval requests |
-| `usage` | model, inputTokens, cachedInputTokens, cacheWriteTokens?, outputTokens, reasoningTokens?, **costUsd: number \| null**, durationMs, numTurns? | `result` | the turn's delta of `thread/tokenUsage/updated.total`, emitted at `turn/completed`; durationMs from the turn |
+| `usage` | model, inputTokens, cachedInputTokens, cacheWriteTokens?, outputTokens, reasoningTokens?, **costUsd: number \| null**, durationMs, numTurns? | `result` | the turn's delta of `thread/tokenUsage/updated.total`, emitted at `turn/completed`; durationMs from the turn. What OpenAI bills (#248): inputTokens = `inputTokens − cachedInputTokens` and no cacheWriteTokens, since Codex's `cacheWriteInputTokens` is part of that uncached input and carries no write premium |
 | `turn_end` | isError, terminalReason?, originKind?, command?, apiErrorStatus? | `result` | `turn/completed` on the agent's own thread (`interrupted` → `terminalReason: "aborted"`, `failed` → error) |
 | `error` | source, message, detail?, code?, fix? | today's | `error` with `willRetry: false`; the turn error's `codexErrorInfo` → `code` |
 | `exited` | as today | process | process |

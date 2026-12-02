@@ -554,22 +554,32 @@ describe("steer and interrupt (F7, F8)", () => {
 });
 
 describe("usage", () => {
-  test("the turn's delta of the thread total, uncached input split out, no cost", () => {
+  test("the turn's delta of the thread total: input is everything not cached, no cache write, no cost", () => {
     const { m } = mapper();
     const { events } = run(m, slice("main", 40, 91));
     const [, shell] = ofType(events, "usage");
-    // main 48 (end of the hello turn) to main 88: input 36073-11962, cached 23950-0, cache write 12114-11959.
+    // main 48 (end of the hello turn) to main 88: input 36073-11962, cached 23950-0. Codex's cache write (12114-11959)
+    // is part of the uncached input, so it stays in inputTokens (#248).
     expect(shell).toEqual({
       type: "usage",
       model: "gpt-6-luna",
-      inputTokens: 36073 - 11962 - 23950 - 155,
+      inputTokens: 36073 - 11962 - 23950,
       cachedInputTokens: 23950,
-      cacheWriteTokens: 12114 - 11959,
       outputTokens: 109 - 5,
       reasoningTokens: 20,
       costUsd: null,
       durationMs: 2360,
     });
+  });
+
+  test("#248: a first turn's fresh input is inputTokens, not a cache write", () => {
+    const { m } = mapper();
+    const { events } = run(m, slice("main", 40, 91));
+    const [hello] = ofType(events, "usage");
+    // main 48, a real gpt-6-luna breakdown: input 11962, cached 0, cache write 11959. The 11959 written to the cache
+    // are the uncached input OpenAI bills at the input rate; inputTokens used to come out as 3.
+    expect(hello).toMatchObject({ inputTokens: 11962, cachedInputTokens: 0, outputTokens: 5 });
+    expect(hello).not.toHaveProperty("cacheWriteTokens");
   });
 
   test("a resumed thread's first report is the baseline", () => {

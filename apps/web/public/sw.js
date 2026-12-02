@@ -45,12 +45,13 @@ const BADGE = "/icons/badge-96.png";
 const FALLBACK_TITLE = "Open Factory";
 const FALLBACK_BODY = "New activity";
 
-// A same-origin path only: "//host" and "/\\host" are read by browsers as another origin.
+// A same-origin path only: "//host", "/\\host" and "/<tab>/host" are read by browsers as another origin.
 const sameOriginPath = (value) =>
   typeof value === "string" &&
   value.startsWith("/") &&
   !value.startsWith("//") &&
-  !value.startsWith("/\\")
+  !value.startsWith("/\\") &&
+  !/[\t\n\r]/.test(value)
     ? value
     : "/";
 

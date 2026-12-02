@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { deviceName, labelDevices, lastNotifiedLabel } from "./device-name";
 
 const ANDROID =
@@ -58,4 +58,11 @@ test.each([
   ["2026-11-22T12:00:00Z", "Nov 22"],
 ])("lastNotifiedLabel(%s) is %s", (iso, label) => {
   expect(lastNotifiedLabel(iso, NOW)).toBe(label);
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+test("with no argument an iPhone Home Screen app is named for the app", () => {
+  vi.stubGlobal("navigator", { userAgent: iphone("Version/17.4"), standalone: true });
+  expect(deviceName()).toBe("iPhone · Home Screen app");
 });

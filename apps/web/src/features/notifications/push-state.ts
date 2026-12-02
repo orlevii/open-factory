@@ -132,8 +132,29 @@ async function resubscribe(
   return subscribeAndRegister(pm, publicKey);
 }
 
-/** Reads the browser, the server and the user's choice and sets the state (see the PWA plan, Task 19). */
-export async function syncPush(): Promise<void> {
+let syncing: Promise<void> | undefined;
+let syncAgain = false;
+/**
+ * Reads the browser, the server and the user's choice and sets the state (see the PWA plan, Task 19).
+ * One sync at a time: a call during one in flight only asks for a single re-run after it.
+ */
+export function syncPush(): Promise<void> {
+  if (syncing) {
+    syncAgain = true;
+    return syncing;
+  }
+  syncing = (async () => {
+    do {
+      syncAgain = false;
+      await syncOnce();
+    } while (syncAgain);
+  })().finally(() => {
+    syncing = undefined;
+  });
+  return syncing;
+}
+
+async function syncOnce(): Promise<void> {
   if (state.kind === "turning-on") return;
   const mine = ++epoch;
   const support = detectSupport();
@@ -150,7 +171,8 @@ export async function syncPush(): Promise<void> {
       const current = sameBytes(sub.options.applicationServerKey, keyBytes(publicKey));
       const row = devices.find((d) => d.endpoint === sub.endpoint);
       if (current && row) return set({ kind: "on", id: row.id });
-      if (!current) return await remake(pm, publicKey, sub, devices, mine);
+      // An old key is replaced only where the switch is ours: this user's row, or turned on in this browser.
+      if (!current && (row || flag.get())) return await remake(pm, publicKey, sub, devices, mine);
       // Removed elsewhere, pruned, or another user's: not ours to keep.
       await quietly(sub.unsubscribe());
       flag.set(false);
@@ -201,9 +223,14 @@ export async function turnOn(): Promise<void> {
     const pm = await manager();
     const { publicKey } = await fetchKey();
     const id = await subscribeAndRegister(pm, publicKey);
+    if (mine !== epoch) {
+      // Signed out or turned off meanwhile: this subscription belongs to no one now.
+      await quietly(pm.getSubscription().then((sub) => sub?.unsubscribe()));
+      return;
+    }
     flag.set(true);
     writeHint("of-notify-hint", decided(readHint("of-notify-hint")));
-    if (mine === epoch) set({ kind: "on", id });
+    set({ kind: "on", id });
   } catch {
     await quietly(manager().then((pm) => pm.getSubscription().then((sub) => sub?.unsubscribe())));
     flag.set(false);

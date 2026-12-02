@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { json, mockApi } from "@/test/mock-api";
+import { type Handler, json, mockApi } from "@/test/mock-api";
 import { readHint } from "../install/hint-policy";
 
 const ANDROID =
@@ -85,7 +85,7 @@ const device = (id: string, endpoint: string): Device => ({
   lastNotifiedAt: null,
 });
 
-function server(devices: Device[] = [], over: Record<string, () => Response> = {}) {
+function server(devices: Device[] = [], over: Record<string, Handler> = {}) {
   return mockApi({
     "GET /api/push/key": () => json({ publicKey: b64url(KEY) }),
     "GET /api/push/subscriptions": () => json({ devices }),
@@ -270,6 +270,77 @@ describe("push state", () => {
     expect(push.state()).toEqual({ kind: "off" });
     expect(held?.unsubscribe).toHaveBeenCalled();
     expect(api.calls.filter((c) => c.method !== "GET")).toEqual([]);
+  });
+
+  test("a foreign subscription made with an old key and no switch here is dropped, not adopted", async () => {
+    const b = browser({
+      permission: "granted",
+      existing: { endpoint: "https://push.example/theirs", key: OTHER_KEY },
+    });
+    const held = b.first;
+    const api = server([device("mine", "https://push.example/my-laptop")]);
+    const push = await load();
+    await act(() => push.syncPush());
+    expect(push.state()).toEqual({ kind: "off" });
+    expect(held?.unsubscribe).toHaveBeenCalled();
+    expect(b.pushManager.subscribe).not.toHaveBeenCalled();
+    expect(localStorage.getItem("of-push")).toBeNull();
+    expect(api.calls.filter((c) => c.method !== "GET")).toEqual([]);
+  });
+
+  test("overlapping syncs during a silent re-subscribe end on, with one subscription", async () => {
+    localStorage.setItem("of-push", "1");
+    const b = browser({ permission: "granted", existing: null });
+    const devices: Device[] = [];
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const api = server(devices, {
+      "POST /api/push/subscriptions": async (body) => {
+        const { endpoint, deviceName } = body as { endpoint: string; deviceName: string };
+        await gate;
+        devices.push({ id: "dev-new", endpoint, deviceName, lastNotifiedAt: null });
+        return json({ id: "dev-new", endpoint, deviceName, lastNotifiedAt: null }, 201);
+      },
+    });
+    const push = await load();
+    await act(async () => {
+      const load = push.syncPush();
+      await vi.waitFor(() => expect(b.pushManager.subscribe).toHaveBeenCalled());
+      const focus = push.syncPush();
+      // Let the focus sync read the (still empty) device list before the POST lands.
+      await new Promise((r) => setTimeout(r, 20));
+      release();
+      await Promise.all([load, focus]);
+    });
+    expect(push.state()).toEqual({ kind: "on", id: "dev-new" });
+    expect(b.pushManager.subscribe).toHaveBeenCalledOnce();
+    expect(b.held()).not.toBeNull();
+    expect(api.calls.filter((c) => c.method === "DELETE")).toEqual([]);
+  });
+
+  test("a sign-out during turn-on leaves no switch, no hint and no browser subscription", async () => {
+    const b = browser();
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    server([], {
+      "POST /api/push/subscriptions": async (body) => {
+        const { endpoint, deviceName } = body as { endpoint: string; deviceName: string };
+        await gate;
+        return json({ id: "dev-new", endpoint, deviceName, lastNotifiedAt: null }, 201);
+      },
+    });
+    const push = await load();
+    await act(async () => {
+      const on = push.turnOn();
+      await vi.waitFor(() => expect(b.pushManager.subscribe).toHaveBeenCalled());
+      await push.resetPush();
+      release();
+      await on;
+    });
+    expect(push.state()).toEqual({ kind: "off" });
+    expect(localStorage.getItem("of-push")).toBeNull();
+    expect(readHint("of-notify-hint").done).toBeFalsy();
+    expect(b.held()).toBeNull();
   });
 
   test("turning off deletes the device and unsubscribes", async () => {

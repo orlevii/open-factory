@@ -207,15 +207,17 @@ describe("service worker", () => {
       expect(options).toMatchObject({ body: "New activity", data: { url: "/", itemIds: [] } });
     });
 
-    test.each([["//evil.example/x"], ["/\\evil.example"], ["https://evil.example/"]])(
-      "a payload url of %s falls back to the app root",
-      async (url) => {
-        const worker = loadWorker();
-        await worker.push(JSON.stringify({ ...payload, url }));
-        const [, options] = worker.showNotification.mock.calls[0] ?? [];
-        expect(options).toMatchObject({ data: { url: "/" } });
-      },
-    );
+    test.each([
+      ["//evil.example/x"],
+      ["/\\evil.example"],
+      ["/\t/evil.example"],
+      ["https://evil.example/"],
+    ])("a payload url of %s falls back to the app root", async (url) => {
+      const worker = loadWorker();
+      await worker.push(JSON.stringify({ ...payload, url }));
+      const [, options] = worker.showNotification.mock.calls[0] ?? [];
+      expect(options).toMatchObject({ data: { url: "/" } });
+    });
 
     test("a failing showNotification is retried with the plain fallback", async () => {
       const worker = loadWorker();
@@ -261,7 +263,7 @@ describe("service worker", () => {
       expect(worker.openWindow).toHaveBeenCalledWith(data.url);
     });
 
-    test.each([["//evil.example/x"], ["/\\evil.example"]])(
+    test.each([["//evil.example/x"], ["/\\evil.example"], ["/\t/evil.example"]])(
       "a click carrying %s opens the app root instead",
       async (url) => {
         const win = fakeClient(`${ORIGIN}/inbox`);

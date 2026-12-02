@@ -1,5 +1,5 @@
 import { ago } from "@/features/settings/shared";
-import { iosVersion } from "../install/install-state";
+import { iosVersion, isStandalone } from "../install/install-state";
 
 type Hints = { model?: string; mobile?: boolean; formFactors?: string[] };
 type Env = { ua: string; standalone: boolean; hints?: Hints };
@@ -36,7 +36,7 @@ function browserOf(ua: string): string {
 
 /** "Mac · Chrome": what Settings lists this browser as. An iPhone or iPad Home Screen app is named for that, not Safari. */
 export function deviceName(
-  env: Env = { ua: navigator.userAgent, standalone: false, hints: liveHints() },
+  env: Env = { ua: navigator.userAgent, standalone: isStandalone(), hints: liveHints() },
 ): string {
   const ios = iosVersion(env.ua) !== undefined;
   const app = ios && env.standalone ? "Home Screen app" : browserOf(env.ua);

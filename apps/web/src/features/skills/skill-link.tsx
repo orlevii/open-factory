@@ -23,7 +23,14 @@ export function SkillLink({
   children: ReactNode;
 } & Omit<LinkProps, "to" | "params">) {
   return (
-    <Link {...rest} {...skillHref(group, name, path)} className={className}>
+    // The link lives inside rows that select or toggle: a click or a key on it only follows the link.
+    <Link
+      {...rest}
+      {...skillHref(group, name, path)}
+      className={className}
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
+    >
       {children}
     </Link>
   );

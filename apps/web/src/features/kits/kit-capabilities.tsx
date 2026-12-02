@@ -30,7 +30,7 @@ export const KIT_IDENTITY_COPY = {
  */
 export function KitCapabilities({ name, ...props }: ConfigFormProps & { name: string }) {
   return (
-    <ConfigFormShell {...props} ownGroup={CONFIG_COPY.thisKit}>
+    <ConfigFormShell {...props} ownGroup={CONFIG_COPY.thisKit} scopeRef={{ kind: "kit", name }}>
       <KitIdentitySection name={name} />
       <EnvironmentSection />
       <McpSection />

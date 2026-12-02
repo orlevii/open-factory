@@ -9,6 +9,7 @@ import type { ComboOption } from "@/components/ui/combobox";
 import { UntrustedProse } from "@/components/untrusted-text";
 import { count, pinLabel, sourceLabel } from "@/features/skills/format";
 import { RowState } from "@/features/skills/row-state";
+import { LibrarySkillLink, SkillLink } from "@/features/skills/skill-link";
 import { libraryQueryOptions } from "@/lib/library";
 import {
   FromKits,
@@ -136,7 +137,11 @@ export function SkillsSection() {
         noun="skill"
         group={meta.ownGroup}
         mono
-        lead={bundled.length > 0 ? <BundledSkills names={bundled} source={source} /> : null}
+        lead={
+          bundled.length > 0 ? (
+            <BundledSkills names={bundled} source={source} group={meta.bundledGroup} />
+          ) : null
+        }
         leadCount={bundled.length}
         format={format}
         source={source}
@@ -158,7 +163,17 @@ export function SkillsSection() {
               rowKey={e.key}
               line1={
                 <span className="flex flex-wrap items-baseline gap-x-3">
-                  <span className="font-mono text-[0.8125rem]">{e.key}</span>
+                  <span className="font-mono text-[0.8125rem]">
+                    {e.value.kind === "library" ? (
+                      <LibrarySkillLink name={e.key} />
+                    ) : e.source.kind === "kit" ? (
+                      <SkillLink group={`kit:${e.source.name}`} name={e.key}>
+                        {e.key}
+                      </SkillLink>
+                    ) : (
+                      e.key
+                    )}
+                  </span>
                   <span className="text-[0.8125rem] text-muted-foreground">
                     {skillBadge(e.value)}
                   </span>
@@ -210,9 +225,12 @@ export function SkillsSection() {
 const BundledSkills = memo(function BundledSkills({
   names,
   source,
+  group,
 }: {
   names: readonly string[];
   source: (name: string) => ReactNode;
+  /** The skill-page group of these folders (a profile's or kit's); none for an agent's, which has no page. */
+  group: string | undefined;
 }) {
   return (
     <ul aria-label="Bundled skills" className="grid">
@@ -226,7 +244,13 @@ const BundledSkills = memo(function BundledSkills({
           <span className="min-w-0 flex-1 py-1.5">
             <span className="flex items-start gap-2">
               <span className="min-w-0 flex-1 font-mono text-[0.8125rem] [overflow-wrap:anywhere]">
-                {n}
+                {group ? (
+                  <SkillLink group={group} name={n}>
+                    {n}
+                  </SkillLink>
+                ) : (
+                  n
+                )}
               </span>
               <span className="shrink-0 text-[0.8125rem] text-muted-foreground">
                 {CONFIG_COPY.bundled}
@@ -250,7 +274,9 @@ const SkillRowText = memo(function SkillRowText({
 }) {
   return (
     <span className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-      <span className="min-w-0 font-mono text-[0.8125rem] [overflow-wrap:anywhere]">{name}</span>
+      <span className="min-w-0 font-mono text-[0.8125rem] [overflow-wrap:anywhere]">
+        <LibrarySkillLink name={name} />
+      </span>
       <span className="text-[0.8125rem] text-muted-foreground">{CONFIG_COPY.library}</span>
       {where?.tag ? (
         <span className="text-[0.8125rem] text-muted-foreground">{where.tag}</span>

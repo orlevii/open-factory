@@ -1,5 +1,12 @@
 import type { AgentConfigFile, AgentConfigResponse, ProfileIssue } from "@open-factory/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterContextProvider,
+} from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { stringify } from "yaml";
 import type { IdentityDraft } from "@/features/config/identity";
@@ -26,6 +33,22 @@ export function QueryWrap({
 
 /** agent.yaml's text for a record: `{}` is an empty file. */
 export const yamlText = (v: Rec) => (Object.keys(v).length === 0 ? "" : stringify(v));
+
+/** Test-only: a router that only knows the pages a section links to, provided without rendering any route (the
+ *  section renders at once, and its `Link`s resolve to hrefs). */
+function stubRouter() {
+  const root = createRootRoute();
+  const stub = (path: string) =>
+    createRoute({ getParentRoute: () => root, path, component: () => null });
+  return createRouter({
+    routeTree: root.addChildren([
+      stub("/skills/$group/$name/$"),
+      stub("/kits/$name"),
+      stub("/profiles/$name"),
+    ]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+}
 
 export type HarnessProps = {
   /** agent.yaml as a record (the common case), or `files` for any file's text. */
@@ -108,7 +131,12 @@ export function DraftHarness({
   ...props
 }: HarnessProps & { children: (d: ConfigDraft) => ReactNode }) {
   const d = useLocalDraft(props);
-  return <QueryWrap client={client}>{children(d)}</QueryWrap>;
+  const [router] = useState(stubRouter);
+  return (
+    <QueryWrap client={client}>
+      <RouterContextProvider router={router}>{children(d)}</RouterContextProvider>
+    </QueryWrap>
+  );
 }
 
 /** Test-only: the form's provider over a local draft, for a field or a section on its own. */
@@ -117,6 +145,7 @@ export function ScopeHarness({
   disabledReason,
   onShowRaw,
   identity,
+  scopeRef,
   children,
   ...props
 }: HarnessProps & {
@@ -125,6 +154,8 @@ export function ScopeHarness({
   onShowRaw?: (at: RawTarget) => void;
   /** The agent's identity slice (an agent's form); absent in a profile's or a kit's. */
   identity?: IdentityDraft;
+  /** The profile or kit a form edits; absent for an agent. */
+  scopeRef?: { kind: "profile" | "kit"; name: string };
   children: ReactNode;
 }) {
   return (
@@ -136,6 +167,7 @@ export function ScopeHarness({
           disabledReason={disabledReason}
           onShowRaw={onShowRaw}
           identity={identity}
+          scopeRef={scopeRef}
         >
           {children}
         </ConfigFormScope>

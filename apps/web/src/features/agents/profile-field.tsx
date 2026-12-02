@@ -5,13 +5,22 @@ import {
 } from "@open-factory/shared";
 import { Link } from "@tanstack/react-router";
 import { TriangleAlert } from "lucide-react";
-import { type FocusEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type FocusEvent,
+  Fragment,
+  type ReactNode,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { FieldShell } from "@/components/field-shell";
 import { Combobox, type ComboOption } from "@/components/ui/combobox";
 import { UntrustedProse } from "@/components/untrusted-text";
 import { secretNotSet } from "@/features/config/messages";
 import { renderProfileOption } from "@/features/profiles/profile-name";
 import { type InlineAdd, InlineAddTrigger } from "@/features/sheets/inline-add";
+import { LibrarySkillLink } from "@/features/skills/skill-link";
 
 /** A profile `secrets:` entry whose key names no secret: the env name it sets, and the key to create. */
 export type MissingSecret = { env: string; key: string };
@@ -176,9 +185,27 @@ export function ProfileSummary({
   const parts = [
     config.runtime === "docker" ? "Docker" : config.runtime === "local" ? "Unsandboxed" : "",
     config.model && `model ${config.model}`,
-    config.skills.length > 0 && `skills: ${config.skills.join(", ")}`,
+    config.skills.length > 0 && (
+      <>
+        skills:{" "}
+        {config.skills.map((n, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: a profile may list a name twice
+          <Fragment key={i}>
+            {i > 0 && ", "}
+            <LibrarySkillLink name={n} />
+          </Fragment>
+        ))}
+      </>
+    ),
     shownSecretEnvs.length > 0 && `secrets: ${shownSecretEnvs.join(", ")}`,
   ].filter(Boolean);
+  const joined = parts.map((part, i) => (
+    // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list of fragments
+    <Fragment key={i}>
+      {i > 0 && " · "}
+      {part}
+    </Fragment>
+  ));
   return (
     <div id="profile-summary" className="grid gap-1 text-[0.8125rem] leading-[1.125rem]">
       {config.description && (
@@ -186,7 +213,7 @@ export function ProfileSummary({
           <UntrustedProse text={config.description} />
         </p>
       )}
-      {parts.length > 0 && <p className="text-muted-foreground">{parts.join(" · ")}</p>}
+      {parts.length > 0 && <p className="text-muted-foreground">{joined}</p>}
       {runtimeWarnings.map((w) => (
         <Warning key={w}>{w}</Warning>
       ))}

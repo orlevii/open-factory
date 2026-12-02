@@ -8,7 +8,7 @@ import {
 } from "@tanstack/react-router";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { libraryGroupOf } from "@/lib/library";
 import { json, mockApi } from "@/test/mock-api";
 import { hostGroup, library, skill, source, sourceGroup } from "./fixtures";
@@ -99,4 +99,33 @@ test("libraryGroupOf skips a source still being added", () => {
     ),
   ).toBe("host");
   expect(libraryGroupOf(library([sourceGroup(adding, [skill("tdd")])]), "tdd")).toBe("unknown");
+});
+
+test("a click or Enter on the link does not reach the row around it", async () => {
+  const row = vi.fn();
+  const root = createRootRoute({
+    component: () => (
+      // biome-ignore lint/a11y/noStaticElementInteractions: stands in for a row with its own handlers
+      <div onClick={row} onKeyDown={row}>
+        <SkillLink group="host" name="tdd">
+          tdd
+        </SkillLink>
+      </div>
+    ),
+  });
+  const target = createRoute({
+    getParentRoute: () => root,
+    path: "/skills/$group/$name/$",
+    component: () => null,
+  });
+  const router = createRouter({
+    routeTree: root.addChildren([target]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  render(<RouterProvider router={router} />);
+  const link = await screen.findByRole("link", { name: "tdd" });
+  await userEvent.click(link);
+  link.focus();
+  await userEvent.keyboard("{Enter}");
+  expect(row).not.toHaveBeenCalled();
 });

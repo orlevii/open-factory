@@ -76,14 +76,22 @@ function Form({
   bundled = ["deploy"],
   onValue,
   client,
+  scopeRef,
 }: {
   start?: Record<string, unknown>;
   bundled?: string[];
+  scopeRef?: { kind: "profile" | "kit"; name: string };
   onValue?: (v: unknown) => void;
   client?: QueryClient;
 }) {
   return (
-    <ScopeHarness yaml={start} bundledSkills={bundled} onYaml={onValue} client={client}>
+    <ScopeHarness
+      yaml={start}
+      bundledSkills={bundled}
+      onYaml={onValue}
+      client={client}
+      scopeRef={scopeRef}
+    >
       <SkillsSection />
     </ScopeHarness>
   );
@@ -398,4 +406,48 @@ test("a window focus refetches the Library list, so a skill added on disk shows 
   await open();
   expect(await screen.findByRole("option", { name: /fresh/ })).toBeInTheDocument();
   expect(api.calls.filter((c) => c.url === "/api/library/skills")).toHaveLength(1);
+});
+
+test("a Library skill's row names it as a link to its source's skill page", async () => {
+  useLibrary();
+  render(<Form start={{ skills: ["from-github"] }} />);
+  expect(await screen.findByRole("link", { name: "from-github" })).toHaveAttribute(
+    "href",
+    "/skills/source%3As1/from-github",
+  );
+});
+
+test("clicking the link on a row does not remove or change it", async () => {
+  useLibrary();
+  const onValue = vi.fn();
+  render(<Form start={{ skills: ["tdd"] }} onValue={onValue} />);
+  await userEvent.click(await screen.findByRole("link", { name: "tdd" }));
+  expect(onValue).not.toHaveBeenCalled();
+  expect(screen.getByRole("link", { name: "tdd" })).toBeInTheDocument();
+});
+
+test("a profile's bundled skill links to the profile's skill page", () => {
+  useLibrary();
+  render(<Form bundled={["lint"]} scopeRef={{ kind: "profile", name: "dev" }} />);
+  expect(
+    within(screen.getByRole("list", { name: "Bundled skills" })).getByRole("link", {
+      name: "lint",
+    }),
+  ).toHaveAttribute("href", "/skills/profile%3Adev/lint");
+});
+
+test("a kit's own bundled skill links to the kit's skill page", () => {
+  useLibrary();
+  render(<Form bundled={["lint"]} scopeRef={{ kind: "kit", name: "k1" }} />);
+  expect(screen.getByRole("link", { name: "lint" })).toHaveAttribute(
+    "href",
+    "/skills/kit%3Ak1/lint",
+  );
+});
+
+test("an agent's bundled skill is plain text", () => {
+  useLibrary();
+  render(<Form bundled={["lint"]} />);
+  expect(screen.getByText("lint")).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "lint" })).toBeNull();
 });

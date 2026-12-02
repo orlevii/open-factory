@@ -89,19 +89,72 @@ pnpm test --watch
 
 const LOGO = `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160"><rect width="160" height="160" rx="24" fill="#3b6fb6"/><circle cx="80" cy="80" r="40" fill="#f4f4f4"/><path d="M60 82l14 14 28-32" fill="none" stroke="#3b6fb6" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg>\n`;
 
+const MARK_DARK = `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160"><circle cx="80" cy="80" r="56" fill="none" stroke="#111111" stroke-width="12"/><path d="M56 82l16 16 32-38" fill="none" stroke="#111111" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/></svg>\n`;
+
 const writeFile = (file, content, mode) => {
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, content);
   if (mode) chmodSync(file, mode);
 };
 
-// The Rendered/Source choice is remembered by the page (one localStorage key for all markdown), so every shot sets it.
+// The Rendered/Source choice is remembered by the page (one localStorage key per kind of root: skills open Rendered, a workspace opens Source).
 const view = (label) => async (page) => {
   await page
     .locator("fieldset", { hasText: "View" })
     .locator("label", { hasText: label })
     .first()
     .click({ timeout: 10000 });
+};
+
+// Grows the viewport to the whole page (the runner shoots the viewport only, so a taller viewport is its full page).
+const fullPage = async (page) => {
+  await page.waitForTimeout(300);
+  // The app scrolls inside a container, so the page grows by what that container hides.
+  const h = await page.evaluate(() => {
+    const vh = window.innerHeight;
+    let hidden = 0;
+    for (const el of document.querySelectorAll("*"))
+      if (el.scrollHeight > el.clientHeight + 1 && ["auto", "scroll"].includes(getComputedStyle(el).overflowY))
+        hidden = Math.max(hidden, el.scrollHeight - el.clientHeight);
+    return vh + hidden;
+  });
+  const w = page.viewportSize().width;
+  await page.setViewportSize({ width: w, height: Math.max(h, 400) });
+  await page.waitForTimeout(300);
+};
+
+// Opens the huge skill's files/ folder: a tree row at 1280; at 375 there is no tree, the Overview lists the root
+// and a tap on the folder drills into its listing.
+const openFilesFolder = async (page) => {
+  if (page.viewportSize().width < 500) {
+    await page.locator("main").getByText("files", { exact: true }).first().click({ timeout: 10000 });
+  } else {
+    await page.getByRole("tree").first().waitFor({ timeout: 15000 });
+    await page.getByRole("treeitem", { name: /^files/ }).first().click({ timeout: 10000 });
+  }
+  await page.getByText("file-0000.txt").first().waitFor({ timeout: 15000 });
+};
+
+// Fetch again, with the fetch endpoint held open (never answered) so the button stays "Fetching…".
+const fetchHanging = async (page) => {
+  await page.route("**/api/library/sources/*/fetch", () => {});
+  await page.getByRole("button", { name: "Fetch again" }).click({ timeout: 10000 });
+  await page.getByRole("button", { name: /Fetching/ }).waitFor({ timeout: 10000 });
+};
+
+// Fetch again answered 502 with the server's own error shape. The runner counts every >=400 response as a problem;
+// this one is the point of the shot, so its listener is dropped (the shot's only other request is the click's).
+const fetchFailing = async (page) => {
+  await page.route("**/api/library/sources/*/fetch", (route) =>
+    route.fulfill({
+      status: 502,
+      contentType: "application/json",
+      body: JSON.stringify({ error: { code: "fetch_failed", message: "GitHub is unreachable" } }),
+    }),
+  );
+  page.removeAllListeners("response");
+  await page.getByRole("button", { name: "Fetch again" }).click({ timeout: 10000 });
+  await page.getByRole("button", { name: "Retry" }).waitFor({ timeout: 10000 });
 };
 
 export default {
@@ -120,6 +173,7 @@ export default {
     writeFile(path.join(tdd, "references/patterns.md"), PATTERNS);
     writeFile(path.join(tdd, "references/diagram.png"), makePng());
     writeFile(path.join(tdd, "assets/logo.svg"), LOGO);
+    writeFile(path.join(tdd, "assets/mark-dark.svg"), MARK_DARK);
     writeFile(
       path.join(tdd, "scripts/run.sh"),
       '#!/bin/sh\nset -e\necho "running the tests"\npnpm test\n',
@@ -252,6 +306,17 @@ export default {
     { name: "skill-download", route: "/skills/host/tdd/bin/tool.bin", waitFor: "main" },
     { name: "skill-too-large", route: "/skills/host/tdd/data/big.txt", waitFor: "main" },
     { name: "skill-large", route: "/skills/host/huge", waitFor: "main" },
+    { name: "skill-overview-broken", route: "/skills/host/broken", waitFor: "main" },
+    {
+      name: "skill-large-expanded",
+      route: "/skills/host/huge",
+      waitFor: "main",
+      setup: [openFilesFolder],
+    },
+    { name: "skill-overview-full", route: "/skills/host/tdd", waitFor: "main", setup: [fullPage] },
+    { name: "skill-large-full", route: "/skills/host/huge", waitFor: "main", setup: [fullPage] },
+    { name: "skill-file-exec-tree", route: "/skills/host/tdd/scripts/run.sh", waitFor: "main" },
+    { name: "skill-svg-dark-ink", route: "/skills/host/tdd/assets/mark-dark.svg", waitFor: "main" },
     {
       name: "skill-unusable",
       route: (s) => `/skills/source:${s.sourceFolderId}/linked`,
@@ -261,6 +326,18 @@ export default {
       name: "skill-fetch-again",
       route: (s) => `/skills/source:${s.sourceGhId}/gh-skill`,
       waitFor: "main",
+    },
+    {
+      name: "skill-fetching",
+      route: (s) => `/skills/source:${s.sourceGhId}/gh-skill`,
+      waitFor: "main",
+      setup: [fetchHanging],
+    },
+    {
+      name: "skill-fetch-error",
+      route: (s) => `/skills/source:${s.sourceGhId}/gh-skill`,
+      waitFor: "main",
+      setup: [fetchFailing],
     },
     { name: "skill-frontmatter-error", route: "/skills/host/broken/SKILL.md", waitFor: "main" },
     // Expected 404: the page asks the API for a skill / file that isn't there; the runner counts the 404.
@@ -291,16 +368,15 @@ export default {
       ],
     },
     {
+      name: "files-md-source",
+      route: (s) => `/agents/${s.refs.ada}/files/notes/plan.md`,
+      waitFor: "main", // a workspace opens Source by default: no setup (first, before any shot picks Rendered, which the page remembers)
+    },
+    {
       name: "files-md-preview",
       route: (s) => `/agents/${s.refs.ada}/files/notes/plan.md`,
       waitFor: "main",
       setup: [view("Rendered")],
-    },
-    {
-      name: "files-md-source",
-      route: (s) => `/agents/${s.refs.ada}/files/notes/plan.md`,
-      waitFor: "main",
-      setup: [view("Source")],
     },
   ],
 };

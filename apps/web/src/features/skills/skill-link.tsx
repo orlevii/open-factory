@@ -13,6 +13,7 @@ export function SkillLink({
   name,
   path,
   className,
+  isolate = false,
   children,
   ...rest
 }: {
@@ -20,16 +21,22 @@ export function SkillLink({
   name: string;
   path?: string;
   className?: string;
+  /** The link sits inside a row that selects, toggles or handles keys: a click or key on it then only follows the
+   *  link. Off by default, because a Skills list row is itself a SkillLink whose keys (`j`/`k`) the list handles. */
+  isolate?: boolean;
   children: ReactNode;
 } & Omit<LinkProps, "to" | "params">) {
   return (
-    // The link lives inside rows that select or toggle: a click or a key on it only follows the link.
     <Link
       {...rest}
       {...skillHref(group, name, path)}
       className={className}
-      onClick={(e) => e.stopPropagation()}
-      onKeyDown={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        if (isolate) e.stopPropagation();
+      }}
+      onKeyDown={(e) => {
+        if (isolate) e.stopPropagation();
+      }}
     >
       {children}
     </Link>
@@ -40,10 +47,12 @@ export function SkillLink({
 export function LibrarySkillLink({
   name,
   className,
+  isolate,
   children,
 }: {
   name: string;
   className?: string;
+  isolate?: boolean;
   children?: ReactNode;
 }) {
   const group = useQuery({
@@ -52,7 +61,12 @@ export function LibrarySkillLink({
   }).data;
   if (group === undefined) return <>{children ?? name}</>;
   return (
-    <SkillLink group={group} name={name} {...(className ? { className } : {})}>
+    <SkillLink
+      group={group}
+      name={name}
+      {...(className ? { className } : {})}
+      {...(isolate ? { isolate } : {})}
+    >
       {children ?? name}
     </SkillLink>
   );

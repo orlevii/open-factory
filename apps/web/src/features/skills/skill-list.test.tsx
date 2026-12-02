@@ -101,6 +101,18 @@ test("j and k visit source headers as well as skill rows", async () => {
   expect(lint).toHaveFocus();
 });
 
+test("j and k move focus from one skill row link to the next and back", async () => {
+  const user = userEvent.setup();
+  await open();
+  const review = await screen.findByRole("link", { name: /^review/ });
+  review.focus();
+  await user.keyboard("j");
+  const deploy = screen.getByRole("link", { name: /^deploy/ });
+  expect(deploy).toHaveFocus();
+  await user.keyboard("k");
+  expect(review).toHaveFocus();
+});
+
 test("with a source peek open, j onto a skill row leaves the peek as it is", async () => {
   const user = userEvent.setup();
   await open();

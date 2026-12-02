@@ -192,7 +192,7 @@ export function ProfileSummary({
           // biome-ignore lint/suspicious/noArrayIndexKey: a profile may list a name twice
           <Fragment key={i}>
             {i > 0 && ", "}
-            <LibrarySkillLink name={n} />
+            <LibrarySkillLink name={n} isolate />
           </Fragment>
         ))}
       </>

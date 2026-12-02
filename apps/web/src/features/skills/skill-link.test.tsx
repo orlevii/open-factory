@@ -101,13 +101,13 @@ test("libraryGroupOf skips a source still being added", () => {
   expect(libraryGroupOf(library([sourceGroup(adding, [skill("tdd")])]), "tdd")).toBe("unknown");
 });
 
-test("a click or Enter on the link does not reach the row around it", async () => {
+test("an isolated link: a click or Enter on it does not reach the row around it", async () => {
   const row = vi.fn();
   const root = createRootRoute({
     component: () => (
       // biome-ignore lint/a11y/noStaticElementInteractions: stands in for a row with its own handlers
       <div onClick={row} onKeyDown={row}>
-        <SkillLink group="host" name="tdd">
+        <SkillLink group="host" name="tdd" isolate>
           tdd
         </SkillLink>
       </div>
@@ -128,4 +128,32 @@ test("a click or Enter on the link does not reach the row around it", async () =
   link.focus();
   await userEvent.keyboard("{Enter}");
   expect(row).not.toHaveBeenCalled();
+});
+
+test("a link that is not isolated lets clicks and keys reach the row around it", async () => {
+  const row = vi.fn();
+  const root = createRootRoute({
+    component: () => (
+      // biome-ignore lint/a11y/noStaticElementInteractions: stands in for a list that handles its rows' keys
+      <div onKeyDown={row}>
+        <SkillLink group="host" name="tdd">
+          tdd
+        </SkillLink>
+      </div>
+    ),
+  });
+  const router = createRouter({
+    routeTree: root.addChildren([
+      createRoute({
+        getParentRoute: () => root,
+        path: "/skills/$group/$name/$",
+        component: () => null,
+      }),
+    ]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  render(<RouterProvider router={router} />);
+  (await screen.findByRole("link", { name: "tdd" })).focus();
+  await userEvent.keyboard("j");
+  expect(row).toHaveBeenCalledTimes(1);
 });

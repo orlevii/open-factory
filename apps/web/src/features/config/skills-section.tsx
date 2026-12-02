@@ -165,9 +165,9 @@ export function SkillsSection() {
                 <span className="flex flex-wrap items-baseline gap-x-3">
                   <span className="font-mono text-[0.8125rem]">
                     {e.value.kind === "library" ? (
-                      <LibrarySkillLink name={e.key} />
+                      <LibrarySkillLink name={e.key} isolate />
                     ) : e.source.kind === "kit" ? (
-                      <SkillLink group={`kit:${e.source.name}`} name={e.key}>
+                      <SkillLink group={`kit:${e.source.name}`} name={e.key} isolate>
                         {e.key}
                       </SkillLink>
                     ) : (
@@ -245,7 +245,7 @@ const BundledSkills = memo(function BundledSkills({
             <span className="flex items-start gap-2">
               <span className="min-w-0 flex-1 font-mono text-[0.8125rem] [overflow-wrap:anywhere]">
                 {group ? (
-                  <SkillLink group={group} name={n}>
+                  <SkillLink group={group} name={n} isolate>
                     {n}
                   </SkillLink>
                 ) : (
@@ -275,7 +275,7 @@ const SkillRowText = memo(function SkillRowText({
   return (
     <span className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
       <span className="min-w-0 font-mono text-[0.8125rem] [overflow-wrap:anywhere]">
-        <LibrarySkillLink name={name} />
+        <LibrarySkillLink name={name} isolate />
       </span>
       <span className="text-[0.8125rem] text-muted-foreground">{CONFIG_COPY.library}</span>
       {where?.tag ? (

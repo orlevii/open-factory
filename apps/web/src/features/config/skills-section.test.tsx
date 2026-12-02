@@ -1,7 +1,9 @@
 import type { SkillGroupsResponse } from "@open-factory/shared";
 import { focusManager, QueryClient } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { useRouterState } from "@tanstack/react-router";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { installInputModality } from "@/lib/input-modality";
 import { libraryQueryOptions } from "@/lib/library";
@@ -71,13 +73,20 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+function Where() {
+  const path = useRouterState({ select: (s) => s.location.pathname });
+  return <p data-testid="where">{path}</p>;
+}
+
 function Form({
   start = {},
   bundled = ["deploy"],
   onValue,
   client,
   scopeRef,
+  children,
 }: {
+  children?: ReactNode;
   start?: Record<string, unknown>;
   bundled?: string[];
   scopeRef?: { kind: "profile" | "kit"; name: string };
@@ -93,6 +102,7 @@ function Form({
       scopeRef={scopeRef}
     >
       <SkillsSection />
+      {children}
     </ScopeHarness>
   );
 }
@@ -420,10 +430,24 @@ test("a Library skill's row names it as a link to its source's skill page", asyn
 test("clicking the link on a row does not remove or change it", async () => {
   useLibrary();
   const onValue = vi.fn();
-  render(<Form start={{ skills: ["tdd"] }} onValue={onValue} />);
+  render(
+    <Form start={{ skills: ["tdd"] }} onValue={onValue}>
+      <Where />
+    </Form>,
+  );
+  expect(await screen.findByTestId("where")).toHaveTextContent("/");
   await userEvent.click(await screen.findByRole("link", { name: "tdd" }));
+  await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent(/^\/skills\//));
   expect(onValue).not.toHaveBeenCalled();
   expect(screen.getByRole("link", { name: "tdd" })).toBeInTheDocument();
+});
+
+test("a modified click on the link is left to the browser, not prevented", async () => {
+  useLibrary();
+  render(<Form start={{ skills: ["tdd"] }} />);
+  const link = await screen.findByRole("link", { name: "tdd" });
+  // fireEvent answers false when the click was default-prevented (the router would have navigated in-app).
+  expect(fireEvent.click(link, { metaKey: true })).toBe(true);
 });
 
 test("a profile's bundled skill links to the profile's skill page", () => {

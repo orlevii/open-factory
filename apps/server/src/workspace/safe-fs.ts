@@ -7,7 +7,6 @@ import {
   mkdir,
   open,
   readdir,
-  readlink,
   rename,
   rm,
   symlink,
@@ -220,39 +219,6 @@ export class SafeFs {
       }
     }
     if (failure) throw failure;
-  }
-
-  /** Copy for backups: a symlink source is copied as a symlink (never its target's bytes).
-   *  `dest` is factory-owned (outside the root) and must not exist (EEXIST otherwise). */
-  async copyOut(rel: string, dest: string): Promise<void> {
-    const abs = this.abs(rel);
-    const st = await this.entry(rel);
-    if (!st) throw Object.assign(new Error(`${abs} is missing.`), { code: "ENOENT" });
-    if (st.isSymbolicLink()) {
-      await symlink(await readlink(abs), dest);
-      return;
-    }
-    const data = await this.readIfRegular(rel);
-    if (!data) throw new WorkspaceError(`${abs} isn't a file; move it away.`);
-    const fh = await open(dest, "wx", st.mode & 0o777);
-    try {
-      await fh.writeFile(data);
-    } finally {
-      await fh.close();
-    }
-  }
-
-  /** Moves a real (non-link) entry out to factory-owned `dest`, which must not exist. A rename
-   *  moves the entry itself and never follows anything inside it. */
-  async moveOut(rel: string, dest: string): Promise<void> {
-    const abs = this.abs(rel);
-    const st = await this.entry(rel);
-    if (!st) throw Object.assign(new Error(`${abs} is missing.`), { code: "ENOENT" });
-    if (st.isSymbolicLink()) throw new UnsafePathError(abs);
-    if (await lstatOrNull(dest)) {
-      throw Object.assign(new Error(`${dest} already exists.`), { code: "EEXIST" });
-    }
-    await rename(abs, dest);
   }
 
   /**

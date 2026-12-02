@@ -33,7 +33,7 @@ import { GlobalShortcuts } from "@/features/shortcuts/global-shortcuts";
 import { useConnectionLost } from "@/lib/connection";
 import { installFileDropGuard } from "@/lib/file-drop";
 import { invalidateLibrary, onLibraryChanged } from "@/lib/library";
-import { onWorkerOpen } from "@/lib/service-worker";
+import { onWorkerOpen, sameOriginPath } from "@/lib/service-worker";
 import { SESSION_GUARD_RETRIES, sessionQueryOptions } from "@/lib/session";
 import { installShortcuts } from "@/lib/shortcuts";
 import { reportVisibility } from "@/lib/visibility-report";
@@ -71,7 +71,10 @@ function AppLayout() {
   const navigate = useNavigate();
   const router = useRouter();
   // A notification click in the installed app: the worker hands over a same-origin path to route.
-  useEffect(() => onWorkerOpen((href) => void router.navigate({ href })), [router]);
+  useEffect(
+    () => onWorkerOpen((href) => void router.navigate({ href: sameOriginPath(href) })),
+    [router],
+  );
   // Uploads belong to the signed-in user (U3 §13.5): composers read their store by user id, and a user
   // change here drops every other user's (aborting what is in flight).
   const userId = useQuery(sessionQueryOptions).data?.user.id;

@@ -45,6 +45,15 @@ const BADGE = "/icons/badge-96.png";
 const FALLBACK_TITLE = "Open Factory";
 const FALLBACK_BODY = "New activity";
 
+// A same-origin path only: "//host" and "/\\host" are read by browsers as another origin.
+const sameOriginPath = (value) =>
+  typeof value === "string" &&
+  value.startsWith("/") &&
+  !value.startsWith("//") &&
+  !value.startsWith("/\\")
+    ? value
+    : "/";
+
 const text = (value, fallback) => (typeof value === "string" && value ? value : fallback);
 
 function describe(event) {
@@ -53,7 +62,7 @@ function describe(event) {
     payload = event.data ? event.data.json() : null;
   } catch {}
   if (typeof payload !== "object" || payload === null) payload = {};
-  const url = typeof payload.url === "string" && payload.url.startsWith("/") ? payload.url : "/";
+  const url = sameOriginPath(payload.url);
   const itemIds = Array.isArray(payload.itemIds)
     ? payload.itemIds.filter((id) => typeof id === "string")
     : [];
@@ -108,7 +117,7 @@ function focusOrOpen(url) {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const data = event.notification.data ?? {};
-  const url = typeof data.url === "string" ? data.url : "/";
+  const url = sameOriginPath(data.url);
   const ids = Array.isArray(data.itemIds) ? data.itemIds : [];
   event.waitUntil(Promise.all([markRead(ids), focusOrOpen(url)]));
 });

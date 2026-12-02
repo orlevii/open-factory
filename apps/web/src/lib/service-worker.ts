@@ -24,3 +24,8 @@ export function onWorkerOpen(fn: (url: string) => void): () => void {
   navigator.serviceWorker.addEventListener("message", handler);
   return () => navigator.serviceWorker.removeEventListener("message", handler);
 }
+
+/** A same-origin path, else "/": "//host" and "/\\host" are read by browsers as another origin. */
+export function sameOriginPath(url: string): string {
+  return url.startsWith("/") && !url.startsWith("//") && !url.startsWith("/\\") ? url : "/";
+}

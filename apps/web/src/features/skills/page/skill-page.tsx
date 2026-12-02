@@ -8,6 +8,8 @@ import { nameOf } from "@/features/files/paths";
 import { FileRootProvider } from "@/features/files/root";
 import { skillRoot } from "@/features/skills/skill-root";
 import { libraryQueryOptions, skillQueryOptions } from "@/lib/library";
+import { SkillFacts } from "./skill-facts";
+import { SkillOverview } from "./skill-overview";
 
 /** A GitHub source's skill is pinned to a commit; folder, host, profile and kit skills are live. */
 const selectPinned = (group: string) => (data: SkillGroupsResponse) =>
@@ -15,6 +17,11 @@ const selectPinned = (group: string) => (data: SkillGroupsResponse) =>
 
 export function SkillPage({ group, name, path }: { group: string; name: string; path: string }) {
   const pinned = useQuery({ ...libraryQueryOptions, select: selectPinned(group) }).data ?? false;
+  const files = useQuery(skillQueryOptions(group, name)).data?.files;
+  const treeFooter =
+    files && files.total > files.shown
+      ? `Showing ${files.shown.toLocaleString("en-US")} of ${files.total.toLocaleString("en-US")} files`
+      : undefined;
   const title = visibleControls(name);
   const documentTitle =
     path === "" ? `${title} · Skills` : `${visibleControls(nameOf(path))} · ${title} · Skills`;
@@ -30,7 +37,13 @@ export function SkillPage({ group, name, path }: { group: string; name: string; 
             actions={refresh ?? undefined}
           />
         )}
-        lead={<BackToSkills />}
+        lead={
+          <>
+            <BackToSkills />
+            <SkillFacts group={group} name={name} />
+          </>
+        }
+        treeFooter={treeFooter}
         overview={<SkillOverview group={group} name={name} />}
       />
     </FileRootProvider>
@@ -46,10 +59,4 @@ function BackToSkills() {
       ← Skills
     </Link>
   );
-}
-
-/** Stub: Task 11 fills the facts and the Overview. */
-function SkillOverview({ group, name }: { group: string; name: string }) {
-  const description = useQuery(skillQueryOptions(group, name)).data?.description;
-  return <p className="text-[0.8125rem]">{description}</p>;
 }

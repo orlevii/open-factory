@@ -2,7 +2,7 @@ import type { FileEntry, FolderListing } from "@open-factory/shared";
 import { type UseQueryResult, useQueries } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ChevronRight, CircleAlert, Link2, TriangleAlert, Unlink } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { MiddleTruncate } from "@/components/middle-truncate";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -51,9 +51,12 @@ function visibleRows(
 export function FileTree({
   openPath,
   leadsWithRoot = false,
+  footer,
 }: {
   openPath: string;
   leadsWithRoot?: boolean;
+  /** A muted, non-interactive row ending the tree (the skill's "Showing 2,000 of 2,050 files"). */
+  footer?: ReactNode;
 }) {
   const root = useFileRoot();
   const navigate = useNavigate();
@@ -140,6 +143,7 @@ export function FileTree({
         </Link>
       )}
       <TreeGroup folder="" level={1} tree={tree} />
+      {footer !== undefined && <NoteRow pad={indent(1)}>{footer}</NoteRow>}
     </div>
   );
 }

@@ -47,6 +47,7 @@ export function FileBrowser({
   header,
   lead,
   overview,
+  treeFooter,
   gone,
 }: {
   path: string;
@@ -56,6 +57,8 @@ export function FileBrowser({
   lead?: ReactNode;
   /** Shown at path "" in place of the root folder's listing (the skill Overview). */
   overview?: ReactNode;
+  /** A muted note ending the tree. */
+  treeFooter?: ReactNode;
   /** Replaces the body when the root itself is gone (WorkspaceDeleted, SkillGone). */
   gone?: Gone;
 }) {
@@ -86,7 +89,11 @@ export function FileBrowser({
               (!treeSeen ? (
                 <TreeSkeleton />
               ) : (
-                <FileTree openPath={path} leadsWithRoot={overview !== undefined} />
+                <FileTree
+                  openPath={path}
+                  leadsWithRoot={overview !== undefined}
+                  footer={treeFooter}
+                />
               ))}
             <HeldDraftContext value={setHeld}>
               {root.save ? (

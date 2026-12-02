@@ -20,7 +20,7 @@ beforeEach(() => {
 
 Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
 
-const detail = (group: string, name: string) => ({
+const detail = (group: string, name: string, extra: Record<string, unknown> = {}) => ({
   ...skill(name),
   group,
   hooks: [],
@@ -28,12 +28,23 @@ const detail = (group: string, name: string) => ({
   frontmatter: [],
   frontmatterError: null,
   files: { shown: 2, total: 2 },
+  ...extra,
 });
+
+const LONG = Array.from({ length: 300 }, (_, i) => `echo line-${i}`).join("\n");
+const RICH = {
+  hooks: [
+    { event: "PreToolUse", matcher: "Bash", command: LONG },
+    { event: "Stop", matcher: "", command: "echo done" },
+  ],
+  users: { agents: [{ ref: "ada1", handle: "ada" }], profiles: ["dev", "ops"], kits: ["k1"] },
+  files: { shown: 2000, total: 2050 },
+};
 
 const GH = source("s1", { kind: "github" });
 const FOLDER = source("s2", { kind: "folder", repo: null, path: "/skills", pin: null });
 
-function serve(group: string, name: string) {
+function serve(group: string, name: string, extra: Record<string, unknown> = {}) {
   const base = `/api/library/skills/${encodeURIComponent(group)}/${encodeURIComponent(name)}`;
   return mockApi({
     "GET /api/library/skills": () =>
@@ -44,9 +55,19 @@ function serve(group: string, name: string) {
           sourceGroup(FOLDER, [skill("fo")]),
         ]),
       ),
-    [`GET ${base}`]: () => json(detail(group, name)),
+    [`GET ${base}`]: () => json(detail(group, name, extra)),
     [`GET ${base}/list?`]: () =>
-      json(listing("", [entry("scripts", "folder"), entry("SKILL.md", "file")])),
+      json(
+        listing(
+          "",
+          [entry("references", "folder"), entry("scripts", "folder"), entry("SKILL.md", "file")],
+          (extra.files as { total: number } | undefined)?.total,
+        ),
+      ),
+    [`GET ${base}/list?path=references`]: () =>
+      json(listing("references", [entry("a.md", "file")])),
+    [`GET ${base}/file?path=SKILL.md`]: () =>
+      json(textFile("SKILL.md", "---\nname: tdd\n---\n# Heading\n\nBody text", "h0")),
     [`GET ${base}/file?path=scripts%2Frun.sh`]: () =>
       json(textFile("scripts/run.sh", "echo hi", "h")),
     [`GET ${base}/file?path=`]: () =>
@@ -100,7 +121,7 @@ test("Home lands on the root row; Enter opens the Overview; ArrowDown goes to th
   expect(root).toHaveFocus();
   await userEvent.keyboard("{ArrowDown}");
   expect(tree.querySelectorAll('[role="treeitem"]')[1]).toHaveFocus();
-  expect(tree.querySelectorAll('[role="treeitem"]')[1]).toHaveAttribute("data-path", "scripts");
+  expect(tree.querySelectorAll('[role="treeitem"]')[1]).toHaveAttribute("data-path", "references");
   await userEvent.keyboard("{ArrowUp}{Enter}");
   await waitFor(() => expect(router.state.location.pathname).toBe("/skills/host/tdd"));
 });
@@ -126,4 +147,74 @@ test("the tree leads with a row named for the skill that opens the overview", as
     "href",
     "/skills/host/tdd",
   );
+});
+
+test("the facts say who uses the skill and that it runs code", async () => {
+  serve("host", "tdd", RICH);
+  renderApp("/skills/host/tdd", alice);
+  expect(await screen.findByText("Used by 1 agent · 2 profiles · 1 kit")).toBeInTheDocument();
+  expect(screen.getByText(/Runs code \(2 hooks\)/)).toBeInTheDocument();
+});
+
+test("a skill with no users says so", async () => {
+  serve("host", "tdd");
+  renderApp("/skills/host/tdd", alice);
+  expect(await screen.findByText("No agents, profiles or kits use it.")).toBeInTheDocument();
+});
+
+test("the Overview shows every hook's command, in full on Show all", async () => {
+  serve("host", "tdd", RICH);
+  renderApp("/skills/host/tdd", alice);
+  expect(await screen.findByText(/echo line-299\b/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Show all · 300 lines" }));
+  expect(screen.getByText(/echo line-0\b/)).toBeInTheDocument();
+  expect(screen.getByText("echo done")).toBeInTheDocument();
+});
+
+test("the Overview links each user to its page", async () => {
+  serve("host", "tdd", RICH);
+  renderApp("/skills/host/tdd", alice);
+  expect(await screen.findByRole("link", { name: "ada" })).toHaveAttribute(
+    "href",
+    "/agents/ada1/config",
+  );
+  expect(screen.getByRole("link", { name: "dev" })).toHaveAttribute("href", "/profiles/dev");
+  expect(screen.getByRole("link", { name: "k1" })).toHaveAttribute("href", "/kits/k1");
+});
+
+test("the Overview renders SKILL.md with its front matter as a table", async () => {
+  serve("host", "tdd");
+  renderApp("/skills/host/tdd", alice);
+  expect(await screen.findByRole("heading", { name: "Heading" })).toBeInTheDocument();
+  const row = screen.getByRole("row", { name: /name/ });
+  expect(within(row).getByText("tdd")).toBeInTheDocument();
+});
+
+test("a GitHub skill's pin copies the full commit", async () => {
+  serve("source:s1", "gh");
+  renderApp("/skills/source%3As1/gh", alice);
+  expect(
+    await screen.findByRole("button", {
+      name: /Copy commit 0123456789abcdef0123456789abcdef01234567/,
+    }),
+  ).toBeInTheDocument();
+});
+
+test("the tree says when it lists only some of the files, and starts folders collapsed", async () => {
+  serve("host", "tdd", RICH);
+  renderApp("/skills/host/tdd", alice);
+  const tree = await screen.findByRole("tree");
+  expect(await within(tree).findByText("Showing 2,000 of 2,050 files")).toBeInTheDocument();
+  expect(within(tree).getByRole("treeitem", { name: "references" })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+});
+
+test("the source label opens the Source peek on the Skills page", async () => {
+  serve("source:s1", "gh");
+  const { router } = renderApp("/skills/source%3As1/gh", alice);
+  await userEvent.click(await screen.findByRole("button", { name: "acme/s1" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/skills"));
+  expect(await screen.findByRole("dialog", { name: /acme\/s1/ })).toBeInTheDocument();
 });

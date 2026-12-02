@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { ErrorLine } from "@/components/error-line";
 import { MiddleTruncate } from "@/components/middle-truncate";
 import { SheetBody, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { UntrustedCode, UntrustedProse, visibleControls } from "@/components/untrusted-text";
+import { UntrustedProse, visibleControls } from "@/components/untrusted-text";
 import { FORM_MSG } from "@/lib/form-messages";
 import {
   libraryQueryOptions,
@@ -14,6 +14,7 @@ import {
 } from "@/lib/library";
 import { pinLabel, sourceLabel } from "../format";
 import { LINK } from "../helpers";
+import { RunsCode } from "../page/runs-code";
 import { RowState } from "../row-state";
 import { sourceKey } from "../use-peek";
 import { FileView } from "./file-view";
@@ -21,27 +22,6 @@ import { BackButton, Clamped, Section, SkeletonRows } from "./sections";
 
 const COLLAPSE_FILES = 20;
 const COLLAPSE_USERS = 8;
-
-type Hook = { event: string; matcher: string; command: string };
-
-/** Frontmatter hooks, each with its event, matcher and full command (spec §10.3 "Runs code"). */
-function RunsCode({ hooks }: { hooks: Hook[] }) {
-  return (
-    <Section title="Runs code">
-      <ul className="space-y-2">
-        {hooks.map((h) => (
-          <li key={`${h.event}\0${h.matcher}\0${h.command}`} className="space-y-0.5">
-            <p className="font-mono text-[0.8125rem]">
-              <UntrustedProse text={h.event} />
-            </p>
-            {h.matcher && <UntrustedCode text={h.matcher} clampLines={200} />}
-            <UntrustedCode text={h.command} clampLines={200} />
-          </li>
-        ))}
-      </ul>
-    </Section>
-  );
-}
 
 type UsedBy = { name: string }[];
 
@@ -215,7 +195,11 @@ export function SkillPeekBody({
         </div>
         {detail ? (
           <>
-            {detail.hooks.length > 0 && <RunsCode hooks={detail.hooks} />}
+            {detail.hooks.length > 0 && (
+              <Section title="Runs code">
+                <RunsCode hooks={detail.hooks} />
+              </Section>
+            )}
             <UsedBySection users={detail.usedByProfiles} />
             <FilesSection
               group={group}

@@ -14,11 +14,12 @@ export type PreparedTail =
 
 const SLICE_LINES = 50;
 
-/** A trailing line held until its newline: only `-`, `=`, `*` or `_`; a bare list, heading, quote or
+/** A trailing line held until its newline: only `-`, `*` or `_` (it may become a separator; a `=`
+ *  line is only ever text, setext headings being off); a bare list, heading, quote or
  *  number marker; or what can still become a fence (1-2 backticks or tildes, or a fence opener with
  *  its info string). Prose that merely starts with a code span or a tilde shows. */
 const HELD_LINE = [
-  /^\s*([-=*_])(?:\s*\1)*\s*$/,
+  /^\s*([-*_])(?:\s*\1)*\s*$/,
   /^\s*(?:[-*+]|\d{1,9}[.)])\s*$/,
   /^\s{0,3}#{1,6}\s*$/,
   /^\s*>\s*$/,

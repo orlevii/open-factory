@@ -93,6 +93,17 @@ test("a mention renders as a link to the agent's chat named by its current handl
   expect(screen.queryByText(/stale-handle/)).toBeNull();
 });
 
+test("mentions on either side of a single line break both render, with the break between them", async () => {
+  setup([DEV, SAM]);
+  const { container } = await renderMd(
+    <Markdown source={`Ask <@${DEV.ref}>\nthen <@${SAM.ref}>`} />,
+  );
+  expect(await screen.findByRole("link", { name: "@dev, Dev Agent" })).toBeInTheDocument();
+  expect(await screen.findByText("@sam")).toBeInTheDocument();
+  const p = container.querySelector("p");
+  expect(p?.querySelectorAll("br")).toHaveLength(1);
+});
+
 test("a human mention is not a link", async () => {
   setup([SAM]);
   await renderMd(<Markdown source={`cc <@${SAM.ref}>`} />);

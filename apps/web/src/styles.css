@@ -689,6 +689,18 @@
   line-height: inherit;
 }
 
+/* A `---` separator sits at the paragraph rhythm, not prose-sm's ~3em: in chat it is common. Unlayered,
+   so it also beats typography's first/last-child resets; those are restated for an hr at either end. */
+.prose-of :where(hr) {
+  margin-block: 1em;
+}
+.prose-of > :where(hr):first-child {
+  margin-top: 0;
+}
+.prose-of > :where(hr):last-child {
+  margin-bottom: 0;
+}
+
 /* tables */
 .prose-of .md-table {
   overflow-x: auto;

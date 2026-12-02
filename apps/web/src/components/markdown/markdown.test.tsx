@@ -34,6 +34,81 @@ test("renders GFM tables and task lists", () => {
   expect(boxes[0]).toBeChecked();
 });
 
+describe("line breaks (T-10)", () => {
+  /** The rendered block structure: each top-level element's tag. */
+  const tags = (el: Element) => [...el.children].map((c) => c.tagName.toLowerCase());
+  const body = (source: string) => {
+    const { container } = render(<Markdown source={source} />);
+    return container.firstElementChild as Element;
+  };
+
+  test("a single newline inside a paragraph is a line break", () => {
+    const b = body("line one\nline two\nline three");
+    expect(tags(b)).toEqual(["p"]);
+    const p = b.querySelector("p") as Element;
+    expect(p.querySelectorAll("br")).toHaveLength(2);
+    expect(p).toHaveTextContent("line one line two line three");
+  });
+
+  test("a blank line still makes two paragraphs, with no break", () => {
+    const b = body("one\n\ntwo");
+    expect(tags(b)).toEqual(["p", "p"]);
+    expect(b.querySelector("br")).toBeNull();
+  });
+
+  test("a list is unchanged: its items have no breaks", () => {
+    const b = body("- one\n- two\n- three");
+    expect(tags(b)).toEqual(["ul"]);
+    expect(screen.getAllByRole("listitem")).toHaveLength(3);
+    expect(b.querySelector("br")).toBeNull();
+  });
+
+  test("text, then ---, then more is a paragraph, a separator and a paragraph, never a heading", () => {
+    const b = body("some text\n---\nmore");
+    expect(tags(b)).toEqual(["p", "hr", "p"]);
+    expect(screen.queryByRole("heading")).toBeNull();
+    expect(screen.getByRole("separator")).toBeInTheDocument();
+  });
+
+  test("an === underline is plain text, never a heading", () => {
+    const b = body("Title\n===");
+    expect(tags(b)).toEqual(["p"]);
+    expect(screen.queryByRole("heading")).toBeNull();
+    expect(b.querySelector("p")).toHaveTextContent("Title ===");
+  });
+
+  test("# headings still work", () => {
+    body("# Heading\nbody");
+    expect(screen.getByRole("heading", { level: 1, name: "Heading" })).toBeInTheDocument();
+  });
+
+  test("a fenced code block keeps its newlines in the <pre>, with no <br>", () => {
+    const b = body("```\na\nb\n```");
+    const pre = b.querySelector("pre") as Element;
+    expect(pre.textContent).toBe("a\nb");
+    expect(pre.querySelector("br")).toBeNull();
+  });
+
+  test("a table is unchanged", () => {
+    const b = body("| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |");
+    expect(screen.getAllByRole("row")).toHaveLength(3);
+    expect(b.querySelector("br")).toBeNull();
+  });
+
+  test("a line break inside a blockquote is a break", () => {
+    const b = body("> quoted one\n> quoted two");
+    expect(tags(b)).toEqual(["blockquote"]);
+    expect(b.querySelectorAll("blockquote br")).toHaveLength(1);
+  });
+
+  test("with mentions off (tool output) a single newline is a break too", () => {
+    const { container } = render(<Markdown source={"a\nb\n---\nc"} mentions={false} />);
+    const b = container.firstElementChild as Element;
+    expect(tags(b)).toEqual(["p", "hr", "p"]);
+    expect(b.querySelectorAll("br")).toHaveLength(1);
+  });
+});
+
 test("does not render raw HTML or scripts", () => {
   const { container } = render(<Markdown source={'<script>alert(1)</script><b id="x">bold</b>'} />);
   expect(container.querySelector("script")).toBeNull();

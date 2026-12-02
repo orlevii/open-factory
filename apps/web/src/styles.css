@@ -638,7 +638,8 @@
   letter-spacing: 0;
 }
 .prose-of :where(a) {
-  text-decoration-color: color-mix(in oklch, var(--signal) 60%, transparent);
+  /* at rest the underline is the text colour at about 40%; signal orange only on hover */
+  text-decoration-color: color-mix(in oklch, currentColor 40%, transparent);
   text-underline-offset: 3px;
   text-decoration-thickness: 1px;
   transition: text-decoration-color 150ms;

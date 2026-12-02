@@ -37,7 +37,7 @@ export function OpenFile({
       return (
         <>
           <FileStrip {...facts} download={download} />
-          <ImageFile path={path} name={name} />
+          <ImageFile path={path} name={name} plate />
         </>
       );
     case "file":

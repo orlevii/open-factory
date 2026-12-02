@@ -100,7 +100,7 @@ export function MarkdownFile({
         </p>
       )}
       {view === "rendered" ? (
-        <div className="min-h-0 flex-1 overflow-y-auto pb-2">
+        <div className="min-h-0 flex-1 overflow-y-auto pt-3 pb-2">
           <RenderedMarkdown path={path} text={text} />
         </div>
       ) : (
@@ -124,16 +124,22 @@ export function RenderedMarkdown({ path, text }: { path: string; text: string })
   return (
     <div className="max-w-3xl">
       {rows !== null && rows.length > 0 && (
-        <table className="mb-4 w-full border-collapse text-[0.8125rem]">
+        <table className="mb-4 w-full table-fixed border-collapse text-[0.8125rem]">
           <tbody>
             {rows.map((r, i) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: static rows; the index keeps duplicate keys apart
               <tr key={`${i}:${r.key}`} className="border-b align-top">
-                <th scope="row" className="py-1.5 pr-4 text-left font-mono font-normal">
+                <th
+                  scope="row"
+                  className="w-36 break-words py-1.5 pr-4 text-left font-mono font-normal"
+                >
                   {visibleControls(r.key)}
                 </th>
-                <td className="whitespace-pre-wrap py-1.5">
-                  <UntrustedProse text={r.value} />
+                <td className="whitespace-pre-wrap break-words py-1.5">
+                  {/* As UntrustedProse, but breaking at word ends first: a value isn't split mid-word at 375. */}
+                  <span dir="auto" className="[unicode-bidi:isolate]">
+                    {visibleControls(r.value)}
+                  </span>
                 </td>
               </tr>
             ))}

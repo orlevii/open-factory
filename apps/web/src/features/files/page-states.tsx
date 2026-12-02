@@ -1,6 +1,7 @@
 import { useQueries } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ErrorLine } from "@/components/error-line";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { visibleControls } from "@/components/untrusted-text";
 import { folderQuery } from "@/features/files/api";
@@ -27,9 +28,11 @@ export function NothingHere({ path, parentExists }: { path: string; parentExists
     <div className="grid max-w-xl gap-3 py-2">
       <h2 className={heading}>Nothing at this path</h2>
       {settled && deepest !== undefined && (
-        <Link {...root.href(deepest)} className="w-fit text-sm underline-offset-4 hover:underline">
-          Open {deepest === "" ? root.label : visibleControls(nameOf(deepest))}
-        </Link>
+        <Button asChild variant="ghost" size="sm" className="w-fit underline underline-offset-4">
+          <Link {...root.href(deepest)}>
+            Open {deepest === "" ? root.label : visibleControls(nameOf(deepest))}
+          </Link>
+        </Button>
       )}
     </div>
   );

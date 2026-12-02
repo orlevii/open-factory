@@ -47,15 +47,23 @@ export function FileStrip({
         <span className="text-[0.8125rem] text-muted-foreground tabular-nums">{dims}</span>
       )}
       <span className="text-[0.8125rem] text-muted-foreground tabular-nums">{facts}</span>
-      {actions}
-      {download !== undefined && (
-        <Button asChild variant="outline" size="sm" className="ml-auto">
-          <a href={download} download>
-            <Download aria-hidden="true" />
-            Download {visibleControls(name)}
-          </a>
-        </Button>
-      )}
+      {/* Below 40rem the view toggle and the Download icon share one row; from 40rem they join the strip's line. */}
+      <div className="flex basis-full items-center justify-between gap-2 empty:hidden @min-[40rem]:contents">
+        {actions}
+        {download !== undefined && (
+          <Button
+            asChild
+            variant="outline"
+            size="sm"
+            className="ml-auto @max-[40rem]:w-8 @max-[40rem]:px-0 pointer-coarse:@max-[40rem]:w-10"
+          >
+            <a href={download} download>
+              <Download aria-hidden="true" />
+              <span className="@max-[40rem]:sr-only">Download {visibleControls(name)}</span>
+            </a>
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

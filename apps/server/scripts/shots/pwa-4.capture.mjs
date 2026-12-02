@@ -143,6 +143,54 @@ async function checkSwitchTops(page) {
     );
 }
 
+/**
+ * "Show me how" closes the sheet and opens the Add to Home drawer in the same tick: with the drawer open the page
+ * must hold no leftover lock from the sheet, focus must be inside the drawer, and closing it must leave the page
+ * interactive.
+ */
+async function checkHandoff(page) {
+  const lock = () =>
+    page.evaluate(() => ({
+      overflow: document.body.style.overflow,
+      pointerEvents: document.body.style.pointerEvents,
+      dialogs: [...document.querySelectorAll("[role=dialog]")].map((d) =>
+        d.textContent.slice(0, 40),
+      ),
+      focusIn: !!document.activeElement
+        ?.closest("[role=dialog]")
+        ?.textContent.includes("Add to Home"),
+      focusTag: document.activeElement?.outerHTML.slice(0, 80),
+    }));
+  const open = await lock();
+  console.log(`handoff, drawer open: ${JSON.stringify(open)}`);
+  // While a drawer is open, vaul/radix may lock body scroll (overflow hidden) itself; what must be true is that
+  // it unlocks on close and that focus is in the drawer.
+  if (!open.focusIn)
+    throw new Error(`handoff: focus is not in the Add to Home drawer: ${open.focusTag}`);
+  if (open.dialogs.length !== 1)
+    throw new Error(`handoff: expected one dialog, got ${open.dialogs.length}`);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.querySelector("[role=dialog]"));
+  await page.waitForTimeout(600);
+  const closed = await lock();
+  console.log(`handoff, drawer closed: ${JSON.stringify(closed)}`);
+  if (closed.overflow === "hidden" || closed.pointerEvents === "none")
+    throw new Error(
+      `handoff: the page stays locked after the drawer closes: ${JSON.stringify(closed)}`,
+    );
+  const hit = await page.evaluate(() => {
+    const el = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+    return (
+      !!el &&
+      !el.closest("[data-radix-focus-guard],[data-vaul-overlay],[data-state=open][role=dialog]")
+    );
+  });
+  if (!hit) throw new Error("handoff: the page is covered after the drawer closes");
+  // Interactive: the sidebar trigger opens its drawer again.
+  await page.click("role=button[name='Toggle Sidebar']", { timeout: 3000 });
+  await page.waitForSelector("[data-sidebar=footer] button", { timeout: 3000 });
+}
+
 const sheet = (phone, ...rest) => [clean, insets, browser(phone), reloaded, openSheet, ...rest];
 const switchOn = async (page) => {
   await page.click("[role=dialog] [role=switch]");
@@ -281,6 +329,19 @@ export default {
         { click: "text=Show me how" },
         { waitFor: "text=Choose Add to Home Screen" },
         { wait: 600 },
+      ),
+    },
+    {
+      name: "show-me-how-check",
+      widths: [375],
+      route: "/inbox",
+      waitFor: "main",
+      setup: sheet(
+        { ua: IPHONE_UA },
+        { click: "text=Show me how" },
+        { waitFor: "text=Choose Add to Home Screen" },
+        { wait: 600 },
+        checkHandoff,
       ),
     },
     {

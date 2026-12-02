@@ -260,6 +260,8 @@ async function syncOnce(): Promise<void> {
       if (current && row) return set({ kind: "on", id: row.id });
       // An old key is replaced only where the switch is ours: this user's row, or turned on in this browser.
       if (!current && (row || flag.get())) return await remake(pm, publicKey, sub, devices, mine);
+      // Stopped is the user's to act on: a sync never clears that message.
+      if (state.kind === "stopped") return;
       // Removed elsewhere, pruned, or another user's: not ours to keep.
       await quietly(sub.unsubscribe());
       setEndpoint(undefined);
@@ -372,9 +374,21 @@ export async function turnOff(): Promise<void> {
 
 /** "gone" (the server or browser no longer holds this device's subscription) moves the switch to `stopped`. */
 export async function sendTest(): Promise<"sent" | "stopped" | "error"> {
+  // What the switch showed when the request began: a switch turned off and on again since is a new one.
+  const before = state;
+  const beforeEndpoint = endpoint;
   const gone = () => {
     devicesChanged();
-    if (state.kind === "on") set({ kind: "stopped" });
+    if (
+      before.kind === "on" &&
+      state.kind === "on" &&
+      state.id === before.id &&
+      endpoint === beforeEndpoint
+    ) {
+      // Supersedes a sync still awaiting the network, as the stopped reached by a failed re-make does.
+      epoch++;
+      set({ kind: "stopped" });
+    }
     return "stopped" as const;
   };
   try {

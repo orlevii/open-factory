@@ -393,6 +393,73 @@ describe("push state", () => {
       endpoint: "https://push.example/e",
     });
   });
+
+  describe("a test notification that finds the device gone", () => {
+    const gone = () => json({ error: { code: "x", message: "x" } }, 410);
+
+    test("a sync already in flight cannot put the stale `on` back over stopped", async () => {
+      browser({ permission: "granted", existing: { endpoint: "https://push.example/e" } });
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      let hold = false;
+      const row = device("dev1", "https://push.example/e");
+      server([row], {
+        "GET /api/push/subscriptions": async () => {
+          if (hold) await gate;
+          return json({ devices: [row] });
+        },
+        "POST /api/push/test": gone,
+      });
+      const push = await load();
+      await act(() => push.syncPush());
+      hold = true;
+      let inflight!: Promise<void>;
+      act(() => {
+        inflight = push.syncPush();
+      });
+      await act(() => push.sendTest());
+      expect(push.state()).toEqual({ kind: "stopped" });
+      release();
+      await act(() => inflight);
+      expect(push.state()).toEqual({ kind: "stopped" });
+    });
+
+    test("turning off and on again while the request was out keeps the new `on`", async () => {
+      browser({ permission: "granted", existing: { endpoint: "https://push.example/e" } });
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      server([device("dev1", "https://push.example/e")], {
+        "POST /api/push/test": async () => {
+          await gate;
+          return gone();
+        },
+      });
+      const push = await load();
+      await act(() => push.syncPush());
+      let test!: Promise<unknown>;
+      act(() => {
+        test = push.sendTest();
+      });
+      await act(() => push.turnOff());
+      await act(() => push.turnOn());
+      expect(push.state()).toEqual({ kind: "on", id: "dev-new" });
+      release();
+      await act(() => test);
+      expect(push.state()).toEqual({ kind: "on", id: "dev-new" });
+    });
+
+    test("the next focus sync leaves stopped in place instead of clearing it", async () => {
+      browser({ permission: "granted", existing: { endpoint: "https://push.example/e" } });
+      const devices = [device("dev1", "https://push.example/e")];
+      server(devices, { "POST /api/push/test": gone });
+      const push = await load();
+      await act(() => push.syncPush());
+      devices.length = 0;
+      await act(() => push.sendTest());
+      await act(() => push.syncPush());
+      expect(push.state()).toEqual({ kind: "stopped" });
+    });
+  });
 });
 
 describe("useSyncSettled", () => {

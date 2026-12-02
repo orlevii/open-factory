@@ -159,8 +159,7 @@ export function AgentLayout({
     <ActionsContext.Provider value={actions}>
       <ShellContext.Provider value={shell}>
         <div className="flex h-svh min-h-0">
-          {/* `relative` here and on the aside: whatever escapes a scroll box stays inside its column, never the page. */}
-          <div className="relative flex min-w-0 flex-1 flex-col">
+          <div className="flex min-w-0 flex-1 flex-col">
             {!archived && !terminated && (
               <a
                 href="#composer"
@@ -197,7 +196,7 @@ export function AgentLayout({
             <aside
               id={AGENT_DETAILS_ID}
               aria-label="Agent details"
-              className="relative flex min-h-0 w-80 max-w-[40%] shrink-0 flex-col border-l border-border bg-card"
+              className="flex min-h-0 w-80 max-w-[40%] shrink-0 flex-col border-l border-border bg-card"
             >
               {details()}
             </aside>

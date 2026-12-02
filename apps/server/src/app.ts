@@ -65,7 +65,9 @@ import { principalById } from "./principals/principal-store.ts";
 import { ProfileIndex } from "./profiles/profile-index.ts";
 import { ProjectService } from "./projects/project-service.ts";
 import { Presence } from "./push/presence.ts";
-import type { PushSender } from "./push/sender.ts";
+import { PushService } from "./push/push-service.ts";
+import { type PushSender, vapidSubject, webPushSender } from "./push/sender.ts";
+import { vapidKeys } from "./push/vapid.ts";
 import { agentsRoutes } from "./routes/agents.ts";
 import { authRoutes } from "./routes/auth.ts";
 import { claudeSignInRoutes } from "./routes/claude-sign-in.ts";
@@ -128,6 +130,7 @@ declare module "fastify" {
     runtimes: AgentRuntimes;
     bus: EventBus;
     presence: Presence;
+    push: PushService;
     store: EventStore;
     chat: ChatStore;
     vault: Vault;
@@ -566,7 +569,22 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   app.decorate("store", store);
   app.decorate("chat", new ChatStore(deps.db));
   app.decorate("bus", bus);
-  app.decorate("presence", new Presence(Date.now));
+  const presence = new Presence(() => Date.now());
+  app.decorate("presence", presence);
+  // Web Push: the VAPID keys derive from the root secret; neither is ever logged.
+  const push = new PushService({
+    db: deps.db,
+    store,
+    agents,
+    bus,
+    presence,
+    sender:
+      deps.pushSender ?? webPushSender(vapidKeys(config.secretKey), vapidSubject(config.publicUrl)),
+    now: clock,
+    log: app.log,
+  });
+  app.decorate("push", push);
+  push.start();
   app.decorate("runtimes", runtimes);
   app.decorate("neighborhood", neighborhood);
   app.decorate("router", router);
@@ -685,6 +703,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   app.addHook("onClose", async () => {
     // A send still waiting for a boot that failed must not hold the agent listener open.
     router.close();
+    await push.stop();
     expiryCheck.stop();
     reaper.stop();
     uploadSweep.stop();

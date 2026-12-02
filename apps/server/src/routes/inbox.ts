@@ -15,6 +15,7 @@ import { InvalidCursorError } from "../agents/errors.ts";
 import { requireUser } from "../auth/require-user.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
+import { enrichChats } from "../push/notify-page.ts";
 import { NO_AGENT_AT_REF, refParams } from "./ref-params.ts";
 
 const inboxQuerySchema = z.object({
@@ -50,25 +51,7 @@ export const inboxRoutes: FastifyPluginAsyncZod = async (app) => {
         // The chat rows carry their agent's summary fields (I1 §6.7). The response schema validates and serializes it.
         const { chats: unread, ...rest } = page;
         if (!unread) return rest;
-        const chats = await Promise.all(
-          unread.map(async ({ ref, ...row }) => {
-            const a = await app.agents.summary(ref);
-            return {
-              ...row,
-              agent: {
-                ref: a.ref,
-                handle: a.handle,
-                displayName: a.displayName,
-                avatarVersion: a.avatarVersion,
-                color: a.color,
-                kind: a.kind,
-                status: a.status,
-                archivedAt: a.archivedAt,
-              },
-            };
-          }),
-        );
-        return { ...rest, chats };
+        return { ...rest, chats: await enrichChats(app.agents, unread) };
       } catch (err) {
         if (err instanceof InvalidCursorError) throw new FieldError("before", err.message);
         throw err;

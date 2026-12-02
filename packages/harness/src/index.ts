@@ -10,6 +10,7 @@ export * from "./codex/process.ts";
 export * from "./codex/rpc.ts";
 export * from "./envelope.ts";
 export * from "./live.ts";
+export * from "./process-support.ts";
 export * from "./transport/local.ts";
 export * from "./transport/types.ts";
 export * from "./types.ts";

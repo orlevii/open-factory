@@ -1,7 +1,8 @@
+import type { DriverLog } from "../process-support.ts";
 import type { TransportFactory } from "../transport/types.ts";
 import type { HarnessDriver } from "../types.ts";
 import { buildClaudeArgs } from "./args.ts";
-import { ClaudeProcess, type DriverLog } from "./process.ts";
+import { ClaudeProcess } from "./process.ts";
 
 export function createClaudeDriver(o: {
   log?: DriverLog;

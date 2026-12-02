@@ -28,7 +28,7 @@
 2. **A Grep/Read result the parser doesn't recognise** (an error string, a CLI wording change). Expect `detail` absent and the row rendering `text` verbatim, never an exception. Test in Task 4.
 3. **An unknown native line type or `system` subtype arriving twice.** Expect a `notice` each time (identical ones merge in the view, §17.5), and never a crash or a silent drop. Test in Task 3 (mapper) and Task 9 (merge in rows).
 4. **A live text block whose persisted row arrives with a different key format.** For example, an `assistant_text` without `itemKey` (a synthetic message). Expect the live block retired by `message_stop`/turn end as today, and no duplicate text. Test in Task 6.
-5. **A turn whose usage has no cost** (`costUsd: null`, possible from this PR on). Expect the footer to show tokens, and every dollar total spanning such a row to be labelled "(Claude Code only)", never a complete-looking sum. Test in Task 7.
+5. **A turn whose usage has no cost** (`costUsd: null`, possible from this PR on). Expect the footer to show tokens, and every dollar total spanning such a row to be labelled "(partial)", never a complete-looking sum. Test in Task 7.
 
 ---
 
@@ -299,11 +299,11 @@ The schema change in Task 1 breaks the build of every consumer until Tasks 2–9
   - `reasoning_tokens integer` nullable (new);
   - `cost_usd` nullable.
 - `usage.ts`: every summed row gets `costUsd: number | null` and `costComplete: boolean`. `costComplete` is false when any summed turn has a null cost. The SQL is `bool_and(cost_usd is not null)`, and the sum is `sum(cost_usd)`.
-- Web: when `costComplete` is false, show the sum followed by the visible text "(Claude Code only)" (wrapping, not a tooltip); with no costed rows at all, "—". Tokens are always shown in the primary column. The turn footer shows "$x est." only when `costUsd !== null`, else "N tokens".
+- Web: when `costComplete` is false, show the sum followed by the visible text "(partial)" (wrapping, not a tooltip); with no costed rows at all, "—". Tokens are always shown in the primary column. The turn footer shows "$x est." only when `costUsd !== null`, else "N tokens".
 
 - [ ] **Step 1: Write the failing tests:**
   - `"a usage total over a turn without cost is marked incomplete"`: seed two turns, one with `cost_usd = null` → `{costUsd: <the other's>, costComplete: false}` (Review Focus 5).
-  - `"an incomplete dollar total says Claude Code only"`: render `UsageTotals` with `costComplete:false` → `getByText(/\(Claude Code only\)/)`.
+  - `"an incomplete dollar total says partial"`: render `UsageTotals` with `costComplete:false` → `getByText(/\(partial\)/)`.
   - `"a turn without cost shows tokens in its footer"`.
 - [ ] **Step 2: Run** `pnpm test:related apps/server/src/usage/usage-service.ts` and `pnpm --filter web test -- usage timeline-row` → FAIL.
 - [ ] **Step 3: Implement** and generate the migration.

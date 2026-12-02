@@ -63,7 +63,7 @@
 - Produces:
   - `profileYamlShape.credential: nameSchema.optional()`;
   - `ProfileConfig.credential?: string`;
-  - `profileSummarySchema` gains `harness: HarnessId`, `credential?: string` and `permissionMode?: "auto" | "bypass"` (Claude Code only);
+  - `profileSummarySchema` gains `harness: HarnessId`, `credential?: string` and `permissionMode?: "auto" | "bypass"` (partial);
   - `credentialHarnessIssue(cred: {name: string; harness: HarnessId}, subject: string, subjectHarness: HarnessId): string | null`, exported from `config-validate.ts`.
 
 - [ ] **Step 1: Write failing tests**

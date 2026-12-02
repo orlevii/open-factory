@@ -5,11 +5,12 @@ import path from "node:path";
 import type { HarnessEvent } from "@open-factory/shared";
 import { describe, expect, test, vi } from "vitest";
 import { createFakeClaude, FakeTransport } from "../../testing/index.ts";
+import { StderrTail } from "../process-support.ts";
 import { readFixture } from "../test-fixtures.ts";
 import { localTransport } from "../transport/local.ts";
 import { type AgentRuntimeSpec, type FactoryMessage, ProcessNotRunningError } from "../types.ts";
 import { createClaudeDriver } from "./driver.ts";
-import { ClaudeProcess, StderrTail } from "./process.ts";
+import { ClaudeProcess } from "./process.ts";
 
 /** A human's one-part message envelope. */
 const human = (id: string, body: string): FactoryMessage => ({

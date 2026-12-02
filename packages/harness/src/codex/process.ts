@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { boundVersion, type Command, type HarnessEvent } from "@open-factory/shared";
 import { AsyncQueue } from "../async-queue.ts";
-import { type DriverLog, StderrTail } from "../claude/process.ts";
 import { renderEnvelopes } from "../envelope.ts";
 import type { LiveEvent } from "../live.ts";
+import { type DriverLog, exitWithin, StderrTail, silent } from "../process-support.ts";
 import type { Transport } from "../transport/types.ts";
 import {
   type AgentRuntimeSpec,
@@ -18,7 +18,6 @@ import { RpcClient, RpcError, RpcTimeoutError } from "./rpc.ts";
 
 type Json = Record<string, unknown>;
 const isObject = (v: unknown): v is Json => typeof v === "object" && v !== null;
-const silent: DriverLog = { debug() {}, warn() {}, error() {} };
 
 /** How long a request to the app-server may take (thread/start pre-connects the Responses API). */
 export const REQUEST_TIMEOUT_MS = 60_000;
@@ -56,18 +55,6 @@ function isNotSteerable(err: RpcError): boolean {
   return (
     /activeTurnNotSteerable/.test(data) || /activeTurnNotSteerable|not steerable/i.test(err.message)
   );
-}
-
-async function exitWithin(exit: Promise<ExitInfo>, ms: number): Promise<ExitInfo | undefined> {
-  let timer: NodeJS.Timeout | undefined;
-  const timeout = new Promise<undefined>((r) => {
-    timer = setTimeout(() => r(undefined), ms);
-  });
-  try {
-    return await Promise.race([exit, timeout]);
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 /** One user input on its way into a turn. `settle` resolves its `send` once it is written or held. */

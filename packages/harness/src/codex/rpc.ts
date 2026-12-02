@@ -1,4 +1,4 @@
-import type { DriverLog } from "../claude/process.ts";
+import type { DriverLog } from "../process-support.ts";
 import type { Transport } from "../transport/types.ts";
 import { ProcessNotRunningError } from "../types.ts";
 

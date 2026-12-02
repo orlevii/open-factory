@@ -8,7 +8,7 @@ export const COMMAND_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9:._-]*$/;
 export const MAX_COMMAND_NAME = 100;
 export const MAX_COMMAND_DESCRIPTION = 2048;
 export const MAX_COMMANDS = 500;
-export const MAX_CLAUDE_CODE_VERSION = 64;
+export const MAX_HARNESS_VERSION = 64;
 const commandName = z.string().max(MAX_COMMAND_NAME).regex(COMMAND_NAME_PATTERN);
 
 /** One entry of Claude Code's `initialize` command list (U3 §13.3). Descriptions of skills end in a source tag. */
@@ -53,7 +53,7 @@ export function parseCommands(raw: unknown[], onDrop?: (entry: unknown) => void)
 
 /** The Claude Code version as reported, or undefined when it isn't a short plain string. */
 export function boundVersion(v: unknown): string | undefined {
-  return typeof v === "string" && v.length <= MAX_CLAUDE_CODE_VERSION && /^[\w.+-]+$/.test(v)
+  return typeof v === "string" && v.length <= MAX_HARNESS_VERSION && /^[\w.+-]+$/.test(v)
     ? v
     : undefined;
 }

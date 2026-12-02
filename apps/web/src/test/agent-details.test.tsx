@@ -454,11 +454,11 @@ test("Usage: the 7-day estimate with a link to the usage page", async () => {
   );
 });
 
-test('Usage: an incomplete dollar total reads "$ est. (Claude Code only) · 7d", the qualifier after est.', async () => {
+test('Usage: an incomplete dollar total reads "$ est. (partial) · 7d", the qualifier after est.', async () => {
   const mixed = { ...totals, costUsd: 0.004, costComplete: false, turns: 3 };
   setup({ usage: usageRow({ own: mixed, total: mixed }) });
   const usage = within(await section("Usage"));
-  expect(usage.getByText("<$0.01 est. (Claude Code only) · 7d")).toBeInTheDocument();
+  expect(usage.getByText("<$0.01 est. (partial) · 7d")).toBeInTheDocument();
 });
 
 test("Usage: unknown cost shows tokens, not a dash", async () => {

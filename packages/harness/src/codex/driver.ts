@@ -1,5 +1,5 @@
 import type { HarnessEvent } from "@open-factory/shared";
-import type { DriverLog } from "../claude/process.ts";
+import type { DriverLog } from "../process-support.ts";
 import type { TransportFactory } from "../transport/types.ts";
 import type { HarnessDriver } from "../types.ts";
 import { CodexProcess } from "./process.ts";

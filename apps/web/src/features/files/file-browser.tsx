@@ -164,6 +164,7 @@ function EditablePane({
   const text = fresh ?? (shown?.path === path ? shown : undefined);
   const d = useFileDraft(root, path, text?.view);
   const held = d.dirty || d.hasUndo;
+  // Mirrored up by effect, not derived in FileBrowser: the draft hook needs root.save, so only this pane can call it.
   const setHeld = useContext(HeldDraftContext);
   useEffect(() => {
     setHeld(held);

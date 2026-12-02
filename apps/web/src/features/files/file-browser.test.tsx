@@ -82,6 +82,10 @@ function renderBrowser(
   return { qc, router, ...render(<RouterProvider router={router} />) };
 }
 
+// jsdom has no Range geometry; a focused CodeMirror measures its cursor and selection with it.
+Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
+Range.prototype.getBoundingClientRect ??= () => new DOMRect();
+
 beforeEach(() => {
   stubPageWidth(1440);
   Element.prototype.scrollIntoView = vi.fn();
@@ -90,11 +94,20 @@ afterEach(() => vi.restoreAllMocks());
 
 const tree = { "": listing("", [entry("a.txt", "file"), entry("b.txt", "file")]) };
 
-test("a text file opens in a read-only editor that typing doesn't change", async () => {
+test("a viewer's editor is read-only", async () => {
   const root = fakeRoot({ tree, files: { "a.txt": textFile("a.txt", "hello", "h1") } });
   renderBrowser(root, "/s/a.txt", {});
   await screen.findByRole("textbox", { name: "a.txt" });
   // The lazy editor replaces the textarea fallback once its chunk arrives.
+  await waitFor(() =>
+    expect(screen.getByRole("textbox", { name: "a.txt" })).toHaveAttribute("aria-readonly", "true"),
+  );
+});
+
+test("typing in a viewer's editor changes nothing", async () => {
+  const root = fakeRoot({ tree, files: { "a.txt": textFile("a.txt", "hello", "h1") } });
+  renderBrowser(root, "/s/a.txt", {});
+  await screen.findByRole("textbox", { name: "a.txt" });
   await waitFor(() =>
     expect(screen.getByRole("textbox", { name: "a.txt" })).toHaveAttribute("aria-readonly", "true"),
   );
@@ -104,23 +117,51 @@ test("a text file opens in a read-only editor that typing doesn't change", async
   expect(editor).not.toHaveTextContent("xyz");
 });
 
-test("a viewer has no save bar, no disk note, no Refresh, and leaving asks nothing", async () => {
+/** A viewer whose file changed on disk and was refetched (the fetch counter proves the refetch ran). */
+async function viewerAfterRefetch() {
   const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
   const f: Fake = {
     tree,
     files: { "a.txt": textFile("a.txt", "hello", "h1"), "b.txt": textFile("b.txt", "other", "h2") },
   };
-  const { qc, router } = renderBrowser(fakeRoot(f), "/s/a.txt", {});
+  const root = fakeRoot(f);
+  const realOpen = root.open;
+  let opens = 0;
+  root.open = (path) => {
+    opens++;
+    return realOpen(path);
+  };
+  const { qc, router } = renderBrowser(root, "/s/a.txt", {});
   await screen.findByRole("textbox", { name: "a.txt" });
+  const before = opens;
   f.files["a.txt"] = textFile("a.txt", "changed", "h9");
   await qc.invalidateQueries({ queryKey: ["fake"] });
-  await waitFor(() =>
-    expect(qc.getQueryData(["fake", "file", "a.txt"])).toMatchObject({ view: { hash: "h9" } }),
-  );
+  await waitFor(() => expect(opens).toBeGreaterThan(before));
+  return { router, confirm };
+}
+
+test("a viewer has no Save changes button", async () => {
+  await viewerAfterRefetch();
   expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+});
+
+test("a viewer has no Discard button", async () => {
+  await viewerAfterRefetch();
   expect(screen.queryByRole("button", { name: "Discard" })).toBeNull();
+});
+
+test("a viewer shows no Changed on disk note after the file changes", async () => {
+  await viewerAfterRefetch();
   expect(screen.queryByText(/Changed on disk/)).toBeNull();
+});
+
+test("a pinned viewer has no Refresh button", async () => {
+  await viewerAfterRefetch();
   expect(screen.queryByRole("button", { name: /Refresh/ })).toBeNull();
+});
+
+test("a viewer navigates away without a confirm", async () => {
+  const { router, confirm } = await viewerAfterRefetch();
   await router.navigate({ href: "/s/b.txt" });
   await screen.findByRole("textbox", { name: "b.txt" });
   expect(confirm).not.toHaveBeenCalled();
@@ -133,19 +174,57 @@ test("the overview stands at the root in place of its listing", async () => {
   expect(screen.queryByRole("link", { name: /a\.txt/ })).toBeNull();
 });
 
+const isGone = (e: unknown) => e instanceof ApiError && e.code === "skill_gone";
+
 test("gone replaces the body when its test says the root is gone", async () => {
-  const f: Fake = {
-    tree,
-    files: {},
-    fail: () => new ApiError(404, "skill_gone", "gone"),
-  };
+  const f: Fake = { tree, files: {}, fail: () => new ApiError(404, "skill_gone", "gone") };
   renderBrowser(fakeRoot(f), "/s/a.txt", {
-    gone: {
-      when: (e) => e instanceof ApiError && e.code === "skill_gone",
-      render: <p>This skill is gone</p>,
-    },
+    gone: { when: isGone, render: <p>This skill is gone</p> },
     lead: <p>Lead</p>,
   });
   expect(await screen.findByText("This skill is gone")).toBeInTheDocument();
   expect(screen.queryByRole("tree")).toBeNull();
+  expect(screen.getByText("Lead")).toBeInTheDocument();
+});
+
+function editableRoot(f: Fake): FileRoot {
+  return { ...fakeRoot(f), save: async () => textFile("a.txt", "", "h3") as never };
+}
+
+test("a deleted workspace does not replace a held draft", async () => {
+  let dead = false;
+  const f: Fake = {
+    tree,
+    files: { "a.txt": textFile("a.txt", "hello", "h1") },
+    fail: () => (dead ? new ApiError(404, "skill_gone", "gone") : undefined),
+  };
+  const { qc } = renderBrowser(editableRoot(f), "/s/a.txt", {
+    gone: { when: isGone, render: <p>This skill is gone</p> },
+  });
+  const editor = await screen.findByRole("textbox", { name: "a.txt" });
+  await userEvent.type(editor, "xyz");
+  await waitFor(() =>
+    expect(screen.getByRole("textbox", { name: "a.txt" })).toHaveTextContent("xyz"),
+  );
+  dead = true;
+  await qc.invalidateQueries({ queryKey: ["fake"] });
+  await waitFor(() => expect(qc.getQueryState(["fake", "file", "a.txt"])?.status).toBe("error"));
+  expect(screen.queryByText("This skill is gone")).toBeNull();
+  expect(screen.getByRole("textbox", { name: "a.txt" })).toHaveTextContent("xyz");
+});
+
+test("a deleted workspace replaces the body of an editable root with no draft", async () => {
+  let dead = false;
+  const f: Fake = {
+    tree,
+    files: { "a.txt": textFile("a.txt", "hello", "h1") },
+    fail: () => (dead ? new ApiError(404, "skill_gone", "gone") : undefined),
+  };
+  const { qc } = renderBrowser(editableRoot(f), "/s/a.txt", {
+    gone: { when: isGone, render: <p>This skill is gone</p> },
+  });
+  await screen.findByRole("textbox", { name: "a.txt" });
+  dead = true;
+  await qc.invalidateQueries({ queryKey: ["fake"] });
+  expect(await screen.findByText("This skill is gone")).toBeInTheDocument();
 });

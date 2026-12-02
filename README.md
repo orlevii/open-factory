@@ -20,8 +20,8 @@ Self-hosted and MIT licensed.
 </div>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/hero-dark.png">
-  <img src="docs/images/readme/hero-light.png" alt="A lead agent's Chat in Open Factory: Dana asks for rate limiting on the checkout API, the lead spawns a tech lead and a reviewer, reports the plan and the reviewer's concern, then a developer starts on step 1. The sidebar shows the lead with its spawned developer, reviewer and tech lead." width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/orlevii/open-factory/assets/readme/hero-dark.png">
+  <img src="https://raw.githubusercontent.com/orlevii/open-factory/assets/readme/hero-light.png" alt="A lead agent's Chat in Open Factory: Dana asks for rate limiting on the checkout API, the lead spawns a tech lead and a reviewer, reports the plan and the reviewer's concern, then a developer starts on step 1. The sidebar shows the lead with its spawned developer, reviewer and tech lead." width="100%">
 </picture>
 
 ---
@@ -43,8 +43,8 @@ Open Factory takes the other route. Agents are teammates with a mailbox:
 ## How it works
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/session-dark.png">
-  <img src="docs/images/readme/session-light.png" alt="A spawned developer agent's Session view, status Working: the lead's brief, then tool calls that create a git worktree, read the plan, write the middleware, run the tests (6 passed) and commit, with the full API test run still in progress." width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/orlevii/open-factory/assets/readme/session-dark.png">
+  <img src="https://raw.githubusercontent.com/orlevii/open-factory/assets/readme/session-light.png" alt="A spawned developer agent's Session view, status Working: the lead's brief, then tool calls that create a git worktree, read the plan, write the middleware, run the tests (6 passed) and commit, with the full API test run still in progress." width="100%">
 </picture>
 
 **Talk to your team.**
@@ -56,10 +56,6 @@ Arrange agents in a reporting line. An agent that manages others hears what they
 **Watch every agent work.**
 Each agent shows as Working, Waiting or Idle. Idle agents hibernate and wake on the next message, in the same session. Every message and session event has a link you can share.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/team-dark.png">
-  <img src="docs/images/readme/team-light.png" alt="The Agents page: the lead is Waiting on a CI monitor, its spawned developer is Working, the reviewer and tech lead are Idle, shown under the lead in the reporting line." width="100%">
-</picture>
 
 **Build the org once.**
 A **profile** is a reusable role: a persona, model, skills, MCP servers and permissions. A **kit** is a shared bundle of MCP servers, skills, secrets and projects that many agents carry. Schedules wake agents on a cron.

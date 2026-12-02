@@ -82,12 +82,51 @@ test("one usable harness is a read-only line, not a radiogroup", async () => {
   expect(screen.queryByRole("radiogroup")).toBeNull();
 });
 
-test("lockedBy disables every card and says why", async () => {
+test("lockedBy disables the other cards, keeps the chosen one focusable, and says why", async () => {
+  mockWorld({ credentials: claudeTwo, extra: bothInstalled() });
+  const onChange = vi.fn();
+  render(<Form lockedBy="backend-dev" onChange={onChange} />, { wrapper });
+  const group = await screen.findByRole("radiogroup");
+  const claude = screen.getByRole("radio", { name: "Claude Code" });
+  expect(claude).toBeChecked();
+  // The chosen card stays in the tab order, so the lock note on the group is reachable by keyboard and AT.
+  expect(claude).not.toBeDisabled();
+  expect(claude).toHaveAttribute("aria-disabled", "true");
+  expect(screen.getByRole("radio", { name: "Codex" })).toBeDisabled();
+  expect(group).toHaveAccessibleDescription("Set by profile backend-dev. Choose Blank to change.");
+  claude.focus();
+  expect(claude).toHaveFocus();
+  await userEvent.keyboard("{ArrowRight}");
+  await userEvent.click(claude);
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+test("only the card the lock excludes dims; the chosen one keeps its full style", async () => {
   mockWorld({ credentials: claudeTwo, extra: bothInstalled() });
   render(<Form lockedBy="backend-dev" />, { wrapper });
-  const group = await screen.findByRole("radiogroup");
-  for (const radio of screen.getAllByRole("radio")) expect(radio).toBeDisabled();
-  expect(group).toHaveAccessibleDescription("Set by profile backend-dev. Choose Blank to change.");
+  const claude = await screen.findByRole("radio", { name: "Claude Code" });
+  expect(claude.className).not.toMatch(/(^|\s)opacity-60/);
+  expect(claude.className).toContain("data-[state=checked]:ring-inset");
+  expect(screen.getByRole("radio", { name: "Codex" }).className).toContain(
+    "disabled:data-[state=unchecked]:opacity-60",
+  );
+  // A card's name takes the card's own text states, not a fixed foreground.
+  expect(screen.getByText("Codex").className).not.toContain("text-foreground");
+});
+
+test("each picker owns its group id, so stacked forms never repeat one", async () => {
+  mockWorld({ credentials: claudeTwo, extra: bothInstalled() });
+  render(
+    <>
+      <Form />
+      <Form />
+    </>,
+    { wrapper },
+  );
+  const groups = await screen.findAllByRole("radiogroup");
+  expect(groups).toHaveLength(2);
+  expect(groups[0]?.id).not.toBe("");
+  expect(groups[0]?.id).not.toBe(groups[1]?.id);
 });
 
 test("arrows move and select; onChange gets the id", async () => {

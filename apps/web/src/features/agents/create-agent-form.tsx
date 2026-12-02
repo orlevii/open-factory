@@ -127,7 +127,7 @@ function Harness() {
       options={s.harnessOptions}
       lockedBy={s.lockedBy}
     >
-      <p role="status" className="text-sm text-muted-foreground empty:hidden">
+      <p role="status" className="empty:hidden">
         {s.switchNote}
       </p>
     </HarnessPicker>

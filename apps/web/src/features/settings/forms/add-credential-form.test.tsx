@@ -204,10 +204,14 @@ it("pending labels: Starting…, Signing in…, Verifying…", async () => {
   expect(name).toHaveAttribute("readonly");
   expect(name).toHaveAttribute("aria-disabled", "true");
   // Method is locked mid sign-in: a paste body must not replace a save that is still running.
-  for (const r of within(dialog).getAllByRole("radio")) expect(r).toBeDisabled();
+  // The chosen harness card stays focusable (aria-disabled) so the lock note is reachable; the rest are disabled.
+  for (const r of within(dialog).getAllByRole("radio"))
+    expect(r.hasAttribute("disabled") || r.getAttribute("aria-disabled") === "true").toBe(true);
   code.resolve(ok({ attempt: { attemptId: "a1", state: "verifying", purpose: "create" } }, 202));
   await waitFor(() => expect(primary(dialog)).toHaveTextContent("Verifying…"));
-  for (const r of within(dialog).getAllByRole("radio")) expect(r).toBeDisabled();
+  // The chosen harness card stays focusable (aria-disabled) so the lock note is reachable; the rest are disabled.
+  for (const r of within(dialog).getAllByRole("radio"))
+    expect(r.hasAttribute("disabled") || r.getAttribute("aria-disabled") === "true").toBe(true);
   wait.resolve(ok({ credential: cred() }, 201));
   await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
 });
@@ -467,7 +471,9 @@ it("while a ChatGPT sign-in is live Name, Harness and Method are locked, with th
   const name = within(dialog).getByRole("textbox", { name: "Name" });
   expect(name).toHaveAttribute("aria-describedby", note.id);
   expect(name).toHaveAttribute("aria-disabled", "true");
-  for (const r of within(dialog).getAllByRole("radio")) expect(r).toBeDisabled();
+  // The chosen harness card stays focusable (aria-disabled) so the lock note is reachable; the rest are disabled.
+  for (const r of within(dialog).getAllByRole("radio"))
+    expect(r.hasAttribute("disabled") || r.getAttribute("aria-disabled") === "true").toBe(true);
   expect(within(dialog).getByRole("radiogroup", { name: "Harness" })).toHaveAttribute(
     "aria-describedby",
     note.id,

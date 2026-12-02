@@ -295,6 +295,7 @@ export function NewProfileForm({
           value={harnessId}
           onChange={(id) => update({ harness: id })}
           options={options}
+          describedBy={harnessAttempted && !harnessId ? "harness-line-error" : undefined}
         >
           {harnessAttempted && !harnessId ? (
             <div role="status">

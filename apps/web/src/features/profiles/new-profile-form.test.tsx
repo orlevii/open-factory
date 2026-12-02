@@ -572,6 +572,29 @@ test("with two harnesses installed New profile offers both as cards and sends th
   });
 });
 
+test("with no harness installed, Create's refusal under the cards is linked to the Harness group", async () => {
+  const [claude, codex] = harnessesBothBody.harnesses;
+  const api = mockApi({
+    "GET /api/profiles": list(),
+    "GET /api/harnesses": () =>
+      json({
+        harnesses: [
+          { ...claude, installed: false },
+          { ...codex, installed: false },
+        ],
+      }),
+  });
+  mount();
+  const d = await dialog();
+  const group = await within(d).findByRole("radiogroup", { name: "Harness" });
+  await userEvent.type(within(d).getByLabelText("Display name"), "Priya Nair");
+  await userEvent.type(within(d).getByLabelText("Description"), "Reviews");
+  await userEvent.click(within(d).getByRole("button", { name: "Create profile" }));
+  await within(d).findByText("Pick a harness.");
+  expect(group.getAttribute("aria-describedby")).toBe("harness-line-error");
+  expect(api.calls.some((c) => c.method === "POST")).toBe(false);
+});
+
 test("Copy from locks the harness to the source profile's", async () => {
   const api = mockApi({
     "GET /api/harnesses": () => json(harnessesBothBody),

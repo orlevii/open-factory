@@ -114,7 +114,10 @@ const fullPage = async (page) => {
     const vh = window.innerHeight;
     let hidden = 0;
     for (const el of document.querySelectorAll("*"))
-      if (el.scrollHeight > el.clientHeight + 1 && ["auto", "scroll"].includes(getComputedStyle(el).overflowY))
+      if (
+        el.scrollHeight > el.clientHeight + 1 &&
+        ["auto", "scroll"].includes(getComputedStyle(el).overflowY)
+      )
         hidden = Math.max(hidden, el.scrollHeight - el.clientHeight);
     return vh + hidden;
   });
@@ -127,10 +130,17 @@ const fullPage = async (page) => {
 // and a tap on the folder drills into its listing.
 const openFilesFolder = async (page) => {
   if (page.viewportSize().width < 500) {
-    await page.locator("main").getByText("files", { exact: true }).first().click({ timeout: 10000 });
+    await page
+      .locator("main")
+      .getByText("files", { exact: true })
+      .first()
+      .click({ timeout: 10000 });
   } else {
     await page.getByRole("tree").first().waitFor({ timeout: 15000 });
-    await page.getByRole("treeitem", { name: /^files/ }).first().click({ timeout: 10000 });
+    await page
+      .getByRole("treeitem", { name: /^files/ })
+      .first()
+      .click({ timeout: 10000 });
   }
   await page.getByText("file-0000.txt").first().waitFor({ timeout: 15000 });
 };

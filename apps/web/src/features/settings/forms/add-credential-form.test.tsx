@@ -99,9 +99,9 @@ function renderSheet(
   if (opts.seed) qc.setQueryData(["claude-sign-in"], opts.seed);
   if (opts.harnesses) {
     const ids = opts.harnesses;
-    routes["GET /api/harnesses"] = () =>
+    routes["GET /api/harnesses"] ??= () =>
       ok({ harnesses: harnessesBothBody.harnesses.filter((h) => ids.includes(h.id)) });
-    routes["GET /api/credentials"] = () => ok({ credentials: [] });
+    routes["GET /api/credentials"] ??= () => ok({ credentials: [] });
   }
   render(
     <QueryClientProvider client={qc}>
@@ -399,6 +399,18 @@ it("saving a Codex key posts harness codex and kind api_key", async () => {
   });
 });
 
+it("with pick, nothing is asked for until the harness list lands", async () => {
+  const gate = deferred();
+  routes["GET /api/harnesses"] = () => gate.promise;
+  const { dialog } = renderSheet({ harnesses: ["claude", "codex"] });
+  expect(await within(dialog).findByLabelText("Loading harnesses")).toBeInTheDocument();
+  expect(within(dialog).queryByText("Method")).toBeNull();
+  expect(within(dialog).queryByRole("radio")).toBeNull();
+  gate.resolve(ok({ harnesses: harnessesBothBody.harnesses }));
+  expect(await within(dialog).findByText("Method")).toBeInTheDocument();
+  expect(within(dialog).queryByLabelText("Loading harnesses")).toBeNull();
+});
+
 it("with one installed harness the harness is a read-only line, not a radiogroup", async () => {
   const { dialog } = renderSheet({ harnesses: ["codex"] });
   expect(await within(dialog).findByText("Harness · Codex")).toBeInTheDocument();
@@ -415,10 +427,19 @@ it("Codex offers Sign in with ChatGPT after API key, with the Untested · beta b
       .getAllByRole("radio")
       .map((r) => r.id),
   ).toEqual(["credential-method-api_key", "credential-method-chatgpt"]);
-  expect(within(dialog).queryByText("Untested · beta")).toBeNull();
+  // The badge and its help sit on the Method entry itself, before it is chosen.
+  expect(within(dialog).getAllByText("Untested · beta")).toHaveLength(1);
+  expect(
+    within(dialog).getByText(/Device sign-in is a ChatGPT beta: enable it in ChatGPT's security/),
+  ).toBeInTheDocument();
+  expect(method.closest("label")).toHaveTextContent("Untested · beta");
+  expect(
+    within(dialog)
+      .queryByRole("radio", { name: /Paste an API key|API key/ })
+      ?.closest("label"),
+  ).not.toHaveTextContent("Untested");
   await userEvent.click(method);
   expect(await within(dialog).findByRole("button", { name: "Start sign-in" })).toBeVisible();
-  expect(within(dialog).getAllByText("Untested · beta")).toHaveLength(1);
   expect(primary(dialog)).toBeNull();
 });
 

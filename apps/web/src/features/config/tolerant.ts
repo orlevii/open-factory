@@ -89,7 +89,8 @@ export function setAt(
   const go = (node: unknown, i: number): unknown => {
     const k = path[i] as string;
     const obj = isRec(node) ? node : {};
-    if (i === path.length - 1) return withKey(obj, k, empty(value) && !keep(path) ? undefined : value);
+    if (i === path.length - 1)
+      return withKey(obj, k, empty(value) && !keep(path) ? undefined : value);
     const child = go(own(obj, k), i + 1);
     const drop = empty(child) && !keep(path.slice(0, i + 1));
     return withKey(obj, k, drop ? undefined : child);

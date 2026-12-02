@@ -227,6 +227,23 @@ describe("toCreateBody", () => {
     expect(toCreateBody({ ...d, runtime: undefined }, ctx).image).toBe("img:x");
   });
 
+  test("a profile's image is cleared with null when the runtime is local", () => {
+    const d = pickProfile({ ...base, displayName: "Dev" }, designer, ALLOW);
+    expect(
+      toCreateBody({ ...d, runtime: "local" }, { harness: "claude", handle: "dev" }).image,
+    ).toBeNull();
+  });
+
+  test("a credential a profile filled is still sent, the server never reads the profile's", () => {
+    const p = { ...designer, credential: "team" };
+    const d = pickProfile({ ...base, displayName: "Dev" }, p, {
+      ...ALLOW,
+      credentials: [{ name: "team", harness: "claude" }],
+    });
+    expect(d.filledBy.credential).toBeDefined();
+    expect(toCreateBody(d, { harness: "claude", handle: "dev" }).credential).toBe("team");
+  });
+
   test("projects and manageOrg are never in the body", () => {
     const d = pickProfile({ ...base, displayName: "Dev" }, dev, ALLOW);
     const body = toCreateBody(d, { harness: "codex", handle: "dev" });

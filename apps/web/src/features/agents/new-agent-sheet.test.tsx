@@ -572,6 +572,24 @@ test("picking a profile preselects its credential, which stays changeable", asyn
   expect(posts(api)[0]?.body).toMatchObject({ credential: "ci-key" });
 });
 
+test("a credential filled from the profile is sent untouched, the server never reads the profile's", async () => {
+  const { api } = await open({
+    credentials: [credential("team-key"), credential("ci-key")],
+    profiles: [{ ...profileSummary("lead"), credential: "team-key" }],
+    details: { lead: profileDetail(profileConfig({ credential: "team-key" })) },
+    extra: createdRoutes(),
+  });
+  await userEvent.type(displayName(), "dev");
+  await userEvent.click(screen.getByRole("combobox", { name: "Start from" }));
+  await userEvent.click(await screen.findByRole("option", { name: /Lead|lead/ }));
+  await waitFor(() =>
+    expect(screen.getByRole("combobox", { name: "Credential" })).toHaveTextContent("team-key"),
+  );
+  await userEvent.click(create());
+  await waitFor(() => expect(posts(api)).toHaveLength(1));
+  expect(posts(api)[0]?.body).toMatchObject({ credential: "team-key" });
+});
+
 test("a profile credential of another harness is never preselected (Review Focus 5)", async () => {
   await open({
     credentials: [credential("team-key", "api_key", "codex"), credential("work"), credential("ci")],

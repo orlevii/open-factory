@@ -326,7 +326,7 @@ const sameList = (a: readonly string[], b: readonly string[]) =>
  * The create body. Without a profile it sends what the user set. With one, the server reads an omitted field as the
  * profile's, so each of model, effort, image and description is sent only when it differs from the profile's, and an
  * emptied one is sent as `null` (`""` for description). `kits` is sent when it isn't the profile's list. Local runtime
- * has no image. Projects and manage-org are never sent (they live in Configure).
+ * has no image (a profile's is cleared with `null`). Projects and manage-org are never sent (they live in Configure).
  */
 export function toCreateBody(
   d: CreateDraft,
@@ -363,13 +363,15 @@ export function toCreateBody(
     if (d.runtime !== "local") {
       const image = d.image.trim();
       if (image !== (fp.image ?? "")) body.image = image || null;
+    } else if (fp.image) {
+      // Local has no image: drop the profile's so agent.yaml doesn't keep one beside runtime: local.
+      body.image = null;
     }
     if (description !== fp.description.trim()) body.description = description;
     if (!sameList(d.kits, fp.kits)) body.kits = d.kits;
   }
-  // A credential the profile filled is the profile's: sent only when the user chose it.
-  if (choices.credential && d.filledBy.credential === undefined)
-    body.credential = choices.credential;
+  // The server never reads a profile's credential, so the effective pick (profile fill or sole credential) is sent.
+  if (choices.credential) body.credential = choices.credential;
   if (d.maySpawn.length > 0) body.maySpawn = d.maySpawn;
   if (runtime) body.runtime = runtime;
   if (ctx.localRisk && d.runtime === "local" && d.acknowledged)

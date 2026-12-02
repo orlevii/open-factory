@@ -1,47 +1,208 @@
 /**
- * What the Library shows of one skill folder's contents (spec §9.1): its file list, its `SKILL.md`, and
- * single text files. Nothing here follows a link or leaves the folder.
+ * What the Library shows of one skill folder's contents (spec §9.1): a walk that decides which files are shown,
+ * folder listings, single files and raw streams. Skill content is untrusted, so nothing here follows a link:
+ * every path segment is lstat'ed and the final open is O_NOFOLLOW.
  */
-import { constants } from "node:fs";
-import { lstat, open, readdir } from "node:fs/promises";
+import { constants, type ReadStream } from "node:fs";
+import { type FileHandle, lstat, open, readdir, realpath } from "node:fs/promises";
 import path from "node:path";
-import { normalizeSubpath } from "@open-factory/shared";
+import type { FileEntry, FolderListing, OpenFile } from "@open-factory/shared";
 import { ApiError } from "../errors.ts";
+import { parseWalkedPath } from "../files/walked-path.ts";
+import { fileHash } from "../profiles/profile-index.ts";
+import { type ImageMime, isSvg, sniffType } from "../uploads/sniff.ts";
 
-export const FILE_LIST_CAP = 2000;
 export const TEXT_CAP = 256 * 1024;
+export const SHOWN_FILE_CAP = 2000;
+export const TOTAL_COUNT_CAP = 100_000;
 
-export const FILE_MSG = {
-  notInSkill: "Not a file in this skill.",
-  link: "It's a link.",
-  binary: "Not a text file.",
-  tooLarge: "File is over 256 KB.",
-} as const;
+/** Enough of a file's start to read an image's size from its header. */
+const SNIFF_BYTES = 512 * 1024;
 
-const refuse = (message: string) =>
-  new ApiError(400, "validation_error", message, { fields: { path: message } });
+/** Shown file paths, the folders holding them (`""` included), and how many files the skill has (to the count cap). */
+export type SkillWalk = { shown: Set<string>; folders: Set<string>; total: number };
 
-/** The skill's files, sorted, at most 2,000, links and `.git` left out; executables marked. */
-export async function listSkillFiles(
-  dir: string,
-): Promise<Array<{ path: string; executable: boolean }>> {
-  const out: Array<{ path: string; executable: boolean }> = [];
-  const walk = async (d: string, rel: string): Promise<void> => {
-    const entries = await readdir(d, { withFileTypes: true }).catch(() => []);
-    for (const e of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
-      if (out.length >= FILE_LIST_CAP) return;
-      if (e.name.toLowerCase() === ".git") continue;
-      const p = path.join(d, e.name);
+export type RawSkillFile = {
+  stream?: ReadStream;
+  size: number;
+  name: string;
+  image?: ImageMime;
+  svg: boolean;
+};
+
+const byName = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+const isGit = (name: string) => name.toLowerCase() === ".git";
+const notFound = () => new ApiError(404, "path_not_found", "That path isn't in this skill.");
+
+/** The skill's regular files: the first 2,000 (sorted, `.git` and links left out) are shown, the rest only counted. */
+export async function walkSkill(dir: string): Promise<SkillWalk> {
+  const walk: SkillWalk = { shown: new Set(), folders: new Set([""]), total: 0 };
+  const visit = async (abs: string, rel: string): Promise<void> => {
+    const entries = await readdir(abs, { withFileTypes: true }).catch(() => []);
+    for (const e of entries.sort((a, b) => byName(a.name, b.name))) {
+      if (walk.total >= TOTAL_COUNT_CAP) return;
+      if (isGit(e.name)) continue;
       const r = rel === "" ? e.name : `${rel}/${e.name}`;
-      if (e.isDirectory()) await walk(p, r);
+      if (e.isDirectory()) await visit(path.join(abs, e.name), r);
       else if (e.isFile()) {
-        const st = await lstat(p).catch(() => undefined);
-        if (st?.isFile()) out.push({ path: r, executable: (st.mode & 0o111) !== 0 });
+        walk.total++;
+        if (walk.shown.size < SHOWN_FILE_CAP) {
+          walk.shown.add(r);
+          const parts = r.split("/");
+          for (let n = 1; n < parts.length; n++) walk.folders.add(parts.slice(0, n).join("/"));
+        }
       }
     }
   };
-  await walk(dir, "");
-  return out;
+  await visit(dir, "");
+  return walk;
+}
+
+/**
+ * Checks every segment of `rel` with lstat (a missing one, a link or `.git` is a 404) and returns the absolute path
+ * with the last segment's stat. "" is the skill folder itself.
+ */
+async function resolveSkillPath(dir: string, rel: string) {
+  const segments = parseWalkedPath(rel);
+  if (segments.some(isGit)) throw notFound();
+  let cur = dir;
+  let st = await lstat(cur).catch(() => undefined);
+  if (!st?.isDirectory()) throw notFound();
+  for (const part of segments) {
+    cur = path.join(cur, part);
+    st = await lstat(cur).catch(() => undefined);
+    if (!st || st.isSymbolicLink()) throw notFound();
+  }
+  return { segments, abs: cur, stat: st };
+}
+
+/** A folder's rows: only folders holding shown files and only shown files; folders first, then by name. */
+export async function listSkillFolder(
+  dir: string,
+  rel: string,
+  walk: SkillWalk,
+): Promise<FolderListing> {
+  const { segments, abs, stat } = await resolveSkillPath(dir, rel);
+  if (!stat.isDirectory()) throw new ApiError(422, "not_a_folder", "That isn't a folder.");
+  const dirents = await readdir(abs, { withFileTypes: true }).catch(() => {
+    throw notFound();
+  });
+  const rows: FileEntry[] = [];
+  for (const d of dirents) {
+    if (isGit(d.name)) continue;
+    const r = [...segments, d.name].join("/");
+    const kind = d.isDirectory() ? "folder" : d.isFile() ? "file" : undefined;
+    if (kind === "folder" ? !walk.folders.has(r) : kind === "file" ? !walk.shown.has(r) : true)
+      continue;
+    const info = await lstat(path.join(abs, d.name)).catch(() => undefined);
+    if (!info || info.isSymbolicLink()) continue;
+    rows.push({
+      name: d.name,
+      kind: kind as "folder" | "file",
+      isLink: false,
+      size: info.size,
+      modifiedAt: info.mtime.toISOString(),
+      executable: (info.mode & 0o111) !== 0,
+    });
+  }
+  rows.sort(
+    (a, b) => Number(b.kind === "folder") - Number(a.kind === "folder") || byName(a.name, b.name),
+  );
+  return { path: segments.join("/"), entries: rows, total: rows.length };
+}
+
+async function readHeadOf(fh: FileHandle, bytes: number): Promise<Buffer> {
+  const buf = Buffer.alloc(bytes);
+  let filled = 0;
+  while (filled < bytes) {
+    const { bytesRead } = await fh.read(buf, filled, bytes - filled, filled);
+    if (bytesRead === 0) break;
+    filled += bytesRead;
+  }
+  return buf.subarray(0, filled);
+}
+
+/**
+ * Opens the path without following a link: lstat of every segment, then O_NOFOLLOW (O_NONBLOCK so a FIFO can't hang
+ * it) and fstat. A folder in the middle swapped for a link after the lstat is caught by comparing real paths.
+ */
+async function openNoFollow(dir: string, rel: string) {
+  const { segments, abs } = await resolveSkillPath(dir, rel);
+  let fh: FileHandle;
+  try {
+    fh = await open(abs, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException)?.code;
+    if (code === "ELOOP" || code === "ENOENT" || code === "ENOTDIR") throw notFound();
+    throw e;
+  }
+  try {
+    const expected = path.join(await realpath(dir), ...segments);
+    if ((await realpath(abs).catch(() => undefined)) !== expected) throw notFound();
+    return { fh, segments, st: await fh.stat() };
+  } catch (e) {
+    await fh.close();
+    throw e;
+  }
+}
+
+const notRegular = () =>
+  new ApiError(422, "not_a_regular_file", "Only regular files can be shown.");
+
+/** What the browser shows for a path in the skill. Reads at most one cap's worth, never a FIFO or device. */
+export async function openSkillFile(dir: string, rel: string): Promise<OpenFile> {
+  const { fh, segments, st } = await openNoFollow(dir, rel);
+  try {
+    const base = {
+      path: segments.join("/"),
+      size: st.size,
+      modifiedAt: st.mtime.toISOString(),
+      executable: (st.mode & 0o111) !== 0,
+    };
+    if (st.isDirectory()) return { ...base, view: { kind: "folder" } };
+    if (!st.isFile()) throw notRegular();
+    const head = await readHeadOf(fh, Math.min(st.size, SNIFF_BYTES));
+    const sniffed = sniffType(head);
+    if ("kind" in sniffed && sniffed.kind === "image")
+      return {
+        ...base,
+        view: { kind: "image", mime: sniffed.mime, width: sniffed.width, height: sniffed.height },
+      };
+    if (st.size > TEXT_CAP) return { ...base, view: { kind: "file", tooLarge: true } };
+    if (isSvg(head)) return { ...base, view: { kind: "svg" } };
+    if (!head.includes(0)) {
+      try {
+        const content = new TextDecoder("utf-8", { fatal: true }).decode(head);
+        return { ...base, view: { kind: "text", content, hash: fileHash(head) } };
+      } catch {
+        // not UTF-8: a download
+      }
+    }
+    return { ...base, view: { kind: "file", tooLarge: false } };
+  } finally {
+    await fh.close();
+  }
+}
+
+/** A file to stream, from the O_NOFOLLOW handle (which moves into the stream); a folder is `not_a_file`. */
+export async function rawSkillFile(dir: string, rel: string): Promise<RawSkillFile> {
+  const { fh, segments, st } = await openNoFollow(dir, rel);
+  let handedOff = false;
+  try {
+    if (st.isDirectory()) throw new ApiError(422, "not_a_file", "That's a folder, not a file.");
+    if (!st.isFile()) throw notRegular();
+    const name = segments.at(-1) ?? "";
+    const head = await readHeadOf(fh, Math.min(st.size, SNIFF_BYTES));
+    const sniffed = sniffType(head);
+    const image = "kind" in sniffed && sniffed.kind === "image" ? sniffed.mime : undefined;
+    const meta = { size: st.size, name, svg: isSvg(head), ...(image ? { image } : {}) };
+    if (st.size === 0) return meta;
+    const stream = fh.createReadStream({ start: 0, end: st.size - 1 });
+    handedOff = true;
+    return { ...meta, stream };
+  } finally {
+    if (!handedOff) await fh.close();
+  }
 }
 
 /** Reads at most `cap + 1` bytes of a regular file, refusing a link at the file itself; null when it can't be read. */
@@ -68,34 +229,4 @@ export async function readSkillMdText(dir: string): Promise<{ text: string; cut:
   let text = new TextDecoder().decode(buf.subarray(0, TEXT_CAP));
   while (Buffer.byteLength(text) > TEXT_CAP) text = text.slice(0, -1);
   return { text, cut: buf.length > TEXT_CAP };
-}
-
-/**
- * One text file inside the skill. `rel` is a `/`-separated path under `dir`. Refused: a path that isn't
- * one (absolute, `..`, backslash), any link on the way, a binary file and one over 256 KB.
- */
-export async function readSkillFile(dir: string, rel: string): Promise<string> {
-  const clean = normalizeSubpath(rel);
-  if (clean === null || clean === "") throw refuse(FILE_MSG.notInSkill);
-  // The listing hides `.git` (a clone's config may hold remote credentials), so the file route does too.
-  if (clean.split("/").some((part) => part.toLowerCase() === ".git"))
-    throw refuse(FILE_MSG.notInSkill);
-  let cur = dir;
-  for (const part of clean.split("/")) {
-    cur = path.join(cur, part);
-    const st = await lstat(cur).catch(() => undefined);
-    if (!st) throw new ApiError(404, "not_found", "Not found");
-    if (st.isSymbolicLink()) throw refuse(FILE_MSG.link);
-  }
-  const last = await lstat(cur).catch(() => undefined);
-  if (!last?.isFile()) throw refuse(FILE_MSG.notInSkill);
-  const buf = await readCapped(cur, TEXT_CAP);
-  if (!buf) throw refuse(FILE_MSG.notInSkill);
-  if (buf.length > TEXT_CAP) throw refuse(FILE_MSG.tooLarge);
-  if (buf.includes(0)) throw refuse(FILE_MSG.binary);
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(buf);
-  } catch {
-    throw refuse(FILE_MSG.binary);
-  }
 }

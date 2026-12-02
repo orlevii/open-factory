@@ -14,15 +14,21 @@ export function contentDisposition(
   return `${type}; filename="${asciiName}"; filename*=UTF-8''${ext}`;
 }
 
-/** The headers every served user file carries: its type, no sniffing, a sandboxing CSP, no caching. */
+/** The headers every served user file carries: its type, no sniffing, a sandboxing CSP (or the caller's), no caching. */
 export function servedFileHeaders(
   reply: FastifyReply,
-  o: { mime: string; type: "inline" | "attachment"; asciiName: string; originalName: string },
+  o: {
+    mime: string;
+    type: "inline" | "attachment";
+    asciiName: string;
+    originalName: string;
+    csp?: string;
+  },
 ): FastifyReply {
   return reply
     .header("content-type", o.mime)
     .header("x-content-type-options", "nosniff")
-    .header("content-security-policy", "default-src 'none'; sandbox")
+    .header("content-security-policy", o.csp ?? "default-src 'none'; sandbox")
     .header("cache-control", "private, no-store")
     .header("content-disposition", contentDisposition(o.type, o.asciiName, o.originalName));
 }

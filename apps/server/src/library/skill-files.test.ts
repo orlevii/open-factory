@@ -1,147 +1,193 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { fileHash } from "../profiles/profile-index.ts";
 import {
-  FILE_LIST_CAP,
-  FILE_MSG,
-  listSkillFiles,
-  readSkillFile,
+  listSkillFolder,
+  openSkillFile,
+  rawSkillFile,
   readSkillMdText,
+  SHOWN_FILE_CAP,
   TEXT_CAP,
+  walkSkill,
 } from "./skill-files.ts";
 
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+  "base64",
+);
+const SKILL_MD = "---\nname: skill\n---\n# Skill\n";
+
 let tmp: string;
-let skill: string;
+let root: string;
 beforeEach(() => {
   tmp = mkdtempSync(path.join(tmpdir(), "of-skillfiles-"));
-  skill = path.join(tmp, "skill");
-  mkdirSync(path.join(skill, "scripts"), { recursive: true });
-  writeFileSync(path.join(skill, "SKILL.md"), "---\nname: skill\n---\n# Skill\n");
-  writeFileSync(path.join(skill, "scripts", "run.sh"), "#!/bin/sh\n");
-  chmodSync(path.join(skill, "scripts", "run.sh"), 0o755);
-  writeFileSync(path.join(skill, "notes.txt"), "plain\n");
-  writeFileSync(path.join(tmp, "secret.txt"), "outside\n");
+  root = path.join(tmp, "skill");
+  mkdirSync(path.join(root, "scripts"), { recursive: true });
+  mkdirSync(path.join(root, "references"));
+  mkdirSync(path.join(root, ".git"));
+  writeFileSync(path.join(root, "SKILL.md"), SKILL_MD);
+  writeFileSync(path.join(root, "scripts", "run.sh"), "#!/bin/sh\n");
+  chmodSync(path.join(root, "scripts", "run.sh"), 0o755);
+  writeFileSync(path.join(root, "references", "a.md"), "# a\n");
+  writeFileSync(path.join(root, "pic.png"), PNG);
+  writeFileSync(path.join(root, "logo.svg"), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+  writeFileSync(path.join(root, "bin.dat"), Buffer.from([1, 2, 0, 3]));
+  writeFileSync(path.join(root, "big.txt"), "a".repeat(TEXT_CAP + 1));
+  writeFileSync(path.join(root, ".git", "config"), "[remote]\n");
+  symlinkSync("/etc", path.join(root, "link-out"));
+  symlinkSync("../SKILL.md", path.join(root, "references", "link-file"));
+  execFileSync("mkfifo", [path.join(root, "pipe")]);
 });
 afterEach(() => rmSync(tmp, { recursive: true, force: true }));
 
 const refusal = (p: Promise<unknown>) =>
   p.then(
     () => undefined,
-    (e: { status: number; extra: { fields?: { path?: string } } }) => e,
+    (e: { status: number; code: string }) => ({ status: e.status, code: e.code }),
   );
 
-test("the file list is sorted, marks executables and leaves out links and .git", async () => {
-  symlinkSync(path.join(tmp, "secret.txt"), path.join(skill, "link.txt"));
-  mkdirSync(path.join(skill, ".git"));
-  writeFileSync(path.join(skill, ".git", "HEAD"), "ref");
-  expect(await listSkillFiles(skill)).toEqual([
-    { path: "SKILL.md", executable: false },
-    { path: "notes.txt", executable: false },
-    { path: "scripts/run.sh", executable: true },
-  ]);
-});
-
-test.each([".git/config", ".GIT/config", "scripts/.Git/HEAD", ".git"])(
-  "the file route refuses %s, which the list hides",
-  async (rel) => {
-    mkdirSync(path.join(skill, ".git"), { recursive: true });
-    writeFileSync(path.join(skill, ".git", "config"), "url = https://u:tok@host/x\n");
-    mkdirSync(path.join(skill, "scripts", ".Git"), { recursive: true });
-    writeFileSync(path.join(skill, "scripts", ".Git", "HEAD"), "ref");
-    const e = await refusal(readSkillFile(skill, rel));
-    expect(e?.status).toBe(400);
-    expect(e?.extra.fields?.path).toBe(FILE_MSG.notInSkill);
-  },
-);
-
-test("the file list stops at 2,000 entries", async () => {
-  mkdirSync(path.join(skill, "many"));
-  for (let i = 0; i < FILE_LIST_CAP + 5; i++) writeFileSync(path.join(skill, "many", `f${i}`), "");
-  expect(await listSkillFiles(skill)).toHaveLength(FILE_LIST_CAP);
-});
-
-test("SKILL.md comes back whole when small and cut to 256 KB when large", async () => {
-  expect(await readSkillMdText(skill)).toEqual({
-    text: "---\nname: skill\n---\n# Skill\n",
-    cut: false,
+describe("listSkillFolder", () => {
+  test("lists the root folders first, hiding .git, links and FIFOs", async () => {
+    const walk = await walkSkill(root);
+    const l = await listSkillFolder(root, "", walk);
+    expect(l.entries.map((e) => e.name)).toEqual([
+      "references",
+      "scripts",
+      "SKILL.md",
+      "big.txt",
+      "bin.dat",
+      "logo.svg",
+      "pic.png",
+    ]);
+    expect(l.entries.every((e) => e.isLink === false)).toBe(true);
+    expect(l.total).toBe(7);
+    const scripts = await listSkillFolder(root, "scripts", walk);
+    expect(scripts.entries[0]).toMatchObject({ name: "run.sh", executable: true });
+    expect(l.entries.find((e) => e.name === "SKILL.md")?.executable).toBe(false);
   });
-  writeFileSync(path.join(skill, "SKILL.md"), "é".repeat(TEXT_CAP));
-  const { text: cut, cut: wasCut } = await readSkillMdText(skill);
-  expect(wasCut).toBe(true);
-  expect(Buffer.byteLength(cut)).toBeLessThanOrEqual(TEXT_CAP);
-  expect(Buffer.byteLength(cut)).toBeGreaterThan(TEXT_CAP - 4);
 });
 
-test("a SKILL.md that is a link reads as empty", async () => {
-  rmSync(path.join(skill, "SKILL.md"));
-  symlinkSync(path.join(tmp, "secret.txt"), path.join(skill, "SKILL.md"));
-  expect(await readSkillMdText(skill)).toEqual({ text: "", cut: false });
-});
-
-test("reads a text file inside the skill", async () => {
-  expect(await readSkillFile(skill, "scripts/run.sh")).toBe("#!/bin/sh\n");
-});
-
-test.each([
-  ["../secret.txt"],
-  ["/etc/passwd"],
-  ["scripts/../../secret.txt"],
-  ["scripts\\run.sh"],
-  ["scripts"],
-])("refuses the path %s", async (p) => {
-  const e = await refusal(readSkillFile(skill, p));
-  expect(e?.status).toBe(400);
-});
-
-test("refuses a file that is a link, and a file behind a linked folder", async () => {
-  symlinkSync(path.join(tmp, "secret.txt"), path.join(skill, "link.txt"));
-  symlinkSync(tmp, path.join(skill, "up"));
-  expect((await refusal(readSkillFile(skill, "link.txt")))?.extra.fields?.path).toBe(FILE_MSG.link);
-  expect((await refusal(readSkillFile(skill, "up/secret.txt")))?.extra.fields?.path).toBe(
-    FILE_MSG.link,
+describe("paths", () => {
+  test.each(["../x", "a/../../x", "/etc/passwd", "a//b", "./x", "a\u0000b"])(
+    "%j is invalid_path",
+    async (p) => {
+      expect(await refusal(openSkillFile(root, p))).toEqual({ status: 400, code: "invalid_path" });
+      expect(await refusal(rawSkillFile(root, p))).toEqual({ status: 400, code: "invalid_path" });
+    },
   );
+  test.each([
+    ".git/config",
+    ".GIT/config",
+    "link-out",
+    "link-out/passwd",
+    "references/link-file",
+    "nope.md",
+    "a\\b",
+  ])("%j is path_not_found", async (p) => {
+    expect(await refusal(openSkillFile(root, p))).toEqual({ status: 404, code: "path_not_found" });
+    expect(await refusal(rawSkillFile(root, p))).toEqual({ status: 404, code: "path_not_found" });
+  });
 });
 
-test("refuses a binary file and one over 256 KB", async () => {
-  writeFileSync(path.join(skill, "a.bin"), Buffer.from([0x89, 0x50, 0x00, 0x47]));
-  writeFileSync(path.join(skill, "b.bin"), Buffer.from([0xff, 0xfe, 0xfd]));
-  writeFileSync(path.join(skill, "big.txt"), "x".repeat(TEXT_CAP + 1));
-  expect((await refusal(readSkillFile(skill, "a.bin")))?.extra.fields?.path).toBe(FILE_MSG.binary);
-  expect((await refusal(readSkillFile(skill, "b.bin")))?.extra.fields?.path).toBe(FILE_MSG.binary);
-  expect((await refusal(readSkillFile(skill, "big.txt")))?.extra.fields?.path).toBe(
-    FILE_MSG.tooLarge,
-  );
+describe("openSkillFile", () => {
+  test("text", async () => {
+    const f = await openSkillFile(root, "SKILL.md");
+    expect(f.view).toEqual({
+      kind: "text",
+      content: SKILL_MD,
+      hash: fileHash(Buffer.from(SKILL_MD)),
+    });
+    expect(f.executable).toBe(false);
+  });
+  test("image, svg, too large, binary, folder", async () => {
+    expect((await openSkillFile(root, "pic.png")).view).toEqual({
+      kind: "image",
+      mime: "image/png",
+      width: 1,
+      height: 1,
+    });
+    expect((await openSkillFile(root, "logo.svg")).view).toEqual({ kind: "svg" });
+    expect((await openSkillFile(root, "big.txt")).view).toEqual({ kind: "file", tooLarge: true });
+    expect((await openSkillFile(root, "bin.dat")).view).toEqual({ kind: "file", tooLarge: false });
+    expect((await openSkillFile(root, "scripts")).view).toEqual({ kind: "folder" });
+    expect((await openSkillFile(root, "scripts/run.sh")).executable).toBe(true);
+  });
+  test("a FIFO is refused without hanging", async () => {
+    expect(await refusal(openSkillFile(root, "pipe"))).toEqual({
+      status: 422,
+      code: "not_a_regular_file",
+    });
+    expect(await refusal(rawSkillFile(root, "pipe"))).toEqual({
+      status: 422,
+      code: "not_a_regular_file",
+    });
+  });
+  test("a link swapped in after the walk is not followed", async () => {
+    await walkSkill(root);
+    unlinkSync(path.join(root, "scripts", "run.sh"));
+    symlinkSync(path.join(tmp, "outside.txt"), path.join(root, "scripts", "run.sh"));
+    writeFileSync(path.join(tmp, "outside.txt"), "secret");
+    expect(await refusal(openSkillFile(root, "scripts/run.sh"))).toEqual({
+      status: 404,
+      code: "path_not_found",
+    });
+    expect(await refusal(rawSkillFile(root, "scripts/run.sh"))).toEqual({
+      status: 404,
+      code: "path_not_found",
+    });
+  });
 });
 
-test("a missing file is a 404", async () => {
-  expect((await refusal(readSkillFile(skill, "nope.txt")))?.status).toBe(404);
+describe("rawSkillFile", () => {
+  test("streams the file, flagging images and svg; a folder is not_a_file", async () => {
+    const png = await rawSkillFile(root, "pic.png");
+    expect(png).toMatchObject({
+      size: PNG.length,
+      name: "pic.png",
+      image: "image/png",
+      svg: false,
+    });
+    png.stream?.destroy();
+    const svg = await rawSkillFile(root, "logo.svg");
+    expect(svg.svg).toBe(true);
+    svg.stream?.destroy();
+    expect(await refusal(rawSkillFile(root, "scripts"))).toEqual({
+      status: 422,
+      code: "not_a_file",
+    });
+  });
 });
 
-// A FIFO with no writer blocks a plain open forever; these tests fail by timing out, not by hanging.
-const posix = process.platform === "win32" ? test.skip : test;
-const within = <T>(p: Promise<T>, ms = 3000) =>
-  Promise.race([
-    p,
-    new Promise<"timed out">((resolve) => setTimeout(() => resolve("timed out"), ms)),
-  ]);
-
-posix("a SKILL.md that is a FIFO reads as empty without blocking", async () => {
-  rmSync(path.join(skill, "SKILL.md"));
-  execFileSync("mkfifo", [path.join(skill, "SKILL.md")]);
-  expect(await within(readSkillMdText(skill))).toEqual({ text: "", cut: false });
+describe("the cap", () => {
+  test("counts every file but shows 2,000", async () => {
+    const big = path.join(tmp, "big-skill");
+    mkdirSync(path.join(big, "many"), { recursive: true });
+    for (let i = 0; i < 2050; i++)
+      writeFileSync(path.join(big, "many", `f${String(i).padStart(4, "0")}`), "x");
+    const walk = await walkSkill(big);
+    expect(walk.total).toBe(2050);
+    expect(SHOWN_FILE_CAP).toBe(2000);
+    const many = await listSkillFolder(big, "many", walk);
+    expect(many.entries).toHaveLength(2000);
+    expect(many.entries.at(-1)?.name).toBe("f1999");
+    const top = await listSkillFolder(big, "", walk);
+    expect(top.entries.map((e) => e.name)).toContain("many");
+  });
 });
 
-posix(
-  "a text file that is a FIFO is refused as not a file in the skill, without blocking",
-  async () => {
-    execFileSync("mkfifo", [path.join(skill, "pipe")]);
-    const e = await within(refusal(readSkillFile(skill, "pipe")));
-    expect(e).not.toBe("timed out");
-    expect((e as { status: number }).status).toBe(400);
-    expect((e as { extra: { fields: { path: string } } }).extra.fields.path).toBe(
-      FILE_MSG.notInSkill,
-    );
-  },
-);
+describe("readSkillMdText", () => {
+  test("reads SKILL.md", async () => {
+    expect(await readSkillMdText(root)).toEqual({ text: SKILL_MD, cut: false });
+  });
+});

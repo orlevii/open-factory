@@ -11,6 +11,8 @@ export const fileEntrySchema = z.object({
   linkTarget: z.string().optional(),
   size: z.number().int().nonnegative().optional(),
   modifiedAt: z.iso.datetime().optional(),
+  /** Set only by the skill root. */
+  executable: z.boolean().optional(),
 });
 export type FileEntry = z.infer<typeof fileEntrySchema>;
 
@@ -33,6 +35,8 @@ export const fileViewSchema = z.discriminatedUnion("kind", [
     height: z.number().int().nonnegative(),
   }),
   z.object({ kind: z.literal("file"), tooLarge: z.boolean() }),
+  /** Skill root only: an SVG, shown as an image from the raw route under a locked-down CSP. */
+  z.object({ kind: z.literal("svg") }),
 ]);
 export type FileView = z.infer<typeof fileViewSchema>;
 
@@ -41,6 +45,7 @@ export const openFileSchema = z.object({
   linkTarget: z.string().optional(),
   size: z.number().int().nonnegative(),
   modifiedAt: z.iso.datetime(),
+  executable: z.boolean().optional(),
   view: fileViewSchema,
 });
 export type OpenFile = z.infer<typeof openFileSchema>;

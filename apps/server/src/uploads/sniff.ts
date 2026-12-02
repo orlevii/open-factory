@@ -187,15 +187,26 @@ export class Sniffer {
     } catch {
       return FILE;
     }
-    const start = head
-      .toString("utf8", 0, Math.min(head.length, 4096))
-      .replace(/^\uFEFF/, "")
-      .trimStart();
-    if (/^<svg[\s>/]/i.test(start) || /^<!doctype\s+svg/i.test(start)) return FILE;
-    if (/^<\?xml/i.test(start) && /<svg[\s>/]/i.test(start)) return FILE;
+    if (isSvg(head)) return FILE;
+    const start = markupStart(head);
     if (HTML_START.test(start)) return FILE;
     return { kind: "text", mime: TEXT_MIME };
   }
+}
+
+/** The first 4 KB of `head` as text, without a BOM or leading whitespace: where markup sniffing looks. */
+function markupStart(head: Buffer): string {
+  return head
+    .toString("utf8", 0, Math.min(head.length, 4096))
+    .replace(/^\uFEFF/, "")
+    .trimStart();
+}
+
+/** True when the bytes start like an SVG document (`<svg`, `<!doctype svg`, or an XML prolog with an `<svg` tag). */
+export function isSvg(head: Buffer): boolean {
+  const start = markupStart(head);
+  if (/^<svg[\s>/]/i.test(start) || /^<!doctype\s+svg/i.test(start)) return true;
+  return /^<\?xml/i.test(start) && /<svg[\s>/]/i.test(start);
 }
 
 /** The whole file at once (tests, and re-checking a stored file). */

@@ -1,7 +1,6 @@
 import type { CapabilityView } from "@open-factory/shared";
 import { useCallback, useMemo, useState } from "react";
-import type { Outcome } from "@/components/forms/form-outcome";
-import { Button } from "@/components/ui/button";
+import type { SaveBarOutcome } from "@/components/save-bar";
 import { kitNames, kitReorderChanges, reorderSentence } from "./kit-order";
 import { CONFIG_PAGE_COPY } from "./messages";
 import { readYamlRecord } from "./yaml-record";
@@ -9,7 +8,12 @@ import { readYamlRecord } from "./yaml-record";
 /** The outcome line of a page with one save (DESIGN.md → Page forms), shared by the agent page and the profile tab. */
 export type PageOutcome =
   | { kind: "none" }
-  | { kind: "saved" | "discarded"; text: string }
+  | {
+      kind: "saved";
+      text: string /** What the save does now ("Restarting @dev when idle."). */;
+      consequence?: string;
+    }
+  | { kind: "discarded"; text: string }
   | { kind: "error"; text: string };
 
 export const NO_PAGE_OUTCOME: PageOutcome = { kind: "none" };
@@ -36,27 +40,24 @@ export function usePageOutcome() {
 }
 
 /**
- * The FormOutcome for a page outcome. `stale` (a save refused because the files changed since they were read, spec
- * §8.3) shows the stale-write copy with Reload, over anything else.
+ * The save bar's outcome for a page outcome. `stale` (a save refused because the files changed since they were read,
+ * spec §8.3) shows the stale-write copy with Reload, over anything else.
  */
-export function toFormOutcome(
+export function toBarOutcome(
   o: PageOutcome,
-  outcomeKey: number,
-  { stale = false, notice, onReload }: { stale?: boolean; notice?: string; onReload(): void },
-): { outcome: Outcome; shown: boolean } {
-  const outcome: Outcome = { outcomeKey, notice };
-  if (stale) {
-    outcome.error = CONFIG_PAGE_COPY.stale;
-    outcome.action = (
-      <Button type="button" variant="ghost" size="xs" onClick={onReload}>
-        {CONFIG_PAGE_COPY.reload}
-      </Button>
-    );
-    return { outcome, shown: true };
+  { stale = false, onReload }: { stale?: boolean; onReload(): void },
+): SaveBarOutcome | undefined {
+  if (stale) return { kind: "stale", text: CONFIG_PAGE_COPY.stale, onReload };
+  switch (o.kind) {
+    case "saved":
+      return { kind: "saved", text: o.text, consequence: o.consequence };
+    case "discarded":
+      return { kind: "note", text: o.text };
+    case "error":
+      return { kind: "error", text: o.text };
+    case "none":
+      return undefined;
   }
-  if (o.kind === "saved" || o.kind === "discarded") outcome.success = o.text;
-  if (o.kind === "error") outcome.error = o.text;
-  return { outcome, shown: o.kind !== "none" };
 }
 
 /**

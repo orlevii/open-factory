@@ -84,7 +84,7 @@ const fileText = (name: string) =>
     expect(t).toHaveAttribute("aria-labelledby");
     return t;
   });
-const footer = () => document.querySelector("[data-slot=page-footer]") as HTMLElement;
+const footer = () => screen.queryByRole("region", { name: "Save" }) as HTMLElement;
 
 test("the page: Configuration then the kit.yaml and mcp.json tabs; the display name over the permanent folder line", async () => {
   setup();
@@ -117,7 +117,7 @@ test("footer: an edit states the blast radius, live agents only; Discard drops i
   );
   renderApp("/kits/acme", alice);
   const input = await displayName();
-  expect(footer()).not.toHaveTextContent("Reaches");
+  expect(footer()).toBeNull();
   await userEvent.type(input, " Corp");
   expect(footer()).toHaveTextContent(
     "Reaches 3 agents; they restart when idle. 2 profiles use it (no restart).",
@@ -210,7 +210,7 @@ test("a stale save shows the stale line with Reload, which drops the edits", asy
   await userEvent.click(within(footer()).getByRole("button", { name: "Reload" }));
   // Reload remounts the form on the files as they are now.
   await waitFor(() => expect(screen.getByLabelText("Display name")).toHaveValue("Acme Two"));
-  expect(footer()).not.toHaveTextContent("Reaches");
+  expect(footer()).toBeNull();
 });
 
 test("arrival via ?env= tints the env row; ?mcp= and ?skill= tint theirs", async () => {

@@ -1,6 +1,4 @@
 import { type ReactNode, useEffect, useRef } from "react";
-import { Button } from "@/components/ui/button";
-import type { Outcome } from "./form-outcome";
 
 /** The save-conflict block: the message and what each action does, announced as an alert. Focus lands on
  *  the container on mount, never on a button, so a keyboard user hears it before choosing.
@@ -36,19 +34,4 @@ export function ConflictBlock({
       <div className="flex gap-2">{children}</div>
     </div>
   );
-}
-
-/** "Reloaded from disk · Undo" for the footer line. */
-export function reloadedOutcome(onUndo: () => void, key: number): Outcome {
-  return {
-    outcomeKey: key,
-    success: (
-      <>
-        Reloaded from disk ·{" "}
-        <Button type="button" variant="ghost" size="xs" onClick={onUndo}>
-          Undo
-        </Button>
-      </>
-    ),
-  };
 }

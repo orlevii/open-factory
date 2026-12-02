@@ -3,6 +3,7 @@ import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-quer
 import { createFileRoute, Outlet, redirect, useNavigate } from "@tanstack/react-router";
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { AppSidebar } from "@/components/app-sidebar";
+import { SaveBarSlot } from "@/components/save-bar";
 import { ShellContext } from "@/components/shell-context";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { Toaster, notify as toast } from "@/components/ui/toaster";
@@ -266,7 +267,10 @@ function AppLayout() {
             tabIndex={-1}
             className="relative min-w-0 outline-none" // ui-contract:allow skip-link target, not interactive
           >
-            <Outlet />
+            {/* A page's save bar renders in the slot at the pane's end, outside the page body. */}
+            <SaveBarSlot>
+              <Outlet />
+            </SaveBarSlot>
           </SidebarInset>
           <Toaster />
           <CommandPalette />

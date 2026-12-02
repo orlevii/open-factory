@@ -8,6 +8,7 @@ const line = (
     changedIdentity: IdentityKey[];
     filesChanged: boolean;
     runningReports: number;
+    tense: "before" | "after";
   }>,
 ) =>
   outcomeLine({
@@ -68,4 +69,16 @@ test("not running: anything but colour alone applies at next start", () => {
 
 test("colour alone wins over not running: a hibernated agent's colour draft saves without a restart", () => {
   expect(line({ running: false, changedIdentity: ["color"] })).toBe("Saves without a restart.");
+});
+
+test.each([
+  [{ filesChanged: true }, "Restarting @dev when idle."],
+  [
+    { changedIdentity: ["displayName"] as IdentityKey[], runningReports: 2 },
+    "Restarting @dev and 2 running reports when idle.",
+  ],
+  [{ running: false, filesChanged: true }, "Applies at next start."],
+  [{ changedIdentity: ["color"] as IdentityKey[] }, undefined],
+])("once saved, the line says what the save is doing (%o)", (over, expected) => {
+  expect(line({ ...over, tense: "after" })).toBe(expected);
 });

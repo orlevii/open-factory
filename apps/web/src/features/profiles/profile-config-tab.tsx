@@ -6,9 +6,10 @@ import {
   type ProfileIssue,
 } from "@open-factory/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ClipboardEvent, memo, useCallback, useId, useMemo, useState } from "react";
+import { type ClipboardEvent, memo, useCallback, useId, useMemo, useRef, useState } from "react";
 import { ErrorLine } from "@/components/error-line";
 import { FieldShell } from "@/components/field-shell";
+import { SaveBar } from "@/components/save-bar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -26,11 +27,10 @@ import {
   openFileLabel,
   PROFILE_TAB_COPY,
 } from "@/features/config/messages";
-import { PageFooter } from "@/features/config/page-footer";
 import {
   clearTransient,
   NO_PAGE_OUTCOME,
-  toFormOutcome,
+  toBarOutcome,
   usePageOutcome,
   useReorderLine,
 } from "@/features/config/page-outcome";
@@ -229,6 +229,7 @@ export const ProfileConfigTab = memo(function ProfileConfigTab({
   lockedBy,
   onJump,
   onFilesChanged,
+  active,
 }: {
   /** The profile's permanent folder name. */
   name: string;
@@ -241,6 +242,8 @@ export const ProfileConfigTab = memo(function ProfileConfigTab({
   onJump(file: ProfileIssue["file"], line: number): void;
   /** The files on disk changed under the file tabs (a save or a reload here): they read them again. */
   onFilesChanged(): Promise<void>;
+  /** The tab shows: its save bar shows and takes ⌘S only then. */
+  active: boolean;
 }) {
   const { state, actions, meta } = draft;
   const { outcome, outcomeKey, setOutcome } = usePageOutcome();
@@ -251,6 +254,7 @@ export const ProfileConfigTab = memo(function ProfileConfigTab({
   // Discard and Reload remount the form, so an MCP dialog's kept draft doesn't bring dropped edits back on Apply.
   const [formEpoch, setFormEpoch] = useState(0);
   const saveId = useId();
+  const column = useRef<HTMLDivElement>(null);
   const dirty = state.dirty.size > 0;
   const reorder = useReorderLine(state.files["agent.yaml"], state.capabilities);
 
@@ -348,20 +352,24 @@ export const ProfileConfigTab = memo(function ProfileConfigTab({
     await onFilesChanged().catch(() => {});
   }
 
-  const { outcome: footerOutcome, shown } = toFormOutcome(outcome, outcomeKey, {
+  const barOutcome = toBarOutcome(outcome, {
     stale: meta.stale,
-    notice: lockedBy ? fileHasEdits(lockedBy) : dirty ? reorder : undefined,
     onReload: () => void onReload(),
   });
 
   return (
-    <div className="grid max-w-[44rem] min-w-0 grid-cols-[minmax(0,1fr)] gap-8">
+    <div
+      ref={column}
+      // The save bar hands focus back here when it leaves holding it.
+      tabIndex={-1}
+      className="grid max-w-[44rem] min-w-0 grid-cols-[minmax(0,1fr)] gap-8 outline-none" // ui-contract:allow programmatic focus target, not interactive
+    >
       {lockedBy || !valid ? (
         <div className="grid gap-3 text-sm leading-5">
           {!valid ? <p>{PROFILE_TAB_COPY.broken}</p> : null}
-          {/* The sentence is the footer's notice (it describes the held Save); here, only the way to the file. */}
           {lockedBy ? (
-            <div>
+            <div className="grid justify-items-start gap-2">
+              <p>{fileHasEdits(lockedBy)}</p>
               <Button type="button" variant="ghost" size="xs" onClick={() => onJump(lockedBy, 1)}>
                 {openFileLabel(lockedBy)}
               </Button>
@@ -381,14 +389,18 @@ export const ProfileConfigTab = memo(function ProfileConfigTab({
           onShowRaw={onShowRaw}
         />
       </RuntimeRiskContext>
-      <PageFooter
-        outcome={footerOutcome}
-        sticky={dirty || shown}
-        pending={meta.saving}
+      <SaveBar
+        active={active}
+        dirty={dirty}
+        saving={meta.saving}
+        consequence={dirty ? reorder : undefined}
+        outcome={barOutcome}
+        outcomeKey={outcomeKey}
         canSave={dirty && valid && !lockedBy}
-        canDiscard={dirty}
         onSave={() => void onSave()}
         onDiscard={onDiscard}
+        returnFocus={column}
+        width="max-w-[44rem]"
         saveId={saveId}
       />
     </div>

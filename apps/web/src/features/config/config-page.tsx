@@ -26,6 +26,7 @@ import { focusTextareaLine } from "@/components/code-editor/code-surface";
 import { IssueIcon } from "@/components/code-editor/issue-list";
 import { ErrorLine } from "@/components/error-line";
 import { PageBody, PageHeader } from "@/components/page-header";
+import { SaveBar } from "@/components/save-bar";
 import {
   Select,
   SelectContent,
@@ -47,12 +48,11 @@ import { setConfigDirty } from "./dirty-store";
 import type { IdentityDraft } from "./identity";
 import { CONFIG_PAGE_COPY, CONFIG_PAGE_MSG, IDENTITY_COPY } from "./messages";
 import { outcomeLine } from "./outcome";
-import { PageFooter } from "./page-footer";
 import {
   clearTransient,
   joinNotices,
   NO_PAGE_OUTCOME,
-  toFormOutcome,
+  toBarOutcome,
   usePageOutcome,
   useReorderLine,
 } from "./page-outcome";
@@ -355,6 +355,16 @@ function AgentConfigEditor({
     if (readOnly || meta.saving || !dirty) return;
     setOutcome(NO_PAGE_OUTCOME);
     const before = draft.identity.saved.handle;
+    // What the save is doing once it stands, from the draft as it was sent.
+    const doing = (handle: string) =>
+      outcomeLine({
+        handle,
+        running,
+        changedIdentity: draft.identity.changed,
+        filesChanged: state.dirty.size > 0,
+        runningReports,
+        tense: "after",
+      });
     setRestored(null);
     // The harness's `localRisk` is the server's: a save is not judged until the list is in (an unloaded list reads as no
     // risk). A list that can't be had leaves the judgement to the server, which refuses an unacknowledged switch.
@@ -387,7 +397,7 @@ function AgentConfigEditor({
           ? { kind: "error", text: CONFIG_PAGE_MSG.hasErrors }
           : r.failed
             ? { kind: "error", text: IDENTITY_NOT_SAVED }
-            : { kind: "saved", text: CONFIG_PAGE_MSG.saved },
+            : { kind: "saved", text: CONFIG_PAGE_MSG.saved, consequence: doing(r.agent.handle) },
       );
     } catch {
       setOutcome({ kind: "error", text: CONFIG_PAGE_MSG.couldntSave });
@@ -439,27 +449,32 @@ function AgentConfigEditor({
   }
 
   const reorder = useReorderLine(files["agent.yaml"], state.capabilities);
-  const { outcome: footerOutcome, shown: outcomeShown } = toFormOutcome(outcome, outcomeKey, {
+  const barOutcome = toBarOutcome(outcome, {
     stale: meta.stale,
-    // What saving will do, before Save (spec §13.0), and what the draft's kit order changes (§13.3).
-    // Named by the saved handle (DA2): a rename takes effect at the save.
-    notice: dirty
-      ? joinNotices(
-          outcomeLine({
-            handle: draft.identity.saved.handle,
-            running,
-            changedIdentity: draft.identity.changed,
-            filesChanged: state.dirty.size > 0,
-            runningReports,
-          }),
-          reorder,
-        )
-      : undefined,
     onReload: () => void onReload(),
   });
+  // What saving will do, before Save (spec §13.0), and what the draft's kit order changes (§13.3).
+  // Named by the saved handle (DA2): a rename takes effect at the save.
+  const consequence = dirty
+    ? joinNotices(
+        outcomeLine({
+          handle: draft.identity.saved.handle,
+          running,
+          changedIdentity: draft.identity.changed,
+          filesChanged: state.dirty.size > 0,
+          runningReports,
+        }),
+        reorder,
+      )
+    : undefined;
 
   return (
-    <div ref={pageRoot} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6">
+    <div
+      ref={pageRoot}
+      // The save bar hands focus back here when it leaves holding it.
+      tabIndex={-1}
+      className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6 outline-none" // ui-contract:allow programmatic focus target, not interactive
+    >
       <ConfigStatusLine
         agent={agent}
         status={state.status}
@@ -558,14 +573,17 @@ function AgentConfigEditor({
         ))}
       </Tabs>
       {readOnly ? null : (
-        <PageFooter
-          outcome={footerOutcome}
-          sticky={dirty || outcomeShown}
-          pending={meta.saving}
+        <SaveBar
+          dirty={dirty}
+          saving={meta.saving}
+          consequence={consequence}
+          outcome={barOutcome}
+          outcomeKey={outcomeKey}
           canSave={dirty}
-          canDiscard={dirty}
           onSave={() => void onSave()}
           onDiscard={onDiscard}
+          returnFocus={pageRoot}
+          width="max-w-[58rem]"
           onHeight={setFooterHeight}
           saveId={saveId}
         />

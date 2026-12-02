@@ -9,6 +9,7 @@ import { focusTextareaLine } from "@/components/code-editor/code-surface";
 import { IssueIcon } from "@/components/code-editor/issue-list";
 import { MiddleTruncate } from "@/components/middle-truncate";
 import { HeaderName, PageBody, PageHeader } from "@/components/page-header";
+import { SaveBar } from "@/components/save-bar";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -20,11 +21,10 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { CONFIG_PAGE_COPY, CONFIG_PAGE_MSG } from "@/features/config/messages";
-import { PageFooter } from "@/features/config/page-footer";
 import {
   clearTransient,
   NO_PAGE_OUTCOME,
-  toFormOutcome,
+  toBarOutcome,
   usePageOutcome,
 } from "@/features/config/page-outcome";
 import { issueLine, RawFileTab } from "@/features/config/raw-file-tab";
@@ -102,6 +102,7 @@ export function KitEditor({ kit: initial, target }: { kit: KitDetail; target: Ro
   const [formEpoch, setFormEpoch] = useState(0);
   const { outcome, outcomeKey, setOutcome } = usePageOutcome();
   const [footerHeight, setFooterHeight] = useState(0);
+  const column = useRef<HTMLDivElement>(null);
   const [gone, setGone] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const del = useDeleteKit();
@@ -223,10 +224,8 @@ export function KitEditor({ kit: initial, target }: { kit: KitDetail; target: Ro
     }
   }
 
-  const { outcome: footerOutcome, shown: outcomeShown } = toFormOutcome(outcome, outcomeKey, {
+  const barOutcome = toBarOutcome(outcome, {
     stale: meta.stale,
-    // Who a save reaches, before Save (spec §13.0): a plain note, not a confirm.
-    notice: dirty ? kitReach(name, kit.carriers) : undefined,
     onReload: () => void onReload(),
   });
 
@@ -254,7 +253,12 @@ export function KitEditor({ kit: initial, target }: { kit: KitDetail; target: Ro
     <>
       <KitHeader kit={kit} onDelete={setDeleteOpen} />
       <PageBody>
-        <div className="grid max-w-[44rem] min-w-0 grid-cols-[minmax(0,1fr)] gap-6">
+        <div
+          ref={column}
+          // The save bar hands focus back here when it leaves holding it.
+          tabIndex={-1}
+          className="grid max-w-[44rem] min-w-0 grid-cols-[minmax(0,1fr)] gap-6 outline-none" // ui-contract:allow programmatic focus target, not interactive
+        >
           <Tabs
             value={tab}
             onValueChange={(v) => setTab(v as Tab)}
@@ -319,14 +323,18 @@ export function KitEditor({ kit: initial, target }: { kit: KitDetail; target: Ro
               </TabsContent>
             ))}
           </Tabs>
-          <PageFooter
-            outcome={footerOutcome}
-            sticky={dirty || outcomeShown}
-            pending={meta.saving}
+          <SaveBar
+            dirty={dirty}
+            saving={meta.saving}
+            // Who a save reaches, before Save (spec §13.0): a plain note, not a confirm.
+            consequence={dirty ? kitReach(name, kit.carriers) : undefined}
+            outcome={barOutcome}
+            outcomeKey={outcomeKey}
             canSave={dirty}
-            canDiscard={dirty}
             onSave={() => void onSave()}
             onDiscard={onDiscard}
+            returnFocus={column}
+            width="max-w-[44rem]"
             onHeight={setFooterHeight}
             saveId={saveId}
           />

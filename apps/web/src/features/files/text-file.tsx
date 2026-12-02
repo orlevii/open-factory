@@ -4,8 +4,8 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { useBlocker } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useId, useRef } from "react";
 import { CodeSurface } from "@/components/code-editor/code-surface";
+import { SaveBar } from "@/components/save-bar";
 import { CONFIG_PAGE_COPY } from "@/features/config/messages";
-import { PageFooter } from "@/features/config/page-footer";
 import { rawUrl } from "@/features/files/api";
 import { DiskNote } from "@/features/files/disk-note";
 import { FileStrip } from "@/features/files/file-strip";
@@ -25,7 +25,7 @@ function lineEndingOf(text: string): string | undefined {
 export type TextView = Extract<OpenFile["view"], { kind: "text" }>;
 
 /** A text file: its path strip, file strip, the disk note, the editor (the text is shown as text, never as markup) and
- *  the Save footer, for the draft `d` the page owns (it must know whether edits are held). While the disk's answer is anything but text (gone, another kind, an error) the editor stays if it holds
+ *  the save bar, for the draft `d` the page owns (it must know whether edits are held). While the disk's answer is anything but text (gone, another kind, an error) the editor stays if it holds
  *  unsaved edits or an Undo, and `fallback` shows otherwise. */
 export function TextFile({
   agentRef,
@@ -68,6 +68,12 @@ export function TextFile({
   const onDisk = query.data?.view.kind === "text" && !query.isError;
   if (!onDisk && !d.dirty && !d.hasUndo) return fallback;
   const focusEditor = () => document.getElementById(editorId)?.focus();
+  // The editor is CodeSurface's element by id: the save bar hands focus back to it.
+  const editorRef = {
+    get current() {
+      return document.getElementById(editorId);
+    },
+  };
   const save = () => {
     focusEditor();
     return d.save();
@@ -81,8 +87,6 @@ export function TextFile({
     focusEditor();
     return d.overwrite();
   };
-  // Sticky only while dirty or an outcome shows (DESIGN.md → Page forms): a clean file has no footer.
-  const footer = d.dirty || d.saving || d.outcome.success != null || d.outcome.error != null;
   return (
     <Pane>
       <PathStrip agentRef={agentRef} path={path} linkTarget={file.linkTarget} drill={drill} />
@@ -103,7 +107,7 @@ export function TextFile({
         onOverwrite={() => void overwrite()}
       />
       {/* The editor fills what the strip, note and footer leave; its own scroller keeps the cursor in view. */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-2">
         <CodeSurface
           className="min-h-0 flex-1 [&_.cm-editor]:h-full [&_.cm-editor]:min-h-0"
           id={editorId}
@@ -120,22 +124,22 @@ export function TextFile({
           lineSeparator={lineSeparator}
         />
       </div>
-      {footer && (
-        <div className="shrink-0">
-          <PageFooter
-            outcome={d.outcome}
-            sticky
-            pending={d.saving}
-            canSave={d.dirty && !d.busy}
-            canDiscard={d.dirty && !d.busy}
-            onSave={() => void save()}
-            onDiscard={() => {
-              d.discard();
-              focusEditor();
-            }}
-          />
-        </div>
-      )}
+      {/* Pinned to the pane's bottom, shown only with changes or an outcome (DESIGN.md → Page forms). */}
+      <SaveBar
+        layout="pane"
+        dirty={d.dirty}
+        saving={d.saving}
+        consequence={d.bar.consequence}
+        outcome={d.bar.outcome}
+        outcomeKey={d.bar.outcomeKey}
+        canSave={d.dirty && !d.busy}
+        onSave={() => void save()}
+        onDiscard={() => {
+          d.discard();
+          focusEditor();
+        }}
+        returnFocus={editorRef}
+      />
     </Pane>
   );
 }

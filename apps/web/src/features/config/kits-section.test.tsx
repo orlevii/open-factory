@@ -336,13 +336,13 @@ test("Review Focus 1: moving acme above github says Reordering changes 1 value: 
   // Kits come right after Identity and Run settings.
   const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
   expect(headings.slice(0, 3)).toEqual(["Identity", "Run settings", "Kits"]);
-  const footer = () => document.querySelector("[data-slot=page-footer]") as HTMLElement;
-  expect(footer()).not.toHaveTextContent("Reordering");
+  const footer = () => screen.queryByRole("region", { name: "Save" }) as HTMLElement;
+  expect(footer()).toBeNull();
   await user.click(screen.getByRole("button", { name: "Move acme up" }));
   await waitFor(() => expect(footer()).toHaveTextContent("Reordering changes 1 value: GH_TOKEN."));
   // Keys only: no secret key or display name in the line.
   expect(footer()).not.toHaveTextContent(/acme-bot-token|personal-token|Acme bot/);
   // Moving it back is no reorder at all.
   await user.click(screen.getByRole("button", { name: "Move acme down" }));
-  await waitFor(() => expect(footer()).not.toHaveTextContent("Reordering"));
+  await waitFor(() => expect(footer()).toBeNull());
 });

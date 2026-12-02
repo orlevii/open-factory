@@ -840,7 +840,7 @@ test("editing then Save changes writes the text with the opened hash", async () 
   await userEvent.click(editor);
   await userEvent.keyboard("!!");
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
-  expect(await screen.findByText("Saved")).toBeInTheDocument();
+  expect(await screen.findByText("Saved.")).toBeInTheDocument();
   const put = api.calls.find((c) => c.method === "PUT");
   expect(put).toEqual({ method: "PUT", url: putUrl, body: "!!hi" });
   expect(screen.getByRole("textbox", { name: "todo.md" })).toHaveFocus();
@@ -850,7 +850,7 @@ test("Mod-s saves", async () => {
   const { api, editor } = await openTodo("hi", putSaved);
   await userEvent.click(editor);
   await userEvent.keyboard("x{Control>}s{/Control}");
-  expect(await screen.findByText("Saved")).toBeInTheDocument();
+  expect(await screen.findByText("Saved.")).toBeInTheDocument();
   expect(api.calls.filter((c) => c.method === "PUT")).toHaveLength(1);
 });
 
@@ -944,7 +944,7 @@ test("typing into a CRLF file saves it with its CRLF endings", async () => {
   await userEvent.click(editor);
   await userEvent.keyboard("!");
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
-  expect(await screen.findByText("Saved")).toBeInTheDocument();
+  expect(await screen.findByText("Saved.")).toBeInTheDocument();
   expect(api.calls.find((c) => c.method === "PUT")?.body).toBe("!a\r\nb");
 });
 
@@ -972,7 +972,7 @@ test("a refetch with other line endings mid-edit leaves the next save's endings 
   });
   await userEvent.keyboard("?");
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
-  expect(await screen.findByText("Saved")).toBeInTheDocument();
+  expect(await screen.findByText("Saved.")).toBeInTheDocument();
   expect(api.calls.find((c) => c.method === "PUT")?.body).toBe("!?a\nb");
 });
 
@@ -981,7 +981,7 @@ test("typing into a file with only LF endings saves LF", async () => {
   await userEvent.click(editor);
   await userEvent.keyboard("!");
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
-  expect(await screen.findByText("Saved")).toBeInTheDocument();
+  expect(await screen.findByText("Saved.")).toBeInTheDocument();
   expect(api.calls.find((c) => c.method === "PUT")?.body).toBe("!a\nb");
 });
 
@@ -1001,7 +1001,7 @@ test("typing while a save is in flight leaves the file dirty and not Saved", asy
       "true",
     ),
   );
-  expect(screen.queryByText("Saved")).not.toBeInTheDocument();
+  expect(screen.queryByText("Saved.")).not.toBeInTheDocument();
   expect(screen.getByRole("textbox", { name: "todo.md" })).toHaveTextContent("!?hi");
 });
 
@@ -1015,7 +1015,7 @@ test("Discard is unavailable while a save is in flight", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
   expect(screen.getByRole("button", { name: "Discard" })).toHaveAttribute("aria-disabled", "true");
   land(json({ hash: "h2", size: 3, modifiedAt: "2026-11-30T10:00:00.000Z" }));
-  expect(await screen.findByText("Saved")).toBeInTheDocument();
+  expect(await screen.findByText("Saved.")).toBeInTheDocument();
   expect(screen.getByRole("textbox", { name: "todo.md" })).toHaveTextContent("!hi");
 });
 
@@ -1037,7 +1037,7 @@ test("a conflicting save keeps the edits and doesn't say Saved", async () => {
     ),
   );
   expect(await screen.findByText("This file changed on disk since you opened it.")).toBeVisible();
-  expect(screen.queryByText("Saved")).not.toBeInTheDocument();
+  expect(screen.queryByText("Saved.")).not.toBeInTheDocument();
   expect(screen.getByRole("textbox", { name: "todo.md" })).toHaveTextContent("!!hi");
 });
 
@@ -1113,7 +1113,7 @@ test("saving over an agent's change is a conflict that takes focus", async () =>
     json({ hash: "h3", size: 4, modifiedAt: "2026-11-30T10:00:00.000Z" }),
   );
   await userEvent.click(screen.getByRole("button", { name: "Overwrite" }));
-  expect(await screen.findByText("Saved")).toBeInTheDocument();
+  expect(await screen.findByText("Saved.")).toBeInTheDocument();
   const puts = api.calls.filter((c) => c.method === "PUT");
   expect(puts.at(-1)).toMatchObject({ body: "!!hi", url: expect.stringContaining("baseHash=h2") });
 });
@@ -1134,7 +1134,7 @@ test("a file deleted on disk can be recreated", async () => {
     json({ hash: "h5", size: 4, modifiedAt: "2026-11-30T10:00:00.000Z" }),
   );
   await userEvent.click(screen.getByRole("button", { name: "Recreate file" }));
-  expect(await screen.findByText("Saved")).toBeInTheDocument();
+  expect(await screen.findByText("Saved.")).toBeInTheDocument();
   expect(api.calls.filter((c) => c.method === "PUT").at(-1)?.url).toContain("baseHash=none");
 });
 
@@ -1244,7 +1244,7 @@ test("your own save is not reported as a change on disk", async () => {
   const { api, editor } = await openTodo("hi", putSaved);
   await type(editor, "!!");
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
-  await screen.findByText("Saved");
+  await screen.findByText("Saved.");
   api.on(getUrl, todoAt("!!hi", "h2"));
   await comeBackAndCheck(api);
   expect(screen.queryByText(/Changed on disk/)).toBeNull();
@@ -1263,12 +1263,12 @@ test("recreating a file that vanished leaves the editor with Saved", async () =>
     json({ hash: "h5", size: 4, modifiedAt: "2026-11-30T10:00:00.000Z" }),
   );
   await userEvent.click(screen.getByRole("button", { name: "Recreate file" }));
-  expect(await screen.findByText("Saved")).toBeInTheDocument();
+  expect(await screen.findByText("Saved.")).toBeInTheDocument();
   await act(async () => {
     await new Promise((r) => setTimeout(r, 50));
   });
   expect(screen.getByRole("textbox", { name: "todo.md" })).toHaveTextContent("!!hi");
-  expect(screen.getByText("Saved")).toBeInTheDocument();
+  expect(screen.getByText("Saved.")).toBeInTheDocument();
   expect(screen.queryByText("Nothing at this path")).toBeNull();
   api.on(getUrl, todoAt("!!hi", "h5"));
   await comeBackAndCheck(api);
@@ -1358,7 +1358,7 @@ test("Reload and Overwrite are unavailable while a save is in flight, and Reload
   await userEvent.click(reload);
   expect(gets(api)).toBe(before);
   land(json({ hash: "h4", size: 5, modifiedAt: "2026-11-30T10:00:00.000Z" }));
-  expect(await screen.findByText("Saved")).toBeInTheDocument();
+  expect(await screen.findByText("Saved.")).toBeInTheDocument();
   expect(editor).toHaveTextContent("!!hi");
 });
 
@@ -1388,7 +1388,7 @@ test("a focus check that was already running when your save landed does not repo
   api.on(getUrl, () => disk.promise);
   await comeBack();
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
-  expect(await screen.findByText("Saved")).toBeInTheDocument();
+  expect(await screen.findByText("Saved.")).toBeInTheDocument();
   // The check read the disk before the save; it answers now, with the old text.
   await settleSoon(() => disk.settle(json(textFile("notes/todo.md", "hi", "h1"))));
   expect(screen.queryByText(/Changed on disk/)).toBeNull();
@@ -1428,7 +1428,7 @@ test("Overwrite puts focus in the editor", async () => {
     json({ hash: "h3", size: 4, modifiedAt: "2026-11-30T10:00:00.000Z" }),
   );
   await userEvent.click(screen.getByRole("button", { name: "Overwrite" }));
-  expect(await screen.findByText("Saved")).toBeInTheDocument();
+  expect(await screen.findByText("Saved.")).toBeInTheDocument();
   expect(editor).toHaveFocus();
 });
 
@@ -1438,7 +1438,7 @@ test("Recreate file puts focus in the editor", async () => {
     json({ hash: "h3", size: 4, modifiedAt: "2026-11-30T10:00:00.000Z" }),
   );
   await userEvent.click(screen.getByRole("button", { name: "Recreate file" }));
-  expect(await screen.findByText("Saved")).toBeInTheDocument();
+  expect(await screen.findByText("Saved.")).toBeInTheDocument();
   expect(editor).toHaveFocus();
 });
 
@@ -1480,7 +1480,7 @@ test("a save that lands after leaving the file does not touch the next file", as
     put.settle(json({ hash: "h2", size: 4, modifiedAt: "2026-11-30T10:00:00.000Z" })),
   );
   expect(b).toHaveTextContent("bee");
-  expect(screen.queryByText("Saved")).toBeNull();
+  expect(screen.queryByText("Saved.")).toBeNull();
   expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
 });
 
@@ -1533,7 +1533,7 @@ test("a save that lands after leaving and coming back leaves the re-seeded file 
     put.settle(json({ hash: "h2", size: 4, modifiedAt: "2026-11-30T10:00:00.000Z" })),
   );
   expect(back).toHaveTextContent("hi");
-  expect(screen.queryByText("Saved")).toBeNull();
+  expect(screen.queryByText("Saved.")).toBeNull();
   expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
 });
 

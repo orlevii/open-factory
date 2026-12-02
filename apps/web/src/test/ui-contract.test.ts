@@ -40,3 +40,20 @@ describe("row menus", () => {
     expect(users).toEqual(PICKERS);
   });
 });
+
+describe("save bar", () => {
+  // DESIGN.md → Page forms: a page with one save shows the SaveBar and nothing else says "Save changes" on it. A sheet's
+  // form has its own footer (DESIGN.md → Overlays): name it here.
+  const SHEETS = [
+    "features/account/your-account-sheet.tsx",
+    "features/schedules/schedule-form.tsx",
+  ];
+  test('"Save changes" is rendered only by the SaveBar and the sheet forms', () => {
+    const users = sourceFiles()
+      // A string literal or JSX text, not a comment that names the button.
+      .filter((f) => /["'`>]\s*Save changes\s*["'`<]/.test(readFileSync(f, "utf8")))
+      .map((f) => f.replace(`${SRC}/`, ""))
+      .sort();
+    expect(users).toEqual(["components/save-bar.tsx", ...SHEETS].sort());
+  });
+});

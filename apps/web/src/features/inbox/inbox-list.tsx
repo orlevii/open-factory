@@ -229,8 +229,12 @@ export function InboxList({
   if (rows.length === 0)
     return (
       <>
-        {steps}
-        {!steps && <EmptyState inRows text="Nothing in your inbox." />}
+        {steps ?? (
+          <div className="grid gap-4">
+            <InstallStrip />
+            <EmptyState inRows text="Nothing in your inbox." />
+          </div>
+        )}
       </>
     );
 

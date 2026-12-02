@@ -49,6 +49,7 @@ Status: APPROVED by Or Levi on 2026-12-02 (frozen copy). Author: Designer. Basis
 - Copy:
   - Android: "Install Open Factory for one-tap access and notifications." [Not now] [Install]
   - iPhone: "Add Open Factory to your Home Screen for notifications and one-tap access." [Not now] [Show me]
+- Shows on an empty Inbox too (above the empty line); hidden only while the first-run setup steps show.
 - It is a plain row at the top of the Inbox list, present on first paint or not at all in that visit, so it never pushes rows the user is already reading. No animation; dismissing removes it instantly (the pointer was on the strip's own button, not on a row).
 - Android Install: calls the stashed prompt. Accepted: the strip goes. Dismissed in the native dialog: counts as "Not now".
 

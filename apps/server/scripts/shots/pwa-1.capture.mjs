@@ -33,8 +33,18 @@ export default {
   async seed(s) {
     await s.credential({ name: "claude-main", harness: "claude", kind: "api_key" });
     await s.credential({ name: "claude-spare", harness: "claude", kind: "api_key" });
-    await s.agent({ handle: "ada", harness: "claude", credential: "claude-main", displayName: "Ada" });
-    await s.agent({ handle: "bob", harness: "claude", credential: "claude-main", displayName: "Bob" });
+    await s.agent({
+      handle: "ada",
+      harness: "claude",
+      credential: "claude-main",
+      displayName: "Ada",
+    });
+    await s.agent({
+      handle: "bob",
+      harness: "claude",
+      credential: "claude-main",
+      displayName: "Bob",
+    });
     // Enough inbox rows to scroll at 375x800.
     for (let i = 0; i < 16; i++) await s.sql(NOTICE(i % 2 ? "ada" : "bob", 5 + i * 7, i + 1));
     // A held loop: the one notice that opens full-width below 1024px (the BackBar).

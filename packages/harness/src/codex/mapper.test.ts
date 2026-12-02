@@ -585,10 +585,13 @@ describe("usage", () => {
   test("a resumed thread's first report is the baseline", () => {
     const { m } = mapper();
     const { events } = run(m, slice("resume", 1, 28));
-    expect(ofType(events, "usage")[0]).toMatchObject({
+    const [first] = ofType(events, "usage");
+    expect(first).toMatchObject({
+      inputTokens: 150002 - 136813 - (136740 - 123692),
       cachedInputTokens: 136740 - 123692,
       outputTokens: 737 - 709,
     });
+    expect(first).not.toHaveProperty("cacheWriteTokens");
   });
 });
 

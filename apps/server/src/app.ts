@@ -85,6 +85,7 @@ import { messagesRoutes } from "./routes/messages.ts";
 import { principalsRoutes } from "./routes/principals.ts";
 import { profilesRoutes } from "./routes/profiles.ts";
 import { projectsRoutes } from "./routes/projects.ts";
+import { pushRoutes } from "./routes/push.ts";
 import { schedulesRoutes } from "./routes/schedules.ts";
 import { secretsRoutes } from "./routes/secrets.ts";
 import { settingsRoutes } from "./routes/settings.ts";
@@ -131,6 +132,8 @@ declare module "fastify" {
     bus: EventBus;
     presence: Presence;
     push: PushService;
+    /** Delivers Web Push messages (the push routes' Send a test uses it directly). */
+    pushSender: PushSender;
     store: EventStore;
     chat: ChatStore;
     vault: Vault;
@@ -572,14 +575,16 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   const presence = new Presence(() => Date.now());
   app.decorate("presence", presence);
   // Web Push: the VAPID keys derive from the root secret; neither is ever logged.
+  const pushSender =
+    deps.pushSender ?? webPushSender(vapidKeys(config.secretKey), vapidSubject(config.publicUrl));
+  app.decorate("pushSender", pushSender);
   const push = new PushService({
     db: deps.db,
     store,
     agents,
     bus,
     presence,
-    sender:
-      deps.pushSender ?? webPushSender(vapidKeys(config.secretKey), vapidSubject(config.publicUrl)),
+    sender: pushSender,
     now: clock,
     log: app.log,
   });
@@ -746,6 +751,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   await app.register(profilesRoutes);
   await app.register(kitsRoutes);
   await app.register(inboxRoutes);
+  await app.register(pushRoutes);
   await app.register(setupRoutes, { db: deps.db });
   await app.register(loopHoldsRoutes, {
     resume: new LoopResume({ store, guard: loopGuard, router, bus }),

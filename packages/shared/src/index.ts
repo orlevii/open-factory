@@ -36,6 +36,7 @@ export * from "./org-tools.ts";
 export * from "./preview.ts";
 export * from "./principals.ts";
 export * from "./profiles.ts";
+export * from "./push.ts";
 export * from "./ref.ts";
 export * from "./schedules.ts";
 export * from "./schemas.ts";

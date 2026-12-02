@@ -1,0 +1,131 @@
+import { randomUUID } from "node:crypto";
+import { schema } from "@open-factory/db";
+import {
+  pushDeviceSchema,
+  pushDevicesSchema,
+  pushKeySchema,
+  pushSubscribeBodySchema,
+  pushTestBodySchema,
+} from "@open-factory/shared";
+import { fromNodeHeaders } from "better-auth/node";
+import { and, desc, eq } from "drizzle-orm";
+import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
+import { z } from "zod";
+import { requireUser } from "../auth/require-user.ts";
+import { ApiError } from "../errors.ts";
+import { vapidKeys } from "../push/vapid.ts";
+
+const idParams = z.object({ id: z.string().min(1) });
+const notFound = () =>
+  new ApiError(404, "push_subscription_not_found", "That device is not subscribed");
+
+type Row = typeof schema.pushSubscriptions.$inferSelect;
+const deviceOf = (r: Row) => ({
+  id: r.id,
+  endpoint: r.endpoint,
+  deviceName: r.deviceName ?? "",
+  lastNotifiedAt: r.lastNotifiedAt ? r.lastNotifiedAt.toISOString() : null,
+});
+
+/**
+ * Web Push device routes (spec §5): the caller's own devices only. A device that is not the caller's is
+ * indistinguishable from one that does not exist. Endpoints and keys are never logged.
+ */
+export const pushRoutes: FastifyPluginAsyncZod = async (app) => {
+  app.addHook("onRequest", requireUser);
+  const userOf = (req: { user?: { id: string } }) => {
+    if (!req.user) throw new Error("requireUser did not set request.user");
+    return req.user.id;
+  };
+  const { publicKey } = vapidKeys(app.config.secretKey);
+  const { pushSubscriptions: subs } = schema;
+
+  app.get("/api/push/key", { schema: { response: { 200: pushKeySchema } } }, async () => ({
+    publicKey,
+  }));
+
+  app.post(
+    "/api/push/subscriptions",
+    { schema: { body: pushSubscribeBodySchema, response: { 201: pushDeviceSchema } } },
+    async (req, reply) => {
+      const userId = userOf(req);
+      const session = await app.auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
+      if (!session) throw new ApiError(401, "unauthorized", "Not signed in");
+      const b = req.body;
+      // What is unread now counts as seen BEFORE the row exists: a change in between must never push the
+      // waiting items to the new device.
+      await app.push.baseline(userId);
+      const values = {
+        userId,
+        sessionId: session.session.id,
+        endpoint: b.endpoint,
+        p256dh: b.keys.p256dh,
+        auth: b.keys.auth,
+        deviceName: b.deviceName,
+        timeZone: b.timeZone,
+      };
+      // The endpoint is the browser: the same browser subscribing as another user moves it to them.
+      const [row] = await app.db
+        .insert(subs)
+        .values({ id: randomUUID(), ...values })
+        .onConflictDoUpdate({ target: subs.endpoint, set: values })
+        .returning();
+      if (!row) throw new Error("push subscription upsert returned no row");
+      return reply.code(201).send(deviceOf(row));
+    },
+  );
+
+  app.get(
+    "/api/push/subscriptions",
+    { schema: { response: { 200: pushDevicesSchema } } },
+    async (req) => {
+      const rows = await app.db
+        .select()
+        .from(subs)
+        .where(eq(subs.userId, userOf(req)))
+        .orderBy(desc(subs.createdAt), desc(subs.id));
+      return { devices: rows.map(deviceOf) };
+    },
+  );
+
+  app.delete(
+    "/api/push/subscriptions/:id",
+    { schema: { params: idParams } },
+    async (req, reply) => {
+      const gone = await app.db
+        .delete(subs)
+        .where(and(eq(subs.id, req.params.id), eq(subs.userId, userOf(req))))
+        .returning({ id: subs.id });
+      if (gone.length === 0) throw notFound();
+      return reply.code(204).send();
+    },
+  );
+
+  // "Send a test": ignores window visibility and never touches last notified.
+  app.post("/api/push/test", { schema: { body: pushTestBodySchema } }, async (req, reply) => {
+    const [row] = await app.db
+      .select()
+      .from(subs)
+      .where(and(eq(subs.endpoint, req.body.endpoint), eq(subs.userId, userOf(req))));
+    if (!row?.p256dh || !row.auth) throw notFound();
+    const { status } = await app.pushSender.send(
+      { endpoint: row.endpoint, p256dh: row.p256dh, auth: row.auth },
+      {
+        title: "Open Factory",
+        body: "Test notification",
+        tag: "test",
+        key: "test",
+        url: "/inbox",
+        itemIds: [],
+      },
+    );
+    if (status === 404 || status === 410) {
+      await app.db.delete(subs).where(eq(subs.id, row.id));
+      throw new ApiError(410, "push_gone", "The push service no longer knows this device");
+    }
+    if (status < 200 || status >= 300) {
+      throw new ApiError(502, "push_failed", "The push service refused the test notification");
+    }
+    return reply.code(204).send();
+  });
+};

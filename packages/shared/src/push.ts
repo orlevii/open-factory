@@ -1,0 +1,34 @@
+import { z } from "zod";
+
+/** True for a time zone the runtime's Intl knows (`Europe/Paris`); the push copy formats dates in it. */
+export function isIanaZone(zone: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const pushKeySchema = z.object({ publicKey: z.string() });
+
+/** A browser's PushSubscription plus the label and time zone Settings shows. The endpoint must be https. */
+export const pushSubscribeBodySchema = z.object({
+  endpoint: z.url().refine((u) => u.startsWith("https://"), "Endpoint must be an https URL"),
+  keys: z.object({ p256dh: z.string().min(1).max(200), auth: z.string().min(1).max(100) }),
+  deviceName: z.string().min(1).max(80),
+  timeZone: z.string().refine(isIanaZone, "Not a time zone"),
+});
+export type PushSubscribeBody = z.infer<typeof pushSubscribeBodySchema>;
+
+export const pushDeviceSchema = z.object({
+  id: z.string(),
+  endpoint: z.string(),
+  deviceName: z.string(),
+  lastNotifiedAt: z.string().nullable(),
+});
+export type PushDevice = z.infer<typeof pushDeviceSchema>;
+
+export const pushDevicesSchema = z.object({ devices: z.array(pushDeviceSchema) });
+
+export const pushTestBodySchema = z.object({ endpoint: z.string().min(1) });

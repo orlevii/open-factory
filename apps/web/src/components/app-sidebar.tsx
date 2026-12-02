@@ -26,7 +26,6 @@ import {
 import { TruncTooltip } from "@/components/agent-chip";
 import {
   DropdownMenu,
-  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -56,7 +55,12 @@ import { SidebarAgentTree } from "@/features/agents/sidebar-tree";
 import { useIsLiveAgent } from "@/features/agents/use-agent-index";
 import { useUnreadCount } from "@/features/inbox/api";
 import { openAddToHome, promptInstall, useInstall } from "@/features/install/install-state";
-import { resetPush, turnOff, turnOn, usePushState } from "@/features/notifications/push-state";
+import {
+  type PushState,
+  resetPush,
+  usePushState,
+  useSyncSettled,
+} from "@/features/notifications/push-state";
 import { openPalette, prefetchPaletteData } from "@/features/palette/command-palette";
 import { resetUploads } from "@/features/session/uploads";
 import { resetSignIn } from "@/features/settings/sign-in/use-sign-in";
@@ -78,6 +82,24 @@ const themes = [
   { value: "light", label: "Light", icon: Sun },
   { value: "dark", label: "Dark", icon: Moon },
 ] as const satisfies readonly { value: ThemePreference; label: string; icon: unknown }[];
+
+/** The Notifications row's trailing word. Nothing where the browser can't take push, or before the first sync
+ *  has read the browser (the store's "off" is only a starting value then). */
+function pushStateLabel(push: PushState): string | undefined {
+  switch (push.kind) {
+    case "on":
+      return "On";
+    case "blocked":
+      return "Blocked";
+    case "install-first":
+      return "Install first";
+    case "unsupported":
+    case "turning-on":
+      return undefined;
+    default:
+      return "Off";
+  }
+}
 
 const nav = [
   { to: "/inbox", label: "Inbox", icon: Inbox },
@@ -131,15 +153,15 @@ export function AppSidebar() {
   const { data: unread = 0 } = useUnreadCount();
   const push = usePushState();
   const install = useInstall();
-  // Interim: Task 20 replaces this row with the full Notifications row and sheet.
-  const pushSwitchShown = push.kind !== "unsupported" && push.kind !== "install-first";
+  const pushSettled = useSyncSettled();
+  const pushLabel = pushSettled ? pushStateLabel(push) : undefined;
 
   async function signOut() {
     // In-flight uploads stop and every file of this user is dropped from memory (U3 §13.5).
     resetUploads();
     resetSheets();
-    // This browser forgets its push switch and drops its subscription.
-    void resetPush();
+    // This browser forgets its push switch and drops its subscription, before the session goes.
+    await resetPush();
     resetDrafts();
     // Every sign-in wait loop stops and this tab forgets which attempts it submitted (I3 §8.3, R3).
     resetSignIn();
@@ -364,41 +386,31 @@ export function AppSidebar() {
                     </DropdownMenuRadioItem>
                   ))}
                 </DropdownMenuRadioGroup>
-                {pushSwitchShown && (
-                  <>
-                    <DropdownMenuSeparator />
-                    {/* preventDefault keeps the menu open, so the description under the switch is seen. */}
-                    <DropdownMenuCheckboxItem
-                      checked={push.kind === "on"}
-                      onSelect={(e) => {
-                        e.preventDefault();
-                        void (push.kind === "on" ? turnOff() : turnOn());
-                      }}
-                    >
-                      <Bell aria-hidden="true" />
-                      Browser notifications
-                    </DropdownMenuCheckboxItem>
-                    {push.kind === "blocked" && (
-                      <p className="px-2 pb-1 text-xs text-muted-foreground">
-                        Blocked by your browser. Allow notifications for this site to turn them on.
-                      </p>
-                    )}
-                  </>
-                )}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onSelect={() => {
+                    closeMobile();
+                    openSheet({ kind: "notifications" });
+                  }}
+                  {...sheetIntent("notifications")}
+                >
+                  <Bell aria-hidden="true" />
+                  Notifications
+                  {pushLabel && (
+                    <span className="ml-auto text-xs text-muted-foreground">{pushLabel}</span>
+                  )}
+                </DropdownMenuItem>
                 {install.kind !== "none" && !install.installed && (
-                  <>
-                    {!pushSwitchShown && <DropdownMenuSeparator />}
-                    <DropdownMenuItem
-                      onSelect={() => {
-                        closeMobile();
-                        if (install.kind === "ios") openAddToHome();
-                        else void promptInstall();
-                      }}
-                    >
-                      <Download aria-hidden="true" />
-                      Install app
-                    </DropdownMenuItem>
-                  </>
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      closeMobile();
+                      if (install.kind === "ios") openAddToHome();
+                      else void promptInstall();
+                    }}
+                  >
+                    <Download aria-hidden="true" />
+                    Install app
+                  </DropdownMenuItem>
                 )}
                 <DropdownMenuSeparator />
                 <DropdownMenuItem

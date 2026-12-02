@@ -1,6 +1,7 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { resetSheets } from "@/features/sheets/sheet-store";
 import { installInputModality } from "@/lib/input-modality";
 import type { WsOptions, WsStatus } from "@/lib/ws";
 import { fakeMatchMedia } from "@/test/fake-match-media";
@@ -28,6 +29,12 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  // Unmount while the faked browser is still there: the shell's cleanups use it.
+  cleanup();
+  resetSheets();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  for (const name of ["standalone", "serviceWorker"]) Reflect.deleteProperty(navigator, name);
 });
 
 test("/ opens the Inbox in place of Home: the entry is replaced, and no screen is titled Home", async () => {
@@ -445,7 +452,7 @@ test("the user menu offers Install app only when the browser can install", async
   const labels = within(menu)
     .getAllByRole("menuitem")
     .map((m) => m.textContent);
-  expect(labels).toEqual(["Install app", "Your account", "Sign out"]);
+  expect(labels).toEqual(["Notifications", "Install app", "Your account", "Sign out"]);
   const radios = within(menu).getAllByRole("menuitemradio");
   expect(radios.at(-1)?.compareDocumentPosition(within(menu).getByText("Install app"))).toBe(
     Node.DOCUMENT_POSITION_FOLLOWING,
@@ -514,4 +521,123 @@ test("on a phone, Install app closes the nav drawer and opens the Add to Home Sc
     ua.mockRestore();
     window.matchMedia = original;
   }
+});
+
+const PUSH_KEY = Uint8Array.from([4, 1, 2, 3, 250, 251, 252, 253]);
+const THIS_ENDPOINT = "https://push.example/this";
+const ANDROID_UA =
+  "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36";
+
+type Browser = {
+  ua?: string;
+  standalone?: boolean;
+  permission?: NotificationPermission;
+  subscribed?: boolean;
+};
+
+/** Fakes only the browser's edges (Notification, the PushManager, the user agent) and the push endpoints. */
+function pushBrowser(o: Browser = {}, signedOut = () => false) {
+  const unsubscribe = vi.fn(async () => true);
+  const sub = {
+    endpoint: THIS_ENDPOINT,
+    options: { applicationServerKey: PUSH_KEY.slice().buffer },
+    toJSON: () => ({ endpoint: THIS_ENDPOINT, keys: { p256dh: "p", auth: "a" } }),
+    unsubscribe,
+  };
+  vi.stubGlobal("Notification", {
+    permission: o.permission ?? "default",
+    requestPermission: async () => "granted",
+  });
+  vi.stubGlobal("isSecureContext", true);
+  vi.stubGlobal("PushManager", class {});
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue(o.ua ?? ANDROID_UA);
+  for (const [name, value] of Object.entries({
+    standalone: o.standalone,
+    serviceWorker: {
+      addEventListener() {},
+      removeEventListener() {},
+      ready: Promise.resolve({
+        pushManager: { getSubscription: async () => (o.subscribed ? sub : null) },
+      }),
+    },
+  }))
+    Object.defineProperty(navigator, name, { configurable: true, value });
+  const key = btoa(String.fromCharCode(...PUSH_KEY))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replace(/=+$/, "");
+  mockApi({
+    "GET /api/me": () =>
+      signedOut()
+        ? json({ error: { code: "unauthorized", message: "no session" } }, 401)
+        : json(alice.user),
+    "GET /api/push/key": () => json({ publicKey: key }),
+    "GET /api/push/subscriptions": () =>
+      json({
+        devices: o.subscribed
+          ? [{ id: "d1", endpoint: THIS_ENDPOINT, deviceName: "Phone", lastNotifiedAt: null }]
+          : [],
+      }),
+  });
+  return { unsubscribe };
+}
+
+test.each([
+  ["on", { subscribed: true }, "On"],
+  ["off", {}, "Off"],
+  ["blocked", { permission: "denied" as const }, "Blocked"],
+  ["install first", { ua: IPHONE_UA }, "Install first"],
+] satisfies [string, Browser, string][])(
+  "the user menu always lists Notifications with its state (%s), and it opens the sheet",
+  async (_name, browser, trailing) => {
+    pushBrowser(browser);
+    const { resetPush } = await import("@/features/notifications/push-state");
+    await resetPush();
+    renderApp("/agents", alice);
+    const menu = await openUserMenu();
+    const item = within(menu).getByRole("menuitem", { name: /^Notifications/ });
+    await waitFor(() => expect(item).toHaveTextContent(`Notifications${trailing}`));
+    const labels = within(menu)
+      .getAllByRole("menuitem")
+      .map((m) => m.textContent?.replace(trailing, ""))
+      .filter((label) => label !== "Install app");
+    expect(labels).toEqual(["Notifications", "Your account", "Sign out"]);
+    await userEvent.click(item);
+    expect(await screen.findByRole("dialog", { name: "Notifications" })).toBeInTheDocument();
+    await resetPush();
+  },
+);
+
+test("the Notifications row stays and shows no state in a browser without push", async () => {
+  vi.stubGlobal("PushManager", undefined);
+  mockApi({ "GET /api/me": () => json(alice.user) });
+  const { resetPush } = await import("@/features/notifications/push-state");
+  await resetPush();
+  renderApp("/agents", alice);
+  const menu = await openUserMenu();
+  const item = await within(menu).findByRole("menuitem", { name: "Notifications" });
+  expect(item).toHaveTextContent(/^Notifications$/);
+});
+
+test("signing out removes this device's subscription in the browser", async () => {
+  let out = false;
+  const { unsubscribe } = pushBrowser({ subscribed: true }, () => out);
+  const { resetPush } = await import("@/features/notifications/push-state");
+  await resetPush();
+  const { router } = renderApp("/agents", alice);
+  const { authClient } = await import("@/lib/auth-client");
+  Object.assign(authClient, {
+    signOut: vi.fn(async () => {
+      out = true;
+      return {};
+    }),
+  });
+  const menu = await openUserMenu();
+  await waitFor(() =>
+    expect(within(menu).getByRole("menuitem", { name: /^Notifications/ })).toHaveTextContent("On"),
+  );
+  await userEvent.click(within(menu).getByRole("menuitem", { name: "Sign out" }));
+  await waitFor(() => expect(unsubscribe).toHaveBeenCalled());
+  await waitFor(() => expect(router.state.location.pathname).toBe("/sign-in"));
+  await waitFor(() => expect(router.state.status).toBe("idle"));
 });

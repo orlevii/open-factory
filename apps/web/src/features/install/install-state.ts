@@ -79,6 +79,9 @@ export function startInstallWatch(): void {
     refresh();
   });
   writeHint("of-install-hint", recordDay(readHint("of-install-hint"), new Date()));
+  // The notify hint counts the days the installed app is used, so its first launch is already day one.
+  if (isStandalone())
+    writeHint("of-notify-hint", recordDay(readHint("of-notify-hint"), new Date()));
   refresh();
 }
 

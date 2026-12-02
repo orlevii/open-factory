@@ -14,6 +14,7 @@ import { EmptyState } from "@/components/empty-state";
 import { ErrorLine } from "@/components/error-line";
 import { Button } from "@/components/ui/button";
 import { InstallStrip } from "@/features/install/install-strip";
+import { NotifyStrip } from "@/features/notifications/notify-strip";
 import { requestComposerFocus } from "@/features/session/session-commands";
 import { SetupBlock } from "@/features/setup/setup-steps";
 import { onRowKeyDown } from "@/lib/row-nav";
@@ -232,6 +233,7 @@ export function InboxList({
         {steps ?? (
           <div className="grid gap-4">
             <InstallStrip ruled />
+            <NotifyStrip ruled />
             <EmptyState inRows text="Nothing in your inbox." />
           </div>
         )}
@@ -249,6 +251,7 @@ export function InboxList({
       <div className="grid gap-4">
         {steps}
         <InstallStrip />
+        <NotifyStrip />
         <ul
           ref={list}
           aria-label="Inbox"

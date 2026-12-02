@@ -6,6 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { visibleControls } from "@/components/untrusted-text";
 import { folderQuery } from "@/features/files/api";
 import { ancestorsOf, nameOf, parentOf } from "@/features/files/paths";
+import { useFileRoot } from "@/features/files/root";
 
 const heading = "font-heading text-base leading-5 font-semibold tracking-[-0.01em]";
 const muted = "text-[0.8125rem] leading-[1.125rem] text-muted-foreground";
@@ -28,19 +29,12 @@ export function WorkspaceDeleted({ agentRef, name }: { agentRef: string; name: s
  * The path isn't there: offers the deepest existing folder above it. The caller already holds the
  * parent's listing (`parentExists`), so the folders above the parent are probed here, in parallel.
  */
-export function NothingHere({
-  agentRef,
-  path,
-  parentExists,
-}: {
-  agentRef: string;
-  path: string;
-  parentExists: boolean;
-}) {
+export function NothingHere({ path, parentExists }: { path: string; parentExists: boolean }) {
+  const root = useFileRoot();
   const parent = parentOf(path);
   const ancestors = ancestorsOf(parent);
   const probes = useQueries({
-    queries: ancestors.map((a) => ({ ...folderQuery(agentRef, a), retry: false })),
+    queries: ancestors.map((a) => ({ ...folderQuery(root, a), retry: false })),
   });
   const settled = probes.every((p) => !p.isPending);
   const deepest = parentExists ? parent : ancestors.findLast((_, i) => probes[i]?.isSuccess);
@@ -48,12 +42,8 @@ export function NothingHere({
     <div className="grid max-w-xl gap-3 py-2">
       <h2 className={heading}>Nothing at this path</h2>
       {settled && deepest !== undefined && (
-        <Link
-          to="/agents/$ref/files/$"
-          params={{ ref: agentRef, _splat: deepest }}
-          className="w-fit text-sm underline-offset-4 hover:underline"
-        >
-          Open {deepest === "" ? "Files" : visibleControls(nameOf(deepest))}
+        <Link {...root.href(deepest)} className="w-fit text-sm underline-offset-4 hover:underline">
+          Open {deepest === "" ? root.label : visibleControls(nameOf(deepest))}
         </Link>
       )}
     </div>

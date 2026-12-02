@@ -6,12 +6,12 @@ import { type ReactNode, useEffect, useId, useRef } from "react";
 import { CodeSurface } from "@/components/code-editor/code-surface";
 import { SaveBar } from "@/components/save-bar";
 import { CONFIG_PAGE_COPY } from "@/features/config/messages";
-import { rawUrl } from "@/features/files/api";
 import { DiskNote } from "@/features/files/disk-note";
 import { FileStrip } from "@/features/files/file-strip";
 import { Pane } from "@/features/files/pane";
 import { PathStrip } from "@/features/files/path-strip";
 import { nameOf } from "@/features/files/paths";
+import { useFileRoot } from "@/features/files/root";
 import type { useFileDraft } from "@/features/files/use-file-draft";
 
 const NO_DIAGNOSTICS: [] = [];
@@ -28,7 +28,6 @@ export type TextView = Extract<OpenFile["view"], { kind: "text" }>;
  *  the save bar, for the draft `d` the page owns (it must know whether edits are held). While the disk's answer is anything but text (gone, another kind, an error) the editor stays if it holds
  *  unsaved edits or an Undo, and `fallback` shows otherwise. */
 export function TextFile({
-  agentRef,
   path,
   text,
   query,
@@ -36,7 +35,6 @@ export function TextFile({
   drill,
   fallback,
 }: {
-  agentRef: string;
   path: string;
   /** The latest text this path showed. */
   text: { file: OpenFile; view: TextView };
@@ -48,6 +46,7 @@ export function TextFile({
   /** What the query's current answer shows when it isn't text and nothing needs the editor. */
   fallback: ReactNode;
 }) {
+  const root = useFileRoot();
   const { file } = text;
   const name = nameOf(path);
   const nameId = useId();
@@ -89,13 +88,13 @@ export function TextFile({
   };
   return (
     <Pane>
-      <PathStrip agentRef={agentRef} path={path} linkTarget={file.linkTarget} drill={drill} />
+      <PathStrip path={path} linkTarget={file.linkTarget} drill={drill} />
       <FileStrip
         name={name}
         nameId={nameId}
         size={file.size}
         modifiedAt={file.modifiedAt}
-        download={rawUrl(agentRef, path, true)}
+        download={root.rawUrl(path, true)}
       />
       <DiskNote
         query={query}

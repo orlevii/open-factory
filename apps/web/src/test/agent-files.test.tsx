@@ -4,6 +4,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { openFileQuery } from "@/features/files/api";
+import { workspaceRoot } from "@/features/files/workspace-root";
 import { entry, filesApi, imageFile, listing, opaqueFile, textFile } from "@/test/files-fixtures";
 import { type Handler, json, mockApi } from "@/test/mock-api";
 import { stubPageWidth } from "@/test/page-width";
@@ -234,7 +235,10 @@ test("opening a file whose older answer is cached shows the disk as it is now", 
   stubPageWidth(700);
   const { queryClient } = renderApp(`/agents/${ref}/files`, alice);
   const link = await screen.findByRole("link", { name: "a.txt, file" });
-  queryClient.setQueryData(openFileQuery(ref, "a.txt").queryKey, textFile("a.txt", "old", "h1"));
+  queryClient.setQueryData(
+    openFileQuery(workspaceRoot(ref), "a.txt").queryKey,
+    textFile("a.txt", "old", "h1"),
+  );
   await userEvent.click(link);
   const editor = await screen.findByRole("textbox", { name: "a.txt" });
   expect(editor).toHaveTextContent("new");
@@ -966,7 +970,7 @@ test("a refetch with other line endings mid-edit leaves the next save's endings 
   await userEvent.keyboard("!");
   await act(async () => {
     queryClient.setQueryData(
-      openFileQuery(ref, "notes/todo.md").queryKey,
+      openFileQuery(workspaceRoot(ref), "notes/todo.md").queryKey,
       textFile("notes/todo.md", "a\r\nb", "h9"),
     );
   });

@@ -10,12 +10,12 @@ import { visibleControls } from "@/components/untrusted-text";
 import { folderQuery } from "@/features/files/api";
 import { formatCount } from "@/features/files/format";
 import { ancestorsOf, joinPath, segmentsOf } from "@/features/files/paths";
+import { useFileRoot } from "@/features/files/root";
 import { useTreeKeys, type VisibleRow } from "@/features/files/use-tree-keys";
 
 type Result = UseQueryResult<FolderListing>;
 
 type Tree = {
-  agentRef: string;
   openPath: string;
   expanded: ReadonlySet<string>;
   results: ReadonlyMap<string, Result>;
@@ -47,7 +47,8 @@ function visibleRows(
   return out;
 }
 
-export function FileTree({ agentRef, openPath }: { agentRef: string; openPath: string }) {
+export function FileTree({ openPath }: { openPath: string }) {
+  const root = useFileRoot();
   const navigate = useNavigate();
   const box = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(() => new Set(ancestorsOf(openPath)));
@@ -60,7 +61,7 @@ export function FileTree({ agentRef, openPath }: { agentRef: string; openPath: s
   }
   // One query per open folder, all started together: a deep link never waits level by level.
   const folders = ["", ...[...expanded].filter((p) => p !== "")];
-  const queries = useQueries({ queries: folders.map((f) => folderQuery(agentRef, f)) });
+  const queries = useQueries({ queries: folders.map((f) => folderQuery(root, f)) });
   const results = new Map(folders.map((f, i) => [f, queries[i] as Result]));
   const rows = visibleRows("", expanded, results);
   // A focused row that vanished (its parent collapsed) falls back to its nearest visible ancestor.
@@ -82,7 +83,7 @@ export function FileTree({ agentRef, openPath }: { agentRef: string; openPath: s
     if (isFolder) set(path, true);
     // The open item again is no navigation: it would only ask the leave question for nothing.
     if (path === openPath) return;
-    void navigate({ to: "/agents/$ref/files/$", params: { ref: agentRef, _splat: path } });
+    void navigate(root.href(path));
   };
   const onKeyDown = useTreeKeys(rows, focused, {
     focus: (path) =>
@@ -94,7 +95,6 @@ export function FileTree({ agentRef, openPath }: { agentRef: string; openPath: s
     open: (path) => activate(path, rows.find((r) => r.path === path)?.isFolder ?? false),
   });
   const tree: Tree = {
-    agentRef,
     openPath,
     expanded,
     results,
@@ -107,7 +107,7 @@ export function FileTree({ agentRef, openPath }: { agentRef: string; openPath: s
     <div
       ref={box}
       role="tree"
-      aria-label="Files"
+      aria-label={root.label}
       className="min-h-0 w-56 shrink-0 overflow-y-auto border-r pt-1"
       onKeyDown={onKeyDown}
     >

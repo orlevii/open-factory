@@ -10,23 +10,17 @@ import {
 import { Button } from "@/components/ui/button";
 import { visibleControls } from "@/components/untrusted-text";
 import { joinPath, nameOf, parentOf, segmentsOf } from "@/features/files/paths";
+import { useFileRoot } from "@/features/files/root";
 
 const MAX_SEGMENTS = 3;
 const linkClass = "underline-offset-4 hover:underline";
 
 type CrumbData = { name: string; path: string };
 
-function FolderLink({
-  agentRef,
-  path,
-  children,
-}: {
-  agentRef: string;
-  path: string;
-  children: string;
-}) {
+function FolderLink({ path, children }: { path: string; children: string }) {
+  const root = useFileRoot();
   return (
-    <Link to="/agents/$ref/files/$" params={{ ref: agentRef, _splat: path }} className={linkClass}>
+    <Link {...root.href(path)} className={linkClass}>
       {children}
     </Link>
   );
@@ -36,27 +30,26 @@ function FolderLink({
  *  an Up button and a "…" menu of every folder above (the current name is the heading below it); nothing shows at
  *  the root unless the folder is a link. */
 export function PathStrip({
-  agentRef,
   path,
   linkTarget,
   drill,
 }: {
-  agentRef: string;
   path: string;
   linkTarget?: string | undefined;
   drill: boolean;
 }) {
+  const root = useFileRoot();
   const segments = segmentsOf(path);
   const crumbs: CrumbData[] = segments.map((name, i) => ({
     name,
     path: joinPath(segments.slice(0, i + 1)),
   }));
   const current = crumbs.at(-1);
-  const ancestors: CrumbData[] = [{ name: "Files", path: "" }, ...crumbs.slice(0, -1)];
+  const ancestors: CrumbData[] = [{ name: root.label, path: "" }, ...crumbs.slice(0, -1)];
   if (!current && linkTarget === undefined) return null;
   const collapsed = !drill && segments.length > MAX_SEGMENTS;
   const link = (c: CrumbData) => (
-    <FolderLink key={c.path} agentRef={agentRef} path={c.path}>
+    <FolderLink key={c.path} path={c.path}>
       {visibleControls(c.name)}
     </FolderLink>
   );
@@ -70,9 +63,7 @@ export function PathStrip({
       <AdaptiveMenuContent align="start">
         {items.map((c) => (
           <AdaptiveMenuItem key={c.path} asChild>
-            <Link to="/agents/$ref/files/$" params={{ ref: agentRef, _splat: c.path }}>
-              {visibleControls(c.name)}
-            </Link>
+            <Link {...root.href(c.path)}>{visibleControls(c.name)}</Link>
           </AdaptiveMenuItem>
         ))}
       </AdaptiveMenuContent>
@@ -105,9 +96,9 @@ export function PathStrip({
       <div className="flex min-h-6 flex-wrap items-center gap-x-1.5 gap-y-1">
         {drill && current && (
           <Button asChild variant="ghost" size="sm">
-            <Link to="/agents/$ref/files/$" params={{ ref: agentRef, _splat: parent }}>
+            <Link {...root.href(parent)}>
               <ArrowLeft aria-hidden="true" />
-              {parent === "" ? "Files" : visibleControls(nameOf(parent))}
+              {parent === "" ? root.label : visibleControls(nameOf(parent))}
             </Link>
           </Button>
         )}

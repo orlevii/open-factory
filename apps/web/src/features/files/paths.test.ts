@@ -67,6 +67,19 @@ describe("resolveRelative", () => {
     expect(resolveRelative("a/b.md", "./c.md")).toEqual({ path: "a/c.md" });
   });
   test.each([
+    ["a.md", ".", ""],
+    ["sub/a.md", "./#x", "sub"],
+    ["a/b.md", "c/", "a/c"],
+    ["a.md", "a/./b", "a/b"],
+    ["a.md", "x/../y", "y"],
+  ])("resolveRelative(%j, %j) resolves to %j", (from, href, path) => {
+    const r = resolveRelative(from, href);
+    expect(r?.path).toBe(path);
+  });
+  test("decoding happens exactly once: %252e%252e/x is a literal segment, not a parent", () => {
+    expect(resolveRelative("a.md", "%252e%252e/x")).toEqual({ path: "%2e%2e/x" });
+  });
+  test.each([
     ["a.md", "../../x"],
     ["a.md", "../x"],
     ["a/b.md", "../../x"],

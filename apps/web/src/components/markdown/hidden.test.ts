@@ -53,3 +53,37 @@ test("the plugin removes html nodes from the tree and strips characters from tex
   );
   expect(count).toEqual({ comments: 1, html: 1, invisible: 1 });
 });
+
+test("invisible characters in fenced code blocks, their lang and meta are counted and stripped", () => {
+  expect(countHidden("```ts\nconst a = 1;\u202E\n```").invisible).toBe(1);
+  expect(countHidden("```t\u200Bs m\u202Ee\u200Bta\nx\n```").invisible).toBe(3);
+});
+
+test("invisible characters in indented code blocks are counted", () => {
+  expect(countHidden("    if (a\u202E) {}\n").invisible).toBe(1);
+});
+
+test("the plugin strips characters from code node value, lang and meta", () => {
+  const tree = {
+    type: "root",
+    children: [{ type: "code", value: "a\u202Eb", lang: "t\u200Bs", meta: "m\u202Ex" }],
+  };
+  const count = { comments: 0, html: 0, invisible: 0 };
+  remarkHide(count)()(tree);
+  expect(tree.children[0]).toEqual({ type: "code", value: "ab", lang: "ts", meta: "mx" });
+  expect(count.invisible).toBe(3);
+});
+
+test("a comment followed by more html counts as html, not a comment", () => {
+  expect(countHidden("<!-- a --><div>x</div>")).toEqual({ comments: 0, html: 1, invisible: 0 });
+  expect(countHidden("<!-- a --><div>x</div><!-- b -->")).toEqual({
+    comments: 0,
+    html: 1,
+    invisible: 0,
+  });
+});
+
+test("a block made only of comments counts as a comment", () => {
+  expect(countHidden("<!-- a --> <!-- b -->")).toEqual({ comments: 1, html: 0, invisible: 0 });
+  expect(countHidden("  <!-- a -->")).toEqual({ comments: 1, html: 0, invisible: 0 });
+});

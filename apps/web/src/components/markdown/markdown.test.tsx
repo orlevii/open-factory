@@ -450,16 +450,14 @@ describe("root-relative links and images (skill files)", () => {
     expect(container.querySelector("img")).toBeNull();
   });
 
-  test.each([
-    "![e](https://evil/e.png)",
-    "![e](//evil/e.png)",
-    "![e](http://evil/e.png)",
-    "![e](data:image/png;base64,AAAA)",
-  ])("%s stays a link or text, never an img", async (source) => {
-    const { container } = view(source);
-    await waitFor(() => expect(container.textContent).toContain("Image: e"));
-    expect(container.querySelector("img")).toBeNull();
-  });
+  test.each(["![e](//evil/e.png)", "![e](http://evil/e.png)", "![e](data:image/png;base64,AAAA)"])(
+    "%s stays a link or text, never an img",
+    async (source) => {
+      const { container } = view(source);
+      await waitFor(() => expect(container.textContent).toContain("Image: e"));
+      expect(container.querySelector("img")).toBeNull();
+    },
+  );
 
   test("an absolute http image is a link Image: e", async () => {
     view("![e](https://evil/e.png)");
@@ -489,17 +487,25 @@ describe("root-relative links and images (skill files)", () => {
   test("hidden: html and invisible characters are dropped and counted", async () => {
     const hidden = { comments: 0, html: 0, invisible: 0 };
     const { container } = renderInRouter(
-      <Markdown source={"a\u202Eb <!-- c -->\n\n<div>d</div>"} links={links} hidden={hidden} />,
+      <Markdown
+        source={"a\u202Eb <!-- c -->\n\n<div>d</div>\n\n```ts\nlet x\u202E;\n```"}
+        links={links}
+        hidden={hidden}
+        untrusted
+      />,
     );
     await waitFor(() => expect(container.textContent).toContain("ab"));
     expect(container.textContent).not.toContain("\u202E");
-    expect(hidden).toEqual({ comments: 1, html: 1, invisible: 1 });
-    expect(total(hidden)).toBe(3);
+    expect(container.textContent).toContain("let x;");
+    expect(hidden).toEqual({ comments: 1, html: 1, invisible: 2 });
+    expect(total(hidden)).toBe(4);
   });
 
   test("without links, a relative image stays text and a relative link stays a plain anchor (chat, tasks, inbox)", () => {
     const { container } = render(<Markdown source={"![d](./d.png) [b](./b.md)"} />);
     expect(container.querySelector("img")).toBeNull();
     expect(container.textContent).toContain("Image: d");
+    const a = screen.getByRole("link", { name: "b" });
+    expect(a).toHaveAttribute("href", "./b.md");
   });
 });

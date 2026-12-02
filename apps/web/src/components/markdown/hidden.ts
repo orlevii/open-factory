@@ -11,13 +11,18 @@ export const total = (h: HiddenCount): number => h.comments + h.html + h.invisib
 type MdNode = {
   type: string;
   value?: string;
+  lang?: string | null;
+  meta?: string | null;
   title?: string | null;
   alt?: string | null;
   children?: MdNode[];
 };
 type MdastRoot = MdNode;
 
-const COMMENT = /^\s*<!--/;
+const COMMENTS = /<!--[\s\S]*?-->/g;
+
+/** True only when the whole node is comments and whitespace: a comment followed by other markup is html. */
+const isOnlyComments = (html: string): boolean => html.replace(COMMENTS, "").trim() === "";
 
 /** `s` without invisible/bidi/control characters, each one counted. */
 function strip(s: string, count: HiddenCount): string {
@@ -33,8 +38,13 @@ function strip(s: string, count: HiddenCount): string {
 }
 
 function walk(node: MdNode, count: HiddenCount): void {
-  if (typeof node.value === "string" && (node.type === "text" || node.type === "inlineCode"))
+  if (
+    typeof node.value === "string" &&
+    (node.type === "text" || node.type === "inlineCode" || node.type === "code")
+  )
     node.value = strip(node.value, count);
+  if (typeof node.lang === "string") node.lang = strip(node.lang, count);
+  if (typeof node.meta === "string") node.meta = strip(node.meta, count);
   if (typeof node.title === "string") node.title = strip(node.title, count);
   if (typeof node.alt === "string") node.alt = strip(node.alt, count);
   const children = node.children;
@@ -42,7 +52,7 @@ function walk(node: MdNode, count: HiddenCount): void {
   const kept: MdNode[] = [];
   for (const child of children) {
     if (child.type === "html") {
-      if (COMMENT.test(child.value ?? "")) count.comments++;
+      if (isOnlyComments(child.value ?? "")) count.comments++;
       else count.html++;
       continue;
     }
@@ -53,7 +63,7 @@ function walk(node: MdNode, count: HiddenCount): void {
 }
 
 /** Drops `html` nodes (a comment counts as a comment, anything else as html) and removes invisible, bidi and
- *  control characters from text, inline code, link titles and image alts, counting each. The counter is reset
+ *  control characters from text, inline and block code (with lang and meta), link titles and image alts, counting each. The counter is reset
  *  on every run, so a re-render doesn't double it. */
 export function remarkHide(count: HiddenCount): () => (tree: MdastRoot) => void {
   return () => (tree) => {

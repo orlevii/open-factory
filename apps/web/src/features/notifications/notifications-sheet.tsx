@@ -117,27 +117,29 @@ function ThisDevice({ close }: { close: () => void }) {
         </div>
       )}
       {/* On a phone the drawer is as tall as its content, so a state change would move the switch under
-          the finger: the help and the action row below keep the room the tallest state needs (the help
-          is three lines at 375 (blocked: two and a platform line), plus one 32px row). */}
-      <div id={helpId} className={cn("text-sm text-muted-foreground", mobile && "min-h-16")}>
-        {!gated && helpOf(state)}
-      </div>
-      <div className={cn(mobile && "min-h-8")}>
-        {!gated && state.kind === "install-first" && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="-ml-2.5 self-start"
-            onClick={() => {
-              close();
-              openAddToHome();
-            }}
-          >
-            Show me how
-          </Button>
-        )}
-        {settled && state.kind === "on" && <SendTest />}
+          the finger: help and action share one top-aligned block that keeps the room the tallest state needs (three
+          help lines, a gap and a 32px row), so the spare room falls below the action. */}
+      <div className={cn("flex flex-col gap-2", mobile && "min-h-[6.5rem]")}>
+        <div id={helpId} className="text-sm text-muted-foreground">
+          {!gated && helpOf(state)}
+        </div>
+        <div>
+          {!gated && state.kind === "install-first" && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="-ml-2.5 self-start"
+              onClick={() => {
+                close();
+                openAddToHome();
+              }}
+            >
+              Show me how
+            </Button>
+          )}
+          {settled && state.kind === "on" && <SendTest />}
+        </div>
       </div>
     </section>
   );
@@ -258,7 +260,7 @@ function OtherDevices() {
           <li key={device.id} className="flex items-center justify-between gap-3 py-2">
             <div className="min-w-0">
               <p className="truncate text-sm">{label}</p>
-              <p className="text-[13px]/[18px] text-muted-foreground">
+              <p className="text-[0.8125rem]/[1.125rem] text-muted-foreground">
                 {lastNotifiedLabel(device.lastNotifiedAt)}
               </p>
             </div>

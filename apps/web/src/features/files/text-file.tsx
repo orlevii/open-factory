@@ -107,7 +107,7 @@ export function TextFile({
         onOverwrite={() => void overwrite()}
       />
       {/* The editor fills what the strip, note and footer leave; its own scroller keeps the cursor in view. */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-2">
         <CodeSurface
           className="min-h-0 flex-1 [&_.cm-editor]:h-full [&_.cm-editor]:min-h-0"
           id={editorId}

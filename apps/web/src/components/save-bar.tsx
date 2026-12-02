@@ -305,7 +305,7 @@ export function SaveBar({
       <div className={GUTTER[layout]}>
         <div
           className={cn(
-            "flex min-h-12 flex-wrap items-center gap-x-4 gap-y-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] @max-[40rem]:grid @max-[40rem]:grid-cols-[minmax(0,1fr)]",
+            "flex min-h-14 flex-wrap items-center gap-x-4 gap-y-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] @max-[40rem]:grid @max-[40rem]:grid-cols-[minmax(0,1fr)]",
             width,
           )}
         >
@@ -314,7 +314,7 @@ export function SaveBar({
             <div className="ml-auto flex shrink-0 @max-[40rem]:ml-0">
               <Button
                 type="button"
-                className="min-w-32 @max-[40rem]:h-10 @max-[40rem]:w-full"
+                className="h-10 min-w-32 @max-[40rem]:w-full"
                 onClick={() => run(outcome.onReload)}
               >
                 {SAVE_BAR_COPY.reload}
@@ -326,7 +326,7 @@ export function SaveBar({
                 type="button"
                 variant="ghost"
                 aria-disabled={saving || !dirty || undefined}
-                className="min-w-32 @max-[40rem]:h-10"
+                className="h-10 min-w-32"
                 onClick={() => {
                   if (!saving && dirty) run(onDiscard);
                 }}
@@ -343,7 +343,7 @@ export function SaveBar({
                       aria-busy={saving || undefined}
                       aria-describedby={describes ? noteId : undefined}
                       aria-keyshortcuts={shortcut}
-                      className="min-w-32 @max-[40rem]:h-10"
+                      className="h-10 min-w-32"
                       onClick={trySave}
                     >
                       {saving ? <Spinner /> : null}

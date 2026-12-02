@@ -63,8 +63,12 @@ async function iphone(page) {
   }, IPHONE_UA);
 }
 
-/** Setup step: an empty inbox for this page only (the shots share one database and run side by side). */
+/** Setup step: an empty inbox for this page only (the shots share one database and run side by side). The
+ *  sidebar's unread count is answered empty too, so it never says "Inbox 8" beside "Nothing in your inbox.". */
 const emptyInbox = async (page) => {
+  await page.route("**/api/inbox/unread-count", (route) =>
+    route.fulfill({ json: { count: 0, byAgent: {} } }),
+  );
   await page.route("**/api/inbox?*", (route) =>
     route.fulfill({ json: { chats: [], items: [], nextCursor: null } }),
   );

@@ -231,7 +231,7 @@ export function InboxList({
       <>
         {steps ?? (
           <div className="grid gap-4">
-            <InstallStrip above="line" />
+            <InstallStrip ruled />
             <EmptyState inRows text="Nothing in your inbox." />
           </div>
         )}

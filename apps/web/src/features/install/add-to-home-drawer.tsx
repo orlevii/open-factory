@@ -81,7 +81,10 @@ export function AddToHomeDrawer() {
     <Drawer open={open} onOpenChange={(next) => !next && closeAddToHome()}>
       <DrawerContent>
         <DrawerHeader>
-          <DrawerTitle>Add to Home Screen</DrawerTitle>
+          {/* Archivo's word space reads shut after "d" at 16px/600 (2.84px measured), so this title opens it
+              to ~4.1px. Issue #273: a type-system follow-up sets the word space of Archivo headings
+              everywhere (font-heading, recorded in DESIGN.md Typography); this scoped class goes then. */}
+          <DrawerTitle className="[word-spacing:0.08em]">Add to Home Screen</DrawerTitle>
         </DrawerHeader>
         <DrawerDescription className="sr-only">Three steps in Safari.</DrawerDescription>
         <DrawerBody>{LIST}</DrawerBody>

@@ -371,6 +371,22 @@ export async function resetPush(): Promise<void> {
   await quietly(manager().then((pm) => pm.getSubscription().then((sub) => sub?.unsubscribe())));
 }
 
+/**
+ * resetPush, but never longer than `ms`: a service worker that never activates leaves the browser's `ready` pending
+ * for good, and sign-out must not wait on it. The late reset still finishes in the background.
+ */
+export async function resetPushWithin(ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const gaveUp = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, ms);
+  });
+  try {
+    await Promise.race([resetPush(), gaveUp]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 let watching = false;
 /** The shell's half: sync now, then on every focus and permission change. The listeners are installed once. */
 export function startPushWatch(): void {

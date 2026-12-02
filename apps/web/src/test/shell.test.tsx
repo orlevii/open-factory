@@ -533,6 +533,8 @@ type Browser = {
   standalone?: boolean;
   permission?: NotificationPermission;
   subscribed?: boolean;
+  /** Replaces serviceWorker.ready (a worker that never activates never settles it). */
+  ready?: Promise<unknown>;
 };
 
 /** Fakes only the browser's edges (Notification, the PushManager, the user agent) and the push endpoints. */
@@ -556,9 +558,11 @@ function pushBrowser(o: Browser = {}, signedOut = () => false) {
     serviceWorker: {
       addEventListener() {},
       removeEventListener() {},
-      ready: Promise.resolve({
-        pushManager: { getSubscription: async () => (o.subscribed ? sub : null) },
-      }),
+      ready:
+        o.ready ??
+        Promise.resolve({
+          pushManager: { getSubscription: async () => (o.subscribed ? sub : null) },
+        }),
     },
   }))
     Object.defineProperty(navigator, name, { configurable: true, value });
@@ -638,6 +642,58 @@ test("signing out removes this device's subscription in the browser", async () =
   );
   await userEvent.click(within(menu).getByRole("menuitem", { name: "Sign out" }));
   await waitFor(() => expect(unsubscribe).toHaveBeenCalled());
+  await waitFor(() => expect(router.state.location.pathname).toBe("/sign-in"));
+  await waitFor(() => expect(router.state.status).toBe("idle"));
+});
+
+async function signOutFrom(browser: Browser) {
+  let out = false;
+  // Before the faked browser exists, so a worker that never becomes ready cannot hold the setup.
+  const { resetPush } = await import("@/features/notifications/push-state");
+  await resetPush();
+  const fake = pushBrowser(browser, () => out);
+  const { router } = renderApp("/agents", alice);
+  const { authClient } = await import("@/lib/auth-client");
+  const signOut = vi.fn(async () => {
+    out = true;
+    return {};
+  });
+  Object.assign(authClient, { signOut });
+  const menu = await openUserMenu();
+  return {
+    ...fake,
+    router,
+    signOut,
+    item: within(menu).getByRole("menuitem", { name: "Sign out" }),
+  };
+}
+
+test("sign-out unsubscribes this device first and only then ends the session", async () => {
+  let activate = (_: unknown) => {};
+  const ready = new Promise((resolve) => {
+    activate = resolve;
+  });
+  const { unsubscribe, router, signOut, item } = await signOutFrom({ ready });
+  await userEvent.click(item);
+  // The browser's push manager is still unreachable: the session must stay until it answers (or the wait runs out).
+  await new Promise((r) => setTimeout(r, 50));
+  expect(signOut).not.toHaveBeenCalled();
+  activate({ pushManager: { getSubscription: async () => ({ unsubscribe }) } });
+  await waitFor(() => expect(unsubscribe).toHaveBeenCalled());
+  await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/sign-in"));
+  await waitFor(() => expect(router.state.status).toBe("idle"));
+});
+
+test("sign-out still ends the session when no service worker ever becomes ready", async () => {
+  const { router, signOut, item } = await signOutFrom({ ready: new Promise(() => {}) });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  fireEvent.click(item);
+  await vi.advanceTimersByTimeAsync(1999);
+  expect(signOut).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  vi.useRealTimers();
+  await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
   await waitFor(() => expect(router.state.location.pathname).toBe("/sign-in"));
   await waitFor(() => expect(router.state.status).toBe("idle"));
 });

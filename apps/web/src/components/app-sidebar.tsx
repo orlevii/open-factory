@@ -57,7 +57,7 @@ import { useUnreadCount } from "@/features/inbox/api";
 import { openAddToHome, promptInstall, useInstall } from "@/features/install/install-state";
 import {
   type PushState,
-  resetPush,
+  resetPushWithin,
   usePushState,
   useSyncSettled,
 } from "@/features/notifications/push-state";
@@ -74,6 +74,9 @@ import { safeDecode } from "@/lib/safe-decode";
 import { refreshSession, sessionQueryOptions } from "@/lib/session";
 import { setPreference, type ThemePreference, useThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
+
+/** How long sign-out waits for the browser to drop its push subscription before ending the session anyway. */
+const PUSH_RESET_WAIT_MS = 2000;
 
 const newAgentIntent = sheetIntent("new-agent");
 
@@ -161,7 +164,8 @@ export function AppSidebar() {
     resetUploads();
     resetSheets();
     // This browser forgets its push switch and drops its subscription, before the session goes.
-    await resetPush();
+    // Bounded: with no active service worker the browser never answers, and the session must still end.
+    await resetPushWithin(PUSH_RESET_WAIT_MS);
     resetDrafts();
     // Every sign-in wait loop stops and this tab forgets which attempts it submitted (I3 §8.3, R3).
     resetSignIn();

@@ -76,24 +76,19 @@ test("the installed app on a first launch shows Get notified … with Not now an
   expect(screen.getByRole("button", { name: "Turn on" })).toBeInTheDocument();
 });
 
-test("it stays away once permission was answered, the hint is done or it is snoozed", async () => {
-  seed();
-  const blocked = await load({ permission: "denied" });
-  const first = render(<blocked.NotifyStrip />);
-  expect(strip()).toBeNull();
-  first.unmount();
-
-  seed({ ...oneDay, done: true });
-  const done = await load();
-  const second = render(<done.NotifyStrip />);
-  expect(strip()).toBeNull();
-  second.unmount();
-
-  seed({ ...oneDay, dismissals: 1, snoozedUntil: Date.now() + 1000 });
-  const snoozed = await load();
-  render(<snoozed.NotifyStrip />);
-  expect(strip()).toBeNull();
-});
+test.each([
+  ["permission was answered", { permission: "denied" as const }, undefined],
+  ["the hint is done", {}, { ...oneDay, done: true }],
+  ["it is snoozed", {}, { ...oneDay, dismissals: 1, snoozedUntil: Date.now() + 1000 }],
+] satisfies [string, Opts, HintRecord | undefined][])(
+  "it stays away once %s",
+  async (_name, opts, record) => {
+    seed(record);
+    const { NotifyStrip } = await load(opts);
+    render(<NotifyStrip />);
+    expect(strip()).toBeNull();
+  },
+);
 
 test("Turn on runs the switch flow from the click", async () => {
   seed();
@@ -138,17 +133,21 @@ test("a browser tab never shows the notify strip", async () => {
   expect(strip()).toBeNull();
 });
 
-test("the install strip and the notify strip never show together", async () => {
-  seed();
-  localStorage.setItem("of-install-hint", JSON.stringify({ days: ["a", "b"], dismissals: 0 }));
-  const tab = await load({ standalone: false });
+function offerInstall() {
   const e = new Event("beforeinstallprompt", { cancelable: true });
   Object.assign(e, {
     prompt: async () => {},
     userChoice: Promise.resolve({ outcome: "accepted" }),
   });
   act(() => void window.dispatchEvent(e));
-  const inTab = render(
+}
+
+test("in a browser tab only the install strip shows", async () => {
+  seed();
+  localStorage.setItem("of-install-hint", JSON.stringify({ days: ["a", "b"], dismissals: 0 }));
+  const tab = await load({ standalone: false });
+  offerInstall();
+  render(
     <>
       <tab.InstallStrip />
       <tab.NotifyStrip />
@@ -158,9 +157,13 @@ test("the install strip and the notify strip never show together", async () => {
   expect(screen.getByRole("region", { name: "Suggestion" })).toHaveTextContent(
     "Install Open Factory",
   );
-  inTab.unmount();
+});
 
+test("in the installed app only the notify strip shows, even when an install offer arrives", async () => {
+  seed();
+  localStorage.setItem("of-install-hint", JSON.stringify({ days: ["a", "b"], dismissals: 0 }));
   const app = await load({ standalone: true });
+  offerInstall();
   render(
     <>
       <app.InstallStrip />
@@ -174,8 +177,11 @@ test("the install strip and the notify strip never show together", async () => {
 test("a strip that becomes due after first paint does not appear in this visit", async () => {
   seed({ ...oneDay, done: true });
   const { NotifyStrip } = await load();
+  const { turnOff } = await import("./push-state");
   render(<NotifyStrip />);
   seed();
+  // Something else updates the store after the hint became due: the strip must stay as first decided.
+  await act(() => turnOff());
   expect(strip()).toBeNull();
 });
 

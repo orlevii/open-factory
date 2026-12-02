@@ -482,3 +482,43 @@ describe("this browser's own endpoint", () => {
     expect(spy).toHaveBeenCalledWith({ queryKey: ["push-devices"] });
   });
 });
+
+describe("resetPushWithin", () => {
+  afterEach(() => vi.useRealTimers());
+
+  async function load(ready: Promise<unknown>) {
+    const unsubscribe = vi.fn(async () => true);
+    vi.stubGlobal("navigator", {
+      userAgent: ANDROID,
+      maxTouchPoints: 0,
+      standalone: true,
+      serviceWorker: {
+        ready: ready.then(() => ({
+          pushManager: { getSubscription: async () => ({ unsubscribe }) },
+        })),
+      },
+    });
+    vi.resetModules();
+    return { push: await import("./push-state"), unsubscribe };
+  }
+
+  test("returns at the limit when the service worker never becomes ready, and leaves no timer behind", async () => {
+    vi.useFakeTimers();
+    const { push } = await load(new Promise(() => {}));
+    let done = false;
+    void push.resetPushWithin(2000).then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(done).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test("when the reset finishes first it has dropped the subscription and clears the timer", async () => {
+    vi.useFakeTimers();
+    const { push, unsubscribe } = await load(Promise.resolve());
+    await push.resetPushWithin(2000);
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});

@@ -10,7 +10,7 @@
 
 **Spec:** of-cpo's approved design for T-11 part 3, quoted in full in "Design (verbatim)" at the end of this file. There is no separate spec document. Prior art: `docs/superpowers/plans/2026-11-30-workspace-file-browser-{1-server,2-web}.md` (#235/#236).
 
-**Branch:** `feat/skill-browser` in `/home/ubuntu/projects/open-factory/.worktrees/skills` (from `origin/slim/latest-state`). The PR targets `fix/save-bar` (part 1, the save bar). **One PR, 21 tasks** (Task 0 to Task 20). Natural split if it must be two PRs: Tasks 0–9 (server, extraction, MarkdownFile on Files) and then Tasks 10–20 (the skill page).
+**Branch:** `feat/skill-browser` in `/home/ubuntu/projects/open-factory/.worktrees/skills` (based directly on `origin/fix/save-bar`, which sits on main after #253 merged). The PR targets `fix/save-bar` (part 1, the save bar). **One PR, 21 tasks** (Task 0 to Task 20). Natural split if it must be two PRs: Tasks 0–9 (server, extraction, MarkdownFile on Files) and then Tasks 10–20 (the skill page).
 
 ## Gaps (the design is silent or contradicts the code; defaults chosen, flagged for of-cpo)
 
@@ -33,7 +33,7 @@
 ## Global Constraints
 
 - **Commits:** `env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL git commit -m "…"`. **No Co-Authored-By trailer.** Check with `git log -1 --format='%an%n%B'`: the author is Or Levi and there is no trailer. One commit per task unless a step says otherwise.
-- **Never merge** (Task 0's merge of `origin/fix/save-bar` is the one exception), **never force-push**, never push before Task 19.
+- **Never merge**, **never force-push**, never push before Task 19.
 - **No backward compatibility (AGENTS.md, ADR 0028):** the text-only `GET …/file`, `skillFileQuerySchema`, `skillFileTextSchema`, `skillFileQueryOptions`, `usedByProfiles`, the detail's `files`/`skillMd`/`skillMdCut`, the skill peek, `FileView` and the `skill` peek kind are deleted, not aliased.
 - **No @mentions** in files, commits or GitHub. Use plain names.
 - **Never print env or secret values** (`GH_TOKEN`, `OPENAI_API_KEY`, `DATABASE_URL` contents in logs).
@@ -57,15 +57,14 @@
 
 ---
 
-### Task 0: Merge the save bar and set up
+### Task 0: Set up
 
-**Files:** none (a merge commit).
+**Files:** none. The branch already sits on `origin/fix/save-bar` (the save bar is in), so there is nothing to merge.
 
-- [ ] **Step 1:** `cd /home/ubuntu/projects/open-factory/.worktrees/skills && git fetch origin && git branch -r | grep -x '  origin/fix/save-bar'`. If it's missing, **stop and ask the tech lead** (fix/save-bar not pushed yet).
-- [ ] **Step 2:** `git merge --no-ff origin/fix/save-bar` (a normal merge commit. Run it under `env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL`, with the default message and no trailer). Resolve no conflicts by hand without asking: the branch has no edits of its own yet, so a conflict means the bases differ.
-- [ ] **Step 3:** `pnpm install`, then `pnpm lint 2>&1 | tail -3` and record the warning count in your notes.
-- [ ] **Step 4:** Check that the save-bar shapes are what this plan assumes: `components/save-bar.tsx` exports `SaveBar` (with `layout="pane"`) and `SaveBarSlot`, `use-file-draft.ts` returns `bar: { outcome, consequence, outcomeKey }`, and `text-file.tsx` renders `<SaveBar layout="pane" …>`. If they differ, adapt Task 4/5's names to the merged code.
-- [ ] **Step 5:** `docker start skills-pg` (or check it is up: `docker ps --filter name=skills-pg`).
+- [ ] **Step 1:** `cd /home/ubuntu/projects/open-factory/.worktrees/skills && git fetch origin && git merge-base --is-ancestor origin/fix/save-bar HEAD && echo ok`. If it doesn't print ok (fix/save-bar moved on), **stop and ask the tech lead**. Don't merge or rebase on your own.
+- [ ] **Step 2:** `pnpm install`, then `pnpm lint 2>&1 | tail -3` and record the warning count in your notes.
+- [ ] **Step 3:** Check that the save-bar shapes are what this plan assumes: `components/save-bar.tsx` exports `SaveBar` (props dirty, saving, consequence, outcome, outcomeKey, canSave, onSave, onDiscard, returnFocus, width, layout `"page"|"settings"|"pane"`, active, saveId, onHeight) and `SaveBarSlot`. `use-file-draft.ts` returns `bar: { outcome, consequence, outcomeKey }`, and `text-file.tsx` renders `<SaveBar layout="pane" …>`. If they differ, adapt Task 4/5's names to the code.
+- [ ] **Step 4:** `docker start skills-pg` (or check that it is up: `docker ps --filter name=skills-pg`).
 
 ---
 

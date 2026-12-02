@@ -50,6 +50,11 @@ describe("line breaks (T-10)", () => {
     expect(p).toHaveTextContent("line one line two line three");
   });
 
+  test("a hard break (two spaces or a backslash) is still exactly one break", () => {
+    for (const source of ["a  \nb", "a\\\nb"])
+      expect(body(source).querySelectorAll("br"), JSON.stringify(source)).toHaveLength(1);
+  });
+
   test("a blank line still makes two paragraphs, with no break", () => {
     const b = body("one\n\ntwo");
     expect(tags(b)).toEqual(["p", "p"]);

@@ -10,6 +10,7 @@ import {
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { fromClipboard } from "@/components/composer/mention-ranges";
 import { Markdown } from "@/components/markdown/markdown";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { createQueryClient } from "@/lib/query-client";
@@ -197,6 +198,29 @@ test("copying a message with a chip puts @handle in text/plain and the mention i
   const data = Object.fromEntries(setData.mock.calls);
   expect(data["text/plain"]).toBe("Ask @dev now");
   expect(data["text/html"]).toBe(`Ask <span data-of-mention="${DEV.ref}">@dev</span> now`);
+});
+
+test("copying lines with a chip keeps one line break per break, in text/plain and text/html (T-10)", async () => {
+  setup([DEV]);
+  const { container } = await renderMd(<Markdown source={`Ask <@${DEV.ref}>\nthen me\nnow`} />);
+  await screen.findByRole("link", { name: "@dev, Dev Agent" });
+  const prose = container.querySelector("p") as HTMLElement;
+  const range = document.createRange();
+  range.selectNodeContents(prose);
+  const sel = window.getSelection() as Selection;
+  sel.removeAllRanges();
+  sel.addRange(range);
+  const setData = vi.fn();
+  const ev = new Event("copy", { bubbles: true, cancelable: true });
+  Object.assign(ev, { clipboardData: { setData } });
+  act(() => {
+    prose.dispatchEvent(ev);
+  });
+  const data = Object.fromEntries(setData.mock.calls);
+  expect(data["text/plain"]).toBe("Ask @dev\nthen me\nnow");
+  // Pasted back into the composer, the HTML gives the same text.
+  const pasted = fromClipboard({ html: data["text/html"], text: "" }, () => "dev");
+  expect(pasted.text).toBe("Ask @dev\nthen me\nnow");
 });
 
 test("copying text with no chip leaves the browser's own copy alone", async () => {

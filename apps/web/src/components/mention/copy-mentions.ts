@@ -37,6 +37,13 @@ export function onCopyMentions(e: ClipboardEvent<HTMLElement>): void {
   wrap.append(sel.getRangeAt(0).cloneContents());
   const chips = wrap.querySelectorAll<HTMLElement>(CHIP);
   if (chips.length === 0) return;
+  // Markdown writes "\n" after every <br> (a line break, T-10); the <br> is the break, so drop that
+  // newline, or the copy (and a composer paste of its HTML) would read two.
+  for (const br of wrap.querySelectorAll("br")) {
+    const next = br.nextSibling;
+    if (next?.nodeType === Node.TEXT_NODE && next.textContent?.startsWith("\n"))
+      next.textContent = next.textContent.slice(1);
+  }
   for (const chip of chips) {
     const span = document.createElement("span");
     span.dataset.ofMention = chip.dataset.ofMention ?? "";

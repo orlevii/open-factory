@@ -229,7 +229,8 @@ test("line breaks: live and saved renderings are the same DOM", () => {
   const r = stream(LINE_BREAKS);
   expect(r.live).toBe(r.saved);
   const saved = render(<BlockMarkdown text={LINE_BREAKS} />).container;
-  const prose = saved.querySelector(".prose-of") as Element;
+  // The one container that holds every block.
+  const prose = saved.firstElementChild as Element;
   expect([...prose.children].map((c) => c.tagName.toLowerCase())).toEqual([
     "p", // line one<br>line two<br>line three
     "ul",

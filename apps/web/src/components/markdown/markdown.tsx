@@ -77,7 +77,7 @@ type MentionComponents = Components & {
   "of-mention": (props: { principalRef?: string }) => ReactNode;
 };
 
-function makeComponents(newTabNoteId: string, untrusted: boolean): MentionComponents {
+export function makeComponents(newTabNoteId: string, untrusted: boolean): MentionComponents {
   return {
     a: ({ href, title, children }) => {
       // The sanitizer empties a javascript: href rather than dropping the link, and an empty or
@@ -163,9 +163,9 @@ function noSetextHeadings(this: unknown) {
 }
 
 // remark-breaks: a single newline inside a paragraph is a line break, as people mean it in chat.
-const REMARK_PLUGINS = [remarkGfm, remarkBreaks, noSetextHeadings];
-const REMARK_PLUGINS_WITH_MENTIONS = [remarkGfm, remarkBreaks, noSetextHeadings, remarkMentions];
-const REHYPE_PLUGINS = [imagesAsLinks];
+export const REMARK_PLUGINS = [remarkGfm, remarkBreaks, noSetextHeadings];
+export const REMARK_PLUGINS_WITH_MENTIONS = [remarkGfm, remarkBreaks, noSetextHeadings, remarkMentions];
+export const REHYPE_PLUGINS = [imagesAsLinks];
 export const PROSE_CLASS = "prose prose-sm prose-of max-w-none";
 export const VARIANT_CLASS = {
   default: "",

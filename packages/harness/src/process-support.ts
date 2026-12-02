@@ -12,7 +12,10 @@ const STDERR_BYTES = 8 * 1024;
 
 /** Resolves with the exit info, or undefined after `ms`. The timer is cleared as soon as the race settles,
  *  so it never keeps the process alive after the child is gone. */
-export async function exitWithin(exit: Promise<ExitInfo>, ms: number): Promise<ExitInfo | undefined> {
+export async function exitWithin(
+  exit: Promise<ExitInfo>,
+  ms: number,
+): Promise<ExitInfo | undefined> {
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<undefined>((r) => {
     timer = setTimeout(() => r(undefined), ms);

@@ -37,8 +37,6 @@ export interface MapperState {
   cronWakeupPending: boolean;
   /** Set by ClaudeProcess when it writes `/compact`; cleared by the compact `result`. */
   manualCompactPending: boolean;
-  prevCost: number;
-  prevModelUsage: Record<string, ModelUsage>;
   reported: Set<string>;
   /** tool_use id to tool name, per process, never reset. */
   toolNames: Map<string, string>;
@@ -75,8 +73,6 @@ export function createMapperState(opts: {
     noticePayloadKinds: new Set(),
     cronWakeupPending: false,
     manualCompactPending: false,
-    prevCost: 0,
-    prevModelUsage: {},
     reported: new Set(),
     toolNames: new Map(),
     deniedIds: new Set(),
@@ -359,7 +355,7 @@ function system(e: Json, s: MapperState): HarnessEvent[] {
       return [
         {
           type: "model_fallback",
-          message: String(e.message ?? e.fallback_model ?? "A fallback model took over"),
+          message: String(e.message ?? "A fallback model took over"),
         },
       ];
     case "api_retry":
@@ -509,28 +505,8 @@ function user(e: Json, s: MapperState): HarnessEvent[] {
 }
 
 function usageOf(e: Json, s: MapperState): HarnessEvent {
-  const cumulative: Record<string, ModelUsage> = e.modelUsage ?? {};
-  let per: Record<string, ModelUsage> = e.model_usage_since_last_result ?? {};
-  let cost: number;
-  if (e.model_usage_since_last_result) {
-    cost = Object.values(per).reduce((a, u) => a + (u.costUSD ?? 0), 0);
-  } else {
-    per = {};
-    for (const [k, u] of Object.entries(cumulative)) {
-      const p = s.prevModelUsage[k] ?? {};
-      per[k] = {
-        inputTokens: (u.inputTokens ?? 0) - (p.inputTokens ?? 0),
-        outputTokens: (u.outputTokens ?? 0) - (p.outputTokens ?? 0),
-        cacheReadInputTokens: (u.cacheReadInputTokens ?? 0) - (p.cacheReadInputTokens ?? 0),
-        cacheCreationInputTokens:
-          (u.cacheCreationInputTokens ?? 0) - (p.cacheCreationInputTokens ?? 0),
-        costUSD: (u.costUSD ?? 0) - (p.costUSD ?? 0),
-      };
-    }
-    cost = Number(e.total_cost_usd ?? 0) - s.prevCost;
-  }
-  s.prevModelUsage = cumulative;
-  s.prevCost = Number(e.total_cost_usd ?? s.prevCost);
+  const per: Record<string, ModelUsage> = e.model_usage_since_last_result ?? {};
+  const cost = Object.values(per).reduce((a, u) => a + (u.costUSD ?? 0), 0);
   const entries = Object.entries(per);
   const sum = (f: keyof ModelUsage) => entries.reduce((a, [, u]) => a + Number(u[f] ?? 0), 0);
   const top = [...entries].sort((a, b) => (b[1].costUSD ?? 0) - (a[1].costUSD ?? 0))[0];

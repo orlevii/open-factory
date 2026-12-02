@@ -100,13 +100,14 @@ export default {
       name: "profile-picked",
       route: "/agents",
       waitFor: "main",
-      setup: [...OPEN, async (page) => pick(page, "Start from", /Backend dev/), { waitFor: "#profile-summary" }, { wait: 400 }],
+      // The profile's description is the help line under Start from (there is no summary box when it has nothing else to say).
+      setup: [...OPEN, async (page) => pick(page, "Start from", /Backend dev/), { waitFor: "text=Writes and reviews the backend." }, { wait: 400 }],
     },
     {
       name: "profile-missing",
       route: "/agents",
       waitFor: "main",
-      setup: [...OPEN, async (page) => pick(page, "Start from", /Stale/), { waitFor: "#profile-summary" }, { wait: 400 },
+      setup: [...OPEN, async (page) => pick(page, "Start from", /Stale/), { waitFor: "text=Credential “gone” no longer exists." }, { wait: 400 },
         // The kit row is under More options, which a missing kit opens: bring it into view.
         async (page) => dialog(page).getByText("Missing", { exact: true }).first().scrollIntoViewIfNeeded(),
       ],
@@ -198,6 +199,23 @@ export default {
         async (page) => {
           await create(page).click();
           await dialog(page).getByText("Enter a display name.").waitFor();
+        },
+      ],
+    },
+    {
+      // Closing keeps the draft (DESIGN.md Overlays): reopened, the footer says "Draft kept" with Discard beside it.
+      name: "draft-kept",
+      route: "/agents",
+      waitFor: "main",
+      setup: [
+        ...OPEN,
+        async (page) => {
+          await name(page, "Half typed");
+          await page.keyboard.press("Escape");
+          await dialog(page).waitFor({ state: "detached" });
+          await page.click("text=New agent");
+          await dialog(page).getByText("Draft kept").waitFor();
+          await dialog(page).getByRole("button", { name: "Discard" }).waitFor();
         },
       ],
     },

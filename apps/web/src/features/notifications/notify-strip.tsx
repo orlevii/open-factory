@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { hintDue, notNow, readHint, writeHint } from "../install/hint-policy";
 import { HintStrip, useFirstPaintHint } from "../install/hint-strip";
 import { isStandalone } from "../install/install-state";
@@ -13,6 +14,7 @@ const KEY = "of-notify-hint";
  * first launch on, present on first paint or not at all in this visit. `ruled` is for an empty Inbox.
  */
 export function NotifyStrip({ ruled }: { ruled?: boolean }) {
+  const mobile = useIsMobile();
   const push = usePushState();
   const due = useFirstPaintHint(
     () =>
@@ -23,7 +25,7 @@ export function NotifyStrip({ ruled }: { ruled?: boolean }) {
   );
   const [closed, setClosed] = useState(false);
 
-  if (!due || closed || push.kind !== "off") return null;
+  if (!mobile || !due || closed || push.kind !== "off") return null;
   return (
     <HintStrip.Root ruled={ruled}>
       <HintStrip.Text>

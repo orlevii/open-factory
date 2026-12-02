@@ -195,3 +195,11 @@ test("a browser tab never counts a notify day", async () => {
   await load({ standalone: false });
   expect(readHint("of-notify-hint").days).toEqual([]);
 });
+
+test("a desktop-width window never shows the notify strip", async () => {
+  seed();
+  fakeMatchMedia.installWidth(1280);
+  const { NotifyStrip } = await load();
+  render(<NotifyStrip />);
+  expect(strip()).toBeNull();
+});

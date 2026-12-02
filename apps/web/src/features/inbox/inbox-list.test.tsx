@@ -654,6 +654,7 @@ const pushRoutes = {
   "GET /api/push/subscriptions": () => json({ devices: [] }),
 };
 function dueNotify() {
+  fakeMatchMedia.installWidth(390);
   localStorage.setItem("of-notify-hint", JSON.stringify({ days: ["2026-11-19"], dismissals: 0 }));
   vi.stubGlobal("Notification", { permission: "default", requestPermission: async () => "denied" });
   vi.stubGlobal("PushManager", class {});

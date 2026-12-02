@@ -9,7 +9,7 @@ import { agentRowOf, makeTestApp, runtimeOf, signUp } from "../test/helpers.ts";
 let h: Awaited<ReturnType<typeof makeTestApp>>;
 let sender: FakePushSender;
 let driver: FakeDriver;
-let or: { cookie: string; id: string };
+let or: { cookie: string; id: string; email: string };
 let agentToken: string;
 
 const EP = "https://push.example.com/send/aaa-secret";
@@ -27,7 +27,7 @@ beforeEach(async () => {
   h = await makeTestApp({ pushSender: sender, harnesses: { claude: { driver } } });
   await h.seedAgent({ handle: "ada" });
   const me = await signUp(h.app, { handle: "or" });
-  or = { cookie: me.cookie, id: me.user.id };
+  or = { cookie: me.cookie, id: me.user.id, email: me.input.email };
   // A live agent token: the first message starts ada, whose process env carries it.
   await h.app.inject({
     method: "POST",
@@ -132,6 +132,32 @@ test("the list is the caller's devices, newest first, with last notified as an I
   expect(devices.map((d: { deviceName: string }) => d.deviceName)).toEqual(["two", "one"]);
   expect(devices[1].lastNotifiedAt).toBe(stamp.toISOString());
   expect(devices[0].lastNotifiedAt).toBeNull();
+});
+
+test("the list hides a device whose session expired until the browser re-subscribes on the new session", async () => {
+  await subscribe();
+  await h.db
+    .update(schema.sessions)
+    .set({ expiresAt: new Date(Date.now() - 60_000) })
+    .where(eq(schema.sessions.userId, or.id));
+  const signIn = await h.app.inject({
+    method: "POST",
+    url: "/api/auth/sign-in/email",
+    headers: { origin: "http://localhost:3000" },
+    payload: { email: or.email, password: "password123" },
+  });
+  expect(signIn.statusCode).toBe(200);
+  const fresh = [signIn.headers["set-cookie"] ?? ""]
+    .flat()
+    .map((c) => c.split(";")[0])
+    .join("; ");
+  expect((await call("GET", "/api/push/subscriptions", undefined, fresh)).json().devices).toEqual(
+    [],
+  );
+  await subscribe({}, fresh);
+  expect(await rows()).toHaveLength(1);
+  const { devices } = (await call("GET", "/api/push/subscriptions", undefined, fresh)).json();
+  expect(devices.map((d: { endpoint: string }) => d.endpoint)).toEqual([EP]);
 });
 
 test("the same browser subscribing as another user moves the endpoint to them", async () => {

@@ -8,7 +8,7 @@ import {
   pushTestBodySchema,
 } from "@open-factory/shared";
 import { fromNodeHeaders } from "better-auth/node";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, gt } from "drizzle-orm";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { requireUser } from "../auth/require-user.ts";
@@ -79,12 +79,15 @@ export const pushRoutes: FastifyPluginAsyncZod = async (app) => {
     "/api/push/subscriptions",
     { schema: { response: { 200: pushDevicesSchema } } },
     async (req) => {
+      // Only rows whose session is live, the same rule PushService delivers by: a device bound to an expired
+      // session would show as on while nothing is ever sent. The client re-registers a missing one.
       const rows = await app.db
-        .select()
+        .select({ sub: subs })
         .from(subs)
-        .where(eq(subs.userId, userOf(req)))
+        .innerJoin(schema.sessions, eq(schema.sessions.id, subs.sessionId))
+        .where(and(eq(subs.userId, userOf(req)), gt(schema.sessions.expiresAt, new Date())))
         .orderBy(desc(subs.createdAt), desc(subs.id));
-      return { devices: rows.map(deviceOf) };
+      return { devices: rows.map((r) => deviceOf(r.sub)) };
     },
   );
 

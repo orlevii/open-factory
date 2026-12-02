@@ -194,11 +194,11 @@ export const skillDetailSchema = skillRowSchema.extend({
   skillMdCut: z.boolean(),
 });
 
-/** `GET /api/library/skills/:group/:name/file?path=`'s query. */
-export const skillFileQuerySchema = z.object({ path: z.string().min(1) });
-
-/** One text file of a skill. */
-export const skillFileTextSchema = z.object({ path: z.string(), text: z.string() });
+/** The query of a skill's `list`, `file` and `raw` routes: a path inside the skill ("" is its folder). */
+export const skillPathQuerySchema = z.object({
+  path: z.string().default(""),
+  download: z.string().optional(),
+});
 
 /** A source, its picked skills, update info, check error and users (a count each of profiles and agents). */
 export const sourceDetailSchema = z.object({

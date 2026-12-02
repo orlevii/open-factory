@@ -317,7 +317,9 @@ test("a host skill's detail has its row, files and SKILL.md; a link to it is fol
   expect(d.files.map((f) => f.path)).toEqual(["SKILL.md", "notes.txt"]);
   expect(d.skillMd).toContain("# x");
   expect(d.skillMdCut).toBe(false);
-  expect(await idx.fileText("host", "tdd", "notes.txt")).toBe("n");
+  const files = await idx.skillFiles("host", "tdd");
+  expect(files.dir).toBe(realpathSync(path.join(claude, "skills", "tdd")));
+  expect([...files.walk.shown].sort()).toEqual(["SKILL.md", "notes.txt"]);
 });
 
 test("a skill's detail carries its frontmatter hooks and the profiles that list it (agents no longer belong to one)", async () => {
@@ -347,7 +349,10 @@ test("a source skill and a bundled skill resolve in their own groups", async () 
   expect((await idx.detail(`source:${s.id}`, "tdd")).files.map((f) => f.path)).toEqual([
     "SKILL.md",
   ]);
-  expect(await idx.fileText("profile:dev", "mine", "a.txt")).toBe("local");
+  expect([...(await idx.skillFiles("profile:dev", "mine")).walk.shown].sort()).toEqual([
+    "SKILL.md",
+    "a.txt",
+  ]);
 });
 
 test("a skill with no usable folder has no files, and a name the group lacks is a 404", async () => {
@@ -359,7 +364,14 @@ test("a skill with no usable folder has no files, and a name the group lacks is 
     skillMdCut: false,
   });
   await expect(idx.detail("host", "ghost")).rejects.toMatchObject({ status: 404 });
-  await expect(idx.fileText("unknown", "ghost", "SKILL.md")).rejects.toMatchObject({ status: 404 });
+  await expect(idx.skillFiles("unknown", "ghost")).rejects.toMatchObject({
+    status: 409,
+    code: "skill_unavailable",
+  });
+  await expect(idx.skillFiles("host", "ghost")).rejects.toMatchObject({
+    status: 404,
+    code: "skill_not_found",
+  });
 });
 
 test("a link picked inside a folder source never exposes its target's files", async () => {
@@ -372,8 +384,10 @@ test("a link picked inside a folder source never exposes its target's files", as
   });
   const id = "11111111-1111-4111-8111-111111111111";
   expect(await idx.detail(`source:${id}`, "x")).toMatchObject({ state: "unusable", files: [] });
-  await expect(idx.fileText(`source:${id}`, "x", "SKILL.md")).rejects.toMatchObject({
-    status: 404,
+  await expect(idx.skillFiles(`source:${id}`, "x")).rejects.toMatchObject({
+    status: 409,
+    code: "skill_unavailable",
+    message: "It's a link",
   });
 });
 

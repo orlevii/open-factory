@@ -60,7 +60,9 @@ const ID = "11111111-1111-4111-8111-111111111111";
 const ROUTES: Array<["GET" | "POST" | "DELETE", string, object?]> = [
   ["GET", "/api/library/skills"],
   ["GET", "/api/library/skills/host/tdd"],
-  ["GET", "/api/library/skills/host/tdd/file?path=notes.txt"],
+  ["GET", "/api/library/skills/host/tdd/list?path="],
+  ["GET", "/api/library/skills/host/tdd/file?path=SKILL.md"],
+  ["GET", "/api/library/skills/host/tdd/raw?path=notes.txt"],
   ["GET", `/api/library/sources/${ID}`],
   ["POST", "/api/library/sources/preview", { kind: "folder", path: "/tmp/x" }],
   ["POST", "/api/library/sources", { kind: "folder", path: "/tmp/x", skills: ["a"] }],
@@ -125,18 +127,137 @@ test("a skill's detail lists its files, marks executables and carries SKILL.md",
   expect((await call("GET", "/api/library/skills/host/nope")).statusCode).toBe(404);
 });
 
-test("the file route serves text and refuses a link, a binary and a path outside the skill", async () => {
-  const file = (p: string) =>
-    call("GET", `/api/library/skills/host/tdd/file?path=${encodeURIComponent(p)}`);
-  const ok = await file("notes.txt");
-  expect(ok.json()).toEqual({ path: "notes.txt", text: "plain notes\n" });
-  for (const p of ["link.txt", "blob.bin", "../outside.txt", "/etc/passwd"]) {
-    const r = await file(p);
-    expect({ p, status: r.statusCode }).toEqual({ p, status: 400 });
-    expect(r.json().error.fields.path).toEqual(expect.any(String));
-    expect(r.body).not.toContain("outside");
-  }
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+  "base64",
+);
+const SVG_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+const skillUrl = (kind: "list" | "file" | "raw", p: string, group = "host", name = "tdd") =>
+  `/api/library/skills/${group}/${name}/${kind}?path=${encodeURIComponent(p)}`;
+
+function addMedia() {
+  const tdd = path.join(h.hostSkillsDir, "tdd");
+  writeFileSync(path.join(tdd, "pic.png"), PNG);
+  writeFileSync(path.join(tdd, "logo.svg"), '<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+  writeFileSync(path.join(tdd, "page.html"), "<script>alert(1)</script>");
+  symlinkSync("/etc", path.join(tdd, "link-out"));
+  mkdirSync(path.join(tdd, ".git"));
+  writeFileSync(path.join(tdd, ".git", "config"), "[core]\n");
+}
+
+test("list at the root gives a FolderListing with executable marks and no links", async () => {
+  const r = await call("GET", skillUrl("list", ""));
+  expect(r.statusCode).toBe(200);
+  const l = r.json();
+  expect(l.path).toBe("");
+  expect(l.entries).toContainEqual(expect.objectContaining({ name: "run.sh", executable: true }));
+  expect(l.entries).toContainEqual(
+    expect.objectContaining({ name: "SKILL.md", executable: false }),
+  );
+  expect(l.entries.map((e: { name: string }) => e.name)).not.toContain("link.txt");
 });
+
+test("file returns the OpenFile shape, not { path, text }", async () => {
+  const r = await call("GET", skillUrl("file", "SKILL.md"));
+  expect(r.statusCode).toBe(200);
+  const f = r.json();
+  expect(f.view.kind).toBe("text");
+  expect(f.view.content).toContain("# tdd");
+  expect(f.text).toBeUndefined();
+});
+
+test("raw serves an image inline at its sniffed type with the exact bytes", async () => {
+  addMedia();
+  const r = await call("GET", skillUrl("raw", "pic.png"));
+  expect(r.statusCode).toBe(200);
+  expect(r.headers["content-type"]).toBe("image/png");
+  expect(r.headers["content-disposition"]).toMatch(/^inline;/);
+  expect(r.headers["x-content-type-options"]).toBe("nosniff");
+  expect(r.headers["content-security-policy"]).toBe("default-src 'none'; sandbox");
+  expect(r.headers["cache-control"]).toBe("private, no-store");
+  expect(r.headers["content-length"]).toBe(String(PNG.length));
+  expect(r.rawPayload.equals(PNG)).toBe(true);
+});
+
+test("raw serves an SVG inline under the SVG CSP, and as an octet-stream attachment on download=1", async () => {
+  addMedia();
+  const r = await call("GET", skillUrl("raw", "logo.svg"));
+  expect(r.headers["content-type"]).toBe("image/svg+xml");
+  expect(r.headers["content-disposition"]).toMatch(/^inline;/);
+  expect(r.headers["content-security-policy"]).toBe(SVG_CSP);
+  expect(r.headers["x-content-type-options"]).toBe("nosniff");
+  expect(r.headers["cache-control"]).toBe("private, no-store");
+  const d = await call("GET", `${skillUrl("raw", "logo.svg")}&download=1`);
+  expect(d.headers["content-type"]).toBe("application/octet-stream");
+  expect(d.headers["content-disposition"]).toMatch(/^attachment;/);
+  expect(d.headers["content-security-policy"]).toBe("default-src 'none'; sandbox");
+});
+
+test("raw never serves html as html", async () => {
+  addMedia();
+  const r = await call("GET", skillUrl("raw", "page.html"));
+  expect(r.headers["content-type"]).toBe("application/octet-stream");
+  expect(r.headers["content-disposition"]).toMatch(/^attachment;/);
+  expect(r.headers["content-length"]).toBe(String("<script>alert(1)</script>".length));
+});
+
+test("raw names the attachment with an ASCII fallback and the original in filename*", async () => {
+  writeFileSync(path.join(h.hostSkillsDir, "tdd", "caf\u00e9.bin"), Buffer.from([0, 1]));
+  const r = await call("GET", skillUrl("raw", "caf\u00e9.bin"));
+  expect(r.headers["content-disposition"]).toBe(
+    "attachment; filename=\"caf_.bin\"; filename*=UTF-8''caf%C3%A9.bin",
+  );
+});
+
+const KINDS = ["list", "file", "raw"] as const;
+test.each(KINDS.flatMap((k) => ["link-out/passwd", ".git/config"].map((p) => [k, p] as const)))(
+  "%s %s is a 404 path_not_found",
+  async (kind, p) => {
+    addMedia();
+    const r = await call("GET", skillUrl(kind, p));
+    expect(r.statusCode).toBe(404);
+    expect(r.json().error.code).toBe("path_not_found");
+    expect(r.body).not.toContain("root:");
+  },
+);
+
+test.each(KINDS)("%s ../x is a 400 invalid_path", async (kind) => {
+  const r = await call("GET", skillUrl(kind, "../x"));
+  expect(r.statusCode).toBe(400);
+  expect(r.json().error.code).toBe("invalid_path");
+});
+
+test.each(KINDS)("%s of an unknown skill is a 404 skill_not_found", async (kind) => {
+  const r = await call("GET", skillUrl(kind, "", "host", "nope"));
+  expect(r.statusCode).toBe(404);
+  expect(r.json().error.code).toBe("skill_not_found");
+});
+
+test.each(KINDS)(
+  "%s of a source skill picked through a link is a 409 skill_unavailable",
+  async (kind) => {
+    const root = path.join(tmp, "linked-src");
+    mkdirSync(path.join(root, "x"), { recursive: true });
+    writeFileSync(path.join(root, "x", "SKILL.md"), md("x"));
+    const added = await call("POST", "/api/library/sources", {
+      kind: "folder",
+      path: root,
+      skills: ["x"],
+    });
+    expect(added.statusCode).toBe(201);
+    // The picked folder is swapped for a link after it was added.
+    mkdirSync(path.join(tmp, "elsewhere"));
+    writeFileSync(path.join(tmp, "elsewhere", "SKILL.md"), md("x"));
+    writeFileSync(path.join(tmp, "elsewhere", "secret.txt"), "TOPSECRET");
+    await rm(path.join(root, "x"), { recursive: true });
+    symlinkSync(path.join(tmp, "elsewhere"), path.join(root, "x"));
+    const group = `source:${added.json().id}`;
+    const r = await call("GET", skillUrl(kind, "secret.txt", group, "x"));
+    expect(r.statusCode).toBe(409);
+    expect(r.json().error.code).toBe("skill_unavailable");
+    expect(r.body).not.toContain("TOPSECRET");
+  },
+);
 
 test("adding a folder source lists it, publishes library_changed and survives a 409 on a taken name", async () => {
   const root = folderOfSkills();

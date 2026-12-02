@@ -14,6 +14,9 @@ export function contentDisposition(
   return `${type}; filename="${asciiName}"; filename*=UTF-8''${ext}`;
 }
 
+/** The ASCII fallback for `filename="…"`: printable ASCII only; the original name travels in `filename*`. */
+export const asciiFileName = (name: string): string => name.replace(/[^\x20-\x7e]|["\\]/g, "_");
+
 /** The headers every served user file carries: its type, no sniffing, a sandboxing CSP (or the caller's), no caching. */
 export function servedFileHeaders(
   reply: FastifyReply,

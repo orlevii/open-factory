@@ -15,7 +15,7 @@ import type { z } from "zod";
 import type { ConfigReadModel } from "../agents/config-read-model.ts";
 import { hostSkillsDirOf } from "../config.ts";
 import { ApiError } from "../errors.ts";
-import { listSkillFiles, readSkillFile, readSkillMdText } from "./skill-files.ts";
+import { readSkillMdText, type SkillWalk, walkSkill } from "./skill-files.ts";
 import { readSkillMd } from "./skill-md.ts";
 
 export type SkillGroup = z.infer<typeof skillGroupSchema>;
@@ -410,6 +410,16 @@ export class LibraryIndex {
     return realpath(f.dir).catch(() => undefined);
   }
 
+  /** The shown files with their executable marks (the detail's list; the browser's routes replace it). */
+  private async fileEntries(dir: string) {
+    const out: { path: string; executable: boolean }[] = [];
+    for (const p of [...(await walkSkill(dir)).shown].sort()) {
+      const st = await lstat(path.join(dir, p)).catch(() => undefined);
+      out.push({ path: p, executable: ((st?.mode ?? 0) & 0o111) !== 0 });
+    }
+    return out;
+  }
+
   /** One skill with its files and `SKILL.md` (spec §9.1); a 404 when the group has no such skill. */
   async detail(group: string, name: string): Promise<SkillDetail> {
     const row = (await this.skills())
@@ -426,16 +436,25 @@ export class LibraryIndex {
       group,
       hooks: dir ? ((await readSkillMd(dir))?.hooks ?? []) : [],
       usedByProfiles: [...(use?.profiles ?? [])].sort().map((p) => ({ name: p })),
-      files: dir ? await listSkillFiles(dir) : [],
+      files: dir ? await this.fileEntries(dir) : [],
       skillMd: md.text,
       skillMdCut: md.cut,
     };
   }
 
-  /** One text file of a usable skill (spec §9.1). */
-  async fileText(group: string, name: string, rel: string): Promise<string> {
+  /**
+   * The real folder of a readable skill and its walk. 404 `skill_not_found` when the group has no such skill; 409
+   * `skill_unavailable` (the row's `stateDetail` as the message) when it is missing or unusable, so no file is read.
+   */
+  async skillFiles(group: string, name: string): Promise<{ dir: string; walk: SkillWalk }> {
+    const row = (await this.skills())
+      .find((g) => g.group === group)
+      ?.skills.find((r) => r.name === name);
+    if (!row) throw new ApiError(404, "skill_not_found", "That skill isn't in the Library.");
     const dir = await this.dirOf(group, name);
-    if (!dir) throw new ApiError(404, "not_found", "Not found");
-    return readSkillFile(dir, rel);
+    if (!dir) {
+      throw new ApiError(409, "skill_unavailable", row.stateDetail ?? "This skill can't be read.");
+    }
+    return { dir, walk: await walkSkill(dir) };
   }
 }

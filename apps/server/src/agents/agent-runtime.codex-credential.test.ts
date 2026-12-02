@@ -94,9 +94,9 @@ test("auth-failure with an API key: 'OpenAI rejected this key.' and the credenti
     timeout: 15_000,
   });
   expect((await agentRow())?.last_error).toBe("OpenAI rejected this key.");
-  const c = await credRow();
-  expect(c?.rejected_at).not.toBeNull();
-  expect(c?.last_error).toBe("OpenAI rejected this key.");
+  // The runtime errors the agent first and marks the credential after: waited for, not read once.
+  await vi.waitFor(async () => expect((await credRow())?.rejected_at).not.toBeNull());
+  expect((await credRow())?.last_error).toBe("OpenAI rejected this key.");
   expect(starts).toBe(1);
 });
 

@@ -1,7 +1,13 @@
 import { readFileSync } from "node:fs";
-import type { Command } from "@open-factory/shared";
+import { CLAUDE_BUILTINS, type Command } from "@open-factory/shared";
 import { expect, test } from "vitest";
-import { commandList, commandsResponse } from "./commands.ts";
+import { commandList, commandsResponse, knownCommandNames } from "./commands.ts";
+
+const builtins: Command[] = CLAUDE_BUILTINS.map((b) => ({
+  ...b,
+  builtin: true,
+  aliases: [...b.aliases],
+}));
 
 /** The spike's `initialize` list (56 entries: two project skills, the rest built-in). */
 const spikeList = (): Command[] => {
@@ -18,7 +24,7 @@ const spikeList = (): Command[] => {
 const byName = (cs: Command[], n: string) => cs.find((c) => c.name === n);
 
 test("nothing stored: the built-ins and the agent's skills", () => {
-  const list = commandList(undefined, ["research"]);
+  const list = commandList(undefined, ["research"], builtins);
   expect(byName(list, "context")).toMatchObject({ builtin: true });
   expect(byName(list, "context")?.denied).toBeUndefined();
   expect(byName(list, "clear")?.denied).toBe(
@@ -30,7 +36,7 @@ test("nothing stored: the built-ins and the agent's skills", () => {
 });
 
 test("stored: the stored list, the denylist flagged, nothing dropped", () => {
-  const list = commandList(spikeList(), ["not-yet-started"]);
+  const list = commandList(spikeList(), ["not-yet-started"], []);
   expect(list).toHaveLength(spikeList().length - 1);
   expect(byName(list, "spike-echo")?.denied).toBeUndefined();
   expect(byName(list, "model")?.denied).toBe(
@@ -46,10 +52,13 @@ test("a skill is flagged by its name only, never by an alias", () => {
       { name: "tidy", description: "(project)", argumentHint: "", aliases: ["quit"] },
     ],
     [],
+    [],
   );
   expect(byName(list, "reset")?.denied).toMatch(/^\/reset isn't available/);
   expect(byName(list, "tidy")?.denied).toBeUndefined();
-  expect(commandList(undefined, ["reset"]).filter((c) => c.name === "reset")).toHaveLength(1);
+  expect(
+    commandList(undefined, ["reset"], builtins).filter((c) => c.name === "reset"),
+  ).toHaveLength(1);
 });
 
 test("a stored `denied` is never trusted; malformed entries are dropped", () => {
@@ -59,12 +68,23 @@ test("a stored `denied` is never trusted; malformed entries are dropped", () => 
       { name: "two words", description: "", argumentHint: "" },
     ],
     [],
+    [],
   );
   expect(list).toEqual([{ name: "ok", description: "", argumentHint: "" }]);
 });
 
 test("the response: profile before a first start, session after, stale when the skills grew", () => {
-  expect(commandsResponse(undefined, []).source).toBe("profile");
-  const r = commandsResponse({ commands: spikeList(), at: new Date(0) }, ["spike-echo", "new-one"]);
+  expect(commandsResponse(undefined, [], builtins).source).toBe("profile");
+  const r = commandsResponse(
+    { commands: spikeList(), at: new Date(0) },
+    ["spike-echo", "new-one"],
+    [],
+  );
   expect(r).toMatchObject({ source: "session", at: new Date(0).toISOString(), stale: true });
+});
+
+test("a harness with no pre-start commands knows none before its first start, so /clear is not a known command", () => {
+  expect(commandList(undefined, [], [])).toEqual([]);
+  expect(knownCommandNames(undefined, [], []).has("clear")).toBe(false);
+  expect(knownCommandNames(undefined, [], builtins).has("clear")).toBe(true);
 });

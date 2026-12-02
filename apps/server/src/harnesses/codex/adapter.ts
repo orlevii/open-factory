@@ -131,6 +131,7 @@ export function createCodexAdapter(o: {
       imageLabel: "io.open-factory.codex.version",
     },
     harnessCapabilities: CODEX.capabilities,
+    preStartCommands: [],
     runtimes: CODEX.runtimes,
     credentialKinds: CODEX.credentialKinds,
     configFiles: CODEX.configFiles,

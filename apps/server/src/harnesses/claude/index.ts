@@ -1,6 +1,6 @@
 import path from "node:path";
 import type { HarnessDriver } from "@open-factory/harness";
-import { HARNESSES, MODEL_ALIASES, MODEL_IDS } from "@open-factory/shared";
+import { CLAUDE_BUILTINS, HARNESSES, MODEL_ALIASES, MODEL_IDS } from "@open-factory/shared";
 import type { HarnessAdapter } from "../types.ts";
 import { deliverClaudeCredential } from "./credentials.ts";
 import { verifyCredential } from "./verify.ts";
@@ -48,6 +48,11 @@ export function createClaudeAdapter(o: {
     runtimes: meta.runtimes,
     credentialKinds: meta.credentialKinds,
     configFiles: meta.configFiles,
+    preStartCommands: CLAUDE_BUILTINS.map((b) => ({
+      ...b,
+      builtin: true,
+      aliases: [...b.aliases],
+    })),
     models: async () => [...MODEL_ALIASES, ...MODEL_IDS].map((id) => ({ id })),
     efforts: () => meta.efforts,
     deliverCredential: deliverClaudeCredential,

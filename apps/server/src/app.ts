@@ -706,7 +706,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   await app.register(harnessRoutes, { harnesses });
   await app.register(libraryRoutes);
   await app.register(wsRoutes);
-  await app.register(agentsRoutes);
+  await app.register(agentsRoutes, { harnesses });
   await app.register(credentialsRoutes);
   await app.register(claudeSignInRoutes);
   await app.register(codexSignInRoutes, { harnesses });

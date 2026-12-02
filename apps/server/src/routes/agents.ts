@@ -49,6 +49,7 @@ import {
 import { restartChanges, restartRuntimeAllowed } from "../agents/restart-changes.ts";
 import { requireUser } from "../auth/require-user.ts";
 import { ApiError, FieldError } from "../errors.ts";
+import type { HarnessRegistry } from "../harnesses/types.ts";
 import { NO_AGENT_AT_REF, refParams, refSchema } from "./ref-params.ts";
 import { parseDays } from "./usage.ts";
 
@@ -58,7 +59,10 @@ const err = (reply: FastifyReply, status: number, code: string, message: string)
 const notFound = (reply: FastifyReply) => err(reply, 404, "agent_not_found", NO_AGENT_AT_REF);
 const utf8 = new TextEncoder();
 
-export const agentsRoutes: FastifyPluginAsyncZod = async (app) => {
+export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }> = async (
+  app,
+  { harnesses },
+) => {
   // onRequest, not preHandler: Fastify validates before preHandler, so auth must come first (401 before 400).
   app.addHook("onRequest", requireUser);
 
@@ -169,9 +173,11 @@ export const agentsRoutes: FastifyPluginAsyncZod = async (app) => {
       if (!row) return notFound(reply);
       // The skills the next start would have, never `started`: a stored session list is the running process's own,
       // so against `started` it could never be stale. Before the first start they are the list itself.
+      const harness = await app.resolver.harnessOf(row, undefined);
       return commandsResponse(
         await app.store.agentCommands(row.id),
         await app.resolver.skillsOf(row, undefined),
+        harness ? harnesses.get(harness).preStartCommands : [],
       );
     },
   );
@@ -401,9 +407,11 @@ export const agentsRoutes: FastifyPluginAsyncZod = async (app) => {
       if (!text) return refuse("text", 400, "validation_error", "Input is empty.");
       if (utf8.encode(text).length > MAX_BODY_BYTES)
         return refuse("text", 400, "validation_error", "Input is larger than 64 KB.");
+      const harness = await app.resolver.harnessOf(row, rt.started);
       const known = knownCommandNames(
         (await app.store.agentCommands(row.id))?.commands,
         await app.resolver.skillsOf(row, rt.started),
+        harness ? harnesses.get(harness).preStartCommands : [],
       );
       const cls = classifyInput(text, known);
       if (cls.kind === "command") {

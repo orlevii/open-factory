@@ -1,6 +1,6 @@
 import type { FileEntry, FolderListing } from "@open-factory/shared";
 import { type UseQueryResult, useQueries } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { ChevronRight, CircleAlert, Link2, TriangleAlert, Unlink } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { MiddleTruncate } from "@/components/middle-truncate";
@@ -47,7 +47,14 @@ function visibleRows(
   return out;
 }
 
-export function FileTree({ openPath }: { openPath: string }) {
+/** `leadsWithRoot`: the browser has an Overview, so the tree's first row is the root itself, linking to it (Gap 11). */
+export function FileTree({
+  openPath,
+  leadsWithRoot = false,
+}: {
+  openPath: string;
+  leadsWithRoot?: boolean;
+}) {
   const root = useFileRoot();
   const navigate = useNavigate();
   const box = useRef<HTMLDivElement>(null);
@@ -111,6 +118,18 @@ export function FileTree({ openPath }: { openPath: string }) {
       className="min-h-0 w-56 shrink-0 overflow-y-auto border-r pt-1"
       onKeyDown={onKeyDown}
     >
+      {leadsWithRoot && (
+        <Link
+          {...root.href("")}
+          role="treeitem"
+          aria-level={1}
+          aria-current={openPath === "" ? "page" : undefined}
+          title={visibleControls(root.label)}
+          className="of-row flex min-h-8 items-center gap-1 pr-2 pl-[28px] text-[0.8125rem] leading-[1.125rem] pointer-coarse:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
+        >
+          <MiddleTruncate text={visibleControls(root.label)} keepEnd headMin />
+        </Link>
+      )}
       <TreeGroup folder="" level={1} tree={tree} />
     </div>
   );

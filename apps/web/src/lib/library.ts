@@ -3,7 +3,6 @@ import {
   type ServerMessage,
   type SkillGroupsResponse,
   skillDetailSchema,
-  skillFileTextSchema,
   skillGroupsResponseSchema,
   type skillSourceAddBodySchema,
   type skillSourcePreviewBodySchema,
@@ -46,24 +45,17 @@ export const sourceQueryOptions = (id: string) =>
   });
 
 /**
- * One text file of a skill. Outside the `["library"]` prefix on purpose: a `library_changed` frame never refetches file
- * text. A pinned source's file can't change, so it never goes stale; a live one (`pin` null) refetches as usual.
+ * The group a Library skill known by name alone belongs to: the first ready source listing it, else the host, else
+ * `unknown` (a source still being added has no readable files).
  */
-export const skillFileQueryOptions = (
-  group: string,
-  name: string,
-  path: string,
-  pin: string | null,
-) =>
-  queryOptions({
-    queryKey: ["library-file", group, name, path, pin ?? ""],
-    queryFn: () =>
-      apiFetch(
-        `/api/library/skills/${encodeURIComponent(group)}/${encodeURIComponent(name)}/file?path=${encodeURIComponent(path)}`,
-        { schema: skillFileTextSchema },
-      ),
-    staleTime: pin ? Number.POSITIVE_INFINITY : 0,
-  });
+export function libraryGroupOf(data: SkillGroupsResponse, name: string): string {
+  const lists = (g: Group) => g.skills.some((r) => r.name === name);
+  const source = data.groups.find(
+    (g) => g.kind === "source" && g.source.state === "ready" && lists(g),
+  );
+  if (source) return source.group;
+  return data.groups.some((g) => g.kind === "host" && lists(g)) ? "host" : "unknown";
+}
 
 type Group = SkillGroupsResponse["groups"][number];
 type SourceGroup = Extract<Group, { kind: "source" }>;

@@ -83,11 +83,11 @@ test("the queries fetch their endpoints, with group and name encoded", async () 
         description: "",
         state: "ok",
         usedBy: { kits: 0, profiles: 0, agents: 0 },
-        files: [],
+        files: { shown: 0, total: 0 },
         hooks: [],
-        usedByProfiles: [],
-        skillMd: "",
-        skillMdCut: false,
+        users: { agents: [], profiles: [], kits: [] },
+        frontmatter: [],
+        frontmatterError: null,
       }),
   });
   const qc = new QueryClient();
@@ -109,11 +109,11 @@ test("one invalidation of the library prefix reaches the list, a skill and a sou
         description: "",
         state: "ok",
         usedBy: { kits: 0, profiles: 0, agents: 0 },
-        files: [],
+        files: { shown: 0, total: 0 },
         hooks: [],
-        usedByProfiles: [],
-        skillMd: "",
-        skillMdCut: false,
+        users: { agents: [], profiles: [], kits: [] },
+        frontmatter: [],
+        frontmatterError: null,
       }),
     "GET /api/library/sources/s1": () =>
       json({

@@ -82,7 +82,12 @@ export function FileBrowser({
           gone?.render
         ) : (
           <div className="flex min-h-0 flex-1 gap-4">
-            {!drill && (!treeSeen ? <TreeSkeleton /> : <FileTree openPath={path} />)}
+            {!drill &&
+              (!treeSeen ? (
+                <TreeSkeleton />
+              ) : (
+                <FileTree openPath={path} leadsWithRoot={overview !== undefined} />
+              ))}
             <HeldDraftContext value={setHeld}>
               {root.save ? (
                 <EditablePane

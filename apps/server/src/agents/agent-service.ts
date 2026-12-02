@@ -648,9 +648,13 @@ export class AgentService {
     // The cheap pre-read before materialising; the principal insert in the transaction is the guarantee (spec §4.1).
     if ((await principalsByHandles(db, [b.handle])).size) throw handleTaken();
     // Spec §4.3: the body's description's mentions are stored as `<@ref>`; an unknown ref refuses the create.
-    const given = b.description
-      ? (await resolveField(db, b.description, actor.kind, "description", warnings)).text
-      : undefined;
+    // An empty description is an explicit one, kept over the profile's (spec §8.1).
+    const given =
+      b.description === undefined
+        ? undefined
+        : b.description === ""
+          ? ""
+          : (await resolveField(db, b.description, actor.kind, "description", warnings)).text;
     // Spec §8.1: no profile is a blank agent; nothing below reads one then.
     const profile = b.profile
       ? { name: b.profile, ...(await this.d.profiles.loadValid(b.profile)) }
@@ -665,6 +669,7 @@ export class AgentService {
     const profileRuntime = resolveProfileRuntime(named);
     if (!profileRuntime) throw new Error(`profile ${b.profile} names an unknown runtime`);
     const runtime = b.runtime ?? profileRuntime;
+    if (runtime === "local" && b.image) throw new FieldError("image", "Only Docker uses an image.");
     // Re-check under the lock against the profile as just parsed: the index may have moved since the pre-check.
     if (actor.kind === "agent")
       await this.assertCreateNotLocal(b, actor, runtime, profile?.config.harness ?? b.harness);
@@ -704,8 +709,9 @@ export class AgentService {
         runtime,
         ...(b.projects ? { projects: b.projects } : {}),
         credential,
-        ...(b.model ? { model: b.model } : {}),
-        ...(b.effort ? { effort: b.effort } : {}),
+        ...(b.image !== undefined ? { image: b.image } : {}),
+        ...(b.model !== undefined ? { model: b.model } : {}),
+        ...(b.effort !== undefined ? { effort: b.effort } : {}),
         ...(b.kits ? { kits: b.kits } : {}),
         ...(b.maySpawn ? { maySpawn: b.maySpawn } : {}),
       }),

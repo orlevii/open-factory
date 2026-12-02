@@ -7,7 +7,9 @@ import { notify } from "@/components/ui/toaster";
 import { createAgent } from "@/features/agents/api";
 import { CreateAgentForm } from "@/features/agents/create-agent-form";
 import { useCreateAgentState } from "@/features/agents/use-create-agent-state";
+import { useHarnessOptions } from "@/features/harnesses/use-harness-options";
 import { profilesQueryOptions } from "@/features/profiles/api";
+import { requestComposerFocus } from "@/features/session/session-commands";
 import { credentialsQueryOptions, factorySettingsQueryOptions } from "@/features/settings/api";
 import { setupQueryOptions } from "@/features/setup/api";
 import {
@@ -21,14 +23,14 @@ import { SheetFormFooter } from "@/features/sheets/form-footer";
 import type { BodyProps } from "@/features/sheets/sheet-bodies";
 import { closeSheet, getSheetState, openSheet } from "@/features/sheets/sheet-store";
 import { isMobileNow } from "@/hooks/use-mobile";
-import { ARRIVAL_MS, arrive } from "@/lib/use-arrival";
+import { ARRIVAL_MS } from "@/lib/use-arrival";
 
 type Spec = { kind: "new-agent"; profile?: string; manager?: string };
 
 const SHEET_CONTENT = "[data-slot=sheet-content], [data-slot=drawer-content]";
 
 /**
- * The New agent sheet body (spec §13.1, §17.1): the harness and its credential, a handle and a manager, then From profile, then everything else under More
+ * The New agent sheet body (spec §13.1, §17.1): Start from, the harness cards, Model and Effort, Runtime with its Image, the credential, the display name and handle, a manager, then everything else under More
  * options with a one-line summary of its defaults. It renders once the credentials, profiles and factory settings
  * have answered (whether local is allowed decides its fields; the host's skeleton holds until then). Each open is a fresh form instance over the `new-agent` draft.
  */
@@ -89,8 +91,9 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
   const router = useRouter();
   const form = useRef<HTMLFormElement>(null);
   const s = useCreateAgentState({ form, spec });
+  const { remember } = useHarnessOptions();
 
-  // Focus on open: phones the drawer content (the keyboard doesn't rise mid-slide); desktop Handle. Not when focus is
+  // Focus on open: phones the drawer content (the keyboard doesn't rise mid-slide); desktop Display name. Not when focus is
   // already somewhere in the sheet (the user moved it while the skeleton showed). Once, on mount.
   useEffect(() => {
     const el = form.current;
@@ -102,7 +105,7 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
       content?.focus({ preventScroll: true });
       return;
     }
-    el.querySelector<HTMLElement>("#field-handle")?.focus({ preventScroll: true });
+    el.querySelector<HTMLElement>("#field-displayName")?.focus({ preventScroll: true });
   }, []);
 
   const stillOpen = () => getSheetState().parent?.id === sheetId;
@@ -131,34 +134,42 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
     // An in-flight refetch must not land after this and put the stale `false` back.
     void qc.cancelQueries({ queryKey: setupQueryOptions.queryKey });
     qc.setQueryData(setupQueryOptions.queryKey, (d) => d && { ...d, hasAgent: true });
-    // A late success clears the draft only if it still holds the submitted values; a New agent reopened on those
-    // untouched values closes, so the same agent can't be created twice. Edits made since are kept.
+    const open = () => {
+      void router.navigate({ to: "/agents/$ref/chat", params: { ref: agent.ref } });
+      requestComposerFocus(agent.ref);
+    };
+    const refreshed = qc.invalidateQueries({ queryKey: ["agents"] });
+    let arrival: Promise<void>;
     if (stillOpen()) {
+      // The result is the new agent's chat, its composer focused: the sidebar row only takes the tint.
       clearDraft("new-agent");
       clearInlineDrafts("new-agent");
       closeSheet();
-    } else if (
-      clearDraftIf("new-agent", snapshot) &&
-      getSheetState().parent?.kind === "new-agent" &&
-      !getSheetState().child // a stacked child the user opened on it (and its input) stays
-    )
-      closeSheet();
-
-    // DR1: the result is the sidebar row. When it is shown, it takes the arrival tint and focus, with no toast;
-    // otherwise (a phone's closed drawer, a collapsed manager, the icon rail) a toast with Open.
-    const go = () => void router.navigate({ to: "/agents/$ref/chat", params: { ref: agent.ref } });
-    const arrival: Promise<void> = qc
-      .invalidateQueries({ queryKey: ["agents"] })
-      .then(() => rowWhenShown(agent.ref))
-      .then((row) =>
-        afterSheetClosed(() => {
-          if (row?.isConnected) {
-            arrive(row);
-            tint(row);
-          } else notify({ text: `Created @${agent.handle}`, action: { label: "Open", run: go } });
-        }),
+      if (body.harness) remember(body.harness);
+      open();
+      arrival = refreshed
+        .then(() => rowWhenShown(agent.ref))
+        .then((row) => {
+          if (row?.isConnected) tint(row);
+        })
+        .finally(() => arrivals.delete(arrival));
+    } else {
+      // Dismissed while creating: a late success clears the draft only if it still holds the submitted values; a New
+      // agent reopened on those untouched values closes, so the same agent can't be created twice. Edits made since
+      // are kept. Nothing navigates unasked: the toast's Open does.
+      if (
+        clearDraftIf("new-agent", snapshot) &&
+        getSheetState().parent?.kind === "new-agent" &&
+        !getSheetState().child // a stacked child the user opened on it (and its input) stays
       )
-      .finally(() => arrivals.delete(arrival));
+        closeSheet();
+      arrival = refreshed
+        .then(() => afterSheetClosed(() => {}))
+        .then(() =>
+          notify({ text: `Created @${agent.handle}`, action: { label: "Open", run: open } }),
+        )
+        .finally(() => arrivals.delete(arrival));
+    }
     arrivals.add(arrival);
   }
 
@@ -170,14 +181,16 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
 
   return (
     <CreateAgentForm state={s} formRef={form} onSubmit={onSubmit}>
-      <SheetBody className="field-stack">
+      <SheetBody className="field-stack scroll-pb-4">
         <fieldset disabled={s.pending} className="field-stack">
           <legend className="sr-only">New agent</legend>
+          <CreateAgentForm.StartFrom />
           <CreateAgentForm.Harness />
+          <CreateAgentForm.ModelEffort />
+          <CreateAgentForm.Runtime />
           <CreateAgentForm.Credential />
-          <CreateAgentForm.Handle />
+          <CreateAgentForm.Identity />
           <CreateAgentForm.Manager />
-          <CreateAgentForm.Profile />
           <CreateAgentForm.More />
         </fieldset>
       </SheetBody>
@@ -185,7 +198,6 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
         submitLabel={s.label}
         pendingLabel="Creating…"
         pending={s.pending}
-        submitDisabled={s.noCredentials}
         restored={s.restored}
         restoredLabel="Draft kept"
         onDiscard={() => {

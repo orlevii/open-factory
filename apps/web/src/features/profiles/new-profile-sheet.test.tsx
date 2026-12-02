@@ -11,7 +11,14 @@ import { alice, renderApp } from "@/test/render-app";
 
 /** Claude Code is installed on every server these forms run against: a blank profile names it. */
 const mockApi: typeof mockRoutes = (routes, ...rest) =>
-  mockRoutes({ "GET /api/harnesses": () => json(harnessesBody), ...routes }, ...rest);
+  mockRoutes(
+    {
+      "GET /api/harnesses": () => json(harnessesBody),
+      "GET /api/credentials": () => json({ credentials: [] }),
+      ...routes,
+    },
+    ...rest,
+  );
 
 vi.mock("@/lib/auth-client", () => ({ authClient: { getSession: vi.fn() } }));
 vi.mock("@/lib/ws", () => ({

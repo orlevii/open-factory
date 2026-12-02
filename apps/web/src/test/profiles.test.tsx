@@ -449,7 +449,11 @@ test("Create agent: disabled with errors, else it opens New agent with the profi
     "true",
   );
   unmount();
-  mockApi({ "GET /api/profiles/lead": () => json(detail()) });
+  mockApi({
+    "GET /api/profiles/lead": () => json(detail()),
+    "GET /api/credentials": () => json({ credentials: [] }),
+    "GET /api/harnesses": () => json(harnessesBody),
+  });
   const { router } = await openProfile();
   const create = await screen.findByRole("button", { name: "Create agent" });
   expect(create).not.toHaveAttribute("aria-disabled");
@@ -503,6 +507,7 @@ test("new profile: success closes the sheet and opens the editor", async () => {
   mockApi({
     ...oneProfile,
     "GET /api/harnesses": () => json(harnessesBody),
+    "GET /api/credentials": () => json({ credentials: [] }),
     "POST /api/profiles": () => json(detail(), 201),
     "GET /api/profiles/lead": () => json(detail()),
   });

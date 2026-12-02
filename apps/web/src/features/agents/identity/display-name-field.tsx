@@ -9,10 +9,10 @@ export function DisplayNameField({
   error,
   readOnly,
   busy,
-  derivedFrom,
+  help,
 }: FieldProps<string> & {
-  /** Create: the handle the name derives, shown as the default while the field is empty. */
-  derivedFrom?: string;
+  /** Create: where the value came from ("From backend-dev."). */
+  help?: string | undefined;
 }) {
   if (readOnly) return <StaticValue label="Display name">{value}</StaticValue>;
   return (
@@ -21,7 +21,7 @@ export function DisplayNameField({
       label="Display name"
       error={error}
       value={value}
-      placeholder={derivedFrom}
+      help={help}
       onChange={(e) => onChange(e.target.value)}
       onBlur={onBlur}
       readOnly={busy}

@@ -7,7 +7,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { clearDraft } from "@/features/sheets/drafts";
 import { FORM_MSG } from "@/lib/form-messages.ts";
 import { createQueryClient } from "@/lib/query-client";
-import { harnessesBody } from "@/test/agent-screens-fixtures";
+import { harnessesBody, harnessesBothBody } from "@/test/agent-screens-fixtures";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { json, mockApi as mockRoutes } from "@/test/mock-api";
 import { SetupProbe } from "@/test/setup-probe";
@@ -16,11 +16,19 @@ import { NewProfileForm } from "./new-profile-form";
 
 /** Claude Code is installed on every server these forms run against: a blank profile names it. */
 const mockApi: typeof mockRoutes = (routes, ...rest) =>
-  mockRoutes({ "GET /api/harnesses": () => json(harnessesBody), ...routes }, ...rest);
+  mockRoutes(
+    {
+      "GET /api/harnesses": () => json(harnessesBody),
+      "GET /api/credentials": () => json({ credentials: [] }),
+      ...routes,
+    },
+    ...rest,
+  );
 
 beforeEach(() => {
   fakeMatchMedia.install(false);
   clearDraft("new-profile");
+  localStorage.removeItem("of-last-harness");
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -73,6 +81,29 @@ function mount(extra = {}) {
   return { onDone, onCancel, client, unmount: view.unmount };
 }
 const dialog = () => screen.findByRole("dialog", { name: "New profile" });
+
+test("phones: the footer stacks Create profile first and Close last; wide, Close comes first", async () => {
+  fakeMatchMedia.install(true);
+  mockApi({ "GET /api/profiles": list() });
+  const phone = mount();
+  const d = await dialog();
+  const order = (footer: HTMLElement) =>
+    within(footer)
+      .getAllByRole("button")
+      .map((b) => b.textContent);
+  expect(order(d.querySelector("[data-slot=drawer-footer]") as HTMLElement)).toEqual([
+    "Create profile",
+    "Close",
+  ]);
+  phone.unmount();
+  fakeMatchMedia.install(false);
+  mount();
+  const wide = await dialog();
+  const buttons = within(wide.querySelector("[data-slot=sheet-footer]") as HTMLElement)
+    .getAllByRole("button")
+    .map((b) => b.textContent);
+  expect(buttons).toEqual(["Close", "Create profile"]);
+});
 
 test("fields: Display name, the folder line, Description, Copy from; the folder follows the display name", async () => {
   mockApi({ "GET /api/profiles": list() });
@@ -539,4 +570,109 @@ test("a profile created leaves the setup answer stale: a mounted reader refetche
   await userEvent.type(within(d).getByLabelText("Display name"), "Priya Nair{Enter}");
   await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
   await waitFor(() => expect(setup).toHaveTextContent('"hasProfile":true'));
+});
+
+test("with two harnesses installed New profile offers both as cards and sends the picked one", async () => {
+  const api = mockApi({
+    "GET /api/profiles": list(),
+    "GET /api/harnesses": () => json(harnessesBothBody),
+    "POST /api/profiles": created("priya-nair"),
+  });
+  const { onDone } = mount();
+  const d = await dialog();
+  const group = await within(d).findByRole("radiogroup", { name: "Harness" });
+  expect(within(group).getAllByRole("radio")).toHaveLength(2);
+  await userEvent.click(within(group).getByRole("radio", { name: "Codex" }));
+  await userEvent.type(within(d).getByLabelText("Display name"), "Priya Nair");
+  await userEvent.type(within(d).getByLabelText("Description"), "Reviews");
+  await userEvent.click(within(d).getByRole("button", { name: "Create profile" }));
+  await waitFor(() => expect(onDone).toHaveBeenCalled());
+  expect(api.calls.find((c) => c.method === "POST")?.body).toEqual({
+    name: "priya-nair",
+    harness: "codex",
+    displayName: "Priya Nair",
+    description: "Reviews",
+  });
+});
+
+test("with no harness installed, Create's refusal under the cards is linked to the Harness group", async () => {
+  const [claude, codex] = harnessesBothBody.harnesses;
+  const api = mockApi({
+    "GET /api/profiles": list(),
+    "GET /api/harnesses": () =>
+      json({
+        harnesses: [
+          { ...claude, installed: false },
+          { ...codex, installed: false },
+        ],
+      }),
+  });
+  mount();
+  const d = await dialog();
+  const group = await within(d).findByRole("radiogroup", { name: "Harness" });
+  await userEvent.type(within(d).getByLabelText("Display name"), "Priya Nair");
+  await userEvent.type(within(d).getByLabelText("Description"), "Reviews");
+  await userEvent.click(within(d).getByRole("button", { name: "Create profile" }));
+  await within(d).findByText("Pick a harness.");
+  expect(group.getAttribute("aria-describedby")).toBe("harness-line-error");
+  expect(api.calls.some((c) => c.method === "POST")).toBe(false);
+});
+
+test("Copy from locks the harness to the source profile's", async () => {
+  const api = mockApi({
+    "GET /api/harnesses": () => json(harnessesBothBody),
+    "GET /api/profiles": () =>
+      json({
+        dir: "/d",
+        profiles: [
+          {
+            name: "dev",
+            displayName: "Dev",
+            description: "Implements tasks.",
+            harness: "codex",
+            errors: 0,
+            warnings: 0,
+            spawnableBy: 0,
+            secretEnvNames: [],
+          },
+        ],
+      }),
+    "POST /api/profiles": created("design-reviewer"),
+  });
+  const { onDone } = mount();
+  const d = await dialog();
+  await within(d).findByRole("radiogroup", { name: "Harness" });
+  await userEvent.type(within(d).getByLabelText("Display name"), "Design Reviewer");
+  await userEvent.type(within(d).getByLabelText("Description"), "Reviews UI.");
+  await userEvent.click(within(d).getByRole("combobox", { name: "Copy from" }));
+  await userEvent.click(
+    within(await screen.findByRole("listbox")).getByRole("option", { name: /Dev/ }),
+  );
+  expect(within(d).queryByRole("radiogroup", { name: "Harness" })).toBeNull();
+  expect(await within(d).findByText("Harness · Codex")).toBeInTheDocument();
+  await userEvent.click(within(d).getByRole("button", { name: "Create profile" }));
+  await waitFor(() => expect(onDone).toHaveBeenCalled());
+  expect(api.calls.find((c) => c.method === "POST")?.body).toEqual({
+    name: "design-reviewer",
+    displayName: "Design Reviewer",
+    description: "Reviews UI.",
+    from: "dev",
+  });
+});
+
+test("creating a profile remembers its harness for the next create form", async () => {
+  mockApi({
+    "GET /api/profiles": list(),
+    "GET /api/harnesses": () => json(harnessesBothBody),
+    "POST /api/profiles": created("priya-nair"),
+  });
+  const { onDone } = mount();
+  const d = await dialog();
+  const group = await within(d).findByRole("radiogroup", { name: "Harness" });
+  await userEvent.click(within(group).getByRole("radio", { name: "Codex" }));
+  await userEvent.type(within(d).getByLabelText("Display name"), "Priya Nair");
+  await userEvent.type(within(d).getByLabelText("Description"), "Reviews");
+  await userEvent.click(within(d).getByRole("button", { name: "Create profile" }));
+  await waitFor(() => expect(onDone).toHaveBeenCalled());
+  expect(localStorage.getItem("of-last-harness")).toBe("codex");
 });

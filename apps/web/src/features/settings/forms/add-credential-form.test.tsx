@@ -5,6 +5,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { resetSignIn } from "@/features/settings/sign-in/use-sign-in";
+import { AddCredentialSheet } from "@/features/sheets/setup-sheets";
+import { harnessesBothBody } from "@/test/agent-screens-fixtures";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { SetupProbe } from "@/test/setup-probe";
 import { AddCredentialForm } from "./add-credential-form";
@@ -80,22 +82,27 @@ afterEach(() => {
   resetSignIn();
 });
 
-/** The sheet frame, as the Add credential sheet renders it. `seed` puts a GET answer in the cache before mount. */
+/**
+ * The sheet frame, as the Add credential sheet renders it. `seed` puts a GET answer in the cache before mount.
+ * `harnesses` are the installed ones the picker offers (`pick`); the form reads them from GET /api/harnesses.
+ */
 function renderSheet(
   opts: {
     seed?: { available: boolean; attempt: AttemptView | null };
     harness?: { id: "claude" | "codex"; credentialKinds: readonly ("oauth_token" | "api_key")[] };
-    harnesses?: readonly {
-      id: "claude" | "codex";
-      label: string;
-      credentialKinds: readonly ("oauth_token" | "api_key")[];
-    }[];
+    harnesses?: readonly ("claude" | "codex")[];
   } = {},
   onDone = vi.fn(),
   onCancel = vi.fn(),
 ) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   if (opts.seed) qc.setQueryData(["claude-sign-in"], opts.seed);
+  if (opts.harnesses) {
+    const ids = opts.harnesses;
+    routes["GET /api/harnesses"] ??= () =>
+      ok({ harnesses: harnessesBothBody.harnesses.filter((h) => ids.includes(h.id)) });
+    routes["GET /api/credentials"] ??= () => ok({ credentials: [] });
+  }
   render(
     <QueryClientProvider client={qc}>
       <SetupProbe />
@@ -108,7 +115,7 @@ function renderSheet(
             frame="sheet"
             existing={[]}
             {...(opts.harness ? { harness: opts.harness } : {})}
-            {...(opts.harnesses ? { harnesses: opts.harnesses } : {})}
+            {...(opts.harnesses ? { pick: true as const } : {})}
             onDone={onDone}
             onCancel={onCancel}
           />
@@ -197,10 +204,14 @@ it("pending labels: Starting…, Signing in…, Verifying…", async () => {
   expect(name).toHaveAttribute("readonly");
   expect(name).toHaveAttribute("aria-disabled", "true");
   // Method is locked mid sign-in: a paste body must not replace a save that is still running.
-  for (const r of within(dialog).getAllByRole("radio")) expect(r).toBeDisabled();
+  // The chosen harness card stays focusable (aria-disabled) so the lock note is reachable; the rest are disabled.
+  for (const r of within(dialog).getAllByRole("radio"))
+    expect(r.hasAttribute("disabled") || r.getAttribute("aria-disabled") === "true").toBe(true);
   code.resolve(ok({ attempt: { attemptId: "a1", state: "verifying", purpose: "create" } }, 202));
   await waitFor(() => expect(primary(dialog)).toHaveTextContent("Verifying…"));
-  for (const r of within(dialog).getAllByRole("radio")) expect(r).toBeDisabled();
+  // The chosen harness card stays focusable (aria-disabled) so the lock note is reachable; the rest are disabled.
+  for (const r of within(dialog).getAllByRole("radio"))
+    expect(r.hasAttribute("disabled") || r.getAttribute("aria-disabled") === "true").toBe(true);
   wait.resolve(ok({ credential: cred() }, 201));
   await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
 });
@@ -344,14 +355,11 @@ it("for a harness with API keys only there is no Method to choose: a Key field, 
   expect(count(START)).toBe(0);
 });
 
-const BOTH = [
-  { id: "claude", label: "Claude Code", credentialKinds: ["oauth_token", "api_key"] },
-  { id: "codex", label: "Codex", credentialKinds: ["api_key"] },
-] as const;
+const BOTH = ["claude", "codex"] as const;
 
 it("with two harnesses a Harness radiogroup comes first and the kind list follows the choice", async () => {
   const { dialog } = renderSheet({ harnesses: BOTH });
-  const group = within(dialog).getByRole("radiogroup", { name: "Harness" });
+  const group = await within(dialog).findByRole("radiogroup", { name: "Harness" });
   expect(within(group).getByRole("radio", { name: "Claude Code" })).toBeChecked();
   expect(within(dialog).getByRole("radio", { name: "Paste a token" })).toBeInTheDocument();
   await userEvent.click(within(group).getByRole("radio", { name: "Codex" }));
@@ -364,11 +372,12 @@ it("with two harnesses a Harness radiogroup comes first and the kind list follow
 
 it("changing the harness clears a typed key, so one provider's key is never submitted to the other", async () => {
   const { dialog } = renderSheet({ harnesses: BOTH });
+  await within(dialog).findByRole("radiogroup", { name: "Harness" });
   await userEvent.click(within(dialog).getByRole("radio", { name: "Paste an API key" }));
   fireEvent.change(within(dialog).getByLabelText("Key"), {
     target: { value: "sk-ant-api03-typed" },
   });
-  await userEvent.click(within(dialog).getByRole("radio", { name: "Codex" }));
+  await userEvent.click(await within(dialog).findByRole("radio", { name: "Codex" }));
   expect(within(dialog).getByLabelText("Key")).toHaveValue("");
   await userEvent.click(within(dialog).getByRole("radio", { name: "Claude Code" }));
   await userEvent.click(within(dialog).getByRole("radio", { name: "Paste an API key" }));
@@ -379,7 +388,7 @@ it("saving a Codex key posts harness codex and kind api_key", async () => {
   routes[CREATE] = () =>
     ok({ credential: cred({ name: "oai", harness: "codex", kind: "api_key" }) }, 201);
   const { dialog, onDone } = renderSheet({ harnesses: BOTH });
-  await userEvent.click(within(dialog).getByRole("radio", { name: "Codex" }));
+  await userEvent.click(await within(dialog).findByRole("radio", { name: "Codex" }));
   await userEvent.type(within(dialog).getByRole("textbox", { name: "Name" }), "oai");
   fireEvent.change(within(dialog).getByLabelText("Key"), {
     target: { value: "sk-test-FAKE-0000" },
@@ -394,25 +403,48 @@ it("saving a Codex key posts harness codex and kind api_key", async () => {
   });
 });
 
-it("with one installed harness the harness is a read-only line, not a radiogroup", () => {
-  const { dialog } = renderSheet({ harnesses: [BOTH[1]] });
+it("with pick, nothing is asked for until the harness list lands", async () => {
+  const gate = deferred();
+  routes["GET /api/harnesses"] = () => gate.promise;
+  const { dialog } = renderSheet({ harnesses: ["claude", "codex"] });
+  expect(await within(dialog).findByLabelText("Loading harnesses")).toBeInTheDocument();
+  expect(within(dialog).queryByText("Method")).toBeNull();
+  expect(within(dialog).queryByRole("radio")).toBeNull();
+  gate.resolve(ok({ harnesses: harnessesBothBody.harnesses }));
+  expect(await within(dialog).findByText("Method")).toBeInTheDocument();
+  expect(within(dialog).queryByLabelText("Loading harnesses")).toBeNull();
+});
+
+it("with one installed harness the harness is a read-only line, not a radiogroup", async () => {
+  const { dialog } = renderSheet({ harnesses: ["codex"] });
+  expect(await within(dialog).findByText("Harness · Codex")).toBeInTheDocument();
   expect(within(dialog).queryByRole("radiogroup", { name: "Harness" })).toBeNull();
-  expect(within(dialog).getByText("Harness · Codex")).toBeInTheDocument();
   expect(within(dialog).getByText("Recommended for large fleets")).toBeInTheDocument();
 });
 
 it("Codex offers Sign in with ChatGPT after API key, with the Untested · beta badge and no footer primary", async () => {
   routes["GET /api/codex-sign-in"] = () => ok({ available: true, attempt: null });
-  const { dialog } = renderSheet({ harnesses: [BOTH[1]] });
+  const { dialog } = renderSheet({ harnesses: ["codex"] });
   const method = await within(dialog).findByRole("radio", { name: /Sign in with ChatGPT/ });
   expect(
     within(dialog)
       .getAllByRole("radio")
       .map((r) => r.id),
   ).toEqual(["credential-method-api_key", "credential-method-chatgpt"]);
-  expect(within(dialog).queryByText("Untested · beta")).toBeNull();
+  // The badge and its help sit on the Method entry itself, before it is chosen.
+  expect(within(dialog).getAllByText("Untested · beta")).toHaveLength(1);
+  expect(
+    within(dialog).getByText(/Device sign-in is a ChatGPT beta: enable it in ChatGPT's security/),
+  ).toBeInTheDocument();
+  expect(method.closest("label")).toHaveTextContent("Untested · beta");
+  expect(
+    within(dialog)
+      .queryByRole("radio", { name: /Paste an API key|API key/ })
+      ?.closest("label"),
+  ).not.toHaveTextContent("Untested");
   await userEvent.click(method);
   expect(await within(dialog).findByRole("button", { name: "Start sign-in" })).toBeVisible();
+  // Chosen: the panel does not repeat the badge.
   expect(within(dialog).getAllByText("Untested · beta")).toHaveLength(1);
   expect(primary(dialog)).toBeNull();
 });
@@ -433,7 +465,7 @@ it("while a ChatGPT sign-in is live Name, Harness and Method are locked, with th
   routes["POST /api/codex-sign-in/wait"] = () => new Promise<Response>(() => {});
   routes["DELETE /api/codex-sign-in/c1"] = () => ok(null, 204);
   const { dialog } = renderSheet({ harnesses: BOTH });
-  await userEvent.click(within(dialog).getByRole("radio", { name: "Codex" }));
+  await userEvent.click(await within(dialog).findByRole("radio", { name: "Codex" }));
   await userEvent.type(within(dialog).getByRole("textbox", { name: "Name" }), "gpt");
   await userEvent.click(await within(dialog).findByRole("radio", { name: /Sign in with ChatGPT/ }));
   await userEvent.click(await within(dialog).findByRole("button", { name: "Start sign-in" }));
@@ -441,11 +473,37 @@ it("while a ChatGPT sign-in is live Name, Harness and Method are locked, with th
   const name = within(dialog).getByRole("textbox", { name: "Name" });
   expect(name).toHaveAttribute("aria-describedby", note.id);
   expect(name).toHaveAttribute("aria-disabled", "true");
-  for (const r of within(dialog).getAllByRole("radio")) expect(r).toBeDisabled();
+  // The chosen harness card stays focusable (aria-disabled) so the lock note is reachable; the rest are disabled.
+  for (const r of within(dialog).getAllByRole("radio"))
+    expect(r.hasAttribute("disabled") || r.getAttribute("aria-disabled") === "true").toBe(true);
   expect(within(dialog).getByRole("radiogroup", { name: "Harness" })).toHaveAttribute(
     "aria-describedby",
     note.id,
   );
+});
+
+it("Add credential from setup offers every installed harness", async () => {
+  routes["GET /api/harnesses"] = () => ok(harnessesBothBody);
+  routes["GET /api/credentials"] = () => ok({ credentials: [] });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <Sheet open onOpenChange={() => {}}>
+        <SheetContent>
+          <SheetHeader>
+            <SheetTitle>Add credential</SheetTitle>
+          </SheetHeader>
+          <AddCredentialSheet spec={{ kind: "add-credential" }} sheetId={1} close={vi.fn()} />
+        </SheetContent>
+      </Sheet>
+    </QueryClientProvider>,
+  );
+  const group = await screen.findByRole("radiogroup", { name: "Harness" });
+  expect(
+    within(group)
+      .getAllByRole("radio")
+      .map((r) => r.textContent),
+  ).toEqual([expect.stringContaining("Claude Code"), expect.stringContaining("Codex")]);
 });
 
 it("while a ChatGPT sign-in is waiting the embedded form has exactly one Cancel, the panel's; the footer's returns after cancelling", async () => {

@@ -72,9 +72,10 @@ export function agentYamlText(
     runtime: string;
     projects?: string[];
     credential?: string;
-    /** Written when given; unset keeps the profile's own. */
-    model?: string;
-    effort?: string;
+    /** A string sets the key, `null` deletes the profile's own, `undefined` keeps it. */
+    image?: string | null;
+    model?: string | null;
+    effort?: string | null;
     kits?: string[];
     maySpawn?: string[];
   },
@@ -87,8 +88,11 @@ export function agentYamlText(
   doc.set("runtime", set.runtime);
   if (set.projects) doc.set("projects", [...new Set(set.projects)]);
   if (set.credential) doc.set("credential", set.credential);
-  if (set.model) doc.set("model", set.model);
-  if (set.effort) doc.set("effort", set.effort);
+  for (const key of ["image", "model", "effort"] as const) {
+    const v = set[key];
+    if (v === null) doc.delete(key);
+    else if (v !== undefined) doc.set(key, v);
+  }
   if (set.kits) doc.set("kits", [...new Set(set.kits)]);
   if (set.maySpawn) doc.set("may_spawn", [...new Set(set.maySpawn)]);
   return doc.toString({ lineWidth: 0 });

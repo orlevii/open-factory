@@ -302,6 +302,112 @@ test("create takes a model and an effort into agent.yaml, and refuses an effort 
   expect(yaml).toMatch(/^effort: high$/m);
 });
 
+/** A Claude credential under a name the calling test owns, for the create tests that write an image or a profile. */
+const addClaudeCredential = async (name: string) => {
+  const id = randomUUID();
+  await t.db.insert(schema.credentials).values({
+    id,
+    name,
+    harness: "claude",
+    kind: "oauth_token",
+    valueEnc: t.app.vault.seal("tok", `credentials:${id}`),
+  });
+  return name;
+};
+/** A profile that sets its own model, effort, image and description, written where the profiles are read. */
+const seedTunedProfile = () => {
+  const dir = path.join(t.factoryHome, "profiles/tuned");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    path.join(dir, "profile.yaml"),
+    "description: Tuned.\nharness: claude\nmodel: opus\neffort: high\nimage: ghcr.io/x/y:1\n",
+  );
+  writeFileSync(path.join(dir, "AGENTS.md"), "# Tuned\n");
+};
+const agentYamlOf = (ref: string) =>
+  readFileSync(path.join(agentConfigDir(t.factoryHome, ref), "agent.yaml"), "utf8");
+
+test("create writes the image into agent.yaml", async () => {
+  const credential = await addClaudeCredential("image-key");
+  const ok = await req("POST", "/api/agents", {
+    harness: "claude",
+    runtime: "docker",
+    credential,
+    reportsTo: await t.refOf("or"),
+    handle: "imgok",
+    image: "ghcr.io/acme/agent:1",
+  });
+  expect(ok.statusCode).toBe(201);
+  expect(agentYamlOf(ok.json().agent.ref)).toMatch(/^image: ghcr\.io\/acme\/agent:1$/m);
+});
+
+test("create refuses a malformed image on the image field", async () => {
+  const credential = await addClaudeCredential("bad-image-key");
+  const bad = await req("POST", "/api/agents", {
+    harness: "claude",
+    runtime: "docker",
+    credential,
+    reportsTo: await t.refOf("or"),
+    handle: "imgbad",
+    image: "Not An Image",
+  });
+  expect(bad.statusCode).toBe(400);
+  expect(bad.json().error.fields.image).toBe("Not a valid image reference.");
+  expect((await principalsByHandles(t.db, ["imgbad"])).size).toBe(0);
+});
+
+test("create refuses an image with the local runtime", async () => {
+  const credential = await addClaudeCredential("local-image-key");
+  const bad = await req("POST", "/api/agents", {
+    harness: "claude",
+    runtime: "local",
+    credential,
+    reportsTo: await t.refOf("or"),
+    handle: "imglocal",
+    image: "ghcr.io/a/b:1",
+  });
+  expect(bad.statusCode).toBe(400);
+  expect(bad.json().error.fields.image).toBe("Only Docker uses an image.");
+});
+
+test("null model, effort and image remove a profile's own", async () => {
+  seedTunedProfile();
+  const credential = await addClaudeCredential("null-key");
+  const ok = await req("POST", "/api/agents", {
+    profile: "tuned",
+    harness: "claude",
+    runtime: "docker",
+    credential,
+    reportsTo: await t.refOf("or"),
+    handle: "nullset",
+    model: null,
+    effort: null,
+    image: null,
+  });
+  expect(ok.statusCode).toBe(201);
+  const yaml = agentYamlOf(ok.json().agent.ref);
+  expect(yaml).not.toMatch(/^model:/m);
+  expect(yaml).not.toMatch(/^effort:/m);
+  expect(yaml).not.toMatch(/^image:/m);
+});
+
+test("an empty description is kept over the profile's", async () => {
+  seedTunedProfile();
+  const credential = await addClaudeCredential("empty-desc-key");
+  const ok = await req("POST", "/api/agents", {
+    profile: "tuned",
+    harness: "claude",
+    runtime: "docker",
+    credential,
+    reportsTo: await t.refOf("or"),
+    handle: "emptydesc",
+    description: "",
+  });
+  expect(ok.statusCode).toBe(201);
+  const got = await req("GET", `/api/agents/${ok.json().agent.ref}`);
+  expect(got.json().agent.description).toBe("");
+});
+
 test("agent management routes: create, patch, archive, unarchive, list filter, bad handles", async () => {
   const t2 = await makeTestApp({ harnesses: { claude: { driver: new FakeDriver() } } });
   try {

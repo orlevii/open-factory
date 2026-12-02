@@ -9,7 +9,7 @@ import {
 } from "@open-factory/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { TriangleAlert } from "lucide-react";
+import { Plus, TriangleAlert } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import type { z } from "zod";
 import { Button } from "@/components/ui/button";
@@ -332,6 +332,7 @@ export function SpawnPicker({
           aria-describedby={slot.describedBy}
           aria-invalid={slot.invalid || undefined}
         >
+          <Plus aria-hidden="true" data-icon="inline-start" />
           {label}
         </Button>
       }

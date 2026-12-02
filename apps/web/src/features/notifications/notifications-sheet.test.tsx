@@ -6,7 +6,7 @@ import { notify } from "@/components/ui/toaster";
 import { type Handler, json, mockApi } from "@/test/mock-api";
 import { closeAddToHome, useAddToHomeOpen } from "../install/install-state";
 import NotificationsSheet from "./notifications-sheet";
-import { resetPush, syncPush } from "./push-state";
+import { bindPushDevices, resetPush, syncPush } from "./push-state";
 
 vi.mock("@/components/ui/toaster", async (orig) => ({
   ...(await orig<typeof import("@/components/ui/toaster")>()),
@@ -29,6 +29,7 @@ const b64url = (b: Uint8Array) =>
 
 type Opts = {
   ua?: string;
+  standalone?: boolean;
   secure?: boolean;
   hasPush?: boolean;
   permission?: NotificationPermission;
@@ -81,6 +82,7 @@ function browser(o: Opts = {}) {
   vi.stubGlobal("navigator", {
     userAgent: o.ua ?? ANDROID,
     maxTouchPoints: 0,
+    standalone: o.standalone,
     serviceWorker: { ready: Promise.resolve({ pushManager }) },
   });
 }
@@ -111,8 +113,10 @@ function server(devices: Device[] = [], over: Record<string, Handler> = {}) {
   });
 }
 
+let unbind = () => {};
 function open() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  unbind = bindPushDevices(qc);
   return render(
     <QueryClientProvider client={qc}>
       <NotificationsSheet spec={{ kind: "notifications" }} sheetId={1} close={() => {}} />
@@ -130,6 +134,7 @@ beforeEach(async () => {
   await resetPush();
 });
 afterEach(() => {
+  unbind();
   closeAddToHome();
   vi.unstubAllGlobals();
 });
@@ -235,14 +240,15 @@ describe("the switch in each state", () => {
   });
 
   test.each([
+    ["iPhone", IPHONE, "Settings › Notifications › Open Factory"],
     ["Android", ANDROID, "Site settings › Notifications"],
     ["desktop", DESKTOP, "the lock icon in the address bar"],
-  ])("blocked names the %s place to allow it", async (_n, ua, line) => {
-    browser({ permission: "denied", ua });
+  ])("blocked names the %s place to allow it, as the design gives it", async (_n, ua, line) => {
+    browser({ permission: "denied", ua, standalone: ua === IPHONE });
     server();
     open();
     await settle();
-    expect(await screen.findByText(new RegExp(line))).toBeInTheDocument();
+    expect(await screen.findByText(line)).toBeInTheDocument();
   });
 });
 
@@ -344,11 +350,21 @@ describe("Send a test", () => {
 test("Show me how opens the Add to Home Screen steps", async () => {
   browser({ ua: IPHONE });
   server();
-  const open_ = renderHook(() => useAddToHomeOpen());
+  const homeSheetOpen = renderHook(() => useAddToHomeOpen());
   open();
   await settle();
   await userEvent.click(await screen.findByRole("button", { name: "Show me how" }));
-  expect(open_.result.current).toBe(true);
+  expect(homeSheetOpen.result.current).toBe(true);
+});
+
+test("the Show me how button is not part of the switch's description", async () => {
+  browser({ ua: IPHONE });
+  server();
+  open();
+  await settle();
+  expect(theSwitch()).toHaveAccessibleDescription(
+    "iPhone only allows notifications for apps on the Home Screen.",
+  );
 });
 
 describe("other devices", () => {
@@ -408,6 +424,58 @@ describe("other devices", () => {
 
   test("this device is never listed under Other devices", async () => {
     browser({ existing: THIS.endpoint });
+    server([THIS, others[0] as Device]);
+    open();
+    await settle();
+    const list = await screen.findByRole("list", { name: "Other devices" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(list).queryByText("Android phone · Chrome")).not.toBeInTheDocument();
+  });
+
+  test("a Remove for a device already removed elsewhere (404) leaves it removed with the toast", async () => {
+    browser({ existing: THIS.endpoint });
+    server([THIS, ...others], {
+      "DELETE /api/push/subscriptions/dev-b": () => json({ error: "gone" }, 404),
+    });
+    open();
+    await settle();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Remove Pixel 8 · Chrome (2)" }),
+    );
+    await waitFor(() =>
+      expect(notify).toHaveBeenCalledWith({ text: "Removed Pixel 8 · Chrome (2)" }),
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Remove Pixel 8 · Chrome (2)" }),
+    ).not.toBeInTheDocument();
+  });
+
+  test("after turning off, Other devices doesn't list this device", async () => {
+    browser({ existing: THIS.endpoint });
+    const devices = [THIS, others[0] as Device];
+    server(devices, {
+      "DELETE /api/push/subscriptions/dev-this": () => {
+        devices.splice(devices.indexOf(THIS), 1);
+        return json(null, 204);
+      },
+    });
+    open();
+    await settle();
+    const list = await screen.findByRole("list", { name: "Other devices" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+    await userEvent.click(theSwitch());
+    expect(await screen.findByText(OFF_HELP)).toBeInTheDocument();
+    const afterOff = () => screen.getByRole("list", { name: "Other devices" });
+    await waitFor(() => expect(within(afterOff()).getAllByRole("listitem")).toHaveLength(1));
+    expect(within(afterOff()).queryByText("Android phone · Chrome")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Remove Android phone · Chrome" }),
+    ).not.toBeInTheDocument();
+  });
+
+  test("while blocked, a cached row for this browser's own subscription is not another device", async () => {
+    browser({ permission: "denied", ua: DESKTOP, existing: THIS.endpoint });
     server([THIS, others[0] as Device]);
     open();
     await settle();

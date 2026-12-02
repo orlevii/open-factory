@@ -393,3 +393,92 @@ describe("push state", () => {
     });
   });
 });
+
+describe("useSyncSettled", () => {
+  async function loadSettled() {
+    vi.resetModules();
+    const mod = await import("./push-state");
+    const hook = renderHook(() => mod.useSyncSettled());
+    return { ...mod, settled: () => hook.result.current };
+  }
+
+  test("false until the first sync has read the browser and the server", async () => {
+    browser({ permission: "granted", existing: { endpoint: "https://push.example/e" } });
+    server([device("dev1", "https://push.example/e")]);
+    const push = await loadSettled();
+    expect(push.settled()).toBe(false);
+    await act(() => push.syncPush());
+    expect(push.settled()).toBe(true);
+  });
+
+  test("true at once where this browser can't take push", async () => {
+    browser({ hasPush: false });
+    const push = await loadSettled();
+    expect(push.settled()).toBe(true);
+  });
+
+  test("a first sync that fails still settles", async () => {
+    browser({ permission: "granted" });
+    server([], { "GET /api/push/key": () => json({ error: "boom" }, 500) });
+    const push = await loadSettled();
+    await act(() => push.syncPush());
+    expect(push.settled()).toBe(true);
+  });
+
+  test("a reset waits for the next sync, even if one was still in flight", async () => {
+    browser({ permission: "granted" });
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    server([], {
+      "GET /api/push/subscriptions": async () => {
+        await gate;
+        return json({ devices: [] });
+      },
+    });
+    const push = await loadSettled();
+    await act(async () => {
+      const inFlight = push.syncPush();
+      await push.resetPush();
+      release();
+      await inFlight;
+    });
+    expect(push.settled()).toBe(false);
+    await act(() => push.syncPush());
+    expect(push.settled()).toBe(true);
+  });
+});
+
+describe("this browser's own endpoint", () => {
+  async function loadEndpoint() {
+    vi.resetModules();
+    const mod = await import("./push-state");
+    const hook = renderHook(() => mod.useThisEndpoint());
+    return { ...mod, endpoint: () => hook.result.current };
+  }
+
+  test("is known while blocked, and gone after turning off or signing out", async () => {
+    browser({ permission: "denied", existing: { endpoint: "https://push.example/e" } });
+    server();
+    const push = await loadEndpoint();
+    await act(() => push.syncPush());
+    expect(push.endpoint()).toBe("https://push.example/e");
+    await act(() => push.resetPush());
+    expect(push.endpoint()).toBeUndefined();
+  });
+
+  test("turning on and off invalidate the devices query", async () => {
+    browser();
+    server();
+    vi.resetModules();
+    const push = await import("./push-state");
+    const { QueryClient } = await import("@tanstack/react-query");
+    const qc = new QueryClient();
+    const spy = vi.spyOn(qc, "invalidateQueries");
+    push.bindPushDevices(qc);
+    await act(() => push.turnOn());
+    expect(spy).toHaveBeenCalledWith({ queryKey: ["push-devices"] });
+    spy.mockClear();
+    await act(() => push.turnOff());
+    expect(spy).toHaveBeenCalledWith({ queryKey: ["push-devices"] });
+  });
+});

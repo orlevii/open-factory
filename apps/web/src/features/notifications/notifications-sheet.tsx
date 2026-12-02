@@ -1,4 +1,4 @@
-import { apiFetch, type PushDevice, type pushDevicesSchema } from "@open-factory/shared";
+import { ApiError, apiFetch, type PushDevice, type pushDevicesSchema } from "@open-factory/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleAlert } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
@@ -19,6 +19,7 @@ import {
   turnOn,
   usePushState,
   useSyncSettled,
+  useThisEndpoint,
 } from "./push-state";
 import type { Platform, Unsupported } from "./support";
 
@@ -53,23 +54,10 @@ const HELP: { [K in PushState["kind"]]: (s: Of<K>) => ReactNode } = {
     <>
       Blocked in your browser. Allow notifications for Open Factory, then come back: this updates by
       itself.
-      <span className="mt-1 block">Check {BLOCKED_WHERE[s.platform]}</span>
+      <span className="mt-1 block">{BLOCKED_WHERE[s.platform]}</span>
     </>
   ),
-  "install-first": () => (
-    <>
-      iPhone only allows notifications for apps on the Home Screen.
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className="mt-1 -ml-2.5 block"
-        onClick={openAddToHome}
-      >
-        Show me how
-      </Button>
-    </>
-  ),
+  "install-first": () => "iPhone only allows notifications for apps on the Home Screen.",
   unsupported: (s) => UNSUPPORTED[s.reason],
   failed: () => (
     <span className="flex items-start gap-1.5">
@@ -129,6 +117,17 @@ function ThisDevice() {
       <div id={helpId} className="min-h-5 text-sm text-muted-foreground">
         {!gated && helpOf(state)}
       </div>
+      {!gated && state.kind === "install-first" && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="-ml-2.5 self-start"
+          onClick={openAddToHome}
+        >
+          Show me how
+        </Button>
+      )}
       {settled && state.kind === "on" && <SendTest />}
     </section>
   );
@@ -189,12 +188,11 @@ type Removal = { label: string; index: number; device: PushDevice };
 
 function OtherDevices() {
   const qc = useQueryClient();
-  const state = usePushState();
+  const thisEndpoint = useThisEndpoint();
   const id = useId();
   const { data } = useQuery(pushDevicesQueryOptions);
   const [failed, setFailed] = useState<string>();
-  const thisId = state.kind === "on" ? state.id : undefined;
-  const others = labelDevices(data?.devices ?? []).filter((d) => d.id !== thisId);
+  const others = labelDevices(data?.devices ?? []).filter((d) => d.endpoint !== thisEndpoint);
   if (others.length === 0 && !failed) return null;
 
   const put = (fn: (list: PushDevice[]) => PushDevice[]) =>
@@ -214,7 +212,12 @@ function OtherDevices() {
         schema: z.undefined(),
       });
       notify({ text: `Removed ${d.label}` });
-    } catch {
+    } catch (e) {
+      // Already removed elsewhere: the row is gone, which is what was asked.
+      if (e instanceof ApiError && e.status === 404) {
+        notify({ text: `Removed ${d.label}` });
+        return;
+      }
       put((list) => {
         if (list.some((x) => x.id === d.device.id)) return list;
         const next = [...list];

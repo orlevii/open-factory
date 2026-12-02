@@ -6,10 +6,12 @@ import {
   pushDevicesSchema,
   pushKeySchema,
 } from "@open-factory/shared";
+import type { QueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 import { z } from "zod";
 import { serviceWorkerReady } from "@/lib/service-worker";
 import { decided, readHint, writeHint } from "../install/hint-policy";
+import { pushDevicesQueryOptions } from "./api";
 import { deviceName } from "./device-name";
 import { detectSupport, type Platform, platformOf, type Unsupported } from "./support";
 
@@ -66,6 +68,42 @@ export function usePushState(): PushState {
   );
 }
 
+/** This browser's own push subscription endpoint, whatever the state: the Other devices list must never hold it. */
+let endpoint: string | undefined;
+const endpointListeners = new Set<() => void>();
+const setEndpoint = (next: string | undefined) => {
+  if (endpoint === next) return;
+  endpoint = next;
+  for (const fn of endpointListeners) fn();
+};
+export function useThisEndpoint(): string | undefined {
+  return useSyncExternalStore(
+    (fn) => {
+      endpointListeners.add(fn);
+      return () => {
+        endpointListeners.delete(fn);
+      };
+    },
+    () => endpoint,
+    () => undefined,
+  );
+}
+
+/** Reads the browser's subscription into the endpoint; a browser that can't be read leaves it as it was. */
+const readEndpoint = (pm: PushManager) =>
+  quietly(pm.getSubscription().then((sub) => setEndpoint(sub?.endpoint)));
+
+let devicesClient: QueryClient | undefined;
+/** The app's query client, so the store keeps the devices list in step with what it changes on the server. */
+export function bindPushDevices(client: QueryClient): () => void {
+  devicesClient = client;
+  return () => {
+    if (devicesClient === client) devicesClient = undefined;
+  };
+}
+const devicesChanged = () =>
+  void devicesClient?.invalidateQueries({ queryKey: pushDevicesQueryOptions.queryKey });
+
 let settled = false;
 const settleListeners = new Set<() => void>();
 const markSettled = (next: boolean) => {
@@ -92,6 +130,8 @@ export function useSyncSettled(): boolean {
 
 // A later call to sync, turn on or reset supersedes one still awaiting the network.
 let epoch = 0;
+// Bumped by a reset: a sync that began before it must not mark the next user's state settled.
+let generation = 0;
 
 function keyBytes(base64url: string): Uint8Array<ArrayBuffer> {
   const b64 = base64url.replaceAll("-", "+").replaceAll("_", "/");
@@ -115,15 +155,17 @@ const fetchDevices = () => apiFetch("/api/push/subscriptions", { schema: pushDev
 
 /** Subscribes the browser and tells the server; returns the server's id for this device. */
 async function subscribeAndRegister(pm: PushManager, publicKey: string): Promise<string> {
+  // The endpoint is known the moment the browser has subscribed, before the server answers.
   const sub = await pm.subscribe({
     userVisibleOnly: true,
     applicationServerKey: keyBytes(publicKey),
   });
-  const { endpoint, keys } = sub.toJSON();
+  setEndpoint(sub.endpoint);
+  const { endpoint: subEndpoint, keys } = sub.toJSON();
   const device = await apiFetch("/api/push/subscriptions", {
     method: "POST",
     body: {
-      endpoint,
+      endpoint: subEndpoint,
       keys,
       deviceName: deviceName(),
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -167,16 +209,21 @@ export function syncPush(): Promise<void> {
     syncAgain = true;
     return syncing;
   }
-  syncing = (async () => {
+  const mine = generation;
+  let run: Promise<void> | undefined;
+  run = (async () => {
     do {
       syncAgain = false;
       await syncOnce();
-    } while (syncAgain);
+    } while (syncAgain && mine === generation);
+    // Synchronously with the loop's exit: a call after this starts a sync of its own instead of joining this one.
+    if (syncing === run) syncing = undefined;
   })().finally(() => {
-    syncing = undefined;
-    markSettled(true);
+    if (syncing === run) syncing = undefined;
+    if (mine === generation) markSettled(true);
   });
-  return syncing;
+  syncing = run;
+  return run;
 }
 
 async function syncOnce(): Promise<void> {
@@ -185,11 +232,17 @@ async function syncOnce(): Promise<void> {
   const support = detectSupport();
   if (support.kind === "install-first") return set({ kind: "install-first" });
   if (support.kind === "unsupported") return set({ kind: "unsupported", reason: support.reason });
-  if (Notification.permission === "denied") return set({ kind: "blocked", platform: platformOf() });
+  if (Notification.permission === "denied") {
+    // Blocked still has a subscription the browser may hold; the devices list must know it is ours.
+    await quietly(manager().then(readEndpoint));
+    if (mine !== epoch) return;
+    return set({ kind: "blocked", platform: platformOf() });
+  }
   try {
     const pm = await manager();
     const [sub, key, list] = await Promise.all([pm.getSubscription(), fetchKey(), fetchDevices()]);
     if (mine !== epoch) return;
+    setEndpoint(sub?.endpoint);
     const { publicKey } = key;
     const { devices } = list;
     if (sub) {
@@ -200,7 +253,9 @@ async function syncOnce(): Promise<void> {
       if (!current && (row || flag.get())) return await remake(pm, publicKey, sub, devices, mine);
       // Removed elsewhere, pruned, or another user's: not ours to keep.
       await quietly(sub.unsubscribe());
+      setEndpoint(undefined);
       flag.set(false);
+      devicesChanged();
       return set(off);
     }
     if (flag.get() && Notification.permission === "granted")
@@ -220,10 +275,14 @@ async function remake(
 ) {
   try {
     const id = await resubscribe(pm, publicKey, old, devices);
+    devicesChanged();
     if (mine !== epoch) return;
     flag.set(true);
     set({ kind: "on", id });
   } catch {
+    // The old subscription and its row may be gone by now; what the browser holds is the truth.
+    await readEndpoint(pm);
+    devicesChanged();
     if (mine === epoch) set({ kind: "stopped" });
   }
 }
@@ -248,6 +307,7 @@ export async function turnOn(): Promise<void> {
     const pm = await manager();
     const { publicKey } = await fetchKey();
     const id = await subscribeAndRegister(pm, publicKey);
+    devicesChanged();
     if (mine !== epoch) {
       // Signed out or turned off meanwhile: this subscription belongs to no one now.
       await quietly(pm.getSubscription().then((sub) => sub?.unsubscribe()));
@@ -258,6 +318,7 @@ export async function turnOn(): Promise<void> {
     set({ kind: "on", id });
   } catch {
     await quietly(manager().then((pm) => pm.getSubscription().then((sub) => sub?.unsubscribe())));
+    setEndpoint(undefined);
     flag.set(false);
     if (mine === epoch) set({ kind: "failed" });
   }
@@ -276,6 +337,8 @@ export async function turnOff(): Promise<void> {
   }
   await quietly(manager().then((pm) => pm.getSubscription().then((sub) => sub?.unsubscribe())));
   flag.set(false);
+  setEndpoint(undefined);
+  devicesChanged();
   set(off);
 }
 
@@ -298,8 +361,12 @@ export async function sendTest(): Promise<"sent" | "gone" | "error"> {
 /** Sign-out: forget the switch here and drop the browser subscription. The server row goes with the session. */
 export async function resetPush(): Promise<void> {
   ++epoch;
+  ++generation;
+  syncing = undefined;
+  syncAgain = false;
   flag.set(false);
   markSettled(false);
+  setEndpoint(undefined);
   set(off);
   await quietly(manager().then((pm) => pm.getSubscription().then((sub) => sub?.unsubscribe())));
 }

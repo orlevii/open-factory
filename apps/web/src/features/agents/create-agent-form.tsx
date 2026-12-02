@@ -24,7 +24,6 @@ import {
   DescriptionField,
   DisplayNameField,
   HandleField,
-  ManageOrgField,
   ManagerField,
 } from "@/features/agents/identity";
 import { LocalRiskBlock, useFullAccess } from "@/features/agents/local-risk";
@@ -34,7 +33,6 @@ import {
   type ProfileOption,
   ProfileSummary,
 } from "@/features/agents/profile-field";
-import { ProjectGrantPicker } from "@/features/agents/project-grant-picker";
 import { SoleHarnessLine } from "@/features/agents/sole-harness-line";
 import type { CreateAgentState } from "@/features/agents/use-create-agent-state";
 import { effortLabel } from "@/features/config/effort-field";
@@ -47,11 +45,9 @@ import { profilesQueryOptions } from "@/features/profiles/api";
 import {
   credentialsQueryOptions,
   harnessesQueryOptions,
-  projectsQueryOptions,
   secretsQueryOptions,
 } from "@/features/settings/api";
 import { AddCredentialForm } from "@/features/settings/forms/add-credential-form";
-import { AddProjectForm } from "@/features/settings/forms/add-project-form";
 import { AddSecretForm } from "@/features/settings/forms/add-secret-form";
 import { withItem, withSecret } from "@/features/sheets/add-to-list";
 import { InlineAddTrigger } from "@/features/sheets/inline-add";
@@ -137,7 +133,7 @@ function Handle() {
   return (
     <HandleField
       mode="create"
-      value={s.d.handle}
+      value={s.handleInput}
       onChange={s.set.handle}
       onBlur={() => s.blur("handle")}
       error={s.errors.handle}
@@ -387,7 +383,7 @@ function Credential() {
     >
       {(a) => (
         <Select
-          value={s.d.credential ?? ""}
+          value={s.choice.credential ?? ""}
           onValueChange={(v) => {
             s.set.credential(v);
             setAdded(undefined);
@@ -418,44 +414,6 @@ function Credential() {
         </Select>
       )}
     </FieldShell>
-  );
-}
-
-function Projects() {
-  const s = useCreate();
-  const form = s.projectAdd.open && (
-    <AddProjectForm
-      key={s.projectAdd.round}
-      frame="embedded"
-      embed={s.projectAdd.embed}
-      existing={(s.projects ?? []).map((p) => p.name)}
-      onCancel={s.projectAdd.cancel}
-      onDone={(p) =>
-        void s.projectAdd.finish(
-          projectsQueryOptions.queryKey,
-          withItem(p),
-          () => s.set.projects([...s.d.projects.filter((x) => x !== p.name), p.name]),
-          () => document.querySelector<HTMLElement>(`[data-project="${CSS.escape(p.name)}"]`),
-        )
-      }
-    />
-  );
-  return (
-    <ProjectGrantPicker
-      projects={s.projects}
-      value={s.d.projects}
-      error={s.errors.projects}
-      help={s.notes.projects}
-      onChange={s.set.projects}
-      add={
-        <div className="grid gap-0">
-          <div className="flex flex-wrap gap-2">
-            <InlineAddTrigger add={s.projectAdd}>Add project</InlineAddTrigger>
-          </div>
-          {form}
-        </div>
-      }
-    />
   );
 }
 
@@ -517,7 +475,7 @@ function ModelEffort() {
       <FieldShell name="model" label="Model">
         {(a) => (
           <Select
-            value={s.d.model ?? UNSET}
+            value={s.choice.model ?? UNSET}
             onValueChange={(v) => s.set.model(v === UNSET ? undefined : v)}
           >
             <SelectTrigger id={a.id} aria-describedby={a.describedBy}>
@@ -537,7 +495,7 @@ function ModelEffort() {
       <FieldShell name="effort" label="Effort">
         {(a) => (
           <Select
-            value={s.d.effort ?? UNSET}
+            value={s.choice.effort ?? UNSET}
             onValueChange={(v) => s.set.effort(v === UNSET ? undefined : v)}
           >
             <SelectTrigger id={a.id} aria-describedby={a.describedBy}>
@@ -560,7 +518,7 @@ function ModelEffort() {
 
 /**
  * More options: the toggle, then one muted line summarising the defaults it hides (derived, never stored), then
- * Display name, Description, Runtime, Credential, Kits, May spawn, Projects and Can manage the org.
+ * Display name, Description, Runtime, Model, Effort, Kits and May spawn. Projects and manage-org are set in Configure.
  */
 function More() {
   const s = useCreate();
@@ -580,14 +538,14 @@ function More() {
       summary={s.summary}
     >
       <DisplayNameField
-        value={s.d.displayName ?? ""}
+        value={s.d.displayName}
         onChange={s.set.displayName}
         onBlur={() => s.blur("displayName")}
         error={s.errors.displayName}
         derivedFrom={s.d.handle.trim() || undefined}
       />
       <DescriptionField
-        value={s.d.description ?? ""}
+        value={s.d.description}
         onChange={s.set.description}
         onBlur={() => s.blur("description")}
         error={s.errors.description}
@@ -600,12 +558,6 @@ function More() {
       <ModelEffort />
       <Kits />
       <Spawning />
-      <Projects />
-      <ManageOrgField
-        variant={{ kind: "create" }}
-        value={s.d.manageOrg}
-        onChange={s.set.manageOrg}
-      />
     </MoreOptions>
   );
 }

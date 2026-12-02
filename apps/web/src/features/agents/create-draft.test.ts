@@ -1,227 +1,287 @@
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import {
+  blankDraft,
   type CreateDraft,
+  choicesOf,
+  edit,
+  effectiveHandle,
   moreSummary,
   type PickableProfile,
   pickProfile,
-  setDescription,
+  setChoice,
   setHarness,
-  setKits,
-  setRuntime,
+  setModel,
   submitLabel,
   toCreateBody,
 } from "./agent-form-state";
 
-const base: CreateDraft = {
-  handle: "",
-  managerRef: "u_alice",
-  kits: [],
-  maySpawn: [],
-  projects: [],
-  manageOrg: false,
-  filledBy: {},
-};
+const base: CreateDraft = { ...blankDraft(), managerRef: "u_alice" };
+const ctx = { harness: "claude" as const, handle: "dev" };
+const ALLOW = { allowLocal: true };
+
 const designer: PickableProfile = {
   name: "designer",
+  harness: "claude",
+  displayName: "Designer",
   description: "Designs things",
   kits: ["figma"],
   runtime: "docker",
+  image: "img:design",
+  model: "opus",
+  effort: "high",
 };
-const dev: PickableProfile = { name: "dev", description: "Writes code", kits: ["github", "lint"] };
+const dev: PickableProfile = {
+  name: "dev",
+  harness: "codex",
+  displayName: "Developer",
+  description: "Writes code",
+  kits: ["github", "lint"],
+};
 
-test("swapping profiles keeps a description the user typed, and changes the kits", () => {
-  let d = pickProfile(base, designer, { allowLocal: true });
+test("switching harness keeps typed fields and restores the other harness's choices on return", () => {
+  let d: CreateDraft = { ...base, displayName: "Dev", image: "img:x", handle: "dev" };
+  d = { ...d, harness: "claude" };
+  d = setChoice(d, "claude", { model: "opus", effort: "high", credential: "c1" });
+  const original = choicesOf(d, "claude");
+  d = setHarness(d, "codex", { localAllowed: true, localOn: true });
+  expect(d.displayName).toBe("Dev");
+  expect(d.image).toBe("img:x");
+  expect(d.managerRef).toBe("u_alice");
+  expect(d.switchedTo).toBe("codex");
+  d = setHarness(d, "claude", { localAllowed: true, localOn: true });
+  expect(choicesOf(d, "claude")).toEqual(original);
+  expect(d.switchedTo).toBe("claude");
+});
+
+test("switching to a harness without local falls back to Docker and resets the box", () => {
+  const d: CreateDraft = { ...base, runtime: "local", acknowledged: true };
+  const next = setHarness(d, "codex", { localAllowed: true, localOn: false });
+  expect(next.runtime).toBe("docker");
+  expect(next.acknowledged).toBe(false);
+});
+
+test("any edit clears the switch note", () => {
+  const d = setHarness(base, "codex", { localAllowed: true, localOn: true });
+  expect(edit(d, "displayName", "Ada").switchedTo).toBeUndefined();
+  expect(setChoice(d, "codex", { model: "gpt" }).switchedTo).toBeUndefined();
+});
+
+test("a model without the chosen effort resets effort and reports it", () => {
+  const d = setChoice(base, "claude", { model: "opus", effort: "high" });
+  const { draft, effortReset } = setModel(d, "claude", "haiku", ["low"]);
+  expect(effortReset).toBe("high");
+  expect(choicesOf(draft, "claude").model).toBe("haiku");
+  expect(choicesOf(draft, "claude").effort).toBeUndefined();
+  // A model that has the effort keeps it.
+  const kept = setModel(d, "claude", "sonnet", ["low", "high"]);
+  expect(kept.effortReset).toBeUndefined();
+  expect(choicesOf(kept.draft, "claude").effort).toBe("high");
+});
+
+test("picking a profile fills display name, model, effort, runtime, image, credential, kits and description, each marked from it", () => {
+  const p = { ...designer, credential: "team" };
+  const d = pickProfile(base, p, {
+    ...ALLOW,
+    credentials: [{ name: "team", harness: "claude" }],
+  });
+  expect(d.displayName).toBe("Designer");
   expect(d.description).toBe("Designs things");
+  expect(d.runtime).toBe("docker");
+  expect(d.image).toBe("img:design");
   expect(d.kits).toEqual(["figma"]);
-  d = setDescription(d, "My own words");
-  d = pickProfile(d, dev, { allowLocal: true });
+  expect(choicesOf(d, "claude")).toEqual({ model: "opus", effort: "high", credential: "team" });
+  expect(d.filledBy).toMatchObject({
+    displayName: "designer",
+    description: "designer",
+    runtime: "designer",
+    image: "designer",
+    model: "designer",
+    effort: "designer",
+    credential: "designer",
+    kits: ["figma"],
+  });
+  expect(d.profile).toBe("designer");
+});
+
+test("switching profiles replaces only what the first filled; a field edited in between stays", () => {
+  let d = pickProfile(base, designer, ALLOW);
+  d = edit(d, "description", "My own words");
+  d = pickProfile(d, dev, ALLOW);
   expect(d.description).toBe("My own words");
+  expect(d.displayName).toBe("Developer");
   expect(d.kits).toEqual(["github", "lint"]);
+  // The first profile's model and effort were taken back from claude; the second's went to codex.
+  expect(choicesOf(d, "claude")).toEqual({});
+  expect(d.image).toBe("");
+  expect(d.runtime).toBeUndefined();
   expect(d.profile).toBe("dev");
 });
 
-test("swapping profiles replaces a description the profile filled", () => {
-  const d = pickProfile(pickProfile(base, designer, { allowLocal: true }), dev, {
-    allowLocal: true,
-  });
-  expect(d.description).toBe("Writes code");
-});
-
-test("clearing the profile removes what it filled; a kit the user added stays", () => {
-  let d = pickProfile(base, dev, { allowLocal: true });
-  d = setKits(d, [...d.kits, "mine"]);
-  d = pickProfile(d, undefined, { allowLocal: true });
+test("clearing the profile takes back what it filled; a kit the user added stays", () => {
+  let d = pickProfile(base, dev, ALLOW);
+  d = { ...d, kits: [...d.kits, "mine"] };
+  d = pickProfile(d, undefined, ALLOW);
   expect(d.kits).toEqual(["mine"]);
-  expect(d.description).toBeUndefined();
+  expect(d.description).toBe("");
+  expect(d.displayName).toBe("");
   expect(d.profile).toBeUndefined();
-  expect(
-    pickProfile(pickProfile(base, dev, { allowLocal: true }), undefined, { allowLocal: true }).kits,
-  ).toEqual([]);
+  expect(pickProfile(pickProfile(base, dev, ALLOW), undefined, ALLOW).kits).toEqual([]);
 });
 
 test("a kit the user had before the pick is theirs and survives the clear", () => {
-  let d = setKits(base, ["github"]);
-  d = pickProfile(d, dev, { allowLocal: true });
+  const d = pickProfile({ ...base, kits: ["github"] }, dev, ALLOW);
   expect(d.kits).toEqual(["github", "lint"]);
-  expect(pickProfile(d, undefined, { allowLocal: true }).kits).toEqual(["github"]);
+  expect(pickProfile(d, undefined, ALLOW).kits).toEqual(["github"]);
 });
 
 test("the profile's runtime fills an unset runtime; a chosen one stays; local is ignored when disallowed", () => {
-  const local: PickableProfile = { name: "l", description: "x", kits: [], runtime: "local" };
+  const local: PickableProfile = { ...dev, runtime: "local" };
   expect(pickProfile(base, local, { allowLocal: false }).runtime).toBeUndefined();
-  expect(pickProfile(base, local, { allowLocal: true }).runtime).toBe("local");
-  const chosen = setRuntime(base, "docker");
-  expect(pickProfile(chosen, local, { allowLocal: true }).runtime).toBe("docker");
-  const filled = pickProfile(base, local, { allowLocal: true });
-  expect(pickProfile(filled, undefined, { allowLocal: true }).runtime).toBeUndefined();
+  expect(pickProfile(base, local, ALLOW).runtime).toBe("local");
+  const chosen = edit(base, "runtime", "docker");
+  expect(pickProfile(chosen, local, ALLOW).runtime).toBe("docker");
+  const filled = pickProfile(base, local, ALLOW);
+  expect(pickProfile(filled, undefined, ALLOW).runtime).toBeUndefined();
 });
 
-test("submitLabel names the handle once typed", () => {
-  expect(submitLabel({ ...base, handle: "" })).toBe("Create agent");
-  expect(submitLabel({ ...base, handle: "dev" })).toBe("Create @dev");
+test("a profile credential that doesn't exist is not filled", () => {
+  const p: PickableProfile = { ...dev, credential: "team-key" };
+  const d = pickProfile(base, p, { allowLocal: true, credentials: [] });
+  expect(choicesOf(d, "codex").credential).toBeUndefined();
+  expect(d.filledBy.credential).toBeUndefined();
 });
 
-test("submitLabel names a handle of 24 characters, and falls back to Create agent at 25", () => {
-  expect(submitLabel({ ...base, handle: "a".repeat(24) })).toBe(`Create @${"a".repeat(24)}`);
-  expect(submitLabel({ ...base, handle: "a".repeat(25) })).toBe("Create agent");
-});
-
-test("moreSummary never lists the credential: it sits outside More options", () => {
-  expect(moreSummary({ ...base, credential: "alt" })).not.toMatch(/redential/);
-});
-
-test("moreSummary: runtime reads Docker when unset", () => {
-  expect(moreSummary(base)).toBe("Docker · default kit · spawning off");
-});
-
-test("moreSummary: kits, at most three then + N more; spawning singular and plural; grants", () => {
-  expect(moreSummary(pickProfile(base, dev, { allowLocal: true }))).toContain(
-    "default kit + github, lint",
+test("a profile credential is preselected only when it belongs to the picked harness (Review Focus 5)", () => {
+  const p: PickableProfile = { ...dev, credential: "team-key" };
+  const mine = [{ name: "team-key", harness: "codex" }];
+  const other = [{ name: "team-key", harness: "claude" }];
+  expect(choicesOf(pickProfile(base, p, { ...ALLOW, credentials: mine }), "codex").credential).toBe(
+    "team-key",
   );
+  expect(
+    choicesOf(pickProfile(base, p, { ...ALLOW, credentials: other }), "codex").credential,
+  ).toBeUndefined();
+  // Clearing the profile takes back what it filled.
+  const picked = pickProfile(base, p, { ...ALLOW, credentials: mine });
+  expect(choicesOf(pickProfile(picked, undefined, ALLOW), "codex").credential).toBeUndefined();
+});
+
+test.each([
+  [["Backend dev", new Set<string>()], { handle: "backend-dev" }],
+  [["Backend dev", new Set(["backend-dev"])], { handle: "backend-dev-2", base: "backend-dev" }],
+  [["Me", new Set(["me", "humans", "scheduler"])], { handle: "me-2", base: "me" }],
+])("effectiveHandle derives from the display name: %j", (args, want) => {
+  const [name, taken] = args as [string, Set<string>];
+  expect(effectiveHandle({ ...base, displayName: name }, taken)).toEqual(want);
+});
+
+test("effectiveHandle returns the manual handle once touched", () => {
+  const d = edit({ ...base, displayName: "Backend dev" }, "handle", "x");
+  expect(effectiveHandle(d, new Set())).toEqual({ handle: "x" });
+});
+
+test("submitLabel names the handle up to 24 characters", () => {
+  expect(submitLabel("a".repeat(24))).toBe(`Create @${"a".repeat(24)}`);
+  expect(submitLabel("a".repeat(25))).toBe("Create agent");
+  expect(submitLabel("")).toBe("Create agent");
+});
+
+describe("toCreateBody", () => {
+  test("a blank agent sends its harness, handle, manager and display name", () => {
+    expect(toCreateBody({ ...base, displayName: "Dev" }, ctx)).toEqual({
+      harness: "claude",
+      handle: "dev",
+      reportsTo: "u_alice",
+      displayName: "Dev",
+    });
+  });
+
+  test("with a profile, a value reset to empty is sent as null; an unchanged one is not sent", () => {
+    const d = pickProfile({ ...base, displayName: "Dev" }, designer, ALLOW);
+    const same = toCreateBody(d, { harness: "claude", handle: "dev" });
+    expect(same).not.toHaveProperty("model");
+    expect(same).not.toHaveProperty("effort");
+    expect(same).not.toHaveProperty("image");
+    expect(same).not.toHaveProperty("description");
+    expect(same).not.toHaveProperty("harness");
+    expect(same.profile).toBe("designer");
+
+    const cleared = toCreateBody(
+      {
+        ...d,
+        choices: { claude: {} },
+        image: "",
+        description: "",
+      },
+      { harness: "claude", handle: "dev" },
+    );
+    expect(cleared.model).toBeNull();
+    expect(cleared.effort).toBeNull();
+    expect(cleared.image).toBeNull();
+    expect(cleared.description).toBe("");
+  });
+
+  test("image is not sent for a local runtime", () => {
+    const d = { ...base, displayName: "Dev", runtime: "local" as const, image: "img:x" };
+    expect(toCreateBody(d, ctx)).not.toHaveProperty("image");
+    expect(toCreateBody({ ...d, runtime: undefined }, ctx).image).toBe("img:x");
+  });
+
+  test("projects and manageOrg are never in the body", () => {
+    const d = pickProfile({ ...base, displayName: "Dev" }, dev, ALLOW);
+    const body = toCreateBody(d, { harness: "codex", handle: "dev" });
+    expect(body).not.toHaveProperty("projects");
+    expect(body).not.toHaveProperty("manageOrg");
+  });
+
+  test("without a profile, the harness's own model, effort and credential are sent", () => {
+    const d = setChoice({ ...base, displayName: "Dev" }, "codex", {
+      model: "gpt-6-luna",
+      effort: "low",
+      credential: "alt",
+    });
+    expect(toCreateBody(d, { harness: "codex", handle: "dev" })).toMatchObject({
+      model: "gpt-6-luna",
+      effort: "low",
+      credential: "alt",
+    });
+    expect(toCreateBody(d, ctx)).not.toHaveProperty("model");
+  });
+
+  test("a profile's local the factory disallows is sent as docker, so the server can't make it local", () => {
+    const local: PickableProfile = { ...dev, runtime: "local" };
+    const d = pickProfile({ ...base, displayName: "Dev" }, local, { allowLocal: false });
+    expect(toCreateBody(d, { harness: "codex", handle: "dev" }).runtime).toBe("docker");
+    expect(
+      toCreateBody(pickProfile(base, local, ALLOW), { harness: "codex", handle: "dev" }).runtime,
+    ).toBeUndefined();
+  });
+
+  test("kits are sent exactly when they differ from the profile's, including none", () => {
+    const d = pickProfile({ ...base, displayName: "Dev" }, dev, ALLOW);
+    const c = { harness: "codex" as const, handle: "dev" };
+    expect(toCreateBody(d, c)).not.toHaveProperty("kits");
+    expect(toCreateBody({ ...d, kits: [] }, c).kits).toEqual([]);
+    expect(toCreateBody({ ...d, kits: ["github"] }, c).kits).toEqual(["github"]);
+    expect(toCreateBody({ ...base, displayName: "Dev", kits: ["x"] }, ctx).kits).toEqual(["x"]);
+  });
+
+  test("an edit to a profile's description is sent", () => {
+    const d = pickProfile({ ...base, displayName: "Dev" }, dev, ALLOW);
+    expect(
+      toCreateBody(edit(d, "description", "Reviews code"), { harness: "codex", handle: "dev" })
+        .description,
+    ).toBe("Reviews code");
+  });
+});
+
+test("moreSummary: description, kits and spawning; kits at most three then + N more", () => {
+  expect(moreSummary(base)).toBe("No description · default kit · spawning off");
+  expect(moreSummary({ ...base, description: "x" })).toMatch(/^Description · /);
   expect(moreSummary({ ...base, kits: ["a", "b", "c", "d", "e"] })).toContain(
     "default kit + a, b, c + 2 more",
   );
-  expect(moreSummary({ ...base, maySpawn: ["x", "y"] })).toContain("may spawn 2 profiles");
   expect(moreSummary({ ...base, maySpawn: ["x"] })).toContain("may spawn 1 profile");
-  const s = moreSummary({ ...base, projects: ["p"], manageOrg: true, runtime: "local" });
-  expect(s).toBe("Local · default kit · spawning off · 1 project · manages the org");
-  expect(moreSummary({ ...base, projects: ["p", "q"] })).toContain("2 projects");
-});
-
-test("toCreateBody: a blank agent is a harness, a handle and a manager", () => {
-  expect(toCreateBody({ ...base, handle: "dev" }, "claude")).toEqual({
-    harness: "claude",
-    handle: "dev",
-    reportsTo: "u_alice",
-  });
-});
-
-test("toCreateBody: a profile supplies the harness, so none is sent beside it; a blank agent with none sends none", () => {
-  const d = pickProfile({ ...base, handle: "dev" }, dev, { allowLocal: true });
-  expect(toCreateBody(d, "claude")).not.toHaveProperty("harness");
-  expect(toCreateBody({ ...base, handle: "dev" }, undefined)).not.toHaveProperty("harness");
-});
-
-test("toCreateBody: sends what the user set, not what a profile filled", () => {
-  const d = pickProfile({ ...base, handle: "dev" }, dev, { allowLocal: true });
-  expect(toCreateBody(d, "claude")).toEqual({
-    handle: "dev",
-    reportsTo: "u_alice",
-    profile: "dev",
-  });
-  const e = setKits(setDescription(d, " Mine "), ["github"]);
-  expect(
-    toCreateBody({ ...e, displayName: " Dev ", credential: "alt", manageOrg: true }, "claude"),
-  ).toEqual({
-    handle: "dev",
-    reportsTo: "u_alice",
-    profile: "dev",
-    displayName: "Dev",
-    description: "Mine",
-    kits: ["github"],
-    credential: "alt",
-    manageOrg: true,
-  });
-});
-
-test("toCreateBody: a profile's local the factory disallows is sent as docker, so the server can't make it local", () => {
-  const local: PickableProfile = { name: "l", description: "x", kits: [], runtime: "local" };
-  const d = pickProfile({ ...base, handle: "dev" }, local, { allowLocal: false });
-  expect(d.runtime).toBeUndefined();
-  expect(toCreateBody(d, "claude").runtime).toBe("docker");
-  // Allowed, the profile's local is the profile's: the server copies it.
-  expect(
-    toCreateBody(pickProfile(base, local, { allowLocal: true }), "claude").runtime,
-  ).toBeUndefined();
-  // Cleared, nothing is overridden any more.
-  expect(
-    toCreateBody(pickProfile(d, undefined, { allowLocal: false }), "claude").runtime,
-  ).toBeUndefined();
-  // The user's own pick wins and is sent as theirs.
-  expect(toCreateBody(setRuntime(d, "docker"), "claude").runtime).toBe("docker");
-});
-
-test("toCreateBody: kits are sent exactly when they differ from the profile's, including none", () => {
-  const d = pickProfile({ ...base, handle: "dev" }, dev, { allowLocal: true });
-  expect(toCreateBody(d, "claude")).not.toHaveProperty("kits");
-  expect(toCreateBody(setKits(d, []), "claude").kits).toEqual([]);
-  expect(toCreateBody(setKits(d, ["github"]), "claude").kits).toEqual(["github"]);
-  expect(toCreateBody(setKits(d, ["lint", "github"]), "claude").kits).toEqual(["lint", "github"]);
-  expect(toCreateBody(setKits(d, ["github", "lint", "mine"]), "claude").kits).toEqual([
-    "github",
-    "lint",
-    "mine",
-  ]);
-  // A kit the user had before the pick, that the profile also carries, is still the profile's list.
-  const had = pickProfile(setKits({ ...base, handle: "dev" }, ["github"]), dev, {
-    allowLocal: true,
-  });
-  expect(had.kits).toEqual(["github", "lint"]);
-  expect(toCreateBody(had, "claude")).not.toHaveProperty("kits");
-  // No profile: an empty list is the default and is left out.
-  expect(toCreateBody({ ...base, handle: "dev" }, "claude")).not.toHaveProperty("kits");
-  expect(toCreateBody(setKits({ ...base, handle: "dev" }, ["x"]), "claude").kits).toEqual(["x"]);
-});
-
-test("toCreateBody: an edit to a profile's description is sent", () => {
-  const d = pickProfile({ ...base, handle: "dev" }, dev, { allowLocal: true });
-  expect(toCreateBody(setDescription(d, "Reviews code"), "claude").description).toBe(
-    "Reviews code",
-  );
-  // Typed before the pick, the user's description stays and is sent.
-  const typed = pickProfile(setDescription({ ...base, handle: "dev" }, "Mine"), dev, {
-    allowLocal: true,
-  });
-  expect(toCreateBody(typed, "claude").description).toBe("Mine");
-});
-
-test("toCreateBody sends the model and effort the user picked", () => {
-  const d = { ...base, handle: "dev", model: "gpt-6-luna", effort: "low" };
-  expect(toCreateBody(d, "codex")).toMatchObject({ model: "gpt-6-luna", effort: "low" });
-  expect(toCreateBody({ ...base, handle: "dev" }, "codex")).not.toHaveProperty("model");
-});
-
-test("setHarness clears the credential, model and effort", () => {
-  const d = { ...base, credential: "alt", model: "opus", effort: "high" };
-  const next = setHarness(d, "codex", { allowLocal: true });
-  expect(next).toMatchObject({ harness: "codex" });
-  expect(next.credential).toBeUndefined();
-  expect(next.model).toBeUndefined();
-  expect(next.effort).toBeUndefined();
-});
-
-test("pickProfile preselects the profile's credential only when it belongs to the picked harness (Review Focus 5)", () => {
-  const p: PickableProfile = { ...dev, harness: "codex", credential: "team-key" };
-  const mine = [{ name: "team-key", harness: "codex" }];
-  const other = [{ name: "team-key", harness: "claude" }];
-  expect(pickProfile(base, p, { allowLocal: true, credentials: mine }).credential).toBe("team-key");
-  expect(pickProfile(base, p, { allowLocal: true, credentials: other }).credential).toBeUndefined();
-  expect(pickProfile(base, p, { allowLocal: true, credentials: [] }).credential).toBeUndefined();
-  // Clearing the profile takes back what it filled; one the user chose stays.
-  const picked = pickProfile(base, p, { allowLocal: true, credentials: mine });
-  expect(pickProfile(picked, undefined, { allowLocal: true }).credential).toBeUndefined();
-  expect(
-    pickProfile({ ...base, credential: "mine" }, p, { allowLocal: true, credentials: mine })
-      .credential,
-  ).toBe("mine");
+  expect(moreSummary({ ...base, maySpawn: ["x", "y"] })).toContain("may spawn 2 profiles");
+  expect(moreSummary(base)).not.toMatch(/Docker|project|org/);
 });

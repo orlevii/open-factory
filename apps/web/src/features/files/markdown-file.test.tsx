@@ -11,6 +11,7 @@ import {
 } from "@tanstack/react-router";
 import { act, render, renderHook, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { FileBrowser } from "@/features/files/file-browser";
 import { MarkdownFile } from "@/features/files/markdown-file";
@@ -113,7 +114,7 @@ test("the view choice is stored in localStorage", async () => {
   renderBrowser(fakeRoot(md("# Patterns")), "/s/a.md");
   await screen.findByRole("heading", { name: "Patterns" });
   await userEvent.click(screen.getByRole("radio", { name: "Source" }));
-  expect(localStorage.getItem("of-markdown-view")).toBe("source");
+  expect(localStorage.getItem("of-markdown-view-readonly")).toBe("source");
 });
 
 test("front matter renders as a table row", async () => {
@@ -182,31 +183,67 @@ test("the hidden count is stable across a re-render and toggling back", async ()
 
 test("forceSource shows the source, its diagnostics and no toggle", () => {
   render(
-    <MarkdownFile
-      path="SKILL.md"
-      text="# x"
-      source={<div>the source</div>}
-      strip={(actions) => <div>strip{actions}</div>}
-      forceSource={{ diagnostics: [{ line: 3, message: "bad name" } as never] }}
-    />,
+    <FileRootProvider root={fakeRoot({})}>
+      <MarkdownFile
+        path="SKILL.md"
+        text="# x"
+        source={<div>the source</div>}
+        strip={(actions) => <div>strip{actions}</div>}
+        forceSource={{ diagnostics: [{ line: 3, message: "bad name" } as never] }}
+      />
+    </FileRootProvider>,
   );
   expect(screen.getByText("the source")).toBeInTheDocument();
   expect(screen.getByText(/Line 3:/)).toHaveTextContent("bad name");
   expect(screen.queryByRole("radio", { name: "Source" })).not.toBeInTheDocument();
 });
 
-test("another tab's choice arrives as a storage event", async () => {
-  const { result } = renderHook(() => useMarkdownView());
+const hookFor = (root: FileRoot) => ({
+  wrapper: ({ children }: { children: ReactNode }) => (
+    <FileRootProvider root={root}>{children}</FileRootProvider>
+  ),
+});
+const readOnly = () => fakeRoot({});
+const editable = (): FileRoot => ({
+  ...fakeRoot({}),
+  save: async () => {
+    throw new Error("unused");
+  },
+});
+
+test("a read-only root opens markdown Rendered", () => {
+  const { result } = renderHook(() => useMarkdownView(), hookFor(readOnly()));
   expect(result.current[0]).toBe("rendered");
-  localStorage.setItem("of-markdown-view", "source");
+});
+
+test("an editable root opens markdown in Source", () => {
+  const { result } = renderHook(() => useMarkdownView(), hookFor(editable()));
+  expect(result.current[0]).toBe("source");
+});
+
+test("the choice is remembered for its own kind of root only", () => {
+  const ro = renderHook(() => useMarkdownView(), hookFor(readOnly()));
+  const ed = renderHook(() => useMarkdownView(), hookFor(editable()));
+  act(() => ro.result.current[1]("source"));
+  expect(ro.result.current[0]).toBe("source");
+  expect(ed.result.current[0]).toBe("source");
+  act(() => ed.result.current[1]("rendered"));
+  expect(ed.result.current[0]).toBe("rendered");
+  expect(ro.result.current[0]).toBe("source");
+});
+
+test("another tab's choice arrives as a storage event", () => {
+  const { result } = renderHook(() => useMarkdownView(), hookFor(readOnly()));
+  expect(result.current[0]).toBe("rendered");
+  localStorage.setItem("of-markdown-view-readonly", "source");
   act(() => {
-    window.dispatchEvent(new StorageEvent("storage", { key: "of-markdown-view" }));
+    window.dispatchEvent(new StorageEvent("storage", { key: "of-markdown-view-readonly" }));
   });
   expect(result.current[0]).toBe("source");
 });
 
 test("when storage can't be written the choice still holds until reload", () => {
-  const { result } = renderHook(() => useMarkdownView());
+  const { result } = renderHook(() => useMarkdownView(), hookFor(readOnly()));
   vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
     throw new Error("denied");
   });

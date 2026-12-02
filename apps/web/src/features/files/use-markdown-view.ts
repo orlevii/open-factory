@@ -1,19 +1,29 @@
 import { useCallback, useSyncExternalStore } from "react";
+import { useFileRoot } from "@/features/files/root";
 
 export type MarkdownView = "rendered" | "source";
 
-const KEY = "of-markdown-view";
+/** Editable roots (a workspace) open Source; read-only roots (a skill) open Rendered. */
+type Kind = "editable" | "readonly";
+
+const KEYS: Record<Kind, string> = {
+  editable: "of-markdown-view-editable",
+  readonly: "of-markdown-view-readonly",
+};
+const DEFAULTS: Record<Kind, MarkdownView> = { editable: "source", readonly: "rendered" };
 const listeners = new Set<() => void>();
 
 // Set when storage can't be written: the choice then lasts until reload.
-let fallback: MarkdownView | null = null;
+const fallback: Partial<Record<Kind, MarkdownView>> = {};
 
-function read(): MarkdownView {
-  if (fallback) return fallback;
+function read(kind: Kind): MarkdownView {
+  const held = fallback[kind];
+  if (held) return held;
   try {
-    return localStorage.getItem(KEY) === "source" ? "source" : "rendered";
+    const v = localStorage.getItem(KEYS[kind]);
+    return v === "source" || v === "rendered" ? v : DEFAULTS[kind];
   } catch {
-    return "rendered";
+    return DEFAULTS[kind];
   }
 }
 
@@ -22,8 +32,17 @@ function subscribe(onChange: () => void) {
   listeners.add(onChange);
   const onStorage = (e: StorageEvent) => {
     // Another tab's write is the newer choice.
-    if (e.key === KEY || e.key === null) fallback = null;
-    if (e.key === KEY || e.key === null) onChange();
+    if (e.key === null) {
+      fallback.editable = undefined;
+      fallback.readonly = undefined;
+      onChange();
+      return;
+    }
+    const kind = (Object.keys(KEYS) as Kind[]).find((k) => KEYS[k] === e.key);
+    if (kind) {
+      fallback[kind] = undefined;
+      onChange();
+    }
   };
   window.addEventListener("storage", onStorage);
   return () => {
@@ -32,18 +51,24 @@ function subscribe(onChange: () => void) {
   };
 }
 
-function write(v: MarkdownView) {
+function write(kind: Kind, v: MarkdownView) {
   try {
-    localStorage.setItem(KEY, v);
-    fallback = null;
+    localStorage.setItem(KEYS[kind], v);
+    fallback[kind] = undefined;
   } catch {
-    fallback = v;
+    fallback[kind] = v;
   }
   for (const l of listeners) l();
 }
 
-/** How markdown files show, per browser (localStorage "of-markdown-view"), Rendered by default; synced across tabs. */
+/** How markdown files show, remembered per browser for each kind of root: Source in editable roots, Rendered in
+ *  read-only ones, until the user picks (localStorage "of-markdown-view-editable" / "-readonly"); synced across tabs. */
 export function useMarkdownView(): [MarkdownView, (v: MarkdownView) => void] {
-  const view = useSyncExternalStore(subscribe, read, () => "rendered" as const);
-  return [view, useCallback((v: MarkdownView) => write(v), [])];
+  const kind: Kind = useFileRoot().save ? "editable" : "readonly";
+  const view = useSyncExternalStore(
+    subscribe,
+    () => read(kind),
+    () => DEFAULTS[kind],
+  );
+  return [view, useCallback((v: MarkdownView) => write(kind, v), [kind])];
 }

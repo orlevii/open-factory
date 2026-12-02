@@ -827,8 +827,8 @@ async function openTodo(content = "hi", over: Record<string, Handler> = {}) {
     ...over,
   });
   const { queryClient, router } = renderApp(`/agents/${ref}/files/notes/todo.md`, alice);
-  // A markdown file opens Rendered; the edits below are made in Source.
-  await userEvent.click(await screen.findByRole("radio", { name: "Source" }));
+  // A workspace markdown file opens in Source, where the edits below are made.
+  await screen.findByRole("radio", { name: "Source" });
   // The lazy chunk replaces the textarea fallback; typing waits for the editor.
   const editor = await waitFor(() => {
     const el = screen.getByRole("textbox", { name: "todo.md" });
@@ -1664,7 +1664,14 @@ async function openMarkdown(content: string) {
   return api;
 }
 
-test("a workspace markdown file opens Rendered", async () => {
+test("a workspace markdown file opens in Source", async () => {
+  await openMarkdown("# Plan\n\nbody");
+  expect(await screen.findByRole("textbox", { name: "todo.md" })).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Plan" })).toBeNull();
+});
+
+test("a workspace markdown file opens Rendered once the user picked Rendered", async () => {
+  localStorage.setItem("of-markdown-view-editable", "rendered");
   await openMarkdown("# Plan\n\nbody");
   expect(await screen.findByRole("heading", { name: "Plan" })).toBeInTheDocument();
   expect(screen.queryByRole("textbox", { name: "todo.md" })).toBeNull();

@@ -34,7 +34,12 @@ const byName = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const isGit = (name: string) => name.toLowerCase() === ".git";
 const notFound = () => new ApiError(404, "path_not_found", "That path isn't in this skill.");
 
-/** The skill's regular files: the first 2,000 (sorted, `.git` and links left out) are shown, the rest only counted. */
+/**
+ * The skill's regular files: the first 2,000 (sorted, `.git` and links left out) are shown, the rest only counted.
+ * Cap semantics: the walk stops after TOTAL_COUNT_CAP entries looked at, folders and links included, so `total` is
+ * a lower bound ("100,000+") once a tree is that big. Only the listing is capped: a file past the first 2,000 can
+ * still be opened by its address (`resolveSkillPath` doesn't consult the walk), by design.
+ */
 export async function walkSkill(dir: string): Promise<SkillWalk> {
   const walk: SkillWalk = { shown: new Set(), folders: new Set([""]), total: 0 };
   // Every entry looked at (folders too) counts toward the cap, so a tree of empty folders can't be walked unbounded.

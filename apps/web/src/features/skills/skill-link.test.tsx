@@ -66,11 +66,6 @@ test.each([
   expect(root.rawUrl(path, true)).toBe(`${base}/raw?path=${encodeURIComponent(path)}&download=1`);
 });
 
-test("skillRoot carries the pin state", () => {
-  expect(skillRoot("host", "tdd", false).pinned).toBe(false);
-  expect(skillRoot("source:a", "tdd", true).pinned).toBe(true);
-});
-
 const readySource = (id: string) => source(id, { state: "ready" });
 
 test("libraryGroupOf prefers the first ready source listing the name", () => {

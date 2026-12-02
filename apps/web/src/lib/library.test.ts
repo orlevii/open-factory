@@ -1,9 +1,10 @@
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { act, render, screen } from "@testing-library/react";
 import { createElement } from "react";
 import { toast } from "sonner";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Toaster } from "@/components/ui/toaster";
+import { skillRoot } from "@/features/skills/skill-root";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { json, mockApi } from "@/test/mock-api";
 import {
@@ -165,4 +166,29 @@ test("a select is the same function for the same key, and the cache is bounded",
   expect(selectSourceGroup("s300")).toBe(recent);
   // The rebuilt select still answers.
   expect(first({ hostDir: "/h", groups: [] })).toBeUndefined();
+});
+
+test("a library frame refetches an open skill's detail, not its open folder lists", async () => {
+  vi.useRealTimers();
+  const qc = new QueryClient();
+  const root = skillRoot("host", "tdd", false);
+  const detailFn = vi.fn(async () => "d");
+  const listFn = vi.fn(async () => "l");
+  const detail = new QueryObserver(qc, {
+    queryKey: skillQueryOptions("host", "tdd").queryKey,
+    queryFn: detailFn,
+    staleTime: 0,
+  });
+  const list = new QueryObserver(qc, {
+    queryKey: [...root.key, "list", ""],
+    queryFn: listFn,
+    staleTime: 0,
+  });
+  const stops = [detail.subscribe(() => {}), list.subscribe(() => {})];
+  await vi.waitFor(() => expect(detailFn).toHaveBeenCalledTimes(1));
+  await vi.waitFor(() => expect(listFn).toHaveBeenCalledTimes(1));
+  onLibraryChanged(qc, frame);
+  await vi.waitFor(() => expect(detailFn).toHaveBeenCalledTimes(2));
+  expect(listFn).toHaveBeenCalledTimes(1);
+  for (const stop of stops) stop();
 });

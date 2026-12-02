@@ -21,7 +21,9 @@ const selectPinned = (group: string) => (data: SkillGroupsResponse) =>
 const isGoneError = (e: unknown) => e instanceof ApiError && e.code === "skill_not_found";
 
 export function SkillPage({ group, name, path }: { group: string; name: string; path: string }) {
-  const pinned = useQuery({ ...libraryQueryOptions, select: selectPinned(group) }).data ?? false;
+  // Until the Library list says what the skill is, treat it as pinned: no Refresh to show and then take away.
+  const select = useMemo(() => selectPinned(group), [group]);
+  const pinned = useQuery({ ...libraryQueryOptions, select }).data ?? true;
   // The loader already asked: a mount refetch would clear a gone error to pending and mount the tree for a moment.
   const detailQuery = useQuery({ ...skillQueryOptions(group, name), retryOnMount: false });
   const detail = detailQuery.data;

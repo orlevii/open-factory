@@ -15,7 +15,8 @@ import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import type { z } from "zod";
 import { notify } from "@/components/ui/toaster";
 
-// Keys are arrays of primitives under the `["library"]` prefix, which a `library_changed` frame invalidates.
+// Keys are arrays of primitives under the `["library"]` prefix, which a `library_changed` frame invalidates. A skill's
+// files (`["skill-files", ...]`, see skill-root.ts) are deliberately outside it.
 
 /**
  * Every skill group (spec §9.1). staleTime 0, so a window focus refreshes the host and profile-bundled lists, which
@@ -27,11 +28,11 @@ export const libraryQueryOptions = queryOptions({
   staleTime: 0,
 });
 
-/** `group` is the URL form: `host`, `source:<id>`, `profile:<name>`, `kit:<name>` or `unknown`. */
 /** The source id inside a `source:<id>` group, raw: the URL builders encode it, once. */
 export const sourceIdOf = (group: string): string | undefined =>
   group.startsWith("source:") ? group.slice("source:".length) : undefined;
 
+/** One skill's detail. `group` is the URL form: `host`, `source:<id>`, `profile:<name>`, `kit:<name>` or `unknown`. */
 export const skillQueryOptions = (group: string, name: string) =>
   queryOptions({
     queryKey: ["library", "skill", group, name],

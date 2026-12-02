@@ -15,7 +15,9 @@ export function skillRoot(group: string, name: string, pinned: boolean): FileRoo
   if (cached) return cached;
   const base = `/api/library/skills/${encodeURIComponent(group)}/${encodeURIComponent(name)}`;
   const root: FileRoot = {
-    key: ["library", "skill-files", group, name],
+    // Not under ["library"]: a library_changed frame refetches every active query there, and each open folder would
+    // walk the whole skill again. Files are stale-0 anyway: they refetch on mount, window focus and Refresh.
+    key: ["skill-files", group, name],
     label: name,
     list: (path) => apiFetch(`${base}/list?path=${apiPath(path)}`, { schema: folderListingSchema }),
     open: (path) => apiFetch(`${base}/file?path=${apiPath(path)}`, { schema: openFileSchema }),

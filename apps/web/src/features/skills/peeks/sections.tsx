@@ -75,7 +75,7 @@ export function SkeletonRows({ n }: { n: number }) {
 }
 
 /** "kit github, profile dev, @ana and 2 more": at most three named, each a link to its page (where the fix is made). */
-export function UsersLine({
+function UsersLine({
   kits,
   profiles,
   agents,
@@ -120,7 +120,7 @@ export function UsersLine({
   );
 }
 
-export function ProfileLink({ name }: { name: string }) {
+function ProfileLink({ name }: { name: string }) {
   return (
     <span>
       profile{" "}

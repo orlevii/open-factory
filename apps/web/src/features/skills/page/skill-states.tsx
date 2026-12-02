@@ -25,7 +25,7 @@ export function SkillGone() {
 }
 
 /** A GitHub skill whose cache holds no code: refetch the source, then the detail and the Library re-read. */
-export function FetchAgain({ sourceId }: { sourceId: string }) {
+function FetchAgain({ sourceId }: { sourceId: string }) {
   const qc = useQueryClient();
   const fetchAgain = useMutation({
     mutationFn: () => refetchSource(sourceId),

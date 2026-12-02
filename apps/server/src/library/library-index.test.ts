@@ -548,3 +548,13 @@ test("a second file list of the same skill within the TTL doesn't walk it again"
     vi.useRealTimers();
   }
 });
+
+test("forgetWalks makes the next list walk again", async () => {
+  host("tdd");
+  const idx = make({});
+  walked.calls = 0;
+  await idx.skillFiles("host", "tdd");
+  idx.forgetWalks();
+  await idx.skillFiles("host", "tdd");
+  expect(walked.calls).toBe(2);
+});

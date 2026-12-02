@@ -9,7 +9,7 @@ import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { Command } from "cmdk";
 import { SearchIcon } from "lucide-react";
 import { Dialog } from "radix-ui";
-import { type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type RefObject, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AgentChip } from "@/components/agent-chip";
 import { isMac } from "@/components/ui/kbd";
 import { visibleControls } from "@/components/untrusted-text";
@@ -287,16 +287,20 @@ function PaletteBody({ afterClose }: { afterClose: RefObject<(() => void) | null
 
   // Skills: only for a typed query, and only once the Library has loaded (the group is simply absent till then).
   const library = useQuery(libraryQueryOptions).data;
-  const skillRows = library
-    ? rankSkills(
-        q,
-        library.groups.flatMap((g) =>
-          g.kind === "unknown"
-            ? []
-            : g.skills.map((s) => ({ ...s, group: g.group, label: skillGroupLabel(g) })),
-        ),
-      ).slice(0, SKILL_ROWS)
-    : [];
+  const skillRows = useMemo(
+    () =>
+      library
+        ? rankSkills(
+            q,
+            library.groups.flatMap((g) =>
+              g.kind === "unknown"
+                ? []
+                : g.skills.map((s) => ({ ...s, group: g.group, label: skillGroupLabel(g) })),
+            ),
+          ).slice(0, SKILL_ROWS)
+        : [],
+    [library, q],
+  );
 
   const endedMore = agents.some((a) => a.ended) && qc.getQueryData<boolean>(endedMoreQueryKey);
   const goTo = GO_TO.filter((g) => matches(g.label, lower));

@@ -635,11 +635,13 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   });
   // I5 §5.3, §9.2, §9.4: the Library's skills and their sources, and the sweep that purges them.
   const sourcesStore = dbSourcesStore(deps.db);
-  const libraryChanged = (e?: { addFailed?: string }) =>
+  const libraryChanged = (e?: { addFailed?: string }) => {
+    library.forgetWalks();
     bus.publishAll({
       type: "library_changed",
       ...(e?.addFailed ? { addFailed: e.addFailed } : {}),
     });
+  };
   const skillSources: SourcesService = new SourcesService({
     store: sourcesStore,
     usedByAny: (names) => library.usedByAny(names),

@@ -5,7 +5,7 @@ import { ancestorsOf } from "@/features/files/paths";
 import { SkillPage } from "@/features/skills/page/skill-page";
 import { isReadableState } from "@/features/skills/readable";
 import { skillRoot } from "@/features/skills/skill-root";
-import { skillQueryOptions } from "@/lib/library";
+import { libraryQueryOptions, skillQueryOptions } from "@/lib/library";
 
 export const Route = createFileRoute("/_app/skills/$group/$name/$")({
   // A hover or focus on a link reads nothing. Every failure is the page's own state (a gone skill included), so
@@ -16,6 +16,8 @@ export const Route = createFileRoute("/_app/skills/$group/$name/$")({
     const path = params._splat ?? "";
     const qc = context.queryClient;
     const root = skillRoot(group, name, false);
+    // The page decides Refresh from the Library list: have it before the first paint (the parent route usually has).
+    void qc.ensureQueryData(libraryQueryOptions).catch(() => undefined);
     // An unreadable or gone skill's file routes 409/404: ask for its files only once its detail says it has some.
     const { data: detail, error } = await qc
       .fetchQuery(skillQueryOptions(group, name))

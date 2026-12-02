@@ -139,6 +139,27 @@ test("a GitHub source's skill has no Refresh", async () => {
   expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
 });
 
+test("a direct load of a GitHub skill never shows Refresh, even with a slow Library list", async () => {
+  const api = serve("source:s1", "gh");
+  api.on("GET /api/library/skills", async () => {
+    await new Promise((r) => setTimeout(r, 60));
+    return json(library([hostGroup([skill("tdd")]), sourceGroup(GH, [skill("gh")])]));
+  });
+  let seen = false;
+  const look = () => {
+    if (screen.queryByRole("button", { name: "Refresh" })) seen = true;
+  };
+  const obs = new MutationObserver(look);
+  obs.observe(document.body, { childList: true, subtree: true });
+  renderApp("/skills/source%3As1/gh", alice);
+  await screen.findByRole("heading", { level: 1, name: "gh" });
+  await screen.findByRole("tree");
+  await new Promise((r) => setTimeout(r, 120));
+  obs.disconnect();
+  look();
+  expect(seen).toBe(false);
+});
+
 test("the tree leads with a row named for the skill that opens the overview", async () => {
   serve("host", "tdd");
   renderApp("/skills/host/tdd/scripts/run.sh", alice);

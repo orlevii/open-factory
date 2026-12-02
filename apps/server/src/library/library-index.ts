@@ -470,6 +470,11 @@ export class LibraryIndex {
     return { dir, walk: await this.walkOf(dir) };
   }
 
+  /** Drops the shared walks: the Library changed, so the next listing walks afresh. */
+  forgetWalks(): void {
+    this.walks.clear();
+  }
+
   /**
    * The skill's walk, shared for a few seconds: every folder listing of an open skill page would otherwise walk the
    * whole tree again. It sees the same links/.git/cap rules as a fresh walk; it is only that many seconds stale.

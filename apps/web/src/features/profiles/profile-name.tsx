@@ -1,4 +1,6 @@
+import type { HarnessId } from "@open-factory/shared";
 import type { ReactNode } from "react";
+import { HarnessLogo } from "@/components/harness-logo";
 import type { ComboOption } from "@/components/ui/combobox";
 import { UntrustedProse } from "@/components/untrusted-text";
 import { LocalFullAccessBadge } from "@/features/agents/local-risk";
@@ -32,16 +34,20 @@ export function PermanentName({ name, id }: { name: string; id?: string }) {
   );
 }
 
-/** A profile picker's option (New agent's Profile, New profile's Copy from): the display name, then the description
- *  (the option's first keyword), muted (spec §13.1). A stable renderer, not a closure per option. */
-export const renderProfileOption = (o: ComboOption, fullAccess = false) => (
-  <span className="grid min-w-0">
-    <span className="whitespace-normal [overflow-wrap:anywhere]">{o.label}</span>
-    {o.keywords?.[0] ? (
-      <span className="text-xs whitespace-normal text-muted-foreground">
-        <UntrustedProse text={o.keywords[0]} />
-      </span>
-    ) : null}
-    {fullAccess ? <LocalFullAccessBadge /> : null}
+/** A profile picker's option (New agent's Start from, New profile's Copy from): the harness mark when it has one, the
+ *  display name, then the description (the option's first keyword), muted (spec §13.1). A stable renderer, not a
+ *  closure per option. */
+export const renderProfileOption = (o: ComboOption, fullAccess = false, harness?: HarnessId) => (
+  <span className="flex min-w-0 items-start gap-2">
+    {harness ? <HarnessLogo id={harness} className="mt-0.5 shrink-0" /> : null}
+    <span className="grid min-w-0">
+      <span className="whitespace-normal [overflow-wrap:anywhere]">{o.label}</span>
+      {o.keywords?.[0] ? (
+        <span className="text-xs whitespace-normal text-muted-foreground">
+          <UntrustedProse text={o.keywords[0]} />
+        </span>
+      ) : null}
+      {fullAccess ? <LocalFullAccessBadge /> : null}
+    </span>
   </span>
 );

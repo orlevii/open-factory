@@ -2,8 +2,12 @@ import {
   ApiError,
   type CreateAgentBody,
   createAgentBodySchema,
+  HARNESS_NOT_INSTALLED,
+  HARNESSES,
   type HarnessId,
+  type HarnessModel,
   handleSchema,
+  imageRefSchema,
   MSG,
   type ProfileConfig,
 } from "@open-factory/shared";
@@ -32,9 +36,10 @@ import { agentsListQueryOptions } from "@/features/agents/api";
 import { useTakenNames } from "@/features/agents/derive-handle";
 import { localRiskCopy } from "@/features/agents/local-risk";
 import type { MissingSecret } from "@/features/agents/profile-field";
-import { useSoleHarness } from "@/features/agents/sole-harness-line";
+import { effortLabel } from "@/features/config/effort-field";
 import { fieldForPath } from "@/features/config/fields";
 import { useModelRows } from "@/features/config/run-settings-section";
+import { useHarnessOptions } from "@/features/harnesses/use-harness-options";
 import { kitsQueryOptions } from "@/features/kits/api";
 import { useHandleTaken } from "@/features/principals/use-handle-taken";
 import { profileQueryOptions, profilesQueryOptions } from "@/features/profiles/api";
@@ -55,15 +60,17 @@ export const CREATE_MSG = {
   addHandle: "Add a handle.",
 } as const;
 
-export const HARNESS_RESET = "Credential, model and effort were reset.";
+/** What a harness switch says, until the next edit: the model, effort and credential are the new harness's own. */
+export const switchNote = (label: string) => `Model, effort and credential now use ${label}.`;
 
 export const FIELDS = [
+  "displayName",
   "handle",
   "reportsTo",
-  "displayName",
   "description",
   "credential",
   "runtime",
+  "image",
   "kits",
   "maySpawn",
 ] as const;
@@ -94,6 +101,23 @@ export function createFieldErrors(
     if (i.severity === "error" && i.file === "agent.yaml" && i.path)
       put(fieldForPath(`yaml.${i.path}`)?.field, i.message);
   return out;
+}
+
+/**
+ * The labels of the unset Model and Effort rows: the harness's default model and the default effort of the chosen (else
+ * default) model, or `Model default` when the list doesn't say. Create only: Configure keeps its own words.
+ */
+export function defaultLabels(
+  models: readonly HarnessModel[] | undefined,
+  model: string | undefined,
+): { unsetModel: string; unsetEffort: string } {
+  const def = models?.find((m) => m.default);
+  const chosen = model === undefined ? def : models?.find((m) => m.id === model);
+  const effort = chosen?.defaultEffort ?? def?.defaultEffort;
+  return {
+    unsetModel: def ? `Default (${def.id})` : "Model default",
+    unsetEffort: effort ? `Default (${effort})` : "Model default",
+  };
 }
 
 /** What the opener asked for lands on the draft it reopened: an explicit manager replaces the draft's, the rest stays. */
@@ -134,6 +158,7 @@ export function useCreateAgentState({
     latest.current = next;
     setD(next);
     saveDraft(next);
+    setEffortNote(undefined);
   };
 
   const [restored, setRestored] = useState(draft.restored);
@@ -155,10 +180,10 @@ export function useCreateAgentState({
   const me = useQuery(sessionQueryOptions).data?.user.ref;
   const secrets = useQuery(secretsQueryOptions);
   const kits = useQuery(kitsQueryOptions);
-  const harness = useSoleHarness();
+  const { options: harnessOptions, usable, preferred } = useHarnessOptions();
   const harnessList = useQuery(harnessesQueryOptions).data;
   const profileList = useQuery(profilesQueryOptions).data?.profiles;
-  const [harnessAttempted, setHarnessAttempted] = useState(false);
+  const [effortNote, setEffortNote] = useState<string>();
   const handleTaken = useHandleTaken(undefined);
   /** Every address the server refuses: the handle a blank display name derives from is one that is free. */
   const taken = useTakenNames(true);
@@ -171,18 +196,17 @@ export function useCreateAgentState({
     retry: false,
   });
   const config: ProfileConfig | undefined = d.profile ? detail.data?.config : undefined;
-  // The harness scopes every field below it: a picked profile's own, else the user's pick, else the first installed.
-  const installed = (harnessList ?? []).filter((h) => h.installed);
+  // The harness scopes every field below it: a picked profile's own, else the user's pick, else the preselected one.
   const profileHarness = profileList?.find((p) => p.name === d.profile)?.harness ?? config?.harness;
-  const pickedId = [profileHarness, d.harness, harness.id].find((id) =>
-    installed.some((h) => h.id === id),
+  const harnessId: HarnessId | undefined = [profileHarness, d.harness, preferred].find((id) =>
+    usable.some((o) => o.id === id),
   );
-  const harnessId: HarnessId | undefined = pickedId ?? installed[0]?.id;
   const current = harnessList?.find((h) => h.id === harnessId);
   const localRisk = current?.localRisk;
-  const [announced, setAnnounced] = useState({ reset: "", runtime: "" });
-  /** How many times the reset was said: the same words are announced again only when the text differs. */
-  const resets = useRef(0);
+  /** The profile that fixes the harness (the picker locks while it is picked). */
+  const lockedBy = profileHarness ? d.profile : undefined;
+  const switchedLabel = d.switchedTo ? HARNESSES[d.switchedTo].label : undefined;
+  const [announced, setAnnounced] = useState({ runtime: "" });
   const applied = useRef(draft.start.profile);
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the named profile or its detail changes
   useEffect(() => {
@@ -260,7 +284,26 @@ export function useCreateAgentState({
   const credentialUsable = Boolean(choice.credential) || credentialNames.length === 1;
   const riskOpen = Boolean(localRisk) && eff.runtime === "local";
   const summary = moreSummary(eff);
-  const modelRows = useModelRows(harnessId ?? null, choice.model);
+  const rows = useModelRows(harnessId ?? null, choice.model);
+  const modelRows = { ...rows, ...defaultLabels(rows.models, choice.model) };
+  // The kits the draft names that no longer exist (a profile's kit that was removed): each says so, with Remove.
+  const kitNames = kits.data?.kits.map((k) => k.name);
+  const missingKits = kitNames ? d.kits.filter((k) => !kitNames.includes(k)) : [];
+  // The credential the From profile named that doesn't exist: the field stays empty and says why.
+  const wanted = config?.credential;
+  const credentialWarning =
+    d.profile &&
+    wanted &&
+    !choice.credential &&
+    credentials &&
+    !credentials.some((c) => c.name === wanted && c.harness === config?.harness)
+      ? `Profile ${d.profile} names the credential ${wanted}, which doesn't exist.`
+      : undefined;
+  /** "From <profile>." under a field the profile filled and the user hasn't edited. */
+  const fromNote = (field: Parameters<typeof isFromProfile>[1]): string | undefined => {
+    const p = isFromProfile(d, field);
+    return p ? `From ${p}.` : undefined;
+  };
 
   function check(f: Field, v: CreateDraft): string | undefined {
     switch (f) {
@@ -283,9 +326,15 @@ export function useCreateAgentState({
           ? undefined
           : FORM_MSG.descriptionLength;
       case "credential":
-        return credentialUsable || noCredentials
+        return credentialUsable || noCredentials ? undefined : "Pick a credential.";
+      case "image": {
+        const image = v.image.trim();
+        if (v.runtime === "local" || image === "") return undefined;
+        const r = imageRefSchema.safeParse(image);
+        return r.success
           ? undefined
-          : `Pick a credential: there are ${credentialNames.length} (${[...credentialNames].sort().join(", ")}).`;
+          : (r.error.issues[0]?.message ?? "Not a valid image reference.");
+      }
       case "runtime":
         return localRisk && v.runtime === "local" && !v.acknowledged
           ? localRiskCopy(current?.label ?? "").createError
@@ -307,27 +356,23 @@ export function useCreateAgentState({
     o.clear();
   };
   /**
-   * Picking another harness: what it scopes clears here, in the handler, and is announced every time. A harness with no
-   * credential opens Add credential (nothing takes focus); one that has some closes a form opened for the other.
+   * Picking another harness: every choice stays (each harness keeps its own model, effort and credential), the switch
+   * note says whose they are now. A harness with no credential opens Add credential (nothing takes focus); one that has
+   * some closes a form opened for the other. The picker is locked while a profile is picked, so the harness switched
+   * from is always the user's own pick.
    */
   const pickHarness = (id: HarnessId) => {
-    if (id === harnessId) return;
-    applied.current = undefined;
+    if (id === harnessId || lockedBy) return;
     // Local needs the harness to offer it and the factory to allow it; otherwise the switch falls back to Docker.
-    const localOn =
-      allowLocal && Boolean(harnessList?.find((h) => h.id === id)?.runtimes.includes("local"));
+    const meta = harnessList?.find((h) => h.id === id);
+    const localOn = allowLocal && Boolean(meta?.runtimes.includes("local"));
     const next = setHarness(latest.current, id, { localAllowed: allowLocal, localOn });
     update(next);
     f.change("runtime");
     o.clear();
-    resets.current += 1;
-    // An alternating no-break space: the same words read as a new announcement.
     setAnnounced({
-      reset: HARNESS_RESET + (resets.current % 2 === 0 ? "\u00a0" : ""),
       runtime:
-        harnessList?.find((h) => h.id === id)?.localRisk && next.runtime === "local"
-          ? localRiskCopy(harnessList.find((h) => h.id === id)?.label ?? "").announce
-          : "",
+        meta?.localRisk && next.runtime === "local" ? localRiskCopy(meta.label).announce : "",
     });
     autoOpened.current = id;
     if (!credentials) return;
@@ -343,7 +388,14 @@ export function useCreateAgentState({
     }));
   };
   const set = {
-    handle: (v: string) => patch("handle", edit(latest.current, "handle", v)),
+    // Emptying the handle gives it back to the display name.
+    handle: (v: string) =>
+      patch(
+        "handle",
+        v === ""
+          ? { ...edit(latest.current, "handle", ""), handleTouched: false }
+          : edit(latest.current, "handle", v),
+      ),
     manager: (v: string | null) => patch("reportsTo", { ...latest.current, managerRef: v ?? "" }),
     displayName: (v: string) => patch("displayName", edit(latest.current, "displayName", v)),
     description: (v: string) => patch("description", edit(latest.current, "description", v)),
@@ -351,12 +403,18 @@ export function useCreateAgentState({
     acknowledged: (v: boolean) => patch("runtime", { ...latest.current, acknowledged: v }),
     model: (v: string | undefined) => {
       if (!harnessId) return;
-      const efforts =
-        v === undefined ? undefined : modelRows.models?.find((m) => m.id === v)?.efforts;
-      // An effort the new model doesn't have goes with the old model (the draft keeps the note for it).
-      update(setModel(latest.current, harnessId, v, efforts).draft);
+      const picked = v === undefined ? undefined : modelRows.models?.find((m) => m.id === v);
+      // An effort the new model doesn't have goes with the old model, with a note until the next edit.
+      const { draft: next, effortReset } = setModel(latest.current, harnessId, v, picked?.efforts);
+      update(next);
+      setEffortNote(
+        effortReset === undefined
+          ? undefined
+          : `Effort reset: ${picked?.label ?? v} has no ${effortLabel(effortReset)} effort.`,
+      );
       o.clear();
     },
+    image: (v: string) => patch("image", edit(latest.current, "image", v)),
     effort: (v: string | undefined) => {
       if (!harnessId) return;
       update(setChoice(latest.current, harnessId, { effort: v }));
@@ -395,12 +453,10 @@ export function useCreateAgentState({
 
   // More options opens itself when a field inside needs the user, and the user can fold it again (§6.5). A new reason
   // opens it once; an error inside reopens it on every failing submit.
-  const inner = (["description", "displayName", "runtime", "kits", "maySpawn"] as const).filter(
-    (x) => f.errors[x],
-  );
+  const inner = (["description", "kits", "maySpawn"] as const).filter((x) => f.errors[x]);
   const autoKey = [
-    // The risk block sits under Runtime: it opens More options with it (§17.1a).
-    riskOpen ? "risk" : "",
+    // A kit the profile names that doesn't exist: its Missing line sits in Kits.
+    missingKits.length > 0 ? "missing-kits" : "",
     inner.length > 0 ? `errors:${inner.join(",")}` : "",
     inner.length > 0 ? `attempt:${f.attempt}` : "",
   ]
@@ -435,9 +491,14 @@ export function useCreateAgentState({
     }
     // The body names the displayed harness (a profile's own, else the pick): with none to name there is nothing to send.
     if (!harnessId) {
-      // Still checking, or none installed: the Harness line carries the reason inline; the rest is the form's outcome.
-      if (harness.loading || harness.none) setHarnessAttempted(true);
-      else o.fail(harness.refusal);
+      const only = harnessOptions?.length === 1 ? harnessOptions[0] : undefined;
+      o.fail(
+        only
+          ? HARNESS_NOT_INSTALLED(only.label)
+          : harnessOptions
+            ? "Pick a harness."
+            : "Still checking the installed harnesses. Try again in a moment.",
+      );
       return "nothing";
     }
     inFlight.current = true;
@@ -475,10 +536,17 @@ export function useCreateAgentState({
   }
 
   return {
-    harnessAttempted,
-    /** The harness every field below is scoped to, and every installed one (the radiogroup's options). */
+    /** The harness every field below is scoped to, and every known one with its credential state (the cards). */
     harnessId,
-    harnesses: installed,
+    harnessOptions,
+    /** The profile that fixes the harness. */
+    lockedBy,
+    /** The switch note: shown until the next edit. */
+    switchNote: switchedLabel ? switchNote(switchedLabel) : undefined,
+    effortNote,
+    fromNote,
+    missingKits,
+    credentialWarning,
     /** The model and effort rows' options and unset labels for the harness (its own model list). */
     modelRows,
     harness: current,

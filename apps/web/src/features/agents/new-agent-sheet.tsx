@@ -28,7 +28,7 @@ type Spec = { kind: "new-agent"; profile?: string; manager?: string };
 const SHEET_CONTENT = "[data-slot=sheet-content], [data-slot=drawer-content]";
 
 /**
- * The New agent sheet body (spec §13.1, §17.1): the harness and its credential, a handle and a manager, then From profile, then everything else under More
+ * The New agent sheet body (spec §13.1, §17.1): Start from, the harness cards, Model and Effort, Runtime with its Image, the credential, the display name and handle, a manager, then everything else under More
  * options with a one-line summary of its defaults. It renders once the credentials, profiles and factory settings
  * have answered (whether local is allowed decides its fields; the host's skeleton holds until then). Each open is a fresh form instance over the `new-agent` draft.
  */
@@ -90,7 +90,7 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
   const form = useRef<HTMLFormElement>(null);
   const s = useCreateAgentState({ form, spec });
 
-  // Focus on open: phones the drawer content (the keyboard doesn't rise mid-slide); desktop Handle. Not when focus is
+  // Focus on open: phones the drawer content (the keyboard doesn't rise mid-slide); desktop Display name. Not when focus is
   // already somewhere in the sheet (the user moved it while the skeleton showed). Once, on mount.
   useEffect(() => {
     const el = form.current;
@@ -102,7 +102,7 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
       content?.focus({ preventScroll: true });
       return;
     }
-    el.querySelector<HTMLElement>("#field-handle")?.focus({ preventScroll: true });
+    el.querySelector<HTMLElement>("#field-displayName")?.focus({ preventScroll: true });
   }, []);
 
   const stillOpen = () => getSheetState().parent?.id === sheetId;
@@ -173,11 +173,13 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
       <SheetBody className="field-stack">
         <fieldset disabled={s.pending} className="field-stack">
           <legend className="sr-only">New agent</legend>
+          <CreateAgentForm.StartFrom />
           <CreateAgentForm.Harness />
+          <CreateAgentForm.ModelEffort />
+          <CreateAgentForm.Runtime />
           <CreateAgentForm.Credential />
-          <CreateAgentForm.Handle />
+          <CreateAgentForm.Identity />
           <CreateAgentForm.Manager />
-          <CreateAgentForm.Profile />
           <CreateAgentForm.More />
         </fieldset>
       </SheetBody>
@@ -185,7 +187,6 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
         submitLabel={s.label}
         pendingLabel="Creating…"
         pending={s.pending}
-        submitDisabled={s.noCredentials}
         restored={s.restored}
         restoredLabel="Draft kept"
         onDiscard={() => {

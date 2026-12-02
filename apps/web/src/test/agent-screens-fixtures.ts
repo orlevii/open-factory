@@ -73,11 +73,21 @@ export const profileSummary = (name: string, errors = 0) => ({
   description: `The ${name} role.`,
   runtime: "local",
   harness: "claude" as "claude" | "codex",
+  model: undefined as string | undefined,
+  effort: undefined as string | undefined,
+  image: undefined as string | undefined,
   errors,
   warnings: 0,
   spawnableBy: 0,
   secretEnvNames: [] as string[],
   credential: undefined as string | undefined,
+});
+
+/** A Codex profile: its own harness, Docker, the Codex key's harness. */
+export const codexProfileSummary = (name = "codexer") => ({
+  ...profileSummary(name),
+  harness: "codex" as const,
+  runtime: "docker" as const,
 });
 
 export const profileConfig = (over: Partial<ProfileConfig> = {}): ProfileConfig => ({

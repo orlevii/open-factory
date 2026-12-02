@@ -5,12 +5,14 @@ import {
   type FormEvent,
   type ReactNode,
   type RefObject,
-  useContext,
+  use,
   useMemo,
   useState,
 } from "react";
 import { FieldNote, noteDescribedBy } from "@/components/field-note";
 import { FieldShell } from "@/components/field-shell";
+import { FormField } from "@/components/form-field";
+import { ReadOnlyLine } from "@/components/read-only-line";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import {
@@ -20,6 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   DescriptionField,
   DisplayNameField,
@@ -33,14 +36,12 @@ import {
   type ProfileOption,
   ProfileSummary,
 } from "@/features/agents/profile-field";
-import { SoleHarnessLine } from "@/features/agents/sole-harness-line";
 import type { CreateAgentState } from "@/features/agents/use-create-agent-state";
 import { effortLabel } from "@/features/config/effort-field";
 import { KitPicker } from "@/features/config/kits-section";
-import { KITS_COPY, RUNTIME_COPY } from "@/features/config/messages";
+import { KITS_COPY } from "@/features/config/messages";
 import { RefusalNote, refusalOf, SpawnPicker, validOf } from "@/features/config/spawning-section";
 import { HarnessPicker } from "@/features/harnesses/harness-picker";
-import { useHarnessOptions } from "@/features/harnesses/use-harness-options";
 import { profilesQueryOptions } from "@/features/profiles/api";
 import {
   credentialsQueryOptions,
@@ -69,6 +70,9 @@ const credentialLine = (c: {
     .join(" · ");
 /** The zero-credential state: its own action, which opens the inline New credential form. */
 const ZERO_CREDENTIALS = "Add a credential";
+const LOCAL_OFF = "Local is turned off for this factory.";
+const RUNTIME_NOTE = "Only people can change this later, in Configure.";
+const IMAGE_HELP = "Leave empty to use the factory image.";
 const RUNTIMES = [
   { value: "docker", label: "Docker" },
   { value: "local", label: "Local" },
@@ -76,7 +80,7 @@ const RUNTIMES = [
 
 const Ctx = createContext<CreateAgentState | null>(null);
 function useCreate(): CreateAgentState {
-  const s = useContext(Ctx);
+  const s = use(Ctx);
   if (!s) throw new Error("CreateAgentForm parts render inside <CreateAgentForm>");
   return s;
 }
@@ -84,7 +88,8 @@ const byId = (id: string) => () => document.getElementById(id);
 
 /**
  * The create form as one compound form (composition: explicit parts, no boolean variants): the root owns the <form>
- * and shares the state; `.Harness`, `.Handle`, `.Manager`, `.Profile` and `.More` are the pieces a sheet composes, in order.
+ * and shares the state; `.StartFrom`, `.Harness`, `.ModelEffort`, `.Runtime`, `.Credential`, `.Identity`, `.Manager` and `.More` are the pieces a
+ * sheet composes, in order.
  */
 function CreateAgentFormRoot({
   state,
@@ -107,37 +112,57 @@ function CreateAgentFormRoot({
 }
 
 /**
- * The harness, first (it scopes every field below it): a radiogroup of the installed harnesses, or the read-only line
- * while only one is (or none can be shown). A polite region says when a change cleared what it scopes.
+ * The harness: choice cards of the known harnesses (or the read-only line while only one is installed), each with its
+ * credential state. A profile that is picked locks it. A polite region carries the switch note until the next edit.
  */
 function Harness() {
   const s = useCreate();
-  const { usable: harnessOptions } = useHarnessOptions();
+  if (!s.harnessOptions)
+    // The list is on its way: the line holds its height, so nothing jumps when it lands.
+    return (
+      <ReadOnlyLine label="Harness">
+        <Skeleton
+          role="status"
+          aria-busy="true"
+          aria-label="Loading the harness"
+          className="inline-block h-3 w-24 rounded-sm align-middle"
+        />
+      </ReadOnlyLine>
+    );
   return (
-    <div className="grid gap-1.5">
-      {s.harnesses.length > 1 ? (
-        <HarnessPicker value={s.harnessId} onChange={s.pickHarness} options={harnessOptions} />
-      ) : (
-        <SoleHarnessLine attempted={s.harnessAttempted} />
-      )}
-      <span role="status" aria-label="Harness changes" aria-live="polite" className="sr-only">
-        {s.announced.reset}
-      </span>
-    </div>
+    <HarnessPicker
+      value={s.harnessId}
+      onChange={s.pickHarness}
+      options={s.harnessOptions}
+      lockedBy={s.lockedBy}
+    >
+      <p role="status" className="text-sm text-muted-foreground empty:hidden">
+        {s.switchNote}
+      </p>
+    </HarnessPicker>
   );
 }
 
-/** The first field to type in; the sheet focuses it on open (phones focus the drawer instead). */
-function Handle() {
+/** Display name (required), then the handle it derives. The first field to type in; the sheet focuses it on open. */
+function Identity() {
   const s = useCreate();
   return (
-    <HandleField
-      mode="create"
-      value={s.handleInput}
-      onChange={s.set.handle}
-      onBlur={() => s.blur("handle")}
-      error={s.errors.handle}
-    />
+    <>
+      <DisplayNameField
+        value={s.d.displayName}
+        onChange={s.set.displayName}
+        onBlur={() => s.blur("displayName")}
+        error={s.errors.displayName}
+        help={s.fromNote("displayName")}
+      />
+      <HandleField
+        mode="create"
+        value={s.handleInput}
+        onChange={s.set.handle}
+        onBlur={() => s.blur("handle")}
+        error={s.errors.handle}
+      />
+    </>
   );
 }
 
@@ -154,13 +179,10 @@ function Manager() {
   );
 }
 
-/** From profile: not rendered when no profile exists. The chosen profile's summary, and its missing secrets, sit below. */
-function Profile() {
+/** Start from: Blank or any profile of any harness; not rendered when no profile exists. The chosen profile's summary, and its missing secrets, sit below. */
+function StartFrom() {
   const s = useCreate();
-  // This harness's profiles only; one that doesn't parse (no harness) still lists, with its errors.
-  const profiles: ProfileOption[] = useSuspenseQuery(profilesQueryOptions).data.profiles.filter(
-    (p) => !p.harness || !s.harnessId || p.harness === s.harnessId,
-  );
+  const profiles: ProfileOption[] = useSuspenseQuery(profilesQueryOptions).data.profiles;
   // A local run on a harness with a `localRisk` (the server's list) is marked on its option (spec §17.1a).
   const harnessList = useQuery(harnessesQueryOptions).data;
   const fullAccess = new Set(
@@ -178,7 +200,7 @@ function Profile() {
       initialName={s.secretAdd.embed.start.name ?? ""}
       existing={(s.secrets ?? []).map((x) => x.key)}
       onCancel={s.secretAdd.cancel}
-      // The warning goes with the secrets cache; From profile is the field it served.
+      // The warning goes with the secrets cache; Start from is the field it served.
       onDone={(x) =>
         void s.secretAdd.finish(
           secretsQueryOptions.queryKey,
@@ -243,15 +265,34 @@ function Kits() {
             <span className="min-w-0 flex-1 font-mono text-[0.8125rem] [overflow-wrap:anywhere]">
               {name}
             </span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={`${KITS_COPY.remove} ${name}`}
-              onClick={() => s.set.kits(kits.filter((k) => k !== name))}
-            >
-              <X aria-hidden="true" />
-            </Button>
+            {s.missingKits.includes(name) ? (
+              <>
+                <span className="shrink-0 text-[0.8125rem] text-warning">Missing</span>
+                <span aria-hidden="true" className="text-muted-foreground">
+                  ·
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  inForm
+                  aria-label={`${KITS_COPY.remove} ${name}`}
+                  onClick={() => s.set.kits(kits.filter((k) => k !== name))}
+                >
+                  Remove
+                </Button>
+              </>
+            ) : (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={`${KITS_COPY.remove} ${name}`}
+                onClick={() => s.set.kits(kits.filter((k) => k !== name))}
+              >
+                <X aria-hidden="true" />
+              </Button>
+            )}
           </li>
         ))}
       </ol>
@@ -373,11 +414,8 @@ function Credential() {
       name="credential"
       label="Credential"
       error={s.errors.credential}
-      help={
-        s.notes.credential ??
-        added ??
-        (s.credentialFromProfile ? `From profile ${s.credentialFromProfile}.` : undefined)
-      }
+      help={s.notes.credential ?? added ?? s.fromNote("credential")}
+      warning={s.credentialWarning}
       action={trigger}
       below={form}
     >
@@ -417,62 +455,112 @@ function Credential() {
   );
 }
 
-/** Runtime, and the risk block of a Local run the harness gates (§17.1a), under the control. */
-function RuntimeRow() {
+/** The image of a Docker run: optional, mono; empty is the factory image. */
+function ImageField() {
   const s = useCreate();
-  // A harness that runs nowhere but Docker has no runtime to choose.
-  if (s.harness && !s.harness.runtimes.includes("local")) return null;
+  return (
+    <FormField
+      name="image"
+      label="Image"
+      className="font-mono"
+      autoComplete="off"
+      spellCheck={false}
+      value={s.d.image}
+      onChange={(e) => s.set.image(e.target.value)}
+      onBlur={() => s.blur("image")}
+      error={s.errors.image}
+      help={s.fromNote("image") ?? IMAGE_HELP}
+    />
+  );
+}
+
+/**
+ * Runtime: Docker | Local, with each runtime's own settings under it behind a left rule: the Image for Docker, the risk
+ * block of a Local run the harness gates (§17.1a), or the refusal when local is off. A harness that runs nowhere but
+ * Docker shows it as a line, with its Image under it.
+ */
+function Runtime() {
+  const s = useCreate();
+  const status = (
+    <span role="status" aria-label="Runtime changes" aria-live="polite" className="sr-only">
+      {s.announced.runtime}
+    </span>
+  );
+  if (s.harness && !s.harness.runtimes.includes("local"))
+    return (
+      <div className="grid gap-1.5">
+        <ReadOnlyLine label="Runtime">Docker</ReadOnlyLine>
+        <div className="border-l pl-3">
+          <ImageField />
+        </div>
+      </div>
+    );
   const note = s.errors.runtime;
   const refused = !s.allowLocal;
+  const local = (s.d.runtime ?? "docker") === "local";
   return (
-    <FieldShell
-      name="runtime"
-      label="Runtime"
-      plainLabel
-      help={refused ? RUNTIME_COPY.localDisabled : "You can change this later in Configure."}
-      error={note}
-    >
-      {(a) => (
-        <>
-          <SegmentedControl
-            legend="Runtime"
-            wrap
-            id={a.id}
-            invalid={a.invalid}
-            name="runtime"
-            value={s.d.runtime ?? "docker"}
-            describedBy={a.describedBy}
-            options={RUNTIMES.map((o) =>
-              o.value === "local" && refused
-                ? { ...o, unavailable: true, describedBy: `${a.id}-help` }
-                : o,
-            )}
-            onChange={(v) => s.set.runtime(v === "local" ? "local" : "docker")}
-          />
-          {s.riskOpen && (
-            <LocalRiskBlock
-              label={s.harnessLabel ?? ""}
-              checked={s.d.acknowledged === true}
-              onChange={s.set.acknowledged}
-              invalid={Boolean(note)}
-              describedBy={note ? "field-runtime-error" : undefined}
+    <>
+      <FieldShell
+        name="runtime"
+        label="Runtime"
+        plainLabel
+        help={refused ? `${LOCAL_OFF} ${RUNTIME_NOTE}` : RUNTIME_NOTE}
+        error={note}
+      >
+        {(a) => (
+          <>
+            <SegmentedControl
+              legend="Runtime"
+              wrap
+              id={a.id}
+              invalid={a.invalid}
+              name="runtime"
+              value={s.d.runtime ?? "docker"}
+              describedBy={a.describedBy}
+              options={RUNTIMES.map((o) =>
+                o.value === "local" && refused
+                  ? { ...o, unavailable: true, describedBy: `${a.id}-help` }
+                  : o,
+              )}
+              onChange={(v) => s.set.runtime(v === "local" ? "local" : "docker")}
             />
-          )}
-        </>
-      )}
-    </FieldShell>
+            {local ? (
+              s.riskOpen ? (
+                <div className="border-l pl-3">
+                  <LocalRiskBlock
+                    label={s.harnessLabel ?? ""}
+                    checked={s.d.acknowledged === true}
+                    onChange={s.set.acknowledged}
+                    invalid={Boolean(note)}
+                    describedBy={note ? "field-runtime-error" : undefined}
+                  />
+                </div>
+              ) : null
+            ) : (
+              <div className="border-l pl-3">
+                <ImageField />
+              </div>
+            )}
+          </>
+        )}
+      </FieldShell>
+      {status}
+    </>
   );
 }
 
 const UNSET = "__unset";
 
-/** Model and Effort (spec §17.1): the harness's own model list, the effort list of the chosen (else default) model. */
+/**
+ * Model and Effort (spec §17.1), side by side and stacking when narrow: the harness's own model list, the effort list
+ * of the chosen (else default) model.
+ */
 function ModelEffort() {
   const s = useCreate();
   const { models, efforts, unsetModel, unsetEffort } = s.modelRows;
   return (
-    <>
-      <FieldShell name="model" label="Model">
+    <div className="grid grid-cols-1 gap-x-3 gap-y-4 @[22rem]:grid-cols-2">
+      <FieldShell name="model" label="Model" help={s.fromNote("model")}>
         {(a) => (
           <Select
             value={s.choice.model ?? UNSET}
@@ -492,7 +580,7 @@ function ModelEffort() {
           </Select>
         )}
       </FieldShell>
-      <FieldShell name="effort" label="Effort">
+      <FieldShell name="effort" label="Effort" help={s.effortNote ?? s.fromNote("effort")}>
         {(a) => (
           <Select
             value={s.choice.effort ?? UNSET}
@@ -512,23 +600,25 @@ function ModelEffort() {
           </Select>
         )}
       </FieldShell>
-    </>
+    </div>
   );
 }
 
 /**
  * More options: the toggle, then one muted line summarising the defaults it hides (derived, never stored), then
- * Display name, Description, Runtime, Model, Effort, Kits and May spawn. Projects and manage-org are set in Configure.
+ * Description, Kits and May spawn. Projects and manage-org are set in Configure.
  */
 function More() {
   const s = useCreate();
   const missing = s.missingSecrets;
-  // Opened because a secret is missing: the line under the toggle says so (D3).
+  // Opened because a secret or a kit is missing: the line under the toggle says so (D3).
   const reason: ReactNode =
     missing.length === 1 ? (
       <MissingSecretLine env={missing[0]?.env ?? ""} />
     ) : missing.length > 1 ? (
       `${missing.length} secrets aren't set.`
+    ) : s.missingKits.length > 0 ? (
+      `${s.missingKits.length === 1 ? `Kit ${s.missingKits[0]} is` : `${s.missingKits.length} kits are`} missing.`
     ) : undefined;
   return (
     <MoreOptions
@@ -537,25 +627,14 @@ function More() {
       reason={reason}
       summary={s.summary}
     >
-      <DisplayNameField
-        value={s.d.displayName}
-        onChange={s.set.displayName}
-        onBlur={() => s.blur("displayName")}
-        error={s.errors.displayName}
-        derivedFrom={s.d.handle.trim() || undefined}
-      />
       <DescriptionField
         value={s.d.description}
         onChange={s.set.description}
         onBlur={() => s.blur("description")}
         error={s.errors.description}
+        help={s.fromNote("description")}
         title={s.d.description || undefined}
       />
-      <RuntimeRow />
-      <span role="status" aria-label="Runtime changes" aria-live="polite" className="sr-only">
-        {s.announced.runtime}
-      </span>
-      <ModelEffort />
       <Kits />
       <Spawning />
     </MoreOptions>
@@ -563,10 +642,12 @@ function More() {
 }
 
 export const CreateAgentForm = Object.assign(CreateAgentFormRoot, {
+  StartFrom,
   Harness,
+  ModelEffort,
+  Runtime,
   Credential,
-  Handle,
+  Identity,
   Manager,
-  Profile,
   More,
 });

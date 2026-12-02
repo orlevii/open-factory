@@ -12,7 +12,7 @@ const base = {
 test("rebuild: the agent's hooks and permissions are kept, and the factory's own are merged in", () => {
   const s = buildSettings({
     ...base,
-    tpl: {
+    own: {
       hooks: { Stop: [] },
       permissions: { deny: ["Bash(curl:*)"], additionalDirectories: ["/data"] },
     },
@@ -28,7 +28,7 @@ test("rebuild: the agent's hooks and permissions are kept, and the factory's own
 test("autoMode: $defaults first in every list, deduped; factory environment appended", () => {
   const s = buildSettings({
     ...base,
-    tpl: {
+    own: {
       autoMode: {
         hard_deny: ["$defaults", "Never X."],
         soft_deny: ["Y"],
@@ -52,7 +52,7 @@ test("bypass sets bypassPermissions; no grants → 'none' in the environment ent
     ...base,
     permissionMode: "bypass",
     grantedPaths: [],
-    tpl: {},
+    own: {},
   });
   expect((s.permissions as { defaultMode: string }).defaultMode).toBe("bypassPermissions");
   expect(factoryEnvironment("lead", "/w", [], "http://127.0.0.1:3001/mcp")[1]).toContain("(none)");
@@ -68,14 +68,14 @@ test("claudeMdExcludes: every ancestor's four files plus the workspace's own CLA
   // The agent's own notes are loaded natively; the persona (config/AGENTS.md) is never an ancestor's file.
   expect(ex).not.toContain("/h/of/agents/lead/workspace/AGENTS.md");
   expect(ex.some((f) => f.includes("/config/"))).toBe(false);
-  const s = buildSettings({ ...base, tpl: { claudeMdExcludes: ["/x/CLAUDE.md"] } });
+  const s = buildSettings({ ...base, own: { claudeMdExcludes: ["/x/CLAUDE.md"] } });
   expect((s.claudeMdExcludes as string[])[0]).toBe("/x/CLAUDE.md");
 });
 
 test("settings deny the built-in SendMessage and ListAgents and trust the exact MCP URL", () => {
   const s = buildSettings({
     ...base,
-    tpl: { permissions: { deny: ["Bash(curl:*)", "SendMessage"] } },
+    own: { permissions: { deny: ["Bash(curl:*)", "SendMessage"] } },
     mcpUrl: "http://127.0.0.1:3001/mcp",
   }) as { permissions: { deny: string[] }; autoMode: { environment: string[] } };
   expect(s.permissions.deny).toEqual(["Bash(curl:*)", "SendMessage", "ListAgents"]);

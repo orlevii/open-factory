@@ -35,7 +35,6 @@ type Entry = {
   descriptionClass?: string;
 };
 
-/** kind → lazy body. PR1 registers new-task, new-schedule and edit-schedule; PR2 the rest. */
 /** How long an intent prefetch counts as fresh. Hover, press and open each warm the same lists; within this window
  *  only the first fetches. Mounted queries keep their own `staleTime` and refetch on mount as before. */
 const PREFETCH_FRESH_MS = 10_000;

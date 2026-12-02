@@ -52,7 +52,7 @@ export interface TestAppOptions {
   signInSpawn?: AppDeps["signInSpawn"];
   /** Tests only: stands in for reading the auth file a Codex sign-in wrote. */
   codexReadAuth?: AppDeps["codexReadAuth"];
-  /** Written to the `factory_settings` row before the first boot only, not on `reopen()` (S10 §8.1: no longer env vars). */
+  /** Written to the `factory_settings` row before the first boot only, not on `reopen()` (S10 §8.1). */
   factorySettings?: Partial<FactorySettingsValues>;
 }
 

@@ -60,7 +60,7 @@ describe("every fixture", () => {
   });
 
   // Recorded without --include-partial-messages: live events come only from the system lines
-  // that were dropped before U3 (thinking_tokens, task_progress).
+  // that were once dropped (thinking_tokens, task_progress).
   test.each(fixtureNames())("%s: no stream_event lines, live only from system lines", (name) => {
     expect(readFixture(name).some((l) => (l as { type?: string }).type === "stream_event")).toBe(
       false,

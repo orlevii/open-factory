@@ -39,7 +39,7 @@ export async function prepareClaudeWorkspace(ctx: WorkspaceContext): Promise<Pre
   await checkAgentFrontmatter(workdir, new Set([...ctx.skills, ...ctx.bundled].map((s) => s.name)));
   const { config, doc } = ctx.effective;
   const settings = buildSettings({
-    tpl: doc.settings,
+    own: doc.settings,
     handle: ctx.handle,
     workdir,
     permissionMode: config.permissionMode,

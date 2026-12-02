@@ -64,6 +64,7 @@ import { type PublishPrincipal, publishPrincipal } from "./principals/principal-
 import { principalById } from "./principals/principal-store.ts";
 import { ProfileIndex } from "./profiles/profile-index.ts";
 import { ProjectService } from "./projects/project-service.ts";
+import type { PushSender } from "./push/sender.ts";
 import { agentsRoutes } from "./routes/agents.ts";
 import { authRoutes } from "./routes/auth.ts";
 import { claudeSignInRoutes } from "./routes/claude-sign-in.ts";
@@ -202,6 +203,8 @@ export interface AppDeps {
   codexReadAuth?: typeof readAuthFile;
   /** better-auth's scrypt when absent; tests inject a cheap one. */
   passwordHasher?: PasswordHasher;
+  /** Delivers Web Push messages; the real `web-push` sender unless a test injects a fake. */
+  pushSender?: PushSender;
 }
 
 export function loggerOptions(config: Config) {

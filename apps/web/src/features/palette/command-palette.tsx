@@ -12,6 +12,7 @@ import { Dialog } from "radix-ui";
 import { type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AgentChip } from "@/components/agent-chip";
 import { isMac } from "@/components/ui/kbd";
+import { visibleControls } from "@/components/untrusted-text";
 import {
   agentDetailQueryOptions,
   agentsListQueryOptions,
@@ -20,13 +21,24 @@ import {
 import { openAgentDetails, requestComposerFocus } from "@/features/session/session-commands";
 import { openSheet, type SheetSpec } from "@/features/sheets/sheet-store";
 import { openShortcutsSheet } from "@/features/shortcuts/sheet-store";
+import { skillGroupLabel } from "@/features/skills/format";
+import { skillHref } from "@/features/skills/skill-link";
 import { newTask } from "@/features/tasks/actions";
 import { lookupTasks, tasksSearchOptions } from "@/features/tasks/api";
 import { StatusLabel } from "@/features/tasks/status-label";
+import { libraryQueryOptions } from "@/lib/library";
 import { safeDecode } from "@/lib/safe-decode";
 import { setPreference } from "@/lib/theme";
 import { isTerminated } from "../agents/is-terminated";
-import { ACTIONS, type ActionItem, GO_TO, isTaskKey, type RankedAgent, rankAgents } from "./rank";
+import {
+  ACTIONS,
+  type ActionItem,
+  GO_TO,
+  isTaskKey,
+  type RankedAgent,
+  rankAgents,
+  rankSkills,
+} from "./rank";
 import { readRecentAgents } from "./recent";
 
 // --- Open state: a module-level store, so the sidebar's Search row and ⌘K open the one palette. ---
@@ -64,6 +76,7 @@ export function openPalette(returnFocus?: () => HTMLElement | null) {
  *  cache's staleTime, so repeated hovers fetch nothing. */
 export function prefetchPaletteData(qc: QueryClient) {
   void qc.prefetchQuery(agentsListQueryOptions("only"));
+  void qc.prefetchQuery(libraryQueryOptions);
 }
 
 /** ⌘K on Apple platforms, Ctrl+K elsewhere (Ctrl+K is a text-field chord on macOS). */
@@ -75,6 +88,7 @@ function isPaletteKey(e: KeyboardEvent) {
 const NOTHING = () => {};
 const SEARCH_DEBOUNCE_MS = 150;
 const MIN_SEARCH = 2;
+const SKILL_ROWS = 5;
 const AGENT_PAGE = /^\/agents\/(?!new\/)([^/]+)\/(chat|session|config|usage|files)(?:\/.*)?$/;
 type PageView = "chat" | "session" | "config" | "usage" | "files";
 
@@ -271,6 +285,19 @@ function PaletteBody({ afterClose }: { afterClose: RefObject<(() => void) | null
   const staleTasks = tasks.isPlaceholderData || debounced !== q;
   const taskRows = q.length >= MIN_SEARCH ? (tasks.data ?? []) : [];
 
+  // Skills: only for a typed query, and only once the Library has loaded (the group is simply absent till then).
+  const library = useQuery(libraryQueryOptions).data;
+  const skillRows = library
+    ? rankSkills(
+        q,
+        library.groups.flatMap((g) =>
+          g.kind === "unknown"
+            ? []
+            : g.skills.map((s) => ({ ...s, group: g.group, label: skillGroupLabel(g) })),
+        ),
+      ).slice(0, SKILL_ROWS)
+    : [];
+
   const endedMore = agents.some((a) => a.ended) && qc.getQueryData<boolean>(endedMoreQueryKey);
   const goTo = GO_TO.filter((g) => matches(g.label, lower));
   const actions = ACTIONS.filter(
@@ -430,6 +457,23 @@ function PaletteBody({ afterClose }: { afterClose: RefObject<(() => void) | null
                 className={itemClass}
               >
                 {labelOf(a)}
+              </Command.Item>
+            ))}
+          </Command.Group>
+        )}
+        {skillRows.length > 0 && (
+          <Command.Group heading="Skills" className={groupClass}>
+            {skillRows.map((s) => (
+              <Command.Item
+                key={`${s.group}\0${s.name}`}
+                value={`skill:${s.group}\0${s.name}`}
+                onSelect={() => leave(() => void navigate(skillHref(s.group, s.name)))}
+                className={itemClass}
+              >
+                <span className="min-w-0 truncate font-mono">{visibleControls(s.name)}</span>
+                <span className="ml-auto min-w-0 shrink truncate text-xs text-muted-foreground">
+                  {visibleControls(s.label)}
+                </span>
               </Command.Item>
             ))}
           </Command.Group>

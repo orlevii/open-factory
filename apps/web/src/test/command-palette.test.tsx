@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { agentPageOf } from "@/features/palette/command-palette";
 import { closeSheet, getSheetState } from "@/features/sheets/sheet-store";
+import { hostGroup, library, skill, source, sourceGroup } from "@/features/skills/fixtures";
 import { useShortcut } from "@/lib/shortcuts";
 import type { WsOptions } from "@/lib/ws";
 import { fakeMatchMedia } from "@/test/fake-match-media";
@@ -44,11 +45,14 @@ const ended = [
 ];
 
 let api: MockApi;
+let lib = library([]);
 let search: (url: string) => Response | Promise<Response>;
 beforeEach(() => {
   localStorage.clear();
   search = () => json({ tasks: [], nextCursor: null });
+  lib = library([hostGroup([skill("tdd"), skill("brainstorming")])]);
   api = mockApi({
+    "GET /api/library/skills": () => json(lib),
     "GET /api/agents?ended=exclude": () => json({ agents: live, running: { count: 0 } }),
     "GET /api/agents?ended=only": () => json({ agents: ended, more: false, running: { count: 0 } }),
     "GET /api/tasks?": validQuery(taskListQuerySchema, (_b, url) => {
@@ -542,4 +546,79 @@ test("⌘K 'account' finds 'Your account', which opens the account sheet; 'profi
   await userEvent.click(await within(dialog).findByRole("option", { name: "Your account" }));
   await waitFor(() => expect(getSheetState().parent).toMatchObject({ kind: "your-account" }));
   act(() => closeSheet());
+});
+
+const skillsGroup = (dialog: HTMLElement) => within(dialog).findByRole("group", { name: "Skills" });
+
+test("Skills: typing a name lists the skill with its group label, and Enter opens it", async () => {
+  const { dialog, input, router } = await openFromInput();
+  await userEvent.type(input, "td");
+  const group = await skillsGroup(dialog);
+  const row = within(group).getByRole("option", { name: /tdd/ });
+  expect(row).toHaveTextContent("Host");
+  await userEvent.click(row);
+  await waitFor(() => expect(router.state.location.pathname).toBe("/skills/host/tdd"));
+});
+
+test("Skills: an empty query shows no Skills group", async () => {
+  const { dialog } = await openFromInput();
+  await waitFor(() =>
+    expect(api.calls.some((c) => c.url.includes("/api/library/skills"))).toBe(true),
+  );
+  expect(within(dialog).queryByRole("group", { name: "Skills" })).toBeNull();
+});
+
+test("Skills: seven matches show five", async () => {
+  lib = library([hostGroup(Array.from({ length: 7 }, (_, i) => skill(`lint-${i}`)))]);
+  const { dialog, input } = await openFromInput();
+  await userEvent.type(input, "lint");
+  const group = await skillsGroup(dialog);
+  expect(within(group).getAllByRole("option")).toHaveLength(5);
+});
+
+test("Skills: the groups run Agents, Go to, Actions, Skills, Tasks", async () => {
+  lib = library([hostGroup([skill("ag-skill")])]);
+  search = () => json({ tasks: [task("T-7", "Ag task")], nextCursor: null });
+  const { dialog, input } = await openFromInput();
+  await userEvent.type(input, "ag");
+  await within(dialog).findByText("Ag task");
+  await skillsGroup(dialog);
+  const headings = [...dialog.querySelectorAll("[cmdk-group-heading]")].map((h) => h.textContent);
+  expect(headings).toEqual(["Agents", "Go to", "Actions", "Skills", "Tasks"]);
+});
+
+test("Skills: a hostile name shows its bidi control as a visible token", async () => {
+  lib = library([hostGroup([skill("evil\u202Ename")])]);
+  const { dialog, input } = await openFromInput();
+  await userEvent.type(input, "evil");
+  const group = await skillsGroup(dialog);
+  expect(within(group).getByText("evil⟨U+202E⟩name")).toBeInTheDocument();
+});
+
+test("Skills: a source row is labelled with its source", async () => {
+  lib = library([sourceGroup(source("s1"), [skill("deploy")])]);
+  const { dialog, input } = await openFromInput();
+  await userEvent.type(input, "deploy");
+  const group = await skillsGroup(dialog);
+  expect(within(group).getByText("acme/s1")).toBeInTheDocument();
+});
+
+test("Skills: a profile-bundled row is labelled 'profile dev' and Enter opens its encoded group", async () => {
+  lib = library([
+    { group: "profile:dev", kind: "profile", profile: "dev", skills: [skill("bundled")] },
+  ]);
+  const { dialog, input, router } = await openFromInput();
+  await userEvent.type(input, "bundled");
+  const group = await skillsGroup(dialog);
+  expect(within(group).getByText("profile dev")).toBeInTheDocument();
+  await userEvent.keyboard("{Enter}");
+  await waitFor(() => expect(router.state.location.href).toBe("/skills/profile%3Adev/bundled"));
+});
+
+test("Skills: a kit-bundled row is labelled 'kit k1'", async () => {
+  lib = library([{ group: "kit:k1", kind: "kit", kit: "k1", skills: [skill("kitty")] }]);
+  const { dialog, input } = await openFromInput();
+  await userEvent.type(input, "kitty");
+  const group = await skillsGroup(dialog);
+  expect(within(group).getByText("kit k1")).toBeInTheDocument();
 });

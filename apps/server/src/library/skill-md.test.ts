@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { readSkillMd } from "./skill-md.ts";
+import { frontmatterRows, readSkillMd } from "./skill-md.ts";
 
 let tmp: string;
 beforeEach(() => {
@@ -91,4 +91,23 @@ test("only the first 64 KB are read: frontmatter that closes after the cap is no
 test("frontmatter inside the first 64 KB is parsed however long the body is", async () => {
   const dir = skill(`---\nname: foo\n---\n${"y".repeat(200_000)}`);
   expect((await readSkillMd(dir))?.name).toBe("foo");
+});
+
+test("frontmatterRows lists the top-level keys in file order, a map as YAML text", () => {
+  const { rows, error } = frontmatterRows(
+    "---\nname: foo\ndescription: d\nhooks:\n  Stop:\n    - a\n---\n# x\n",
+  );
+  expect(error).toBeNull();
+  expect(rows).toEqual([
+    { key: "name", value: "foo" },
+    { key: "description", value: "d" },
+    { key: "hooks", value: "Stop:\n  - a" },
+  ]);
+});
+
+test("frontmatterRows reports a block that doesn't parse to a map, and none when there is no block", () => {
+  const bad = frontmatterRows("---\n: bad: [\n---\n");
+  expect(bad.rows).toEqual([]);
+  expect(bad.error).toEqual(expect.any(String));
+  expect(frontmatterRows("# no frontmatter\n")).toEqual({ rows: [], error: null });
 });

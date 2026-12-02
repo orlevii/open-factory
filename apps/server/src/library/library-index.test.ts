@@ -59,7 +59,7 @@ function make(
   o: {
     sources?: SkillSourceRow[];
     profiles?: Record<string, ProfileFixture>;
-    agents?: { handle: string; skills: string[] }[];
+    agents?: { ref: string; handle: string; skills: string[] }[];
     checkingSince?: (id: string) => string | undefined;
   } = {},
 ) {
@@ -238,7 +238,7 @@ test("a bundled skill has no users of its own and does not take a same-named ent
   md(path.join(home, "profiles", "dev", "skills", "shared"), "name: shared");
   const idx = make({
     profiles: { dev: { bundled: ["shared"] }, ops: { skills: ["shared"] } },
-    agents: [{ handle: "ann", skills: ["shared"] }],
+    agents: [{ ref: "r-ann", handle: "ann", skills: ["shared"] }],
   });
   const groups = await idx.skills();
   expect(groups.map((g) => g.group)).toEqual(["host", "profile:dev"]);
@@ -257,9 +257,9 @@ test("a name a profile lists that resolves nowhere is in the unknown group with 
   const idx = make({
     profiles: { dev: { skills: ["here", "gone"] }, ops: { skills: ["gone"] } },
     agents: [
-      { handle: "ann", skills: ["here", "gone"] },
-      { handle: "bob", skills: ["other"] },
-      { handle: "cy", skills: ["gone"] },
+      { ref: "r-ann", handle: "ann", skills: ["here", "gone"] },
+      { ref: "r-bob", handle: "bob", skills: ["other"] },
+      { ref: "r-cy", handle: "cy", skills: ["gone"] },
     ],
   });
   const groups = await idx.skills();
@@ -289,10 +289,10 @@ test("usedBy lists the profiles that list a name and the agents whose agent.yaml
   const idx = make({
     profiles: { dev: { skills: ["x"] }, ops: { skills: ["y"] } },
     agents: [
-      { handle: "ann", skills: ["x"] },
-      { handle: "bob", skills: ["x", "y"] },
+      { ref: "r-ann", handle: "ann", skills: ["x"] },
+      { ref: "r-bob", handle: "bob", skills: ["x", "y"] },
       // An agent's file is its whole skill list: no profile adds to it (spec §6.1).
-      { handle: "cy", skills: [] },
+      { ref: "r-cy", handle: "cy", skills: [] },
     ],
   });
   expect(await idx.usedBy("x")).toEqual({ kits: [], profiles: ["dev"], agents: ["ann", "bob"] });
@@ -314,30 +314,89 @@ test("a host skill's detail has its row, files and SKILL.md; a link to it is fol
   const idx = make();
   const d = await idx.detail("host", "tdd");
   expect(d).toMatchObject({ group: "host", name: "tdd", state: "ok", description: "about tdd" });
-  expect(d.files.map((f) => f.path)).toEqual(["SKILL.md", "notes.txt"]);
-  expect(d.skillMd).toContain("# x");
-  expect(d.skillMdCut).toBe(false);
+  expect(d.files).toEqual({ shown: 2, total: 2 });
+  expect(d.frontmatter).toEqual([
+    { key: "name", value: "tdd" },
+    { key: "description", value: "about tdd" },
+  ]);
+  expect(d.frontmatterError).toBeNull();
   const files = await idx.skillFiles("host", "tdd");
   expect(files.dir).toBe(realpathSync(path.join(claude, "skills", "tdd")));
   expect([...files.walk.shown].sort()).toEqual(["SKILL.md", "notes.txt"]);
 });
 
-test("a skill's detail carries its frontmatter hooks and the profiles that list it (agents no longer belong to one)", async () => {
+test("a skill's detail carries its hooks and everyone who lists it, sorted", async () => {
   host(
     "x",
     "name: x\ndescription: d\nhooks:\n  PreToolUse:\n    - matcher: Bash\n      hooks:\n        - type: command\n          command: ./guard.sh",
   );
   const idx = make({
     profiles: { dev: { skills: ["x"] }, ops: { skills: [] } },
+    sources: [],
     agents: [
-      { handle: "ann", skills: ["x"] },
-      { handle: "cy", skills: ["x"] },
+      { ref: "r-bo", handle: "bo", skills: ["x"] },
+      { ref: "r-ada", handle: "ada", skills: ["x"] },
+      { ref: "r-cy", handle: "cy", skills: ["y"] },
     ],
   });
-  expect(await idx.detail("host", "x")).toMatchObject({
-    hooks: [{ event: "PreToolUse", matcher: "Bash", command: "./guard.sh" }],
-    usedByProfiles: [{ name: "dev" }],
+  const d = await idx.detail("host", "x");
+  expect(d.hooks).toEqual([{ event: "PreToolUse", matcher: "Bash", command: "./guard.sh" }]);
+  expect(d.users).toEqual({
+    agents: [
+      { ref: "r-ada", handle: "ada" },
+      { ref: "r-bo", handle: "bo" },
+    ],
+    profiles: ["dev"],
+    kits: [],
   });
+  expect(d.frontmatter.map((r) => r.key)).toEqual(["name", "description", "hooks"]);
+});
+
+test("a skill listed by a kit, a profile and agents names them all; a bundled skill has only its profile", async () => {
+  host("x");
+  md(path.join(home, "profiles", "dev", "skills", "x"), "name: x");
+  const idx = new LibraryIndex({
+    db: undefined as never,
+    readModel: undefined as never,
+    store: {
+      sources: async () => [],
+      agents: async () => [
+        { ref: "r-bo", handle: "bo", skills: ["x"] },
+        { ref: "r-ada", handle: "ada", skills: ["x"] },
+      ],
+    },
+    hostClaudeDir: claude,
+    factoryHome: home,
+    profiles: () => ({
+      names: async () => ["dev"],
+      bundledSkillsOf: async () => ["x"],
+      config: async () => ({ skills: ["x"] }),
+    }),
+    kits: () => ({
+      indexed: async () => [{ name: "k1", config: { skills: ["x"] } }],
+      bundledSkillsOf: async () => [],
+    }),
+  });
+  expect((await idx.detail("host", "x")).users).toEqual({
+    agents: [
+      { ref: "r-ada", handle: "ada" },
+      { ref: "r-bo", handle: "bo" },
+    ],
+    profiles: ["dev"],
+    kits: ["k1"],
+  });
+  expect((await idx.detail("profile:dev", "x")).users).toEqual({
+    agents: [],
+    profiles: ["dev"],
+    kits: [],
+  });
+});
+
+test("the detail of a skill over 2,000 files counts the rest", async () => {
+  const dir = host("big");
+  mkdirSync(path.join(dir, "d"));
+  for (let i = 0; i < 2049; i++) writeFileSync(path.join(dir, "d", `f${i}.txt`), "");
+  expect((await make().detail("host", "big")).files).toEqual({ shown: 2000, total: 2050 });
 });
 
 test("a source skill and a bundled skill resolve in their own groups", async () => {
@@ -346,9 +405,7 @@ test("a source skill and a bundled skill resolve in their own groups", async () 
   const local = md(path.join(home, "profiles", "dev", "skills", "mine"), "name: mine");
   writeFileSync(path.join(local, "a.txt"), "local");
   const idx = make({ sources: [s], profiles: { dev: { bundled: ["mine"] } } });
-  expect((await idx.detail(`source:${s.id}`, "tdd")).files.map((f) => f.path)).toEqual([
-    "SKILL.md",
-  ]);
+  expect((await idx.detail(`source:${s.id}`, "tdd")).files).toEqual({ shown: 1, total: 1 });
   expect([...(await idx.skillFiles("profile:dev", "mine")).walk.shown].sort()).toEqual([
     "SKILL.md",
     "a.txt",
@@ -359,9 +416,9 @@ test("a skill with no usable folder has no files, and a name the group lacks is 
   const idx = make({ profiles: { dev: { skills: ["ghost"] } } });
   expect(await idx.detail("unknown", "ghost")).toMatchObject({
     state: "missing",
-    files: [],
-    skillMd: "",
-    skillMdCut: false,
+    files: { shown: 0, total: 0 },
+    frontmatter: [],
+    frontmatterError: null,
   });
   await expect(idx.detail("host", "ghost")).rejects.toMatchObject({ status: 404 });
   await expect(idx.skillFiles("unknown", "ghost")).rejects.toMatchObject({
@@ -383,7 +440,11 @@ test("a link picked inside a folder source never exposes its target's files", as
     sources: [source({ kind: "folder", path: root, repo: null, skills: ["x"] })],
   });
   const id = "11111111-1111-4111-8111-111111111111";
-  expect(await idx.detail(`source:${id}`, "x")).toMatchObject({ state: "unusable", files: [] });
+  expect(await idx.detail(`source:${id}`, "x")).toMatchObject({
+    state: "unusable",
+    files: { shown: 0, total: 0 },
+    frontmatter: [],
+  });
   await expect(idx.skillFiles(`source:${id}`, "x")).rejects.toMatchObject({
     status: 409,
     code: "skill_unavailable",

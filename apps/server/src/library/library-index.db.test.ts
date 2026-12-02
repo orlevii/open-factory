@@ -175,6 +175,10 @@ test("the database store reads live sources, live agents and indexed profiles; b
   expect((await idx.skillFiles("kit:github", "gh-helper")).walk.shown.has("SKILL.md")).toBe(true);
   expect(await idx.detail("kit:github", "gh-helper")).toMatchObject({
     group: "kit:github",
-    usedByProfiles: [],
+    users: { agents: [], profiles: [], kits: ["github"] },
   });
+  // An archived agent listing the skill is no user of it.
+  const users = (await idx.detail(`source:${live?.id}`, "tdd")).users;
+  expect(users.agents.map((a) => a.handle)).toEqual(["ann", "cy"]);
+  expect(users.agents.every((a) => a.ref.length > 0)).toBe(true);
 });

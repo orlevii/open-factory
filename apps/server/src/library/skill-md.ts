@@ -2,7 +2,7 @@ import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import path from "node:path";
 import { cutGraphemes } from "@open-factory/shared";
-import { parse } from "yaml";
+import YAML, { parse } from "yaml";
 
 const MAX_BYTES = 64 * 1024;
 /** A description is cut to this many graphemes (spec §5.3). */
@@ -53,6 +53,30 @@ export function parseFrontmatter(text: string): Record<string, unknown> | undefi
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The top-level frontmatter keys of a SKILL.md's text, in file order, as display text: a scalar is `String(v)`, a map or
+ * list its YAML. `error` is set when there is a `---` block that doesn't parse to a map; no block gives no rows.
+ */
+export function frontmatterRows(text: string): {
+  rows: { key: string; value: string }[];
+  error: string | null;
+} {
+  const m = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(text);
+  if (!m) return { rows: [], error: null };
+  let fm: unknown;
+  try {
+    fm = parse(m[1] as string);
+  } catch (e) {
+    return { rows: [], error: e instanceof Error ? (e.message.split("\n")[0] ?? "") : "Invalid" };
+  }
+  if (!isRecord(fm)) return { rows: [], error: "The frontmatter isn't a set of keys and values." };
+  const rows = Object.entries(fm).map(([key, v]) => ({
+    key,
+    value: typeof v === "object" && v !== null ? YAML.stringify(v).trimEnd() : String(v),
+  }));
+  return { rows, error: null };
 }
 
 /** The frontmatter of a SKILL.md's text. Malformed or missing frontmatter gives no name, description or hooks. */

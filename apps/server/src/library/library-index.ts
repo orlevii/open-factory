@@ -16,7 +16,7 @@ import type { ConfigReadModel } from "../agents/config-read-model.ts";
 import { hostSkillsDirOf } from "../config.ts";
 import { ApiError } from "../errors.ts";
 import { readSkillMdText, type SkillWalk, walkSkill } from "./skill-files.ts";
-import { readSkillMd } from "./skill-md.ts";
+import { frontmatterRows, readSkillMd } from "./skill-md.ts";
 
 export type SkillGroup = z.infer<typeof skillGroupSchema>;
 export type SkillDetail = z.infer<typeof skillDetailSchema>;
@@ -63,11 +63,13 @@ export interface KitsPort {
 
 const noKits: KitsPort = { indexed: async () => [], bundledSkillsOf: async () => [] };
 
-type Usage = { kits: Set<string>; profiles: Set<string>; agents: Set<string> };
+/** `agents` maps each handle to its ref. */
+type Usage = { kits: Set<string>; profiles: Set<string>; agents: Map<string, string> };
 type UsedBy = { kits: string[]; profiles: string[]; agents: string[] };
 
 /** An agent and the skills its agent.yaml lists: its whole skill list (spec §6.1). */
 export interface AgentUse {
+  ref: string;
   handle: string;
   skills: string[];
 }
@@ -93,7 +95,7 @@ export function dbStore(
         .orderBy(asc(schema.skillSources.addedAt)),
     agents: async () =>
       (await readModel.agents()).flatMap((a) =>
-        !a.archived && a.yaml ? [{ handle: a.handle, skills: a.yaml.skills }] : [],
+        !a.archived && a.yaml ? [{ ref: a.ref, handle: a.handle, skills: a.yaml.skills }] : [],
       ),
   };
 }
@@ -257,7 +259,7 @@ export class LibraryIndex {
     const of = (n: string) => {
       const have = out.get(n);
       if (have) return have;
-      const fresh: Usage = { kits: new Set(), profiles: new Set(), agents: new Set() };
+      const fresh: Usage = { kits: new Set(), profiles: new Set(), agents: new Map() };
       out.set(n, fresh);
       return fresh;
     };
@@ -266,7 +268,8 @@ export class LibraryIndex {
     for (const p of await port.names()) {
       for (const n of (await port.config(p))?.skills ?? []) of(n).profiles.add(p);
     }
-    for (const a of await this.store.agents()) for (const n of a.skills) of(n).agents.add(a.handle);
+    for (const a of await this.store.agents())
+      for (const n of a.skills) of(n).agents.set(a.handle, a.ref);
     return out;
   }
 
@@ -277,12 +280,12 @@ export class LibraryIndex {
   /** Who lists any of `names` (one usage pass): sorted kit and profile names and agent handles, each once. */
   async usedByAny(names: string[]): Promise<UsedBy> {
     const usage = await this.usage();
-    const out: Usage = { kits: new Set(), profiles: new Set(), agents: new Set() };
+    const out = { kits: new Set<string>(), profiles: new Set<string>(), agents: new Set<string>() };
     for (const n of names) {
       const u = usage.get(n);
       for (const k of u?.kits ?? []) out.kits.add(k);
       for (const p of u?.profiles ?? []) out.profiles.add(p);
-      for (const a of u?.agents ?? []) out.agents.add(a);
+      for (const a of u?.agents.keys() ?? []) out.agents.add(a);
     }
     return {
       kits: [...out.kits].sort(),
@@ -410,43 +413,43 @@ export class LibraryIndex {
     return realpath(f.dir).catch(() => undefined);
   }
 
-  /** The shown files with their executable marks (the detail's list; the browser's routes replace it). */
-  private async fileEntries(dir: string) {
-    const out: { path: string; executable: boolean }[] = [];
-    for (const p of [...(await walkSkill(dir)).shown].sort()) {
-      const st = await lstat(path.join(dir, p)).catch(() => undefined);
-      out.push({ path: p, executable: ((st?.mode ?? 0) & 0o111) !== 0 });
-    }
-    return out;
-  }
-
-  /** One skill with its files and `SKILL.md` (spec §9.1); a 404 when the group has no such skill. */
+  /** One skill's row, hooks, users, frontmatter and file counts (spec §9.1); a 404 when the group has no such skill. */
   async detail(group: string, name: string): Promise<SkillDetail> {
     const row = (await this.skills())
       .find((g) => g.group === group)
       ?.skills.find((r) => r.name === name);
     if (!row) throw new ApiError(404, "not_found", "Not found");
     const dir = await this.dirOf(group, name);
-    // A bundled skill is outside the Library namespace: nobody "uses" it by name.
+    // A bundled skill is outside the Library namespace: only its own profile or kit "uses" it.
     const bundled = group.startsWith("profile:") || group.startsWith("kit:");
     const use = bundled ? undefined : (await this.usage()).get(name);
-    const md = dir ? await readSkillMdText(dir) : { text: "", cut: false };
+    const users = {
+      agents: [...(use?.agents ?? [])]
+        .map(([handle, ref]) => ({ ref, handle }))
+        .sort((a, b) => (a.handle < b.handle ? -1 : a.handle > b.handle ? 1 : 0)),
+      profiles: [...(use?.profiles ?? [])].sort(),
+      kits: [...(use?.kits ?? [])].sort(),
+    };
+    if (group.startsWith("profile:")) users.profiles = [group.slice("profile:".length)];
+    if (group.startsWith("kit:")) users.kits = [group.slice("kit:".length)];
+    const fm = frontmatterRows(dir ? (await readSkillMdText(dir)).text : "");
+    const walk = dir ? await walkSkill(dir) : undefined;
     return {
       ...row,
       group,
       hooks: dir ? ((await readSkillMd(dir))?.hooks ?? []) : [],
-      usedByProfiles: [...(use?.profiles ?? [])].sort().map((p) => ({ name: p })),
-      files: dir ? await this.fileEntries(dir) : [],
-      skillMd: md.text,
-      skillMdCut: md.cut,
+      users,
+      frontmatter: fm.rows,
+      frontmatterError: fm.error,
+      files: { shown: walk?.shown.size ?? 0, total: walk?.total ?? 0 },
     };
   }
 
   /**
-   * The real folder of a readable skill and its walk. 404 `skill_not_found` when the group has no such skill; 409
+   * The real folder of a readable skill. 404 `skill_not_found` when the group has no such skill; 409
    * `skill_unavailable` (the row's `stateDetail` as the message) when it is missing or unusable, so no file is read.
    */
-  async skillFiles(group: string, name: string): Promise<{ dir: string; walk: SkillWalk }> {
+  async skillDir(group: string, name: string): Promise<string> {
     const row = (await this.skills())
       .find((g) => g.group === group)
       ?.skills.find((r) => r.name === name);
@@ -455,6 +458,12 @@ export class LibraryIndex {
     if (!dir) {
       throw new ApiError(409, "skill_unavailable", row.stateDetail ?? "This skill can't be read.");
     }
+    return dir;
+  }
+
+  /** `skillDir` and the skill's walk: only the folder listing needs the walk. */
+  async skillFiles(group: string, name: string): Promise<{ dir: string; walk: SkillWalk }> {
+    const dir = await this.skillDir(group, name);
     return { dir, walk: await walkSkill(dir) };
   }
 }

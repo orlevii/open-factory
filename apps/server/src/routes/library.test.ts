@@ -117,13 +117,14 @@ test("GET /api/library/skills lists the host group with descriptions and the hos
   });
 });
 
-test("a skill's detail lists its files, marks executables and carries SKILL.md", async () => {
+test("a skill's detail carries its frontmatter, users and file counts", async () => {
   const r = await call("GET", "/api/library/skills/host/tdd");
   expect(r.statusCode).toBe(200);
   const d = r.json();
-  expect(d.skillMd).toContain("# tdd");
-  expect(d.files).toContainEqual({ path: "run.sh", executable: true });
-  expect(d.files).toContainEqual({ path: "notes.txt", executable: false });
+  expect(d.frontmatter).toContainEqual({ key: "name", value: "tdd" });
+  expect(d.users).toEqual({ agents: [], profiles: [], kits: [] });
+  expect(d.files.total).toBeGreaterThanOrEqual(3);
+  expect(d.files.shown).toBe(d.files.total);
   expect((await call("GET", "/api/library/skills/host/nope")).statusCode).toBe(404);
 });
 

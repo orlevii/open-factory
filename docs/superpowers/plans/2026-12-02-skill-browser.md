@@ -10,7 +10,7 @@
 
 **Spec:** of-cpo's approved design for T-11 part 3, quoted in full in "Design (verbatim)" at the end of this file. There is no separate spec document. Prior art: `docs/superpowers/plans/2026-11-30-workspace-file-browser-{1-server,2-web}.md` (#235/#236).
 
-**Branch:** `feat/skill-browser` in `/home/ubuntu/projects/open-factory/.worktrees/skills` (based directly on `origin/fix/save-bar`, which sits on main after #253 merged). The PR targets `fix/save-bar` (part 1, the save bar). **One PR, 21 tasks** (Task 0 to Task 20). Natural split if it must be two PRs: Tasks 0–9 (server, extraction, MarkdownFile on Files) and then Tasks 10–20 (the skill page).
+**Branch:** `feat/skill-browser` in `<repo>/.worktrees/skills` (based on `main`, which has part 1, the save bar, merged as #256). The PR targets `main`. **One PR, 21 tasks** (Task 0 to Task 20). Natural split if it must be two PRs: Tasks 0–9 (server, extraction, MarkdownFile on Files) and then Tasks 10–20 (the skill page).
 
 ## Gaps (the design is silent or contradicts the code; defaults chosen, flagged for of-cpo)
 
@@ -39,7 +39,7 @@
 - **Never print env or secret values** (`GH_TOKEN`, `OPENAI_API_KEY`, `DATABASE_URL` contents in logs).
 - **Security boundary:** skill content is untrusted. Never loosen sanitising to make something render. No raw HTML (no `rehype-raw`), default URL sanitising is kept, mermaid is code, and images load only from the root's own raw endpoint. Skill files never follow a link, `.git` is never served, and every served byte carries `nosniff`, a sandboxing CSP and `no-store`.
 - **2 vCPUs shared with other agents:** run only the tests each task lists (`pnpm test:related <files>` or `pnpm vitest run <file>`), never `pnpm test`. Run one heavy job at a time (a test run, a build, a dev server or shots).
-- **Server tests:** `export DATABASE_URL=postgres://postgres:postgres@localhost:5465/postgres` (the `skills-pg` container, postgres:18. Start it with `docker start skills-pg` if it is stopped). Never :5432.
+- **Server tests:** `export DATABASE_URL=postgres://<credentials>@localhost:<test-port>/postgres` (the `skills-pg` test container, postgres:18, on its test port; use the credentials from your local setup. Start it with `docker start skills-pg` if it is stopped). Never :5432 (the live factory port).
 - **Dev server (manual checks only):** `PORT=3165 FACTORY_HOME=$(mktemp -d /tmp/skills-home.XXXX) pnpm dev`.
 - **Lint:** record `pnpm lint 2>&1 | tail -3` in Task 0. The branch adds no warnings.
 - **Values:** the skill text cap is `TEXT_CAP = 256 * 1024` (exists, `library/skill-files.ts`), `SHOWN_FILE_CAP = 2000`, `TOTAL_COUNT_CAP = 100_000`, and the workspace cap is `MAX_TEXT_BYTES` (1 MiB, shared). Raw SVG CSP: `default-src 'none'; style-src 'unsafe-inline'; sandbox`. Other served files keep `default-src 'none'; sandbox`.
@@ -59,9 +59,9 @@
 
 ### Task 0: Set up
 
-**Files:** none. The branch already sits on `origin/fix/save-bar` (the save bar is in), so there is nothing to merge.
+**Files:** none. The branch is based on `origin/main` (the save bar is in), so there is nothing to rebase. Before pushing (Task 19), merge `origin/main` into the branch with a normal merge commit.
 
-- [ ] **Step 1:** `cd /home/ubuntu/projects/open-factory/.worktrees/skills && git fetch origin && git merge-base --is-ancestor origin/fix/save-bar HEAD && echo ok`. If it doesn't print ok (fix/save-bar moved on), **stop and ask the tech lead**. Don't merge or rebase on your own.
+- [ ] **Step 1:** `cd <repo>/.worktrees/skills && git fetch origin && git merge-base --is-ancestor origin/main HEAD && echo ok`. If it doesn't print ok (main moved on), **stop and ask the tech lead**. Don't merge or rebase on your own.
 - [ ] **Step 2:** `pnpm install`, then `pnpm lint 2>&1 | tail -3` and record the warning count in your notes.
 - [ ] **Step 3:** Check that the save-bar shapes are what this plan assumes: `components/save-bar.tsx` exports `SaveBar` (props dirty, saving, consequence, outcome, outcomeKey, canSave, onSave, onDiscard, returnFocus, width, layout `"page"|"settings"|"pane"`, active, saveId, onHeight) and `SaveBarSlot`. `use-file-draft.ts` returns `bar: { outcome, consequence, outcomeKey }`, and `text-file.tsx` renders `<SaveBar layout="pane" …>`. If they differ, adapt Task 4/5's names to the code.
 - [ ] **Step 4:** `docker start skills-pg` (or check that it is up: `docker ps --filter name=skills-pg`).
@@ -556,16 +556,16 @@ Seed (fake values only, `epoch: "2026-12-02T10:00:00Z"`, `timeScale` 1):
 
 Shots (each runs in light/dark × 1280/375 by the runner): `skills-list`, `skill-overview` (`/skills/host/tdd`), `skill-md-rendered` (`…/references/patterns.md`), `skill-md-source` (setup: click "Source"), `skill-code` (`…/scripts/run.sh`), `skill-image` (`…/references/diagram.png`), `skill-svg` (`…/assets/logo.svg`), `skill-download` (`…/bin/tool.bin`), `skill-too-large` (`…/data/big.txt`), `skill-large` (`/skills/host/huge`), `skill-unusable` (`/skills/source:<id>/linked`), `skill-fetch-again` (`/skills/source:<gh>/gh-skill`), `skill-frontmatter-error` (`/skills/host/broken/SKILL.md`), `skill-gone` (`/skills/host/nope`), `skill-missing-path` (`/skills/host/tdd/nope.md`), `skill-bundled` (`/skills/profile:dev/lint`), `palette-skills` (setup: `Control+k`, type "td"), `config-skills` (`/agents/<ada>/config` scrolled to Skills), `files-md-preview` (`/agents/<ada>/files/notes/plan.md`) and `files-md-source` (setup: click "Source"). The `skill-gone` and `skill-missing-path` shots expect the API's 404: if the runner fails the shot on a 4xx response, add the runner's allowance for expected statuses if it has one, else assert the state in a `setup` step and list the shot under "expected 404" in the PR. Don't change the runner's failure rule.
 
-- [ ] **Step 1:** `export SHOTS_DATABASE_URL=postgres://postgres:postgres@localhost:5465/postgres && pnpm shots apps/server/scripts/shots/skill-browser.capture.mjs --out /tmp/skill-shots` (alone on the host: no tests or dev server running).
+- [ ] **Step 1:** `export SHOTS_DATABASE_URL=postgres://<credentials>@localhost:<test-port>/postgres && pnpm shots apps/server/scripts/shots/skill-browser.capture.mjs --out /tmp/skill-shots` (alone on the host: no tests or dev server running).
 - [ ] **Step 2:** Open `/tmp/skill-shots/index.html` and check every shot in all four variants against DESIGN.md (no horizontal overflow at 375, nothing orange but focus, the drill layout on mobile, the facts wrapping). Fix and re-run until the runner exits 0.
 - [ ] **Step 3:** Commit the capture file only (`feat(shots): skill browser capture`). The images go to the designer review via the PR body (Task 19), not into git.
 
 ### Task 19: Whole-branch review, push, draft PR
 
-- [ ] **Step 1: Review.** Use superpowers:requesting-code-review on `git diff origin/fix/save-bar...HEAD` with this plan and the design. Check especially: Review Focus 1–5, no loosened sanitising (`git diff origin/fix/save-bar...HEAD -- apps/web/src/components/markdown apps/web/src/components/untrusted-text.tsx`), no `rehype-raw`, no `dangerouslySetInnerHTML`, deleted code really gone (`rg "skillFileQueryOptions|usedByProfiles|SkillPeekBody|FileView\\b|readSkillFile|skillFileTextSchema"` is empty), no @mentions in files, and lint warnings ≤ the Task 0 baseline. Fix findings in their own commits, then run only the tests for the files each fix touched.
+- [ ] **Step 1: Review.** Use superpowers:requesting-code-review on `git diff origin/main...HEAD` with this plan and the design. Check especially: Review Focus 1–5, no loosened sanitising (`git diff origin/main...HEAD -- apps/web/src/components/markdown apps/web/src/components/untrusted-text.tsx`), no `rehype-raw`, no `dangerouslySetInnerHTML`, deleted code really gone (`rg "skillFileQueryOptions|usedByProfiles|SkillPeekBody|FileView\\b|readSkillFile|skillFileTextSchema"` is empty), no @mentions in files, and lint warnings ≤ the Task 0 baseline. Fix findings in their own commits, then run only the tests for the files each fix touched.
 - [ ] **Step 2: Targeted verification:** `pnpm typecheck` (sequential checkers), `pnpm lint`, and `pnpm test:fast` **only if** the host is quiet (it runs everything changed since `origin/main`, which here is large: prefer `pnpm vitest run` on the test files this plan touched, listed in the PR).
-- [ ] **Step 3: Push:** `git push -u origin feat/skill-browser` (never `--force`).
-- [ ] **Step 4: Draft PR:** `gh pr create --draft --base fix/save-bar --head feat/skill-browser --title "feat(skills): a skill page with a shared file browser"`, with a body following `.github/pull_request_template.md` (What, Why, Approach as "<decision>, rather than <alternative>, because <reason>" bullets (the FileRoot context over boolean props, an `svg` view over optional dims, the 2,000-file walk cap, links and `.git` invisible, the Gaps defaults), Changes grouped by server / files / markdown / skills / design). Link this plan, list the Gaps with their defaults for review, attach or link the shots, remove the template's HTML comments, use no @mentions, and end the body with the line `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
+- [ ] **Step 3: Push:** `git fetch origin && git merge origin/main` (a normal merge commit, never rebase), then `git push -u origin feat/skill-browser` (never `--force`).
+- [ ] **Step 4: Draft PR:** `gh pr create --draft --base main --head feat/skill-browser --title "feat(skills): a skill page with a shared file browser"`, with a body following `.github/pull_request_template.md` (What, Why, Approach as "<decision>, rather than <alternative>, because <reason>" bullets (the FileRoot context over boolean props, an `svg` view over optional dims, the 2,000-file walk cap, links and `.git` invisible, the Gaps defaults), Changes grouped by server / files / markdown / skills / design). Link this plan, list the Gaps with their defaults for review, attach or link the shots, remove the template's HTML comments, use no @mentions, and end the body with the line `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
 
 ### Task 20: CI green
 

@@ -22,7 +22,7 @@ export function ErrorLine({
   );
   if (inRows)
     return (
-      <div className={`grid ${ROW_GRID} items-center text-sm`}>
+      <div className={`grid ${ROW_GRID} items-center pl-0 text-sm`}>
         <CircleAlert
           aria-hidden="true"
           className="size-3.5 shrink-0 justify-self-center text-destructive"

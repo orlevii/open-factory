@@ -218,3 +218,60 @@ test("the source label opens the Source peek on the Skills page", async () => {
   await waitFor(() => expect(router.state.location.pathname).toBe("/skills"));
   expect(await screen.findByRole("dialog", { name: /acme\/s1/ })).toBeInTheDocument();
 });
+
+const REFS = "GET /api/library/skills/host/tdd/list?path=references";
+const PATTERNS = "GET /api/library/skills/host/tdd/file?path=references%2Fpatterns.md";
+const REFS_FILE = "GET /api/library/skills/host/tdd/file?path=references";
+const folder = (path: string) =>
+  json({ path, size: 0, modifiedAt: "2026-11-20T10:00:00.000Z", view: { kind: "folder" } });
+
+test("ArrowDown, ArrowRight and Enter in the tree open references/patterns.md", async () => {
+  const api = serve("host", "tdd");
+  api.on(REFS, () => json(listing("references", [entry("patterns.md", "file")])));
+  api.on(PATTERNS, () => json(textFile("references/patterns.md", "# Patterns", "p1")));
+  api.on(REFS_FILE, () => folder("references"));
+  const { router } = renderApp("/skills/host/tdd", alice);
+  const tree = await screen.findByRole("tree");
+  (await within(tree).findByRole("treeitem", { name: "tdd" })).focus();
+  await userEvent.keyboard("{ArrowDown}");
+  expect(within(tree).getByRole("treeitem", { name: "references" })).toHaveFocus();
+  await userEvent.keyboard("{ArrowRight}");
+  await within(tree).findByRole("treeitem", { name: "patterns.md" });
+  await userEvent.keyboard("{ArrowDown}");
+  expect(within(tree).getByRole("treeitem", { name: "patterns.md" })).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/skills/host/tdd/references/patterns.md"),
+  );
+});
+
+test("below 46rem the listing shows, opening a file focuses its name, and Up returns to the listing", async () => {
+  const api = serve("host", "tdd");
+  api.on(REFS, () => json(listing("references", [entry("patterns.md", "file")])));
+  api.on(PATTERNS, () => json(textFile("references/patterns.md", "# Patterns", "p1")));
+  api.on(REFS_FILE, () => folder("references"));
+  stubPageWidth(375);
+  renderApp("/skills/host/tdd/references", alice);
+  await userEvent.click(await screen.findByRole("link", { name: "patterns.md, file" }));
+  const heading = await screen.findByRole("heading", { level: 2, name: "patterns.md" });
+  await waitFor(() => expect(heading).toHaveFocus());
+  const path = screen.getByRole("navigation", { name: "Path" });
+  const up = screen
+    .getAllByRole("link", { name: "references" })
+    .find((l) => !path.contains(l)) as HTMLElement;
+  await userEvent.click(up);
+  expect(await screen.findByRole("link", { name: "patterns.md, file" })).toBeInTheDocument();
+});
+
+test("a folder of 2,000 entries lists without a Couldn't load row", async () => {
+  const api = serve("host", "tdd");
+  const many = Array.from({ length: 2000 }, (_, i) => entry(`note-${i}.md`, "file"));
+  api.on(REFS, () => json(listing("references", many)));
+  api.on(REFS_FILE, () => folder("references"));
+  renderApp("/skills/host/tdd", alice);
+  const tree = await screen.findByRole("tree");
+  (await within(tree).findByRole("treeitem", { name: "tdd" })).focus();
+  await userEvent.keyboard("{ArrowDown}{ArrowRight}");
+  expect(await within(tree).findByRole("treeitem", { name: "note-1999.md" })).toBeInTheDocument();
+  expect(screen.queryByText("Couldn't load")).toBeNull();
+});

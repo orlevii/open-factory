@@ -439,12 +439,20 @@ test.each([
 test("a failing DB write stops the process and marks errored", async () => {
   await send("x");
   const p = driver.last;
-  vi.spyOn(store, "append").mockRejectedValueOnce(new Error("db down"));
+  // #152: only session_started's write fails. "The next append" could be any write that lands first.
+  const append = store.append.bind(store);
+  vi.spyOn(store, "append").mockImplementation((...a: Parameters<EventStore["append"]>) =>
+    a[2].type === "session_started" ? Promise.reject(new Error("db down")) : append(...a),
+  );
   p.emit(ev.session());
   await rt.settled();
-  expect(rt.live().status).toBe("errored");
-  const [a] = await t.sql`select status from agents where id = ${agentId}`;
-  expect(a?.status).toBe("errored");
+  // Waited for, not read once: the status is the failure handling's last step.
+  await vi.waitFor(() => expect(rt.live().status).toBe("errored"));
+  await vi.waitFor(async () => {
+    const [a] = await t.sql`select status from agents where id = ${agentId}`;
+    expect(a?.status).toBe("errored");
+  });
+  expect(p.stopped).toBe(true);
 });
 
 test("several unconfirmed batches roll back to the head in their original order", async () => {

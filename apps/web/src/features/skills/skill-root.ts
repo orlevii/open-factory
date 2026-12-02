@@ -2,6 +2,7 @@ import { apiFetch, folderListingSchema, openFileSchema } from "@open-factory/sha
 import { apiPath } from "@/features/files/paths";
 import type { FileRoot } from "@/features/files/root";
 import { skillHref } from "@/features/skills/skill-link";
+import { skillQueryOptions } from "@/lib/library";
 
 const TEXT_CAP = 256 * 1024;
 // Grows by one small object per skill visited in this tab; never evicted (a tab sees a handful).
@@ -18,6 +19,7 @@ export function skillRoot(group: string, name: string, pinned: boolean): FileRoo
     // Not under ["library"]: a library_changed frame refetches every active query there, and each open folder would
     // walk the whole skill again. Files are stale-0 anyway: they refetch on mount, window focus and Refresh.
     key: ["skill-files", group, name],
+    alsoRefresh: [skillQueryOptions(group, name).queryKey],
     label: name,
     list: (path) => apiFetch(`${base}/list?path=${apiPath(path)}`, { schema: folderListingSchema }),
     open: (path) => apiFetch(`${base}/file?path=${apiPath(path)}`, { schema: openFileSchema }),

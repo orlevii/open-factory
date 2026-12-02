@@ -1,15 +1,7 @@
 import { ApiError, type OpenFile as Opened } from "@open-factory/shared";
-import {
-  type UseQueryResult,
-  useIsFetching,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
-import { RefreshCw } from "lucide-react";
+import { type UseQueryResult, useQuery } from "@tanstack/react-query";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import type { Diag } from "@/components/code-editor/code-editor-setup";
-import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
 import { visibleControls } from "@/components/untrusted-text";
 import { folderQuery, openFileQuery } from "@/features/files/api";
 import { BrokenLink } from "@/features/files/broken-link";
@@ -28,6 +20,7 @@ import { Pane, PaneScroll } from "@/features/files/pane";
 import { PathStrip } from "@/features/files/path-strip";
 import { nameOf, parentOf } from "@/features/files/paths";
 import { ReadOnlyTextFile } from "@/features/files/read-only-text-file";
+import { RefreshButton } from "@/features/files/refresh-button";
 import { type EditableRoot, useFileRoot } from "@/features/files/root";
 import { useDrill } from "@/features/files/use-drill";
 import { useDrillFocus } from "@/features/files/use-drill-focus";
@@ -39,7 +32,12 @@ type Shown = { path: string; file: Opened; view: TextView };
 /** A path the viewer shows as Source only (an unusable SKILL.md), with the diagnostics to show on it. */
 type ForceSource = { path: string; diagnostics: readonly Diag[] };
 
-type Gone = { when(error: unknown): boolean; render: ReactNode };
+type Gone = {
+  when(error: unknown): boolean;
+  render: ReactNode;
+  /** The gone block carries its own way back: the lead (facts, a back link) isn't shown above it. */
+  hideLead?: boolean;
+};
 
 /** The editable pane tells the browser whether it holds edits (or an Undo): a gone root doesn't replace those. */
 const HeldDraftContext = createContext<(held: boolean) => void>(() => {});
@@ -87,7 +85,7 @@ export function FileBrowser({
         ref={body}
         className="@container flex min-h-0 flex-1 flex-col gap-3 px-4 pt-6 pb-4 md:px-6"
       >
-        {lead}
+        {isGone && gone?.hideLead ? null : lead}
         {isGone ? (
           gone?.render
         ) : (
@@ -110,6 +108,7 @@ export function FileBrowser({
                   file={file}
                   drill={drill}
                   overview={overview}
+                  footer={treeFooter}
                   gone={gone}
                 />
               ) : (
@@ -118,6 +117,7 @@ export function FileBrowser({
                   file={file}
                   drill={drill}
                   overview={overview}
+                  footer={treeFooter}
                   gone={gone}
                   forceSource={forceSource}
                 />
@@ -130,34 +130,13 @@ export function FileBrowser({
   );
 }
 
-function RefreshButton() {
-  const root = useFileRoot();
-  const qc = useQueryClient();
-  const [pressed, setPressed] = useState(false);
-  const fetching = useIsFetching({ queryKey: root.key }) > 0;
-  const refreshing = pressed && fetching;
-  return (
-    <Button
-      variant="ghost"
-      size="sm"
-      aria-disabled={refreshing || undefined}
-      onClick={() => {
-        if (refreshing) return;
-        setPressed(true);
-        void qc.invalidateQueries({ queryKey: root.key }).finally(() => setPressed(false));
-      }}
-    >
-      {refreshing ? <Spinner /> : <RefreshCw aria-hidden="true" />}
-      <span className="@max-[40rem]:sr-only">{refreshing ? "Refreshing…" : "Refresh"}</span>
-    </Button>
-  );
-}
-
 type PaneProps = {
   path: string;
   file: UseQueryResult<Opened>;
   drill: boolean;
   overview: ReactNode;
+  /** The note ending a root listing (a skill's "Showing 2,000 of N files"). */
+  footer: ReactNode;
   gone: Gone | undefined;
 };
 
@@ -167,6 +146,7 @@ function ViewerPane({
   file,
   drill,
   overview,
+  footer,
   gone,
   forceSource,
 }: PaneProps & { forceSource: ForceSource | undefined }) {
@@ -182,7 +162,16 @@ function ViewerPane({
       />
     );
   }
-  return <QueryPane path={path} file={file} drill={drill} overview={overview} gone={gone} />;
+  return (
+    <QueryPane
+      path={path}
+      file={file}
+      drill={drill}
+      overview={overview}
+      footer={footer}
+      gone={gone}
+    />
+  );
 }
 
 /** Once a path has shown a text, its editor stays through any later answer of the disk (gone, another kind,
@@ -193,6 +182,7 @@ function EditablePane({
   file,
   drill,
   overview,
+  footer,
   gone,
 }: PaneProps & { root: EditableRoot }) {
   const [shown, setShown] = useState<Shown>();
@@ -211,7 +201,16 @@ function EditablePane({
     setHeld(held);
     return () => setHeld(false);
   }, [held, setHeld]);
-  const rest = <QueryPane path={path} file={file} drill={drill} overview={overview} gone={gone} />;
+  const rest = (
+    <QueryPane
+      path={path}
+      file={file}
+      drill={drill}
+      overview={overview}
+      footer={footer}
+      gone={gone}
+    />
+  );
   return text ? (
     <EditableTextFile path={path} text={text} query={file} d={d} drill={drill} fallback={rest} />
   ) : (
@@ -222,19 +221,7 @@ function EditablePane({
 const errorCode = (e: unknown) => (e instanceof ApiError ? e.code : undefined);
 
 /** What the open-file query's current answer shows, for everything but a text. Knows no root's kind. */
-function QueryPane({
-  path,
-  file,
-  drill,
-  overview,
-  gone,
-}: {
-  path: string;
-  file: UseQueryResult<Opened>;
-  drill: boolean;
-  overview: ReactNode;
-  gone: Gone | undefined;
-}) {
+function QueryPane({ path, file, drill, overview, footer, gone }: PaneProps) {
   if (file.isPending) return <PaneSkeleton />;
   if (file.isError) {
     return (
@@ -261,7 +248,11 @@ function QueryPane({
     if (path === "" && overview !== undefined) {
       return (
         <Pane>
-          <PaneScroll>{overview}</PaneScroll>
+          <PaneScroll>
+            {overview}
+            {/* The tree is out of sight in the drill layout: the root's folder is listed below the Overview. */}
+            {drill && <RootListing footer={footer} />}
+          </PaneScroll>
         </Pane>
       );
     }
@@ -286,6 +277,27 @@ function Missing({ path }: { path: string }) {
   if (parent.isPending) return <PaneSkeleton />;
   if (hit?.kind === "broken") return <BrokenLink target={hit.linkTarget ?? ""} />;
   return <NothingHere path={path} parentExists={parent.isSuccess} />;
+}
+
+/** The root folder's own listing, under the Overview where no tree lists it. */
+function RootListing({ footer }: { footer: ReactNode }) {
+  const root = useFileRoot();
+  const list = useQuery(folderQuery(root, ""));
+  return (
+    <section className="max-w-3xl border-t pt-4 pb-4">
+      <h2 className="mb-2 font-heading text-base leading-5 font-semibold tracking-[-0.01em]">
+        Files
+      </h2>
+      {list.isPending ? (
+        <PaneSkeleton />
+      ) : list.isError ? (
+        <OpenError name="" message={list.error.message} onRetry={() => void list.refetch()} />
+      ) : (
+        <FolderListing listing={list.data} now={new Date(list.dataUpdatedAt)} />
+      )}
+      {footer && <p className="px-2 pt-1 text-[0.8125rem] text-muted-foreground">{footer}</p>}
+    </section>
+  );
 }
 
 /** A folder: its strip (the link target comes with the listing) and the listing, one query. */

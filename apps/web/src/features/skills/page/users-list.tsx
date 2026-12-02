@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { UntrustedProse } from "@/components/untrusted-text";
 import { LINK } from "../helpers";
 
-type Users = {
+export type Users = {
   agents: { ref: string; handle: string }[];
   profiles: string[];
   kits: string[];

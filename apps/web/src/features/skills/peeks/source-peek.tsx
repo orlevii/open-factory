@@ -23,7 +23,7 @@ import {
 import { AddSkillsResults, type Found, useTicks } from "../add-skills-results";
 import { count, pinLabel, sourceLabel, usedByText } from "../format";
 import { neighbourKey, useLatest } from "../helpers";
-import { RowState } from "../row-state";
+import { RowState, skillRowState } from "../row-state";
 import { SkillLink } from "../skill-link";
 import { failure, type Line, Outcome, Pending, PinButton, Section, SkeletonRows } from "./sections";
 import { UpdateView } from "./update-view";
@@ -316,7 +316,7 @@ export function SourcePeekBody({
           <Outcome line={updateLine} />
           {missing && (
             <p className="mt-2 flex items-center gap-2 text-[0.8125rem]">
-              <RowState state="missing" />
+              <RowState state="not_fetched" />
               <Button
                 variant="ghost"
                 size="xs"
@@ -371,7 +371,9 @@ export function SourcePeekBody({
                     >
                       <UntrustedProse text={n} />
                     </SkillLink>
-                    {row && row.state !== "ok" && <RowState state={row.state} />}
+                    {row && row.state !== "ok" && (
+                      <RowState state={skillRowState(row.state, row.fetchAgain) ?? row.state} />
+                    )}
                   </li>
                 );
               })}

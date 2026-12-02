@@ -5,12 +5,12 @@ type SkillGroups = SkillGroupsResponse["groups"];
 /** "190 agents", with a non-breaking space: only a number and its noun are kept together (spec §10.2). */
 export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** "Used by 1 kit · 3 profiles · 2 agents", with zero kinds left out, or "Not used". */
+/** "Used by 2 agents · 3 profiles · 1 kit", the order the skill page uses, zero kinds left out, or "Not used". */
 export function usedByText(kits: number, profiles: number, agents: number): string {
   const parts = [
-    ...(kits > 0 ? [count(kits, "kit")] : []),
-    ...(profiles > 0 ? [count(profiles, "profile")] : []),
     ...(agents > 0 ? [count(agents, "agent")] : []),
+    ...(profiles > 0 ? [count(profiles, "profile")] : []),
+    ...(kits > 0 ? [count(kits, "kit")] : []),
   ];
   return parts.length === 0 ? "Not used" : `Used by ${parts.join(" · ")}`;
 }

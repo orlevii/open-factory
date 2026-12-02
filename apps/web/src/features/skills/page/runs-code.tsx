@@ -9,10 +9,16 @@ export function RunsCode({ hooks }: { hooks: Hook[] }) {
     <ul className="space-y-2">
       {hooks.map((h) => (
         <li key={`${h.event}\0${h.matcher}\0${h.command}`} className="space-y-0.5">
-          <p className="font-mono text-[0.8125rem]">
+          {/* "PreToolUse · Bash": when it fires, then what it is. */}
+          <p className="text-[0.8125rem] leading-[1.125rem] text-muted-foreground">
             <UntrustedProse text={h.event} />
+            {h.matcher && (
+              <>
+                {" · "}
+                <UntrustedProse text={h.matcher} />
+              </>
+            )}
           </p>
-          {h.matcher && <UntrustedCode text={h.matcher} clampLines={200} />}
           <UntrustedCode text={h.command} clampLines={200} />
         </li>
       ))}

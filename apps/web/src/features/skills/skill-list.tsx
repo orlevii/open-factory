@@ -14,15 +14,11 @@ import type { Arrival } from "@/lib/use-arrival";
 import { cn } from "@/lib/utils";
 import { count, pinLabel, sourceLabel, usedByText } from "./format";
 import { arrivalProps, POPUP, ROW, type RowProps, SKELETON, useRowKeys } from "./list-parts";
-import { RowState } from "./row-state";
+import { RowState, type ShownState, skillRowState } from "./row-state";
 import { SkillLink } from "./skill-link";
 import { type PeekControl, sourceKey } from "./use-peek";
 
 type Group = SkillGroupsResponse["groups"][number];
-
-/** A skill's own state: `ok` shows none. */
-const skillState = (s: "ok" | "missing" | "hidden" | "unusable"): RowStateName | undefined =>
-  s === "ok" ? undefined : s;
 
 const SkillRow = memo(function SkillRow({
   group,
@@ -36,7 +32,7 @@ const SkillRow = memo(function SkillRow({
   group: string;
   name: string;
   description: string;
-  state: RowStateName | undefined;
+  state: ShownState | undefined;
   kits: number;
   profiles: number;
   agents: number;
@@ -286,7 +282,7 @@ const GroupSection = memo(function GroupSection({
               group={g.group}
               name={s.name}
               description={s.description}
-              state={skillState(s.state)}
+              state={skillRowState(s.state, s.fetchAgain)}
               kits={s.usedBy.kits}
               profiles={s.usedBy.profiles}
               agents={s.usedBy.agents}

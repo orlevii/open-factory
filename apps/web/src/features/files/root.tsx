@@ -13,6 +13,8 @@ export interface FileRoot {
   rawUrl(path: string, download?: boolean): string;
   /** Where a path lives in the app (typed router target). */
   href(path: string): LinkOptions;
+  /** Query keys Refresh invalidates besides `key` (a skill's detail). */
+  alsoRefresh?: readonly (readonly unknown[])[];
   /** Content can't change under you: no Refresh. */
   pinned: boolean;
   /** Text above this many bytes isn't shown (the download card's copy). */

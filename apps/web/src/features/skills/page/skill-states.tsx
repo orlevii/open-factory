@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { CircleAlert } from "lucide-react";
 import { ErrorLine } from "@/components/error-line";
 import { Button } from "@/components/ui/button";
 import { visibleControls } from "@/components/untrusted-text";
@@ -36,7 +37,6 @@ function FetchAgain({ sourceId }: { sourceId: string }) {
     <div className="grid justify-items-start gap-2">
       <Button
         variant="outline"
-        size="sm"
         aria-disabled={fetchAgain.isPending}
         onClick={() => !fetchAgain.isPending && fetchAgain.mutate()}
       >
@@ -56,22 +56,47 @@ function FetchAgain({ sourceId }: { sourceId: string }) {
   );
 }
 
+/** The server's words for a state it has no better reason for. */
+const PLACEHOLDER_DETAILS = new Set(["Missing", "Fetch again"]);
+const KNOWN_REASONS: Record<string, string> = { "It's a link": "the skill folder is a link" };
+
+/** The one sentence the body gives for why a skill's files can't be read; the facts line carries only the state word.
+ *  A reason the server sent is shown (neutralised) only when it is a real one, not a stand-in for the state. */
+export function unavailableSentence(
+  state: string,
+  detail: string | undefined,
+  notFetched: boolean,
+): string {
+  if (notFetched) return "This skill hasn't been fetched yet.";
+  const known = detail === undefined ? undefined : KNOWN_REASONS[detail];
+  const real = detail !== undefined && !PLACEHOLDER_DETAILS.has(detail) ? detail : undefined;
+  const reason =
+    known ??
+    (real !== undefined
+      ? visibleControls(real).replace(/\.$/, "")
+      : state === "missing"
+        ? "the skill folder is missing"
+        : undefined);
+  return reason ? `Its files can't be read: ${reason}.` : "Its files can't be read.";
+}
+
 /** In place of the tree and pane when the skill's files can't be read (the server answers its file routes 409). */
 export function SkillUnavailable({
+  state,
   detail,
+  notFetched,
   sourceId,
 }: {
+  state: string;
   detail: string | undefined;
+  /** A GitHub skill whose cache holds no code yet. */
+  notFetched: boolean;
   /** Set when the cache is empty and a fetch can fill it. */
   sourceId: string | undefined;
 }) {
   return (
     <div className="grid max-w-3xl justify-items-start gap-3 py-2">
-      <p className="text-sm">
-        {detail
-          ? `Its files can't be read: ${visibleControls(detail)}`
-          : "Its files can't be read."}
-      </p>
+      <p className="text-sm">{unavailableSentence(state, detail, notFetched)}</p>
       {sourceId !== undefined && <FetchAgain sourceId={sourceId} />}
     </div>
   );
@@ -80,8 +105,11 @@ export function SkillUnavailable({
 /** SKILL.md has a `---` block that doesn't parse. */
 export function FrontmatterError({ error }: { error: string }) {
   return (
-    <p className="text-[0.8125rem] text-destructive">
-      {`SKILL.md frontmatter doesn't parse: ${visibleControls(error)}`}
+    <p className="flex items-start gap-2 text-[0.8125rem]">
+      <CircleAlert aria-hidden="true" className="mt-px size-3.5 shrink-0 text-destructive" />
+      <span className="min-w-0 [overflow-wrap:anywhere]">
+        {`SKILL.md frontmatter doesn't parse: ${visibleControls(error)}`}
+      </span>
     </p>
   );
 }

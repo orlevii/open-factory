@@ -6,7 +6,7 @@ import { libraryQueryOptions, selectSkillRow, skillQueryOptions, sourceIdOf } fr
 import { count, pinLabel, sourceLabel } from "../format";
 import { LINK } from "../helpers";
 import { PinButton } from "../peeks/sections";
-import { RowState } from "../row-state";
+import { RowState, skillRowState } from "../row-state";
 
 const MUTED = "text-[0.8125rem] leading-[1.125rem] text-muted-foreground";
 
@@ -56,7 +56,7 @@ function SourceFrom({ id, source }: { id: string; source: Source["source"] }) {
 }
 
 function From({ group, source }: { group: string; source: Source["source"] }) {
-  if (group === "host") return <span>From the host's skills folder</span>;
+  if (group === "host") return <span>From the host's skills folder · Live</span>;
   if (group.startsWith("profile:")) {
     const name = group.slice("profile:".length);
     return (
@@ -84,28 +84,37 @@ function From({ group, source }: { group: string; source: Source["source"] }) {
   return <span>Not found anywhere</span>;
 }
 
-/** The skill's facts under the header: where it comes from, its state, whether it runs code, who uses it. */
-export function SkillFacts({ group, name }: { group: string; name: string }) {
+/** The skill's facts under the header: where it comes from, its state word, whether it runs code, who uses it.
+ *  `compact` (a file view): below 40rem only the first line stays; the Overview keeps them all. */
+export function SkillFacts({
+  group,
+  name,
+  compact = false,
+}: {
+  group: string;
+  name: string;
+  compact?: boolean;
+}) {
   const { data: cached } = useQuery({
     ...libraryQueryOptions,
     select: selectSkillRow(group, name),
   });
   const detail = useQuery(skillQueryOptions(group, name)).data;
   const row = detail ?? cached?.row;
+  const state = row ? skillRowState(row.state, row.fetchAgain) : undefined;
   return (
-    <div className="space-y-0.5">
+    <div className={`space-y-0.5 ${compact ? "@max-[40rem]:[&>:not(:first-child)]:hidden" : ""}`}>
       <p className={MUTED}>
         <From group={group} source={cached?.source} />
       </p>
-      {row && row.state !== "ok" && (
+      {state && (
         <p className="flex items-center gap-2 text-[0.8125rem]">
-          <RowState state={row.state} />
-          {row.stateDetail && <UntrustedProse text={row.stateDetail} />}
+          <RowState state={state} />
         </p>
       )}
       {detail && detail.hooks.length > 0 && (
-        <p className="flex items-center gap-1.5 text-[0.8125rem] text-warning">
-          <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
+        <p className="flex items-center gap-1.5 text-[0.8125rem]">
+          <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0 text-warning" />
           Runs code ({count(detail.hooks.length, "hook")})
         </p>
       )}

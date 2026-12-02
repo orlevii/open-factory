@@ -335,6 +335,14 @@ test("selected rows show where they come from and any state", async () => {
   expect(text("ghost")).toContain("Missing");
 });
 
+test("a row's source line separates Library from where it comes from with a dot", async () => {
+  useLibrary();
+  render(<Form start={{ skills: ["tdd"] }} />);
+  await within(skillsGroup()).findByText("Host");
+  const tdd = within(skillsGroup()).getByText("tdd").closest("li") as HTMLElement;
+  expect(tdd.textContent).toMatch(/Library·Host/);
+});
+
 test("bundled skills are read-only rows with the bundled badge; Library rows carry Library", () => {
   useLibrary();
   render(<Form start={{ skills: ["tdd"] }} />);

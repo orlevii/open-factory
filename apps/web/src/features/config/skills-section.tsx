@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import type { ComboOption } from "@/components/ui/combobox";
 import { UntrustedProse } from "@/components/untrusted-text";
 import { count, pinLabel, sourceLabel } from "@/features/skills/format";
+import { LINK } from "@/features/skills/helpers";
 import { RowState } from "@/features/skills/row-state";
 import { LibrarySkillLink, SkillLink } from "@/features/skills/skill-link";
 import { libraryQueryOptions } from "@/lib/library";
@@ -165,9 +166,14 @@ export function SkillsSection() {
                 <span className="flex flex-wrap items-baseline gap-x-3">
                   <span className="font-mono text-[0.8125rem]">
                     {e.value.kind === "library" ? (
-                      <LibrarySkillLink name={e.key} isolate />
+                      <LibrarySkillLink name={e.key} className={LINK} isolate />
                     ) : e.source.kind === "kit" ? (
-                      <SkillLink group={`kit:${e.source.name}`} name={e.key} isolate>
+                      <SkillLink
+                        group={`kit:${e.source.name}`}
+                        name={e.key}
+                        className={LINK}
+                        isolate
+                      >
                         {e.key}
                       </SkillLink>
                     ) : (
@@ -275,12 +281,18 @@ const SkillRowText = memo(function SkillRowText({
   return (
     <span className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
       <span className="min-w-0 font-mono text-[0.8125rem] [overflow-wrap:anywhere]">
-        <LibrarySkillLink name={name} isolate />
+        <LibrarySkillLink name={name} className={LINK} isolate />
       </span>
-      <span className="text-[0.8125rem] text-muted-foreground">{CONFIG_COPY.library}</span>
-      {where?.tag ? (
-        <span className="text-[0.8125rem] text-muted-foreground">{where.tag}</span>
-      ) : null}
+      {/* "Library · Host": the dot separates the two words, and the pair wraps as one. */}
+      <span className="inline-flex gap-1.5 text-[0.8125rem] text-muted-foreground">
+        <span>{CONFIG_COPY.library}</span>
+        {where?.tag ? (
+          <>
+            <span aria-hidden="true">·</span>
+            <span>{where.tag}</span>
+          </>
+        ) : null}
+      </span>
       {where?.state ? <RowState state={where.state} /> : null}
     </span>
   );

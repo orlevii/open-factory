@@ -329,7 +329,7 @@ test("an unreadable skill says why its files can't be read", async () => {
   serve("host", "tdd", { state: "unusable", stateDetail: "SKILL.md is missing" });
   renderApp("/skills/host/tdd", alice);
   expect(
-    await screen.findByText("Its files can't be read: SKILL.md is missing"),
+    await screen.findByText("Its files can't be read: SKILL.md is missing."),
   ).toBeInTheDocument();
 });
 
@@ -351,8 +351,82 @@ test("hostile characters in the state detail are neutralised", async () => {
   serve("host", "tdd", { state: "unusable", stateDetail: "bad\u202Ename\u200Bx" });
   renderApp("/skills/host/tdd", alice);
   expect(
-    await screen.findByText("Its files can't be read: bad⟨U+202E⟩name⟨U+200B⟩x"),
+    await screen.findByText("Its files can't be read: bad⟨U+202E⟩name⟨U+200B⟩x."),
   ).toBeInTheDocument();
+});
+
+test("an unusable skill says the state once in the facts and the reason once in the body", async () => {
+  serve("host", "tdd", { state: "unusable", stateDetail: "It's a link" });
+  renderApp("/skills/host/tdd", alice);
+  expect(
+    await screen.findByText("Its files can't be read: the skill folder is a link."),
+  ).toBeInTheDocument();
+  expect(screen.getAllByText("Unusable")).toHaveLength(1);
+  expect(screen.queryByText("It's a link")).toBeNull();
+});
+
+test("an unusable folder skill has Refresh, which re-reads its detail", async () => {
+  const api = serve("source:s2", "fo", { state: "unusable", stateDetail: "It's a link" });
+  renderApp("/skills/source%3As2/fo", alice);
+  await screen.findByText(/Its files can't be read/);
+  const before = api.calls.filter((c) => c.url === "/api/library/skills/source%3As2/fo").length;
+  await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  await waitFor(() =>
+    expect(
+      api.calls.filter((c) => c.url === "/api/library/skills/source%3As2/fo").length,
+    ).toBeGreaterThan(before),
+  );
+});
+
+test("a skill that is gone shows one way back and no facts", async () => {
+  const api = serve("host", "tdd");
+  const gone = () => apiError(404, "skill_not_found", "Not found");
+  api.on("GET /api/library/skills/host/tdd/file?", gone);
+  renderApp("/skills/host/tdd/references", alice);
+  await screen.findByRole("heading", { name: "This skill isn't in the Library anymore" });
+  expect(screen.getByRole("link", { name: "Back to Skills" })).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "← Skills" })).toBeNull();
+  expect(screen.queryByText(/From the host/)).toBeNull();
+});
+
+test("the host's skills say they are live", async () => {
+  serve("host", "tdd");
+  renderApp("/skills/host/tdd", alice);
+  expect(await screen.findByText("From the host's skills folder · Live")).toBeInTheDocument();
+});
+
+test("a hook is labelled with its event and matcher, then its command", async () => {
+  serve("host", "tdd", RICH);
+  renderApp("/skills/host/tdd", alice);
+  const label = (await screen.findByText("PreToolUse")).closest("p");
+  expect(label).toHaveTextContent("PreToolUse · Bash");
+  expect(screen.getByText("Stop").closest("p")).toHaveTextContent(/^Stop$/);
+});
+
+test("a bundled profile skill's Overview doesn't repeat its owner under Used by", async () => {
+  serve("profile:dev", "tdd", { users: { agents: [], profiles: ["dev"], kits: [] } });
+  renderApp("/skills/profile%3Adev/tdd", alice);
+  await screen.findByText("Used by 1 profile");
+  expect(screen.queryByRole("heading", { name: "Used by" })).toBeNull();
+});
+
+test("a skill's root lists its folder below the Overview in the drill layout, ending with the cap note", async () => {
+  serve("host", "tdd", { files: { shown: 2000, total: 2050 } });
+  stubPageWidth(375);
+  renderApp("/skills/host/tdd", alice);
+  expect(await screen.findByRole("link", { name: "scripts, folder" })).toHaveAttribute(
+    "href",
+    "/skills/host/tdd/scripts",
+  );
+  expect(screen.getByText("Showing 2,000 of 2,050 files")).toBeInTheDocument();
+});
+
+test("a skill that hasn't been fetched says so once and offers Fetch again", async () => {
+  serve("source:s1", "gh", MISSING);
+  renderApp("/skills/source%3As1/gh", alice);
+  expect(await screen.findByText("This skill hasn't been fetched yet.")).toBeInTheDocument();
+  expect(screen.getAllByText("Not fetched")).toHaveLength(1);
+  expect(screen.getByRole("button", { name: "Fetch again" })).toBeInTheDocument();
 });
 
 const MISSING = {
@@ -525,7 +599,7 @@ function expectInert(container: HTMLElement) {
 
 test("hostile text in the facts renders as inert text with visible tokens", async () => {
   const { container } = serveHostile({ state: "unusable", stateDetail: `s${EVIL}` });
-  expect(await screen.findByText(`Its files can't be read: s${SHOWN}`)).toBeInTheDocument();
+  expect(await screen.findByText(`Its files can't be read: s${SHOWN}.`)).toBeInTheDocument();
   expect(screen.getByText(`r${SHOWN}`)).toBeInTheDocument();
   expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(`n${SHOWN}`);
   expectInert(container);

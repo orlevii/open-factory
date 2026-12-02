@@ -163,10 +163,10 @@ test("a row says what uses it: zero kinds are left out, 'Not used' when none, an
     ]),
   );
   expect((await screen.findByText("Used by 2 kits")).textContent).toBe("Used by 2\u00a0kits");
-  expect(screen.getByText("Used by 1 kit · 2 profiles · 4 agents")).toBeInTheDocument();
+  expect(screen.getByText("Used by 4 agents · 2 profiles · 1 kit")).toBeInTheDocument();
   // getByText collapses a non-breaking space to a plain one, so the exact text is read from the node.
-  expect((await screen.findByText("Used by 3 profiles · 2 agents")).textContent).toBe(
-    "Used by 3\u00a0profiles · 2\u00a0agents",
+  expect((await screen.findByText("Used by 2 agents · 3 profiles")).textContent).toBe(
+    "Used by 2\u00a0agents · 3\u00a0profiles",
   );
   expect(screen.getByText("Used by 2 agents").textContent).toBe("Used by 2\u00a0agents");
   expect(screen.getByText("Used by 190 agents").textContent).toBe("Used by 190\u00a0agents");
@@ -208,6 +208,19 @@ test("a skill row shows its own state; an ok skill shows none", async () => {
   expect(
     within(screen.getByRole("link", { name: /^fine/ })).queryByText(/Missing|Hidden|Unusable/),
   ).toBeNull();
+});
+
+test("a GitHub skill whose cache holds no code reads Not fetched, not Missing", async () => {
+  await open(
+    library([
+      hostGroup([
+        skill("cold", { state: "missing", stateDetail: "Fetch again", fetchAgain: true }),
+      ]),
+    ]),
+  );
+  const row = await screen.findByRole("link", { name: /^cold/ });
+  expect(within(row).getByText("Not fetched")).toBeInTheDocument();
+  expect(within(row).queryByText("Missing")).toBeNull();
 });
 
 test("a source header shows its pin as a short sha, 'Live' for a folder, and the skill count", async () => {

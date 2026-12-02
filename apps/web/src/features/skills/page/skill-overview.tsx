@@ -11,7 +11,7 @@ import { useMarkdownView } from "@/features/files/use-markdown-view";
 import { skillQueryOptions } from "@/lib/library";
 import { RunsCode } from "./runs-code";
 import { FrontmatterError } from "./skill-states";
-import { UsersList } from "./users-list";
+import { type Users, UsersList } from "./users-list";
 
 const H = "mb-2 text-xs font-medium text-muted-foreground";
 
@@ -53,6 +53,18 @@ function SkillMd() {
   );
 }
 
+/** A skill bundled in a profile or kit is used by that one owner, which the facts already name: nothing to add. */
+function onlyRepeatsOwner(group: string, u: Users): boolean {
+  if (u.agents.length > 0) return false;
+  if (group.startsWith("profile:")) {
+    return u.kits.length === 0 && u.profiles.length === 1 && u.profiles[0] === group.slice(8);
+  }
+  if (group.startsWith("kit:")) {
+    return u.profiles.length === 0 && u.kits.length === 1 && u.kits[0] === group.slice(4);
+  }
+  return false;
+}
+
 /** The skill's Overview (path ""): description, Runs code, Used by, then SKILL.md rendered. */
 export function SkillOverview({ group, name }: { group: string; name: string }) {
   const detail = useQuery(skillQueryOptions(group, name)).data;
@@ -71,6 +83,7 @@ export function SkillOverview({ group, name }: { group: string; name: string }) 
         </section>
       )}
       {detail &&
+        !onlyRepeatsOwner(group, detail.users) &&
         (detail.users.agents.length > 0 ||
           detail.users.profiles.length > 0 ||
           detail.users.kits.length > 0) && (

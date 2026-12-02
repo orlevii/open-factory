@@ -1,7 +1,7 @@
 import type { FileEntry, FolderListing } from "@open-factory/shared";
 import { type UseQueryResult, useQueries } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ChevronRight, CircleAlert, Link2, Unlink } from "lucide-react";
+import { ChevronRight, CircleAlert, Link2, TriangleAlert, Unlink } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { MiddleTruncate } from "@/components/middle-truncate";
 import { Button } from "@/components/ui/button";
@@ -197,6 +197,13 @@ const linkLabel = (e: FileEntry): string | undefined => {
   return undefined;
 };
 
+/** The accessible name: the link's label, if it has one, and ", runs code" for an executable file. */
+const rowLabel = (e: FileEntry): string | undefined => {
+  const base = linkLabel(e);
+  if (e.kind !== "file" || e.executable !== true) return base;
+  return `${base ?? e.name}, runs code`;
+};
+
 function TreeRow({
   entry,
   path,
@@ -238,7 +245,7 @@ function TreeRow({
       aria-setsize={setsize}
       aria-expanded={isFolder ? isOpen : undefined}
       aria-current={current ? "page" : undefined}
-      aria-label={linkLabel(entry)}
+      aria-label={rowLabel(entry)}
       title={
         entry.kind === "broken"
           ? `${visibleControls(entry.name)}, target missing`
@@ -279,6 +286,9 @@ function TreeRow({
       ) : entry.isLink ? (
         <Link2 aria-hidden="true" className="ml-1 size-3 shrink-0 text-muted-foreground" />
       ) : null}
+      {entry.kind === "file" && entry.executable === true && (
+        <TriangleAlert aria-hidden="true" className="ml-1 size-3 shrink-0 text-warning" />
+      )}
     </div>
   );
 }

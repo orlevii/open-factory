@@ -16,7 +16,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { FileBrowser } from "@/features/files/file-browser";
 import { type FileRoot, FileRootProvider } from "@/features/files/root";
 import { createQueryClient } from "@/lib/query-client";
-import { entry, folderFile, listing, textFile } from "@/test/files-fixtures";
+import { entry, folderFile, listing, svgFile, textFile } from "@/test/files-fixtures";
 import { stubPageWidth } from "@/test/page-width";
 
 type Fake = {
@@ -227,4 +227,60 @@ test("a deleted workspace replaces the body of an editable root with no draft", 
   dead = true;
   await qc.invalidateQueries({ queryKey: ["fake"] });
   expect(await screen.findByText("This skill is gone")).toBeInTheDocument();
+});
+
+test("an SVG shows as an image of its raw URL", async () => {
+  const f: Fake = {
+    tree: { "": listing("", [entry("logo.svg", "file")]) },
+    files: { "logo.svg": svgFile("logo.svg") },
+  };
+  renderBrowser(fakeRoot(f), "/s/logo.svg", {});
+  expect(await screen.findByRole("img", { name: "logo.svg" })).toHaveAttribute(
+    "src",
+    "/raw/logo.svg",
+  );
+});
+
+test("an SVG is never drawn inline on its plate", async () => {
+  const f: Fake = {
+    tree: { "": listing("", [entry("logo.svg", "file")]) },
+    files: { "logo.svg": svgFile("logo.svg") },
+  };
+  renderBrowser(fakeRoot(f), "/s/logo.svg", {});
+  const image = await screen.findByRole("img", { name: "logo.svg" });
+  expect(image.parentElement?.querySelector("svg")).toBeNull();
+});
+
+test("an executable file's strip says Runs code", async () => {
+  const f: Fake = {
+    tree: { "": listing("", [entry("run.sh", "file", { executable: true })]) },
+    files: { "run.sh": { ...textFile("run.sh", "echo hi", "h1"), executable: true } },
+  };
+  renderBrowser(fakeRoot(f), "/s/run.sh", {});
+  expect(await screen.findByText("Runs code")).toBeInTheDocument();
+});
+
+test("a file that runs nothing has no Runs code mark", async () => {
+  const f: Fake = { tree, files: { "a.txt": textFile("a.txt", "hello", "h1") } };
+  renderBrowser(fakeRoot(f), "/s/a.txt", {});
+  await screen.findByRole("textbox", { name: "a.txt" });
+  expect(screen.queryByText("Runs code")).toBeNull();
+});
+
+test("an executable file's tree row is named as running code", async () => {
+  const f: Fake = {
+    tree: { "": listing("", [entry("run.sh", "file", { executable: true })]) },
+    files: { "run.sh": { ...textFile("run.sh", "echo hi", "h1"), executable: true } },
+  };
+  renderBrowser(fakeRoot(f), "/s/run.sh", {});
+  expect(await screen.findByRole("treeitem", { name: "run.sh, runs code" })).toBeInTheDocument();
+});
+
+test("an executable file's listing row is named as running code", async () => {
+  const f: Fake = {
+    tree: { "": listing("", [entry("run.sh", "file", { executable: true })]) },
+    files: { "": folderFile("") },
+  };
+  renderBrowser(fakeRoot(f), "/s/", {});
+  expect(await screen.findByRole("link", { name: /^run\.sh, .*, runs code$/ })).toBeInTheDocument();
 });

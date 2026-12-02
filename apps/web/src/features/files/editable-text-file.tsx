@@ -95,6 +95,7 @@ export function EditableTextFile({
         size={file.size}
         modifiedAt={file.modifiedAt}
         download={root.rawUrl(path, true)}
+        runsCode={file.executable === true}
       />
       <DiskNote
         query={query}

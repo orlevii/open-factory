@@ -1,6 +1,6 @@
 import type { FileEntry, FolderListing as Listing } from "@open-factory/shared";
 import { Link } from "@tanstack/react-router";
-import { File, Folder, Link2, Unlink } from "lucide-react";
+import { File, Folder, Link2, TriangleAlert, Unlink } from "lucide-react";
 import { visibleControls } from "@/components/untrusted-text";
 import { formatCount, formatModified, formatSize } from "@/features/files/format";
 import { joinPath, nameOf, segmentsOf } from "@/features/files/paths";
@@ -11,6 +11,8 @@ const kindLabel = (e: FileEntry): string => {
   if (e.isLink) return `link to ${e.linkTarget ?? ""}`;
   return e.kind;
 };
+
+const runsCode = (e: FileEntry): boolean => e.kind === "file" && e.executable === true;
 
 const size = (e: FileEntry): string =>
   e.kind === "file" && e.size !== undefined ? formatSize(e.size) : "";
@@ -61,7 +63,7 @@ export function FolderListing({ listing, now }: { listing: Listing; now: Date })
             <Link
               {...root.href(joinPath([...segmentsOf(listing.path), e.name]))}
               data-path={joinPath([...segmentsOf(listing.path), e.name])}
-              aria-label={`${e.name}, ${kindLabel(e)}`}
+              aria-label={`${e.name}, ${kindLabel(e)}${runsCode(e) ? ", runs code" : ""}`}
               className="of-row grid min-h-8 items-center gap-x-4 px-2 py-1 text-[0.8125rem] leading-[1.125rem] pointer-coarse:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-[-2px] @min-[40rem]:grid-cols-[minmax(0,1fr)_6rem_10rem]"
             >
               <span className="flex min-w-0 items-start gap-2">
@@ -69,7 +71,15 @@ export function FolderListing({ listing, now }: { listing: Listing; now: Date })
                   <KindIcon entry={e} />
                 </span>
                 <span className="min-w-0">
-                  <span className="break-words">{visibleControls(e.name)}</span>
+                  <span className="break-words">
+                    {visibleControls(e.name)}
+                    {runsCode(e) && (
+                      <TriangleAlert
+                        aria-hidden="true"
+                        className="ml-1 inline-block size-3 align-[-1px] text-warning"
+                      />
+                    )}
+                  </span>
                   <span className="block text-muted-foreground tabular-nums @min-[40rem]:hidden">
                     {details(e, now)}
                   </span>

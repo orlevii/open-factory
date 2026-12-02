@@ -38,6 +38,7 @@ export function ReadOnlyTextFile({
         size={file.size}
         modifiedAt={file.modifiedAt}
         download={root.rawUrl(path, true)}
+        runsCode={file.executable === true}
       />
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-2">
         <CodeSurface

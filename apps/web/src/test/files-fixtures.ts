@@ -39,6 +39,8 @@ export const textFile = (path: string, content: string, hash: string): OpenFile 
 export const imageFile = (path: string): OpenFile =>
   opened(path, 2048, { kind: "image", mime: "image/png", width: 64, height: 48 });
 
+export const svgFile = (path: string): OpenFile => opened(path, 300, { kind: "svg" });
+
 export const opaqueFile = (path: string, tooLarge: boolean): OpenFile =>
   opened(path, tooLarge ? 5_000_000 : 300, { kind: "file", tooLarge });
 

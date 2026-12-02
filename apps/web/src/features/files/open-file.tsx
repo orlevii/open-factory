@@ -17,13 +17,26 @@ export function OpenFile({
 }) {
   const root = useFileRoot();
   const name = nameOf(path);
-  const facts = { name, size: file.size, modifiedAt: file.modifiedAt };
+  const facts = {
+    name,
+    size: file.size,
+    modifiedAt: file.modifiedAt,
+    runsCode: file.executable === true,
+  };
   const download = root.rawUrl(path, true);
   switch (view.kind) {
     case "image":
       return (
         <>
           <FileStrip {...facts} download={download} dims={`${view.width} × ${view.height}`} />
+          <ImageFile path={path} name={name} />
+        </>
+      );
+    case "svg":
+      // An SVG is an image from its raw route, never markup: no dimensions are read from it.
+      return (
+        <>
+          <FileStrip {...facts} download={download} />
           <ImageFile path={path} name={name} />
         </>
       );

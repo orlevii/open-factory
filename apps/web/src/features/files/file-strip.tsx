@@ -1,4 +1,4 @@
-import { Download } from "lucide-react";
+import { Download, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { visibleControls } from "@/components/untrusted-text";
 import { formatModified, formatSize } from "@/features/files/format";
@@ -10,6 +10,7 @@ export function FileStrip({
   modifiedAt,
   download,
   dims,
+  runsCode,
   nameId,
 }: {
   name: string;
@@ -17,6 +18,8 @@ export function FileStrip({
   modifiedAt: string;
   download?: string;
   dims?: string;
+  /** The file is executable: it runs code when used. */
+  runsCode?: boolean;
   /** The id of the name, for an editor it labels. */
   nameId?: string;
 }) {
@@ -30,6 +33,12 @@ export function FileStrip({
       >
         {visibleControls(name)}
       </h2>
+      {runsCode && (
+        <span className="inline-flex items-center gap-1 text-[0.8125rem] leading-[1.125rem]">
+          <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0 text-warning" />
+          Runs code
+        </span>
+      )}
       {dims !== undefined && (
         <span className="text-[0.8125rem] text-muted-foreground tabular-nums">{dims}</span>
       )}

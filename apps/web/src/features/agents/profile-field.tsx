@@ -9,7 +9,7 @@ import { TriangleAlert } from "lucide-react";
 import { type FocusEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { FieldShell } from "@/components/field-shell";
 import { Combobox, type ComboOption } from "@/components/ui/combobox";
-import { UntrustedProse } from "@/components/untrusted-text";
+import { visibleControls } from "@/components/untrusted-text";
 import { secretNotSet } from "@/features/config/messages";
 import { renderProfileOption } from "@/features/profiles/profile-name";
 import { type InlineAdd, InlineAddTrigger } from "@/features/sheets/inline-add";
@@ -31,6 +31,7 @@ const linkClass =
 
 const BLANK: ComboOption = { value: "", label: "Blank", fixed: true };
 const BLANK_HELP = "Blank: set its role later in Configure.";
+const NO_DESCRIPTION = "No description.";
 
 /**
  * New agent's Start from (spec §13.1) on `FieldShell`: a Combobox of every profile of every harness, each option showing
@@ -94,13 +95,18 @@ export function ProfileField({
   if (profiles.length === 0) return null;
   const harnessOf = new Map(profiles.map((p) => [p.name, p.harness]));
   const picked = ready.some((p) => p.name === value);
+  // The picked profile's description is the help line under the select, wrapping, never cut. Profile text is
+  // untrusted: its invisible and bidi characters show as tokens.
+  const description = visibleControls(
+    profiles.find((p) => p.name === value)?.description?.trim() ?? "",
+  );
   return (
     <FieldShell
       name="profile"
       label="Start from"
       plainLabel={ready.length === 0}
       error={error}
-      help={picked ? undefined : BLANK_HELP}
+      help={picked ? description || NO_DESCRIPTION : BLANK_HELP}
       describedBy={describedBy}
       below={children}
     >
@@ -157,8 +163,8 @@ export function ProfileField({
   );
 }
 
-/** What the chosen profile brings: its description in full (touch has no `title`), then the warnings that would stop
- *  its agents starting: the validator's runtime warning and secrets that aren't set, each with "Add secret" (§7.3)
+/** What the chosen profile brings that no field shows (its description is the select's help line): its skills and
+ *  secrets, then the warnings that would stop its agents starting: the validator's runtime warning and secrets that aren't set, each with "Add secret" (§7.3)
  *  when the form can stack that sheet. */
 export function ProfileSummary({
   config,
@@ -179,19 +185,21 @@ export function ProfileSummary({
     .map((i) => i.message);
   // Only names plain enough to echo (spec §6): a token pasted as a name is never shown.
   const shownSecretEnvs = Object.keys(config.secrets).filter(isStrictEnvDisplayName).sort();
+  // Runtime and model are the form's own fields; what is left is what no field shows.
   const parts = [
-    config.runtime === "docker" ? "Docker" : config.runtime === "local" ? "Unsandboxed" : "",
-    config.model && `model ${config.model}`,
     config.skills.length > 0 && `skills: ${config.skills.join(", ")}`,
     shownSecretEnvs.length > 0 && `secrets: ${shownSecretEnvs.join(", ")}`,
   ].filter(Boolean);
+  // Nothing to say: no empty box, so no dead gap under the field.
+  if (
+    parts.length === 0 &&
+    runtimeWarnings.length === 0 &&
+    missingSecrets.length === 0 &&
+    !secretForm
+  )
+    return null;
   return (
     <div id="profile-summary" className="grid gap-1 text-[0.8125rem] leading-[1.125rem]">
-      {config.description && (
-        <p className="text-muted-foreground [overflow-wrap:anywhere]">
-          <UntrustedProse text={config.description} />
-        </p>
-      )}
       {parts.length > 0 && <p className="text-muted-foreground">{parts.join(" · ")}</p>}
       {runtimeWarnings.map((w) => (
         <Warning key={w}>{w}</Warning>

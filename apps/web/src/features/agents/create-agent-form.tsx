@@ -1,5 +1,5 @@
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { X } from "lucide-react";
+import { CircleAlert, X } from "lucide-react";
 import {
   createContext,
   type FormEvent,
@@ -155,6 +155,7 @@ function Identity() {
         onBlur={() => s.blur("handle")}
         error={s.errors.handle}
         suggestion={s.handleSuggestion}
+        className="handle-line"
       />
     </>
   );
@@ -248,22 +249,22 @@ function Kits() {
         />
       </div>
       <ol aria-label="Kits" className="grid">
-        <li className="flex min-h-9 items-center gap-2 px-2">
+        <li className="flex min-h-9 items-center gap-2">
           <span className="min-w-0 flex-1 font-mono text-[0.8125rem]">default</span>
           <span className="shrink-0 text-[0.8125rem] text-muted-foreground">
             {KITS_COPY.alwaysFirst}
           </span>
         </li>
         {kits.map((name) => (
-          <li key={name} data-kit={name} className="flex min-h-9 items-center gap-2 px-2">
+          <li key={name} data-kit={name} className="flex min-h-9 items-center gap-2">
             <span className="min-w-0 flex-1 font-mono text-[0.8125rem] [overflow-wrap:anywhere]">
               {name}
             </span>
             {s.missingKits.includes(name) ? (
               <>
-                <span className="shrink-0 text-[0.8125rem] text-warning">Missing</span>
-                <span aria-hidden="true" className="text-muted-foreground">
-                  ·
+                <span className="inline-flex shrink-0 items-center gap-1 text-[0.8125rem] text-destructive">
+                  <CircleAlert aria-hidden="true" className="size-3.5 shrink-0" />
+                  Missing
                 </span>
                 <Button
                   type="button"
@@ -335,11 +336,11 @@ function Spawning() {
         />
       </div>
       {picked.length === 0 ? (
-        <p className="px-2 text-sm text-muted-foreground">Off</p>
+        <p className="text-sm text-muted-foreground">Off</p>
       ) : (
         <ul aria-label="May spawn" className="grid">
           {picked.map((name) => (
-            <li key={name} className="flex min-h-9 items-center gap-2 px-2">
+            <li key={name} className="flex min-h-9 items-center gap-2">
               <span className="grid min-w-0 flex-1 gap-0.5">
                 <span className="font-mono text-[0.8125rem] [overflow-wrap:anywhere]">{name}</span>
                 {(() => {
@@ -554,7 +555,7 @@ function ModelEffort() {
   const s = useCreate();
   const { models, efforts, unsetModel, unsetEffort } = s.modelRows;
   return (
-    <div className="grid grid-cols-1 gap-x-3 gap-y-4 @[22rem]:grid-cols-2">
+    <div className="grid grid-cols-1 gap-x-3 gap-y-3 @[22rem]:grid-cols-2">
       <FieldShell name="model" label="Model" help={s.fromNote("model")}>
         {(a) => (
           <Select
@@ -613,7 +614,11 @@ function More() {
     ) : missing.length > 1 ? (
       `${missing.length} secrets aren't set.`
     ) : s.missingKits.length > 0 ? (
-      `${s.missingKits.length === 1 ? `Kit ${s.missingKits[0]} is` : `${s.missingKits.length} kits are`} missing.`
+      s.missingKits.length === 1 ? (
+        `Kit “${s.missingKits[0]}” no longer exists.`
+      ) : (
+        `${s.missingKits.length} kits no longer exist.`
+      )
     ) : undefined;
   return (
     <MoreOptions

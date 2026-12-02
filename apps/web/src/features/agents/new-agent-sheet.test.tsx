@@ -598,7 +598,7 @@ test("a profile credential of another harness is never preselected (Review Focus
   });
   await userEvent.click(screen.getByRole("combobox", { name: "Start from" }));
   await userEvent.click(await screen.findByRole("option", { name: /Lead|lead/ }));
-  await screen.findByText(/Team Lead|Leads the team/);
+  await screen.findByText("The lead role.");
   expect(screen.getByRole("combobox", { name: "Credential" })).not.toHaveTextContent("team-key");
 });
 
@@ -1281,7 +1281,7 @@ test("a profile naming a missing credential leaves Credential empty with a warni
     details: { lead: profileDetail(profileConfig({ credential: "gone" })) },
   });
   await pickProfileByName(/lead/);
-  expect(await screen.findByText(/names the credential gone/)).toBeInTheDocument();
+  expect(await screen.findByText("Credential “gone” no longer exists.")).toBeInTheDocument();
   expect(screen.getByRole("combobox", { name: "Credential" })).not.toHaveTextContent(/work|prod/);
 });
 
@@ -1293,11 +1293,30 @@ test("a profile naming a missing credential warns even when the harness has exac
     extra: createdRoutes(),
   });
   await pickProfileByName(/lead/);
-  expect(await screen.findByText(/names the credential gone/)).toBeInTheDocument();
+  expect(await screen.findByText("Credential “gone” no longer exists.")).toBeInTheDocument();
   expect(screen.getByRole("combobox", { name: "Credential" })).not.toHaveTextContent("only");
   await userEvent.click(create());
   expect(await screen.findByText("Pick a credential.")).toBeInTheDocument();
   expect(posts(api)).toHaveLength(0);
+});
+
+test("the picked profile's description is the help line under Start from; no model line, and No description. when it has none", async () => {
+  await open({
+    profiles: [
+      { ...profileSummary("lead"), model: "opus" },
+      { ...profileSummary("quiet"), description: "" },
+    ],
+    details: {
+      lead: profileDetail(profileConfig({ model: "opus", description: "Leads the team" })),
+      quiet: profileDetail(profileConfig({ description: "" }), [], "quiet"),
+    },
+  });
+  expect(note("profile")).toBe("Blank: set its role later in Configure.");
+  await pickProfileByName(/lead/);
+  await waitFor(() => expect(note("profile")).toBe("The lead role."));
+  expect(screen.queryByText(/model opus/)).toBeNull();
+  await pickProfileByName(/quiet/);
+  await waitFor(() => expect(note("profile")).toBe("No description."));
 });
 
 test("a profile naming a missing kit shows Missing · Remove and opens More options", async () => {
@@ -1308,7 +1327,11 @@ test("a profile naming a missing kit shows Missing · Remove and opens More opti
   await pickProfileByName(/lead/);
   await waitFor(() => expect(more()).toHaveAttribute("aria-expanded", "true"));
   const ghost = document.querySelector("[data-kit=ghost]") as HTMLElement;
-  expect(within(ghost).getByText("Missing")).toBeInTheDocument();
+  const missing = within(ghost).getByText("Missing");
+  // Crimson with the alert icon: a missing reference, never colour alone.
+  expect(missing).toHaveClass("text-destructive");
+  expect(missing.querySelector("svg")).not.toBeNull();
+  expect(screen.getByText("Kit “ghost” no longer exists.")).toBeInTheDocument();
   expect(document.querySelector("[data-kit=github]")?.textContent).not.toMatch(/Missing/);
   await userEvent.click(within(ghost).getByRole("button", { name: "Remove ghost" }));
   expect(document.querySelector("[data-kit=ghost]")).toBeNull();

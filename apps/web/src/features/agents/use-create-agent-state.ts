@@ -308,7 +308,7 @@ export function useCreateAgentState({
   const kitNames = kits.data?.kits.map((k) => k.name);
   const missingKits = kitNames ? d.kits.filter((k) => !kitNames.includes(k)) : [];
   const credentialWarning = profileCredentialMissing
-    ? `Profile ${d.profile} names the credential ${wanted}, which doesn't exist.`
+    ? `Credential “${wanted}” no longer exists.`
     : undefined;
   /** "From <profile>." under a field the profile filled and the user hasn't edited. */
   const fromNote = (field: Parameters<typeof isFromProfile>[1]): string | undefined => {

@@ -136,7 +136,6 @@ export function FileTree({
           onFocus={() => tree.onFocus("")}
           aria-level={1}
           aria-current={openPath === "" ? "page" : undefined}
-          title={visibleControls(root.label)}
           className="of-row flex min-h-8 items-center gap-1 pr-2 pl-[28px] text-[0.8125rem] leading-[1.125rem] pointer-coarse:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
         >
           <MiddleTruncate text={visibleControls(root.label)} keepEnd headMin />

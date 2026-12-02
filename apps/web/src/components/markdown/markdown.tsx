@@ -119,7 +119,7 @@ function makeComponents(
       if (links && isRelative(href)) {
         const target = links.link(href);
         return target ? (
-          <Link {...target} title={title}>
+          <Link {...target}>
             <InsideLinkContext value>{children}</InsideLinkContext>
           </Link>
         ) : (

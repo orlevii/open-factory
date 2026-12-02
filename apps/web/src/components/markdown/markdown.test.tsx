@@ -1,6 +1,10 @@
+import type { LinkOptions } from "@tanstack/react-router";
 import { render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
-import { Markdown } from "./markdown";
+import { resolveRelative } from "@/features/files/paths";
+import { renderInRouter } from "@/test/render-in-router";
+import { total } from "./hidden";
+import { Markdown, type MarkdownLinks } from "./markdown";
 
 // Counts ReactMarkdown calls while still rendering for real, so the other tests keep their output.
 const markdownCalls = vi.hoisted(() => ({ n: 0 }));
@@ -377,4 +381,125 @@ test("the prose's last child is the content, so typography's last-child margin r
   expect(prose.lastElementChild).toHaveTextContent("Two");
   // The link's shared description still exists, outside the prose.
   expect(screen.getByRole("link")).toHaveAccessibleDescription("Opens in a new tab");
+});
+
+describe("root-relative links and images (skill files)", () => {
+  const FROM = "references/a.md";
+  const links: MarkdownLinks = {
+    link: (href) => {
+      const r = resolveRelative(FROM, href);
+      return r
+        ? ({
+            to: "/tasks/$key",
+            params: { key: r.path.replace(/\//g, "_") },
+          } as unknown as LinkOptions)
+        : null;
+    },
+    image: (src) => {
+      const r = resolveRelative(FROM, src);
+      return r ? `/api/raw?path=${encodeURIComponent(r.path)}` : null;
+    },
+  };
+  const view = (source: string) =>
+    renderInRouter(<Markdown source={source} links={links} untrusted />);
+
+  test("a relative link goes through links.link to an in-app href", async () => {
+    view("[b](./b.md)");
+    const a = await screen.findByRole("link", { name: "b" });
+    expect(a).toHaveAttribute("href", "/tasks/references_b.md");
+  });
+
+  test.each(["[x](../../../etc/passwd)", "[x](%2e%2e/%2e%2e/x)", "[x](/etc/passwd)"])(
+    "%s escapes the root: text, no link",
+    async (source) => {
+      const { container } = view(source);
+      await waitFor(() => expect(container.textContent).toContain("x"));
+      expect(screen.queryByRole("link")).toBeNull();
+      expect(container.querySelector("a")).toBeNull();
+      expect(container.querySelector("[data-inert-link]")).toHaveTextContent("x");
+    },
+  );
+
+  test("http(s), mailto and #anchor links behave as before", async () => {
+    view("[h](https://ok.example/p) [m](mailto:a@b.example) [f](#sec)");
+    expect(await screen.findByRole("link", { name: "h" })).toHaveAttribute("target", "_blank");
+    expect(screen.getByRole("link", { name: "m" })).toHaveAttribute("href", "mailto:a@b.example");
+    expect(screen.getByRole("link", { name: "f" })).toHaveAttribute("href", "#sec");
+  });
+
+  test("a javascript: link has no anchor with that href", async () => {
+    const { container } = view("[x](javascript:alert(1))");
+    await waitFor(() => expect(container.textContent).toContain("x"));
+    for (const a of container.querySelectorAll("a"))
+      expect(a.getAttribute("href") ?? "").not.toMatch(/javascript/i);
+    expect(container.querySelector("a")).toBeNull();
+  });
+
+  test("a relative image loads from the resolved same-origin URL, alt shown with controls visible", async () => {
+    const { container } = view("![d\u202Ee](./d.png)");
+    await waitFor(() => expect(container.querySelector("img")).not.toBeNull());
+    const img = container.querySelector("img") as HTMLImageElement;
+    expect(img).toHaveAttribute("src", "/api/raw?path=references%2Fd.png");
+    expect(img).toHaveAttribute("alt", "d\u27E8U+202E\u27E9e");
+    expect(img).toHaveAttribute("loading", "lazy");
+  });
+
+  test("a relative image that escapes the root is not loaded", async () => {
+    const { container } = view("![d](../../d.png)");
+    await waitFor(() => expect(container.textContent).toContain("Image: d"));
+    expect(container.querySelector("img")).toBeNull();
+  });
+
+  test.each([
+    "![e](https://evil/e.png)",
+    "![e](//evil/e.png)",
+    "![e](http://evil/e.png)",
+    "![e](data:image/png;base64,AAAA)",
+  ])("%s stays a link or text, never an img", async (source) => {
+    const { container } = view(source);
+    await waitFor(() => expect(container.textContent).toContain("Image: e"));
+    expect(container.querySelector("img")).toBeNull();
+  });
+
+  test("an absolute http image is a link Image: e", async () => {
+    view("![e](https://evil/e.png)");
+    expect(await screen.findByRole("link", { name: "Image: e" })).toHaveAttribute(
+      "href",
+      "https://evil/e.png",
+    );
+  });
+
+  test("raw script and onerror html render no script or img", async () => {
+    const { container } = view(
+      "hello\n\n<script>alert(1)</script>\n\n<img src=x onerror=alert(1)>",
+    );
+    await waitFor(() => expect(container.textContent).toContain("hello"));
+    expect(container.querySelector("script")).toBeNull();
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.querySelector("[onerror]")).toBeNull();
+  });
+
+  test("a mermaid fence is code, not a diagram", async () => {
+    const { container } = view("```mermaid\ngraph TD; A-->B\n```");
+    await waitFor(() => expect(container.querySelector("pre code, pre")).not.toBeNull());
+    expect(container.querySelector("pre")).toHaveTextContent("graph TD; A-->B");
+    expect(screen.queryByTestId("mermaid-svg")).toBeNull();
+  });
+
+  test("hidden: html and invisible characters are dropped and counted", async () => {
+    const hidden = { comments: 0, html: 0, invisible: 0 };
+    const { container } = renderInRouter(
+      <Markdown source={"a\u202Eb <!-- c -->\n\n<div>d</div>"} links={links} hidden={hidden} />,
+    );
+    await waitFor(() => expect(container.textContent).toContain("ab"));
+    expect(container.textContent).not.toContain("\u202E");
+    expect(hidden).toEqual({ comments: 1, html: 1, invisible: 1 });
+    expect(total(hidden)).toBe(3);
+  });
+
+  test("without links, a relative image stays text and a relative link stays a plain anchor (chat, tasks, inbox)", () => {
+    const { container } = render(<Markdown source={"![d](./d.png) [b](./b.md)"} />);
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.textContent).toContain("Image: d");
+  });
 });

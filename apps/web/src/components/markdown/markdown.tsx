@@ -1,3 +1,4 @@
+import { Link, type LinkOptions } from "@tanstack/react-router";
 import { ArrowUpRight } from "lucide-react";
 import { memo, type ReactNode, useId, useMemo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
@@ -6,7 +7,9 @@ import remarkGfm from "remark-gfm";
 import { onCopyMentions } from "../mention/copy-mentions";
 import { InsideLinkContext, MarkdownMention } from "../mention/mention";
 import { remarkMentions } from "../mention/remark-mentions";
+import { visibleControls } from "../untrusted-text";
 import { CodeBlock, PlainCode } from "./code-block";
+import { type HiddenCount, remarkHide } from "./hidden";
 import { MermaidBlock } from "./mermaid-block";
 
 /** The bit of a hast node the image rewrite reads (react-markdown's tree, without importing hast). */
@@ -33,6 +36,19 @@ function safeHref(href: unknown): href is string {
 }
 const HTTP = /^https?:\/\//i;
 
+export type MarkdownLinks = {
+  /** A relative link: the in-app target, or null to render it as inert text. */
+  link(href: string): LinkOptions | null;
+  /** A relative image: the same-origin URL to load, or null to keep it a link/text. */
+  image(src: string): string | null;
+};
+
+/** A path in the document's own tree (not `#frag`, a scheme, or `//host`): `links` decides what it is. */
+const isRelative = (href: string): boolean => {
+  const h = href.trim();
+  return !!h && !h.startsWith("#") && !h.startsWith("//") && !SCHEME.test(h);
+};
+
 /** "Image: <alt>", the alt cut to 80 characters, else the source's host (U3 §9.3). */
 function imageLabel(alt: string, src: string): string {
   const a = alt.trim();
@@ -47,7 +63,7 @@ function imageLabel(alt: string, src: string): string {
 /** Nothing loads from arbitrary hosts (U3 §9.3): every `img` becomes a link to its source reading
  *  "Image: <alt>", or plain text when it is already inside a link or its source isn't http(s).
  *  A rehype step, so the result goes through the same `a` renderer and URL sanitizing as any link. */
-function imagesAsLinks() {
+function imagesAsLinks(links?: MarkdownLinks) {
   const walk = (node: HastNode, inLink: boolean) => {
     const children = node.children;
     if (!children) return;
@@ -57,8 +73,16 @@ function imagesAsLinks() {
         const src = typeof child.properties?.src === "string" ? child.properties.src : "";
         const alt = typeof child.properties?.alt === "string" ? child.properties.alt : "";
         const text: HastNode = { type: "text", value: imageLabel(alt, src) };
-        children[i] =
-          inLink || !HTTP.test(src)
+        // The one image that loads: a relative source `links.image` turns into a same-origin URL.
+        const url = links && isRelative(src) ? links.image(src) : null;
+        children[i] = url
+          ? {
+              type: "element",
+              tagName: "img",
+              properties: { src: url, alt: visibleControls(alt), loading: "lazy" },
+              children: [],
+            }
+          : inLink || !HTTP.test(src)
             ? text
             : {
                 type: "element",
@@ -77,7 +101,11 @@ type MentionComponents = Components & {
   "of-mention": (props: { principalRef?: string }) => ReactNode;
 };
 
-function makeComponents(newTabNoteId: string, untrusted: boolean): MentionComponents {
+function makeComponents(
+  newTabNoteId: string,
+  untrusted: boolean,
+  links?: MarkdownLinks,
+): MentionComponents {
   return {
     a: ({ href, title, children }) => {
       // The sanitizer empties a javascript: href rather than dropping the link, and an empty or
@@ -88,6 +116,18 @@ function makeComponents(newTabNoteId: string, untrusted: boolean): MentionCompon
             {children}
           </span>
         );
+      if (links && isRelative(href)) {
+        const target = links.link(href);
+        return target ? (
+          <Link {...target} title={title}>
+            <InsideLinkContext value>{children}</InsideLinkContext>
+          </Link>
+        ) : (
+          <span data-inert-link title={title}>
+            {children}
+          </span>
+        );
+      }
       const external = typeof href === "string" && HTTP.test(href);
       return external ? (
         // The accessible name stays the link text; "Opens in a new tab" is a shared description.
@@ -179,17 +219,34 @@ const MarkdownBody = memo(function MarkdownBody({
   untrusted,
   mentions,
   noteId,
+  links,
+  hidden,
 }: {
   source: string;
   untrusted: boolean;
   mentions: boolean;
   noteId: string;
+  links?: MarkdownLinks;
+  hidden?: HiddenCount;
 }) {
-  const components = useMemo(() => makeComponents(noteId, untrusted), [noteId, untrusted]);
+  const components = useMemo(
+    () => makeComponents(noteId, untrusted, links),
+    [noteId, untrusted, links],
+  );
+  const remarkPlugins = useMemo(() => {
+    const base = mentions ? REMARK_PLUGINS_WITH_MENTIONS : REMARK_PLUGINS;
+    // Hiding runs last on the mdast tree: html is dropped and invisible characters removed before rendering.
+    return hidden ? [...base, remarkHide(hidden)] : base;
+  }, [mentions, hidden]);
+  const rehypePlugins = useMemo(
+    () =>
+      links ? [[imagesAsLinks, links] as [typeof imagesAsLinks, MarkdownLinks]] : REHYPE_PLUGINS,
+    [links],
+  );
   return (
     <ReactMarkdown
-      remarkPlugins={mentions ? REMARK_PLUGINS_WITH_MENTIONS : REMARK_PLUGINS}
-      rehypePlugins={REHYPE_PLUGINS}
+      remarkPlugins={remarkPlugins}
+      rehypePlugins={rehypePlugins}
       components={components}
     >
       {source}
@@ -206,6 +263,11 @@ type MarkdownProps = {
   untrusted?: boolean;
   /** `<@ref>` renders as a chip (default). Mono tool input and output pass false and show the raw text. */
   mentions?: boolean;
+  /** Relative links and images in the document (a skill file): without it every image is a link and a
+   *  relative href stays a plain anchor. */
+  links?: MarkdownLinks;
+  /** When set, html and invisible characters are dropped and counted into it. */
+  hidden?: HiddenCount;
 } & (
   | { bare?: false; noteId?: undefined }
   /** U3 §11.4: one block among siblings in a container that owns the `prose` classes and the
@@ -226,6 +288,8 @@ export const Markdown = memo(function Markdown(props: MarkdownProps) {
         untrusted={untrusted}
         mentions={mentions}
         noteId={props.noteId}
+        links={props.links}
+        hidden={props.hidden}
       />
     );
   return (
@@ -234,6 +298,8 @@ export const Markdown = memo(function Markdown(props: MarkdownProps) {
       variant={props.variant ?? "default"}
       untrusted={untrusted}
       mentions={mentions}
+      links={props.links}
+      hidden={props.hidden}
     />
   );
 });
@@ -243,11 +309,15 @@ function ProseMarkdown({
   variant,
   untrusted,
   mentions,
+  links,
+  hidden,
 }: {
   source: string;
   variant: "default" | "detail" | "work";
   untrusted: boolean;
   mentions: boolean;
+  links?: MarkdownLinks;
+  hidden?: HiddenCount;
 }) {
   const newTabNoteId = useId();
   return (
@@ -261,6 +331,8 @@ function ProseMarkdown({
           untrusted={untrusted}
           mentions={mentions}
           noteId={newTabNoteId}
+          links={links}
+          hidden={hidden}
         />
       </div>
       {/* After the prose, never in it: as its last child it would keep the last block's bottom

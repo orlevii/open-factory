@@ -35,7 +35,7 @@ const say = async (body: string, to = "or", from = "ada") => {
   await h.app.push.idle();
   return r;
 };
-/** Subscribes the user's newest session, as the subscribe route does: baseline, then the row. */
+/** Subscribes the user's newest session, by inserting the row directly; it does not baseline (the route does that before the row). */
 async function subscribe(userId: string, endpoint: string, timeZone: string | null = null) {
   const [session] = await h.db
     .select({ id: schema.sessions.id })
@@ -85,7 +85,7 @@ describe("a chat burst", () => {
     const { target, payload } = sender.sent[0] as (typeof sender.sent)[number];
     expect(target.endpoint).toBe(EP);
     expect(payload).toMatchObject({
-      title: expect.any(String),
+      title: "Test agent",
       body: "1 new message",
       tag: `chat:${ref}:${messageId}`,
       url: `/agents/${ref}/chat?message=${messageId}`,
@@ -171,6 +171,22 @@ describe("an item burst", () => {
     await mention("third"); // a new item: the burst pushes again
     expect(sender.sent).toHaveLength(1);
     expect(sender.sent[0]?.payload).toMatchObject({ body: "Mentioned you on T-1" });
+  });
+
+  test("a burst whose newest item is read while older items stay unread pushes nothing new", async () => {
+    await mention("first");
+    await mention("second");
+    await subscribe(or.id, EP);
+    await h.app.push.baseline(or.id);
+    const [newest] = (await unreadItems()).map((i) => i.id) as [string];
+    await h.app.inject({
+      method: "POST",
+      url: `/api/inbox/${newest}/read`,
+      headers: { cookie: or.cookie },
+    });
+    await h.app.push.idle();
+    expect(await unreadItems()).toHaveLength(1); // the older one is still unread
+    expect(sender.sent).toEqual([]);
   });
 
   test("a held loop notifies every subscribed user (broadcast inbox_changed)", async () => {

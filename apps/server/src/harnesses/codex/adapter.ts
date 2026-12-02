@@ -1,4 +1,5 @@
 import {
+  CODEX_COMMANDS,
   createCodexDriver,
   type DriverLog,
   isCodexResumeUnrecoverable,
@@ -129,7 +130,7 @@ export function createCodexAdapter(o: {
       imageLabel: "io.open-factory.codex.version",
     },
     harnessCapabilities: CODEX.capabilities,
-    preStartCommands: [],
+    preStartCommands: CODEX_COMMANDS,
     runtimes: CODEX.runtimes,
     credentialKinds: CODEX.credentialKinds,
     configFiles: CODEX.configFiles,

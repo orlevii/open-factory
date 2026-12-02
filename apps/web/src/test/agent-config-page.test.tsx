@@ -248,7 +248,7 @@ test("a human changes the credential and the footer says it restarts when idle",
   });
 });
 
-test("the footer is a plate with a 1px top rule: no shadow, no fade, no blur, sticky or not", async () => {
+test("the footer is sticky or not by its data-sticky flag", async () => {
   await open();
   for (const sticky of [false, true]) {
     if (sticky) await clearModelByPicker();
@@ -256,7 +256,7 @@ test("the footer is a plate with a 1px top rule: no shadow, no fade, no blur, st
   }
 });
 
-test("capability sections: the heading carries the count, the group row says This agent, no repeated sub-label; one section gap", async () => {
+test("capability sections: the heading carries the count, the group row says This agent, no repeated sub-label", async () => {
   await open();
   for (const id of ["env", "mcp", "skills", "projects"]) {
     const section = document.getElementById(id) as HTMLElement;

@@ -248,7 +248,7 @@ test("an agent with no secrets and no kits shows no consent line, and no value e
   expect(within(d).queryByText(/Carries/)).toBeNull();
 });
 
-test("twenty secrets wrap in full: the line is never clamped or truncated", async () => {
+test("twenty secrets are all listed", async () => {
   const names = Array.from({ length: 20 }, (_, i) => `SECRET_NUMBER_${String(i).padStart(2, "0")}`);
   config = cfg({
     capabilities: view({

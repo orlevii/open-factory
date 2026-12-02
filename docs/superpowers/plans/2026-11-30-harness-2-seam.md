@@ -1,4 +1,4 @@
-# Harness PR 2: The Harness Seam (partial) — Implementation Plan
+# Harness PR 2: The Harness Seam (Claude Code only) — Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 

@@ -726,7 +726,7 @@ Permissions
 - **Profiles list:** a harness column. Below 40rem it drops to a second line under the name ("Codex · 2 kits").
 - **Usage:**
   - Tokens are in the primary column for every row.
-  - Dollars follow §8.4, and "(partial)" is visible text, not a tooltip, and wraps at 200%.
+  - Dollars follow §8.4, and "(Claude Code only)" is visible text, not a tooltip, and wraps at 200%.
 - **Copy:** every user-facing "Claude" that means the harness uses the agent's harness label ("Goes to Codex as typed", "Codex default").
 - Everything stays in rem. No new colours: `warning` for the beta icon, `crimson` plus icon for errors.
 
@@ -862,7 +862,7 @@ All of T-8 lands with profiles and kits, which already reset the factory. The de
 | D2 | "Claude" vs "Claude Code" in refusals | brief's "Claude profile"; "Claude Code" | "Claude Code" everywhere; human and agent strings rendered from one check's reason | 4 |
 | — | Invisible forbidden denials | stable signal; capability off; parse text | stable signal if one exists, else `permissionDenials: false`; never parse text. **Or decided 2026-11-30** | 5 |
 | P1 | Plan review: PR 3 maps Claude Code's Monitor, BashOutput, KillShell, Task → `other`, NotebookEdit → `edit` without hunks (parity) | — | agree | 4 |
-| P2 | PR 3: "(partial)" on dollar totals with a null-cost turn, text in one constant | — | agree | 4 |
+| P2 | PR 3: "(Claude Code only)" on dollar totals with a null-cost turn, text in one constant | — | agree | 4 |
 | P3 | PR 4: empty `$HOME/.agents/skills` each start | — | agree | 4 |
 | P4 | PR 4: no Codex delivery link without a stable per-call id; never by text or timing | — | agree; record the finding in the PR body | 4 |
 | P5 | PR 5: may_spawn may allow a profile the spawn check would refuse, with the note on the option | — | agree | 4 |

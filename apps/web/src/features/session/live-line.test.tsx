@@ -278,7 +278,7 @@ describe("LiveLine tasks fact", () => {
     expect(container.querySelector(".\\@max-\\[16rem\\]\\:inline")).toBeNull();
     expect(container).toHaveTextContent("Waiting on 2 shells · since 14:02");
   });
-  test("the Working line's suffix is its own span, hidden below 13rem", () => {
+  test("the Working line's suffix is its own span", () => {
     const { container } = render(
       <TasksLineText
         fact={{ ...fact, head: "7 tasks", short: undefined, suffix: " in background" }}

@@ -79,7 +79,7 @@ export function useModelRows(harness: HarnessId | null, model: string | undefine
   return {
     models,
     pending,
-    efforts: chosen?.efforts ?? HARNESSES[harness].efforts,
+    efforts: chosen?.efforts ?? def?.efforts ?? HARNESSES[harness].efforts,
     unsetModel: def ? `${meta.unset} (${def.id})` : meta.unset,
     unsetEffort: meta.unsetEffort,
   };

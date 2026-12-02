@@ -594,7 +594,7 @@ test("error: a 409 on submit sets Handle taken, focuses Handle and raises no toa
   expect(getSheetState().parent).toMatchObject({ kind: "new-agent" });
 });
 
-test("a 24-character handle: the button wraps and keeps all of it; at 40 it says Create agent (D4)", async () => {
+test("a 24-character handle: the button keeps all of it; at 40 it says Create agent (D4)", async () => {
   await open();
   const fits = "a".repeat(24);
   await userEvent.type(handle(), fits);

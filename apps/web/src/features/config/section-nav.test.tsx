@@ -160,7 +160,7 @@ test("sectionMarks: a yaml key back at its saved value is clean; manage org mark
   ).toBe(true);
 });
 
-test("the jumped-to heading takes the global focus ring: no outline-none override", async () => {
+test("the jumped-to heading is focusable", async () => {
   await open();
   expect(heading("Persona")).toHaveAttribute("tabindex", "-1");
 });

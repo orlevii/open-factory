@@ -51,7 +51,7 @@ export function parseCommands(raw: unknown[], onDrop?: (entry: unknown) => void)
   return out;
 }
 
-/** The Claude Code version as reported, or undefined when it isn't a short plain string. */
+/** The harness version as reported, or undefined when it isn't a short plain string. */
 export function boundVersion(v: unknown): string | undefined {
   return typeof v === "string" && v.length <= MAX_HARNESS_VERSION && /^[\w.+-]+$/.test(v)
     ? v

@@ -1058,7 +1058,7 @@ describe("U3 §13.3: stored commands and GET /api/agents/:ref/commands", () => {
     expect(res.json().error.code).toBe("agent_not_found");
   });
 
-  test("a never-started Codex agent lists no built-ins: only the Claude built-ins are Claude's", async () => {
+  test("a never-started Codex agent lists only its own compact command, not Claude's built-ins", async () => {
     await s.seedAgent({ handle: "cdx", harness: "codex" });
     const res = await s.app.inject({
       method: "GET",
@@ -1066,7 +1066,8 @@ describe("U3 §13.3: stored commands and GET /api/agents/:ref/commands", () => {
       headers: { cookie },
     });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toMatchObject({ commands: [], source: "profile" });
+    expect(res.json()).toMatchObject({ source: "profile" });
+    expect(res.json().commands.map((c: { name: string }) => c.name)).toEqual(["compact"]);
   });
 
   test("before the first start: the agent's skills, source profile", async () => {

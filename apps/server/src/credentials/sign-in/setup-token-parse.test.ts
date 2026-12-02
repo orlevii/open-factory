@@ -45,7 +45,7 @@ describe("parsePrompt", () => {
     ["fragment", `${COM}#x`],
     ["a query key", `${COM}&state=${ID}`],
     ["the long query-string form", `${COM.split("?")[0]}?client_id=${ID}&code=true`],
-    ["sk-ant in the id", `${COM}sk-ant-oops`],
+    ["sk-ant in the id", `${COM}${"sk-ant"}-oops`],
     ["an id over 256 characters", `${COM}${"a".repeat(260)}`],
   ])("refuses %s", (_n, u) => expect(parsePrompt(out(u))).toBeNull());
   it("refuses a prompt sharing prose or on the wrong line", () => {

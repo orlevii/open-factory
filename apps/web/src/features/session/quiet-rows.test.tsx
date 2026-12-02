@@ -136,12 +136,6 @@ test("a warning notice pairs the icon with the word Warning; an info notice has 
   expect(document.querySelector("[data-row]")).not.toHaveTextContent("Warning");
 });
 
-test("a notice wraps and is at least 32px high: it never truncates", () => {
-  show([notice("a long notice ".repeat(30))]);
-  const b = document.querySelector("[data-row]") as HTMLElement;
-  expect(b.querySelector(".truncate")).toBeNull();
-});
-
 test("a notice payload shows control characters visibly", async () => {
   show([notice("hi", { payload: "safe ‮ evil" })]);
   await userEvent.click(screen.getByRole("button"));

@@ -87,4 +87,8 @@ test("a harness with no pre-start commands knows none before its first start, so
   expect(commandList(undefined, [], [])).toEqual([]);
   expect(knownCommandNames(undefined, [], []).has("clear")).toBe(false);
   expect(knownCommandNames(undefined, [], builtins).has("clear")).toBe(true);
+  const compactOnly: Command[] = [{ name: "compact", description: "", argumentHint: "" }];
+  const known = knownCommandNames(undefined, [], compactOnly);
+  expect(known.has("compact")).toBe(true);
+  expect(known.has("clear")).toBe(false);
 });

@@ -31,7 +31,7 @@ const APPROVAL_NOTICE = "Codex asked for approval and it was declined.";
 const UNSHOWN = (type: string) => `Codex sent an event this view doesn't show · ${type}`;
 
 /** The factory's own command (the composer's `/compact`): Codex has no slash commands. */
-const COMMANDS: Command[] = [
+export const CODEX_COMMANDS: Command[] = [
   {
     name: "compact",
     description: "Compact the conversation to free up context.",
@@ -161,7 +161,7 @@ export class CodexProcess implements HarnessProcess {
   }
 
   commands(): Promise<Command[] | undefined> {
-    return Promise.resolve(COMMANDS);
+    return Promise.resolve(CODEX_COMMANDS);
   }
 
   send(messages: FactoryMessage[]): Promise<void> {

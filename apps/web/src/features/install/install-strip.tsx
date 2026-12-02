@@ -43,15 +43,15 @@ export function InstallStrip() {
           : "Install Open Factory for one-tap access and notifications."}
       </HintStrip.Text>
       <HintStrip.Actions>
-        <Button variant="ghost" size="sm" onClick={dismiss}>
+        <Button variant="ghost" className="h-10" onClick={dismiss}>
           Not now
         </Button>
         {firstKind === "ios" ? (
-          <Button size="sm" onClick={openAddToHome}>
+          <Button className="h-10" onClick={openAddToHome}>
             Show me
           </Button>
         ) : (
-          <Button size="sm" onClick={() => void install()}>
+          <Button className="h-10" onClick={() => void install()}>
             Install
           </Button>
         )}

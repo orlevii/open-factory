@@ -2,6 +2,7 @@ import { normaliseRef } from "@open-factory/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
+  Bell,
   Blocks,
   Bot,
   CalendarClock,
@@ -376,6 +377,7 @@ export function AppSidebar() {
                         void notifications.toggle();
                       }}
                     >
+                      <Bell aria-hidden="true" />
                       Browser notifications
                     </DropdownMenuCheckboxItem>
                     {notifications.blocked && (

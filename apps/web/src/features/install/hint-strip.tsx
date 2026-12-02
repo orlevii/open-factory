@@ -2,13 +2,14 @@ import { type ReactNode, useState } from "react";
 
 /**
  * The one-line suggestion row shared by the install and notify hints (docs/designs/pwa-ux.md §1, §3).
- * On the page ground, a hairline under it, no box, no icon, no close, no animation.
+ * On the page ground, no box, no icon, no close, no animation. It draws no rule of its own: the
+ * negative bottom margin cancels the parent grid gap so the list's top hairline sits right under it.
  */
 function Root({ children }: { children: ReactNode }) {
   return (
     <section
       aria-label="Suggestion"
-      className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border py-3"
+      className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 -mb-4 py-3"
     >
       {children}
     </section>

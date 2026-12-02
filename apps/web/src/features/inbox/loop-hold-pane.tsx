@@ -114,7 +114,7 @@ export function LoopHoldPane({ item, hold }: { item: InboxItem; hold: Hold }) {
   const failed = m.isError && !conflict;
   const ended = hold.agents.filter((x) => x.status === "terminated");
   return (
-    <div data-pane-body className="min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-6">
+    <div data-pane-body className="relative min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-6">
       <div className="grid max-w-[52rem] justify-items-start gap-3">
         <p className="text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">
           {withHandles(item.preview)}

@@ -195,8 +195,9 @@ export function AddressLine({
             {base ? (
               <>
                 {" "}
-                <span aria-hidden="true">·</span>{" "}
-                <span className="[overflow-wrap:anywhere]">@{base} is taken.</span>
+                <span className="whitespace-nowrap">
+                  <span aria-hidden="true">·</span> @{base} is taken.
+                </span>
               </>
             ) : null}
           </>
@@ -204,16 +205,18 @@ export function AddressLine({
           "Handle: choose one"
         )}
       </span>{" "}
-      <span aria-hidden="true">·</span>{" "}
-      <button
-        type="button"
-        className={`shrink-0 whitespace-nowrap underline underline-offset-2 hover:text-foreground ${IN_FORM}`}
-        // Opening the address doesn't count as leaving the Display name (DESIGN.md Validation).
-        data-skip-validate
-        onClick={() => setOpen(true)}
-      >
-        Change
-      </button>
+      <span className="whitespace-nowrap">
+        <span aria-hidden="true">·</span>{" "}
+        <button
+          type="button"
+          className={`shrink-0 whitespace-nowrap underline underline-offset-2 hover:text-foreground ${IN_FORM}`}
+          // Opening the address doesn't count as leaving the Display name (DESIGN.md Validation).
+          data-skip-validate
+          onClick={() => setOpen(true)}
+        >
+          Change
+        </button>
+      </span>
     </p>
   );
 }

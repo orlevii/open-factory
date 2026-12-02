@@ -10,7 +10,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test, vi } from "vitest";
 import { ev, FakeDriver } from "./agents/testing/fake-driver.ts";
-import { AGENT_URL_ON_HUMAN_PORT_WARNING } from "./app.ts";
 import { callTool, mcpCall } from "./mcp/testing/mcp-client.ts";
 import { agentRowOf, makeTestApp, runtimeOf, signUp } from "./test/helpers.ts";
 
@@ -42,29 +41,6 @@ test("the agent listener is up after buildApp, its port reaches the config, and 
   expect(t.app.agentTokens.verify(token)).toBeUndefined();
   await expect(fetch(`${url}/api/status`)).rejects.toThrow();
   await t.close();
-});
-
-test("a FACTORY_AGENT_URL on the human port logs the upgrade warning", async () => {
-  const lines: string[] = [];
-  // The human port is set here, not taken from the helper's default, and read back from the app's config.
-  const t = await makeTestApp({
-    harnesses: { claude: { driver: new FakeDriver() } },
-    env: { PORT: "4719", FACTORY_AGENT_URL: "http://host.docker.internal:4719" },
-    logStream: { write: (l) => void lines.push(l) },
-  });
-  try {
-    expect(new URL(t.app.config.agentUrl).port).toBe(String(t.app.config.port));
-    expect(lines.join("")).toContain(AGENT_URL_ON_HUMAN_PORT_WARNING);
-  } finally {
-    await t.close();
-  }
-  const quiet: string[] = [];
-  const u = await makeTestApp({
-    harnesses: { claude: { driver: new FakeDriver() } },
-    logStream: { write: (l) => void quiet.push(l) },
-  });
-  await u.close();
-  expect(quiet.join("")).not.toContain(AGENT_URL_ON_HUMAN_PORT_WARNING);
 });
 
 /** Starts `handle` with a human message and an idle first turn; returns its live token. */

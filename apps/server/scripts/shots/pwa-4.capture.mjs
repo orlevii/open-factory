@@ -4,7 +4,7 @@
 // `PushManager` and `navigator.serviceWorker.ready`, which is what the push store reads to pick its state. Nothing
 // is sent anywhere; the fake endpoints are https URLs that are never contacted. Insets are emulated at 375 as in
 // pwa-1.capture.mjs.
-// Run: SHOTS_DATABASE_URL=... pnpm shots apps/server/scripts/shots/pwa-4.capture.mjs --out /tmp/pwa-shots-4
+// Run: SHOTS_DATABASE_URL=... pnpm shots apps/server/scripts/shots/pwa-4.capture.mjs --out /tmp/pwa-shots-4b
 const TOP = 59;
 const BOTTOM = 34;
 
@@ -38,6 +38,10 @@ const browser =
       (cfg) => {
         const ua = cfg.ua ?? (cfg.phone ? cfg.android : cfg.desktop);
         Object.defineProperty(navigator, "userAgent", { get: () => ua });
+        // Chromium on a real Android phone reports userAgentData.mobile = true; desktop Chromium (the shots'
+        // browser) says false, which would name the phone an "Android tablet".
+        if (/Android/.test(ua))
+          Object.defineProperty(navigator, "userAgentData", { get: () => ({ mobile: true }) });
         if (cfg.standalone) {
           const real = window.matchMedia.bind(window);
           window.matchMedia = (q) =>
@@ -118,11 +122,92 @@ async function openSheet(page) {
   await page.waitForTimeout(500);
 }
 
+/**
+ * The switch must not move between states (DESIGN.md: a note never changes a control's height; nothing below
+ * moves): at 375 each sheet shot records the switch's top, and the last shot fails when they differ.
+ */
+const switchTops = new Map();
+const measure = (name) => async (page) => {
+  if (page.viewportSize().width > 500) return;
+  const box = await page.locator("[role=dialog] [role=switch]").boundingBox();
+  if (!box) throw new Error(`${name}: no switch to measure`);
+  switchTops.set(name, Math.round(box.y * 10) / 10);
+};
+async function checkSwitchTops(page) {
+  if (page.viewportSize().width > 500) return;
+  const ys = [...switchTops.values()];
+  console.log(`switch row y at 375: ${JSON.stringify(Object.fromEntries(switchTops))}`);
+  if (Math.max(...ys) - Math.min(...ys) > 0.5)
+    throw new Error(
+      `the switch moves between states: ${JSON.stringify(Object.fromEntries(switchTops))}`,
+    );
+}
+
 const sheet = (phone, ...rest) => [clean, insets, browser(phone), reloaded, openSheet, ...rest];
 const switchOn = async (page) => {
   await page.click("[role=dialog] [role=switch]");
   await page.waitForTimeout(500);
 };
+
+/** The Send a test shots: the test endpoint is answered in the browser, so nothing reaches any push service. */
+function testResults() {
+  const held = { permission: "granted", held: true };
+  const open = (answer, ...rest) => [
+    clean,
+    async (page) => {
+      await page.route("**/api/push/test", answer);
+    },
+    insets,
+    browser(held),
+    reloaded,
+    openSheet,
+    { waitFor: "text=On for this device." },
+    { click: "text=Send a test" },
+    ...rest,
+  ];
+  return [
+    {
+      name: "sheet-test-sent",
+      route: "/inbox",
+      waitFor: "main",
+      setup: open((r) => r.fulfill({ status: 204 }), { waitFor: "text=Sent. Nothing arrived?" }),
+    },
+    {
+      name: "sheet-test-error",
+      allowHttp: [500],
+      route: "/inbox",
+      waitFor: "main",
+      setup: open(
+        (r) =>
+          r.fulfill({ status: 500, contentType: "application/json", body: '{"error":"boom"}' }),
+        { waitFor: "text=Couldn't send the test" },
+      ),
+    },
+    {
+      name: "sheet-test-sending",
+      route: "/inbox",
+      waitFor: "main",
+      // The request is never answered: the button stays on Sending…
+      setup: open(
+        () => new Promise(() => {}),
+        { waitFor: "text=Sending…" },
+        measure("test-sending"),
+      ),
+    },
+    {
+      name: "sheet-test-gone",
+      allowHttp: [410],
+      route: "/inbox",
+      waitFor: "main",
+      setup: open(
+        (r) =>
+          r.fulfill({ status: 410, contentType: "application/json", body: '{"error":"gone"}' }),
+        { waitFor: "text=stopped working" },
+        measure("test-gone"),
+      ),
+    },
+  ];
+}
 
 export default {
   async seed(s) {
@@ -135,21 +220,47 @@ export default {
     });
   },
   shots: [
-    { name: "sheet-off", route: "/inbox", waitFor: "main", setup: sheet({}) },
+    { name: "sheet-off", route: "/inbox", waitFor: "main", setup: sheet({}, measure("off")) },
     {
       name: "sheet-turning-on",
       route: "/inbox",
       waitFor: "main",
-      setup: sheet({ request: "never" }, switchOn, { waitFor: "text=Waiting for your browser" }),
+      setup: sheet(
+        { request: "never" },
+        switchOn,
+        { waitFor: "text=Waiting for your browser" },
+        measure("turning-on"),
+      ),
     },
     {
       name: "sheet-on",
       route: "/inbox",
       waitFor: "main",
-      setup: sheet({}, switchOn, { waitFor: "text=On for this device." }),
+      setup: sheet({}, switchOn, { waitFor: "text=On for this device." }, measure("on")),
     },
     {
       name: "sheet-blocked",
+      route: "/inbox",
+      waitFor: "main",
+      setup: sheet(
+        { permission: "denied" },
+        { waitFor: "text=Blocked in your browser" },
+        measure("blocked"),
+      ),
+    },
+    {
+      name: "sheet-blocked-ios",
+      route: "/inbox",
+      waitFor: "main",
+      setup: sheet(
+        { permission: "denied", ua: IPHONE_UA, standalone: true },
+        { waitFor: "text=Blocked in your browser" },
+        measure("blocked-ios"),
+      ),
+    },
+    {
+      name: "sheet-blocked-desktop-chrome",
+      widths: [1280],
       route: "/inbox",
       waitFor: "main",
       setup: sheet({ permission: "denied" }, { waitFor: "text=Blocked in your browser" }),
@@ -158,7 +269,19 @@ export default {
       name: "sheet-install-first",
       route: "/inbox",
       waitFor: "main",
-      setup: sheet({ ua: IPHONE_UA }, { waitFor: "text=Show me how" }),
+      setup: sheet({ ua: IPHONE_UA }, { waitFor: "text=Show me how" }, measure("install-first")),
+    },
+    {
+      name: "sheet-show-me-how",
+      widths: [375],
+      route: "/inbox",
+      waitFor: "main",
+      setup: sheet(
+        { ua: IPHONE_UA },
+        { click: "text=Show me how" },
+        { waitFor: "text=Choose Add to Home Screen" },
+        { wait: 600 },
+      ),
     },
     {
       name: "sheet-unsupported",
@@ -170,7 +293,12 @@ export default {
       name: "sheet-failed",
       route: "/inbox",
       waitFor: "main",
-      setup: sheet({ subscribe: "fail" }, switchOn, { waitFor: "text=Couldn't turn on" }),
+      setup: sheet(
+        { subscribe: "fail" },
+        switchOn,
+        { waitFor: "text=Couldn't turn on" },
+        measure("failed"),
+      ),
     },
     {
       name: "sheet-stopped",
@@ -186,15 +314,17 @@ export default {
         reloaded,
         openSheet,
         { waitFor: "text=stopped working" },
+        measure("stopped"),
       ],
     },
+    ...testResults(),
     {
       name: "sheet-other-devices",
       route: "/inbox",
       waitFor: "main",
       setup: [
         clean,
-        async (page) => {
+        async (page, seed) => {
           // Two other devices, registered the way a browser does (fake https endpoints, never contacted).
           const post = (endpoint, deviceName) =>
             page.evaluate(
@@ -215,12 +345,74 @@ export default {
             );
           await post("https://push.example/phone", "iPhone · Home Screen app");
           await post("https://push.example/laptop", "Mac · Chrome");
+          // One notified two days ago ("Last notified 2 days ago"), one long ago ("Last notified <date>").
+          await seed.sql(
+            "update push_subscriptions set last_notified_at = now() - interval '2 days' where device_name = 'iPhone · Home Screen app'",
+          );
+          await seed.sql(
+            "update push_subscriptions set last_notified_at = now() - interval '30 days' where device_name = 'Mac · Chrome'",
+          );
         },
         insets,
         browser({}),
         reloaded,
         openSheet,
         { waitFor: "text=Other devices" },
+      ],
+    },
+    {
+      name: "sheet-removed-toast",
+      route: "/inbox",
+      waitFor: "main",
+      setup: [
+        clean,
+        async (page) => {
+          await page.evaluate(async () => {
+            const r = await fetch("/api/push/subscriptions", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({
+                endpoint: "https://push.example/laptop",
+                keys: { p256dh: "BPfake-p256dh-key", auth: "fake-auth" },
+                deviceName: "Mac · Chrome",
+                timeZone: "UTC",
+              }),
+            });
+            if (!r.ok) throw new Error(`seed device: ${r.status}`);
+          });
+        },
+        insets,
+        browser({}),
+        reloaded,
+        openSheet,
+        { click: "role=button[name='Remove Mac · Chrome']" },
+        // The toaster holds a toast while a modal is open: it shows once the sheet is closed.
+        async (page) => page.keyboard.press("Escape"),
+        { waitFor: "text=Removed Mac · Chrome" },
+        { wait: 300 },
+      ],
+    },
+    {
+      name: "shortcuts-sheet",
+      route: "/inbox",
+      waitFor: "main",
+      setup: [
+        insets,
+        async (page) => page.keyboard.press("?"),
+        { waitFor: "role=switch" },
+        { wait: 500 },
+      ],
+    },
+    {
+      name: "shortcuts-sheet-off",
+      route: "/inbox",
+      waitFor: "main",
+      setup: [
+        insets,
+        async (page) => page.keyboard.press("?"),
+        { waitFor: "role=switch" },
+        { click: "role=switch" },
+        { wait: 500 },
       ],
     },
     {
@@ -256,6 +448,13 @@ export default {
         reloaded,
         { waitFor: "text=Turn on" },
       ],
+    },
+    {
+      name: "switch-row-check",
+      widths: [375],
+      route: "/inbox",
+      waitFor: "main",
+      setup: [checkSwitchTops],
     },
   ],
 };

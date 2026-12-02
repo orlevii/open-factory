@@ -683,7 +683,7 @@ export function CredentialsSection(p: { arriveAt?: string }) {
         <AddCredentialForm
           frame="inline"
           existing={credentials.map((c) => c.name)}
-          {...(installed.length ? { harnesses: installed } : {})}
+          pick
           onCancel={() => {
             // Inline Cancel ends the attempt (D13); the sheet's Close keeps it.
             void cancelCreateAttempt(qc);

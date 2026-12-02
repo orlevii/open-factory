@@ -20,7 +20,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { HarnessField } from "@/features/agents/harness-field";
 import {
   DescriptionField,
   DisplayNameField,
@@ -42,6 +41,8 @@ import { effortLabel } from "@/features/config/effort-field";
 import { KitPicker } from "@/features/config/kits-section";
 import { KITS_COPY, RUNTIME_COPY } from "@/features/config/messages";
 import { RefusalNote, refusalOf, SpawnPicker, validOf } from "@/features/config/spawning-section";
+import { HarnessPicker } from "@/features/harnesses/harness-picker";
+import { useHarnessOptions } from "@/features/harnesses/use-harness-options";
 import { profilesQueryOptions } from "@/features/profiles/api";
 import {
   credentialsQueryOptions,
@@ -115,10 +116,11 @@ function CreateAgentFormRoot({
  */
 function Harness() {
   const s = useCreate();
+  const { usable: harnessOptions } = useHarnessOptions();
   return (
     <div className="grid gap-1.5">
       {s.harnesses.length > 1 ? (
-        <HarnessField value={s.harnessId} onChange={s.pickHarness} harnesses={s.harnesses} />
+        <HarnessPicker value={s.harnessId} onChange={s.pickHarness} options={harnessOptions} />
       ) : (
         <SoleHarnessLine attempted={s.harnessAttempted} />
       )}

@@ -35,6 +35,7 @@ export function AddCredentialSheet({ sheetId, close }: BodyProps<{ kind: "add-cr
   const finish = useFinish(sheetId);
   return (
     <AddCredentialForm
+      pick
       frame="sheet"
       existing={names(credentials.data)}
       onCancel={close}

@@ -14,6 +14,10 @@ type PickerState = {
   lockedBy?: string;
   /** The id of the lock note, for the radiogroup's description. */
   lockNoteId: string;
+  /** Locked by the form (not by a profile): every card is disabled. */
+  disabled?: boolean;
+  /** The note that says why the form is locked, for the radiogroup's description. */
+  describedBy?: string;
 };
 
 const PickerContext = createContext<PickerState | null>(null);
@@ -62,7 +66,7 @@ function HarnessCard({ option }: { option: HarnessOption }) {
 
 /** Several harnesses: a radiogroup of cards, arrows move and select. Reads the picker's context. */
 function HarnessCards() {
-  const { value, onChange, options, lockedBy, lockNoteId } = usePicker();
+  const { value, onChange, options, lockedBy, lockNoteId, disabled, describedBy } = usePicker();
   const legend = useId();
   return (
     <div className="grid min-w-0 gap-1.5">
@@ -72,8 +76,8 @@ function HarnessCards() {
       <RadioGroup.Root
         id="field-harness"
         aria-labelledby={legend}
-        aria-describedby={lockedBy ? lockNoteId : undefined}
-        disabled={Boolean(lockedBy)}
+        aria-describedby={lockedBy ? lockNoteId : describedBy}
+        disabled={Boolean(lockedBy) || disabled}
         value={value ?? ""}
         onValueChange={(v) => {
           const next = options.find((o) => o.id === v);
@@ -114,12 +118,16 @@ export function HarnessPicker({
   onChange,
   options,
   lockedBy,
+  disabled,
+  describedBy,
   children,
 }: {
   value: HarnessId | undefined;
   onChange(id: HarnessId): void;
   options: readonly HarnessOption[];
   lockedBy?: string;
+  disabled?: boolean;
+  describedBy?: string;
   children?: ReactNode;
 }) {
   const lockNoteId = useId();
@@ -128,7 +136,9 @@ export function HarnessPicker({
   // One known harness and it is installed: nothing to choose. A known-but-missing harness still gets its card.
   const readOnly = options.length === 1 && usable.length === 1 && only !== undefined;
   return (
-    <PickerContext value={{ value, onChange, options, lockedBy, lockNoteId }}>
+    <PickerContext
+      value={{ value, onChange, options, lockedBy, lockNoteId, disabled, describedBy }}
+    >
       {readOnly && only ? <HarnessLine id={only.id} /> : <HarnessCards />}
       {children}
     </PickerContext>

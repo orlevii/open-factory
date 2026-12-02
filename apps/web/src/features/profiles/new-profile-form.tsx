@@ -1,6 +1,8 @@
 import {
   ApiError,
   createProfileBodySchema,
+  HARNESS_NOT_INSTALLED,
+  type HarnessId,
   type ProfileDetail,
   profileDescriptionSchema,
   type profilesListSchema,
@@ -10,15 +12,19 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useMemo, useRef, useState } from "react";
 import type { z } from "zod";
+import { FieldNote } from "@/components/field-note";
 import { FieldShell } from "@/components/field-shell";
 import { FormField } from "@/components/form-field";
 import { useOutcome } from "@/components/forms/form-outcome";
 import { useFieldErrors } from "@/components/forms/use-field-errors";
+import { ReadOnlyLine } from "@/components/read-only-line";
 import { Button } from "@/components/ui/button";
 import { Combobox, type ComboOption } from "@/components/ui/combobox";
+import { Skeleton } from "@/components/ui/skeleton";
 import { notify } from "@/components/ui/toaster";
 import { deriveHandle } from "@/features/agents/derive-handle";
-import { SoleHarnessLine, useSoleHarness } from "@/features/agents/sole-harness-line";
+import { HarnessPicker } from "@/features/harnesses/harness-picker";
+import { useHarnessOptions } from "@/features/harnesses/use-harness-options";
 import { FormFrame, type FormFrameKind } from "@/features/settings/forms/form-frame";
 import { setupQueryOptions } from "@/features/setup/api";
 import { refreshList, withItem, writeToList } from "@/features/sheets/add-to-list";
@@ -43,6 +49,8 @@ type Values = {
   description: string;
   /** The profile to copy, "" for none. */
   from: string;
+  /** The harness a blank profile names; unset means the preferred one. */
+  harness?: HarnessId;
 };
 const blank = (): Values => ({
   displayName: "",
@@ -109,7 +117,7 @@ export function NewProfileForm({
   const [v, setV] = useState<Values>(() => draft.start);
   const [restored, setRestored] = useState(draft.restored);
   const o = useOutcome();
-  const harness = useSoleHarness();
+  const { options, usable, preferred, remember } = useHarnessOptions();
   const [harnessAttempted, setHarnessAttempted] = useState(false);
   const [pending, setPending] = useState(false);
   const inFlight = useRef(false);
@@ -144,6 +152,14 @@ export function NewProfileForm({
     [copyable],
   );
   const from = copyable.some((p) => p.name === v.from) ? v.from : "";
+  // A copy takes its source's harness; a blank profile names the one picked, else the preferred installed one.
+  const sourceHarness = from ? copyable.find((p) => p.name === from)?.harness : undefined;
+  const harnessId = usable.some((o) => o.id === v.harness) ? v.harness : preferred;
+  const harnessRefusal = !options
+    ? "Still checking the installed harnesses. Try again in a moment."
+    : options.length === 1 && usable.length === 0
+      ? HARNESS_NOT_INSTALLED(options[0]?.label ?? "")
+      : "Pick a harness.";
   // The reserved names are in `taken`, so "New" derives new-2: only a hand-typed one is reserved.
 
   // The latest values, so two updates in one event never build on a stale closure.
@@ -181,10 +197,9 @@ export function NewProfileForm({
       if (checks.name() && !v.revealed) reveal();
       if (!f.submit()) return;
       // A blank profile names the displayed harness: with none to name there is nothing to send (never a guessed one).
-      if (!from && !harness.id) {
-        // Still checking, or none installed: the Harness line carries the reason inline.
-        if (harness.loading || harness.none) setHarnessAttempted(true);
-        else o.fail(harness.refusal);
+      if (!from && !harnessId) {
+        // The Harness picker carries the reason inline.
+        setHarnessAttempted(true);
         return;
       }
       setPending(true);
@@ -197,9 +212,12 @@ export function NewProfileForm({
           displayName: v.displayName.trim(),
           description: v.description.trim(),
           // A copy carries its source's harness; a blank profile names the one displayed.
-          ...(from ? { from } : harness.id ? { harness: harness.id } : {}),
+          ...(from ? { from } : harnessId ? { harness: harnessId } : {}),
         });
         if (draftGeneration() !== generation) return;
+        // The harness it was created with is the next create form's preselection.
+        const created = sourceHarness ?? harnessId;
+        if (created) remember(created);
         void qc.invalidateQueries({ queryKey: setupQueryOptions.queryKey });
         // In the list before the parent's Profile takes it (§7), then refetched in the background.
         const listKey = profilesQueryOptions.queryKey;
@@ -270,7 +288,37 @@ export function NewProfileForm({
         )
       }
     >
-      <SoleHarnessLine attempted={harnessAttempted} />
+      {from && sourceHarness ? (
+        <HarnessPicker.Line id={sourceHarness} />
+      ) : options ? (
+        <HarnessPicker
+          value={harnessId}
+          onChange={(id) => update({ harness: id })}
+          options={options}
+        >
+          {harnessAttempted && !harnessId ? (
+            <div role="status">
+              <FieldNote id="harness-line" error={harnessRefusal} />
+            </div>
+          ) : null}
+        </HarnessPicker>
+      ) : (
+        <div className="grid gap-0.5">
+          <ReadOnlyLine label="Harness">
+            <Skeleton
+              role="status"
+              aria-busy="true"
+              aria-label="Loading the harness"
+              className="inline-block h-3 w-24 rounded-sm align-middle"
+            />
+          </ReadOnlyLine>
+          {harnessAttempted ? (
+            <div role="status">
+              <FieldNote id="harness-line" error={harnessRefusal} />
+            </div>
+          ) : null}
+        </div>
+      )}
       <FormField
         name="profile-displayName"
         label="Display name"

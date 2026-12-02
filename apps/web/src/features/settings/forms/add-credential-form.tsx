@@ -16,7 +16,8 @@ import { useOutcome } from "@/components/forms/form-outcome";
 import { useFieldErrors } from "@/components/forms/use-field-errors";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { notify } from "@/components/ui/toaster";
-import { HarnessField } from "@/features/agents/harness-field";
+import { HarnessPicker } from "@/features/harnesses/harness-picker";
+import { useHarnessOptions } from "@/features/harnesses/use-harness-options";
 import { createCredential, credentialsQueryOptions } from "@/features/settings/api";
 import { codexSignInQueryOptions } from "@/features/settings/codex-sign-in/api";
 import { ChatgptSignIn } from "@/features/settings/codex-sign-in/chatgpt-sign-in";
@@ -63,11 +64,6 @@ const CLAUDE: { id: HarnessId; credentialKinds: readonly CredentialKind[] } = {
   id: "claude",
   credentialKinds: ["oauth_token", "api_key"],
 };
-type OfferedHarness = {
-  id: HarnessId;
-  label: string;
-  credentialKinds: readonly CredentialKind[];
-};
 /** Module-level, so the `select` is stable and its result structurally shared. */
 const formView = (d: { available: boolean; attempt: AttemptView | null }) => ({
   restoring: isLiveCreate(d),
@@ -79,7 +75,7 @@ export function AddCredentialForm({
   existing,
   embed,
   harness: fixed = CLAUDE,
-  harnesses,
+  pick,
   onDone,
   onCancel,
 }: {
@@ -89,8 +85,8 @@ export function AddCredentialForm({
   embed?: EmbedProps;
   /** The harness the credential is for (default Claude Code): its kinds decide the Methods offered. */
   harness?: { id: HarnessId; credentialKinds: readonly CredentialKind[] };
-  /** Settings: the harnesses to choose from (a Harness choice, or a read-only line for one); it overrides `harness`. */
-  harnesses?: readonly OfferedHarness[];
+  /** Settings and the setup sheet: the Harness is chosen from the installed ones; without it `harness` is fixed. */
+  pick?: true;
   onDone(c: CredentialSummary): void;
   onCancel(): void;
 }) {
@@ -116,8 +112,13 @@ export function AddCredentialForm({
   const { data: view } = useQuery({ ...signInQueryOptions, select: formView });
   const restoring = view?.restoring ?? false;
   const available = view?.available ?? true;
+  const { options, preferred, remember } = useHarnessOptions();
   const [pickedHarness, setPickedHarness] = useState<HarnessId>();
-  const harness = harnesses?.find((h) => h.id === pickedHarness) ?? harnesses?.[0] ?? fixed;
+  const pickedId = pickedHarness ?? preferred;
+  const harness =
+    pick && pickedId
+      ? { id: pickedId, credentialKinds: HARNESSES[pickedId].credentialKinds }
+      : fixed;
   // Derived in render: unavailable sign-in falls back to Paste a token, so no footer shows a dead primary (R1).
   // Codex's ChatGPT sign-in is offered by the sign-in route's own answer; a failed or pending GET offers nothing.
   const { data: codexStatus } = useQuery({
@@ -159,6 +160,7 @@ export function AddCredentialForm({
   // Both paths (paste and sign-in) add a credential: the first-run state changes for Settings, the sheet and New agent.
   const done = (c: CredentialSummary) => {
     void qc.invalidateQueries({ queryKey: setupQueryOptions.queryKey });
+    if (pick) remember(c.harness);
     onDone(c);
   };
   // The panel has settled the credential on the server: the list has it, the form hands it to its host.
@@ -277,8 +279,8 @@ export function AddCredentialForm({
         spellCheck={false}
         className="font-mono"
       />
-      {harnesses && harnesses.length > 0 ? (
-        <HarnessField
+      {pick && options ? (
+        <HarnessPicker
           value={harness.id}
           onChange={(id) => {
             setPickedHarness(id);
@@ -287,13 +289,13 @@ export function AddCredentialForm({
             setWarning(undefined);
             f.change("value");
           }}
-          harnesses={harnesses}
+          options={options}
           disabled={methodLocked || chatgptLive}
           describedBy={chatgptLive ? lockId : undefined}
         />
       ) : null}
       {/* Embedded, one Method is no choice: no control. Settings always lists the kinds of the harness. */}
-      {methods.length > 1 || (harnesses && methods.length === 1) ? (
+      {methods.length > 1 || (pick && methods.length === 1) ? (
         <FieldShell
           name="credential-method"
           label="Method"

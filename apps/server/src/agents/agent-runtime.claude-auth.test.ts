@@ -39,9 +39,9 @@ test("authentication_failed: Errored with Verify's copy, the process stopped, th
     last_error: "Claude rejected this token.",
     error_kind: "start",
   });
-  const c = await credRow();
-  expect(c?.rejected_at).not.toBeNull();
-  expect(c?.last_error).toBe("Claude rejected this token.");
+  // The runtime errors the agent first and marks the credential after: waited for, not read once.
+  await vi.waitFor(async () => expect((await credRow())?.rejected_at).not.toBeNull());
+  expect((await credRow())?.last_error).toBe("Claude rejected this token.");
   await vi.waitFor(() => expect(proc.stopped).toBe(true), { timeout: 5_000 });
   expect(h.driver.starts).toHaveLength(1);
 });

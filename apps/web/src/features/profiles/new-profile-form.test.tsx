@@ -82,6 +82,29 @@ function mount(extra = {}) {
 }
 const dialog = () => screen.findByRole("dialog", { name: "New profile" });
 
+test("phones: the footer stacks Create profile first and Close last; wide, Close comes first", async () => {
+  fakeMatchMedia.install(true);
+  mockApi({ "GET /api/profiles": list() });
+  const phone = mount();
+  const d = await dialog();
+  const order = (footer: HTMLElement) =>
+    within(footer)
+      .getAllByRole("button")
+      .map((b) => b.textContent);
+  expect(order(d.querySelector("[data-slot=drawer-footer]") as HTMLElement)).toEqual([
+    "Create profile",
+    "Close",
+  ]);
+  phone.unmount();
+  fakeMatchMedia.install(false);
+  mount();
+  const wide = await dialog();
+  const buttons = within(wide.querySelector("[data-slot=sheet-footer]") as HTMLElement)
+    .getAllByRole("button")
+    .map((b) => b.textContent);
+  expect(buttons).toEqual(["Close", "Create profile"]);
+});
+
 test("fields: Display name, the folder line, Description, Copy from; the folder follows the display name", async () => {
   mockApi({ "GET /api/profiles": list() });
   mount();

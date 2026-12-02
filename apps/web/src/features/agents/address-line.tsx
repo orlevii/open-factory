@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import { type FocusEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { AgentAvatar } from "@/components/agent-avatar";
 import { FieldShell } from "@/components/field-shell";
@@ -23,7 +24,7 @@ function Plate({
     return (
       <span
         aria-hidden="true"
-        className="inline-block size-5 shrink-0 rounded-full border border-border bg-card"
+        className="inline-block size-5 shrink-0 rounded-full border border-input bg-card"
       />
     );
   return (
@@ -55,6 +56,7 @@ export function AddressLine({
   onOpened,
   agentRef,
   avatar,
+  className,
 }: {
   name: string;
   handle: string;
@@ -74,6 +76,8 @@ export function AddressLine({
   agentRef?: string;
   /** Edit mode: the agent's avatar and colour, so the avatar here is the one the colour field shows. */
   avatar?: AddressAvatar;
+  /** The closed line's own class: a create form uses it to sit the line in the Display name's note slot. */
+  className?: string;
 }) {
   const edit = agentRef !== undefined;
   // Until the taken-sets answer, the derivation shows without a suffix (§6.3).
@@ -174,9 +178,14 @@ export function AddressLine({
     );
   }
   return (
-    <p className="flex items-center gap-2 text-[13px] text-muted-foreground">
+    <p
+      className={cn(
+        "flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] text-muted-foreground",
+        className,
+      )}
+    >
       <Plate agentRef={agentRef} avatar={avatar} />
-      <span className="min-w-0">
+      <span className="min-w-0 [overflow-wrap:anywhere]">
         {shown ? (
           <>
             Handle{" "}

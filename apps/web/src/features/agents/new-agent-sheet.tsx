@@ -181,7 +181,7 @@ function NewAgentForm({ spec, sheetId }: BodyProps<Spec>) {
 
   return (
     <CreateAgentForm state={s} formRef={form} onSubmit={onSubmit}>
-      <SheetBody className="field-stack">
+      <SheetBody className="field-stack scroll-pb-4">
         <fieldset disabled={s.pending} className="field-stack">
           <legend className="sr-only">New agent</legend>
           <CreateAgentForm.StartFrom />

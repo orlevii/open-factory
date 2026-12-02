@@ -16,7 +16,11 @@ const BACK = (
 );
 
 function BackBar() {
-  return <div className="flex min-h-12 shrink-0 items-center border-b px-4 md:px-6">{BACK}</div>;
+  return (
+    <div className="flex min-h-[calc(3rem_+_env(safe-area-inset-top))] shrink-0 items-center border-b px-4 pt-[env(safe-area-inset-top)] md:px-6">
+      {BACK}
+    </div>
+  );
 }
 
 /** The item's own target: what its row opens below 1024px. */

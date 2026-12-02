@@ -34,7 +34,7 @@ function StateFrame({ children }: { children: ReactNode }) {
   const body = <div className="grid max-w-xl gap-3 px-4 py-6 md:px-6">{children}</div>;
   if (useShell()) return body;
   return (
-    <main className="min-h-svh py-6">
+    <main className="min-h-svh pt-[calc(1.5rem_+_env(safe-area-inset-top))] pb-[calc(1.5rem_+_env(safe-area-inset-bottom))]">
       <div className="px-4 md:px-6">
         <Wordmark />
       </div>

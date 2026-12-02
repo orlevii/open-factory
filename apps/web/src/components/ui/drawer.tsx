@@ -60,7 +60,7 @@ function DrawerContent({ className, children, onOpenAutoFocus, onEscapeKeyDown, 
                 stacked ? "max-h-[82svh]" : "max-h-[90svh]",
               )
             : // The portal sits in <body>, outside sidebar-wrapper: fall back to SIDEBAR_WIDTH (16rem).
-              "inset-y-0 left-0 w-[var(--sidebar-width,16rem)] max-w-[85vw] border-r border-float-edge",
+              "inset-y-0 left-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] w-[var(--sidebar-width,16rem)] max-w-[85vw] border-r border-float-edge",
           className,
         )}
         {...props}

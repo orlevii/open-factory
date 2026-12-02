@@ -55,12 +55,8 @@ import { Mark, Wordmark } from "@/components/wordmark";
 import { SidebarAgentTree } from "@/features/agents/sidebar-tree";
 import { useIsLiveAgent } from "@/features/agents/use-agent-index";
 import { useUnreadCount } from "@/features/inbox/api";
-import {
-  BLOCKED_NOTE,
-  resetNotifier,
-  useBrowserNotifications,
-} from "@/features/inbox/notifications";
 import { openAddToHome, promptInstall, useInstall } from "@/features/install/install-state";
+import { resetPush, turnOff, turnOn, usePushState } from "@/features/notifications/push-state";
 import { openPalette, prefetchPaletteData } from "@/features/palette/command-palette";
 import { resetUploads } from "@/features/session/uploads";
 import { resetSignIn } from "@/features/settings/sign-in/use-sign-in";
@@ -133,15 +129,17 @@ export function AppSidebar() {
   const user = session?.user;
   const theme = useThemePreference();
   const { data: unread = 0 } = useUnreadCount();
-  const notifications = useBrowserNotifications();
+  const push = usePushState();
   const install = useInstall();
+  // Interim: Task 20 replaces this row with the full Notifications row and sheet.
+  const pushSwitchShown = push.kind !== "unsupported" && push.kind !== "install-first";
 
   async function signOut() {
     // In-flight uploads stop and every file of this user is dropped from memory (U3 §13.5).
     resetUploads();
     resetSheets();
-    // This tab's shown notifications close and what it had seen is forgotten.
-    resetNotifier();
+    // This browser forgets its push switch and drops its subscription.
+    void resetPush();
     resetDrafts();
     // Every sign-in wait loop stops and this tab forgets which attempts it submitted (I3 §8.3, R3).
     resetSignIn();
@@ -366,28 +364,30 @@ export function AppSidebar() {
                     </DropdownMenuRadioItem>
                   ))}
                 </DropdownMenuRadioGroup>
-                {notifications.supported && (
+                {pushSwitchShown && (
                   <>
                     <DropdownMenuSeparator />
                     {/* preventDefault keeps the menu open, so the description under the switch is seen. */}
                     <DropdownMenuCheckboxItem
-                      checked={notifications.enabled}
+                      checked={push.kind === "on"}
                       onSelect={(e) => {
                         e.preventDefault();
-                        void notifications.toggle();
+                        void (push.kind === "on" ? turnOff() : turnOn());
                       }}
                     >
                       <Bell aria-hidden="true" />
                       Browser notifications
                     </DropdownMenuCheckboxItem>
-                    {notifications.blocked && (
-                      <p className="px-2 pb-1 text-xs text-muted-foreground">{BLOCKED_NOTE}</p>
+                    {push.kind === "blocked" && (
+                      <p className="px-2 pb-1 text-xs text-muted-foreground">
+                        Blocked by your browser. Allow notifications for this site to turn them on.
+                      </p>
                     )}
                   </>
                 )}
                 {install.kind !== "none" && !install.installed && (
                   <>
-                    {!notifications.supported && <DropdownMenuSeparator />}
+                    {!pushSwitchShown && <DropdownMenuSeparator />}
                     <DropdownMenuItem
                       onSelect={() => {
                         closeMobile();

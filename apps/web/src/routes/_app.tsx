@@ -14,6 +14,7 @@ import { onChatChanged } from "@/features/chat/use-chat";
 import { agentConfigQueryOptions } from "@/features/config/api";
 import { useInboxNotifier } from "@/features/inbox/notifications";
 import { AddToHomeDrawer } from "@/features/install/add-to-home-drawer";
+import { startPushWatch } from "@/features/notifications/push-state";
 import { createOrgToasts } from "@/features/org/org-toasts";
 import { CommandPalette } from "@/features/palette/command-palette";
 import {
@@ -86,6 +87,7 @@ function AppLayout() {
   const listeners = useRef(new Set<(m: ServerMessage) => void>());
   const conn = useRef<WsConnection | null>(null);
   const notify = useInboxNotifier();
+  useEffect(() => startPushWatch(), []);
   // Last `turnOpen` per agent: a true to false edge is a finished turn, whose cost the usage views refetch.
   const turnOpen = useRef(new Map<string, boolean>());
   const usageTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);

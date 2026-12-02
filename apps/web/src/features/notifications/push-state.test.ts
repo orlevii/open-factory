@@ -1,0 +1,324 @@
+import { act, renderHook } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { json, mockApi } from "@/test/mock-api";
+import { readHint } from "../install/hint-policy";
+
+const ANDROID =
+  "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36";
+const IPHONE =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1";
+const OLD_IPHONE = IPHONE.replace("17_4", "16_3").replace("17.4", "16.3");
+
+const KEY = Uint8Array.from([4, 1, 2, 3, 250, 251, 252, 253]);
+const OTHER_KEY = Uint8Array.from([4, 9, 9, 9, 9, 9, 9, 9]);
+const b64url = (b: Uint8Array) =>
+  btoa(String.fromCharCode(...b))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replace(/=+$/, "");
+
+type Opts = {
+  ua?: string;
+  standalone?: boolean;
+  secure?: boolean;
+  hasPush?: boolean;
+  permission?: NotificationPermission;
+  request?: () => Promise<NotificationPermission>;
+  /** The subscription the browser already holds. */
+  existing?: { endpoint: string; key?: Uint8Array } | null;
+  subscribeFails?: boolean;
+};
+
+/** Fakes only the browser's edges: Notification, the service worker's PushManager, window flags. */
+function browser(o: Opts = {}) {
+  let current: ReturnType<typeof makeSub> | null = null;
+  let n = 0;
+  const makeSub = (endpoint: string, key: Uint8Array) => {
+    const sub = {
+      endpoint,
+      options: { applicationServerKey: key.slice().buffer },
+      toJSON: () => ({ endpoint, keys: { p256dh: "p256dh-key", auth: "auth-secret" } }),
+      unsubscribe: vi.fn(async () => {
+        if (current === sub) current = null;
+        return true;
+      }),
+    };
+    return sub;
+  };
+  if (o.existing) current = makeSub(o.existing.endpoint, o.existing.key ?? KEY);
+  const first = current;
+  const pushManager = {
+    getSubscription: vi.fn(async () => current),
+    subscribe: vi.fn(async (opts: { applicationServerKey: Uint8Array }) => {
+      if (o.subscribeFails) throw new Error("push service unreachable");
+      n += 1;
+      current = makeSub(`https://push.example/new-${n}`, new Uint8Array(opts.applicationServerKey));
+      return current;
+    }),
+  };
+  const FakeNotification = {
+    permission: (o.permission ?? "default") as NotificationPermission,
+    requestPermission: vi.fn(async () => {
+      const result = (await o.request?.()) ?? "granted";
+      FakeNotification.permission = result;
+      return result;
+    }),
+  };
+  vi.stubGlobal("Notification", FakeNotification);
+  vi.stubGlobal("isSecureContext", o.secure ?? true);
+  if (o.hasPush ?? true) vi.stubGlobal("PushManager", class {});
+  else delete (globalThis as { PushManager?: unknown }).PushManager;
+  vi.stubGlobal("navigator", {
+    userAgent: o.ua ?? ANDROID,
+    maxTouchPoints: 0,
+    standalone: o.standalone,
+    serviceWorker: { ready: Promise.resolve({ pushManager }) },
+  });
+  return { pushManager, Notification: FakeNotification, first, held: () => current };
+}
+
+type Device = { id: string; endpoint: string; deviceName: string; lastNotifiedAt: string | null };
+const device = (id: string, endpoint: string): Device => ({
+  id,
+  endpoint,
+  deviceName: "Android phone · Chrome",
+  lastNotifiedAt: null,
+});
+
+function server(devices: Device[] = [], over: Record<string, () => Response> = {}) {
+  return mockApi({
+    "GET /api/push/key": () => json({ publicKey: b64url(KEY) }),
+    "GET /api/push/subscriptions": () => json({ devices }),
+    "POST /api/push/subscriptions": (body) => {
+      const b = body as { endpoint: string; deviceName: string };
+      return json(
+        { id: "dev-new", endpoint: b.endpoint, deviceName: b.deviceName, lastNotifiedAt: null },
+        201,
+      );
+    },
+    "DELETE /api/push/subscriptions/dev1": () => json(null, 204),
+    "POST /api/push/test": () => json(null, 204),
+    ...over,
+  });
+}
+
+async function load() {
+  vi.resetModules();
+  const mod = await import("./push-state");
+  const hook = renderHook(() => mod.usePushState());
+  return { ...mod, state: () => hook.result.current };
+}
+
+beforeEach(() => localStorage.clear());
+afterEach(() => vi.unstubAllGlobals());
+
+describe("push state", () => {
+  test("off when nothing was turned on", async () => {
+    const b = browser({ permission: "default" });
+    const api = server();
+    const push = await load();
+    await act(() => push.syncPush());
+    expect(push.state()).toEqual({ kind: "off" });
+    expect(b.pushManager.subscribe).not.toHaveBeenCalled();
+    expect(api.calls.filter((c) => c.method !== "GET")).toEqual([]);
+  });
+
+  test("turning on waits for the browser, subscribes, registers the device and is on", async () => {
+    let answer: (p: NotificationPermission) => void = () => {};
+    const b = browser({ request: () => new Promise((r) => (answer = r)) });
+    const api = server();
+    const push = await load();
+    let done: Promise<void> = Promise.resolve();
+    act(() => {
+      done = push.turnOn();
+    });
+    expect(push.state()).toEqual({ kind: "turning-on", waiting: true });
+    await act(async () => {
+      answer("granted");
+      await done;
+    });
+    expect(push.state()).toEqual({ kind: "on", id: "dev-new" });
+    expect(b.pushManager.subscribe).toHaveBeenCalledWith({
+      userVisibleOnly: true,
+      applicationServerKey: KEY,
+    });
+    const post = api.calls.find((c) => c.method === "POST" && c.url === "/api/push/subscriptions");
+    expect(post?.body).toEqual({
+      endpoint: "https://push.example/new-1",
+      keys: { p256dh: "p256dh-key", auth: "auth-secret" },
+      deviceName: "Android phone · Chrome",
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    });
+    expect(localStorage.getItem("of-push")).toBe("1");
+    expect(readHint("of-notify-hint").done).toBe(true);
+  });
+
+  test("a denied prompt is blocked with this platform", async () => {
+    const b = browser({ request: async () => "denied" });
+    server();
+    const push = await load();
+    await act(() => push.turnOn());
+    expect(push.state()).toEqual({ kind: "blocked", platform: "android" });
+    expect(b.pushManager.subscribe).not.toHaveBeenCalled();
+    expect(localStorage.getItem("of-push")).toBeNull();
+  });
+
+  test("permission revoked later reads as blocked on the next sync", async () => {
+    localStorage.setItem("of-push", "1");
+    const b = browser({ permission: "granted", existing: { endpoint: "https://push.example/e" } });
+    server([device("dev1", "https://push.example/e")]);
+    const push = await load();
+    await act(() => push.syncPush());
+    expect(push.state()).toEqual({ kind: "on", id: "dev1" });
+    b.Notification.permission = "denied";
+    await act(() => push.syncPush());
+    expect(push.state()).toEqual({ kind: "blocked", platform: "android" });
+  });
+
+  test("iPhone Safari outside the Home Screen is install-first", async () => {
+    browser({ ua: IPHONE, standalone: false });
+    server();
+    const push = await load();
+    await act(() => push.syncPush());
+    expect(push.state()).toEqual({ kind: "install-first" });
+  });
+
+  test.each([
+    ["insecure", { secure: false }],
+    ["old-ios", { ua: OLD_IPHONE, standalone: true }],
+    ["no-push", { hasPush: false }],
+  ] as const)("a browser that can't push is unsupported: %s", async (reason, over) => {
+    browser(over);
+    const api = server();
+    const push = await load();
+    await act(() => push.syncPush());
+    expect(push.state()).toEqual({ kind: "unsupported", reason });
+    expect(api.calls).toEqual([]);
+  });
+
+  test("a server failure while turning on is failed and leaves no browser subscription", async () => {
+    const b = browser();
+    server([], {
+      "POST /api/push/subscriptions": () => json({ error: { code: "boom", message: "boom" } }, 500),
+    });
+    const push = await load();
+    await act(() => push.turnOn());
+    expect(push.state()).toEqual({ kind: "failed" });
+    expect(b.held()).toBeNull();
+    expect(localStorage.getItem("of-push")).toBeNull();
+  });
+
+  test("a subscription the browser dropped is re-made silently; if that fails it is stopped", async () => {
+    localStorage.setItem("of-push", "1");
+    const b = browser({ permission: "granted", existing: null });
+    server();
+    const push = await load();
+    await act(() => push.syncPush());
+    expect(push.state()).toEqual({ kind: "on", id: "dev-new" });
+    expect(b.pushManager.subscribe).toHaveBeenCalledOnce();
+    expect(b.Notification.requestPermission).not.toHaveBeenCalled();
+
+    browser({ permission: "granted", existing: null, subscribeFails: true });
+    const failing = await load();
+    await act(() => failing.syncPush());
+    expect(failing.state()).toEqual({ kind: "stopped" });
+  });
+
+  test("a subscription made with an old server key is replaced silently", async () => {
+    const b = browser({
+      permission: "granted",
+      existing: { endpoint: "https://push.example/old", key: OTHER_KEY },
+    });
+    const old = b.first;
+    const api = server([device("dev-old", "https://push.example/old")], {
+      "DELETE /api/push/subscriptions/dev-old": () => json(null, 204),
+    });
+    const push = await load();
+    await act(() => push.syncPush());
+    expect(push.state()).toEqual({ kind: "on", id: "dev-new" });
+    expect(old?.unsubscribe).toHaveBeenCalled();
+    expect(b.pushManager.subscribe).toHaveBeenCalledWith({
+      userVisibleOnly: true,
+      applicationServerKey: KEY,
+    });
+    expect(api.calls.some((c) => c.method === "DELETE" && c.url.endsWith("/dev-old"))).toBe(true);
+  });
+
+  test("a device removed elsewhere reads as off and its browser subscription is removed", async () => {
+    localStorage.setItem("of-push", "1");
+    const b = browser({ permission: "granted", existing: { endpoint: "https://push.example/e" } });
+    const held = b.first;
+    server([]);
+    const push = await load();
+    await act(() => push.syncPush());
+    expect(push.state()).toEqual({ kind: "off" });
+    expect(held?.unsubscribe).toHaveBeenCalled();
+    expect(b.held()).toBeNull();
+    expect(localStorage.getItem("of-push")).toBeNull();
+  });
+
+  test("another user's subscription left in this browser is removed and reads off", async () => {
+    // The shared phone: the previous user's browser subscription, and this user's own device elsewhere.
+    const b = browser({
+      permission: "granted",
+      existing: { endpoint: "https://push.example/theirs" },
+    });
+    const held = b.first;
+    const api = server([device("mine", "https://push.example/my-laptop")]);
+    const push = await load();
+    await act(() => push.syncPush());
+    expect(push.state()).toEqual({ kind: "off" });
+    expect(held?.unsubscribe).toHaveBeenCalled();
+    expect(api.calls.filter((c) => c.method !== "GET")).toEqual([]);
+  });
+
+  test("turning off deletes the device and unsubscribes", async () => {
+    localStorage.setItem("of-push", "1");
+    const b = browser({ permission: "granted", existing: { endpoint: "https://push.example/e" } });
+    const held = b.first;
+    const api = server([device("dev1", "https://push.example/e")]);
+    const push = await load();
+    await act(() => push.syncPush());
+    expect(push.state()).toEqual({ kind: "on", id: "dev1" });
+    await act(() => push.turnOff());
+    expect(push.state()).toEqual({ kind: "off" });
+    expect(
+      api.calls.some((c) => c.method === "DELETE" && c.url === "/api/push/subscriptions/dev1"),
+    ).toBe(true);
+    expect(held?.unsubscribe).toHaveBeenCalled();
+    expect(localStorage.getItem("of-push")).toBeNull();
+  });
+
+  test("sign-out forgets the switch and unsubscribes the browser", async () => {
+    localStorage.setItem("of-push", "1");
+    const b = browser({ permission: "granted", existing: { endpoint: "https://push.example/e" } });
+    const held = b.first;
+    const api = server([device("dev1", "https://push.example/e")]);
+    const push = await load();
+    await act(() => push.syncPush());
+    await act(() => push.resetPush());
+    expect(push.state()).toEqual({ kind: "off" });
+    expect(held?.unsubscribe).toHaveBeenCalled();
+    expect(localStorage.getItem("of-push")).toBeNull();
+    // The server row goes with the session, not by a call from a signed-out client.
+    expect(api.calls.filter((c) => c.method === "DELETE")).toEqual([]);
+  });
+
+  test.each([
+    ["sent", 204, "sent"],
+    ["gone", 410, "gone"],
+    ["a server error", 502, "error"],
+  ] as const)("a test notification: %s", async (_name, status, outcome) => {
+    browser({ permission: "granted", existing: { endpoint: "https://push.example/e" } });
+    const api = server([device("dev1", "https://push.example/e")], {
+      "POST /api/push/test": () =>
+        status === 204 ? json(null, 204) : json({ error: { code: "x", message: "x" } }, status),
+    });
+    const push = await load();
+    await act(() => push.syncPush());
+    await expect(push.sendTest()).resolves.toBe(outcome);
+    expect(api.calls.find((c) => c.url === "/api/push/test")?.body).toEqual({
+      endpoint: "https://push.example/e",
+    });
+  });
+});

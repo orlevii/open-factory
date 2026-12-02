@@ -191,7 +191,7 @@ test.each([
   expect(e.defaultPrevented).toBe(true);
 });
 
-test("⌘S on a clean page saves nothing, and a key an editor already handled saves once", () => {
+test("⌘S on a clean page saves nothing, and the bar never saves a key an editor already handled", () => {
   const onSave = vi.fn();
   const { rerender } = render(<Page onSave={onSave} />);
   fireEvent.keyDown(document.body, { key: "s", metaKey: true });
@@ -250,4 +250,58 @@ test("under a SaveBarSlot the bar renders in the slot, outside the page body", (
   );
   expect(bar()).not.toBeNull();
   expect(screen.getByTestId("body")).not.toContainElement(bar());
+});
+
+/** Two tabs with a bar each; only the shown tab's is active. */
+function Tabs({ on }: { on: "a" | "b" }) {
+  return (
+    <SaveBarSlot>
+      <Page dirty active={on === "a"} consequence="Tab a" />
+      <Page dirty active={on === "b"} consequence="Tab b" />
+    </SaveBarSlot>
+  );
+}
+
+test("switching tabs swaps the bars at once and keeps the scroll margin", () => {
+  const { rerender } = render(<Tabs on="a" />);
+  rerender(<Tabs on="b" />);
+  const bars = document.querySelectorAll("[data-slot=save-bar]");
+  expect(bars).toHaveLength(1);
+  expect(bars[0]).toHaveTextContent("Tab b");
+  expect(document.documentElement.style.getPropertyValue("--page-footer-height")).not.toBe("");
+});
+
+test("a bar that left under the pointer still lets the next Saved linger out", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const { rerender } = render(<Page dirty />);
+  fireEvent.pointerEnter(bar() as HTMLElement);
+  rerender(<Page />);
+  act(() => vi.advanceTimersByTime(200));
+  expect(barEvenLeaving()).toBeNull();
+  rerender(<Page outcomeKey={1} outcome={{ kind: "saved", text: "Saved." }} />);
+  act(() => vi.advanceTimersByTime(4_000));
+  expect(bar()).toBeNull();
+});
+
+test("clicking the page's blank space leaves focus where the click put it", async () => {
+  render(<Page dirty />);
+  save().focus();
+  await userEvent.click(document.body);
+  expect(screen.getByTestId("column")).not.toHaveFocus();
+});
+
+test("a Saved reached from the keyboard still animates its timed exit", async () => {
+  const off = installInputModality();
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  render(<Saving />);
+  save().focus();
+  await user.keyboard("{Enter}");
+  expect(bar()).toHaveTextContent("Saved.");
+  act(() => vi.advanceTimersByTime(4_000));
+  expect(bar()).toBeNull();
+  expect(barEvenLeaving()).not.toBeNull();
+  act(() => vi.advanceTimersByTime(150));
+  expect(barEvenLeaving()).toBeNull();
+  off();
 });

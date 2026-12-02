@@ -1,8 +1,7 @@
-import { apiFetch, inboxPageSchema } from "@open-factory/shared";
+import { apiFetch, type Burst, burstsOf, burstUrl, inboxPageSchema } from "@open-factory/shared";
 import { useRouter } from "@tanstack/react-router";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { postRead, useInboxCache } from "./api";
-import { type Burst, burstsOf } from "./notification-copy";
 
 const KEY = "of-notifications";
 
@@ -200,10 +199,7 @@ export function useInboxNotifier() {
   const { enabled } = useBrowserNotifications();
   useEffect(() => {
     setNotifierOpen((b) => {
-      const query = new URLSearchParams(
-        Object.entries(b.open.search ?? {}).map(([k, v]) => [k, String(v)]),
-      ).toString();
-      void router.navigate({ href: query ? `${b.open.to}?${query}` : b.open.to });
+      void router.navigate({ href: burstUrl(b.open) });
       if (b.itemIds.length === 0) return;
       const ids = new Set(b.itemIds);
       cache.setRead(ids, true, -ids.size);

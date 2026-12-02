@@ -1,5 +1,5 @@
-import type { ChatRow, InboxItem } from "@open-factory/shared";
-import { senderHandle } from "./api";
+import type { ChatRow } from "./inbox.ts";
+import type { InboxItem } from "./messaging.ts";
 
 export type Burst = {
   key: string;
@@ -14,7 +14,13 @@ export type Burst = {
 
 const PLURAL = new Intl.PluralRules("en");
 const NUM = new Intl.NumberFormat();
-const DAY = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+
+/** The sender's handle as the row copy writes it; `factory` for the factory's own items. */
+export const senderHandle = (from: InboxItem["from"]): string =>
+  from.kind === "factory" ? "factory" : from.handle;
+
+/** `now` and `timeZone` default to the clock and the runtime's zone; the server passes the recipient's zone. */
+type CopyOptions = { now?: number; timeZone?: string };
 
 const TITLE_MAX = 40;
 
@@ -59,7 +65,12 @@ function groupOf(i: InboxItem): { id: string; kind: Kind } | undefined {
 const byCreatedAt = (a: InboxItem, b: InboxItem) =>
   a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
 
-function itemBurst(key: string, kind: Kind, sorted: InboxItem[]): Burst | undefined {
+function itemBurst(
+  key: string,
+  kind: Kind,
+  sorted: InboxItem[],
+  o: CopyOptions,
+): Burst | undefined {
   const oldest = sorted[0];
   const newest = sorted[sorted.length - 1];
   if (!oldest || !newest) return undefined;
@@ -98,12 +109,17 @@ function itemBurst(key: string, kind: Kind, sorted: InboxItem[]): Burst | undefi
       const credential = oldest.credential;
       if (!credential || credential.expiresAt === null) return undefined;
       const expires = new Date(credential.expiresAt);
-      const expired = expires.getTime() < Date.now();
+      const expired = expires.getTime() < (o.now ?? Date.now());
+      const day = new Intl.DateTimeFormat("en", {
+        month: "short",
+        day: "numeric",
+        timeZone: o.timeZone,
+      }).format(expires);
       return {
         key,
         tag,
         title: capTitle(`Credential "${credential.name}"`, "name"),
-        body: `${expired ? "Expired" : "Expires"} ${DAY.format(expires)}`,
+        body: `${expired ? "Expired" : "Expires"} ${day}`,
         newestId: newest.id,
         itemIds,
         open: { to: "/settings/credentials", search: { credential: credential.name } },
@@ -139,7 +155,10 @@ function itemBurst(key: string, kind: Kind, sorted: InboxItem[]): Burst | undefi
  * The notifications the page calls for (spec §5.1): one burst per chat, and per key among the unread items.
  * Copy is the fact only: names, counts, dates. Message text never reaches a title or body.
  */
-export function burstsOf(page: { chats: ChatRow[]; items: InboxItem[] }): Burst[] {
+export function burstsOf(
+  page: { chats: ChatRow[]; items: InboxItem[] },
+  o: CopyOptions = {},
+): Burst[] {
   const out: Burst[] = [];
   for (const c of page.chats) if (c.unread > 0) out.push(chatBurst(c));
 
@@ -153,8 +172,16 @@ export function burstsOf(page: { chats: ChatRow[]; items: InboxItem[] }): Burst[
     else groups.set(g.id, { kind: g.kind, items: [i] });
   }
   for (const [key, group] of groups) {
-    const burst = itemBurst(key, group.kind, [...group.items].sort(byCreatedAt));
+    const burst = itemBurst(key, group.kind, [...group.items].sort(byCreatedAt), o);
     if (burst) out.push(burst);
   }
   return out;
+}
+
+/** The in-app URL a burst opens: its path, plus the search keys as an encoded query string. */
+export function burstUrl(open: Burst["open"]): string {
+  const query = new URLSearchParams(
+    Object.entries(open.search ?? {}).map(([k, v]) => [k, String(v)]),
+  ).toString();
+  return query ? `${open.to}?${query}` : open.to;
 }

@@ -1,23 +1,6 @@
 import type { ChatRow, InboxItem } from "@open-factory/shared";
 import { senderHandle } from "./api";
 
-/** The hold a `loop_held` notice is about (I8 PR 3, spec §6.4). */
-export type LoopHold = {
-  id: string;
-  agents: [
-    { ref: string; handle: string; status: "live" | "archived" | "terminated" },
-    { ref: string; handle: string; status: "live" | "archived" | "terminated" },
-  ];
-  waiting: number;
-  sentOn: number;
-  resumedAt: string | null;
-  resumedBy: { ref: string; handle: string } | null;
-};
-
-/** Until PR 3 adds `inboxItemSchema.loopHold`, the notifier's item is the shared one plus the hold's shape. */
-export type NotifiableItem = InboxItem & { loopHold?: LoopHold };
-export type NotifiableChat = ChatRow;
-
 export type Burst = {
   key: string;
   tag: string;
@@ -47,7 +30,7 @@ export function capTitle(s: string, kind: "handle" | "name"): string {
 const counted = (n: number, one: string, many: (formatted: string) => string) =>
   PLURAL.select(n) === "one" ? one : many(NUM.format(n));
 
-const chatBurst = (c: NotifiableChat): Burst => {
+const chatBurst = (c: ChatRow): Burst => {
   const agentRef = c.agent.ref;
   return {
     key: `chat:${agentRef}`,
@@ -61,10 +44,10 @@ const chatBurst = (c: NotifiableChat): Burst => {
 };
 
 type Kind = "loop" | "error" | "credential" | "task";
-type Group = { kind: Kind; items: NotifiableItem[] };
+type Group = { kind: Kind; items: InboxItem[] };
 
 /** The burst key an unread item belongs to, or undefined when no notification is fired for it. */
-function groupOf(i: NotifiableItem): { id: string; kind: Kind } | undefined {
+function groupOf(i: InboxItem): { id: string; kind: Kind } | undefined {
   if (i.notice === "loop_held" && i.loopHold) return { id: `loop:${i.loopHold.id}`, kind: "loop" };
   if (i.notice === "agent_errored" && i.about) return { id: `error:${i.about}`, kind: "error" };
   if (i.kind === "credential" && i.credential)
@@ -73,10 +56,10 @@ function groupOf(i: NotifiableItem): { id: string; kind: Kind } | undefined {
   return undefined;
 }
 
-const byCreatedAt = (a: NotifiableItem, b: NotifiableItem) =>
+const byCreatedAt = (a: InboxItem, b: InboxItem) =>
   a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
 
-function itemBurst(key: string, kind: Kind, sorted: NotifiableItem[]): Burst | undefined {
+function itemBurst(key: string, kind: Kind, sorted: InboxItem[]): Burst | undefined {
   const oldest = sorted[0];
   const newest = sorted[sorted.length - 1];
   if (!oldest || !newest) return undefined;
@@ -156,7 +139,7 @@ function itemBurst(key: string, kind: Kind, sorted: NotifiableItem[]): Burst | u
  * The notifications the page calls for (spec §5.1): one burst per chat, and per key among the unread items.
  * Copy is the fact only: names, counts, dates. Message text never reaches a title or body.
  */
-export function burstsOf(page: { chats: NotifiableChat[]; items: NotifiableItem[] }): Burst[] {
+export function burstsOf(page: { chats: ChatRow[]; items: InboxItem[] }): Burst[] {
   const out: Burst[] = [];
   for (const c of page.chats) if (c.unread > 0) out.push(chatBurst(c));
 

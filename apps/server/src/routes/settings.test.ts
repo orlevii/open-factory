@@ -169,10 +169,10 @@ test.each([
   expect(h.app.factorySettings.get().updatedAt).toBeNull();
 });
 
-test("PATCH with a removed default key is refused with 400 invalid_settings", async () => {
-  const r = await call("PATCH", { defaultCredential: "k" });
+test("PATCH with an unknown key is refused with 400 invalid_settings", async () => {
+  const r = await call("PATCH", { bogus: 1 });
   expect(r.statusCode).toBe(400);
   expect(r.json().error.code).toBe("invalid_settings");
-  expect(r.json().error.fields.defaultCredential).toBeTruthy();
+  expect(r.json().error.fields.bogus).toBeTruthy();
   expect(h.app.factorySettings.get().updatedAt).toBeNull();
 });

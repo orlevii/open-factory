@@ -211,6 +211,18 @@ test.each([404, 410])(
   },
 );
 
+test("a test whose send throws answers 502 push_failed and leaks nothing", async () => {
+  await subscribe();
+  vi.spyOn(sender, "send").mockRejectedValue(new Error(`connect ECONNREFUSED ${EP} p256dh-key`));
+  const r = await call("POST", "/api/push/test", { endpoint: EP });
+  expect(r.statusCode).toBe(502);
+  expect(r.json().error.code).toBe("push_failed");
+  expect(r.body).not.toContain("push.example.com");
+  expect(r.body).not.toContain("aaa-secret");
+  expect(r.body).not.toContain("p256dh-key");
+  expect(await rows()).toHaveLength(1);
+});
+
 test("the key route returns the derived public key", async () => {
   const r = await call("GET", "/api/push/key");
   expect(r.statusCode).toBe(200);

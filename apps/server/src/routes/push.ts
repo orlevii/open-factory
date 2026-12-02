@@ -108,17 +108,33 @@ export const pushRoutes: FastifyPluginAsyncZod = async (app) => {
       .from(subs)
       .where(and(eq(subs.endpoint, req.body.endpoint), eq(subs.userId, userOf(req))));
     if (!row?.p256dh || !row.auth) throw notFound();
-    const { status } = await app.pushSender.send(
-      { endpoint: row.endpoint, p256dh: row.p256dh, auth: row.auth },
-      {
-        title: "Open Factory",
-        body: "Test notification",
-        tag: "test",
-        key: "test",
-        url: "/inbox",
-        itemIds: [],
-      },
-    );
+    let status: number;
+    try {
+      ({ status } = await app.pushSender.send(
+        { endpoint: row.endpoint, p256dh: row.p256dh, auth: row.auth },
+        {
+          title: "Open Factory",
+          body: "Test notification",
+          tag: "test",
+          key: "test",
+          url: "/inbox",
+          itemIds: [],
+        },
+      ));
+    } catch (err) {
+      // A network error's message can carry the push service URL: log the error name and the host only.
+      let host = "unknown";
+      try {
+        host = new URL(row.endpoint).host;
+      } catch {
+        // not a URL
+      }
+      app.log.warn(
+        { host, err: err instanceof Error ? err.name : "error" },
+        "web push: test delivery failed",
+      );
+      throw new ApiError(502, "push_failed", "The push service refused the test notification");
+    }
     if (status === 404 || status === 410) {
       await app.db.delete(subs).where(eq(subs.id, row.id));
       throw new ApiError(410, "push_gone", "The push service no longer knows this device");

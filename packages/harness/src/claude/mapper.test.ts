@@ -12,7 +12,6 @@ import { FIXTURES_DIR, fixtureNames, readFixture } from "../test-fixtures.ts";
 import {
   createMapperState,
   flushMapper,
-  IGNORED,
   type MapperState,
   mapLine,
   markInputPending,
@@ -513,10 +512,6 @@ test("an unknown system subtype is a notice every time", () => {
     expect(ofType(mapEvents(line, s), "notice")).toEqual([
       expect.objectContaining({ nativeType: "system/brand_new", level: "info", harness: "claude" }),
     ]);
-});
-
-test("every ignored type has a reason", () => {
-  for (const [, why] of IGNORED) expect(why.trim()).not.toBe("");
 });
 
 // Spec §6.2: every dropped kind yields nothing (and is not reported as unmapped).

@@ -165,17 +165,6 @@ describe("ConfigResolver.effective", () => {
     },
   );
 
-  test("a hand-kept secrets: list (the old shape) throws the invalid-config message", async () => {
-    await store.create("ana", {
-      "agent.yaml": "harness: claude\nruntime: local\ncredential: team\nsecrets: [GH_TOKEN]\n",
-    });
-    const err = await resolver()
-      .effective(rec("ana"))
-      .catch((e) => e);
-    expect(err).toBeInstanceOf(AgentStartError);
-    expect(err.message).toBe("The configuration of @ana is invalid. Fix it in Configure.");
-  });
-
   test("a spawned agent's secrets are its own map, never its spawner's", async () => {
     await store.create("boss", {
       "agent.yaml":

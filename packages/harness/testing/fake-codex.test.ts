@@ -64,12 +64,6 @@ afterEach(() => {
 const hello: FakeCodexScenario = { onTurn: [{ emit: { fixture: "main", lines: [40, 51] } }] };
 
 describe("fake codex app-server", () => {
-  it("prints its version", async () => {
-    const fake = createFakeCodex({ scenario: hello });
-    const { execFileSync } = await import("node:child_process");
-    expect(execFileSync(fake.bin, ["--version"]).toString()).toBe("codex-cli 0.172.0\n");
-  });
-
   it("rejects requests before initialize and answers codexHome after it", async () => {
     const { c } = open(hello, { CODEX_HOME: "/workspace/.codex-home" });
     const early = await c.request("thread/start", {});

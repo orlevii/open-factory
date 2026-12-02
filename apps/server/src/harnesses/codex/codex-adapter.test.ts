@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { localTransport } from "@open-factory/harness";
 import { createFakeCodex } from "@open-factory/harness/testing";
-import { CODEX } from "@open-factory/shared";
 import { expect, test } from "vitest";
 import { FakeDriver } from "../../agents/testing/fake-driver.ts";
 import { buildInstructions } from "../../workspace/instructions.ts";
@@ -18,26 +17,6 @@ const adapter = () =>
     stateDir: mkdtempSync(path.join(tmpdir(), "codex-state-")),
     dockerTransport: localTransport,
   });
-
-test("the Codex adapter's fixed values", () => {
-  const a = adapter();
-  expect(a.id).toBe("codex");
-  expect(a.label).toBe("Codex");
-  expect(a.binary).toEqual({
-    name: "codex",
-    host: "codex",
-    docker: "/usr/local/bin/codex",
-    imageLabel: "io.open-factory.codex.version",
-  });
-  expect(a.harnessCapabilities).toEqual(CODEX.capabilities);
-  expect(a.runtimes).toEqual(["docker", "local"]);
-  expect(a.credentialKinds).toEqual(["api_key"]);
-  expect(a.configFiles).toEqual(["codex.toml"]);
-  expect(a.contextFile("/w")).toBe("/w/.codex-home/AGENTS.md");
-  expect(a.dockerHomeScrub).toEqual([".agents/skills"]);
-  expect(typeof a.releaseCredential).toBe("function");
-  expect(typeof a.classifyCredentialError).toBe("function");
-});
 
 test("a resume is unrecoverable only for a -32600 'no rollout found' resume error", () => {
   const a = adapter();

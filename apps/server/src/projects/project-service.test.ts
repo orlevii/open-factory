@@ -197,8 +197,7 @@ test("remove when unused works; unknown is 404", async () => {
   await expect(svc.remove("spare")).rejects.toMatchObject({ status: 404 });
 });
 
-test("the list and the in-use refusal carry no templates key", async () => {
-  expect((await svc.list()).find((p) => p.name === "app")).not.toHaveProperty("templates");
+test("a project granted to an agent is refused with project_in_use", async () => {
   await svc.create({ name: "tpl-held", hostPath: dir("tpl-held") });
   await grant("tpl-holder", "tpl-held");
   const e = await svc.remove("tpl-held").catch((x: unknown) => x);

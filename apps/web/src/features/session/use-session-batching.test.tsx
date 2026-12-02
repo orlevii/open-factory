@@ -180,16 +180,17 @@ test("a frame that changes no row keeps the rows and sets' identity (spec §9.3)
   expect(hook.result.current.interruptedEnds).toBe(interruptedEnds);
 });
 
-test("a handle change cancels the pending frame and drops the old handle's frames", async () => {
+test("a handle change drops the old handle's pending frames", async () => {
   const { hook, push } = await setup();
-  const cancel = vi.spyOn(globalThis, "cancelAnimationFrame");
-  const request = vi.spyOn(globalThis, "requestAnimationFrame");
   push(frame(5));
-  expect(request).toHaveBeenCalledTimes(1);
   hook.rerender({ ref: refFor("other") });
-  expect(cancel).toHaveBeenCalledTimes(1);
   push(frame(6)); // still "dev": the listener now ignores it
-  expect(request).toHaveBeenCalledTimes(1);
+  act(() => {
+    vi.advanceTimersToNextFrame();
+  });
+  const seqs = hook.result.current.state.ordered.map((e) => e.seq);
+  expect(seqs).not.toContain(5);
+  expect(seqs).not.toContain(6);
 });
 
 test("loaded flushes pending frames first, so the load's page replaces them", async () => {

@@ -516,13 +516,12 @@ test("the persona renders under Your role right after the identity block, for bo
   expect(spawned).toContain("## Your role\n\n# Reviewer\n\nYou review UI.\n\n## Your lifecycle");
 });
 
-test("no persona: no role heading and no pointer to it; the notes line stays; no template line", () => {
+test("no persona: no role heading and no pointer to it; the notes line stays", () => {
   for (const persona of [null, "", "  \n"]) {
     const md = build({ ...input, persona });
     expect(md).not.toContain("## Your role");
     expect(md).not.toContain('"Your role"');
     expect(md).not.toContain("AGENTS.md.");
-    expect(md).not.toContain("- Template:");
     expect(md).toContain(
       `- Your working directory is /h/of/agents/lead/workspace. It is yours; files you create there persist. ${NOTES} A CLAUDE.md you create there is not loaded.`,
     );

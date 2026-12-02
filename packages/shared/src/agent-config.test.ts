@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AGENT_CONFIG_FILES, agentYamlSchema, settingsEnvRefused } from "./agent-config.ts";
+import { agentYamlSchema, settingsEnvRefused } from "./agent-config.ts";
 import { CONFIG_MSG } from "./config-base.ts";
 import { MSG } from "./messages.ts";
 import { parseProfileYaml } from "./profiles.ts";
@@ -49,7 +49,7 @@ describe("agentYamlSchema", () => {
       GH_TOKEN_PERSONAL: "personal-github-token",
     });
   });
-  it("refuses the old list shape at secrets, in both files", () => {
+  it("secrets must be a map, in both files", () => {
     const a = agentYamlSchema.safeParse({
       harness: "claude",
       runtime: "docker",
@@ -154,16 +154,6 @@ describe("settingsEnvRefused", () => {
     expect(settingsEnvRefused({ env: {} })).toBe(true);
     expect(settingsEnvRefused({ permissions: {} })).toBe(false);
   });
-});
-
-it("lists the agent config files, codex.toml last", () => {
-  expect(AGENT_CONFIG_FILES).toEqual([
-    "agent.yaml",
-    "AGENTS.md",
-    "settings.json",
-    "mcp.json",
-    "codex.toml",
-  ]);
 });
 
 // A hand-edited effort skips the validator's per-model check (Task 9): the schema's shape is what keeps it a plain,

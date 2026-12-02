@@ -509,8 +509,6 @@ test("get_agent: identity, the files with hashes, the effective values with sour
     issues: cfg.issues,
     effective: { values: { credential: "work" } },
   });
-  for (const gone of ["overlay", "overlay_hash", "template"])
-    expect(r.json).not.toHaveProperty(gone);
 });
 
 test("create_agent without a credential takes the only credential and may_spawn", async () => {

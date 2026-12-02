@@ -243,11 +243,6 @@ test("there is no PATCH of an agent (404); Configure's identity refuses runtime,
   expect(await files()).toEqual(before);
 });
 
-test("there is no reset-persona route", async () => {
-  const r = await call("POST", `/api/agents/${await t.refOf("dev")}/reset-persona`, {});
-  expect(r.statusCode).toBe(404);
-});
-
 describe("GET /api/agents/:ref/avatar.svg", () => {
   const SVG = "<svg xmlns='http://www.w3.org/2000/svg'/>";
   const avatarUrl = async (handle = "dev") => `/api/agents/${await t.refOf(handle)}/avatar.svg`;

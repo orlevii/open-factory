@@ -444,6 +444,8 @@ it("Codex offers Sign in with ChatGPT after API key, with the Untested · beta b
   ).not.toHaveTextContent("Untested");
   await userEvent.click(method);
   expect(await within(dialog).findByRole("button", { name: "Start sign-in" })).toBeVisible();
+  // Chosen: the panel does not repeat the badge.
+  expect(within(dialog).getAllByText("Untested · beta")).toHaveLength(1);
   expect(primary(dialog)).toBeNull();
 });
 

@@ -64,6 +64,7 @@ import { type PublishPrincipal, publishPrincipal } from "./principals/principal-
 import { principalById } from "./principals/principal-store.ts";
 import { ProfileIndex } from "./profiles/profile-index.ts";
 import { ProjectService } from "./projects/project-service.ts";
+import { Presence } from "./push/presence.ts";
 import type { PushSender } from "./push/sender.ts";
 import { agentsRoutes } from "./routes/agents.ts";
 import { authRoutes } from "./routes/auth.ts";
@@ -126,6 +127,7 @@ declare module "fastify" {
     config: Config;
     runtimes: AgentRuntimes;
     bus: EventBus;
+    presence: Presence;
     store: EventStore;
     chat: ChatStore;
     vault: Vault;
@@ -564,6 +566,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   app.decorate("store", store);
   app.decorate("chat", new ChatStore(deps.db));
   app.decorate("bus", bus);
+  app.decorate("presence", new Presence(Date.now));
   app.decorate("runtimes", runtimes);
   app.decorate("neighborhood", neighborhood);
   app.decorate("router", router);

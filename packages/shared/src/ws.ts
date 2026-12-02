@@ -17,6 +17,8 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("unsubscribe"), agent: z.string() }),
   /** U3 §11.3: asks for a `reset` live frame holding the full live state (sent on an offset gap). */
   z.object({ type: z.literal("live_snapshot"), agent: z.string() }),
+  /** Whether this window is visible; the server skips Web Push to a user with a visible window. */
+  z.object({ type: z.literal("visibility"), visible: z.boolean() }),
 ]);
 export type ClientMessage = z.infer<typeof clientMessageSchema>;
 

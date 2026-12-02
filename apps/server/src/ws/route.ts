@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import websocket from "@fastify/websocket";
 import { clientMessageSchema, normaliseRef, type ServerMessage } from "@open-factory/shared";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -33,6 +34,7 @@ export async function wsRoutes(app: FastifyInstance) {
     const send = (m: ServerMessage) => {
       if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(m));
     };
+    const socketId = randomUUID();
     const unsubs = new Map<string, () => void>();
     /** U3 §11.3: per subscribed agent, the live snapshot once its replay is done (a `live_snapshot` answer). */
     const snapshots = new Map<string, () => ServerMessage | undefined>();
@@ -54,6 +56,7 @@ export async function wsRoutes(app: FastifyInstance) {
       .catch((err) => request.log.error({ err }, "disabled re-check failed"));
     socket.on("close", () => {
       closed = true;
+      app.presence.drop(userId, socketId);
       offAll();
       offUser();
       offClose();
@@ -148,6 +151,7 @@ export async function wsRoutes(app: FastifyInstance) {
         return send({ type: "error", code: "bad_message", message: "Unknown message" });
       const m = parsed.data;
       if (m.type === "ping") return send({ type: "pong" });
+      if (m.type === "visibility") return app.presence.set(userId, socketId, m.visible);
       // The canonical (lowercase) ref keys every map and appears in every frame sent back.
       const agent = normaliseRef(m.agent);
       if (!agent) {

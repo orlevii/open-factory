@@ -40,6 +40,24 @@ test("cookie + matching origin: hello, then ping/pong, invalid message gets erro
   ws.close();
 });
 
+test("a visible frame from a socket counts for its user and closing the socket uncounts it", async () => {
+  const { ws } = await open({ cookie: session.cookie, origin: TEST_ORIGIN });
+  const userId = session.user.id;
+  ws.send(JSON.stringify({ type: "visibility", visible: true }));
+  await vi.waitFor(() => expect(t.app.presence.visibleCount(userId)).toBe(1));
+  ws.close();
+  await vi.waitFor(() => expect(t.app.presence.visibleCount(userId)).toBe(0));
+});
+
+test("a malformed visibility frame is a bad_message error", async () => {
+  const { ws } = await open({ cookie: session.cookie, origin: TEST_ORIGIN });
+  const reply = new Promise<unknown>((r) => ws.once("message", (d) => r(JSON.parse(String(d)))));
+  ws.send(JSON.stringify({ type: "visibility", visible: "yes" }));
+  expect(await reply).toMatchObject({ type: "error", code: "bad_message" });
+  expect(t.app.presence.visibleCount(session.user.id)).toBe(0);
+  ws.close();
+});
+
 test("bearer without origin is accepted", async () => {
   const { ws, first } = await open({ authorization: `Bearer ${session.token}` });
   expect(first).toMatchObject({ type: "hello" });

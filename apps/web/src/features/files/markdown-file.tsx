@@ -1,10 +1,11 @@
 import { type ReactNode, useMemo } from "react";
 import type { Diag } from "@/components/code-editor/code-editor-setup";
+import { FrontmatterError } from "@/components/frontmatter-error";
 import { splitFrontmatter } from "@/components/markdown/frontmatter";
 import { countHidden, type HiddenCount, total } from "@/components/markdown/hidden";
 import { Markdown, type MarkdownLinks } from "@/components/markdown/markdown";
 import { SegmentedControl } from "@/components/ui/segmented-control";
-import { UntrustedProse, visibleControls } from "@/components/untrusted-text";
+import { visibleControls } from "@/components/untrusted-text";
 import { resolveRelative } from "@/features/files/paths";
 import { type FileRoot, useFileRoot } from "@/features/files/root";
 import { type MarkdownView, useMarkdownView } from "@/features/files/use-markdown-view";
@@ -72,13 +73,11 @@ export function MarkdownFile({
       <>
         {strip(null)}
         {forceSource.diagnostics.length > 0 && (
-          <ul className="shrink-0 pb-2 text-[0.8125rem]">
+          <div className="grid shrink-0 gap-1 pb-2">
             {forceSource.diagnostics.map((d) => (
-              <li key={`${d.line}:${d.column ?? 0}:${d.message}`}>
-                Line {d.line}: <UntrustedProse text={d.message} />
-              </li>
+              <FrontmatterError key={`${d.line}:${d.column ?? 0}:${d.message}`} error={d.message} />
             ))}
-          </ul>
+          </div>
         )}
         {source}
       </>
@@ -112,7 +111,16 @@ export function MarkdownFile({
 
 /** Front matter as a table, then the body. The text is untrusted: keys and values show their invisible
  *  characters, the body is markdown without html, and links stay inside the root. */
-export function RenderedMarkdown({ path, text }: { path: string; text: string }) {
+export function RenderedMarkdown({
+  path,
+  text,
+  hookCount = 0,
+}: {
+  path: string;
+  text: string;
+  /** A skill's hooks, which its page shows in full above: the `hooks` key says how many instead of its JSON. */
+  hookCount?: number;
+}) {
   const root = useFileRoot();
   const links = useMemo(() => rootLinks(root, path), [root, path]);
   const { rows, body } = useMemo(() => splitFrontmatter(text), [text]);
@@ -138,7 +146,9 @@ export function RenderedMarkdown({ path, text }: { path: string; text: string })
                 <td className="whitespace-pre-wrap break-words py-1.5">
                   {/* As UntrustedProse, but breaking at word ends first: a value isn't split mid-word at 375. */}
                   <span dir="auto" className="[unicode-bidi:isolate]">
-                    {visibleControls(r.value)}
+                    {r.key === "hooks" && hookCount > 0
+                      ? `${hookCount} ${hookCount === 1 ? "hook" : "hooks"} · shown above`
+                      : visibleControls(r.value)}
                   </span>
                 </td>
               </tr>

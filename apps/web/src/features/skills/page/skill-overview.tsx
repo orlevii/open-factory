@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useMemo } from "react";
+import { FrontmatterError } from "@/components/frontmatter-error";
 import { splitFrontmatter } from "@/components/markdown/frontmatter";
 import { countHidden, total } from "@/components/markdown/hidden";
 import { UntrustedProse } from "@/components/untrusted-text";
@@ -10,13 +11,12 @@ import { useFileRoot } from "@/features/files/root";
 import { useMarkdownView } from "@/features/files/use-markdown-view";
 import { skillQueryOptions } from "@/lib/library";
 import { RunsCode } from "./runs-code";
-import { FrontmatterError } from "./skill-states";
 import { type Users, UsersList } from "./users-list";
 
 const H = "mb-2 text-xs font-medium text-muted-foreground";
 
 /** SKILL.md under the Overview: always Rendered (the file view follows the toggle). */
-function SkillMd() {
+function SkillMd({ hookCount }: { hookCount: number }) {
   const root = useFileRoot();
   const [, setView] = useMarkdownView();
   const view = useQuery(openFileQuery(root, "SKILL.md")).data?.view;
@@ -48,7 +48,7 @@ function SkillMd() {
           </Link>
         </p>
       )}
-      <RenderedMarkdown path="SKILL.md" text={text} />
+      <RenderedMarkdown path="SKILL.md" text={text} hookCount={hookCount} />
     </section>
   );
 }
@@ -92,7 +92,7 @@ export function SkillOverview({ group, name }: { group: string; name: string }) 
             <UsersList users={detail.users} />
           </section>
         )}
-      <SkillMd />
+      <SkillMd hookCount={detail?.hooks.length ?? 0} />
     </div>
   );
 }

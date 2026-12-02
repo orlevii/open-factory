@@ -194,7 +194,7 @@ test("forceSource shows the source, its diagnostics and no toggle", () => {
     </FileRootProvider>,
   );
   expect(screen.getByText("the source")).toBeInTheDocument();
-  expect(screen.getByText(/Line 3:/)).toHaveTextContent("bad name");
+  expect(screen.getByText("SKILL.md frontmatter doesn't parse: bad name")).toBeInTheDocument();
   expect(screen.queryByRole("radio", { name: "Source" })).not.toBeInTheDocument();
 });
 

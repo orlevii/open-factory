@@ -28,7 +28,12 @@ export function NothingHere({ path, parentExists }: { path: string; parentExists
     <div className="grid max-w-xl gap-3 py-2">
       <h2 className={heading}>Nothing at this path</h2>
       {settled && deepest !== undefined && (
-        <Button asChild variant="ghost" size="sm" className="w-fit underline underline-offset-4">
+        <Button
+          asChild
+          variant="ghost"
+          size="sm"
+          className="-ml-2.5 w-fit underline underline-offset-4"
+        >
           <Link {...root.href(deepest)}>
             Open {deepest === "" ? root.label : visibleControls(nameOf(deepest))}
           </Link>

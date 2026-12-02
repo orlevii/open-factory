@@ -177,6 +177,16 @@ test("the facts say who uses the skill and that it runs code", async () => {
   expect(screen.getByText(/Runs code \(2 hooks\)/)).toBeInTheDocument();
 });
 
+test("the Overview's frontmatter table counts the hooks the Runs code section shows", async () => {
+  const api = serve("host", "tdd", RICH);
+  api.on("GET /api/library/skills/host/tdd/file?path=SKILL.md", () =>
+    json(textFile("SKILL.md", '---\nname: tdd\nhooks: {"Stop": []}\n---\n# Heading', "h0")),
+  );
+  renderApp("/skills/host/tdd", alice);
+  expect(await screen.findByText("2 hooks · shown above")).toBeInTheDocument();
+  expect(screen.getByText("tdd", { selector: "td *, td" })).toBeInTheDocument();
+});
+
 test("a skill with no users says so", async () => {
   serve("host", "tdd");
   renderApp("/skills/host/tdd", alice);
@@ -530,6 +540,17 @@ test("a failed Fetch again offers Retry", async () => {
   expect(await screen.findByRole("button", { name: "Retry" })).toBeInTheDocument();
 });
 
+test("a failed Fetch again replaces Fetch again with Retry", async () => {
+  const api = serve("source:s1", "gh", MISSING);
+  api.on("POST /api/library/sources/s1/fetch", () =>
+    apiError(502, "fetch_failed", "GitHub is unreachable"),
+  );
+  renderApp("/skills/source%3As1/gh", alice);
+  await userEvent.click(await screen.findByRole("button", { name: "Fetch again" }));
+  await screen.findByRole("button", { name: "Retry" });
+  expect(screen.queryByRole("button", { name: "Fetch again" })).toBeNull();
+});
+
 test("a failed Fetch again neutralises hostile characters in the server's message", async () => {
   const api = serve("source:s1", "gh", MISSING);
   api.on("POST /api/library/sources/s1/fetch", () =>
@@ -546,21 +567,22 @@ test("a failed Fetch again neutralises hostile characters in the server's messag
 test("a frontmatter error opens SKILL.md in Source", async () => {
   serve("host", "tdd", { frontmatterError: "bad indent at line 2" });
   renderApp("/skills/host/tdd/SKILL.md", alice);
-  await screen.findByText("Line 1:");
+  await screen.findByText("SKILL.md frontmatter doesn't parse: bad indent at line 2");
   expect(screen.queryByRole("radio", { name: "Rendered" })).toBeNull();
 });
 
 test("a frontmatter error puts its message on line 1 of SKILL.md", async () => {
   serve("host", "tdd", { frontmatterError: "bad indent at line 2" });
   renderApp("/skills/host/tdd/SKILL.md", alice);
-  expect(await screen.findByText("Line 1:")).toBeInTheDocument();
-  expect(screen.getByText("bad indent at line 2")).toBeInTheDocument();
+  expect(
+    await screen.findByText("SKILL.md frontmatter doesn't parse: bad indent at line 2"),
+  ).toBeInTheDocument();
 });
 
 test("a frontmatter error's diagnostic neutralises hostile characters", async () => {
   serve("host", "tdd", { frontmatterError: "bad\u202Eindent\u200B" });
   renderApp("/skills/host/tdd/SKILL.md", alice);
-  expect(await screen.findByText("bad⟨U+202E⟩indent⟨U+200B⟩")).toBeInTheDocument();
+  expect(await screen.findByText(/bad⟨U\+202E⟩indent⟨U\+200B⟩/)).toBeInTheDocument();
 });
 
 test("the Overview names a frontmatter that doesn't parse", async () => {

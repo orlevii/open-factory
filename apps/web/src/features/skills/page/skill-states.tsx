@@ -1,6 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { CircleAlert } from "lucide-react";
 import { ErrorLine } from "@/components/error-line";
 import { Button } from "@/components/ui/button";
 import { visibleControls } from "@/components/untrusted-text";
@@ -33,26 +32,26 @@ function FetchAgain({ sourceId }: { sourceId: string }) {
     // Returned, so the button stays "Fetching…" until the detail and the Library have re-read.
     onSuccess: () => qc.invalidateQueries({ queryKey: ["library"] }),
   });
+  // One button: Fetch again, Fetching… while it runs; after a failure the error line's Retry replaces it.
+  if (fetchAgain.isError)
+    return (
+      <ErrorLine
+        text={visibleControls(fetchAgain.error.message)}
+        onRetry={() => fetchAgain.mutate()}
+      />
+    );
   return (
-    <div className="grid justify-items-start gap-2">
-      <Button
-        variant="outline"
-        aria-disabled={fetchAgain.isPending}
-        onClick={() => !fetchAgain.isPending && fetchAgain.mutate()}
-      >
-        {fetchAgain.isPending ? (
-          <Pending label="Fetching…" since={fetchAgain.submittedAt} />
-        ) : (
-          FORM_MSG.fetchAgain
-        )}
-      </Button>
-      {fetchAgain.isError && (
-        <ErrorLine
-          text={visibleControls(fetchAgain.error.message)}
-          onRetry={() => fetchAgain.mutate()}
-        />
+    <Button
+      variant="outline"
+      aria-disabled={fetchAgain.isPending}
+      onClick={() => !fetchAgain.isPending && fetchAgain.mutate()}
+    >
+      {fetchAgain.isPending ? (
+        <Pending label="Fetching…" since={fetchAgain.submittedAt} />
+      ) : (
+        FORM_MSG.fetchAgain
       )}
-    </div>
+    </Button>
   );
 }
 
@@ -99,17 +98,5 @@ export function SkillUnavailable({
       <p className="text-sm">{unavailableSentence(state, detail, notFetched)}</p>
       {sourceId !== undefined && <FetchAgain sourceId={sourceId} />}
     </div>
-  );
-}
-
-/** SKILL.md has a `---` block that doesn't parse. */
-export function FrontmatterError({ error }: { error: string }) {
-  return (
-    <p className="flex items-start gap-2 text-[0.8125rem]">
-      <CircleAlert aria-hidden="true" className="mt-px size-3.5 shrink-0 text-destructive" />
-      <span className="min-w-0 [overflow-wrap:anywhere]">
-        {`SKILL.md frontmatter doesn't parse: ${visibleControls(error)}`}
-      </span>
-    </p>
   );
 }

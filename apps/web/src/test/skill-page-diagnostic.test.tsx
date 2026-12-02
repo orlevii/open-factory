@@ -13,7 +13,7 @@ vi.mock("@/lib/ws", () => ({
 
 Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
 
-test("a SKILL.md whose front matter doesn't parse shows Line 1 with hostile characters as tokens", async () => {
+test("a SKILL.md whose front matter doesn't parse shows the frontmatter error with hostile characters as tokens", async () => {
   stubPageWidth(1440);
   Element.prototype.scrollIntoView = vi.fn();
   localStorage.clear();
@@ -34,7 +34,7 @@ test("a SKILL.md whose front matter doesn't parse shows Line 1 with hostile char
       json(textFile("SKILL.md", "---\nname: [x\n---\n# x\n", "h0")),
   });
   renderApp("/skills/host/tdd/SKILL.md", alice);
-  const line = await screen.findByText(/^Line 1:/);
-  expect(line).toHaveTextContent("Line 1: bad⟨U+202E⟩indent⟨U+200B⟩");
+  const line = await screen.findByText(/^SKILL\.md frontmatter doesn't parse:/);
+  expect(line).toHaveTextContent("SKILL.md frontmatter doesn't parse: bad⟨U+202E⟩indent⟨U+200B⟩");
   expect(line.textContent).not.toContain("‮");
 });

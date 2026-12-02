@@ -37,10 +37,13 @@ const notFound = () => new ApiError(404, "path_not_found", "That path isn't in t
 /** The skill's regular files: the first 2,000 (sorted, `.git` and links left out) are shown, the rest only counted. */
 export async function walkSkill(dir: string): Promise<SkillWalk> {
   const walk: SkillWalk = { shown: new Set(), folders: new Set([""]), total: 0 };
+  // Every entry looked at (folders too) counts toward the cap, so a tree of empty folders can't be walked unbounded.
+  let visited = 0;
   const visit = async (abs: string, rel: string): Promise<void> => {
     const entries = await readdir(abs, { withFileTypes: true }).catch(() => []);
     for (const e of entries.sort((a, b) => byName(a.name, b.name))) {
-      if (walk.total >= TOTAL_COUNT_CAP) return;
+      if (walk.total >= TOTAL_COUNT_CAP || visited >= TOTAL_COUNT_CAP) return;
+      visited++;
       if (isGit(e.name)) continue;
       const r = rel === "" ? e.name : `${rel}/${e.name}`;
       if (e.isDirectory()) await visit(path.join(abs, e.name), r);
@@ -137,9 +140,16 @@ async function openNoFollow(dir: string, rel: string) {
     throw e;
   }
   try {
+    // Residual window: Node has no openat, so the open above resolves `abs` from the root. A folder swapped for a link
+    // between the lstat walk and the open is caught here (real path differs), and a file swapped after the open by
+    // the identity check (dev/ino of the handle vs the path). A swap that is restored around the open itself, or
+    // between this check and the reads, can't be closed from Node; that needs a writer inside the skill folder.
     const expected = path.join(await realpath(dir), ...segments);
     if ((await realpath(abs).catch(() => undefined)) !== expected) throw notFound();
-    return { fh, segments, st: await fh.stat() };
+    const st = await fh.stat();
+    const now = await lstat(abs).catch(() => undefined);
+    if (!now || now.dev !== st.dev || now.ino !== st.ino) throw notFound();
+    return { fh, segments, st };
   } catch (e) {
     await fh.close();
     throw e;

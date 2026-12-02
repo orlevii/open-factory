@@ -130,7 +130,7 @@ const textOf = (content: unknown): string => {
     .join("\n");
 };
 
-const TRACKED_TOOLS = new Set(["Bash", "Monitor", "Agent", "Task"]);
+const TRACKED_TOOLS = new Set(["Bash", "Monitor", "Agent"]);
 /** Tools whose result detail needs their input (a path, the written content, a search mode). */
 const DETAIL_TOOLS = new Set(["Edit", "MultiEdit", "Write", "Grep", "Glob"]);
 const MAX_TOOL_INPUTS = 200;
@@ -207,7 +207,7 @@ function backgroundStarted(e: Json, s: MapperState): HarnessEvent {
       ...(typeof timeout === "number" ? { timeoutMs: timeout } : {}),
     };
   }
-  if (name === "Agent" || name === "Task") {
+  if (name === "Agent") {
     const t = field(input, "subagent_type");
     if (typeof t === "string") subagentType ??= t;
   }

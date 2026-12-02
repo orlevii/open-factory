@@ -15,7 +15,6 @@ test.each([
   ["TodoWrite", "plan"],
   ["Agent", "subagent"],
   ["mcp__github__create_issue", "mcp"],
-  ["Task", "other"],
   ["Monitor", "other"],
   ["BashOutput", "other"],
   ["KillShell", "other"],

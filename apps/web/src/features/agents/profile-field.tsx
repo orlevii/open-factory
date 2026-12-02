@@ -1,4 +1,5 @@
 import {
+  type HarnessId,
   isStrictEnvDisplayName,
   type ProfileConfig,
   type ProfileIssue,
@@ -16,7 +17,7 @@ import {
 } from "react";
 import { FieldShell } from "@/components/field-shell";
 import { Combobox, type ComboOption } from "@/components/ui/combobox";
-import { UntrustedProse } from "@/components/untrusted-text";
+import { visibleControls } from "@/components/untrusted-text";
 import { secretNotSet } from "@/features/config/messages";
 import { renderProfileOption } from "@/features/profiles/profile-name";
 import { type InlineAdd, InlineAddTrigger } from "@/features/sheets/inline-add";
@@ -30,17 +31,20 @@ export type ProfileOption = {
   displayName: string;
   description: string;
   errors: number;
+  /** Absent only when profile.yaml doesn't parse. */
+  harness?: HarnessId | undefined;
 };
 
 const linkClass =
   "text-foreground underline underline-offset-4 decoration-muted-foreground hover:decoration-ring";
 
-const NONE: ComboOption = { value: "", label: "None", fixed: true };
-const NO_PROFILE_HELP = "None: a blank agent. Add its role in Configure.";
+const BLANK: ComboOption = { value: "", label: "Blank", fixed: true };
+const BLANK_HELP = "Blank: set its role later in Configure.";
+const NO_DESCRIPTION = "No description.";
 
 /**
- * New agent's From profile (spec §13.1) on `FieldShell`: a Combobox whose options show the display name with the
- * description as the second line, and a fixed `None` option (a blank agent); profiles with errors are listed
+ * New agent's Start from (spec §13.1) on `FieldShell`: a Combobox of every profile of every harness, each option showing
+ * the harness mark, the display name and the description as the second line, and a fixed `Blank` option; profiles with errors are listed
  * disabled. It is not rendered when no profile exists, so there is never an empty picker. With every profile broken,
  * a link to fix them stands in. `onBlur` runs when the trigger loses focus with the list closed (with its event), and
  * when the list closes (after the pick has rendered, with none).
@@ -83,7 +87,7 @@ export function ProfileField({
   const broken = profiles.filter((p) => p.errors > 0);
   const options = useMemo(
     () => [
-      NONE,
+      BLANK,
       ...profiles.map(
         (p): ComboOption =>
           p.errors > 0
@@ -98,14 +102,20 @@ export function ProfileField({
     [profiles],
   );
   if (profiles.length === 0) return null;
+  const harnessOf = new Map(profiles.map((p) => [p.name, p.harness]));
   const picked = ready.some((p) => p.name === value);
+  // The picked profile's description is the help line under the select, wrapping, never cut. Profile text is
+  // untrusted: its invisible and bidi characters show as tokens.
+  const description = visibleControls(
+    profiles.find((p) => p.name === value)?.description?.trim() ?? "",
+  );
   return (
     <FieldShell
       name="profile"
-      label="From profile"
+      label="Start from"
       plainLabel={ready.length === 0}
       error={error}
-      help={picked ? undefined : NO_PROFILE_HELP}
+      help={picked ? description || NO_DESCRIPTION : BLANK_HELP}
       describedBy={describedBy}
       below={children}
     >
@@ -137,16 +147,18 @@ export function ProfileField({
         ) : (
           <Combobox
             id={a.id}
-            aria-label="From profile"
+            aria-label="Start from"
             aria-invalid={a.invalid || undefined}
             aria-describedby={a.describedBy}
-            // A name no ready profile has (an unknown or broken `profile`) shows as None.
+            // A name no ready profile has (an unknown or broken `profile`) shows as Blank.
             value={picked ? value : ""}
             onValueChange={onChange}
             options={options}
-            placeholder="None"
+            placeholder="Blank"
             emptyText="No profile matches."
-            renderOption={(o) => renderProfileOption(o, fullAccess?.has(o.value))}
+            renderOption={(o) =>
+              renderProfileOption(o, fullAccess?.has(o.value), harnessOf.get(o.value))
+            }
             onOpen={() => {
               opened.current = true;
               setListOpen(true);
@@ -160,8 +172,8 @@ export function ProfileField({
   );
 }
 
-/** What the chosen profile brings: its description in full (touch has no `title`), then the warnings that would stop
- *  its agents starting: the validator's runtime warning and secrets that aren't set, each with "Add secret" (§7.3)
+/** What the chosen profile brings that no field shows (its description is the select's help line): its skills and
+ *  secrets, then the warnings that would stop its agents starting: the validator's runtime warning and secrets that aren't set, each with "Add secret" (§7.3)
  *  when the form can stack that sheet. */
 export function ProfileSummary({
   config,
@@ -182,9 +194,8 @@ export function ProfileSummary({
     .map((i) => i.message);
   // Only names plain enough to echo (spec §6): a token pasted as a name is never shown.
   const shownSecretEnvs = Object.keys(config.secrets).filter(isStrictEnvDisplayName).sort();
+  // Runtime and model are the form's own fields; what is left is what no field shows.
   const parts = [
-    config.runtime === "docker" ? "Docker" : config.runtime === "local" ? "Unsandboxed" : "",
-    config.model && `model ${config.model}`,
     config.skills.length > 0 && (
       <>
         skills:{" "}
@@ -199,6 +210,14 @@ export function ProfileSummary({
     ),
     shownSecretEnvs.length > 0 && `secrets: ${shownSecretEnvs.join(", ")}`,
   ].filter(Boolean);
+  // Nothing to say: no empty box, so no dead gap under the field.
+  if (
+    parts.length === 0 &&
+    runtimeWarnings.length === 0 &&
+    missingSecrets.length === 0 &&
+    !secretForm
+  )
+    return null;
   const joined = parts.map((part, i) => (
     // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list of fragments
     <Fragment key={i}>
@@ -208,11 +227,6 @@ export function ProfileSummary({
   ));
   return (
     <div id="profile-summary" className="grid gap-1 text-[0.8125rem] leading-[1.125rem]">
-      {config.description && (
-        <p className="text-muted-foreground [overflow-wrap:anywhere]">
-          <UntrustedProse text={config.description} />
-        </p>
-      )}
       {parts.length > 0 && <p className="text-muted-foreground">{joined}</p>}
       {runtimeWarnings.map((w) => (
         <Warning key={w}>{w}</Warning>

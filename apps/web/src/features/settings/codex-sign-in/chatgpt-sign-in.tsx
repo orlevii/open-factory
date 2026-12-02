@@ -123,7 +123,6 @@ function Before() {
         >
           Start sign-in
         </Button>
-        <UntestedBadge />
       </div>
     </>
   );

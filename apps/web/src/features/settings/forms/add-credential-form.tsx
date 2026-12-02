@@ -15,11 +15,13 @@ import { FormField } from "@/components/form-field";
 import { useOutcome } from "@/components/forms/form-outcome";
 import { useFieldErrors } from "@/components/forms/use-field-errors";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Skeleton } from "@/components/ui/skeleton";
 import { notify } from "@/components/ui/toaster";
-import { HarnessField } from "@/features/agents/harness-field";
+import { HarnessPicker } from "@/features/harnesses/harness-picker";
+import { useHarnessOptions } from "@/features/harnesses/use-harness-options";
 import { createCredential, credentialsQueryOptions } from "@/features/settings/api";
 import { codexSignInQueryOptions } from "@/features/settings/codex-sign-in/api";
-import { ChatgptSignIn } from "@/features/settings/codex-sign-in/chatgpt-sign-in";
+import { ChatgptSignIn, UntestedBadge } from "@/features/settings/codex-sign-in/chatgpt-sign-in";
 import { isLiveCreate, signInQueryOptions } from "@/features/settings/sign-in/api";
 import { SignInPanel } from "@/features/settings/sign-in/sign-in-panel";
 import { useSignIn } from "@/features/settings/sign-in/use-sign-in";
@@ -49,6 +51,9 @@ const METHODS: readonly { value: Method; label: string }[] = [
   // Codex only, offered while the server says device sign-in is available (not a harness credential kind of its own list).
   { value: "chatgpt", label: "Sign in with ChatGPT" },
 ];
+/** Under the ChatGPT entry of the Method list, beside its Untested · beta badge. */
+const CHATGPT_ROW_HELP =
+  "Device sign-in is a ChatGPT beta: enable it in ChatGPT's security settings first. It hasn't been tested with a real account yet.";
 const KIND_OF: Record<PasteMethod, CredentialKind> = {
   paste_token: "oauth_token",
   api_key: "api_key",
@@ -63,11 +68,6 @@ const CLAUDE: { id: HarnessId; credentialKinds: readonly CredentialKind[] } = {
   id: "claude",
   credentialKinds: ["oauth_token", "api_key"],
 };
-type OfferedHarness = {
-  id: HarnessId;
-  label: string;
-  credentialKinds: readonly CredentialKind[];
-};
 /** Module-level, so the `select` is stable and its result structurally shared. */
 const formView = (d: { available: boolean; attempt: AttemptView | null }) => ({
   restoring: isLiveCreate(d),
@@ -79,7 +79,7 @@ export function AddCredentialForm({
   existing,
   embed,
   harness: fixed = CLAUDE,
-  harnesses,
+  pick,
   onDone,
   onCancel,
 }: {
@@ -89,8 +89,8 @@ export function AddCredentialForm({
   embed?: EmbedProps;
   /** The harness the credential is for (default Claude Code): its kinds decide the Methods offered. */
   harness?: { id: HarnessId; credentialKinds: readonly CredentialKind[] };
-  /** Settings: the harnesses to choose from (a Harness choice, or a read-only line for one); it overrides `harness`. */
-  harnesses?: readonly OfferedHarness[];
+  /** Settings and the setup sheet: the Harness is chosen from the installed ones; without it `harness` is fixed. */
+  pick?: true;
   onDone(c: CredentialSummary): void;
   onCancel(): void;
 }) {
@@ -102,9 +102,12 @@ export function AddCredentialForm({
     METHODS.find((m) => m.value === embed?.start.method)?.value,
   );
   // Each paste method keeps its own value across switches.
-  const [values, setValues] = useState<Record<PasteMethod, string>>({
-    paste_token: "",
-    api_key: "",
+  // A value belongs to the harness it was typed for; `valuesFor` lets a later change of harness drop it.
+  const [stored, setStored] = useState<{
+    harness?: HarnessId;
+    values: Record<PasteMethod, string>;
+  }>({
+    values: { paste_token: "", api_key: "" },
   });
   // A transient verification problem: described under the token but not invalid.
   const [warning, setWarning] = useState<string>();
@@ -116,8 +119,17 @@ export function AddCredentialForm({
   const { data: view } = useQuery({ ...signInQueryOptions, select: formView });
   const restoring = view?.restoring ?? false;
   const available = view?.available ?? true;
+  const { options, pending: optionsPending, preferred, remember } = useHarnessOptions();
   const [pickedHarness, setPickedHarness] = useState<HarnessId>();
-  const harness = harnesses?.find((h) => h.id === pickedHarness) ?? harnesses?.[0] ?? fixed;
+  const pickedId = pickedHarness ?? preferred;
+  const harness =
+    pick && pickedId
+      ? { id: pickedId, credentialKinds: HARNESSES[pickedId].credentialKinds }
+      : fixed;
+  // A value typed for another harness is not this one's: it reads as empty (never POSTed to the wrong provider).
+  const values = stored.harness === harness.id ? stored.values : { paste_token: "", api_key: "" };
+  // `pick` waits for the harness list (a failed one is not waited for): until then which harness this is isn't known, so nothing is asked for.
+  const harnessPending = pick !== undefined && optionsPending;
   // Derived in render: unavailable sign-in falls back to Paste a token, so no footer shows a dead primary (R1).
   // Codex's ChatGPT sign-in is offered by the sign-in route's own answer; a failed or pending GET offers nothing.
   const { data: codexStatus } = useQuery({
@@ -159,6 +171,7 @@ export function AddCredentialForm({
   // Both paths (paste and sign-in) add a credential: the first-run state changes for Settings, the sheet and New agent.
   const done = (c: CredentialSummary) => {
     void qc.invalidateQueries({ queryKey: setupQueryOptions.queryKey });
+    if (pick) remember(c.harness);
     onDone(c);
   };
   // The panel has settled the credential on the server: the list has it, the form hands it to its host.
@@ -277,23 +290,28 @@ export function AddCredentialForm({
         spellCheck={false}
         className="font-mono"
       />
-      {harnesses && harnesses.length > 0 ? (
-        <HarnessField
+      {pick && options ? (
+        <HarnessPicker
           value={harness.id}
           onChange={(id) => {
             setPickedHarness(id);
             // A key typed for one provider must never be submitted to the other's verify.
-            setValues({ paste_token: "", api_key: "" });
+            setStored({ harness: id, values: { paste_token: "", api_key: "" } });
             setWarning(undefined);
             f.change("value");
           }}
-          harnesses={harnesses}
+          options={options}
           disabled={methodLocked || chatgptLive}
           describedBy={chatgptLive ? lockId : undefined}
         />
       ) : null}
       {/* Embedded, one Method is no choice: no control. Settings always lists the kinds of the harness. */}
-      {methods.length > 1 || (harnesses && methods.length === 1) ? (
+      {harnessPending ? (
+        <div role="status" aria-label="Loading harnesses" className="grid gap-3">
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
+        </div>
+      ) : methods.length > 1 || (pick && methods.length === 1) ? (
         <FieldShell
           name="credential-method"
           label="Method"
@@ -325,7 +343,13 @@ export function AddCredentialForm({
                     disabled={methodLocked || chatgptLive || (m.value === "sign_in" && !available)}
                   />
                   <span className="grid">
-                    {labelOf(m)}
+                    <span className="flex flex-wrap items-center gap-x-2">
+                      {labelOf(m)}
+                      {m.value === "chatgpt" ? <UntestedBadge /> : null}
+                    </span>
+                    {m.value === "chatgpt" ? (
+                      <span className="text-xs text-muted-foreground">{CHATGPT_ROW_HELP}</span>
+                    ) : null}
                     {hintOf(m.value) && (
                       <span className="text-xs text-muted-foreground">{hintOf(m.value)}</span>
                     )}
@@ -336,7 +360,7 @@ export function AddCredentialForm({
           )}
         </FieldShell>
       ) : null}
-      {method === "chatgpt" ? (
+      {harnessPending ? null : method === "chatgpt" ? (
         <ChatgptSignIn
           key={harness.id}
           purpose="create"
@@ -354,7 +378,7 @@ export function AddCredentialForm({
           label={cap(valueNoun(KIND_OF[method]))}
           value={values[method]}
           onChange={(v) => {
-            setValues((old) => ({ ...old, [method]: v }));
+            setStored({ harness: harness.id, values: { ...values, [method]: v } });
             setWarning(undefined);
             f.change("value");
           }}

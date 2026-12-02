@@ -11,7 +11,7 @@ import {
 import { COLLAPSE_EVENT, EMBEDDED_ATTR } from "@/components/forms/embedded";
 import { FormOutcome, type Outcome, showsNotice } from "@/components/forms/form-outcome";
 import { Button } from "@/components/ui/button";
-import { SheetBody, SheetFooter } from "@/components/ui/sheet";
+import { SheetBody, SheetFooter, useSheetMobile } from "@/components/ui/sheet";
 import { Spinner } from "@/components/ui/spinner";
 import { InlineForm } from "@/features/settings/shared";
 import { isMobileNow } from "@/hooks/use-mobile";
@@ -118,6 +118,7 @@ export function FormFrame({
   // keyboard doesn't rise mid-slide; desktop the field a prefilled form names, else its first field.
   // (`reveal` only scrolls an inline form into view, which a sheet doesn't need.)
   const form = useRef<HTMLElement | null>(null);
+  const mobile = useSheetMobile();
   // One ref callback sets the internal ref and the caller's, for the sheet's own <form>, the embedded group and (via
   // InlineForm) the inline form.
   const setForm = useCallback(
@@ -264,6 +265,23 @@ export function FormFrame({
       </InlineForm>
     );
   }
+  const closeButton = (
+    <Button type="button" variant="ghost" data-skip-validate onClick={onCancel}>
+      Close
+    </Button>
+  );
+  const submitButton = hideSubmit ? null : (
+    <Button
+      type="submit"
+      aria-disabled={pending || submitDisabled || undefined}
+      aria-describedby={submitDisabled && showsNotice(outcome) ? noticeId : undefined}
+      className={submitClassName}
+    >
+      {pending && <Spinner />}
+      {pending ? pendingLabel : submitLabel}
+      {pending && pendingExtra}
+    </Button>
+  );
   return (
     <form
       ref={setForm}
@@ -288,21 +306,8 @@ export function FormFrame({
             {left}
           </div>
         )}
-        <Button type="button" variant="ghost" data-skip-validate onClick={onCancel}>
-          Close
-        </Button>
-        {hideSubmit ? null : (
-          <Button
-            type="submit"
-            aria-disabled={pending || submitDisabled || undefined}
-            aria-describedby={submitDisabled && showsNotice(outcome) ? noticeId : undefined}
-            className={submitClassName}
-          >
-            {pending && <Spinner />}
-            {pending ? pendingLabel : submitLabel}
-            {pending && pendingExtra}
-          </Button>
-        )}
+        {mobile ? submitButton : closeButton}
+        {mobile ? closeButton : submitButton}
       </SheetFooter>
     </form>
   );

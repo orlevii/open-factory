@@ -89,12 +89,22 @@ export function SheetFormFooter({
   );
   // A phone drawer stacks full width: the action first, Close last at the bottom (DESIGN.md Overlays). DOM order
   // follows, so Tab order matches what is seen.
+  // With an aside (a kept draft), the aside and Close share one row so the footer is not three tall rows.
   return mobile ? (
     <SheetFooter className="pt-2">
       {line}
       {submit}
-      {aside}
-      {close}
+      {aside ? (
+        <div
+          data-slot="footer-secondary-row"
+          className="grid grid-cols-[1fr_auto] items-center gap-2"
+        >
+          {aside}
+          {close}
+        </div>
+      ) : (
+        close
+      )}
     </SheetFooter>
   ) : (
     <SheetFooter className="pt-2">

@@ -47,8 +47,10 @@ export function MoreOptions({
             onOpenChange(!open);
           }}
           className={cn(
-            "inline-flex h-7 items-center gap-1 rounded-md px-1 font-medium text-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring",
+            "-ml-1 inline-flex h-7 items-center gap-1 rounded-md px-1 font-medium text-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring",
             IN_FORM,
+            // The coarse padding would push the chevron off the field edge: the gutter starts it.
+            "pointer-coarse:px-1",
           )}
         >
           <ChevronRight

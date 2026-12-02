@@ -11,7 +11,12 @@ import { harnessIdSchema } from "./harnesses/index.ts";
 import { MSG } from "./messages.ts";
 import { modelSchema } from "./models.ts";
 import { nameSchema } from "./names.ts";
-import { acknowledgedRiskSchema, effortSchema, profileIssueSchema } from "./profiles.ts";
+import {
+  acknowledgedRiskSchema,
+  effortSchema,
+  imageRefSchema,
+  profileIssueSchema,
+} from "./profiles.ts";
 import { normaliseRef } from "./ref.ts";
 import { liveCronSchema } from "./schedules.ts";
 
@@ -272,7 +277,8 @@ export const terminateAgentToolSchema = z.strictObject({ target: z.string().min(
  * Create copies the profile into the agent's `config/` (spec §8.1). Profile stays required until fast create (PR 5).
  * `displayName` unset: the handle (spec §5.2: a profile's display name labels the profile, not its agents).
  * `description` unset or empty: the profile's. `credential` unset: the pick, else the only credential, else refused.
- * `runtime` unset: the body's, else the profile's, else docker; fixed from then on.
+ * `runtime` unset: the body's, else the profile's, else docker; fixed from then on. `null` on `image`, `model` or
+ * `effort` removes the profile's own; `description: ""` is an explicit empty description over the profile's.
  */
 export const createAgentBodySchema = z.object({
   profile: nameSchema.optional(),
@@ -283,9 +289,10 @@ export const createAgentBodySchema = z.object({
   description: z.string().trim().max(500).optional(),
   reportsTo: managerRefSchema,
   credential: nameSchema.optional(),
-  /** Written to agent.yaml when given; unset is the harness's default (the profile's, with a profile). */
-  model: modelSchema.optional(),
-  effort: effortSchema.optional(),
+  /** Written to agent.yaml when given; unset keeps the profile's (or the default), `null` removes the profile's. */
+  image: imageRefSchema.nullable().optional(),
+  model: modelSchema.nullable().optional(),
+  effort: effortSchema.nullable().optional(),
   projects: z.array(nameSchema).optional(),
   kits: z.array(nameSchema).optional(),
   maySpawn: z.array(nameSchema).optional(),

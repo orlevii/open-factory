@@ -524,6 +524,14 @@
   align-content: start;
   min-width: 0;
 }
+/* Create forms: the closed handle line sits in the Display name's reserved note slot, 4px under the input. When that
+   note has something to say (an error, "From x.") the line returns to its own row below it, so nothing overlaps. */
+.handle-line {
+  margin-top: -1.875rem;
+}
+[data-field]:has(> .field-note > [data-shown]) + .handle-line {
+  margin-top: 0;
+}
 /* The invalid edge arrives with the note (150ms) and leaves with it (100ms). */
 .field-edge-transition {
   transition-property: border-color, background-color, color;

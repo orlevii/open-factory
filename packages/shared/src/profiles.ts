@@ -33,10 +33,7 @@ const IMAGE_REF = new RegExp(
     "(?:@sha256:[0-9a-f]{64})?$",
 );
 /** An image reference only (no `..`, whitespace, `?` or `#`): it reaches Docker API paths that aren't encoded. */
-export const imageRefSchema = z
-  .string()
-  .max(255)
-  .regex(IMAGE_REF, "Use a Docker image reference, like ghcr.io/org/image:tag.");
+export const imageRefSchema = z.string().max(255).regex(IMAGE_REF, "Not a valid image reference.");
 
 export const PROFILE_DESCRIPTION_MSG = {
   empty: "Add a one-line description.",

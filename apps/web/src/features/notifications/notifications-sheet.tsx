@@ -1,10 +1,11 @@
 import { ApiError, apiFetch, type PushDevice, type pushDevicesSchema } from "@open-factory/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { cn } from "cn";
 import { CircleAlert } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
-import { SheetBody } from "@/components/ui/sheet";
+import { SheetBody, useSheetMobile } from "@/components/ui/sheet";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { notify } from "@/components/ui/toaster";
@@ -26,9 +27,9 @@ import type { Platform, Unsupported } from "./support";
 type Of<K extends PushState["kind"]> = Extract<PushState, { kind: K }>;
 
 const BLOCKED_WHERE: Record<Platform, string> = {
-  ios: "Settings › Notifications › Open Factory",
-  android: "Site settings › Notifications",
-  desktop: "the lock icon in the address bar",
+  ios: "On iPhone: Settings › Notifications › Open Factory.",
+  android: "In Chrome: Site settings › Notifications.",
+  desktop: "Use the icon at the left of the address bar.",
 };
 const UNSUPPORTED: Record<Unsupported, string> = {
   insecure: "Notifications need a secure (https) connection.",
@@ -72,10 +73,10 @@ function helpOf(s: PushState): ReactNode {
   return (HELP[s.kind] as (s: PushState) => ReactNode)(s);
 }
 
-export default function NotificationsSheet(_props: BodyProps<{ kind: "notifications" }>) {
+export default function NotificationsSheet({ close }: BodyProps<{ kind: "notifications" }>) {
   return (
     <SheetBody className="flex flex-col gap-6">
-      <ThisDevice />
+      <ThisDevice close={close} />
       {WHAT_YOU_GET}
       <OtherDevices />
     </SheetBody>
@@ -84,7 +85,7 @@ export default function NotificationsSheet(_props: BodyProps<{ kind: "notificati
 
 const sectionLabel = "text-xs font-medium text-muted-foreground";
 
-function ThisDevice() {
+function ThisDevice({ close }: { close: () => void }) {
   const state = usePushState();
   const settled = useSyncSettled();
   const [name] = useState(() => deviceName());
@@ -92,6 +93,7 @@ function ThisDevice() {
   const helpId = `${id}-help`;
   const pending = state.kind === "turning-on";
   const gated = !settled && state.kind !== "unsupported";
+  const mobile = useSheetMobile();
   const locked = state.kind === "blocked" || state.kind === "install-first";
   return (
     <section aria-labelledby={`${id}-h`} className="flex flex-col gap-2">
@@ -114,38 +116,42 @@ function ThisDevice() {
           />
         </div>
       )}
-      <div id={helpId} className="min-h-5 text-sm text-muted-foreground">
+      {/* On a phone the drawer is as tall as its content, so a state change would move the switch under
+          the finger: the help and the action row below keep the room the tallest state needs (the help
+          is three lines at 375 (blocked: two and a platform line), plus one 32px row). */}
+      <div id={helpId} className={cn("text-sm text-muted-foreground", mobile && "min-h-16")}>
         {!gated && helpOf(state)}
       </div>
-      {!gated && state.kind === "install-first" && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="-ml-2.5 self-start"
-          onClick={openAddToHome}
-        >
-          Show me how
-        </Button>
-      )}
-      {settled && state.kind === "on" && <SendTest />}
+      <div className={cn(mobile && "min-h-8")}>
+        {!gated && state.kind === "install-first" && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="-ml-2.5 self-start"
+            onClick={() => {
+              close();
+              openAddToHome();
+            }}
+          >
+            Show me how
+          </Button>
+        )}
+        {settled && state.kind === "on" && <SendTest />}
+      </div>
     </section>
   );
 }
 
-const TEST_RESULT = {
-  sent: "Sent. Nothing arrived? Check your device's notification settings.",
-  gone: "This device isn't registered any more. Turn notifications off and on again.",
-  error: "Couldn't send the test. Try again.",
-} as const;
-
 function SendTest() {
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<keyof typeof TEST_RESULT>();
+  const [result, setResult] = useState<"sent" | "error">();
   const send = async () => {
     setBusy(true);
     setResult(undefined);
-    setResult(await sendTest());
+    const outcome = await sendTest();
+    // "stopped": the store has moved to Off with its own message, and this row goes away with it.
+    setResult(outcome === "stopped" ? undefined : outcome);
     setBusy(false);
   };
   return (
@@ -156,15 +162,29 @@ function SendTest() {
         size="sm"
         className="-ml-2.5"
         aria-disabled={busy || undefined}
+        aria-busy={busy || undefined}
         onClick={() => {
           if (!busy) void send();
         }}
       >
-        Send a test
+        {busy ? (
+          <>
+            <Spinner size="text" />
+            Sending…
+          </>
+        ) : (
+          "Send a test"
+        )}
       </Button>
-      {result && (
+      {result === "sent" && (
         <p role="status" className="text-sm text-muted-foreground">
-          {TEST_RESULT[result]}
+          Sent. Nothing arrived? Check your device's notification settings.
+        </p>
+      )}
+      {result === "error" && (
+        <p role="status" className="flex items-start gap-1.5 text-sm text-muted-foreground">
+          <CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-destructive" />
+          Couldn't send the test. Try again.
         </p>
       )}
     </div>
@@ -238,7 +258,7 @@ function OtherDevices() {
           <li key={device.id} className="flex items-center justify-between gap-3 py-2">
             <div className="min-w-0">
               <p className="truncate text-sm">{label}</p>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-[13px]/[18px] text-muted-foreground">
                 {lastNotifiedLabel(device.lastNotifiedAt)}
               </p>
             </div>

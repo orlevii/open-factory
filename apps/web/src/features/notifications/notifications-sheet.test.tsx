@@ -114,12 +114,12 @@ function server(devices: Device[] = [], over: Record<string, Handler> = {}) {
 }
 
 let unbind = () => {};
-function open() {
+function open(close: () => void = () => {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   unbind = bindPushDevices(qc);
   return render(
     <QueryClientProvider client={qc}>
-      <NotificationsSheet spec={{ kind: "notifications" }} sheetId={1} close={() => {}} />
+      <NotificationsSheet spec={{ kind: "notifications" }} sheetId={1} close={close} />
     </QueryClientProvider>,
   );
 }
@@ -240,9 +240,9 @@ describe("the switch in each state", () => {
   });
 
   test.each([
-    ["iPhone", IPHONE, "Settings › Notifications › Open Factory"],
-    ["Android", ANDROID, "Site settings › Notifications"],
-    ["desktop", DESKTOP, "the lock icon in the address bar"],
+    ["iPhone", IPHONE, "On iPhone: Settings › Notifications › Open Factory."],
+    ["Android", ANDROID, "In Chrome: Site settings › Notifications."],
+    ["desktop", DESKTOP, "Use the icon at the left of the address bar."],
   ])("blocked names the %s place to allow it, as the design gives it", async (_n, ua, line) => {
     browser({ permission: "denied", ua, standalone: ua === IPHONE });
     server();
@@ -324,15 +324,39 @@ describe("Send a test", () => {
     );
   });
 
-  test("a device the server no longer knows says so", async () => {
+  test("a device the server no longer knows goes to stopped, off, with no separate message", async () => {
     browser({ existing: THIS.endpoint });
     server([THIS], { "POST /api/push/test": () => json({ error: "gone" }, 410) });
     open();
     await settle();
     await userEvent.click(await screen.findByRole("button", { name: "Send a test" }));
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "This device isn't registered any more. Turn notifications off and on again.",
-    );
+    expect(
+      await screen.findByText("Notifications on this device stopped working. Turn them on again."),
+    ).toBeInTheDocument();
+    expect(theSwitch()).not.toBeChecked();
+    expect(screen.queryByRole("button", { name: "Send a test" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/isn't registered any more/)).not.toBeInTheDocument();
+  });
+
+  test("while sending it says Sending… and ignores a second press", async () => {
+    browser({ existing: THIS.endpoint });
+    let release: () => void = () => {};
+    let posts = 0;
+    server([THIS], {
+      "POST /api/push/test": async () => {
+        posts++;
+        await new Promise<void>((r) => (release = r));
+        return json(null, 204);
+      },
+    });
+    open();
+    await settle();
+    await userEvent.click(await screen.findByRole("button", { name: "Send a test" }));
+    const pending = await screen.findByRole("button", { name: /Sending…/ });
+    await userEvent.click(pending);
+    expect(posts).toBe(1);
+    await act(async () => release());
+    expect(await screen.findByRole("button", { name: "Send a test" })).toBeInTheDocument();
   });
 
   test("a failure says so", async () => {
@@ -344,16 +368,21 @@ describe("Send a test", () => {
     expect(await screen.findByRole("status")).toHaveTextContent(
       "Couldn't send the test. Try again.",
     );
+    expect(theSwitch()).toBeChecked();
   });
 });
 
-test("Show me how opens the Add to Home Screen steps", async () => {
+test("Show me how closes the Notifications sheet first, then opens the Add to Home Screen steps", async () => {
   browser({ ua: IPHONE });
   server();
   const homeSheetOpen = renderHook(() => useAddToHomeOpen());
-  open();
+  const order: string[] = [];
+  const close = vi.fn(() => order.push(`close(home open: ${homeSheetOpen.result.current})`));
+  open(close);
   await settle();
   await userEvent.click(await screen.findByRole("button", { name: "Show me how" }));
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(order).toEqual(["close(home open: false)"]);
   expect(homeSheetOpen.result.current).toBe(true);
 });
 

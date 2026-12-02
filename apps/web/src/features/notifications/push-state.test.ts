@@ -376,10 +376,10 @@ describe("push state", () => {
   });
 
   test.each([
-    ["sent", 204, "sent"],
-    ["gone", 410, "gone"],
-    ["a server error", 502, "error"],
-  ] as const)("a test notification: %s", async (_name, status, outcome) => {
+    ["sent", 204, "sent", "on"],
+    ["gone", 410, "stopped", "stopped"],
+    ["a server error", 502, "error", "on"],
+  ] as const)("a test notification: %s", async (_name, status, outcome, kind) => {
     browser({ permission: "granted", existing: { endpoint: "https://push.example/e" } });
     const api = server([device("dev1", "https://push.example/e")], {
       "POST /api/push/test": () =>
@@ -388,6 +388,7 @@ describe("push state", () => {
     const push = await load();
     await act(() => push.syncPush());
     await expect(push.sendTest()).resolves.toBe(outcome);
+    expect(push.state().kind).toBe(kind);
     expect(api.calls.find((c) => c.url === "/api/push/test")?.body).toEqual({
       endpoint: "https://push.example/e",
     });

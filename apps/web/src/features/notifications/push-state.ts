@@ -370,10 +370,16 @@ export async function turnOff(): Promise<void> {
   set(off);
 }
 
-export async function sendTest(): Promise<"sent" | "gone" | "error"> {
+/** "gone" (the server or browser no longer holds this device's subscription) moves the switch to `stopped`. */
+export async function sendTest(): Promise<"sent" | "stopped" | "error"> {
+  const gone = () => {
+    devicesChanged();
+    if (state.kind === "on") set({ kind: "stopped" });
+    return "stopped" as const;
+  };
   try {
     const sub = await (await manager()).getSubscription();
-    if (!sub) return "gone";
+    if (!sub) return gone();
     await apiFetch("/api/push/test", {
       method: "POST",
       body: { endpoint: sub.endpoint },
@@ -382,7 +388,7 @@ export async function sendTest(): Promise<"sent" | "gone" | "error"> {
     return "sent";
   } catch (e) {
     // 404: not this user's device; 410: the push service dropped it. Either way it is gone.
-    return e instanceof ApiError && (e.status === 404 || e.status === 410) ? "gone" : "error";
+    return e instanceof ApiError && (e.status === 404 || e.status === 410) ? gone() : "error";
   }
 }
 

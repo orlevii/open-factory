@@ -54,8 +54,8 @@ test("devices with the same name get (2), (3) in list order", () => {
 const NOW = Date.parse("2026-12-02T12:00:00Z");
 test.each([
   [null, "Not notified yet"],
-  ["2026-11-30T12:00:00Z", "2 days ago"],
-  ["2026-11-22T12:00:00Z", "Nov 22"],
+  ["2026-11-30T12:00:00Z", "Last notified 2 days ago"],
+  ["2026-11-22T12:00:00Z", "Last notified Nov 22"],
 ])("lastNotifiedLabel(%s) is %s", (iso, label) => {
   expect(lastNotifiedLabel(iso, NOW)).toBe(label);
 });

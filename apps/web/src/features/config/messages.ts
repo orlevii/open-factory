@@ -26,8 +26,6 @@ export const CONFIG_FIELD_MSG = {
 
 /** Labels and lines the spec fixes verbatim. Not field messages, so not bound by the 40-character rule. */
 export const CONFIG_COPY = {
-  aliases: "Aliases",
-  modelIds: "Model ids",
   custom: "Custom…",
   thisAgent: "This agent",
   /** An empty value on a read-only page. */

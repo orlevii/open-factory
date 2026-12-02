@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { resetRestartLatch } from "@/features/agents/lifecycle";
 import { CONFIG_PAGE_COPY, CONFIG_PAGE_MSG } from "@/features/config/messages";
-import { harnessesBothBody } from "@/test/agent-screens-fixtures";
+import { claudeModelsBody, harnessesBothBody } from "@/test/agent-screens-fixtures";
 import { principal } from "@/test/chat-fixtures";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { type Handler, json, type MockApi, mockApi } from "@/test/mock-api";
@@ -96,6 +96,7 @@ beforeEach(() => {
     [`GET /api/agents/${refFor("ana")}/config`]: () => json(config),
     [`PUT /api/agents/${refFor("ana")}/configure`]: (b, u) => put(b, u),
     [`POST /api/agents/${refFor("ana")}/restart`]: () => json({ status: "restarting" }),
+    "GET /api/harnesses/claude/models": () => json(claudeModelsBody),
     "GET /api/settings/factory": () =>
       json({
         warmWindowMinutes: 70,
@@ -214,7 +215,7 @@ test("clearing a custom model removes the key: Save sends agent.yaml without it"
     files: { ...cfg().files, "agent.yaml": file("runtime: docker\nmodel: my-model\n", "h-yaml") },
   });
   await open();
-  await userEvent.clear(screen.getByRole("textbox", { name: "Custom model" }));
+  await userEvent.clear(await screen.findByRole("textbox", { name: "Custom model" }));
   await userEvent.click(save());
   await waitFor(() => expect(puts()).toHaveLength(1));
   expect(puts()[0]?.body).toEqual({

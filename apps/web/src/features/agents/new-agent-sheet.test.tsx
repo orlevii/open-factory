@@ -15,6 +15,7 @@ import { clearDraft, clearInlineDrafts, hasDraft, resetDrafts } from "@/features
 import { closeSheet, getSheetState, openSheet } from "@/features/sheets/sheet-store";
 import {
   agentSummary,
+  claudeModelsBody,
   credential,
   harnessesBody,
   harnessesBothBody,
@@ -1203,6 +1204,7 @@ test("the risk block sits directly under the Runtime control, before its help no
 });
 
 const modelsRoute = {
+  "GET /api/harnesses/claude/models": () => json(claudeModelsBody),
   "GET /api/harnesses/codex/models": () =>
     json({
       models: [
@@ -1265,7 +1267,7 @@ test("switching the harness clears the model and effort", async () => {
 });
 
 test("Claude Code Model reads Claude Code default and sends the pick", async () => {
-  const { api } = await open(bothWorld());
+  const { api } = await open(bothWorld({ extra: modelsRoute }));
   await userEvent.type(handle(), "dev");
   await openMore();
   const model = screen.getByRole("combobox", { name: "Model" });

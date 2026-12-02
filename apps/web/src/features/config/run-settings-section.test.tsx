@@ -27,6 +27,8 @@ beforeEach(() => {
   };
   mockApi({
     "GET /api/settings/factory": () => json(factory),
+    "GET /api/harnesses/claude/models": () =>
+      json({ models: ["opus", "sonnet", "haiku"].map((id) => ({ id })) }),
     "GET /api/credentials": () =>
       json({
         credentials: [
@@ -117,7 +119,7 @@ test("clearing the model removes the key from agent.yaml", async () => {
   const onYaml = vi.fn();
   show({ yaml: { runtime: "docker", model: "my-model" }, onYaml });
   await screen.findByRole("heading", { level: 2, name: "Run settings" });
-  await userEvent.clear(screen.getByRole("textbox", { name: "Custom model" }));
+  await userEvent.clear(await screen.findByRole("textbox", { name: "Custom model" }));
   expect(onYaml).toHaveBeenLastCalledWith({ runtime: "docker" });
 });
 

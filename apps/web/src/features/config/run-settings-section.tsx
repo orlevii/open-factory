@@ -48,31 +48,29 @@ const ROWS: readonly Row[] = ["model", "effort", "credential", "image", "warmWin
 const PROFILE_ROWS = ROWS.filter((k) => k !== "credential");
 
 /**
- * How a harness words its unset model and where its model list comes from (spec §13.6, §17.1): Claude Code's is the
- * static aliases; a harness that `listed`s its models offers its own list, its default's label in the unset item.
+ * How a harness words its unset model and effort (spec §13.6, §17.1). Each harness offers its own model list, with
+ * its default's label in the unset item.
  */
-const HARNESS_MODELS: Record<HarnessId, { unset: string; listed: boolean }> = {
-  claude: { unset: RUN_SETTINGS_COPY.claudeDefault, listed: false },
-  codex: { unset: RUN_SETTINGS_COPY.codexDefault, listed: true },
+const HARNESS_MODELS: Record<HarnessId, { unset: string; unsetEffort: string }> = {
+  claude: { unset: RUN_SETTINGS_COPY.claudeDefault, unsetEffort: RUN_SETTINGS_COPY.claudeDefault },
+  codex: { unset: RUN_SETTINGS_COPY.codexDefault, unsetEffort: RUN_SETTINGS_COPY.modelDefault },
 };
 
 /**
- * The model and effort rows' labels and options for a harness: `models` and `efforts` only for a harness with a list.
- * A slow or failed list reads as no list: "Codex default", no spinner, nothing shifts when it lands.
+ * The model and effort rows' labels and options for a harness. A slow or failed list reads as no list: the harness's
+ * default label, no spinner, nothing shifts when it lands.
  */
 export function useModelRows(harness: HarnessId | null, model: string | undefined) {
-  const meta = harness ? HARNESS_MODELS[harness] : undefined;
-  const listed = Boolean(harness && meta?.listed);
   const query = useQuery({
     ...harnessModelsQueryOptions(harness ?? "claude"),
-    enabled: listed,
+    enabled: Boolean(harness),
   });
-  if (!meta)
+  if (!harness)
     return {
       unsetModel: RUN_SETTINGS_COPY.claudeDefault,
       unsetEffort: RUN_SETTINGS_COPY.claudeDefault,
     };
-  if (!listed) return { unsetModel: meta.unset, unsetEffort: RUN_SETTINGS_COPY.claudeDefault };
+  const meta = HARNESS_MODELS[harness];
   const models = query.data ?? [];
   // The list is on its way: a model that is set may well be in it, so nothing reads it as custom yet.
   const pending = query.isPending;
@@ -81,9 +79,9 @@ export function useModelRows(harness: HarnessId | null, model: string | undefine
   return {
     models,
     pending,
-    efforts: chosen?.efforts,
+    efforts: chosen?.efforts ?? HARNESSES[harness].efforts,
     unsetModel: def ? `${meta.unset} (${def.id})` : meta.unset,
-    unsetEffort: RUN_SETTINGS_COPY.modelDefault,
+    unsetEffort: meta.unsetEffort,
   };
 }
 

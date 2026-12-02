@@ -5,6 +5,8 @@ import { installInputModality } from "@/lib/input-modality";
 import { ScopeHarness } from "@/test/config-harness";
 import { EffortField } from "./effort-field";
 
+const EFFORTS = ["low", "medium", "high"];
+
 let off = () => {};
 beforeEach(() => {
   off = installInputModality();
@@ -16,7 +18,7 @@ const trigger = () => screen.getByRole("combobox", { name: "Effort" });
 test("with an unset label (a profile's) it is the first item; without one an unset effort shows nothing", () => {
   const { unmount } = render(
     <ScopeHarness>
-      <EffortField unsetLabel="Claude Code default" />
+      <EffortField unsetLabel="Claude Code default" efforts={EFFORTS} />
     </ScopeHarness>,
   );
   expect(trigger()).toHaveTextContent("Claude Code default");
@@ -33,7 +35,7 @@ test("picking an effort writes it into agent.yaml, and the unset item removes it
   const onYaml = vi.fn();
   render(
     <ScopeHarness yaml={{ effort: "high" }} onYaml={onYaml}>
-      <EffortField unsetLabel="Claude Code default" />
+      <EffortField unsetLabel="Claude Code default" efforts={EFFORTS} />
     </ScopeHarness>,
   );
   expect(trigger()).toHaveTextContent("High");

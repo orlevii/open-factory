@@ -1,4 +1,3 @@
-import { EFFORTS, MODEL_ALIASES, MODEL_IDS } from "@open-factory/shared";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import {
@@ -511,7 +510,6 @@ const UNSET = "__unset";
 function ModelEffort() {
   const s = useCreate();
   const { models, efforts, unsetModel, unsetEffort } = s.modelRows;
-  const claudeModels = [...MODEL_ALIASES, ...MODEL_IDS];
   return (
     <>
       <FieldShell name="model" label="Model">
@@ -525,17 +523,11 @@ function ModelEffort() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value={UNSET}>{unsetModel}</SelectItem>
-              {models
-                ? models.map((m) => (
-                    <SelectItem key={m.id} value={m.id} textValue={m.label ?? m.id}>
-                      {m.label ?? m.id}
-                    </SelectItem>
-                  ))
-                : claudeModels.map((m) => (
-                    <SelectItem key={m} value={m}>
-                      {m}
-                    </SelectItem>
-                  ))}
+              {models?.map((m) => (
+                <SelectItem key={m.id} value={m.id} textValue={m.label ?? m.id}>
+                  {m.label ?? m.id}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
         )}
@@ -551,7 +543,7 @@ function ModelEffort() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value={UNSET}>{unsetEffort}</SelectItem>
-              {(efforts ?? EFFORTS).map((e) => (
+              {(efforts ?? []).map((e) => (
                 <SelectItem key={e} value={e}>
                   {effortLabel(e)}
                 </SelectItem>

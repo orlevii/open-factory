@@ -236,7 +236,9 @@ export async function readCapped(file: string, cap: number): Promise<Buffer | nu
 export async function readSkillMdText(dir: string): Promise<{ text: string; cut: boolean }> {
   const buf = await readCapped(path.join(dir, "SKILL.md"), TEXT_CAP);
   if (!buf) return { text: "", cut: false };
-  let text = new TextDecoder().decode(buf.subarray(0, TEXT_CAP));
-  while (Buffer.byteLength(text) > TEXT_CAP) text = text.slice(0, -1);
+  const decoded = new TextDecoder().decode(buf.subarray(0, TEXT_CAP));
+  // Invalid bytes decode to 3-byte U+FFFD, so the text can outgrow the buffer: one cut, on a character boundary.
+  const { read } = new TextEncoder().encodeInto(decoded, new Uint8Array(TEXT_CAP));
+  const text = decoded.slice(0, read);
   return { text, cut: buf.length > TEXT_CAP };
 }

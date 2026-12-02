@@ -2,7 +2,20 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { SkillSourceRow } from "@open-factory/db";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+const walked = vi.hoisted(() => ({ calls: 0 }));
+vi.mock("./skill-files.ts", async (orig) => {
+  const actual = await orig<typeof import("./skill-files.ts")>();
+  return {
+    ...actual,
+    walkSkill: (...a: Parameters<typeof actual.walkSkill>) => {
+      walked.calls++;
+      return actual.walkSkill(...a);
+    },
+  };
+});
+
 import { LibraryIndex, type LibraryStore, type ProfilesPort } from "./library-index.ts";
 
 let tmp: string;
@@ -420,7 +433,10 @@ test("a skill with no usable folder has no files, and a name the group lacks is 
     frontmatter: [],
     frontmatterError: null,
   });
-  await expect(idx.detail("host", "ghost")).rejects.toMatchObject({ status: 404 });
+  await expect(idx.detail("host", "ghost")).rejects.toMatchObject({
+    status: 404,
+    code: "skill_not_found",
+  });
   await expect(idx.skillFiles("unknown", "ghost")).rejects.toMatchObject({
     status: 409,
     code: "skill_unavailable",
@@ -513,4 +529,22 @@ test("a source summary carries what the list needs for its state: the update, a 
     { update: false, failed: true, since: null, checking: null },
     { update: false, failed: false, since: "2026-11-24T10:00:00.000Z", checking: null },
   ]);
+});
+
+test("a second file list of the same skill within the TTL doesn't walk it again", async () => {
+  host("tdd");
+  const idx = make({});
+  walked.calls = 0;
+  await idx.skillFiles("host", "tdd");
+  await idx.skillFiles("host", "tdd");
+  await idx.detail("host", "tdd");
+  expect(walked.calls).toBe(1);
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(Date.now() + 10_000);
+    await idx.skillFiles("host", "tdd");
+    expect(walked.calls).toBe(2);
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -354,6 +354,14 @@ describe("the walk's cost bounds", () => {
 });
 
 describe("readSkillMdText", () => {
+  test("cuts invalid bytes in one pass, within the cap", async () => {
+    writeFileSync(path.join(root, "SKILL.md"), Buffer.alloc(250 * 1024, 0xff));
+    const t0 = Date.now();
+    const { text, cut } = await readSkillMdText(root);
+    expect(Date.now() - t0).toBeLessThan(1000);
+    expect(Buffer.byteLength(text)).toBeLessThanOrEqual(TEXT_CAP);
+    expect(cut).toBe(false);
+  });
   test("reads SKILL.md", async () => {
     expect(await readSkillMdText(root)).toEqual({ text: SKILL_MD, cut: false });
   });

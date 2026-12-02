@@ -268,6 +268,12 @@ test.each(KINDS)("%s of an unknown skill is a 404 skill_not_found", async (kind)
   expect(r.json().error.code).toBe("skill_not_found");
 });
 
+test("detail of an unknown skill is a 404 skill_not_found", async () => {
+  const r = await call("GET", "/api/library/skills/host/nope");
+  expect(r.statusCode).toBe(404);
+  expect(r.json().error.code).toBe("skill_not_found");
+});
+
 test.each(KINDS)(
   "%s of a source skill picked through a link is a 409 skill_unavailable",
   async (kind) => {

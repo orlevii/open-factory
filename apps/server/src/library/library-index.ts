@@ -122,7 +122,10 @@ export async function inspect(name: string, dir: string, missing = "Missing"): P
 
 const sourceLabel = (s: SkillSourceRow) => (s.kind === "github" ? (s.repo ?? "") : (s.path ?? ""));
 
+const WALK_TTL_MS = 3000;
+
 export class LibraryIndex {
+  private readonly walks = new Map<string, { at: number; walk: Promise<SkillWalk> }>();
   private readonly store: LibraryStore;
   private readonly hostSkillsDir: string;
   private readonly factoryHome: string;
@@ -418,7 +421,7 @@ export class LibraryIndex {
     const row = (await this.skills())
       .find((g) => g.group === group)
       ?.skills.find((r) => r.name === name);
-    if (!row) throw new ApiError(404, "not_found", "Not found");
+    if (!row) throw new ApiError(404, "skill_not_found", "That skill isn't in the Library.");
     const dir = await this.dirOf(group, name);
     // A bundled skill is outside the Library namespace: only its own profile or kit "uses" it.
     const bundled = group.startsWith("profile:") || group.startsWith("kit:");
@@ -433,7 +436,7 @@ export class LibraryIndex {
     if (group.startsWith("profile:")) users.profiles = [group.slice("profile:".length)];
     if (group.startsWith("kit:")) users.kits = [group.slice("kit:".length)];
     const fm = frontmatterRows(dir ? (await readSkillMdText(dir)).text : "");
-    const walk = dir ? await walkSkill(dir) : undefined;
+    const walk = dir ? await this.walkOf(dir) : undefined;
     return {
       ...row,
       group,
@@ -464,6 +467,24 @@ export class LibraryIndex {
   /** `skillDir` and the skill's walk: only the folder listing needs the walk. */
   async skillFiles(group: string, name: string): Promise<{ dir: string; walk: SkillWalk }> {
     const dir = await this.skillDir(group, name);
-    return { dir, walk: await walkSkill(dir) };
+    return { dir, walk: await this.walkOf(dir) };
+  }
+
+  /**
+   * The skill's walk, shared for a few seconds: every folder listing of an open skill page would otherwise walk the
+   * whole tree again. It sees the same links/.git/cap rules as a fresh walk; it is only that many seconds stale.
+   */
+  private walkOf(dir: string): Promise<SkillWalk> {
+    const now = Date.now();
+    const hit = this.walks.get(dir);
+    if (hit && now - hit.at < WALK_TTL_MS) return hit.walk;
+    for (const [k, v] of this.walks) if (now - v.at >= WALK_TTL_MS) this.walks.delete(k);
+    const walk = walkSkill(dir);
+    this.walks.set(dir, { at: now, walk });
+    // A failed walk must not be served again.
+    walk.catch(() => {
+      if (this.walks.get(dir)?.walk === walk) this.walks.delete(dir);
+    });
+    return walk;
   }
 }

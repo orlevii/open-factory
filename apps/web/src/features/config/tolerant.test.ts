@@ -44,6 +44,18 @@ test("setAt keeps sibling and unknown keys and never mutates its input", () => {
   expect(root).toEqual(frozen);
 });
 
+test("setAt keeps an emptied value where keep says so, at the leaf as at a container (mcp.json's mcpServers)", () => {
+  const keep = (p: readonly string[]) => p.length === 1 && p[0] === "mcpServers";
+  expect(setAt({ mcpServers: { gh: { command: "x" } } }, ["mcpServers"], {}, keep)).toEqual({
+    mcpServers: {},
+  });
+  expect(setAt({ mcpServers: { gh: {} } }, ["mcpServers", "gh"], undefined, keep)).toEqual({
+    mcpServers: {},
+  });
+  // Without keep, an emptied leaf still goes.
+  expect(setAt({ mcpServers: { gh: {} } }, ["mcpServers"], {})).toEqual({});
+});
+
 test("setAt creates the containers it needs, replacing a wrongly typed one", () => {
   expect(setAt({}, ["yaml", "model"], "opus")).toEqual({ yaml: { model: "opus" } });
 });

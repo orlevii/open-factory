@@ -801,3 +801,37 @@ test("Now: a pending restart carries Restart now", async () => {
     within(await section("Now")).getByRole("button", { name: "Restart now" }),
   ).toBeInTheDocument();
 });
+
+test("every sr-only text is held by its own scroll box: nothing escapes to stretch the page (#210)", async () => {
+  mockApi({
+    "GET /api/tasks?": validQuery(taskListQuerySchema, () =>
+      json({ tasks: [1, 2, 3, 4, 5].map(taskRow), nextCursor: null }),
+    ),
+  });
+  const { container } = setup({
+    agent: agentSummary({
+      runtime: "docker",
+      openTasks: 5,
+      image: { running: "ghcr.io/acme/dev:1", next: "ghcr.io/acme/dev:2" },
+    }),
+  });
+  await screen.findByText("Task number 5");
+  // jsdom has no layout, so this checks the cause: an sr-only span is absolutely positioned, so its containing block is
+  // its nearest positioned ancestor. Unless that ancestor is the scroll box or inside it, the span escapes the scroll
+  // box at its unscrolled place and makes the document taller than the window.
+  const has = (el: Element, re: RegExp) => el.className.split(/\s+/).some((c) => re.test(c));
+  const SCROLL = /^overflow(-[xy])?-(auto|scroll)$/;
+  const POSITIONED = /^(relative|absolute|fixed|sticky)$/;
+  const srOnly = [...container.querySelectorAll(".sr-only")];
+  expect(srOnly.length).toBeGreaterThan(2); // the task status labels and the image refs' full text, at least
+  for (const el of srOnly) {
+    let positioned: Element | null = null;
+    for (let a = el.parentElement; a && a !== container; a = a.parentElement) {
+      if (!positioned && has(a, POSITIONED)) positioned = a;
+      if (has(a, SCROLL)) {
+        expect(positioned, `sr-only "${el.textContent}" escapes its scroll box`).not.toBeNull();
+        break;
+      }
+    }
+  }
+});

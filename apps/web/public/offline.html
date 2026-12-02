@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#F2F4F5" />
+    <title>Open Factory</title>
+    <script>
+      // Same theme script as index.html: "of-theme" holds "light" or "dark"; absent follows the system.
+      (() => {
+        let pref = null;
+        try {
+          pref = localStorage.getItem("of-theme");
+        } catch {}
+        const dark =
+          pref === "dark" ||
+          (pref !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+        const theme = dark ? "dark" : "light";
+        document.documentElement.dataset.theme = theme;
+        document.documentElement.style.colorScheme = theme;
+        document
+          .querySelector('meta[name="theme-color"]')
+          .setAttribute("content", dark ? "#15171A" : "#F2F4F5");
+      })();
+    </script>
+    <style>
+      /* Token values copied from src/styles.css: this page cannot load the app's CSS or fonts. */
+      :root {
+        --ground: oklch(0.965 0.003 250); /* steel */
+        --ink: oklch(0.2 0.008 255); /* graphite-ink */
+        --ink-muted: oklch(0.5 0.01 255);
+        --primary: oklch(0.2 0.008 255);
+        --primary-foreground: oklch(0.965 0.003 250);
+        --float-edge: oklch(0.8 0.006 255);
+        --ring: oklch(0.6 0.2 37);
+      }
+      :root[data-theme="dark"] {
+        --ground: oklch(0.205 0.006 255); /* night-ground */
+        --ink: oklch(0.94 0.004 250); /* night-text */
+        --ink-muted: oklch(0.72 0.008 250);
+        --primary: oklch(0.94 0.004 250);
+        --primary-foreground: oklch(0.205 0.006 255);
+        --float-edge: oklch(0.38 0.008 255);
+        --ring: oklch(0.682 0.211 37.7);
+      }
+      @media (prefers-contrast: more) {
+        :root {
+          --ink-muted: oklch(0.36 0.01 255);
+          --float-edge: oklch(0.42 0.01 255);
+          --ring: oklch(0.55 0.2 37);
+        }
+        :root[data-theme="dark"] {
+          --ink-muted: oklch(0.86 0.005 250);
+          --float-edge: oklch(0.72 0.008 255);
+          --ring: oklch(0.682 0.211 37.7);
+        }
+        :focus-visible {
+          outline-width: 3px;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        background: var(--ground);
+        color: var(--ink);
+        font: 14px/1.5 Geist, system-ui, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      main {
+        min-height: inherit;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding: 35vh 24px 24px;
+        text-align: center;
+      }
+      svg {
+        width: 64px;
+        height: 64px;
+        fill: var(--float-edge);
+      }
+      h1 {
+        margin: 24px 0 8px;
+        font: 700 22px/1.25 Archivo, system-ui, sans-serif;
+      }
+      p {
+        margin: 0;
+        max-width: 36ch;
+        color: var(--ink-muted);
+      }
+      button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        height: 40px;
+        margin-top: 24px;
+        padding: 0 20px;
+        border: 0;
+        border-radius: 8px;
+        background: var(--primary);
+        color: var(--primary-foreground);
+        font: 500 14px/1 Geist, system-ui, sans-serif;
+        cursor: pointer;
+      }
+      button:focus-visible {
+        outline: 2px solid var(--ring);
+        outline-offset: 2px;
+      }
+      button:disabled {
+        opacity: 0.7;
+        cursor: default;
+      }
+      .spinner {
+        display: none;
+        width: 14px;
+        height: 14px;
+        border: 2px solid currentColor;
+        border-right-color: transparent;
+        border-radius: 50%;
+        animation: spin 0.8s linear infinite;
+      }
+      button:disabled .spinner {
+        display: inline-block;
+      }
+      [role="status"] {
+        min-height: 21px;
+        margin-top: 16px;
+        color: var(--ink-muted);
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .spinner {
+          animation-duration: 3s;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <svg viewBox="0 0 256 256" aria-hidden="true" focusable="false">
+        <path
+          d="M48 208 L48 121.24 L80 102.76 L80 139.71 L144 102.76 L144 139.71 L208 102.76 L208 208 L240 208 L240 47.34 L176 84.29 L176 47.34 L112 84.29 L112 47.34 L16 102.76 L16 208 Z"
+        />
+      </svg>
+      <h1>Can't reach your factory</h1>
+      <p>Check your connection. Open Factory needs to be online to show your agents and messages.</p>
+      <button type="button" id="retry"><span class="spinner" aria-hidden="true"></span><span id="label">Retry</span></button>
+      <div role="status" id="status"></div>
+    </main>
+    <script>
+      (() => {
+        const button = document.getElementById("retry");
+        const label = document.getElementById("label");
+        const status = document.getElementById("status");
+        let busy = false;
+
+        async function retry() {
+          if (busy) return;
+          busy = true;
+          button.disabled = true;
+          label.textContent = "Retrying…";
+          status.textContent = "";
+          try {
+            // Any answer below 500 means the factory is reachable; the app takes it from there.
+            const response = await fetch("/", { cache: "no-store" });
+            if (response.status < 500) {
+              location.reload();
+              return;
+            }
+          } catch {}
+          status.textContent = "Still can't reach it.";
+          label.textContent = "Retry";
+          button.disabled = false;
+          busy = false;
+          button.focus();
+        }
+
+        button.addEventListener("click", retry);
+        addEventListener("online", retry);
+        button.focus();
+      })();
+    </script>
+  </body>
+</html>

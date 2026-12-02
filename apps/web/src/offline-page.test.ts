@@ -1,0 +1,115 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { JSDOM, VirtualConsole } from "jsdom";
+import { describe, expect, test, vi } from "vitest";
+
+const html = readFileSync(resolve(import.meta.dirname, "../public/offline.html"), "utf8");
+
+interface Options {
+  theme?: string | null;
+  prefersDark?: boolean;
+  fetch?: () => Promise<{ status: number }>;
+}
+
+/** Opens offline.html the way a browser would, with the network, storage and reload stubbed. */
+function openPage({ theme = null, prefersDark = false, fetch }: Options = {}) {
+  const fetchStub = vi.fn(fetch ?? (() => Promise.resolve({ status: 200 })));
+  // location.reload is unforgeable in jsdom; reloading is observed as the (unimplemented) navigation it starts.
+  const reload = vi.fn();
+  const virtualConsole = new VirtualConsole();
+  virtualConsole.on("jsdomError", (error) => {
+    if (error.message.includes("navigation")) reload();
+  });
+  const dom = new JSDOM(html, {
+    virtualConsole,
+    runScripts: "dangerously",
+    url: "https://f.example/x",
+    beforeParse(window) {
+      Object.assign(window, {
+        fetch: fetchStub,
+        matchMedia: (query: string) => ({ matches: prefersDark && query.includes("dark") }),
+      });
+      Object.defineProperty(window, "localStorage", {
+        value: { getItem: (key: string) => (key === "of-theme" ? theme : null) },
+      });
+    },
+  });
+  const { document } = dom.window;
+  const retry = document.querySelector("button") as HTMLButtonElement;
+  return { dom, document, retry, fetchStub, reload };
+}
+
+const settle = () => new Promise((r) => setTimeout(r, 0));
+
+describe("offline page", () => {
+  test("it says Can't reach your factory and focuses Retry", () => {
+    const { document, retry } = openPage();
+    expect(document.querySelector("h1")?.textContent).toBe("Can't reach your factory");
+    expect(document.querySelector("main p")?.textContent).toBe(
+      "Check your connection. Open Factory needs to be online to show your agents and messages.",
+    );
+    expect(retry.textContent?.trim()).toBe("Retry");
+    expect(document.activeElement).toBe(retry);
+  });
+
+  test("Retry reloads once the factory answers", async () => {
+    const { retry, fetchStub, reload } = openPage();
+    retry.click();
+    await settle();
+    expect(fetchStub).toHaveBeenCalledWith("/", { cache: "no-store" });
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  test("Retry that still fails says Still can't reach it and gives the button back", async () => {
+    let fail: (error: Error) => void = () => {};
+    const { document, retry, reload } = openPage({
+      fetch: () => new Promise((_, reject) => (fail = reject)),
+    });
+    retry.click();
+    expect(retry.textContent?.trim()).toBe("Retrying…");
+    expect(retry.disabled).toBe(true);
+    fail(new TypeError("Failed to fetch"));
+    await settle();
+    expect(document.querySelector('[role="status"]')?.textContent).toBe("Still can't reach it.");
+    expect(retry.textContent?.trim()).toBe("Retry");
+    expect(retry.disabled).toBe(false);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  test("a server error still counts as unreachable", async () => {
+    const { document, retry, reload } = openPage({ fetch: () => Promise.resolve({ status: 503 }) });
+    retry.click();
+    await settle();
+    expect(document.querySelector('[role="status"]')?.textContent).toBe("Still can't reach it.");
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  test("the online event retries once", async () => {
+    const { dom, fetchStub, reload } = openPage();
+    dom.window.dispatchEvent(new dom.window.Event("online"));
+    await settle();
+    expect(fetchStub).toHaveBeenCalledTimes(1);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  test("the page does not poll while the factory stays unreachable", async () => {
+    vi.useFakeTimers();
+    try {
+      const { fetchStub } = openPage({ fetch: () => Promise.reject(new TypeError("down")) });
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect(fetchStub).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test.each([
+    ["dark", "dark", false],
+    ["light", "light", true],
+    [null, "dark", true],
+    [null, "light", false],
+  ])("theme from of-theme %s resolves %s (OS prefers dark: %s)", (theme, expected, prefersDark) => {
+    const { document } = openPage({ theme, prefersDark });
+    expect(document.documentElement.dataset.theme).toBe(expected);
+  });
+});

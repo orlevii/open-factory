@@ -1,5 +1,4 @@
-import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { render } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { UntrustedCode, UntrustedProse, visibleControls } from "./untrusted-text";
 
@@ -27,16 +26,6 @@ test("visibleControls reads CRLF as a line break and still shows a lone CR as a 
   expect(visibleControls("one\r\ntwo\r\n")).toBe("one\ntwo\n");
   expect(visibleControls("a\rb")).toBe("a⟨U+000D⟩b");
   expect(visibleControls("a\r\r\nb")).toBe("a⟨U+000D⟩\nb");
-});
-
-test("UntrustedCode clamps at 40 lines from the top and Show all reveals the rest", async () => {
-  const text = Array.from({ length: 100 }, (_, i) => `line ${i + 1}`).join("\n");
-  const { container } = render(<UntrustedCode text={text} fromTop />);
-  expect(container.textContent).toContain("line 40");
-  expect(container.textContent).not.toContain("line 41");
-  await userEvent.click(screen.getByRole("button", { name: "Show all · 100 lines" }));
-  expect(container.textContent).toContain("line 100");
-  expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
 });
 
 test("UntrustedCode renders a URL as plain text and marks invisible characters", () => {

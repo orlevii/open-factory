@@ -1,7 +1,7 @@
 import type { AgentSummary } from "@open-factory/shared";
 import { describe, expect, test } from "vitest";
 import { refFor } from "@/test/refs";
-import { GO_TO, isTaskKey, rankAgents } from "./rank";
+import { GO_TO, isTaskKey, rankAgents, rankSkills } from "./rank";
 
 const a = (handle: string, displayName = handle): AgentSummary =>
   ({ ref: refFor(handle), handle, displayName }) as unknown as AgentSummary;
@@ -127,5 +127,20 @@ describe("GO_TO", () => {
       "settings-users": "/settings/users",
       "settings-factory": "/settings/factory",
     });
+  });
+});
+
+describe("rankSkills", () => {
+  const sk = (name: string, description = "") => ({ name, description });
+  const names = (r: { name: string }[]) => r.map((x) => x.name);
+
+  test("exact name, then prefix, then name substring, then description; ties keep order", () => {
+    const list = [sk("xtdd"), sk("a", "uses tdd"), sk("tdd-extra"), sk("tdd"), sk("b")];
+    expect(names(rankSkills("tdd", list))).toEqual(["tdd", "tdd-extra", "xtdd", "a"]);
+  });
+
+  test("an empty query matches nothing; case is ignored", () => {
+    expect(rankSkills("  ", [sk("tdd")])).toEqual([]);
+    expect(names(rankSkills("TDD", [sk("tdd")]))).toEqual(["tdd"]);
   });
 });

@@ -9,6 +9,7 @@ import type { AgentConfigStore } from "./config-store.ts";
 /** A non-terminated agent with its parsed agent.yaml; `yaml` is null when the file is missing or invalid. */
 export type ConfigAgent = {
   id: string;
+  ref: string;
   handle: string;
   kind: string;
   reportsTo: string;
@@ -64,6 +65,7 @@ export class ConfigReadModel {
     const yamls = new Map((await this.d.configs.all()).map((c) => [c.ref, c.yaml]));
     return rows.map((r) => ({
       id: r.id,
+      ref: r.ref,
       handle: r.handle,
       kind: r.kind,
       reportsTo: r.reportsTo,

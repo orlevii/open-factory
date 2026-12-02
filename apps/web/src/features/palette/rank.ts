@@ -173,3 +173,25 @@ export const ACTIONS: readonly ActionItem[] = [
   // The signed-in human's own account (name, password); "profile" is the agent kind, so it isn't a keyword here.
   { id: "your-account", label: "Your account", kind: "open-sheet", sheet: "your-account" },
 ];
+
+/** Ranks Library skills for the palette: exact name, name prefix, name substring, then description substring; ties
+ *  keep their order. Misses are dropped. `query` is trimmed and lower-cased here. */
+export function rankSkills<T extends { name: string; description: string }>(
+  query: string,
+  skills: T[],
+): T[] {
+  const q = query.trim().toLowerCase();
+  if (q === "") return [];
+  const hits: { s: T; tier: number; i: number }[] = [];
+  skills.forEach((s, i) => {
+    const name = s.name.toLowerCase();
+    let tier: number;
+    if (name === q) tier = 0;
+    else if (name.startsWith(q)) tier = 1;
+    else if (name.includes(q)) tier = 2;
+    else if (s.description.toLowerCase().includes(q)) tier = 3;
+    else return;
+    hits.push({ s, tier, i });
+  });
+  return hits.sort((a, b) => a.tier - b.tier || a.i - b.i).map((h) => h.s);
+}

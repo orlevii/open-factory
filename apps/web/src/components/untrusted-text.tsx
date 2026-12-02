@@ -2,7 +2,7 @@ import { Fragment, useCallback, useLayoutEffect, useRef, useState } from "react"
 import { codeTextClass } from "@/components/code-text";
 
 /** Bidi embeddings and isolates, zero-width and direction marks, tag characters, variation selectors, line and paragraph separators, Hangul fillers, soft hyphen, and C0/C1 controls other than tab and newline. */
-function isInvisible(code: number): boolean {
+export function isInvisible(code: number): boolean {
   return (
     (code >= 0x202a && code <= 0x202e) ||
     (code >= 0x2066 && code <= 0x2069) ||
@@ -41,20 +41,12 @@ export function visibleControls(s: string): string {
 }
 
 /** Third-party code or file text: mono, wrapped anywhere, bidi-isolated, never markdown or links. Past
- *  `clampLines` it shows the first lines (`fromTop`) or the last ones, with "Show all · N lines". */
-export function UntrustedCode({
-  text,
-  clampLines = 40,
-  fromTop = false,
-}: {
-  text: string;
-  clampLines?: number;
-  fromTop?: boolean;
-}) {
+ *  `clampLines` it shows the last lines, with "Show all · N lines". */
+export function UntrustedCode({ text, clampLines = 40 }: { text: string; clampLines?: number }) {
   const [all, setAll] = useState(false);
   const lines = visibleControls(text).split("\n");
   const clamped = !all && lines.length > clampLines;
-  const shown = clamped ? (fromTop ? lines.slice(0, clampLines) : lines.slice(-clampLines)) : lines;
+  const shown = clamped ? lines.slice(-clampLines) : lines;
   return (
     <div>
       <pre

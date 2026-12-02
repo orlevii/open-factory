@@ -511,6 +511,18 @@ describe("MCP servers, skills and projects: the same two groups", () => {
     ).toBeInTheDocument();
   });
 
+  test("a skill a kit bundles links to that kit's skill page", async () => {
+    show(<SkillsSection />, {
+      capabilities: view({
+        skills: [{ key: "lint", value: { kind: "bundled" }, source: kit("acme"), overridden: [] }],
+      }),
+    });
+    expect(await within(await kitRow("lint")).findByRole("link", { name: "lint" })).toHaveAttribute(
+      "href",
+      "/skills/kit%3Aacme/lint",
+    );
+  });
+
   test("a kit's bundled skill offers Override in this agent only when the Library has a skill of that name", async () => {
     const user = userEvent.setup();
     const yamls: unknown[] = [];

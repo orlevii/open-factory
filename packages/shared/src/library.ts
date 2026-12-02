@@ -175,30 +175,32 @@ export type SkillGroupsResponse = z.infer<typeof skillGroupsResponseSchema>;
 /** One command hook a skill's frontmatter declares: `matcher` is "" when it has none. */
 const hookDeclSchema = z.object({ event: z.string(), matcher: z.string(), command: z.string() });
 
-const SKILL_MD_BYTES = 256 * 1024;
-
-export const skillFileEntrySchema = z.object({ path: z.string(), executable: z.boolean() });
-
-/** `GET /api/library/skills/:group/:name`: one skill, its files (executables marked) and SKILL.md. */
-export const skillDetailSchema = skillRowSchema.extend({
-  group: z.string(),
-  files: z.array(skillFileEntrySchema).max(2000),
-  /** The command hooks its frontmatter declares (spec R12). */
-  hooks: z.array(hookDeclSchema),
-  /** The profiles that list it. */
-  usedByProfiles: z.array(z.object({ name: z.string() })),
-  skillMd: z
-    .string()
-    .refine((s) => new TextEncoder().encode(s).length <= SKILL_MD_BYTES, MSG.skillMdSize),
-  /** `skillMd` was cut at 256 KB. */
-  skillMdCut: z.boolean(),
+/** Who lists a skill: agents (by ref and handle), profiles and kits, each sorted. */
+export const skillUsersSchema = z.object({
+  agents: z.array(z.object({ ref: z.string(), handle: z.string() })),
+  profiles: z.array(z.string()),
+  kits: z.array(z.string()),
 });
 
-/** `GET /api/library/skills/:group/:name/file?path=`'s query. */
-export const skillFileQuerySchema = z.object({ path: z.string().min(1) });
+/** `GET /api/library/skills/:group/:name`: one skill, its hooks, users, frontmatter and file counts (SKILL.md and the files come from the browser's routes). */
+export const skillDetailSchema = skillRowSchema.extend({
+  group: z.string(),
+  /** The command hooks its frontmatter declares (spec R12). */
+  hooks: z.array(hookDeclSchema),
+  users: skillUsersSchema,
+  /** SKILL.md's top-level frontmatter keys, in file order. */
+  frontmatter: z.array(z.object({ key: z.string(), value: z.string() })),
+  /** SKILL.md has a `---` block that doesn't parse to a map. */
+  frontmatterError: z.string().nullable(),
+  /** Files shown in the browser and files counted; both 0 when the skill can't be read. */
+  files: z.object({ shown: z.number().int(), total: z.number().int() }),
+});
 
-/** One text file of a skill. */
-export const skillFileTextSchema = z.object({ path: z.string(), text: z.string() });
+/** The query of a skill's `list`, `file` and `raw` routes: a path inside the skill ("" is its folder). */
+export const skillPathQuerySchema = z.object({
+  path: z.string().default(""),
+  download: z.string().optional(),
+});
 
 /** A source, its picked skills, update info, check error and users (a count each of profiles and agents). */
 export const sourceDetailSchema = z.object({

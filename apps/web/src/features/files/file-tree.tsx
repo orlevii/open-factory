@@ -1,8 +1,8 @@
 import type { FileEntry, FolderListing } from "@open-factory/shared";
 import { type UseQueryResult, useQueries } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
-import { ChevronRight, CircleAlert, Link2, Unlink } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { ChevronRight, CircleAlert, Link2, TriangleAlert, Unlink } from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { MiddleTruncate } from "@/components/middle-truncate";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -10,12 +10,12 @@ import { visibleControls } from "@/components/untrusted-text";
 import { folderQuery } from "@/features/files/api";
 import { formatCount } from "@/features/files/format";
 import { ancestorsOf, joinPath, segmentsOf } from "@/features/files/paths";
+import { useFileRoot } from "@/features/files/root";
 import { useTreeKeys, type VisibleRow } from "@/features/files/use-tree-keys";
 
 type Result = UseQueryResult<FolderListing>;
 
 type Tree = {
-  agentRef: string;
   openPath: string;
   expanded: ReadonlySet<string>;
   results: ReadonlyMap<string, Result>;
@@ -47,12 +47,23 @@ function visibleRows(
   return out;
 }
 
-export function FileTree({ agentRef, openPath }: { agentRef: string; openPath: string }) {
+/** `leadsWithRoot`: the browser has an Overview, so the tree's first row is the root itself, linking to it (Gap 11). */
+export function FileTree({
+  openPath,
+  leadsWithRoot = false,
+  footer,
+}: {
+  openPath: string;
+  leadsWithRoot?: boolean;
+  /** A muted, non-interactive row ending the tree (the skill's "Showing 2,000 of 2,050 files"). */
+  footer?: ReactNode;
+}) {
+  const root = useFileRoot();
   const navigate = useNavigate();
   const box = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(() => new Set(ancestorsOf(openPath)));
   const [seen, setSeen] = useState(openPath);
-  const [focusedPath, setFocusedPath] = useState("");
+  const [focusedPath, setFocusedPath] = useState<string | null>(null);
   // Every new open path adds its ancestors once; after that the user may collapse them.
   if (seen !== openPath) {
     setSeen(openPath);
@@ -60,14 +71,20 @@ export function FileTree({ agentRef, openPath }: { agentRef: string; openPath: s
   }
   // One query per open folder, all started together: a deep link never waits level by level.
   const folders = ["", ...[...expanded].filter((p) => p !== "")];
-  const queries = useQueries({ queries: folders.map((f) => folderQuery(agentRef, f)) });
+  const queries = useQueries({ queries: folders.map((f) => folderQuery(root, f)) });
   const results = new Map(folders.map((f, i) => [f, queries[i] as Result]));
-  const rows = visibleRows("", expanded, results);
+  const entryRows = visibleRows("", expanded, results);
+  // The root row (path "") is a real row: in the roving set, reachable by Home and ArrowUp.
+  const rows: VisibleRow[] = leadsWithRoot
+    ? [{ path: "", name: root.label, parent: "", isFolder: false, isOpen: false }, ...entryRows]
+    : entryRows;
   // A focused row that vanished (its parent collapsed) falls back to its nearest visible ancestor.
   const focused =
-    [focusedPath, ...ancestorsOf(focusedPath).reverse()].find((p) =>
-      rows.some((r) => r.path === p),
-    ) ??
+    (focusedPath === null
+      ? undefined
+      : [focusedPath, ...ancestorsOf(focusedPath).reverse()].find((p) =>
+          rows.some((r) => r.path === p),
+        )) ??
     (rows.find((r) => r.path === openPath) ?? rows[0])?.path ??
     "";
 
@@ -82,7 +99,7 @@ export function FileTree({ agentRef, openPath }: { agentRef: string; openPath: s
     if (isFolder) set(path, true);
     // The open item again is no navigation: it would only ask the leave question for nothing.
     if (path === openPath) return;
-    void navigate({ to: "/agents/$ref/files/$", params: { ref: agentRef, _splat: path } });
+    void navigate(root.href(path));
   };
   const onKeyDown = useTreeKeys(rows, focused, {
     focus: (path) =>
@@ -94,7 +111,6 @@ export function FileTree({ agentRef, openPath }: { agentRef: string; openPath: s
     open: (path) => activate(path, rows.find((r) => r.path === path)?.isFolder ?? false),
   });
   const tree: Tree = {
-    agentRef,
     openPath,
     expanded,
     results,
@@ -107,16 +123,46 @@ export function FileTree({ agentRef, openPath }: { agentRef: string; openPath: s
     <div
       ref={box}
       role="tree"
-      aria-label="Files"
+      aria-label={visibleControls(root.label)}
       className="min-h-0 w-56 shrink-0 overflow-y-auto border-r pt-1"
       onKeyDown={onKeyDown}
     >
-      <TreeGroup folder="" level={1} tree={tree} />
+      {leadsWithRoot && (
+        <Link
+          {...root.href("")}
+          role="treeitem"
+          data-path=""
+          tabIndex={focused === "" ? 0 : -1}
+          onFocus={() => tree.onFocus("")}
+          aria-level={1}
+          aria-posinset={1}
+          aria-setsize={1 + (results.get("")?.data?.total ?? 0)}
+          // The link's own "active" is a prefix match: every file under the root would mark the root current.
+          activeOptions={{ exact: true }}
+          aria-current={openPath === "" ? "page" : undefined}
+          className="of-row flex min-h-8 items-center gap-1 pr-2 pl-[28px] text-[0.8125rem] leading-[1.125rem] pointer-coarse:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
+        >
+          <MiddleTruncate text={visibleControls(root.label)} keepEnd headMin />
+        </Link>
+      )}
+      <TreeGroup folder="" level={1} offset={leadsWithRoot ? 1 : 0} tree={tree} />
+      {footer !== undefined && <NoteRow pad={indent(1)}>{footer}</NoteRow>}
     </div>
   );
 }
 
-function TreeGroup({ folder, level, tree }: { folder: string; level: number; tree: Tree }) {
+/** `offset`: rows ahead of this group's own in its level (the root row, before the top-level entries). */
+function TreeGroup({
+  folder,
+  level,
+  offset = 0,
+  tree,
+}: {
+  folder: string;
+  level: number;
+  offset?: number;
+  tree: Tree;
+}) {
   const result = tree.results.get(folder);
   const pad = indent(level);
   const body = (() => {
@@ -135,8 +181,8 @@ function TreeGroup({ folder, level, tree }: { folder: string; level: number; tre
             entry={e}
             folder={folder}
             level={level}
-            posinset={i + 1}
-            setsize={total}
+            posinset={i + 1 + offset}
+            setsize={total + offset}
             tree={tree}
           />
         ))}
@@ -192,9 +238,17 @@ function TreeEntry({
 }
 
 const linkLabel = (e: FileEntry): string | undefined => {
-  if (e.kind === "broken") return `${e.name}, link, target missing`;
-  if (e.isLink) return `${e.name}, link to ${e.linkTarget ?? ""}`;
+  const name = visibleControls(e.name);
+  if (e.kind === "broken") return `${name}, link, target missing`;
+  if (e.isLink) return `${name}, link to ${visibleControls(e.linkTarget ?? "")}`;
   return undefined;
+};
+
+/** The accessible name: the link's label, if it has one, and ", runs code" for an executable file. */
+const rowLabel = (e: FileEntry): string | undefined => {
+  const base = linkLabel(e);
+  if (e.kind !== "file" || e.executable !== true) return base;
+  return `${base ?? visibleControls(e.name)}, runs code`;
 };
 
 function TreeRow({
@@ -238,7 +292,7 @@ function TreeRow({
       aria-setsize={setsize}
       aria-expanded={isFolder ? isOpen : undefined}
       aria-current={current ? "page" : undefined}
-      aria-label={linkLabel(entry)}
+      aria-label={rowLabel(entry)}
       title={
         entry.kind === "broken"
           ? `${visibleControls(entry.name)}, target missing`
@@ -254,7 +308,7 @@ function TreeRow({
           type="button"
           tabIndex={-1}
           aria-hidden="true"
-          aria-label={`${isOpen ? "Collapse" : "Expand"} ${entry.name}`}
+          aria-label={`${isOpen ? "Collapse" : "Expand"} ${visibleControls(entry.name)}`}
           className="flex size-4 shrink-0 items-center justify-center text-muted-foreground"
           onClick={(e) => {
             e.stopPropagation();
@@ -279,6 +333,9 @@ function TreeRow({
       ) : entry.isLink ? (
         <Link2 aria-hidden="true" className="ml-1 size-3 shrink-0 text-muted-foreground" />
       ) : null}
+      {entry.kind === "file" && entry.executable === true && (
+        <TriangleAlert aria-hidden="true" className="ml-1 size-3 shrink-0 text-warning" />
+      )}
     </div>
   );
 }

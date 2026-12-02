@@ -3,7 +3,6 @@ import {
   type ServerMessage,
   type SkillGroupsResponse,
   skillDetailSchema,
-  skillFileTextSchema,
   skillGroupsResponseSchema,
   type skillSourceAddBodySchema,
   type skillSourcePreviewBodySchema,
@@ -16,7 +15,8 @@ import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import type { z } from "zod";
 import { notify } from "@/components/ui/toaster";
 
-// Keys are arrays of primitives under the `["library"]` prefix, which a `library_changed` frame invalidates.
+// Keys are arrays of primitives under the `["library"]` prefix, which a `library_changed` frame invalidates. A skill's
+// files (`["skill-files", ...]`, see skill-root.ts) are deliberately outside it.
 
 /**
  * Every skill group (spec §9.1). staleTime 0, so a window focus refreshes the host and profile-bundled lists, which
@@ -28,7 +28,11 @@ export const libraryQueryOptions = queryOptions({
   staleTime: 0,
 });
 
-/** `group` is the URL form: `host`, `source:<id>`, `profile:<name>`, `kit:<name>` or `unknown`. */
+/** The source id inside a `source:<id>` group, raw: the URL builders encode it, once. */
+export const sourceIdOf = (group: string): string | undefined =>
+  group.startsWith("source:") ? group.slice("source:".length) : undefined;
+
+/** One skill's detail. `group` is the URL form: `host`, `source:<id>`, `profile:<name>`, `kit:<name>` or `unknown`. */
 export const skillQueryOptions = (group: string, name: string) =>
   queryOptions({
     queryKey: ["library", "skill", group, name],
@@ -46,24 +50,17 @@ export const sourceQueryOptions = (id: string) =>
   });
 
 /**
- * One text file of a skill. Outside the `["library"]` prefix on purpose: a `library_changed` frame never refetches file
- * text. A pinned source's file can't change, so it never goes stale; a live one (`pin` null) refetches as usual.
+ * The group a Library skill known by name alone belongs to: the first ready source listing it, else the host, else
+ * `unknown` (a source still being added has no readable files).
  */
-export const skillFileQueryOptions = (
-  group: string,
-  name: string,
-  path: string,
-  pin: string | null,
-) =>
-  queryOptions({
-    queryKey: ["library-file", group, name, path, pin ?? ""],
-    queryFn: () =>
-      apiFetch(
-        `/api/library/skills/${encodeURIComponent(group)}/${encodeURIComponent(name)}/file?path=${encodeURIComponent(path)}`,
-        { schema: skillFileTextSchema },
-      ),
-    staleTime: pin ? Number.POSITIVE_INFINITY : 0,
-  });
+export function libraryGroupOf(data: SkillGroupsResponse, name: string): string {
+  const lists = (g: Group) => g.skills.some((r) => r.name === name);
+  const source = data.groups.find(
+    (g) => g.kind === "source" && g.source.state === "ready" && lists(g),
+  );
+  if (source) return source.group;
+  return data.groups.some((g) => g.kind === "host" && lists(g)) ? "host" : "unknown";
+}
 
 type Group = SkillGroupsResponse["groups"][number];
 type SourceGroup = Extract<Group, { kind: "source" }>;

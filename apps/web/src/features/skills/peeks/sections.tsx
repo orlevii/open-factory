@@ -1,7 +1,7 @@
 import { ApiError } from "@open-factory/shared";
 import { Link } from "@tanstack/react-router";
-import { ArrowLeft, Copy } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { Copy } from "lucide-react";
+import type { ReactNode } from "react";
 import { CopyFailed, CopyIcon, useCopy } from "@/components/copy-feedback";
 import { Elapsed } from "@/components/elapsed";
 import { InlineOutcome } from "@/components/inline-outcome";
@@ -62,14 +62,6 @@ export function PinButton({ sha }: { sha: string }) {
   );
 }
 
-export function BackButton({ onBack }: { onBack(): void }) {
-  return (
-    <Button variant="ghost" size="icon-sm" aria-label="Back" onClick={onBack} className="shrink-0">
-      <ArrowLeft aria-hidden="true" />
-    </Button>
-  );
-}
-
 /** `n` static rows at a real row's height, so a section doesn't jump when its content arrives. */
 export function SkeletonRows({ n }: { n: number }) {
   return (
@@ -83,7 +75,7 @@ export function SkeletonRows({ n }: { n: number }) {
 }
 
 /** "kit github, profile dev, @ana and 2 more": at most three named, each a link to its page (where the fix is made). */
-export function UsersLine({
+function UsersLine({
   kits,
   profiles,
   agents,
@@ -128,7 +120,7 @@ export function UsersLine({
   );
 }
 
-export function ProfileLink({ name }: { name: string }) {
+function ProfileLink({ name }: { name: string }) {
   return (
     <span>
       profile{" "}
@@ -162,36 +154,6 @@ export function failure(err: unknown, fallback: string): ReactNode {
       </>
     );
   return err.message;
-}
-
-/** A "Show all N" control that clamps a list past `limit`. */
-export function Clamped<T>({
-  items,
-  limit,
-  render,
-}: {
-  items: T[];
-  limit: number;
-  render(item: T): React.ReactNode;
-}) {
-  const [all, setAll] = useState(false);
-  const shown = all ? items : items.slice(0, limit);
-  return (
-    <>
-      {shown.map(render)}
-      {!all && items.length > limit && (
-        <li>
-          <button
-            type="button"
-            onClick={() => setAll(true)}
-            className="py-1 text-xs text-muted-foreground underline-offset-2 hover:underline"
-          >
-            Show all {items.length}
-          </button>
-        </li>
-      )}
-    </>
-  );
 }
 
 export type Line = { tone: "success" | "error"; node: React.ReactNode } | undefined;

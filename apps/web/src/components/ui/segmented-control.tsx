@@ -3,7 +3,7 @@ import { cn } from "cn";
 
 /** The track and segment looks, shared by the wrapping variant and by Radix radiogroups (Harness) that need the same
  *  content-width track: segments wrap their text at 200% zoom or 375px and keep a 40px touch target. */
-export const SEGMENT_TRACK_WRAP = "inline-flex max-w-full flex-wrap justify-self-start gap-0.5 rounded-lg bg-muted p-0.5 dark:bg-background";
+export const SEGMENT_TRACK_WRAP = "inline-flex max-w-full flex-wrap justify-self-start gap-0.5 rounded-lg bg-muted p-0.5 dark:bg-sidebar";
 export const SEGMENT_WRAP = cn(
   "flex min-h-8 min-w-0 items-center justify-center rounded-md border border-transparent px-2.5 py-1 text-sm text-muted-foreground transition-[background-color,color,border-color] duration-150 ease-(--ease-out) [overflow-wrap:anywhere] hover:text-foreground pointer-coarse:min-h-10",
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
@@ -34,8 +34,8 @@ export function SegmentedControl<V extends string | number>(p: {
       <div
         data-slot="segmented-track"
         className={cn(
-          "inline-flex max-w-full rounded-lg bg-muted p-0.5 dark:bg-background",
-          p.wrap ? SEGMENT_TRACK_WRAP : cn("pointer-coarse:h-9", p.size === "sm" ? "h-7" : "h-8"),
+          "inline-flex max-w-full rounded-lg bg-muted p-0.5 dark:bg-sidebar",
+          p.wrap ? SEGMENT_TRACK_WRAP : cn("pointer-coarse:h-9", p.size === "sm" ? "h-7 pointer-coarse:h-10" : "h-8"),
           p.block && "flex w-full",
         )}
       >

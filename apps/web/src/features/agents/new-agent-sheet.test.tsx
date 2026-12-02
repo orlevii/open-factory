@@ -12,6 +12,7 @@ import {
 } from "@/features/settings/api";
 import { clearDraft, clearInlineDrafts, hasDraft, resetDrafts } from "@/features/sheets/drafts";
 import { closeSheet, getSheetState, openSheet } from "@/features/sheets/sheet-store";
+import { hostGroup, library, skill, source, sourceGroup } from "@/features/skills/fixtures";
 import {
   agentSummary,
   claudeModelsBody,
@@ -268,6 +269,26 @@ test("picking a profile adds its kits to the summary and fills the description, 
     profile: "lead",
     runtime: "docker",
   });
+});
+
+test("each skill the chosen profile brings is a link to its skill page", async () => {
+  await open({
+    details: { lead: profileDetail(profileConfig({ skills: ["tdd", "review"] })) },
+    extra: {
+      "GET /api/library/skills": () =>
+        json(library([hostGroup([skill("review")]), sourceGroup(source("s1"), [skill("tdd")])])),
+    },
+  });
+  await userEvent.click(screen.getByRole("combobox", { name: "Start from" }));
+  await userEvent.click(await screen.findByRole("option", { name: /Lead|lead/ }));
+  expect(await screen.findByRole("link", { name: "tdd" })).toHaveAttribute(
+    "href",
+    "/skills/source%3As1/tdd",
+  );
+  expect(screen.getByRole("link", { name: "review" })).toHaveAttribute(
+    "href",
+    "/skills/host/review",
+  );
 });
 
 test("a credential preselected from the profile says so, and the note goes when the user changes it", async () => {

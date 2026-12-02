@@ -10,7 +10,7 @@ import { requireUser } from "../auth/require-user.ts";
 import { ApiError } from "../errors.ts";
 import { parseWalkedPath } from "../files/walked-path.ts";
 import { WorkspaceFiles } from "../files/workspace-files.ts";
-import { servedFileHeaders } from "../http/served-file.ts";
+import { asciiFileName, servedFileHeaders } from "../http/served-file.ts";
 import { FILE_MIME } from "../uploads/sniff.ts";
 import { NO_AGENT_AT_REF, refParams } from "./ref-params.ts";
 
@@ -111,12 +111,10 @@ export const filesRoutes: FastifyPluginAsyncZod = async (app) => {
       const ref = await agentRef(req.params.ref);
       const file = await files.raw(ref, parseWalkedPath(req.query.path));
       const image = req.query.download === "1" ? undefined : file.image;
-      // The ASCII fallback keeps only printable ASCII; the original name travels in filename*.
-      const asciiName = file.name.replace(/[^\x20-\x7e]|["\\]/g, "_");
       return servedFileHeaders(reply, {
         mime: image ?? FILE_MIME,
         type: image ? "inline" : "attachment",
-        asciiName,
+        asciiName: asciiFileName(file.name),
         originalName: file.name,
       })
         .header("content-length", file.size)

@@ -6,13 +6,22 @@ import {
 } from "@open-factory/shared";
 import { Link } from "@tanstack/react-router";
 import { TriangleAlert } from "lucide-react";
-import { type FocusEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type FocusEvent,
+  Fragment,
+  type ReactNode,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { FieldShell } from "@/components/field-shell";
 import { Combobox, type ComboOption } from "@/components/ui/combobox";
 import { visibleControls } from "@/components/untrusted-text";
 import { secretNotSet } from "@/features/config/messages";
 import { renderProfileOption } from "@/features/profiles/profile-name";
 import { type InlineAdd, InlineAddTrigger } from "@/features/sheets/inline-add";
+import { LibrarySkillLink } from "@/features/skills/skill-link";
 
 /** A profile `secrets:` entry whose key names no secret: the env name it sets, and the key to create. */
 export type MissingSecret = { env: string; key: string };
@@ -187,7 +196,18 @@ export function ProfileSummary({
   const shownSecretEnvs = Object.keys(config.secrets).filter(isStrictEnvDisplayName).sort();
   // Runtime and model are the form's own fields; what is left is what no field shows.
   const parts = [
-    config.skills.length > 0 && `skills: ${config.skills.join(", ")}`,
+    config.skills.length > 0 && (
+      <>
+        skills:{" "}
+        {config.skills.map((n, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: a profile may list a name twice
+          <Fragment key={i}>
+            {i > 0 && ", "}
+            <LibrarySkillLink name={n} isolate />
+          </Fragment>
+        ))}
+      </>
+    ),
     shownSecretEnvs.length > 0 && `secrets: ${shownSecretEnvs.join(", ")}`,
   ].filter(Boolean);
   // Nothing to say: no empty box, so no dead gap under the field.
@@ -198,9 +218,16 @@ export function ProfileSummary({
     !secretForm
   )
     return null;
+  const joined = parts.map((part, i) => (
+    // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list of fragments
+    <Fragment key={i}>
+      {i > 0 && " · "}
+      {part}
+    </Fragment>
+  ));
   return (
     <div id="profile-summary" className="grid gap-1 text-[0.8125rem] leading-[1.125rem]">
-      {parts.length > 0 && <p className="text-muted-foreground">{parts.join(" · ")}</p>}
+      {parts.length > 0 && <p className="text-muted-foreground">{joined}</p>}
       {runtimeWarnings.map((w) => (
         <Warning key={w}>{w}</Warning>
       ))}

@@ -6,12 +6,13 @@ import { type ReactNode, useEffect, useId, useRef } from "react";
 import { CodeSurface } from "@/components/code-editor/code-surface";
 import { SaveBar } from "@/components/save-bar";
 import { CONFIG_PAGE_COPY } from "@/features/config/messages";
-import { rawUrl } from "@/features/files/api";
 import { DiskNote } from "@/features/files/disk-note";
 import { FileStrip } from "@/features/files/file-strip";
+import { isMarkdownPath, MarkdownFile } from "@/features/files/markdown-file";
 import { Pane } from "@/features/files/pane";
 import { PathStrip } from "@/features/files/path-strip";
 import { nameOf } from "@/features/files/paths";
+import { useFileRoot } from "@/features/files/root";
 import type { useFileDraft } from "@/features/files/use-file-draft";
 
 const NO_DIAGNOSTICS: [] = [];
@@ -24,11 +25,10 @@ function lineEndingOf(text: string): string | undefined {
 
 export type TextView = Extract<OpenFile["view"], { kind: "text" }>;
 
-/** A text file: its path strip, file strip, the disk note, the editor (the text is shown as text, never as markup) and
+/** An editable text file: its path strip, file strip, the disk note, the editor (the text is shown as text, never as markup) and
  *  the save bar, for the draft `d` the page owns (it must know whether edits are held). While the disk's answer is anything but text (gone, another kind, an error) the editor stays if it holds
  *  unsaved edits or an Undo, and `fallback` shows otherwise. */
-export function TextFile({
-  agentRef,
+export function EditableTextFile({
   path,
   text,
   query,
@@ -36,7 +36,6 @@ export function TextFile({
   drill,
   fallback,
 }: {
-  agentRef: string;
   path: string;
   /** The latest text this path showed. */
   text: { file: OpenFile; view: TextView };
@@ -48,6 +47,7 @@ export function TextFile({
   /** What the query's current answer shows when it isn't text and nothing needs the editor. */
   fallback: ReactNode;
 }) {
+  const root = useFileRoot();
   const { file } = text;
   const name = nameOf(path);
   const nameId = useId();
@@ -67,11 +67,13 @@ export function TextFile({
   }, [undone, editorId]);
   const onDisk = query.data?.view.kind === "text" && !query.isError;
   if (!onDisk && !d.dirty && !d.hasUndo) return fallback;
-  const focusEditor = () => document.getElementById(editorId)?.focus();
+  // In Rendered there is no editor: focus goes to the file's name (the strip's heading, focusable) instead of the page.
+  const focusTarget = () => document.getElementById(editorId) ?? document.getElementById(nameId);
+  const focusEditor = () => focusTarget()?.focus();
   // The editor is CodeSurface's element by id: the save bar hands focus back to it.
   const editorRef = {
     get current() {
-      return document.getElementById(editorId);
+      return focusTarget();
     },
   };
   const save = () => {
@@ -87,15 +89,17 @@ export function TextFile({
     focusEditor();
     return d.overwrite();
   };
-  return (
-    <Pane>
-      <PathStrip agentRef={agentRef} path={path} linkTarget={file.linkTarget} drill={drill} />
+  // The strip and the disk note stay above the body in either view.
+  const strip = (actions: ReactNode) => (
+    <>
       <FileStrip
         name={name}
         nameId={nameId}
         size={file.size}
         modifiedAt={file.modifiedAt}
-        download={rawUrl(agentRef, path, true)}
+        download={root.rawUrl(path, true)}
+        runsCode={file.executable === true}
+        actions={actions}
       />
       <DiskNote
         query={query}
@@ -106,24 +110,40 @@ export function TextFile({
         onReload={() => void reload()}
         onOverwrite={() => void overwrite()}
       />
-      {/* The editor fills what the strip, note and footer leave; its own scroller keeps the cursor in view. */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-2">
-        <CodeSurface
-          className="min-h-0 flex-1 [&_.cm-editor]:h-full [&_.cm-editor]:min-h-0"
-          id={editorId}
-          label={name}
-          labelledBy={nameId}
-          language={{ fileName: name }}
-          value={d.draft.content}
-          onChange={d.edit}
-          onSave={() => void save()}
-          fileKey={path}
-          states={states}
-          diagnostics={NO_DIAGNOSTICS}
-          wrap
-          lineSeparator={lineSeparator}
-        />
-      </div>
+    </>
+  );
+  // The editor fills what the strip, note and footer leave; its own scroller keeps the cursor in view. In
+  // Rendered it unmounts: the draft and `states` live here, so Source comes back with the edits and cursor.
+  const source = (
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-2">
+      <CodeSurface
+        className="min-h-0 flex-1 [&_.cm-editor]:h-full [&_.cm-editor]:min-h-0"
+        id={editorId}
+        label={name}
+        labelledBy={nameId}
+        language={{ fileName: name }}
+        value={d.draft.content}
+        onChange={d.edit}
+        onSave={() => void save()}
+        fileKey={path}
+        states={states}
+        diagnostics={NO_DIAGNOSTICS}
+        wrap
+        lineSeparator={lineSeparator}
+      />
+    </div>
+  );
+  return (
+    <Pane>
+      <PathStrip path={path} linkTarget={file.linkTarget} drill={drill} />
+      {isMarkdownPath(path) ? (
+        <MarkdownFile path={path} text={d.draft.content} strip={strip} source={source} />
+      ) : (
+        <>
+          {strip(null)}
+          {source}
+        </>
+      )}
       {/* Pinned to the pane's bottom, shown only with changes or an outcome (DESIGN.md → Page forms). */}
       <SaveBar
         layout="pane"

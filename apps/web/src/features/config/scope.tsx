@@ -29,6 +29,8 @@ export type ConfigFormProps = ConfigDraft & {
   onShowRaw?: (at: RawTarget) => void;
   /** The label of the form's own group in every capability list: "This agent", or "This kit" in a kit's form. */
   ownGroup?: string;
+  /** The profile or kit this form edits (absent for an agent): where its bundled skills open. */
+  scopeRef?: { kind: "profile" | "kit"; name: string };
   /** An agent's identity, edited beside its files under the same draft (spec §13.3a); absent in a profile or kit form. */
   identity?: IdentityDraft | undefined;
 };
@@ -63,6 +65,8 @@ export type ConfigScope = {
     fieldErrors: FieldErrors<ConfigField>;
     onShowRaw?: ((at: RawTarget) => void) | undefined;
     ownGroup: string;
+    /** The skill-page group of this form's own bundled skills (`profile:dev`, `kit:k1`); undefined for an agent. */
+    bundledGroup: string | undefined;
   };
   /** The agent's identity slice; undefined in a profile's or a kit's form. */
   identity: IdentityDraft | undefined;
@@ -175,6 +179,7 @@ export function ConfigFormScope({
   className = "grid min-w-0 gap-8",
   onShowRaw,
   ownGroup = CONFIG_COPY.thisAgent,
+  scopeRef,
   identity,
   children,
 }: ConfigFormProps & { children: ReactNode }) {
@@ -256,6 +261,7 @@ export function ConfigFormScope({
       fieldErrors,
       onShowRaw,
       ownGroup,
+      bundledGroup: scopeRef && `${scopeRef.kind}:${scopeRef.name}`,
     },
     identity,
   };

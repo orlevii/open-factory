@@ -3,8 +3,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { createElement, type ReactNode, useEffect, useRef, useState } from "react";
 import type { SaveBarOutcome } from "@/components/save-bar";
 import { Button } from "@/components/ui/button";
-import { filesKey, openFileQuery, saveFile } from "@/features/files/api";
+import { openFileQuery } from "@/features/files/api";
 import { WORKSPACE_GONE } from "@/features/files/messages";
+import type { EditableRoot } from "@/features/files/root";
 
 type Draft = { content: string; saved: string; baseHash: string | null };
 /** `id` is new for every conflict, so one that repeats is announced and focused again. */
@@ -41,7 +42,7 @@ const SLOW_MS = 10_000;
 /** The opened text, its edits and its save. The draft is seeded once per path, from the first `file` it gets
  *  (undefined while there is none): refetches of the open file are "the disk" and never replace it. */
 export function useFileDraft(
-  ref: string,
+  root: EditableRoot,
   path: string,
   file: { content: string; hash: string } | undefined,
 ) {
@@ -103,9 +104,9 @@ export function useFileDraft(
     set({ status: { kind: "saving", since: Date.now() }, undo: undefined });
     setNow(Date.now());
     try {
-      const res = await saveFile(ref, path, sent, baseHash);
+      const res = await root.save(path, sent, baseHash);
       // A focus check that began before this save may still answer with the old text: it must not become the disk.
-      await qc.cancelQueries({ queryKey: openFileQuery(ref, path).queryKey });
+      await qc.cancelQueries({ queryKey: openFileQuery(root, path).queryKey });
       const cur = latest.current;
       // Typing during the save moved the text on: it is dirty again, so "Saved" would be wrong.
       // Another start (a path change, a re-seed) has the state now: the save only reached the disk.
@@ -118,14 +119,14 @@ export function useFileDraft(
       }
       // The cache is the disk: it now holds what this save wrote, so a later focus check finds nothing new.
       // Also when the query held an error (the file was gone): it leaves that state with the file back.
-      qc.setQueryData(openFileQuery(ref, path).queryKey, (old) => ({
+      qc.setQueryData(openFileQuery(root, path).queryKey, (old) => ({
         ...old,
         path,
         size: res.size,
         modifiedAt: res.modifiedAt,
         view: { kind: "text" as const, content: sent, hash: res.hash },
       }));
-      void qc.invalidateQueries({ queryKey: [...filesKey(ref), "list"] });
+      void qc.invalidateQueries({ queryKey: [...root.key, "list"] });
     } catch (e) {
       if (latest.current.generation !== generation) return;
       if (e instanceof ApiError && e.status === 409) {
@@ -140,7 +141,7 @@ export function useFileDraft(
       } else if (e instanceof ApiError && e.code === "workspace_deleted") {
         set({ status: { kind: "error", text: WORKSPACE_GONE } });
         // The disk check now finds it too: the page shows its line.
-        void qc.invalidateQueries({ queryKey: openFileQuery(ref, path).queryKey });
+        void qc.invalidateQueries({ queryKey: openFileQuery(root, path).queryKey });
       } else {
         set({
           status: { kind: "error", text: e instanceof Error ? e.message : "Couldn't save." },
@@ -198,7 +199,7 @@ export function useFileDraft(
     const { generation } = latest.current;
     set({ status: { kind: "reloading" } });
     try {
-      const fresh = await qc.fetchQuery({ ...openFileQuery(ref, path), staleTime: 0 });
+      const fresh = await qc.fetchQuery({ ...openFileQuery(root, path), staleTime: 0 });
       if (latest.current.generation !== generation) return;
       if (fresh.view.kind !== "text") {
         set({ status: { kind: "error", text: "This file can't be shown as text any more." } });

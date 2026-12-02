@@ -119,23 +119,7 @@ describe("skill source bodies", () => {
     expect(bad.error?.issues.map((i) => i.message)).toEqual([MSG.hostPathStart]);
   });
 
-  test("an oversized SKILL.md says so", () => {
-    const bad = skillDetailSchema.safeParse({
-      group: "host",
-      name: "review",
-      description: "",
-      state: "ok",
-      usedBy: { kits: 0, profiles: 0, agents: 0 },
-      hooks: [],
-      usedByProfiles: [],
-      files: [],
-      skillMd: "x".repeat(256 * 1024 + 1),
-      skillMdCut: true,
-    });
-    expect(bad.error?.issues[0]?.message).toBe(MSG.skillMdSize);
-  });
-
-  test("a skill file's SKILL.md is at most 256 KB", () => {
+  test("a skill detail carries its users, frontmatter and file counts", () => {
     const detail = {
       group: "host",
       name: "review",
@@ -143,13 +127,14 @@ describe("skill source bodies", () => {
       state: "ok",
       usedBy: { kits: 0, profiles: 0, agents: 0 },
       hooks: [],
-      usedByProfiles: [],
-      files: [],
-      skillMdCut: false,
+      users: { agents: [{ ref: "r1", handle: "ada" }], profiles: ["dev"], kits: [] },
+      frontmatter: [{ key: "name", value: "review" }],
+      frontmatterError: null,
+      files: { shown: 2000, total: 2050 },
     };
-    expect(
-      skillDetailSchema.safeParse({ ...detail, skillMd: "x".repeat(256 * 1024 + 1) }).success,
-    ).toBe(false);
+    expect(skillDetailSchema.safeParse(detail).success).toBe(true);
+    expect(skillDetailSchema.safeParse({ ...detail, files: [] }).success).toBe(false);
+    expect(skillDetailSchema.safeParse({ ...detail, users: undefined }).success).toBe(false);
   });
 });
 

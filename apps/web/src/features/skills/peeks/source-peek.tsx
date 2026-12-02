@@ -23,18 +23,9 @@ import {
 import { AddSkillsResults, type Found, useTicks } from "../add-skills-results";
 import { count, pinLabel, sourceLabel, usedByText } from "../format";
 import { neighbourKey, useLatest } from "../helpers";
-import { RowState } from "../row-state";
-import { skillKey } from "../use-peek";
-import {
-  BackButton,
-  failure,
-  type Line,
-  Outcome,
-  Pending,
-  PinButton,
-  Section,
-  SkeletonRows,
-} from "./sections";
+import { RowState, skillRowState } from "../row-state";
+import { SkillLink } from "../skill-link";
+import { failure, type Line, Outcome, Pending, PinButton, Section, SkeletonRows } from "./sections";
 import { UpdateView } from "./update-view";
 
 /**
@@ -153,15 +144,9 @@ function ClampedSubject({ text }: { text: string }) {
  */
 export function SourcePeekBody({
   id,
-  back,
-  onBack,
-  onOpen,
   onRemoved,
 }: {
   id: string;
-  back: string | null;
-  onBack(): void;
-  onOpen(key: string): void;
   /** The source was removed: close the peek and put focus on `nextKey`'s header. */
   onRemoved(nextKey: string | null): void;
 }) {
@@ -250,7 +235,6 @@ export function SourcePeekBody({
   return (
     <>
       <SheetHeader className="items-center">
-        {back !== null && <BackButton onBack={onBack} />}
         <SheetTitle className="font-mono text-sm font-normal">
           <MiddleTruncate text={visibleControls(label)} />
         </SheetTitle>
@@ -332,7 +316,7 @@ export function SourcePeekBody({
           <Outcome line={updateLine} />
           {missing && (
             <p className="mt-2 flex items-center gap-2 text-[0.8125rem]">
-              <RowState state="missing" />
+              <RowState state="not_fetched" />
               <Button
                 variant="ghost"
                 size="xs"
@@ -380,16 +364,16 @@ export function SourcePeekBody({
                 const row = rowByName.get(n);
                 return (
                   <li key={n} className="flex min-h-7 items-center gap-2 text-[0.8125rem]">
-                    <button
-                      type="button"
-                      data-peek-key={skillKey(`source:${id}`, n)}
-                      aria-haspopup="dialog"
-                      onClick={() => onOpen(skillKey(`source:${id}`, n))}
+                    <SkillLink
+                      group={`source:${id}`}
+                      name={n}
                       className="min-w-0 truncate text-left font-mono underline-offset-2 hover:underline"
                     >
                       <UntrustedProse text={n} />
-                    </button>
-                    {row && row.state !== "ok" && <RowState state={row.state} />}
+                    </SkillLink>
+                    {row && row.state !== "ok" && (
+                      <RowState state={skillRowState(row.state, row.fetchAgain) ?? row.state} />
+                    )}
                   </li>
                 );
               })}

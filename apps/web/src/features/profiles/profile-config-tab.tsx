@@ -79,7 +79,7 @@ export function ProfileConfigForm({
   ...props
 }: ConfigFormProps & { name: string; harness: HarnessId | null }) {
   return (
-    <ConfigFormShell {...props}>
+    <ConfigFormShell {...props} scopeRef={{ kind: "profile", name }}>
       <IdentitySection name={name} />
       <ProfileRunSettingsSection />
       <KitsSection />

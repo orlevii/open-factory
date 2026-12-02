@@ -39,6 +39,7 @@ import { Route as AppAgentsRefSessionRouteImport } from './routes/_app/agents.$r
 import { Route as AppAgentsRefConfigRouteImport } from './routes/_app/agents.$ref_.config'
 import { Route as AppAgentsRefUsageRouteImport } from './routes/_app/agents.$ref_.usage'
 import { Route as AppAgentsRefFilesSplatRouteImport } from './routes/_app/agents.$ref_.files.$'
+import { Route as AppSkillsGroupNameSplatRouteImport } from './routes/_app/skills.$group.$name.$'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -189,6 +190,11 @@ const AppAgentsRefFilesSplatRoute = AppAgentsRefFilesSplatRouteImport.update({
   path: '/agents/$ref/files/$',
   getParentRoute: () => AppRoute,
 } as any)
+const AppSkillsGroupNameSplatRoute = AppSkillsGroupNameSplatRouteImport.update({
+  id: '/$group/$name/$',
+  path: '/$group/$name/$',
+  getParentRoute: () => AppSkillsRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
@@ -220,6 +226,7 @@ export interface FileRoutesByFullPath {
   '/agents/$ref/usage': typeof AppAgentsRefUsageRoute
   '/agents/$ref/': typeof AppAgentsRefIndexRoute
   '/agents/$ref/files/$': typeof AppAgentsRefFilesSplatRoute
+  '/skills/$group/$name/$': typeof AppSkillsGroupNameSplatRoute
 }
 export interface FileRoutesByTo {
   '/sign-in': typeof SignInRoute
@@ -248,6 +255,7 @@ export interface FileRoutesByTo {
   '/agents/$ref/usage': typeof AppAgentsRefUsageRoute
   '/agents/$ref': typeof AppAgentsRefIndexRoute
   '/agents/$ref/files/$': typeof AppAgentsRefFilesSplatRoute
+  '/skills/$group/$name/$': typeof AppSkillsGroupNameSplatRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -281,6 +289,7 @@ export interface FileRoutesById {
   '/_app/agents/$ref_/usage': typeof AppAgentsRefUsageRoute
   '/_app/agents/$ref/': typeof AppAgentsRefIndexRoute
   '/_app/agents/$ref_/files/$': typeof AppAgentsRefFilesSplatRoute
+  '/_app/skills/$group/$name/$': typeof AppSkillsGroupNameSplatRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -314,6 +323,7 @@ export interface FileRouteTypes {
     | '/agents/$ref/usage'
     | '/agents/$ref/'
     | '/agents/$ref/files/$'
+    | '/skills/$group/$name/$'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/sign-in'
@@ -342,6 +352,7 @@ export interface FileRouteTypes {
     | '/agents/$ref/usage'
     | '/agents/$ref'
     | '/agents/$ref/files/$'
+    | '/skills/$group/$name/$'
   id:
     | '__root__'
     | '/_app'
@@ -374,6 +385,7 @@ export interface FileRouteTypes {
     | '/_app/agents/$ref_/usage'
     | '/_app/agents/$ref/'
     | '/_app/agents/$ref_/files/$'
+    | '/_app/skills/$group/$name/$'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -594,6 +606,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAgentsRefFilesSplatRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/skills/$group/$name/$': {
+      id: '/_app/skills/$group/$name/$'
+      path: '/$group/$name/$'
+      fullPath: '/skills/$group/$name/$'
+      preLoaderRoute: typeof AppSkillsGroupNameSplatRouteImport
+      parentRoute: typeof AppSkillsRoute
+    }
   }
 }
 
@@ -621,10 +640,12 @@ const AppSettingsRouteWithChildren = AppSettingsRoute._addFileChildren(
 
 interface AppSkillsRouteChildren {
   AppSkillsIndexRoute: typeof AppSkillsIndexRoute
+  AppSkillsGroupNameSplatRoute: typeof AppSkillsGroupNameSplatRoute
 }
 
 const AppSkillsRouteChildren: AppSkillsRouteChildren = {
   AppSkillsIndexRoute: AppSkillsIndexRoute,
+  AppSkillsGroupNameSplatRoute: AppSkillsGroupNameSplatRoute,
 }
 
 const AppSkillsRouteWithChildren = AppSkillsRoute._addFileChildren(

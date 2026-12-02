@@ -439,10 +439,13 @@ test.each([
 test("a failing DB write stops the process and marks errored", async () => {
   await send("x");
   const p = driver.last;
-  // #152: only session_started's write fails. "The next append" could be any write that lands first.
+  // #152: only this agent's session_started write fails. "The next append" could be any write that lands first,
+  // a previous test's runtime included (the store is shared).
   const append = store.append.bind(store);
   vi.spyOn(store, "append").mockImplementation((...a: Parameters<EventStore["append"]>) =>
-    a[2].type === "session_started" ? Promise.reject(new Error("db down")) : append(...a),
+    a[0] === agentId && a[2].type === "session_started"
+      ? Promise.reject(new Error("db down"))
+      : append(...a),
   );
   p.emit(ev.session());
   await rt.settled();

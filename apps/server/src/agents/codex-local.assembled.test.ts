@@ -47,8 +47,11 @@ beforeAll(async () => {
   orRef = (await t.sql`select ref from principals where handle = 'or'`)[0]?.ref as string;
 });
 afterAll(async () => {
-  await t.close();
-  fake.cleanup();
+  try {
+    await t?.close();
+  } finally {
+    fake.cleanup();
+  }
 });
 
 const until = async (pred: () => boolean | Promise<boolean>, ms = 10_000) => {

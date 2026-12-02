@@ -25,8 +25,11 @@ beforeAll(async () => {
   cookie = (await t.signUpUser({ handle: "or" })).cookie;
 });
 afterAll(async () => {
-  await t.close();
-  fake.cleanup();
+  try {
+    await t?.close();
+  } finally {
+    fake.cleanup();
+  }
 });
 
 const until = async (pred: () => boolean | Promise<boolean>, ms = 10_000) => {

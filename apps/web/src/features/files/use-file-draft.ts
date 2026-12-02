@@ -1,8 +1,7 @@
 import { ApiError } from "@open-factory/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { createElement, Fragment, type ReactNode, useEffect, useRef, useState } from "react";
-import { reloadedOutcome } from "@/components/forms/conflict-block";
-import type { Outcome } from "@/components/forms/form-outcome";
+import { createElement, type ReactNode, useEffect, useRef, useState } from "react";
+import type { SaveBarOutcome } from "@/components/save-bar";
 import { Button } from "@/components/ui/button";
 import { filesKey, openFileQuery, saveFile } from "@/features/files/api";
 import { WORKSPACE_GONE } from "@/features/files/messages";
@@ -10,7 +9,7 @@ import { WORKSPACE_GONE } from "@/features/files/messages";
 type Draft = { content: string; saved: string; baseHash: string | null };
 /** `id` is new for every conflict, so one that repeats is announced and focused again. */
 type Conflict = { currentHash: string | null; id: number };
-/** What the footer's line says. `undo` is the text Discard or Reload replaced. */
+/** What the save bar says. `undo` is the text Discard or Reload replaced. */
 type Status =
   | { kind: "idle" }
   | { kind: "saving"; since: number }
@@ -220,7 +219,7 @@ export function useFileDraft(
   }
 
   const elapsed = since === undefined ? 0 : Math.floor((now - since) / 1000);
-  const outcome = outcomeOf(s, elapsed, undo);
+  const bar = outcomeOf(s, elapsed, undo);
   return {
     draft: s.draft,
     dirty: s.draft.content !== s.draft.saved,
@@ -237,40 +236,41 @@ export function useFileDraft(
     reload,
     overwrite,
     conflict: s.conflict,
-    outcome,
+    /** The save bar's outcome, its key, and the consequence beside "Unsaved changes". */
+    bar,
   };
 }
 
-function outcomeOf(s: State, elapsed: number, onUndo: () => void): Outcome {
+/** What the save bar says for this state: its outcome, and the consequence beside "Unsaved changes". */
+function outcomeOf(
+  s: State,
+  elapsed: number,
+  onUndo: () => void,
+): { outcome?: SaveBarOutcome; consequence?: string; outcomeKey: number } {
   const outcomeKey = s.key;
-  const undoButton: ReactNode = createElement(
-    Button,
-    { type: "button", variant: "ghost", size: "xs", onClick: onUndo },
-    "Undo",
-  );
+  const undo: ReactNode =
+    s.undo === undefined
+      ? undefined
+      : createElement(
+          Button,
+          { type: "button", variant: "ghost", size: "xs", onClick: onUndo },
+          "Undo",
+        );
   switch (s.status.kind) {
     case "saving":
+      // A pending label shows its elapsed time after 10 s (DESIGN.md → Long operations).
       return elapsed * 1000 >= SLOW_MS
-        ? { outcomeKey, notice: `Saving… ${elapsed} s` }
+        ? { outcomeKey, consequence: `Saving… ${elapsed} s` }
         : { outcomeKey };
-    case "reloading":
-      return { outcomeKey };
     case "saved":
-      return { outcomeKey, success: "Saved" };
+      return { outcomeKey, outcome: { kind: "saved", text: "Saved." } };
     case "discarded":
-      return {
-        outcomeKey,
-        success:
-          s.undo === undefined
-            ? "Discarded"
-            : createElement(Fragment, null, "Discarded · ", undoButton),
-      };
+      return { outcomeKey, outcome: { kind: "note", text: "Discarded", action: undo } };
     case "reloaded":
-      return s.undo === undefined
-        ? { outcomeKey, success: "Reloaded from disk" }
-        : reloadedOutcome(onUndo, outcomeKey);
+      return { outcomeKey, outcome: { kind: "note", text: "Reloaded from disk", action: undo } };
     case "error":
-      return { outcomeKey, error: s.status.text };
+      return { outcomeKey, outcome: { kind: "error", text: s.status.text } };
+    case "reloading":
     case "idle":
       return { outcomeKey };
   }

@@ -89,7 +89,7 @@ beforeEach(() => {
 });
 
 const puts = () => api.calls.filter((c) => c.method === "PUT");
-const footer = () => document.querySelector("[data-slot=page-footer]") as HTMLElement;
+const footer = () => screen.queryByRole("region", { name: "Save" }) as HTMLElement;
 const save = () => screen.getByRole("button", { name: "Save changes" });
 const displayName = () => screen.getByRole("textbox", { name: "Display name" });
 
@@ -137,16 +137,16 @@ test("the sections carry the jump ids, in order", async () => {
 
 test("editing the display name makes the draft dirty; putting it back is clean; Discard restores it", async () => {
   await open();
-  expect(save()).toHaveAttribute("aria-disabled", "true");
+  expect(footer()).toBeNull();
   await userEvent.type(displayName(), "!");
-  expect(footer()).toHaveAttribute("data-sticky");
   expect(save()).not.toHaveAttribute("aria-disabled");
   await userEvent.type(displayName(), "{Backspace}");
-  expect(save()).toHaveAttribute("aria-disabled", "true");
+  expect(footer()).toBeNull();
   await userEvent.type(displayName(), " B");
   await userEvent.click(within(footer()).getByRole("button", { name: "Discard" }));
   expect(displayName()).toHaveValue("Ana");
-  expect(save()).toHaveAttribute("aria-disabled", "true");
+  // Clean again: the bar says Discarded with no Save.
+  expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
 });
 
 test("Save sends one request: identity with its version, and only the changed files", async () => {

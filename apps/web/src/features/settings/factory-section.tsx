@@ -9,11 +9,11 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { CodeText } from "@/components/code-text";
 import { ErrorLine } from "@/components/error-line";
 import { FieldShell } from "@/components/field-shell";
-import { FormOutcome, useOutcome } from "@/components/forms/form-outcome";
+import { useOutcome } from "@/components/forms/form-outcome";
 import { useFieldErrors } from "@/components/forms/use-field-errors";
+import { SaveBar } from "@/components/save-bar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Spinner } from "@/components/ui/spinner";
 import { FORM_MSG } from "@/lib/form-messages.ts";
 import { factorySettingsQueryOptions, patchFactorySettings } from "./api";
 import { SettingsSection, smallClass } from "./shared";
@@ -134,6 +134,12 @@ function FactoryForm({ server }: { server: FactorySettingsDto }) {
     setConflict(false);
   }
 
+  function discard() {
+    setV(base.current);
+    f.reset();
+    o.clear();
+  }
+
   function edit(k: Field, value: string) {
     setV((x) => ({ ...x, [k]: value }));
     f.change(k);
@@ -192,7 +198,14 @@ function FactoryForm({ server }: { server: FactorySettingsDto }) {
   );
 
   return (
-    <form ref={form} noValidate onSubmit={submit} className="field-stack max-w-xl">
+    <form
+      ref={form}
+      noValidate
+      onSubmit={submit}
+      // The save bar hands focus back here when it leaves holding it.
+      tabIndex={-1}
+      className="field-stack max-w-xl outline-none" // ui-contract:allow programmatic focus target, not interactive
+    >
       {conflict && dirty ? (
         <div role="status" className={`${smallClass} flex items-center gap-2`}>
           <span>These settings were changed elsewhere.</span>
@@ -214,14 +227,27 @@ function FactoryForm({ server }: { server: FactorySettingsDto }) {
             <CodeText text="Set `FACTORY_ALLOW_LOCAL_RUNTIME` on the server and restart to change it." />
           </p>
         </div>
-        <FormOutcome outcome={o.outcome} pending={pending ? "Saving…" : undefined} />
-        <div>
-          <Button type="submit" aria-disabled={pending || undefined}>
-            {pending ? <Spinner /> : null}
-            Save
-          </Button>
-        </div>
       </fieldset>
+      {/* Enter in a field still submits: the form's own default button, never rendered. */}
+      <button type="submit" hidden />
+      <SaveBar
+        layout="settings"
+        width="max-w-xl"
+        dirty={dirty}
+        saving={pending}
+        outcome={
+          o.outcome.error != null
+            ? { kind: "error", text: o.outcome.error }
+            : o.outcome.success != null
+              ? { kind: "saved", text: o.outcome.success }
+              : undefined
+        }
+        outcomeKey={o.outcome.outcomeKey}
+        canSave
+        onSave={() => form.current?.requestSubmit()}
+        onDiscard={discard}
+        returnFocus={form}
+      />
     </form>
   );
 }

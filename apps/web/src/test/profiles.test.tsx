@@ -374,10 +374,8 @@ test("editor: unsaved edits show a dot with sr-only text; Discard restores", asy
   mockApi({ "GET /api/profiles/lead": () => json(detail()) });
   await openProfile();
   const editor = await editorFor("profile.yaml");
-  expect(screen.getByRole("button", { name: "Save changes" })).toHaveAttribute(
-    "aria-disabled",
-    "true",
-  );
+  // Clean: no save bar.
+  expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
   typeInto(editor, "x");
   expect(screen.getByRole("tab", { name: /profile\.yaml.*\(unsaved\)/ })).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Discard" }));

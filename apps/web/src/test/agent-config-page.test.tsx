@@ -132,7 +132,7 @@ async function clearModelByPicker() {
 }
 
 const puts = () => api.calls.filter((c) => c.method === "PUT");
-const footer = () => document.querySelector("[data-slot=page-footer]") as HTMLElement;
+const footer = () => screen.queryByRole("region", { name: "Save" }) as HTMLElement;
 const save = () => screen.getByRole("button", { name: "Save changes" });
 const tab = (name: string) => screen.getByRole("tab", { name: new RegExp(name) });
 
@@ -192,14 +192,13 @@ test("the page: Configuration first, then the mono file tabs; a footer in the fl
   expect(tabs[0]).toHaveAttribute("aria-selected", "true");
   // Below 40rem the same tabs are a Select (CSS hides one).
   expect(screen.getByRole("combobox", { name: CONFIG_PAGE_COPY.tabPicker })).toBeInTheDocument();
-  expect(footer()).not.toHaveAttribute("data-sticky");
-  expect(save()).toHaveAttribute("aria-disabled", "true");
+  // A clean page just ends: no save bar.
+  expect(footer()).toBeNull();
 });
 
 test("Claude Code default removes model from agent.yaml; the outcome says it applies at next start; Save sends only agent.yaml with its hash", async () => {
   await open();
   await clearModelByPicker();
-  expect(footer()).toHaveAttribute("data-sticky");
   expect(within(footer()).getByText(CONFIG_PAGE_MSG.appliesAtNextStart)).toBeInTheDocument();
   await userEvent.click(save());
   await waitFor(() => expect(puts()).toHaveLength(1));
@@ -248,12 +247,12 @@ test("a human changes the credential and the footer says it restarts when idle",
   });
 });
 
-test("the footer is sticky or not by its data-sticky flag", async () => {
+test("the save bar shows only once the page has changes, with Save enabled", async () => {
   await open();
-  for (const sticky of [false, true]) {
-    if (sticky) await clearModelByPicker();
-    expect(footer().hasAttribute("data-sticky")).toBe(sticky);
-  }
+  expect(footer()).toBeNull();
+  await clearModelByPicker();
+  expect(footer()).toHaveTextContent("Unsaved changes");
+  expect(save()).not.toHaveAttribute("aria-disabled");
 });
 
 test("capability sections: the heading carries the count, the group row says This agent, no repeated sub-label", async () => {
@@ -411,9 +410,10 @@ test("a stale save: the reload copy with Reload, which drops the edits for the f
     files: { ...cfg().files, "agent.yaml": file("runtime: docker\nmodel: haiku\n", "h-yaml-3") },
   });
   await userEvent.click(within(footer()).getByRole("button", { name: "Reload" }));
-  await waitFor(() => expect(within(footer()).queryByText(CONFIG_PAGE_COPY.stale)).toBeNull());
+  await waitFor(() => expect(screen.queryByText(CONFIG_PAGE_COPY.stale)).toBeNull());
   expect(screen.getByRole("combobox", { name: "Model" })).toHaveTextContent("haiku");
-  expect(save()).toHaveAttribute("aria-disabled", "true");
+  // Clean again: the bar has left.
+  expect(footer()).toBeNull();
 });
 
 test("a raw tab edits its file: AGENTS.md typed, marked unsaved, and saved alone", async () => {
@@ -631,6 +631,8 @@ test("archived: Unarchive to change it in the status line, read-only with no foo
   await userEvent.click(unarchive);
   await waitFor(() => expect(screen.queryByText("Unarchive to change it")).toBeNull());
   expect(api.calls.some((c) => c.method === "POST" && c.url.endsWith("/unarchive"))).toBe(true);
+  // Editable again: an edit in the open file tab (AGENTS.md, where the read-only check left it) brings the save bar.
+  await userEvent.type(await fileText("AGENTS.md"), "!");
   expect(footer()).not.toBeNull();
 });
 

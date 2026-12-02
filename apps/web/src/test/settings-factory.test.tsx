@@ -169,7 +169,7 @@ test("Save validates first and focuses the invalid field without sending", async
   await waitFor(() => expect(debounce).toHaveValue(30));
   await user.clear(debounce);
   await user.type(debounce, "90000");
-  await user.click(within(await factory()).getByRole("button", { name: "Save" }));
+  await user.click(screen.getByRole("button", { name: "Save changes" }));
   expect(debounce).toHaveAccessibleDescription("Enter a whole number from 0 to 86400.");
   expect(debounce).toHaveFocus();
   expect(api.calls.some((c) => c.method === "PATCH")).toBe(false);
@@ -183,12 +183,10 @@ test("Save sends only the changed fields and shows Saved.", async () => {
   await waitFor(() => expect(warm).toHaveValue(70));
   await user.clear(warm);
   await user.type(warm, "120");
-  const region = await factory();
-  await user.click(within(region).getByRole("button", { name: "Save" }));
-  const saved = await within(region).findByText("Saved.");
-  // The line sits above Save, nothing beside it.
-  const save = within(region).getByRole("button", { name: "Save" });
-  expect(saved.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Save changes" }));
+  // The save bar says Saved. with no buttons.
+  expect(await screen.findByText("Saved.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
   expect(api.calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([
     { warmWindowMinutes: 120 },
   ]);
@@ -201,7 +199,7 @@ test("Save sends only the changed fields and shows Saved.", async () => {
   expect(screen.queryByText("These settings were changed elsewhere.")).not.toBeInTheDocument();
   // Editing again clears the outcome.
   await user.type(warm, "1");
-  expect(within(region).queryByText("Saved.")).not.toBeInTheDocument();
+  expect(screen.queryByText("Saved.")).not.toBeInTheDocument();
 });
 
 test("a failed save says so in an alert", async () => {
@@ -214,9 +212,8 @@ test("a failed save says so in an alert", async () => {
   await waitFor(() => expect(warm).toHaveValue(70));
   await user.clear(warm);
   await user.type(warm, "120");
-  const region = await factory();
-  await user.click(within(region).getByRole("button", { name: "Save" }));
-  expect(await within(region).findByRole("alert")).toHaveTextContent("Couldn't save. Try again.");
+  await user.click(screen.getByRole("button", { name: "Save changes" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't save. Try again.");
 });
 
 test("a server 400 maps to its field", async () => {
@@ -239,7 +236,7 @@ test("a server 400 maps to its field", async () => {
   await waitFor(() => expect(warm).toHaveValue(70));
   await user.clear(warm);
   await user.type(warm, "120");
-  await user.click(within(await factory()).getByRole("button", { name: "Save" }));
+  await user.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() =>
     expect(warm).toHaveAccessibleDescription("Enter a whole number from 1 to 1440."),
   );
@@ -286,7 +283,6 @@ test("our own save's echo arriving before the PATCH resolves is no conflict", as
   await waitFor(() => expect(warm).toHaveValue(70));
   await user.clear(warm);
   await user.type(warm, "120");
-  const region = await factory();
   // The notice must never render, not even for one frame.
   let flashed = false;
   const watch = new MutationObserver(() => {
@@ -294,7 +290,7 @@ test("our own save's echo arriving before the PATCH resolves is no conflict", as
       flashed = true;
   });
   watch.observe(document.body, { childList: true, subtree: true, characterData: true });
-  await user.click(within(region).getByRole("button", { name: "Save" }));
+  await user.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() => expect(api.calls.some((c) => c.method === "PATCH")).toBe(true));
   await frame({ type: "settings_changed" });
   // The refetch lands (with our saved values) while the PATCH is still pending.
@@ -304,7 +300,7 @@ test("our own save's echo arriving before the PATCH resolves is no conflict", as
     }),
   );
   await act(async () => release());
-  expect(await within(region).findByText("Saved.")).toBeInTheDocument();
+  expect(await screen.findByText("Saved.")).toBeInTheDocument();
   watch.disconnect();
   expect(flashed).toBe(false);
   expect(screen.queryByText("These settings were changed elsewhere.")).not.toBeInTheDocument();

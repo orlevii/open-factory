@@ -148,9 +148,7 @@ test("Save sends the display name and the description in profile.yaml's doc", as
       yaml: { display_name: "Design reviewer", description: "Reviews UI against DESIGN.md." },
     },
   });
-  const footer = document.querySelector(
-    "[role=tabpanel]:not([hidden]) [data-slot=page-footer]",
-  ) as HTMLElement;
+  const footer = screen.queryByRole("region", { name: "Save" }) as HTMLElement;
   expect(await within(footer).findByText(CONFIG_PAGE_MSG.saved)).toBeInTheDocument();
 });
 

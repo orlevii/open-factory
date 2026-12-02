@@ -108,7 +108,7 @@ beforeEach(() => {
 });
 
 const puts = () => api.calls.filter((c) => c.method === "PUT");
-const footer = () => document.querySelector("[data-slot=page-footer]") as HTMLElement;
+const footer = () => screen.queryByRole("region", { name: "Save" }) as HTMLElement;
 const save = () => screen.getByRole("button", { name: "Save changes" });
 const status = () => document.querySelector("[data-slot=config-status]") as HTMLElement;
 const displayName = () => screen.getByRole("textbox", { name: "Display name" });
@@ -355,6 +355,5 @@ test("a draft that changes a field and puts it back is clean: no outcome line, n
   await userEvent.type(displayName(), "!");
   expect(within(footer()).getByText("Restarts @ana when idle.")).toBeInTheDocument();
   await userEvent.type(displayName(), "{Backspace}");
-  expect(within(footer()).queryByText("Restarts @ana when idle.")).toBeNull();
-  expect(footer()).not.toHaveAttribute("data-sticky");
+  expect(footer()).toBeNull();
 });

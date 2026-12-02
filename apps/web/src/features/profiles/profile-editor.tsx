@@ -29,11 +29,11 @@ import {
   isEditorSettled,
 } from "@/components/code-editor/code-surface";
 import { IssueIcon, IssueList, sortIssues } from "@/components/code-editor/issue-list";
-import { ConflictBlock, reloadedOutcome } from "@/components/forms/conflict-block";
-import type { Outcome as FormOutcomeValue } from "@/components/forms/form-outcome";
+import { ConflictBlock } from "@/components/forms/conflict-block";
 import { MarkdownEditor } from "@/components/markdown/markdown-editor";
 import { MiddleTruncate } from "@/components/middle-truncate";
 import { HeaderName, PageBody, PageHeader } from "@/components/page-header";
+import { SaveBar, type SaveBarOutcome } from "@/components/save-bar";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -46,7 +46,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { profileConfigQueryOptions } from "@/features/config/api";
 import { CONFIG_PAGE_COPY, PROFILE_TAB_COPY } from "@/features/config/messages";
-import { PageFooter } from "@/features/config/page-footer";
 import { factorySettingsQueryOptions } from "@/features/settings/api";
 import { sheetIntent } from "@/features/sheets/sheet-bodies";
 import { openSheet } from "@/features/sheets/sheet-store";
@@ -140,6 +139,7 @@ const focusEditor = (f: ProfileFile) => document.getElementById(`editor-${f}`)?.
 export function ProfileEditor({ profile }: { profile: ProfileDetail }) {
   const name = profile.name;
   const qc = useQueryClient();
+  const column = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
   const [files, setFiles] = useState(() => initial(profile));
   const shownFiles = shownFilesOf(profile);
@@ -509,7 +509,12 @@ export function ProfileEditor({ profile }: { profile: ProfileDetail }) {
         onDelete={setDeleteOpen}
       />
       <PageBody>
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
+        <div
+          ref={column}
+          // The save bar hands focus back here when it leaves holding it.
+          tabIndex={-1}
+          className="grid grid-cols-[minmax(0,1fr)] gap-5 outline-none" // ui-contract:allow programmatic focus target, not interactive
+        >
           {issues.length > 0 && (
             <IssuesBlock
               issues={issues}
@@ -582,6 +587,7 @@ export function ProfileEditor({ profile }: { profile: ProfileDetail }) {
                 lockedBy={lockedBy}
                 onJump={jumpTo}
                 onFilesChanged={onFilesChanged}
+                active={tab === "config"}
               />
             </TabsContent>
             {shownFiles.map((f) => {
@@ -694,15 +700,22 @@ export function ProfileEditor({ profile }: { profile: ProfileDetail }) {
                     </ConflictBlock>
                   )}
                   {s.started && (
-                    // The page-footer rule (DESIGN.md → Page forms), the same footer as Configuration's.
-                    <PageFooter
-                      outcome={fileOutcome(outcome, keyOf(outcome))}
-                      sticky={isDirty(s) || (outcome !== undefined && outcome.tone !== "pending")}
-                      pending={outcome?.tone === "pending" && outcome.kind === "saving"}
+                    // One save bar per file tab (DESIGN.md → Page forms), the same bar as Configuration's.
+                    <SaveBar
+                      active={tab === f}
+                      dirty={isDirty(s)}
+                      saving={outcome?.tone === "pending" && outcome.kind === "saving"}
+                      consequence={
+                        outcome?.tone === "pending" && outcome.kind !== "saving"
+                          ? outcome.text
+                          : undefined
+                      }
+                      outcome={barOutcome(outcome)}
+                      outcomeKey={keyOf(outcome)}
                       canSave={canSave}
-                      canDiscard={isDirty(s)}
-                      onSave={() => canSave && save$()}
+                      onSave={save$}
                       onDiscard={() => discard(f)}
+                      returnFocus={column}
                     />
                   )}
                 </TabsContent>
@@ -878,14 +891,21 @@ const IssuesBlock = memo(function IssuesBlock({
   );
 });
 
-/** A file tab's outcome as the page footer's line: "Checking…" and "Reloading…" are its muted notice, "Saving…" is
- *  the footer's own pending label. */
-function fileOutcome(o: Outcome | undefined, outcomeKey: number): FormOutcomeValue {
-  if (!o) return { outcomeKey };
-  if (o.tone === "reloaded") return reloadedOutcome(o.undo, outcomeKey);
-  if (o.tone !== "pending")
-    return o.tone === "success" ? { outcomeKey, success: o.text } : { outcomeKey, error: o.text };
-  return { outcomeKey, notice: o.kind === "saving" ? undefined : o.text };
+/** A file tab's outcome on its save bar. "Checking…" and "Reloading…" are the bar's consequence and "Saving…" its
+ *  own pending Save, so a pending outcome is none here. */
+function barOutcome(o: Outcome | undefined): SaveBarOutcome | undefined {
+  if (!o || o.tone === "pending") return undefined;
+  if (o.tone !== "reloaded")
+    return o.tone === "success" ? { kind: "saved", text: o.text } : { kind: "error", text: o.text };
+  return {
+    kind: "note",
+    text: "Reloaded from disk",
+    action: (
+      <Button type="button" variant="ghost" size="xs" onClick={o.undo}>
+        Undo
+      </Button>
+    ),
+  };
 }
 
 /** Below 40rem the tab strip is this Select: every tab, with its unsaved and error marks in the item's text. */

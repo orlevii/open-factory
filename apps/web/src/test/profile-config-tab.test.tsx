@@ -84,8 +84,7 @@ const tab = (name: RegExp) => screen.getByRole("tab", { name });
 const calls = (method: string, url: string) =>
   api.calls.filter((c) => c.method === method && c.url === url);
 /** The footer of the tab on screen (Configuration stays mounted, hidden, behind a file tab). */
-const footer = () =>
-  document.querySelector("[role=tabpanel]:not([hidden]) [data-slot=page-footer]") as HTMLElement;
+const footer = () => screen.queryByRole("region", { name: "Save" }) as HTMLElement;
 
 async function open() {
   const r = renderApp("/profiles/dev", alice);
@@ -144,10 +143,8 @@ test("a broken profile opens on profile.yaml, and its Configuration form is read
   await userEvent.click(tab(/^Configuration/));
   expect(await screen.findByText(PROFILE_TAB_COPY.broken)).toBeInTheDocument();
   noRunSettingActions();
-  expect(screen.getByRole("button", { name: "Save changes" })).toHaveAttribute(
-    "aria-disabled",
-    "true",
-  );
+  // Nothing to save: no save bar.
+  expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
 });
 
 test("a dirty form makes the config file tabs read-only, and marks the Configuration tab", async () => {
@@ -165,17 +162,13 @@ test("a dirty form makes the config file tabs read-only, and marks the Configura
 test("a dirty config file makes the form read-only, with a jump to it", async () => {
   await open();
   const settings = await toFile("settings.json");
-  expect(footer()).not.toHaveAttribute("data-sticky");
+  expect(footer()).toBeNull();
   fireEvent.change(settings, { target: { value: `${SETTINGS} ` } });
-  // The file tabs use the page footer too: sticky while dirty.
-  expect(footer()).toHaveAttribute("data-sticky");
+  // The file tabs have a save bar too: shown while dirty.
+  expect(footer()).toHaveTextContent("Unsaved changes");
   await userEvent.click(tab(/^Configuration/));
-  // Once: the footer's notice, which describes the held Save; the form only offers the jump.
-  const line = await within(footer()).findByText(
-    "settings.json has unsaved edits. Save or discard them first.",
-  );
-  const save = screen.getByRole("button", { name: "Save changes" });
-  expect(save.getAttribute("aria-describedby")).toBe(line.id);
+  // The form is clean and read-only, so it has no bar: the page says why, once, beside the jump.
+  expect(footer()).toBeNull();
   expect(
     screen.getAllByText("settings.json has unsaved edits. Save or discard them first."),
   ).toHaveLength(1);
@@ -210,10 +203,8 @@ test("after a file-tab save with the form clean, the form reloads silently", asy
   );
   await userEvent.click(tab(/^Configuration/));
   expect(await screen.findByText("FROM_FILE")).toBeInTheDocument();
-  // Silent: the form's footer shows no outcome and stays in the flow.
-  expect(within(footer()).queryByRole("alert")).toBeEmptyDOMElement();
-  expect(within(footer()).getAllByRole("status")[0]).toBeEmptyDOMElement();
-  expect(footer()).not.toHaveAttribute("data-sticky");
+  // Silent: the form shows no outcome, so it has no save bar.
+  expect(footer()).toBeNull();
 });
 
 test("a Configuration save sends the doc with the base hashes, then the file tabs read the files again", async () => {
@@ -296,7 +287,7 @@ test("changed on disk: the stale line with Reload, which drops the edits and sho
       issues: [],
     });
   await userEvent.click(within(footer()).getByRole("button", { name: "Reload" }));
-  await waitFor(() => expect(within(footer()).queryByText(CONFIG_PAGE_COPY.stale)).toBeNull());
+  await waitFor(() => expect(screen.queryByText(CONFIG_PAGE_COPY.stale)).toBeNull());
   expect(warmWindow()).toHaveValue("45");
   await setWarmWindow("50");
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
@@ -485,7 +476,7 @@ test("a Codex profile: a dirty codex.toml tab locks the form, and a dirty form l
   fireEvent.change(toml, { target: { value: 'web_search = "disabled"\n' } });
   await userEvent.click(tab(/^Configuration/));
   expect(
-    await within(footer()).findByText("codex.toml has unsaved edits. Save or discard them first."),
+    await screen.findByText("codex.toml has unsaved edits. Save or discard them first."),
   ).toBeInTheDocument();
   // Discard the file edit, then dirty the form: the tab is read-only.
   await userEvent.click(tab(/codex\.toml/));

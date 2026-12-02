@@ -55,7 +55,7 @@ test("saving sends only the changed operating settings", async () => {
   const warm = screen.getByRole("spinbutton", { name: "Warm window" });
   await userEvent.clear(warm);
   await userEvent.type(warm, "90");
-  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() => expect(api.calls.filter((c) => c.method === "PATCH")).toHaveLength(1));
   expect(api.calls.find((c) => c.method === "PATCH")?.body).toEqual({ warmWindowMinutes: 90 });
   expect(screen.queryByText(/^Restarts/)).toBeNull();

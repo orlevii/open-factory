@@ -121,10 +121,6 @@ export const CONFIG_PAGE_COPY = {
   restarting: "Restarting…",
   /** The disclosure beside the status line: the change lines it is about (spec §13.3). */
   whatChanged: "What changed",
-  save: "Save changes",
-  saving: "Saving…",
-  discard: "Discard",
-  reload: "Reload",
   /** The rename line's action. */
   undo: "Undo",
   /** The link you press to reach the page: the verb (the page itself is the noun, "Configuration"). */
@@ -147,8 +143,12 @@ export const SPAWNED_LINE = {
 /** "@dev was terminated. Its configuration is gone." (spec §13.3a), with a link to the session. */
 export const terminatedLine = (handle: string) =>
   `@${handle} was terminated. Its configuration is gone.`;
-/** The Configure footer's outcome line, before Save (spec §13.0): what saving will do. */
+/** The Configure save bar's consequence, before Save (spec §13.0): what saving will do. */
 export const restartsWhenIdle = (handle: string) => `Restarts @${handle} when idle.`;
+/** The save bar's line under Saved (spec §13.0): what the save is doing now. */
+export const restartingWhenIdle = (handle: string) => `Restarting @${handle} when idle.`;
+export const restartingWithReports = (handle: string, reports: number) =>
+  `Restarting @${handle} and ${reports} running ${reports === 1 ? "report" : "reports"} when idle.`;
 /** The outcome line when the change also restarts the agent's running direct reports (spec §13.3a). */
 export const restartsWithReports = (handle: string, reports: number) =>
   `Restarts @${handle} and ${reports} running ${reports === 1 ? "report" : "reports"} when idle.`;

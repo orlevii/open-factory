@@ -1057,11 +1057,39 @@
   }
 }
 
-/* The sticky page footer (features/config/page-footer.tsx) must not cover a control scrolled into view or focused.
-   The margin sits on what the footer's siblings contain, not as a root scroll-padding: padding would apply to the
-   footer's own buttons too (they sit inside the padded band) and make focusing them scroll the page by half its
-   height. The footer reports its height on the root. */
-:has(> [data-slot="page-footer"][data-sticky]) > :not([data-slot="page-footer"]),
-:has(> [data-slot="page-footer"][data-sticky]) > :not([data-slot="page-footer"]) * {
+/* The save bar (components/save-bar.tsx) docked in the shell's slot must not cover a control scrolled into view or
+   focused. The margin sits on what the page body holds, not as a root scroll-padding: the bar sits outside the body,
+   so its own buttons never take it. The bar reports its height on the root while it shows. */
+[data-slot="sidebar-inset"] > :not([data-slot="save-bar-slot"]) * {
   scroll-margin-bottom: var(--page-footer-height, 0px);
+}
+
+/* The save bar enters from below (200ms) and leaves faster (150ms); a keyboard save or discard removes it at once
+   (no exit). Under reduced motion it only fades, 150ms. */
+.save-bar {
+  transition: translate 200ms var(--ease-out);
+}
+@starting-style {
+  .save-bar {
+    translate: 0 100%;
+  }
+}
+.save-bar[data-state="closed"] {
+  translate: 0 100%;
+  transition-duration: 150ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .save-bar,
+  .save-bar[data-state="closed"] {
+    translate: none;
+    transition: opacity 150ms var(--ease-out);
+  }
+  @starting-style {
+    .save-bar {
+      opacity: 0;
+    }
+  }
+  .save-bar[data-state="closed"] {
+    opacity: 0;
+  }
 }

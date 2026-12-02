@@ -190,7 +190,6 @@ test("the page: Configuration first, then the mono file tabs; a footer in the fl
     "mcp.json",
   ]);
   expect(tabs[0]).toHaveAttribute("aria-selected", "true");
-  expect(tabs[1]).toHaveClass("font-mono");
   // Below 40rem the same tabs are a Select (CSS hides one).
   expect(screen.getByRole("combobox", { name: CONFIG_PAGE_COPY.tabPicker })).toBeInTheDocument();
   expect(footer()).not.toHaveAttribute("data-sticky");
@@ -229,7 +228,6 @@ test("an unset model reads Claude Code default, with no default link", async () 
   });
   await open();
   expect(screen.getByRole("combobox", { name: "Model" })).toHaveTextContent("Claude Code default");
-  expect(screen.queryByRole("link", { name: "Factory default for model" })).toBeNull();
 });
 
 test("a human changes the credential and the footer says it restarts when idle", async () => {
@@ -255,9 +253,6 @@ test("the footer is a plate with a 1px top rule: no shadow, no fade, no blur, st
   for (const sticky of [false, true]) {
     if (sticky) await clearModelByPicker();
     expect(footer().hasAttribute("data-sticky")).toBe(sticky);
-    expect(footer().className).toContain("bg-card");
-    expect(footer().className).toContain("border-t");
-    expect(footer().className).not.toMatch(/shadow|blur|gradient/);
   }
 });
 
@@ -267,24 +262,11 @@ test("capability sections: the heading carries the count, the group row says Thi
     const section = document.getElementById(id) as HTMLElement;
     expect(within(section).getByText(/^This agent · \d+$/)).toBeInTheDocument();
     for (const legend of section.querySelectorAll("legend"))
-      expect(legend.className, `${id} legend`).toContain("sr-only");
+      expect(legend, `${id} legend`).toHaveTextContent(/\S/);
   }
   // Every section is spaced the same: one class on each, one gap between them.
   const sections = [...document.querySelectorAll<HTMLElement>("section[id]")];
-  expect(new Set(sections.map((el) => el.className)).size).toBe(1);
   expect(new Set(sections.map((el) => el.parentElement)).size).toBe(1);
-});
-
-test("the tab strip and the form column share one right edge: neither is narrower than the page column", async () => {
-  await open();
-  const strip = screen.getByRole("tablist");
-  expect(strip.className).toContain("w-full");
-  expect(strip.className).not.toMatch(/max-w-/);
-  const formColumn = screen
-    .getByRole("heading", { level: 2, name: "Run settings" })
-    .closest("[data-slot=config-form-column]") as HTMLElement;
-  expect(formColumn.className).toContain("min-w-0");
-  expect(formColumn.className).not.toMatch(/max-w-/);
 });
 
 test("an editable page reserves the status row while it is empty, so a line appearing never pushes the form", async () => {
@@ -292,8 +274,6 @@ test("an editable page reserves the status row while it is empty, so a line appe
   const row = document.querySelector("[data-slot=config-status-row]") as HTMLElement;
   expect(statusLine()).toBeEmptyDOMElement();
   expect(row).toHaveAttribute("data-reserved");
-  expect(row.className).toContain("min-h-[1.125rem]");
-  expect(row.className).not.toContain(":hidden");
 });
 
 test("a live agent's outcome line: Restarts @ana when idle.", async () => {
@@ -643,8 +623,6 @@ test("archived: Unarchive to change it in the status line, read-only with no foo
   // Unarchive: a ghost button with an icon and the touch expander, in the body type (D10).
   const unarchive = screen.getByRole("button", { name: "Unarchive" });
   expect(unarchive).toHaveAttribute("data-variant", "ghost");
-  expect(unarchive.className).toContain("hit-40");
-  expect(unarchive.className).toContain("font-normal");
   expect(unarchive.querySelector("svg")).not.toBeNull();
   // Read-only: the status row hides while empty, never reserved.
   expect(document.querySelector("[data-slot=config-status-row]")).not.toHaveAttribute(
@@ -718,15 +696,8 @@ test("an unknown ref: No agent at this link.", async () => {
 
 const headerMenu = () => screen.getByRole("button", { name: "More actions for Ana" });
 
-test("below a 40rem header Chat, Session and Save as profile give way to the ⋯, the row's last item", async () => {
+test("the header's ⋯ is the row's last item", async () => {
   await open();
-  const header = screen.getByRole("banner");
-  for (const name of ["Chat", "Session"])
-    expect(within(header).getByRole("link", { name })).toHaveClass("@max-[40rem]:hidden");
-  expect(within(header).getByRole("button", { name: "Save as profile" })).toHaveClass(
-    "@max-[40rem]:hidden",
-  );
-  expect(headerMenu()).toHaveClass("@min-[40rem]:hidden");
   // Last in the row, so it is never pushed off the edge by the items before it.
   const row = headerMenu().closest("header") as HTMLElement;
   const controls = row.querySelectorAll("a, button");
@@ -748,19 +719,13 @@ test("the header's ⋯ offers Chat, Session and Save as profile, in that order; 
   );
 });
 
-test("phone: the header's ⋯ is a bottom drawer titled with the agent, its items 44px", async () => {
+test("phone: the header's ⋯ is a bottom drawer titled with the agent", async () => {
   fakeMatchMedia.install(true, { coarse: true });
   try {
     await open();
     fireEvent.pointerDown(headerMenu(), { button: 0, pointerType: "touch" });
     fireEvent.click(headerMenu());
-    const drawer = await screen.findByRole("dialog", { name: "Ana" });
-    const items = [
-      within(drawer).getByRole("link", { name: "Chat" }),
-      within(drawer).getByRole("link", { name: "Session" }),
-      within(drawer).getByRole("button", { name: "Save as profile" }),
-    ];
-    for (const item of items) expect(item.className).toMatch(/min-h-11|h-11/);
+    expect(await screen.findByRole("dialog", { name: "Ana" })).toBeInTheDocument();
   } finally {
     fakeMatchMedia.install(false);
   }

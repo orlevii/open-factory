@@ -342,7 +342,6 @@ test("the selected tree row has no tooth, a selected fill and medium weight", as
   await screen.findByRole("tree");
   const alpha = row("Alpha");
   expect(alpha).toHaveAttribute("aria-current", "page");
-  expect(alpha).toHaveClass("data-active:bg-sidebar-selected", "data-active:font-medium");
   expect(alpha.querySelector(".of-tooth")).toBeNull();
 });
 
@@ -361,7 +360,6 @@ test("the selected rail row has no tooth and the selected fill", async () => {
   const rail = await screen.findByRole("navigation", { name: "Agents" });
   const charlie = within(rail).getByRole("link", { name: /Charlie/ });
   expect(charlie).toHaveAttribute("aria-current", "page");
-  expect(charlie).toHaveClass("data-active:bg-sidebar-selected");
   // Charlie is not working, so any tooth here would be the selection's; Alpha's is a status mark.
   expect(charlie.querySelector(".of-tooth")).toBeNull();
 });

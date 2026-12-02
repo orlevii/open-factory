@@ -153,6 +153,7 @@ test("a Bash call with a description reads as that description, in prose, with n
               callId: "t",
               name: "Bash",
               input: { command: "pnpm test", description: "Run the tests" },
+              args: { op: "shell", command: "pnpm test", description: "Run the tests" },
             }),
             state: "running",
             children: [],

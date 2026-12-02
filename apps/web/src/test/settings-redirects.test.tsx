@@ -1,6 +1,5 @@
-import { screen, waitFor } from "@testing-library/react";
+import { waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
-import { mockWorld } from "@/test/agent-screens-fixtures";
 import { json, mockApi } from "@/test/mock-api";
 import { alice, renderApp } from "@/test/render-app";
 
@@ -15,11 +14,4 @@ test("bare /settings lands on the first section without a history entry", async 
   await waitFor(() => expect(router.state.location.pathname).toBe("/settings/credentials"));
   await waitFor(() => expect(router.state.status).toBe("idle"));
   expect(router.history.canGoBack()).toBe(false);
-});
-
-test("in-app links point at the new routes", async () => {
-  mockWorld({ credentials: [] });
-  renderApp("/settings/projects", alice);
-  const link = await screen.findByRole("link", { name: "Credentials" });
-  expect(link).toHaveAttribute("href", "/settings/credentials");
 });

@@ -60,8 +60,8 @@ test("rows keep server order and indent the name cell by depth", async () => {
     `/agents/${refFor("reviewer")}/chat`,
   ]);
   const nameCell = (l: HTMLElement) => l.querySelector<HTMLElement>("[data-depth]");
-  expect(nameCell(links[0] as HTMLElement)?.style.paddingLeft).toBe("0px");
-  expect(nameCell(links[1] as HTMLElement)?.style.paddingLeft).toBe("20px");
+  expect(nameCell(links[0] as HTMLElement)).toHaveAttribute("data-depth", "0");
+  expect(nameCell(links[1] as HTMLElement)).toHaveAttribute("data-depth", "1");
   expect(within(links[1] as HTMLElement).getAllByText("@dev-1").length).toBeGreaterThan(0);
 });
 
@@ -110,7 +110,6 @@ test.each<[string, World]>([
     const main = await screen.findByRole("main");
     expect(await within(main).findByText("No agents yet.")).toBeInTheDocument();
     // No gate: whatever is missing is set up inside the sheet.
-    expect(within(main).queryByRole("link", { name: /credential|template/i })).toBeNull();
     await userEvent.click(within(main).getByRole("button", { name: "Create your first agent" }));
     expect(getSheetState().parent).toMatchObject({ kind: "new-agent" });
   },
@@ -139,7 +138,7 @@ test("ended view: a report whose manager isn't listed isn't indented but names i
   });
   renderApp("/agents?ended=only", alice);
   const row = await screen.findByRole("link", { name: /Old one/ });
-  expect(row.querySelector<HTMLElement>("[data-depth]")?.style.paddingLeft).toBe("0px");
+  expect(row.querySelector("[data-depth]")).toHaveAttribute("data-depth", "0");
   expect(within(row).getByText("reports to @lead")).toBeInTheDocument();
 });
 
@@ -201,7 +200,7 @@ describe("the Ended view (S7 UI design §3)", () => {
     ]);
     // Flat: no row is indented, even though the spawned ones report to @lead.
     for (const l of links)
-      expect(l.querySelector<HTMLElement>("[data-depth]")?.style.paddingLeft).toBe("0px");
+      expect(l.querySelector("[data-depth]")).toHaveAttribute("data-depth", "0");
     const [a, b, c, d] = links as [HTMLElement, HTMLElement, HTMLElement, HTMLElement];
     expect(note(a)).toBe("Terminated 19 Nov · workspace kept until 22 Nov");
     expect(note(b)).toBe("Terminated 19 Nov · workspace pinned");

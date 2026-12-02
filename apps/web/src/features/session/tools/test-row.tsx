@@ -8,17 +8,14 @@ import { buildRows, type ToolRow } from "../rows";
 import { ToolCallRow } from "../tool-call-row";
 
 /** Test helper: one tool call (and its result when `result` is given) as the timeline builds it.
- *  `args` is derived from the Claude-shaped name and input by `toolCallEv`, unless `args` is given;
- *  the result is neutral: its `text` (stdout) and `detail`, as the adapter sends them. */
+ *  `args` is the neutral args the web renders from; the result is neutral: its `text` (stdout) and `detail`, as the adapter sends them. */
 export function toolRow(
   name: string,
   input: unknown,
+  args: ToolArgs,
   result?: { text: string; isError?: boolean; detail?: ToolDetail },
-  args?: ToolArgs,
 ): ToolRow {
-  const events: AnyEvent[] = [
-    toolCallEv({ type: "tool_call", callId: "tu1", name, input, ...(args ? { args } : {}) }),
-  ];
+  const events: AnyEvent[] = [toolCallEv({ type: "tool_call", callId: "tu1", name, input, args })];
   if (result)
     events.push({
       type: "tool_result",

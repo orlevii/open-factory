@@ -1,26 +1,34 @@
-import type { Op } from "@open-factory/shared";
+import type { Op, ToolArgs } from "@open-factory/shared";
 import { expect, test } from "vitest";
 import { toolCallEv } from "@/test/session-fixtures";
 import { activityKey, deriveActivity, formatTarget } from "./activity";
 import type { SubagentRow, ToolRow } from "./rows";
 
 let n = 0;
-const tool = (name: string, input: unknown): ToolRow => {
+const tool = (name: string, input: unknown, args: ToolArgs): ToolRow => {
   n++;
   return {
     kind: "tool",
     seq: n,
     at: "2026-11-21T10:00:00.000Z",
-    call: toolCallEv({ type: "tool_call", callId: `tu-${n}`, name, input }),
+    call: toolCallEv({ type: "tool_call", callId: `tu-${n}`, name, input, args }),
     state: "running",
     children: [],
     key: `${n}`,
   };
 };
 const bash = (command: string, description?: string) =>
-  tool("Bash", description === undefined ? { command } : { command, description });
+  tool("Bash", description === undefined ? { command } : { command, description }, {
+    op: "shell",
+    command,
+    ...(description === undefined ? {} : { description }),
+  });
 const agentRow = (description: string): SubagentRow => {
-  const { kind: _, ...rest } = tool("Agent", { description, prompt: "…" });
+  const { kind: _, ...rest } = tool(
+    "Agent",
+    { description, prompt: "…" },
+    { op: "subagent", description, prompt: "…" },
+  );
   return { ...rest, kind: "subagent", state: "running", async: false };
 };
 
@@ -102,7 +110,14 @@ test("activityKey is a primitive per distinct activity", () => {
 
 test("a landed MCP call carries its server and tool; a live one only the formatted target", () => {
   const landed = deriveActivity(
-    { openSubagents: [], newestOpenTool: tool("mcp__github__create_pr", {}) },
+    {
+      openSubagents: [],
+      newestOpenTool: tool(
+        "mcp__github__create_pr",
+        {},
+        { op: "mcp", server: "github", tool: "create_pr", arguments: {} },
+      ),
+    },
     undefined,
   );
   expect(landed).toMatchObject({
@@ -123,15 +138,33 @@ test("a landed MCP call carries its server and tool; a live one only the formatt
 });
 
 test("live tool input reads through the same short form, so the label doesn't change when the call lands", () => {
-  const cases: [Op, string, string, Record<string, string>][] = [
-    ["edit", "Write", "/w/src/app.ts", { file_path: "/w/src/app.ts" }],
-    ["shell", "Bash", "pnpm test\n--watch", { command: "pnpm test\n--watch" }],
-    ["search", "Grep", "TODO", { pattern: "TODO" }],
+  const cases: [Op, string, string, Record<string, string>, ToolArgs][] = [
+    [
+      "edit",
+      "Write",
+      "/w/src/app.ts",
+      { file_path: "/w/src/app.ts" },
+      { op: "edit", files: [{ path: "/w/src/app.ts", change: "create" }] },
+    ],
+    [
+      "shell",
+      "Bash",
+      "pnpm test\n--watch",
+      { command: "pnpm test\n--watch" },
+      { op: "shell", command: "pnpm test\n--watch" },
+    ],
+    [
+      "search",
+      "Grep",
+      "TODO",
+      { pattern: "TODO" },
+      { op: "search", mode: "files", pattern: "TODO" },
+    ],
   ];
-  for (const [op, name, target, input] of cases) {
+  for (const [op, name, target, input, args] of cases) {
     const live = deriveActivity(undefined, { toolInput: { op, name, target }, texts: [] });
     const landed = deriveActivity(
-      { openSubagents: [], newestOpenTool: tool(name, input) },
+      { openSubagents: [], newestOpenTool: tool(name, input, args) },
       undefined,
     );
     expect(live.target).toBe(landed.target);
@@ -163,7 +196,17 @@ test("a live edit with the adapter's create hint reads as a create; without it, 
 test("a landed create keeps the Writing verb (flagged create); a landed update and a live edit stay Editing", () => {
   const landed = (name: string) =>
     deriveActivity(
-      { openSubagents: [], newestOpenTool: tool(name, { file_path: "/w/new.ts" }) },
+      {
+        openSubagents: [],
+        newestOpenTool: tool(
+          name,
+          { file_path: "/w/new.ts" },
+          {
+            op: "edit",
+            files: [{ path: "/w/new.ts", change: name === "Write" ? "create" : "update" }],
+          },
+        ),
+      },
       undefined,
     );
   expect(landed("Write")).toEqual({

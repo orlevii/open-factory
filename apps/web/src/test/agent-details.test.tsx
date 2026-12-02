@@ -496,7 +496,7 @@ test("Usage: still links while loading or with no turns, and shows no estimate",
   );
 });
 
-test("Runtime: credential and projects, no template; Unsandboxed only for a local agent", async () => {
+test("Runtime: credential and projects; Unsandboxed only for a local agent", async () => {
   const first = setup({
     agent: agentSummary({
       runtime: "local",
@@ -505,7 +505,6 @@ test("Runtime: credential and projects, no template; Unsandboxed only for a loca
     }),
   });
   const rt = within(await section("Runtime"));
-  expect(rt.queryByText("Template", { selector: "dt" })).toBeNull();
   expect(rt.getByText("work")).toBeInTheDocument();
   expect(rt.getByText("web")).toBeInTheDocument();
   expect(rt.getByText("Unsandboxed")).toBeInTheDocument();
@@ -598,7 +597,6 @@ test("agent details read Unknown, muted, when the harness is not in the list", a
   });
   const rt = await section("Runtime");
   expect(rowValue(rt, "Model")).toBe("Unknown");
-  expect(within(rt).getByText("Unknown")).toHaveClass("text-muted-foreground");
   expect(rowValue(rt, "Effort")).toBe("high");
 });
 

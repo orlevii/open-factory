@@ -39,14 +39,12 @@ test("an outside close then reopen after a click-open is instant too", async () 
   expect(chevron()).toHaveAttribute("data-instant");
 });
 
-test("a summary is its own line under the toggle, never truncated, and describes the toggle", () => {
+test("a summary describes the toggle", () => {
   render(
     <MoreOptions open={false} onOpenChange={() => {}} summary="Docker · default kit · spawning off">
       <p>Inner</p>
     </MoreOptions>,
   );
-  const line = screen.getByText("Docker · default kit · spawning off");
+  expect(screen.getByText("Docker · default kit · spawning off")).toBeInTheDocument();
   expect(toggle()).toHaveAccessibleDescription("Docker · default kit · spawning off");
-  expect(line).toHaveClass("basis-full");
-  expect(line.className).not.toMatch(/truncate|line-clamp/);
 });

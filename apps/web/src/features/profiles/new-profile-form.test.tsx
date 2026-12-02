@@ -87,7 +87,6 @@ test("fields: Display name, the folder line, Description, Copy from; the folder 
   expect(within(d).queryByLabelText("Folder name")).toBeNull();
   await userEvent.type(within(d).getByLabelText("Display name"), "Design Reviewer");
   const folder = within(d).getByText("design-reviewer");
-  expect(folder).toHaveClass("font-mono");
   expect(folder.parentElement).toHaveTextContent("design-reviewerCan't be changed later.Change");
   expect(within(d).getByRole("button", { name: "Change" })).toBeInTheDocument();
 });

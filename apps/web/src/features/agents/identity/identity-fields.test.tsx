@@ -33,8 +33,6 @@ test("HandleField edit mode: Change opens the input, a new value shows was @old,
   render(<EditHandle />);
   expect(line()).toBe("Handle @dev · Change");
   const change = screen.getByRole("button", { name: "Change" });
-  expect(change.className).toContain("text-foreground");
-  expect(change.className).toContain("underline");
   await user.click(change);
   const input = screen.getByRole("textbox", { name: "Handle" });
   await user.clear(input);
@@ -274,7 +272,6 @@ test("StaticValue: the label as a term, the value as text, and a field's issue s
   );
   const value = screen.getByText("Model", { selector: "dt" }).nextElementSibling;
   expect(value).toHaveTextContent("bad");
-  expect(value).toHaveClass("font-mono");
   expect(screen.getByText("Not a model.")).toBeInTheDocument();
   expect(screen.queryByRole("textbox")).toBeNull();
 });

@@ -1,4 +1,4 @@
-import type { AnyEvent, SessionEvent } from "@open-factory/shared";
+import type { AnyEvent, SessionEvent, ToolArgs } from "@open-factory/shared";
 import { expect, test } from "vitest";
 import { refFor } from "@/test/refs";
 import { envelope, toolCallEv } from "@/test/session-fixtures";
@@ -90,6 +90,7 @@ test("a tool call pairs with its result; nested work goes under its parent", () 
         callId: "p",
         name: "Agent",
         input: { description: "research" },
+        args: { op: "subagent", description: "research" },
       }),
     ),
     e(
@@ -99,6 +100,7 @@ test("a tool call pairs with its result; nested work goes under its parent", () 
         name: "Bash",
         input: { command: "ls" },
         parentCallId: "p",
+        args: { op: "shell", command: "ls" },
       }),
     ),
     e({ type: "tool_result", callId: "c", text: "x", isError: false, parentCallId: "p" }),
@@ -117,22 +119,54 @@ test("tool state: running while the turn is open; no_result after it ends; faile
   seq = 0;
   const open = rowsOf([
     e({ type: "turn_started" }),
-    e(toolCallEv({ type: "tool_call", callId: "a", name: "Bash", input: {} })),
+    e(
+      toolCallEv({
+        type: "tool_call",
+        callId: "a",
+        name: "Bash",
+        input: {},
+        args: { op: "shell", command: "" },
+      }),
+    ),
   ]);
   expect(open[0]).toMatchObject({ state: "running" });
   const ended = rowsOf([
     e({ type: "turn_started" }),
-    e(toolCallEv({ type: "tool_call", callId: "a", name: "Bash", input: {} })),
+    e(
+      toolCallEv({
+        type: "tool_call",
+        callId: "a",
+        name: "Bash",
+        input: {},
+        args: { op: "shell", command: "" },
+      }),
+    ),
     e({ type: "turn_end", isError: true, terminalReason: "aborted_tools", numTurns: 1 }),
   ]);
   expect(ended[0]).toMatchObject({ state: "no_result" });
   const exited = rowsOf([
-    e(toolCallEv({ type: "tool_call", callId: "a", name: "Bash", input: {} })),
+    e(
+      toolCallEv({
+        type: "tool_call",
+        callId: "a",
+        name: "Bash",
+        input: {},
+        args: { op: "shell", command: "" },
+      }),
+    ),
     e({ type: "exited", code: 1, signal: null, stderrTail: "", expected: false }, null),
   ]);
   expect(exited[0]).toMatchObject({ state: "no_result" });
   const failed = rowsOf([
-    e(toolCallEv({ type: "tool_call", callId: "a", name: "Bash", input: {} })),
+    e(
+      toolCallEv({
+        type: "tool_call",
+        callId: "a",
+        name: "Bash",
+        input: {},
+        args: { op: "shell", command: "" },
+      }),
+    ),
     e({ type: "tool_result", callId: "a", text: "no", isError: true }),
   ]);
   expect(failed[0]).toMatchObject({ state: "failed" });
@@ -174,7 +208,15 @@ test("compaction, error and denied events get their own rows", () => {
 test("truncated fields on a call and its result merge, result fields prefixed", () => {
   seq = 0;
   const call = {
-    ...e(toolCallEv({ type: "tool_call", callId: "a", name: "Bash", input: {} })),
+    ...e(
+      toolCallEv({
+        type: "tool_call",
+        callId: "a",
+        name: "Bash",
+        input: {},
+        args: { op: "shell", command: "" },
+      }),
+    ),
     truncated: { "input.command": 5 },
   };
   const res = {
@@ -192,7 +234,15 @@ test("an orphan result with a known parent nests under that parent", () => {
   seq = 0;
   const rows = rowsOf([
     e({ type: "turn_started" }),
-    e(toolCallEv({ type: "tool_call", callId: "p", name: "Agent", input: {} })),
+    e(
+      toolCallEv({
+        type: "tool_call",
+        callId: "p",
+        name: "Agent",
+        input: {},
+        args: { op: "subagent" },
+      }),
+    ),
     e({
       type: "tool_result",
       callId: "gone",
@@ -210,7 +260,16 @@ test("a later turn_started makes an unpaired call no_result", () => {
   seq = 0;
   const rows = rowsOf([
     e({ type: "turn_started" }, "t1"),
-    e(toolCallEv({ type: "tool_call", callId: "a", name: "Bash", input: {} }), "t1"),
+    e(
+      toolCallEv({
+        type: "tool_call",
+        callId: "a",
+        name: "Bash",
+        input: {},
+        args: { op: "shell", command: "" },
+      }),
+      "t1",
+    ),
     e({ type: "turn_started" }, "t2"),
   ]);
   expect(rows[0]).toMatchObject({ kind: "tool", state: "no_result" });
@@ -253,7 +312,15 @@ test("a denial whose callId matches a loaded call attaches to it; an unpaired on
     reason: "no",
   } as const;
   const rows = rowsOf([
-    e(toolCallEv({ type: "tool_call", callId: "a", name: "Read", input: {} })),
+    e(
+      toolCallEv({
+        type: "tool_call",
+        callId: "a",
+        name: "Read",
+        input: {},
+        args: { op: "read", path: "" },
+      }),
+    ),
     e(denial),
     e({ type: "tool_result", callId: "a", text: "x", isError: true }),
     e({ ...denial, callId: "elsewhere" }),
@@ -267,8 +334,25 @@ test("a denial whose callId matches a loaded call attaches to it; an unpaired on
 test("a denial pairs with a nested call too", () => {
   seq = 0;
   const rows = rowsOf([
-    e(toolCallEv({ type: "tool_call", callId: "p", name: "Agent", input: {} })),
-    e(toolCallEv({ type: "tool_call", callId: "c", name: "Bash", input: {}, parentCallId: "p" })),
+    e(
+      toolCallEv({
+        type: "tool_call",
+        callId: "p",
+        name: "Agent",
+        input: {},
+        args: { op: "subagent" },
+      }),
+    ),
+    e(
+      toolCallEv({
+        type: "tool_call",
+        callId: "c",
+        name: "Bash",
+        input: {},
+        parentCallId: "p",
+        args: { op: "shell", command: "" },
+      }),
+    ),
     e({
       type: "permission_denied",
       toolName: "Bash",
@@ -300,6 +384,7 @@ test("spawn_agent and terminate_agent calls with the right shape pair with their
         callId: "s1",
         name: "mcp__factory__spawn_agent",
         input: spawnInput,
+        args: { op: "mcp", server: "factory", tool: "spawn_agent", arguments: spawnInput },
       }),
     ),
     e({
@@ -314,6 +399,7 @@ test("spawn_agent and terminate_agent calls with the right shape pair with their
         callId: "t1",
         name: "mcp__factory__terminate_agent",
         input: { target: "x" },
+        args: { op: "mcp", server: "factory", tool: "terminate_agent", arguments: { target: "x" } },
       }),
     ),
     e(
@@ -322,6 +408,7 @@ test("spawn_agent and terminate_agent calls with the right shape pair with their
         callId: "t2",
         name: "mcp__factory__terminate_agent",
         input: { target: "y" },
+        args: { op: "mcp", server: "factory", tool: "terminate_agent", arguments: { target: "y" } },
       }),
     ),
     e(denial),
@@ -332,6 +419,12 @@ test("spawn_agent and terminate_agent calls with the right shape pair with their
         callId: "s2",
         name: "mcp__factory__spawn_agent",
         input: { ...spawnInput, prompt: 1 },
+        args: {
+          op: "mcp",
+          server: "factory",
+          tool: "spawn_agent",
+          arguments: { ...spawnInput, prompt: 1 },
+        },
       }),
     ),
     e(
@@ -340,16 +433,26 @@ test("spawn_agent and terminate_agent calls with the right shape pair with their
         callId: "t3",
         name: "mcp__factory__terminate_agent",
         input: {},
+        args: { op: "mcp", server: "factory", tool: "terminate_agent", arguments: {} },
       }),
     ),
     // Nested inside a subagent, it stays nested.
-    e(toolCallEv({ type: "tool_call", callId: "p", name: "Agent", input: {} })),
+    e(
+      toolCallEv({
+        type: "tool_call",
+        callId: "p",
+        name: "Agent",
+        input: {},
+        args: { op: "subagent" },
+      }),
+    ),
     e(
       toolCallEv({
         type: "tool_call",
         callId: "s3",
         name: "mcp__factory__spawn_agent",
         input: spawnInput,
+        args: { op: "mcp", server: "factory", tool: "spawn_agent", arguments: spawnInput },
         parentCallId: "p",
       }),
     ),
@@ -380,6 +483,12 @@ test("an unanswered spawn after its turn ended is no longer open", () => {
         callId: "s1",
         name: "mcp__factory__spawn_agent",
         input: { profile: "dev", description: "d", prompt: "p" },
+        args: {
+          op: "mcp",
+          server: "factory",
+          tool: "spawn_agent",
+          arguments: { profile: "dev", description: "d", prompt: "p" },
+        },
       }),
     ),
     e({ type: "turn_end", isError: false, numTurns: 1 }),
@@ -402,7 +511,15 @@ test("stabilizing a rebuild of the same events returns the previous array", () =
   const evs = [
     e({ type: "turn_started" }),
     e({ type: "assistant_text", text: "hi" }),
-    e(toolCallEv({ type: "tool_call", callId: "a", name: "Bash", input: {} })),
+    e(
+      toolCallEv({
+        type: "tool_call",
+        callId: "a",
+        name: "Bash",
+        input: {},
+        args: { op: "shell", command: "" },
+      }),
+    ),
   ];
   const prev = rowsOf(evs);
   expect(stabilizeRows(prev, rowsOf(evs))).toBe(prev);
@@ -450,7 +567,15 @@ test("a tool row whose truncated object is rebuilt with the same values is reuse
   seq = 0;
   const evs = [
     {
-      ...e(toolCallEv({ type: "tool_call", callId: "a", name: "Bash", input: {} })),
+      ...e(
+        toolCallEv({
+          type: "tool_call",
+          callId: "a",
+          name: "Bash",
+          input: {},
+          args: { op: "shell", command: "" },
+        }),
+      ),
       truncated: { x: 1 } as Record<string, number>,
     },
     {
@@ -468,8 +593,25 @@ test("a later result, denial or truncated replaces the tool row but keeps its un
   seq = 0;
   const base = [
     e({ type: "turn_started" }),
-    e(toolCallEv({ type: "tool_call", callId: "p", name: "Agent", input: {} })),
-    e(toolCallEv({ type: "tool_call", callId: "c", name: "Bash", input: {}, parentCallId: "p" })),
+    e(
+      toolCallEv({
+        type: "tool_call",
+        callId: "p",
+        name: "Agent",
+        input: {},
+        args: { op: "subagent" },
+      }),
+    ),
+    e(
+      toolCallEv({
+        type: "tool_call",
+        callId: "c",
+        name: "Bash",
+        input: {},
+        parentCallId: "p",
+        args: { op: "shell", command: "" },
+      }),
+    ),
     e({ type: "tool_result", callId: "c", text: "x", isError: false, parentCallId: "p" }),
     e({ type: "assistant_text", text: "sub", parentCallId: "p" }),
   ];
@@ -513,6 +655,12 @@ test("rows whose content really changed are never reused", () => {
       callId: "s1",
       name: "mcp__factory__spawn_agent",
       input: { profile: "tech-lead", description: "d", prompt: "Brief" },
+      args: {
+        op: "mcp",
+        server: "factory",
+        tool: "spawn_agent",
+        arguments: { profile: "tech-lead", description: "d", prompt: "Brief" },
+      },
     }),
   );
   const open = rowsOf([spawn]);
@@ -523,7 +671,15 @@ test("rows whose content really changed are never reused", () => {
   expect(stabilizeRows(open, closed)[0]).toMatchObject({ turnOpen: false });
 
   // A tool row going running -> no_result.
-  const call = e(toolCallEv({ type: "tool_call", callId: "b", name: "Bash", input: {} }));
+  const call = e(
+    toolCallEv({
+      type: "tool_call",
+      callId: "b",
+      name: "Bash",
+      input: {},
+      args: { op: "shell", command: "" },
+    }),
+  );
   const running = rowsOf([call]);
   const gone = rowsOf([call, e({ type: "turn_end", isError: false, numTurns: 1 })]);
   expect(toolRow(running[0]).state).toBe("running");
@@ -560,8 +716,12 @@ test("stableSet keeps the previous set when the contents are equal", () => {
 
 // Turn footer and the open turn (U3 §5.1, §5.3).
 const ts = (): SessionEvent => e({ type: "turn_started" });
-const toolCall = (id: string, name = "Bash", input: unknown = { command: "ls" }) =>
-  e(toolCallEv({ type: "tool_call", callId: id, name, input }));
+const toolCall = (
+  id: string,
+  name = "Bash",
+  input: unknown = { command: "ls" },
+  args: ToolArgs = { op: "shell", command: "ls" },
+) => e(toolCallEv({ type: "tool_call", callId: id, name, input, args }));
 const toolResult = (id: string) =>
   e({ type: "tool_result", callId: id, text: "ok", isError: false });
 const usageEv = (durationMs: number, costUsd: number) =>
@@ -618,7 +778,12 @@ test("open tracks the newest unresolved call of the open turn", () => {
   const a = toolCall("a");
   const ra = toolResult("a");
   const b = toolCall("b");
-  const agent = toolCall("s", "Agent", { description: "dig" });
+  const agent = toolCall(
+    "s",
+    "Agent",
+    { description: "dig" },
+    { op: "subagent", description: "dig" },
+  );
   const { open } = buildRows([start, a, ra, b, agent]);
   expect(open?.newestOpenTool?.call.callId).toBe("b");
   expect(open?.openSubagents.map((r) => r.call.callId)).toEqual(["s"]);
@@ -679,7 +844,15 @@ test("head: a turn whose start isn't loaded still heads its first text; a tool r
   seq = 0;
   const rows = rowsOf([
     e({ type: "assistant_text", text: "a" }),
-    e(toolCallEv({ type: "tool_call", callId: "tu", name: "Bash", input: { command: "ls" } })),
+    e(
+      toolCallEv({
+        type: "tool_call",
+        callId: "tu",
+        name: "Bash",
+        input: { command: "ls" },
+        args: { op: "shell", command: "ls" },
+      }),
+    ),
     e({ type: "tool_result", callId: "tu", text: "x", isError: false }),
     e({ type: "assistant_text", text: "b" }),
   ]);
@@ -690,7 +863,15 @@ test("head: never on a subagent's children, and they don't consume the turn's he
   seq = 0;
   const rows = rowsOf([
     e({ type: "turn_started" }),
-    e(toolCallEv({ type: "tool_call", callId: "ag", name: "Agent", input: {} })),
+    e(
+      toolCallEv({
+        type: "tool_call",
+        callId: "ag",
+        name: "Agent",
+        input: {},
+        args: { op: "subagent" },
+      }),
+    ),
     e({ type: "assistant_text", text: "inside", parentCallId: "ag" }),
     e({ type: "assistant_text", text: "inside 2", parentCallId: "ag" }),
     e({ type: "assistant_text", text: "outside" }),
@@ -705,7 +886,15 @@ test("head: never on a subagent's children, and they don't consume the turn's he
 test("childrenOf: a subagent row's children; none for a leaf row", () => {
   seq = 0;
   const rows = rowsOf([
-    e(toolCallEv({ type: "tool_call", callId: "ag", name: "Agent", input: {} })),
+    e(
+      toolCallEv({
+        type: "tool_call",
+        callId: "ag",
+        name: "Agent",
+        input: {},
+        args: { op: "subagent" },
+      }),
+    ),
     e({ type: "assistant_text", text: "inside", parentCallId: "ag" }),
     e({ type: "assistant_text", text: "outside" }),
   ]);
@@ -719,7 +908,15 @@ test("childrenOf: a subagent row's children; none for a leaf row", () => {
 test("stabilizeRows recurses through childrenOf: an unchanged nested child keeps its identity", () => {
   seq = 0;
   const evs = [
-    e(toolCallEv({ type: "tool_call", callId: "ag", name: "Agent", input: {} })),
+    e(
+      toolCallEv({
+        type: "tool_call",
+        callId: "ag",
+        name: "Agent",
+        input: {},
+        args: { op: "subagent" },
+      }),
+    ),
     e({ type: "assistant_text", text: "inside", parentCallId: "ag" }),
   ];
   const first = rowsOf(evs);
@@ -741,6 +938,7 @@ const bgCall = () => [
       callId: "tu-bg",
       name: "Bash",
       input: { command: "make watch" },
+      args: { op: "shell", command: "make watch" },
     }),
   ),
   e({ type: "tool_result", callId: "tu-bg", text: "Running in background", isError: false }),
@@ -855,7 +1053,16 @@ test("textHead follows the persisted head rule: a turn id change with no turn ed
   const before = [
     e({ type: "turn_started" }, "t1"),
     e({ type: "assistant_text", text: "a" }, "t1"),
-    e(toolCallEv({ type: "tool_call", callId: "x", name: "Bash", input: {} }), "t2"),
+    e(
+      toolCallEv({
+        type: "tool_call",
+        callId: "x",
+        name: "Bash",
+        input: {},
+        args: { op: "shell", command: "" },
+      }),
+      "t2",
+    ),
   ];
   const live = buildRows(before).textHead;
   const persisted = rowsOf([...before, e({ type: "assistant_text", text: "b" }, "t2")]).at(-1);
@@ -866,7 +1073,16 @@ test("textHead follows the persisted head rule: a turn id change with no turn ed
   const same = [
     e({ type: "turn_started" }, "t1"),
     e({ type: "assistant_text", text: "a" }, "t1"),
-    e(toolCallEv({ type: "tool_call", callId: "x", name: "Bash", input: {} }), "t1"),
+    e(
+      toolCallEv({
+        type: "tool_call",
+        callId: "x",
+        name: "Bash",
+        input: {},
+        args: { op: "shell", command: "" },
+      }),
+      "t1",
+    ),
   ];
   expect(buildRows(same).textHead).toBe(false);
   expect(rowsOf([...same, e({ type: "assistant_text", text: "b" }, "t1")]).at(-1)).toMatchObject({
@@ -877,7 +1093,15 @@ test("textHead follows the persisted head rule: a turn id change with no turn ed
 test("a finished async subagent takes only the usage figures it knows", () => {
   seq = 0;
   const [row] = rowsOf([
-    e(toolCallEv({ type: "tool_call", callId: "ag", name: "Agent", input: {} })),
+    e(
+      toolCallEv({
+        type: "tool_call",
+        callId: "ag",
+        name: "Agent",
+        input: {},
+        args: { op: "subagent" },
+      }),
+    ),
     e({
       type: "tool_result",
       callId: "ag",
@@ -907,7 +1131,15 @@ test("a background subagent stays In background after the main turn ends; only a
   seq = 0;
   const launched = [
     e({ type: "turn_started" }),
-    e(toolCallEv({ type: "tool_call", callId: "ag", name: "Agent", input: {} })),
+    e(
+      toolCallEv({
+        type: "tool_call",
+        callId: "ag",
+        name: "Agent",
+        input: {},
+        args: { op: "subagent" },
+      }),
+    ),
     e({
       type: "tool_result",
       callId: "ag",
@@ -923,7 +1155,15 @@ test("a background subagent stays In background after the main turn ends; only a
   seq = 0;
   const bare = [
     e({ type: "turn_started" }),
-    e(toolCallEv({ type: "tool_call", callId: "ag", name: "Agent", input: {} })),
+    e(
+      toolCallEv({
+        type: "tool_call",
+        callId: "ag",
+        name: "Agent",
+        input: {},
+        args: { op: "subagent" },
+      }),
+    ),
     e({
       type: "tool_result",
       callId: "ag",
@@ -943,7 +1183,15 @@ test("a background subagent stays In background after the main turn ends; only a
   seq = 0;
   const open = rowsOf([
     e({ type: "turn_started" }),
-    e(toolCallEv({ type: "tool_call", callId: "fg", name: "Agent", input: {} })),
+    e(
+      toolCallEv({
+        type: "tool_call",
+        callId: "fg",
+        name: "Agent",
+        input: {},
+        args: { op: "subagent" },
+      }),
+    ),
     e({ type: "turn_end", isError: true, numTurns: 1 }),
   ]);
   expect(open[0]).toMatchObject({ state: "stopped" });
@@ -969,6 +1217,7 @@ test("rows nest a child under its parentCallId", () => {
         name: "Bash",
         input: { command: "ls" },
         parentCallId: "p",
+        args: { op: "shell", command: "ls" },
       }),
     ),
     e({ type: "tool_result", callId: "c", text: "x", isError: false, parentCallId: "p" }),
@@ -997,7 +1246,15 @@ test("a subagent result's detail marks it async and carries its figures", () => 
   seq = 0;
   const rows = rowsOf([
     e({ type: "turn_started" }),
-    e(toolCallEv({ type: "tool_call", callId: "ag", name: "Agent", input: {} })),
+    e(
+      toolCallEv({
+        type: "tool_call",
+        callId: "ag",
+        name: "Agent",
+        input: {},
+        args: { op: "subagent" },
+      }),
+    ),
     e({
       type: "tool_result",
       callId: "ag",
@@ -1026,6 +1283,12 @@ test("a factory send_message call is its own block", () => {
           callId: "s",
           name: `mcp__${server}__${tool}`,
           input: { to: ["@a"], body: "hi" },
+          args: {
+            op: "mcp",
+            server,
+            tool,
+            arguments: { to: ["@a"], body: "hi" },
+          },
         }),
       ),
     ])[0]?.kind;
@@ -1040,6 +1303,12 @@ test("a factory send_message call is its own block", () => {
         callId: "sp",
         name: "mcp__factory__spawn_agent",
         input: { profile: "dev", description: "d", prompt: "p" },
+        args: {
+          op: "mcp",
+          server: "factory",
+          tool: "spawn_agent",
+          arguments: { profile: "dev", description: "d", prompt: "p" },
+        },
       }),
     ),
     e(
@@ -1048,6 +1317,12 @@ test("a factory send_message call is its own block", () => {
         callId: "tm",
         name: "mcp__factory__terminate_agent",
         input: { target: "@a" },
+        args: {
+          op: "mcp",
+          server: "factory",
+          tool: "terminate_agent",
+          arguments: { target: "@a" },
+        },
       }),
     ),
   ]);

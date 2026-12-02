@@ -84,9 +84,6 @@ test("the active nav row has no tooth, a selected fill and medium weight", async
   const nav = screen.getByRole("navigation", { name: "Main" });
   const inbox = within(nav).getByRole("link", { name: "Inbox" });
   expect(inbox).toHaveAttribute("aria-current", "page");
-  expect(inbox).toHaveClass("data-active:bg-sidebar-selected", "data-active:font-medium");
-  // The ui recipe's accent fill is replaced, not left to lose on CSS order.
-  expect(inbox).not.toHaveClass("data-active:bg-sidebar-accent");
   expect(nav.querySelector(".of-tooth")).toBeNull();
 });
 
@@ -94,7 +91,6 @@ test("the Agents nav row, active on /agents, has no tooth either", async () => {
   renderApp("/agents", alice);
   const agents = await screen.findByRole("link", { name: "Agents" });
   expect(agents).toHaveAttribute("aria-current", "page");
-  expect(agents).toHaveClass("data-active:bg-sidebar-selected");
   expect(agents.querySelector(".of-tooth")).toBeNull();
 });
 

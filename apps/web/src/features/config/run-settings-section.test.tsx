@@ -300,7 +300,6 @@ test("Fixed at creation. sits under Harness only; Runtime has exactly its one re
   expect(runtimeRow().querySelectorAll(".field-note")).toHaveLength(1);
   expect(runtimeRow().querySelector("p[aria-hidden='true']")).toBeNull();
   // The row sits in the field-stack's own gap: no wrapper margin or gap of its own.
-  expect(runtimeRow().className).not.toMatch(/\b(gap|mb|pb)-/);
 });
 
 test("an unreadable agent.yaml shows the Credential as a muted Unknown, not Pick a credential", async () => {

@@ -423,8 +423,14 @@ test("agent text shows the session agent's speaker line only on head rows, its b
 });
 
 /** One tool call and its result, rendered expanded or not. */
-function toolLine(name: string, input: unknown, content?: string, open = false) {
-  const events: AnyEvent[] = [toolCallEv({ type: "tool_call", callId: "tu1", name, input })];
+function toolLine(
+  name: string,
+  input: unknown,
+  args: ToolR["call"]["args"],
+  content?: string,
+  open = false,
+) {
+  const events: AnyEvent[] = [toolCallEv({ type: "tool_call", callId: "tu1", name, input, args })];
   if (content !== undefined)
     events.push({ type: "tool_result", callId: "tu1", text: content, isError: false });
   const row = buildRows(events.map((e) => se(e, null))).rows[0];
@@ -446,7 +452,13 @@ function toolLine(name: string, input: unknown, content?: string, open = false) 
 }
 
 test("an unknown tool keeps today's row: its name, the first string, and input and result plates", () => {
-  toolLine("NotebookEdit", { notebook_path: "a.ipynb", cell: 3 }, "edited", true);
+  toolLine(
+    "NotebookEdit",
+    { notebook_path: "a.ipynb", cell: 3 },
+    { op: "edit", files: [{ path: "a.ipynb", change: "update" }] },
+    "edited",
+    true,
+  );
   const row = screen.getByRole("button", { expanded: true });
   expect(within(row).getByText("NotebookEdit")).toBeInTheDocument();
   expect(row).toHaveTextContent("a.ipynb");
@@ -460,7 +472,16 @@ test("an unknown tool keeps today's row: its name, the first string, and input a
 test("a 55-character MCP tool name shows server · tool, with the full name in its title", () => {
   const name = "mcp__a_long_server_name_here__create_pull_request_now_x";
   expect(name).toHaveLength(55);
-  toolLine(name, { title: "Fix" });
+  toolLine(
+    name,
+    { title: "Fix" },
+    {
+      op: "mcp",
+      server: "a_long_server_name_here",
+      tool: "create_pull_request_now_x",
+      arguments: { title: "Fix" },
+    },
+  );
   const row = screen.getByRole("button", { expanded: false });
   const label = row.querySelector(`[title="a_long_server_name_here · create_pull_request_now_x"]`);
   expect(label).not.toBeNull();
@@ -473,20 +494,27 @@ type ToolR = Extract<Row, { kind: "tool" }>;
 type Group = Extract<Row, { kind: "work_group" }>;
 const t0 = Date.parse("2026-11-19T09:00:00.000Z");
 const isoAt = (s: number) => new Date(t0 + s * 1000).toISOString();
-const call = (seq: number, name: string, input: unknown, over: Partial<ToolR> = {}): ToolR => ({
+const call = (
+  seq: number,
+  name: string,
+  input: unknown,
+  args: ToolR["call"]["args"],
+  over: Partial<ToolR> = {},
+): ToolR => ({
   kind: "tool",
   seq,
   at: isoAt(seq),
   resultAt: isoAt(seq + 1),
-  call: toolCallEv({ type: "tool_call", callId: `tu${seq}`, name, input }),
+  call: toolCallEv({ type: "tool_call", callId: `tu${seq}`, name, input, args }),
   state: "done",
   children: [],
   key: `${seq}`,
   ...over,
 });
 const sh = (seq: number, over: Partial<ToolR> = {}) =>
-  call(seq, "Bash", { command: `cmd ${seq}` }, over);
-const rd = (seq: number) => call(seq, "Read", { file_path: `f${seq}.ts` });
+  call(seq, "Bash", { command: `cmd ${seq}` }, { op: "shell", command: `cmd ${seq}` }, over);
+const rd = (seq: number) =>
+  call(seq, "Read", { file_path: `f${seq}.ts` }, { op: "read", path: `f${seq}.ts` });
 
 function timeline(rows: Row[], extra: Partial<Parameters<typeof Timeline>[0]> = {}) {
   const props = {
@@ -514,8 +542,8 @@ test("final copy: 'Read 6 files, ran 4 commands · 1m 40s'", () => {
   ]);
   expect(workGroupText(g as Group)).toBe("Read 6 files, ran 4 commands · 1m 40s");
   const [one] = groupWork([
-    call(1, "Edit", { file_path: "a" }),
-    call(2, "Grep", { pattern: "x" }),
+    call(1, "Edit", { file_path: "a" }, { op: "edit", files: [{ path: "a", change: "update" }] }),
+    call(2, "Grep", { pattern: "x" }, { op: "search", mode: "files", pattern: "x" }),
     { kind: "turn_footer", seq: 3, key: "3", durationMs: 1, costUsd: 0, tokens: 0 },
   ]);
   expect(workGroupText(one as Group)).toBe("Edited 1 file, 1 other call · 2s");

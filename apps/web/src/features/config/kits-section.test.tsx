@@ -285,7 +285,6 @@ describe("KitsSection", () => {
     const row = rows()[2] as HTMLElement;
     expect(row).toHaveTextContent("gone");
     expect(row).toHaveTextContent("Kit missing");
-    expect(within(row).getByText("Kit missing")).toHaveClass("text-destructive");
     await user.click(within(row).getByRole("button", { name: "Remove gone" }));
     expect(yamls.at(-1)).toEqual({ kits: ["github"] });
   });

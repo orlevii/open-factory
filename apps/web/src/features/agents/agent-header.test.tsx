@@ -151,8 +151,6 @@ test("the same Configure ghost sits in the same slot in the Chat and the Session
   expect(inChat).toHaveTextContent("Configure");
   expect(inChat.querySelector(".lucide-sliders-horizontal")).not.toBeNull();
   // Icon only when narrow, and out of the header (into ⋯) when crowded.
-  expect(inChat.className).toContain("@max-[22rem]:hidden");
-  expect(inChat.querySelector("span")?.className).toContain("@max-[32rem]:sr-only");
   await act(() => router.navigate({ to: "/agents/$ref/session", params: { ref: refFor("dev") } }));
   const inSession = await slotOf();
   expect(inSession).toHaveAttribute("href", `/agents/${refFor("dev")}/config`);

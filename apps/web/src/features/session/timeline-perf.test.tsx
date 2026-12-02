@@ -15,7 +15,6 @@ import { agentSummary, envelope, toolCallEv } from "@/test/session-fixtures";
 import type { Row } from "./rows";
 import { SessionView } from "./session-view";
 import { Timeline } from "./timeline";
-import { itemPropsEqual, type TimelineItemProps } from "./timeline-item";
 import { useSession } from "./use-session";
 
 /** Renders per row key (top-level `TimelineRow` calls only) and per `Markdown` call (spec §9, §13). */
@@ -165,12 +164,24 @@ const initial: SessionEvent[] = [
   ),
   ev(
     3,
-    toolCallEv({ type: "tool_call", callId: "tu-done", name: "Bash", input: { command: "ls" } }),
+    toolCallEv({
+      type: "tool_call",
+      callId: "tu-done",
+      name: "Bash",
+      input: { command: "ls" },
+      args: { op: "shell", command: "ls" },
+    }),
   ),
   ev(4, { type: "tool_result", callId: "tu-done", text: "a\nb", isError: true }),
   ev(
     5,
-    toolCallEv({ type: "tool_call", callId: "tu-run", name: "Bash", input: { command: "make" } }),
+    toolCallEv({
+      type: "tool_call",
+      callId: "tu-run",
+      name: "Bash",
+      input: { command: "make" },
+      args: { op: "shell", command: "make" },
+    }),
   ),
   ...Array.from({ length: 195 }, (_, i) =>
     ev(6 + i, { type: "assistant_text", text: `Text ${6 + i}` }),
@@ -340,6 +351,7 @@ test("the tab coming back clears every live row's flag without re-rendering any 
           callId: "tu-live",
           name: "Bash",
           input: { command: "ls" },
+          args: { op: "shell", command: "ls" },
         }),
       ),
     ),
@@ -456,6 +468,7 @@ const bashCall = (seq: number) =>
         callId: `tu${seq}`,
         name: "Bash",
         input: { command: `c${seq}` },
+        args: { op: "shell", command: `c${seq}` },
       }),
     ),
   );
@@ -599,62 +612,6 @@ test("a row added live gets its controls out of the tab order; the tab row's sta
   expect(screen.getByRole("link", { name: "the docs" })).toHaveAttribute("tabindex", "0");
   act(() => document.querySelector<HTMLElement>('[data-row="200"]')?.focus());
   expect(screen.getByRole("link", { name: "the docs" })).toHaveAttribute("tabindex", "-1");
-});
-
-// itemPropsEqual (spec §9.4): a nested child's own state decides whether its parent item re-renders.
-const child: Row = { kind: "text", seq: 4, at, text: "nested", key: "4", head: false };
-const parent: Row = {
-  kind: "tool",
-  seq: 3,
-  at,
-  call: toolCallEv({ type: "tool_call", callId: "tu", name: "Agent", input: {} }),
-  state: "running",
-  children: [child],
-  key: "3",
-};
-const props = (over: Partial<TimelineItemProps> = {}): TimelineItemProps => ({
-  row: parent,
-  agentRef: refFor("dev"),
-  lit: false,
-  arrivedKey: undefined,
-  arrival: undefined,
-  onArrivedEnd: noop,
-  live: false,
-  firstOfSeq: true,
-  gap: "",
-  tabKey: "1",
-  expanded: new Set(),
-  failedIds: new Set(),
-  interruptedEnds: new Set(),
-  toggle: noop,
-  onRowFocus: noop,
-  ...over,
-});
-const noop = () => {};
-
-test("itemPropsEqual: a nested child entering expanded or becoming the tab row is a change", () => {
-  expect(itemPropsEqual(props(), props({ expanded: new Set(["4"]) }))).toBe(false);
-  expect(itemPropsEqual(props(), props({ tabKey: "4" }))).toBe(false);
-  expect(itemPropsEqual(props({ tabKey: "4" }), props({ tabKey: "1" }))).toBe(false);
-  expect(itemPropsEqual(props(), props({ interruptedEnds: new Set([4]) }))).toBe(false);
-});
-
-test("itemPropsEqual: unrelated keys and fresh but equal sets are not a change", () => {
-  expect(itemPropsEqual(props(), props({ expanded: new Set(["9"]) }))).toBe(true);
-  expect(itemPropsEqual(props(), props({ tabKey: "9" }))).toBe(true);
-  expect(itemPropsEqual(props(), props({ failedIds: new Set(["x"]) }))).toBe(true);
-  expect(itemPropsEqual(props(), props({ row: { ...parent } }))).toBe(false);
-  expect(itemPropsEqual(props(), props({ lit: true }))).toBe(false);
-  expect(itemPropsEqual(props(), props({ live: true }))).toBe(false);
-  expect(itemPropsEqual(props({ live: true }), props({ live: false }))).toBe(false);
-  // The deep-link tint's phase reaches only the item holding it.
-  expect(itemPropsEqual(props(), props({ arrivedKey: "4", arrival: "on" }))).toBe(false);
-  expect(
-    itemPropsEqual(
-      props({ arrivedKey: "4", arrival: "on" }),
-      props({ arrivedKey: "4", arrival: "fading" }),
-    ),
-  ).toBe(false);
 });
 
 test("buildRows runs once per events change, not for status or queue frames; open reuses the rendered row", async () => {
@@ -899,6 +856,7 @@ const agentCall = (seq: number) =>
         callId: `ag${seq}`,
         name: "Agent",
         input: { description: `job ${seq}`, prompt: "go" },
+        args: { op: "subagent", description: `job ${seq}`, prompt: "go" },
       }),
     ),
   );

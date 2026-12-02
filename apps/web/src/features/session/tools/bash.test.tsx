@@ -15,7 +15,17 @@ function bashRow(
   input: Record<string, unknown>,
   result?: { text: string; isError?: boolean; detail?: ToolDetail },
 ): ToolRow {
-  return toolRow("Bash", input, result);
+  const description = typeof input.description === "string" ? input.description : undefined;
+  return toolRow(
+    "Bash",
+    input,
+    {
+      op: "shell",
+      command: String(input.command ?? ""),
+      ...(description === undefined ? {} : { description }),
+    },
+    result,
+  );
 }
 
 function Harness({ row, open = false }: { row: ToolRow; open?: boolean }) {
@@ -255,6 +265,7 @@ test("a call cut by Stop reads 'Interrupted', not 'Failed', with no error detail
         callId: "tu1",
         name: "Bash",
         input: { command: "sleep 60" },
+        args: { op: "shell", command: "sleep 60" },
       }),
       { type: "control", cmd: "interrupt", by: "@or" },
       {

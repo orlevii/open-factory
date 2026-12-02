@@ -43,7 +43,7 @@ test("with a group, the rows sit under it, labelled once with a count; there is 
   expect(screen.getAllByRole("list")).toHaveLength(1);
   // The section heading names the list: its legend is for assistive tech only, never a second visible label.
   const legend = screen.getByRole("group").querySelector("legend") as HTMLElement;
-  expect(legend.className).toContain("sr-only");
+  expect(legend).toHaveTextContent(/\S/);
 });
 
 test("without a group the list is one unlabelled group", () => {

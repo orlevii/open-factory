@@ -19,6 +19,7 @@ const sh = (seq: number): ToolR => ({
     callId: `tu${seq}`,
     name: "Bash",
     input: { command: `cmd ${seq}` },
+    args: { op: "shell", command: `cmd ${seq}` },
   }),
   state: "done",
   children: [],

@@ -425,6 +425,7 @@ const call = (input: unknown, callId = "toolu_1"): AnyEvent =>
     callId,
     name: "mcp__factory__send_message",
     input,
+    args: { op: "mcp", server: "factory", tool: "send_message", arguments: input },
   });
 const result = (content: string, isError = false, callId = "toolu_1"): AnyEvent => ({
   type: "tool_result",

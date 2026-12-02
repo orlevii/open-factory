@@ -39,6 +39,12 @@ const outgoing = (to: string | string[], result?: Record<string, unknown>): Row 
     callId: "t3",
     name: "mcp__factory__send_message",
     input: { to: [to].flat(), body: "ping **you**" },
+    args: {
+      op: "mcp",
+      server: "factory",
+      tool: "send_message",
+      arguments: { to: [to].flat(), body: "ping **you**" },
+    },
   }),
   ...(result
     ? {
@@ -78,8 +84,13 @@ afterEach(() => vi.useRealTimers());
 
 test("items, only those that apply: Copy text on agent text, Copy command on Bash", () => {
   expect(labels(text(1))).toEqual(["Copy link", "Copy text"]);
-  expect(labels(tool("Bash", { command: "ls -la" }, {"op":"shell","command":"ls -la"}))).toEqual(["Copy link", "Copy command"]);
-  expect(labels(tool("Read", { file_path: "/a" }, {"op":"read","path":"/a"}))).toEqual(["Copy link"]);
+  expect(labels(tool("Bash", { command: "ls -la" }, { op: "shell", command: "ls -la" }))).toEqual([
+    "Copy link",
+    "Copy command",
+  ]);
+  expect(labels(tool("Read", { file_path: "/a" }, { op: "read", path: "/a" }))).toEqual([
+    "Copy link",
+  ]);
   expect(labels(footer)).toEqual(["Copy link"]);
 });
 
@@ -166,7 +177,9 @@ test("the copied text is the markdown source; the link is the row's deep link", 
     text: `${location.origin}/agents/my%20agent/session?event=1`,
   });
   expect(items[1]).toMatchObject({ kind: "copy", text: "Text **1**" });
-  expect(rowMenuItems(tool("Bash", { command: "ls -la" }, {"op":"shell","command":"ls -la"}), "dev")[1]).toMatchObject({
+  expect(
+    rowMenuItems(tool("Bash", { command: "ls -la" }, { op: "shell", command: "ls -la" }), "dev")[1],
+  ).toMatchObject({
     text: "ls -la",
   });
 });
@@ -304,7 +317,9 @@ test("applyTo skips the trigger: only the tab row's trigger is tabbable", async 
 });
 
 test("tool rows and agent text show their time in the gutter; the footer has none", async () => {
-  renderInRouter(timeline([text(1), tool("Bash", { command: "ls" }, {"op":"shell","command":"ls"}), footer]));
+  renderInRouter(
+    timeline([text(1), tool("Bash", { command: "ls" }, { op: "shell", command: "ls" }), footer]),
+  );
   await screen.findByText("$ ls");
   const wrapOf = (key: string) =>
     document.querySelector(`[data-row="${key}"]`)?.closest("[data-row-wrap]") as HTMLElement;
@@ -314,7 +329,7 @@ test("tool rows and agent text show their time in the gutter; the footer has non
 });
 
 test("a tool row's gutter time sits in the row's own line after its state", async () => {
-  renderInRouter(timeline([tool("Bash", { command: "ls" }, {"op":"shell","command":"ls"})]));
+  renderInRouter(timeline([tool("Bash", { command: "ls" }, { op: "shell", command: "ls" })]));
   // The Bash renderer's summary is the command (`$ ls`), not the tool's name.
   const row = await screen.findByRole("button", { name: /\$ ls/ });
   const time = row.querySelector("time[data-gutter-time]") as HTMLElement;
@@ -343,7 +358,9 @@ const message: Row = {
 test("the menu's title names the row: who a message is from, the tool, with the time", () => {
   const t = formatTime(at);
   expect(rowMenuTitle(message, "dev")).toBe(`Message from @or · ${t}`);
-  expect(rowMenuTitle(tool("Bash", { command: "ls" }, {"op":"shell","command":"ls"}), "dev")).toBe(`Bash · ${t}`);
+  expect(rowMenuTitle(tool("Bash", { command: "ls" }, { op: "shell", command: "ls" }), "dev")).toBe(
+    `Bash · ${t}`,
+  );
   expect(rowMenuTitle(text(1), "dev")).toBe(`@dev · ${t}`);
   expect(rowMenuTitle(outgoing("@bob"), "dev")).toBe(`Message to @bob · ${t}`);
   expect(rowMenuTitle(footer, "dev")).toBe("Turn summary");

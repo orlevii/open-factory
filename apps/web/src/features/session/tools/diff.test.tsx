@@ -1,4 +1,4 @@
-import type { Hunk, ToolDetail } from "@open-factory/shared";
+import type { Hunk, ToolArgs, ToolDetail } from "@open-factory/shared";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef, useState } from "react";
@@ -15,9 +15,10 @@ beforeEach(() => resetSeq());
 function toolRow(
   name: string,
   input: Record<string, unknown>,
+  args: ToolArgs,
   result?: { text: string; detail?: ToolDetail },
 ): ToolRow {
-  return baseRow(name, input, result);
+  return baseRow(name, input, args, result);
 }
 
 function Harness({ row, open = false }: { row: ToolRow; open?: boolean }) {
@@ -56,6 +57,7 @@ const edit = (hunks: Hunk[], partial?: boolean) =>
   toolRow(
     "Edit",
     { file_path: PATH, old_string: "x", new_string: "y" },
+    { op: "edit", files: [{ path: PATH, change: "update" }] },
     { text: "The file has been updated.", detail: editDetail(hunks, "update", partial) },
   );
 
@@ -185,6 +187,7 @@ test("a create diff counts its lines from hunks", () => {
       row={toolRow(
         "Write",
         { file_path: "/w/notes.md", content: "a\nb\nc\n" },
+        { op: "edit", files: [{ path: "/w/notes.md", change: "create" }] },
         {
           text: "File created successfully at: /w/notes.md",
           detail: {
@@ -206,6 +209,7 @@ test("a create: 'created · N lines' and the first 20 lines as + lines", async (
       row={toolRow(
         "Write",
         { file_path: "/w/notes.md", content: "x" },
+        { op: "edit", files: [{ path: "/w/notes.md", change: "create" }] },
         {
           text: "File created successfully at: /w/notes.md",
           detail: {
@@ -235,6 +239,7 @@ test("MultiEdit and a Write update render their hunks the same way", () => {
         row={toolRow(
           "MultiEdit",
           { file_path: "/a.ts", edits: [] },
+          { op: "edit", files: [{ path: "/a.ts", change: "update" }] },
           { text: "ok", detail: editDetail([HUNK]) },
         )}
       />
@@ -243,6 +248,7 @@ test("MultiEdit and a Write update render their hunks the same way", () => {
         row={toolRow(
           "Write",
           { file_path: "/b.ts", content: "x" },
+          { op: "edit", files: [{ path: "/b.ts", change: "create" }] },
           { text: "ok", detail: editDetail([HUNK]) },
         )}
       />
@@ -253,7 +259,17 @@ test("MultiEdit and a Write update render their hunks the same way", () => {
 });
 
 test("no detail (an older row, or no result yet): today's row", () => {
-  render(<Harness open row={toolRow("Edit", { file_path: "/a.ts" }, { text: "done" })} />);
+  render(
+    <Harness
+      open
+      row={toolRow(
+        "Edit",
+        { file_path: "/a.ts" },
+        { op: "edit", files: [{ path: "/a.ts", change: "update" }] },
+        { text: "done" },
+      )}
+    />,
+  );
   const row = screen.getByRole("button", { expanded: true });
   expect(within(row).getByText("Edit")).toBeInTheDocument();
   expect(document.querySelector("[data-diff]")).toBeNull();
@@ -289,6 +305,7 @@ test("a create whose hunk was cut says N+ lines", () => {
       row={toolRow(
         "Write",
         { file_path: "/w/big.txt", content: "a\nb\nc" },
+        { op: "edit", files: [{ path: "/w/big.txt", change: "create" }] },
         {
           text: "ok",
           detail: {
@@ -310,6 +327,7 @@ test("an edit of several files names the first and counts the rest", () => {
       row={toolRow(
         "Edit",
         {},
+        { op: "edit", files: [{ path: "", change: "update" }] },
         {
           text: "ok",
           detail: {

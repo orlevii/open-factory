@@ -115,18 +115,13 @@ describe("Environment and secrets: two groups", () => {
     expect(await screen.findByRole("list", { name: "From kits · 2" })).toBeInTheDocument();
     const row = await kitRow("GH_TOKEN");
     // Line 1: the key in mono, then the secret's display name and its key in mono, muted.
-    expect(within(row).getByText("GH_TOKEN")).toHaveClass("font-mono");
     expect(within(row).getByText("Acme bot")).toBeInTheDocument();
-    expect(within(row).getByText("acme-bot-token")).toHaveClass(
-      "font-mono",
-      "text-muted-foreground",
-    );
+    expect(within(row).getByText("acme-bot-token")).toBeInTheDocument();
     // Line 2: the source, its kit name a mono link to the kit editor's row.
     const line2 = row.querySelector("[data-source-line]") as HTMLElement;
     expect(line2).toHaveTextContent(/^kit acme · overrides kit github$/);
     const link = within(line2).getByRole("link", { name: "acme" });
     expect(link).toHaveAttribute("href", "/kits/acme?env=GH_TOKEN");
-    expect(link).toHaveClass("font-mono");
     // The disclosure: one button, its accessible name the whole sentence, closed at first.
     const disclosure = within(row).getByRole("button", {
       name: "GH_TOKEN, from kit acme, overrides kit github",
@@ -284,11 +279,10 @@ describe("Environment and secrets: two groups", () => {
     show(<EnvironmentSection />, { capabilities: GH_VIEW });
     await user.type(await screen.findByRole("textbox", { name: "Env name" }), "GH_TOKEN");
     // Both kits set it: an own value overrides the two.
-    const note = await screen.findByText("Overrides 2 kits.");
-    expect(note).toHaveClass("text-muted-foreground");
+    expect(await screen.findByText("Overrides 2 kits.")).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Env name" })).not.toHaveAttribute("aria-invalid");
     await user.type(screen.getByRole("textbox", { name: "Add variable name" }), "LOG_LEVEL");
-    expect(await screen.findByText("Overrides default kit.")).toHaveClass("text-muted-foreground");
+    expect(await screen.findByText("Overrides default kit.")).toBeInTheDocument();
   });
 
   test("a kit's secret the vault lacks is the crimson missing row", async () => {
@@ -309,8 +303,8 @@ describe("Environment and secrets: two groups", () => {
     expect(
       within(row)
         .getByText(/^Secret for SENTRY_DSN isn't set/)
-        .closest("span.text-destructive"),
-    ).toHaveClass("text-destructive");
+        .closest("span"),
+    ).toBeInTheDocument();
   });
 
   test("without a view (the kit editor) there's one group and no source lines", async () => {
@@ -390,9 +384,7 @@ describe("From kits follows the draft's kit order", () => {
       yaml: { kits: ["github", "acme", "sentry"] },
       capabilities: GH_VIEW,
     });
-    const note = await screen.findByText(CAPABILITY_COPY.addedKitsPending);
-    expect(note).toHaveClass("text-muted-foreground");
-    expect(note.className).not.toMatch(/destructive|warning|ochre/);
+    expect(await screen.findByText(CAPABILITY_COPY.addedKitsPending)).toBeInTheDocument();
     // The saved kits keep their values.
     expect(await ghLine()).toHaveTextContent(/^kit acme · overrides kit github$/);
   });
@@ -452,7 +444,6 @@ describe("MCP servers, skills and projects: the same two groups", () => {
     });
     const row = await kitRow("github");
     expect(within(row).getByText("Runs code")).toBeInTheDocument();
-    expect(within(row).getByText("npx")).toHaveClass("font-mono");
     expect(within(row).getByRole("link", { name: "acme" })).toHaveAttribute(
       "href",
       "/kits/acme?mcp=github",

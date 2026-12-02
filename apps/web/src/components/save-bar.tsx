@@ -65,7 +65,7 @@ export function SaveBarSlot({ children }: { children: ReactNode }) {
       <div
         ref={setSlot}
         data-slot="save-bar-slot"
-        className="@container sticky bottom-0 z-20 mt-auto overflow-clip"
+        className="@container/pane sticky bottom-0 z-20 mt-auto overflow-clip"
       />
     </SlotContext>
   );
@@ -79,12 +79,12 @@ const OUTER: Record<SaveBarLayout, string> = {
   page: "",
   // The Settings grid (routes/_app/settings.tsx) has its 11.25rem sub-nav from 53.75rem of body, the pane less its
   // 1.5rem gutters: the bar starts at the sub-nav's right edge and its row at the content column, 2.5rem on.
-  settings: "@min-[56.75rem]:ml-[12.75rem]",
+  settings: "@min-[56.75rem]/pane:ml-[12.75rem]",
   pane: "",
 };
 const GUTTER: Record<SaveBarLayout, string> = {
   page: "px-4 md:px-6",
-  settings: "px-4 md:px-6 @min-[56.75rem]:pl-10!",
+  settings: "px-4 md:px-6 @min-[56.75rem]/pane:pl-10!",
   pane: "",
 };
 
@@ -95,6 +95,11 @@ function useInside() {
   return {
     inside: pointer || focus,
     setFocus,
+    /** A removed bar hears no pointerleave: it starts outside when it next shows. */
+    reset: () => {
+      setPointer(false);
+      setFocus(false);
+    },
     handlers: {
       onPointerEnter: () => setPointer(true),
       onPointerLeave: () => setPointer(false),
@@ -162,7 +167,7 @@ export function SaveBar({
     active && (dirty || saving || (outcome !== undefined && !(quiet && dismissed === outcomeKey)));
   const buttons = shown && (dirty || saving) && outcome?.kind !== "stale" && !quiet;
 
-  const { inside, setFocus, handlers } = useInside();
+  const { inside, setFocus, reset, handlers } = useInside();
   // A quiet outcome lingers until the pointer and focus have been out of the bar for the linger time.
   useEffect(() => {
     if (!shown || !quiet || inside) return;
@@ -175,8 +180,14 @@ export function SaveBar({
   const instant = useRef(false);
   const [mounted, setMounted] = useState(shown);
   if (shown && !mounted) instant.current = false;
-  if (shown !== mounted && (shown || instant.current)) setMounted(shown);
+  // An inactive tab's bar goes at once: the shown tab's bar takes the slot in the same commit.
+  if (shown !== mounted && (shown || instant.current || !active)) setMounted(shown);
+  if (!mounted && inside) reset();
   const leaving = mounted && !shown;
+  // A Saved or note that stays on screen leaves later by its timer, not by the key that saved: that exit animates.
+  useEffect(() => {
+    if (shown && quiet) instant.current = false;
+  }, [shown, quiet]);
   useEffect(() => {
     if (!leaving) return;
     const id = setTimeout(() => setMounted(false), EXIT_MS);
@@ -186,12 +197,16 @@ export function SaveBar({
   // When the bar, or the button holding focus, goes, focus goes to the form column rather than the page's body.
   const barRef = useRef<HTMLElement | null>(null);
   const hadFocus = useRef(false);
+  const hadButtons = useRef(buttons);
   useLayoutEffect(() => {
     const el = barRef.current;
     const now = document.activeElement;
     const inBar = !!el && !!now && el.contains(now);
     const dropped = !now || now === document.body || (inBar && leaving);
-    if (hadFocus.current && dropped) {
+    // Only when the bar left or its buttons went: a click on the page's blank space keeps its own blur.
+    const went = leaving || !el || (hadButtons.current && !buttons);
+    hadButtons.current = buttons;
+    if (hadFocus.current && dropped && went) {
       returnFocus.current?.focus({ preventScroll: true });
       setFocus(false);
     }
@@ -215,8 +230,8 @@ export function SaveBar({
   useEffect(() => {
     if (!active) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() !== "s" || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey)
-        return;
+      const s = e.key.toLowerCase() === "s" || e.code === "KeyS";
+      if (!s || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.isComposing) return;
       if (e.defaultPrevented) return;
       if (e.target instanceof Element && e.target.closest("[role=dialog],[role=alertdialog]"))
         return;
@@ -238,8 +253,10 @@ export function SaveBar({
         if (barRef.current === el) barRef.current = null;
       };
       const root = document.documentElement.style;
+      let mine = "";
       const report = () => {
-        if (docked) root.setProperty("--page-footer-height", `${el.offsetHeight}px`);
+        mine = `${el.offsetHeight}px`;
+        if (docked) root.setProperty("--page-footer-height", mine);
         onHeight?.(el.offsetHeight);
       };
       report();
@@ -248,7 +265,9 @@ export function SaveBar({
       return () => {
         ro.disconnect();
         detach();
-        if (docked) root.removeProperty("--page-footer-height");
+        // Another bar may have taken the slot already: only this bar's own value goes.
+        if (docked && root.getPropertyValue("--page-footer-height") === mine)
+          root.removeProperty("--page-footer-height");
         onHeight?.(0);
       };
     },

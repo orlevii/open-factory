@@ -237,7 +237,7 @@ function FactoryForm({ server }: { server: FactorySettingsDto }) {
         saving={pending}
         outcome={
           o.outcome.error != null
-            ? { kind: "error", text: o.outcome.error }
+            ? { kind: "error", text: o.outcome.error, action: o.outcome.action }
             : o.outcome.success != null
               ? { kind: "saved", text: o.outcome.success }
               : undefined

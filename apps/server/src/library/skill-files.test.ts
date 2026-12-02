@@ -20,21 +20,44 @@ import {
   rawSkillFile,
   readSkillMdText,
   TEXT_CAP,
+  TOTAL_COUNT_CAP,
   walkSkill,
 } from "./skill-files.ts";
 
 // Lets a test run code just before the real open, to play a swap that lands between the lstat walk and the open.
-const hooks = vi.hoisted(() => ({ beforeOpen: undefined as undefined | (() => void) }));
+const hooks = vi.hoisted(() => ({
+  beforeOpen: undefined as undefined | (() => void),
+  openedHook: undefined as undefined | (() => void),
+  // Runs once, right after a successful open (the first realpath that follows it), to play a swap of the opened file.
+  afterOpen: undefined as undefined | (() => void),
+  // Stands in for readdir of the walk's folders: names of folders it holds (or files), without touching the disk.
+  readdir: undefined as undefined | ((abs: string) => unknown[]),
+  readdirCalls: 0,
+}));
 vi.mock("node:fs/promises", async (orig) => {
   const actual = await orig<typeof import("node:fs/promises")>();
   return {
     ...actual,
-    open: ((...args: Parameters<typeof actual.open>) => {
+    open: (async (...args: Parameters<typeof actual.open>) => {
       const hook = hooks.beforeOpen;
       hooks.beforeOpen = undefined;
       hook?.();
-      return actual.open(...args);
+      const fh = await actual.open(...args);
+      hooks.openedHook = hooks.afterOpen;
+      hooks.afterOpen = undefined;
+      return fh;
     }) as typeof actual.open,
+    realpath: (async (...args: Parameters<typeof actual.realpath>) => {
+      const hook = hooks.openedHook;
+      hooks.openedHook = undefined;
+      hook?.();
+      return actual.realpath(...args);
+    }) as typeof actual.realpath,
+    readdir: ((...args: Parameters<typeof actual.readdir>) => {
+      if (!hooks.readdir) return actual.readdir(...args);
+      hooks.readdirCalls++;
+      return Promise.resolve(hooks.readdir(String(args[0])));
+    }) as typeof actual.readdir,
   };
 });
 
@@ -67,6 +90,10 @@ beforeEach(() => {
 });
 afterEach(() => {
   hooks.beforeOpen = undefined;
+  hooks.afterOpen = undefined;
+  hooks.openedHook = undefined;
+  hooks.readdir = undefined;
+  hooks.readdirCalls = 0;
   rmSync(tmp, { recursive: true, force: true });
 });
 
@@ -203,6 +230,26 @@ describe("swaps after the walk", () => {
   });
 });
 
+describe("a file swapped for another after the open", () => {
+  // A new regular file renamed over the path: same path and real path, but a different inode than the open handle.
+  const swapAfterOpen = () => {
+    writeFileSync(path.join(root, "scripts", "new.sh"), "#!/bin/sh\necho swapped\n");
+    renameSync(path.join(root, "scripts", "new.sh"), path.join(root, "scripts", "run.sh"));
+  };
+  test("is refused by the identity check (open)", async () => {
+    hooks.afterOpen = swapAfterOpen;
+    expect(await refusal(openSkillFile(root, "scripts/run.sh"))).toEqual(NOT_FOUND);
+  });
+  test("is refused by the identity check (raw)", async () => {
+    hooks.afterOpen = swapAfterOpen;
+    expect(await refusal(rawSkillFile(root, "scripts/run.sh"))).toEqual(NOT_FOUND);
+  });
+  test("an unswapped file passes the same path", async () => {
+    hooks.afterOpen = () => {};
+    expect((await openSkillFile(root, "scripts/run.sh")).view.kind).toBe("text");
+  });
+});
+
 function swapFileForLink() {
   unlinkSync(path.join(root, "scripts", "run.sh"));
   writeFileSync(path.join(tmp, "outside.txt"), "secret");
@@ -278,6 +325,31 @@ describe("the cap", () => {
   test("the root lists the folder", async () => {
     const top = await listSkillFolder(big, "", await walkSkill(big));
     expect(top.entries.map((e) => e.name)).toContain("many");
+  });
+});
+
+describe("the walk's cost bounds", () => {
+  const dirent = (name: string, dir: boolean) => ({
+    name,
+    isDirectory: () => dir,
+    isFile: () => !dir,
+  });
+  const names = (n: number, dir: boolean) =>
+    Array.from({ length: n }, (_, i) => dirent(`e${String(i).padStart(6, "0")}`, dir));
+
+  test("stops at the cap on entries that are only folders (the visited counter)", async () => {
+    // Only the root holds entries, all of them folders that are empty.
+    hooks.readdir = (abs) => (abs === root ? names(TOTAL_COUNT_CAP + 50, true) : []);
+    const walk = await walkSkill(root);
+    // One readdir for the root and one per folder visited: without the visited cap there would be 100,051.
+    expect(hooks.readdirCalls).toBe(TOTAL_COUNT_CAP + 1);
+    expect(walk.total).toBe(0);
+  });
+  test("stops counting files at the cap and shows only 2,000", async () => {
+    hooks.readdir = (abs) => (abs === root ? names(TOTAL_COUNT_CAP + 50, false) : []);
+    const walk = await walkSkill(root);
+    expect(walk.total).toBe(TOTAL_COUNT_CAP);
+    expect(walk.shown.size).toBe(2000);
   });
 });
 

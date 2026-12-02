@@ -248,7 +248,22 @@ test("an SVG is never drawn inline on its plate", async () => {
   };
   renderBrowser(fakeRoot(f), "/s/logo.svg", {});
   const image = await screen.findByRole("img", { name: "logo.svg" });
-  expect(image.parentElement?.querySelector("svg")).toBeNull();
+  const plate = image.parentElement as HTMLElement;
+  // The plate holds the image from the raw route and nothing else: no markup of any kind.
+  expect(plate.children).toHaveLength(1);
+  expect(plate.querySelectorAll("svg, script, object, embed, iframe, foreignObject")).toHaveLength(
+    0,
+  );
+  expect(image.tagName).toBe("IMG");
+  // Anywhere in the page, any svg is a decorative icon outside the plate, never the file's own drawing.
+  const svgs = [...document.body.querySelectorAll("svg")];
+  for (const svg of svgs) {
+    expect(plate.contains(svg)).toBe(false);
+    expect(svg.getAttribute("aria-hidden")).toBe("true");
+  }
+  expect(
+    document.body.querySelectorAll("script, object, embed, iframe, foreignObject"),
+  ).toHaveLength(0);
 });
 
 test("an executable file's strip says Runs code", async () => {

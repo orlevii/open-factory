@@ -1,24 +1,37 @@
 // Capture file for `pnpm shots` (docs/shots.md): every state of the New agent sheet, plus the reused harness picker.
 // Every value is fake. Run: pnpm shots apps/server/scripts/shots/new-agent.capture.mjs --out /tmp/newagent-shots
-const OPEN = [{ click: "text=New agent" }, { waitFor: "[role=dialog]" }, { waitFor: "#field-displayName" }];
+const OPEN = [
+  { click: "text=New agent" },
+  { waitFor: "[role=dialog]" },
+  { waitFor: "#field-displayName" },
+];
 const dialog = (page) => page.getByRole("dialog");
 const name = (page, text) => page.locator("#field-displayName").fill(text);
 const radio = (page, label) => page.getByRole("radio", { name: label });
 // The Runtime control is native radios inside a label: click the label's text.
-const runtime = (page, label) => dialog(page).locator("label", { hasText: new RegExp(`^${label}$`) }).first();
+const runtime = (page, label) =>
+  dialog(page)
+    .locator("label", { hasText: new RegExp(`^${label}$`) })
+    .first();
 const create = (page) => page.getByRole("button", { name: /^Create/ });
 // Two Claude credentials exist, so none is preselected and Create asks for one.
 const credential = (page) => pick(page, "Credential", /claude-main/);
 const pick = async (page, combo, option) => {
   await dialog(page).getByRole("combobox", { name: combo }).click();
-  await page.getByRole("option", { name: option, exact: typeof option === "string" }).first().click();
+  await page
+    .getByRole("option", { name: option, exact: typeof option === "string" })
+    .first()
+    .click();
 };
 
 /** Replaces a profile's profile.yaml: the create body has no model, effort, image, credential or kits. */
 async function writeYaml(s, profileName, yaml) {
   const { json } = await s.api("GET", `/api/profiles/${profileName}`);
   const file = json.profile.files.find((f) => f.file === "profile.yaml");
-  await s.api("PUT", `/api/profiles/${profileName}/files/profile.yaml`, { content: yaml, baseHash: file.hash });
+  await s.api("PUT", `/api/profiles/${profileName}/files/profile.yaml`, {
+    content: yaml,
+    baseHash: file.hash,
+  });
 }
 
 export default {
@@ -30,9 +43,19 @@ export default {
     await s.credential({ name: "claude-main", harness: "claude", kind: "oauth_token" });
     await s.credential({ name: "claude-ci", harness: "claude", kind: "api_key" });
     await s.api("POST", "/api/kits", { name: "github" });
-    await s.agent({ handle: "dev", harness: "claude", credential: "claude-main", displayName: "Dev" });
+    await s.agent({
+      handle: "dev",
+      harness: "claude",
+      credential: "claude-main",
+      displayName: "Dev",
+    });
 
-    await s.api("POST", "/api/profiles", { name: "backend-dev", harness: "claude", displayName: "Backend dev", description: "Writes and reviews the backend." });
+    await s.api("POST", "/api/profiles", {
+      name: "backend-dev",
+      harness: "claude",
+      displayName: "Backend dev",
+      description: "Writes and reviews the backend.",
+    });
     await writeYaml(
       s,
       "backend-dev",
@@ -49,8 +72,18 @@ export default {
         "",
       ].join("\n"),
     );
-    await s.api("POST", "/api/profiles", { name: "codex-helper", harness: "codex", displayName: "Codex helper", description: "Small tasks on Codex." });
-    await s.api("POST", "/api/profiles", { name: "stale", harness: "claude", displayName: "Stale", description: "Names a credential and a kit that are gone." });
+    await s.api("POST", "/api/profiles", {
+      name: "codex-helper",
+      harness: "codex",
+      displayName: "Codex helper",
+      description: "Small tasks on Codex.",
+    });
+    await s.api("POST", "/api/profiles", {
+      name: "stale",
+      harness: "claude",
+      displayName: "Stale",
+      description: "Names a credential and a kit that are gone.",
+    });
     await writeYaml(
       s,
       "stale",
@@ -101,15 +134,25 @@ export default {
       route: "/agents",
       waitFor: "main",
       // The profile's description is the help line under Start from (there is no summary box when it has nothing else to say).
-      setup: [...OPEN, async (page) => pick(page, "Start from", /Backend dev/), { waitFor: "text=Writes and reviews the backend." }, { wait: 400 }],
+      setup: [
+        ...OPEN,
+        async (page) => pick(page, "Start from", /Backend dev/),
+        { waitFor: "text=Writes and reviews the backend." },
+        { wait: 400 },
+      ],
     },
     {
       name: "profile-missing",
       route: "/agents",
       waitFor: "main",
-      setup: [...OPEN, async (page) => pick(page, "Start from", /Stale/), { waitFor: "text=Credential “gone” no longer exists." }, { wait: 400 },
+      setup: [
+        ...OPEN,
+        async (page) => pick(page, "Start from", /Stale/),
+        { waitFor: "text=Credential “gone” no longer exists." },
+        { wait: 400 },
         // The kit row is under More options, which a missing kit opens: bring it into view.
-        async (page) => dialog(page).getByText("Missing", { exact: true }).first().scrollIntoViewIfNeeded(),
+        async (page) =>
+          dialog(page).getByText("Missing", { exact: true }).first().scrollIntoViewIfNeeded(),
       ],
     },
     {
@@ -134,7 +177,9 @@ export default {
           await name(page, "Ada");
           await radio(page, "Codex").click();
           await radio(page, "Claude Code").click();
-          await dialog(page).getByText("Model, effort and credential now use Claude Code.").waitFor();
+          await dialog(page)
+            .getByText("Model, effort and credential now use Claude Code.")
+            .waitFor();
         },
       ],
     },
@@ -149,7 +194,13 @@ export default {
             r.fulfill({
               json: {
                 models: [
-                  { id: "opus", label: "Opus", default: true, efforts: ["low", "medium", "high"], defaultEffort: "high" },
+                  {
+                    id: "opus",
+                    label: "Opus",
+                    default: true,
+                    efforts: ["low", "medium", "high"],
+                    defaultEffort: "high",
+                  },
                   { id: "haiku", label: "Haiku", efforts: ["low"] },
                 ],
               },
@@ -239,7 +290,9 @@ export default {
       setup: [
         ...OPEN,
         async (page) => {
-          await page.route("**/api/agents", (r) => (r.request().method() === "POST" ? new Promise(() => {}) : r.fallback()));
+          await page.route("**/api/agents", (r) =>
+            r.request().method() === "POST" ? new Promise(() => {}) : r.fallback(),
+          );
           await credential(page);
           await name(page, "Pending one");
           await create(page).click();

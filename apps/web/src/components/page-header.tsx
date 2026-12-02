@@ -48,8 +48,12 @@ export function PageHeader({
       <header
         ref={headerRef}
         className={cn(
+          // The plate runs under the status bar in standalone (black-translucent): its height grows by the top inset,
+          // so the 3rem row keeps its size below it. Border-box, so the inset is added to the height, not taken from it.
           "@container flex shrink-0 items-center gap-2 border-b px-4 md:px-6",
-          wrap ? "min-h-12 flex-wrap gap-y-1 py-1" : "h-12",
+          wrap
+            ? "min-h-[calc(3rem_+_env(safe-area-inset-top))] flex-wrap gap-y-1 pt-[calc(0.25rem_+_env(safe-area-inset-top))] pb-1"
+            : "h-[calc(3rem_+_env(safe-area-inset-top))] pt-[env(safe-area-inset-top)]",
         )}
       >
         <SidebarTrigger className="-ml-1.5" />

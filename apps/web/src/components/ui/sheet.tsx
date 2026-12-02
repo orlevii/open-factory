@@ -185,6 +185,10 @@ function SheetContent({
           "motion-reduce:data-open:fade-in-0 motion-reduce:data-closed:fade-out-0",
           "[@media(max-height:30rem)]:overflow-y-auto",
           INSET[inset],
+          // A right sheet in standalone runs under the status bar (full height) and the home indicator. A
+          // below-header sheet already starts under the header, which carries the top inset itself.
+          inset === "full" && "pt-[env(safe-area-inset-top)]",
+          "pb-[env(safe-area-inset-bottom)]",
           stacked ? STACKED_WIDTH : WIDTH[width],
           className,
         )}

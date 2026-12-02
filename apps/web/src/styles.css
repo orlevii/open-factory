@@ -1102,3 +1102,25 @@
     opacity: 0;
   }
 }
+
+/* Standalone polish (installed PWA, no browser frame; docs/designs/pwa-ux.md §4). Outside any @layer so these
+   win over utilities: a `text-sm` on a field must not drop it under 16px on a coarse pointer (iOS zooms on focus). */
+html,
+body {
+  overscroll-behavior: none;
+}
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+button,
+a,
+[role="button"] {
+  touch-action: manipulation;
+}
+@media (pointer: coarse) {
+  input,
+  textarea,
+  select {
+    font-size: max(16px, 1em);
+  }
+}

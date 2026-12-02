@@ -86,7 +86,7 @@ export function TerminatedComposer({ agentRef, notice }: { agentRef: string; not
     }
   }
   return (
-    <div id="composer" className="shrink-0 border-t border-border px-4 py-3 md:px-6">
+    <div id="composer" className="shrink-0 border-t border-border px-4 py-3 pb-[calc(0.75rem_+_env(safe-area-inset-bottom))] md:px-6">
       <div className="flex max-w-[52rem] flex-wrap items-center gap-x-3 gap-y-1">
         <p
           ref={lineRef}
@@ -316,7 +316,7 @@ export const Composer = memo(function SessionComposer({
       docked={docked}
       ref={inner}
       id="composer"
-      className="shrink-0 border-t border-border px-4 py-3 md:px-6"
+      className="shrink-0 border-t border-border px-4 py-3 pb-[calc(0.75rem_+_env(safe-area-inset-bottom))] md:px-6"
       draftKey={sessionDraftKey(agentRef)}
       label={`Message to ${agent.displayName}`}
       placeholder={

@@ -123,7 +123,7 @@ export function FileTree({
     <div
       ref={box}
       role="tree"
-      aria-label={root.label}
+      aria-label={visibleControls(root.label)}
       className="min-h-0 w-56 shrink-0 overflow-y-auto border-r pt-1"
       onKeyDown={onKeyDown}
     >
@@ -135,19 +135,34 @@ export function FileTree({
           tabIndex={focused === "" ? 0 : -1}
           onFocus={() => tree.onFocus("")}
           aria-level={1}
+          aria-posinset={1}
+          aria-setsize={1 + (results.get("")?.data?.total ?? 0)}
+          // The link's own "active" is a prefix match: every file under the root would mark the root current.
+          activeOptions={{ exact: true }}
           aria-current={openPath === "" ? "page" : undefined}
           className="of-row flex min-h-8 items-center gap-1 pr-2 pl-[28px] text-[0.8125rem] leading-[1.125rem] pointer-coarse:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
         >
           <MiddleTruncate text={visibleControls(root.label)} keepEnd headMin />
         </Link>
       )}
-      <TreeGroup folder="" level={1} tree={tree} />
+      <TreeGroup folder="" level={1} offset={leadsWithRoot ? 1 : 0} tree={tree} />
       {footer !== undefined && <NoteRow pad={indent(1)}>{footer}</NoteRow>}
     </div>
   );
 }
 
-function TreeGroup({ folder, level, tree }: { folder: string; level: number; tree: Tree }) {
+/** `offset`: rows ahead of this group's own in its level (the root row, before the top-level entries). */
+function TreeGroup({
+  folder,
+  level,
+  offset = 0,
+  tree,
+}: {
+  folder: string;
+  level: number;
+  offset?: number;
+  tree: Tree;
+}) {
   const result = tree.results.get(folder);
   const pad = indent(level);
   const body = (() => {
@@ -166,8 +181,8 @@ function TreeGroup({ folder, level, tree }: { folder: string; level: number; tre
             entry={e}
             folder={folder}
             level={level}
-            posinset={i + 1}
-            setsize={total}
+            posinset={i + 1 + offset}
+            setsize={total + offset}
             tree={tree}
           />
         ))}
@@ -223,8 +238,9 @@ function TreeEntry({
 }
 
 const linkLabel = (e: FileEntry): string | undefined => {
-  if (e.kind === "broken") return `${e.name}, link, target missing`;
-  if (e.isLink) return `${e.name}, link to ${e.linkTarget ?? ""}`;
+  const name = visibleControls(e.name);
+  if (e.kind === "broken") return `${name}, link, target missing`;
+  if (e.isLink) return `${name}, link to ${visibleControls(e.linkTarget ?? "")}`;
   return undefined;
 };
 
@@ -232,7 +248,7 @@ const linkLabel = (e: FileEntry): string | undefined => {
 const rowLabel = (e: FileEntry): string | undefined => {
   const base = linkLabel(e);
   if (e.kind !== "file" || e.executable !== true) return base;
-  return `${base ?? e.name}, runs code`;
+  return `${base ?? visibleControls(e.name)}, runs code`;
 };
 
 function TreeRow({
@@ -292,7 +308,7 @@ function TreeRow({
           type="button"
           tabIndex={-1}
           aria-hidden="true"
-          aria-label={`${isOpen ? "Collapse" : "Expand"} ${entry.name}`}
+          aria-label={`${isOpen ? "Collapse" : "Expand"} ${visibleControls(entry.name)}`}
           className="flex size-4 shrink-0 items-center justify-center text-muted-foreground"
           onClick={(e) => {
             e.stopPropagation();

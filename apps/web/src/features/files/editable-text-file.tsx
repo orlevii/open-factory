@@ -67,11 +67,13 @@ export function EditableTextFile({
   }, [undone, editorId]);
   const onDisk = query.data?.view.kind === "text" && !query.isError;
   if (!onDisk && !d.dirty && !d.hasUndo) return fallback;
-  const focusEditor = () => document.getElementById(editorId)?.focus();
+  // In Rendered there is no editor: focus goes to the file's name (the strip's heading, focusable) instead of the page.
+  const focusTarget = () => document.getElementById(editorId) ?? document.getElementById(nameId);
+  const focusEditor = () => focusTarget()?.focus();
   // The editor is CodeSurface's element by id: the save bar hands focus back to it.
   const editorRef = {
     get current() {
-      return document.getElementById(editorId);
+      return focusTarget();
     },
   };
   const save = () => {

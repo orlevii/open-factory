@@ -4,8 +4,16 @@ type Split = { rows: { key: string; value: string }[] | null; error: string | nu
 
 const BLOCK = /^---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/;
 
-const show = (v: unknown): string =>
-  typeof v === "string" ? v : v === null || v === undefined ? "" : JSON.stringify(v);
+/** A value as one line of text. A self-referencing alias (`&x [*x]`) can't be written as JSON: it is named instead. */
+const show = (v: unknown): string => {
+  if (typeof v === "string") return v;
+  if (v === null || v === undefined) return "";
+  try {
+    return JSON.stringify(v);
+  } catch {
+    return "[unrepresentable]";
+  }
+};
 
 /** A YAML error's first line, without the trailing colon its code frame leaves on it. */
 const firstLine = (message: string): string =>

@@ -1679,15 +1679,44 @@ test("text typed in Source shows rendered, with the save bar", async () => {
   expect(screen.getByRole("button", { name: "Save changes" })).toBeInTheDocument();
 });
 
-test("a markdown file with unsaved edits says so when Rendered, and Source keeps the edit", async () => {
+test("a markdown file with unsaved edits says so when Rendered", async () => {
   await openMarkdown("hi");
   await userEvent.click(await screen.findByRole("radio", { name: "Source" }));
   await type(await editorOf("todo.md"), "!!");
   await userEvent.click(screen.getByRole("radio", { name: "Rendered" }));
   expect(await screen.findByText("Unsaved changes")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
+});
+
+test("going back to Source after editing keeps the edit", async () => {
+  await openMarkdown("hi");
+  await userEvent.click(await screen.findByRole("radio", { name: "Source" }));
+  await type(await editorOf("todo.md"), "!!");
+  await userEvent.click(screen.getByRole("radio", { name: "Rendered" }));
   await userEvent.click(screen.getByRole("radio", { name: "Source" }));
   expect(await editorOf("todo.md")).toHaveTextContent("!!hi");
+});
+
+test("Discard in Rendered puts focus on the file's name, not the page", async () => {
+  await openMarkdown("hi");
+  await userEvent.click(await screen.findByRole("radio", { name: "Source" }));
+  await type(await editorOf("todo.md"), "!!");
+  await userEvent.click(screen.getByRole("radio", { name: "Rendered" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Discard" }));
+  await waitFor(() => expect(screen.queryByText("Unsaved changes")).toBeNull());
+  expect(document.body).not.toHaveFocus();
+  expect(screen.getByRole("heading", { name: "todo.md" })).toHaveFocus();
+});
+
+test("Ctrl+S in Rendered saves the typed text", async () => {
+  const api = await openMarkdown("");
+  await userEvent.click(await screen.findByRole("radio", { name: "Source" }));
+  await type(await editorOf("todo.md"), "# New");
+  await userEvent.click(screen.getByRole("radio", { name: "Rendered" }));
+  await screen.findByRole("heading", { name: "New" });
+  await userEvent.keyboard("{Control>}s{/Control}");
+  expect(await screen.findByText("Saved.")).toBeInTheDocument();
+  expect(api.calls.find((c) => c.method === "PUT")?.body).toBe("# New");
 });
 
 test("saving from Rendered writes the typed text", async () => {

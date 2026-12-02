@@ -8,7 +8,7 @@ import { useFileRoot } from "@/features/files/root";
 
 const kindLabel = (e: FileEntry): string => {
   if (e.kind === "broken") return "link, target missing";
-  if (e.isLink) return `link to ${e.linkTarget ?? ""}`;
+  if (e.isLink) return `link to ${visibleControls(e.linkTarget ?? "")}`;
   return e.kind;
 };
 
@@ -43,7 +43,7 @@ function KindIcon({ entry }: { entry: FileEntry }) {
 
 export function FolderListing({ listing, now }: { listing: Listing; now: Date }) {
   const root = useFileRoot();
-  const label = `${nameOf(listing.path) || root.label} contents`;
+  const label = `${visibleControls(nameOf(listing.path) || root.label)} contents`;
   if (listing.entries.length === 0 && listing.total === 0)
     return <p className="py-2 text-[0.8125rem] text-muted-foreground">This folder is empty.</p>;
   return (
@@ -63,7 +63,7 @@ export function FolderListing({ listing, now }: { listing: Listing; now: Date })
             <Link
               {...root.href(joinPath([...segmentsOf(listing.path), e.name]))}
               data-path={joinPath([...segmentsOf(listing.path), e.name])}
-              aria-label={`${e.name}, ${kindLabel(e)}${runsCode(e) ? ", runs code" : ""}`}
+              aria-label={`${visibleControls(e.name)}, ${kindLabel(e)}${runsCode(e) ? ", runs code" : ""}`}
               className="of-row grid min-h-8 items-center gap-x-4 px-2 py-1 text-[0.8125rem] leading-[1.125rem] pointer-coarse:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-[-2px] @min-[40rem]:grid-cols-[minmax(0,1fr)_6rem_10rem]"
             >
               <span className="flex min-w-0 items-start gap-2">

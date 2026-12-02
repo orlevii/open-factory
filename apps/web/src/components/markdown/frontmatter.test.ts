@@ -41,3 +41,12 @@ test("the error is one line and does not end with a colon (no YAML code frame)",
   expect(r.error).not.toContain("\n");
   expect(r.error?.endsWith(":")).toBe(false);
 });
+
+test("a self-referencing alias is shown as unrepresentable, not thrown", () => {
+  const r = splitFrontmatter("---\nname: x\nmetadata: &x [*x]\n---\nbody");
+  expect(r.error).toBeNull();
+  expect(r.rows).toEqual([
+    { key: "name", value: "x" },
+    { key: "metadata", value: "[unrepresentable]" },
+  ]);
+});

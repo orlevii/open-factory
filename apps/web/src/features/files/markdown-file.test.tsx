@@ -224,3 +224,9 @@ test("front matter with duplicate keys renders without a key warning", async () 
   await screen.findByRole("radio", { name: "Source" });
   expect(err.mock.calls.flat().join(" ")).not.toMatch(/unique "key"/);
 });
+
+test("a self-referencing front matter alias renders without crashing the page", async () => {
+  renderBrowser(fakeRoot(md("---\nname: tdd\nmetadata: &x [*x]\n---\n# Patterns")), "/s/a.md");
+  expect(await screen.findByRole("heading", { name: "Patterns" })).toBeInTheDocument();
+  expect(screen.getByRole("row", { name: /metadata\s*\[unrepresentable\]/ })).toBeInTheDocument();
+});

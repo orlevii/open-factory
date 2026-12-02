@@ -299,3 +299,52 @@ test("an executable file's listing row is named as running code", async () => {
   renderBrowser(fakeRoot(f), "/s/", {});
   expect(await screen.findByRole("link", { name: /^run\.sh, .*, runs code$/ })).toBeInTheDocument();
 });
+
+const BIDI = "evil‮fdp.sh";
+
+test("a tree row's accessible names show an invisible character as a token", async () => {
+  const f: Fake = {
+    tree: {
+      "": listing("", [entry(BIDI, "file", { executable: true }), entry(`d${BIDI}`, "folder")]),
+    },
+    files: { [BIDI]: { ...textFile(BIDI, "x", "h1"), executable: true } },
+  };
+  renderBrowser(fakeRoot(f), `/s/${BIDI}`, {});
+  const rows = await screen.findAllByRole("treeitem");
+  const names = rows.map((r) => r.getAttribute("aria-label") ?? "");
+  expect(names.some((n) => n.includes("evil⟨U+202E⟩fdp.sh, runs code"))).toBe(true);
+  for (const el of document.querySelectorAll("[aria-label]"))
+    expect(el.getAttribute("aria-label")).not.toContain("‮");
+});
+
+test("a listing row's accessible name shows an invisible character as a token", async () => {
+  const f: Fake = {
+    tree: { "": listing("", [entry(BIDI, "file")]) },
+    files: { "": folderFile("") },
+  };
+  renderBrowser(fakeRoot(f), "/s/", {});
+  const link = await screen.findByRole("link", { name: /^evil⟨U\+202E⟩fdp\.sh, file$/ });
+  expect(link).toBeInTheDocument();
+  for (const el of document.querySelectorAll("[aria-label]"))
+    expect(el.getAttribute("aria-label")).not.toContain("‮");
+});
+
+test("the root row is current only on the root, and is the first of its level", async () => {
+  const f: Fake = {
+    tree,
+    files: { "": folderFile(""), "a.txt": textFile("a.txt", "x", "h1") },
+  };
+  const { router } = renderBrowser(fakeRoot(f), "/s/a.txt", { overview: <p>O</p> });
+  const root = await screen.findByRole("treeitem", { name: "Fake" });
+  await waitFor(() => expect(root).not.toHaveAttribute("aria-current"));
+  expect(root).toHaveAttribute("aria-level", "1");
+  expect(root).toHaveAttribute("aria-posinset", "1");
+  const first = await screen.findByRole("treeitem", { name: "a.txt" });
+  await waitFor(() => expect(first).toHaveAttribute("aria-current", "page"));
+  expect(first).toHaveAttribute("aria-posinset", "2");
+  expect(first).toHaveAttribute("aria-setsize", "3");
+  expect(root).toHaveAttribute("aria-setsize", "3");
+  await router.navigate({ href: "/s/" });
+  await screen.findByText("O");
+  expect(screen.getByRole("treeitem", { name: "Fake" })).toHaveAttribute("aria-current", "page");
+});

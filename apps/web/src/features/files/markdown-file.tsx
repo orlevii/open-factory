@@ -15,7 +15,7 @@ export const isMarkdownPath = (path: string): boolean => MARKDOWN_PATH.test(path
 
 /** Links and images of a document at `from`, resolved inside the root: a link opens in the browser, an image
  *  loads from the root's raw url. Anything that escapes the root or isn't a path is null (inert). */
-export function rootLinks(root: FileRoot, from: string): MarkdownLinks {
+function rootLinks(root: FileRoot, from: string): MarkdownLinks {
   return {
     link(href) {
       const r = resolveRelative(from, href);
@@ -116,9 +116,11 @@ export function RenderedMarkdown({ path, text }: { path: string; text: string })
   const root = useFileRoot();
   const links = useMemo(() => rootLinks(root, path), [root, path]);
   const { rows, body } = useMemo(() => splitFrontmatter(text), [text]);
-  // Markdown needs a sink to strip hidden content; the counts shown come from `countHidden`. The sink is reset
-  // by each pass and never read, so rendering again can't change anything displayed.
-  const sink = useMemo<HiddenCount>(() => ({ comments: 0, html: 0, invisible: 0 }), []);
+  // Markdown strips hidden content only when given a sink, which its plugin writes while parsing; it is never
+  // read here (the counts shown come from `countHidden`). A new one per body keeps it this body's own, so no
+  // object outlives or is shared across what it was written for.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a fresh sink for each body, by design
+  const sink = useMemo<HiddenCount>(() => ({ comments: 0, html: 0, invisible: 0 }), [body]);
   return (
     <div className="max-w-3xl">
       {rows !== null && rows.length > 0 && (

@@ -1316,13 +1316,14 @@ export class AgentRuntime {
         ...(t.device ? { device: t.device } : {}),
         ...(t.requestId ? { requestId: t.requestId } : {}),
       };
-      this.takeover = state;
+      // Set only once `viewport_takeover` is recorded: a failed append leaves no takeover that boot reconcile can't close.
       await this.append(this.openTurnId, {
         type: "viewport_takeover",
         by: t.by,
         ...(t.device ? { device: t.device } : {}),
         ...(t.requestId ? { requestId: t.requestId } : {}),
       });
+      this.takeover = state;
       // A raw command whose turn never opened ends as Stop ends it (U3 §13.3); an open turn takes the interrupt hold.
       if (this.proc && this.rawInFlight && !this.openTurnId) {
         this.rawInFlight = false;
@@ -1370,7 +1371,10 @@ export class AgentRuntime {
     )
       return "turn";
     if (this.compactInFlight) return "compaction";
-    if (this.stopping || this.restartNowPending) return "stop";
+    // `stopping` outlives the exit (a fresh start resets it), so it only counts while a process is left; a process
+    // whose stop failed (`deadProc`, errored) is not a stop to wait for (spec §5.2: errored is quiet at once).
+    if ((this.proc && this.proc !== this.deadProc && this.stopping) || this.restartNowPending)
+      return "stop";
     if (this.nonAmbient() > 0) return "tasks";
     return undefined;
   }

@@ -147,6 +147,45 @@ test("take over a hibernated agent is held at once and records viewport_takeover
   expect(evs).toEqual([{ type: "viewport_takeover", by: BY, device: "iPhone" }]);
 });
 
+test("take over an agent that ran and then hibernated is held at once", async () => {
+  await h.makeRuntime();
+  await idle();
+  expect(await h.rt.hibernate("warm_window")).toBe(true);
+  await h.rt.settled();
+  expect(h.driver.last.exited).toBe(true);
+  // `stopping` outlives the exit until a fresh start: with no process left it is nothing to wait for.
+  expect(await take()).toMatchObject({ phase: "held" });
+  expect(takeover()?.pausingFor).toBeUndefined();
+});
+
+test("take over a stop_failed agent is held at once", async () => {
+  await h.makeRuntime();
+  await idle();
+  const p = h.driver.last;
+  p.stopResult = { code: null, signal: null, timedOut: true };
+  p.emitExitOnStop = false;
+  p.forceKill = async () => {
+    throw new Error("EPERM");
+  };
+  await h.rt.hibernate("warm_window");
+  await h.rt.settled();
+  expect(h.rt.live()).toMatchObject({ status: "errored", errorKind: "stop_failed" });
+  // Errored is quiet (spec §5.2): the process it couldn't stop is not a stop to wait for.
+  expect(await take()).toMatchObject({ phase: "held" });
+});
+
+test("a takeover whose viewport_takeover append fails is not left on", async () => {
+  await h.makeRuntime();
+  const append = vi.spyOn(h.store, "append").mockRejectedValueOnce(new Error("db down"));
+  try {
+    await expect(take()).rejects.toThrow("db down");
+  } finally {
+    append.mockRestore();
+  }
+  expect(h.rt.takenOver()).toBe(false);
+  expect(takeover()).toBeUndefined();
+});
+
 test("take over with an open turn interrupts it and is held only after turn_end", async () => {
   await h.makeRuntime();
   await openTurn();

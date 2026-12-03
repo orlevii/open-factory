@@ -251,7 +251,7 @@ test.each([
   ["server_restart", "the factory restarted"],
 ] as const)("a %s hand-back ends with: %s", (reason, why) => {
   show([handback({ reason })]);
-  expect(rowText()).toContain(`ended: ${why}`);
+  expect(rowText()).toContain(`· ${why}`);
 });
 
 test("a cancelled takeover and an ended agent read plainly", () => {
@@ -264,7 +264,33 @@ test("a turn the takeover interrupted is a warning-level row", () => {
   expect(rowText()).toMatch(
     /Stopped a turn the agent started on its own \(a cron or a finished task\): .* has the browser\.$/,
   );
-  expect(document.querySelector("[data-row] svg")).not.toBeNull();
+  expect(document.querySelector("[data-row] svg.lucide-triangle-alert")).not.toBeNull();
+});
+
+test("an interrupted self-started turn names the cron schedule when there is one", () => {
+  show([
+    ev({
+      type: "viewport_turn_interrupted",
+      cause: "cron",
+      by: OR,
+      cron: { id: "c1", humanSchedule: "every 5 minutes" },
+    }),
+  ]);
+  expect(rowText()).toContain("(cron: every 5 minutes)");
+  expect(document.querySelector("[data-row] svg.lucide-triangle-alert")).not.toBeNull();
+});
+
+test("a hand-back because the agent ended reads without a doubled 'ended'", () => {
+  show([handback({ reason: "agent_ended" })]);
+  expect(rowText()).toMatch(/handed the browser back · 4m · the agent ended$/);
+});
+
+test("stopped tasks with an empty list read without a double space", () => {
+  show([ev({ type: "viewport_tasks_stopped", by: OR, tasks: [] })]);
+  expect(rowText()).toMatch(
+    /stopped background tasks to take over the browser; the takeover didn't go ahead$/,
+  );
+  expect(rowText()).not.toContain("  ");
 });
 
 test("stopped tasks that didn't lead to a takeover are a warning row", () => {

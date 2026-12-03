@@ -4,6 +4,7 @@ import {
   formatBytes,
   formatDay,
   formatDuration,
+  formatDurationShort,
   formatResetTime,
   formatTokens,
 } from "./format";
@@ -73,3 +74,10 @@ test.each([
   [3_780_000, "1h 03m"],
   [-5_000, "0s"],
 ])("formatDuration %i -> %s", (ms, text) => expect(formatDuration(ms)).toBe(text));
+
+test.each([
+  [240_000, "4m"],
+  [270_000, "4m 30s"],
+  [42_000, "42s"],
+  [3_780_000, "1h 03m"],
+])("formatDurationShort %i -> %s", (ms, text) => expect(formatDurationShort(ms)).toBe(text));

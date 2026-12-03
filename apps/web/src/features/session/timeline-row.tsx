@@ -10,7 +10,7 @@ import { CommandBlock, CommandOutput } from "./command-rows";
 import { CompactionMarker } from "./compaction-marker";
 import { ConfigChangedLine } from "./config-changed-line";
 import { groupOpen } from "./display-passes";
-import { formatDuration, formatLastAt, formatTokens } from "./format";
+import { formatDuration, formatDurationShort, formatLastAt, formatTokens } from "./format";
 import { MessageBlock } from "./message-block";
 import { OutgoingMessage } from "./outgoing-message";
 import { QuietLine } from "./quiet-line";
@@ -94,9 +94,9 @@ export function footerText(row: Extract<Row, { kind: "turn_footer" }>): string {
   return [head, ...parts].join(" · ");
 }
 
-/** "4m" for a takeover that lasted 4 minutes: the existing formatter without its zero seconds. */
+/** "4m" for a takeover that lasted 4 minutes. */
 function heldFor(from: string, to: string): string {
-  return formatDuration(new Date(to).getTime() - new Date(from).getTime()).replace(/ 00s$/, "");
+  return formatDurationShort(new Date(to).getTime() - new Date(from).getTime());
 }
 
 const HANDBACK_END: Record<Extract<AnyEvent, { type: "viewport_handback" }>["reason"], string> = {
@@ -120,7 +120,7 @@ function handbackText(e: Extract<AnyEvent, { type: "viewport_handback" }>): Reac
     );
   return (
     <>
-      {driver} handed the browser back · {heldFor(e.from, e.to)} · ended: {HANDBACK_END[e.reason]}
+      {driver} handed the browser back · {heldFor(e.from, e.to)} · {HANDBACK_END[e.reason]}
     </>
   );
 }
@@ -237,15 +237,16 @@ export function quietText(e: AnyEvent, interrupted = false): ReactNode {
     case "viewport_turn_interrupted":
       return (
         <>
-          Stopped a turn the agent started on its own (a cron or a finished task):{" "}
+          Stopped a turn the agent started on its own (
+          {e.cron ? `cron: ${e.cron.humanSchedule}` : "a cron or a finished task"}):{" "}
           <Actor by={e.by} /> has the browser.
         </>
       );
     case "viewport_tasks_stopped":
       return (
         <>
-          <Actor by={e.by} /> stopped {e.tasks.join(", ")} to take over the browser; the takeover
-          didn't go ahead
+          <Actor by={e.by} /> stopped {e.tasks.length ? e.tasks.join(", ") : "background tasks"} to
+          take over the browser; the takeover didn't go ahead
         </>
       );
     default:

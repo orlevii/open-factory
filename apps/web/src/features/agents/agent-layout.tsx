@@ -166,7 +166,6 @@ export function AgentLayout({
       <ShellContext.Provider value={shell}>
         {/* The viewport socket lives here so a driver keeps the drive across Chat and Session. */}
         <Viewport.Provider
-          key={agentRef}
           agent={viewportAgent}
           available={!terminated && agent?.viewport != null}
           browserView={browserView}

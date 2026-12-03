@@ -45,9 +45,17 @@ export function clampZoom(z: FrameZoom, box: Size, frame: Size): FrameZoom {
 export function useZoomState(
   boxRef: RefObject<HTMLDivElement | null>,
   frameRef: RefObject<HTMLCanvasElement | null>,
+  /** The agent: another one starts at fit (its view, and so its canvas, is a new one). */
+  agentRef: string,
 ) {
   const ref = useRef<FrameZoom>(FIT);
   const [scale, setScale] = useState<1 | typeof ZOOM_IN>(1);
+  const [zoomRef, setZoomRef] = useState(agentRef);
+  if (zoomRef !== agentRef) {
+    setZoomRef(agentRef);
+    ref.current = FIT;
+    setScale(1);
+  }
 
   const sizes = useCallback(() => {
     const box = boxRef.current?.getBoundingClientRect();

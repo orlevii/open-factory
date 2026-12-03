@@ -89,7 +89,7 @@ export function viewportKit() {
         .getSetCookie()
         .map((c) => c.split(";")[0])
         .join("; ");
-      // Frames at 5 fps and the page line every second, to every fake's clients.
+      // Frames at 5 fps to every fake's clients.
       const pump = setInterval(() => {
         seq++;
         for (const f of fakes) {
@@ -100,7 +100,12 @@ export function viewportKit() {
             data: jpeg,
             metadata: { deviceWidth: 1280, deviceHeight: 800 },
           });
-          if (seq % 5 === 1) f.send(TABS);
+          // The page once, to the first viewer only, as a stream reports it on a change: every later socket
+          // (another person, another window, a reconnect) has it from the relay's last page.
+          if (!f.tabsSent && f.clients() > 0) {
+            f.tabsSent = true;
+            f.send(TABS);
+          }
         }
       }, 200);
       pump.unref();

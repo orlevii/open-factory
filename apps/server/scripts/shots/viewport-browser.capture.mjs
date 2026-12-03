@@ -90,12 +90,31 @@ export default {
       [{ clock: 42_000 }, text("· 0:4")],
     ),
     shot("driving", async (page) => {
+      // The frame without focus: the hint says how to give it the keys.
       const a = await kit.agent();
       await kit.sock(kit.ada, a.ref); // Ada watches
       await kit.open(page, a.ref);
       await kit.live(page);
       await takeOver(page);
       await page.getByText("1 other watching").waitFor();
+      await page.evaluate(() =>
+        document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined,
+      );
+      await page
+        .getByText("Click the page to type")
+        .or(page.getByText("is paused while you"))
+        .first()
+        .waitFor();
+    }),
+    shot("driving-focused", async (page) => {
+      // The frame with focus (its 2px signal ring): the keys go to the browser.
+      const a = await kit.agent();
+      await kit.sock(kit.ada, a.ref); // Ada watches
+      await kit.open(page, a.ref);
+      await kit.live(page);
+      await takeOver(page);
+      await page.getByText("1 other watching").waitFor();
+      await page.locator("[data-remote-frame]").first().focus();
     }),
     shot("watchers-open", async (page) => {
       const a = await kit.agent();
@@ -204,7 +223,7 @@ export default {
     shot("source-connecting", async (page) => {
       const a = await kit.agent("silent");
       await kit.open(page, a.ref);
-      await page.getByText("Connecting…").waitFor();
+      await page.getByText("Connecting…").first().waitFor();
     }),
     shot("source-unreachable", async (page) => {
       const a = await kit.agent("dead");
@@ -227,7 +246,8 @@ export default {
       const a = await driving(page);
       await kit.message(a.ref, "When you're back, file the weekly vendor report.");
       await kit.view(page, "Chat");
-      // The header's live line ("Paused: you have the browser · Return") shows from 640px only.
+      // The header's live line ("You have the browser · Return") shows from 640px; below, the composer note
+      // links back ("· Open browser").
       await page.getByText("Waits until you hand back the browser").first().waitFor();
     }),
     shot(
@@ -251,7 +271,7 @@ export default {
       await ada.until(isControl("driver", "driving"));
       await kit.message(a.ref, "When you're back, file the weekly vendor report.");
       await kit.open(page, a.ref, "chat");
-      await page.getByText("Waits until Ada Lovelace hands back the browser").first().waitFor();
+      await page.getByText("Waits until the browser is handed back").first().waitFor();
     }),
     shot(
       "chat-other-drives-details-open",
@@ -269,7 +289,24 @@ export default {
           .locator("button[aria-label='Agent details'][aria-expanded=true]")
           .first()
           .waitFor();
-        await page.getByText("Waits until Ada Lovelace hands back the browser").first().waitFor();
+        await page.getByText("Waits until the browser is handed back").first().waitFor();
+      },
+      [],
+      { widths: [1280] },
+    ),
+    shot(
+      "chat-other-drives-details-closed",
+      async (page) => {
+        // The header while Ada drives, from the Chat with Agent details closed: the short badge and the live line.
+        const a = await kit.agent();
+        const ada = await kit.sock(kit.ada, a.ref);
+        ada.send({ type: "take_over" });
+        await ada.until(isControl("driver", "driving"));
+        await kit.message(a.ref, "When you're back, file the weekly vendor report.");
+        await kit.open(page, a.ref, "chat");
+        const details = page.locator("button[aria-label='Agent details'][aria-expanded=true]");
+        if (await details.count()) await details.first().click();
+        await page.getByText("Ada Lovelace has the browser").first().waitFor();
       },
       [],
       { widths: [1280] },

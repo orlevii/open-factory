@@ -70,6 +70,25 @@ export default {
       await page.getByRole("button", { name: "Take over", exact: true }).click();
       await page.getByRole("alertdialog").or(page.getByRole("dialog")).first().waitFor();
     }),
+    shot("tasks-stop-confirm-several", async (page) => {
+      // Helped: the server's refused{background_work} naming two tasks, sent to the page's own socket (the fake
+      // keeps one shell running), opens the confirm with the server's list.
+      const a = await busy();
+      const ctl = await kit.proxy(page);
+      await kit.open(page, a.ref);
+      await kit.live(page);
+      ctl.page.send(
+        JSON.stringify({
+          type: "refused",
+          code: "background_work",
+          background: [
+            { taskId: "t-export", kind: "shell", description: "Export the invoices to CSV" },
+            { taskId: "t-crawl", kind: "shell", description: "Crawl the vendor portal" },
+          ],
+        }),
+      );
+      await page.getByRole("alertdialog").or(page.getByRole("dialog")).first().waitFor();
+    }),
     shot("tasks-pausing", pausingForTasks),
     shot("tasks-stop-confirm-from-pausing", async (page) => {
       await pausingForTasks(page);

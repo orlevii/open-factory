@@ -97,6 +97,8 @@ type Button = NonNullable<Mouse["button"]>;
 const BUTTON: Record<number, Button | undefined> = { 0: "left", 1: "middle", 2: "right" };
 /** A wheel in lines or pages, as pixels. */
 const LINE_PX = 16;
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 const COORD_MAX = 1e6;
 const clampCoord = (n: number) => Math.max(-COORD_MAX, Math.min(COORD_MAX, n));
 
@@ -132,10 +134,38 @@ export function DesktopInput() {
     /** Input waiting behind a paste that is still going out: sent in batches, in order. */
     let queue: ViewportInput[] = [];
     let drainTimer: ReturnType<typeof setTimeout> | null = null;
+    /** The last message the queue sent: a key down whose up is still queued must not stay down remotely. */
+    let lastDrained: ViewportInput | null = null;
     const drain = () => {
       drainTimer = null;
-      for (const m of queue.splice(0, SEND_BATCH)) live.current.send(m);
+      if (!live.current.driving) {
+        queue = [];
+        return;
+      }
+      for (const m of queue.splice(0, SEND_BATCH)) {
+        live.current.send(m);
+        lastDrained = m;
+      }
       if (queue.length > 0) drainTimer = setTimeout(drain, 0);
+    };
+    /** Drops what is still queued; while driving, a key already sent down gets its up first. */
+    const cancelPaste = () => {
+      const next = queue[0];
+      const last = lastDrained;
+      queue = [];
+      lastDrained = null;
+      if (drainTimer !== null) clearTimeout(drainTimer);
+      drainTimer = null;
+      if (
+        live.current.driving &&
+        last?.type === "key" &&
+        last.event === "down" &&
+        next?.type === "key" &&
+        next.event === "up" &&
+        next.key === last.key &&
+        next.code === last.code
+      )
+        live.current.send(next);
     };
     const send = (m: ViewportInput) => {
       if (queue.length > 0) queue.push(m);
@@ -157,10 +187,18 @@ export function DesktopInput() {
       e.stopPropagation();
       if (e.key === "F6") {
         // While the hand-back note is open its field stands in for Hand back: F6 always leaves the frame.
-        (
-          document.getElementById(handBackId(agent.ref)) ??
-          document.getElementById(handBackNoteId(agent.ref))
-        )?.focus();
+        for (const id of [handBackId(agent.ref), handBackNoteId(agent.ref)]) {
+          const el = document.getElementById(id);
+          if (el && !(el as HTMLButtonElement).disabled) el.focus();
+          if (document.activeElement !== box) return;
+        }
+        // Neither is there: never a trap, go to the nearest focusable element outside the frame.
+        const after = (n: Element) =>
+          box.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING;
+        const out = [...document.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+          (n) => !box.contains(n) && n !== box,
+        );
+        (out.find(after) ?? out.at(-1))?.focus();
         return;
       }
       if (e.key.length > VIEWPORT_KEY_MAX || e.code.length > VIEWPORT_CODE_MAX) return;
@@ -296,6 +334,8 @@ export function DesktopInput() {
       const buttons = [...pressed];
       held.clear();
       pressed.clear();
+      // A paste still going out stops first, so the releases below aren't queued behind it.
+      cancelPaste();
       if (!live.current.driving) return;
       for (const k of keys) send(up(k));
       if (last)
@@ -306,6 +346,7 @@ export function DesktopInput() {
       held.clear();
       pressed.clear();
       queue = [];
+      lastDrained = null;
       pendingMove = null;
       if (drainTimer !== null) clearTimeout(drainTimer);
       drainTimer = null;

@@ -337,6 +337,88 @@ test("a key typed while a paste is still going out follows it", async () => {
   expect(input().at(-1)).toMatchObject({ event: "down", key: "Z" });
 });
 
+test("blur mid-paste stops the rest of the paste", async () => {
+  setup();
+  drive();
+  fireEvent.paste(frameBox(), { clipboardData: { getData: () => letters(1000) } });
+  expect(input()).toHaveLength(400);
+  act(() => within(strip()).getByRole("button", { name: "Hand back" }).focus());
+  await new Promise((r) => setTimeout(r, 30));
+  // Nothing more was typed, and nothing was left down.
+  expect(input()).toHaveLength(400);
+});
+
+test("a drain tick that fires after the driver role ended sends nothing", () => {
+  const ticks: (() => void)[] = [];
+  const real = globalThis.setTimeout;
+  vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => {
+    if (ms === 0) {
+      ticks.push(fn);
+      return 0 as never;
+    }
+    return real(fn, ms);
+  }) as never);
+  setup();
+  drive();
+  fireEvent.paste(frameBox(), { clipboardData: { getData: () => letters(1000) } });
+  expect(input()).toHaveLength(400);
+  watch();
+  // The stale timer (clearTimeout was a no-op on our fake handle) still fires.
+  for (const tick of ticks) tick();
+  expect(input()).toHaveLength(400);
+});
+
+test("a cancel between a batch's down and up sends the matching up while driving", () => {
+  vi.useFakeTimers();
+  setup();
+  drive();
+  const box = frameBox();
+  fireEvent.paste(box, { clipboardData: { getData: () => letters(250) } }); // 400 out, 100 pairs queued
+  fireEvent.keyDown(box, { key: "Z", code: "KeyZ", shiftKey: true }); // one lone message shifts the pairs
+  fireEvent.paste(box, { clipboardData: { getData: () => letters(200) } });
+  act(() => {
+    vi.advanceTimersByTime(0);
+  });
+  expect(input()).toHaveLength(800);
+  const last = input().at(-1);
+  expect(last).toMatchObject({ event: "down" });
+  act(() => within(strip()).getByRole("button", { name: "Hand back" }).focus());
+  expect(input().slice(800)).toEqual([
+    { type: "key", event: "up", key: String(last?.key) },
+    { type: "key", event: "up", key: "Z", code: "KeyZ" },
+  ]);
+  act(() => {
+    vi.advanceTimersByTime(50);
+  });
+  expect(input()).toHaveLength(802);
+});
+
+test("a cancel while not driving sends nothing", () => {
+  vi.useFakeTimers();
+  setup();
+  drive();
+  fireEvent.paste(frameBox(), { clipboardData: { getData: () => letters(1000) } });
+  watch();
+  act(() => {
+    vi.advanceTimersByTime(50);
+  });
+  expect(input()).toHaveLength(400);
+});
+
+test("F6 with no Hand back or note field goes to a focusable element outside the frame", () => {
+  setup({ parts: <Viewport.Frame /> });
+  drive();
+  const outside = document.createElement("button");
+  document.body.append(outside);
+  try {
+    expect(fireEvent.keyDown(frameBox(), { key: "F6", code: "F6" })).toBe(false);
+    expect(outside).toHaveFocus();
+    expect(input()).toEqual([]);
+  } finally {
+    outside.remove();
+  }
+});
+
 test("typing writes nothing to the console or to storage", () => {
   const spies = [
     vi.spyOn(console, "log"),

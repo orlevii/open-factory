@@ -2,6 +2,7 @@ import type { AnyEvent, SubagentProgress } from "@open-factory/shared";
 import { Link } from "@tanstack/react-router";
 import { CircleAlert, CircleX, GitFork, ShieldAlert, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
+import { Mention } from "@/components/mention/mention";
 import { CONFIG_PAGE_COPY } from "@/features/config/messages";
 import { TaskBadge } from "@/features/tasks/task-badge";
 import { LocalRuntimeWhy } from "./agent-details";
@@ -99,16 +100,21 @@ function heldFor(from: string, to: string): string {
   return formatDurationShort(new Date(to).getTime() - new Date(from).getTime());
 }
 
-const HANDBACK_END: Record<Extract<AnyEvent, { type: "viewport_handback" }>["reason"], string> = {
-  handed_back: "",
-  cancelled: "",
-  idle: "no input for 10m",
-  disconnected: "their connection dropped",
-  server_restart: "the factory restarted",
-  agent_ended: "the agent ended",
+/** Why an automatic hand-back ended the driver's turn (viewport spec §7: "…ended: no input for 10m"). */
+const HANDBACK_END: Record<
+  Exclude<Extract<AnyEvent, { type: "viewport_handback" }>["reason"], "handed_back" | "cancelled">,
+  (agent: ReactNode) => ReactNode
+> = {
+  idle: () => "no input for 10m",
+  disconnected: () => "their connection dropped",
+  server_restart: () => "the factory restarted",
+  agent_ended: (agent) => <>{agent} ended</>,
 };
 
-function handbackText(e: Extract<AnyEvent, { type: "viewport_handback" }>): ReactNode {
+function handbackText(
+  e: Extract<AnyEvent, { type: "viewport_handback" }>,
+  agent: ReactNode,
+): ReactNode {
   const driver = <Actor by={e.driver} />;
   if (e.reason === "cancelled") return <>{driver} started to take over the browser and cancelled</>;
   if (e.reason === "handed_back")
@@ -120,14 +126,23 @@ function handbackText(e: Extract<AnyEvent, { type: "viewport_handback" }>): Reac
     );
   return (
     <>
-      {driver} handed the browser back · {heldFor(e.from, e.to)} · {HANDBACK_END[e.reason]}
+      {driver}'s turn at the browser ended: {HANDBACK_END[e.reason](agent)} ·{" "}
+      {heldFor(e.from, e.to)}
     </>
   );
 }
 
+/** What started a turn the takeover interrupted (D33): only what is known, never "a cron or a task" guessed. */
+function interruptedCause(e: Extract<AnyEvent, { type: "viewport_turn_interrupted" }>): string {
+  if (e.cause === "cron") return e.cron ? ` (a cron: ${e.cron.humanSchedule})` : " (a cron)";
+  if (e.cause === "task") return " (a finished task)";
+  return "";
+}
+
 /** Quiet-line copy, S3 UI design §4.1 and S5 UI design §3.3. Never pids, container ids, exit codes or
  *  signals: those stay in the expandable detail. */
-export function quietText(e: AnyEvent, interrupted = false): ReactNode {
+export function quietText(e: AnyEvent, interrupted: boolean, agentRef: string): ReactNode {
+  const agent = <Mention principalRef={agentRef} interactive={false} />;
   switch (e.type) {
     case "process_started":
       return startedText(e);
@@ -233,13 +248,12 @@ export function quietText(e: AnyEvent, interrupted = false): ReactNode {
         </>
       );
     case "viewport_handback":
-      return handbackText(e);
+      return handbackText(e, agent);
     case "viewport_turn_interrupted":
       return (
         <>
-          Stopped a turn the agent started on its own (
-          {e.cron ? `cron: ${e.cron.humanSchedule}` : "a cron or a finished task"}):{" "}
-          <Actor by={e.by} /> has the browser.
+          Stopped a turn {agent} started on its own{interruptedCause(e)}: <Actor by={e.by} /> has
+          the browser.
         </>
       );
     case "viewport_tasks_stopped":
@@ -640,7 +654,7 @@ export function TimelineRow(props: TimelineRowProps) {
         return <ConfigChangedLine by={row.event.by} changes={row.event.changes} rowProps={rp} />;
       return (
         <QuietLine rowProps={rp} icon={quietIcon(row.event)} detail={quietDetail(row.event)}>
-          {quietText(row.event, interruptedEnds.has(row.seq))}
+          {quietText(row.event, interruptedEnds.has(row.seq), props.agentRef)}
         </QuietLine>
       );
   }

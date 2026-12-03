@@ -170,8 +170,8 @@
   --status-rate-limited: var(--warning);
   --status-errored: var(--destructive);
   --status-terminated: oklch(0.8 0.005 250);
-  /* a human is attending: graphite-ink, not an alarm, not signal */
-  --status-paused: oklch(0.2 0.008 255);
+  /* a human is attending: the ink (graphite-ink, night-text in dark), not an alarm, not signal */
+  --status-paused: var(--foreground);
 
   /* charts */
   --chart-1: oklch(0.6 0.2 37);
@@ -262,7 +262,6 @@
   --status-waiting: var(--success);
   --status-hibernated: oklch(0.57 0.008 255);
   --status-terminated: oklch(0.4 0.008 255);
-  --status-paused: oklch(0.94 0.004 250); /* night-text */
 
   --chart-1: oklch(0.682 0.211 37.7);
   --chart-2: oklch(0.75 0.006 250);

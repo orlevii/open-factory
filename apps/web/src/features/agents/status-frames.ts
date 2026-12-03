@@ -91,6 +91,8 @@ function patchOf(m: AgentStatusFrame) {
     errorKind: m.errorKind,
     image: m.image,
     pulling: m.pulling,
+    // A frame without a takeover clears it (absent means none).
+    takeover: m.takeover ?? null,
   };
 }
 type Patch = ReturnType<typeof patchOf>;

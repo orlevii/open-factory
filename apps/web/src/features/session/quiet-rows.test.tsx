@@ -1,8 +1,11 @@
 import type { AnyEvent } from "@open-factory/shared";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { type PrincipalsCache, principalsQueryOptions } from "@/features/principals/api";
+import { principal } from "@/test/chat-fixtures";
 import { refFor } from "@/test/refs";
 import { resetSeq, se } from "@/test/session-fixtures";
 import { rowMenuItems } from "./row-menu";
@@ -56,7 +59,17 @@ function Rows({ rows }: { rows: Row[] }) {
 }
 const show = (events: ReturnType<typeof ev>[]) => {
   const { rows } = buildRows(events);
-  render(<Rows rows={rows} />);
+  // The session's own agent, @dev, as a viewport row names it.
+  const qc = new QueryClient();
+  qc.setQueryData<PrincipalsCache>(principalsQueryOptions.queryKey, {
+    byRef: new Map([[refFor("dev"), principal(refFor("dev"), "dev")]]),
+    unknown: new Set(),
+  });
+  render(
+    <QueryClientProvider client={qc}>
+      <Rows rows={rows} />
+    </QueryClientProvider>,
+  );
   return rows;
 };
 
@@ -249,41 +262,41 @@ test.each([
   ["idle", "no input for 10m"],
   ["disconnected", "their connection dropped"],
   ["server_restart", "the factory restarted"],
-] as const)("a %s hand-back ends with: %s", (reason, why) => {
+] as const)("a %s hand-back says the driver's turn ended: %s", (reason, why) => {
   show([handback({ reason })]);
-  expect(rowText()).toContain(`· ${why}`);
+  expect(rowText()).toBe(`@or's turn at the browser ended: ${why} · 4m`);
 });
 
 test("a cancelled takeover and an ended agent read plainly", () => {
-  show([handback({ reason: "cancelled" })]);
-  expect(rowText()).toMatch(/started to take over the browser and cancelled$/);
-});
-
-test("a turn the takeover interrupted is a warning-level row", () => {
-  show([ev({ type: "viewport_turn_interrupted", cause: "cron", by: OR })]);
-  expect(rowText()).toMatch(
-    /Stopped a turn the agent started on its own \(a cron or a finished task\): .* has the browser\.$/,
-  );
-  expect(document.querySelector("[data-row] svg.lucide-triangle-alert")).not.toBeNull();
-});
-
-test("an interrupted self-started turn names the cron schedule when there is one", () => {
-  show([
-    ev({
-      type: "viewport_turn_interrupted",
-      cause: "cron",
-      by: OR,
-      cron: { id: "c1", humanSchedule: "every 5 minutes" },
-    }),
+  show([handback({ reason: "cancelled" }), handback({ reason: "agent_ended" })]);
+  const rows = [...document.querySelectorAll("[data-row]")].map((r) => r.textContent);
+  expect(rows).toEqual([
+    "@or started to take over the browser and cancelled",
+    "@or's turn at the browser ended: @dev, dev ended · 4m",
   ]);
-  expect(rowText()).toContain("(cron: every 5 minutes)");
-  expect(document.querySelector("[data-row] svg.lucide-triangle-alert")).not.toBeNull();
 });
 
-test("a hand-back because the agent ended reads without a doubled 'ended'", () => {
-  show([handback({ reason: "agent_ended" })]);
-  expect(rowText()).toMatch(/handed the browser back · 4m · the agent ended$/);
-});
+const warned = () => document.querySelector("[data-row] svg.lucide-triangle-alert") !== null;
+
+test.each([
+  [
+    "a cron it names",
+    { cause: "cron", cron: { id: "c1", humanSchedule: "every 5 minutes" } },
+    " (a cron: every 5 minutes)",
+  ],
+  ["a cron it can't name", { cause: "cron" }, " (a cron)"],
+  ["a finished task", { cause: "task" }, " (a finished task)"],
+  ["an unknown cause", { cause: "unknown" }, ""],
+] as const)(
+  "a turn the takeover interrupted for %s is a warning row naming the agent and only the known cause",
+  (_n, over, cause) => {
+    show([ev({ type: "viewport_turn_interrupted", by: OR, ...over })]);
+    expect(rowText()).toBe(
+      `Stopped a turn @dev, dev started on its own${cause}: @or has the browser.`,
+    );
+    expect(warned()).toBe(true);
+  },
+);
 
 test("stopped tasks with an empty list read without a double space", () => {
   show([ev({ type: "viewport_tasks_stopped", by: OR, tasks: [] })]);
@@ -298,4 +311,5 @@ test("stopped tasks that didn't lead to a takeover are a warning row", () => {
   expect(rowText()).toMatch(
     /stopped pnpm dev, tail to take over the browser; the takeover didn't go ahead$/,
   );
+  expect(warned()).toBe(true);
 });

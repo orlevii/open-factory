@@ -799,6 +799,7 @@ export function sessionReducer(s: SessionState, a: SessionAction): SessionState 
           restartChanges: m.restartChanges,
           turnStartedAt: m.turnStartedAt,
           compacting: m.compacting,
+          takeover: m.takeover,
         });
       }
       if (m.type === "resync") return { ...s, needsReload: true };

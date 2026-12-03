@@ -144,7 +144,8 @@ export function useViewportOptional(): ViewportContextValue | null {
   return useContext(ViewportContext);
 }
 
-/** Owns the viewport socket for one agent (mount it with `key={agent.ref}`). The socket is open while
+/** Owns the viewport socket for the agent `agent.ref`, following it without a remount (the agent layout
+ *  it wraps, Agent details' sheet included, stays mounted across agents). The socket is open while
  *  the Browser view is shown, or while this window drives, so a driver can read Chat and keep the drive.
  *  Frames never enter state: they are drawn straight into `meta.frameRef`. */
 export function ViewportProvider({
@@ -175,7 +176,7 @@ export function ViewportProvider({
     [ref, name],
   );
   const value = useMemo(() => ({ state, actions, meta }), [state, actions, meta]);
-  const zoom = useZoomState(boxRef, frameRef);
+  const zoom = useZoomState(boxRef, frameRef, agent.ref);
   return (
     <ViewportContext.Provider value={value}>
       <ZoomContext.Provider value={zoom}>{children}</ZoomContext.Provider>

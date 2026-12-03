@@ -587,3 +587,27 @@ test("the canvas label falls back to the agent ref before the name loads", () =>
     screen.getByLabelText("Live view of agent-1's browser", { selector: "canvas" }),
   ).toBeTruthy();
 });
+
+test("a late message from the previous agent's socket never lands in the new agent's state", async () => {
+  const { rerender } = setup();
+  const a = last();
+  act(() => a.open());
+  act(() => a.serve(control("viewer")));
+  rerender(
+    <Viewport.Provider agent={{ ref: "agent-2", name: "Other" }} available browserView>
+      <Canvas />
+      <Reader />
+      <Viewport.Frame />
+    </Viewport.Provider>,
+  );
+  const b = last();
+  expect(b).not.toBe(a);
+  expect(a.closed).toBe(true);
+  act(() => a.serve({ type: "source", connected: true }));
+  act(() => a.serve(control("driver")));
+  act(() => a.serve({ type: "page", url: "https://old.example/", title: "Old" }));
+  act(() => a.open());
+  await flush();
+  expect(screen.getByText(/reader connecting 1\.60 viewer/)).toBeTruthy();
+  expect(screen.queryByLabelText(/Old/)).toBeNull();
+});

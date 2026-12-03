@@ -134,6 +134,16 @@ export function apply(prev: ViewportState, m: ViewportServerMessage): ViewportSt
   }
 }
 
+const initialState = (ref: string): ViewportState => ({
+  phase: "watching",
+  you: "viewer",
+  driver: null,
+  viewers: { count: 0, names: [] },
+  source: "connecting",
+  aspect: readAspect(ref),
+  wasDriving: false,
+});
+
 export function useViewportSocket(o: {
   ref: string;
   available: boolean;
@@ -141,17 +151,17 @@ export function useViewportSocket(o: {
   frameRef: RefObject<HTMLCanvasElement | null>;
 }): { state: ViewportState; actions: ViewportActions } {
   const { ref, available, browserView, frameRef } = o;
-  const [state, setState] = useState<ViewportState>(() => ({
-    phase: "watching",
-    you: "viewer",
-    driver: null,
-    viewers: { count: 0, names: [] },
-    source: "connecting",
-    aspect: readAspect(ref),
-    wasDriving: false,
-  }));
+  const [state, setState] = useState<ViewportState>(() => initialState(ref));
   /** Whether the socket is open right now: `you` only reads "driver" while it is. */
   const [sockOpen, setSockOpen] = useState(false);
+  // Another agent starts from a fresh state, set during render so no effect or child ever sees the old
+  // agent's (the layout that owns this stays mounted across agents; the socket effect follows `ref`).
+  const [stateRef, setStateRef] = useState(ref);
+  if (stateRef !== ref) {
+    setStateRef(ref);
+    setState(initialState(ref));
+    setSockOpen(false);
+  }
   const [nonce, setNonce] = useState(0);
   const [hidden, setHidden] = useState(() => document.hidden);
   useEffect(() => {
@@ -267,6 +277,7 @@ export function useViewportSocket(o: {
     };
 
     const onMessage = (socket: WebSocket, data: unknown) => {
+      if (closed || ws !== socket) return;
       let raw: unknown;
       try {
         raw = JSON.parse(String(data));
@@ -300,6 +311,7 @@ export function useViewportSocket(o: {
       wsRef.current = socket;
       let opened = false;
       socket.onopen = () => {
+        if (closed || ws !== socket) return;
         opened = true;
         setSockOpen(true);
         stableTimer = setTimeout(() => {
@@ -335,7 +347,12 @@ export function useViewportSocket(o: {
       clearTimeout(timer);
       clearTimeout(stableTimer);
       setSockOpen(false);
-      ws?.close();
+      if (ws) {
+        ws.onopen = null;
+        ws.onmessage = null;
+        ws.onclose = null;
+        ws.close();
+      }
       if (wsRef.current === ws) wsRef.current = null;
     };
   }, [wantOpen, ref, frameRef, nonce]);

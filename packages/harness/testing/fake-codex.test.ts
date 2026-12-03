@@ -51,7 +51,8 @@ function connect(fake: { bin: string }) {
   /** SIGTERMs the fake and resolves once it has exited, so nothing writes into its folder anymore. */
   const close = () =>
     new Promise<void>((resolve) => {
-      if (child.exitCode !== null || child.signalCode !== null) return resolve();
+      if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null)
+        return resolve();
       child.once("exit", () => resolve());
       child.kill("SIGTERM");
     });

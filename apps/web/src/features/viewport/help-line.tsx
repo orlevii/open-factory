@@ -1,8 +1,8 @@
 import { agentName, useViewport } from "./viewport-context";
 
-/** Where Learn more goes: the Viewports section of the self-hosting docs (its limits, D15). */
+/** Where Learn more goes: the Viewports page of the docs site, at its limits (D15). */
 export const VIEWPORT_DOCS_URL =
-  "https://github.com/orlevii/open-factory/blob/main/docs/self-hosting.md#viewports";
+  "https://orlevii.github.io/open-factory/self-hosting/viewports/#limits";
 
 /** The help line (D15): the browser keeps what you sign in to, so only sign in for agents you trust. */
 export function HelpLine() {

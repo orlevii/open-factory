@@ -1322,8 +1322,7 @@ export class AgentRuntime {
         ...(t.requestId ? { requestId: t.requestId } : {}),
       };
       const proc = this.proc;
-      const live = proc && proc !== this.deadProc;
-      if (t.stopBackground && live && this.nonAmbient() > 0) {
+      if (t.stopBackground && this.liveProc() && this.nonAmbient() > 0) {
         // Stop and take over (D18): `viewport_takeover` is recorded once the tasks are gone (with what stopped), so a
         // `stop_failed` leaves no takeover in the log for boot reconcile to hand back.
         state.stopping = this.bg
@@ -1439,7 +1438,7 @@ export class AgentRuntime {
 
   /** An open turn under a pausing takeover gets the interrupt hold; a compaction is never interrupted (D5). */
   private async interruptForTakeover(by: string) {
-    if (!this.proc || !this.openTurnId || this.hold || this.compactInFlight) return;
+    if (!this.liveProc() || !this.openTurnId || this.hold || this.compactInFlight) return;
     try {
       await this.beginInterruptHold(by);
     } catch (err) {
@@ -1453,19 +1452,27 @@ export class AgentRuntime {
    * when the agent is quiet. A batch written before the takeover counts as a turn: it is about to open one.
    */
   private pausingFor(): PausingFor | undefined {
-    if (this.starting || (this.proc && !this.sessionStarted)) return "start";
+    if (this.starting) return "start";
+    // Spec §5.2: with no live process the agent is quiet at once. Its exit resets the turn state below, but `stopping`
+    // outlives it, and a process that errored (`deadProc`, `failingProc`) keeps its stale start, turn and tasks until
+    // an exit that may never come (stop_failed).
+    if (!this.liveProc()) return undefined;
+    if (!this.sessionStarted) return "start";
     if (
       !this.compactInFlight &&
       (this.openTurnId || this.rawInFlight || this.awaiting.length || this.inFlight.length)
     )
       return "turn";
     if (this.compactInFlight) return "compaction";
-    // `stopping` outlives the exit (a fresh start resets it), so it only counts while a process is left; a process
-    // whose stop failed (`deadProc`, errored) is not a stop to wait for (spec §5.2: errored is quiet at once).
-    if ((this.proc && this.proc !== this.deadProc && this.stopping) || this.restartNowPending)
-      return "stop";
+    if (this.stopping || this.restartNowPending) return "stop";
     if (this.nonAmbient() > 0) return "tasks";
     return undefined;
+  }
+
+  /** A process is left that hasn't errored: not one whose events are dropped (`deadProc`) or that is failing. */
+  private liveProc(): boolean {
+    const proc = this.proc;
+    return Boolean(proc) && proc !== this.deadProc && proc !== this.failingProc;
   }
 
   /**

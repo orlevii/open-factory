@@ -27,6 +27,10 @@ const take = (o: { stopBackground?: boolean; device?: string } = {}) =>
   h.rt.beginTakeover({ by: BY, name: "Or", ...o });
 const events = async () => (await h.store.after(h.agentId, 0, 1000)).map((e) => e.event);
 const takeover = () => h.rt.live().takeover;
+const phaseAtTake = async () => {
+  const s = await take();
+  return [s.phase, s.pausingFor];
+};
 /** Started and idle: one whole turn done. */
 async function idle() {
   await h.send("boot");
@@ -172,6 +176,80 @@ test("take over a stop_failed agent is held at once", async () => {
   expect(h.rt.live()).toMatchObject({ status: "errored", errorKind: "stop_failed" });
   // Errored is quiet (spec §5.2): the process it couldn't stop is not a stop to wait for.
   expect(await take()).toMatchObject({ phase: "held" });
+});
+
+/** The next event's write fails (onJobFailure: errored `internal`, `deadProc`) and the process never exits. */
+async function failJobKeepingProcess() {
+  const p = h.driver.last;
+  p.emitExitOnStop = false;
+  const append = vi.spyOn(h.store, "append").mockRejectedValueOnce(new Error("db down"));
+  try {
+    p.emit(ev.text("x"));
+    await h.rt.settled();
+  } finally {
+    append.mockRestore();
+  }
+  expect(h.rt.live()).toMatchObject({ status: "errored", errorKind: "internal" });
+  expect(p.exited).toBe(false);
+}
+
+test("take over an agent errored before its session started is held at once", async () => {
+  await h.makeRuntime();
+  await h.send("go");
+  await h.rt.settled();
+  await failJobKeepingProcess();
+  // Its open start and the batch written at it belong to a process that errored: nothing to wait for (spec §5.2).
+  expect(await phaseAtTake()).toEqual(["held", undefined]);
+});
+
+test("take over an agent errored with a turn open is held at once", async () => {
+  await h.makeRuntime();
+  await openTurn();
+  await failJobKeepingProcess();
+  expect(await phaseAtTake()).toEqual(["held", undefined]);
+  // The errored process is not interrupted: nothing it does is waited for.
+  expect(h.driver.last.controls.map((c) => c.cmd)).not.toContain("interrupt");
+});
+
+test("stop and take over an agent errored with a task live is held at once, sending no stop_task", async () => {
+  await h.makeRuntime();
+  await idle();
+  h.driver.last.emit(ev.background([{ taskId: "t1", kind: "shell", description: "npm run dev" }]));
+  await h.rt.settled();
+  await failJobKeepingProcess();
+  const s = await take({ stopBackground: true });
+  expect([s.phase, s.pausingFor]).toEqual(["held", undefined]);
+  expect(h.driver.last.controls.map((c) => c.cmd)).not.toContain("stop_task");
+});
+
+test("take over an agent whose resume failed and whose process won't stop is held at once", async () => {
+  await h.makeRuntime({ sessionId: "sess-1" });
+  await h.send("go");
+  await h.rt.settled();
+  h.driver.last.emitExitOnStop = false;
+  h.driver.last.emit({ type: "error", source: "resume", message: "Connection reset" });
+  await h.rt.settled();
+  expect(h.rt.live()).toMatchObject({ status: "errored", errorKind: "resume" });
+  expect(h.driver.last.exited).toBe(false);
+  expect(await phaseAtTake()).toEqual(["held", undefined]);
+});
+
+// Already quiet before the fix: the exit resets the start and turn state (onExited). The crash recovery's start fails,
+// so no new process is live.
+test.each([
+  ["mid-start", () => h.send("go").then(() => h.rt.settled())],
+  ["with a turn open", openTurn],
+])("take over after a crash %s whose recovery can't start is held at once", async (_, before) => {
+  await h.makeRuntime();
+  await before();
+  const p = h.driver.last;
+  h.startError = new Error("no credential");
+  p.exit(1);
+  await h.rt.settled();
+  expect(p.exited).toBe(true);
+  expect(h.driver.last).toBe(p);
+  expect(h.rt.live().status).toBe("errored");
+  expect(await phaseAtTake()).toEqual(["held", undefined]);
 });
 
 test("a takeover whose viewport_takeover append fails is not left on", async () => {

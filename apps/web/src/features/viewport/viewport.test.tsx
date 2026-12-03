@@ -385,6 +385,50 @@ test("while the tab is hidden frames are not drawn but still acked", async () =>
   expect(acks()).toEqual([1, 2]);
 });
 
+test("a driver's pending draw is acked, with the rest queued behind it, when the tab hides", async () => {
+  const raf = deferRaf();
+  setup();
+  act(() => last().open());
+  act(() => last().serve(control("driver")));
+  act(() => last().serve(frame(1)));
+  await flush();
+  act(() => last().serve(frame(2)));
+  act(() => last().serve(frame(3)));
+  await flush();
+  expect(raf.pending()).toBe(1);
+  expect(acks()).toEqual([]);
+  act(() => setHidden(true));
+  await flush();
+  expect(drawImage).not.toHaveBeenCalled();
+  expect(acks()).toEqual([1, 2, 3]);
+});
+
+test("a frame queued behind a pending draw does not touch the next connection after teardown", async () => {
+  const raf = deferRaf();
+  let api: ReturnType<typeof useViewport> | undefined;
+  render(
+    <Viewport.Provider agent={agent} available browserView>
+      <Grab onApi={(a) => (api = a)} />
+      <Reader />
+    </Viewport.Provider>,
+  );
+  act(() => last().open());
+  act(() => last().serve(frame(1)));
+  await flush();
+  act(() => last().serve(frame(2)));
+  await flush();
+  const old = last();
+  act(() => api?.actions.retry());
+  expect(sockets()).toHaveLength(2);
+  act(() => last().open());
+  await raf.fire();
+  await flush();
+  expect(old.sent.filter((m) => (m as { type: string }).type === "ack")).toEqual([]);
+  act(() => last().serve({ type: "source", connected: false }));
+  expect(screen.getByText(/reader unreachable/)).toBeTruthy();
+  expect(last().sent).toEqual([]);
+});
+
 test("after five attempts that never open it gives up as unreachable until retry", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   let api: ReturnType<typeof useViewport> | undefined;

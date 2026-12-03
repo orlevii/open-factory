@@ -130,6 +130,7 @@ export function useViewportSocket(o: {
       m: Extract<ViewportServerMessage, { type: "frame" }>,
       socket: WebSocket,
     ) => {
+      if (closed) return;
       try {
         hadFrame.current = true;
         markLive();
@@ -150,6 +151,16 @@ export function useViewportSocket(o: {
         }
         if (closed) return bitmap?.close();
         await new Promise<void>((done) => {
+          // rAF does not fire in a hidden tab: resolve on hiding too, or every later ack queues behind this one.
+          const finish = () => {
+            document.removeEventListener("visibilitychange", onVis);
+            done();
+          };
+          const onVis = () => {
+            if (document.hidden) finish();
+          };
+          document.addEventListener("visibilitychange", onVis);
+          if (document.hidden) return finish();
           requestAnimationFrame(() => {
             try {
               const canvas = frameRef.current;
@@ -162,7 +173,7 @@ export function useViewportSocket(o: {
               // A draw that throws costs this frame only.
             } finally {
               bitmap?.close();
-              done();
+              finish();
             }
           });
         });

@@ -34,7 +34,7 @@ exports[`persisted events stay the same > docker-exec-sigkill 1`] = `"20 536d5f2
 
 exports[`persisted events stay the same > docker-stop-sigterm 1`] = `"24 0201060f1465e5d59ffde053346361b1798295b4b403f1eeac8bfc279b00d510"`;
 
-exports[`persisted events stay the same > error-invalid-oauth-token 1`] = `"7 56b29643bdb2fc72c716545e666a309371067f77c0fe921606c67d28f6bdd068"`;
+exports[`persisted events stay the same > error-invalid-oauth-token 1`] = `"7 076fb19ea8b3f0f35f087b5e0d9cfbde8a45a6235cf273b41d0f2f59da7d8d32"`;
 
 exports[`persisted events stay the same > error-model-not-found 1`] = `"5 0c1bbe189570af8c9b98d16bed77f3921c51ee15c12f6f94b99cb7ced4c444ba"`;
 

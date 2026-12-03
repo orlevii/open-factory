@@ -355,13 +355,16 @@ test("restart_pending: the note goes to the running process; the restart follows
   expect(r).toMatchObject({ json: { status: "restart_pending" } });
   expect(r.json.note).toContain("restarts in a moment");
   expect(r.json.note_delivered).toBeUndefined();
-  // The note is an ordinary message from the caller, sent to the running process (no restart yet).
-  expect(
-    startsOf("dev")
-      .at(-1)
-      ?.sent.flat()
-      .map((m) => handleOf(m.from)),
-  ).toContain("@lead");
+  // The note is an ordinary message from the caller, sent to the running process (no restart yet). It reaches the
+  // process through the runtime's delivery job, after the tool has answered: waited for, not read once.
+  await vi.waitFor(() =>
+    expect(
+      startsOf("dev")
+        .at(-1)
+        ?.sent.flat()
+        .map((m) => handleOf(m.from)),
+    ).toContain("@lead"),
+  );
 });
 
 test("restart_agent by plain handle warns; by its mention it does not", async () => {

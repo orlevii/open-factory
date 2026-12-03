@@ -164,7 +164,15 @@ function errorOnce(
   if (s.errorThisTurn) return [];
   s.errorThisTurn = true;
   return [
-    { type: "error", source, message, ...(detail ? { detail } : {}), ...(code ? { code } : {}) },
+    {
+      type: "error",
+      source,
+      message,
+      ...(detail ? { detail } : {}),
+      ...(code ? { code } : {}),
+      // #148: Claude gave up on a 401/403, so the token or key is bad: the runtime marks the credential rejected.
+      ...(code === "authentication_failed" ? { fix: "credentials" as const } : {}),
+    },
   ];
 }
 
@@ -549,7 +557,16 @@ function result(e: Json, s: MapperState): HarnessEvent[] {
   }
   if (e.is_error === true && e.terminal_reason === "api_error")
     out.push(
-      ...errorOnce(s, "api", typeof e.result === "string" && e.result ? e.result : "API error"),
+      ...errorOnce(
+        s,
+        "api",
+        typeof e.result === "string" && e.result ? e.result : "API error",
+        undefined,
+        // #148: a 401/403 with no earlier `authentication_failed` message is the same failure (as Verify reads it).
+        e.api_error_status === 401 || e.api_error_status === 403
+          ? "authentication_failed"
+          : undefined,
+      ),
     );
   if (e.stop_reason === "refusal")
     out.push(...errorOnce(s, "refusal", "The model refused this request."));

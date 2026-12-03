@@ -37,10 +37,20 @@ const versionOf = async (handle: string) =>
   (await cfg.getConfig(await refOf(handle))).identity.version;
 const yamlHash = async (handle: string) =>
   (await h.configs.read(await refOf(handle)))["agent.yaml"].hash;
-const events = async (handle: string) =>
-  h.sql<{ payload: { changes: string[] } }[]>`
+/**
+ * The fake runtime's `config_changed` appends still in flight: `ConfigChanges` hands a running agent's append to its
+ * runtime and never awaits it, so reads drain these first (else a busy CI runner reads before the insert lands).
+ */
+const appends: Promise<unknown>[] = [];
+const drainAppends = async () => {
+  while (appends.length) await Promise.all(appends.splice(0));
+};
+const events = async (handle: string) => {
+  await drainAppends();
+  return h.sql<{ payload: { changes: string[] } }[]>`
     select payload from session_events where agent_id = ${(await rowOf(handle)).id}
     and type = 'config_changed' order by seq`;
+};
 const restartedIds = () => h.runtimes.requestRestart.mock.calls.map(([id]) => id);
 const refusal = async (p: Promise<unknown>): Promise<ApiError> => {
   const err = await p.then(
@@ -74,8 +84,11 @@ beforeAll(async () => {
         ? {
             hasProcess: () => true,
             live: () => ({ restartPending: false, restartChanges: [] }),
-            appendConfigChanged: (by: string, changes: string[]) =>
-              eventStore.append(id, null, { type: "config_changed", by, changes }),
+            appendConfigChanged: (by: string, changes: string[]) => {
+              const p = eventStore.append(id, null, { type: "config_changed", by, changes });
+              appends.push(p);
+              return p;
+            },
           }
         : undefined,
     startedOf: () => undefined,
@@ -113,8 +126,12 @@ beforeAll(async () => {
   await create("rep", "boss");
   await create("taken");
 });
-afterAll(() => h.close());
-beforeEach(() => {
+afterAll(async () => {
+  await drainAppends();
+  await h.close();
+});
+beforeEach(async () => {
+  await drainAppends();
   running = false;
   h.runtimes.requestRestart.mockClear();
   vi.restoreAllMocks();

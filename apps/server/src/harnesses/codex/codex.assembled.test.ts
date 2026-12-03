@@ -24,7 +24,13 @@ beforeAll(async () => {
   t = await makeTestApp({ env: { FACTORY_CODEX_BIN: fake.bin } });
   cookie = (await t.signUpUser({ handle: "or" })).cookie;
 });
-afterAll(() => t.close());
+afterAll(async () => {
+  try {
+    await t?.close();
+  } finally {
+    fake.cleanup();
+  }
+});
 
 const until = async (pred: () => boolean | Promise<boolean>, ms = 10_000) => {
   const end = Date.now() + ms;

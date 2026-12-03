@@ -1,6 +1,7 @@
 import path from "node:path";
 import type { HarnessDriver } from "@open-factory/harness";
 import { CLAUDE_BUILTINS, HARNESSES } from "@open-factory/shared";
+import { FIELD_MSG } from "../../field-messages.ts";
 import type { HarnessAdapter } from "../types.ts";
 import { deliverClaudeCredential } from "./credentials.ts";
 import { verifyCredential } from "./verify.ts";
@@ -21,6 +22,22 @@ export const isResumeUnrecoverable: HarnessAdapter["isResumeUnrecoverable"] = (e
     is400 &&
     (text.includes("diagnostics.previous_message_id") || text.includes("Could not process image"))
   );
+};
+
+/**
+ * #148: a turn Claude ended with `authentication_failed` (a 401/403 after its own retries) means the token or key was
+ * revoked or expired: the agent goes Errored with the copy a failed Verify shows, and the credential is marked rejected.
+ * No silent restart: a Claude credential is a static value nothing refreshes behind our back.
+ */
+export const classifyClaudeCredentialError: NonNullable<
+  HarnessAdapter["classifyCredentialError"]
+> = (e, who) => {
+  if (e.fix !== "credentials" || e.code !== "authentication_failed") return undefined;
+  return {
+    message:
+      who.credential?.kind === "api_key" ? FIELD_MSG.apiKeyRejected : FIELD_MSG.tokenRejected,
+    rejected: true,
+  };
 };
 
 /** `claude --model` aliases, then full model ids. */
@@ -68,6 +85,7 @@ export function createClaudeAdapter(o: {
     models: async () => MODELS.map((id) => ({ id })),
     efforts: () => meta.efforts,
     deliverCredential: deliverClaudeCredential,
+    classifyCredentialError: classifyClaudeCredentialError,
     verifyCredential: (kind, value) =>
       verifyCredential(
         {

@@ -672,7 +672,10 @@ export function AgentDetails({
           </Button>
         )}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      {/* `relative`: absolute descendants (the sr-only full text of a truncated image ref, a task's status label) are
+          held and clipped here. Without it they escape to an outer box at their unscrolled place and stretch the page
+          (as the Chat, #210). */}
+      <div className="relative min-h-0 flex-1 overflow-y-auto">
         <div className="grid gap-1 border-b border-border px-4 py-3 text-[0.8125rem] leading-[1.125rem]">
           <p className="font-mono [overflow-wrap:anywhere]">
             {canConfigure ? (

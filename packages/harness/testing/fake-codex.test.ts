@@ -1,9 +1,10 @@
 import { spawn } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import { createFakeCodex, type FakeCodexScenario } from "./codex.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: wire messages are asserted on loosely
@@ -53,6 +54,7 @@ function connect(fake: { bin: string }) {
 const clients: ReturnType<typeof connect>[] = [];
 const open = (scenario: string | FakeCodexScenario, env?: Record<string, string>) => {
   const fake = createFakeCodex({ scenario, env });
+  onTestFinished(fake.cleanup);
   const c = connect(fake);
   clients.push(c);
   return { fake, c };
@@ -62,6 +64,27 @@ afterEach(() => {
 });
 
 const hello: FakeCodexScenario = { onTurn: [{ emit: { fixture: "main", lines: [40, 51] } }] };
+
+describe("createFakeCodex cleanup (#249)", () => {
+  it("removes the directory it created, wrapper (with its env) included", () => {
+    const fake = createFakeCodex({ scenario: "reply", env: { CODEX_HOME: "/x" } });
+    expect(existsSync(fake.bin)).toBe(true);
+    fake.cleanup();
+    expect(existsSync(fake.dir)).toBe(false);
+    fake.cleanup(); // idempotent
+  });
+
+  it("leaves a directory the caller passed in", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "own-"));
+    try {
+      const fake = createFakeCodex({ scenario: "reply", dir });
+      fake.cleanup();
+      expect(existsSync(dir)).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("fake codex app-server", () => {
   it("rejects requests before initialize and answers codexHome after it", async () => {

@@ -1,41 +1,39 @@
-import { UntrustedProse } from "@/components/untrusted-text";
+import type { AgentSummary, HandoffLive } from "@open-factory/shared";
+import { UntrustedReason } from "@/components/untrusted-text";
+import { useAgentSummary } from "@/features/agents/use-agent-summary";
 import { formatTime } from "@/features/session/format";
-import { useSelfRef } from "./viewport-context";
+import { agentName, useSelfRef, useViewport } from "./viewport-context";
 
-/** An open handoff request: the agent asked a human to take over its browser (viewport spec §6).
- *  PR 3 adds `live.handoff` to the agent's live fields; until then it is always absent. */
-export type HandoffLive = {
-  /** The person asked. */
-  to: { ref: string; name: string };
-  /** The agent's own words: plain text, never markdown. */
-  reason: string;
-  /** When it asked (ISO). */
-  at: string;
-};
+/** The agent's open handoff request (viewport spec §6), or null. */
+export const handoffOf = (agent: Pick<AgentSummary, "handoff">): HandoffLive | null =>
+  agent.handoff ?? null;
 
-/** The open request on an agent's live fields, or null. The one place that reads `live.handoff`, so
- *  PR 3 replaces this cast with the shared schema's field. */
-// PR 3: replace this cast with the shared schema's `handoff` field.
-export const handoffOf = (agent: object): HandoffLive | null =>
-  (agent as { handoff?: HandoffLive | null }).handoff ?? null;
-
-/** "<agent> asked <you|name>: <reason>" with the absolute clock time (design 7); nothing while there
- *  is no open request. */
-export function RequestLine({
-  agentName,
-  handoff,
-}: {
-  agentName: string;
-  handoff: HandoffLive | null;
-}) {
+/**
+ * The request line (design 7), above the strip: "<agent> asked <you|name>: <reason>" with the absolute clock
+ * time, while the agent's live summary has an open request; nothing otherwise. Inline text, never a toast. The
+ * reason is the agent's own words: plain, bidi-isolated, wrapping, never markdown.
+ */
+export function RequestLine() {
+  const { meta } = useViewport();
+  const agent = useAgentSummary(meta.agent.ref, { refetchOnMount: false });
   const selfRef = useSelfRef();
+  const handoff = agent ? handoffOf(agent) : null;
   if (!handoff) return null;
   const who = handoff.to.ref === selfRef ? "you" : handoff.to.name;
   return (
-    <p className="text-sm">
-      {`${agentName} asked ${who}: `}
-      <UntrustedProse text={handoff.reason} />
-      <span className="text-muted-foreground">{` · ${formatTime(handoff.at)}`}</span>
+    <p className="text-sm [overflow-wrap:anywhere]">
+      {`${agentName(meta.agent)} asked ${who}: `}
+      <UntrustedReason text={handoff.reason} />
+      <span className="text-muted-foreground">
+        {" · "}
+        <time
+          dateTime={handoff.at}
+          title={new Date(handoff.at).toLocaleString()}
+          className="tabular-nums"
+        >
+          {formatTime(handoff.at)}
+        </time>
+      </span>
     </p>
   );
 }

@@ -206,6 +206,24 @@ test("a frame with a takeover sets it and a later frame without one clears it, i
   expect(detail()?.takeover ?? null).toBeNull();
 });
 
+test("a frame with a handoff request sets it and a later frame without one clears it, in the list and the detail", () => {
+  const ada = agentSummary({ handle: "ada", status: "idle" });
+  qc.setQueryData(["agents", "exclude"], [ada]);
+  qc.setQueryData(["agent", refFor("ada")], { agent: ada });
+  const handoff = {
+    reason: "Log in to X",
+    to: { ref: "orref01", name: "Or" },
+    at: "2026-12-03T10:00:00.000Z",
+  };
+  const detail = () => qc.getQueryData<{ agent: AgentSummary }>(["agent", refFor("ada")])?.agent;
+  applyStatusFrames(qc, [frame("ada", "idle", { handoff })]);
+  expect(list()[0]?.handoff).toEqual(handoff);
+  expect(detail()?.handoff).toEqual(handoff);
+  applyStatusFrames(qc, [frame("ada", "idle")]);
+  expect(list()[0]?.handoff ?? null).toBeNull();
+  expect(detail()?.handoff ?? null).toBeNull();
+});
+
 test("a frame with background patches the agent's background", () => {
   const background = {
     tasks: [

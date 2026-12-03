@@ -800,6 +800,7 @@ export function sessionReducer(s: SessionState, a: SessionAction): SessionState 
           turnStartedAt: m.turnStartedAt,
           compacting: m.compacting,
           takeover: m.takeover,
+          handoff: m.handoff,
         });
       }
       if (m.type === "resync") return { ...s, needsReload: true };

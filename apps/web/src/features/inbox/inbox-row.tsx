@@ -11,6 +11,7 @@ import { TaskBadge } from "@/features/tasks/task-badge";
 import { skipFocusPreload } from "@/lib/row-nav";
 import { type InboxItem, isFullWidthNotice } from "./api";
 import { aboutOf, credentialLine } from "./credential-notice";
+import { HANDOFF_STATE_WORD } from "./handoff-pane";
 
 const PREVIEW_MAX = 280;
 const previewOf = (markdown: string) => {
@@ -59,6 +60,11 @@ function SenderLine({ item }: { item: InboxItem }) {
       {item.loopHold && (
         <span className="shrink-0 font-normal text-muted-foreground">
           {item.loopHold.resumedAt ? "Resumed" : "Held"}
+        </span>
+      )}
+      {item.handoff && (
+        <span className="shrink-0 font-normal text-muted-foreground">
+          {HANDOFF_STATE_WORD[item.handoff.state]}
         </span>
       )}
       {item.urgent && (
@@ -129,7 +135,8 @@ function labelOf(item: InboxItem, time: string, now: number): string {
       ? `Factory${item.about ? ` about @${item.about}` : ""}`
       : `@${item.from.handle}`;
   const hold = item.loopHold ? `, ${item.loopHold.resumedAt ? "resumed" : "held"}` : "";
-  return `${unread}From ${who} to ${item.to}${item.urgent ? ", urgent" : ""}${hold}, ${time}`;
+  const handoff = item.handoff ? `, ${HANDOFF_STATE_WORD[item.handoff.state].toLowerCase()}` : "";
+  return `${unread}From ${who} to ${item.to}${item.urgent ? ", urgent" : ""}${hold}${handoff}, ${time}`;
 }
 
 // A grid row's single track would stretch to the 4.5rem minimum, and the lines' auto tracks with it

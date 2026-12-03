@@ -1,0 +1,200 @@
+import type { ServerMessage } from "@open-factory/shared";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { fakeMatchMedia } from "@/test/fake-match-media";
+import { json, mockApi } from "@/test/mock-api";
+import { refFor } from "@/test/refs";
+import { alice, renderApp } from "@/test/render-app";
+
+vi.mock("@/lib/auth-client", () => ({ authClient: { getSession: vi.fn() } }));
+const ws = vi.hoisted(() => ({
+  onMessage: undefined as undefined | ((m: ServerMessage) => void),
+}));
+vi.mock("@/lib/ws", () => ({
+  connectWs: (o: { onMessage?: (m: ServerMessage) => void; onOpen?: () => void }) => {
+    ws.onMessage = o.onMessage;
+    setTimeout(() => o.onOpen?.(), 0);
+    return { close() {}, status: () => "open", send: () => true };
+  },
+}));
+
+const originalMatchMedia = window.matchMedia;
+const REASON = "Log in to X with the team account";
+
+type Handoff = {
+  id: string;
+  reason: string;
+  state: "open" | "handed_back" | "replaced" | "ended";
+  resolvedBy?: { ref: string; handle: string };
+  at: string;
+};
+/** A `handoff_requested` notice as GET /api/inbox sends it (viewport spec §6.3). */
+const handoffItem = (o: Partial<Handoff> = {}) => ({
+  id: "i1",
+  messageId: "m-i1",
+  kind: "notice",
+  read: false,
+  from: { kind: "factory" },
+  about: "ada",
+  to: "@alice",
+  preview: `<@${refFor("ada")}> asked you to take over its browser.`,
+  urgent: false,
+  createdAt: new Date(2026, 11, 3, 14, 20).toISOString(),
+  notice: "handoff_requested",
+  handoff: {
+    id: "h1",
+    reason: REASON,
+    state: "open",
+    at: new Date(2026, 11, 3, 14, 20).toISOString(),
+    ...o,
+  },
+  link: { kind: "session", agentRef: refFor("ada") },
+});
+
+let items: unknown[];
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 11, 3, 15, 0));
+  items = [handoffItem()];
+  mockApi({
+    "GET /api/inbox?": () => json({ chats: [], items, nextCursor: null }),
+    "GET /api/inbox/unread-count": () => json({ count: 1, byAgent: {} }),
+  });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  window.matchMedia = originalMatchMedia;
+  vi.unstubAllGlobals();
+});
+
+const pane = () => screen.getByRole("region", { name: "Reading pane" });
+async function open(o: Partial<Handoff> = {}, width = 1280) {
+  items = [handoffItem(o)];
+  fakeMatchMedia.installWidth(width);
+  renderApp("/inbox?item=i1", alice);
+  await within(await screen.findByRole("region", { name: "Reading pane" })).findByText(
+    /asked you to take over its browser/,
+  );
+}
+
+test("the pane shows the reason as plain text and Open browser links to the Browser view", async () => {
+  await open();
+  const p = pane();
+  expect(within(p).getByText(REASON)).toBeInTheDocument();
+  expect(within(p).getByRole("link", { name: "Open browser" })).toHaveAttribute(
+    "href",
+    `/agents/${refFor("ada")}/browser`,
+  );
+  // The pane's own action replaces the header's link; no reply.
+  expect(within(p).queryByRole("link", { name: /^Open (chat|in session)$/ })).toBeNull();
+  expect(within(p).queryByRole("textbox")).toBeNull();
+  expect(within(p).queryByRole("combobox")).toBeNull();
+});
+
+test.each([
+  ["open", {}, "Open"],
+  [
+    "handed back by you",
+    {
+      state: "handed_back" as const,
+      resolvedBy: { ref: refFor("alice"), handle: "alice" },
+      at: new Date(2026, 11, 3, 14, 32).toISOString(),
+    },
+    "You handed it back · 14:32",
+  ],
+  [
+    "handed back by <name>",
+    {
+      state: "handed_back" as const,
+      resolvedBy: { ref: refFor("sam"), handle: "sam" },
+      at: new Date(2026, 11, 3, 14, 32).toISOString(),
+    },
+    "Handed back by @sam · 14:32",
+  ],
+  [
+    "handed back by the factory",
+    { state: "handed_back" as const, at: new Date(2026, 11, 3, 14, 32).toISOString() },
+    "Handed back · 14:32",
+  ],
+  ["replaced", { state: "replaced" as const }, "Replaced by a newer request"],
+  ["ended", { state: "ended" as const }, "Ended: @ada was terminated"],
+])("%s: the state line reads its live state", async (_name, o, line) => {
+  await open(o);
+  const state = within(pane()).getByRole("status");
+  expect(state).toHaveTextContent(new RegExp(`^${line}$`));
+});
+
+test("a request handed back yesterday shows its date with the time, the full timestamp in its title", async () => {
+  const at = new Date(2026, 11, 2, 9, 5);
+  await open({
+    state: "handed_back",
+    resolvedBy: { ref: refFor("sam"), handle: "sam" },
+    at: at.toISOString(),
+  });
+  const state = within(pane()).getByRole("status");
+  expect(state).toHaveTextContent("Handed back by @sam · Yesterday 09:05");
+  expect(within(state).getByText("Yesterday 09:05")).toHaveAttribute("title", at.toLocaleString());
+});
+
+test("only an open request has Open browser as the primary; an ended agent's has none", async () => {
+  await open({ state: "ended" });
+  expect(within(pane()).queryByRole("link", { name: "Open browser" })).toBeNull();
+});
+
+test("markdown in the reason is shown literally", async () => {
+  const reason = "**Log in** to [X](https://evil.example) as <@abc> _now_";
+  await open({ reason });
+  const p = pane();
+  const shown = within(p).getByText(reason);
+  // Bidi-isolated, plain text: nothing the agent wrote becomes markup or a link.
+  expect(shown.tagName).toBe("BDI");
+  expect(p.querySelector("strong, em, a[href*='evil']")).toBeNull();
+  expect(within(p).queryByRole("link", { name: "X" })).toBeNull();
+});
+
+test("an invisible or bidi control in the reason shows as a token", async () => {
+  await open({ reason: "Log in‮ to X" });
+  expect(within(pane()).getByText("Log in⟨U+202E⟩ to X")).toBeInTheDocument();
+});
+
+test("the state follows the item: inbox_changed brings the hand-back", async () => {
+  await open();
+  expect(within(pane()).getByRole("status")).toHaveTextContent(/^Open$/);
+  items = [
+    handoffItem({
+      state: "handed_back",
+      resolvedBy: { ref: refFor("sam"), handle: "sam" },
+      at: new Date(2026, 11, 3, 14, 40).toISOString(),
+    }),
+  ];
+  act(() => ws.onMessage?.({ type: "inbox_changed" }));
+  await waitFor(() =>
+    expect(within(pane()).getByRole("status")).toHaveTextContent("Handed back by @sam · 14:40"),
+  );
+});
+
+test("below 1024px the row opens the pane full-width, with Back", async () => {
+  await open({}, 375);
+  expect(within(pane()).getByText(REASON)).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Back" })).toHaveAttribute("href", "/inbox");
+});
+
+test.each([
+  ["open", {}, "Open", ", open"],
+  ["handed back", { state: "handed_back" as const }, "Handed back", ", handed back"],
+  ["replaced", { state: "replaced" as const }, "Replaced", ", replaced"],
+  ["ended", { state: "ended" as const }, "Ended", ", ended"],
+])(
+  "the %s row says what the agent asked and its state, never the reason",
+  async (_n, o, word, label) => {
+    items = [handoffItem(o)];
+    fakeMatchMedia.installWidth(1280);
+    renderApp("/inbox", alice);
+    const row = await screen.findByRole("link", { name: /From Factory about @ada/ });
+    expect(row).toHaveAccessibleName(expect.stringContaining(label));
+    expect(row).toHaveTextContent(word);
+    expect(row).toHaveTextContent(/asked you to take over its browser/);
+    expect(row).not.toHaveTextContent(REASON);
+    expect(row).toHaveAttribute("href", "/inbox?item=i1");
+  },
+);

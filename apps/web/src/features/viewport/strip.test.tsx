@@ -1260,3 +1260,78 @@ test("the Stop confirm for several tasks speaks of them in the plural", async ()
     within(dialog).getByText("Dev is told you stopped them to take over its browser."),
   ).toBeInTheDocument();
 });
+
+// Design 7: the request line, while the agent's live summary has an open handoff request.
+const setHandoff = (handoff: object | null) =>
+  qc.setQueryData(agentDetailQueryOptions(agent.ref).queryKey, {
+    agent: {
+      ref: agent.ref,
+      displayName: agent.name,
+      background: { tasks: [], crons: 0 },
+      handoff,
+    },
+  } as never);
+/** The one element whose own text is `text` (the line spans several elements). */
+const line = (text: string) =>
+  screen.getByText((_, el) => el?.tagName === "P" && el.textContent === text);
+const request = (o: object = {}) => ({
+  reason: "Log in to X",
+  to: { ref: me.ref, name: me.name },
+  at: at(14, 32),
+  ...o,
+});
+function setupRequest(handoff: object | null) {
+  qc = new QueryClient();
+  const session: Session = {
+    user: { id: "u1", name: me.name, handle: "or", email: "or@example.com", ref: me.ref },
+  };
+  qc.setQueryData(sessionQueryOptions.queryKey, session);
+  setHandoff(handoff);
+  render(
+    <QueryClientProvider client={qc}>
+      <TooltipProvider>
+        <Viewport.Provider agent={agent} available browserView>
+          <Viewport.RequestLine />
+          <Viewport.Strip />
+        </Viewport.Provider>
+      </TooltipProvider>
+    </QueryClientProvider>,
+  );
+  act(() => lastWs().open());
+}
+
+test("the strip shows '<agent> asked you: <reason>' with a clock time while a request is open", () => {
+  setupRequest(request());
+  serve({ type: "source", connected: true });
+  control({ phase: "watching", driver: null, you: "viewer" });
+  expect(line("Dev asked you: Log in to X · 14:32")).toBeInTheDocument();
+  // Inline text, never a toast or an alert; the strip and its reserved notice line are unchanged.
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(buttons()).toEqual(["Take over"]);
+  expect(notice()).toHaveTextContent(/^$/);
+});
+
+test("a request to someone else names them", () => {
+  setupRequest(request({ to: ada }));
+  expect(line("Dev asked Ada Lovelace: Log in to X · 14:32")).toBeInTheDocument();
+});
+
+test("no request, no line; a status frame that clears it removes it", async () => {
+  setupRequest(request());
+  expect(screen.getByText("Log in to X")).toBeInTheDocument();
+  // React Query tells its observers on the next tick.
+  await act(async () => {
+    setHandoff(null);
+    await new Promise((r) => setTimeout(r, 0));
+  });
+  expect(screen.queryByText("Log in to X")).toBeNull();
+  expect(screen.queryByText(/asked you/)).toBeNull();
+});
+
+test("the reason in the request line is plain, bidi-isolated text: markdown shows literally", () => {
+  const reason = "**Log in** to [X](https://evil.example) <@abc>";
+  setupRequest(request({ reason }));
+  const shown = screen.getByText(reason);
+  expect(shown.tagName).toBe("BDI");
+  expect(document.querySelector("strong, a[href*='evil']")).toBeNull();
+});

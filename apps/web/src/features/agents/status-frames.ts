@@ -93,6 +93,8 @@ function patchOf(m: AgentStatusFrame) {
     pulling: m.pulling,
     // A frame without a takeover clears it (absent means none).
     takeover: m.takeover ?? null,
+    // A frame without a handoff request clears it (absent means none).
+    handoff: m.handoff ?? null,
   };
 }
 type Patch = ReturnType<typeof patchOf>;

@@ -1500,12 +1500,15 @@ export class AgentRuntime {
   /**
    * `request_handoff` (viewport spec §6.1), in this agent's job: the service's writes and the `handoff_requested` event
    * in one transaction (this job queue is the agent's only event writer), the event published after the commit.
+   * Refused `agent_ended` (nothing written) once the agent is archived or terminated: a request queued behind an
+   * archive's or a termination's stop would otherwise leave an open request on a dead agent.
    */
   recordHandoff<T>(
     event: Extract<AnyEvent, { type: "handoff_requested" }>,
     write: (tx: Tx) => Promise<T>,
   ): Promise<T> {
     return this.run(async () => {
+      if (this.archived || this.terminated) throw new AgentEndedError(this.agent.handle);
       const { out, dto } = await this.d.store.transaction(async (tx) => {
         const out = await write(tx);
         const dto = await this.append(this.openTurnId, event, tx);

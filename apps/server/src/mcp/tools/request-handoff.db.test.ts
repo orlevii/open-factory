@@ -342,3 +342,20 @@ test("opening the agent's chat doesn't mark its open handoff item read", async (
   expect(handoff).toMatchObject({ notice: "handoff_requested", read_at: null });
   expect(chat?.read_at).toBeTruthy();
 });
+
+test.each(["archive", "termination"])("a request queued behind %s writes nothing", async (end) => {
+  const rt = await runtimeOf(h.app, "a");
+  if (!rt) throw new Error("no runtime");
+  if (end === "archive") rt.markArchived(`<@${or.user.ref}>`);
+  else rt.markTerminated({ committed: true });
+  const write = vi.fn(async () => "never");
+  await expect(
+    rt.recordHandoff({ type: "handoff_requested", to: `<@${sam.user.ref}>`, reason: "x" }, write),
+  ).rejects.toMatchObject({ code: "agent_ended" });
+  expect(write).not.toHaveBeenCalled();
+  expect((await ask({ to: "@sam", reason: "Log in to X" })).err).toBe(true);
+  expect(await requests()).toEqual([]);
+  expect(await itemsOf(sam.user.id)).toEqual([]);
+  expect(await handoffEvents()).toEqual([]);
+  expect(rt.live().handoff).toBeUndefined();
+});

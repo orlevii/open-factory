@@ -194,7 +194,8 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
         close: () => socket.close(1000, "closed"),
       };
 
-      // `register_viewport` records `viewport_registered` once the store has the new port: viewers follow it.
+      // `register_viewport` records `viewport_registered` once the store has the new port: viewers follow it, reading
+      // the port from the store (the event carries the kind only: the port never reaches a client).
       const offEvents = app.bus.subscribe(agentId, (m) => {
         if (m.type === "session_event" && m.event.event.type === "viewport_registered")
           void reconnect().catch(() =>

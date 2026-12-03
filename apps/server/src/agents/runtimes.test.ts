@@ -66,6 +66,30 @@ test("the first GET /api/agents after boot carries runtimeDisabled for a local a
   expect(await t.app.runtimes.get(String(row?.id))).toBeUndefined(); // listing never loads one
 });
 
+test("an agent whose runtime isn't loaded keeps its registered browser in the live payload", async () => {
+  await t.seedAgent({ handle: "sharer" });
+  const { cookie } = await t.signUpUser({ handle: "watcher" });
+  const [row] =
+    await t.sql`select id from agents where id = (select id from principals where handle = 'sharer')`;
+  const id = String(row?.id);
+  await t.sql`update agents set viewport_kind = 'agent-browser', viewport_port = 35031, viewport_registered_at = now() where id = ${id}`;
+  const list = async () => {
+    const r = await t.app.inject({ method: "GET", url: "/api/agents", headers: { cookie } });
+    expect(r.statusCode).toBe(200);
+    return (
+      r.json() as { agents: { handle: string; viewport?: unknown; takeover?: unknown }[] }
+    ).agents.find((a) => a.handle === "sharer");
+  };
+  expect(await t.app.runtimes.get(id)).toBeUndefined();
+  const agent = await list();
+  expect(agent?.viewport).toEqual({ kind: "agent-browser" });
+  expect(agent?.takeover ?? null).toBeNull();
+  expect(JSON.stringify(agent)).not.toContain("35031");
+  await t.sql`update agents set viewport_kind = null, viewport_port = null, viewport_registered_at = null where id = ${id}`;
+  expect((await list())?.viewport).toBeUndefined();
+  expect(await t.app.runtimes.get(id)).toBeUndefined(); // listing never loads one
+});
+
 test("app.close stops running agents gracefully", async () => {
   const u = await t.signUpUser();
   const rt = await runtimeOf(t.app, "dev");

@@ -545,7 +545,7 @@ export class AgentRuntimes {
   /**
    * Runtime-only fields; defaults for an agent that has no runtime yet. `runtimeDisabled` comes from the row and the
    * config, not the runtime: spec §8.2 sends it for every local agent while the gate is off, loaded or not (after a
-   * boot nothing is loaded until it is touched).
+   * boot nothing is loaded until it is touched). So does the registered `viewport` (viewport spec §3.1).
    */
   async liveFields(
     agentId: string,
@@ -555,7 +555,9 @@ export class AgentRuntimes {
       errorKind?: string | null;
       runtime?: string;
       terminatedAt?: Date | null;
+      archivedAt?: Date | null;
       runtimeJournal?: AgentRecord["runtimeJournal"];
+      viewportKind?: string | null;
     },
   ): Promise<LiveFields & { stuck?: true }> {
     const rt = await this.get(agentId);
@@ -579,6 +581,11 @@ export class AgentRuntimes {
       crons: [],
       cronZone: cronZoneOf(row.runtime === "docker" ? "docker" : "local"),
       stopCronsPending: false,
+      // The browser the agent shares outlives its runtime (a hibernate, a boot): its Browser view stays open. A takeover
+      // always has a loaded runtime, so an unloaded one has none.
+      ...(row.viewportKind === "agent-browser" && !row.terminatedAt && !row.archivedAt
+        ? { viewport: { kind: "agent-browser" as const } }
+        : {}),
       ...stuck,
     };
   }

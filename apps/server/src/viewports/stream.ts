@@ -14,6 +14,11 @@ export class ViewportUnreachableError extends Error {
 }
 
 const CONNECT_TIMEOUT_MS = 3000;
+/**
+ * The largest upstream message the relay reads (a frame's JPEG is far below it). The agent is untrusted at this
+ * boundary: a bigger message fails the upstream (ws closes it with 1009), and the viewer is told the source is gone.
+ */
+export const UPSTREAM_MAX_PAYLOAD = 8 * 1024 * 1024;
 
 const openLocal = (port: number): Promise<Duplex> =>
   new Promise((resolve, reject) => {
@@ -49,4 +54,5 @@ export const connectUpstream = (stream: Duplex, port: number, path: string): Web
   new WebSocket(`ws://127.0.0.1:${port}${path}`, {
     createConnection: () => stream as net.Socket,
     perMessageDeflate: false,
+    maxPayload: UPSTREAM_MAX_PAYLOAD,
   });

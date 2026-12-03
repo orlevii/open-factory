@@ -1467,17 +1467,14 @@ export class AgentRuntime {
   }
 
   /**
-   * `register_viewport` (viewport spec §3.3), once the store has the new port: `viewport_registered{kind, port}` is
-   * recorded and the live status republished, so viewers reconnect to the new port.
+   * `register_viewport` (viewport spec §3.3), once the store has the new port: `viewport_registered{kind}` is recorded
+   * (the port stays in the store, never in an event a client reads) and the live status republished, so viewers
+   * reconnect to the new port.
    */
-  viewportChanged(v: { kind: "agent-browser"; port: number }): Promise<void> {
+  viewportChanged(v: { kind: "agent-browser" }): Promise<void> {
     return this.run(async () => {
       this.viewport = { kind: v.kind };
-      await this.append(this.openTurnId, {
-        type: "viewport_registered",
-        kind: v.kind,
-        port: v.port,
-      });
+      await this.append(this.openTurnId, { type: "viewport_registered", kind: v.kind });
       this.publishStatus();
     });
   }

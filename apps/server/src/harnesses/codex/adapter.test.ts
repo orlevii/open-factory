@@ -37,6 +37,7 @@ describe("codex adapter pieces", () => {
         manageOrg: false,
         descriptionWrittenBy: null,
         memberUpdateSeconds: 60,
+        localRuntime: true,
       },
       { label: CODEX.label, caps: CODEX.capabilities, notes: codexInstructionNotes },
     );

@@ -30,6 +30,17 @@ describe("agent-browser source", () => {
       src.fromUpstream({ type: "tabs", tabs: [{ active: false, url: "x", title: "" }] }),
     ).toEqual([]);
   });
+  test("a page's title is cut to 512 and its URL to 2048, never splitting a surrogate pair", () => {
+    const url = `https://a.test/${"u".repeat(3000)}`;
+    const title = `${"t".repeat(511)}😀rest`;
+    const [page] = src.fromUpstream({ type: "tabs", tabs: [{ active: true, url, title }] });
+    expect(page).toEqual({ type: "page", url: url.slice(0, 2048), title: "t".repeat(511) });
+    const [short] = src.fromUpstream({
+      type: "tabs",
+      tabs: [{ active: true, url: "https://a.test/", title: `${"t".repeat(510)}😀` }],
+    });
+    expect(short).toMatchObject({ title: `${"t".repeat(510)}😀` });
+  });
   test("status becomes source", () => {
     expect(src.fromUpstream({ type: "status", connected: true, engine: "firefox" })).toEqual([
       { type: "source", connected: true },

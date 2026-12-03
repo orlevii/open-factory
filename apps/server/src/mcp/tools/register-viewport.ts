@@ -29,9 +29,10 @@ const registerViewportSchema = z.object({
 
 /**
  * `register_viewport(kind, port)` (viewport spec §3.3), registered for every agent: stores the viewport, records
- * `viewport_registered` and tells the viewers. A local agent can't take a port another live local agent holds, which
- * stops it from pointing its viewport at that agent's browser; Docker agents each have their own loopback. The port is
- * not probed: an unreachable one shows as "Can't reach the browser" in the view.
+ * `viewport_registered` and tells the viewers. Only local agents may register for now (the relay can't reach into a
+ * container until PR 4), and not while a person has the browser. A local agent can't take a port another live local
+ * agent holds, which stops it from pointing its viewport at that agent's browser. The port is not probed: an
+ * unreachable one shows as "Can't reach the browser" in the view.
  */
 export function registerViewportTool(d: RegisterViewportDeps): ToolRegistration {
   return {
@@ -46,13 +47,19 @@ export function registerViewportTool(d: RegisterViewportDeps): ToolRegistration 
         async (args: z.infer<typeof registerViewportSchema>, tctx: ToolContext) => {
           const id = callerOf(tctx);
           if (id !== d.caller.id) throw new Error("register_viewport was built for another caller");
-          if ((await d.viewports.isLocal(id)) && (await d.viewports.portHolder(args.port, id)))
+          // Until the relay reaches into a container (PR 4), a Docker agent's browser could be registered but
+          // never shown: refused rather than a view that says "Can't reach the browser" forever.
+          if (!(await d.viewports.isLocal(id)))
+            return toolError("Viewports are for local agents only for now.");
+          if (await d.viewports.portHolder(args.port, id))
             return toolError(
               "That port is another agent's browser on this machine. Use the port your own browser reports.",
             );
-          await d.viewports.upsert(id, args);
           const rt = await d.runtimes.load(id);
-          await rt?.viewportChanged(args);
+          // Defence in depth: the driver's browser must not move under them.
+          if (rt?.takenOver()) return toolError("A person has the browser right now.");
+          await d.viewports.upsert(id, args);
+          await rt?.viewportChanged({ kind: args.kind });
           return {
             content: [
               {

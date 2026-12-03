@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { FakeDriver } from "../../agents/testing/fake-driver.ts";
-import { makeTestApp, signUp } from "../../test/helpers.ts";
+import { makeTestApp, runtimeOf, signUp } from "../../test/helpers.ts";
 import { callTool, mcpCall } from "../testing/mcp-client.ts";
 
 // Viewport spec §3.3: register_viewport(kind, port), for every agent.
@@ -39,26 +39,45 @@ const columns = async (who: string) =>
     >`select viewport_kind as kind, viewport_port as port, viewport_registered_at as at from agents where id = ${ids[who] as string}`
   )[0];
 const events = async (who: string) =>
-  h.sql<{ payload: { kind: string; port: number } }[]>`
+  h.sql<{ payload: Record<string, unknown> }[]>`
     select payload from session_events where agent_id = ${ids[who] as string} and type = 'viewport_registered' order by seq`;
 
-test("register_viewport stores the port and records viewport_registered", async () => {
+test("register_viewport stores the port and records viewport_registered with the kind only", async () => {
+  const published: unknown[] = [];
+  const off = h.app.bus.subscribe(ids.a as string, (m) => {
+    if (m.type === "session_event" && m.event.event.type === "viewport_registered")
+      published.push(m.event.event);
+  });
   expect(await register("a", 35031)).toEqual({
     err: false,
     text: "Registered: people can now watch your browser on your page.",
   });
+  off();
   expect(await columns("a")).toMatchObject({ kind: "agent-browser", port: 35031 });
   expect((await columns("a"))?.at).toBeTruthy();
-  expect((await events("a")).map((e) => e.payload)).toMatchObject([
-    { kind: "agent-browser", port: 35031 },
-  ]);
+  // The port stays in the store: neither the stored nor the published event carries it.
+  expect((await events("a")).map((e) => e.payload)).toEqual([{ kind: "agent-browser" }]);
+  expect(published).toEqual([{ type: "viewport_registered", kind: "agent-browser" }]);
 });
 
 test("a second register replaces the first", async () => {
   await register("a", 35031);
   await register("a", 35032);
   expect(await columns("a")).toMatchObject({ port: 35032 });
-  expect((await events("a")).map((e) => e.payload.port)).toEqual([35031, 35032]);
+  expect(await events("a")).toHaveLength(2);
+});
+
+test("register_viewport is refused while a person has the browser, and nothing changes", async () => {
+  await register("a", 35031);
+  const rt = await runtimeOf(h.app, "a");
+  await rt?.beginTakeover({ by: "<@orref01>", name: "Or" });
+  expect(rt?.takenOver()).toBe(true);
+  expect(await register("a", 35032)).toEqual({
+    err: true,
+    text: "A person has the browser right now.",
+  });
+  expect(await columns("a")).toMatchObject({ port: 35031 });
+  expect(await events("a")).toHaveLength(1);
 });
 
 test("a local agent can't register a port another live local agent holds", async () => {
@@ -70,10 +89,13 @@ test("a local agent can't register a port another live local agent holds", async
   expect(await events("b")).toEqual([]);
 });
 
-test("a docker agent may register a port a local agent holds", async () => {
-  await register("a", 35031);
-  expect(await register("box", 35031)).toMatchObject({ err: false });
-  expect(await columns("box")).toMatchObject({ port: 35031 });
+test("a Docker agent's register_viewport is refused until the relay can reach its container", async () => {
+  expect(await register("box", 35031)).toEqual({
+    err: true,
+    text: "Viewports are for local agents only for now.",
+  });
+  expect(await columns("box")).toMatchObject({ kind: null, port: null });
+  expect(await events("box")).toEqual([]);
 });
 
 test("a local agent may take a port whose holder was terminated", async () => {

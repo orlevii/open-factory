@@ -1,4 +1,9 @@
-import type { ViewportInput, ViewportServerMessage } from "@open-factory/shared";
+import {
+  VIEWPORT_TITLE_MAX,
+  VIEWPORT_URL_MAX,
+  type ViewportInput,
+  type ViewportServerMessage,
+} from "@open-factory/shared";
 import type { ViewportSource } from "./types.ts";
 
 const MOUSE_EVENT = {
@@ -12,6 +17,13 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+
+/** The page's own text is the agent's to set, so it is cut to the wire's limits, never splitting a surrogate pair. */
+const cut = (s: string, max: number) => {
+  if (s.length <= max) return s;
+  const end = /[\uD800-\uDBFF]/.test(s.charAt(max - 1)) ? max - 1 : max;
+  return s.slice(0, end);
+};
 
 /** The ack the browser sends after it draws frame `seq`, forwarded upstream (the relay never acks on receipt). */
 export const ackUpstream = (seq: number) => ({ type: "ack", seq });
@@ -53,7 +65,11 @@ export const agentBrowserSource: ViewportSource = {
         const tab = raw.tabs.find((t) => isRecord(t) && t.active === true);
         if (!isRecord(tab) || typeof tab.url !== "string") return [];
         return [
-          { type: "page", url: tab.url, title: typeof tab.title === "string" ? tab.title : "" },
+          {
+            type: "page",
+            url: cut(tab.url, VIEWPORT_URL_MAX),
+            title: cut(typeof tab.title === "string" ? tab.title : "", VIEWPORT_TITLE_MAX),
+          },
         ];
       }
       case "status":

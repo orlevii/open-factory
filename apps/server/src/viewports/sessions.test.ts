@@ -675,6 +675,34 @@ describe("input", () => {
   });
 });
 
+describe("hand back", () => {
+  test("a hand back the runtime fails tells the driver hand_back_failed and keeps the drive", async () => {
+    const ada = await attach(ADA);
+    const bob = await attach(BOB);
+    await send(ada, { type: "take_over" });
+    rt.endFails = new Error("db down");
+    await send(ada, { type: "hand_back", note: "done" });
+
+    expect(ada.of("error")).toEqual([{ type: "error", code: "hand_back_failed" }]);
+    expect(ada.control()).toMatchObject({ phase: "driving", you: "driver" });
+    expect(bob.of("error")).toEqual([]);
+    expect(bob.of("handed_back")).toEqual([]);
+    // It can be tried again.
+    rt.endFails = undefined;
+    await send(ada, { type: "hand_back", note: "done" });
+    expect(rt.ends).toEqual([{ by: mention(ADA), reason: "handed_back", note: "done" }]);
+  });
+
+  test("a lone surrogate in the device or the note reaches the runtime as U+FFFD", async () => {
+    const ada = await attach(ADA);
+    await send(ada, { type: "take_over", device: "Pixel \uD83D" });
+    await send(ada, { type: "hand_back", note: "logged in \uDE00 ok" });
+
+    expect(rt.begins[0]?.device).toBe("Pixel \uFFFD");
+    expect(rt.ends[0]?.note).toBe("logged in \uFFFD ok");
+  });
+});
+
 describe("idle", () => {
   test("10 minutes without input hands back with idle, and idleAt is sent at 9", async () => {
     const ada = await attach(ADA);
@@ -685,9 +713,11 @@ describe("idle", () => {
     await advance(9 * MIN - 1000);
     expect(ada.control().idleAt).toBeUndefined();
     await advance(1000);
+    // The server's clock comes with it: the client counts the last minute from it, never from its own clock.
     expect(ada.control()).toMatchObject({
       phase: "driving",
       you: "driver",
+      now: new Date(T0.getTime() + 9 * MIN).toISOString(),
       idleAt: new Date(T0.getTime() + 10 * MIN).toISOString(),
     });
     expect(bob.of("control").some((c) => c.idleAt)).toBe(false);

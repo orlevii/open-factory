@@ -159,10 +159,15 @@ export class ViewportSessions {
       const sock = s?.sockets.get(socketId);
       if (!s || !sock) return;
       switch (msg.type) {
+        // The note and the device are written to jsonb, which refuses a lone surrogate: each becomes U+FFFD.
         case "take_over":
-          return this.takeOver(s, sock.v, msg);
+          return this.takeOver(
+            s,
+            sock.v,
+            msg.device === undefined ? msg : { ...msg, device: msg.device.toWellFormed() },
+          );
         case "hand_back":
-          return this.handBack(s, sock.v, msg.note);
+          return this.handBack(s, sock.v, msg.note?.toWellFormed());
         case "keepalive":
           if (!this.isDriver(s, socketId))
             return sock.v.send({ type: "error", code: "not_driver" });
@@ -465,8 +470,9 @@ export class ViewportSessions {
     try {
       await s.runtime?.endTakeover({ by, reason, ...(d.held && note ? { note } : {}) });
     } catch (err) {
-      // The note stays out of the log line.
+      // The note stays out of the log line. The drive stays theirs, and they are told, so they can try again.
       this.d.log.error({ err, agent: s.agentId }, "viewport hand back failed");
+      v.send({ type: "error", code: "hand_back_failed" });
       v.send(this.control(s, v.socketId));
       return;
     }
@@ -681,7 +687,9 @@ export class ViewportSessions {
     socketId: string,
   ): Extract<ViewportServerMessage, { type: "control" }> {
     const d = s.driver;
-    if (!d) return { type: "control", phase: "watching", driver: null, you: "viewer" };
+    // The server's clock, so the client times the countdown and elapsed times without trusting its own.
+    const now = new Date(this.clock.now()).toISOString();
+    if (!d) return { type: "control", phase: "watching", driver: null, you: "viewer", now };
     const you = d.socketId === socketId ? "driver" : "viewer";
     const phase = d.socketId === undefined ? "grace" : d.held ? "driving" : "pausing";
     const names = you === "driver" ? this.distinctViewers(s) : [];
@@ -690,6 +698,7 @@ export class ViewportSessions {
       phase,
       driver: { ref: d.user.ref, name: d.user.name, since: d.since },
       you,
+      now,
       ...(phase === "pausing" && d.pausingFor ? { pausingFor: d.pausingFor } : {}),
       ...(phase === "pausing" && d.stopping ? { stopping: true } : {}),
       ...(phase === "grace" && d.graceUntil

@@ -418,16 +418,25 @@ describe("the relay", () => {
 });
 
 describe("the upstream", () => {
+  test("an upstream message over 8 MiB closes the upstream and the viewer is told the source is gone", async () => {
+    const a = await agentWithViewport();
+    const v = await open(a.ref);
+    await v.until(connected);
+    a.fake.send({ ...FRAME, data: "A".repeat(8 * 1024 * 1024) });
+    await v.until(disconnected);
+    await expect.poll(() => a.fake.clients()).toBe(0);
+    expect(v.msgs.some((m) => m.type === "frame")).toBe(false);
+    expect(v.ws.readyState).toBe(WebSocket.OPEN);
+    v.ws.close();
+  });
+
   test("re-registering the port reconnects viewers to the new one", async () => {
     const a = await agentWithViewport();
     const v = await open(a.ref);
     await v.until(connected);
     const next = await fake();
     await store.upsert(a.id, { kind: "agent-browser", port: next.port });
-    await (await runtimeOf(t.app, a.handle))?.viewportChanged({
-      kind: "agent-browser",
-      port: next.port,
-    });
+    await (await runtimeOf(t.app, a.handle))?.viewportChanged({ kind: "agent-browser" });
     await expect.poll(() => next.clients()).toBe(1);
     await expect.poll(() => a.fake.clients()).toBe(0);
     next.send(FRAME);

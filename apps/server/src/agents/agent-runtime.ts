@@ -2302,10 +2302,10 @@ export class AgentRuntime {
 
   /**
    * S7 §10.3 step 1, as a job (serialized with wakes and starts): whether the TTL may reap this agent now. Only with no
-   * process (not starting, running or stopping), no queued or granted wake, no credential pause, not terminated, and
-   * the row's `last_activity_at` still before `cutoff`. When all hold, the provisional latch is set here, inside the
-   * job, so no wake can start a process between this check and the termination's transaction. The caller then runs
-   * `TerminateService.terminate(…, { latched: true })` outside this agent's jobs.
+   * process (not starting, running or stopping), no queued or granted wake, no credential pause, no takeover, not
+   * terminated, and the row's `last_activity_at` still before `cutoff`. When all hold, the provisional latch is set
+   * here, inside the job, so no wake can start a process between this check and the termination's transaction. The
+   * caller then runs `TerminateService.terminate(…, { latched: true })` outside this agent's jobs.
    */
   reaperCheck(cutoff: number): Promise<boolean> {
     return this.run(async () => {
@@ -2336,6 +2336,7 @@ export class AgentRuntime {
       this.stopsInProgress > 0 ||
       this.slots.isQueued(this.agent.id) ||
       this.credentialPaused() ||
+      this.takeover !== undefined || // viewport spec §5.1: a human holds its browser (busy), even with no process
       // Rows waiting for delivery to an agent that would be woken for them (a message, a notice, a compact, or a
       // member update in its debounce, which wakes it once due): the termination would reject them, so wait for the
       // delivery. Passive items alone (peer events) never wake an agent and don't hold it; an errored agent's rows wait

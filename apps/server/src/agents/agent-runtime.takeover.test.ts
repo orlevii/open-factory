@@ -1132,6 +1132,36 @@ test("archiving a taken-over agent ends the takeover with agent_ended first", as
   expect(seen).toEqual([{ reason: "agent_ended" }]);
 });
 
+test("archiving goes ahead when the agent_ended hand-back can't be recorded: the takeover still ends", async () => {
+  await h.makeRuntime();
+  await idle();
+  await take();
+  const seen = endedSeen();
+  const append = vi.spyOn(h.store, "append").mockRejectedValueOnce(new Error("db down"));
+  try {
+    h.rt.markArchived(ENDER);
+    await h.rt.stop();
+    await h.rt.settled();
+  } finally {
+    append.mockRestore();
+  }
+  expect(await handbackThenEnd("hibernated")).toEqual([{ type: "hibernated", reason: "archived" }]);
+  expect(h.driver.last.exited).toBe(true);
+  expect(h.rt.takenOver()).toBe(false);
+  expect(seen).toEqual([{ reason: "agent_ended" }]);
+});
+
+test("the TTL reaper doesn't reap an idle spawned agent while a human holds its browser", async () => {
+  await h.makeRuntime();
+  await h.t
+    .sql`update agents set kind = 'ephemeral', last_activity_at = '2020-01-01' where id = ${h.agentId}`;
+  await take();
+  expect(await h.rt.reaperCheck(Date.now())).toBe(false);
+  await handBack({ reason: "agent_ended" });
+  await h.rt.settled();
+  expect(await h.rt.reaperCheck(Date.now())).toBe(true); // nothing else held it
+});
+
 test("archiving a taken-over hibernated agent records the hand-back without starting it", async () => {
   await h.makeRuntime();
   await take();

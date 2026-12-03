@@ -641,13 +641,24 @@ export class EventStore {
     });
   }
   /**
-   * Boot (viewport spec §5.4, §5.7): the self-started turns interrupted under the open takeover whose row is
-   * `afterSeq`, in order, for the hand-back notice. Only rows after the takeover's own: one a Stop and take over
-   * interrupted before its row was written, or one under an earlier takeover, isn't this takeover's.
+   * Boot (viewport spec §5.4, §5.7): the self-started turns interrupted since the open takeover whose row is
+   * `takeoverSeq` began, in order, for the hand-back notice, as the live `skipped` list holds them. A Stop and take over
+   * writes its row after its tasks stop, so the turns it interrupted come before the row and count. The window starts
+   * after the later of the previous `viewport_handback` (an earlier takeover's turns) and the last
+   * `viewport_tasks_stopped` (written only by a refused stop_failed takeover, which never went ahead); else at the
+   * start of the log. One statement: the hand-back bound from `session_events_viewport_idx`, then one range of the
+   * agent's log from it on `(agent_id, seq)`; the `viewport_tasks_stopped` bound is applied here.
    */
-  async viewportSkipped(agentId: string, afterSeq: number): Promise<{ at: Date; cron?: string }[]> {
+  async viewportSkipped(
+    agentId: string,
+    takeoverSeq: number,
+  ): Promise<{ at: Date; cron?: string }[]> {
+    const handbackSeq = sql`coalesce((select max(h.seq) from ${sessionEvents} h
+      where h.agent_id = ${agentId} and h.type = 'viewport_handback' and h.seq < ${takeoverSeq}), 0)`;
     const rows = await this.db
       .select({
+        seq: sessionEvents.seq,
+        type: sessionEvents.type,
         at: sessionEvents.at,
         cron: sql<string | null>`${sessionEvents.payload}->'cron'->>'humanSchedule'`,
       })
@@ -655,12 +666,15 @@ export class EventStore {
       .where(
         and(
           eq(sessionEvents.agentId, agentId),
-          eq(sessionEvents.type, "viewport_turn_interrupted"),
-          gt(sessionEvents.seq, afterSeq),
+          gt(sessionEvents.seq, handbackSeq),
+          inArray(sessionEvents.type, ["viewport_turn_interrupted", "viewport_tasks_stopped"]),
         ),
       )
       .orderBy(asc(sessionEvents.seq));
-    return rows.map((r) => ({ at: r.at, ...(r.cron ? { cron: r.cron } : {}) }));
+    const lastStopped = rows.findLastIndex((r) => r.type === "viewport_tasks_stopped");
+    return rows
+      .slice(lastStopped + 1)
+      .map((r) => ({ at: r.at, ...(r.cron ? { cron: r.cron } : {}) }));
   }
   /** A principal's display name by ref (a person's name, an agent's display name, else the handle); undefined if none. */
   async principalNameByRef(ref: string): Promise<string | undefined> {

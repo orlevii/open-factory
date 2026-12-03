@@ -831,8 +831,8 @@ const handbacks = async (id: string) =>
 
 test("boot closes an unpaired viewport_takeover with server_restart and wakes the agent", async () => {
   const id = await agent();
-  // A turn interrupted before the takeover's row (a Stop and take over records the row after its tasks stop) and one
-  // under an earlier, handed-back takeover: neither is in this notice.
+  // A turn interrupted under an earlier, handed-back takeover is not in this notice; one interrupted before the
+  // takeover's row (a Stop and take over records the row after its tasks stop) is.
   await appendAt(id, { type: "viewport_takeover", by: OR }, minutesAgo(60));
   await appendAt(
     id,
@@ -851,7 +851,8 @@ test("boot closes an unpaired viewport_takeover with server_restart and wakes th
     },
     minutesAgo(58),
   );
-  await appendAt(id, { type: "viewport_turn_interrupted", by: OR, cause: "task" }, minutesAgo(31));
+  const stopPathAt = minutesAgo(31);
+  await appendAt(id, { type: "viewport_turn_interrupted", by: OR, cause: "task" }, stopPathAt);
   const since = minutesAgo(30);
   await appendAt(
     id,
@@ -887,7 +888,7 @@ test("boot closes an unpaired viewport_takeover with server_restart and wakes th
   const body = [
     "Or's turn at your browser ended: the factory restarted.",
     `You were paused from ${hhmm(since)} to TO; anything that arrived meanwhile follows.`,
-    `Skipped while you were paused: every 5 minutes at ${hhmm(cronAt)}, a self-started turn at ${hhmm(unknownAt)}. Catch up on anything you need.`,
+    `Skipped while you were paused: a self-started turn at ${hhmm(stopPathAt)}, every 5 minutes at ${hhmm(cronAt)}, a self-started turn at ${hhmm(unknownAt)}. Catch up on anything you need.`,
     "These background tasks were stopped: `pnpm test`. Or stopped them to take over your browser.",
   ].join(" ");
   const rows = await notices(id);
@@ -903,6 +904,54 @@ test("boot closes an unpaired viewport_takeover with server_restart and wakes th
     ["@factory", rows[0]?.body],
     ["@or", "held while paused"],
   ]);
+});
+
+test("boot's skipped turns start after the later of the previous hand-back and the last viewport_tasks_stopped", async () => {
+  const interrupted = (id: string, at: Date) =>
+    appendAt(id, { type: "viewport_turn_interrupted", by: OR, cause: "unknown" }, at);
+  const handedBack = (id: string, at: Date) =>
+    appendAt(
+      id,
+      {
+        type: "viewport_handback",
+        by: OR,
+        driver: OR,
+        from: at.toISOString(),
+        to: at.toISOString(),
+        reason: "handed_back",
+      },
+      at,
+    );
+  const tasksStopped = (id: string, at: Date) =>
+    appendAt(id, { type: "viewport_tasks_stopped", by: OR, tasks: ["npm run dev"] }, at);
+  const stopPathAt = minutesAgo(31);
+  // `stopped`: a refused stop_failed takeover (its row) after the last hand-back; its interrupted turn isn't counted.
+  const stopped = await agent();
+  await appendAt(stopped, { type: "viewport_takeover", by: OR }, minutesAgo(70));
+  await interrupted(stopped, minutesAgo(65));
+  await handedBack(stopped, minutesAgo(60));
+  await interrupted(stopped, minutesAgo(45));
+  await tasksStopped(stopped, minutesAgo(44));
+  await interrupted(stopped, stopPathAt);
+  await appendAt(stopped, { type: "viewport_takeover", by: OR }, minutesAgo(30));
+  // `handed`: the hand-back is the later bound; the turn before it isn't counted.
+  const handed = await agent();
+  await interrupted(handed, minutesAgo(70));
+  await tasksStopped(handed, minutesAgo(65));
+  await appendAt(handed, { type: "viewport_takeover", by: OR }, minutesAgo(62));
+  await interrupted(handed, minutesAgo(45));
+  await handedBack(handed, minutesAgo(40));
+  await interrupted(handed, stopPathAt);
+  await appendAt(handed, { type: "viewport_takeover", by: OR }, minutesAgo(30));
+
+  boot = new Boot();
+  await boot.run();
+  for (const id of [stopped, handed]) {
+    const [row] = await notices(id);
+    expect(row?.body).toContain(
+      `Skipped while you were paused: a self-started turn at ${hhmm(stopPathAt)}. Catch up`,
+    );
+  }
 });
 
 test("boot leaves a handed-back takeover alone, and closing an open one is idempotent across boots", async () => {

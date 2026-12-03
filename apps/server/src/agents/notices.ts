@@ -74,6 +74,17 @@ const checkSentence = (cutOff: boolean | undefined, ambient: boolean | undefined
 const hhmm = (d: Date) =>
   `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 
+/** The self-started turns a takeover interrupted (D33): `cron` is the human schedule when the harness named it. */
+type Skipped = { at: Date; cron?: string }[];
+
+/** Viewport spec §5.4 (D33): the skipped-turn sentence, shared by the hand-back and the `stop_failed` notices. */
+function skippedSentence(skipped: Skipped): string[] {
+  if (!skipped.length) return [];
+  return [
+    `Skipped while you were paused: ${skipped.map((s) => `${s.cron ?? "a self-started turn"} at ${hhmm(s.at)}`).join(", ")}. Catch up on anything you need.`,
+  ];
+}
+
 /**
  * Viewport spec §5.4: the hand-back note as stored (`viewport_handback.note`) and quoted: one line, whitespace (newlines
  * too) collapsed, cut at 500 UTF-16 units, never inside a surrogate pair. Undefined when nothing is left.
@@ -207,11 +218,17 @@ export const notices = {
     return renderConfigNotice(i.lines, `${i.by} changed ${i.report}'s configuration:`);
   },
   /**
-   * Viewport spec §5.2: passive, after a Stop and take over that failed (`stop_failed`), naming the tasks that did stop.
-   * `name` is the driver's display name.
+   * Viewport spec §5.2 (D33): passive, after a Stop and take over that failed (`stop_failed`), fresh or upgraded, naming
+   * the tasks that did stop and the self-started turns the takeover skipped (the hand-back notice's sentence). `name` is
+   * the driver's display name. Sent only when there is one or the other; each is its own row (`EventStore.createNotice`).
    */
-  viewportTasksStopped(i: { name: string; tasks: string[] }): string {
-    return `${i.name} stopped ${i.tasks.map((t) => `\`${t}\``).join(", ")} to take over your browser; the takeover didn't go ahead.`;
+  viewportTasksStopped(i: { name: string; tasks: string[]; skipped: Skipped }): string {
+    return [
+      i.tasks.length
+        ? `${i.name} stopped ${i.tasks.map((t) => `\`${t}\``).join(", ")} to take over your browser; the takeover didn't go ahead.`
+        : `${i.name} started to take over your browser; the takeover didn't go ahead.`,
+      ...skippedSentence(i.skipped),
+    ].join(" ");
   },
   /**
    * Viewport spec §5.4 (D33): the waking notice of a hand-back, placed first in the queue. `driver` is the driver's
@@ -226,7 +243,7 @@ export const notices = {
     from: Date;
     to: Date;
     stopped: string[];
-    skipped: { at: Date; cron?: string }[];
+    skipped: Skipped;
   }): string {
     const note = handbackNote(i.note);
     const lead = {
@@ -241,11 +258,7 @@ export const notices = {
     return [
       lead,
       `You were paused from ${hhmm(i.from)} to ${hhmm(i.to)}; anything that arrived meanwhile follows.`,
-      ...(i.skipped.length
-        ? [
-            `Skipped while you were paused: ${i.skipped.map((s) => `${s.cron ?? "a self-started turn"} at ${hhmm(s.at)}`).join(", ")}. Catch up on anything you need.`,
-          ]
-        : []),
+      ...skippedSentence(i.skipped),
       ...(i.stopped.length
         ? [...tasksSentence(i.stopped), `${i.driver} stopped them to take over your browser.`]
         : []),

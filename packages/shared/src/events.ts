@@ -337,7 +337,11 @@ export const factoryEventSchema = z.discriminatedUnion("type", [
     driver: z.string(),
     from: z.string(),
     to: z.string(),
-    reason: handbackReasonSchema,
+    /**
+     * Also `stop_failed`, row only: an upgraded takeover whose stop failed, or a fresh one that skipped turns and wrote no
+     * `viewport_tasks_stopped` row (no `viewport_takeover` before it), closed by the runtime (viewport spec §5.2).
+     */
+    reason: z.enum([...handbackReasonSchema.options, "stop_failed"]),
     note: z.string().max(500).optional(),
     requestId: z.string().optional(),
   }),
@@ -351,6 +355,8 @@ export const factoryEventSchema = z.discriminatedUnion("type", [
     type: z.literal("viewport_tasks_stopped"),
     by: z.string(),
     tasks: z.array(z.string()),
+    /** Set by the writer: true only for an upgrade's stop that reached held (viewport spec §5.2, §7). */
+    tookOver: z.boolean(),
   }),
   // "Drive here" (viewport spec §4.2): the driver moved the drive to another of their own sockets.
   z.object({

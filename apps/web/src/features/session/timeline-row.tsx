@@ -109,7 +109,10 @@ const Isolated = ({ children }: { children: ReactNode }) => (
 /** Why an automatic hand-back ended the driver's turn (viewport spec §7). The row can't tell a terminated
  *  agent from an archived one, so agent_ended stays general. */
 const HANDBACK_END: Record<
-  Exclude<Extract<AnyEvent, { type: "viewport_handback" }>["reason"], "handed_back" | "cancelled">,
+  Exclude<
+    Extract<AnyEvent, { type: "viewport_handback" }>["reason"],
+    "handed_back" | "cancelled" | "stop_failed"
+  >,
   string
 > = {
   idle: "no input for 10 minutes",
@@ -121,6 +124,8 @@ const HANDBACK_END: Record<
 function handbackText(e: Extract<AnyEvent, { type: "viewport_handback" }>): ReactNode {
   const driver = <Actor by={e.driver} />;
   if (e.reason === "cancelled") return <>{driver} cancelled taking over the browser</>;
+  if (e.reason === "stop_failed")
+    return <>{driver}'s takeover of the browser didn't go ahead: its background work didn't stop</>;
   if (e.reason === "handed_back")
     return (
       <>
@@ -280,7 +285,7 @@ export function quietText(e: AnyEvent, interrupted: boolean): ReactNode {
       return (
         <>
           <Actor by={e.by} /> stopped {e.tasks.length ? quotedList(e.tasks) : "background tasks"} to
-          take over the browser; the takeover didn't go ahead
+          take over the browser{e.tookOver ? "" : "; the takeover didn't go ahead"}
         </>
       );
     default:
@@ -319,6 +324,7 @@ function quietIcon(e: AnyEvent): ReactNode {
     return <CircleAlert aria-hidden="true" className="text-destructive" />;
   if (e.type === "spawned") return <GitFork aria-hidden="true" />;
   if (e.type === "terminated") return <CircleX aria-hidden="true" />;
+  if (e.type === "viewport_tasks_stopped" && e.tookOver) return undefined; // an upgrade's stop: the takeover went ahead
   return WARN.has(e.type) ? <TriangleAlert aria-hidden="true" /> : undefined;
 }
 

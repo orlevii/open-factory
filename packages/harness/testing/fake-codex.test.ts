@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { createFakeCodex, type FakeCodexScenario } from "./codex.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: wire messages are asserted on loosely
@@ -48,20 +48,27 @@ function connect(fake: { bin: string }) {
     send({ method: "initialized", params: {} });
     return r;
   };
-  return { child, seen, send, until, request, init, close: () => child.kill("SIGTERM") };
+  /** SIGTERMs the fake and resolves once it has exited, so nothing writes into its folder anymore. */
+  const close = () =>
+    new Promise<void>((resolve) => {
+      if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null)
+        return resolve();
+      child.once("exit", () => resolve());
+      child.kill("SIGTERM");
+    });
+  return { child, seen, send, until, request, init, close };
 }
 
-const clients: ReturnType<typeof connect>[] = [];
 const open = (scenario: string | FakeCodexScenario, env?: Record<string, string>) => {
   const fake = createFakeCodex({ scenario, env });
-  onTestFinished(fake.cleanup);
   const c = connect(fake);
-  clients.push(c);
+  // One hook, in order: the fake must be gone before its folder is removed, or the removal races its writes (#285).
+  onTestFinished(async () => {
+    await c.close();
+    fake.cleanup();
+  });
   return { fake, c };
 };
-afterEach(() => {
-  for (const c of clients.splice(0)) c.close();
-});
 
 const hello: FakeCodexScenario = { onTurn: [{ emit: { fixture: "main", lines: [40, 51] } }] };
 

@@ -163,7 +163,7 @@ test("a queued viewport_tasks_stopped never wakes the agent: not deliverable, no
   await store.createNotice({
     toAgentId: id,
     notice: "viewport_tasks_stopped",
-    body: notices.viewportTasksStopped({ name: "Or", tasks: ["npm run dev"] }),
+    body: notices.viewportTasksStopped({ name: "Or", tasks: ["npm run dev"], skipped: [] }),
   });
   await rt.init();
   expect(rt.hasDeliverable()).toBe(false);

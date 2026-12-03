@@ -36,6 +36,8 @@ export interface SlotPort {
   pause(credentialId: string, until: Date, exact: boolean): void;
   /** The pause on the credential the agent last started on (`started_credential_id`) right now, if any; none if it never started. */
   pauseOf(agentId: string): CredentialPause | undefined;
+  /** The agent's takeover ended (viewport spec §5.1): its held wake may start now. */
+  takeoverEnded(agentId: string): void;
 }
 
 /** A credential's rate-limit window (spec §7.2); `exact` is false for the 30-minute fallback. */

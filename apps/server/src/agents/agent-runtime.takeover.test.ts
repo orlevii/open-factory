@@ -1,0 +1,313 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { localTransport } from "@open-factory/harness";
+import { createFakeCodex } from "@open-factory/harness/testing";
+import type { QueueItem, ServerMessage } from "@open-factory/shared";
+import { afterAll, beforeAll, expect, onTestFinished, test, vi } from "vitest";
+import { createCodexAdapter } from "../harnesses/codex/adapter.ts";
+import { createHarnessRegistry } from "../harnesses/registry.ts";
+import type { TakeoverState } from "./takeover.ts";
+import { ev } from "./testing/fake-driver.ts";
+import { insertAgent, insertSchedule, insertScheduledMessage } from "./testing/rows.ts";
+import { okSpec, RuntimeHarness } from "./testing/runtime-harness.ts";
+
+/** Spec §5.1-§5.2: a human takes over an agent's browser; the agent is held like a rate limit until it hands back. */
+const h = new RuntimeHarness();
+const tmpDirs: string[] = [];
+beforeAll(() => h.setup());
+afterAll(async () => {
+  vi.useRealTimers();
+  await h.close();
+  for (const d of tmpDirs) rmSync(d, { recursive: true, force: true });
+});
+
+const BY = "<@orref01|or>";
+const take = (o: { stopBackground?: boolean; device?: string } = {}) =>
+  h.rt.beginTakeover({ by: BY, name: "Or", ...o });
+const events = async () => (await h.store.after(h.agentId, 0, 1000)).map((e) => e.event);
+const takeover = () => h.rt.live().takeover;
+/** Started and idle: one whole turn done. */
+async function idle() {
+  await h.send("boot");
+  h.driver.last.emit(...ev.fullTurn());
+  await h.rt.settled();
+}
+/** Started and mid-turn. */
+async function openTurn() {
+  await h.send("go");
+  h.driver.last.emit(ev.session(), ev.turn());
+  await h.rt.settled();
+}
+const lastQueue = () =>
+  h.frames.filter((f): f is Extract<ServerMessage, { type: "queue" }> => f.type === "queue").at(-1)
+    ?.items as QueueItem[];
+
+test("under a takeover a human message, an agent message, a scheduled row and a task message are queued and not written", async () => {
+  await h.makeRuntime();
+  await idle();
+  await take();
+  const written = h.driver.last.sent.length;
+
+  await h.send("from a human");
+  const peer = `${h.agentId}-peer`;
+  await insertAgent(h.t.sql, { id: peer, handle: `${h.agentId}peer` });
+  const agentRow = await h.store.createMessage({
+    from: { agentId: peer },
+    toAgentId: h.agentId,
+    recipientIds: [h.agentId],
+    body: "from an agent",
+    urgent: false,
+  });
+  await h.rt.deliver(agentRow, { sender: "agent", fromLabel: "@peer" });
+  await insertSchedule(h.t.sql, { id: `s-${h.agentId}`, targetAgentId: h.agentId });
+  await insertScheduledMessage(h.t.sql, {
+    id: `sm-${h.agentId}`,
+    toAgentId: h.agentId,
+    scheduleId: `s-${h.agentId}`,
+  });
+  const scheduledRow = await h.store.pendingRow(`sm-${h.agentId}`);
+  await h.rt.deliver(scheduledRow, {
+    sender: "agent",
+    fromLabel: "@scheduler",
+    reason: "scheduled",
+  });
+  const taskId = `task-${h.agentId}`;
+  await h.t.sql`insert into tasks (id, title, created_by_id) values (${taskId}, 'Plan', 'u1')`;
+  const taskRow = await h.store.createTaskMessage(h.t.db, {
+    kind: "task_assigned",
+    taskId,
+    toAgentId: h.agentId,
+    body: "@or assigned you T-1",
+  });
+  await h.rt.deliver(taskRow, { sender: "agent", fromLabel: "@factory", reason: "task_message" });
+  await h.rt.settled();
+
+  expect(h.driver.last.sent).toHaveLength(written);
+  const items = lastQueue();
+  expect(items.map((i) => i.id)).toEqual(
+    expect.arrayContaining([agentRow.id, scheduledRow.id, taskRow.id]),
+  );
+  expect(items).toHaveLength(4);
+  expect(items.map((i) => i.waitReason)).toEqual(["paused", "paused", "paused", "paused"]);
+});
+
+test("a hibernated agent under a takeover is not woken by a message", async () => {
+  await h.makeRuntime();
+  await take();
+  await h.send("hello");
+  await h.rt.settled();
+  // The wake goes to the Supervisor, which keeps it queued (supervisor.test.ts); a grant that reaches the agent anyway
+  // is refused before the launch.
+  expect(h.driver.starts).toHaveLength(0);
+  expect((await events()).some((e) => e.type === "process_started")).toBe(false);
+  expect(h.rt.queueItems().map((i) => i.body)).toEqual(["hello"]);
+});
+
+test("an agent under a takeover doesn't hibernate at its warm window", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  try {
+    await h.makeRuntime({ warmWindowMinutes: 1 });
+    await idle();
+    expect(h.rt.hibernatable()).toBe(true);
+    await take();
+    expect(h.rt.hibernatable()).toBe(false);
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    await h.rt.settled();
+    expect(h.driver.last.stopped).toBe(false);
+    expect((await events()).some((e) => e.type === "hibernated")).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("status is paused while taken over, even with a turn open", async () => {
+  await h.makeRuntime();
+  await openTurn();
+  expect(h.rt.live().status).toBe("working");
+  await take();
+  expect(h.rt.live().status).toBe("paused");
+  expect(takeover()).toEqual({
+    by: BY,
+    name: "Or",
+    since: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
+    phase: "pausing",
+    pausingFor: "turn",
+  });
+  expect(h.rt.takenOver()).toBe(true);
+});
+
+test("take over a hibernated agent is held at once and records viewport_takeover", async () => {
+  await h.makeRuntime();
+  const s = await take({ device: "iPhone" });
+  expect(s.phase).toBe("held");
+  expect(takeover()?.phase).toBe("held");
+  expect(h.rt.live().status).toBe("paused");
+  const evs = (await events()).filter((e) => e.type === "viewport_takeover");
+  expect(evs).toEqual([{ type: "viewport_takeover", by: BY, device: "iPhone" }]);
+});
+
+test("take over with an open turn interrupts it and is held only after turn_end", async () => {
+  await h.makeRuntime();
+  await openTurn();
+  const seen: [TakeoverState["phase"] | undefined, TakeoverState["pausingFor"]][] = [];
+  h.rt.onTakeover((s) => seen.push([s?.phase, s?.pausingFor]));
+  const s = await take();
+  expect(s).toMatchObject({ phase: "pausing", pausingFor: "turn" });
+  expect(h.driver.last.controls.map((c) => c.cmd)).toContain("interrupt");
+  h.driver.last.emit(ev.end({ terminalReason: "aborted_streaming" }));
+  await h.rt.settled();
+  expect(takeover()).toMatchObject({ phase: "held" });
+  expect(takeover()?.pausingFor).toBeUndefined();
+  expect(seen).toEqual([
+    ["pausing", "turn"],
+    ["held", undefined],
+  ]);
+  expect(h.driver.last.stopped).toBe(false);
+});
+
+test("an unconfirmed interrupt leaves the takeover pausing on turn", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  try {
+    await h.makeRuntime({ holdTimeoutMs: 10_000 });
+    await openTurn();
+    await take();
+    await vi.advanceTimersByTimeAsync(11_000);
+    await h.rt.settled();
+    expect((await events()).some((e) => e.type === "interrupt_unconfirmed")).toBe(true);
+    expect(takeover()).toMatchObject({ phase: "pausing", pausingFor: "turn" });
+    expect(h.driver.last.stopped).toBe(false);
+    expect(h.driver.last.sent).toHaveLength(1); // nothing queued behind the turn was written
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("take over during a compaction waits for it, then holds", async () => {
+  await h.makeRuntime();
+  await idle();
+  await h.rt.compact({ by: BY });
+  await h.rt.settled();
+  expect(h.driver.last.controls.map((c) => c.cmd)).toEqual(["compact"]);
+  const s = await take();
+  expect(s).toMatchObject({ phase: "pausing", pausingFor: "compaction" });
+  expect(h.driver.last.controls.map((c) => c.cmd)).toEqual(["compact"]); // never interrupted
+  h.driver.last.emit(ev.end({ command: "compact" }));
+  await h.rt.settled();
+  expect(takeover()).toMatchObject({ phase: "held" });
+});
+
+test("take over during a start is held once the process has started and is quiet", async () => {
+  await h.makeRuntime();
+  let open = () => {};
+  h.prepareGate = new Promise<void>((r) => {
+    open = r;
+  });
+  const sending = h.send("go");
+  await h.prepared(1);
+  const taking = take(); // queued behind the start's job
+  open();
+  await sending;
+  expect(await taking).toMatchObject({ phase: "pausing", pausingFor: "start" });
+  h.driver.last.emit(ev.session());
+  await h.rt.settled();
+  // The batch written at the start is about to open a turn: not quiet yet.
+  expect(takeover()).toMatchObject({ phase: "pausing", pausingFor: "turn" });
+  h.driver.last.emit(ev.turn());
+  await h.rt.settled();
+  expect(h.driver.last.controls.map((c) => c.cmd)).toContain("interrupt");
+  h.driver.last.emit(ev.end({ terminalReason: "aborted_streaming" }));
+  await h.rt.settled();
+  expect(takeover()).toMatchObject({ phase: "held" });
+});
+
+test("a second take over is refused driver_present", async () => {
+  await h.makeRuntime();
+  await take();
+  await expect(h.rt.beginTakeover({ by: "<@other01|sam>", name: "Sam" })).rejects.toMatchObject({
+    code: "driver_present",
+  });
+  expect(takeover()?.by).toBe(BY);
+  expect((await events()).filter((e) => e.type === "viewport_takeover")).toHaveLength(1);
+});
+
+test.each([
+  [
+    "archived",
+    async () => {
+      await h.t.sql`update agents set archived_at = now() where id = ${h.agentId}`;
+      await h.rt.reload();
+    },
+  ],
+  ["terminated", async () => h.rt.markTerminated({ committed: true })],
+])("take over of an %s agent is refused agent_ended", async (_name, end) => {
+  await h.makeRuntime();
+  await end();
+  await expect(take()).rejects.toMatchObject({ code: "agent_ended" });
+  expect(h.rt.takenOver()).toBe(false);
+  expect((await events()).some((e) => e.type === "viewport_takeover")).toBe(false);
+});
+
+test("a live shell refuses background_work with the task list", async () => {
+  await h.makeRuntime();
+  await idle();
+  h.driver.last.emit(ev.background([{ taskId: "t1", kind: "shell", description: "npm run dev" }]));
+  await h.rt.settled();
+  await expect(take()).rejects.toMatchObject({
+    code: "background_work",
+    background: [{ taskId: "t1", description: "npm run dev", kind: "shell" }],
+  });
+  expect(h.rt.takenOver()).toBe(false);
+  expect((await events()).some((e) => e.type === "viewport_takeover")).toBe(false);
+});
+
+test("an ambient task does not refuse", async () => {
+  await h.makeRuntime();
+  await idle();
+  h.driver.last.emit(
+    ev.background([{ taskId: "t2", kind: "shell", ambient: true, description: "watch" }]),
+  );
+  await h.rt.settled();
+  expect(await take()).toMatchObject({ phase: "held" });
+});
+
+test("Codex: take over with an open turn sends turn interrupt", async () => {
+  const fake = createFakeCodex({ scenario: "interrupt" });
+  onTestFinished(() => fake.cleanup());
+  const stateDir = mkdtempSync(path.join(tmpdir(), "takeover-codex-state-"));
+  const cwd = mkdtempSync(path.join(tmpdir(), "takeover-codex-"));
+  tmpDirs.push(stateDir, cwd);
+  const codex = createCodexAdapter({
+    bins: { host: fake.bin, docker: fake.bin },
+    stateDir,
+    dockerTransport: localTransport,
+  });
+  try {
+    await h.makeRuntime({
+      harnesses: createHarnessRegistry([codex]),
+      spec: (a) => ({
+        ...okSpec(a),
+        cwd,
+        bin: fake.bin,
+        env: { PATH: process.env.PATH ?? "" },
+        harness: { id: "codex", permissionMode: "bypass" },
+      }),
+    });
+    await h.rt.settled();
+    await h.t
+      .sql`update credentials set kind = 'api_key', harness = 'codex' where id = ${`cred-${h.agentId}`}`;
+    await h.send("Run something long.");
+    await vi.waitFor(() => expect(h.rt.live().turnOpen).toBe(true), { timeout: 20_000 });
+    expect(await take()).toMatchObject({ phase: "pausing", pausingFor: "turn" });
+    await vi.waitFor(
+      () =>
+        expect(fake.log().some((l) => l.kind === "rpc" && l.method === "turn/interrupt")).toBe(
+          true,
+        ),
+      { timeout: 20_000 },
+    );
+    await vi.waitFor(() => expect(takeover()?.phase).toBe("held"), { timeout: 20_000 });
+  } finally {
+    await h.rt.stop();
+  }
+}, 60_000);

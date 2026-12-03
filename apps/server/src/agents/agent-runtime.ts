@@ -25,15 +25,18 @@ import {
   type FactCode,
   factoryZoneDefault,
   formatOffsetIso,
+  type HandbackReason,
   type HarnessEvent,
   type HarnessId,
   type LiveCron as LiveCronView,
   type LiveFrame,
   type MessageKind,
+  type PausingFor,
   type QueueItem,
   REQUEST_KINDS,
   type RequestRef,
   statusOf,
+  type TakeoverLive,
   taskKey,
 } from "@open-factory/shared";
 import { type MentionPrincipal, mentionOf, renderMentions } from "@open-factory/shared/mentions";
@@ -68,6 +71,7 @@ import {
   SelfCommandPendingError,
   type StartFix,
   StopCronsError,
+  TakeoverRefusedError,
 } from "./errors.ts";
 import type { EventBus } from "./event-bus.ts";
 import type { EventStore, PendingRow, Tx } from "./event-store.ts";
@@ -82,6 +86,7 @@ import {
 import { type NoticeType, notices } from "./notices.ts";
 import { SerialQueue } from "./serial-queue.ts";
 import type { PreparedSpec, StartPreparer } from "./start.ts";
+import type { TakeoverState } from "./takeover.ts";
 
 export interface RuntimeLog {
   debug(obj: object, msg: string): void;
@@ -608,6 +613,11 @@ export class AgentRuntime {
   /** U3 §13.3: `userId \0 clientMessageId` → the dispatch's entry, queued or written (the newest few). */
   private readonly rawRetries = new Map<string, RawEntry | CompactEntry>();
   private hold: ReturnType<typeof setTimeout> | undefined;
+  /** Spec §5.1: a human holds the agent's browser (in memory only). Every write and wake is held while it is set. */
+  private takeover: TakeoverState | undefined;
+  private readonly takeoverListeners = new Set<
+    (s: TakeoverState | undefined, ended?: { reason: HandbackReason }) => void
+  >();
   private errored: boolean;
   private archived: boolean;
   // S7 §8 step 1: the termination latch, separate from `archived` (which reload reassigns from the row). Only ever OR'd
@@ -1259,6 +1269,138 @@ export class AgentRuntime {
         throw err;
       }
     });
+  }
+
+  /** Viewport spec §5.1: a human holds the agent's browser, pausing or held. */
+  takenOver(): boolean {
+    return this.takeover !== undefined;
+  }
+
+  /**
+   * Viewport spec §5.2: a human takes over the agent's browser. Refused, in this order: an archived or terminated agent
+   * (`agent_ended`), a takeover already on (`driver_present`), a live non-ambient background task without
+   * `stopBackground` (`background_work`, with the list). Otherwise the takeover is set (`pausing`), `viewport_takeover`
+   * is recorded, an open turn is interrupted (a compaction is waited for), and it is `held` once the agent is quiet:
+   * at once when nothing is in progress. Never refused for a transitional state; it waits.
+   */
+  beginTakeover(t: {
+    by: string;
+    name: string;
+    stopBackground?: boolean;
+    device?: string;
+    requestId?: string;
+  }): Promise<TakeoverState> {
+    return this.apiJob(async () => {
+      if (this.terminated || this.archived)
+        throw new TakeoverRefusedError("agent_ended", `@${this.agent.handle} has ended.`);
+      if (this.takeover)
+        throw new TakeoverRefusedError(
+          "driver_present",
+          `${this.takeover.name} already has @${this.agent.handle}'s browser.`,
+        );
+      if (this.nonAmbient() > 0 && !t.stopBackground) {
+        const background = this.bg
+          .view(() => undefined, false)
+          .map(({ taskId, description, kind }) => ({ taskId, description, kind }));
+        throw new TakeoverRefusedError(
+          "background_work",
+          `@${this.agent.handle} has background work running.`,
+          background,
+        );
+      }
+      const state: TakeoverState = {
+        by: t.by,
+        name: t.name,
+        since: new Date(),
+        phase: "pausing",
+        ...(t.device ? { device: t.device } : {}),
+        ...(t.requestId ? { requestId: t.requestId } : {}),
+      };
+      this.takeover = state;
+      await this.append(this.openTurnId, {
+        type: "viewport_takeover",
+        by: t.by,
+        ...(t.device ? { device: t.device } : {}),
+        ...(t.requestId ? { requestId: t.requestId } : {}),
+      });
+      // A raw command whose turn never opened ends as Stop ends it (U3 §13.3); an open turn takes the interrupt hold.
+      if (this.proc && this.rawInFlight && !this.openTurnId) {
+        this.rawInFlight = false;
+        await this.append(null, { type: "control", cmd: "interrupt", by: t.by });
+      }
+      await this.interruptForTakeover(t.by);
+      const pausingFor = this.pausingFor();
+      if (pausingFor) state.pausingFor = pausingFor;
+      else state.phase = "held"; // quiet at once (no process, errored, rate-limited or idle)
+      this.notifyTakeover();
+      this.publishQueue(); // queued items now read "paused"
+      this.publishStatus();
+      return { ...state };
+    });
+  }
+
+  /** Fires on every phase change (and `pausingFor` change) and, with `ended`, when the takeover ends. */
+  onTakeover(
+    listener: (s: TakeoverState | undefined, ended?: { reason: HandbackReason }) => void,
+  ): () => void {
+    this.takeoverListeners.add(listener);
+    return () => this.takeoverListeners.delete(listener);
+  }
+
+  /** An open turn under a pausing takeover gets the interrupt hold; a compaction is never interrupted (D5). */
+  private async interruptForTakeover(by: string) {
+    if (!this.proc || !this.openTurnId || this.hold || this.compactInFlight) return;
+    try {
+      await this.beginInterruptHold(by);
+    } catch (err) {
+      // The process is going away: its exit makes the agent quiet.
+      if (!(err instanceof ProcessNotRunningError)) throw err;
+    }
+  }
+
+  /**
+   * Viewport spec §5.2: what a pausing takeover still waits for, the first unmet condition in this order; undefined
+   * when the agent is quiet. A batch written before the takeover counts as a turn: it is about to open one.
+   */
+  private pausingFor(): PausingFor | undefined {
+    if (this.starting || (this.proc && !this.sessionStarted)) return "start";
+    if (
+      !this.compactInFlight &&
+      (this.openTurnId || this.rawInFlight || this.awaiting.length || this.inFlight.length)
+    )
+      return "turn";
+    if (this.compactInFlight) return "compaction";
+    if (this.stopping || this.restartNowPending) return "stop";
+    if (this.nonAmbient() > 0) return "tasks";
+    return undefined;
+  }
+
+  /**
+   * At the end of every job: a pausing takeover re-checks quiet. The first time it holds the phase moves to `held`
+   * (nothing is appended); the status is published and the listeners told. Never throws.
+   */
+  private updateTakeover() {
+    const t = this.takeover;
+    if (!t || t.phase === "held") return;
+    const pausingFor = this.pausingFor();
+    if (pausingFor === t.pausingFor) return;
+    if (pausingFor === undefined) {
+      t.phase = "held";
+      delete t.pausingFor;
+    } else t.pausingFor = pausingFor;
+    this.notifyTakeover();
+    this.publishStatus();
+  }
+
+  private notifyTakeover(ended?: { reason: HandbackReason }) {
+    const s = this.takeover ? { ...this.takeover } : undefined;
+    for (const l of this.takeoverListeners) {
+      try {
+        l(s, ended);
+      } catch (err) {
+        this.d.log.error({ err, agent: this.agent.handle }, "takeover listener failed");
+      }
+    }
   }
 
   /**
@@ -2063,7 +2205,7 @@ export class AgentRuntime {
         this.slots.closing() ||
         !this.acceptsWake(reason) ||
         !this.hasDeliverable() ||
-        this.credentialPaused()
+        this.held()
       ) {
         this.slots.release(this.agent.id);
         await this.endAttemptIfNothingStarts(reason);
@@ -2238,10 +2380,23 @@ export class AgentRuntime {
     pulling?: boolean;
     turnStartedAt?: string;
     compacting?: boolean;
+    takeover?: TakeoverLive;
   } {
     const pause = this.slots.pauseOf(this.agent.id);
+    const t = this.takeover;
     return {
       status: this.status(),
+      ...(t
+        ? {
+            takeover: {
+              by: t.by,
+              name: t.name,
+              since: t.since.toISOString(),
+              phase: t.phase,
+              ...(t.pausingFor ? { pausingFor: t.pausingFor } : {}),
+            },
+          }
+        : {}),
       turnOpen: Boolean(this.openTurnId),
       ...(this.openTurnId && this.turnStartedAt ? { turnStartedAt: this.turnStartedAt } : {}),
       compacting: this.compactInFlight,
@@ -2326,7 +2481,8 @@ export class AgentRuntime {
       this.rawInFlight ||
       Boolean(this.hold) ||
       this.nonAmbient() > 0 ||
-      this.owedNotifications > 0
+      this.owedNotifications > 0 ||
+      this.takeover !== undefined // viewport spec §5.1: neither hibernated nor evicted while a human drives
     );
   }
 
@@ -2428,6 +2584,7 @@ export class AgentRuntime {
       try {
         return await job();
       } finally {
+        this.updateTakeover(); // and whether a pausing takeover is quiet now (viewport spec §5.2)
         this.updateWarmTimer(); // every input change re-evaluates the warm timer (spec §6.3)
         this.updateSnapshotTimer();
         this.armDebounceTimer(); // and the member updates' due time (I9 §4.8)
@@ -2456,7 +2613,8 @@ export class AgentRuntime {
             err instanceof RecoveryRefusedError ||
             err instanceof NotSenderError ||
             err instanceof AlreadyDeliveredError ||
-            err instanceof AgentEndedError
+            err instanceof AgentEndedError ||
+            err instanceof TakeoverRefusedError
           ) &&
           this.proc
         )
@@ -2482,6 +2640,7 @@ export class AgentRuntime {
         this.compactInFlight ||
         this.rawInFlight,
       credentialPaused: this.credentialPaused(),
+      takeover: this.takeover !== undefined,
       hasPendingWork: this.hasDeliverable(),
       queuedWake: this.slots.isQueued(this.agent.id),
       processRunning: Boolean(this.proc),
@@ -2492,6 +2651,11 @@ export class AgentRuntime {
 
   private credentialPaused(): boolean {
     return this.slots.pauseOf(this.agent.id) !== undefined;
+  }
+
+  /** Viewport spec §5.1 (D10): the one hold on writes and launches, shared by the rate-limit pause and a takeover. */
+  private held(): boolean {
+    return this.credentialPaused() || this.takeover !== undefined;
   }
 
   private itemOf(e: Entry): QueueItem {
@@ -2508,7 +2672,11 @@ export class AgentRuntime {
           ...queueScheduleOf(e.row),
           ...(e.row.clientMessageId ? { clientMessageId: e.row.clientMessageId } : {}),
           // U3 §6.3: a Stop (or urgent send) is waiting for the interrupted turn's result.
-          ...(this.hold ? { waitReason: "stopping" as const } : {}),
+          ...(this.takeover
+            ? { waitReason: "paused" as const }
+            : this.hold
+              ? { waitReason: "stopping" as const }
+              : {}),
         }
       : e.kind === "raw"
         ? {
@@ -2519,7 +2687,11 @@ export class AgentRuntime {
             fromKind: e.userId ? "human" : "agent",
             createdAt: e.createdAt.toISOString(),
             ...(e.clientMessageId ? { clientMessageId: e.clientMessageId } : {}),
-            ...(this.proc && this.turnOpen() ? { waitReason: "turn" as const } : {}),
+            ...(this.takeover
+              ? { waitReason: "paused" as const }
+              : this.proc && this.turnOpen()
+                ? { waitReason: "turn" as const }
+                : {}),
           }
         : {
             id: e.id,
@@ -2529,6 +2701,7 @@ export class AgentRuntime {
             createdAt: e.createdAt.toISOString(),
             ...(e.focus ? { focus: e.focus } : {}),
             ...(e.clientMessageId ? { clientMessageId: e.clientMessageId } : {}),
+            ...(this.takeover ? { waitReason: "paused" as const } : {}),
           };
   }
 
@@ -2917,7 +3090,7 @@ export class AgentRuntime {
       await this.releaseUnlaunchedCredential();
       throw err;
     }
-    if (this.credentialPaused()) {
+    if (this.held()) {
       if (container) await this.stopUnlaunchedContainer();
       await this.releaseUnlaunchedCredential();
       return false;
@@ -3361,6 +3534,10 @@ export class AgentRuntime {
         this.carriedRequests = [];
         this.turnStartedAt = (await this.append(this.openTurnId, e)).at;
         this.chatChanged(sendersOf(this.awaiting));
+        // Viewport spec §5.2: the turn of a batch written before the takeover began has started now; stop it, as an
+        // open turn at Take over is.
+        if (this.takeover?.phase === "pausing" && !this.restartNowPending)
+          await this.interruptForTakeover(this.takeover.by);
         // I7 §9.2.1 step 2: the turn of a batch written before the cut restart began has started now.
         if (this.restartNowPending && !this.hold && !this.stopping) {
           await this.markTurnCut(); // Task 15b, as in cutRestartSteps
@@ -4540,8 +4717,9 @@ export class AgentRuntime {
   }
 
   /**
-   * Strict FIFO from the head while allowed (spec §8.3). Never starts a process. Holds everything during a stop and
-   * while the credential is paused (spec §7.2; an urgent interrupt is written outside the flush).
+   * Strict FIFO from the head while allowed (spec §8.3). Never starts a process. Holds everything during a stop,
+   * while the credential is paused (spec §7.2) and under a takeover (viewport spec §5.1); an urgent interrupt is
+   * written outside the flush.
    */
   private async flush() {
     if (this.terminated) return; // S7 §8 step 1: no batch write once latched
@@ -4550,7 +4728,7 @@ export class AgentRuntime {
       !this.terminated && // a latch set while a batch was being written stops the next one
       !this.stopping &&
       !this.restartNowPending && // a cut restart writes nothing to the old process (I7 §9.2.1 step 1)
-      !this.credentialPaused() &&
+      !this.held() &&
       !this.hold &&
       !this.compactInFlight &&
       !this.rawInFlight &&

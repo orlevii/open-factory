@@ -175,9 +175,16 @@ export class Supervisor implements SlotPort {
     return this.pauses.has(credentialId);
   }
 
-  /** Whether the agent's credential is paused right now; read at every check, so a credential change applies. */
+  /**
+   * Whether the agent's wake is held right now: its credential is paused, or a human has taken over its browser
+   * (viewport spec §5.1). Read at every check, so a credential change applies. The wake gate only: the credential's
+   * own pause (display, reset) reads `pauseOf`.
+   */
   pausedFor(agentId: string): boolean {
-    return this.paused(this.d.credentialOf(agentId));
+    return (
+      this.paused(this.d.credentialOf(agentId)) ||
+      (this.d.runtimes.get(agentId)?.takenOver() ?? false)
+    );
   }
 
   pauseOf(agentId: string): CredentialPause | undefined {
@@ -199,6 +206,11 @@ export class Supervisor implements SlotPort {
     this.pauses.set(credentialId, p);
     this.armReset(credentialId, p);
     for (const rt of this.onCredential(credentialId)) rt.recheck();
+  }
+
+  /** A takeover ended (viewport spec §5.1): the agent's held wake, which kept its place, may start now. */
+  takeoverEnded(_agentId: string): void {
+    this.pump();
   }
 
   /** Grants what became eligible outside a slot change (an agent moved off a paused credential, spec §5.2). */

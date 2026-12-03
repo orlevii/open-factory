@@ -115,6 +115,21 @@ export class SelfCommandPendingError extends Error {
   }
 }
 
+/** Why a viewport takeover is refused (spec §5.2), checked in this order. */
+export type TakeoverRefusal = "agent_ended" | "driver_present" | "background_work" | "stop_failed";
+
+/** Spec §5.2: Take over refused. `background_work` lists the live non-ambient tasks a Stop and take over would stop. */
+export class TakeoverRefusedError extends Error {
+  constructor(
+    readonly code: TakeoverRefusal,
+    message: string,
+    readonly background?: { taskId: string; description: string; kind: string }[],
+  ) {
+    super(message);
+    this.name = "TakeoverRefusedError";
+  }
+}
+
 /** An inbox cursor that doesn't decode to `created_at|id` (spec §11); the route answers 400. */
 export class InvalidCursorError extends Error {
   constructor() {

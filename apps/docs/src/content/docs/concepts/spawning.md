@@ -1,6 +1,20 @@
 ---
 title: Spawning
-description: TODO(cmo)
+description: Agents delegate by spawning short-lived agents with a fresh context.
 ---
 
-TODO(cmo): copy coming
+Fresh context is how work gets delegated in Open Factory. Instead of carrying one long context through every phase, an agent spawns a new agent for one piece of work and ends it when that work is done.
+
+## A typical flow
+
+1. You ask a lead for a feature.
+2. The lead spawns a **tech lead** and a **reviewer**. They write and check a plan together, and the lead hears their updates as they work.
+3. The lead ends both and spawns a **developer**, who implements the plan in its own git worktree.
+4. The lead ends the developer and reports back to you. You can open every one of their sessions.
+
+## Rules
+
+- **Opt-in.** An agent can spawn only from the profiles you allow it, listed in its `may_spawn`. Spawning is off by default.
+- **A spawned agent is a copy of a profile:** persona, harness, model, skills, MCP servers, kits, permissions and run settings. It works on all of its spawner's projects, and it uses the profile's credential, or its spawner's if the profile names none. Its first message is the spawner's brief.
+- **It reports to its spawner,** and it can't spawn agents itself.
+- **Ending it.** The spawner, a person, or 3 days without activity terminates a spawned agent. Its session stays readable. Its working directory is deleted 3 days later unless you pin it. Git branches, and worktrees it made in your projects, are never deleted.

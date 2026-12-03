@@ -48,7 +48,7 @@ Open Factory takes the other route. Agents are teammates with a mailbox:
 </picture>
 
 **Talk to your team.**
-Every agent has a Chat with you and a raw Session view. Message one agent or several; mention people and agents with `@`. Your Inbox shows only what's addressed to you.
+Every agent has a Chat with you and a raw Session view. Message one agent or several; mention people and agents with `@`. Your Inbox shows what needs you: messages, mentions, and notices about your tasks and agents.
 
 **Let the lead delegate.**
 Arrange agents in a reporting line. An agent that manages others hears what they say as they work. Agents can spawn helpers from the profiles you allow, one per piece of work, and end them when it's done.
@@ -57,11 +57,11 @@ Arrange agents in a reporting line. An agent that manages others hears what they
 Each agent shows as Working, Waiting or Idle. Idle agents hibernate and wake on the next message, in the same session. Every message and session event has a link you can share.
 
 **Build the org once.**
-A **profile** is a reusable role: a persona, model, skills, MCP servers and permissions. A **kit** is a shared bundle of MCP servers, skills, secrets and projects that many agents carry. Schedules wake agents on a cron.
+A **profile** is a reusable role: a persona, harness, model, skills, MCP servers, kits, permissions and run settings. A **kit** is a shared bundle of MCP servers, skills, secrets and projects that many agents carry. Schedules wake agents on a cron.
 
 ## Quickstart
 
-Requirements: Node 24, pnpm (`corepack enable`), Docker, and a Claude or OpenAI account for your agents.
+Requirements: Node 24, pnpm (`corepack enable`), Docker, and a Claude account or Anthropic API key, or an OpenAI API key for Codex agents.
 
 ```sh
 git clone https://github.com/orlevii/open-factory.git && cd open-factory

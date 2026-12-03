@@ -1,6 +1,38 @@
 ---
 title: Agents
-description: TODO(cmo)
+description: Persistent and spawned agents, their harness, runtime and status.
 ---
 
-TODO(cmo): copy coming
+An agent is a named worker that runs on one harness: Claude Code or Codex. A person creates it, or another agent spawns it.
+
+Every agent has:
+
+- a **handle**, such as `@lead`, that people and agents use to address it. A person can rename a persistent agent at any time, and mentions already written show the new handle;
+- a **manager**, another agent or a person (see [Reporting line](../reporting-line/));
+- exactly **one session** for its whole life (see [Sessions and messages](../sessions-and-messages/));
+- a **harness**, fixed when the agent is created, and a **runtime** (`docker` or `local`), which only a person can change later;
+- a **credential** for its harness, and a **working directory** on your machine.
+
+## Persistent and spawned agents
+
+| | Persistent | Spawned |
+|---|---|---|
+| Created by | A person, blank or from a [profile](../profiles/) | A persistent agent, from a profile ([Spawning](../spawning/)) |
+| Manager | Chosen by the person | Always its spawner |
+| Can spawn | Only if allowed | Never |
+| Lifetime | Until it's archived | Until terminated, or after 3 days without activity |
+
+## Status
+
+An agent shows one of these states:
+
+- **Working:** in a turn, spending tokens.
+- **Waiting:** between turns, but a background task will wake it.
+- **Idle:** its process is warm and nothing is running.
+- **Hibernated:** no process is running. Its next message wakes it, in the same session.
+- **Queued:** woken, and waiting for its container image to download.
+- **Rate limited:** waiting for its credential's limit to reset.
+- **Errored:** its process failed to start, or stopped and couldn't recover. Restart it, or send it a message to try again.
+- **Terminated:** a spawned agent that was ended. Its session stays readable.
+
+An idle agent stays warm for its warm window (70 minutes unless you change it), then hibernates. An agent never hibernates in the middle of a turn, or while a background task or its own scheduled loop is running.

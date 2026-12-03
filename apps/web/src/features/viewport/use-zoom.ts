@@ -1,0 +1,127 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { FrameZoom } from "./map-point";
+import { useViewport } from "./viewport-context";
+
+/** The one zoom step a double-tap toggles to (spec §8.3: fit or 2.5x). */
+export const ZOOM_IN = 2.5;
+const FIT: FrameZoom = { scale: 1, x: 0, y: 0 };
+
+type Size = { width: number; height: number };
+
+/**
+ * Keeps a zoom on the image: the fitted image (`object-fit: contain`, centred in `box`) scaled by
+ * `scale` and moved by `(x, y)` from the box's top-left, as `mapPoint` reads it. On an axis where the
+ * zoomed image is wider than the box it never shows past its edges; where it is narrower it is centred.
+ * At scale 1 that is always `(0, 0)`. Pure.
+ */
+export function clampZoom(z: FrameZoom, box: Size, frame: Size): FrameZoom {
+  if (!(box.width > 0 && box.height > 0 && frame.width > 0 && frame.height > 0)) return FIT;
+  const fit = Math.min(box.width / frame.width, box.height / frame.height);
+  const axis = (t: number, size: number, length: number) => {
+    const start = (size - length) / 2; // the letterbox before the image, unzoomed
+    if (length * z.scale <= size) return (size - length * z.scale) / 2 - start * z.scale;
+    return Math.min(-start * z.scale, Math.max(size - (start + length) * z.scale, t));
+  };
+  return {
+    scale: z.scale,
+    x: axis(z.x, box.width, frame.width * fit) || 0,
+    y: axis(z.y, box.height, frame.height * fit) || 0,
+  };
+}
+
+/**
+ * The frame's local zoom (spec §8.3, amendment E): fit or 2.5x, panned within the image. The zoom lives in
+ * a ref and goes straight to the canvas as a CSS transform (`translate(x, y) scale(s)` from its top-left,
+ * the convention `mapPoint` undoes); only `scale` is React state. `x` and `y` read the ref, and `ref`
+ * is the zoom to hand `mapPoint` with the box's own (untransformed) rect.
+ *
+ * - `toggleAt(point)`: fit → 2.5x keeping the client `point` where it is; 2.5x → fit.
+ * - `panBy(dx, dy)`: moves the zoomed image with the finger, clamped to its edges; nothing at fit.
+ * - `reset()`: back to fit.
+ */
+export function useZoom() {
+  const { meta } = useViewport();
+  const { boxRef, frameRef } = meta;
+  const ref = useRef<FrameZoom>(FIT);
+  const [scale, setScale] = useState<1 | typeof ZOOM_IN>(1);
+
+  const sizes = useCallback(() => {
+    const box = boxRef.current?.getBoundingClientRect();
+    const canvas = frameRef.current;
+    if (!box || !canvas) return null;
+    return { box, frame: { width: canvas.width, height: canvas.height } };
+  }, [boxRef, frameRef]);
+
+  const set = useCallback(
+    (z: FrameZoom) => {
+      ref.current = z;
+      const canvas = frameRef.current;
+      if (canvas) {
+        canvas.style.transformOrigin = "0 0";
+        canvas.style.transform =
+          z.scale === 1 ? "" : `translate(${z.x}px, ${z.y}px) scale(${z.scale})`;
+      }
+      setScale(z.scale === 1 ? 1 : ZOOM_IN);
+    },
+    [frameRef],
+  );
+
+  const toggleAt = useCallback(
+    (p: { x: number; y: number }) => {
+      if (ref.current.scale !== 1) return set(FIT);
+      const s = sizes();
+      if (!s) return;
+      // The box point under `p` stays under it: b = t + b * scale, with t = 0 at fit.
+      const bx = p.x - s.box.left;
+      const by = p.y - s.box.top;
+      const z = clampZoom(
+        { scale: ZOOM_IN, x: bx - bx * ZOOM_IN, y: by - by * ZOOM_IN },
+        s.box,
+        s.frame,
+      );
+      if (z !== FIT) set(z);
+    },
+    [set, sizes],
+  );
+
+  const panBy = useCallback(
+    (dx: number, dy: number) => {
+      const z = ref.current;
+      const s = sizes();
+      if (z.scale === 1 || !s) return;
+      set(clampZoom({ scale: z.scale, x: z.x + dx, y: z.y + dy }, s.box, s.frame));
+    },
+    [set, sizes],
+  );
+
+  const reset = useCallback(() => {
+    if (ref.current !== FIT) set(FIT);
+  }, [set]);
+
+  // A resized box (a rotated phone, the keyboard coming up) keeps the zoom, pulled back inside the image.
+  useEffect(() => {
+    const box = boxRef.current;
+    if (!box || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      const z = ref.current;
+      const s = sizes();
+      if (z.scale !== 1 && s) set(clampZoom(z, s.box, s.frame));
+    });
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [boxRef, set, sizes]);
+
+  return {
+    scale,
+    get x() {
+      return ref.current.x;
+    },
+    get y() {
+      return ref.current.y;
+    },
+    ref,
+    toggleAt,
+    panBy,
+    reset,
+  };
+}

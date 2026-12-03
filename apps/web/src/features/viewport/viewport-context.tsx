@@ -87,6 +87,8 @@ export type ViewportMeta = {
   frameRef: RefObject<HTMLCanvasElement | null>;
   /** The frame's box: focusable, it takes focus when the strip's own control goes away (Hand back). */
   boxRef: RefObject<HTMLDivElement | null>;
+  /** The phone keyboard's hidden field in the frame (while driving): the Keyboard toggle focuses it. */
+  keyboardRef: RefObject<HTMLInputElement | null>;
   agent: { ref: string; name: string };
 };
 
@@ -128,6 +130,7 @@ export function ViewportProvider({
 }) {
   const frameRef = useRef<HTMLCanvasElement | null>(null);
   const boxRef = useRef<HTMLDivElement | null>(null);
+  const keyboardRef = useRef<HTMLInputElement | null>(null);
   const { state, actions } = useViewportSocket({
     ref: agent.ref,
     available,
@@ -136,7 +139,7 @@ export function ViewportProvider({
   });
   const { ref, name } = agent;
   const meta = useMemo<ViewportMeta>(
-    () => ({ frameRef, boxRef, agent: { ref, name } }),
+    () => ({ frameRef, boxRef, keyboardRef, agent: { ref, name } }),
     [ref, name],
   );
   const value = useMemo(() => ({ state, actions, meta }), [state, actions, meta]);

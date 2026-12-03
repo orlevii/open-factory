@@ -2,7 +2,7 @@ import type { ViewportInput } from "@open-factory/shared";
 import { VIEWPORT_CODE_MAX, VIEWPORT_KEY_MAX, VIEWPORT_TEXT_MAX } from "@open-factory/shared";
 import { useEffect, useRef } from "react";
 import { mapPoint } from "./map-point";
-import { useViewport } from "./viewport-context";
+import { useViewport, type ViewportActions } from "./viewport-context";
 
 /**
  * Desktop input on the frame (viewport spec §8.3, amendment D). Nothing here is logged, stored or kept
@@ -82,6 +82,78 @@ export function textToKeyPairs(text: string): Key[] {
   return out;
 }
 
+/** What an input queue reads at send time: the latest render's drive and actions. */
+type LiveInput = {
+  readonly current: Pick<ViewportActions, "send" | "notify"> & { driving: boolean };
+};
+
+/**
+ * The frame's outgoing input, shared by the desktop keys and mouse and the phone's touch and keyboard.
+ * Input sends at once, except behind a paste still going out: then it queues and follows in order, in
+ * batches of `SEND_BATCH` messages, one batch per task (`setTimeout`, so a background tab still finishes).
+ * Nothing is sent once the drive has ended.
+ *
+ * - `sendText`: one key pair per character (`textToKeyPairs`), cut at `PASTE_MAX` code points, with the
+ *   strip's notice when cut.
+ * - `cancel`: drops what is still queued (the frame or field lost focus); while driving, a key already
+ *   sent down gets its up first.
+ * - `forget`: drops everything, sending nothing (the drive ended).
+ */
+export function createInputQueue(live: LiveInput) {
+  let queue: ViewportInput[] = [];
+  let drainTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The last message the queue sent: a key down whose up is still queued must not stay down remotely. */
+  let lastDrained: ViewportInput | null = null;
+  const drain = () => {
+    drainTimer = null;
+    if (!live.current.driving) {
+      queue = [];
+      return;
+    }
+    for (const m of queue.splice(0, SEND_BATCH)) {
+      live.current.send(m);
+      lastDrained = m;
+    }
+    if (queue.length > 0) drainTimer = setTimeout(drain, 0);
+  };
+  const forget = () => {
+    queue = [];
+    lastDrained = null;
+    if (drainTimer !== null) clearTimeout(drainTimer);
+    drainTimer = null;
+  };
+  const cancel = () => {
+    const next = queue[0];
+    const last = lastDrained;
+    forget();
+    if (
+      live.current.driving &&
+      last?.type === "key" &&
+      last.event === "down" &&
+      next?.type === "key" &&
+      next.event === "up" &&
+      next.key === last.key &&
+      next.code === last.code
+    )
+      live.current.send(next);
+  };
+  const send = (m: ViewportInput) => {
+    if (queue.length > 0) queue.push(m);
+    else live.current.send(m);
+  };
+  const sendAll = (ms: ViewportInput[]) => {
+    const idle = queue.length === 0;
+    queue = queue.concat(ms);
+    if (idle) drain();
+  };
+  const sendText = (text: string) => {
+    const chars = Array.from(text);
+    if (chars.length > PASTE_MAX) live.current.notify({ kind: "paste_truncated" });
+    sendAll(textToKeyPairs(chars.slice(0, PASTE_MAX).join("")));
+  };
+  return { send, sendAll, sendText, cancel, forget };
+}
+
 /**
  * ⌘K / Ctrl+K stays with the app (the palette), and ⌘V / Ctrl+V and Shift+Insert become the `paste`
  * event. V is matched by its key or its place (`KeyV`), so Ctrl+V on a Cyrillic or Greek layout pastes too.
@@ -131,51 +203,7 @@ export function DesktopInput() {
     const box = boxRef.current;
     const canvas = frameRef.current;
     if (!box || !canvas) return;
-    /** Input waiting behind a paste that is still going out: sent in batches, in order. */
-    let queue: ViewportInput[] = [];
-    let drainTimer: ReturnType<typeof setTimeout> | null = null;
-    /** The last message the queue sent: a key down whose up is still queued must not stay down remotely. */
-    let lastDrained: ViewportInput | null = null;
-    const drain = () => {
-      drainTimer = null;
-      if (!live.current.driving) {
-        queue = [];
-        return;
-      }
-      for (const m of queue.splice(0, SEND_BATCH)) {
-        live.current.send(m);
-        lastDrained = m;
-      }
-      if (queue.length > 0) drainTimer = setTimeout(drain, 0);
-    };
-    /** Drops what is still queued; while driving, a key already sent down gets its up first. */
-    const cancelPaste = () => {
-      const next = queue[0];
-      const last = lastDrained;
-      queue = [];
-      lastDrained = null;
-      if (drainTimer !== null) clearTimeout(drainTimer);
-      drainTimer = null;
-      if (
-        live.current.driving &&
-        last?.type === "key" &&
-        last.event === "down" &&
-        next?.type === "key" &&
-        next.event === "up" &&
-        next.key === last.key &&
-        next.code === last.code
-      )
-        live.current.send(next);
-    };
-    const send = (m: ViewportInput) => {
-      if (queue.length > 0) queue.push(m);
-      else live.current.send(m);
-    };
-    const sendAll = (ms: ViewportInput[]) => {
-      const idle = queue.length === 0;
-      queue = queue.concat(ms);
-      if (idle) drain();
-    };
+    const { send, sendText, cancel: cancelPaste, forget: forgetQueue } = createInputQueue(live);
     /** Keys sent down and not yet up, by code (or key): released when focus leaves the frame. */
     const held = new Map<string, Key>();
 
@@ -236,14 +264,13 @@ export function DesktopInput() {
       if (e.target !== box || !live.current.driving) return;
       e.preventDefault();
       e.stopPropagation();
-      const chars = Array.from(e.clipboardData?.getData("text") ?? "");
-      if (chars.length > PASTE_MAX) live.current.notify({ kind: "paste_truncated" });
-      sendAll(textToKeyPairs(chars.slice(0, PASTE_MAX).join("")));
+      sendText(e.clipboardData?.getData("text") ?? "");
     };
 
     // --- mouse ---
-    // `rect` is the canvas's own box, unzoomed. Once Task 2.9 puts a CSS transform on the canvas, pass the
-    // frame box's rect instead (the zoom is translate-then-scale from the box's top-left, see `mapPoint`).
+    // `rect` is the canvas's own on-screen box. A phone zoom (`useZoom`) is a translate-and-scale transform
+    // on the canvas, so this rect is already the zoomed image's and the zoom passed is fit: mapping it is
+    // the same as mapping the box's rect through the zoom. Never pass both, which would zoom twice.
     const point = (e: MouseEvent) =>
       mapPoint(
         e.clientX,
@@ -345,11 +372,8 @@ export function DesktopInput() {
     forget.current = () => {
       held.clear();
       pressed.clear();
-      queue = [];
-      lastDrained = null;
       pendingMove = null;
-      if (drainTimer !== null) clearTimeout(drainTimer);
-      drainTimer = null;
+      forgetQueue();
     };
 
     box.addEventListener("keydown", onKeyDown);

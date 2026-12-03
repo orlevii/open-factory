@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { visibleControls } from "@/components/untrusted-text";
 import { DesktopInput, keysHintId } from "./desktop-input";
+import { TouchInput } from "./touch-input";
 import { useViewport } from "./viewport-context";
 
 /** How much of the page title the frame's accessible name carries. */
@@ -42,9 +43,12 @@ export function Frame() {
       data-remote-frame=""
       aria-label={`${name}'s browser`}
       style={{ aspectRatio: state.aspect }}
-      className="relative w-full outline-none focus:outline-2 focus:-outline-offset-2 focus:outline-ring"
+      // Zoomed, the canvas is scaled inside the box, which clips it. While driving, a touch on the frame is
+      // the remote page's, never the app's scroll or zoom (amendment E).
+      className={`relative w-full overflow-hidden outline-none focus:outline-2 focus:-outline-offset-2 focus:outline-ring ${driving ? "touch-none select-none [-webkit-touch-callout:none]" : ""}`}
     >
       <DesktopInput />
+      <TouchInput />
       {/* Always mounted, so the first frame has a canvas to land on; hidden while not live. */}
       <canvas
         ref={meta.frameRef}

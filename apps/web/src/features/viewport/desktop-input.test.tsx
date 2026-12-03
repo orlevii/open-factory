@@ -270,6 +270,124 @@ test("pasting P@ss w0rd!#é sends 12 key pairs in order", () => {
   );
 });
 
+test("a paste aimed at the body while the frame has focus is sent (Firefox and Safari target the body)", () => {
+  setup();
+  drive();
+  expect(frameBox()).toHaveFocus();
+  const notPrevented = fireEvent.paste(document.body, {
+    clipboardData: { getData: () => "482913" },
+  });
+  expect(notPrevented).toBe(false);
+  expect(
+    input()
+      .filter((m) => m.event === "down")
+      .map((m) => m.key)
+      .join(""),
+  ).toBe("482913");
+});
+
+test("a paste into the hand-back note stays in the note", async () => {
+  setup();
+  drive();
+  await userEvent.click(within(strip()).getByRole("button", { name: "Hand back" }));
+  const note = within(strip()).getByRole("textbox", { name: "Note for Dev (optional)" });
+  act(() => note.focus());
+  const notPrevented = fireEvent.paste(note, { clipboardData: { getData: () => "done" } });
+  expect(notPrevented).toBe(true);
+  expect(input()).toEqual([]);
+});
+
+test("a paste while not driving is left alone, even with the frame focused", () => {
+  setup();
+  watch();
+  const box = screen.getByRole("group", { name: "Dev's browser" });
+  act(() => box.focus());
+  expect(fireEvent.paste(document.body, { clipboardData: { getData: () => "x" } })).toBe(true);
+  expect(input()).toEqual([]);
+});
+
+test.each([
+  ["⌘V", "Meta", "MetaLeft", { metaKey: true }, 4],
+  ["Ctrl+V", "Control", "ControlLeft", { ctrlKey: true }, 2],
+])(
+  "%s lifts its modifier remotely around the pasted text; the remote side still mirrors the keys held",
+  (_, key, code, mods, bit) => {
+    setup();
+    drive();
+    const box = frameBox();
+    const modDown = { type: "key", event: "down", key, code, modifiers: bit };
+    const modUp = { type: "key", event: "up", key, code };
+    fireEvent.keyDown(box, { key, code, ...mods });
+    expect(fireEvent.keyDown(box, { key: "v", code: "KeyV", ...mods })).toBe(true);
+    fireEvent.paste(box, { clipboardData: { getData: () => "48" } });
+    expect(input()).toEqual([
+      modDown,
+      // Lifted for the text: a modifier still down remotely turns each digit into a chord.
+      modUp,
+      { type: "key", event: "down", key: "4", text: "4" },
+      { type: "key", event: "up", key: "4" },
+      { type: "key", event: "down", key: "8", text: "8" },
+      { type: "key", event: "up", key: "8" },
+      // Still held here, so down again there: a chord that follows (⌘A) has its modifier remotely.
+      modDown,
+    ]);
+    fireEvent.keyDown(box, { key: "a", code: "KeyA", ...mods });
+    fireEvent.keyUp(box, { key: "v", code: "KeyV", ...mods });
+    fireEvent.keyUp(box, { key: "a", code: "KeyA", ...mods });
+    fireEvent.keyUp(box, { key, code });
+    expect(input().slice(7)).toEqual([
+      { type: "key", event: "down", key: "a", code: "KeyA", modifiers: bit },
+      { type: "key", event: "up", key: "a", code: "KeyA" },
+      modUp,
+    ]);
+  },
+);
+
+test("a paste with a key still held (no chord: the context menu) lifts it around the text", () => {
+  setup();
+  drive();
+  const box = frameBox();
+  const shiftDown = { type: "key", event: "down", key: "Shift", code: "ShiftLeft", modifiers: 8 };
+  fireEvent.keyDown(box, { key: "Shift", code: "ShiftLeft", shiftKey: true });
+  fireEvent.paste(box, { clipboardData: { getData: () => "a" } });
+  expect(input()).toEqual([
+    shiftDown,
+    { type: "key", event: "up", key: "Shift", code: "ShiftLeft" },
+    { type: "key", event: "down", key: "a", text: "a" },
+    { type: "key", event: "up", key: "a" },
+    shiftDown,
+  ]);
+});
+
+test("blur mid-paste drops the re-press with the rest, and releases what is held", () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  setup();
+  drive();
+  const box = frameBox();
+  fireEvent.keyDown(box, { key: "Control", code: "ControlLeft", ctrlKey: true });
+  fireEvent.paste(box, { clipboardData: { getData: () => letters(1000) } });
+  // Control down, its lift, then the first batch of the text.
+  expect(input()).toHaveLength(402);
+  act(() => within(strip()).getByRole("button", { name: "Hand back" }).focus());
+  act(() => vi.runAllTimers());
+  // The batch ended on a key up; then Control's release. No Control down was sent again.
+  expect(input().slice(402)).toEqual([
+    { type: "key", event: "up", key: "Control", code: "ControlLeft" },
+  ]);
+});
+
+test("⌘K stays with the app; ⌘ stays down remotely only while it is held here", () => {
+  setup();
+  drive();
+  const box = frameBox();
+  const metaDown = { type: "key", event: "down", key: "Meta", code: "MetaLeft", modifiers: 4 };
+  fireEvent.keyDown(box, { key: "Meta", code: "MetaLeft", metaKey: true });
+  expect(fireEvent.keyDown(box, { key: "k", code: "KeyK", metaKey: true })).toBe(true);
+  expect(input()).toEqual([metaDown]);
+  fireEvent.keyUp(box, { key: "Meta", code: "MetaLeft" });
+  expect(input()).toEqual([metaDown, { type: "key", event: "up", key: "Meta", code: "MetaLeft" }]);
+});
+
 test("a pasted surrogate pair is one character, a newline is Enter, a tab is Tab", () => {
   setup();
   drive();
@@ -372,13 +490,15 @@ test("a drain tick that fires after the driver role ended sends nothing", () => 
   expect(input()).toHaveLength(400);
 });
 
-test("a cancel between a batch's down and up sends the matching up while driving", () => {
-  vi.useFakeTimers();
+test("a cancel between a batch's down and up sends the matching up while driving", async () => {
   setup();
   drive();
+  const canvas = await liveCanvas();
+  vi.useFakeTimers();
   const box = frameBox();
   fireEvent.paste(box, { clipboardData: { getData: () => letters(250) } }); // 400 out, 100 pairs queued
-  fireEvent.keyDown(box, { key: "Z", code: "KeyZ", shiftKey: true }); // one lone message shifts the pairs
+  // One lone message shifts the pairs: a mouse press (a held key would be released by the next paste).
+  fireEvent.mouseDown(canvas, { clientX: 100, clientY: 50, button: 0, detail: 1 });
   fireEvent.paste(box, { clipboardData: { getData: () => letters(200) } });
   act(() => {
     vi.advanceTimersByTime(0);
@@ -389,7 +509,7 @@ test("a cancel between a batch's down and up sends the matching up while driving
   act(() => within(strip()).getByRole("button", { name: "Hand back" }).focus());
   expect(input().slice(800)).toEqual([
     { type: "key", event: "up", key: String(last?.key) },
-    { type: "key", event: "up", key: "Z", code: "KeyZ" },
+    release,
   ]);
   act(() => {
     vi.advanceTimersByTime(50);

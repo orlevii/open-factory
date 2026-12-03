@@ -237,23 +237,41 @@ CMD ["sleep", "infinity"]
 # browser: the base plus agent-browser and a headless Chromium (spec 2026-12-03-viewport §10).
 # Published as the browser-* tags; the base stage above is unchanged by it.
 # agent-browser's own `install` downloads Chrome for Testing, which has no linux/arm64 build, so
-# Chromium comes from Playwright (pinned in playwright-version). Both npm packages are installed
-# by exact version, so npm's registry integrity covers them; the Chromium build is the one the
-# pinned Playwright release names, fetched by Playwright itself (as pnpm's native binary above).
+# Chromium comes from Playwright (pinned in playwright-version). Trust: both npm packages are
+# installed by exact version, so npm's registry integrity covers them. The Chromium (and ffmpeg)
+# archives are not npm packages: the pinned Playwright release names a revision and downloads it
+# from Playwright's CDN over TLS, with no sha256 in this repo.
 FROM base AS browser
 
-ARG AGENT_BROWSER_VERSION
 ARG PLAYWRIGHT_VERSION
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright \
     AGENT_BROWSER_EXECUTABLE_PATH=/usr/local/bin/chromium
+# Chromium and its apt deps first (the ~1 GB layer), so bumping agent-browser doesn't download it again.
 RUN <<'EOF2'
 set -euo pipefail
-for v in AGENT_BROWSER_VERSION PLAYWRIGHT_VERSION; do
-  if [[ ! "${!v:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    echo "build-arg $v is required (see images/base/$(tr 'A-Z_' 'a-z-' <<<"${v%_VERSION}")-version), got '${!v:-}'" >&2
-    exit 1
-  fi
-done
+if [[ ! "${PLAYWRIGHT_VERSION:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "build-arg PLAYWRIGHT_VERSION is required (see images/base/playwright-version), got '${PLAYWRIGHT_VERSION:-}'" >&2
+  exit 1
+fi
+npx -y "playwright@${PLAYWRIGHT_VERSION}" install --with-deps --no-shell chromium
+chrome=("$PLAYWRIGHT_BROWSERS_PATH"/chromium-*/chrome-linux*/chrome)
+[ "${#chrome[@]}" -eq 1 ] && [ -x "${chrome[0]}" ] || { echo "expected one Playwright chromium, got: ${chrome[*]}" >&2; exit 1; }
+ln -s "${chrome[0]}" "$AGENT_BROWSER_EXECUTABLE_PATH"
+"$AGENT_BROWSER_EXECUTABLE_PATH" --version
+npm cache clean --force
+rm -rf /var/lib/apt/lists/* /root/.npm /root/.cache
+# Like the toolchains above: agent can add Playwright browsers.
+chmod -R a+rwX "$PLAYWRIGHT_BROWSERS_PATH"
+EOF2
+
+# Declared after the Chromium layer so that its value doesn't invalidate that layer's cache.
+ARG AGENT_BROWSER_VERSION
+RUN <<'EOF2'
+set -euo pipefail
+if [[ ! "${AGENT_BROWSER_VERSION:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "build-arg AGENT_BROWSER_VERSION is required (see images/base/agent-browser-version), got '${AGENT_BROWSER_VERSION:-}'" >&2
+  exit 1
+fi
 # --ignore-scripts: agent-browser's postinstall falls back to an unverified GitHub download when
 # its platform package is missing. The native binary must come from the platform package instead;
 # the launcher links it on the first run below.
@@ -267,16 +285,15 @@ esac
 test -x "$root/agent-browser/node_modules/@agent-browser/$pkg/bin/agent-browser" \
   || { echo "agent-browser platform package @agent-browser/$pkg is missing" >&2; exit 1; }
 [ "$(agent-browser --version)" = "agent-browser ${AGENT_BROWSER_VERSION}" ]
-npx -y "playwright@${PLAYWRIGHT_VERSION}" install --with-deps --no-shell chromium
-chrome=("$PLAYWRIGHT_BROWSERS_PATH"/chromium-*/chrome-linux*/chrome)
-[ "${#chrome[@]}" -eq 1 ] && [ -x "${chrome[0]}" ] || { echo "expected one Playwright chromium, got: ${chrome[*]}" >&2; exit 1; }
-ln -s "${chrome[0]}" "$AGENT_BROWSER_EXECUTABLE_PATH"
-"$AGENT_BROWSER_EXECUTABLE_PATH" --version
 npm cache clean --force
-rm -rf /var/lib/apt/lists/* /root/.npm /root/.cache
-# Like the toolchains above: agent can upgrade agent-browser or add Playwright browsers.
-chmod -R a+rwX "$root/agent-browser" "$PLAYWRIGHT_BROWSERS_PATH"
+rm -rf /root/.npm /root/.cache
+# Like the toolchains above: agent can upgrade agent-browser.
+chmod -R a+rwX "$root/agent-browser"
 EOF2
 
-LABEL io.open-factory.agent-browser.version="${AGENT_BROWSER_VERSION}" \
+LABEL org.opencontainers.image.description="Open Factory agent browser image: the base image plus a browser (agent-browser and a headless Chromium)" \
+      io.open-factory.agent-browser.version="${AGENT_BROWSER_VERSION}" \
       io.open-factory.playwright.version="${PLAYWRIGHT_VERSION}"
+
+# A plain docker build (no --target) builds the base; the browser stage is opt-in.
+FROM base

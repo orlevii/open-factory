@@ -27,8 +27,9 @@ if [[ "$image" == *@sha256:* ]]; then
   docker pull "$image"
 fi
 
-step "start (detached, the S5 path)"
-docker run -d --name "$c" --tmpfs /run/open-factory \
+step "start (detached, the S5 path, with the factory's no-new-privileges)"
+# Mirrors the factory's container spec (apps/server/src/runtime/docker/spec-hash.ts): SECURITY_OPT and TMPFS.
+docker run -d --name "$c" --tmpfs /run/open-factory --security-opt no-new-privileges:true \
   -e HOST_UID="$host_uid" -e HOST_GID="$host_gid" "$image" >/dev/null
 ready=
 for _ in $(seq 1 60); do
@@ -49,7 +50,11 @@ out="$(timeout 180 docker exec -u agent -w /home/agent "$c" bash -c '
   set -euo pipefail
   echo "uid=$(id -u)"
   agent-browser --version
-  agent-browser --session smoke open about:blank >&2
+  agent-browser --session smoke open "data:text/html,<title>vp-ok</title><h1>hi</h1>" >&2
+  echo "title=$(agent-browser --session smoke get title)"
+  shot="$(mktemp -d)/smoke.png"
+  agent-browser --session smoke screenshot "$shot" >&2
+  echo "screenshot_bytes=$(stat -c %s "$shot" 2>/dev/null || echo 0)"
   status="$(agent-browser --session smoke stream status --json)"
   echo "$status" >&2
   jq -e ".success == true and .data.enabled == true and .data.connected == true and (.data.port | type == \"number\" and . > 0)" <<<"$status" >/dev/null \
@@ -60,7 +65,9 @@ out="$(timeout 180 docker exec -u agent -w /home/agent "$c" bash -c '
 ')" || fail "agent-browser as agent failed:"$'\n'"$out"
 echo "$out"
 grep -qx "uid=${host_uid}" <<<"$out" || fail "not run as the host uid"
-grep -qx "agent-browser ${want_version}" <<<"$out" || fail "agent-browser version: want ${want_version}"
+grep -qxF "agent-browser ${want_version}" <<<"$out" || fail "agent-browser version: want ${want_version}"
+grep -qx 'title=vp-ok' <<<"$out" || fail "page title: want vp-ok"
+grep -Eqx 'screenshot_bytes=[1-9][0-9]*' <<<"$out" || fail "empty or missing screenshot"
 grep -Eqx 'port=[0-9]+' <<<"$out" || fail "no stream port"
 grep -qx 'closed=ok' <<<"$out" || fail "close failed"
 

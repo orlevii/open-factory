@@ -51,6 +51,8 @@ RUN npx -y playwright install --with-deps chromium && chmod -R a+rwX /opt/playwr
 
 `ghcr.io/orlevii/open-factory/base:browser` is the base plus `agent-browser` and a headless Chromium (from Playwright, in `/opt/ms-playwright`), so an agent can share a browser as a [viewport](https://orlevii.github.io/open-factory/self-hosting/viewports/). It is about 1.2 GB larger than `base`, and the default base image has no browser. Set it as the agent's `image:`.
 
+Trust: `agent-browser` and Playwright are npm packages installed by exact version, so npm's registry integrity covers them. The Chromium and ffmpeg archives are not: the pinned Playwright release names their revision and downloads them from Playwright's CDN over TLS, and this repo keeps no sha256 for them. Chromium runs without its own sandbox inside the container, so the container is the only isolation boundary around the browser.
+
 ## Tags
 
 - `latest`: the newest build of `main` that passed the smoke tests on both arches (also rebuilt weekly)
@@ -75,6 +77,6 @@ The browser image is the `browser` stage of the same Dockerfile. It also needs t
 docker build --target browser -t open-factory-base:browser-test --build-arg CLAUDE_CODE_VERSION=$v --build-arg CODEX_VERSION=$(cat images/base/codex-version) --build-arg AGENT_BROWSER_VERSION=$(cat images/base/agent-browser-version) --build-arg PLAYWRIGHT_VERSION=$(cat images/base/playwright-version) images/base
 ```
 
-`--target base` is the default build above. The contract checks need GNU coreutils `timeout` on PATH (on macOS: `brew install coreutils`; `gtimeout` alone is not enough unless aliased).
+A plain `docker build` with no `--target` builds the base too. The contract checks need GNU coreutils `timeout` on PATH (on macOS: `brew install coreutils`; `gtimeout` alone is not enough unless aliased).
 
 Hand-pinned versions (`YQ_VERSION`, `RUSTUP_VERSION`, `UV_VERSION`, `NVM_VERSION`, `PNPM_VERSION` + `PNPM_SHA512`, `OHMYZSH_COMMIT`) are `ARG`s in the Dockerfile. When bumping, pick a release at least 7 days old; `PNPM_SHA512` is the hex form of `npm view pnpm@<version> dist.integrity`.

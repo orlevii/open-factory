@@ -242,6 +242,60 @@ describe("credential bursts", () => {
   });
 });
 
+const handoffItem = (
+  id: string,
+  over: Partial<NonNullable<InboxItem["handoff"]>> = {},
+  itemOver: Partial<ItemFixture> = {},
+) =>
+  item({
+    kind: "notice",
+    notice: "handoff_requested",
+    about: "ada",
+    from: { kind: "factory" },
+    link: { kind: "session", agentRef: refFor("ada") },
+    handoff: {
+      id,
+      reason: "SECRET-REASON-5521",
+      state: "open",
+      at: "2026-11-25T10:00:00.000Z",
+      ...over,
+    },
+    ...itemOver,
+  });
+
+describe("handoff bursts", () => {
+  test("an open request says who needs you at its browser, with no reason, and opens its Browser view", () => {
+    const held = handoffItem("h-1");
+    const [b] = burstsOf({ chats: [], items: [held] });
+    expect(b).toMatchObject({
+      key: "handoff:h-1",
+      tag: "handoff:h-1",
+      title: "@ada needs you at its browser",
+      body: "Open its Browser view to take over.",
+      itemIds: [held.id],
+      open: { to: `/agents/${refFor("ada")}/browser` },
+    });
+    expect(b?.resolved).toBeFalsy();
+    expect(JSON.stringify(b)).not.toContain("SECRET-REASON-5521");
+  });
+
+  test("a resolved request is marked resolved so the notifier can close it", () => {
+    const [b] = burstsOf({
+      chats: [],
+      items: [handoffItem("h-1", { state: "handed_back", at: "2026-11-25T11:00:00.000Z" })],
+    });
+    expect(b?.resolved).toBe(true);
+  });
+
+  test("a long handle is middle-truncated in the title", () => {
+    const [b] = burstsOf({
+      chats: [],
+      items: [handoffItem("h-1", {}, { about: "a".repeat(60) })],
+    });
+    expect(b?.title).toBe(`${capTitle(`@${"a".repeat(60)}`, "handle")} needs you at its browser`);
+  });
+});
+
 describe("loop bursts", () => {
   test("a held loop titles the burst with both handles, is keyed by the hold, and opens the Inbox item", () => {
     const held = loopItem("h-9");

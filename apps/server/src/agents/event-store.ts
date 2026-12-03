@@ -98,6 +98,7 @@ const {
   schedules,
   users,
   principals,
+  handoffRequests,
   loopHolds,
 } = schema;
 
@@ -151,6 +152,7 @@ export type UnreadChat = {
   firstUnreadId: string;
 };
 type LoopHoldInfo = NonNullable<InboxItem["loopHold"]>;
+type HandoffInfo = NonNullable<InboxItem["handoff"]>;
 export interface InboxEntry {
   id: string;
   messageId: string;
@@ -172,6 +174,8 @@ export interface InboxEntry {
   credential?: { name: string; expiresAt: string | null; current: boolean };
   /** A `loop_held` notice's hold (I8 §6.4). */
   loopHold?: InboxItem["loopHold"];
+  /** A `handoff_requested` notice's request (viewport §6.3). */
+  handoff?: InboxItem["handoff"];
   link:
     | { kind: "session"; agentRef: string; seq?: number }
     | { kind: "task"; key: string; commentId?: string }
@@ -1717,6 +1721,7 @@ export class EventStore {
   ): Promise<InboxEntry[]> {
     const senders = await this.senderEvents(page.map((r) => r.m));
     const holds = await this.loopHoldsOf(page.map((r) => r.m));
+    const handoffs = await this.handoffsOf(page.map((r) => r.m));
     const items: InboxEntry[] = [];
     for (const r of page) {
       // Never selected (SHOWN); the check narrows the kind.
@@ -1776,6 +1781,11 @@ export class EventStore {
         ...(r.m.notice === "loop_held" && r.m.loopHoldId && holds.get(r.m.loopHoldId)
           ? { loopHold: holds.get(r.m.loopHoldId) }
           : {}),
+        ...(r.m.notice === "handoff_requested" &&
+        r.m.handoffRequestId &&
+        handoffs.get(r.m.handoffRequestId)
+          ? { handoff: handoffs.get(r.m.handoffRequestId) }
+          : {}),
         link:
           task && r.item.kind !== "message"
             ? {
@@ -1787,6 +1797,54 @@ export class EventStore {
       });
     }
     return items;
+  }
+
+  /**
+   * Viewport §6.3: the request each `handoff_requested` notice is about, with its state. The state comes from the
+   * `handoff_requests` row only: a `viewport_handback` row (a `stop_failed` one is stored-only, a `cancelled` one
+   * leaves the request open) never decides it.
+   */
+  private async handoffsOf(ms: MessageRow[]): Promise<Map<string, HandoffInfo>> {
+    const ids = [
+      ...new Set(
+        ms.flatMap((m) =>
+          m.notice === "handoff_requested" && m.handoffRequestId ? [m.handoffRequestId] : [],
+        ),
+      ),
+    ];
+    const out = new Map<string, HandoffInfo>();
+    if (!ids.length) return out;
+    const rb = alias(principals, "hb");
+    const rows = await this.db
+      .select({
+        id: handoffRequests.id,
+        reason: handoffRequests.reason,
+        createdAt: handoffRequests.createdAt,
+        resolvedAt: handoffRequests.resolvedAt,
+        resolution: handoffRequests.resolution,
+        byRef: rb.ref,
+        byHandle: rb.handle,
+      })
+      .from(handoffRequests)
+      .leftJoin(rb, eq(rb.id, handoffRequests.resolvedBy))
+      .where(inArray(handoffRequests.id, ids));
+    for (const r of rows)
+      out.set(r.id, {
+        id: r.id,
+        reason: r.reason,
+        state: !r.resolvedAt
+          ? "open"
+          : r.resolution === "handed_back"
+            ? "handed_back"
+            : r.resolution === "replaced"
+              ? "replaced"
+              : "ended",
+        ...(r.resolvedAt && r.byRef && r.byHandle
+          ? { resolvedBy: { ref: r.byRef, handle: r.byHandle } }
+          : {}),
+        at: (r.resolvedAt ?? r.createdAt).toISOString(),
+      });
+    return out;
   }
 
   /** I8 §6.4: the hold each `loop_held` notice is about, with its agents' live status and its rows' counts. */
@@ -1892,13 +1950,13 @@ export class EventStore {
         SHOWN,
         cursor,
         o.unread || o.notify ? isNull(inboxItems.readAt) : undefined,
-        // What notifies (I8 §5.1): a mention, a credential, or an @factory error or held loop.
+        // What notifies (I8 §5.1): a mention, a credential, or an @factory error, held loop or handoff request.
         o.notify
           ? or(
               inArray(inboxItems.kind, ["mention", "credential"]),
               and(
                 eq(messages.kind, "system"),
-                inArray(messages.notice, ["agent_errored", "loop_held"]),
+                inArray(messages.notice, ["agent_errored", "loop_held", "handoff_requested"]),
               ),
             )
           : undefined,

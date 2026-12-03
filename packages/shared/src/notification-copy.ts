@@ -49,12 +49,14 @@ const chatBurst = (c: ChatRow): Burst => {
   };
 };
 
-type Kind = "loop" | "error" | "credential" | "task";
+type Kind = "loop" | "handoff" | "error" | "credential" | "task";
 type Group = { kind: Kind; items: InboxItem[] };
 
 /** The burst key an unread item belongs to, or undefined when no notification is fired for it. */
 function groupOf(i: InboxItem): { id: string; kind: Kind } | undefined {
   if (i.notice === "loop_held" && i.loopHold) return { id: `loop:${i.loopHold.id}`, kind: "loop" };
+  if (i.notice === "handoff_requested" && i.handoff && i.about)
+    return { id: `handoff:${i.handoff.id}`, kind: "handoff" };
   if (i.notice === "agent_errored" && i.about) return { id: `error:${i.about}`, kind: "error" };
   if (i.kind === "credential" && i.credential)
     return { id: `credential:${i.credential.name}`, kind: "credential" };
@@ -90,6 +92,21 @@ function itemBurst(
         itemIds,
         open: { to: "/inbox", search: { item: oldest.id } },
         resolved: hold.resumedAt !== null,
+      };
+    }
+    case "handoff": {
+      // The reason is the agent's own text: it never reaches a title or body.
+      const handoff = oldest.handoff;
+      if (!handoff || !oldest.about || oldest.link.kind !== "session") return undefined;
+      return {
+        key,
+        tag: key,
+        title: `${capTitle(`@${oldest.about}`, "handle")} needs you at its browser`,
+        body: "Open its Browser view to take over.",
+        newestId: newest.id,
+        itemIds,
+        open: { to: `/agents/${oldest.link.agentRef}/browser` },
+        resolved: handoff.state !== "open",
       };
     }
     case "error":

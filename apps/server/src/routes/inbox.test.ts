@@ -589,3 +589,77 @@ test("?unread=true&notify=true returns the chats and only mention, agent_errored
   expect(big.items).toHaveLength(200);
   expect(big.items[0].preview).toBe("e200");
 });
+
+// Viewport spec §6.3: a handoff request's Inbox item shows the live state of its handoff_requests row.
+async function adaAsks(reason: string, to = "@or") {
+  await h.sql`update agents set viewport_kind = 'agent-browser', viewport_port = 35031, viewport_registered_at = now() where id = ${(await agentRowOf(h.app, "ada"))?.id as string}`;
+  const r = await callTool(url, tokA, "request_handoff", { to, reason });
+  expect(r.isError).not.toBe(true);
+}
+const handoffItem = async () => {
+  const page = (await get("/api/inbox")).json();
+  return page.items.find((i: { notice?: string }) => i.notice === "handoff_requested");
+};
+
+test("GET /api/inbox shows the handoff with its live state", async () => {
+  await adaAsks("Log in to X");
+  const item = await handoffItem();
+  expect(item).toMatchObject({
+    kind: "notice",
+    notice: "handoff_requested",
+    about: "ada",
+    link: { kind: "session", agentRef: h.seededRef("ada") },
+    handoff: { reason: "Log in to X", state: "open", at: expect.any(String) },
+  });
+  expect(item.handoff.resolvedBy).toBeUndefined();
+
+  // A cancelled takeover leaves it open; so does a stop_failed hand-back row naming the request.
+  const rt = await runtimeOf(h.app, "ada");
+  const by = `<@${testRef("or")}>`;
+  await rt?.beginTakeover({ by, name: "Or" });
+  await rt?.endTakeover({ by, reason: "cancelled" });
+  expect((await handoffItem()).handoff.state).toBe("open");
+  const [req] = await h.sql<{ id: string }[]>`select id from handoff_requests`;
+  await h.sql`insert into session_events (agent_id, seq, type, payload)
+    select id, (select coalesce(max(seq), 0) + 1 from session_events where agent_id = agents.id),
+      'viewport_handback', ${JSON.stringify({ reason: "stop_failed", requestId: req?.id })}::jsonb
+    from agents where id = ${(await agentRowOf(h.app, "ada"))?.id as string}`;
+  expect((await handoffItem()).handoff.state).toBe("open");
+});
+
+test("a resolved request reads as handed back by <name>", async () => {
+  const sam = await signUp(h.app, { handle: "sam", name: "Sam" });
+  await adaAsks("Log in to X");
+  const rt = await runtimeOf(h.app, "ada");
+  const by = `<@${sam.user.ref}>`;
+  await rt?.beginTakeover({ by, name: "Sam" });
+  await rt?.endTakeover({ by, reason: "handed_back", note: "done" });
+  const item = await handoffItem();
+  expect(item.read).toBe(true);
+  expect(item.handoff).toMatchObject({
+    state: "handed_back",
+    resolvedBy: { ref: sam.user.ref, handle: "sam" },
+  });
+});
+
+test("a replaced request reads as replaced", async () => {
+  await adaAsks("first");
+  await adaAsks("second");
+  const page = (await get("/api/inbox")).json();
+  const states = page.items
+    .filter((i: { notice?: string }) => i.notice === "handoff_requested")
+    .map((i: { handoff: { reason: string; state: string } }) => [
+      i.handoff.reason,
+      i.handoff.state,
+    ]);
+  expect(states).toEqual([
+    ["second", "open"],
+    ["first", "replaced"],
+  ]);
+});
+
+test("?notify=true includes an unread handoff request", async () => {
+  await adaAsks("Log in to X");
+  const page = (await get("/api/inbox?unread=true&notify=true")).json();
+  expect(page.items.map((i: { notice?: string }) => i.notice)).toEqual(["handoff_requested"]);
+});

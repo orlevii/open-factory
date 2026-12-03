@@ -1,6 +1,7 @@
 import { schema } from "@open-factory/db";
 import { desc, eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { callTool } from "../mcp/testing/mcp-client.ts";
 import type { Actor } from "../tasks/permission.ts";
 import { agentRowOf, makeTestApp, signUp } from "../test/helpers.ts";
 import { testRef } from "../test/principals.ts";
@@ -210,6 +211,26 @@ describe("an item burst", () => {
       body: "Messages between them are held",
       url: expect.stringMatching(/^\/inbox\?item=/),
     });
+  });
+
+  test("a handoff request pushes '<agent> needs you at its browser' with no reason text", async () => {
+    await subscribe(or.id, EP);
+    const id = await idOf("ada");
+    await h.sql`update agents set viewport_kind = 'agent-browser', viewport_port = 35031, viewport_registered_at = now() where id = ${id}`;
+    const reason = "SECRET-REASON-5521 log in";
+    const url = `http://127.0.0.1:${h.app.agentListener.port}`;
+    const token = h.app.agentTokens.mint(id).token;
+    const r = await callTool(url, token, "request_handoff", { to: "@or", reason });
+    expect(r.isError).not.toBe(true);
+    await h.app.push.idle();
+    const sent = sender.sent.filter((s) => s.payload.key.startsWith("handoff:"));
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.payload).toMatchObject({
+      title: "@ada needs you at its browser",
+      body: "Open its Browser view to take over.",
+      url: `/agents/${h.seededRef("ada")}/browser`,
+    });
+    expect(JSON.stringify(sent[0]?.payload)).not.toContain("SECRET-REASON");
   });
 
   test("each device gets the credential date in its own time zone", async () => {

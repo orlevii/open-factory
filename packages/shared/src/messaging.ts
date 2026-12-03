@@ -122,6 +122,17 @@ export const loopHoldSchema = z.object({
 });
 export const resumeLoopHoldResponseSchema = z.object({ sentOn: z.number().int() });
 
+/** A `handoff_requested` notice's request (viewport spec §6.3): its state is the `handoff_requests` row's, never a hand-back row's. `reason` is the agent's own text: plain text only. */
+export const handoffInfoSchema = z.object({
+  id: z.string(),
+  reason: z.string(),
+  state: z.enum(["open", "handed_back", "replaced", "ended"]),
+  /** Who resolved it; absent while open and for the factory's own resolutions (a restart, an idle hand-back). */
+  resolvedBy: z.object({ ref: z.string(), handle: z.string() }).optional(),
+  /** When it was resolved; the request time while open. */
+  at: z.string(),
+});
+
 export const inboxItemSchema = z.object({
   id: z.string(),
   messageId: z.string(),
@@ -149,6 +160,8 @@ export const inboxItemSchema = z.object({
     .optional(),
   /** A `loop_held` notice's hold (I8 §6.4); `status` is live, so the pane can say who ended. */
   loopHold: loopHoldSchema.optional(),
+  /** A `handoff_requested` notice's request. */
+  handoff: handoffInfoSchema.optional(),
   link: z.discriminatedUnion("kind", [
     z.object({
       kind: z.literal("session"),

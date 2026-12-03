@@ -644,6 +644,9 @@ test("a resolved request reads as handed back by <name>", async () => {
 
 test("a replaced request reads as replaced", async () => {
   await adaAsks("first");
+  // Inbox items are ordered by createdAt then a random id: two requests in the same millisecond would tie, so the
+  // first is dated a minute back and the order is the product's, not the clock's.
+  await h.sql`update inbox_items set created_at = created_at - interval '1 minute'`;
   await adaAsks("second");
   const page = (await get("/api/inbox")).json();
   const states = page.items
@@ -662,4 +665,31 @@ test("?notify=true includes an unread handoff request", async () => {
   await adaAsks("Log in to X");
   const page = (await get("/api/inbox?unread=true&notify=true")).json();
   expect(page.items.map((i: { notice?: string }) => i.notice)).toEqual(["handoff_requested"]);
+});
+
+test("only the addressed user gets the handoff request in their Inbox", async () => {
+  const sam = await signUp(h.app, { handle: "sam", name: "Sam" });
+  await adaAsks("Log in to X");
+  expect((await handoffItem())?.handoff.state).toBe("open");
+  const samPage = (await get("/api/inbox", { cookie: sam.cookie })).json();
+  expect(samPage.items.map((i: { notice?: string }) => i.notice)).not.toContain(
+    "handoff_requested",
+  );
+  const samNotify = (
+    await get("/api/inbox?unread=true&notify=true", { cookie: sam.cookie })
+  ).json();
+  expect(samNotify.items).toEqual([]);
+});
+
+test("a request still open when the agent is archived reads as ended", async () => {
+  await adaAsks("Log in to X");
+  const r = await h.app.inject({
+    method: "POST",
+    url: `/api/agents/${h.seededRef("ada")}/archive`,
+    headers: { cookie },
+  });
+  expect(r.statusCode).toBe(200);
+  const item = await handoffItem();
+  expect(item.read).toBe(true);
+  expect(item.handoff.state).toBe("ended");
 });

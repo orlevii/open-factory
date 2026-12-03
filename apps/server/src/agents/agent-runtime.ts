@@ -1452,6 +1452,21 @@ export class AgentRuntime {
   }
 
   /**
+   * "Drive here" (viewport spec §4.2): the driver moved the drive to another of their sockets. No hand-back, wake or
+   * notice: only `viewport_driver_moved{by, from, to}` (the client's device labels) is recorded.
+   */
+  recordDriverMoved(m: { by: string; from?: string; to?: string }): Promise<void> {
+    return this.run(async () => {
+      await this.append(this.openTurnId, {
+        type: "viewport_driver_moved",
+        by: m.by,
+        ...(m.from ? { from: m.from } : {}),
+        ...(m.to ? { to: m.to } : {}),
+      });
+    });
+  }
+
+  /**
    * A take over that failed after it began: cleared and ended `cancelled`, every hold lifted, and, when its
    * `viewport_takeover` was recorded, closed with a best-effort `viewport_handback{cancelled}` (else boot closes it).
    */

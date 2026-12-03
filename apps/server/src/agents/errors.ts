@@ -1,4 +1,4 @@
-import { isStrictEnvDisplayName } from "@open-factory/shared";
+import { isStrictEnvDisplayName, type TaskKind } from "@open-factory/shared";
 import { ApiError } from "../errors.ts";
 
 export type StartFix = "credentials" | "secrets" | "projects" | "credential" | "runtime" | "config";
@@ -123,7 +123,7 @@ export class SelfCommandPendingError extends Error {
 export type TakeoverRefusal = "agent_ended" | "driver_present" | "background_work" | "stop_failed";
 
 /** A live non-ambient background task a takeover refusal names. */
-export type TakeoverBackgroundTask = { taskId: string; description: string; kind: string };
+export type TakeoverBackgroundTask = { taskId: string; description: string; kind: TaskKind };
 
 /** Spec §5.2: Take over refused. `background_work` lists the live non-ambient tasks a Stop and take over would stop. */
 export class TakeoverRefusedError extends Error {

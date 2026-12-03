@@ -184,3 +184,13 @@ describe("viewport_handback", () => {
     expect(anyEventSchema.safeParse({ ...ok, note: "x".repeat(501) }).success).toBe(false);
   });
 });
+
+describe("viewport_driver_moved", () => {
+  test("a viewport_driver_moved device over 60 chars is refused", () => {
+    const ok = { type: "viewport_driver_moved", by: "<@abc|orlevi>", from: "MacBook · Chrome" };
+    expect(anyEventSchema.safeParse(ok).success).toBe(true);
+    expect(anyEventSchema.safeParse({ ...ok, to: "x".repeat(60) }).success).toBe(true);
+    expect(anyEventSchema.safeParse({ ...ok, to: "x".repeat(61) }).success).toBe(false);
+    expect(anyEventSchema.safeParse({ ...ok, from: "x".repeat(61) }).success).toBe(false);
+  });
+});

@@ -352,6 +352,13 @@ export const factoryEventSchema = z.discriminatedUnion("type", [
     by: z.string(),
     tasks: z.array(z.string()),
   }),
+  // "Drive here" (viewport spec §4.2): the driver moved the drive to another of their own sockets.
+  z.object({
+    type: z.literal("viewport_driver_moved"),
+    by: z.string(),
+    from: z.string().max(60).optional(),
+    to: z.string().max(60).optional(),
+  }),
 ]);
 
 export const anyEventSchema = z.discriminatedUnion("type", [

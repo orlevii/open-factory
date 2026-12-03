@@ -76,10 +76,18 @@ const hhmm = (d: Date) =>
 
 /**
  * Viewport spec §5.4: the hand-back note as stored (`viewport_handback.note`) and quoted: one line, whitespace (newlines
- * too) collapsed, cut at 500 characters. Undefined when nothing is left.
+ * too) collapsed, cut at 500 UTF-16 units, never inside a surrogate pair. Undefined when nothing is left.
  */
 export function boundedHandbackNote(note: string | undefined): string | undefined {
-  return note?.replace(/\s+/g, " ").trim().slice(0, 500).trimEnd() || undefined;
+  // The cut is on UTF-16 units: a high surrogate left alone at the end would make Postgres reject the jsonb.
+  return (
+    note
+      ?.replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 500)
+      .replace(/[\uD800-\uDBFF]$/, "")
+      .trimEnd() || undefined
+  );
 }
 
 /**

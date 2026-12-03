@@ -645,7 +645,7 @@ export class EventStore {
    * `takeoverSeq` began, in order, for the hand-back notice, as the live `skipped` list holds them. A Stop and take over
    * writes its row after its tasks stop, so the turns it interrupted come before the row and count. The window starts
    * after the later of the previous `viewport_handback` (an earlier takeover's turns) and the last
-   * `viewport_tasks_stopped` (written only by a refused stop_failed takeover, which never went ahead); else at the
+   * `viewport_tasks_stopped` (written by a refused stop_failed takeover, or by a cancel or agent_ended during a Stop and take over's stop; it always precedes its own takeover's hand-back row); else at the
    * start of the log. One statement: the hand-back bound from `session_events_viewport_idx`, then one range of the
    * agent's log from it on `(agent_id, seq)`; the `viewport_tasks_stopped` bound is applied here.
    */

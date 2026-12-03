@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
+  boundedHandbackNote,
   notices,
   parseConfigNotice,
   renderConfigNotice,
@@ -206,4 +207,12 @@ describe("viewport_handback (viewport spec §5.4, D33)", () => {
       `Or finished at your browser. ${PAUSED} Skipped while you were paused: every 5 minutes at 14:10, a self-started turn at 14:21. Catch up on anything you need. These background tasks were stopped: \`npm run dev\`, \`tail logs\`. Or stopped them to take over your browser.`,
     );
   });
+});
+
+test("boundedHandbackNote never leaves half an emoji at the cut", () => {
+  const cut = boundedHandbackNote(`${"a".repeat(499)}😀 and more`);
+  expect(cut).toBe("a".repeat(499));
+  expect(boundedHandbackNote(`${"a".repeat(498)}😀 and more`)).toBe(`${"a".repeat(498)}😀`);
+  // Postgres jsonb rejects a lone surrogate, which JSON.stringify writes as an escape.
+  expect(JSON.stringify(cut)).not.toMatch(/\\ud8/i);
 });

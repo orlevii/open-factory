@@ -387,7 +387,7 @@ test("a taken-over agent's wake keeps its place and starts after takeoverEnded",
   w = new World();
   const a = await w.agent();
   const c = await w.agent();
-  await a.beginTakeover({ by: "<@orref01|or>", name: "Or" });
+  await a.beginTakeover({ by: "<@orref01>", name: "Or" });
   w.pause(liveCredentialId(c.agent));
   await send(a, "a1");
   await send(c, "c1");
@@ -399,7 +399,7 @@ test("a taken-over agent's wake keeps its place and starts after takeoverEnded",
   expect(w.sup.isQueued(a.agent.id)).toBe(true);
   expect(status(a)).toBe("paused");
   // The hand-back clears the takeover, then tells the Supervisor (takeoverEnded): a's held wake starts.
-  await a.endTakeover({ by: "<@orref01|or>", reason: "handed_back" });
+  await a.endTakeover({ by: "<@orref01>", reason: "handed_back" });
   await w.settleAll();
   expect(w.starts(a)).toHaveLength(1);
   expect(

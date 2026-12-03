@@ -395,7 +395,7 @@ test("restart_agent is refused during a takeover, sends no note and restarts not
     ?.emit(...ev.fullTurn());
   const rt = await runtimeOf(h.app, "dev");
   await rt?.settled();
-  await rt?.beginTakeover({ by: "<@orref01|or>", name: "Or" });
+  await rt?.beginTakeover({ by: "<@orref01>", name: "Or" });
   const before = startsOf("dev").length;
   const r = await call("lead", { target: "dev", note: "Rerun the tests.", force: true });
   expect(r).toMatchObject({ err: true, text: "Or has @dev's browser; hand back first." });
@@ -413,7 +413,7 @@ test("restart_agent of an errored report under a takeover is refused before its 
   const rt = await runtimeOf(h.app, "dev");
   await rt?.settled();
   expect(rt?.live().status).toBe("errored");
-  await rt?.beginTakeover({ by: "<@orref01|or>", name: "Or" });
+  await rt?.beginTakeover({ by: "<@orref01>", name: "Or" });
   const before = startsOf("dev").length;
   const r = await call("lead", { target: "dev", note: "Rerun the tests." });
   expect(r).toMatchObject({ err: true, text: "Or has @dev's browser; hand back first." });

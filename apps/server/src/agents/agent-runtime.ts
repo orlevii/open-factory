@@ -631,6 +631,8 @@ export class AgentRuntime {
   >();
   private errored: boolean;
   private archived: boolean;
+  /** Who archived the agent (`markArchived`), for the hand-back that ends a takeover (viewport spec §5.6). */
+  private archivedBy: string | undefined;
   // S7 §8 step 1: the termination latch, separate from `archived` (which reload reassigns from the row). Only ever OR'd
   // in from `terminated_at` and cleared only by `unmarkTerminated()`. `terminationCommitted`: the row says so (the
   // status shows it, arriving rows are rejected); a provisional latch only holds everything still.
@@ -1392,10 +1394,24 @@ export class AgentRuntime {
    * `resumeAfterReset`); an errored agent isn't woken (`acceptsWake`), its notice waits. Listeners get `ended` last.
    */
   endTakeover(e: { by: string; reason: HandbackReason; note?: string }): Promise<void> {
-    return this.apiJob(async () => {
-      const t = this.takeover;
-      if (!t) return;
-      const to = new Date();
+    return this.apiJob(() => this.endTakeoverInJob(e));
+  }
+
+  /**
+   * Viewport spec §5.6: archive and terminate end a takeover first, inside their own job, ahead of their `hibernated`
+   * or `terminated` event: `viewport_handback{reason: agent_ended, by}`, with no notice, flush or wake (the agent gets
+   * its archive or terminate notices). A no-op without a takeover.
+   */
+  private endTakeoverForEnd(by: string): Promise<void> {
+    return this.endTakeoverInJob({ by, reason: "agent_ended" });
+  }
+
+  /** `endTakeover`'s body, inside a job. */
+  private async endTakeoverInJob(e: { by: string; reason: HandbackReason; note?: string }) {
+    const t = this.takeover;
+    if (!t) return;
+    const to = new Date();
+    try {
       await this.append(this.openTurnId, {
         type: "viewport_handback",
         by: e.by,
@@ -1406,38 +1422,43 @@ export class AgentRuntime {
         ...(e.note ? { note: e.note } : {}),
         ...(t.requestId ? { requestId: t.requestId } : {}),
       });
-      try {
-        if (e.reason !== "agent_ended")
-          await this.addNotice(
-            "viewport_handback",
-            notices.viewportHandback({
-              driver: t.name,
-              reason: e.reason,
-              ...(e.note ? { note: e.note } : {}),
-              from: t.since,
-              to,
-              stopped: this.stoppedForTakeover(t),
-              skipped: t.skipped,
-            }),
-            undefined,
-            { first: true },
-          );
-      } catch (err) {
-        // Recorded as handed back, so the takeover ends regardless: a lost notice beats an agent held for good.
-        this.d.log.error({ err, agent: this.agent.handle }, "hand-back notice failed");
-      }
-      // The handoff request resolves here (spec §6.3, except on `cancelled`): PR 3.
-      this.clearStopTaskTimer();
-      this.takeover = undefined;
-      this.slots.takeoverEnded(this.agent.id); // a wake queued behind the takeover goes ahead
-      this.publishQueue(); // queued items no longer read "paused"
-      if (e.reason !== "agent_ended") {
-        if (this.proc) await this.flushOrStop("flush after the hand-back failed");
-        else if (this.hasDeliverable()) await this.wakeFromJob("viewport_handback");
-      }
-      this.publishStatus();
-      this.notifyTakeover({ reason: e.reason });
-    });
+    } catch (err) {
+      // A driver can retry a hand-back, so it stays on; an archive or termination goes ahead regardless, and the
+      // next boot closes the row left open (§5.7).
+      if (e.reason !== "agent_ended") throw err;
+      this.d.log.error({ err, agent: this.agent.handle }, "recording the takeover's end failed");
+    }
+    try {
+      if (e.reason !== "agent_ended")
+        await this.addNotice(
+          "viewport_handback",
+          notices.viewportHandback({
+            driver: t.name,
+            reason: e.reason,
+            ...(e.note ? { note: e.note } : {}),
+            from: t.since,
+            to,
+            stopped: this.stoppedForTakeover(t),
+            skipped: t.skipped,
+          }),
+          undefined,
+          { first: true },
+        );
+    } catch (err) {
+      // Recorded as handed back, so the takeover ends regardless: a lost notice beats an agent held for good.
+      this.d.log.error({ err, agent: this.agent.handle }, "hand-back notice failed");
+    }
+    // The handoff request resolves here (spec §6.3, except on `cancelled`): PR 3.
+    this.clearStopTaskTimer();
+    this.takeover = undefined;
+    this.slots.takeoverEnded(this.agent.id); // a wake queued behind the takeover goes ahead
+    this.publishQueue(); // queued items no longer read "paused"
+    if (e.reason !== "agent_ended") {
+      if (this.proc) await this.flushOrStop("flush after the hand-back failed");
+      else if (this.hasDeliverable()) await this.wakeFromJob("viewport_handback");
+    }
+    this.publishStatus();
+    this.notifyTakeover({ reason: e.reason });
   }
 
   /**
@@ -1878,6 +1899,7 @@ export class AgentRuntime {
       const handle = this.agent.handle;
       this.refuseTerminated();
       if (this.archived) throw new AgentArchivedError(handle);
+      this.refuseWhileTakenOver();
       if (this.errored) {
         if (this.errorKind === "resume_unrecoverable")
           throw new RecoveryRefusedError(
@@ -2120,6 +2142,7 @@ export class AgentRuntime {
     return this.apiJob(async () => {
       this.refuseTerminated();
       if (this.archived) throw new AgentArchivedError(this.agent.handle);
+      this.refuseWhileTakenOver();
       this.refuseRecoveryWhileAttempting();
       if (
         !this.errored ||
@@ -2252,6 +2275,7 @@ export class AgentRuntime {
    */
   terminateStop(by: string): Promise<void> {
     return this.run(async () => {
+      await this.endTakeoverForEnd(by); // viewport spec §5.6: the hand-back comes before `terminated`
       await this.ensureTerminatedEvent(by);
       const proc = this.proc;
       if (proc && proc !== this.deadProc)
@@ -2426,9 +2450,13 @@ export class AgentRuntime {
     return { done };
   }
 
-  /** Synchronous: the archive route calls it before it stops the process, so no new send gets in. */
-  markArchived(): void {
+  /**
+   * Synchronous: the archive route calls it before it stops the process, so no new send gets in. `by` is who archived
+   * it (a mention), for the hand-back that ends a takeover in `stop()` (viewport spec §5.6); `@factory` when unnamed.
+   */
+  markArchived(by?: string): void {
     this.archived = true;
+    this.archivedBy = by;
     this.armDebounceTimer();
   }
 
@@ -2810,6 +2838,8 @@ export class AgentRuntime {
       const proc = await this.run(async () => {
         this.restartPending = false;
         this.pendingWake = false;
+        // Viewport spec §5.6: an archive ends a takeover first; a shutdown leaves it for boot to close (§5.7).
+        if (this.archived) await this.endTakeoverForEnd(this.archivedBy ?? "@factory");
         // Task 15b: journaled before the stop, so a factory killed before the exit is recorded still nudges.
         if (this.proc && this.openTurnId && !this.archived) await this.markTurnCut();
         // After the stop begins, so no write slips in between: `stopping` holds them from here.
@@ -3111,6 +3141,18 @@ export class AgentRuntime {
     this.attemptOwedAtExit = undefined;
     await this.d.store.setAttempting(this.agent.id, true);
     this.publishStatus();
+  }
+
+  /**
+   * Viewport spec §5.6: no Restart or Start a new session while a human has the agent's browser: a restart would stop
+   * the process (and may reap the browser daemon) under the driver, who can hand back first.
+   */
+  private refuseWhileTakenOver() {
+    if (this.takeover)
+      throw new RecoveryRefusedError(
+        "taken_over",
+        `${this.takeover.name} has @${this.agent.handle}'s browser; hand back first.`,
+      );
   }
 
   /** Spec §9.2: no Restart or Start a new session in the middle of an attempt. */

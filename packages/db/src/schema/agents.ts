@@ -178,6 +178,11 @@ export const sessionEvents = pgTable(
     // S7 §8: an agent's `terminated` event, found without reading its whole log (boot's crash-window query and
     // `ensureTerminatedEvent`). At most one row per terminated agent.
     index("session_events_terminated_idx").on(t.agentId).where(sql`${t.type} = 'terminated'`),
+    // Viewport spec §5.7: an agent's takeover and hand-back rows, so boot finds each agent's last one (an open takeover)
+    // in one query without reading every log.
+    index("session_events_viewport_idx")
+      .on(t.agentId, t.seq)
+      .where(sql`${t.type} in ('viewport_takeover', 'viewport_handback')`),
     // Loop guard: an agent's operator input, read by the window count without scanning its whole log.
     index("session_events_operator_input_idx")
       .on(t.agentId, t.at)

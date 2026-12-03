@@ -1101,3 +1101,113 @@ test("hand back as agent_ended records it and ends the takeover with no notice a
   ]);
   expect(await pendingNotices()).toEqual([]);
 });
+
+// ---------- Task 1.7: archive, terminate and Restart under a takeover (viewport spec §5.6) ----------
+
+const ENDER = "<@boss0001|boss>";
+const handbackThenEnd = async (end: "hibernated" | "terminated") =>
+  (await events()).filter((e) => e.type === "viewport_handback" || e.type === end);
+
+test("archiving a taken-over agent ends the takeover with agent_ended first", async () => {
+  await h.makeRuntime();
+  await idle();
+  await take();
+  const seen = endedSeen();
+  h.rt.markArchived(ENDER);
+  await h.rt.stop();
+  await h.rt.settled();
+  expect(await handbackThenEnd("hibernated")).toEqual([
+    {
+      type: "viewport_handback",
+      by: ENDER,
+      driver: BY,
+      from: expect.any(String),
+      to: expect.any(String),
+      reason: "agent_ended",
+    },
+    { type: "hibernated", reason: "archived" },
+  ]);
+  expect(await pendingNotices()).toEqual([]);
+  expect(h.rt.takenOver()).toBe(false);
+  expect(seen).toEqual([{ reason: "agent_ended" }]);
+});
+
+test("archiving a taken-over hibernated agent records the hand-back without starting it", async () => {
+  await h.makeRuntime();
+  await take();
+  h.rt.markArchived(ENDER);
+  await h.rt.stop();
+  await h.rt.settled();
+  expect((await events()).filter((e) => e.type === "viewport_handback")).toMatchObject([
+    { by: ENDER, reason: "agent_ended" },
+  ]);
+  expect(h.driver.starts).toHaveLength(0);
+  expect(await pendingNotices()).toEqual([]);
+});
+
+test("terminating a taken-over agent ends the takeover with agent_ended first", async () => {
+  await h.makeRuntime();
+  await idle();
+  await take();
+  const seen = endedSeen();
+  h.rt.markTerminated({ committed: true });
+  await h.rt.terminateStop(ENDER);
+  await h.rt.settled();
+  expect(await handbackThenEnd("terminated")).toEqual([
+    {
+      type: "viewport_handback",
+      by: ENDER,
+      driver: BY,
+      from: expect.any(String),
+      to: expect.any(String),
+      reason: "agent_ended",
+    },
+    { type: "terminated", by: ENDER },
+  ]);
+  expect(await pendingNotices()).toEqual([]);
+  expect(h.rt.takenOver()).toBe(false);
+  expect(seen).toEqual([{ reason: "agent_ended" }]);
+});
+
+test("a shutdown under a takeover leaves it open for boot to close", async () => {
+  await h.makeRuntime();
+  await idle();
+  await take();
+  await h.rt.stop();
+  await h.rt.settled();
+  expect((await events()).some((e) => e.type === "viewport_handback")).toBe(false);
+  expect(h.rt.takenOver()).toBe(true);
+});
+
+test("restart now and reset session are refused taken_over during a takeover", async () => {
+  await h.makeRuntime();
+  await idle();
+  await take();
+  await expect(
+    h.rt.restartNow({ by: ENDER, force: true, changes: [], runtimeAllowed: true }),
+  ).rejects.toMatchObject({
+    code: "taken_over",
+    message: `Or has @${h.rt.agent.handle}'s browser; hand back first.`,
+  });
+  await expect(h.rt.resetSession({ by: ENDER })).rejects.toMatchObject({ code: "taken_over" });
+  expect(h.driver.last.stopped).toBe(false);
+  expect(h.rt.takenOver()).toBe(true);
+  expect((await events()).some((e) => e.type === "control" && e.cmd === "restart")).toBe(false);
+});
+
+test("restart now of an errored agent is refused taken_over during a takeover", async () => {
+  await h.makeRuntime();
+  await h.send("hi");
+  h.driver.last.emit({ type: "error", source: "resume", message: "API Error: 500 overloaded" });
+  await h.rt.settled();
+  expect(h.rt.live().status).toBe("errored");
+  await take();
+  const starts = h.driver.starts.length;
+  await expect(
+    h.rt.restartNow({ by: ENDER, force: false, changes: [], runtimeAllowed: true }),
+  ).rejects.toMatchObject({ code: "taken_over" });
+  await expect(h.rt.resetSession({ by: ENDER })).rejects.toMatchObject({ code: "taken_over" });
+  await h.rt.settled();
+  expect(h.driver.starts).toHaveLength(starts);
+  expect(h.rt.live().errorKind).toBe("resume");
+});

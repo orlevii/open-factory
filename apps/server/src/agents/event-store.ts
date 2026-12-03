@@ -65,6 +65,28 @@ export function isCursorInstant(at: string): boolean {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 19) === at.slice(0, 19);
 }
 
+/**
+ * Viewport spec §5.7: each agent's last takeover or hand-back row (`distinct on`, newest seq first), kept when it is a
+ * takeover: a takeover with no later hand-back. Read backwards along `session_events_viewport_idx`. Exported so the
+ * index test explains the statement boot sends.
+ */
+export const OPEN_TAKEOVERS_SQL = `select agent_id, seq, at, payload::text as payload from (
+  select distinct on (agent_id) agent_id, seq, type, at, payload from session_events
+  where type in ('viewport_takeover', 'viewport_handback')
+  order by agent_id desc, seq desc
+) last where type = 'viewport_takeover'`;
+
+/** A takeover the previous run left open (viewport spec §5.7): its row's seq and time (`since`), driver and stops. */
+export type OpenTakeover = {
+  agentId: string;
+  seq: number;
+  since: Date;
+  /** The driver's mention, as the row recorded it. */
+  by: string;
+  stoppedBackground: string[];
+  requestId?: string;
+};
+
 const {
   agents,
   credentials,
@@ -594,6 +616,80 @@ export class EventStore {
         by: await terminatorMention(this.db, terminatedBy),
       })),
     );
+  }
+  /**
+   * Boot (viewport spec §5.7): the takeovers the previous run left open, one per agent whose last takeover or hand-back
+   * row is a `viewport_takeover`. One statement (`OPEN_TAKEOVERS_SQL`), served by `session_events_viewport_idx`.
+   */
+  async openTakeovers(): Promise<OpenTakeover[]> {
+    const rows = await this.db.execute<{
+      agent_id: string;
+      seq: number;
+      at: Date;
+      payload: string;
+    }>(sql.raw(OPEN_TAKEOVERS_SQL));
+    return [...rows].map((r) => {
+      const p = JSON.parse(r.payload) as Extract<AnyEvent, { type: "viewport_takeover" }>;
+      return {
+        agentId: r.agent_id,
+        seq: Number(r.seq),
+        since: new Date(r.at),
+        by: p.by,
+        stoppedBackground: p.stoppedBackground ?? [],
+        ...(p.requestId ? { requestId: p.requestId } : {}),
+      };
+    });
+  }
+  /**
+   * Boot (viewport spec §5.4, §5.7): the self-started turns interrupted under the open takeover whose row is
+   * `afterSeq`, in order, for the hand-back notice. Only rows after the takeover's own: one a Stop and take over
+   * interrupted before its row was written, or one under an earlier takeover, isn't this takeover's.
+   */
+  async viewportSkipped(agentId: string, afterSeq: number): Promise<{ at: Date; cron?: string }[]> {
+    const rows = await this.db
+      .select({
+        at: sessionEvents.at,
+        cron: sql<string | null>`${sessionEvents.payload}->'cron'->>'humanSchedule'`,
+      })
+      .from(sessionEvents)
+      .where(
+        and(
+          eq(sessionEvents.agentId, agentId),
+          eq(sessionEvents.type, "viewport_turn_interrupted"),
+          gt(sessionEvents.seq, afterSeq),
+        ),
+      )
+      .orderBy(asc(sessionEvents.seq));
+    return rows.map((r) => ({ at: r.at, ...(r.cron ? { cron: r.cron } : {}) }));
+  }
+  /** A principal's display name by ref (a person's name, an agent's display name, else the handle); undefined if none. */
+  async principalNameByRef(ref: string): Promise<string | undefined> {
+    const [r] = await this.db
+      .select({ handle: principals.handle, user: users.name, agent: agents.displayName })
+      .from(principals)
+      .leftJoin(users, eq(users.id, principals.id))
+      .leftJoin(agents, eq(agents.id, principals.id))
+      .where(eq(principals.ref, ref));
+    return r ? (r.user ?? r.agent ?? r.handle) : undefined;
+  }
+  /**
+   * Boot (viewport spec §5.7): an open takeover's `viewport_handback` and, for a live agent, its hand-back notice, in one
+   * transaction: a crash between them never leaves a notice for a takeover still open (the next boot would add a second)
+   * or a hand-back that lost its notice. No runtime exists at boot, so this append is the agent's only writer.
+   */
+  async closeTakeoverAtBoot(
+    agentId: string,
+    handback: Extract<AnyEvent, { type: "viewport_handback" }>,
+    notice?: string,
+  ): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      if (notice !== undefined)
+        await this.insertNotice(
+          { toAgentId: agentId, notice: "viewport_handback", body: notice },
+          tx,
+        );
+      await this.append(agentId, null, handback, tx);
+    });
   }
   /** The `terminated` event's `by` for who ended `agentId`: its mention, or `@factory` when the TTL did. */
   async terminatorMentionOf(terminatedBy: string | null): Promise<string> {

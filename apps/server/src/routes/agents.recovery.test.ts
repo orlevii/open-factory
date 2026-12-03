@@ -445,3 +445,26 @@ test("restart with a force that isn't a boolean: 400", async () => {
   expect(r.statusCode).toBe(400);
   await park(rt);
 });
+
+// Viewport spec §5.6: Restart and Start a new session would stop the process under the human driving its browser.
+test.each(["restart", "reset-session"])(
+  "%s is refused 409 taken_over during a takeover",
+  async (action) => {
+    const { handle, rt } = await agent();
+    await send(handle, "hi");
+    lastProc(rt).emit(...ev.fullTurn());
+    await rt.settled();
+    await rt.beginTakeover({ by: orAgentMention, name: "Or Levi" });
+    const r = await post(`/api/agents/${await t.refOf(handle)}/${action}`);
+    expect(r.statusCode).toBe(409);
+    expect(r.json().error).toEqual({
+      code: "taken_over",
+      message: `Or Levi has @${handle}'s browser; hand back first.`,
+    });
+    await rt.settled();
+    expect(lastProc(rt).exited).toBe(false);
+    expect(rt.takenOver()).toBe(true);
+    await rt.endTakeover({ by: orAgentMention, reason: "agent_ended" });
+    await park(rt);
+  },
+);

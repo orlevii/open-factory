@@ -59,7 +59,10 @@ export class AgentTerminatedError extends Error {
   }
 }
 
-/** Why Restart or Start a new session is refused (spec §9.7); the route answers 409 with the code. */
+/**
+ * Why Restart or Start a new session is refused (spec §9.7); the route answers 409 with the code. `taken_over`: a human
+ * has the agent's browser (viewport spec §5.6).
+ */
 export type RecoveryRefusal =
   | "attempt_in_progress"
   | "starting"
@@ -68,7 +71,8 @@ export type RecoveryRefusal =
   | "lost_work"
   | "resume_unrecoverable"
   | "runtime_disabled"
-  | "reset_not_allowed";
+  | "reset_not_allowed"
+  | "taken_over";
 
 export class RecoveryRefusedError extends Error {
   constructor(

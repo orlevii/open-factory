@@ -1070,7 +1070,7 @@ export class AgentService {
     });
     if (!before) return this.summary(ref);
     const rt = await runtimes.get(row.id);
-    rt?.markArchived();
+    rt?.markArchived(actorMention(actor));
     try {
       await rt?.stop({ graceMs: 3000, termWaitMs: 10_000 });
     } catch (err) {

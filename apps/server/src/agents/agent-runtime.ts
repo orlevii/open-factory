@@ -1319,7 +1319,8 @@ export class AgentRuntime {
    * (`agent_ended`), a takeover already on (`driver_present`), a live non-ambient background task without
    * `stopBackground` (`background_work`, with the list). Otherwise the takeover is set (`pausing`), `viewport_takeover`
    * is recorded, an open turn is interrupted (a compaction is waited for), and it is `held` once the agent is quiet:
-   * at once when nothing is in progress. Never refused for a transitional state; it waits.
+   * at once when nothing is in progress. Never refused for a transitional state; it waits. The same driver's Stop and
+   * take over while its takeover is still pausing upgrades it in place (`upgradeTakeover`) instead of `driver_present`.
    */
   beginTakeover(t: {
     by: string;
@@ -1331,10 +1332,13 @@ export class AgentRuntime {
     return this.apiJob(async () => {
       if (this.terminated || this.archived)
         throw new TakeoverRefusedError("agent_ended", `@${this.agent.handle} has ended.`);
-      if (this.takeover)
+      const on = this.takeover;
+      if (on && on.by === t.by && t.stopBackground && on.phase === "pausing")
+        return this.upgradeTakeover(on);
+      if (on)
         throw new TakeoverRefusedError(
           "driver_present",
-          `${this.takeover.name} already has @${this.agent.handle}'s browser.`,
+          `${on.name} already has @${this.agent.handle}'s browser.`,
         );
       if (this.nonAmbient() > 0 && !t.stopBackground)
         throw new TakeoverRefusedError(
@@ -1393,6 +1397,33 @@ export class AgentRuntime {
   }
 
   /**
+   * Viewport spec §5.2, in `beginTakeover`'s job: the driver's Stop and take over while its own takeover is still
+   * `pausing` moves that takeover onto the stop path in place: `stop_task` for each live non-ambient task, the same
+   * 10 s timer, `held` once they stop. Its `viewport_takeover` is already recorded, so there is no second one, no
+   * hand-back, notice or wake: once held the stop is recorded as `viewport_tasks_stopped`, and a `stop_failed` ends it
+   * as a fresh one is ended and closes the row with `viewport_handback{cancelled}`. A repeat while it is stopping, or
+   * one with no task live (or no live process: it is quiet as soon as it starts or ends), returns the state unchanged.
+   * A `held` takeover never upgrades (the caller refuses `driver_present`): it was held only once no task was live,
+   * and a task started under it isn't worth a `stop_failed` that would end a takeover in use.
+   */
+  private async upgradeTakeover(state: TakeoverState): Promise<TakeoverState> {
+    const proc = this.proc;
+    if (state.stopping || !proc || !this.liveProc() || this.nonAmbient() === 0) return { ...state };
+    state.stopping = this.bg
+      .view(() => undefined, false)
+      .map(({ taskId, description }) => ({ taskId, description }));
+    state.upgraded = true;
+    try {
+      await this.stopTasksForTakeover(proc, state);
+    } catch (err) {
+      // As at begin: the job fails, so the takeover must not outlive it.
+      if (this.takeover === state) await this.abandonTakeover(state, true);
+      throw err;
+    }
+    return { ...state };
+  }
+
+  /**
    * Viewport spec §5.4: the human hands the browser back (or Cancel, an idle or dropped driver, a restart, the agent
    * ended). A no-op without a takeover. `viewport_handback` is recorded, the hand-back notice goes first in the queue
    * (none for `agent_ended`: archive and terminate send their own), the takeover is cleared (with the stop_task timer)
@@ -1425,6 +1456,16 @@ export class AgentRuntime {
     this.publishStatus();
     this.notifyTakeover({ reason: "cancelled" });
     if (!recorded) return;
+    await this.appendCancelledHandback(state).catch((err) =>
+      this.d.log.error(
+        { err, agent: this.agent.handle },
+        "recording a failed takeover's end failed",
+      ),
+    );
+  }
+
+  /** Closes a recorded takeover that never went ahead: `viewport_handback{cancelled}` by its driver, with no notice. */
+  private async appendCancelledHandback(state: TakeoverState) {
     await this.append(this.openTurnId, {
       type: "viewport_handback",
       by: state.by,
@@ -1433,12 +1474,7 @@ export class AgentRuntime {
       to: new Date().toISOString(),
       reason: "cancelled",
       ...(state.requestId ? { requestId: state.requestId } : {}),
-    }).catch((err) =>
-      this.d.log.error(
-        { err, agent: this.agent.handle },
-        "recording a failed takeover's end failed",
-      ),
-    );
+    });
   }
 
   /** `endTakeover`'s body, inside a job. */
@@ -1573,6 +1609,8 @@ export class AgentRuntime {
     this.endStopFailed(live); // first: a failed write below must not leave the agent held
     try {
       await this.recordTasksStopped(state, stopped);
+      // An upgraded takeover's row was recorded at its begin: closed here, after its tasks-stopped row (§5.7).
+      if (state.upgraded) await this.appendCancelledHandback(state);
       await this.flush();
     } catch (err) {
       if (this.proc) await this.onJobFailure(this.proc, err);
@@ -1684,7 +1722,19 @@ export class AgentRuntime {
     const pausingFor = this.pausingFor();
     // A Stop and take over quiet already at its begin has no `pausingFor` yet, but still has to be recorded.
     if (pausingFor === t.pausingFor && !(pausingFor === undefined && t.stopping)) return;
-    if (pausingFor === undefined && t.stopping) {
+    if (pausingFor === undefined && t.stopping && t.upgraded) {
+      // Upgraded (`upgradeTakeover`): already recorded at its begin, so the stop gets its own row. A failed append
+      // loses only that row: the takeover is on regardless, and the hand-back notice still names the tasks.
+      this.clearStopTaskTimer();
+      const tasks = t.stopping.map((s) => s.description);
+      await this.append(this.openTurnId, { type: "viewport_tasks_stopped", by: t.by, tasks }).catch(
+        (err) =>
+          this.d.log.error({ err, agent: this.agent.handle }, "recording a takeover's stop failed"),
+      );
+      if (this.takeover !== t) return;
+      t.stopped = tasks;
+      delete t.stopping;
+    } else if (pausingFor === undefined && t.stopping) {
       this.clearStopTaskTimer();
       try {
         await this.appendTakeover(

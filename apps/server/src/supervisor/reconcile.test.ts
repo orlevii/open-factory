@@ -954,6 +954,32 @@ test("boot's skipped turns start after the later of the previous hand-back and t
   }
 });
 
+test("boot's notice for an upgraded takeover names what its stop stopped and keeps the turns before that row", async () => {
+  const id = await agent();
+  const since = minutesAgo(30);
+  await appendAt(id, { type: "viewport_takeover", by: OR }, since);
+  const beforeAt = minutesAgo(25);
+  await appendAt(id, { type: "viewport_turn_interrupted", by: OR, cause: "unknown" }, beforeAt);
+  // The driver's Stop and take over while pausing: the stop's own row, after the takeover's.
+  await appendAt(
+    id,
+    { type: "viewport_tasks_stopped", by: OR, tasks: ["npm run dev", "tail logs"] },
+    minutesAgo(24),
+  );
+  const afterAt = minutesAgo(10);
+  await appendAt(id, { type: "viewport_turn_interrupted", by: OR, cause: "unknown" }, afterAt);
+
+  boot = new Boot();
+  await boot.run();
+  const [row] = await notices(id);
+  expect(row?.body).toContain(
+    `Skipped while you were paused: a self-started turn at ${hhmm(beforeAt)}, a self-started turn at ${hhmm(afterAt)}. Catch up`,
+  );
+  expect(row?.body).toContain(
+    "These background tasks were stopped: `npm run dev`, `tail logs`. Or stopped them to take over your browser.",
+  );
+});
+
 test("boot leaves a handed-back takeover alone, and closing an open one is idempotent across boots", async () => {
   const done = await agent();
   await appendAt(done, { type: "viewport_takeover", by: OR }, minutesAgo(10));

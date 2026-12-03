@@ -641,18 +641,22 @@ export class EventStore {
     });
   }
   /**
-   * Boot (viewport spec §5.4, §5.7): the self-started turns interrupted since the open takeover whose row is
-   * `takeoverSeq` began, in order, for the hand-back notice, as the live `skipped` list holds them. A Stop and take over
-   * writes its row after its tasks stop, so the turns it interrupted come before the row and count. The window starts
-   * after the later of the previous `viewport_handback` (an earlier takeover's turns) and the last
-   * `viewport_tasks_stopped` (written by a refused stop_failed takeover, or by a cancel or agent_ended during a Stop and take over's stop; it always precedes its own takeover's hand-back row); else at the
-   * start of the log. One statement: the hand-back bound from `session_events_viewport_idx`, then one range of the
-   * agent's log from it on `(agent_id, seq)`; the `viewport_tasks_stopped` bound is applied here.
+   * Boot (viewport spec §5.4, §5.7): for the hand-back notice of the open takeover whose row is `takeoverSeq`, as the
+   * live lists hold them, in order:
+   * - `skipped`, the self-started turns interrupted since it began. A Stop and take over writes its row after its tasks
+   *   stop, so the turns it interrupted come before the row and count. The window starts after the later of the previous
+   *   `viewport_handback` (an earlier takeover's turns) and the last `viewport_tasks_stopped` before the takeover's row
+   *   (written by a refused stop_failed takeover, or by a cancel or agent_ended during a Stop and take over's stop; it
+   *   always precedes its own takeover's hand-back row); else at the start of the log.
+   * - `stopped`, what an upgrade of this takeover (its driver's Stop and take over while pausing) stopped: the
+   *   `viewport_tasks_stopped` rows after the takeover's row. A fresh Stop and take over's are on the row itself.
+   * One statement: the hand-back bound from `session_events_viewport_idx`, then one range of the agent's log from it on
+   * `(agent_id, seq)`; the `viewport_tasks_stopped` bound and split are applied here.
    */
-  async viewportSkipped(
+  async viewportSinceTakeover(
     agentId: string,
     takeoverSeq: number,
-  ): Promise<{ at: Date; cron?: string }[]> {
+  ): Promise<{ skipped: { at: Date; cron?: string }[]; stopped: string[] }> {
     const handbackSeq = sql`coalesce((select max(h.seq) from ${sessionEvents} h
       where h.agent_id = ${agentId} and h.type = 'viewport_handback' and h.seq < ${takeoverSeq}), 0)`;
     const rows = await this.db
@@ -661,6 +665,7 @@ export class EventStore {
         type: sessionEvents.type,
         at: sessionEvents.at,
         cron: sql<string | null>`${sessionEvents.payload}->'cron'->>'humanSchedule'`,
+        tasks: sql<string | null>`(${sessionEvents.payload}->'tasks')::text`,
       })
       .from(sessionEvents)
       .where(
@@ -671,10 +676,17 @@ export class EventStore {
         ),
       )
       .orderBy(asc(sessionEvents.seq));
-    const lastStopped = rows.findLastIndex((r) => r.type === "viewport_tasks_stopped");
-    return rows
-      .slice(lastStopped + 1)
-      .map((r) => ({ at: r.at, ...(r.cron ? { cron: r.cron } : {}) }));
+    const isStop = (r: (typeof rows)[number]) => r.type === "viewport_tasks_stopped";
+    const lastStopped = rows.findLastIndex((r) => isStop(r) && Number(r.seq) < takeoverSeq);
+    const since = rows.slice(lastStopped + 1);
+    return {
+      skipped: since
+        .filter((r) => !isStop(r))
+        .map((r) => ({ at: r.at, ...(r.cron ? { cron: r.cron } : {}) })),
+      stopped: since
+        .filter(isStop)
+        .flatMap((r) => (r.tasks ? (JSON.parse(r.tasks) as string[]) : [])),
+    };
   }
   /** A principal's display name by ref (a person's name, an agent's display name, else the handle); undefined if none. */
   async principalNameByRef(ref: string): Promise<string | undefined> {

@@ -622,6 +622,199 @@ test("a stop and take over whose viewport_takeover append fails is refused and s
   ]);
 });
 
+// A plain takeover pausing on tasks that started under it: begun mid-turn, the turn launched them before its interrupt.
+async function pausingOnTasks() {
+  await h.makeRuntime();
+  await openTurn();
+  await take();
+  h.driver.last.emit(ev.background(TWO_TASKS));
+  h.driver.last.emit(ev.end({ terminalReason: "aborted_streaming" }));
+  await h.rt.settled();
+  expect(takeover()).toMatchObject({ phase: "pausing", pausingFor: "tasks" });
+}
+const takeoverRows = async () =>
+  (await events()).filter((e) =>
+    ["viewport_takeover", "viewport_tasks_stopped", "viewport_handback"].includes(e.type),
+  );
+
+test("an upgrade while pausing stops the tasks and reaches held with no cancel notice", async () => {
+  await pausingOnTasks();
+  const seen: unknown[] = [];
+  h.rt.onTakeover((s, ended) => seen.push(ended ?? s?.phase));
+  const written = h.driver.last.sent.length;
+
+  expect(await take({ stopBackground: true })).toMatchObject({
+    by: BY,
+    phase: "pausing",
+    pausingFor: "tasks",
+  });
+  expect(stopTasks()).toEqual([
+    { kind: "control", cmd: "stop_task", arg: "t1" },
+    { kind: "control", cmd: "stop_task", arg: "t2" },
+  ]);
+  h.driver.last.emit(ev.taskFinished("t1", "stopped"), ev.taskFinished("t2", "stopped"));
+  await h.rt.settled();
+
+  expect(takeover()).toMatchObject({ phase: "held" });
+  expect(seen).toEqual(["held"]); // no cancelled end, no second begin
+  // One takeover row; the stop is recorded by its own row. No hand-back.
+  expect(await takeoverRows()).toEqual([
+    { type: "viewport_takeover", by: BY },
+    { type: "viewport_tasks_stopped", by: BY, tasks: ["npm run dev", "tail logs"] },
+  ]);
+  expect(await pendingNotices()).toEqual([]);
+  expect(h.driver.last.sent.length).toBe(written); // nothing flushed
+  expect(h.driver.starts).toHaveLength(1);
+  expect(h.driver.last.stopped).toBe(false);
+
+  // The hand-back names what the upgrade stopped.
+  await handBack();
+  await h.rt.settled();
+  const [first] = bodies(h.driver.last.sent.at(-1));
+  expect(first).toMatch(
+    new RegExp(
+      `^Or finished at your browser\\. ${PAUSED} These background tasks were stopped: \`npm run dev\`, \`tail logs\`\\. Or stopped them to take over your browser\\.$`,
+    ),
+  );
+});
+
+test("an upgrade from another user is refused driver_present", async () => {
+  await pausingOnTasks();
+  await expect(
+    h.rt.beginTakeover({ by: "<@other01|sam>", name: "Sam", stopBackground: true }),
+  ).rejects.toMatchObject({ code: "driver_present" });
+  expect(stopTasks()).toEqual([]);
+  expect(takeover()).toMatchObject({ by: BY, phase: "pausing", pausingFor: "tasks" });
+});
+
+test("a second take over by the same driver without stopBackground is still refused driver_present", async () => {
+  await pausingOnTasks();
+  await expect(take()).rejects.toMatchObject({ code: "driver_present" });
+  expect(stopTasks()).toEqual([]);
+});
+
+test("a repeated upgrade is idempotent: one stop_task per task and one stop_failed", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  try {
+    await pausingOnTasks();
+    const seen = endedSeen();
+    const first = await take({ stopBackground: true });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(await take({ stopBackground: true })).toEqual(first);
+    expect(stopTasks()).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(5_500); // 10 s after the first upgrade
+    await h.rt.settled();
+    expect(seen).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await h.rt.settled();
+    expect(seen).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("stop_failed after an upgrade ends the takeover as a fresh one, and closes its recorded row", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  try {
+    await pausingOnTasks();
+    const seen = endedSeen();
+    await take({ stopBackground: true });
+    h.driver.last.emit(ev.taskFinished("t1", "stopped"));
+    await h.rt.settled();
+    await vi.advanceTimersByTimeAsync(10_500);
+    await h.rt.settled();
+
+    expect(h.rt.takenOver()).toBe(false);
+    expect(seen).toEqual([
+      {
+        refused: "stop_failed",
+        background: [{ taskId: "t2", description: "tail logs", kind: "monitor" }],
+      },
+    ]);
+    expect(await takeoverRows()).toMatchObject([
+      { type: "viewport_takeover", by: BY },
+      { type: "viewport_tasks_stopped", by: BY, tasks: ["npm run dev"] },
+      { type: "viewport_handback", by: BY, driver: BY, reason: "cancelled" },
+    ]);
+    expect(await pendingNotices()).toEqual([
+      {
+        notice: "viewport_tasks_stopped",
+        body: "Or stopped `npm run dev` to take over your browser; the takeover didn't go ahead.",
+      },
+    ]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("an upgrade while the interrupt is still pending stops the tasks and holds once the turn ends too", async () => {
+  await h.makeRuntime();
+  await openTurn();
+  await take();
+  h.driver.last.emit(ev.background(TWO_TASKS));
+  await h.rt.settled();
+  expect(takeover()).toMatchObject({ phase: "pausing", pausingFor: "turn" });
+
+  expect(await take({ stopBackground: true })).toMatchObject({ pausingFor: "turn" });
+  expect(interrupts()).toHaveLength(1); // no second interrupt
+  expect(stopTasks()).toHaveLength(2);
+  h.driver.last.emit(ev.taskFinished("t1", "stopped"), ev.taskFinished("t2", "stopped"));
+  await h.rt.settled();
+  expect(takeover()).toMatchObject({ phase: "pausing", pausingFor: "turn" });
+  h.driver.last.emit(ev.end({ terminalReason: "aborted_streaming" }));
+  await h.rt.settled();
+  expect(takeover()).toMatchObject({ phase: "held" });
+  expect(await takeoverRows()).toEqual([
+    { type: "viewport_takeover", by: BY },
+    { type: "viewport_tasks_stopped", by: BY, tasks: ["npm run dev", "tail logs"] },
+  ]);
+});
+
+test("an upgrade with no task live any more is a no-op", async () => {
+  await h.makeRuntime();
+  await openTurn();
+  await take();
+  expect(await take({ stopBackground: true })).toMatchObject({
+    phase: "pausing",
+    pausingFor: "turn",
+  });
+  expect(stopTasks()).toEqual([]);
+  h.driver.last.emit(ev.end({ terminalReason: "aborted_streaming" }));
+  await h.rt.settled();
+  expect(takeover()).toMatchObject({ phase: "held" });
+  expect(await takeoverRows()).toEqual([{ type: "viewport_takeover", by: BY }]);
+});
+
+test("an upgrade that arrives once the takeover is held is refused driver_present and stops nothing", async () => {
+  await pausingOnTasks();
+  // The tasks end on their own and the takeover is held before the upgrade's job runs.
+  h.driver.last.emit(ev.taskFinished("t1"), ev.taskFinished("t2"));
+  await h.rt.settled();
+  expect(takeover()).toMatchObject({ phase: "held" });
+  await expect(take({ stopBackground: true })).rejects.toMatchObject({ code: "driver_present" });
+  expect(stopTasks()).toEqual([]);
+  // A task started under the held takeover isn't stopped either: held is never ended by a stop_failed.
+  h.driver.last.emit(ev.background(TWO_TASKS.slice(0, 1)));
+  await h.rt.settled();
+  await expect(take({ stopBackground: true })).rejects.toMatchObject({ code: "driver_present" });
+  expect(stopTasks()).toEqual([]);
+  expect(await takeoverRows()).toEqual([{ type: "viewport_takeover", by: BY }]);
+});
+
+test("an upgrade racing the tasks' own end leaves no task live and records the stop once", async () => {
+  await pausingOnTasks();
+  // Same tick: the tasks' end and the upgrade are queued together; the upgrade's job runs first.
+  h.driver.last.emit(ev.taskFinished("t1"), ev.taskFinished("t2"));
+  expect(await take({ stopBackground: true })).toMatchObject({ phase: "pausing" });
+  await h.rt.settled();
+  expect(takeover()).toMatchObject({ phase: "held" });
+  expect(stopTasks()).toHaveLength(2);
+  expect(await takeoverRows()).toEqual([
+    { type: "viewport_takeover", by: BY },
+    { type: "viewport_tasks_stopped", by: BY, tasks: ["npm run dev", "tail logs"] },
+  ]);
+});
+
 const interruptedRows = async () =>
   (await events()).filter((e) => e.type === "viewport_turn_interrupted");
 const interrupts = () => h.driver.last.controls.filter((c) => c.cmd === "interrupt");

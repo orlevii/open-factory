@@ -18,6 +18,12 @@ export type TakeoverState = {
   /** What a Stop and take over stopped, once recorded (`viewport_takeover.stoppedBackground`), for the hand-back notice. */
   stopped?: string[];
   /**
+   * A takeover begun without Stop and take over that its driver then upgraded while pausing: its `viewport_takeover`
+   * was recorded at begin, so what it stops is recorded as `viewport_tasks_stopped` once held, and a `stop_failed`
+   * closes it with `viewport_handback{cancelled}`.
+   */
+  upgraded?: boolean;
+  /**
    * The self-started turns interrupted during this takeover (`viewport_turn_interrupted`), for the hand-back notice
    * (D33): kept on the takeover itself, so one that ended `stop_failed` never leaks into a later takeover's notice.
    */

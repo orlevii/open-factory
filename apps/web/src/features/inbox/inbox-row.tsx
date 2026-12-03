@@ -1,4 +1,4 @@
-import { plainPreview } from "@open-factory/shared";
+import { plainPreview, senderHandle } from "@open-factory/shared";
 import { Link } from "@tanstack/react-router";
 import { CircleAlert } from "lucide-react";
 import { type ComponentProps, type MouseEvent, memo, type ReactNode, useMemo } from "react";
@@ -9,7 +9,7 @@ import { formatInboxTime } from "@/features/session/format";
 import { StatusLabel } from "@/features/tasks/status-label";
 import { TaskBadge } from "@/features/tasks/task-badge";
 import { skipFocusPreload } from "@/lib/row-nav";
-import { type InboxItem, isFullWidthNotice, senderHandle } from "./api";
+import { type InboxItem, isFullWidthNotice } from "./api";
 import { aboutOf, credentialLine } from "./credential-notice";
 
 const PREVIEW_MAX = 280;

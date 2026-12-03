@@ -147,10 +147,6 @@ export const postUndoReadAll = (readAt: string) =>
     schema: undoReadAllResponseSchema,
   });
 
-/** The sender's handle as the row copy writes it; `factory` for the factory's own items. */
-export const senderHandle = (from: InboxItem["from"]): string =>
-  from.kind === "factory" ? "factory" : from.handle;
-
 const fromAgent = (i: InboxItem) =>
   i.kind === "notice" && i.from.kind === "agent" ? i.from.ref : null;
 

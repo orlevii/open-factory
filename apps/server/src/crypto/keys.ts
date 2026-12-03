@@ -1,6 +1,6 @@
 import { hkdfSync } from "node:crypto";
 
-export type KeyPurpose = "better-auth" | "secret-encryption";
+export type KeyPurpose = "better-auth" | "secret-encryption" | "web-push" | `web-push/${number}`;
 const SALT = "open-factory/v1";
 
 /** The one place subkeys are derived from FACTORY_SECRET_KEY (HKDF-SHA256, 32 bytes). */

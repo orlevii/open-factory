@@ -7,6 +7,7 @@ export class EventBus {
   private readonly byAgent = new Map<string, Set<Listener>>();
   private readonly all = new Set<Listener>();
   private readonly byUser = new Map<string, Set<Listener>>();
+  private readonly taps = new Set<(userId: string | null, m: ServerMessage) => void>();
   private readonly closers = new Map<string, Set<() => void>>();
 
   subscribe(agentId: string, fn: Listener): () => void {
@@ -36,7 +37,15 @@ export class EventBus {
       if (s.size === 0 && this.byUser.get(userId) === s) this.byUser.delete(userId);
     };
   }
+  /** Sees every user-scoped (userId) and broadcast (null) message, for in-process consumers such as Web Push. */
+  tap(fn: (userId: string | null, m: ServerMessage) => void): () => void {
+    this.taps.add(fn);
+    return () => {
+      this.taps.delete(fn);
+    };
+  }
   publishToUser(userId: string, m: ServerMessage) {
+    for (const fn of this.taps) fn(userId, m);
     for (const fn of this.byUser.get(userId) ?? []) fn(m);
   }
   /** Registers a closer for one of the user's sockets (S10 §9.4); the returned function unregisters it. */
@@ -58,6 +67,7 @@ export class EventBus {
     return agentId === undefined ? this.all.size : (this.byAgent.get(agentId)?.size ?? 0);
   }
   publishAll(m: ServerMessage) {
+    for (const fn of this.taps) fn(null, m);
     for (const fn of this.all) fn(m);
   }
 }

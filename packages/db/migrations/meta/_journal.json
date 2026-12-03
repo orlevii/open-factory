@@ -316,6 +316,13 @@
       "when": 1796164289395,
       "tag": "0044_credential_generation",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1796243531526,
+      "tag": "0045_thin_charles_xavier",
+      "breakpoints": true
     }
   ]
 }

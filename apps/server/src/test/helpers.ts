@@ -13,6 +13,7 @@ import type { PasswordHasher } from "../auth/options.ts";
 import { type Config, hostSkillsDirOf, loadConfig } from "../config.ts";
 import type { Vault } from "../crypto/vault.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
+import { FakePushSender } from "../push/sender.ts";
 import type { FactorySettingsValues } from "../settings/factory-settings.ts";
 import { hashToken } from "../users/invites.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
@@ -54,6 +55,8 @@ export interface TestAppOptions {
   codexReadAuth?: AppDeps["codexReadAuth"];
   /** Written to the `factory_settings` row before the first boot only, not on `reopen()` (S10 §8.1). */
   factorySettings?: Partial<FactorySettingsValues>;
+  /** Stands in for the Web Push service; a recording `FakePushSender` answering 201 when absent. */
+  pushSender?: AppDeps["pushSender"];
 }
 
 /**
@@ -113,6 +116,7 @@ export async function makeTestApp(opts: TestAppOptions = {}) {
         : false,
       ...(o.harnesses ? { harnesses: o.harnesses } : {}),
       passwordHasher: testPasswordHasher,
+      pushSender: o.pushSender ?? new FakePushSender(),
       imageProbe: noImageInfo,
       ...(o.docker ? { docker: o.docker } : {}),
       ...(o.signInSpawn ? { signInSpawn: o.signInSpawn } : {}),

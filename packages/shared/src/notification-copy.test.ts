@@ -1,7 +1,10 @@
-import type { ChatRow, InboxItem } from "@open-factory/shared";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { refFor } from "@/test/refs";
-import { burstsOf, capTitle } from "./notification-copy";
+import type { ChatRow } from "./inbox.ts";
+import type { InboxItem } from "./messaging.ts";
+import { burstsOf, burstUrl, capTitle } from "./notification-copy.ts";
+
+// A stable fake ref per handle: these fixtures only need distinct, repeatable strings.
+const refFor = (handle: string) => handle.padEnd(8, "0").slice(0, 8);
 
 type ChatFixture = ChatRow;
 type ItemFixture = InboxItem;
@@ -199,25 +202,39 @@ describe("error bursts", () => {
 });
 
 describe("credential bursts", () => {
-  // The date is formatted in the browser's locale and zone (spec §5.1), so the expected day is too.
-  const day = (iso: string) =>
-    new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(new Date(iso));
   const EXPIRY = "2026-12-03T09:00:00.000Z";
+  const day = "Dec 3";
 
   test("an expiring credential says when it expires, and opens its settings row", () => {
-    const [b] = burstsOf({ chats: [], items: [credential("work", EXPIRY)] });
+    const [b] = burstsOf({ chats: [], items: [credential("work", EXPIRY)] }, { timeZone: "UTC" });
     expect(b).toMatchObject({
       key: "credential:work",
       title: 'Credential "work"',
-      body: `Expires ${day(EXPIRY)}`,
+      body: `Expires ${day}`,
       open: { to: "/settings/credentials", search: { credential: "work" } },
     });
   });
 
   test("a credential past its expiry says so with the same date", () => {
     vi.setSystemTime(new Date("2026-12-10T12:00:00.000Z"));
-    const [b] = burstsOf({ chats: [], items: [credential("work", EXPIRY)] });
-    expect(b?.body).toBe(`Expired ${day(EXPIRY)}`);
+    const [b] = burstsOf({ chats: [], items: [credential("work", EXPIRY)] }, { timeZone: "UTC" });
+    expect(b?.body).toBe(`Expired ${day}`);
+  });
+
+  test("a credential's date is written in the given time zone", () => {
+    const late = credential("work", "2026-12-14T23:30:00.000Z");
+    const bodyIn = (timeZone: string) =>
+      burstsOf({ chats: [], items: [late] }, { timeZone })[0]?.body;
+    expect(bodyIn("UTC")).toBe("Expires Dec 14");
+    expect(bodyIn("Asia/Tokyo")).toBe("Expires Dec 15");
+  });
+
+  test("Expired versus Expires follows the given now, not the clock", () => {
+    const items = [credential("work", EXPIRY)];
+    const at = (now: string) =>
+      burstsOf({ chats: [], items }, { now: Date.parse(now), timeZone: "UTC" })[0]?.body;
+    expect(at("2026-12-04T00:00:00.000Z")).toBe("Expired Dec 3");
+    expect(at("2026-12-01T00:00:00.000Z")).toBe("Expires Dec 3");
   });
 
   test("a credential with no expiry date notifies nothing", () => {
@@ -319,5 +336,16 @@ describe("plurals", () => {
     [2, "2 new messages"],
   ])("%i unread reads %s", (n, body) => {
     expect(burstsOf({ chats: [chat({ unread: n })], items: [] })[0]?.body).toBe(body);
+  });
+});
+
+describe("burstUrl", () => {
+  test.each([
+    [{ to: "/inbox" }, "/inbox"],
+    [{ to: "/agents/x/chat", search: { message: "m1" } }, "/agents/x/chat?message=m1"],
+    [{ to: "/tasks/T-1", search: { comment: 7, tab: "a b" } }, "/tasks/T-1?comment=7&tab=a+b"],
+    [{ to: "/inbox", search: {} }, "/inbox"],
+  ])("%j opens %s", (open, url) => {
+    expect(burstUrl(open)).toBe(url);
   });
 });

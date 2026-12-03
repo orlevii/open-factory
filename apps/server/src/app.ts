@@ -64,6 +64,10 @@ import { type PublishPrincipal, publishPrincipal } from "./principals/principal-
 import { principalById } from "./principals/principal-store.ts";
 import { ProfileIndex } from "./profiles/profile-index.ts";
 import { ProjectService } from "./projects/project-service.ts";
+import { Presence } from "./push/presence.ts";
+import { PushService } from "./push/push-service.ts";
+import { type PushSender, vapidSubject, webPushSender } from "./push/sender.ts";
+import { vapidKeys } from "./push/vapid.ts";
 import { agentsRoutes } from "./routes/agents.ts";
 import { authRoutes } from "./routes/auth.ts";
 import { claudeSignInRoutes } from "./routes/claude-sign-in.ts";
@@ -81,6 +85,7 @@ import { messagesRoutes } from "./routes/messages.ts";
 import { principalsRoutes } from "./routes/principals.ts";
 import { profilesRoutes } from "./routes/profiles.ts";
 import { projectsRoutes } from "./routes/projects.ts";
+import { pushRoutes } from "./routes/push.ts";
 import { schedulesRoutes } from "./routes/schedules.ts";
 import { secretsRoutes } from "./routes/secrets.ts";
 import { settingsRoutes } from "./routes/settings.ts";
@@ -125,6 +130,10 @@ declare module "fastify" {
     config: Config;
     runtimes: AgentRuntimes;
     bus: EventBus;
+    presence: Presence;
+    push: PushService;
+    /** Delivers Web Push messages (the push routes' Send a test uses it directly). */
+    pushSender: PushSender;
     store: EventStore;
     chat: ChatStore;
     vault: Vault;
@@ -202,6 +211,8 @@ export interface AppDeps {
   codexReadAuth?: typeof readAuthFile;
   /** better-auth's scrypt when absent; tests inject a cheap one. */
   passwordHasher?: PasswordHasher;
+  /** Delivers Web Push messages; the real `web-push` sender unless a test injects a fake. */
+  pushSender?: PushSender;
 }
 
 export function loggerOptions(config: Config) {
@@ -561,6 +572,24 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   app.decorate("store", store);
   app.decorate("chat", new ChatStore(deps.db));
   app.decorate("bus", bus);
+  const presence = new Presence(() => Date.now());
+  app.decorate("presence", presence);
+  // Web Push: the VAPID keys derive from the root secret; neither is ever logged.
+  const pushSender =
+    deps.pushSender ?? webPushSender(vapidKeys(config.secretKey), vapidSubject(config.publicUrl));
+  app.decorate("pushSender", pushSender);
+  const push = new PushService({
+    db: deps.db,
+    store,
+    agents,
+    bus,
+    presence,
+    sender: pushSender,
+    now: clock,
+    log: app.log,
+  });
+  app.decorate("push", push);
+  push.start();
   app.decorate("runtimes", runtimes);
   app.decorate("neighborhood", neighborhood);
   app.decorate("router", router);
@@ -679,6 +708,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   app.addHook("onClose", async () => {
     // A send still waiting for a boot that failed must not hold the agent listener open.
     router.close();
+    await push.stop();
     expiryCheck.stop();
     reaper.stop();
     uploadSweep.stop();
@@ -721,6 +751,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   await app.register(profilesRoutes);
   await app.register(kitsRoutes);
   await app.register(inboxRoutes);
+  await app.register(pushRoutes);
   await app.register(setupRoutes, { db: deps.db });
   await app.register(loopHoldsRoutes, {
     resume: new LoopResume({ store, guard: loopGuard, router, bus }),

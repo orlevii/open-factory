@@ -67,8 +67,10 @@ test("hub fans frames out to listeners; unsubscribe removes one; send follows th
     h.opts?.onOpen?.();
   });
   await screen.findByText("probe 1");
+  // The shell reports visibility as soon as the socket opens.
+  expect(h.sent).toEqual([{ type: "visibility", visible: true }]);
   expect(hub().send({ type: "ping" })).toBe(true);
-  expect(h.sent).toEqual([{ type: "ping" }]);
+  expect(h.sent).toEqual([{ type: "visibility", visible: true }, { type: "ping" }]);
 
   act(() => h.opts?.onMessage?.(frame("dev")));
   expect(a).toHaveBeenCalledWith(frame("dev"));

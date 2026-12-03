@@ -35,6 +35,7 @@ import { installFileDropGuard } from "@/lib/file-drop";
 import { invalidateLibrary, onLibraryChanged } from "@/lib/library";
 import { SESSION_GUARD_RETRIES, sessionQueryOptions } from "@/lib/session";
 import { installShortcuts } from "@/lib/shortcuts";
+import { reportVisibility } from "@/lib/visibility-report";
 import { connectWs, type WsConnection, type WsStatus } from "@/lib/ws";
 import { WsContext, type WsHub } from "@/lib/ws-context";
 
@@ -82,6 +83,7 @@ function AppLayout() {
   const turnOpen = useRef(new Map<string, boolean>());
   const usageTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const opened = useRef(false);
+  const stopVisibility = useRef<(() => void) | undefined>(undefined);
   useEffect(() => installShortcuts(), []);
   // A file dropped outside the composer never navigates away from the app (U3 §13.5).
   useEffect(() => installFileDropGuard(), []);
@@ -100,7 +102,13 @@ function AppLayout() {
         return Boolean(await qc.fetchQuery(sessionQueryOptions));
       },
       onUnauthenticated: () => navigate({ to: "/sign-in" }),
-      onStatus: setStatus,
+      onStatus: (s) => {
+        setStatus(s);
+        if (s !== "open") {
+          stopVisibility.current?.();
+          stopVisibility.current = undefined;
+        }
+      },
       onMessage: (m) => {
         // agent_status and supervisor frames are folded into the caches once per animation frame.
         enqueueStatusFrame(qc, m);
@@ -187,6 +195,9 @@ function AppLayout() {
         for (const fn of listeners.current) fn(m);
       },
       onOpen: () => {
+        // Every (re)connect reports again; the reporter of the previous socket stops first.
+        stopVisibility.current?.();
+        stopVisibility.current = reportVisibility({ send: (m) => connection.send(m) });
         setOpenCount((n) => n + 1);
         // A status frame dropped while the socket was down would leave "Restarting…" until reload.
         resetRestartLatch();
@@ -206,6 +217,8 @@ function AppLayout() {
     const removeFlush = installStatusFrameFlush();
     return () => {
       removeFlush();
+      stopVisibility.current?.();
+      stopVisibility.current = undefined;
       orgToasts.dispose();
       connection.close();
       conn.current = null;

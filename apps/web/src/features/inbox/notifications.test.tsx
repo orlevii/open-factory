@@ -1,4 +1,4 @@
-import type { ChatRow } from "@open-factory/shared";
+import { type Burst, burstsOf, type ChatRow } from "@open-factory/shared";
 import { act, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -6,7 +6,6 @@ import { json, mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
 import { alice, renderApp } from "@/test/render-app";
 import type { InboxItem } from "./api";
-import { type Burst, burstsOf } from "./notification-copy";
 import { BLOCKED_NOTE, Notifier, resetNotifier, useBrowserNotifications } from "./notifications";
 
 vi.mock("@/lib/auth-client", () => ({ authClient: { getSession: vi.fn() } }));

@@ -201,7 +201,7 @@ const WHAT_YOU_GET = (
     <p className="text-sm text-muted-foreground">
       Messages from agents, and Inbox items: mentions, errors, held conversations, credentials about
       to expire. One notification per agent, showing who and how many, never the message itself.
-      Nothing while Open Factory is open in front of you.
+      Nothing for the chat, task or agent you have open in front of you.
     </p>
   </section>
 );

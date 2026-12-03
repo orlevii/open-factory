@@ -33,9 +33,10 @@ export function webPushSender(keys: VapidKeys, subject: string): PushSender {
     async send(t, p) {
       const sub = { endpoint: t.endpoint, keys: { p256dh: t.p256dh, auth: t.auth } };
       try {
+        // Every push is a person waiting on a human, so "high": FCM defers "normal" for a sleeping Android app.
         const res = await sendNotification(sub, JSON.stringify(p), {
           TTL: 86_400,
-          urgency: "normal",
+          urgency: "high",
           vapidDetails,
         });
         return { status: res.statusCode };

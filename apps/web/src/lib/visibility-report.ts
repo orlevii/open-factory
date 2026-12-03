@@ -1,21 +1,53 @@
+import type { PushView } from "@open-factory/shared";
 import type { WsConnection } from "./ws";
 
 /** The server counts a visible report for 60 s; refreshing at half that survives one missed beat. */
 export const VISIBLE_REFRESH_MS = 30_000;
 
-/** Tells the server whether this window is visible: now, on every change, and every 30 s while visible. */
-export function reportVisibility(conn: Pick<WsConnection, "send">): () => void {
+/** The current view and a way to hear when it changes (the router's location). */
+export type ViewSource = {
+  current(): PushView | null;
+  subscribe(onChange: () => void): () => void;
+};
+
+const decode = (s: string) => {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+};
+
+/**
+ * What a path shows that a push can be about: an agent's chat, any other page of that agent, or a task. Every other
+ * page (Inbox, lists, settings) shows none, so it suppresses no push.
+ */
+export function viewOfPath(pathname: string): PushView | null {
+  const [first, id, page] = pathname.split("/").filter(Boolean).map(decode);
+  if (!id) return null;
+  if (first === "agents") return { kind: page === "chat" ? "chat" : "agent", agent: id };
+  if (first === "tasks") return { kind: "task", key: id };
+  return null;
+}
+
+/**
+ * Tells the server whether this window is visible and what it shows: now, on every visibility change or navigation,
+ * and every 30 s while visible.
+ */
+export function reportVisibility(conn: Pick<WsConnection, "send">, view: ViewSource): () => void {
   let timer: ReturnType<typeof setInterval> | undefined;
   const report = () => {
     const visible = document.visibilityState === "visible";
-    conn.send({ type: "visibility", visible });
+    conn.send({ type: "visibility", visible, view: view.current() });
     clearInterval(timer);
     timer = visible ? setInterval(report, VISIBLE_REFRESH_MS) : undefined;
   };
   report();
   document.addEventListener("visibilitychange", report);
+  const unsubscribe = view.subscribe(report);
   return () => {
     document.removeEventListener("visibilitychange", report);
+    unsubscribe();
     clearInterval(timer);
   };
 }

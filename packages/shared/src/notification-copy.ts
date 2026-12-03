@@ -1,5 +1,6 @@
 import type { ChatRow } from "./inbox.ts";
 import type { InboxItem } from "./messaging.ts";
+import type { PushView } from "./ws.ts";
 
 export type Burst = {
   key: string;
@@ -10,6 +11,8 @@ export type Burst = {
   itemIds: string[];
   open: { to: string; search?: Record<string, string | number> };
   resolved?: boolean;
+  /** The view that shows what the burst is about; a visible window on it suppresses the push. None: always pushed. */
+  shownOn?: PushView;
 };
 
 const PLURAL = new Intl.PluralRules("en");
@@ -46,6 +49,7 @@ const chatBurst = (c: ChatRow): Burst => {
     newestId: c.latest.messageId,
     itemIds: [],
     open: { to: `/agents/${agentRef}/chat`, search: { message: c.firstUnreadId } },
+    shownOn: { kind: "chat", agent: agentRef },
   };
 };
 
@@ -92,7 +96,9 @@ function itemBurst(
         resolved: hold.resumedAt !== null,
       };
     }
-    case "error":
+    case "error": {
+      // The item's link names the errored agent by ref; `about` is only its handle, for the title.
+      const agentRef = oldest.link.kind === "session" ? oldest.link.agentRef : undefined;
       return {
         key,
         tag,
@@ -100,11 +106,10 @@ function itemBurst(
         body: "Hit an error",
         newestId: newest.id,
         itemIds,
-        // The item's link names the errored agent by ref; `about` is only its handle, for the title.
-        open: {
-          to: oldest.link.kind === "session" ? `/agents/${oldest.link.agentRef}/session` : "/inbox",
-        },
+        open: { to: agentRef ? `/agents/${agentRef}/session` : "/inbox" },
+        ...(agentRef ? { shownOn: { kind: "agent", agent: agentRef } as const } : {}),
       };
+    }
     case "credential": {
       const credential = oldest.credential;
       if (!credential || credential.expiresAt === null) return undefined;
@@ -146,6 +151,7 @@ function itemBurst(
           to: `/tasks/${taskKey}`,
           ...(comment ? { search: { comment } } : {}),
         },
+        shownOn: { kind: "task", key: taskKey },
       };
     }
   }
@@ -176,6 +182,21 @@ export function burstsOf(
     if (burst) out.push(burst);
   }
   return out;
+}
+
+/**
+ * Whether a window on `window` shows what a burst shown on `burst` is about. An agent's chat is one of its pages, so
+ * it shows the agent's errors too; the agent's other pages do not show its chat.
+ */
+export function viewShows(window: PushView, burst: PushView): boolean {
+  switch (burst.kind) {
+    case "chat":
+      return window.kind === "chat" && window.agent === burst.agent;
+    case "agent":
+      return window.kind !== "task" && window.agent === burst.agent;
+    case "task":
+      return window.kind === "task" && window.key === burst.key;
+  }
 }
 
 /** The in-app URL a burst opens: its path, plus the search keys as an encoded query string. */

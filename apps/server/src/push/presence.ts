@@ -1,19 +1,23 @@
+import type { PushView } from "@open-factory/shared";
+
 /** A visible report counts this long; windows refresh it while they stay visible. */
 export const VISIBLE_TTL_MS = 60_000;
 
-/** Which windows (sockets) of a user are visible right now, by their last report. */
+type Report = { visible: boolean; view: PushView | null; at: number };
+
+/** What each window (socket) of a user shows, and whether it is visible, by its last report. */
 export class Presence {
-  private readonly reports = new Map<string, Map<string, { visible: boolean; at: number }>>();
+  private readonly reports = new Map<string, Map<string, Report>>();
 
   constructor(private readonly now: () => number) {}
 
-  set(userId: string, socketId: string, visible: boolean): void {
+  set(userId: string, socketId: string, visible: boolean, view: PushView | null): void {
     let sockets = this.reports.get(userId);
     if (!sockets) {
       sockets = new Map();
       this.reports.set(userId, sockets);
     }
-    sockets.set(socketId, { visible, at: this.now() });
+    sockets.set(socketId, { visible, view, at: this.now() });
   }
 
   drop(userId: string, socketId: string): void {
@@ -23,12 +27,12 @@ export class Presence {
     if (sockets.size === 0) this.reports.delete(userId);
   }
 
-  /** Visible reports younger than VISIBLE_TTL_MS. */
-  visibleCount(userId: string): number {
+  /** The views of visible reports younger than VISIBLE_TTL_MS, one per window that shows one. */
+  visibleViews(userId: string): PushView[] {
     const now = this.now();
-    let n = 0;
+    const out: PushView[] = [];
     for (const r of this.reports.get(userId)?.values() ?? [])
-      if (r.visible && now - r.at < VISIBLE_TTL_MS) n++;
-    return n;
+      if (r.visible && r.view && now - r.at < VISIBLE_TTL_MS) out.push(r.view);
+    return out;
   }
 }

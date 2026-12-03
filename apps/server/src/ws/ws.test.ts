@@ -40,21 +40,45 @@ test("cookie + matching origin: hello, then ping/pong, invalid message gets erro
   ws.close();
 });
 
-test("a visible frame from a socket counts for its user and closing the socket uncounts it", async () => {
+test("a visible frame's view counts for its user, its ref in canonical form, and closing the socket uncounts it", async () => {
   const { ws } = await open({ cookie: session.cookie, origin: TEST_ORIGIN });
   const userId = session.user.id;
-  ws.send(JSON.stringify({ type: "visibility", visible: true }));
-  await vi.waitFor(() => expect(t.app.presence.visibleCount(userId)).toBe(1));
+  ws.send(
+    JSON.stringify({
+      type: "visibility",
+      visible: true,
+      view: { kind: "chat", agent: "ABCD2345" },
+    }),
+  );
+  await vi.waitFor(() =>
+    expect(t.app.presence.visibleViews(userId)).toEqual([{ kind: "chat", agent: "abcd2345" }]),
+  );
   ws.close();
-  await vi.waitFor(() => expect(t.app.presence.visibleCount(userId)).toBe(0));
+  await vi.waitFor(() => expect(t.app.presence.visibleViews(userId)).toEqual([]));
+});
+
+test("a task view's key is reported in canonical form, and one that is not a task key shows nothing", async () => {
+  const { ws } = await open({ cookie: session.cookie, origin: TEST_ORIGIN });
+  const userId = session.user.id;
+  ws.send(
+    JSON.stringify({ type: "visibility", visible: true, view: { kind: "task", key: "t-2" } }),
+  );
+  await vi.waitFor(() =>
+    expect(t.app.presence.visibleViews(userId)).toEqual([{ kind: "task", key: "T-2" }]),
+  );
+  ws.send(
+    JSON.stringify({ type: "visibility", visible: true, view: { kind: "task", key: "nope" } }),
+  );
+  await vi.waitFor(() => expect(t.app.presence.visibleViews(userId)).toEqual([]));
+  ws.close();
 });
 
 test("a malformed visibility frame is a bad_message error", async () => {
   const { ws } = await open({ cookie: session.cookie, origin: TEST_ORIGIN });
   const reply = new Promise<unknown>((r) => ws.once("message", (d) => r(JSON.parse(String(d)))));
-  ws.send(JSON.stringify({ type: "visibility", visible: "yes" }));
+  ws.send(JSON.stringify({ type: "visibility", visible: true, view: { kind: "inbox" } }));
   expect(await reply).toMatchObject({ type: "error", code: "bad_message" });
-  expect(t.app.presence.visibleCount(session.user.id)).toBe(0);
+  expect(t.app.presence.visibleViews(session.user.id)).toEqual([]);
   ws.close();
 });
 

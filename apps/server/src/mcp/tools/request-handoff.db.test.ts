@@ -2,7 +2,9 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { AgentRuntime } from "../../agents/agent-runtime.ts";
 import { ev, FakeDriver, type FakeProcess } from "../../agents/testing/fake-driver.ts";
 import { sendAs } from "../../agents/testing/runtime-harness.ts";
+import { TaskStore } from "../../tasks/task-store.ts";
 import { makeTestApp, runtimeOf, signUp } from "../../test/helpers.ts";
+import { HandoffService } from "../../viewports/handoffs.ts";
 import { callTool, mcpCall } from "../testing/mcp-client.ts";
 
 // Viewport spec §6: request_handoff(to?, reason), the handoff_requests row and its Inbox item.
@@ -17,6 +19,8 @@ const tok: Record<string, string> = {};
 
 const RESULT = (name: string) =>
   `Requested: ${name} got an Inbox item. End your turn now. A human will take over your browser; you'll be woken with their hand-back note. Don't use the browser until then.`;
+const NO_HUMAN =
+  "There's no person up your reporting line to ask. Name one with `to`; list_peers lists them.";
 const REGISTER_FIRST =
   "Register your browser first: run `agent-browser stream status --json` and call register_viewport with its port";
 
@@ -128,11 +132,34 @@ test("without to, the first human up the line gets it", async () => {
 test("with no enabled human up the line it is a tool error", async () => {
   await h.sql`update agents set reports_to = ${sam.user.id} where id = ${ids.a as string}`;
   await h.sql`update users set disabled_at = now() where id = ${sam.user.id}`;
-  const r = await ask({ reason: "2FA code" });
-  expect(r.err).toBe(true);
-  expect(r.text).toMatch(/no person up your reporting line/i);
+  expect(await ask({ reason: "2FA code" })).toEqual({ err: true, text: NO_HUMAN });
   expect(await requests()).toEqual([]);
 });
+
+test("a human up the line who has no user row is the same no_human tool error", async () => {
+  // firstHumanUp found a human, but its user row is gone by the time the service reads it.
+  const svc = new HandoffService({
+    db: h.db,
+    store: h.app.store,
+    bus: h.app.bus,
+    viewports: { get: async () => ({}) as never },
+    tasks: { firstHumanUp: async () => "00000000-0000-0000-0000-000000000000" },
+    runtimes: () => h.app.runtimes,
+  });
+  await expect(svc.request(ids.a as string, { reason: "2FA code" })).rejects.toMatchObject({
+    code: "no_human",
+    message: NO_HUMAN,
+  });
+});
+
+test("a reports_to cycle with no human in it is no_human, not a hang", async () => {
+  await h.sql`update agents set reports_to = ${ids.lead as string} where id = ${ids.a as string}`;
+  await h.sql`update agents set reports_to = ${ids.top as string} where id = ${ids.lead as string}`;
+  await h.sql`update agents set reports_to = ${ids.a as string} where id = ${ids.top as string}`;
+  const tasks = new TaskStore({ db: h.db, clock: () => new Date() });
+  expect(await tasks.firstHumanUp(h.db, ids.a as string)).toBeNull();
+  expect(await ask({ reason: "2FA code" })).toEqual({ err: true, text: NO_HUMAN });
+}, 10_000);
 
 test.each(["an agent", "unknown", "a disabled human"])("naming %s is a tool error", async (who) => {
   if (who === "a disabled human")

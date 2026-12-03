@@ -34,6 +34,8 @@ export class HandoffRefusedError extends Error {
 export const REGISTER_FIRST =
   "Register your browser first: run `agent-browser stream status --json` and call register_viewport with its port";
 const LEAVE_OUT = "or leave `to` out for the first person up your reporting line";
+const NO_HUMAN =
+  "There's no person up your reporting line to ask. Name one with `to`; list_peers lists them.";
 
 type Target = { userId: string; ref: string; name: string };
 
@@ -205,14 +207,8 @@ export class HandoffService {
   private async target(agentId: string, to: string | undefined): Promise<Target> {
     if (to === undefined || !to.trim()) {
       const id = await this.d.tasks.firstHumanUp(this.d.db, agentId);
-      if (!id)
-        throw new HandoffRefusedError(
-          "no_human",
-          "There's no person up your reporting line to ask. Name one with `to`; list_peers lists them.",
-        );
-      const u = await this.user(id);
-      if (!u)
-        throw new HandoffRefusedError("no_human", "There's no person up your reporting line.");
+      const u = id ? await this.user(id) : undefined;
+      if (!u) throw new HandoffRefusedError("no_human", NO_HUMAN);
       return u;
     }
     const r = await resolveArg(this.d.db, to);

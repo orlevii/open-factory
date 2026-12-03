@@ -2,6 +2,7 @@ import net from "node:net";
 import type { Duplex } from "node:stream";
 import { WebSocket } from "ws";
 import type { DockerClient, ExecStream } from "../runtime/docker/client.ts";
+import { LABEL_AGENT_ID } from "../runtime/docker/containers.ts";
 import { bridgeDuplex, VIEWPORT_BRIDGE } from "./bridge.ts";
 
 export type ViewportTarget =
@@ -11,6 +12,8 @@ export type ViewportTarget =
       docker: Pick<DockerClient, "findContainer" | "execStream">;
       /** The agent's container name (`containerName(ref)`). */
       container: string;
+      /** The agent's id: a container under its name with another id label (or none) is never exec'd into. */
+      agentId: string;
       /** The bridge wrote to stderr: told once per stream, never with what it wrote. */
       onStderr?: () => void;
     };
@@ -75,6 +78,9 @@ const openDocker = async (
   } catch {
     throw new ViewportUnreachableError();
   }
+  // Someone else's container under the agent's name: the agent's own can't start while it's there (ContainerManager
+  // refuses), so its browser can't be reached; unreachable, not hibernated, since a wake won't bring it back.
+  if (info && info.labels[LABEL_AGENT_ID] !== t.agentId) throw new ViewportUnreachableError();
   if (!info?.running) throw new ViewportHibernatedError();
   let exec: ExecStream;
   try {

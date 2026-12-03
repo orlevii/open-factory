@@ -172,13 +172,18 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
     targets.set(request, { id: row.id, ref: row.ref, port: viewport.port });
   }
 
-  const targetOf = async (ref: string, log: FastifyRequest["log"]): Promise<ViewportTarget> =>
+  const targetOf = async (
+    ref: string,
+    agentId: string,
+    log: FastifyRequest["log"],
+  ): Promise<ViewportTarget> =>
     (await app.configStore.runtimeOf(ref)) === "local"
       ? { runtime: "local" }
       : {
           runtime: "docker",
           docker: opts.docker,
           container: containerName(ref),
+          agentId,
           // The agent only: whatever the bridge wrote could hold page or input text.
           onStderr: () => log.warn({ agent: ref }, "viewport bridge wrote to stderr"),
         };
@@ -247,7 +252,7 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
         let stream: Duplex;
         let docker = false;
         try {
-          const t = await targetOf(agent, log);
+          const t = await targetOf(agent, agentId, log);
           docker = t.runtime === "docker";
           // D11, defence in depth: a local agent's port that another live local agent holds is that agent's browser
           // (a port registered under another runtime, say). Both are refused until one re-registers: fail closed.

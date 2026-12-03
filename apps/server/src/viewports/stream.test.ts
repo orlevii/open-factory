@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { WebSocket } from "ws";
+import { LABEL_AGENT_ID } from "../runtime/docker/containers.ts";
 import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
 import { VIEWPORT_BRIDGE } from "./bridge.ts";
 import {
@@ -76,20 +77,24 @@ describe("openViewportStream", () => {
   );
 });
 
-/** A fake daemon with the agent's container, running or stopped. */
-const dockerWith = (running: boolean) => {
+/** A fake daemon with the agent's container (labelled with its id unless `labels` says otherwise), running or stopped. */
+const dockerWith = (
+  running: boolean,
+  labels: Record<string, string> = { [LABEL_AGENT_ID]: AGENT_ID },
+) => {
   const docker = new FakeDockerClient();
   dockers.push(docker);
   docker.containers.set(CONTAINER, {
     id: "c-box",
     name: CONTAINER,
     running,
-    labels: {},
+    labels,
     opts: {},
   });
   return docker;
 };
 const CONTAINER = "of-agent-box";
+const AGENT_ID = "agent-box-id";
 const dockers: FakeDockerClient[] = [];
 afterEach(() => {
   for (const d of dockers.splice(0)) d.killAll();
@@ -98,6 +103,7 @@ const dockerTarget = (docker: FakeDockerClient, onStderr?: () => void): Viewport
   runtime: "docker",
   docker,
   container: CONTAINER,
+  agentId: AGENT_ID,
   ...(onStderr ? { onStderr } : {}),
 });
 const execCalls = (docker: FakeDockerClient) =>
@@ -150,6 +156,18 @@ describe("openViewportStream for a Docker agent (the exec bridge)", () => {
       ViewportHibernatedError,
     );
     expect(docker.ops()).toEqual(["findContainer"]);
+  });
+
+  it("a running container with the agent's name but another agent's id label (or none) is never exec'd into", async () => {
+    for (const docker of [
+      dockerWith(true, { [LABEL_AGENT_ID]: "someone-else" }),
+      dockerWith(true, {}),
+    ]) {
+      await expect(openViewportStream(dockerTarget(docker), 35031)).rejects.toBeInstanceOf(
+        ViewportUnreachableError,
+      );
+      expect(docker.ops()).toEqual(["findContainer"]);
+    }
   });
 
   it("an exec that fails is unreachable, and its message carries no port or container", async () => {

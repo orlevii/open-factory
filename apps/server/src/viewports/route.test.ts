@@ -4,7 +4,7 @@ import type { ViewportServerMessage } from "@open-factory/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import WebSocket from "ws";
-import { containerName } from "../runtime/docker/containers.ts";
+import { containerName, LABEL_AGENT_ID } from "../runtime/docker/containers.ts";
 import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
 import { makeTestApp, runtimeOf, signUp, TEST_ORIGIN } from "../test/helpers.ts";
 import { UNKNOWN_REF } from "../test/principals.ts";
@@ -686,7 +686,13 @@ async function dockerAgentWithViewport(o: { running: boolean }) {
   await store.upsert(row.id, { kind: "agent-browser", port: f.port });
   const name = containerName(row.ref);
   const id = `c-box-${seq}`;
-  docker.containers.set(name, { id, name, running: o.running, labels: {}, opts: {} });
+  docker.containers.set(name, {
+    id,
+    name,
+    running: o.running,
+    labels: { [LABEL_AGENT_ID]: row.id },
+    opts: {},
+  });
   return { id: row.id, ref: row.ref, handle: row.handle, fake: f, containerId: id };
 }
 /** The fake daemon's calls about one container since `from`. */
@@ -778,7 +784,13 @@ async function dockerAgentHalfOpen(o: { status?: boolean } = {}) {
   await store.upsert(row.id, { kind: "agent-browser", port: server.port });
   const name = containerName(row.ref);
   const id = `c-half-${seq}`;
-  docker.containers.set(name, { id, name, running: true, labels: {}, opts: {} });
+  docker.containers.set(name, {
+    id,
+    name,
+    running: true,
+    labels: { [LABEL_AGENT_ID]: row.id },
+    opts: {},
+  });
   return { id: row.id, ref: row.ref, handle: row.handle, server, containerId: id };
 }
 

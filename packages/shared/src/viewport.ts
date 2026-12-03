@@ -4,7 +4,9 @@ import { handbackReasonSchema } from "./events.ts";
 
 /** Viewport spec §4.2: the factory's own viewport protocol. Browsers never see a source's upstream messages. */
 
-const coord = z.number().finite().min(-1e6).max(1e6);
+/** A mouse coordinate or wheel delta's bound, either way. */
+export const VIEWPORT_COORD_MAX = 1e6;
+const coord = z.number().finite().min(-VIEWPORT_COORD_MAX).max(VIEWPORT_COORD_MAX);
 
 export const VIEWPORT_MAX_FPS = 30;
 export const VIEWPORT_NOTE_MAX = 500;
@@ -12,6 +14,9 @@ export const VIEWPORT_DEVICE_MAX = 60;
 export const VIEWPORT_KEY_MAX = 32;
 export const VIEWPORT_CODE_MAX = 32;
 export const VIEWPORT_TEXT_MAX = 8;
+/** The page line's limits (§4.2): the relay cuts an upstream title and URL to these before they reach the wire. */
+export const VIEWPORT_TITLE_MAX = 512;
+export const VIEWPORT_URL_MAX = 2048;
 
 const modifiers = z.number().int().min(0).max(15);
 
@@ -78,13 +83,20 @@ export const viewportServerMessageSchema = z.discriminatedUnion("type", [
     width: z.number().int().positive(),
     height: z.number().int().positive(),
   }),
-  z.object({ type: z.literal("page"), url: z.string(), title: z.string() }),
+  z.object({
+    type: z.literal("page"),
+    url: z.string().max(VIEWPORT_URL_MAX),
+    title: z.string().max(VIEWPORT_TITLE_MAX),
+  }),
   z.object({ type: z.literal("source"), connected: z.boolean() }),
   z.object({
     type: z.literal("control"),
     phase: viewportPhaseSchema,
     driver: z.object({ ref: z.string(), name: z.string(), since: z.string() }).nullable(),
     you: z.enum(["viewer", "driver"]),
+    /** The server's clock when this was sent: the client measures its own clock's offset from it, so the idle
+     *  countdown and the elapsed times never depend on the client's clock being right. */
+    now: z.string().optional(),
     idleAt: z.string().optional(),
     pausingFor: viewportPausingForSchema.optional(),
     /** A Stop and take over is stopping the agent's background work (the runtime's `stopping`), while pausing. */
@@ -103,6 +115,9 @@ export const viewportServerMessageSchema = z.discriminatedUnion("type", [
       .optional(),
   }),
   z.object({ type: z.literal("handed_back"), by: z.string(), reason: handbackReasonSchema }),
-  z.object({ type: z.literal("error"), code: z.enum(["bad_message", "not_driver", "pausing"]) }),
+  z.object({
+    type: z.literal("error"),
+    code: z.enum(["bad_message", "not_driver", "pausing", "hand_back_failed"]),
+  }),
 ]);
 export type ViewportServerMessage = z.infer<typeof viewportServerMessageSchema>;

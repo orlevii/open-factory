@@ -106,6 +106,16 @@ describe("viewport server protocol", () => {
     expect(s.safeParse({ ...m, stopping: 1 }).success).toBe(false);
     expect(s.safeParse({ ...m, stopping: [{ taskId: "t1" }] }).success).toBe(false);
   });
+  test("a page title over 512 chars or a URL over 2048 chars is refused", () => {
+    const p = {
+      type: "page",
+      url: `https://a.test/${"u".repeat(2048 - 15)}`,
+      title: "t".repeat(512),
+    };
+    expect(s.safeParse(p).success).toBe(true);
+    expect(s.safeParse({ ...p, title: "t".repeat(513) }).success).toBe(false);
+    expect(s.safeParse({ ...p, url: `${p.url}u` }).success).toBe(false);
+  });
   test("a frame and an error parse", () => {
     expect(s.safeParse({ type: "frame", seq: 1, jpeg: "AA", width: 1, height: 2 }).success).toBe(
       true,

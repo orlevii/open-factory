@@ -1,5 +1,5 @@
 import { type Db, schema } from "@open-factory/db";
-import { type Burst, burstsOf, burstUrl } from "@open-factory/shared";
+import { type Burst, burstsOf, burstUrl, viewShows } from "@open-factory/shared";
 import { and, eq, gt, notInArray } from "drizzle-orm";
 import type { AgentService } from "../agents/agent-service.ts";
 import type { EventBus } from "../agents/event-bus.ts";
@@ -33,8 +33,9 @@ const hostOf = (endpoint: string): string => {
 };
 
 /**
- * Pushes a user's notification bursts to their devices while none of their windows is visible (spec §5). A burst
- * is new when any of its ids was not seen before; what was seen (or suppressed) is recorded either way.
+ * Pushes a user's new notification bursts to all their devices, except a burst that one of their visible windows
+ * shows (spec §5, Slack model): that one is suppressed on every device. A burst is new when any of its ids was not
+ * seen before; what was sent or suppressed is recorded as seen either way, so a later id pushes again.
  */
 export class PushService {
   private unsubscribe: (() => void) | undefined;
@@ -107,9 +108,13 @@ export class PushService {
     );
     // Ids and keys do not depend on the zone: any zone's list says which bursts are new.
     const fresh = await this.record(userId, [...(copy.values().next().value?.values() ?? [])]);
-    if (fresh.length === 0 || this.d.presence.visibleCount(userId) > 0) return;
+    const views = this.d.presence.visibleViews(userId);
+    const due = fresh.filter(
+      ({ shownOn }) => shownOn === undefined || !views.some((v) => viewShows(v, shownOn)),
+    );
+    if (due.length === 0) return;
 
-    const sends = fresh.flatMap((burst) =>
+    const sends = due.flatMap((burst) =>
       subs.flatMap((sub) => {
         const b = copy.get(sub.timeZone)?.get(burst.key);
         return b && sub.p256dh && sub.auth ? [{ sub, b }] : [];

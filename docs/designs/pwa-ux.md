@@ -98,8 +98,8 @@ What you get
 Messages from agents, and Inbox items: mentions,
 errors, held conversations, credentials about to expire.
 One notification per agent, showing who and how many,
-never the message itself. Nothing while Open Factory
-is open in front of you.
+never the message itself. Nothing for the chat, task
+or agent you have open in front of you.
 
 Other devices
 Pixel 8 · Chrome            Last notified 2 days ago
@@ -257,7 +257,18 @@ Test on a real iPhone and a real Android phone; emulators lie about safe areas a
 Opens exactly what `Burst.open` opens today: chat at `/agents/:ref/chat?message=<firstUnreadId>`, `/inbox?item=`, `/agents/:ref/session`, `/settings/credentials?credential=`, `/tasks/:key?comment=`. The worker focuses an existing app window and routes it there, or opens a new one at that URL; it never opens a second window when one exists. The notification closes on click. Needs `data: { url }` from the same `Burst.open`.
 
 ### Two constraints the technical side should know, which affect the experience
-1. **Every push must show a notification** (iOS Safari requires it, Chrome shows a generic one when you don't, and Safari revokes subscriptions that abuse it). So "no push while a window is visible" has to be decided by the **server before sending** (it needs to know a window is visible, e.g. a short-lived "visible" flag from each window), not by the worker discarding the push. If it can't be sure, send: a duplicate lock-screen line is better than a revoked subscription.
+1. **Every push must show a notification** (iOS Safari requires it, Chrome shows a generic one when you don't, and Safari revokes subscriptions that abuse it). So "no push for what you are looking at" has to be decided by the **server before sending** (each window reports, over its socket, whether it is visible and what it shows; a report lasts 60 s), not by the worker discarding the push. If it can't be sure, send: a duplicate lock-screen line is better than a revoked subscription.
+
+### What a visible window suppresses (Slack model)
+A push is suppressed only for what the user is actually looking at; everything else is pushed, even while a laptop is open on something else.
+- **Chat message from agent A:** suppressed only while a visible window is on A's chat (`/agents/A/chat`). A's session, config, files or usage pages do not suppress it.
+- **Task mention on T:** suppressed only while a visible window is on that task (`/tasks/T`). A window on another task does not.
+- **Agent error (agent_errored) for A:** suppressed while a visible window is on any of A's pages (`/agents/A/…`: chat, session, config, files, usage).
+- **Everything else** (held loops, credentials, and any new or unknown kind of burst) is never suppressed: it defaults to push.
+- The Inbox, lists, settings and every other page suppress nothing. A hidden window (or a report older than 60 s, or a closed socket) suppresses nothing.
+- A match in **any** visible window suppresses the burst on **all** of the user's devices: if you are reading A's chat on the laptop, your phone doesn't buzz for it either.
+- The laptop's own browser is a subscribed device too: it shows an OS notification for a burst when it is open on a different view.
+- Only what was suppressed counts as seen. A suppressed burst doesn't push later on its own, but its next new message or item does; something you didn't see always pushes.
 2. **Doubles on one device:** when this device has push on and a tab is open but hidden, today's in-tab notifier would also fire. Both must use the same `tag` per burst so the second replaces the first silently; or the tab notifier defers to push when the device is subscribed. Either way the user sees one notification.
 Also, **lock-screen notifications can't be cleared remotely** (a "clear" would itself need a visible push on iOS). Today the tab closes a notification when the item is read elsewhere; push can't. Accept it: tapping a stale one opens the target, which now shows as read. The design makes no promise otherwise.
 
@@ -278,7 +289,7 @@ Also, **lock-screen notifications can't be cleared remotely** (a "clear" would i
 > the Theme group, **Notifications** (always; shows On, Off, Blocked or Install first, and opens a right sheet), **Install app** (only where the browser can install and the app isn't installed), **Your account** and Sign out.
 
 **c) Components → add after User menu:**
-> - **Notifications sheet:** a right sheet with no Save (its switch takes effect at once). **This device** has the switch (graphite, never orange), a one-line help text that changes with the state (off, turning on, on, blocked, install first, unsupported, failed, stopped), and Send a test. **What you get** states the copy rule: who and how many, never message text, nothing while the app is open in front of you. **Other devices**, only when there are any, lists each by derived name and last-notified time with Remove (immediate, a toast without Undo). Signing out removes this device's subscription.
+> - **Notifications sheet:** a right sheet with no Save (its switch takes effect at once). **This device** has the switch (graphite, never orange), a one-line help text that changes with the state (off, turning on, on, blocked, install first, unsupported, failed, stopped), and Send a test. **What you get** states the copy rule: who and how many, never message text, nothing for the chat, task or agent you have open in front of you. **Other devices**, only when there are any, lists each by derived name and last-notified time with Remove (immediate, a toast without Undo). Signing out removes this device's subscription.
 > - **Install and notify strip:** one line on the page background with a `rule` hairline, no box, no icon, shown at the top of the Inbox on mobile only, on first paint only, after the second day of use. It offers Install, then (in the installed app only) Turn on notifications; never both. Not now hides it for 14 days, the second time for good; installing or deciding ends it. It never appears in the installed app's chat or composer. It never animates.
 > - **Offline page** (`offline.html`, the one cached asset): the loading mark's unlit track, "Can't reach your factory", one line of help and a primary Retry. It carries its own inline theme script and tokens and uses the system font where Archivo isn't available. No orange.
 > - **Installed app (standalone):** the page header's plate extends under the status bar (`env(safe-area-inset-top)`, `black-translucent`); controls respect the safe areas; the shell sets `overscroll-behavior: none`.

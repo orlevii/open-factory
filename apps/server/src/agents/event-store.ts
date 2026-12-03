@@ -1925,13 +1925,14 @@ export class EventStore {
   async unreadChats(userId: string): Promise<UnreadChat[]> {
     const fa = alias(agents, "fa");
     const fp = alias(principals, "fp");
-    // A chat message is from its agent. A factory notice (`system`, also an item of kind `message`) has no sender, so
-    // it never groups.
+    // A chat message is from its agent. A factory notice (`system`, also an item of kind `message`) never groups, even
+    // one with a sender (a `handoff_requested` notice is from the agent that asked): only `kind = 'message'` counts.
     const from = eq(fa.id, messages.fromId);
     const unread = and(
       eq(inboxItems.userId, userId),
       isNull(inboxItems.readAt),
       eq(inboxItems.kind, "message"),
+      eq(messages.kind, "message"),
     );
     const [counts, latest, oldest] = await Promise.all([
       this.db
@@ -2018,7 +2019,8 @@ export class EventStore {
 
   /**
    * Marks the user's unread chat messages from the agent `ref`, created at or before `upTo`, read with one stamp.
-   * `null` for an unknown ref. Mentions, task events and items from other agents are untouched.
+   * `null` for an unknown ref. Mentions, task events, factory notices (a `handoff_requested` one is from the agent too:
+   * it stays unread until its request resolves) and items from other agents are untouched.
    */
   async markReadFrom(
     userId: string,
@@ -2040,7 +2042,10 @@ export class EventStore {
           sql`${inboxItems.createdAt} <= ${upTo}::timestamptz`,
           inArray(
             inboxItems.messageId,
-            this.db.select({ id: messages.id }).from(messages).where(eq(messages.fromId, agent.id)),
+            this.db
+              .select({ id: messages.id })
+              .from(messages)
+              .where(and(eq(messages.fromId, agent.id), eq(messages.kind, "message"))),
           ),
         ),
       )
@@ -2067,7 +2072,10 @@ export class EventStore {
     return r?.n ?? 0;
   }
 
-  /** Unread `message`-kind inbox items per sending agent ref (mentions, task events and factory items excluded). */
+  /**
+   * Unread `message`-kind inbox items per sending agent ref: chat messages only (mentions, task events and factory
+   * notices excluded, a `handoff_requested` notice from the agent included).
+   */
   async unreadByAgent(userId: string): Promise<Record<string, number>> {
     const fa = alias(principals, "fa");
     const rows = await this.db
@@ -2080,6 +2088,7 @@ export class EventStore {
           eq(inboxItems.userId, userId),
           isNull(inboxItems.readAt),
           eq(inboxItems.kind, "message"),
+          eq(messages.kind, "message"),
         ),
       )
       .groupBy(fa.ref);

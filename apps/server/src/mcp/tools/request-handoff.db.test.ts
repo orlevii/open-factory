@@ -299,3 +299,46 @@ test("a takeover the restart left open is handed back at boot and resolves the r
   expect((await itemsOf(sam.user.id))[0]?.read_at).toBeTruthy();
   expect(next.app.runtimes.byId(ids.a as string)?.live().handoff).toBeUndefined();
 });
+
+// The handoff item is a `system` message with a sender (the agent): it is a notice, never one of the agent's chats.
+const chatFromA = async () => {
+  const r = await callTool(url, tok.a as string, "send_message", { to: ["@sam"], body: "hello" });
+  expect(r.isError).toBeFalsy();
+};
+
+test("a handoff item is not an unread chat from its agent", async () => {
+  await ask({ to: "@sam", reason: "Log in to X" });
+  const aRef = h.seededRef("a");
+  expect((await h.app.store.unreadChats(sam.user.id)).find((c) => c.ref === aRef)).toBeUndefined();
+  await chatFromA();
+  const chat = (await h.app.store.unreadChats(sam.user.id)).find((c) => c.ref === aRef);
+  const [, msg] = await itemsOf(sam.user.id);
+  expect(chat).toMatchObject({
+    unread: 1,
+    firstUnreadId: msg?.message_id,
+    latest: { messageId: msg?.message_id, preview: "hello" },
+  });
+});
+
+test("a handoff item doesn't count toward its agent's unread badge", async () => {
+  await ask({ to: "@sam", reason: "Log in to X" });
+  expect(await h.app.store.unreadByAgent(sam.user.id)).toEqual({});
+  await chatFromA();
+  expect(await h.app.store.unreadByAgent(sam.user.id)).toEqual({ [h.seededRef("a")]: 1 });
+});
+
+test("opening the agent's chat doesn't mark its open handoff item read", async () => {
+  await ask({ to: "@sam", reason: "Log in to X" });
+  await chatFromA();
+  const r = await h.app.inject({
+    method: "POST",
+    url: `/api/inbox/read-from/${h.seededRef("a")}`,
+    headers: { cookie: sam.cookie },
+    payload: { upTo: new Date(Date.now() + 1000).toISOString() },
+  });
+  expect(r.statusCode).toBe(200);
+  expect(r.json()).toMatchObject({ marked: 1 });
+  const [handoff, chat] = await itemsOf(sam.user.id);
+  expect(handoff).toMatchObject({ notice: "handoff_requested", read_at: null });
+  expect(chat?.read_at).toBeTruthy();
+});

@@ -35,7 +35,8 @@ export type StopFrom = "watching" | "pausing";
  * from this window's own takeover while pausing, the relay upgrades that takeover in place (§4.3), so
  * nothing is handed back first. Cancel drops the refusal.
  *
- * It never asks to stop no tasks, nor to upgrade a takeover that has stopped pausing: when both lists are
+ * It never sends with no source (the browser isn't connected): its action then only closes it. It never
+ * asks to stop no tasks, nor to upgrade a takeover that has stopped pausing: when both lists are
  * empty (a refusal naming none, or the tasks finished while it was open), or a confirm opened while
  * pausing finds this window no longer pausing as the driver (held, ended, moved), it closes without
  * sending anything.
@@ -96,7 +97,8 @@ export function StopConfirm({
       confirmLabel={`Stop ${n} ${n === 1 ? "task" : "tasks"} and take over`}
       pendingLabel="Stopping…"
       onConfirm={() => {
-        if (!open) return;
+        // With no source there is nothing to take over: the action closes the confirm, sending nothing.
+        if (!open || state.source !== "live") return;
         actions.takeOver({ stopBackground: true });
         onConfirmed();
       }}

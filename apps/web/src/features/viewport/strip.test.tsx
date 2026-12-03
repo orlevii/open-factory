@@ -691,6 +691,7 @@ test("the old window of a Drive here says Moved to another window, then shows it
 
 test("a refusal for background work is no strip line: it opens the Stop confirm", () => {
   setup(<Viewport.Strip />);
+  serve({ type: "source", connected: true });
   const background = [{ taskId: "t1", kind: "shell", description: "npm run dev" }];
   serve({ type: "refused", code: "background_work", background });
   // Behind the modal confirm the strip is hidden from the tree: its notice line stays empty.
@@ -703,13 +704,16 @@ test("a refusal for background work is no strip line: it opens the Stop confirm"
 
 // --- Stop and take over while pausing (spec §8.2, §8.4) ---
 
-const pausingForTasks = (who: "driver" | "viewer") =>
+/** A takeover waiting on background work, with the browser connected (a stop needs a source). */
+const pausingForTasks = (who: "driver" | "viewer") => {
+  serve({ type: "source", connected: true });
   control({
     phase: "pausing",
     driver: { ...(who === "driver" ? me : ada), since: ago(1_000) },
     you: who,
     pausingFor: "tasks",
   });
+};
 const stopConfirm = () => screen.getByRole("alertdialog", { name: "Stop Dev's background work?" });
 const openStopConfirm = async () => {
   await userEvent.click(within(strip()).getByRole("button", { name: "Stop and take over…" }));
@@ -786,6 +790,7 @@ const placeholder = () => strip().querySelector("[data-strip-primary] [data-stri
 
 test("after confirming, the driver reads the designer's line, the clock goes on, and Cancel has focus", async () => {
   setup(<Viewport.Strip />, LIVE);
+  serve({ type: "source", connected: true });
   const since = ago(70_500);
   control({ phase: "pausing", driver: { ...me, since }, you: "driver", pausingFor: "tasks" });
   expect(within(strip()).getByText(`${stillRunning} · 1:10`)).toBeInTheDocument();

@@ -658,6 +658,33 @@ test("a refusal's confirm says Stop 1 task for one task and sends stopBackground
   expect(sent()).toEqual([{ type: "take_over", stopBackground: true, device: expect.any(String) }]);
 });
 
+test("a background_work refusal that arrives with no source opens no confirm", async () => {
+  setup();
+  watch();
+  serve({ type: "source", connected: false });
+  serve({
+    type: "refused",
+    code: "background_work",
+    background: [{ taskId: "t9", kind: "monitor", description: "Watch the deploy" }],
+  });
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  // Nor later, once the source is back: the refusal was never kept.
+  serve({ type: "source", connected: true });
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
+test("the Stop confirm's action is inert once the source is gone", async () => {
+  setup({ tasks: LIVE });
+  watch();
+  await userEvent.click(within(strip()).getByRole("button", { name: "Take over" }));
+  const dialog = screen.getByRole("alertdialog");
+  serve({ type: "source", connected: false });
+  await userEvent.click(
+    within(dialog).getByRole("button", { name: /^Stop \d tasks? and take over$/ }),
+  );
+  expect(sent()).toEqual([]);
+});
+
 test("a refusal naming no task with no live task doesn't open a Stop 0 tasks confirm", async () => {
   setup({ tasks: [] });
   watch();

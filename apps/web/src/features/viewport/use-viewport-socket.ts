@@ -102,6 +102,8 @@ export function apply(prev: ViewportState, m: ViewportServerMessage): ViewportSt
     case "refused":
       switch (m.code) {
         case "background_work":
+          // No source, nothing to take over: no Stop confirm opens (now or once the source is back).
+          if (prev.source !== "live") return prev;
           return {
             ...prev,
             backgroundRefusal: { tasks: m.background ?? [], at: new Date().toISOString() },

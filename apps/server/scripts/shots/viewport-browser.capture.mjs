@@ -100,11 +100,12 @@ export default {
       await page.evaluate(() =>
         document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined,
       );
+      // The hint reads so only once the frame lost focus. On a phone (a coarse pointer) it is in the page but
+      // hidden, so there it is waited for as attached.
+      const phone = (page.viewportSize()?.width ?? 1280) < 500;
       await page
         .getByText("Click the page to type")
-        .or(page.getByText("is paused while you"))
-        .first()
-        .waitFor();
+        .waitFor(phone ? { state: "attached" } : undefined);
     }),
     shot("driving-focused", async (page) => {
       // The frame with focus (its 2px signal ring): the keys go to the browser.

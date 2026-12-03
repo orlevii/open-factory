@@ -1,5 +1,5 @@
 import type { HandbackReason, PausingFor } from "@open-factory/shared";
-import type { TakeoverRefusal } from "./errors.ts";
+import type { TakeoverBackgroundTask, TakeoverRefusal } from "./errors.ts";
 
 /**
  * A viewport takeover (spec §5.1-§5.2), in memory only: a human holds the agent's browser. `pausing` until the agent is
@@ -20,7 +20,10 @@ export type TakeoverState = {
   device?: string;
 };
 
-/** How a takeover ended: a hand-back, or a refusal after it began (a Stop and take over whose tasks didn't stop). */
+/**
+ * How a takeover ended: a hand-back, or a refusal after it began (a Stop and take over whose tasks didn't stop), with
+ * the tasks still live ("Couldn't stop <task>"; empty when they all stopped but the takeover couldn't be recorded).
+ */
 export type TakeoverEnded =
   | { reason: HandbackReason }
-  | { refused: Extract<TakeoverRefusal, "stop_failed"> };
+  | { refused: Extract<TakeoverRefusal, "stop_failed">; background: TakeoverBackgroundTask[] };

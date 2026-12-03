@@ -452,7 +452,15 @@ test("a task that doesn't finish in 10s refuses stop_failed and clears the takeo
     await vi.advanceTimersByTimeAsync(1_500);
     await h.rt.settled();
 
-    expect(seen).toEqual([{ refused: "stop_failed" }]);
+    expect(seen).toEqual([
+      {
+        refused: "stop_failed",
+        background: [
+          { taskId: "t1", description: "npm run dev", kind: "shell" },
+          { taskId: "t2", description: "tail logs", kind: "monitor" },
+        ],
+      },
+    ]);
     expect(h.rt.takenOver()).toBe(false);
     expect(takeover()).toBeUndefined();
     expect(h.rt.live().status).not.toBe("paused");
@@ -474,6 +482,10 @@ test("on stop_failed the tasks that did stop are recorded and the agent is told"
     await idle();
     h.driver.last.emit(ev.background(TWO_TASKS));
     await h.rt.settled();
+    const seen: unknown[] = [];
+    h.rt.onTakeover((_s, ended) => {
+      if (ended) seen.push(ended);
+    });
     await take({ stopBackground: true });
     h.driver.last.emit(ev.taskFinished("t1", "stopped"));
     await h.rt.settled();
@@ -481,6 +493,13 @@ test("on stop_failed the tasks that did stop are recorded and the agent is told"
     await h.rt.settled();
 
     expect(h.rt.takenOver()).toBe(false);
+    // The refusal names only the task that didn't stop.
+    expect(seen).toEqual([
+      {
+        refused: "stop_failed",
+        background: [{ taskId: "t2", description: "tail logs", kind: "monitor" }],
+      },
+    ]);
     expect((await events()).filter((e) => e.type === "viewport_tasks_stopped")).toEqual([
       { type: "viewport_tasks_stopped", by: BY, tasks: ["npm run dev"] },
     ]);
@@ -499,6 +518,46 @@ test("on stop_failed the tasks that did stop are recorded and the agent is told"
   } finally {
     vi.useRealTimers();
   }
+});
+
+test("a stop and take over whose viewport_takeover append fails is refused and still records what it stopped", async () => {
+  await h.makeRuntime();
+  await idle();
+  h.driver.last.emit(ev.background(TWO_TASKS));
+  await h.rt.settled();
+  const seen: unknown[] = [];
+  h.rt.onTakeover((_s, ended) => {
+    if (ended) seen.push(ended);
+  });
+  await take({ stopBackground: true });
+  const real = h.store.append.bind(h.store);
+  const append = vi
+    .spyOn(h.store, "append")
+    .mockImplementation((agentId, turnId, event, tx) =>
+      event.type === "viewport_takeover"
+        ? Promise.reject(new Error("db down"))
+        : real(agentId, turnId, event, tx),
+    );
+  try {
+    h.driver.last.emit(ev.taskFinished("t1", "stopped"), ev.taskFinished("t2", "stopped"));
+    await h.rt.settled();
+  } finally {
+    append.mockRestore();
+  }
+
+  expect(h.rt.takenOver()).toBe(false);
+  expect(seen).toEqual([{ refused: "stop_failed", background: [] }]);
+  const evs = await events();
+  expect(evs.some((e) => e.type === "viewport_takeover")).toBe(false);
+  expect(evs.filter((e) => e.type === "viewport_tasks_stopped")).toEqual([
+    { type: "viewport_tasks_stopped", by: BY, tasks: ["npm run dev", "tail logs"] },
+  ]);
+  expect(await pendingNotices()).toEqual([
+    {
+      notice: "viewport_tasks_stopped",
+      body: "Or stopped `npm run dev`, `tail logs` to take over your browser; the takeover didn't go ahead.",
+    },
+  ]);
 });
 
 test("Codex: take over with an open turn sends turn interrupt", async () => {

@@ -70,6 +70,7 @@ import {
   SelfCommandPendingError,
   type StartFix,
   StopCronsError,
+  type TakeoverBackgroundTask,
   TakeoverRefusedError,
 } from "./errors.ts";
 import type { EventBus } from "./event-bus.ts";
@@ -1303,16 +1304,12 @@ export class AgentRuntime {
           "driver_present",
           `${this.takeover.name} already has @${this.agent.handle}'s browser.`,
         );
-      if (this.nonAmbient() > 0 && !t.stopBackground) {
-        const background = this.bg
-          .view(() => undefined, false)
-          .map(({ taskId, description, kind }) => ({ taskId, description, kind }));
+      if (this.nonAmbient() > 0 && !t.stopBackground)
         throw new TakeoverRefusedError(
           "background_work",
           `@${this.agent.handle} has background work running.`,
-          background,
+          this.liveBackground(),
         );
-      }
       const state: TakeoverState = {
         by: t.by,
         name: t.name,
@@ -1344,7 +1341,9 @@ export class AgentRuntime {
       if (proc && state.stopping) await this.stopTasksForTakeover(proc, state);
       const pausingFor = this.pausingFor();
       if (pausingFor) state.pausingFor = pausingFor;
-      else state.phase = "held"; // quiet at once (no process, errored, rate-limited or idle)
+      // Quiet at once (no process, errored, rate-limited or idle). A Stop and take over is held only by
+      // `updateTakeover` (at the end of this job), which records it.
+      else if (!state.stopping) state.phase = "held";
       this.notifyTakeover();
       this.publishQueue(); // queued items now read "paused"
       this.publishStatus();
@@ -1404,21 +1403,12 @@ export class AgentRuntime {
    */
   private async stopTasksTimedOut(state: TakeoverState) {
     if (this.takeover !== state || !state.stopping || this.nonAmbient() === 0) return;
-    const live = new Set(this.bg.view(() => undefined, false).map((t) => t.taskId));
-    const stopped = state.stopping.filter((t) => !live.has(t.taskId)).map((t) => t.description);
-    this.endStopFailed(); // first: a failed write below must not leave the agent held
+    const live = this.liveBackground();
+    const liveIds = new Set(live.map((t) => t.taskId));
+    const stopped = state.stopping.filter((t) => !liveIds.has(t.taskId)).map((t) => t.description);
+    this.endStopFailed(live); // first: a failed write below must not leave the agent held
     try {
-      if (stopped.length) {
-        await this.append(this.openTurnId, {
-          type: "viewport_tasks_stopped",
-          by: state.by,
-          tasks: stopped,
-        });
-        await this.addNotice(
-          "viewport_tasks_stopped",
-          notices.viewportTasksStopped({ name: state.name, tasks: stopped }),
-        );
-      }
+      await this.recordTasksStopped(state, stopped);
       await this.flush();
     } catch (err) {
       if (this.proc) await this.onJobFailure(this.proc, err);
@@ -1426,11 +1416,31 @@ export class AgentRuntime {
     }
   }
 
-  /** A Stop and take over refused `stop_failed` after it began: the takeover is cleared and every hold lifts. */
-  private endStopFailed() {
+  /** The live non-ambient background tasks, as a takeover refusal names them. */
+  private liveBackground(): TakeoverBackgroundTask[] {
+    return this.bg
+      .view(() => undefined, false)
+      .map(({ taskId, description, kind }) => ({ taskId, description, kind }));
+  }
+
+  /** What a refused Stop and take over did stop: `viewport_tasks_stopped` and the passive notice. Nothing if none. */
+  private async recordTasksStopped(state: TakeoverState, tasks: string[]) {
+    if (!tasks.length) return;
+    await this.append(this.openTurnId, { type: "viewport_tasks_stopped", by: state.by, tasks });
+    await this.addNotice(
+      "viewport_tasks_stopped",
+      notices.viewportTasksStopped({ name: state.name, tasks }),
+    );
+  }
+
+  /**
+   * A Stop and take over refused `stop_failed` after it began, naming the tasks still live: the takeover is cleared and
+   * every hold lifts.
+   */
+  private endStopFailed(background: TakeoverBackgroundTask[]) {
     this.clearStopTaskTimer();
     this.takeover = undefined;
-    this.notifyTakeover({ refused: "stop_failed" });
+    this.notifyTakeover({ refused: "stop_failed", background });
     this.slots.takeoverEnded(this.agent.id); // a wake queued behind the takeover goes ahead
     this.publishQueue(); // queued items no longer read "paused"
     this.publishStatus();
@@ -1484,7 +1494,8 @@ export class AgentRuntime {
     const t = this.takeover;
     if (!t || t.phase === "held") return;
     const pausingFor = this.pausingFor();
-    if (pausingFor === t.pausingFor) return;
+    // A Stop and take over quiet already at its begin has no `pausingFor` yet, but still has to be recorded.
+    if (pausingFor === t.pausingFor && !(pausingFor === undefined && t.stopping)) return;
     if (pausingFor === undefined && t.stopping) {
       this.clearStopTaskTimer();
       try {
@@ -1496,7 +1507,14 @@ export class AgentRuntime {
         // Not recorded, so not on: boot reconcile could never close it.
         this.d.log.error({ err, agent: this.agent.handle }, "recording a takeover failed");
         if (this.takeover !== t) return;
-        this.endStopFailed();
+        this.endStopFailed([]);
+        // The tasks did stop: best effort, as on the timeout.
+        await this.recordTasksStopped(
+          t,
+          t.stopping.map((s) => s.description),
+        ).catch((e) =>
+          this.d.log.error({ err: e, agent: this.agent.handle }, "stop_failed bookkeeping failed"),
+        );
         await this.flush().catch((e) =>
           this.d.log.error(
             { err: e, agent: this.agent.handle },

@@ -84,7 +84,7 @@ export class FakeProcess implements HarnessProcess {
     if (this.done || this.failWrites) throw new ProcessNotRunningError();
     this.writes.push({ kind: "send", messages });
   }
-  async control(cmd: "compact" | "clear" | "interrupt", arg?: string) {
+  async control(cmd: "compact" | "clear" | "interrupt" | "stop_task", arg?: string) {
     if (this.done || this.failWrites) throw new ProcessNotRunningError();
     this.writes.push({ kind: "control", cmd, ...(arg ? { arg } : {}) });
   }

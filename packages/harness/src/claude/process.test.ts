@@ -129,6 +129,34 @@ test("compact writes /compact with focus and marks the mapper so a failure is ma
   await p.stop({ graceMs: 2000 });
 });
 
+test("stop_task writes a stop_task control request with the task id", async () => {
+  const fake = createFakeClaude({ scenario: "long-tool" });
+  const p = createClaudeDriver({ transports: { local: localTransport } }).start(spec(fake.bin), {});
+  await p.control("stop_task", "task-1");
+  const stdin = () =>
+    fake
+      .log()
+      .filter((e) => e.kind === "stdin")
+      .map((e) => (e.kind === "stdin" ? JSON.parse(e.line) : null));
+  await vi.waitFor(() =>
+    expect(stdin().some((l) => l.request?.subtype === "stop_task")).toBe(true),
+  );
+  const stop = stdin().find((l) => l.request?.subtype === "stop_task");
+  expect(stop).toMatchObject({
+    type: "control_request",
+    request: { subtype: "stop_task", task_id: "task-1" },
+  });
+  expect(typeof stop.request_id).toBe("string");
+  await p.stop({ graceMs: 2000 });
+});
+
+test("stop_task without a task id rejects", async () => {
+  const fake = createFakeClaude({ scenario: "long-tool" });
+  const p = createClaudeDriver({ transports: { local: localTransport } }).start(spec(fake.bin), {});
+  await expect(p.control("stop_task")).rejects.toThrow("stop_task needs a task id");
+  await p.stop({ graceMs: 2000 });
+});
+
 test("interrupt writes a control_request", async () => {
   const fake = createFakeClaude({ scenario: "long-tool" });
   const p = createClaudeDriver({ transports: { local: localTransport } }).start(spec(fake.bin), {});

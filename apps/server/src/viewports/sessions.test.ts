@@ -458,6 +458,122 @@ describe("Stop and take over while pausing (upgrade)", () => {
     expect(ada.of("error")).toEqual([{ type: "error", code: "pausing" }]);
     expect(ada.inputs).toEqual([]);
   });
+
+  test("stopBackground from the driver's socket while driving changes nothing", async () => {
+    rt.next = "held";
+    const ada = await attach(ADA);
+    await send(ada, { type: "take_over" });
+    expect(ada.control()).toMatchObject({ phase: "driving", you: "driver" });
+    await send(ada, { type: "take_over", stopBackground: true });
+
+    expect(rt.begins).toHaveLength(1);
+    expect(ada.control()).toMatchObject({ phase: "driving", you: "driver" });
+  });
+
+  /**
+   * The runtime ended the takeover (its 10 s stop timer) just before the upgrade's job ran: the upgrade starts a
+   * fresh Stop and take over, and the old takeover's `stop_failed` is queued behind the upgrade step.
+   */
+  const upgradeAfterRuntimeEnd = async () => {
+    const { ada, bob } = await pausingForTasks();
+    await advance(10_000);
+    const since = new Date(T0.getTime() + 10_000).toISOString();
+    const upgrading = sessions.handle(AGENT, ada.socketId, {
+      type: "take_over",
+      stopBackground: true,
+    });
+    rt.endFromRuntime({ refused: "stop_failed", background: WATCHER });
+    await upgrading;
+    await sessions.settled(AGENT);
+    return { ada, bob, since };
+  };
+
+  test("an upgrade that finds the takeover gone adopts the fresh one as the drive", async () => {
+    const { ada, bob, since } = await upgradeAfterRuntimeEnd();
+
+    expect(rt.upgrades).toEqual([]);
+    expect(rt.takeover).toMatchObject({ by: mention(ADA), phase: "pausing" });
+    expect(ada.control()).toMatchObject({
+      phase: "pausing",
+      pausingFor: "tasks",
+      you: "driver",
+      driver: { ref: "adaref", since },
+    });
+    expect(bob.control()).toMatchObject({ phase: "pausing", you: "viewer", driver: { since } });
+    for (const v of [ada, bob]) expect(v.of("handed_back")).toEqual([]);
+
+    // A relay driver owns it: held through the events, and the new drive's idle timer hands it back.
+    rt.hold();
+    await sessions.settled(AGENT);
+    expect(ada.control()).toMatchObject({ phase: "driving", you: "driver" });
+    answerPings(ada, bob);
+    await advance(10 * MIN);
+    expect(rt.ends).toEqual([{ by: "@factory", reason: "idle" }]);
+  });
+
+  test("the old takeover's stop_failed after an adoption is told but ends nothing", async () => {
+    const { ada, bob } = await upgradeAfterRuntimeEnd();
+
+    // The first stop did fail: the driver hears it, after the new drive's control.
+    expect(ada.of("refused")).toEqual([
+      {
+        type: "refused",
+        code: "stop_failed",
+        background: [{ taskId: "t1", kind: "monitor", description: "watcher" }],
+      },
+    ]);
+    const refusedAt = ada.sent.findIndex((m) => m.type === "refused");
+    expect(ada.sent.slice(0, refusedAt).at(-1)).toMatchObject({
+      type: "control",
+      phase: "pausing",
+    });
+    expect(bob.of("refused")).toEqual([]);
+    expect(rt.ends).toEqual([]);
+    expect(ada.control()).toMatchObject({ phase: "pausing", you: "driver" });
+    expect(bob.control()).toMatchObject({ phase: "pausing", driver: { ref: "adaref" } });
+  });
+
+  test("a stop_failed reaches every socket of the driver's user, and no one else", async () => {
+    const { ada, bob } = await pausingForTasks();
+    const phone = await attach(ADA);
+    rt.endFromRuntime({ refused: "stop_failed", background: WATCHER });
+    await sessions.settled(AGENT);
+
+    for (const v of [ada, phone]) expect(v.of("refused")).toHaveLength(1);
+    expect(bob.of("refused")).toEqual([]);
+  });
+
+  test("a stop_failed during the grace is told to the driver's user on a reattach within 30 s", async () => {
+    const { ada, bob } = await pausingForTasks();
+    answerPings(bob);
+    ada.detach();
+    await sessions.settled(AGENT);
+    rt.endFromRuntime({ refused: "stop_failed", background: WATCHER });
+    await sessions.settled(AGENT);
+    expect(bob.control()).toMatchObject({ phase: "watching" });
+    expect(bob.of("refused")).toEqual([]);
+
+    await advance(20_000);
+    const cy = await attach(CY);
+    expect(cy.of("refused")).toEqual([]);
+    const again = await attach(ADA);
+    expect(again.control()).toMatchObject({ phase: "watching" });
+    expect(again.of("refused")).toHaveLength(1);
+    // Told once.
+    const twice = await attach(ADA);
+    expect(twice.of("refused")).toEqual([]);
+  });
+
+  test("a grace stop_failed is not told after 30 s", async () => {
+    const { ada } = await pausingForTasks();
+    ada.detach();
+    await sessions.settled(AGENT);
+    rt.endFromRuntime({ refused: "stop_failed", background: WATCHER });
+    await sessions.settled(AGENT);
+    await advance(31_000);
+    const again = await attach(ADA);
+    expect(again.of("refused")).toEqual([]);
+  });
 });
 
 describe("input", () => {

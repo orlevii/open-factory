@@ -686,6 +686,128 @@ test.each([
   expect(screen.queryByRole("alertdialog")).toBeNull();
 });
 
+const confirmStop = async () => {
+  const dialog = await openStopConfirm();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Stop 2 tasks and take over" }));
+  await vi.waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+};
+const stillRunning = "Pausing Dev… its background work is still running";
+
+test("after confirming, the strip says the stop is under way and no longer offers it", async () => {
+  setup(<Viewport.Strip />, LIVE);
+  control({
+    phase: "pausing",
+    driver: { ...me, since: ago(12_500) },
+    you: "driver",
+    pausingFor: "tasks",
+  });
+  await confirmStop();
+  expect(within(strip()).getByText("Stopping Dev's background work… · 0:12")).toBeInTheDocument();
+  expect(within(strip()).queryByText(/still running/)).toBeNull();
+  expect(buttons()).toEqual(["Cancel"]);
+});
+
+test.each([
+  {
+    when: "the takeover holds",
+    change: () =>
+      control({ phase: "driving", driver: { ...me, since: ago(1_000) }, you: "driver" }),
+  },
+  {
+    when: "the takeover ends",
+    change: () => control({ phase: "watching", driver: null, you: "viewer" }),
+  },
+  {
+    when: "the stop failed",
+    change: () =>
+      serve({
+        type: "refused",
+        code: "stop_failed",
+        background: [{ taskId: "t1", kind: "shell", description: "pnpm dev" }],
+      }),
+  },
+])("the stop-requested line clears when $when", async (c) => {
+  setup(<Viewport.Strip />, LIVE);
+  pausingForTasks("driver");
+  await confirmStop();
+  expect(buttons()).toEqual(["Cancel"]);
+  c.change();
+  // The next pause for tasks (or this one, still shown) offers the stop again.
+  pausingForTasks("driver");
+  expect(within(strip()).getByText(stillRunning)).toBeInTheDocument();
+  expect(buttons()).toEqual(["Stop and take over…", "Cancel"]);
+});
+
+test("the stop-requested line clears once the live summary lists no task", async () => {
+  setup(<Viewport.Strip />, LIVE);
+  pausingForTasks("driver");
+  await confirmStop();
+  await liveTasks([]);
+  expect(within(strip()).getByText(stillRunning)).toBeInTheDocument();
+  await liveTasks(LIVE);
+  expect(buttons()).toEqual(["Stop and take over…", "Cancel"]);
+});
+
+test("a Stop and take over from watching shows the stop under way once it is pausing", async () => {
+  setup(<Viewport.Strip />, LIVE);
+  control({ phase: "watching", driver: null, you: "viewer" });
+  await userEvent.click(within(strip()).getByRole("button", { name: "Take over" }));
+  await userEvent.click(
+    within(stopConfirm()).getByRole("button", { name: "Stop 2 tasks and take over" }),
+  );
+  expect(sent()).toEqual([{ type: "take_over", stopBackground: true }]);
+  await vi.waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  pausingForTasks("driver");
+  expect(within(strip()).getByText("Stopping Dev's background work…")).toBeInTheDocument();
+  expect(buttons()).toEqual(["Cancel"]);
+});
+
+test("a refused Stop and take over from watching leaves no stop-requested line behind", async () => {
+  setup(<Viewport.Strip />, LIVE);
+  control({ phase: "watching", driver: null, you: "viewer" });
+  await userEvent.click(within(strip()).getByRole("button", { name: "Take over" }));
+  await userEvent.click(
+    within(stopConfirm()).getByRole("button", { name: "Stop 2 tasks and take over" }),
+  );
+  await vi.waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  serve({ type: "refused", code: "driver_present" });
+  // A later plain takeover of its own that waits on the tasks offers the stop.
+  pausingForTasks("driver");
+  expect(buttons()).toEqual(["Stop and take over…", "Cancel"]);
+});
+
+test.each([
+  {
+    when: "the takeover holds",
+    change: () =>
+      control({ phase: "driving", driver: { ...me, since: ago(1_000) }, you: "driver" }),
+    focused: () => screen.getByRole("application", { name: "Dev's browser" }),
+  },
+  {
+    when: "the takeover ends",
+    change: () => control({ phase: "watching", driver: null, you: "viewer" }),
+    focused: () => within(strip()).getByRole("button", { name: "Take over" }),
+  },
+  {
+    when: "the tasks finish",
+    change: () => liveTasks([]),
+    focused: () => within(strip()).getByRole("button", { name: "Cancel" }),
+  },
+])("a Stop confirm that closes itself when $when leaves focus in the view", async (c) => {
+  setup(
+    <>
+      <Viewport.Strip />
+      <Viewport.Frame />
+    </>,
+    LIVE,
+  );
+  pausingForTasks("driver");
+  await openStopConfirm();
+  await c.change();
+  await vi.waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  await vi.waitFor(() => expect(c.focused()).toHaveFocus());
+});
+
 test("a stop_failed while pausing says which task didn't stop, then the strip is watching", async () => {
   setup(<Viewport.Strip />, LIVE);
   pausingForTasks("driver");

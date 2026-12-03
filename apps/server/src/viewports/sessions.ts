@@ -17,6 +17,8 @@ export const PING_MS = 20_000;
 const PINGS_MISSED_TO_CLOSE = 2;
 /** An automatic hand-back whose write failed is tried again after this. */
 const RETRY_MS = 30_000;
+/** A `stop_failed` that found the driver in its grace is told to that user's next socket within this. */
+const PENDING_REFUSAL_MS = 30_000;
 const FACTORY = "@factory";
 
 export type ViewerUser = { id: string; ref: string; name: string };
@@ -91,6 +93,8 @@ type Driver = {
   idle?: Timer;
   graceUntil?: number;
   grace?: Timer;
+  /** An upgrade found this takeover gone and adopted the runtime's fresh one as a new driver (see `upgrade`). */
+  replaced?: boolean;
 };
 
 type Socket = { v: ViewerHandle; ping?: Timer; outstanding: boolean; missed: number };
@@ -109,6 +113,8 @@ type Session = {
 const toWireBackground = (b: TakeoverBackgroundTask[]) =>
   b.map(({ taskId, kind, description }) => ({ taskId, kind, description }));
 
+type Refused = Extract<ViewportServerMessage, { type: "refused" }>;
+
 /**
  * Viewport spec §4.3: one control session per agent, in memory. It owns the driver, the idle and grace timers, the
  * pings, and the takeover handshake with the runtime. Everything for one agent runs in order on one promise chain, so
@@ -118,6 +124,11 @@ const toWireBackground = (b: TakeoverBackgroundTask[]) =>
 export class ViewportSessions {
   private readonly sessions = new Map<string, Session>();
   private readonly chains = new Map<string, Promise<void>>();
+  /** Per agent: a `stop_failed` no socket of the driver's user heard (the grace), kept for their next attach. */
+  private readonly pendingRefusals = new Map<
+    string,
+    { userId: string; msg: Refused; until: number }
+  >();
   private readonly clock: SessionClock;
 
   constructor(private readonly d: ViewportSessionsDeps) {
@@ -252,6 +263,11 @@ export class ViewportSessions {
     }
     v.send(this.control(s, v.socketId));
     this.viewersChanged(s);
+    const pending = this.pendingRefusals.get(agentId);
+    if (pending && pending.userId === v.user.id) {
+      this.pendingRefusals.delete(agentId);
+      if (this.clock.now() < pending.until) v.send(pending.msg);
+    }
   }
 
   /** The socket is gone: closed by the client, or by us after missed pongs or an ended agent. */
@@ -360,26 +376,19 @@ export class ViewportSessions {
       return;
     }
     // A close of the asker's socket meanwhile is queued behind this step, and starts the grace.
-    const nd: Driver = {
-      user: v.user,
-      socketId: v.socketId,
-      since: state.since.toISOString(),
-      ...(msg.device ? { device: msg.device } : {}),
-      held: state.phase === "held",
-      ...(state.pausingFor ? { pausingFor: state.pausingFor } : {}),
-      idleAt: 0,
-      idleWarned: false,
-    };
-    s.driver = nd;
-    this.armIdle(s, nd);
-    s.viewersKey = undefined;
-    this.broadcast(s);
+    this.startDrive(s, v, state, msg.device);
   }
 
   /**
    * Stop and take over from the driver's own socket while pausing (§4.3, §5.2): the runtime upgrades the open takeover
    * in place, so the drive stays as it is (same driver, `pausing`); `held` or a `stop_failed` end comes through the
    * runtime's events. A refusal (it was held meanwhile) changes nothing here: the drive goes on.
+   *
+   * The runtime may have ended the takeover just before this job ran (its 10 s stop timer; that `ended` event is
+   * queued behind this step). It then starts a fresh Stop and take over for this user's explicit request, told apart
+   * by its `since`. That one is adopted as a new driver on this socket, as a fresh take over would be: new timers,
+   * and the old takeover's queued events find their driver replaced, so they end nothing (its `stop_failed` is still
+   * told, see `runtimeEvent`).
    */
   private async upgrade(s: Session, d: Driver, v: ViewerHandle) {
     let state: TakeoverState;
@@ -396,7 +405,29 @@ export class ViewportSessions {
       v.send(this.control(s, v.socketId));
       return;
     }
-    if (s.driver === d) this.applyState(s, d, state);
+    if (s.driver !== d) return;
+    if (state.since.toISOString() === d.since) return this.applyState(s, d, state);
+    this.endDrive(s, d);
+    d.replaced = true;
+    this.startDrive(s, v, state, d.device);
+  }
+
+  /** A takeover the runtime began for this socket's user becomes the drive: timers armed, everyone told. */
+  private startDrive(s: Session, v: ViewerHandle, state: TakeoverState, device?: string) {
+    const nd: Driver = {
+      user: v.user,
+      socketId: v.socketId,
+      since: state.since.toISOString(),
+      ...(device ? { device } : {}),
+      held: state.phase === "held",
+      ...(state.pausingFor ? { pausingFor: state.pausingFor } : {}),
+      idleAt: 0,
+      idleWarned: false,
+    };
+    s.driver = nd;
+    this.armIdle(s, nd);
+    s.viewersKey = undefined;
+    this.broadcast(s);
   }
 
   /** "Drive here": the driver's own user takes the drive to another socket. No hand-back; both timers restart. */
@@ -473,14 +504,16 @@ export class ViewportSessions {
     // An event about a driver already ended here (and maybe replaced) is stale for the current one.
     const d = at && at !== s.driver ? undefined : s.driver;
     if (ended && "refused" in ended) {
-      if (!d) return;
-      const sock = d.socketId ? s.sockets.get(d.socketId) : undefined;
-      this.endDrive(s, d);
-      sock?.v.send({
+      const refused: Refused = {
         type: "refused",
         code: ended.refused,
         background: toWireBackground(ended.background),
-      });
+      };
+      // The takeover an upgrade replaced (see `upgrade`): its stop did fail, but the new drive goes on.
+      if (at?.replaced) return this.tellUser(s, at.user, refused);
+      if (!d) return;
+      this.endDrive(s, d);
+      this.tellUser(s, d.user, refused);
       this.broadcast(s);
       this.release(s);
       return;
@@ -498,6 +531,26 @@ export class ViewportSessions {
       return;
     }
     if (state && d) this.applyState(s, d, state);
+  }
+
+  /**
+   * A refusal for the driver's user reaches each of their sockets (§4.3: "the driver's socket(s)"). With none open
+   * (the grace) it waits for their next attach, for a while.
+   */
+  private tellUser(s: Session, user: ViewerUser, msg: Refused) {
+    let told = false;
+    for (const { v } of s.sockets.values())
+      if (v.user.id === user.id) {
+        v.send(msg);
+        told = true;
+      }
+    if (told) this.pendingRefusals.delete(s.agentId);
+    else
+      this.pendingRefusals.set(s.agentId, {
+        userId: user.id,
+        msg,
+        until: this.clock.now() + PENDING_REFUSAL_MS,
+      });
   }
 
   /** A phase change of the current takeover (pausing → held, or what it waits for) reaches every socket. */

@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useCallback, useRef, useState } from "react";
 import { sessionQueryOptions } from "@/lib/session";
 import { StripHandBack } from "./hand-back-form";
-import { StopConfirm, type StopFrom } from "./stop-confirm";
+import { StopConfirm, type StopFrom, useLiveTasks } from "./stop-confirm";
 import { StripNotice } from "./strip-notice";
 import {
   agentName,
@@ -63,6 +63,29 @@ export function stripVariant(
 
 const toSelfRef = (s: { user: { ref: string } } | null) => s?.user.ref;
 
+/** This window confirmed a Stop and take over: `sawPausing` once its takeover was seen pausing, and the
+ *  notice showing when it was sent (a newer one may be its answer). */
+type StopAsked = { sawPausing: boolean; noticeId?: number };
+
+/**
+ * The stop-requested latch for one drive: it holds while the takeover it asked for is pausing (or, sent
+ * from watching, until it is), and clears on any other phase, a `stop_failed` or another answer while
+ * not pausing, or once the live summary lists no task.
+ */
+function nextStopAsked(
+  asked: StopAsked | null,
+  state: ViewportState,
+  liveTasks: number,
+): StopAsked | null {
+  if (!asked) return null;
+  const pausing = state.you === "driver" && state.phase === "pausing";
+  const notice = state.notice && state.notice.id !== asked.noticeId ? state.notice : undefined;
+  if (liveTasks === 0 || notice?.kind === "stop_failed") return null;
+  if (pausing) return asked.sawPausing ? asked : { ...asked, sawPausing: true };
+  if (asked.sawPausing || state.phase !== "watching" || notice) return null;
+  return asked;
+}
+
 /**
  * The control strip (design 10, amendment C): one row on the ground with a rule under it, no plate or
  * tint. It shows exactly one state, the primary slot keeping its width across them, and under it the
@@ -74,10 +97,20 @@ export function Strip() {
   const [handingBack, setHandingBack] = useState(false);
   const [stopFrom, setStopFrom] = useState<StopFrom | null>(null);
   const closeStop = useCallback(() => setStopFrom(null), []);
+  const [stopAsked, setStopAsked] = useState<StopAsked | null>(null);
+  const liveTasks = useLiveTasks(meta.agent.ref).length;
   const returnFocus = useRef(false);
+  const sectionRef = useRef<HTMLElement>(null);
   const driving = state.you === "driver" && state.phase === "driving";
   // The note closes when the drive ends some other way (idle, the factory, another window).
   if (handingBack && !driving) setHandingBack(false);
+  const nextAsked = nextStopAsked(stopAsked, state, liveTasks);
+  if (nextAsked !== stopAsked) setStopAsked(nextAsked);
+  const noticeId = state.notice?.id;
+  const stopConfirmed = useCallback(
+    () => setStopAsked({ sawPausing: false, noticeId }),
+    [noticeId],
+  );
   const variant = stripVariant(state, selfRef, handingBack);
   // A cancelled note gives focus back to Hand back.
   const handBackRef = useCallback((el: HTMLButtonElement | null) => {
@@ -97,8 +130,16 @@ export function Strip() {
     setHandingBack(false);
     boxRef.current?.focus();
   }, [boxRef]);
+  // The Stop confirm may close because its trigger went away (held, ended, tasks done): focus goes to
+  // the frame while driving, else to the strip's primary action.
+  const stopClosedFocus = (e: Event) => {
+    e.preventDefault();
+    const primary = sectionRef.current?.querySelector<HTMLElement>("[data-strip-primary] button");
+    (driving ? boxRef.current : (primary ?? boxRef.current))?.focus();
+  };
   return (
     <section
+      ref={sectionRef}
       aria-label="Browser control"
       className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border py-1.5 pointer-coarse:min-h-12"
     >
@@ -109,8 +150,14 @@ export function Strip() {
         onNoteSent={noteSent}
         handBackRef={handBackRef}
         onStop={setStopFrom}
+        stopping={stopAsked !== null}
       />
-      <StopConfirm from={stopFrom} onClose={closeStop} />
+      <StopConfirm
+        from={stopFrom}
+        onClose={closeStop}
+        onConfirmed={stopConfirmed}
+        onCloseAutoFocus={stopClosedFocus}
+      />
       <StripNotice notice={state.notice} agent={agentName(meta.agent)} selfRef={selfRef} />
     </section>
   );
@@ -123,8 +170,11 @@ function StripBody({
   onNoteSent,
   handBackRef,
   onStop,
+  stopping,
 }: {
   variant: StripVariant;
+  /** This window asked to stop the agent's background work for its takeover. */
+  stopping: boolean;
   /** Opens the Stop confirm. */
   onStop(from: StopFrom): void;
   onHandBack(): void;
@@ -142,7 +192,9 @@ function StripBody({
     case "drive-here":
       return <StripDriveHere />;
     case "pausing":
-      return <StripPausing since={variant.since} onStop={() => onStop("pausing")} />;
+      return (
+        <StripPausing since={variant.since} stopping={stopping} onStop={() => onStop("pausing")} />
+      );
     case "driving":
       return <StripDriving onHandBack={onHandBack} handBackRef={handBackRef} />;
     case "grace":

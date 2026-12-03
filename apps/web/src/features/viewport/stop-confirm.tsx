@@ -40,7 +40,19 @@ export type StopFrom = "watching" | "pausing";
  * pausing finds this window no longer pausing as the driver (held, ended, moved), it closes without
  * sending anything.
  */
-export function StopConfirm({ from, onClose }: { from: StopFrom | null; onClose(): void }) {
+export function StopConfirm({
+  from,
+  onClose,
+  onConfirmed,
+  onCloseAutoFocus,
+}: {
+  from: StopFrom | null;
+  onClose(): void;
+  /** The take over was sent. */
+  onConfirmed(): void;
+  /** Where focus goes once it closes (the trigger may be gone by then). */
+  onCloseAutoFocus(e: Event): void;
+}) {
   const { state, actions, meta } = useViewport();
   const live = useLiveTasks(meta.agent.ref);
   const refused = state.backgroundRefusal?.tasks ?? [];
@@ -82,8 +94,11 @@ export function StopConfirm({ from, onClose }: { from: StopFrom | null; onClose(
       confirmLabel={`Stop ${n} ${n === 1 ? "task" : "tasks"} and take over`}
       pendingLabel="Stopping…"
       onConfirm={() => {
-        if (open) actions.takeOver({ stopBackground: true });
+        if (!open) return;
+        actions.takeOver({ stopBackground: true });
+        onConfirmed();
       }}
+      onCloseAutoFocus={onCloseAutoFocus}
     />
   );
 }

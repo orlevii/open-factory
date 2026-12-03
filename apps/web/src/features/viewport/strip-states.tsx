@@ -18,6 +18,10 @@ import { ZoomToggle } from "./zoom-toggle";
  *  · <agent>'s background work is still running". */
 export const PAUSING_FOR_TASKS = "background work is still running";
 
+/** The pausing line once this window asked to stop the agent's background work (provisional copy,
+ *  pending the designer): it replaces "Pausing <agent>… its background work is still running". */
+export const STOPPING_TASKS = (agent: string) => `Stopping ${agent}'s background work…`;
+
 /** What a takeover waits for while `pausing`, after "Pausing <agent>…" (design 4). */
 export const PAUSING_REASON: Record<NonNullable<ViewportState["pausingFor"]>, string> = {
   turn: "stopping its turn",
@@ -73,7 +77,11 @@ function Status({ children }: { children?: ReactNode }) {
 
 /** The primary slot: it keeps its width across states, so the button never moves (design 10). */
 function Primary({ children }: { children?: ReactNode }) {
-  return <div className="flex min-w-28 shrink-0 justify-end gap-2">{children}</div>;
+  return (
+    <div data-strip-primary="" className="flex min-w-28 shrink-0 justify-end gap-2">
+      {children}
+    </div>
+  );
 }
 
 /** Watching: "Live" as a still 6px signal dot (never pulsing), and Take over. When the agent's live
@@ -165,20 +173,32 @@ export function StripDriveHere() {
 
 /** Pausing: what the takeover waits for, the elapsed time after 10 s, and Cancel (design 4). Held by
  *  the agent's background work (`tasks`), the primary slot offers Stop and take over… (designer) while
- *  the live summary lists a task; it opens the Stop confirm (`onStop`). */
-export function StripPausing({ since, onStop }: { since: string; onStop(): void }) {
+ *  the live summary lists a task; it opens the Stop confirm (`onStop`). Once this window asked for the
+ *  stop (`stopping`), the line says so and the stop isn't offered again. */
+export function StripPausing({
+  since,
+  stopping,
+  onStop,
+}: {
+  since: string;
+  stopping: boolean;
+  onStop(): void;
+}) {
   const { state, actions, meta } = useViewport();
   const tasks = useLiveTasks(meta.agent.ref);
-  const stoppable = state.pausingFor === "tasks" && tasks.length > 0;
+  const forTasks = state.pausingFor === "tasks";
+  const stoppable = forTasks && !stopping && tasks.length > 0;
   const now = useNow(1_000);
   const elapsed = now - Date.parse(since);
+  const name = agentName(meta.agent);
   const reason = state.pausingFor ? ` ${PAUSING_REASON[state.pausingFor]}` : "";
   const time = elapsed >= ELAPSED_FROM_MS ? ` · ${minSec(Math.floor(elapsed / 1000))}` : "";
+  const line = forTasks && stopping ? STOPPING_TASKS(name) : `Pausing ${name}…${reason}`;
   return (
     <>
       <Status>
         <Spinner size="text" />
-        <span>{`Pausing ${agentName(meta.agent)}…${reason}${time}`}</span>
+        <span>{`${line}${time}`}</span>
       </Status>
       <Primary>
         {stoppable && <Button onClick={onStop}>Stop and take over…</Button>}

@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { installInputModality } from "@/lib/input-modality";
@@ -411,4 +411,107 @@ test("footer name and handle get a tooltip when truncated", async () => {
   vi.spyOn(handle, "clientWidth", "get").mockReturnValue(100);
   await userEvent.hover(handle);
   expect(await screen.findByRole("tooltip")).toHaveTextContent("@alice");
+});
+
+const IPHONE_UA =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
+
+/** Lets the install store forget the browser's one-shot prompt event, so the next test starts clean. */
+async function forgetInstallPrompt() {
+  const { promptInstall } = await import("@/features/install/install-state");
+  await act(async () => void (await promptInstall()));
+}
+
+async function openUserMenu() {
+  await userEvent.click(await screen.findByRole("button", { name: /@alice/ }));
+  return screen.findByRole("menu");
+}
+
+test("the user menu offers Install app only when the browser can install", async () => {
+  const { startInstallWatch } = await import("@/features/install/install-state");
+  startInstallWatch();
+  renderApp("/agents", alice);
+  let menu = await openUserMenu();
+  expect(within(menu).queryByRole("menuitem", { name: "Install app" })).toBeNull();
+  await userEvent.keyboard("{Escape}");
+
+  const e = new Event("beforeinstallprompt", { cancelable: true });
+  Object.assign(e, {
+    prompt: async () => {},
+    userChoice: Promise.resolve({ outcome: "accepted" }),
+  });
+  act(() => void window.dispatchEvent(e));
+  menu = await openUserMenu();
+  const labels = within(menu)
+    .getAllByRole("menuitem")
+    .map((m) => m.textContent);
+  expect(labels).toEqual(["Install app", "Your account", "Sign out"]);
+  const radios = within(menu).getAllByRole("menuitemradio");
+  expect(radios.at(-1)?.compareDocumentPosition(within(menu).getByText("Install app"))).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  await forgetInstallPrompt();
+  await waitFor(() =>
+    expect(within(menu).queryByRole("menuitem", { name: "Install app" })).toBeNull(),
+  );
+});
+
+test("Install app on iPhone opens the Add to Home Screen steps", async () => {
+  const state = await import("@/features/install/install-state");
+  state.startInstallWatch();
+  const ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue(IPHONE_UA);
+  // The store re-reads the browser when its prompt event comes and goes.
+  const e = new Event("beforeinstallprompt", { cancelable: true });
+  Object.assign(e, {
+    prompt: async () => {},
+    userChoice: Promise.resolve({ outcome: "dismissed" }),
+  });
+  window.dispatchEvent(e);
+  await forgetInstallPrompt();
+  renderApp("/agents", alice);
+  try {
+    const menu = await openUserMenu();
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Install app" }));
+    expect(await screen.findByRole("dialog", { name: "Add to Home Screen" })).toBeInTheDocument();
+  } finally {
+    act(() => state.closeAddToHome());
+    ua.mockRestore();
+  }
+});
+
+test("on a phone, Install app closes the nav drawer and opens the Add to Home Screen sheet", async () => {
+  liveAgents();
+  const state = await import("@/features/install/install-state");
+  state.startInstallWatch();
+  const ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue(IPHONE_UA);
+  const e = new Event("beforeinstallprompt", { cancelable: true });
+  Object.assign(e, {
+    prompt: async () => {},
+    userChoice: Promise.resolve({ outcome: "dismissed" }),
+  });
+  window.dispatchEvent(e);
+  await forgetInstallPrompt();
+  const original = window.matchMedia;
+  fakeMatchMedia.install(true);
+  const off = installInputModality();
+  try {
+    renderApp("/inbox", alice);
+    await screen.findByRole("heading", { level: 1, name: "Inbox" });
+    await userEvent.click(screen.getByRole("button", { name: "Toggle Sidebar" }));
+    const menu = await openUserMenu();
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Install app" }));
+    expect(await screen.findByRole("dialog", { name: "Add to Home Screen" })).toBeInTheDocument();
+    await vi.waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: /navigation|sidebar/i })).toBeNull(),
+    );
+    const open = [...document.querySelectorAll("[data-slot=drawer-content]")].filter(
+      (n) => n.getAttribute("data-state") === "open",
+    );
+    expect(open).toHaveLength(1);
+  } finally {
+    act(() => state.closeAddToHome());
+    off();
+    ua.mockRestore();
+    window.matchMedia = original;
+  }
 });

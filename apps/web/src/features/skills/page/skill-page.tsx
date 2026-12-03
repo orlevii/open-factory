@@ -68,7 +68,7 @@ export function SkillPage({ group, name, path }: { group: string; name: string; 
   const body = (children: ReactNode, refresh: ReactNode | null = null) => (
     <div className="flex h-svh min-h-0 flex-col">
       {header(refresh)}
-      <div className="@container flex min-h-0 flex-1 flex-col gap-3 px-4 pt-6 pb-4 md:px-6">
+      <div className="@container flex min-h-0 flex-1 flex-col gap-3 px-4 pt-6 pb-[calc(1rem+env(safe-area-inset-bottom))] md:px-6">
         {children}
       </div>
     </div>

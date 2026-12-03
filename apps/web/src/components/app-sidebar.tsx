@@ -2,12 +2,14 @@ import { normaliseRef } from "@open-factory/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
+  Bell,
   Blocks,
   Bot,
   CalendarClock,
   ChartColumn,
   ChevronDown,
   ChevronsUpDown,
+  Download,
   IdCard,
   Inbox,
   ListTodo,
@@ -58,6 +60,7 @@ import {
   resetNotifier,
   useBrowserNotifications,
 } from "@/features/inbox/notifications";
+import { openAddToHome, promptInstall, useInstall } from "@/features/install/install-state";
 import { openPalette, prefetchPaletteData } from "@/features/palette/command-palette";
 import { resetUploads } from "@/features/session/uploads";
 import { resetSignIn } from "@/features/settings/sign-in/use-sign-in";
@@ -131,6 +134,7 @@ export function AppSidebar() {
   const theme = useThemePreference();
   const { data: unread = 0 } = useUnreadCount();
   const notifications = useBrowserNotifications();
+  const install = useInstall();
 
   async function signOut() {
     // In-flight uploads stop and every file of this user is dropped from memory (U3 §13.5).
@@ -373,11 +377,27 @@ export function AppSidebar() {
                         void notifications.toggle();
                       }}
                     >
+                      <Bell aria-hidden="true" />
                       Browser notifications
                     </DropdownMenuCheckboxItem>
                     {notifications.blocked && (
                       <p className="px-2 pb-1 text-xs text-muted-foreground">{BLOCKED_NOTE}</p>
                     )}
+                  </>
+                )}
+                {install.kind !== "none" && !install.installed && (
+                  <>
+                    {!notifications.supported && <DropdownMenuSeparator />}
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        closeMobile();
+                        if (install.kind === "ios") openAddToHome();
+                        else void promptInstall();
+                      }}
+                    >
+                      <Download aria-hidden="true" />
+                      Install app
+                    </DropdownMenuItem>
                   </>
                 )}
                 <DropdownMenuSeparator />

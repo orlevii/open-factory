@@ -579,3 +579,71 @@ test("the row's expiry text follows the now prop, not the wall clock (memo contr
   const second = render(<RouterProvider router={later} />);
   expect(await second.findByText("Expires tomorrow")).toBeInTheDocument();
 });
+
+/** A phone on its second day of use, with the browser able to install. */
+async function dueInstall() {
+  localStorage.setItem(
+    "of-install-hint",
+    JSON.stringify({ days: ["2026-11-18", "2026-11-19"], dismissals: 0 }),
+  );
+  fakeMatchMedia.installWidth(390);
+  const { startInstallWatch, promptInstall } = await import("@/features/install/install-state");
+  startInstallWatch();
+  const e = new Event("beforeinstallprompt", { cancelable: true });
+  Object.assign(e, {
+    prompt: async () => {},
+    userChoice: Promise.resolve({ outcome: "dismissed" }),
+  });
+  window.dispatchEvent(e);
+  return async () => {
+    await act(async () => void (await promptInstall()));
+    localStorage.clear();
+  };
+}
+
+test("on a phone, a second day of use puts the install suggestion above the rows", async () => {
+  const cleanup = await dueInstall();
+  mockApi({
+    "GET /api/inbox?": () => json({ chats: [], items: [item(1)], nextCursor: null }),
+  });
+  renderApp("/inbox", alice);
+  try {
+    const region = await screen.findByRole("region", { name: "Suggestion" });
+    const list = await screen.findByRole("list", { name: "Inbox" });
+    expect(region.compareDocumentPosition(list)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  } finally {
+    await cleanup();
+  }
+});
+
+test("on a phone, an empty Inbox shows the install suggestion above the empty line", async () => {
+  const cleanup = await dueInstall();
+  mockApi({
+    "GET /api/inbox?": () => json({ chats: [], items: [], nextCursor: null }),
+    "GET /api/setup": () => json({ hasCredential: true, hasProfile: true, hasAgent: true }),
+  });
+  renderApp("/inbox", alice);
+  try {
+    const region = await screen.findByRole("region", { name: "Suggestion" });
+    const empty = await screen.findByText("Nothing in your inbox.");
+    expect(region.compareDocumentPosition(empty)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  } finally {
+    await cleanup();
+  }
+});
+
+test("while the first-run setup steps show, there is no install suggestion", async () => {
+  const cleanup = await dueInstall();
+  mockApi({
+    "GET /api/inbox?": () => json({ chats: [], items: [], nextCursor: null }),
+    "GET /api/setup": () => json({ hasCredential: false, hasProfile: false, hasAgent: false }),
+    "GET /api/agents?": () => json({ agents: [], more: false, running: { count: 0 } }),
+  });
+  renderApp("/inbox", alice);
+  try {
+    await screen.findByRole("region", { name: "Set up your factory" });
+    expect(screen.queryByRole("region", { name: "Suggestion" })).toBeNull();
+  } finally {
+    await cleanup();
+  }
+});

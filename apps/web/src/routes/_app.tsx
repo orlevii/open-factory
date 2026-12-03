@@ -13,6 +13,7 @@ import { enqueueStatusFrame, installStatusFrameFlush } from "@/features/agents/s
 import { onChatChanged } from "@/features/chat/use-chat";
 import { agentConfigQueryOptions } from "@/features/config/api";
 import { useInboxNotifier } from "@/features/inbox/notifications";
+import { AddToHomeDrawer } from "@/features/install/add-to-home-drawer";
 import { createOrgToasts } from "@/features/org/org-toasts";
 import { CommandPalette } from "@/features/palette/command-palette";
 import {
@@ -277,6 +278,7 @@ function AppLayout() {
           <GlobalShortcuts />
           <SheetHost />
           <RestartConfirmHost />
+          <AddToHomeDrawer />
         </SidebarProvider>
       </ShellContext.Provider>
     </WsContext.Provider>

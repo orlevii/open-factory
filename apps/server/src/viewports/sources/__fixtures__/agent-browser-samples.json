@@ -1,0 +1,40 @@
+{
+  "status": {
+    "connected": true,
+    "engine": "firefox",
+    "recording": false,
+    "screencasting": false,
+    "type": "status",
+    "viewportHeight": 682,
+    "viewportWidth": 1366
+  },
+  "tabs": {
+    "tabs": [
+      {
+        "active": true,
+        "label": null,
+        "tabId": "t1",
+        "targetId": "00000000-0000-4000-8000-000000000000",
+        "title": "Example Domain",
+        "type": "page",
+        "url": "https://example.com/"
+      }
+    ],
+    "timestamp": 1796270848203,
+    "type": "tabs"
+  },
+  "frame": {
+    "data": "/9j/AAAA",
+    "metadata": {
+      "deviceHeight": 682,
+      "deviceWidth": 1366,
+      "offsetTop": 0,
+      "pageScaleFactor": 1,
+      "scrollOffsetX": 0,
+      "scrollOffsetY": 0,
+      "timestamp": 1796270452853
+    },
+    "seq": 889,
+    "type": "frame"
+  }
+}

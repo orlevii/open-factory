@@ -59,7 +59,9 @@ describe("agent-browser source", () => {
     expect(src.fromUpstream(raw)).toEqual([]);
   });
   test("real captured samples map", () => {
-    const samples = JSON.parse(readFileSync("/tmp/viewport-2.0/upstream-samples.json", "utf8"));
+    const samples = JSON.parse(
+      readFileSync(new URL("./__fixtures__/agent-browser-samples.json", import.meta.url), "utf8"),
+    );
     expect(src.fromUpstream(samples.status)).toEqual([{ type: "source", connected: true }]);
     expect(src.fromUpstream(samples.tabs)[0]).toMatchObject({ type: "page" });
     expect(src.fromUpstream(samples.frame)[0]).toMatchObject({

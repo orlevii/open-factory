@@ -64,48 +64,59 @@ h6,
   display: none;
 }
 
-/* Configuration page: the environment-variable table wraps instead of scrolling sideways.
-   Wide screens keep a table (name and Required stay on one line); narrow screens stack each row. */
-.env-table table:not(:where(.not-content *)) {
-  display: table;
+/* Configuration page: the environment-variable table never scrolls sideways. Each row is a small card:
+   the variable name with Required and Default under it in muted text, and Notes beside it with the most room.
+   Narrow screens stack the Notes under the rest. */
+.env-table :is(table, tbody, tr, td):not(:where(.not-content *)) {
+  display: block;
   width: 100%;
 }
-.env-table :is(th, td):is(:nth-child(1), :nth-child(2)) {
-  white-space: nowrap;
+.env-table thead {
+  display: none;
 }
-.env-table td:nth-child(3) code,
-.env-table td:nth-child(4) code {
+.env-table tr {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  column-gap: 1rem;
+  grid-template-rows: auto auto 1fr;
+  align-content: start;
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--sl-color-gray-5);
+}
+.env-table td {
+  border: 0;
+  padding: 0.1rem 0;
+  margin: 0;
   overflow-wrap: anywhere;
 }
+.env-table td:nth-child(1) {
+  grid-column: 1;
+}
+.env-table td:nth-child(2),
+.env-table td:nth-child(3) {
+  grid-column: 1;
+  font-size: var(--sl-text-xs);
+  line-height: 1.5;
+  color: var(--sl-color-gray-3);
+}
+.env-table td:nth-child(2)::before {
+  content: "Required: ";
+}
+.env-table td:nth-child(3)::before {
+  content: "Default: ";
+}
+.env-table td:nth-child(4) {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+}
+.env-table td:nth-child(4):empty {
+  display: none;
+}
 @media (max-width: 50rem) {
-  .env-table :is(table, tbody, tr, td):not(:where(.not-content *)) {
-    display: block;
-    width: 100%;
-  }
-  .env-table thead {
-    display: none;
-  }
   .env-table tr {
-    padding: 0.75rem 0;
-    border-bottom: 1px solid var(--sl-color-gray-5);
+    display: block;
   }
-  .env-table td {
-    border: 0;
-    padding: 0.1rem 0;
-    white-space: normal;
-  }
-  .env-table td:nth-child(2)::before {
-    content: "Required: ";
-    color: var(--sl-color-gray-3);
-  }
-  .env-table td:nth-child(3)::before {
-    content: "Default: ";
-    color: var(--sl-color-gray-3);
-  }
-  .env-table td:nth-child(1) {
-    overflow-wrap: anywhere;
-  }
-  .env-table td:nth-child(4):empty {
-    display: none;
+  .env-table td:nth-child(4) {
+    margin-top: 0.4rem;
   }
 }

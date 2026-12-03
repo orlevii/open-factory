@@ -49,6 +49,15 @@ export default defineConfig({
           ]),
         },
         {
+          label: "Compare",
+          items: items("compare", [
+            "alternatives",
+            "paperclip",
+            "multica",
+            "claude-code-agent-teams",
+          ]),
+        },
+        {
           label: "Self-hosting",
           items: items("self-hosting", [
             "overview",

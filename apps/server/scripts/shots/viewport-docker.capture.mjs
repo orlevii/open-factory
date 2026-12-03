@@ -21,6 +21,12 @@ async function takeOver(page) {
   await page.getByRole("button", { name: "Take over", exact: true }).click();
   await page.getByText("is paused while you have the browser").waitFor();
 }
+/** With no source a driver has no Zoom or Keyboard (a phone's strip), nothing to zoom or type into. */
+async function noToggles(page) {
+  for (const name of ["Zoom", "Keyboard"])
+    if (await page.getByRole("button", { name, exact: true }).count())
+      throw new Error(`a driver with no source still has ${name}`);
+}
 async function driving(page, a = undefined) {
   a ??= await kit.agent();
   await kit.open(page, a.ref);
@@ -65,7 +71,7 @@ export default {
     }),
     shot(
       "hibernated",
-      "hibernated (no Retry)",
+      "hibernated (wakes-up line, no Retry)",
       "injected: relay source{connected:false, reason:hibernated}",
       async (page) => {
         const a = await kit.agent();
@@ -74,6 +80,7 @@ export default {
         await kit.live(page);
         ctl.send(hibernated);
         await page.getByText("Scout is hibernated; its browser stopped with it.").waitFor();
+        await page.getByText("It comes back when Scout wakes up").waitFor();
         await page.getByText("Hibernated", { exact: true }).first().waitFor();
         if (await page.getByRole("button", { name: "Retry" }).count())
           throw new Error("a hibernated browser shows Retry");
@@ -101,26 +108,28 @@ export default {
     ),
     shot(
       "driving-stopped",
-      "driving, source dropped: stopped (Hand back)",
+      "driving, source dropped: stopped (Hand back; no ring, Zoom or Keyboard)",
       "real: the stream closes while driving",
       async (page) => {
         const a = await driving(page);
         await a.fake.close();
-        await page.getByText("Hand back so Scout can reopen it").waitFor();
+        await page.getByText("Hand back so Scout can reopen it", { exact: true }).waitFor();
         await page.getByRole("button", { name: "Hand back" }).first().waitFor();
+        await noToggles(page);
       },
     ),
     shot(
       "driving-hibernated",
-      "driving, source dropped: hibernated (Hand back)",
+      "driving, source dropped: hibernated (Hand back, wakes-up line; no ring, Zoom or Keyboard)",
       "injected: relay source{connected:false, reason:hibernated} while driving",
       async (page) => {
         const a = await kit.agent();
         const ctl = await relayRoute(page);
         await driving(page, a);
         ctl.send(hibernated);
-        await page.getByText("Hibernated").first().waitFor();
+        await page.getByText("Hand back so Scout can reopen it when it wakes up").waitFor();
         await page.getByRole("button", { name: "Hand back" }).first().waitFor();
+        await noToggles(page);
       },
     ),
   ]),
@@ -133,19 +142,19 @@ if (out) {
     ["live", "live (control)", "real: fake stream"],
     [
       "hibernated",
-      "hibernated (no Retry)",
+      "hibernated (wakes-up line, no Retry)",
       "injected relay message: source{connected:false, reason:hibernated}",
     ],
     ["unreachable", "unreachable (Retry)", "real: a port nothing listens on"],
     ["stopped", "stopped (Retry)", "real: the stream closes after it was live"],
     [
       "driving-stopped",
-      "driving, source dropped: stopped (Hand back)",
+      "driving, source dropped: stopped (Hand back; no ring, Zoom or Keyboard)",
       "real: the stream closes while driving",
     ],
     [
       "driving-hibernated",
-      "driving, source dropped: hibernated (Hand back)",
+      "driving, source dropped: hibernated (Hand back, wakes-up line; no ring, Zoom or Keyboard)",
       "injected relay message while driving",
     ],
   ];

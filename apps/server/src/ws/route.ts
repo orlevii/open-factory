@@ -1,12 +1,30 @@
 import { randomUUID } from "node:crypto";
 import websocket from "@fastify/websocket";
-import { clientMessageSchema, normaliseRef, type ServerMessage } from "@open-factory/shared";
+import {
+  clientMessageSchema,
+  normaliseRef,
+  type PushView,
+  parseTaskKey,
+  type ServerMessage,
+  taskKey,
+} from "@open-factory/shared";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { trustedOrigins } from "../auth/origins.ts";
 import { getUser } from "../auth/require-user.ts";
 
 const unauthorized = (reply: FastifyReply) =>
   reply.code(401).send({ error: { code: "unauthorized", message: "Not signed in" } });
+
+/** A reported view with its agent ref or task key in canonical form (the form bursts carry); a malformed one shows nothing. */
+function viewOf(view: PushView | null): PushView | null {
+  if (!view) return null;
+  if (view.kind === "task") {
+    const n = parseTaskKey(view.key);
+    return n === null ? null : { kind: "task", key: taskKey(n) };
+  }
+  const agent = normaliseRef(view.agent);
+  return agent ? { ...view, agent } : null;
+}
 
 export const MAX_FRAME_BYTES = 64 * 1024;
 /** Above this many missing events a subscriber gets `resync` instead of a replay (spec §10). */
@@ -151,7 +169,8 @@ export async function wsRoutes(app: FastifyInstance) {
         return send({ type: "error", code: "bad_message", message: "Unknown message" });
       const m = parsed.data;
       if (m.type === "ping") return send({ type: "pong" });
-      if (m.type === "visibility") return app.presence.set(userId, socketId, m.visible);
+      if (m.type === "visibility")
+        return app.presence.set(userId, socketId, m.visible, viewOf(m.view));
       // The canonical (lowercase) ref keys every map and appears in every frame sent back.
       const agent = normaliseRef(m.agent);
       if (!agent) {

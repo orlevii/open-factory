@@ -418,6 +418,56 @@ test("a status frame with a viewport brings the three views and the Browser, wit
   expect(detailFetches()).toBe(fetched);
 });
 
+test("a status frame with a viewport brings the three views and the Browser, without a refetch; one without it takes them away", async () => {
+  // Only the socket: stubViewportGlobals' synchronous rAF would never let the status frames flush again.
+  vi.stubGlobal("WebSocket", FakeWs);
+  const detailFetches = () =>
+    vi.mocked(fetch).mock.calls.filter(([u]) => u === `/api/agents/${refFor("dev")}`).length;
+  const banner = () => screen.getByRole("banner");
+  const { router } = renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  await waitFor(() =>
+    expect(within(banner()).getByRole("link", { name: "Session" })).toBeInTheDocument(),
+  );
+  expect(within(banner()).queryByRole("navigation", { name: "Views" })).toBeNull();
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 10));
+  });
+  const fetched = detailFetches();
+  const status = (more: Partial<AgentSummary>) =>
+    act(() =>
+      ws.frame({
+        type: "agent_status",
+        agent: refFor("dev"),
+        status: "idle",
+        turnOpen: false,
+        restartPending: false,
+        restartWaitingOn: 0,
+        restartChanges: [],
+        ...more,
+      }),
+    );
+  // The agent calls register_viewport: the server publishes a status frame with the viewport.
+  status({ viewport: { kind: "agent-browser" } });
+  const views = await waitFor(() => within(banner()).getByRole("navigation", { name: "Views" }));
+  expect(
+    within(views)
+      .getAllByRole("link")
+      .map((l) => l.textContent),
+  ).toEqual(["Chat", "Session", "Browser"]);
+  await act(() => router.navigate({ to: "/agents/$ref/browser", params: { ref: refFor("dev") } }));
+  expect(await screen.findByRole("region", { name: "Browser control" })).toBeInTheDocument();
+  expect(screen.queryByText(/hasn't shared a browser/)).toBeNull();
+  expect(detailFetches()).toBe(fetched);
+  // Archived elsewhere: the frame omits the viewport, and this window drops it too.
+  status({});
+  expect(await screen.findByText("Dev agent hasn't shared a browser")).toBeInTheDocument();
+  await act(() => router.navigate({ to: "/agents/$ref/chat", params: { ref: refFor("dev") } }));
+  await waitFor(() =>
+    expect(within(banner()).queryByRole("navigation", { name: "Views" })).toBeNull(),
+  );
+  expect(detailFetches()).toBe(fetched);
+});
+
 test("the sidebar row links to the chat and is active on both views", async () => {
   const { router } = renderApp(`/agents/${refFor("dev")}/chat`, alice);
   const row = () =>

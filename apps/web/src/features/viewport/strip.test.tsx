@@ -1304,7 +1304,8 @@ test("the strip shows '<agent> asked you: <reason>' with a clock time while a re
   setupRequest(request());
   serve({ type: "source", connected: true });
   control({ phase: "watching", driver: null, you: "viewer" });
-  expect(line("Dev asked you: Log in to X · 14:32")).toBeInTheDocument();
+  // The time keeps its dot when the line wraps (a no-break space before it).
+  expect(line("Dev asked you: Log in to X\u00a0· 14:32")).toBeInTheDocument();
   // Inline text, never a toast or an alert; the strip and its reserved notice line are unchanged.
   expect(screen.queryByRole("alert")).toBeNull();
   expect(buttons()).toEqual(["Take over"]);
@@ -1313,7 +1314,7 @@ test("the strip shows '<agent> asked you: <reason>' with a clock time while a re
 
 test("a request to someone else names them", () => {
   setupRequest(request({ to: ada }));
-  expect(line("Dev asked Ada Lovelace: Log in to X · 14:32")).toBeInTheDocument();
+  expect(line("Dev asked Ada Lovelace: Log in to X\u00a0· 14:32")).toBeInTheDocument();
 });
 
 test("no request, no line; a status frame that clears it removes it", async () => {

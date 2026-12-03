@@ -24,8 +24,9 @@ export function RequestLine() {
     <p className="text-sm [overflow-wrap:anywhere]">
       {`${agentName(meta.agent)} asked ${who}: `}
       <UntrustedReason text={handoff.reason} />
-      <span className="text-muted-foreground">
-        {" · "}
+      {/* A no-break space: the dot never ends a line without its time. */}
+      <span className="whitespace-nowrap text-muted-foreground">
+        {"\u00a0· "}
         <time
           dateTime={handoff.at}
           title={new Date(handoff.at).toLocaleString()}

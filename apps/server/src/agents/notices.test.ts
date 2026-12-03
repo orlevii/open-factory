@@ -209,6 +209,54 @@ describe("viewport_handback (viewport spec §5.4, D33)", () => {
   });
 });
 
+describe("viewport_tasks_stopped (viewport spec §5.2, D33)", () => {
+  const skipped = [
+    { at: new Date(2026, 0, 1, 14, 10), cron: "every 5 minutes" },
+    { at: new Date(2026, 0, 1, 14, 21) },
+  ];
+  const SKIPPED =
+    "Skipped while you were paused: every 5 minutes at 14:10, a self-started turn at 14:21. Catch up on anything you need.";
+
+  test("the tasks that stopped, alone", () => {
+    expect(notices.viewportTasksStopped({ name: "Or", tasks: ["npm run dev"], skipped: [] })).toBe(
+      "Or stopped `npm run dev` to take over your browser; the takeover didn't go ahead.",
+    );
+  });
+
+  test("the tasks that stopped and the self-started turns it skipped", () => {
+    expect(
+      notices.viewportTasksStopped({ name: "Or", tasks: ["npm run dev", "tail logs"], skipped }),
+    ).toBe(
+      `Or stopped \`npm run dev\`, \`tail logs\` to take over your browser; the takeover didn't go ahead. ${SKIPPED}`,
+    );
+  });
+
+  test("skipped turns with no task stopped", () => {
+    expect(notices.viewportTasksStopped({ name: "Or", tasks: [], skipped })).toBe(
+      `Or started to take over your browser; the takeover didn't go ahead. ${SKIPPED}`,
+    );
+  });
+
+  test("the skipped list is the hand-back notice's, entry for entry", () => {
+    const many = Array.from({ length: 12 }, (_, i) => ({
+      at: new Date(2026, 0, 1, 14, i),
+      ...(i % 2 ? { cron: `cron ${i}` } : {}),
+    }));
+    const sentence = (body: string) => body.slice(body.indexOf("Skipped while"));
+    const handback = notices.viewportHandback({
+      driver: "Or",
+      reason: "cancelled",
+      from: new Date(2026, 0, 1, 14, 0),
+      to: new Date(2026, 0, 1, 14, 30),
+      stopped: [],
+      skipped: many,
+    });
+    const stopFailed = notices.viewportTasksStopped({ name: "Or", tasks: [], skipped: many });
+    expect(sentence(stopFailed)).toBe(sentence(handback));
+    expect(sentence(stopFailed).split(" at ").length - 1).toBe(12);
+  });
+});
+
 test("boundedHandbackNote never leaves half an emoji at the cut", () => {
   const cut = boundedHandbackNote(`${"a".repeat(499)}😀 and more`);
   expect(cut).toBe("a".repeat(499));

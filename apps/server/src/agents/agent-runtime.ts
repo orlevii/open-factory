@@ -1466,7 +1466,7 @@ export class AgentRuntime {
 
   /**
    * Closes a recorded takeover that never went ahead: `viewport_handback` by its driver, with no notice; `stop_failed`
-   * for an upgraded takeover whose stop failed, else `cancelled`.
+   * for an upgraded takeover whose stop failed (or a fresh one that skipped turns, as their bound), else `cancelled`.
    */
   private async appendCancelledHandback(
     state: TakeoverState,
@@ -1606,7 +1606,8 @@ export class AgentRuntime {
   /**
    * In a job, `STOP_TASK_WAIT_MS` after a Stop and take over: with a task still live the takeover is cleared and refused
    * `stop_failed` (no process stop: it could kill the browser). The tasks that did stop are gone for good, so they are
-   * recorded (`viewport_tasks_stopped`) and the agent gets a passive notice naming them.
+   * recorded (`viewport_tasks_stopped`), and the agent gets a passive notice naming them and the self-started turns the
+   * takeover skipped (D33: `state.skipped`, the same turns boot would list from the rows).
    */
   private async stopTasksTimedOut(state: TakeoverState) {
     if (this.takeover !== state || !state.stopping || this.nonAmbient() === 0) return;
@@ -1621,8 +1622,10 @@ export class AgentRuntime {
       recorded = err;
     }
     // An upgraded takeover's row was recorded at its begin: closed here, after its tasks-stopped row (§5.7), even when
-    // that row failed. Best effort, as `abandonTakeover`: else boot closes it.
-    if (state.upgraded)
+    // that row failed. Best effort, as `abandonTakeover`: else boot closes it. A fresh one that skipped turns gets the
+    // same closing row when no tasks-stopped row was written, so a later boot notice (which starts after the last
+    // hand-back or tasks-stopped row) doesn't list the turns this notice already did.
+    if (state.upgraded || (state.skipped.length > 0 && (!stopped.length || recorded)))
       await this.appendCancelledHandback(state, "stop_failed").catch((err) =>
         this.d.log.error(
           { err, agent: this.agent.handle },
@@ -1645,18 +1648,22 @@ export class AgentRuntime {
       .map(({ taskId, description, kind }) => ({ taskId, description, kind }));
   }
 
-  /** What a refused Stop and take over did stop: `viewport_tasks_stopped` and the passive notice. Nothing if none. */
+  /**
+   * What a refused Stop and take over did stop: `viewport_tasks_stopped` (none if nothing stopped), then the passive
+   * notice naming it and the turns the takeover skipped. No notice if neither.
+   */
   private async recordTasksStopped(state: TakeoverState, tasks: string[]) {
-    if (!tasks.length) return;
-    await this.append(this.openTurnId, {
-      type: "viewport_tasks_stopped",
-      by: state.by,
-      tasks,
-      tookOver: false,
-    });
+    if (tasks.length)
+      await this.append(this.openTurnId, {
+        type: "viewport_tasks_stopped",
+        by: state.by,
+        tasks,
+        tookOver: false,
+      });
+    if (!tasks.length && !state.skipped.length) return;
     await this.addNotice(
       "viewport_tasks_stopped",
-      notices.viewportTasksStopped({ name: state.name, tasks }),
+      notices.viewportTasksStopped({ name: state.name, tasks, skipped: state.skipped }),
     );
   }
 

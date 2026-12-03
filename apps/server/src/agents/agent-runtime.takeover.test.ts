@@ -531,6 +531,7 @@ test("a task that doesn't finish in 10s refuses stop_failed and clears the takeo
     const evs = await events();
     expect(evs.some((e) => e.type === "viewport_takeover")).toBe(false);
     expect(evs.some((e) => e.type === "viewport_tasks_stopped")).toBe(false); // none stopped
+    expect(evs.some((e) => e.type === "viewport_handback")).toBe(false); // and none skipped
     expect(await pendingNotices()).toEqual([]);
   } finally {
     vi.useRealTimers();
@@ -746,6 +747,157 @@ test("stop_failed after an upgrade ends the takeover as a fresh one, and closes 
         notice: "viewport_tasks_stopped",
         body: "Or stopped `npm run dev` to take over your browser; the takeover didn't go ahead.",
       },
+    ]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+/** What boot reconcile (§5.7) would list for the agent's open takeover. */
+async function bootSince() {
+  const open = (await h.store.openTakeovers()).find((o) => o.agentId === h.agentId);
+  if (!open) throw new Error("no open takeover");
+  return h.store.viewportSinceTakeover(h.agentId, open.seq);
+}
+const HHMM_RE = "\\d\\d:\\d\\d"; // as HHMM below, needed before it is defined
+const SKIPPED_CRON = `Skipped while you were paused: every 5 minutes at ${HHMM_RE}\\. Catch up on anything you need\\.`;
+/** A cron fires under the takeover (`stopping` or pausing): its turn is interrupted and recorded. */
+async function cronFires() {
+  h.driver.last.emit(ev.turn());
+  await h.rt.settled();
+  h.driver.last.emit(ev.end({ terminalReason: "aborted_streaming", originKind: "cron" }));
+  await h.rt.settled();
+  expect(await interruptedRows()).toHaveLength(1);
+}
+/** After a refused stop, the remaining tasks end, a new takeover is held and left open (as at a crash). */
+async function laterOpenTakeover(remaining: string[]) {
+  h.driver.last.emit(...remaining.map((id) => ev.taskFinished(id, "stopped")));
+  await h.rt.settled();
+  expect(await take()).toMatchObject({ phase: "held" });
+}
+
+test("a fresh stop_failed lists the turns it skipped in its notice, with what stopped, and boot doesn't re-list them", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  try {
+    await h.makeRuntime();
+    await idle();
+    h.driver.last.emit(
+      ev.cron("c1", { humanSchedule: "every 5 minutes" }),
+      ev.background(TWO_TASKS),
+    );
+    await h.rt.settled();
+    await take({ stopBackground: true });
+    await cronFires();
+    h.driver.last.emit(ev.taskFinished("t1", "stopped"));
+    await h.rt.settled();
+    await vi.advanceTimersByTimeAsync(10_500); // stop_failed
+    await h.rt.settled();
+
+    expect(h.rt.takenOver()).toBe(false);
+    const notices = await pendingNotices();
+    expect(notices).toHaveLength(1);
+    expect(notices[0]?.notice).toBe("viewport_tasks_stopped");
+    expect(notices[0]?.body).toMatch(
+      new RegExp(
+        `^Or stopped \`npm run dev\` to take over your browser; the takeover didn't go ahead\\. ${SKIPPED_CRON}$`,
+      ),
+    );
+    // The tasks-stopped row bounds the boot list; no closing row is needed.
+    expect(await takeoverRows()).toEqual([
+      { type: "viewport_tasks_stopped", by: BY, tasks: ["npm run dev"], tookOver: false },
+    ]);
+    await laterOpenTakeover(["t2"]);
+    expect((await bootSince()).skipped).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a fresh stop_failed that stopped nothing but skipped a turn sends the notice and closes with a stop_failed row", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  try {
+    await h.makeRuntime();
+    await idle();
+    h.driver.last.emit(
+      ev.cron("c1", { humanSchedule: "every 5 minutes" }),
+      ev.background(TWO_TASKS),
+    );
+    await h.rt.settled();
+    await take({ stopBackground: true });
+    await cronFires();
+    await vi.advanceTimersByTimeAsync(10_500); // stop_failed, no task stopped
+    await h.rt.settled();
+
+    expect(h.rt.takenOver()).toBe(false);
+    const notices = await pendingNotices();
+    expect(notices).toHaveLength(1);
+    expect(notices[0]?.notice).toBe("viewport_tasks_stopped");
+    expect(notices[0]?.body).toMatch(
+      new RegExp(
+        `^Or started to take over your browser; the takeover didn't go ahead\\. ${SKIPPED_CRON}$`,
+      ),
+    );
+    // No takeover row was written: the closing row alone bounds what a later boot lists.
+    expect(await takeoverRows()).toMatchObject([
+      { type: "viewport_handback", by: BY, driver: BY, reason: "stop_failed" },
+    ]);
+    // Passive: nothing is written on its own.
+    const written = h.driver.last.sent.length;
+    await h.rt.settled();
+    expect(h.driver.last.sent.length).toBe(written);
+
+    await laterOpenTakeover(["t1", "t2"]);
+    expect((await bootSince()).skipped).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("an upgraded stop_failed lists the turns its takeover skipped, and boot doesn't re-list them", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  try {
+    await pausingOnTasks();
+    await cronFires(); // while pausing, before the upgrade
+    await take({ stopBackground: true });
+    h.driver.last.emit(ev.taskFinished("t1", "stopped"));
+    await h.rt.settled();
+    await vi.advanceTimersByTimeAsync(10_500);
+    await h.rt.settled();
+
+    expect(h.rt.takenOver()).toBe(false);
+    const notices = await pendingNotices();
+    expect(notices).toHaveLength(1);
+    expect(notices[0]?.body).toMatch(
+      new RegExp(
+        `^Or stopped \`npm run dev\` to take over your browser; the takeover didn't go ahead\\. Skipped while you were paused: a self-started turn at ${HHMM_RE}\\. Catch up on anything you need\\.$`,
+      ),
+    );
+    await laterOpenTakeover(["t2"]);
+    expect((await bootSince()).skipped).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("an upgraded stop_failed that stopped nothing still tells the agent the turns it skipped", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  try {
+    await pausingOnTasks();
+    await cronFires();
+    await take({ stopBackground: true });
+    await vi.advanceTimersByTimeAsync(10_500);
+    await h.rt.settled();
+
+    const notices = await pendingNotices();
+    expect(notices).toHaveLength(1);
+    expect(notices[0]?.body).toMatch(
+      new RegExp(
+        `^Or started to take over your browser; the takeover didn't go ahead\\. Skipped while you were paused: a self-started turn at ${HHMM_RE}\\. Catch up on anything you need\\.$`,
+      ),
+    );
+    expect(await takeoverRows()).toMatchObject([
+      { type: "viewport_takeover" },
+      { type: "viewport_handback", reason: "stop_failed" },
     ]);
   } finally {
     vi.useRealTimers();

@@ -958,6 +958,53 @@ test("boot's skipped turns start after the later of the previous hand-back and t
   }
 });
 
+test("boot doesn't re-list the turns a stop_failed notice listed: its closing stop_failed row bounds the list", async () => {
+  const interrupted = (id: string, at: Date) =>
+    appendAt(id, { type: "viewport_turn_interrupted", by: OR, cause: "unknown" }, at);
+  const stopFailed = (id: string, at: Date) =>
+    appendAt(
+      id,
+      {
+        type: "viewport_handback",
+        by: OR,
+        driver: OR,
+        from: at.toISOString(),
+        to: at.toISOString(),
+        reason: "stop_failed",
+      },
+      at,
+    );
+  const laterAt = minutesAgo(20);
+  // `fresh`: a refused Stop and take over that stopped nothing (no takeover row), closed by its own row.
+  const fresh = await agent();
+  await interrupted(fresh, minutesAgo(50));
+  await stopFailed(fresh, minutesAgo(49));
+  await interrupted(fresh, laterAt);
+  await appendAt(fresh, { type: "viewport_takeover", by: OR }, minutesAgo(30));
+  // `upgraded`: a takeover whose upgrade's stop failed, closed by its row.
+  const upgraded = await agent();
+  await appendAt(upgraded, { type: "viewport_takeover", by: OR }, minutesAgo(60));
+  await interrupted(upgraded, minutesAgo(50));
+  await stopFailed(upgraded, minutesAgo(49));
+  await interrupted(upgraded, laterAt);
+  await appendAt(upgraded, { type: "viewport_takeover", by: OR }, minutesAgo(30));
+  // A stop_failed row with no takeover after it leaves nothing open.
+  const closed = await agent();
+  await interrupted(closed, minutesAgo(50));
+  await stopFailed(closed, minutesAgo(49));
+
+  boot = new Boot();
+  await boot.run();
+  for (const id of [fresh, upgraded]) {
+    const [row] = await notices(id);
+    expect(row?.body).toContain(
+      `Skipped while you were paused: a self-started turn at ${hhmm(laterAt)}. Catch up`,
+    );
+  }
+  expect(await notices(closed)).toEqual([]);
+  expect(await handbacks(closed)).toHaveLength(1);
+});
+
 test("boot's notice for an upgraded takeover names what its stop stopped and keeps the turns before that row", async () => {
   const id = await agent();
   const since = minutesAgo(30);

@@ -2,7 +2,7 @@
 title: Viewports
 ---
 
-A viewport lets people watch an agent's browser from the agent's page and take it over, for example to type a password or a 2FA code. While a person drives, the factory holds the agent paused. This version supports local agents only. Docker agents are not supported yet.
+A viewport lets people watch an agent's browser from the agent's page and take it over, for example to type a password or a 2FA code. While a person drives, the factory holds the agent paused. Local and Docker agents both can share a browser. For a Docker agent the factory reaches the browser inside the container by running a small `node` bridge there as `agent`, so the agent's image needs `node` (the base image has it). Watching never starts a stopped container.
 
 ## Share a browser
 
@@ -12,7 +12,7 @@ The agent starts its own browser with `agent-browser`, then registers it:
 2. Read the stream port with `agent-browser stream status --json`. The port is assigned by the OS and changes with each daemon.
 3. Call `register_viewport` with kind `agent-browser` and that port. Call it again if the port changes.
 
-Don't keep the browser alive with a background shell or monitor. Those count as background work and block every takeover. `register_viewport` is refused for a Docker agent, while a person has the browser, and when another live local agent already registered the same port. The tool does not probe the port: an unreachable one shows "Can't reach the browser" in the view.
+Don't keep the browser alive with a background shell or monitor. Those count as background work and block every takeover. `register_viewport` is refused while a person has the browser, and for a local agent when another live local agent already registered the same port. A Docker agent's port is on its own container's loopback, so it isn't checked against other agents. The tool does not probe the port: an unreachable one shows "Can't reach the browser" in the view.
 
 ## Watch and take over
 
@@ -24,8 +24,9 @@ Open the agent's page and switch to the Browser view. Everyone signed in can wat
 - **Hand back** ends the takeover. You can add a note ("logged in"), which the agent reads when it wakes. Held messages follow it.
 - The takeover also ends by itself after 10 minutes without input, or when the driver's connection has been gone for 2 minutes. The agent is told which.
 - If the factory restarts during a takeover, the takeover ends and the agent is told.
+- A hibernated Docker agent's view says "<agent> is hibernated; its browser stopped with it." Its browser stopped with its container, and watching doesn't wake it. When the agent next wakes and registers its browser again, the view reconnects by itself.
 
-An agent that needs a person at its browser calls `request_handoff` and ends its turn. The request goes to the person it names, or by default to the first person up its reporting line, as an Inbox item, and is resolved on hand back. Cancelling a takeover leaves the request open. An agent has one open request at a time: a new one replaces the old, whose Inbox item is marked read. Like registering a browser, requesting a handoff is for local agents only for now. While a request is open the agent doesn't hibernate, and Stop crons waits for the hand-back.
+An agent that needs a person at its browser calls `request_handoff` and ends its turn. The request goes to the person it names, or by default to the first person up its reporting line, as an Inbox item, and is resolved on hand back. Cancelling a takeover leaves the request open. An agent has one open request at a time: a new one replaces the old, whose Inbox item is marked read. While a request is open the agent doesn't hibernate, and Stop crons waits for the hand-back.
 
 ## Crons while paused
 

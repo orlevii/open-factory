@@ -637,7 +637,7 @@ test("sending from a ?message= window goes back to the newest messages", async (
   await waitFor(() => expect(sent).toHaveLength(1));
 });
 
-const HELD = "Waits until Or Levi hands back the browser";
+const HELD = "Waits until the browser is handed back";
 const held = () => ({
   status: "paused" as const,
   takeover: {
@@ -648,13 +648,60 @@ const held = () => ({
   },
 });
 
-test("a held browser puts 'Waits until <name> hands back the browser' in the note slot", async () => {
+test("someone else's held browser puts 'Waits until the browser is handed back' in the note slot", async () => {
   agent = held();
   renderApp(`/agents/${refFor("dev")}/chat`, alice);
   await box();
   await waitFor(() => expect(note()).toHaveTextContent(HELD));
   // The slot is one line that may be cut on a narrow toolbar: the whole note is in its title.
   expect(note()).toHaveAttribute("title", HELD);
+});
+
+test("the driver's note on a phone, where the header has no Return, links to the Browser view", async () => {
+  vi.stubGlobal("matchMedia", (q: string) => ({
+    matches: q === "(width < 40rem)" || q === "(width < 48rem)",
+    media: q,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  agent = {
+    status: "paused",
+    takeover: {
+      by: `<@${alice.user.ref}>`,
+      name: alice.user.name,
+      since: "2026-11-18T10:00:00.000Z",
+      phase: "held",
+    },
+  };
+  renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  await box();
+  const line = await waitFor(() => {
+    const el = document.querySelector<HTMLElement>("[data-composer-note-line]");
+    expect(el).toHaveTextContent("Waits until you hand back the browser · Open browser");
+    return el as HTMLElement;
+  });
+  expect(within(line).getByRole("link", { name: "Open browser" })).toHaveAttribute(
+    "href",
+    `/agents/${refFor("dev")}/browser`,
+  );
+});
+
+test("someone else's held browser on a phone has no Open browser in the note: it isn't yours to return to", async () => {
+  vi.stubGlobal("matchMedia", (q: string) => ({
+    matches: q === "(width < 40rem)" || q === "(width < 48rem)",
+    media: q,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  agent = held();
+  renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  await box();
+  const line = await waitFor(() => {
+    const el = document.querySelector<HTMLElement>("[data-composer-note-line]");
+    expect(el).toHaveTextContent(HELD);
+    return el as HTMLElement;
+  });
+  expect(within(line).queryByRole("link")).toBeNull();
 });
 
 test("a refusal beats the held-browser note", async () => {

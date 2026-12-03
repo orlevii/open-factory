@@ -1,4 +1,5 @@
 import type { AgentSummary } from "@open-factory/shared";
+import { mentionOf } from "@open-factory/shared/mentions";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -178,9 +179,18 @@ test("three views show only with a viewport: Chat, Session and Browser, the curr
   expect(within(views).getByRole("link", { name: "Chat" })).not.toHaveAttribute("aria-current");
 });
 
-test("driving outside the Browser view, the header reads Paused: you have the browser · Return", async () => {
+test("driving outside the Browser view, the header reads You have the browser · Return beside the short badge", async () => {
   stubViewportGlobals();
-  over = { viewport: { kind: "agent-browser" } };
+  over = {
+    viewport: { kind: "agent-browser" },
+    status: "paused",
+    takeover: {
+      by: mentionOf(alice.user.ref),
+      name: alice.user.name,
+      since: new Date().toISOString(),
+      phase: "held",
+    },
+  };
   const banner = () => screen.getByRole("banner");
   const { router } = renderApp(`/agents/${refFor("dev")}/browser`, alice);
   await waitFor(() => expect(FakeWs.instances.length).toBeGreaterThan(0));
@@ -189,24 +199,47 @@ test("driving outside the Browser view, the header reads Paused: you have the br
     lastWs().serve({
       type: "control",
       phase: "driving",
-      driver: { ref: "alice", name: "Alice", since: new Date().toISOString() },
+      driver: { ref: alice.user.ref, name: alice.user.name, since: new Date().toISOString() },
       you: "driver",
       viewers: { count: 0, names: [] },
     }),
   );
   // In the Browser view itself the strip says it; the header line doesn't.
-  expect(within(banner()).queryByText("Paused: you have the browser")).toBeNull();
+  expect(within(banner()).queryByText("You have the browser")).toBeNull();
   await toChat(router);
-  const line = await within(banner()).findByText("Paused: you have the browser");
+  const line = await within(banner()).findByText("You have the browser");
   // The words may truncate in a tight header (Return never does): the whole line is in their title.
-  expect(line).toHaveAttribute("title", "Paused: you have the browser");
+  expect(line).toHaveAttribute("title", "You have the browser");
+  // The header says Paused once: the badge stays short beside the line.
+  expect(within(banner()).queryByText(/Paused ·/)).toBeNull();
   const back = within(banner()).getByRole("link", { name: "Return" });
   expect(back).toHaveAttribute("href", `/agents/${refFor("dev")}/browser`);
   await act(async () => back.click());
   await waitFor(() =>
     expect(router.state.location.pathname).toBe(`/agents/${refFor("dev")}/browser`),
   );
-  expect(within(banner()).queryByText("Paused: you have the browser")).toBeNull();
+  expect(within(banner()).queryByText("You have the browser")).toBeNull();
+});
+
+test("while someone else has the browser, the header outside the Browser view names them with Open browser", async () => {
+  over = {
+    status: "paused",
+    takeover: {
+      by: "<@ada>",
+      name: "Ada Lovelace",
+      since: new Date().toISOString(),
+      phase: "held",
+    },
+  };
+  const banner = () => screen.getByRole("banner");
+  renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  const line = await waitFor(() => within(banner()).getByText("Ada Lovelace has the browser"));
+  expect(line).toHaveAttribute("title", "Ada Lovelace has the browser");
+  expect(within(banner()).getByRole("link", { name: "Open browser" })).toHaveAttribute(
+    "href",
+    `/agents/${refFor("dev")}/browser`,
+  );
+  expect(within(banner()).queryByText(/Paused ·/)).toBeNull();
 });
 
 test("three views show with a takeover alone, without a viewport", async () => {

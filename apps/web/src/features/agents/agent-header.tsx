@@ -19,10 +19,10 @@ import {
 } from "@/features/session/agent-details";
 import { BackgroundTasks } from "@/features/session/background-tasks";
 import {
+  BrowserLine,
   backgroundHead,
   backgroundSrCounts,
   canPin,
-  DrivingLine,
   type LiveFact,
   LiveLine,
   liveFact,
@@ -33,6 +33,7 @@ import {
 import { RecoveryActions } from "@/features/session/recovery-actions";
 import { RestartNowButton } from "@/features/session/restart-now-button";
 import {
+  type Holder,
   holderOf,
   StatusBadge,
   StatusBadgeTrigger,
@@ -101,7 +102,9 @@ export const AgentHeader = memo(function AgentHeader({
         : backgroundHead(agent.status, backgroundCounts(tasks));
   // Both sizes only when they differ (rate-limited carries its reset time in the long one).
   const longLabel = statusLabel(agent.status, "long", { ...agent, holder });
-  const sameLabel = longLabel === statusLabel(agent.status, "short", agent);
+  // Outside the Browser view the live line names who has the browser: the badge stays short beside it.
+  const browserLine = holder !== undefined && view !== "browser";
+  const sameLabel = browserLine || longLabel === statusLabel(agent.status, "short", agent);
   // With the three views the header is full: the long label ("Paused · Ada Lovelace has its browser")
   // shows only from a 60rem header (1280px with Agent details closed), and even there it may truncate,
   // its full text in a title, rather than paint over the view switch.
@@ -173,7 +176,7 @@ export const AgentHeader = memo(function AgentHeader({
             </span>
           )}
           <LocalRiskSubtitle agent={agent} />
-          <HeaderLiveLine agentRef={agent.ref} view={view} fact={fact} />
+          <HeaderLiveLine agentRef={agent.ref} view={view} fact={fact} holder={holder} />
           <BackgroundTasks
             key={agent.ref}
             agent={agent}
@@ -315,20 +318,33 @@ function ConfigureButton({ agent }: { agent: AgentSummary }) {
   );
 }
 
-/** The header's live line. While this window drives the agent's browser from another view it reads
- *  "Paused: you have the browser · Return" instead (spec §8.1). Its own component, so a viewport state
- *  change renders only this line, never the header. */
+/** The header's live line. While a human has the agent's browser it says who, outside the Browser view
+ *  (spec §8.1): "You have the browser · Return" while this window drives, else "<name> has the browser ·
+ *  Open browser". Its own component, so a viewport state change renders only this line, never the header. */
 function HeaderLiveLine({
   agentRef,
   view,
   fact,
+  holder,
 }: {
   agentRef: string;
   view: AgentView;
   fact: LiveFact | null;
+  holder: Holder | undefined;
 }) {
   const vp = useViewportOptional();
   const driving = vp?.state.you === "driver" && vp.state.phase === "driving";
-  if (driving && view !== "browser") return <DrivingLine agentRef={agentRef} />;
+  if (view !== "browser") {
+    if (driving)
+      return <BrowserLine agentRef={agentRef} text="You have the browser" link="Return" />;
+    if (holder)
+      return (
+        <BrowserLine
+          agentRef={agentRef}
+          text={holder.self ? "You have the browser" : `${holder.name} has the browser`}
+          link="Open browser"
+        />
+      );
+  }
   return <LiveLine fact={fact} sessionOf={view === "chat" ? agentRef : undefined} />;
 }

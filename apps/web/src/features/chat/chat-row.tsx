@@ -65,8 +65,8 @@ export type ChatRowProps = {
   agentRef: string;
   /** The chat's agent: the pending line names it. */
   agentName: string;
-  /** Why a pending message waits when it isn't the agent's step: "Waits until <name> hands back the
-   *  browser" while a human has its browser (spec §8.5). */
+  /** Why a pending message waits when it isn't the agent's step: "Waits until the browser is handed
+   *  back" while a human has its browser (spec §8.5). */
   pendingNote?: string | undefined;
   /** Your handle, without `@`: the sender's stand-in until the principals cache knows you. */
   self: string | undefined;

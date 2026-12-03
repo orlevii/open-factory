@@ -137,7 +137,7 @@ export function ChatBody({
           compacting={agent?.compacting === true}
           waiting={!turn.loaded || session === undefined}
           docked={!pane}
-          {...(waitsNote ? { waitsNote } : {})}
+          {...(waitsNote ? { waitsNote, driving: holder?.self === true } : {})}
           {...(messageId !== undefined ? { onSend: leaveWindow } : {})}
         />
       )}

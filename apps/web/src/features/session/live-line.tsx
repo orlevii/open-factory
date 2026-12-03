@@ -193,18 +193,28 @@ export function LiveLine({ fact, sessionOf }: { fact: LiveFact | null; sessionOf
   );
 }
 
-/** While this window drives an agent's browser from another view (spec §8.1): the agent is paused for
- *  you, and Return goes back to the Browser view. It takes the live line's place. In a tight header the
- *  words truncate and Return stays: the line never gets narrower than " · Return". */
-export function DrivingLine({ agentRef }: { agentRef: string }) {
+/** While a human has the agent's browser, outside the Browser view (spec §8.1): who has it, and the way
+ *  there: "You have the browser · Return" while this window drives, else "<name> has the browser · Open
+ *  browser" ("You have the browser" for your other window). It takes the live line's place; the badge
+ *  beside it stays the short "Paused", so the header never says it twice. In a tight header the words
+ *  truncate and the link stays: the line never gets narrower than its link. */
+export function BrowserLine({
+  agentRef,
+  text,
+  link,
+}: {
+  agentRef: string;
+  text: string;
+  link: "Return" | "Open browser";
+}) {
   return (
     <span
       role="status"
       // An explicit floor wider than " · Return": the words' own width never counts towards it.
       className="hidden min-w-16 grow basis-0 items-baseline text-[0.8125rem] whitespace-nowrap text-muted-foreground sm:flex"
     >
-      <span className="min-w-0 truncate" title="Paused: you have the browser">
-        Paused: you have the browser
+      <span className="min-w-0 truncate" title={text}>
+        {text}
       </span>
       <span className="shrink-0 whitespace-pre"> · </span>
       <Link
@@ -212,7 +222,7 @@ export function DrivingLine({ agentRef }: { agentRef: string }) {
         params={{ ref: agentRef }}
         className="shrink-0 font-medium text-foreground underline-offset-2 hover:underline"
       >
-        Return
+        {link}
       </Link>
     </span>
   );

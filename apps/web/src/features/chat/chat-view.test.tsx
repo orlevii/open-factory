@@ -311,7 +311,7 @@ test("a pending message to a paused agent waits for the browser's hand-back (spe
     },
   });
   renderApp(`/agents/${refFor("dev")}/chat`, alice);
-  const held = "Waits until Ada Lovelace hands back the browser";
+  const held = "Waits until the browser is handed back";
   expect(await screen.findByText(held, { selector: "[data-speaker-line] *" })).toBeInTheDocument();
   expect(row("m1")).toHaveAccessibleDescription(held);
   expect(screen.queryByText("Waiting for Dev agent's current step")).toBeNull();

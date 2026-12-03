@@ -87,8 +87,13 @@ export function HandoffPane({ item, handoff }: { item: InboxItem; handoff: Hando
         </p>
         <StateLine handoff={handoff} about={item.about} />
         {agentRef && handoff.state !== "ended" && (
-          // Primary while open; after a hand-back or a replacement the person can still look, as a ghost.
-          <Button asChild variant={open ? "default" : "ghost"} className="mt-1">
+          // Primary while open; after a hand-back or a replacement the person can still look, as a ghost pulled
+          // back by its own padding so its label keeps the text's edge.
+          <Button
+            asChild
+            variant={open ? "default" : "ghost"}
+            className={open ? "mt-1" : "mt-1 -ml-2.5"}
+          >
             <Link to="/agents/$ref/browser" params={{ ref: agentRef }}>
               Open browser
             </Link>

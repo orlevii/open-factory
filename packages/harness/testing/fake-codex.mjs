@@ -22,10 +22,18 @@ const FIXTURES = new URL("../fixtures/codex/", import.meta.url);
 const scenario = JSON.parse(readFileSync(process.env.FAKE_CODEX_SCENARIO, "utf8"));
 const dir = process.env.FAKE_CODEX_DIR;
 const threadsDir = `${dir}/threads`;
-mkdirSync(threadsDir, { recursive: true });
+// Never recreate a folder the test already removed (cleanup(), #249): createFakeCodex made it, threads included.
+if (existsSync(dir)) mkdirSync(threadsDir, { recursive: true });
 const codexHome = process.env.CODEX_HOME ?? `${dir}/codex-home`;
 
-const log = (entry) => appendFileSync(`${dir}/log.jsonl`, `${JSON.stringify(entry)}\n`);
+const log = (entry) => {
+  try {
+    appendFileSync(`${dir}/log.jsonl`, `${JSON.stringify(entry)}\n`);
+  } catch (err) {
+    // The test already removed this fake's folder (cleanup(), #249) before a stop's exit line: nothing reads it.
+    if (err?.code !== "ENOENT") throw err;
+  }
+};
 const SECRET_ENV = /KEY|TOKEN|SECRET|PASSWORD/i;
 const logEnv = Object.fromEntries(
   Object.entries(process.env).map(([k, v]) => [
@@ -95,7 +103,13 @@ const serverReplies = new Map(); // server request id -> resolver
 
 const persisted = (id) => existsSync(`${threadsDir}/${id}`);
 // A thread is only on disk once its first turn was accepted (a rollout is written lazily).
-const persist = (id) => writeFileSync(`${threadsDir}/${id}`, "");
+const persist = (id) => {
+  try {
+    writeFileSync(`${threadsDir}/${id}`, "");
+  } catch (err) {
+    if (err?.code !== "ENOENT") throw err; // the folder is gone: the test is over
+  }
+};
 
 function newRun() {
   const run = { aborted: false, wake: undefined };

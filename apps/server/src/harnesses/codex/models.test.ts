@@ -2,7 +2,7 @@ import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createFakeCodex } from "@open-factory/harness/testing";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 import { codexModelHooks } from "./adapter.ts";
 import { codexModels } from "./models.ts";
 
@@ -36,7 +36,11 @@ const MODELS = [
     defaultReasoningEffort: "low",
   },
 ];
-const fake = () => createFakeCodex({ scenario: { onTurn: [], models: MODELS } });
+const fake = () => {
+  const f = createFakeCodex({ scenario: { onTurn: [], models: MODELS } });
+  onTestFinished(f.cleanup);
+  return f;
+};
 const appServerStarts = (f: ReturnType<typeof fake>) =>
   f.log().filter((e) => e.kind === "start" && e.argv[0] === "app-server").length;
 

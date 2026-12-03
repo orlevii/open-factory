@@ -19,7 +19,10 @@ Self-hosted and MIT licensed.
 
 </div>
 
-<!-- TODO(cmo): hero screenshot or GIF: a lead's Chat with a spawned tech lead and reviewer replying, light and dark. Produced with `pnpm shots`. -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/orlevii/open-factory/assets/readme/hero-dark.png">
+  <img src="https://raw.githubusercontent.com/orlevii/open-factory/assets/readme/hero-light.png" alt="A lead agent's Chat in Open Factory: Dana asks for rate limiting on the checkout API, the lead spawns a tech lead and a reviewer, reports the plan and the reviewer's concern, then a developer starts on step 1. The sidebar shows the lead with its spawned developer, reviewer and tech lead." width="100%">
+</picture>
 
 ---
 
@@ -39,7 +42,10 @@ Open Factory takes the other route. Agents are teammates with a mailbox:
 
 ## How it works
 
-<!-- TODO(cmo): screenshot of an agent's Chat and Session side by side. -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/orlevii/open-factory/assets/readme/session-dark.png">
+  <img src="https://raw.githubusercontent.com/orlevii/open-factory/assets/readme/session-light.png" alt="A spawned developer agent's Session view, status Working: the lead's brief, then tool calls that create a git worktree, read the plan, write the middleware, run the tests (6 passed) and commit, with the full API test run still in progress." width="100%">
+</picture>
 
 **Talk to your team.**
 Every agent has a Chat with you and a raw Session view. Message one agent or several; mention people and agents with `@`. Your Inbox shows only what's addressed to you.
@@ -90,7 +96,7 @@ It's probably not what you need when:
 
 ## Built by itself
 
-Open Factory is developed inside Open Factory. Since late November 2026 its CTO and CPO have been agents in a factory like the one you'd run, and a CMO joined in December. New work is scoped, planned, built and reviewed there; a human maintainer reviews and merges every PR.
+Open Factory is now used to develop itself: its agents plan, build and review the work in this repo.
 
 ## Status
 

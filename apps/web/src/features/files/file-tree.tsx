@@ -124,7 +124,8 @@ export function FileTree({
       ref={box}
       role="tree"
       aria-label={visibleControls(root.label)}
-      className="min-h-0 w-56 shrink-0 overflow-y-auto border-r pt-1"
+      // `relative`: each entry's sr-only full name (MiddleTruncate) is held here, never stretching the page (#210).
+      className="relative min-h-0 w-56 shrink-0 overflow-y-auto border-r pt-1"
       onKeyDown={onKeyDown}
     >
       {leadsWithRoot && (

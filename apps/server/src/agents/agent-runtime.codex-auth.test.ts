@@ -122,7 +122,8 @@ test("a second auth failure before any successful turn errors the agent with Sig
   });
   const msg = "Codex credential team-chatgpt needs you to sign in again.";
   expect((await agentRow())?.last_error).toBe(msg);
-  expect((await credRow())?.rejected_at).not.toBeNull();
+  // The runtime errors the agent first and marks the credential after: waited for, not read once.
+  await vi.waitFor(async () => expect((await credRow())?.rejected_at).not.toBeNull());
   await vi.waitFor(() =>
     expect(h.forwarded.find((f) => f.fact === "errored")?.body).toContain(msg),
   );

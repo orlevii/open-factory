@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { localTransport } from "@open-factory/harness";
 import { createFakeCodex, type FakeCodexScenario } from "@open-factory/harness/testing";
-import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, expect, onTestFinished, test, vi } from "vitest";
 import { createCodexAdapter } from "../harnesses/codex/adapter.ts";
 import { createHarnessRegistry } from "../harnesses/registry.ts";
 import type { HarnessAdapter } from "../harnesses/types.ts";
@@ -26,6 +26,7 @@ afterAll(() => h.close());
 
 async function runWith(scenario: string | FakeCodexScenario) {
   const fake = createFakeCodex({ scenario });
+  onTestFinished(fake.cleanup);
   const cwd = mkdtempSync(path.join(tmpdir(), "codex-rt-"));
   const real = createCodexAdapter({
     bins: { host: fake.bin, docker: fake.bin },
@@ -93,9 +94,9 @@ test("auth-failure with an API key: 'OpenAI rejected this key.' and the credenti
     timeout: 15_000,
   });
   expect((await agentRow())?.last_error).toBe("OpenAI rejected this key.");
-  const c = await credRow();
-  expect(c?.rejected_at).not.toBeNull();
-  expect(c?.last_error).toBe("OpenAI rejected this key.");
+  // The runtime errors the agent first and marks the credential after: waited for, not read once.
+  await vi.waitFor(async () => expect((await credRow())?.rejected_at).not.toBeNull());
+  expect((await credRow())?.last_error).toBe("OpenAI rejected this key.");
   expect(starts).toBe(1);
 });
 

@@ -24,7 +24,7 @@ Open the agent's page and switch to the Browser view. Everyone signed in can wat
 - **Hand back** ends the takeover. You can add a note ("logged in"), which the agent reads when it wakes. Held messages follow it.
 - The takeover also ends by itself after 10 minutes without input, or when the driver's connection has been gone for 2 minutes. The agent is told which.
 - If the factory restarts during a takeover, the takeover ends and the agent is told.
-- A hibernated Docker agent's view says "<agent> is hibernated; its browser stopped with it." Its browser stopped with its container, and watching doesn't wake it. When the agent next wakes and registers its browser again, the view reconnects by itself.
+- A hibernated Docker agent's view says "<agent> is hibernated; its browser stopped with it." and "It comes back when <agent> wakes up". Its browser stopped with its container, and watching doesn't wake it. When the agent next wakes and registers its browser again, the view reconnects by itself.
 
 An agent that needs a person at its browser calls `request_handoff` and ends its turn. The request goes to the person it names, or by default to the first person up its reporting line, as an Inbox item, and is resolved on hand back. Cancelling a takeover leaves the request open. An agent has one open request at a time: a new one replaces the old, whose Inbox item is marked read. While a request is open the agent doesn't hibernate, and Stop crons waits for the hand-back.
 
@@ -44,6 +44,7 @@ While you drive, the factory pauses the agent, but it can't stop a process the a
    - "Stop and take over" stops the background tasks one by one through Claude Code and keeps the process. A task that started the browser takes the browser with it, and the confirm dialog says so.
 4. The daemon exits after an hour without commands unless the agent sets `--idle-timeout 0`.
 5. A session cron that fires during a takeover is skipped.
+6. Switching an agent's runtime clears its Browser view, but doesn't end a takeover or an open handoff request: they hold the switch's restart and keep the agent awake until a hand-back or **Restart now**, so Restart now after the switch. A browser the agent registers before that restart is treated as on the new runtime already.
 
 The rule that two local agents can't register the same port is a guard against accidents, not a boundary: an agent that can forward a port (with socat, or through host.docker.internal on Docker Desktop) could point its viewport at another browser. See limit 2.
 

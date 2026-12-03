@@ -495,6 +495,18 @@ export class AgentRuntimes {
   }
 
   /**
+   * Viewport spec §3.3 (D11): the agent's runtime of record changed, so its registered viewport is cleared: through the
+   * runtime when one exists (its status loses the viewport, which closes open views), else in the store. A runtime whose
+   * load began during that store write may have read the old columns, so it is told afterwards too.
+   */
+  async clearViewport(agentId: string): Promise<void> {
+    const rt = await this.get(agentId);
+    if (rt) return rt.clearViewportForMove();
+    await this.d.viewports?.clear(agentId);
+    await (await this.get(agentId))?.clearViewportForMove();
+  }
+
+  /**
    * I2 §7.3: records config change lines in the agent's one pending `config_changed` notice (merged), whatever its
    * state: through the runtime when one exists (a loading one is awaited first, so the two can't race), else through
    * the store. A runtime whose load began during that store write may have read its queue before the row committed,

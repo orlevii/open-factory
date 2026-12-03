@@ -63,7 +63,7 @@ function dropStream(stream: Duplex, docker: boolean) {
 }
 
 export type ViewportRouteOptions = {
-  viewports: Pick<ViewportStore, "get">;
+  viewports: Pick<ViewportStore, "get" | "portHolder">;
   /** Reaches a Docker agent's browser through an exec (spec §4.4); never starts a container. */
   docker: Pick<DockerClient, "findContainer" | "execStream">;
   /** Tests shorten it; `STATUS_TIMEOUT_MS` otherwise. */
@@ -249,6 +249,10 @@ export async function viewportRoutes(app: FastifyInstance, opts: ViewportRouteOp
         try {
           const t = await targetOf(agent, log);
           docker = t.runtime === "docker";
+          // D11, defence in depth: a local agent's port that another live local agent holds is that agent's browser
+          // (a port registered under another runtime, say). Both are refused until one re-registers: fail closed.
+          if (!docker && (await opts.viewports.portHolder(port, agentId)))
+            throw new ViewportUnreachableError();
           stream = await openViewportStream(t, port);
         } catch (err) {
           if (gen !== generation) return;

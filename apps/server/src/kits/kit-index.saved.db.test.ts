@@ -45,6 +45,7 @@ function wire(h: KitHarness) {
           appendConfigChanged: async (by: string, c: string[]) =>
             void events.push({ id, event: { type: "config_changed", by, changes: c } }),
         }) as never,
+      clearViewport: async () => {},
       recordConfigNotice: async (id: string, lines: string[]) => void notices.push({ id, lines }),
       recordReportNotice: async () => {},
       requestRestart: (

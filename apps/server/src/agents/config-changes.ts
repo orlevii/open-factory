@@ -136,6 +136,7 @@ export class ConfigChanges {
         | "setNextImage"
         | "imageRef"
         | "startedOf"
+        | "clearViewport"
       >;
       bus: Pick<EventBus, "publishAll">;
       log: Pick<RuntimeLog, "error">;
@@ -345,6 +346,10 @@ export class ConfigChanges {
     if (before && !changes.length && !inherited.length)
       return { changes, restartChecked: false, done: Promise.resolve() };
     const work: Promise<unknown>[] = [];
+    // Viewport spec §3.3 (D11): a browser never survives a runtime switch, and a port registered under the old runtime
+    // (a Docker agent's, never checked against local agents') must not reach another agent's browser under the new one.
+    if (before && before.doc.yaml.runtime !== after.doc.yaml.runtime)
+      await runtimes.clearViewport(agent.id);
     const rt = await runtimes.get(agent.id);
     if (changes.length) {
       // Through the runtime when loaded, so it publishes in seq order; else straight to the store.

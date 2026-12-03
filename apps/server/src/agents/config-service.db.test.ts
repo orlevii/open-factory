@@ -133,6 +133,7 @@ beforeAll(async () => {
       };
     },
     startedOf: (id: string) => loaded.get(id)?.started,
+    clearViewport: async () => {},
     recordConfigNotice: async () => {},
     recordReportNotice: async () => {},
     requestRestart,

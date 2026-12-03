@@ -591,6 +591,22 @@ describe("the upstream", () => {
     v.ws.close();
   });
 
+  test("D11: a local agent's viewport on a port another live local agent holds is unreachable and never connects", async () => {
+    const holder = await agentWithViewport();
+    seq += 1;
+    const other = await t.seedAgent({ handle: `borrower-${seq}` });
+    await store.upsert(other.id, { kind: "agent-browser", port: holder.fake.port });
+    const v = await open(other.ref);
+    expect(await v.until(disconnected)).toEqual({
+      type: "source",
+      connected: false,
+      reason: "unreachable",
+    });
+    expect(holder.fake.clients()).toBe(0);
+    expect(holder.fake.urls).toEqual([]);
+    v.ws.close();
+  });
+
   test("re-registering the port reconnects viewers to the new one", async () => {
     const a = await agentWithViewport();
     const v = await open(a.ref);

@@ -188,6 +188,7 @@ function world(
           },
         } as never;
       },
+      clearViewport: async () => {},
       recordReportNotice: async () => {},
       recordConfigNotice: async (id: string, lines: string[]) => {
         if (stuckOf(id)) return never;

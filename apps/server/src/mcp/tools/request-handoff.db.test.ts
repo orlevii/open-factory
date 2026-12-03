@@ -161,13 +161,19 @@ test("a reports_to cycle with no human in it is no_human, not a hang", async () 
   expect(await ask({ reason: "2FA code" })).toEqual({ err: true, text: NO_HUMAN });
 }, 10_000);
 
-test.each(["an agent", "unknown", "a disabled human"])("naming %s is a tool error", async (who) => {
+const LEAVE_OUT = "or leave `to` out for the first person up your reporting line";
+test.each([
+  [
+    "an agent",
+    "@lead",
+    `@lead is an agent: only a person can take over your browser. Name a person, ${LEAVE_OUT}.`,
+  ],
+  ["unknown", "@nobody", `No person named @nobody. Name one list_peers lists, ${LEAVE_OUT}.`],
+  ["a disabled human", "@sam", `@sam's account is disabled. Name another person, ${LEAVE_OUT}.`],
+])("naming %s is a tool error", async (who, to, copy) => {
   if (who === "a disabled human")
     await h.sql`update users set disabled_at = now() where id = ${sam.user.id}`;
-  const to = { "an agent": "@lead", unknown: "@nobody", "a disabled human": "@sam" }[who] as string;
-  const r = await ask({ to, reason: "Log in to X" });
-  expect(r.err).toBe(true);
-  expect(r.text).not.toBe("");
+  expect(await ask({ to, reason: "Log in to X" })).toEqual({ err: true, text: copy });
   expect(await requests()).toEqual([]);
   expect(await itemsOf(sam.user.id)).toEqual([]);
   expect(await handoffEvents()).toEqual([]);
@@ -393,6 +399,56 @@ test("opening the agent's chat doesn't mark its open handoff item read", async (
   const [handoff, chat] = await itemsOf(sam.user.id);
   expect(handoff).toMatchObject({ notice: "handoff_requested", read_at: null });
   expect(chat?.read_at).toBeTruthy();
+});
+
+test("a request tells the new user's Inbox, the replaced request's user's Inbox, and republishes live", async () => {
+  const toUser = vi.spyOn(h.app.bus, "publishToUser");
+  const toAll = vi.spyOn(h.app.bus, "publishAll");
+  const rt = await runtimeOf(h.app, "a");
+  await ask({ to: "@sam", reason: "first" });
+  await rt?.settled();
+  expect(toUser.mock.calls).toEqual([[sam.user.id, { type: "inbox_changed" }]]);
+  const live = (reason: string) =>
+    toAll.mock.calls.some(
+      ([f]) =>
+        f.type === "agent_status" &&
+        (f as { handoff?: { reason: string } }).handoff?.reason === reason,
+    );
+  expect(live("first")).toBe(true);
+
+  toUser.mockClear();
+  await ask({ to: "@or", reason: "second" });
+  await rt?.settled();
+  expect(toUser.mock.calls).toEqual(
+    expect.arrayContaining([
+      [or.user.id, { type: "inbox_changed" }],
+      [sam.user.id, { type: "inbox_changed" }],
+    ]),
+  );
+  expect(toUser.mock.calls).toHaveLength(2);
+  expect(live("second")).toBe(true);
+});
+
+test("request_handoff mid-turn records the event in the open turn", async () => {
+  const rt = await runtimeOf(h.app, "a");
+  if (!rt) throw new Error("no runtime");
+  await sendAs(h.app.store, rt, { fromUserId: or.user.id, body: "go", urgent: false });
+  await rt.settled();
+  const p = driver.starts.filter((s) => s.spec.agentId === ids.a).at(-1);
+  if (!p) throw new Error("a never started");
+  p.emit(ev.session("sess-1"), ev.turn());
+  await rt.settled();
+  expect(await ask({ to: "@sam", reason: "Log in to X" })).toEqual({
+    err: false,
+    text: RESULT("Sam"),
+  });
+  const [e] = await h.sql<{ turn_id: string | null }[]>`
+    select turn_id from session_events where agent_id = ${ids.a as string} and type = 'handoff_requested'`;
+  const [turn] = await h.sql<{ id: string }[]>`
+    select id from turns where agent_id = ${ids.a as string} and ended_at is null`;
+  expect(turn).toBeTruthy();
+  expect(e?.turn_id).toBe(turn?.id);
+  expect(rt.live().handoff).toMatchObject({ reason: "Log in to X" });
 });
 
 test.each(["archive", "termination"])("a request queued behind %s writes nothing", async (end) => {

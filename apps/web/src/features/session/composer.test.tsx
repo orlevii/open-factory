@@ -853,7 +853,7 @@ test("on a phone the session composer reserves the note line", () => {
   }
 });
 
-const HELD = "Waits until Or Levi hands back the browser";
+const HELD = "Waits until the browser is handed back";
 const hint = () => document.querySelector<HTMLElement>("[data-composer-hint]");
 const pausedAgent = (over: Partial<AgentSummary> = {}) =>
   agentSummary({ status: "paused", ...over });

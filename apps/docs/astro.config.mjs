@@ -65,6 +65,7 @@ export default defineConfig({
             "secrets",
             "agent-configuration",
             "spawning",
+            "viewports",
             "running-on-a-server",
             "cli",
             "limitations",

@@ -116,10 +116,17 @@ const sameFailure = (a: ErrorRow, b: ErrorRow) =>
 
 const groupSeqs = new WeakMap<Row, readonly number[]>();
 
-/** The seqs a row stands for beyond its own: a merged failure's (U3 §7.6) and a folded run's calls
+/** The seqs a row stands for beyond its own: a merged failure's (U3 §7.6), merged repeats (a notice, retries, a
+ *  re-registered browser) and a folded run's calls
  *  (§9.4), first to last. Deep links and the Jump pill read through it. */
 export function heldSeqs(row: Row): readonly number[] | undefined {
-  if (row.kind === "error" || row.kind === "notice" || row.kind === "retrying") return row.seqs;
+  if (
+    row.kind === "error" ||
+    row.kind === "notice" ||
+    row.kind === "retrying" ||
+    row.kind === "quiet"
+  )
+    return row.seqs;
   if (!isFold(row)) return undefined;
   let seqs = groupSeqs.get(row);
   if (!seqs) {

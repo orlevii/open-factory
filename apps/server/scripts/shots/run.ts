@@ -171,8 +171,17 @@ async function main() {
     scenario: capture.fakes?.codex ?? "codex-login-ok",
     dir: path.join(home, "fake-codex"),
   });
-  const port = await freePort();
-  const agentPort = await freePort();
+  // SHOTS_PORT pins the app's port (and the agent port after it), else both are free ports; never the live 3000/3001.
+  const pinned = process.env.SHOTS_PORT ? Number(process.env.SHOTS_PORT) : undefined;
+  if (
+    pinned !== undefined &&
+    (!Number.isInteger(pinned) || pinned === 3000 || pinned === 3001 || pinned === 2999)
+  )
+    throw new Error(
+      "SHOTS_PORT must be a free port other than 3000/3001 (and the agent port after it)",
+    );
+  const port = pinned ?? (await freePort());
+  const agentPort = pinned !== undefined ? pinned + 1 : await freePort();
   const base = `http://127.0.0.1:${port}`;
   const epoch = capture.epoch ? Date.parse(capture.epoch) : Date.now();
   const scale = capture.timeScale ?? 1;

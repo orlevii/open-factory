@@ -280,6 +280,7 @@ export class Workspace {
           manageOrg: i.manageOrg,
           descriptionWrittenBy: i.descriptionWrittenBy,
           memberUpdateSeconds: i.memberUpdateSeconds,
+          localRuntime: config.runtime === "local",
         },
         { label: adapter.label, caps: adapter.harnessCapabilities, ...adapter.instructions },
       ),

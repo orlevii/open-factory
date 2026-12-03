@@ -96,6 +96,7 @@ const instructionsFor = (a: HarnessAdapter) =>
       manageOrg: false,
       descriptionWrittenBy: null,
       memberUpdateSeconds: 60,
+      localRuntime: true,
     },
     { label: a.label, caps: a.harnessCapabilities, ...a.instructions },
   );

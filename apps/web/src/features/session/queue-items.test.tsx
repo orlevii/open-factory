@@ -308,7 +308,7 @@ test("a queued item's sender is read by the kind it carries: an agent is a chip,
 const takeover = (by: string) =>
   ({ by, name: "Or Levi", since: local(13, 50), phase: "held" }) as const;
 
-test("a message held for a takeover reads Waits until Or Levi hands back the browser", () => {
+test("a message held for someone else's takeover reads Waits until the browser is handed back", () => {
   render(
     <QueueItems
       items={[msg({ id: "m1", waitReason: "paused" }), msg({ id: "m2", waitReason: "paused" })]}
@@ -316,7 +316,7 @@ test("a message held for a takeover reads Waits until Or Levi hands back the bro
       selfMention={ALICE}
     />,
   );
-  expect(screen.getAllByText("Waits until Or Levi hands back the browser")).toHaveLength(1);
+  expect(screen.getAllByText("Waits until the browser is handed back")).toHaveLength(1);
 });
 
 test("the driver's own queue reads: until you hand back the browser", () => {

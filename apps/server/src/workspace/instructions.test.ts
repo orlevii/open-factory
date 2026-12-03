@@ -51,6 +51,7 @@ const input: InstructionsInput = {
   manageOrg: false,
   descriptionWrittenBy: null,
   memberUpdateSeconds: 30,
+  localRuntime: true,
 };
 const base = input;
 const sections = (md: string) => md.split("\n").filter((l) => l.startsWith("#"));
@@ -582,4 +583,11 @@ test("the background notes need backgroundTasks or monitors: monitors alone keep
   expect(md).toContain("task notifications");
   expect(md).toContain("force: true");
   expect(md).toContain("background tasks finished");
+});
+
+test("a local agent is told to share its browser; a Docker agent isn't (viewports are local-only for now)", () => {
+  const line =
+    "- Share your browser with `mcp__factory__register_viewport`, so people can watch it from your page.";
+  expect(build(input).split("\n")).toContain(line);
+  expect(build({ ...input, localRuntime: false })).not.toContain("register_viewport");
 });

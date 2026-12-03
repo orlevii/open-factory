@@ -319,6 +319,11 @@ export const factoryEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("restart_applied"), cause: z.literal("credential") }),
   z.object({ type: z.literal("mcp_unavailable"), status: z.string() }),
   z.object({ type: z.literal("interrupt_unconfirmed") }),
+  // The port stays server-side (agents.viewport_port): no client ever sees it (viewport spec §3.1, §7).
+  z.object({
+    type: z.literal("viewport_registered"),
+    kind: z.literal("agent-browser"),
+  }),
   z.object({
     type: z.literal("viewport_takeover"),
     by: z.string(),
@@ -353,7 +358,16 @@ export const factoryEventSchema = z.discriminatedUnion("type", [
     /** Set by the writer: true only for an upgrade's stop that reached held (viewport spec §5.2, §7). */
     tookOver: z.boolean(),
   }),
+  // "Drive here" (viewport spec §4.2): the driver moved the drive to another of their own sockets.
+  z.object({
+    type: z.literal("viewport_driver_moved"),
+    by: z.string(),
+    from: z.string().max(60).optional(),
+    to: z.string().max(60).optional(),
+  }),
 ]);
+
+export type FactoryEvent = z.infer<typeof factoryEventSchema>;
 
 export const anyEventSchema = z.discriminatedUnion("type", [
   ...harnessEventSchema.options,

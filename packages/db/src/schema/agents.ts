@@ -87,6 +87,13 @@ export const agents = pgTable(
     descriptionBy: text("description_by").references((): AnyPgColumn => agents.id, {
       onDelete: "set null",
     }),
+    /**
+     * Viewport spec §3.1: the browser the agent registered (`register_viewport`), one per agent with no history. All
+     * three are set together or all null; archive and terminate clear them.
+     */
+    viewportKind: text("viewport_kind"),
+    viewportPort: integer("viewport_port"),
+    viewportRegisteredAt: timestamp("viewport_registered_at", { withTimezone: true }),
     workspacePinned: boolean("workspace_pinned").notNull().default(false),
     workspaceDeletedAt: timestamp("workspace_deleted_at", { withTimezone: true }),
     /** S7 §10.2: the last process start, turn end or delivered batch; read by the TTL sweep. */
@@ -106,6 +113,18 @@ export const agents = pgTable(
       sql`${t.kind} = 'ephemeral' OR (${t.terminatedAt} IS NULL AND ${t.terminatedBy} IS NULL)`,
     ),
     check("agents_manage_org_persistent", sql`NOT ${t.manageOrg} OR ${t.kind} = 'persistent'`),
+    check(
+      "agents_viewport_kind",
+      sql`${t.viewportKind} IS NULL OR ${t.viewportKind} IN ('agent-browser')`,
+    ),
+    check(
+      "agents_viewport_port",
+      sql`${t.viewportPort} IS NULL OR ${t.viewportPort} BETWEEN 1024 AND 65535`,
+    ),
+    check(
+      "agents_viewport_all_or_none",
+      sql`(${t.viewportKind} IS NULL) = (${t.viewportPort} IS NULL) AND (${t.viewportKind} IS NULL) = (${t.viewportRegisteredAt} IS NULL)`,
+    ),
     index("agents_spawned_idx").on(t.reportsTo, t.createdAt).where(sql`${t.kind} = 'ephemeral'`),
     // The Ended list (Task 16): newest end first, limit 200.
     index("agents_ended_idx")

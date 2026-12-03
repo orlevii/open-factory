@@ -274,6 +274,9 @@ importers:
       web-push:
         specifier: 4.0.0
         version: 4.0.0
+      ws:
+        specifier: ^8.23.0
+        version: 8.23.0
       yaml:
         specifier: ^2.9.1
         version: 2.9.1
@@ -293,9 +296,6 @@ importers:
       pino-pretty:
         specifier: ^13.2.0
         version: 13.2.0
-      ws:
-        specifier: ^8.23.0
-        version: 8.23.0
 
   apps/web:
     dependencies:

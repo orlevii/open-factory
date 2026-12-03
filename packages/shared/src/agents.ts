@@ -79,6 +79,11 @@ export const agentLiveShape = {
   restartChanges: z.array(z.string()),
   /** A viewport takeover of the agent's browser (null or absent when none). */
   takeover: takeoverLiveSchema.nullable().optional(),
+  /** The browser the agent shares (null or absent when none); the port stays server-side. */
+  viewport: z
+    .object({ kind: z.literal("agent-browser") })
+    .nullable()
+    .optional(),
 };
 
 /** I9 §4.5: who an agent reports to; never null. A persistent agent's manager is an agent or a human, an ephemeral agent's its spawner. `handle` is bare. */

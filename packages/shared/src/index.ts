@@ -49,4 +49,5 @@ export * from "./tool-ops.ts";
 export * from "./tree.ts";
 export * from "./usage.ts";
 export * from "./users.ts";
+export * from "./viewport.ts";
 export * from "./ws.ts";

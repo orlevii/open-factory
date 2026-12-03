@@ -27,6 +27,7 @@ import {
 import { agentDetailQueryOptions } from "@/features/session/api";
 import type { PinOutcome } from "@/features/session/live-line";
 import { CronsStopLayer, useStopCrons } from "@/features/session/stop-crons";
+import { Viewport } from "@/features/viewport";
 import { AgentHeader } from "./agent-header";
 import { useAgentSummary } from "./use-agent-summary";
 import type { AgentView } from "./view-memory";
@@ -66,10 +67,10 @@ export const useAgentActions = () => need(useContext(ActionsContext));
 export const useAgentShell = () => need(useContext(ShellContext));
 
 const viewOf = (routeId: string | undefined): AgentView =>
-  routeId?.endsWith("/session") ? "session" : "chat";
+  routeId?.endsWith("/session") ? "session" : routeId?.endsWith("/browser") ? "browser" : "chat";
 
 /** The layout of `/agents/$ref`: the header, Agent details and its sheet, the notices, and the view
- *  (Outlet). It stays mounted across a Chat/Session switch and across `?event=` and `?message=`
+ *  (Outlet). It stays mounted across a Chat/Session/Browser switch and across `?event=` and `?message=`
  *  (which remount the views only), so the header never remounts for them. */
 export function AgentLayout({
   agentRef,
@@ -83,6 +84,7 @@ export function AgentLayout({
   const agent = useAgentSummary(agentRef);
   const handle = useHandle(agentRef);
   const view = useRouterState({ select: (s) => viewOf(s.matches.at(-1)?.routeId) });
+  const browserView = view === "browser";
   // Agent details' state and its sheet live here, above the views, so an open panel stays open
   // across agents and the sheet swaps its content in place (U2 §8.1).
   const panel = useAgentDetailsPanel(agentRef);
@@ -155,56 +157,67 @@ export function AgentLayout({
   const closeSheet = useCallback(() => closePanel(false), [closePanel]);
   const terminated = status === "terminated";
   const archived = agent?.archivedAt != null;
+  const viewportAgent = useMemo(
+    () => ({ ref: agentRef, name: agent?.displayName ?? "" }),
+    [agentRef, agent?.displayName],
+  );
   return (
     <ActionsContext.Provider value={actions}>
       <ShellContext.Provider value={shell}>
-        <div className="flex h-svh min-h-0">
-          <div className="flex min-w-0 flex-1 flex-col">
-            {!archived && !terminated && (
-              <a
-                href="#composer"
-                className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-10 focus:rounded-md focus:bg-popover focus:px-3 focus:py-2 focus:text-sm"
+        {/* The viewport socket lives here so a driver keeps the drive across Chat and Session. */}
+        <Viewport.Provider
+          agent={viewportAgent}
+          available={!terminated && agent?.viewport != null}
+          browserView={browserView}
+        >
+          <div className="flex h-svh min-h-0">
+            <div className="flex min-w-0 flex-1 flex-col">
+              {!archived && !terminated && (
+                <a
+                  href="#composer"
+                  className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-10 focus:rounded-md focus:bg-popover focus:px-3 focus:py-2 focus:text-sm"
+                >
+                  Skip to composer
+                </a>
+              )}
+              {agent ? (
+                <AgentHeader
+                  agent={agent}
+                  view={view}
+                  panel={panel}
+                  stop={stop}
+                  onPinOutcome={setPinOutcome}
+                  onAgent={onAgent}
+                  onTerminateStart={onTerminateStart}
+                  onTerminated={onTerminated}
+                  onLifecycle={refreshAgent}
+                />
+              ) : (
+                <PageHeader title={`@${handle}`} />
+              )}
+              {terminated && (
+                // Mounted while terminated (before it fills) so the outcome is announced.
+                <div className="shrink-0 px-4 md:px-6">
+                  <InlineOutcome tone={pinOutcome?.tone}>{pinOutcome?.text}</InlineOutcome>
+                </div>
+              )}
+              {agent && <CronsStopLayer agent={agent} stop={stop} />}
+              {children}
+            </div>
+            {inflow && (
+              <aside
+                id={AGENT_DETAILS_ID}
+                aria-label="Agent details"
+                className="flex min-h-0 w-80 max-w-[40%] shrink-0 flex-col border-l border-border bg-card"
               >
-                Skip to composer
-              </a>
+                {details()}
+              </aside>
             )}
-            {agent ? (
-              <AgentHeader
-                agent={agent}
-                view={view}
-                panel={panel}
-                stop={stop}
-                onPinOutcome={setPinOutcome}
-                onAgent={onAgent}
-                onTerminateStart={onTerminateStart}
-                onTerminated={onTerminated}
-                onLifecycle={refreshAgent}
-              />
-            ) : (
-              <PageHeader title={`@${handle}`} />
-            )}
-            {terminated && (
-              // Mounted while terminated (before it fills) so the outcome is announced.
-              <div className="shrink-0 px-4 md:px-6">
-                <InlineOutcome tone={pinOutcome?.tone}>{pinOutcome?.text}</InlineOutcome>
-              </div>
-            )}
-            {agent && <CronsStopLayer agent={agent} stop={stop} />}
-            {children}
+            {/* Kept while the sheet's node exists, so its exit animation still shows the content. */}
+            {sheetHost && createPortal(details(closeSheet), sheetHost)}
           </div>
-          {inflow && (
-            <aside
-              id={AGENT_DETAILS_ID}
-              aria-label="Agent details"
-              className="flex min-h-0 w-80 max-w-[40%] shrink-0 flex-col border-l border-border bg-card"
-            >
-              {details()}
-            </aside>
-          )}
-          {/* Kept while the sheet's node exists, so its exit animation still shows the content. */}
-          {sheetHost && createPortal(details(closeSheet), sheetHost)}
-        </div>
-        <AgentDetailsSheet panel={panel} onHost={setSheetHost} />
+          <AgentDetailsSheet panel={panel} onHost={setSheetHost} />
+        </Viewport.Provider>
       </ShellContext.Provider>
     </ActionsContext.Provider>
   );

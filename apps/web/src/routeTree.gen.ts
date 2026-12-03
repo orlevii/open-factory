@@ -34,6 +34,7 @@ import { Route as AppSkillsIndexRouteImport } from './routes/_app/skills.index'
 import { Route as AppTasksIndexRouteImport } from './routes/_app/tasks.index'
 import { Route as AppTasksKeyRouteImport } from './routes/_app/tasks.$key'
 import { Route as AppAgentsRefIndexRouteImport } from './routes/_app/agents.$ref.index'
+import { Route as AppAgentsRefBrowserRouteImport } from './routes/_app/agents.$ref.browser'
 import { Route as AppAgentsRefChatRouteImport } from './routes/_app/agents.$ref.chat'
 import { Route as AppAgentsRefSessionRouteImport } from './routes/_app/agents.$ref.session'
 import { Route as AppAgentsRefConfigRouteImport } from './routes/_app/agents.$ref_.config'
@@ -165,6 +166,11 @@ const AppAgentsRefIndexRoute = AppAgentsRefIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AppAgentsRefRoute,
 } as any)
+const AppAgentsRefBrowserRoute = AppAgentsRefBrowserRouteImport.update({
+  id: '/browser',
+  path: '/browser',
+  getParentRoute: () => AppAgentsRefRoute,
+} as any)
 const AppAgentsRefChatRoute = AppAgentsRefChatRouteImport.update({
   id: '/chat',
   path: '/chat',
@@ -220,6 +226,7 @@ export interface FileRoutesByFullPath {
   '/settings/': typeof AppSettingsIndexRoute
   '/skills/': typeof AppSkillsIndexRoute
   '/tasks/': typeof AppTasksIndexRoute
+  '/agents/$ref/browser': typeof AppAgentsRefBrowserRoute
   '/agents/$ref/chat': typeof AppAgentsRefChatRoute
   '/agents/$ref/session': typeof AppAgentsRefSessionRoute
   '/agents/$ref/config': typeof AppAgentsRefConfigRoute
@@ -249,6 +256,7 @@ export interface FileRoutesByTo {
   '/settings': typeof AppSettingsIndexRoute
   '/skills': typeof AppSkillsIndexRoute
   '/tasks': typeof AppTasksIndexRoute
+  '/agents/$ref/browser': typeof AppAgentsRefBrowserRoute
   '/agents/$ref/chat': typeof AppAgentsRefChatRoute
   '/agents/$ref/session': typeof AppAgentsRefSessionRoute
   '/agents/$ref/config': typeof AppAgentsRefConfigRoute
@@ -283,6 +291,7 @@ export interface FileRoutesById {
   '/_app/settings/': typeof AppSettingsIndexRoute
   '/_app/skills/': typeof AppSkillsIndexRoute
   '/_app/tasks/': typeof AppTasksIndexRoute
+  '/_app/agents/$ref/browser': typeof AppAgentsRefBrowserRoute
   '/_app/agents/$ref/chat': typeof AppAgentsRefChatRoute
   '/_app/agents/$ref/session': typeof AppAgentsRefSessionRoute
   '/_app/agents/$ref_/config': typeof AppAgentsRefConfigRoute
@@ -317,6 +326,7 @@ export interface FileRouteTypes {
     | '/settings/'
     | '/skills/'
     | '/tasks/'
+    | '/agents/$ref/browser'
     | '/agents/$ref/chat'
     | '/agents/$ref/session'
     | '/agents/$ref/config'
@@ -346,6 +356,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/skills'
     | '/tasks'
+    | '/agents/$ref/browser'
     | '/agents/$ref/chat'
     | '/agents/$ref/session'
     | '/agents/$ref/config'
@@ -379,6 +390,7 @@ export interface FileRouteTypes {
     | '/_app/settings/'
     | '/_app/skills/'
     | '/_app/tasks/'
+    | '/_app/agents/$ref/browser'
     | '/_app/agents/$ref/chat'
     | '/_app/agents/$ref/session'
     | '/_app/agents/$ref_/config'
@@ -571,6 +583,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAgentsRefIndexRouteImport
       parentRoute: typeof AppAgentsRefRoute
     }
+    '/_app/agents/$ref/browser': {
+      id: '/_app/agents/$ref/browser'
+      path: '/browser'
+      fullPath: '/agents/$ref/browser'
+      preLoaderRoute: typeof AppAgentsRefBrowserRouteImport
+      parentRoute: typeof AppAgentsRefRoute
+    }
     '/_app/agents/$ref/chat': {
       id: '/_app/agents/$ref/chat'
       path: '/chat'
@@ -653,12 +672,14 @@ const AppSkillsRouteWithChildren = AppSkillsRoute._addFileChildren(
 )
 
 interface AppAgentsRefRouteChildren {
+  AppAgentsRefBrowserRoute: typeof AppAgentsRefBrowserRoute
   AppAgentsRefChatRoute: typeof AppAgentsRefChatRoute
   AppAgentsRefSessionRoute: typeof AppAgentsRefSessionRoute
   AppAgentsRefIndexRoute: typeof AppAgentsRefIndexRoute
 }
 
 const AppAgentsRefRouteChildren: AppAgentsRefRouteChildren = {
+  AppAgentsRefBrowserRoute: AppAgentsRefBrowserRoute,
   AppAgentsRefChatRoute: AppAgentsRefChatRoute,
   AppAgentsRefSessionRoute: AppAgentsRefSessionRoute,
   AppAgentsRefIndexRoute: AppAgentsRefIndexRoute,

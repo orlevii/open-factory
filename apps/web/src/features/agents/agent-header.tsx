@@ -19,9 +19,11 @@ import {
 } from "@/features/session/agent-details";
 import { BackgroundTasks } from "@/features/session/background-tasks";
 import {
+  BrowserLine,
   backgroundHead,
   backgroundSrCounts,
   canPin,
+  type LiveFact,
   LiveLine,
   liveFact,
   PinButton,
@@ -31,18 +33,24 @@ import {
 import { RecoveryActions } from "@/features/session/recovery-actions";
 import { RestartNowButton } from "@/features/session/restart-now-button";
 import {
+  type Holder,
   holderOf,
   StatusBadge,
   StatusBadgeTrigger,
   statusLabel,
 } from "@/features/session/status-badge";
 import type { StopCrons } from "@/features/session/stop-crons";
+import { useViewportOptional } from "@/features/viewport/viewport-context";
 import { sessionQueryOptions } from "@/lib/session";
 import { isTerminated } from "./is-terminated";
 import type { AgentView } from "./view-memory";
-import { ViewSwitch } from "./view-switch";
+import { hasThreeViews, ViewNav, ViewSwitch } from "./view-switch";
 
-const VIEW_TITLE: Record<AgentView, string> = { chat: "Chat", session: "Session" };
+const VIEW_TITLE: Record<AgentView, string> = {
+  chat: "Chat",
+  session: "Session",
+  browser: "Browser",
+};
 
 /** The header both views share (U3 §11.4, M1): memoized on the agent and stable handlers, so a live
  *  frame, a chat refetch or a `?event=` change (none of which touch these props) never re-renders it. */
@@ -93,23 +101,33 @@ export const AgentHeader = memo(function AgentHeader({
         ? fact.text
         : backgroundHead(agent.status, backgroundCounts(tasks));
   // Both sizes only when they differ (rate-limited carries its reset time in the long one).
-  const sameLabel =
-    statusLabel(agent.status, "long", { ...agent, holder }) ===
-    statusLabel(agent.status, "short", agent);
+  const longLabel = statusLabel(agent.status, "long", { ...agent, holder });
+  // Outside the Browser view the live line of a Paused agent names who has the browser: the badge stays short
+  // beside it. An error or a pending restart is the line's fact instead, with the badge it always had.
+  const browserLine = holder !== undefined && view !== "browser" && browserFirst(agent, fact);
+  const sameLabel = browserLine || longLabel === statusLabel(agent.status, "short", agent);
+  // With the three views the header is full: the long label ("Paused · Ada Lovelace has its browser")
+  // shows only from a 60rem header (1280px with Agent details closed), and even there it may truncate,
+  // its full text in a title, rather than paint over the view switch.
+  const threeViews = hasThreeViews(agent, view);
   const badges = sameLabel ? (
     <StatusBadge status={agent.status} size="short" />
   ) : (
     <>
-      <span className="max-md:hidden">
+      <span
+        className={threeViews ? "flex min-w-0 @max-[60rem]:hidden" : "max-md:hidden"}
+        title={threeViews ? longLabel : undefined}
+      >
         <StatusBadge
           status={agent.status}
           rateLimitedUntil={agent.rateLimitedUntil}
           rateLimitExact={agent.rateLimitExact}
           holder={holder}
           size="long"
+          {...(threeViews ? { className: "min-w-0 shrink", labelClassName: "truncate" } : {})}
         />
       </span>
-      <span className="md:hidden">
+      <span className={threeViews ? "@min-[60rem]:hidden" : "md:hidden"}>
         <StatusBadge status={agent.status} size="short" />
       </span>
     </>
@@ -149,10 +167,23 @@ export const AgentHeader = memo(function AgentHeader({
               {badges}
             </StatusBadgeTrigger>
           ) : (
-            <span className="shrink-0">{badges}</span>
+            // The short badge never shrinks; from 60rem the long one may, its words truncating.
+            <span
+              className={
+                threeViews ? "flex shrink-0 @min-[60rem]:min-w-0 @min-[60rem]:shrink" : "shrink-0"
+              }
+            >
+              {badges}
+            </span>
           )}
           <LocalRiskSubtitle agent={agent} />
-          <LiveLine fact={fact} sessionOf={view === "chat" ? agent.ref : undefined} />
+          <HeaderLiveLine
+            agentRef={agent.ref}
+            view={view}
+            fact={fact}
+            holder={browserFirst(agent, fact) ? holder : undefined}
+            pausing={agent.takeover?.phase === "pausing"}
+          />
           <BackgroundTasks
             key={agent.ref}
             agent={agent}
@@ -233,7 +264,11 @@ function AgentActions({
         <PinButton agent={agent} onAgent={onAgent} onOutcome={onPinOutcome} header />
       )}
       {live && <RecoveryActions agent={agent} />}
-      <ViewSwitch agentRef={agent.ref} view={view} inMenu />
+      {view === "browser" || hasThreeViews(agent, view) ? (
+        <ViewNav agentRef={agent.ref} view={view} />
+      ) : (
+        <ViewSwitch agentRef={agent.ref} view={view} inMenu />
+      )}
       {!isTerminated(agent) && <ConfigureButton agent={agent} />}
       <Tooltip>
         <TooltipTrigger asChild>
@@ -288,4 +323,51 @@ function ConfigureButton({ agent }: { agent: AgentSummary }) {
       <TooltipContent>{name}</TooltipContent>
     </Tooltip>
   );
+}
+
+/** Whether a Paused agent's live line names who has its browser: errored and restart facts win (spec §8.1). */
+const browserFirst = (agent: AgentSummary, fact: LiveFact | null) =>
+  agent.status === "paused" && fact?.kind !== "restart" && fact?.kind !== "queued";
+
+/** The header's live line. While a human has the agent's browser (`holder`, given only when that line
+ *  wins) it says who, outside the Browser view (spec §8.1): "You have the browser · Return" while this
+ *  window drives, "Taking the browser · Open browser" while your takeover is pausing, else "<name> has the
+ *  browser · Open browser". Its own component, so a viewport state change renders only this line, never
+ *  the header. */
+function HeaderLiveLine({
+  agentRef,
+  view,
+  fact,
+  holder,
+  pausing,
+}: {
+  agentRef: string;
+  view: AgentView;
+  fact: LiveFact | null;
+  holder: Holder | undefined;
+  /** The takeover hasn't paused the agent yet. */
+  pausing: boolean;
+}) {
+  const vp = useViewportOptional();
+  const own = vp?.state.you === "driver";
+  if (view !== "browser" && holder) {
+    if (own && vp.state.phase === "driving")
+      return <BrowserLine agentRef={agentRef} text="You have the browser" link="Return" />;
+    // This window's own phase when it is the driver; the agent's takeover for your other window.
+    const taking = own ? vp.state.phase === "pausing" : pausing;
+    return (
+      <BrowserLine
+        agentRef={agentRef}
+        text={
+          !holder.self
+            ? `${holder.name} has the browser`
+            : taking
+              ? "Taking the browser"
+              : "You have the browser"
+        }
+        link="Open browser"
+      />
+    );
+  }
+  return <LiveLine fact={fact} sessionOf={view === "chat" ? agentRef : undefined} />;
 }

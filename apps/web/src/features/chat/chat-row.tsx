@@ -65,6 +65,9 @@ export type ChatRowProps = {
   agentRef: string;
   /** The chat's agent: the pending line names it. */
   agentName: string;
+  /** Why a pending message waits when it isn't the agent's step: "Waits until the browser is handed
+   *  back" while a human has its browser (spec §8.5). */
+  pendingNote?: string | undefined;
   /** Your handle, without `@`: the sender's stand-in until the principals cache knows you. */
   self: string | undefined;
   /** Your ref: the recipients that are you. */
@@ -115,7 +118,11 @@ export const ChatRow = memo(function ChatRow(p: ChatRowProps) {
   const status: Status | undefined = sending
     ? { icon: "spinner", text: "Sending…", visible: slow }
     : queued
-      ? { icon: "clock", text: `Waiting for ${p.agentName}'s current step`, visible: true }
+      ? {
+          icon: "clock",
+          text: p.pendingNote ?? `Waiting for ${p.agentName}'s current step`,
+          visible: true,
+        }
       : undefined;
   const rejected = entry.state === "rejected";
   const describedBy = rejected ? rejectedId : status ? statusId : undefined;

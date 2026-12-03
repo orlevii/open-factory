@@ -1,0 +1,50 @@
+---
+title: Viewports
+---
+
+A viewport lets people watch an agent's browser from the agent's page and take it over, for example to type a password or a 2FA code. While a person drives, the factory holds the agent paused. This version supports local agents only. Docker agents are not supported yet.
+
+## Share a browser
+
+The agent starts its own browser with `agent-browser`, then registers it:
+
+1. Start the browser daemon detached, with `--idle-timeout 0`. Without it the daemon exits after an hour without commands.
+2. Read the stream port with `agent-browser stream status --json`. The port is assigned by the OS and changes with each daemon.
+3. Call `register_viewport` with kind `agent-browser` and that port. Call it again if the port changes.
+
+Don't keep the browser alive with a background shell or monitor. Those count as background work and block every takeover. `register_viewport` is refused for a Docker agent, while a person has the browser, and when another live local agent already registered the same port. The tool does not probe the port: an unreachable one shows "Can't reach the browser" in the view.
+
+## Watch and take over
+
+Open the agent's page and switch to the Browser view. Everyone signed in can watch. The view is read-only until someone takes over.
+
+- **Take over** pauses the agent: its open turn is interrupted and anything sent to it is held. You then drive the browser with mouse and keyboard.
+- **Stop and take over** appears when the agent has background tasks running. Takeover is refused while they run. This button stops them, and they can't be restarted. The agent is told you stopped them. If one of them started the browser, the browser stops too.
+- Everyone watching sees whatever the page shows while you type, so a password you type is hidden only if the page masks it.
+- **Hand back** ends the takeover. You can add a note ("logged in"), which the agent reads when it wakes. Held messages follow it.
+- The takeover also ends by itself after 10 minutes without input, or when the driver's connection has been gone for 2 minutes. The agent is told which.
+- If the factory restarts during a takeover, the takeover ends and the agent is told.
+
+## Crons while paused
+
+A session cron that fires while a person has the browser is skipped, not replayed. So is any other turn the factory didn't start, such as a background task finishing. When the agent wakes, its notice lists what it skipped, so it can catch up. Messages, wakes, scheduled messages and task messages are not skipped. They are held and delivered after the notice.
+
+## Limits
+
+While you drive, the factory pauses the agent, but it can't stop a process the agent started earlier. An agent that prepared in advance (a detached process, a fake stream) could record what you type.
+
+1. The agent owns the browser: it keeps the logged-in session, and it can read anything the page shows after hand-back.
+2. An agent that prepared beforehand could record what you type: a process it detached on a local runtime, or a fake stream on the registered port. The factory pauses the agent, not every process it started. Full isolation is out of scope.
+3. The browser can die with the agent's runtime:
+   - Docker: hibernating stops the container, and the browser with it. An open request or a takeover keeps the agent awake, but an agent that hibernates otherwise must reopen and re-register its browser on its next wake. A hibernated Docker agent's browser can't be watched.
+   - Local: a crash, a Restart or an escalated stop (SIGKILL) reaps the processes the runtime recorded, which can include the browser daemon. A clean hibernate doesn't reap.
+   - "Stop and take over" stops the background tasks one by one through Claude Code and keeps the process. A task that started the browser takes the browser with it, and the confirm dialog says so.
+4. The daemon exits after an hour without commands unless the agent sets `--idle-timeout 0`.
+5. A session cron that fires during a takeover is skipped.
+
+## Security
+
+- Only signed-in people reach the stream, through the same auth as the app's WebSocket. Agents can't connect to it.
+- Typed input is never logged or stored. It is not in events, log lines or queues.
+- The browser's port is never shown in the UI.
+- Only frames, page info and status go to the viewer, and only validated mouse and key input goes back.

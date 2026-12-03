@@ -152,6 +152,19 @@ test("take over a hibernated agent is held at once and records viewport_takeover
   expect(evs).toEqual([{ type: "viewport_takeover", by: BY, device: "iPhone" }]);
 });
 
+test("Drive here records viewport_driver_moved with both devices and keeps the takeover", async () => {
+  await h.makeRuntime();
+  await take({ device: "MacBook · Chrome" });
+  await h.rt.recordDriverMoved({ by: BY, from: "MacBook · Chrome", to: "iPhone · Safari" });
+  const evs = (await events()).filter(
+    (e) => e.type === "viewport_driver_moved" || e.type === "viewport_handback",
+  );
+  expect(evs).toEqual([
+    { type: "viewport_driver_moved", by: BY, from: "MacBook · Chrome", to: "iPhone · Safari" },
+  ]);
+  expect(takeover()?.phase).toBe("held");
+});
+
 test("take over an agent that ran and then hibernated is held at once", async () => {
   await h.makeRuntime();
   await idle();

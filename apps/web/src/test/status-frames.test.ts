@@ -206,6 +206,21 @@ test("a frame with a takeover sets it and a later frame without one clears it, i
   expect(detail()?.takeover ?? null).toBeNull();
 });
 
+test("a frame with a viewport sets it and a later frame without one clears it, in the list and the detail", () => {
+  const ada = agentSummary({ handle: "ada", status: "idle" });
+  qc.setQueryData(["agents", "exclude"], [ada]);
+  qc.setQueryData(["agent", refFor("ada")], { agent: ada });
+  const viewport = { kind: "agent-browser" as const };
+  const detail = () => qc.getQueryData<{ agent: AgentSummary }>(["agent", refFor("ada")])?.agent;
+  applyStatusFrames(qc, [frame("ada", "idle", { viewport })]);
+  expect(list()[0]?.viewport).toEqual(viewport);
+  expect(detail()?.viewport).toEqual(viewport);
+  // Archiving clears the viewport server-side: the frame omits it.
+  applyStatusFrames(qc, [frame("ada", "idle")]);
+  expect(list()[0]?.viewport ?? null).toBeNull();
+  expect(detail()?.viewport ?? null).toBeNull();
+});
+
 test("a frame with background patches the agent's background", () => {
   const background = {
     tasks: [

@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import websocket from "@fastify/websocket";
 import {
   clientMessageSchema,
   normaliseRef,
@@ -8,12 +7,8 @@ import {
   type ServerMessage,
   taskKey,
 } from "@open-factory/shared";
-import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { trustedOrigins } from "../auth/origins.ts";
-import { getUser } from "../auth/require-user.ts";
-
-const unauthorized = (reply: FastifyReply) =>
-  reply.code(401).send({ error: { code: "unauthorized", message: "Not signed in" } });
+import type { FastifyInstance } from "fastify";
+import { checkUpgrade } from "./upgrade-auth.ts";
 
 /** A reported view with its agent ref or task key in canonical form (the form bursts carry); a malformed one shows nothing. */
 function viewOf(view: PushView | null): PushView | null {
@@ -26,26 +21,14 @@ function viewOf(view: PushView | null): PushView | null {
   return agent ? { ...view, agent } : null;
 }
 
+/** Client frames on every WebSocket route (`/api/ws`, the viewport); app.ts sets it as `ws`'s `maxPayload`. */
 export const MAX_FRAME_BYTES = 64 * 1024;
 /** Above this many missing events a subscriber gets `resync` instead of a replay (spec §10). */
 export const REPLAY_LIMIT = 1000;
 
+/** `/api/ws`. The `@fastify/websocket` plugin is registered once around it and the viewport route (app.ts). */
 export async function wsRoutes(app: FastifyInstance) {
-  // ws defaults to 100 MiB frames, each JSON.parsed whole; client messages are tiny.
-  await app.register(websocket, { options: { maxPayload: MAX_FRAME_BYTES } });
-  const allowed = new Set(trustedOrigins(app.config));
-
-  async function checkUpgrade(request: FastifyRequest, reply: FastifyReply) {
-    const origin = request.headers.origin;
-    if (origin !== undefined && !allowed.has(origin)) return unauthorized(reply);
-    if (origin === undefined && !/^Bearer\s+\S+/i.test(request.headers.authorization ?? ""))
-      return unauthorized(reply);
-    const user = await getUser(request);
-    if (!user) return unauthorized(reply);
-    request.user = user;
-  }
-
-  app.get("/api/ws", { websocket: true, preValidation: checkUpgrade }, (socket, request) => {
+  app.get("/api/ws", { websocket: true, preValidation: checkUpgrade(app) }, (socket, request) => {
     const userId = request.user?.id;
     if (!userId) return socket.close(1008, "unauthorized");
     // Bus listeners can fire after the socket closed.

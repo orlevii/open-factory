@@ -54,6 +54,7 @@ import {
 } from "../runtime/docker/containers.ts";
 import { dockerStartError } from "../runtime/docker/errors.ts";
 import type { SlotPort, WakeReason } from "../supervisor/slots.ts";
+import type { ViewportStore } from "../viewports/store.ts";
 import { WorkspaceError } from "../workspace/links.ts";
 import { BackgroundTasks } from "./background-tasks.ts";
 import { capText } from "./cap.ts";
@@ -104,6 +105,8 @@ export interface RuntimeDeps {
    */
   runtime?: RuntimeOfRecord;
   store: EventStore;
+  /** Archive and terminate clear the agent's registered viewport through it (viewport spec §3.3). */
+  viewports?: Pick<ViewportStore, "clear">;
   bus: EventBus;
   /** The adapters: the driver, the binary paths and the resume check come from `harnesses.get(spec.harness.id)`. */
   harnesses: HarnessRegistry;
@@ -626,6 +629,8 @@ export class AgentRuntime {
   private hold: ReturnType<typeof setTimeout> | undefined;
   /** Spec §5.1: a human holds the agent's browser (in memory only). Every write and wake is held while it is set. */
   private takeover: TakeoverState | undefined;
+  /** Viewport spec §3.3: whether the agent shares a browser (the port stays in the DB); loaded with the row. */
+  private viewport: { kind: "agent-browser" } | null;
   private readonly takeoverListeners = new Set<
     (s: TakeoverState | undefined, ended?: TakeoverEnded) => void
   >();
@@ -782,6 +787,7 @@ export class AgentRuntime {
     this.archived = Boolean(d.agent.archivedAt);
     this.terminated = Boolean(d.agent.terminatedAt);
     this.terminationCommitted = this.terminated;
+    this.viewport = d.agent.viewportKind === "agent-browser" ? { kind: "agent-browser" } : null;
     this.slots = d.slots;
   }
 
@@ -1442,6 +1448,50 @@ export class AgentRuntime {
    */
   private endTakeoverForEnd(by: string): Promise<void> {
     return this.endTakeoverInJob({ by, reason: "agent_ended" });
+  }
+
+  /**
+   * Viewport spec §3.3: archive and terminate clear the registered viewport, one way, with no event (a dead port would
+   * show as unreachable). A failed write is logged and never holds the stop.
+   */
+  private async clearViewportForEnd() {
+    this.viewport = null;
+    try {
+      await this.d.viewports?.clear(this.agent.id);
+    } catch (err) {
+      this.d.log.error(
+        { err, agent: this.agent.handle },
+        "clearing an ended agent's viewport failed",
+      );
+    }
+  }
+
+  /**
+   * `register_viewport` (viewport spec §3.3), once the store has the new port: `viewport_registered{kind}` is recorded
+   * (the port stays in the store, never in an event a client reads) and the live status republished, so viewers
+   * reconnect to the new port.
+   */
+  viewportChanged(v: { kind: "agent-browser" }): Promise<void> {
+    return this.run(async () => {
+      this.viewport = { kind: v.kind };
+      await this.append(this.openTurnId, { type: "viewport_registered", kind: v.kind });
+      this.publishStatus();
+    });
+  }
+
+  /**
+   * "Drive here" (viewport spec §4.2): the driver moved the drive to another of their sockets. No hand-back, wake or
+   * notice: only `viewport_driver_moved{by, from, to}` (the client's device labels) is recorded.
+   */
+  recordDriverMoved(m: { by: string; from?: string; to?: string }): Promise<void> {
+    return this.run(async () => {
+      await this.append(this.openTurnId, {
+        type: "viewport_driver_moved",
+        by: m.by,
+        ...(m.from ? { from: m.from } : {}),
+        ...(m.to ? { to: m.to } : {}),
+      });
+    });
   }
 
   /**
@@ -2417,6 +2467,7 @@ export class AgentRuntime {
   terminateStop(by: string): Promise<void> {
     return this.run(async () => {
       await this.endTakeoverForEnd(by); // viewport spec §5.6: the hand-back comes before `terminated`
+      await this.clearViewportForEnd();
       await this.ensureTerminatedEvent(by);
       const proc = this.proc;
       if (proc && proc !== this.deadProc)
@@ -2816,6 +2867,7 @@ export class AgentRuntime {
     turnStartedAt?: string;
     compacting?: boolean;
     takeover?: TakeoverLive;
+    viewport?: { kind: "agent-browser" };
   } {
     const pause = this.slots.pauseOf(this.agent.id);
     const t = this.takeover;
@@ -2832,6 +2884,7 @@ export class AgentRuntime {
             },
           }
         : {}),
+      ...(this.viewport ? { viewport: this.viewport } : {}),
       turnOpen: Boolean(this.openTurnId),
       ...(this.openTurnId && this.turnStartedAt ? { turnStartedAt: this.turnStartedAt } : {}),
       compacting: this.compactInFlight,
@@ -2981,7 +3034,10 @@ export class AgentRuntime {
         this.restartPending = false;
         this.pendingWake = false;
         // Viewport spec §5.6: an archive ends a takeover first; a shutdown leaves it for boot to close (§5.7).
-        if (this.archived) await this.endTakeoverForEnd(this.archivedBy ?? "@factory");
+        if (this.archived) {
+          await this.endTakeoverForEnd(this.archivedBy ?? "@factory");
+          await this.clearViewportForEnd();
+        }
         // Task 15b: journaled before the stop, so a factory killed before the exit is recorded still nudges.
         if (this.proc && this.openTurnId && !this.archived) await this.markTurnCut();
         // After the stop begins, so no write slips in between: `stopping` holds them from here.

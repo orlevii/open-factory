@@ -28,6 +28,7 @@ import { SEND_TIMEOUT_MS } from "@/features/session/composer";
 import { LINK_CLASS } from "@/features/session/message-block";
 import { registerComposerFocus, repinTimeline } from "@/features/session/session-commands";
 import { uploadsFor } from "@/features/session/uploads";
+import { useMedia } from "@/lib/breakpoints";
 import {
   chatDraftKey,
   MAX_RECIPIENTS,
@@ -68,8 +69,11 @@ type Props = {
   /** The thread is still loading: typing works, sending waits. */
   waiting: boolean;
   docked?: boolean;
-  /** While a human has the agent's browser: "Waits until <name> hands back the browser" (spec §8.5). */
+  /** While a human has the agent's browser: "Waits until the browser is handed back" (spec §8.5). */
   waitsNote?: string;
+  /** You have the agent's browser: on a phone, where the header has no live line (so no Return), the
+   *  waits note links back to the Browser view ("· Open browser"). */
+  driving?: boolean;
   /** A send began (a stable callback): from a `?message=` window the chat goes back to the newest. */
   onSend?: () => void;
 };
@@ -95,6 +99,7 @@ export const ChatComposer = memo(function ChatComposer({
   waiting,
   docked = false,
   waitsNote,
+  driving = false,
   onSend,
 }: Props) {
   const qc = useQueryClient();
@@ -275,14 +280,33 @@ export const ChatComposer = memo(function ChatComposer({
     },
     [agentRef, commands],
   );
+  // The header's live line (and its Return) shows from 40rem; below, the note carries the way back.
+  const noLiveLine = useMedia("(width < 40rem)");
   const note = useMemo<ComposerNote | undefined>(
     () =>
       refusal && (refusal.files === undefined || refusal.files === fileCount)
         ? { kind: "refusal", text: refusal.text }
         : waitsNote
-          ? { kind: "hint", text: waitsNote }
+          ? {
+              kind: "hint",
+              text:
+                driving && noLiveLine ? (
+                  <>
+                    {waitsNote} ·{" "}
+                    <Link
+                      to="/agents/$ref/browser"
+                      params={{ ref: agentRef }}
+                      className={LINK_CLASS}
+                    >
+                      Open browser
+                    </Link>
+                  </>
+                ) : (
+                  waitsNote
+                ),
+            }
           : undefined,
-    [refusal, fileCount, waitsNote],
+    [refusal, fileCount, waitsNote, driving, noLiveLine, agentRef],
   );
   const others = recipients.length;
   // The touch hint points at Stop, so it shows only where Stop does (the turn read your message).

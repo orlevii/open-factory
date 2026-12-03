@@ -1,7 +1,7 @@
 import type { RefObject } from "react";
 import { useEffect } from "react";
 
-export type AgentView = "chat" | "session";
+export type AgentView = "chat" | "session" | "browser";
 export type ViewPosition = { top: number; pinned: boolean };
 
 /** Per agent, where each view was left (spec §6.1): module-level, so it outlives the view's remount

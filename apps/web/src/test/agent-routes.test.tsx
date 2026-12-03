@@ -1,7 +1,11 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import type { AgentSummary } from "@open-factory/shared";
+import { mentionOf } from "@open-factory/shared/mentions";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { readViewPosition, writeViewPosition } from "@/features/agents/view-memory";
+import { hasThreeViews } from "@/features/agents/view-switch";
+import { FakeWs, lastWs, stubViewportGlobals } from "@/features/viewport/testing/fake-ws";
 import { refFor } from "@/test/refs";
 import { alice, renderApp } from "@/test/render-app";
 import { agentSummary, conversation, detail, se } from "@/test/session-fixtures";
@@ -48,14 +52,17 @@ const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
 const emptyChat = { entries: [], nextCursor: null, newerCursor: null, working: null };
 let chatRequests: string[];
+let over: Partial<AgentSummary>;
 beforeEach(() => {
   chatRequests = [];
+  over = {};
   header.renders = 0;
   header.mounts = 0;
   const routes: Record<string, () => Response> = {
-    [`/api/agents/${refFor("dev")}`]: () => json(detail()),
+    [`/api/agents/${refFor("dev")}`]: () => json(detail(over)),
     [`/api/agents/${refFor("dev")}/events?`]: () => json(conversation()),
-    "/api/agents?": () => json({ agents: [agentSummary()], more: false, running: { count: 0 } }),
+    "/api/agents?": () =>
+      json({ agents: [agentSummary(over)], more: false, running: { count: 0 } }),
   };
   vi.stubGlobal(
     "fetch",
@@ -116,6 +123,278 @@ test("the tab title names the view: Chat and Session, status prefix kept", async
   await waitFor(() => expect(document.title).toBe("Idle · Dev agent · Chat · Open Factory"));
   await toSession(router);
   await waitFor(() => expect(document.title).toBe("Idle · Dev agent · Session · Open Factory"));
+});
+
+test("the Browser view is a route: its tab title names it and the sidebar row stays active", async () => {
+  renderApp(`/agents/${refFor("dev")}/browser`, alice);
+  await waitFor(() => expect(document.title).toBe("Idle · Dev agent · Browser · Open Factory"));
+  await waitFor(() =>
+    expect(document.querySelector(`[data-agent-row="${refFor("dev")}"]`)).toHaveAttribute(
+      "aria-current",
+      "page",
+    ),
+  );
+});
+
+test("the empty state reads <agent> hasn't shared a browser and offers no Take over", async () => {
+  renderApp(`/agents/${refFor("dev")}/browser`, alice);
+  expect(await screen.findByText("Dev agent hasn't shared a browser")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Take over" })).toBeNull();
+});
+
+test("without a viewport the header keeps the binary Chat ↔ Session switch", async () => {
+  const banner = () => screen.getByRole("banner");
+  renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  // Without a viewport: the binary switch to the Session, and no Browser link.
+  await waitFor(() =>
+    expect(within(banner()).getByRole("link", { name: "Session" })).toBeInTheDocument(),
+  );
+  expect(within(banner()).queryByRole("link", { name: "Browser" })).toBeNull();
+  expect(within(banner()).queryByRole("link", { name: "Chat" })).toBeNull();
+});
+
+test("three views show only with a viewport: Chat, Session and Browser, the current one marked", async () => {
+  vi.stubGlobal(
+    "WebSocket",
+    class {
+      readyState = 0;
+      send() {}
+      close() {}
+    },
+  );
+  over = { viewport: { kind: "agent-browser" } };
+  const banner = () => screen.getByRole("banner");
+  const { router } = renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  const views = await waitFor(() => within(banner()).getByRole("navigation", { name: "Views" }));
+  const links = within(views).getAllByRole("link");
+  expect(links.map((l) => l.textContent)).toEqual(["Chat", "Session", "Browser"]);
+  expect(within(views).getByRole("link", { name: "Chat" })).toHaveAttribute("aria-current", "page");
+  await act(() => router.navigate({ to: "/agents/$ref/browser", params: { ref: refFor("dev") } }));
+  await waitFor(() =>
+    expect(within(views).getByRole("link", { name: "Browser" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    ),
+  );
+  expect(within(views).getByRole("link", { name: "Chat" })).not.toHaveAttribute("aria-current");
+});
+
+test("driving outside the Browser view, the header reads You have the browser · Return beside the short badge", async () => {
+  stubViewportGlobals();
+  over = {
+    viewport: { kind: "agent-browser" },
+    status: "paused",
+    takeover: {
+      by: mentionOf(alice.user.ref),
+      name: alice.user.name,
+      since: new Date().toISOString(),
+      phase: "held",
+    },
+  };
+  const banner = () => screen.getByRole("banner");
+  const { router } = renderApp(`/agents/${refFor("dev")}/browser`, alice);
+  await waitFor(() => expect(FakeWs.instances.length).toBeGreaterThan(0));
+  act(() => lastWs().open());
+  act(() =>
+    lastWs().serve({
+      type: "control",
+      phase: "driving",
+      driver: { ref: alice.user.ref, name: alice.user.name, since: new Date().toISOString() },
+      you: "driver",
+      viewers: { count: 0, names: [] },
+    }),
+  );
+  // In the Browser view itself the strip says it; the header line doesn't.
+  expect(within(banner()).queryByText("You have the browser")).toBeNull();
+  await toChat(router);
+  const line = await within(banner()).findByText("You have the browser");
+  // The words may truncate in a tight header (Return never does): the whole line is in their title.
+  expect(line).toHaveAttribute("title", "You have the browser");
+  // The header says Paused once: the badge stays short beside the line.
+  expect(within(banner()).queryByText(/Paused ·/)).toBeNull();
+  const back = within(banner()).getByRole("link", { name: "Return" });
+  expect(back).toHaveAttribute("href", `/agents/${refFor("dev")}/browser`);
+  await act(async () => back.click());
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/agents/${refFor("dev")}/browser`),
+  );
+  expect(within(banner()).queryByText("You have the browser")).toBeNull();
+});
+
+test("while someone else has the browser, the header outside the Browser view names them with Open browser", async () => {
+  over = {
+    status: "paused",
+    takeover: {
+      by: "<@ada>",
+      name: "Ada Lovelace",
+      since: new Date().toISOString(),
+      phase: "held",
+    },
+  };
+  const banner = () => screen.getByRole("banner");
+  renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  const line = await waitFor(() => within(banner()).getByText("Ada Lovelace has the browser"));
+  expect(line).toHaveAttribute("title", "Ada Lovelace has the browser");
+  expect(within(banner()).getByRole("link", { name: "Open browser" })).toHaveAttribute(
+    "href",
+    `/agents/${refFor("dev")}/browser`,
+  );
+  expect(within(banner()).queryByText(/Paused ·/)).toBeNull();
+});
+
+test("an errored agent with a takeover keeps its error line and long badge: the browser line is for Paused only", async () => {
+  over = {
+    status: "errored",
+    lastError: "Claude exited with code 1\nstack trace",
+    takeover: {
+      by: "<@ada>",
+      name: "Ada Lovelace",
+      since: new Date().toISOString(),
+      phase: "held",
+    },
+  };
+  const banner = () => screen.getByRole("banner");
+  renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  await waitFor(() => within(banner()).getByText("Claude exited with code 1"));
+  expect(within(banner()).queryByText("Ada Lovelace has the browser")).toBeNull();
+  expect(within(banner()).queryByRole("link", { name: "Open browser" })).toBeNull();
+});
+
+test("a pending restart wins over the browser line of a paused agent", async () => {
+  over = {
+    status: "paused",
+    restartPending: true,
+    restartChanges: [],
+    takeover: {
+      by: "<@ada>",
+      name: "Ada Lovelace",
+      since: new Date().toISOString(),
+      phase: "held",
+    },
+  };
+  const banner = () => screen.getByRole("banner");
+  renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  await waitFor(() => within(banner()).getByText("Restarts when idle"));
+  expect(within(banner()).queryByText("Ada Lovelace has the browser")).toBeNull();
+});
+
+test("while this window's takeover is pausing, the header reads Taking the browser · Open browser, never Return", async () => {
+  stubViewportGlobals();
+  over = {
+    viewport: { kind: "agent-browser" },
+    status: "paused",
+    takeover: {
+      by: mentionOf(alice.user.ref),
+      name: alice.user.name,
+      since: new Date().toISOString(),
+      phase: "pausing",
+      pausingFor: "turn",
+    },
+  };
+  const banner = () => screen.getByRole("banner");
+  const { router } = renderApp(`/agents/${refFor("dev")}/browser`, alice);
+  await waitFor(() => expect(FakeWs.instances.length).toBeGreaterThan(0));
+  act(() => lastWs().open());
+  act(() =>
+    lastWs().serve({
+      type: "control",
+      phase: "pausing",
+      pausingFor: "turn",
+      driver: { ref: alice.user.ref, name: alice.user.name, since: new Date().toISOString() },
+      you: "driver",
+      viewers: { count: 0, names: [] },
+    }),
+  );
+  await toChat(router);
+  await within(banner()).findByText("Taking the browser");
+  expect(within(banner()).getByRole("link", { name: "Open browser" })).toHaveAttribute(
+    "href",
+    `/agents/${refFor("dev")}/browser`,
+  );
+  expect(within(banner()).queryByText("You have the browser")).toBeNull();
+  expect(within(banner()).queryByRole("link", { name: "Return" })).toBeNull();
+});
+
+test("three views show with a takeover alone, without a viewport", async () => {
+  over = {
+    takeover: {
+      by: "<@ada>",
+      name: "Ada Lovelace",
+      since: new Date().toISOString(),
+      phase: "held",
+    },
+  };
+  const banner = () => screen.getByRole("banner");
+  renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  const views = await waitFor(() => within(banner()).getByRole("navigation", { name: "Views" }));
+  expect(
+    within(views)
+      .getAllByRole("link")
+      .map((l) => l.textContent),
+  ).toEqual(["Chat", "Session", "Browser"]);
+});
+
+// PR 3: `handoff` joins the shared schema (the detail's parse strips it today); then this becomes a route
+// test like the takeover's above.
+test("an open handoff request alone gives three views", () => {
+  const none = { viewport: null, takeover: null };
+  expect(hasThreeViews(none, "chat")).toBe(false);
+  const handoff = {
+    to: { ref: "ada", name: "Ada Lovelace" },
+    reason: "Log in",
+    at: "2026-12-03T14:32:00Z",
+  };
+  expect(hasThreeViews({ ...none, handoff } as typeof none, "chat")).toBe(true);
+});
+
+test("a status frame with a viewport brings the three views and the Browser, without a refetch; one without it takes them away", async () => {
+  // Only the socket: stubViewportGlobals' synchronous rAF would never let the status frames flush again.
+  vi.stubGlobal("WebSocket", FakeWs);
+  const detailFetches = () =>
+    vi.mocked(fetch).mock.calls.filter(([u]) => u === `/api/agents/${refFor("dev")}`).length;
+  const banner = () => screen.getByRole("banner");
+  const { router } = renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  await waitFor(() =>
+    expect(within(banner()).getByRole("link", { name: "Session" })).toBeInTheDocument(),
+  );
+  expect(within(banner()).queryByRole("navigation", { name: "Views" })).toBeNull();
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 10));
+  });
+  const fetched = detailFetches();
+  const status = (more: Partial<AgentSummary>) =>
+    act(() =>
+      ws.frame({
+        type: "agent_status",
+        agent: refFor("dev"),
+        status: "idle",
+        turnOpen: false,
+        restartPending: false,
+        restartWaitingOn: 0,
+        restartChanges: [],
+        ...more,
+      }),
+    );
+  // The agent calls register_viewport: the server publishes a status frame with the viewport.
+  status({ viewport: { kind: "agent-browser" } });
+  const views = await waitFor(() => within(banner()).getByRole("navigation", { name: "Views" }));
+  expect(
+    within(views)
+      .getAllByRole("link")
+      .map((l) => l.textContent),
+  ).toEqual(["Chat", "Session", "Browser"]);
+  await act(() => router.navigate({ to: "/agents/$ref/browser", params: { ref: refFor("dev") } }));
+  expect(await screen.findByRole("region", { name: "Browser control" })).toBeInTheDocument();
+  expect(screen.queryByText(/hasn't shared a browser/)).toBeNull();
+  expect(detailFetches()).toBe(fetched);
+  // Archived elsewhere: the frame omits the viewport, and this window drops it too.
+  status({});
+  expect(await screen.findByText("Dev agent hasn't shared a browser")).toBeInTheDocument();
+  await act(() => router.navigate({ to: "/agents/$ref/chat", params: { ref: refFor("dev") } }));
+  await waitFor(() =>
+    expect(within(banner()).queryByRole("navigation", { name: "Views" })).toBeNull(),
+  );
+  expect(detailFetches()).toBe(fetched);
 });
 
 test("the sidebar row links to the chat and is active on both views", async () => {

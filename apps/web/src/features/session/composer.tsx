@@ -151,7 +151,7 @@ type SessionComposerProps = {
   recall?: () => string | undefined;
   /** Bottom-docked: its height lifts the toasts above it. */
   docked?: boolean;
-  /** While a human has the agent's browser: "Waits until <name> hands back the browser" (spec §8.5). */
+  /** While a human has the agent's browser: "Waits until the browser is handed back" (spec §8.5). */
   waitsNote?: string;
 };
 

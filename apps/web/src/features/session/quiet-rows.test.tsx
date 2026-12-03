@@ -240,9 +240,10 @@ test("a hand-back row carries the duration and the note", () => {
   expect(rowText()).toMatch(/handed the browser back after 4m: “logged in”$/);
 });
 
-test("a hand-back without a note drops the note part", () => {
+test("a hand-back without a note drops the note part, and is no warning", () => {
   show([handback()]);
   expect(rowText()).toMatch(/handed the browser back after 4m$/);
+  expect(warned()).toBe(false);
 });
 
 test("a 500-character hand-back note renders inside a bidi-isolating element", () => {
@@ -272,11 +273,12 @@ test("a cancelled takeover and an ended agent read plainly", () => {
   ]);
 });
 
-test("the row closing an upgraded takeover whose stop failed says it didn't go ahead, not that they cancelled", () => {
+test("the row closing an upgraded takeover whose stop failed is a warning row: it didn't go ahead, not that they cancelled", () => {
   show([handback({ reason: "stop_failed" })]);
   expect(rowText()).toBe(
     "@or's takeover of the browser didn't go ahead: its background work didn't stop",
   );
+  expect(warned()).toBe(true);
 });
 
 const warned = () => document.querySelector("[data-row] svg.lucide-triangle-alert") !== null;
@@ -349,4 +351,37 @@ test("stopped tasks that let a takeover go ahead say so plainly", () => {
   ]);
   expect(rowText()).toBe("@or stopped “pnpm dev” and “tail” to take over the browser");
   expect(warned()).toBe(false);
+});
+
+const registered = (when: string) =>
+  ev({ type: "viewport_registered", kind: "agent-browser" }, when);
+
+test("a registered browser reads: Shared its browser", () => {
+  show([registered(at(19, 30))]);
+  expect(rowText()).toBe("Shared its browser");
+});
+
+test("consecutive registrations merge into one row: Shared its browser · 3 times · last 19:32", () => {
+  const rows = show([registered(at(19, 30)), registered(at(19, 31)), registered(at(19, 32))]);
+  expect(rows).toHaveLength(1);
+  expect(rowText()).toBe("Shared its browser · 3 times · last 19:32");
+});
+
+test("registrations with another row between them stay apart", () => {
+  show([registered(at(19, 30)), ev({ type: "viewport_takeover", by: OR }), registered(at(19, 32))]);
+  const rows = [...document.querySelectorAll("[data-row]")].map((r) => r.textContent);
+  expect(rows).toEqual(["Shared its browser", "@or took over the browser", "Shared its browser"]);
+});
+
+test.each([
+  [{ to: "MacBook · Chrome" }, "@or moved the browser to MacBook · Chrome"],
+  [{ from: "iPhone · Safari" }, "@or moved the browser to another window"],
+])("a drive move %j reads: %s", (devices, text) => {
+  show([ev({ type: "viewport_driver_moved", by: OR, ...devices })]);
+  expect(rowText()).toBe(text);
+});
+
+test("the device a drive moved to renders inside a bidi-isolating element", () => {
+  show([ev({ type: "viewport_driver_moved", by: OR, to: "MacBook · Chrome" })]);
+  expect(document.querySelector("[data-row] bdi")).toHaveTextContent("MacBook · Chrome");
 });

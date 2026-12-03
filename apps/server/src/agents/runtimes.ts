@@ -16,6 +16,7 @@ import { dockerStartError, dockerUnreachable } from "../runtime/docker/errors.ts
 import type { ProcessJournal } from "../runtime/local/journal.ts";
 import type { WakeReason } from "../supervisor/slots.ts";
 import { Supervisor } from "../supervisor/supervisor.ts";
+import type { ViewportStore } from "../viewports/store.ts";
 import {
   AgentRuntime,
   type CleanupResult,
@@ -33,6 +34,8 @@ import type { PrepareStart } from "./start.ts";
 
 export interface RuntimesDeps {
   store: EventStore;
+  /** Archive and terminate clear an agent's viewport through it. */
+  viewports?: Pick<ViewportStore, "clear">;
   /** The runtime of record (agent.yaml's `runtime`), read when a runtime loads and for the next start's checks. */
   configs: Pick<AgentConfigStore, "runtimeOf">;
   bus: EventBus;
@@ -236,6 +239,7 @@ export class AgentRuntimes {
       agent: row,
       runtime: recorded,
       store: this.d.store,
+      ...(this.d.viewports ? { viewports: this.d.viewports } : {}),
       bus: this.d.bus,
       harnesses: this.d.harnesses,
       // I2 §6.2: every start reads its spawner's running config through here, so no wiring can leave it out.
@@ -541,7 +545,7 @@ export class AgentRuntimes {
   /**
    * Runtime-only fields; defaults for an agent that has no runtime yet. `runtimeDisabled` comes from the row and the
    * config, not the runtime: spec §8.2 sends it for every local agent while the gate is off, loaded or not (after a
-   * boot nothing is loaded until it is touched).
+   * boot nothing is loaded until it is touched). So does the registered `viewport` (viewport spec §3.1).
    */
   async liveFields(
     agentId: string,
@@ -551,7 +555,9 @@ export class AgentRuntimes {
       errorKind?: string | null;
       runtime?: string;
       terminatedAt?: Date | null;
+      archivedAt?: Date | null;
       runtimeJournal?: AgentRecord["runtimeJournal"];
+      viewportKind?: string | null;
     },
   ): Promise<LiveFields & { stuck?: true }> {
     const rt = await this.get(agentId);
@@ -575,6 +581,11 @@ export class AgentRuntimes {
       crons: [],
       cronZone: cronZoneOf(row.runtime === "docker" ? "docker" : "local"),
       stopCronsPending: false,
+      // The browser the agent shares outlives its runtime (a hibernate, a boot): its Browser view stays open. A takeover
+      // always has a loaded runtime, so an unloaded one has none.
+      ...(row.viewportKind === "agent-browser" && !row.terminatedAt && !row.archivedAt
+        ? { viewport: { kind: "agent-browser" as const } }
+        : {}),
       ...stuck,
     };
   }

@@ -234,6 +234,7 @@ export const factoryEventSchema = z.discriminatedUnion("type", [
         "boot",
         "boot_resume",
         "rate_limit_reset",
+        "viewport_handback",
         "queued_items",
         "apply_changes",
         "member_updates",

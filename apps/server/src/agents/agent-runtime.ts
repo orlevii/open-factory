@@ -25,6 +25,7 @@ import {
   type FactCode,
   factoryZoneDefault,
   formatOffsetIso,
+  type HandbackReason,
   type HarnessEvent,
   type HarnessId,
   type LiveCron as LiveCronView,
@@ -514,7 +515,7 @@ async function toEnvelopes(
   ]);
   const lookup = await mentionLookup(texts);
   const show = (t: string) => renderMentions(t, lookup, "agent");
-  return groupEnvelopes(
+  const out = groupEnvelopes(
     rows.map((r) => ({
       ...r,
       from: show(r.from),
@@ -525,6 +526,14 @@ async function toEnvelopes(
       ...(r.re ? { re: r.re.map((x) => ({ ...x, from: show(x.from) })) } : {}),
     })),
   );
+  // Viewport spec §5.4: the hand-back notice leads its batch ("anything that arrived meanwhile follows"), ahead of
+  // notices older than it, which groupEnvelopes orders by time.
+  const lead = new Set(
+    batch.filter((e) => e.row.notice === "viewport_handback").map((e) => e.row.id),
+  );
+  return lead.size
+    ? [...out.filter((m) => lead.has(m.id)), ...out.filter((m) => !lead.has(m.id))]
+    : out;
 }
 
 /** I7 §9.2: what a `restartNow` did; it never waits for the start. */
@@ -1048,9 +1057,15 @@ export class AgentRuntime {
 
   /**
    * Adds (or refreshes) a `@factory` notice. Call inside a job. A new notice goes ahead of every non-notice entry
-   * (older pending messages, rolled-back batches); a replaced pending one only changes its body. Starts nothing.
+   * (older pending messages, rolled-back batches); a replaced pending one only changes its body. `first`: it goes (or
+   * moves) to the head of the queue, ahead of other notices too (the hand-back, viewport spec §5.4). Starts nothing.
    */
-  async addNotice(type: NoticeType, body: string, subjectAgentId?: string) {
+  async addNotice(
+    type: NoticeType,
+    body: string,
+    subjectAgentId?: string,
+    o: { first?: boolean } = {},
+  ) {
     const row = await this.d.store.createNotice(
       {
         toAgentId: this.agent.id,
@@ -1060,18 +1075,23 @@ export class AgentRuntime {
       },
       { inFlightIds: this.inFlight.flat().map((e) => e.row.id) },
     );
-    this.placeNotice(row);
+    this.placeNotice(row, o.first);
     this.publishQueue();
   }
 
-  /** A notice row into the queue: its entry refreshed when queued, else ahead of every non-notice entry. */
-  private placeNotice(row: MessageRow) {
+  /**
+   * A notice row into the queue: its entry refreshed when queued, else ahead of every non-notice entry; `first` puts
+   * it at the head either way.
+   */
+  private placeNotice(row: MessageRow, first = false) {
     const existing = this.queue.find(
       (e): e is MessageEntry => e.kind === "message" && e.row.id === row.id,
     );
-    if (existing) existing.row = row;
-    else {
-      const at = this.queue.findIndex((e) => !isNotice(e));
+    if (existing) {
+      existing.row = row;
+      if (first) this.queue = [existing, ...this.queue.filter((e) => e !== existing)];
+    } else {
+      const at = first ? 0 : this.queue.findIndex((e) => !isNotice(e));
       this.seen.add(row.id);
       this.queue.splice(at === -1 ? this.queue.length : at, 0, {
         kind: "message",
@@ -1324,6 +1344,7 @@ export class AgentRuntime {
         name: t.name,
         since: new Date(),
         phase: "pausing",
+        skipped: [],
         ...(t.device ? { device: t.device } : {}),
         ...(t.requestId ? { requestId: t.requestId } : {}),
       };
@@ -1359,6 +1380,73 @@ export class AgentRuntime {
       this.publishStatus();
       return { ...state };
     });
+  }
+
+  /**
+   * Viewport spec §5.4: the human hands the browser back (or Cancel, an idle or dropped driver, a restart, the agent
+   * ended). A no-op without a takeover. `viewport_handback` is recorded, the hand-back notice goes first in the queue
+   * (none for `agent_ended`: archive and terminate send their own), the takeover is cleared (with the stop_task timer)
+   * before anything is written, so the hand-back's own turn isn't interrupted, the Supervisor re-pumps, and then a
+   * running agent flushes what was held while a hibernated one asks for a `viewport_handback` wake (as
+   * `resumeAfterReset`); an errored agent isn't woken (`acceptsWake`), its notice waits. Listeners get `ended` last.
+   */
+  endTakeover(e: { by: string; reason: HandbackReason; note?: string }): Promise<void> {
+    return this.apiJob(async () => {
+      const t = this.takeover;
+      if (!t) return;
+      const to = new Date();
+      await this.append(this.openTurnId, {
+        type: "viewport_handback",
+        by: e.by,
+        driver: t.by,
+        from: t.since.toISOString(),
+        to: to.toISOString(),
+        reason: e.reason,
+        ...(e.note ? { note: e.note } : {}),
+        ...(t.requestId ? { requestId: t.requestId } : {}),
+      });
+      try {
+        if (e.reason !== "agent_ended")
+          await this.addNotice(
+            "viewport_handback",
+            notices.viewportHandback({
+              driver: t.name,
+              reason: e.reason,
+              ...(e.note ? { note: e.note } : {}),
+              from: t.since,
+              to,
+              stopped: this.stoppedForTakeover(t),
+              skipped: t.skipped,
+            }),
+            undefined,
+            { first: true },
+          );
+      } catch (err) {
+        // Recorded as handed back, so the takeover ends regardless: a lost notice beats an agent held for good.
+        this.d.log.error({ err, agent: this.agent.handle }, "hand-back notice failed");
+      }
+      // The handoff request resolves here (spec §6.3, except on `cancelled`): PR 3.
+      this.clearStopTaskTimer();
+      this.takeover = undefined;
+      this.slots.takeoverEnded(this.agent.id); // a wake queued behind the takeover goes ahead
+      this.publishQueue(); // queued items no longer read "paused"
+      if (e.reason !== "agent_ended") {
+        if (this.proc) await this.flushOrStop("flush after the hand-back failed");
+        else if (this.hasDeliverable()) await this.wakeFromJob("viewport_handback");
+      }
+      this.publishStatus();
+      this.notifyTakeover({ reason: e.reason });
+    });
+  }
+
+  /**
+   * What a takeover's Stop and take over stopped: as recorded once held, or, ended while still stopping, the tasks no
+   * longer live.
+   */
+  private stoppedForTakeover(t: TakeoverState): string[] {
+    if (!t.stopping) return t.stopped ?? [];
+    const live = new Set(this.liveBackground().map((b) => b.taskId));
+    return t.stopping.filter((s) => !live.has(s.taskId)).map((s) => s.description);
   }
 
   /** Fires on every phase change (and `pausingFor` change) and, with `ended`, when the takeover ends. */
@@ -1557,6 +1645,7 @@ export class AgentRuntime {
         );
         return;
       }
+      t.stopped = t.stopping.map((s) => s.description);
       delete t.stopping;
     }
     if (pausingFor === undefined) {
@@ -3719,12 +3808,23 @@ export class AgentRuntime {
         // written before the takeover began is stopped as an open turn at Take over is; a self-started one (a cron, a
         // task's notification) is also recorded, once, for the hand-back notice (D33). A cut restart stops its own.
         const t = this.takeover;
-        if (t && !this.restartNowPending && (await this.interruptForTakeover(t.by)) && selfStarted)
-          await this.append(this.openTurnId, {
+        if (
+          t &&
+          !this.restartNowPending &&
+          (await this.interruptForTakeover(t.by)) &&
+          selfStarted
+        ) {
+          const cause = this.selfStartedCause(taskOwed);
+          const { at } = await this.append(this.openTurnId, {
             type: "viewport_turn_interrupted",
             by: t.by,
-            ...this.selfStartedCause(taskOwed),
+            ...cause,
           });
+          t.skipped.push({
+            at: new Date(at),
+            ...(cause.cron ? { cron: cause.cron.humanSchedule } : {}),
+          });
+        }
         // I7 §9.2.1 step 2: the turn of a batch written before the cut restart began has started now.
         if (this.restartNowPending && !this.hold && !this.stopping) {
           await this.markTurnCut(); // Task 15b, as in cutRestartSteps

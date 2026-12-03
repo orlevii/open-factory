@@ -15,6 +15,13 @@ export type TakeoverState = {
   pausingFor?: PausingFor;
   /** The non-ambient tasks a Stop and take over is stopping (`stop_task`), until it is held or refused `stop_failed`. */
   stopping?: { taskId: string; description: string }[];
+  /** What a Stop and take over stopped, once recorded (`viewport_takeover.stoppedBackground`), for the hand-back notice. */
+  stopped?: string[];
+  /**
+   * The self-started turns interrupted during this takeover (`viewport_turn_interrupted`), for the hand-back notice
+   * (D33): kept on the takeover itself, so one that ended `stop_failed` never leaks into a later takeover's notice.
+   */
+  skipped: { at: Date; cron?: string }[];
   /** The handoff request this takeover answers. */
   requestId?: string;
   device?: string;

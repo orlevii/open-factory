@@ -12,6 +12,7 @@ export type WakeReason =
   | "boot"
   | "boot_resume"
   | "rate_limit_reset"
+  | "viewport_handback" // a hand-back notice waits (viewport spec §5.4); never wakes an errored agent, as rate_limit_reset
   | "queued_items"
   | "apply_changes"
   | "task_message" // a task message (S8 §7.4); never wakes an errored agent

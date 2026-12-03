@@ -11,6 +11,7 @@ import type { TakeoverState } from "./takeover.ts";
 import { ev } from "./testing/fake-driver.ts";
 import { insertAgent, insertSchedule, insertScheduledMessage } from "./testing/rows.ts";
 import { okSpec, RuntimeHarness } from "./testing/runtime-harness.ts";
+import { RecordingSlots } from "./testing/slots.ts";
 
 /** Spec §5.1-§5.2: a human takes over an agent's browser; the agent is held like a rate limit until it hands back. */
 const h = new RuntimeHarness();
@@ -788,3 +789,286 @@ test("Codex: take over with an open turn sends turn interrupt", async () => {
     await h.rt.stop();
   }
 }, 60_000);
+
+// ---------- Task 1.6: hand back (viewport spec §5.4) ----------
+
+const handBack = (
+  o: { reason?: "handed_back" | "cancelled" | "agent_ended"; note?: string } = {},
+) =>
+  h.rt.endTakeover({
+    by: BY,
+    reason: o.reason ?? "handed_back",
+    ...(o.note ? { note: o.note } : {}),
+  });
+const HHMM = "\\d\\d:\\d\\d";
+const PAUSED = `You were paused from ${HHMM} to ${HHMM}; anything that arrived meanwhile follows\\.`;
+const endedSeen = () => {
+  const seen: unknown[] = [];
+  h.rt.onTakeover((_s, ended) => {
+    if (ended) seen.push(ended);
+  });
+  return seen;
+};
+const bodies = (batch: { body: string }[] | undefined) => (batch ?? []).map((m) => m.body);
+
+test("hand back places the notice first and then delivers what was held, in order", async () => {
+  await h.makeRuntime();
+  await idle();
+  await take();
+  const seen = endedSeen();
+  await h.send("m1");
+  await h.rt.postNotice("rate_limit_reset", "an earlier notice"); // held too: notices go ahead of messages
+  await h.send("m2");
+  await h.rt.settled();
+  const written = h.driver.last.sent.length;
+
+  await handBack({ note: "Signed in, 2FA done" });
+  await h.rt.settled();
+
+  expect(h.rt.takenOver()).toBe(false);
+  expect(takeover()).toBeUndefined();
+  expect(seen).toEqual([{ reason: "handed_back" }]);
+  expect(h.driver.last.sent).toHaveLength(written + 1); // one batch
+  const [first, ...rest] = bodies(h.driver.last.sent.at(-1));
+  expect(first).toMatch(new RegExp(`^Or finished at your browser: Signed in, 2FA done ${PAUSED}$`));
+  expect(rest).toEqual(["an earlier notice", "m1", "m2"]);
+  const back = (await events()).filter((e) => e.type === "viewport_handback");
+  expect(back).toEqual([
+    {
+      type: "viewport_handback",
+      by: BY,
+      driver: BY,
+      from: expect.stringMatching(/^\d{4}-/),
+      to: expect.stringMatching(/^\d{4}-/),
+      reason: "handed_back",
+      note: "Signed in, 2FA done",
+    },
+  ]);
+  // The takeover is cleared before the flush: the hand-back's own turn runs, it isn't interrupted.
+  h.driver.last.emit(ev.turn());
+  await h.rt.settled();
+  expect(interrupts()).toHaveLength(0);
+  expect(await interruptedRows()).toEqual([]);
+  expect(h.rt.live().status).toBe("working");
+});
+
+test("hand back without a takeover is a no-op", async () => {
+  await h.makeRuntime();
+  await idle();
+  const seen = endedSeen();
+  await handBack();
+  await h.rt.settled();
+  expect(seen).toEqual([]);
+  expect((await events()).some((e) => e.type === "viewport_handback")).toBe(false);
+  expect(await pendingNotices()).toEqual([]);
+});
+
+test("hand back of a hibernated agent wakes it with viewport_handback", async () => {
+  const slots = new RecordingSlots();
+  await h.makeRuntime({ slots });
+  await take();
+  await h.send("while away");
+  await h.rt.settled();
+  expect(h.driver.starts).toHaveLength(0);
+  slots.events.length = 0;
+
+  await handBack();
+  await h.rt.settled();
+
+  expect(slots.events.slice(0, 2)).toEqual([["takeover_ended"], ["request", "viewport_handback"]]);
+  expect(h.driver.starts).toHaveLength(1);
+  expect((await events()).filter((e) => e.type === "process_started")).toMatchObject([
+    { reason: "viewport_handback" },
+  ]);
+  const [first, ...rest] = bodies(h.driver.last.sent[0]);
+  expect(first).toMatch(new RegExp(`^Or finished at your browser\\. ${PAUSED}$`));
+  expect(rest).toEqual(["while away"]);
+});
+
+test("cancel while pausing ends with reason cancelled and the cancelled notice", async () => {
+  await h.makeRuntime();
+  await openTurn();
+  expect(await take()).toMatchObject({ phase: "pausing", pausingFor: "turn" });
+  const seen = endedSeen();
+  await handBack({ reason: "cancelled" });
+  await h.rt.settled();
+
+  expect(h.rt.takenOver()).toBe(false);
+  expect(seen).toEqual([{ reason: "cancelled" }]);
+  expect((await events()).filter((e) => e.type === "viewport_handback")).toMatchObject([
+    { reason: "cancelled", by: BY, driver: BY },
+  ]);
+  const [notice] = await pendingNotices();
+  expect(notice?.notice).toBe("viewport_handback");
+  expect(notice?.body).toMatch(
+    new RegExp(`^Or started to take over your browser and cancelled\\. ${PAUSED}$`),
+  );
+  // The interrupted turn ends; the notice goes out then.
+  h.driver.last.emit(ev.end({ terminalReason: "aborted_streaming" }));
+  await h.rt.settled();
+  expect(bodies(h.driver.last.sent.at(-1))[0]).toBe(notice?.body);
+});
+
+test("hand back of an errored agent queues the notice without waking it", async () => {
+  const slots = new RecordingSlots();
+  await h.makeRuntime({ slots, errorKind: "crash", status: "errored" });
+  expect(h.rt.live().status).toBe("errored");
+  await take();
+  slots.events.length = 0;
+  await handBack();
+  await h.rt.settled();
+
+  expect(h.rt.takenOver()).toBe(false);
+  expect(slots.events).toEqual([["takeover_ended"]]); // no wake asked for
+  expect(h.driver.starts).toHaveLength(0);
+  expect(h.rt.live().status).toBe("errored");
+  expect(h.rt.acceptsWake("viewport_handback")).toBe(false);
+  expect((await pendingNotices()).map((n) => n.notice)).toEqual(["viewport_handback"]);
+});
+
+test("a cron interrupted during the takeover is named in the hand-back notice", async () => {
+  await h.makeRuntime();
+  await idle();
+  h.driver.last.emit(ev.cron("c1", { humanSchedule: "every 5 minutes" }));
+  await h.rt.settled();
+  await take();
+  h.driver.last.emit(ev.turn()); // the cron fired
+  await h.rt.settled();
+  h.driver.last.emit(ev.end({ terminalReason: "aborted_streaming", originKind: "cron" }));
+  await h.rt.settled();
+
+  await handBack();
+  await h.rt.settled();
+  const [first] = bodies(h.driver.last.sent.at(-1));
+  expect(first).toMatch(
+    new RegExp(
+      `^Or finished at your browser\\. ${PAUSED} Skipped while you were paused: every 5 minutes at ${HHMM}\\. Catch up on anything you need\\.$`,
+    ),
+  );
+});
+
+test("a self-started turn interrupted while a Stop and take over is still stopping is in its notice, with what it stopped", async () => {
+  await h.makeRuntime();
+  await idle();
+  h.driver.last.emit(ev.cron("c1", { humanSchedule: "every 5 minutes" }), ev.background(TWO_TASKS));
+  await h.rt.settled();
+  await take({ stopBackground: true });
+  // The cron fires before any task stops (so before viewport_takeover is recorded).
+  h.driver.last.emit(ev.turn());
+  await h.rt.settled();
+  h.driver.last.emit(ev.end({ terminalReason: "aborted_streaming", originKind: "cron" }));
+  h.driver.last.emit(ev.taskFinished("t1", "stopped"), ev.taskFinished("t2", "stopped"));
+  await h.rt.settled();
+  expect(takeover()).toMatchObject({ phase: "held" });
+
+  await handBack();
+  await h.rt.settled();
+  const [first] = bodies(h.driver.last.sent.at(-1));
+  expect(first).toMatch(
+    new RegExp(
+      `^Or finished at your browser\\. ${PAUSED} Skipped while you were paused: every 5 minutes at ${HHMM}\\. Catch up on anything you need\\. These background tasks were stopped: \`npm run dev\`, \`tail logs\`\\. Or stopped them to take over your browser\\.$`,
+    ),
+  );
+});
+
+test("a turn interrupted under a refused stop_failed takeover is not in a later hand-back notice", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  try {
+    await h.makeRuntime();
+    await idle();
+    h.driver.last.emit(ev.background(TWO_TASKS));
+    await h.rt.settled();
+    await take({ stopBackground: true });
+    h.driver.last.emit(ev.turn()); // self-started, interrupted and recorded
+    await h.rt.settled();
+    h.driver.last.emit(ev.end({ terminalReason: "aborted_streaming" }));
+    await h.rt.settled();
+    expect(await interruptedRows()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(10_500); // stop_failed
+    await h.rt.settled();
+    expect(h.rt.takenOver()).toBe(false);
+    h.driver.last.emit(ev.taskFinished("t1", "stopped"), ev.taskFinished("t2", "stopped"));
+    await h.rt.settled();
+
+    expect(await take()).toMatchObject({ phase: "held" });
+    await handBack();
+    await h.rt.settled();
+    const [first] = bodies(h.driver.last.sent.at(-1));
+    expect(first).toMatch(new RegExp(`^Or finished at your browser\\. ${PAUSED}$`));
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("cancel during a Stop and take over's stop clears its timer and names what did stop", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  try {
+    await h.makeRuntime();
+    await idle();
+    h.driver.last.emit(ev.background(TWO_TASKS));
+    await h.rt.settled();
+    const seen = endedSeen();
+    await take({ stopBackground: true });
+    h.driver.last.emit(ev.taskFinished("t1", "stopped"));
+    await h.rt.settled();
+    await handBack({ reason: "cancelled" });
+    await h.rt.settled();
+    await vi.advanceTimersByTimeAsync(10_500);
+    await h.rt.settled();
+
+    expect(seen).toEqual([{ reason: "cancelled" }]); // no stop_failed after the hand-back
+    expect((await events()).some((e) => e.type === "viewport_tasks_stopped")).toBe(false);
+    const [first] = bodies(h.driver.last.sent.at(-1));
+    expect(first).toMatch(
+      new RegExp(
+        `^Or started to take over your browser and cancelled\\. ${PAUSED} These background tasks were stopped: \`npm run dev\`\\. Or stopped them to take over your browser\\.$`,
+      ),
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a factory schedule firing during the takeover is held and delivered after the notice, not skipped", async () => {
+  await h.makeRuntime();
+  await idle();
+  await take();
+  await insertSchedule(h.t.sql, { id: `s-${h.agentId}`, targetAgentId: h.agentId });
+  await insertScheduledMessage(h.t.sql, {
+    id: `sm-${h.agentId}`,
+    toAgentId: h.agentId,
+    scheduleId: `s-${h.agentId}`,
+    body: "Daily review",
+  });
+  const scheduledRow = await h.store.pendingRow(`sm-${h.agentId}`);
+  await h.rt.deliver(scheduledRow, {
+    sender: "agent",
+    fromLabel: "@scheduler",
+    reason: "scheduled",
+  });
+  await h.rt.settled();
+  const written = h.driver.last.sent.length;
+
+  await handBack();
+  await h.rt.settled();
+  expect(h.driver.last.sent).toHaveLength(written + 1);
+  const [first, ...rest] = bodies(h.driver.last.sent.at(-1));
+  expect(first).toMatch(new RegExp(`^Or finished at your browser\\. ${PAUSED}$`)); // nothing skipped
+  expect(rest).toEqual([expect.stringContaining("Daily review")]);
+});
+
+test("hand back as agent_ended records it and ends the takeover with no notice and no wake", async () => {
+  const slots = new RecordingSlots();
+  await h.makeRuntime({ slots });
+  await take();
+  const seen = endedSeen();
+  slots.events.length = 0;
+  await handBack({ reason: "agent_ended" });
+  await h.rt.settled();
+  expect(seen).toEqual([{ reason: "agent_ended" }]);
+  expect(slots.events).toEqual([["takeover_ended"]]);
+  expect((await events()).filter((e) => e.type === "viewport_handback")).toMatchObject([
+    { reason: "agent_ended" },
+  ]);
+  expect(await pendingNotices()).toEqual([]);
+});

@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import {
   notices,
   parseConfigNotice,
@@ -141,4 +141,43 @@ test("the restart notices carry the tasks-stopped line, and drop their cut-off p
   expect(notices.configContinue({ crons: [], ambient: true })).toBe(
     `Restarted to apply your config changes. Continue where you left off. ${TASKS_STOPPED}`,
   );
+});
+
+describe("viewport_handback (viewport spec §5.4, D33)", () => {
+  const from = new Date(2026, 0, 1, 14, 5);
+  const to = new Date(2026, 0, 1, 14, 32);
+  const PAUSED = "You were paused from 14:05 to 14:32; anything that arrived meanwhile follows.";
+  const base = { driver: "Or", from, to, stopped: [], skipped: [] };
+
+  test.each([
+    ["handed_back", "Or finished at your browser."],
+    ["idle", "Or's turn at your browser ended: no input for 10 minutes."],
+    ["disconnected", "Or's turn at your browser ended: their connection dropped."],
+    ["server_restart", "Or's turn at your browser ended: the factory restarted."],
+    ["cancelled", "Or started to take over your browser and cancelled."],
+  ] as const)("%s", (reason, lead) => {
+    expect(notices.viewportHandback({ ...base, reason })).toBe(`${lead} ${PAUSED}`);
+  });
+
+  test("a note replaces the plain hand-back line", () => {
+    expect(
+      notices.viewportHandback({ ...base, reason: "handed_back", note: "Signed in, 2FA done" }),
+    ).toBe(`Or finished at your browser: Signed in, 2FA done ${PAUSED}`);
+  });
+
+  test("the tasks a Stop and take over stopped, and the self-started turns it skipped", () => {
+    expect(
+      notices.viewportHandback({
+        ...base,
+        reason: "handed_back",
+        stopped: ["npm run dev", "tail logs"],
+        skipped: [
+          { at: new Date(2026, 0, 1, 14, 10), cron: "every 5 minutes" },
+          { at: new Date(2026, 0, 1, 14, 21) },
+        ],
+      }),
+    ).toBe(
+      `Or finished at your browser. ${PAUSED} Skipped while you were paused: every 5 minutes at 14:10, a self-started turn at 14:21. Catch up on anything you need. These background tasks were stopped: \`npm run dev\`, \`tail logs\`. Or stopped them to take over your browser.`,
+    );
+  });
 });

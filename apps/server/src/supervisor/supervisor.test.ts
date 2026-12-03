@@ -398,9 +398,8 @@ test("a taken-over agent's wake keeps its place and starts after takeoverEnded",
   expect([started(a), started(c)]).toEqual([false, true]);
   expect(w.sup.isQueued(a.agent.id)).toBe(true);
   expect(status(a)).toBe("paused");
-  // The hand-back (Task 1.6's endTakeover) clears the takeover, then tells the Supervisor.
-  (a as unknown as { takeover: unknown }).takeover = undefined;
-  w.sup.takeoverEnded(a.agent.id);
+  // The hand-back clears the takeover, then tells the Supervisor (takeoverEnded): a's held wake starts.
+  await a.endTakeover({ by: "<@orref01|or>", reason: "handed_back" });
   await w.settleAll();
   expect(w.starts(a)).toHaveLength(1);
   expect(
@@ -408,5 +407,5 @@ test("a taken-over agent's wake keeps its place and starts after takeoverEnded",
       .proc(a)
       .sent.flat()
       .map((m) => m.body),
-  ).toEqual(["a1"]);
+  ).toEqual([expect.stringMatching(/^Or finished at your browser\. You were paused from /), "a1"]);
 });

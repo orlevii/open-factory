@@ -1,3 +1,5 @@
+import type { HandbackReason } from "@open-factory/shared";
+
 /** The fixed texts of every `@factory` system message (spec §9.5). Every claim is literally true. */
 export type NoticeType =
   | "crash"
@@ -13,7 +15,8 @@ export type NoticeType =
   | "report_config_changed"
   | "loop_held"
   | "turn_cut_off"
-  | "viewport_tasks_stopped";
+  | "viewport_tasks_stopped"
+  | "viewport_handback";
 
 /**
  * Task 15b (CTO spike, 2026-11-29): a resumed session doesn't continue a cut-off turn without new input, and a killed
@@ -183,6 +186,43 @@ export const notices = {
    */
   viewportTasksStopped(i: { name: string; tasks: string[] }): string {
     return `${i.name} stopped ${i.tasks.map((t) => `\`${t}\``).join(", ")} to take over your browser; the takeover didn't go ahead.`;
+  },
+  /**
+   * Viewport spec §5.4 (D33): the waking notice of a hand-back, placed first in the queue. `driver` is the driver's
+   * display name; `stopped`, what a Stop and take over stopped; `skipped`, the self-started turns interrupted during this
+   * takeover (`cron` is its human schedule when the harness named it). No text for `agent_ended`: an archived or
+   * terminated agent gets its own notices.
+   */
+  viewportHandback(i: {
+    driver: string;
+    reason: Exclude<HandbackReason, "agent_ended">;
+    note?: string;
+    from: Date;
+    to: Date;
+    stopped: string[];
+    skipped: { at: Date; cron?: string }[];
+  }): string {
+    const lead = {
+      handed_back: i.note
+        ? `${i.driver} finished at your browser: ${i.note}`
+        : `${i.driver} finished at your browser.`,
+      idle: `${i.driver}'s turn at your browser ended: no input for 10 minutes.`,
+      disconnected: `${i.driver}'s turn at your browser ended: their connection dropped.`,
+      server_restart: `${i.driver}'s turn at your browser ended: the factory restarted.`,
+      cancelled: `${i.driver} started to take over your browser and cancelled.`,
+    }[i.reason];
+    return [
+      lead,
+      `You were paused from ${hhmm(i.from)} to ${hhmm(i.to)}; anything that arrived meanwhile follows.`,
+      ...(i.skipped.length
+        ? [
+            `Skipped while you were paused: ${i.skipped.map((s) => `${s.cron ?? "a self-started turn"} at ${hhmm(s.at)}`).join(", ")}. Catch up on anything you need.`,
+          ]
+        : []),
+      ...(i.stopped.length
+        ? [...tasksSentence(i.stopped), `${i.driver} stopped them to take over your browser.`]
+        : []),
+    ].join(" ");
   },
   /** `at` only when the reset time was exact. */
   rateLimitReset(i: { credential: string; at?: Date }): string {

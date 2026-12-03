@@ -8,9 +8,14 @@ import { isMobileNow } from "@/hooks/use-mobile";
 import type { ViewportActions, ViewportState } from "./viewport-context";
 
 /** Reconnect backoff after an unexpected close: 500 ms doubling, capped at 15 s, no jitter (one socket
- *  per window, so there is no herd to spread). The attempt count resets on the first server message. */
+ *  per window, so there is no herd to spread). The attempt count resets only once a socket has stayed
+ *  open for STABLE_MS, so a server that accepts and immediately closes keeps backing off. */
 export const RECONNECT_BASE_MS = 500;
 export const RECONNECT_MAX_MS = 15_000;
+export const STABLE_MS = 5_000;
+/** Consecutive attempts that never reached `open` (a refused upgrade shows as close 1006) before giving up
+ *  as `unreachable`; the Retry action starts over. */
+export const MAX_FAILED_ATTEMPTS = 5;
 const DEFAULT_ASPECT = 16 / 10;
 const DESKTOP_FPS = 10;
 const MOBILE_FPS = 5;
@@ -78,6 +83,9 @@ export function useViewportSocket(o: {
     source: "connecting",
     aspect: readAspect(ref),
   }));
+  /** Whether the socket is open right now: `you` only reads "driver" while it is. */
+  const [sockOpen, setSockOpen] = useState(false);
+  const [nonce, setNonce] = useState(0);
   const [hidden, setHidden] = useState(() => document.hidden);
   useEffect(() => {
     const on = () => setHidden(document.hidden);
@@ -85,7 +93,7 @@ export function useViewportSocket(o: {
     return () => document.removeEventListener("visibilitychange", on);
   }, []);
 
-  const driving = state.you === "driver";
+  const driving = state.you === "driver"; // raw: a driver stays wanted while reconnecting
   const wantOpen = available && (driving || (browserView && !hidden));
 
   const wsRef = useRef<WebSocket | null>(null);
@@ -96,12 +104,16 @@ export function useViewportSocket(o: {
   /** Whether a frame has arrived on this page of the viewer's life: tells "stopped" from "unreachable". */
   const hadFrame = useRef(false);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `nonce` only exists to restart the socket (Retry).
   useEffect(() => {
     if (!wantOpen) return;
     let closed = false;
     let ended = false;
     let attempt = 0;
+    let failed = 0;
+    let latest = -1;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let stableTimer: ReturnType<typeof setTimeout> | undefined;
     let chain: Promise<void> = Promise.resolve();
     let live = false;
     let ws: WebSocket | null = null;
@@ -112,39 +124,54 @@ export function useViewportSocket(o: {
       setState((s) => (s.source === "live" ? s : { ...s, source: "live" }));
     };
 
+    /** Every received frame gets exactly one ack, in order, whatever happens to its drawing: a hidden tab
+     *  (rAF does not fire), a superseded frame, a decode failure or a throwing draw all still ack. */
     const draw = async (
       m: Extract<ViewportServerMessage, { type: "frame" }>,
       socket: WebSocket,
     ) => {
-      hadFrame.current = true;
-      markLive();
-      const aspect = m.width / m.height;
-      if (aspect !== aspectRef.current) {
-        aspectRef.current = aspect;
-        writeAspect(ref, aspect);
-        setState((s) => (s.aspect === aspect ? s : { ...s, aspect }));
-      }
-      let bitmap: ImageBitmap | undefined;
       try {
-        bitmap = await createImageBitmap(new Blob([base64ToBytes(m.jpeg)], { type: "image/jpeg" }));
-      } catch {
-        // A frame that doesn't decode is skipped, but still acked so the server keeps sending.
-      }
-      if (closed) return bitmap?.close();
-      await new Promise<void>((done) => {
-        requestAnimationFrame(() => {
-          const canvas = frameRef.current;
-          if (bitmap && canvas) {
-            if (canvas.width !== m.width) canvas.width = m.width;
-            if (canvas.height !== m.height) canvas.height = m.height;
-            canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
-          }
-          bitmap?.close();
-          done();
+        hadFrame.current = true;
+        markLive();
+        const aspect = m.width / m.height;
+        if (aspect !== aspectRef.current) {
+          aspectRef.current = aspect;
+          writeAspect(ref, aspect);
+          setState((s) => (s.aspect === aspect ? s : { ...s, aspect }));
+        }
+        if (document.hidden || latest !== m.seq) return;
+        let bitmap: ImageBitmap | undefined;
+        try {
+          bitmap = await createImageBitmap(
+            new Blob([base64ToBytes(m.jpeg)], { type: "image/jpeg" }),
+          );
+        } catch {
+          // A frame that doesn't decode is skipped, but still acked so the server keeps sending.
+        }
+        if (closed) return bitmap?.close();
+        await new Promise<void>((done) => {
+          requestAnimationFrame(() => {
+            try {
+              const canvas = frameRef.current;
+              if (bitmap && canvas && latest === m.seq && !document.hidden) {
+                if (canvas.width !== m.width) canvas.width = m.width;
+                if (canvas.height !== m.height) canvas.height = m.height;
+                canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
+              }
+            } catch {
+              // A draw that throws costs this frame only.
+            } finally {
+              bitmap?.close();
+              done();
+            }
+          });
         });
-      });
-      if (!closed && socket.readyState === 1)
-        socket.send(JSON.stringify({ type: "ack", seq: m.seq }));
+      } catch {
+        // Fall through to the ack.
+      } finally {
+        if (!closed && socket.readyState === 1)
+          socket.send(JSON.stringify({ type: "ack", seq: m.seq }));
+      }
     };
 
     const onMessage = (socket: WebSocket, data: unknown) => {
@@ -157,9 +184,9 @@ export function useViewportSocket(o: {
       const parsed = viewportServerMessageSchema.safeParse(raw);
       if (!parsed.success) return;
       const m = parsed.data;
-      attempt = 0;
       if (m.type === "frame") {
-        chain = chain.then(() => draw(m, socket));
+        latest = m.seq;
+        chain = chain.then(() => draw(m, socket)).catch(() => {});
         return;
       }
       if (m.type === "source") {
@@ -173,16 +200,32 @@ export function useViewportSocket(o: {
     };
 
     const connect = () => {
+      hadFrame.current = false;
       const socket = new WebSocket(url(ref));
       ws = socket;
       wsRef.current = socket;
+      let opened = false;
+      socket.onopen = () => {
+        opened = true;
+        setSockOpen(true);
+        stableTimer = setTimeout(() => {
+          attempt = 0;
+          failed = 0;
+        }, STABLE_MS);
+      };
       socket.onmessage = (e) => onMessage(socket, e.data);
       socket.onclose = (e) => {
         if (closed || ws !== socket) return;
         wsRef.current = null;
         live = false;
+        clearTimeout(stableTimer);
+        setSockOpen(false);
         // 1008 is a refused upgrade and "agent ended" the agent's end: neither comes back by retrying.
         if (ended || e.code === 1008 || (e.code === 1000 && e.reason === "agent ended")) return;
+        if (!opened && ++failed >= MAX_FAILED_ATTEMPTS) {
+          setState((s) => (s.source === "unreachable" ? s : { ...s, source: "unreachable" }));
+          return;
+        }
         setState((s) => (s.source === "reconnecting" ? s : { ...s, source: "reconnecting" }));
         const delay = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * 2 ** attempt++);
         timer = setTimeout(connect, delay);
@@ -195,10 +238,12 @@ export function useViewportSocket(o: {
     return () => {
       closed = true;
       clearTimeout(timer);
+      clearTimeout(stableTimer);
+      setSockOpen(false);
       ws?.close();
       if (wsRef.current === ws) wsRef.current = null;
     };
-  }, [wantOpen, ref, frameRef]);
+  }, [wantOpen, ref, frameRef, nonce]);
 
   const actions = useMemo<ViewportActions>(() => {
     const post = (m: object) => {
@@ -209,6 +254,7 @@ export function useViewportSocket(o: {
       takeOver: (opt) =>
         post({ type: "take_over", ...(opt?.stopBackground && { stopBackground: true }) }),
       handBack: (note) => post({ type: "hand_back", ...(note !== undefined && { note }) }),
+      retry: () => setNonce((n) => n + 1),
       keepalive: () => post({ type: "keepalive" }),
       send: (i: ViewportInput) => {
         if (youRef.current === "driver") post(i);
@@ -216,5 +262,9 @@ export function useViewportSocket(o: {
     };
   }, []);
 
-  return { state, actions };
+  const exposed = useMemo(
+    () => (sockOpen || state.you === "viewer" ? state : { ...state, you: "viewer" as const }),
+    [state, sockOpen],
+  );
+  return { state: exposed, actions };
 }

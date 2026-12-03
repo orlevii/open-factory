@@ -245,6 +245,7 @@ test("an unexpected close reconnects with capped backoff and stops on agent_ende
   setup();
   const delays = [500, 1000, 2000, 4000, 8000, 15000, 15000];
   for (const [i, d] of delays.entries()) {
+    act(() => last().open());
     act(() => last().drop());
     expect(screen.getByText(/reader reconnecting/)).toBeTruthy();
     const n = sockets().length;
@@ -280,4 +281,181 @@ test("without a shared browser or off the Browser view for a viewer, no socket o
     </Viewport.Provider>,
   );
   await waitFor(() => expect(sockets()).toHaveLength(0));
+});
+
+const acks = () =>
+  last()
+    .sent.filter((m) => (m as { type: string }).type === "ack")
+    .map((m) => (m as { seq: number }).seq);
+
+function deferRaf() {
+  const queue: (() => void)[] = [];
+  vi.stubGlobal("requestAnimationFrame", (cb: (t: number) => void) => {
+    queue.push(() => cb(0));
+    return queue.length;
+  });
+  return {
+    pending: () => queue.length,
+    fire: async () => {
+      await act(async () => queue.shift()?.());
+    },
+  };
+}
+
+test("an ack is sent only after the frame's draw runs, in order", async () => {
+  const raf = deferRaf();
+  setup();
+  act(() => last().open());
+  act(() => last().serve(frame(1)));
+  await flush();
+  expect(acks()).toEqual([]);
+  await raf.fire();
+  expect(drawImage).toHaveBeenCalledTimes(1);
+  expect(acks()).toEqual([1]);
+});
+
+test("a frame that fails to decode is still acked", async () => {
+  vi.stubGlobal(
+    "createImageBitmap",
+    vi.fn(async () => {
+      throw new Error("bad jpeg");
+    }),
+  );
+  const raf = deferRaf();
+  setup();
+  act(() => last().open());
+  act(() => last().serve(frame(1)));
+  await flush();
+  await raf.fire();
+  expect(drawImage).not.toHaveBeenCalled();
+  expect(acks()).toEqual([1]);
+});
+
+test("a draw that throws is acked and later frames still draw", async () => {
+  drawImage.mockImplementationOnce(() => {
+    throw new Error("lost context");
+  });
+  const raf = deferRaf();
+  setup();
+  act(() => last().open());
+  act(() => last().serve(frame(1)));
+  await flush();
+  await raf.fire();
+  expect(acks()).toEqual([1]);
+  act(() => last().serve(frame(2)));
+  await flush();
+  await raf.fire();
+  expect(drawImage).toHaveBeenCalledTimes(2);
+  expect(acks()).toEqual([1, 2]);
+});
+
+test("superseded frames are not drawn but every frame is acked in order", async () => {
+  const raf = deferRaf();
+  const close = vi.fn();
+  vi.stubGlobal(
+    "createImageBitmap",
+    vi.fn(async () => ({ close })),
+  );
+  setup();
+  act(() => last().open());
+  act(() => last().serve(frame(1)));
+  await flush();
+  act(() => last().serve(frame(2)));
+  act(() => last().serve(frame(3)));
+  await flush();
+  await raf.fire();
+  await flush();
+  await raf.fire();
+  expect(drawImage).toHaveBeenCalledTimes(1);
+  expect(acks()).toEqual([1, 2, 3]);
+  expect(close).toHaveBeenCalledTimes(2);
+});
+
+test("while the tab is hidden frames are not drawn but still acked", async () => {
+  const raf = deferRaf();
+  setup();
+  act(() => last().open());
+  act(() => last().serve(control("driver")));
+  act(() => setHidden(true));
+  act(() => last().serve(frame(1)));
+  act(() => last().serve(frame(2)));
+  await flush();
+  expect(raf.pending()).toBe(0);
+  expect(drawImage).not.toHaveBeenCalled();
+  expect(acks()).toEqual([1, 2]);
+});
+
+test("after five attempts that never open it gives up as unreachable until retry", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  let api: ReturnType<typeof useViewport> | undefined;
+  render(
+    <Viewport.Provider agent={agent} available browserView>
+      <Grab onApi={(a) => (api = a)} />
+      <Reader />
+    </Viewport.Provider>,
+  );
+  for (let i = 0; i < 5; i++) {
+    act(() => last().drop());
+    act(() => void vi.advanceTimersByTime(20_000));
+  }
+  expect(sockets()).toHaveLength(5);
+  expect(screen.getByText(/reader unreachable/)).toBeTruthy();
+  act(() => api?.actions.retry());
+  expect(sockets()).toHaveLength(6);
+  expect(screen.getByText(/reader connecting/)).toBeTruthy();
+  for (let i = 0; i < 4; i++) {
+    act(() => last().drop());
+    act(() => void vi.advanceTimersByTime(20_000));
+  }
+  expect(sockets()).toHaveLength(10);
+});
+
+test("a server that opens then closes keeps backing off; a stable socket resets it", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  setup();
+  act(() => last().open());
+  act(() => last().serve(control("viewer")));
+  act(() => last().drop());
+  act(() => void vi.advanceTimersByTime(500));
+  expect(sockets()).toHaveLength(2);
+  act(() => last().open());
+  act(() => last().serve(control("viewer")));
+  act(() => last().drop());
+  act(() => void vi.advanceTimersByTime(999));
+  expect(sockets()).toHaveLength(2);
+  act(() => void vi.advanceTimersByTime(1));
+  expect(sockets()).toHaveLength(3);
+  act(() => last().open());
+  act(() => void vi.advanceTimersByTime(5_000));
+  act(() => last().drop());
+  act(() => void vi.advanceTimersByTime(500));
+  expect(sockets()).toHaveLength(4);
+});
+
+test("a reconnecting driver reads as viewer, and a stop after reconnect is unreachable", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  setup();
+  act(() => last().open());
+  act(() => last().serve(control("driver")));
+  act(() => last().serve(frame(1)));
+  await act(async () => {});
+  expect(screen.getByText(/driver$/)).toBeTruthy();
+  act(() => last().drop());
+  expect(screen.getByText(/viewer$/)).toBeTruthy();
+  act(() => void vi.advanceTimersByTime(500));
+  expect(sockets()).toHaveLength(2);
+  act(() => last().open());
+  act(() => last().serve({ type: "source", connected: false }));
+  expect(screen.getByText(/reader unreachable/)).toBeTruthy();
+});
+
+test("the canvas label falls back to the agent ref before the name loads", () => {
+  render(
+    <Viewport.Provider agent={{ ref: "agent-1", name: "" }} available browserView>
+      <Viewport.Frame />
+    </Viewport.Provider>,
+  );
+  expect(
+    screen.getByLabelText("Live view of agent-1's browser", { selector: "canvas" }),
+  ).toBeTruthy();
 });

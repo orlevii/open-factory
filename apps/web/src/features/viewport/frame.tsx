@@ -17,7 +17,7 @@ export function Frame() {
         ref={meta.frameRef}
         role="img"
         hidden={line !== null}
-        aria-label={`Live view of ${meta.agent.name}'s browser${state.page?.title ? `: ${state.page.title}` : ""}`}
+        aria-label={`Live view of ${meta.agent.name || meta.agent.ref}'s browser${state.page?.title ? `: ${state.page.title}` : ""}`}
         className="size-full object-contain"
       />
       {line !== null && (

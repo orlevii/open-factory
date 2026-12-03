@@ -23,6 +23,8 @@ export type ViewportActions = {
   takeOver(o?: { stopBackground?: true }): void;
   handBack(note?: string): void;
   keepalive(): void;
+  /** Starts over after the socket gave up (source "unreachable"). */
+  retry(): void;
   /** Forwards input to the socket only while this window drives. */
   send(i: ViewportInput): void;
 };

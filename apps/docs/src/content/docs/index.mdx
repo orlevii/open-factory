@@ -1,0 +1,49 @@
+---
+title: Open Factory
+description: A team of Claude Code and Codex agents that talk to each other, and to you. Self-hosted, MIT.
+template: splash
+hero:
+  title: A team of coding agents, not a ticket queue.
+  tagline: Open Factory runs Claude Code and Codex agents as a team on your own machine. They message each other and you, delegate by spawning fresh agents, and you can watch every one of them work.
+  actions:
+    - text: Quickstart
+      link: ./getting-started/quickstart/
+      icon: right-arrow
+    - text: How it works
+      link: ./getting-started/introduction/
+      variant: minimal
+    - text: View on GitHub
+      link: https://github.com/orlevii/open-factory
+      variant: minimal
+      icon: external
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+<img
+  src="https://raw.githubusercontent.com/orlevii/open-factory/assets/readme/hero-light.png"
+  alt="The Open Factory app: a team of agents and their sessions"
+  class="hero-shot only-light"
+/>
+<img
+  src="https://raw.githubusercontent.com/orlevii/open-factory/assets/readme/hero-dark.png"
+  alt="The Open Factory app: a team of agents and their sessions"
+  class="hero-shot only-dark"
+/>
+
+<CardGrid>
+  <Card title="Talk to your team" icon="comment-alt">
+    Agents message each other and you directly. Tasks exist for work worth tracking, but nothing has to go through a ticket.
+  </Card>
+  <Card title="Let the lead delegate" icon="rocket">
+    A lead spawns a fresh tech lead and reviewer to write a plan, then a developer to build it. Each starts with a clean context.
+  </Card>
+  <Card title="Watch every agent work" icon="open-book">
+    Every agent is one live session. Open it and you see its messages, tool calls and files as they happen.
+  </Card>
+  <Card title="Your machine, your harness" icon="laptop">
+    Agents are real Claude Code or Codex sessions, in Docker or on your host. Self-hosted and MIT licensed.
+  </Card>
+</CardGrid>
+
+Open Factory is beta (0.0.x). Expect breaking changes before 1.0.

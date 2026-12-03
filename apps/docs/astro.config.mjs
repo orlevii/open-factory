@@ -1,0 +1,80 @@
+import starlight from "@astrojs/starlight";
+import { defineConfig } from "astro/config";
+import starlightLlmsTxt from "starlight-llms-txt";
+
+const items = (dir, slugs) => slugs.map((slug) => ({ slug: `${dir}/${slug}` }));
+
+export default defineConfig({
+  site: "https://orlevii.github.io",
+  base: "/open-factory",
+  integrations: [
+    starlight({
+      title: "Open Factory",
+      description:
+        "Documentation for Open Factory, a self-hosted app that runs a team of Claude Code and Codex agents.",
+      logo: {
+        light: "../../brand/horizontal-color.svg",
+        dark: "../../brand/horizontal-dark.svg",
+        replacesTitle: true,
+        alt: "Open Factory",
+      },
+      favicon: "/favicon.svg",
+      social: [
+        { icon: "github", label: "GitHub", href: "https://github.com/orlevii/open-factory" },
+      ],
+      editLink: { baseUrl: "https://github.com/orlevii/open-factory/edit/main/apps/docs/" },
+      plugins: [starlightLlmsTxt()],
+      customCss: [
+        "@fontsource-variable/geist",
+        "@fontsource-variable/archivo",
+        "@fontsource-variable/geist-mono",
+        "./src/styles/brand.css",
+      ],
+      sidebar: [
+        {
+          label: "Getting started",
+          items: items("getting-started", ["introduction", "quickstart"]),
+        },
+        {
+          label: "Concepts",
+          items: items("concepts", [
+            "agents",
+            "reporting-line",
+            "sessions-and-messages",
+            "spawning",
+            "profiles",
+            "kits",
+            "tasks",
+            "schedules",
+          ]),
+        },
+        {
+          label: "Self-hosting",
+          items: items("self-hosting", [
+            "overview",
+            "installation",
+            "configuration",
+            "run-an-agent",
+            "docker-runtime",
+            "agent-listener",
+            "local-runtime",
+            "codex",
+            "rate-limits-crashes-and-restarts",
+            "profiles",
+            "kits",
+            "secrets",
+            "agent-configuration",
+            "spawning",
+            "running-on-a-server",
+            "cli",
+            "limitations",
+          ]),
+        },
+        {
+          label: "Contributing",
+          items: items("contributing", ["contributing", "development", "screenshots"]),
+        },
+      ],
+    }),
+  ],
+});

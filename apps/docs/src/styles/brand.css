@@ -63,3 +63,49 @@ h6,
 :root:not([data-theme="light"]) .only-light {
   display: none;
 }
+
+/* Configuration page: the environment-variable table wraps instead of scrolling sideways.
+   Wide screens keep a table (name and Required stay on one line); narrow screens stack each row. */
+.env-table table:not(:where(.not-content *)) {
+  display: table;
+  width: 100%;
+}
+.env-table :is(th, td):is(:nth-child(1), :nth-child(2)) {
+  white-space: nowrap;
+}
+.env-table td:nth-child(3) code,
+.env-table td:nth-child(4) code {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 50rem) {
+  .env-table :is(table, tbody, tr, td):not(:where(.not-content *)) {
+    display: block;
+    width: 100%;
+  }
+  .env-table thead {
+    display: none;
+  }
+  .env-table tr {
+    padding: 0.75rem 0;
+    border-bottom: 1px solid var(--sl-color-gray-5);
+  }
+  .env-table td {
+    border: 0;
+    padding: 0.1rem 0;
+    white-space: normal;
+  }
+  .env-table td:nth-child(2)::before {
+    content: "Required: ";
+    color: var(--sl-color-gray-3);
+  }
+  .env-table td:nth-child(3)::before {
+    content: "Default: ";
+    color: var(--sl-color-gray-3);
+  }
+  .env-table td:nth-child(1) {
+    overflow-wrap: anywhere;
+  }
+  .env-table td:nth-child(4):empty {
+    display: none;
+  }
+}

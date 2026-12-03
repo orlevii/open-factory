@@ -43,3 +43,8 @@ export async function refreshSession(qc: QueryClient) {
 export function useViewerIsHuman(): boolean {
   return useQuery(sessionQueryOptions).data?.user !== undefined;
 }
+
+const toSelfRef = (s: Session | null) => s?.user.ref;
+/** The signed-in person's ref, to tell "you" from someone else. */
+export const useSelfRef = (): string | undefined =>
+  useQuery({ ...sessionQueryOptions, select: toSelfRef }).data;

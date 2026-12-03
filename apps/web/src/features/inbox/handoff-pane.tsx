@@ -3,18 +3,10 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { UntrustedReason } from "@/components/untrusted-text";
 import { formatInboxTime } from "@/features/session/format";
-import { useSelfRef } from "@/features/viewport/viewport-context";
+import { useSelfRef } from "@/lib/session";
 import type { InboxItem } from "./api";
 
 type Handoff = NonNullable<InboxItem["handoff"]>;
-
-/** The state's one word, for the row (line one) and its accessible name. */
-export const HANDOFF_STATE_WORD: Record<Handoff["state"], string> = {
-  open: "Open",
-  handed_back: "Handed back",
-  replaced: "Replaced",
-  ended: "Ended",
-};
 
 function When({ at }: { at: string }) {
   const d = new Date(at);

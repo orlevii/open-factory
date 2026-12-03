@@ -11,7 +11,7 @@ import { TaskBadge } from "@/features/tasks/task-badge";
 import { skipFocusPreload } from "@/lib/row-nav";
 import { type InboxItem, isFullWidthNotice } from "./api";
 import { aboutOf, credentialLine } from "./credential-notice";
-import { HANDOFF_STATE_WORD } from "./handoff-pane";
+import { HANDOFF_STATE_WORD } from "./handoff-state";
 
 const PREVIEW_MAX = 280;
 const previewOf = (markdown: string) => {

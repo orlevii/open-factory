@@ -4,10 +4,8 @@ import type {
   ViewportPhase,
   viewportPausingForSchema,
 } from "@open-factory/shared";
-import { useQuery } from "@tanstack/react-query";
 import { createContext, type ReactNode, type RefObject, useContext, useMemo, useRef } from "react";
 import type { z } from "zod";
-import { sessionQueryOptions } from "@/lib/session";
 import { useViewportSocket } from "./use-viewport-socket";
 import { useZoomState, type Zoom } from "./use-zoom";
 
@@ -81,11 +79,6 @@ export type ViewportState = {
 
 /** The agent as the view names it in prose: its display name, else its ref. */
 export const agentName = (agent: { ref: string; name: string }) => agent.name || agent.ref;
-
-const toSelfRef = (s: { user: { ref: string } } | null) => s?.user.ref;
-/** The signed-in person's ref, to tell "you" from someone else. */
-export const useSelfRef = (): string | undefined =>
-  useQuery({ ...sessionQueryOptions, select: toSelfRef }).data;
 
 /** A server clock time (ISO) on this window's clock. */
 export const onLocalClock = (iso: string, skew: number | undefined): string =>

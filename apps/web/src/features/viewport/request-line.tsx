@@ -2,7 +2,8 @@ import type { AgentSummary, HandoffLive } from "@open-factory/shared";
 import { Isolated, UntrustedReason } from "@/components/untrusted-text";
 import { useAgentSummary } from "@/features/agents/use-agent-summary";
 import { formatTime } from "@/features/session/format";
-import { agentName, useSelfRef, useViewport } from "./viewport-context";
+import { useSelfRef } from "@/lib/session";
+import { agentName, useViewport } from "./viewport-context";
 
 /** The agent's open handoff request (viewport spec §6), or null. */
 export const handoffOf = (agent: Pick<AgentSummary, "handoff">): HandoffLive | null =>

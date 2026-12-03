@@ -1,0 +1,283 @@
+import { act, render, screen, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { Viewport } from "./index";
+import { useViewport } from "./viewport-context";
+
+class FakeWs {
+  static instances: FakeWs[] = [];
+  static OPEN = 1;
+  readyState = 0;
+  onopen?: () => void;
+  onclose?: (e: { code: number; reason: string }) => void;
+  onmessage?: (e: { data: string }) => void;
+  sent: unknown[] = [];
+  closed = false;
+  constructor(public url: string) {
+    FakeWs.instances.push(this);
+  }
+  send = vi.fn((d: string) => {
+    this.sent.push(JSON.parse(d));
+  });
+  close = vi.fn(() => {
+    this.closed = true;
+    this.readyState = 3;
+  });
+  open() {
+    this.readyState = 1;
+    this.onopen?.();
+  }
+  serve(m: unknown) {
+    this.onmessage?.({ data: JSON.stringify(m) });
+  }
+  drop(code = 1006, reason = "") {
+    this.readyState = 3;
+    this.onclose?.({ code, reason });
+  }
+}
+const sockets = () => FakeWs.instances;
+const last = () => FakeWs.instances.at(-1) as FakeWs;
+
+const drawImage = vi.fn();
+let renders = 0;
+
+function Reader() {
+  const { state } = useViewport();
+  renders++;
+  return (
+    <p>
+      reader {state.source} {state.aspect.toFixed(2)} {state.you}
+    </p>
+  );
+}
+function Canvas() {
+  const { meta } = useViewport();
+  return <canvas ref={meta.frameRef} aria-label="canvas" />;
+}
+function Grab({ onApi }: { onApi(a: ReturnType<typeof useViewport>): void }) {
+  onApi(useViewport());
+  return null;
+}
+function Probe({ children }: { children?: ReactNode }) {
+  return <>{children}</>;
+}
+
+const agent = { ref: "agent-1", name: "Dev" };
+const frame = (seq: number, w = 1280, h = 800) => ({
+  type: "frame",
+  seq,
+  jpeg: btoa("jpeg"),
+  width: w,
+  height: h,
+});
+const control = (you: "viewer" | "driver", extra: object = {}) => ({
+  type: "control",
+  phase: you === "driver" ? "driving" : "watching",
+  driver: you === "driver" ? { ref: "me", name: "Me", since: "2026-12-03T10:00:00Z" } : null,
+  you,
+  ...extra,
+});
+
+function setup(p: { browserView?: boolean } = {}) {
+  return render(
+    <Viewport.Provider agent={agent} available browserView={p.browserView ?? true}>
+      <Probe>
+        <Canvas />
+        <Reader />
+        <Viewport.Frame />
+      </Probe>
+    </Viewport.Provider>,
+  );
+}
+const flush = () => act(async () => {});
+
+let hidden = false;
+const setHidden = (v: boolean) => {
+  hidden = v;
+  document.dispatchEvent(new Event("visibilitychange"));
+};
+
+beforeEach(() => {
+  FakeWs.instances = [];
+  renders = 0;
+  hidden = false;
+  drawImage.mockClear();
+  sessionStorage.clear();
+  vi.stubGlobal("WebSocket", FakeWs);
+  vi.stubGlobal(
+    "createImageBitmap",
+    vi.fn(async () => ({ close: vi.fn() })),
+  );
+  vi.stubGlobal("requestAnimationFrame", (cb: (t: number) => void) => {
+    cb(0);
+    return 1;
+  });
+  vi.stubGlobal("cancelAnimationFrame", vi.fn());
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+    drawImage,
+  } as unknown as CanvasRenderingContext2D);
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+test("a frame is drawn without re-rendering the view", async () => {
+  setup();
+  expect(last().url).toMatch(/\/api\/agents\/agent-1\/viewport\?maxFps=\d+$/);
+  act(() => last().open());
+  act(() => last().serve(control("viewer")));
+  act(() => last().serve(frame(7)));
+  await flush();
+  const after = renders;
+  act(() => last().serve(frame(8)));
+  await flush();
+  act(() => last().serve(frame(9)));
+  await flush();
+  expect(renders).toBe(after);
+  expect(drawImage).toHaveBeenCalledTimes(3);
+  expect(last().sent).toContainEqual({ type: "ack", seq: 7 });
+  expect(last().sent).toContainEqual({ type: "ack", seq: 9 });
+  expect(last().sent.filter((m) => (m as { type: string }).type === "ack")).toHaveLength(3);
+});
+
+test("only a changed width/height updates the aspect, which is remembered per agent", async () => {
+  setup();
+  act(() => last().open());
+  act(() => last().serve(frame(1, 1000, 500)));
+  await flush();
+  expect(screen.getByText(/reader live 2\.00/)).toBeTruthy();
+  expect(sessionStorage.getItem("viewport-aspect:agent-1")).toBe("2");
+});
+
+test("the aspect starts at the remembered value, else 16/10", () => {
+  sessionStorage.setItem("viewport-aspect:agent-1", "1.5");
+  setup();
+  expect(screen.getByText(/reader connecting 1\.50/)).toBeTruthy();
+});
+
+test("the driver keeps the socket when switching to Chat", async () => {
+  const { rerender } = setup();
+  act(() => last().open());
+  act(() => last().serve(control("driver")));
+  rerender(
+    <Viewport.Provider agent={agent} available browserView={false}>
+      <Reader />
+    </Viewport.Provider>,
+  );
+  expect(sockets()).toHaveLength(1);
+  expect(last().closed).toBe(false);
+});
+
+test("a viewer's socket closes when leaving the Browser view and when the tab is hidden", async () => {
+  const { rerender } = setup();
+  const first = last();
+  act(() => first.open());
+  act(() => first.serve(control("viewer")));
+  act(() => setHidden(true));
+  expect(first.closed).toBe(true);
+  act(() => setHidden(false));
+  expect(sockets()).toHaveLength(2);
+  const second = last();
+  rerender(
+    <Viewport.Provider agent={agent} available browserView={false}>
+      <Reader />
+    </Viewport.Provider>,
+  );
+  expect(second.closed).toBe(true);
+});
+
+test("a driver's socket stays open while the tab is hidden", () => {
+  setup();
+  act(() => last().open());
+  act(() => last().serve(control("driver")));
+  act(() => setHidden(true));
+  expect(last().closed).toBe(false);
+  expect(sockets()).toHaveLength(1);
+});
+
+test("source stopped replaces the frame with The browser stopped", async () => {
+  setup();
+  act(() => last().open());
+  act(() => last().serve(frame(1)));
+  await flush();
+  act(() => last().serve({ type: "source", connected: false }));
+  expect(screen.getAllByText("The browser stopped").length).toBeGreaterThan(0);
+  expect(screen.getByText(/reader stopped/)).toBeTruthy();
+});
+
+test("a server control message updates the state", () => {
+  setup();
+  act(() => last().open());
+  act(() => last().serve(control("driver", { idleAt: "2026-12-03T10:10:00Z" })));
+  expect(screen.getByText(/driver$/)).toBeTruthy();
+});
+
+test("actions send protocol messages; input only while driving", () => {
+  let api: ReturnType<typeof useViewport> | undefined;
+  render(
+    <Viewport.Provider agent={agent} available browserView>
+      <Grab onApi={(a) => (api = a)} />
+    </Viewport.Provider>,
+  );
+  act(() => last().open());
+  act(() => last().serve(control("viewer")));
+  const input = { type: "key", event: "down", key: "a" } as const;
+  act(() => api?.actions.send(input));
+  expect(last().sent).toEqual([]);
+  act(() => api?.actions.takeOver({ stopBackground: true }));
+  act(() => api?.actions.keepalive());
+  act(() => last().serve(control("driver")));
+  act(() => api?.actions.send(input));
+  act(() => api?.actions.handBack("done"));
+  expect(last().sent).toEqual([
+    { type: "take_over", stopBackground: true },
+    { type: "keepalive" },
+    input,
+    { type: "hand_back", note: "done" },
+  ]);
+});
+
+test("an unexpected close reconnects with capped backoff and stops on agent_ended", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  setup();
+  const delays = [500, 1000, 2000, 4000, 8000, 15000, 15000];
+  for (const [i, d] of delays.entries()) {
+    act(() => last().drop());
+    expect(screen.getByText(/reader reconnecting/)).toBeTruthy();
+    const n = sockets().length;
+    act(() => void vi.advanceTimersByTime(d - 1));
+    expect(sockets().length, `attempt ${i} too early`).toBe(n);
+    act(() => void vi.advanceTimersByTime(1));
+    expect(sockets().length, `attempt ${i} late`).toBe(n + 1);
+  }
+  act(() => last().open());
+  act(() => last().serve({ type: "handed_back", by: "x", reason: "agent_ended" }));
+  const n = sockets().length;
+  act(() => last().drop());
+  act(() => void vi.advanceTimersByTime(60_000));
+  expect(sockets()).toHaveLength(n);
+});
+
+test("the socket is closed on unmount and does not reconnect", () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const { unmount } = setup();
+  const ws = last();
+  act(() => ws.open());
+  unmount();
+  expect(ws.closed).toBe(true);
+  ws.drop();
+  act(() => void vi.advanceTimersByTime(60_000));
+  expect(sockets()).toHaveLength(1);
+});
+
+test("without a shared browser or off the Browser view for a viewer, no socket opens", async () => {
+  render(
+    <Viewport.Provider agent={agent} available={false} browserView>
+      <Reader />
+    </Viewport.Provider>,
+  );
+  await waitFor(() => expect(sockets()).toHaveLength(0));
+});

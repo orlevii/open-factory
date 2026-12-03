@@ -84,7 +84,7 @@ import {
   assertSender,
   NotSenderError,
 } from "./message-cancel.ts";
-import { type NoticeType, notices } from "./notices.ts";
+import { boundedHandbackNote, type NoticeType, notices } from "./notices.ts";
 import { SerialQueue } from "./serial-queue.ts";
 import type { PreparedSpec, StartPreparer } from "./start.ts";
 import type { TakeoverEnded, TakeoverState } from "./takeover.ts";
@@ -1352,7 +1352,8 @@ export class AgentRuntime {
         ...(t.requestId ? { requestId: t.requestId } : {}),
       };
       const proc = this.proc;
-      if (t.stopBackground && this.liveProc() && this.nonAmbient() > 0) {
+      const recorded = !(t.stopBackground && this.liveProc() && this.nonAmbient() > 0);
+      if (!recorded) {
         // Stop and take over (D18): `viewport_takeover` is recorded once the tasks are gone (with what stopped), so a
         // `stop_failed` leaves no takeover in the log for boot reconcile to hand back.
         state.stopping = this.bg
@@ -1365,14 +1366,20 @@ export class AgentRuntime {
         await this.appendTakeover(state);
         this.takeover = state;
       }
-      // A raw command whose turn never opened ends as Stop ends it (U3 §13.3); an open turn takes the interrupt hold.
-      if (this.proc && this.rawInFlight && !this.openTurnId) {
-        this.rawInFlight = false;
-        this.rawAbandoned = true;
-        await this.append(null, { type: "control", cmd: "interrupt", by: t.by });
+      try {
+        // A raw command whose turn never opened ends as Stop ends it (U3 §13.3); an open turn takes the interrupt hold.
+        if (this.proc && this.rawInFlight && !this.openTurnId) {
+          this.rawInFlight = false;
+          this.rawAbandoned = true;
+          await this.append(null, { type: "control", cmd: "interrupt", by: t.by });
+        }
+        await this.interruptForTakeover(t.by);
+        if (proc && state.stopping) await this.stopTasksForTakeover(proc, state);
+      } catch (err) {
+        // The job fails (the process is stopped, the agent errored), so the takeover must not outlive it.
+        if (this.takeover === state) await this.abandonTakeover(state, recorded);
+        throw err;
       }
-      await this.interruptForTakeover(t.by);
-      if (proc && state.stopping) await this.stopTasksForTakeover(proc, state);
       const pausingFor = this.pausingFor();
       if (pausingFor) state.pausingFor = pausingFor;
       // Quiet at once (no process, errored, rate-limited or idle). A Stop and take over is held only by
@@ -1406,12 +1413,49 @@ export class AgentRuntime {
     return this.endTakeoverInJob({ by, reason: "agent_ended" });
   }
 
+  /**
+   * A take over that failed after it began: cleared and ended `cancelled`, every hold lifted, and, when its
+   * `viewport_takeover` was recorded, closed with a best-effort `viewport_handback{cancelled}` (else boot closes it).
+   */
+  private async abandonTakeover(state: TakeoverState, recorded: boolean) {
+    this.clearStopTaskTimer();
+    this.takeover = undefined;
+    this.slots.takeoverEnded(this.agent.id); // a wake queued behind the takeover goes ahead
+    this.publishQueue(); // queued items no longer read "paused"
+    this.publishStatus();
+    this.notifyTakeover({ reason: "cancelled" });
+    if (!recorded) return;
+    await this.append(this.openTurnId, {
+      type: "viewport_handback",
+      by: state.by,
+      driver: state.by,
+      from: state.since.toISOString(),
+      to: new Date().toISOString(),
+      reason: "cancelled",
+      ...(state.requestId ? { requestId: state.requestId } : {}),
+    }).catch((err) =>
+      this.d.log.error(
+        { err, agent: this.agent.handle },
+        "recording a failed takeover's end failed",
+      ),
+    );
+  }
+
   /** `endTakeover`'s body, inside a job. */
   private async endTakeoverInJob(e: { by: string; reason: HandbackReason; note?: string }) {
     const t = this.takeover;
     if (!t) return;
     const to = new Date();
+    const note = boundedHandbackNote(e.note);
     try {
+      // Ended while a Stop and take over was still stopping: what did stop is gone for good (the notice names it).
+      const stopped = t.stopping ? this.stoppedForTakeover(t) : [];
+      if (stopped.length)
+        await this.append(this.openTurnId, {
+          type: "viewport_tasks_stopped",
+          by: t.by,
+          tasks: stopped,
+        });
       await this.append(this.openTurnId, {
         type: "viewport_handback",
         by: e.by,
@@ -1419,7 +1463,7 @@ export class AgentRuntime {
         from: t.since.toISOString(),
         to: to.toISOString(),
         reason: e.reason,
-        ...(e.note ? { note: e.note } : {}),
+        ...(note ? { note } : {}),
         ...(t.requestId ? { requestId: t.requestId } : {}),
       });
     } catch (err) {

@@ -23,7 +23,7 @@ afterAll(async () => {
   for (const d of tmpDirs) rmSync(d, { recursive: true, force: true });
 });
 
-const BY = "<@orref01|or>";
+const BY = "<@orref01>";
 const take = (o: { stopBackground?: boolean; device?: string } = {}) =>
   h.rt.beginTakeover({ by: BY, name: "Or", ...o });
 const events = async () => (await h.store.after(h.agentId, 0, 1000)).map((e) => e.event);
@@ -263,6 +263,67 @@ test("a takeover whose viewport_takeover append fails is not left on", async () 
   }
   expect(h.rt.takenOver()).toBe(false);
   expect(takeover()).toBeUndefined();
+});
+
+test("a take over that fails after it was recorded ends cancelled and leaves the agent free to take over again", async () => {
+  await h.makeRuntime();
+  await openTurn();
+  const seen: unknown[] = [];
+  h.rt.onTakeover((_s, ended) => {
+    if (ended) seen.push(ended);
+  });
+  const real = h.store.append.bind(h.store);
+  const append = vi
+    .spyOn(h.store, "append")
+    .mockImplementation((agentId, turnId, event, tx) =>
+      event.type === "control" && event.cmd === "interrupt"
+        ? Promise.reject(new Error("db down"))
+        : real(agentId, turnId, event, tx),
+    );
+  try {
+    await expect(take()).rejects.toThrow("db down");
+  } finally {
+    append.mockRestore();
+  }
+  await h.rt.settled();
+
+  expect(h.rt.takenOver()).toBe(false);
+  expect(takeover()).toBeUndefined();
+  expect(seen).toEqual([{ reason: "cancelled" }]);
+  expect(
+    (await events()).filter(
+      (e) => e.type === "viewport_takeover" || e.type === "viewport_handback",
+    ),
+  ).toMatchObject([
+    { type: "viewport_takeover", by: BY },
+    { type: "viewport_handback", by: BY, driver: BY, reason: "cancelled" },
+  ]);
+  expect(await take()).toMatchObject({ phase: "held" }); // not refused driver_present
+});
+
+test("a stop and take over whose stop_task write fails ends cancelled and isn't left on", async () => {
+  await h.makeRuntime();
+  await idle();
+  h.driver.last.emit(ev.background(TWO_TASKS));
+  await h.rt.settled();
+  const seen: unknown[] = [];
+  h.rt.onTakeover((_s, ended) => {
+    if (ended) seen.push(ended);
+  });
+  const control = vi.spyOn(h.driver.last, "control").mockRejectedValueOnce(new Error("pipe broke"));
+  try {
+    await expect(take({ stopBackground: true })).rejects.toThrow("pipe broke");
+  } finally {
+    control.mockRestore();
+  }
+  await h.rt.settled();
+
+  expect(h.rt.takenOver()).toBe(false);
+  expect(seen).toEqual([{ reason: "cancelled" }]);
+  expect(
+    (await events()).some((e) => e.type === "viewport_takeover" || e.type === "viewport_handback"),
+  ).toBe(false); // never recorded, so nothing to close
+  expect(await take()).toMatchObject({ phase: "held" });
 });
 
 test("take over with an open turn interrupts it and is held only after turn_end", async () => {
@@ -854,6 +915,18 @@ test("hand back places the notice first and then delivers what was held, in orde
   expect(h.rt.live().status).toBe("working");
 });
 
+test("a hand-back note over 500 characters is stored cut to 500 and the session log still reads", async () => {
+  await h.makeRuntime();
+  await idle();
+  await take();
+  await handBack({ note: `Signed in\n\n${"x".repeat(600)}` });
+  await h.rt.settled();
+
+  const [back] = (await events()).filter((e) => e.type === "viewport_handback");
+  const note = back?.type === "viewport_handback" ? back.note : undefined;
+  expect(note).toBe(`Signed in ${"x".repeat(490)}`);
+});
+
 test("hand back without a takeover is a no-op", async () => {
   await h.makeRuntime();
   await idle();
@@ -865,13 +938,45 @@ test("hand back without a takeover is a no-op", async () => {
   expect(await pendingNotices()).toEqual([]);
 });
 
-test("hand back of a hibernated agent wakes it with viewport_handback", async () => {
+test("a hibernated taken-over agent is woken by none of a message, a scheduled firing or a task message; hand back wakes it once, notice first, then the three in order", async () => {
   const slots = new RecordingSlots();
   await h.makeRuntime({ slots });
   await take();
+  slots.answer = "queued"; // the Supervisor holds a taken-over agent's wake (supervisor.test.ts)
+  slots.events.length = 0;
+
   await h.send("while away");
+  await insertSchedule(h.t.sql, { id: `s-${h.agentId}`, targetAgentId: h.agentId });
+  await insertScheduledMessage(h.t.sql, {
+    id: `sm-${h.agentId}`,
+    toAgentId: h.agentId,
+    scheduleId: `s-${h.agentId}`,
+    body: "Daily review",
+    createdAt: h.store.clock(), // it fires now, on the server's clock
+  });
+  const scheduledRow = await h.store.pendingRow(`sm-${h.agentId}`);
+  await h.rt.deliver(scheduledRow, {
+    sender: "agent",
+    fromLabel: "@scheduler",
+    reason: "scheduled",
+  });
+  const taskId = `task-${h.agentId}`;
+  await h.t.sql`insert into tasks (id, title, created_by_id) values (${taskId}, 'Plan', 'u1')`;
+  const taskRow = await h.store.createTaskMessage(h.t.db, {
+    kind: "task_assigned",
+    taskId,
+    toAgentId: h.agentId,
+    body: "@or assigned you T-1",
+  });
+  await h.rt.deliver(taskRow, { sender: "agent", fromLabel: "@factory", reason: "task_message" });
   await h.rt.settled();
+
+  // Every wake went to the Supervisor, which holds it; nothing started.
+  expect(slots.events.length).toBeGreaterThan(0);
+  expect(slots.events.every(([kind]) => kind === "request")).toBe(true);
   expect(h.driver.starts).toHaveLength(0);
+  expect((await events()).some((e) => e.type === "process_started")).toBe(false);
+  slots.answer = "granted";
   slots.events.length = 0;
 
   await handBack();
@@ -884,7 +989,11 @@ test("hand back of a hibernated agent wakes it with viewport_handback", async ()
   ]);
   const [first, ...rest] = bodies(h.driver.last.sent[0]);
   expect(first).toMatch(new RegExp(`^Or finished at your browser\\. ${PAUSED}$`));
-  expect(rest).toEqual(["while away"]);
+  expect(rest).toEqual([
+    "while away",
+    expect.stringContaining("Daily review"),
+    expect.stringContaining("@or assigned you T-1"),
+  ]);
 });
 
 test("cancel while pausing ends with reason cancelled and the cancelled notice", async () => {
@@ -1046,7 +1155,14 @@ test("cancel during a Stop and take over's stop clears its timer and names what 
     await h.rt.settled();
 
     expect(seen).toEqual([{ reason: "cancelled" }]); // no stop_failed after the hand-back
-    expect((await events()).some((e) => e.type === "viewport_tasks_stopped")).toBe(false);
+    expect(
+      (await events()).filter((e) =>
+        ["viewport_takeover", "viewport_tasks_stopped", "viewport_handback"].includes(e.type),
+      ),
+    ).toMatchObject([
+      { type: "viewport_tasks_stopped", by: BY, tasks: ["npm run dev"] },
+      { type: "viewport_handback", reason: "cancelled" },
+    ]);
     const [first] = bodies(h.driver.last.sent.at(-1));
     expect(first).toMatch(
       new RegExp(

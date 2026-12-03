@@ -74,18 +74,25 @@ const checkSentence = (cutOff: boolean | undefined, ambient: boolean | undefined
 const hhmm = (d: Date) =>
   `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 
-/** The `by` of a notice is the requester's mention (`<@ref>`) or `@factory` / `@scheduler`, written as the caller holds it. */
 /**
- * Viewport spec §5.4: the hand-back note is human text inside the factory's own voice, so it is kept to one bounded
- * sentence: whitespace (newlines too) collapsed, cut at 500 characters, ended with "." unless it ends in . ! or ?.
- * Undefined when nothing is left.
+ * Viewport spec §5.4: the hand-back note as stored (`viewport_handback.note`) and quoted: one line, whitespace (newlines
+ * too) collapsed, cut at 500 characters. Undefined when nothing is left.
+ */
+export function boundedHandbackNote(note: string | undefined): string | undefined {
+  return note?.replace(/\s+/g, " ").trim().slice(0, 500).trimEnd() || undefined;
+}
+
+/**
+ * The hand-back note inside the factory's own voice: one bounded sentence (`boundedHandbackNote`), ended with "." unless
+ * it ends in . ! or ?.
  */
 function handbackNote(note: string | undefined): string | undefined {
-  const text = note?.replace(/\s+/g, " ").trim().slice(0, 500).trimEnd();
+  const text = boundedHandbackNote(note);
   if (!text) return undefined;
   return /[.!?]$/.test(text) ? text : `${text}.`;
 }
 
+/** The `by` of a notice is the requester's mention (`<@ref>`) or `@factory` / `@scheduler`, written as the caller holds it. */
 export const notices = {
   /**
    * `cutOff`: a turn was cut short, so `turn_cut_off` carries the nudge (and the tasks-stopped line); this notice then only

@@ -6,7 +6,7 @@ import type { TakeoverBackgroundTask, TakeoverRefusal } from "./errors.ts";
  * quiet (`pausingFor` names the first unmet condition), then `held`. Either phase holds every write and wake.
  */
 export type TakeoverState = {
-  /** The driver's `<@ref|handle>` mention. */
+  /** The driver's `<@ref>` mention. */
   by: string;
   /** The driver's display name. */
   name: string;

@@ -213,9 +213,10 @@ export async function reconcile(d: ReconcileDeps): Promise<void> {
  * `viewport_handback{reason: server_restart, by: @factory}` and the hand-back notice (first in the queue, as
  * `toEnvelopes` orders it), which step 6's `bootWakes` then wakes the agent for; an errored agent's notice waits, as
  * at a live hand-back. The notice's skipped turns are the `viewport_turn_interrupted` rows since the takeover began
- * (`viewportSkipped`) and its stopped tasks the row's `stoppedBackground` (the runtime's lists were in memory). An archived or terminated
- * agent (its archive or termination cut short by the restart) gets `agent_ended`, with no notice (§5.6). A failure is
- * logged and boot goes on: the takeover stays open in the log for the next boot, and nothing holds the agent meanwhile.
+ * (`viewportSkipped`) and its stopped tasks the row's `stoppedBackground` (the runtime's lists were in memory). An
+ * archived or terminated agent (its archive or termination cut short by the restart) gets `agent_ended`, with no
+ * notice (§5.6). A failure is logged and boot goes on: the takeover stays open in the log for the next boot, and
+ * nothing holds the agent meanwhile.
  */
 async function closeOpenTakeovers(d: ReconcileDeps, rows: AgentRecord[]): Promise<void> {
   const byId = new Map(rows.map((a) => [a.id, a]));

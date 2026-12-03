@@ -64,7 +64,7 @@ function SenderLine({ item }: { item: InboxItem }) {
       )}
       {item.handoff && (
         <span className="shrink-0 font-normal text-muted-foreground">
-          {HANDOFF_STATE_WORD[item.handoff.state]}
+          · {HANDOFF_STATE_WORD[item.handoff.state]}
         </span>
       )}
       {item.urgent && (

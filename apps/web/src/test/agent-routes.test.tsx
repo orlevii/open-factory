@@ -354,9 +354,9 @@ test("three views show with an open handoff request alone, without a viewport", 
 test("the Browser view shows the request line above the strip", async () => {
   over = { viewport: { kind: "agent-browser" }, handoff: openRequest() };
   renderApp(`/agents/${refFor("dev")}/browser`, alice);
-  const reason = await screen.findByText("Log in to X");
+  const reason = await screen.findByText("“Log in to X”");
   const strip = await screen.findByRole("region", { name: "Browser control" });
-  expect(reason.closest("p")).toHaveTextContent(/asked you: Log in to X · \d\d:\d\d$/);
+  expect(reason.closest("p")).toHaveTextContent(/asked you · \d\d:\d\d: “Log in to X”$/);
   // Above the strip, in document order.
   expect(reason.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
 });
@@ -364,7 +364,7 @@ test("the Browser view shows the request line above the strip", async () => {
 test("without a shared browser the Browser view still shows an open request", async () => {
   over = { viewport: null, handoff: openRequest() };
   renderApp(`/agents/${refFor("dev")}/browser`, alice);
-  expect(await screen.findByText("Log in to X")).toBeInTheDocument();
+  expect(await screen.findByText("“Log in to X”")).toBeInTheDocument();
   expect(screen.getByText(/hasn't shared a browser/)).toBeInTheDocument();
 });
 

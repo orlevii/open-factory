@@ -93,7 +93,7 @@ test("the pane shows the reason as plain text and Open browser links to the Brow
 });
 
 test.each([
-  ["open", {}, "Open"],
+  ["open", {}, "Open since 14:20"],
   [
     "handed back by you",
     {
@@ -125,7 +125,7 @@ test.each([
   expect(state).toHaveTextContent(new RegExp(`^${line}$`));
 });
 
-test("a request handed back yesterday shows its date with the time, the full timestamp in its title", async () => {
+test("a request handed back on a previous day shows its date with the time, the full timestamp in its title", async () => {
   const at = new Date(2026, 11, 2, 9, 5);
   await open({
     state: "handed_back",
@@ -133,8 +133,16 @@ test("a request handed back yesterday shows its date with the time, the full tim
     at: at.toISOString(),
   });
   const state = within(pane()).getByRole("status");
-  expect(state).toHaveTextContent("Handed back by @sam · Yesterday 09:05");
-  expect(within(state).getByText("Yesterday 09:05")).toHaveAttribute("title", at.toLocaleString());
+  expect(state).toHaveTextContent(/^Handed back by @sam · 2 Dec, 09:05$/);
+  expect(within(state).getByText("2 Dec, 09:05")).toHaveAttribute("title", at.toLocaleString());
+});
+
+test("a request open since a previous day says so with the date", async () => {
+  const at = new Date(2026, 11, 2, 11, 51);
+  await open({ at: at.toISOString() });
+  const state = within(pane()).getByRole("status");
+  expect(state).toHaveTextContent(/^Open since 2 Dec, 11:51$/);
+  expect(within(state).getByText("2 Dec, 11:51")).toHaveAttribute("title", at.toLocaleString());
 });
 
 test.each([
@@ -142,12 +150,12 @@ test.each([
   [
     "handed back",
     { state: "handed_back" as const, resolvedBy: { ref: refFor("sam"), handle: "sam" } },
-    "outline",
+    "ghost",
   ],
-  ["replaced", { state: "replaced" as const }, "outline"],
+  ["replaced", { state: "replaced" as const }, "ghost"],
   ["ended", { state: "ended" as const }, null],
 ])(
-  "%s: Open browser is the primary only while open, an outline after, gone once ended",
+  "%s: Open browser is the primary only while open, a ghost after, gone once ended",
   async (_name, o, variant) => {
     await open(o);
     const link = within(pane()).queryByRole("link", { name: "Open browser" });
@@ -185,7 +193,7 @@ test("an invisible or bidi control in the reason shows as a token", async () => 
 
 test("the state follows the item: inbox_changed brings the hand-back", async () => {
   await open();
-  expect(within(pane()).getByRole("status")).toHaveTextContent(/^Open$/);
+  expect(within(pane()).getByRole("status")).toHaveTextContent(/^Open since 14:20$/);
   items = [
     handoffItem({
       state: "handed_back",
@@ -218,7 +226,9 @@ test.each([
     renderApp("/inbox", alice);
     const row = await screen.findByRole("link", { name: /From Factory about @ada/ });
     expect(row).toHaveAccessibleName(expect.stringContaining(label));
-    expect(row).toHaveTextContent(word);
+    // The state follows a separator after "about @ada" (the row's gap spaces them): "about @ada · Open".
+    expect(row).toHaveTextContent(`about @ada· ${word}`);
+    expect(within(row).getByText(`· ${word}`)).toBeInTheDocument();
     expect(row).toHaveTextContent(/asked you to take over its browser/);
     expect(row).not.toHaveTextContent(REASON);
     expect(row).toHaveAttribute("href", "/inbox?item=i1");

@@ -1,3 +1,5 @@
+import { formatModified } from "@/features/files/format";
+
 export function formatTokens(n: number): string {
   if (n < 1000) return String(n);
   // The thresholds compare the rounded figure, so 999,999 reads "1.0M" and 99,950 "100k"
@@ -22,6 +24,13 @@ export function formatTime(iso: string): string {
     minute: "2-digit",
     hour12: false,
   });
+}
+
+/** An absolute moment in a line (DESIGN.md: absolute times): the clock time today ("11:51"), with the date on
+ *  another day ("2 Dec, 11:51", the Files format, the year when it isn't this one). */
+export function formatClockTime(iso: string, now: Date): string {
+  const at = new Date(iso);
+  return at.toDateString() === now.toDateString() ? formatTime(iso) : formatModified(iso, now);
 }
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];

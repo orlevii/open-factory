@@ -1301,12 +1301,13 @@ function setupRequest(handoff: object | null, who: { ref: string; name: string }
   act(() => lastWs().open());
 }
 
-test("the strip shows '<agent> asked you: <reason>' with a clock time while a request is open", () => {
+test("the strip shows '<agent> asked you · <time>: “<reason>”' while a request is open", () => {
   setupRequest(request());
   serve({ type: "source", connected: true });
   control({ phase: "watching", driver: null, you: "viewer" });
-  // The time keeps its dot when the line wraps (a no-break space before it).
-  expect(line("Dev asked you: Log in to X\u00a0· 14:32")).toBeInTheDocument();
+  // The time comes before the reason, so a clamp never hides it; it keeps its dot when the line wraps (a
+  // no-break space before it). The reason is quoted.
+  expect(line("Dev asked you\u00a0· 14:32: “Log in to X”")).toBeInTheDocument();
   // Inline text, never a toast or an alert; the strip and its reserved notice line are unchanged.
   expect(screen.queryByRole("alert")).toBeNull();
   expect(buttons()).toEqual(["Take over"]);
@@ -1315,12 +1316,12 @@ test("the strip shows '<agent> asked you: <reason>' with a clock time while a re
 
 test("a request to someone else names them", () => {
   setupRequest(request({ to: ada }));
-  expect(line("Dev asked Ada Lovelace: Log in to X\u00a0· 14:32")).toBeInTheDocument();
+  expect(line("Dev asked Ada Lovelace\u00a0· 14:32: “Log in to X”")).toBeInTheDocument();
 });
 
 test("no request, no line; a status frame without the request removes it", async () => {
   setupRequest(request());
-  expect(screen.getByText("Log in to X")).toBeInTheDocument();
+  expect(screen.getByText("“Log in to X”")).toBeInTheDocument();
   // The hand-back's agent_status frame leaves the request out; React Query tells its observers on
   // the next tick.
   await act(async () => {
@@ -1337,7 +1338,7 @@ test("no request, no line; a status frame without the request removes it", async
     ]);
     await new Promise((r) => setTimeout(r, 0));
   });
-  expect(screen.queryByText("Log in to X")).toBeNull();
+  expect(screen.queryByText("“Log in to X”")).toBeNull();
   expect(screen.queryByText(/asked you/)).toBeNull();
 });
 
@@ -1347,7 +1348,7 @@ test("the agent's and the asked person's names are bidi-isolated: an RTL overrid
     ref: agent.ref,
     name: `Dev ${rtl}`,
   });
-  const p = screen.getByText("Log in to X").closest("p") as HTMLElement;
+  const p = screen.getByText("“Log in to X”").closest("p") as HTMLElement;
   const agentName = within(p).getByText(`Dev ${rtl}`);
   const toName = within(p).getByText(`Ada ${rtl}`);
   for (const el of [agentName, toName]) {
@@ -1356,13 +1357,64 @@ test("the agent's and the asked person's names are bidi-isolated: an RTL overrid
   }
   // The words around them stay outside the isolates.
   expect(agentName.textContent).not.toMatch(/asked/);
-  expect(p).toHaveTextContent(/asked Ada .*: Log in to X/);
+  expect(p).toHaveTextContent(/asked Ada .*: “Log in to X”/);
 });
 
 test("the reason in the request line is plain, bidi-isolated text: markdown shows literally", () => {
   const reason = "**Log in** to [X](https://evil.example) <@abc>";
   setupRequest(request({ reason }));
-  const shown = screen.getByText(reason);
+  // Quoted inside the isolate: the quotes can't be reordered away from the words.
+  const shown = screen.getByText(`“${reason}”`);
   expect(shown.tagName).toBe("BDI");
   expect(document.querySelector("strong, a[href*='evil']")).toBeNull();
+});
+
+test("an invisible or bidi control in the request line's reason shows as a token", () => {
+  setupRequest(request({ reason: "Log in\u202e to X" }));
+  expect(screen.getByText("“Log in⟨U+202E⟩ to X”").tagName).toBe("BDI");
+});
+
+test("a request from a previous day shows its date before the time; the full timestamp is its title", () => {
+  const d = new Date();
+  d.setDate(d.getDate() - 3);
+  d.setHours(11, 51, 0, 0);
+  setupRequest(request({ at: d.toISOString() }));
+  const months = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+  const year = d.getFullYear() === new Date().getFullYear() ? "" : ` ${d.getFullYear()}`;
+  const shown = `${d.getDate()} ${months[d.getMonth()]}${year}, 11:51`;
+  expect(line(`Dev asked you\u00a0· ${shown}: “Log in to X”`)).toBeInTheDocument();
+  expect(screen.getByText(shown)).toHaveAttribute("title", d.toLocaleString());
+});
+
+/** The line's box overflows its clamp (jsdom has no layout): what a long reason on a phone measures. */
+function overflowing() {
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.tagName === "P" ? 80 : 0;
+  });
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.tagName === "P" ? 40 : 0;
+  });
+}
+
+test("below md a long request line clamps to two lines with Show all, which expands it in place", async () => {
+  overflowing();
+  setupRequest(request({ reason: "Log in to the vendor portal ".repeat(12).trim() }));
+  const p = screen.getByText(/^“Log in to the vendor portal/).closest("p") as HTMLElement;
+  // The clamp is below md only; from md up the line is whole.
+  expect(p.className).toMatch(/(^|\s)max-md:line-clamp-2(\s|$)/);
+  expect(p.className).not.toMatch(/(^|\s)line-clamp-2(\s|$)/);
+  const more = screen.getByRole("button", { name: "Show all" });
+  expect(more.className).toMatch(/md:hidden/);
+  await userEvent.click(more);
+  expect(p.className).not.toMatch(/line-clamp/);
+  expect(screen.queryByRole("button", { name: "Show all" })).toBeNull();
+});
+
+test("a request line that fits has no Show all", () => {
+  setupRequest(request());
+  expect(screen.queryByRole("button", { name: "Show all" })).toBeNull();
 });

@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { UntrustedReason } from "@/components/untrusted-text";
-import { formatInboxTime } from "@/features/session/format";
+import { formatClockTime } from "@/features/session/format";
 import { useSelfRef } from "@/lib/session";
 import type { InboxItem } from "./api";
 
@@ -12,7 +12,7 @@ function When({ at }: { at: string }) {
   const d = new Date(at);
   return (
     <time dateTime={at} title={d.toLocaleString()} className="tabular-nums">
-      {formatInboxTime(d, new Date())}
+      {formatClockTime(at, new Date())}
     </time>
   );
 }
@@ -24,7 +24,12 @@ function StateLine({ handoff, about }: { handoff: Handoff; about: string | undef
   let line: ReactNode;
   switch (handoff.state) {
     case "open":
-      line = "Open";
+      // `at` is when the request was made while it's open.
+      line = (
+        <>
+          Open since <When at={handoff.at} />
+        </>
+      );
       break;
     case "handed_back":
       line =
@@ -82,7 +87,8 @@ export function HandoffPane({ item, handoff }: { item: InboxItem; handoff: Hando
         </p>
         <StateLine handoff={handoff} about={item.about} />
         {agentRef && handoff.state !== "ended" && (
-          <Button asChild variant={open ? "default" : "outline"} className="mt-1">
+          // Primary while open; after a hand-back or a replacement the person can still look, as a ghost.
+          <Button asChild variant={open ? "default" : "ghost"} className="mt-1">
             <Link to="/agents/$ref/browser" params={{ ref: agentRef }}>
               Open browser
             </Link>

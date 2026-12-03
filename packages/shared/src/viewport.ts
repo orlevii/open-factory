@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { backgroundTaskSchema } from "./background.ts";
+import { handbackReasonSchema } from "./events.ts";
 
 /** Viewport spec §4.2: the factory's own viewport protocol. Browsers never see a source's upstream messages. */
 
-const coord = z.number().finite();
+const coord = z.number().finite().min(-1e6).max(1e6);
 
 export const VIEWPORT_MAX_FPS = 30;
 export const VIEWPORT_NOTE_MAX = 500;
@@ -74,8 +75,8 @@ export const viewportServerMessageSchema = z.discriminatedUnion("type", [
     type: z.literal("frame"),
     seq: z.number().int(),
     jpeg: z.string(),
-    width: z.number(),
-    height: z.number(),
+    width: z.number().int().positive(),
+    height: z.number().int().positive(),
   }),
   z.object({ type: z.literal("page"), url: z.string(), title: z.string() }),
   z.object({ type: z.literal("source"), connected: z.boolean() }),
@@ -94,11 +95,12 @@ export const viewportServerMessageSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("refused"),
     code: viewportRefusedCodeSchema,
+    // Strict: viewers never see a task's command, so a stray field is refused, not passed on.
     background: z
-      .object({ tasks: z.array(backgroundTaskSchema), crons: z.number().int().nonnegative() })
+      .array(backgroundTaskSchema.pick({ taskId: true, kind: true, description: true }).strict())
       .optional(),
   }),
-  z.object({ type: z.literal("handed_back"), by: z.string(), reason: z.string() }),
+  z.object({ type: z.literal("handed_back"), by: z.string(), reason: handbackReasonSchema }),
   z.object({ type: z.literal("error"), code: z.enum(["bad_message", "not_driver", "pausing"]) }),
 ]);
 export type ViewportServerMessage = z.infer<typeof viewportServerMessageSchema>;

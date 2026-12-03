@@ -46,6 +46,8 @@ export const agentBrowserSource: ViewportSource = {
           },
         ];
       }
+      // Spec §3.2 lists a `url` upstream message, but agent-browser reports the page through `tabs`
+      // (the captured samples have no `url` message), so `url` has no case here.
       case "tabs": {
         if (!Array.isArray(raw.tabs)) return [];
         const tab = raw.tabs.find((t) => isRecord(t) && t.active === true);

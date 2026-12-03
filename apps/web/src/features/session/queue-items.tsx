@@ -9,7 +9,7 @@ import { MessageBlock } from "./message-block";
 import { QuietLine } from "./quiet-line";
 import { useSendPhase } from "./send-phase";
 import { type CancelledEntry, NO_CANCELLED, queueView, type SendingBlock } from "./session-state";
-import { resetPhrase } from "./status-badge";
+import { holderOf, resetPhrase, waitsForHandback } from "./status-badge";
 import { ROW_GUTTER } from "./timeline-item";
 
 /** Why queued messages aren't out yet (S5 UI design §3.6), or the error that holds them. */
@@ -61,6 +61,7 @@ export const QueueItems = memo(function QueueItems({
   onUndo?: (id: string, entry: CancelledEntry) => void;
 }) {
   const reason = heldReason(agent);
+  const holder = holderOf(agent.takeover, selfMention);
   const view = queueView(items, cancelled);
   // Once unfolded, a long queue stays unfolded; `revealFrom` is the first block the disclosure
   // revealed, which takes the focus from it.
@@ -111,7 +112,12 @@ export const QueueItems = memo(function QueueItems({
                 // The reason once, on the first held block; the rest only say they wait (U3 §7.6).
                 {...(young
                   ? {}
-                  : { queued: { reason: index === 0 ? messageReason(q, reason) : undefined } })}
+                  : {
+                      queued:
+                        q.waitReason === "paused" && holder && index === 0
+                          ? { text: waitsForHandback(holder) }
+                          : { reason: index === 0 ? messageReason(q, reason) : undefined },
+                    })}
                 {...(q.scheduleKey
                   ? {
                       scheduled: {

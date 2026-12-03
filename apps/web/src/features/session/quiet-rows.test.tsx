@@ -211,3 +211,65 @@ test("a notice with a payload discloses only the payload, never the envelope", a
   expect(body).toContain('"a": 1');
   for (const key of ["harness", "nativeType", "level"]) expect(body).not.toContain(key);
 });
+
+const OR = "@or";
+const handback = (over: Partial<Extract<AnyEvent, { type: "viewport_handback" }>> = {}) =>
+  ev({
+    type: "viewport_handback",
+    by: OR,
+    driver: OR,
+    from: at(19, 20),
+    to: at(19, 24),
+    reason: "handed_back",
+    ...over,
+  });
+const rowText = () => document.querySelector("[data-row]")?.textContent;
+
+test("a takeover row reads: <by> took over the browser", () => {
+  show([ev({ type: "viewport_takeover", by: OR })]);
+  expect(rowText()).toBe("@or took over the browser");
+});
+
+test("a takeover that stopped background work says so", () => {
+  show([ev({ type: "viewport_takeover", by: OR, stoppedBackground: ["pnpm dev"] })]);
+  expect(rowText()).toMatch(/took over the browser and stopped its background work$/);
+});
+
+test("a hand-back row carries the duration and the note", () => {
+  show([handback({ note: "logged in" })]);
+  expect(rowText()).toMatch(/handed the browser back · 4m · “logged in”$/);
+});
+
+test("a hand-back without a note drops the note part", () => {
+  show([handback()]);
+  expect(rowText()).toMatch(/handed the browser back · 4m$/);
+});
+
+test.each([
+  ["idle", "no input for 10m"],
+  ["disconnected", "their connection dropped"],
+  ["server_restart", "the factory restarted"],
+] as const)("a %s hand-back ends with: %s", (reason, why) => {
+  show([handback({ reason })]);
+  expect(rowText()).toContain(`ended: ${why}`);
+});
+
+test("a cancelled takeover and an ended agent read plainly", () => {
+  show([handback({ reason: "cancelled" })]);
+  expect(rowText()).toMatch(/started to take over the browser and cancelled$/);
+});
+
+test("a turn the takeover interrupted is a warning-level row", () => {
+  show([ev({ type: "viewport_turn_interrupted", cause: "cron", by: OR })]);
+  expect(rowText()).toMatch(
+    /Stopped a turn the agent started on its own \(a cron or a finished task\): .* has the browser\.$/,
+  );
+  expect(document.querySelector("[data-row] svg")).not.toBeNull();
+});
+
+test("stopped tasks that didn't lead to a takeover are a warning row", () => {
+  show([ev({ type: "viewport_tasks_stopped", by: OR, tasks: ["pnpm dev", "tail"] })]);
+  expect(rowText()).toMatch(
+    /stopped pnpm dev, tail to take over the browser; the takeover didn't go ahead$/,
+  );
+});

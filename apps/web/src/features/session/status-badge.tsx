@@ -5,6 +5,7 @@ import { cn } from "../../lib/utils";
 import { formatResetTime } from "./format";
 
 const SHORT: Record<AgentStatus, string> = {
+  paused: "Paused",
   hibernated: "Hibernated",
   queued: "Queued",
   rate_limited: "Rate-limited",
@@ -20,6 +21,21 @@ const TOKEN = { hibernated: "hibernated", idle: "idle" } as const;
 const TOKEN_REST = new Set<AgentStatus>(["hibernated", "idle"]);
 
 type ResetInput = { rateLimitedUntil?: string | Date; rateLimitExact?: boolean };
+
+/** Who has the browser of a paused agent: `self` when it is the signed-in human (spec §8.5). */
+export type Holder = { name: string; self: boolean };
+
+/** The holder of a takeover, from the agent's live field and the signed-in human's mention. */
+export function holderOf(
+  takeover: { by: string; name: string } | null | undefined,
+  selfMention: string | undefined,
+): Holder | undefined {
+  return takeover ? { name: takeover.name, self: takeover.by === selfMention } : undefined;
+}
+
+/** "Waits until Or Levi hands back the browser" / "Waits until you hand back the browser" (design 22). */
+export const waitsForHandback = (h: Holder): string =>
+  `Waits until ${h.self ? "you hand" : `${h.name} hands`} back the browser`;
 
 /**
  * The one place the fallback rule lives (UI design §2): "until 14:30", or "retrying at 14:30" when
@@ -43,8 +59,10 @@ export function resetPhrase({
 export function statusLabel(
   status: AgentStatus,
   size: "long" | "short",
-  reset: ResetInput = {},
+  reset: ResetInput & { holder?: Holder | undefined } = {},
 ): string {
+  if (status === "paused" && size === "long" && reset.holder)
+    return `Paused · ${reset.holder.self ? "you have" : `${reset.holder.name} has`} its browser`;
   if (status !== "rate_limited" || size === "short") return SHORT[status];
   return `Rate-limited${resetPhrase(reset)?.joined ?? ""}`;
 }
@@ -67,15 +85,18 @@ export function StatusBadge({
   status,
   rateLimitedUntil,
   rateLimitExact,
+  holder,
   size,
   labelClassName,
 }: ResetInput & {
   status: AgentStatus;
+  /** A paused agent's takeover holder: the long label names them. */
+  holder?: Holder | undefined;
   size: "long" | "short";
   /** Classes for the label alone (the Agents tree hides it below md, keeping the shape). */
   labelClassName?: string;
 }) {
-  const label = statusLabel(status, size, { rateLimitedUntil, rateLimitExact });
+  const label = statusLabel(status, size, { rateLimitedUntil, rateLimitExact, holder });
   return (
     <span className="inline-flex shrink-0 items-center gap-1.5 text-[0.8125rem] leading-[1.125rem] whitespace-nowrap">
       <span aria-hidden="true" className="inline-flex size-3 items-center justify-center">

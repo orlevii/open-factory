@@ -92,3 +92,32 @@ describe("announcements", () => {
     );
   });
 });
+
+describe("paused", () => {
+  test("two bars, never a dot or a tooth, and the label Paused", () => {
+    const { container } = render(<StatusBadge status="paused" size="short" />);
+    expect(screen.getByText("Paused")).toBeInTheDocument();
+    expect(container.querySelector('[data-status-mark="paused"]')).not.toBeNull();
+    expect(container.querySelectorAll('[data-status-mark="paused"] > span')).toHaveLength(2);
+    expect(container.querySelector(".of-tooth")).toBeNull();
+    expect(container.querySelector("[data-status-dot]")).toBeNull();
+  });
+
+  test("a paused agent's badge reads Paused · Or Levi has its browser", () => {
+    render(<StatusBadge status="paused" size="long" holder={{ name: "Or Levi", self: false }} />);
+    expect(screen.getByText("Paused · Or Levi has its browser")).toBeInTheDocument();
+  });
+
+  test("the driver reads you have its browser; the short label stays Paused", () => {
+    const { rerender } = render(
+      <StatusBadge status="paused" size="long" holder={{ name: "Or Levi", self: true }} />,
+    );
+    expect(screen.getByText("Paused · you have its browser")).toBeInTheDocument();
+    rerender(<StatusBadge status="paused" size="short" holder={{ name: "Or Levi", self: true }} />);
+    expect(screen.getByText("Paused")).toBeInTheDocument();
+  });
+
+  test("announcement", () => {
+    expect(statusAnnouncement("dev", "paused")).toBe("dev is paused");
+  });
+});

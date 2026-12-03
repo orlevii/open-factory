@@ -68,6 +68,8 @@ type Props = {
   /** The thread is still loading: typing works, sending waits. */
   waiting: boolean;
   docked?: boolean;
+  /** While a human has the agent's browser: "Waits until <name> hands back the browser" (spec §8.5). */
+  waitsNote?: string;
   /** A send began (a stable callback): from a `?message=` window the chat goes back to the newest. */
   onSend?: () => void;
 };
@@ -92,6 +94,7 @@ export const ChatComposer = memo(function ChatComposer({
   compacting,
   waiting,
   docked = false,
+  waitsNote,
   onSend,
 }: Props) {
   const qc = useQueryClient();
@@ -276,8 +279,10 @@ export const ChatComposer = memo(function ChatComposer({
     () =>
       refusal && (refusal.files === undefined || refusal.files === fileCount)
         ? { kind: "refusal", text: refusal.text }
-        : undefined,
-    [refusal, fileCount],
+        : waitsNote
+          ? { kind: "hint", text: waitsNote }
+          : undefined,
+    [refusal, fileCount, waitsNote],
   );
   const others = recipients.length;
   // The touch hint points at Stop, so it shows only where Stop does (the turn read your message).

@@ -94,6 +94,37 @@ export function footerText(row: Extract<Row, { kind: "turn_footer" }>): string {
   return [head, ...parts].join(" · ");
 }
 
+/** "4m" for a takeover that lasted 4 minutes: the existing formatter without its zero seconds. */
+function heldFor(from: string, to: string): string {
+  return formatDuration(new Date(to).getTime() - new Date(from).getTime()).replace(/ 00s$/, "");
+}
+
+const HANDBACK_END: Record<Extract<AnyEvent, { type: "viewport_handback" }>["reason"], string> = {
+  handed_back: "",
+  cancelled: "",
+  idle: "no input for 10m",
+  disconnected: "their connection dropped",
+  server_restart: "the factory restarted",
+  agent_ended: "the agent ended",
+};
+
+function handbackText(e: Extract<AnyEvent, { type: "viewport_handback" }>): ReactNode {
+  const driver = <Actor by={e.driver} />;
+  if (e.reason === "cancelled") return <>{driver} started to take over the browser and cancelled</>;
+  if (e.reason === "handed_back")
+    return (
+      <>
+        {driver} handed the browser back · {heldFor(e.from, e.to)}
+        {e.note ? ` · “${e.note}”` : ""}
+      </>
+    );
+  return (
+    <>
+      {driver} handed the browser back · {heldFor(e.from, e.to)} · ended: {HANDBACK_END[e.reason]}
+    </>
+  );
+}
+
 /** Quiet-line copy, S3 UI design §4.1 and S5 UI design §3.3. Never pids, container ids, exit codes or
  *  signals: those stay in the expandable detail. */
 export function quietText(e: AnyEvent, interrupted = false): ReactNode {
@@ -194,6 +225,29 @@ export function quietText(e: AnyEvent, interrupted = false): ReactNode {
       return "Factory tools didn't connect in this process, so it can't send messages until it restarts. Messages to it still arrive.";
     case "interrupt_unconfirmed":
       return "The turn didn't confirm the stop within 10 seconds, so held messages were sent anyway.";
+    case "viewport_takeover":
+      return (
+        <>
+          <Actor by={e.by} /> took over the browser
+          {e.stoppedBackground?.length ? " and stopped its background work" : ""}
+        </>
+      );
+    case "viewport_handback":
+      return handbackText(e);
+    case "viewport_turn_interrupted":
+      return (
+        <>
+          Stopped a turn the agent started on its own (a cron or a finished task):{" "}
+          <Actor by={e.by} /> has the browser.
+        </>
+      );
+    case "viewport_tasks_stopped":
+      return (
+        <>
+          <Actor by={e.by} /> stopped {e.tasks.join(", ")} to take over the browser; the takeover
+          didn't go ahead
+        </>
+      );
     default:
       return e.type;
   }
@@ -220,6 +274,8 @@ const WARN = new Set([
   "restart_pending",
   "mcp_unavailable",
   "interrupt_unconfirmed",
+  "viewport_turn_interrupted",
+  "viewport_tasks_stopped",
 ]);
 
 function quietIcon(e: AnyEvent): ReactNode {

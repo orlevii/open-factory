@@ -784,13 +784,54 @@ test("api_retry becomes retrying", () => {
   });
 });
 
-test("error-invalid-oauth-token: error code and apiErrorStatus", () => {
+test("error-invalid-oauth-token: error code, the credential's fault, and apiErrorStatus", () => {
   const { events, unmapped } = mapFixture("error-invalid-oauth-token");
   expect(unmapped).toEqual([]);
   const errors = ofType(events, "error");
   expect(errors).toHaveLength(1);
-  expect(errors[0]).toMatchObject({ source: "api", code: "authentication_failed" });
+  // #148: a rejected token is the credential's fault, so the runtime marks it rejected.
+  expect(errors[0]).toMatchObject({
+    source: "api",
+    code: "authentication_failed",
+    fix: "credentials",
+  });
   expect(ofType(events, "turn_end")[0]).toMatchObject({ isError: true, apiErrorStatus: 401 });
+});
+
+test("#148: an api_error result with a 401 or 403 and no earlier error is the credential's fault", () => {
+  for (const status of [401, 403]) {
+    const s = createMapperState({ resumed: false });
+    s.sawInit = true; // mid-session: the init line came earlier
+    const line = {
+      type: "result",
+      subtype: "error_during_execution",
+      is_error: true,
+      terminal_reason: "api_error",
+      api_error_status: status,
+      result: "Forbidden",
+    };
+    expect(ofType(mapEvents(line, s), "error")).toEqual([
+      {
+        type: "error",
+        source: "api",
+        message: "Forbidden",
+        code: "authentication_failed",
+        fix: "credentials",
+      },
+    ]);
+  }
+  const s = createMapperState({ resumed: false });
+  s.sawInit = true;
+  const other = {
+    type: "result",
+    is_error: true,
+    terminal_reason: "api_error",
+    api_error_status: 500,
+    result: "Internal error",
+  };
+  expect(ofType(mapEvents(other, s), "error")).toEqual([
+    { type: "error", source: "api", message: "Internal error" },
+  ]);
 });
 
 test("permission-deny-rules: one system denial, one derived from tool_result_meta, no duplicates", () => {

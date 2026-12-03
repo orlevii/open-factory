@@ -36,6 +36,11 @@ function Connecting() {
   );
 }
 
+/** Whether the frame is where this window's keys go: while it drives, and in its grace (the drive is
+ *  still its own). Otherwise the frame is out of the tab order. */
+export const holdsKeys = (s: { you: string; phase: string }): boolean =>
+  s.you === "driver" && (s.phase === "driving" || s.phase === "grace");
+
 /** The frame: a canvas the socket draws into. Non-live states replace the image with one plain muted
  *  line in the same box, never a frozen frame; a stopped or unreachable browser offers Retry. */
 export function Frame() {
@@ -51,17 +56,20 @@ export function Frame() {
   const gone = state.source === "stopped" || state.source === "unreachable";
   const title = state.page?.title ? labelTitle(state.page.title) : "";
   const driving = state.you === "driver" && state.phase === "driving";
+  const keys = holdsKeys(state);
   // With the phone keyboard up the box fits what the screen still shows, keeping its aspect (so zoom and pan
   // map as before): narrower, centred, never taller than the room above the keyboard.
   const fit = useKeyboardFit(meta.boxRef, meta.keyboardRef);
-  // The frame takes focus (tabindex 0, a click, a granted takeover); its focus ring is the only "keys go
-  // here" cue. While this window drives it is the remote browser; otherwise a named group. Either way
-  // `data-remote-frame` keeps the app's single-key shortcuts off while it has focus (amendment D).
+  // The frame takes focus (tabindex 0, a click, a granted takeover) while this window drives, or in its
+  // grace; its focus ring is the only "keys go here" cue. While this window drives it is the remote
+  // browser; otherwise a named group, out of the tab order with no ring (the strip moves its focus to the
+  // strip's action when the drive ends). Either way `data-remote-frame` keeps the app's single-key
+  // shortcuts off while it has focus (amendment D).
   return (
     // biome-ignore lint/a11y/useAriaPropsSupportedByRole: aria-roledescription is global; set only as "application".
     <div
       ref={meta.boxRef}
-      tabIndex={0}
+      tabIndex={keys ? 0 : -1}
       role={driving ? "application" : "group"}
       aria-roledescription={driving ? "remote browser" : undefined}
       aria-describedby={driving ? keysHintId(meta.agent.ref) : undefined}
@@ -75,7 +83,7 @@ export function Frame() {
       // The ring needs `outline-solid`: `outline-none` also sets the style variable `outline-2` reads.
       // Zoomed, the canvas is scaled inside the box, which clips it. While driving, a touch on the frame is
       // the remote page's, never the app's scroll or zoom (amendment E).
-      className={`relative w-full overflow-hidden outline-none focus:outline-solid focus:outline-2 focus:-outline-offset-2 focus:outline-ring ${driving ? "touch-none select-none [-webkit-touch-callout:none]" : ""}`}
+      className={`relative w-full overflow-hidden outline-none ${keys ? "focus:outline-solid focus:outline-2 focus:-outline-offset-2 focus:outline-ring" : ""} ${driving ? "touch-none select-none [-webkit-touch-callout:none]" : ""}`}
     >
       <DesktopInput />
       <TouchInput />

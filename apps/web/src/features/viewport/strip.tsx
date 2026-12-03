@@ -1,4 +1,5 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { holdsKeys } from "./frame";
 import { StripHandBack } from "./hand-back-form";
 import { StopConfirm, type StopFrom, useLiveTasks } from "./stop-confirm";
 import { StripNotice } from "./strip-notice";
@@ -151,6 +152,17 @@ export function Strip() {
   // it was confirmed and the stop under way hides Stop and take over… (from watching, the strip shows
   // the stop line at once). Focus goes to the frame while driving, else to the strip's first action:
   // after a confirm that is Cancel (the hidden button's place is no button).
+  // The drive ended with focus on the frame, which leaves the tab order: focus goes to the strip's action
+  // (Take over), or nowhere rather than a ring that says keys still go to the browser.
+  const keys = holdsKeys(state);
+  useEffect(() => {
+    if (keys) return;
+    const box = boxRef.current;
+    if (!box?.contains(document.activeElement)) return;
+    const primary = sectionRef.current?.querySelector<HTMLElement>("[data-strip-primary] button");
+    if (primary) primary.focus();
+    else box.blur();
+  }, [keys, boxRef]);
   const stopClosedFocus = (e: Event) => {
     e.preventDefault();
     const primary = sectionRef.current?.querySelector<HTMLElement>("[data-strip-primary] button");

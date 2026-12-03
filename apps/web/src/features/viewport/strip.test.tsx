@@ -267,6 +267,48 @@ test("after the note is sent, focus goes to the frame, not the vanishing Hand ba
   expect(screen.getByRole("application", { name: "Dev's browser" })).toHaveFocus();
 });
 
+test("when the drive ends the frame leaves the tab order and its focus moves to Take over", async () => {
+  setup(
+    <>
+      <Viewport.Strip />
+      <Viewport.Frame />
+    </>,
+  );
+  serve({ type: "source", connected: true });
+  control({ phase: "driving", driver: { ...me, since: ago(1_000) }, you: "driver" });
+  const frame = screen.getByRole("application", { name: "Dev's browser" });
+  expect(frame).toHaveAttribute("tabindex", "0");
+  act(() => frame.focus());
+  control({ phase: "watching", driver: null, you: "viewer" });
+  const box = screen.getByRole("group", { name: "Dev's browser" });
+  expect(box).toHaveAttribute("tabindex", "-1");
+  expect(within(strip()).getByRole("button", { name: "Take over" })).toHaveFocus();
+});
+
+test("the driver's grace keeps the frame focusable and focused", () => {
+  setup(
+    <>
+      <Viewport.Strip />
+      <Viewport.Frame />
+    </>,
+  );
+  serve({ type: "source", connected: true });
+  control({ phase: "driving", driver: { ...me, since: ago(1_000) }, you: "driver" });
+  const frame = screen.getByRole("application", { name: "Dev's browser" });
+  act(() => frame.focus());
+  control({ phase: "grace", driver: { ...me, since: ago(1_000) }, you: "driver" });
+  const box = screen.getByRole("group", { name: "Dev's browser" });
+  expect(box).toHaveAttribute("tabindex", "0");
+  expect(box).toHaveFocus();
+});
+
+test("a watcher's frame is out of the tab order", () => {
+  setup(<Viewport.Frame />);
+  serve({ type: "source", connected: true });
+  control({ phase: "watching", driver: null, you: "viewer" });
+  expect(screen.getByRole("group", { name: "Dev's browser" })).toHaveAttribute("tabindex", "-1");
+});
+
 test("Esc closes the inline note without handing back", async () => {
   setup(<Viewport.Strip />);
   control({ phase: "driving", driver: { ...me, since: ago(1_000) }, you: "driver" });

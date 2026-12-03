@@ -38,4 +38,4 @@ Open Factory is for when the team needs to outlive a single session: agents that
 
 ## They work together
 
-Open Factory agents are real Claude Code sessions, so they keep everything Claude Code does, subagents included. An Open Factory agent can fan out to its own subagents in its session, and spawn other Open Factory agents when work needs a fresh context of its own.
+Claude Code agents in Open Factory are real Claude Code sessions, so they keep everything Claude Code does, subagents included. An Open Factory agent can fan out to its own subagents in its session, and spawn other Open Factory agents when work needs a fresh context of its own.

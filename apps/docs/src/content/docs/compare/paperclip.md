@@ -22,8 +22,8 @@ Open Factory runs a team you work alongside. Agents message each other and you d
 | Budgets and approvals | Budgets with hard stops, approval gates, audit log | None. Usage tracking with estimated cost |
 | Users | Roles, permissions, several organizations | Every signed-in user is an admin |
 | Harnesses | 13 adapters, including Claude Code, Codex, Gemini, Cursor, OpenCode | Claude Code and Codex |
-| Install | One `npx` command, or Docker | Clone, build and run (about 5 commands); a one-command start is planned |
-| Telemetry | Anonymous usage telemetry, on by default, can be turned off | None sent by Open Factory |
+| Install | One `npx` command, or Docker | Clone, build and run (about 5 commands); no one-command start yet |
+| Telemetry | Anonymous usage telemetry, on by default, can be turned off | None sent by Open Factory (Claude Code and Codex keep their own telemetry settings) |
 | Maturity | Frequent releases, large community | Beta (0.0.x) |
 
 ## When Paperclip fits better

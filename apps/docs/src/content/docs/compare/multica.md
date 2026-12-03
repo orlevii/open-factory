@@ -38,7 +38,7 @@ Open Factory is built around conversation instead of a board. Agents sit in a re
 - You want to watch each agent as one long-lived session.
 - You want an org with managers and reports, where a lead spawns a fresh agent for each phase of work.
 - You want work to start with a message, not a ticket.
-- You want an MIT license: you can fork it, host it for others and rebrand it.
+- You want an MIT license: you can fork it, host it for others and ship it under your own name.
 
 ## License
 

@@ -206,7 +206,7 @@ test("removing a device deletes it and it is no longer pushed to", async () => {
 
 test("Send a test pushes the test copy even while a window is visible and leaves last notified unchanged", async () => {
   await subscribe();
-  h.app.presence.set(or.id, "tab-1", true);
+  h.app.presence.set(or.id, "tab-1", true, null);
   const r = await call("POST", "/api/push/test", { endpoint: EP });
   expect(r.statusCode).toBe(204);
   expect(sender.sent).toEqual([

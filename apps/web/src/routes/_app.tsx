@@ -37,7 +37,7 @@ import { invalidateLibrary, onLibraryChanged } from "@/lib/library";
 import { onWorkerOpen, sameOriginPath } from "@/lib/service-worker";
 import { SESSION_GUARD_RETRIES, sessionQueryOptions } from "@/lib/session";
 import { installShortcuts } from "@/lib/shortcuts";
-import { reportVisibility } from "@/lib/visibility-report";
+import { reportVisibility, viewOfPath } from "@/lib/visibility-report";
 import { connectWs, type WsConnection, type WsStatus } from "@/lib/ws";
 import { WsContext, type WsHub } from "@/lib/ws-context";
 
@@ -207,7 +207,13 @@ function AppLayout() {
       onOpen: () => {
         // Every (re)connect reports again; the reporter of the previous socket stops first.
         stopVisibility.current?.();
-        stopVisibility.current = reportVisibility({ send: (m) => connection.send(m) });
+        stopVisibility.current = reportVisibility(
+          { send: (m) => connection.send(m) },
+          {
+            current: () => viewOfPath(router.state.location.pathname),
+            subscribe: (fn) => router.subscribe("onResolved", fn),
+          },
+        );
         setOpenCount((n) => n + 1);
         // A status frame dropped while the socket was down would leave "Restarting…" until reload.
         resetRestartLatch();
@@ -235,7 +241,7 @@ function AppLayout() {
       clearTimeout(usageTimer.current);
       usageTimer.current = undefined;
     };
-  }, [qc, navigate, notify]);
+  }, [qc, navigate, notify, router]);
   const hub = useMemo<WsHub>(
     () => ({
       send: (m) => conn.current?.send(m) ?? false,

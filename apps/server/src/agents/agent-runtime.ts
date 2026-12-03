@@ -526,14 +526,12 @@ async function toEnvelopes(
       ...(r.re ? { re: r.re.map((x) => ({ ...x, from: show(x.from) })) } : {}),
     })),
   );
-  // Viewport spec §5.4: the hand-back notice leads its batch ("anything that arrived meanwhile follows"), ahead of
-  // notices older than it, which groupEnvelopes orders by time.
-  const lead = new Set(
-    batch.filter((e) => e.row.notice === "viewport_handback").map((e) => e.row.id),
-  );
-  return lead.size
-    ? [...out.filter((m) => lead.has(m.id)), ...out.filter((m) => !lead.has(m.id))]
-    : out;
+  // Viewport spec §5.4: the hand-back notices lead their batch ("anything that arrived meanwhile follows"), ahead of
+  // notices older than them, which groupEnvelopes orders by time; among themselves, in queue order (as they happened).
+  const lead = batch.filter((e) => e.row.notice === "viewport_handback").map((e) => e.row.id);
+  if (!lead.length) return out;
+  const leads = lead.flatMap((id) => out.filter((m) => m.id === id));
+  return [...leads, ...out.filter((m) => !lead.includes(m.id))];
 }
 
 /** I7 §9.2: what a `restartNow` did; it never waits for the start. */
@@ -1081,7 +1079,7 @@ export class AgentRuntime {
 
   /**
    * A notice row into the queue: its entry refreshed when queued, else ahead of every non-notice entry; `first` puts
-   * it at the head either way.
+   * it at the head either way (after any earlier hand-backs).
    */
   private placeNotice(row: MessageRow, first = false) {
     const existing = this.queue.find(
@@ -1091,7 +1089,10 @@ export class AgentRuntime {
       existing.row = row;
       if (first) this.queue = [existing, ...this.queue.filter((e) => e !== existing)];
     } else {
-      const at = first ? 0 : this.queue.findIndex((e) => !isNotice(e));
+      // `first`: after any earlier hand-backs, so two of them stay in the order they happened.
+      const at = this.queue.findIndex((e) =>
+        first ? !(isNotice(e) && e.row.notice === "viewport_handback") : !isNotice(e),
+      );
       this.seen.add(row.id);
       this.queue.splice(at === -1 ? this.queue.length : at, 0, {
         kind: "message",

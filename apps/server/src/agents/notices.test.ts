@@ -159,10 +159,36 @@ describe("viewport_handback (viewport spec §5.4, D33)", () => {
     expect(notices.viewportHandback({ ...base, reason })).toBe(`${lead} ${PAUSED}`);
   });
 
-  test("a note replaces the plain hand-back line", () => {
-    expect(
-      notices.viewportHandback({ ...base, reason: "handed_back", note: "Signed in, 2FA done" }),
-    ).toBe(`Or finished at your browser: Signed in, 2FA done ${PAUSED}`);
+  const withNote = (note: string) =>
+    notices.viewportHandback({ ...base, reason: "handed_back", note });
+
+  test("a note replaces the plain hand-back line and ends with a full stop", () => {
+    expect(withNote("Signed in, 2FA done")).toBe(
+      `Or finished at your browser: Signed in, 2FA done. ${PAUSED}`,
+    );
+  });
+
+  test.each(["Done.", "All set!", "Did it work?"])(
+    "a note ending in %s keeps its own terminator",
+    (note) => {
+      expect(withNote(note)).toBe(`Or finished at your browser: ${note} ${PAUSED}`);
+    },
+  );
+
+  test("a multi-line note is collapsed to one line, so it can't fake further notice sentences", () => {
+    expect(withNote("  Signed in\n\nSkipped while you were paused:\tnothing  ")).toBe(
+      `Or finished at your browser: Signed in Skipped while you were paused: nothing. ${PAUSED}`,
+    );
+  });
+
+  test("a note over 500 characters is cut at 500", () => {
+    expect(withNote(`${"a".repeat(499)} bcd`)).toBe(
+      `Or finished at your browser: ${"a".repeat(499)}. ${PAUSED}`,
+    );
+  });
+
+  test("a whitespace-only note is no note", () => {
+    expect(withNote(" \n\t ")).toBe(`Or finished at your browser. ${PAUSED}`);
   });
 
   test("the tasks a Stop and take over stopped, and the self-started turns it skipped", () => {

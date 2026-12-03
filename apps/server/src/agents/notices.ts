@@ -75,6 +75,17 @@ const hhmm = (d: Date) =>
   `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 
 /** The `by` of a notice is the requester's mention (`<@ref>`) or `@factory` / `@scheduler`, written as the caller holds it. */
+/**
+ * Viewport spec §5.4: the hand-back note is human text inside the factory's own voice, so it is kept to one bounded
+ * sentence: whitespace (newlines too) collapsed, cut at 500 characters, ended with "." unless it ends in . ! or ?.
+ * Undefined when nothing is left.
+ */
+function handbackNote(note: string | undefined): string | undefined {
+  const text = note?.replace(/\s+/g, " ").trim().slice(0, 500).trimEnd();
+  if (!text) return undefined;
+  return /[.!?]$/.test(text) ? text : `${text}.`;
+}
+
 export const notices = {
   /**
    * `cutOff`: a turn was cut short, so `turn_cut_off` carries the nudge (and the tasks-stopped line); this notice then only
@@ -191,7 +202,7 @@ export const notices = {
    * Viewport spec §5.4 (D33): the waking notice of a hand-back, placed first in the queue. `driver` is the driver's
    * display name; `stopped`, what a Stop and take over stopped; `skipped`, the self-started turns interrupted during this
    * takeover (`cron` is its human schedule when the harness named it). No text for `agent_ended`: an archived or
-   * terminated agent gets its own notices.
+   * terminated agent gets its own notices. `note` is the human's text, bounded by `handbackNote`.
    */
   viewportHandback(i: {
     driver: string;
@@ -202,9 +213,10 @@ export const notices = {
     stopped: string[];
     skipped: { at: Date; cron?: string }[];
   }): string {
+    const note = handbackNote(i.note);
     const lead = {
-      handed_back: i.note
-        ? `${i.driver} finished at your browser: ${i.note}`
+      handed_back: note
+        ? `${i.driver} finished at your browser: ${note}`
         : `${i.driver} finished at your browser.`,
       idle: `${i.driver}'s turn at your browser ended: no input for 10 minutes.`,
       disconnected: `${i.driver}'s turn at your browser ended: their connection dropped.`,

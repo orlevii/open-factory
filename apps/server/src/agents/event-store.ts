@@ -1293,6 +1293,9 @@ export class EventStore {
    * running (the runtime holds such rows for the next process). Serialised per agent and type (and subject, for
    * `report_config_changed`: one row per manager and report), so two concurrent merges never create two rows. The
    * merged body keeps the newest header.
+   *
+   * `viewport_handback` always inserts: each hand-back is its own notice (viewport spec §5.4), so a second one before the
+   * first is delivered keeps the first's pause window, skips and note.
    */
   async createNotice(
     m: { toAgentId: string; notice: NoticeType; body: string; subjectAgentId?: string },
@@ -1301,6 +1304,7 @@ export class EventStore {
       inFlightIds?: string[];
     } = {},
   ): Promise<MessageRow> {
+    if (m.notice === "viewport_handback") return this.insertNotice(m, this.db);
     const inFlightIds = o.inFlightIds ?? [];
     const pendingOne = and(
       eq(messages.toId, m.toAgentId),

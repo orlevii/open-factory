@@ -830,7 +830,9 @@ test("hand back places the notice first and then delivers what was held, in orde
   expect(seen).toEqual([{ reason: "handed_back" }]);
   expect(h.driver.last.sent).toHaveLength(written + 1); // one batch
   const [first, ...rest] = bodies(h.driver.last.sent.at(-1));
-  expect(first).toMatch(new RegExp(`^Or finished at your browser: Signed in, 2FA done ${PAUSED}$`));
+  expect(first).toMatch(
+    new RegExp(`^Or finished at your browser: Signed in, 2FA done\\. ${PAUSED}$`),
+  );
   expect(rest).toEqual(["an earlier notice", "m1", "m2"]);
   const back = (await events()).filter((e) => e.type === "viewport_handback");
   expect(back).toEqual([
@@ -924,6 +926,33 @@ test("hand back of an errored agent queues the notice without waking it", async 
   expect(h.rt.live().status).toBe("errored");
   expect(h.rt.acceptsWake("viewport_handback")).toBe(false);
   expect((await pendingNotices()).map((n) => n.notice)).toEqual(["viewport_handback"]);
+});
+
+test("two hand-backs before the first notice is delivered keep both notices, first before second, before what was held", async () => {
+  await h.makeRuntime({ errorKind: "crash", status: "errored" });
+  await take();
+  await h.send("held");
+  await handBack({ note: "first" });
+  await h.rt.settled();
+  await take();
+  await handBack({ note: "second" });
+  await h.rt.settled();
+  expect(h.driver.starts).toHaveLength(0); // errored: not woken, both notices wait
+  expect((await pendingNotices()).map((n) => n.body).sort()).toEqual([
+    expect.stringMatching(/^Or finished at your browser: first\. /),
+    expect.stringMatching(/^Or finished at your browser: second\. /),
+  ]);
+
+  await h.send("after"); // a message recovers the errored agent
+  await h.rt.settled();
+
+  expect(h.driver.starts).toHaveLength(1);
+  expect(bodies(h.driver.last.sent[0])).toEqual([
+    expect.stringMatching(/^Or finished at your browser: first\. /),
+    expect.stringMatching(/^Or finished at your browser: second\. /),
+    "held",
+    "after",
+  ]);
 });
 
 test("a cron interrupted during the takeover is named in the hand-back notice", async () => {

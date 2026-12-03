@@ -21,7 +21,11 @@ const FACTORY = "@factory";
 
 export type ViewerUser = { id: string; ref: string; name: string };
 
-/** One viewer socket, as the route (Task 2.5) hands it over. */
+/**
+ * One viewer socket, as the route (Task 2.5) hands it over. `send`, `sendInput`, `ping` and `close` must not throw
+ * (a closed socket drops the frame). Sessions still guard each call, so one failing socket never stops the others
+ * or a state change.
+ */
 export type ViewerHandle = {
   socketId: string;
   user: ViewerUser;
@@ -121,7 +125,8 @@ export class ViewportSessions {
   }
 
   /** A socket opens on this agent's viewport. The returned `Detach` is called when it closes (idempotent). */
-  attach(agentId: string, viewer: ViewerHandle): Detach {
+  attach(agentId: string, handle: ViewerHandle): Detach {
+    const viewer = this.guarded(agentId, handle);
     void this.enqueue(agentId, () => this.attached(agentId, viewer));
     let done = false;
     return () => {
@@ -145,6 +150,8 @@ export class ViewportSessions {
         case "keepalive":
           if (!this.isDriver(s, socketId))
             return sock.v.send({ type: "error", code: "not_driver" });
+          // Not while pausing: a pausing that never holds still ends on idle.
+          if (!s.driver?.held) return;
           return this.resetIdle(s);
         case "mouse":
         case "key":
@@ -167,6 +174,27 @@ export class ViewportSessions {
   /** Resolves once the work queued so far for this agent has run. */
   settled(agentId: string): Promise<void> {
     return this.chains.get(agentId) ?? Promise.resolve();
+  }
+
+  /** The handle with every call guarded: a throwing socket is logged and skipped. */
+  private guarded(agentId: string, h: ViewerHandle): ViewerHandle {
+    const safe =
+      <A extends unknown[]>(what: string, fn: (...a: A) => void) =>
+      (...a: A) => {
+        try {
+          fn(...a);
+        } catch (err) {
+          this.d.log.warn({ err, agent: agentId }, `viewport socket ${what} failed`);
+        }
+      };
+    return {
+      socketId: h.socketId,
+      user: h.user,
+      send: safe("send", (m) => h.send(m)),
+      sendInput: safe("input", (i) => h.sendInput(i)),
+      ping: safe("ping", () => h.ping()),
+      close: safe("close", () => h.close()),
+    };
   }
 
   // --- serialisation ---
@@ -249,8 +277,9 @@ export class ViewportSessions {
           if (s.sockets.get(sock.v.socketId) !== sock) return;
           if (sock.outstanding) sock.missed++;
           if (sock.missed >= PINGS_MISSED_TO_CLOSE) {
+            this.gone(s.agentId, sock.v.socketId);
             sock.v.close();
-            return this.gone(s.agentId, sock.v.socketId);
+            return;
           }
           sock.outstanding = true;
           sock.v.ping();
@@ -273,7 +302,9 @@ export class ViewportSessions {
     if (!rt || s.unsubscribe || this.sessions.get(s.agentId) !== s) return s.runtime;
     s.runtime = rt;
     s.unsubscribe = rt.onTakeover((state, ended) => {
-      void this.enqueue(s.agentId, () => this.runtimeEvent(s, state, ended));
+      // The driver when the runtime spoke: an end we already applied (see `afterEnd`) must not end the next driver.
+      const at = s.driver;
+      void this.enqueue(s.agentId, () => this.runtimeEvent(s, state, ended, at));
     });
     return rt;
   }
@@ -305,6 +336,7 @@ export class ViewportSessions {
       return this.move(s, d, v, msg.device);
     }
     const rt = await this.subscribe(s);
+    // The runtime could not be loaded (gone, or a load error, already logged): the wire has no better code than this.
     if (!rt) return v.send({ type: "refused", code: "agent_ended" });
     let state: TakeoverState;
     try {
@@ -367,17 +399,33 @@ export class ViewportSessions {
     const d = s.driver;
     if (!d || d.socketId !== v.socketId) return v.send({ type: "error", code: "not_driver" });
     const by = mentionOf(d.user.ref);
+    const reason = d.held ? "handed_back" : "cancelled";
     try {
-      await s.runtime?.endTakeover(
-        d.held
-          ? { by, reason: "handed_back", ...(note ? { note } : {}) }
-          : { by, reason: "cancelled" },
-      );
+      await s.runtime?.endTakeover({ by, reason, ...(d.held && note ? { note } : {}) });
     } catch (err) {
       // The note stays out of the log line.
       this.d.log.error({ err, agent: s.agentId }, "viewport hand back failed");
       v.send(this.control(s, v.socketId));
+      return;
     }
+    this.afterEnd(s, d, by, reason);
+  }
+
+  /**
+   * A successful endTakeover ends the drive here and now, whether or not the runtime's `ended` event comes (it doesn't
+   * when the runtime had no takeover left). The event, when it comes, then finds this driver gone and does nothing.
+   */
+  private afterEnd(s: Session, d: Driver, by: string, reason: HandbackReason) {
+    if (s.driver !== d) return;
+    this.finishDrive(s, d, by, reason);
+    this.release(s);
+  }
+
+  /** The drive is over: state first, then `handed_back` and a watching control to every socket. */
+  private finishDrive(s: Session, d: Driver, by: string, reason: HandbackReason) {
+    this.endDrive(s, d);
+    for (const { v } of s.sockets.values()) v.send({ type: "handed_back", by, reason });
+    this.broadcast(s);
   }
 
   private input(s: Session, v: ViewerHandle, msg: ViewportInput) {
@@ -390,18 +438,24 @@ export class ViewportSessions {
 
   // --- runtime events ---
 
-  private runtimeEvent(s: Session, state: TakeoverState | undefined, ended?: TakeoverEnded) {
+  private runtimeEvent(
+    s: Session,
+    state: TakeoverState | undefined,
+    ended: TakeoverEnded | undefined,
+    at: Driver | undefined,
+  ) {
     if (this.sessions.get(s.agentId) !== s) return;
-    const d = s.driver;
+    // An event about a driver already ended here (and maybe replaced) is stale for the current one.
+    const d = at && at !== s.driver ? undefined : s.driver;
     if (ended && "refused" in ended) {
       if (!d) return;
       const sock = d.socketId ? s.sockets.get(d.socketId) : undefined;
+      this.endDrive(s, d);
       sock?.v.send({
         type: "refused",
         code: ended.refused,
         background: toWireBackground(ended.background),
       });
-      this.endDrive(s, d);
       this.broadcast(s);
       this.release(s);
       return;
@@ -412,10 +466,7 @@ export class ViewportSessions {
           ended.reason === "handed_back" || ended.reason === "cancelled"
             ? mentionOf(d.user.ref)
             : FACTORY;
-        for (const { v } of s.sockets.values())
-          v.send({ type: "handed_back", by, reason: ended.reason });
-        this.endDrive(s, d);
-        this.broadcast(s);
+        this.finishDrive(s, d, by, ended.reason);
       }
       if (ended.reason === "agent_ended") this.closeAll(s);
       this.release(s);
@@ -432,11 +483,12 @@ export class ViewportSessions {
   }
 
   private closeAll(s: Session) {
-    for (const sock of [...s.sockets.values()]) {
+    const all = [...s.sockets.values()];
+    s.sockets.clear();
+    for (const sock of all) {
       sock.ping?.cancel();
       sock.v.close();
     }
-    s.sockets.clear();
   }
 
   private endDrive(s: Session, d: Driver) {
@@ -516,7 +568,9 @@ export class ViewportSessions {
       );
       if (reason === "idle") d.idle = retry;
       else d.grace = retry;
+      return;
     }
+    this.afterEnd(s, d, FACTORY, reason);
   }
 
   // --- control frames ---

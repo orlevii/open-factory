@@ -30,17 +30,19 @@ class FakeRuntime implements SessionRuntime {
   readonly begins: Parameters<SessionRuntime["beginTakeover"]>[0][] = [];
   readonly ends: Parameters<SessionRuntime["endTakeover"]>[0][] = [];
   readonly moves: Parameters<SessionRuntime["recordDriverMoved"]>[0][] = [];
-  /** What the next beginTakeover does: hold at once, stay pausing, or refuse. */
-  next: "held" | "pausing" | TakeoverRefusedError = "held";
+  /** What the next beginTakeover does: hold at once, stay pausing, or throw (a refusal or a failed job). */
+  next: "held" | "pausing" | Error = "held";
   /** When set, beginTakeover waits for it (a slow runtime job). */
   gate?: Deferred;
+  /** When set, endTakeover waits for it. */
+  endGate?: Deferred;
   endFails?: Error;
 
   async beginTakeover(t: Parameters<SessionRuntime["beginTakeover"]>[0]) {
     this.log.push("begin:start");
     this.begins.push(t);
     if (this.gate) await this.gate.promise;
-    if (this.next instanceof TakeoverRefusedError) throw this.next;
+    if (this.next instanceof Error) throw this.next;
     if (this.takeover) throw new TakeoverRefusedError("driver_present", "taken");
     const s: TakeoverState = {
       by: t.by,
@@ -58,6 +60,7 @@ class FakeRuntime implements SessionRuntime {
 
   async endTakeover(e: Parameters<SessionRuntime["endTakeover"]>[0]) {
     this.log.push("end");
+    if (this.endGate) await this.endGate.promise;
     if (this.endFails) throw this.endFails;
     if (!this.takeover) return;
     this.ends.push(e);
@@ -86,6 +89,11 @@ class FakeRuntime implements SessionRuntime {
   endFromRuntime(ended: TakeoverEnded) {
     this.takeover = undefined;
     this.notify(ended);
+  }
+
+  /** The takeover went away without an event reaching the session (a later endTakeover is then a no-op). */
+  dropSilently() {
+    this.takeover = undefined;
   }
 
   private notify(ended?: TakeoverEnded) {
@@ -138,6 +146,12 @@ const viewer = (user: ViewerUser): FakeViewer => {
     },
   };
   return v;
+};
+
+const deferred = (): Deferred => {
+  let resolve = () => {};
+  const promise = new Promise<void>((r) => (resolve = r));
+  return { promise, resolve: () => resolve() };
 };
 
 const KEY = { type: "key", event: "down", key: "a", text: "a" } as const;
@@ -683,5 +697,175 @@ describe("runtime subscription", () => {
     await advance(2 * MIN);
     expect(rt.ends).toEqual([{ by: "@factory", reason: "disconnected" }]);
     expect(rt.listeners.size).toBe(0);
+  });
+});
+
+describe("driver in step with the runtime", () => {
+  test("an endTakeover that resolves without an event still ends the drive", async () => {
+    const ada = await attach(ADA);
+    const bob = await attach(BOB);
+    await send(ada, { type: "take_over" });
+    rt.dropSilently();
+    await send(ada, { type: "hand_back" });
+
+    expect(bob.last("handed_back")).toEqual({
+      type: "handed_back",
+      by: mention(ADA),
+      reason: "handed_back",
+    });
+    expect(ada.control()).toMatchObject({ phase: "watching", driver: null });
+    await send(ada, KEY);
+    expect(ada.inputs).toEqual([]);
+    expect(ada.last("error")).toEqual({ type: "error", code: "not_driver" });
+    await send(bob, { type: "take_over" });
+    expect(rt.begins).toHaveLength(2);
+    expect(bob.control()).toMatchObject({ phase: "driving", you: "driver" });
+  });
+
+  test("an automatic hand-back that resolves without an event still ends the drive", async () => {
+    const ada = await attach(ADA);
+    const bob = await attach(BOB);
+    answerPings(ada, bob);
+    await send(ada, { type: "take_over" });
+    rt.dropSilently();
+    await advance(10 * MIN);
+
+    expect(bob.last("handed_back")).toEqual({
+      type: "handed_back",
+      by: "@factory",
+      reason: "idle",
+    });
+    await send(bob, { type: "take_over" });
+    expect(rt.begins).toHaveLength(2);
+    expect(bob.control()).toMatchObject({ you: "driver" });
+  });
+
+  test("a viewer whose send throws stops neither the others nor the drive ending", async () => {
+    const ada = await attach(ADA);
+    const bad = await attach(BOB);
+    const cy = await attach(CY);
+    answerPings(ada, bad, cy);
+    await send(ada, { type: "take_over" });
+    bad.send = () => {
+      throw new Error("socket write failed");
+    };
+    bad.close = () => {
+      throw new Error("socket close failed");
+    };
+    rt.endFromRuntime({ reason: "handed_back" });
+    await sessions.settled(AGENT);
+
+    expect(cy.last("handed_back")).toEqual({
+      type: "handed_back",
+      by: mention(ADA),
+      reason: "handed_back",
+    });
+    expect(cy.control()).toMatchObject({ phase: "watching", driver: null });
+    await send(ada, KEY);
+    expect(ada.inputs).toEqual([]);
+    await send(cy, { type: "take_over" });
+    expect(cy.control()).toMatchObject({ you: "driver" });
+  });
+
+  test("a socket whose close throws still leaves on missed pings, and agent_ended closes the rest", async () => {
+    const ada = await attach(ADA);
+    const bad = await attach(BOB);
+    const cy = await attach(CY);
+    answerPings(ada, cy);
+    bad.close = () => {
+      throw new Error("socket close failed");
+    };
+    await advance(60_000);
+    await send(ada, { type: "take_over" });
+    expect(ada.control().viewers).toEqual({ count: 1, names: ["Cy Young"] });
+
+    const bad2 = await attach(BOB);
+    bad2.close = () => {
+      throw new Error("socket close failed");
+    };
+    rt.endFromRuntime({ reason: "agent_ended" });
+    await sessions.settled(AGENT);
+    expect(ada.closed).toBe(true);
+    expect(cy.closed).toBe(true);
+    expect(rt.listeners.size).toBe(0);
+  });
+
+  test("a take over that fails with a non-refusal error leaves no driver", async () => {
+    rt.next = new Error("job failed");
+    const ada = await attach(ADA);
+    await send(ada, { type: "take_over" });
+
+    expect(ada.of("refused")).toEqual([]);
+    expect(ada.control()).toMatchObject({ phase: "watching", driver: null, you: "viewer" });
+    await send(ada, KEY);
+    expect(ada.last("error")).toEqual({ type: "error", code: "not_driver" });
+    expect(ada.inputs).toEqual([]);
+  });
+
+  test("a timer callback already queued when its driver was replaced does nothing", async () => {
+    const ada = await attach(ADA);
+    const bob = await attach(BOB);
+    answerPings(ada, bob);
+    await send(ada, { type: "take_over" });
+    await advance(10 * MIN - 1000);
+
+    // Ada hands back on a slow runtime and Bob takes over behind it; Ada's idle timer fires meanwhile.
+    rt.endGate = deferred();
+    void sessions.handle(AGENT, ada.socketId, { type: "hand_back" });
+    void sessions.handle(AGENT, bob.socketId, { type: "take_over" });
+    await vi.advanceTimersByTimeAsync(1000);
+    const gate = rt.endGate;
+    rt.endGate = undefined;
+    gate.resolve();
+    await sessions.settled(AGENT);
+
+    expect(rt.ends).toEqual([{ by: mention(ADA), reason: "handed_back" }]);
+    expect(rt.log.filter((l) => l === "end")).toHaveLength(1);
+    expect(bob.control()).toMatchObject({ phase: "driving", you: "driver" });
+    await send(bob, KEY);
+    expect(bob.inputs).toEqual([KEY]);
+  });
+
+  test("keepalive from a non-driver is not forwarded and does not reset idle", async () => {
+    const ada = await attach(ADA);
+    const bob = await attach(BOB);
+    answerPings(ada, bob);
+    await send(ada, { type: "take_over" });
+    await advance(9 * MIN);
+    await send(bob, { type: "keepalive" });
+
+    expect(bob.inputs).toEqual([]);
+    expect(ada.inputs).toEqual([]);
+    expect(ada.control().idleAt).toBeDefined();
+    await advance(1 * MIN);
+    expect(rt.ends).toEqual([{ by: "@factory", reason: "idle" }]);
+  });
+
+  test("idle keeps running through the grace: a reconnect does not extend it", async () => {
+    const ada = await attach(ADA);
+    answerPings(ada);
+    await send(ada, { type: "take_over" });
+    await advance(9 * MIN);
+    ada.detach();
+    await advance(30_000);
+    const again = await attach(ADA);
+    answerPings(again);
+    expect(again.control()).toMatchObject({ phase: "driving", you: "driver" });
+
+    await advance(30_000);
+    expect(rt.ends).toEqual([{ by: "@factory", reason: "idle" }]);
+  });
+
+  test("keepalive while pausing does not reset idle: a wedged pausing still ends", async () => {
+    rt.next = "pausing";
+    const ada = await attach(ADA);
+    answerPings(ada);
+    await send(ada, { type: "take_over" });
+    await advance(5 * MIN);
+    await send(ada, { type: "keepalive" });
+    await advance(4 * MIN);
+    await send(ada, { type: "keepalive" });
+    await advance(1 * MIN);
+    expect(rt.ends).toEqual([{ by: "@factory", reason: "idle" }]);
   });
 });

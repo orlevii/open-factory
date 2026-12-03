@@ -1417,8 +1417,10 @@ export class EventStore {
    * `report_config_changed`: one row per manager and report), so two concurrent merges never create two rows. The
    * merged body keeps the newest header.
    *
-   * `viewport_handback` always inserts: each hand-back is its own notice (viewport spec §5.4), so a second one before the
-   * first is delivered keeps the first's pause window, skips and note.
+   * `viewport_handback` and `viewport_tasks_stopped` always insert: each hand-back is its own notice (viewport spec §5.4),
+   * so a second one before the first is delivered keeps the first's pause window, skips and note; likewise each failed
+   * Stop and take over's (§5.2), whose row bounds what a later boot lists, so its stopped tasks and skips must reach the
+   * agent. Rows are read in `createdAt` order, so two of them reach the agent in the order they happened.
    */
   async createNotice(
     m: { toAgentId: string; notice: NoticeType; body: string; subjectAgentId?: string },
@@ -1427,7 +1429,8 @@ export class EventStore {
       inFlightIds?: string[];
     } = {},
   ): Promise<MessageRow> {
-    if (m.notice === "viewport_handback") return this.insertNotice(m, this.db);
+    if (m.notice === "viewport_handback" || m.notice === "viewport_tasks_stopped")
+      return this.insertNotice(m, this.db);
     const inFlightIds = o.inFlightIds ?? [];
     const pendingOne = and(
       eq(messages.toId, m.toAgentId),

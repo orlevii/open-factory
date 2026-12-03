@@ -1401,7 +1401,7 @@ export class AgentRuntime {
    * `pausing` moves that takeover onto the stop path in place: `stop_task` for each live non-ambient task, the same
    * 10 s timer, `held` once they stop. Its `viewport_takeover` is already recorded, so there is no second one, no
    * hand-back, notice or wake: once held the stop is recorded as `viewport_tasks_stopped`, and a `stop_failed` ends it
-   * as a fresh one is ended and closes the row with `viewport_handback{cancelled}`. A repeat while it is stopping, or
+   * as a fresh one is ended and closes the row with `viewport_handback{stop_failed}`. A repeat while it is stopping, or
    * one with no task live (or no live process: it is quiet as soon as it starts or ends), returns the state unchanged.
    * A `held` takeover never upgrades (the caller refuses `driver_present`): it was held only once no task was live,
    * and a task started under it isn't worth a `stop_failed` that would end a takeover in use.
@@ -1616,21 +1616,21 @@ export class AgentRuntime {
     const stopped = state.stopping.filter((t) => !liveIds.has(t.taskId)).map((t) => t.description);
     this.endStopFailed(live); // first: a failed write below must not leave the agent held
     let recorded: unknown;
+    let noticed = false;
     try {
-      await this.recordTasksStopped(state, stopped);
+      noticed = await this.recordTasksStopped(state, stopped);
     } catch (err) {
       recorded = err;
     }
     // An upgraded takeover's row was recorded at its begin: closed here, after its tasks-stopped row (§5.7), even when
-    // that row failed. Best effort, as `abandonTakeover`: else boot closes it. A fresh one that skipped turns gets the
-    // same closing row when no tasks-stopped row was written, so a later boot notice (which starts after the last
-    // hand-back or tasks-stopped row) doesn't list the turns this notice already did.
-    if (state.upgraded || (state.skipped.length > 0 && (!stopped.length || recorded)))
+    // that row failed. Best effort, as `abandonTakeover`: else boot closes it. A fresh one that skipped turns and stopped
+    // nothing gets the same closing row once its notice is queued, so a later boot notice (which starts after the last
+    // hand-back or tasks-stopped row) doesn't list the turns this notice already did. With a stopped task its
+    // tasks-stopped row, written with the notice, is that bound; and with no notice queued nothing may bound it, so a
+    // later boot still lists the turns the agent never heard about.
+    if (state.upgraded || (noticed && state.skipped.length > 0 && !stopped.length))
       await this.appendCancelledHandback(state, "stop_failed").catch((err) =>
-        this.d.log.error(
-          { err, agent: this.agent.handle },
-          "recording a failed upgrade's end failed",
-        ),
+        this.d.log.error({ err, agent: this.agent.handle }, "recording a stop_failed's end failed"),
       );
     try {
       if (recorded) throw recorded;
@@ -1649,22 +1649,33 @@ export class AgentRuntime {
   }
 
   /**
-   * What a refused Stop and take over did stop: `viewport_tasks_stopped` (none if nothing stopped), then the passive
-   * notice naming it and the turns the takeover skipped. No notice if neither.
+   * What a refused Stop and take over did stop: the passive notice naming it and the turns the takeover skipped, and
+   * `viewport_tasks_stopped` (none if nothing stopped), in one transaction, so the row (a bound for a later boot's list)
+   * never lands without the notice, nor the notice without the row. Neither if nothing stopped or was skipped. True once
+   * the notice is queued.
    */
-  private async recordTasksStopped(state: TakeoverState, tasks: string[]) {
-    if (tasks.length)
-      await this.append(this.openTurnId, {
-        type: "viewport_tasks_stopped",
-        by: state.by,
-        tasks,
-        tookOver: false,
+  private async recordTasksStopped(state: TakeoverState, tasks: string[]): Promise<boolean> {
+    if (!tasks.length && !state.skipped.length) return false;
+    const body = notices.viewportTasksStopped({ name: state.name, tasks, skipped: state.skipped });
+    const event = { type: "viewport_tasks_stopped", by: state.by, tasks, tookOver: false } as const;
+    const { row, dto } = await this.d.store.transaction(async (tx) => {
+      // Always a new row (`EventStore.createNotice`): a pending one from an earlier stop_failed keeps its content.
+      const row = await this.d.store.insertNotice(
+        { toAgentId: this.agent.id, notice: "viewport_tasks_stopped", body },
+        tx,
+      );
+      const dto = tasks.length ? await this.append(this.openTurnId, event, tx) : undefined;
+      return { row, dto };
+    });
+    if (dto)
+      this.d.bus.publish(this.agent.id, {
+        type: "session_event",
+        agent: this.agentRef,
+        event: dto,
       });
-    if (!tasks.length && !state.skipped.length) return;
-    await this.addNotice(
-      "viewport_tasks_stopped",
-      notices.viewportTasksStopped({ name: state.name, tasks, skipped: state.skipped }),
-    );
+    this.placeNotice(row);
+    this.publishQueue();
+    return true;
   }
 
   /**

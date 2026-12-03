@@ -974,6 +974,8 @@ test("boot doesn't re-list the turns a stop_failed notice listed: its closing st
       },
       at,
     );
+  // `laterAt` is after the open takeover's `at` though its row comes before it: boot bounds the list by seq alone, and
+  // `at` only names the turn in the notice, so a time no other row has lets the check below tell it apart.
   const laterAt = minutesAgo(20);
   // `fresh`: a refused Stop and take over that stopped nothing (no takeover row), closed by its own row.
   const fresh = await agent();

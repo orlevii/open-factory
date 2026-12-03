@@ -103,3 +103,15 @@ test("config_changed still merges per agent, whatever the subject", async () => 
   expect(b.id).toBe(a.id);
   expect(b.body).toBe("Your configuration changed:\n- a\n- b");
 });
+
+test("hand-back and tasks-stopped notices always insert: a pending one keeps its body", async () => {
+  for (const notice of ["viewport_handback", "viewport_tasks_stopped"] as const) {
+    const a = await store.createNotice({ toAgentId: "m1", notice, body: `${notice} one` });
+    const b = await store.createNotice({ toAgentId: "m1", notice, body: `${notice} two` });
+    expect(b.id).not.toBe(a.id);
+    const rows = await t.sql<{ body: string }[]>`
+      select body from messages
+      where to_id = 'm1' and notice = ${notice} and state = 'pending' order by created_at, id`;
+    expect(rows.map((r) => r.body).sort()).toEqual([`${notice} one`, `${notice} two`]);
+  }
+});

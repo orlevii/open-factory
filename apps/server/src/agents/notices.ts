@@ -220,7 +220,7 @@ export const notices = {
   /**
    * Viewport spec §5.2 (D33): passive, after a Stop and take over that failed (`stop_failed`), fresh or upgraded, naming
    * the tasks that did stop and the self-started turns the takeover skipped (the hand-back notice's sentence). `name` is
-   * the driver's display name. Sent only when there is one or the other.
+   * the driver's display name. Sent only when there is one or the other; each is its own row (`EventStore.createNotice`).
    */
   viewportTasksStopped(i: { name: string; tasks: string[]; skipped: Skipped }): string {
     return [

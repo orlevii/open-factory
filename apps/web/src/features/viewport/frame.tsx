@@ -85,7 +85,7 @@ export function Frame() {
     // biome-ignore lint/a11y/useAriaPropsSupportedByRole: aria-roledescription is global; set only as "application".
     <div
       ref={meta.boxRef}
-      tabIndex={keys ? 0 : -1}
+      tabIndex={ring ? 0 : -1}
       role={driving ? "application" : "group"}
       aria-roledescription={driving ? "remote browser" : undefined}
       aria-describedby={driving ? keysHintId(meta.agent.ref) : undefined}
@@ -116,7 +116,9 @@ export function Frame() {
           {state.source === "connecting" ? (
             <Connecting />
           ) : (
-            <p className={hint ? "text-foreground" : undefined}>{line}</p>
+            <p role="status" className={hint ? "text-foreground" : undefined}>
+              {line}
+            </p>
           )}
           {hint && <p className="text-muted-foreground">{hint}</p>}
           {gone && (

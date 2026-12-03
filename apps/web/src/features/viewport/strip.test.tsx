@@ -286,6 +286,36 @@ test("when the drive ends the frame leaves the tab order and its focus moves to 
   expect(within(strip()).getByRole("button", { name: "Take over" })).toHaveFocus();
 });
 
+test("the source dropping while the frame has focus takes it out of the tab order and moves focus to Hand back; its return leaves focus alone", () => {
+  setup(
+    <>
+      <Viewport.Strip />
+      <Viewport.Frame />
+    </>,
+  );
+  serve({ type: "source", connected: true });
+  control({ phase: "driving", driver: { ...me, since: ago(1_000) }, you: "driver" });
+  const frame = screen.getByRole("application", { name: "Dev's browser" });
+  act(() => frame.focus());
+  serve({ type: "source", connected: false, reason: "stopped" });
+  const box = screen.getByRole("application", { name: "Dev's browser" });
+  expect(box).toHaveAttribute("tabindex", "-1");
+  const handBack = within(strip()).getByRole("button", { name: "Hand back" });
+  expect(handBack).toHaveFocus();
+  serve({ type: "source", connected: true });
+  expect(screen.getByRole("application", { name: "Dev's browser" })).toHaveAttribute(
+    "tabindex",
+    "0",
+  );
+  expect(handBack).toHaveFocus();
+});
+
+test("the frame's non-live title has status semantics", () => {
+  setup(<Viewport.Frame />);
+  serve({ type: "source", connected: false, reason: "stopped" });
+  expect(screen.getByRole("status")).toHaveTextContent("The browser stopped");
+});
+
 test("the driver's grace keeps the frame focusable and focused", () => {
   setup(
     <>

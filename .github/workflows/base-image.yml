@@ -157,6 +157,7 @@ jobs:
     with:
       target: browser
       push: true
+      base_image: ghcr.io/orlevii/open-factory/base@${{ needs.merge-base.outputs.digest }}
       claude_version: ${{ needs.resolve.outputs.claude_version }}
       codex_version: ${{ needs.resolve.outputs.codex_version }}
       agent_browser_version: ${{ needs.resolve.outputs.agent_browser_version }}

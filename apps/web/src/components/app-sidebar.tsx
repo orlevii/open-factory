@@ -26,7 +26,6 @@ import {
 import { TruncTooltip } from "@/components/agent-chip";
 import {
   DropdownMenu,
-  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -55,12 +54,13 @@ import { Mark, Wordmark } from "@/components/wordmark";
 import { SidebarAgentTree } from "@/features/agents/sidebar-tree";
 import { useIsLiveAgent } from "@/features/agents/use-agent-index";
 import { useUnreadCount } from "@/features/inbox/api";
-import {
-  BLOCKED_NOTE,
-  resetNotifier,
-  useBrowserNotifications,
-} from "@/features/inbox/notifications";
 import { openAddToHome, promptInstall, useInstall } from "@/features/install/install-state";
+import {
+  type PushState,
+  resetPushWithin,
+  usePushState,
+  useSyncSettled,
+} from "@/features/notifications/push-state";
 import { openPalette, prefetchPaletteData } from "@/features/palette/command-palette";
 import { resetUploads } from "@/features/session/uploads";
 import { resetSignIn } from "@/features/settings/sign-in/use-sign-in";
@@ -75,6 +75,9 @@ import { refreshSession, sessionQueryOptions } from "@/lib/session";
 import { setPreference, type ThemePreference, useThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
+/** How long sign-out waits for the browser to drop its push subscription before ending the session anyway. */
+const PUSH_RESET_WAIT_MS = 2000;
+
 const newAgentIntent = sheetIntent("new-agent");
 
 const themes = [
@@ -82,6 +85,24 @@ const themes = [
   { value: "light", label: "Light", icon: Sun },
   { value: "dark", label: "Dark", icon: Moon },
 ] as const satisfies readonly { value: ThemePreference; label: string; icon: unknown }[];
+
+/** The Notifications row's trailing word. Nothing where the browser can't take push, or before the first sync
+ *  has read the browser (the store's "off" is only a starting value then). */
+function pushStateLabel(push: PushState): string | undefined {
+  switch (push.kind) {
+    case "on":
+      return "On";
+    case "blocked":
+      return "Blocked";
+    case "install-first":
+      return "Install first";
+    case "unsupported":
+    case "turning-on":
+      return undefined;
+    default:
+      return "Off";
+  }
+}
 
 const nav = [
   { to: "/inbox", label: "Inbox", icon: Inbox },
@@ -133,15 +154,18 @@ export function AppSidebar() {
   const user = session?.user;
   const theme = useThemePreference();
   const { data: unread = 0 } = useUnreadCount();
-  const notifications = useBrowserNotifications();
+  const push = usePushState();
   const install = useInstall();
+  const pushSettled = useSyncSettled();
+  const pushLabel = pushSettled ? pushStateLabel(push) : undefined;
 
   async function signOut() {
     // In-flight uploads stop and every file of this user is dropped from memory (U3 §13.5).
     resetUploads();
     resetSheets();
-    // This tab's shown notifications close and what it had seen is forgotten.
-    resetNotifier();
+    // This browser forgets its push switch and drops its subscription, before the session goes.
+    // Bounded: with no active service worker the browser never answers, and the session must still end.
+    await resetPushWithin(PUSH_RESET_WAIT_MS);
     resetDrafts();
     // Every sign-in wait loop stops and this tab forgets which attempts it submitted (I3 §8.3, R3).
     resetSignIn();
@@ -366,39 +390,31 @@ export function AppSidebar() {
                     </DropdownMenuRadioItem>
                   ))}
                 </DropdownMenuRadioGroup>
-                {notifications.supported && (
-                  <>
-                    <DropdownMenuSeparator />
-                    {/* preventDefault keeps the menu open, so the description under the switch is seen. */}
-                    <DropdownMenuCheckboxItem
-                      checked={notifications.enabled}
-                      onSelect={(e) => {
-                        e.preventDefault();
-                        void notifications.toggle();
-                      }}
-                    >
-                      <Bell aria-hidden="true" />
-                      Browser notifications
-                    </DropdownMenuCheckboxItem>
-                    {notifications.blocked && (
-                      <p className="px-2 pb-1 text-xs text-muted-foreground">{BLOCKED_NOTE}</p>
-                    )}
-                  </>
-                )}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onSelect={() => {
+                    closeMobile();
+                    openSheet({ kind: "notifications" });
+                  }}
+                  {...sheetIntent("notifications")}
+                >
+                  <Bell aria-hidden="true" />
+                  Notifications
+                  {pushLabel && (
+                    <span className="ml-auto text-xs text-muted-foreground">{pushLabel}</span>
+                  )}
+                </DropdownMenuItem>
                 {install.kind !== "none" && !install.installed && (
-                  <>
-                    {!notifications.supported && <DropdownMenuSeparator />}
-                    <DropdownMenuItem
-                      onSelect={() => {
-                        closeMobile();
-                        if (install.kind === "ios") openAddToHome();
-                        else void promptInstall();
-                      }}
-                    >
-                      <Download aria-hidden="true" />
-                      Install app
-                    </DropdownMenuItem>
-                  </>
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      closeMobile();
+                      if (install.kind === "ios") openAddToHome();
+                      else void promptInstall();
+                    }}
+                  >
+                    <Download aria-hidden="true" />
+                    Install app
+                  </DropdownMenuItem>
                 )}
                 <DropdownMenuSeparator />
                 <DropdownMenuItem

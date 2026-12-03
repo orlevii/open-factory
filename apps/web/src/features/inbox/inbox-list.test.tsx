@@ -1,6 +1,6 @@
 import type { ServerMessage } from "@open-factory/shared";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup as rtlCleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { formatInboxTime } from "@/features/session/format";
@@ -645,5 +645,76 @@ test("while the first-run setup steps show, there is no install suggestion", asy
     expect(screen.queryByRole("region", { name: "Suggestion" })).toBeNull();
   } finally {
     await cleanup();
+  }
+});
+
+/** The installed app on a launch where notifications have not been asked about. */
+const pushRoutes = {
+  "GET /api/push/key": () => json({ publicKey: "BAECA_r7_P0" }),
+  "GET /api/push/subscriptions": () => json({ devices: [] }),
+};
+function dueNotify() {
+  fakeMatchMedia.installWidth(390);
+  localStorage.setItem("of-notify-hint", JSON.stringify({ days: ["2026-11-19"], dismissals: 0 }));
+  vi.stubGlobal("Notification", { permission: "default", requestPermission: async () => "denied" });
+  vi.stubGlobal("PushManager", class {});
+  const serviceWorker = {
+    addEventListener() {},
+    removeEventListener() {},
+    ready: Promise.resolve({ pushManager: { getSubscription: async () => null } }),
+  };
+  Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: serviceWorker });
+  Object.defineProperty(navigator, "standalone", { configurable: true, value: true });
+  return () => {
+    // Unmount while the faked browser is still there: the shell's cleanups use it.
+    rtlCleanup();
+    Reflect.deleteProperty(navigator, "standalone");
+    Reflect.deleteProperty(navigator, "serviceWorker");
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  };
+}
+
+test("in the installed app, the notify suggestion sits above the rows", async () => {
+  const cleanup = dueNotify();
+  mockApi({
+    ...pushRoutes,
+    "GET /api/inbox?": () => json({ chats: [], items: [item(1)], nextCursor: null }),
+  });
+  renderApp("/inbox", alice);
+  try {
+    const region = await screen.findByRole("region", { name: "Suggestion" });
+    expect(region).toHaveTextContent("Get notified when an agent writes to you");
+    const list = await screen.findByRole("list", { name: "Inbox" });
+    expect(region.compareDocumentPosition(list)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  } finally {
+    cleanup();
+  }
+});
+
+test("in the installed app, an empty Inbox shows the notify suggestion, but not over the setup steps", async () => {
+  const cleanup = dueNotify();
+  mockApi({
+    ...pushRoutes,
+    "GET /api/inbox?": () => json({ chats: [], items: [], nextCursor: null }),
+    "GET /api/setup": () => json({ hasCredential: true, hasProfile: true, hasAgent: true }),
+  });
+  const first = renderApp("/inbox", alice);
+  try {
+    const region = await screen.findByRole("region", { name: "Suggestion" });
+    const empty = await screen.findByText("Nothing in your inbox.");
+    expect(region.compareDocumentPosition(empty)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    first.unmount();
+    mockApi({
+      ...pushRoutes,
+      "GET /api/inbox?": () => json({ chats: [], items: [], nextCursor: null }),
+      "GET /api/setup": () => json({ hasCredential: false, hasProfile: false, hasAgent: false }),
+      "GET /api/agents?": () => json({ agents: [], more: false, running: { count: 0 } }),
+    });
+    renderApp("/inbox", alice);
+    await screen.findByRole("region", { name: "Set up your factory" });
+    expect(screen.queryByRole("region", { name: "Suggestion" })).toBeNull();
+  } finally {
+    cleanup();
   }
 });

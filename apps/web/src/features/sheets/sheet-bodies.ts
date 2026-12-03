@@ -2,6 +2,7 @@ import type { FetchQueryOptions, QueryClient, QueryKey } from "@tanstack/react-q
 import type { ComponentType } from "react";
 import { agentConfigQueryOptions } from "@/features/config/api";
 import { kitsQueryOptions } from "@/features/kits/api";
+import { pushDevicesQueryOptions } from "@/features/notifications/api";
 import { principalsQueryOptions } from "@/features/principals/api";
 import { profileQueryOptions, profilesQueryOptions } from "@/features/profiles/api";
 import { scheduleDetailOptions } from "@/features/schedules/api";
@@ -162,6 +163,13 @@ export const sheetBodies: { [K in SheetKind]?: Entry } = {
       warm(qc, hostQueryOptions);
     },
     title: "Add skills",
+  },
+  notifications: {
+    load: () => import("@/features/notifications/notifications-sheet"),
+    prefetch(qc) {
+      warm(qc, pushDevicesQueryOptions);
+    },
+    title: "Notifications",
   },
   "edit-schedule": {
     load: () => import("@/features/schedules/edit-schedule-sheet"),

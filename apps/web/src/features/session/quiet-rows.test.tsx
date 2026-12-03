@@ -240,9 +240,10 @@ test("a hand-back row carries the duration and the note", () => {
   expect(rowText()).toMatch(/handed the browser back after 4m: “logged in”$/);
 });
 
-test("a hand-back without a note drops the note part", () => {
+test("a hand-back without a note drops the note part, and is no warning", () => {
   show([handback()]);
   expect(rowText()).toMatch(/handed the browser back after 4m$/);
+  expect(warned()).toBe(false);
 });
 
 test("a 500-character hand-back note renders inside a bidi-isolating element", () => {
@@ -272,11 +273,12 @@ test("a cancelled takeover and an ended agent read plainly", () => {
   ]);
 });
 
-test("the row closing an upgraded takeover whose stop failed says it didn't go ahead, not that they cancelled", () => {
+test("the row closing an upgraded takeover whose stop failed is a warning row: it didn't go ahead, not that they cancelled", () => {
   show([handback({ reason: "stop_failed" })]);
   expect(rowText()).toBe(
     "@or's takeover of the browser didn't go ahead: its background work didn't stop",
   );
+  expect(warned()).toBe(true);
 });
 
 const warned = () => document.querySelector("[data-row] svg.lucide-triangle-alert") !== null;

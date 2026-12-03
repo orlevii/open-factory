@@ -346,6 +346,9 @@ function quietIcon(e: AnyEvent): ReactNode {
   if (e.type === "spawned") return <GitFork aria-hidden="true" />;
   if (e.type === "terminated") return <CircleX aria-hidden="true" />;
   if (e.type === "viewport_tasks_stopped" && e.tookOver) return undefined; // an upgrade's stop: the takeover went ahead
+  // A takeover that didn't go ahead because its stop failed: a failure, like the stop row beside it.
+  if (e.type === "viewport_handback" && e.reason === "stop_failed")
+    return <TriangleAlert aria-hidden="true" />;
   return WARN.has(e.type) ? <TriangleAlert aria-hidden="true" /> : undefined;
 }
 

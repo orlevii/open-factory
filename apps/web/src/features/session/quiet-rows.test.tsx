@@ -392,6 +392,11 @@ test("a handoff request reads: Asked <to> to take over its browser: <reason>", (
   expect(rowText()).toBe("Asked @or to take over its browser: Log in to X");
 });
 
+test("an invisible or bidi control in a handoff reason shows as a token", () => {
+  show([ev({ type: "handoff_requested", to: OR, reason: "Log in\u202e to X" })]);
+  expect(document.querySelector("[data-row] bdi")).toHaveTextContent(/^Log in⟨U\+202E⟩ to X$/);
+});
+
 test("a handoff reason renders literally inside a bidi-isolating element, never as markdown", () => {
   show([ev({ type: "handoff_requested", to: OR, reason: "**Log in** to <@abc>" })]);
   expect(document.querySelector("[data-row] bdi")).toHaveTextContent("**Log in** to <@abc>");

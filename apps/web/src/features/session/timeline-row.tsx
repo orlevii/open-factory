@@ -2,7 +2,7 @@ import type { AnyEvent, FactoryEvent, SubagentProgress } from "@open-factory/sha
 import { Link } from "@tanstack/react-router";
 import { CircleAlert, CircleX, GitFork, ShieldAlert, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
-import { Isolated } from "@/components/untrusted-text";
+import { Isolated, UntrustedReason } from "@/components/untrusted-text";
 import { CONFIG_PAGE_COPY } from "@/features/config/messages";
 import { TaskBadge } from "@/features/tasks/task-badge";
 import { LocalRuntimeWhy } from "./agent-details";
@@ -285,10 +285,10 @@ export function quietText(e: AnyEvent, interrupted: boolean): ReactNode {
     case "viewport_registered":
       return "Shared its browser";
     case "handoff_requested":
-      // The reason is the agent's own text: plain, bidi-isolated, never markdown (viewport spec §7).
+      // The reason is the agent's own text: plain, bidi-isolated, controls as tokens, never markdown (viewport spec §7).
       return (
         <>
-          Asked <Actor by={e.to} /> to take over its browser: <Isolated>{e.reason}</Isolated>
+          Asked <Actor by={e.to} /> to take over its browser: <UntrustedReason text={e.reason} />
         </>
       );
     case "viewport_driver_moved":

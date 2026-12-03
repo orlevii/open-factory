@@ -17,7 +17,8 @@ export function ZoomToggle() {
       aria-pressed={zoom.scale !== 1}
       onMouseDown={(e) => e.preventDefault()}
       onClick={zoom.toggle}
-      className="h-10"
+      // Pressed takes the selected fill, as the current view does (a ghost toggle has no other cue).
+      className="h-10 aria-pressed:bg-selected aria-pressed:hover:bg-selected"
     >
       <ZoomInIcon aria-hidden />
       Zoom

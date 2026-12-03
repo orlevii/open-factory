@@ -203,7 +203,8 @@ export function KeyboardToggle() {
         if (document.activeElement === field) field.blur();
         else field.focus({ preventScroll: true });
       }}
-      className="h-10"
+      // Pressed takes the selected fill, as the current view does (a ghost toggle has no other cue).
+      className="h-10 aria-pressed:bg-selected aria-pressed:hover:bg-selected"
     >
       <KeyboardIcon aria-hidden />
       Keyboard

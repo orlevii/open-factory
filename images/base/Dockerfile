@@ -5,7 +5,7 @@
 ARG UV_VERSION=0.13.7
 FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
 
-FROM ubuntu:24.04
+FROM ubuntu:24.04 AS base
 
 ARG DEBIAN_FRONTEND=noninteractive
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
@@ -232,3 +232,51 @@ LABEL org.opencontainers.image.source="https://github.com/orlevii/open-factory" 
 USER root
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/open-factory-entrypoint"]
 CMD ["sleep", "infinity"]
+
+# ---------------------------------------------------------------------------------------------
+# browser: the base plus agent-browser and a headless Chromium (spec 2026-12-03-viewport §10).
+# Published as the browser-* tags; the base stage above is unchanged by it.
+# agent-browser's own `install` downloads Chrome for Testing, which has no linux/arm64 build, so
+# Chromium comes from Playwright (pinned in playwright-version). Both npm packages are installed
+# by exact version, so npm's registry integrity covers them; the Chromium build is the one the
+# pinned Playwright release names, fetched by Playwright itself (as pnpm's native binary above).
+FROM base AS browser
+
+ARG AGENT_BROWSER_VERSION
+ARG PLAYWRIGHT_VERSION
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright \
+    AGENT_BROWSER_EXECUTABLE_PATH=/usr/local/bin/chromium
+RUN <<'EOF2'
+set -euo pipefail
+for v in AGENT_BROWSER_VERSION PLAYWRIGHT_VERSION; do
+  if [[ ! "${!v:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "build-arg $v is required (see images/base/$(tr 'A-Z_' 'a-z-' <<<"${v%_VERSION}")-version), got '${!v:-}'" >&2
+    exit 1
+  fi
+done
+# --ignore-scripts: agent-browser's postinstall falls back to an unverified GitHub download when
+# its platform package is missing. The native binary must come from the platform package instead;
+# the launcher links it on the first run below.
+npm i -g --ignore-scripts "agent-browser@${AGENT_BROWSER_VERSION}"
+root="$(npm root -g)"
+case "$(uname -m)" in
+  x86_64) pkg=cli-linux-x64-gnu ;;
+  aarch64) pkg=cli-linux-arm64-gnu ;;
+  *) echo "unsupported arch $(uname -m)" >&2; exit 1 ;;
+esac
+test -x "$root/agent-browser/node_modules/@agent-browser/$pkg/bin/agent-browser" \
+  || { echo "agent-browser platform package @agent-browser/$pkg is missing" >&2; exit 1; }
+[ "$(agent-browser --version)" = "agent-browser ${AGENT_BROWSER_VERSION}" ]
+npx -y "playwright@${PLAYWRIGHT_VERSION}" install --with-deps --no-shell chromium
+chrome=("$PLAYWRIGHT_BROWSERS_PATH"/chromium-*/chrome-linux*/chrome)
+[ "${#chrome[@]}" -eq 1 ] && [ -x "${chrome[0]}" ] || { echo "expected one Playwright chromium, got: ${chrome[*]}" >&2; exit 1; }
+ln -s "${chrome[0]}" "$AGENT_BROWSER_EXECUTABLE_PATH"
+"$AGENT_BROWSER_EXECUTABLE_PATH" --version
+npm cache clean --force
+rm -rf /var/lib/apt/lists/* /root/.npm /root/.cache
+# Like the toolchains above: agent can upgrade agent-browser or add Playwright browsers.
+chmod -R a+rwX "$root/agent-browser" "$PLAYWRIGHT_BROWSERS_PATH"
+EOF2
+
+LABEL io.open-factory.agent-browser.version="${AGENT_BROWSER_VERSION}" \
+      io.open-factory.playwright.version="${PLAYWRIGHT_VERSION}"

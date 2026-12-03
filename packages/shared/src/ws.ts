@@ -6,6 +6,17 @@ import { principalItemSchema } from "./principals.ts";
 import { liveCronSchema } from "./schedules.ts";
 import { opSchema } from "./tool-ops.ts";
 
+/**
+ * What a window shows that a push can be about: an agent's chat, any other page of an agent, or a task. The server
+ * suppresses a push only for what a visible window shows (Slack model); a page showing none of these is `null`.
+ */
+export const pushViewSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("chat"), agent: z.string() }),
+  z.object({ kind: z.literal("agent"), agent: z.string() }),
+  z.object({ kind: z.literal("task"), key: z.string() }),
+]);
+export type PushView = z.infer<typeof pushViewSchema>;
+
 export const clientMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("ping") }),
   z.object({
@@ -17,8 +28,12 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("unsubscribe"), agent: z.string() }),
   /** U3 §11.3: asks for a `reset` live frame holding the full live state (sent on an offset gap). */
   z.object({ type: z.literal("live_snapshot"), agent: z.string() }),
-  /** Whether this window is visible; the server skips Web Push to a user with a visible window. */
-  z.object({ type: z.literal("visibility"), visible: z.boolean() }),
+  /** Whether this window is visible and what it shows; the server skips a push for what a visible window shows. */
+  z.object({
+    type: z.literal("visibility"),
+    visible: z.boolean(),
+    view: pushViewSchema.nullable(),
+  }),
 ]);
 export type ClientMessage = z.infer<typeof clientMessageSchema>;
 

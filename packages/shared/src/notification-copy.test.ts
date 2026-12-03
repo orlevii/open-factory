@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { ChatRow } from "./inbox.ts";
 import type { InboxItem } from "./messaging.ts";
-import { burstsOf, burstUrl, capTitle } from "./notification-copy.ts";
+import { burstsOf, burstUrl, capTitle, viewShows } from "./notification-copy.ts";
 
 // A stable fake ref per handle: these fixtures only need distinct, repeatable strings.
 const refFor = (handle: string) => handle.padEnd(8, "0").slice(0, 8);
@@ -401,5 +401,85 @@ describe("burstUrl", () => {
     [{ to: "/inbox", search: {} }, "/inbox"],
   ])("%j opens %s", (open, url) => {
     expect(burstUrl(open)).toBe(url);
+  });
+});
+
+describe("where a burst is shown", () => {
+  test("a chat burst is shown on its agent's chat; a mention on its task; an error on its agent", () => {
+    const shown = burstsOf({
+      chats: [chat({ handle: "ada" })],
+      items: [mention(), errored("dev")],
+    }).map((b) => [b.key, b.shownOn]);
+    expect(shown).toEqual([
+      [`chat:${refFor("ada")}`, { kind: "chat", agent: refFor("ada") }],
+      ["task:T-42", { kind: "task", key: "T-42" }],
+      ["error:dev", { kind: "agent", agent: refFor("dev") }],
+    ]);
+  });
+
+  test("an error whose item links nowhere, a held loop and a credential are shown nowhere", () => {
+    const bursts = burstsOf({
+      chats: [],
+      items: [
+        errored("dev", { link: { kind: "credential", name: "x" } }),
+        loopItem("h-1"),
+        credential("work", "2099-01-01T00:00:00Z"),
+      ],
+    });
+    expect(bursts).toHaveLength(3);
+    for (const b of bursts) expect(b.shownOn).toBeUndefined();
+  });
+});
+
+describe("viewShows", () => {
+  const A = "agent-a0";
+  const B = "agent-b0";
+  test.each([
+    ["A's chat shows A's chat burst", { kind: "chat", agent: A }, { kind: "chat", agent: A }, true],
+    [
+      "A's chat does not show B's chat burst",
+      { kind: "chat", agent: A },
+      { kind: "chat", agent: B },
+      false,
+    ],
+    [
+      "A's session does not show A's chat burst",
+      { kind: "agent", agent: A },
+      { kind: "chat", agent: A },
+      false,
+    ],
+    [
+      "A's chat shows A's error burst",
+      { kind: "chat", agent: A },
+      { kind: "agent", agent: A },
+      true,
+    ],
+    [
+      "A's other pages show A's error burst",
+      { kind: "agent", agent: A },
+      { kind: "agent", agent: A },
+      true,
+    ],
+    [
+      "B's pages do not show A's error burst",
+      { kind: "agent", agent: B },
+      { kind: "agent", agent: A },
+      false,
+    ],
+    ["T-2 shows T-2's mentions", { kind: "task", key: "T-2" }, { kind: "task", key: "T-2" }, true],
+    [
+      "T-2 does not show T-3's mentions",
+      { kind: "task", key: "T-2" },
+      { kind: "task", key: "T-3" },
+      false,
+    ],
+    [
+      "a task does not show an agent's burst",
+      { kind: "task", key: A },
+      { kind: "agent", agent: A },
+      false,
+    ],
+  ] as const)("%s", (_, window, burst, expected) => {
+    expect(viewShows(window, burst)).toBe(expected);
   });
 });

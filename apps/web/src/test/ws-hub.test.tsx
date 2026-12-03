@@ -51,6 +51,29 @@ beforeEach(() => {
 
 const frame = (agent: string): ServerMessage => ({ type: "resync", agent });
 
+test("the shell reports what the window shows again on every navigation", async () => {
+  mockApi({
+    "GET /api/inbox?": () => json({ chats: [], items: [], nextCursor: null }),
+    "GET /api/tasks/T-9": () => json({ error: { code: "not_found", message: "No task" } }, 404),
+  });
+  const { router } = renderApp("/inbox", alice);
+  await screen.findByText("probe 0");
+  act(() => {
+    h.open = true;
+    h.opts?.onOpen?.();
+  });
+  await screen.findByText("probe 1");
+  expect(h.sent).toEqual([{ type: "visibility", visible: true, view: null }]);
+  await act(() => router.navigate({ to: "/tasks/$key", params: { key: "T-9" } }));
+  await waitFor(() =>
+    expect(h.sent.at(-1)).toEqual({
+      type: "visibility",
+      visible: true,
+      view: { kind: "task", key: "T-9" },
+    }),
+  );
+});
+
 test("hub fans frames out to listeners; unsubscribe removes one; send follows the connection", async () => {
   mockApi({ "GET /api/inbox?": () => json({ chats: [], items: [], nextCursor: null }) });
   const { unmount } = renderApp("/inbox", alice);
@@ -67,10 +90,11 @@ test("hub fans frames out to listeners; unsubscribe removes one; send follows th
     h.opts?.onOpen?.();
   });
   await screen.findByText("probe 1");
-  // The shell reports visibility as soon as the socket opens.
-  expect(h.sent).toEqual([{ type: "visibility", visible: true }]);
+  // The shell reports visibility, and what the window shows, as soon as the socket opens.
+  const visible = { type: "visibility", visible: true, view: null };
+  expect(h.sent).toEqual([visible]);
   expect(hub().send({ type: "ping" })).toBe(true);
-  expect(h.sent).toEqual([{ type: "visibility", visible: true }, { type: "ping" }]);
+  expect(h.sent).toEqual([visible, { type: "ping" }]);
 
   act(() => h.opts?.onMessage?.(frame("dev")));
   expect(a).toHaveBeenCalledWith(frame("dev"));

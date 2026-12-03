@@ -1,0 +1,18 @@
+---
+title: Kits
+---
+
+A kit is a shared, ordered bundle of capabilities: MCP servers, skills, env, secrets and projects (no persona, permissions or run settings). Unlike a profile, a kit is live: agents carry it by name in `kits:` in their `agent.yaml`, and editing the kit changes every agent that carries it. A kit is a folder under `${FACTORY_HOME}/kits/<name>/`; the folder name is the kit's permanent name (to fix a typo, create a new kit, reassign, delete the old one) and `display_name` is the editable label.
+
+```
+kit.yaml          description, display_name, env, secrets (an `ENV: key` map), projects
+mcp.json          optional, MCP servers
+skills/<name>/    optional, skills (SKILL.md)
+```
+
+- **The `default` kit** is built in, always first, and ships empty. It can't be deleted or removed from an agent; humans edit it.
+- **One merge rule.** An agent's effective MCP servers, skills, env, secrets and projects are the `default` kit, then its kits in order, then the agent's own, and the last layer wins per key. Configure shows each value's source and marks a collision as information.
+- **Kit edits restart carriers.** Changing a kit, or the order of an agent's kits, restarts every agent that carries it when idle, with a notice listing what changed (the one restart rule below).
+- **Spawning.** A kit's secrets are granted to every agent that carries it and, through a profile's `kits:`, to the agents spawned from that profile, even when the spawner lacks them. Only secrets cross: a kit's projects are not passed to spawned agents (they get their spawner's projects).
+- **Who can change them.** A kit carried by a local-runtime agent (or a local profile) is human-only to change. Other kits can be edited by humans and by agents with `manage_org`.
+- **Where.** The Kits page (`g x`), the Kits section of an agent's or profile's Configure, `/api/kits` (`GET/POST`, `GET/DELETE /api/kits/:name`, `PUT /api/kits/:name/files` with `{ files: { <file>: { content, baseHash } } }`, which writes every file or none), and the `manage_org` tools `list_kits`, `get_kit`, `create_kit`, `write_kit_file` and `delete_kit` (refused while a kit is carried; never `default`). The other org tools are `list_profiles`, `get_profile`, `create_profile`, `write_profile_file`, `delete_profile`, `get_agent`, `create_agent`, `update_agent`, `write_agent_file` and `list_org_resources`.

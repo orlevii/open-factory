@@ -6,3 +6,5 @@ allowBuilds:
   cpu-features: false
   protobufjs: false
   ssh2: false
+overrides:
+  astro>vite: 8.3.8

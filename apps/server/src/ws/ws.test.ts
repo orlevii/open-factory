@@ -57,6 +57,22 @@ test("a visible frame's view counts for its user, its ref in canonical form, and
   await vi.waitFor(() => expect(t.app.presence.visibleViews(userId)).toEqual([]));
 });
 
+test("a task view's key is reported in canonical form, and one that is not a task key shows nothing", async () => {
+  const { ws } = await open({ cookie: session.cookie, origin: TEST_ORIGIN });
+  const userId = session.user.id;
+  ws.send(
+    JSON.stringify({ type: "visibility", visible: true, view: { kind: "task", key: "t-2" } }),
+  );
+  await vi.waitFor(() =>
+    expect(t.app.presence.visibleViews(userId)).toEqual([{ kind: "task", key: "T-2" }]),
+  );
+  ws.send(
+    JSON.stringify({ type: "visibility", visible: true, view: { kind: "task", key: "nope" } }),
+  );
+  await vi.waitFor(() => expect(t.app.presence.visibleViews(userId)).toEqual([]));
+  ws.close();
+});
+
 test("a malformed visibility frame is a bad_message error", async () => {
   const { ws } = await open({ cookie: session.cookie, origin: TEST_ORIGIN });
   const reply = new Promise<unknown>((r) => ws.once("message", (d) => r(JSON.parse(String(d)))));

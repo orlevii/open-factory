@@ -210,7 +210,9 @@ function AppLayout() {
         stopVisibility.current = reportVisibility(
           { send: (m) => connection.send(m) },
           {
-            current: () => viewOfPath(router.state.location.pathname),
+            // What is rendered, not a navigation still loading.
+            current: () =>
+              viewOfPath((router.state.resolvedLocation ?? router.state.location).pathname),
             subscribe: (fn) => router.subscribe("onResolved", fn),
           },
         );

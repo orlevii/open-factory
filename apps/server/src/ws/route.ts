@@ -4,7 +4,9 @@ import {
   clientMessageSchema,
   normaliseRef,
   type PushView,
+  parseTaskKey,
   type ServerMessage,
+  taskKey,
 } from "@open-factory/shared";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { trustedOrigins } from "../auth/origins.ts";
@@ -13,9 +15,13 @@ import { getUser } from "../auth/require-user.ts";
 const unauthorized = (reply: FastifyReply) =>
   reply.code(401).send({ error: { code: "unauthorized", message: "Not signed in" } });
 
-/** A reported view with its agent ref in canonical form (the form bursts carry); a malformed ref shows nothing. */
+/** A reported view with its agent ref or task key in canonical form (the form bursts carry); a malformed one shows nothing. */
 function viewOf(view: PushView | null): PushView | null {
-  if (view?.kind !== "chat" && view?.kind !== "agent") return view;
+  if (!view) return null;
+  if (view.kind === "task") {
+    const n = parseTaskKey(view.key);
+    return n === null ? null : { kind: "task", key: taskKey(n) };
+  }
   const agent = normaliseRef(view.agent);
   return agent ? { ...view, agent } : null;
 }

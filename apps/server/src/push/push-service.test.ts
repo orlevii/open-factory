@@ -325,6 +325,18 @@ describe("what a visible window is showing (Slack model)", () => {
     expect(keys()).toEqual(["error"]);
   });
 
+  test("in one run, the burst a window shows is suppressed and the others are sent", async () => {
+    await say("from ada"); // not subscribed yet: no run sends anything
+    await say("from bob", "or", "bob");
+    await subscribe(or.id, EP); // no baseline: both chats are new to the next run
+    h.app.presence.set(or.id, "tab-1", true, await onChat("ada"));
+    await h.app.push.run(or.id);
+    expect(sender.sent.map((s) => s.payload.key)).toEqual([`chat:${await h.refOf("bob")}`]);
+    h.app.presence.set(or.id, "tab-1", true, null);
+    await h.app.push.run(or.id); // Ada's was suppressed, so it counts as seen
+    expect(sender.sent).toHaveLength(1);
+  });
+
   test("a burst shown on no page (a credential) pushes even while a window is visible", async () => {
     await h.db.insert(schema.credentials).values({
       id: "c-work",
